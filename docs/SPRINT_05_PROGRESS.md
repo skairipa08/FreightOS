@@ -16,6 +16,10 @@ Doğrulama: Ayrı PostgreSQL üzerinde ilk filo migration’ı ve entegrasyon te
 
 Hesaptan bağımsız sürücü kaydı, iş iletişimi, ehliyet ve müsaitlik alanları, arama, filtre, detay ve arşiv hazır. İş iletişim alanları liste yanıtından çıkarıldı. Entegrasyon 18/18, web typecheck ve lint başarılı.
 
+## C · Sefer ve atamalar
+
+Yükten sefer oluşturma ve planlanan sefer düzenleme, üç adımlı panel, ön kontrol, ekipman/kapasite uyarıları, geçmiş yük bilgisi ve atama kaydı eklendi. Zaman aralıkları yarı açık. Aynı yükün bir açık seferi olabilir. PostgreSQL bileşik yabancı anahtarları şirket sınırını, Serializable işlem çakışma denetimini korur. Eşzamanlı istekte bir atama kabul edildi. Entegrasyon 20/20, web typecheck ve lint başarılı.
+
 ## Sonraki başlangıç
 
-C aşamasında sefer oluşturma, yük anlık görüntüsü, atama ve çakışma. D aşamasında durumlar, takvim ve özet. E aşamasında regresyon, güvenlik ve kanıt.
+D aşamasında durum olayları, seferden müsaitlik türetme, günlük/haftalık takvim ve çalışma alanı özeti. E aşamasında regresyon, güvenlik ve görsel kanıt.

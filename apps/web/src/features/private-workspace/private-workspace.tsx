@@ -15,6 +15,7 @@ import { PasswordField } from '@/features/accounts/account-page';
 import { OrganizationSettings, SecuritySettings, TeamManagement } from '@/features/accounts/management';
 import { RegionalField } from '@/features/accounts/regional-field';
 import { ApiError, privateApi } from './api-client';
+import { Trips } from './trips';
 import { Drivers } from './drivers';
 import { Fleet } from './fleet';
 import { FreightEditor } from './freight-editor';
@@ -142,6 +143,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
           {currentView === 'team' && team && <TeamManagement userId={user.id} organization={active} />}
           {currentView === 'fleet' && <Fleet organization={active} userId={user.id} expire={expire} />}
           {currentView === 'drivers' && <Drivers organization={active} userId={user.id} expire={expire} />}
+          {currentView === 'trips' && <Trips organization={active} userId={user.id} expire={expire} />}
           {currentView === 'freight' && <Listings organization={active} userId={user.id} expire={expire} />}
           {currentView === 'overview' && <Overview organization={active} userId={user.id} expire={expire} openFreight={() => setView('freight')} />}
         </div>

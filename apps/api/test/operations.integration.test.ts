@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import supertest from 'supertest';
-import { driverPageSchema, driverSchema, odometerPageSchema, vehiclePageSchema, vehicleSchema } from '@freightos/contracts';
+import { driverPageSchema, driverSchema, freightSchema, odometerPageSchema, tripSchema, vehiclePageSchema, vehicleSchema } from '@freightos/contracts';
 import { createApp } from '../src/app';
 
 const origin = 'http://127.0.0.1:3102';
@@ -85,5 +85,75 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
     assert.ok(!Object.hasOwn(list.body.items[0], 'workEmail'));
     const archived = await server.patch(path).set(owner).send({ archived: true }).expect(200);
     assert.ok(driverSchema.parse(archived.body).archivedAt);
+  });
+
+  const trips = prefix + '/trips';
+  const createVehicle = async (name: string, headers = owner, overrides: Record<string, unknown> = {}) =>
+    vehicleSchema.parse((await server.post(prefix + '/vehicles').set(headers)
+      .send({ ...vehicleInput, plate: name + '-' + suffix, ...overrides }).expect(201)).body);
+  const createDriver = async (headers = owner) => driverSchema.parse((await server.post(prefix + '/drivers').set(headers).send({
+    firstName: 'Test', lastName: suffix, licenseClass: 'CE', licenseExpires: '2030-01-01',
+    workEmail: null, workPhone: null, status: 'AVAILABLE',
+  }).expect(201)).body);
+  const createFreight = async (cargo: string) => freightSchema.parse((await server.post(prefix + '/freight-listings').set(owner).send({
+    cargo, originCity: 'Berlin', originCountry: 'DE', destinationCity: 'Lyon', destinationCountry: 'FR',
+    pickupDate: '2027-03-01', weightKg: 16500, rateAmount: '1250.00', currency: 'EUR',
+  }).expect(201)).body);
+
+  await t.test('yükten sefer, kapasite ve ekipman uyarısı, şirket ilişkileri, atama çakışmaları ve anlık görüntü', async () => {
+    const [vehicle, driver, load, otherLoad, small, inShop, otherVehicle, otherDriver] = await Promise.all([
+      createVehicle('MOTOR'), createDriver(), createFreight('Kurgusal yük ' + suffix), createFreight('İkinci yük ' + suffix),
+      createVehicle('VAN', owner, { type: 'VAN', payloadKg: 650 }), createVehicle('SHOP', owner, { status: 'MAINTENANCE' }),
+      createVehicle('OTHER', other), createDriver(other),
+    ]);
+    const request = { freightId: load.id, vehicleId: vehicle.id, trailerId: null, driverId: driver.id,
+      plannedPickup: '2027-03-01T08:00:00Z', plannedDelivery: '2027-03-01T12:00:00Z',
+      requiredEquipment: null, note: null, status: 'PLANNED' };
+    await server.post(trips).set(viewer).send(request).expect(403);
+    async function reject(changes: Record<string, unknown>, status: number, code?: string) {
+      const response = await server.post(trips).set(owner).send({ ...request, ...changes }).expect(status);
+      if (code) assert.equal(response.body.code, code);
+    }
+    await reject({ vehicleId: inShop.id }, 409, 'VEHICLE_UNAVAILABLE');
+    await reject({ vehicleId: small.id }, 409, 'PAYLOAD_EXCEEDED');
+    await reject({ vehicleId: otherVehicle.id }, 404);
+    await reject({ driverId: otherDriver.id }, 404);
+    await reject({ plannedDelivery: request.plannedPickup }, 400);
+    const checked = await server.post(trips + '/check').set(owner).send(request).expect(200);
+    assert.ok(checked.body.warnings.includes('EQUIPMENT_UNKNOWN'));
+    const response = await server.post(trips).set(owner).send(request).expect(201);
+    const trip = tripSchema.parse(response.body);
+    assert.equal(trip.events[0].next, 'PLANNED');
+    assert.equal(trip.vehicleId, vehicle.id);
+    assert.equal(trip.driverId, driver.id);
+    await server.get(trips + '/' + trip.id).set(other).expect(404);
+    await reject({}, 409, 'FREIGHT_ASSIGNED');
+    await reject({ freightId: otherLoad.id }, 409, 'VEHICLE_OVERLAP');
+    const another = await createVehicle('MOTOR2');
+    await reject({ freightId: otherLoad.id, vehicleId: another.id }, 409, 'DRIVER_OVERLAP');
+    const adjacent = await server.post(trips).set(owner).send({ ...request, freightId: otherLoad.id,
+      plannedPickup: request.plannedDelivery, plannedDelivery: '2027-03-01T16:00:00Z' }).expect(201);
+    assert.equal(tripSchema.parse(adjacent.body).vehicleId, vehicle.id);
+    await server.patch(prefix + '/vehicles/' + vehicle.id).set(owner).send({ archived: true }).expect(409);
+    await server.patch(prefix + '/drivers/' + driver.id).set(owner).send({ status: 'ON_LEAVE' }).expect(409);
+    await server.patch(prefix + '/freight-listings/' + load.id).set(owner)
+      .send({ version: load.version, status: 'ARCHIVED' }).expect(409);
+    await server.patch(prefix + '/freight-listings/' + load.id).set(owner)
+      .send({ version: load.version, cargo: 'Düzenlenen kurgusal yük', weightKg: 20000 }).expect(200);
+    const edited = await server.patch(trips + '/' + trip.id).set(owner)
+      .send({ ...request, version: trip.version, note: 'Kurgusal operasyon notu' }).expect(200);
+    assert.deepEqual(tripSchema.parse(edited.body).snapshot, trip.snapshot);
+  });
+
+  await t.test('eşzamanlı çakışan araç ve sürücü atamalarından yalnız biri kaydedilir', async () => {
+    const [vehicle, driver, first, second] = await Promise.all([
+      createVehicle('RACE'), createDriver(), createFreight('Yarış A ' + suffix), createFreight('Yarış B ' + suffix),
+    ]);
+    const input = { vehicleId: vehicle.id, trailerId: null, driverId: driver.id,
+      plannedPickup: '2027-04-01T08:00:00Z', plannedDelivery: '2027-04-01T12:00:00Z',
+      requiredEquipment: 'Kutu', note: null, status: 'PLANNED' };
+    const responses = await Promise.all([first, second].map(freight =>
+      server.post(trips).set(owner).send({ ...input, freightId: freight.id })));
+    assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
   });
 });

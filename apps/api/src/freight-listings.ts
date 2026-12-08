@@ -10,6 +10,9 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Memberships, MembershipsModule } from './memberships';
 import { Contract } from './openapi';
 
+import { operationConflict } from './operations-store';
+import { openTrip } from './trip-rules';
+
 function serialize(row: FreightListing): Freight {
   return {
     ...row,
@@ -73,6 +76,9 @@ class FreightListings {
       const current = await this.repository.get(organizationId, userId, id, tx);
       if (!current) throw new NotFoundException();
       if (current.status !== 'ACTIVE' || input.version !== current.version) throw new ConflictException();
+      if (input.status === 'ARCHIVED' && await tx.trip.findFirst({
+        where: { organizationId, freightId: id, ...openTrip }, select: { id: true },
+      })) operationConflict('ASSET_ASSIGNED', 'Açık sefere atanmış yük arşivlenemez.');
       const [row] = await this.repository.update(tx, organizationId, userId, id, input);
       if (!row) throw new ConflictException();
       await this.audit.record(request, row.status === 'ARCHIVED' ? 'FREIGHT_ARCHIVED' : 'FREIGHT_UPDATED', { resourceId: id }, tx);

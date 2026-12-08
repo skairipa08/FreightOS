@@ -19,6 +19,7 @@ import { OrganizationsModule } from './organizations';
 import { AccountsModule } from './accounts';
 import { OrganizationManagementModule } from './organization-management';
 
+import { TripsModule } from './trips';
 import { DriversModule } from './drivers';
 import { VehiclesModule } from './vehicles';
 
@@ -49,7 +50,7 @@ class HealthController {
 class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
-  OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, AuditLogsModule] })
+  OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, AuditLogsModule] })
 class AppModule {}
 
 export async function createApp() {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema, pageQuerySchema } from './index';
-import { pageShape } from './vehicles';
+import { availabilityFields, pageShape } from './vehicles';
 
 export const driverBaseStatusSchema = z.enum(['AVAILABLE', 'ON_LEAVE', 'OUT_OF_SERVICE']);
 export const driverStatusSchema = z.enum([...driverBaseStatusSchema.options, 'ON_TRIP']);
@@ -25,6 +25,7 @@ export const driverSchema = driverListItemSchema.extend({
   workEmail: driverInputSchema.shape.workEmail, workPhone: driverInputSchema.shape.workPhone,
 });
 export const driverQuerySchema = pageQuerySchema.extend({
+  ...availabilityFields,
   archived: z.enum(['true', 'false']).default('false'),
   status: driverStatusSchema.optional(),
   sort: z.enum(['name', 'newest']).default('name'),

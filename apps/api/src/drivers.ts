@@ -9,6 +9,8 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
 
+import { availabilityWindow, openTrip } from './trip-rules';
+
 function serialize(row: DriverRow): Driver {
   return { ...row, baseStatus: row.status, activeTrip: null,
     licenseExpires: row.licenseExpires?.toISOString().slice(0, 10) ?? null,
@@ -21,9 +23,11 @@ class Drivers {
   constructor(private readonly store: OperationsStore, private readonly audit: AuditLogs) {}
 
   async list(request: ApiRequest, query: DriverQuery) {
+    const window = availabilityWindow(query);
     const words = query.search?.split(/\s+/);
     const where: Prisma.DriverWhereInput = {
       ...this.store.scoped(request),
+      ...(window && { trips: { none: window } }),
       archivedAt: query.archived === 'true' ? { not: null } : null,
       ...(query.status === 'ON_TRIP' ? { id: { in: [] } } : { status: query.status }),
       AND: words?.map(word => ({ OR: [
@@ -68,6 +72,12 @@ class Drivers {
       const current = await tx.driver.findFirst({ where: { id, organizationId } });
       if (!current) throw new NotFoundException();
       if (current.archivedAt) operationConflict('ASSET_ARCHIVED', 'Arşivlenmiş kayıt değiştirilemez.');
+      const affectsAssignment = archived || changes.status !== undefined && changes.status !== current.status
+        || changes.licenseClass !== undefined && changes.licenseClass !== current.licenseClass
+        || licenseExpires !== undefined && licenseExpires !== (current.licenseExpires?.toISOString().slice(0, 10) ?? null);
+      if (affectsAssignment && await tx.trip.findFirst({
+        where: { organizationId, driverId: id, ...openTrip }, select: { id: true },
+      })) operationConflict('ASSET_ASSIGNED', 'Açık sefere atanmış kaydın müsaitliği veya atama bilgileri değiştirilemez.');
       const row = await tx.driver.update({ where: { organizationId_id: { id, organizationId } }, data: {
         ...changes, licenseExpires: licenseExpires ? new Date(licenseExpires) : licenseExpires,
         archivedAt: archived ? new Date() : undefined,

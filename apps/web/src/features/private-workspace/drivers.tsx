@@ -9,6 +9,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
+import { AssetAssignments } from './asset-assignments';
 import { ApiError, request } from './api-client';
 import { useOperationsCopy } from './operations-copy';
 import { formText, operationKey, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
@@ -131,6 +132,7 @@ function DriverDialog({ context, id, canManage, close, saved }: {
         <Button className="secondary" onClick={() => change('edit')}>{t.edit}</Button>
         <Button className="secondary" onClick={() => change('archive')}>{t.archive}</Button>
       </div>}
+      <AssetAssignments context={context} filter={{ driverId: driver.id }} />
     </section>}
     {mode === 'archive' && <section className="private-panel"><p>{t.archiveConfirm}</p>
       <div className="private-actions"><Button className="secondary" disabled={save.isPending} onClick={() => change('detail')}>{t.cancel}</Button>

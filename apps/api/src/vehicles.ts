@@ -11,6 +11,8 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
 
+import { availabilityWindow, openTrip, usesVehicle } from './trip-rules';
+
 function serialize({ plateKey: _plateKey, ...row }: VehicleRow): Vehicle {
   void _plateKey;
   return { ...row, baseStatus: row.status, activeTrip: null, archivedAt: row.archivedAt?.toISOString() ?? null,
@@ -29,10 +31,12 @@ class Vehicles {
   async list(request: ApiRequest, query: VehicleQuery) {
     const scope = this.store.scoped(request);
     const search = query.search;
+    const window = availabilityWindow(query);
     const where: Prisma.VehicleWhereInput = {
       ...scope,
       archivedAt: query.archived === 'true' ? { not: null } : null,
-      type: query.type,
+      type: query.type ?? (query.motor ? { not: 'TRAILER' } : undefined),
+      ...(window && { motorTrips: { none: window }, trailerTrips: { none: window } }),
       ...(query.status === 'ON_TRIP' ? { id: { in: [] } } : { status: query.status }),
       OR: search ? [
         { plate: { contains: search, mode: 'insensitive' } },
@@ -81,6 +85,13 @@ class Vehicles {
         if (current.archivedAt) operationConflict('ASSET_ARCHIVED', 'Arşivlenmiş kayıt değiştirilemez.');
         const { archived, ...changes } = input as VehiclePatch;
         if (changes.type === 'TRAILER' && current.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Kilometre geçmişi olan araç treylere dönüştürülemez.');
+        const affectsAssignment = archived || changes.type !== undefined && changes.type !== current.type
+          || changes.status !== undefined && changes.status !== current.status
+          || changes.payloadKg !== undefined && changes.payloadKg !== current.payloadKg
+          || changes.equipment !== undefined && changes.equipment !== current.equipment;
+        if (affectsAssignment && await tx.trip.findFirst({
+          where: { organizationId, ...openTrip, ...usesVehicle([id]) }, select: { id: true },
+        })) operationConflict('ASSET_ASSIGNED', 'Açık sefere atanmış kaydın müsaitliği veya atama bilgileri değiştirilemez.');
         const row = await tx.vehicle.update({ where: { organizationId_id: { id, organizationId } }, data: {
           ...changes, plateKey: changes.plate ? normalizedPlate(changes.plate) : undefined, archivedAt: archived ? new Date() : undefined,
         } });

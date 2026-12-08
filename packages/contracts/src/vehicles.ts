@@ -32,10 +32,18 @@ export const vehicleSchema = vehicleInputSchema.extend({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
+export const availabilityFields = {
+  from: z.iso.datetime({ offset: true }).optional(),
+  to: z.iso.datetime({ offset: true }).optional(),
+  excludeTripId: idSchema.optional(),
+};
+
 export const vehicleQuerySchema = pageQuerySchema.extend({
+  ...availabilityFields,
   archived: z.enum(['true', 'false']).default('false'),
   status: vehicleStatusSchema.optional(),
   type: vehicleTypeSchema.optional(),
+  motor: z.literal('true').optional(),
   sort: z.enum(['plate', 'newest', 'odometer']).default('plate'),
 });
 export const odometerInputSchema = z.strictObject({ km });
