@@ -19,6 +19,7 @@ import { OrganizationsModule } from './organizations';
 import { AccountsModule } from './accounts';
 import { OrganizationManagementModule } from './organization-management';
 
+import { DriversModule } from './drivers';
 import { VehiclesModule } from './vehicles';
 
 export const prefix = 'api/v1';
@@ -48,7 +49,7 @@ class HealthController {
 class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
-  OrganizationManagementModule, FreightListingsModule, VehiclesModule, AuditLogsModule] })
+  OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, AuditLogsModule] })
 class AppModule {}
 
 export async function createApp() {

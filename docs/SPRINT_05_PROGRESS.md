@@ -12,6 +12,10 @@ Araç ve kilometre modelleri, sürümlü API ve korumalı çalışma alanı ekle
 
 Doğrulama: Ayrı PostgreSQL üzerinde ilk filo migration’ı ve entegrasyon testleri 17/17 başarılı. Web typecheck ve lint başarılı.
 
+## B · Sürücüler
+
+Hesaptan bağımsız sürücü kaydı, iş iletişimi, ehliyet ve müsaitlik alanları, arama, filtre, detay ve arşiv hazır. İş iletişim alanları liste yanıtından çıkarıldı. Entegrasyon 18/18, web typecheck ve lint başarılı.
+
 ## Sonraki başlangıç
 
-B aşamasında bağımsız sürücü kaydı, müsaitlik ve sürücü ekranı. Ardından C sefer ve atama, D durumlar / takvim / özet, E regresyon ve kanıt.
+C aşamasında sefer oluşturma, yük anlık görüntüsü, atama ve çakışma. D aşamasında durumlar, takvim ve özet. E aşamasında regresyon, güvenlik ve kanıt.

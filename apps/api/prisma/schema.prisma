@@ -43,6 +43,9 @@ enum AuditAction {
   VEHICLE_UPDATED
   VEHICLE_ARCHIVED
   VEHICLE_ODOMETER_RECORDED
+  DRIVER_CREATED
+  DRIVER_UPDATED
+  DRIVER_ARCHIVED
 }
 
 enum Locale {
@@ -102,6 +105,7 @@ model Organization {
   memberships  OrganizationMembership[]
   freight      FreightListing[]
   vehicles     Vehicle[]
+  drivers      Driver[]
   auditLogs    AuditLog[]
   invitations  OrganizationInvitation[]
 }
@@ -257,4 +261,29 @@ model VehicleOdometerRecord {
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([vehicleId, createdAt, id])
+}
+
+enum DriverStatus {
+  AVAILABLE
+  ON_LEAVE
+  OUT_OF_SERVICE
+}
+
+model Driver {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  firstName      String       @db.VarChar(80)
+  lastName       String       @db.VarChar(80)
+  workEmail      String?      @db.VarChar(254)
+  workPhone      String?      @db.VarChar(32)
+  licenseClass   String       @db.VarChar(24)
+  licenseExpires DateTime?    @db.Date
+  status         DriverStatus @default(AVAILABLE)
+  archivedAt     DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, archivedAt, status, id])
 }

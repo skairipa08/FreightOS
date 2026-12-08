@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import supertest from 'supertest';
-import { odometerPageSchema, vehiclePageSchema, vehicleSchema } from '@freightos/contracts';
+import { driverPageSchema, driverSchema, odometerPageSchema, vehiclePageSchema, vehicleSchema } from '@freightos/contracts';
 import { createApp } from '../src/app';
 
 const origin = 'http://127.0.0.1:3102';
@@ -68,5 +68,22 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
     await server.patch(vehiclePath()).set(owner).send({ model: 'Model C' }).expect(409);
     const list = await server.get(prefix + '/vehicles').set(owner).query({ search: suffix }).expect(200);
     assert.equal(vehiclePageSchema.parse(list.body).total, 0);
+  });
+
+  await t.test('sürücü hesabı gerektirmeyen kayıt, düzenleme, müsaitlik ve arşiv', async () => {
+    const input = { firstName: 'Test', lastName: suffix, licenseClass: 'CE', licenseExpires: '2030-01-01',
+      workEmail: 'driver@example.test', workPhone: null, status: 'AVAILABLE' };
+    await server.post(prefix + '/drivers').set(viewer).send(input).expect(403);
+    const created = await server.post(prefix + '/drivers').set(owner).send(input).expect(201);
+    const driver = driverSchema.parse(created.body);
+    const path = prefix + '/drivers/' + driver.id;
+    await server.get(path).set(other).expect(404);
+    const changed = await server.patch(path).set(owner).send({ status: 'ON_LEAVE', firstName: 'Deneme' }).expect(200);
+    assert.equal(driverSchema.parse(changed.body).status, 'ON_LEAVE');
+    const list = await server.get(prefix + '/drivers').set(owner).query({ status: 'ON_LEAVE', search: 'Deneme ' + suffix }).expect(200);
+    assert.deepEqual(driverPageSchema.parse(list.body).items.map(row => row.id), [driver.id]);
+    assert.ok(!Object.hasOwn(list.body.items[0], 'workEmail'));
+    const archived = await server.patch(path).set(owner).send({ archived: true }).expect(200);
+    assert.ok(driverSchema.parse(archived.body).archivedAt);
   });
 });

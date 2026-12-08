@@ -2,6 +2,18 @@ import { localizedError, useAccountLocale } from '@/features/accounts/i18n';
 import { ApiError } from './api-client';
 
 const copy = {
+  drivers: ["Sürücüler", "Drivers", "Fahrer"],
+  newDriver: ["Yeni sürücü", "New driver", "Neuer Fahrer"],
+  editDriver: ["Sürücüyü düzenle", "Edit driver", "Fahrer bearbeiten"],
+  firstName: ["Ad", "First name", "Vorname"],
+  lastName: ["Soyad", "Last name", "Nachname"],
+  fullName: ["Ad ve soyad", "Full name", "Vollständiger Name"],
+  licenseClass: ["Ehliyet sınıfı", "Licence category", "Führerscheinklasse"],
+  licenseExpires: ["Ehliyet geçerlilik tarihi", "Licence expiry date", "Ablaufdatum des Führerscheins"],
+  workEmail: ["İş e-postası", "Work email", "Geschäftliche E-Mail"],
+  workPhone: ["İş telefonu", "Work phone", "Geschäftliche Telefonnummer"],
+  ON_LEAVE: ["İzinli", "On leave", "Abwesend"],
+  assignments: ["Sefer atamaları", "Trip assignments", "Fahrtzuweisungen"],
   fleet: ["Filo","Fleet","Fuhrpark"],
   vehicles: ["Araçlar","Vehicles","Fahrzeuge"],
   newVehicle: ["Yeni araç","New vehicle","Neues Fahrzeug"],
