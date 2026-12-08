@@ -15,9 +15,3 @@ test('tema, mobil gezinme ve planlanan modül',async({page})=>{await openWorkspa
 test('modal odağı, Escape ve erişilebilirlik',async({page})=>{await openWorkspace(page,'/app/marketplace');await page.getByRole('button',{name:'New listing'}).click();await expect(page.getByRole('dialog',{name:'Freight listing form'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);const results=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze();expect(results.violations).toEqual([])});
 
 test('altı sprint ekran görüntüsü',async({page})=>{for(const [route,name] of [['/','home'],['/app/overview','dashboard'],['/app/marketplace','marketplace']]){for(const [width,height,label] of [[1440,900,'desktop'],[390,844,'mobile']] as const){await page.setViewportSize({width,height});await page.goto(route);if(route.startsWith('/app')){await expect(page.locator('.workspace')).toHaveAttribute('data-ready','true')}await page.waitForTimeout(300);await page.screenshot({path:`docs/screenshots/sprint-01/${name}-${label}.png`})}}});
-
-
-
-
-
-
