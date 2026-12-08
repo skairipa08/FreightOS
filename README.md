@@ -60,6 +60,8 @@ Docker motoru kullanılamıyorsa mevcut yerel PostgreSQL'de `freightos` ve ayrı
 
 Playwright için bir kez `pnpm exec playwright install chromium` çalıştırın. Arka arkaya çalışan veritabanı testleri aynı test hesabını yeniden seed eder. Test komutlarını birbiriyle eşzamanlı çalıştırmayın. `$env:REQUIRE_POSTGIS='true'` ile entegrasyon testinde eklenti kontrolünü zorunlu kılabilirsiniz.
 
+Geliştirme API’si 3001 portunu kullanıyorsa backend tarayıcı testine ayrı port verin. Örneğin web derlemesini `FREIGHTOS_API_URL=http://127.0.0.1:3115` ile oluşturup `pnpm test:e2e:backend` komutunu `FREIGHTOS_E2E_API_PORT=3115` ile çalıştırın.
+
 ## Dizinler
 
 - `apps/web` · Tanıtım, açık demo, özel geliştirme çalışma alanı ve tipli API istemcisi
@@ -93,4 +95,4 @@ pwsh -File infrastructure/postgres-local.ps1 -Action stop
 
 Compose PostgreSQL için `docker compose -f infrastructure/compose.yaml exec -T database pg_dump -U freightos -d freightos` çıktısını depo dışındaki bir SQL dosyasına yönlendirin. Geri yükleme doğrulamasını ayrı bir veritabanında `psql -X -v ON_ERROR_STOP=1` ile yapın.
 
-Güncel kapsam ve yerel doğrulama için [Sprint 04 raporu](docs/SPRINT_04_REPORT.md).
+Güncel web tasarımı ve doğrulama sonuçları [Sprint 04.5 raporunda](docs/SPRINT_04_5_REPORT.md). Hesap ve şirket backend kapsamı [Sprint 04 raporunda](docs/SPRINT_04_REPORT.md).
