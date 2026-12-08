@@ -61,6 +61,7 @@
 .access-header a:not(.side-brand) { color: var(--private-accent); font-size: 13px; font-weight: 700; }
 .access-header label, .private-app .app-tools > label { font-size: 11px; gap: 0; color: var(--private-muted); }
 .access-header label select, .private-app .app-tools > label select { min-height: 32px; padding-block: 2px; font-size: 12px; }
+.private-app .app-tools > label select { min-width: 83px; max-width: none; }
 .account-main { align-self: center; width: min(100%, 420px); margin-inline: auto; padding-block: clamp(30px, 4vw, 65px); }
 .freight-access-wide .account-main { width: min(100%, 690px); align-self: start; }
 .private-heading h1 { font-weight: 600; font-size: clamp(32px, 4.2vw, 58px); line-height: 1.03; letter-spacing: -.035em; margin: 0 0 21px; text-wrap: balance; }
@@ -91,13 +92,13 @@
 .private-app .app-header .breadcrumbs { display: flex; min-width: 0; gap: 7px; line-height: 1.25; }
 .private-demo-link { display: inline-block; padding: 8px; font-size: 13px; color: var(--private-accent); }
 .private-user-menu { position: relative; }
-.private-user-menu > summary { display: grid; place-items: center; cursor: pointer; list-style: none; width: 36px; height: 36px; font-size: 11px; }
+.private-app .app-tools .private-user-menu > summary { display: grid; place-items: center; cursor: pointer; list-style: none; width: 36px; height: 36px; font-size: 11px; }
 .private-user-menu > summary::-webkit-details-marker { display: none; }
 .private-user-menu > div { position: absolute; z-index: 5; top: 46px; right: 0; min-width: min(230px, 83vw); padding: 12px; border: 1px solid var(--private-control); border-radius: 5px; background: var(--private-surface); }
 .private-user-menu p { margin: 0 0 8px; font-size: 13px; overflow-wrap: anywhere; }
 .private-user-menu button { width: 100%; }
 .company-switcher { width: clamp(115px, 18vw, 240px); overflow: hidden; }
-.private-workspace .company-switcher select { min-height: 34px; padding-block: 3px; text-overflow: ellipsis; }
+.private-app .company-switcher select { min-height: 34px; max-width: none; padding-block: 3px; text-overflow: ellipsis; }
 .company-switcher-mobile { display: none; }
 .organization-links { justify-content: flex-end; margin-block: -14px 16px; font-size: 13px; }
 .private-metrics strong { font-size: clamp(16px, 2.2vw, 31px); overflow-wrap: anywhere; }

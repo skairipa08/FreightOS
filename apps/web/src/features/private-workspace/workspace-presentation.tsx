@@ -114,7 +114,13 @@ export function PrivateShell({ user, signOut, signingOut, active, switcher, view
 
 function UserMenu({ email, signOut, signingOut }: { email: string; signOut: () => void; signingOut: boolean }) {
   const { t } = useAccountLocale();
-  return <details className="private-user-menu">
+  return <details className="private-user-menu" onKeyDown={event => {
+    const menu = event.currentTarget;
+    if (event.key !== 'Escape' || !menu.open) return;
+    event.preventDefault();
+    menu.open = false;
+    menu.querySelector('summary')?.focus();
+  }}>
     <summary className="user-avatar" aria-label={t.profile}>{email.slice(0, 2).toUpperCase()}</summary>
     <div><p>{email}</p><Button className="secondary" onClick={signOut} disabled={signingOut}><LogOut size={16} />{t.logout}</Button></div>
   </details>;
