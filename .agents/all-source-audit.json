@@ -1,0 +1,388 @@
+[
+  {
+    "repo": "anthropics/skills",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 6003,
+    "license": "unknown",
+    "archived": false,
+    "description": "Public repository for Agent Skills"
+  },
+  {
+    "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 9288,
+    "license": "MIT",
+    "archived": false,
+    "description": "An AI skill that provides design intelligence for building professional UI/UX across multiple platforms."
+  },
+  {
+    "repo": "pbakaus/impeccable",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 970844,
+    "license": "Apache-2.0",
+    "archived": false,
+    "description": "The design vocabulary for your coding agent. Steer with polish and bolder, review with critique and audit, catch AI slop before it ships."
+  },
+  {
+    "repo": "Leonxlnx/taste-skill",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 108491,
+    "license": "MIT",
+    "archived": false,
+    "description": "Agent skills that give coding agents taste: art direction, reference images and a browser check instead of generic AI pages"
+  },
+  {
+    "repo": "emilkowalski/skills",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 950,
+    "license": "MIT",
+    "archived": false,
+    "description": "Skills for Designers and Engineers."
+  },
+  {
+    "repo": "dammyjay93/interface-design",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 98,
+    "license": "MIT",
+    "archived": false,
+    "description": "Design engineering for Claude Code. Craft, memory, and enforcement for consistent UI."
+  },
+  {
+    "repo": "ibelick/skills",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 305,
+    "license": "MIT",
+    "archived": false,
+    "description": "Making things with agents."
+  },
+  {
+    "repo": "vercel-labs/agent-skills",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 11799,
+    "license": "unknown",
+    "archived": false,
+    "description": "Vercel's official collection of agent skills"
+  },
+  {
+    "repo": "VoltAgent/awesome-design-md",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 2079,
+    "license": "MIT",
+    "archived": false,
+    "description": "A collection of DESIGN.md files analysis by popular brand design systems. Drop one into your project and let coding agents generate a matching UI."
+  },
+  {
+    "repo": "openai/skills",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 2525,
+    "license": "unknown",
+    "archived": false,
+    "description": "Skills Catalog for Codex"
+  },
+  {
+    "repo": "vercel-labs/skills",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 2735,
+    "license": "MIT",
+    "archived": false,
+    "description": "The open agent skills tool - npx skills"
+  },
+  {
+    "repo": "DavidHDev/react-bits",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 458768,
+    "license": "NOASSERTION",
+    "archived": false,
+    "description": "The largest open-source library of animated, interactive, and customizable React & Next.js components for building standout web products and experiences. Built for humans and AI agents."
+  },
+  {
+    "repo": "magicuidesign/magicui",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 84509,
+    "license": "MIT",
+    "archived": false,
+    "description": "UI Library for Design Engineers. Animated components and effects you can copy and paste into your apps. Free. Open Source."
+  },
+  {
+    "repo": "ibelick/motion-primitives",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 1570,
+    "license": "MIT",
+    "archived": false,
+    "description": "UI kit to make beautiful, animated interfaces, faster. Customizable. Open Source."
+  },
+  {
+    "repo": "animate-ui/animate-ui",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 126283,
+    "license": "NOASSERTION",
+    "archived": false,
+    "description": "Fully animated, open-source component distribution built with React, TypeScript, Tailwind CSS, Motion, and Shadcn CLI. Browse a list of components you can install, modify, and use in your projects."
+  },
+  {
+    "repo": "origin-space/originui",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 27835,
+    "license": "MIT",
+    "archived": false,
+    "description": "coss.com/ui is the official design system of Cal.com"
+  },
+  {
+    "repo": "shadcn-ui/ui",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 77787,
+    "license": "MIT",
+    "archived": false,
+    "description": "Composable, accessible components with thoughtful defaults. Build your own component library with code you can customize, extend, and make your own."
+  },
+  {
+    "repo": "barvian/number-flow",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 3994,
+    "license": "MIT",
+    "archived": false,
+    "description": "An animated number component for React, Vue, Svelte, and TS/JS."
+  },
+  {
+    "repo": "motiondivision/motion",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 1668627,
+    "license": "MIT",
+    "archived": false,
+    "description": "A modern animation library for React and JavaScript"
+  },
+  {
+    "repo": "greensock/GSAP",
+    "ok": true,
+    "branch": "master",
+    "sizeKb": 14943,
+    "license": "unknown",
+    "archived": false,
+    "description": "GSAP (GreenSock Animation Platform): high-performance JavaScript animation for anything JavaScript can touch. 100% free, including every plugin."
+  },
+  {
+    "repo": "darkroomengineering/lenis",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 10748,
+    "license": "MIT",
+    "archived": false,
+    "description": "Smooth scroll as it should be"
+  },
+  {
+    "repo": "pmndrs/react-three-fiber",
+    "ok": true,
+    "branch": "master",
+    "sizeKb": 31655,
+    "license": "MIT",
+    "archived": false,
+    "description": "🇨🇭 A React renderer for Three.js"
+  },
+  {
+    "repo": "pmndrs/drei",
+    "ok": true,
+    "branch": "master",
+    "sizeKb": 56331,
+    "license": "MIT",
+    "archived": false,
+    "description": "🥉 useful helpers for react-three-fiber"
+  },
+  {
+    "repo": "mrdoob/three.js",
+    "ok": true,
+    "branch": "dev",
+    "sizeKb": 1716791,
+    "license": "MIT",
+    "archived": false,
+    "description": "JavaScript 3D Library."
+  },
+  {
+    "repo": "lucide-icons/lucide",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 30959,
+    "license": "NOASSERTION",
+    "archived": false,
+    "description": "Beautiful & consistent icon toolkit made by the community. Lucide is an open-source icon library that provides 2000+ vector (svg) files for displaying icons and symbols in digital and non-digital projects. "
+  },
+  {
+    "repo": "birobirobiro/awesome-shadcn-ui",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 10434,
+    "license": "MIT",
+    "archived": false,
+    "description": "A curated list of awesome things related to shadcn/ui."
+  },
+  {
+    "repo": "maplibre/maplibre-gl-js",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 1093599,
+    "license": "NOASSERTION",
+    "archived": false,
+    "description": "MapLibre GL JS - Interactive vector tile maps in the browser"
+  },
+  {
+    "repo": "visgl/deck.gl",
+    "ok": true,
+    "branch": "master",
+    "sizeKb": 2104560,
+    "license": "MIT",
+    "archived": false,
+    "description": "WebGL2 powered visualization framework"
+  },
+  {
+    "repo": "AnmolSaini16/mapcn",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 7933,
+    "license": "MIT",
+    "archived": false,
+    "description": "Beautiful map components. 100% Free, Zero config, one command setup."
+  },
+  {
+    "repo": "vasturiano/globe.gl",
+    "ok": true,
+    "branch": "master",
+    "sizeKb": 21810,
+    "license": "MIT",
+    "archived": false,
+    "description": "UI component for Globe Data Visualization using ThreeJS/WebGL"
+  },
+  {
+    "repo": "vasturiano/react-globe.gl",
+    "ok": true,
+    "branch": "master",
+    "sizeKb": 21259,
+    "license": "MIT",
+    "archived": false,
+    "description": "React component for Globe Data Visualization using ThreeJS/WebGL"
+  },
+  {
+    "repo": "apache/echarts",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  },
+  {
+    "repo": "TanStack/table",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 58658,
+    "license": "MIT",
+    "archived": false,
+    "description": "🤖 Headless UI for building powerful tables & datagrids for TS/JS -  React-Table, Vue-Table, Solid-Table, Svelte-Table"
+  },
+  {
+    "repo": "TanStack/virtual",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 9689,
+    "license": "MIT",
+    "archived": false,
+    "description": "🤖 Headless UI for Virtualizing Large Element Lists in JS/TS, React, Solid, Vue and Svelte"
+  },
+  {
+    "repo": "TanStack/query",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  },
+  {
+    "repo": "d3/d3",
+    "ok": true,
+    "branch": "main",
+    "sizeKb": 59355,
+    "license": "ISC",
+    "archived": false,
+    "description": "Bring data to life with SVG, Canvas and HTML. :bar_chart::chart_with_upwards_trend::tada:"
+  },
+  {
+    "repo": "clauderic/dnd-kit",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  },
+  {
+    "repo": "xyflow/xyflow",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  },
+  {
+    "repo": "fullcalendar/fullcalendar",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  },
+  {
+    "repo": "recharts/recharts",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  },
+  {
+    "repo": "microsoft/playwright",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  },
+  {
+    "repo": "storybookjs/storybook",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  },
+  {
+    "repo": "GoogleChrome/lighthouse",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  },
+  {
+    "repo": "dequelabs/axe-core",
+    "ok": false,
+    "license": "unknown",
+    "archived": false,
+    "description": "",
+    "error": "API rate limit exceeded for 212.154.47.88. (But here's the good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)"
+  }
+]

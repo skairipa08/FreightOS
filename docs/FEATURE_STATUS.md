@@ -1,0 +1,14 @@
+# Feature status
+
+Status vocabulary: Planned · UI prototype · Functional demo · Backend integrated · Tested · Production ready.
+
+| Capability | Status | Notes |
+|---|---|---|
+| Marketing homepage and routes | UI prototype | Product claims marked as preview/planned; early access capture absent. |
+| Responsive workspace navigation and theme | Functional demo | Local browser preference. |
+| English, Turkish, German navigation | UI prototype | Language selector exists; full translations absent. |
+| Operational overview | UI prototype | Derived sample metrics and abstract network; example alerts are not live. |
+| Freight marketplace | Functional demo | Local create, edit, basic filter, sort, pagination. Partial coverage of inventory features 1–2 only. |
+| Shipment status change | Functional demo | Local browser persistence. |
+| Fleet, drivers, route, tracking, finance, documents, notifications, settings | Planned | Route shells explain status. |
+| API, auth, GPS, payments, contact capture | Planned | No integration. |

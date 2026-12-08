@@ -1,0 +1,260 @@
+[
+  {
+    "repo": "emilkowalski/skills",
+    "status": "cloned",
+    "dest": ".agents/sources/emilkowalski--skills",
+    "error": ""
+  },
+  {
+    "repo": "anthropics/skills",
+    "status": "cloned",
+    "dest": ".agents/sources/anthropics--skills",
+    "error": ""
+  },
+  {
+    "repo": "pbakaus/impeccable",
+    "status": "cloned",
+    "dest": ".agents/sources/pbakaus--impeccable",
+    "error": ""
+  },
+  {
+    "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+    "status": "cloned",
+    "dest": ".agents/sources/nextlevelbuilder--ui-ux-pro-max-skill",
+    "error": ""
+  },
+  {
+    "repo": "dammyjay93/interface-design",
+    "status": "cloned",
+    "dest": ".agents/sources/dammyjay93--interface-design",
+    "error": ""
+  },
+  {
+    "repo": "vercel-labs/agent-skills",
+    "status": "cloned",
+    "dest": ".agents/sources/vercel-labs--agent-skills",
+    "error": ""
+  },
+  {
+    "repo": "VoltAgent/awesome-design-md",
+    "status": "cloned",
+    "dest": ".agents/sources/VoltAgent--awesome-design-md",
+    "error": ""
+  },
+  {
+    "repo": "ibelick/skills",
+    "status": "cloned",
+    "dest": ".agents/sources/ibelick--skills",
+    "error": ""
+  },
+  {
+    "repo": "openai/skills",
+    "status": "cloned",
+    "dest": ".agents/sources/openai--skills",
+    "error": ""
+  },
+  {
+    "repo": "vercel-labs/skills",
+    "status": "cloned",
+    "dest": ".agents/sources/vercel-labs--skills",
+    "error": ""
+  },
+  {
+    "repo": "magicuidesign/magicui",
+    "status": "cloned",
+    "dest": ".agents/sources/magicuidesign--magicui",
+    "error": ""
+  },
+  {
+    "repo": "DavidHDev/react-bits",
+    "status": "cloned",
+    "dest": ".agents/sources/DavidHDev--react-bits",
+    "error": ""
+  },
+  {
+    "repo": "ibelick/motion-primitives",
+    "status": "cloned",
+    "dest": ".agents/sources/ibelick--motion-primitives",
+    "error": ""
+  },
+  {
+    "repo": "animate-ui/animate-ui",
+    "status": "cloned",
+    "dest": ".agents/sources/animate-ui--animate-ui",
+    "error": ""
+  },
+  {
+    "repo": "origin-space/originui",
+    "status": "cloned",
+    "dest": ".agents/sources/origin-space--originui",
+    "error": ""
+  },
+  {
+    "repo": "shadcn-ui/ui",
+    "status": "cloned",
+    "dest": ".agents/sources/shadcn-ui--ui",
+    "error": ""
+  },
+  {
+    "repo": "greensock/GSAP",
+    "status": "cloned",
+    "dest": ".agents/sources/greensock--GSAP",
+    "error": ""
+  },
+  {
+    "repo": "barvian/number-flow",
+    "status": "cloned",
+    "dest": ".agents/sources/barvian--number-flow",
+    "error": ""
+  },
+  {
+    "repo": "motiondivision/motion",
+    "status": "cloned",
+    "dest": ".agents/sources/motiondivision--motion",
+    "error": ""
+  },
+  {
+    "repo": "darkroomengineering/lenis",
+    "status": "cloned",
+    "dest": ".agents/sources/darkroomengineering--lenis",
+    "error": ""
+  },
+  {
+    "repo": "mrdoob/three.js",
+    "status": "cloned",
+    "dest": ".agents/sources/mrdoob--three.js",
+    "error": ""
+  },
+  {
+    "repo": "pmndrs/react-three-fiber",
+    "status": "cloned",
+    "dest": ".agents/sources/pmndrs--react-three-fiber",
+    "error": ""
+  },
+  {
+    "repo": "pmndrs/drei",
+    "status": "cloned",
+    "dest": ".agents/sources/pmndrs--drei",
+    "error": ""
+  },
+  {
+    "repo": "lucide-icons/lucide",
+    "status": "cloned",
+    "dest": ".agents/sources/lucide-icons--lucide",
+    "error": ""
+  },
+  {
+    "repo": "birobirobiro/awesome-shadcn-ui",
+    "status": "cloned",
+    "dest": ".agents/sources/birobirobiro--awesome-shadcn-ui",
+    "error": ""
+  },
+  {
+    "repo": "maplibre/maplibre-gl-js",
+    "status": "cloned",
+    "dest": ".agents/sources/maplibre--maplibre-gl-js",
+    "error": ""
+  },
+  {
+    "repo": "AnmolSaini16/mapcn",
+    "status": "cloned",
+    "dest": ".agents/sources/AnmolSaini16--mapcn",
+    "error": ""
+  },
+  {
+    "repo": "visgl/deck.gl",
+    "status": "cloned",
+    "dest": ".agents/sources/visgl--deck.gl",
+    "error": ""
+  },
+  {
+    "repo": "vasturiano/globe.gl",
+    "status": "cloned",
+    "dest": ".agents/sources/vasturiano--globe.gl",
+    "error": ""
+  },
+  {
+    "repo": "vasturiano/react-globe.gl",
+    "status": "cloned",
+    "dest": ".agents/sources/vasturiano--react-globe.gl",
+    "error": ""
+  },
+  {
+    "repo": "apache/echarts",
+    "status": "cloned",
+    "dest": ".agents/sources/apache--echarts",
+    "error": ""
+  },
+  {
+    "repo": "TanStack/virtual",
+    "status": "cloned",
+    "dest": ".agents/sources/TanStack--virtual",
+    "error": ""
+  },
+  {
+    "repo": "TanStack/table",
+    "status": "cloned",
+    "dest": ".agents/sources/TanStack--table",
+    "error": ""
+  },
+  {
+    "repo": "TanStack/query",
+    "status": "cloned",
+    "dest": ".agents/sources/TanStack--query",
+    "error": ""
+  },
+  {
+    "repo": "d3/d3",
+    "status": "cloned",
+    "dest": ".agents/sources/d3--d3",
+    "error": ""
+  },
+  {
+    "repo": "clauderic/dnd-kit",
+    "status": "cloned",
+    "dest": ".agents/sources/clauderic--dnd-kit",
+    "error": ""
+  },
+  {
+    "repo": "xyflow/xyflow",
+    "status": "cloned",
+    "dest": ".agents/sources/xyflow--xyflow",
+    "error": ""
+  },
+  {
+    "repo": "recharts/recharts",
+    "status": "cloned",
+    "dest": ".agents/sources/recharts--recharts",
+    "error": ""
+  },
+  {
+    "repo": "fullcalendar/fullcalendar",
+    "status": "cloned",
+    "dest": ".agents/sources/fullcalendar--fullcalendar",
+    "error": ""
+  },
+  {
+    "repo": "microsoft/playwright",
+    "status": "cloned",
+    "dest": ".agents/sources/microsoft--playwright",
+    "error": ""
+  },
+  {
+    "repo": "GoogleChrome/lighthouse",
+    "status": "cloned",
+    "dest": ".agents/sources/GoogleChrome--lighthouse",
+    "error": ""
+  },
+  {
+    "repo": "dequelabs/axe-core",
+    "status": "cloned",
+    "dest": ".agents/sources/dequelabs--axe-core",
+    "error": ""
+  },
+  {
+    "repo": "storybookjs/storybook",
+    "status": "cloned",
+    "dest": ".agents/sources/storybookjs--storybook",
+    "error": ""
+  }
+]
