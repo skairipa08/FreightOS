@@ -1,1 +1,31 @@
-{"name":"freightos","private":true,"packageManager":"pnpm@9.1.0","scripts":{"dev":"pnpm --filter web dev","build":"turbo run build","lint":"turbo run lint","typecheck":"turbo run typecheck","test:e2e":"playwright test"},"devDependencies":{"@axe-core/playwright":"^4.14.1","@playwright/test":"^1.65.2","turbo":"^2.11.14"}}
+{
+  "name": "freightos",
+  "private": true,
+  "packageManager": "pnpm@9.1.0",
+  "scripts": {
+    "dev": "turbo run dev --filter=web --filter=api",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test:e2e": "playwright test",
+    "dev:web": "pnpm --filter web dev",
+    "test": "pnpm --filter api test",
+    "test:integration": "node --env-file-if-exists=.env scripts/test-database.cjs integration",
+    "test:e2e:backend": "node --env-file-if-exists=.env scripts/test-database.cjs browser",
+    "db:up": "docker compose -f infrastructure/compose.yaml up -d --wait database",
+    "db:test:up": "docker compose -f infrastructure/compose.yaml --profile test up -d --wait database-test",
+    "db:migrate": "pnpm --filter api db:migrate",
+    "db:seed": "pnpm --filter api db:seed"
+  },
+  "pnpm": {
+    "overrides": {
+      "@prisma/config@6.19.3>deepmerge-ts": "8.0.2",
+      "@prisma/config@6.19.3>effect": "3.22.1"
+    }
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
+    "turbo": "^2.11.14"
+  }
+}

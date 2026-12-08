@@ -1,0 +1,87 @@
+import { mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+const artifacts = 'docs/screenshots/sprint-03';
+const password = process.env.DEV_SEED_PASSWORD!;
+
+async function signIn(page: Page, email: string) {
+  await page.goto('/private-workspace');
+  await page.getByLabel('E-posta').fill(email);
+  await page.getByLabel('Parola').fill(password);
+  await page.getByRole('button', { name: 'Giriş yap', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Organizasyon', exact: true })).toBeVisible();
+}
+
+test('özel çalışma alanı PostgreSQL kaydını oluşturur, düzenler ve şirketler arasında ayırır', async ({ page, browser, baseURL }) => {
+  await signIn(page, 'owner@north.example.test');
+  const org = await page.getByRole('combobox', { name: 'Organizasyon', exact: true }).inputValue();
+  const suffix = randomUUID().slice(0, 8);
+  const cargo = 'Test paleti ' + suffix;
+  const updated = 'Düzenlenen palet ' + suffix;
+  await page.getByRole('button', { name: 'Yeni yük kaydı' }).click();
+  for (const [label, value] of Object.entries({
+    'Yükleme şehri': 'Leipzig', 'Yükleme ülkesi': 'DE',
+    'Teslimat şehri': 'Lyon', 'Teslimat ülkesi': 'FR',
+    'Yük açıklaması': cargo, 'Yükleme tarihi': '2027-03-10',
+    'Ağırlık (kg)': '12000', 'Mesafe (km)': '1080', 'Navlun tutarı': '1280,50',
+  })) await page.getByLabel(label, { exact: true }).fill(value);
+
+  const created = page.waitForResponse(response => response.url().endsWith('/api/v1/freight-listings') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Kaydet' }).click();
+  const creation = await created;
+  expect(creation.status()).toBe(201);
+  const { id } = await creation.json();
+  const row = page.getByRole('listitem').filter({ hasText: cargo });
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Düzenle' }).click();
+  await page.getByLabel('Yük açıklaması', { exact: true }).fill(updated);
+  await page.getByLabel('Mesafe (km)', { exact: true }).clear();
+  await page.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(page.getByText(updated, { exact: false })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(updated, { exact: false })).toBeVisible();
+  const stored = await page.request.get('/api/v1/freight-listings/' + id, { headers: { 'X-Organization-Id': org } });
+  expect(stored.ok()).toBeTruthy();
+  expect((await stored.json()).distanceKm).toBeNull();
+  const a11y = await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(a11y.violations).toEqual([]);
+  if (process.env.SPRINT03_SCREENSHOTS === 'true') {
+    await mkdir(artifacts, { recursive: true });
+    await page.screenshot({ path: artifacts + '/private-freight.png' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: artifacts + '/private-freight-mobile.png' });
+    const swagger = await page.context().newPage();
+    await swagger.goto('http://127.0.0.1:3001/docs');
+    await expect(swagger.getByRole('heading', { name: /FreightOS Özel Operasyon API/ })).toBeVisible();
+    await swagger.screenshot({ path: artifacts + '/swagger.png' });
+    await swagger.close();
+  }
+
+  const other = await browser.newContext({ baseURL });
+  try {
+    const second = await other.newPage();
+    await signIn(second, 'owner@south.example.test');
+    const secondOrg = await second.getByRole('combobox', { name: 'Organizasyon', exact: true }).inputValue();
+    expect(secondOrg).not.toBe(org);
+    await expect(second.getByText('Bu görünümde yük kaydı yok.')).toBeVisible();
+    const denied = await second.request.get('/api/v1/freight-listings/' + id, { headers: { 'X-Organization-Id': secondOrg } });
+    expect(denied.status()).toBe(404);
+  } finally {
+    await other.close();
+  }
+
+  const demoRequests: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/v1/')) demoRequests.push(request.url()); });
+  await page.goto('/app/marketplace');
+  await expect(page.getByRole('heading', { name: 'Marketplace', exact: true })).toBeVisible();
+  await expect(page.getByText(updated, { exact: false })).toHaveCount(0);
+  expect(demoRequests).toEqual([]);
+
+  await page.goto('/private-workspace');
+  await page.getByRole('button', { name: 'Oturumu kapat' }).click();
+  await expect(page.getByRole('button', { name: 'Giriş yap', exact: true })).toBeVisible();
+  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
+});

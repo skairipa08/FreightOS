@@ -1,0 +1,51 @@
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Module, NotFoundException, SetMetadata, UseGuards, applyDecorators } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { idSchema, type Role } from '@freightos/contracts';
+import { SessionGuard, AuthModule } from './auth';
+import { AuditLogs, AuditLogsModule } from './audit-logs';
+import type { ApiRequest } from './http';
+import { Memberships, MembershipsModule } from './memberships';
+
+export type Permission = 'read' | 'write' | 'archive';
+const permissions: Record<Role, readonly Permission[]> = {
+  OWNER: ['read', 'write', 'archive'],
+  ADMIN: ['read', 'write', 'archive'],
+  DISPATCHER: ['read', 'write'],
+  VIEWER: ['read'],
+};
+
+export function permits(role: Role, permission: Permission) {
+  return permissions[role].includes(permission);
+}
+
+const PERMISSION = Symbol('PERMISSION');
+
+@Injectable()
+class OrganizationGuard implements CanActivate {
+  constructor(private readonly memberships: Memberships, private readonly audit: AuditLogs, private readonly reflector: Reflector) {}
+
+  async canActivate(context: ExecutionContext) {
+    const request = context.switchToHttp().getRequest<ApiRequest>();
+    const organizationId = idSchema.safeParse(request.get('x-organization-id'));
+    const userId = request.session!.userId;
+    const role = organizationId.success ? await this.memberships.role(userId, organizationId.data) : undefined;
+    if (!organizationId.success || !role) {
+      await this.audit.denied(request);
+      throw new NotFoundException();
+    }
+    request.scope = { userId, organizationId: organizationId.data, role };
+    const permission = this.reflector.get<Permission>(PERMISSION, context.getHandler());
+    if (!permits(role, permission)) {
+      await this.audit.denied(request);
+      throw new ForbiddenException();
+    }
+    return true;
+  }
+}
+
+export function OrganizationAccess(permission: Permission) {
+  return applyDecorators(SetMetadata(PERMISSION, permission), UseGuards(SessionGuard, OrganizationGuard));
+}
+
+@Module({ imports: [AuthModule, MembershipsModule, AuditLogsModule], providers: [OrganizationGuard], exports: [OrganizationGuard, AuthModule] })
+export class AuthorizationModule {}

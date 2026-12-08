@@ -1,0 +1,35 @@
+name: freightos
+services:
+  database:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_DB: freightos
+      POSTGRES_USER: freightos
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - freight-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U freightos -d freightos"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  database-test:
+    profiles: ["test"]
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_DB: freightos_test
+      POSTGRES_USER: freightos_test
+      POSTGRES_PASSWORD: ${TEST_DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:5434:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U freightos_test -d freightos_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  freight-data:

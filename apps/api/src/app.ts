@@ -1,0 +1,137 @@
+import 'reflect-metadata';
+import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { type NestExpressApplication } from '@nestjs/platform-express';
+import { ApiTags, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { healthSchema, readySchema } from '@freightos/contracts';
+import { randomUUID } from 'node:crypto';
+import { json, type Request, type Response, type NextFunction } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
+import { AuditLogs, AuditLogsModule } from './audit-logs';
+import { AuthModule, sessionCookie } from './auth';
+import { CONFIG, ConfigModule, type Config } from './config';
+import { Database, DatabaseModule } from './database';
+import { FreightListingsModule } from './freight-listings';
+import { ErrorFilter, logger, sendError, type ApiRequest } from './http';
+import { Contract } from './openapi';
+import { OrganizationsModule } from './organizations';
+
+export const prefix = 'api/v1';
+
+@ApiTags('Sistem')
+@Controller()
+class HealthController {
+  constructor(private readonly db: Database) {}
+
+  @Get('health')
+  @Contract({ result: healthSchema })
+  health() { return { status: 'ok' }; }
+
+  @Get('ready')
+  @Contract({ result: readySchema, errors: [503] })
+  async ready() {
+    try {
+      await this.db.$queryRaw`SELECT 1`;
+      return { status: 'ready' };
+    } catch {
+      throw new ServiceUnavailableException();
+    }
+  }
+}
+
+@Module({ imports: [DatabaseModule], controllers: [HealthController] })
+class HealthModule {}
+
+@Module({ imports: [ConfigModule, HealthModule, AuthModule, OrganizationsModule, FreightListingsModule, AuditLogsModule] })
+class AppModule {}
+
+export async function createApp() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
+    abortOnError: false,
+    logger: false,
+  });
+  const config = app.get<Config>(CONFIG);
+  const audit = app.get(AuditLogs);
+  const browserOrigins = new Set(config.origins);
+  const mutationOrigins = new Set(browserOrigins);
+  if (config.swagger) {
+    mutationOrigins.add('http://localhost:' + config.port);
+    mutationOrigins.add('http://127.0.0.1:' + config.port);
+    mutationOrigins.add('http://[::1]:' + config.port);
+  }
+  app.setGlobalPrefix(prefix);
+  app.disable('x-powered-by');
+  app.use((request: ApiRequest, response: Response, next: NextFunction) => {
+    request.requestId = randomUUID();
+    response.setHeader('X-Request-Id', request.requestId);
+    response.setHeader('Cache-Control', 'no-store');
+    response.on('finish', () => logger.info({
+      requestId: request.requestId, method: request.method, status: response.statusCode,
+    }, 'HTTP isteği'));
+    next();
+  });
+  app.use(helmet(config.secureCookies ? undefined : { strictTransportSecurity: false, contentSecurityPolicy: {
+    directives: { upgradeInsecureRequests: null },
+  } }));
+  app.enableCors({ origin: [...browserOrigins], credentials: true, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'X-Organization-Id'], exposedHeaders: ['X-Request-Id'] });
+  app.use('/' + prefix, rateLimit({
+    windowMs: 60_000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false,
+    // The socket peer is authoritative until a trusted ingress is configured.
+    validate: { xForwardedForHeader: false },
+    handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
+  }));
+  app.use('/' + prefix, async (request: ApiRequest, response: Response, next: NextFunction) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return next();
+    const origin = request.get('origin');
+    if (!origin || !mutationOrigins.has(origin)) {
+      await audit.denied(request);
+      sendError(response, request.requestId, 403);
+      return;
+    }
+    next();
+  });
+  app.use('/' + prefix + '/auth/login', rateLimit({
+    windowMs: 15 * 60_000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false,
+    validate: { xForwardedForHeader: false },
+    skip: request => request.method !== 'POST',
+    handler: async (request, response) => {
+      const apiRequest = request as ApiRequest;
+      try {
+        await audit.record(apiRequest, 'LOGIN_FAILED');
+      } catch {
+        logger.error({ requestId: apiRequest.requestId }, 'Giriş sınırı kaydı yazılamadı');
+      }
+      sendError(response, apiRequest.requestId, 429);
+    },
+  }));
+  app.use('/' + prefix, (request: ApiRequest, response: Response, next: NextFunction) => {
+    if ((request.method === 'PATCH' || (request.method === 'POST' && request.path !== '/auth/logout'))
+      && !request.is('application/json')) {
+      sendError(response, request.requestId, 415);
+      return;
+    }
+    next();
+  });
+  app.use(json({ limit: '16kb', inflate: false, strict: true }));
+  app.use((error: { status?: number }, request: Request, response: Response, _next: NextFunction) => {
+    void _next;
+    sendError(response, (request as ApiRequest).requestId, [400, 413, 415].includes(error.status ?? 0) ? error.status! : 500);
+  });
+  app.useGlobalFilters(new ErrorFilter());
+
+  if (config.swagger) {
+    const options = new DocumentBuilder()
+      .setTitle('FreightOS Özel Operasyon API')
+      .setVersion('1.0.0')
+      .setDescription('Geliştirme hesabıyla giriş yaptıktan sonra korumalı uç noktaları bu sekmede kullanabilirsiniz.')
+      .addCookieAuth(sessionCookie, { type: 'apiKey' }, 'session')
+      .build();
+    SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, options), {
+      swaggerOptions: { persistAuthorization: false },
+    });
+  }
+  return app;
+}

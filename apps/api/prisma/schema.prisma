@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  DISPATCHER
+  VIEWER
+}
+
+enum FreightStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum AuditAction {
+  LOGIN_SUCCEEDED
+  LOGIN_FAILED
+  ACCESS_DENIED
+  FREIGHT_CREATED
+  FREIGHT_UPDATED
+  FREIGHT_ARCHIVED
+}
+
+model User {
+  id           String                   @id @default(uuid()) @db.Uuid
+  email        String                   @unique @db.VarChar(254)
+  passwordHash String
+  disabledAt   DateTime?                @db.Timestamptz(3)
+  createdAt    DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime                 @updatedAt @db.Timestamptz(3)
+  memberships  OrganizationMembership[]
+  sessions     Session[]
+  auditLogs    AuditLog[]
+}
+
+model Organization {
+  id           String                   @id @default(uuid()) @db.Uuid
+  name         String                   @db.VarChar(120)
+  createdAt    DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime                 @updatedAt @db.Timestamptz(3)
+  memberships  OrganizationMembership[]
+  freight      FreightListing[]
+  auditLogs    AuditLog[]
+}
+
+model OrganizationMembership {
+  userId         String       @db.Uuid
+  organizationId String       @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  role           Role
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@id([userId, organizationId])
+  @@index([organizationId])
+}
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  tokenHash String    @unique @db.Char(64)
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model FreightListing {
+  id                 String        @id @default(uuid()) @db.Uuid
+  organizationId     String        @db.Uuid
+  organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  originCity         String        @db.VarChar(120)
+  originCountry      String        @db.Char(2)
+  destinationCity    String        @db.VarChar(120)
+  destinationCountry String        @db.Char(2)
+  cargo              String        @db.VarChar(120)
+  pickupDate         DateTime      @db.Date
+  weightKg           Int
+  distanceKm         Int?
+  rateAmount         Decimal       @db.Decimal(11, 2)
+  currency           String        @db.Char(3)
+  status             FreightStatus @default(ACTIVE)
+  archivedAt         DateTime?     @db.Timestamptz(3)
+  version            Int           @default(1)
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([organizationId, status, createdAt, id])
+  @@index([organizationId, status, pickupDate, id])
+}
+
+model AuditLog {
+  id             String        @id @default(uuid()) @db.Uuid
+  actorId        String?       @db.Uuid
+  actor          User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  organizationId String?       @db.Uuid
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  requestId      String        @db.Uuid
+  resourceId     String?       @db.Uuid
+  action         AuditAction
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+}

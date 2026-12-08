@@ -3,7 +3,7 @@ on:
   push:
   pull_request:
 jobs:
-  web:
+  quality:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +16,24 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: pnpm typecheck
       - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm test
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+      - name: Ayrı test veritabanını başlat
+        shell: bash
+        run: |
+          test_password="$(openssl rand -hex 24)"
+          seed_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$test_password"
+          echo "::add-mask::$seed_password"
+          {
+            echo "TEST_DB_PASSWORD=$test_password"
+            echo "TEST_DATABASE_URL=postgresql://freightos_test:$test_password@127.0.0.1:5434/freightos_test"
+            echo "DEV_SEED_PASSWORD=$seed_password"
+            echo "REQUIRE_POSTGIS=true"
+          } >> "$GITHUB_ENV"
+          TEST_DB_PASSWORD="$test_password" pnpm db:test:up
+      - run: pnpm test:integration
+      - run: pnpm test:e2e:backend

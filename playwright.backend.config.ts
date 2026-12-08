@@ -1,0 +1,25 @@
+import { defineConfig, devices } from '@playwright/test';
+
+const origin = 'http://127.0.0.1:3102';
+export default defineConfig({
+  testDir: './tests/backend',
+  workers: 1,
+  use: { ...devices['Desktop Chrome'], baseURL: origin },
+  webServer: [
+    {
+      command: 'pnpm --filter api start',
+      url: 'http://127.0.0.1:3001/api/v1/ready',
+      env: { API_HOST: '127.0.0.1', API_PORT: '3001', SWAGGER_ENABLED: 'true', WEB_ORIGINS: origin },
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: 'pnpm --filter web start --hostname 127.0.0.1 --port 3102',
+      url: origin,
+      env: { NODE_ENV: 'production' },
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
+  reporter: 'list',
+});

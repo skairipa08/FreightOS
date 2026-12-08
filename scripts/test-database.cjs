@@ -1,0 +1,34 @@
+const { spawnSync } = require('node:child_process');
+const { resolve } = require('node:path');
+
+function testEnv() {
+  const database = new URL(process.env.TEST_DATABASE_URL ?? '');
+  const development = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : undefined;
+  if (!['postgres:', 'postgresql:'].includes(database.protocol)
+    || !['localhost', '127.0.0.1', '[::1]'].includes(database.hostname)
+    || database.pathname !== '/freightos_test'
+    || development?.pathname === '/freightos_test') {
+    throw new Error('TEST_DATABASE_URL yalnızca ayrı, yerel freightos_test veritabanına bağlanmalıdır.');
+  }
+  return { ...process.env, DATABASE_URL: database.toString(), NODE_ENV: 'test' };
+}
+
+function run(cwd, args, env) {
+  const { status, error } = spawnSync(process.execPath, args, { cwd, env, stdio: 'inherit' });
+  if (error) throw error;
+  if (status !== 0) process.exit(status ?? 1);
+}
+
+const env = testEnv();
+const api = resolve(__dirname, '../apps/api');
+run(api, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], env);
+run(api, ['dist/seed.js'], env);
+
+switch (process.argv[2]) {
+  case 'integration':
+    run(api, ['--test', 'dist/test/integration.test.js'], env);
+    break;
+  case 'browser':
+    run(resolve(__dirname, '..'), ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.backend.config.ts'], env);
+    break;
+}
