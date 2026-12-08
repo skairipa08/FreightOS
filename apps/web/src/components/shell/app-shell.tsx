@@ -32,9 +32,12 @@ export function WorkspaceBrand({ compact = false }: { compact?: boolean }) {
   </Link>;
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+export function PageHeader({ title, description, actions, context }: {
+  title: string; description?: string; actions?: ReactNode; context?: string;
+}) {
   return <div className="content-heading">
-    <div><h1>{title}</h1>{description && <p>{description}</p>}</div>{actions}
+    <div>{context && <div className="section-index">{context}</div>}<h1>{title}</h1>{description && <p>{description}</p>}</div>
+    {actions}
   </div>;
 }
 

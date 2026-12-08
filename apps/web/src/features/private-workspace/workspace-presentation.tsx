@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Building2, LayoutDashboard, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Users, X } from 'lucide-react';
 import type { Identity, Organization } from '@freightos/contracts';
@@ -28,12 +28,25 @@ export function PrivateShell({ user, signOut, signingOut, active, switcher, view
   const { t, locale } = useAccountLocale();
   const [theme, setTheme] = useState('dark');
   const [mobile, setMobile] = useState(false);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const mobileClose = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const timer = setTimeout(() => {
       try { if (localStorage.getItem('freightos-theme') === 'light') setTheme('light'); } catch {}
     }, 0);
     return () => clearTimeout(timer);
   }, []);
+  useEffect(() => {
+    if (!mobile) return;
+    mobileClose.current?.focus();
+    function onEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setMobile(false);
+      mobileToggle.current?.focus();
+    }
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, [mobile]);
 
   const pages = [
     { id: 'overview', label: t.overview, icon: LayoutDashboard, available: Boolean(active) },
@@ -51,12 +64,17 @@ export function PrivateShell({ user, signOut, signingOut, active, switcher, view
     try { localStorage.setItem('freightos-theme', next); } catch {}
   }
 
+  function closeMobile() {
+    setMobile(false);
+    mobileToggle.current?.focus();
+  }
+
   return <AppShell theme={theme} className="private-workspace private-app"
     sidebar={<>
       <AccountLanguage />
-      {mobile && <button className="mobile-scrim" tabIndex={-1} aria-label={t.close} onClick={() => setMobile(false)} />}
+      {mobile && <button type="button" className="mobile-scrim" tabIndex={-1} aria-hidden="true" onClick={closeMobile} />}
       <Sidebar label={t.navigation} mobile={mobile}
-        brandAction={mobile && <button type="button" className="private-nav-close" aria-label={t.close} onClick={() => setMobile(false)}><X size={18} /></button>}
+        brandAction={mobile && <button ref={mobileClose} type="button" className="private-nav-close" aria-label={t.close} onClick={closeMobile}><X size={18} /></button>}
         context={active && <div className="workspace-switch">
           <span className="avatar" aria-hidden="true">{active.name.slice(0, 1).toLocaleUpperCase(locale)}</span>
           <div><b>{active.name}</b><small>{t[roleKey[active.role]]}</small></div>
@@ -70,12 +88,12 @@ export function PrivateShell({ user, signOut, signingOut, active, switcher, view
         </>}>
         {pages.filter(page => page.available).map(({ id, label, icon: Icon }) =>
           <button key={id} type="button" className={view === id ? 'active' : undefined} aria-current={view === id ? 'page' : undefined} title={label}
-            onClick={() => { changeView(id); setMobile(false); }}><Icon size={17} aria-hidden="true" /><span>{label}</span></button>)}
+            onClick={() => { changeView(id); if (mobile) closeMobile(); }}><Icon size={17} aria-hidden="true" /><span>{label}</span></button>)}
         {switcher && <div className="company-switcher-mobile">{switcher}</div>}
       </Sidebar>
     </>}
     header={<HeaderBar
-      leading={<button type="button" className="mobile-menu" aria-label={t.navigation} aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={20} /></button>}
+      leading={<button ref={mobileToggle} type="button" className="mobile-menu" aria-label={t.navigation} aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={20} /></button>}
       actions={<>
         <div className="company-switcher-desktop">{switcher}</div>
         <LanguageSelect />

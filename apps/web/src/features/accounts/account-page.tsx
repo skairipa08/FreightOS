@@ -9,6 +9,8 @@ import {
   loginSchema, tokenSchema, type Locale,
 } from '@freightos/contracts';
 import { Button } from '@/components/ui/button';
+import { FormField } from '@/components/ui/form-field';
+import { Toast } from '@/components/ui/feedback';
 import { ApiError, privateApi } from '@/features/private-workspace/api-client';
 import { localizedError, setAccountLocale, useAccountLocale } from './i18n';
 import { AccessShell } from './access-shell';
@@ -158,20 +160,20 @@ export function AccountPage({ screen }: { screen: Screen }) {
           <>
             <form className="private-panel private-login" onSubmit={submit} key={screen}>
               {(screen === 'register' || screen === 'onboarding') && <>
-                <label>{t.first}<input name="firstName" required maxLength={80} autoComplete="given-name" defaultValue={profile?.firstName ?? ''} /></label>
-                <label>{t.last}<input name="lastName" required maxLength={80} autoComplete="family-name" defaultValue={profile?.lastName ?? ''} /></label>
+                <FormField label={t.first}><input name="firstName" required maxLength={80} autoComplete="given-name" defaultValue={profile?.firstName ?? ''} /></FormField>
+                <FormField label={t.last}><input name="lastName" required maxLength={80} autoComplete="family-name" defaultValue={profile?.lastName ?? ''} /></FormField>
               </>}
               {(screen === 'login' || screen === 'register' || screen === 'forgot') &&
-                <label>{t.email}<input name="email" required type="email" maxLength={254} aria-invalid={invalidFields.includes('email') || undefined} autoComplete={screen === 'login' ? 'username' : 'email'} /></label>}
+                <FormField label={t.email}><input name="email" required type="email" maxLength={254} aria-invalid={invalidFields.includes('email') || undefined} autoComplete={screen === 'login' ? 'username' : 'email'} /></FormField>}
               {(screen === 'login' || screen === 'register' || screen === 'reset') &&
                 <PasswordField name="password" label={t.password} current={screen === 'login'} invalid={invalidFields.includes('password')} />}
               {(screen === 'register' || screen === 'reset') &&
                 <PasswordField name="passwordConfirmation" label={t.confirmation} invalid={invalidFields.includes('passwordConfirmation')} />}
               {(screen === 'verify' || screen === 'reset' || screen === 'invite') && <>
                 <p>{t.instructions}</p>
-                <label>{t.code}<input name="token" maxLength={43} autoComplete="off" spellCheck={false} /></label>
+                <FormField label={t.code}><input name="token" maxLength={43} autoComplete="off" spellCheck={false} /></FormField>
               </>}
-              {message && <p role="status">{message}</p>}
+              {message && <Toast>{message}</Toast>}
               {error && <p role="alert">{error}</p>}
               <Button type="submit" disabled={pending}>{pending ? t.loading : screen === 'forgot' ? t.send :
                 screen === 'onboarding' ? t.continue : t[screen]}</Button>
@@ -179,7 +181,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
             </form>
             {screen === 'verify' && (
               <form className="private-panel private-login" onSubmit={submit}>
-                <label>{t.email}<input name="email" required type="email" autoComplete="email" /></label>
+                <FormField label={t.email}><input name="email" required type="email" autoComplete="email" /></FormField>
                 <Button type="submit" data-action="resend" disabled={pending}>{t.resend}</Button>
               </form>
             )}

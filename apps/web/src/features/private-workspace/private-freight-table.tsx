@@ -5,6 +5,7 @@ import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-
 import type { Freight } from '@freightos/contracts';
 import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
+import { StatusBadge } from '@/components/ui/feedback';
 import { useAccountLocale } from '@/features/accounts/i18n';
 
 export function PrivateFreightTable({ items, edit, archive, busy }: {
@@ -16,7 +17,7 @@ export function PrivateFreightTable({ items, edit, archive, busy }: {
     { accessorKey: 'cargo', header: t.cargoLabel, cell: ({ row }) => <>{row.original.cargo}<small>{row.original.weightKg.toLocaleString(locale)} kg</small></> },
     { accessorKey: 'pickupDate', header: t.pickup, cell: ({ row }) => <Pickup item={row.original} locale={locale} /> },
     { accessorKey: 'rateAmount', header: t.rate, cell: ({ row }) => rate(row.original, locale) },
-    { accessorKey: 'status', header: t.status, cell: ({ row }) => <StatusBadge archived={row.original.status === 'ARCHIVED'} /> },
+    { accessorKey: 'status', header: t.status, cell: ({ row }) => <LoadStatus archived={row.original.status === 'ARCHIVED'} /> },
     ...(edit || archive ? [{
       id: 'actions', header: t.actions, cell: ({ row }: { row: { original: Freight } }) => <LoadActions item={row.original} edit={edit} archive={archive} busy={busy} />,
     }] : []),
@@ -27,7 +28,7 @@ export function PrivateFreightTable({ items, edit, archive, busy }: {
     <DataTable table={table} className="private-freight-table desktop-freight" label={t.myFreight} />
     <ul className="mobile-freight private-freight-cards">
       {items.map(item => <li key={item.id}>
-        <div><strong>{lane(item)}</strong><StatusBadge archived={item.status === 'ARCHIVED'} /></div>
+        <div><strong>{lane(item)}</strong><LoadStatus archived={item.status === 'ARCHIVED'} /></div>
         <span>{item.cargo} · {item.weightKg.toLocaleString(locale)} kg</span>
         <div><strong>{rate(item, locale)}</strong><Pickup item={item} locale={locale} /></div>
         <LoadActions item={item} edit={edit} archive={archive} busy={busy} />
@@ -50,9 +51,9 @@ function Pickup({ item, locale }: { item: Freight; locale: string }) {
     .format(new Date(item.pickupDate))}</time>;
 }
 
-function StatusBadge({ archived }: { archived: boolean }) {
+function LoadStatus({ archived }: { archived: boolean }) {
   const { t } = useAccountLocale();
-  return <span className="private-status" data-archived={archived}>{archived ? t.archived : t.active}</span>;
+  return <StatusBadge muted={archived}>{archived ? t.archived : t.active}</StatusBadge>;
 }
 
 function LoadActions({ item, edit, archive, busy }: {

@@ -7,6 +7,8 @@ import { ArrowRight, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { FilterBar } from '@/components/ui/filter-bar';
+import { Toast } from '@/components/ui/feedback';
 import { localizedError, roleKey, useAccountLocale } from '@/features/accounts/i18n';
 import { AccessShell } from '@/features/accounts/access-shell';
 import { PasswordField } from '@/features/accounts/account-page';
@@ -250,7 +252,7 @@ function Listings({ organization, userId, expire }: { organization: Organization
   const busy = save.isPending || archive.isPending;
 
   return <section aria-label={t.myFreight}>
-    <div className="private-filter-bar">
+    <FilterBar className="private-filter-bar">
       <form ref={filterForm} className="private-actions private-filters" onSubmit={search}>
         <label>{t.loadSearch}<input name="search" type="search" maxLength={80} /></label>
         <RegionalField name="country" label={t.origin} initial="" optional />
@@ -269,9 +271,9 @@ function Listings({ organization, userId, expire }: { organization: Organization
         </select></label>
         {canEdit && <Button disabled={busy} onClick={() => openEditor('new')}><Plus size={17} />{t.newLoad}</Button>}
       </div>
-    </div>
+    </FilterBar>
     {filterError && <p role="alert">{filterError}</p>}
-    {notice && <p className="private-toast" role="status">{notice}</p>}
+    {notice && <Toast>{notice}</Toast>}
     <Dialog open={Boolean(editor && canEdit)} onOpenChange={open => { if (!open && !busy) openEditor(null); }}
       title={editorTitle} drawer className="private-workspace private-dialog" closeLabel={t.close}>
       {editor && <FreightEditor key={editor === 'new' ? editor : editor.id} listing={editor === 'new' ? undefined : editor}

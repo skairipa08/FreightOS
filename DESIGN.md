@@ -12,7 +12,7 @@ Space Grotesk başlık ve sayıları, DM Sans gövde metni ve kontrolleri taşı
 
 ## Çalışma alanı
 
-`AppShell`, `Sidebar`, `HeaderBar`, `Breadcrumbs` ve `DataTable` demo ile özel alan tarafından kullanılır. Özel alanda şirket seçimi, kullanıcı menüsü, rol bazlı gezinme ve API durumları yer alır. Masaüstünde veri satırları, mobil görünümde yük kartları kullanılır.
+`AppShell`, `Sidebar`, `HeaderBar`, `PageHeader`, `Breadcrumbs`, `DataTable`, `FilterBar` ve `StatusBadge` demo ile özel alan tarafından kullanılır. Özel alan şirket seçimi, kullanıcı menüsü, rol bazlı gezinme ve API durumları içerir. Access ve ayarlar `FormField` ve `Toast` bileşenlerini paylaşır. `SettingsLayout` şirket, ekip ve hesap ekranlarını düzenler. Masaüstünde veri satırları, mobil görünümde yük kartları kullanılır.
 
 Access masaüstünde görsel ve form olarak iki sütuna ayrılır. Mobilde formlar tek sütunda açılır. Parola denetimi 44 px hedef, görünür etiket, otomatik doldurma ve parola kuralı içerir. Onboarding ilerlemesi profil, şirket bilgileri, faaliyetler, bölgesel tercihler ve hazırlığı gösterir. Ülke, para birimi ve saat dilimi alanları yerelleştirilmiş önerilerle API kodunu kabul eder. Ticari doğrulama durumunu API belirler.
 

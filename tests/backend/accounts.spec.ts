@@ -77,8 +77,9 @@ test('mobil kayıt ve kurulum, şirket değişimi, ekip ve hesap ekranları', as
   await page.getByRole('button', { name: 'Devam et' }).click();
   await page.getByRole('checkbox', { name: /Taşıyıcı/ }).check();
   await page.getByRole('button', { name: 'Devam et' }).click();
-  await page.getByLabel('Ülke kodu', { exact: true }).fill('TR');
+  await page.getByLabel('Ülke kodu', { exact: true }).fill('Türkiye');
   await page.getByLabel('Saat dilimi', { exact: true }).fill('Europe/Istanbul');
+  await expect(page.getByLabel('Ülke kodu', { exact: true })).toHaveValue('TR');
   await page.getByRole('button', { name: 'Çalışma alanını hazırla' }).click();
   await expect(page).toHaveURL(/private-workspace\?organization=/);
   const selector = page.getByRole('combobox', { name: 'Organizasyon', exact: true });
@@ -113,9 +114,12 @@ test('mobil kayıt ve kurulum, şirket değişimi, ekip ve hesap ekranları', as
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('listitem').filter({ hasText: cargo })).toBeVisible();
   await capture(page, 'private-freight-mobile');
-  await page.getByRole('button', { name: 'Çalışma alanı menüsü', exact: true }).click();
+  const menu = page.getByRole('button', { name: 'Çalışma alanı menüsü', exact: true });
+  await menu.click();
   await expect(page.getByRole('combobox', { name: 'Organizasyon', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Kapat', exact: true }).click();
+  await expect(page.locator('.private-nav-close')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Yeni yük kaydı' }).click();
   await expect(page.getByRole('dialog', { name: 'Yeni yük kaydı' })).toBeVisible();

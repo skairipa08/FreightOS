@@ -24,8 +24,8 @@ export function RegionalField({ name, label, initial, optional = false, fieldNam
   }, [initial, locale, name]);
 
   function validate(input: HTMLInputElement) {
-    const code = name === 'timeZone' ? input.value.trim() : input.value.trim().toUpperCase();
-    const matching = options.find(option => option.text.toLocaleLowerCase(locale) === code.toLocaleLowerCase(locale));
+    const value = input.value.trim().toLocaleLowerCase(locale);
+    const matching = options.find(option => option.text.toLocaleLowerCase(locale) === value);
     if (matching) input.value = matching.code;
   }
 
