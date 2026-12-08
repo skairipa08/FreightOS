@@ -6,11 +6,11 @@ import { AuditLogs, AuditLogsModule } from './audit-logs';
 import type { ApiRequest } from './http';
 import { Memberships, MembershipsModule } from './memberships';
 
-export type Permission = 'read' | 'write' | 'archive' | 'team' | 'settings';
+export type Permission = 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch';
 const permissions: Record<Role, readonly Permission[]> = {
-  OWNER: ['read', 'write', 'archive', 'team', 'settings'],
-  ADMIN: ['read', 'write', 'archive', 'team'],
-  DISPATCHER: ['read', 'write'],
+  OWNER: ['read', 'write', 'archive', 'team', 'settings', 'fleet-manage', 'dispatch'],
+  ADMIN: ['read', 'write', 'archive', 'team', 'fleet-manage', 'dispatch'],
+  DISPATCHER: ['read', 'write', 'dispatch'],
   VIEWER: ['read'],
 };
 
@@ -47,5 +47,5 @@ export function OrganizationAccess(permission: Permission) {
   return applyDecorators(SetMetadata(PERMISSION, permission), UseGuards(SessionGuard, OrganizationGuard));
 }
 
-@Module({ imports: [AuthModule, MembershipsModule, AuditLogsModule], providers: [OrganizationGuard], exports: [OrganizationGuard, AuthModule] })
+@Module({ imports: [AuthModule, MembershipsModule, AuditLogsModule], providers: [OrganizationGuard], exports: [OrganizationGuard, AuthModule, MembershipsModule, AuditLogsModule] })
 export class AuthorizationModule {}

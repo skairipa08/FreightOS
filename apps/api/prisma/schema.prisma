@@ -39,6 +39,10 @@ enum AuditAction {
   INVITATION_ACCEPTED
   MEMBERSHIP_ROLE_CHANGED
   MEMBERSHIP_REMOVED
+  VEHICLE_CREATED
+  VEHICLE_UPDATED
+  VEHICLE_ARCHIVED
+  VEHICLE_ODOMETER_RECORDED
 }
 
 enum Locale {
@@ -97,6 +101,7 @@ model Organization {
   updatedAt    DateTime                 @updatedAt @db.Timestamptz(3)
   memberships  OrganizationMembership[]
   freight      FreightListing[]
+  vehicles     Vehicle[]
   auditLogs    AuditLog[]
   invitations  OrganizationInvitation[]
 }
@@ -199,4 +204,57 @@ model AuditLog {
   @@index([organizationId, createdAt])
   @@index([actorId, createdAt])
   @@index([createdAt])
+}
+
+enum VehicleType {
+  TRACTOR
+  RIGID
+  VAN
+  TRAILER
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  MAINTENANCE
+  OUT_OF_SERVICE
+}
+
+model Vehicle {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  plate          String         @db.VarChar(24)
+  plateCountry   String         @db.Char(2)
+  plateKey       String         @db.VarChar(24)
+  make           String         @db.VarChar(80)
+  model          String         @db.VarChar(80)
+  modelYear      Int?
+  type           VehicleType
+  equipment      String?        @db.VarChar(80)
+  payloadKg      Int?
+  volumeM3       Float?
+  pallets        Int?
+  odometerKm     Int?
+  status         VehicleStatus  @default(AVAILABLE)
+  archivedAt     DateTime?      @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+  readings       VehicleOdometerRecord[]
+
+  @@unique([organizationId, plateCountry, plateKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, archivedAt, status, id])
+}
+
+model VehicleOdometerRecord {
+  id          String   @id @default(uuid()) @db.Uuid
+  vehicleId   String   @db.Uuid
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  actorId     String   @db.Uuid
+  previousKm  Int?
+  km          Int
+  reason      String?  @db.VarChar(240)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([vehicleId, createdAt, id])
 }

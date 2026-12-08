@@ -1,0 +1,42 @@
+import { ConflictException, ForbiddenException, Injectable, Module, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AuditLogs, AuditLogsModule } from './audit-logs';
+import { permits, type Permission } from './authorization';
+import { Database, DatabaseModule } from './database';
+import type { ApiRequest } from './http';
+import { Memberships, MembershipsModule } from './memberships';
+
+export function operationConflict(code: string, message: string): never {
+  throw new ConflictException({ code, message });
+}
+
+@Injectable()
+export class OperationsStore {
+  constructor(readonly db: Database, private readonly memberships: Memberships, private readonly audit: AuditLogs) {}
+
+  scoped(request: ApiRequest) {
+    const { organizationId, userId } = request.scope!;
+    return { organizationId, organization: { memberships: { some: { userId } } } };
+  }
+
+  async write<T>(request: ApiRequest, permission: Permission, change: (tx: Prisma.TransactionClient, organizationId: string) => Promise<T>) {
+    const { organizationId, userId } = request.scope!;
+    try {
+      return await this.db.$transaction(async tx => {
+        const role = await this.memberships.role(userId, organizationId, tx);
+        if (!role) throw new NotFoundException();
+        if (!permits(role, permission)) throw new ForbiddenException();
+        return change(tx, organizationId);
+      }, { isolationLevel: 'Serializable' });
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof ForbiddenException) await this.audit.denied(request);
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        operationConflict('OPERATIONS_CONCURRENT', 'Kayıt aynı anda değiştirildi. Yenileyip tekrar deneyin.');
+      }
+      throw error;
+    }
+  }
+}
+
+@Module({ imports: [DatabaseModule, MembershipsModule, AuditLogsModule], providers: [OperationsStore], exports: [OperationsStore] })
+export class OperationsStoreModule {}

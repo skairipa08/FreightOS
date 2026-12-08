@@ -5,7 +5,7 @@ import {
 import type { z } from 'zod';
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly fields?: string[]) {
+  constructor(readonly status: number, message: string, readonly fields?: string[], readonly code?: string) {
     super(message);
   }
 }
@@ -34,7 +34,7 @@ export async function request<T>(path: string, responseSchema: z.ZodType<T> | nu
   if (!response.ok) {
     const error = errorSchema.safeParse(data);
     throw new ApiError(response.status, error.success ? error.data.message : 'API geçerli bir yanıt vermedi.',
-      error.success ? error.data.fields : undefined);
+      error.success ? error.data.fields : undefined, error.success ? error.data.code : undefined);
   }
   const result = responseSchema?.safeParse(data);
   if (result?.success) return result.data;

@@ -1,0 +1,195 @@
+import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { ApiParam, ApiTags } from '@nestjs/swagger';
+import { idSchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, pageQuerySchema,
+  vehicleInputSchema, vehiclePageSchema, vehiclePatchSchema, vehicleQuerySchema, vehicleSchema,
+  type Vehicle, type VehicleInput, type VehiclePatch, type VehicleQuery } from '@freightos/contracts';
+import { Prisma, type Vehicle as VehicleRow } from '@prisma/client';
+import type { z } from 'zod';
+import { AuditLogs, AuditLogsModule } from './audit-logs';
+import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { SchemaPipe, type ApiRequest } from './http';
+import { Contract } from './openapi';
+import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
+
+function serialize({ plateKey: _plateKey, ...row }: VehicleRow): Vehicle {
+  void _plateKey;
+  return { ...row, baseStatus: row.status, activeTrip: null, archivedAt: row.archivedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
+}
+
+const normalizedPlate = (plate: string) => plate.replace(/[^A-Z0-9]/g, '');
+const orders = {
+  plate: { plate: 'asc' }, newest: { createdAt: 'desc' }, odometer: { odometerKm: { sort: 'desc', nulls: 'last' } },
+} satisfies Record<VehicleQuery['sort'], Prisma.VehicleOrderByWithRelationInput>;
+
+@Injectable()
+class Vehicles {
+  constructor(private readonly store: OperationsStore, private readonly audit: AuditLogs) {}
+
+  async list(request: ApiRequest, query: VehicleQuery) {
+    const scope = this.store.scoped(request);
+    const search = query.search;
+    const where: Prisma.VehicleWhereInput = {
+      ...scope,
+      archivedAt: query.archived === 'true' ? { not: null } : null,
+      type: query.type,
+      ...(query.status === 'ON_TRIP' ? { id: { in: [] } } : { status: query.status }),
+      OR: search ? [
+        { plate: { contains: search, mode: 'insensitive' } },
+        { make: { contains: search, mode: 'insensitive' } },
+        { model: { contains: search, mode: 'insensitive' } },
+        ...(normalizedPlate(search.toUpperCase()) ? [{ plateKey: { contains: normalizedPlate(search.toUpperCase()) } }] : []),
+      ] : undefined,
+    };
+    const groupQuery = this.store.db.vehicle.groupBy({ by: ['status'], where: { ...scope, archivedAt: null }, _count: true });
+    const [rows, total, groups, capacity, unknownPayloadCount] = await this.store.db.$transaction([
+      this.store.db.vehicle.findMany({ where, orderBy: [orders[query.sort], { id: 'asc' }],
+        skip: (query.page - 1) * query.limit, take: query.limit }),
+      this.store.db.vehicle.count({ where }),
+      groupQuery,
+      this.store.db.vehicle.aggregate({ where: { ...scope, archivedAt: null, status: 'AVAILABLE', type: { in: ['VAN', 'RIGID'] } },
+        _sum: { payloadKg: true } }),
+      this.store.db.vehicle.count({ where: { ...scope, archivedAt: null, status: 'AVAILABLE', type: { in: ['VAN', 'RIGID'] }, payloadKg: null } }),
+    ], { isolationLevel: 'RepeatableRead' });
+    const count = (status: VehicleRow['status']) => groups.find(group => group.status === status)?._count ?? 0;
+    return { items: rows.map(serialize), total, page: query.page, limit: query.limit, metrics: {
+      total: groups.reduce((sum, group) => sum + group._count, 0),
+      available: count('AVAILABLE'), onTrip: 0, maintenance: count('MAINTENANCE'),
+      knownPayloadKg: capacity._sum.payloadKg ?? 0, unknownPayloadCount,
+    } };
+  }
+
+  async get(request: ApiRequest, id: string) {
+    const row = await this.store.db.vehicle.findFirst({ where: { ...this.store.scoped(request), id } });
+    if (!row) throw new NotFoundException();
+    return serialize(row);
+  }
+
+  async save(request: ApiRequest, input: VehicleInput | VehiclePatch, id?: string) {
+    try {
+      return await this.store.write(request, 'fleet-manage', async (tx, organizationId) => {
+        if (!id) {
+          const data = input as VehicleInput;
+          if (data.type === 'TRAILER' && data.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Treyler için motorlu araç kilometresi kaydedilemez.');
+          const row = await tx.vehicle.create({ data: { ...data, organizationId, plateKey: normalizedPlate(data.plate),
+            readings: data.odometerKm === null ? undefined : { create: { km: data.odometerKm, actorId: request.scope!.userId } } } });
+          await this.audit.record(request, 'VEHICLE_CREATED', { resourceId: row.id }, tx);
+          return serialize(row);
+        }
+        const current = await tx.vehicle.findFirst({ where: { id, organizationId } });
+        if (!current) throw new NotFoundException();
+        if (current.archivedAt) operationConflict('ASSET_ARCHIVED', 'Arşivlenmiş kayıt değiştirilemez.');
+        const { archived, ...changes } = input as VehiclePatch;
+        if (changes.type === 'TRAILER' && current.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Kilometre geçmişi olan araç treylere dönüştürülemez.');
+        const row = await tx.vehicle.update({ where: { organizationId_id: { id, organizationId } }, data: {
+          ...changes, plateKey: changes.plate ? normalizedPlate(changes.plate) : undefined, archivedAt: archived ? new Date() : undefined,
+        } });
+        await this.audit.record(request, archived ? 'VEHICLE_ARCHIVED' : 'VEHICLE_UPDATED', { resourceId: id }, tx);
+        return serialize(row);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        operationConflict('PLATE_EXISTS', 'Bu ülke ve plaka şirket içinde zaten kayıtlı.');
+      }
+      throw error;
+    }
+  }
+
+  async history(request: ApiRequest, id: string, query: z.infer<typeof pageQuerySchema>) {
+    const scope = this.store.scoped(request);
+    const where = { vehicleId: id, vehicle: scope };
+    const [vehicle, items, total] = await this.store.db.$transaction([
+      this.store.db.vehicle.findFirst({ where: { ...scope, id }, select: { id: true } }),
+      this.store.db.vehicleOdometerRecord.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.limit, take: query.limit }),
+      this.store.db.vehicleOdometerRecord.count({ where }),
+    ], { isolationLevel: 'RepeatableRead' });
+    if (!vehicle) throw new NotFoundException();
+    return { items: items.map(row => ({ ...row, createdAt: row.createdAt.toISOString() })), total, page: query.page, limit: query.limit };
+  }
+
+  record(request: ApiRequest, id: string, input: { km: number; reason?: string }) {
+    return this.store.write(request, 'fleet-manage', async (tx, organizationId) => {
+      const current = await tx.vehicle.findFirst({ where: { id, organizationId } });
+      if (!current) throw new NotFoundException();
+      if (current.archivedAt) operationConflict('ASSET_ARCHIVED', 'Arşivlenmiş kayıt değiştirilemez.');
+      if (current.type === 'TRAILER') operationConflict('TRAILER_ODOMETER', 'Treyler için motorlu araç kilometresi kaydedilemez.');
+      if (current.odometerKm !== null && input.km < current.odometerKm && !input.reason) {
+        operationConflict('ODOMETER_DECREASE', 'Daha düşük kilometre için gerekçeli düzeltme kaydedin.');
+      }
+      const row = await tx.vehicle.update({ where: { organizationId_id: { id, organizationId } }, data: {
+        odometerKm: input.km, readings: { create: { ...input, previousKm: current.odometerKm, actorId: request.scope!.userId } },
+      } });
+      await this.audit.record(request, 'VEHICLE_ODOMETER_RECORDED', { resourceId: id }, tx);
+      return serialize(row);
+    });
+  }
+}
+
+const scoped = { auth: true, scoped: true };
+const writes = { ...scoped, result: vehicleSchema, errors: [409, 413, 415] };
+const idParam = { name: 'id', schema: { type: 'string', format: 'uuid' } };
+const Id = () => Param('id', new SchemaPipe(idSchema));
+
+@ApiTags('Filo')
+@Controller('vehicles')
+class VehicleController {
+  constructor(private readonly vehicles: Vehicles) {}
+
+  @Get()
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: vehiclePageSchema, query: vehicleQuerySchema })
+  list(@Req() request: ApiRequest, @Query(new SchemaPipe(vehicleQuerySchema)) query: VehicleQuery) {
+    return this.vehicles.list(request, query);
+  }
+
+  @Get(':id')
+  @ApiParam(idParam)
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: vehicleSchema })
+  get(@Req() request: ApiRequest, @Id() id: string) {
+    return this.vehicles.get(request, id);
+  }
+
+  @Post()
+  @OrganizationAccess('fleet-manage')
+  @Contract({ ...writes, status: 201, body: vehicleInputSchema })
+  create(@Req() request: ApiRequest, @Body(new SchemaPipe(vehicleInputSchema)) input: VehicleInput) {
+    return this.vehicles.save(request, input);
+  }
+
+  @Patch(':id')
+  @ApiParam(idParam)
+  @OrganizationAccess('fleet-manage')
+  @Contract({ ...writes, body: vehiclePatchSchema })
+  update(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(vehiclePatchSchema)) input: VehiclePatch) {
+    return this.vehicles.save(request, input, id);
+  }
+
+  @Get(':id/odometer')
+  @ApiParam(idParam)
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: odometerPageSchema, query: pageQuerySchema })
+  history(@Req() request: ApiRequest, @Id() id: string, @Query(new SchemaPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+    return this.vehicles.history(request, id, query);
+  }
+
+  @Post(':id/odometer')
+  @ApiParam(idParam)
+  @OrganizationAccess('fleet-manage')
+  @Contract({ ...writes, status: 201, body: odometerInputSchema })
+  record(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(odometerInputSchema)) input: z.infer<typeof odometerInputSchema>) {
+    return this.vehicles.record(request, id, input);
+  }
+
+  @Post(':id/odometer/correction')
+  @ApiParam(idParam)
+  @OrganizationAccess('fleet-manage')
+  @Contract({ ...writes, status: 201, body: odometerCorrectionSchema })
+  correct(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(odometerCorrectionSchema)) input: z.infer<typeof odometerCorrectionSchema>) {
+    return this.vehicles.record(request, id, input);
+  }
+}
+
+@Module({ imports: [OperationsStoreModule, AuthorizationModule, AuditLogsModule], providers: [Vehicles], controllers: [VehicleController] })
+export class VehiclesModule {}

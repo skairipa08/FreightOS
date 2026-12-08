@@ -8,7 +8,7 @@ export const idSchema = z.uuid();
 export const roleSchema = z.enum(['OWNER', 'ADMIN', 'DISPATCHER', 'VIEWER']);
 export const statusSchema = z.enum(['ACTIVE', 'ARCHIVED']);
 const label = z.string().trim().min(1).max(120);
-const country = z.string().regex(/^[A-Z]{2}$/).refine(value => Boolean(whereAlpha2(value)));
+export const country = z.string().regex(/^[A-Z]{2}$/).refine(value => Boolean(whereAlpha2(value)));
 const currency = z.string().regex(/^[A-Z]{3}$/).refine(value => Boolean(findCurrency(value)));
 const rate = z.string().regex(/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/);
 const version = z.number().int().positive().max(2147483647);
@@ -93,3 +93,5 @@ export type OrganizationQuery = z.infer<typeof organizationQuerySchema>;
 export type Freight = z.infer<typeof freightSchema>;
 export type Organization = z.infer<typeof organizationSchema>;
 export type Identity = z.infer<typeof identitySchema>;
+
+export * from './vehicles';
