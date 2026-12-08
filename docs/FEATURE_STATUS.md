@@ -8,7 +8,9 @@ Status vocabulary: Planned · UI prototype · Functional demo · Backend integra
 | Responsive workspace navigation and theme | Functional demo | Local browser preference. |
 | English, Turkish, German navigation | UI prototype | Language selector exists; full translations absent. |
 | Operational overview | UI prototype | Derived sample metrics and abstract network; example alerts are not live. |
-| Freight marketplace | Functional demo | Local create, edit, basic filter, sort, pagination. Partial coverage of inventory features 1–2 only. |
+| Freight marketplace | Functional demo | Local create, edit, basic filter, sort, pagination with TanStack Table and mobile cards. Partial coverage of inventory features 1–2 only. |
 | Shipment status change | Functional demo | Local browser persistence. |
 | Fleet, drivers, route, tracking, finance, documents, notifications, settings | Planned | Route shells explain status. |
 | API, auth, GPS, payments, contact capture | Planned | No integration. |
+
+Sprint 01 adds browser regression checks and an axe accessibility gate for the demo. This does not elevate any inventory capability to production ready. Motion transitions, Tailwind utilities and Radix-backed dialog focus management are used in the web workspace.

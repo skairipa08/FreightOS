@@ -1,0 +1,6 @@
+'use client';
+import {Dialog} from '@/components/ui/dialog';
+import {Button} from '@/components/ui/button';
+import type {Freight} from '@/lib/demo';
+const eur=(n:number)=>new Intl.NumberFormat('en-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(n);
+export function DetailPanel({item,close,changeStatus,edit,canEdit}:{item:Freight;close:()=>void;changeStatus:(status:Freight['status'])=>void;edit:()=>void;canEdit:boolean}){return <Dialog open onOpenChange={open=>{if(!open)close()}} title="Freight details" drawer><span className="section-index">FREIGHT DETAIL / {item.id}</span><h2>{item.origin}<br/><span>→ {item.destination}</span></h2>{[['Cargo',item.cargo],['Weight',item.weight],['Rate',eur(item.price)],['Pickup',item.date]].map(([label,value])=><div className="detail-row" key={label}><span>{label}</span><b>{value}</b></div>)}<label className="field-label">STATUS<select value={item.status} onChange={event=>changeStatus(event.target.value as Freight['status'])}>{['Open','Matched','In transit'].map(value=><option key={value}>{value}</option>)}</select></label><p className="drawer-note">Changes are saved in this browser.</p>{canEdit&&<Button className="secondary" onClick={edit}>Edit listing</Button>}</Dialog>}

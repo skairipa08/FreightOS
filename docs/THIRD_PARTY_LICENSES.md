@@ -4,14 +4,20 @@ Runtime and build packages are declared in `apps/web/package.json`; installed ve
 
 | Dependency/reference | Use | License status |
 |---|---|---|
-| Next.js, React, TypeScript, ESLint | App framework and tooling | Package metadata to audit before distribution |
-| Lucide React | Icons | Package metadata to audit before distribution |
-| Zod | Reserved for later validation contracts | Package metadata to audit before distribution |
-| Google Fonts: DM Sans, Space Grotesk | Web typography | External font service; self-host or review privacy requirements before production |
+| Next.js, React, ESLint, Zod | Framework, tooling and demo validation | MIT package metadata |
+| TypeScript | Type checking | Apache-2.0 package metadata |
+| Lucide React | Icons | ISC package metadata |
+| Tailwind CSS, @tailwindcss/postcss | Web styles | MIT; check bundled transitive notices before distribution |
+| @radix-ui/react-dialog | Accessible dialog primitive | MIT package metadata |
+| TanStack React Table, Motion, Turborepo, Playwright, axe-core | Table, motion, build and tests | MIT package metadata |
+| Fontsource: DM Sans, Space Grotesk | Locally hosted web typography | OFL-1.1 font metadata; no Google Fonts runtime request |
+| clsx, tailwind-merge | UI class composition | MIT package metadata |
 | Anthropic frontend-design | Reviewed skill reference | Apache-2.0 per upstream license |
 | UI UX Pro Max | Reviewed skill reference | MIT per upstream license |
 
 No third-party component source or proprietary design assets were copied.
+
+`pnpm licenses list --json` was run on 8 December 2026; transitive packages include multiple SPDX categories. `pnpm audit --audit-level moderate` reported no known vulnerabilities. These checks do not replace a release-specific notice and dependency review. The nine project skills and 44 sparse source checkouts remain references; no code was imported from those checkouts.
 
 See [SOURCE_INSTALLATION.md](SOURCE_INSTALLATION.md) for the complete external source and skill installation record. GitHub API license metadata is not a substitute for reviewing the license of code selected for use.
 | Project skill: Anthropic frontend-design | Installed at `.agents/skills/frontend-design` | Apache-2.0 license copied with skill |

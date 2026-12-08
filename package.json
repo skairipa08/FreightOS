@@ -1,1 +1,1 @@
-{"name":"freightos","private":true,"packageManager":"pnpm@9.1.0","scripts":{"dev":"pnpm --filter web dev","build":"pnpm --filter web build","lint":"pnpm --filter web lint","typecheck":"pnpm --filter web typecheck"}}
+{"name":"freightos","private":true,"packageManager":"pnpm@9.1.0","scripts":{"dev":"pnpm --filter web dev","build":"turbo run build","lint":"turbo run lint","typecheck":"turbo run typecheck","test:e2e":"playwright test"},"devDependencies":{"@axe-core/playwright":"^4.14.1","@playwright/test":"^1.65.2","turbo":"^2.11.14"}}
