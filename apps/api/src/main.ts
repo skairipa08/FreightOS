@@ -11,7 +11,7 @@ async function main() {
 }
 
 void main().catch(error => {
-  const details = error instanceof Error && /^(Geçersiz ortam değişkenleri|Üretimde WEB_ORIGINS)/.test(error.message)
+  const details = error instanceof Error && /^(Geçersiz ortam değişkenleri|Üretimde WEB_ORIGINS|Üretimde LOCAL_MAILBOX)/.test(error.message)
     ? error.message : 'API başlatılamadı';
   logger.fatal(details);
   process.exitCode = 1;

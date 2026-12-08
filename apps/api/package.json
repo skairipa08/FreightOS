@@ -10,7 +10,8 @@
     "lint": "eslint src test",
     "test": "node --test dist/test/unit.test.js",
     "db:migrate": "node --env-file-if-exists=../../.env node_modules/prisma/build/index.js migrate deploy",
-    "db:seed": "node --env-file-if-exists=../../.env dist/seed.js"
+    "db:seed": "node --env-file-if-exists=../../.env dist/seed.js",
+    "db:cleanup": "node --env-file-if-exists=../../.env dist/cleanup.js"
   },
   "dependencies": {
     "@freightos/contracts": "workspace:*",

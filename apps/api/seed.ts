@@ -36,7 +36,9 @@ async function seed() {
       ] as const;
       for (const { email, role, org } of accounts) {
         const { id } = await tx.user.upsert({
-          where: { email }, create: { email, passwordHash }, update: { passwordHash }, select: { id: true },
+          where: { email },
+          create: { email, passwordHash, firstName: 'Kurgusal', lastName: role, emailVerifiedAt: new Date() },
+          update: { passwordHash, emailVerifiedAt: new Date() }, select: { id: true },
         });
         await tx.organizationMembership.upsert({
           where: { userId_organizationId: { userId: id, organizationId: org.id } },

@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, responseSchema: z.ZodType<T> | null, options: {
+export async function request<T>(path: string, responseSchema: z.ZodType<T> | null, options: {
   method?: 'POST' | 'PATCH'; body?: unknown; organizationId?: string; signal?: AbortSignal;
 } = {}): Promise<T> {
   const { method, body, organizationId, signal } = options;

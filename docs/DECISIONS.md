@@ -1,5 +1,12 @@
 # Architecture decisions
 
+## Sprint 04 · 8 Aralık 2026
+
+- Profil alanları User, şirket tercihleri Organization üzerinde tutulur. Sprint 03 satırları varsayılan ve nullable alanlarla korunur.
+- Kayıt ve parola kurtarmada uygunluk sonucundan bağımsız kabul yanıtı verilir. Bekleyen bağlantılar amaç bazlı ve özetlenmiş halde tutulur. Yerel teslim için depo dışı dosya posta kutusu kullanılır.
+- Admin yalnızca Dispatcher ve Viewer rollerini verir ve bu rollerdeki üyeleri yönetir. Owner yönetimi ve Owner devri ekip API'si üzerinden yapılamaz.
+- Private GitHub deposunda `main` kararlı Sprint 03 commit'ini izler. Sprint 04 değişiklikleri PR ile incelemeye açılır. Geliştirici davetleri ayrıca yetkilendirilir.
+
 ## Sprint 03 · 8 Aralık 2026
 
 - NestJS 11 modüler monolit ve PostgreSQL 17 seçildi. Prisma 6.19.3, kullanılan CommonJS/TypeScript düzeni ve PostgreSQL sorguları ile doğrulandı. Prisma yapılandırma zincirindeki iki güvenlik düzeltmesi için pnpm override'ları sürüme özel uygulandı.

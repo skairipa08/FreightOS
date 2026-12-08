@@ -1,0 +1,310 @@
+'use client';
+
+import { useEffect, useSyncExternalStore } from 'react';
+import type { Locale } from '@freightos/contracts';
+import { ApiError } from '@/features/private-workspace/api-client';
+
+const messages = {
+  "tr": {
+    "login": "Giriş yap",
+    "register": "Hesap oluştur",
+    "verify": "E-postayı doğrula",
+    "forgot": "Parolamı unuttum",
+    "reset": "Yeni parola belirle",
+    "onboarding": "Şirket kurulumu",
+    "invite": "Davet kabulü",
+    "email": "E-posta",
+    "password": "Parola",
+    "confirmation": "Parolayı doğrula",
+    "first": "Ad",
+    "last": "Soyad",
+    "show": "Parolayı göster",
+    "hide": "Parolayı gizle",
+    "loading": "İşleniyor…",
+    "sent": "Uygunsa hesabınız için bir bağlantı gönderildi.",
+    "verified": "E-posta doğrulandı. Giriş yapabilirsiniz.",
+    "updated": "Değişiklik kaydedildi.",
+    "resetDone": "Parola yenilendi. Tekrar giriş yapın.",
+    "send": "Bağlantı gönder",
+    "resend": "Yeniden gönder",
+    "code": "Bağlantı kodu",
+    "instructions": "E-postadaki bağlantıyı açarak işlemi tamamlayın.",
+    "company": "Şirket",
+    "legal": "Yasal şirket adı",
+    "display": "Görünen şirket adı",
+    "country": "Ülke kodu",
+    "city": "Şehir",
+    "currency": "Para birimi",
+    "zone": "Saat dilimi",
+    "language": "Dil",
+    "activities": "Faaliyet türleri",
+    "registration": "Ticari kayıt numarası (isteğe bağlı)",
+    "carrier": "Taşıyıcı",
+    "shipper": "Gönderici",
+    "forwarder": "Forwarder",
+    "prepare": "Çalışma alanını hazırla",
+    "save": "Kaydet",
+    "workspace": "Çalışma alanı",
+    "demo": "Açık demo",
+    "companySettings": "Şirket ayarları",
+    "team": "Ekip yönetimi",
+    "security": "Hesap güvenliği",
+    "unverifiedBusiness": "Ticari doğrulama bekleniyor",
+    "verifiedBusiness": "Ticari doğrulama tamamlandı",
+    "invitations": "Davetler",
+    "sendInvite": "Davet gönder",
+    "cancelInvite": "Daveti iptal et",
+    "members": "Üyeler",
+    "role": "Rol",
+    "remove": "Üyeliği kaldır",
+    "confirmRemove": "Bu kullanıcının üyeliği kaldırılsın mı?",
+    "owner": "Şirket sahibi",
+    "admin": "Yönetici",
+    "dispatcher": "Operasyon sorumlusu",
+    "viewer": "Görüntüleyici",
+    "pending": "Bekliyor",
+    "revoked": "İptal edildi",
+    "accepted": "Kabul edildi",
+    "expired": "Süresi doldu",
+    "current": "Mevcut parola",
+    "change": "Parolayı değiştir",
+    "sessions": "Aktif oturumlar",
+    "thisSession": "Bu oturum",
+    "otherSession": "Diğer oturum",
+    "revokeOthers": "Diğer oturumları iptal et",
+    "logout": "Oturumu kapat",
+    "bad": "Alanları ve bağlantı kodunu kontrol edin.",
+    "unauth": "Giriş bilgileri veya oturum geçersiz.",
+    "forbidden": "Bu işlem için yetkinizi ve e-posta doğrulamanızı kontrol edin.",
+    "missing": "Kayıt veya kullanılabilir bağlantı bulunamadı.",
+    "conflict": "Kayıt değişti, bekleme süresi dolmadı veya aynı kayıt zaten mevcut.",
+    "limited": "Çok fazla deneme. Daha sonra tekrar deneyin.",
+    "offline": "Hizmet şu anda kullanılamıyor.",
+    "again": "Tekrar dene",
+    "profile": "Profil",
+    "continue": "Devam et",
+    "stepCompany": "Şirket bilgileri ve tercihler",
+    "choose": "Organizasyon",
+    "newOrg": "Yeni şirket",
+    "noOrg": "Bu hesaba bağlı organizasyon bulunamadı.",
+    "freight": "Özel yük kayıtları",
+    "myFreight": "Yük kayıtları"
+  },
+  "en": {
+    "login": "Sign in",
+    "register": "Create account",
+    "verify": "Verify email",
+    "forgot": "Forgot password",
+    "reset": "Set a new password",
+    "onboarding": "Set up your company",
+    "invite": "Accept an invitation",
+    "email": "Email",
+    "password": "Password",
+    "confirmation": "Confirm password",
+    "first": "First name",
+    "last": "Last name",
+    "show": "Show password",
+    "hide": "Hide password",
+    "loading": "Working…",
+    "sent": "A link was sent if the account is eligible.",
+    "verified": "Email verified. You can sign in.",
+    "updated": "Changes saved.",
+    "resetDone": "Password reset. Sign in again.",
+    "send": "Send link",
+    "resend": "Resend",
+    "code": "Link code",
+    "instructions": "Open the link in the email to continue.",
+    "company": "Company",
+    "legal": "Legal company name",
+    "display": "Display name",
+    "country": "Country code",
+    "city": "City",
+    "currency": "Currency",
+    "zone": "Time zone",
+    "language": "Language",
+    "activities": "Business activities",
+    "registration": "Registration number (optional)",
+    "carrier": "Carrier",
+    "shipper": "Shipper",
+    "forwarder": "Freight forwarder",
+    "prepare": "Set up workspace",
+    "save": "Save",
+    "workspace": "Workspace",
+    "demo": "Open demo",
+    "companySettings": "Company settings",
+    "team": "Team management",
+    "security": "Account security",
+    "unverifiedBusiness": "Business verification pending",
+    "verifiedBusiness": "Business verified",
+    "invitations": "Invitations",
+    "sendInvite": "Send invitation",
+    "cancelInvite": "Revoke invitation",
+    "members": "Members",
+    "role": "Role",
+    "remove": "Remove member",
+    "confirmRemove": "Remove this member?",
+    "owner": "Owner",
+    "admin": "Administrator",
+    "dispatcher": "Dispatcher",
+    "viewer": "Viewer",
+    "pending": "Pending",
+    "revoked": "Revoked",
+    "accepted": "Accepted",
+    "expired": "Expired",
+    "current": "Current password",
+    "change": "Change password",
+    "sessions": "Active sessions",
+    "thisSession": "This session",
+    "otherSession": "Other session",
+    "revokeOthers": "Revoke other sessions",
+    "logout": "Sign out",
+    "bad": "Check the fields and link code.",
+    "unauth": "Credentials or session are invalid.",
+    "forbidden": "Check your permission and email verification.",
+    "missing": "Record or usable link not found.",
+    "conflict": "The record changed, the cooldown is active, or a duplicate exists.",
+    "limited": "Too many attempts. Try again later.",
+    "offline": "The service is unavailable.",
+    "again": "Try again",
+    "profile": "Profile",
+    "continue": "Continue",
+    "stepCompany": "Company details and preferences",
+    "choose": "Organization",
+    "newOrg": "New company",
+    "noOrg": "No organization is linked to this account.",
+    "freight": "Private freight records",
+    "myFreight": "Freight records"
+  },
+  "de": {
+    "login": "Anmelden",
+    "register": "Konto erstellen",
+    "verify": "E-Mail bestätigen",
+    "forgot": "Passwort vergessen",
+    "reset": "Neues Passwort setzen",
+    "onboarding": "Unternehmen einrichten",
+    "invite": "Einladung annehmen",
+    "email": "E-Mail",
+    "password": "Passwort",
+    "confirmation": "Passwort bestätigen",
+    "first": "Vorname",
+    "last": "Nachname",
+    "show": "Passwort anzeigen",
+    "hide": "Passwort verbergen",
+    "loading": "Wird bearbeitet…",
+    "sent": "Wenn das Konto berechtigt ist, wurde ein Link gesendet.",
+    "verified": "E-Mail bestätigt. Sie können sich anmelden.",
+    "updated": "Änderungen gespeichert.",
+    "resetDone": "Passwort zurückgesetzt. Melden Sie sich erneut an.",
+    "send": "Link senden",
+    "resend": "Erneut senden",
+    "code": "Linkcode",
+    "instructions": "Öffnen Sie den Link in der E-Mail, um fortzufahren.",
+    "company": "Unternehmen",
+    "legal": "Gesetzlicher Firmenname",
+    "display": "Anzeigename",
+    "country": "Ländercode",
+    "city": "Stadt",
+    "currency": "Währung",
+    "zone": "Zeitzone",
+    "language": "Sprache",
+    "activities": "Geschäftstätigkeiten",
+    "registration": "Registriernummer (optional)",
+    "carrier": "Frachtführer",
+    "shipper": "Versender",
+    "forwarder": "Spediteur",
+    "prepare": "Arbeitsbereich einrichten",
+    "save": "Speichern",
+    "workspace": "Arbeitsbereich",
+    "demo": "Offene Demo",
+    "companySettings": "Unternehmenseinstellungen",
+    "team": "Teamverwaltung",
+    "security": "Kontosicherheit",
+    "unverifiedBusiness": "Unternehmensprüfung ausstehend",
+    "verifiedBusiness": "Unternehmen geprüft",
+    "invitations": "Einladungen",
+    "sendInvite": "Einladung senden",
+    "cancelInvite": "Einladung widerrufen",
+    "members": "Mitglieder",
+    "role": "Rolle",
+    "remove": "Mitglied entfernen",
+    "confirmRemove": "Mitglied entfernen?",
+    "owner": "Inhaber",
+    "admin": "Administrator",
+    "dispatcher": "Disponent",
+    "viewer": "Betrachter",
+    "pending": "Ausstehend",
+    "revoked": "Widerrufen",
+    "accepted": "Angenommen",
+    "expired": "Abgelaufen",
+    "current": "Aktuelles Passwort",
+    "change": "Passwort ändern",
+    "sessions": "Aktive Sitzungen",
+    "thisSession": "Diese Sitzung",
+    "otherSession": "Andere Sitzung",
+    "revokeOthers": "Andere Sitzungen beenden",
+    "logout": "Abmelden",
+    "bad": "Prüfen Sie die Felder und den Linkcode.",
+    "unauth": "Anmeldedaten oder Sitzung sind ungültig.",
+    "forbidden": "Prüfen Sie Ihre Berechtigung und E-Mail-Bestätigung.",
+    "missing": "Eintrag oder gültiger Link nicht gefunden.",
+    "conflict": "Der Eintrag wurde geändert, die Wartezeit läuft oder es gibt ein Duplikat.",
+    "limited": "Zu viele Versuche. Versuchen Sie es später erneut.",
+    "offline": "Der Dienst ist derzeit nicht verfügbar.",
+    "again": "Erneut versuchen",
+    "profile": "Profil",
+    "continue": "Weiter",
+    "stepCompany": "Unternehmensdaten und Einstellungen",
+    "choose": "Organisation",
+    "newOrg": "Neues Unternehmen",
+    "noOrg": "Diesem Konto ist kein Unternehmen zugeordnet.",
+    "freight": "Private Frachtdatensätze",
+    "myFreight": "Frachtdatensätze"
+  }
+} as const;
+type Copy = Record<keyof typeof messages.tr, string>;
+const changeEvent = 'freightos-account-language';
+function readLocale(): Locale {
+  try {
+    const value = localStorage.getItem('freightos-account-language');
+    return value === 'en' || value === 'de' ? value : 'tr';
+  } catch { return 'tr'; }
+}
+function subscribe(callback: () => void) {
+  window.addEventListener(changeEvent, callback);
+  window.addEventListener('storage', callback);
+  return () => {
+    window.removeEventListener(changeEvent, callback);
+    window.removeEventListener('storage', callback);
+  };
+}
+export function setAccountLocale(locale: Locale) {
+  try { localStorage.setItem('freightos-account-language', locale); }
+  catch { return; }
+  window.dispatchEvent(new Event(changeEvent));
+}
+export function useAccountLocale() {
+  const locale = useSyncExternalStore<Locale>(subscribe, readLocale, () => 'tr');
+  return { locale, t: messages[locale] as Copy };
+}
+export function AccountLanguage() {
+  const { locale } = useAccountLocale();
+  useEffect(() => {
+    const previous = document.documentElement.lang;
+    document.documentElement.lang = locale;
+    return () => { document.documentElement.lang = previous; };
+  }, [locale]);
+  return null;
+}
+export function LanguageSelect() {
+  const { locale, t } = useAccountLocale();
+  return <label>{t.language}<select value={locale} onChange={event => setAccountLocale(event.target.value as Locale)}>
+    <option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option>
+  </select></label>;
+}
+export function localizedError(error: unknown, t: Copy) {
+  if (!(error instanceof ApiError)) return t.offline;
+  return ({ 400: t.bad, 401: t.unauth, 403: t.forbidden, 404: t.missing, 409: t.conflict, 429: t.limited } as Record<number, string>)[error.status] ?? t.offline;
+}
+export const roleKey = { OWNER: 'owner', ADMIN: 'admin', DISPATCHER: 'dispatcher', VIEWER: 'viewer' } as const;
+export const stateKey = { PENDING: 'pending', REVOKED: 'revoked', ACCEPTED: 'accepted', EXPIRED: 'expired' } as const;
+export const activityKey = { CARRIER: 'carrier', SHIPPER: 'shipper', FORWARDER: 'forwarder' } as const;

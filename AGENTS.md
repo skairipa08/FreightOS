@@ -9,3 +9,12 @@
 - Keep credentials out of source. Do not deploy or purchase services without explicit authorization.
 - Maintain docs/FEATURE_STATUS.md and docs/THIRD_PARTY_LICENSES.md as dependencies and features change.
 - Use reviewed project skill `.agents/skills/frontend-design` for visual design work.
+
+## Sprint Git ve GitHub standardı
+
+- Her sprint öncesi Git durumunu, yerel değişiklikleri ve kararlı sürümü incele.
+- Kararlı `main` dalını koru. Ayrı geliştirme dalında çalış ve değişiklikleri test et.
+- Gönderilecek geçmişi ve dosyaları gizli bilgi ile veri açısından denetle. Anlamlı commit'ler oluştur.
+- Yalnızca yetkilendirilmiş private GitHub deposuna push et. `main` hedefli Pull Request aç ve gerçek CI sonucunu kontrol et.
+- İnceleme yapılmadan `main` dalına otomatik birleştirme.
+- Gizli dosyaları ve gerçek verileri GitHub'a gönderme.

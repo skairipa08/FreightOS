@@ -1,6 +1,6 @@
 # FreightOS
 
-FreightOS, Avrupa karayolu taşımacılığı için geliştirilen web uygulamasının geçici adıdır. Açık demo örnek kayıtları tarayıcıda tutar. Özel geliştirme çalışma alanı, oturum açan kullanıcıların kendi şirketlerine ait yük kayıtlarını PostgreSQL'de yönetmesini sağlar.
+FreightOS, Avrupa karayolu taşımacılığı için geliştirilen web uygulamasının geçici adıdır. Açık demo örnek kayıtları tarayıcıda tutar. Özel geliştirme alanı hesap, şirket, ekip ve şirket içi yük kayıtlarını PostgreSQL'de yönetir.
 
 ## Windows'ta başlatma
 
@@ -24,6 +24,7 @@ Aşağıdaki değişkenleri Git dışında kalan kök `.env` dosyasında dolduru
 | `API_HOST`, `API_PORT` | Varsayılan `127.0.0.1` ve `3001` |
 | `WEB_ORIGINS` | Varsayılan `http://localhost:3000`. Birden çok origin için virgülle ayırın |
 | `SWAGGER_ENABLED` | Loopback geliştirme API'sinde `true` |
+| `LOCAL_MAILBOX` | Geliştirme için depo dışında mutlak posta kutusu yolu. Windows örneği `C:/Users/YourName/AppData/Local/FreightOS/mailbox` |
 | `FREIGHTOS_API_URL` | Next.js derlemesinin yönleneceği API origin'i. Varsayılan `http://127.0.0.1:3001`. Değiştirirken web sürecine ortam değişkeni olarak verin ve tekrar derleyin |
 
 Kurumsal sertifika kullanan ağlarda gerekli olduğunda `$env:NODE_OPTIONS='--use-system-ca'` ayarını kullanın.
@@ -53,6 +54,8 @@ Docker motoru kullanılamıyorsa mevcut yerel PostgreSQL'de `freightos` ve ayrı
 | `pnpm test:e2e` | Derlenen açık demo, yerel port 3101 |
 | `pnpm db:test:up` | Ayrı test veritabanı, yerel port 5434 |
 | `pnpm test:integration` | Test migration ve seed, sonra Supertest ve gerçek PostgreSQL |
+| `pnpm test:migration` | Ayrı test şemasında Sprint 03 → 04 yükseltmesi ve eski kayıtların korunması |
+| `pnpm db:cleanup` | Süresi dolmuş oturum, hesap bağlantısı ve davetlerin saklama eşiğine göre temizlenmesi |
 | `pnpm test:e2e:backend` | Test migration ve seed, sonra gerçek API ve Chromium. Web portu 3102 ve API portu 3001 boş olmalı |
 
 Playwright için bir kez `pnpm exec playwright install chromium` çalıştırın. Arka arkaya çalışan veritabanı testleri aynı test hesabını yeniden seed eder. Test komutlarını birbiriyle eşzamanlı çalıştırmayın. `$env:REQUIRE_POSTGIS='true'` ile entegrasyon testinde eklenti kontrolünü zorunlu kılabilirsiniz.
@@ -67,4 +70,27 @@ Playwright için bir kez `pnpm exec playwright install chromium` çalıştırın
 - `tests` · Açık demo ve backend bağlantılı Playwright akışları
 - `docs` · Mimari, kapsam, kararlar, lisanslar ve sprint raporları
 
-Güncel kapsam ve yerel doğrulama için [Sprint 03 raporu](docs/SPRINT_03_REPORT.md).
+## Hesap, yerel posta ve yedek
+
+[Kayıt](http://localhost:3000/register) ve [giriş](http://localhost:3000/login) aynı özel API'yi kullanır. Yerel posta kutusundaki son JSON dosyasının `text` alanındaki bağlantıyı açın. Doğrulanmış hesap şirket kurabilir veya kendi adresine gönderilmiş daveti kabul edebilir. Şirket üyeleri [özel çalışma alanında](http://localhost:3000/private-workspace) organizasyonlarını seçebilir.
+
+Posta kutusu geliştirme ve test içindir. Dosyaları kullanıcıya özel yerel dizinde tutun. Üretim modu yerel posta kutusunu reddeder. Üretim posta sağlayıcısı ve uygulama gizlilik metni henüz yapılandırılmadı.
+
+Bu Windows makinesindeki taşınabilir PostgreSQL kurulumu `%LOCALAPPDATA%\FreightOS\PostgreSQL17` altındadır. Geliştirme ve test ayrı ad ve rollerle aynı loopback kümesini kullanır. Çalışan veri `data`, bağımsız soğuk yedekler `backups` içindedir. Başka makinede PostgreSQL 17 Windows ikililerini bu kökün `native` altına yerleştirin. Geçerli kümeyi temiz durdurup `data` dizinine kopyalayın veya yeni küme için `initdb` ile SCRAM doğrulaması kullanın. Geliştirme ve test veritabanlarını ayrı giriş rolleriyle oluşturun.
+
+```powershell
+pwsh -File infrastructure/postgres-local.ps1 -Action status
+pwsh -File infrastructure/postgres-local.ps1 -Action start
+pnpm db:migrate
+pnpm build
+pnpm db:seed
+pwsh -File infrastructure/postgres-local.ps1 -Action backup
+pwsh -File infrastructure/postgres-local.ps1 -Action restore-test -BackupName <yedek-dizin-adı>
+pwsh -File infrastructure/postgres-local.ps1 -Action stop
+```
+
+`backup` işlemi çalışan kümeyi geçici olarak durdurur, yeni dizine kopyalar ve tekrar başlatır. `restore-test`, yedeği ayrı dizinde 55433 portunda açar. Bağlantı URI'sinin yalnızca portunu değiştirerek SQL ile doğrulayın. Doğrulama örneğini ilgili `restore-check` dizinini hedefleyerek `pg_ctl -D <geri-yüklenen-dizin> -m fast -w stop` ile durdurun. Asıl veriye geri yükleme, planlı kesintide önce çalışan kümenin yeniden yedeklenmesini ve doğru hedefin doğrulanmasını gerektirir.
+
+Compose PostgreSQL için `docker compose -f infrastructure/compose.yaml exec -T database pg_dump -U freightos -d freightos` çıktısını depo dışındaki bir SQL dosyasına yönlendirin. Geri yükleme doğrulamasını ayrı bir veritabanında `psql -X -v ON_ERROR_STOP=1` ile yapın.
+
+Güncel kapsam ve yerel doğrulama için [Sprint 04 raporu](docs/SPRINT_04_REPORT.md).

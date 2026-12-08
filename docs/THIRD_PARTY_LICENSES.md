@@ -1,5 +1,9 @@
 # Third-party inventory
 
+## Sprint 04
+
+Uygulamaya yeni npm bağımlılığı eklenmedi. Yerel posta kutusu, taşıma ve yedekleme Node.js, PowerShell ve PostgreSQL araçlarıyla çalışır. Git geçmişi denetimi için GitHub Releases üzerinden sağlama toplamı kontrol edilmiş Gitleaks 8.30.1 kullanıldı. Araç ikilisi depo dışında tutulur. [Gitleaks lisansı](https://github.com/gitleaks/gitleaks/blob/master/LICENSE).
+
 ## Sprint 03
 
 Yeni bileşenler paket meta verisi, kilit dosyası ve referans proje lisansları üzerinden kontrol edildi.

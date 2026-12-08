@@ -12,6 +12,7 @@ const schema = z.object({
       return ['http:', 'https:'].includes(url.protocol) && url.origin === value;
     })).nonempty()),
   SWAGGER_ENABLED: z.enum(['true', 'false']).default('false'),
+  LOCAL_MAILBOX: z.string().trim().min(1).optional(),
 });
 
 export function readConfig(env: NodeJS.ProcessEnv) {
@@ -23,12 +24,16 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   if (config.NODE_ENV === 'production' && config.WEB_ORIGINS.some(origin => !origin.startsWith('https://'))) {
     throw new Error('Üretimde WEB_ORIGINS HTTPS kullanmalıdır');
   }
+  if (config.NODE_ENV === 'production' && config.LOCAL_MAILBOX) {
+    throw new Error('Üretimde LOCAL_MAILBOX kullanılamaz');
+  }
   return {
     databaseUrl: config.DATABASE_URL,
     host: config.API_HOST,
     port: config.API_PORT,
     origins: config.WEB_ORIGINS,
     secureCookies: config.NODE_ENV === 'production',
+    localMailbox: config.LOCAL_MAILBOX,
     swagger: config.NODE_ENV !== 'production' && config.SWAGGER_ENABLED === 'true'
       && ['127.0.0.1', 'localhost', '::1'].includes(config.API_HOST),
   };
