@@ -26,28 +26,112 @@ enum AuditAction {
   FREIGHT_CREATED
   FREIGHT_UPDATED
   FREIGHT_ARCHIVED
+  ACCOUNT_REGISTERED
+  EMAIL_VERIFIED
+  PASSWORD_RESET
+  PASSWORD_CHANGED
+  SESSION_REVOKED
+  ORGANIZATION_CREATED
+  ORGANIZATION_UPDATED
+  INVITATION_CREATED
+  INVITATION_RESENT
+  INVITATION_REVOKED
+  INVITATION_ACCEPTED
+  MEMBERSHIP_ROLE_CHANGED
+  MEMBERSHIP_REMOVED
+}
+
+enum Locale {
+  tr
+  en
+  de
+}
+
+enum Activity {
+  CARRIER
+  SHIPPER
+  FORWARDER
+}
+
+enum UserTokenKind {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+enum InvitationRole {
+  ADMIN
+  DISPATCHER
+  VIEWER
 }
 
 model User {
   id           String                   @id @default(uuid()) @db.Uuid
   email        String                   @unique @db.VarChar(254)
   passwordHash String
+  firstName    String?                  @db.VarChar(80)
+  lastName     String?                  @db.VarChar(80)
+  locale       Locale                   @default(tr)
+  emailVerifiedAt DateTime?             @db.Timestamptz(3)
   disabledAt   DateTime?                @db.Timestamptz(3)
   createdAt    DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime                 @updatedAt @db.Timestamptz(3)
   memberships  OrganizationMembership[]
   sessions     Session[]
+  actionTokens UserActionToken[]
   auditLogs    AuditLog[]
 }
 
 model Organization {
   id           String                   @id @default(uuid()) @db.Uuid
   name         String                   @db.VarChar(120)
+  legalName    String?                  @db.VarChar(120)
+  country      String?                  @db.Char(2)
+  city         String?                  @db.VarChar(120)
+  currency     String                   @default("EUR") @db.Char(3)
+  timeZone     String                   @default("UTC") @db.VarChar(80)
+  locale       Locale                   @default(tr)
+  activities   Activity[]               @default([])
+  registrationNumber String?            @db.VarChar(80)
+  businessVerifiedAt DateTime?           @db.Timestamptz(3)
   createdAt    DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime                 @updatedAt @db.Timestamptz(3)
   memberships  OrganizationMembership[]
   freight      FreightListing[]
   auditLogs    AuditLog[]
+  invitations  OrganizationInvitation[]
+}
+
+model UserActionToken {
+  userId     String        @db.Uuid
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       UserTokenKind
+  tokenHash  String        @unique @db.Char(64)
+  expiresAt  DateTime      @db.Timestamptz(3)
+  consumedAt DateTime?     @db.Timestamptz(3)
+  createdAt  DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@id([userId, kind])
+  @@index([expiresAt])
+}
+
+model OrganizationInvitation {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  email          String         @db.VarChar(254)
+  role           InvitationRole
+  locale         Locale
+  tokenHash      String         @unique @db.Char(64)
+  expiresAt      DateTime       @db.Timestamptz(3)
+  acceptedAt     DateTime?      @db.Timestamptz(3)
+  revokedAt      DateTime?      @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, email])
+  @@index([organizationId, updatedAt])
+  @@index([expiresAt])
 }
 
 model OrganizationMembership {

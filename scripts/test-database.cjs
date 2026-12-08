@@ -1,5 +1,7 @@
 const { spawnSync } = require('node:child_process');
 const { resolve } = require('node:path');
+const { mkdtempSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 
 function testEnv() {
   const database = new URL(process.env.TEST_DATABASE_URL ?? '');
@@ -10,7 +12,10 @@ function testEnv() {
     || development?.pathname === '/freightos_test') {
     throw new Error('TEST_DATABASE_URL yalnızca ayrı, yerel freightos_test veritabanına bağlanmalıdır.');
   }
-  return { ...process.env, DATABASE_URL: database.toString(), NODE_ENV: 'test' };
+  return {
+    ...process.env, DATABASE_URL: database.toString(), NODE_ENV: 'test',
+    LOCAL_MAILBOX: mkdtempSync(resolve(tmpdir(), 'freightos-test-mailbox-')),
+  };
 }
 
 function run(cwd, args, env) {
@@ -26,7 +31,7 @@ run(api, ['dist/seed.js'], env);
 
 switch (process.argv[2]) {
   case 'integration':
-    run(api, ['--test', 'dist/test/integration.test.js'], env);
+    run(api, ['--test', '--test-concurrency=1', 'dist/test/integration.test.js', 'dist/test/accounts.integration.test.js'], env);
     break;
   case 'browser':
     run(resolve(__dirname, '..'), ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.backend.config.ts'], env);

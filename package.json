@@ -15,7 +15,9 @@
     "db:up": "docker compose -f infrastructure/compose.yaml up -d --wait database",
     "db:test:up": "docker compose -f infrastructure/compose.yaml --profile test up -d --wait database-test",
     "db:migrate": "pnpm --filter api db:migrate",
-    "db:seed": "pnpm --filter api db:seed"
+    "db:seed": "pnpm --filter api db:seed",
+    "db:cleanup": "pnpm --filter api db:cleanup",
+    "test:migration": "node --env-file-if-exists=.env scripts/test-upgrade.cjs"
   },
   "pnpm": {
     "overrides": {

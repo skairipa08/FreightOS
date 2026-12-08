@@ -1,5 +1,15 @@
 # Mimari
 
+## Sprint 04 hesap ve şirket yönetimi
+
+`AccountsModule` profil, kayıt, doğrulama, parola ve oturum işlemlerini sunar. `OrganizationManagementModule` doğrulanmış hesaplardan şirket oluşturur. Şirket ayarlarını ve ekip işlemlerini ayrı izinlerle korur. Mevcut NestJS oturum guard'ı, üyelik kapsamı ve yük repository'si kullanılır.
+
+`UserActionToken` kullanıcının her amaç için bir bağlantı kaydını tutar. `OrganizationInvitation` şirket ve normalleştirilmiş e-posta çiftine benzersizdir. Rastgele bağlantı anahtarları SHA-256 özetiyle saklanır. Bağlantı kullanımı, üyelik değişikliği ve ilgili audit aynı transaction içinde yazılır. Owner devri bu sürümde kapalıdır.
+
+Posta bağlantısı URL fragment'ında taşınır. Yerel posta kutusu geliştirme ve izole testte depo dışında çalışır. Üretim sağlayıcısı yapılandırılana kadar mail kullanan uç noktalar 503 döndürür. Dosyaya gönderim transaction dışında olduğundan yazma başarısızlığından sonra kontrollü yeniden gönderim gerekir.
+
+Hesap ve yönetim ekranları TR, EN ve DE sözlüğünü ve Sprint 03'teki özel çalışma alanı token'larını kullanır. TanStack Query özel veriyi kullanıcı, şirket ve sorgu türüyle anahtarlar. Şirket değişiminde açık formu içeren bölüm yeniden kurulur.
+
 FreightOS, pnpm ve Turborepo ile yönetilen iki uygulamalı monorepo. `apps/web` Next.js App Router üzerinde tanıtımı, tarayıcı demosunu ve özel geliştirme çalışma alanını sunar. `apps/api` NestJS modüler monolitidir. PostgreSQL kalıcı sistem kaydıdır.
 
 ## HTTP ve veri akışı

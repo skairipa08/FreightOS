@@ -69,9 +69,29 @@
 .private-freight p { margin: 4px 0 0; }
 .private-actions { align-items: center; }
 
+.account-main { max-width: 860px; }
+.account-main .private-login { max-width: 36rem; }
+.account-password { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.account-password label { flex: 1 1 12rem; }
+.account-password .button { min-height: 42px; padding: 8px 12px; }
+.account-links a, .private-bar a, .private-panel a { color: var(--green); text-decoration: underline; text-underline-offset: 4px; }
+.account-checkboxes { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 0 18px; border: 1px solid #718491; padding: 10px; }
+.account-checkboxes label { display: flex; align-items: center; }
+.account-checkboxes input { width: 18px; min-height: 18px; accent-color: var(--green); }
+.account-records { list-style: none; padding: 0; }
+.account-records li { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; border-top: 1px solid #35454e; padding-block: 12px; }
+.account-records li p { margin: 2px 0 0; color: #bac7ce; overflow-wrap: anywhere; }
+.private-work-area { display: grid; grid-template-columns: 206px minmax(0, 1fr); gap: 18px; }
+.private-work-nav { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding-block: 16px; }
+.private-work-nav [aria-pressed="true"], .account-main [aria-current="step"] { color: var(--green); }
+.private-work-nav [aria-pressed="true"] { background: var(--steel); }
+.private-workspace button:disabled { cursor: default; opacity: 0.55; transform: none; }
+
 @media (max-width: 640px) {
   .private-header, .private-main { width: calc(100% - 28px); }
   .private-main { padding-top: 24px; }
   .private-freight li { grid-template-columns: 1fr; }
   .private-bar > :last-child:not(:first-child) { margin-inline-start: 0; }
+  .private-work-area { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .private-work-nav { flex-direction: row; flex-wrap: wrap; }
 }

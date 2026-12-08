@@ -16,6 +16,8 @@ import { FreightListingsModule } from './freight-listings';
 import { ErrorFilter, logger, sendError, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { OrganizationsModule } from './organizations';
+import { AccountsModule } from './accounts';
+import { OrganizationManagementModule } from './organization-management';
 
 export const prefix = 'api/v1';
 
@@ -43,7 +45,8 @@ class HealthController {
 @Module({ imports: [DatabaseModule], controllers: [HealthController] })
 class HealthModule {}
 
-@Module({ imports: [ConfigModule, HealthModule, AuthModule, OrganizationsModule, FreightListingsModule, AuditLogsModule] })
+@Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
+  OrganizationManagementModule, FreightListingsModule, AuditLogsModule] })
 class AppModule {}
 
 export async function createApp() {
@@ -107,8 +110,16 @@ export async function createApp() {
       sendError(response, apiRequest.requestId, 429);
     },
   }));
+  app.use('/' + prefix + '/account', rateLimit({
+    windowMs: 15 * 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false,
+    validate: { xForwardedForHeader: false },
+    skip: request => request.method !== 'POST',
+    handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
+  }));
   app.use('/' + prefix, (request: ApiRequest, response: Response, next: NextFunction) => {
-    if ((request.method === 'PATCH' || (request.method === 'POST' && request.path !== '/auth/logout'))
+    const bodyless = ['/auth/logout', '/account/sessions/revoke-others'].includes(request.path)
+      || /^\/organization-management\/(?:invitations\/[a-z0-9-]+\/(?:resend|revoke)|team\/[a-z0-9-]+\/remove)$/i.test(request.path);
+    if ((request.method === 'PATCH' || (request.method === 'POST' && !bodyless))
       && !request.is('application/json')) {
       sendError(response, request.requestId, 415);
       return;

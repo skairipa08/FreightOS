@@ -6,10 +6,10 @@ import { AuditLogs, AuditLogsModule } from './audit-logs';
 import type { ApiRequest } from './http';
 import { Memberships, MembershipsModule } from './memberships';
 
-export type Permission = 'read' | 'write' | 'archive';
+export type Permission = 'read' | 'write' | 'archive' | 'team' | 'settings';
 const permissions: Record<Role, readonly Permission[]> = {
-  OWNER: ['read', 'write', 'archive'],
-  ADMIN: ['read', 'write', 'archive'],
+  OWNER: ['read', 'write', 'archive', 'team', 'settings'],
+  ADMIN: ['read', 'write', 'archive', 'team'],
   DISPATCHER: ['read', 'write'],
   VIEWER: ['read'],
 };

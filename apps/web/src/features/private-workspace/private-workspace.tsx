@@ -6,19 +6,23 @@ import type { Freight, FreightInput, Organization, Status } from '@freightos/con
 import { Button } from '@/components/ui/button';
 import { ApiError, privateApi } from './api-client';
 import { FreightEditor } from './freight-editor';
+import Link from 'next/link';
+import { AccountLanguage, LanguageSelect, roleKey, useAccountLocale } from '@/features/accounts/i18n';
+import { OrganizationSettings, SecuritySettings, TeamManagement } from '@/features/accounts/management';
 
-const roleLabel = { OWNER: 'Şirket sahibi', ADMIN: 'Yönetici', DISPATCHER: 'Operasyon sorumlusu', VIEWER: 'Görüntüleyici' };
 const unauthorized = (error: Error | null) => error instanceof ApiError && error.status === 401;
 
 export function PrivateWorkspace() {
   const [queryClient] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }));
-  return <QueryClientProvider client={queryClient}><SessionWorkspace /></QueryClientProvider>;
+  return <QueryClientProvider client={queryClient}><AccountLanguage /><SessionWorkspace /></QueryClientProvider>;
 }
 
 function SessionWorkspace() {
   const client = useQueryClient();
+  const { t } = useAccountLocale();
+  const [security, setSecurity] = useState(false);
   const identity = useQuery({
     queryKey: ['identity'], queryFn: ({ signal }) => privateApi.me(signal), refetchInterval: 60_000,
   });
@@ -78,10 +82,15 @@ function SessionWorkspace() {
     <>
       <div className="private-account">
         <span>{identity.data.email}</span>
-        <Button className="secondary" onClick={() => signOut.mutate()} disabled={signOut.isPending}>Oturumu kapat</Button>
+        <div className="private-actions">
+          <LanguageSelect />
+          <Button className="secondary" onClick={() => setSecurity(value => !value)} aria-pressed={security}>{t.security}</Button>
+          <Button className="secondary" onClick={() => signOut.mutate()} disabled={signOut.isPending}>{t.logout}</Button>
+        </div>
       </div>
       {signOut.error && <p role="alert">{signOut.error.message}</p>}
-      <Organizations key={identity.data.id} userId={identity.data.id} expire={() => void identity.refetch()} />
+      {security ? <SecuritySettings userId={identity.data.id} /> :
+        <Organizations key={identity.data.id} userId={identity.data.id} expire={() => void identity.refetch()} />}
     </>
   );
 }
@@ -91,7 +100,9 @@ function Failure({ error, retry }: { error: Error | null; retry: () => void }) {
 }
 
 function Organizations({ userId, expire }: { userId: string; expire: () => void }) {
-  const [selected, setSelected] = useState('');
+  const { t } = useAccountLocale();
+  const [selected, setSelected] = useState(() => typeof window === 'undefined' ? '' :
+    new URLSearchParams(window.location.search).get('organization') ?? '');
   const [page, setPage] = useState(1);
   const organizations = useQuery({
     queryKey: ['private', userId, 'organizations', page],
@@ -101,21 +112,42 @@ function Organizations({ userId, expire }: { userId: string; expire: () => void 
   if (organizations.error) return <Failure error={organizations.error} retry={unauthorized(organizations.error) ? expire : () => void organizations.refetch()} />;
   const { items, total, limit } = organizations.data;
   const active = items.find(item => item.id === selected) ?? items[0];
-  if (!active) return <p role="status">Bu hesaba bağlı organizasyon bulunamadı.</p>;
+  if (!active) return <div className="private-panel"><p role="status">{t.noOrg}</p>
+    <div className="private-actions"><Link href="/onboarding">{t.newOrg}</Link><Link href="/accept-invitation">{t.invite}</Link></div></div>;
   return (
     <>
       <div className="private-bar">
-        <label>Organizasyon
+        <label>{t.choose}
           <select value={active.id} onChange={event => setSelected(event.target.value)}>
             {items.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
           </select>
         </label>
-        <p>{roleLabel[active.role]}</p>
+        <p>{t[roleKey[active.role]]}</p>
+        <Link href="/onboarding">{t.newOrg}</Link>
         {total > limit && <Pagination page={page} limit={limit} total={total} change={setPage} />}
       </div>
-      <Listings key={active.id} organization={active} userId={userId} expire={expire} />
+      <OrganizationWorkspace key={active.id} organization={active} userId={userId} expire={expire} />
     </>
   );
+}
+
+function OrganizationWorkspace({ organization, userId, expire }: { organization: Organization; userId: string; expire: () => void }) {
+  const { t } = useAccountLocale();
+  const [view, setView] = useState<'freight' | 'company' | 'team'>('freight');
+  const owner = organization.role === 'OWNER';
+  const canManageTeam = owner || organization.role === 'ADMIN';
+  return <div className="private-work-area">
+    <nav className="private-work-nav" aria-label={t.workspace}>
+      <Button className="secondary" aria-pressed={view === 'freight'} onClick={() => setView('freight')}>{t.myFreight}</Button>
+      {owner && <Button className="secondary" aria-pressed={view === 'company'} onClick={() => setView('company')}>{t.companySettings}</Button>}
+      {canManageTeam && <Button className="secondary" aria-pressed={view === 'team'} onClick={() => setView('team')}>{t.team}</Button>}
+    </nav>
+    <div className="private-work-content">
+      {view === 'team' && canManageTeam ? <TeamManagement organization={organization} userId={userId} /> :
+        view === 'company' && owner ? <OrganizationSettings organization={organization} userId={userId} /> :
+          <Listings organization={organization} userId={userId} expire={expire} />}
+    </div>
+  </div>;
 }
 
 function Pagination({ page, limit, total, change }: { page: number; limit: number; total: number; change: (page: number) => void }) {

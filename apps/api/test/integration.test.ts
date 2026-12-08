@@ -61,6 +61,13 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     assert.equal(await db.user.count({ where: { email: { endsWith: '.example.test' } } }), 5);
     const extensions = await db.$queryRaw<Array<{ extversion: string }>>`SELECT extversion FROM pg_extension WHERE extname = 'postgis'`;
     if (process.env.REQUIRE_POSTGIS === 'true') assert.ok(extensions[0]?.extversion);
+    if (extensions.length) {
+      const [spatial] = await db.$queryRaw<Array<{ srid: number; version: string }>>`
+        SELECT ST_SRID(ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326)) AS srid, postgis_full_version() AS version
+      `;
+      assert.equal(spatial.srid, 4326);
+      assert.match(spatial.version, /POSTGIS=/);
+    }
     t.diagnostic(extensions.length ? 'PostGIS ' + extensions[0].extversion : 'PostGIS bu test veritabanında kurulu değil');
   });
 
