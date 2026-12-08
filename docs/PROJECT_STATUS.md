@@ -1,5 +1,7 @@
 # FreightOS — mevcut proje teknik durum raporu
 
+**Güncel durum:** Bu belge Sprint 01 öncesi teknik denetimi arşivler. Sprint 03 itibarıyla NestJS, PostgreSQL ve korumalı geliştirme çalışma alanı eklendi. Güncel durum ve doğrulamalar [Sprint 03 raporunda](SPRINT_03_REPORT.md).
+
 **Rapor tarihi:** 8 Aralık 2026  
 **Kapsam:** `D:\FreightOS` çalışma alanının kaynak kodu, `kaynaklar/` belgeleri, kurulu bağımlılıklar, yerel derleme ve tarayıcıda gözlenen davranış.  
 **Karar özeti:** Ortada çalışan bir **web demo prototipi** var. Üretim backend'i, gerçek lojistik entegrasyonları ve kullanıcı hesabı altyapısı yok. V2.0 envanterindeki 170 özelliğin hiçbiri tam ürün işlevi olarak tamamlanmış değil.

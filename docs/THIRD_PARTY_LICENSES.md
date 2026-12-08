@@ -1,5 +1,28 @@
 # Third-party inventory
 
+## Sprint 03
+
+Yeni bileşenler paket meta verisi, kilit dosyası ve referans proje lisansları üzerinden kontrol edildi.
+
+| Bileşen | Sürüm ve lisans |
+|---|---|
+| NestJS Common, Core, Platform Express | 11.2.12 · MIT |
+| NestJS Swagger / Swagger UI | 11.4.8 / 5.34.1 · MIT / Apache-2.0 |
+| Prisma CLI, Client | 6.19.3 · Apache-2.0 |
+| PostgreSQL, PostGIS | Yerelde PostgreSQL 17.12, Compose hedefi PostgreSQL 17 ve PostGIS 3.5 · PostgreSQL License / GPL-2.0-or-later |
+| Docker Compose | Yerel CLI 5.8.1 · Apache-2.0 |
+| TanStack React Query | 5.108.7 · MIT |
+| Argon2, Express, express-rate-limit, Helmet | 0.45.2, 5.3.0, 8.7.5, 8.3.1 · MIT |
+| Pino, Supertest | 10.4.0, 7.3.2 · MIT |
+| RxJS, reflect-metadata | 7.8.2, 0.2.2 · Apache-2.0 |
+| Zod, iso-3166-1, currency-codes | 4.6.7, 2.1.1, 2.2.0 · MIT |
+| TypeScript ESLint | 8.75.0 · MIT |
+| Effect, deepmerge-ts | 3.22.1, 8.0.2 · MIT, BSD-3-Clause |
+
+`pnpm licenses list --json` kontrol edildi. İki Prisma yapılandırma bağımlılığı için pnpm override uygulandı. Son `pnpm audit --audit-level moderate` bilinen açık bildirmedi. Docker imajı uygulama paketine gömülmez. İmaj, PostgreSQL/PostGIS ikilileri veya başka bağımlılıklar dağıtılacaksa ilgili lisans metinleri, kaynak sağlama yükümlülükleri ve bildirimler dağıtım kapsamında değerlendirilir.
+
+Kaynaklar [NestJS](https://github.com/nestjs/nest), [Prisma](https://github.com/prisma/prisma), [PostgreSQL](https://github.com/postgres/postgres), [PostGIS](https://github.com/postgis/postgis), [Docker Compose](https://github.com/docker/compose), [Swagger UI](https://github.com/swagger-api/swagger-ui), [Supertest](https://github.com/ladjs/supertest), [TanStack Query](https://github.com/TanStack/query) ve [Pino](https://github.com/pinojs/pino).
+
 Runtime and build packages are declared in `apps/web/package.json`; installed versions are locked in `pnpm-lock.yaml`. Verify each installed package's bundled license before distribution.
 
 | Dependency/reference | Use | License status |

@@ -1,7 +1,8 @@
-# Roadmap
+# Yol haritası
 
-1. Current vertical slice: marketing site, demo workspace, overview, marketplace CRUD and shipment status demo.
-2. Next sprint: complete authoritative product inventory review, proper shared packages, accessible data grid, localization coverage, component stories and browser tests.
-3. Backend foundation: auth contracts, organization model, NestJS modular monolith, PostgreSQL/PostGIS and OpenAPI.
-4. Operational integrations: truck routing, GPS, documents, finance and notifications after service and compliance validation.
-5. Mobile and desktop clients after web workflows mature.
+1. **Sprint 01–02** · Web tanıtımı, tarayıcı demosu, işlev ve erişilebilirlik testleri.
+2. **Sprint 03** · Gerçek PostgreSQL üzerinde oturum, organizasyon üyeliği, özel yük kaydı, audit ve OpenAPI. Demo ayrı rotada çalışır.
+3. **Sprint 04** · Kullanıcı kaydı, şirket kurulumu, e-posta doğrulama, parola sıfırlama ve üyelik yönetimi. Hesap kapatma, oturum temizleme ve audit saklama politikaları için işletim işleri.
+4. **Ürün doğrulaması** · Envanterden tek bir müşteri akışını doğrulama. Açık yük yayını, teklif ve taşıma durumları için paylaşım sözleşmeleri.
+5. **Operasyon entegrasyonları** · Harita, kamyon rotası, GPS, belgeler, finans ve bildirimler. Veri ve servis lisanslarının doğrulanması.
+6. **Diğer istemciler** · Web iş akışları olgunlaştığında mobil ve masaüstü.

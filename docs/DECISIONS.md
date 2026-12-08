@@ -1,5 +1,15 @@
 # Architecture decisions
 
+## Sprint 03 · 8 Aralık 2026
+
+- NestJS 11 modüler monolit ve PostgreSQL 17 seçildi. Prisma 6.19.3, kullanılan CommonJS/TypeScript düzeni ve PostgreSQL sorguları ile doğrulandı. Prisma yapılandırma zincirindeki iki güvenlik düzeltmesi için pnpm override'ları sürüme özel uygulandı.
+- Paylaşılması gereken sözleşmeler `@freightos/contracts` paketinde birleşir. İstek doğrulama, OpenAPI ve istemci yanıt doğrulaması aynı Zod şemalarına dayanır. Web istemcisi yalnızca özel çalışma alanında yüklenir.
+- Opaque oturum çerezinin 32 baytlık rastgele anahtarı yalnızca tarayıcıya verilir. PostgreSQL'de SHA-256 özeti saklanır. Argon2id parola doğrulaması ve tam origin eşleşmesi kullanılır.
+- Organizasyon kapsamı oturum ve üyelikle doğrulanır. Üye olmayan kullanıcı ve başka şirkete ait kayıt için 404 döner. Silme yerine audit eşliğinde arşivleme uygulanır.
+- Aktif yük düzenlemelerinde sayısal sürüm kullanılır. Yazma, üyelik kontrolü ve audit tek Serializable transaction içinde çalışır. Eşzamanlı sürüm çakışması 409 verir.
+- Test veritabanı ayrı adlı PostgreSQL veri deposudur. Docker bulunmadığında mevcut yerel PostgreSQL kullanılabilir. PostGIS, ilk veri modelinin bağımlılığı olmadan Compose tanımında hazırlanır.
+- İlk iş akışı kurgusal şirketlerle yerel geliştirmenin kapsamındadır. Üretim için kimlik yaşam döngüsü, güvenilir ingress, yedek ve saklama işletimi ayrıca doğrulanır.
+
 - 2026-12-08: Keep the first sprint web only and use a pnpm monorepo.
 - 2026-12-08: Store demo edits in localStorage. This makes the prototype functional without suggesting a backend exists.
 - 2026-12-08: Use an abstract network diagram rather than route or tracking claims.

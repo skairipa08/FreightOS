@@ -1,9 +1,47 @@
-# Architecture
+# Mimari
 
-The repository is a pnpm workspace orchestrated by Turborepo. `apps/web` is the only application. Server rendered marketing routes and a client-side demo workspace use typed sample freight records. The workspace delegates dashboard, marketplace, table, form and detail panel to feature components. `FreightRepository` isolates browser persistence behind a typed interface; it is not an API or a shared database.
+FreightOS, pnpm ve Turborepo ile yönetilen iki uygulamalı monorepo. `apps/web` Next.js App Router üzerinde tanıtımı, tarayıcı demosunu ve özel geliştirme çalışma alanını sunar. `apps/api` NestJS modüler monolitidir. PostgreSQL kalıcı sistem kaydıdır.
 
-Planned evolution: add a modular NestJS API with PostgreSQL/PostGIS, OpenAPI contracts, and shared packages for types, validation, business logic, API client, i18n and design tokens. Add Redis and WebSockets only with a demonstrated need. Mobile and desktop are later phases.
+## HTTP ve veri akışı
 
-`packages/design-tokens` provides CSS custom properties. Platform-neutral token values can later be exported to React Native and Tauri without carrying web components. API, mobile, desktop and unused package shells remain deferred. GSAP, MapLibre, Deck.gl, ECharts and React Three Fiber require a validated user workflow, licensing and performance review before integration. MapLibre needs a licensed tile source; illustrative lines in the current UI are not routes.
+```mermaid
+flowchart LR
+  Demo["Açık demo"] --> Local["Tarayıcı demo deposu"]
+  UI["Özel çalışma alanı"] --> Query["TanStack Query ve tipli istemci"]
+  Query --> Next["Next.js aynı origin proxy"]
+  Next --> API["NestJS /api/v1"]
+  API --> Guards["Oturum ve organizasyon guard'ları"]
+  Guards --> Service["Organizasyon ve yük servisleri"]
+  Service --> Prisma["Prisma repository ve transaction"]
+  Prisma --> DB[("PostgreSQL")]
+```
 
-Sprint 02 separates the web application shell into `AppSidebar`, `AppHeader` and `CommandPalette`. The marketing homepage and site header render on the server; the header uses a native details menu and the corridor schematic animates through CSS. General information routes have purpose-specific content without implying that planned modules are active. Home previews are captured from the actual demo interface and served as local optimized images. No map tile or geolocation request is made.
+`packages/contracts` Zod istek ve yanıt şemalarını ve çıkarılan TypeScript tiplerini sağlar. API `SchemaPipe` ile bağımsız doğrulama yapar ve Swagger şemaları aynı sözleşmelerden üretilir. Web istemcisi yanıtları sözleşmeye göre doğrular. `packages/design-tokens` ortak CSS değişkenlerini sağlar.
+
+| Modül | Sorumluluk |
+|---|---|
+| Config, Database | Ortam doğrulaması ve Prisma bağlantı yaşam döngüsü |
+| Health | Canlılık ve veritabanı hazırlık kontrolü |
+| Auth, Users | Kimlik bilgisi okuma, Argon2id doğrulaması, sunucu oturumları |
+| Organizations, Memberships | Kullanıcının organizasyon listesi, üye kaydı ve rol çözümleme |
+| Authorization | Okuma, yazma ve arşiv izinleri |
+| FreightListings | Controller, servis ve repository katmanlarıyla özel yük çalışması |
+| AuditLogs | Oturum olayları, yetki retleri ve yük değişiklikleri |
+
+## Organizasyon izolasyonu ve işlem sınırları
+
+Oturum çerezi, sunucuda çözülen doğrulanmış bir kullanıcıya bağlanır. Başlıktaki `X-Organization-Id` seçilen şirketi ifade eder. Guard oturumdaki kullanıcı ve UUID ile üyeliği arar. Yük repository'si organizasyon kimliği ve üyelik koşulunu sorgulara ekler. Yazma izni aynı Serializable işlemde tekrar doğrulanır. Yük değişikliği ve denetim kaydı tek transaction içinde tamamlanır. İstemci kayıt sürümünü PATCH ile yollar. Çakışma 409 döndürür. Arşivli kayıtlar değiştirilemez. Tenant izolasyonu uygulama sorguları ve doğrulanmış üyeliğe dayanır. PostgreSQL RLS, gelecekte başka veri erişim kanalları ekleneceğinde değerlendirilecek.
+
+PostgreSQL anları `timestamptz(3)`, saat içermeyen yükleme gününü `date` ile saklar. API zaman değerlerini UTC ISO biçiminde döndürür. Ülke ve para birimleri ISO veri kümelerine göre doğrulanır. Ağırlık kg, mesafe km, tutar `decimal(11,2)` ve API'de ondalık metindir.
+
+## Saklama ve kayıt politikası
+
+Yükler `ACTIVE → ARCHIVED` geçişiyle saklanır. Genel silme uç noktası bulunmaz. Oturumlar sekiz saat sonunda veya iptal tarihinde geçersiz olur. Üretim öncesi bitmiş oturumlar için düzenli temizleme işi ve arşivler için şirket bazında saklama süresi tanımlanmalı. Audit kayıtları aktör, şirket, işlem, zaman ve istek kimliği tutar. Varsa kayıt UUID'si eklenir. Aktör silinirse audit bağlantısı boşaltılabilir. Operasyon, audit ve yasal saklama süreleri belirlenmeden şirket silme işlemi açılmaz. Dışa aktarım, anonimleştirme, erişim denetimi ve yedek geri yükleme prosedürü üretim öncesi tasarlanmalı.
+
+## Genişleme
+
+`apps/api/src` altında ayrı Nest modülleri olarak **Fleet** (Vehicle), **Drivers** (Driver), **Shipments** (Shipment), **Documents** (Document) ve **Finance** (FinancialTransaction) açılabilir. İlgili modül organizasyon kapsamını ve değişiklik audit'ini kendi işleme sınırında uygular. Açık pazaryeri yayını, teklifler ve taraflar arası erişim ilkeleri özel yük modeline ayrı bir yayın katmanıyla eklenir. API sözleşmeleri web, ileride mobil ve masaüstü istemciler için ortak sınırdır.
+
+## PostGIS planı
+
+Compose, PostgreSQL 17 ve PostGIS 3.5 imajını tanımlar. İlk veri migration'ı genel PostgreSQL ile çalışır. Coğrafi veri eklendiğinde önce eklenti yönetici yetkili sürümlü bir migration ile etkinleştirilir. WGS84 noktalar araç konumları, yükleme/teslimat noktaları, depo ve park alanlarına temel olur. Metre cinsinden yakınlık sorguları için `geography(Point,4326)`, geofence ve rota geometrileri için iş akışına uygun Polygon/LineString ve GiST indeksleri değerlendirilir. Prisma 6'da gerekirse `Unsupported` alanları ve parametreli `$queryRaw` kullanılır. Önce SRID, indeks planı ve örnek yakınlık sorguları gerçek PostGIS ile test edilir. Mevcut koridor görseli şematik bir çizimdir. [Prisma PostgreSQL eklentileri](https://www.prisma.io/docs/orm/v6/prisma-schema/postgresql-extensions).

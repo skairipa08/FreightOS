@@ -1,5 +1,7 @@
 # Product scope
 
+Sprint 03, envanterdeki yük kaydı oluşturma ve arama işlevlerinin özel organizasyon parçalarını doğrular. Açık yük borsasının yayını, teklifleri ve taşıma onayı planlanıyor. Güncel kapsam [özellik durumunda](FEATURE_STATUS.md).
+
 FreightOS is a planned European road freight operating system covering marketplace, matching, carrier and shipper management, fleet, drivers, routes, return loads, GPS, finance, cost calculations, digital CMR, documents, OCR, payments, automation, analytics, notifications and scheduling.
 
 Authoritative sources were supplied on 2026-12-08:
