@@ -25,3 +25,9 @@ ScrollTrigger, ürün ekranının ilerleme çizgisini ve ölçülü yer değişt
 ## Erişilebilirlik
 
 Semantik başlıklar, görünür klavye odağı, doğal form etiketleri, durum ve hata duyuruları, mobil yük kartları ve dialog odağı kullanılır. Başarı ve hata metinleri ilgili işlem alanında gösterilir.
+
+## Filo ve sefer çalışma yüzeyleri
+
+Operasyon listelerinde masaüstü için TanStack Table, küçük ekranlar için aynı alanları içeren kartlar kullanılır. Space Grotesk toplamları, DM Sans etiketleri ve araç bilgilerini taşır. Mevcut sinyal yeşili seçim ve birincil eylemlerde görünür. Karbon ve çelik yüzeyler, açık tema ve ortak durum rozetleri korunur.
+
+Sefer paneli yük ve zamanı, araç ve sürücü seçimini ve kontrol sonucunu üç adımda gösterir. Planlamada gün başlıkları, saatler ve atama satırları aynı hizada okunur. Durumlar metin ve işaretle birlikte görünür. Alanlar, klavye odağı ve hata duyuruları ortak kontrol örüntülerini takip eder. Panel hareketi mevcut Motion ve azaltılmış hareket tercihini kullanır.

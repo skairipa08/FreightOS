@@ -38,3 +38,12 @@
 - Demo veri erişimi `FreightRepository` arayüzünün tarayıcı uygulamasına taşındı. REST geçişinde veri sahipliği, yetki ve sözleşme ayrıca tasarlanacak.
 - Radix Dialog tabanlı panel, form ve komut paleti odak hapsetme, Escape ve odak iadesini yönetir. Motion yalnızca kullanıcıya bağlı geçişlerde kullanılır.
 - Playwright, derlenmiş uygulamayı 3101 portunda başlatır. Geliştirme sunucusu ve `next build` aynı `.next` dizinini paylaşınca tarayıcı hidratasyonu bozulduğu için bu ayrım gereklidir.
+
+## Sprint 05 · 9 Aralık 2026
+
+- Plaka, şirket ve ISO plaka ülkesi içinde boşluk, tire ve büyük/küçük harf farkından arındırılmış anahtarla benzersizdir. Arşiv plaka anahtarını korur.
+- Araç yük kapasitesi, hacim, palet ve kilometre alanları boş kalabilir. Mevcut araç verisi taşıma kapasitesini kesin olarak sınırlıyorsa atama reddedilir. Çekiciye treyler gerekir. Treyler motorlu araç olarak veya motor kilometresiyle kaydedilemez.
+- Sürücüler kullanıcı ve üyelik tablolarından bağımsızdır. İş iletişim bilgileri yalnızca detay yanıtına girer. Ehliyetin kayıtlı bitişi planlanan teslim günüyle karşılaştırılır. Sürüş süresi ve mevzuat doğrulaması planlanıyor.
+- Taslak ve planlanmış sefer kaynakları planlanan aralıkta ayırır. Yükleme, taşıma ve teslim aşamaları fiili atamadır. Tamamlama veya gerekçeli iptal rezervasyonu bırakır. Bir yükün en fazla bir açık seferi olabilir.
+- Owner ve Admin filo ve sürücü ana verisini düzenler. Dispatcher seferi planlar, düzenler ve işletir. Viewer şirketinde yalnızca okuma yapar.
+- Organizasyon takvimi mevcut API ve Intl ile oluşturulur. Yeni takvim bağımlılığı eklenmedi.

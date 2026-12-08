@@ -42,18 +42,18 @@ export function Fleet({ organization, userId, expire }: OperationContext) {
     </div><p className="operations-capacity">{label('knownPayload')} <strong>{number(metrics.knownPayloadKg, 'kg')}</strong>
       {' · '}{label('unknownPayload')} <strong>{metrics.unknownPayloadCount.toLocaleString(locale)}</strong></p></>}
     <FilterBar className="private-filter-bar">
-      <form className="private-actions private-filters" onSubmit={event => {
+      <form className="private-actions private-filters operation-filters" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         setFilters(vehicleQuerySchema.parse({ search: formText(data, 'search') || undefined, archived: data.get('archived'),
           type: data.get('type') || undefined, status: data.get('status') || undefined, sort: data.get('sort') }));
       }}>
-        <FormField label={t.search}><input name="search" type="search" maxLength={80} /></FormField>
+        <FormField label={label('fleetSearch')}><input name="search" type="search" maxLength={80} /></FormField>
         <FormField label={label('type')}><select name="type"><option value="">{label('all')}</option>
           {vehicleTypeSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
         <FormField label={t.status}><select name="status"><option value="">{label('all')}</option>
           {vehicleStatusSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
-        <FormField label={t.records}><select name="archived"><option value="false">{t.active}</option><option value="true">{t.archived}</option></select></FormField>
+        <FormField label={label('archiveFilter')}><select name="archived"><option value="false">{t.active}</option><option value="true">{t.archived}</option></select></FormField>
         <FormField label={t.order}><select name="sort"><option value="plate">{label('plate')}</option><option value="newest">{t.newest}</option>
           <option value="odometer">{label('odometerKm')}</option></select></FormField>
         <Button className="secondary" type="submit">{t.search}</Button>
@@ -135,7 +135,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
   }
 
   const title = mode === 'edit' ? label(id ? 'editVehicle' : 'newVehicle') : vehicle?.plate ?? label('details');
-  return <Dialog open drawer onOpenChange={open => { if (!open && !save.isPending) close(); }}
+  return <Dialog open drawer visibleTitle onOpenChange={open => { if (!open && !save.isPending) close(); }}
     title={title} className="private-workspace private-dialog" closeLabel={t.close}>
     {id && <OperationResult pending={detail.isPending} error={detail.error} retry={() => void detail.refetch()} />}
     {invalid && <p role="alert">{t.bad}</p>}
@@ -146,7 +146,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
       <p><StatusBadge muted={!!vehicle.archivedAt}>{vehicle.archivedAt ? t.archived : label(vehicle.status)}</StatusBadge></p>
       <dl>{[
         [label('type'), label(vehicle.type)], [label('plateCountry'), vehicle.plateCountry],
-        [label('model'), vehicle.make + ' ' + vehicle.model], [label('modelYear'), readNumber(vehicle.modelYear)],
+        [label('model'), vehicle.make + ' ' + vehicle.model], [label('modelYear'), vehicle.modelYear ?? '—'],
         [label('equipment'), vehicle.equipment ?? '—'], [label('payloadKg'), readNumber(vehicle.payloadKg)],
         [label('volumeM3'), readNumber(vehicle.volumeM3)], [label('pallets'), readNumber(vehicle.pallets)],
         [label('odometerKm'), readNumber(vehicle.odometerKm)], [label('activeTrip'), vehicle.activeTrip?.reference ?? '—'],
@@ -169,7 +169,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
         </li>)}</ul><OperationPager {...history.data} change={setHistoryPage} /></>}
       </section>}
     </section>}
-    {mode === 'archive' && <section className="private-panel"><p>{t.archiveConfirm}</p>
+    {mode === 'archive' && <section className="private-panel"><p>{label('archiveVehicleConfirm')}</p>
       <div className="private-actions"><Button className="secondary" disabled={save.isPending} onClick={() => change('detail')}>{t.cancel}</Button>
         <Button disabled={save.isPending} onClick={() => save.mutate({ method: 'PATCH', body: { archived: true } })}>{t.archive}</Button></div>
     </section>}

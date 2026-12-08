@@ -50,9 +50,9 @@ export function TripEditor({ context, timeZone, trip, close, saved, setBusy }: {
       organizationId, method: trip ? 'PATCH' : 'POST', body: trip ? { ...body, version: trip.version } : body,
     }),
     onMutate: () => setBusy(true),
-    onSuccess: async row => {
+    onSuccess: row => {
       client.setQueryData([...key, 'trip', row.id], row);
-      await client.invalidateQueries({ queryKey: key });
+      void client.invalidateQueries({ queryKey: key });
       saved(row);
     },
     onError: expire,
@@ -159,11 +159,11 @@ function AssignmentPicker({ context, kind, selected, select, window }: {
   const [page, setPage] = useState(1);
   const organizationId = context.organization.id;
   const query = useQuery({
-    queryKey: [...operationKey(context.userId, organizationId), 'picker', kind, search, page, window, locale],
+    queryKey: [...operationKey(context.userId, organizationId), 'picker', kind, search.trim(), page, window, locale],
     queryFn: async ({ signal }) => {
-      const input = { search, page, limit: 10, ...window };
+      const input = { search: search.trim(), page, limit: 10, ...window };
       if (kind === 'freightChoice') {
-        const rows = await operationApi.freight(organizationId, { search, page, limit: 10 }, signal);
+        const rows = await operationApi.freight(organizationId, { search: input.search, page, limit: 10 }, signal);
         return { ...rows, options: rows.items.map(item => ({ id: item.id,
           text: item.cargo + ' · ' + item.originCity + ' → ' + item.destinationCity + ' · ' + item.weightKg.toLocaleString(locale) + ' kg' })) };
       }

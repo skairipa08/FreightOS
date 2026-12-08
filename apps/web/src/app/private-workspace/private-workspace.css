@@ -272,3 +272,16 @@ body:has(.private-app.light) .private-dialog {
 .operations-overview-metrics > div { border-bottom: 1px solid var(--private-border); }
 .operations-overview-metrics > div:nth-child(4n) { border-inline-end: 0; }
 .private-dialog { overscroll-behavior: contain; }
+
+.private-dialog:has(.dialog-title) { padding-top: 24px; }
+.private-dialog .dialog-title { margin: 0 38px 16px 10px; font-size: 1.375rem; line-height: 1.2; overflow-wrap: anywhere; }
+
+.operation-filters label { flex: 1 1 140px; }
+.operation-filters label:first-child { flex-basis: 195px; }
+
+.private-filter-bar .operation-filters { flex-basis: 100%; max-width: none; }
+@media (min-width: 1280px) {
+  .operations-overview-metrics { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .operations-overview-metrics > div { padding-inline: 16px; border-bottom: 0; }
+  .operations-overview-metrics > div:nth-child(4n) { border-inline-end: 1px solid var(--private-border); }
+}

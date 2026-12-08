@@ -34,12 +34,12 @@ export function Trips(context: OperationContext) {
   return <section>
     <PageHeader title={label('trips')} actions={canDispatch && <Button disabled={!timeZone} onClick={() => { setNotice(false); setDialog('new'); }}>
       <Plus size={17} aria-hidden="true" />{label('newTrip')}</Button>} />
-    <FilterBar className="private-filter-bar"><form className="private-actions private-filters" onSubmit={event => {
+    <FilterBar className="private-filter-bar"><form className="private-actions private-filters operation-filters" onSubmit={event => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
       setFilters(tripQuerySchema.parse({ search: formText(form, 'search') || undefined, status: form.get('status') || undefined, sort: form.get('sort') }));
     }}>
-      <FormField label={t.search}><input name="search" type="search" maxLength={80} /></FormField>
+      <FormField label={label('tripSearch')}><input name="search" type="search" maxLength={80} /></FormField>
       <FormField label={t.status}><select name="status"><option value="">{label('all')}</option>
         {tripStatusSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
       <FormField label={t.order}><select name="sort"><option value="newest">{t.newest}</option>
@@ -87,7 +87,7 @@ export function TripDialog({ context, id, timeZone, close, saved }: {
     request('/trips/' + id, tripSchema, { organizationId: context.organization.id, signal }) });
   const trip = detail.data;
   const canDispatch = context.organization.role !== 'VIEWER';
-  return <Dialog open drawer onOpenChange={open => { if (!open && !busy) close(); }}
+  return <Dialog open drawer visibleTitle onOpenChange={open => { if (!open && !busy) close(); }}
     title={mode === 'editor' ? label(id ? 'editTrip' : 'newTrip') : trip?.reference ?? label('details')}
     className="private-workspace private-dialog" closeLabel={t.close}>
     {id && <OperationResult pending={detail.isPending} error={detail.error}
@@ -144,9 +144,9 @@ function TripStatusForm({ trip, context, setBusy, saved }: {
   const change = useMutation({
     mutationFn: (body: TripTransition) => request('/trips/' + trip.id + '/status', tripSchema, { organizationId, method: 'PATCH', body }),
     onMutate: () => setBusy(true),
-    onSuccess: async row => {
+    onSuccess: row => {
       client.setQueryData([...key, 'trip', row.id], row);
-      await client.invalidateQueries({ queryKey: key });
+      void client.invalidateQueries({ queryKey: key });
       saved(row);
     },
     onError: error => { if (error instanceof ApiError && error.status === 401) context.expire(); },

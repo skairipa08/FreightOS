@@ -21,19 +21,22 @@ export class OperationsStore {
 
   async write<T>(request: ApiRequest, permission: Permission, change: (tx: Prisma.TransactionClient, organizationId: string) => Promise<T>) {
     const { organizationId, userId } = request.scope!;
-    try {
-      return await this.db.$transaction(async tx => {
-        const role = await this.memberships.role(userId, organizationId, tx);
-        if (!role) throw new NotFoundException();
-        if (!permits(role, permission)) throw new ForbiddenException();
-        return change(tx, organizationId);
-      }, { isolationLevel: 'Serializable' });
-    } catch (error) {
-      if (error instanceof NotFoundException || error instanceof ForbiddenException) await this.audit.denied(request);
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
-        operationConflict('OPERATIONS_CONCURRENT', 'Kayıt aynı anda değiştirildi. Yenileyip tekrar deneyin.');
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.db.$transaction(async tx => {
+          const role = await this.memberships.role(userId, organizationId, tx);
+          if (!role) throw new NotFoundException();
+          if (!permits(role, permission)) throw new ForbiddenException();
+          return change(tx, organizationId);
+        }, { isolationLevel: 'Serializable' });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+          if (attempt < 3) continue;
+          operationConflict('OPERATIONS_CONCURRENT', 'Kayıt aynı anda değiştirildi. Yenileyip tekrar deneyin.');
+        }
+        if (error instanceof NotFoundException || error instanceof ForbiddenException) await this.audit.denied(request);
+        throw error;
       }
-      throw error;
     }
   }
 }

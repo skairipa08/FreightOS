@@ -71,7 +71,7 @@ class Vehicles {
     ], { isolationLevel: 'RepeatableRead' });
     return { items: rows.map(serialize), total, page: query.page, limit: query.limit, metrics: {
       total: activeCount, available: availableCount, onTrip, maintenance,
-      knownPayloadKg: capacity._sum.payloadKg ?? 0, unknownPayloadCount,
+      knownPayloadKg: capacity._sum.payloadKg, unknownPayloadCount,
     } };
   }
 

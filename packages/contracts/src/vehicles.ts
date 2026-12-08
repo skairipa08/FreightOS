@@ -56,7 +56,7 @@ export const pageShape = { page: z.number().int(), limit: z.number().int(), tota
 export const odometerPageSchema = z.object({ ...pageShape, items: z.array(odometerRecordSchema) });
 export const fleetMetricsSchema = z.object({
   total: z.number(), available: z.number(), onTrip: z.number(), maintenance: z.number(),
-  knownPayloadKg: z.number(), unknownPayloadCount: z.number(),
+  knownPayloadKg: z.number().nullable(), unknownPayloadCount: z.number(),
 });
 export const vehiclePageSchema = z.object({ ...pageShape, items: z.array(vehicleSchema), metrics: fleetMetricsSchema });
 export type Vehicle = z.infer<typeof vehicleSchema>;

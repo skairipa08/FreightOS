@@ -24,6 +24,10 @@ Yükten sefer oluşturma ve planlanan sefer düzenleme, üç adımlı panel, ön
 
 Sürümlü sefer durum geçişleri, aktör ve olay geçmişi, kilometre ve fiili atama denetimi eklendi. İptal ve tamamlamadan sonra müsaitlik aktif durumdan yeniden türetiliyor. Günlük/haftalık planlama şirket saat dilimini kullanır. Genel bakış sayıları, yaklaşan yüklemeler ve son tamamlanan seferler gerçek API’ye bağlı. Entegrasyon 21/21, web typecheck ve lint başarılı.
 
-## Sonraki başlangıç
+## E · Yerel kabul, regresyon ve rapor
 
-E aşamasında temiz/yükseltme migration senaryoları, tarayıcı kabul testi, görsel kanıt, güvenlik ve raporlama.
+Temiz PostgreSQL örneğinde migration zinciri, mevcut Sprint 04 şemasından yükseltme, 44 otomatik test ve 19 kurgusal ekran görüntüsü doğrulandı. Tarayıcıda giriş, şirket, araç, sürücü, yük atama ve tamamlama döngüsü çalışıyor. Sürüm çakışmaları ve kalıcı kayıtlar ayrı PostgreSQL üzerinde test edildi. Sonuçlar [Sprint 05 raporunda](SPRINT_05_REPORT.md).
+
+## Bilinen sınırlar ve sonraki başlangıç
+
+Envanterin bakım blokları, vardiya, telemetri, çoklu yük/durak ve belge kapsamı sonraki işlerde. React Compiler üç TanStack Table çağrısı için memoization uyarısı bildiriyor. GitHub deposu açık. Özel görünürlükten sonra önce Sprint 04.5 geçmiş denetimi ve PR zinciri, ardından Sprint 05 taslak PR ve gerçek CI doğrulaması yapılmalı.

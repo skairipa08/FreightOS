@@ -88,9 +88,12 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
   });
 
   const trips = prefix + '/trips';
-  const createVehicle = async (name: string, headers = owner, overrides: Record<string, unknown> = {}) =>
-    vehicleSchema.parse((await server.post(prefix + '/vehicles').set(headers)
-      .send({ ...vehicleInput, plate: name + '-' + suffix, ...overrides }).expect(201)).body);
+  const createVehicle = async (name: string, headers = owner, overrides: Record<string, unknown> = {}) => {
+    const response = await server.post(prefix + '/vehicles').set(headers)
+      .send({ ...vehicleInput, plate: name + '-' + suffix, ...overrides });
+    assert.equal(response.status, 201, name + ': ' + String(response.body.code ?? response.status));
+    return vehicleSchema.parse(response.body);
+  };
   const createDriver = async (headers = owner) => driverSchema.parse((await server.post(prefix + '/drivers').set(headers).send({
     firstName: 'Test', lastName: suffix, licenseClass: 'CE', licenseExpires: '2030-01-01',
     workEmail: null, workPhone: null, status: 'AVAILABLE',
@@ -101,11 +104,14 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
   }).expect(201)).body);
 
   await t.test('yükten sefer, kapasite ve ekipman uyarısı, şirket ilişkileri, atama çakışmaları ve anlık görüntü', async () => {
-    const [vehicle, driver, load, otherLoad, small, inShop, otherVehicle, otherDriver] = await Promise.all([
-      createVehicle('MOTOR'), createDriver(), createFreight('Kurgusal yük ' + suffix), createFreight('İkinci yük ' + suffix),
-      createVehicle('VAN', owner, { type: 'VAN', payloadKg: 650 }), createVehicle('SHOP', owner, { status: 'MAINTENANCE' }),
-      createVehicle('OTHER', other), createDriver(other),
-    ]);
+    const vehicle = await createVehicle('MOTOR');
+    const driver = await createDriver();
+    const load = await createFreight('Kurgusal yük ' + suffix);
+    const otherLoad = await createFreight('İkinci yük ' + suffix);
+    const small = await createVehicle('VAN', owner, { type: 'VAN', payloadKg: 650 });
+    const inShop = await createVehicle('SHOP', owner, { status: 'MAINTENANCE' });
+    const otherVehicle = await createVehicle('OTHER', other);
+    const otherDriver = await createDriver(other);
     const request = { freightId: load.id, vehicleId: vehicle.id, trailerId: null, driverId: driver.id,
       plannedPickup: '2027-03-01T08:00:00Z', plannedDelivery: '2027-03-01T12:00:00Z',
       requiredEquipment: null, note: null, status: 'PLANNED' };
@@ -146,9 +152,10 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
   });
 
   await t.test('eşzamanlı çakışan araç ve sürücü atamalarından yalnız biri kaydedilir', async () => {
-    const [vehicle, driver, first, second] = await Promise.all([
-      createVehicle('RACE'), createDriver(), createFreight('Yarış A ' + suffix), createFreight('Yarış B ' + suffix),
-    ]);
+    const vehicle = await createVehicle('RACE');
+    const driver = await createDriver();
+    const first = await createFreight('Yarış A ' + suffix);
+    const second = await createFreight('Yarış B ' + suffix);
     const input = { vehicleId: vehicle.id, trailerId: null, driverId: driver.id,
       plannedPickup: '2027-04-01T08:00:00Z', plannedDelivery: '2027-04-01T12:00:00Z',
       requiredEquipment: 'Kutu', note: null, status: 'PLANNED' };
@@ -157,11 +164,40 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
     assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
   });
 
+  await t.test('çekici ve treyler ayrımı, eksik kapasite ve izinli sürücü', async () => {
+    const tractor = await createVehicle('TRACTOR', owner, { type: 'TRACTOR', payloadKg: null });
+    const trailer = await createVehicle('TRAILER', owner, { type: 'TRAILER', payloadKg: null, odometerKm: null });
+    const driver = await createDriver();
+    const load = await createFreight('Treyler yükü ' + suffix);
+    const input = { freightId: load.id, vehicleId: tractor.id, driverId: driver.id, trailerId: trailer.id,
+      plannedPickup: '2027-02-01T08:00:00Z', plannedDelivery: '2027-02-01T18:00:00Z',
+      requiredEquipment: 'Kutu', note: null, status: 'DRAFT' };
+
+    await server.post(prefix + '/vehicles/' + trailer.id + '/odometer').set(owner).send({ km: 10 }).expect(409);
+    await server.post(trips).set(owner).send({ ...input, trailerId: null }).expect(409);
+    await server.post(trips).set(owner).send({ ...input, vehicleId: trailer.id, trailerId: null }).expect(409);
+    await server.patch(prefix + '/drivers/' + driver.id).set(owner).send({ status: 'ON_LEAVE' }).expect(200);
+    const leave = await server.post(trips).set(owner).send(input).expect(409);
+    assert.equal(leave.body.code, 'DRIVER_UNAVAILABLE');
+    await server.patch(prefix + '/drivers/' + driver.id).set(owner).send({ status: 'AVAILABLE' }).expect(200);
+    const preview = await server.post(trips + '/check').set(owner).send(input).expect(200);
+    assert.deepEqual(preview.body, { warnings: ['PAYLOAD_UNKNOWN'], payloadKg: null });
+    const created = tripSchema.parse((await server.post(trips).set(owner).send(input).expect(201)).body);
+    const planned = await server.patch(trips + '/' + created.id + '/status').set(owner)
+      .send({ status: 'PLANNED', version: created.version }).expect(200);
+    assert.equal(tripSchema.parse(planned.body).trailerId, trailer.id);
+    const available = await server.get(prefix + '/vehicles').set(owner).query({
+      type: 'TRAILER', search: trailer.plate, from: input.plannedPickup, to: input.plannedDelivery,
+    }).expect(200);
+    assert.equal(vehiclePageSchema.parse(available.body).total, 0);
+  });
+
   await t.test('durum makinesi, fiili atama, kilometre ve dashboard tutarlılığı', async () => {
     const dispatcher = { ...await login('dispatch@north.example.test'), 'X-Organization-Id': owner['X-Organization-Id'] };
-    const [vehicle, driver, load, later] = await Promise.all([
-      createVehicle('RUN'), createDriver(), createFreight('Durum testi ' + suffix), createFreight('İptal testi ' + suffix),
-    ]);
+    const vehicle = await createVehicle('RUN');
+    const driver = await createDriver();
+    const load = await createFreight('Durum testi ' + suffix);
+    const later = await createFreight('İptal testi ' + suffix);
     await server.patch(prefix + '/vehicles/' + vehicle.id).set(dispatcher).send({ model: 'Yetkisiz' }).expect(403);
     const overview = async () => operationsOverviewSchema.parse((await server.get(trips + '/overview').set(owner).expect(200)).body);
     const baseline = await overview();

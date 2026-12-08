@@ -31,16 +31,16 @@ export function Drivers(context: OperationContext) {
   return <section>
     <PageHeader title={label('drivers')} actions={canManage && <Button onClick={() => { setNotice(false); setDialog('new'); }}>
       <Plus size={17} aria-hidden="true" />{label('newDriver')}</Button>} />
-    <FilterBar className="private-filter-bar"><form className="private-actions private-filters" onSubmit={event => {
+    <FilterBar className="private-filter-bar"><form className="private-actions private-filters operation-filters" onSubmit={event => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
       setFilters(driverQuerySchema.parse({ search: formText(form, 'search') || undefined, archived: form.get('archived'),
         status: form.get('status') || undefined, sort: form.get('sort') }));
     }}>
-      <FormField label={t.search}><input name="search" type="search" maxLength={80} /></FormField>
+      <FormField label={label('driverSearch')}><input name="search" type="search" maxLength={80} /></FormField>
       <FormField label={t.status}><select name="status"><option value="">{label('all')}</option>
         {driverStatusSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
-      <FormField label={t.records}><select name="archived"><option value="false">{t.active}</option><option value="true">{t.archived}</option></select></FormField>
+      <FormField label={label('archiveFilter')}><select name="archived"><option value="false">{t.active}</option><option value="true">{t.archived}</option></select></FormField>
       <FormField label={t.order}><select name="sort"><option value="name">{label('fullName')}</option><option value="newest">{t.newest}</option></select></FormField>
       <Button className="secondary" type="submit">{t.search}</Button>
     </form></FilterBar>
@@ -101,7 +101,7 @@ function DriverDialog({ context, id, canManage, close, saved }: {
   }
 
   const title = mode === 'edit' ? label(id ? 'editDriver' : 'newDriver') : driver ? driver.firstName + ' ' + driver.lastName : label('details');
-  return <Dialog open drawer onOpenChange={open => { if (!open && !save.isPending) close(); }}
+  return <Dialog open drawer visibleTitle onOpenChange={open => { if (!open && !save.isPending) close(); }}
     title={title} className="private-workspace private-dialog" closeLabel={t.close}>
     {id && <OperationResult pending={detail.isPending} error={detail.error} retry={() => void detail.refetch()} />}
     {invalid && <p role="alert">{t.bad}</p>}
@@ -134,7 +134,7 @@ function DriverDialog({ context, id, canManage, close, saved }: {
       </div>}
       <AssetAssignments context={context} filter={{ driverId: driver.id }} />
     </section>}
-    {mode === 'archive' && <section className="private-panel"><p>{t.archiveConfirm}</p>
+    {mode === 'archive' && <section className="private-panel"><p>{label('archiveDriverConfirm')}</p>
       <div className="private-actions"><Button className="secondary" disabled={save.isPending} onClick={() => change('detail')}>{t.cancel}</Button>
         <Button disabled={save.isPending} onClick={() => save.mutate({ archived: true })}>{t.archive}</Button></div>
     </section>}
