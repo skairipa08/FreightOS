@@ -31,6 +31,7 @@ test('guided product story, city selection and 3D WebGL rendering', async ({ bas
     const canvas = page.locator('.corridor-webgl canvas');
     await expect(canvas).toBeVisible({ timeout: 15_000 });
     expect(await canvas.evaluate(element => Boolean((element as HTMLCanvasElement).getContext('webgl2')))).toBe(true);
+    await expect(page.locator('.corridor-lines .is-current').first()).toHaveAttribute('style', /stroke-dasharray/);
     if (screenshots) await page.locator('.corridor-network').screenshot({ path: evidence + '/network.png' });
     await page.getByRole('button', { name: 'Pause 3D animation' }).click();
     await expect(canvas).toHaveCount(0);

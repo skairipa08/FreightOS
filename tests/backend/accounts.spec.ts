@@ -163,10 +163,18 @@ test('mobil kayıt ve kurulum, şirket değişimi, ekip ve hesap ekranları', as
   await role.selectOption('DISPATCHER');
   await expect(role).toHaveValue('DISPATCHER');
   await capture(page, 'team');
-  await capture(page, 'roles');
   await page.getByRole('button', { name: 'Hesap güvenliği' }).click();
   await expect(page.getByRole('heading', { name: 'Aktif oturumlar' })).toBeVisible();
   await capture(page, 'account-security');
+  const workspaceLanguage = page.locator('.private-app .app-tools select').last();
+  for (const width of [360, 390, 430, 768, 1024, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const language of ['de', 'tr']) {
+      await workspaceLanguage.selectOption(language);
+      await expect(page.locator('html')).toHaveAttribute('lang', language);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${language} at ${width}px`).toBeLessThanOrEqual(1);
+    }
+  }
   await page.getByLabel('Profil', { exact: true }).click();
   await page.getByRole('button', { name: 'Oturumu kapat' }).click();
   await expect(page.getByRole('button', { name: 'Giriş yap', exact: true })).toBeVisible();

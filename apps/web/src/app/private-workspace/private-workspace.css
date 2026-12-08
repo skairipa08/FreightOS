@@ -149,6 +149,7 @@
   .freight-access:not(.freight-access-wide) .account-main { align-self: start; }
 }
 @media (max-width: 680px) {
+  .private-app .sidebar { transition-property: transform; }
   .private-fields { grid-template-columns: minmax(0, 1fr); }
   .private-app .app-tools { gap: 8px; }
   .private-app .app-header .breadcrumbs span { display: none; }

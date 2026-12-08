@@ -37,6 +37,7 @@ export function ProductStory({ copy }: { copy: HomeCopy }) {
             scrollTrigger: { trigger: element, start: 'top 88%', end: 'bottom 45%', scrub: 0.45 },
           });
           timeline.fromTo('.story-progress', { scaleX: 0 }, { scaleX: 1, ease: 'none' }, 0)
+            .fromTo('.cinema-story-copy h2', { y: 12 }, { y: 0, ease: 'none' }, 0)
             .fromTo('.story-screen', { y: 24, opacity: 0.8 }, { y: 0, opacity: 1, ease: 'none' }, 0);
           element.dataset.scrollStory = 'active';
           return () => { delete element.dataset.scrollStory; };

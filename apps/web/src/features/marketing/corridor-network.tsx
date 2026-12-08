@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { ArrowDownRight, Minus, Plus } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cities, corridors, project } from './network-data';
 import type { HomeCopy } from './home-copy';
 
@@ -14,6 +14,7 @@ export function CorridorNetwork({ copy }: { copy: HomeCopy }) {
   const [mode, setMode] = useState<MapMode>('static');
   const [eligible, setEligible] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const routes = useRef<SVGSVGElement>(null);
   const fallback = useCallback(() => setMode('unavailable'), []);
   const city = cities[cityIndex];
   const center = project(city);
@@ -30,14 +31,32 @@ export function CorridorNetwork({ copy }: { copy: HomeCopy }) {
     return () => media.removeEventListener('change', sync);
   }, []);
 
+  useEffect(() => {
+    const map = routes.current;
+    if (mode !== 'interactive' || !map) return;
+    let cleanup: (() => void) | undefined;
+    let closed = false;
+    void import('gsap').then(({ gsap }) => {
+      if (closed || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const context = gsap.context(() => {
+        gsap.fromTo('.is-current', { strokeDasharray: '1 1', strokeDashoffset: 1 }, {
+          strokeDashoffset: 0, duration: 0.65, ease: 'power2.out',
+        });
+      }, map);
+      cleanup = () => context.revert();
+    }).catch(() => { /* Static route emphasis remains available. */ });
+    return () => { closed = true; cleanup?.(); };
+  }, [cityIndex, mode]);
+
   return <div className="corridor-network">
     <div className="corridor-map">
       <div className="corridor-plane" style={{ transform: `scale(${zoom})`, transformOrigin: `${center.x}% ${center.y}%` }}>
-        <svg className="corridor-lines" viewBox="0 0 100 60" aria-hidden="true">
+        <svg className="corridor-lines" viewBox="0 0 100 60" aria-hidden="true" ref={routes}>
           {corridors.map(([from, to]) => {
             const a = project(cities[from]);
             const b = project(cities[to]);
-            return <path key={`${from}-${to}`} className={from === cityIndex || to === cityIndex ? 'is-current' : undefined}
+            const active = from === cityIndex || to === cityIndex;
+            return <path key={`${from}-${to}`} pathLength={active && mode === 'interactive' ? 1 : undefined} className={active ? 'is-current' : undefined}
               d={`M ${a.x} ${a.y * .6} Q ${(a.x + b.x) / 2} ${(a.y + b.y) * .3 - 4} ${b.x} ${b.y * .6}`} />;
           })}
         </svg>

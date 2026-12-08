@@ -38,14 +38,17 @@ export function PrivateShell({ user, signOut, signingOut, active, switcher, view
   }, []);
   useEffect(() => {
     if (!mobile) return;
-    mobileClose.current?.focus();
+    const frame = requestAnimationFrame(() => mobileClose.current?.focus({ preventScroll: true }));
     function onEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       setMobile(false);
       mobileToggle.current?.focus();
     }
     window.addEventListener('keydown', onEscape);
-    return () => window.removeEventListener('keydown', onEscape);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onEscape);
+    };
   }, [mobile]);
 
   const pages = [
