@@ -4,10 +4,10 @@ Status vocabulary: Planned · UI prototype · Functional demo · Backend integra
 
 | Capability | Status | Notes |
 |---|---|---|
-| Marketing homepage and routes | UI prototype | Product claims marked as preview/planned; early access capture absent. |
+| Marketing homepage and routes | UI prototype | Sprint 02 özgün ürün hikâyesi ve ayrı sayfa kompozisyonları; demo/planlanan ayrımı açık, erken erişim kaydı yok. |
 | Responsive workspace navigation and theme | Functional demo | Local browser preference. |
 | English, Turkish, German navigation | UI prototype | Language selector exists; full translations absent. |
-| Operational overview | UI prototype | Derived sample metrics and abstract network; example alerts are not live. |
+| Operational overview | UI prototype | Sample kayıtlarından türeyen operasyon şeridi ve koridor listesi; uyarılar canlı değil, rota haritası yok. |
 | Freight marketplace | Functional demo | Local create, edit, basic filter, sort, pagination with TanStack Table and mobile cards. Partial coverage of inventory features 1–2 only. |
 | Shipment status change | Functional demo | Local browser persistence. |
 | Fleet, drivers, route, tracking, finance, documents, notifications, settings | Planned | Route shells explain status. |

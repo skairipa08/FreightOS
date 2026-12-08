@@ -3,6 +3,8 @@
 ## Philosophy
 Industrial intelligence: precise typography, calm density, clear hierarchy, and restrained motion. Marketing is editorial; operations are compact and readable.
 
+Sprint 02 makes the working freight manifest the visual signature: city pairs, status, rates and demo boundaries are shown as operational information. Marketing alternates dark carbon and pale mineral surfaces. The first viewport pairs a decisive headline with a labeled schematic corridor; on mobile the diagram follows the copy so they never overlap. No customer logos, success metrics or live freight claims are fabricated.
+
 ## Tokens
 Carbon `#0B1015`, steel `#192630`, signal green `#32D6A0`, amber `#E9A23B`, off white `#F4F6F8`. Cross-platform-ready source values and spacing, border, radius, duration and breakpoint tokens live in `packages/design-tokens/tokens.css`. Workspace light/dark semantic surfaces remain in `apps/web/src/app/globals.css`.
 
@@ -17,6 +19,8 @@ The current network graphic is an abstract, illustrative diagram. It is not a ma
 
 ## Navigation and motion
 Navigation keeps the current section visible and uses a compact mobile drawer. Motion should communicate state changes with transforms or opacity; respect reduced motion. Avoid decorative animations in the workspace.
+
+The marketing corridor path draws once with CSS; the mobile menu uses a short CSS transition. Workspace changes use Motion. The corridor is a schematic relationship between named cities, not a geographic map or route. Long-running ambient animation and scroll hijacking are excluded. Reduced motion skips displacement and path drawing.
 
 ## Accessibility
 Use semantic landmarks, visible focus, keyboard reachable actions, sufficient contrast, and responsive layouts. Recheck contrast and screen reader names before production.

@@ -7,6 +7,14 @@
 - 2026-12-08: Keep third party design guidance as reviewed references; do not execute unreviewed installer scripts.
 # Sprint 01 architecture decisions — 8 Aralık 2026
 
+## Sprint 02 — 8 Aralık 2026
+
+- Görsel yön “Industrial Intelligence” kimliğini sürdürür. Ana sayfada örnek yük akışı ve durum ayrımları kompozisyonu yönetir; müşteri kanıtı veya canlı takip iddiası üretilmez.
+- Tanıtım koridoru SVG şemasıdır. Coğrafi harita, lisanslı döşeme kaynağı ve yönlendirme sözleşmesi netleşene kadar MapLibre kurulmaz. Şema kamyon rotası olarak sunulmaz.
+- Tanıtım hareketi bir defalık CSS çizimi ve mobil menü geçişiyle sınırlı; küçük tanıtım bileşenlerine Motion istemci yükü eklenmedi. Uygulama kabuğunda Motion korunur. ScrollTrigger, GSAP, Lenis ve 3D kütüphaneleri somut gereksinim olmadan eklenmez.
+- Gerçek demo ekran görüntüleri `apps/web/public/previews/` içinde yerel sunulur. Yeni kabuk parçaları `components/shell/` altına ayrılır.
+- Turborepo, Next.js, React ve mevcut işlev testleri korunur. Tasarım güncellemesi backend veya veri modelinin üretim durumu hakkında yeni bir iddia oluşturmaz.
+
 - `sprint/01-frontend-foundation` dalı, mevcut prototipin `e8585b3` başlangıç commit'inden ayrıldı. Üçüncü taraf kaynak kopyaları Git dışında kalır.
 - Turborepo mevcut pnpm workspace üzerinde görevleri çalıştırır. Yalnızca kullanılan `design-tokens` paketi açıldı; boş API ve platform paketleri oluşturulmadı.
 - TanStack Table 8.x seçildi. Kurulumda gelen 9.x API'si mevcut `useReactTable` entegrasyonu ile uyumsuzdu.

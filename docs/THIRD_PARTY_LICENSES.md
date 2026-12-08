@@ -19,5 +19,6 @@ No third-party component source or proprietary design assets were copied.
 
 `pnpm licenses list --json` was run on 8 December 2026; transitive packages include multiple SPDX categories. `pnpm audit --audit-level moderate` reported no known vulnerabilities. These checks do not replace a release-specific notice and dependency review. The nine project skills and 44 sparse source checkouts remain references; no code was imported from those checkouts.
 
+Sprint 02 introduced no new runtime library or external image asset. The SVG corridor and layout code are authored in this repository. Actual demo screenshots are local project output, not third-party media. Motion and Lucide remain the only source families used for the new interactive presentation. No code was copied from the 44 local reference repositories. MapLibre and third-party tile data were deliberately not added; geographic data attribution therefore does not apply to the current schematic.
+
 See [SOURCE_INSTALLATION.md](SOURCE_INSTALLATION.md) for the complete external source and skill installation record. GitHub API license metadata is not a substitute for reviewing the license of code selected for use.
-| Project skill: Anthropic frontend-design | Installed at `.agents/skills/frontend-design` | Apache-2.0 license copied with skill |
