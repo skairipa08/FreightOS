@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Locale } from '@freightos/contracts';
 import { ApiError } from '@/features/private-workspace/api-client';
+import { presentationCopy } from './presentation-copy';
 
 const messages = {
   "tr": {
@@ -261,13 +262,13 @@ const messages = {
     "myFreight": "Frachtdatensätze"
   }
 } as const;
-type Copy = Record<keyof typeof messages.tr, string>;
+type Copy = Record<keyof typeof messages.tr | keyof typeof presentationCopy.tr, string>;
 const changeEvent = 'freightos-account-language';
-function readLocale(): Locale {
+function readLocale(fallback: Locale): Locale {
   try {
     const value = localStorage.getItem('freightos-account-language');
-    return value === 'en' || value === 'de' ? value : 'tr';
-  } catch { return 'tr'; }
+    return value === 'tr' || value === 'en' || value === 'de' ? value : fallback;
+  } catch { return fallback; }
 }
 function subscribe(callback: () => void) {
   window.addEventListener(changeEvent, callback);
@@ -282,12 +283,12 @@ export function setAccountLocale(locale: Locale) {
   catch { return; }
   window.dispatchEvent(new Event(changeEvent));
 }
-export function useAccountLocale() {
-  const locale = useSyncExternalStore<Locale>(subscribe, readLocale, () => 'tr');
-  return { locale, t: messages[locale] as Copy };
+export function useAccountLocale(fallback: Locale = 'tr') {
+  const locale = useSyncExternalStore<Locale>(subscribe, () => readLocale(fallback), () => fallback);
+  return { locale, t: { ...messages[locale], ...presentationCopy[locale] } as Copy };
 }
-export function AccountLanguage() {
-  const { locale } = useAccountLocale();
+export function AccountLanguage({ fallback }: { fallback?: Locale }) {
+  const { locale } = useAccountLocale(fallback);
   useEffect(() => {
     const previous = document.documentElement.lang;
     document.documentElement.lang = locale;
@@ -295,8 +296,8 @@ export function AccountLanguage() {
   }, [locale]);
   return null;
 }
-export function LanguageSelect() {
-  const { locale, t } = useAccountLocale();
+export function LanguageSelect({ fallback }: { fallback?: Locale }) {
+  const { locale, t } = useAccountLocale(fallback);
   return <label>{t.language}<select value={locale} onChange={event => setAccountLocale(event.target.value as Locale)}>
     <option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option>
   </select></label>;

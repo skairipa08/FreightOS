@@ -1,6 +1,6 @@
 import {
   errorSchema, freightPageSchema, freightSchema, identitySchema, organizationsPageSchema,
-  type FreightInput, type FreightPatch, type Login, type Status,
+  type FreightInput, type FreightPatch, type FreightQuery, type Login,
 } from '@freightos/contracts';
 import type { z } from 'zod';
 
@@ -46,9 +46,12 @@ export const privateApi = {
   login: (body: Login) => request('/auth/login', identitySchema, { method: 'POST', body }),
   logout: () => request<void>('/auth/logout', null, { method: 'POST' }),
   organizations: (page: number, signal?: AbortSignal) => request('/organizations?limit=50&page=' + page, organizationsPageSchema, { signal }),
-  freight: (organizationId: string, page: number, search: string, status: Status, signal?: AbortSignal) => {
-    const query = new URLSearchParams({ page: String(page), status });
-    if (search) query.set('search', search);
+  freight: (organizationId: string, filters: Pick<FreightQuery, 'page' | 'status' | 'sort' | 'search' | 'originCountry' | 'destinationCountry'>, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ page: String(filters.page), sort: filters.sort });
+    for (const field of ['search', 'status', 'originCountry', 'destinationCountry'] as const) {
+      const value = filters[field];
+      if (value) query.set(field, value);
+    }
     return request('/freight-listings?' + query, freightPageSchema, { organizationId, signal });
   },
   create: (organizationId: string, body: FreightInput) =>

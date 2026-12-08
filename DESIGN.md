@@ -1,26 +1,27 @@
-# FreightOS design system
+# FreightOS tasarım sistemi
 
-## Philosophy
-Industrial intelligence: precise typography, calm density, clear hierarchy, and restrained motion. Marketing is editorial; operations are compact and readable.
+## Görsel yön
 
-Sprint 02 makes the working freight manifest the visual signature: city pairs, status, rates and demo boundaries are shown as operational information. Marketing alternates dark carbon and pale mineral surfaces. The first viewport pairs a decisive headline with a labeled schematic corridor; on mobile the diagram follows the copy so they never overlap. No customer logos, success metrics or live freight claims are fabricated.
+Endüstriyel sinema ve Avrupa karayolu operasyonları. Ana sayfa çelik tonlu lojistik fotoğrafları, karbon zemin, sinyal yeşili ve mineral renkli ürün anlatımıyla ilerler. Fotoğraflar özgün, temsili sahnelerdir. Ürün durumu ilgili yüzeylerde belirtilir.
 
-## Tokens
-Carbon `#0B1015`, steel `#192630`, signal green `#32D6A0`, amber `#E9A23B`, off white `#F4F6F8`. Cross-platform-ready source values and spacing, border, radius, duration and breakpoint tokens live in `packages/design-tokens/tokens.css`. Workspace light/dark semantic surfaces remain in `apps/web/src/app/globals.css`.
+## Token ve tipografi
 
-## Typography and layout
-Space Grotesk for headings and numeric emphasis; DM Sans for interface and prose. Both fonts are served locally through Fontsource. A 4 px spacing rhythm, 1 px borders, square corners, and almost no elevation. Marketing uses broad editorial columns. Workspace uses a 244 px sidebar, 72 px header, and responsive content grid. Mobile freight cards expose route, cargo, rate, pickup and status without horizontal scrolling.
+Karbon `#0B1015`, çelik `#192630`, sinyal yeşili `#32D6A0`, amber `#E9A23B`, açık yüzey `#F4F6F8`. Renk ve ölçü kaynakları `packages/design-tokens/tokens.css` içindedir. Demo ve özel çalışma alanı `workspace-sprint-02.css` içindeki açık ve koyu yüzey token’larını paylaşır. Açık temada kontrol, durum ve bağlantı metinleri daha koyu yeşil kullanır.
 
-## Components
-Primary buttons use signal green; secondary actions use text or outlined treatments. Forms have visible labels and validation messages. Tables keep a compact header, legible row density, keyboard accessible rows and horizontal overflow on small screens. Empty and planned states describe what is available. Errors appear next to forms.
+Space Grotesk başlık ve sayıları, DM Sans gövde metni ve kontrolleri taşır. Fontlar yerel Fontsource dosyalarından yüklenir. Büyük tanıtım başlıkları dengeli satır sonları kullanır. Tablolarda birim bilgisi, mobil kartlarda hat ve durum önceliklidir.
 
-## Maps and charts
-The current network graphic is an abstract, illustrative diagram. It is not a map or truck routing service. Future maps should distinguish tile rendering, GPS positions, and truck compliant routing. Charts should label units and sample data, and provide text alternatives.
+## Çalışma alanı
 
-## Navigation and motion
-Navigation keeps the current section visible and uses a compact mobile drawer. Motion should communicate state changes with transforms or opacity; respect reduced motion. Avoid decorative animations in the workspace.
+`AppShell`, `Sidebar`, `HeaderBar`, `Breadcrumbs` ve `DataTable` demo ile özel alan tarafından kullanılır. Özel alanda şirket seçimi, kullanıcı menüsü, rol bazlı gezinme ve API durumları yer alır. Masaüstünde veri satırları, mobil görünümde yük kartları kullanılır.
 
-The marketing corridor path draws once with CSS; the mobile menu uses a short CSS transition. Workspace changes use Motion. The corridor is a schematic relationship between named cities, not a geographic map or route. Long-running ambient animation and scroll hijacking are excluded. Reduced motion skips displacement and path drawing.
+Access masaüstünde görsel ve form olarak iki sütuna ayrılır. Mobilde formlar tek sütunda açılır. Parola denetimi 44 px hedef, görünür etiket, otomatik doldurma ve parola kuralı içerir. Onboarding ilerlemesi profil, şirket bilgileri, faaliyetler, bölgesel tercihler ve hazırlığı gösterir. Ülke, para birimi ve saat dilimi alanları yerelleştirilmiş önerilerle API kodunu kabul eder. Ticari doğrulama durumunu API belirler.
 
-## Accessibility
-Use semantic landmarks, visible focus, keyboard reachable actions, sufficient contrast, and responsive layouts. Recheck contrast and screen reader names before production.
+## Harita ve hareket
+
+Natural Earth tabanı WGS84 şehir noktalarıyla çalışır. Örnek yaylar taşıma ilişkilerini gösterir. Şehir seçimi ve yakınlaştırma her harita modunda kullanılabilir. WebGL 2 ile Three.js katmanı kurulduğunda işaretler örnek yaylar üzerinde hareket eder. Masaüstünde kullanıcı animasyonu başlatıp durdurabilir. Görünüm alanı dışında çizim durur. Mobil, reduced-motion ve WebGL hata durumlarında hafif coğrafi taban kalır.
+
+ScrollTrigger, ürün ekranının ilerleme çizgisini ve ölçülü yer değiştirmesini görünürlükten sonra başlatır. Hareket tercihi değiştiğinde animasyon bağlamı temizlenir. Motion, önizleme seçiminin arka plan geçişi ve dialog geçişleri için kullanılır. Sayfanın doğal kaydırması sürer.
+
+## Erişilebilirlik
+
+Semantik başlıklar, görünür klavye odağı, doğal form etiketleri, durum ve hata duyuruları, mobil yük kartları ve dialog odağı kullanılır. Başarı ve hata metinleri ilgili işlem alanında gösterilir.

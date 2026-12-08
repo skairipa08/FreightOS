@@ -49,3 +49,14 @@ No third-party component source or proprietary design assets were copied.
 Sprint 02 introduced no new runtime library or external image asset. The SVG corridor and layout code are authored in this repository. Actual demo screenshots are local project output, not third-party media. Motion and Lucide remain the only source families used for the new interactive presentation. No code was copied from the 44 local reference repositories. MapLibre and third-party tile data were deliberately not added; geographic data attribution therefore does not apply to the current schematic.
 
 See [SOURCE_INSTALLATION.md](SOURCE_INSTALLATION.md) for the complete external source and skill installation record. GitHub API license metadata is not a substitute for reviewing the license of code selected for use.
+
+## Sprint 04.5 görselleştirme bağımlılıkları
+
+| Bileşen | Sürüm ve kullanım | Lisans |
+|---|---|---|
+| GSAP ve ScrollTrigger | 3.15.1. Görünürlük sonrası yüklenen ürün anlatımı. | Standard No Charge. [Lisans](https://gsap.com/community/standard-license/) |
+| Three.js | 0.187.0. Kullanıcı seçimiyle yüklenen WebGL katmanı. `@types/three` geliştirme bağımlılığıdır. | MIT. [Lisans](https://github.com/mrdoob/three.js/blob/r187/LICENSE) |
+| Motion Primitives Animated Background | `120f64f6ca60348e251f929e9c81f11ccbe45eda`. Motion üzerinden ürün önizleme seçimine uyarlanan ortak arka plan. | MIT, © 2024 ibelick. [Yerel bildirim](licenses/motion-primitives-MIT.md) · [Kaynak](https://github.com/ibelick/motion-primitives/blob/120f64f6ca60348e251f929e9c81f11ccbe45eda/components/core/animated-background.tsx) |
+| Natural Earth | 1:110m ülke tabanı, v5.1.2. Yerel coğrafi harita. | Kamu malı. [Koşullar](https://www.naturalearthdata.com/about/terms-of-use/) |
+
+Görseller ve dönüşümleri [varlık manifestinde](VISUAL_ASSETS.md) kayıtlıdır.

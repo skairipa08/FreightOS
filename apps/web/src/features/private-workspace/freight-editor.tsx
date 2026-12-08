@@ -1,17 +1,21 @@
 import { freightInputSchema, type Freight, type FreightInput } from '@freightos/contracts';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
+import { localizedError, useAccountLocale } from '@/features/accounts/i18n';
 import { ApiError } from './api-client';
 
-const fields = {
-  originCity: 'Yükleme şehri', originCountry: 'Yükleme ülkesi', destinationCity: 'Teslimat şehri',
-  destinationCountry: 'Teslimat ülkesi', cargo: 'Yük açıklaması', pickupDate: 'Yükleme tarihi',
-  weightKg: 'Ağırlık (kg)', distanceKm: 'Mesafe (km)', rateAmount: 'Navlun tutarı', currency: 'Para birimi',
-} satisfies Record<keyof FreightInput, string>;
+const fieldKeys = {
+  originCity: 'originCity', originCountry: 'origin', destinationCity: 'destinationCity',
+  destinationCountry: 'destination', cargo: 'cargoDescription', pickupDate: 'pickupDate',
+  weightKg: 'weight', distanceKm: 'distance', rateAmount: 'rateAmount', currency: 'currency',
+} as const satisfies Record<keyof FreightInput, string>;
 
 export function FreightEditor({ listing, save, cancel, pending, error }: {
   listing?: Freight; save: (input: FreightInput) => void; cancel: () => void; pending: boolean; error: Error | null;
 }) {
+  const { t } = useAccountLocale();
+  const fields = Object.fromEntries(Object.entries(fieldKeys).map(([field, key]) => [field, t[key]])) as Record<keyof FreightInput, string>;
+  const title = listing ? t.editLoad : t.newLoad;
   const [validation, setValidation] = useState('');
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -27,7 +31,7 @@ export function FreightEditor({ listing, save, cancel, pending, error }: {
     });
     if (!parsed.success) {
       const invalid = parsed.error.issues.map(issue => fields[issue.path[0] as keyof FreightInput]).filter(Boolean);
-      setValidation('Bu alanları kontrol edin: ' + [...new Set(invalid)].join(', '));
+      setValidation(t.bad + ' ' + [...new Set(invalid)].join(', '));
       return;
     }
     setValidation('');
@@ -36,8 +40,8 @@ export function FreightEditor({ listing, save, cancel, pending, error }: {
   const apiDetails = error instanceof ApiError && error.fields?.filter(field => field in fields)
     .map(field => fields[field as keyof FreightInput]).join(', ');
   return (
-    <form className="private-panel" aria-label={listing ? 'Yük kaydını düzenle' : 'Yeni yük kaydı'} onSubmit={submit}>
-      <h2>{listing ? 'Yük kaydını düzenle' : 'Yeni yük kaydı'}</h2>
+    <form className="private-panel" aria-label={title} onSubmit={submit}>
+      <h2>{title}</h2>
       <div className="private-fields">
         <label>{fields.originCity}<input name="originCity" required maxLength={120} defaultValue={listing?.originCity} /></label>
         <label>{fields.originCountry}<input name="originCountry" required minLength={2} maxLength={2} placeholder="DE" defaultValue={listing?.originCountry} /></label>
@@ -51,10 +55,10 @@ export function FreightEditor({ listing, save, cancel, pending, error }: {
         <label>{fields.currency}<input name="currency" required minLength={3} maxLength={3} defaultValue={listing?.currency ?? 'EUR'} /></label>
       </div>
       {validation && <p role="alert">{validation}</p>}
-      {error && <p role="alert">{error.message}{apiDetails ? ' ' + apiDetails : ''}</p>}
+      {error && <p role="alert">{localizedError(error, t)}{apiDetails ? ' ' + apiDetails : ''}</p>}
       <div className="private-actions">
-        <Button type="submit" disabled={pending}>{pending ? 'Kaydediliyor…' : 'Kaydet'}</Button>
-        <Button type="button" className="secondary" onClick={cancel} disabled={pending}>Vazgeç</Button>
+        <Button type="submit" disabled={pending}>{pending ? t.loading : t.save}</Button>
+        <Button type="button" className="secondary" onClick={cancel} disabled={pending}>{t.cancel}</Button>
       </div>
     </form>
   );

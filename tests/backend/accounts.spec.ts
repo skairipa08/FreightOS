@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-const directory = 'docs/screenshots/sprint-04';
-const screenshots = process.env.SPRINT04_SCREENSHOTS === 'true';
+const directory = 'docs/screenshots/sprint-04.5';
+const screenshots = process.env.SPRINT045_SCREENSHOTS === 'true';
 async function capture(page: Page, file: string) {
   if (!screenshots) return;
   await mkdir(directory, { recursive: true });
@@ -72,9 +72,13 @@ test('mobil kayıt ve kurulum, şirket değişimi, ekip ve hesap ekranları', as
   await capture(page, 'onboarding');
   const alphaName = 'Kurgusal Kuzey ' + suffix;
   for (const [label, value] of Object.entries({
-    'Yasal şirket adı': alphaName, 'Görünen şirket adı': alphaName, 'Ülke kodu': 'TR', 'Şehir': 'Bursa', 'Saat dilimi': 'Europe/Istanbul',
+    'Yasal şirket adı': alphaName, 'Görünen şirket adı': alphaName, 'Şehir': 'Bursa',
   })) await page.getByLabel(label, { exact: true }).fill(value);
-  await page.getByRole('checkbox', { name: 'Taşıyıcı' }).check();
+  await page.getByRole('button', { name: 'Devam et' }).click();
+  await page.getByRole('checkbox', { name: /Taşıyıcı/ }).check();
+  await page.getByRole('button', { name: 'Devam et' }).click();
+  await page.getByLabel('Ülke kodu', { exact: true }).fill('TR');
+  await page.getByLabel('Saat dilimi', { exact: true }).fill('Europe/Istanbul');
   await page.getByRole('button', { name: 'Çalışma alanını hazırla' }).click();
   await expect(page).toHaveURL(/private-workspace\?organization=/);
   const selector = page.getByRole('combobox', { name: 'Organizasyon', exact: true });
@@ -96,23 +100,40 @@ test('mobil kayıt ve kurulum, şirket değişimi, ekip ve hesap ekranları', as
   });
   expect(record.status()).toBe(201);
   await page.reload();
-  await expect(page.getByText(cargo, { exact: false })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: cargo })).toBeVisible();
+  await capture(page, 'dashboard');
+  await page.getByRole('button', { name: 'Yük kayıtları', exact: true }).first().click();
   await capture(page, 'private-workspace');
-  await capture(page, 'turkish-workspace');
+  await page.getByRole('button', { name: 'Açık tema' }).click();
+  await capture(page, 'workspace-light');
+  const lightAccessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(lightAccessibility.violations).toEqual([]);
+  await page.getByRole('button', { name: 'Koyu tema' }).click();
+  await capture(page, 'workspace-dark');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('listitem').filter({ hasText: cargo })).toBeVisible();
+  await capture(page, 'private-freight-mobile');
+  await page.getByRole('button', { name: 'Çalışma alanı menüsü', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Organizasyon', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Kapat', exact: true }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Yeni yük kaydı' }).click();
+  await expect(page.getByRole('dialog', { name: 'Yeni yük kaydı' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await selector.selectOption(beta);
   await expect(page.getByText('Bu görünümde yük kaydı yok.')).toBeVisible();
   await expect(page.getByRole('form', { name: 'Yeni yük kaydı' })).toHaveCount(0);
   await expect(page.getByText(cargo, { exact: false })).toHaveCount(0);
   await capture(page, 'organization-selector');
   await selector.selectOption(alpha);
-  await expect(page.getByText(cargo, { exact: false })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: cargo })).toBeVisible();
   await page.getByRole('button', { name: 'Şirket ayarları' }).click();
   await expect(page.getByText('Ticari doğrulama bekleniyor')).toBeVisible();
   await capture(page, 'organization-settings');
   await page.getByRole('button', { name: 'Ekip yönetimi' }).click();
   await expect(page.getByRole('heading', { name: 'Üyeler' })).toBeVisible();
   const invitee = 'dispatch@north.example.test';
+  await page.getByRole('button', { name: 'Üye davet et' }).click();
   await page.getByLabel('E-posta', { exact: true }).fill(invitee);
   await page.getByRole('button', { name: 'Davet gönder', exact: true }).click();
   await expect(page.getByText(invitee)).toBeVisible();
@@ -142,6 +163,7 @@ test('mobil kayıt ve kurulum, şirket değişimi, ekip ve hesap ekranları', as
   await page.getByRole('button', { name: 'Hesap güvenliği' }).click();
   await expect(page.getByRole('heading', { name: 'Aktif oturumlar' })).toBeVisible();
   await capture(page, 'account-security');
+  await page.getByLabel('Profil', { exact: true }).click();
   await page.getByRole('button', { name: 'Oturumu kapat' }).click();
   await expect(page.getByRole('button', { name: 'Giriş yap', exact: true })).toBeVisible();
 });

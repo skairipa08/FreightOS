@@ -1,0 +1,100 @@
+'use client';
+
+import { useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { Building2, LayoutDashboard, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Users, X } from 'lucide-react';
+import type { Identity, Organization } from '@freightos/contracts';
+import { AppShell, Breadcrumbs, HeaderBar, PageHeader, Sidebar } from '@/components/shell/app-shell';
+import { Button } from '@/components/ui/button';
+import { AccountLanguage, LanguageSelect, roleKey, useAccountLocale } from '@/features/accounts/i18n';
+
+export type WorkspaceView = 'overview' | 'freight' | 'company' | 'team' | 'security';
+
+export function CompanySwitcher({ companies, active, select }: {
+  companies: Organization[]; active: Organization; select: (id: string) => void;
+}) {
+  const { t } = useAccountLocale();
+  return <label className="company-switcher">{t.choose}
+    <select value={active.id} onChange={event => select(event.target.value)}>
+      {companies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}
+    </select>
+  </label>;
+}
+
+export function PrivateShell({ user, signOut, signingOut, active, switcher, view, changeView, children, error }: {
+  user: Identity; signOut: () => void; signingOut: boolean; active?: Organization; switcher?: ReactNode;
+  view: WorkspaceView; changeView: (view: WorkspaceView) => void; children: ReactNode; error?: string;
+}) {
+  const { t, locale } = useAccountLocale();
+  const [theme, setTheme] = useState('dark');
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try { if (localStorage.getItem('freightos-theme') === 'light') setTheme('light'); } catch {}
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const pages = [
+    { id: 'overview', label: t.overview, icon: LayoutDashboard, available: Boolean(active) },
+    { id: 'freight', label: t.myFreight, icon: Package, available: Boolean(active) },
+    { id: 'company', label: t.companySettings, icon: Building2, available: active?.role === 'OWNER' },
+    { id: 'team', label: t.team, icon: Users, available: active?.role === 'OWNER' || active?.role === 'ADMIN' },
+    { id: 'security', label: t.security, icon: ShieldCheck, available: true },
+  ] as const;
+  const title = pages.find(page => page.id === view)?.label ?? t.workspace;
+  const description = view === 'overview' ? t.privateNote : undefined;
+
+  function changeTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    try { localStorage.setItem('freightos-theme', next); } catch {}
+  }
+
+  return <AppShell theme={theme} className="private-workspace private-app"
+    sidebar={<>
+      <AccountLanguage />
+      {mobile && <button className="mobile-scrim" tabIndex={-1} aria-label={t.close} onClick={() => setMobile(false)} />}
+      <Sidebar label={t.navigation} mobile={mobile}
+        brandAction={mobile && <button type="button" className="private-nav-close" aria-label={t.close} onClick={() => setMobile(false)}><X size={18} /></button>}
+        context={active && <div className="workspace-switch">
+          <span className="avatar" aria-hidden="true">{active.name.slice(0, 1).toLocaleUpperCase(locale)}</span>
+          <div><b>{active.name}</b><small>{t[roleKey[active.role]]}</small></div>
+        </div>}
+        footer={<>
+          <Link className="private-demo-link" href="/app/overview">{t.demo}</Link>
+          <button type="button" onClick={changeTheme} aria-label={theme === 'dark' ? t.light : t.dark}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            <span>{theme === 'dark' ? t.light : t.dark}</span>
+          </button>
+        </>}>
+        {pages.filter(page => page.available).map(({ id, label, icon: Icon }) =>
+          <button key={id} type="button" className={view === id ? 'active' : undefined} aria-current={view === id ? 'page' : undefined} title={label}
+            onClick={() => { changeView(id); setMobile(false); }}><Icon size={17} aria-hidden="true" /><span>{label}</span></button>)}
+        {switcher && <div className="company-switcher-mobile">{switcher}</div>}
+      </Sidebar>
+    </>}
+    header={<HeaderBar
+      leading={<button type="button" className="mobile-menu" aria-label={t.navigation} aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={20} /></button>}
+      actions={<>
+        <div className="company-switcher-desktop">{switcher}</div>
+        <LanguageSelect />
+        <UserMenu email={user.email} signOut={signOut} signingOut={signingOut} />
+      </>}>
+      <Breadcrumbs workspace={t.workspace} page={title} />
+    </HeaderBar>}>
+    <main className="app-content">
+      <PageHeader title={title} description={description} />
+      {error && <p role="alert">{error}</p>}
+      {children}
+    </main>
+  </AppShell>;
+}
+
+function UserMenu({ email, signOut, signingOut }: { email: string; signOut: () => void; signingOut: boolean }) {
+  const { t } = useAccountLocale();
+  return <details className="private-user-menu">
+    <summary className="user-avatar" aria-label={t.profile}>{email.slice(0, 2).toUpperCase()}</summary>
+    <div><p>{email}</p><Button className="secondary" onClick={signOut} disabled={signingOut}><LogOut size={16} />{t.logout}</Button></div>
+  </details>;
+}

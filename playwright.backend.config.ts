@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const origin = 'http://127.0.0.1:3102';
+const apiPort = process.env.FREIGHTOS_E2E_API_PORT ?? '3001';
 export default defineConfig({
   testDir: './tests/backend',
   workers: 1,
@@ -8,8 +9,8 @@ export default defineConfig({
   webServer: [
     {
       command: 'pnpm --filter api start',
-      url: 'http://127.0.0.1:3001/api/v1/ready',
-      env: { API_HOST: '127.0.0.1', API_PORT: '3001', SWAGGER_ENABLED: 'true', WEB_ORIGINS: origin },
+      url: 'http://127.0.0.1:' + apiPort + '/api/v1/ready',
+      env: { API_HOST: '127.0.0.1', API_PORT: apiPort, SWAGGER_ENABLED: 'true', WEB_ORIGINS: origin },
       reuseExistingServer: false,
       timeout: 120_000,
     },
