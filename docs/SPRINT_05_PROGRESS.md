@@ -20,6 +20,10 @@ Hesaptan bağımsız sürücü kaydı, iş iletişimi, ehliyet ve müsaitlik ala
 
 Yükten sefer oluşturma ve planlanan sefer düzenleme, üç adımlı panel, ön kontrol, ekipman/kapasite uyarıları, geçmiş yük bilgisi ve atama kaydı eklendi. Zaman aralıkları yarı açık. Aynı yükün bir açık seferi olabilir. PostgreSQL bileşik yabancı anahtarları şirket sınırını, Serializable işlem çakışma denetimini korur. Eşzamanlı istekte bir atama kabul edildi. Entegrasyon 20/20, web typecheck ve lint başarılı.
 
+## D · Durum, planlama ve genel bakış
+
+Sürümlü sefer durum geçişleri, aktör ve olay geçmişi, kilometre ve fiili atama denetimi eklendi. İptal ve tamamlamadan sonra müsaitlik aktif durumdan yeniden türetiliyor. Günlük/haftalık planlama şirket saat dilimini kullanır. Genel bakış sayıları, yaklaşan yüklemeler ve son tamamlanan seferler gerçek API’ye bağlı. Entegrasyon 21/21, web typecheck ve lint başarılı.
+
 ## Sonraki başlangıç
 
-D aşamasında durum olayları, seferden müsaitlik türetme, günlük/haftalık takvim ve çalışma alanı özeti. E aşamasında regresyon, güvenlik ve görsel kanıt.
+E aşamasında temiz/yükseltme migration senaryoları, tarayıcı kabul testi, görsel kanıt, güvenlik ve raporlama.

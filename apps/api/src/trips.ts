@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
-import { idSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
-  tripQuerySchema, tripSchema, type TripInput, type TripPatch, type TripQuery } from '@freightos/contracts';
+import { idSchema, operationsOverviewSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
+  tripQuerySchema, tripSchema, tripTransitionSchema, tripTransitions, type TripInput, type TripPatch, type TripQuery, type TripTransition } from '@freightos/contracts';
 import { Prisma, type Trip as TripRow, type TripStatusEvent } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditLogs } from './audit-logs';
@@ -9,7 +9,7 @@ import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
-import { usesVehicle, verifyAssignment } from './trip-rules';
+import { driverIdle, runningTrip, usesVehicle, vehicleBusy, vehicleIdle, verifyAssignment } from './trip-rules';
 
 export function tripItem(row: TripRow) {
   return tripItemSchema.parse({ ...row, plannedPickup: row.plannedPickup.toISOString(), plannedDelivery: row.plannedDelivery.toISOString(),
@@ -37,6 +37,30 @@ class Trips {
     });
     if (!company) throw new NotFoundException();
     return company;
+  }
+
+  async overview(request: ApiRequest) {
+    const scope = this.store.scoped(request);
+    const now = new Date();
+    const assets = { ...scope, archivedAt: null };
+    const [company, activeFreight, totalVehicles, availableVehicles, runningVehicles, availableDrivers,
+      plannedTrips, runningTrips, recentCompleted, upcoming] = await this.store.db.$transaction([
+      this.store.db.organization.findFirst({ where: { id: scope.organizationId, memberships: scope.organization.memberships },
+        select: { timeZone: true } }),
+      this.store.db.freightListing.count({ where: { ...scope, status: 'ACTIVE' } }),
+      this.store.db.vehicle.count({ where: assets }),
+      this.store.db.vehicle.count({ where: { ...assets, ...vehicleIdle, status: 'AVAILABLE' } }),
+      this.store.db.vehicle.count({ where: { ...assets, ...vehicleBusy } }),
+      this.store.db.driver.count({ where: { ...assets, ...driverIdle, status: 'AVAILABLE' } }),
+      this.store.db.trip.count({ where: { ...scope, status: 'PLANNED' } }),
+      this.store.db.trip.count({ where: { ...scope, ...runningTrip } }),
+      this.store.db.trip.findMany({ where: { ...scope, status: 'COMPLETED' }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 5 }),
+      this.store.db.trip.findMany({ where: { ...scope, status: 'PLANNED', plannedPickup: { gte: now } },
+        orderBy: [{ plannedPickup: 'asc' }, { id: 'asc' }], take: 5 }),
+    ], { isolationLevel: 'RepeatableRead' });
+    if (!company) throw new NotFoundException();
+    return { ...company, activeFreight, totalVehicles, availableVehicles, runningVehicles, availableDrivers, plannedTrips, runningTrips,
+      recentCompleted: recentCompleted.map(tripItem), upcoming: upcoming.map(tripItem) };
   }
 
   async list(request: ApiRequest, query: TripQuery) {
@@ -116,6 +140,60 @@ class Trips {
     }
   }
 
+  async transition(request: ApiRequest, id: string, input: TripTransition) {
+    try {
+      return await this.store.write(request, 'dispatch', async (tx, organizationId) => {
+        const current = await tx.trip.findFirst({ where: { id, organizationId }, include: { events: { orderBy: eventOrder } } });
+        if (!current) throw new NotFoundException();
+        if (input.version !== current.version || !tripTransitions[current.status].includes(input.status)) {
+          operationConflict('TRIP_TRANSITION_INVALID', 'Bu durum geçişi güncel sefer için geçerli değil.');
+        }
+        const status = input.status;
+        if (status === 'PLANNED' || status === 'LOADING') {
+          const planned = tripItem(current);
+          await verifyAssignment(tx, organizationId, { ...planned, status: 'PLANNED' }, id, planned.snapshot.weightKg);
+        }
+        if (status === 'LOADING') {
+          const ids = current.trailerId ? [current.vehicleId, current.trailerId] : [current.vehicleId];
+          const running = await tx.trip.findFirst({
+            where: { organizationId, id: { not: id }, ...runningTrip, OR: [{ driverId: current.driverId }, usesVehicle(ids)] },
+            select: { id: true },
+          });
+          if (running) operationConflict('ASSIGNMENT_STILL_RUNNING', 'Atanan araç veya sürücünün devam eden seferi var.');
+        }
+
+        const lastEvent = current.events.at(-1);
+        const time = new Date(Math.max(Date.now(), lastEvent ? lastEvent.recordedAt.getTime() + 1 : 0));
+        if (input.km !== undefined) {
+          const vehicle = await tx.vehicle.findUniqueOrThrow({
+            where: { organizationId_id: { organizationId, id: current.vehicleId } },
+          });
+          if (input.km < (vehicle.odometerKm ?? 0) || input.km < (current.startKm ?? 0)) {
+            operationConflict('ODOMETER_DECREASE', 'Sefer kilometresi kayıtlı kilometrenin altına düşemez.');
+          }
+          await tx.vehicle.update({ where: { id: vehicle.id, organizationId }, data: {
+            odometerKm: input.km,
+            readings: { create: { km: input.km, previousKm: vehicle.odometerKm, actorId: request.scope!.userId } },
+          } });
+          await this.audit.record(request, 'VEHICLE_ODOMETER_RECORDED', { resourceId: vehicle.id }, tx);
+        }
+        const row = await tx.trip.update({ where: { id, organizationId }, data: {
+          status, version: { increment: 1 },
+          ...(status === 'LOADING' && { startedAt: time, startKm: input.km }),
+          ...(status === 'DELIVERED' && { deliveredAt: time, endKm: input.km }),
+          events: { create: { actorId: request.scope!.userId, previous: current.status, next: status,
+            reason: input.reason, recordedAt: time } },
+        }, include: { events: { orderBy: eventOrder } } });
+        await this.audit.record(request, 'TRIP_STATUS_CHANGED', { resourceId: row.id }, tx);
+        return detail(row);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        operationConflict('ASSIGNMENT_STILL_RUNNING', 'Atanan araç veya sürücünün devam eden seferi var.');
+      }
+      throw error;
+    }
+  }
 }
 
 const scoped = { auth: true, scoped: true };
@@ -139,6 +217,11 @@ class TripController {
   @OrganizationAccess('read')
   @Contract({ ...scoped, result: tripContextSchema })
   context(@Req() request: ApiRequest) { return this.trips.context(request); }
+
+  @Get('overview')
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: operationsOverviewSchema })
+  overview(@Req() request: ApiRequest) { return this.trips.overview(request); }
 
   @Post('check')
   @HttpCode(200)
@@ -168,6 +251,14 @@ class TripController {
   @Contract({ ...writes, status: 201, body: tripInputSchema })
   create(@Req() request: ApiRequest, @Body(new SchemaPipe(tripInputSchema)) input: TripInput) {
     return this.trips.save(request, input);
+  }
+
+  @Patch(':id/status')
+  @ApiParam(idParam)
+  @OrganizationAccess('dispatch')
+  @Contract({ ...writes, body: tripTransitionSchema })
+  transition(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(tripTransitionSchema)) input: TripTransition) {
+    return this.trips.transition(request, id, input);
   }
 
   @Patch(':id')

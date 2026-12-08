@@ -24,7 +24,7 @@ export const tripSnapshotSchema = z.object({
   cargo: z.string(), originCity: z.string(), originCountry: z.string(), destinationCity: z.string(),
   destinationCountry: z.string(), weightKg: z.number().int().positive(), pickupDate: z.iso.date(),
 });
-export const tripItemSchema = assignment.extend({
+export const tripItemSchema = assignment.strip().extend({
   id: idSchema, organizationId: idSchema, reference: z.string(), status: tripStatusSchema,
   snapshot: tripSnapshotSchema,
   vehiclePlate: z.string(), trailerPlate: z.string().nullable(), driverName: z.string(),
@@ -55,3 +55,31 @@ export type TripItem = z.infer<typeof tripItemSchema>;
 export type TripQuery = z.infer<typeof tripQuerySchema>;
 export type TripStatus = z.infer<typeof tripStatusSchema>;
 export type TripWarning = z.infer<typeof tripWarningSchema>;
+
+export const tripTransitions: Record<TripStatus, readonly TripStatus[]> = {
+  DRAFT: ['PLANNED', 'CANCELLED'],
+  PLANNED: ['LOADING', 'CANCELLED'],
+  LOADING: ['IN_TRANSIT', 'CANCELLED'],
+  IN_TRANSIT: ['DELIVERED', 'CANCELLED'],
+  DELIVERED: ['COMPLETED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+
+export const tripTransitionSchema = z.strictObject({
+  status: tripStatusSchema, version: z.number().int().positive(),
+  km: km.optional(), reason: z.string().trim().min(3).max(240).optional(),
+}).superRefine((input, context) => {
+  if (input.status === 'CANCELLED' && !input.reason) context.addIssue({ code: 'custom', path: ['reason'], message: 'Required' });
+  if (input.km !== undefined && input.status !== 'LOADING' && input.status !== 'DELIVERED') {
+    context.addIssue({ code: 'custom', path: ['km'], message: 'Invalid status' });
+  }
+});
+export type TripTransition = z.infer<typeof tripTransitionSchema>;
+
+export const operationsOverviewSchema = z.object({
+  timeZone: z.string(),
+  activeFreight: z.number(), totalVehicles: z.number(), availableVehicles: z.number(), runningVehicles: z.number(),
+  availableDrivers: z.number(), plannedTrips: z.number(), runningTrips: z.number(),
+  recentCompleted: z.array(tripItemSchema), upcoming: z.array(tripItemSchema),
+});

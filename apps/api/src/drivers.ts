@@ -2,17 +2,22 @@ import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Pa
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { driverInputSchema, driverPageSchema, driverPatchSchema, driverQuerySchema, driverSchema, idSchema,
   type Driver, type DriverInput, type DriverPatch, type DriverQuery } from '@freightos/contracts';
-import type { Driver as DriverRow, Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { AuditLogs } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
 
-import { availabilityWindow, openTrip } from './trip-rules';
+import { availabilityWindow, driverIdle, openTrip, runningTrip } from './trip-rules';
 
-function serialize(row: DriverRow): Driver {
-  return { ...row, baseStatus: row.status, activeTrip: null,
+const assignment = { trips: { where: runningTrip, select: { id: true, reference: true, vehiclePlate: true }, take: 1 } } satisfies Prisma.DriverInclude;
+type DriverWithAssignment = Prisma.DriverGetPayload<{ include: typeof assignment }>;
+
+function serialize({ trips, ...row }: DriverWithAssignment): Driver {
+  const trip = trips[0];
+  return { ...row, baseStatus: row.status, status: trip ? 'ON_TRIP' : row.status,
+    activeTrip: trip ? { id: trip.id, reference: trip.reference, plate: trip.vehiclePlate } : null,
     licenseExpires: row.licenseExpires?.toISOString().slice(0, 10) ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
@@ -29,17 +34,21 @@ class Drivers {
       ...this.store.scoped(request),
       ...(window && { trips: { none: window } }),
       archivedAt: query.archived === 'true' ? { not: null } : null,
-      ...(query.status === 'ON_TRIP' ? { id: { in: [] } } : { status: query.status }),
-      AND: words?.map(word => ({ OR: [
-        { firstName: { contains: word, mode: 'insensitive' } },
-        { lastName: { contains: word, mode: 'insensitive' } },
-        { licenseClass: { contains: word, mode: 'insensitive' } },
-      ] })),
+      status: query.status === 'ON_TRIP' ? undefined : query.status,
+      AND: [
+        ...(query.status === 'ON_TRIP' ? [{ NOT: driverIdle }] : []),
+        ...(!window && query.status === 'AVAILABLE' ? [driverIdle] : []),
+        ...(words ?? []).map(word => ({ OR: [
+          { firstName: { contains: word, mode: 'insensitive' as const } },
+          { lastName: { contains: word, mode: 'insensitive' as const } },
+          { licenseClass: { contains: word, mode: 'insensitive' as const } },
+        ] })),
+      ],
     };
     const orderBy: Prisma.DriverOrderByWithRelationInput[] = query.sort === 'name'
       ? [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }] : [{ createdAt: 'desc' }, { id: 'desc' }];
     const [rows, total] = await this.store.db.$transaction([
-      this.store.db.driver.findMany({ where, orderBy, skip: (query.page - 1) * query.limit, take: query.limit }),
+      this.store.db.driver.findMany({ where, orderBy, include: assignment, skip: (query.page - 1) * query.limit, take: query.limit }),
       this.store.db.driver.count({ where }),
     ], { isolationLevel: 'RepeatableRead' });
     const items = rows.map(row => {
@@ -52,7 +61,7 @@ class Drivers {
   }
 
   async get(request: ApiRequest, id: string) {
-    const row = await this.store.db.driver.findFirst({ where: { ...this.store.scoped(request), id } });
+    const row = await this.store.db.driver.findFirst({ where: { ...this.store.scoped(request), id }, include: assignment });
     if (!row) throw new NotFoundException();
     return serialize(row);
   }
@@ -61,7 +70,7 @@ class Drivers {
     return this.store.write(request, 'fleet-manage', async (tx, organizationId) => {
       const row = await tx.driver.create({ data: {
         ...input, organizationId, licenseExpires: input.licenseExpires ? new Date(input.licenseExpires) : null,
-      } });
+      }, include: assignment });
       await this.audit.record(request, 'DRIVER_CREATED', { resourceId: row.id }, tx);
       return serialize(row);
     });
@@ -81,7 +90,7 @@ class Drivers {
       const row = await tx.driver.update({ where: { organizationId_id: { id, organizationId } }, data: {
         ...changes, licenseExpires: licenseExpires ? new Date(licenseExpires) : licenseExpires,
         archivedAt: archived ? new Date() : undefined,
-      } });
+      }, include: assignment });
       await this.audit.record(request, archived ? 'DRIVER_ARCHIVED' : 'DRIVER_UPDATED', { resourceId: id }, tx);
       return serialize(row);
     });

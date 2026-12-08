@@ -5,6 +5,13 @@ import { operationConflict } from './operations-store';
 
 export const openTrip = { status: { notIn: ['COMPLETED', 'CANCELLED'] } } satisfies Prisma.TripWhereInput;
 export const runningTrip = { status: { in: ['LOADING', 'IN_TRANSIT', 'DELIVERED'] } } satisfies Prisma.TripWhereInput;
+export const vehicleIdle = {
+  motorTrips: { none: runningTrip }, trailerTrips: { none: runningTrip },
+} satisfies Prisma.VehicleWhereInput;
+export const vehicleBusy = {
+  OR: [{ motorTrips: { some: runningTrip } }, { trailerTrips: { some: runningTrip } }],
+} satisfies Prisma.VehicleWhereInput;
+export const driverIdle = { trips: { none: runningTrip } } satisfies Prisma.DriverWhereInput;
 export const usesVehicle = (ids: string[]): Prisma.TripWhereInput => ({
   OR: [{ vehicleId: { in: ids } }, { trailerId: { in: ids } }],
 });

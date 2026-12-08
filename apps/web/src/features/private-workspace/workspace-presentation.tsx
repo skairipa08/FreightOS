@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Building2, LayoutDashboard, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X } from 'lucide-react';
+import { Building2, CalendarDays, LayoutDashboard, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X } from 'lucide-react';
 import type { Identity, Organization } from '@freightos/contracts';
 import { AppShell, Breadcrumbs, HeaderBar, PageHeader, Sidebar } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import { AccountLanguage, LanguageSelect, roleKey, useAccountLocale } from '@/fe
 
 import { useOperationsCopy } from './operations-copy';
 
-export type WorkspaceView = 'overview' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'company' | 'team' | 'security';
+export type WorkspaceView = 'overview' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'planning' | 'company' | 'team' | 'security';
 
 export function CompanySwitcher({ companies, active, select }: {
   companies: Organization[]; active: Organization; select: (id: string) => void;
@@ -59,12 +59,13 @@ export function PrivateShell({ user, signOut, signingOut, active, switcher, view
     { id: 'fleet', label: label('fleet'), icon: Truck, available: Boolean(active) },
     { id: 'drivers', label: label('drivers'), icon: ContactRound, available: Boolean(active) },
     { id: 'trips', label: label('trips'), icon: Route, available: Boolean(active) },
+    { id: 'planning', label: label('planning'), icon: CalendarDays, available: Boolean(active) },
     { id: 'company', label: t.companySettings, icon: Building2, available: active?.role === 'OWNER' },
     { id: 'team', label: t.team, icon: Users, available: active?.role === 'OWNER' || active?.role === 'ADMIN' },
     { id: 'security', label: t.security, icon: ShieldCheck, available: true },
   ] as const;
   const title = pages.find(page => page.id === view)?.label ?? t.workspace;
-  const description = view === 'overview' ? t.privateNote : undefined;
+  const description = view === 'overview' && active ? active.name + ' · ' + t[roleKey[active.role]] : undefined;
 
   function changeTheme() {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -110,7 +111,7 @@ export function PrivateShell({ user, signOut, signingOut, active, switcher, view
       <Breadcrumbs workspace={t.workspace} page={title} />
     </HeaderBar>}>
     <main className="app-content">
-      {view !== 'fleet' && view !== 'drivers' && view !== 'trips' && <PageHeader title={title} description={description} />}
+      {view !== 'fleet' && view !== 'drivers' && view !== 'trips' && view !== 'planning' && <PageHeader title={title} description={description} />}
       {error && <p role="alert">{error}</p>}
       {children}
     </main>

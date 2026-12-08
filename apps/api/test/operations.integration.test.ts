@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import supertest from 'supertest';
-import { driverPageSchema, driverSchema, freightSchema, odometerPageSchema, tripSchema, vehiclePageSchema, vehicleSchema } from '@freightos/contracts';
+import { driverPageSchema, driverSchema, freightSchema, odometerPageSchema, operationsOverviewSchema, tripPageSchema, tripSchema, vehiclePageSchema, vehicleSchema } from '@freightos/contracts';
 import { createApp } from '../src/app';
 
 const origin = 'http://127.0.0.1:3102';
@@ -18,10 +18,10 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   process.env.WEB_ORIGINS = origin;
-  const app = await createApp();
+  let app = await createApp();
   await app.init();
   t.after(() => app.close());
-  const server = supertest(app.getHttpServer());
+  let server = supertest(app.getHttpServer());
   async function login(email: string) {
     const response = await server.post(prefix + '/auth/login').set('Origin', origin)
       .send({ email, password: process.env.DEV_SEED_PASSWORD }).expect(200);
@@ -155,5 +155,73 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
     const responses = await Promise.all([first, second].map(freight =>
       server.post(trips).set(owner).send({ ...input, freightId: freight.id })));
     assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
+  });
+
+  await t.test('durum makinesi, fiili atama, kilometre ve dashboard tutarlılığı', async () => {
+    const dispatcher = { ...await login('dispatch@north.example.test'), 'X-Organization-Id': owner['X-Organization-Id'] };
+    const [vehicle, driver, load, later] = await Promise.all([
+      createVehicle('RUN'), createDriver(), createFreight('Durum testi ' + suffix), createFreight('İptal testi ' + suffix),
+    ]);
+    await server.patch(prefix + '/vehicles/' + vehicle.id).set(dispatcher).send({ model: 'Yetkisiz' }).expect(403);
+    const overview = async () => operationsOverviewSchema.parse((await server.get(trips + '/overview').set(owner).expect(200)).body);
+    const baseline = await overview();
+    const input = { vehicleId: vehicle.id, driverId: driver.id, trailerId: null,
+      plannedPickup: '2027-01-01T06:00:00Z', plannedDelivery: '2027-01-01T10:00:00Z',
+      requiredEquipment: 'Kutu', note: null, status: 'PLANNED' };
+    let trip = tripSchema.parse((await server.post(trips).set(dispatcher).send({ ...input, freightId: load.id }).expect(201)).body);
+    let adjacent = tripSchema.parse((await server.post(trips).set(dispatcher).send({ ...input, freightId: later.id,
+      plannedPickup: input.plannedDelivery, plannedDelivery: '2027-01-01T14:00:00Z' }).expect(201)).body);
+    assert.equal((await overview()).plannedTrips, baseline.plannedTrips + 2);
+
+    const update = (current: typeof trip, status: string, extras?: Record<string, unknown>, headers = dispatcher) =>
+      server.patch(trips + '/' + current.id + '/status').set(headers).send({ status, version: current.version, ...extras });
+    await update(trip, 'DELIVERED').expect(409);
+    await update(trip, 'LOADING', {}, viewer).expect(403);
+    trip = tripSchema.parse((await update(trip, 'LOADING', { km: 120 }).expect(200)).body);
+    assert.ok(trip.startedAt);
+    await update(adjacent, 'LOADING').expect(409);
+    const active = await overview();
+    assert.equal(active.runningVehicles, baseline.runningVehicles + 1);
+    assert.equal(active.availableVehicles, baseline.availableVehicles - 1);
+    assert.equal(active.availableDrivers, baseline.availableDrivers - 1);
+    assert.equal(active.runningTrips, baseline.runningTrips + 1);
+    const onTrip = await server.get(prefix + '/vehicles').set(owner).query({ status: 'ON_TRIP', search: vehicle.plate }).expect(200);
+    assert.equal(vehiclePageSchema.parse(onTrip.body).items[0].activeTrip?.id, trip.id);
+    const assignedDriver = await server.get(prefix + '/drivers/' + driver.id).set(owner).expect(200);
+    assert.equal(driverSchema.parse(assignedDriver.body).status, 'ON_TRIP');
+    const calendar = await server.get(trips).set(owner).query({
+      schedule: 'active', after: '2027-01-01T05:00:00Z', before: '2027-01-01T08:00:00Z', vehicleId: vehicle.id,
+    }).expect(200);
+    assert.deepEqual(tripPageSchema.parse(calendar.body).items.map(row => row.id), [trip.id]);
+
+    trip = tripSchema.parse((await update(trip, 'IN_TRANSIT').expect(200)).body);
+    await update(trip, 'DELIVERED', { km: 119 }).expect(409);
+    trip = tripSchema.parse((await update(trip, 'DELIVERED', { km: 250 }).expect(200)).body);
+    assert.ok(trip.deliveredAt);
+    trip = tripSchema.parse((await update(trip, 'COMPLETED').expect(200)).body);
+    assert.deepEqual(trip.events.map(event => event.next), ['PLANNED', 'LOADING', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED']);
+    assert.ok(trip.events.every(event => event.actorId === trip.events[0].actorId));
+    await update(trip, 'LOADING').expect(409);
+    const idle = await overview();
+    assert.equal(idle.runningTrips, baseline.runningTrips);
+    assert.equal(idle.availableVehicles, baseline.availableVehicles);
+    assert.equal(idle.availableDrivers, baseline.availableDrivers);
+    assert.equal(idle.recentCompleted[0].id, trip.id);
+
+    adjacent = tripSchema.parse((await update(adjacent, 'LOADING').expect(200)).body);
+    await update(adjacent, 'CANCELLED').expect(400);
+    adjacent = tripSchema.parse((await update(adjacent, 'CANCELLED', { reason: 'Kurgusal iptal nedeni' }).expect(200)).body);
+    assert.equal(adjacent.events.at(-1)?.reason, 'Kurgusal iptal nedeni');
+    assert.equal((await overview()).runningVehicles, baseline.runningVehicles);
+    const mileage = await server.get(prefix + '/vehicles/' + vehicle.id + '/odometer').set(owner).expect(200);
+    assert.deepEqual(odometerPageSchema.parse(mileage.body).items.map(row => row.km), [250, 120, 100]);
+
+    await app.close();
+    app = await createApp();
+    await app.init();
+    server = supertest(app.getHttpServer());
+    const recovered = await server.get(trips + '/' + trip.id).set(owner).expect(200);
+    assert.equal(tripSchema.parse(recovered.body).endKm, 250);
+    await server.get(trips + '/' + trip.id).set(other).expect(404);
   });
 });

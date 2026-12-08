@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { tripQuerySchema, tripSchema, tripStatusSchema, type Trip, type TripItem, type TripQuery } from '@freightos/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { tripQuerySchema, tripSchema, tripStatusSchema, tripTransitionSchema, tripTransitions, type Trip, type TripItem, type TripQuery, type TripTransition } from '@freightos/contracts';
 import { Plus } from 'lucide-react';
 import { PageHeader } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,7 @@ import { ApiError, request } from './api-client';
 import { operationApi, tripContextOptions } from './operations-api';
 import { useOperationsCopy } from './operations-copy';
 import { formatOperationTime } from './operations-time';
-import { formText, operationKey, OperationPager, OperationResult, OperationTable, type OperationContext } from './operations-ui';
+import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, type OperationContext } from './operations-ui';
 import { TripEditor, TripWarnings } from './trip-editor';
 
 const defaults = tripQuerySchema.parse({});
@@ -94,12 +94,15 @@ export function TripDialog({ context, id, timeZone, close, saved }: {
       retry={() => detail.error instanceof ApiError && detail.error.status === 401 ? context.expire() : void detail.refetch()} />}
     {mode === 'editor' && (!id || trip) && <TripEditor context={context} timeZone={timeZone} trip={trip} setBusy={setBusy}
       close={id ? () => setMode('detail') : close} saved={row => { setMode('detail'); saved(row); }} />}
-    {mode === 'detail' && trip && <TripDetail trip={trip} timeZone={timeZone} edit={
-      canDispatch && (trip.status === 'DRAFT' || trip.status === 'PLANNED') ? () => setMode('editor') : undefined} />}
+    {mode === 'detail' && trip && <TripDetail trip={trip} timeZone={timeZone} context={context} setBusy={setBusy}
+      saved={saved} edit={canDispatch && (trip.status === 'DRAFT' || trip.status === 'PLANNED') ? () => setMode('editor') : undefined} />}
   </Dialog>;
 }
 
-function TripDetail({ trip, timeZone, edit }: { trip: Trip; timeZone: string; edit?: () => void }) {
+function TripDetail({ trip, timeZone, edit, context, setBusy, saved }: {
+  trip: Trip; timeZone: string; edit?: () => void; context: OperationContext;
+  setBusy: (value: boolean) => void; saved: (trip: Trip) => void;
+}) {
   const { t, label, locale } = useOperationsCopy();
   return <section className="private-panel operations-detail">
     <p><TripBadge trip={trip} /></p>
@@ -108,9 +111,66 @@ function TripDetail({ trip, timeZone, edit }: { trip: Trip; timeZone: string; ed
       [label('vehicle'), trip.vehiclePlate], [label('TRAILER'), trip.trailerPlate ?? '—'], [label('driver'), trip.driverName],
       [label('plannedPickup'), formatOperationTime(trip.plannedPickup, locale, timeZone)],
       [label('plannedDelivery'), formatOperationTime(trip.plannedDelivery, locale, timeZone)],
+      [label('startedAt'), trip.startedAt ? formatOperationTime(trip.startedAt, locale, timeZone) : '—'],
+      [label('deliveredAt'), trip.deliveredAt ? formatOperationTime(trip.deliveredAt, locale, timeZone) : '—'],
+      [label('startKm'), trip.startKm?.toLocaleString(locale) ?? '—'], [label('endKm'), trip.endKm?.toLocaleString(locale) ?? '—'],
       [label('requiredEquipment'), trip.requiredEquipment ?? '—'], [label('tripNote'), trip.note ?? '—'],
     ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     <TripWarnings warnings={trip.warnings} />
     {edit && <div className="private-actions"><Button className="secondary" onClick={edit}>{t.edit}</Button></div>}
+    {context.organization.role !== 'VIEWER' && tripTransitions[trip.status].length > 0 &&
+      <TripStatusForm key={trip.version} trip={trip} context={context} setBusy={setBusy} saved={saved} />}
+    <section className="operations-history">
+      <h2>{label('statusHistory')}</h2>
+      <ol>{trip.events.map(event => <li key={event.id}>
+        <strong>{event.previous ? label(event.previous) + ' → ' : ''}{label(event.next)}</strong>
+        <time dateTime={event.recordedAt}>{formatOperationTime(event.recordedAt, locale, timeZone)}</time>
+        {event.reason && <p>{event.reason}</p>}
+      </li>)}</ol>
+    </section>
   </section>;
+}
+
+function TripStatusForm({ trip, context, setBusy, saved }: {
+  trip: Trip; context: OperationContext; setBusy: (value: boolean) => void; saved: (trip: Trip) => void;
+}) {
+  const { t, label, errorText } = useOperationsCopy();
+  const options = tripTransitions[trip.status];
+  const [status, setStatus] = useState(options[0]);
+  const [invalid, setInvalid] = useState(false);
+  const client = useQueryClient();
+  const organizationId = context.organization.id;
+  const key = operationKey(context.userId, organizationId);
+  const change = useMutation({
+    mutationFn: (body: TripTransition) => request('/trips/' + trip.id + '/status', tripSchema, { organizationId, method: 'PATCH', body }),
+    onMutate: () => setBusy(true),
+    onSuccess: async row => {
+      client.setQueryData([...key, 'trip', row.id], row);
+      await client.invalidateQueries({ queryKey: key });
+      saved(row);
+    },
+    onError: error => { if (error instanceof ApiError && error.status === 401) context.expire(); },
+    onSettled: () => setBusy(false),
+  });
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const parsed = tripTransitionSchema.safeParse({ status, version: trip.version, km: formNumber(data, 'km') ?? undefined,
+      reason: formText(data, 'reason') || undefined });
+    setInvalid(!parsed.success);
+    if (parsed.success) change.mutate(parsed.data);
+  }
+  return <form className="private-form trip-status-form" onSubmit={submit}>
+    <h2>{label('changeTripStatus')}</h2>
+    <FormField label={t.status}><select name="status" value={status} disabled={change.isPending}
+      onChange={event => { setStatus(tripStatusSchema.parse(event.target.value)); setInvalid(false); change.reset(); }}>
+      {options.map(option => <option key={option} value={option}>{label(option)}</option>)}
+    </select></FormField>
+    {(status === 'LOADING' || status === 'DELIVERED') &&
+      <FormField label={label(status === 'LOADING' ? 'startKm' : 'endKm')}><input name="km" type="number" min={trip.startKm ?? 0} max={20000000} /></FormField>}
+    <FormField label={label('reason')}><textarea name="reason" required={status === 'CANCELLED'} minLength={3} maxLength={240} /></FormField>
+    {invalid && <p role="alert">{t.bad}</p>}
+    {change.error && <p role="alert">{errorText(change.error)}</p>}
+    <div className="private-actions"><Button type="submit" disabled={change.isPending}>{change.isPending ? t.loading : label('confirmStatus')}</Button></div>
+  </form>;
 }

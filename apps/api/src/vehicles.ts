@@ -3,7 +3,7 @@ import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { idSchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, pageQuerySchema,
   vehicleInputSchema, vehiclePageSchema, vehiclePatchSchema, vehicleQuerySchema, vehicleSchema,
   type Vehicle, type VehicleInput, type VehiclePatch, type VehicleQuery } from '@freightos/contracts';
-import { Prisma, type Vehicle as VehicleRow } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
@@ -11,11 +11,16 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
 
-import { availabilityWindow, openTrip, usesVehicle } from './trip-rules';
+import { availabilityWindow, openTrip, runningTrip, usesVehicle, vehicleBusy, vehicleIdle } from './trip-rules';
 
-function serialize({ plateKey: _plateKey, ...row }: VehicleRow): Vehicle {
-  void _plateKey;
-  return { ...row, baseStatus: row.status, activeTrip: null, archivedAt: row.archivedAt?.toISOString() ?? null,
+const activeAssignment = { where: runningTrip, select: { id: true, reference: true }, take: 1 } satisfies Prisma.Vehicle$motorTripsArgs;
+const assignments = { motorTrips: activeAssignment, trailerTrips: activeAssignment };
+type VehicleWithAssignment = Prisma.VehicleGetPayload<{ include: typeof assignments }>;
+
+function serialize({ plateKey, motorTrips, trailerTrips, ...row }: VehicleWithAssignment): Vehicle {
+  void plateKey;
+  const activeTrip = motorTrips[0] ?? trailerTrips[0] ?? null;
+  return { ...row, baseStatus: row.status, status: activeTrip ? 'ON_TRIP' : row.status, activeTrip, archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
 }
 
@@ -37,7 +42,12 @@ class Vehicles {
       archivedAt: query.archived === 'true' ? { not: null } : null,
       type: query.type ?? (query.motor ? { not: 'TRAILER' } : undefined),
       ...(window && { motorTrips: { none: window }, trailerTrips: { none: window } }),
-      ...(query.status === 'ON_TRIP' ? { id: { in: [] } } : { status: query.status }),
+
+      status: query.status === 'ON_TRIP' ? undefined : query.status,
+      AND: [
+        ...(query.status === 'ON_TRIP' ? [vehicleBusy] : []),
+        ...(!window && query.status === 'AVAILABLE' ? [vehicleIdle] : []),
+      ],
       OR: search ? [
         { plate: { contains: search, mode: 'insensitive' } },
         { make: { contains: search, mode: 'insensitive' } },
@@ -45,26 +55,28 @@ class Vehicles {
         ...(normalizedPlate(search.toUpperCase()) ? [{ plateKey: { contains: normalizedPlate(search.toUpperCase()) } }] : []),
       ] : undefined,
     };
-    const groupQuery = this.store.db.vehicle.groupBy({ by: ['status'], where: { ...scope, archivedAt: null }, _count: true });
-    const [rows, total, groups, capacity, unknownPayloadCount] = await this.store.db.$transaction([
-      this.store.db.vehicle.findMany({ where, orderBy: [orders[query.sort], { id: 'asc' }],
+    const active = { ...scope, archivedAt: null };
+    const available = { ...active, ...vehicleIdle, status: 'AVAILABLE' } satisfies Prisma.VehicleWhereInput;
+    const carryingUnits = { ...available, type: { in: ['VAN', 'RIGID'] } } satisfies Prisma.VehicleWhereInput;
+    const [rows, total, activeCount, availableCount, onTrip, maintenance, capacity, unknownPayloadCount] = await this.store.db.$transaction([
+      this.store.db.vehicle.findMany({ where, orderBy: [orders[query.sort], { id: 'asc' }], include: assignments,
         skip: (query.page - 1) * query.limit, take: query.limit }),
       this.store.db.vehicle.count({ where }),
-      groupQuery,
-      this.store.db.vehicle.aggregate({ where: { ...scope, archivedAt: null, status: 'AVAILABLE', type: { in: ['VAN', 'RIGID'] } },
-        _sum: { payloadKg: true } }),
-      this.store.db.vehicle.count({ where: { ...scope, archivedAt: null, status: 'AVAILABLE', type: { in: ['VAN', 'RIGID'] }, payloadKg: null } }),
+      this.store.db.vehicle.count({ where: active }),
+      this.store.db.vehicle.count({ where: available }),
+      this.store.db.vehicle.count({ where: { ...active, ...vehicleBusy } }),
+      this.store.db.vehicle.count({ where: { ...active, status: 'MAINTENANCE' } }),
+      this.store.db.vehicle.aggregate({ where: carryingUnits, _sum: { payloadKg: true } }),
+      this.store.db.vehicle.count({ where: { ...carryingUnits, payloadKg: null } }),
     ], { isolationLevel: 'RepeatableRead' });
-    const count = (status: VehicleRow['status']) => groups.find(group => group.status === status)?._count ?? 0;
     return { items: rows.map(serialize), total, page: query.page, limit: query.limit, metrics: {
-      total: groups.reduce((sum, group) => sum + group._count, 0),
-      available: count('AVAILABLE'), onTrip: 0, maintenance: count('MAINTENANCE'),
+      total: activeCount, available: availableCount, onTrip, maintenance,
       knownPayloadKg: capacity._sum.payloadKg ?? 0, unknownPayloadCount,
     } };
   }
 
   async get(request: ApiRequest, id: string) {
-    const row = await this.store.db.vehicle.findFirst({ where: { ...this.store.scoped(request), id } });
+    const row = await this.store.db.vehicle.findFirst({ where: { ...this.store.scoped(request), id }, include: assignments });
     if (!row) throw new NotFoundException();
     return serialize(row);
   }
@@ -76,7 +88,7 @@ class Vehicles {
           const data = input as VehicleInput;
           if (data.type === 'TRAILER' && data.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Treyler için motorlu araç kilometresi kaydedilemez.');
           const row = await tx.vehicle.create({ data: { ...data, organizationId, plateKey: normalizedPlate(data.plate),
-            readings: data.odometerKm === null ? undefined : { create: { km: data.odometerKm, actorId: request.scope!.userId } } } });
+            readings: data.odometerKm === null ? undefined : { create: { km: data.odometerKm, actorId: request.scope!.userId } } }, include: assignments });
           await this.audit.record(request, 'VEHICLE_CREATED', { resourceId: row.id }, tx);
           return serialize(row);
         }
@@ -94,7 +106,7 @@ class Vehicles {
         })) operationConflict('ASSET_ASSIGNED', 'Açık sefere atanmış kaydın müsaitliği veya atama bilgileri değiştirilemez.');
         const row = await tx.vehicle.update({ where: { organizationId_id: { id, organizationId } }, data: {
           ...changes, plateKey: changes.plate ? normalizedPlate(changes.plate) : undefined, archivedAt: archived ? new Date() : undefined,
-        } });
+        }, include: assignments });
         await this.audit.record(request, archived ? 'VEHICLE_ARCHIVED' : 'VEHICLE_UPDATED', { resourceId: id }, tx);
         return serialize(row);
       });
@@ -130,7 +142,7 @@ class Vehicles {
       }
       const row = await tx.vehicle.update({ where: { organizationId_id: { id, organizationId } }, data: {
         odometerKm: input.km, readings: { create: { ...input, previousKm: current.odometerKm, actorId: request.scope!.userId } },
-      } });
+      }, include: assignments });
       await this.audit.record(request, 'VEHICLE_ODOMETER_RECORDED', { resourceId: id }, tx);
       return serialize(row);
     });

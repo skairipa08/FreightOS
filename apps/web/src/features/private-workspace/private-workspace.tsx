@@ -3,18 +3,21 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { freightQuerySchema, type Freight, type FreightInput, type FreightQuery, type Identity, type Organization } from '@freightos/contracts';
-import { ArrowRight, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { Toast } from '@/components/ui/feedback';
-import { localizedError, roleKey, useAccountLocale } from '@/features/accounts/i18n';
+import { localizedError, useAccountLocale } from '@/features/accounts/i18n';
 import { AccessShell } from '@/features/accounts/access-shell';
 import { PasswordField } from '@/features/accounts/account-page';
 import { OrganizationSettings, SecuritySettings, TeamManagement } from '@/features/accounts/management';
 import { RegionalField } from '@/features/accounts/regional-field';
 import { ApiError, privateApi } from './api-client';
+import { OperationsOverview } from './overview';
+import { Planning } from './planning';
 import { Trips } from './trips';
 import { Drivers } from './drivers';
 import { Fleet } from './fleet';
@@ -109,10 +112,22 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   user: Identity; expire: () => void; signOut: () => void; signingOut: boolean; signOutError?: string;
 }) {
   const { t } = useAccountLocale();
-  const [selected, setSelected] = useState(() => typeof window === 'undefined' ? '' :
-    new URLSearchParams(window.location.search).get('organization') ?? '');
+  const params = useSearchParams();
+  const selected = params.get('organization');
+  const requested = params.get('view');
+  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'company', 'team', 'security'];
+  const view = views.find(item => item === requested) ?? 'overview';
   const [page, setPage] = useState(1);
-  const [view, setView] = useState<WorkspaceView>('overview');
+
+  function navigate(field: 'organization' | 'view', value: string) {
+    const next = new URLSearchParams(window.location.search);
+    if (field === 'view' && value === 'overview') next.delete(field);
+    else next.set(field, value);
+    const query = next.toString();
+    window.history.pushState(null, '', window.location.pathname + (query ? '?' + query : ''));
+  }
+
+  const setView = (value: WorkspaceView) => navigate('view', value);
   const organizations = useQuery({
     queryKey: ['private', user.id, 'organizations', page],
     queryFn: ({ signal }) => privateApi.organizations(page, signal),
@@ -122,7 +137,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const team = owner || active?.role === 'ADMIN';
   const currentView = (view === 'company' && !owner) || (view === 'team' && !team) ? 'overview' : view;
   const selector = active && organizations.data &&
-    <CompanySwitcher active={active} companies={organizations.data.items} select={setSelected} />;
+    <CompanySwitcher active={active} companies={organizations.data.items} select={id => navigate('organization', id)} />;
 
   return <PrivateShell user={user} signOut={signOut} signingOut={signingOut} error={signOutError}
     active={active} switcher={selector} view={currentView} changeView={setView}>
@@ -145,45 +160,13 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
           {currentView === 'drivers' && <Drivers organization={active} userId={user.id} expire={expire} />}
           {currentView === 'trips' && <Trips organization={active} userId={user.id} expire={expire} />}
           {currentView === 'freight' && <Listings organization={active} userId={user.id} expire={expire} />}
-          {currentView === 'overview' && <Overview organization={active} userId={user.id} expire={expire} openFreight={() => setView('freight')} />}
+          {currentView === 'planning' && <Planning organization={active} userId={user.id} expire={expire} />}
+          {currentView === 'overview' && <OperationsOverview context={{ organization: active, userId: user.id, expire }}
+            openFreight={() => setView('freight')} openPlanning={() => setView('planning')} />}
         </div>
       </>}
     </>}
   </PrivateShell>;
-}
-
-function Overview({ organization, userId, expire, openFreight }: {
-  organization: Organization; userId: string; expire: () => void; openFreight: () => void;
-}) {
-  const { t } = useAccountLocale();
-  const key = ['private', userId, 'freight', organization.id];
-  const active = useQuery({
-    queryKey: [...key, defaultFilters],
-    queryFn: ({ signal }) => privateApi.freight(organization.id, defaultFilters, signal),
-  });
-  const archivedFilters = { ...defaultFilters, status: 'ARCHIVED' } as const;
-  const archived = useQuery({
-    queryKey: [...key, archivedFilters],
-    queryFn: ({ signal }) => privateApi.freight(organization.id, archivedFilters, signal),
-  });
-  const error = active.error ?? archived.error;
-
-  return <>
-    <div className="s2-dispatch-strip private-metrics">
-      <div><span>{t.company}</span><strong>{organization.name}</strong></div>
-      <div><span>{t.role}</span><strong>{t[roleKey[organization.role]]}</strong></div>
-      <div><span>{t.activeLoads}</span><strong>{active.data?.total ?? '—'}</strong></div>
-      <div><span>{t.archivedLoads}</span><strong>{archived.data?.total ?? '—'}</strong></div>
-    </div>
-    <section className="private-panel">
-      <div className="private-section-head">
-        <h2>{t.recentLoads}</h2><Button className="secondary" onClick={openFreight}>{t.myFreight}<ArrowRight size={16} /></Button>
-      </div>
-      {active.isPending && <LoadingSkeleton />}
-      {error && <ErrorState error={error} retry={unauthorized(error) ? expire : () => { void active.refetch(); void archived.refetch(); }} />}
-      {active.data && (active.data.items.length ? <PrivateFreightTable items={active.data.items.slice(0, 5)} /> : <EmptyState text={t.noLoads} />)}
-    </section>
-  </>;
 }
 
 function Pagination({ page, limit, total, change }: { page: number; limit: number; total: number; change: (page: number) => void }) {
@@ -220,7 +203,10 @@ function Listings({ organization, userId, expire }: { organization: Organization
       }
       setEditor(null);
       setNotice(t.loadSaved);
-      await client.invalidateQueries({ queryKey: key });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key }),
+        client.invalidateQueries({ queryKey: ['private', userId, 'operations', organization.id] }),
+      ]);
     },
     onError: error => { if (unauthorized(error)) expire(); },
   });
@@ -230,7 +216,10 @@ function Listings({ organization, userId, expire }: { organization: Organization
       setFilters(value => ({ ...value, page: 1 }));
       setArchiveItem(null);
       setNotice(t.loadArchived);
-      await client.invalidateQueries({ queryKey: key });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key }),
+        client.invalidateQueries({ queryKey: ['private', userId, 'operations', organization.id] }),
+      ]);
     },
     onError: error => { if (unauthorized(error)) expire(); },
   });

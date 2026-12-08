@@ -127,8 +127,11 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
       odometerKm: form.get('type') === 'TRAILER' ? null : formNumber(form, 'odometerKm'),
     });
     if (!input.success) { setInvalid(true); return; }
-    const { odometerKm: _odometer, ...patch } = input.data;
-    save.mutate({ method: id ? 'PATCH' : 'POST', body: id ? patch : input.data });
+    if (id) {
+      const { odometerKm, ...patch } = input.data;
+      void odometerKm;
+      save.mutate({ method: 'PATCH', body: patch });
+    } else save.mutate({ method: 'POST', body: input.data });
   }
 
   const title = mode === 'edit' ? label(id ? 'editVehicle' : 'newVehicle') : vehicle?.plate ?? label('details');
