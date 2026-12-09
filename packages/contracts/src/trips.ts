@@ -24,6 +24,9 @@ export const tripSnapshotSchema = z.object({
   cargo: z.string(), originCity: z.string(), originCountry: z.string(), destinationCity: z.string(),
   destinationCountry: z.string(), weightKg: z.number().int().positive(), pickupDate: z.iso.date(),
 });
+export const storedTripSnapshotSchema = tripSnapshotSchema.extend({
+  agreedFreight: z.object({ amount: z.string(), currency: z.string().length(3), distanceKm: z.number().int().nullable() }).optional(),
+});
 export const tripItemSchema = assignment.strip().extend({
   id: idSchema, organizationId: idSchema, reference: z.string(), status: tripStatusSchema,
   snapshot: tripSnapshotSchema,

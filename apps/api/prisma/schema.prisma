@@ -49,6 +49,10 @@ enum AuditAction {
   TRIP_CREATED
   TRIP_UPDATED
   TRIP_STATUS_CHANGED
+  FINANCE_PROFILE_CREATED
+  FINANCE_ESTIMATE_CREATED
+  FINANCE_ENTRY_CREATED
+  FINANCE_ENTRY_REVERSED
 }
 
 enum Locale {
@@ -110,6 +114,9 @@ model Organization {
   vehicles     Vehicle[]
   drivers      Driver[]
   trips        Trip[]
+  financeProfiles FinanceProfile[]
+  estimates FinancialEstimate[]
+  financeEntries FinanceEntry[]
   auditLogs    AuditLog[]
   invitations  OrganizationInvitation[]
 }
@@ -194,6 +201,7 @@ model FreightListing {
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
 
+  estimates          FinancialEstimate[]
   trips              Trip[]
 
   @@unique([organizationId, id])
@@ -251,6 +259,7 @@ model Vehicle {
   createdAt      DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
   readings       VehicleOdometerRecord[]
+  financeProfiles FinanceProfile[]
   motorTrips     Trip[]         @relation("TripMotor")
   trailerTrips   Trip[]         @relation("TripTrailer")
 
@@ -292,6 +301,7 @@ model Driver {
   archivedAt     DateTime?    @db.Timestamptz(3)
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  financeProfiles FinanceProfile[]
   trips          Trip[]
 
   @@unique([organizationId, id])
@@ -339,6 +349,10 @@ model Trip {
   createdAt        DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
   events           TripStatusEvent[]
+  estimates        FinancialEstimate[]
+  financeEntries   FinanceEntry[]
+
+  @@unique([organizationId, id])
 
   @@unique([organizationId, reference])
   @@index([organizationId, status, plannedPickup, id])
@@ -359,4 +373,97 @@ model TripStatusEvent {
   recordedAt  DateTime   @default(now()) @db.Timestamptz(3)
 
   @@index([tripId, recordedAt, id])
+}
+
+enum FinanceProfileKind {
+  COMPANY
+  VEHICLE
+  DRIVER
+  CONSUMPTION
+}
+
+model FinanceProfile {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @db.Uuid
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  kind           FinanceProfileKind
+  name           String             @db.VarChar(120)
+  version        Int
+  scopeKey       String             @db.VarChar(150)
+  vehicleId      String?            @db.Uuid
+  vehicle        Vehicle?           @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  driverId       String?            @db.Uuid
+  driver         Driver?            @relation(fields: [organizationId, driverId], references: [organizationId, id], onDelete: Restrict)
+  effectiveOn    DateTime           @db.Date
+  configuration  Json
+  actorId        String             @db.Uuid
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, kind, scopeKey, version])
+  @@index([organizationId, kind, effectiveOn])
+}
+
+model FinancialEstimate {
+  id             String        @id @db.Uuid
+  organizationId String        @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  freightId      String        @db.Uuid
+  freight        FreightListing @relation(fields: [organizationId, freightId], references: [organizationId, id], onDelete: Restrict)
+  tripId         String?       @db.Uuid
+  trip           Trip?         @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  actorId        String        @db.Uuid
+  engineVersion  String        @db.VarChar(20)
+  currency       String        @db.Char(3)
+  revenue        Decimal       @db.Decimal(20, 4)
+  knownCost      Decimal       @db.Decimal(20, 4)
+  totalCost      Decimal?      @db.Decimal(20, 4)
+  profit         Decimal?      @db.Decimal(20, 4)
+  input          Json
+  snapshot       Json
+  result         Json
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  lines          FinancialEstimateLine[]
+
+  @@index([organizationId, tripId, createdAt])
+  @@index([organizationId, freightId, createdAt])
+}
+
+model FinancialEstimateLine {
+  id             String            @id @default(uuid()) @db.Uuid
+  estimateId     String            @db.Uuid
+  estimate       FinancialEstimate @relation(fields: [estimateId], references: [id], onDelete: Restrict)
+  position       Int
+  category       String            @db.VarChar(32)
+  amount         Decimal?          @db.Decimal(20, 4)
+  details        Json
+
+  @@unique([estimateId, position])
+}
+
+enum FinanceEntryKind {
+  COST
+  REVENUE
+}
+
+model FinanceEntry {
+  id             String           @id @db.Uuid
+  organizationId String           @db.Uuid
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tripId         String           @db.Uuid
+  trip           Trip             @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  kind           FinanceEntryKind
+  category       String           @db.VarChar(32)
+  currency       String           @db.Char(3)
+  amount         Decimal          @db.Decimal(20, 4)
+  transactionOn  DateTime         @db.Date
+  externalRef    String?          @db.VarChar(120)
+  actorId        String           @db.Uuid
+  details        Json
+  reversedAt     DateTime?        @db.Timestamptz(3)
+  reversalReason String?          @db.VarChar(240)
+  reversedBy     String?          @db.Uuid
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, kind, externalRef])
+  @@index([organizationId, tripId, kind, transactionOn])
 }
