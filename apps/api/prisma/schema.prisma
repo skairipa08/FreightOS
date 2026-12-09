@@ -53,6 +53,7 @@ enum AuditAction {
   FINANCE_ESTIMATE_CREATED
   FINANCE_ENTRY_CREATED
   FINANCE_ENTRY_REVERSED
+  FINANCE_RECONCILED
 }
 
 enum Locale {
@@ -117,6 +118,7 @@ model Organization {
   financeProfiles FinanceProfile[]
   estimates FinancialEstimate[]
   financeEntries FinanceEntry[]
+  financeReconciliations FinanceReconciliation[]
   auditLogs    AuditLog[]
   invitations  OrganizationInvitation[]
 }
@@ -351,6 +353,7 @@ model Trip {
   events           TripStatusEvent[]
   estimates        FinancialEstimate[]
   financeEntries   FinanceEntry[]
+  financeReconciliations FinanceReconciliation[]
 
   @@unique([organizationId, id])
 
@@ -423,6 +426,9 @@ model FinancialEstimate {
   result         Json
   createdAt      DateTime      @default(now()) @db.Timestamptz(3)
   lines          FinancialEstimateLine[]
+  reconciliations FinanceReconciliation[]
+
+  @@unique([organizationId, id])
 
   @@index([organizationId, tripId, createdAt])
   @@index([organizationId, freightId, createdAt])
@@ -466,4 +472,21 @@ model FinanceEntry {
 
   @@unique([organizationId, kind, externalRef])
   @@index([organizationId, tripId, kind, transactionOn])
+}
+
+model FinanceReconciliation {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @db.Uuid
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tripId         String            @db.Uuid
+  trip           Trip              @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  estimateId     String            @db.Uuid
+  estimate       FinancialEstimate @relation(fields: [organizationId, estimateId], references: [organizationId, id], onDelete: Restrict)
+  actorId        String            @db.Uuid
+  fingerprint    String            @db.Char(64)
+  details        Json
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, tripId, createdAt])
+  @@unique([organizationId, tripId, fingerprint])
 }

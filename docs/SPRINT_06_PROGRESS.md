@@ -16,4 +16,8 @@ Prisma üretimi ve derleme geçti. Mevcut PostgreSQL entegrasyonu 22/22, finance
 
 Decimal aritmetik, P02 interpolasyonu, kur snapshot girdisi, eksik maliyet, çift sayım, kural tabanlı açıklamalar ve fiilî sefer veri denetimi eklendi. Birim testleri 9/9. Brief’in sentetik P02 toplamları hesaplandı. PDF gider satırları bulunmadığından diğer girdiler bağımsız test örneğidir.
 
-C · Sürümlü profiller, fiyat tahmini kaydı, düzeltmeli gelir/gider defteri ve yetki sınırı.
+## C · Finans kayıtları ve API
+
+Sürümlü şirket, araç, sürücü ve tüketim profilleri. Değişmez tahmin ve gider satırları. Tamamlanmış sefer gelir/gider kaydı, idempotent tekrar, gerekçeli ters kayıt ve maliyet kapsamı doğrulanmış mutabakat. Tahmin önizleme, üç senaryo, geçmiş ve şirket izolasyonu API düzeyinde etkin. Ayrı PostgreSQL entegrasyonu 25/25. Prisma DLL çalışma ağacında bir yeniden üretimi kilitledi. Üretilmiş istemciyle TypeScript ve PostgreSQL testleri geçti. Tam derleme için ayrı inceleme çalışma ağacı hazırlandı.
+
+D · Finans arayüzleri, sefer ve yük bağlantıları, yerelleştirme ve görsel doğrulama.

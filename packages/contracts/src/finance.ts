@@ -120,10 +120,15 @@ export const actualSummary = z.object({
   currency: financeCurrency, knownCosts: amount, knownRevenue: amount, cost: amount.nullable(), profit: amount.nullable(),
   missing: z.array(z.string()), entries: z.array(entryView),
 });
-export const financeOverview = z.object({ costs: z.array(entryView), revenue: z.array(entryView), incompleteTrips: z.number(), completeTrips: z.number() });
+export const financeOverview = z.object({
+  costs: z.array(entryView), revenue: z.array(entryView), incompleteTrips: z.number(), completeTrips: z.number(),
+  totals: z.array(z.object({ currency: financeCurrency, revenue: amount, cost: amount, profit: amount,
+    margin: amount.nullable(), costPerKm: amount.nullable(), withDistance: z.number(), profitable: z.number(), loss: z.number() })),
+});
 export const finalizeInput = z.strictObject({ currency: financeCurrency, estimateId: idSchema, exchange: z.array(exchangeInput).max(12).default([]), reason: name });
 export const varianceView = z.object({
   actual: actualSummary, estimate: estimateView.nullable(),
+  operations: z.object({ warnings: z.array(z.string()), hours: z.number().nullable(), km: z.number().nullable() }),
   delta: amount.nullable(), deltaRatio: amount.nullable(), categories: z.array(z.object({ category: z.string(),
     estimated: amount.nullable(), actual: amount.nullable(), difference: amount.nullable(), ratio: amount.nullable() })),
 });
