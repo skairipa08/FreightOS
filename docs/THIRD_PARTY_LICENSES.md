@@ -60,3 +60,7 @@ See [SOURCE_INSTALLATION.md](SOURCE_INSTALLATION.md) for the complete external s
 | Natural Earth | 1:110m ülke tabanı, v5.1.2. Yerel coğrafi harita. | Kamu malı. [Koşullar](https://www.naturalearthdata.com/about/terms-of-use/) |
 
 Görseller ve dönüşümleri [varlık manifestinde](VISUAL_ASSETS.md) kayıtlıdır.
+
+## Sprint 05
+
+Yeni bağımlılık, dış hizmet, Scheduler eklentisi veya görsel kaynak eklenmedi. Operasyon takvimi yerel tarayıcı tarih biçimlendirme API’sini ve mevcut bileşenleri kullanır. Sprint 05 görselleri kurgusal test kayıtlarından alınan uygulama ekranlarıdır.

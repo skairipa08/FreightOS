@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { PrivateWorkspace } from '@/features/private-workspace/private-workspace';
 import '@/components/workspace-sprint-02.css';
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function PrivateWorkspacePage() {
-  return <PrivateWorkspace />;
+  return <Suspense><PrivateWorkspace /></Suspense>;
 }

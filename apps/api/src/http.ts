@@ -37,9 +37,9 @@ const errors: Record<number, [string, string]> = {
   503: ['UNAVAILABLE', 'Hizmet geçici olarak kullanılamıyor.'],
 };
 
-export function sendError(response: Response, requestId: string, statusCode: number, fields?: string[]) {
+export function sendError(response: Response, requestId: string, statusCode: number, fields?: string[], detail?: { code: string; message: string }) {
   const [code, message] = errors[statusCode] ?? ['INTERNAL_ERROR', 'Beklenmeyen bir hata oluştu.'];
-  response.status(statusCode).json({ statusCode, code, message, requestId, ...(fields ? { fields } : {}) });
+  response.status(statusCode).json({ statusCode, code: detail?.code ?? code, message: detail?.message ?? message, requestId, ...(fields ? { fields } : {}) });
 }
 
 @Catch()
@@ -51,6 +51,10 @@ export class ErrorFilter implements ExceptionFilter {
     const body = error instanceof BadRequestException ? error.getResponse() : undefined;
     const fields = body && typeof body === 'object' && 'fields' in body && Array.isArray(body.fields) ? body.fields : undefined;
     if (status >= 500) logger.error({ requestId: request.requestId, status }, 'İstek işlenemedi');
-    sendError(response, request.requestId, status, fields);
+    const conflict = status === 409 && error instanceof HttpException ? error.getResponse() : undefined;
+    const detail = conflict && typeof conflict === 'object' && 'code' in conflict && 'message' in conflict
+      && typeof conflict.code === 'string' && typeof conflict.message === 'string'
+      ? { code: conflict.code, message: conflict.message } : undefined;
+    sendError(response, request.requestId, status, fields, detail);
   }
 }

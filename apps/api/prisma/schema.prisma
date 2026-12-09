@@ -39,6 +39,16 @@ enum AuditAction {
   INVITATION_ACCEPTED
   MEMBERSHIP_ROLE_CHANGED
   MEMBERSHIP_REMOVED
+  VEHICLE_CREATED
+  VEHICLE_UPDATED
+  VEHICLE_ARCHIVED
+  VEHICLE_ODOMETER_RECORDED
+  DRIVER_CREATED
+  DRIVER_UPDATED
+  DRIVER_ARCHIVED
+  TRIP_CREATED
+  TRIP_UPDATED
+  TRIP_STATUS_CHANGED
 }
 
 enum Locale {
@@ -97,6 +107,9 @@ model Organization {
   updatedAt    DateTime                 @updatedAt @db.Timestamptz(3)
   memberships  OrganizationMembership[]
   freight      FreightListing[]
+  vehicles     Vehicle[]
+  drivers      Driver[]
+  trips        Trip[]
   auditLogs    AuditLog[]
   invitations  OrganizationInvitation[]
 }
@@ -181,6 +194,9 @@ model FreightListing {
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
 
+  trips              Trip[]
+
+  @@unique([organizationId, id])
   @@index([organizationId, status, createdAt, id])
   @@index([organizationId, status, pickupDate, id])
 }
@@ -199,4 +215,148 @@ model AuditLog {
   @@index([organizationId, createdAt])
   @@index([actorId, createdAt])
   @@index([createdAt])
+}
+
+enum VehicleType {
+  TRACTOR
+  RIGID
+  VAN
+  TRAILER
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  MAINTENANCE
+  OUT_OF_SERVICE
+}
+
+model Vehicle {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  plate          String         @db.VarChar(24)
+  plateCountry   String         @db.Char(2)
+  plateKey       String         @db.VarChar(24)
+  make           String         @db.VarChar(80)
+  model          String         @db.VarChar(80)
+  modelYear      Int?
+  type           VehicleType
+  equipment      String?        @db.VarChar(80)
+  payloadKg      Int?
+  volumeM3       Float?
+  pallets        Int?
+  odometerKm     Int?
+  status         VehicleStatus  @default(AVAILABLE)
+  archivedAt     DateTime?      @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+  readings       VehicleOdometerRecord[]
+  motorTrips     Trip[]         @relation("TripMotor")
+  trailerTrips   Trip[]         @relation("TripTrailer")
+
+  @@unique([organizationId, plateCountry, plateKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, archivedAt, status, id])
+}
+
+model VehicleOdometerRecord {
+  id          String   @id @default(uuid()) @db.Uuid
+  vehicleId   String   @db.Uuid
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  actorId     String   @db.Uuid
+  previousKm  Int?
+  km          Int
+  reason      String?  @db.VarChar(240)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([vehicleId, createdAt, id])
+}
+
+enum DriverStatus {
+  AVAILABLE
+  ON_LEAVE
+  OUT_OF_SERVICE
+}
+
+model Driver {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  firstName      String       @db.VarChar(80)
+  lastName       String       @db.VarChar(80)
+  workEmail      String?      @db.VarChar(254)
+  workPhone      String?      @db.VarChar(32)
+  licenseClass   String       @db.VarChar(24)
+  licenseExpires DateTime?    @db.Date
+  status         DriverStatus @default(AVAILABLE)
+  archivedAt     DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  trips          Trip[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, archivedAt, status, id])
+}
+
+enum TripStatus {
+  DRAFT
+  PLANNED
+  LOADING
+  IN_TRANSIT
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+model Trip {
+  id               String         @id @default(uuid()) @db.Uuid
+  organizationId   String         @db.Uuid
+  organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  reference        String         @db.VarChar(24)
+  freightId        String         @db.Uuid
+  freight          FreightListing @relation(fields: [organizationId, freightId], references: [organizationId, id], onDelete: Restrict)
+  vehicleId        String         @db.Uuid
+  vehicle          Vehicle        @relation("TripMotor", fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  trailerId        String?        @db.Uuid
+  trailer          Vehicle?       @relation("TripTrailer", fields: [organizationId, trailerId], references: [organizationId, id], onDelete: Restrict)
+  driverId         String         @db.Uuid
+  driver           Driver         @relation(fields: [organizationId, driverId], references: [organizationId, id], onDelete: Restrict)
+  snapshot         Json
+  vehiclePlate     String         @db.VarChar(24)
+  trailerPlate     String?        @db.VarChar(24)
+  driverName       String         @db.VarChar(161)
+  requiredEquipment String?       @db.VarChar(80)
+  warnings         String[]
+  plannedPickup    DateTime       @db.Timestamptz(3)
+  plannedDelivery  DateTime       @db.Timestamptz(3)
+  startedAt        DateTime?      @db.Timestamptz(3)
+  deliveredAt      DateTime?      @db.Timestamptz(3)
+  startKm          Int?
+  endKm            Int?
+  note             String?        @db.VarChar(1000)
+  status           TripStatus
+  version          Int            @default(1)
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
+  events           TripStatusEvent[]
+
+  @@unique([organizationId, reference])
+  @@index([organizationId, status, plannedPickup, id])
+  @@index([organizationId, vehicleId, plannedPickup, plannedDelivery])
+  @@index([organizationId, trailerId, plannedPickup, plannedDelivery])
+  @@index([organizationId, driverId, plannedPickup, plannedDelivery])
+  @@index([organizationId, freightId])
+}
+
+model TripStatusEvent {
+  id          String     @id @default(uuid()) @db.Uuid
+  tripId      String     @db.Uuid
+  trip        Trip       @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  actorId     String     @db.Uuid
+  previous    TripStatus?
+  next        TripStatus
+  reason      String?    @db.VarChar(240)
+  recordedAt  DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@index([tripId, recordedAt, id])
 }

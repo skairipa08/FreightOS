@@ -50,7 +50,7 @@ Yükler `ACTIVE → ARCHIVED` geçişiyle saklanır. Genel silme uç noktası bu
 
 ## Genişleme
 
-`apps/api/src` altında ayrı Nest modülleri olarak **Fleet** (Vehicle), **Drivers** (Driver), **Shipments** (Shipment), **Documents** (Document) ve **Finance** (FinancialTransaction) açılabilir. İlgili modül organizasyon kapsamını ve değişiklik audit'ini kendi işleme sınırında uygular. Açık pazaryeri yayını, teklifler ve taraflar arası erişim ilkeleri özel yük modeline ayrı bir yayın katmanıyla eklenir. API sözleşmeleri web, ileride mobil ve masaüstü istemciler için ortak sınırdır.
+`apps/api/src` altında ayrı Nest modülleri olarak **Documents** ve **Finance** gibi yeni modüller açılabilir. İlgili modül organizasyon kapsamını ve değişiklik audit'ini kendi işleme sınırında uygular. Açık pazaryeri yayını, teklifler ve taraflar arası erişim ilkeleri özel yük modeline ayrı bir yayın katmanıyla eklenir. API sözleşmeleri web, ileride mobil ve masaüstü istemciler için ortak sınırdır.
 
 ## PostGIS planı
 
@@ -61,3 +61,13 @@ Compose, PostgreSQL 17 ve PostGIS 3.5 imajını tanımlar. İlk veri migration'�
 Demo ve özel alan sunum bileşenlerini ve temayı paylaşır. Özel React Query anahtarları kullanıcı, şirket ve filtreleri taşır. Demo verisi tarayıcı deposunda kalır. Özel özet aktif ve arşivlenmiş kayıt toplamlarını mevcut yük listeleme API’sinden okur. Yük yazma, arşivleme, sürüm ve sunucu yetkilendirmesi mevcut sözleşme üzerinden çalışır.
 
 Tanıtım haritası yerel Natural Earth tabanını kullanır. Uygulama API veya PostGIS üzerinden harita verisi istemez.
+
+## Sprint 05 filo ve sefer operasyonları
+
+`VehiclesModule`, `DriversModule` ve `TripsModule`, doğrulanmış oturum ve şirket üyeliğinden işlem kapsamını alır. `OperationsStore`, yazma iznini ve üyeliği Serializable işlem içinde tekrar denetler. Kayıt ve audit aynı işlemde saklanır. PostgreSQL serileştirme hatasında işlem taze veriler üzerinde iki kez yeniden denenebilir. Araç ve sürücü listelerinin başlangıç durumu bu tablolardan, seferde durumu fiili sefer atamasından okunur. Liste ve dashboard sayımları Repeatable Read kullanır.
+
+`Trip` tek yük, motorlu araç, isteğe bağlı treyler ve sürücüye bileşik şirket/kimlik yabancı anahtarlarıyla bağlanır. Atamalar seferin ve bakım/izin/arşiv değişikliklerinin ortak işlem kapsamında doğrulanır. Yük adı, rota, ağırlık ve planlanan yükleme günü anlık görüntüde saklanır. Sefer referansı, o andaki araç plakaları ve sürücü adı geçmişe taşınır. `TripStatusEvent` aktör, önceki ve sonraki durum, zaman ve gerekçeyi kaydeder. `VehicleOdometerRecord` ölçüm değişikliklerini tutar.
+
+Açık seferlere ilişkin zaman aralığı `[yükleme, teslimat)` şeklindedir. Seri hale getirilebilir işlem çakışan planlamayı ve varlık durumundaki eşzamanlı değişimi engeller. Kısmi benzersiz indeksler aynı yük için ikinci açık seferi ve fiili aşamalarda ikinci araç, treyler veya sürücü atamasını engeller. Durum ve plan düzenlemelerinde istemci sürümü doğrulanır. Fiziksel operasyonun başlaması eski bir planın hâlâ devam ettiği durumla ayrıca karşılaştırılır.
+
+Takvim ISO anlarını organizasyonun IANA saat diliminde gösterir. UI yerel giriş saatini gönderimden önce UTC’ye çevirir. Saat değişimindeki belirsiz veya atlanan yerel zaman girdileri için kullanıcıdan farklı bir saat istenir.

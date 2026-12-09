@@ -18,10 +18,25 @@
 | Özel organizasyon yük kaydı | Backend bağlı, test edildi | İlan taslağı oluşturma, okuma, düzenleme ve arşivleme. Gerçek PostgreSQL, tenant ve tarayıcı testleri |
 | Özel yük arama ve filtreleme | Backend bağlı, test edildi | Şehir/yük araması, ülke ve durum filtreleri, güvenli sıralama, sayfalama |
 | Kimlik, organizasyon ve üyelik | Backend bağlı, test edildi | Kurgusal hesaplarla oturum açma/kapatma, dört rol ve şirket sınırı |
-| Fleet, Drivers, Shipments, Routes, GPS, Documents, Finance, Notifications, Settings | Planlanıyor | İlgili demo yer tutucuları veya tanıtım sayfaları |
+| Filo, sürücüler, sefer ve planlama | Backend bağlı, Sprint 05 | Özel çalışma alanında PostgreSQL kayıtları ve manuel durum geçişleri |
+| Routes, GPS, Documents, Finance, Notifications | Planlanıyor | İlgili demo yer tutucuları veya tanıtım sayfaları |
 | Kayıt, doğrulama ve parola kurtarma | Backend bağlı, yerel test edildi | Depo dışındaki geliştirme posta kutusu. Üretim posta sağlayıcısı planlanıyor |
 | Şirket kurulumu, ekip daveti ve roller | Backend bağlı, test edildi | Çoklu şirket, ayarlar ve doğrulanmış davet. Ticari doğrulama, departman, şube ve Owner devri planlanıyor |
 | Profil, parola değiştirme ve aktif oturumlar | Backend bağlı, test edildi | Hesap güvenliği ekranı ve diğer oturumları iptal etme |
 | Açık borsa, teklifler, eşleştirme, ödeme ve iletişim kaydı | Planlanıyor | Ayrı ürün ve entegrasyon işleri |
 
 Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kısmen doğrulandı. İlan yayını, ekipman ayrıntıları, gelişmiş filtreler ve şirketler arası erişim envanter kapsamının kalan parçalarıdır. Envanter **10** için tarayıcı demosu ve özel kayıt arşivleme mevcut. Tekliften teslimata taşıma durum zinciri planlanıyor. Tamamlanan envanter özelliği ve üretim statüsü ataması yok.
+
+## Sprint 05 envanter kapsamı
+
+| Envanter | Sprint 05 kapsamı |
+|---|---|
+| 34 · Araç kayıtları | Şirket kapsamlı CRUD akışı arşivleme, çekici ve treyler ayrımı, plaka normalizasyonu ve API doğrulamasıyla uygulandı. |
+| 38 · Kilometre takibi | Başlangıç, artış, gerekçeli düzeltme ve sefer kilometresi geçmişte saklanıyor. GPS kaynağı planlanıyor. |
+| 42 · Sürücü-araç ataması | Tek yüklü özel seferde araç ve sürücü ataması, zamansal çakışma ve eşzamanlılık koruması mevcut. |
+| 43 · Araç müsaitlik takvimi | Günlük ve haftalık sefer takvimi, fiili durum ile bakım ve hizmet dışı kaydı. Tarihli bakım blokları planlanıyor. |
+| 44 · Filo kapasite yönetimi | Kısmi. Müsait rijit kamyon ve hafif ticari araçların bilinen yük kapasitesi özetlenir. Çekici-treyler birleşiminin kapasitesi atamada kontrol edilir. |
+| 18, 97 · Müsaitlik | Kısmi. Kayıtlı durum ve sefer penceresi denetlenir. Vardiyalar, sürüş süresi ve pazaryeri akışları planlanıyor. |
+| 50 · Operasyon durumları | Kısmi. Yetkili şirket kullanıcısı manuel durum geçişi yapabilir. Sürücü uygulaması ve telemetri planlanıyor. |
+| 96 · Sürücü bilgileri | Kısmi. Ehliyet sınıfı ve geçerlilik günü saklanır. Belge dosyaları ve deneyim doğrulaması planlanıyor. |
+| 35–37, 39–41, 45 | Belgeler, bakım/servis takvimi, hatırlatmalar, tüketim, finans, performans raporları ve arıza geçmişi planlanıyor. |

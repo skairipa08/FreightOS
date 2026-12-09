@@ -96,3 +96,11 @@ pwsh -File infrastructure/postgres-local.ps1 -Action stop
 Compose PostgreSQL için `docker compose -f infrastructure/compose.yaml exec -T database pg_dump -U freightos -d freightos` çıktısını depo dışındaki bir SQL dosyasına yönlendirin. Geri yükleme doğrulamasını ayrı bir veritabanında `psql -X -v ON_ERROR_STOP=1` ile yapın.
 
 Güncel web tasarımı ve doğrulama sonuçları [Sprint 04.5 raporunda](docs/SPRINT_04_5_REPORT.md). Hesap ve şirket backend kapsamı [Sprint 04 raporunda](docs/SPRINT_04_REPORT.md).
+
+## Sprint 05 çalışma alanı
+
+Şirketi seçtikten sonra Filo ve Sürücüler ekranlarından kayıt oluşturun. Yük kayıtlarındaki mevcut bir yükü Seferler ekranında seçin. Şirket saat diliminde yükleme ve teslimatı girin, araç ve sürücüyü atayın ve sunucu kontrollerini inceleyin. Sefer detayında yükleme, taşıma, teslim ve tamamlama durumlarını ilerletin. Planlama ve Genel bakış seçili şirketin PostgreSQL kayıtlarını gösterir.
+
+`pnpm test:migration` sıfırdan kurulumu ve Sprint 03 → 04 → 05 veri korumasını ayrı yerel test veritabanındaki izole şemalarda doğrular. `pnpm test:e2e:backend` araç ve sürücü oluşturma, sefer planlama, operasyon durumu, şirket değişimi ve mobil klavye akışını doğrular. `SPRINT05_SCREENSHOTS=true` ile tarayıcı testi kurgusal görsel kanıtları kaydeder.
+
+[Sprint 05 raporu](docs/SPRINT_05_REPORT.md) · [İlerleme kaydı](docs/SPRINT_05_PROGRESS.md)
