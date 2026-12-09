@@ -12,4 +12,8 @@ Prisma üretimi ve derleme geçti. Mevcut PostgreSQL entegrasyonu 22/22, finance
 
 ## Sonraki başlangıç
 
-B · Sabit hassasiyetli hesap, tüketim profili, eksiklik/çifte sayım ve sentetik matematik testleri.
+## B · Hesap çekirdeği
+
+Decimal aritmetik, P02 interpolasyonu, kur snapshot girdisi, eksik maliyet, çift sayım, kural tabanlı açıklamalar ve fiilî sefer veri denetimi eklendi. Birim testleri 9/9. Brief’in sentetik P02 toplamları hesaplandı. PDF gider satırları bulunmadığından diğer girdiler bağımsız test örneğidir.
+
+C · Sürümlü profiller, fiyat tahmini kaydı, düzeltmeli gelir/gider defteri ve yetki sınırı.
