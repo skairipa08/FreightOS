@@ -9,10 +9,10 @@
 
 | Yetenek | Durum | Kanıt ve kapsam |
 |---|---|---|
-| Tanıtım ve ürün sayfaları | Görsel prototip | Sprint 02 sayfaları ve şematik koridor |
-| Duyarlı çalışma alanı gezinmesi ve tema | Çalışan demo | Tarayıcı tercihi |
-| İngilizce, Türkçe, Almanca gezinme | Görsel prototip | Dil seçici var. Tam çeviri planlanıyor |
-| Operasyon özeti | Görsel prototip | Örnek kayıtlardan türeyen şerit, koridor ve uyarılar |
+| Tanıtım ve ürün sayfaları | Görsel prototip | Sprint 04.5 ana sayfası, ürün önizlemesi ve coğrafi örnek bağlantılar |
+| Duyarlı çalışma alanı gezinmesi ve tema | Demo ve özel çalışma alanı | Ortak sunum kabuğu ve tarayıcıda tema tercihi |
+| İngilizce, Türkçe, Almanca gezinme | Ana sayfa ve özel akışlarda mevcut | İç tanıtım sayfaları ve demo içeriklerinin tam çevirisi planlanıyor |
+| Operasyon özeti | Demo ve backend bağlı özel görünüm | Demo örnek kayıtlardan, özel görünüm seçili şirketin yük API’sinden beslenir |
 | Açık demo pazaryeri | Çalışan demo, test edildi | Yerel oluşturma, düzenleme, arama, filtre, sıralama ve sayfalama |
 | Demo taşıma durum seçici | Çalışan demo, test edildi | Tarayıcıda örnek durum saklama |
 | Özel organizasyon yük kaydı | Backend bağlı, test edildi | İlan taslağı oluşturma, okuma, düzenleme ve arşivleme. Gerçek PostgreSQL, tenant ve tarayıcı testleri |

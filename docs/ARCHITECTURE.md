@@ -54,4 +54,10 @@ Yükler `ACTIVE → ARCHIVED` geçişiyle saklanır. Genel silme uç noktası bu
 
 ## PostGIS planı
 
-Compose, PostgreSQL 17 ve PostGIS 3.5 imajını tanımlar. İlk veri migration'ı genel PostgreSQL ile çalışır. Coğrafi veri eklendiğinde önce eklenti yönetici yetkili sürümlü bir migration ile etkinleştirilir. WGS84 noktalar araç konumları, yükleme/teslimat noktaları, depo ve park alanlarına temel olur. Metre cinsinden yakınlık sorguları için `geography(Point,4326)`, geofence ve rota geometrileri için iş akışına uygun Polygon/LineString ve GiST indeksleri değerlendirilir. Prisma 6'da gerekirse `Unsupported` alanları ve parametreli `$queryRaw` kullanılır. Önce SRID, indeks planı ve örnek yakınlık sorguları gerçek PostGIS ile test edilir. Mevcut koridor görseli şematik bir çizimdir. [Prisma PostgreSQL eklentileri](https://www.prisma.io/docs/orm/v6/prisma-schema/postgresql-extensions).
+Compose, PostgreSQL 17 ve PostGIS 3.5 imajını tanımlar. İlk veri migration'ı genel PostgreSQL ile çalışır. Coğrafi veri eklendiğinde önce eklenti yönetici yetkili sürümlü bir migration ile etkinleştirilir. WGS84 noktalar araç konumları, yükleme/teslimat noktaları, depo ve park alanlarına temel olur. Metre cinsinden yakınlık sorguları için `geography(Point,4326)`, geofence ve rota geometrileri için iş akışına uygun Polygon/LineString ve GiST indeksleri değerlendirilir. Prisma 6'da gerekirse `Unsupported` alanları ve parametreli `$queryRaw` kullanılır. Önce SRID, indeks planı ve örnek yakınlık sorguları gerçek PostGIS ile test edilir. [Prisma PostgreSQL eklentileri](https://www.prisma.io/docs/orm/v6/prisma-schema/postgresql-extensions).
+
+## Sprint 04.5 web sunumu
+
+Demo ve özel alan sunum bileşenlerini ve temayı paylaşır. Özel React Query anahtarları kullanıcı, şirket ve filtreleri taşır. Demo verisi tarayıcı deposunda kalır. Özel özet aktif ve arşivlenmiş kayıt toplamlarını mevcut yük listeleme API’sinden okur. Yük yazma, arşivleme, sürüm ve sunucu yetkilendirmesi mevcut sözleşme üzerinden çalışır.
+
+Tanıtım haritası yerel Natural Earth tabanını kullanır. Uygulama API veya PostGIS üzerinden harita verisi istemez.

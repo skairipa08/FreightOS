@@ -4,10 +4,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { changePasswordSchema, invitationInput, roleInput, type Organization } from '@freightos/contracts';
 import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { StatusBadge, Toast } from '@/components/ui/feedback';
+import { FormField } from '@/components/ui/form-field';
+import { UserPlus } from 'lucide-react';
 import { PasswordField, profileInput } from './account-page';
 import { accountApi } from './api';
 import { localizedError, roleKey, stateKey, useAccountLocale } from './i18n';
 import { OrganizationForm } from './organization-form';
+import { SettingsLayout } from './settings-layout';
 
 export function SecuritySettings({ userId }: { userId: string }) {
   const client = useQueryClient();
@@ -43,8 +48,8 @@ export function SecuritySettings({ userId }: { userId: string }) {
     });
   }
 
-  return <>
-    {notice && <p role="status">{notice}</p>}
+  return <SettingsLayout split>
+    {notice && <Toast>{notice}</Toast>}
     {failure && <p role="alert">{failure}</p>}
     {(profile.error || sessions.error) && <p role="alert">{localizedError(profile.error ?? sessions.error, t)}</p>}
     {(profile.isPending || sessions.isPending) && <p role="status">{t.loading}</p>}
@@ -55,8 +60,8 @@ export function SecuritySettings({ userId }: { userId: string }) {
     }}>
       <h2>{t.profile}</h2>
       <p>{profile.data.email}</p>
-      <label>{t.first}<input name="firstName" defaultValue={profile.data.firstName ?? ''} required maxLength={80} /></label>
-      <label>{t.last}<input name="lastName" defaultValue={profile.data.lastName ?? ''} required maxLength={80} /></label>
+      <FormField label={t.first}><input name="firstName" defaultValue={profile.data.firstName ?? ''} required maxLength={80} autoComplete="given-name" /></FormField>
+      <FormField label={t.last}><input name="lastName" defaultValue={profile.data.lastName ?? ''} required maxLength={80} autoComplete="family-name" /></FormField>
       <Button type="submit" disabled={pending}>{t.save}</Button>
     </form>}
     <form className="private-panel private-login" onSubmit={change}>
@@ -75,7 +80,7 @@ export function SecuritySettings({ userId }: { userId: string }) {
       <Button className="secondary" disabled={pending || !sessions.data?.some(row => !row.current)}
         onClick={() => void action(accountApi.revokeOthers)}>{t.revokeOthers}</Button>
     </section>
-  </>;
+  </SettingsLayout>;
 }
 
 export function OrganizationSettings({ userId, organization }: { userId: string; organization: Organization }) {
@@ -87,7 +92,7 @@ export function OrganizationSettings({ userId, organization }: { userId: string;
   });
   if (profile.isPending) return <p role="status">{t.loading}</p>;
   if (profile.error) return <p role="alert">{localizedError(profile.error, t)}</p>;
-  return <OrganizationForm organization={profile.data} onSave={() => void client.invalidateQueries({ queryKey: ['private', userId, 'organizations'] })} />;
+  return <SettingsLayout><OrganizationForm organization={profile.data} onSave={() => void client.invalidateQueries({ queryKey: ['private', userId, 'organizations'] })} /></SettingsLayout>;
 }
 
 export function TeamManagement({ organization, userId }: { organization: Organization; userId: string }) {
@@ -96,6 +101,8 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
   const [feedback, setFeedback] = useState('');
   const [failure, setFailure] = useState('');
   const [pending, setPending] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [removeUser, setRemoveUser] = useState<{ id: string; email: string } | null>(null);
   const key = ['private', userId, 'team', organization.id];
   const members = useQuery({ queryKey: [...key, 'members'], queryFn: ({ signal }) => accountApi.members(organization.id, signal) });
   const invitations = useQuery({ queryKey: [...key, 'invitations'], queryFn: ({ signal }) => accountApi.invitations(organization.id, signal) });
@@ -112,11 +119,13 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
     finally { setPending(false); }
   }
 
-  return <>
-    {feedback && <p role="status">{feedback}</p>}
-    {failure && <p role="alert">{failure}</p>}
+  return <SettingsLayout>
+    {feedback && <Toast>{feedback}</Toast>}
+    {failure && !inviteOpen && !removeUser && <p role="alert">{failure}</p>}
     {(members.error || invitations.error) && <p role="alert">{localizedError(members.error ?? invitations.error, t)}</p>}
     {(members.isPending || invitations.isPending) && <p role="status">{t.loading}</p>}
+    <Dialog open={inviteOpen} title={t.inviteTitle} closeLabel={t.close} className="private-workspace private-dialog confirm-dialog"
+      onOpenChange={open => { if (!pending) { setInviteOpen(open); setFailure(''); } }}>
     <form className="private-panel" onSubmit={event => {
       event.preventDefault();
       const element = event.currentTarget;
@@ -124,39 +133,69 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
       void submit(async () => {
         await accountApi.invite(organization.id, invitationInput.parse({ email: values.get('email'), role: values.get('role'), locale }));
         element.reset();
+        setInviteOpen(false);
       });
     }}>
-      <h2>{t.sendInvite}</h2>
+      <h2>{t.inviteTitle}</h2>
       <div className="private-fields">
         <label>{t.email}<input name="email" type="email" required maxLength={254} /></label>
         <label>{t.role}<select name="role" defaultValue="VIEWER">{roles.map(role => <option key={role} value={role}>{t[roleKey[role]]}</option>)}</select></label>
       </div>
-      <Button type="submit" disabled={pending}>{t.sendInvite}</Button>
+      {failure && <p role="alert">{failure}</p>}
+      <Button type="submit" disabled={pending}>{pending ? t.loading : t.sendInvite}</Button>
     </form>
+    </Dialog>
+    <Dialog open={Boolean(removeUser)} title={t.remove} closeLabel={t.close} className="private-workspace private-dialog confirm-dialog"
+      onOpenChange={open => { if (!open && !pending) { setRemoveUser(null); setFailure(''); } }}>
+      {removeUser && <section className="private-panel">
+        <h2>{t.confirmRemove}</h2><p>{removeUser.email}</p>
+        {failure && <p role="alert">{failure}</p>}
+        <div className="private-actions">
+          <Button className="secondary" disabled={pending} onClick={() => { setRemoveUser(null); setFailure(''); }}>{t.cancel}</Button>
+          <Button disabled={pending} onClick={() => void submit(async () => {
+            await accountApi.remove(organization.id, removeUser.id);
+            setRemoveUser(null);
+          })}>{t.remove}</Button>
+        </div>
+      </section>}
+    </Dialog>
     <section className="private-panel">
-      <h2>{t.members}</h2>
-      <ul className="account-records">{members.data?.map(member => <li key={member.userId}>
-        <div><strong>{[member.firstName, member.lastName].filter(Boolean).join(' ') || member.email}</strong><p>{member.email}</p></div>
-        {canManage(member.role) ? <>
-          <label>{t.role}<select aria-label={t.role + ' · ' + member.email} disabled={pending} value={member.role} onChange={event => {
+      <div className="private-section-head">
+        <h2>{t.members}</h2>
+        <Button onClick={() => { setFailure(''); setInviteOpen(true); }} disabled={pending}><UserPlus size={17} />{t.inviteTitle}</Button>
+      </div>
+      <table className="member-table" aria-label={t.members}>
+        <thead><tr><th scope="col">{t.profile}</th><th scope="col">{t.role}</th><th scope="col">{t.actions}</th></tr></thead>
+        <tbody>{members.data?.map(member => <tr key={member.userId}>
+          <th scope="row"><div className="member-identity">
+            <span className="avatar" aria-hidden="true">{[member.firstName?.[0] ?? member.email[0], member.lastName?.[0]].filter(Boolean).join('').toLocaleUpperCase(locale)}</span>
+            <div><strong>{[member.firstName, member.lastName].filter(Boolean).join(' ') || member.email}</strong>
+              {(member.firstName || member.lastName) && <small>{member.email}</small>}</div>
+          </div></th>
+          <td>{canManage(member.role) ?
+            <select aria-label={t.role + ' · ' + member.email} disabled={pending} value={member.role} onChange={event => {
             const body = roleInput.parse({ role: event.target.value });
             void submit(() => accountApi.role(organization.id, member.userId, body));
-          }}>{roles.map(role => <option key={role} value={role}>{t[roleKey[role]]}</option>)}</select></label>
-          <Button className="secondary" disabled={pending} onClick={() => {
-            if (window.confirm(t.confirmRemove)) void submit(() => accountApi.remove(organization.id, member.userId));
-          }}>{t.remove}</Button>
-        </> : <span>{t[roleKey[member.role]]}</span>}
-      </li>)}</ul>
+          }}>{roles.map(role => <option key={role} value={role}>{t[roleKey[role]]}</option>)}</select> :
+            <StatusBadge>{t[roleKey[member.role]]}</StatusBadge>}</td>
+          <td>{canManage(member.role) && <Button className="secondary" disabled={pending} onClick={() => {
+            setFailure('');
+            setRemoveUser({ id: member.userId, email: member.email });
+          }}>{t.remove}</Button>}</td>
+        </tr>)}</tbody>
+      </table>
     </section>
     <section className="private-panel">
       <h2>{t.invitations}</h2>
+      {invitations.data?.length === 0 && <p>{t.noInvites}</p>}
       <ul className="account-records">{invitations.data?.map(item => <li key={item.id}>
-        <div><strong>{item.email}</strong><p>{t[roleKey[item.role]]} · {t[stateKey[item.state]]}</p></div>
+        <div><strong>{item.email}</strong><p>{t[roleKey[item.role]]}</p></div>
+        <StatusBadge muted={item.state !== 'PENDING'}>{t[stateKey[item.state]]}</StatusBadge>
         {(item.state === 'PENDING' || item.state === 'EXPIRED') && canManage(item.role) && <div className="private-actions">
           <Button className="secondary" disabled={pending} onClick={() => void submit(() => accountApi.resend(organization.id, item.id))}>{t.resend}</Button>
           <Button className="secondary" disabled={pending} onClick={() => void submit(() => accountApi.revoke(organization.id, item.id))}>{t.cancelInvite}</Button>
         </div>}
       </li>)}</ul>
     </section>
-  </>;
+  </SettingsLayout>;
 }

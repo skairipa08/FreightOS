@@ -2,16 +2,20 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import {
   accountProfileInput, mailRequestSchema, registrationSchema, resetPasswordSchema,
   loginSchema, tokenSchema, type Locale,
 } from '@freightos/contracts';
 import { Button } from '@/components/ui/button';
+import { FormField } from '@/components/ui/form-field';
+import { Toast } from '@/components/ui/feedback';
 import { ApiError, privateApi } from '@/features/private-workspace/api-client';
-import { AccountLanguage, LanguageSelect, localizedError, setAccountLocale, useAccountLocale } from './i18n';
+import { localizedError, setAccountLocale, useAccountLocale } from './i18n';
+import { AccessShell } from './access-shell';
 import { accountApi } from './api';
-import { OrganizationForm } from './organization-form';
+import { OnboardingProgress, OrganizationForm } from './organization-form';
 
 type Screen = 'login' | 'register' | 'verify' | 'forgot' | 'reset' | 'onboarding' | 'invite';
 const inviteStorageKey = 'freightos-invitation-this-tab';
@@ -24,14 +28,24 @@ function linkToken() {
   return new URLSearchParams(location.hash.slice(1)).get('token') ?? '';
 }
 
-export function PasswordField({ name, label, current = false }: { name: string; label: string; current?: boolean }) {
+export function PasswordField({ name, label, current = false, invalid = false }: {
+  name: string; label: string; current?: boolean; invalid?: boolean;
+}) {
   const { t } = useAccountLocale();
+  const id = useId();
   const [show, setShow] = useState(false);
+  const hint = !current && name === 'password';
   return <div className="account-password">
-    <label>{label}<input name={name} type={show ? 'text' : 'password'} required
-      minLength={current ? 1 : 15} maxLength={current ? 256 : 128}
-      autoComplete={current ? 'current-password' : 'new-password'} /></label>
-    <Button type="button" className="secondary" onClick={() => setShow(value => !value)}>{show ? t.hide : t.show}</Button>
+    <label htmlFor={id}>{label}</label>
+    <div className="password-control">
+      <input id={id} name={name} type={show ? 'text' : 'password'} required aria-invalid={invalid || undefined}
+        aria-describedby={hint ? id + '-hint' : undefined} minLength={current ? 1 : 15} maxLength={current ? 256 : 128}
+        autoComplete={current ? 'current-password' : 'new-password'} />
+      <button type="button" aria-label={show ? t.hide : t.show} aria-pressed={show} onClick={() => setShow(value => !value)}>
+        {show ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+      </button>
+    </div>
+    {hint && <small id={id + '-hint'}>{t.passwordHint}</small>}
   </div>;
 }
 
@@ -41,9 +55,19 @@ export function AccountPage({ screen }: { screen: Screen }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [invalidFields, setInvalidFields] = useState<string[]>([]);
+  const emailLinkToken = useRef('');
   const [companyStep, setCompanyStep] = useState(false);
   const [profile, setProfile] = useState<Awaited<ReturnType<typeof accountApi.profile>>>();
   const [profileFailure, setProfileFailure] = useState<unknown>();
+  useEffect(() => {
+    if (screen !== 'verify' && screen !== 'reset' && screen !== 'invite') return;
+    const token = linkToken();
+    if (token) {
+      emailLinkToken.current = token;
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
+  }, [screen]);
   useEffect(() => {
     if (screen !== 'onboarding') return;
     const controller = new AbortController();
@@ -70,6 +94,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
     const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('data-action');
     setPending(true);
     setError('');
+    setInvalidFields([]);
     setMessage('');
     try {
       if (screen === 'login') {
@@ -89,32 +114,35 @@ export function AccountPage({ screen }: { screen: Screen }) {
         else await accountApi.requestVerification(input);
         setMessage(t.sent);
       } else if (screen === 'verify') {
-        const { token } = tokenSchema.parse({ token: formValue(data, 'token') || linkToken() });
+        const { token } = tokenSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current });
         await accountApi.verify(token);
-        history.replaceState(history.state, '', location.pathname);
+        emailLinkToken.current = '';
         setMessage(t.verified);
       } else if (screen === 'reset') {
-        await accountApi.reset(resetPasswordSchema.parse({ token: formValue(data, 'token') || linkToken(), password, passwordConfirmation }));
-        history.replaceState(history.state, '', location.pathname);
+        await accountApi.reset(resetPasswordSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current, password, passwordConfirmation }));
+        emailLinkToken.current = '';
         setMessage(t.resetDone);
         form.reset();
       } else if (screen === 'invite') {
-        const { token } = tokenSchema.parse({ token: formValue(data, 'token') || linkToken() || inviteStored() });
+        const { token } = tokenSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current || inviteStored() });
         if (action === 'signin') {
           sessionStorage.setItem(inviteStorageKey, token);
           router.push('/login');
         } else {
           await accountApi.accept(token);
           sessionStorage.removeItem(inviteStorageKey);
-          history.replaceState(history.state, '', location.pathname);
+          emailLinkToken.current = '';
           router.replace('/private-workspace');
         }
       } else {
-        await accountApi.update(accountProfileInput.parse({ firstName, lastName, locale }));
+        setProfile(await accountApi.update(accountProfileInput.parse({ firstName, lastName, locale })));
         setCompanyStep(true);
       }
     } catch (cause) {
       setError(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t));
+      if (cause && typeof cause === 'object' && 'issues' in cause && Array.isArray(cause.issues)) {
+        setInvalidFields(cause.issues.map(issue => String(issue.path?.[0] ?? '')));
+      }
     } finally {
       for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete$="-password"]')) entry.value = '';
       setPending(false);
@@ -122,40 +150,30 @@ export function AccountPage({ screen }: { screen: Screen }) {
   }
 
   return (
-    <div className="private-workspace" lang={locale}>
-      <AccountLanguage />
-      <header className="private-header">
-        <Link href="/" className="private-wordmark">FreightOS</Link>
-        <div className="private-actions"><LanguageSelect /><Link href="/app/overview">{t.demo}</Link></div>
-      </header>
-      <main className="private-main account-main">
-        <div className="private-heading"><h1>{t[screen]}</h1></div>
-        {screen === 'onboarding' && <nav className="private-actions" aria-label={t.onboarding}>
-          <span aria-current={companyStep ? undefined : 'step'}>1. {t.profile}</span>
-          <span aria-current={companyStep ? 'step' : undefined}>2. {t.stepCompany}</span>
-        </nav>}
+    <AccessShell title={t[screen]} wide={screen === 'onboarding'}>
+        {screen === 'onboarding' && !companyStep && <OnboardingProgress stage={0} />}
         {screen === 'onboarding' && !profile ? (
           profileFailure ? <p role="alert">{localizedError(profileFailure, t)}</p> : <p role="status">{t.loading}</p>
         ) : screen === 'onboarding' && companyStep ? (
-          <OrganizationForm create />
+          <OrganizationForm create onBack={() => setCompanyStep(false)} />
         ) : (
           <>
             <form className="private-panel private-login" onSubmit={submit} key={screen}>
               {(screen === 'register' || screen === 'onboarding') && <>
-                <label>{t.first}<input name="firstName" required maxLength={80} autoComplete="given-name" defaultValue={profile?.firstName ?? ''} /></label>
-                <label>{t.last}<input name="lastName" required maxLength={80} autoComplete="family-name" defaultValue={profile?.lastName ?? ''} /></label>
+                <FormField label={t.first}><input name="firstName" required maxLength={80} autoComplete="given-name" defaultValue={profile?.firstName ?? ''} /></FormField>
+                <FormField label={t.last}><input name="lastName" required maxLength={80} autoComplete="family-name" defaultValue={profile?.lastName ?? ''} /></FormField>
               </>}
               {(screen === 'login' || screen === 'register' || screen === 'forgot') &&
-                <label>{t.email}<input name="email" required type="email" maxLength={254} autoComplete={screen === 'login' ? 'username' : 'email'} /></label>}
+                <FormField label={t.email}><input name="email" required type="email" maxLength={254} aria-invalid={invalidFields.includes('email') || undefined} autoComplete={screen === 'login' ? 'username' : 'email'} /></FormField>}
               {(screen === 'login' || screen === 'register' || screen === 'reset') &&
-                <PasswordField name="password" label={t.password} current={screen === 'login'} />}
+                <PasswordField name="password" label={t.password} current={screen === 'login'} invalid={invalidFields.includes('password')} />}
               {(screen === 'register' || screen === 'reset') &&
-                <PasswordField name="passwordConfirmation" label={t.confirmation} />}
+                <PasswordField name="passwordConfirmation" label={t.confirmation} invalid={invalidFields.includes('passwordConfirmation')} />}
               {(screen === 'verify' || screen === 'reset' || screen === 'invite') && <>
                 <p>{t.instructions}</p>
-                <label>{t.code}<input name="token" maxLength={43} autoComplete="off" spellCheck={false} /></label>
+                <FormField label={t.code}><input name="token" maxLength={43} autoComplete="off" spellCheck={false} /></FormField>
               </>}
-              {message && <p role="status">{message}</p>}
+              {message && <Toast>{message}</Toast>}
               {error && <p role="alert">{error}</p>}
               <Button type="submit" disabled={pending}>{pending ? t.loading : screen === 'forgot' ? t.send :
                 screen === 'onboarding' ? t.continue : t[screen]}</Button>
@@ -163,7 +181,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
             </form>
             {screen === 'verify' && (
               <form className="private-panel private-login" onSubmit={submit}>
-                <label>{t.email}<input name="email" required type="email" autoComplete="email" /></label>
+                <FormField label={t.email}><input name="email" required type="email" autoComplete="email" /></FormField>
                 <Button type="submit" data-action="resend" disabled={pending}>{t.resend}</Button>
               </form>
             )}
@@ -176,8 +194,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
           {screen === 'onboarding' && <Link href="/accept-invitation">{t.invite}</Link>}
           {screen === 'register' && <Link href="/verify-email">{t.verify}</Link>}
         </nav>
-      </main>
-    </div>
+    </AccessShell>
   );
 }
 
