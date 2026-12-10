@@ -31,3 +31,7 @@ Semantik başlıklar, görünür klavye odağı, doğal form etiketleri, durum v
 Operasyon listelerinde masaüstü için TanStack Table, küçük ekranlar için aynı alanları içeren kartlar kullanılır. Space Grotesk toplamları, DM Sans etiketleri ve araç bilgilerini taşır. Mevcut sinyal yeşili seçim ve birincil eylemlerde görünür. Karbon ve çelik yüzeyler, açık tema ve ortak durum rozetleri korunur.
 
 Sefer paneli yük ve zamanı, araç ve sürücü seçimini ve kontrol sonucunu üç adımda gösterir. Planlamada gün başlıkları, saatler ve atama satırları aynı hizada okunur. Durumlar metin ve işaretle birlikte görünür. Alanlar, klavye odağı ve hata duyuruları ortak kontrol örüntülerini takip eder. Panel hareketi mevcut Motion ve azaltılmış hareket tercihini kullanır.
+
+## Finans yüzeyi
+
+Finans, mevcut operasyon kabuğunda genel bakış, sefer kârlılığı, gelirler, giderler, profiller ve senaryo sekmelerini kullanır. Hesap sonucu önce teklif eşiklerini, ardından maliyet dökümünü ve kural tabanlı açıklamaları gösterir. Yerel HTML ölçerlerin altında klavyeyle erişilebilen metinsel döküm bulunur. Renk ve metin birlikte kârı, zararı veya eksik veriyi gösterir. Mobilde aynı satırlar kartlara dönüşür. Kayıt panelleri var olan dialog hareketini ve azaltılmış hareket tercihini korur.

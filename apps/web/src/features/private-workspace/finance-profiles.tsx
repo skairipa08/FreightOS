@@ -84,6 +84,7 @@ export function FinanceProfilesPanel({ organizationId, queryKey, profiles, vehic
         <div className="finance-fields">
           <FormField label={label(captions[kind])}><input name="name" required maxLength={120} /></FormField>
           <FormField label={label('validity')}><input name="effectiveOn" type="date" defaultValue={today()} required /></FormField>
+          <FormField label={label('expires')}><input name="expiresOn" type="date" /></FormField>
           <FormField label={label('source')}><input name="source" required maxLength={120} /></FormField>
           <FinanceSelect name="evidence" label={label('evidence')} defaultValue="C">{evidenceClass.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</FinanceSelect>
           {kind !== 'CONSUMPTION' && <FinanceSelect name="currency" label={label('currency')}>

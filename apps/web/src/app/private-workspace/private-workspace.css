@@ -305,6 +305,10 @@ p.finance-notice { display: flex; align-items: center; gap: 8px; }
 ul.finance-notice { padding-inline-start: 32px; }
 .finance-result-grid, .finance-overview-ledgers { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: 14px; align-items: start; }
 .finance-overview-ledgers { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.finance-overview-ledgers .operation-table table { min-width: 0; }
+.finance-overview-ledgers .operation-table th,
+.finance-overview-ledgers .operation-table td { padding-inline: clamp(8px, 1vw, 16px); }
+.finance-overview-ledgers .operation-table td small { white-space: normal; }
 .finance-workspace .private-panel { margin: 0; }
 .finance-record-select { display: grid; grid-template-columns: minmax(180px,1fr) minmax(0,1.5fr); gap: 14px; }
 .finance-record-select form { align-items: end; }

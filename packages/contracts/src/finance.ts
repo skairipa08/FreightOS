@@ -140,3 +140,15 @@ export type Source = z.infer<typeof sourceSchema>;
 export type Curve = z.infer<typeof curveSchema>;
 export type Exchange = z.infer<typeof exchangeInput>;
 export type EntryInput = z.infer<typeof entryInput>;
+
+/** Tool and provider boundaries for later integrations. This contract does not invoke a provider. */
+export type CpieToolRequest =
+  | { tool: 'estimate_trip'; input: CalculationInput }
+  | { tool: 'compare_scenarios'; input: z.infer<typeof scenariosInput> }
+  | { tool: 'compare_routes'; input: { tripId: string; alternatives: string[] } }
+  | { tool: 'quote_floor' | 'explain_cost'; input: { estimateId: string } };
+export type CpieRouteEvidence = {
+  provider: string; tripId: string; routeReference: string; asOf: string; source: Source;
+  loadedKm: string; emptyKm: string; durationHours: string;
+  crossingCosts: CostInput[];
+};

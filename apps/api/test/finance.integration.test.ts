@@ -118,8 +118,8 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     await http.post(costs).set(owner).send(cost).expect(201);
     await http.post(costs).set(owner).send(cost).expect(201);
     await http.post(costs).set(owner).send({ ...cost, unitPrice: '60' }).expect(409);
-    await http.post(revenue).set(owner).send({ ...cost, id: randomUUID(), category: 'FREIGHT', unitPrice: '950', collection: 'UNPAID' }).expect(201);
-    await http.post(revenue).set(owner).send({ ...cost, id: randomUUID(), category: 'FREIGHT', unitPrice: '950', collection: 'UNPAID' }).expect(409);
+    await http.post(revenue).set(owner).send({ ...cost, id: randomUUID(), category: 'FREIGHT', unitPrice: '950', collection: 'UNPAID', externalRef: 'Test-' + suffix }).expect(201);
+    await http.post(revenue).set(owner).send({ ...cost, id: randomUUID(), category: 'FREIGHT', unitPrice: '950', collection: 'UNPAID', externalRef: 'Test-' + suffix }).expect(409);
     await http.get(variance).set(rival).expect(404);
     assert.equal(varianceView.parse((await http.get(variance).set(owner).expect(200)).body).actual.profit, null);
     const confirmation = { currency: 'EUR', estimateId: estimate.id, reason: 'Kurgusal belgeler doğrulandı' };

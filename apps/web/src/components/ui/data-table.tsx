@@ -3,7 +3,8 @@
 import { flexRender, type Table } from '@tanstack/react-table';
 
 export function DataTable<T>({ table, className = '', label }: { table: Table<T>; className?: string; label?: string }) {
-  return <div className={`table-wrap ${className}`}>
+  return <div className={`table-wrap ${className}`} tabIndex={label ? 0 : undefined}
+    role={label ? 'region' : undefined} aria-label={label}>
     <table aria-label={label}>
       <thead>{table.getHeaderGroups().map(group => <tr key={group.id}>
         {group.headers.map(header => <th key={header.id} scope="col">

@@ -57,6 +57,13 @@ function ledgerTotals(rows: FinanceEntry[], currency: Currency, exchange: Exchan
 
 function expectedCosts(estimate: FinancialEstimate, totals: Totals) {
   const rows = calculationResult.parse(estimate.result).lines;
+  const costs = totals.costs;
+  const snapshot = estimate.input as { tollIncludesCrossings?: boolean };
+  if ((costs.has('TRACTOR_DEPRECIATION') && costs.has('TRACTOR_LEASE'))
+    || (costs.has('TRAILER_DEPRECIATION') && costs.has('TRAILER_LEASE'))
+    || (snapshot.tollIncludesCrossings && costs.has('TOLL') && (costs.has('BRIDGE_TUNNEL') || costs.has('FERRY_RAIL')))) {
+    totals.warnings.add('DUPLICATE_COST');
+  }
   for (const line of rows) {
     if (line.status !== 'NOT_APPLICABLE' && line.category !== 'RISK' && !totals.costs.has(line.category)) {
       totals.warnings.add('COST_MISSING_' + line.category);
@@ -86,7 +93,7 @@ export class FinanceLedger {
   async add(request: ApiRequest, tripId: string, kind: FinanceEntry['kind'], input: EntryInput) {
     const isIncome = input.category === 'FREIGHT' || input.category === 'EXTRA_REVENUE';
     if ((kind === 'REVENUE') !== isIncome || input.category === 'RISK'
-      || (kind === 'REVENUE' && (!input.collection || input.classification !== 'ECONOMIC'))
+      || (kind === 'REVENUE' && (!input.collection || !input.externalRef || input.classification !== 'ECONOMIC'))
       || (kind === 'COST' && (input.collection !== undefined || input.agreed !== undefined))
       || !validSource(input.source, input.transactionOn)) {
       operationConflict('ENTRY_POLICY', 'Gider, gelir ve kaynak alanlarını kontrol edin.');
@@ -105,7 +112,7 @@ export class FinanceLedger {
         if (input.vehicleId && input.vehicleId !== trip.vehicleId && input.vehicleId !== trip.trailerId) throw new NotFoundException();
         const row = await tx.financeEntry.create({ data: {
           id: input.id, organizationId, tripId, kind, category: input.category, currency: input.currency, actorId,
-          amount: money(decimal(input.quantity).mul(input.unitPrice)), externalRef: input.externalRef,
+          amount: money(decimal(input.quantity).mul(input.unitPrice)), externalRef: input.externalRef?.normalize('NFKC').toUpperCase(),
           details: json(input), transactionOn: new Date(input.transactionOn),
         } });
         await this.audit.record(request, 'FINANCE_ENTRY_CREATED', { resourceId: row.id }, tx);

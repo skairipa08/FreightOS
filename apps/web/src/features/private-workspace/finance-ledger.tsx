@@ -111,7 +111,7 @@ export function FinanceEntries({ organizationId, queryKey, trip, kind }: Finance
             <FormField label={label('unit')}><input name="unit" defaultValue="trip" required maxLength={32} /></FormField>
             <DecimalField name="unitPrice" caption={label('unitPrice')} required />
             <DecimalField name="tax" caption={label('tax')} />
-            <FormField label={label('invoice')}><input name="invoice" maxLength={120} /></FormField>
+            <FormField label={label(revenue ? 'revenueRef' : 'invoice')}><input name="invoice" required={revenue} maxLength={120} /></FormField>
             <FormField label={label('source')}><input name="source" maxLength={120} /></FormField>
             {revenue ? <>
               <DecimalField name="agreed" caption={label('agreed')} />

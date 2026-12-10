@@ -10,8 +10,6 @@ Sprint 05 plan aralığını veritabanında denetler. Fiilî zamanlar durum geç
 
 Prisma üretimi ve derleme geçti. Mevcut PostgreSQL entegrasyonu 22/22, finance migration aynı test veritabanında uygulandı.
 
-## Sonraki başlangıç
-
 ## B · Hesap çekirdeği
 
 Decimal aritmetik, P02 interpolasyonu, kur snapshot girdisi, eksik maliyet, çift sayım, kural tabanlı açıklamalar ve fiilî sefer veri denetimi eklendi. Birim testleri 9/9. Brief’in sentetik P02 toplamları hesaplandı. PDF gider satırları bulunmadığından diğer girdiler bağımsız test örneğidir.
@@ -26,4 +24,6 @@ Finans genel bakışı, teklif ve sefer analizi, sürümlü profil formları, gi
 
 Sprint 04.5 [taslak PR #2](https://github.com/skairipa08/FreightOS/pull/2) ve Sprint 05 [taslak PR #3](https://github.com/skairipa08/FreightOS/pull/3) gönderildi. Dört Quality işi başarıyla tamamlandı.
 
-E · Temiz kurulum/yükseltme, tarayıcı kabul akışı ve görsel kanıt, regresyon ve güvenli PR/CI.
+## E · Kabul ve sürüm doğrulaması
+
+Temiz PostgreSQL kurulumu ve Sprint 05’ten yükseltme doğrulandı. Teklif, senaryo, fiilî gelir/gider, mutabakat ve şirket izolasyonu tarayıcı kabul akışından geçti. Finans tabloları klavye odağı aldı. [Sprint raporu](SPRINT_06_REPORT.md)

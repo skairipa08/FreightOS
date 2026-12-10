@@ -93,7 +93,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
         if (index === -1) variantLines.push(cost);
         else variantLines[index] = cost;
       }
-      return calculationInput.safeParse({ ...baseline, title: label(title), lines: variantLines,
+      return calculationInput.safeParse({ ...baseline, id: crypto.randomUUID(), title: label(title), lines: variantLines,
         fuelPrice: values.fuelPrice ?? baseline.fuelPrice, consumptionMultiplier: values.multiplier ?? baseline.consumptionMultiplier,
         loadedKm: values.loadedKm ?? baseline.loadedKm, emptyKm: values.emptyKm ?? baseline.emptyKm, revenue: values.price ?? baseline.revenue,
         commission: values.commission ?? baseline.commission, targetMargin: values.targetMargin ?? baseline.targetMargin });
@@ -179,8 +179,12 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       </div>
     </form>
     {output && !compare && <FinanceResult result={output} />}
-    {comparison.data && <div className="finance-scenario-results">{comparison.data.map(({ result, title }) => <section key={title} className="private-panel">
+    {comparison.data && <div className="finance-scenario-results">{comparison.data.map(({ result, title }, index) => <section key={title} className="private-panel">
       <h2>{title}</h2><FinanceResult result={result} detail={false} />
+      {comparison.variables?.[index] && <Button className="secondary" disabled={busy} onClick={() => {
+        const input = comparison.variables?.[index];
+        if (input) save.mutate(input);
+      }}>{label('saveEstimate')}</Button>}
     </section>)}</div>}
     {!compare && <section className="private-panel">
       <h2>{label('history')}</h2>

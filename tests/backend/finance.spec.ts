@@ -1,0 +1,195 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { fixtureAccount } from './fixture-account';
+
+test.use({ actionTimeout: 12_000, locale: 'tr-TR', reducedMotion: 'reduce' });
+const date = '2027-09-15';
+const source = { label: 'Kurgusal test kaynağı', evidence: 'C' };
+async function capture(page: Page, name: string, region?: Locator) {
+  if (process.env.SPRINT06_SCREENSHOTS !== 'true') return;
+  const directory = 'docs/screenshots/sprint-06';
+  await mkdir(directory, { recursive: true });
+  const options = { path: join(directory, name + '.png'), animations: 'disabled' as const };
+  if (region) await region.screenshot(options);
+  else await page.screenshot({ ...options, fullPage: true });
+}
+async function fill(section: Locator, fields: Record<string, string>) {
+  for (const [key, value] of Object.entries(fields)) await section.locator('input[name="' + key + '"]').fill(value);
+}
+
+test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, baseURL }) => {
+  test.setTimeout(110_000);
+  const origin = baseURL!;
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await fixtureAccount(page, origin, 'sprint06');
+  async function company(name: string) {
+    const result = await page.request.post('/api/v1/organization-management', { headers: { Origin: origin }, data: {
+      name, legalName: name, country: 'TR', city: 'Bursa', currency: 'EUR', locale: 'tr',
+      timeZone: 'Europe/Istanbul', activities: ['CARRIER'],
+    } });
+    expect(result.status()).toBe(201);
+    return String((await result.json()).id);
+  }
+  const organizationId = await company('Atlas CPIE Test Lojistik');
+  const other = await company('Poyraz CPIE Test Dağıtım');
+  const headers = { Origin: origin, 'X-Organization-Id': organizationId };
+  async function post(path: string, body: object) {
+    const response = await page.request.post('/api/v1' + path, { headers, data: body });
+    expect(response.status(), path).toBe(201);
+    return response.json();
+  }
+  const freight = await post('/freight-listings', { originCity: 'Bursa', originCountry: 'TR', destinationCity: 'Lyon',
+    destinationCountry: 'FR', cargo: 'Kurgusal CPIE paletleri', pickupDate: date, weightKg: 8000,
+    distanceKm: 100, rateAmount: '950', currency: 'EUR' });
+  const vehicle = await post('/vehicles', { plate: '34 CPIE 06', plateCountry: 'TR', make: 'Atlas Test', model: 'Rijit 18',
+    modelYear: null, type: 'RIGID', equipment: 'Kutu', payloadKg: 12000, volumeM3: null, pallets: null, odometerKm: null, status: 'AVAILABLE' });
+  const driver = await post('/drivers', { firstName: 'Deniz', lastName: 'Test', workEmail: null, workPhone: null,
+    licenseClass: 'CE', licenseExpires: null, status: 'AVAILABLE' });
+  await post('/finance/cost-profiles', { kind: 'CONSUMPTION', name: 'Kurgusal Rijit Dizel', effectiveOn: date, vehicleId: vehicle.id,
+    configuration: { energy: 'DIESEL', unit: 'L_100KM', configuration: 'RIGID', basis: 'PAYLOAD_KG',
+      includesAdBlue: false, includesIdle: false, includesAuxiliary: false, source,
+      points: [{ kg: '0', consumption: '20' }, { kg: '10000', consumption: '25' }] } });
+
+  await page.goto('/private-workspace?organization=' + organizationId + '&view=finance');
+  const main = page.getByRole('main');
+  const tab = (name: string) => main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name, exact: true }).click();
+  const sidebar = (name: string) => page.getByRole('navigation', { name: 'Çalışma alanı menüsü' }).getByRole('button', { name, exact: true }).click();
+  const postResponse = (end: string) => page.waitForResponse(r => r.url().endsWith(end) && r.request().method() === 'POST');
+  await expect(main.getByRole('heading', { name: 'Finans', exact: true })).toBeVisible();
+  await tab('Maliyet profilleri');
+  const form = main.locator('form.finance-form');
+  await fill(form, { name: 'Atlas test şirket bütçesi', effectiveOn: date, source: 'Kurgusal şirket bütçesi',
+    fuelPrice: '1.50', adBluePrice: '0.75', adBlueRatio: '0.04', maintenancePerKm: '0.10', tyresPerKm: '0.02',
+    driverPerHour: '12', commission: '0.05', targetMargin: '0.15', annualKm: '100000' });
+  await form.locator('summary').click();
+  await form.locator('select[name="fixedCategory0"]').selectOption('OFFICE');
+  await fill(form, { fixedAmount0: '24000' });
+  await capture(page, 'company-profile');
+  let saved = postResponse('/finance/cost-profiles');
+  await form.getByRole('button', { name: 'Kaydet', exact: true }).click();
+  expect((await saved).status()).toBe(201);
+  await main.getByRole('button', { name: 'Araç maliyet profili', exact: true }).click();
+  await form.locator('select[name="vehicleId"]').selectOption(vehicle.id);
+  await fill(form, { name: 'Atlas test araç politikası', effectiveOn: date, source: 'Kurgusal araç kaydı', maintenancePerKm: '0.11' });
+  await capture(page, 'vehicle-profile');
+  saved = postResponse('/finance/cost-profiles');
+  await form.getByRole('button', { name: 'Kaydet', exact: true }).click();
+  expect((await saved).status()).toBe(201);
+
+  await sidebar('Yük kayıtları');
+  await page.getByRole('row').filter({ hasText: freight.cargo }).getByRole('button', { name: 'Finans analizi' }).click();
+  await expect(page).toHaveURL(/financeFreight=/);
+  const calculate = form.getByRole('button', { name: 'Hesapla', exact: true });
+  const result = main.locator('.finance-result');
+  const incomplete = 'Eksik giderler kâr ve teklif tutarını belirsiz bırakıyor.';
+  async function quote(selectVehicle = true) {
+    if (selectVehicle) await form.getByRole('combobox', { name: 'Motorlu araç', exact: true }).selectOption(vehicle.id);
+    await fill(form, { loadedKm: '100', emptyKm: '10', driveHours: '2', waitHours: '1', vehicleDays: '1' });
+  }
+  async function addToll() {
+    await form.getByText('Gider dökümü', { exact: true }).click();
+    await fill(form, { lineAmount1: '20' });
+  }
+  await quote();
+  await capture(page, 'quote-calculator');
+  await calculate.click();
+  await expect(result.getByText(incomplete)).toBeVisible();
+  await capture(page, 'missing-data');
+  await addToll();
+  await calculate.click();
+  await expect(result.getByText(incomplete)).toHaveCount(0);
+  await capture(page, 'cost-breakdown');
+  saved = postResponse('/finance/estimates');
+  await form.getByRole('button', { name: 'Tahmini kaydet', exact: true }).click();
+  expect((await saved).status()).toBe(201);
+  await tab('Senaryo analizi');
+  await quote();
+  await addToll();
+  await fill(form, { optimisticfuelPrice: '1.20', adversefuelPrice: '40' });
+  await form.getByRole('button', { name: 'Üç senaryoyu karşılaştır' }).click();
+  await expect(main.locator('.finance-scenario-results > section')).toHaveCount(3);
+  await expect(main.locator('.finance-scenario-results [data-sign="loss"]')).toHaveCount(1);
+  await capture(page, 'scenario-analysis');
+
+  let trip = await post('/trips', { freightId: freight.id, vehicleId: vehicle.id, driverId: driver.id, trailerId: null,
+    plannedPickup: date + 'T08:00:00Z', plannedDelivery: date + 'T17:00:00Z', requiredEquipment: null, note: null });
+  for (const status of ['LOADING','IN_TRANSIT','DELIVERED','COMPLETED']) {
+    const response = await page.request.patch('/api/v1/trips/' + trip.id + '/status', { headers, data: { status, version: trip.version } });
+    expect(response.status()).toBe(200);
+    trip = await response.json();
+  }
+  await sidebar('Seferler');
+  await page.getByRole('row').filter({ hasText: trip.reference }).getByRole('button', { name: 'Detaylar' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Finans analizi' }).click();
+  await expect(page).toHaveURL(/financeTrip=/);
+  await quote(false);
+  await addToll();
+  await calculate.click();
+  await expect(result.getByText('Toplam gider', { exact: true })).toBeVisible();
+  saved = postResponse('/finance/estimates');
+  await form.getByRole('button', { name: 'Tahmini kaydet', exact: true }).click();
+  const estimateResponse = await saved;
+  expect(estimateResponse.status()).toBe(201);
+  const estimate = await estimateResponse.json();
+  await capture(page, 'trip-profitability');
+
+  await tab('Giderler');
+  const dialog = page.getByRole('dialog');
+  await main.getByRole('button', { name: 'Gerçek gider ekle' }).click();
+  await fill(dialog, { description: 'Kurgusal dizel gideri', date, unitPrice: '42' });
+  await capture(page, 'actual-expense');
+  await dialog.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(main.getByText('Kurgusal dizel gideri', { exact: true }).filter({ visible: true })).toBeVisible();
+  for (const [category, unitPrice] of Object.entries({ ADBLUE:'1', TOLL:'18', MAINT:'12', TYRE:'3', DRIVER:'35', OFFICE:'25', BROKER:'2' })) {
+    await post('/finance/trips/' + trip.id + '/costs', { id: randomUUID(), category, currency: 'EUR', quantity: '1',
+      unitPrice, unit: 'sefer', description: 'Kurgusal ' + category, transactionOn: date, source });
+  }
+  await tab('Gelirler');
+  await main.getByRole('button', { name: 'Gelir kaydı ekle' }).click();
+  await fill(dialog, { description: 'Kurgusal gerçekleşen navlun', date, agreed: '950', unitPrice: '40', invoice: 'CPIE-TEST-06-GELIR' });
+  await capture(page, 'revenue-record');
+  saved = postResponse('/finance/trips/' + trip.id + '/revenue');
+  await dialog.getByRole('button', { name: 'Kaydet' }).click();
+  const revenueResponse = await saved;
+  expect(revenueResponse.status()).toBe(201);
+  expect((await revenueResponse.json()).details.collection).toBe('UNPAID');
+  await expect(dialog).toHaveCount(0);
+  await expect(main.getByText('Tahsil edilmedi', { exact: true }).filter({ visible: true })).toBeVisible();
+
+  await tab('Sefer kârlılığı');
+  const reconcileButton = main.getByRole('button', { name: 'Gerçekleşenleri kesinleştir' });
+  const reconcile = main.locator('form').filter({ has: page.getByRole('button', { name: 'Gerçekleşenleri kesinleştir' }) });
+  await reconcile.getByRole('combobox', { name: 'Tahmin', exact: true }).selectOption(estimate.id);
+  await fill(reconcile, { reason: 'Kurgusal test belgeleri ile mutabakat' });
+  await reconcileButton.click();
+  await expect(main.locator('[data-sign="loss"]')).toHaveCount(1);
+  await capture(page, 'estimate-actual');
+  await capture(page, 'loss-making-trip', reconcile.locator('..'));
+  await tab('Genel bakış');
+  await expect(main.getByText('Zararlı sefer', { exact: false })).toBeVisible();
+  await capture(page, 'finance-overview');
+  await capture(page, 'dark-theme');
+  await page.getByRole('button', { name: 'Açık tema', exact: true }).click();
+  await capture(page, 'light-theme');
+  expect((await new AxeBuilder({ page }).include('.finance-workspace').withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);
+  const organization = page.getByRole('combobox', { name: 'Organizasyon', exact: true });
+  await organization.selectOption(other);
+  await expect(main.getByText('Kurgusal gerçekleşen navlun', { exact: true }).filter({ visible: true })).toHaveCount(0);
+  const denied = await page.request.get('/api/v1/finance/estimates/' + estimate.id, { headers: { 'X-Organization-Id': other } });
+  expect(denied.status()).toBe(404);
+  await organization.selectOption(organizationId);
+  await expect(main.getByText('Kurgusal gerçekleşen navlun', { exact: true }).filter({ visible: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
+  await expect(main.getByRole('heading', { name: 'Finance', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('de');
+  await expect(main.getByRole('heading', { name: 'Finanzen', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Sprache', exact: true }).selectOption('tr');
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(main.getByRole('heading', { name: 'Finans', exact: true })).toBeVisible();
+  await capture(page, 'finance-mobile');
+});

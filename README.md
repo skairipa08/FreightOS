@@ -104,3 +104,13 @@ Güncel web tasarımı ve doğrulama sonuçları [Sprint 04.5 raporunda](docs/SP
 `pnpm test:migration` sıfırdan kurulumu ve Sprint 03 → 04 → 05 veri korumasını ayrı yerel test veritabanındaki izole şemalarda doğrular. `pnpm test:e2e:backend` araç ve sürücü oluşturma, sefer planlama, operasyon durumu, şirket değişimi ve mobil klavye akışını doğrular. `SPRINT05_SCREENSHOTS=true` ile tarayıcı testi kurgusal görsel kanıtları kaydeder.
 
 [Sprint 05 raporu](docs/SPRINT_05_REPORT.md) · [İlerleme kaydı](docs/SPRINT_05_PROGRESS.md)
+
+## Sprint 06 · CPIE ve finans
+
+Özel çalışma alanında Finans’ı açın veya bir yükün veya seferin Finans analizi eylemini kullanın. Şirket, araç, sürücü ve tüketim profilleri geçerlilik tarihiyle kaydedilir. Teklif hesaplayıcıda yüklü ve boş mesafeyi, süreyi ve gider girdilerini girin. Kayıtlı politika ve tüketim verisi hesaplanır. Eksik veriler bilinen alt toplamla birlikte görünür.
+
+Tamamlanmış seferler için Gelirler ve Giderler sekmelerinden kayıt girin. Her gelir için şirket içinde benzersiz bir referans kullanın. Sefer kârlılığında bir kayıtlı tahmin seçip gerçekleşen kayıtları mutabakata alın. Kur dönüşümü, işlem tarihine ait izlenebilir kur gerektirir.
+
+`pnpm test:migration` finans yükseltmesini ve boş şemada kurulumu doğrular. `pnpm test:e2e:backend` özel finans ve sefer akışlarını çalıştırır. `SPRINT06_SCREENSHOTS=true` ile finans testinin kurgusal ekran görüntüleri alınır.
+
+[Sprint 06 raporu](docs/SPRINT_06_REPORT.md) · [İlerleme kaydı](docs/SPRINT_06_PROGRESS.md)

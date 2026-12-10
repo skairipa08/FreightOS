@@ -40,3 +40,12 @@ Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kı
 | 50 · Operasyon durumları | Kısmi. Yetkili şirket kullanıcısı manuel durum geçişi yapabilir. Sürücü uygulaması ve telemetri planlanıyor. |
 | 96 · Sürücü bilgileri | Kısmi. Ehliyet sınıfı ve geçerlilik günü saklanır. Belge dosyaları ve deneyim doğrulaması planlanıyor. |
 | 35–37, 39–41, 45 | Belgeler, bakım/servis takvimi, hatırlatmalar, tüketim, finans, performans raporları ve arıza geçmişi planlanıyor. |
+
+## Sprint 06 · Finans envanteri
+
+| Envanter | Sprint 06 kapsamı |
+|---|---|
+| 68, 69, 78 | Özel sefer için gelir/gider defteri, mutabakat ve tahmin–gerçekleşen karşılaştırması. |
+| 70 | Tahminde maliyet/km. Mutabakatlı, fiilî mesafesi kullanılabilir seferlerde para birimine göre ağırlıklı maliyet/km özeti. |
+| 71–73 | Ayrı yakıt, sürücü ve geçiş maliyetleri. Tüketim profili ve izlenebilir manuel fiyatlar. Telemetri ve otomatik toll planlanıyor. |
+| 74–77, 79–81 | Fatura referansı, tahsilat durumu, risk senaryosu ve kârlılık temeli kısmi. Fatura sistemi, ödeme, gecikme uyarısı, nakit akışı, dönemsel araç/filo analizi ve OCR planlanıyor. |

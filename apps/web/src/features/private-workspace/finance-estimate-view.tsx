@@ -9,6 +9,7 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
   const value = (amount: string | null) => money(amount, result.currency);
   const known = result.lines.filter(line => line.amount !== null && Number(line.amount) > 0);
   const largest = known.reduce((max, line) => Math.max(max, Number(line.amount)), 0);
+  const explanations = result.explanations.filter(signal => signal !== 'INCOMPLETE');
   return <div className="finance-result">
     <div className="finance-metrics">
       <div><span>{label('profit')}</span><strong data-sign={result.profit === null ? 'unknown' : result.profit.startsWith('-') ? 'loss' : 'gain'}>{value(result.profit)}</strong></div>
@@ -42,7 +43,7 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
       </section>
       <section className="private-panel">
         <h2>{label('explanations')}</h2>
-        {result.explanations.length ? <ul className="finance-explanations">{result.explanations.map(signal => <li key={signal}>{label(signal)}</li>)}</ul>
+        {explanations.length ? <ul className="finance-explanations">{explanations.map(signal => <li key={signal}>{label(signal)}</li>)}</ul>
           : <p className="private-empty">{label('none')}</p>}
         <dl className="finance-compact">
           <div><dt>{label('price')}</dt><dd>{value(result.revenue)}</dd></div>

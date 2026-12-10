@@ -47,3 +47,12 @@
 - Taslak ve planlanmış sefer kaynakları planlanan aralıkta ayırır. Yükleme, taşıma ve teslim aşamaları fiili atamadır. Tamamlama veya gerekçeli iptal rezervasyonu bırakır. Bir yükün en fazla bir açık seferi olabilir.
 - Owner ve Admin filo ve sürücü ana verisini düzenler. Dispatcher seferi planlar, düzenler ve işletir. Viewer şirketinde yalnızca okuma yapar.
 - Organizasyon takvimi mevcut API ve Intl ile oluşturulur. Yeni takvim bağımlılığı eklenmedi.
+
+## Sprint 06 · CPIE
+
+- Para tutarları Decimal ile hesaplanır. EUR, TRY, USD ve GBP ilk sözleşmededir. Satır tutarları iki haneye yuvarlanır. Oranlar API’de altı ondalık haneyle verilir.
+- Tüketim eğrisinde yük ağırlığı ile toplam araç ağırlığı ayrı temellerdir. Konfigürasyon çekici/treyler ayrımını taşır. P02 seçime bağlı sentetik C profili olarak kullanılır.
+- U sınıfı veya süre dışı kaynak eksik girdi olarak ele alınır. Bilinen sıfır, eksik ve uygulanmayan kalem ayrı durumdur. Eksik gider kesin toplamı ve teklif eşiklerini kapatır.
+- Şirket varsayılanını etkin araç veya sürücü profili, türetilen kategori girdisini açık manuel gider geçersiz kılabilir. Sözleşme kaydedilen kaynakları ve profil sürümlerini snapshot’ta tutar.
+- Gelir, tahsilat ve nakit hareketi ayrı alanlardır. Ekonomik maliyet KPI’larına muhasebe ve nakit hareketi otomatik eklenmez.
+- Kullanıcı bu sprintte yetkilendirilmiş açık GitHub deposuna, gizli bilgi ve dağıtım hakkı denetimi koşuluyla gönderimi onayladı. Önceki sprintteki private görünürlük şartı bu gönderime uygulanmaz.

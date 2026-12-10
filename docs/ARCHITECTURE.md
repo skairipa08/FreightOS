@@ -71,3 +71,13 @@ Tanıtım haritası yerel Natural Earth tabanını kullanır. Uygulama API veya 
 Açık seferlere ilişkin zaman aralığı `[yükleme, teslimat)` şeklindedir. Seri hale getirilebilir işlem çakışan planlamayı ve varlık durumundaki eşzamanlı değişimi engeller. Kısmi benzersiz indeksler aynı yük için ikinci açık seferi ve fiili aşamalarda ikinci araç, treyler veya sürücü atamasını engeller. Durum ve plan düzenlemelerinde istemci sürümü doğrulanır. Fiziksel operasyonun başlaması eski bir planın hâlâ devam ettiği durumla ayrıca karşılaştırılır.
 
 Takvim ISO anlarını organizasyonun IANA saat diliminde gösterir. UI yerel giriş saatini gönderimden önce UTC’ye çevirir. Saat değişimindeki belirsiz veya atlanan yerel zaman girdileri için kullanıcıdan farklı bir saat istenir.
+
+## CPIE ve finans işlemleri
+
+`FinanceModule` üyelik ve izin denetiminden geçen üç hizmeti barındırır. `FinanceProfiles` şirket, araç, sürücü ve tüketim profillerini tür, kaynak, kapsam ve geçerlilik tarihine göre sürümler. `FinanceEstimates` yük veya sefer bağlamını çözerek saf CPIE fonksiyonuna girdi verir. `FinanceLedger` tamamlanmış seferlerin gerçekleşenlerini ve mutabakatını yönetir.
+
+`FinanceProfile` türüne göre doğrulanmış JSON yapılandırması taşır. Tüketim eğrisi noktaları profil sürümüyle birlikte saklanır. `FinancialEstimate` doğrulanmış girdileri, geçerli profil ve kur snapshot’larını, CPIE sürümünü ve sonucu saklar. `FinancialEstimateLine` gider tutarını PostgreSQL numeric ile ayrı kaydeder. Temel, iyimser ve olumsuz senaryolar ayrı tahmin olarak saklanabilir.
+
+`FinanceEntry` gelir ve gideri türle ayırır. Düzeltme, özgün satırı koruyan gerekçeli ters kayıttır. `FinanceReconciliation` seçilen tahmini, geçerli kayıt kümesinin özetini, kur verisini ve aktörü saklar. Sonraki gider veya ters kayıt yeniden mutabakat gerektirir. Birleşik kayıt, audit olayları ve tahmin satırları Serializable işlemle kaydedilir. API UUID ve finans referansı tekrarlarını denetler.
+
+Tutarlar kapalı aritmetik katmanında Prisma Decimal ile hesaplanır ve API’de ondalık metin olarak taşınır. Geçerli kur bulunursa her satır karşılaştırma para birimine dönüştürülür. Şirket özetinde para birimleri ayrı bırakılır. Fiilî süre veya kilometre fiziksel denetimi geçmezse araç kilometresi metriğinden çıkarılır. Finans sorgularının istemci anahtarı kullanıcı ve organizasyonla ayrılır.
