@@ -69,9 +69,13 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   const save = await http.get(market + '/listings?view=saved').set(b.headers).expect(200);
   assert.ok(save.body.items.some((row: { id: string }) => row.id === id));
 
+  const quoteVehicle = await http.post(api + '/vehicles').set(b.headers).send({
+    plate: 'QUOTE ' + randomUUID().slice(0, 8), plateCountry: 'TR', make: 'Kurgusal', model: 'Rijit', modelYear: null,
+    type: 'RIGID', equipment: null, payloadKg: 20000, volumeM3: null, pallets: null, odometerKm: null, status: 'AVAILABLE',
+  }).expect(201);
   const quoteId = randomUUID();
   const quote = await http.post(market + '/listings/' + id + '/estimates').set(b.headers).send({
-    id: quoteId, listingVersion: 1, currency: 'EUR', date: day(0), loadedKm: '2200', emptyKm: '50',
+    id: quoteId, listingVersion: 1, vehicleId: quoteVehicle.body.id, currency: 'EUR', date: day(0), loadedKm: '2200', emptyKm: '50',
     driveHours: '30', waitHours: '2', vehicleDays: '3', fuelPrice: '1.45', targetMargin: '0.15',
   }).expect(201);
   assert.equal(quote.body.result.revenue, '1200.00');
@@ -82,7 +86,7 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   await http.get(market + '/estimates/' + quoteId).set(c.headers).expect(404);
 
   const body = { requestKey: randomUUID(), listingVersion: 1, terms: bidTerms, estimateId: quoteId };
-  const submit = (headers: typeof b.headers, input = body) => http.post(market + '/listings/' + id + '/bids').set(headers).send(input);
+  const submit = (headers: typeof b.headers, input: { requestKey: string; listingVersion: number; terms: typeof bidTerms; estimateId?: string } = body) => http.post(market + '/listings/' + id + '/bids').set(headers).send(input);
   const bBid = (await submit(b.headers).expect(201)).body;
   await submit(b.headers).expect(201);
   await submit(b.headers, { ...body, requestKey: randomUUID() }).expect(409);

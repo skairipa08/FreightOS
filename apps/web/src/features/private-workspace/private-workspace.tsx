@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
-import { freightQuerySchema, type Freight, type FreightInput, type FreightQuery, type Identity, type Organization } from '@freightos/contracts';
+import { freightQuerySchema, idSchema, marketProfile, type Freight, type FreightInput, type FreightQuery, type Identity, type Organization } from '@freightos/contracts';
 import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -15,7 +15,7 @@ import { AccessShell } from '@/features/accounts/access-shell';
 import { PasswordField } from '@/features/accounts/account-page';
 import { OrganizationSettings, SecuritySettings, TeamManagement } from '@/features/accounts/management';
 import { RegionalField } from '@/features/accounts/regional-field';
-import { ApiError, privateApi } from './api-client';
+import { ApiError, privateApi, request } from './api-client';
 import { OperationsOverview } from './overview';
 import { Planning } from './planning';
 import { Trips } from './trips';
@@ -24,8 +24,11 @@ import { Fleet } from './fleet';
 import { FreightEditor } from './freight-editor';
 import { CompanySwitcher, PrivateShell, type WorkspaceView } from './workspace-presentation';
 import dynamic from 'next/dynamic';
+import { isMarketView, marketViews } from './marketplace-copy';
 import { PrivateFreightTable } from './private-freight-table';
 
+const MarketplaceWorkspace = dynamic(() => import('./marketplace-workspace'), { loading: LoadingSkeleton });
+const MarketplaceMetrics = dynamic(() => import('./marketplace-workspace').then(module => module.MarketplaceMetrics), { loading: LoadingSkeleton });
 const FinanceWorkspace = dynamic(() => import('./finance-workspace'), { loading: LoadingSkeleton });
 
 const unauthorized = (error: Error | null) => error instanceof ApiError && error.status === 401;
@@ -118,16 +121,20 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const params = useSearchParams();
   const selected = params.get('organization');
   const requested = params.get('view');
-  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'finance', 'company', 'team', 'security'];
+  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'finance', 'company', 'team', 'security', ...marketViews];
   const view = views.find(item => item === requested) ?? 'overview';
   const [page, setPage] = useState(1);
+  const [booking, setBooking] = useState<{ organizationId: string; freightId: string; pickupAt: string; deliveryAt: string; title: string }>();
 
-  function navigate(field: 'organization' | 'view', value: string) {
+  function navigate(field: 'organization' | 'view', value: string, record?: Record<string, string>) {
     const next = new URLSearchParams(window.location.search);
     next.delete('financeFreight');
     next.delete('financeTrip');
+    next.delete('marketFreight');
+    setBooking(undefined);
     if (field === 'view' && value === 'overview') next.delete(field);
     else next.set(field, value);
+    for (const [key, item] of Object.entries(record ?? {})) next.set(key, item);
     const query = next.toString();
     window.history.pushState(null, '', window.location.pathname + (query ? '?' + query : ''));
   }
@@ -138,14 +145,23 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
     queryFn: ({ signal }) => privateApi.organizations(page, signal),
   });
   const active = organizations.data?.items.find(item => item.id === selected) ?? organizations.data?.items[0];
+  const access = useQuery({
+    queryKey: ['private', user.id, 'marketplace', active?.id, 'access'],
+    enabled: !!active,
+    queryFn: ({ signal }) => request('/marketplace/access', marketProfile, { organizationId: active?.id, signal }),
+  });
+  const pilot = access.data?.enabled ? access.data : undefined;
+  const allowedMarkets = pilot ? marketViews.filter(item => item !== 'marketListings' || pilot.shipper) : [];
+  const marketView = allowedMarkets.find(item => item === view);
   const owner = active?.role === 'OWNER';
   const team = owner || active?.role === 'ADMIN';
-  const currentView = (view === 'company' && !owner) || (view === 'team' && !team) || (view === 'finance' && active?.role === 'VIEWER') ? 'overview' : view;
+  const marketFreight = idSchema.safeParse(params.get('marketFreight')).data;
+  const currentView = (isMarketView(view) && !marketView) || (view === 'company' && !owner) || (view === 'team' && !team) || (view === 'finance' && active?.role === 'VIEWER') ? 'overview' : view;
   const selector = active && organizations.data &&
     <CompanySwitcher active={active} companies={organizations.data.items} select={id => navigate('organization', id)} />;
 
   return <PrivateShell user={user} signOut={signOut} signingOut={signingOut} error={signOutError}
-    active={active} switcher={selector} view={currentView} changeView={setView}>
+    active={active} markets={allowedMarkets} switcher={selector} view={currentView} changeView={setView}>
     {currentView === 'security' ? <SecuritySettings userId={user.id} /> : <>
       {organizations.isPending && <LoadingSkeleton />}
       {organizations.error && <ErrorState error={organizations.error} retry={unauthorized(organizations.error) ? expire : () => void organizations.refetch()} />}
@@ -163,12 +179,24 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
           {currentView === 'team' && team && <TeamManagement userId={user.id} organization={active} />}
           {currentView === 'fleet' && <Fleet organization={active} userId={user.id} expire={expire} />}
           {currentView === 'drivers' && <Drivers organization={active} userId={user.id} expire={expire} />}
-          {currentView === 'trips' && <Trips organization={active} userId={user.id} expire={expire} />}
-          {currentView === 'freight' && <Listings organization={active} userId={user.id} expire={expire} />}
+          {currentView === 'trips' && <Trips organization={active} userId={user.id} expire={expire}
+            booking={pilot && booking?.organizationId === active.id ? booking : undefined}
+            clearBooking={() => setView('trips')} />}
+          {currentView === 'freight' && <Listings organization={active} userId={user.id} expire={expire}
+            publish={pilot?.shipper && active.role !== 'VIEWER' ? item => navigate('view', 'marketListings', { marketFreight: item.id }) : undefined} />}
           {currentView === 'finance' && <FinanceWorkspace organization={active} userId={user.id} expire={expire} />}
           {currentView === 'planning' && <Planning organization={active} userId={user.id} expire={expire} />}
-          {currentView === 'overview' && <OperationsOverview context={{ organization: active, userId: user.id, expire }}
-            openFreight={() => setView('freight')} openPlanning={() => setView('planning')} />}
+          {marketView && pilot && <MarketplaceWorkspace key={marketView} view={marketView}
+            context={{ organization: active, userId: user.id, expire }} canQuote={pilot.carrier && active.role !== 'VIEWER'}
+            freightId={marketFreight} planTrip={record => {
+              navigate('view', 'trips');
+              setBooking({ ...record, organizationId: active.id });
+            }} />}
+          {currentView === 'overview' && <>
+            {pilot && <MarketplaceMetrics context={{ organization: active, userId: user.id, expire }} open={setView} />}
+            <OperationsOverview context={{ organization: active, userId: user.id, expire }}
+              openFreight={() => setView('freight')} openPlanning={() => setView('planning')} />
+          </>}
         </div>
       </>}
     </>}
@@ -184,7 +212,9 @@ function Pagination({ page, limit, total, change }: { page: number; limit: numbe
   </div>;
 }
 
-function Listings({ organization, userId, expire }: { organization: Organization; userId: string; expire: () => void }) {
+function Listings({ organization, userId, expire, publish }: {
+  organization: Organization; userId: string; expire: () => void; publish?: (item: Freight) => void;
+}) {
   const client = useQueryClient();
   const { t } = useAccountLocale();
   const [filters, setFilters] = useState<Filters>(defaultFilters);
@@ -295,7 +325,7 @@ function Listings({ organization, userId, expire }: { organization: Organization
     {listings.isPending && <LoadingSkeleton />}
     {listings.error && <ErrorState error={listings.error} retry={unauthorized(listings.error) ? expire : () => void listings.refetch()} />}
     {listings.data && <>
-      {listings.data.items.length ? <PrivateFreightTable items={listings.data.items} busy={busy} finance={organization.role !== 'VIEWER'}
+      {listings.data.items.length ? <PrivateFreightTable items={listings.data.items} busy={busy} finance={organization.role !== 'VIEWER'} publish={publish}
         edit={canEdit ? openEditor : undefined} archive={canArchive ? item => { archive.reset(); setArchiveItem(item); } : undefined} /> :
         <EmptyState text={t.noLoads} />}
       {listings.data.total > listings.data.limit && <Pagination page={filters.page} limit={listings.data.limit} total={listings.data.total}

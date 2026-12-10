@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { calculationInput, calculationResult, catalogItem, catalogMission, catalogPage, costCategory, estimateView, financeCurrency, profileView, scenariosView,
-  type CalculationInput, type CalculationResult, type CostInput, type Driver, type Freight, type TripItem, type Vehicle } from '@freightos/contracts';
+import { calculationInput, calculationResult, catalogItem, catalogMission, catalogPage, costCategory, estimateView, financeCurrency,
+  marketQuote, marketQuoteInput, profileView, scenariosView, type CalculationInput, type CalculationResult, type CostInput,
+  type Driver, type Freight, type MarketQuoteInput, type MarketTerms, type TripItem, type Vehicle } from '@freightos/contracts';
 import type { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
@@ -21,9 +22,10 @@ const coreLines = ['ADBLUE', 'TOLL', 'MAINT', 'TYRE', 'DRIVER', 'OFFICE', 'INSUR
   'ALLOWANCE', 'CUSTOMS', 'BRIDGE_TUNNEL', 'FERRY_RAIL', 'REEFER_PTO'] as const;
 const percent = (field: string) => field === 'commission' || field === 'targetMargin';
 
-export function FinanceCalculator({ organizationId, queryKey, trip, freight, vehicles, drivers, profiles, compare }: {
+export function FinanceCalculator({ organizationId, queryKey, trip, freight, vehicles, drivers, profiles, compare, market }: {
   organizationId: string; queryKey: unknown[]; trip?: TripItem; freight?: Freight; vehicles: Vehicle[]; drivers: DriverOption[];
   profiles: Profile[]; compare: boolean;
+  market?: { id: string; version: number; terms: Pick<MarketTerms, 'price' | 'currency' | 'pickup'>; estimated: (id: string) => void };
 }) {
   const { t, label, money, locale } = useFinanceCopy();
   const client = useQueryClient();
@@ -46,13 +48,16 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
     onSuccess: row => { setNotice(row.title); setSelected(row); void client.invalidateQueries({ queryKey }); } });
   const comparison = useMutation({ mutationFn: (scenarios: CalculationInput[]) => request('/finance/scenarios/compare', scenariosView,
     { organizationId, method: 'POST', body: { scenarios } }) });
-  const busy = compute.isPending || save.isPending || comparison.isPending;
+  const quote = useMutation({ mutationFn: ({ listingId, body }: { listingId: string; body: MarketQuoteInput }) =>
+    request('/marketplace/listings/' + listingId + '/estimates', marketQuote, { organizationId, method: 'POST', body }),
+    onSuccess: row => market?.estimated(row.id) });
+  const busy = compute.isPending || save.isPending || comparison.isPending || quote.isPending;
   const vehicle = vehicles.find(row => row.id === vehicleId);
   const catalog = useQuery({ queryKey: [...queryKey, 'catalog-curves'], enabled: !!(vehicleId || trip),
     queryFn: ({ signal }) => request('/catalog?kind=CURVE&limit=100', catalogPage, { signal, organizationId }) });
   const defaultCurrency = financeCurrency.safeParse(freight?.currency);
-  const currency = defaultCurrency.success ? defaultCurrency.data : 'EUR';
-  const output = selected?.result ?? preview?.result;
+  const currency = market?.terms.currency ?? (defaultCurrency.success ? defaultCurrency.data : 'EUR');
+  const output = market ? quote.data?.result : selected?.result ?? preview?.result;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,8 +77,8 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       if (state === 'NOT_APPLICABLE' || state === 'MISSING') return [{ category, status: state, reason: raw('lineReason' + id) }];
       return [{ category, status: 'ESTIMATED', quantity: '1', unit: 'trip', unitPrice: amount, currency: unit, source: manualSource }];
     });
-    const formInput = calculationInput.safeParse({
-      id: crypto.randomUUID(), title: raw('title'), date: day, currency: unit, freightId: freight?.id, tripId: trip?.id,
+    const input = {
+      id: crypto.randomUUID(), title: raw('title'), date: day, currency: unit,
       vehicleId: vehicleId || undefined, driverId: driverId || undefined, trailerId: trailerId || undefined,
       ...Object.fromEntries(['companyProfileId', 'vehicleProfileId', 'trailerProfileId', 'driverProfileId', 'curveProfileId'].map(key => [key, raw(key) || undefined])),
       ...Object.fromEntries(['catalogCurveId', 'mission', 'emptyCurveProfileId', 'emptyConfiguration'].map(key => [key, raw(key) || undefined])),
@@ -83,7 +88,14 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       tollIncludesCrossings: form.has('tollIncludesCrossings'), lines: costLines,
       exchange: rate ? [{ from, to: unit, rate, date: day, kind: 'MANUAL',
         source: { ...manualSource, label: raw('exchangeReason') } }] : [],
-    });
+    };
+    if (market) {
+      const validated = marketQuoteInput.safeParse({ ...input, listingVersion: market.version });
+      setInvalid(!validated.success);
+      if (validated.success) quote.mutate({ listingId: market.id, body: validated.data });
+      return;
+    }
+    const formInput = calculationInput.safeParse({ ...input, freightId: freight?.id, tripId: trip?.id });
     setInvalid(!formInput.success);
     setNotice('');
     if (!formInput.success) return;
@@ -111,7 +123,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
     comparison.mutate([{ ...baseline, title: label('base') }, ...validated]);
   }
 
-  if (!trip && !freight) return <p className="private-empty">{label('none')}</p>;
+  if (!trip && !freight && !market) return <p className="private-empty">{label('none')}</p>;
   const pick = (name: string, caption: string, kind: Profile['kind'], resourceId?: string) => <FinanceSelect name={name} label={caption}>
     <option value="">{label('automatic')}</option>{profiles.filter(row => row.kind === kind &&
       (kind === 'COMPANY' || (kind === 'CONSUMPTION' && (!row.vehicleId || row.vehicleId === resourceId))
@@ -124,7 +136,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       <h2>{label(compare ? 'scenarios' : 'quote')}</h2>
       <div className="finance-fields">
         <FormField label={label('title')}><input name="title" required maxLength={120} defaultValue={label('base')} /></FormField>
-        <FormField label={label('date')}><input name="date" type="date" required defaultValue={trip?.plannedPickup.slice(0,10) ?? freight?.pickupDate ?? today()} /></FormField>
+        <FormField label={label('date')}><input name="date" type="date" required defaultValue={trip?.plannedPickup.slice(0,10) ?? freight?.pickupDate ?? market?.terms.pickup.start.slice(0,10) ?? today()} /></FormField>
         <FinanceSelect name="currency" label={label('currency')} defaultValue={currency}>
           {financeCurrency.options.map(value => <option key={value}>{value}</option>)}</FinanceSelect>
         {trip ? <p className="finance-meta">{trip.vehiclePlate} · {trip.driverName}</p> : <>
@@ -153,6 +165,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
           defaultValue={field === 'loadedKm' ? freight?.distanceKm?.toString() : undefined} />)}
         <DecimalField name="price" caption={label('price')} />
         {freight && <p className="finance-meta">{label('inheritedRevenue')} <strong>{money(freight.rateAmount, freight.currency)}</strong></p>}
+        {market?.terms.price && <p className="finance-meta">{label('inheritedRevenue')} <strong>{money(market.terms.price, currency)}</strong></p>}
         <FinanceSelect name="scope" label={label('costScope')}><option value="FULL">{label('fullCost')}</option>
           <option value="VARIABLE">{label('variableCost')}</option></FinanceSelect>
       </div>
@@ -200,7 +213,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
         <fieldset key={title} className="finance-fields"><legend>{label(title)}</legend>{scenarioFields.map(field =>
           <DecimalField key={field} name={title + field} caption={label(field) + (percent(field) ? ' (%)' : '')} />)}</fieldset>)}</div>}
       {invalid && <p role="alert">{label('invalid')}</p>}
-      <FinanceError error={compute.error ?? save.error ?? comparison.error} />
+      <FinanceError error={compute.error ?? save.error ?? comparison.error ?? quote.error} />
       {notice && <p role="status">{notice} · {t.save}</p>}
       <div className="private-actions">
         <PrimarySubmit busy={busy} text={label(compare ? 'compare' : 'calculate')} />
@@ -215,7 +228,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
         if (input) save.mutate(input);
       }}>{label('saveEstimate')}</Button>}
     </section>)}</div>}
-    {!compare && <section className="private-panel">
+    {!market && !compare && <section className="private-panel">
       <h2>{label('history')}</h2>
       <OperationResult pending={history.isPending} error={history.error} empty={history.data?.length === 0} retry={() => void history.refetch()} />
       {history.data && <ul className="finance-history">{history.data.map(row => <li key={row.id}>

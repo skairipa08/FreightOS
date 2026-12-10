@@ -12,20 +12,22 @@ import { formText, operationKey, OperationPager, OperationResult, type Operation
 type Option = { id: string; text: string; type?: string };
 type PickerKind = 'freightChoice' | 'vehicle' | 'TRAILER' | 'driver';
 type Window = { from: string; to: string; excludeTripId?: string };
+export type BookingTrip = { freightId: string; pickupAt: string; deliveryAt: string; title: string };
 
-export function TripEditor({ context, timeZone, trip, close, saved, setBusy }: {
-  context: OperationContext; timeZone: string; trip?: Trip;
+export function TripEditor({ context, timeZone, trip, close, saved, setBusy, booking }: {
+  context: OperationContext; timeZone: string; trip?: Trip; booking?: BookingTrip;
   close: () => void; saved: (trip: Trip) => void; setBusy: (value: boolean) => void;
 }) {
   const { t, label, locale, errorText } = useOperationsCopy();
   const [step, setStep] = useState(1);
-  const [load, setLoad] = useState<Option | null>(trip ? { id: trip.freightId, text: trip.snapshot.cargo } : null);
+  const [load, setLoad] = useState<Option | null>(trip ? { id: trip.freightId, text: trip.snapshot.cargo }
+    : booking ? { id: booking.freightId, text: booking.title } : null);
   const [vehicle, setVehicle] = useState<Option | null>(trip ? { id: trip.vehicleId, text: trip.vehiclePlate, type: trip.trailerId ? 'TRACTOR' : undefined } : null);
   const [trailer, setTrailer] = useState<Option | null>(trip?.trailerId ? { id: trip.trailerId, text: trip.trailerPlate ?? '' } : null);
   const [driver, setDriver] = useState<Option | null>(trip ? { id: trip.driverId, text: trip.driverName } : null);
   const [timing, setTiming] = useState({
-    pickup: trip ? organizationLocalTime(trip.plannedPickup, timeZone) : '',
-    delivery: trip ? organizationLocalTime(trip.plannedDelivery, timeZone) : '',
+    pickup: trip || booking ? organizationLocalTime(trip?.plannedPickup ?? booking!.pickupAt, timeZone) : '',
+    delivery: trip || booking ? organizationLocalTime(trip?.plannedDelivery ?? booking!.deliveryAt, timeZone) : '',
   });
   const [setup, setSetup] = useState<{ requiredEquipment: string | null; note: string | null; status: 'PLANNED' | 'DRAFT' }>({
     requiredEquipment: trip?.requiredEquipment ?? null, note: trip?.note ?? null, status: trip?.status === 'DRAFT' ? 'DRAFT' : 'PLANNED',
@@ -59,8 +61,8 @@ export function TripEditor({ context, timeZone, trip, close, saved, setBusy }: {
     onSettled: () => setBusy(false),
   });
 
-  const pickup = organizationInstant(timing.pickup, timeZone);
-  const delivery = organizationInstant(timing.delivery, timeZone);
+  const pickup = booking?.pickupAt ?? organizationInstant(timing.pickup, timeZone);
+  const delivery = booking?.deliveryAt ?? organizationInstant(timing.delivery, timeZone);
   const window = pickup && delivery ? { from: pickup, to: delivery, excludeTripId: trip?.id } : undefined;
   const busy = check.isPending || save.isPending;
 
@@ -97,12 +99,12 @@ export function TripEditor({ context, timeZone, trip, close, saved, setBusy }: {
     {timeError && step === 1 && <p role="alert">{label('timeInvalid')}</p>}
     {step === 2 && check.error && <p role="alert">{errorText(check.error)}</p>}
     {step === 1 && <form className="private-panel private-form" onSubmit={advance}>
-      <AssignmentPicker context={context} kind="freightChoice" selected={load} select={setLoad} />
+      {booking ? <strong>{booking.title}</strong> : <AssignmentPicker context={context} kind="freightChoice" selected={load} select={setLoad} />}
       <p className="operations-timezone">{timeZone}</p>
       <div className="operations-form-grid">
-        <FormField label={label('plannedPickup')}><input required type="datetime-local" name="pickup" value={timing.pickup}
+        <FormField label={label('plannedPickup')}><input required readOnly={!!booking} type="datetime-local" name="pickup" value={timing.pickup}
           onChange={event => setTiming(value => ({ ...value, pickup: event.target.value }))} /></FormField>
-        <FormField label={label('plannedDelivery')}><input required type="datetime-local" name="delivery" value={timing.delivery}
+        <FormField label={label('plannedDelivery')}><input required readOnly={!!booking} type="datetime-local" name="delivery" value={timing.delivery}
           onChange={event => setTiming(value => ({ ...value, delivery: event.target.value }))} /></FormField>
       </div>
       <div className="private-actions"><Button className="secondary" onClick={close}>{t.cancel}</Button><Button type="submit">{t.continue}</Button></div>

@@ -15,12 +15,12 @@ import { openFinance } from './finance-ui';
 import { useOperationsCopy } from './operations-copy';
 import { formatOperationTime } from './operations-time';
 import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, type OperationContext } from './operations-ui';
-import { TripEditor, TripWarnings } from './trip-editor';
+import { TripEditor, TripWarnings, type BookingTrip } from './trip-editor';
 
 const defaults = tripQuerySchema.parse({});
 const lane = (trip: TripItem) => trip.snapshot.originCity + ' → ' + trip.snapshot.destinationCity;
 
-export function Trips(context: OperationContext) {
+export function Trips({ booking, clearBooking, ...context }: OperationContext & { booking?: BookingTrip; clearBooking?: () => void }) {
   const { organization, userId, expire } = context;
   const { t, label } = useOperationsCopy();
   const [filters, setFilters] = useState<TripQuery>(defaults);
@@ -56,8 +56,10 @@ export function Trips(context: OperationContext) {
       {list.data.items.length > 0 && <TripTable items={list.data.items} timeZone={timeZone} open={id => { setNotice(false); setDialog(id); }} />}
       <OperationPager {...list.data} change={page => setFilters(value => ({ ...value, page }))} />
     </>}
-    {dialog && timeZone && <TripDialog key={dialog} context={context} id={dialog === 'new' ? undefined : dialog} timeZone={timeZone}
-      close={() => setDialog(null)} saved={created => { setNotice(true); setDialog(created.id); }} />}
+    {(dialog || booking) && timeZone && <TripDialog key={dialog ?? booking?.freightId} context={context}
+      id={dialog && dialog !== 'new' ? dialog : undefined} booking={booking} timeZone={timeZone}
+      close={() => { setDialog(null); if (booking) clearBooking?.(); }}
+      saved={created => { if (booking) clearBooking?.(); setNotice(true); setDialog(created.id); }} />}
   </section>;
 }
 
@@ -78,8 +80,8 @@ export function TripBadge({ trip }: { trip: TripItem }) {
   return <StatusBadge muted={trip.status === 'DRAFT' || trip.status === 'CANCELLED'}>{label(trip.status)}</StatusBadge>;
 }
 
-export function TripDialog({ context, id, timeZone, close, saved }: {
-  context: OperationContext; id?: string; timeZone: string; close: () => void; saved: (trip: Trip) => void;
+export function TripDialog({ context, id, timeZone, close, saved, booking }: {
+  context: OperationContext; id?: string; timeZone: string; close: () => void; saved: (trip: Trip) => void; booking?: BookingTrip;
 }) {
   const { t, label } = useOperationsCopy();
   const [mode, setMode] = useState<'detail' | 'editor'>(id ? 'detail' : 'editor');
@@ -94,7 +96,7 @@ export function TripDialog({ context, id, timeZone, close, saved }: {
     className="private-workspace private-dialog" closeLabel={t.close}>
     {id && <OperationResult pending={detail.isPending} error={detail.error}
       retry={() => detail.error instanceof ApiError && detail.error.status === 401 ? context.expire() : void detail.refetch()} />}
-    {mode === 'editor' && (!id || trip) && <TripEditor context={context} timeZone={timeZone} trip={trip} setBusy={setBusy}
+    {mode === 'editor' && (!id || trip) && <TripEditor context={context} timeZone={timeZone} trip={trip} booking={booking} setBusy={setBusy}
       close={id ? () => setMode('detail') : close} saved={row => { setMode('detail'); saved(row); }} />}
     {mode === 'detail' && trip && <TripDetail trip={trip} timeZone={timeZone} context={context} setBusy={setBusy}
       saved={saved} edit={canDispatch && (trip.status === 'DRAFT' || trip.status === 'PLANNED') ? () => setMode('editor') : undefined} />}

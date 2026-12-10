@@ -57,7 +57,7 @@ export class MarketplaceBids {
   async list(request: ApiRequest, listingId?: string, page = 1, limit = 20) {
     return this.store.db.$transaction(async tx => {
       const { organizationId } = await marketActor(tx, request);
-      const where = listingId ? { listingId, OR: [{ carrierId: organizationId }, { listing: { organizationId } }] } : { carrierId: organizationId };
+      const where = { listingId, OR: [{ carrierId: organizationId }, { listing: { organizationId } }] };
       const rows = await tx.freightBid.findMany({ where, include, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit, take: limit });
       return rows.map(row => show(row, organizationId));
