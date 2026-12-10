@@ -35,3 +35,7 @@ Sefer paneli yük ve zamanı, araç ve sürücü seçimini ve kontrol sonucunu �
 ## Finans yüzeyi
 
 Finans, mevcut operasyon kabuğunda genel bakış, sefer kârlılığı, gelirler, giderler, profiller ve senaryo sekmelerini kullanır. Hesap sonucu önce teklif eşiklerini, ardından maliyet dökümünü ve kural tabanlı açıklamaları gösterir. Yerel HTML ölçerlerin altında klavyeyle erişilebilen metinsel döküm bulunur. Renk ve metin birlikte kârı, zararı veya eksik veriyi gösterir. Mobilde aynı satırlar kartlara dönüşür. Kayıt panelleri var olan dialog hareketini ve azaltılmış hareket tercihini korur.
+
+## Araç kataloğu
+
+Filo formunda araç sınıfı, marka, aile, kaynak dönemi ve varyant sıralı olarak seçilebilir. Katalog bilgisi kaynak etiketiyle, araç belgesine dayanan bilgiler kendi bölümünde gösterilir. İnceleme paneli aday aileleri, teknik varyantları, gözlemleri ve tüketim eğrilerini ayrı sekmelerde sunar. Yük ağırlığı ve tüketim değeri metin olarak ölçerin yanında okunur. Ortak açık ve koyu panel yüzeyleri portal içinde uygulanır.

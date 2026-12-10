@@ -25,3 +25,7 @@ Firma aracı katalog revizyonuna isteğe bağlı bağlanabilir. Ruhsatla doğrul
 ## E · Filo ve katalog arayüzü
 
 Filo formu marka, model ailesi, kaynak dönemi ve motor/varyant seçimini, otomatik dolumu ve kullanıcı doğrulamasını tamamlıyor. Teknik katalog, aday aileler, gözlemler, eğri karşılaştırması ve kalite paneli erişilebilir dialog içinde açılır. Mobilde katalog bağlantısı ve CPIE P02 seçimi, masaüstünde iki tema ve TR/EN/DE akışı Playwright ile doğrulandı. ICCT ve Trucker kaynak incelemesi sonrası başlangıçta yedi B gözlemi bulunur.
+
+## F · Kabul ve sürüm doğrulaması
+
+Yerelde 60 test geçti. Temiz kurulum ve Sprint 06 yükseltmesi doğrulandı. Dokuz kurgusal ekran görüntüsü ve PostgreSQL katalog sayımları raporlandı. Paket taraması ve commit aralığı denetimi tamamlandı. [Sprint 06.5 raporu](SPRINT_06_5_REPORT.md)

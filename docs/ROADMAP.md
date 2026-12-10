@@ -22,4 +22,4 @@
 | 11 | Firmalarla pilot. Fatura, yakıt, telemetri ve operasyon kayıtlarıyla tahmin hatasının ölçümü. |
 | 12 | Yeterli saha verisinden sonra öğrenme, araç kalibrasyonu ve risk ayarlı optimizasyon. |
 
-Doğruluk hedefleri pilot kabul ölçütü olarak belirlenecek. Eksik CPIE raporu sağlandığında sayısal pilot hedefleri kaynakla karşılaştırılarak eklenecek.
+06.5 başlangıç kataloğu ve P02 kalem doğrulaması tamamlandı. EEA ham veri eşlemesi ve daha geniş marka/dorse kapsamı veri çalışmasında açık. 07’de fiyat eşiğini pazaryerine taşırken kapsam ve kanıt düzeyi teklifte korunacak. CPIE 0.2’nin pilot hedefleri yakıt ve toplam maliyet ortalama mutlak yüzde hatası için <%10, yeterli araç verisinde özel yakıt tahmini için <%5 ve kaynağın/eksikliğin izlenebilirliği için %100. Pilot ölçümü planlı.

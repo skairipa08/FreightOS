@@ -68,3 +68,6 @@ Yeni bağımlılık, dış hizmet, Scheduler eklentisi veya görsel kaynak eklen
 ## Sprint 06
 
 Finans grafikleri mevcut HTML, CSS ve erişilebilir tablo bileşenleriyle üretildi. ECharts ve Recharts referansları incelendi. Yeni grafik paketi, kaynak kod kopyası, dış hizmet veya veri seti eklenmedi. P02 noktaları, kullanıcının brief’te paylaştığı sentetik referanstır. [ECharts](https://github.com/apache/echarts) · [Recharts](https://github.com/recharts/recharts)
+## Sprint 06.5 katalog verisi
+
+Üretici sayfalarından seçili teknik olgular ve araştırmalardan tekil sayısal gözlemler kaynak bağlantılarıyla kaydedildi. Broşür, kaynak PDF, görsel, EEA ham veri ve kişisel kayıtlar gönderim kapsamı dışında tutuldu. Yeni paket bağımlılığı eklenmedi. [Katalog kaynakları ve lisans koşulları](VEHICLE_CATALOG_SOURCES.md)

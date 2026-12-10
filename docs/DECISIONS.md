@@ -56,3 +56,9 @@
 - Şirket varsayılanını etkin araç veya sürücü profili, türetilen kategori girdisini açık manuel gider geçersiz kılabilir. Sözleşme kaydedilen kaynakları ve profil sürümlerini snapshot’ta tutar.
 - Gelir, tahsilat ve nakit hareketi ayrı alanlardır. Ekonomik maliyet KPI’larına muhasebe ve nakit hareketi otomatik eklenmez.
 - Kullanıcı bu sprintte yetkilendirilmiş açık GitHub deposuna, gizli bilgi ve dağıtım hakkı denetimi koşuluyla gönderimi onayladı. Önceki sprintteki private görünürlük şartı bu gönderime uygulanmaz.
+
+## Sprint 06.5 · Katalog ve maliyet kapsamı
+
+- Katalog kaynak ve kayıt revizyonları değişmez. Şirketler katalog verisini okuyabilir ve izinli kullanıcılar kendi araçlarına bağlayabilir. Küresel aktarım komut satırında yürütülür.
+- Üretici teknik verileri ile ruhsatla doğrulanan değerler ayrı saklanır. C eğrisi açık seçim ve araç/çevrim uyumu gerektirir. U gözlemleri karantinada, B gözlemleri kendi ölçüm koşullarıyla görüntülenir.
+- Tam maliyet, uygulanabilir gider matrisiyle tamamlanır. Değişken maliyet görünümü bilinen tutarları taşır. Şirket toplam kilometresi ile varlığa özel kilometre/gün paydaları ayrı uygulanır.

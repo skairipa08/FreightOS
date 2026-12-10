@@ -114,3 +114,9 @@ Tamamlanmış seferler için Gelirler ve Giderler sekmelerinden kayıt girin. He
 `pnpm test:migration` finans yükseltmesini ve boş şemada kurulumu doğrular. `pnpm test:e2e:backend` özel finans ve sefer akışlarını çalıştırır. `SPRINT06_SCREENSHOTS=true` ile finans testinin kurgusal ekran görüntüleri alınır.
 
 [Sprint 06 raporu](docs/SPRINT_06_REPORT.md) · [İlerleme kaydı](docs/SPRINT_06_PROGRESS.md)
+
+## Sprint 06.5 · Araç kataloğu
+
+Migrasyon ve derlemeden sonra `pnpm catalog:seed` kaynaklı başlangıç kataloğunu oluşturur. `pnpm catalog:report` gerçek PostgreSQL sayımlarını verir. Filo formunda katalog varyantı isteğe bağlıdır. CPIE seçilen profili, uyum ve maliyet kapsamını gösterir.
+
+[Sprint 06.5 raporu](docs/SPRINT_06_5_REPORT.md) · [Kaynak ve aktarım rehberi](docs/VEHICLE_CATALOG_SOURCES.md)

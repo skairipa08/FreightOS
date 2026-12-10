@@ -81,3 +81,9 @@ Takvim ISO anlarını organizasyonun IANA saat diliminde gösterir. UI yerel gir
 `FinanceEntry` gelir ve gideri türle ayırır. Düzeltme, özgün satırı koruyan gerekçeli ters kayıttır. `FinanceReconciliation` seçilen tahmini, geçerli kayıt kümesinin özetini, kur verisini ve aktörü saklar. Sonraki gider veya ters kayıt yeniden mutabakat gerektirir. Birleşik kayıt, audit olayları ve tahmin satırları Serializable işlemle kaydedilir. API UUID ve finans referansı tekrarlarını denetler.
 
 Tutarlar kapalı aritmetik katmanında Prisma Decimal ile hesaplanır ve API’de ondalık metin olarak taşınır. Geçerli kur bulunursa her satır karşılaştırma para birimine dönüştürülür. Şirket özetinde para birimleri ayrı bırakılır. Fiilî süre veya kilometre fiziksel denetimi geçmezse araç kilometresi metriğinden çıkarılır. Finans sorgularının istemci anahtarı kullanıcı ve organizasyonla ayrılır.
+
+## Vehicle Intelligence
+
+Ortak PostgreSQL kataloğu kaynak sürümünü, dosya SHA-256’sını, kayıt revizyonunu ve inceleme sonucunu ayrı tutar. Marka, model ailesi ve sınıf sorgulanabilir alanlardır. Varyant teknik bilgisi, eğri noktaları ve gözlem koşulları tür bazında doğrulanır. Kuruluş kuralları katalogdan okuma ve filo kaydı yetkisini ayırır. Küresel yazma, veritabanı işletim komutlarıyla yapılır.
+
+Araç, değişmez bir katalog revizyonuna isteğe bağlı bağlanır. Belgeyle doğrulanan değerler şirket aracında ayrı saklanır. CPIE motor ve dorse konfigürasyonuna, enerjiye ve çalışma koşuluna uygun profili değerlendirir. Tahmin kaydı katalog revizyonu, eğri sürümü, doğrulanmış bilgiler ve girdileri anlık görüntüsünde korur. Tam maliyet kipinde uygulanabilirliği doğrulanmamış giderler kesin teklif eşiklerini engeller.
