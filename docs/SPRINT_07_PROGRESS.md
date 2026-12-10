@@ -5,3 +5,7 @@
 Sprint 06.5 ucu `a75928a`, kabul commit’i `c2c23ea`. Aradaki fark iki rapor dosyası. Beş açık taslak PR zinciri ve PR #5’in iki Quality sonucu doğrulandı. Kararlı `main` (`065dfd6`) tabanın atasıdır. Sprint dalı `sprint/07-marketplace-bidding` açıldı. Yerel Next geliştirme dosyasındaki mevcut değişiklik sprint kapsamı dışındadır.
 
 Ürün ağacı ve envanterde Modül 01/1–12 okundu. İlan, teklif, rezervasyon, mesaj, bildirim, kayıtlı ilan, özel CPIE tahmini ve şablon modeli eklendi. Pilot erişim varsayılan kapalıdır. Rezervasyonun etkin ilan başına benzersizliği PostgreSQL kısmi indeksi ile korunur.
+
+## B · İlan ve listeleme
+
+PostgreSQL üzerinde taslak, açık yayımlama, duraklatma, iptal, revizyon ve kayıtlı ilan API’si eklendi. Ülke/şehir, tarih, yük, ekipman, ağırlık ve tek para biriminde fiyat filtreleri sunucuda çalışır. Ayrıntılı adres ve kişi alanları ilan sahibine ayrıdır. Pilot yetkisi veritabanı işletim komutuyla açılır. API ve sözleşme derlemesi, 11 birim testi ve migrasyon doğrulaması geçti.

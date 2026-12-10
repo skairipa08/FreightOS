@@ -18,6 +18,7 @@
     "test/**/*.ts",
     "seed.ts",
     "cleanup.ts",
-    "catalog-cli.ts"
+    "catalog-cli.ts",
+    "marketplace-pilot.ts"
   ]
 }

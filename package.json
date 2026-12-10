@@ -21,7 +21,8 @@
     "catalog:validate": "node apps/api/dist/catalog-cli.js validate",
     "catalog:import": "node --env-file-if-exists=.env apps/api/dist/catalog-cli.js import",
     "catalog:report": "node --env-file-if-exists=.env apps/api/dist/catalog-cli.js report",
-    "catalog:seed": "node --env-file-if-exists=.env apps/api/dist/catalog-cli.js seed"
+    "catalog:seed": "node --env-file-if-exists=.env apps/api/dist/catalog-cli.js seed",
+    "marketplace:pilot": "node --env-file-if-exists=.env apps/api/dist/marketplace-pilot.js"
   },
   "pnpm": {
     "overrides": {
