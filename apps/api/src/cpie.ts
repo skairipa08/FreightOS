@@ -59,6 +59,7 @@ export type EngineInput = {
   commission?: string; commissionSource?: Source; targetMargin?: string; lines: readonly CostInput[];
   exchange: readonly Exchange[]; tollIncludesCrossings: boolean;
   variableOnly?: boolean;
+  emptyCurve?: Curve; emptyConfiguration?: Curve['configuration'];
 };
 
 function unavailable(category: Category, currency: Currency, reason: string): Line {
@@ -110,24 +111,29 @@ export function calculateTrip(input: EngineInput): CalculationResult {
 
   const rows = input.lines.filter(entry => !input.variableOnly || !isFixed(entry.category)).map(entry => line(entry));
   const profile = input.curve;
+  const emptyProfile = input.emptyConfiguration && input.emptyConfiguration !== input.configuration ? input.emptyCurve : profile;
   let litres: Prisma.Decimal | null = null;
   let fuelLegs: CalculationResult['fuelLegs'];
   let fuel = unavailable('FUEL', currency, 'CURVE_MISSING');
   if (profile) {
-    if ((profile.includesAdBlue && (input.adBlue || applied('ADBLUE')))
-      || (profile.includesIdle && !decimal(input.idleLitres).isZero())
-      || (profile.includesAuxiliary && (!decimal(input.auxiliaryLitres).isZero() || applied('REEFER_PTO')))) {
+    const appliedProfiles = [profile, ...(empty.gt(0) && emptyProfile ? [emptyProfile] : [])];
+    if (appliedProfiles.some(curve => (curve.includesAdBlue && (input.adBlue || applied('ADBLUE')))
+      || (curve.includesIdle && !decimal(input.idleLitres).isZero())
+      || (curve.includesAuxiliary && (!decimal(input.auxiliaryLitres).isZero() || applied('REEFER_PTO'))))) {
       throw new CalculationError('DUPLICATE_COST');
     }
     if (profile.energy !== 'DIESEL' || profile.unit !== 'L_100KM' || profile.configuration !== input.configuration) {
       fuel.reason = 'PROFILE_INCOMPATIBLE';
-    } else if (!validSource(profile.source, date)) {
+    } else if (empty.gt(0) && (!emptyProfile || emptyProfile.energy !== 'DIESEL' || emptyProfile.unit !== 'L_100KM'
+      || emptyProfile.configuration !== (input.emptyConfiguration ?? input.configuration))) {
+      fuel.reason = 'EMPTY_PROFILE_MISSING';
+    } else if (!validSource(profile.source, date) || (empty.gt(0) && !validSource(emptyProfile!.source, date))) {
       fuel.reason = 'SOURCE_UNUSABLE';
     } else {
       const loadWeight = profile.basis === 'PAYLOAD_KG' ? input.payloadKg : input.loadedGrossKg;
-      const emptyWeight = profile.basis === 'PAYLOAD_KG' ? '0' : input.emptyGrossKg;
+      const emptyWeight = emptyProfile?.basis === 'PAYLOAD_KG' ? '0' : input.emptyGrossKg;
       const loadedRate = loaded.isZero() ? decimal(0) : loadWeight === undefined ? null : curveConsumption(profile, loadWeight);
-      const emptyRate = empty.isZero() ? decimal(0) : emptyWeight === undefined ? null : curveConsumption(profile, emptyWeight);
+      const emptyRate = empty.isZero() ? decimal(0) : emptyWeight === undefined ? null : curveConsumption(emptyProfile!, emptyWeight);
       if (loadedRate && emptyRate) {
         const quantity = (distance: Prisma.Decimal, rate: Prisma.Decimal) =>
           distance.mul(rate).div(100).mul(input.consumptionMultiplier ?? '1');
@@ -146,7 +152,7 @@ export function calculateTrip(input: EngineInput): CalculationResult {
     }
   }
   rows.unshift(fuel);
-  if (profile?.includesAdBlue && !categories.includes('ADBLUE')) rows.push({
+  if (profile?.includesAdBlue && (empty.isZero() || emptyProfile?.includesAdBlue) && !categories.includes('ADBLUE')) rows.push({
     ...unavailable('ADBLUE', currency, 'INCLUDED_IN_PROFILE'), status: 'NOT_APPLICABLE',
   });
   if (input.adBlue) {
@@ -190,7 +196,7 @@ export function calculateTrip(input: EngineInput): CalculationResult {
     ...(distance.gt(5000) ? ['DISTANCE_REVIEW'] : []),
     ...(!complete ? ['INCOMPLETE'] : []),
   ];
-  const evidence = [profile?.source.evidence, ...rows.map(row => row.source?.evidence),
+  const evidence = [profile?.source.evidence, ...(empty.gt(0) ? [emptyProfile?.source.evidence] : []), ...rows.map(row => row.source?.evidence),
     ...input.exchange.map(rate => rate.source.evidence)].reduce<Evidence>((worst, item) =>
     item && evidenceOrder.indexOf(item) > evidenceOrder.indexOf(worst) ? item : worst, complete ? 'A' : 'U');
   return {

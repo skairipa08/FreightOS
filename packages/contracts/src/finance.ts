@@ -85,6 +85,9 @@ export const calculationInput = z.strictObject({
   companyProfileId: idSchema.optional(), vehicleProfileId: idSchema.optional(), trailerProfileId: idSchema.optional(),
   driverProfileId: idSchema.optional(), curveProfileId: idSchema.optional(),
   exampleP02: z.boolean().default(false),
+  catalogCurveId: idSchema.optional(), emptyCurveProfileId: idSchema.optional(),
+  mission: z.enum(['LONG_HAUL', 'REGIONAL', 'URBAN', 'MIXED']).optional(),
+  emptyConfiguration: z.enum(['MATCH_LOADED', 'TRACTOR_SOLO']).optional(),
   loadedKm: decimalInput, emptyKm: decimalInput, driveHours: decimalInput, waitHours: decimalInput,
   vehicleDays: decimalInput, loadedGrossKg: decimalInput.optional(), emptyGrossKg: decimalInput.optional(),
   revenue: decimalInput.optional(), fuelPrice: decimalInput.optional(), consumptionMultiplier: decimalInput.optional(),
@@ -109,6 +112,11 @@ export const calculationResult = z.object({
   lines: z.array(calculationLine), explanations: z.array(z.string()),
   coverage: z.enum(['FULL', 'PARTIAL', 'VARIABLE']).optional(),
   inheritedRevenue: z.object({ amount, currency: z.string() }).optional(),
+  curveSelection: z.object({
+    name: z.string().nullable(), revision: z.string().nullable(), sourceVersion: z.string().nullable(),
+    catalogVersion: z.string().nullable().optional(), catalogVariantName: z.string().nullable().optional(),
+    evidence: evidenceClass.nullable(), reason: z.string(), assumptions: z.array(z.string()),
+  }).optional(),
   fuelLegs: z.array(z.object({ stage: z.enum(['LOADED', 'EMPTY']), litres: amount, cost: amount.nullable() })).optional(),
 });
 export const estimateView = z.object({

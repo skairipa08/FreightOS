@@ -17,3 +17,7 @@ Kaynak, aktarım partisi, değişmez katalog revizyonu ve karantina olayları ay
 ## C · Kaynaklı başlangıç verileri
 
 CPIE tablosundaki 20 marka için güncel ve eski aile adayları, beş C eğrisi, sekiz sınıf aralığı ve 16 karantina gözlemi işlendi. İki Ford teknik föyünden dört çekici varyantı, Schmitz Cargobull’dan bir dorse ve CNR ile Trucker’dan iki ayrı gözlem eklendi. EEA güncel yayın kaydı bulundu, doğrudan erişim zaman aşımına uğradı. [Kaynak ve aktarım rehberi](VEHICLE_CATALOG_SOURCES.md)
+
+## D · CPIE ve katalog
+
+Firma aracı katalog revizyonuna isteğe bağlı bağlanabilir. Ruhsatla doğrulanan bilgiler bağımsız saklanır. CPIE uygun özel profili, uyumlu A/B varyant eğrisini veya açıkça seçilen C eğrisini değerlendirir. Dorse, görev çevrimi, enerji, brüt kütle ve varsa aks koşulları kontrol edilir. Dorsesiz boş etap ayrı eğri kullanır. Tahminin katalog, kaynak ve profil sürümleri anlık görüntüde korunur. 11 birim ve 28 PostgreSQL entegrasyon testi geçti.

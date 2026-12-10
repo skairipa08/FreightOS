@@ -112,3 +112,16 @@ test('erken sefer gözlemi ayrı, olağan dışı hız hesap kapsamı dışında
   assert.deepEqual(report.warnings, ['PLAUSIBILITY_REVIEW', 'EARLY_START', 'EARLY_DELIVERY']);
   assert.equal(report.km, null);
 });
+
+test('dorsesiz boş etap ayrı brüt ağırlık eğrisi gerektirir', () => {
+  const wrong = calculateTrip({ ...input, emptyConfiguration: 'TRACTOR_SOLO' });
+  assert.equal(wrong.lines[0].reason, 'EMPTY_PROFILE_MISSING');
+  const result = calculateTrip({
+    ...input, emptyConfiguration: 'TRACTOR_SOLO', emptyGrossKg: '8000',
+    emptyCurve: { ...syntheticP02, configuration: 'TRACTOR_SOLO', basis: 'GROSS_KG',
+      points: [{ kg: '7500', consumption: '12' }, { kg: '8500', consumption: '14' }] },
+  });
+  assert.equal(result.fuelLegs?.[1].litres, '52.000000');
+  const outside = calculateTrip({ ...input, curve: { ...syntheticP02, basis: 'GROSS_KG' }, emptyGrossKg: '15000', loadedGrossKg: '35000' });
+  assert.equal(outside.fuelLitres, null);
+});

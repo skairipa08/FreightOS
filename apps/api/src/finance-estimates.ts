@@ -3,7 +3,9 @@ import { calculationResult, financeCurrency, storedTripSnapshotSchema, type Calc
 import { Prisma, type FinancialEstimate } from '@prisma/client';
 import { AuditLogs } from './audit-logs';
 import { permits } from './authorization';
-import { auditTripMetrics, calculateTrip, CalculationError, convert, decimal, engineVersion, syntheticP02 } from './cpie';
+import { auditTripMetrics, calculateTrip, CalculationError, convert, decimal, engineVersion, validSource } from './cpie';
+import { catalogProvenance, showCatalog } from './catalog';
+import { catalogSelection, confirmed, findCatalogCurve, variantTechnical } from './catalog-selection';
 import { allocateFixed, requiredCosts } from './finance-cost-policy';
 import { resolveProfile, showProfile } from './finance-profiles';
 import type { ApiRequest } from './http';
@@ -118,21 +120,25 @@ export class FinanceEstimates {
     const driverId = trip?.driverId ?? input.driverId;
     if (!vehicleId || (trip && [input.vehicleId && input.vehicleId !== vehicleId, input.trailerId && input.trailerId !== trailerId,
       input.driverId && input.driverId !== driverId].some(Boolean))) throw new NotFoundException();
-    const [vehicle, trailer, driver, companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile] = await Promise.all([
-      tx.vehicle.findFirst({ where: { id: vehicleId, organizationId } }),
-      trailerId ? tx.vehicle.findFirst({ where: { id: trailerId, organizationId } }) : null,
+    const catalogLink = { catalogVariant: { include: catalogProvenance } } as const;
+    const [vehicle, trailer, driver, companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile, emptyProfile] = await Promise.all([
+      tx.vehicle.findFirst({ where: { id: vehicleId, organizationId }, include: catalogLink }),
+      trailerId ? tx.vehicle.findFirst({ where: { id: trailerId, organizationId }, include: catalogLink }) : null,
       driverId ? tx.driver.findFirst({ where: { id: driverId, organizationId } }) : null,
       resolveProfile(tx, { organizationId, day: input.date, kind: 'COMPANY', id: input.companyProfileId }),
       resolveProfile(tx, { organizationId, day: input.date, kind: 'VEHICLE', id: input.vehicleProfileId, vehicleId }),
       resolveProfile(tx, { organizationId, day: input.date, kind: 'VEHICLE', id: input.trailerProfileId, vehicleId: trailerId }),
       resolveProfile(tx, { organizationId, day: input.date, kind: 'DRIVER', id: input.driverProfileId, driverId }),
-      input.exampleP02 ? null : resolveProfile(tx, { organizationId, day: input.date, kind: 'CONSUMPTION', id: input.curveProfileId, vehicleId }),
+      resolveProfile(tx, { organizationId, day: input.date, kind: 'CONSUMPTION', id: input.curveProfileId, vehicleId }),
+      input.emptyCurveProfileId ? resolveProfile(tx, { organizationId, day: input.date, kind: 'CONSUMPTION', id: input.emptyCurveProfileId, vehicleId }) : null,
     ]);
     if (!vehicle || (trailerId && !trailer) || (driverId && !driver) || (!trip && [vehicle, trailer, driver].some(item => item?.archivedAt))) throw new NotFoundException();
     if (vehicle.type === 'TRAILER' || (trailer && (trailer.type !== 'TRAILER' || vehicle.type !== 'TRACTOR'))) {
       operationConflict('VEHICLE_COMBINATION', 'Motorlu araç ve treyler seçimini kontrol edin.');
     }
     const configuration = vehicle.type === 'TRACTOR' ? (trailer ? 'TRACTOR_TRAILER' : 'TRACTOR_SOLO') : vehicle.type;
+    const emptyConfiguration = input.emptyConfiguration === 'TRACTOR_SOLO' && configuration === 'TRACTOR_TRAILER'
+      ? 'TRACTOR_SOLO' : configuration;
     const weightKg = captured?.weightKg ?? freight.weightKg;
     if ([vehicle.payloadKg, trailer?.payloadKg].some(capacity => capacity != null && capacity < weightKg)) {
       operationConflict('PAYLOAD_EXCEEDED', 'Kayıtlı taşıma kapasitesi yük ağırlığından düşük.');
@@ -148,7 +154,35 @@ export class FinanceEstimates {
     const motor = vehicleProfile?.data.kind === 'VEHICLE' ? vehicleProfile.data.configuration : undefined;
     const attachment = trailerProfile?.data.kind === 'VEHICLE' ? trailerProfile.data.configuration : undefined;
     const operator = driverProfile?.data.kind === 'DRIVER' ? driverProfile.data.configuration : undefined;
-    const curve = input.exampleP02 ? syntheticP02 : curveProfile?.data.kind === 'CONSUMPTION' ? curveProfile.data.configuration : undefined;
+    const motorCatalog = vehicle.catalogVariant ? showCatalog(vehicle.catalogVariant) : null;
+    const trailerCatalog = trailer?.catalogVariant ? showCatalog(trailer.catalogVariant) : null;
+    const motorSpec = variantTechnical(motorCatalog);
+    const trailerSpec = variantTechnical(trailerCatalog);
+    const motorConfirmed = confirmed(vehicle.registeredTechnical);
+    const trailerConfirmed = confirmed(trailer?.registeredTechnical);
+    const energy = motorConfirmed?.energy ?? motorSpec?.engine?.energy ?? motor?.energy;
+    const combinationCurb = motorConfirmed?.curbKg && (!trailer || trailerConfirmed?.curbKg)
+      ? decimal(motorConfirmed.curbKg).add(trailerConfirmed?.curbKg ?? 0) : null;
+    const loadedGross = input.loadedGrossKg ?? combinationCurb?.add(weightKg).toString();
+    const emptyGross = input.emptyGrossKg ?? (emptyConfiguration === 'TRACTOR_SOLO' ? motorConfirmed?.curbKg?.toString() : combinationCurb?.toString());
+    const maxGross = trailer ? motorConfirmed?.maxCombinationKg ?? motorSpec?.technical?.maxCombinationKg
+      : motorConfirmed?.maxGrossKg ?? motorSpec?.technical?.maxGrossKg;
+    if ((loadedGross !== undefined && (decimal(loadedGross).lte(weightKg) || (maxGross && decimal(loadedGross).gt(maxGross))))
+      || (loadedGross !== undefined && emptyGross !== undefined && emptyConfiguration === configuration && !decimal(emptyGross).add(weightKg).eq(loadedGross))) {
+      operationConflict('GROSS_WEIGHT_CONFLICT', 'Boş ağırlık, yük ve teknik azami ağırlığı kontrol edin.');
+    }
+    const rawPrivate = curveProfile?.data.kind === 'CONSUMPTION' ? curveProfile.data.configuration : undefined;
+    const privateCurve = rawPrivate && rawPrivate.configuration === configuration && (!energy || energy === rawPrivate.energy)
+      && validSource(rawPrivate.source, input.date) ? rawPrivate : undefined;
+    const catalogCurve = privateCurve || input.curveProfileId ? null : await findCatalogCurve(tx, input.catalogCurveId, input.exampleP02, {
+      day: input.date, mission: input.mission, energy, configuration, gross: loadedGross, emptyGross: combinationCurb?.toString()
+        ?? (loadedGross ? decimal(loadedGross).sub(weightKg).toString() : emptyGross),
+      variantKey: motorSpec?.key, axle: motorConfirmed?.axleConfiguration ?? motorSpec?.technical?.axleConfiguration,
+      trailer: trailerConfirmed?.trailerKind ?? trailerSpec?.trailerKind,
+    });
+    const curve = privateCurve ?? catalogCurve?.curve;
+    const soloCurve = emptyProfile?.data.kind === 'CONSUMPTION' && (!energy || energy === emptyProfile.data.configuration.energy)
+      ? emptyProfile.data.configuration : undefined;
     const distance = decimal(input.loadedKm).add(input.emptyKm);
     const hours = decimal(input.driveHours).add(input.waitHours);
     const lines = [...input.lines];
@@ -204,11 +238,13 @@ export class FinanceEstimates {
     const adBlue = adBlueRatio !== undefined && company?.adBluePrice !== undefined && !lines.some(item => item.category === 'ADBLUE')
       ? { ratio: adBlueRatio, price: company.adBluePrice, currency: company.currency, source: company.source } : undefined;
     const route = captured ?? freight;
-    requiredCosts(input, configuration, route.originCountry !== route.destinationCountry, lines);
+    const usesReefer = (trailerConfirmed?.trailerKind ?? trailerSpec?.trailerKind) === 'REEFER';
+    requiredCosts(usesReefer ? { ...input, costContext: { scope: 'FULL', ...input.costContext, refrigerated: true } } : input,
+      configuration, route.originCountry !== route.destinationCountry, lines);
     let result;
     try {
-      result = calculateTrip({ ...input, revenue, payloadKg: String(weightKg), configuration,
-        curve: motor?.energy && motor.energy !== 'DIESEL' && curve ? { ...curve, energy: motor.energy } : curve,
+      result = calculateTrip({ ...input, revenue, payloadKg: String(weightKg), configuration, loadedGrossKg: loadedGross, emptyGrossKg: emptyGross,
+        curve, emptyCurve: soloCurve, emptyConfiguration,
         fuelPrice: input.fuelPrice ?? company?.fuelPrice, fuelPriceCurrency: input.fuelPrice !== undefined ? input.currency : company?.currency,
         fuelSource: input.fuelPrice !== undefined ? manualSource : company?.source,
         commission: input.commission ?? company?.commission, commissionSource: input.commission !== undefined ? manualSource : company?.source,
@@ -221,13 +257,24 @@ export class FinanceEstimates {
     if ([result.knownCost, result.revenue, ...result.lines.map(row => row.amount ?? '0')].some(value => decimal(value).gt(moneyLimit))) {
       operationConflict('FINANCE_RANGE', 'Hesap izin verilen tutar sınırını aşıyor.');
     }
-    const profiles = [companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile].flatMap(item => item ? [showProfile(item.row, false)] : []);
+    const profiles = [companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile, emptyProfile].flatMap(item => item ? [showProfile(item.row, false)] : []);
     const operations = trip ? auditTripMetrics(trip) : null;
     if (operations) result.explanations.push(...operations.warnings);
+    const unavailable = energy && energy !== 'DIESEL' ? 'ENERGY_UNSUPPORTED'
+      : input.catalogCurveId || input.exampleP02 || input.curveProfileId ? 'PROFILE_INCOMPATIBLE' : 'CURVE_MISSING';
+    if (unavailable === 'ENERGY_UNSUPPORTED') result.explanations.push(unavailable);
+    result.curveSelection = catalogCurve ? catalogSelection(catalogCurve, motorCatalog) : {
+      name: privateCurve ? curveProfile!.row.name : null, revision: privateCurve ? String(curveProfile!.row.version) : null,
+      sourceVersion: null, catalogVersion: motorCatalog?.source.version ?? null, catalogVariantName: motorSpec?.name ?? null,
+      evidence: privateCurve?.source.evidence ?? null, reason: privateCurve ? 'PRIVATE_CURVE_MATCHED' : unavailable,
+      assumptions: privateCurve ? [privateCurve.configuration, privateCurve.basis] : [],
+    };
     if (agreed) result.inheritedRevenue = { amount: agreed.amount, currency: agreed.currency };
     return { result, freightId, tripId: trip?.id ?? null, snapshot: {
       input, weightKg, vehicleId, trailerId, driverId, configuration, operations, profiles,
-      policy: { company, motor, attachment, operator, curve }, lines, revenueSource: input.revenue !== undefined ? manualSource
+      policy: { company, motor, attachment, operator, curve, soloCurve, coverageVersion: '06.5' },
+      catalog: { motor: motorCatalog, trailer: trailerCatalog, consumption: catalogCurve?.item, loadedGross, emptyGross, emptyConfiguration },
+      lines, revenueSource: input.revenue !== undefined ? manualSource
         : { label: trip ? 'TRIP_SNAPSHOT' : 'FREIGHT_RECORD', agreed, exchange: convertedRevenue?.exchange },
       taxBasis: company?.taxBasis ?? 'NET',
     } };

@@ -27,7 +27,7 @@ export const vehicleTechnical = z.strictObject({
 }).refine(row => !row.maxGrossKg || !row.curbKg || row.maxGrossKg > row.curbKg);
 export const registeredTechnical = z.strictObject({
   energy: energySchema.nullable().default(null), curbKg: mass, maxGrossKg: mass, maxCombinationKg: mass,
-  heightMm: dimension, trailerKind: trailerKind.nullable().default(null),
+  heightMm: dimension, axleConfiguration: text, trailerKind: trailerKind.nullable().default(null),
 }).refine(row => !row.maxGrossKg || !row.curbKg || row.maxGrossKg > row.curbKg);
 
 export const catalogSourceInput = z.strictObject({
@@ -104,6 +104,7 @@ export const catalogQuality = z.object({
 export type CatalogEntry = z.infer<typeof catalogEntry>;
 export type CatalogItem = z.infer<typeof catalogItem>;
 export type CatalogSourceInput = z.infer<typeof catalogSourceInput>;
+export type RegisteredTechnical = z.infer<typeof registeredTechnical>;
 
 export type VehicleRouteSpecification = Pick<z.infer<typeof vehicleTechnical>,
   'curbKg' | 'maxGrossKg' | 'maxCombinationKg' | 'heightMm' | 'widthMm' | 'lengthMm' | 'axleCount' | 'euroClass' | 'co2Class'>;
