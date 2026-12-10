@@ -55,7 +55,7 @@ export const catalogCurve = z.strictObject({
 });
 export const catalogObservation = z.strictObject({
   ...base, kind: z.literal('OBSERVATION'), variantKey: key.optional(), mission: catalogMission.optional(),
-  context: z.enum(['ROAD_TEST', 'SIMULATION', 'FLEET_STUDY']), energy: energySchema, unit: consumptionUnit,
+  context: z.enum(['ROAD_TEST', 'CONTROLLED_TEST', 'SIMULATION', 'FLEET_STUDY']), energy: energySchema, unit: consumptionUnit,
   consumption: decimalInput, distanceKm: number, payloadKg: mass, grossKg: mass, speedKmh: number,
   includesAdBlue: z.boolean().nullable().default(null), conditions: z.string().trim().min(1).max(200),
 });

@@ -127,6 +127,38 @@ const truckerObservation = {
   consumption: '23.49', distanceKm: 342.8, grossKg: 32000, speedKmh: 79.88, includesAdBlue: true,
   conditions: 'Karma güzergâh. Yayımlanan toplama AdBlue oransal olarak dahil.',
 };
+const truckerPanel = {
+  ...trucker, key: 'trucker-comparison-2025', scope: 'Volvo yeniden yayımındaki üç karşılaştırma gözlemi.',
+};
+const panelComparisons = [
+  ['trucker-fh-500-tc', 'Volvo FH 500 TC', '24.6', 80.4],
+  ['trucker-scania-460-r', 'Scania 460 R', '24.7', 79.7],
+  ['trucker-daf-xf-480', 'DAF XF 480', '24.6', 79.4],
+].map(([key, name, consumption, speedKmh]) => ({
+  kind: 'OBSERVATION', key, name, evidence: 'B', sourceRef: 'Trucker 01/2025 · karşılaştırma paneli',
+  context: 'ROAD_TEST', energy: 'DIESEL', unit: 'L_100KM', consumption, speedKmh, includesAdBlue: true,
+  conditions: 'Karşılaştırma panelinde yayımlanan, AdBlue dahil ölçüm. Tam test mesafesi ve ağırlığı bu kayda aktarılmadı.',
+}));
+const icct2017 = {
+  key: 'icct-hdv-2017', publisher: 'ICCT', version: '2017-07',
+  url: 'https://theicct.org/publication/fuel-efficiency-technology-in-european-heavy-duty-vehicles-baseline-and-potential-for-the-2020-2030-timeframe/',
+  license: 'Yalnızca kaynaklı tekil gözlem', permission: 'FACTS_ONLY', retrievedOn: day,
+  scope: '2015 referanslı 4×2 ağır vasıtanın uzun yol simülasyonu.',
+};
+const icct2018 = {
+  ...icct2017, key: 'icct-hdv-2018', version: '2018-04',
+  url: 'https://theicct.org/publication/comparison-of-fuel-consumption-and-emissions-for-representative-heavy-duty-vehicles-in-europe/',
+  scope: 'TU Graz ve ICCT kontrollü çekici-dorse test karşılaştırması.',
+};
+const icctBaseline = {
+  kind: 'OBSERVATION', key: 'icct-long-haul-2017', name: 'ICCT 2015 referansı', evidence: 'B',
+  sourceRef: 'ICCT 2017 · 2015 baseline', context: 'SIMULATION', mission: 'LONG_HAUL', energy: 'DIESEL', unit: 'L_100KM',
+  consumption: '33.1', payloadKg: 19300, conditions: '4×2, 40 t teknik sınıfı, uzun yol simülasyonu.',
+};
+const icctMeasured = {
+  ...icctBaseline, key: 'icct-long-haul-2018', name: 'ICCT kontrollü test', sourceRef: 'ICCT 2018 · Long Haul',
+  context: 'CONTROLLED_TEST', consumption: '29.9', payloadKg: null, conditions: 'Temsili çekici-dorse, laboratuvar ve standart uzun yol çevrimi.',
+};
 const trailer = {
   key: 'schmitz-s-cs-paper', publisher: 'Schmitz Cargobull', version: 'S.CS PAPER',
   url: 'https://www.cargobull.com/en/products/curtainsider/curtainsider-semi-trailer/s-cs-paper',
@@ -143,6 +175,7 @@ export async function seedCatalog(db: PrismaClient) {
   for (const [manifest, data] of [
     [reference, [...candidates, ...researchCurves, ...ranges, ...pending]],
     [ford, fordModels], [legacyFord, [legacyModel]], [trailer, [trailerModel]], [cnr, [cnrObservation]], [trucker, [truckerObservation]],
+    [truckerPanel, panelComparisons], [icct2017, [icctBaseline]], [icct2018, [icctMeasured]],
   ] as const) {
     const rows = data.map(row => JSON.stringify(row));
     const fileHash = createHash('sha256').update(rows.join('\n')).digest('hex');
