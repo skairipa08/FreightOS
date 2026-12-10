@@ -9,3 +9,7 @@ Sprint 06.5 ucu `a75928a`, kabul commit’i `c2c23ea`. Aradaki fark iki rapor do
 ## B · İlan ve listeleme
 
 PostgreSQL üzerinde taslak, açık yayımlama, duraklatma, iptal, revizyon ve kayıtlı ilan API’si eklendi. Ülke/şehir, tarih, yük, ekipman, ağırlık ve tek para biriminde fiyat filtreleri sunucuda çalışır. Ayrıntılı adres ve kişi alanları ilan sahibine ayrıdır. Pilot yetkisi veritabanı işletim komutuyla açılır. API ve sözleşme derlemesi, 11 birim testi ve migrasyon doğrulaması geçti.
+
+## C · Kapalı teklif ve müzakere
+
+İlan başına şirketin tek teklif kaydı, değişmez revizyonlar, işlem anahtarı ve teklif olayları eklendi. İlan sahibi gelen teklifleri, taşıyıcı kendi teklifini okuyabilir. İlan düzenlenince aktif teklifler eski revizyonda kalır ve yeniden onay ister. Karşı teklif, taşıyıcı revizyonu, kabul, ret ve geri çekme uçları eklendi.

@@ -1,11 +1,13 @@
 import { Body, Controller, Get, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { idSchema, marketChange, marketCreate, marketEdit, marketListing, marketPage, marketProfile, marketQuery, marketSave } from '@freightos/contracts';
+import { idSchema, marketBid, marketBidChange, marketBidRevise, marketBidWrite, marketChange, marketCreate, marketEdit,
+  marketListing, marketPage, marketProfile, marketQuery, marketSave, pageQuerySchema } from '@freightos/contracts';
 import type { z } from 'zod';
 import { AuditLogsModule } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { SchemaPipe, type ApiRequest } from './http';
 import { MarketplaceListings } from './marketplace-listings';
+import { MarketplaceBids } from './marketplace-bids';
 import { Contract } from './openapi';
 import { OperationsStoreModule } from './operations-store';
 
@@ -15,7 +17,7 @@ const Id = () => Param('id', new SchemaPipe(idSchema));
 @ApiTags('Pilot pazaryeri')
 @Controller('marketplace')
 class MarketplaceController {
-  constructor(private readonly listings: MarketplaceListings) {}
+  constructor(private readonly listings: MarketplaceListings, private readonly bids: MarketplaceBids) {}
 
   @Get('access')
   @OrganizationAccess('read')
@@ -61,8 +63,48 @@ class MarketplaceController {
   save(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(marketSave)) input: z.infer<typeof marketSave>) {
     return this.listings.save(request, id, input.saved);
   }
+
+  @Get('bids')
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: marketBid.array(), query: pageQuerySchema })
+  myBids(@Req() request: ApiRequest, @Query(new SchemaPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+    return this.bids.list(request, undefined, query.page, query.limit);
+  }
+
+  @Get('listings/:id/bids')
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: marketBid.array(), query: pageQuerySchema })
+  listingBids(@Req() request: ApiRequest, @Id() id: string, @Query(new SchemaPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+    return this.bids.list(request, id, query.page, query.limit);
+  }
+
+  @Post('listings/:id/bids')
+  @OrganizationAccess('marketplace-write')
+  @Contract({ ...scoped, result: marketBid, body: marketBidWrite, status: 201 })
+  bid(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(marketBidWrite)) input: z.infer<typeof marketBidWrite>) {
+    return this.bids.write(request, id, input);
+  }
+
+  @Get('bids/:id')
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: marketBid })
+  bidDetail(@Req() request: ApiRequest, @Id() id: string) { return this.bids.get(request, id); }
+
+  @Post('bids/:id/revisions')
+  @OrganizationAccess('marketplace-write')
+  @Contract({ ...scoped, result: marketBid, body: marketBidRevise, status: 201 })
+  revise(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(marketBidRevise)) input: z.infer<typeof marketBidRevise>) {
+    return this.bids.write(request, undefined, input, id);
+  }
+
+  @Patch('bids/:id/status')
+  @OrganizationAccess('marketplace-write')
+  @Contract({ ...scoped, result: marketBid, body: marketBidChange })
+  changeBid(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(marketBidChange)) input: z.infer<typeof marketBidChange>) {
+    return this.bids.change(request, id, input.version, input.status);
+  }
 }
 
 @Module({ imports: [AuthorizationModule, AuditLogsModule, OperationsStoreModule],
-  controllers: [MarketplaceController], providers: [MarketplaceListings] })
+  controllers: [MarketplaceController], providers: [MarketplaceListings, MarketplaceBids] })
 export class MarketplaceModule {}
