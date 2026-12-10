@@ -99,3 +99,4 @@ export * from './drivers';
 export * from './trips';
 
 export * from './finance';
+export * from './catalog';

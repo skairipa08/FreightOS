@@ -17,6 +17,7 @@
     "src/**/*.ts",
     "test/**/*.ts",
     "seed.ts",
-    "cleanup.ts"
+    "cleanup.ts",
+    "catalog-cli.ts"
   ]
 }

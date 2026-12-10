@@ -17,7 +17,10 @@
     "db:migrate": "pnpm --filter api db:migrate",
     "db:seed": "pnpm --filter api db:seed",
     "db:cleanup": "pnpm --filter api db:cleanup",
-    "test:migration": "node --env-file-if-exists=.env scripts/test-upgrade.cjs"
+    "test:migration": "node --env-file-if-exists=.env scripts/test-upgrade.cjs",
+    "catalog:validate": "node apps/api/dist/catalog-cli.js validate",
+    "catalog:import": "node --env-file-if-exists=.env apps/api/dist/catalog-cli.js import",
+    "catalog:report": "node --env-file-if-exists=.env apps/api/dist/catalog-cli.js report"
   },
   "pnpm": {
     "overrides": {

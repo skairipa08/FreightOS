@@ -9,3 +9,7 @@ Kullanıcının paylaştığı CPIE 0.2 araştırma belgesi 21 sayfa, 9 Aralık 
 ## A · Finans güvenilirliği
 
 Uygulanabilir gider denetimi, değişken maliyet görünümü, filo toplamı ve varlık bazlı dağıtım, etap yakıtı ve gerçekleşen kâr farkının gelir/maliyet etkileri eklendi. P02 kaynak kalemleri ve AdBlue yuvarlaması birim testinde doğrulandı.
+
+## B · Katalog altyapısı
+
+Kaynak, aktarım partisi, değişmez katalog revizyonu ve karantina olayları ayrı tablolarda. Yerel NDJSON aktarımı, satır doğrulaması ve SHA-256 denetiminden geçer. Aynı dosya ve kaynak sürümü tekrarlanırsa katalog çoğalmaz. Katalog okuma API’si şirket üyeliğine, kalite özeti filo yetkisine bağlı. Küresel yazma komutları veritabanı işletim erişimi gerektirir.

@@ -256,6 +256,9 @@ model Vehicle {
   volumeM3       Float?
   pallets        Int?
   odometerKm     Int?
+  catalogVariantId String?      @db.Uuid
+  catalogVariant CatalogRecord? @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
+  registeredTechnical Json?
   status         VehicleStatus  @default(AVAILABLE)
   archivedAt     DateTime?      @db.Timestamptz(3)
   createdAt      DateTime       @default(now()) @db.Timestamptz(3)
@@ -268,6 +271,87 @@ model Vehicle {
   @@unique([organizationId, plateCountry, plateKey])
   @@unique([organizationId, id])
   @@index([organizationId, archivedAt, status, id])
+  @@index([catalogVariantId])
+}
+
+enum CatalogKind {
+  VARIANT
+  CANDIDATE
+  CURVE
+  OBSERVATION
+  RANGE
+}
+
+enum CatalogEvidence {
+  A
+  B
+  C
+  U
+}
+
+model CatalogSource {
+  id         String @id @default(uuid()) @db.Uuid
+  sourceKey  String @db.VarChar(120)
+  revision   String @db.Char(64)
+  version    String @db.VarChar(80)
+  permission String @db.VarChar(20)
+  metadata   Json
+  batches    CatalogImportBatch[]
+
+  @@unique([sourceKey, revision])
+}
+
+model CatalogImportBatch {
+  id          String @id @default(uuid()) @db.Uuid
+  sourceId    String @db.Uuid
+  source      CatalogSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  fileHash    String @db.Char(64)
+  importedAt  DateTime @default(now()) @db.Timestamptz(3)
+  processed   Int @default(0)
+  accepted    Int @default(0)
+  quarantined Int @default(0)
+  duplicates  Int @default(0)
+  records     CatalogRecord[]
+  reviews     CatalogReviewEvent[]
+
+  @@unique([sourceId, fileHash])
+  @@index([importedAt])
+}
+
+model CatalogRecord {
+  id           String @id @default(uuid()) @db.Uuid
+  batchId      String @db.Uuid
+  batch        CatalogImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  key          String @db.VarChar(120)
+  revision     String @db.Char(64)
+  kind         CatalogKind
+  evidence     CatalogEvidence
+  name         String @db.VarChar(80)
+  manufacturer String? @db.VarChar(80)
+  family       String? @db.VarChar(80)
+  category     VehicleType?
+  variantKey   String? @db.VarChar(120)
+  payload      Json
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  vehicles     Vehicle[]
+
+  @@unique([key, revision])
+  @@index([kind, category, key])
+  @@index([variantKey, kind])
+}
+
+model CatalogReviewEvent {
+  id        String @id @default(uuid()) @db.Uuid
+  batchId   String @db.Uuid
+  batch     CatalogImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  rowNumber Int
+  rowHash   String @db.Char(64)
+  evidence  CatalogEvidence?
+  reason    String @db.VarChar(120)
+  payload   Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([batchId, rowNumber])
 }
 
 model VehicleOdometerRecord {

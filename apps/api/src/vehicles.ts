@@ -17,8 +17,8 @@ const activeAssignment = { where: runningTrip, select: { id: true, reference: tr
 const assignments = { motorTrips: activeAssignment, trailerTrips: activeAssignment };
 type VehicleWithAssignment = Prisma.VehicleGetPayload<{ include: typeof assignments }>;
 
-function serialize({ plateKey, motorTrips, trailerTrips, ...row }: VehicleWithAssignment): Vehicle {
-  void plateKey;
+function serialize({ plateKey, motorTrips, trailerTrips, catalogVariantId, registeredTechnical, ...row }: VehicleWithAssignment): Vehicle {
+  void [plateKey, catalogVariantId, registeredTechnical];
   const activeTrip = motorTrips[0] ?? trailerTrips[0] ?? null;
   return { ...row, baseStatus: row.status, status: activeTrip ? 'ON_TRIP' : row.status, activeTrip, archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
