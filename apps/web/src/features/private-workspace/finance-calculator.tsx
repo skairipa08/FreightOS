@@ -1,0 +1,197 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { calculationInput, calculationResult, costCategory, estimateView, financeCurrency, scenariosView,
+  type CalculationInput, type CalculationResult, type CostInput, type Driver, type Freight, type TripItem, type Vehicle, type profileView } from '@freightos/contracts';
+import type { z } from 'zod';
+import { Button } from '@/components/ui/button';
+import { FormField } from '@/components/ui/form-field';
+import { request } from './api-client';
+import { useFinanceCopy } from './finance-copy';
+import { FinanceResult } from './finance-estimate-view';
+import { amountField, DecimalField, FinanceError, FinanceSelect, OptionalRecord, PrimarySubmit, today } from './finance-ui';
+import { formText, OperationResult, queryPath } from './operations-ui';
+
+type Profile = z.infer<typeof profileView>;
+type DriverOption = Pick<Driver, 'id' | 'firstName' | 'lastName'>;
+const distances = ['loadedKm', 'emptyKm', 'driveHours', 'waitHours', 'vehicleDays'] as const;
+const extras = ['fuelPrice', 'commission', 'targetMargin', 'idleLitres', 'auxiliaryLitres', 'loadedGrossKg', 'emptyGrossKg', 'consumptionMultiplier'] as const;
+const scenarioFields = ['fuelPrice', 'multiplier', 'loadedKm', 'emptyKm', 'waitCost', 'toll', 'price', 'commission', 'targetMargin'] as const;
+const manualSource = { label: 'MANUAL_INPUT', evidence: 'C' as const };
+const coreLines = ['ADBLUE', 'TOLL', 'MAINT', 'TYRE', 'DRIVER', 'OFFICE'] as const;
+
+export function FinanceCalculator({ organizationId, queryKey, trip, freight, vehicles, drivers, profiles, compare }: {
+  organizationId: string; queryKey: unknown[]; trip?: TripItem; freight?: Freight; vehicles: Vehicle[]; drivers: DriverOption[];
+  profiles: Profile[]; compare: boolean;
+}) {
+  const { t, label, money } = useFinanceCopy();
+  const client = useQueryClient();
+  const [vehicleId, setVehicleId] = useState(trip?.vehicleId ?? '');
+  const [driverId, setDriverId] = useState(trip?.driverId ?? '');
+  const [trailerId, setTrailerId] = useState(trip?.trailerId ?? '');
+  const [lines, setLines] = useState<{ id: number; category: string }[]>(coreLines.map((category, id) => ({ id, category })));
+  const [sequence, setSequence] = useState<number>(coreLines.length);
+  const [notice, setNotice] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const [preview, setPreview] = useState<{ input: CalculationInput; result: CalculationResult }>();
+  const [selected, setSelected] = useState<z.infer<typeof estimateView>>();
+  const endpoint = '/finance/estimates';
+  const selectFilter = trip ? { tripId: trip.id, freightId: undefined } : { freightId: freight?.id, tripId: undefined };
+  const history = useQuery({ queryKey: [...queryKey, 'estimates', selectFilter], enabled: !!(trip || freight),
+    queryFn: ({ signal }) => request(queryPath(endpoint, selectFilter), estimateView.array(), { organizationId, signal }) });
+  const compute = useMutation({ mutationFn: (body: CalculationInput) => request(endpoint + '/calculate', calculationResult,
+    { organizationId, method: 'POST', body }), onSuccess: (result, input) => { setPreview({ result, input }); setSelected(undefined); } });
+  const save = useMutation({ mutationFn: (body: CalculationInput) => request(endpoint, estimateView, { organizationId, method: 'POST', body }),
+    onSuccess: row => { setNotice(row.title); setSelected(row); void client.invalidateQueries({ queryKey }); } });
+  const comparison = useMutation({ mutationFn: (scenarios: CalculationInput[]) => request('/finance/scenarios/compare', scenariosView,
+    { organizationId, method: 'POST', body: { scenarios } }) });
+  const busy = compute.isPending || save.isPending || comparison.isPending;
+  const vehicle = vehicles.find(row => row.id === vehicleId);
+  const defaultCurrency = financeCurrency.safeParse(freight?.currency);
+  const currency = defaultCurrency.success ? defaultCurrency.data : 'EUR';
+  const output = selected?.result ?? preview?.result;
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const raw = (name: string) => formText(form, name);
+    const decimal = (name: string) => amountField(form, name);
+    const unit = raw('currency');
+    const from = raw('exchangeFrom');
+    const day = raw('date');
+    const rate = decimal('exchangeRate');
+    const costLines = lines.flatMap<Record<string, unknown>>(({ id }) => {
+      const category = raw('lineCategory' + id);
+      const state = raw('lineStatus' + id);
+      const amount = decimal('lineAmount' + id);
+      if (!category || (!amount && state === 'AUTO')) return [];
+      if (state === 'NOT_APPLICABLE' || state === 'MISSING') return [{ category, status: state, reason: raw('lineReason' + id) }];
+      return [{ category, status: 'ESTIMATED', quantity: '1', unit: 'trip', unitPrice: amount, currency: unit, source: manualSource }];
+    });
+    const formInput = calculationInput.safeParse({
+      id: crypto.randomUUID(), title: raw('title'), date: day, currency: unit, freightId: freight?.id, tripId: trip?.id,
+      vehicleId: vehicleId || undefined, driverId: driverId || undefined, trailerId: trailerId || undefined,
+      ...Object.fromEntries(['companyProfileId', 'vehicleProfileId', 'trailerProfileId', 'driverProfileId', 'curveProfileId'].map(key => [key, raw(key) || undefined])),
+      ...Object.fromEntries([...distances, ...extras].map(key => [key, decimal(key)])), revenue: decimal('price'),
+      exampleP02: form.has('exampleP02'), tollIncludesCrossings: form.has('tollIncludesCrossings'), lines: costLines,
+      exchange: rate ? [{ from, to: unit, rate, date: day, kind: 'MANUAL',
+        source: { ...manualSource, label: raw('exchangeReason') } }] : [],
+    });
+    setInvalid(!formInput.success);
+    setNotice('');
+    if (!formInput.success) return;
+    if (!compare) { compute.mutate(formInput.data); return; }
+    const baseline = formInput.data;
+    const variants = (['optimistic', 'adverse'] as const).map(title => {
+      const values = Object.fromEntries(scenarioFields.map(key => [key, decimal(title + key)]));
+      const variantLines = [...baseline.lines];
+      for (const [key, category] of [['toll', 'TOLL'], ['waitCost', 'WAIT']] as const) {
+        const amount = values[key];
+        if (amount === undefined) continue;
+        const cost: CostInput = { category, status: 'ESTIMATED', source: manualSource, quantity: '1',
+          unitPrice: amount, unit: 'trip', currency: baseline.currency };
+        const index = variantLines.findIndex(line => line.category === category);
+        if (index === -1) variantLines.push(cost);
+        else variantLines[index] = cost;
+      }
+      return calculationInput.safeParse({ ...baseline, title: label(title), lines: variantLines,
+        fuelPrice: values.fuelPrice ?? baseline.fuelPrice, consumptionMultiplier: values.multiplier ?? baseline.consumptionMultiplier,
+        loadedKm: values.loadedKm ?? baseline.loadedKm, emptyKm: values.emptyKm ?? baseline.emptyKm, revenue: values.price ?? baseline.revenue,
+        commission: values.commission ?? baseline.commission, targetMargin: values.targetMargin ?? baseline.targetMargin });
+    });
+    const validated = variants.flatMap(result => result.success ? [result.data] : []);
+    if (validated.length !== 2) { setInvalid(true); return; }
+    comparison.mutate([{ ...baseline, title: label('base') }, ...validated]);
+  }
+
+  if (!trip && !freight) return <p className="private-empty">{label('none')}</p>;
+  const pick = (name: string, caption: string, kind: Profile['kind'], resourceId?: string) => <FinanceSelect name={name} label={caption}>
+    <option value="">{label('automatic')}</option>{profiles.filter(row => row.kind === kind &&
+      (kind === 'COMPANY' || (kind === 'CONSUMPTION' && (!row.vehicleId || row.vehicleId === resourceId))
+        || (kind === 'VEHICLE' && row.vehicleId === resourceId) || (kind === 'DRIVER' && row.driverId === resourceId)))
+      .map(row => <option key={row.id} value={row.id}>{row.name} · v{row.version} · {row.effectiveOn}</option>)}
+  </FinanceSelect>;
+
+  return <div className="finance-content">
+    <form className="private-panel private-form finance-form" onSubmit={submit}>
+      <h2>{label(compare ? 'scenarios' : 'quote')}</h2>
+      <div className="finance-fields">
+        <FormField label={label('title')}><input name="title" required maxLength={120} defaultValue={label('base')} /></FormField>
+        <FormField label={label('date')}><input name="date" type="date" required defaultValue={trip?.plannedPickup.slice(0,10) ?? freight?.pickupDate ?? today()} /></FormField>
+        <FinanceSelect name="currency" label={label('currency')} defaultValue={currency}>
+          {financeCurrency.options.map(value => <option key={value}>{value}</option>)}</FinanceSelect>
+        {trip ? <p className="finance-meta">{trip.vehiclePlate} · {trip.driverName}</p> : <>
+          <FormField label={label('vehicle')}><select value={vehicleId} onChange={event => { setVehicleId(event.target.value); setTrailerId(''); }} required>
+            <OptionalRecord />{vehicles.filter(row => row.type !== 'TRAILER').map(row => <option key={row.id} value={row.id}>{row.plate} · {row.make} {row.model}</option>)}
+          </select></FormField>
+          {vehicle?.type === 'TRACTOR' && <FormField label={label('trailer')}><select value={trailerId} onChange={event => setTrailerId(event.target.value)}>
+            <OptionalRecord />{vehicles.filter(row => row.type === 'TRAILER').map(row => <option key={row.id} value={row.id}>{row.plate}</option>)}
+          </select></FormField>}
+          <FormField label={label('driver')}><select value={driverId} onChange={event => setDriverId(event.target.value)}>
+            <OptionalRecord />{drivers.map(row => <option key={row.id} value={row.id}>{row.firstName} {row.lastName}</option>)}
+          </select></FormField>
+        </>}
+        {pick('companyProfileId', label('companyProfile'), 'COMPANY')}
+        {pick('vehicleProfileId', label('vehicleProfile'), 'VEHICLE', vehicleId)}
+        {trailerId && pick('trailerProfileId', label('trailer') + ' · ' + label('vehicleProfile'), 'VEHICLE', trailerId)}
+        {driverId && pick('driverProfileId', label('driverProfile'), 'DRIVER', driverId)}
+        {pick('curveProfileId', label('curveProfile'), 'CONSUMPTION', vehicleId)}
+        {distances.map(field => <DecimalField key={field} name={field} caption={label(field)} required
+          defaultValue={field === 'loadedKm' ? freight?.distanceKm?.toString() : undefined} />)}
+        <DecimalField name="price" caption={label('price')} />
+      </div>
+      <details><summary>{label('allSources')}</summary>
+        <div className="finance-fields">
+          {extras.map(field => <DecimalField key={field} name={field} caption={label(field === 'consumptionMultiplier' ? 'multiplier' : field)} />)}
+          <FormField label={label('example')}><input type="checkbox" name="exampleP02" /></FormField>
+          <FormField label={label('TOLL') + ' · ' + label('BRIDGE_TUNNEL') + ' / ' + label('FERRY_RAIL')}><input type="checkbox" name="tollIncludesCrossings" /></FormField>
+          <FinanceSelect name="exchangeFrom" label={label('exchangeFrom')}><OptionalRecord />
+            {financeCurrency.options.map(value => <option key={value}>{value}</option>)}</FinanceSelect>
+          <DecimalField name="exchangeRate" caption={label('exchangeRate')} />
+          <FormField label={label('exchange') + ' · ' + label('reason')}><input name="exchangeReason" maxLength={120} /></FormField>
+        </div>
+      </details>
+      <details><summary>{label('lines')}</summary>
+        {lines.map(({ id, category }) => <div className="finance-line-editor" key={id}>
+          <FinanceSelect name={'lineCategory' + id} label={label('category')} defaultValue={category}>
+            <OptionalRecord />{costCategory.options.filter(code => code !== 'FUEL' && code !== 'BROKER').map(code => <option key={code} value={code}>{label(code)}</option>)}
+          </FinanceSelect>
+          <FinanceSelect name={'lineStatus' + id} label={t.status}>
+            <option value="AUTO">{label('automatic')}</option><option value="MISSING">{label('missing')}</option>
+            <option value="NOT_APPLICABLE">{label('notApplicable')}</option>
+          </FinanceSelect>
+          <DecimalField name={'lineAmount' + id} caption={label('amount')} />
+          <FormField label={label('reason')}><input name={'lineReason' + id} maxLength={200} /></FormField>
+          <Button className="secondary" onClick={() => setLines(items => items.filter(item => item.id !== id))}>{label('remove')}</Button>
+        </div>)}
+        <Button className="secondary" disabled={lines.length >= 30} onClick={() => {
+          setLines(items => [...items, { id: sequence, category: '' }]); setSequence(sequence + 1);
+        }}>{label('addLine')}</Button>
+      </details>
+      {compare && <div className="finance-scenarios">{(['optimistic','adverse'] as const).map(title =>
+        <fieldset key={title} className="finance-fields"><legend>{label(title)}</legend>{scenarioFields.map(field =>
+          <DecimalField key={field} name={title + field} caption={label(field)} />)}</fieldset>)}</div>}
+      {invalid && <p role="alert">{label('invalid')}</p>}
+      <FinanceError error={compute.error ?? save.error ?? comparison.error} />
+      {notice && <p role="status">{notice} · {t.save}</p>}
+      <div className="private-actions">
+        <PrimarySubmit busy={busy} text={label(compare ? 'compare' : 'calculate')} />
+        {!compare && preview && <Button disabled={busy} className="secondary" onClick={() => save.mutate(preview.input)}>{label('saveEstimate')}</Button>}
+      </div>
+    </form>
+    {output && !compare && <FinanceResult result={output} />}
+    {comparison.data && <div className="finance-scenario-results">{comparison.data.map(({ result, title }) => <section key={title} className="private-panel">
+      <h2>{title}</h2><FinanceResult result={result} detail={false} />
+    </section>)}</div>}
+    {!compare && <section className="private-panel">
+      <h2>{label('history')}</h2>
+      <OperationResult pending={history.isPending} error={history.error} empty={history.data?.length === 0} retry={() => void history.refetch()} />
+      {history.data && <ul className="finance-history">{history.data.map(row => <li key={row.id}>
+        <Button className="secondary" onClick={() => setSelected(row)}>{row.title}</Button>
+        <span>{money(row.result.profit, row.result.currency)} · CPIE {row.result.engineVersion}</span>
+      </li>)}</ul>}
+    </section>}
+    {selected && <details className="private-panel"><summary>{label('allSources')}</summary>
+      <pre className="finance-snapshot">{JSON.stringify(selected.snapshot, null, 2)}</pre>
+    </details>}
+  </div>;
+}

@@ -23,7 +23,10 @@ import { Drivers } from './drivers';
 import { Fleet } from './fleet';
 import { FreightEditor } from './freight-editor';
 import { CompanySwitcher, PrivateShell, type WorkspaceView } from './workspace-presentation';
+import dynamic from 'next/dynamic';
 import { PrivateFreightTable } from './private-freight-table';
+
+const FinanceWorkspace = dynamic(() => import('./finance-workspace'), { loading: LoadingSkeleton });
 
 const unauthorized = (error: Error | null) => error instanceof ApiError && error.status === 401;
 const defaultFilters = { page: 1, status: 'ACTIVE', sort: 'newest' } satisfies Partial<FreightQuery>;
@@ -115,12 +118,14 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const params = useSearchParams();
   const selected = params.get('organization');
   const requested = params.get('view');
-  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'company', 'team', 'security'];
+  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'finance', 'company', 'team', 'security'];
   const view = views.find(item => item === requested) ?? 'overview';
   const [page, setPage] = useState(1);
 
   function navigate(field: 'organization' | 'view', value: string) {
     const next = new URLSearchParams(window.location.search);
+    next.delete('financeFreight');
+    next.delete('financeTrip');
     if (field === 'view' && value === 'overview') next.delete(field);
     else next.set(field, value);
     const query = next.toString();
@@ -135,7 +140,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const active = organizations.data?.items.find(item => item.id === selected) ?? organizations.data?.items[0];
   const owner = active?.role === 'OWNER';
   const team = owner || active?.role === 'ADMIN';
-  const currentView = (view === 'company' && !owner) || (view === 'team' && !team) ? 'overview' : view;
+  const currentView = (view === 'company' && !owner) || (view === 'team' && !team) || (view === 'finance' && active?.role === 'VIEWER') ? 'overview' : view;
   const selector = active && organizations.data &&
     <CompanySwitcher active={active} companies={organizations.data.items} select={id => navigate('organization', id)} />;
 
@@ -160,6 +165,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
           {currentView === 'drivers' && <Drivers organization={active} userId={user.id} expire={expire} />}
           {currentView === 'trips' && <Trips organization={active} userId={user.id} expire={expire} />}
           {currentView === 'freight' && <Listings organization={active} userId={user.id} expire={expire} />}
+          {currentView === 'finance' && <FinanceWorkspace organization={active} userId={user.id} expire={expire} />}
           {currentView === 'planning' && <Planning organization={active} userId={user.id} expire={expire} />}
           {currentView === 'overview' && <OperationsOverview context={{ organization: active, userId: user.id, expire }}
             openFreight={() => setView('freight')} openPlanning={() => setView('planning')} />}
@@ -289,7 +295,7 @@ function Listings({ organization, userId, expire }: { organization: Organization
     {listings.isPending && <LoadingSkeleton />}
     {listings.error && <ErrorState error={listings.error} retry={unauthorized(listings.error) ? expire : () => void listings.refetch()} />}
     {listings.data && <>
-      {listings.data.items.length ? <PrivateFreightTable items={listings.data.items} busy={busy}
+      {listings.data.items.length ? <PrivateFreightTable items={listings.data.items} busy={busy} finance={organization.role !== 'VIEWER'}
         edit={canEdit ? openEditor : undefined} archive={canArchive ? item => { archive.reset(); setArchiveItem(item); } : undefined} /> :
         <EmptyState text={t.noLoads} />}
       {listings.data.total > listings.data.limit && <Pagination page={filters.page} limit={listings.data.limit} total={listings.data.total}

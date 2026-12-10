@@ -6,10 +6,12 @@ import type { Freight } from '@freightos/contracts';
 import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/feedback';
+import { useFinanceCopy } from './finance-copy';
+import { openFinance } from './finance-ui';
 import { useAccountLocale } from '@/features/accounts/i18n';
 
-export function PrivateFreightTable({ items, edit, archive, busy }: {
-  items: Freight[]; edit?: (item: Freight) => void; archive?: (item: Freight) => void; busy?: boolean;
+export function PrivateFreightTable({ items, edit, archive, busy, finance }: {
+  items: Freight[]; edit?: (item: Freight) => void; archive?: (item: Freight) => void; busy?: boolean; finance?: boolean;
 }) {
   const { locale, t } = useAccountLocale();
   const columns = useMemo<ColumnDef<Freight>[]>(() => [
@@ -18,10 +20,10 @@ export function PrivateFreightTable({ items, edit, archive, busy }: {
     { accessorKey: 'pickupDate', header: t.pickup, cell: ({ row }) => <Pickup item={row.original} locale={locale} /> },
     { accessorKey: 'rateAmount', header: t.rate, cell: ({ row }) => rate(row.original, locale) },
     { accessorKey: 'status', header: t.status, cell: ({ row }) => <LoadStatus archived={row.original.status === 'ARCHIVED'} /> },
-    ...(edit || archive ? [{
-      id: 'actions', header: t.actions, cell: ({ row }: { row: { original: Freight } }) => <LoadActions item={row.original} edit={edit} archive={archive} busy={busy} />,
+    ...(edit || archive || finance ? [{
+      id: 'actions', header: t.actions, cell: ({ row }: { row: { original: Freight } }) => <LoadActions item={row.original} edit={edit} archive={archive} busy={busy} finance={finance} />,
     }] : []),
-  ], [archive, busy, edit, locale, t]);
+  ], [archive, busy, edit, finance, locale, t]);
   const table = useReactTable({ data: items, columns, getCoreRowModel: getCoreRowModel(), getRowId: item => item.id, manualSorting: true, manualPagination: true, manualFiltering: true });
 
   return <>
@@ -31,7 +33,7 @@ export function PrivateFreightTable({ items, edit, archive, busy }: {
         <div><strong>{lane(item)}</strong><LoadStatus archived={item.status === 'ARCHIVED'} /></div>
         <span>{item.cargo} · {item.weightKg.toLocaleString(locale)} kg</span>
         <div><strong>{rate(item, locale)}</strong><Pickup item={item} locale={locale} /></div>
-        <LoadActions item={item} edit={edit} archive={archive} busy={busy} />
+        <LoadActions item={item} edit={edit} archive={archive} busy={busy} finance={finance} />
       </li>)}
     </ul>
   </>;
@@ -56,13 +58,15 @@ function LoadStatus({ archived }: { archived: boolean }) {
   return <StatusBadge muted={archived}>{archived ? t.archived : t.active}</StatusBadge>;
 }
 
-function LoadActions({ item, edit, archive, busy }: {
-  item: Freight; edit?: (item: Freight) => void; archive?: (item: Freight) => void; busy?: boolean;
+function LoadActions({ item, edit, archive, busy, finance }: {
+  item: Freight; edit?: (item: Freight) => void; archive?: (item: Freight) => void; busy?: boolean; finance?: boolean;
 }) {
   const { t } = useAccountLocale();
-  if (item.status !== 'ACTIVE' || (!edit && !archive)) return null;
+  const copy = useFinanceCopy();
+  if (item.status !== 'ACTIVE' || (!edit && !archive && !finance)) return null;
   return <div className="private-actions row-actions">
     {edit && <Button disabled={busy} className="secondary" onClick={() => edit(item)}>{t.edit}</Button>}
+    {finance && <Button disabled={busy} className="secondary" onClick={() => openFinance('financeFreight', item.id)}>{copy.label('analysis')}</Button>}
     {archive && <Button disabled={busy} className="secondary" onClick={() => archive(item)}>{t.archive}</Button>}
   </div>;
 }

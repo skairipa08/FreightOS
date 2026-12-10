@@ -20,4 +20,10 @@ Decimal aritmetik, P02 interpolasyonu, kur snapshot girdisi, eksik maliyet, çif
 
 Sürümlü şirket, araç, sürücü ve tüketim profilleri. Değişmez tahmin ve gider satırları. Tamamlanmış sefer gelir/gider kaydı, idempotent tekrar, gerekçeli ters kayıt ve maliyet kapsamı doğrulanmış mutabakat. Tahmin önizleme, üç senaryo, geçmiş ve şirket izolasyonu API düzeyinde etkin. Ayrı PostgreSQL entegrasyonu 25/25. Prisma DLL çalışma ağacında bir yeniden üretimi kilitledi. Üretilmiş istemciyle TypeScript ve PostgreSQL testleri geçti. Tam derleme için ayrı inceleme çalışma ağacı hazırlandı.
 
-D · Finans arayüzleri, sefer ve yük bağlantıları, yerelleştirme ve görsel doğrulama.
+## D · Finans çalışma alanı
+
+Finans genel bakışı, teklif ve sefer analizi, sürümlü profil formları, gider/gelir defteri, senaryo ve mutabakat görünümleri bağlandı. Yük ve sefer eylemleri doğru kaydı açar. Finans önbelleği şirket ve kullanıcıya göre ayrılır. TR/EN/DE sözlüğü ve mevcut açık/koyu tema kullanılır. Web tip denetimi başarılı.
+
+Sprint 04.5 [taslak PR #2](https://github.com/skairipa08/FreightOS/pull/2) ve Sprint 05 [taslak PR #3](https://github.com/skairipa08/FreightOS/pull/3) gönderildi. Dört Quality işi başarıyla tamamlandı.
+
+E · Temiz kurulum/yükseltme, tarayıcı kabul akışı ve görsel kanıt, regresyon ve güvenli PR/CI.
