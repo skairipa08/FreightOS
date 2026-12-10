@@ -70,3 +70,12 @@ Pilot erişim, gizlilik, çift rezervasyon engeli, iki taraflı iş onayı ve se
 | Görsel kanıtlar | 17 PNG. [Ekran görüntüleri](screenshots/sprint-07/) |
 
 Pilot arayüzünün araç, şablon, mesaj, bildirim ve taşıma işi seçicilerinde ilk 50 sonuç gösterilir. Ana yük listesi ve teklifler sayfalanır. Doğrudan talep yaşam döngüsü kapsamlı bir istek modeli yerine alıcısı belirlenmiş ilan, teklif ve rezervasyon durumlarıyla temsil edilir. Kesinleşen ticari şartları iki tarafın tekrar onaylayacağı değişiklik akışı planlandı.
+
+## GitHub teslimi
+
+Uygulama ve yerel kabul ucu `ce602ed50478ce63c2d594127b9ea406261148ec`. Gitleaks bu uç dahil yedi sprint commit’ini tarayıp bulgu vermedi. Gönderilen kapsamda gerçek müşteri ve maliyet verileri, ham veri setleri ve yerel kimlik bilgileri bulunmadı. Kurgusal ekran kanıtları testten üretildi.
+
+- [Taslak PR #6](https://github.com/skairipa08/FreightOS/pull/6)
+- [Kabul ucu push Quality koşusu](https://github.com/skairipa08/FreightOS/actions/runs/48676253912)
+- [Kabul ucu PR Quality koşusu](https://github.com/skairipa08/FreightOS/actions/runs/48676261952)
+- [PR’nin güncel dal ucu ve sonuçları](https://github.com/skairipa08/FreightOS/pull/6/checks)

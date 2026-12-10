@@ -29,3 +29,4 @@ Seçilen teklif ve ilan revizyonu rezervasyona bağlı. Taşıyıcı onayı anla
 - `c3b4486` özel ilan, pazaryeri, teklif, taşıma işi, mesaj ve bildirim ekranlarını mevcut çalışma alanına bağladı. Gönderici özel yükten açık kullanıcı eylemi ile taslak açabilir. Taşıyıcı onaylanan işten sefer planını açabilir.
 - Temiz PostGIS üzerinde 29 entegrasyon testi geçti. Tarayıcıda iki ayrı uygulama hesabı ve üç pilot şirketle yayın, özel CPIE, teklif karşılaştırma, karşı teklif onayı, rezervasyon, mesaj ve operasyon bağlantısı doğrulandı. 17 kurgusal ekran kanıtı kaydedildi.
 - Geçiş, boş şema, bağımlılık taraması ve 50.000 ilanlık PostgreSQL sorgu planı tamamlandı. Kapanış ve CI kayıtları [sonuç raporunda](SPRINT_07_REPORT.md) tutulur.
+- Kod ve kabul kanıtları `ce602ed` ucuyla gönderildi. [PR #6](https://github.com/skairipa08/FreightOS/pull/6) Sprint 06.5 tabanına taslak açıldı. [Güncel dal ucu CI kontrolleri](https://github.com/skairipa08/FreightOS/pull/6/checks)
