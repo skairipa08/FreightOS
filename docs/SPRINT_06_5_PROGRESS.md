@@ -29,3 +29,5 @@ Filo formu marka, model ailesi, kaynak dönemi ve motor/varyant seçimini, otoma
 ## F · Kabul ve sürüm doğrulaması
 
 Yerelde 60 test geçti. Temiz kurulum ve Sprint 06 yükseltmesi doğrulandı. Dokuz kurgusal ekran görüntüsü ve PostgreSQL katalog sayımları raporlandı. Paket taraması ve commit aralığı denetimi tamamlandı. [Sprint 06.5 raporu](SPRINT_06_5_REPORT.md)
+
+Sprint 06 tabanlı taslak PR #5 açık. Kabul commit’i `c2c23ea` için GitHub Quality iki olayda başarılı. [Taslak PR #5](https://github.com/skairipa08/FreightOS/pull/5) · [Push CI](https://github.com/skairipa08/FreightOS/actions/runs/48558846073) · [PR CI](https://github.com/skairipa08/FreightOS/actions/runs/48559086231)

@@ -83,6 +83,8 @@ EEA 2024–2025 veri setinin yayın metadatası bulundu. Datahub bağlantısı y
 
 Gitleaks on katalog ve varyant tanımlayıcısını genel anahtar kuralıyla işaretledi. Eşleşmeler ilgili commit ve satırlarında doğrulanıp yalnız bu parmak izleriyle yerel taramadan çıkarıldı. Gönderim aralığında gizli bilgi bulgusu kalmadı. Dokuz görsel, kurgusal filo ve işlem kayıtlarından üretildi. Kaynak PDF, ham veri ve yeniden dağıtım hakkı belirsiz dosyalar gönderim kapsamı dışında kaldı.
 
+Kabul commit’i `c2c23ea` için GitHub Quality hem dal gönderiminde hem PR olayında başarılı. Sprint 06.5 taslağının tabanı Sprint 06. [Push CI](https://github.com/skairipa08/FreightOS/actions/runs/48558846073) · [PR CI](https://github.com/skairipa08/FreightOS/actions/runs/48559086231) · [Taslak PR #5](https://github.com/skairipa08/FreightOS/pull/5)
+
 ## Sürüm denetimi ve sonraki kapsam
 
 Sprint 07’de pazaryerine teklif öncesi maliyet yansıtımı için ilk koşullar, eksik veri ve düşük güven durumlarının açıkça gösterilmesi, katalog sürümlerinin teklife taşınması ve şirket özel maliyetlerinin paylaşım sınırında korunmasıdır. EEA ham kaynak eşlemesi, daha geniş üretici kapsamı ve gerçek filo kalibrasyonu ayrı veri çalışması olarak açık. [Yol haritası](ROADMAP.md)
@@ -94,3 +96,4 @@ Sprint 07’de pazaryerine teklif öncesi maliyet yansıtımı için ilk koşull
 | C · Kaynaklı veri ve gözlemler | `2d79ef7`, `2e97b18` |
 | D · CPIE ile sürümlü bağlantı | `5c3f088` |
 | E · Filo ve katalog arayüzü | `864e4ec` |
+| F · Kabul raporu ve görsel kanıtlar | `c2c23ea` |
