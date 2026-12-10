@@ -28,6 +28,7 @@ const env = testEnv();
 const api = resolve(__dirname, '../apps/api');
 run(api, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], env);
 run(api, ['dist/seed.js'], env);
+run(api, ['dist/catalog-cli.js', 'seed'], env);
 
 switch (process.argv[2]) {
   case 'integration':

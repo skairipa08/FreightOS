@@ -2,11 +2,16 @@ import { PrismaClient } from '@prisma/client';
 import { readFile } from 'node:fs/promises';
 import { catalogFile, importCatalog } from './src/catalog-import';
 import { catalogReport } from './src/catalog';
+import { seedCatalog } from './src/catalog-starter';
 
 async function run() {
   const [command, manifestFile, dataFile] = process.argv.slice(2);
   const client = command === 'validate' ? null : new PrismaClient();
   try {
+    if (command === 'seed' && client) {
+      process.stdout.write(JSON.stringify(await seedCatalog(client), null, 2) + '\n');
+      return;
+    }
     if (command === 'report' && client) {
       process.stdout.write(JSON.stringify(await catalogReport(client), null, 2) + '\n');
       return;

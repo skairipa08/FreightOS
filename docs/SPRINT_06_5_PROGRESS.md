@@ -13,3 +13,7 @@ Uygulanabilir gider denetimi, değişken maliyet görünümü, filo toplamı ve 
 ## B · Katalog altyapısı
 
 Kaynak, aktarım partisi, değişmez katalog revizyonu ve karantina olayları ayrı tablolarda. Yerel NDJSON aktarımı, satır doğrulaması ve SHA-256 denetiminden geçer. Aynı dosya ve kaynak sürümü tekrarlanırsa katalog çoğalmaz. Katalog okuma API’si şirket üyeliğine, kalite özeti filo yetkisine bağlı. Küresel yazma komutları veritabanı işletim erişimi gerektirir.
+
+## C · Kaynaklı başlangıç verileri
+
+CPIE tablosundaki 20 marka için güncel ve eski aile adayları, beş C eğrisi, sekiz sınıf aralığı ve 16 karantina gözlemi işlendi. İki Ford teknik föyünden dört çekici varyantı, Schmitz Cargobull’dan bir dorse ve CNR ile Trucker’dan iki ayrı gözlem eklendi. EEA güncel yayın kaydı bulundu, doğrudan erişim zaman aşımına uğradı. [Kaynak ve aktarım rehberi](VEHICLE_CATALOG_SOURCES.md)

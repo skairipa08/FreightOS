@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { importCatalog } from '../src/catalog-import';
 import { catalogReport } from '../src/catalog';
+import { catalogCurve } from '@freightos/contracts';
 
 const digest = (data: string) => createHash('sha256').update(data).digest('hex');
 async function* stream(rows: string[]) { yield* rows; }
@@ -42,4 +43,21 @@ test('katalog içe aktarımı tekrar, karantina ve lisans koşullarını Postgre
   const reviews = await db.catalogReviewEvent.findMany({ where: { batch: { source: { sourceKey: key } } } });
   assert.deepEqual(reviews.map(row => row.reason).sort(), ['EVIDENCE_UNVERIFIED', 'INVALID_ROW', 'LICENSE_UNCONFIRMED']);
   assert.ok((await catalogReport(db)).quarantined >= 3);
+});
+
+test('kaynak P01–P05 eğrilerinin tüm noktaları PostgreSQL kataloğunda korunur', async t => {
+  const db = new PrismaClient();
+  t.after(() => db.$disconnect());
+  const all = await db.catalogRecord.findMany({
+    where: { kind: 'CURVE', batch: { source: { sourceKey: 'freightos-cpie', version: '0.2' } } }, orderBy: { key: 'asc' },
+  });
+  assert.deepEqual(all.map(row => {
+    const curve = catalogCurve.parse(row.payload);
+    assert.equal(curve.evidence, 'C');
+    assert.deepEqual(curve.configuration.points.map(point => Number(point.kg)), [0, 5000, 10000, 15000, 20000, 25000]);
+    return [curve.name, ...curve.configuration.points.map(point => Number(point.consumption))];
+  }), [
+    ['P01', 19, 21, 23, 25, 27, 29], ['P02', 21, 23.4, 25.8, 28.2, 30.6, 33], ['P03', 23, 25.6, 28.2, 30.8, 33.4, 36],
+    ['P04', 25, 28, 31, 34, 37, 40], ['P05', 27, 30, 33, 36, 39, 42],
+  ]);
 });
