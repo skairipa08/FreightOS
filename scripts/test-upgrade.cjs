@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { cpSync, mkdirSync, mkdtempSync, readdirSync } = require('node:fs');
+const { cpSync, mkdirSync, mkdtempSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { PrismaClient } = require('../apps/api/node_modules/@prisma/client');
@@ -16,15 +16,15 @@ if (!['postgres:', 'postgresql:'].includes(base.protocol)
   throw new Error('Yükseltme testi ayrı yerel freightos_test veritabanı gerektirir.');
 }
 
-const schema = 'sprint05_upgrade_' + randomUUID().replaceAll('-', '');
+const schema = 'sprint06_upgrade_' + randomUUID().replaceAll('-', '');
 base.searchParams.set('schema', schema);
 const scratch = mkdtempSync(join(tmpdir(), 'freightos-upgrade-'));
 mkdirSync(join(scratch, 'migrations'));
 cpSync(join(source, 'schema.prisma'), join(scratch, 'schema.prisma'));
 cpSync(join(source, 'migrations', 'migration_lock.toml'), join(scratch, 'migrations', 'migration_lock.toml'));
 
-const sprint05 = readdirSync(join(source, 'migrations'), { withFileTypes: true })
-  .filter(entry => entry.isDirectory() && entry.name.startsWith('20261209')).map(entry => entry.name).sort();
+const sprint05 = ['202612090001_fleet', '202612090002_drivers', '202612090003_trips', '202612090004_running_assignments'];
+const sprint06 = ['202612090005_finance', '202612090006_finance_reconciliation'];
 
 function deploy(url, schemaPath) {
   const result = spawnSync(process.execPath, [
@@ -42,17 +42,23 @@ function applyMigration(...names) {
 
 async function cleanInstall() {
   const url = new URL(base);
-  url.searchParams.set('schema', 'sprint05_clean_' + randomUUID().replaceAll('-', ''));
+  url.searchParams.set('schema', 'sprint06_clean_' + randomUUID().replaceAll('-', ''));
   deploy(url, join(source, 'schema.prisma'));
   const db = new PrismaClient({ datasourceUrl: url.toString() });
   try {
-    assert.deepEqual(await Promise.all([db.user.count(), db.vehicle.count(), db.driver.count(), db.trip.count()]), [0, 0, 0, 0]);
+    assert.deepEqual(await Promise.all([
+      db.user.count(), db.vehicle.count(), db.driver.count(), db.trip.count(), db.financeProfile.count(),
+      db.financialEstimate.count(), db.financeEntry.count(), db.financeReconciliation.count(),
+    ]), [0, 0, 0, 0, 0, 0, 0, 0]);
     const indexes = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'Trip'`;
     const names = indexes.map(index => index.indexname);
     for (const expected of ['Trip_open_freight_key', 'Trip_running_motor_key', 'Trip_running_trailer_key', 'Trip_running_driver_key']) {
       assert.ok(names.includes(expected), expected);
     }
-    console.log('Sprint 05 zinciri boş PostgreSQL şemasına kuruldu ve sefer kısıtları doğrulandı.');
+    const financeIndex = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'FinanceEntry_active_freight_key'`;
+    assert.equal(financeIndex.length, 1);
+    console.log('Sprint 06 zinciri boş PostgreSQL şemasına kuruldu. Sefer ve finans kısıtları doğrulandı.');
   } finally { await db.$disconnect(); }
 }
 
@@ -89,7 +95,6 @@ async function verify() {
     assert.equal(shipment.organizationId, organization);
     console.log('Sprint 03 → 04 yükseltmesi kullanıcı, şirket, üyelik ve yük kaydını korudu.');
     await db.$disconnect();
-    assert.equal(sprint05.length, 4);
     applyMigration(...sprint05);
     const [laterUser, laterOrganization, laterMembership, laterFreight] = await Promise.all([
       db.user.findUniqueOrThrow({ where: { id: user }, select: { email: true, emailVerifiedAt: true } }),
@@ -103,6 +108,18 @@ async function verify() {
     assert.deepEqual(laterFreight, shipment);
     assert.equal(await db.trip.count({ where: { organizationId: organization } }), 0);
     console.log('Sprint 04 → 05 yükseltmesi kullanıcı, şirket, üyelik ve yük kaydını korudu.');
+    const motor = await db.vehicle.create({ data: { organizationId: organization, plate: 'TEST 06',
+      plateKey: 'TEST06', plateCountry: 'DE', make: 'Kurgusal', model: 'Test', type: 'RIGID' } });
+    const driver = await db.driver.create({ data: { organizationId: organization, firstName: 'Kurgusal', lastName: 'Test', licenseClass: 'CE' } });
+    const legacy = await db.trip.create({ data: { organizationId: organization, freightId: freight, vehicleId: motor.id, driverId: driver.id,
+      reference: 'FR-LEGACY-06', status: 'COMPLETED', snapshot: { cargo: 'Kurgusal palet', weightKg: 9000 }, warnings: [],
+      vehiclePlate: motor.plate, driverName: 'Kurgusal Test', plannedPickup: new Date('2027-01-01'), plannedDelivery: new Date('2027-01-02') } });
+    await db.$disconnect();
+    applyMigration(...sprint06);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.equal((await db.freightListing.findUniqueOrThrow({ where: { id: freight } })).rateAmount.toFixed(2), '100.20');
+    assert.equal(await db.financialEstimate.count({ where: { organizationId: organization } }), 0);
+    console.log('Sprint 05 → 06 yükseltmesi operasyon kaydını ve navlunu korudu.');
   } finally { await db.$disconnect(); }
 }
 

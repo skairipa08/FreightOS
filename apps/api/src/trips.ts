@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
-import { idSchema, operationsOverviewSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
+import { idSchema, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
   tripQuerySchema, tripSchema, tripTransitionSchema, tripTransitions, type TripInput, type TripPatch, type TripQuery, type TripTransition } from '@freightos/contracts';
 import { Prisma, type Trip as TripRow, type TripStatusEvent } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -116,10 +116,11 @@ class Trips {
         }
         const { freight, vehicle, trailer, driver, warnings, plannedPickup, plannedDelivery } = await verifyAssignment(tx, organizationId, input, id,
           current?.freightId === input.freightId ? tripItem(current).snapshot.weightKg : undefined);
-        const snapshot = current?.freightId === input.freightId ? tripItem(current).snapshot : {
+        const snapshot = current?.freightId === input.freightId ? storedTripSnapshotSchema.parse(current.snapshot) : {
           cargo: freight.cargo, originCity: freight.originCity, originCountry: freight.originCountry,
           destinationCity: freight.destinationCity, destinationCountry: freight.destinationCountry,
           weightKg: freight.weightKg, pickupDate: freight.pickupDate.toISOString().slice(0, 10),
+          agreedFreight: { amount: freight.rateAmount.toFixed(2), currency: freight.currency, distanceKm: freight.distanceKm },
         };
         const data = { freightId: freight.id, vehicleId: vehicle.id, trailerId: trailer?.id ?? null, driverId: driver.id,
           vehiclePlate: vehicle.plate, trailerPlate: trailer?.plate ?? null, driverName: driver.firstName + ' ' + driver.lastName,

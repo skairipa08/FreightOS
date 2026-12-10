@@ -64,3 +64,7 @@ Görseller ve dönüşümleri [varlık manifestinde](VISUAL_ASSETS.md) kayıtlı
 ## Sprint 05
 
 Yeni bağımlılık, dış hizmet, Scheduler eklentisi veya görsel kaynak eklenmedi. Operasyon takvimi yerel tarayıcı tarih biçimlendirme API’sini ve mevcut bileşenleri kullanır. Sprint 05 görselleri kurgusal test kayıtlarından alınan uygulama ekranlarıdır.
+
+## Sprint 06
+
+Finans grafikleri mevcut HTML, CSS ve erişilebilir tablo bileşenleriyle üretildi. ECharts ve Recharts referansları incelendi. Yeni grafik paketi, kaynak kod kopyası, dış hizmet veya veri seti eklenmedi. P02 noktaları, kullanıcının brief’te paylaştığı sentetik referanstır. [ECharts](https://github.com/apache/echarts) · [Recharts](https://github.com/recharts/recharts)

@@ -97,3 +97,5 @@ export type Identity = z.infer<typeof identitySchema>;
 export * from './vehicles';
 export * from './drivers';
 export * from './trips';
+
+export * from './finance';

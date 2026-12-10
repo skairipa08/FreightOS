@@ -10,6 +10,8 @@ import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
 import { ApiError, request } from './api-client';
 import { operationApi, tripContextOptions } from './operations-api';
+import { useFinanceCopy } from './finance-copy';
+import { openFinance } from './finance-ui';
 import { useOperationsCopy } from './operations-copy';
 import { formatOperationTime } from './operations-time';
 import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, type OperationContext } from './operations-ui';
@@ -104,6 +106,7 @@ function TripDetail({ trip, timeZone, edit, context, setBusy, saved }: {
   setBusy: (value: boolean) => void; saved: (trip: Trip) => void;
 }) {
   const { t, label, locale } = useOperationsCopy();
+  const finance = useFinanceCopy();
   return <section className="private-panel operations-detail">
     <p><TripBadge trip={trip} /></p>
     <dl>{[
@@ -117,7 +120,10 @@ function TripDetail({ trip, timeZone, edit, context, setBusy, saved }: {
       [label('requiredEquipment'), trip.requiredEquipment ?? '—'], [label('tripNote'), trip.note ?? '—'],
     ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     <TripWarnings warnings={trip.warnings} />
-    {edit && <div className="private-actions"><Button className="secondary" onClick={edit}>{t.edit}</Button></div>}
+    <div className="private-actions">
+      {edit && <Button className="secondary" onClick={edit}>{t.edit}</Button>}
+      {context.organization.role !== 'VIEWER' && <Button className="secondary" onClick={() => openFinance('financeTrip', trip.id)}>{finance.label('analysis')}</Button>}
+    </div>
     {context.organization.role !== 'VIEWER' && tripTransitions[trip.status].length > 0 &&
       <TripStatusForm key={trip.version} trip={trip} context={context} setBusy={setBusy} saved={saved} />}
     <section className="operations-history">

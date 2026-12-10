@@ -6,11 +6,14 @@ import { AuditLogs, AuditLogsModule } from './audit-logs';
 import type { ApiRequest } from './http';
 import { Memberships, MembershipsModule } from './memberships';
 
-export type Permission = 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch';
+export type Permission = 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch' | 'finance-read' | 'finance-estimate'
+  | 'finance-profile' | 'finance-cost' | 'finance-revenue' | 'finance-correct' | 'finance-export';
+const financeManagement = ['finance-read', 'finance-estimate', 'finance-profile', 'finance-cost',
+  'finance-revenue', 'finance-correct', 'finance-export'] as const;
 const permissions: Record<Role, readonly Permission[]> = {
-  OWNER: ['read', 'write', 'archive', 'team', 'settings', 'fleet-manage', 'dispatch'],
-  ADMIN: ['read', 'write', 'archive', 'team', 'fleet-manage', 'dispatch'],
-  DISPATCHER: ['read', 'write', 'dispatch'],
+  OWNER: ['read', 'write', 'archive', 'team', 'settings', 'fleet-manage', 'dispatch', ...financeManagement],
+  ADMIN: ['read', 'write', 'archive', 'team', 'fleet-manage', 'dispatch', ...financeManagement],
+  DISPATCHER: ['read', 'write', 'dispatch', 'finance-estimate'],
   VIEWER: ['read'],
 };
 
