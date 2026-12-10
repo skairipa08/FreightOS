@@ -1,0 +1,208 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { fixtureAccount } from './fixture-account';
+
+const requireApi = createRequire(resolve('apps/api/package.json'));
+const { PrismaClient } = requireApi('@prisma/client') as typeof import('../../apps/api/node_modules/@prisma/client');
+const directory = 'docs/screenshots/sprint-07';
+test.use({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', reducedMotion: 'reduce' });
+
+async function capture(page: Page, name: string) {
+  if (process.env.SPRINT07_SCREENSHOTS !== 'true') return;
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, name + '.png'), animations: 'disabled', fullPage: name === 'pazaryeri-mobil' });
+}
+
+test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişiminden sonra görünmez', async ({ page, browser, baseURL }) => {
+  test.setTimeout(140_000);
+  const origin = baseURL!;
+  const buyer = await browser.newContext({ baseURL: origin, locale: 'tr-TR', timezoneId: 'Europe/Istanbul', reducedMotion: 'reduce' });
+  const carrier = await buyer.newPage();
+  carrier.setDefaultTimeout(12_000);
+  const db = new PrismaClient();
+  const orgs: string[] = [];
+
+  async function company(session: Page, name: string, activity: string, enabled = true) {
+    const result = await session.request.post('/api/v1/organization-management', {
+      headers: { Origin: origin },
+      data: { name, legalName: name, country: 'TR', city: 'Bursa', timeZone: 'Europe/Istanbul',
+        locale: 'tr', currency: 'EUR', activities: [activity] },
+    });
+    expect(result.status()).toBe(201);
+    const id = String((await result.json()).id);
+    orgs.push(id);
+    if (enabled) await db.organization.update({ where: { id }, data: { marketplacePilot: true } });
+    return id;
+  }
+
+  try {
+    await fixtureAccount(page, origin, 'sprint07');
+    await fixtureAccount(carrier, origin, 'sprint07');
+    const shipperId = await company(page, 'Atlas Pilot Gönderici', 'SHIPPER');
+    const carrierId = await company(carrier, 'Poyraz Pilot Taşıyıcı', 'CARRIER');
+    const blockedId = await company(carrier, 'Pilot Dışı Şirket', 'CARRIER', false);
+    const headers = (id: string) => ({ Origin: origin, 'X-Organization-Id': id });
+    const endpoint = '/api/v1/marketplace/listings';
+    const id = randomUUID();
+    const at = (days: number) => new Date(Math.floor(Date.now() / 60000) * 60000 + days * 86400000).toISOString();
+    const terms = {
+      title: 'Bursa–Lyon test sevkiyatı',
+      originCountry: 'TR', originCity: 'Bursa', destinationCountry: 'FR', destinationCity: 'Lyon',
+      category: 'Endüstriyel yük', description: 'Kurgusal palet sevkiyatı', weightKg: 12000, mode: 'FTL',
+      currency: 'EUR', taxBasis: 'NET', price: '1750.00', pickup: { start: at(4), end: at(5) },
+      delivery: { start: at(6), end: at(7) }, deadline: at(3), originAddress: 'Yalnızca iş ortaklarına açık kurgusal adres',
+    };
+    expect((await page.request.post(endpoint, { headers: headers(shipperId), data: { id, terms } })).status()).toBe(201);
+    expect((await carrier.request.get(endpoint + '/' + id, { headers: headers(carrierId) })).status()).toBe(404);
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.goto('/private-workspace?organization=' + shipperId + '&view=marketListings');
+    await page.getByRole('button', { name: 'Yeni ilan', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await capture(page, 'ilan-olusturma');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: terms.title, exact: true }).click();
+    const shipperDetail = page.getByRole('dialog', { name: terms.title });
+    await shipperDetail.getByRole('button', { name: 'Yayımla', exact: true }).click();
+    await expect(shipperDetail.getByRole('button', { name: 'Duraklat', exact: true })).toBeVisible();
+
+    await carrier.setViewportSize({ width: 1440, height: 960 });
+    await carrier.goto('/private-workspace?organization=' + carrierId + '&view=market');
+    const listing = carrier.getByRole('button', { name: terms.title, exact: true });
+    await expect(listing).toBeVisible();
+    await capture(carrier, 'pazaryeri-masaustu');
+    await capture(carrier, 'koyu-tema');
+    await listing.click();
+    const detail = carrier.getByRole('dialog', { name: terms.title });
+    await expect(detail.getByText(terms.originAddress)).toHaveCount(0);
+    await expect(detail.getByText('Kurgusal palet sevkiyatı')).toBeVisible();
+    await capture(carrier, 'ilan-detayi');
+    await carrier.keyboard.press('Escape');
+
+    const accessibility = await new AxeBuilder({ page: carrier }).include('main').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+    expect(accessibility.violations).toEqual([]);
+    await carrier.getByRole('button', { name: 'Açık tema' }).click();
+    await expect(carrier.locator('.private-app')).toHaveClass(/\blight\b/);
+    await capture(carrier, 'acik-tema');
+    await carrier.setViewportSize({ width: 390, height: 844 });
+    await expect(listing).toBeVisible();
+    expect(await carrier.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await capture(carrier, 'pazaryeri-mobil');
+    await carrier.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
+    await expect(carrier.getByRole('heading', { name: 'Marketplace', exact: true })).toBeVisible();
+    await carrier.getByRole('combobox', { name: 'Language', exact: true }).selectOption('de');
+    await expect(carrier.getByRole('heading', { name: 'Marktplatz', exact: true })).toBeVisible();
+    await carrier.getByRole('combobox', { name: 'Sprache', exact: true }).selectOption('tr');
+
+
+    await carrier.setViewportSize({ width: 1440, height: 960 });
+    const organization = carrier.getByRole('combobox', { name: 'Organizasyon', exact: true });
+    await organization.selectOption(blockedId);
+    await expect(listing).toHaveCount(0);
+    await expect(carrier.getByRole('heading', { name: 'Genel bakış', exact: true })).toBeVisible();
+    expect((await carrier.request.get(endpoint, { headers: headers(blockedId) })).status()).toBe(403);
+    await organization.selectOption(carrierId);
+    await expect(listing).toBeVisible();
+
+    const vehicle = await carrier.request.post('/api/v1/vehicles', { headers: headers(carrierId), data: {
+      plate: '34 PILOT ' + randomUUID().slice(0, 5).toUpperCase(), plateCountry: 'TR', make: 'Kurgusal', model: 'Rijit',
+      modelYear: null, type: 'RIGID', equipment: null, payloadKg: 15000, volumeM3: null, pallets: null, odometerKm: null,
+      status: 'AVAILABLE',
+    } });
+    expect(vehicle.status()).toBe(201);
+    const vehicleId = String((await vehicle.json()).id);
+    await listing.click();
+    await detail.getByRole('button', { name: 'Özel CPIE hesabı', exact: true }).click();
+    await expect(detail.locator('input[name=loadedKm]')).toBeVisible();
+    const motor = detail.locator('select').filter({ has: carrier.locator('option[value="' + vehicleId + '"]') });
+    await motor.selectOption(vehicleId);
+    await capture(carrier, 'cpie-teklif-oncesi');
+    for (const [name, value] of Object.entries({ loadedKm: '2200', emptyKm: '50', driveHours: '30', waitHours: '2', vehicleDays: '3' })) {
+      await detail.locator('input[name="' + name + '"]').fill(value);
+    }
+    const quoteResponse = carrier.waitForResponse(response => response.url().endsWith('/estimates') && response.request().method() === 'POST');
+    await detail.getByRole('button', { name: 'Hesapla', exact: true }).click();
+    const quote = await quoteResponse;
+    expect(quote.status()).toBe(201);
+    expect((await quote.json()).result.totalCost).toBeNull();
+    const missingCost = detail.getByRole('cell', { name: 'Eksik veri', exact: true }).first();
+    await expect(missingCost).toBeVisible();
+    await missingCost.scrollIntoViewIfNeeded();
+    await capture(carrier, 'eksik-maliyet');
+    await detail.getByRole('button', { name: 'Teklifler', exact: true }).click();
+    await detail.getByRole('button', { name: 'Teklif ver', exact: true }).click();
+    await detail.getByRole('checkbox', { name: 'Özel CPIE tahminini bağla' }).check();
+    await capture(carrier, 'teklif-verme');
+    const bidResponse = carrier.waitForResponse(response => response.url().endsWith('/bids') && response.request().method() === 'POST');
+    await detail.getByRole('button', { name: 'Teklifi gönder', exact: true }).click();
+    expect((await bidResponse).status()).toBe(201);
+
+    const competitorId = await company(carrier, 'Kurgusal Rakip Taşıyıcı', 'CARRIER');
+    const competitor = await carrier.request.post(endpoint + '/' + id + '/bids', { headers: headers(competitorId), data: {
+      requestKey: randomUUID(), listingVersion: 1, terms: { price: '1730', currency: 'EUR', taxBasis: 'NET',
+        pickupAt: terms.pickup.start, deliveryAt: terms.delivery.start, validUntil: terms.deadline },
+    } });
+    expect(competitor.status()).toBe(201);
+    await shipperDetail.getByRole('button', { name: 'Teklifler', exact: true }).click();
+    const compare = shipperDetail.getByRole('button', { name: 'Teklifleri karşılaştır', exact: true });
+    await expect(compare).toBeEnabled();
+    await capture(page, 'gelen-teklifler');
+    await compare.click();
+    await capture(page, 'teklif-karsilastirma');
+    await shipperDetail.getByRole('button', { name: 'Poyraz Pilot Taşıyıcı', exact: true }).click();
+    const revision = shipperDetail.getByRole('button', { name: 'Karşı teklif ver', exact: true });
+    await revision.click();
+    await shipperDetail.locator('input[name=price]').fill('1720');
+    await capture(page, 'karsi-teklif');
+    const counterResponse = page.waitForResponse(response => response.url().endsWith('/revisions') && response.request().method() === 'POST');
+    await shipperDetail.getByRole('button', { name: 'Karşı teklif gönder', exact: true }).click();
+    expect((await counterResponse).status()).toBe(201);
+
+    await carrier.goto('/private-workspace?organization=' + carrierId + '&view=marketBids');
+    await carrier.getByRole('button', { name: terms.title, exact: true }).click();
+    const acceptBid = carrier.getByRole('button', { name: 'Karşı teklifi kabul et', exact: true });
+    const accepted = carrier.waitForResponse(response => /\/marketplace\/bids\/.*\/status$/.test(response.url()) && response.request().method() === 'PATCH');
+    await acceptBid.click();
+    expect((await accepted).status()).toBe(200);
+
+    await page.reload();
+    await page.getByRole('button', { name: terms.title, exact: true }).click();
+    await shipperDetail.getByRole('button', { name: 'Teklifler', exact: true }).click();
+    await shipperDetail.getByRole('button', { name: 'Poyraz Pilot Taşıyıcı', exact: true }).click();
+    await shipperDetail.getByRole('button', { name: 'Teklifi seç', exact: true }).click();
+    const reservation = page.waitForResponse(response => response.url().endsWith('/select') && response.request().method() === 'POST');
+    await shipperDetail.getByRole('button', { name: 'Onaya gönder', exact: true }).click();
+    expect((await reservation).status()).toBe(201);
+
+    await carrier.goto('/private-workspace?organization=' + carrierId + '&view=marketJobs');
+    await carrier.getByRole('button', { name: terms.title, exact: true }).click();
+    await expect(detail.getByRole('button', { name: 'Şartları onayla', exact: true })).toBeVisible();
+    await capture(carrier, 'rezervasyon-onayi');
+    await detail.getByRole('button', { name: 'Şartları onayla', exact: true }).click();
+    await expect(detail.getByText(terms.originAddress)).toBeVisible();
+    await capture(carrier, 'kesinlesen-is');
+    await detail.getByRole('button', { name: 'Sefer planla', exact: true }).click();
+    const planner = carrier.getByRole('dialog', { name: 'Yeni sefer', exact: true });
+    await expect(planner.getByText(terms.title, { exact: true })).toBeVisible();
+    await expect(planner.locator('input[name=pickup]')).toHaveAttribute('readonly', '');
+    await capture(carrier, 'sefer-entegrasyonu');
+
+    await carrier.goto('/private-workspace?organization=' + carrierId + '&view=marketMessages');
+    await carrier.getByRole('button', { name: new RegExp(terms.title) }).click();
+    await carrier.getByRole('textbox', { name: 'Mesaj', exact: true }).fill('Kurgusal yükleme için hazırız.');
+    await carrier.getByRole('button', { name: 'Gönder', exact: true }).click();
+    await expect(carrier.getByText('Kurgusal yükleme için hazırız.')).toBeVisible();
+    await capture(carrier, 'mesajlasma');
+    await page.goto('/private-workspace?organization=' + shipperId + '&view=marketNotices');
+    await expect(page.getByText(/Yeni mesaj/i).first()).toBeVisible();
+    await capture(page, 'bildirim-merkezi');
+
+  } finally {
+    if (orgs.length) await db.organization.updateMany({ where: { id: { in: orgs } }, data: { marketplacePilot: false } });
+    await db.$disconnect();
+    await buyer.close();
+  }
+});

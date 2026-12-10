@@ -78,7 +78,7 @@ export const costContext = z.strictObject({
   trailerOwnership: z.enum(['OWNED', 'LEASED']).optional(),
   ferry: z.boolean().optional(), refrigerated: z.boolean().optional(),
 });
-export const calculationInput = z.strictObject({
+export const calculationBase = z.strictObject({
   id: idSchema.optional(), freightId: idSchema.optional(), tripId: idSchema.optional(),
   title: name.default('Temel'), date: z.iso.date(), currency: financeCurrency,
   vehicleId: idSchema.optional(), trailerId: idSchema.optional(), driverId: idSchema.optional(),
@@ -96,7 +96,8 @@ export const calculationInput = z.strictObject({
   tollIncludesCrossings: z.boolean().default(false),
   costContext: costContext.optional(),
   lines: z.array(costInput).max(32).default([]), exchange: z.array(exchangeInput).max(12).default([]),
-}).refine(input => Boolean(input.freightId || input.tripId), { path: ['freightId'] });
+});
+export const calculationInput = calculationBase.refine(input => Boolean(input.freightId || input.tripId), { path: ['freightId'] });
 const amount = z.string();
 export const calculationLine = z.object({
   category: costCategory, status: lineStatus, quantity: amount.nullable(), unit: z.string().nullable(),

@@ -23,3 +23,12 @@
 | 12 | Yeterli saha verisinden sonra öğrenme, araç kalibrasyonu ve risk ayarlı optimizasyon. |
 
 06.5 başlangıç kataloğu ve P02 kalem doğrulaması tamamlandı. EEA ham veri eşlemesi ve daha geniş marka/dorse kapsamı veri çalışmasında açık. 07’de fiyat eşiğini pazaryerine taşırken kapsam ve kanıt düzeyi teklifte korunacak. CPIE 0.2’nin pilot hedefleri yakıt ve toplam maliyet ortalama mutlak yüzde hatası için <%10, yeterli araç verisinde özel yakıt tahmini için <%5 ve kaynağın/eksikliğin izlenebilirliği için %100. Pilot ölçümü planlı.
+
+## Vehicle Data Expansion
+
+- EEA ağır vasıta ham dosya erişimi ve doğrulanmış alan eşlemesi.
+- VECTO veri setlerinin kaynak, sürüm ve lisans koşullarının doğrulanması.
+- Mercedes-Benz, Volvo, Scania, MAN, DAF, Renault Trucks, Iveco ve diğer üreticilerin teknik varyantları.
+- Dağıtım hakları doğrulanan kaynak lisansları ve gerçek filo tüketim kalibrasyonu.
+
+Bu iş paketi pazaryeri pilotunun dışında ilerler. Sprint 08 eşleştirmesi için pilotun yayın, teklif, rezervasyon, gizlilik ve sefer akışları kabul edilmelidir. Katalog kapsamı ve CPIE eksik veri davranışı eşleştirme girdilerinde görünür kalmalıdır.

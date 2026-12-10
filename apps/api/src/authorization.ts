@@ -7,13 +7,13 @@ import type { ApiRequest } from './http';
 import { Memberships, MembershipsModule } from './memberships';
 
 export type Permission = 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch' | 'finance-read' | 'finance-estimate'
-  | 'finance-profile' | 'finance-cost' | 'finance-revenue' | 'finance-correct' | 'finance-export';
+  | 'finance-profile' | 'finance-cost' | 'finance-revenue' | 'finance-correct' | 'finance-export' | 'marketplace-write' | 'marketplace-book';
 const financeManagement = ['finance-read', 'finance-estimate', 'finance-profile', 'finance-cost',
   'finance-revenue', 'finance-correct', 'finance-export'] as const;
 const permissions: Record<Role, readonly Permission[]> = {
-  OWNER: ['read', 'write', 'archive', 'team', 'settings', 'fleet-manage', 'dispatch', ...financeManagement],
-  ADMIN: ['read', 'write', 'archive', 'team', 'fleet-manage', 'dispatch', ...financeManagement],
-  DISPATCHER: ['read', 'write', 'dispatch', 'finance-estimate'],
+  OWNER: ['read', 'write', 'archive', 'team', 'settings', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement],
+  ADMIN: ['read', 'write', 'archive', 'team', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement],
+  DISPATCHER: ['read', 'write', 'dispatch', 'finance-estimate', 'marketplace-write'],
   VIEWER: ['read'],
 };
 

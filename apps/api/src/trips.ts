@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
-import { idSchema, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
+import { idSchema, marketBidTerms, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
   tripQuerySchema, tripSchema, tripTransitionSchema, tripTransitions, type TripInput, type TripPatch, type TripQuery, type TripTransition } from '@freightos/contracts';
 import { Prisma, type Trip as TripRow, type TripStatusEvent } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +8,7 @@ import { AuditLogs } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
+import { notice } from './marketplace-access';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
 import { driverIdle, runningTrip, usesVehicle, vehicleBusy, vehicleIdle, verifyAssignment } from './trip-rules';
 
@@ -116,6 +117,27 @@ class Trips {
         }
         const { freight, vehicle, trailer, driver, warnings, plannedPickup, plannedDelivery } = await verifyAssignment(tx, organizationId, input, id,
           current?.freightId === input.freightId ? tripItem(current).snapshot.weightKg : undefined);
+        const booking = await tx.transportBooking.findFirst({ where: { carrierId: organizationId, freightId: freight.id, status: 'CONFIRMED' },
+          select: { snapshot: true, id: true, listing: { select: { organizationId: true } } } });
+        if (booking) {
+          const terms = marketBidTerms.parse((booking.snapshot as { terms: Prisma.JsonValue }).terms);
+          if ((terms.vehicleType && terms.vehicleType !== vehicle.type) || Date.parse(terms.pickupAt) !== plannedPickup.getTime()
+            || Date.parse(terms.deliveryAt) !== plannedDelivery.getTime()) {
+            operationConflict('MARKET_TERMS_LOCKED', 'Sefer planı onaylanmış araç ve zaman şartlarına uymalı.');
+          }
+          if (terms.trailerKind) {
+            const registered = trailer?.registeredTechnical as { trailerKind?: string } | null | undefined;
+            const linked = trailer?.catalogVariantId ? await tx.catalogRecord.findUnique({ where: { id: trailer.catalogVariantId }, select: { payload: true } }) : null;
+            const catalogue = linked?.payload as { trailerKind?: string } | null | undefined;
+            if ((registered?.trailerKind ?? catalogue?.trailerKind) !== terms.trailerKind) {
+              operationConflict('MARKET_EQUIPMENT', 'Dorse tipi onaylanmış taşıma şartına uymalı.');
+            }
+          }
+          if (await tx.trip.findFirst({ where: { organizationId, freightId: freight.id,
+            id: id ? { not: id } : undefined, status: { not: 'CANCELLED' } }, select: { id: true } })) {
+            operationConflict('MARKET_TRIP_EXISTS', 'Bu taşıma işi zaten bir sefere bağlı.');
+          }
+        }
         const snapshot = current?.freightId === input.freightId ? storedTripSnapshotSchema.parse(current.snapshot) : {
           cargo: freight.cargo, originCity: freight.originCity, originCountry: freight.originCountry,
           destinationCity: freight.destinationCity, destinationCountry: freight.destinationCountry,
@@ -131,6 +153,7 @@ class Trips {
           : await tx.trip.create({ data: { ...data, organizationId, reference: 'FR-' + randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase(),
             status: input.status, events: { create: { actorId: request.scope!.userId, next: input.status } } }, include });
         await this.audit.record(request, current ? 'TRIP_UPDATED' : 'TRIP_CREATED', { resourceId: row.id }, tx);
+        if (booking && !current) await notice(tx, booking.listing.organizationId, 'TRANSPORT_STATUS', booking.id);
         return detail(row);
       });
     } catch (error) {
@@ -186,6 +209,9 @@ class Trips {
             reason: input.reason, recordedAt: time } },
         }, include: { events: { orderBy: eventOrder } } });
         await this.audit.record(request, 'TRIP_STATUS_CHANGED', { resourceId: row.id }, tx);
+        const booked = await tx.transportBooking.findFirst({ where: { carrierId: organizationId, freightId: row.freightId, status: 'CONFIRMED' },
+          select: { id: true, listing: { select: { organizationId: true } } } });
+        if (booked) await notice(tx, booked.listing.organizationId, 'TRANSPORT_STATUS', booked.id);
         return detail(row);
       });
     } catch (error) {

@@ -53,3 +53,16 @@ Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kı
 ## Sprint 06.5 · Araç kataloğu
 
 34, 39, 44 ve 68–73 kapsamlarında araç kaydına isteğe bağlı kaynaklı varyant, belgeyle doğrulanan teknik alanlar, ayrı tüketim eğrisi ve sefer maliyeti kapsam denetimi eklendi. Dizel için katalogdan CPIE teklifi doğrulandı. Başlangıç kataloğunda dört çekici, bir dorse, beş düşük güvenli araştırma eğrisi ve yedi kaynaklı gözlem bulunur. Geniş EEA ham veri aktarımı, diğer enerji türleriyle maliyet ve telemetri kalibrasyonu planlı.
+
+## Sprint 07 pilot pazaryeri
+
+| Alan | Durum ve sınır |
+|---|---|
+| İlan ve filtreler | PostgreSQL üzerinde geliştirilmiş. Özel yükü ilana dönüştürme ve yayımlama ayrı kullanıcı işlemleridir. Bir para birimi seçildiğinde fiyatla filtreleme ve sıralama yapılır. |
+| Kapalı teklif ve rezervasyon | Şirket başına tek teklif, değişmez revizyonlar, iki taraflı onay ve etkin rezervasyon benzersizliği. Gerçek zamanlı açık artırma planlandı. |
+| CPIE | İlanla ilişkili tahmin taşıyıcıya özeldir. Kullanıcı tahmini mesafe ve gider girebilir. Otomatik rota ve ücret verisi planlandı. |
+| Operasyon ve finans | Onaylanan iş taşıyıcıda özel yük açar. Mevcut sefer ve mutabakat akışları kullanılır. Ortak taşıma durumu ve anlaşılmış navlun paylaşılır. |
+| Doğrudan talep, mesaj, bildirim, şablon | Pilot kapsamı. Şablondan yeni taslak için yeni tarihler zorunludur. Zamanlanmış yayın ve harici bildirim planlandı. |
+| Ticari erişim | Pilot varsayılan kapalıdır. Canlı ticari açılış ve tam şirket doğrulaması planlandı. |
+
+Aşama ve kabul kanıtları için [Sprint 07 raporuna](SPRINT_07_REPORT.md) bakın.

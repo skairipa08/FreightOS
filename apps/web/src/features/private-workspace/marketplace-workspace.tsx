@@ -1,0 +1,429 @@
+import { useQuery } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { freightSchema, marketAck, marketBid, marketBooking, marketChange, marketCompany, marketConversation,
+  marketListing, marketMessage, marketMessageInput, marketMetrics, marketNotice, marketPage, marketQuery, marketSave,
+  marketTemplate, profileView, trailerKind, vehiclePageSchema, vehicleTypeSchema } from '@freightos/contracts';
+import type { z } from 'zod';
+import { Bookmark, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { FormField } from '@/components/ui/form-field';
+import { request } from './api-client';
+import { FinanceCalculator } from './finance-calculator';
+import { useMarketCopy, type MarketView } from './marketplace-copy';
+import { marketKey, useMarketQuery, useMarketWrite, type Listing } from './marketplace-api';
+import { MarketListingEditor } from './marketplace-editor';
+import { MarketBids } from './marketplace-offers';
+import { tripContextOptions } from './operations-api';
+import { formatOperationTime, organizationInstant } from './operations-time';
+import { formText, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
+import type { BookingTrip } from './trip-editor';
+
+export default function MarketplaceWorkspace({ context, view, canQuote, freightId, planTrip }: {
+  context: OperationContext; view: MarketView; canQuote: boolean; freightId?: string;
+  planTrip: (record: BookingTrip) => void;
+}) {
+  const company = useQuery(tripContextOptions(context));
+  const { tr } = useMarketCopy();
+  return <div className="market-area">
+    <OperationResult pending={company.isPending} error={company.error} retry={() => void company.refetch()} />
+    {company.data && <>
+      {view === 'market' && <MarketplaceListings context={context} mine={false} canQuote={canQuote} timeZone={company.data.timeZone} />}
+      {view === 'marketListings' && <MarketplaceListings context={context} mine canQuote={false} timeZone={company.data.timeZone} freightId={freightId} />}
+      {view === 'marketBids' && <MarketBids context={context} timeZone={company.data.timeZone} />}
+      {view === 'marketJobs' && <MarketJobs context={context} timeZone={company.data.timeZone} planTrip={planTrip} />}
+      {view === 'marketMessages' && <MarketMessages context={context} timeZone={company.data.timeZone} />}
+      {view === 'marketNotices' && <MarketNotices context={context} timeZone={company.data.timeZone} />}
+    </>}
+    <small className="finance-meta">{tr('Erişim yalnızca pilot şirketlere açıktır.', 'Access is limited to pilot companies.', 'Zugang für Pilotunternehmen.')}</small>
+  </div>;
+}
+
+export function MarketplaceMetrics({ context, open, views }: { context: OperationContext; open: (view: MarketView) => void; views: MarketView[] }) {
+  const { tr, titles, locale } = useMarketCopy();
+  const metrics = useMarketQuery(context, '/metrics', marketMetrics);
+  const fields = [
+    ['listings', 'marketListings', tr('Yayındaki ilan', 'Published listings', 'Veröffentlichte Inserate')],
+    ['inbound', 'marketListings', tr('Gelen teklif', 'Incoming bids', 'Eingegangene Angebote')],
+    ['outbound', 'marketBids', tr('Giden teklif', 'Outgoing bids', 'Abgegebene Angebote')],
+    ['pending', 'marketJobs', tr('Onay bekleyen', 'Awaiting confirmation', 'Bestätigung ausstehend')],
+    ['confirmed', 'marketJobs', tr('Kesinleşen iş', 'Confirmed jobs', 'Bestätigte Aufträge')],
+    ['unread', 'marketMessages', tr('Okunmamış mesaj', 'Unread messages', 'Ungelesene Nachrichten')],
+  ] as const;
+  return <section className="private-panel market-area" aria-label={titles.market}>
+    <h2>{titles.market}</h2>
+    <OperationResult pending={metrics.isPending} error={metrics.error} retry={() => void metrics.refetch()} />
+    {metrics.data && <ul className="market-metrics">{fields.filter(([, route]) => views.includes(route)).map(([key, route, label]) => <li key={key}>
+      <Button className="secondary" onClick={() => open(route)}><strong>{metrics.data?.[key].toLocaleString(locale)}</strong>{label}</Button>
+    </li>)}</ul>}
+  </section>;
+}
+
+function MarketplaceListings({ context, mine, canQuote, timeZone, freightId }: {
+  context: OperationContext; mine: boolean; canQuote: boolean; timeZone: string; freightId?: string;
+}) {
+  const { tr, t, money, status, locale } = useMarketCopy();
+  const [view, setView] = useState<'mine' | 'open' | 'saved' | 'requests'>(mine ? 'mine' : 'open');
+  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [invalid, setInvalid] = useState(false);
+  const [detail, setDetail] = useState<string>();
+  const [create, setCreate] = useState(Boolean(freightId));
+  const [templates, setTemplates] = useState(false);
+  const writable = context.organization.role !== 'VIEWER';
+  const list = useMarketQuery(context, queryPath('/listings', { ...filters, view, page, limit: 20 }), marketPage);
+  const queryTitle = mine ? tr('İlanlarım', 'My listings', 'Meine Inserate') : tr('Yükler', 'Loads', 'Frachten');
+  const switches = [
+    ['open', tr('Açık yükler', 'Open loads', 'Offene Frachten')], ['saved', tr('Kaydedilenler', 'Saved', 'Gespeichert')],
+    ['requests', tr('Doğrudan talepler', 'Direct requests', 'Direktanfragen')],
+  ] as const;
+  const ownerSwitches = [
+    ['mine', tr('Yük ilanları', 'Load listings', 'Frachtinserate')], ['requests', tr('Doğrudan talepler', 'Direct requests', 'Direktanfragen')],
+  ] as const;
+  const filterFields = [
+    ['search', tr('Yük veya şehir', 'Cargo or city', 'Fracht oder Stadt'), 'search'],
+    ['originCountry', tr('Çıkış ülkesi (ISO)', 'Origin country (ISO)', 'Startland (ISO)'), 'text'],
+    ['destinationCountry', tr('Varış ülkesi (ISO)', 'Destination country (ISO)', 'Zielland (ISO)'), 'text'],
+    ['originCity', tr('Çıkış şehri', 'Origin city', 'Startort'), 'text'],
+    ['destinationCity', tr('Varış şehri', 'Destination city', 'Zielort'), 'text'],
+    ['pickupOn', tr('Yükleme tarihi', 'Pickup date', 'Abholdatum'), 'date'],
+    ['publishedSince', tr('Yayım başlangıcı', 'Published since', 'Veröffentlicht seit'), 'date'],
+    ['category', tr('Yük kategorisi', 'Cargo category', 'Frachtkategorie'), 'text'],
+    ['currency', tr('Para birimi', 'Currency', 'Währung'), 'text'],
+    ['minWeight', tr('Asgari ağırlık (kg)', 'Minimum weight (kg)', 'Mindestgewicht (kg)'), 'number'],
+    ['maxWeight', tr('Azami ağırlık (kg)', 'Maximum weight (kg)', 'Höchstgewicht (kg)'), 'number'],
+    ['minPrice', tr('Asgari fiyat', 'Minimum price', 'Mindestpreis'), 'text'],
+    ['maxPrice', tr('Azami fiyat', 'Maximum price', 'Höchstpreis'), 'text'],
+  ] as const;
+
+  function filter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = Object.fromEntries(Array.from(new FormData(event.currentTarget), ([key, value]) => [
+      key, ['originCountry', 'destinationCountry', 'currency'].includes(key) ? String(value).trim().toUpperCase() : String(value).trim(),
+    ]).filter(([, value]) => value));
+    const parsed = marketQuery.safeParse({ ...values, view });
+    setInvalid(!parsed.success);
+    if (parsed.success) { setPage(1); setFilters(values); }
+  }
+  return <>
+    <div className="private-actions market-toolbar">
+      {(mine ? ownerSwitches : switches).map(([key, label]) => <Button key={key} className="secondary" aria-pressed={view === key}
+        onClick={() => { setView(key); setPage(1); }}>{label}</Button>)}
+      {mine && writable && <><Button onClick={() => setCreate(true)}><Plus size={16} aria-hidden="true" />{tr('Yeni ilan', 'New listing', 'Neues Inserat')}</Button>
+        <Button className="secondary" onClick={() => setTemplates(true)}>{tr('Şablonlar', 'Templates', 'Vorlagen')}</Button></>}
+    </div>
+    <form className="private-panel private-form market-filters" onSubmit={filter}>
+      <div className="finance-fields">
+        {filterFields.slice(0, 3).map(([name, label, type]) => <FormField key={name} label={label}><input name={name} type={type} /></FormField>)}
+        <FormField label={tr('Sıralama', 'Sort', 'Sortierung')}><select name="sort">
+          <option value="newest">{tr('En yeni', 'Newest', 'Neueste')}</option><option value="pickup">{tr('Yükleme tarihi', 'Pickup date', 'Abholdatum')}</option>
+          <option value="price">{tr('Fiyat', 'Price', 'Preis')}</option>
+        </select></FormField>
+      </div>
+      <details><summary>{tr('Diğer filtreler', 'More filters', 'Weitere Filter')}</summary>
+        <div className="finance-fields">
+          {filterFields.slice(3).map(([name, label, type]) => <FormField key={name} label={label}><input name={name} type={type} /></FormField>)}
+          <FormField label={tr('Yük tipi', 'Load type', 'Ladungsart')}><select name="mode"><option value="">—</option><option>FTL</option><option>LTL</option></select></FormField>
+          <FormField label={tr('Araç tipi', 'Vehicle type', 'Fahrzeugtyp')}><select name="vehicleType"><option value="">—</option>
+            {vehicleTypeSchema.options.filter(code => code !== 'TRAILER').map(code => <option key={code}>{code}</option>)}
+          </select></FormField>
+          <FormField label={tr('Dorse tipi', 'Trailer type', 'Aufliegertyp')}><select name="trailerKind"><option value="">—</option>
+            {trailerKind.options.map(code => <option key={code}>{code}</option>)}
+          </select></FormField>
+        </div>
+      </details>
+      {invalid && <p role="alert">{tr('Filtreleri kontrol edin. Fiyat aralığı ve fiyat sıralaması için para birimi gerekir.', 'Check filters. Price range and price sorting require a currency.', 'Prüfen Sie die Filter. Preisbereich und Sortierung nach Preis erfordern eine Währung.')}</p>}
+      <Button type="submit">{tr('Yükleri filtrele', 'Filter loads', 'Frachten filtern')}</Button>
+    </form>
+    <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.total === 0} />
+    {list.data && list.data.items.length > 0 && <div className="private-panel market-results">
+      <OperationTable title={queryTitle} items={list.data.items} fields={[
+        { id: 'load', label: tr('Yük', 'Load', 'Fracht'), render: row => <Button className="secondary market-row-button" onClick={() => setDetail(row.id)}>{row.terms.title}</Button> },
+        { id: 'lane', label: tr('Güzergâh', 'Route', 'Strecke'), render: row => <span>{row.terms.originCity} ({row.terms.originCountry}) → {row.terms.destinationCity} ({row.terms.destinationCountry})</span> },
+        { id: 'pickup', label: tr('Yükleme', 'Pickup', 'Abholung'), render: row => <time dateTime={row.terms.pickup.start}>{formatOperationTime(row.terms.pickup.start, locale, timeZone)}</time> },
+        { id: 'weight', label: tr('Yük tipi', 'Load type', 'Ladungsart'), render: row => <span>{row.terms.mode} · {row.terms.weightKg.toLocaleString(locale)} kg</span> },
+        { id: 'price', label: tr('Fiyat', 'Price', 'Preis'), render: row => <strong>{money(row.terms.price, row.terms.currency)}</strong> },
+        { id: 'status', label: t.status, render: row => <span>{status(row.status)}{row.saved && <Bookmark size={14} aria-label={tr('Kaydedildi', 'Saved', 'Gespeichert')} />}</span> },
+      ]} />
+      <OperationPager page={page} limit={20} total={list.data.total} change={setPage} />
+    </div>}
+    {detail && <ListingDetail key={detail} context={context} id={detail} canQuote={canQuote} timeZone={timeZone} close={() => setDetail(undefined)} />}
+    {create && <CreateListing context={context} timeZone={timeZone} freightId={freightId} close={() => setCreate(false)}
+      saved={row => { setCreate(false); setDetail(row.id); }} />}
+    {templates && <MarketTemplates context={context} timeZone={timeZone} close={() => setTemplates(false)}
+      saved={row => { setTemplates(false); setDetail(row.id); }} />}
+  </>;
+}
+
+function CreateListing({ context, timeZone, freightId, close, saved }: {
+  context: OperationContext; timeZone: string; freightId?: string; close: () => void; saved: (row: Listing) => void;
+}) {
+  const { t, tr } = useMarketCopy();
+  const [id] = useState(() => crypto.randomUUID());
+  const carriers = useMarketQuery(context, '/carriers?limit=50', marketCompany.array());
+  const freight = useQuery({ queryKey: [...marketKey(context.userId, context.organization.id), 'freight', freightId], enabled: !!freightId,
+    queryFn: ({ signal }) => request('/freight-listings/' + freightId, freightSchema, { signal, organizationId: context.organization.id }) });
+  const write = useMarketWrite(context, marketListing, saved);
+  const title = tr('İlan oluştur', 'Create a listing', 'Inserat erstellen');
+  return <Dialog open onOpenChange={open => { if (!open && !write.isPending) close(); }} title={title} drawer visibleTitle
+    className="private-workspace private-dialog market-drawer" closeLabel={t.close}>
+    <OperationResult pending={!!freightId && freight.isPending} error={freight.error ?? carriers.error}
+      retry={() => { void carriers.refetch(); if (freightId) void freight.refetch(); }} />
+    {(!freightId || freight.data) && <MarketListingEditor title={tr('İlan şartları', 'Listing terms', 'Inseratbedingungen')} timeZone={timeZone}
+      recipients={carriers.data ?? []} freight={freight.data} busy={write.isPending} error={write.error}
+      save={(terms, recipientId) => write.mutate({ method: 'POST', path: '/listings', body: { id, terms, recipientId, freightId } })} />}
+  </Dialog>;
+}
+
+function ListingDetail({ context, id, timeZone, canQuote, close }: {
+  context: OperationContext; id: string; timeZone: string; canQuote: boolean; close: () => void;
+}) {
+  const { t, tr, locale, status, money, errorText } = useMarketCopy();
+  const [panel, setPanel] = useState<'terms' | 'quote' | 'bids' | 'edit'>('terms');
+  const [estimate, setEstimate] = useState<{ id: string; version: number }>();
+  const [notice, setNotice] = useState('');
+  const listing = useMarketQuery(context, '/listings/' + id, marketListing);
+  const write = useMarketWrite(context, marketListing, () => setPanel('terms'));
+  const save = useMarketWrite(context, marketSave);
+  const template = useMarketWrite(context, marketTemplate, row => setNotice(row.name));
+  const row = listing.data;
+  const writable = context.organization.role !== 'VIEWER';
+  const owner = writable && row?.mine;
+  const bid = canQuote && writable && !row?.mine && row?.status === 'PUBLISHED';
+  const canEdit = owner && row && ['DRAFT', 'PUBLISHED', 'PAUSED'].includes(row.status);
+  const date = (value: string) => formatOperationTime(value, locale, timeZone);
+  const adjustStatus = (value: z.infer<typeof marketChange>['status']) => row && write.mutate({
+    method: 'PATCH', path: '/listings/' + row.id + '/status', body: { version: row.version, status: value },
+  });
+  const title = row?.terms.title ?? tr('İlan detayı', 'Listing details', 'Inseratdetails');
+  return <Dialog open onOpenChange={open => { if (!open && !write.isPending) close(); }} title={title} drawer visibleTitle
+    className="private-workspace private-dialog market-drawer" closeLabel={t.close}>
+    <OperationResult pending={listing.isPending} error={listing.error} retry={() => void listing.refetch()} />
+    {row && <>
+      <div className="private-actions market-toolbar">
+        <Button className="secondary" aria-pressed={panel === 'terms'} onClick={() => setPanel('terms')}>{tr('İlan', 'Listing', 'Inserat')}</Button>
+        <Button className="secondary" aria-pressed={panel === 'bids'} onClick={() => setPanel('bids')}>{tr('Teklifler', 'Bids', 'Angebote')}</Button>
+        {bid && <Button className="secondary" aria-pressed={panel === 'quote'} onClick={() => setPanel('quote')}>{tr('Özel CPIE hesabı', 'Private CPIE estimate', 'Private CPIE-Kalkulation')}</Button>}
+        {canEdit && <Button className="secondary" aria-pressed={panel === 'edit'} onClick={() => setPanel('edit')}>{t.edit}</Button>}
+      </div>
+      {panel === 'terms' && <>
+        <p className="market-title-lane">{row.terms.originCity} → {row.terms.destinationCity}</p>
+        <p>{row.owner.name} · {row.owner.verified ? tr('Doğrulanmış', 'Verified', 'Verifiziert') : tr('Doğrulanmamış', 'Unverified', 'Nicht verifiziert')} · {status(row.status)} · v{row.version}</p>
+        <p>{row.terms.description}</p>
+        <dl className="finance-compact">
+          <div><dt>{tr('Yükleme', 'Pickup', 'Abholung')}</dt><dd>{date(row.terms.pickup.start)} – {date(row.terms.pickup.end)}</dd></div>
+          <div><dt>{tr('Teslim', 'Delivery', 'Zustellung')}</dt><dd>{date(row.terms.delivery.start)} – {date(row.terms.delivery.end)}</dd></div>
+          <div><dt>{tr('Son teklif zamanı', 'Bid deadline', 'Angebotsfrist')}</dt><dd>{date(row.terms.deadline)} · {timeZone}</dd></div>
+          <div><dt>{tr('Yük ve ekipman', 'Cargo and equipment', 'Fracht und Ausrüstung')}</dt><dd>{[
+            row.terms.mode, row.terms.category, row.terms.weightKg.toLocaleString(locale) + ' kg',
+            row.terms.volumeM3 && row.terms.volumeM3 + ' m³', row.terms.pallets && row.terms.pallets + ' ' + tr('palet', 'pallets', 'Paletten'),
+            row.terms.vehicleType, row.terms.trailerKind, row.terms.temperatureC !== null && row.terms.temperatureC + ' °C',
+            row.terms.adr && 'ADR', row.terms.equipment,
+          ].filter(Boolean).join(' · ')}</dd></div>
+          <div><dt>{tr('Fiyat ve vade', 'Price and payment', 'Preis und Zahlungsziel')}</dt><dd>{money(row.terms.price, row.terms.currency)} · {row.terms.taxBasis}
+            {row.terms.paymentDays !== null && ' · ' + row.terms.paymentDays + ' ' + tr('gün', 'days', 'Tage')}</dd></div>
+          {row.terms.conditions && <div><dt>{tr('Şartlar', 'Terms', 'Bedingungen')}</dt><dd>{row.terms.conditions}</dd></div>}
+          {row.privateTerms && <div><dt>{tr('Özel bilgiler', 'Private details', 'Private Angaben')}</dt><dd>{Object.values(row.privateTerms).filter(Boolean).join(' · ') || '—'}</dd></div>}
+          {row.recipient && <div><dt>{tr('Doğrudan talep', 'Direct request', 'Direktanfrage')}</dt><dd>{row.recipient.name}</dd></div>}
+        </dl>
+        <div className="private-actions">
+          {!row.mine && context.organization.role !== 'VIEWER' && <Button className="secondary" disabled={save.isPending} onClick={() => save.mutate({
+            method: 'PATCH', path: '/listings/' + id + '/saved', body: { saved: !row.saved },
+          })}>{row.saved ? tr('Kaydı kaldır', 'Remove saved load', 'Aus Gespeichert entfernen') : t.save}</Button>}
+          {owner && (row.status === 'DRAFT' || row.status === 'PAUSED') && <Button disabled={write.isPending} onClick={() => adjustStatus('PUBLISHED')}>{tr('Yayımla', 'Publish', 'Veröffentlichen')}</Button>}
+          {owner && row.status === 'PUBLISHED' && <Button className="secondary" disabled={write.isPending} onClick={() => adjustStatus('PAUSED')}>{tr('Duraklat', 'Pause', 'Pausieren')}</Button>}
+          {canEdit && <Button className="secondary" disabled={write.isPending} onClick={() => adjustStatus('CANCELLED')}>{tr('İlanı iptal et', 'Cancel listing', 'Inserat stornieren')}</Button>}
+          {owner && row.status === 'BOOKED' && <Button className="secondary" disabled={write.isPending} onClick={() => adjustStatus('CLOSED')}>{tr('İlanı kapat', 'Close listing', 'Inserat schließen')}</Button>}
+        </div>
+        {owner && <form className="private-form" onSubmit={event => {
+          event.preventDefault();
+          const name = formText(new FormData(event.currentTarget), 'template');
+          template.mutate({ method: 'POST', path: '/templates', body: { id: crypto.randomUUID(), listingId: id, name } });
+        }}>
+          <FormField label={tr('Şablon adı', 'Template name', 'Name der Vorlage')}><input name="template" required maxLength={120} /></FormField>
+          <Button type="submit" className="secondary" disabled={template.isPending}>{tr('Şablon olarak kaydet', 'Save as template', 'Als Vorlage speichern')}</Button>
+        </form>}
+        {notice && <p role="status">{t.save} · {notice}</p>}
+      </>}
+      {panel === 'edit' && canEdit && <MarketListingEditor key={row.version} title={t.edit} timeZone={timeZone}
+        initial={{ ...row.terms, ...row.privateTerms }} busy={write.isPending} error={write.error} save={terms => write.mutate({
+          method: 'PATCH', path: '/listings/' + row.id, body: { terms, version: row.version },
+        })} />}
+      {panel === 'quote' && bid && <QuotePanel key={row.version} context={context} row={row} estimated={id => setEstimate({ id, version: row.version })} />}
+      {panel === 'bids' && <MarketBids context={context} timeZone={timeZone} listing={row}
+        estimateId={estimate?.version === row.version ? estimate.id : undefined} canBid={bid} />}
+      {(write.error ?? save.error ?? template.error) && panel !== 'edit' && <p role="alert">{errorText(write.error ?? save.error ?? template.error)}</p>}
+    </>}
+  </Dialog>;
+}
+
+function QuotePanel({ context, row, estimated }: { context: OperationContext; row: Listing; estimated: (id: string) => void }) {
+  const { tr } = useMarketCopy();
+  const organizationId = context.organization.id;
+  const key = marketKey(context.userId, organizationId);
+  const vehicles = useQuery({ queryKey: [...key, 'quote-vehicles'], queryFn: ({ signal }) =>
+    request('/vehicles?limit=50', vehiclePageSchema, { signal, organizationId }) });
+  const profiles = useQuery({ queryKey: [...key, 'quote-profiles'], queryFn: ({ signal }) =>
+    request('/finance/cost-profiles', profileView.array(), { signal, organizationId }) });
+  return <>
+    <p>{tr('Maliyet, marj ve veri kaynakları şirketinize özeldir.', 'Cost, margin and data sources are private to your company.', 'Kosten, Marge und Datenquellen bleiben in Ihrem Unternehmen.')}</p>
+    <OperationResult pending={vehicles.isPending || profiles.isPending} error={vehicles.error ?? profiles.error}
+      retry={() => { void vehicles.refetch(); void profiles.refetch(); }} />
+    {vehicles.data && profiles.data && <FinanceCalculator organizationId={organizationId} queryKey={key} vehicles={vehicles.data.items}
+      drivers={[]} profiles={profiles.data} compare={false} market={{ id: row.id, version: row.version, terms: row.terms, estimated }} />}
+  </>;
+}
+
+function MarketTemplates({ context, timeZone, close, saved }: {
+  context: OperationContext; timeZone: string; close: () => void; saved: (row: Listing) => void;
+}) {
+  const { tr, t, errorText } = useMarketCopy();
+  const [id] = useState(() => crypto.randomUUID());
+  const list = useMarketQuery(context, '/templates?limit=50', marketTemplate.array());
+  const write = useMarketWrite(context, marketListing, saved);
+  const fields = [
+    ['pickupStart', tr('Yükleme başlangıcı', 'Pickup from', 'Abholung ab')],
+    ['pickupEnd', tr('Yükleme bitişi', 'Pickup until', 'Abholung bis')],
+    ['deliveryStart', tr('Teslim başlangıcı', 'Delivery from', 'Zustellung ab')],
+    ['deliveryEnd', tr('Teslim bitişi', 'Delivery until', 'Zustellung bis')],
+    ['deadline', tr('Son teklif zamanı', 'Bid deadline', 'Angebotsfrist')],
+  ];
+  return <Dialog open onOpenChange={open => { if (!open && !write.isPending) close(); }} title={tr('Şablonlar', 'Templates', 'Vorlagen')} drawer visibleTitle
+    className="private-workspace private-dialog market-drawer" closeLabel={t.close}>
+    <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
+    {!!list.data?.length && <form className="private-form" onSubmit={event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const instant = (name: string) => organizationInstant(formText(form, name), timeZone);
+      write.mutate({ method: 'POST', path: '/templates/' + formText(form, 'template') + '/drafts', body: {
+        id, pickup: { start: instant('pickupStart'), end: instant('pickupEnd') },
+        delivery: { start: instant('deliveryStart'), end: instant('deliveryEnd') }, deadline: instant('deadline'),
+      } });
+    }}>
+      <p>{timeZone}</p>
+      <FormField label={tr('Şablon', 'Template', 'Vorlage')}><select name="template" required>
+        {list.data.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      </select></FormField>
+      <div className="finance-fields">{fields.map(([name, label]) => <FormField key={name} label={label}>
+        <input name={name} type="datetime-local" required />
+      </FormField>)}</div>
+      {write.error && <p role="alert">{errorText(write.error)}</p>}
+      <Button type="submit" disabled={write.isPending}>{tr('Taslak oluştur', 'Create draft', 'Entwurf erstellen')}</Button>
+    </form>}
+  </Dialog>;
+}
+
+function MarketJobs({ context, timeZone, planTrip }: {
+  context: OperationContext; timeZone: string; planTrip: (record: BookingTrip) => void;
+}) {
+  const { tr, t, money, locale, status, errorText } = useMarketCopy();
+  const [selected, setSelected] = useState<string>();
+  const list = useMarketQuery(context, '/bookings?limit=50', marketBooking.array(), true, true);
+  const write = useMarketWrite(context, marketBooking);
+  const row = list.data?.find(item => item.id === selected);
+  const date = (value: string) => formatOperationTime(value, locale, timeZone);
+  return <>
+    <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
+    {!!list.data?.length && <div className="private-panel market-results"><OperationTable title={tr('Taşıma işleri', 'Transport jobs', 'Transportaufträge')}
+      items={list.data} fields={[
+        { id: 'job', label: tr('Yük', 'Load', 'Fracht'), render: item => <Button className="secondary" onClick={() => setSelected(item.id)}>{item.listing.title}</Button> },
+        { id: 'company', label: tr('Taraflar', 'Parties', 'Beteiligte'), render: item => <span>{item.shipper.name} → {item.carrier.name}</span> },
+        { id: 'price', label: tr('Navlun', 'Freight rate', 'Frachtrate'), render: item => <strong>{money(item.terms.price, item.terms.currency)} · {item.terms.taxBasis}</strong> },
+        { id: 'status', label: t.status, render: item => <span>{status(item.status)}</span> },
+      ]} /></div>}
+    {row && <Dialog open onOpenChange={open => { if (!open && !write.isPending) setSelected(undefined); }} title={row.listing.title} drawer visibleTitle
+      className="private-workspace private-dialog market-drawer" closeLabel={t.close}>
+      <p>{row.shipper.name} → {row.carrier.name} · {status(row.status)}</p>
+      <dl className="finance-compact">
+        <div><dt>{tr('Anlaşılan navlun', 'Agreed freight rate', 'Vereinbarte Frachtrate')}</dt><dd>{money(row.terms.price, row.terms.currency)} · {row.terms.taxBasis}</dd></div>
+        <div><dt>{tr('Yükleme ve teslim', 'Pickup and delivery', 'Abholung und Zustellung')}</dt><dd>{date(row.terms.pickupAt)} → {date(row.terms.deliveryAt)} · {timeZone}</dd></div>
+        <div><dt>{tr('İlan ve teklif sürümü', 'Listing and bid revisions', 'Inserat- und Angebotsversion')}</dt><dd>v{row.listingVersion} / v{row.bidVersion}</dd></div>
+        {row.status === 'PENDING' && <div><dt>{tr('Onay süresi', 'Confirmation deadline', 'Bestätigungsfrist')}</dt><dd>{date(row.expiresAt)}</dd></div>}
+        {row.transportStatus && <div><dt>{tr('Sefer durumu', 'Trip status', 'Fahrtstatus')}</dt><dd>{status(row.transportStatus)}</dd></div>}
+        {row.privateTerms && <div><dt>{tr('Adres ve irtibat', 'Address and contact', 'Adresse und Kontakt')}</dt><dd>{
+          [row.privateTerms.originAddress, row.privateTerms.destinationAddress, row.privateTerms.contact].filter(Boolean).join(' · ') || '—'}</dd></div>}
+      </dl>
+      {row.carrier.id === context.organization.id && row.status === 'PENDING' && ['OWNER', 'ADMIN'].includes(context.organization.role) &&
+        <div className="private-actions">{[true, false].map(confirm => <Button key={String(confirm)} disabled={write.isPending} className={confirm ? '' : 'secondary'}
+          onClick={() => write.mutate({ method: 'PATCH', path: '/bookings/' + row.id + '/confirm', body: { version: row.bidVersion, confirm } })}>
+          {confirm ? tr('Şartları onayla', 'Confirm terms', 'Bedingungen bestätigen') : tr('Reddet', 'Reject', 'Ablehnen')}
+        </Button>)}</div>}
+      {row.freightId && !row.transportStatus && context.organization.role !== 'VIEWER' && <Button onClick={() => {
+        if (row.freightId) planTrip({ freightId: row.freightId, pickupAt: row.terms.pickupAt, deliveryAt: row.terms.deliveryAt, title: row.listing.title });
+      }}>{tr('Sefer planla', 'Plan trip', 'Fahrt planen')}</Button>}
+      {write.error && <p role="alert">{errorText(write.error)}</p>}
+    </Dialog>}
+  </>;
+}
+
+function MarketMessages({ context, timeZone }: { context: OperationContext; timeZone: string }) {
+  const { tr, locale, errorText } = useMarketCopy();
+  const [selected, setSelected] = useState<string>();
+  const [text, setText] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const groups = useMarketQuery(context, '/conversations?limit=50', marketConversation.array(), true, true);
+  const messages = useMarketQuery(context, '/conversations/' + selected + '/messages?limit=50', marketMessage.array(), !!selected, true);
+  const send = useMarketWrite(context, marketMessage, () => setText(''));
+  const mark = useMarketWrite(context, marketAck);
+  const row = groups.data?.find(item => item.id === selected);
+  return <>
+    <OperationResult pending={groups.isPending} error={groups.error} retry={() => void groups.refetch()} empty={groups.data?.length === 0} />
+    {!!groups.data?.length && <div className="market-messages">
+      <ul className="market-inbox private-panel" aria-label={tr('Konuşmalar', 'Conversations', 'Unterhaltungen')}>{groups.data.map(item => <li key={item.id}>
+        <Button className="secondary" aria-pressed={selected === item.id} onClick={() => { setSelected(item.id); setText(''); setInvalid(false); send.reset(); }}>
+          <strong>{item.listingTitle}</strong><span>{item.participant.name}{item.unread > 0 && ' · ' + item.unread}</span>
+        </Button>
+      </li>)}</ul>
+      {row && <section className="private-panel market-thread" aria-label={row.listingTitle}>
+        <h2>{row.participant.name}</h2>
+        <OperationResult pending={messages.isPending} error={messages.error} retry={() => void messages.refetch()} empty={messages.data?.length === 0} />
+        {messages.data && <ol className="market-message-list">{[...messages.data].reverse().map(item => <li key={item.id} data-mine={item.mine}>
+          <p>{item.body}</p><time dateTime={item.createdAt}>{formatOperationTime(item.createdAt, locale, timeZone)}</time>
+        </li>)}</ol>}
+        {row.unread > 0 && <Button className="secondary" disabled={mark.isPending} onClick={() => mark.mutate({
+          method: 'PATCH', path: '/conversations/' + row.id + '/read', body: { read: true },
+        })}>{tr('Okundu olarak işaretle', 'Mark as read', 'Als gelesen markieren')}</Button>}
+        {context.organization.role !== 'VIEWER' && <form className="private-form" onSubmit={event => {
+          event.preventDefault();
+          const body = marketMessageInput.safeParse({ id: crypto.randomUUID(), body: text });
+          setInvalid(!body.success);
+          if (body.success) send.mutate({ method: 'POST', path: '/conversations/' + row.id + '/messages', body: body.data });
+        }}>
+          <FormField label={tr('Mesaj', 'Message', 'Nachricht')}><textarea value={text} onChange={event => setText(event.target.value)} maxLength={2000} required rows={3} /></FormField>
+          {invalid && <p role="alert">{tr('Mesajı düz metin olarak girin.', 'Enter a plain text message.', 'Geben Sie eine Klartextnachricht ein.')}</p>}
+          <Button type="submit" disabled={send.isPending}>{tr('Gönder', 'Send', 'Senden')}</Button>
+        </form>}
+        {(send.error ?? mark.error) && <p role="alert">{errorText(send.error ?? mark.error)}</p>}
+      </section>}
+    </div>}
+  </>;
+}
+
+function MarketNotices({ context, timeZone }: { context: OperationContext; timeZone: string }) {
+  const { tr, locale, errorText } = useMarketCopy();
+  const list = useMarketQuery(context, '/notifications?limit=50', marketNotice.array(), true, true);
+  const mark = useMarketWrite(context, marketAck);
+  const kinds: Record<string, string> = {
+    MESSAGE_RECEIVED: tr('Yeni mesaj', 'New message', 'Neue Nachricht'),
+    BID_SUBMITTED: tr('Yeni teklif', 'New bid', 'Neues Angebot'),
+    BID_COUNTERED: tr('Karşı teklif', 'Counteroffer', 'Gegenangebot'),
+    BID_REVISED: tr('Teklif revize edildi', 'Bid revised', 'Angebot überarbeitet'),
+    BID_STALE: tr('İlan şartları değişti', 'Listing terms changed', 'Inseratbedingungen geändert'),
+    BOOKING_REQUEST: tr('Rezervasyon onay bekliyor', 'Booking awaits confirmation', 'Buchung wartet auf Bestätigung'),
+    BOOKING_CONFIRMED: tr('Rezervasyon kesinleşti', 'Booking confirmed', 'Buchung bestätigt'),
+    BOOKING_REJECTED: tr('Rezervasyon reddedildi', 'Booking rejected', 'Buchung abgelehnt'),
+    BOOKING_EXPIRED: tr('Rezervasyonun süresi doldu', 'Booking expired', 'Buchung abgelaufen'),
+    REQUEST_RECEIVED: tr('Doğrudan talep', 'Direct request', 'Direktanfrage'),
+    TRANSPORT_STATUS: tr('Sefer durumu güncellendi', 'Trip status updated', 'Fahrtstatus aktualisiert'),
+  };
+  return <>
+    <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
+    {!!list.data?.length && <ul className="private-panel market-notices">{list.data.map(row => <li key={row.id}>
+      <div><strong>{kinds[row.kind] ?? row.kind}</strong><time dateTime={row.createdAt}>{formatOperationTime(row.createdAt, locale, timeZone)}</time></div>
+      {row.readAt ? <span>{tr('Okundu', 'Read', 'Gelesen')}</span> : <Button className="secondary" disabled={mark.isPending} onClick={() => mark.mutate({
+        method: 'PATCH', path: '/notifications/' + row.id + '/read', body: { read: true },
+      })}>{tr('Okundu olarak işaretle', 'Mark as read', 'Als gelesen markieren')}</Button>}
+    </li>)}</ul>}
+    {mark.error && <p role="alert">{errorText(mark.error)}</p>}
+  </>;
+}

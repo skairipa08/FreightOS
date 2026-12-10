@@ -62,3 +62,9 @@
 - Katalog kaynak ve kayıt revizyonları değişmez. Şirketler katalog verisini okuyabilir ve izinli kullanıcılar kendi araçlarına bağlayabilir. Küresel aktarım komut satırında yürütülür.
 - Üretici teknik verileri ile ruhsatla doğrulanan değerler ayrı saklanır. C eğrisi açık seçim ve araç/çevrim uyumu gerektirir. U gözlemleri karantinada, B gözlemleri kendi ölçüm koşullarıyla görüntülenir.
 - Tam maliyet, uygulanabilir gider matrisiyle tamamlanır. Değişken maliyet görünümü bilinen tutarları taşır. Şirket toplam kilometresi ile varlığa özel kilometre/gün paydaları ayrı uygulanır.
+
+## Sprint 07 · Paylaşım ve ticari onay
+
+- Pilot yönetimi, kullanıcı üyeliği, faaliyet türü ve organizasyon rolü dört ayrı erişim koşuludur. Owner ve Admin rezervasyon onayı verebilir. Dispatcher teklif ve ilan işlemlerini yapabilir. Viewer erişim kapsamı içindeki ekranları okur.
+- Teklif geçmişi ilan sahibine ve teklifin taşıyıcısına açıktır. Taşıyıcı CPIE çıktısı özel bir snapshot olarak saklanır. Teklif revizyonu bu snapshot'a özel ilişki kurabilir.
+- Rezervasyon iki tarafın aynı revizyonu onayladığını kaydeder. Kabulden doğan anlaşılmış navlun, Sprint 06 mutabakatı yapılana kadar operasyon verisidir. Platform onayı için hukuki imza doğrulaması planlandı.

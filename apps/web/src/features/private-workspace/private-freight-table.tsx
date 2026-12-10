@@ -7,11 +7,13 @@ import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/feedback';
 import { useFinanceCopy } from './finance-copy';
+import { useMarketCopy } from './marketplace-copy';
 import { openFinance } from './finance-ui';
 import { useAccountLocale } from '@/features/accounts/i18n';
 
-export function PrivateFreightTable({ items, edit, archive, busy, finance }: {
+export function PrivateFreightTable({ items, edit, archive, busy, finance, publish }: {
   items: Freight[]; edit?: (item: Freight) => void; archive?: (item: Freight) => void; busy?: boolean; finance?: boolean;
+  publish?: (item: Freight) => void;
 }) {
   const { locale, t } = useAccountLocale();
   const columns = useMemo<ColumnDef<Freight>[]>(() => [
@@ -20,10 +22,10 @@ export function PrivateFreightTable({ items, edit, archive, busy, finance }: {
     { accessorKey: 'pickupDate', header: t.pickup, cell: ({ row }) => <Pickup item={row.original} locale={locale} /> },
     { accessorKey: 'rateAmount', header: t.rate, cell: ({ row }) => rate(row.original, locale) },
     { accessorKey: 'status', header: t.status, cell: ({ row }) => <LoadStatus archived={row.original.status === 'ARCHIVED'} /> },
-    ...(edit || archive || finance ? [{
-      id: 'actions', header: t.actions, cell: ({ row }: { row: { original: Freight } }) => <LoadActions item={row.original} edit={edit} archive={archive} busy={busy} finance={finance} />,
+    ...(edit || archive || finance || publish ? [{
+      id: 'actions', header: t.actions, cell: ({ row }: { row: { original: Freight } }) => <LoadActions item={row.original} edit={edit} archive={archive} busy={busy} finance={finance} publish={publish} />,
     }] : []),
-  ], [archive, busy, edit, finance, locale, t]);
+  ], [archive, busy, edit, finance, locale, publish, t]);
   const table = useReactTable({ data: items, columns, getCoreRowModel: getCoreRowModel(), getRowId: item => item.id, manualSorting: true, manualPagination: true, manualFiltering: true });
 
   return <>
@@ -33,7 +35,7 @@ export function PrivateFreightTable({ items, edit, archive, busy, finance }: {
         <div><strong>{lane(item)}</strong><LoadStatus archived={item.status === 'ARCHIVED'} /></div>
         <span>{item.cargo} · {item.weightKg.toLocaleString(locale)} kg</span>
         <div><strong>{rate(item, locale)}</strong><Pickup item={item} locale={locale} /></div>
-        <LoadActions item={item} edit={edit} archive={archive} busy={busy} finance={finance} />
+        <LoadActions item={item} edit={edit} archive={archive} busy={busy} finance={finance} publish={publish} />
       </li>)}
     </ul>
   </>;
@@ -58,15 +60,18 @@ function LoadStatus({ archived }: { archived: boolean }) {
   return <StatusBadge muted={archived}>{archived ? t.archived : t.active}</StatusBadge>;
 }
 
-function LoadActions({ item, edit, archive, busy, finance }: {
+function LoadActions({ item, edit, archive, busy, finance, publish }: {
   item: Freight; edit?: (item: Freight) => void; archive?: (item: Freight) => void; busy?: boolean; finance?: boolean;
+  publish?: (item: Freight) => void;
 }) {
   const { t } = useAccountLocale();
   const copy = useFinanceCopy();
-  if (item.status !== 'ACTIVE' || (!edit && !archive && !finance)) return null;
+  const { tr } = useMarketCopy();
+  if (item.status !== 'ACTIVE' || (!edit && !archive && !finance && !publish)) return null;
   return <div className="private-actions row-actions">
     {edit && <Button disabled={busy} className="secondary" onClick={() => edit(item)}>{t.edit}</Button>}
     {finance && <Button disabled={busy} className="secondary" onClick={() => openFinance('financeFreight', item.id)}>{copy.label('analysis')}</Button>}
+    {publish && <Button disabled={busy} className="secondary" onClick={() => publish(item)}>{tr('İlan taslağı oluştur', 'Create listing draft', 'Inseratentwurf erstellen')}</Button>}
     {archive && <Button disabled={busy} className="secondary" onClick={() => archive(item)}>{t.archive}</Button>}
   </div>;
 }

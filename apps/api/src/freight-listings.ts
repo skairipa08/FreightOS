@@ -76,6 +76,10 @@ class FreightListings {
       const current = await this.repository.get(organizationId, userId, id, tx);
       if (!current) throw new NotFoundException();
       if (current.status !== 'ACTIVE' || input.version !== current.version) throw new ConflictException();
+      if (Object.keys(input).some(key => key !== 'version' && key !== 'distanceKm')
+        && await tx.transportBooking.findFirst({ where: { carrierId: organizationId, freightId: id, status: 'CONFIRMED' }, select: { id: true } })) {
+        operationConflict('MARKET_TERMS_LOCKED', 'Onaylanan taşıma şartları korunur. Özel yükte yalnızca planlanan mesafe düzenlenebilir.');
+      }
       if (input.status === 'ARCHIVED' && await tx.trip.findFirst({
         where: { organizationId, freightId: id, ...openTrip }, select: { id: true },
       })) operationConflict('ASSET_ASSIGNED', 'Açık sefere atanmış yük arşivlenemez.');

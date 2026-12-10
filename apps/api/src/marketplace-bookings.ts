@@ -1,0 +1,167 @@
+import { Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { marketBidTerms, marketTerms, publicMarketTerms } from '@freightos/contracts';
+import { Prisma } from '@prisma/client';
+import { AuditLogs } from './audit-logs';
+import { json } from './finance-estimates';
+import { logger, type ApiRequest } from './http';
+import { company, companyFields, listingOpen, marketActor, notice } from './marketplace-access';
+import { partyBid, recordBid } from './marketplace-bids';
+import { privateListingTerms } from './marketplace-listings';
+import { operationConflict, OperationsStore } from './operations-store';
+
+const include = {
+  carrier: { select: companyFields },
+  listing: { include: { organization: { select: companyFields } } },
+  freight: { select: { trips: { select: { status: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } } },
+} as const satisfies Prisma.TransportBookingInclude;
+type Booking = Prisma.TransportBookingGetPayload<{ include: typeof include }>;
+
+function snapshot(row: Booking) {
+  const data = row.snapshot as { terms: Prisma.JsonValue; listing: Prisma.JsonValue };
+  return { terms: marketBidTerms.parse(data.terms), listing: marketTerms.parse(data.listing) };
+}
+
+function show(row: Booking, organizationId: string) {
+  const data = snapshot(row);
+  return {
+    id: row.id, listingId: row.listingId, bidId: row.bidId, bidVersion: row.bidVersion, listingVersion: row.listingVersion,
+    carrier: company(row.carrier), shipper: company(row.listing.organization),
+    status: row.status === 'PENDING' && row.expiresAt <= new Date() ? 'EXPIRED' : row.status,
+    freightId: row.carrierId === organizationId ? row.freightId : null,
+    expiresAt: row.expiresAt.toISOString(), selectedAt: row.selectedAt.toISOString(), confirmedAt: row.confirmedAt?.toISOString() ?? null,
+    terms: data.terms, listing: publicMarketTerms.parse(data.listing),
+    ...(row.status === 'CONFIRMED' && { privateTerms: { ...privateListingTerms(data.listing), privateNote: null } }),
+    transportStatus: row.freight?.trips[0]?.status ?? null,
+  };
+}
+
+async function release(tx: Prisma.TransactionClient, booking: Booking, status: 'EXPIRED' | 'REJECTED', now: Date, actorId?: string) {
+  const changed = await tx.transportBooking.updateMany({ where: { id: booking.id, status: 'PENDING' }, data: { status } });
+  if (!changed.count) return;
+  await tx.marketBookingEvent.create({ data: { bookingId: booking.id, status, actorId } });
+  await tx.marketplaceListing.updateMany({ where: { id: booking.listingId, status: 'RESERVED' },
+    data: { status: booking.listing.deadline > now ? 'PUBLISHED' : 'EXPIRED' } });
+  const bidStatus = status === 'REJECTED' ? 'WITHDRAWN' : new Date(snapshot(booking).terms.validUntil) <= now ? 'EXPIRED' : 'REJECTED';
+  await tx.freightBid.updateMany({ where: { id: booking.bidId, status: 'SELECTED' }, data: { status: bidStatus } });
+  await recordBid(tx, booking.bidId, bidStatus, actorId);
+  await notice(tx, booking.listing.organizationId, 'BOOKING_' + status, booking.id);
+  if (status === 'EXPIRED') await notice(tx, booking.carrierId, 'BOOKING_EXPIRED', booking.id);
+}
+
+@Injectable()
+export class MarketplaceBookings implements OnModuleInit, OnModuleDestroy {
+  private cleanup?: ReturnType<typeof setInterval>;
+  constructor(private readonly store: OperationsStore, private readonly audit: AuditLogs) {}
+
+  onModuleInit() {
+    this.cleanup = setInterval(() => { void this.expire().catch(() => logger.error('Süresi dolan rezervasyonlar işlenemedi.')); }, 30_000);
+    this.cleanup.unref();
+  }
+
+  onModuleDestroy() { clearInterval(this.cleanup); }
+
+  private async expire() {
+    const now = new Date();
+    const entries = await this.store.db.transportBooking.findMany({
+      where: { status: 'PENDING', expiresAt: { lte: now } }, orderBy: { expiresAt: 'asc' }, take: 50, include,
+    });
+    for (const entry of entries) await this.store.db.$transaction(tx => release(tx, entry, 'EXPIRED', now));
+  }
+
+  async list(request: ApiRequest, page: number, limit: number) {
+    return this.store.db.$transaction(async tx => {
+      const { organizationId } = await marketActor(tx, request);
+      const bookings = await tx.transportBooking.findMany({
+        where: { OR: [{ carrierId: organizationId }, { listing: { organizationId } }] },
+        orderBy: [{ selectedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit, include,
+      });
+      return bookings.map(row => show(row, organizationId));
+    }, { isolationLevel: 'RepeatableRead' });
+  }
+
+  select(request: ApiRequest, bidId: string, input: { id: string; version: number; listingVersion: number }) {
+    return this.store.write(request, 'marketplace-book', async tx => {
+      const { organizationId, userId } = await marketActor(tx, request, 'shipper');
+      const bid = await partyBid(tx, bidId, organizationId);
+      if (bid.listing.organizationId !== organizationId) throw new NotFoundException();
+      const prior = await tx.transportBooking.findFirst({ where: { id: input.id, listing: { organizationId } }, include });
+      if (prior) {
+        if (prior.bidId !== bidId || prior.bidVersion !== input.version || prior.listingVersion !== input.listingVersion) {
+          operationConflict('MARKET_DUPLICATE', 'Rezervasyon işlem anahtarı kullanılmış.');
+        }
+        return show(prior, organizationId);
+      }
+      const now = new Date();
+      const expired = await tx.transportBooking.findFirst({ where: { listingId: bid.listingId, status: 'PENDING', expiresAt: { lte: now } }, include });
+      if (expired) await release(tx, expired, 'EXPIRED', now);
+      const listing = expired ? await tx.marketplaceListing.findUniqueOrThrow({ where: { id: bid.listingId } }) : bid.listing;
+      listingOpen(listing, now);
+      if (input.version !== bid.version || input.listingVersion !== listing.version || bid.listingVersion !== listing.version
+        || bid.validUntil <= now || !(bid.authorParty === 'CARRIER' ? ['SUBMITTED','REVISED'].includes(bid.status) : bid.status === 'ACCEPTED')) {
+        operationConflict('MARKET_VERSION', 'Geçerli ve iki tarafın kabul edebileceği teklif revizyonunu seçin.');
+      }
+      if (!await tx.organization.findFirst({ where: { id: bid.carrierId, marketplacePilot: true,
+        activities: { hasSome: ['CARRIER','FORWARDER'] } } })) throw new NotFoundException();
+      const expiresAt = new Date(Math.min(now.getTime() + 86400000, listing.deadline.getTime(), bid.validUntil.getTime()));
+      const booking = await tx.transportBooking.create({ data: {
+        id: input.id, listingId: listing.id, bidId, carrierId: bid.carrierId, selectedBy: userId,
+        bidVersion: input.version, listingVersion: listing.version, expiresAt,
+        snapshot: json({ terms: marketBidTerms.parse(bid.terms), listing: marketTerms.parse(listing.terms) }),
+        events: { create: { status: 'PENDING', actorId: userId } },
+      }, include });
+      await tx.marketplaceListing.update({ where: { id: listing.id }, data: { status: 'RESERVED' } });
+      await tx.freightBid.update({ where: { id: bidId }, data: { status: 'SELECTED' } });
+      await recordBid(tx, bidId, 'SELECTED', userId);
+      await notice(tx, bid.carrierId, 'BOOKING_REQUEST', booking.id);
+      await this.audit.record(request, 'MARKETPLACE_CHANGED', { resourceId: booking.id }, tx);
+      return show(booking, organizationId);
+    }).catch(error => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        operationConflict('MARKET_BOOKING_CONFLICT', 'İlan için zaten etkin bir rezervasyon var.');
+      }
+      throw error;
+    });
+  }
+
+  confirm(request: ApiRequest, id: string, version: number, confirm: boolean) {
+    return this.store.write(request, 'marketplace-book', async tx => {
+      const { organizationId, userId } = await marketActor(tx, request, 'carrier');
+      const row = await tx.transportBooking.findFirst({ where: { id, carrierId: organizationId }, include });
+      if (!row) throw new NotFoundException();
+      if (version !== row.bidVersion) operationConflict('MARKET_VERSION', 'Seçilen teklif revizyonunu onaylayın.');
+      if (row.status === (confirm ? 'CONFIRMED' : 'REJECTED') || row.status === 'EXPIRED') return show(row, organizationId);
+      if (row.status !== 'PENDING') operationConflict('MARKET_STATUS', 'Rezervasyonun durumu değişmiş.');
+      const now = new Date();
+      if (row.expiresAt <= now || !confirm) {
+        await release(tx, row, row.expiresAt <= now ? 'EXPIRED' : 'REJECTED', now, userId);
+      } else {
+        const bid = await tx.freightBid.findUniqueOrThrow({ where: { id: row.bidId } });
+        if (row.listing.status !== 'RESERVED' || bid.status !== 'SELECTED' || bid.version !== row.bidVersion
+          || row.listing.version !== row.listingVersion) operationConflict('MARKET_VERSION', 'Seçilen ticari şartlar değişmiş.');
+        const { terms, listing } = snapshot(row);
+        const freight = await tx.freightListing.create({ data: {
+          organizationId, originCountry: listing.originCountry, originCity: listing.originCity,
+          destinationCountry: listing.destinationCountry, destinationCity: listing.destinationCity,
+          cargo: listing.title, weightKg: listing.weightKg, pickupDate: new Date(terms.pickupAt.slice(0, 10)),
+          rateAmount: terms.price, currency: terms.currency,
+        } });
+        await tx.transportBooking.update({ where: { id }, data: { status: 'CONFIRMED', freightId: freight.id,
+          confirmedAt: now, confirmedBy: userId, events: { create: { status: 'CONFIRMED', actorId: userId } } } });
+        await tx.marketplaceListing.update({ where: { id: row.listingId }, data: { status: 'BOOKED' } });
+        await tx.freightBid.update({ where: { id: row.bidId }, data: { status: 'ACCEPTED' } });
+        await recordBid(tx, row.bidId, 'ACCEPTED', userId);
+        const others = await tx.freightBid.updateManyAndReturn({ where: { listingId: row.listingId, id: { not: row.bidId },
+          status: { in: ['SUBMITTED','COUNTERED','REVISED','ACCEPTED','STALE'] } }, data: { status: 'REJECTED' },
+          select: { id: true, carrierId: true } });
+        if (others.length) {
+          await tx.marketBidEvent.createMany({ data: others.map(bid => ({ bidId: bid.id, status: 'REJECTED', actorId: userId })) });
+          await tx.marketNotice.createMany({ data: others.map(bid => ({ organizationId: bid.carrierId, kind: 'BID_REJECTED', resourceId: bid.id })) });
+        }
+        await notice(tx, row.listing.organizationId, 'BOOKING_CONFIRMED', id);
+        await this.audit.record(request, 'FREIGHT_CREATED', { resourceId: freight.id }, tx);
+      }
+      await this.audit.record(request, 'MARKETPLACE_CHANGED', { resourceId: id }, tx);
+      return show(await tx.transportBooking.findUniqueOrThrow({ where: { id }, include }), organizationId);
+    });
+  }
+}
