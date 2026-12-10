@@ -20,11 +20,11 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
     <p className="finance-meta">{label('knownCosts')} <b>{value(result.knownCost)}</b> · {label('margin')} <b>{rate(result.margin)}</b>
       {result.fuelLitres !== null && <> · {label('FUEL')} <b>{Number(result.fuelLitres).toLocaleString(locale, { maximumFractionDigits: 2 })} L</b></>}
       {' · CPIE '}{result.engineVersion}{' · '}{label('evidence')} {result.evidence}</p>
-    {result.totalCost === null && <p className="finance-notice"><AlertTriangle aria-hidden="true" size={17} />{label('INCOMPLETE')}</p>}
+    {result.totalCost === null && <p className="finance-notice"><AlertTriangle aria-hidden="true" size={17} />{label(result.coverage === 'VARIABLE' ? 'variableOnly' : 'INCOMPLETE')}</p>}
     {detail && <div className="finance-result-grid">
       <section className="private-panel finance-breakdown">
         <h2>{label('lines')}</h2>
-        {largest > 0 && <div className="finance-bars" aria-hidden="true">{known.slice().sort((a,b) => Number(b.amount) - Number(a.amount)).slice(0, 7).map(line =>
+        {largest > 0 && <div className="finance-bars" aria-hidden="true">{known.slice().sort((a,b) => Number(b.amount) - Number(a.amount)).map(line =>
           <div key={line.category}><span>{label(line.category)}</span><meter min={0} max={largest} value={Number(line.amount)} />
             <strong>{value(line.amount)}</strong></div>)}</div>}
         <OperationTable title={label('lines')} items={result.lines.map(line => ({ ...line, id: line.category }))} fields={[
@@ -35,7 +35,7 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
             {row.source?.validOn && <small>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(row.source.validOn))}</small>}
             {row.reason && <small>{label(row.reason)}</small>}</> },
           { id: 'quantity', label: label('quantity'), render: row => row.quantity ? <>
-            {Number(row.quantity).toLocaleString(locale, { maximumFractionDigits: 4 })} {row.unit}
+            {Number(row.quantity).toLocaleString(locale, { maximumFractionDigits: 4 })} {row.unit && label(row.unit)}
             {row.unitPrice !== null && <small>{label('unitPrice')} {row.category === 'BROKER' ? rate(row.unitPrice) : money(row.unitPrice, row.currency)}</small>}
             <small>{label(row.category === 'FUEL' ? 'calcCurve' : row.category === 'BROKER' ? 'calcCommission' : 'calcQuantity')}</small>
           </> : '—' },
@@ -48,7 +48,10 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
         <dl className="finance-compact">
           <div><dt>{label('price')}</dt><dd>{value(result.revenue)}</dd></div>
           <div><dt>{label('costPerKm')}</dt><dd>{value(result.costPerKm)}</dd></div>
-          <div><dt>{label('commission')}</dt><dd>{value(result.commission)}</dd></div>
+          {result.inheritedRevenue && <div><dt>{label('inheritedRevenue')}</dt><dd>{money(result.inheritedRevenue.amount, result.inheritedRevenue.currency)}</dd></div>}
+          <div><dt>{label('commissionAmount')}</dt><dd>{value(result.commission)}</dd></div>
+          {result.fuelLegs?.map(leg => <div key={leg.stage}><dt>{label(leg.stage)}</dt>
+            <dd>{Number(leg.litres).toLocaleString(locale, { maximumFractionDigits: 2 })} L · {value(leg.cost)}</dd></div>)}
         </dl>
       </section>
     </div>}

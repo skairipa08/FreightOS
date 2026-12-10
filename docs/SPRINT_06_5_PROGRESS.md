@@ -1,0 +1,11 @@
+# Sprint 06.5 ilerleme kaydı
+
+## Başlangıç
+
+Sprint 06 kabul commit’i `7875d9f`, doğrulanan Sprint 06 ucu `f38e215`. PR #4 açık taslak. Ucun iki Quality işi başarılı. Sprint 06.5 bu uçtan `sprint/06.5-vehicle-intelligence` dalında başladı. [Sprint 06 PR](https://github.com/skairipa08/FreightOS/pull/4) · [Başlangıç CI](https://github.com/skairipa08/FreightOS/actions/runs/48548689292)
+
+Kullanıcının paylaştığı CPIE 0.2 araştırma belgesi 21 sayfa, 9 Aralık 2026. SHA-256 `f39bad8dd76d79ad2434ba8d629932d22940f496b58e465b8540872a5fde768f`. Sayfa 12’nin gider tablosu görsel olarak ve sayfa 13’ün teklif eşikleri metinden kontrol edildi. PDF çalışma ağacının dışında tutuluyor.
+
+## A · Finans güvenilirliği
+
+Uygulanabilir gider denetimi, değişken maliyet görünümü, filo toplamı ve varlık bazlı dağıtım, etap yakıtı ve gerçekleşen kâr farkının gelir/maliyet etkileri eklendi. P02 kaynak kalemleri ve AdBlue yuvarlaması birim testinde doğrulandı.

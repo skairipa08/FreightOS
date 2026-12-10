@@ -63,7 +63,8 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     freightId: freight.body.id, vehicleId: vehicle.body.id, date, currency: 'EUR', title: 'Temel',
     companyProfileId: company.body.id, curveProfileId: curve.body.id, loadedKm: '100', emptyKm: '10',
     driveHours: '2', waitHours: '0', vehicleDays: '1',
-    lines: ['ADBLUE', 'TOLL', 'DRIVER', 'MAINT', 'TYRE', 'OFFICE'].map(category => ({ category, status: 'NOT_APPLICABLE', reason: 'Kurgusal muafiyet' })),
+    lines: ['ADBLUE', 'TOLL', 'DRIVER', 'MAINT', 'TYRE', 'OFFICE', 'INSURANCE', 'TRACTOR_DEPRECIATION', 'ALLOWANCE',
+      'CUSTOMS', 'BRIDGE_TUNNEL', 'FERRY_RAIL', 'REEFER_PTO'].map(category => ({ category, status: 'NOT_APPLICABLE', reason: 'Kurgusal muafiyet' })),
   };
   let saved = '';
   await t.test('rol, profil sürümü, senaryo, tekrar ve eski tahmin değişmezliği', async () => {
@@ -72,6 +73,12 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     assert.ok(metadata.body.every((row: object) => !Object.hasOwn(row, 'configuration')));
     const preview = await http.post(path + '/estimates/calculate').set(dispatcher).send(base).expect(200);
     assert.equal(calculationResult.parse(preview.body).profit, '911.00');
+    const missing = await http.post(path + '/estimates/calculate').set(owner).send({
+      ...base, lines: base.lines.filter(line => line.category !== 'INSURANCE'),
+    }).expect(200);
+    assert.equal(missing.body.coverage, 'PARTIAL');
+    assert.equal(missing.body.targetRevenue, null);
+    assert.ok(missing.body.lines.some((row: { category: string; status: string }) => row.category === 'INSURANCE' && row.status === 'MISSING'));
     await http.post(path + '/estimates/calculate').set(rival).send(base).expect(404);
     await http.post(path + '/estimates/calculate').set(viewer).send(base).expect(403);
     const id = randomUUID();
@@ -129,6 +136,8 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     assert.equal(closed.body.profit, '900.00');
     const result = varianceView.parse((await http.get(variance).set(owner).expect(200)).body);
     assert.equal(result.delta, '-11.00');
+    assert.equal(result.revenueEffect, '0.00');
+    assert.equal(result.costEffect, '-11.00');
     await http.patch(path + '/trips/' + trip.id + '/entries/' + cost.id + '/reversal').set(owner).send({ reason: 'Test düzeltmesi' }).expect(200);
     assert.equal(varianceView.parse((await http.get(variance).set(owner).expect(200)).body).actual.profit, null);
     await app.close();

@@ -30,7 +30,7 @@ export const exchangeInput = z.strictObject({
   from: financeCurrency, to: financeCurrency, rate: decimalInput.refine(rate => /[1-9]/.test(rate)),
   date: z.iso.date(), source: sourceSchema, kind: z.enum(['MANUAL', 'TEST']),
 }).refine(rate => rate.from !== rate.to);
-export const energySchema = z.enum(['DIESEL', 'HVO', 'LNG', 'CNG', 'ELECTRIC', 'HYDROGEN']);
+export const energySchema = z.enum(['DIESEL', 'HVO', 'B100', 'LNG', 'CNG', 'ELECTRIC', 'HYDROGEN']);
 export const curveSchema = z.strictObject({
   energy: energySchema, unit: z.enum(['L_100KM', 'KG_100KM', 'KWH_100KM']),
   configuration: z.enum(['RIGID', 'TRACTOR_TRAILER', 'TRACTOR_SOLO', 'VAN']),
@@ -42,6 +42,11 @@ export const curveSchema = z.strictObject({
 export const profileKind = z.enum(['COMPANY', 'VEHICLE', 'DRIVER', 'CONSUMPTION']);
 const name = z.string().trim().min(1).max(120);
 const header = { name, effectiveOn: z.iso.date() };
+export const allocationBasis = z.enum(['COMPANY_KM', 'ASSET_KM', 'ASSET_DAY', 'PER_VEHICLE', 'MANUAL_KM']);
+const allocation = z.strictObject({
+  basis: allocationBasis, annualUnits: decimalInput, annualAssetKm: decimalInput.optional(),
+  reason: z.string().trim().min(3).max(200).optional(),
+}).refine(row => row.basis !== 'MANUAL_KM' || row.reason);
 const policy = z.strictObject({
   currency: financeCurrency, source: sourceSchema,
   fuelPrice: decimalInput.optional(), adBluePrice: decimalInput.optional(), adBlueRatio: decimalInput.optional(),
@@ -49,7 +54,7 @@ const policy = z.strictObject({
   allowancePerDay: decimalInput.optional(), commission: decimalInput.optional(), targetMargin: decimalInput.optional(),
   annualKm: decimalInput.optional(), annualDays: decimalInput.optional(),
   fixedAllocation: z.enum(['KM', 'DAY']).default('KM'), taxBasis: z.enum(['NET', 'GROSS']).default('NET'),
-  fixed: z.array(z.strictObject({ category: costCategory, amount: decimalInput, period: z.enum(['MONTH', 'YEAR']) })).max(18).default([]),
+  fixed: z.array(z.strictObject({ category: costCategory, amount: decimalInput, period: z.enum(['MONTH', 'YEAR']), allocation: allocation.optional() })).max(18).default([]),
 });
 export const profileInput = z.discriminatedUnion('kind', [
   z.strictObject({ ...header, kind: z.literal('COMPANY'), configuration: policy }),
@@ -60,12 +65,18 @@ export const profileInput = z.discriminatedUnion('kind', [
     configuration: z.strictObject({ currency: financeCurrency, source: sourceSchema, energy: energySchema.optional(),
       maintenancePerKm: decimalInput.optional(), tyresPerKm: decimalInput.optional(), adBlueRatio: decimalInput.optional(),
       purchase: decimalInput.optional(), residual: decimalInput.optional(), lifeYears: decimalInput.optional(),
-      leasePerMonth: decimalInput.optional(), insurancePerYear: decimalInput.optional() }) }),
+      leasePerMonth: decimalInput.optional(), insurancePerYear: decimalInput.optional(), allocation: allocation.optional() }) }),
   z.strictObject({ ...header, kind: z.literal('CONSUMPTION'), vehicleId: idSchema.optional(), configuration: curveSchema }),
 ]);
 export const profileView = z.object({
   id: idSchema, kind: profileKind, name, effectiveOn: z.iso.date(), version: z.number().int(),
   vehicleId: idSchema.nullable(), driverId: idSchema.nullable(), configuration: z.unknown().optional(),
+});
+export const costContext = z.strictObject({
+  scope: z.enum(['FULL', 'VARIABLE']).default('FULL'),
+  motorOwnership: z.enum(['OWNED', 'LEASED']).optional(),
+  trailerOwnership: z.enum(['OWNED', 'LEASED']).optional(),
+  ferry: z.boolean().optional(), refrigerated: z.boolean().optional(),
 });
 export const calculationInput = z.strictObject({
   id: idSchema.optional(), freightId: idSchema.optional(), tripId: idSchema.optional(),
@@ -80,6 +91,7 @@ export const calculationInput = z.strictObject({
   idleLitres: decimalInput.optional(), auxiliaryLitres: decimalInput.optional(),
   commission: decimalInput.optional(), targetMargin: decimalInput.optional(),
   tollIncludesCrossings: z.boolean().default(false),
+  costContext: costContext.optional(),
   lines: z.array(costInput).max(32).default([]), exchange: z.array(exchangeInput).max(12).default([]),
 }).refine(input => Boolean(input.freightId || input.tripId), { path: ['freightId'] });
 const amount = z.string();
@@ -95,6 +107,9 @@ export const calculationResult = z.object({
   costPerKm: amount.nullable(), profitPerKm: amount.nullable(), profitPerDay: amount.nullable(),
   contribution: amount.nullable(), marginGap: amount.nullable(), evidence: evidenceClass,
   lines: z.array(calculationLine), explanations: z.array(z.string()),
+  coverage: z.enum(['FULL', 'PARTIAL', 'VARIABLE']).optional(),
+  inheritedRevenue: z.object({ amount, currency: z.string() }).optional(),
+  fuelLegs: z.array(z.object({ stage: z.enum(['LOADED', 'EMPTY']), litres: amount, cost: amount.nullable() })).optional(),
 });
 export const estimateView = z.object({
   id: idSchema, title: name, freightId: idSchema, tripId: idSchema.nullable(), createdAt: z.iso.datetime(),
@@ -129,7 +144,7 @@ export const finalizeInput = z.strictObject({ currency: financeCurrency, estimat
 export const varianceView = z.object({
   actual: actualSummary, estimate: estimateView.nullable(),
   operations: z.object({ warnings: z.array(z.string()), hours: z.number().nullable(), km: z.number().nullable() }),
-  delta: amount.nullable(), deltaRatio: amount.nullable(), categories: z.array(z.object({ category: z.string(),
+  delta: amount.nullable(), deltaRatio: amount.nullable(), revenueEffect: amount.nullable(), costEffect: amount.nullable(), categories: z.array(z.object({ category: z.string(),
     estimated: amount.nullable(), actual: amount.nullable(), difference: amount.nullable(), ratio: amount.nullable() })),
 });
 export type FinanceProfileInput = z.infer<typeof profileInput>;

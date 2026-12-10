@@ -4,6 +4,7 @@ import { Prisma, type FinancialEstimate } from '@prisma/client';
 import { AuditLogs } from './audit-logs';
 import { permits } from './authorization';
 import { auditTripMetrics, calculateTrip, CalculationError, convert, decimal, engineVersion, syntheticP02 } from './cpie';
+import { allocateFixed, requiredCosts } from './finance-cost-policy';
 import { resolveProfile, showProfile } from './finance-profiles';
 import type { ApiRequest } from './http';
 import { operationConflict, OperationsStore } from './operations-store';
@@ -163,29 +164,47 @@ export class FinanceEstimates {
     else derive('DRIVER', hours.toFixed(6), 'h', operator?.perHour ?? company?.driverPerHour, operator?.perHour !== undefined ? operator : company);
     derive('ALLOWANCE', input.vehicleDays, 'day', operator?.allowancePerDay ?? company?.allowancePerDay,
       operator?.allowancePerDay !== undefined ? operator : company);
-    const fixedBasis = company?.fixedAllocation === 'DAY' ? decimal(company?.annualDays) : decimal(company?.annualKm);
-    const fixedQuantity = company?.fixedAllocation === 'DAY' ? decimal(input.vehicleDays) : distance;
-    const addFixed = (category: CostInput['category'], annual: Prisma.Decimal, policy: { source: Source; currency: CalculationInput['currency'] }) => {
+    const companyAllocation = company?.fixedAllocation === 'DAY'
+      ? { basis: 'ASSET_DAY' as const, annualUnits: company.annualDays ?? '0' }
+      : { basis: 'COMPANY_KM' as const, annualUnits: company?.annualKm ?? '0' };
+    const days = decimal(input.vehicleDays);
+    const addFixed = (category: CostInput['category'], annual: Prisma.Decimal, policy: { source: Source; currency: CalculationInput['currency'] },
+      allocation: Parameters<typeof allocateFixed>[1] | undefined) => {
       if (lines.some(item => item.category === category)) return;
-      if (fixedBasis.lte(0)) lines.push({ category, status: 'MISSING', reason: 'ALLOCATION_MISSING' });
-      else derive(category, fixedQuantity.toFixed(6), company?.fixedAllocation === 'DAY' ? 'day' : 'km', annual.div(fixedBasis).toFixed(6), policy);
+      const applied = allocation && allocateFixed(annual, allocation, distance, days);
+      if (!applied) lines.push({ category, status: 'MISSING', reason: 'ALLOCATION_MISSING' });
+      else derive(category, '1', 'trip', applied.amount.toFixed(6), policy);
     };
-    for (const fixed of company?.fixed ?? []) addFixed(fixed.category, decimal(fixed.amount).mul(fixed.period === 'MONTH' ? 12 : 1), company!);
+    for (const fixed of company?.fixed ?? []) {
+      addFixed(fixed.category, decimal(fixed.amount).mul(fixed.period === 'MONTH' ? 12 : 1), company!, fixed.allocation ?? companyAllocation);
+    }
     for (const [profile, isTrailer] of [[motor, false], [attachment, true]] as const) {
       if (!profile) continue;
-      if (profile.leasePerMonth !== undefined) addFixed(isTrailer ? 'TRAILER_LEASE' : 'TRACTOR_LEASE', decimal(profile.leasePerMonth).mul(12), profile);
+      if (profile.leasePerMonth !== undefined) addFixed(isTrailer ? 'TRAILER_LEASE' : 'TRACTOR_LEASE', decimal(profile.leasePerMonth).mul(12), profile, profile.allocation);
       if (profile.purchase !== undefined && profile.lifeYears !== undefined) addFixed(isTrailer ? 'TRAILER_DEPRECIATION' : 'TRACTOR_DEPRECIATION',
-        decimal(profile.purchase).sub(profile.residual ?? '0').div(profile.lifeYears), profile);
+        decimal(profile.purchase).sub(profile.residual ?? '0').div(profile.lifeYears), profile, profile.allocation);
     }
     if (motor?.insurancePerYear !== undefined || attachment?.insurancePerYear !== undefined) {
-      const insurance = [motor, attachment].filter(profile => profile?.insurancePerYear !== undefined);
-      const currencies = new Set(insurance.map(item => item!.currency));
-      if (currencies.size > 1 && !lines.some(row => row.category === 'INSURANCE')) lines.push({ category: 'INSURANCE', status: 'MISSING', reason: 'ASSET_FX_REQUIRED' });
-      else if (insurance[0]) addFixed('INSURANCE', insurance.reduce((sum, item) => sum.add(item!.insurancePerYear!), decimal()), insurance[0]);
+      const insurance = [motor, attachment].flatMap(profile => {
+        if (profile?.insurancePerYear === undefined) return [];
+        const amount = profile.allocation && allocateFixed(decimal(profile.insurancePerYear), profile.allocation, distance, days);
+        return [{ profile, amount }];
+      });
+      if (!input.lines.some(row => row.category === 'INSURANCE')) {
+        const amounts = insurance.map(({ profile, amount }) => amount &&
+          convert(amount.amount, profile.currency, input.currency, input.date, input.exchange));
+        const existing = lines.findIndex(row => row.category === 'INSURANCE');
+        if (existing >= 0) lines.splice(existing, 1, { category: 'INSURANCE', status: 'MISSING', reason: 'ASSET_INSURANCE_OVERLAP' });
+        else if (amounts.some(amount => !amount)) lines.push({ category: 'INSURANCE', status: 'MISSING', reason: 'ALLOCATION_MISSING' });
+        else derive('INSURANCE', '1', 'trip', amounts.reduce((sum, amount) => sum.add(amount!.value), decimal()).toFixed(6),
+          { currency: input.currency, source: insurance.find(row => row.profile.source.evidence !== 'A')?.profile.source ?? insurance[0].profile.source });
+      }
     }
     const adBlueRatio = motor?.adBlueRatio ?? company?.adBlueRatio;
     const adBlue = adBlueRatio !== undefined && company?.adBluePrice !== undefined && !lines.some(item => item.category === 'ADBLUE')
       ? { ratio: adBlueRatio, price: company.adBluePrice, currency: company.currency, source: company.source } : undefined;
+    const route = captured ?? freight;
+    requiredCosts(input, configuration, route.originCountry !== route.destinationCountry, lines);
     let result;
     try {
       result = calculateTrip({ ...input, revenue, payloadKg: String(weightKg), configuration,
@@ -193,7 +212,7 @@ export class FinanceEstimates {
         fuelPrice: input.fuelPrice ?? company?.fuelPrice, fuelPriceCurrency: input.fuelPrice !== undefined ? input.currency : company?.currency,
         fuelSource: input.fuelPrice !== undefined ? manualSource : company?.source,
         commission: input.commission ?? company?.commission, commissionSource: input.commission !== undefined ? manualSource : company?.source,
-        targetMargin: input.targetMargin ?? company?.targetMargin, adBlue, lines,
+        targetMargin: input.targetMargin ?? company?.targetMargin, adBlue, lines, variableOnly: input.costContext?.scope === 'VARIABLE',
       });
     } catch (error) {
       if (error instanceof CalculationError) operationConflict(error.code, 'Hesap girdilerini ve olası çift giderleri kontrol edin.');
@@ -205,6 +224,7 @@ export class FinanceEstimates {
     const profiles = [companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile].flatMap(item => item ? [showProfile(item.row, false)] : []);
     const operations = trip ? auditTripMetrics(trip) : null;
     if (operations) result.explanations.push(...operations.warnings);
+    if (agreed) result.inheritedRevenue = { amount: agreed.amount, currency: agreed.currency };
     return { result, freightId, tripId: trip?.id ?? null, snapshot: {
       input, weightKg, vehicleId, trailerId, driverId, configuration, operations, profiles,
       policy: { company, motor, attachment, operator, curve }, lines, revenueSource: input.revenue !== undefined ? manualSource

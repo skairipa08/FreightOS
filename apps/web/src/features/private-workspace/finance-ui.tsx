@@ -33,6 +33,14 @@ export function amountField(form: FormData, name: string) {
   return value || undefined;
 }
 
+export function percentField(form: FormData, name: string) {
+  const value = amountField(form, name);
+  if (value === undefined || !/^\d{1,3}(?:\.\d{1,4})?$/.test(value)) return value === undefined ? undefined : 'invalid';
+  const [whole, fraction = ''] = value.split('.');
+  const left = whole.padStart(3, '0');
+  return String(Number(left.slice(0, -2))) + '.' + left.slice(-2) + fraction;
+}
+
 export function today() {
   const parts = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   return ['year', 'month', 'day'].map(key => parts.find(part => part.type === key)?.value).join('-');

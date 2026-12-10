@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CostInput } from '@freightos/contracts';
-import { auditTripMetrics, calculateTrip, curveConsumption, syntheticP02, type EngineInput } from '../src/cpie';
+import { auditTripMetrics, calculateTrip, curveConsumption, decimal, syntheticP02, type EngineInput } from '../src/cpie';
+import { allocateFixed } from '../src/finance-cost-policy';
 
 const source = { label: 'Kurgusal test tablosu', evidence: 'C' as const };
 const cost = (category: CostInput['category'], value: string): CostInput => ({
@@ -17,11 +18,29 @@ const input: EngineInput = {
   ],
 };
 
-test('brief P02 toplamları bağımsız sentetik satırlarla hesaplanır', () => {
-  const result = calculateTrip(input);
+test('CPIE v0.2 sayfa 12 ve 13 P02 kalem ve teklif mutabakatı', () => {
+  const references = [
+    ['TOLL', '310.00'], ['BRIDGE_TUNNEL', '50.00'], ['DRIVER', '390.00'], ['ALLOWANCE', '160.00'],
+    ['MAINT', '154.00'], ['TYRE', '66.00'], ['TRACTOR_DEPRECIATION', '190.00'], ['TRAILER_DEPRECIATION', '60.00'],
+    ['INSURANCE', '90.00'], ['OFFICE', '100.00'], ['PARK', '25.00'], ['CUSTOMS', '35.00'],
+  ] as const;
+  const lines = references.map(([category, expected]) => {
+    if (category === 'MAINT') return { ...cost(category, '0.07'), quantity: '2200', unit: 'km' };
+    if (category === 'TYRE') return { ...cost(category, '0.03'), quantity: '2200', unit: 'km' };
+    if (category === 'ALLOWANCE') return { ...cost(category, '40'), quantity: '4', unit: 'day' };
+    return cost(category, expected);
+  });
+  const result = calculateTrip({ ...input, lines, adBlue: { ratio: '0.053', price: '0.59445', currency: 'EUR', source } });
   assert.equal(result.distanceKm, '2200');
   assert.equal(result.fuelLitres, '634.800000');
   assert.equal(result.lines[0].amount, '952.20');
+  assert.deepEqual(result.fuelLegs, [
+    { stage: 'LOADED', litres: '550.800000', cost: '826.20' },
+    { stage: 'EMPTY', litres: '84.000000', cost: '126.00' },
+  ]);
+  for (const [category, expected] of [...references, ['ADBLUE', '20.00'], ['BROKER', '150.00']]) {
+    assert.equal(result.lines.find(row => row.category === category)?.amount, expected, category);
+  }
   assert.equal(result.commission, '150.00');
   assert.equal(Number(result.totalCost) - Number(result.commission), 2602.2);
   assert.equal(result.totalCost, '2752.20');
@@ -30,7 +49,15 @@ test('brief P02 toplamları bağımsız sentetik satırlarla hesaplanır', () =>
   assert.equal(result.breakEven, '2739.16');
   assert.equal(result.targetRevenue, '3252.75');
   assert.equal(result.emptyRatio, '0.181818');
-  assert.deepEqual(calculateTrip(input), result);
+});
+
+test('şirket toplam kilometresi ve varlık tahsisi doğru paydaları kullanır', () => {
+  const company = allocateFixed(decimal('24000'), { basis: 'COMPANY_KM', annualUnits: '1000000' }, decimal(1), decimal(0));
+  assert.equal(company?.amount.toString(), '0.024');
+  const asset = allocateFixed(decimal('24000'), { basis: 'PER_VEHICLE', annualUnits: '10', annualAssetKm: '100000' }, decimal(1), decimal(0));
+  assert.equal(asset?.amount.toString(), '0.024');
+  assert.equal(allocateFixed(decimal(100), { basis: 'ASSET_KM', annualUnits: '0' }, decimal(1), decimal(0)), null);
+  assert.equal(calculateTrip({ ...input, variableOnly: true }).targetRevenue, null);
 });
 
 test('profil noktaları, ara değer, dış sınır ve negatif değer', () => {

@@ -8,7 +8,7 @@ import { FormField } from '@/components/ui/form-field';
 import { request } from './api-client';
 import { useFinanceCopy } from './finance-copy';
 import { FinanceResult } from './finance-estimate-view';
-import { amountField, DecimalField, FinanceError, FinanceSelect, OptionalRecord, PrimarySubmit, today } from './finance-ui';
+import { amountField, percentField, DecimalField, FinanceError, FinanceSelect, OptionalRecord, PrimarySubmit, today } from './finance-ui';
 import { formText, OperationResult, queryPath } from './operations-ui';
 
 type Profile = z.infer<typeof profileView>;
@@ -17,13 +17,15 @@ const distances = ['loadedKm', 'emptyKm', 'driveHours', 'waitHours', 'vehicleDay
 const extras = ['fuelPrice', 'commission', 'targetMargin', 'idleLitres', 'auxiliaryLitres', 'loadedGrossKg', 'emptyGrossKg', 'consumptionMultiplier'] as const;
 const scenarioFields = ['fuelPrice', 'multiplier', 'loadedKm', 'emptyKm', 'waitCost', 'toll', 'price', 'commission', 'targetMargin'] as const;
 const manualSource = { label: 'MANUAL_INPUT', evidence: 'C' as const };
-const coreLines = ['ADBLUE', 'TOLL', 'MAINT', 'TYRE', 'DRIVER', 'OFFICE'] as const;
+const coreLines = ['ADBLUE', 'TOLL', 'MAINT', 'TYRE', 'DRIVER', 'OFFICE', 'INSURANCE', 'TRACTOR_DEPRECIATION',
+  'ALLOWANCE', 'CUSTOMS', 'BRIDGE_TUNNEL', 'FERRY_RAIL', 'REEFER_PTO'] as const;
+const percent = (field: string) => field === 'commission' || field === 'targetMargin';
 
 export function FinanceCalculator({ organizationId, queryKey, trip, freight, vehicles, drivers, profiles, compare }: {
   organizationId: string; queryKey: unknown[]; trip?: TripItem; freight?: Freight; vehicles: Vehicle[]; drivers: DriverOption[];
   profiles: Profile[]; compare: boolean;
 }) {
-  const { t, label, money } = useFinanceCopy();
+  const { t, label, money, locale } = useFinanceCopy();
   const client = useQueryClient();
   const [vehicleId, setVehicleId] = useState(trip?.vehicleId ?? '');
   const [driverId, setDriverId] = useState(trip?.driverId ?? '');
@@ -59,6 +61,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
     const from = raw('exchangeFrom');
     const day = raw('date');
     const rate = decimal('exchangeRate');
+    const applicability = (name: string) => raw(name) ? raw(name) === 'yes' : undefined;
     const costLines = lines.flatMap<Record<string, unknown>>(({ id }) => {
       const category = raw('lineCategory' + id);
       const state = raw('lineStatus' + id);
@@ -71,7 +74,9 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       id: crypto.randomUUID(), title: raw('title'), date: day, currency: unit, freightId: freight?.id, tripId: trip?.id,
       vehicleId: vehicleId || undefined, driverId: driverId || undefined, trailerId: trailerId || undefined,
       ...Object.fromEntries(['companyProfileId', 'vehicleProfileId', 'trailerProfileId', 'driverProfileId', 'curveProfileId'].map(key => [key, raw(key) || undefined])),
-      ...Object.fromEntries([...distances, ...extras].map(key => [key, decimal(key)])), revenue: decimal('price'),
+      ...Object.fromEntries([...distances, ...extras].map(key => [key, percent(key) ? percentField(form, key) : decimal(key)])), revenue: decimal('price'),
+      costContext: { scope: raw('scope'), motorOwnership: raw('motorOwnership') || undefined,
+        trailerOwnership: raw('trailerOwnership') || undefined, ferry: applicability('ferry'), refrigerated: applicability('refrigerated') },
       exampleP02: form.has('exampleP02'), tollIncludesCrossings: form.has('tollIncludesCrossings'), lines: costLines,
       exchange: rate ? [{ from, to: unit, rate, date: day, kind: 'MANUAL',
         source: { ...manualSource, label: raw('exchangeReason') } }] : [],
@@ -82,7 +87,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
     if (!compare) { compute.mutate(formInput.data); return; }
     const baseline = formInput.data;
     const variants = (['optimistic', 'adverse'] as const).map(title => {
-      const values = Object.fromEntries(scenarioFields.map(key => [key, decimal(title + key)]));
+      const values = Object.fromEntries(scenarioFields.map(key => [key, percent(key) ? percentField(form, title + key) : decimal(title + key)]));
       const variantLines = [...baseline.lines];
       for (const [key, category] of [['toll', 'TOLL'], ['waitCost', 'WAIT']] as const) {
         const amount = values[key];
@@ -111,7 +116,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       .map(row => <option key={row.id} value={row.id}>{row.name} · v{row.version} · {row.effectiveOn}</option>)}
   </FinanceSelect>;
 
-  return <div className="finance-content">
+  return <div className="finance-content" lang={locale}>
     <form className="private-panel private-form finance-form" onSubmit={submit}>
       <h2>{label(compare ? 'scenarios' : 'quote')}</h2>
       <div className="finance-fields">
@@ -138,10 +143,20 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
         {distances.map(field => <DecimalField key={field} name={field} caption={label(field)} required
           defaultValue={field === 'loadedKm' ? freight?.distanceKm?.toString() : undefined} />)}
         <DecimalField name="price" caption={label('price')} />
+        {freight && <p className="finance-meta">{label('inheritedRevenue')} <strong>{money(freight.rateAmount, freight.currency)}</strong></p>}
+        <FinanceSelect name="scope" label={label('costScope')}><option value="FULL">{label('fullCost')}</option>
+          <option value="VARIABLE">{label('variableCost')}</option></FinanceSelect>
       </div>
       <details><summary>{label('allSources')}</summary>
         <div className="finance-fields">
-          {extras.map(field => <DecimalField key={field} name={field} caption={label(field === 'consumptionMultiplier' ? 'multiplier' : field)} />)}
+          {extras.map(field => <DecimalField key={field} name={field}
+            caption={label(field === 'consumptionMultiplier' ? 'multiplier' : field) + (percent(field) ? ' (%)' : '')} />)}
+          {(trailerId ? ['motorOwnership', 'trailerOwnership'] : ['motorOwnership']).map(name =>
+            <FinanceSelect key={name} name={name} label={label(name)}><OptionalRecord />
+              <option value="OWNED">{label('owned')}</option><option value="LEASED">{label('leased')}</option></FinanceSelect>)}
+          {(['ferry', 'refrigerated'] as const).map(name =>
+            <FinanceSelect key={name} name={name} label={label(name)}><OptionalRecord />
+              <option value="no">{label('notApplicable')}</option><option value="yes">{label('requiredCost')}</option></FinanceSelect>)}
           <FormField label={label('example')}><input type="checkbox" name="exampleP02" /></FormField>
           <FormField label={label('TOLL') + ' · ' + label('BRIDGE_TUNNEL') + ' / ' + label('FERRY_RAIL')}><input type="checkbox" name="tollIncludesCrossings" /></FormField>
           <FinanceSelect name="exchangeFrom" label={label('exchangeFrom')}><OptionalRecord />
@@ -169,7 +184,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       </details>
       {compare && <div className="finance-scenarios">{(['optimistic','adverse'] as const).map(title =>
         <fieldset key={title} className="finance-fields"><legend>{label(title)}</legend>{scenarioFields.map(field =>
-          <DecimalField key={field} name={title + field} caption={label(field)} />)}</fieldset>)}</div>}
+          <DecimalField key={field} name={title + field} caption={label(field) + (percent(field) ? ' (%)' : '')} />)}</fieldset>)}</div>}
       {invalid && <p role="alert">{label('invalid')}</p>}
       <FinanceError error={compute.error ?? save.error ?? comparison.error} />
       {notice && <p role="status">{notice} · {t.save}</p>}
