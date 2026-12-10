@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { calculationInput, calculationResult, costCategory, estimateView, financeCurrency, scenariosView,
-  type CalculationInput, type CalculationResult, type CostInput, type Driver, type Freight, type TripItem, type Vehicle, type profileView } from '@freightos/contracts';
+import { calculationInput, calculationResult, catalogItem, catalogMission, catalogPage, costCategory, estimateView, financeCurrency, profileView, scenariosView,
+  type CalculationInput, type CalculationResult, type CostInput, type Driver, type Freight, type TripItem, type Vehicle } from '@freightos/contracts';
 import type { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
@@ -48,6 +48,8 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
     { organizationId, method: 'POST', body: { scenarios } }) });
   const busy = compute.isPending || save.isPending || comparison.isPending;
   const vehicle = vehicles.find(row => row.id === vehicleId);
+  const catalog = useQuery({ queryKey: [...queryKey, 'catalog-curves'], enabled: !!(vehicleId || trip),
+    queryFn: ({ signal }) => request('/catalog?kind=CURVE&limit=100', catalogPage, { signal, organizationId }) });
   const defaultCurrency = financeCurrency.safeParse(freight?.currency);
   const currency = defaultCurrency.success ? defaultCurrency.data : 'EUR';
   const output = selected?.result ?? preview?.result;
@@ -74,10 +76,11 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       id: crypto.randomUUID(), title: raw('title'), date: day, currency: unit, freightId: freight?.id, tripId: trip?.id,
       vehicleId: vehicleId || undefined, driverId: driverId || undefined, trailerId: trailerId || undefined,
       ...Object.fromEntries(['companyProfileId', 'vehicleProfileId', 'trailerProfileId', 'driverProfileId', 'curveProfileId'].map(key => [key, raw(key) || undefined])),
+      ...Object.fromEntries(['catalogCurveId', 'mission', 'emptyCurveProfileId', 'emptyConfiguration'].map(key => [key, raw(key) || undefined])),
       ...Object.fromEntries([...distances, ...extras].map(key => [key, percent(key) ? percentField(form, key) : decimal(key)])), revenue: decimal('price'),
       costContext: { scope: raw('scope'), motorOwnership: raw('motorOwnership') || undefined,
         trailerOwnership: raw('trailerOwnership') || undefined, ferry: applicability('ferry'), refrigerated: applicability('refrigerated') },
-      exampleP02: form.has('exampleP02'), tollIncludesCrossings: form.has('tollIncludesCrossings'), lines: costLines,
+      tollIncludesCrossings: form.has('tollIncludesCrossings'), lines: costLines,
       exchange: rate ? [{ from, to: unit, rate, date: day, kind: 'MANUAL',
         source: { ...manualSource, label: raw('exchangeReason') } }] : [],
     });
@@ -140,6 +143,12 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
         {trailerId && pick('trailerProfileId', label('trailer') + ' · ' + label('vehicleProfile'), 'VEHICLE', trailerId)}
         {driverId && pick('driverProfileId', label('driverProfile'), 'DRIVER', driverId)}
         {pick('curveProfileId', label('curveProfile'), 'CONSUMPTION', vehicleId)}
+        <FinanceSelect name="mission" label={label('mission')}><OptionalRecord />
+          {catalogMission.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</FinanceSelect>
+        <FinanceSelect name="catalogCurveId" label={label('catalogCurve')}><OptionalRecord />
+          {catalog.data?.items.map(item => <option key={item.id} value={item.id}>
+            {item.data.name} · {item.source.publisher} · {item.source.version} · {label(item.data.evidence)}</option>)}</FinanceSelect>
+        {catalog.error && <FinanceError error={catalog.error} />}
         {distances.map(field => <DecimalField key={field} name={field} caption={label(field)} required
           defaultValue={field === 'loadedKm' ? freight?.distanceKm?.toString() : undefined} />)}
         <DecimalField name="price" caption={label('price')} />
@@ -157,7 +166,12 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
           {(['ferry', 'refrigerated'] as const).map(name =>
             <FinanceSelect key={name} name={name} label={label(name)}><OptionalRecord />
               <option value="no">{label('notApplicable')}</option><option value="yes">{label('requiredCost')}</option></FinanceSelect>)}
-          <FormField label={label('example')}><input type="checkbox" name="exampleP02" /></FormField>
+          {trailerId && <>
+            <FinanceSelect name="emptyConfiguration" label={label('emptyConfiguration')}>
+              <option value="MATCH_LOADED">{label('matchLoaded')}</option><option value="TRACTOR_SOLO">{label('TRACTOR_SOLO')}</option>
+            </FinanceSelect>
+            {pick('emptyCurveProfileId', label('emptyCurve'), 'CONSUMPTION', vehicleId)}
+          </>}
           <FormField label={label('TOLL') + ' · ' + label('BRIDGE_TUNNEL') + ' / ' + label('FERRY_RAIL')}><input type="checkbox" name="tollIncludesCrossings" /></FormField>
           <FinanceSelect name="exchangeFrom" label={label('exchangeFrom')}><OptionalRecord />
             {financeCurrency.options.map(value => <option key={value}>{value}</option>)}</FinanceSelect>
@@ -209,8 +223,27 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
         <span>{money(row.result.profit, row.result.currency)} · CPIE {row.result.engineVersion}</span>
       </li>)}</ul>}
     </section>}
-    {selected && <details className="private-panel"><summary>{label('allSources')}</summary>
-      <pre className="finance-snapshot">{JSON.stringify(selected.snapshot, null, 2)}</pre>
-    </details>}
+    {selected && <EstimateSources snapshot={selected.snapshot} />}
   </div>;
+}
+
+function EstimateSources({ snapshot }: { snapshot: unknown }) {
+  const { label, locale } = useFinanceCopy();
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  const record = snapshot as { profiles?: unknown; catalog?: Record<string, unknown> };
+  const profiles = profileView.array().safeParse(record.profiles).data ?? [];
+  const catalog = ['motor', 'trailer', 'consumption'].flatMap(key => {
+    const item = catalogItem.safeParse(record.catalog?.[key]);
+    return item.success ? [item.data] : [];
+  });
+  if (!profiles.length && !catalog.length) return null;
+  return <details className="private-panel"><summary>{label('allSources')}</summary>
+    <dl className="finance-compact">
+      {profiles.map(profile => <div key={profile.id}><dt>{profile.name} · v{profile.version}</dt>
+        <dd>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(profile.effectiveOn))}</dd></div>)}
+      {catalog.map(item => <div key={item.id}><dt>{item.data.name} · {item.source.version}</dt>
+        <dd>{item.source.url ? <a href={item.source.url} rel="noreferrer" target="_blank">{item.source.publisher}</a> : item.source.publisher}
+          {' · '}{item.data.evidence}</dd></div>)}
+    </dl>
+  </details>;
 }

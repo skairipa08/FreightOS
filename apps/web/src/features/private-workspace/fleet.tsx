@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, vehicleBaseStatusSchema,
+import { energySchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, trailerKind, vehicleBaseStatusSchema,
   vehicleInputSchema, vehiclePageSchema, vehicleQuerySchema, vehicleSchema, vehicleStatusSchema, vehicleTypeSchema,
-  type Vehicle, type VehicleInput, type VehicleQuery } from '@freightos/contracts';
+  type CatalogItem, type Vehicle, type VehicleInput, type VehicleQuery } from '@freightos/contracts';
 import { Plus } from 'lucide-react';
 import { PageHeader } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
@@ -11,18 +11,23 @@ import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
 import { ApiError, request } from './api-client';
+import { useCatalogCopy } from './catalog-copy';
 import { useOperationsCopy } from './operations-copy';
 import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
+import { CatalogBrowser, CatalogPicker, CatalogSummary, catalogVehicleDefaults, useCatalogItem } from './vehicle-catalog';
 
 const defaults = vehicleQuerySchema.parse({});
 const textFields = ['plate', 'plateCountry', 'make', 'model', 'equipment'] as const;
 const numberFields = ['modelYear', 'payloadKg', 'volumeM3', 'pallets'] as const;
+const confirmedNumbers = ['curbKg', 'maxGrossKg', 'maxCombinationKg', 'heightMm'] as const;
 
 export function Fleet({ organization, userId, expire }: OperationContext) {
   const { t, label, locale } = useOperationsCopy();
+  const { label: catalogLabel } = useCatalogCopy();
   const [filters, setFilters] = useState<VehicleQuery>(defaults);
   const [dialog, setDialog] = useState<string | 'new' | null>(null);
   const [notice, setNotice] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const key = operationKey(userId, organization.id);
   const canManage = organization.role === 'OWNER' || organization.role === 'ADMIN';
   const list = useQuery({ queryKey: [...key, 'vehicles', filters], queryFn: ({ signal }) =>
@@ -32,8 +37,11 @@ export function Fleet({ organization, userId, expire }: OperationContext) {
   const number = (value: number | null, unit: string) => value === null ? '—' : value.toLocaleString(locale) + ' ' + unit;
 
   return <section>
-    <PageHeader title={label('fleet')} actions={canManage && <Button onClick={() => { setNotice(false); setDialog('new'); }}>
-      <Plus size={17} aria-hidden="true" />{label('newVehicle')}</Button>} />
+    <PageHeader title={label('fleet')} actions={<div className="private-actions">
+      <Button className="secondary" onClick={() => setCatalogOpen(true)}>{catalogLabel('browse')}</Button>
+      {canManage && <Button onClick={() => { setNotice(false); setDialog('new'); }}>
+        <Plus size={17} aria-hidden="true" />{label('newVehicle')}</Button>}
+    </div>} />
     {metrics && <><div className="s2-dispatch-strip private-metrics">
       <div><span>{label('totalVehicles')}</span><strong>{metrics.total.toLocaleString(locale)}</strong></div>
       <div><span>{label('AVAILABLE')}</span><strong>{metrics.available.toLocaleString(locale)}</strong></div>
@@ -77,11 +85,13 @@ export function Fleet({ organization, userId, expire }: OperationContext) {
     </>}
     {dialog && <VehicleDialog key={dialog} context={{ organization, userId, expire }} id={dialog === 'new' ? undefined : dialog}
       close={() => setDialog(null)} saved={created => { setNotice(true); if (created) setDialog(created); }} />}
+    {catalogOpen && <CatalogBrowser context={{ organization, userId, expire }} close={() => setCatalogOpen(false)} />}
   </section>;
 }
 
 function VehicleDialog({ context, id, close, saved }: { context: OperationContext; id?: string; close: () => void; saved: (id?: string) => void }) {
   const { t, label, locale, errorText } = useOperationsCopy();
+  const { label: catalogLabel } = useCatalogCopy();
   const [mode, setMode] = useState<'detail' | 'edit' | 'archive' | 'km' | 'correction'>(id ? 'detail' : 'edit');
   const [invalid, setInvalid] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
@@ -92,6 +102,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
   const detail = useQuery({ queryKey: [...key, 'vehicles', id], enabled: !!id, queryFn: ({ signal }) =>
     request(path, vehicleSchema, { organizationId, signal }) });
   const vehicle = detail.data;
+  const catalog = useCatalogItem(context, vehicle?.catalogVariantId);
   const history = useQuery({ queryKey: [...key, 'vehicles', id, 'history', historyPage], enabled: !!id && mode === 'detail' && vehicle?.type !== 'TRAILER',
     queryFn: ({ signal }) => request(queryPath(path + '/odometer', { page: historyPage }), odometerPageSchema, { organizationId, signal }) });
   const save = useMutation({ mutationFn: (options: { method: 'POST' | 'PATCH'; body: unknown; suffix?: string }) =>
@@ -125,6 +136,11 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
       ...Object.fromEntries(numberFields.map(field => [field, formNumber(form, field)])),
       plateCountry: formText(form, 'plateCountry').toUpperCase(), type: form.get('type'), status: form.get('status'),
       odometerKm: form.get('type') === 'TRAILER' ? null : formNumber(form, 'odometerKm'),
+      catalogVariantId: formText(form, 'catalogVariantId') || null,
+      registeredTechnical: Object.fromEntries([
+        ...confirmedNumbers.map(field => [field, formNumber(form, field)]),
+        ...['energy', 'axleConfiguration', 'trailerKind'].map(field => [field, formText(form, field) || null]),
+      ]),
     });
     if (!input.success) { setInvalid(true); return; }
     if (id) {
@@ -140,7 +156,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
     {id && <OperationResult pending={detail.isPending} error={detail.error} retry={() => void detail.refetch()} />}
     {invalid && <p role="alert">{t.bad}</p>}
     {save.error && <p role="alert">{errorText(save.error)}</p>}
-    {mode === 'edit' && <VehicleForm vehicle={vehicle} pending={save.isPending} submit={submit}
+    {mode === 'edit' && <VehicleForm context={context} vehicle={vehicle} linked={catalog.data} pending={save.isPending} submit={submit}
       cancel={id ? () => change('detail') : close} />}
     {mode === 'detail' && vehicle && <section className="private-panel operations-detail">
       <p><StatusBadge muted={!!vehicle.archivedAt}>{vehicle.archivedAt ? t.archived : label(vehicle.status)}</StatusBadge></p>
@@ -151,6 +167,11 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
         [label('volumeM3'), readNumber(vehicle.volumeM3)], [label('pallets'), readNumber(vehicle.pallets)],
         [label('odometerKm'), readNumber(vehicle.odometerKm)], [label('activeTrip'), vehicle.activeTrip?.reference ?? '—'],
       ].map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+      {vehicle.registeredTechnical && Object.values(vehicle.registeredTechnical).some(value => value !== null) &&
+        <details><summary>{catalogLabel('documents')}</summary><dl>{Object.entries(vehicle.registeredTechnical)
+          .filter(([, value]) => value !== null).map(([key, value]) => <div key={key}>
+            <dt>{catalogLabel(key)}</dt><dd>{typeof value === 'string' ? catalogLabel(value) : readNumber(value)}</dd></div>)}</dl></details>}
+      {catalog.data && <details><summary>{catalogLabel('catalogDetails')}</summary><CatalogSummary item={catalog.data} /></details>}
       {canManage && <div className="private-actions">
         <Button className="secondary" onClick={() => change('edit')}>{t.edit}</Button>
         <Button className="secondary" onClick={() => change('archive')}>{t.archive}</Button>
@@ -182,24 +203,55 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
   </Dialog>;
 }
 
-function VehicleForm({ vehicle, submit, cancel, pending }: { vehicle?: Vehicle; submit: (event: FormEvent<HTMLFormElement>) => void; cancel: () => void; pending: boolean }) {
+function VehicleForm({ context, vehicle, linked, submit, cancel, pending }: {
+  context: OperationContext; vehicle?: Vehicle; linked?: CatalogItem; submit: (event: FormEvent<HTMLFormElement>) => void;
+  cancel: () => void; pending: boolean;
+}) {
   const { t, label } = useOperationsCopy();
+  const { label: catalogLabel } = useCatalogCopy();
   const [type, setType] = useState<VehicleInput['type']>(vehicle?.type ?? 'RIGID');
+  const [picked, setPicked] = useState<CatalogItem | null>();
+  const active = picked === undefined ? linked : picked ?? undefined;
+  const defaults = catalogVehicleDefaults(picked ?? undefined);
   return <form className="private-panel private-form" autoComplete="off" onSubmit={submit}>
+    <FormField label={label('type')}><select name="type" value={type} onChange={event => {
+      setType(vehicleTypeSchema.parse(event.target.value)); setPicked(null);
+    }}>{vehicleTypeSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
+    <CatalogPicker key={type} context={context} category={type} selected={active} select={item => setPicked(item ?? null)} />
+    <input type="hidden" name="catalogVariantId" value={picked === undefined ? vehicle?.catalogVariantId ?? '' : picked?.id ?? ''} />
     <div className="operations-form-grid">
-      {textFields.map(field => <FormField key={field} label={label(field)}><input name={field}
-        defaultValue={vehicle?.[field] ?? ''} required={field !== 'equipment'} maxLength={field === 'plateCountry' ? 2 : field === 'plate' ? 24 : 80} /></FormField>)}
-      <FormField label={label('type')}><select name="type" value={type} onChange={event => setType(vehicleTypeSchema.parse(event.target.value))}>
-        {vehicleTypeSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
+      {textFields.map(field => {
+        const inherited = field === 'make' ? defaults?.manufacturer : field === 'model' ? defaults?.name : undefined;
+        return <FormField key={field + (field === 'make' || field === 'model' ? picked?.id ?? '' : '')} label={label(field)}><input name={field}
+          defaultValue={inherited ?? vehicle?.[field] ?? ''} required={field !== 'equipment'}
+          maxLength={field === 'plateCountry' ? 2 : field === 'plate' ? 24 : 80} /></FormField>;
+      })}
       {numberFields.map(field => {
         const schema = vehicleInputSchema.shape[field].unwrap();
-        return <FormField key={field} label={label(field)}><input name={field} type="number" min={field === 'modelYear' ? 1900 : field === 'volumeM3' ? 0.01 : 1}
-          max={schema.maxValue ?? undefined} step={field === 'volumeM3' ? '0.01' : 1} defaultValue={vehicle?.[field] ?? undefined} /></FormField>;
+        const inherited = field === 'modelYear' ? undefined : defaults?.technical?.[field];
+        return <FormField key={field + (field !== 'modelYear' ? picked?.id ?? '' : '')} label={label(field)}><input name={field} type="number" min={field === 'modelYear' ? 1900 : field === 'volumeM3' ? 0.01 : 1}
+          max={schema.maxValue ?? undefined} step={field === 'volumeM3' ? '0.01' : 1} defaultValue={inherited ?? vehicle?.[field] ?? undefined} /></FormField>;
       })}
       {!vehicle && type !== 'TRAILER' && <FormField label={label('odometerKm')}><input name="odometerKm" type="number" min={0} max={20000000} /></FormField>}
       <FormField label={t.status}><select name="status" defaultValue={vehicle?.baseStatus ?? 'AVAILABLE'}>
         {vehicleBaseStatusSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
     </div>
+    <details className="catalog-picker"><summary>{catalogLabel('documents')}</summary>
+      <div className="finance-fields" key={type}>
+        {confirmedNumbers.filter(field => field !== 'maxCombinationKg' || type === 'TRACTOR').map(field =>
+          <FormField key={field} label={catalogLabel(field)}><input name={field} type="number" min={1}
+            max={field === 'heightMm' ? 50000 : 150000} defaultValue={vehicle?.registeredTechnical?.[field] ?? undefined} /></FormField>)}
+        <FormField label={catalogLabel('axleConfiguration')}><input name="axleConfiguration"
+          defaultValue={vehicle?.registeredTechnical?.axleConfiguration ?? undefined} maxLength={80} /></FormField>
+        {type === 'TRAILER' ? <FormField label={catalogLabel('trailerKind')}><select name="trailerKind"
+          defaultValue={vehicle?.registeredTechnical?.trailerKind ?? ''}><option value="">{catalogLabel('none')}</option>
+          {trailerKind.options.map(value => <option key={value} value={value}>{catalogLabel(value)}</option>)}</select></FormField>
+          : <FormField label={catalogLabel('energy')}><select name="energy" defaultValue={vehicle?.registeredTechnical?.energy ?? ''}>
+            <option value="">{catalogLabel('none')}</option>
+            {energySchema.options.map(value => <option key={value} value={value}>{catalogLabel(value)}</option>)}</select></FormField>}
+      </div>
+    </details>
+    {picked && <FormField key={picked.id} label={catalogLabel('verified')}><input type="checkbox" required /></FormField>}
     <div className="private-actions"><Button className="secondary" disabled={pending} onClick={cancel}>{t.cancel}</Button>
       <Button type="submit" disabled={pending}>{pending ? t.loading : t.save}</Button></div>
   </form>;

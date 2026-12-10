@@ -4,12 +4,15 @@ import { StatusBadge } from '@/components/ui/feedback';
 import { OperationTable } from './operations-ui';
 import { useFinanceCopy } from './finance-copy';
 
+const reviewSignals = new Set(['FUEL_PRICE_REVIEW', 'CONSUMPTION_REVIEW', 'DISTANCE_REVIEW']);
+
 export function FinanceResult({ result, detail = true }: { result: CalculationResult; detail?: boolean }) {
   const { t, label, money, rate, locale } = useFinanceCopy();
   const value = (amount: string | null) => money(amount, result.currency);
   const known = result.lines.filter(line => line.amount !== null && Number(line.amount) > 0);
   const largest = known.reduce((max, line) => Math.max(max, Number(line.amount)), 0);
-  const explanations = result.explanations.filter(signal => signal !== 'INCOMPLETE');
+  const explanations = result.explanations.filter(signal => signal !== 'INCOMPLETE' && !reviewSignals.has(signal));
+  const reviews = result.explanations.filter(signal => reviewSignals.has(signal));
   return <div className="finance-result">
     <div className="finance-metrics">
       <div><span>{label('profit')}</span><strong data-sign={result.profit === null ? 'unknown' : result.profit.startsWith('-') ? 'loss' : 'gain'}>{value(result.profit)}</strong></div>
@@ -20,7 +23,13 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
     <p className="finance-meta">{label('knownCosts')} <b>{value(result.knownCost)}</b> · {label('margin')} <b>{rate(result.margin)}</b>
       {result.fuelLitres !== null && <> · {label('FUEL')} <b>{Number(result.fuelLitres).toLocaleString(locale, { maximumFractionDigits: 2 })} L</b></>}
       {' · CPIE '}{result.engineVersion}{' · '}{label('evidence')} {result.evidence}</p>
+    {result.curveSelection && <p className="finance-meta">{label('curveProfile')}{' · '}
+      {result.curveSelection.name && <strong>{result.curveSelection.name} · {result.curveSelection.sourceVersion ?? result.curveSelection.revision}</strong>}
+      {' · '}{label(result.curveSelection.reason)}
+      {result.curveSelection.assumptions.length > 0 && ' · ' + result.curveSelection.assumptions.map(label).join(' · ')}
+      {result.curveSelection.catalogVariantName && ' · ' + result.curveSelection.catalogVariantName + ' / ' + result.curveSelection.catalogVersion}</p>}
     {result.totalCost === null && <p className="finance-notice"><AlertTriangle aria-hidden="true" size={17} />{label(result.coverage === 'VARIABLE' ? 'variableOnly' : 'INCOMPLETE')}</p>}
+    {reviews.length > 0 && <ul className="finance-notice">{reviews.map(signal => <li key={signal}>{label(signal)}</li>)}</ul>}
     {detail && <div className="finance-result-grid">
       <section className="private-panel finance-breakdown">
         <h2>{label('lines')}</h2>

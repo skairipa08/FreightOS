@@ -19,7 +19,7 @@ export function showCatalog(row: CatalogRow): CatalogItem {
 }
 
 export async function catalogReport(db: PrismaClient) {
-  const [summary, evidenceCounts, batches, last, missingLicense] = await db.$transaction([
+  const [summary, evidenceCounts, batches, last, missingLicense, dataset] = await db.$transaction([
     db.$queryRaw<Array<{ manufacturers: number; families: number; variants: number; technical: number; observations: number;
       curves: number; coverage: number | null }>>`
       WITH current AS (
@@ -48,11 +48,17 @@ export async function catalogReport(db: PrismaClient) {
     db.catalogImportBatch.aggregate({ _sum: { duplicates: true, quarantined: true } }),
     db.catalogImportBatch.findFirst({ orderBy: [{ importedAt: 'desc' }, { id: 'desc' }], include: { source: true } }),
     db.catalogSource.count({ where: { permission: 'UNCONFIRMED' } }),
+    db.$queryRaw<Array<{ version: string | null }>>`
+      SELECT left(md5(string_agg(source."sourceKey" || source.revision || batch."fileHash", '|'
+        ORDER BY source."sourceKey", source.revision, batch."fileHash")), 12) AS version
+      FROM "CatalogImportBatch" batch JOIN "CatalogSource" source ON source.id = batch."sourceId"
+      WHERE batch.accepted > 0
+    `,
   ], { isolationLevel: 'RepeatableRead' });
   const evidence = { A: 0, B: 0, C: 0, U: 0 };
   for (const { evidence: tier, count } of evidenceCounts) evidence[tier] = count;
   return { ...summary[0], evidence, missingLicense, duplicates: batches._sum.duplicates ?? 0,
-    quarantined: batches._sum.quarantined ?? 0, lastImportedAt: last?.importedAt.toISOString() ?? null, version: last?.source.version ?? null };
+    quarantined: batches._sum.quarantined ?? 0, lastImportedAt: last?.importedAt.toISOString() ?? null, version: dataset[0]?.version ?? null };
 }
 
 const scoped = { auth: true, scoped: true };

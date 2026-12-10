@@ -21,3 +21,7 @@ CPIE tablosundaki 20 marka için güncel ve eski aile adayları, beş C eğrisi,
 ## D · CPIE ve katalog
 
 Firma aracı katalog revizyonuna isteğe bağlı bağlanabilir. Ruhsatla doğrulanan bilgiler bağımsız saklanır. CPIE uygun özel profili, uyumlu A/B varyant eğrisini veya açıkça seçilen C eğrisini değerlendirir. Dorse, görev çevrimi, enerji, brüt kütle ve varsa aks koşulları kontrol edilir. Dorsesiz boş etap ayrı eğri kullanır. Tahminin katalog, kaynak ve profil sürümleri anlık görüntüde korunur. 11 birim ve 28 PostgreSQL entegrasyon testi geçti.
+
+## E · Filo ve katalog arayüzü
+
+Filo formu marka, model ailesi, kaynak dönemi ve motor/varyant seçimini, otomatik dolumu ve kullanıcı doğrulamasını tamamlıyor. Teknik katalog, aday aileler, gözlemler, eğri karşılaştırması ve kalite paneli erişilebilir dialog içinde açılır. Mobilde katalog bağlantısı ve CPIE P02 seçimi, masaüstünde iki tema ve TR/EN/DE akışı Playwright ile doğrulandı. ICCT ve Trucker kaynak incelemesi sonrası başlangıçta yedi B gözlemi bulunur.

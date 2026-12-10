@@ -257,6 +257,23 @@ const words = {
   MANUAL_KM: ['Gerekçeli kilometre oranı', 'Documented mileage rate', 'Begründeter Kilometersatz'],
   allocationUnits: ['Yıllık dağıtım birimi veya manuel oran', 'Annual allocation units or manual rate', 'Jährliche Umlageeinheiten oder manueller Satz'],
   assetAnnualKm: ['Aracın yıllık kilometresi', 'Vehicle annual mileage', 'Jahreskilometer des Fahrzeugs'],
+  mission: ['Görev çevrimi', 'Duty cycle', 'Einsatzprofil'],
+  LONG_HAUL: ['Uzun yol', 'Long haul', 'Fernverkehr'],
+  REGIONAL: ['Bölgesel', 'Regional', 'Regionalverkehr'],
+  URBAN: ['Şehir içi', 'Urban', 'Stadtverkehr'],
+  MIXED: ['Karma', 'Mixed', 'Gemischt'],
+  catalogCurve: ['Katalog tüketim profili', 'Catalog consumption profile', 'Katalog-Verbrauchsprofil'],
+  emptyConfiguration: ['Boş etap araç düzeni', 'Empty-leg configuration', 'Fahrzeugkonfiguration der Leerfahrt'],
+  emptyCurve: ['Dorsesiz boş etap eğrisi', 'Solo tractor empty-leg curve', 'Leerfahrtkurve der Solo-Zugmaschine'],
+  matchLoaded: ['Yüklü etapla aynı düzen', 'Same configuration as loaded leg', 'Gleiche Konfiguration wie auf der Lastfahrt'],
+  PRIVATE_CURVE_MATCHED: ['Uygun şirket profili', 'Compatible company profile', 'Passendes Unternehmensprofil'],
+  RESEARCH_CURVE_SELECTED: ['Seçilen araştırma eğrisi · düşük güven', 'Selected research curve · low confidence', 'Gewählte Forschungskurve · geringe Sicherheit'],
+  CATALOG_CURVE_MATCHED: ['Uygun katalog eğrisi', 'Compatible catalog curve', 'Passende Katalogkurve'],
+  EMPTY_PROFILE_MISSING: ['Boş etap için uyumlu eğri eksik', 'Compatible empty-leg curve missing', 'Passende Leerfahrtkurve fehlt'],
+  ENERGY_UNSUPPORTED: ['Bu enerji türü için maliyet hesabı desteklenmiyor', 'Cost calculation is unavailable for this energy type', 'Keine Kostenberechnung für diese Energieart verfügbar'],
+  GROSS_WEIGHT_CONFLICT: ['Yük, boş ağırlık ve teknik azami ağırlığı kontrol edin.', 'Check payload, curb weight and technical maximum mass.', 'Nutzlast, Leergewicht und technische Höchstmasse prüfen.'],
+  included: ['Dahil', 'Included', 'Enthalten'],
+  COST_POLICY_CONFLICT: ['Seçilen sefer koşulu bu gideri gerektiriyor', 'The selected trip conditions require this cost', 'Die gewählten Fahrtbedingungen erfordern diese Kosten'],
 } as const;
 const index = { tr: 0, en: 1, de: 2 } as const;
 export type FinanceLabel = keyof typeof words;

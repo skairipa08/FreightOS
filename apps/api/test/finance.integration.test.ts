@@ -23,10 +23,12 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     const auth = await http.post(api + '/auth/login').set('Origin', origin)
       .send({ email, password: process.env.DEV_SEED_PASSWORD }).expect(200);
     const Cookie = (auth.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
-    const companies = await http.get(api + '/organizations').set({ Cookie }).expect(200);
-    const selected = (companies.body.items as Array<{ id: string; name: string }>).find(row => row.name === organizationName);
-    assert.ok(selected);
-    return { Cookie, Origin: origin, 'X-Organization-Id': selected.id };
+    for (let page = 1; ; page++) {
+      const companies = await http.get(api + '/organizations?limit=50&page=' + page).set({ Cookie }).expect(200);
+      const selected = (companies.body.items as Array<{ id: string; name: string }>).find(row => row.name === organizationName);
+      if (selected) return { Cookie, Origin: origin, 'X-Organization-Id': selected.id };
+      assert.ok(page * 50 < companies.body.total, organizationName);
+    }
   }
   const owner = await scope('owner@north.example.test', 'Kuzey Kurgusal Lojistik');
   const dispatcher = await scope('dispatch@north.example.test', 'Kuzey Kurgusal Lojistik');
