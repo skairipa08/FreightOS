@@ -27,3 +27,5 @@ Sprint 04.5 [taslak PR #2](https://github.com/skairipa08/FreightOS/pull/2) ve Sp
 ## E · Kabul ve sürüm doğrulaması
 
 Temiz PostgreSQL kurulumu ve Sprint 05’ten yükseltme doğrulandı. Teklif, senaryo, fiilî gelir/gider, mutabakat ve şirket izolasyonu tarayıcı kabul akışından geçti. Finans tabloları klavye odağı aldı. [Sprint raporu](SPRINT_06_REPORT.md)
+
+Kabul commit’i `7875d9f` Gitleaks denetiminden geçti, Sprint 05 tabanlı taslak PR açıldı. GitHub Actions Quality iki olayda da başarılı. [Taslak PR #4](https://github.com/skairipa08/FreightOS/pull/4) · [Push CI](https://github.com/skairipa08/FreightOS/actions/runs/48548071070) · [PR CI](https://github.com/skairipa08/FreightOS/actions/runs/48548084115)

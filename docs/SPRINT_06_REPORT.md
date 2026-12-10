@@ -13,7 +13,7 @@ Sprint 05 planlanan zaman aralığını veritabanında korur. Fiilî zamanlar i�
 - Tüketim eğrisi komşu ağırlık noktaları arasında doğrusal interpolasyon yapar. Yüklü ve boş kilometre ayrı tüketim oranlarıyla çarpılır, litreye çevrilir ve varsa ayrı rölanti/yardımcı tüketim eklenir. Yakıt maliyeti litre × birim fiyat olarak hesaplanır.
 - Komisyon oranı navluna uygulanır. Kâr, navlun eksi komisyon dahil ekonomik giderdir. Marj kâr ÷ navlundur. Başabaş navlunu komisyon dışı gider ÷ (1 − komisyon oranı), hedef teklif komisyon dışı gider ÷ (1 − komisyon oranı − hedef marj) olarak hesaplanır. Payda pozitif olmadığı zaman teklif değeri verilmez.
 - Yakıt, AdBlue, otoyol, bağımsız köprü/tünel ve feribot/demiryolu, bakım, lastik, sürücü, sabit gider, çekici ve dorse amortismanı/kirası, ekipman, komisyon ve risk satırları ayrı tutulur. Eğriye dahil edilen yakıt bileşenleri, birleştirilmiş geçiş, amortisman ve kira için çift sayım denetlenir. Risk rezervi yalnızca tahminde yer alır.
-- A/B/C kaynak sınıfı ile satırın ölçülmüş, tahminî, eksik veya kapsam dışı olma durumu ayrı kaydedilir. Sürüm, kaynak etiketi, geçerlilik ve girilmişse referans izlenebilir. Eksik zorunlu satır, kullanılamayan kaynak veya kur güvenilir toplamı engeller.
+- Kaynak sınıfları A (resmî veya doğrulanmış), B (yayımlanmış araştırma), C (mühendislik varsayımı) ve U (doğrulanmamış) olarak saklanır. Ölçülmüş, sertifikalı, teklifli, tahminî, eksik ve kapsam dışı satır durumları ayrı tutulur. Sürüm, etiket, geçerlilik ve girilmişse referans izlenebilir. Eksik zorunlu satır, doğrulanmamış kaynak veya eksik kur kesin toplamı engeller.
 - EUR, TRY, USD ve GBP desteklenir. Decimal ve para tutarları API’de ondalık dizge, veritabanında Decimal olarak saklanır. Orijinal para birimi, tarih, kur yönü ve manuel kur kaynağı korunur. Net/brüt karşılaştırması tahminle aynı vergi esasını kullanır.
 - Baz, iyimser ve olumsuz senaryolar aynı çekirdeğe ayrı girdilerle gönderilir ve ayrı tahminler olarak kaydedilebilir. Açıklamalar hedef marj, yakıt payı, boş kilometre, eksik geçiş ve düşük güvenli tüketim gibi kurallardan gelir.
 
@@ -99,6 +99,8 @@ Gönderim için kullanıcının yetkilendirdiği açık `skairipa08/FreightOS` i
 | PostgreSQL ile Playwright | 4/4, finans akışında axe ihlali yok |
 | Migrasyon | Boş şemaya kurulum ve Sprint 05 kayıtlarını koruyan yükseltme başarılı |
 
+Kabul commit’i `7875d9f` için GitHub Actions Quality, hem dal gönderiminde hem PR olayında başarılı. Sprint 06 taslağının tabanı Sprint 05 dalı. [Push CI](https://github.com/skairipa08/FreightOS/actions/runs/48548071070) · [PR CI](https://github.com/skairipa08/FreightOS/actions/runs/48548084115) · [Taslak PR #4](https://github.com/skairipa08/FreightOS/pull/4)
+
 ## Yol haritası
 
 06.5 için kaynak PDF’nin erişilebilir kopyasını kayda alıp P01–P05 eğrilerini ve 12–17. sayfa giderlerini bağımsız kabul verisi olarak doğrulamak ilk iştir. Sonraki adımlar, belge ile gerçekleşen veri kalitesi ve kalibrasyonu için [yol haritasında](ROADMAP.md) yer alır. Canlı kur, ücretli yönlendirme ve geçiş ücreti sağlayıcıları, harici muhasebe/TMS bağlantıları ve otomatik fiyat önerisi gelecek sprintlere bırakıldı.
@@ -109,3 +111,4 @@ Gönderim için kullanıcının yetkilendirdiği açık `skairipa08/FreightOS` i
 - `762e1b8` · CPIE v0.1 matematiği, doğrulama ve test girdileri.
 - `f8125b9` · Profiller, tahmin arşivi, finans defteri ve yetkili API.
 - `0906f14` · Finans çalışma alanı, yük ve sefer girişleri.
+- `7875d9f` · Kabul testleri, finans kısıtları ve görsel kanıtlar.
