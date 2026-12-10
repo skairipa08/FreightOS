@@ -39,3 +39,7 @@ Finans, mevcut operasyon kabuğunda genel bakış, sefer kârlılığı, gelirle
 ## Araç kataloğu
 
 Filo formunda araç sınıfı, marka, aile, kaynak dönemi ve varyant sıralı olarak seçilebilir. Katalog bilgisi kaynak etiketiyle, araç belgesine dayanan bilgiler kendi bölümünde gösterilir. İnceleme paneli aday aileleri, teknik varyantları, gözlemleri ve tüketim eğrilerini ayrı sekmelerde sunar. Yük ağırlığı ve tüketim değeri metin olarak ölçerin yanında okunur. Ortak açık ve koyu panel yüzeyleri portal içinde uygulanır.
+
+## Sprint 07 · Özel pazaryeri
+
+Yük listesi ortak tablo ve mobil kartları kullanır. İlan, teklif ve rezervasyon ayrıntıları klavye odağını yöneten ortak panelde açılır. Şirket değişiminde panel ve form durumu şirket kimliğiyle yeniden kurulur. Operasyon saatleri için çalışma alanındaki şirket saat dilimi kullanılır. Ticari doğrulama, ilan durumu ve tahmin verisinin kapsamı ilgili kaydın yanında belirtilir.

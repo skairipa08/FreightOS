@@ -23,3 +23,9 @@ Seçilen teklif ve ilan revizyonu rezervasyona bağlı. Taşıyıcı onayı anla
 - Teklif öncesi tahmin aynı CPIE hesaplayıcısını kullanır. Kaydedilen girdi ve çıktı taşıyıcının özel alanındadır. Teklif API'si hesap kimliğini karşı tarafa iletmez.
 - Doğrudan talep, tarihleri yeniden girilen şablon, teklif taraflarına özel metin mesajları, organizasyona özel bildirimler ve pazaryeri sayaçları eklendi.
 - Temiz bir PostgreSQL şemasında 29 entegrasyon testi geçti. Yeni akış CPIE eksik maliyeti ve izolasyonu, mesaj tekrarları, erişim ihlalleri, bildirimin okunması, doğrudan talep ve şablon taslağını kapsıyor.
+
+## F · Özel çalışma alanı ve kabul
+
+- `c3b4486` özel ilan, pazaryeri, teklif, taşıma işi, mesaj ve bildirim ekranlarını mevcut çalışma alanına bağladı. Gönderici özel yükten açık kullanıcı eylemi ile taslak açabilir. Taşıyıcı onaylanan işten sefer planını açabilir.
+- Temiz PostGIS üzerinde 29 entegrasyon testi geçti. Tarayıcıda iki ayrı uygulama hesabı ve üç pilot şirketle yayın, özel CPIE, teklif karşılaştırma, karşı teklif onayı, rezervasyon, mesaj ve operasyon bağlantısı doğrulandı. 17 kurgusal ekran kanıtı kaydedildi.
+- Geçiş, boş şema, bağımlılık taraması ve 50.000 ilanlık PostgreSQL sorgu planı tamamlandı. Kapanış ve CI kayıtları [sonuç raporunda](SPRINT_07_REPORT.md) tutulur.

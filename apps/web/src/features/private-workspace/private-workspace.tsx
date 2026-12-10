@@ -151,7 +151,11 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
     queryFn: ({ signal }) => request('/marketplace/access', marketProfile, { organizationId: active?.id, signal }),
   });
   const pilot = access.data?.enabled ? access.data : undefined;
-  const allowedMarkets = pilot ? marketViews.filter(item => item !== 'marketListings' || pilot.shipper) : [];
+  const allowedMarkets = pilot ? marketViews.filter(item => {
+    if (item === 'marketListings') return pilot.shipper;
+    if (item === 'market' || item === 'marketBids') return pilot.carrier;
+    return true;
+  }) : [];
   const marketView = allowedMarkets.find(item => item === view);
   const owner = active?.role === 'OWNER';
   const team = owner || active?.role === 'ADMIN';
@@ -193,7 +197,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
               setBooking({ ...record, organizationId: active.id });
             }} />}
           {currentView === 'overview' && <>
-            {pilot && <MarketplaceMetrics context={{ organization: active, userId: user.id, expire }} open={setView} />}
+            {pilot && <MarketplaceMetrics context={{ organization: active, userId: user.id, expire }} open={setView} views={allowedMarkets} />}
             <OperationsOverview context={{ organization: active, userId: user.id, expire }}
               openFreight={() => setView('freight')} openPlanning={() => setView('planning')} />
           </>}

@@ -14,16 +14,14 @@ const statusNames: Record<string, [string, string, string]> = {
   REJECTED: ['Reddedildi', 'Rejected', 'Abgelehnt'], SELECTED: ['Seçildi', 'Selected', 'Ausgewählt'],
   ACCEPTED: ['Kabul edildi', 'Accepted', 'Angenommen'], STALE: ['Eski ilan sürümü', 'Previous listing version', 'Frühere Inseratversion'],
   PENDING: ['Onay bekliyor', 'Awaiting confirmation', 'Bestätigung ausstehend'], CONFIRMED: ['Kesinleşti', 'Confirmed', 'Bestätigt'],
+  PLANNED: ['Planlandı', 'Planned', 'Geplant'], LOADING: ['Yükleniyor', 'Loading freight', 'Wird beladen'],
+  IN_TRANSIT: ['Taşımada', 'In transit', 'Unterwegs'], DELIVERED: ['Teslim edildi', 'Delivered', 'Zugestellt'],
+  COMPLETED: ['Tamamlandı', 'Completed', 'Abgeschlossen'],
 };
 
 export function useMarketCopy() {
   const { locale, t, errorText } = useOperationsCopy();
-  function tr(labels: readonly [string, string, string]): string;
-  function tr(turkish: string, english: string, german: string): string;
-  function tr(turkish: string | readonly [string, string, string], english?: string, german?: string) {
-    const labels = typeof turkish === 'string' ? [turkish, english!, german!] : turkish;
-    return labels[locale === 'tr' ? 0 : locale === 'de' ? 2 : 1]!;
-  }
+  const tr = (turkish: string, english: string, german: string) => locale === 'tr' ? turkish : locale === 'de' ? german : english;
   const titles: Record<MarketView, string> = {
     market: tr('Pazaryeri', 'Marketplace', 'Marktplatz'),
     marketListings: tr('İlanlarım', 'My listings', 'Meine Inserate'),
@@ -35,7 +33,5 @@ export function useMarketCopy() {
   const status = (value: string) => statusNames[value] ? tr(...statusNames[value]) : value;
   const money = (amount: string | null, currency: string) => amount === null ? '—' :
     new Intl.NumberFormat(locale, { style: 'currency', currency }).format(Number(amount));
-  return { locale, t, tr, titles, status, money, errorText, page: (key: MarketView) => titles[key] };
+  return { locale, t, tr, titles, status, money, errorText };
 }
-
-export const marketStatusCopy = (value: string): readonly [string, string, string] => statusNames[value] ?? [value, value, value];

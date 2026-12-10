@@ -87,3 +87,11 @@ Tutarlar kapalı aritmetik katmanında Prisma Decimal ile hesaplanır ve API’d
 Ortak PostgreSQL kataloğu kaynak sürümünü, dosya SHA-256’sını, kayıt revizyonunu ve inceleme sonucunu ayrı tutar. Marka, model ailesi ve sınıf sorgulanabilir alanlardır. Varyant teknik bilgisi, eğri noktaları ve gözlem koşulları tür bazında doğrulanır. Kuruluş kuralları katalogdan okuma ve filo kaydı yetkisini ayırır. Küresel yazma, veritabanı işletim komutlarıyla yapılır.
 
 Araç, değişmez bir katalog revizyonuna isteğe bağlı bağlanır. Belgeyle doğrulanan değerler şirket aracında ayrı saklanır. CPIE motor ve dorse konfigürasyonuna, enerjiye ve çalışma koşuluna uygun profili değerlendirir. Tahmin kaydı katalog revizyonu, eğri sürümü, doğrulanmış bilgiler ve girdileri anlık görüntüsünde korur. Tam maliyet kipinde uygulanabilirliği doğrulanmamış giderler kesin teklif eşiklerini engeller.
+
+## Sprint 07 · Pilot pazaryeri
+
+Pazaryeri modülü, mevcut oturum ve organizasyon kapsamı üzerinden çalışır. Pilot yetkisi şirket faaliyetlerinden, organizasyon içi rolden ve ticari doğrulama durumundan bağımsızdır. Yeni şirketler pilot dışında başlar. Liste ve nesne erişimi API tarafından denetlenir. Özel çalışma alanının sorgu anahtarı kullanıcı ve şirket kimliğini içerir.
+
+İlan, özel operasyon yüküne isteğe bağlı bir ilişkiyle bağlanır. Açık ilanlarda şehir düzeyi rota ve ticari şartlar paylaşılır. Tam adres ve iletişim bilgisi kesinleşmiş işin taraflarına açılır. Özel iç not ve taşıyıcının filo, sürücü ve finans kayıtları şirket kapsamında kalır. Doğrudan talep, alıcısı belirlenmiş ilan ve aynı müzakere akışını kullanır.
+
+İlan ve teklif revizyonları geçmişi korur. Rezervasyon seçilen iki sürümü ve ticari şartları sabitler. PostgreSQL kısmi benzersiz indeksi etkin ilan rezervasyonunu sınırlar. Onay aynı işlemde taşıyıcıya özel yük açar; sefer ve gerçekleşen finans mevcut sprintlerden gelen ayrı işlemlerdir. PostgreSQL migration zinciri eski şirketlerde pilot erişimini kapalı başlatır.

@@ -370,6 +370,7 @@ ul.finance-notice { padding-inline-start: 32px; }
 .private-workspace .market-inbox [aria-pressed="true"] { background: var(--private-input); border-color: var(--private-accent); }
 .market-filters summary, .market-history summary { cursor: pointer; padding-block: 8px; }
 .market-filters > .button { justify-self: start; }
+.market-filters .finance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
 .market-filters details .finance-fields { margin-top: 8px; }
 .market-results { min-width: 0; }
 .market-row-button { max-width: 100%; overflow-wrap: anywhere; text-align: start; }

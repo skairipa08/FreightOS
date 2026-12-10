@@ -39,12 +39,12 @@ export default function MarketplaceWorkspace({ context, view, canQuote, freightI
   </div>;
 }
 
-export function MarketplaceMetrics({ context, open }: { context: OperationContext; open: (view: MarketView) => void }) {
+export function MarketplaceMetrics({ context, open, views }: { context: OperationContext; open: (view: MarketView) => void; views: MarketView[] }) {
   const { tr, titles, locale } = useMarketCopy();
   const metrics = useMarketQuery(context, '/metrics', marketMetrics);
   const fields = [
     ['listings', 'marketListings', tr('Yayındaki ilan', 'Published listings', 'Veröffentlichte Inserate')],
-    ['inbound', 'marketBids', tr('Gelen teklif', 'Incoming bids', 'Eingegangene Angebote')],
+    ['inbound', 'marketListings', tr('Gelen teklif', 'Incoming bids', 'Eingegangene Angebote')],
     ['outbound', 'marketBids', tr('Giden teklif', 'Outgoing bids', 'Abgegebene Angebote')],
     ['pending', 'marketJobs', tr('Onay bekleyen', 'Awaiting confirmation', 'Bestätigung ausstehend')],
     ['confirmed', 'marketJobs', tr('Kesinleşen iş', 'Confirmed jobs', 'Bestätigte Aufträge')],
@@ -53,7 +53,7 @@ export function MarketplaceMetrics({ context, open }: { context: OperationContex
   return <section className="private-panel market-area" aria-label={titles.market}>
     <h2>{titles.market}</h2>
     <OperationResult pending={metrics.isPending} error={metrics.error} retry={() => void metrics.refetch()} />
-    {metrics.data && <ul className="market-metrics">{fields.map(([key, route, label]) => <li key={key}>
+    {metrics.data && <ul className="market-metrics">{fields.filter(([, route]) => views.includes(route)).map(([key, route, label]) => <li key={key}>
       <Button className="secondary" onClick={() => open(route)}><strong>{metrics.data?.[key].toLocaleString(locale)}</strong>{label}</Button>
     </li>)}</ul>}
   </section>;
@@ -227,7 +227,7 @@ function ListingDetail({ context, id, timeZone, canQuote, close }: {
           {row.recipient && <div><dt>{tr('Doğrudan talep', 'Direct request', 'Direktanfrage')}</dt><dd>{row.recipient.name}</dd></div>}
         </dl>
         <div className="private-actions">
-          {!row.mine && <Button className="secondary" disabled={save.isPending} onClick={() => save.mutate({
+          {!row.mine && context.organization.role !== 'VIEWER' && <Button className="secondary" disabled={save.isPending} onClick={() => save.mutate({
             method: 'PATCH', path: '/listings/' + id + '/saved', body: { saved: !row.saved },
           })}>{row.saved ? tr('Kaydı kaldır', 'Remove saved load', 'Aus Gespeichert entfernen') : t.save}</Button>}
           {owner && (row.status === 'DRAFT' || row.status === 'PAUSED') && <Button disabled={write.isPending} onClick={() => adjustStatus('PUBLISHED')}>{tr('Yayımla', 'Publish', 'Veröffentlichen')}</Button>}

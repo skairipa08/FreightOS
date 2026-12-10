@@ -35,6 +35,6 @@ switch (process.argv[2]) {
     run(api, ['--test', '--test-concurrency=1', 'dist/test/integration.test.js', 'dist/test/accounts.integration.test.js', 'dist/test/operations.integration.test.js', 'dist/test/finance.integration.test.js', 'dist/test/catalog.integration.test.js', 'dist/test/marketplace.integration.test.js'], env);
     break;
   case 'browser':
-    run(resolve(__dirname, '..'), ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.backend.config.ts'], env);
+    run(resolve(__dirname, '..'), ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.backend.config.ts', ...process.argv.slice(3)], env);
     break;
 }
