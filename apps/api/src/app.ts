@@ -20,6 +20,7 @@ import { AccountsModule } from './accounts';
 import { OrganizationManagementModule } from './organization-management';
 
 import { FinanceModule } from './finance';
+import { CatalogModule } from './catalog';
 import { TripsModule } from './trips';
 import { DriversModule } from './drivers';
 import { VehiclesModule } from './vehicles';
@@ -51,7 +52,7 @@ class HealthController {
 class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
-  OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule] })
+  OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule] })
 class AppModule {}
 
 export async function createApp() {
@@ -86,7 +87,9 @@ export async function createApp() {
   app.enableCors({ origin: [...browserOrigins], credentials: true, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-Organization-Id'], exposedHeaders: ['X-Request-Id'] });
   app.use('/' + prefix, rateLimit({
-    windowMs: 60_000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false,
+    // Playwright's separate browser sessions share a single loopback proxy address.
+    windowMs: 60_000, limit: process.env.NODE_ENV === 'test' && process.env.FREIGHTOS_E2E_SHARED_ORIGIN === 'true' ? 1200 : 300,
+    standardHeaders: 'draft-8', legacyHeaders: false,
     // The socket peer is authoritative until a trusted ingress is configured.
     validate: { xForwardedForHeader: false },
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),

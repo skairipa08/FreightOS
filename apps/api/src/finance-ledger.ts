@@ -165,7 +165,7 @@ export class FinanceLedger {
       const basis = (estimate.snapshot as { taxBasis?: 'NET' | 'GROSS' }).taxBasis ?? 'NET';
       const totals = ledgerTotals(entries, input.currency, input.exchange, basis);
       expectedCosts(estimate, totals);
-      if (totals.warnings.size) operationConflict('RECONCILIATION_INCOMPLETE', 'Eksik gerçekleşen gelir, maliyet, vergi veya kuru tamamlayın.');
+      if (totals.warnings.size || estimate.totalCost === null) operationConflict('RECONCILIATION_INCOMPLETE', 'Eksik tahmin, gerçekleşen gelir, maliyet, vergi veya kuru tamamlayın.');
       const signature = entrySignature(entries);
       const fingerprint = encode({ signature, input });
       const existing = await tx.financeReconciliation.findUnique({ where: { organizationId_tripId_fingerprint: { organizationId, tripId, fingerprint } } });
@@ -208,7 +208,10 @@ export class FinanceLedger {
         return { category, estimated, actual: measured, ...diff(estimated, measured) };
       });
       const delta = diff(estimateDto?.result.profit ?? null, actual.profit);
-      return { actual, estimate: estimateDto, delta: delta.difference, deltaRatio: delta.ratio, categories, operations: auditTripMetrics(trip) };
+      const revenueEffect = delta.difference === null ? null : diff(estimateDto!.result.revenue, actual.knownRevenue).difference;
+      const costEffect = delta.difference === null ? null : diff(actual.cost, estimateDto!.result.totalCost).difference;
+      return { actual, estimate: estimateDto, delta: delta.difference, deltaRatio: delta.ratio, revenueEffect, costEffect,
+        categories, operations: auditTripMetrics(trip) };
     }, { isolationLevel: 'RepeatableRead' });
   }
 

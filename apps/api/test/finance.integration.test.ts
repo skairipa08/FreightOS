@@ -23,10 +23,12 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     const auth = await http.post(api + '/auth/login').set('Origin', origin)
       .send({ email, password: process.env.DEV_SEED_PASSWORD }).expect(200);
     const Cookie = (auth.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
-    const companies = await http.get(api + '/organizations').set({ Cookie }).expect(200);
-    const selected = (companies.body.items as Array<{ id: string; name: string }>).find(row => row.name === organizationName);
-    assert.ok(selected);
-    return { Cookie, Origin: origin, 'X-Organization-Id': selected.id };
+    for (let page = 1; ; page++) {
+      const companies = await http.get(api + '/organizations?limit=50&page=' + page).set({ Cookie }).expect(200);
+      const selected = (companies.body.items as Array<{ id: string; name: string }>).find(row => row.name === organizationName);
+      if (selected) return { Cookie, Origin: origin, 'X-Organization-Id': selected.id };
+      assert.ok(page * 50 < companies.body.total, organizationName);
+    }
   }
   const owner = await scope('owner@north.example.test', 'Kuzey Kurgusal Lojistik');
   const dispatcher = await scope('dispatch@north.example.test', 'Kuzey Kurgusal Lojistik');
@@ -63,7 +65,8 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     freightId: freight.body.id, vehicleId: vehicle.body.id, date, currency: 'EUR', title: 'Temel',
     companyProfileId: company.body.id, curveProfileId: curve.body.id, loadedKm: '100', emptyKm: '10',
     driveHours: '2', waitHours: '0', vehicleDays: '1',
-    lines: ['ADBLUE', 'TOLL', 'DRIVER', 'MAINT', 'TYRE', 'OFFICE'].map(category => ({ category, status: 'NOT_APPLICABLE', reason: 'Kurgusal muafiyet' })),
+    lines: ['ADBLUE', 'TOLL', 'DRIVER', 'MAINT', 'TYRE', 'OFFICE', 'INSURANCE', 'TRACTOR_DEPRECIATION', 'ALLOWANCE',
+      'CUSTOMS', 'BRIDGE_TUNNEL', 'FERRY_RAIL', 'REEFER_PTO'].map(category => ({ category, status: 'NOT_APPLICABLE', reason: 'Kurgusal muafiyet' })),
   };
   let saved = '';
   await t.test('rol, profil sürümü, senaryo, tekrar ve eski tahmin değişmezliği', async () => {
@@ -72,6 +75,12 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     assert.ok(metadata.body.every((row: object) => !Object.hasOwn(row, 'configuration')));
     const preview = await http.post(path + '/estimates/calculate').set(dispatcher).send(base).expect(200);
     assert.equal(calculationResult.parse(preview.body).profit, '911.00');
+    const missing = await http.post(path + '/estimates/calculate').set(owner).send({
+      ...base, lines: base.lines.filter(line => line.category !== 'INSURANCE'),
+    }).expect(200);
+    assert.equal(missing.body.coverage, 'PARTIAL');
+    assert.equal(missing.body.targetRevenue, null);
+    assert.ok(missing.body.lines.some((row: { category: string; status: string }) => row.category === 'INSURANCE' && row.status === 'MISSING'));
     await http.post(path + '/estimates/calculate').set(rival).send(base).expect(404);
     await http.post(path + '/estimates/calculate').set(viewer).send(base).expect(403);
     const id = randomUUID();
@@ -129,6 +138,8 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     assert.equal(closed.body.profit, '900.00');
     const result = varianceView.parse((await http.get(variance).set(owner).expect(200)).body);
     assert.equal(result.delta, '-11.00');
+    assert.equal(result.revenueEffect, '0.00');
+    assert.equal(result.costEffect, '-11.00');
     await http.patch(path + '/trips/' + trip.id + '/entries/' + cost.id + '/reversal').set(owner).send({ reason: 'Test düzeltmesi' }).expect(200);
     assert.equal(varianceView.parse((await http.get(variance).set(owner).expect(200)).body).actual.profit, null);
     await app.close();
@@ -138,5 +149,42 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
     await http.get(path + '/estimates/' + saved).set(owner).expect(200);
     const persisted = await http.get(costs).set(owner).expect(200);
     assert.ok(persisted.body.some((row: { id: string; reversedAt: string }) => row.id === cost.id && row.reversedAt));
+  });
+
+  await t.test('katalog profili doğru konfigürasyona bağlanır, tarihçesi ve şirket sınırı korunur', async () => {
+    const variants = (await http.get(api + '/catalog?kind=VARIANT&search=F-MAX').set(owner).expect(200)).body.items;
+    const variant = variants.find((row: { data: { key: string } }) => row.data.key === 'ford-f-max-gen2-510');
+    const catalog = (await http.get(api + '/catalog?kind=CURVE&search=P02').set(owner).expect(200)).body.items[0];
+    assert.ok(variant && catalog);
+    await http.post(api + '/catalog').set(owner).send({}).expect(404);
+    await http.get(api + '/catalog/quality').set(viewer).expect(403);
+    await http.get(api + '/catalog/quality').set(owner).expect(200);
+    const create = (type: string, plate: string, technical: object, catalogVariantId?: string) =>
+      http.post(api + '/vehicles').set(owner).send({
+        plate, plateCountry: 'TR', make: 'Kurgusal', model: 'Test', type, modelYear: null,
+        equipment: null, payloadKg: 18000, volumeM3: null, pallets: null, odometerKm: null, status: 'AVAILABLE',
+        catalogVariantId, registeredTechnical: technical,
+      });
+    await create('RIGID', 'X-' + suffix, {}, variant.id).expect(409);
+    const truck = (await create('TRACTOR', 'T-' + suffix, { curbKg: 8000, maxCombinationKg: 40000 }, variant.id).expect(201)).body;
+    const trailer = (await create('TRAILER', 'D-' + suffix, { curbKg: 7000, trailerKind: 'CURTAINSIDER' }).expect(201)).body;
+    const body = { ...base, revenue: '950', curveProfileId: undefined, vehicleId: truck.id, trailerId: trailer.id, mission: 'LONG_HAUL' };
+    const missing = await http.post(path + '/estimates/calculate').set(owner).send(body).expect(200);
+    assert.equal(missing.body.fuelLitres, null);
+    const chosen = { ...body, catalogCurveId: catalog.id, id: randomUUID() };
+    const price = await http.post(path + '/estimates').set(owner).send(chosen).expect(201);
+    assert.equal(price.body.result.fuelLitres, '26.940000');
+    assert.equal(price.body.result.curveSelection.reason, 'RESEARCH_CURVE_SELECTED');
+    assert.equal(price.body.snapshot.catalog.consumption.source.version, '0.2');
+    const wrong = await http.post(path + '/estimates/calculate').set(owner).send({ ...chosen, mission: 'URBAN' }).expect(200);
+    assert.equal(wrong.body.fuelLitres, null);
+    await http.post(path + '/estimates/calculate').set(rival).send(chosen).expect(404);
+    await http.patch(api + '/vehicles/' + truck.id).set(owner).send({ catalogVariantId: null,
+      registeredTechnical: { energy: 'ELECTRIC', curbKg: 8000 } }).expect(200);
+    const unsupported = await http.post(path + '/estimates/calculate').set(owner).send(chosen).expect(200);
+    assert.ok(unsupported.body.explanations.includes('ENERGY_UNSUPPORTED'));
+    const history = await http.get(path + '/estimates/' + chosen.id).set(owner).expect(200);
+    assert.equal(history.body.result.curveSelection.revision, price.body.result.curveSelection.revision);
+    assert.equal(history.body.snapshot.catalog.motor.id, variant.id);
   });
 });

@@ -172,6 +172,10 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
       <div><span>{label('percent')}</span><strong>{rate(data.deltaRatio)}</strong></div>
     </div>
     <p>{label('knownCosts')} <b>{money(data.actual.knownCosts, currency)}</b> · {label('revenue')} <b>{money(data.actual.knownRevenue, currency)}</b></p>
+    {data.delta !== null && <dl className="finance-compact">
+      <div><dt>{label('revenueEffect')}</dt><dd>{money(data.revenueEffect, currency)}</dd></div>
+      <div><dt>{label('costEffect')}</dt><dd>{money(data.costEffect, currency)}</dd></div>
+    </dl>}
     {data.actual.missing.length > 0 && <ul className="finance-notice">{data.actual.missing.map(item => <li key={item}>{label(item)}</li>)}</ul>}
     {data.categories.length > 0 && <OperationTable title={label('variance')} items={data.categories.map(row => ({ ...row, id: row.category }))} fields={[
       { id: 'category', label: label('category'), render: row => label(row.category) },

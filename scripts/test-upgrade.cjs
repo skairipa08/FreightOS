@@ -48,8 +48,8 @@ async function cleanInstall() {
   try {
     assert.deepEqual(await Promise.all([
       db.user.count(), db.vehicle.count(), db.driver.count(), db.trip.count(), db.financeProfile.count(),
-      db.financialEstimate.count(), db.financeEntry.count(), db.financeReconciliation.count(),
-    ]), [0, 0, 0, 0, 0, 0, 0, 0]);
+      db.financialEstimate.count(), db.financeEntry.count(), db.financeReconciliation.count(), db.catalogRecord.count(),
+    ]), [0, 0, 0, 0, 0, 0, 0, 0, 0]);
     const indexes = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'Trip'`;
     const names = indexes.map(index => index.indexname);
     for (const expected of ['Trip_open_freight_key', 'Trip_running_motor_key', 'Trip_running_trailer_key', 'Trip_running_driver_key']) {
@@ -58,7 +58,7 @@ async function cleanInstall() {
     const financeIndex = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'FinanceEntry_active_freight_key'`;
     assert.equal(financeIndex.length, 1);
-    console.log('Sprint 06 zinciri boş PostgreSQL şemasına kuruldu. Sefer ve finans kısıtları doğrulandı.');
+    console.log('Sprint 06.5 zinciri boş PostgreSQL şemasına kuruldu. Sefer, finans ve katalog yapıları doğrulandı.');
   } finally { await db.$disconnect(); }
 }
 
@@ -109,7 +109,7 @@ async function verify() {
     assert.equal(await db.trip.count({ where: { organizationId: organization } }), 0);
     console.log('Sprint 04 → 05 yükseltmesi kullanıcı, şirket, üyelik ve yük kaydını korudu.');
     const motor = await db.vehicle.create({ data: { organizationId: organization, plate: 'TEST 06',
-      plateKey: 'TEST06', plateCountry: 'DE', make: 'Kurgusal', model: 'Test', type: 'RIGID' } });
+      plateKey: 'TEST06', plateCountry: 'DE', make: 'Kurgusal', model: 'Test', type: 'RIGID' }, select: { id: true, plate: true } });
     const driver = await db.driver.create({ data: { organizationId: organization, firstName: 'Kurgusal', lastName: 'Test', licenseClass: 'CE' } });
     const legacy = await db.trip.create({ data: { organizationId: organization, freightId: freight, vehicleId: motor.id, driverId: driver.id,
       reference: 'FR-LEGACY-06', status: 'COMPLETED', snapshot: { cargo: 'Kurgusal palet', weightKg: 9000 }, warnings: [],
@@ -120,6 +120,14 @@ async function verify() {
     assert.equal((await db.freightListing.findUniqueOrThrow({ where: { id: freight } })).rateAmount.toFixed(2), '100.20');
     assert.equal(await db.financialEstimate.count({ where: { organizationId: organization } }), 0);
     console.log('Sprint 05 → 06 yükseltmesi operasyon kaydını ve navlunu korudu.');
+    await db.$disconnect();
+    applyMigration('202612100001_vehicle_catalog');
+    const migrated = await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } });
+    assert.equal(migrated.plate, motor.plate);
+    assert.equal(migrated.catalogVariantId, null);
+    assert.equal(migrated.registeredTechnical, null);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    console.log('Sprint 06 → 06.5 yükseltmesi eski araç ve seferi korudu.');
   } finally { await db.$disconnect(); }
 }
 

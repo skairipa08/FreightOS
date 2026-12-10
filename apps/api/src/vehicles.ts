@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
-import { idSchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, pageQuerySchema,
+import { catalogVariant, idSchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, pageQuerySchema, registeredTechnical,
   vehicleInputSchema, vehiclePageSchema, vehiclePatchSchema, vehicleQuerySchema, vehicleSchema,
   type Vehicle, type VehicleInput, type VehiclePatch, type VehicleQuery } from '@freightos/contracts';
 import { Prisma } from '@prisma/client';
@@ -17,11 +17,29 @@ const activeAssignment = { where: runningTrip, select: { id: true, reference: tr
 const assignments = { motorTrips: activeAssignment, trailerTrips: activeAssignment };
 type VehicleWithAssignment = Prisma.VehicleGetPayload<{ include: typeof assignments }>;
 
-function serialize({ plateKey, motorTrips, trailerTrips, ...row }: VehicleWithAssignment): Vehicle {
+function serialize({ plateKey, motorTrips, trailerTrips, catalogVariantId, registeredTechnical, ...row }: VehicleWithAssignment): Vehicle {
   void plateKey;
   const activeTrip = motorTrips[0] ?? trailerTrips[0] ?? null;
-  return { ...row, baseStatus: row.status, status: activeTrip ? 'ON_TRIP' : row.status, activeTrip, archivedAt: row.archivedAt?.toISOString() ?? null,
+  return { ...row, catalogVariantId, registeredTechnical: technicalDto(registeredTechnical),
+    baseStatus: row.status, status: activeTrip ? 'ON_TRIP' : row.status, activeTrip, archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
+}
+
+const technicalDto = (data: Prisma.JsonValue) => data ? registeredTechnical.parse(data) : null;
+const storedTechnical = (data: VehicleInput['registeredTechnical']) => data === undefined ? undefined : data ?? Prisma.DbNull;
+
+async function checkCatalog(tx: Prisma.TransactionClient, vehicle: Pick<VehicleInput, 'catalogVariantId' | 'type' | 'modelYear' | 'registeredTechnical'>) {
+  if (vehicle.type === 'TRAILER' && vehicle.registeredTechnical?.energy) {
+    operationConflict('CATALOG_SCOPE', 'Dorse için motor enerji türü seçilemez.');
+  }
+  if (!vehicle.catalogVariantId) return;
+  const selected = await tx.catalogRecord.findUnique({ where: { id: vehicle.catalogVariantId } });
+  const variant = catalogVariant.safeParse(selected?.payload);
+  if (!variant.success || selected?.evidence === 'U' || variant.data.category !== vehicle.type
+    || (vehicle.modelYear !== null && ((variant.data.fromYear !== null && vehicle.modelYear < variant.data.fromYear)
+      || (variant.data.toYear !== null && vehicle.modelYear > variant.data.toYear)))) {
+    operationConflict('CATALOG_SCOPE', 'Katalog varyantı, araç sınıfı ve üretim yılını kontrol edin.');
+  }
 }
 
 const normalizedPlate = (plate: string) => plate.replace(/[^A-Z0-9]/g, '');
@@ -86,8 +104,9 @@ class Vehicles {
       return await this.store.write(request, 'fleet-manage', async (tx, organizationId) => {
         if (!id) {
           const data = input as VehicleInput;
+          await checkCatalog(tx, data);
           if (data.type === 'TRAILER' && data.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Treyler için motorlu araç kilometresi kaydedilemez.');
-          const row = await tx.vehicle.create({ data: { ...data, organizationId, plateKey: normalizedPlate(data.plate),
+          const row = await tx.vehicle.create({ data: { ...data, registeredTechnical: storedTechnical(data.registeredTechnical), organizationId, plateKey: normalizedPlate(data.plate),
             readings: data.odometerKm === null ? undefined : { create: { km: data.odometerKm, actorId: request.scope!.userId } } }, include: assignments });
           await this.audit.record(request, 'VEHICLE_CREATED', { resourceId: row.id }, tx);
           return serialize(row);
@@ -96,6 +115,7 @@ class Vehicles {
         if (!current) throw new NotFoundException();
         if (current.archivedAt) operationConflict('ASSET_ARCHIVED', 'Arşivlenmiş kayıt değiştirilemez.');
         const { archived, ...changes } = input as VehiclePatch;
+        if (!archived) await checkCatalog(tx, { ...current, registeredTechnical: technicalDto(current.registeredTechnical), ...changes });
         if (changes.type === 'TRAILER' && current.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Kilometre geçmişi olan araç treylere dönüştürülemez.');
         const affectsAssignment = archived || changes.type !== undefined && changes.type !== current.type
           || changes.status !== undefined && changes.status !== current.status
@@ -105,7 +125,8 @@ class Vehicles {
           where: { organizationId, ...openTrip, ...usesVehicle([id]) }, select: { id: true },
         })) operationConflict('ASSET_ASSIGNED', 'Açık sefere atanmış kaydın müsaitliği veya atama bilgileri değiştirilemez.');
         const row = await tx.vehicle.update({ where: { organizationId_id: { id, organizationId } }, data: {
-          ...changes, plateKey: changes.plate ? normalizedPlate(changes.plate) : undefined, archivedAt: archived ? new Date() : undefined,
+          ...changes, registeredTechnical: storedTechnical(changes.registeredTechnical),
+          plateKey: changes.plate ? normalizedPlate(changes.plate) : undefined, archivedAt: archived ? new Date() : undefined,
         }, include: assignments });
         await this.audit.record(request, archived ? 'VEHICLE_ARCHIVED' : 'VEHICLE_UPDATED', { resourceId: id }, tx);
         return serialize(row);

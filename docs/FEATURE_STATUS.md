@@ -49,3 +49,7 @@ Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kı
 | 70 | Tahminde maliyet/km. Mutabakatlı, fiilî mesafesi kullanılabilir seferlerde para birimine göre ağırlıklı maliyet/km özeti. |
 | 71–73 | Ayrı yakıt, sürücü ve geçiş maliyetleri. Tüketim profili ve izlenebilir manuel fiyatlar. Telemetri ve otomatik toll planlanıyor. |
 | 74–77, 79–81 | Fatura referansı, tahsilat durumu, risk senaryosu ve kârlılık temeli kısmi. Fatura sistemi, ödeme, gecikme uyarısı, nakit akışı, dönemsel araç/filo analizi ve OCR planlanıyor. |
+
+## Sprint 06.5 · Araç kataloğu
+
+34, 39, 44 ve 68–73 kapsamlarında araç kaydına isteğe bağlı kaynaklı varyant, belgeyle doğrulanan teknik alanlar, ayrı tüketim eğrisi ve sefer maliyeti kapsam denetimi eklendi. Dizel için katalogdan CPIE teklifi doğrulandı. Başlangıç kataloğunda dört çekici, bir dorse, beş düşük güvenli araştırma eğrisi ve yedi kaynaklı gözlem bulunur. Geniş EEA ham veri aktarımı, diğer enerji türleriyle maliyet ve telemetri kalibrasyonu planlı.

@@ -58,6 +58,8 @@ export type EngineInput = {
   adBlue?: { ratio: string; price: string; currency: Currency; source: Source };
   commission?: string; commissionSource?: Source; targetMargin?: string; lines: readonly CostInput[];
   exchange: readonly Exchange[]; tollIncludesCrossings: boolean;
+  variableOnly?: boolean;
+  emptyCurve?: Curve; emptyConfiguration?: Curve['configuration'];
 };
 
 function unavailable(category: Category, currency: Currency, reason: string): Line {
@@ -107,28 +109,42 @@ export function calculateTrip(input: EngineInput): CalculationResult {
       : { ...result, reason: 'FX_MISSING' };
   }
 
-  const rows = input.lines.map(entry => line(entry));
+  const rows = input.lines.filter(entry => !input.variableOnly || !isFixed(entry.category)).map(entry => line(entry));
   const profile = input.curve;
+  const emptyProfile = input.emptyConfiguration && input.emptyConfiguration !== input.configuration ? input.emptyCurve : profile;
   let litres: Prisma.Decimal | null = null;
+  let fuelLegs: CalculationResult['fuelLegs'];
   let fuel = unavailable('FUEL', currency, 'CURVE_MISSING');
   if (profile) {
-    if ((profile.includesAdBlue && (input.adBlue || applied('ADBLUE')))
-      || (profile.includesIdle && !decimal(input.idleLitres).isZero())
-      || (profile.includesAuxiliary && (!decimal(input.auxiliaryLitres).isZero() || applied('REEFER_PTO')))) {
+    const appliedProfiles = [profile, ...(empty.gt(0) && emptyProfile ? [emptyProfile] : [])];
+    if (appliedProfiles.some(curve => (curve.includesAdBlue && (input.adBlue || applied('ADBLUE')))
+      || (curve.includesIdle && !decimal(input.idleLitres).isZero())
+      || (curve.includesAuxiliary && (!decimal(input.auxiliaryLitres).isZero() || applied('REEFER_PTO'))))) {
       throw new CalculationError('DUPLICATE_COST');
     }
     if (profile.energy !== 'DIESEL' || profile.unit !== 'L_100KM' || profile.configuration !== input.configuration) {
       fuel.reason = 'PROFILE_INCOMPATIBLE';
-    } else if (!validSource(profile.source, date)) {
+    } else if (empty.gt(0) && (!emptyProfile || emptyProfile.energy !== 'DIESEL' || emptyProfile.unit !== 'L_100KM'
+      || emptyProfile.configuration !== (input.emptyConfiguration ?? input.configuration))) {
+      fuel.reason = 'EMPTY_PROFILE_MISSING';
+    } else if (!validSource(profile.source, date) || (empty.gt(0) && !validSource(emptyProfile!.source, date))) {
       fuel.reason = 'SOURCE_UNUSABLE';
     } else {
       const loadWeight = profile.basis === 'PAYLOAD_KG' ? input.payloadKg : input.loadedGrossKg;
-      const emptyWeight = profile.basis === 'PAYLOAD_KG' ? '0' : input.emptyGrossKg;
+      const emptyWeight = emptyProfile?.basis === 'PAYLOAD_KG' ? '0' : input.emptyGrossKg;
       const loadedRate = loaded.isZero() ? decimal(0) : loadWeight === undefined ? null : curveConsumption(profile, loadWeight);
-      const emptyRate = empty.isZero() ? decimal(0) : emptyWeight === undefined ? null : curveConsumption(profile, emptyWeight);
+      const emptyRate = empty.isZero() ? decimal(0) : emptyWeight === undefined ? null : curveConsumption(emptyProfile!, emptyWeight);
       if (loadedRate && emptyRate) {
-        litres = loaded.mul(loadedRate).add(empty.mul(emptyRate)).div(100).mul(input.consumptionMultiplier ?? '1')
-          .add(input.idleLitres ?? '0').add(input.auxiliaryLitres ?? '0');
+        const quantity = (distance: Prisma.Decimal, rate: Prisma.Decimal) =>
+          distance.mul(rate).div(100).mul(input.consumptionMultiplier ?? '1');
+        const loadedLitres = quantity(loaded, loadedRate);
+        const emptyLitres = quantity(empty, emptyRate);
+        litres = loadedLitres.add(emptyLitres).add(input.idleLitres ?? '0').add(input.auxiliaryLitres ?? '0');
+        fuelLegs = ([['LOADED', loadedLitres], ['EMPTY', emptyLitres]] as const).map(([stage, value]) => {
+          const converted = input.fuelPrice !== undefined && input.fuelSource && validSource(input.fuelSource, date)
+            ? convert(value.mul(input.fuelPrice), input.fuelPriceCurrency ?? currency, currency, date, input.exchange) : null;
+          return { stage, litres: value.toFixed(6), cost: converted ? money(converted.value) : null };
+        });
         fuel = input.fuelPrice === undefined || !input.fuelSource ? { ...fuel, reason: 'FUEL_PRICE_MISSING', quantity: litres.toFixed(6), unit: 'L' }
           : line({ category: 'FUEL', status: 'ESTIMATED', quantity: litres.toFixed(6), unitPrice: input.fuelPrice,
             unit: 'L', currency: input.fuelPriceCurrency ?? currency, source: input.fuelSource }, 'distance × interpolated consumption / 100 + idle + auxiliary');
@@ -136,7 +152,7 @@ export function calculateTrip(input: EngineInput): CalculationResult {
     }
   }
   rows.unshift(fuel);
-  if (profile?.includesAdBlue && !categories.includes('ADBLUE')) rows.push({
+  if (profile?.includesAdBlue && (empty.isZero() || emptyProfile?.includesAdBlue) && !categories.includes('ADBLUE')) rows.push({
     ...unavailable('ADBLUE', currency, 'INCLUDED_IN_PROFILE'), status: 'NOT_APPLICABLE',
   });
   if (input.adBlue) {
@@ -151,7 +167,7 @@ export function calculateTrip(input: EngineInput): CalculationResult {
   for (const category of coreCategories) {
     if (!rows.some(row => row.category === category)) rows.push(unavailable(category, currency, 'INPUT_MISSING'));
   }
-  if (!rows.some(row => isFixed(row.category))) rows.push(unavailable('OFFICE', currency, 'FIXED_POLICY_MISSING'));
+  if (!input.variableOnly && !rows.some(row => isFixed(row.category))) rows.push(unavailable('OFFICE', currency, 'FIXED_POLICY_MISSING'));
   const commission = commissionRate ? base.mul(commissionRate).toDecimalPlaces(2) : null;
   rows.push(commission === null ? unavailable('BROKER', currency, 'COMMISSION_MISSING') : {
     category: 'BROKER', status: 'ESTIMATED', amount: money(commission), quantity: base.toFixed(2),
@@ -159,7 +175,7 @@ export function calculateTrip(input: EngineInput): CalculationResult {
     reason: null, method: 'revenue × commission rate',
   });
   const knownCost = rows.reduce((sum, row) => row.amount === null ? sum : sum.add(row.amount), decimal(0));
-  const complete = rows.every(row => row.status !== 'MISSING');
+  const complete = !input.variableOnly && rows.every(row => row.status !== 'MISSING');
   const total = complete ? knownCost : null;
   const profit = total === null ? null : base.sub(total);
   const nonCommission = complete && commission !== null ? knownCost.sub(commission) : null;
@@ -175,9 +191,12 @@ export function calculateTrip(input: EngineInput): CalculationResult {
     ...(!distance.isZero() && empty.div(distance).gte('0.25') ? ['HIGH_EMPTY_KM'] : []),
     ...(rows.some(row => row.category === 'TOLL' && row.status === 'MISSING') ? ['TOLL_MISSING'] : []),
     ...(profile?.source.evidence === 'C' ? ['LOW_CONFIDENCE_CURVE'] : []),
+    ...(input.fuelPrice && decimal(input.fuelPrice).gt(5) && (input.fuelPriceCurrency ?? currency) === 'EUR' ? ['FUEL_PRICE_REVIEW'] : []),
+    ...(litres && distance.gt(0) && litres.mul(100).div(distance).gt(60) ? ['CONSUMPTION_REVIEW'] : []),
+    ...(distance.gt(5000) ? ['DISTANCE_REVIEW'] : []),
     ...(!complete ? ['INCOMPLETE'] : []),
   ];
-  const evidence = [profile?.source.evidence, ...rows.map(row => row.source?.evidence),
+  const evidence = [profile?.source.evidence, ...(empty.gt(0) ? [emptyProfile?.source.evidence] : []), ...rows.map(row => row.source?.evidence),
     ...input.exchange.map(rate => rate.source.evidence)].reduce<Evidence>((worst, item) =>
     item && evidenceOrder.indexOf(item) > evidenceOrder.indexOf(worst) ? item : worst, complete ? 'A' : 'U');
   return {
@@ -188,7 +207,7 @@ export function calculateTrip(input: EngineInput): CalculationResult {
     profitPerKm: profit && !distance.isZero() ? money(profit.div(distance)) : null,
     profitPerDay: profit && !days.isZero() ? money(profit.div(days)) : null,
     contribution: optionalMoney(contribution), marginGap: margin !== null && target ? decimal(margin).sub(target).toFixed(6) : null,
-    lines: rows, evidence, explanations,
+    lines: rows, evidence, explanations, fuelLegs, coverage: input.variableOnly ? 'VARIABLE' : complete ? 'FULL' : 'PARTIAL',
   };
 }
 

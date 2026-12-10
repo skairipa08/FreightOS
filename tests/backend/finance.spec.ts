@@ -9,8 +9,9 @@ test.use({ actionTimeout: 12_000, locale: 'tr-TR', reducedMotion: 'reduce' });
 const date = '2027-09-15';
 const source = { label: 'Kurgusal test kaynağı', evidence: 'C' };
 async function capture(page: Page, name: string, region?: Locator) {
-  if (process.env.SPRINT06_SCREENSHOTS !== 'true') return;
-  const directory = 'docs/screenshots/sprint-06';
+  const revisit = process.env.SPRINT065_SCREENSHOTS === 'true' && ['estimate-actual', 'scenario-analysis', 'missing-data'].includes(name);
+  if (!revisit && process.env.SPRINT06_SCREENSHOTS !== 'true') return;
+  const directory = revisit ? 'docs/screenshots/sprint-06.5' : 'docs/screenshots/sprint-06';
   await mkdir(directory, { recursive: true });
   const options = { path: join(directory, name + '.png'), animations: 'disabled' as const };
   if (region) await region.screenshot(options);
@@ -62,8 +63,8 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await tab('Maliyet profilleri');
   const form = main.locator('form.finance-form');
   await fill(form, { name: 'Atlas test şirket bütçesi', effectiveOn: date, source: 'Kurgusal şirket bütçesi',
-    fuelPrice: '1.50', adBluePrice: '0.75', adBlueRatio: '0.04', maintenancePerKm: '0.10', tyresPerKm: '0.02',
-    driverPerHour: '12', commission: '0.05', targetMargin: '0.15', annualKm: '100000' });
+    fuelPrice: '1.50', adBluePrice: '0.75', adBlueRatio: '4', maintenancePerKm: '0.10', tyresPerKm: '0.02',
+    driverPerHour: '12', commission: '5', targetMargin: '15', annualKm: '100000' });
   await form.locator('summary').click();
   await form.locator('select[name="fixedCategory0"]').selectOption('OFFICE');
   await fill(form, { fixedAmount0: '24000' });
@@ -92,6 +93,10 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   async function addToll() {
     await form.getByText('Gider dökümü', { exact: true }).click();
     await fill(form, { lineAmount1: '20' });
+    for (let index = 6; index < 13; index++) {
+      await form.locator('select[name="lineStatus' + index + '"]').selectOption('NOT_APPLICABLE');
+      await fill(form, { ['lineReason' + index]: 'Kurgusal muafiyet' });
+    }
   }
   await quote();
   await capture(page, 'quote-calculator');
@@ -112,6 +117,7 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await form.getByRole('button', { name: 'Üç senaryoyu karşılaştır' }).click();
   await expect(main.locator('.finance-scenario-results > section')).toHaveCount(3);
   await expect(main.locator('.finance-scenario-results [data-sign="loss"]')).toHaveCount(1);
+  await expect(main.locator('.finance-scenario-results').getByText(/Yakıt fiyatı olağan aralığın üzerinde/)).toBeVisible();
   await capture(page, 'scenario-analysis');
 
   let trip = await post('/trips', { freightId: freight.id, vehicleId: vehicle.id, driverId: driver.id, trailerId: null,
@@ -167,6 +173,8 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await fill(reconcile, { reason: 'Kurgusal test belgeleri ile mutabakat' });
   await reconcileButton.click();
   await expect(main.locator('[data-sign="loss"]')).toHaveCount(1);
+  await expect(main.getByText('Gelir etkisi', { exact: true }).locator('..')).toContainText('-€910,00');
+  await expect(main.getByText('Maliyet etkisi', { exact: true }).locator('..')).toContainText('€45,98');
   await capture(page, 'estimate-actual');
   await capture(page, 'loss-making-trip', reconcile.locator('..'));
   await tab('Genel bakış');

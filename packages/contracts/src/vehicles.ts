@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { country, idSchema, pageQuerySchema } from './index';
+import { registeredTechnical } from './catalog';
 
 export const vehicleTypeSchema = z.enum(['TRACTOR', 'RIGID', 'VAN', 'TRAILER']);
 export const vehicleBaseStatusSchema = z.enum(['AVAILABLE', 'MAINTENANCE', 'OUT_OF_SERVICE']);
@@ -18,6 +19,8 @@ const vehicleFields = z.strictObject({
   volumeM3: z.number().positive().max(500).nullable(),
   pallets: z.number().int().positive().max(150).nullable(),
   status: vehicleBaseStatusSchema,
+  catalogVariantId: idSchema.nullable().optional(),
+  registeredTechnical: registeredTechnical.nullable().optional(),
 });
 export const vehicleInputSchema = vehicleFields.extend({ odometerKm: km.nullable() });
 export const vehiclePatchSchema = vehicleFields.partial().extend({ archived: z.literal(true).optional() })
