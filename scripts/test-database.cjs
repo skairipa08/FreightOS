@@ -32,7 +32,7 @@ run(api, ['dist/catalog-cli.js', 'seed'], env);
 
 switch (process.argv[2]) {
   case 'integration':
-    run(api, ['--test', '--test-concurrency=1', 'dist/test/integration.test.js', 'dist/test/accounts.integration.test.js', 'dist/test/operations.integration.test.js', 'dist/test/finance.integration.test.js', 'dist/test/catalog.integration.test.js'], env);
+    run(api, ['--test', '--test-concurrency=1', 'dist/test/integration.test.js', 'dist/test/accounts.integration.test.js', 'dist/test/operations.integration.test.js', 'dist/test/finance.integration.test.js', 'dist/test/catalog.integration.test.js', 'dist/test/marketplace.integration.test.js'], env);
     break;
   case 'browser':
     run(resolve(__dirname, '..'), ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.backend.config.ts'], env);

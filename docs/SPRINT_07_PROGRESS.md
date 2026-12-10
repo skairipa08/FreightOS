@@ -13,3 +13,7 @@ PostgreSQL üzerinde taslak, açık yayımlama, duraklatma, iptal, revizyon ve k
 ## C · Kapalı teklif ve müzakere
 
 İlan başına şirketin tek teklif kaydı, değişmez revizyonlar, işlem anahtarı ve teklif olayları eklendi. İlan sahibi gelen teklifleri, taşıyıcı kendi teklifini okuyabilir. İlan düzenlenince aktif teklifler eski revizyonda kalır ve yeniden onay ister. Karşı teklif, taşıyıcı revizyonu, kabul, ret ve geri çekme uçları eklendi.
+
+## D · Rezervasyon ve operasyon
+
+Seçilen teklif ve ilan revizyonu rezervasyona bağlı. Taşıyıcı onayı anlaşılmış navlunla taşıyıcıya özel yükü aynı işlemde oluşturur. Sefer mevcut kapasite ve müsaitlik kontrollerinden geçer. Gönderici ortak durumu görür. Gerçekleşen finans defteri oluşmaz. Üç bağımsız şirketle teklif izolasyonu, eşzamanlı seçim ve tekrar onayı dahil 29 PostgreSQL entegrasyon testi geçti.
