@@ -49,7 +49,8 @@ async function cleanInstall() {
     assert.deepEqual(await Promise.all([
       db.user.count(), db.vehicle.count(), db.driver.count(), db.trip.count(), db.financeProfile.count(),
       db.financialEstimate.count(), db.financeEntry.count(), db.financeReconciliation.count(), db.catalogRecord.count(),
-    ]), [0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      db.marketplaceListing.count(), db.transportBooking.count(),
+    ]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     const indexes = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'Trip'`;
     const names = indexes.map(index => index.indexname);
     for (const expected of ['Trip_open_freight_key', 'Trip_running_motor_key', 'Trip_running_trailer_key', 'Trip_running_driver_key']) {
@@ -128,6 +129,14 @@ async function verify() {
     assert.equal(migrated.registeredTechnical, null);
     assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
     console.log('Sprint 06 → 06.5 yükseltmesi eski araç ve seferi korudu.');
+    await db.$disconnect();
+    applyMigration('202612100002_marketplace');
+    assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), migrated);
+    assert.equal((await db.organization.findUniqueOrThrow({ where: { id: organization } })).marketplacePilot, false);
+    assert.equal(await db.marketplaceListing.count(), 0);
+    assert.equal((await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'TransportBooking_open_listing_key'`).length, 1);
+    console.log('Sprint 06.5 → 07 yükseltmesi filo kaydını korudu ve pilot erişimi kapalı başlattı.');
   } finally { await db.$disconnect(); }
 }
 

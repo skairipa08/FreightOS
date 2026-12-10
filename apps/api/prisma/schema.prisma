@@ -54,6 +54,7 @@ enum AuditAction {
   FINANCE_ENTRY_CREATED
   FINANCE_ENTRY_REVERSED
   FINANCE_RECONCILED
+  MARKETPLACE_CHANGED
 }
 
 enum Locale {
@@ -108,6 +109,14 @@ model Organization {
   activities   Activity[]               @default([])
   registrationNumber String?            @db.VarChar(80)
   businessVerifiedAt DateTime?           @db.Timestamptz(3)
+  marketplacePilot Boolean                @default(false)
+  marketplaceListings MarketplaceListing[] @relation("MarketOwner")
+  marketplaceRequests MarketplaceListing[] @relation("MarketRecipient")
+  marketplaceBids FreightBid[]
+  marketplaceBookings TransportBooking[]
+  marketplaceSaves SavedMarketListing[]
+  marketplaceTemplates MarketTemplate[]
+  marketplaceNotices MarketNotice[]
   createdAt    DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime                 @updatedAt @db.Timestamptz(3)
   memberships  OrganizationMembership[]
@@ -205,10 +214,245 @@ model FreightListing {
 
   estimates          FinancialEstimate[]
   trips              Trip[]
+  marketListing      MarketplaceListing?
+  marketBooking      TransportBooking?
 
   @@unique([organizationId, id])
   @@index([organizationId, status, createdAt, id])
   @@index([organizationId, status, pickupDate, id])
+}
+
+enum MarketplaceStatus {
+  DRAFT
+  PUBLISHED
+  PAUSED
+  RESERVED
+  BOOKED
+  EXPIRED
+  CANCELLED
+  CLOSED
+}
+
+enum MarketBidStatus {
+  SUBMITTED
+  COUNTERED
+  REVISED
+  WITHDRAWN
+  REJECTED
+  SELECTED
+  ACCEPTED
+  EXPIRED
+  STALE
+}
+
+enum MarketBookingStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  EXPIRED
+}
+
+model MarketplaceListing {
+  id              String @id @db.Uuid
+  organizationId  String @db.Uuid
+  organization    Organization @relation("MarketOwner", fields: [organizationId], references: [id], onDelete: Restrict)
+  recipientId     String? @db.Uuid
+  recipient       Organization? @relation("MarketRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  freightId       String? @db.Uuid
+  freight         FreightListing? @relation(fields: [organizationId, freightId], references: [organizationId, id], onDelete: Restrict)
+  status          MarketplaceStatus @default(DRAFT)
+  version         Int @default(1)
+  title           String @db.VarChar(120)
+  originCountry   String @db.Char(2)
+  originCity      String @db.VarChar(120)
+  destinationCountry String @db.Char(2)
+  destinationCity String @db.VarChar(120)
+  pickupStart     DateTime @db.Timestamptz(3)
+  deadline        DateTime @db.Timestamptz(3)
+  weightKg        Int
+  category        String @db.VarChar(80)
+  mode            String @db.VarChar(3)
+  vehicleType     VehicleType?
+  trailerKind     String? @db.VarChar(20)
+  currency        String @db.Char(3)
+  price           Decimal? @db.Decimal(11, 2)
+  terms           Json
+  publishedAt     DateTime? @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  revisions       MarketListingRevision[]
+  bids            FreightBid[]
+  bookings        TransportBooking[]
+  saves           SavedMarketListing[]
+  quotes          MarketEstimate[]
+
+  @@unique([organizationId, freightId])
+  @@index([organizationId, status, createdAt])
+  @@index([recipientId, status, deadline])
+  @@index([status, recipientId, publishedAt, id])
+  @@index([status, originCountry, destinationCountry, pickupStart])
+  @@index([status, currency, price])
+}
+
+model MarketListingRevision {
+  listingId  String @db.Uuid
+  listing    MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  version    Int
+  actorId    String @db.Uuid
+  terms      Json
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([listingId, version])
+}
+
+model FreightBid {
+  id              String @id @db.Uuid
+  listingId       String @db.Uuid
+  listing         MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  carrierId       String @db.Uuid
+  carrier         Organization @relation(fields: [carrierId], references: [id], onDelete: Restrict)
+  status          MarketBidStatus @default(SUBMITTED)
+  version         Int @default(1)
+  listingVersion  Int
+  authorParty     String @db.VarChar(8)
+  validUntil      DateTime @db.Timestamptz(3)
+  terms           Json
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  revisions       MarketBidRevision[]
+  events          MarketBidEvent[]
+  bookings        TransportBooking[]
+  messages        MarketMessage[]
+
+  @@unique([listingId, carrierId])
+  @@index([carrierId, updatedAt, id])
+  @@index([listingId, status])
+}
+
+model MarketBidRevision {
+  bidId          String @db.Uuid
+  bid            FreightBid @relation(fields: [bidId], references: [id], onDelete: Restrict)
+  version        Int
+  listingVersion Int
+  actorId        String @db.Uuid
+  authorParty    String @db.VarChar(8)
+  requestKey     String @unique @db.Uuid
+  terms          Json
+  estimateId     String? @db.Uuid
+  estimate       MarketEstimate? @relation(fields: [estimateId], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([bidId, version])
+}
+
+model MarketBidEvent {
+  id         String @id @default(uuid()) @db.Uuid
+  bidId      String @db.Uuid
+  bid        FreightBid @relation(fields: [bidId], references: [id], onDelete: Restrict)
+  status     MarketBidStatus
+  actorId    String? @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([bidId, createdAt])
+}
+
+model TransportBooking {
+  id              String @id @db.Uuid
+  listingId       String @db.Uuid
+  listing         MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  bidId           String @db.Uuid
+  bid             FreightBid @relation(fields: [bidId], references: [id], onDelete: Restrict)
+  carrierId       String @db.Uuid
+  carrier         Organization @relation(fields: [carrierId], references: [id], onDelete: Restrict)
+  bidVersion      Int
+  listingVersion  Int
+  status          MarketBookingStatus @default(PENDING)
+  expiresAt       DateTime @db.Timestamptz(3)
+  selectedBy      String @db.Uuid
+  selectedAt      DateTime @default(now()) @db.Timestamptz(3)
+  confirmedBy     String? @db.Uuid
+  confirmedAt     DateTime? @db.Timestamptz(3)
+  freightId       String? @db.Uuid
+  freight         FreightListing? @relation(fields: [carrierId, freightId], references: [organizationId, id], onDelete: Restrict)
+  snapshot        Json
+  events          MarketBookingEvent[]
+
+  @@unique([carrierId, freightId])
+  @@index([listingId, status, expiresAt])
+  @@index([carrierId, selectedAt, id])
+}
+
+model MarketBookingEvent {
+  id        String @id @default(uuid()) @db.Uuid
+  bookingId String @db.Uuid
+  booking   TransportBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  status    MarketBookingStatus
+  actorId   String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model MarketEstimate {
+  id             String @id @db.Uuid
+  organizationId String @db.Uuid
+  actorId        String @db.Uuid
+  listingId      String @db.Uuid
+  listing        MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  listingVersion Int
+  input          Json
+  result         Json
+  snapshot       Json
+  revisions      MarketBidRevision[]
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, listingId, createdAt])
+}
+
+model MarketMessage {
+  id         String @id @db.Uuid
+  bidId      String @db.Uuid
+  bid        FreightBid @relation(fields: [bidId], references: [id], onDelete: Restrict)
+  senderId   String @db.Uuid
+  receiverId String @db.Uuid
+  actorId    String @db.Uuid
+  body       String @db.VarChar(2000)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  readAt     DateTime? @db.Timestamptz(3)
+
+  @@index([bidId, createdAt, id])
+  @@index([receiverId, readAt])
+  @@index([actorId, createdAt])
+}
+
+model MarketNotice {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  kind           String @db.VarChar(32)
+  resourceId     String @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  readAt         DateTime? @db.Timestamptz(3)
+
+  @@index([organizationId, readAt, createdAt])
+}
+
+model SavedMarketListing {
+  organizationId String @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  listingId      String @db.Uuid
+  listing        MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+
+  @@id([organizationId, listingId])
+}
+
+model MarketTemplate {
+  id             String @id @db.Uuid
+  organizationId String @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String @db.VarChar(120)
+  terms          Json
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
 }
 
 model AuditLog {
