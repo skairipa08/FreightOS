@@ -17,3 +17,9 @@ PostgreSQL üzerinde taslak, açık yayımlama, duraklatma, iptal, revizyon ve k
 ## D · Rezervasyon ve operasyon
 
 Seçilen teklif ve ilan revizyonu rezervasyona bağlı. Taşıyıcı onayı anlaşılmış navlunla taşıyıcıya özel yükü aynı işlemde oluşturur. Sefer mevcut kapasite ve müsaitlik kontrollerinden geçer. Gönderici ortak durumu görür. Gerçekleşen finans defteri oluşmaz. Üç bağımsız şirketle teklif izolasyonu, eşzamanlı seçim ve tekrar onayı dahil 29 PostgreSQL entegrasyon testi geçti.
+
+## E · Özel CPIE tahmini ve iş araçları
+
+- Teklif öncesi tahmin aynı CPIE hesaplayıcısını kullanır. Kaydedilen girdi ve çıktı taşıyıcının özel alanındadır. Teklif API'si hesap kimliğini karşı tarafa iletmez.
+- Doğrudan talep, tarihleri yeniden girilen şablon, teklif taraflarına özel metin mesajları, organizasyona özel bildirimler ve pazaryeri sayaçları eklendi.
+- Temiz bir PostgreSQL şemasında 29 entegrasyon testi geçti. Yeni akış CPIE eksik maliyeti ve izolasyonu, mesaj tekrarları, erişim ihlalleri, bildirimin okunması, doğrudan talep ve şablon taslağını kapsıyor.

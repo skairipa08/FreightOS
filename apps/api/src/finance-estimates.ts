@@ -90,6 +90,7 @@ export class FinanceEstimates {
           return showEstimate(old, includeSnapshot);
         }
         const { result, snapshot, freightId, tripId } = await this.compute(tx, organizationId, input);
+        if (!freightId) throw new NotFoundException();
         const row = await tx.financialEstimate.create({ data: {
           id, organizationId, actorId, freightId, tripId, engineVersion,
           currency: result.currency, revenue: result.revenue, knownCost: result.knownCost, totalCost: result.totalCost, profit: result.profit,
@@ -107,13 +108,21 @@ export class FinanceEstimates {
     }
   }
 
-  private async compute(tx: Prisma.TransactionClient, organizationId: string, input: CalculationInput) {
+  calculateForListing(tx: Prisma.TransactionClient, organizationId: string, input: CalculationInput, listing: {
+    weightKg: number; originCountry: string; destinationCountry: string; price: string | null; currency: string;
+  }) {
+    return this.compute(tx, organizationId, input, listing);
+  }
+
+  private async compute(tx: Prisma.TransactionClient, organizationId: string, input: CalculationInput, listing?: {
+    weightKg: number; originCountry: string; destinationCountry: string; price: string | null; currency: string;
+  }) {
     const trip = input.tripId ? await tx.trip.findFirst({ where: { id: input.tripId, organizationId } }) : null;
     if (input.tripId && !trip) throw new NotFoundException();
     const freightId = trip?.freightId ?? input.freightId;
-    if (!freightId || (trip && input.freightId && input.freightId !== trip.freightId)) throw new NotFoundException();
-    const freight = await tx.freightListing.findFirst({ where: { id: freightId, organizationId } });
-    if (!freight || (!trip && freight.archivedAt)) throw new NotFoundException();
+    if ((!listing && !freightId) || (trip && input.freightId && input.freightId !== trip.freightId)) throw new NotFoundException();
+    const freight = freightId ? await tx.freightListing.findFirst({ where: { id: freightId, organizationId } }) : null;
+    if (!listing && (!freight || (!trip && freight.archivedAt))) throw new NotFoundException();
     const captured = trip ? storedTripSnapshotSchema.parse(trip.snapshot) : null;
     const vehicleId = trip?.vehicleId ?? input.vehicleId;
     const trailerId = trip ? (trip.trailerId ?? undefined) : input.trailerId;
@@ -139,11 +148,13 @@ export class FinanceEstimates {
     const configuration = vehicle.type === 'TRACTOR' ? (trailer ? 'TRACTOR_TRAILER' : 'TRACTOR_SOLO') : vehicle.type;
     const emptyConfiguration = input.emptyConfiguration === 'TRACTOR_SOLO' && configuration === 'TRACTOR_TRAILER'
       ? 'TRACTOR_SOLO' : configuration;
-    const weightKg = captured?.weightKg ?? freight.weightKg;
+    const weightKg = captured?.weightKg ?? listing?.weightKg ?? freight!.weightKg;
     if ([vehicle.payloadKg, trailer?.payloadKg].some(capacity => capacity != null && capacity < weightKg)) {
       operationConflict('PAYLOAD_EXCEEDED', 'Kayıtlı taşıma kapasitesi yük ağırlığından düşük.');
     }
-    const agreed = captured ? captured.agreedFreight : { amount: freight.rateAmount.toFixed(2), currency: freight.currency, distanceKm: freight.distanceKm };
+    const agreed = captured ? captured.agreedFreight : listing ? (listing.price === null ? undefined :
+      { amount: listing.price, currency: listing.currency, distanceKm: null })
+      : { amount: freight!.rateAmount.toFixed(2), currency: freight!.currency, distanceKm: freight!.distanceKm };
     const sourceCurrency = financeCurrency.safeParse(agreed?.currency);
     const convertedRevenue = agreed && sourceCurrency.success
       ? convert(decimal(agreed.amount), sourceCurrency.data, input.currency, input.date, input.exchange) : null;
@@ -237,7 +248,7 @@ export class FinanceEstimates {
     const adBlueRatio = motor?.adBlueRatio ?? company?.adBlueRatio;
     const adBlue = adBlueRatio !== undefined && company?.adBluePrice !== undefined && !lines.some(item => item.category === 'ADBLUE')
       ? { ratio: adBlueRatio, price: company.adBluePrice, currency: company.currency, source: company.source } : undefined;
-    const route = captured ?? freight;
+    const route = captured ?? listing ?? freight!;
     const usesReefer = (trailerConfirmed?.trailerKind ?? trailerSpec?.trailerKind) === 'REEFER';
     requiredCosts(usesReefer ? { ...input, costContext: { scope: 'FULL', ...input.costContext, refrigerated: true } } : input,
       configuration, route.originCountry !== route.destinationCountry, lines);
@@ -275,7 +286,7 @@ export class FinanceEstimates {
       policy: { company, motor, attachment, operator, curve, soloCurve, coverageVersion: '06.5' },
       catalog: { motor: motorCatalog, trailer: trailerCatalog, consumption: catalogCurve?.item, loadedGross, emptyGross, emptyConfiguration },
       lines, revenueSource: input.revenue !== undefined ? manualSource
-        : { label: trip ? 'TRIP_SNAPSHOT' : 'FREIGHT_RECORD', agreed, exchange: convertedRevenue?.exchange },
+        : { label: trip ? 'TRIP_SNAPSHOT' : listing ? 'MARKETPLACE_LISTING' : 'FREIGHT_RECORD', agreed, exchange: convertedRevenue?.exchange },
       taxBasis: company?.taxBasis ?? 'NET',
     } };
   }

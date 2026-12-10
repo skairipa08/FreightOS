@@ -5,10 +5,13 @@ import { idSchema, marketBid, marketBidChange, marketBidRevise, marketBidWrite, 
 import type { z } from 'zod';
 import { AuditLogsModule } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { FinanceModule } from './finance';
 import { SchemaPipe, type ApiRequest } from './http';
 import { MarketplaceListings } from './marketplace-listings';
 import { MarketplaceBids } from './marketplace-bids';
 import { MarketplaceBookings } from './marketplace-bookings';
+import { MarketplaceExtras } from './marketplace-extras';
+import { MarketplaceExtrasController } from './marketplace-extras-controller';
 import { Contract } from './openapi';
 import { OperationsStoreModule } from './operations-store';
 
@@ -127,6 +130,6 @@ class MarketplaceController {
   }
 }
 
-@Module({ imports: [AuthorizationModule, AuditLogsModule, OperationsStoreModule],
-  controllers: [MarketplaceController], providers: [MarketplaceListings, MarketplaceBids, MarketplaceBookings] })
+@Module({ imports: [AuthorizationModule, AuditLogsModule, OperationsStoreModule, FinanceModule],
+  controllers: [MarketplaceController, MarketplaceExtrasController], providers: [MarketplaceListings, MarketplaceBids, MarketplaceBookings, MarketplaceExtras] })
 export class MarketplaceModule {}

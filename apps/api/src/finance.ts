@@ -132,5 +132,5 @@ class FinanceController {
 }
 
 @Module({ imports: [AuthorizationModule, OperationsStoreModule], controllers: [FinanceController],
-  providers: [FinanceProfiles, FinanceEstimates, FinanceLedger] })
+  providers: [FinanceProfiles, FinanceEstimates, FinanceLedger], exports: [FinanceEstimates] })
 export class FinanceModule {}

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { country, idSchema, pageQuerySchema } from './index';
-import { financeCurrency } from './finance';
+import { calculationBase, calculationResult, financeCurrency } from './finance';
 import { trailerKind } from './catalog';
 import { vehicleTypeSchema } from './vehicles';
 
@@ -85,3 +85,18 @@ export const marketBooking = z.object({
 });
 export type MarketBidWrite = z.infer<typeof marketBidWrite>;
 export type MarketBidTerms = z.infer<typeof marketBidTerms>;
+
+export const marketQuoteInput = calculationBase.omit({ id: true, freightId: true, tripId: true }).extend({
+  id: idSchema, listingVersion: version,
+});
+export const marketQuote = z.object({ id: idSchema, listingId: idSchema, listingVersion: version, result: calculationResult });
+export const marketTemplateInput = z.strictObject({ id: idSchema, listingId: idSchema, name: text(120) });
+export const marketTemplate = z.object({ id: idSchema, name: text(120), createdAt: instant });
+export const marketTemplateUse = z.strictObject({ id: idSchema, pickup: marketWindow, delivery: marketWindow, deadline: instant });
+export const marketMessageInput = z.strictObject({ id: idSchema, body: text(2000).refine(value => !/[<>\u0000-\u0008\u000B\u000C\u000E-\u001F]/u.test(value)) });
+export const marketMessage = z.object({ id: idSchema, body: text(2000), mine: z.boolean(), createdAt: instant, readAt: instant.nullable() });
+export const marketConversation = z.object({ id: idSchema, listingId: idSchema, listingTitle: text(120), participant: marketCompany, unread: z.number().int() });
+export const marketNotice = z.object({ id: idSchema, kind: z.string(), resourceId: idSchema, createdAt: instant, readAt: instant.nullable() });
+export const marketMetrics = z.object({ listings: z.number(), inbound: z.number(), outbound: z.number(), pending: z.number(), confirmed: z.number(), unread: z.number() });
+export const marketAck = z.strictObject({ read: z.literal(true) });
+export type MarketQuoteInput = z.infer<typeof marketQuoteInput>;

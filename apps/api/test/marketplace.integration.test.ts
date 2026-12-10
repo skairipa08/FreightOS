@@ -69,16 +69,66 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   const save = await http.get(market + '/listings?view=saved').set(b.headers).expect(200);
   assert.ok(save.body.items.some((row: { id: string }) => row.id === id));
 
-  const body = { requestKey: randomUUID(), listingVersion: 1, terms: bidTerms };
+  const quoteId = randomUUID();
+  const quote = await http.post(market + '/listings/' + id + '/estimates').set(b.headers).send({
+    id: quoteId, listingVersion: 1, currency: 'EUR', date: day(0), loadedKm: '2200', emptyKm: '50',
+    driveHours: '30', waitHours: '2', vehicleDays: '3', fuelPrice: '1.45', targetMargin: '0.15',
+  }).expect(201);
+  assert.equal(quote.body.result.revenue, '1200.00');
+  assert.equal(quote.body.result.totalCost, null);
+  assert.ok(quote.body.result.lines.some((line: { status: string }) => line.status === 'MISSING'));
+  await http.get(market + '/estimates/' + quoteId).set(b.headers).expect(200);
+  await http.get(market + '/estimates/' + quoteId).set(a.headers).expect(403);
+  await http.get(market + '/estimates/' + quoteId).set(c.headers).expect(404);
+
+  const body = { requestKey: randomUUID(), listingVersion: 1, terms: bidTerms, estimateId: quoteId };
   const submit = (headers: typeof b.headers, input = body) => http.post(market + '/listings/' + id + '/bids').set(headers).send(input);
   const bBid = (await submit(b.headers).expect(201)).body;
   await submit(b.headers).expect(201);
   await submit(b.headers, { ...body, requestKey: randomUUID() }).expect(409);
-  const cBid = (await submit(c.headers, { ...body, requestKey: randomUUID(), terms: { ...bidTerms, price: '1125' } }).expect(201)).body;
+  await submit(c.headers, { ...body, requestKey: randomUUID() }).expect(404);
+  const cBid = (await submit(c.headers, { ...body, requestKey: randomUUID(), estimateId: undefined,
+    terms: { ...bidTerms, price: '1125' } }).expect(201)).body;
   await http.get(market + '/bids/' + bBid.id).set(c.headers).expect(404);
   await http.get(market + '/bids/' + cBid.id).set(b.headers).expect(404);
-  assert.equal((await http.get(market + '/listings/' + id + '/bids').set(a.headers).expect(200)).body.length, 2);
+  const received = await http.get(market + '/listings/' + id + '/bids').set(a.headers).expect(200);
+  assert.equal(received.body.length, 2);
+  assert.ok(!received.text.includes(quoteId));
   assert.equal((await http.get(market + '/listings/' + id + '/bids').set(c.headers).expect(200)).body.length, 1);
+  const message = { id: randomUUID(), body: 'Kurgusal yükleme teyidi' };
+  const messages = market + '/conversations/' + bBid.id + '/messages';
+  await http.post(messages).set(c.headers).send(message).expect(404);
+  await http.post(messages).set(a.headers).send({ ...message, body: '<b>İçerik</b>' }).expect(400);
+  await http.post(messages).set(a.headers).send(message).expect(201);
+  await http.post(messages).set(a.headers).send(message).expect(201);
+  await http.get(messages).set(c.headers).expect(404);
+  const inbox = await http.get(messages).set(b.headers).expect(200);
+  assert.equal(inbox.body.length, 1);
+  assert.equal(inbox.body[0].body, message.body);
+  assert.equal(inbox.body[0].readAt, null);
+  const notices = await http.get(market + '/notifications').set(b.headers).expect(200);
+  const notification = notices.body.find((row: { kind: string }) => row.kind === 'MESSAGE_RECEIVED');
+  assert.ok(notification);
+  await http.patch(market + '/notifications/' + notification.id + '/read').set(c.headers).send({ read: true }).expect(404);
+  await http.patch(market + '/notifications/' + notification.id + '/read').set(b.headers).send({ read: true }).expect(200);
+  await http.patch(market + '/conversations/' + bBid.id + '/read').set(b.headers).send({ read: true }).expect(200);
+  assert.ok((await http.get(messages).set(b.headers).expect(200)).body[0].readAt);
+
+  const directId = randomUUID();
+  await http.post(market + '/listings').set(a.headers).send({ id: directId, recipientId: b.id, terms }).expect(201);
+  await publish(directId);
+  await http.get(market + '/listings/' + directId).set(c.headers).expect(404);
+  const requests = await http.get(market + '/listings?view=requests').set(b.headers).expect(200);
+  assert.ok(requests.body.items.some((row: { id: string }) => row.id === directId));
+  const templateId = randomUUID();
+  await http.post(market + '/templates').set(a.headers).send({ id: templateId, listingId: directId, name: 'Kurgusal şablon' }).expect(201);
+  const draftId = randomUUID();
+  const draft = await http.post(market + '/templates/' + templateId + '/drafts').set(a.headers).send({
+    id: draftId, pickup: terms.pickup, delivery: terms.delivery, deadline: terms.deadline,
+  }).expect(201);
+  assert.equal(draft.body.status, 'DRAFT');
+  assert.equal(draft.body.direct, false);
+  await http.get(market + '/listings/' + draftId).set(b.headers).expect(404);
   const revise = (headers: typeof b.headers, version: number, price: string, listingVersion = 1) =>
     http.post(market + '/bids/' + bBid.id + '/revisions').set(headers).send({
       version, listingVersion, requestKey: randomUUID(), terms: { ...bidTerms, price },
