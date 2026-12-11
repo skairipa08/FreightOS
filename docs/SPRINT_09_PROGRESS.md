@@ -10,7 +10,7 @@
 
 - [x] **Faz 1:** Sprint 08.5 taban doğrulaması (`build`, `typecheck`, `lint`, `37` unit, `30` integration, `17` web E2E, `6` backend E2E, `test:migration`) ve `sprint/09-truck-routing-toll-engine` dalı açılışı.
 - [x] **Faz 2:** `packages/contracts/src/routing.ts` + geriye dönük uyumlu `matching.ts` genişletmesi ve `@freightos/routing` saf domain, toll/vinyet, resilience ve adaptör paketi.
-- [ ] **Faz 3:** Prisma şeması + SQL migration `202612120001_truck_routing_toll_engine`, `RoutingModule`, `MatchingModule` çok aşamalı bütçe kontrollü entegrasyon ve `VIEWER`/tenant güvenliği.
+- [x] **Faz 3:** Prisma şeması + SQL migration `202612120001_truck_routing_toll_engine`, `RoutingModule`, `MatchingModule` çok aşamalı bütçe kontrollü entegrasyon ve `VIEWER`/tenant güvenliği.
 - [ ] **Faz 4:** `apps/web` etkileşimli rota haritası, alternatif rota kartları, CPIE/eşleştirme/sefer aktarımı, ara durak düzenleyici, demo adaptörü ve TR/EN/DE + mobil erişilebilirlik.
 - [ ] **Faz 5:** R01–R35 unit/integration/E2E testleri, 50.000 ilan rota benchmark'ı ve tam kabul doğrulaması.
 - [ ] **Faz 6:** `ADR-009`, `SPRINT_09_REPORT.md` ve kalıcı belgelerin güncellenmesi.

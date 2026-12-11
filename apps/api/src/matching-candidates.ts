@@ -387,6 +387,7 @@ export class CandidateFinder {
       exchange?: MatchingFinanceContext['exchange'];
       variableOnly?: boolean;
       syntheticDistanceUsed?: boolean;
+      tollCostInputs?: CostInput[];
     },
   ): MatchingFinanceContext {
     if (params.canViewFinance === false) {
@@ -405,7 +406,7 @@ export class CandidateFinder {
 
     const hasKnownKm = loadedKm !== undefined && emptyKm !== undefined;
     const totalKmNum = hasKnownKm ? (Number(loadedKm) || 0) + (Number(emptyKm) || 0) : 0;
-    const lines: CostInput[] = [];
+    const lines: CostInput[] = [...(params.tollCostInputs ?? [])];
     const maint = motor?.config.maintenancePerKm ?? company?.maintenancePerKm;
     if (maint !== undefined && hasKnownKm && totalKmNum > 0) {
       const policy = motor?.config.maintenancePerKm !== undefined ? motor.config : company!;

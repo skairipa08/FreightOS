@@ -65,7 +65,15 @@ async function cleanInstall() {
     const matchingIndex = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'MarketplaceListing_status_recipientId_deadline_weightKg_idx'`;
     assert.equal(matchingIndex.length, 1);
-    console.log('Sprint 08 zinciri boş PostgreSQL şemasına kuruldu. Sefer, finans, katalog, pazaryeri ve eşleştirme yapıları doğrulandı.');
+    assert.deepEqual(await Promise.all([
+      db.locationReference.count(), db.routeProviderCapability.count(), db.routeRequest.count(), db.routeSnapshot.count(),
+      db.routeAlternative.count(), db.routeLeg.count(), db.routeSegment.count(), db.tollChargeEvent.count(),
+      db.routeEconomicEstimate.count(), db.routeCacheEntry.count(), db.routingProviderLog.count(), db.routingProviderUsage.count(),
+    ]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const routingIndex = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'RouteSnapshot_organizationId_tripId_createdAt_idx'`;
+    assert.equal(routingIndex.length, 1);
+    console.log('Sprint 09 zinciri boş PostgreSQL şemasına kuruldu. Sefer, finans, katalog, pazaryeri, eşleştirme ve rota/toll yapıları doğrulandı.');
   } finally { await db.$disconnect(); }
 }
 
@@ -153,6 +161,13 @@ async function verify() {
     assert.equal(await db.matchingRequest.count(), 0);
     assert.equal(await db.matchingSnapshot.count(), 0);
     console.log('Sprint 07 → 08 yükseltmesi araç, sefer ve pazaryeri kayıtlarını korudu.');
+    await db.$disconnect();
+    applyMigration('202612120001_truck_routing_toll_engine');
+    assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), vehicleAfter08);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.equal(await db.routeSnapshot.count(), 0);
+    assert.equal(await db.tollChargeEvent.count(), 0);
+    console.log('Sprint 08 → 09 yükseltmesi araç, sefer, finans ve eşleştirme kayıtlarını korudu.');
   } finally { await db.$disconnect(); }
 }
 

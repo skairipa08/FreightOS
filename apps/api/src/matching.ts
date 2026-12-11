@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, HttpCode, Injectable, Module, NotFoundException, Post, Req } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, HttpCode, Inject, Injectable, Module, NotFoundException, Optional, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   matchingEvaluateInputSchema,
@@ -19,6 +19,7 @@ import {
   DEFAULT_MATCHING_WEIGHTS,
   MATCHING_POLICY_VERSION,
   evaluateCandidatePair,
+  evaluateEligibility,
   evaluateReturnLoadCandidate,
   findAlternativeAssets,
   rankCandidates,
@@ -26,16 +27,19 @@ import {
   type MatchingListingInput,
   type MatchingVehicleInput,
 } from '@freightos/matching';
+import type { CostInput, RouteCalculateResponse } from '@freightos/contracts';
 import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditLogs } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess, permits } from './authorization';
+import { CONFIG, ConfigModule, type Config } from './config';
 import { json } from './finance-estimates';
 import { SchemaPipe, type ApiRequest } from './http';
 import { marketActor } from './marketplace-access';
-import { CandidateFinder } from './matching-candidates';
+import { CandidateFinder, type LoadedMatchingBatch } from './matching-candidates';
 import { Contract } from './openapi';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
+import { RoutingModule, RoutingService } from './routing';
 
 function normalizeCity(v: string | null | undefined): string {
   return (v ?? '').trim().toLocaleLowerCase('en-US');
@@ -67,20 +71,22 @@ export class MatchingService {
     private readonly store: OperationsStore,
     private readonly finder: CandidateFinder,
     private readonly audit: AuditLogs,
+    @Optional() private readonly routing?: RoutingService,
+    @Optional() @Inject(CONFIG) private readonly config?: Config,
   ) {}
 
   async search(request: ApiRequest, input: MatchingSearchInput) {
     const startTotal = performance.now();
     const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
-    return this.store.db.$transaction(async tx => {
-      const { organizationId } = await marketActor(tx, request, 'carrier');
-      const now = new Date();
-      const nowIso = now.toISOString();
-      const day = nowIso.slice(0, 10);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const day = nowIso.slice(0, 10);
 
-      const tQueryStart = performance.now();
-      const batch = await this.finder.loadSearchBatch(tx, {
-        organizationId,
+    const tQueryStart = performance.now();
+    const { organizationId, batch } = await this.store.db.$transaction(async tx => {
+      const actor = await marketActor(tx, request, 'carrier');
+      const loadedBatch: LoadedMatchingBatch = await this.finder.loadSearchBatch(tx, {
+        organizationId: actor.organizationId,
         now,
         day,
         originCountry: input.originCountry,
@@ -91,107 +97,94 @@ export class MatchingService {
         pickupTo: input.pickupTo,
         canViewFinance,
       });
-      const candidateQueryMs = Number((performance.now() - tQueryStart).toFixed(2));
+      return { organizationId: actor.organizationId, batch: loadedBatch };
+    }, { isolationLevel: 'RepeatableRead' });
+    const candidateQueryMs = Number((performance.now() - tQueryStart).toFixed(2));
 
-      const motorVehicles = batch.vehicles.filter(v => v.type !== 'TRAILER');
-      const trailers = batch.vehicles.filter(v => v.type === 'TRAILER');
-      const selectedVehicle = input.vehicleId
-        ? batch.vehicles.find(v => v.id === input.vehicleId) ?? null
-        : motorVehicles[0] ?? null;
+    const motorVehicles = batch.vehicles.filter(v => v.type !== 'TRAILER');
+    const trailers = batch.vehicles.filter(v => v.type === 'TRAILER');
+    const selectedVehicle = input.vehicleId
+      ? batch.vehicles.find(v => v.id === input.vehicleId) ?? null
+      : motorVehicles[0] ?? null;
 
-      if (input.vehicleId && !selectedVehicle) throw new NotFoundException();
-      if (input.trailerId && !batch.vehicles.some(v => v.id === input.trailerId && v.type === 'TRAILER')) {
-        throw new NotFoundException();
-      }
-      if (input.driverId && !batch.drivers.some(d => d.id === input.driverId)) {
-        throw new NotFoundException();
-      }
+    if (input.vehicleId && !selectedVehicle) throw new NotFoundException();
+    if (input.trailerId && !batch.vehicles.some(v => v.id === input.trailerId && v.type === 'TRAILER')) {
+      throw new NotFoundException();
+    }
+    if (input.driverId && !batch.drivers.some(d => d.id === input.driverId)) {
+      throw new NotFoundException();
+    }
 
-      const selectedTrailer = input.trailerId !== undefined
-        ? (input.trailerId ? trailers.find(t => t.id === input.trailerId) ?? null : null)
-        : selectedVehicle?.type === 'TRACTOR'
-          ? trailers.find(t => t.status === 'AVAILABLE') ?? trailers[0] ?? null
-          : null;
+    const selectedTrailer = input.trailerId !== undefined
+      ? (input.trailerId ? trailers.find(t => t.id === input.trailerId) ?? null : null)
+      : selectedVehicle?.type === 'TRACTOR'
+        ? trailers.find(t => t.status === 'AVAILABLE') ?? trailers[0] ?? null
+        : null;
 
-      const selectedDriver = input.driverId
-        ? batch.drivers.find(d => d.id === input.driverId) ?? null
-        : batch.drivers.find(d => d.status === 'AVAILABLE') ?? null;
+    const selectedDriver = input.driverId
+      ? batch.drivers.find(d => d.id === input.driverId) ?? null
+      : batch.drivers.find(d => d.status === 'AVAILABLE') ?? null;
 
-      if (!selectedVehicle) {
-        return {
-          policyVersion: MATCHING_POLICY_VERSION,
-          evaluatedAt: nowIso,
-          sortBy: input.sortBy,
-          currency: input.currency,
-          totalCandidatesEvaluated: 0,
-          scanScope: {
-            totalMatchingListings: batch.totalMatchingListings,
-            scannedListings: batch.scannedListings,
-            economicallyEvaluatedListings: 0,
-            partialScan: batch.partialScan,
-            budgetExhausted: batch.budgetExhausted,
-          },
-          counts: { eligible: 0, conditional: 0, ineligible: 0 },
-          items: [],
-          page: input.page,
-          limit: input.limit,
-          total: 0,
-          timingsMs: {
-            candidateQueryMs,
-            eligibilityMs: 0,
-            cpieMs: 0,
-            alternativesMs: 0,
-            rankingMs: 0,
-            totalMs: Number((performance.now() - startTotal).toFixed(2)),
-          },
-        };
-      }
+    if (!selectedVehicle) {
+      return {
+        policyVersion: MATCHING_POLICY_VERSION,
+        evaluatedAt: nowIso,
+        sortBy: input.sortBy,
+        currency: input.currency,
+        totalCandidatesEvaluated: 0,
+        scanScope: {
+          totalMatchingListings: batch.totalMatchingListings,
+          scannedListings: batch.scannedListings,
+          economicallyEvaluatedListings: 0,
+          partialScan: batch.partialScan,
+          budgetExhausted: batch.budgetExhausted,
+          eligibleCandidates: 0,
+          routedCandidates: 0,
+          routeCacheHits: 0,
+          routeCacheMisses: 0,
+          providerCalls: 0,
+          routeBudget: 0,
+          remainingQuota: 0,
+          routeBudgetExhausted: false,
+          providerErrorCount: 0,
+        },
+        counts: { eligible: 0, conditional: 0, ineligible: 0 },
+        items: [],
+        page: input.page,
+        limit: input.limit,
+        total: 0,
+        timingsMs: {
+          candidateQueryMs,
+          eligibilityMs: 0,
+          cpieMs: 0,
+          alternativesMs: 0,
+          rankingMs: 0,
+          totalMs: Number((performance.now() - startTotal).toFixed(2)),
+        },
+      };
+    }
 
-      const candidates: MatchingCandidate[] = [];
-      let eligibilityMs = 0;
-      let cpieMs = 0;
-      let alternativesMs = 0;
+    // Multi-stage truck routing (strictly OUTSIDE DB transaction, budget-capped, operational pre-filter first)
+    const routeByListing = new Map<string, RouteCalculateResponse>();
+    let eligibleCandidatesCount = 0;
+    let routedCandidates = 0;
+    let routeCacheHits = 0;
+    let routeCacheMisses = 0;
+    let providerCalls = 0;
+    let providerErrorCount = 0;
+    const configuredSearchBudget = this.config?.routing.searchRouteBudget ?? 15;
+    const requestedRouteBudget = input.useTruckRouting ? Math.min(input.routeBudget ?? configuredSearchBudget, configuredSearchBudget) : 0;
+    let remainingQuota = requestedRouteBudget;
+    let routeBudgetExhausted = false;
 
-      // Single shared manual distance MUST NOT be broadcast across different routes as real comparable economics
-      const sharedSynthetic = input.syntheticScenarioDistance
-        ?? (input.manualLoadedKm !== undefined || input.manualEmptyKm !== undefined
-          ? {
-              loadedKm: input.manualLoadedKm ?? '0',
-              emptyKm: input.manualEmptyKm ?? '0',
-              label: 'SHARED_LEGACY_SCENARIO',
-            }
-          : undefined);
+    if (input.useTruckRouting && this.routing) {
+      const status = await this.routing.getProviders(request);
+      remainingQuota = status.tenantQuota.remainingToday;
+      const startCity = input.manualLocation?.city ?? selectedVehicle.lastKnownCity ?? batch.lastTripByVehicle.get(selectedVehicle.id)?.city;
+      const startCountry = input.manualLocation?.country ?? selectedVehicle.lastKnownCountry ?? batch.lastTripByVehicle.get(selectedVehicle.id)?.country;
 
       for (const listing of batch.listings) {
-        const scopedDist = resolveCandidateDistance(input.candidateDistances, {
-          listing,
-          vehicle: selectedVehicle,
-          trailer: selectedTrailer,
-        });
-        const useSynthetic = !scopedDist && sharedSynthetic !== undefined;
-        const effectiveLoadedKm = scopedDist?.loadedKm ?? sharedSynthetic?.loadedKm;
-        const effectiveEmptyKm = scopedDist?.emptyKm ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
-        const distanceSource = scopedDist?.source;
-
-        const tEvalStart = performance.now();
-        const finance = this.finder.buildFinanceContext(batch, {
-          listing,
-          vehicle: selectedVehicle,
-          trailer: selectedTrailer,
-          driver: selectedDriver,
-          currency: input.currency,
-          day,
-          canViewFinance,
-          loadedKm: effectiveLoadedKm,
-          emptyKm: effectiveEmptyKm,
-          fuelPrice: input.fuelPrice,
-          fuelPriceCurrency: input.fuelPriceCurrency,
-          exchange: input.exchange,
-          variableOnly: input.variableOnly,
-          syntheticDistanceUsed: useSynthetic,
-        });
-        const tCpieStart = performance.now();
-        const candidate = evaluateCandidatePair({
+        const preElig = evaluateEligibility({
           listing,
           vehicle: selectedVehicle,
           trailer: selectedTrailer,
@@ -202,81 +195,254 @@ export class MatchingService {
             organizationId,
             organizationTimeZone: batch.organizationTimeZone,
             manualLocation: input.manualLocation,
-            manualEmptyKm: effectiveEmptyKm,
-            manualLoadedKm: effectiveLoadedKm,
-            distanceSource,
-            syntheticDistanceUsed: useSynthetic,
             lastTripDestination: batch.lastTripByVehicle.get(selectedVehicle.id) ?? null,
-            finance,
           },
-          alternatives: [],
         });
-        const afterEval = performance.now();
-        cpieMs += afterEval - tCpieStart;
-        eligibilityMs += tCpieStart - tEvalStart;
+        if (preElig.status === 'INELIGIBLE') continue;
+        eligibleCandidatesCount += 1;
 
-        if (input.includeAlternatives && candidate.eligibility.status !== 'ELIGIBLE') {
-          const tAltStart = performance.now();
-          candidate.alternatives = findAlternativeAssets({
-            listing,
-            vehicles: batch.vehicles,
-            drivers: batch.drivers,
-            openTrips: batch.openTrips,
-            options: {
-              nowIso,
-              organizationId,
-              organizationTimeZone: batch.organizationTimeZone,
-              manualLocation: input.manualLocation,
-            },
-            excludeVehicleId: selectedVehicle.id,
-            limit: 3,
-          });
-          alternativesMs += performance.now() - tAltStart;
+        const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+          listing,
+          vehicle: selectedVehicle,
+          trailer: selectedTrailer,
+        });
+        if (scopedDist) continue;
+
+        if (providerCalls >= requestedRouteBudget || remainingQuota <= 0) {
+          routeBudgetExhausted = true;
+          continue;
         }
-        candidates.push(candidate);
+
+        try {
+          const rRes = await this.routing.calculate(request, {
+            vehicleId: selectedVehicle.id,
+            trailerId: selectedTrailer?.id ?? null,
+            driverId: selectedDriver?.id,
+            listingId: listing.id,
+            vehicleStartLocation: startCity && startCountry
+              ? { kind: 'VEHICLE_LAST_KNOWN', city: startCity, country: startCountry }
+              : undefined,
+            pickupLocation: { kind: 'CITY_COUNTRY', city: listing.terms.originCity, country: listing.terms.originCountry },
+            deliveryLocation: { kind: 'CITY_COUNTRY', city: listing.terms.destinationCity, country: listing.terms.destinationCountry },
+            waypoints: [],
+            departureAt: listing.terms.pickup.start,
+            payloadKg: listing.terms.weightKg,
+            adrClass: listing.terms.adr ? 'OTHER' : undefined,
+            revenue: listing.terms.price ?? undefined,
+            revenueCurrency: listing.terms.currency,
+            currency: input.currency,
+            objectives: ['FASTEST', 'SHORTEST', 'LOWEST_ECONOMIC_COST'],
+            avoidTolls: false,
+            avoidFerry: false,
+            avoidCountries: [],
+            existingVignettes: [],
+            allowFallbackProvider: true,
+            fuelPrice: input.fuelPrice,
+            fuelPriceCurrency: input.fuelPriceCurrency,
+            exchange: input.exchange,
+            variableOnly: input.variableOnly,
+            persistSnapshot: false,
+          });
+          if (rRes.quotaRemaining !== null) remainingQuota = rRes.quotaRemaining;
+          if (rRes.cacheHit) {
+            routeCacheHits += 1;
+          } else if (rRes.providerUsed) {
+            routeCacheMisses += 1;
+            providerCalls += 1;
+          }
+          if (rRes.alternatives.length > 0) {
+            routedCandidates += 1;
+            routeByListing.set(listing.id, rRes);
+          } else if (rRes.errorCode) {
+            providerErrorCount += 1;
+          }
+        } catch {
+          providerErrorCount += 1;
+        }
+      }
+    }
+
+    const candidates: MatchingCandidate[] = [];
+    let eligibilityMs = 0;
+    let cpieMs = 0;
+    let alternativesMs = 0;
+
+    // Single shared manual distance MUST NOT be broadcast across different routes as real comparable economics
+    const sharedSynthetic = input.syntheticScenarioDistance
+      ?? (input.manualLoadedKm !== undefined || input.manualEmptyKm !== undefined
+        ? {
+            loadedKm: input.manualLoadedKm ?? '0',
+            emptyKm: input.manualEmptyKm ?? '0',
+            label: 'SHARED_LEGACY_SCENARIO',
+          }
+        : undefined);
+
+    for (const listing of batch.listings) {
+      const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+        listing,
+        vehicle: selectedVehicle,
+        trailer: selectedTrailer,
+      });
+      const routed = routeByListing.get(listing.id);
+      const selectedRouteAlt = routed
+        ? (routed.alternatives.find(a => a.alternativeId === routed.selectedAlternativeId) ?? routed.alternatives[0])
+        : undefined;
+
+      const useSynthetic = !scopedDist && !selectedRouteAlt && sharedSynthetic !== undefined;
+      const effectiveLoadedKm =
+        scopedDist?.loadedKm
+        ?? (selectedRouteAlt ? selectedRouteAlt.loadedDistanceKm.toFixed(2) : undefined)
+        ?? sharedSynthetic?.loadedKm;
+      const effectiveEmptyKm =
+        scopedDist?.emptyKm
+        ?? (selectedRouteAlt ? selectedRouteAlt.emptyDistanceKm.toFixed(2) : undefined)
+        ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
+      const effectiveDriveHours = selectedRouteAlt ? (selectedRouteAlt.totalDrivingMinutes / 60).toFixed(2) : undefined;
+      const distanceSource =
+        scopedDist?.source
+        ?? (selectedRouteAlt ? 'PROVIDER_TRUCK_ROUTE' : undefined);
+
+      let tollCostInputs: CostInput[] | undefined;
+      if (selectedRouteAlt) {
+        const ts = selectedRouteAlt.tollSummary;
+        if (ts.coverageStatus === 'VERIFIED_PRICED' || ts.coverageStatus === 'VERIFIED_FREE_ROAD') {
+          tollCostInputs = [{
+            category: 'TOLL',
+            status: 'ESTIMATED',
+            quantity: '1',
+            unit: 'trip',
+            unitPrice: ts.completeTotalAmount ?? '0.00',
+            currency: ts.currency,
+            source: { label: `ROUTING_${routed?.providerUsed ?? 'PROVIDER'}`, evidence: routed?.dataSourceKind === 'FIXTURE_SYNTHETIC' ? 'C' : 'A' },
+          }];
+        } else {
+          tollCostInputs = [{
+            category: 'TOLL',
+            status: 'MISSING',
+            reason: 'TOLL_DATA_UNAVAILABLE',
+          }];
+        }
       }
 
-      const tRankStart = performance.now();
-      const ranked = rankCandidates({
-        candidates,
-        sortBy: input.sortBy,
-        includeConditional: input.includeConditional,
-        includeIneligible: input.includeIneligible,
-      });
-      const rankingMs = Number((performance.now() - tRankStart).toFixed(2));
-
-      const economicallyEvaluatedListings = candidates.filter(c => c.economic.comparable).length;
-      const start = (input.page - 1) * input.limit;
-      const paged = ranked.items.slice(start, start + input.limit);
-
-      return {
-        policyVersion: MATCHING_POLICY_VERSION,
-        evaluatedAt: nowIso,
-        sortBy: input.sortBy,
+      const tEvalStart = performance.now();
+      const finance = this.finder.buildFinanceContext(batch, {
+        listing,
+        vehicle: selectedVehicle,
+        trailer: selectedTrailer,
+        driver: selectedDriver,
         currency: input.currency,
-        totalCandidatesEvaluated: candidates.length,
-        scanScope: {
-          totalMatchingListings: batch.totalMatchingListings,
-          scannedListings: batch.scannedListings,
-          economicallyEvaluatedListings,
-          partialScan: batch.partialScan,
-          budgetExhausted: batch.budgetExhausted,
+        day,
+        canViewFinance,
+        loadedKm: effectiveLoadedKm,
+        emptyKm: effectiveEmptyKm,
+        driveHours: effectiveDriveHours,
+        fuelPrice: input.fuelPrice,
+        fuelPriceCurrency: input.fuelPriceCurrency,
+        exchange: input.exchange,
+        variableOnly: input.variableOnly,
+        syntheticDistanceUsed: useSynthetic,
+        tollCostInputs,
+      });
+      const tCpieStart = performance.now();
+      const candidate = evaluateCandidatePair({
+        listing,
+        vehicle: selectedVehicle,
+        trailer: selectedTrailer,
+        driver: selectedDriver,
+        openTrips: batch.openTrips,
+        options: {
+          nowIso,
+          organizationId,
+          organizationTimeZone: batch.organizationTimeZone,
+          manualLocation: input.manualLocation,
+          manualEmptyKm: effectiveEmptyKm,
+          manualLoadedKm: effectiveLoadedKm,
+          distanceSource,
+          driveHours: effectiveDriveHours,
+          syntheticDistanceUsed: useSynthetic,
+          lastTripDestination: batch.lastTripByVehicle.get(selectedVehicle.id) ?? null,
+          finance,
         },
-        counts: ranked.counts,
-        items: paged,
-        page: input.page,
-        limit: input.limit,
-        total: ranked.items.length,
-        timingsMs: {
-          candidateQueryMs,
-          eligibilityMs: Number(eligibilityMs.toFixed(2)),
-          cpieMs: Number(cpieMs.toFixed(2)),
-          alternativesMs: Number(alternativesMs.toFixed(2)),
-          rankingMs,
-          totalMs: Number((performance.now() - startTotal).toFixed(2)),
-        },
-      };
-    }, { isolationLevel: 'RepeatableRead' });
+        alternatives: [],
+      });
+      const afterEval = performance.now();
+      cpieMs += afterEval - tCpieStart;
+      eligibilityMs += tCpieStart - tEvalStart;
+
+      if (input.includeAlternatives && candidate.eligibility.status !== 'ELIGIBLE') {
+        const tAltStart = performance.now();
+        candidate.alternatives = findAlternativeAssets({
+          listing,
+          vehicles: batch.vehicles,
+          drivers: batch.drivers,
+          openTrips: batch.openTrips,
+          options: {
+            nowIso,
+            organizationId,
+            organizationTimeZone: batch.organizationTimeZone,
+            manualLocation: input.manualLocation,
+          },
+          excludeVehicleId: selectedVehicle.id,
+          limit: 3,
+        });
+        alternativesMs += performance.now() - tAltStart;
+      }
+      candidates.push(candidate);
+    }
+
+    const tRankStart = performance.now();
+    const ranked = rankCandidates({
+      candidates,
+      sortBy: input.sortBy,
+      includeConditional: input.includeConditional,
+      includeIneligible: input.includeIneligible,
+    });
+    const rankingMs = Number((performance.now() - tRankStart).toFixed(2));
+
+    const economicallyEvaluatedListings = candidates.filter(c => c.economic.comparable).length;
+    const start = (input.page - 1) * input.limit;
+    const paged = ranked.items.slice(start, start + input.limit);
+
+    return {
+      policyVersion: MATCHING_POLICY_VERSION,
+      evaluatedAt: nowIso,
+      sortBy: input.sortBy,
+      currency: input.currency,
+      totalCandidatesEvaluated: candidates.length,
+      scanScope: {
+        totalMatchingListings: batch.totalMatchingListings,
+        scannedListings: batch.scannedListings,
+        economicallyEvaluatedListings,
+        partialScan: batch.partialScan,
+        budgetExhausted: batch.budgetExhausted,
+        ...(input.useTruckRouting
+          ? {
+              eligibleCandidates: eligibleCandidatesCount,
+              routedCandidates,
+              routeCacheHits,
+              routeCacheMisses,
+              providerCalls,
+              routeBudget: requestedRouteBudget,
+              remainingQuota,
+              routeBudgetExhausted,
+              providerErrorCount,
+            }
+          : {}),
+      },
+      counts: ranked.counts,
+      items: paged,
+      page: input.page,
+      limit: input.limit,
+      total: ranked.items.length,
+      timingsMs: {
+        candidateQueryMs,
+        eligibilityMs: Number(eligibilityMs.toFixed(2)),
+        cpieMs: Number(cpieMs.toFixed(2)),
+        alternativesMs: Number(alternativesMs.toFixed(2)),
+        rankingMs,
+        totalMs: Number((performance.now() - startTotal).toFixed(2)),
+      },
+    };
   }
 
   async evaluate(request: ApiRequest, input: MatchingEvaluateInput) {
@@ -691,7 +857,7 @@ class MatchingController {
 }
 
 @Module({
-  imports: [AuthorizationModule, OperationsStoreModule],
+  imports: [ConfigModule, AuthorizationModule, OperationsStoreModule, RoutingModule],
   controllers: [MatchingController],
   providers: [CandidateFinder, MatchingService],
   exports: [MatchingService, CandidateFinder],

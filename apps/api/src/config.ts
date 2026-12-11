@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { z } from 'zod';
 
+const providerEnum = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.url().refine(value => ['postgres:', 'postgresql:'].includes(new URL(value).protocol)),
@@ -13,6 +15,17 @@ const schema = z.object({
     })).nonempty()),
   SWAGGER_ENABLED: z.enum(['true', 'false']).default('false'),
   LOCAL_MAILBOX: z.string().trim().min(1).optional(),
+  ROUTING_PRIMARY_PROVIDER: providerEnum.optional(),
+  ROUTING_FALLBACK_PROVIDER: providerEnum.optional(),
+  ROUTING_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
+  HERE_API_KEY: z.string().trim().min(1).optional(),
+  PTV_API_KEY: z.string().trim().min(1).optional(),
+  CUSTOM_ROUTING_BASE_URL: z.url().optional(),
+  CUSTOM_ROUTING_API_KEY: z.string().trim().min(1).optional(),
+  ROUTING_TIMEOUT_MS: z.string().regex(/^\d{3,6}$/).transform(Number).pipe(z.number().int().min(500).max(60000)).default(8000),
+  ROUTING_MAX_RETRIES: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(0).max(5)).default(2),
+  ROUTING_TENANT_DAILY_BUDGET: z.string().regex(/^\d{1,6}$/).transform(Number).pipe(z.number().int().min(1).max(100000)).default(500),
+  ROUTING_SEARCH_ROUTE_BUDGET: z.string().regex(/^\d{1,4}$/).transform(Number).pipe(z.number().int().min(1).max(200)).default(15),
 });
 
 export function readConfig(env: NodeJS.ProcessEnv) {
@@ -27,6 +40,9 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   if (config.NODE_ENV === 'production' && config.LOCAL_MAILBOX) {
     throw new Error('Üretimde LOCAL_MAILBOX kullanılamaz');
   }
+  const allowFixture =
+    config.NODE_ENV !== 'production' && config.ROUTING_ALLOW_FIXTURE === 'true';
+
   return {
     databaseUrl: config.DATABASE_URL,
     host: config.API_HOST,
@@ -36,6 +52,19 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     localMailbox: config.LOCAL_MAILBOX,
     swagger: config.NODE_ENV !== 'production' && config.SWAGGER_ENABLED === 'true'
       && ['127.0.0.1', 'localhost', '::1'].includes(config.API_HOST),
+    routing: {
+      primaryProvider: config.ROUTING_PRIMARY_PROVIDER ?? (allowFixture ? 'FIXTURE' : null),
+      fallbackProvider: config.ROUTING_FALLBACK_PROVIDER ?? null,
+      allowFixture,
+      hereApiKey: config.HERE_API_KEY,
+      ptvApiKey: config.PTV_API_KEY,
+      customBaseUrl: config.CUSTOM_ROUTING_BASE_URL,
+      customApiKey: config.CUSTOM_ROUTING_API_KEY,
+      timeoutMs: config.ROUTING_TIMEOUT_MS,
+      maxRetries: config.ROUTING_MAX_RETRIES,
+      tenantDailyBudget: config.ROUTING_TENANT_DAILY_BUDGET,
+      searchRouteBudget: config.ROUTING_SEARCH_ROUTE_BUDGET,
+    },
   };
 }
 

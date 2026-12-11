@@ -56,6 +56,8 @@ enum AuditAction {
   FINANCE_RECONCILED
   MARKETPLACE_CHANGED
   MATCHING_EVALUATED
+  ROUTE_CALCULATED
+  ROUTE_TOLL_OVERRIDDEN
 }
 
 enum Locale {
@@ -133,6 +135,12 @@ model Organization {
   invitations  OrganizationInvitation[]
   matchingRequests  MatchingRequest[]
   matchingSnapshots MatchingSnapshot[]
+  locationReferences LocationReference[]
+  routeRequests     RouteRequest[]
+  routeSnapshots    RouteSnapshot[]
+  routeCacheEntries RouteCacheEntry[]
+  routingProviderLogs RoutingProviderLog[]
+  routingProviderUsages RoutingProviderUsage[]
 }
 
 model UserActionToken {
@@ -219,6 +227,7 @@ model FreightListing {
   trips              Trip[]
   marketListing      MarketplaceListing?
   marketBooking      TransportBooking?
+  routeSnapshots     RouteSnapshot[]
 
   @@unique([organizationId, id])
   @@index([organizationId, status, createdAt, id])
@@ -289,6 +298,7 @@ model MarketplaceListing {
   saves           SavedMarketListing[]
   quotes          MarketEstimate[]
   matchingSnapshots MatchingSnapshot[]
+  routeSnapshots  RouteSnapshot[]
 
   @@unique([organizationId, freightId])
   @@index([organizationId, status, createdAt])
@@ -522,6 +532,8 @@ model Vehicle {
   financeProfiles FinanceProfile[]
   motorTrips     Trip[]         @relation("TripMotor")
   trailerTrips   Trip[]         @relation("TripTrailer")
+  routeSnapshots RouteSnapshot[] @relation("RouteSnapshotVehicle")
+  trailerRouteSnapshots RouteSnapshot[] @relation("RouteSnapshotTrailer")
 
   @@unique([organizationId, plateCountry, plateKey])
   @@unique([organizationId, id])
@@ -693,6 +705,7 @@ model Trip {
   estimates        FinancialEstimate[]
   financeEntries   FinanceEntry[]
   financeReconciliations FinanceReconciliation[]
+  routeSnapshots   RouteSnapshot[]
 
   @@unique([organizationId, id])
 
@@ -877,4 +890,270 @@ model MatchingSnapshot {
 
   @@index([organizationId, listingId, createdAt])
   @@index([organizationId, createdAt])
+}
+
+model LocationReference {
+  id                 String       @id @default(uuid()) @db.Uuid
+  organizationId     String       @db.Uuid
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  kind               String       @db.VarChar(32)
+  source             String       @db.VarChar(64)
+  precision          String       @db.VarChar(32)
+  geocodingProvider  String?      @db.VarChar(32)
+  verificationStatus String       @db.VarChar(24)
+  countryCode        String?      @db.Char(2)
+  city               String?      @db.VarChar(120)
+  postalCode         String?      @db.VarChar(24)
+  timeZone           String?      @db.VarChar(80)
+  confidence         Decimal?     @db.Decimal(5, 4)
+  originalAddress    String?      @db.VarChar(300)
+  normalizedAddress  String?      @db.VarChar(300)
+  lat                Float?
+  lng                Float?
+  gateLat            Float?
+  gateLng            Float?
+  doorToDoorVerified Boolean      @default(false)
+  metadata           Json?
+  recordedAt         DateTime     @db.Timestamptz(3)
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([organizationId, countryCode, city])
+  @@index([organizationId, createdAt])
+}
+
+model RouteProviderCapability {
+  id                  String   @id @default(uuid()) @db.Uuid
+  providerId          String   @unique @db.VarChar(32)
+  displayName         String   @db.VarChar(120)
+  isSyntheticTestOnly Boolean  @default(false)
+  capabilities        Json
+  countryTollMatrix   Json
+  updatedAt           DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model RouteRequest {
+  id              String          @id @default(uuid()) @db.Uuid
+  organizationId  String          @db.Uuid
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actorId         String          @db.Uuid
+  requestKind     String          @db.VarChar(32)
+  providerUsed    String?         @db.VarChar(32)
+  dataSourceKind  String          @db.VarChar(32)
+  cacheHit        Boolean         @default(false)
+  status          String          @db.VarChar(32)
+  criteria        Json
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  snapshots       RouteSnapshot[]
+
+  @@index([organizationId, createdAt])
+}
+
+model RouteSnapshot {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  requestId          String?                 @db.Uuid
+  request            RouteRequest?           @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  organizationId     String                  @db.Uuid
+  organization       Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicleId          String?                 @db.Uuid
+  vehicle            Vehicle?                @relation("RouteSnapshotVehicle", fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  trailerId          String?                 @db.Uuid
+  trailer            Vehicle?                @relation("RouteSnapshotTrailer", fields: [organizationId, trailerId], references: [organizationId, id], onDelete: Restrict)
+  driverId           String?                 @db.Uuid
+  listingId          String?                 @db.Uuid
+  listing            MarketplaceListing?     @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  listingVersion     Int?
+  freightId          String?                 @db.Uuid
+  freight            FreightListing?         @relation(fields: [organizationId, freightId], references: [organizationId, id], onDelete: Restrict)
+  tripId             String?                 @db.Uuid
+  trip               Trip?                   @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  providerId         String?                 @db.VarChar(32)
+  providerVersion    String?                 @db.VarChar(64)
+  dataSourceKind     String                  @db.VarChar(32)
+  routeStatus        String                  @db.VarChar(32)
+  vehicleProfileHash String                  @db.VarChar(64)
+  vehicleProfile     Json
+  cpieEngineVersion  String                  @db.VarChar(20)
+  currency           String                  @db.Char(3)
+  totalDistanceKm    Decimal?                @db.Decimal(12, 3)
+  tollAmount         Decimal?                @db.Decimal(20, 4)
+  selectedAlternativeId String?              @db.VarChar(120)
+  responseSnapshot   Json
+  createdAt          DateTime                @default(now()) @db.Timestamptz(3)
+  alternatives       RouteAlternative[]
+  economicEstimates  RouteEconomicEstimate[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, tripId, createdAt])
+  @@index([organizationId, listingId, createdAt])
+  @@index([organizationId, createdAt])
+}
+
+model RouteAlternative {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  snapshotId          String                  @db.Uuid
+  snapshot            RouteSnapshot           @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  alternativeKey      String                  @db.VarChar(120)
+  label               String                  @db.VarChar(160)
+  isRecommended       Boolean                 @default(false)
+  objectivesMatched   String[]
+  totalDistanceKm     Decimal                 @db.Decimal(12, 3)
+  emptyDistanceKm     Decimal                 @db.Decimal(12, 3)
+  loadedDistanceKm    Decimal                 @db.Decimal(12, 3)
+  totalDrivingMinutes Int
+  totalCalendarMinutes Int
+  geometryFingerprint String                  @db.VarChar(64)
+  countrySequence     String[]
+  routeConfidence     String                  @db.VarChar(40)
+  tollCoverageStatus  String                  @db.VarChar(32)
+  restrictionsChecked Boolean                 @default(false)
+  restrictions        Json
+  legs                RouteLeg[]
+  tollEvents          TollChargeEvent[]
+  economicEstimate    RouteEconomicEstimate?
+
+  @@unique([snapshotId, alternativeKey])
+  @@index([snapshotId])
+}
+
+model RouteLeg {
+  id                      String         @id @default(uuid()) @db.Uuid
+  alternativeId           String         @db.Uuid
+  alternative             RouteAlternative @relation(fields: [alternativeId], references: [id], onDelete: Cascade)
+  sequence                Int
+  legKind                 String         @db.VarChar(32)
+  payloadKg               Int
+  isLoaded                Boolean
+  distanceKm              Decimal        @db.Decimal(12, 3)
+  drivingMinutes          Int
+  calendarDurationMinutes Int
+  departureAt             DateTime       @db.Timestamptz(3)
+  arrivalAt               DateTime       @db.Timestamptz(3)
+  geometryFingerprint     String         @db.VarChar(64)
+  geometry                Json
+  countryBreakdown        Json
+  segments                RouteSegment[]
+
+  @@unique([alternativeId, sequence])
+}
+
+model RouteSegment {
+  id                    String   @id @default(uuid()) @db.Uuid
+  legId                 String   @db.Uuid
+  leg                   RouteLeg @relation(fields: [legId], references: [id], onDelete: Cascade)
+  sequence              Int
+  countryCode           String   @db.Char(2)
+  roadName              String?  @db.VarChar(160)
+  roadClass             String   @db.VarChar(24)
+  isTollRoad            Boolean?
+  distanceKm            Decimal  @db.Decimal(12, 3)
+  drivingMinutes        Int
+  estimatedArrivalAt    DateTime @db.Timestamptz(3)
+  trafficDelayIncluded  Boolean  @default(false)
+  elevationGainM        Int?
+  averageGradePct       Float?
+  weatherSampleAtIso    DateTime @db.Timestamptz(3)
+  borderWaitMinutes     Int?
+
+  @@unique([legId, sequence])
+}
+
+model TollChargeEvent {
+  id                  String           @id @default(uuid()) @db.Uuid
+  alternativeId       String           @db.Uuid
+  alternative         RouteAlternative @relation(fields: [alternativeId], references: [id], onDelete: Cascade)
+  chargeEventId       String           @db.VarChar(120)
+  chargeKey           String           @db.VarChar(120)
+  country             String           @db.Char(2)
+  operator            String           @db.VarChar(120)
+  chargeType          String           @db.VarChar(32)
+  segmentId           String?          @db.VarChar(120)
+  crossingAt          DateTime?        @db.Timestamptz(3)
+  vehicleClass        String           @db.VarChar(80)
+  amount              Decimal?         @db.Decimal(20, 4)
+  currency            String           @db.Char(3)
+  normalizedAmount    Decimal?         @db.Decimal(20, 4)
+  normalizedCurrency  String           @db.Char(3)
+  taxBasis            String           @db.VarChar(16)
+  tariffVersion       String           @db.VarChar(64)
+  source              String           @db.VarChar(120)
+  calculatedAt        DateTime         @db.Timestamptz(3)
+  coverageStatus      String           @db.VarChar(32)
+  vignetteOwnership   String           @db.VarChar(32)
+  manualOverride      Json?
+  originalAutoSnapshot Json?
+
+  @@unique([alternativeId, chargeEventId])
+  @@index([alternativeId, country])
+}
+
+model RouteEconomicEstimate {
+  id               String           @id @default(uuid()) @db.Uuid
+  snapshotId       String           @db.Uuid
+  snapshot         RouteSnapshot    @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  alternativeId    String           @unique @db.Uuid
+  alternative      RouteAlternative @relation(fields: [alternativeId], references: [id], onDelete: Cascade)
+  comparable       Boolean
+  economicScope    String           @db.VarChar(16)
+  currency         String           @db.Char(3)
+  revenue          Decimal?         @db.Decimal(20, 4)
+  fuelLitres       Decimal?         @db.Decimal(14, 4)
+  fuelCost         Decimal?         @db.Decimal(20, 4)
+  tollCost         Decimal?         @db.Decimal(20, 4)
+  knownCost        Decimal?         @db.Decimal(20, 4)
+  totalCost        Decimal?         @db.Decimal(20, 4)
+  profit           Decimal?         @db.Decimal(20, 4)
+  evidence         String           @db.Char(1)
+  coverage         String           @db.VarChar(16)
+  cpieEngineVersion String          @db.VarChar(20)
+  lines            Json
+  countryAllocation Json
+  createdAt        DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([snapshotId])
+}
+
+model RouteCacheEntry {
+  cacheKey           String       @id @db.VarChar(120)
+  organizationId     String       @db.Uuid
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  providerId         String       @db.VarChar(32)
+  providerVersion    String       @db.VarChar(64)
+  vehicleProfileHash String       @db.VarChar(64)
+  payload            Json
+  expiresAt          DateTime     @db.Timestamptz(3)
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, expiresAt])
+  @@index([expiresAt])
+}
+
+model RoutingProviderLog {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  providerId     String       @db.VarChar(32)
+  operation      String       @db.VarChar(32)
+  status         String       @db.VarChar(32)
+  httpStatus     Int?
+  latencyMs      Int
+  fallbackUsed   Boolean      @default(false)
+  errorCode      String?      @db.VarChar(64)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@index([providerId, createdAt])
+}
+
+model RoutingProviderUsage {
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  dayUtc         String       @db.Char(10)
+  providerId     String       @db.VarChar(32)
+  requestCount   Int          @default(0)
+  cacheHits      Int          @default(0)
+  errors         Int          @default(0)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@id([organizationId, dayUtc, providerId])
 }
