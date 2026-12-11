@@ -415,7 +415,7 @@ function MatchingCandidateCard({
               {tr('Kanıt', 'Evidence', 'Evidenz')}: {item.dataConfidence.evidence}
             </span>
           </div>
-          <h3>{item.listing.terms.title}</h3>
+          <h2>{item.listing.terms.title}</h2>
           <p className="matching-lane">
             {item.listing.terms.originCity} ({item.listing.terms.originCountry}) → {item.listing.terms.destinationCity} ({item.listing.terms.destinationCountry})
             {' · '}
@@ -442,7 +442,7 @@ function MatchingCandidateCard({
 
       <div className="matching-dimensions">
         <div>
-          <h4>{tr('Ekonomik karar (CPIE)', 'Economic decision (CPIE)', 'Wirtschaftlichkeit (CPIE)')}</h4>
+          <h3>{tr('Ekonomik karar (CPIE)', 'Economic decision (CPIE)', 'Wirtschaftlichkeit (CPIE)')}</h3>
           <dl className="finance-compact">
             <div>
               <dt>{tr('İlan navlunu', 'Listing price', 'Inseratspreis')}</dt>
@@ -468,7 +468,7 @@ function MatchingCandidateCard({
         </div>
 
         <div>
-          <h4>{tr('Konum ve boş kilometre', 'Location and empty km', 'Standort und Leerkilometer')}</h4>
+          <h3>{tr('Konum ve boş kilometre', 'Location and empty km', 'Standort und Leerkilometer')}</h3>
           <dl className="finance-compact">
             <div>
               <dt>{tr('Araç konumu', 'Vehicle location', 'Fahrzeugstandort')}</dt>
@@ -775,7 +775,7 @@ function ReturnLoadCard({
                 : tr('Sapma hesaplanamadı', 'Detour unknown', 'Umweg unbekannt')}
             </span>
           </div>
-          <h3>{item.listing.terms.title}</h3>
+          <h2>{item.listing.terms.title}</h2>
           <p className="matching-lane">
             {item.listing.terms.originCity} ({item.listing.terms.originCountry}) → {item.listing.terms.destinationCity} ({item.listing.terms.destinationCountry})
           </p>
@@ -793,7 +793,7 @@ function ReturnLoadCard({
 
       <div className="matching-dimensions">
         <div>
-          <h4>{tr('Dönüş yükü olmadan vs ile', 'Without vs With return load', 'Ohne vs. Mit Rückladung')}</h4>
+          <h3>{tr('Dönüş yükü olmadan vs ile', 'Without vs With return load', 'Ohne vs. Mit Rückladung')}</h3>
           <dl className="finance-compact">
             <div>
               <dt>{tr('Dönüşsüz gelir / maliyet', 'Without return rev / cost', 'Ohne Rückladung Erlös / Kosten')}</dt>
@@ -810,7 +810,7 @@ function ReturnLoadCard({
           </dl>
         </div>
         <div>
-          <h4>{tr('Ek kaynak ve gider değişimi', 'Incremental cost & distance delta', 'Zusätzliche Kosten & Distanz')}</h4>
+          <h3>{tr('Ek kaynak ve gider değişimi', 'Incremental cost & distance delta', 'Zusätzliche Kosten & Distanz')}</h3>
           <dl className="finance-compact">
             <div>
               <dt>{tr('Ek gelir / ek maliyet', 'Incremental rev / cost', 'Zusatzerlös / Zusatzkosten')}</dt>

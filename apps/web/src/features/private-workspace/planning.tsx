@@ -246,7 +246,7 @@ function ResourceTimeline({
       </div>
 
       <section className="planning-gantt-group">
-        <h3>{label('motorVehiclesGroup')}</h3>
+        <h2>{label('motorVehiclesGroup')}</h2>
         {motorVehicles.map(v =>
           renderLane(
             `v-${v.id}`,
@@ -260,7 +260,7 @@ function ResourceTimeline({
       </section>
 
       <section className="planning-gantt-group">
-        <h3>{label('trailersGroup')}</h3>
+        <h2>{label('trailersGroup')}</h2>
         {trailers.map(tr =>
           renderLane(
             `tr-${tr.id}`,
@@ -274,7 +274,7 @@ function ResourceTimeline({
       </section>
 
       <section className="planning-gantt-group">
-        <h3>{label('driversGroup')}</h3>
+        <h2>{label('driversGroup')}</h2>
         {activeDrivers.map(d =>
           renderLane(
             `d-${d.id}`,

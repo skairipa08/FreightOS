@@ -137,6 +137,7 @@ function buildDemoFinanceContext(params: {
   const source = { label: 'P02 · Kurgusal Demo', evidence: 'C' as const };
   const totalKm = (Number(params.loadedKm ?? 0) || 0) + (Number(params.emptyKm ?? 0) || 0);
   const lines: CostInput[] = [
+    { category: 'ADBLUE', status: 'ESTIMATED', quantity: String(Math.max(1, Math.round(totalKm * 0.015))), unit: 'L', unitPrice: '0.60', currency: 'EUR', source },
     { category: 'TOLL', status: 'ESTIMATED', quantity: String(Math.max(1, totalKm)), unit: 'km', unitPrice: '0.16', currency: 'EUR', source },
     { category: 'DRIVER', status: 'ESTIMATED', quantity: '3', unit: 'day', unitPrice: '155', currency: 'EUR', source },
     { category: 'MAINT', status: 'ESTIMATED', quantity: String(Math.max(1, totalKm)), unit: 'km', unitPrice: '0.09', currency: 'EUR', source },

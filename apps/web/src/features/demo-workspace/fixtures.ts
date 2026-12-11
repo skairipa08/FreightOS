@@ -119,50 +119,48 @@ export function initialDemo(anchor = new Date().toISOString()): DemoState {
         paymentDays: 30, deadline: date(pickup - 1, 12), conditions: null,
         originAddress: null, destinationAddress: null, contact: null, privateNote: null } };
   });
-  // Additional Sprint 08 fictional matching & return-corridor listings
-  listings.push(
-    {
-      id: demoId(336), owner: shipper, version: 1, status: 'PUBLISHED', publishedAt: date(-1, 6), savedBy: [],
-      terms: {
-        title: 'Return industrial pallets · München–İstanbul',
-        originCity: 'München', originCountry: 'DE', destinationCity: 'İstanbul', destinationCountry: 'TR',
-        pickup: { start: date(2, 12), end: date(2, 16) }, delivery: { start: date(5, 10), end: date(5, 16) },
-        category: 'Return components', description: 'Return corridor demo load (fictional)',
-        weightKg: 16500, volumeM3: 72, pallets: 26, vehicleType: 'TRACTOR', trailerKind: 'CURTAINSIDER',
-        mode: 'FTL', temperatureC: null, adr: false, equipment: 'Curtainsider',
-        price: '2550.00', currency: 'EUR', taxBasis: 'NET', paymentDays: 30,
-        deadline: date(2, 6), conditions: null, originAddress: null, destinationAddress: null, contact: null, privateNote: null,
-      },
+  // Customize indices 31..33 for Sprint 08 matching & return-corridor scenarios while preserving total 34 published listings
+  listings[31] = {
+    id: demoId(331), owner: shipper, version: 1, status: 'PUBLISHED', publishedAt: date(-1, 6), savedBy: [],
+    terms: {
+      title: 'Return industrial pallets · München–İstanbul',
+      originCity: 'München', originCountry: 'DE', destinationCity: 'İstanbul', destinationCountry: 'TR',
+      pickup: { start: date(2, 12), end: date(2, 16) }, delivery: { start: date(5, 10), end: date(5, 16) },
+      category: 'Return components', description: 'Return corridor demo load (fictional)',
+      weightKg: 16500, volumeM3: 72, pallets: 26, vehicleType: 'TRACTOR', trailerKind: 'CURTAINSIDER',
+      mode: 'FTL', temperatureC: null, adr: false, equipment: 'Curtainsider',
+      price: '2550.00', currency: 'EUR', taxBasis: 'NET', paymentDays: 30,
+      deadline: date(2, 6), conditions: null, originAddress: null, destinationAddress: null, contact: null, privateNote: null,
     },
-    {
-      id: demoId(337), owner: shipper, version: 1, status: 'PUBLISHED', publishedAt: date(-1, 4), savedBy: [],
-      terms: {
-        title: 'Urgent express fasteners · İstanbul–Wien',
-        originCity: 'İstanbul', originCountry: 'TR', destinationCity: 'Wien', destinationCountry: 'AT',
-        pickup: { start: new Date(Date.parse(anchor) + 18 * 3_600_000).toISOString(), end: new Date(Date.parse(anchor) + 22 * 3_600_000).toISOString() },
-        delivery: { start: date(3, 8), end: date(3, 14) },
-        category: 'Priority machinery', description: 'Urgent deadline demo load (fictional)',
-        weightKg: 18500, volumeM3: 68, pallets: 24, vehicleType: 'TRACTOR', trailerKind: 'CURTAINSIDER',
-        mode: 'FTL', temperatureC: null, adr: false, equipment: null,
-        price: '2780.00', currency: 'EUR', taxBasis: 'NET', paymentDays: 21,
-        deadline: new Date(Date.parse(anchor) + 10 * 3_600_000).toISOString(),
-        conditions: null, originAddress: null, destinationAddress: null, contact: null, privateNote: null,
-      },
+  };
+  listings[32] = {
+    id: demoId(332), owner: shipper, version: 1, status: 'PUBLISHED', publishedAt: date(-1, 4), savedBy: [],
+    terms: {
+      title: 'Urgent express fasteners · İstanbul–Wien',
+      originCity: 'İstanbul', originCountry: 'TR', destinationCity: 'Wien', destinationCountry: 'AT',
+      pickup: { start: new Date(Date.parse(anchor) + 18 * 3_600_000).toISOString(), end: new Date(Date.parse(anchor) + 22 * 3_600_000).toISOString() },
+      delivery: { start: date(3, 8), end: date(3, 14) },
+      category: 'Priority machinery', description: 'Urgent deadline demo load (fictional)',
+      weightKg: 18500, volumeM3: 68, pallets: 24, vehicleType: 'TRACTOR', trailerKind: 'CURTAINSIDER',
+      mode: 'FTL', temperatureC: null, adr: false, equipment: null,
+      price: '2780.00', currency: 'EUR', taxBasis: 'NET', paymentDays: 21,
+      deadline: new Date(Date.parse(anchor) + 10 * 3_600_000).toISOString(),
+      conditions: null, originAddress: null, destinationAddress: null, contact: null, privateNote: null,
     },
-    {
-      id: demoId(338), owner: shipper, version: 1, status: 'PUBLISHED', publishedAt: date(-1, 2), savedBy: [],
-      terms: {
-        title: 'Temperature + ADR chemicals · Milano–İstanbul',
-        originCity: 'Milano', originCountry: 'IT', destinationCity: 'İstanbul', destinationCountry: 'TR',
-        pickup: { start: date(4, 7), end: date(4, 11) }, delivery: { start: date(7, 9), end: date(7, 15) },
-        category: 'Chemical cold-chain', description: 'Requires ADR verification & reefer (fictional)',
-        weightKg: 14000, volumeM3: 55, pallets: 20, vehicleType: 'TRACTOR', trailerKind: 'REEFER',
-        mode: 'FTL', temperatureC: 4, adr: true, equipment: 'Reefer',
-        price: '3350.00', currency: 'EUR', taxBasis: 'NET', paymentDays: 30,
-        deadline: date(3, 18), conditions: null, originAddress: null, destinationAddress: null, contact: null, privateNote: null,
-      },
+  };
+  listings[33] = {
+    id: demoId(333), owner: shipper, version: 1, status: 'PUBLISHED', publishedAt: date(-1, 2), savedBy: [],
+    terms: {
+      title: 'Temperature + ADR chemicals · Milano–İstanbul',
+      originCity: 'Milano', originCountry: 'IT', destinationCity: 'İstanbul', destinationCountry: 'TR',
+      pickup: { start: date(4, 7), end: date(4, 11) }, delivery: { start: date(7, 9), end: date(7, 15) },
+      category: 'Chemical cold-chain', description: 'Requires ADR verification & reefer (fictional)',
+      weightKg: 14000, volumeM3: 55, pallets: 20, vehicleType: 'TRACTOR', trailerKind: 'REEFER',
+      mode: 'FTL', temperatureC: 4, adr: true, equipment: 'Reefer',
+      price: '3350.00', currency: 'EUR', taxBasis: 'NET', paymentDays: 30,
+      deadline: date(3, 18), conditions: null, originAddress: null, destinationAddress: null, contact: null, privateNote: null,
     },
-  );
+  };
   const freight = [0, 1, 2, 3, 4, 5, 6].map(index => {
     const row = demoFreight(listings[index === 1 ? 35 : index], carrier.id, date(-6), demoId(400 + index));
     return { ...row, pickupDate: date(index - 2).slice(0, 10), distanceKm: index === 0 ? 1800 : null };

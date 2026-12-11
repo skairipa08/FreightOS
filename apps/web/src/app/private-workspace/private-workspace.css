@@ -469,7 +469,7 @@ ul.finance-notice { padding-inline-start: 32px; }
 .matching-card-conditional { border-inline-start-color: #d9822b; }
 .matching-card-ineligible { border-inline-start-color: var(--private-error); }
 .matching-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px; }
-.matching-card-head h3 { margin: 6px 0 4px; }
+.matching-card-head h2, .matching-card-head h3 { margin: 6px 0 4px; font-size: 1.1rem; }
 .matching-lane { margin: 0 0 4px; font-weight: 600; }
 .matching-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .matching-status-badge, .matching-urgent-badge, .matching-evidence-badge {
@@ -487,7 +487,7 @@ ul.finance-notice { padding-inline-start: 32px; }
 .matching-score-box strong { font: 700 1.35rem 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; }
 .matching-score-box span, .matching-score-box small { color: var(--private-muted); font-size: .8rem; }
 .matching-dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.matching-dimensions h4 { margin: 0 0 6px; font-size: .95rem; }
+.matching-dimensions h3, .matching-dimensions h4 { margin: 0 0 6px; font-size: .95rem; }
 .matching-reasons ul, .matching-pass-details ul, .matching-alternatives ul { margin: 6px 0 0; padding-inline-start: 20px; display: grid; gap: 4px; }
 .matching-reasons li[data-severity="HARD_FAIL"] { color: var(--private-error); }
 .matching-reasons li[data-severity="MISSING_DATA"] { color: #d9822b; }
@@ -504,7 +504,7 @@ ul.finance-notice { padding-inline-start: 32px; }
 .planning-gantt-header { border-bottom: 1px solid var(--private-border); padding-bottom: 8px; font-weight: 700; font-size: .875rem; }
 .planning-gantt-days { display: grid; text-align: center; }
 .planning-gantt-group { display: grid; gap: 8px; }
-.planning-gantt-group h3 { margin: 6px 0 0; font-size: .95rem; color: var(--private-muted); }
+.planning-gantt-group h2, .planning-gantt-group h3 { margin: 6px 0 0; font-size: .95rem; color: var(--private-muted); }
 .planning-gantt-row { border-top: 1px solid var(--private-border); padding-top: 8px; }
 .planning-gantt-resource { display: grid; gap: 2px; min-width: 0; }
 .planning-gantt-resource span { color: var(--private-muted); font-size: .8rem; }
