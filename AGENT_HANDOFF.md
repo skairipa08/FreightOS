@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Yok (Sprint 08 tamamlandı) |
-| Model | Gemini 4 Neon (Medium) |
-| Aktif sprint | 08 · Smart Matching, Return Loads & Economic Decision Engine |
-| Aktif Git dalı | `sprint/08-smart-matching` |
-| Başlangıç commit'i | `6410f64` (`docs: expand backend and engineering skills for Sprint 08`) |
-| Son checkpoint commit'i | `sprint/08-smart-matching^{/^docs: record Sprint 08 CI results and closing handoff}` |
-| Görev başlangıç zamanı | 2026-12-11T12:55:00+03:00 |
-| Son güncelleme zamanı | 2026-12-11T13:30:00+03:00 |
-| Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `D:/FreightOS` (`apps/web/next-env.d.ts` korunmuştur; çalışma ağacı temizdir) |
-| Sonraki görev | PR #7 ve taslak PR #8 inceleme sırasını yürüt ve onay sonrası Sprint 09 (gerçek kamyon rotası, otomatik mesafe, harita, GPS ve toll) aşamasına geç. |
+| Aktif ajan | Antigravity (Ana ajan) |
+| Model | Gemini 4 Neon (High) |
+| Aktif sprint | 08.5 · Matching & Economic Engine Correctness Hardening |
+| Aktif Git dalı | `sprint/08.5-matching-hardening` |
+| Başlangıç commit'i | `42b8f48f6d4f5b68e769d355854223930da47e14` (`sprint/08-smart-matching`) |
+| Son checkpoint commit'i | `42b8f48` (Sprint 08.5 başlangıç) |
+| Görev başlangıç zamanı | 2026-12-11T14:00:00+03:00 |
+| Son güncelleme zamanı | 2026-12-11T14:00:00+03:00 |
+| Görev durumu | `IN_PROGRESS` |
+| Aktif çalışma alanı | `D:/FreightOS` (`apps/web/next-env.d.ts` korunmuştur) |
+| Sonraki görev | Sprint 08.5 doğruluk ve sağlamlaştırma görevlerini (P0/P1/P2 + bağlayıcı rota/mesafe kararı) tamamla ve taslak PR aç. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

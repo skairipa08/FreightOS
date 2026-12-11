@@ -62,7 +62,7 @@ Eşleştirme motoru aday çiftleri veya üçlüleri (yük × motorlu araç × is
   - Geçilen ve kalınan zorunlu koşullar (`reasonCode`).
   - Her tercih kriterinin ham değeri, normalize edilmiş puanı ve ağırlıklı katkısı.
   - Kullanılan CPIE tahmin özeti, kaynak kanıt düzeyi (`A`/`B`/`C`/`U`) ve eksik maliyet kalemleri (`MISSING`).
-- Kullanıcıya sunulan açıklamada kesin olmayan veya temsili değerler (ör. düz çizgi/koridor mesafesi vs gerçek kamyon rotası) açıkça ayırt edilmelidir.
+- Kullanıcıya sunulan açıklamada gerçek karayolu/rota verisi yoksa mesafe kesinlikle `UNAVAILABLE` (bilinmiyor) olarak işaretlenmelidir. Kuş uçuşu, Haversine veya düz çizgi mesafeleri FreightOS'un operasyonel eşleştirme, dönüş yükü, boş kilometre, ekonomik sıralama, CPIE veya kullanıcıya sunulan rota mesafesi hesaplamalarında **kesinlikle kullanılmayacaktır**.
 
 ## 7. Eksik Veri Yönetimi
 
@@ -89,10 +89,16 @@ Eşleştirme motoru aday çiftleri veya üçlüleri (yük × motorlu araç × is
 - Eşleştirme motorunda aday elenirken yalnızca mevcut seferler değil, bakım/izin/arşiv pencereleri ve bir önceki seferden sonraki yükleme noktasına yaklaşma (`deadhead` / `emptyKm`) süresi de kontrol edilmelidir.
 - Öneri anındaki uygunluk ile rezervasyon/atama anındaki nihai yazma işlemi arasında zaman farkı olabileceğinden, nihai atama her zaman PostgreSQL `Serializable` işlemi ve kısmi benzersiz indekslerle korunmalıdır.
 
-## 11. Boş Kilometre Optimizasyonu
+## 11. Boş Kilometre Optimizasyonu ve Bağlayıcı Rota/Mesafe Kuralı
 
 - Boş kilometre (`emptyKm`), aracın/treylerin referans konumundan (mevcut konum veya önceki seferin teslimat noktası) yükleme noktasına olan mesafedir.
-- Sprint 09 kamyon rotası ve geçiş ücreti entegrasyonu gelene kadar kullanılan Haversine / koridor mesafeleri **temsili yaklaşım** olarak etiketlenmeli, kamyon navigasyonu olarak sunulmamalıdır.
+- **Bağlayıcı kural:** Kuş uçuşu, Haversine veya düz çizgi mesafeleri operasyonel eşleştirme, dönüş yükü, boş kilometre, ekonomik sıralama, CPIE veya kullanıcıya sunulan rota mesafesi hesaplamalarında kesinlikle kullanılmaz. Gerçek karayolu mesafesi mevcut değilse durum açıkça `UNAVAILABLE` (bilinmiyor) olarak işaretlenir; bilinmeyen boş mesafe veya aynı şehir bulunması otomatik olarak `0 km` sayılmaz.
+- **Sprint 09 zorunlu kamyon rotası mimarisi (PTV Logistics / HERE uyumlu, sağlayıcıdan bağımsız):**
+  - Gerçek harita ağı üzerinden tıra özel rota hesaplama ve otomatik karayolu mesafesi.
+  - Yüklü ve yüksüz (yaklaşma / boş dönüş) yol bölümlerinin ayrı hesaplanması.
+  - Sağlayıcıdan gelen alternatif güzergâhların haritada gösterilmesi; en hızlı, en kısa ve en düşük tahmini ekonomik maliyetli geçerli rotaların karşılaştırılması.
+  - Otomatik geçiş ücretleri (toll) ve araç özelliklerine (dingil, yükseklik, ağırlık, ADR/tünel) bağlı rota kısıtlamalarının doğrudan CPIE ve eşleştirme motoruna entegrasyonu.
+  - Kullanıcı manuel olarak kilometre girmek zorunda kalmamalıdır.
 - Optimizasyon yalnızca boş kilometreyi değil, **boş + yüklü toplam sefer kârlılığını** (CPIE) birlikte değerlendirmelidir; daha kısa boş kilometre daha düşük toplam kâr üretebilir.
 
 ## 12. CPIE Ekonomik Değerlendirmesi
