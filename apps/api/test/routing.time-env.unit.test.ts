@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { syntheticP02 } from '@freightos/cpie';
 import {
+  driverInitialStateInputSchema,
+  type CostInput,
+  type RouteCalculateRequest,
+} from '@freightos/contracts';
+import {
   COUNTRY_TOLL_COVERAGE_MATRIX,
   FixtureRoutingAdapter,
   FixtureTrafficProvider,
@@ -14,6 +19,7 @@ import {
   computeEffectiveCacheTtlSeconds,
   computeForwardBearingDeg,
   computeHeadwindAndCrosswind,
+  computeNextTariffAndBanBoundaryMs,
   countryToDefaultTimeZone,
   evaluateEnvironmentalFuelImpact,
   evaluateTimeDependentTolls,
@@ -21,7 +27,6 @@ import {
   resolveCountryTollRegime,
   simulateDriverHours,
 } from '@freightos/routing';
-import type { CostInput, RouteCalculateRequest } from '@freightos/contracts';
 import { readConfig } from '../src/config';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
@@ -594,5 +599,349 @@ test('Sprint 09.5 · Time-Aware, Environmental & Dynamic Cost Estimation Unit Te
     assert.equal(retLight.scenarioA.outboundLegCost, retHeavy.scenarioA.outboundLegCost);
     assert.equal(retLight.scenarioB.outboundLegCost, retHeavy.scenarioB.outboundLegCost);
     assert.notEqual(retLight.scenarioB.returnLoadedLegCost, retHeavy.scenarioB.returnLoadedLegCost);
+  });
+
+  await t.test('R2.1: Art. 8(4) reduced daily rest resets on weekly rest (not calendar week) & AETR vs EU 561 separation', () => {
+    // Starts Sunday evening with 3 reduced daily rests already used since last weekly rest.
+    // Crosses Sunday->Monday calendar week boundary during driving, yet reducedRestsUsed must NOT reset until a weekly rest!
+    const sundayIntoMonday = simulateDriverHours({
+      departureAtUtc: '2026-12-20T18:00:00Z',
+      driverState: {
+        regime: 'EU_561_2006',
+        multiManning: false,
+        historyKnown: true,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: 0,
+        weeklyDrivingUsedMinutes: 2000,
+        fortnightlyDrivingUsedMinutes: 3000,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 3,
+        hoursSinceLastWeeklyRest: 48,
+        lastWeeklyRestWasReduced: false,
+        allowSplitBreak15Plus30: false,
+      },
+      segments: [{ segmentId: 's-mon', countryCode: 'DE', drivingMinutes: 1400, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    const dailyRestsBeforeWeekly = sundayIntoMonday.summary.scheduledEvents.filter(
+      e => e.kind === 'DAILY_REST_11H' || e.kind === 'DAILY_REST_REDUCED_9H' || e.kind === 'WEEKLY_REST_45H' || e.kind === 'WEEKLY_REST_REDUCED_24H',
+    );
+    // First daily rest occurs after Sunday->Monday midnight yet before any weekly rest -> MUST be 11h (3 reduced already used)
+    assert.equal(dailyRestsBeforeWeekly[0]?.kind, 'DAILY_REST_11H');
+    // Verify weekly rest resets reduced daily rest counter when a weekly rest runs
+    const afterWeeklyReset = simulateDriverHours({
+      departureAtUtc: '2026-12-20T18:00:00Z',
+      driverState: {
+        regime: 'EU_561_2006',
+        multiManning: false,
+        historyKnown: true,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: 0,
+        weeklyDrivingUsedMinutes: 3300,
+        fortnightlyDrivingUsedMinutes: 3300,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 3,
+        hoursSinceLastWeeklyRest: 140,
+        lastWeeklyRestWasReduced: false,
+        allowSplitBreak15Plus30: false,
+      },
+      segments: [{ segmentId: 's-reset', countryCode: 'DE', drivingMinutes: 700, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    const wkIdx = afterWeeklyReset.summary.scheduledEvents.findIndex(
+      e => e.kind === 'WEEKLY_REST_45H' || e.kind === 'WEEKLY_REST_REDUCED_24H',
+    );
+    assert.ok(wkIdx >= 0);
+    const dailyAfterWeekly = afterWeeklyReset.summary.scheduledEvents
+      .slice(wkIdx + 1)
+      .find(e => e.kind === 'DAILY_REST_11H' || e.kind === 'DAILY_REST_REDUCED_9H');
+    assert.equal(dailyAfterWeekly?.kind, 'DAILY_REST_REDUCED_9H');
+
+    // EU 561 emits EU 2020/1054 cabin-ban warning on 45h weekly rest; AETR does NOT
+    const euWeekly = simulateDriverHours({
+      departureAtUtc: '2026-12-15T06:00:00Z',
+      driverState: {
+        regime: 'EU_561_2006',
+        multiManning: false,
+        historyKnown: true,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: 0,
+        weeklyDrivingUsedMinutes: 3360,
+        fortnightlyDrivingUsedMinutes: 3360,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 0,
+        hoursSinceLastWeeklyRest: 100,
+        lastWeeklyRestWasReduced: true,
+        weeklyRestCompensationOwedMinutes: 0,
+        allowSplitBreak15Plus30: false,
+      },
+      segments: [{ segmentId: 's-eu', countryCode: 'DE', drivingMinutes: 120, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    assert.ok(euWeekly.summary.warnings.includes('EU_2020_1054_REGULAR_45H_WEEKLY_REST_PROHIBITED_IN_CABIN'));
+    assert.ok(euWeekly.summary.scheduledEvents.some(e => e.kind === 'WEEKLY_REST_45H'));
+
+    const aetrWeekly = simulateDriverHours({
+      departureAtUtc: '2026-12-15T06:00:00Z',
+      driverState: {
+        regime: 'AETR',
+        multiManning: false,
+        historyKnown: true,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: 0,
+        weeklyDrivingUsedMinutes: 3360,
+        fortnightlyDrivingUsedMinutes: 3360,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 0,
+        hoursSinceLastWeeklyRest: 100,
+        lastWeeklyRestWasReduced: true,
+        weeklyRestCompensationOwedMinutes: 0,
+        allowSplitBreak15Plus30: false,
+      },
+      segments: [{ segmentId: 's-aetr', countryCode: 'TR', drivingMinutes: 120, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    assert.ok(!aetrWeekly.summary.warnings.includes('EU_2020_1054_REGULAR_45H_WEEKLY_REST_PROHIBITED_IN_CABIN'));
+    assert.ok(aetrWeekly.summary.scheduledEvents.some(e => e.kind === 'WEEKLY_REST_45H'));
+  });
+
+  await t.test('R2.2: Refuse COMPLIANT_VERIFIED on missing regime/multiManning/fortnightly/compensation & apply owed weekly compensation', () => {
+    const parsedPartial = driverInitialStateInputSchema.parse({ historyKnown: true });
+    const missingRes = simulateDriverHours({
+      departureAtUtc: '2026-12-15T08:00:00Z',
+      promisedDeliveryAtUtc: '2026-12-16T18:00:00Z',
+      driverState: parsedPartial,
+      segments: [{ segmentId: 's1', countryCode: 'DE', drivingMinutes: 180, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    assert.equal(missingRes.summary.complianceStatus, 'UNVERIFIED_MISSING_DRIVER_HISTORY');
+    assert.equal(missingRes.summary.deliveryWindow.status, 'UNVERIFIED_MISSING_HISTORY');
+    assert.ok(missingRes.summary.warnings.includes('DRIVER_REGIME_SELECTION_MISSING'));
+    assert.ok(missingRes.summary.warnings.includes('DRIVER_MULTI_MANNING_STATUS_UNKNOWN'));
+    assert.ok(missingRes.summary.warnings.includes('DRIVER_FORTNIGHTLY_DRIVING_HISTORY_UNKNOWN'));
+    assert.ok(missingRes.summary.warnings.includes('DRIVER_WEEKLY_REST_COMPENSATION_UNKNOWN'));
+
+    // Explicit false confirmation flags must also refuse COMPLIANT_VERIFIED
+    const unconfirmedFlagRes = simulateDriverHours({
+      departureAtUtc: '2026-12-15T08:00:00Z',
+      driverState: driverInitialStateInputSchema.parse({
+        regime: 'EU_561_2006',
+        regimeSelected: false,
+        multiManning: false,
+        multiManningKnown: true,
+        historyKnown: true,
+        fortnightlyDrivingUsedMinutes: 0,
+        fortnightlyDrivingKnown: true,
+        lastWeeklyRestWasReduced: false,
+        weeklyRestCompensationKnown: true,
+      }),
+      segments: [{ segmentId: 's1', countryCode: 'DE', drivingMinutes: 120, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    assert.equal(unconfirmedFlagRes.summary.complianceStatus, 'UNVERIFIED_MISSING_DRIVER_HISTORY');
+    assert.ok(unconfirmedFlagRes.summary.warnings.includes('DRIVER_REGIME_SELECTION_MISSING'));
+
+    // Owed compensation (21h = 1260m from prior 24h reduced weekly rest) added to next WEEKLY_REST_45H
+    const compRes = simulateDriverHours({
+      departureAtUtc: '2026-12-15T06:00:00Z',
+      driverState: {
+        regime: 'EU_561_2006',
+        regimeSelected: true,
+        multiManning: false,
+        multiManningKnown: true,
+        historyKnown: true,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: 0,
+        weeklyDrivingUsedMinutes: 3360,
+        fortnightlyDrivingUsedMinutes: 3360,
+        fortnightlyDrivingKnown: true,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 0,
+        hoursSinceLastWeeklyRest: 120,
+        lastWeeklyRestWasReduced: true,
+        weeklyRestCompensationKnown: true,
+        weeklyRestCompensationOwedMinutes: 1260,
+        allowSplitBreak15Plus30: false,
+      },
+      segments: [{ segmentId: 's1', countryCode: 'DE', drivingMinutes: 120, trafficDelayMinutes: 0, waitMinutes: 0 }],
+    });
+    const weeklyEv = compRes.summary.scheduledEvents.find(e => e.kind === 'WEEKLY_REST_45H');
+    assert.ok(weeklyEv);
+    assert.equal(weeklyEv.durationMinutes, 2700 + 1260);
+    assert.equal(compRes.summary.totalWeeklyRestMinutes, 3960);
+  });
+
+  await t.test('R2.3: economicSummary.totalCost and LOWEST_ECONOMIC_COST selection are invariant to uncalibrated environmentalFuelImpact', async () => {
+    const calmEngine = makeDynamicEngine({
+      weather: new FixtureWeatherAdapter({
+        scenarioOverride: { temperatureC: 18, rainMmPerHr: 0, snowCmPerHr: 0, windSpeedKmh: 0, windFromDeg: 180 },
+      }),
+    });
+    const harshEngine = makeDynamicEngine({
+      weather: new FixtureWeatherAdapter({
+        scenarioOverride: { temperatureC: -12, rainMmPerHr: 8, snowCmPerHr: 2, windSpeedKmh: 65, windFromDeg: 0 },
+      }),
+    });
+    const baseReq: RouteCalculateRequest = {
+      pickupLocation: { kind: 'FULL_ADDRESS', city: 'München', country: 'DE', addressLine: 'GVZ' },
+      deliveryLocation: { kind: 'FULL_ADDRESS', city: 'Lyon', country: 'FR', addressLine: 'Port' },
+      waypoints: [],
+      departureAt: '2026-12-15T08:00:00Z',
+      payloadKg: 18000,
+      revenue: '2400.00',
+      currency: 'EUR',
+      objectives: ['LOWEST_ECONOMIC_COST'],
+      avoidTolls: false,
+      avoidFerry: false,
+      avoidCountries: [],
+      existingVignettes: [],
+      allowFallbackProvider: true,
+      exchange: [],
+      variableOnly: false,
+      persistSnapshot: false,
+    };
+    const [calmRes, harshRes] = await Promise.all([
+      calmEngine.calculateRoutes(baseReq, { tenantId: ORG_ID, nowIso: '2026-12-15T07:00:00Z', vehicleAsset: sampleAsset(), finance: sampleFinance() }),
+      harshEngine.calculateRoutes(baseReq, { tenantId: ORG_ID, nowIso: '2026-12-15T07:00:00Z', vehicleAsset: sampleAsset(), finance: sampleFinance() }),
+    ]);
+    assert.equal(calmRes.selectedAlternativeId, harshRes.selectedAlternativeId);
+    for (let i = 0; i < calmRes.alternatives.length; i += 1) {
+      assert.equal(
+        calmRes.alternatives[i].economicSummary?.totalCost,
+        harshRes.alternatives[i].economicSummary?.totalCost,
+      );
+      assert.equal(calmRes.alternatives[i].environmentalFuelImpact?.calibrationStatus, 'UNVERIFIED_ENGINEERING_ESTIMATE');
+    }
+    assert.notEqual(
+      calmRes.alternatives[0].environmentalFuelImpact?.totalDeltaLitres,
+      harshRes.alternatives[0].environmentalFuelImpact?.totalDeltaLitres,
+    );
+  });
+
+  await t.test('R2.4: Convergence loop blocks early exit when restriction window or forecast horizon changes under <10m shift', async () => {
+    // 5-minute traffic delay in DE pushes segment entry into AT night restriction window (21:57 -> 22:02 local)
+    // and forecast horizon boundary even though shift < 10 minutes!
+    const traffic = new FixtureTrafficProvider({
+      simulatedIncidentsByCountry: {
+        DE: { description: 'Minor congestion near border', delayMinutes: 5 },
+      },
+    });
+    const engine = makeDynamicEngine({
+      traffic,
+      weather: new FixtureWeatherAdapter({ horizonLimitHours: 6 }),
+    });
+    const res = await engine.calculateRoutes(
+      {
+        pickupLocation: { kind: 'FULL_ADDRESS', city: 'İstanbul', country: 'TR', addressLine: 'Hadımköy' },
+        deliveryLocation: { kind: 'FULL_ADDRESS', city: 'München', country: 'DE', addressLine: 'GVZ' },
+        waypoints: [],
+        departureAt: '2026-12-15T06:00:00Z',
+        payloadKg: 18000,
+        revenue: '3600.00',
+        currency: 'EUR',
+        driverState: {
+          regime: 'EU_561_2006',
+          regimeSelected: true,
+          multiManning: false,
+          multiManningKnown: true,
+          historyKnown: true,
+          drivingSinceLastBreakMinutes: 0,
+          dailyDrivingUsedMinutes: 0,
+          weeklyDrivingUsedMinutes: 0,
+          fortnightlyDrivingUsedMinutes: 0,
+          fortnightlyDrivingKnown: true,
+          extendedDailyDrivingUsedThisWeek: 0,
+          reducedDailyRestsUsedSinceWeeklyRest: 0,
+          hoursSinceLastWeeklyRest: 0,
+          lastWeeklyRestWasReduced: false,
+          weeklyRestCompensationKnown: true,
+          allowSplitBreak15Plus30: false,
+        },
+        objectives: ['FASTEST'],
+        avoidTolls: false,
+        avoidFerry: false,
+        avoidCountries: ['RS'],
+        existingVignettes: [],
+        allowFallbackProvider: true,
+        exchange: [],
+        variableOnly: false,
+        persistSnapshot: false,
+        maxRecalculationIterations: 3,
+      },
+      { tenantId: ORG_ID, nowIso: '2026-12-15T05:30:00Z', vehicleAsset: sampleAsset(), finance: sampleFinance() },
+    );
+    const alt = res.alternatives[0];
+    assert.ok(alt.recalculationReport);
+    assert.ok(alt.recalculationReport.iterationsRun >= 2);
+    assert.ok(
+      alt.legs.some(l => l.restrictions.warnings.some(w => w.code === 'AT_NIGHT_HGV_RESTRICTION_WINDOW')),
+    );
+  });
+
+  await t.test('R2.5: Explicit departure minute cache precision & local tariff/ban + forecast TTL clamping', () => {
+    const baseKeyParams = {
+      origin: { kind: 'CITY_COUNTRY' as const, city: 'München', country: 'DE' },
+      pickup: { kind: 'CITY_COUNTRY' as const, city: 'München', country: 'DE' },
+      delivery: { kind: 'CITY_COUNTRY' as const, city: 'Lyon', country: 'FR' },
+      waypoints: [],
+      vehicleProfileHash: 'abc123',
+      payloadKg: 18000,
+      departureTimeZone: 'Europe/Vienna',
+      driverContextHash: 'drv1',
+      environmentalContextHash: 'env1',
+      objectives: ['FASTEST' as const],
+      avoidTolls: false,
+      avoidFerry: false,
+      avoidCountries: [],
+      providerId: 'FIXTURE' as const,
+      providerVersion: 'fixture-0.9',
+    };
+
+    // Explicit departure times within the same 15-min UTC bucket MUST NOT collide
+    const kExplicit01 = buildRouteCacheKey({
+      ...baseKeyParams,
+      departureBucketIso: '2026-12-15T08:01:00Z',
+      isExplicitDeparture: true,
+    });
+    const kExplicit14 = buildRouteCacheKey({
+      ...baseKeyParams,
+      departureBucketIso: '2026-12-15T08:14:00Z',
+      isExplicitDeparture: true,
+    });
+    assert.notEqual(kExplicit01, kExplicit14);
+
+    // Crossing AT 22:00 local night tariff boundary (20:55Z=21:55 CET vs 21:05Z=22:05 CET) MUST NOT collide
+    const kPreNight = buildRouteCacheKey({
+      ...baseKeyParams,
+      departureBucketIso: '2026-12-15T20:55:00Z',
+      isExplicitDeparture: true,
+    });
+    const kPostNight = buildRouteCacheKey({
+      ...baseKeyParams,
+      departureBucketIso: '2026-12-15T21:05:00Z',
+      isExplicitDeparture: true,
+    });
+    assert.notEqual(kPreNight, kPostNight);
+
+    // Omitted departure ("leave now", isExplicitDeparture=false) still uses 15-min UTC bucketing
+    const kLeaveNow01 = buildRouteCacheKey({
+      ...baseKeyParams,
+      departureBucketIso: '2026-12-15T08:01:00Z',
+      isExplicitDeparture: false,
+    });
+    const kLeaveNow14 = buildRouteCacheKey({
+      ...baseKeyParams,
+      departureBucketIso: '2026-12-15T08:14:00Z',
+      isExplicitDeparture: false,
+    });
+    assert.equal(kLeaveNow01, kLeaveNow14);
+
+    // Local 22:00 Vienna boundary (20:45Z -> 21:45 CET -> 21:00Z = 900s away) clamps TTL before UTC midnight!
+    const nowMs = Date.parse('2026-12-15T20:45:00Z');
+    const boundaryMs = computeNextTariffAndBanBoundaryMs({ nowMs, timeZone: 'Europe/Vienna' });
+    assert.equal(boundaryMs, Date.parse('2026-12-15T21:00:00Z'));
+    assert.equal(
+      computeEffectiveCacheTtlSeconds({
+        providerTtlSeconds: 3600,
+        nowMs,
+        nextTariffBoundaryMs: boundaryMs,
+        forecastValidUntilMs: Date.parse('2026-12-15T20:50:00Z'), // 300s away
+      }),
+      300,
+    );
   });
 });

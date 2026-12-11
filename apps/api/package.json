@@ -16,6 +16,7 @@
   "dependencies": {
     "@freightos/contracts": "workspace:*",
     "@freightos/cpie": "workspace:*",
+    "@freightos/documents": "workspace:*",
     "@freightos/matching": "workspace:*",
     "@freightos/routing": "workspace:*",
     "@nestjs/common": "11.2.12",
@@ -27,6 +28,7 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.2.1",
     "helmet": "^8.1.0",
+    "pdfkit": "^0.21.0",
     "pino": "^10.1.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
@@ -35,6 +37,7 @@
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
+    "@types/pdfkit": "^0.17.7",
     "@types/supertest": "^6.0.0",
     "eslint": "^9.0.0",
     "prisma": "6.19.3",

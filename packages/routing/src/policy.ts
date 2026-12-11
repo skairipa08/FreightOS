@@ -3,6 +3,7 @@ import type {
   RoutingLocationInput,
   RoutingProviderId,
 } from '@freightos/contracts';
+import { formatLocalIsoInTimeZone, getLocalHourAndDayOfWeek } from './timeline';
 
 /**
  * Binding Route & Distance Policy (Sprint 08.5 + Sprint 09):
@@ -65,6 +66,76 @@ export function computeGeometryFingerprint(points: ReadonlyArray<readonly [numbe
   return deterministicDigest(serialized);
 }
 
+export function computeTariffAndBanWindowKey(
+  utcIso: string,
+  timeZone: string,
+  grossWeightKg?: number | null,
+): string {
+  const { localDate, localHour, dayOfWeek } = getLocalHourAndDayOfWeek(utcIso, timeZone);
+  const nightWindow = localHour >= 22 || localHour < 5 ? 'NIGHT_22_05' : 'DAY_05_22';
+  const weekendWindow =
+    dayOfWeek === 0 && localHour < 22
+      ? 'SUN_BAN'
+      : dayOfWeek === 6 && localHour >= 15
+        ? 'SAT_PM'
+        : 'WEEKDAY';
+  const weightClass = (grossWeightKg ?? 40000) > 3500 ? 'HGV' : 'LIGHT';
+  return `${localDate}:${nightWindow}:${weekendWindow}:${weightClass}`;
+}
+
+/**
+ * Finds the earliest UTC millisecond after `nowMs` corresponding to:
+ * - UTC midnight (`00:00Z`), OR
+ * - Local tariff / truck-ban window transitions (`00:00`, `05:00`, `22:00` in `timeZone`).
+ */
+export function computeNextTariffAndBanBoundaryMs(params: {
+  nowMs: number;
+  timeZone: string;
+}): number {
+  const nowDate = new Date(params.nowMs);
+  const nextMidnightUtc = Date.UTC(
+    nowDate.getUTCFullYear(),
+    nowDate.getUTCMonth(),
+    nowDate.getUTCDate() + 1,
+    0,
+    0,
+    0,
+  );
+
+  let earliest = nextMidnightUtc;
+  const tz = params.timeZone || 'UTC';
+  const localNowIso = formatLocalIsoInTimeZone(nowDate.toISOString(), tz);
+  const localDateStr = localNowIso.slice(0, 10);
+  const offsetMatch = /([+-]\d{2}):(\d{2})$/.exec(localNowIso);
+  const offsetMin = offsetMatch
+    ? (offsetMatch[1].startsWith('-') ? -1 : 1) * (Number(offsetMatch[1].slice(1)) * 60 + Number(offsetMatch[2]))
+    : 0;
+
+  const baseDayMs = Date.parse(`${localDateStr}T00:00:00Z`);
+  if (Number.isFinite(baseDayMs)) {
+    for (const dayOffset of [0, 1]) {
+      for (const targetHour of [0, 5, 22]) {
+        // Approximate UTC timestamp using current local offset, then refine once for DST boundary accuracy
+        let candidateMs = baseDayMs + dayOffset * 86_400_000 + targetHour * 3_600_000 - offsetMin * 60_000;
+        const candLocal = formatLocalIsoInTimeZone(new Date(candidateMs).toISOString(), tz);
+        const candOffsetMatch = /([+-]\d{2}):(\d{2})$/.exec(candLocal);
+        if (candOffsetMatch) {
+          const candOffsetMin =
+            (candOffsetMatch[1].startsWith('-') ? -1 : 1)
+            * (Number(candOffsetMatch[1].slice(1)) * 60 + Number(candOffsetMatch[2]));
+          if (candOffsetMin !== offsetMin) {
+            candidateMs = baseDayMs + dayOffset * 86_400_000 + targetHour * 3_600_000 - candOffsetMin * 60_000;
+          }
+        }
+        if (candidateMs > params.nowMs && candidateMs < earliest) {
+          earliest = candidateMs;
+        }
+      }
+    }
+  }
+  return earliest;
+}
+
 export function buildRouteCacheKey(params: {
   origin: RoutingLocationInput;
   pickup: RoutingLocationInput;
@@ -73,7 +144,10 @@ export function buildRouteCacheKey(params: {
   vehicleProfileHash: string;
   payloadKg: number;
   departureBucketIso: string;
+  isExplicitDeparture?: boolean;
   departureLocalDate?: string;
+  departureLocalTime?: string;
+  departureTimeZone?: string;
   tariffRegimeKey?: string;
   driverContextHash?: string;
   environmentalContextHash?: string;
@@ -88,12 +162,25 @@ export function buildRouteCacheKey(params: {
   providerVersion: string;
 }): string {
   const parsedDep = Date.parse(params.departureBucketIso);
-  let quarterHourBucket = params.departureBucketIso.slice(0, 13);
+  const isExplicit = Boolean(params.isExplicitDeparture);
+  let departurePrecisionKey = params.departureBucketIso.slice(0, 16);
   if (Number.isFinite(parsedDep)) {
     const d = new Date(parsedDep);
-    const q = Math.floor(d.getUTCMinutes() / 15) * 15;
-    quarterHourBucket = `${d.toISOString().slice(0, 14)}${String(q).padStart(2, '0')}`;
+    if (isExplicit) {
+      departurePrecisionKey = d.toISOString().slice(0, 16);
+    } else {
+      const q = Math.floor(d.getUTCMinutes() / 15) * 15;
+      departurePrecisionKey = `${d.toISOString().slice(0, 14)}${String(q).padStart(2, '0')}`;
+    }
   }
+  const tz = params.departureTimeZone ?? 'UTC';
+  const localIso = params.departureLocalTime
+    ? null
+    : formatLocalIsoInTimeZone(params.departureBucketIso, tz);
+  const localTimeHm = params.departureLocalTime ?? (localIso ? localIso.slice(11, 16) : params.departureBucketIso.slice(11, 16));
+  const localDate = params.departureLocalDate ?? (localIso ? localIso.slice(0, 10) : params.departureBucketIso.slice(0, 10));
+  const tariffWindowKey = params.tariffRegimeKey ?? computeTariffAndBanWindowKey(params.departureBucketIso, tz);
+
   const canonical = JSON.stringify({
     origin: normalizeLocationKey(params.origin),
     pickup: normalizeLocationKey(params.pickup),
@@ -106,9 +193,11 @@ export function buildRouteCacheKey(params: {
     profile: params.vehicleProfileHash,
     payloadKg: params.payloadKg,
     isLoaded: params.payloadKg > 0,
-    departureQuarterHour: quarterHourBucket,
-    departureLocalDate: params.departureLocalDate ?? params.departureBucketIso.slice(0, 10),
-    tariffRegimeKey: params.tariffRegimeKey ?? 'DEFAULT',
+    isExplicitDeparture: isExplicit,
+    departureQuarterHour: departurePrecisionKey,
+    departureLocalDate: localDate,
+    departureLocalTime: isExplicit ? localTimeHm : undefined,
+    tariffRegimeKey: tariffWindowKey,
     driverContextHash: params.driverContextHash ?? 'NO_DRIVER_STATE',
     environmentalContextHash: params.environmentalContextHash ?? 'NO_ENV_OVERRIDES',
     includeTraffic: params.includeTraffic ?? true,

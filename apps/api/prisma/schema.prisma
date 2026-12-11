@@ -58,6 +58,33 @@ enum AuditAction {
   MATCHING_EVALUATED
   ROUTE_CALCULATED
   ROUTE_TOLL_OVERRIDDEN
+  DOCUMENT_CREATED
+  DOCUMENT_UPLOADED
+  DOCUMENT_QUARANTINE_RELEASED
+  DOCUMENT_VIEWED
+  DOCUMENT_DOWNLOADED
+  DOCUMENT_SHARED
+  DOCUMENT_SHARE_REVOKED
+  DOCUMENT_VERIFIED
+  DOCUMENT_REJECTED
+  DOCUMENT_ANONYMIZED
+  CMR_CREATED
+  CMR_ISSUED
+  CMR_SIGNED
+  CMR_AMENDED
+  CMR_CANCELLED
+  CMR_PDF_EXPORTED
+  EPOD_RECORDED
+  EPOD_VERIFIED
+  EXTRACTION_COMPLETED
+  EXTRACTION_APPROVED
+  INVOICE_RECONCILED
+  INVOICE_PAYMENT_RECORDED
+  INVOICE_VOIDED
+  DISPUTE_CREATED
+  DISPUTE_UPDATED
+  TRACKING_LINK_CREATED
+  TRACKING_LINK_REVOKED
 }
 
 enum Locale {
@@ -141,6 +168,26 @@ model Organization {
   routeCacheEntries RouteCacheEntry[]
   routingProviderLogs RoutingProviderLog[]
   routingProviderUsages RoutingProviderUsage[]
+  documents         Document[]
+  documentVersions  DocumentVersion[]
+  documentLinks     DocumentLink[]
+  ownedDocumentShares DocumentShare[] @relation("DocumentShareOwner")
+  receivedDocumentShares DocumentShare[] @relation("DocumentShareTarget")
+  documentDownloadTokens DocumentDownloadToken[]
+  cmrDocuments      CmrDocument[]
+  cmrRevisions      CmrRevision[]
+  electronicSignatureRecords ElectronicSignatureRecord[]
+  epodRecords       EpodRecord[]
+  epodPhotos        EpodPhoto[]
+  documentRequirementRules DocumentRequirementRule[]
+  documentExtractionJobs DocumentExtractionJob[]
+  documentExtractionFields DocumentExtractionField[]
+  documentInvoices  DocumentInvoice[]
+  invoiceTripAllocations InvoiceTripAllocation[]
+  waitDisputeCases  WaitDisputeCase[]
+  waitDisputeEvents WaitDisputeEvent[]
+  customerTrackingLinks CustomerTrackingLink[]
+  documentRetentionPolicies DocumentRetentionPolicy[]
 }
 
 model UserActionToken {
@@ -228,6 +275,7 @@ model FreightListing {
   marketListing      MarketplaceListing?
   marketBooking      TransportBooking?
   routeSnapshots     RouteSnapshot[]
+  cmrDocuments       CmrDocument[]
 
   @@unique([organizationId, id])
   @@index([organizationId, status, createdAt, id])
@@ -391,6 +439,9 @@ model TransportBooking {
   freight         FreightListing? @relation(fields: [carrierId, freightId], references: [organizationId, id], onDelete: Restrict)
   snapshot        Json
   events          MarketBookingEvent[]
+  documentShares  DocumentShare[]
+  cmrDocuments    CmrDocument[]
+  waitDisputeCases WaitDisputeCase[]
 
   @@unique([carrierId, freightId])
   @@index([listingId, status, expiresAt])
@@ -706,6 +757,12 @@ model Trip {
   financeEntries   FinanceEntry[]
   financeReconciliations FinanceReconciliation[]
   routeSnapshots   RouteSnapshot[]
+  documentShares   DocumentShare[]
+  cmrDocuments     CmrDocument[]
+  epodRecords      EpodRecord[]
+  invoiceTripAllocations InvoiceTripAllocation[]
+  waitDisputeCases WaitDisputeCase[]
+  customerTrackingLinks CustomerTrackingLink[]
 
   @@unique([organizationId, id])
 
@@ -821,7 +878,10 @@ model FinanceEntry {
   reversalReason String?          @db.VarChar(240)
   reversedBy     String?          @db.Uuid
   createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  invoiceAllocation InvoiceTripAllocation?
+  waitDisputeCase   WaitDisputeCase?
 
+  @@unique([organizationId, id])
   @@unique([organizationId, kind, externalRef])
   @@index([organizationId, tripId, kind, transactionOn])
 }
@@ -992,6 +1052,7 @@ model RouteSnapshot {
   createdAt          DateTime                @default(now()) @db.Timestamptz(3)
   alternatives       RouteAlternative[]
   economicEstimates  RouteEconomicEstimate[]
+  waitDisputeCases   WaitDisputeCase[]
 
   @@unique([organizationId, id])
   @@index([parentSnapshotId])
@@ -1181,4 +1242,689 @@ model RoutingProviderUsage {
   updatedAt          DateTime     @updatedAt @db.Timestamptz(3)
 
   @@id([organizationId, dayUtc, providerId])
+}
+
+// ===========================================================================
+// Sprint 10: Digital Documents, CMR/e-CMR, ePOD, Requirements, Extraction,
+// Finance Invoice Reconciliation, Wait-Time Disputes & Customer Tracking
+// ===========================================================================
+
+enum DocumentCategory {
+  CMR
+  ECMR
+  POD
+  EPOD
+  WAYBILL
+  INVOICE
+  TRANSPORT_CONTRACT
+  LOADING_PHOTO
+  UNLOADING_PHOTO
+  VEHICLE_REGISTRATION
+  TRAILER_REGISTRATION
+  INSURANCE_CERTIFICATE
+  INSPECTION_CERTIFICATE
+  DRIVER_LICENSE
+  ADR_CERTIFICATE
+  COMPETENCE_CERTIFICATE
+  TRANSPORT_PERMIT
+  CUSTOMS_TRANSIT
+  FUEL_RECEIPT
+  TOLL_RECEIPT
+  OTHER
+}
+
+enum DocumentLifecycleStatus {
+  PENDING_UPLOAD
+  ACTIVE
+  SUPERSEDED
+  ARCHIVED
+  CANCELLED
+  ANONYMIZED
+}
+
+enum DocumentVerificationStatus {
+  UNVERIFIED
+  PENDING_REVIEW
+  VERIFIED
+  REJECTED
+  EXPIRED
+  VERIFICATION_UNAVAILABLE
+}
+
+enum DocumentVerificationSourceLevel {
+  NONE
+  MANUAL_INTERNAL_REVIEW
+  OFFICIAL_AUTHORITY_VERIFIED
+}
+
+enum MalwareScanStatus {
+  QUARANTINED
+  SCAN_UNAVAILABLE
+  CLEAN
+  INFECTED
+}
+
+enum DocumentEntityKind {
+  ORGANIZATION
+  VEHICLE
+  TRAILER
+  DRIVER
+  FREIGHT
+  BOOKING
+  TRIP
+  TRIP_STOP
+  FINANCE_ENTRY
+  INVOICE
+  WAIT_DISPUTE
+}
+
+enum CmrLifecycleStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_SIGNED
+  SIGNED
+  AMENDED
+  CANCELLED
+}
+
+enum CmrLegalValidityStatus {
+  DRAFT_NOT_VALID
+  DIGITAL_CMR_OPERATIONAL_ONLY
+  NOT_LEGALLY_VALID_ECMR_UNVERIFIED_COUNTRY
+  NOT_LEGALLY_VALID_ECMR_DOMESTIC
+  NOT_LEGALLY_VALID_ECMR_MISSING_ART5_AGREEMENT
+  NOT_LEGALLY_VALID_ECMR_UNQUALIFIED_SIGNATURE
+  LEGALLY_VALID_ECMR
+}
+
+enum SignatureMethod {
+  SIMPLE_DRAWN
+  USER_APPROVAL
+  QUALIFIED_ESIGNATURE
+}
+
+enum SignerPartyRole {
+  CONSIGNOR
+  CARRIER
+  CONSIGNEE
+  DRIVER
+  CUSTOMS_AGENT
+}
+
+enum EpodDeliveryStatus {
+  DELIVERED_CLEAN
+  DELIVERED_WITH_RESERVATIONS
+  PARTIAL_DELIVERY
+  REFUSED
+}
+
+enum EpodVerificationStatus {
+  UNVERIFIED
+  PENDING_REVIEW
+  VERIFIED
+  DISPUTED
+}
+
+enum RequirementComplianceStatus {
+  MISSING
+  UPLOADED
+  PENDING_REVIEW
+  VERIFIED
+  REJECTED
+  EXPIRED
+  EXPIRING_SOON
+  NOT_APPLICABLE
+  VERIFICATION_UNAVAILABLE
+}
+
+enum ExtractionStatus {
+  PENDING
+  EXTRACTED
+  NEEDS_REVIEW
+  APPROVED
+  REJECTED
+  BLOCKED_ENGINE_UNAVAILABLE
+  FAILED
+}
+
+enum InvoiceLifecycleStatus {
+  DRAFT
+  ACTIVE
+  VOIDED
+  CANCELLED
+}
+
+enum InvoiceDirection {
+  PAYABLE
+  RECEIVABLE
+}
+
+enum InvoicePaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  DISPUTED
+}
+
+enum WaitDisputeStatus {
+  DRAFT
+  EVIDENCE_COLLECTED
+  SUBMITTED
+  UNDER_REVIEW
+  OBJECTED
+  RESOLVED_AGREED
+  CLOSED_UNRESOLVED
+}
+
+model Document {
+  id                      String                          @id @default(uuid()) @db.Uuid
+  organizationId          String                          @db.Uuid
+  organization            Organization                    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  category                DocumentCategory
+  title                   String                          @db.VarChar(160)
+  documentNumber          String?                         @db.VarChar(80)
+  issuingAuthority        String?                         @db.VarChar(120)
+  issueDate               DateTime?                       @db.Date
+  validFrom               DateTime?                       @db.Date
+  validUntil              DateTime?                       @db.Date
+  status                  DocumentLifecycleStatus         @default(PENDING_UPLOAD)
+  verificationStatus      DocumentVerificationStatus      @default(UNVERIFIED)
+  verificationSourceLevel DocumentVerificationSourceLevel @default(NONE)
+  verifiedById            String?                         @db.Uuid
+  verifiedAt              DateTime?                       @db.Timestamptz(3)
+  verificationNote        String?                         @db.VarChar(500)
+  currentVersionNumber    Int                             @default(0)
+  containsPersonalData    Boolean                         @default(false)
+  retentionUntil          DateTime?                       @db.Timestamptz(3)
+  anonymizedAt            DateTime?                       @db.Timestamptz(3)
+  version                 Int                             @default(1)
+  createdById             String                          @db.Uuid
+  createdAt               DateTime                        @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime                        @updatedAt @db.Timestamptz(3)
+
+  versions                DocumentVersion[]
+  links                   DocumentLink[]
+  shares                  DocumentShare[]
+  downloadTokens          DocumentDownloadToken[]
+  cmrDocuments            CmrDocument[]
+  epodRecords             EpodRecord[]
+  epodPhotos              EpodPhoto[]
+  extractionJobs          DocumentExtractionJob[]
+  invoices                DocumentInvoice[]
+  paymentProofInvoices    DocumentInvoice[]               @relation("InvoicePaymentProof")
+  waitDisputeEvents       WaitDisputeEvent[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, category, status])
+  @@index([organizationId, validUntil])
+  @@index([organizationId, createdAt])
+}
+
+model DocumentVersion {
+  id                     String            @id @default(uuid()) @db.Uuid
+  documentId             String            @db.Uuid
+  organizationId         String            @db.Uuid
+  organization           Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  document               Document          @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  versionNumber          Int
+  originalFileName       String            @db.VarChar(255)
+  mimeType               String            @db.VarChar(100)
+  sizeBytes              Int
+  contentHash            String            @db.Char(64)
+  storageProvider        String            @db.VarChar(24)
+  storageKey             String            @unique @db.VarChar(255)
+  scanStatus             MalwareScanStatus @default(QUARANTINED)
+  quarantined            Boolean           @default(true)
+  quarantineReleasedAt   DateTime?         @db.Timestamptz(3)
+  quarantineReleasedById String?           @db.Uuid
+  scanDetail             String?           @db.VarChar(500)
+  scannedAt              DateTime?         @db.Timestamptz(3)
+  uploadedById           String            @db.Uuid
+  createdAt              DateTime          @default(now()) @db.Timestamptz(3)
+
+  downloadTokens         DocumentDownloadToken[]
+  signatures             ElectronicSignatureRecord[]
+  extractionJobs         DocumentExtractionJob[]
+
+  @@unique([documentId, versionNumber])
+  @@unique([organizationId, id])
+  @@index([organizationId, contentHash])
+}
+
+model DocumentLink {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @db.Uuid
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  documentId     String             @db.Uuid
+  document       Document           @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  entityKind     DocumentEntityKind
+  entityId       String             @db.Uuid
+  stopSequence   Int?
+  stopKey        Int                @default(0)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, documentId, entityKind, entityId, stopKey])
+  @@index([organizationId, entityKind, entityId])
+}
+
+model DocumentShare {
+  id            String            @id @default(uuid()) @db.Uuid
+  documentId    String            @db.Uuid
+  ownerOrgId    String            @db.Uuid
+  ownerOrg      Organization      @relation("DocumentShareOwner", fields: [ownerOrgId], references: [id], onDelete: Restrict)
+  document      Document          @relation(fields: [ownerOrgId, documentId], references: [organizationId, id], onDelete: Restrict)
+  targetOrgId   String?           @db.Uuid
+  targetOrg     Organization?     @relation("DocumentShareTarget", fields: [targetOrgId], references: [id], onDelete: Restrict)
+  bookingId     String?           @db.Uuid
+  booking       TransportBooking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  tripId        String?           @db.Uuid
+  trip          Trip?             @relation(fields: [ownerOrgId, tripId], references: [organizationId, id], onDelete: Restrict)
+  allowDownload Boolean           @default(true)
+  expiresAt     DateTime?         @db.Timestamptz(3)
+  revokedAt     DateTime?         @db.Timestamptz(3)
+  revokedById   String?           @db.Uuid
+  grantedById   String            @db.Uuid
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+
+  downloadTokens DocumentDownloadToken[]
+
+  @@index([targetOrgId, revokedAt])
+  @@index([documentId, revokedAt])
+}
+
+model DocumentDownloadToken {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  documentId     String          @db.Uuid
+  document       Document        @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  versionId      String          @db.Uuid
+  version        DocumentVersion @relation(fields: [organizationId, versionId], references: [organizationId, id], onDelete: Restrict)
+  issuedToOrgId  String          @db.Uuid
+  issuedToUserId String          @db.Uuid
+  shareId        String?         @db.Uuid
+  share          DocumentShare?  @relation(fields: [shareId], references: [id], onDelete: Restrict)
+  tokenHash      String          @unique @db.Char(64)
+  expiresAt      DateTime        @db.Timestamptz(3)
+  usedCount      Int             @default(0)
+  maxUses        Int             @default(1)
+  revokedAt      DateTime?       @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, documentId])
+  @@index([expiresAt])
+}
+
+model CmrDocument {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  organizationId      String                 @db.Uuid
+  organization        Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tripId              String                 @db.Uuid
+  trip                Trip                   @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  freightId           String?                @db.Uuid
+  freight             FreightListing?        @relation(fields: [organizationId, freightId], references: [organizationId, id], onDelete: Restrict)
+  bookingId           String?                @db.Uuid
+  booking             TransportBooking?      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  documentId          String?                @db.Uuid
+  document            Document?              @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  cmrNumber           String                 @db.VarChar(48)
+  status              CmrLifecycleStatus     @default(DRAFT)
+  legalValidityStatus CmrLegalValidityStatus @default(DRAFT_NOT_VALID)
+  locale              Locale                 @default(tr)
+  currentRevision     Int                    @default(1)
+  art5ProcedureAgreed Boolean                @default(false)
+  art5AgreementAt     DateTime?              @db.Timestamptz(3)
+  isInternational     Boolean                @default(true)
+  originCountry       String                 @db.Char(2)
+  destinationCountry  String                 @db.Char(2)
+  cancelledAt         DateTime?              @db.Timestamptz(3)
+  cancelledReason     String?                @db.VarChar(240)
+  version             Int                    @default(1)
+  createdById         String                 @db.Uuid
+  createdAt           DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime               @updatedAt @db.Timestamptz(3)
+
+  revisions           CmrRevision[]
+  signatures          ElectronicSignatureRecord[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, cmrNumber])
+  @@index([organizationId, tripId])
+}
+
+model CmrRevision {
+  id              String       @id @default(uuid()) @db.Uuid
+  cmrId           String       @db.Uuid
+  organizationId  String       @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  cmr             CmrDocument  @relation(fields: [organizationId, cmrId], references: [organizationId, id], onDelete: Restrict)
+  revisionNumber  Int
+  requestKey      String?      @db.Uuid
+  particulars     Json
+  contentHash     String       @db.Char(64)
+  amendmentReason String?      @db.VarChar(240)
+  createdById     String       @db.Uuid
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+
+  signatures      ElectronicSignatureRecord[]
+
+  @@unique([cmrId, revisionNumber])
+  @@unique([organizationId, id])
+  @@unique([organizationId, requestKey])
+}
+
+model ElectronicSignatureRecord {
+  id                         String           @id @default(uuid()) @db.Uuid
+  organizationId             String           @db.Uuid
+  organization               Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  requestKey                 String?          @db.Uuid
+  cmrId                      String?          @db.Uuid
+  cmr                        CmrDocument?     @relation(fields: [organizationId, cmrId], references: [organizationId, id], onDelete: Restrict)
+  cmrRevisionId              String?          @db.Uuid
+  cmrRevision                CmrRevision?     @relation(fields: [organizationId, cmrRevisionId], references: [organizationId, id], onDelete: Restrict)
+  epodId                     String?          @db.Uuid
+  epod                       EpodRecord?      @relation(fields: [organizationId, epodId], references: [organizationId, id], onDelete: Restrict)
+  documentVersionId          String?          @db.Uuid
+  documentVersion            DocumentVersion? @relation(fields: [organizationId, documentVersionId], references: [organizationId, id], onDelete: Restrict)
+  targetContentHash          String           @db.Char(64)
+  signerPartyRole            SignerPartyRole
+  signerName                 String           @db.VarChar(120)
+  signerAuthority            String           @db.VarChar(120)
+  signerUserId               String?          @db.Uuid
+  signatureMethod            SignatureMethod
+  providerId                 String           @db.VarChar(32)
+  providerVerificationStatus String           @db.VarChar(32)
+  consentStatement           String           @db.VarChar(500)
+  drawnSvgOrDataRef          String?          @db.Text
+  signedAtUtc                DateTime         @db.Timestamptz(3)
+  ipAuditHash                String?          @db.Char(64)
+  createdAt                  DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, requestKey])
+  @@index([cmrRevisionId])
+  @@index([epodId])
+}
+
+model EpodRecord {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  organizationId     String                 @db.Uuid
+  organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tripId             String                 @db.Uuid
+  trip               Trip                   @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  stopSequence       Int
+  revisionNumber     Int                    @default(1)
+  isCurrent          Boolean                @default(true)
+  parentEpodId       String?                @db.Uuid
+  parentEpod         EpodRecord?            @relation("EpodRevisionChain", fields: [parentEpodId], references: [id], onDelete: Restrict)
+  childEpods         EpodRecord[]           @relation("EpodRevisionChain")
+  documentId         String?                @db.Uuid
+  document           Document?              @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  deliveryStatus     EpodDeliveryStatus
+  verificationStatus EpodVerificationStatus @default(UNVERIFIED)
+  recipientName      String                 @db.VarChar(120)
+  recipientRole      String                 @db.VarChar(80)
+  deliveredAtUtc     DateTime               @db.Timestamptz(3)
+  expectedQuantity   Float?
+  deliveredQuantity  Float?
+  damagedQuantity    Float?
+  missingQuantity    Float?
+  unitLabel          String?                @db.VarChar(32)
+  reservations       String?                @db.VarChar(1000)
+  remarks            String?                @db.VarChar(1000)
+  geoConsentGiven    Boolean                @default(false)
+  geoLat             Float?
+  geoLng             Float?
+  geoAccuracyM       Float?
+  version            Int                    @default(1)
+  recordedById       String                 @db.Uuid
+  verifiedById       String?                @db.Uuid
+  verifiedAt         DateTime?              @db.Timestamptz(3)
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
+
+  photos             EpodPhoto[]
+  signatures         ElectronicSignatureRecord[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, tripId, stopSequence, revisionNumber])
+  @@index([organizationId, tripId, isCurrent])
+}
+
+model EpodPhoto {
+  id             String       @id @default(uuid()) @db.Uuid
+  epodId         String       @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  epod           EpodRecord   @relation(fields: [organizationId, epodId], references: [organizationId, id], onDelete: Restrict)
+  documentId     String       @db.Uuid
+  document       Document     @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  caption        String       @default("") @db.VarChar(240)
+  sortOrder      Int          @default(0)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([epodId, sortOrder])
+}
+
+model DocumentRequirementRule {
+  id                  String           @id @default(uuid()) @db.Uuid
+  organizationId      String?          @db.Uuid
+  organization        Organization?    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  ruleKey             String           @db.VarChar(80)
+  ruleVersion         Int              @default(1)
+  scopeKind           String           @db.VarChar(24)
+  countryCode         String?          @db.Char(2)
+  requiredCategory    DocumentCategory
+  conditionExpr       Json             @default("{}")
+  expiringWarningDays Int              @default(30)
+  legalSource         String           @db.VarChar(200)
+  effectiveFrom       DateTime         @db.Date
+  isActive            Boolean          @default(true)
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([ruleKey, ruleVersion])
+  @@index([organizationId, scopeKind, isActive])
+}
+
+model DocumentExtractionJob {
+  id               String            @id @default(uuid()) @db.Uuid
+  organizationId   String            @db.Uuid
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  documentId       String            @db.Uuid
+  document         Document          @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  versionId        String            @db.Uuid
+  version          DocumentVersion   @relation(fields: [organizationId, versionId], references: [organizationId, id], onDelete: Restrict)
+  contentHash      String            @db.Char(64)
+  providerId       String            @db.VarChar(40)
+  modelVersion     String            @db.VarChar(40)
+  status           ExtractionStatus
+  detectedCategory DocumentCategory?
+  rawText          String?           @db.Text
+  pageCount        Int               @default(0)
+  errorCode        String?           @db.VarChar(80)
+  createdById      String            @db.Uuid
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+
+  fields           DocumentExtractionField[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, contentHash, providerId, modelVersion])
+  @@index([organizationId, documentId, createdAt])
+}
+
+model DocumentExtractionField {
+  id               String                @id @default(uuid()) @db.Uuid
+  jobId            String                @db.Uuid
+  organizationId   String                @db.Uuid
+  organization     Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  job              DocumentExtractionJob @relation(fields: [organizationId, jobId], references: [organizationId, id], onDelete: Cascade)
+  fieldKey         String                @db.VarChar(80)
+  rawText          String                @db.VarChar(500)
+  normalizedValue  String?               @db.VarChar(500)
+  pageNumber       Int                   @default(1)
+  sourceRegion     String?               @db.VarChar(120)
+  extractionMethod String                @db.VarChar(40)
+  engineConfidence Float?
+  approvalStatus   String                @default("PENDING") @db.VarChar(20)
+  correctedValue   String?               @db.VarChar(500)
+  reviewedById     String?               @db.Uuid
+  reviewedAt       DateTime?             @db.Timestamptz(3)
+
+  @@index([jobId])
+}
+
+model DocumentInvoice {
+  id                      String                 @id @default(uuid()) @db.Uuid
+  organizationId          String                 @db.Uuid
+  organization            Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  documentId              String                 @db.Uuid
+  document                Document               @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  status                  InvoiceLifecycleStatus @default(ACTIVE)
+  requestKey              String?                @db.Uuid
+  direction               InvoiceDirection
+  issuerName              String                 @db.VarChar(160)
+  issuerNormalized        String                 @db.VarChar(160)
+  invoiceNumber           String                 @db.VarChar(80)
+  invoiceNumberNormalized String                 @db.VarChar(80)
+  invoiceDate             DateTime               @db.Date
+  dueDate                 DateTime?              @db.Date
+  currency                String                 @db.Char(3)
+  taxBasis                String                 @default("NET") @db.VarChar(10)
+  netAmount               Decimal                @db.Decimal(20, 4)
+  taxAmount               Decimal                @db.Decimal(20, 4)
+  grossAmount             Decimal                @db.Decimal(20, 4)
+  fxRateDate              DateTime?              @db.Date
+  fxRate                  Decimal?               @db.Decimal(18, 8)
+  paymentStatus           InvoicePaymentStatus   @default(UNPAID)
+  paidAmount              Decimal                @default(0) @db.Decimal(20, 4)
+  paymentProofDocumentId  String?                @db.Uuid
+  paymentProofDocument    Document?              @relation("InvoicePaymentProof", fields: [organizationId, paymentProofDocumentId], references: [organizationId, id], onDelete: Restrict)
+  contentHash             String                 @db.Char(64)
+  voidedAt                DateTime?              @db.Timestamptz(3)
+  voidReason              String?                @db.VarChar(240)
+  createdById             String                 @db.Uuid
+  createdAt               DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime               @updatedAt @db.Timestamptz(3)
+
+  allocations             InvoiceTripAllocation[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, requestKey])
+  @@index([organizationId, status, invoiceDate])
+}
+
+model InvoiceTripAllocation {
+  id                   String          @id @default(uuid()) @db.Uuid
+  organizationId       String          @db.Uuid
+  organization         Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoiceId            String          @db.Uuid
+  invoice              DocumentInvoice @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  tripId               String          @db.Uuid
+  trip                 Trip            @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  requestKey           String?         @db.Uuid
+  financeEntryId       String?         @unique @db.Uuid
+  financeEntry         FinanceEntry?   @relation(fields: [organizationId, financeEntryId], references: [organizationId, id], onDelete: Restrict)
+  postedToLedger       Boolean         @default(false)
+  category             String          @db.VarChar(32)
+  allocatedNetAmount   Decimal         @db.Decimal(20, 4)
+  allocatedTaxAmount   Decimal         @db.Decimal(20, 4)
+  allocatedGrossAmount Decimal         @db.Decimal(20, 4)
+  currency             String          @db.Char(3)
+  createdById          String          @db.Uuid
+  createdAt            DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@unique([invoiceId, tripId, category])
+  @@unique([organizationId, requestKey])
+  @@unique([organizationId, financeEntryId])
+  @@index([organizationId, tripId])
+}
+
+model WaitDisputeCase {
+  id                       String            @id @default(uuid()) @db.Uuid
+  organizationId           String            @db.Uuid
+  organization             Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tripId                   String            @db.Uuid
+  trip                     Trip              @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  bookingId                String?           @db.Uuid
+  booking                  TransportBooking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  routeSnapshotId          String?           @db.Uuid
+  routeSnapshot            RouteSnapshot?    @relation(fields: [organizationId, routeSnapshotId], references: [organizationId, id], onDelete: Restrict)
+  linkedFinanceEntryId     String?           @unique @db.Uuid
+  linkedFinanceEntry       FinanceEntry?     @relation(fields: [organizationId, linkedFinanceEntryId], references: [organizationId, id], onDelete: Restrict)
+  status                   WaitDisputeStatus @default(DRAFT)
+  contractFreeWaitMinutes  Int
+  totalRecordedWaitMinutes Int               @default(0)
+  billableWaitMinutes      Int               @default(0)
+  rateAmount               Decimal           @db.Decimal(20, 4)
+  rateUnit                 String            @default("HOURLY") @db.VarChar(16)
+  currency                 String            @db.Char(3)
+  claimedAmount            Decimal           @default(0) @db.Decimal(20, 4)
+  legalDisclaimer          String            @default("EVIDENCE_DOSSIER_NOT_BINDING_LEGAL_DECISION") @db.VarChar(80)
+  version                  Int               @default(1)
+  createdById              String            @db.Uuid
+  createdAt                DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime          @updatedAt @db.Timestamptz(3)
+
+  events                   WaitDisputeEvent[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, linkedFinanceEntryId])
+  @@index([organizationId, tripId])
+}
+
+model WaitDisputeEvent {
+  id                String          @id @default(uuid()) @db.Uuid
+  disputeId         String          @db.Uuid
+  organizationId    String          @db.Uuid
+  organization      Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  dispute           WaitDisputeCase @relation(fields: [organizationId, disputeId], references: [organizationId, id], onDelete: Cascade)
+  eventKind         String          @db.VarChar(32)
+  waitKind          String          @db.VarChar(32)
+  occurredAtUtc     DateTime        @db.Timestamptz(3)
+  endAtUtc          DateTime?       @db.Timestamptz(3)
+  durationMinutes   Int?
+  countsAsLegalRest Boolean         @default(false)
+  partyRole         SignerPartyRole
+  note              String?         @db.VarChar(500)
+  documentId        String?         @db.Uuid
+  document          Document?       @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  actorId           String          @db.Uuid
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([disputeId, occurredAtUtc])
+}
+
+model CustomerTrackingLink {
+  id                   String       @id @default(uuid()) @db.Uuid
+  organizationId       String       @db.Uuid
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tripId               String       @db.Uuid
+  trip                 Trip         @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  tokenHash            String       @unique @db.Char(64)
+  allowEpodSummary     Boolean      @default(true)
+  allowCmrStatus       Boolean      @default(true)
+  redactFinancials     Boolean      @default(true)
+  redactDriverIdentity Boolean      @default(true)
+  expiresAt            DateTime     @db.Timestamptz(3)
+  revokedAt            DateTime?    @db.Timestamptz(3)
+  createdById          String       @db.Uuid
+  createdAt            DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, tripId])
+  @@index([expiresAt])
+}
+
+model DocumentRetentionPolicy {
+  id                             String           @id @default(uuid()) @db.Uuid
+  organizationId                 String           @db.Uuid
+  organization                   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  category                       DocumentCategory
+  retentionDays                  Int
+  anonymizePersonalDataAfterDays Int?
+  legalBasisNote                 String           @db.VarChar(300)
+  updatedById                    String           @db.Uuid
+  updatedAt                      DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, category])
 }

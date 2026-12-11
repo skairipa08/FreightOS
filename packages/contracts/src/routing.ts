@@ -564,18 +564,23 @@ export const environmentalFuelImpactSchema = z.object({
 export const driverRuleRegimeSchema = z.enum(['EU_561_2006', 'AETR']);
 
 export const driverInitialStateInputSchema = z.strictObject({
-  regime: driverRuleRegimeSchema.default('EU_561_2006'),
+  regime: driverRuleRegimeSchema.optional(),
+  regimeSelected: z.boolean().optional(),
   regimeEffectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  multiManning: z.boolean().default(false),
+  multiManning: z.boolean().optional(),
+  multiManningKnown: z.boolean().optional(),
   historyKnown: z.boolean().default(false),
   drivingSinceLastBreakMinutes: z.number().int().min(0).max(270).default(0),
   dailyDrivingUsedMinutes: z.number().int().min(0).max(600).default(0),
   weeklyDrivingUsedMinutes: z.number().int().min(0).max(3360).default(0),
-  fortnightlyDrivingUsedMinutes: z.number().int().min(0).max(5400).default(0),
+  fortnightlyDrivingUsedMinutes: z.number().int().min(0).max(5400).optional(),
+  fortnightlyDrivingKnown: z.boolean().optional(),
   extendedDailyDrivingUsedThisWeek: z.number().int().min(0).max(2).default(0),
   reducedDailyRestsUsedSinceWeeklyRest: z.number().int().min(0).max(3).default(0),
   hoursSinceLastWeeklyRest: z.number().min(0).max(168).default(0),
-  lastWeeklyRestWasReduced: z.boolean().default(false),
+  lastWeeklyRestWasReduced: z.boolean().optional(),
+  weeklyRestCompensationKnown: z.boolean().optional(),
+  weeklyRestCompensationOwedMinutes: z.number().int().min(0).max(2700).optional(),
   allowSplitBreak15Plus30: z.boolean().default(false),
 });
 

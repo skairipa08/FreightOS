@@ -73,7 +73,20 @@ async function cleanInstall() {
     const routingIndex = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'RouteSnapshot_organizationId_tripId_createdAt_idx'`;
     assert.equal(routingIndex.length, 1);
-    console.log('Sprint 09 zinciri boş PostgreSQL şemasına kuruldu. Sefer, finans, katalog, pazaryeri, eşleştirme ve rota/toll yapıları doğrulandı.');
+    assert.deepEqual(await Promise.all([
+      db.document.count(), db.documentVersion.count(), db.documentLink.count(), db.documentShare.count(),
+      db.documentDownloadToken.count(), db.cmrDocument.count(), db.cmrRevision.count(),
+      db.electronicSignatureRecord.count(), db.epodRecord.count(), db.epodPhoto.count(),
+      db.documentExtractionJob.count(), db.documentExtractionField.count(),
+      db.documentInvoice.count(), db.invoiceTripAllocation.count(),
+      db.waitDisputeCase.count(), db.waitDisputeEvent.count(),
+      db.customerTrackingLink.count(), db.documentRetentionPolicy.count(),
+    ]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert.equal(await db.documentRequirementRule.count({ where: { organizationId: null } }), 10);
+    const docIndexes = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname IN ('EpodRecord_active_stop_key', 'DocumentInvoice_active_issuer_num_key', 'DocumentInvoice_active_content_hash_key', 'FinanceEntry_organizationId_id_key')`;
+    assert.equal(docIndexes.length, 4);
+    console.log('Sprint 10 zinciri boş PostgreSQL şemasına kuruldu. Dijital belgeler, CMR, ePOD, gereksinim kuralları ve fatura mutabakatı doğrulandı.');
   } finally { await db.$disconnect(); }
 }
 
@@ -168,6 +181,19 @@ async function verify() {
     assert.equal(await db.routeSnapshot.count(), 0);
     assert.equal(await db.tollChargeEvent.count(), 0);
     console.log('Sprint 08 → 09 yükseltmesi araç, sefer, finans ve eşleştirme kayıtlarını korudu.');
+    await db.$disconnect();
+    applyMigration('202612130001_time_aware_environmental_routing');
+    assert.equal(await db.routeSnapshot.count(), 0);
+    await db.$disconnect();
+    applyMigration('202612140001_digital_documents_cmr_trust');
+    assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), vehicleAfter08);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.equal(await db.document.count(), 0);
+    assert.equal(await db.documentRequirementRule.count({ where: { organizationId: null } }), 10);
+    const partialDocIndexes = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname IN ('EpodRecord_active_stop_key', 'DocumentInvoice_active_issuer_num_key', 'DocumentInvoice_active_content_hash_key')`;
+    assert.equal(partialDocIndexes.length, 3);
+    console.log('Sprint 09.5 → 10 yükseltmesi araç, sefer ve rota kayıtlarını korudu; baseline gereksinim kuralları ve kısmi indeksler doğrulandı.');
   } finally { await db.$disconnect(); }
 }
 

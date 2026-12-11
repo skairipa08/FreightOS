@@ -51,6 +51,8 @@ import {
   buildRouteCacheKey,
   computeEffectiveCacheTtlSeconds,
   computeGeometryFingerprint,
+  computeNextTariffAndBanBoundaryMs,
+  computeTariffAndBanWindowKey,
   deterministicDigest,
 } from './policy';
 import {
@@ -66,6 +68,7 @@ import {
   computeForwardBearingDeg,
   countryToDefaultTimeZone,
   formatLocalIsoInTimeZone,
+  getLocalHourAndDayOfWeek,
   interpolateGeometryCoordAtRatio,
   sumSegmentBreakdowns,
 } from './timeline';
@@ -745,6 +748,124 @@ export class TruckRoutingEngine {
 
     let prevSegmentEtas = new Map<string, string>();
     let prevWeatherHoursKey = '';
+    const buildDriverScheduleKey = (sim: typeof driverSim) =>
+      `${sim.summary.complianceStatus}|${sim.summary.totalBreakMinutes}|${sim.summary.totalDailyRestMinutes}|${sim.summary.totalWeeklyRestMinutes}|${sim.summary.scheduledEvents.map(e => `${e.kind}@${e.atSegmentId ?? ''}:${e.durationMinutes}`).join(',')}`;
+    const buildForecastBoundaryKey = (wx: WeatherSummary) =>
+      `${wx.coverageStatus}|${wx.samples.map(s => `${s.segmentId}:${s.horizonExceeded ? 1 : 0}:${s.forecastValidAt ? s.forecastValidAt.slice(0, 13) : 'NULL'}`).join(',')}`;
+    const SUNDAY_BAN_COUNTRIES = new Set(['DE', 'AT', 'FR', 'IT', 'PL', 'HU', 'CZ', 'SK', 'SI', 'HR', 'CH']);
+    const DYNAMIC_ISSUE_CODES = new Set([
+      'AT_NIGHT_HGV_RESTRICTION_WINDOW',
+      'EU_SUNDAY_HGV_BAN_WINDOW',
+      'TRAFFIC_INCIDENT_CLOSURE',
+    ]);
+    const evaluateDynamicRestrictions = (legsToCheck: RouteLeg[], traffic: TrafficSummary): { legs: RouteLeg[]; key: string } => {
+      const hgvKg = vehicleProfile.actualTotalCombinationKg ?? 40000;
+      const segKeys: string[] = [];
+      const updatedLegs = legsToCheck.map(leg => {
+        const baseViolations = leg.restrictions.violations.filter(v => !DYNAMIC_ISSUE_CODES.has(v.code));
+        const baseWarnings = leg.restrictions.warnings.filter(w => !DYNAMIC_ISSUE_CODES.has(w.code));
+        const dynWarnings: RouteRestrictions['warnings'] = [...baseWarnings];
+        const dynViolations: RouteRestrictions['violations'] = [...baseViolations];
+
+        for (const seg of leg.segments) {
+          const entryIso = seg.entryAtUtc ?? seg.estimatedArrivalAt;
+          const tz = seg.localTimeZone ?? countryToDefaultTimeZone(seg.countryCode);
+          const { localHour, dayOfWeek } = getLocalHourAndDayOfWeek(entryIso, tz);
+          const isAtNight = seg.countryCode === 'AT' && hgvKg > 7500 && (localHour >= 22 || localHour < 5);
+          const isSunBan = SUNDAY_BAN_COUNTRIES.has(seg.countryCode) && hgvKg > 7500 && dayOfWeek === 0 && localHour < 22;
+
+          if (isAtNight) {
+            dynWarnings.push({
+              code: 'AT_NIGHT_HGV_RESTRICTION_WINDOW',
+              dimension: 'TIME_BAN',
+              severity: 'WARNING',
+              countryCode: 'AT',
+              segmentId: seg.segmentId,
+              limitValue: '22:00-05:00 local',
+              vehicleValue: `${hgvKg} kg`,
+              message: 'Austria night HGV restriction window (22:00-05:00 local).',
+            });
+          }
+          if (isSunBan) {
+            dynWarnings.push({
+              code: 'EU_SUNDAY_HGV_BAN_WINDOW',
+              dimension: 'TIME_BAN',
+              severity: 'WARNING',
+              countryCode: seg.countryCode,
+              segmentId: seg.segmentId,
+              limitValue: 'Sun 00:00-22:00 local',
+              vehicleValue: `${hgvKg} kg`,
+              message: `Sunday/holiday HGV driving ban window active in ${seg.countryCode}.`,
+            });
+          }
+
+          const entryMs = Date.parse(entryIso);
+          const exitMs = Date.parse(seg.exitAtUtc ?? seg.estimatedArrivalAt);
+          const activeClosures = traffic.incidents.filter(inc => {
+            if (inc.kind !== 'CLOSURE' && inc.kind !== 'SEASONAL_RESTRICTION') return false;
+            if (inc.segmentId && inc.segmentId !== seg.segmentId) return false;
+            const fromMs = inc.validFrom ? Date.parse(inc.validFrom) : -Infinity;
+            const toMs = inc.validTo ? Date.parse(inc.validTo) : Infinity;
+            return Number.isFinite(entryMs) && Number.isFinite(exitMs) && exitMs >= fromMs && entryMs <= toMs;
+          });
+          for (const inc of activeClosures) {
+            dynWarnings.push({
+              code: 'TRAFFIC_INCIDENT_CLOSURE',
+              dimension: inc.kind === 'SEASONAL_RESTRICTION' ? 'SEASONAL' : 'TEMPORARY_CLOSURE',
+              severity: 'WARNING',
+              countryCode: seg.countryCode,
+              segmentId: seg.segmentId,
+              limitValue: inc.validTo ?? null,
+              vehicleValue: null,
+              message: inc.description,
+            });
+          }
+          segKeys.push(`${seg.segmentId}:${isAtNight ? 1 : 0}:${isSunBan ? 1 : 0}:${activeClosures.map(c => c.incidentId).sort().join(',')}`);
+        }
+
+        const hasTimeBanWarn = dynWarnings.some(w => w.dimension === 'TIME_BAN');
+        const hasTimeBanViol = dynViolations.some(v => v.dimension === 'TIME_BAN');
+        const hasTempClosureWarn = dynWarnings.some(w => w.dimension === 'TEMPORARY_CLOSURE');
+        const hasSeasonalWarn = dynWarnings.some(w => w.dimension === 'SEASONAL');
+        const timeDependentBan: RouteRestrictions['timeDependentBan'] = hasTimeBanViol
+          ? 'VIOLATION'
+          : hasTimeBanWarn
+            ? 'WARNING'
+            : leg.restrictions.timeDependentBan === 'WARNING' && !hasTimeBanWarn
+              ? (capability.vehicleRestrictions ? 'CHECKED_CLEAR' : 'NOT_CHECKED_PROVIDER_UNSUPPORTED')
+              : leg.restrictions.timeDependentBan;
+        const temporaryClosure: RouteRestrictions['temporaryClosure'] = hasTempClosureWarn
+          ? 'WARNING'
+          : leg.restrictions.temporaryClosure;
+        const seasonalRestriction: RouteRestrictions['seasonalRestriction'] = hasSeasonalWarn
+          ? 'WARNING'
+          : leg.restrictions.seasonalRestriction;
+
+        const nextRestrictions: RouteRestrictions = {
+          ...leg.restrictions,
+          timeDependentBan,
+          temporaryClosure,
+          seasonalRestriction,
+          violations: dynViolations,
+          warnings: dynWarnings,
+          legalClearanceConfirmed:
+            leg.restrictions.vehicleRestrictionsChecked
+            && leg.restrictions.unknownDimensions.length === 0
+            && dynViolations.length === 0
+            && dynWarnings.length === 0,
+        };
+        return { ...leg, restrictions: nextRestrictions };
+      });
+
+      const legKey = updatedLegs
+        .map(l => `${l.legId}:${l.restrictions.timeDependentBan}:${l.restrictions.temporaryClosure}:${l.restrictions.seasonalRestriction}:${l.restrictions.warnings.map(w => w.code).sort().join(',')}`)
+        .join('|');
+      return { legs: updatedLegs, key: `${legKey}##${segKeys.join('|')}` };
+    };
+
+    let prevDriverScheduleKey = buildDriverScheduleKey(driverSim);
+    let prevForecastBoundaryKey = buildForecastBoundaryKey(weatherSummary);
+    let prevRestrictionBoundaryKey = evaluateDynamicRestrictions(workingLegs, trafficSummary).key;
     let iterationsRun = 0;
     let converged = false;
     let convergenceReason = 'SINGLE_PASS_SUFFICIENT';
@@ -900,10 +1021,10 @@ export class TruckRoutingEngine {
         const arrTz = countryToDefaultTimeZone(leg.destination.countryCode ?? nextSegs[nextSegs.length - 1]?.countryCode);
         const legArrivalAt = nextSegs.length > 0 ? cursorIso : leg.arrivalAt;
 
-        const legDriverRestIncluded = Boolean(request.driverState?.historyKnown);
+        const legDriverRestIncluded = driverSim.summary.historyKnown;
         const legFeasibility: RouteLeg['deliveryFeasibilityStatus'] = !request.driverState
           ? 'UNVERIFIED_DRIVER_REST_NOT_CALCULATED'
-          : !request.driverState.historyKnown
+          : !driverSim.summary.historyKnown
             ? 'UNVERIFIED_MISSING_DRIVER_HISTORY'
             : driverSim.summary.deliveryWindow.status === 'MEETS_WINDOW'
               ? 'MEETS_WINDOW_VERIFIED'
@@ -925,13 +1046,23 @@ export class TruckRoutingEngine {
         };
       });
 
-      // 5) Weather sampling & matching at CURRENT segment ETAs (re-fetch only when hour bucket shifted!)
+      // 5) Weather sampling & matching at CURRENT segment ETAs (re-fetch when hour bucket OR forecast horizon validity shifts!)
       const sampleSpecs = buildAdaptiveWeatherSamplePoints(workingLegs);
       const nextWeatherHoursKey = sampleSpecs.map(sp => `${sp.segmentId}@${sp.etaUtc.slice(0, 13)}`).join('|');
+      const wxHorizonLimitMs = this.weatherProvider.horizonLimitHours * 3600_000;
+      const wxIssuedMs = Date.parse(request.quoteAsOfUtc ?? nowIso);
+      const forecastHorizonCrossed =
+        iter > 1
+        && sampleSpecs.some(sp => {
+          const prevSample = weatherSummary.samples.find(s => s.segmentId === sp.segmentId);
+          if (!prevSample) return false;
+          const nowExceeded = Date.parse(sp.etaUtc) - wxIssuedMs > wxHorizonLimitMs;
+          return nowExceeded !== prevSample.horizonExceeded;
+        });
       let weatherChanged = false;
 
       if (request.includeWeather !== false && this.weatherProvider.configured && sampleSpecs.length > 0) {
-        if (iter === 1 || nextWeatherHoursKey !== prevWeatherHoursKey) {
+        if (iter === 1 || nextWeatherHoursKey !== prevWeatherHoursKey || forecastHorizonCrossed) {
           if (iter > 1) triggeredWeatherRefresh = true;
           const batch = await this.weatherProvider.getBatchForecast(sampleSpecs, {
             nowUtc: nowIso,
@@ -1066,16 +1197,43 @@ export class TruckRoutingEngine {
         }
       }
 
+      // 6b) Re-evaluate time-dependent restrictions against shifted segment ETAs
+      const dynRestrictRes = evaluateDynamicRestrictions(workingLegs, trafficSummary);
+      workingLegs = dynRestrictRes.legs;
+      const nextDriverScheduleKey = buildDriverScheduleKey(driverSim);
+      const nextForecastBoundaryKey = buildForecastBoundaryKey(weatherSummary);
+      const nextRestrictionBoundaryKey = dynRestrictRes.key;
+      const driverScheduleChanged = nextDriverScheduleKey !== prevDriverScheduleKey;
+      const forecastBoundaryChanged = nextForecastBoundaryKey !== prevForecastBoundaryKey;
+      const restrictionBoundaryChanged = nextRestrictionBoundaryKey !== prevRestrictionBoundaryKey;
+
       lastShiftMinutes = Number(maxShiftMin.toFixed(1));
       prevSegmentEtas = nextSegmentEtas;
       prevWeatherHoursKey = nextWeatherHoursKey;
+      prevDriverScheduleKey = nextDriverScheduleKey;
+      prevForecastBoundaryKey = nextForecastBoundaryKey;
+      prevRestrictionBoundaryKey = nextRestrictionBoundaryKey;
 
-      if (iter > 1 && maxShiftMin < 10 && !weatherChanged && !tdTollRes.tariffChanged) {
+      if (
+        iter > 1
+        && maxShiftMin < 10
+        && !weatherChanged
+        && !tdTollRes.tariffChanged
+        && !driverScheduleChanged
+        && !forecastBoundaryChanged
+        && !restrictionBoundaryChanged
+      ) {
         converged = true;
         convergenceReason = 'CONVERGED_BELOW_10M_THRESHOLD';
         break;
       }
-      if (iter === 1 && !tdTollRes.tariffChanged && workingLegs.flatMap(l => l.segments).every(s => (s.durationBreakdown?.restMinutes ?? 0) === 0 && (s.durationBreakdown?.trafficDelayMinutes ?? 0) === 0)) {
+      if (
+        iter === 1
+        && !tdTollRes.tariffChanged
+        && !driverScheduleChanged
+        && !restrictionBoundaryChanged
+        && workingLegs.flatMap(l => l.segments).every(s => (s.durationBreakdown?.restMinutes ?? 0) === 0 && (s.durationBreakdown?.trafficDelayMinutes ?? 0) === 0)
+      ) {
         converged = true;
         convergenceReason = 'STABLE_FIRST_PASS';
         break;
@@ -1301,8 +1459,11 @@ export class TruckRoutingEngine {
 
     const originLocInput = request.vehicleStartLocation ?? request.pickupLocation;
     const primaryAdapter = adapters[0];
+    const isExplicitDeparture = Boolean(request.departureAt);
     const depTz = countryToDefaultTimeZone(request.pickupLocation.country ?? request.vehicleStartLocation?.country);
-    const localDepDate = formatLocalIsoInTimeZone(departureIso, depTz).slice(0, 10);
+    const localDepIso = formatLocalIsoInTimeZone(departureIso, depTz);
+    const localDepDate = localDepIso.slice(0, 10);
+    const localDepTime = localDepIso.slice(11, 16);
     const driverContextHash = request.driverState
       ? deterministicDigest(JSON.stringify(request.driverState)).slice(0, 16)
       : 'NO_DRIVER_STATE';
@@ -1314,7 +1475,11 @@ export class TruckRoutingEngine {
         maxIter: request.maxRecalculationIterations ?? 3,
       }),
     ).slice(0, 16);
-    const tariffRegimeKey = `${departureIso.slice(0, 10)}:${(vehicleProfile.actualTotalCombinationKg ?? 40000) > 3500 ? 'HGV' : 'LIGHT'}`;
+    const tariffRegimeKey = computeTariffAndBanWindowKey(
+      departureIso,
+      depTz,
+      vehicleProfile.actualTotalCombinationKg,
+    );
 
     const cacheKey = buildRouteCacheKey({
       origin: originLocInput,
@@ -1324,7 +1489,10 @@ export class TruckRoutingEngine {
       vehicleProfileHash: vehicleProfile.profileVersionHash,
       payloadKg: request.payloadKg,
       departureBucketIso: departureIso,
+      isExplicitDeparture,
       departureLocalDate: localDepDate,
+      departureLocalTime: localDepTime,
+      departureTimeZone: depTz,
       tariffRegimeKey,
       driverContextHash,
       environmentalContextHash: envContextHash,
@@ -1755,18 +1923,23 @@ export class TruckRoutingEngine {
           };
 
           if (!redact) {
-            const nextMidnightUtc = Date.UTC(
-              new Date(nowMs).getUTCFullYear(),
-              new Date(nowMs).getUTCMonth(),
-              new Date(nowMs).getUTCDate() + 1,
-              0,
-              0,
-              0,
-            );
+            const nextBoundaryMs = computeNextTariffAndBanBoundaryMs({
+              nowMs,
+              timeZone: depTz,
+            });
+            const wxValidDates = alternatives
+              .flatMap(a => [
+                a.weatherSummary?.provenance?.validTo ?? null,
+                ...(a.weatherSummary?.samples.map(s => s.provenance?.validTo ?? null) ?? []),
+              ])
+              .map(v => (v ? Date.parse(v) : NaN))
+              .filter(ms => Number.isFinite(ms) && ms >= nowMs);
+            const forecastValidUntilMs = wxValidDates.length > 0 ? Math.min(...wxValidDates) : null;
             const effectiveTtl = computeEffectiveCacheTtlSeconds({
               providerTtlSeconds: cap.cacheTtlSeconds,
               nowMs,
-              nextTariffBoundaryMs: nextMidnightUtc,
+              nextTariffBoundaryMs: nextBoundaryMs,
+              forecastValidUntilMs,
             });
             await this.cache.set(cacheKey, response, effectiveTtl, nowMs);
           }

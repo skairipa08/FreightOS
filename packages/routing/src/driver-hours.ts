@@ -111,6 +111,25 @@ export interface DriverSimulationResult {
  */
 export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSimulationResult {
   const effectiveDate = params.driverState?.regimeEffectiveDate ?? params.departureAtUtc.slice(0, 10);
+  const regimeSelected =
+    params.driverState?.regimeSelected !== undefined
+      ? params.driverState.regimeSelected
+      : params.driverState?.regime !== undefined;
+  const multiManningKnown =
+    params.driverState?.multiManningKnown !== undefined
+      ? params.driverState.multiManningKnown
+      : params.driverState?.multiManning !== undefined;
+  const fortnightlyDrivingKnown =
+    params.driverState?.fortnightlyDrivingKnown !== undefined
+      ? params.driverState.fortnightlyDrivingKnown
+      : params.driverState?.fortnightlyDrivingUsedMinutes !== undefined;
+  const weeklyRestCompensationKnown =
+    params.driverState?.weeklyRestCompensationKnown !== undefined
+      ? params.driverState.weeklyRestCompensationKnown
+      : params.driverState?.weeklyRestCompensationOwedMinutes !== undefined
+        ? true
+        : params.driverState?.lastWeeklyRestWasReduced === false;
+
   const regime: DriverRuleRegime = params.driverState?.regime ?? 'EU_561_2006';
   const rules = getDriverRuleset(regime, effectiveDate);
   const historyKnown = params.driverState?.historyKnown ?? false;
@@ -124,11 +143,30 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
   let reducedRestsUsed = params.driverState?.reducedDailyRestsUsedSinceWeeklyRest ?? 0;
   let elapsedSinceWeeklyRestMin = (params.driverState?.hoursSinceLastWeeklyRest ?? 0) * 60;
   let lastWeeklyWasReduced = params.driverState?.lastWeeklyRestWasReduced ?? false;
+  let owedWeeklyRestCompMin = Math.max(0, params.driverState?.weeklyRestCompensationOwedMinutes ?? 0);
 
   const warnings: string[] = [];
   if (!historyKnown) {
     warnings.push('DRIVER_TACHOGRAPH_HISTORY_UNKNOWN_CANNOT_CONFIRM_LEGAL_COMPLIANCE');
   }
+  if (!regimeSelected) {
+    warnings.push('DRIVER_REGIME_SELECTION_MISSING');
+  }
+  if (!multiManningKnown) {
+    warnings.push('DRIVER_MULTI_MANNING_STATUS_UNKNOWN');
+  }
+  if (!fortnightlyDrivingKnown) {
+    warnings.push('DRIVER_FORTNIGHTLY_DRIVING_HISTORY_UNKNOWN');
+  }
+  if (!weeklyRestCompensationKnown) {
+    warnings.push('DRIVER_WEEKLY_REST_COMPENSATION_UNKNOWN');
+  }
+  const allDriverHistoryConfirmed =
+    historyKnown
+    && regimeSelected
+    && multiManningKnown
+    && fortnightlyDrivingKnown
+    && weeklyRestCompensationKnown;
 
   let cursorIso = params.departureAtUtc;
   let totalDriving = 0;
@@ -165,9 +203,18 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
         || elapsedSinceWeeklyRestMin >= rules.maxHoursBetweenWeeklyRests * 60
       ) {
         const canReduce = !lastWeeklyWasReduced && weeklyDrive < rules.weeklyDriveLimitMin;
-        const weeklyRestDur = canReduce ? rules.weeklyRestReducedMin : rules.weeklyRestRegularMin;
+        const appliedCompMin = !canReduce && owedWeeklyRestCompMin > 0 ? owedWeeklyRestCompMin : 0;
+        const weeklyRestDur = canReduce
+          ? rules.weeklyRestReducedMin
+          : rules.weeklyRestRegularMin + appliedCompMin;
         const kind = canReduce ? 'WEEKLY_REST_REDUCED_24H' : 'WEEKLY_REST_45H';
         const endIso = addMinutesToIso(cursorIso, weeklyRestDur);
+        const baseReason =
+          weeklyDrive >= rules.weeklyDriveLimitMin
+            ? 'Weekly 56h driving limit reached'
+            : fortnightlyDrive >= rules.fortnightlyDriveLimitMin
+              ? 'Fortnightly 90h driving limit reached'
+              : '6x24h (144h) period since previous weekly rest elapsed';
         const ev: ScheduledRestEvent = {
           eventId: `rest-${allEvents.length + 1}`,
           kind,
@@ -177,14 +224,12 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
           durationMinutes: weeklyRestDur,
           localTimeZone: tz,
           localStartIso: formatLocalIsoInTimeZone(cursorIso, tz),
-          reason:
-            weeklyDrive >= rules.weeklyDriveLimitMin
-              ? 'Weekly 56h driving limit reached'
-              : fortnightlyDrive >= rules.fortnightlyDriveLimitMin
-                ? 'Fortnightly 90h driving limit reached'
-                : '6x24h (144h) period since previous weekly rest elapsed',
+          reason: appliedCompMin > 0 ? `${baseReason} (+${appliedCompMin}m reduced weekly rest compensation)` : baseReason,
           legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 6 & Art. 8(6) (2020/1054 cabin ban for 45h)' : 'AETR Art. 6 & Art. 8',
         };
+        if (appliedCompMin > 0) {
+          owedWeeklyRestCompMin = 0;
+        }
         segEvents.push(ev);
         allEvents.push(ev);
         segRest += weeklyRestDur;
@@ -363,7 +408,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
     const estMs = Date.parse(cursorIso);
     if (Number.isFinite(promisedMs) && Number.isFinite(estMs)) {
       slackMinutes = Math.round((promisedMs - estMs) / 60_000);
-      deliveryStatus = !historyKnown
+      deliveryStatus = !allDriverHistoryConfirmed
         ? 'UNVERIFIED_MISSING_HISTORY'
         : slackMinutes >= 0
           ? 'MEETS_WINDOW'
@@ -371,7 +416,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
     }
   }
 
-  const complianceStatus: DriverComplianceSummary['complianceStatus'] = !historyKnown
+  const complianceStatus: DriverComplianceSummary['complianceStatus'] = !allDriverHistoryConfirmed
     ? 'UNVERIFIED_MISSING_DRIVER_HISTORY'
     : deliveryStatus === 'MISSES_WINDOW'
       ? 'NON_COMPLIANT_WINDOW'
@@ -382,7 +427,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
       regime,
       ruleVersion: rules.ruleVersion,
       complianceStatus,
-      historyKnown,
+      historyKnown: allDriverHistoryConfirmed,
       multiManning,
       totalDrivingMinutes: totalDriving,
       totalBreakMinutes: totalBreak,

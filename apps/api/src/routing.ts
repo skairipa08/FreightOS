@@ -63,6 +63,8 @@ import {
   buildRouteCacheKey,
   buildTruckRouteProfile,
   computeEffectiveCacheTtlSeconds,
+  computeNextTariffAndBanBoundaryMs,
+  computeTariffAndBanWindowKey,
   countryToDefaultTimeZone,
   deterministicDigest,
   emptyBillingBreakdown,
@@ -219,8 +221,11 @@ export class RoutingService {
     nowIso: string,
   ): string {
     const departureIso = input.departureAt ?? nowIso;
+    const isExplicitDeparture = Boolean(input.departureAt);
     const depTz = countryToDefaultTimeZone(input.pickupLocation.country ?? input.vehicleStartLocation?.country);
-    const localDepDate = formatLocalIsoInTimeZone(departureIso, depTz).slice(0, 10);
+    const localDepIso = formatLocalIsoInTimeZone(departureIso, depTz);
+    const localDepDate = localDepIso.slice(0, 10);
+    const localDepTime = localDepIso.slice(11, 16);
     const driverContextHash = input.driverState
       ? deterministicDigest(JSON.stringify(input.driverState)).slice(0, 16)
       : 'NO_DRIVER_STATE';
@@ -232,7 +237,11 @@ export class RoutingService {
         maxIter: input.maxRecalculationIterations ?? 3,
       }),
     ).slice(0, 16);
-    const tariffRegimeKey = `${departureIso.slice(0, 10)}:${(vehicleProfile.actualTotalCombinationKg ?? 40000) > 3500 ? 'HGV' : 'LIGHT'}`;
+    const tariffRegimeKey = computeTariffAndBanWindowKey(
+      departureIso,
+      depTz,
+      vehicleProfile.actualTotalCombinationKg,
+    );
     return buildRouteCacheKey({
       origin: input.vehicleStartLocation ?? input.pickupLocation,
       pickup: input.pickupLocation,
@@ -241,7 +250,10 @@ export class RoutingService {
       vehicleProfileHash: vehicleProfile.profileVersionHash,
       payloadKg: input.payloadKg,
       departureBucketIso: departureIso,
+      isExplicitDeparture,
       departureLocalDate: localDepDate,
+      departureLocalTime: localDepTime,
+      departureTimeZone: depTz,
       tariffRegimeKey,
       driverContextHash,
       environmentalContextHash: envContextHash,
@@ -833,13 +845,27 @@ export class RoutingService {
 
     if (!response.cacheHit && effectiveAdapter && !finance.restrictedByRole && response.status !== 'UNAVAILABLE' && response.status !== 'PROVIDER_UNCONFIGURED') {
       const ck = this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso);
-      const nextMidnightUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0);
+      const depTz = countryToDefaultTimeZone(input.pickupLocation.country ?? input.vehicleStartLocation?.country);
+      const nowMs = now.getTime();
+      const nextBoundaryMs = computeNextTariffAndBanBoundaryMs({
+        nowMs,
+        timeZone: depTz,
+      });
+      const wxValidDates = rawResponse.alternatives
+        .flatMap(a => [
+          a.weatherSummary?.provenance?.validTo ?? null,
+          ...(a.weatherSummary?.samples.map(s => s.provenance?.validTo ?? null) ?? []),
+        ])
+        .map(v => (v ? Date.parse(v) : NaN))
+        .filter(ms => Number.isFinite(ms) && ms >= nowMs);
+      const forecastValidUntilMs = wxValidDates.length > 0 ? Math.min(...wxValidDates) : null;
       const effectiveTtl = computeEffectiveCacheTtlSeconds({
         providerTtlSeconds: effectiveAdapter.getCapability().cacheTtlSeconds,
-        nowMs: now.getTime(),
-        nextTariffBoundaryMs: nextMidnightUtc,
+        nowMs,
+        nextTariffBoundaryMs: nextBoundaryMs,
+        forecastValidUntilMs,
       });
-      await this.cache.setForTenant(organizationId, ck, rawResponse, effectiveTtl, now.getTime());
+      await this.cache.setForTenant(organizationId, ck, rawResponse, effectiveTtl, nowMs);
     }
 
     if (response.providerUsed) {
