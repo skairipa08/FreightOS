@@ -158,7 +158,10 @@ Tüm testler son kod değişikliğinden sonra yerel izole test ortamında çalı
 ## 13. GitHub ve CI Durumu
 
 - **Dal:** `sprint/08-smart-matching`
-- **Taslak PR:** `sprint/07.5-product-experience` tabanına açılan taslak PR bağlantısı ve Quality CI sonucu teslim adımında doğrulanmıştır.
+- **Taslak PR:** [#8 · Sprint 08: Smart Matching, Return Loads & Economic Decision Engine](https://github.com/skairipa08/FreightOS/pull/8) (`sprint/07.5-product-experience` tabanına açıldı)
+- **Quality CI (`b2ac909`):**
+  - [Quality · push (`48763321696`)](https://github.com/skairipa08/FreightOS/actions/runs/48763321696/job/149908568454) — **Başarılı** (`4m26s`)
+  - [Quality · pull_request (`48763331379`)](https://github.com/skairipa08/FreightOS/actions/runs/48763331379/job/149908601504) — **Başarılı** (`3m45s`)
 - **Korunan yerel dosya:** `apps/web/next-env.d.ts` commit'lere dahil edilmemiştir.
 
 ---
