@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Yok (Antigravity skill genişletmesi tamamlandı) |
-| Model | Gemini 4 Hydrogen (Medium) |
-| Aktif sprint | 07.5 · Ürün deneyimi (geliştirme yok; yalnızca dokümantasyon/skill kurulumu) |
-| Aktif Git dalı | `sprint/07.5-product-experience` |
-| Başlangıç commit'i | `fd96aa6` (`docs: establish multi-agent handoff protocol`) |
-| Son checkpoint commit'i | `sprint/07.5-product-experience^{/^docs: expand backend and engineering skills for Sprint 08}` |
-| Görev başlangıç zamanı | 2026-12-11T12:39:56+03:00 |
-| Son güncelleme zamanı | 2026-12-11T12:42:30+03:00 |
-| Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `D:/FreightOS` (`.agents/skills/` ve `docs/` güncellendi; uygulama kodu değiştirilmedi) |
-| Sonraki görev | Sprint 07.5 PR #7 kontrollerini doğrula ve kullanıcı onayıyla Sprint 08 geliştirmesine başla. |
+| Aktif ajan | Antigravity (Ana ajan) |
+| Model | Gemini 4 Neon (Medium) |
+| Aktif sprint | 08 · Smart Matching, Return Loads & Economic Decision Engine |
+| Aktif Git dalı | `sprint/08-smart-matching` |
+| Başlangıç commit'i | `6410f64` (`docs: expand backend and engineering skills for Sprint 08`) |
+| Son checkpoint commit'i | `sprint/08-smart-matching` (başlangıç aşaması) |
+| Görev başlangıç zamanı | 2026-12-11T12:55:00+03:00 |
+| Son güncelleme zamanı | 2026-12-11T12:55:00+03:00 |
+| Görev durumu | `IN_PROGRESS` |
+| Aktif çalışma alanı | `D:/FreightOS` (`apps/web/next-env.d.ts` yerel değişikliği korunuyor) |
+| Sonraki görev | Saf eşleştirme çekirdeği (`@freightos/matching`), Zod sözleşmeleri, PostgreSQL migration ve NestJS `MatchingModule` uygulaması. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
