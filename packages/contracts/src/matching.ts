@@ -99,6 +99,8 @@ export const matchingSearchInputSchema = z.strictObject({
   fuelPriceCurrency: financeCurrency.optional(),
   exchange: z.array(exchangeInput).max(12).default([]),
   variableOnly: z.boolean().default(false),
+  useTruckRouting: z.boolean().optional(),
+  routeBudget: z.number().int().min(0).max(100).optional(),
   page: z.number().int().min(1).max(1000).default(1),
   limit: z.number().int().min(1).max(50).default(20),
 });
@@ -157,6 +159,8 @@ export const returnLoadSearchInputSchema = z.strictObject({
   fuelPrice: decimalInput.optional(),
   fuelPriceCurrency: financeCurrency.optional(),
   exchange: z.array(exchangeInput).max(12).default([]),
+  useTruckRouting: z.boolean().optional(),
+  routeBudget: z.number().int().min(0).max(100).optional(),
   page: z.number().int().min(1).max(1000).default(1),
   limit: z.number().int().min(1).max(50).default(20),
 });
@@ -271,6 +275,15 @@ export const matchingScanScopeSchema = z.object({
   economicallyEvaluatedListings: z.number().int(),
   partialScan: z.boolean(),
   budgetExhausted: z.boolean(),
+  eligibleCandidates: z.number().int().optional(),
+  routedCandidates: z.number().int().optional(),
+  routeCacheHits: z.number().int().optional(),
+  routeCacheMisses: z.number().int().optional(),
+  providerCalls: z.number().int().optional(),
+  routeBudget: z.number().int().optional(),
+  remainingQuota: z.number().int().optional(),
+  routeBudgetExhausted: z.boolean().optional(),
+  providerErrorCount: z.number().int().optional(),
 });
 
 export const matchingSearchResponseSchema = z.object({
@@ -371,10 +384,10 @@ export const consolidationContractSchema = z.object({
   stopOrderVerified: z.literal(false),
 });
 
-// Architectural provider-agnostic contract for Sprint 09 Truck Routing & Automatic Tolls (PTV / HERE).
+// Provider-agnostic contract for Sprint 09 Truck Routing & Automatic Tolls (PTV / HERE / CUSTOM / FIXTURE).
 export const routeProviderContractSchema = z.object({
-  status: z.literal('PLANNED_SPRINT_09'),
-  provider: z.enum(['PTV_LOGISTICS', 'HERE', 'CUSTOM']),
+  status: z.enum(['PLANNED_SPRINT_09', 'ACTIVE', 'UNAVAILABLE']),
+  provider: z.enum(['PTV_LOGISTICS', 'HERE', 'CUSTOM', 'FIXTURE']),
   loadedLegKm: decimalInput,
   emptyApproachKm: decimalInput,
   emptyReturnKm: decimalInput.nullable(),
@@ -384,6 +397,10 @@ export const routeProviderContractSchema = z.object({
   tollCurrency: financeCurrency.nullable(),
   vehicleRestrictionsChecked: z.boolean(),
   alternativeRouteCount: z.number().int().nonnegative(),
+  tollCoverageStatus: z.enum(['VERIFIED_PRICED', 'VERIFIED_FREE_ROAD', 'PARTIAL', 'UNAVAILABLE']).optional(),
+  dataSourceKind: z.enum(['LIVE_PROVIDER', 'FIXTURE_SYNTHETIC', 'USER_PROVIDED', 'UNAVAILABLE']).optional(),
+  snapshotId: idSchema.nullable().optional(),
+  selectedAlternativeId: z.string().nullable().optional(),
 });
 
 export type EligibilityStatus = z.infer<typeof eligibilityStatusSchema>;

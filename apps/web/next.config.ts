@@ -6,7 +6,7 @@ if (!['http:', 'https:'].includes(apiOrigin.protocol) || apiOrigin.origin !== ap
 }
 
 const config: NextConfig = {
-  transpilePackages: ['@freightos/contracts', '@freightos/cpie'],
+  transpilePackages: ['@freightos/contracts', '@freightos/cpie', '@freightos/routing'],
   async rewrites() {
     return [{ source: '/api/v1/:path*', destination: apiOrigin.origin + '/api/v1/:path*' }];
   },

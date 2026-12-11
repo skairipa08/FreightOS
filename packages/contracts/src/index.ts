@@ -102,3 +102,4 @@ export * from './finance';
 export * from './catalog';
 export * from './marketplace';
 export * from './matching';
+export * from './routing';

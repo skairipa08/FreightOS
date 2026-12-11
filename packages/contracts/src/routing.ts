@@ -1,0 +1,730 @@
+import { z } from 'zod';
+import { country, idSchema } from './index';
+import { decimalInput, evidenceClass, exchangeInput, financeCurrency, sourceSchema } from './finance';
+import { energySchema } from './finance';
+import { vehicleTypeSchema } from './vehicles';
+
+const instant = z.iso.datetime({ offset: true });
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+export const routingProviderIdSchema = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
+export const dataSourceKindSchema = z.enum(['LIVE_PROVIDER', 'FIXTURE_SYNTHETIC', 'USER_PROVIDED', 'UNAVAILABLE']);
+
+export const countryTollSupportSchema = z.enum([
+  'SUPPORTED_VERIFIED',
+  'PARTIAL_COVERAGE',
+  'VIGNETTE_ONLY',
+  'UNVERIFIED_EXTERNAL',
+  'UNSUPPORTED',
+]);
+
+export const countryTollCoverageEntrySchema = z.object({
+  countryCode: country,
+  countryNameTr: z.string(),
+  countryNameEn: z.string(),
+  countryNameDe: z.string(),
+  corridorPriority: z.enum(['TR_EU_PRIMARY', 'EU_CORE', 'NON_EU_CORRIDOR']),
+  distanceTollSupported: z.boolean(),
+  vignetteSupported: z.boolean(),
+  bridgeTunnelSupported: z.boolean(),
+  ferryRailSupported: z.boolean(),
+  euroCo2ClassDifferentiated: z.boolean(),
+  supportStatus: countryTollSupportSchema,
+  notes: z.string(),
+});
+
+export const providerCapabilitySchema = z.object({
+  providerId: routingProviderIdSchema,
+  displayName: z.string(),
+  isSyntheticTestOnly: z.boolean(),
+  configured: z.boolean(),
+  geocoding: z.boolean(),
+  reverseGeocoding: z.boolean(),
+  truckRouting: z.boolean(),
+  alternativeRoutes: z.boolean(),
+  geometry: z.boolean(),
+  roadSegments: z.boolean(),
+  countryBreakdown: z.boolean(),
+  tollCalculation: z.boolean(),
+  vignetteSupport: z.boolean(),
+  ferryRailTolls: z.boolean(),
+  vehicleRestrictions: z.boolean(),
+  routeMatrix: z.boolean(),
+  trafficCapabilities: z.enum(['NONE', 'HISTORICAL_SCHEDULED', 'LIVE_TRAFFIC']),
+  cacheTtlSeconds: z.number().int().nonnegative(),
+  cachePolicy: z.string(),
+  supportedCountries: z.array(country),
+  partialCountries: z.array(country),
+  unverifiedCountries: z.array(country),
+});
+
+export const providerHealthStatusSchema = z.enum(['HEALTHY', 'DEGRADED', 'CIRCUIT_OPEN', 'UNCONFIGURED', 'BLOCKED_EXTERNAL_PROVIDER']);
+
+export const providerHealthSchema = z.object({
+  providerId: routingProviderIdSchema,
+  status: providerHealthStatusSchema,
+  configured: z.boolean(),
+  isSyntheticTestOnly: z.boolean(),
+  circuitState: z.enum(['CLOSED', 'OPEN', 'HALF_OPEN']),
+  consecutiveFailures: z.number().int().nonnegative(),
+  lastErrorCode: z.string().nullable(),
+  lastCheckedAt: instant.nullable(),
+});
+
+export const locationKindSchema = z.enum([
+  'FULL_ADDRESS',
+  'POSTAL_CODE',
+  'CITY_COUNTRY',
+  'COORDINATES',
+  'WAREHOUSE',
+  'FACTORY',
+  'LOGISTICS_TERMINAL',
+  'PICKUP_POINT',
+  'DELIVERY_POINT',
+  'MAP_PIN',
+  'VEHICLE_LAST_KNOWN',
+  'LIVE_GPS',
+]);
+
+export const locationPrecisionSchema = z.enum([
+  'GATE_EXACT',
+  'BUILDING_ROOFTOP',
+  'STREET_SEGMENT',
+  'POSTAL_AREA',
+  'CITY_APPROXIMATE',
+  'REGION_APPROXIMATE',
+  'UNVERIFIED',
+]);
+
+export const locationVerificationStatusSchema = z.enum([
+  'VERIFIED',
+  'USER_CONFIRMED',
+  'AMBIGUOUS',
+  'APPROXIMATE',
+  'UNVERIFIED',
+]);
+
+export const routingLocationInputSchema = z.strictObject({
+  id: idSchema.optional(),
+  kind: locationKindSchema.default('CITY_COUNTRY'),
+  addressLine: text(240).optional(),
+  postalCode: text(24).optional(),
+  city: text(120).optional(),
+  country: country.optional(),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
+  gateLat: z.number().min(-90).max(90).nullable().optional(),
+  gateLng: z.number().min(-180).max(180).nullable().optional(),
+  gateLabel: text(120).optional(),
+  timeZone: text(80).optional(),
+  source: z.string().trim().min(1).max(64).optional(),
+  userConfirmedPin: z.boolean().optional(),
+  selectedAlternativeId: text(120).optional(),
+  updatedAt: instant.optional(),
+});
+
+export const geocodingCandidateSchema = z.object({
+  candidateId: z.string(),
+  label: z.string(),
+  normalizedAddress: z.string(),
+  city: z.string(),
+  region: z.string().nullable(),
+  postalCode: z.string().nullable(),
+  countryCode: country,
+  timeZone: z.string().nullable(),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  precision: locationPrecisionSchema,
+  confidence: z.number().min(0).max(1),
+});
+
+export const resolvedLocationSchema = z.object({
+  id: idSchema.nullable(),
+  kind: locationKindSchema,
+  source: z.string(),
+  precision: locationPrecisionSchema,
+  geocodingProvider: routingProviderIdSchema.nullable(),
+  verificationStatus: locationVerificationStatusSchema,
+  updatedAt: instant.nullable(),
+  countryCode: country.nullable(),
+  city: z.string().nullable(),
+  postalCode: z.string().nullable(),
+  timeZone: z.string().nullable(),
+  confidence: z.number().min(0).max(1).nullable(),
+  originalAddress: z.string().nullable(),
+  normalizedAddress: z.string().nullable(),
+  lat: z.number().min(-90).max(90).nullable(),
+  lng: z.number().min(-180).max(180).nullable(),
+  gateLat: z.number().min(-90).max(90).nullable(),
+  gateLng: z.number().min(-180).max(180).nullable(),
+  gateOperationalOffsetM: z.number().nonnegative().nullable(),
+  doorToDoorVerified: z.boolean(),
+  approximateWarning: z.boolean(),
+  alternatives: z.array(geocodingCandidateSchema),
+});
+
+export const geocodeRequestSchema = z.strictObject({
+  location: routingLocationInputSchema,
+  preferredProvider: routingProviderIdSchema.optional(),
+  persistReference: z.boolean().default(false),
+});
+
+export const geocodeResponseSchema = z.object({
+  status: z.enum(['RESOLVED', 'AMBIGUOUS', 'APPROXIMATE', 'UNAVAILABLE', 'PROVIDER_UNCONFIGURED']),
+  providerId: routingProviderIdSchema.nullable(),
+  dataSourceKind: dataSourceKindSchema,
+  location: resolvedLocationSchema,
+  referenceId: idSchema.nullable(),
+  warnings: z.array(z.string()),
+});
+
+export const adrTunnelCodeSchema = z.enum(['NONE', 'B', 'C', 'D', 'E']);
+export const euroEmissionClassSchema = z.enum(['EURO_6', 'EURO_5', 'EURO_4', 'EURO_3', 'EURO_2', 'EURO_1', 'ZERO_EMISSION', 'UNKNOWN']);
+export const co2TollClassSchema = z.enum(['CLASS_1', 'CLASS_2', 'CLASS_3', 'CLASS_4', 'CLASS_5', 'UNKNOWN']);
+
+export const truckRouteProfileSchema = z.object({
+  vehicleId: idSchema.nullable(),
+  trailerId: idSchema.nullable(),
+  vehicleCategory: vehicleTypeSchema,
+  combinationType: z.enum(['TRACTOR_TRAILER', 'TRACTOR_SOLO', 'RIGID', 'VAN']),
+  totalLengthMm: z.number().int().positive().nullable(),
+  totalWidthMm: z.number().int().positive().nullable(),
+  totalHeightMm: z.number().int().positive().nullable(),
+  tractorCurbKg: z.number().int().positive().nullable(),
+  trailerCurbKg: z.number().int().positive().nullable(),
+  payloadKg: z.number().int().nonnegative(),
+  actualTotalCombinationKg: z.number().int().positive().nullable(),
+  technicalMaxCombinationKg: z.number().int().positive().nullable(),
+  totalAxleCount: z.number().int().positive().nullable(),
+  axleLoadsKg: z.array(z.number().int().positive()).nullable(),
+  euroClass: euroEmissionClassSchema,
+  co2Class: co2TollClassSchema,
+  adrClass: z.string().nullable(),
+  adrTunnelCode: adrTunnelCodeSchema,
+  fuelEnergyType: energySchema.nullable(),
+  specialPermits: z.array(z.string()),
+  profileVersionHash: z.string(),
+  missingFields: z.array(z.string()),
+});
+
+export const restrictionStatusSchema = z.enum([
+  'CHECKED_CLEAR',
+  'VIOLATION',
+  'WARNING',
+  'NOT_CHECKED_MISSING_PROFILE',
+  'NOT_CHECKED_PROVIDER_UNSUPPORTED',
+]);
+
+export const restrictionIssueSchema = z.object({
+  code: z.string(),
+  dimension: z.enum([
+    'HEIGHT',
+    'WIDTH',
+    'LENGTH',
+    'WEIGHT',
+    'AXLE_LOAD',
+    'TRUCK_BAN',
+    'ADR_TUNNEL',
+    'LOW_EMISSION_ZONE',
+    'TIME_BAN',
+    'TEMPORARY_CLOSURE',
+    'SEASONAL',
+  ]),
+  severity: z.enum(['VIOLATION', 'WARNING', 'UNKNOWN']),
+  countryCode: country.nullable(),
+  segmentId: z.string().nullable(),
+  limitValue: z.string().nullable(),
+  vehicleValue: z.string().nullable(),
+  message: z.string(),
+});
+
+export const routeRestrictionsSchema = z.object({
+  height: restrictionStatusSchema,
+  width: restrictionStatusSchema,
+  length: restrictionStatusSchema,
+  totalWeight: restrictionStatusSchema,
+  axleLoad: restrictionStatusSchema,
+  truckBan: restrictionStatusSchema,
+  adrTunnel: restrictionStatusSchema,
+  lowEmissionZone: restrictionStatusSchema,
+  timeDependentBan: restrictionStatusSchema,
+  temporaryClosure: restrictionStatusSchema,
+  seasonalRestriction: restrictionStatusSchema,
+  vehicleRestrictionsChecked: z.boolean(),
+  legalClearanceConfirmed: z.boolean(),
+  checkedDimensions: z.array(z.string()),
+  unknownDimensions: z.array(z.string()),
+  violations: z.array(restrictionIssueSchema),
+  warnings: z.array(restrictionIssueSchema),
+  legalComplianceDisclaimer: z.literal('NOT_FULL_LEGAL_COMPLIANCE'),
+});
+
+export const tollChargeTypeSchema = z.enum([
+  'DISTANCE_TOLL',
+  'VIGNETTE',
+  'BRIDGE',
+  'TUNNEL',
+  'SPECIAL_ROAD',
+  'FERRY',
+  'RAIL',
+  'URBAN_LEZ',
+]);
+
+export const tollCoverageStatusSchema = z.enum([
+  'VERIFIED_PRICED',
+  'VERIFIED_FREE_ROAD',
+  'PARTIAL',
+  'UNAVAILABLE',
+]);
+
+export const vignetteOwnershipSchema = z.enum([
+  'EXISTING_VALID',
+  'NEW_PURCHASE_REQUIRED',
+  'NOT_APPLICABLE',
+]);
+
+export const tollManualOverrideSchema = z.object({
+  overriddenBy: idSchema,
+  overriddenAt: instant,
+  reason: z.string().min(3).max(240),
+  sourceLabel: z.string().min(1).max(120),
+  originalAmount: decimalInput.nullable(),
+  originalCurrency: financeCurrency.nullable(),
+  originalCoverageStatus: tollCoverageStatusSchema,
+});
+
+export const tollChargeEventSchema = z.object({
+  chargeEventId: z.string(),
+  chargeKey: z.string(),
+  country: country,
+  operator: z.string(),
+  chargeType: tollChargeTypeSchema,
+  segmentId: z.string().nullable(),
+  crossingAt: instant.nullable(),
+  vehicleClass: z.string(),
+  amount: decimalInput.nullable(),
+  currency: financeCurrency,
+  normalizedAmount: decimalInput.nullable(),
+  normalizedCurrency: financeCurrency,
+  taxBasis: z.enum(['NET', 'GROSS', 'EXEMPT', 'UNKNOWN']),
+  tariffVersion: z.string(),
+  source: z.string(),
+  calculatedAt: instant,
+  coverageStatus: tollCoverageStatusSchema,
+  vignetteOwnership: vignetteOwnershipSchema.default('NOT_APPLICABLE'),
+  vignetteValidityWindow: z.object({ from: instant, to: instant }).nullable().default(null),
+  additionalCashOutflow: decimalInput.nullable().default(null),
+  accountingAllocatedAmount: decimalInput.nullable().default(null),
+  isParentSummary: z.boolean().default(false),
+  manualOverride: tollManualOverrideSchema.nullable().default(null),
+});
+
+export const tollCountryTotalSchema = z.object({
+  countryCode: country,
+  distanceKm: z.number().nonnegative(),
+  tollRoadKm: z.number().nonnegative(),
+  freeRoadKm: z.number().nonnegative(),
+  unknownTollKm: z.number().nonnegative(),
+  knownAmount: decimalInput,
+  currency: financeCurrency,
+  coverageStatus: tollCoverageStatusSchema,
+});
+
+export const tollSummarySchema = z.object({
+  coverageStatus: tollCoverageStatusSchema,
+  currency: financeCurrency,
+  knownTotalAmount: decimalInput,
+  completeTotalAmount: decimalInput.nullable(),
+  cashOutflowAdditionalAmount: decimalInput,
+  accountingAllocatedAmount: decimalInput,
+  verifiedFreeRoadKm: z.number().nonnegative(),
+  unknownTollKm: z.number().nonnegative(),
+  doubleCountCheckPassed: z.boolean(),
+  vignetteDeduplicatedCount: z.number().int().nonnegative(),
+  countryTotals: z.array(tollCountryTotalSchema),
+  events: z.array(tollChargeEventSchema),
+  missingCountries: z.array(country),
+});
+
+export const routeLegKindSchema = z.enum([
+  'EMPTY_APPROACH',
+  'LOADED_HAUL',
+  'RETURN_EMPTY_APPROACH',
+  'RETURN_LOADED_HAUL',
+  'RETURN_POST_EMPTY',
+  'BASELINE_EMPTY_RETURN',
+  'WAYPOINT_SEGMENT',
+]);
+
+export const routeSegmentSchema = z.object({
+  segmentId: z.string(),
+  sequence: z.number().int().nonnegative(),
+  countryCode: country,
+  roadName: z.string().nullable(),
+  roadClass: z.enum(['MOTORWAY', 'TRUNK', 'PRIMARY', 'SECONDARY', 'URBAN', 'FERRY', 'RAIL', 'UNKNOWN']),
+  isTollRoad: z.boolean().nullable(),
+  distanceKm: z.number().nonnegative(),
+  drivingMinutes: z.number().nonnegative(),
+  estimatedArrivalAt: instant,
+  // Sprint 09.5 forward-compatible hooks (never fake-populated when unintegrated)
+  trafficDelayIncludedInEta: z.boolean(),
+  trafficDelayMinutesIncluded: z.number().nonnegative(),
+  elevationGainM: z.number().nullable(),
+  averageGradePct: z.number().nullable(),
+  weatherSampleAtIso: instant,
+  weatherCondition: z.string().nullable(),
+  windSpeedKmh: z.number().nonnegative().nullable(),
+  windDirectionDeg: z.number().min(0).max(360).nullable(),
+  borderWaitMinutes: z.number().nonnegative().nullable(),
+});
+
+export const routeLegCountryBreakdownSchema = z.object({
+  countryCode: country,
+  distanceKm: z.number().nonnegative(),
+  drivingMinutes: z.number().nonnegative(),
+  tollAmount: decimalInput.nullable(),
+  currency: financeCurrency,
+  coverageStatus: tollCoverageStatusSchema,
+});
+
+export const routeLegSchema = z.object({
+  legId: z.string(),
+  legKind: routeLegKindSchema,
+  sequence: z.number().int().nonnegative(),
+  origin: resolvedLocationSchema,
+  destination: resolvedLocationSchema,
+  payloadKg: z.number().int().nonnegative(),
+  isLoaded: z.boolean(),
+  vehicleProfileHash: z.string(),
+  distanceKm: z.number().nonnegative(),
+  drivingMinutes: z.number().nonnegative(),
+  calendarDurationMinutes: z.number().nonnegative(),
+  departureAt: instant,
+  arrivalAt: instant,
+  driverRestIncluded: z.literal(false),
+  deliveryFeasibilityStatus: z.enum(['UNVERIFIED_DRIVER_REST_NOT_CALCULATED']),
+  geometry: z.array(z.tuple([z.number(), z.number()])),
+  geometryFingerprint: z.string(),
+  countryBreakdown: z.array(routeLegCountryBreakdownSchema),
+  segments: z.array(routeSegmentSchema),
+  tollSummary: tollSummarySchema,
+  restrictions: routeRestrictionsSchema,
+  providerId: routingProviderIdSchema.nullable(),
+  providerVersion: z.string().nullable(),
+  dataSourceKind: dataSourceKindSchema,
+});
+
+export const routeObjectiveSchema = z.enum([
+  'FASTEST',
+  'SHORTEST',
+  'LOWEST_ECONOMIC_COST',
+  'AVOID_TOLLS',
+  'AVOID_FERRY',
+  'AVOID_COUNTRIES',
+  'CUSTOM_WAYPOINTS',
+]);
+
+export const routeEconomicLineSchema = z.object({
+  category: z.string(),
+  status: z.enum(['MEASURED', 'CERTIFIED', 'QUOTED', 'ESTIMATED', 'MISSING', 'NOT_APPLICABLE']),
+  quantity: z.string().nullable(),
+  unit: z.string().nullable(),
+  unitPrice: z.string().nullable(),
+  amount: z.string().nullable(),
+  currency: financeCurrency,
+  source: sourceSchema.nullable(),
+  calculatedAt: instant,
+  confidence: evidenceClass,
+  assumption: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+
+export const countryCostAllocationSchema = z.object({
+  countryCode: country,
+  distanceKm: z.number().nonnegative(),
+  distanceShareRatio: z.string(),
+  directTollAmount: z.string().nullable(),
+  allocatedFuelAmount: z.string().nullable(),
+  allocatedFixedAndTimeAmount: z.string().nullable(),
+  totalAllocatedAmount: z.string().nullable(),
+  currency: financeCurrency,
+  allocationMethod: z.literal('PROPORTIONAL_BY_ROAD_KM_AND_DIRECT_COUNTRY_TOLL'),
+  allocatedOnlyNotAddedToTotal: z.literal(true),
+});
+
+export const routeEconomicSummarySchema = z.object({
+  comparable: z.boolean(),
+  economicScope: z.enum(['FULL', 'VARIABLE', 'UNAVAILABLE']),
+  currency: financeCurrency,
+  revenue: z.string().nullable(),
+  fuelLitres: z.string().nullable(),
+  fuelCost: z.string().nullable(),
+  tollCost: z.string().nullable(),
+  knownCost: z.string().nullable(),
+  totalCost: z.string().nullable(),
+  profit: z.string().nullable(),
+  margin: z.string().nullable(),
+  breakEven: z.string().nullable(),
+  targetRevenue: z.string().nullable(),
+  costPerKm: z.string().nullable(),
+  profitPerKm: z.string().nullable(),
+  profitPerDay: z.string().nullable(),
+  vehicleDays: z.string().nullable(),
+  coverage: z.enum(['FULL', 'PARTIAL', 'VARIABLE', 'UNAVAILABLE']),
+  evidence: evidenceClass,
+  missingCategories: z.array(z.string()),
+  explanations: z.array(z.string()),
+  lines: z.array(routeEconomicLineSchema),
+  countryAllocation: z.array(countryCostAllocationSchema),
+  redactedByRole: z.boolean(),
+});
+
+export const routeAlternativeSchema = z.object({
+  alternativeId: z.string(),
+  label: z.string(),
+  objectivesMatched: z.array(routeObjectiveSchema),
+  isRecommended: z.boolean(),
+  optimalityDisclaimer: z.literal('BEST_AMONG_RETURNED_PROVIDER_ALTERNATIVES_NOT_GLOBAL_OPTIMUM'),
+  totalDistanceKm: z.number().nonnegative(),
+  emptyDistanceKm: z.number().nonnegative(),
+  loadedDistanceKm: z.number().nonnegative(),
+  totalDrivingMinutes: z.number().nonnegative(),
+  totalCalendarMinutes: z.number().nonnegative(),
+  geometryFingerprint: z.string(),
+  countrySequence: z.array(country),
+  legs: z.array(routeLegSchema),
+  tollSummary: tollSummarySchema,
+  restrictions: routeRestrictionsSchema,
+  economicSummary: routeEconomicSummarySchema.nullable(),
+  routeConfidence: z.enum(['VERIFIED_TRUCK_ROUTE', 'APPROXIMATE_CITY_LEVEL_ROUTE', 'USER_ROAD_DISTANCE', 'UNAVAILABLE']),
+  doorToDoorVerified: z.boolean(),
+  dataSourceKind: dataSourceKindSchema,
+  providerId: routingProviderIdSchema.nullable(),
+  providerVersion: z.string().nullable(),
+  freshnessUpdatedAt: instant,
+  warnings: z.array(z.string()),
+});
+
+export const routeWaypointInputSchema = z.strictObject({
+  location: routingLocationInputSchema,
+  stopKind: z.enum(['LOAD', 'UNLOAD', 'BORDER', 'CUSTOMS', 'WAYPOINT']).default('WAYPOINT'),
+  payloadDeltaKg: z.number().int().min(-100_000).max(100_000).default(0),
+  dwellMinutes: z.number().int().min(0).max(10_080).default(0),
+});
+
+export const routeCalculateRequestSchema = z.strictObject({
+  vehicleId: idSchema.optional(),
+  trailerId: idSchema.nullable().optional(),
+  driverId: idSchema.optional(),
+  listingId: idSchema.optional(),
+  tripId: idSchema.optional(),
+  freightId: idSchema.optional(),
+  vehicleStartLocation: routingLocationInputSchema.optional(),
+  pickupLocation: routingLocationInputSchema,
+  deliveryLocation: routingLocationInputSchema,
+  waypoints: z.array(routeWaypointInputSchema).max(12).default([]),
+  departureAt: instant.optional(),
+  payloadKg: z.number().int().nonnegative().max(100_000).default(0),
+  adrClass: z.string().trim().max(16).optional(),
+  adrTunnelCode: adrTunnelCodeSchema.optional(),
+  revenue: decimalInput.optional(),
+  revenueCurrency: financeCurrency.optional(),
+  currency: financeCurrency.default('EUR'),
+  objectives: z.array(routeObjectiveSchema).min(1).max(7).default(['FASTEST', 'SHORTEST', 'LOWEST_ECONOMIC_COST']),
+  avoidTolls: z.boolean().default(false),
+  avoidFerry: z.boolean().default(false),
+  avoidCountries: z.array(country).max(15).default([]),
+  existingVignettes: z.array(z.strictObject({
+    countryCode: country,
+    validFrom: instant,
+    validTo: instant,
+  })).max(15).default([]),
+  preferredProvider: routingProviderIdSchema.optional(),
+  allowFallbackProvider: z.boolean().default(true),
+  fuelPrice: decimalInput.optional(),
+  fuelPriceCurrency: financeCurrency.optional(),
+  exchange: z.array(exchangeInput).max(12).default([]),
+  variableOnly: z.boolean().default(false),
+  persistSnapshot: z.boolean().default(false),
+  userProvidedDistance: z.strictObject({
+    loadedKm: decimalInput,
+    emptyKm: decimalInput,
+  }).optional(),
+});
+
+export const routeCalculateResponseSchema = z.object({
+  status: z.enum(['OK', 'PARTIAL', 'UNAVAILABLE', 'PROVIDER_UNCONFIGURED', 'AMBIGUOUS_LOCATION', 'BUDGET_EXHAUSTED']),
+  snapshotId: idSchema.nullable(),
+  requestId: idSchema.nullable(),
+  evaluatedAt: instant,
+  cpieEngineVersion: z.string(),
+  providerUsed: routingProviderIdSchema.nullable(),
+  fallbackUsed: z.boolean(),
+  dataSourceKind: dataSourceKindSchema,
+  cacheHit: z.boolean(),
+  vehicleProfile: truckRouteProfileSchema,
+  alternatives: z.array(routeAlternativeSchema),
+  selectedAlternativeId: z.string().nullable(),
+  ambiguousLocations: z.array(z.object({
+    role: z.enum(['VEHICLE_START', 'PICKUP', 'DELIVERY', 'WAYPOINT']),
+    location: resolvedLocationSchema,
+  })),
+  quotaRemaining: z.number().int().nonnegative().nullable(),
+  warnings: z.array(z.string()),
+  errorCode: z.string().nullable(),
+});
+
+export const routeReturnCompareRequestSchema = z.strictObject({
+  vehicleId: idSchema.optional(),
+  trailerId: idSchema.nullable().optional(),
+  driverId: idSchema.optional(),
+  tripId: idSchema.optional(),
+  listingId: idSchema.optional(),
+  outboundStartLocation: routingLocationInputSchema,
+  outboundPickupLocation: routingLocationInputSchema,
+  outboundDeliveryLocation: routingLocationInputSchema,
+  returnPickupLocation: routingLocationInputSchema,
+  returnDeliveryLocation: routingLocationInputSchema,
+  finalTargetLocation: routingLocationInputSchema,
+  outboundDepartureAt: instant.optional(),
+  returnDepartureAt: instant.optional(),
+  outboundPayloadKg: z.number().int().nonnegative().max(100_000),
+  returnPayloadKg: z.number().int().nonnegative().max(100_000),
+  outboundRevenue: decimalInput,
+  outboundCurrency: financeCurrency.default('EUR'),
+  returnRevenue: decimalInput,
+  returnCurrency: financeCurrency.default('EUR'),
+  currency: financeCurrency.default('EUR'),
+  existingVignettes: z.array(z.strictObject({
+    countryCode: country,
+    validFrom: instant,
+    validTo: instant,
+  })).max(15).default([]),
+  preferredProvider: routingProviderIdSchema.optional(),
+  fuelPrice: decimalInput.optional(),
+  fuelPriceCurrency: financeCurrency.optional(),
+  exchange: z.array(exchangeInput).max(12).default([]),
+});
+
+export const routeReturnCompareResponseSchema = z.object({
+  status: z.enum(['OK', 'PARTIAL', 'UNAVAILABLE', 'PROVIDER_UNCONFIGURED']),
+  comparable: z.boolean(),
+  economicScope: z.enum(['FULL', 'VARIABLE', 'UNAVAILABLE']),
+  currency: financeCurrency,
+  providerUsed: routingProviderIdSchema.nullable(),
+  dataSourceKind: dataSourceKindSchema,
+  scenarioA: z.object({
+    label: z.literal('OUTBOUND_PLUS_EMPTY_RETURN'),
+    totalKm: z.number().nonnegative().nullable(),
+    emptyKm: z.number().nonnegative().nullable(),
+    loadedKm: z.number().nonnegative().nullable(),
+    drivingMinutes: z.number().nonnegative().nullable(),
+    tollAmount: z.string().nullable(),
+    totalCost: z.string().nullable(),
+    profit: z.string().nullable(),
+    outboundLegCost: z.string().nullable(),
+    emptyReturnLegCost: z.string().nullable(),
+    legs: z.array(routeLegSchema),
+  }),
+  scenarioB: z.object({
+    label: z.literal('OUTBOUND_PLUS_RETURN_LOAD'),
+    totalKm: z.number().nonnegative().nullable(),
+    emptyKm: z.number().nonnegative().nullable(),
+    loadedKm: z.number().nonnegative().nullable(),
+    drivingMinutes: z.number().nonnegative().nullable(),
+    tollAmount: z.string().nullable(),
+    totalCost: z.string().nullable(),
+    profit: z.string().nullable(),
+    outboundLegCost: z.string().nullable(),
+    returnApproachLegCost: z.string().nullable(),
+    returnLoadedLegCost: z.string().nullable(),
+    returnPostEmptyLegCost: z.string().nullable(),
+    legs: z.array(routeLegSchema),
+  }),
+  comparison: z.object({
+    incrementalReturnRevenue: z.string().nullable(),
+    fuelDeltaCost: z.string().nullable(),
+    tollDeltaCost: z.string().nullable(),
+    driverDeltaCost: z.string().nullable(),
+    totalKmDelta: z.string().nullable(),
+    avoidedEmptyKm: z.string().nullable(),
+    extraDrivingMinutes: z.number().nullable(),
+    totalTripProfitWithReturn: z.string().nullable(),
+    returnContributionProfit: z.string().nullable(),
+    profitPerKm: z.string().nullable(),
+    profitPerVehicleDay: z.string().nullable(),
+    sharedVignetteSavings: z.string().nullable(),
+    redactedByRole: z.boolean(),
+  }),
+  warnings: z.array(z.string()),
+});
+
+export const routeManualTollOverrideRequestSchema = z.strictObject({
+  amount: decimalInput,
+  currency: financeCurrency,
+  reason: z.string().trim().min(3).max(240),
+  sourceLabel: z.string().trim().min(2).max(120),
+});
+
+export const routeSnapshotSummarySchema = z.object({
+  id: idSchema,
+  requestId: idSchema.nullable(),
+  vehicleId: idSchema.nullable(),
+  trailerId: idSchema.nullable(),
+  listingId: idSchema.nullable(),
+  tripId: idSchema.nullable(),
+  providerId: routingProviderIdSchema.nullable(),
+  dataSourceKind: dataSourceKindSchema,
+  routeStatus: z.string(),
+  totalDistanceKm: z.string().nullable(),
+  tollAmount: z.string().nullable(),
+  currency: financeCurrency,
+  cpieEngineVersion: z.string(),
+  createdAt: instant,
+});
+
+export const providerStatusResponseSchema = z.object({
+  primaryProvider: routingProviderIdSchema.nullable(),
+  fallbackProvider: routingProviderIdSchema.nullable(),
+  allowFixtureInEnv: z.boolean(),
+  providers: z.array(z.object({
+    capability: providerCapabilitySchema,
+    health: providerHealthSchema,
+  })),
+  countryTollMatrix: z.array(countryTollCoverageEntrySchema),
+  tenantQuota: z.object({
+    dailyBudget: z.number().int().nonnegative(),
+    usedToday: z.number().int().nonnegative(),
+    remainingToday: z.number().int().nonnegative(),
+    dayUtc: z.string(),
+  }),
+});
+
+export type RoutingProviderId = z.infer<typeof routingProviderIdSchema>;
+export type DataSourceKind = z.infer<typeof dataSourceKindSchema>;
+export type CountryTollCoverageEntry = z.infer<typeof countryTollCoverageEntrySchema>;
+export type ProviderCapability = z.infer<typeof providerCapabilitySchema>;
+export type ProviderHealth = z.infer<typeof providerHealthSchema>;
+export type LocationKind = z.infer<typeof locationKindSchema>;
+export type LocationPrecision = z.infer<typeof locationPrecisionSchema>;
+export type LocationVerificationStatus = z.infer<typeof locationVerificationStatusSchema>;
+export type RoutingLocationInput = z.infer<typeof routingLocationInputSchema>;
+export type GeocodingCandidate = z.infer<typeof geocodingCandidateSchema>;
+export type ResolvedLocation = z.infer<typeof resolvedLocationSchema>;
+export type GeocodeRequest = z.infer<typeof geocodeRequestSchema>;
+export type GeocodeResponse = z.infer<typeof geocodeResponseSchema>;
+export type TruckRouteProfile = z.infer<typeof truckRouteProfileSchema>;
+export type RouteRestrictions = z.infer<typeof routeRestrictionsSchema>;
+export type TollChargeEvent = z.infer<typeof tollChargeEventSchema>;
+export type TollSummary = z.infer<typeof tollSummarySchema>;
+export type RouteLeg = z.infer<typeof routeLegSchema>;
+export type RouteSegment = z.infer<typeof routeSegmentSchema>;
+export type RouteObjective = z.infer<typeof routeObjectiveSchema>;
+export type RouteEconomicSummary = z.infer<typeof routeEconomicSummarySchema>;
+export type RouteAlternative = z.infer<typeof routeAlternativeSchema>;
+export type RouteCalculateRequest = z.infer<typeof routeCalculateRequestSchema>;
+export type RouteCalculateResponse = z.infer<typeof routeCalculateResponseSchema>;
+export type RouteReturnCompareRequest = z.infer<typeof routeReturnCompareRequestSchema>;
+export type RouteReturnCompareResponse = z.infer<typeof routeReturnCompareResponseSchema>;
+export type RouteManualTollOverrideRequest = z.infer<typeof routeManualTollOverrideRequestSchema>;
+export type ProviderStatusResponse = z.infer<typeof providerStatusResponseSchema>;

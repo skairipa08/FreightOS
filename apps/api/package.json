@@ -17,6 +17,7 @@
     "@freightos/contracts": "workspace:*",
     "@freightos/cpie": "workspace:*",
     "@freightos/matching": "workspace:*",
+    "@freightos/routing": "workspace:*",
     "@nestjs/common": "11.2.12",
     "@nestjs/core": "11.2.12",
     "@nestjs/platform-express": "11.2.12",
