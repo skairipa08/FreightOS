@@ -33,6 +33,12 @@ const EVIDENCE_ORDER: Record<EvidenceClass, number> = {
   U: 3,
 };
 
+const SCOPE_ORDER: Record<MatchingCandidate['economic']['economicScope'], number> = {
+  FULL: 0,
+  VARIABLE: 1,
+  UNAVAILABLE: 2,
+};
+
 export function computeUrgency(listing: MatchingListingInput, nowIso: string): MatchingCandidate['urgency'] {
   const nowMs = Date.parse(nowIso);
   const deadlineMs = Date.parse(listing.terms.deadline);
@@ -70,10 +76,8 @@ export function computeOperationalFit(params: {
   let vehicleCapacityScore = 0;
   if (eligibility.status !== 'INELIGIBLE') {
     if (eligibility.capacityUtilization !== null) {
-      // Higher utilization without exceeding capacity yields stronger fit (0.4 .. 1.0)
       vehicleCapacityScore = Number((0.4 + 0.6 * eligibility.capacityUtilization).toFixed(4));
     } else {
-      // Missing capacity receives 0 on utilization bonus rather than redistributing weight
       vehicleCapacityScore = 0.25;
     }
   }
@@ -84,9 +88,8 @@ export function computeOperationalFit(params: {
     const nowMs = Date.parse(nowIso);
     const pickupMs = Date.parse(listing.terms.pickup.start);
     const hoursAway = Math.max(0, (pickupMs - nowMs) / 3_600_000);
-    // Closer feasible pickup within 7 days scores higher (0.4 .. 1.0)
     timingAvailabilityScore = Number(Math.max(0.4, Math.min(1, 1 - hoursAway / (24 * 14))).toFixed(4));
-    if (eligibility.reasons.some(r => r.code === 'DRIVER_UNASSIGNED')) {
+    if (eligibility.reasons.some(r => r.code === 'DRIVER_UNASSIGNED' || r.code === 'ACTIVE_TRIP_ETA_UNVERIFIED')) {
       timingAvailabilityScore = Number((timingAvailabilityScore * 0.7).toFixed(4));
     }
   }
@@ -95,7 +98,7 @@ export function computeOperationalFit(params: {
   const locationCorridorScore = eligibility.status === 'INELIGIBLE' ? 0 : location.score0To1;
 
   // 4. Data completeness [0, 1] — explicit penalty for every missing field (never redistributed)
-  const totalTrackedChecks = 5; // payload, driver/license, location, equipment/trailer, price
+  const totalTrackedChecks = 5;
   let missingCount = eligibility.missingFields.length;
   if (location.source === 'UNAVAILABLE') missingCount += 1;
   if (listing.terms.price === null) missingCount += 1;
@@ -203,6 +206,7 @@ export function evaluateCandidatePair(params: {
       source: location.source,
       distanceKind: location.distanceKind,
       emptyKm: location.emptyKm,
+      emptyKmExplicitZero: location.emptyKmExplicitZero,
       loadedKm: location.loadedKm,
       corridorMatch: location.corridorMatch,
       timingVerified: false,
@@ -281,14 +285,20 @@ export function findAlternativeAssets(params: {
 }
 
 function compareEconomicDescending(
-  aComparable: boolean,
+  aEcon: MatchingCandidate['economic'],
   aValue: string | null,
-  bComparable: boolean,
+  bEcon: MatchingCandidate['economic'],
   bValue: string | null,
 ): number {
-  // Comparable candidates ALWAYS come before non-comparable (unknown profit is NEVER 0 or loss)
-  if (aComparable !== bComparable) return aComparable ? -1 : 1;
-  if (!aComparable || aValue === null || bValue === null) return 0;
+  // Never mix VARIABLE or UNAVAILABLE economic scopes against FULL economic cost comparability
+  const aFullComparable = aEcon.comparable && aEcon.economicScope === 'FULL' && !aEcon.syntheticDistanceUsed;
+  const bFullComparable = bEcon.comparable && bEcon.economicScope === 'FULL' && !bEcon.syntheticDistanceUsed;
+  if (aFullComparable !== bFullComparable) return aFullComparable ? -1 : 1;
+
+  const scopeDiff = SCOPE_ORDER[aEcon.economicScope] - SCOPE_ORDER[bEcon.economicScope];
+  if (scopeDiff !== 0) return scopeDiff;
+
+  if (!aFullComparable || aValue === null || bValue === null) return 0;
   const diff = Number(bValue) - Number(aValue);
   return diff === 0 ? 0 : diff > 0 ? 1 : -1;
 }
@@ -302,17 +312,17 @@ export function compareCandidates(a: MatchingCandidate, b: MatchingCandidate, so
   let primaryDiff = 0;
   switch (sortBy) {
     case 'total_profit':
-      primaryDiff = compareEconomicDescending(a.economic.comparable, a.economic.profit, b.economic.comparable, b.economic.profit);
+      primaryDiff = compareEconomicDescending(a.economic, a.economic.profit, b.economic, b.economic.profit);
       break;
     case 'profit_per_day':
-      primaryDiff = compareEconomicDescending(a.economic.comparable, a.economic.profitPerDay, b.economic.comparable, b.economic.profitPerDay);
+      primaryDiff = compareEconomicDescending(a.economic, a.economic.profitPerDay, b.economic, b.economic.profitPerDay);
       break;
     case 'profit_margin':
-      primaryDiff = compareEconomicDescending(a.economic.comparable, a.economic.margin, b.economic.comparable, b.economic.margin);
+      primaryDiff = compareEconomicDescending(a.economic, a.economic.margin, b.economic, b.economic.margin);
       break;
     case 'empty_km': {
-      const aKnown = a.location.emptyKm !== null;
-      const bKnown = b.location.emptyKm !== null;
+      const aKnown = a.location.emptyKm !== null && a.location.distanceKind !== 'UNAVAILABLE';
+      const bKnown = b.location.emptyKm !== null && b.location.distanceKind !== 'UNAVAILABLE';
       if (aKnown !== bKnown) primaryDiff = aKnown ? -1 : 1;
       else if (aKnown && bKnown) primaryDiff = a.location.emptyKm! - b.location.emptyKm!;
       break;

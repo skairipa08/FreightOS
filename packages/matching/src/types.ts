@@ -16,6 +16,7 @@ import type {
   financeCurrency,
   marketListing,
   marketStatus,
+  matchingDistanceKindSchema,
   matchingEconomicSchema,
   trailerKind,
   vehicleBaseStatusSchema,
@@ -30,6 +31,7 @@ export type TrailerKind = z.infer<typeof trailerKind>;
 export type VehicleType = z.infer<typeof vehicleTypeSchema>;
 export type VehicleBaseStatus = z.infer<typeof vehicleBaseStatusSchema>;
 export type DriverBaseStatus = z.infer<typeof driverBaseStatusSchema>;
+export type MatchingDistanceKind = z.infer<typeof matchingDistanceKindSchema>;
 export type MatchingEconomic = z.infer<typeof matchingEconomicSchema>;
 
 export interface MatchingRecordedLocation {
@@ -71,7 +73,12 @@ export interface MatchingVehicleInput {
   pallets: number | null;
   equipment: string | null;
   trailerKind?: TrailerKind | null;
+  technicalMaxCombinationKg?: number | null;
+  technicalMaxGrossKg?: number | null;
   adrCertified?: boolean | null;
+  adrVerifiedCertificate?: boolean | null;
+  reeferMinTempC?: number | null;
+  reeferMaxTempC?: number | null;
   lastKnownCity?: string | null;
   lastKnownCountry?: string | null;
   lastKnownLat?: number | null;
@@ -90,6 +97,7 @@ export interface MatchingDriverInput {
   licenseClass: string;
   licenseExpires: string | null;
   adrCertified?: boolean | null;
+  adrVerifiedCertificate?: boolean | null;
 }
 
 export interface MatchingTripWindow {
@@ -120,6 +128,7 @@ export interface MatchingFinanceContext {
   exchange?: readonly Exchange[];
   tollIncludesCrossings?: boolean;
   variableOnly?: boolean;
+  restrictedByRole?: boolean;
   existingEstimate?: {
     id: string;
     listingVersion: number;
@@ -129,6 +138,7 @@ export interface MatchingFinanceContext {
     totalCost: string | null;
     margin: string | null;
     profitPerDay: string | null;
+    coverage: 'FULL' | 'PARTIAL' | 'VARIABLE';
     evidence: EvidenceClass;
     fresh: boolean;
   } | null;
@@ -141,6 +151,8 @@ export interface MatchingEvaluationOptions {
   manualLocation?: MatchingRecordedLocation | null;
   manualEmptyKm?: string;
   manualLoadedKm?: string;
+  distanceSource?: 'USER_PROVIDED' | 'PROVIDER_TRUCK_ROUTE';
+  syntheticDistanceUsed?: boolean;
   driveHours?: string;
   waitHours?: string;
   vehicleDays?: string;
@@ -164,8 +176,10 @@ export interface ReturnLoadEvaluationOptions extends MatchingEvaluationOptions {
     plannedDelivery: string;
     revenue: string;
     currency: FinanceCurrency;
+    payloadKg?: number | null;
     loadedKm: string;
     emptyKm: string;
+    emptyReturnKm?: string | null;
     driveHours: string;
     waitHours: string;
     vehicleDays: string;
@@ -177,12 +191,20 @@ export interface ReturnLoadEvaluationOptions extends MatchingEvaluationOptions {
   maxDetourKm?: number;
   baselineEmptyKm?: string;
   baselineLoadedKm?: string;
+  baselineEmptyReturnKm?: string;
+  baselineTollAmount?: string;
+  returnPostEmptyKm?: string;
+  returnTollAmount?: string;
+  baselinePayloadKg?: number;
 }
 
 export interface EligibilityEvaluationResult {
   status: 'ELIGIBLE' | 'CONDITIONAL' | 'INELIGIBLE';
   reasons: MatchingReason[];
   effectivePayloadKg: number | null;
+  tractorPayloadKg: number | null;
+  trailerPayloadKg: number | null;
+  technicalMaxCombinationKg: number | null;
   effectiveVolumeM3: number | null;
   effectivePallets: number | null;
   missingFields: string[];
@@ -194,10 +216,11 @@ export interface LocationEvaluationResult {
   vehicleCountry: string | null;
   recordedAt: string | null;
   source: 'MANUAL' | 'LAST_TRIP_DESTINATION' | 'UNAVAILABLE';
-  distanceKind: 'USER_PROVIDED' | 'STRAIGHT_LINE_APPROXIMATE' | 'UNAVAILABLE';
+  distanceKind: MatchingDistanceKind;
   emptyKm: number | null;
+  emptyKmExplicitZero: boolean;
   loadedKm: number | null;
-  corridorMatch: 'SAME_CITY' | 'SAME_COUNTRY' | 'PROXIMITY' | 'UNKNOWN';
+  corridorMatch: 'SAME_CITY' | 'SAME_COUNTRY' | 'ROAD_DISTANCE_KNOWN' | 'UNKNOWN';
   timingVerified: false;
   score0To1: number;
 }

@@ -10,6 +10,7 @@ import type {
 } from './types';
 
 const CLOSED_TRIP_STATUSES = new Set(['COMPLETED', 'CANCELLED']);
+const ACTIVE_EXECUTING_STATUSES = new Set(['DISPATCHED', 'LOADING', 'IN_TRANSIT']);
 
 /**
  * Half-open interval overlap check [a1, b1) vs [a2, b2).
@@ -46,6 +47,48 @@ function isReeferCapable(vehicle: MatchingVehicleInput, trailer: MatchingVehicle
   return eq.includes('reefer') || eq.includes('frigo') || eq.includes('soğut') || eq.includes('kühl');
 }
 
+function normalizeLicenseClass(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+type LicenseCompatibility = 'COMPATIBLE' | 'INCOMPATIBLE' | 'UNVERIFIED';
+
+function evaluateDriverLicenseCompatibility(
+  driver: MatchingDriverInput,
+  vehicle: MatchingVehicleInput,
+  trailer: MatchingVehicleInput | null,
+  listingWeightKg: number,
+): LicenseCompatibility {
+  const lc = normalizeLicenseClass(driver.licenseClass);
+  const knownClasses = new Set(['B', 'BE', 'C1', 'C1E', 'C', 'CE']);
+  if (!lc || !knownClasses.has(lc)) {
+    return 'UNVERIFIED';
+  }
+
+  if (vehicle.type === 'TRACTOR' && trailer) {
+    // Articulated tractor + semi-trailer combination requires CE
+    return lc === 'CE' ? 'COMPATIBLE' : 'INCOMPATIBLE';
+  }
+
+  if (vehicle.type === 'TRACTOR' && !trailer) {
+    return lc === 'C' || lc === 'CE' ? 'COMPATIBLE' : 'INCOMPATIBLE';
+  }
+
+  if (vehicle.type === 'RIGID') {
+    if (lc === 'C' || lc === 'CE') return 'COMPATIBLE';
+    if (lc === 'C1' || lc === 'C1E') {
+      const gross = vehicle.technicalMaxGrossKg ?? null;
+      if (gross !== null && gross <= 7500) return 'COMPATIBLE';
+      if (listingWeightKg <= 3500 && vehicle.payloadKg !== null && vehicle.payloadKg <= 4000) return 'UNVERIFIED';
+      return 'INCOMPATIBLE';
+    }
+    return 'INCOMPATIBLE';
+  }
+
+  // VAN
+  return 'COMPATIBLE';
+}
+
 function addReason(
   reasons: MatchingReason[],
   code: string,
@@ -78,102 +121,130 @@ export function evaluateEligibility(params: {
 
   // 1. Access & ownership check
   if (listing.organizationId === options.organizationId) {
-    addReason(reasons, 'OWN_LISTING', 'HARD_FAIL', 'ACCESS', 'Şirketin kendi ilanı taşıyıcı önerisi olarak eşleştirilemez.');
+    addReason(reasons, 'OWN_LISTING', 'HARD_FAIL', 'ACCESS', 'Own organization listings cannot be matched as carrier opportunities.');
   } else if (listing.recipientId !== null && listing.recipientId !== options.organizationId) {
-    addReason(reasons, 'UNAUTHORIZED_DIRECT_REQUEST', 'HARD_FAIL', 'ACCESS', 'Doğrudan talep başka bir taşıyıcı kuruluşa yönlendirilmiştir.');
+    addReason(reasons, 'UNAUTHORIZED_DIRECT_REQUEST', 'HARD_FAIL', 'ACCESS', 'Direct request is addressed to another carrier organization.');
   } else {
-    addReason(reasons, 'ACCESS_ALLOWED', 'PASS', 'ACCESS', 'İlan erişim yetkisi doğrulandı.');
+    addReason(reasons, 'ACCESS_ALLOWED', 'PASS', 'ACCESS', 'Listing access scope verified.');
   }
 
   // 2. Listing active & open
   if (listing.status !== 'PUBLISHED') {
-    addReason(reasons, 'LISTING_NOT_PUBLISHED', 'HARD_FAIL', 'LISTING_STATUS', 'İlan yayında değil.', { status: listing.status });
+    addReason(reasons, 'LISTING_NOT_PUBLISHED', 'HARD_FAIL', 'LISTING_STATUS', 'Listing is not published.', { status: listing.status });
   } else if (!Number.isFinite(deadlineMs) || deadlineMs <= nowMs) {
-    addReason(reasons, 'LISTING_EXPIRED', 'HARD_FAIL', 'LISTING_STATUS', 'İlanın teklif son tarihi geçmiş.');
+    addReason(reasons, 'LISTING_EXPIRED', 'HARD_FAIL', 'LISTING_STATUS', 'Listing bidding deadline has passed.');
   } else {
-    addReason(reasons, 'LISTING_OPEN', 'PASS', 'LISTING_STATUS', 'İlan aktif ve teklif verilebilir durumda.');
+    addReason(reasons, 'LISTING_OPEN', 'PASS', 'LISTING_STATUS', 'Listing is active and open for bidding.');
   }
 
   // 3. Vehicle & trailer combination rules
   if (vehicle.type === 'TRAILER') {
-    addReason(reasons, 'MOTOR_VEHICLE_REQUIRED', 'HARD_FAIL', 'VEHICLE_TYPE', 'Ana araç olarak çekici, rijit kamyon veya hafif ticari araç seçilmelidir.');
+    addReason(reasons, 'MOTOR_VEHICLE_REQUIRED', 'HARD_FAIL', 'VEHICLE_TYPE', 'Primary unit must be a motor vehicle (tractor, rigid, or van).');
   } else if (vehicle.type === 'TRACTOR' && !trailer) {
-    addReason(reasons, 'TRAILER_REQUIRED_FOR_TRACTOR', 'HARD_FAIL', 'TRAILER', 'Çekici için uyumlu bir dorse seçilmelidir.');
+    addReason(reasons, 'TRAILER_REQUIRED_FOR_TRACTOR', 'HARD_FAIL', 'TRAILER', 'A compatible trailer must be selected for a tractor.');
   } else if (vehicle.type !== 'TRACTOR' && trailer) {
-    addReason(reasons, 'TRAILER_NOT_ALLOWED_FOR_UNIT', 'HARD_FAIL', 'TRAILER', 'Rijit kamyon veya hafif ticari araç ile ayrı dorse kombinasyonu desteklenmiyor.');
+    addReason(reasons, 'TRAILER_NOT_ALLOWED_FOR_UNIT', 'HARD_FAIL', 'TRAILER', 'Separate trailer combination is not supported for rigid or van units.');
   } else if (trailer && trailer.type !== 'TRAILER') {
-    addReason(reasons, 'INVALID_TRAILER_ASSET', 'HARD_FAIL', 'TRAILER', 'Seçilen ek birim dorse tipinde değil.');
+    addReason(reasons, 'INVALID_TRAILER_ASSET', 'HARD_FAIL', 'TRAILER', 'Selected coupled asset is not a trailer.');
   }
 
   if (terms.vehicleType && terms.vehicleType !== vehicle.type) {
-    addReason(reasons, 'VEHICLE_TYPE_MISMATCH', 'HARD_FAIL', 'VEHICLE_TYPE', 'Araç kategorisi ilanın talep ettiği araç tipiyle uyuşmuyor.', {
+    addReason(reasons, 'VEHICLE_TYPE_MISMATCH', 'HARD_FAIL', 'VEHICLE_TYPE', 'Vehicle category does not match listing requirement.', {
       required: terms.vehicleType,
       actual: vehicle.type,
     });
   } else if (vehicle.type !== 'TRAILER') {
-    addReason(reasons, 'VEHICLE_TYPE_MATCHED', 'PASS', 'VEHICLE_TYPE', 'Araç kategorisi ilan gereksinimiyle uyumlu.');
+    addReason(reasons, 'VEHICLE_TYPE_MATCHED', 'PASS', 'VEHICLE_TYPE', 'Vehicle category matches listing requirement.');
   }
 
   // 4. Trailer kind requirement
   const actualTrailerKind = inferTrailerKind(trailer);
   if (terms.trailerKind) {
     if (!trailer && vehicle.type === 'TRACTOR') {
-      addReason(reasons, 'TRAILER_KIND_MISSING_UNIT', 'HARD_FAIL', 'TRAILER', 'İlan belirli dorse tipi gerektiriyor ancak dorse atanmadı.');
+      addReason(reasons, 'TRAILER_KIND_MISSING_UNIT', 'HARD_FAIL', 'TRAILER', 'Listing requires a specific trailer type, but no trailer is assigned.');
     } else if (trailer) {
       if (actualTrailerKind === null) {
         missingFields.push('trailerKind');
-        addReason(reasons, 'TRAILER_KIND_UNKNOWN', 'MISSING_DATA', 'TRAILER', 'Dorse tipi kayıtlı değil; uygunluk koşullu.', {
+        addReason(reasons, 'TRAILER_KIND_UNKNOWN', 'MISSING_DATA', 'TRAILER', 'Trailer type is not recorded; eligibility is conditional.', {
           required: terms.trailerKind,
         });
       } else if (actualTrailerKind !== terms.trailerKind) {
-        addReason(reasons, 'TRAILER_KIND_MISMATCH', 'HARD_FAIL', 'TRAILER', 'Dorse tipi ilan gereksinimiyle uyuşmuyor.', {
+        addReason(reasons, 'TRAILER_KIND_MISMATCH', 'HARD_FAIL', 'TRAILER', 'Trailer type does not match listing requirement.', {
           required: terms.trailerKind,
           actual: actualTrailerKind,
         });
       } else {
-        addReason(reasons, 'TRAILER_KIND_MATCHED', 'PASS', 'TRAILER', 'Dorse tipi ilanla uyumlu.');
+        addReason(reasons, 'TRAILER_KIND_MATCHED', 'PASS', 'TRAILER', 'Trailer type matches listing requirement.');
       }
     } else if (!trailer && vehicle.type !== 'TRACTOR') {
-      addReason(reasons, 'TRAILER_KIND_NOT_TRACTOR', 'HARD_FAIL', 'TRAILER', 'İlan dorse tipi gerektiriyor; seçilen araç dorse çekmiyor.', {
+      addReason(reasons, 'TRAILER_KIND_NOT_TRACTOR', 'HARD_FAIL', 'TRAILER', 'Listing requires a trailer type; selected motor vehicle cannot couple a trailer.', {
         required: terms.trailerKind,
       });
     }
   }
 
-  // 5. Capacity: weight, volume, pallets (unknown NEVER means unlimited)
-  const carryingUnit = trailer ?? vehicle;
-  const effectivePayloadKg =
-    trailer && vehicle.payloadKg !== null && trailer.payloadKg !== null
-      ? Math.min(vehicle.payloadKg, trailer.payloadKg)
-      : carryingUnit.payloadKg;
+  // 5. Capacity: keep tractor payload, trailer payload, technical max combination weight, and legal payload distinct.
+  // Unknown critical capacity NEVER means unlimited.
+  const tractorPayloadKg = vehicle.type === 'TRAILER' ? null : vehicle.payloadKg;
+  const trailerPayloadKg = trailer ? trailer.payloadKg : null;
+  const technicalMaxCombinationKg = vehicle.technicalMaxCombinationKg ?? trailer?.technicalMaxCombinationKg ?? null;
 
-  if ((vehicle.payloadKg !== null && vehicle.payloadKg < terms.weightKg) || (effectivePayloadKg !== null && effectivePayloadKg < terms.weightKg)) {
-    addReason(reasons, 'PAYLOAD_CAPACITY_EXCEEDED', 'HARD_FAIL', 'CAPACITY', 'Yük ağırlığı aracın/dorsenin kayıtlı taşıma kapasitesini aşıyor.', {
-      requiredKg: terms.weightKg,
-      effectivePayloadKg: effectivePayloadKg ?? vehicle.payloadKg,
-    });
-  } else if (effectivePayloadKg === null) {
-    missingFields.push('payloadKg');
-    addReason(reasons, 'PAYLOAD_UNKNOWN', 'MISSING_DATA', 'CAPACITY', 'Taşıma kapasitesi (kg) kayıtlı değil; bilinmeyen kapasite sınırsız kabul edilmez.');
+  let effectivePayloadKg: number | null = null;
+  let missingCriticalPayload = false;
+  if (vehicle.type === 'TRACTOR' && trailer) {
+    if (tractorPayloadKg === null || trailerPayloadKg === null) {
+      missingCriticalPayload = true;
+      effectivePayloadKg = null;
+    } else {
+      effectivePayloadKg = Math.min(tractorPayloadKg, trailerPayloadKg);
+    }
   } else {
-    addReason(reasons, 'PAYLOAD_CAPACITY_OK', 'PASS', 'CAPACITY', 'Ağırlık kapasitesi yük için yeterli.', {
+    effectivePayloadKg = vehicle.payloadKg;
+    if (effectivePayloadKg === null) missingCriticalPayload = true;
+  }
+
+  if (
+    (tractorPayloadKg !== null && tractorPayloadKg < terms.weightKg)
+    || (trailerPayloadKg !== null && trailerPayloadKg < terms.weightKg)
+    || (effectivePayloadKg !== null && effectivePayloadKg < terms.weightKg)
+  ) {
+    addReason(reasons, 'PAYLOAD_CAPACITY_EXCEEDED', 'HARD_FAIL', 'CAPACITY', 'Cargo weight exceeds registered tractor or trailer payload capacity.', {
       requiredKg: terms.weightKg,
+      tractorPayloadKg,
+      trailerPayloadKg,
+      effectivePayloadKg: effectivePayloadKg ?? Math.min(tractorPayloadKg ?? Infinity, trailerPayloadKg ?? Infinity),
+      technicalMaxCombinationKg,
+    });
+  } else if (missingCriticalPayload || effectivePayloadKg === null) {
+    missingFields.push('payloadKg');
+    addReason(reasons, 'PAYLOAD_UNKNOWN', 'MISSING_DATA', 'CAPACITY', 'Critical tractor or trailer payload capacity (kg) is missing; unknown capacity is not treated as unlimited.', {
+      tractorPayloadKg,
+      trailerPayloadKg,
+      technicalMaxCombinationKg,
+    });
+  } else {
+    addReason(reasons, 'PAYLOAD_CAPACITY_OK', 'PASS', 'CAPACITY', 'Registered payload capacity covers listing weight.', {
+      requiredKg: terms.weightKg,
+      tractorPayloadKg,
+      trailerPayloadKg,
       effectivePayloadKg,
+      technicalMaxCombinationKg,
     });
   }
 
+  const carryingUnit = trailer ?? vehicle;
   const effectiveVolumeM3 = carryingUnit.volumeM3;
   if (terms.volumeM3 !== null) {
     if (effectiveVolumeM3 === null) {
       missingFields.push('volumeM3');
-      addReason(reasons, 'VOLUME_UNKNOWN', 'MISSING_DATA', 'CAPACITY', 'İlan hacim gerektiriyor ancak aracın/dorsenin hacim (m³) verisi eksik.');
+      addReason(reasons, 'VOLUME_UNKNOWN', 'MISSING_DATA', 'CAPACITY', 'Listing specifies cargo volume (m3), but asset volume capacity is missing.');
     } else if (effectiveVolumeM3 < terms.volumeM3) {
-      addReason(reasons, 'VOLUME_CAPACITY_EXCEEDED', 'HARD_FAIL', 'CAPACITY', 'Yük hacmi kayıtlı m³ kapasitesini aşıyor.', {
+      addReason(reasons, 'VOLUME_CAPACITY_EXCEEDED', 'HARD_FAIL', 'CAPACITY', 'Cargo volume exceeds registered m3 capacity.', {
         requiredM3: terms.volumeM3,
         actualM3: effectiveVolumeM3,
       });
     } else {
-      addReason(reasons, 'VOLUME_CAPACITY_OK', 'PASS', 'CAPACITY', 'Hacim kapasitesi yeterli.');
+      addReason(reasons, 'VOLUME_CAPACITY_OK', 'PASS', 'CAPACITY', 'Volume capacity is sufficient.');
     }
   }
 
@@ -181,14 +252,14 @@ export function evaluateEligibility(params: {
   if (terms.pallets !== null) {
     if (effectivePallets === null) {
       missingFields.push('pallets');
-      addReason(reasons, 'PALLETS_UNKNOWN', 'MISSING_DATA', 'CAPACITY', 'İlan palet kapasitesi gerektiriyor ancak araç/dorse palet verisi eksik.');
+      addReason(reasons, 'PALLETS_UNKNOWN', 'MISSING_DATA', 'CAPACITY', 'Listing specifies pallet count, but asset pallet capacity is missing.');
     } else if (effectivePallets < terms.pallets) {
-      addReason(reasons, 'PALLET_CAPACITY_EXCEEDED', 'HARD_FAIL', 'CAPACITY', 'Yük palet sayısı kayıtlı palet kapasitesini aşıyor.', {
+      addReason(reasons, 'PALLET_CAPACITY_EXCEEDED', 'HARD_FAIL', 'CAPACITY', 'Cargo pallet count exceeds registered pallet capacity.', {
         requiredPallets: terms.pallets,
         actualPallets: effectivePallets,
       });
     } else {
-      addReason(reasons, 'PALLET_CAPACITY_OK', 'PASS', 'CAPACITY', 'Palet kapasitesi yeterli.');
+      addReason(reasons, 'PALLET_CAPACITY_OK', 'PASS', 'CAPACITY', 'Pallet capacity is sufficient.');
     }
   }
 
@@ -197,120 +268,198 @@ export function evaluateEligibility(params: {
   if (terms.equipment) {
     if (!actualEquipment) {
       missingFields.push('equipment');
-      addReason(reasons, 'EQUIPMENT_UNKNOWN', 'MISSING_DATA', 'EQUIPMENT', 'Ekipman gereksinimi var ancak araç/dorse ekipman bilgisi eksik.');
+      addReason(reasons, 'EQUIPMENT_UNKNOWN', 'MISSING_DATA', 'EQUIPMENT', 'Listing specifies equipment requirements, but asset equipment data is missing.');
     } else if (!actualEquipment.toLowerCase().includes(terms.equipment.toLowerCase())
       && terms.equipment.toLowerCase() !== actualEquipment.toLowerCase()) {
-      addReason(reasons, 'EQUIPMENT_MISMATCH', 'HARD_FAIL', 'EQUIPMENT', 'Kayıtlı ekipman ilanın ekipman gereksinimiyle uyuşmuyor.', {
+      addReason(reasons, 'EQUIPMENT_MISMATCH', 'HARD_FAIL', 'EQUIPMENT', 'Registered asset equipment does not match listing requirement.', {
         required: terms.equipment,
         actual: actualEquipment,
       });
     } else {
-      addReason(reasons, 'EQUIPMENT_MATCHED', 'PASS', 'EQUIPMENT', 'Ekipman gereksinimi karşılandı.');
+      addReason(reasons, 'EQUIPMENT_MATCHED', 'PASS', 'EQUIPMENT', 'Equipment requirement matched.');
     }
   }
 
-  // 7. Temperature requirement
+  // 7. Temperature requirement: separate reefer presence from verified min/max operating temperature range
   if (terms.temperatureC !== null) {
     if (isReeferCapable(vehicle, trailer)) {
-      addReason(reasons, 'TEMPERATURE_REEFER_MATCHED', 'PASS', 'TEMPERATURE', 'Sıcaklık kontrollü taşıma için frigorifik donanım mevcut.');
+      const minT = trailer?.reeferMinTempC ?? vehicle.reeferMinTempC ?? null;
+      const maxT = trailer?.reeferMaxTempC ?? vehicle.reeferMaxTempC ?? null;
+      if (minT !== null && maxT !== null) {
+        if (terms.temperatureC < minT || terms.temperatureC > maxT) {
+          addReason(reasons, 'TEMPERATURE_OUT_OF_RANGE', 'HARD_FAIL', 'TEMPERATURE', 'Required cargo temperature falls outside verified reefer operating range.', {
+            requiredC: terms.temperatureC,
+            minC: minT,
+            maxC: maxT,
+          });
+        } else {
+          addReason(reasons, 'TEMPERATURE_RANGE_VERIFIED', 'PASS', 'TEMPERATURE', 'Verified reefer temperature range covers required cargo temperature.', {
+            requiredC: terms.temperatureC,
+            minC: minT,
+            maxC: maxT,
+          });
+        }
+      } else {
+        missingFields.push('temperatureRange');
+        addReason(reasons, 'TEMPERATURE_RANGE_UNVERIFIED', 'MISSING_DATA', 'TEMPERATURE', 'Reefer unit is present, but verified min/max temperature range is unrecorded.', {
+          requiredC: terms.temperatureC,
+        });
+      }
     } else if (actualTrailerKind !== null || actualEquipment !== null) {
-      addReason(reasons, 'TEMPERATURE_INCOMPATIBLE', 'HARD_FAIL', 'TEMPERATURE', 'Sıcaklık kontrollü yük için frigorifik (REEFER) donanım bulunmuyor.');
+      addReason(reasons, 'TEMPERATURE_INCOMPATIBLE', 'HARD_FAIL', 'TEMPERATURE', 'Temperature-controlled load requires reefer equipment.');
     } else {
       missingFields.push('temperatureControl');
-      addReason(reasons, 'TEMPERATURE_CONTROL_UNKNOWN', 'MISSING_DATA', 'TEMPERATURE', 'Sıcaklık kontrollü yük için araç/dorse soğutma bilgisi eksik.');
+      addReason(reasons, 'TEMPERATURE_CONTROL_UNKNOWN', 'MISSING_DATA', 'TEMPERATURE', 'Asset refrigeration capability is missing for temperature-controlled cargo.');
     }
   }
 
-  // 8. ADR requirement (never claim verified legal compliance when unverified)
+  // 8. ADR requirement: separate declared flag vs verified official certificate
   if (terms.adr === true) {
     if (vehicle.adrCertified === false || driver?.adrCertified === false) {
-      addReason(reasons, 'ADR_INCOMPATIBLE', 'HARD_FAIL', 'ADR', 'ADR tehlikeli madde yetkisi araç veya sürücüde mevcut değil.');
+      addReason(reasons, 'ADR_INCOMPATIBLE', 'HARD_FAIL', 'ADR', 'ADR dangerous goods authorization is missing on vehicle or driver.');
+    } else if (vehicle.adrVerifiedCertificate === true && driver?.adrVerifiedCertificate === true) {
+      addReason(reasons, 'ADR_VERIFIED', 'PASS', 'ADR', 'ADR vehicle and driver certificates recorded.');
     } else if (vehicle.adrCertified === true && driver?.adrCertified === true) {
-      addReason(reasons, 'ADR_DECLARED', 'PASS', 'ADR', 'ADR beyanı araç ve sürücüde kayıtlı (tam hukuki belge kontrolü ayrıca doğrulanmalıdır).');
+      missingFields.push('adrCertificateVerification');
+      addReason(reasons, 'ADR_CERTIFICATE_UNVERIFIED', 'MISSING_DATA', 'ADR', 'ADR capability is declared, but official ADR certificate verification is missing.');
     } else {
       missingFields.push('adrVerification');
-      addReason(reasons, 'ADR_CERTIFICATION_UNVERIFIED', 'MISSING_DATA', 'ADR', 'ADR yükü için araç/sürücü ADR belge ve ruhsat doğrulaması eksik.');
+      addReason(reasons, 'ADR_CERTIFICATION_UNVERIFIED', 'MISSING_DATA', 'ADR', 'Vehicle/driver ADR authorization and certificate verification are missing.');
     }
   }
 
-  // 9. Vehicle & Trailer status
+  // 9. Vehicle & Trailer operational base status (MAINTENANCE / OUT_OF_SERVICE always fail)
   if (vehicle.archivedAt !== null || vehicle.status !== 'AVAILABLE') {
-    addReason(reasons, 'VEHICLE_UNAVAILABLE', 'HARD_FAIL', 'AVAILABILITY', 'Araç bakımda, hizmet dışı veya arşivlenmiş durumda.', {
+    addReason(reasons, 'VEHICLE_UNAVAILABLE', 'HARD_FAIL', 'AVAILABILITY', 'Vehicle is in maintenance, out of service, or archived.', {
       status: vehicle.status,
     });
   } else if (trailer && (trailer.archivedAt !== null || trailer.status !== 'AVAILABLE')) {
-    addReason(reasons, 'TRAILER_UNAVAILABLE', 'HARD_FAIL', 'AVAILABILITY', 'Dorse bakımda, hizmet dışı veya arşivlenmiş durumda.', {
+    addReason(reasons, 'TRAILER_UNAVAILABLE', 'HARD_FAIL', 'AVAILABILITY', 'Trailer is in maintenance, out of service, or archived.', {
       status: trailer.status,
     });
   } else {
-    addReason(reasons, 'VEHICLE_AVAILABLE', 'PASS', 'AVAILABILITY', 'Araç ve dorse operasyonel olarak müsait.');
+    addReason(reasons, 'VEHICLE_AVAILABLE', 'PASS', 'AVAILABILITY', 'Vehicle and trailer operational maintenance status is active.');
   }
 
-  // 10. Driver status & license expiry
+  // 10. Driver status, license expiry, AND license class compatibility
   if (!driver) {
     missingFields.push('driver');
-    addReason(reasons, 'DRIVER_UNASSIGNED', 'MISSING_DATA', 'AVAILABILITY', 'Sürücü seçilmedi; sürücü müsaitliği ve ehliyet geçerliliği doğrulanamadı.');
-  } else if (driver.archivedAt !== null || driver.status !== 'AVAILABLE') {
-    addReason(reasons, 'DRIVER_UNAVAILABLE', 'HARD_FAIL', 'AVAILABILITY', 'Sürücü izinli, hizmet dışı veya arşivlenmiş durumda.', {
-      status: driver.status,
-    });
-  } else if (!driver.licenseExpires) {
-    missingFields.push('driverLicenseExpiry');
-    addReason(reasons, 'DRIVER_LICENSE_EXPIRY_UNKNOWN', 'MISSING_DATA', 'AVAILABILITY', 'Sürücü ehliyet bitiş tarihi kayıtlı değil.');
+    addReason(reasons, 'DRIVER_UNASSIGNED', 'MISSING_DATA', 'AVAILABILITY', 'No driver selected; availability and license compliance cannot be verified.');
   } else {
-    const deliveryDateStr = Number.isFinite(deliveryEndMs)
-      ? new Intl.DateTimeFormat('sv-SE', {
-          timeZone: options.organizationTimeZone ?? 'UTC',
-          dateStyle: 'short',
-        }).format(new Date(deliveryEndMs))
-      : terms.delivery.end.slice(0, 10);
-    if (driver.licenseExpires < deliveryDateStr) {
-      addReason(reasons, 'DRIVER_LICENSE_EXPIRED', 'HARD_FAIL', 'AVAILABILITY', 'Sürücü ehliyet geçerliliği planlanan teslimattan önce sona eriyor.');
+    if (driver.archivedAt !== null || driver.status !== 'AVAILABLE') {
+      addReason(reasons, 'DRIVER_UNAVAILABLE', 'HARD_FAIL', 'AVAILABILITY', 'Driver is on leave, out of service, or archived.', {
+        status: driver.status,
+      });
+    } else if (!driver.licenseExpires) {
+      missingFields.push('driverLicenseExpiry');
+      addReason(reasons, 'DRIVER_LICENSE_EXPIRY_UNKNOWN', 'MISSING_DATA', 'DRIVER_COMPLIANCE', 'Driver license expiry date is missing.');
     } else {
-      addReason(reasons, 'DRIVER_AVAILABLE', 'PASS', 'AVAILABILITY', 'Sürücü müsait ve ehliyet tarihi geçerli.');
+      const deliveryDateStr = Number.isFinite(deliveryEndMs)
+        ? new Intl.DateTimeFormat('sv-SE', {
+            timeZone: options.organizationTimeZone ?? 'UTC',
+            dateStyle: 'short',
+          }).format(new Date(deliveryEndMs))
+        : terms.delivery.end.slice(0, 10);
+      if (driver.licenseExpires < deliveryDateStr) {
+        addReason(reasons, 'DRIVER_LICENSE_EXPIRED', 'HARD_FAIL', 'DRIVER_COMPLIANCE', 'Driver license expires before planned delivery.');
+      } else {
+        addReason(reasons, 'DRIVER_AVAILABLE', 'PASS', 'AVAILABILITY', 'Driver is active and license expiry date covers delivery.');
+      }
+    }
+
+    if (vehicle.type !== 'TRAILER') {
+      const compat = evaluateDriverLicenseCompatibility(driver, vehicle, trailer, terms.weightKg);
+      if (compat === 'INCOMPATIBLE') {
+        addReason(reasons, 'DRIVER_LICENSE_CLASS_INCOMPATIBLE', 'HARD_FAIL', 'DRIVER_COMPLIANCE', 'Driver license class does not permit operating this vehicle combination.', {
+          licenseClass: driver.licenseClass,
+          vehicleType: vehicle.type,
+          hasTrailer: Boolean(trailer),
+        });
+      } else if (compat === 'UNVERIFIED') {
+        missingFields.push('driverLicenseClass');
+        addReason(reasons, 'DRIVER_LICENSE_CLASS_UNVERIFIED', 'MISSING_DATA', 'DRIVER_COMPLIANCE', 'Country/category license rule could not be fully verified for this driver class.', {
+          licenseClass: driver.licenseClass,
+        });
+      } else {
+        addReason(reasons, 'DRIVER_LICENSE_CLASS_COMPATIBLE', 'PASS', 'DRIVER_COMPLIANCE', 'Driver license class matches vehicle combination (national/EU regulatory rules remain subject to final dispatch check).', {
+          licenseClass: driver.licenseClass,
+        });
+      }
     }
   }
 
-  // 11. Time window sanity & half-open [pickupStart, deliveryEnd) trip overlap check
+  // 11. Time window sanity, overdue delayed active trips, ongoing trip ETA, and half-open [pickupStart, deliveryEnd) overlap
   if (!Number.isFinite(pickupStartMs) || !Number.isFinite(pickupEndMs) || !Number.isFinite(deliveryStartMs)
     || !Number.isFinite(deliveryEndMs) || pickupStartMs >= deliveryEndMs) {
-    addReason(reasons, 'INVALID_LISTING_WINDOW', 'HARD_FAIL', 'TIMING', 'İlan yükleme ve teslimat zaman aralığı tutarsız.');
+    addReason(reasons, 'INVALID_LISTING_WINDOW', 'HARD_FAIL', 'TIMING', 'Listing pickup and delivery windows are invalid.');
   } else {
     if (options.availableAfterIso) {
       const availMs = Date.parse(options.availableAfterIso);
       if (Number.isFinite(availMs) && pickupEndMs < availMs) {
-        addReason(reasons, 'BEFORE_AVAILABLE_TIME', 'HARD_FAIL', 'TIMING', 'İlan yükleme penceresi beklenen müsaitlik zamanından önce kapanıyor.');
+        addReason(reasons, 'BEFORE_AVAILABLE_TIME', 'HARD_FAIL', 'TIMING', 'Listing pickup window closes before asset expected availability.');
       }
     }
 
     const activeAssetTrips = openTrips.filter(t => !CLOSED_TRIP_STATUSES.has(t.status));
     const vehicleAssetIds = trailer ? [vehicle.id, trailer.id] : [vehicle.id];
-    const vehicleConflict = activeAssetTrips.find(t =>
-      (vehicleAssetIds.includes(t.vehicleId) || (t.trailerId !== null && vehicleAssetIds.includes(t.trailerId)))
-      && hasTimeOverlap(pickupStartMs, deliveryEndMs, Date.parse(t.plannedPickup), Date.parse(t.plannedDelivery)),
+    const assetTripsForVehicle = activeAssetTrips.filter(
+      t => vehicleAssetIds.includes(t.vehicleId) || (t.trailerId !== null && vehicleAssetIds.includes(t.trailerId)),
+    );
+    const assetTripsForDriver = driver
+      ? activeAssetTrips.filter(t => t.driverId === driver.id)
+      : [];
+
+    const allInvolvedOpenTrips = Array.from(new Map([...assetTripsForVehicle, ...assetTripsForDriver].map(t => [t.id, t])).values());
+
+    // Overdue/delayed check: if an open trip (not DELIVERED and deliveredAt === null) passed its plannedDelivery before nowMs
+    const delayedTrip = allInvolvedOpenTrips.find(t => {
+      if (t.status === 'DELIVERED' || t.deliveredAt !== null) return false;
+      const plannedDelMs = Date.parse(t.plannedDelivery);
+      return Number.isFinite(plannedDelMs) && plannedDelMs < nowMs;
+    });
+    if (delayedTrip) {
+      addReason(reasons, 'TRIP_DELAYED_AVAILABILITY_UNVERIFIED', 'HARD_FAIL', 'TIMING', 'Assigned active trip is overdue past planned delivery; future availability cannot be trusted.', {
+        delayedTripId: delayedTrip.id,
+        plannedDelivery: delayedTrip.plannedDelivery,
+      });
+    }
+
+    const effectiveTripEndMs = (t: MatchingTripWindow) =>
+      t.deliveredAt ? Date.parse(t.deliveredAt) : Date.parse(t.plannedDelivery);
+
+    const vehicleConflict = assetTripsForVehicle.find(t =>
+      hasTimeOverlap(pickupStartMs, deliveryEndMs, Date.parse(t.plannedPickup), effectiveTripEndMs(t)),
     );
     if (vehicleConflict) {
-      addReason(reasons, 'TRIP_VEHICLE_OVERLAP', 'HARD_FAIL', 'TIMING', 'Araç veya dorse bu zaman aralığında başka bir açık sefere atanmış.', {
+      addReason(reasons, 'TRIP_VEHICLE_OVERLAP', 'HARD_FAIL', 'TIMING', 'Vehicle or trailer is assigned to an overlapping open trip.', {
         conflictingTripId: vehicleConflict.id,
       });
     }
 
-    if (driver) {
-      const driverConflict = activeAssetTrips.find(t =>
-        t.driverId === driver.id
-        && hasTimeOverlap(pickupStartMs, deliveryEndMs, Date.parse(t.plannedPickup), Date.parse(t.plannedDelivery)),
-      );
-      if (driverConflict) {
-        addReason(reasons, 'TRIP_DRIVER_OVERLAP', 'HARD_FAIL', 'TIMING', 'Sürücü bu zaman aralığında başka bir açık sefere atanmış.', {
-          conflictingTripId: driverConflict.id,
-        });
-      }
+    const driverConflict = driver
+      ? assetTripsForDriver.find(t =>
+          hasTimeOverlap(pickupStartMs, deliveryEndMs, Date.parse(t.plannedPickup), effectiveTripEndMs(t)),
+        )
+      : undefined;
+    if (driverConflict) {
+      addReason(reasons, 'TRIP_DRIVER_OVERLAP', 'HARD_FAIL', 'TIMING', 'Driver is assigned to an overlapping open trip.', {
+        conflictingTripId: driverConflict.id,
+      });
     }
 
-    if (!vehicleConflict && (!driver || !activeAssetTrips.some(t =>
-      t.driverId === driver.id && hasTimeOverlap(pickupStartMs, deliveryEndMs, Date.parse(t.plannedPickup), Date.parse(t.plannedDelivery)),
-    ))) {
-      addReason(reasons, 'TIMING_NO_CONFLICT', 'PASS', 'TIMING', 'Planlanan seferlerle zaman çakışması yok (yarı açık aralık kontrolü).');
+    // Active executing trip (IN_TRANSIT / LOADING / DISPATCHED) with no direct overlap still lacks verified Sprint 09 truck ETA
+    const executingNonOverlapping = !vehicleConflict && !driverConflict && !delayedTrip
+      ? allInvolvedOpenTrips.find(t => ACTIVE_EXECUTING_STATUSES.has(t.status) && t.deliveredAt === null)
+      : undefined;
+
+    if (executingNonOverlapping) {
+      missingFields.push('activeTripEta');
+      addReason(reasons, 'ACTIVE_TRIP_ETA_UNVERIFIED', 'MISSING_DATA', 'TIMING', 'Asset is currently executing an active trip; future availability relies on planned delivery without live truck ETA.', {
+        activeTripId: executingNonOverlapping.id,
+        plannedDelivery: executingNonOverlapping.plannedDelivery,
+      });
+    } else if (!vehicleConflict && !driverConflict && !delayedTrip) {
+      addReason(reasons, 'TIMING_NO_CONFLICT', 'PASS', 'TIMING', 'No conflict with scheduled trips (half-open window check).');
     }
   }
 
@@ -326,6 +475,9 @@ export function evaluateEligibility(params: {
     status,
     reasons,
     effectivePayloadKg,
+    tractorPayloadKg,
+    trailerPayloadKg,
+    technicalMaxCombinationKg,
     effectiveVolumeM3,
     effectivePallets,
     missingFields,

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const MATCHING_POLICY_VERSION = '0.1.0-experimental';
+export const MATCHING_POLICY_VERSION = '0.2.0-experimental';
 
 export const matchingWeightsSchema = z.strictObject({
   vehicleCapacity: z.number().positive(),

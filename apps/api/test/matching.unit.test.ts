@@ -374,7 +374,7 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
       trailer: makeTrailer(),
       driver: makeDriver(),
       openTrips: [],
-      options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, manualLoadedKm: '1800', finance: makeFullFinance() },
+      options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, manualLoadedKm: '1800', manualEmptyKm: '0', finance: makeFullFinance() },
     });
     const modestValid = evaluateCandidatePair({
       listing: makeListing({
@@ -385,7 +385,7 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
       trailer: makeTrailer(),
       driver: makeDriver(),
       openTrips: [],
-      options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, manualLoadedKm: '1800', finance: makeFullFinance() },
+      options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, manualLoadedKm: '1800', manualEmptyKm: '0', finance: makeFullFinance() },
     });
     assert.equal(highProfitInvalid.urgency.urgent, true);
     assert.equal(highProfitInvalid.eligibility.status, 'INELIGIBLE');
@@ -454,6 +454,7 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
         nowIso: NOW_ISO,
         organizationId: CARRIER_ORG,
         manualLoadedKm: '1800',
+        manualEmptyKm: '0',
         finance: makeFullFinance({ curve: { ...syntheticP02, source: SRC_U } }),
       },
     });
@@ -470,10 +471,13 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
       openTrips: [],
       options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, finance: makeFullFinance() },
     });
-    assert.equal(approxOnly.location.distanceKind, 'STRAIGHT_LINE_APPROXIMATE');
+    assert.equal(approxOnly.location.distanceKind, 'UNAVAILABLE');
+    assert.equal(approxOnly.location.emptyKm, null);
+    assert.equal(approxOnly.location.loadedKm, null);
     assert.equal(approxOnly.location.timingVerified, false);
     assert.equal(approxOnly.economic.comparable, false);
     assert.ok(approxOnly.economic.missingCategories.includes('ROAD_DISTANCE_MISSING'));
+    assert.ok(approxOnly.economic.missingCategories.includes('EMPTY_ROAD_DISTANCE_MISSING'));
   });
 
   it('computes return load incremental profit via CPIE without double-counting outbound costs', () => {
@@ -508,6 +512,9 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
         manualEmptyKm: '50',
         baselineLoadedKm: '1800',
         baselineEmptyKm: '100',
+        baselineEmptyReturnKm: '1800',
+        returnPostEmptyKm: '0',
+        baselinePayloadKg: 15000,
         baselineTrip: {
           id: '70000000-0000-4000-8000-000000000099',
           originCity: 'Istanbul',
@@ -518,8 +525,10 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
           plannedDelivery: '2026-12-20T16:00:00.000Z',
           revenue: '3200.00',
           currency: 'EUR',
+          payloadKg: 15000,
           loadedKm: '1800',
           emptyKm: '100',
+          emptyReturnKm: '1800',
           driveHours: '26',
           waitHours: '4',
           vehicleDays: '3.33',
@@ -540,7 +549,7 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
 
     assert.equal(ret.returnMatch.corridorAlignment, 'EXACT_TARGET_CITY');
     assert.equal(ret.returnMatch.deadheadSavingsClaimed, false);
-    assert.equal(ret.returnEconomics.doubleCountingPrevented, true);
+    assert.equal(ret.returnEconomics.doubleCountingChecked, true);
     assert.equal(ret.returnEconomics.comparable, true);
 
     const revDiff = Number(ret.returnEconomics.revenueWithReturn) - Number(ret.returnEconomics.revenueWithoutReturn);
