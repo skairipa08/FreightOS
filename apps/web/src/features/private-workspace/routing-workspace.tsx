@@ -1295,7 +1295,7 @@ export function RoutingWorkspace({
                     </div>
                   ))}
                   {selectedAlt.driverCompliance && selectedAlt.driverCompliance.scheduledEvents.length > 0 && (
-                    <div className="private-panel route-leg-card">
+                    <div className="private-panel route-rest-schedule-card">
                       <strong>
                         {tr('Sürücü Mola ve Dinlenme Planı', 'Driver Break & Rest Schedule', 'Lenk- & Ruhezeitenplan')} ({selectedAlt.driverCompliance.ruleVersion})
                       </strong>

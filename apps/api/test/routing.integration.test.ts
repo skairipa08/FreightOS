@@ -239,6 +239,15 @@ test('Sprint 09 · PostgreSQL Routing, Toll Overrides, Security Privacy (VIEWER/
 
     const viewerSnapRes = await server.get(`${api}/routing/snapshots/${snapshotId}`).set(viewerHeaders).expect(200);
     assert.equal(viewerSnapRes.body.alternatives[0].economicSummary, null);
+    assert.equal(viewerSnapRes.body.alternatives[0].tollSummary.completeTotalAmount, null);
+    assert.equal(viewerSnapRes.body.alternatives[0].scenarios ?? null, null);
+    assert.equal(
+      viewerSnapRes.body.selectedAlternativeId,
+      viewerSnapRes.body.alternatives[0].alternativeId,
+    );
+    assert.ok(
+      viewerSnapRes.body.alternatives[0].totalDrivingMinutes <= viewerSnapRes.body.alternatives[1].totalDrivingMinutes,
+    );
 
     await server
       .patch(`${api}/routing/snapshots/${snapshotId}/tolls/de-tc-1`)
@@ -281,6 +290,42 @@ test('Sprint 09 · PostgreSQL Routing, Toll Overrides, Security Privacy (VIEWER/
     });
     assert.ok(dbEvent.originalAutoSnapshot);
     assert.equal((dbEvent.originalAutoSnapshot as { amount: string }).amount, originalAutoEvent.amount);
+
+    // Sprint 09.5 Audit 1.8: Original snapshot MUST remain immutable while revision snapshot holds recomputed CPIE economics
+    assert.ok(overrideRes.body.revisionSnapshotId);
+    assert.equal(overrideRes.body.parentSnapshotId, snapshotId);
+    assert.equal(overrideRes.body.revisionNumber, 2);
+
+    const origSnapAfterOverride = await server.get(`${api}/routing/snapshots/${snapshotId}`).set(ownerHeaders).expect(200);
+    const origEventAfter = origSnapAfterOverride.body.alternatives
+      .flatMap((a: { tollSummary: { events: Array<{ chargeEventId: string; amount: string }> } }) => a.tollSummary.events)
+      .find((e: { chargeEventId: string }) => e.chargeEventId === 'de-tc-1');
+    assert.equal(origEventAfter.amount, originalAutoEvent.amount);
+
+    const revSnapRes = await server
+      .get(`${api}/routing/snapshots/${overrideRes.body.revisionSnapshotId}`)
+      .set(ownerHeaders)
+      .expect(200);
+    const revEventAfter = revSnapRes.body.alternatives
+      .flatMap((a: { tollSummary: { events: Array<{ chargeEventId: string; amount: string }> } }) => a.tollSummary.events)
+      .find((e: { chargeEventId: string }) => e.chargeEventId === 'de-tc-1');
+    assert.equal(revEventAfter.amount, '155.00');
+    assert.notEqual(
+      revSnapRes.body.alternatives[0].economicSummary.profit,
+      origSnapAfterOverride.body.alternatives[0].economicSummary.profit,
+    );
+
+    // Sprint 09.5 DB persistence check for timeline & billing breakdown
+    const dbSnap = await db.routeSnapshot.findUniqueOrThrow({ where: { id: snapshotId } });
+    assert.equal(dbSnap.revisionNumber, 1);
+    assert.ok(dbSnap.trafficCoverageStatus);
+    assert.ok(dbSnap.weatherCoverageStatus);
+    const dbSeg = await db.routeSegment.findFirstOrThrow({
+      where: { leg: { alternative: { snapshotId } } },
+    });
+    assert.ok(dbSeg.entryAtUtc);
+    assert.ok(dbSeg.localTimeZone);
+    assert.ok(dbSeg.bearingDeg !== null);
 
     // 6. R21: Cache hit on identical payload vs cache miss when payload changes
     const cacheHitRes = await server

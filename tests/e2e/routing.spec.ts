@@ -2,12 +2,12 @@ import { mkdir } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 
-const screenshots = process.env.SPRINT09_SCREENSHOTS === 'true';
+const screenshots = process.env.SPRINT09_SCREENSHOTS === 'true' || process.env.SPRINT09_5_SCREENSHOTS === 'true';
 test.use({ actionTimeout: 12_000 });
 
 async function capture(page: Page, name: string) {
   if (!screenshots) return;
-  const folder = 'docs/screenshots/sprint-09';
+  const folder = 'docs/screenshots/sprint-09.5';
   await mkdir(folder, { recursive: true });
   await page.screenshot({ path: `${folder}/${name}.png`, animations: 'disabled', fullPage: true });
 }
@@ -51,10 +51,13 @@ test('Sprint 09 · Truck-aware routing, map alternatives, tolls, CPIE transfer, 
   await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
   await expect(page.locator('.route-map-svg')).toBeVisible();
   await expect(page.locator('.route-synthetic-banner')).toContainText(/Demo \/ Fixture synthetic route data/i);
+  await expect(page.locator('.route-layer-toggles')).toBeVisible();
+  await page.getByRole('button', { name: 'Segment ETAs', exact: true }).click();
   await expect(page.locator('.route-alt-card')).toHaveCount(3);
+  await expect(page.locator('.route-status-matrix').first()).toBeVisible();
   await expect(page.locator('.route-leg-loaded').first()).toBeVisible();
   await expect(page.locator('.route-leg-empty').first()).toBeVisible();
-  await capture(page, '01-route-map-alternatives');
+  await capture(page, '01-route-map-layers-alternatives');
 
   // Accessibility check on Routing workspace
   const axeDesktop = await new AxeBuilder({ page })
@@ -63,14 +66,17 @@ test('Sprint 09 · Truck-aware routing, map alternatives, tolls, CPIE transfer, 
     .analyze();
   expect(axeDesktop.violations).toEqual([]);
 
-  // 2. Switching alternative route updates card & CPIE table
+  // 2. Inspect CPIE Cost Breakdown + Sensitivity Scenarios on full-scope primary alternative (without P10/P50/P90)
+  await expect(page.locator('.route-details-panel')).toBeVisible();
+  await expect(page.locator('.route-scenarios-grid')).toBeVisible();
+  await expect(page.locator('.route-details-panel')).toContainText(/No P10-P50-P90/i);
+  await capture(page, '02-cpie-scenarios-breakdown');
+
+  // Switching alternative route updates card & CPIE table
   const secondAltCard = page.locator('.route-alt-card').nth(1);
   await secondAltCard.getByRole('button', { name: 'Select route', exact: true }).click();
   await expect(secondAltCard).toHaveClass(/is-selected/);
-
-  // Inspect CPIE Cost Breakdown + Country Allocation
-  await expect(page.locator('.route-details-panel')).toBeVisible();
-  await capture(page, '03-cpie-toll-breakdown');
+  await expect(page.locator('.route-scenarios-grid')).toHaveCount(0);
 
   // Switch through detail tabs: Tolls & Restrictions, Legs & Segments, Return Load Analysis, Provider & Coverage Matrix
   await page.getByRole('tab', { name: 'Tolls & Restrictions', exact: true }).click();
@@ -82,7 +88,9 @@ test('Sprint 09 · Truck-aware routing, map alternatives, tolls, CPIE transfer, 
   await page.getByRole('tab', { name: 'Return Load Analysis', exact: true }).click();
   await page.getByRole('button', { name: 'Compare Scenario A vs B', exact: true }).click();
   await expect(page.locator('.route-return-grid')).toBeVisible();
-  await capture(page, '04-return-compare');
+  await expect(page.locator('.route-return-grid')).toContainText(/Total trip profit \(with return\)/i);
+  await expect(page.locator('.route-return-grid')).toContainText(/Return contribution profit \(incremental\)/i);
+  await capture(page, '03-return-compare-labels');
 
   await page.getByRole('tab', { name: 'Provider & Coverage Matrix', exact: true }).click();
   await expect(page.getByText(/Turkey & Europe Toll Coverage Matrix/i)).toBeVisible();

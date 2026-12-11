@@ -582,7 +582,7 @@ ul.finance-notice { padding-inline-start: 32px; }
 .route-data-table th, .route-data-table td { text-align: start; padding: 7px 10px; border-bottom: 1px solid var(--private-border); white-space: nowrap; }
 .route-data-table th { color: var(--private-muted); font-weight: 600; }
 .route-return-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.route-leg-card { padding: 10px 12px; display: grid; gap: 6px; }
+.route-leg-card, .route-rest-schedule-card { padding: 10px 12px; display: grid; gap: 6px; }
 .route-layer-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
 .route-layer-toggles button { font-size: .78rem; padding: 4px 10px; min-height: 30px; }
 .route-marker-risk circle { fill: #c92a2a; stroke: var(--private-surface); stroke-width: 1.5; }
