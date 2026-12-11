@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Yok |
-| Model | Uygulanmaz |
-| Aktif sprint | 07.5 · Ürün deneyimi |
+| Aktif ajan | Yok (Antigravity skill genişletmesi tamamlandı) |
+| Model | Gemini 4 Hydrogen (Medium) |
+| Aktif sprint | 07.5 · Ürün deneyimi (geliştirme yok; yalnızca dokümantasyon/skill kurulumu) |
 | Aktif Git dalı | `sprint/07.5-product-experience` |
-| Başlangıç commit'i | `2dc8b063cdc3f55284cdaf74d45d50953d0c8671` |
-| Son checkpoint commit'i | `sprint/07.5-product-experience^{/^docs: establish multi-agent handoff protocol}` |
-| Görev başlangıç zamanı | 2026-12-11T12:22:51+03:00 |
-| Son güncelleme zamanı | 2026-12-11T12:25:09+03:00 |
+| Başlangıç commit'i | `fd96aa6` (`docs: establish multi-agent handoff protocol`) |
+| Son checkpoint commit'i | `sprint/07.5-product-experience^{/^docs: expand backend and engineering skills for Sprint 08}` |
+| Görev başlangıç zamanı | 2026-12-11T12:39:56+03:00 |
+| Son güncelleme zamanı | 2026-12-11T12:42:30+03:00 |
 | Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | Yok. Son kullanılan çalışma ağacı `D:/FreightOS`. |
-| Sonraki görev | Sprint 07.5 devir commit'ini ve PR #7 kontrollerini doğrula. Sprint 08 başlangıcını kullanıcı kapsamı ve aşağıdaki kabul koşullarıyla değerlendir. |
+| Aktif çalışma alanı | `D:/FreightOS` (`.agents/skills/` ve `docs/` güncellendi; uygulama kodu değiştirilmedi) |
+| Sonraki görev | Sprint 07.5 PR #7 kontrollerini doğrula ve kullanıcı onayıyla Sprint 08 geliştirmesine başla. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -202,3 +202,89 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 2. Sprint 08'e geçmeden önce pilot yayın ve erişim, taraflara özel teklif ve mesajlar, çift rezervasyon engeli, iki taraflı onay, özel sefer bağlantısı ve finans gizliliği için kabul kanıtlarını doğrula. PR incelemesini eski tabandan yeniye yürüt. Her onaylı birleştirme sonrası sonraki tabanı ve son commit'in Quality sonucunu kontrol et. [Sprint 07 kabulü](docs/SPRINT_07_REPORT.md) · [Sprint 07.5 geçişi](docs/SPRINT_07_5_REPORT.md)
 3. Kullanıcı Sprint 08'i başlattığında araç, yük, boş kilometre ve kârlılık odaklı eşleştirme, araç/treyler planlama ayrımı, gelişmiş filtreler ve Gantt kapsamını kaynaklarla doğrula. Araç tipi, kapasitesi, konumu ve çok kriterli eşleştirme için ürün envanteri ile detaylı ürün ağacını birlikte oku. Vehicle Data Expansion ayrı iş paketi olarak ilerler. Katalog eksiklerini ve CPIE kanıt kapsamını eşleştirme girdilerinde göster. [Yol haritası](docs/ROADMAP.md) · [Ürün envanteri](kaynaklar/FreightOS_Urun_Envanteri_v2_0.xlsx) · [Detaylı ürün ağacı](kaynaklar/FreightOS_Detayli_Urun_Agaci_v2_0.pdf)
 4. Son ürün kararı, gelecekteki **Sprint 10.5 Signature Design** aşamasında kapsamlı, özgün ve insan eliyle tasarlanmış hissi veren bir frontend dönüşümü yapılmasıdır. Bu aşama planlıdır. Sprint 08 boyunca mevcut tasarım sistemi, duyarlı ve erişilebilir arayüz, TR/EN/DE, demo/özel alan ayrımı ve API sözleşmeleri korunur.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T12:38:00+03:00
+- Ajan: Antigravity
+- Model: Gemini 4 Hydrogen (Medium)
+- Sprint: 07.5 · Ürün deneyimi (denetim)
+- Görev: Codex ve Antigravity ortak skill ve kaynak kütüphanesi denetimi (`docs/SKILL_INVENTORY.md`)
+- Başlangıç commit'i: `fd96aa6`
+- Bitiş commit'i: Çalışma ağacında uncommitted belge değişikliği (`fd96aa6` üzerinde)
+- Git dalı: `sprint/07.5-product-experience`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- `D:\FreightOS\.agents\skills` (9 skill), `D:\FreightOS\.agents\sources` (44 kaynak), `%USERPROFILE%\.agents\skills` (6 skill) ve `%USERPROFILE%\.codex\skills` (1 kullanıcı + 6 `.system` skill) incelendi; `%USERPROFILE%\.gemini\config\skills` dizininin mevcut olmadığı doğrulandı.
+- Her skill için kaynak repo, konum, commit/sürüm, lisans, kullanım amacı, Antigravity/Codex uyumluluğu, bağımlılıklar ve güvenlik riskleri belirlendi.
+- Antigravity tarafından otomatik algılanan proje skill'leri (9 adet) ile yalnızca dosya olarak erişilebilen kaynaklar/kullanıcı skill'leri ayrıştırıldı.
+- Sprint 08+ için 12 teknik alandaki eksikler ve güvenilir kaynak repo önerileri `docs/SKILL_INVENTORY.md` dosyasına kaydedildi. Mevcut skill'ler değiştirilmedi, yeni paket/skill/MCP kurulmadı, üçüncü taraf scriptleri çalıştırılmadı ve uygulama kaynak koduna dokunulmadı.
+
+#### Değiştirilen dosyalar
+
+- `docs/SKILL_INVENTORY.md` (yeni oluşturuldu)
+- `AGENT_HANDOFF.md` (durum tablosu ve devir kaydı eklendi)
+
+#### Test sonuçları
+
+- Build: Çalıştırılmadı (uygulama kodu değiştirilmedi)
+- Lint: Çalıştırılmadı
+- Typecheck: Çalıştırılmadı
+- Unit test: Çalıştırılmadı
+- Integration test: Çalıştırılmadı
+- E2E: Çalıştırılmadı
+- Migration: Çalıştırılmadı
+- Güvenlik kontrolü: Salt okuma denetimi yapıldı; incelenmemiş üçüncü taraf scriptleri çalıştırılmadı.
+
+#### Sonraki ajana devir notu
+
+1. Mevcut `apps/web/next-env.d.ts` yerel değişikliği korunmuştur.
+2. `docs/SKILL_INVENTORY.md` içindeki önerilen Sprint 08+ skill'lerinden hangilerinin `.agents/skills/` altına kurulacağı konusunda kullanıcı onayı alınmalıdır.
+3. Sprint 08 geliştirmesine kullanıcı onayı ve PR #7 doğrulaması sonrasında başlanmalıdır.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T12:42:30+03:00
+- Ajan: Antigravity
+- Model: Gemini 4 Hydrogen (Medium)
+- Sprint: 07.5 · Ürün deneyimi (Sprint 08 hazırlık)
+- Görev: Backend ve mühendislik skill genişletmesi (6 kaynak repo, 19 harici + 1 yerel skill)
+- Başlangıç commit'i: `fd96aa6`
+- Bitiş commit'i: `sprint/07.5-product-experience^{/^docs: expand backend and engineering skills for Sprint 08}`
+- Git dalı: `sprint/07.5-product-experience`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- Kullanıcı onayıyla 6 kaynak repo (`obra/superpowers`, `nestjs/agent-skills`, `prisma/skills`, `supabase/agent-skills`, `addyosmani/agent-skills`, `microsoft/playwright-cli`) `.agents/sources/` altına sığ klonlandı (toplam 50 kaynak repo; `.gitignore` kapsamında Git dışı).
+- Seçilen 19 harici mühendislik skill'i (MIT ve Apache-2.0) ile yeni oluşturulan `freightos-algorithm-engineering` yerel skill'i `.agents/skills/` altına eklendi (toplam 29 proje skill'i).
+- Mevcut 44 kaynak repo, 9 proje skill'i ve `apps/web/next-env.d.ts` değişikliği korundu; uygulama kodu, `package.json` ve migration'lara dokunulmadı; incelenmemiş script, hook, MCP veya `@playwright/cli` kurulmadı/çalıştırılmadı.
+- `docs/SKILL_INVENTORY.md`, `docs/SOURCE_INSTALLATION.md`, `docs/THIRD_PARTY_LICENSES.md` ve `AGENT_HANDOFF.md` güncellendi.
+
+#### Değiştirilen dosyalar
+
+- `.agents/skills/freightos-algorithm-engineering/SKILL.md` ve 19 yeni harici skill dizini
+- `docs/SKILL_INVENTORY.md`
+- `docs/SOURCE_INSTALLATION.md`
+- `docs/THIRD_PARTY_LICENSES.md`
+- `AGENT_HANDOFF.md`
+
+#### Test sonuçları
+
+- Build: Çalıştırılmadı (uygulama kodu değiştirilmedi)
+- Lint: Çalıştırılmadı
+- Typecheck: Çalıştırılmadı
+- Unit test: Çalıştırılmadı
+- Integration test: Çalıştırılmadı
+- E2E: Çalıştırılmadı
+- Migration: Çalıştırılmadı
+- Güvenlik kontrolü: Tüm 6 yeni kaynağın MIT/Apache-2.0 lisansları ve commit SHA'ları doğrulandı; yalnızca `systematic-debugging/find-polluter.sh` (çalıştırılmamış benign bash yardımcısı) dışında script yok; `playwright-cli` için `@playwright/cli` paketinin kurulu olmadığı raporlandı.
+
+#### Sonraki ajana devir notu
+
+1. `apps/web/next-env.d.ts` üzerindeki önceden mevcut yerel değişiklik hâlâ uncommitted olarak korunmaktadır.
+2. Yeni eklenen 20 skill Antigravity'nin bir sonraki oturumunda otomatik algılanacaktır; Codex proje `.agents/skills/` altından doğrudan görür.
+3. `@playwright/cli` paketi kurulmamıştır; E2E testleri için mevcut `pnpm test:e2e` (`npx playwright test`) kullanılmaya devam edilir.
+4. Sprint 08 geliştirmesine PR #7 kontrolleri ve kullanıcı kapsam onayıyla başlanabilir.

@@ -75,3 +75,18 @@ Finans grafikleri mevcut HTML, CSS ve erişilebilir tablo bileşenleriyle üreti
 ## Sprint 06.5 katalog verisi
 
 Üretici sayfalarından seçili teknik olgular ve araştırmalardan tekil sayısal gözlemler kaynak bağlantılarıyla kaydedildi. Broşür, kaynak PDF, görsel, EEA ham veri ve kişisel kayıtlar gönderim kapsamı dışında tutuldu. Yeni paket bağımlılığı eklenmedi. [Katalog kaynakları ve lisans koşulları](VEHICLE_CATALOG_SOURCES.md)
+
+## Backend & Engineering Skill Expansion (2026-12-11)
+
+Proje seviyesindeki `.agents/skills/` dizinine eklenen mühendislik skill'leri için upstream lisansları ve commit SHA'ları doğrulandı; uygulamaya yeni npm bağımlılığı eklenmedi:
+
+| Kaynak Repo | Commit SHA | Doğrulanan Lisans | Seçilen Skill Sayısı |
+|---|---|---|---|
+| `obra/superpowers` | `22f0b463e7a5e579904dd6211a520321035526f7` | MIT | 5 |
+| `nestjs/agent-skills` | `5e70f0b0b142d79a3da6004b0e6fd09fb8c260d9` | MIT | 6 |
+| `prisma/skills` | `8bc720f16102b3acce16e789c027f19b26492e87` | MIT | 1 |
+| `supabase/agent-skills` | `c9be0e931b7930f7d02126d04774d904c381e7d7` | MIT | 1 |
+| `addyosmani/agent-skills` | `57d90c8b288b6d87787e6451f24af6e095ef4488` | MIT | 5 |
+| `microsoft/playwright-cli` | `9d4d8e9a9070b2cb3438e64477b2f2674f52bce0` | Apache-2.0 | 1 |
+
+Ayrıntılı envanter ve uyumluluk notları [SKILL_INVENTORY.md](SKILL_INVENTORY.md) ile [SOURCE_INSTALLATION.md](SOURCE_INSTALLATION.md) dosyalarında yer alır.
