@@ -16,6 +16,7 @@ import { FinanceCalculator } from './finance-calculator';
 import { useMarketCopy, type MarketView } from './marketplace-copy';
 import { marketKey, useMarketQuery, useMarketWrite, type Listing } from './marketplace-api';
 import { MarketListingEditor } from './marketplace-editor';
+import { ReturnLoadsPanel, SmartMatchingPanel } from './marketplace-matching';
 import { MarketBids } from './marketplace-offers';
 import { useOperationsApi } from './operations-api';
 import { formatOperationTime, organizationInstant } from './operations-time';
@@ -79,19 +80,24 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
   context: OperationContext; mine: boolean; canQuote: boolean; timeZone: string; freightId?: string; reference?: string;
 }) {
   const { tr, t, money, status, term, countryName, locale } = useMarketCopy();
-  const [view, setView] = useState<'mine' | 'open' | 'saved' | 'requests'>(reference ? 'requests' : mine ? 'mine' : 'open');
+  const [view, setView] = useState<'mine' | 'open' | 'saved' | 'requests' | 'matching' | 'returnLoads'>(reference ? 'requests' : mine ? 'mine' : 'open');
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [invalid, setInvalid] = useState(false);
   const [detail, setDetail] = useState(reference);
+  const [detailPanel, setDetailPanel] = useState<'terms' | 'quote' | 'bids'>('terms');
   const [detailOpener, setDetailOpener] = useState<HTMLButtonElement | null>(null);
   const [create, setCreate] = useState(Boolean(freightId));
   const [templates, setTemplates] = useState(false);
   const writable = context.organization.role !== 'VIEWER';
-  const list = useMarketQuery(context, queryPath('/listings', { ...filters, view, page, limit: 20 }), marketPage);
+  const listViewMode = view === 'mine' || view === 'open' || view === 'saved' || view === 'requests';
+  const list = useMarketQuery(context, queryPath('/listings', { ...filters, view: listViewMode ? view : 'open', page, limit: 20 }), marketPage, listViewMode);
   const queryTitle = mine ? tr('İlanlarım', 'My listings', 'Meine Inserate') : tr('Yükler', 'Loads', 'Frachten');
   const switches = [
-    ['open', tr('Açık yükler', 'Open loads', 'Offene Frachten')], ['saved', tr('Kaydedilenler', 'Saved', 'Gespeichert')],
+    ['open', tr('Açık yükler', 'Open loads', 'Offene Frachten')],
+    ['matching', tr('Bana uygun yükler', 'Smart matching', 'Passende Frachten')],
+    ['returnLoads', tr('Dönüş yükleri', 'Return loads', 'Rückladungen')],
+    ['saved', tr('Kaydedilenler', 'Saved', 'Gespeichert')],
     ['requests', tr('Doğrudan talepler', 'Direct requests', 'Direktanfragen')],
   ] as const;
   const ownerSwitches = [
@@ -127,6 +133,27 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
       {mine && writable && <><Button onClick={() => setCreate(true)}><Plus size={16} aria-hidden="true" />{tr('Yeni ilan', 'New listing', 'Neues Inserat')}</Button>
         <Button className="secondary" onClick={() => setTemplates(true)}>{tr('Şablonlar', 'Templates', 'Vorlagen')}</Button></>}
     </div>
+    {view === 'matching' && !mine && (
+      <SmartMatchingPanel
+        context={context}
+        timeZone={timeZone}
+        openListing={(listingId, panel) => {
+          setDetailPanel(panel);
+          setDetail(listingId);
+        }}
+      />
+    )}
+    {view === 'returnLoads' && !mine && (
+      <ReturnLoadsPanel
+        context={context}
+        timeZone={timeZone}
+        openListing={(listingId, panel) => {
+          setDetailPanel(panel);
+          setDetail(listingId);
+        }}
+      />
+    )}
+    {listViewMode && <>
     <form className="private-panel private-form market-filters" onSubmit={filter}>
       <div className="finance-fields">
         <FormField label={filterFields[0][1]}><input name="search" type="search" /></FormField>
@@ -157,6 +184,7 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
       <OperationTable title={queryTitle} items={list.data.items} fields={[
         { id: 'load', label: tr('Yük', 'Load', 'Fracht'), render: row => <Button className="secondary market-row-button" onClick={event => {
           setDetailOpener(event.currentTarget);
+          setDetailPanel('terms');
           setDetail(row.id);
         }}>{row.terms.title}</Button> },
         { id: 'lane', label: tr('Güzergâh', 'Route', 'Strecke'), render: row => <span>{row.terms.originCity}, {countryName(row.terms.originCountry)} → {row.terms.destinationCity}, {countryName(row.terms.destinationCountry)}</span> },
@@ -173,7 +201,8 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
       ]} />
       <OperationPager page={page} limit={20} total={list.data.total} change={setPage} />
     </div>}
-    {detail && <ListingDetail key={detail} context={context} id={detail} canQuote={canQuote} timeZone={timeZone} returnFocus={detailOpener} close={() => {
+    </>}
+    {detail && <ListingDetail key={`${detail}-${detailPanel}`} context={context} id={detail} initialPanel={detailPanel} canQuote={canQuote} timeZone={timeZone} returnFocus={detailOpener} close={() => {
       setDetail(undefined);
       requestAnimationFrame(() => detailOpener?.focus({ preventScroll: true }));
     }} />}
@@ -205,11 +234,11 @@ function CreateListing({ context, timeZone, freightId, close, saved }: {
   </Dialog>;
 }
 
-function ListingDetail({ context, id, timeZone, canQuote, close, returnFocus }: {
-  context: OperationContext; id: string; timeZone: string; canQuote: boolean; close: () => void; returnFocus?: HTMLElement | null;
+function ListingDetail({ context, id, initialPanel = 'terms', timeZone, canQuote, close, returnFocus }: {
+  context: OperationContext; id: string; initialPanel?: 'terms' | 'quote' | 'bids'; timeZone: string; canQuote: boolean; close: () => void; returnFocus?: HTMLElement | null;
 }) {
   const { t, tr, locale, status, money, term, errorText } = useMarketCopy();
-  const [panel, setPanel] = useState<'terms' | 'quote' | 'bids' | 'edit'>('terms');
+  const [panel, setPanel] = useState<'terms' | 'quote' | 'bids' | 'edit'>(initialPanel);
   const [estimate, setEstimate] = useState<{ id: string; version: number }>();
   const [notice, setNotice] = useState('');
   const listing = useMarketQuery(context, '/listings/' + id, marketListing);

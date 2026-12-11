@@ -124,6 +124,12 @@ const copy = {
   PLATE_EXISTS: ["Bu ülke ve plaka şirket içinde zaten kayıtlı.","This plate and country are already registered in the company.","Dieses Kennzeichen ist für das Land im Unternehmen bereits erfasst."],
   TRAILER_ODOMETER: ["Treyler için motorlu araç kilometresi kullanılamaz.","Motor vehicle mileage does not apply to trailers.","Motorfahrzeug-Kilometerstände gelten nicht für Auflieger."],
   ODOMETER_DECREASE: ["Daha düşük kilometre için gerekçeli düzeltme kaydedin.","Record a correction with a reason to lower the mileage.","Begründen Sie eine Korrektur auf einen niedrigeren Kilometerstand."],
+  timelineView: ["Kaynak zaman çizelgesi (Gantt)","Resource timeline (Gantt)","Ressourcen-Zeitachse (Gantt)"],
+  listView: ["Gün / hafta listesi","Day / week list","Tages- / Wochenliste"],
+  motorVehiclesGroup: ["Motorlu araçlar","Motor vehicles","Motorfahrzeuge"],
+  trailersGroup: ["Dorseler (Treylerler)","Trailers","Auflieger"],
+  driversGroup: ["Sürücüler","Drivers","Fahrer"],
+  plannedActualNote: ["Planlanan [yükleme, teslimat) aralıkları ile fiilî zamanlar ayrı gösterilir.","Planned [pickup, delivery) windows and actual timestamps are shown separately.","Geplante [Abholung, Zustellung)-Fenster und Ist-Zeiten werden getrennt angezeigt."],
 } as const;
 type Key = keyof typeof copy;
 const languageIndex = { tr: 0, en: 1, de: 2 } as const;

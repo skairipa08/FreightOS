@@ -1,9 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, GanttChart } from 'lucide-react';
 import { PageHeader } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
+import { StatusBadge } from '@/components/ui/feedback';
 import { FormField } from '@/components/ui/form-field';
+import type { z } from 'zod';
+import type { driverListItemSchema, TripItem, Vehicle } from '@freightos/contracts';
 import { ApiError } from './api-client';
 import { useOperationsApi } from './operations-api';
 import { useOperationsCopy } from './operations-copy';
@@ -45,6 +48,7 @@ function Calendar({ context, timeZone }: { context: OperationContext; timeZone: 
   const today = () => organizationLocalTime(new Date().toISOString(), timeZone).slice(0, 10);
   const [date, setDate] = useState(today);
   const [period, setPeriod] = useState<'day' | 'week'>('week');
+  const [layout, setLayout] = useState<'list' | 'timeline'>('list');
   const [page, setPage] = useState(1);
   const [trip, setTrip] = useState<string | null>(null);
   const length = period === 'day' ? 1 : 7;
@@ -56,11 +60,21 @@ function Calendar({ context, timeZone }: { context: OperationContext; timeZone: 
   const to = boundaries[length];
   const key = operationKey(context.userId, context.organization.id);
   const query = useQuery({
-    queryKey: [...key, 'planning', from, to, page], enabled: !!from && !!to,
+    queryKey: [...key, 'planning', from, to, page, layout], enabled: !!from && !!to,
     queryFn: ({ signal }) => operationApi.trips(context.organization.id,
-      { after: from ?? undefined, before: to ?? undefined, page, schedule: 'active', sort: 'pickup' }, signal),
+      { after: from ?? undefined, before: to ?? undefined, page, limit: layout === 'timeline' ? 50 : 20, schedule: 'active', sort: 'pickup' }, signal),
   });
+  const vehiclesQ = useQuery({
+    queryKey: [...key, 'planning-vehicles'], enabled: layout === 'timeline',
+    queryFn: ({ signal }) => operationApi.vehicles(context.organization.id, { limit: 50 }, signal),
+  });
+  const driversQ = useQuery({
+    queryKey: [...key, 'planning-drivers'], enabled: layout === 'timeline',
+    queryFn: ({ signal }) => operationApi.drivers(context.organization.id, { limit: 50 }, signal),
+  });
+
   const dayFormat = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const shortDayFormat = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
   function navigate(value: string) {
     if (!value || !Number.isFinite(Date.parse(value))) return;
     setDate(value);
@@ -79,13 +93,22 @@ function Calendar({ context, timeZone }: { context: OperationContext; timeZone: 
       <div className="private-actions">
         {(['day', 'week'] as const).map(value => <Button key={value} className={period === value ? '' : 'secondary'} aria-pressed={period === value}
           onClick={() => { setPeriod(value); setPage(1); }}>{label(value)}</Button>)}
+        <Button className={layout === 'list' ? '' : 'secondary'} aria-pressed={layout === 'list'}
+          onClick={() => { setLayout('list'); setPage(1); }}>
+          <CalendarDays size={15} aria-hidden="true" />{label('listView')}
+        </Button>
+        <Button className={layout === 'timeline' ? '' : 'secondary'} aria-pressed={layout === 'timeline'}
+          onClick={() => { setLayout('timeline'); setPage(1); }}>
+          <GanttChart size={15} aria-hidden="true" />{label('timelineView')}
+        </Button>
         <span className="operations-timezone">{timeZone}</span>
       </div>
     </div>
     {!from || !to ? <p role="alert">{label('timeInvalid')}</p> :
-      <OperationResult pending={query.isPending} error={query.error}
+      <OperationResult pending={query.isPending || (layout === 'timeline' && (vehiclesQ.isPending || driversQ.isPending))}
+        error={query.error ?? (layout === 'timeline' ? (vehiclesQ.error ?? driversQ.error) : null)}
         retry={() => query.error instanceof ApiError && query.error.status === 401 ? context.expire() : void query.refetch()} />}
-    {query.data && <>
+    {query.data && layout === 'list' && <>
       <div className="planning-days">
         {days.map((day, index) => {
           const start = boundaries[index];
@@ -109,6 +132,160 @@ function Calendar({ context, timeZone }: { context: OperationContext; timeZone: 
       </div>
       <OperationPager {...query.data} change={setPage} />
     </>}
+    {query.data && layout === 'timeline' && from && to && vehiclesQ.data && driversQ.data && (
+      <ResourceTimeline
+        days={days}
+        dayFormat={shortDayFormat}
+        fromIso={from}
+        toIso={to}
+        trips={query.data.items}
+        vehicles={vehiclesQ.data.items}
+        drivers={driversQ.data.items}
+        timeZone={timeZone}
+        locale={locale}
+        label={label}
+        openTrip={setTrip}
+      />
+    )}
     {trip && <TripDialog key={trip} context={context} id={trip} timeZone={timeZone} close={() => setTrip(null)} saved={() => {}} />}
   </>;
+}
+
+function ResourceTimeline({
+  days,
+  dayFormat,
+  fromIso,
+  toIso,
+  trips,
+  vehicles,
+  drivers,
+  timeZone,
+  locale,
+  label,
+  openTrip,
+}: {
+  days: string[];
+  dayFormat: Intl.DateTimeFormat;
+  fromIso: string;
+  toIso: string;
+  trips: TripItem[];
+  vehicles: Vehicle[];
+  drivers: z.infer<typeof driverListItemSchema>[];
+  timeZone: string;
+  locale: 'tr' | 'en' | 'de';
+  label: ReturnType<typeof useOperationsCopy>['label'];
+  openTrip: (id: string) => void;
+}) {
+  const fromMs = Date.parse(fromIso);
+  const toMs = Date.parse(toIso);
+  const spanMs = Math.max(1, toMs - fromMs);
+
+  const motorVehicles = vehicles.filter(v => v.type !== 'TRAILER' && !v.archivedAt);
+  const trailers = vehicles.filter(v => v.type === 'TRAILER' && !v.archivedAt);
+  const activeDrivers = drivers.filter(d => !d.archivedAt);
+
+  function renderLane(
+    resourceKey: string,
+    title: string,
+    subtitle: string,
+    statusText: string,
+    muted: boolean,
+    assignedTrips: TripItem[],
+  ) {
+    return (
+      <div key={resourceKey} className="planning-gantt-row">
+        <div className="planning-gantt-resource">
+          <strong>{title}</strong>
+          <span>{subtitle}</span>
+          <StatusBadge muted={muted}>{statusText}</StatusBadge>
+        </div>
+        <div className="planning-gantt-track" role="region" aria-label={title}>
+          <div className="planning-gantt-grid" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
+            {days.map(d => <span key={d} aria-hidden="true" />)}
+          </div>
+          {assignedTrips.map(t => {
+            const pStart = Math.max(fromMs, Date.parse(t.plannedPickup));
+            const pEnd = Math.min(toMs, Date.parse(t.plannedDelivery));
+            if (pEnd <= pStart) return null;
+            const leftPct = ((pStart - fromMs) / spanMs) * 100;
+            const widthPct = Math.max(4, ((pEnd - pStart) / spanMs) * 100);
+            const actualSummary = t.startedAt
+              ? ` | ${label('startedAt')}: ${formatOperationTime(t.startedAt, locale, timeZone)}${t.deliveredAt ? ` → ${formatOperationTime(t.deliveredAt, locale, timeZone)}` : ''}`
+              : '';
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={`planning-gantt-bar planning-gantt-${t.status.toLowerCase()}`}
+                style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                title={`${t.reference}: ${t.snapshot.originCity} → ${t.snapshot.destinationCity} (${formatOperationTime(t.plannedPickup, locale, timeZone)} – ${formatOperationTime(t.plannedDelivery, locale, timeZone)}${actualSummary})`}
+                onClick={() => openTrip(t.id)}
+              >
+                <span>{t.reference} · {t.snapshot.originCity}→{t.snapshot.destinationCity}</span>
+                {t.startedAt && <small>{label('startedAt')}</small>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="private-panel planning-gantt">
+      <p className="finance-meta">{label('plannedActualNote')}</p>
+      <div className="planning-gantt-header">
+        <div>{label('planning')}</div>
+        <div className="planning-gantt-days" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
+          {days.map(d => (
+            <span key={d}>
+              <time dateTime={d}>{dayFormat.format(new Date(d + 'T00:00:00Z'))}</time>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <section className="planning-gantt-group">
+        <h3>{label('motorVehiclesGroup')}</h3>
+        {motorVehicles.map(v =>
+          renderLane(
+            `v-${v.id}`,
+            v.plate,
+            `${label(v.type)} · ${v.lastKnownCity ?? '—'}`,
+            label(v.status),
+            v.baseStatus !== 'AVAILABLE',
+            trips.filter(t => t.vehicleId === v.id),
+          ),
+        )}
+      </section>
+
+      <section className="planning-gantt-group">
+        <h3>{label('trailersGroup')}</h3>
+        {trailers.map(tr =>
+          renderLane(
+            `tr-${tr.id}`,
+            tr.plate,
+            tr.equipment ?? label('TRAILER'),
+            label(tr.status),
+            tr.baseStatus !== 'AVAILABLE',
+            trips.filter(t => t.trailerId === tr.id),
+          ),
+        )}
+      </section>
+
+      <section className="planning-gantt-group">
+        <h3>{label('driversGroup')}</h3>
+        {activeDrivers.map(d =>
+          renderLane(
+            `d-${d.id}`,
+            `${d.firstName} ${d.lastName}`,
+            d.licenseClass,
+            label(d.status),
+            d.baseStatus !== 'AVAILABLE',
+            trips.filter(t => t.driverId === d.id),
+          ),
+        )}
+      </section>
+    </div>
+  );
 }
