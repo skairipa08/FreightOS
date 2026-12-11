@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { ApiError } from './api-client';
-import { operationApi, tripContextOptions } from './operations-api';
+import { useOperationsApi } from './operations-api';
 import { useOperationsCopy } from './operations-copy';
 import { formatOperationTime, organizationInstant, organizationLocalTime } from './operations-time';
 import { operationKey, OperationPager, OperationResult, type OperationContext } from './operations-ui';
@@ -27,6 +27,7 @@ function startOfDate(date: string, timeZone: string) {
 }
 
 export function Planning(context: OperationContext) {
+  const { tripContextOptions } = useOperationsApi();
   const { t, label } = useOperationsCopy();
   const company = useQuery(tripContextOptions(context));
   return <section>
@@ -39,6 +40,7 @@ export function Planning(context: OperationContext) {
 }
 
 function Calendar({ context, timeZone }: { context: OperationContext; timeZone: string }) {
+  const { operationApi } = useOperationsApi();
   const { t, label, locale } = useOperationsCopy();
   const today = () => organizationLocalTime(new Date().toISOString(), timeZone).slice(0, 10);
   const [date, setDate] = useState(today);

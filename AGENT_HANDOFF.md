@@ -1,0 +1,290 @@
+# FreightOS · Ajan koordinasyonu ve devir
+
+## Güncel çalışma durumu
+
+| Alan | Değer |
+|---|---|
+| Aktif ajan | Yok (Antigravity skill genişletmesi tamamlandı) |
+| Model | Gemini 4 Hydrogen (Medium) |
+| Aktif sprint | 07.5 · Ürün deneyimi (geliştirme yok; yalnızca dokümantasyon/skill kurulumu) |
+| Aktif Git dalı | `sprint/07.5-product-experience` |
+| Başlangıç commit'i | `fd96aa6` (`docs: establish multi-agent handoff protocol`) |
+| Son checkpoint commit'i | `sprint/07.5-product-experience^{/^docs: expand backend and engineering skills for Sprint 08}` |
+| Görev başlangıç zamanı | 2026-12-11T12:39:56+03:00 |
+| Son güncelleme zamanı | 2026-12-11T12:42:30+03:00 |
+| Görev durumu | `AVAILABLE` |
+| Aktif çalışma alanı | `D:/FreightOS` (`.agents/skills/` ve `docs/` güncellendi; uygulama kodu değiştirilmedi) |
+| Sonraki görev | Sprint 07.5 PR #7 kontrollerini doğrula ve kullanıcı onayıyla Sprint 08 geliştirmesine başla. |
+
+Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
+
+## Çalışma protokolü
+
+1. Her yeni ajan oturumunun başlangıç talimatında şunu açıkça belirt: “Önce `AGENT_HANDOFF.md` dosyasının tamamını oku ve protokolü uygula.” Bazı ajanlar `AGENTS.md` dosyasını kendiliğinden okumayabilir.
+2. Önceki görev kaydını, yarım işleri ve bilinen hataları incele. [Proje talimatlarını](AGENTS.md), [yol haritasını](docs/ROADMAP.md), [mimariyi](docs/ARCHITECTURE.md), [tasarım sistemini](DESIGN.md), özellik durumunu ve ilgili sprint raporlarını kontrol et. Her görev için `kaynaklar/` içindeki ilgili belgeleri oku. Ürün kapsamını envanter ve detaylı ürün ağacından doğrula.
+3. Dalı, sprinti, çalışma ağacını, staged ve unstaged değişiklikleri, son commit'i, upstream farkını ve uzak dalın gerçek ucunu doğrula. PR tabanını ve son commit'in CI sonucunu da kontrol et. Doğrulanmış checkpoint'ten devam et ve tamamlanan işi gereksiz yere tekrarlama.
+4. Çalışma ağacının serbest olduğunu doğrula. Eski bir durum kaydını otomatik geçersiz sayma. Git durumu, çalışma ağacı listesi ve önceki oturum bilgileriyle sahipliği kontrol et. Sahiplik belirsizse aynı ağaçta yazmadan önce durumu kaydet ve teyit et. İşe başladığında güncel durum tablosunu `IN_PROGRESS` yap ve ajan, dal, çalışma ağacı ile zamanları gir.
+5. Kullanıcı onayı alarak sprint kapsamını değiştir. Önemli aşamalarda kapsamı denetle, checkpoint commit oluştur ve durum tablosunu güncelle.
+6. Görev bitince veya kesilince güncel durum tablosunu ve kronolojik görev günlüğünü güncelle. İş güvenle devredilebiliyorsa `AVAILABLE` veya uygun diğer durumu kullan.
+
+### Çalışma kilidi
+
+Markdown'daki kayıt teknik bir eşzamanlılık kilidi değildir. İki ajan aynı çalışma ağacında eşzamanlı çalışamaz. Ayrı çalışma ağacı kullanılıyorsa ağaç, dal ve checkpoint açıkça kaydedilir.
+
+| Durum | Anlamı |
+|---|---|
+| `AVAILABLE` | Çalışma devredilebilir. Yeni ajan doğrulamalardan sonra başlayabilir. |
+| `IN_PROGRESS` | Kayıtlı ajan belirtilen çalışma ağacında aktif. |
+| `PAUSED` | İş güvenli bir checkpoint'te durduruldu. |
+| `BLOCKED` | Kayıtta belirtilen engel giderilene kadar ilgili iş bekliyor. |
+| `REVIEW_REQUIRED` | İlerlemeden önce bağımsız inceleme gerekiyor. |
+
+### Git güvenliği
+
+- `main` dalını koru. Kullanıcı onayı ve inceleme olmadan `main` dalına birleştirme yapma. Force push yapma ve depo görünürlüğünü değiştirme.
+- Başka ajanın veya kullanıcının değişikliklerini silme ya da ezme. Kontrolsüz `git reset --hard` veya `git clean` kullanma. Migration geçmişini keyfî olarak değiştirme.
+- Gönderilecek commit aralığını ve dosyaları gizli bilgiler, gerçek veriler ve lisans bakımından denetle. [AGENTS.md](AGENTS.md) içindeki GitHub gönderim yetkisini uygula. Her gönderim için hedefi ve yetkiyi doğrula.
+- Yerel ve uzak dal farkını kontrol et. Çakışmanın kaynağını, etkilenen dal veya dosyaları ve bekleyen kararı devir kaydına yaz. PR zincirini koru, her onaylı birleştirmeden sonra sıradaki PR tabanını ve Quality sonucunu yeniden doğrula.
+
+### Mimari ve veri bütünlüğü
+
+- pnpm/Turborepo monorepo, Next.js App Router ve React, NestJS modüler monolit, PostgreSQL/Prisma, Zod API sözleşmeleri, strict TypeScript, paylaşılan tasarım token'ları, test altyapısı ve TR/EN/DE desteğini koru. Önemli mimari değişiklikten önce kullanıcı onayı al ve ilgili teknik karar belgesini yaz.
+- Oturum, organizasyon üyeliği, sunucu yetkileri ve taraf kapsamını koru. `X-Organization-Id` seçili kapsamı taşır. Sunucu üyeliği ve izinleri kendisi doğrular. Özel sorgu anahtarlarında kullanıcı ve şirket kapsamını, işlemlerde audit ve eşzamanlılık güvencelerini sürdür.
+- `/app` kurgusal demo, ayrı sorgu istemcisi ve `sessionStorage` adaptörüyle çalışır. `/private-workspace` aynı origin `/api/v1` üzerinden özel sunucu verisi kullanır. Paylaşılan sunum bileşenleri bu sınırı korur. Demo için özel API'ye geri dönüş yolu açma. Temsili koridorları kamyon navigasyonu olarak gösterme.
+- `@freightos/cpie` saf hesaplama çekirdeğini, Decimal kurallarını, sürümlü kaynak ve tahmin anlık görüntülerini, eksik maliyet kapsamı davranışını ve özel finans gizliliğini koru. Ortak katalogdaki kaynak, gözlem, teknik varyant ve kanıt düzeylerini ayrı tut.
+- Şifre, API anahtarı, oturum tokenı, `.env` içeriği, gerçek müşteri verisi, kişisel bilgi veya gizli şirket finansı kaydetme. Belge yayımlanabilir içerik taşımalıdır. Gerçek veritabanını veya müşteri kaydını yetkisiz sıfırlama ya da silme. Denetim için izole veritabanı ve kurgusal kayıt kullan.
+
+### Kesinti ve kayıt geçmişi
+
+- Kota veya oturum kesintisi yaklaşırsa mümkünse güvenli checkpoint oluştur. Tamamlanan ve kalan işleri, çalışma ağacını, her testin sonucunu, gönderilmemiş commit'leri ve devam noktasını kaydet. Önemli aşamalarda güncelleme yaparak ani kesintide bilgi kaybını azalt.
+- Yeni görev kayıtlarını dosyanın sonuna kronolojik olarak ekle. Önceki kayıtları silme veya üzerine yazma. Düzeltmeyi tarihli yeni bir not olarak ekle. Dosya büyüdüğünde eski ayrıntıları sprint raporu ve commit referansları içeren özetle arşivle, erişilebilir geçmişi koru. Sprint raporlarını, mimariyi ve yol haritasını kendi amaçları için kullanmaya devam et.
+
+## Görev kaydı şablonu
+
+Her teslim veya kesintide aşağıdaki yapıyla yeni kayıt ekle. Çalıştırılmayan testleri `Çalıştırılmadı` olarak kaydet.
+
+```markdown
+### Görev kaydı
+
+- Tarih ve saat:
+- Ajan:
+- Model:
+- Sprint:
+- Görev:
+- Başlangıç commit'i:
+- Bitiş commit'i:
+- Git dalı:
+- Görev durumu:
+
+#### Yapılan çalışmalar
+#### Değiştirilen dosyalar
+#### Mimari kararlar
+#### Veritabanı değişiklikleri
+#### Bağımlılıklar
+#### Test sonuçları
+
+- Build:
+- Lint:
+- Typecheck:
+- Unit test:
+- Integration test:
+- E2E:
+- Migration:
+- Güvenlik kontrolü:
+
+#### GitHub durumu
+
+- Commit'ler:
+- Push durumu:
+- Pull request:
+- CI sonucu:
+- Gönderilmemiş değişiklikler:
+
+#### Bilinen hatalar ve eksikler
+#### Sonraki ajana devir notu
+```
+
+## Görev geçmişi
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T12:25:09+03:00
+- Ajan: Codex
+- Model: GPT-6
+- Sprint: 07.5 · Ürün deneyimi
+- Görev: Çoklu ajan devir protokolünü oluşturma ve Sprint 08 öncesi kabul kanıtlarını kaydetme
+- Başlangıç commit'i: `2dc8b063cdc3f55284cdaf74d45d50953d0c8671`
+- Bitiş commit'i: `sprint/07.5-product-experience^{/^docs: establish multi-agent handoff protocol}`
+- Git dalı: `sprint/07.5-product-experience`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+Devir protokolü, çalışma kilidi, görev şablonu ve Sprint 08 başlangıç koşulları kaydedildi. Sprint 07.5 ürün teslimi kabul testlerinden geçti ve inceleme için taslak PR zincirinde. Sprint 08 çalışması başlamadı.
+
+| Sprint | Gerçekleşen çalışma | Kanıt |
+|---|---|---|
+| 00 · Sprint öncesi | Tek Next.js uygulamasında web tanıtımı, tarayıcı içi yük prototipi ve planlanan modül ekranları. İlk Git kapsamı `e8585b3`. | [Prototip denetimi](docs/PROJECT_STATUS.md) |
+| 01 | pnpm/Turborepo web temeli, ortak tipli veri ve tasarım token'ları, modüler kabuk, yerel pazaryeri ve Playwright temeli. | [Sprint 01](docs/SPRINT_01_REPORT.md) |
+| 02 | Endüstriyel tasarım, ayrı ürün sayfaları, demo kabuğu ve temsili Avrupa koridoru. | [Sprint 02](docs/SPRINT_02_REPORT.md) |
+| 03 | NestJS, PostgreSQL/Prisma, oturum, organizasyon izolasyonu, özel yük kaydı, audit ve OpenAPI. Bu sprintin rapor commit'i kararlı `main` ucu. | [Sprint 03](docs/SPRINT_03_REPORT.md) |
+| 04 | Kayıt, doğrulama, parola kurtarma, şirket kurulumu, ekip daveti, roller ve yerel posta kutusu. | [Sprint 04](docs/SPRINT_04_REPORT.md) |
+| 04.5 | Tanıtım ve çalışma alanı görsel yenilemesi, ortak kabuk, erişim/şirket kurulum yüzeyleri, duyarlı yük tablosu ve örnek coğrafi ağ. | [Sprint 04.5](docs/SPRINT_04_5_REPORT.md) |
+| 05 | Şirkete özel filo ve sürücüler, tek yükten sefer, çakışma denetimli atamalar, operasyon durumları, planlama ve özet. | [Sprint 05](docs/SPRINT_05_REPORT.md) |
+| 06 | CPIE v0.1 ile sürümlü maliyet tahmini, kârlılık ve teklif eşiği, gerçekleşen gelir/gider ve mutabakat. | [Sprint 06](docs/SPRINT_06_REPORT.md) |
+| 06.5 | Kaynaklı ağır vasıta kataloğu, doğrulanmış teknik alanlar, sürümlü içe aktarma ve karantina, CPIE kanıt düzeyi ve P02 kalem doğrulaması. | [Sprint 06.5](docs/SPRINT_06_5_REPORT.md) |
+| 07 | Pilot açık yük yayını, teklif ve karşı teklif, iki taraflı rezervasyon, özel CPIE, mesaj/bildirim ve sefer bağlantısı. | [Sprint 07](docs/SPRINT_07_REPORT.md) |
+| 07.5 | Taşıyıcı/gönderici demosu ve özel alanın ortak deneyimi, ayrı demo adaptörü, mobil ticaret, teklif karşılaştırması, P02 örnekleri ve kabul ölçümleri. | [Sprint 07.5](docs/SPRINT_07_5_REPORT.md) · [İlerleme](docs/SPRINT_07_5_PROGRESS.md) |
+
+#### Değiştirilen dosyalar
+
+- `AGENT_HANDOFF.md` ortak koordinasyon protokolü ve ilk devir kaydı.
+- `AGENTS.md` her görev için devir belgesini okuma ve güncelleme talimatı.
+
+#### Mimari kararlar
+
+Mevcut mimari korundu. Çalışma sahipliği ve devir için proje kökünde ortak kayıt tutulacak. Ürün ve teknik kararlar ilgili [mimari](docs/ARCHITECTURE.md), [tasarım](DESIGN.md), [özellik durumu](docs/FEATURE_STATUS.md) ve sprint belgelerinde izlenecek.
+
+#### Veritabanı değişiklikleri
+
+Bu görevde model, migration veya veri değişikliği yapılmadı.
+
+#### Bağımlılıklar
+
+Bu görevde paket, proje becerisi veya kaynak deposu eklenmedi. Önceki tasarım ve uygulama işlerinde `frontend-design`, `interface-design`, `react-best-practices`, `ui-ux-pro-max`, `impeccable`, `design-taste-frontend`, `animate`, `fixing-motion-performance` ve `web-design-guidelines` kullanımı sprint raporlarında kayıtlı. Tasarım çalışmasında `.agents/skills/frontend-design` becerisini uygula. Önceki tasarım kararları için Sprint 01, 02 ve 04.5 raporlarını incele.
+
+44 yerel kaynak kopyasının kayıtları arasında `anthropics/skills`, `vercel-labs/agent-skills`, `Leonxlnx/taste-skill`, `TanStack/table`, `microsoft/playwright` ve `GoogleChrome/lighthouse` bulunur. Kurulum, uygulama kullanımı ve lisans kanıtını her kaynak için doğrula. [Kaynak kurulumu](docs/SOURCE_INSTALLATION.md) · [Kaynak envanteri](docs/PROJECT_STATUS.md) · [Lisanslar](docs/THIRD_PARTY_LICENSES.md) · [Görsel varlıklar](docs/VISUAL_ASSETS.md)
+
+#### Test sonuçları
+
+Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşağıdaki sayımlar Sprint 07.5 kabul raporundan, son Sprint 07.5 ürün commit'i `2dc8b06` için sonuçlar ise GitHub Quality iş adımlarından doğrulandı.
+
+| Kontrol | Bu görevde yerel | Sprint 07.5 kanıtı |
+|---|---|---|
+| Build | Çalıştırılmadı | Geçti |
+| Lint | Çalıştırılmadı | Geçti. Yerel kabulde iki TanStack Table uyumluluk uyarısı kaydedildi. |
+| Typecheck | Çalıştırılmadı | Strict TypeScript geçti |
+| Unit test | Çalıştırılmadı | 11 test geçti |
+| Integration test | Çalıştırılmadı | 29 PostgreSQL/PostGIS testi geçti |
+| E2E | Çalıştırılmadı | 16 açık web/demo ve 6 özel alan Playwright testi geçti |
+| Migration | Çalıştırılmadı | Boş şema ve Sprint 03 → 07 zinciri geçti |
+| Güvenlik kontrolü | Belge farkı, gönderim dosyaları ve commit aralığı gönderim öncesi denetlendi | Kabul raporunda Gitleaks bulgusu ve orta veya üstü bilinen bağımlılık açığı kaydedilmedi. |
+
+[Yerel kabul ve Lighthouse](docs/SPRINT_07_5_REPORT.md) · [Quality · push](https://github.com/skairipa08/FreightOS/actions/runs/48752415257) · [Quality · PR](https://github.com/skairipa08/FreightOS/actions/runs/48752422295)
+
+#### GitHub durumu
+
+- Commit'ler: Doğrulanan ürün ucu `2dc8b063cdc3f55284cdaf74d45d50953d0c8671`. Bu kaydın ayrı belge commit'i `docs: establish multi-agent handoff protocol`.
+- Push durumu: Kayıt hazırlanırken yerel dal ve `origin/sprint/07.5-product-experience` ucu `2dc8b06` idi. Belge commit'inin yayın durumunu `git ls-remote origin refs/heads/sprint/07.5-product-experience` ve PR #7 commit listesiyle doğrula. GitHub görünürlüğü `PUBLIC`.
+- Pull request: Mevcut taslak PR #7, Sprint 07 dalını hedefliyor. Zincir aşağıdaki sırayla açık.
+- CI sonucu: Ürün ucu `2dc8b06` için push ve PR Quality başarılı. Belge commit'i için güncel durum PR #7 kontrollerinde ve sprint dalı Quality koşularında izlenir. [PR kontrolleri](https://github.com/skairipa08/FreightOS/pull/7/checks) · [Dal koşuları](https://github.com/skairipa08/FreightOS/actions/workflows/quality.yml?query=branch%3Asprint%2F07.5-product-experience)
+- Gönderilmemiş değişiklikler: Başlangıçta `apps/web/next-env.d.ts` için mevcut yerel değişiklik görüldü. Kullanıcı değişikliği korundu ve belge commit'ine alınmadı. Kararlı `main` ve `origin/main` ucu `065dfd67712e26fcb4a6407306ac4c1862f4bec3`.
+
+| Taslak PR | Kaynak dal | Hedef dal |
+|---|---|---|
+| [#1](https://github.com/skairipa08/FreightOS/pull/1) | `sprint/04-account-organization` | `main` |
+| [#2](https://github.com/skairipa08/FreightOS/pull/2) | `sprint/04.5-visual-experience` | `sprint/04-account-organization` |
+| [#3](https://github.com/skairipa08/FreightOS/pull/3) | `sprint/05-fleet-driver-trip` | `sprint/04.5-visual-experience` |
+| [#4](https://github.com/skairipa08/FreightOS/pull/4) | `sprint/06-cpie-finance-engine` | `sprint/05-fleet-driver-trip` |
+| [#5](https://github.com/skairipa08/FreightOS/pull/5) | `sprint/06.5-vehicle-intelligence` | `sprint/06-cpie-finance-engine` |
+| [#6](https://github.com/skairipa08/FreightOS/pull/6) | `sprint/07-marketplace-bidding` | `sprint/06.5-vehicle-intelligence` |
+| [#7](https://github.com/skairipa08/FreightOS/pull/7) | `sprint/07.5-product-experience` | `sprint/07-marketplace-bidding` |
+
+#### Bilinen hatalar ve eksikler
+
+- Katalog başlangıç seti 21 marka, 91 marka/aile birleşimi, 5 teknik varyant, 7 gözlem ve 5 eğri içeriyor. Teknik alan kapsamı seçili varyant sözleşmesinde %73,33. Doğrulanmış varyantlar Ford çekicileri ve bir Schmitz dorseyle sınırlı. EEA HDV 2024–2025 ham dosyası, sözlüğü ve lisansı doğrulanmayı bekliyor. EEA tarafında 0 satır işlendi. VECTO sürümü, lisansı ve görev çevrimi eşlemesi, daha geniş üretici/dorse kapsamı ve saha tüketim kalibrasyonu açık. VECTO çıktısını yol ölçümü sayma. [Katalog kabulü](docs/SPRINT_06_5_REPORT.md) · [Kaynaklar ve içe aktarma](docs/VEHICLE_CATALOG_SOURCES.md)
+- Mesaj, bildirim ve rezervasyon listelerinde ilk 50 sonuç sınırı var. Kurgusal serbest metin örnek dilinde kalır. Yerel tarih seçicinin görünümü platform diline bağlıdır. Temiz Chromium'da kabul edilen demo akışları için hydration hatası kaydedilmedi. Bildirilen tarayıcı eklentisiyle test çalıştırılmadı. Lighthouse yerel masaüstü ölçümünde demo genel bakış LCP'si 700 ms'den 967 ms'ye çıktı. [Sprint 07.5 sınırları](docs/SPRINT_07_5_REPORT.md)
+- Pazaryeri özel API'de pilot kapsamıyla sınırlı. Tam ticari doğrulama, üretim posta sağlayıcısı, kamyon rotası ve otomatik geçiş ücreti, canlı GPS, ödeme, e-CMR ve akıllı eşleştirme planlı. [Özellik durumu](docs/FEATURE_STATUS.md) · [Yol haritası](docs/ROADMAP.md)
+
+#### Sonraki ajana devir notu
+
+1. Antigravity oturumunda protokolü başlangıç talimatına ekle. Bu kaydın checkpoint'ini çöz, uzak dal ve PR #7 Quality sonucunu karşılaştır. Çalışma ağacı sahipliğini kontrol et ve mevcut `next-env.d.ts` değişikliğini koru. Sprint 07.5 kabul işlerini sprint değişikliği veya somut bir regresyon gerekmedikçe tekrarlama.
+2. Sprint 08'e geçmeden önce pilot yayın ve erişim, taraflara özel teklif ve mesajlar, çift rezervasyon engeli, iki taraflı onay, özel sefer bağlantısı ve finans gizliliği için kabul kanıtlarını doğrula. PR incelemesini eski tabandan yeniye yürüt. Her onaylı birleştirme sonrası sonraki tabanı ve son commit'in Quality sonucunu kontrol et. [Sprint 07 kabulü](docs/SPRINT_07_REPORT.md) · [Sprint 07.5 geçişi](docs/SPRINT_07_5_REPORT.md)
+3. Kullanıcı Sprint 08'i başlattığında araç, yük, boş kilometre ve kârlılık odaklı eşleştirme, araç/treyler planlama ayrımı, gelişmiş filtreler ve Gantt kapsamını kaynaklarla doğrula. Araç tipi, kapasitesi, konumu ve çok kriterli eşleştirme için ürün envanteri ile detaylı ürün ağacını birlikte oku. Vehicle Data Expansion ayrı iş paketi olarak ilerler. Katalog eksiklerini ve CPIE kanıt kapsamını eşleştirme girdilerinde göster. [Yol haritası](docs/ROADMAP.md) · [Ürün envanteri](kaynaklar/FreightOS_Urun_Envanteri_v2_0.xlsx) · [Detaylı ürün ağacı](kaynaklar/FreightOS_Detayli_Urun_Agaci_v2_0.pdf)
+4. Son ürün kararı, gelecekteki **Sprint 10.5 Signature Design** aşamasında kapsamlı, özgün ve insan eliyle tasarlanmış hissi veren bir frontend dönüşümü yapılmasıdır. Bu aşama planlıdır. Sprint 08 boyunca mevcut tasarım sistemi, duyarlı ve erişilebilir arayüz, TR/EN/DE, demo/özel alan ayrımı ve API sözleşmeleri korunur.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T12:38:00+03:00
+- Ajan: Antigravity
+- Model: Gemini 4 Hydrogen (Medium)
+- Sprint: 07.5 · Ürün deneyimi (denetim)
+- Görev: Codex ve Antigravity ortak skill ve kaynak kütüphanesi denetimi (`docs/SKILL_INVENTORY.md`)
+- Başlangıç commit'i: `fd96aa6`
+- Bitiş commit'i: Çalışma ağacında uncommitted belge değişikliği (`fd96aa6` üzerinde)
+- Git dalı: `sprint/07.5-product-experience`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- `D:\FreightOS\.agents\skills` (9 skill), `D:\FreightOS\.agents\sources` (44 kaynak), `%USERPROFILE%\.agents\skills` (6 skill) ve `%USERPROFILE%\.codex\skills` (1 kullanıcı + 6 `.system` skill) incelendi; `%USERPROFILE%\.gemini\config\skills` dizininin mevcut olmadığı doğrulandı.
+- Her skill için kaynak repo, konum, commit/sürüm, lisans, kullanım amacı, Antigravity/Codex uyumluluğu, bağımlılıklar ve güvenlik riskleri belirlendi.
+- Antigravity tarafından otomatik algılanan proje skill'leri (9 adet) ile yalnızca dosya olarak erişilebilen kaynaklar/kullanıcı skill'leri ayrıştırıldı.
+- Sprint 08+ için 12 teknik alandaki eksikler ve güvenilir kaynak repo önerileri `docs/SKILL_INVENTORY.md` dosyasına kaydedildi. Mevcut skill'ler değiştirilmedi, yeni paket/skill/MCP kurulmadı, üçüncü taraf scriptleri çalıştırılmadı ve uygulama kaynak koduna dokunulmadı.
+
+#### Değiştirilen dosyalar
+
+- `docs/SKILL_INVENTORY.md` (yeni oluşturuldu)
+- `AGENT_HANDOFF.md` (durum tablosu ve devir kaydı eklendi)
+
+#### Test sonuçları
+
+- Build: Çalıştırılmadı (uygulama kodu değiştirilmedi)
+- Lint: Çalıştırılmadı
+- Typecheck: Çalıştırılmadı
+- Unit test: Çalıştırılmadı
+- Integration test: Çalıştırılmadı
+- E2E: Çalıştırılmadı
+- Migration: Çalıştırılmadı
+- Güvenlik kontrolü: Salt okuma denetimi yapıldı; incelenmemiş üçüncü taraf scriptleri çalıştırılmadı.
+
+#### Sonraki ajana devir notu
+
+1. Mevcut `apps/web/next-env.d.ts` yerel değişikliği korunmuştur.
+2. `docs/SKILL_INVENTORY.md` içindeki önerilen Sprint 08+ skill'lerinden hangilerinin `.agents/skills/` altına kurulacağı konusunda kullanıcı onayı alınmalıdır.
+3. Sprint 08 geliştirmesine kullanıcı onayı ve PR #7 doğrulaması sonrasında başlanmalıdır.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T12:42:30+03:00
+- Ajan: Antigravity
+- Model: Gemini 4 Hydrogen (Medium)
+- Sprint: 07.5 · Ürün deneyimi (Sprint 08 hazırlık)
+- Görev: Backend ve mühendislik skill genişletmesi (6 kaynak repo, 19 harici + 1 yerel skill)
+- Başlangıç commit'i: `fd96aa6`
+- Bitiş commit'i: `sprint/07.5-product-experience^{/^docs: expand backend and engineering skills for Sprint 08}`
+- Git dalı: `sprint/07.5-product-experience`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- Kullanıcı onayıyla 6 kaynak repo (`obra/superpowers`, `nestjs/agent-skills`, `prisma/skills`, `supabase/agent-skills`, `addyosmani/agent-skills`, `microsoft/playwright-cli`) `.agents/sources/` altına sığ klonlandı (toplam 50 kaynak repo; `.gitignore` kapsamında Git dışı).
+- Seçilen 19 harici mühendislik skill'i (MIT ve Apache-2.0) ile yeni oluşturulan `freightos-algorithm-engineering` yerel skill'i `.agents/skills/` altına eklendi (toplam 29 proje skill'i).
+- Mevcut 44 kaynak repo, 9 proje skill'i ve `apps/web/next-env.d.ts` değişikliği korundu; uygulama kodu, `package.json` ve migration'lara dokunulmadı; incelenmemiş script, hook, MCP veya `@playwright/cli` kurulmadı/çalıştırılmadı.
+- `docs/SKILL_INVENTORY.md`, `docs/SOURCE_INSTALLATION.md`, `docs/THIRD_PARTY_LICENSES.md` ve `AGENT_HANDOFF.md` güncellendi.
+
+#### Değiştirilen dosyalar
+
+- `.agents/skills/freightos-algorithm-engineering/SKILL.md` ve 19 yeni harici skill dizini
+- `docs/SKILL_INVENTORY.md`
+- `docs/SOURCE_INSTALLATION.md`
+- `docs/THIRD_PARTY_LICENSES.md`
+- `AGENT_HANDOFF.md`
+
+#### Test sonuçları
+
+- Build: Çalıştırılmadı (uygulama kodu değiştirilmedi)
+- Lint: Çalıştırılmadı
+- Typecheck: Çalıştırılmadı
+- Unit test: Çalıştırılmadı
+- Integration test: Çalıştırılmadı
+- E2E: Çalıştırılmadı
+- Migration: Çalıştırılmadı
+- Güvenlik kontrolü: Tüm 6 yeni kaynağın MIT/Apache-2.0 lisansları ve commit SHA'ları doğrulandı; yalnızca `systematic-debugging/find-polluter.sh` (çalıştırılmamış benign bash yardımcısı) dışında script yok; `playwright-cli` için `@playwright/cli` paketinin kurulu olmadığı raporlandı.
+
+#### Sonraki ajana devir notu
+
+1. `apps/web/next-env.d.ts` üzerindeki önceden mevcut yerel değişiklik hâlâ uncommitted olarak korunmaktadır.
+2. Yeni eklenen 20 skill Antigravity'nin bir sonraki oturumunda otomatik algılanacaktır; Codex proje `.agents/skills/` altından doğrudan görür.
+3. `@playwright/cli` paketi kurulmamıştır; E2E testleri için mevcut `pnpm test:e2e` (`npx playwright test`) kullanılmaya devam edilir.
+4. Sprint 08 geliştirmesine PR #7 kontrolleri ve kullanıcı kapsam onayıyla başlanabilir.

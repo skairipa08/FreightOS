@@ -1,6 +1,6 @@
 # FreightOS
 
-FreightOS, Avrupa karayolu taşımacılığı için geliştirilen web uygulamasının geçici adıdır. Açık demo örnek kayıtları tarayıcıda tutar. Özel geliştirme alanı hesap, şirket, ekip ve şirket içi yük kayıtlarını PostgreSQL'de yönetir.
+FreightOS, Avrupa karayolu taşımacılığı için geliştirilen web uygulamasının geçici adıdır. Açık demo, taşıyıcı ve gönderici senaryolarındaki örnek kayıtları tarayıcı oturumunda tutar. Özel çalışma alanı şirket kapsamlı yük, operasyon ve finans kayıtlarını PostgreSQL’de yönetir. Pazaryeri özel alanda pilot şirketlere açıktır.
 
 ## Windows'ta başlatma
 
@@ -39,7 +39,7 @@ pnpm dev
 
 - [Özel çalışma alanı](http://localhost:3000/private-workspace) için `owner@north.example.test` ve `DEV_SEED_PASSWORD` ile giriş yapın. Karşı şirket hesabı `owner@south.example.test`. Kuzey şirketinde `admin@north.example.test`, `dispatch@north.example.test` ve `viewer@north.example.test` de bulunur. Seed yeniden çalıştığında bu fixture hesaplarının parolaları güncellenir ve mevcut oturumları iptal edilir.
 - [Swagger](http://127.0.0.1:3001/docs) içindeki `POST /api/v1/auth/login` işlemi tarayıcı oturum çerezini ayarlar. `GET /api/v1/organizations` ile şirket UUID'sini alın. Yük isteklerinde bunu `X-Organization-Id` başlığında gönderin.
-- [Açık demo](http://localhost:3000/app/overview) bağımsız çalışır. Yalnızca web sunucusu için `pnpm dev:web` kullanın.
+- [Açık demo](http://localhost:3000/app) taşıyıcı veya gönderici seçimiyle başlar. Yalnızca web sunucusu için `pnpm dev:web` kullanın.
 
 Docker motoru kullanılamıyorsa mevcut yerel PostgreSQL'de `freightos` ve ayrı bir `freightos_test` veritabanını oluşturun, her biri için ayrı kullanıcı kullanın ve URL'leri eşleyin. İlk migration için PostgreSQL yeterlidir. Compose geliştirme verisi `freight-data` biriminde kalır. `docker compose -f infrastructure/compose.yaml stop` birimi korur.
 
@@ -54,7 +54,7 @@ Docker motoru kullanılamıyorsa mevcut yerel PostgreSQL'de `freightos` ve ayrı
 | `pnpm test:e2e` | Derlenen açık demo, yerel port 3101 |
 | `pnpm db:test:up` | Ayrı test veritabanı, yerel port 5434 |
 | `pnpm test:integration` | Test migration ve seed, sonra Supertest ve gerçek PostgreSQL |
-| `pnpm test:migration` | Ayrı test şemasında Sprint 03 → 04 yükseltmesi ve eski kayıtların korunması |
+| `pnpm test:migration` | Ayrı test şemasında Sprint 03 → 07 yükseltme zinciri ve boş şemaya kurulum |
 | `pnpm db:cleanup` | Süresi dolmuş oturum, hesap bağlantısı ve davetlerin saklama eşiğine göre temizlenmesi |
 | `pnpm test:e2e:backend` | Test migration ve seed, sonra gerçek API ve Chromium. Web portu 3102 ve API portu 3001 boş olmalı |
 

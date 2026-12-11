@@ -11,19 +11,21 @@
 |---|---|---|
 | Tanıtım ve ürün sayfaları | Görsel prototip | Sprint 04.5 ana sayfası, ürün önizlemesi ve coğrafi örnek bağlantılar |
 | Duyarlı çalışma alanı gezinmesi ve tema | Demo ve özel çalışma alanı | Ortak sunum kabuğu ve tarayıcıda tema tercihi |
-| İngilizce, Türkçe, Almanca gezinme | Ana sayfa ve özel akışlarda mevcut | İç tanıtım sayfaları ve demo içeriklerinin tam çevirisi planlanıyor |
-| Operasyon özeti | Demo ve backend bağlı özel görünüm | Demo örnek kayıtlardan, özel görünüm seçili şirketin yük API’sinden beslenir |
-| Açık demo pazaryeri | Çalışan demo, test edildi | Yerel oluşturma, düzenleme, arama, filtre, sıralama ve sayfalama |
-| Demo taşıma durum seçici | Çalışan demo, test edildi | Tarayıcıda örnek durum saklama |
+| İngilizce, Türkçe, Almanca gezinme | Ana sayfa ve çalışma alanında mevcut | Ortak arayüz ve bildirim türleri yerelleştirildi. Kurgusal kayıtların serbest metinleri örnek dilinde kalır |
+| Operasyon özeti | Demo ve backend bağlı özel görünüm | Seferler, motorlu araçlar ve dorseler, yaklaşan yüklemeler. Yetkili kullanıcılarda finans özeti |
+| Açık demo pazaryeri | Kurgusal simülasyon | Taşıyıcı ve gönderici deneyimi, ilan sihirbazı, filtre, teklif, karşı teklif, rezervasyon ve tarayıcı oturumunda sıfırlama |
+| Demo filo, sürücü, yük, sefer ve planlama | Kurgusal simülasyon | Ortak operasyon ekranları ve taban atama kontrolleri |
 | Özel organizasyon yük kaydı | Backend bağlı, test edildi | İlan taslağı oluşturma, okuma, düzenleme ve arşivleme. Gerçek PostgreSQL, tenant ve tarayıcı testleri |
 | Özel yük arama ve filtreleme | Backend bağlı, test edildi | Şehir/yük araması, ülke ve durum filtreleri, güvenli sıralama, sayfalama |
 | Kimlik, organizasyon ve üyelik | Backend bağlı, test edildi | Kurgusal hesaplarla oturum açma/kapatma, dört rol ve şirket sınırı |
 | Filo, sürücüler, sefer ve planlama | Backend bağlı, Sprint 05 | Özel çalışma alanında PostgreSQL kayıtları ve manuel durum geçişleri |
-| Routes, GPS, Documents, Finance, Notifications | Planlanıyor | İlgili demo yer tutucuları veya tanıtım sayfaları |
+| Finans, CPIE, bildirim ve mesajlaşma | Demo ve backend bağlı özel görünüm | Demo, kurgusal kaynaklarla aynı CPIE çekirdeğini kullanır. Özel iletişim pilot şirket kapsamındadır |
+| Rota motoru, GPS ve belgeler | Planlanıyor | İlgili demo sayfaları yol haritası durumu gösterir |
 | Kayıt, doğrulama ve parola kurtarma | Backend bağlı, yerel test edildi | Depo dışındaki geliştirme posta kutusu. Üretim posta sağlayıcısı planlanıyor |
 | Şirket kurulumu, ekip daveti ve roller | Backend bağlı, test edildi | Çoklu şirket, ayarlar ve doğrulanmış davet. Ticari doğrulama, departman, şube ve Owner devri planlanıyor |
 | Profil, parola değiştirme ve aktif oturumlar | Backend bağlı, test edildi | Hesap güvenliği ekranı ve diğer oturumları iptal etme |
-| Açık borsa, teklifler, eşleştirme, ödeme ve iletişim kaydı | Planlanıyor | Ayrı ürün ve entegrasyon işleri |
+| Şirketler arası pazaryeri, teklifler ve iletişim | Pilot kapsam | Özel API’de faaliyet tipi, rol ve taraf kapsamı uygulanır |
+| Akıllı eşleştirme ve ödeme | Planlanıyor | Ayrı ürün ve entegrasyon işleri |
 
 Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kısmen doğrulandı. İlan yayını, ekipman ayrıntıları, gelişmiş filtreler ve şirketler arası erişim envanter kapsamının kalan parçalarıdır. Envanter **10** için tarayıcı demosu ve özel kayıt arşivleme mevcut. Tekliften teslimata taşıma durum zinciri planlanıyor. Tamamlanan envanter özelliği ve üretim statüsü ataması yok.
 

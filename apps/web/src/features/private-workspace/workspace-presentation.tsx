@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Building2, CalendarDays, LayoutDashboard, Wallet, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X, Store, ClipboardList, Handshake, MessagesSquare, Bell, Send } from 'lucide-react';
+import { Building2, CalendarDays, LayoutDashboard, Wallet, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X, Store, ClipboardList, Handshake, MessagesSquare, Bell, Send, PanelLeft, Search } from 'lucide-react';
 import type { Identity, Organization } from '@freightos/contracts';
 import { AppShell, Breadcrumbs, HeaderBar, PageHeader, Sidebar } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
+import { CommandPalette } from '@/components/shell/command-palette';
 import { AccountLanguage, LanguageSelect, roleKey, useAccountLocale } from '@/features/accounts/i18n';
 
 import { useFinanceCopy } from './finance-copy';
@@ -13,7 +14,7 @@ import { useOperationsCopy } from './operations-copy';
 
 import { useMarketCopy, type MarketView } from './marketplace-copy';
 
-export type WorkspaceView = MarketView | 'overview' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'planning' | 'finance' | 'company' | 'team' | 'security';
+export type WorkspaceView = MarketView | 'overview' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'planning' | 'finance' | 'cpie' | 'company' | 'team' | 'security';
 
 export function CompanySwitcher({ companies, active, select }: {
   companies: Organization[]; active: Organization; select: (id: string) => void;
@@ -26,9 +27,10 @@ export function CompanySwitcher({ companies, active, select }: {
   </label>;
 }
 
-export function PrivateShell({ user, signOut, signingOut, active, markets, switcher, view, changeView, children, error }: {
-  user: Identity; signOut: () => void; signingOut: boolean; active?: Organization; switcher?: ReactNode;
+export function PrivateShell({ user, signOut, signingOut, active, markets, switcher, view, changeView, children, error, demo }: {
+  user?: Identity; signOut?: () => void; signingOut?: boolean; active?: Organization; switcher?: ReactNode;
   markets: MarketView[]; view: WorkspaceView; changeView: (view: WorkspaceView) => void; children: ReactNode; error?: string;
+  demo?: { label: string; description: string; href: (view: WorkspaceView) => string; actions: ReactNode; ready: boolean; operations: boolean };
 }) {
   const { t, locale, label } = useOperationsCopy();
   const finance = useFinanceCopy();
@@ -36,6 +38,8 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
   const marketIcons = { market: Store, marketListings: ClipboardList, marketBids: Send, marketJobs: Handshake, marketMessages: MessagesSquare, marketNotices: Bell };
   const [theme, setTheme] = useState('dark');
   const [mobile, setMobile] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [search, setSearch] = useState(false);
   const mobileToggle = useRef<HTMLButtonElement>(null);
   const mobileClose = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -46,34 +50,60 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
   }, []);
   useEffect(() => {
     if (!mobile) return;
+    const breakpoint = window.matchMedia('(max-width: 680px)');
+    const closeOnResize = () => { if (!breakpoint.matches) setMobile(false); };
     const frame = requestAnimationFrame(() => mobileClose.current?.focus({ preventScroll: true }));
     function onEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
       setMobile(false);
-      mobileToggle.current?.focus();
+      requestAnimationFrame(() => mobileToggle.current?.focus());
     }
+    breakpoint.addEventListener('change', closeOnResize);
     window.addEventListener('keydown', onEscape);
     return () => {
       cancelAnimationFrame(frame);
+      breakpoint.removeEventListener('change', closeOnResize);
       window.removeEventListener('keydown', onEscape);
     };
   }, [mobile]);
+  useEffect(() => {
+    function openSearch(event: KeyboardEvent) {
+      if (mobile || event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      setSearch(value => !value);
+    }
+    window.addEventListener('keydown', openSearch);
+    return () => window.removeEventListener('keydown', openSearch);
+  }, [mobile]);
 
+  const operations = Boolean(active) && (!demo || demo.operations);
   const pages = [
     { id: 'overview', label: t.overview, icon: LayoutDashboard, available: Boolean(active) },
     { id: 'freight', label: t.myFreight, icon: Package, available: Boolean(active) },
-    { id: 'fleet', label: label('fleet'), icon: Truck, available: Boolean(active) },
-    { id: 'drivers', label: label('drivers'), icon: ContactRound, available: Boolean(active) },
-    { id: 'trips', label: label('trips'), icon: Route, available: Boolean(active) },
-    { id: 'planning', label: label('planning'), icon: CalendarDays, available: Boolean(active) },
-    { id: 'finance', label: finance.label('finance'), icon: Wallet, available: !!active && active.role !== 'VIEWER' },
+    { id: 'fleet', label: label('fleet'), icon: Truck, available: operations },
+    { id: 'drivers', label: label('drivers'), icon: ContactRound, available: operations },
+    { id: 'trips', label: label('trips'), icon: Route, available: operations },
+    { id: 'planning', label: label('planning'), icon: CalendarDays, available: operations },
+    { id: 'finance', label: finance.label('finance'), icon: Wallet, available: operations && active?.role !== 'VIEWER' },
+    { id: 'cpie', label: 'CPIE', icon: Wallet, available: operations && Boolean(demo) },
     ...markets.map(id => ({ id, label: market.titles[id], icon: marketIcons[id], available: true })),
-    { id: 'company', label: t.companySettings, icon: Building2, available: active?.role === 'OWNER' },
-    { id: 'team', label: t.team, icon: Users, available: active?.role === 'OWNER' || active?.role === 'ADMIN' },
-    { id: 'security', label: t.security, icon: ShieldCheck, available: true },
+    { id: 'company', label: t.companySettings, icon: Building2, available: !demo && active?.role === 'OWNER' },
+    { id: 'team', label: t.team, icon: Users, available: !demo && (active?.role === 'OWNER' || active?.role === 'ADMIN') },
+    { id: 'security', label: t.security, icon: ShieldCheck, available: !demo },
   ] as const;
+  const groups: { label: string; ids: WorkspaceView[] }[] = [
+    { label: market.tr('Genel', 'General', 'Allgemein'), ids: ['overview'] },
+    { label: market.tr('Ticaret', 'Trade', 'Handel'), ids: ['market', 'marketListings', 'marketBids', 'marketJobs'] },
+    { label: market.tr('Operasyon', 'Operations', 'Disposition'), ids: ['freight', 'fleet', 'drivers', 'trips', 'planning'] },
+    { label: finance.label('finance'), ids: ['finance', 'cpie'] },
+    { label: market.tr('İletişim', 'Communication', 'Kommunikation'), ids: ['marketMessages', 'marketNotices'] },
+    { label: market.tr('Yönetim', 'Administration', 'Verwaltung'), ids: ['company', 'team', 'security'] },
+  ];
   const title = pages.find(page => page.id === view)?.label ?? t.workspace;
-  const description = view === 'overview' && active ? active.name + ' · ' + t[roleKey[active.role]] : undefined;
+  const description = view === 'overview' && active ? (demo ? active.name : active.name + ' · ' + t[roleKey[active.role]]) : undefined;
+  const desktopCollapse = market.tr('Menüyü daralt veya genişlet', 'Collapse or expand navigation', 'Navigation ein- oder ausklappen');
+  const searchTitle = market.tr('Sayfa ara', 'Search pages', 'Seiten suchen');
 
   function changeTheme() {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -83,29 +113,43 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
 
   function closeMobile() {
     setMobile(false);
-    mobileToggle.current?.focus();
+    requestAnimationFrame(() => mobileToggle.current?.focus());
   }
 
-  return <AppShell theme={theme} className="private-workspace private-app"
+  return <AppShell theme={theme} ready={demo?.ready} navigationOpen={mobile} className="private-workspace private-app"
     sidebar={<>
       <AccountLanguage />
       {mobile && <button type="button" className="mobile-scrim" tabIndex={-1} aria-hidden="true" onClick={closeMobile} />}
-      <Sidebar label={t.navigation} mobile={mobile}
+      <Sidebar label={t.navigation} mobile={mobile} collapsed={collapsed && !mobile}
         brandAction={mobile && <button ref={mobileClose} type="button" className="private-nav-close" aria-label={t.close} onClick={closeMobile}><X size={18} /></button>}
         context={active && <div className="workspace-switch">
           <span className="avatar" aria-hidden="true">{active.name.slice(0, 1).toLocaleUpperCase(locale)}</span>
-          <div><b>{active.name}</b><small>{t[roleKey[active.role]]}</small></div>
+          <div><b>{active.name}</b><small>{demo?.label ?? t[roleKey[active.role]]}</small></div>
         </div>}
         footer={<>
-          <Link className="private-demo-link" href="/app/overview">{t.demo}</Link>
+          <Link className="private-demo-link" href={demo ? '/login' : '/app/overview'}>{demo ? t.login : t.demo}</Link>
           <button type="button" onClick={changeTheme} aria-label={theme === 'dark' ? t.light : t.dark}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             <span>{theme === 'dark' ? t.light : t.dark}</span>
           </button>
+          <button type="button" className="workspace-collapse" onClick={() => setCollapsed(value => !value)} aria-pressed={collapsed} aria-label={desktopCollapse}>
+            <PanelLeft size={18} aria-hidden="true" /><span>{desktopCollapse}</span>
+          </button>
         </>}>
-        {pages.filter(page => page.available).map(({ id, label, icon: Icon }) =>
-          <button key={id} type="button" className={view === id ? 'active' : undefined} aria-current={view === id ? 'page' : undefined} title={label}
-            onClick={() => { changeView(id); if (mobile) closeMobile(); }}><Icon size={17} aria-hidden="true" /><span>{label}</span></button>)}
+        {groups.map(group => {
+          const children = pages.filter(page => page.available && group.ids.includes(page.id));
+          if (!children.length) return null;
+          return <div className="workspace-nav-group" key={group.label}>
+            <p className="workspace-nav-caption">{group.label}</p>
+            {children.map(({ id, label, icon: Icon }) => {
+              const state = { className: view === id ? 'active' : undefined, 'aria-current': view === id ? 'page' as const : undefined, 'aria-label': label, title: label };
+              const content = <><Icon size={17} aria-hidden="true" /><span>{label}</span></>;
+              return demo
+                ? <Link key={id} href={demo.href(id)} {...state} onClick={() => { if (mobile) closeMobile(); }}>{content}</Link>
+                : <button key={id} type="button" {...state} onClick={() => { changeView(id); if (mobile) closeMobile(); }}>{content}</button>;
+            })}
+          </div>;
+        })}
         {switcher && <div className="company-switcher-mobile">{switcher}</div>}
       </Sidebar>
     </>}
@@ -113,16 +157,22 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
       leading={<button ref={mobileToggle} type="button" className="mobile-menu" aria-label={t.navigation} aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={20} /></button>}
       actions={<>
         <div className="company-switcher-desktop">{switcher}</div>
+        <button type="button" className="workspace-search" aria-label={searchTitle} aria-keyshortcuts="Control+K Meta+K" onClick={() => setSearch(true)}>
+          <Search size={18} aria-hidden="true" />
+        </button>
         <LanguageSelect />
-        <UserMenu email={user.email} signOut={signOut} signingOut={signingOut} />
+        {user && signOut && <UserMenu email={user.email} signOut={signOut} signingOut={Boolean(signingOut)} />}
       </>}>
-      <Breadcrumbs workspace={t.workspace} page={title} />
+      <Breadcrumbs workspace={demo?.label ?? t.workspace} page={title} />
     </HeaderBar>}>
     <main className="app-content">
+      {demo && <aside className="workspace-demo-banner" aria-label={demo.label}><div><strong>{demo.label}</strong><p>{demo.description}</p></div>{demo.actions}</aside>}
       {view !== 'fleet' && view !== 'drivers' && view !== 'trips' && view !== 'planning' && view !== 'finance' && <PageHeader title={title} description={description} />}
       {error && <p role="alert">{error}</p>}
       {children}
     </main>
+    {search && <CommandPalette title={searchTitle} closeLabel={t.close} onClose={() => setSearch(false)}
+      pages={pages.filter(page => page.available).map(page => ({ id: page.id, label: page.label, open: () => changeView(page.id) }))} />}
   </AppShell>;
 }
 

@@ -1,3 +1,4 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { energySchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, trailerKind, vehicleBaseStatusSchema,
@@ -10,7 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
-import { ApiError, request } from './api-client';
+import { ApiError } from './api-client';
 import { useCatalogCopy } from './catalog-copy';
 import { useOperationsCopy } from './operations-copy';
 import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
@@ -21,7 +22,8 @@ const textFields = ['plate', 'plateCountry', 'make', 'model', 'equipment'] as co
 const numberFields = ['modelYear', 'payloadKg', 'volumeM3', 'pallets'] as const;
 const confirmedNumbers = ['curbKg', 'maxGrossKg', 'maxCombinationKg', 'heightMm'] as const;
 
-export function Fleet({ organization, userId, expire }: OperationContext) {
+export function Fleet({ organization, userId, expire, demo }: OperationContext) {
+  const request = useWorkspaceRequest();
   const { t, label, locale } = useOperationsCopy();
   const { label: catalogLabel } = useCatalogCopy();
   const [filters, setFilters] = useState<VehicleQuery>(defaults);
@@ -38,7 +40,7 @@ export function Fleet({ organization, userId, expire }: OperationContext) {
 
   return <section>
     <PageHeader title={label('fleet')} actions={<div className="private-actions">
-      <Button className="secondary" onClick={() => setCatalogOpen(true)}>{catalogLabel('browse')}</Button>
+      {!demo && <Button className="secondary" onClick={() => setCatalogOpen(true)}>{catalogLabel('browse')}</Button>}
       {canManage && <Button onClick={() => { setNotice(false); setDialog('new'); }}>
         <Plus size={17} aria-hidden="true" />{label('newVehicle')}</Button>}
     </div>} />
@@ -90,6 +92,7 @@ export function Fleet({ organization, userId, expire }: OperationContext) {
 }
 
 function VehicleDialog({ context, id, close, saved }: { context: OperationContext; id?: string; close: () => void; saved: (id?: string) => void }) {
+  const request = useWorkspaceRequest();
   const { t, label, locale, errorText } = useOperationsCopy();
   const { label: catalogLabel } = useCatalogCopy();
   const [mode, setMode] = useState<'detail' | 'edit' | 'archive' | 'km' | 'correction'>(id ? 'detail' : 'edit');

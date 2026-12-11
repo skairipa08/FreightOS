@@ -41,6 +41,7 @@ export const marketListing = z.object({
   terms: publicMarketTerms, privateTerms: z.object({ originAddress: optional(text(240)), destinationAddress: optional(text(240)),
     contact: optional(text(240)), privateNote: optional(text(600)) }).optional(),
   publishedAt: instant.nullable(), saved: z.boolean(), recipient: marketCompany.optional(),
+  myBidStatus: marketBidStatus.optional(),
 });
 const queryAmount = marketPrice.transform(Number).optional();
 export const marketQuery = pageQuerySchema.extend({

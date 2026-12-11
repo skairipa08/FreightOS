@@ -1,3 +1,4 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { actualSummary, costCategory, entryInput, entryView, estimateView, finalizeInput, financeCurrency, financeOverview, varianceView,
@@ -7,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FormField } from '@/components/ui/form-field';
 import { StatusBadge } from '@/components/ui/feedback';
-import { request } from './api-client';
 import { useFinanceCopy } from './finance-copy';
 import { amountField, DecimalField, FinanceError, FinanceSelect, OptionalRecord, PrimarySubmit, today } from './finance-ui';
 import { formText, OperationResult, OperationTable } from './operations-ui';
@@ -18,6 +18,7 @@ type Kind = 'costs' | 'revenue';
 const source = { label: 'MANUAL_INPUT', evidence: 'C' } as const;
 
 export function FinanceOverviewPanel({ organizationId, queryKey }: FinanceProps) {
+  const request = useWorkspaceRequest();
   const { label, money, rate } = useFinanceCopy();
   const metrics = useQuery({ queryKey: [...queryKey, 'overview'],
     queryFn: ({ signal }) => request('/finance/overview', financeOverview, { organizationId, signal }) });
@@ -51,6 +52,7 @@ export function FinanceOverviewPanel({ organizationId, queryKey }: FinanceProps)
 }
 
 export function FinanceEntries({ organizationId, queryKey, trip, kind }: FinanceProps & { trip: TripItem; kind: Kind }) {
+  const request = useWorkspaceRequest();
   const { label, t } = useFinanceCopy();
   const client = useQueryClient();
   const [open, setOpen] = useState<'new' | Entry>();
@@ -146,6 +148,7 @@ function EntryList({ entries, reverse }: { entries: Entry[]; reverse?: (entry: E
 }
 
 export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps & { trip: TripItem }) {
+  const request = useWorkspaceRequest();
   const { label, money, rate } = useFinanceCopy();
   const client = useQueryClient();
   const [estimateId, setEstimateId] = useState('');

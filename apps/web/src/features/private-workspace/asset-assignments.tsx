@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { operationApi, tripContextOptions } from './operations-api';
+import { useOperationsApi } from './operations-api';
 import { useOperationsCopy } from './operations-copy';
 import { formatOperationTime } from './operations-time';
 import { operationKey, OperationPager, OperationResult, type OperationContext } from './operations-ui';
@@ -8,6 +8,7 @@ import { operationKey, OperationPager, OperationResult, type OperationContext } 
 export function AssetAssignments({ context, filter }: {
   context: OperationContext; filter: { vehicleId: string } | { driverId: string };
 }) {
+  const { operationApi, tripContextOptions } = useOperationsApi();
   const { label, locale } = useOperationsCopy();
   const [page, setPage] = useState(1);
   const company = useQuery(tripContextOptions(context));

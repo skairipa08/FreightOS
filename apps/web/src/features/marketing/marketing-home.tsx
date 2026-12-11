@@ -8,7 +8,7 @@ import { CorridorNetwork } from './corridor-network';
 import { homeCopy } from './home-copy';
 import { ProductStory } from './product-story';
 
-const vision = ['/private-workspace', '/solutions', '/platform', '/financial-intelligence'] as const;
+const vision = ['/app/fleet', '/app/trips', '/app/marketplace', '/app/cpie'] as const;
 
 export function MarketingHome() {
   const { locale } = useAccountLocale('en');
@@ -27,7 +27,8 @@ export function MarketingHome() {
           <h1>{t.home}</h1>
           <p>{t.intro}</p>
           <div className="cinema-actions">
-            <Link className="s2-primary-link" href="/app/overview">{t.demo}<ArrowUpRight size={18} /></Link>
+            <Link className="s2-primary-link" href="/app">{t.demo}<ArrowUpRight size={18} /></Link>
+            <Link className="cinema-secondary" href="/login">{t.login}<ArrowUpRight size={17} /></Link>
             <a className="cinema-secondary" href="#network">{t.networkLink}<ArrowDown size={17} /></a>
           </div>
         </div>
@@ -43,7 +44,7 @@ export function MarketingHome() {
           <picture><img src="/visuals/freight-terminal.webp" width={1000} height={667} loading="lazy" alt="" /></picture>
         </div>
         <ul>{vision.map((href, index) => <li key={href}><Link href={href}>
-          <div><strong>{t.visionNames[index]}</strong><p>{t.visionDetails[index]}</p><span>{index === 0 ? t.webAvailable : t.planned}</span></div>
+          <div><strong>{t.visionNames[index]}</strong><p>{t.visionDetails[index]}</p><span>{t.demoLabel}</span></div>
           <ArrowUpRight size={18} />
         </Link></li>)}</ul>
       </section>

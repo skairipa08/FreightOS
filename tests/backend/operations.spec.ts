@@ -167,6 +167,7 @@ test('tarayıcıda yükten tamamlanmış sefere, mobil görünüm ve şirket ön
   await capture(page, 'operations-overview');
   const metrics = await page.request.get('/api/v1/trips/overview', { headers });
   expect(await metrics.json()).toMatchObject({ activeFreight: 1, totalVehicles: 3, availableVehicles: 2,
+    motorVehicles: 2, totalTrailers: 1, availableMotorVehicles: 1,
     runningVehicles: 0, availableDrivers: 1, plannedTrips: 0, runningTrips: 0, recentCompleted: [{ id }] });
 
   await open('Filo');

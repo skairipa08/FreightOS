@@ -1,3 +1,4 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
@@ -5,19 +6,20 @@ import { freightSchema, idSchema, profileView, tripSchema } from '@freightos/con
 import { PageHeader } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
-import { request } from './api-client';
 import { FinanceCalculator } from './finance-calculator';
 import { useFinanceCopy } from './finance-copy';
 import { FinanceEntries, FinanceOverviewPanel, FinanceVariance } from './finance-ledger';
 import { FinanceProfilesPanel } from './finance-profiles';
 import { OptionalRecord } from './finance-ui';
-import { operationApi } from './operations-api';
+import { useOperationsApi } from './operations-api';
 import { OperationResult, type OperationContext } from './operations-ui';
 
 const sections = ['summary', 'profitability', 'revenue', 'expenses', 'profiles', 'scenarios'] as const;
 type Section = (typeof sections)[number];
 
 export default function FinanceWorkspace({ organization, userId }: OperationContext) {
+  const request = useWorkspaceRequest();
+  const { operationApi } = useOperationsApi();
   const { label, t } = useFinanceCopy();
   const params = useSearchParams();
   const linkedTrip = idSchema.safeParse(params.get('financeTrip')).data;

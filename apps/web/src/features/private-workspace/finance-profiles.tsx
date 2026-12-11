@@ -1,3 +1,4 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { allocationBasis, costCategory, energySchema, evidenceClass, financeCurrency, profileInput, profileKind, profileView,
@@ -5,7 +6,6 @@ import { allocationBasis, costCategory, energySchema, evidenceClass, financeCurr
 import type { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
-import { request } from './api-client';
 import { useFinanceCopy } from './finance-copy';
 import { amountField, percentField, DecimalField, FinanceError, FinanceSelect, OptionalRecord, PrimarySubmit, today } from './finance-ui';
 import { formText, OperationTable } from './operations-ui';
@@ -71,6 +71,7 @@ export function FinanceProfilesPanel({ organizationId, queryKey, profiles, vehic
   organizationId: string; queryKey: unknown[]; profiles: Profile[]; vehicles: Vehicle[];
   drivers: Pick<Driver, 'id' | 'firstName' | 'lastName'>[];
 }) {
+  const request = useWorkspaceRequest();
   const { label, t, locale } = useFinanceCopy();
   const client = useQueryClient();
   const [kind, setKind] = useState<Kind>('COMPANY');

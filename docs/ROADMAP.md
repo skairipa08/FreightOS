@@ -15,6 +15,7 @@
 | 06 | Deterministik tahmin, kârlılık, teklif eşiği, gider defteri ve mutabakat. |
 | 06.5 | Avrupa ağır vasıta katalog temeli, EEA HDV, VECTO, doğrulanmış tüketim, enerji ve kaynak güveni. |
 | 07 | Açık yük pazaryerinde teklif öncesi maliyet ve kâr tahmini. |
+| 07.5 | Tarayıcı demosu ve özel çalışma alanının deneyim uyumu, CPIE örnekleri, mobil ticaret, operasyon ve bildirimler. |
 | 08 | Araç, yük, boş kilometre ve kârlılık odaklı eşleştirme. Araç ve treyler planlama ayrımı, gelişmiş filtreler ve Gantt. |
 | 09 | Kamyona özel yönlendirme, otomatik mesafe, araç kısıtları, toll ve geçiş olayları. Otomatik mesafe ve toll bağlayıcı ürün hedefidir. |
 | 09.5 | Geçmiş ve canlı trafik, ETA bazlı hava, rüzgâr, eğim ve sınır beklemesi. |

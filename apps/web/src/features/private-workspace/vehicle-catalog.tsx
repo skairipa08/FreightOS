@@ -1,10 +1,10 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { catalogItem, catalogPage, catalogQuality, catalogVariant, type CatalogItem, type VehicleInput } from '@freightos/contracts';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Dialog } from '@/components/ui/dialog';
-import { request } from './api-client';
 import { useCatalogCopy } from './catalog-copy';
 import { OperationPager, OperationResult, operationKey, queryPath, type OperationContext } from './operations-ui';
 
@@ -15,6 +15,7 @@ const isVariant = (item: CatalogItem): item is Variant => item.data.kind === 'VA
 const values = (items: string[]) => [...new Set(items)].sort((a, b) => a.localeCompare(b));
 
 export function useCatalogItem(context: OperationContext, id?: string | null) {
+  const request = useWorkspaceRequest();
   return useQuery({ queryKey: [...operationKey(context.userId, context.organization.id), 'catalog', 'revision', id], enabled: !!id,
     queryFn: ({ signal }) => request('/catalog/' + id, catalogItem, { organizationId: context.organization.id, signal }) });
 }
@@ -56,6 +57,7 @@ export function CatalogSummary({ item }: { item: CatalogItem }) {
 export function CatalogPicker({ context, category, selected, select }: {
   context: OperationContext; category: VehicleInput['type']; selected?: CatalogItem; select: (item?: Variant) => void;
 }) {
+  const request = useWorkspaceRequest();
   const { label, t } = useCatalogCopy();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -130,6 +132,7 @@ function CurveChart({ items }: { items: CatalogItem[] }) {
 }
 
 export function CatalogBrowser({ context, close }: { context: OperationContext; close: () => void }) {
+  const request = useWorkspaceRequest();
   const { label, t, locale, rate } = useCatalogCopy();
   const [tab, setTab] = useState<Tab>('VARIANT');
   const [search, setSearch] = useState('');

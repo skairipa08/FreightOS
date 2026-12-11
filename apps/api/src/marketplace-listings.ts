@@ -19,6 +19,7 @@ function listingFields(terms: MarketTerms) {
 
 const listingRelations = (organizationId: string) => ({
   organization: { select: companyFields }, recipient: { select: companyFields }, saves: { where: { organizationId }, select: { organizationId: true }, take: 1 },
+  bids: { where: { carrierId: organizationId }, select: { status: true }, take: 1 },
 }) satisfies Prisma.MarketplaceListingInclude;
 
 export function privateListingTerms(terms: MarketTerms) {
@@ -34,6 +35,7 @@ function listingView(row: Prisma.MarketplaceListingGetPayload<{ include: ReturnT
     status: (row.status === 'PUBLISHED' || row.status === 'PAUSED') && row.deadline <= new Date() ? 'EXPIRED' : row.status,
     direct: row.recipientId !== null, mine, saved: !!row.saves.length, terms: publicMarketTerms.parse(terms),
     publishedAt: row.publishedAt?.toISOString() ?? null,
+    ...(!mine && row.bids[0] && { myBidStatus: row.bids[0].status }),
     ...(mine && { privateTerms: privateListingTerms(terms), recipient: row.recipient ? company(row.recipient) : undefined }),
   };
 }

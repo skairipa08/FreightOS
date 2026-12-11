@@ -9,6 +9,7 @@
 - Keep credentials out of source. Do not deploy or purchase services without explicit authorization.
 - Maintain docs/FEATURE_STATUS.md and docs/THIRD_PARTY_LICENSES.md as dependencies and features change.
 - Use reviewed project skill `.agents/skills/frontend-design` for visual design work.
+- Her göreve başlamadan önce [AGENT_HANDOFF.md](AGENT_HANDOFF.md) dosyasının tamamını oku, çalışma durumunu doğrula ve devir protokolünü uygula. Kesinti veya teslimde devir kaydını güncelle.
 
 ## Sprint Git ve GitHub standardı
 

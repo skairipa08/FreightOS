@@ -88,6 +88,9 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   const body = { requestKey: randomUUID(), listingVersion: 1, terms: bidTerms, estimateId: quoteId };
   const submit = (headers: typeof b.headers, input: { requestKey: string; listingVersion: number; terms: typeof bidTerms; estimateId?: string } = body) => http.post(market + '/listings/' + id + '/bids').set(headers).send(input);
   const bBid = (await submit(b.headers).expect(201)).body;
+  assert.equal((await http.get(market + '/listings/' + id).set(b.headers).expect(200)).body.myBidStatus, 'SUBMITTED');
+  assert.equal((await http.get(market + '/listings/' + id).set(c.headers).expect(200)).body.myBidStatus, undefined);
+  assert.equal((await http.get(market + '/listings/' + id).set(a.headers).expect(200)).body.myBidStatus, undefined);
   await submit(b.headers).expect(201);
   await submit(b.headers, { ...body, requestKey: randomUUID() }).expect(409);
   await submit(c.headers, { ...body, requestKey: randomUUID() }).expect(404);

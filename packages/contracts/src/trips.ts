@@ -83,6 +83,8 @@ export type TripTransition = z.infer<typeof tripTransitionSchema>;
 export const operationsOverviewSchema = z.object({
   timeZone: z.string(),
   activeFreight: z.number(), totalVehicles: z.number(), availableVehicles: z.number(), runningVehicles: z.number(),
+  totalTrailers: z.number().optional(),
+  motorVehicles: z.number().optional(), availableMotorVehicles: z.number().optional(), runningMotorVehicles: z.number().optional(),
   availableDrivers: z.number(), plannedTrips: z.number(), runningTrips: z.number(),
   recentCompleted: z.array(tripItemSchema), upcoming: z.array(tripItemSchema),
 });

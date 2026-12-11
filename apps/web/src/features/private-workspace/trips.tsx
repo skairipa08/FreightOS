@@ -1,3 +1,4 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { tripQuerySchema, tripSchema, tripStatusSchema, tripTransitionSchema, tripTransitions, type Trip, type TripItem, type TripQuery, type TripTransition } from '@freightos/contracts';
@@ -8,8 +9,8 @@ import { Dialog } from '@/components/ui/dialog';
 import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
-import { ApiError, request } from './api-client';
-import { operationApi, tripContextOptions } from './operations-api';
+import { ApiError } from './api-client';
+import { useOperationsApi } from './operations-api';
 import { useFinanceCopy } from './finance-copy';
 import { openFinance } from './finance-ui';
 import { useOperationsCopy } from './operations-copy';
@@ -21,6 +22,7 @@ const defaults = tripQuerySchema.parse({});
 const lane = (trip: TripItem) => trip.snapshot.originCity + ' → ' + trip.snapshot.destinationCity;
 
 export function Trips({ booking, clearBooking, ...context }: OperationContext & { booking?: BookingTrip; clearBooking?: () => void }) {
+  const { operationApi, tripContextOptions } = useOperationsApi();
   const { organization, userId, expire } = context;
   const { t, label } = useOperationsCopy();
   const [filters, setFilters] = useState<TripQuery>(defaults);
@@ -83,6 +85,7 @@ export function TripBadge({ trip }: { trip: TripItem }) {
 export function TripDialog({ context, id, timeZone, close, saved, booking }: {
   context: OperationContext; id?: string; timeZone: string; close: () => void; saved: (trip: Trip) => void; booking?: BookingTrip;
 }) {
+  const request = useWorkspaceRequest();
   const { t, label } = useOperationsCopy();
   const [mode, setMode] = useState<'detail' | 'editor'>(id ? 'detail' : 'editor');
   const [busy, setBusy] = useState(false);
@@ -142,6 +145,7 @@ function TripDetail({ trip, timeZone, edit, context, setBusy, saved }: {
 function TripStatusForm({ trip, context, setBusy, saved }: {
   trip: Trip; context: OperationContext; setBusy: (value: boolean) => void; saved: (trip: Trip) => void;
 }) {
+  const request = useWorkspaceRequest();
   const { t, label, errorText } = useOperationsCopy();
   const options = tripTransitions[trip.status];
   const [status, setStatus] = useState(options[0]);
