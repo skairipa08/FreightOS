@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { resolve } from 'node:path';
 import { z } from 'zod';
 
 const providerEnum = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
@@ -15,6 +16,14 @@ const schema = z.object({
     })).nonempty()),
   SWAGGER_ENABLED: z.enum(['true', 'false']).default('false'),
   LOCAL_MAILBOX: z.string().trim().min(1).optional(),
+  DOCUMENT_STORAGE_ROOT: z.string().trim().min(1).optional(),
+  S3_STORAGE_ENDPOINT: z.url().optional(),
+  S3_STORAGE_BUCKET: z.string().trim().min(1).optional(),
+  S3_STORAGE_REGION: z.string().trim().min(1).optional(),
+  S3_STORAGE_ACCESS_KEY_ID: z.string().trim().min(1).optional(),
+  S3_STORAGE_SECRET_ACCESS_KEY: z.string().trim().min(1).optional(),
+  OCR_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
+  MALWARE_SCANNER_MODE: z.enum(['UNCONFIGURED']).default('UNCONFIGURED'),
   ROUTING_PRIMARY_PROVIDER: providerEnum.optional(),
   ROUTING_FALLBACK_PROVIDER: providerEnum.optional(),
   ROUTING_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
@@ -59,14 +68,33 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     config.NODE_ENV !== 'production' && config.ROUTING_ALLOW_FIXTURE === 'true';
   const allowWeatherFixture =
     config.NODE_ENV !== 'production' && (config.WEATHER_ALLOW_FIXTURE === 'true' || allowFixture);
+  if (config.NODE_ENV === 'production' && config.OCR_ALLOW_FIXTURE === 'true') {
+    throw new Error('Üretimde FIXTURE OCR adaptörü etkinleştirilemez');
+  }
+  const allowOcrFixture =
+    config.NODE_ENV !== 'production' && config.OCR_ALLOW_FIXTURE === 'true';
+  const documentStorageRoot = resolve(config.DOCUMENT_STORAGE_ROOT ?? resolve(process.cwd(), '.data', 'private-documents'));
 
   return {
+    nodeEnv: config.NODE_ENV,
     databaseUrl: config.DATABASE_URL,
     host: config.API_HOST,
     port: config.API_PORT,
     origins: config.WEB_ORIGINS,
     secureCookies: config.NODE_ENV === 'production',
     localMailbox: config.LOCAL_MAILBOX,
+    documents: {
+      storageRoot: documentStorageRoot,
+      allowOcrFixture,
+      malwareScannerMode: config.MALWARE_SCANNER_MODE,
+      s3: {
+        endpoint: config.S3_STORAGE_ENDPOINT ?? null,
+        bucket: config.S3_STORAGE_BUCKET ?? null,
+        region: config.S3_STORAGE_REGION ?? null,
+        accessKeyId: config.S3_STORAGE_ACCESS_KEY_ID ?? null,
+        secretAccessKey: config.S3_STORAGE_SECRET_ACCESS_KEY ?? null,
+      },
+    },
     swagger: config.NODE_ENV !== 'production' && config.SWAGGER_ENABLED === 'true'
       && ['127.0.0.1', 'localhost', '::1'].includes(config.API_HOST),
     routing: {

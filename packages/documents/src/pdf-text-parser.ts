@@ -37,46 +37,43 @@ function decodeUtf16BeHex(hex: string): string {
 }
 
 function parseToUnicodeCMap(cmapText: string, map: Map<string, string>): void {
-  // Parse beginbfchar ... endbfchar
+  // Parse beginbfchar ... endbfchar (supports multi-codepoint targets like <002d 003e>)
   const bfCharRe = /beginbfchar([\s\S]*?)endbfchar/g;
   let m: RegExpExecArray | null;
   while ((m = bfCharRe.exec(cmapText)) !== null) {
     const body = m[1];
-    const pairRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g;
+    const pairRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F\s]+)>/g;
     let p: RegExpExecArray | null;
     while ((p = pairRe.exec(body)) !== null) {
       map.set(p[1].toUpperCase(), decodeUtf16BeHex(p[2]));
     }
   }
 
-  // Parse beginbfrange ... endbfrange
+  // Parse beginbfrange ... endbfrange:
+  // Supports both `<start> <end> [<dst1> <dst2> ...]` (single/multi-line, including `<002d 003e>`)
+  // and `<start> <end> <dstStart>` without mis-matching entries inside `[...]`.
   const bfRangeRe = /beginbfrange([\s\S]*?)endbfrange/g;
   while ((m = bfRangeRe.exec(cmapText)) !== null) {
     const body = m[1];
-    const lines = body.split(/\r?\n/);
-    for (const line of lines) {
-      const rangeSimple = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/.exec(line);
-      if (rangeSimple) {
-        const startCode = Number.parseInt(rangeSimple[1], 16);
-        const endCode = Number.parseInt(rangeSimple[2], 16);
-        let dstCode = Number.parseInt(rangeSimple[3], 16);
-        const keyWidth = rangeSimple[1].length;
+    const entryRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(?:\[([\s\S]*?)\]|<([0-9a-fA-F\s]+)>)/g;
+    let e: RegExpExecArray | null;
+    while ((e = entryRe.exec(body)) !== null) {
+      const startCode = Number.parseInt(e[1], 16);
+      const endCode = Number.parseInt(e[2], 16);
+      const keyWidth = e[1].length;
+      if (e[3] !== undefined) {
+        const targets = Array.from(e[3].matchAll(/<([0-9a-fA-F\s]+)>/g)).map(x => x[1]);
+        for (let i = 0; i <= endCode - startCode && i < targets.length; i += 1) {
+          const key = (startCode + i).toString(16).toUpperCase().padStart(keyWidth, '0');
+          map.set(key, decodeUtf16BeHex(targets[i]));
+        }
+      } else if (e[4] !== undefined) {
+        const cleanDst = e[4].replace(/\s+/g, '');
+        let dstCode = Number.parseInt(cleanDst, 16);
         for (let c = startCode; c <= endCode && c - startCode < 4096; c += 1) {
           const key = c.toString(16).toUpperCase().padStart(keyWidth, '0');
           map.set(key, String.fromCharCode(dstCode));
           dstCode += 1;
-        }
-        continue;
-      }
-      const rangeArr = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*\[([^\]]+)\]/.exec(line);
-      if (rangeArr) {
-        const startCode = Number.parseInt(rangeArr[1], 16);
-        const endCode = Number.parseInt(rangeArr[2], 16);
-        const keyWidth = rangeArr[1].length;
-        const targets = Array.from(rangeArr[3].matchAll(/<([0-9a-fA-F]+)>/g)).map(x => x[1]);
-        for (let i = 0; i <= endCode - startCode && i < targets.length; i += 1) {
-          const key = (startCode + i).toString(16).toUpperCase().padStart(keyWidth, '0');
-          map.set(key, decodeUtf16BeHex(targets[i]));
         }
       }
     }
@@ -165,9 +162,14 @@ function unescapePdfLiteral(raw: string): string {
   return out;
 }
 
-function extractTextFromContentStream(streamText: string, cmap: ReadonlyMap<string, string>): string {
+function extractTextFromContentStream(
+  streamText: string,
+  fallbackCmap: ReadonlyMap<string, string>,
+  cmapsByFontName: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): string {
   const lines: string[] = [];
   let currentLine = '';
+  let activeCmap: ReadonlyMap<string, string> = fallbackCmap;
 
   const flushLine = () => {
     const trimmed = currentLine.replace(/\s+/g, ' ').trim();
@@ -210,14 +212,26 @@ function extractTextFromContentStream(streamText: string, cmap: ReadonlyMap<stri
     while (i < len && streamText[i] !== '>') i += 1;
     const hex = streamText.slice(start, i);
     i += 1;
-    return decodeHexPdfString(hex, cmap);
+    return decodeHexPdfString(hex, activeCmap);
   };
 
   while (i < len) {
     const ch = streamText[i];
+    if (ch === '/') {
+      const tfMatch = /^\/([A-Za-z0-9_.-]+)\s+[0-9.]+\s+Tf\b/.exec(streamText.slice(i, i + 64));
+      if (tfMatch) {
+        const fontCmap = cmapsByFontName.get(tfMatch[1]);
+        if (fontCmap) {
+          activeCmap = fontCmap;
+        }
+        i += tfMatch[0].length;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
     if (ch === '(') {
       const lit = readLiteral();
-      // Skip whitespace to check operator
       while (i < len && /\s/.test(streamText[i])) i += 1;
       if (streamText.startsWith('Tj', i) || streamText[i] === "'") {
         currentLine += lit;
@@ -243,7 +257,6 @@ function extractTextFromContentStream(streamText: string, cmap: ReadonlyMap<stri
         } else if (streamText[i] === '<' && streamText[i + 1] !== '<') {
           arrText += readHex();
         } else {
-          // Check large negative kerning -> space
           if (streamText[i] === '-' || (streamText[i] >= '0' && streamText[i] <= '9')) {
             const numStart = i;
             while (i < len && /[-0-9.]/.test(streamText[i])) i += 1;
@@ -264,8 +277,15 @@ function extractTextFromContentStream(streamText: string, cmap: ReadonlyMap<stri
       continue;
     }
     if (
-      (streamText.startsWith('Td', i) || streamText.startsWith('TD', i) || streamText.startsWith('T*', i) || streamText.startsWith('ET', i))
+      (
+        streamText.startsWith('Td', i)
+        || streamText.startsWith('TD', i)
+        || streamText.startsWith('Tm', i)
+        || streamText.startsWith('T*', i)
+        || streamText.startsWith('ET', i)
+      )
       && (i === 0 || /\s/.test(streamText[i - 1]))
+      && (i + 2 >= len || /[\s/<([]/.test(streamText[i + 2]))
     ) {
       flushLine();
       i += 2;
@@ -288,13 +308,18 @@ export function extractPdfText(
   const declaredPageCount = pageMatches ? pageMatches.length : 0;
 
   const decodedStreams: string[] = [];
-  const cmap = new Map<string, string>();
+  const fallbackCmap = new Map<string, string>();
+  const cmapsByStreamObjId = new Map<string, Map<string, string>>();
 
-  // Locate every stream ... endstream block
+  // Locate every stream ... endstream block and associate with enclosing indirect object ID
   let pos = 0;
   while (pos < rawLatin.length) {
     const streamKwIdx = rawLatin.indexOf('stream', pos);
     if (streamKwIdx === -1) break;
+
+    const headerSlice = rawLatin.slice(Math.max(0, streamKwIdx - 512), streamKwIdx);
+    const objMatches = Array.from(headerSlice.matchAll(/(\d+)\s+\d+\s+obj\b/g));
+    const objId = objMatches.length > 0 ? objMatches[objMatches.length - 1][1] : null;
 
     const dictStart = Math.max(0, rawLatin.lastIndexOf('<<', streamKwIdx));
     const dictSlice = rawLatin.slice(dictStart, streamKwIdx);
@@ -328,7 +353,14 @@ export function extractPdfText(
 
     if (text) {
       if (text.includes('beginbfchar') || text.includes('beginbfrange')) {
-        parseToUnicodeCMap(text, cmap);
+        const localCmap = new Map<string, string>();
+        parseToUnicodeCMap(text, localCmap);
+        for (const [k, v] of localCmap.entries()) {
+          fallbackCmap.set(k, v);
+        }
+        if (objId) {
+          cmapsByStreamObjId.set(objId, localCmap);
+        }
       } else if (text.includes('BT') && (text.includes('Tj') || text.includes('TJ'))) {
         decodedStreams.push(text);
       }
@@ -336,8 +368,36 @@ export function extractPdfText(
     pos = endStreamIdx + 9;
   }
 
+  // Resolve Font resource names (e.g. /F1 -> Font obj -> /ToUnicode CMap stream obj)
+  const fontObjToCmapObj = new Map<string, string>();
+  const objBlockRe = /(\d+)\s+\d+\s+obj\b([\s\S]*?)endobj/g;
+  let om: RegExpExecArray | null;
+  while ((om = objBlockRe.exec(rawLatin)) !== null) {
+    const toUni = /\/ToUnicode\s+(\d+)\s+\d+\s+R\b/.exec(om[2]);
+    if (toUni) {
+      fontObjToCmapObj.set(om[1], toUni[1]);
+    }
+  }
+
+  const cmapsByFontName = new Map<string, ReadonlyMap<string, string>>();
+  const fontDictRe = /\/Font\s*<<([^>]*)>>/g;
+  let fd: RegExpExecArray | null;
+  while ((fd = fontDictRe.exec(rawLatin)) !== null) {
+    const entryRe = /\/([A-Za-z0-9_.-]+)\s+(\d+)\s+\d+\s+R\b/g;
+    let fe: RegExpExecArray | null;
+    while ((fe = entryRe.exec(fd[1])) !== null) {
+      const cmapObjId = fontObjToCmapObj.get(fe[2]);
+      if (cmapObjId) {
+        const cmap = cmapsByStreamObjId.get(cmapObjId);
+        if (cmap) {
+          cmapsByFontName.set(fe[1], cmap);
+        }
+      }
+    }
+  }
+
   const pagesText = decodedStreams
-    .map(stream => extractTextFromContentStream(stream, cmap))
+    .map(stream => extractTextFromContentStream(stream, fallbackCmap, cmapsByFontName))
     .filter(t => t.trim().length > 0);
 
   const pageCount = Math.max(declaredPageCount, pagesText.length, 1);

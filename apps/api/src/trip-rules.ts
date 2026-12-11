@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { DocumentCategory, DocumentEntityKind, Prisma } from '@prisma/client';
 import type { TripInput, TripWarning } from '@freightos/contracts';
 import { NotFoundException } from '@nestjs/common';
 import { operationConflict } from './operations-store';
@@ -28,11 +28,46 @@ export async function verifyAssignment(tx: Prisma.TransactionClient, organizatio
   const plannedPickup = new Date(input.plannedPickup);
   const plannedDelivery = new Date(input.plannedDelivery);
   const vehicleIds = trailerId ? [vehicleId, trailerId] : [vehicleId];
-  const [freight, vehicles, driver, company] = await Promise.all([
+  const [freight, vehicles, driver, company, booking, complianceDocs] = await Promise.all([
     tx.freightListing.findUnique({ where: { organizationId_id: { organizationId, id: freightId } } }),
     tx.vehicle.findMany({ where: { organizationId, id: { in: vehicleIds } } }),
     tx.driver.findUnique({ where: { organizationId_id: { organizationId, id: driverId } } }),
     tx.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { timeZone: true } }),
+    tx.transportBooking.findFirst({
+      where: { carrierId: organizationId, freightId, status: 'CONFIRMED' },
+      select: { listing: { select: { terms: true } } },
+    }),
+    tx.document.findMany({
+      where: {
+        organizationId,
+        status: 'ACTIVE',
+        category: {
+          in: [
+            'DRIVER_LICENSE',
+            'ADR_CERTIFICATE',
+            'VEHICLE_REGISTRATION',
+            'TRAILER_REGISTRATION',
+            'INSURANCE_CERTIFICATE',
+            'INSPECTION_CERTIFICATE',
+          ],
+        },
+        links: {
+          some: {
+            organizationId,
+            entityId: { in: [driverId, ...vehicleIds, freightId] },
+          },
+        },
+      },
+      select: {
+        id: true,
+        category: true,
+        verificationStatus: true,
+        validUntil: true,
+        links: {
+          select: { entityKind: true, entityId: true },
+        },
+      },
+    }),
   ]);
   const vehicle = vehicles.find(row => row.id === vehicleId);
   const trailer = vehicles.find(row => row.id === trailerId);
@@ -79,8 +114,68 @@ export async function verifyAssignment(tx: Prisma.TransactionClient, organizatio
   if (conflicts.some(row => row.driverId === driverId)) operationConflict('DRIVER_OVERLAP', 'Bu zaman aralığında sürücü başka bir sefere atanmış.');
 
   const warnings: TripWarning[] = [];
+  const documentWarnings: string[] = [];
   if (payloadKg === null) warnings.push('PAYLOAD_UNKNOWN');
   if (!equipment || !requiredEquipment) warnings.push('EQUIPMENT_UNKNOWN');
   if (!driver.licenseExpires) warnings.push('LICENSE_EXPIRY_UNKNOWN');
-  return { freight, vehicle, trailer, driver, warnings, payloadKg, plannedPickup, plannedDelivery };
+
+  const checkDocStatus = (entityKind: DocumentEntityKind, entityId: string, category: DocumentCategory) => {
+    const docs = complianceDocs.filter(
+      d => d.category === category && d.links.some(l => l.entityKind === entityKind && l.entityId === entityId),
+    );
+    if (docs.length === 0) return 'MISSING' as const;
+    const validDocs = docs.filter(
+      d =>
+        d.verificationStatus !== 'REJECTED'
+        && d.verificationStatus !== 'EXPIRED'
+        && (!d.validUntil || d.validUntil.toISOString().slice(0, 10) >= date),
+    );
+    if (validDocs.length === 0) return 'EXPIRED_OR_REJECTED' as const;
+    return validDocs.some(d => d.verificationStatus === 'VERIFIED') ? 'VERIFIED' as const : 'UNVERIFIED' as const;
+  };
+
+  const driverLicenseState = checkDocStatus('DRIVER', driver.id, 'DRIVER_LICENSE');
+  if (driverLicenseState === 'EXPIRED_OR_REJECTED') {
+    operationConflict('LICENSE_EXPIRED', 'Sürücünün yüklenen ehliyet belgesi süresi dolmuş veya reddedilmiş.');
+  }
+  if (driverLicenseState === 'MISSING') {
+    documentWarnings.push('DOCUMENT_MISSING_DRIVER_LICENSE');
+  }
+
+  const bookingTerms = booking?.listing.terms as { adr?: boolean } | null | undefined;
+  const adrRequired = Boolean(
+    bookingTerms?.adr === true
+    || /\badr\b/i.test(freight.cargo)
+    || (requiredEquipment && /\badr\b/i.test(requiredEquipment)),
+  );
+  if (adrRequired) {
+    const driverAdr = checkDocStatus('DRIVER', driver.id, 'ADR_CERTIFICATE');
+    const vehicleAdr = checkDocStatus('VEHICLE', vehicle.id, 'ADR_CERTIFICATE');
+    if (driverAdr === 'EXPIRED_OR_REJECTED' || vehicleAdr === 'EXPIRED_OR_REJECTED') {
+      operationConflict('DOCUMENT_EXPIRED_OR_REJECTED', 'ADR taşıma için gerekli sürücü veya araç ADR belgesi süresi dolmuş veya reddedilmiş.');
+    }
+    if (driverAdr !== 'VERIFIED' || vehicleAdr !== 'VERIFIED') {
+      documentWarnings.push('ADR_DOC_UNVERIFIED');
+    }
+  }
+
+  for (const cat of ['VEHICLE_REGISTRATION', 'INSURANCE_CERTIFICATE', 'INSPECTION_CERTIFICATE'] as const) {
+    const st = checkDocStatus('VEHICLE', vehicle.id, cat);
+    if (st === 'EXPIRED_OR_REJECTED') {
+      operationConflict('DOCUMENT_EXPIRED_OR_REJECTED', `Atanan aracın zorunlu belgesi (${cat}) süresi dolmuş veya reddedilmiş.`);
+    }
+    if (st === 'MISSING') documentWarnings.push(`DOCUMENT_MISSING_${cat}`);
+  }
+
+  if (trailer) {
+    for (const cat of ['TRAILER_REGISTRATION', 'INSPECTION_CERTIFICATE'] as const) {
+      const st = checkDocStatus('TRAILER', trailer.id, cat);
+      if (st === 'EXPIRED_OR_REJECTED') {
+        operationConflict('DOCUMENT_EXPIRED_OR_REJECTED', `Atanan treylerin zorunlu belgesi (${cat}) süresi dolmuş veya reddedilmiş.`);
+      }
+      if (st === 'MISSING') documentWarnings.push(`DOCUMENT_MISSING_${cat}`);
+    }
+  }
+
+  return { freight, vehicle, trailer, driver, warnings, documentWarnings, payloadKg, plannedPickup, plannedDelivery };
 }

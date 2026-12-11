@@ -5,13 +5,14 @@ import { type NestExpressApplication } from '@nestjs/platform-express';
 import { ApiTags, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { healthSchema, readySchema } from '@freightos/contracts';
 import { randomUUID } from 'node:crypto';
-import { json, type Request, type Response, type NextFunction } from 'express';
+import { json, raw, type Request, type Response, type NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
 import { AuthModule, sessionCookie } from './auth';
 import { CONFIG, ConfigModule, type Config } from './config';
 import { Database, DatabaseModule } from './database';
+import { DocumentsModule } from './documents-controller';
 import { FreightListingsModule } from './freight-listings';
 import { ErrorFilter, logger, sendError, type ApiRequest } from './http';
 import { Contract } from './openapi';
@@ -56,7 +57,7 @@ class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
   OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
-  MarketplaceModule, MatchingModule, RoutingModule] })
+  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule] })
 class AppModule {}
 
 export async function createApp() {
@@ -128,9 +129,26 @@ export async function createApp() {
     skip: request => request.method !== 'POST',
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
   }));
+  const uploadPathRe = /^\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
+  const fullUploadPathRe = /^\/api\/v1\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
+  const uploadMimeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/plain', 'application/octet-stream'];
+  const uploadRawParser = raw({ type: uploadMimeTypes, limit: '10mb' });
+  const jsonParser = json({ limit: '16kb', inflate: false, strict: true });
+
   app.use('/' + prefix, (request: ApiRequest, response: Response, next: NextFunction) => {
+    if (request.method === 'POST' && uploadPathRe.test(request.path)) {
+      if (!request.is(uploadMimeTypes)) {
+        sendError(response, request.requestId, 415);
+        return;
+      }
+      next();
+      return;
+    }
     const bodyless = ['/auth/logout', '/account/sessions/revoke-others'].includes(request.path)
-      || /^\/organization-management\/(?:invitations\/[a-z0-9-]+\/(?:resend|revoke)|team\/[a-z0-9-]+\/remove)$/i.test(request.path);
+      || /^\/organization-management\/(?:invitations\/[a-z0-9-]+\/(?:resend|revoke)|team\/[a-z0-9-]+\/remove)$/i.test(request.path)
+      || /^\/documents\/[0-9a-f-]+\/(?:download-token|shares\/[0-9a-f-]+\/revoke)$/i.test(request.path)
+      || /^\/tracking\/[0-9a-f-]+\/revoke$/i.test(request.path)
+      || /^\/wait-disputes\/[0-9a-f-]+\/post-fee$/i.test(request.path);
     if ((request.method === 'PATCH' || (request.method === 'POST' && !bodyless))
       && !request.is('application/json')) {
       sendError(response, request.requestId, 415);
@@ -138,7 +156,20 @@ export async function createApp() {
     }
     next();
   });
-  app.use(json({ limit: '16kb', inflate: false, strict: true }));
+  app.use('/' + prefix, (request: Request, response: Response, next: NextFunction) => {
+    if (request.method === 'POST' && uploadPathRe.test(request.path)) {
+      uploadRawParser(request, response, next);
+      return;
+    }
+    next();
+  });
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (request.method === 'POST' && fullUploadPathRe.test(request.path)) {
+      next();
+      return;
+    }
+    jsonParser(request, response, next);
+  });
   app.use((error: { status?: number }, request: Request, response: Response, _next: NextFunction) => {
     void _next;
     sendError(response, (request as ApiRequest).requestId, [400, 413, 415].includes(error.status ?? 0) ? error.status! : 500);

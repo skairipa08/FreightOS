@@ -1,0 +1,1177 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { inflateSync } from 'node:zlib';
+import supertest from 'supertest';
+import {
+  cmrDocumentViewSchema,
+  customerTrackingCreateResponseSchema,
+  customerTrackingPublicViewSchema,
+  documentCreateResponseSchema,
+  documentDownloadTokenResponseSchema,
+  documentExtractionJobViewSchema,
+  documentInvoiceViewSchema,
+  documentUploadResponseSchema,
+  documentViewSchema,
+  epodRecordViewSchema,
+  estimatedVsActualComparisonSchema,
+  matchingEvaluateResponseSchema,
+  requirementsEvaluationResultSchema,
+  tripSchema,
+  waitDisputeCaseViewSchema,
+} from '@freightos/contracts';
+import { extractPdfText, sha256Hex } from '@freightos/documents';
+import { createApp } from '../src/app';
+import { hashPassword } from '../src/auth';
+import { Database } from '../src/database';
+import { LocalPrivateStorageProvider } from '../src/storage-provider';
+
+const origin = 'http://127.0.0.1:3102';
+const api = '/api/v1';
+
+test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requirements, Reconciliation & Wait Disputes Integration', async t => {
+  assert.equal(process.env.NODE_ENV, 'test');
+  assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
+  const tempStorageRoot = mkdtempSync(join(tmpdir(), 'freightos-docs-int-'));
+  process.env.WEB_ORIGINS = origin;
+  process.env.DOCUMENT_STORAGE_ROOT = tempStorageRoot;
+
+  const app = await createApp();
+  await app.init();
+  const db = app.get(Database);
+  const storage = app.get(LocalPrivateStorageProvider);
+  const server = supertest(app.getHttpServer());
+
+  t.after(async () => {
+    await app.close();
+    rmSync(tempStorageRoot, { recursive: true, force: true });
+  });
+
+  const password = 'TestPassword-Sprint10-Only!';
+  const passwordHash = await hashPassword(password);
+  const suf = randomUUID().slice(0, 8);
+
+  const carrierOwnerEmail = `doc-carrier-owner-${suf}@example.test`;
+  const carrierDispatcherEmail = `doc-carrier-disp-${suf}@example.test`;
+  const carrierViewerEmail = `doc-carrier-view-${suf}@example.test`;
+  const shipperOwnerEmail = `doc-shipper-owner-${suf}@example.test`;
+  const rivalOwnerEmail = `doc-rival-owner-${suf}@example.test`;
+
+  const carrier = await db.organization.create({
+    data: {
+      name: `Boğaziçi Nakliyat ${suf}`,
+      country: 'TR',
+      city: 'İstanbul',
+      activities: ['CARRIER'],
+      marketplacePilot: true,
+      memberships: {
+        create: [
+          { role: 'OWNER', user: { create: { email: carrierOwnerEmail, passwordHash, emailVerifiedAt: new Date() } } },
+          { role: 'DISPATCHER', user: { create: { email: carrierDispatcherEmail, passwordHash, emailVerifiedAt: new Date() } } },
+          { role: 'VIEWER', user: { create: { email: carrierViewerEmail, passwordHash, emailVerifiedAt: new Date() } } },
+        ],
+      },
+    },
+  });
+  const shipper = await db.organization.create({
+    data: {
+      name: `Süddeutsche Handel ${suf}`,
+      country: 'DE',
+      city: 'München',
+      activities: ['SHIPPER'],
+      marketplacePilot: true,
+      memberships: {
+        create: { role: 'OWNER', user: { create: { email: shipperOwnerEmail, passwordHash, emailVerifiedAt: new Date() } } },
+      },
+    },
+  });
+  const rival = await db.organization.create({
+    data: {
+      name: `Rival Logistics ${suf}`,
+      country: 'PL',
+      city: 'Warsaw',
+      activities: ['CARRIER'],
+      marketplacePilot: true,
+      memberships: {
+        create: { role: 'OWNER', user: { create: { email: rivalOwnerEmail, passwordHash, emailVerifiedAt: new Date() } } },
+      },
+    },
+  });
+
+  const loginAs = async (email: string, orgId: string) => {
+    const res = await server.post(`${api}/auth/login`).set('Origin', origin).send({ email, password }).expect(200);
+    const cookie = (res.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
+    return { Origin: origin, Cookie: cookie, 'X-Organization-Id': orgId };
+  };
+
+  const carrierOwner = await loginAs(carrierOwnerEmail, carrier.id);
+  const carrierDispatcher = await loginAs(carrierDispatcherEmail, carrier.id);
+  const carrierViewer = await loginAs(carrierViewerEmail, carrier.id);
+  const shipperOwner = await loginAs(shipperOwnerEmail, shipper.id);
+  const rivalOwner = await loginAs(rivalOwnerEmail, rival.id);
+
+  // Create operational fixtures: tractor, trailer, driver, freight listings, confirmed booking, two trips
+  const tractor = await db.vehicle.create({
+    data: {
+      organizationId: carrier.id,
+      plate: `34 DOC ${suf.slice(0, 3).toUpperCase()}`,
+      plateKey: `34DOC${suf.slice(0, 3).toUpperCase()}`,
+      plateCountry: 'TR',
+      make: 'Fictional',
+      model: 'F-MAX',
+      type: 'TRACTOR',
+      payloadKg: 24000,
+      status: 'AVAILABLE',
+      lastKnownCity: 'İstanbul',
+      lastKnownCountry: 'TR',
+    },
+  });
+  const trailer = await db.vehicle.create({
+    data: {
+      organizationId: carrier.id,
+      plate: `34 TRL ${suf.slice(0, 3).toUpperCase()}`,
+      plateKey: `34TRL${suf.slice(0, 3).toUpperCase()}`,
+      plateCountry: 'TR',
+      make: 'Fictional',
+      model: 'Curtain',
+      type: 'TRAILER',
+      equipment: 'Curtainsider',
+      payloadKg: 24000,
+      volumeM3: 90,
+      pallets: 33,
+      status: 'AVAILABLE',
+      registeredTechnical: { curbKg: 7000, trailerKind: 'CURTAINSIDER' },
+    },
+  });
+  const driver = await db.driver.create({
+    data: {
+      organizationId: carrier.id,
+      firstName: 'Şükrü',
+      lastName: `Çağlar ${suf}`,
+      licenseClass: 'CE',
+      licenseExpires: new Date('2029-01-01'),
+      status: 'AVAILABLE',
+    },
+  });
+
+  const freight1 = await db.freightListing.create({
+    data: {
+      organizationId: carrier.id,
+      originCity: 'İstanbul',
+      originCountry: 'TR',
+      destinationCity: 'München',
+      destinationCountry: 'DE',
+      cargo: 'Paletli makine parçaları',
+      pickupDate: new Date('2026-12-20'),
+      weightKg: 18500,
+      distanceKm: 1850,
+      rateAmount: '3400.00',
+      currency: 'EUR',
+    },
+  });
+  const freight2 = await db.freightListing.create({
+    data: {
+      organizationId: carrier.id,
+      originCity: 'München',
+      originCountry: 'DE',
+      destinationCity: 'İstanbul',
+      destinationCountry: 'TR',
+      cargo: 'Endüstriyel ekipman',
+      pickupDate: new Date('2026-12-26'),
+      weightKg: 14000,
+      distanceKm: 1850,
+      rateAmount: '2900.00',
+      currency: 'EUR',
+    },
+  });
+
+  const marketListingId = randomUUID();
+  const bidId = randomUUID();
+  await db.marketplaceListing.create({
+    data: {
+      id: marketListingId,
+      organizationId: shipper.id,
+      status: 'BOOKED',
+      version: 1,
+      title: 'İstanbul -> München Export',
+      originCountry: 'TR',
+      originCity: 'İstanbul',
+      destinationCountry: 'DE',
+      destinationCity: 'München',
+      pickupStart: new Date('2026-12-20T08:00:00Z'),
+      deadline: new Date('2026-12-19T18:00:00Z'),
+      weightKg: 18500,
+      category: 'Industrial',
+      mode: 'FTL',
+      vehicleType: 'TRACTOR',
+      trailerKind: 'CURTAINSIDER',
+      currency: 'EUR',
+      price: '3400.00',
+      terms: {
+        title: 'İstanbul -> München Export',
+        originCountry: 'TR',
+        originCity: 'İstanbul',
+        destinationCountry: 'DE',
+        destinationCity: 'München',
+        pickup: { start: '2026-12-20T08:00:00.000Z', end: '2026-12-20T12:00:00.000Z' },
+        delivery: { start: '2026-12-23T08:00:00.000Z', end: '2026-12-23T18:00:00.000Z' },
+        category: 'Industrial',
+        description: 'Export cargo',
+        weightKg: 18500,
+        volumeM3: 70,
+        pallets: 26,
+        vehicleType: 'TRACTOR',
+        trailerKind: 'CURTAINSIDER',
+        mode: 'FTL',
+        temperatureC: null,
+        adr: false,
+        equipment: 'Curtainsider',
+        price: '3400.00',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        paymentDays: 30,
+        deadline: '2026-12-19T18:00:00.000Z',
+        conditions: 'No transshipment',
+        originAddress: 'İkitelli OSB No:12',
+        destinationAddress: 'Großmarktstraße 7',
+        contact: null,
+        privateNote: null,
+      },
+      publishedAt: new Date('2026-12-14T08:00:00Z'),
+      revisions: {
+        create: {
+          version: 1,
+          actorId: randomUUID(),
+          terms: { title: 'İstanbul -> München Export', price: '3400.00', currency: 'EUR' },
+        },
+      },
+    },
+  });
+  await db.freightBid.create({
+    data: {
+      id: bidId,
+      listingId: marketListingId,
+      carrierId: carrier.id,
+      status: 'ACCEPTED',
+      version: 1,
+      listingVersion: 1,
+      authorParty: 'CARRIER',
+      validUntil: new Date('2026-12-20T08:00:00Z'),
+      terms: {
+        amount: '3400.00',
+        currency: 'EUR',
+        pickupAt: '2026-12-20T08:00:00.000Z',
+        deliveryAt: '2026-12-23T18:00:00.000Z',
+        vehicleType: 'TRACTOR',
+        trailerKind: 'CURTAINSIDER',
+        note: null,
+      },
+      revisions: {
+        create: {
+          version: 1,
+          listingVersion: 1,
+          actorId: randomUUID(),
+          authorParty: 'CARRIER',
+          requestKey: randomUUID(),
+          terms: { amount: '3400.00', currency: 'EUR' },
+        },
+      },
+    },
+  });
+  const booking = await db.transportBooking.create({
+    data: {
+      id: randomUUID(),
+      listingId: marketListingId,
+      bidId,
+      carrierId: carrier.id,
+      bidVersion: 1,
+      listingVersion: 1,
+      status: 'CONFIRMED',
+      expiresAt: new Date('2026-12-20T08:00:00Z'),
+      selectedBy: randomUUID(),
+      confirmedBy: randomUUID(),
+      confirmedAt: new Date('2026-12-14T12:00:00Z'),
+      freightId: freight1.id,
+      snapshot: {
+        terms: {
+          price: '3400.00',
+          currency: 'EUR',
+          taxBasis: 'NET',
+          pickupAt: '2026-12-20T08:00:00.000Z',
+          deliveryAt: '2026-12-23T18:00:00.000Z',
+          validUntil: '2026-12-19T18:00:00.000Z',
+          vehicleType: 'TRACTOR',
+          trailerKind: 'CURTAINSIDER',
+          paymentDays: 30,
+          conditions: null,
+          note: null,
+        },
+      },
+    },
+  });
+
+  // Create Trip 1 (PLANNED initially) & Trip 2 (COMPLETED for multi-trip invoice posting)
+  const trip1Res = await server.post(`${api}/trips`).set(carrierOwner).send({
+    freightId: freight1.id,
+    vehicleId: tractor.id,
+    trailerId: trailer.id,
+    driverId: driver.id,
+    plannedPickup: '2026-12-20T08:00:00.000Z',
+    plannedDelivery: '2026-12-23T18:00:00.000Z',
+    requiredEquipment: 'Curtainsider',
+    note: null,
+    status: 'PLANNED',
+  }).expect(201);
+  const trip1 = tripSchema.parse(trip1Res.body);
+
+  const trip2Res = await server.post(`${api}/trips`).set(carrierOwner).send({
+    freightId: freight2.id,
+    vehicleId: tractor.id,
+    trailerId: trailer.id,
+    driverId: driver.id,
+    plannedPickup: '2026-12-26T08:00:00.000Z',
+    plannedDelivery: '2026-12-29T18:00:00.000Z',
+    requiredEquipment: 'Curtainsider',
+    note: null,
+    status: 'PLANNED',
+  }).expect(201);
+  let trip2 = tripSchema.parse(trip2Res.body);
+  for (const st of ['LOADING', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED'] as const) {
+    trip2 = tripSchema.parse((await server.patch(`${api}/trips/${trip2.id}/status`).set(carrierOwner).send({ status: st, version: trip2.version }).expect(200)).body);
+  }
+
+  // -------------------------------------------------------------------------
+  // 1. 2-Step Upload, Magic Bytes, Size Limit, Quarantine, Tokenized Download,
+  //    Immutability, Tenant Isolation & Immediate Share Revocation
+  // -------------------------------------------------------------------------
+  await t.test('2-step upload, magic-bytes, quarantine enforcement, download tokens, tampering check, and share revocation', async () => {
+    const createMeta = await server.post(`${api}/documents`).set(carrierOwner).send({
+      category: 'WAYBILL',
+      title: 'İrsaliye Belgesi TR-DE',
+      documentNumber: 'IRS-2026-001',
+      containsPersonalData: false,
+      originalFileName: '../../evil-path/irsaliye.pdf',
+      mimeType: 'application/pdf',
+      links: [{ entityKind: 'TRIP', entityId: trip1.id }],
+    }).expect(201);
+    const created = documentCreateResponseSchema.parse(createMeta.body);
+    assert.equal(created.document.status, 'PENDING_UPLOAD');
+    assert.equal(created.document.verificationStatus, 'UNVERIFIED');
+    assert.equal(created.version.quarantined, true);
+
+    // Unsupported media type rejected (415)
+    await server.post(`${api}${created.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner)
+      .set('Content-Type', 'application/xml')
+      .send('<xml/>')
+      .expect(415);
+
+    // Magic-byte mismatch rejected (400)
+    await server.post(`${api}${created.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner)
+      .set('Content-Type', 'application/pdf')
+      .send(Buffer.from([0x4d, 0x5a, 0x90, 0x00]))
+      .expect(400);
+
+    // Oversized > 10MB rejected (413)
+    const over10Mb = Buffer.alloc(10 * 1024 * 1024 + 10);
+    over10Mb.write('%PDF-1.4\n', 0, 'ascii');
+    await server.post(`${api}${created.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner)
+      .set('Content-Type', 'application/pdf')
+      .send(over10Mb)
+      .expect(413);
+
+    // Valid PDF upload succeeds, stays QUARANTINED (SCAN_UNAVAILABLE), NEVER auto-VERIFIED
+    const pdfPayload = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\nWaybill IRS-2026-001\n', 'utf8');
+    const uploadedRes = await server.post(`${api}${created.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner)
+      .set('Content-Type', 'application/pdf')
+      .send(pdfPayload)
+      .expect(200);
+    const uploaded = documentUploadResponseSchema.parse(uploadedRes.body);
+    assert.equal(uploaded.document.status, 'ACTIVE');
+    assert.equal(uploaded.document.verificationStatus, 'UNVERIFIED');
+    assert.equal(uploaded.version.scanStatus, 'SCAN_UNAVAILABLE');
+    assert.equal(uploaded.version.quarantined, true);
+    assert.equal(uploaded.version.contentHash, sha256Hex(pdfPayload));
+
+    // Quarantined file MUST NOT be served via download token (403)
+    await server.post(`${api}/documents/${uploaded.document.id}/download-token`)
+      .set(carrierOwner)
+      .send({})
+      .expect(403);
+
+    // DISPATCHER cannot release quarantine (403)
+    await server.post(`${api}/documents/${uploaded.document.id}/versions/${uploaded.version.id}/quarantine-release`)
+      .set(carrierDispatcher)
+      .send({ acknowledgeUnscannedRisk: true, reason: 'Dispatcher attempt' })
+      .expect(403);
+
+    // OWNER releases quarantine with audit
+    const releasedRes = await server.post(`${api}/documents/${uploaded.document.id}/versions/${uploaded.version.id}/quarantine-release`)
+      .set(carrierOwner)
+      .send({ acknowledgeUnscannedRisk: true, reason: 'Approved internal PDF waybill' })
+      .expect(200);
+    assert.equal(releasedRes.body.quarantined, false);
+
+    // Cross-tenant IDOR blocked with 404
+    await server.get(`${api}/documents/${uploaded.document.id}`).set(rivalOwner).expect(404);
+    await server.post(`${api}/documents/${uploaded.document.id}/download-token`).set(rivalOwner).send({}).expect(404);
+
+    // Share with shipper via bookingId -> shipper can get download token; revoking takes effect immediately!
+    const shareRes = await server.post(`${api}/documents/${uploaded.document.id}/shares`)
+      .set(carrierDispatcher)
+      .send({ bookingId: booking.id, allowDownload: true })
+      .expect(201);
+    const shareId = shareRes.body.id as string;
+
+    const shipperDoc = await server.get(`${api}/documents/${uploaded.document.id}`).set(shipperOwner).expect(200);
+    assert.equal(documentViewSchema.parse(shipperDoc.body).id, uploaded.document.id);
+
+    const tokenRes = await server.post(`${api}/documents/${uploaded.document.id}/download-token`)
+      .set(shipperOwner)
+      .send({})
+      .expect(201);
+    const tok = documentDownloadTokenResponseSchema.parse(tokenRes.body);
+
+    // Revoke share immediately -> download token issued via that share is immediately blocked!
+    await server.post(`${api}/documents/${uploaded.document.id}/shares/${shareId}/revoke`)
+      .set(carrierDispatcher)
+      .send({})
+      .expect(200);
+    await server.get(`${api}/documents/${uploaded.document.id}`).set(shipperOwner).expect(404);
+    await server.get(`${api}/documents/download/${tok.token}`)
+      .set({ Cookie: shipperOwner.Cookie })
+      .expect(403);
+
+    // Owner gets download token and downloads with strict headers; 2nd use blocked (single-use)
+    const ownerTok = documentDownloadTokenResponseSchema.parse(
+      (await server.post(`${api}/documents/${uploaded.document.id}/download-token`).set(carrierOwner).send({}).expect(201)).body,
+    );
+    const dl = await server.get(`${api}/documents/download/${ownerTok.token}`)
+      .set({ Cookie: carrierOwner.Cookie })
+      .expect(200);
+    assert.match(dl.headers['content-disposition'], /^attachment;/);
+    assert.equal(dl.headers['x-content-type-options'], 'nosniff');
+    assert.equal(dl.headers['cache-control'], 'no-store');
+    assert.equal(Buffer.compare(dl.body as Buffer, pdfPayload), 0);
+
+    await server.get(`${api}/documents/download/${ownerTok.token}`)
+      .set({ Cookie: carrierOwner.Cookie })
+      .expect(403);
+
+    // Immutable v2 upload does NOT mutate v1 hash, and SHA-256 tamper detection catches disk tampering
+    const v2Meta = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents/${uploaded.document.id}/versions`).set(carrierOwner).send({
+        originalFileName: 'irsaliye-v2.txt',
+        mimeType: 'text/plain',
+      }).expect(201)).body,
+    );
+    const v2Bytes = Buffer.from('Waybill v2 signed text', 'utf8');
+    const v2Up = documentUploadResponseSchema.parse(
+      (await server.post(`${api}${v2Meta.uploadPath.replace('/api/v1', '')}`)
+        .set(carrierOwner)
+        .set('Content-Type', 'text/plain')
+        .send(v2Bytes)
+        .expect(200)).body,
+    );
+    assert.equal(v2Up.version.versionNumber, 2);
+    await server.post(`${api}/documents/${uploaded.document.id}/versions/${v2Up.version.id}/quarantine-release`)
+      .set(carrierOwner)
+      .send({ acknowledgeUnscannedRisk: true, reason: 'Release v2' })
+      .expect(200);
+
+    // Tamper stored file on disk and verify download catches SHA-256 mismatch
+    const v2Row = await db.documentVersion.findUniqueOrThrow({ where: { id: v2Up.version.id } });
+    const tamperTok = documentDownloadTokenResponseSchema.parse(
+      (await server.post(`${api}/documents/${uploaded.document.id}/download-token`).set(carrierOwner).send({ versionId: v2Up.version.id }).expect(201)).body,
+    );
+    const fullDiskPath = join(tempStorageRoot, v2Row.storageKey);
+    writeFileSync(fullDiskPath, Buffer.from('TAMPERED BYTES', 'utf8'));
+    const tamperRes = await server.get(`${api}/documents/download/${tamperTok.token}`)
+      .set({ Cookie: carrierOwner.Cookie })
+      .expect(409);
+    assert.equal(tamperRes.body.code, 'FILE_INTEGRITY_MISMATCH');
+    // Restore clean bytes
+    await storage.put(v2Row.storageKey, v2Bytes, 'text/plain');
+  });
+
+  // -------------------------------------------------------------------------
+  // 2. CMR / e-CMR: Snapshot from Trip, Sign, Amend (no carried sigs), Unicode PDF, VIEWER Redaction
+  // -------------------------------------------------------------------------
+  await t.test('CMR from-trip snapshot, counterparty signing, amendment signature isolation, Unicode PDF & VIEWER redaction', async () => {
+    const cmrRes = await server.post(`${api}/cmr/from-trip/${trip1.id}`)
+      .set(carrierDispatcher)
+      .send({ locale: 'tr', bookingId: booking.id, art5ProcedureAgreed: true })
+      .expect(201);
+    let cmr = cmrDocumentViewSchema.parse(cmrRes.body);
+    assert.equal(cmr.status, 'DRAFT');
+    assert.equal(cmr.legalValidityStatus, 'DRAFT_NOT_VALID');
+
+    // Draft cannot be signed (409)
+    await server.post(`${api}/cmr/${cmr.id}/sign`).set(carrierDispatcher).send({
+      requestKey: randomUUID(),
+      version: cmr.version,
+      signerPartyRole: 'CARRIER',
+      signerName: 'Şükrü Çağlar',
+      signerAuthority: 'Carrier Dispatcher',
+      signatureMethod: 'USER_APPROVAL',
+      consentStatement: 'Taşıyıcı teslim alma onayı veriyorum.',
+    }).expect(409);
+
+    // Mutate listing rate after CMR creation -> CMR snapshot remains unchanged
+    await db.freightListing.update({
+      where: { id: freight1.id },
+      data: { rateAmount: '9999.00' },
+    });
+
+    // Issue CMR
+    cmr = cmrDocumentViewSchema.parse(
+      (await server.post(`${api}/cmr/${cmr.id}/issue`).set(carrierDispatcher).send({ version: cmr.version }).expect(200)).body,
+    );
+    assert.equal(cmr.status, 'ISSUED');
+    assert.equal(cmr.revisions![0].particulars.agreedFreightAmount, '3400.00');
+
+    // VIEWER cannot sign (403)
+    await server.post(`${api}/cmr/${cmr.id}/sign`).set(carrierViewer).send({
+      requestKey: randomUUID(),
+      version: cmr.version,
+      signerPartyRole: 'CARRIER',
+      signerName: 'Viewer',
+      signerAuthority: 'Viewer',
+      signatureMethod: 'USER_APPROVAL',
+      consentStatement: 'Viewer signature attempt.',
+    }).expect(403);
+
+    // Carrier signs as CARRIER (USER_APPROVAL)
+    cmr = cmrDocumentViewSchema.parse(
+      (await server.post(`${api}/cmr/${cmr.id}/sign`).set(carrierDispatcher).send({
+        requestKey: randomUUID(),
+        version: cmr.version,
+        signerPartyRole: 'CARRIER',
+        signerName: 'Şükrü Çağlar',
+        signerAuthority: 'Operations Dispatcher',
+        signatureMethod: 'USER_APPROVAL',
+        consentStatement: 'Yük teslim alındı ve CMR şartları onaylandı.',
+      }).expect(200)).body,
+    );
+    assert.equal(cmr.status, 'PARTIALLY_SIGNED');
+
+    // Confirmed booking shipper signs as CONSIGNOR (cannot sign as CARRIER -> 403)
+    await server.post(`${api}/cmr/${cmr.id}/sign`).set(shipperOwner).send({
+      requestKey: randomUUID(),
+      version: cmr.version,
+      signerPartyRole: 'CARRIER',
+      signerName: 'Fake Carrier',
+      signerAuthority: 'Shipper',
+      signatureMethod: 'USER_APPROVAL',
+      consentStatement: 'Trying wrong party role.',
+    }).expect(403);
+
+    cmr = cmrDocumentViewSchema.parse(
+      (await server.post(`${api}/cmr/${cmr.id}/sign`).set(shipperOwner).send({
+        requestKey: randomUUID(),
+        version: cmr.version,
+        signerPartyRole: 'CONSIGNOR',
+        signerName: 'Hans Mühlbauer',
+        signerAuthority: 'Export Manager',
+        signatureMethod: 'USER_APPROVAL',
+        consentStatement: 'Gönderici olarak CMR verilerini onaylıyorum.',
+      }).expect(200)).body,
+    );
+    assert.equal(cmr.status, 'SIGNED');
+    // USER_APPROVAL is NEVER legally valid e-CMR without qualified TSP
+    assert.equal(cmr.legalValidityStatus, 'NOT_LEGALLY_VALID_ECMR_UNQUALIFIED_SIGNATURE');
+
+    // VIEWER sees redacted commercial amounts in GET /cmr/:id and PDF
+    const viewerCmr = cmrDocumentViewSchema.parse(
+      (await server.get(`${api}/cmr/${cmr.id}`).set(carrierViewer).expect(200)).body,
+    );
+    assert.equal(viewerCmr.revisions![0].particulars.agreedFreightAmount, null);
+    assert.equal(viewerCmr.revisions![0].particulars.carrierChargesAndTerms, '[REDACTED]');
+
+    const viewerPdfRes = await server.get(`${api}/cmr/${cmr.id}/pdf`).set(carrierViewer).expect(200);
+    const viewerPdfText = extractPdfText(viewerPdfRes.body as Buffer, c => new Uint8Array(inflateSync(c))).rawText;
+    assert.ok(viewerPdfText.includes('[REDACTED]'));
+    assert.ok(!viewerPdfText.includes('3400.00'));
+    assert.ok(viewerPdfText.includes('Şükrü Çağlar'));
+
+    const ownerPdfRes = await server.get(`${api}/cmr/${cmr.id}/pdf`).set(carrierOwner).expect(200);
+    const ownerPdfText = extractPdfText(ownerPdfRes.body as Buffer, c => new Uint8Array(inflateSync(c))).rawText;
+    assert.ok(ownerPdfText.includes('3400.00'));
+
+    // Amend creates Revision #2 (AMENDED) and carries 0 signatures forward!
+    const amended = cmrDocumentViewSchema.parse(
+      (await server.patch(`${api}/cmr/${cmr.id}`).set(carrierDispatcher).send({
+        requestKey: randomUUID(),
+        version: cmr.version,
+        amendmentReason: 'Brüt ağırlık tartım güncellemesi',
+        particulars: {
+          ...cmr.revisions![0].particulars,
+          grossWeightKg: 19100,
+        },
+      }).expect(200)).body,
+    );
+    assert.equal(amended.status, 'AMENDED');
+    assert.equal(amended.currentRevision, 2);
+    assert.equal(amended.revisions!.length, 2);
+    assert.equal(amended.revisions![0].signatures!.length, 2);
+    assert.equal(amended.revisions![1].signatures!.length, 0);
+  });
+
+  // -------------------------------------------------------------------------
+  // 3. ePOD: Partial Delivery, Refusal, Consented GPS, Photos, No Trip Auto-Complete
+  //    & Customer Tracking Link Redaction + Revocation
+  // -------------------------------------------------------------------------
+  await t.test('ePOD partial delivery & refusal, GPS consent guard, no Trip auto-complete, and redacted customer tracking', async () => {
+    // Reject unconsented GPS
+    await server.post(`${api}/trips/${trip1.id}/epod`).set(carrierDispatcher).send({
+      stopSequence: 1,
+      deliveryStatus: 'DELIVERED_CLEAN',
+      recipientName: 'Klaus Weber',
+      recipientRole: 'Receiver',
+      deliveredAtUtc: '2026-12-23T15:00:00.000Z',
+      geoConsentGiven: false,
+      geoLat: 48.1351,
+      geoLng: 11.582,
+      photos: [],
+    }).expect(409);
+
+    // Partial delivery with consented GPS
+    const epod1 = epodRecordViewSchema.parse(
+      (await server.post(`${api}/trips/${trip1.id}/epod`).set(carrierDispatcher).send({
+        stopSequence: 1,
+        deliveryStatus: 'PARTIAL_DELIVERY',
+        recipientName: 'Klaus Weber',
+        recipientRole: 'Warehouse Supervisor',
+        deliveredAtUtc: '2026-12-23T15:10:00.000Z',
+        expectedQuantity: 26,
+        deliveredQuantity: 24,
+        damagedQuantity: 1,
+        missingQuantity: 2,
+        unitLabel: 'palet',
+        reservations: '2 palet eksik, 1 kap ezik',
+        geoConsentGiven: true,
+        geoLat: 48.1351,
+        geoLng: 11.582,
+        geoAccuracyM: 15,
+        photos: [],
+        signature: {
+          requestKey: randomUUID(),
+          signatureMethod: 'SIMPLE_DRAWN',
+          consentStatement: 'Teslim alınan miktar ve çekinceler alıcı tarafından onaylandı.',
+          drawnSvgOrDataRef: 'svg:M0,0 L10,10',
+        },
+      }).expect(201)).body,
+    );
+    assert.equal(epod1.deliveryStatus, 'PARTIAL_DELIVERY');
+    assert.equal(epod1.verificationStatus, 'UNVERIFIED');
+
+    // Trip status MUST NOT auto-transition to COMPLETED or DELIVERED
+    const tripAfterEpod = tripSchema.parse((await server.get(`${api}/trips/${trip1.id}`).set(carrierOwner).expect(200)).body);
+    assert.equal(tripAfterEpod.status, 'PLANNED');
+
+    // Verify ePOD separately
+    const verifiedEpod = epodRecordViewSchema.parse(
+      (await server.patch(`${api}/trips/${trip1.id}/epod/${epod1.id}/verify`).set(carrierDispatcher).send({
+        verificationStatus: 'VERIFIED',
+        remarks: 'Checked against tally sheet',
+        version: epod1.version,
+      }).expect(200)).body,
+    );
+    assert.equal(verifiedEpod.verificationStatus, 'VERIFIED');
+
+    // Customer tracking link hides driver identity, license, and financials
+    const trackCreate = customerTrackingCreateResponseSchema.parse(
+      (await server.post(`${api}/tracking`).set(carrierDispatcher).send({
+        tripId: trip1.id,
+        allowEpodSummary: true,
+        allowCmrStatus: true,
+        expiresAt: '2027-01-01T00:00:00.000Z',
+      }).expect(201)).body,
+    );
+    const pubRes = await server.get(`${api}/tracking/${trackCreate.token}`).expect(200);
+    const pub = customerTrackingPublicViewSchema.parse(pubRes.body);
+    assert.equal(pub.tripReference, trip1.reference);
+    assert.ok(pub.redactedFieldsNotice.includes('DRIVER_IDENTITY'));
+    assert.ok(pub.redactedFieldsNotice.includes('FREIGHT_PRICE'));
+    assert.ok(!JSON.stringify(pub).includes('Şükrü'));
+    assert.ok(!JSON.stringify(pub).includes('3400'));
+
+    await server.post(`${api}/tracking/${trackCreate.link.id}/revoke`).set(carrierDispatcher).send({}).expect(200);
+    await server.get(`${api}/tracking/${trackCreate.token}`).expect(404);
+  });
+
+  // -------------------------------------------------------------------------
+  // 4. Document Requirements, Expired Doc Blocking in Matching & Trip Assignment
+  // -------------------------------------------------------------------------
+  await t.test('Document requirements evaluation, manual verify RBAC, and expired license blocking in matching & trip assignment', async () => {
+    const expiredLicMeta = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'DRIVER_LICENSE',
+        title: 'Sürücü Ehliyeti',
+        validFrom: '2020-01-01',
+        validUntil: '2026-12-21', // Valid today (2026-12-15), expires BEFORE trip1 plannedDelivery (2026-12-23)!
+        containsPersonalData: true,
+        originalFileName: 'ehliyet.txt',
+        mimeType: 'text/plain',
+        links: [{ entityKind: 'DRIVER', entityId: driver.id }],
+      }).expect(201)).body,
+    );
+    await server.post(`${api}${expiredLicMeta.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner)
+      .set('Content-Type', 'text/plain')
+      .send(Buffer.from('Driver License CE Valid Until: 2026-12-21', 'utf8'))
+      .expect(200);
+
+    // DISPATCHER cannot verify official compliance docs (403)
+    await server.post(`${api}/documents/${expiredLicMeta.document.id}/verify`)
+      .set(carrierDispatcher)
+      .send({
+        verificationStatus: 'VERIFIED',
+        verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        version: 2,
+      })
+      .expect(403);
+
+    // Evaluate requirements on trip1 planned date (2026-12-23) -> DRIVER_LICENSE EXPIRED!
+    const evalRes = requirementsEvaluationResultSchema.parse(
+      (await server.post(`${api}/document-requirements/evaluate`).set(carrierOwner).send({
+        tripId: trip1.id,
+        todayUtc: '2026-12-15',
+        plannedTransportDate: '2026-12-23',
+      }).expect(200)).body,
+    );
+    assert.equal(evalRes.overallStatus, 'BLOCKED_EXPIRED_OR_REJECTED');
+    assert.equal(
+      evalRes.items.find(i => i.requiredCategory === 'DRIVER_LICENSE')?.complianceStatus,
+      'EXPIRED',
+    );
+
+    // verifyAssignment / POST /trips blocks assignment when uploaded DRIVER_LICENSE expires before plannedDelivery!
+    const freight3 = await db.freightListing.create({
+      data: {
+        organizationId: carrier.id,
+        originCity: 'Ankara',
+        originCountry: 'TR',
+        destinationCity: 'Berlin',
+        destinationCountry: 'DE',
+        cargo: 'Tekstil',
+        pickupDate: new Date('2026-12-20'),
+        weightKg: 12000,
+        distanceKm: 2000,
+        rateAmount: '2500.00',
+        currency: 'EUR',
+      },
+    });
+    const blockedTrip = await server.post(`${api}/trips`).set(carrierOwner).send({
+      freightId: freight3.id,
+      vehicleId: tractor.id,
+      trailerId: trailer.id,
+      driverId: driver.id,
+      plannedPickup: '2026-12-24T08:00:00.000Z',
+      plannedDelivery: '2026-12-25T18:00:00.000Z',
+      requiredEquipment: null,
+      note: null,
+      status: 'PLANNED',
+    }).expect(409);
+    assert.equal(blockedTrip.body.code, 'LICENSE_EXPIRED');
+
+    // Rejecting or expiring the document also blocks matching when doc is expired today
+    const expiredTodayDoc = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'DRIVER_LICENSE',
+        title: 'Süresi Geçmiş Ehliyet',
+        validFrom: '2018-01-01',
+        validUntil: '2025-01-01',
+        containsPersonalData: true,
+        originalFileName: 'old-lic.txt',
+        mimeType: 'text/plain',
+        links: [{ entityKind: 'DRIVER', entityId: driver.id }],
+      }).expect(201)).body,
+    );
+    await server.post(`${api}${expiredTodayDoc.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner)
+      .set('Content-Type', 'text/plain')
+      .send(Buffer.from('Old License', 'utf8'))
+      .expect(200);
+    // Reject the newer 2026-12-21 license so all driver licenses are expired/rejected
+    await server.post(`${api}/documents/${expiredLicMeta.document.id}/verify`)
+      .set(carrierOwner)
+      .send({
+        verificationStatus: 'REJECTED',
+        verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        verificationNote: 'Superseded',
+        version: 2,
+      })
+      .expect(200);
+
+    // Matching evaluation against an open marketplace listing returns INELIGIBLE (DRIVER_LICENSE_EXPIRED)
+    const openMarketId = randomUUID();
+    await db.marketplaceListing.create({
+      data: {
+        id: openMarketId,
+        organizationId: shipper.id,
+        status: 'PUBLISHED',
+        version: 1,
+        title: 'Open Load for Matching',
+        originCountry: 'DE',
+        originCity: 'München',
+        destinationCountry: 'FR',
+        destinationCity: 'Lyon',
+        pickupStart: new Date('2027-02-01T08:00:00Z'),
+        deadline: new Date('2027-01-30T18:00:00Z'),
+        weightKg: 15000,
+        category: 'Industrial',
+        mode: 'FTL',
+        vehicleType: 'TRACTOR',
+        trailerKind: 'CURTAINSIDER',
+        currency: 'EUR',
+        price: '2100.00',
+        terms: {
+          title: 'Open Load for Matching',
+          originCountry: 'DE',
+          originCity: 'München',
+          destinationCountry: 'FR',
+          destinationCity: 'Lyon',
+          pickup: { start: '2027-02-01T08:00:00.000Z', end: '2027-02-01T12:00:00.000Z' },
+          delivery: { start: '2027-02-03T08:00:00.000Z', end: '2027-02-03T18:00:00.000Z' },
+          category: 'Industrial',
+          description: 'Industrial load',
+          weightKg: 15000,
+          volumeM3: 60,
+          pallets: 22,
+          vehicleType: 'TRACTOR',
+          trailerKind: 'CURTAINSIDER',
+          mode: 'FTL',
+          temperatureC: null,
+          adr: false,
+          equipment: 'Curtainsider',
+          price: '2100.00',
+          currency: 'EUR',
+          taxBasis: 'NET',
+          paymentDays: 30,
+          deadline: '2027-01-30T18:00:00.000Z',
+          conditions: null,
+          originAddress: null,
+          destinationAddress: null,
+          contact: null,
+          privateNote: null,
+        },
+        publishedAt: new Date('2026-12-14T08:00:00Z'),
+      },
+    });
+    const matchRes = matchingEvaluateResponseSchema.parse(
+      (await server.post(`${api}/matching/evaluate`).set(carrierOwner).send({
+        listingId: openMarketId,
+        vehicleId: tractor.id,
+        trailerId: trailer.id,
+        driverId: driver.id,
+        currency: 'EUR',
+        manualLoadedKm: '700',
+        manualEmptyKm: '50',
+      }).expect(200)).body,
+    );
+    assert.equal(matchRes.candidate.eligibility.status, 'INELIGIBLE');
+    assert.ok(matchRes.candidate.eligibility.reasons.some(r => r.code === 'DRIVER_LICENSE_EXPIRED'));
+
+    // KVKK anonymization on expiredLicMeta scrubs PII, deletes binary, preserves SHA-256 contentHash & AuditLogs
+    const anonRes = documentViewSchema.parse(
+      (await server.post(`${api}/documents/${expiredLicMeta.document.id}/anonymize`).set(carrierOwner).send({
+        reason: 'KVKK retention expiry test',
+        version: 3,
+      }).expect(200)).body,
+    );
+    assert.equal(anonRes.status, 'ANONYMIZED');
+    assert.equal(anonRes.title, '[ANONYMIZED]');
+    assert.equal(anonRes.versions![0].originalFileName, 'anonymized-v1');
+    assert.equal(anonRes.versions![0].contentHash.length, 64);
+    const anonAuditCount = await db.auditLog.count({
+      where: { organizationId: carrier.id, resourceId: expiredLicMeta.document.id, action: 'DOCUMENT_ANONYMIZED' },
+    });
+    assert.equal(anonAuditCount, 1);
+  });
+
+  // -------------------------------------------------------------------------
+  // 5. Extraction Review Gate, Invoice Reconciliation (Multi-Trip, Duplicate,
+  //    Incomplete Trip, Payments, Void + Re-upload), VIEWER Restrictions
+  // -------------------------------------------------------------------------
+  await t.test('Extraction approval gate, VIEWER financial blocking, invoice duplicate/multi-trip/void/payment & wait disputes', async () => {
+    const invDocMeta = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'FUEL_RECEIPT',
+        title: 'Shell Fuel Invoice DE-881',
+        containsPersonalData: false,
+        originalFileName: 'fuel-881.txt',
+        mimeType: 'text/plain',
+      }).expect(201)).body,
+    );
+    const invText = Buffer.from(
+      'Issuer: Shell Deutschland GmbH\nInvoice No: SH-2026-881\nInvoice Date: 2026-12-28\nCurrency: EUR\nNet Amount: 400.00\nTax Amount: 76.00\nGross Amount: 476.00\nFuel Litres: 260.00',
+      'utf8',
+    );
+    await server.post(`${api}${invDocMeta.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner)
+      .set('Content-Type', 'text/plain')
+      .send(invText)
+      .expect(200);
+
+    // VIEWER strictly blocked (403) from financial documents and extraction jobs
+    await server.get(`${api}/documents/${invDocMeta.document.id}`).set(carrierViewer).expect(403);
+    await server.get(`${api}/documents/${invDocMeta.document.id}/extractions`).set(carrierViewer).expect(403);
+    await server.get(`${api}/finance/invoices`).set(carrierViewer).expect(403);
+    await server.get(`${api}/finance/invoices`).set(carrierDispatcher).expect(403);
+
+    // Extraction runs & caches idempotently; NEVER auto-creates DocumentInvoice
+    const job1 = documentExtractionJobViewSchema.parse(
+      (await server.post(`${api}/documents/${invDocMeta.document.id}/extract`).set(carrierOwner).send({ preferFixture: false }).expect(200)).body,
+    );
+    assert.equal(job1.status, 'NEEDS_REVIEW');
+    assert.equal(job1.providerId, 'PLAIN_TEXT_EXTRACTOR');
+    const job2 = documentExtractionJobViewSchema.parse(
+      (await server.post(`${api}/documents/${invDocMeta.document.id}/extract`).set(carrierOwner).send({ preferFixture: false }).expect(200)).body,
+    );
+    assert.equal(job1.id, job2.id);
+
+    // Approve extracted fields
+    const approvedJob = documentExtractionJobViewSchema.parse(
+      (await server.post(`${api}/documents/extractions/${job1.id}/approve`).set(carrierOwner).send({
+        fields: job1.fields!.map(f => ({ fieldId: f.id, approvalStatus: 'APPROVED' as const })),
+      }).expect(200)).body,
+    );
+    assert.equal(approvedJob.status, 'APPROVED');
+    assert.equal(await db.documentInvoice.count({ where: { organizationId: carrier.id } }), 0);
+
+    // Incomplete trip (trip1 is PLANNED) blocked when postToLedger: true (409 TRIP_INCOMPLETE)
+    const incompleteRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: invDocMeta.document.id,
+      direction: 'PAYABLE',
+      issuerName: 'Shell Deutschland GmbH',
+      invoiceNumber: 'SH-2026-881',
+      invoiceDate: '2026-12-28',
+      dueDate: '2027-01-28',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '400.00',
+      taxAmount: '76.00',
+      grossAmount: '476.00',
+      allocations: [
+        {
+          tripId: trip1.id,
+          category: 'FUEL',
+          allocatedNetAmount: '400.00',
+          allocatedTaxAmount: '76.00',
+          allocatedGrossAmount: '476.00',
+          postToLedger: true,
+        },
+      ],
+    }).expect(409);
+    assert.equal(incompleteRes.body.code, 'TRIP_INCOMPLETE');
+
+    // Multi-trip split: trip1 draft (not posted), trip2 COMPLETED (posted to FinanceEntry!)
+    const reqKey = randomUUID();
+    const inv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: reqKey,
+        documentId: invDocMeta.document.id,
+        direction: 'PAYABLE',
+        issuerName: 'Shell Deutschland GmbH',
+        invoiceNumber: 'SH-2026-881',
+        invoiceDate: '2026-12-28',
+        dueDate: '2027-01-28',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '400.00',
+        taxAmount: '76.00',
+        grossAmount: '476.00',
+        allocations: [
+          {
+            tripId: trip1.id,
+            category: 'FUEL',
+            allocatedNetAmount: '150.00',
+            allocatedTaxAmount: '28.50',
+            allocatedGrossAmount: '178.50',
+            postToLedger: false,
+          },
+          {
+            tripId: trip2.id,
+            category: 'FUEL',
+            allocatedNetAmount: '250.00',
+            allocatedTaxAmount: '47.50',
+            allocatedGrossAmount: '297.50',
+            postToLedger: true,
+          },
+        ],
+      }).expect(201)).body,
+    );
+    assert.equal(inv.allocations!.length, 2);
+    assert.equal(inv.allocations!.find(a => a.tripId === trip2.id)?.postedToLedger, true);
+
+    // Duplicate invoice with different requestKey blocked (409 DUPLICATE_INVOICE)
+    const dupInv = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: invDocMeta.document.id,
+      direction: 'PAYABLE',
+      issuerName: 'SHELL DEUTSCHLAND GMBH',
+      invoiceNumber: 'sh2026881',
+      invoiceDate: '2026-12-28',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '400.00',
+      taxAmount: '76.00',
+      grossAmount: '476.00',
+      allocations: [],
+    }).expect(409);
+    assert.equal(dupInv.body.code, 'DUPLICATE_INVOICE');
+
+    // Partial payment with separate payment proof doc
+    const proofDoc = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'OTHER',
+        title: 'Dekont',
+        containsPersonalData: false,
+        originalFileName: 'dekont.txt',
+        mimeType: 'text/plain',
+      }).expect(201)).body,
+    );
+    await server.post(`${api}${proofDoc.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner)
+      .set('Content-Type', 'text/plain')
+      .send(Buffer.from('Bank Transfer 200.00 EUR', 'utf8'))
+      .expect(200);
+
+    const paidPartial = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/${inv.id}/payments`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        paymentAmount: '200.00',
+        paymentProofDocumentId: proofDoc.document.id,
+        paidOn: '2026-12-29',
+      }).expect(200)).body,
+    );
+    assert.equal(paidPartial.paymentStatus, 'PARTIALLY_PAID');
+    assert.equal(paidPartial.paidAmount, '200.00');
+    assert.equal(paidPartial.paymentProofDocumentId, proofDoc.document.id);
+
+    // Estimated vs Actual CPIE comparison
+    const comp = estimatedVsActualComparisonSchema.parse(
+      (await server.get(`${api}/finance/invoices/trips/${trip2.id}/comparison`).set(carrierOwner).expect(200)).body,
+    );
+    assert.equal(comp.actualPostedCost, '250.00');
+    assert.equal(comp.actualInvoicedCost, '250.00');
+    assert.equal(comp.doubleCountGuardPassed, true);
+
+    // Voiding reverses linked FinanceEntry and allows re-reconciliation!
+    const voided = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/${inv.id}/void`).set(carrierOwner).send({
+        reason: 'Tax rate correction needed',
+      }).expect(200)).body,
+    );
+    assert.equal(voided.status, 'VOIDED');
+    const reversedEntry = await db.financeEntry.findUniqueOrThrow({
+      where: { id: inv.allocations!.find(a => a.tripId === trip2.id)!.financeEntryId! },
+    });
+    assert.ok(reversedEntry.reversedAt);
+
+    // Re-upload / re-create with same invoice identity succeeds after void
+    await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: invDocMeta.document.id,
+      direction: 'PAYABLE',
+      issuerName: 'Shell Deutschland GmbH',
+      invoiceNumber: 'SH-2026-881',
+      invoiceDate: '2026-12-28',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '400.00',
+      taxAmount: '76.00',
+      grossAmount: '476.00',
+      allocations: [],
+    }).expect(201);
+
+    // Wait-Time Dispute Case: overlap rejection, VIEWER redaction, non-binding disclaimer & anti-double-count fee posting
+    let dispute = waitDisputeCaseViewSchema.parse(
+      (await server.post(`${api}/wait-disputes`).set(carrierDispatcher).send({
+        tripId: trip2.id,
+        bookingId: booking.id,
+        contractFreeWaitMinutes: 60,
+        rateAmount: '50.00',
+        rateUnit: 'HOURLY',
+        currency: 'EUR',
+      }).expect(201)).body,
+    );
+    assert.equal(dispute.legalDisclaimer, 'EVIDENCE_DOSSIER_NOT_BINDING_LEGAL_DECISION');
+
+    dispute = waitDisputeCaseViewSchema.parse(
+      (await server.post(`${api}/wait-disputes/${dispute.id}/events`).set(carrierDispatcher).send({
+        eventKind: 'LOADING_START',
+        waitKind: 'BORDER_CROSSING',
+        occurredAtUtc: '2026-12-27T08:00:00.000Z',
+        endAtUtc: '2026-12-27T11:00:00.000Z',
+        countsAsLegalRest: false,
+        partyRole: 'CARRIER',
+        note: 'Kapıkule border queue',
+      }).expect(201)).body,
+    );
+    assert.equal(dispute.totalRecordedWaitMinutes, 180);
+    assert.equal(dispute.billableWaitMinutes, 120);
+    assert.equal(dispute.claimedAmount, '100.00');
+
+    // Overlapping interval rejected (409 OVERLAPPING_WAIT_INTERVAL)
+    const overlapRes = await server.post(`${api}/wait-disputes/${dispute.id}/events`).set(carrierDispatcher).send({
+      eventKind: 'DELAY_LOGGED',
+      waitKind: 'BORDER_CROSSING',
+      occurredAtUtc: '2026-12-27T10:00:00.000Z',
+      endAtUtc: '2026-12-27T12:00:00.000Z',
+      countsAsLegalRest: false,
+      partyRole: 'CARRIER',
+    }).expect(409);
+    assert.equal(overlapRes.body.code, 'OVERLAPPING_WAIT_INTERVAL');
+
+    // VIEWER sees redacted commercial rate/claim
+    const viewerDispute = waitDisputeCaseViewSchema.parse(
+      (await server.get(`${api}/wait-disputes/${dispute.id}`).set(carrierViewer).expect(200)).body,
+    );
+    assert.equal(viewerDispute.rateAmount, null);
+    assert.equal(viewerDispute.claimedAmount, null);
+    assert.equal(viewerDispute.redactedByRole, true);
+
+    // Unilateral dispute cannot post fee (409 DISPUTE_NOT_AGREED)
+    const unagreedPost = await server.post(`${api}/wait-disputes/${dispute.id}/post-fee`)
+      .set(carrierOwner)
+      .send({ direction: 'RECEIVABLE' })
+      .expect(409);
+    assert.equal(unagreedPost.body.code, 'DISPUTE_NOT_AGREED');
+
+    // Transition to SUBMITTED -> RESOLVED_AGREED -> post-fee once; 2nd post blocked
+    dispute = waitDisputeCaseViewSchema.parse(
+      (await server.patch(`${api}/wait-disputes/${dispute.id}/status`).set(carrierDispatcher).send({
+        status: 'SUBMITTED',
+        version: dispute.version,
+      }).expect(200)).body,
+    );
+    dispute = waitDisputeCaseViewSchema.parse(
+      (await server.patch(`${api}/wait-disputes/${dispute.id}/status`).set(carrierDispatcher).send({
+        status: 'RESOLVED_AGREED',
+        version: dispute.version,
+        note: 'Agreed by both parties',
+      }).expect(200)).body,
+    );
+    const postedDispute = waitDisputeCaseViewSchema.parse(
+      (await server.post(`${api}/wait-disputes/${dispute.id}/post-fee`).set(carrierOwner).send({
+        direction: 'RECEIVABLE',
+        transactionOn: '2026-12-29',
+      }).expect(200)).body,
+    );
+    assert.ok(postedDispute.linkedFinanceEntryId);
+
+    const dupPost = await server.post(`${api}/wait-disputes/${dispute.id}/post-fee`).set(carrierOwner).send({
+      direction: 'RECEIVABLE',
+    }).expect(409);
+    assert.equal(dupPost.body.code, 'WAIT_FEE_ALREADY_POSTED');
+  });
+});

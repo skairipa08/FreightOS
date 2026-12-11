@@ -323,6 +323,8 @@ export function evaluateEligibility(params: {
   if (terms.adr === true) {
     if (vehicle.adrCertified === false || driver?.adrCertified === false) {
       addReason(reasons, 'ADR_INCOMPATIBLE', 'HARD_FAIL', 'ADR', 'ADR dangerous goods authorization is missing on vehicle or driver.');
+    } else if (vehicle.adrCertificateExpired === true || driver?.adrCertificateExpired === true) {
+      addReason(reasons, 'ADR_CERTIFICATE_EXPIRED', 'HARD_FAIL', 'ADR', 'Uploaded ADR certificate is expired or rejected.');
     } else if (vehicle.adrVerifiedCertificate === true && driver?.adrVerifiedCertificate === true) {
       addReason(reasons, 'ADR_VERIFIED', 'PASS', 'ADR', 'ADR vehicle and driver certificates recorded.');
     } else if (vehicle.adrCertified === true && driver?.adrCertified === true) {
@@ -356,6 +358,8 @@ export function evaluateEligibility(params: {
       addReason(reasons, 'DRIVER_UNAVAILABLE', 'HARD_FAIL', 'AVAILABILITY', 'Driver is on leave, out of service, or archived.', {
         status: driver.status,
       });
+    } else if (driver.licenseDocumentExpired === true) {
+      addReason(reasons, 'DRIVER_LICENSE_EXPIRED', 'HARD_FAIL', 'DRIVER_COMPLIANCE', 'Driver license document is expired or rejected.');
     } else if (!driver.licenseExpires) {
       missingFields.push('driverLicenseExpiry');
       addReason(reasons, 'DRIVER_LICENSE_EXPIRY_UNKNOWN', 'MISSING_DATA', 'DRIVER_COMPLIANCE', 'Driver license expiry date is missing.');

@@ -77,6 +77,7 @@ export interface MatchingVehicleInput {
   technicalMaxGrossKg?: number | null;
   adrCertified?: boolean | null;
   adrVerifiedCertificate?: boolean | null;
+  adrCertificateExpired?: boolean | null;
   reeferMinTempC?: number | null;
   reeferMaxTempC?: number | null;
   lastKnownCity?: string | null;
@@ -98,6 +99,8 @@ export interface MatchingDriverInput {
   licenseExpires: string | null;
   adrCertified?: boolean | null;
   adrVerifiedCertificate?: boolean | null;
+  adrCertificateExpired?: boolean | null;
+  licenseDocumentExpired?: boolean | null;
 }
 
 export interface MatchingTripWindow {

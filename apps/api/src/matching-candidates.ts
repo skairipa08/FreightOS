@@ -128,7 +128,7 @@ export class CandidateFinder {
             : {}),
         };
 
-    const [orgRow, totalMatchingListings, vehicleRows, driverRows, openTripRows, completedTripRows, profileRows] = await Promise.all([
+    const [orgRow, totalMatchingListings, vehicleRows, driverRows, openTripRows, completedTripRows, profileRows, complianceDocs] = await Promise.all([
       tx.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { timeZone: true } }),
       tx.marketplaceListing.count({ where: listingWhere }),
       tx.vehicle.findMany({
@@ -171,6 +171,29 @@ export class CandidateFinder {
             orderBy: [{ effectiveOn: 'desc' }, { version: 'desc' }],
           })
         : Promise.resolve([] as FinanceProfile[]),
+      tx.document.findMany({
+        where: {
+          organizationId,
+          status: 'ACTIVE',
+          category: { in: ['ADR_CERTIFICATE', 'DRIVER_LICENSE'] },
+          links: {
+            some: {
+              organizationId,
+              entityKind: { in: ['VEHICLE', 'TRAILER', 'DRIVER'] },
+            },
+          },
+        },
+        select: {
+          id: true,
+          category: true,
+          verificationStatus: true,
+          validUntil: true,
+          links: {
+            where: { entityKind: { in: ['VEHICLE', 'TRAILER', 'DRIVER'] } },
+            select: { entityKind: true, entityId: true },
+          },
+        },
+      }),
     ]);
 
     const listingInclude = {
@@ -253,10 +276,32 @@ export class CandidateFinder {
       };
     });
 
+    const evaluateDocFlags = (
+      entityKinds: readonly ('VEHICLE' | 'TRAILER' | 'DRIVER')[],
+      entityId: string,
+      category: 'ADR_CERTIFICATE' | 'DRIVER_LICENSE',
+    ) => {
+      const matched = complianceDocs.filter(
+        d => d.category === category && d.links.some(l => entityKinds.includes(l.entityKind as 'VEHICLE' | 'TRAILER' | 'DRIVER') && l.entityId === entityId),
+      );
+      if (matched.length === 0) return { hasAny: false, verified: false, expiredOrRejected: false };
+      const isDocExpiredOrRejected = (d: (typeof matched)[number]) =>
+        d.verificationStatus === 'EXPIRED'
+        || d.verificationStatus === 'REJECTED'
+        || (d.validUntil !== null && d.validUntil.toISOString().slice(0, 10) < day);
+      const validNonExpired = matched.filter(d => !isDocExpiredOrRejected(d));
+      return {
+        hasAny: true,
+        verified: validNonExpired.some(d => d.verificationStatus === 'VERIFIED'),
+        expiredOrRejected: validNonExpired.length === 0,
+      };
+    };
+
     const vehicles: MatchingVehicleInput[] = vehicleRows.map(row => {
       const tech = registeredTechnical.safeParse(row.registeredTechnical).data;
       const cat = catalogVariant.safeParse(row.catalogVariant?.payload).data;
       const trailerKind = tech?.trailerKind ?? cat?.trailerKind ?? null;
+      const adrDocs = evaluateDocFlags(['VEHICLE', 'TRAILER'], row.id, 'ADR_CERTIFICATE');
       return {
         id: row.id,
         organizationId: row.organizationId,
@@ -271,6 +316,11 @@ export class CandidateFinder {
         trailerKind,
         technicalMaxCombinationKg: tech?.maxCombinationKg ?? cat?.technical?.maxCombinationKg ?? null,
         technicalMaxGrossKg: tech?.maxGrossKg ?? cat?.technical?.maxGrossKg ?? null,
+        ...(adrDocs.hasAny ? {
+          adrCertified: !adrDocs.expiredOrRejected,
+          adrVerifiedCertificate: adrDocs.verified,
+          adrCertificateExpired: adrDocs.expiredOrRejected,
+        } : {}),
         lastKnownCity: row.lastKnownCity,
         lastKnownCountry: row.lastKnownCountry,
         lastKnownLat: null,
@@ -283,16 +333,28 @@ export class CandidateFinder {
       };
     });
 
-    const drivers: MatchingDriverInput[] = driverRows.map(row => ({
-      id: row.id,
-      organizationId: row.organizationId,
-      firstName: row.firstName,
-      lastName: row.lastName,
-      status: row.status,
-      archivedAt: row.archivedAt?.toISOString() ?? null,
-      licenseClass: row.licenseClass,
-      licenseExpires: row.licenseExpires?.toISOString().slice(0, 10) ?? null,
-    }));
+    const drivers: MatchingDriverInput[] = driverRows.map(row => {
+      const adrDocs = evaluateDocFlags(['DRIVER'], row.id, 'ADR_CERTIFICATE');
+      const licenseDocs = evaluateDocFlags(['DRIVER'], row.id, 'DRIVER_LICENSE');
+      return {
+        id: row.id,
+        organizationId: row.organizationId,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        status: row.status,
+        archivedAt: row.archivedAt?.toISOString() ?? null,
+        licenseClass: row.licenseClass,
+        licenseExpires: row.licenseExpires?.toISOString().slice(0, 10) ?? null,
+        ...(adrDocs.hasAny ? {
+          adrCertified: !adrDocs.expiredOrRejected,
+          adrVerifiedCertificate: adrDocs.verified,
+          adrCertificateExpired: adrDocs.expiredOrRejected,
+        } : {}),
+        ...(licenseDocs.hasAny ? {
+          licenseDocumentExpired: licenseDocs.expiredOrRejected,
+        } : {}),
+      };
+    });
 
     const openTrips: MatchingTripWindow[] = openTripRows.map(row => {
       const snap = row.snapshot as { destinationCity?: string; destinationCountry?: string } | null;

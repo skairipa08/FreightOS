@@ -25,6 +25,83 @@ const entrySignature = (entries: FinanceEntry[]) => encode(entries.filter(row =>
 const same = (row: FinanceEntry, input: EntryInput, tripId: string, kind: FinanceEntry['kind'], actorId: string) =>
   row.tripId === tripId && row.kind === kind && row.actorId === actorId && canonical(row.details) === canonical(input);
 
+export async function postLedgerEntryInTx(params: {
+  tx: Prisma.TransactionClient;
+  audit: AuditLogs;
+  request: ApiRequest;
+  organizationId: string;
+  tripId: string;
+  kind: FinanceEntry['kind'];
+  input: EntryInput;
+}): Promise<FinanceEntry> {
+  const { tx, audit, request, organizationId, tripId, kind, input } = params;
+  const parsed = entryInput.parse(input);
+  const isIncome = parsed.category === 'FREIGHT' || parsed.category === 'EXTRA_REVENUE';
+  if ((kind === 'REVENUE') !== isIncome || parsed.category === 'RISK'
+    || (kind === 'REVENUE' && (!parsed.collection || !parsed.externalRef || parsed.classification !== 'ECONOMIC'))
+    || (kind === 'COST' && (parsed.collection !== undefined || parsed.agreed !== undefined))
+    || !validSource(parsed.source, parsed.transactionOn)) {
+    operationConflict('ENTRY_POLICY', 'Gider, gelir ve kaynak alanlarını kontrol edin.');
+  }
+  const trip = await tx.trip.findFirst({ where: { organizationId, id: tripId } });
+  if (!trip) throw new NotFoundException();
+  const actorId = request.scope!.userId;
+  const old = await tx.financeEntry.findFirst({ where: { id: parsed.id, organizationId } });
+  if (old) {
+    if (!same(old, parsed, tripId, kind, actorId)) operationConflict('FINANCE_DUPLICATE', 'Kayıt anahtarı farklı işlemde kullanıldı.');
+    return old;
+  }
+  if (trip.status !== 'COMPLETED') operationConflict('TRIP_INCOMPLETE', 'Gerçek finans kaydı için sefer tamamlanmalı.');
+  if (parsed.vehicleId && parsed.vehicleId !== trip.vehicleId && parsed.vehicleId !== trip.trailerId) throw new NotFoundException();
+  try {
+    const row = await tx.financeEntry.create({
+      data: {
+        id: parsed.id,
+        organizationId,
+        tripId,
+        kind,
+        category: parsed.category,
+        currency: parsed.currency,
+        actorId,
+        amount: money(decimal(parsed.quantity).mul(parsed.unitPrice)),
+        externalRef: parsed.externalRef?.normalize('NFKC').toUpperCase(),
+        details: json(parsed),
+        transactionOn: new Date(parsed.transactionOn),
+      },
+    });
+    await audit.record(request, 'FINANCE_ENTRY_CREATED', { resourceId: row.id }, tx);
+    return row;
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      operationConflict(
+        parsed.category === 'FREIGHT' && kind === 'REVENUE' ? 'DUPLICATE_FREIGHT_REVENUE' : 'FINANCE_DUPLICATE',
+        'Bu gelir veya kayıt referansı daha önce kullanıldı.',
+      );
+    }
+    throw error;
+  }
+}
+
+export async function reverseLedgerEntryInTx(params: {
+  tx: Prisma.TransactionClient;
+  audit: AuditLogs;
+  request: ApiRequest;
+  organizationId: string;
+  entryId: string;
+  reason: string;
+}): Promise<FinanceEntry> {
+  const { tx, audit, request, organizationId, entryId, reason } = params;
+  const current = await tx.financeEntry.findFirst({ where: { organizationId, id: entryId } });
+  if (!current) throw new NotFoundException();
+  if (current.reversedAt) return current;
+  const row = await tx.financeEntry.update({
+    where: { id: entryId, organizationId, reversedAt: null },
+    data: { reversedAt: new Date(), reversalReason: reason, reversedBy: request.scope!.userId },
+  });
+  await audit.record(request, 'FINANCE_ENTRY_REVERSED', { resourceId: row.id }, tx);
+  return row;
+}
+
 function ledgerTotals(rows: FinanceEntry[], currency: Currency, exchange: Exchange[], basis: 'NET' | 'GROSS') {
   const costs = new Map<string, Prisma.Decimal>();
   const warnings = new Set<string>();
