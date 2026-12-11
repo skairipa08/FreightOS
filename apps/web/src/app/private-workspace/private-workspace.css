@@ -460,35 +460,39 @@ ul.finance-notice { padding-inline-start: 32px; }
 }
 
 .matching-workspace { display: grid; gap: 14px; min-width: 0; }
-.matching-controls .finance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; }
+.matching-controls .finance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.matching-select-grid select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .matching-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 .matching-summary-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
-.matching-card-list { display: grid; gap: 14px; list-style: none; padding: 0; margin: 0; }
-.matching-card { display: grid; gap: 12px; border-inline-start: 4px solid var(--private-border); }
+.matching-card-list { display: grid; gap: 12px; list-style: none; padding: 0; margin: 0; }
+.matching-card { display: grid; gap: 10px; padding: 14px 16px; border-inline-start: 4px solid var(--private-border); }
 .matching-card-eligible { border-inline-start-color: var(--private-accent); }
 .matching-card-conditional { border-inline-start-color: #d9822b; }
 .matching-card-ineligible { border-inline-start-color: var(--private-error); }
-.matching-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px; }
-.matching-card-head h2, .matching-card-head h3 { margin: 6px 0 4px; font-size: 1.1rem; }
-.matching-lane { margin: 0 0 4px; font-weight: 600; }
-.matching-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.matching-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 10px; }
+.matching-card-head h2, .matching-card-head h3 { margin: 4px 0 2px; font-size: 1.05rem; }
+.matching-lane { margin: 0 0 2px; font-weight: 600; font-size: .95rem; }
+.matching-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .matching-status-badge, .matching-urgent-badge, .matching-evidence-badge {
-  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 4px;
-  font-size: .8125rem; font-weight: 600; border: 1px solid var(--private-border);
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 4px;
+  font-size: .8rem; font-weight: 600; border: 1px solid var(--private-border);
 }
 .matching-status-eligible { color: var(--private-accent); border-color: var(--private-accent); }
 .matching-status-conditional { color: #d9822b; border-color: #d9822b; }
 .matching-status-ineligible { color: var(--private-error); border-color: var(--private-error); }
 .matching-urgent-badge { color: #d9822b; border-color: #d9822b; }
 .matching-score-box {
-  display: grid; gap: 2px; text-align: end; padding: 10px 12px; border: 1px solid var(--private-border);
-  border-radius: 6px; min-width: 155px; background: var(--private-input);
+  display: grid; gap: 2px; text-align: end; padding: 8px 12px; border: 1px solid var(--private-border);
+  border-radius: 6px; min-width: 150px; background: var(--private-input);
 }
-.matching-score-box strong { font: 700 1.35rem 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; }
-.matching-score-box span, .matching-score-box small { color: var(--private-muted); font-size: .8rem; }
-.matching-dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.matching-dimensions h3, .matching-dimensions h4 { margin: 0 0 6px; font-size: .95rem; }
-.matching-reasons ul, .matching-pass-details ul, .matching-alternatives ul { margin: 6px 0 0; padding-inline-start: 20px; display: grid; gap: 4px; }
+.matching-score-box strong { font: 700 1.25rem 'Space Grotesk', sans-serif; font-variant-numeric: tabular-nums; }
+.matching-score-box span, .matching-score-box small { color: var(--private-muted); font-size: .78rem; }
+.matching-dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.matching-dimensions-compact .finance-compact > div { padding-block: 5px; }
+.matching-inline-note { display: inline; color: var(--private-muted); font-weight: 400; }
+.matching-verification-box { padding: 8px 12px; border: 1px solid #d9822b; border-radius: 6px; }
+.matching-dimensions h3, .matching-dimensions h4 { margin: 0 0 4px; font-size: .9rem; }
+.matching-reasons ul, .matching-pass-details ul, .matching-alternatives ul { margin: 4px 0 0; padding-inline-start: 20px; display: grid; gap: 3px; font-size: .9rem; }
 .matching-reasons li[data-severity="HARD_FAIL"] { color: var(--private-error); }
 .matching-reasons li[data-severity="MISSING_DATA"] { color: #d9822b; }
 .matching-alternatives { padding: 10px 12px; border: 1px solid var(--private-border); border-radius: 6px; }

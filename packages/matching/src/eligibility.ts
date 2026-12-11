@@ -192,11 +192,16 @@ export function evaluateEligibility(params: {
   let effectivePayloadKg: number | null = null;
   let missingCriticalPayload = false;
   if (vehicle.type === 'TRACTOR' && trailer) {
-    if (tractorPayloadKg === null || trailerPayloadKg === null) {
+    if (trailerPayloadKg === null) {
       missingCriticalPayload = true;
       effectivePayloadKg = null;
-    } else {
+    } else if (tractorPayloadKg !== null) {
       effectivePayloadKg = Math.min(tractorPayloadKg, trailerPayloadKg);
+    } else if (technicalMaxCombinationKg !== null) {
+      effectivePayloadKg = trailerPayloadKg;
+    } else {
+      missingCriticalPayload = true;
+      effectivePayloadKg = null;
     }
   } else {
     effectivePayloadKg = vehicle.payloadKg;
@@ -207,6 +212,7 @@ export function evaluateEligibility(params: {
     (tractorPayloadKg !== null && tractorPayloadKg < terms.weightKg)
     || (trailerPayloadKg !== null && trailerPayloadKg < terms.weightKg)
     || (effectivePayloadKg !== null && effectivePayloadKg < terms.weightKg)
+    || (vehicle.type === 'TRACTOR' && trailer && technicalMaxCombinationKg !== null && terms.weightKg >= technicalMaxCombinationKg)
   ) {
     addReason(reasons, 'PAYLOAD_CAPACITY_EXCEEDED', 'HARD_FAIL', 'CAPACITY', 'Cargo weight exceeds registered tractor or trailer payload capacity.', {
       requiredKg: terms.weightKg,

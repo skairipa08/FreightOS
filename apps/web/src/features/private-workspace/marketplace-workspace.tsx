@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FormField } from '@/components/ui/form-field';
 import { RegionalField } from '@/features/accounts/regional-field';
-import { FinanceCalculator } from './finance-calculator';
+import { FinanceCalculator, type QuotePrefill } from './finance-calculator';
 import { useMarketCopy, type MarketView } from './marketplace-copy';
 import { marketKey, useMarketQuery, useMarketWrite, type Listing } from './marketplace-api';
 import { MarketListingEditor } from './marketplace-editor';
@@ -86,6 +86,7 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
   const [invalid, setInvalid] = useState(false);
   const [detail, setDetail] = useState(reference);
   const [detailPanel, setDetailPanel] = useState<'terms' | 'quote' | 'bids'>('terms');
+  const [detailPrefill, setDetailPrefill] = useState<QuotePrefill | undefined>(undefined);
   const [detailOpener, setDetailOpener] = useState<HTMLButtonElement | null>(null);
   const [create, setCreate] = useState(Boolean(freightId));
   const [templates, setTemplates] = useState(false);
@@ -137,7 +138,8 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
       <SmartMatchingPanel
         context={context}
         timeZone={timeZone}
-        openListing={(listingId, panel) => {
+        openListing={(listingId, panel, prefill) => {
+          setDetailPrefill(prefill);
           setDetailPanel(panel);
           setDetail(listingId);
         }}
@@ -147,7 +149,8 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
       <ReturnLoadsPanel
         context={context}
         timeZone={timeZone}
-        openListing={(listingId, panel) => {
+        openListing={(listingId, panel, prefill) => {
+          setDetailPrefill(prefill);
           setDetailPanel(panel);
           setDetail(listingId);
         }}
@@ -202,8 +205,9 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
       <OperationPager page={page} limit={20} total={list.data.total} change={setPage} />
     </div>}
     </>}
-    {detail && <ListingDetail key={`${detail}-${detailPanel}`} context={context} id={detail} initialPanel={detailPanel} canQuote={canQuote} timeZone={timeZone} returnFocus={detailOpener} close={() => {
+    {detail && <ListingDetail key={`${detail}-${detailPanel}`} context={context} id={detail} initialPanel={detailPanel} initialPrefill={detailPrefill} canQuote={canQuote} timeZone={timeZone} returnFocus={detailOpener} close={() => {
       setDetail(undefined);
+      setDetailPrefill(undefined);
       requestAnimationFrame(() => detailOpener?.focus({ preventScroll: true }));
     }} />}
     {create && <CreateListing context={context} timeZone={timeZone} freightId={freightId} close={() => setCreate(false)}
@@ -234,8 +238,8 @@ function CreateListing({ context, timeZone, freightId, close, saved }: {
   </Dialog>;
 }
 
-function ListingDetail({ context, id, initialPanel = 'terms', timeZone, canQuote, close, returnFocus }: {
-  context: OperationContext; id: string; initialPanel?: 'terms' | 'quote' | 'bids'; timeZone: string; canQuote: boolean; close: () => void; returnFocus?: HTMLElement | null;
+function ListingDetail({ context, id, initialPanel = 'terms', initialPrefill, timeZone, canQuote, close, returnFocus }: {
+  context: OperationContext; id: string; initialPanel?: 'terms' | 'quote' | 'bids'; initialPrefill?: QuotePrefill; timeZone: string; canQuote: boolean; close: () => void; returnFocus?: HTMLElement | null;
 }) {
   const { t, tr, locale, status, money, term, errorText } = useMarketCopy();
   const [panel, setPanel] = useState<'terms' | 'quote' | 'bids' | 'edit'>(initialPanel);
@@ -308,7 +312,7 @@ function ListingDetail({ context, id, initialPanel = 'terms', timeZone, canQuote
         initial={{ ...row.terms, ...row.privateTerms }} busy={write.isPending} error={write.error} save={terms => write.mutate({
           method: 'PATCH', path: '/listings/' + row.id, body: { terms, version: row.version },
         })} />}
-      {panel === 'quote' && bid && <QuotePanel key={row.version} context={context} row={row} estimated={id => setEstimate({ id, version: row.version })} />}
+      {panel === 'quote' && bid && <QuotePanel key={row.version} context={context} row={row} initialPrefill={initialPrefill} estimated={id => setEstimate({ id, version: row.version })} />}
       {panel === 'bids' && <MarketBids context={context} timeZone={timeZone} listing={row}
         estimateId={estimate?.version === row.version ? estimate.id : undefined} canBid={bid} />}
       {(write.error ?? save.error ?? template.error) && panel !== 'edit' && <p role="alert">{errorText(write.error ?? save.error ?? template.error)}</p>}
@@ -316,7 +320,7 @@ function ListingDetail({ context, id, initialPanel = 'terms', timeZone, canQuote
   </Dialog>;
 }
 
-function QuotePanel({ context, row, estimated }: { context: OperationContext; row: Listing; estimated: (id: string) => void }) {
+function QuotePanel({ context, row, initialPrefill, estimated }: { context: OperationContext; row: Listing; initialPrefill?: QuotePrefill; estimated: (id: string) => void }) {
   const request = useWorkspaceRequest();
   const { tr } = useMarketCopy();
   const organizationId = context.organization.id;
@@ -330,7 +334,7 @@ function QuotePanel({ context, row, estimated }: { context: OperationContext; ro
     <OperationResult pending={vehicles.isPending || profiles.isPending} error={vehicles.error ?? profiles.error}
       retry={() => { void vehicles.refetch(); void profiles.refetch(); }} />
     {vehicles.data && profiles.data && <FinanceCalculator organizationId={organizationId} queryKey={key} vehicles={vehicles.data.items}
-      drivers={[]} profiles={profiles.data} compare={false} demo={context.demo} market={{ id: row.id, version: row.version, terms: row.terms, estimated }} />}
+      drivers={[]} profiles={profiles.data} compare={false} demo={context.demo} initialInputs={initialPrefill} market={{ id: row.id, version: row.version, terms: row.terms, estimated }} />}
   </>;
 }
 

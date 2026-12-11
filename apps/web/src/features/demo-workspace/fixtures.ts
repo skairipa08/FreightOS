@@ -86,6 +86,19 @@ export function initialDemo(anchor = new Date().toISOString()): DemoState {
       equipment: trailer ? ['Curtainsider', 'Reefer', 'Box', 'Flatbed'][index % 4] : null,
       payloadKg: !trailer && index < 10 ? null : trailer ? 24000 : index < 14 ? 18000 : 2200,
       volumeM3: trailer ? 90 : null, pallets: trailer ? 33 : null, status, baseStatus: status,
+      ...(!trailer && index < 9
+        ? {
+            registeredTechnical: {
+              energy: 'DIESEL' as const,
+              curbKg: 7800,
+              maxGrossKg: 18000,
+              maxCombinationKg: 40000,
+              heightMm: 3950,
+              axleConfiguration: '4x2',
+              trailerKind: null,
+            },
+          }
+        : {}),
       activeTrip: null, archivedAt: null, odometerKm: trailer ? null : 82000 + index * 11130,
       lastKnownCity: trailer ? null : hubCity,
       lastKnownCountry: trailer ? null : hubCountry,

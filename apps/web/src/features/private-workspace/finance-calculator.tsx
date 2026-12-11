@@ -23,19 +23,29 @@ const coreLines = ['ADBLUE', 'TOLL', 'MAINT', 'TYRE', 'DRIVER', 'OFFICE', 'INSUR
   'ALLOWANCE', 'CUSTOMS', 'BRIDGE_TUNNEL', 'FERRY_RAIL', 'REEFER_PTO'] as const;
 const percent = (field: string) => field === 'commission' || field === 'targetMargin';
 
-export function FinanceCalculator({ organizationId, queryKey, trip, freight, vehicles, drivers, profiles, compare, market, demo }: {
+export type QuotePrefill = {
+  vehicleId?: string;
+  trailerId?: string | null;
+  driverId?: string | null;
+  currency?: 'EUR' | 'TRY' | 'USD' | 'GBP';
+  loadedKm?: string;
+  emptyKm?: string;
+};
+
+export function FinanceCalculator({ organizationId, queryKey, trip, freight, vehicles, drivers, profiles, compare, market, demo, initialInputs }: {
   organizationId: string; queryKey: unknown[]; trip?: TripItem; freight?: Freight; vehicles: Vehicle[]; drivers: DriverOption[];
   profiles: Profile[]; compare: boolean;
   demo?: boolean;
   market?: { id: string; version: number; terms: Pick<MarketTerms, 'price' | 'currency' | 'pickup'>; estimated: (id: string) => void };
+  initialInputs?: QuotePrefill;
 }) {
   const request = useWorkspaceRequest();
   const { t, label, money, locale } = useFinanceCopy();
   const { tr } = useMarketCopy();
   const client = useQueryClient();
-  const [vehicleId, setVehicleId] = useState(trip?.vehicleId ?? '');
-  const [driverId, setDriverId] = useState(trip?.driverId ?? '');
-  const [trailerId, setTrailerId] = useState(trip?.trailerId ?? '');
+  const [vehicleId, setVehicleId] = useState(trip?.vehicleId ?? initialInputs?.vehicleId ?? '');
+  const [driverId, setDriverId] = useState(trip?.driverId ?? initialInputs?.driverId ?? '');
+  const [trailerId, setTrailerId] = useState(trip?.trailerId ?? initialInputs?.trailerId ?? '');
   const [lines, setLines] = useState<{ id: number; category: string }[]>(coreLines.map((category, id) => ({ id, category })));
   const [sequence, setSequence] = useState<number>(coreLines.length);
   const [notice, setNotice] = useState('');
@@ -61,7 +71,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
   const catalog = useQuery({ queryKey: [...queryKey, 'catalog-curves'], enabled: !!(vehicleId || trip),
     queryFn: ({ signal }) => request('/catalog?kind=CURVE&limit=100', catalogPage, { signal, organizationId }) });
   const defaultCurrency = financeCurrency.safeParse(freight?.currency);
-  const currency = market?.terms.currency ?? (defaultCurrency.success ? defaultCurrency.data : 'EUR');
+  const currency = initialInputs?.currency ?? market?.terms.currency ?? (defaultCurrency.success ? defaultCurrency.data : 'EUR');
   const output = market ? quote.data?.result : selected?.result ?? preview?.result;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -181,7 +191,13 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
             {item.data.name} · {item.source.publisher} · {item.source.version} · {label(item.data.evidence)}</option>)}</FinanceSelect>
         {catalog.error && <FinanceError error={catalog.error} />}
         {distances.map(field => <DecimalField key={field} name={field} caption={label(field)} required
-          defaultValue={field === 'loadedKm' ? freight?.distanceKm?.toString() : undefined} />)}
+          defaultValue={
+            field === 'loadedKm'
+              ? (initialInputs?.loadedKm ?? freight?.distanceKm?.toString())
+              : field === 'emptyKm'
+                ? initialInputs?.emptyKm
+                : undefined
+          } />)}
         <DecimalField name="price" caption={label('price')} />
         {freight && <p className="finance-meta">{label('inheritedRevenue')} <strong>{money(freight.rateAmount, freight.currency)}</strong></p>}
         {market?.terms.price && <p className="finance-meta">{label('inheritedRevenue')} <strong>{money(market.terms.price, currency)}</strong></p>}
