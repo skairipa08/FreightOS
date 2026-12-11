@@ -978,12 +978,23 @@ model RouteSnapshot {
   totalDistanceKm    Decimal?                @db.Decimal(12, 3)
   tollAmount         Decimal?                @db.Decimal(20, 4)
   selectedAlternativeId String?              @db.VarChar(120)
+  parentSnapshotId      String?              @db.Uuid
+  parentSnapshot        RouteSnapshot?       @relation("RouteSnapshotRevision", fields: [parentSnapshotId], references: [id], onDelete: Restrict)
+  revisions             RouteSnapshot[]      @relation("RouteSnapshotRevision")
+  revisionNumber        Int                  @default(1)
+  revisionReason        String?              @db.VarChar(64)
+  recalculationIterations Int                @default(1)
+  recalculationConverged Boolean             @default(true)
+  trafficCoverageStatus String?              @db.VarChar(32)
+  weatherCoverageStatus String?              @db.VarChar(32)
+  driverComplianceStatus String?             @db.VarChar(48)
   responseSnapshot   Json
   createdAt          DateTime                @default(now()) @db.Timestamptz(3)
   alternatives       RouteAlternative[]
   economicEstimates  RouteEconomicEstimate[]
 
   @@unique([organizationId, id])
+  @@index([parentSnapshotId])
   @@index([organizationId, tripId, createdAt])
   @@index([organizationId, listingId, createdAt])
   @@index([organizationId, createdAt])
@@ -1054,6 +1065,19 @@ model RouteSegment {
   averageGradePct       Float?
   weatherSampleAtIso    DateTime @db.Timestamptz(3)
   borderWaitMinutes     Int?
+  entryAtUtc            DateTime? @db.Timestamptz(3)
+  exitAtUtc             DateTime? @db.Timestamptz(3)
+  localTimeZone         String?   @db.VarChar(64)
+  bearingDeg            Float?
+  payloadKg             Int?
+  grossWeightKg         Int?
+  trafficDelayMinutes   Int?
+  waitMinutes           Int?
+  breakMinutes          Int?
+  restMinutes           Int?
+  ferryMinutes          Int?
+  weatherSnapshot       Json?
+  riskFlags             String[]  @default([])
 
   @@unique([legId, sequence])
 }
@@ -1146,14 +1170,15 @@ model RoutingProviderLog {
 }
 
 model RoutingProviderUsage {
-  organizationId String       @db.Uuid
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  dayUtc         String       @db.Char(10)
-  providerId     String       @db.VarChar(32)
-  requestCount   Int          @default(0)
-  cacheHits      Int          @default(0)
-  errors         Int          @default(0)
-  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  organizationId     String       @db.Uuid
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  dayUtc             String       @db.Char(10)
+  providerId         String       @db.VarChar(32)
+  requestCount       Int          @default(0)
+  cacheHits          Int          @default(0)
+  errors             Int          @default(0)
+  operationBreakdown Json         @default("{}")
+  updatedAt          DateTime     @updatedAt @db.Timestamptz(3)
 
   @@id([organizationId, dayUtc, providerId])
 }

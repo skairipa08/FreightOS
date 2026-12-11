@@ -41,6 +41,7 @@ import {
   type RouteCalculateResponse,
   type RouteManualTollOverrideRequest,
   type RouteReturnCompareRequest,
+  type RoutingBillingBreakdown,
   type RoutingProviderId,
   type Source,
 } from '@freightos/contracts';
@@ -48,15 +49,26 @@ import type { Prisma } from '@prisma/client';
 import {
   CustomRoutingAdapter,
   FixtureRoutingAdapter,
+  FixtureTrafficProvider,
+  FixtureWeatherAdapter,
   HereRoutingAdapter,
+  OpenMeteoWeatherAdapter,
   ProviderExecutor,
   PtvRoutingAdapter,
   QuotaTracker,
   TruckRoutingEngine,
+  UnconfiguredTrafficProvider,
+  addOperationToBreakdown,
   applyManualTollOverride,
   buildRouteCacheKey,
   buildTruckRouteProfile,
+  computeEffectiveCacheTtlSeconds,
+  countryToDefaultTimeZone,
+  deterministicDigest,
+  emptyBillingBreakdown,
   evaluateAlternativeEconomics,
+  formatLocalIsoInTimeZone,
+  type BillingAttemptRecord,
   type RoutingFinanceContext,
   type RoutingProviderAdapter,
   type VehicleProfileAssetInput,
@@ -134,6 +146,20 @@ export class RoutingService {
       adapters.push(this.fixtureAdapter);
     }
 
+    const trafficProvider = config.routing.allowFixture
+      ? new FixtureTrafficProvider()
+      : new UnconfiguredTrafficProvider();
+
+    const weatherProvider = config.routing.weatherOpenMeteoCommercialConfirmed
+      ? new OpenMeteoWeatherAdapter({
+          commercialLicenseConfirmed: true,
+          baseUrl: config.routing.weatherOpenMeteoBaseUrl,
+          apiKey: config.routing.weatherOpenMeteoApiKey,
+        })
+      : config.routing.weatherAllowFixture
+        ? new FixtureWeatherAdapter()
+        : new OpenMeteoWeatherAdapter();
+
     this.engine = new TruckRoutingEngine({
       adapters,
       primaryProvider: config.routing.primaryProvider,
@@ -141,12 +167,151 @@ export class RoutingService {
       executor,
       quota: this.quota,
       cache: this.cache,
+      trafficProvider,
+      weatherProvider,
     });
   }
 
   /** Allows integration tests to toggle or reset fixture/engine state safely in test mode only. */
   getEngineForTesting(): TruckRoutingEngine {
     return this.engine;
+  }
+
+  /**
+   * Atomically checks and reserves tenant daily routing quota in PostgreSQL using a per-tenant+day advisory lock.
+   * Prevents concurrent requests or multi-instance pods from exceeding dailyBudget.
+   */
+  private async reserveTenantQuotaAtomic(
+    organizationId: string,
+    dayUtc: string,
+    providerId: RoutingProviderId,
+    units: number,
+    dailyBudget: number,
+  ): Promise<boolean> {
+    if (units <= 0) return true;
+    const lockKey = `${organizationId}:${dayUtc}`;
+    return this.db.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const sumRows = await tx.$queryRaw<Array<{ total: number }>>`
+        SELECT COALESCE(SUM("requestCount"), 0)::int AS total
+        FROM "RoutingProviderUsage"
+        WHERE "organizationId" = ${organizationId}::uuid AND "dayUtc" = ${dayUtc}
+      `;
+      const used = Number(sumRows[0]?.total ?? 0);
+      if (used + units > dailyBudget) {
+        return false;
+      }
+      await tx.$executeRaw`
+        INSERT INTO "RoutingProviderUsage" ("organizationId", "dayUtc", "providerId", "requestCount", "cacheHits", "errors", "operationBreakdown", "updatedAt")
+        VALUES (${organizationId}::uuid, ${dayUtc}, ${providerId}, ${units}, 0, 0, '{}'::jsonb, NOW())
+        ON CONFLICT ("organizationId", "dayUtc", "providerId")
+        DO UPDATE SET
+          "requestCount" = "RoutingProviderUsage"."requestCount" + ${units},
+          "updatedAt" = NOW()
+      `;
+      return true;
+    });
+  }
+
+  private buildFullRouteCacheKey(
+    input: RouteCalculateRequest,
+    vehicleProfile: ReturnType<typeof buildTruckRouteProfile>,
+    effectiveAdapter: RoutingProviderAdapter,
+    nowIso: string,
+  ): string {
+    const departureIso = input.departureAt ?? nowIso;
+    const depTz = countryToDefaultTimeZone(input.pickupLocation.country ?? input.vehicleStartLocation?.country);
+    const localDepDate = formatLocalIsoInTimeZone(departureIso, depTz).slice(0, 10);
+    const driverContextHash = input.driverState
+      ? deterministicDigest(JSON.stringify(input.driverState)).slice(0, 16)
+      : 'NO_DRIVER_STATE';
+    const envContextHash = deterministicDigest(
+      JSON.stringify({
+        waits: input.waitEvents ?? [],
+        promised: input.promisedDeliveryAt ?? null,
+        sens: input.enableEnvironmentalSensitivity ?? true,
+        maxIter: input.maxRecalculationIterations ?? 3,
+      }),
+    ).slice(0, 16);
+    const tariffRegimeKey = `${departureIso.slice(0, 10)}:${(vehicleProfile.actualTotalCombinationKg ?? 40000) > 3500 ? 'HGV' : 'LIGHT'}`;
+    return buildRouteCacheKey({
+      origin: input.vehicleStartLocation ?? input.pickupLocation,
+      pickup: input.pickupLocation,
+      delivery: input.deliveryLocation,
+      waypoints: input.waypoints,
+      vehicleProfileHash: vehicleProfile.profileVersionHash,
+      payloadKg: input.payloadKg,
+      departureBucketIso: departureIso,
+      departureLocalDate: localDepDate,
+      tariffRegimeKey,
+      driverContextHash,
+      environmentalContextHash: envContextHash,
+      includeTraffic: input.includeTraffic ?? true,
+      includeWeather: input.includeWeather ?? true,
+      quoteAsOfUtc: input.quoteAsOfUtc ?? null,
+      objectives: input.objectives,
+      avoidTolls: input.avoidTolls,
+      avoidFerry: input.avoidFerry,
+      avoidCountries: input.avoidCountries,
+      providerId: effectiveAdapter.providerId,
+      providerVersion: effectiveAdapter.providerVersion,
+    });
+  }
+
+  /**
+   * Strips ALL financial fields and re-derives selection/ordering strictly operationally
+   * so VIEWER role can NEVER infer lowest-cost route, profit margins, or toll prices indirectly.
+   */
+  private redactResponseForViewer(resp: RouteCalculateResponse): RouteCalculateResponse {
+    const opsSorted = [...resp.alternatives].sort((a, b) => {
+      if (a.totalDrivingMinutes !== b.totalDrivingMinutes) {
+        return a.totalDrivingMinutes - b.totalDrivingMinutes;
+      }
+      if (a.totalDistanceKm !== b.totalDistanceKm) {
+        return a.totalDistanceKm - b.totalDistanceKm;
+      }
+      return a.alternativeId.localeCompare(b.alternativeId);
+    });
+    const opsSelectedId = opsSorted[0]?.alternativeId ?? null;
+
+    const redactToll = (ts: RouteCalculateResponse['alternatives'][number]['tollSummary']) => ({
+      ...ts,
+      knownTotalAmount: '0.00',
+      completeTotalAmount: null,
+      cashOutflowAdditionalAmount: '0.00',
+      accountingAllocatedAmount: '0.00',
+      countryTotals: ts.countryTotals.map(ct => ({ ...ct, knownAmount: '0.00' })),
+      events: ts.events.map(ev => ({
+        ...ev,
+        amount: null,
+        normalizedAmount: null,
+        additionalCashOutflow: null,
+        accountingAllocatedAmount: null,
+      })),
+    });
+
+    const redactedAlts = opsSorted.map(alt => ({
+      ...alt,
+      isRecommended: alt.alternativeId === opsSelectedId,
+      objectivesMatched: alt.objectivesMatched.filter(o => o !== 'LOWEST_ECONOMIC_COST'),
+      economicSummary: null,
+      scenarios: null,
+      environmentalFuelImpact: alt.environmentalFuelImpact
+        ? { ...alt.environmentalFuelImpact, costDelta: null }
+        : undefined,
+      tollSummary: redactToll(alt.tollSummary),
+      legs: alt.legs.map(leg => ({
+        ...leg,
+        tollSummary: redactToll(leg.tollSummary),
+        countryBreakdown: leg.countryBreakdown.map(cb => ({ ...cb, tollAmount: null })),
+      })),
+    }));
+
+    return {
+      ...resp,
+      alternatives: redactedAlts,
+      selectedAlternativeId: opsSelectedId,
+    };
   }
 
   private assertProviderPermission(providerId: RoutingProviderId | undefined) {
@@ -159,19 +324,42 @@ export class RoutingService {
     const organizationId = request.scope!.organizationId;
     const dayUtc = new Date().toISOString().slice(0, 10);
     const status = this.engine.getStatus();
-    const dbUsage = await this.db.routingProviderUsage.aggregate({
-      where: { organizationId, dayUtc },
-      _sum: { requestCount: true },
-    });
+    const [dbUsage, usageRows] = await Promise.all([
+      this.db.routingProviderUsage.aggregate({
+        where: { organizationId, dayUtc },
+        _sum: { requestCount: true },
+      }),
+      this.db.routingProviderUsage.findMany({
+        where: { organizationId, dayUtc },
+        select: { operationBreakdown: true },
+      }),
+    ]);
     const usedToday = Math.max(
       this.quota.getUsed(organizationId, dayUtc),
       dbUsage._sum.requestCount ?? 0,
     );
+    const billingBreakdown: RoutingBillingBreakdown = emptyBillingBreakdown();
+    for (const row of usageRows) {
+      const ob = (row.operationBreakdown ?? {}) as Partial<RoutingBillingBreakdown>;
+      billingBreakdown.geocodeUnits += Number(ob.geocodeUnits ?? 0);
+      billingBreakdown.reverseGeocodeUnits += Number(ob.reverseGeocodeUnits ?? 0);
+      billingBreakdown.routeLegUnits += Number(ob.routeLegUnits ?? 0);
+      billingBreakdown.tollUnits += Number(ob.tollUnits ?? 0);
+      billingBreakdown.matrixUnits += Number(ob.matrixUnits ?? 0);
+      billingBreakdown.weatherBatchUnits += Number(ob.weatherBatchUnits ?? 0);
+      billingBreakdown.trafficUnits += Number(ob.trafficUnits ?? 0);
+      billingBreakdown.retryUnits += Number(ob.retryUnits ?? 0);
+      billingBreakdown.fallbackUnits += Number(ob.fallbackUnits ?? 0);
+      billingBreakdown.totalUnits += Number(ob.totalUnits ?? 0);
+    }
     const dailyBudget = this.config.routing.tenantDailyBudget;
     return {
       primaryProvider: status.primaryProvider,
       fallbackProvider: status.fallbackProvider,
       allowFixtureInEnv: this.config.routing.allowFixture,
+      singleflightScope: status.singleflightScope,
+      trafficProviderConfigured: status.trafficProviderConfigured,
+      weatherProviderConfigured: status.weatherProviderConfigured,
       providers: status.providers,
       countryTollMatrix: status.countryTollMatrix,
       tenantQuota: {
@@ -179,6 +367,7 @@ export class RoutingService {
         usedToday,
         remainingToday: Math.max(0, dailyBudget - usedToday),
         dayUtc,
+        billingBreakdown,
       },
     };
   }
@@ -447,10 +636,60 @@ export class RoutingService {
   async geocode(request: ApiRequest, input: GeocodeRequest) {
     this.assertProviderPermission(input.preferredProvider);
     const organizationId = request.scope!.organizationId;
+    const nowIso = new Date().toISOString();
+    const dayUtc = nowIso.slice(0, 10);
+    const effectiveAdapter =
+      (input.preferredProvider ? this.engine.getAdapter(input.preferredProvider) : undefined)
+      ?? (this.config.routing.primaryProvider ? this.engine.getAdapter(this.config.routing.primaryProvider) : undefined);
+
+    if (effectiveAdapter && effectiveAdapter.getCapability().configured) {
+      const reserved = await this.reserveTenantQuotaAtomic(
+        organizationId,
+        dayUtc,
+        effectiveAdapter.providerId,
+        1,
+        this.config.routing.tenantDailyBudget,
+      );
+      if (!reserved) {
+        return {
+          status: 'UNAVAILABLE' as const,
+          providerId: effectiveAdapter.providerId,
+          dataSourceKind: 'UNAVAILABLE' as const,
+          location: {
+            id: input.location.id ?? null,
+            kind: input.location.kind,
+            source: 'QUOTA_EXCEEDED',
+            precision: 'UNVERIFIED' as const,
+            geocodingProvider: null,
+            verificationStatus: 'UNVERIFIED' as const,
+            updatedAt: nowIso,
+            countryCode: input.location.country ?? null,
+            city: input.location.city ?? null,
+            postalCode: input.location.postalCode ?? null,
+            timeZone: input.location.timeZone ?? null,
+            confidence: null,
+            originalAddress: null,
+            normalizedAddress: null,
+            lat: input.location.lat ?? null,
+            lng: input.location.lng ?? null,
+            gateLat: input.location.gateLat ?? null,
+            gateLng: input.location.gateLng ?? null,
+            gateOperationalOffsetM: null,
+            doorToDoorVerified: false,
+            approximateWarning: true,
+            alternatives: [],
+          },
+          referenceId: null,
+          warnings: ['QUOTA_EXCEEDED'],
+        };
+      }
+    }
+
     const t0 = performance.now();
     // Execute provider HTTP call strictly OUTSIDE database transactions
     const res = await this.engine.geocodeLocation(input, {
       tenantId: organizationId,
+      nowIso,
       dailyBudget: this.config.routing.tenantDailyBudget,
     });
     const latencyMs = Math.round(performance.now() - t0);
@@ -479,14 +718,16 @@ export class RoutingService {
           gateLng: res.location.gateLng,
           doorToDoorVerified: res.location.doorToDoorVerified,
           metadata: json({ alternatives: res.location.alternatives }),
-          recordedAt: new Date(res.location.updatedAt ?? new Date().toISOString()),
+          recordedAt: new Date(res.location.updatedAt ?? nowIso),
         },
       });
       referenceId = ref.id;
     }
 
     if (res.providerId) {
-      await this.recordProviderLog(organizationId, res.providerId, 'GEOCODE', res.status, latencyMs, false, null);
+      const bb = emptyBillingBreakdown();
+      addOperationToBreakdown(bb, 'GEOCODE', 1);
+      await this.recordProviderLog(organizationId, res.providerId, 'GEOCODE', res.status, latencyMs, false, null, false, bb, 1);
     }
 
     return { ...res, referenceId };
@@ -527,36 +768,54 @@ export class RoutingService {
     });
 
     const vehicleProfile = buildTruckRouteProfile(vehicleAsset);
-    const originInput = input.vehicleStartLocation ?? input.pickupLocation;
     const effectiveAdapter =
       (input.preferredProvider ? this.engine.getAdapter(input.preferredProvider) : undefined)
       ?? (this.config.routing.primaryProvider ? this.engine.getAdapter(this.config.routing.primaryProvider) : undefined);
 
     if (effectiveAdapter && effectiveAdapter.getCapability().configured && !finance.restrictedByRole) {
-      const ck = buildRouteCacheKey({
-        origin: originInput,
-        pickup: input.pickupLocation,
-        delivery: input.deliveryLocation,
-        waypoints: input.waypoints,
-        vehicleProfileHash: vehicleProfile.profileVersionHash,
-        payloadKg: input.payloadKg,
-        departureBucketIso: input.departureAt ?? nowIso,
-        objectives: input.objectives,
-        avoidTolls: input.avoidTolls,
-        avoidFerry: input.avoidFerry,
-        avoidCountries: input.avoidCountries,
-        providerId: effectiveAdapter.providerId,
-        providerVersion: effectiveAdapter.providerVersion,
-      });
+      const ck = this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso);
       const dbHit = await this.cache.getForTenant(organizationId, ck, now.getTime());
       if (dbHit && !input.persistSnapshot) {
         return { ...dbHit, cacheHit: true };
       }
     }
 
+    let preReservedUnits = 0;
+    if (effectiveAdapter && effectiveAdapter.getCapability().configured && !input.userProvidedDistance) {
+      const reserved = await this.reserveTenantQuotaAtomic(
+        organizationId,
+        day,
+        effectiveAdapter.providerId,
+        1,
+        this.config.routing.tenantDailyBudget,
+      );
+      if (!reserved) {
+        return {
+          status: 'BUDGET_EXHAUSTED',
+          snapshotId: null,
+          requestId: null,
+          evaluatedAt: nowIso,
+          cpieEngineVersion: '0.1.0',
+          providerUsed: null,
+          fallbackUsed: false,
+          dataSourceKind: 'UNAVAILABLE',
+          cacheHit: false,
+          vehicleProfile,
+          alternatives: [],
+          selectedAlternativeId: null,
+          ambiguousLocations: [],
+          quotaRemaining: 0,
+          billingBreakdown: emptyBillingBreakdown(),
+          warnings: ['TENANT_DAILY_ROUTING_BUDGET_EXHAUSTED'],
+          errorCode: 'QUOTA_EXCEEDED',
+        };
+      }
+      preReservedUnits = 1;
+    }
+
     const t0 = performance.now();
     // Provider calls stay OUTSIDE database transactions
-    const response = await this.engine.calculateRoutes(
+    const rawResponse = await this.engine.calculateRoutes(
       {
         ...input,
         revenue: input.revenue ?? listingMeta?.price ?? undefined,
@@ -571,24 +830,17 @@ export class RoutingService {
       },
     );
     const latencyMs = Math.round(performance.now() - t0);
+    const response = canViewFinance ? rawResponse : this.redactResponseForViewer(rawResponse);
 
     if (!response.cacheHit && effectiveAdapter && !finance.restrictedByRole && response.status !== 'UNAVAILABLE' && response.status !== 'PROVIDER_UNCONFIGURED') {
-      const ck = buildRouteCacheKey({
-        origin: originInput,
-        pickup: input.pickupLocation,
-        delivery: input.deliveryLocation,
-        waypoints: input.waypoints,
-        vehicleProfileHash: vehicleProfile.profileVersionHash,
-        payloadKg: input.payloadKg,
-        departureBucketIso: input.departureAt ?? nowIso,
-        objectives: input.objectives,
-        avoidTolls: input.avoidTolls,
-        avoidFerry: input.avoidFerry,
-        avoidCountries: input.avoidCountries,
-        providerId: response.providerUsed ?? effectiveAdapter.providerId,
-        providerVersion: response.alternatives[0]?.providerVersion ?? effectiveAdapter.providerVersion,
+      const ck = this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso);
+      const nextMidnightUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0);
+      const effectiveTtl = computeEffectiveCacheTtlSeconds({
+        providerTtlSeconds: effectiveAdapter.getCapability().cacheTtlSeconds,
+        nowMs: now.getTime(),
+        nextTariffBoundaryMs: nextMidnightUtc,
       });
-      await this.cache.setForTenant(organizationId, ck, response, effectiveAdapter.getCapability().cacheTtlSeconds, now.getTime());
+      await this.cache.setForTenant(organizationId, ck, rawResponse, effectiveTtl, now.getTime());
     }
 
     if (response.providerUsed) {
@@ -601,6 +853,8 @@ export class RoutingService {
         response.fallbackUsed,
         response.errorCode,
         response.cacheHit,
+        response.billingBreakdown,
+        preReservedUnits,
       );
     }
 
@@ -627,6 +881,8 @@ export class RoutingService {
             tripId: input.tripId ?? null,
             payloadKg: input.payloadKg,
             objectives: input.objectives,
+            promisedDeliveryAt: input.promisedDeliveryAt ?? null,
+            driverRegime: input.driverState?.regime ?? null,
           }),
         },
       });
@@ -656,11 +912,17 @@ export class RoutingService {
           totalDistanceKm: selectedAlt ? selectedAlt.totalDistanceKm.toFixed(3) : null,
           tollAmount: selectedAlt?.tollSummary.completeTotalAmount ?? null,
           selectedAlternativeId: selectedAlt?.alternativeId ?? null,
-          responseSnapshot: json(response),
+          revisionNumber: 1,
+          recalculationIterations: selectedAlt?.recalculationReport?.iterationsRun ?? 1,
+          recalculationConverged: selectedAlt?.recalculationReport?.converged ?? true,
+          trafficCoverageStatus: selectedAlt?.trafficSummary?.coverageStatus ?? 'UNAVAILABLE',
+          weatherCoverageStatus: selectedAlt?.weatherSummary?.coverageStatus ?? 'UNAVAILABLE',
+          driverComplianceStatus: selectedAlt?.driverCompliance?.complianceStatus ?? 'UNVERIFIED_NOT_CALCULATED',
+          responseSnapshot: json(rawResponse),
         },
       });
 
-      for (const alt of response.alternatives) {
+      for (const alt of rawResponse.alternatives) {
         const altDbId = randomUUID();
         await tx.routeAlternative.create({
           data: {
@@ -723,6 +985,19 @@ export class RoutingService {
                 averageGradePct: seg.averageGradePct,
                 weatherSampleAtIso: new Date(seg.weatherSampleAtIso),
                 borderWaitMinutes: seg.borderWaitMinutes,
+                entryAtUtc: seg.entryAtUtc ? new Date(seg.entryAtUtc) : null,
+                exitAtUtc: seg.exitAtUtc ? new Date(seg.exitAtUtc) : null,
+                localTimeZone: seg.localTimeZone ?? null,
+                bearingDeg: seg.bearingDeg ?? null,
+                payloadKg: seg.payloadKg ?? null,
+                grossWeightKg: seg.grossWeightKg ?? null,
+                trafficDelayMinutes: seg.durationBreakdown?.trafficDelayMinutes ?? null,
+                waitMinutes: seg.durationBreakdown?.waitMinutes ?? null,
+                breakMinutes: seg.durationBreakdown?.breakMinutes ?? null,
+                restMinutes: seg.durationBreakdown?.restMinutes ?? null,
+                ferryMinutes: seg.durationBreakdown?.ferryMinutes ?? null,
+                weatherSnapshot: seg.weatherSample ? json(seg.weatherSample) : undefined,
+                riskFlags: seg.riskFlags ?? [],
               })),
             });
           }
@@ -790,6 +1065,8 @@ export class RoutingService {
     return {
       ...response,
       snapshotId: persisted.snapshotId,
+      parentSnapshotId: null,
+      revisionNumber: 1,
       requestId: persisted.requestId,
     };
   }
@@ -800,6 +1077,39 @@ export class RoutingService {
     const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
     const nowIso = new Date().toISOString();
     const day = nowIso.slice(0, 10);
+
+    const effectiveAdapter =
+      (input.preferredProvider ? this.engine.getAdapter(input.preferredProvider) : undefined)
+      ?? (this.config.routing.primaryProvider ? this.engine.getAdapter(this.config.routing.primaryProvider) : undefined);
+
+    if (effectiveAdapter && effectiveAdapter.getCapability().configured) {
+      const reserved = await this.reserveTenantQuotaAtomic(
+        organizationId,
+        day,
+        effectiveAdapter.providerId,
+        1,
+        this.config.routing.tenantDailyBudget,
+      );
+      if (!reserved) {
+        return {
+          status: 'UNAVAILABLE' as const,
+          comparable: false,
+          economicScope: 'UNAVAILABLE' as const,
+          currency: input.currency,
+          providerUsed: effectiveAdapter.providerId,
+          dataSourceKind: 'UNAVAILABLE' as const,
+          scenarioA: { label: 'OUTBOUND_PLUS_EMPTY_RETURN' as const, totalKm: null, emptyKm: null, loadedKm: null, drivingMinutes: null, tollAmount: null, totalCost: null, profit: null, outboundLegCost: null, emptyReturnLegCost: null, legs: [] },
+          scenarioB: { label: 'OUTBOUND_PLUS_RETURN_LOAD' as const, totalKm: null, emptyKm: null, loadedKm: null, drivingMinutes: null, tollAmount: null, totalCost: null, profit: null, outboundLegCost: null, returnApproachLegCost: null, returnLoadedLegCost: null, returnPostEmptyLegCost: null, legs: [] },
+          comparison: {
+            incrementalReturnRevenue: null, fuelDeltaCost: null, tollDeltaCost: null, driverDeltaCost: null,
+            totalKmDelta: null, avoidedEmptyKm: null, extraDrivingMinutes: null, totalTripProfitWithReturn: null,
+            returnContributionProfit: null, profitPerKm: null, profitPerVehicleDay: null, sharedVignetteSavings: null,
+            redactedByRole: !canViewFinance,
+          },
+          warnings: ['QUOTA_EXCEEDED'],
+        };
+      }
+    }
 
     const { vehicleAsset, finance } = await this.loadVehicleAndFinanceContext({
       organizationId,
@@ -844,6 +1154,9 @@ export class RoutingService {
       total,
       items: rows.map(r => ({
         id: r.id,
+        parentSnapshotId: r.parentSnapshotId,
+        revisionNumber: r.revisionNumber,
+        revisionReason: r.revisionReason,
         requestId: r.requestId,
         vehicleId: r.vehicleId,
         trailerId: r.trailerId,
@@ -873,18 +1186,16 @@ export class RoutingService {
     if (!snap) throw new NotFoundException();
 
     const parsed = routeCalculateResponseSchema.parse(snap.responseSnapshot);
+    const enriched: RouteCalculateResponse = {
+      ...parsed,
+      snapshotId: snap.id,
+      parentSnapshotId: snap.parentSnapshotId,
+      revisionNumber: snap.revisionNumber,
+    };
     if (!canViewFinance) {
-      return {
-        ...parsed,
-        snapshotId: snap.id,
-        alternatives: parsed.alternatives.map(alt => ({
-          ...alt,
-          objectivesMatched: alt.objectivesMatched.filter(o => o !== 'LOWEST_ECONOMIC_COST'),
-          economicSummary: null,
-        })),
-      };
+      return this.redactResponseForViewer(enriched);
     }
-    return { ...parsed, snapshotId: snap.id };
+    return enriched;
   }
 
   async overrideTollEvent(
@@ -895,14 +1206,53 @@ export class RoutingService {
   ) {
     const parsedSnap = idSchema.safeParse(snapshotId);
     if (!parsedSnap.success) throw new BadRequestException({ fields: ['snapshotId'] });
+    const organizationId = request.scope!.organizationId;
     const actorId = request.scope!.userId;
     const nowIso = new Date().toISOString();
     const day = nowIso.slice(0, 10);
 
-    return this.store.write(request, 'finance-cost', async (tx, organizationId) => {
+    // Load financial context cleanly outside write transaction using parent snapshot metadata
+    const preSnap = await this.db.routeSnapshot.findFirst({
+      where: { id: parsedSnap.data, organizationId },
+      select: {
+        id: true,
+        vehicleId: true,
+        trailerId: true,
+        driverId: true,
+        listingId: true,
+        tripId: true,
+        freightId: true,
+        currency: true,
+        createdAt: true,
+      },
+    });
+    if (!preSnap) throw new NotFoundException();
+
+    const { finance } = await this.loadVehicleAndFinanceContext({
+      organizationId,
+      vehicleId: preSnap.vehicleId ?? undefined,
+      trailerId: preSnap.trailerId,
+      driverId: preSnap.driverId ?? undefined,
+      listingId: preSnap.listingId ?? undefined,
+      tripId: preSnap.tripId ?? undefined,
+      freightId: preSnap.freightId ?? undefined,
+      payloadKg: 0,
+      currency: preSnap.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
+      day: preSnap.createdAt.toISOString().slice(0, 10),
+      canViewFinance: true,
+    });
+
+    return this.store.write(request, 'finance-cost', async (tx, orgId) => {
       const snap = await tx.routeSnapshot.findFirst({
-        where: { id: parsedSnap.data, organizationId },
-        include: { alternatives: { include: { tollEvents: true } } },
+        where: { id: parsedSnap.data, organizationId: orgId },
+        include: {
+          alternatives: {
+            include: {
+              legs: { include: { segments: true } },
+              tollEvents: true,
+            },
+          },
+        },
       });
       if (!snap) throw new NotFoundException();
 
@@ -938,7 +1288,7 @@ export class RoutingService {
         currency: input.currency,
         targetCurrency: snap.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
         day,
-        exchange: [],
+        exchange: finance.exchange,
         actorId,
         nowIso,
         reason: input.reason,
@@ -948,20 +1298,8 @@ export class RoutingService {
         throw new BadRequestException({ code: 'FX_MISSING', message: 'Exchange rate missing for toll override currency.' });
       }
 
-      await tx.tollChargeEvent.update({
-        where: { id: targetEventRow.id },
-        data: {
-          amount: updated.amount,
-          currency: updated.currency,
-          normalizedAmount: updated.normalizedAmount,
-          source: updated.source,
-          coverageStatus: updated.coverageStatus,
-          calculatedAt: new Date(nowIso),
-          manualOverride: json(updated.manualOverride),
-        },
-      });
-
-      // Keep original snapshot response untouched on automatic snapshot or recompute toll totals in response
+      // CRITICAL IMMUTABILITY FIX: Never mutate the original RouteSnapshot, its TollChargeEvent rows,
+      // or its RouteEconomicEstimate! Create a versioned child snapshot revision with recomputed CPIE economics.
       const resp = routeCalculateResponseSchema.parse(snap.responseSnapshot);
       const updatedAlts = resp.alternatives.map(alt => {
         if (!alt.tollSummary.events.some(e => e.chargeEventId === targetEventRow.chargeEventId)) return alt;
@@ -973,28 +1311,208 @@ export class RoutingService {
           (acc, e) => (e.normalizedAmount !== null ? acc.add(e.normalizedAmount) : acc),
           decimal(0),
         );
+        const nextTollSummary = {
+          ...alt.tollSummary,
+          coverageStatus: allPriced ? ('VERIFIED_PRICED' as const) : ('PARTIAL' as const),
+          knownTotalAmount: sumKnown.toFixed(2),
+          completeTotalAmount: allPriced ? sumKnown.toFixed(2) : null,
+          cashOutflowAdditionalAmount: nextEvents
+            .reduce((acc, e) => (e.additionalCashOutflow !== null ? acc.add(e.additionalCashOutflow) : acc), decimal(0))
+            .toFixed(2),
+          accountingAllocatedAmount: nextEvents
+            .reduce((acc, e) => (e.accountingAllocatedAmount !== null ? acc.add(e.accountingAllocatedAmount) : acc), decimal(0))
+            .toFixed(2),
+          events: nextEvents,
+        };
+        const prevRevenue = alt.economicSummary?.revenue ?? null;
+        const recalculatedEcon = evaluateAlternativeEconomics({
+          legs: alt.legs,
+          tollSummary: nextTollSummary,
+          revenue: prevRevenue,
+          revenueCurrency: snap.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
+          finance,
+          evaluatedAt: nowIso,
+          providerLabel: alt.providerId ?? 'MANUAL_OVERRIDE',
+          isFixture: alt.dataSourceKind === 'FIXTURE_SYNTHETIC',
+          environmentalFuelImpact: alt.environmentalFuelImpact ?? null,
+          trafficSummary: alt.trafficSummary ?? null,
+          driverCompliance: alt.driverCompliance ?? null,
+          waitEvents: alt.waitEvents ?? [],
+        });
         return {
           ...alt,
-          tollSummary: {
-            ...alt.tollSummary,
-            coverageStatus: allPriced ? ('VERIFIED_PRICED' as const) : ('PARTIAL' as const),
-            knownTotalAmount: sumKnown.toFixed(2),
-            completeTotalAmount: allPriced ? sumKnown.toFixed(2) : null,
-            events: nextEvents,
-          },
+          tollSummary: nextTollSummary,
+          economicSummary: recalculatedEcon,
         };
       });
-      const updatedResp: RouteCalculateResponse = { ...resp, alternatives: updatedAlts };
-      await tx.routeSnapshot.update({
-        where: { id: snap.id },
+
+      const rootParentId = snap.parentSnapshotId ?? snap.id;
+      const revAgg = await tx.routeSnapshot.aggregate({
+        where: { OR: [{ id: rootParentId }, { parentSnapshotId: rootParentId }] },
+        _max: { revisionNumber: true },
+      });
+      const nextRev = (revAgg._max.revisionNumber ?? snap.revisionNumber ?? 1) + 1;
+      const newSnapshotId = randomUUID();
+      const selectedAlt = updatedAlts.find(a => a.alternativeId === resp.selectedAlternativeId) ?? updatedAlts[0];
+      const updatedResp: RouteCalculateResponse = {
+        ...resp,
+        snapshotId: newSnapshotId,
+        parentSnapshotId: snap.id,
+        revisionNumber: nextRev,
+        evaluatedAt: nowIso,
+        alternatives: updatedAlts,
+      };
+
+      await tx.routeSnapshot.create({
         data: {
+          id: newSnapshotId,
+          parentSnapshotId: snap.id,
+          revisionNumber: nextRev,
+          revisionReason: 'MANUAL_TOLL_OVERRIDE',
+          requestId: snap.requestId,
+          organizationId: orgId,
+          vehicleId: snap.vehicleId,
+          trailerId: snap.trailerId,
+          driverId: snap.driverId,
+          listingId: snap.listingId,
+          listingVersion: snap.listingVersion,
+          freightId: snap.freightId,
+          tripId: snap.tripId,
+          providerId: snap.providerId,
+          providerVersion: snap.providerVersion,
+          dataSourceKind: snap.dataSourceKind,
+          routeStatus: snap.routeStatus,
+          vehicleProfileHash: snap.vehicleProfileHash,
+          vehicleProfile: json(snap.vehicleProfile),
+          cpieEngineVersion: snap.cpieEngineVersion,
+          currency: snap.currency,
+          totalDistanceKm: snap.totalDistanceKm,
+          tollAmount: selectedAlt?.tollSummary.completeTotalAmount ?? null,
+          selectedAlternativeId: snap.selectedAlternativeId,
+          recalculationIterations: snap.recalculationIterations,
+          recalculationConverged: snap.recalculationConverged,
+          trafficCoverageStatus: snap.trafficCoverageStatus,
+          weatherCoverageStatus: snap.weatherCoverageStatus,
+          driverComplianceStatus: snap.driverComplianceStatus,
           responseSnapshot: json(updatedResp),
-          tollAmount: updatedAlts[0]?.tollSummary.completeTotalAmount ?? null,
         },
       });
 
-      await this.audit.record(request, 'ROUTE_TOLL_OVERRIDDEN', { resourceId: targetEventRow.id }, tx);
-      return updated;
+      for (const alt of updatedAlts) {
+        const altDbId = randomUUID();
+        await tx.routeAlternative.create({
+          data: {
+            id: altDbId,
+            snapshotId: newSnapshotId,
+            alternativeKey: alt.alternativeId,
+            label: alt.label,
+            isRecommended: alt.isRecommended,
+            objectivesMatched: alt.objectivesMatched,
+            totalDistanceKm: alt.totalDistanceKm.toFixed(3),
+            emptyDistanceKm: alt.emptyDistanceKm.toFixed(3),
+            loadedDistanceKm: alt.loadedDistanceKm.toFixed(3),
+            totalDrivingMinutes: alt.totalDrivingMinutes,
+            totalCalendarMinutes: alt.totalCalendarMinutes,
+            geometryFingerprint: alt.geometryFingerprint,
+            countrySequence: alt.countrySequence,
+            routeConfidence: alt.routeConfidence,
+            tollCoverageStatus: alt.tollSummary.coverageStatus,
+            restrictionsChecked: alt.restrictions.vehicleRestrictionsChecked,
+            restrictions: json(alt.restrictions),
+          },
+        });
+
+        for (const leg of alt.legs) {
+          const legDbId = randomUUID();
+          await tx.routeLeg.create({
+            data: {
+              id: legDbId,
+              alternativeId: altDbId,
+              sequence: leg.sequence,
+              legKind: leg.legKind,
+              payloadKg: leg.payloadKg,
+              isLoaded: leg.isLoaded,
+              distanceKm: leg.distanceKm.toFixed(3),
+              drivingMinutes: leg.drivingMinutes,
+              calendarDurationMinutes: leg.calendarDurationMinutes,
+              departureAt: new Date(leg.departureAt),
+              arrivalAt: new Date(leg.arrivalAt),
+              geometryFingerprint: leg.geometryFingerprint,
+              geometry: json(leg.geometry),
+              countryBreakdown: json(leg.countryBreakdown),
+            },
+          });
+        }
+
+        if (alt.tollSummary.events.length > 0) {
+          const origAlt = snap.alternatives.find(a => a.alternativeKey === alt.alternativeId);
+          await tx.tollChargeEvent.createMany({
+            data: alt.tollSummary.events.map(ev => {
+              const origEv = origAlt?.tollEvents.find(o => o.chargeEventId === ev.chargeEventId);
+              return {
+                id: randomUUID(),
+                alternativeId: altDbId,
+                chargeEventId: ev.chargeEventId,
+                chargeKey: ev.chargeKey,
+                country: ev.country,
+                operator: ev.operator,
+                chargeType: ev.chargeType,
+                segmentId: ev.segmentId,
+                crossingAt: ev.crossingAt ? new Date(ev.crossingAt) : null,
+                vehicleClass: ev.vehicleClass,
+                amount: ev.amount,
+                currency: ev.currency,
+                normalizedAmount: ev.normalizedAmount,
+                normalizedCurrency: ev.normalizedCurrency,
+                taxBasis: ev.taxBasis,
+                tariffVersion: ev.tariffVersion,
+                source: ev.source,
+                calculatedAt: new Date(ev.calculatedAt),
+                coverageStatus: ev.coverageStatus,
+                vignetteOwnership: ev.vignetteOwnership,
+                manualOverride: json(ev.manualOverride),
+                originalAutoSnapshot: origEv?.originalAutoSnapshot
+                  ? json(origEv.originalAutoSnapshot)
+                  : json(ev),
+              };
+            }),
+          });
+        }
+
+        if (alt.economicSummary && !alt.economicSummary.redactedByRole) {
+          await tx.routeEconomicEstimate.create({
+            data: {
+              id: randomUUID(),
+              snapshotId: newSnapshotId,
+              alternativeId: altDbId,
+              comparable: alt.economicSummary.comparable,
+              economicScope: alt.economicSummary.economicScope,
+              currency: alt.economicSummary.currency,
+              revenue: alt.economicSummary.revenue,
+              fuelLitres: alt.economicSummary.fuelLitres,
+              fuelCost: alt.economicSummary.fuelCost,
+              tollCost: alt.economicSummary.tollCost,
+              knownCost: alt.economicSummary.knownCost,
+              totalCost: alt.economicSummary.totalCost,
+              profit: alt.economicSummary.profit,
+              evidence: alt.economicSummary.evidence,
+              coverage: alt.economicSummary.coverage,
+              cpieEngineVersion: snap.cpieEngineVersion,
+              lines: json(alt.economicSummary.lines),
+              countryAllocation: json(alt.economicSummary.countryAllocation),
+            },
+          });
+        }
+      }
+
+      await this.audit.record(request, 'ROUTE_TOLL_OVERRIDDEN', { resourceId: newSnapshotId }, tx);
+      return {
+        ...updated,
+        revisionSnapshotId: newSnapshotId,
+        parentSnapshotId: snap.id,
+        revisionNumber: nextRev,
+        recalculatedEconomicSummary: selectedAlt?.economicSummary ?? null,
+      };
     });
   }
 
@@ -1007,8 +1525,41 @@ export class RoutingService {
     fallbackUsed: boolean,
     errorCode: string | null,
     cacheHit = false,
+    billingBreakdown?: RoutingBillingBreakdown,
+    preReservedUnits = 0,
   ) {
     const dayUtc = new Date().toISOString().slice(0, 10);
+    const totalBilled = billingBreakdown?.totalUnits ?? (cacheHit ? 0 : 1);
+    const deltaRequestCount = cacheHit ? 0 : Math.max(0, totalBilled - preReservedUnits);
+    if (cacheHit && preReservedUnits > 0) {
+      await this.db.$executeRaw`
+        UPDATE "RoutingProviderUsage"
+        SET "requestCount" = GREATEST(0, "requestCount" - ${preReservedUnits}), "updatedAt" = NOW()
+        WHERE "organizationId" = ${organizationId}::uuid AND "dayUtc" = ${dayUtc} AND "providerId" = ${providerId}
+      `;
+    }
+
+    const existing = await this.db.routingProviderUsage.findUnique({
+      where: { organizationId_dayUtc_providerId: { organizationId, dayUtc, providerId } },
+      select: { operationBreakdown: true },
+    });
+    const mergedBreakdown: RoutingBillingBreakdown = {
+      ...emptyBillingBreakdown(),
+      ...((existing?.operationBreakdown ?? {}) as Partial<RoutingBillingBreakdown>),
+    };
+    if (!cacheHit && billingBreakdown) {
+      mergedBreakdown.geocodeUnits += billingBreakdown.geocodeUnits;
+      mergedBreakdown.reverseGeocodeUnits += billingBreakdown.reverseGeocodeUnits;
+      mergedBreakdown.routeLegUnits += billingBreakdown.routeLegUnits;
+      mergedBreakdown.tollUnits += billingBreakdown.tollUnits;
+      mergedBreakdown.matrixUnits += billingBreakdown.matrixUnits;
+      mergedBreakdown.weatherBatchUnits += billingBreakdown.weatherBatchUnits;
+      mergedBreakdown.trafficUnits += billingBreakdown.trafficUnits;
+      mergedBreakdown.retryUnits += billingBreakdown.retryUnits;
+      mergedBreakdown.fallbackUnits += billingBreakdown.fallbackUnits;
+      mergedBreakdown.totalUnits += billingBreakdown.totalUnits;
+    }
+
     await Promise.all([
       this.db.routingProviderLog.create({
         data: {
@@ -1028,14 +1579,16 @@ export class RoutingService {
           organizationId,
           dayUtc,
           providerId,
-          requestCount: cacheHit ? 0 : 1,
+          requestCount: deltaRequestCount,
           cacheHits: cacheHit ? 1 : 0,
           errors: errorCode ? 1 : 0,
+          operationBreakdown: json(mergedBreakdown),
         },
         update: {
-          requestCount: { increment: cacheHit ? 0 : 1 },
+          requestCount: { increment: deltaRequestCount },
           cacheHits: { increment: cacheHit ? 1 : 0 },
           errors: { increment: errorCode ? 1 : 0 },
+          operationBreakdown: json(mergedBreakdown),
         },
       }),
     ]);
