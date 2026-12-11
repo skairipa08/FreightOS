@@ -10,5 +10,5 @@
 - [x] **Faz 2:** `packages/contracts` + `packages/routing` zaman farkındalıklı segment timeline, trafik, hava/rüzgâr, çevresel yakıt, EU 561/AETR sürücü süreleri, sınır/terminal beklemeleri, zaman bağımlı toll ve sınırlı yeniden hesaplama döngüsü.
 - [x] **Faz 3:** Prisma migration (`202612130001_time_aware_environmental_routing`) + `apps/api` entegrasyonu (atomik PG kota rezervasyonu, değişmez toll override revizyonu + CPIE yeniden hesabı, `VIEWER` tam gizlilik sertleştirmesi).
 - [x] **Faz 4:** `apps/web` harita katmanları, zaman/sürücü/çevre arayüzü, dönüş yükü net etiketleri.
-- [ ] **Faz 5:** Hedefli birim/entegrasyon/E2E testleri ve tek seferlik final regresyon paketi.
-- [ ] **Faz 6:** `docs/SPRINT_09_5_REPORT.md` ve kalıcı dokümanların güncellenmesi.
+- [x] **Faz 5:** Hedefli birim/entegrasyon/E2E testleri ve tek seferlik final regresyon paketi (`c6cf09a` — 62 unit, 13 migration, 8 integration, 18 web E2E, 6 backend E2E).
+- [x] **Faz 6:** `docs/SPRINT_09_5_REPORT.md` ve kalıcı dokümanların güncellenmesi.

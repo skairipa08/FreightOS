@@ -24,7 +24,7 @@
 
 - Kuş uçuşu, Haversine veya düz çizgi mesafeleri FreightOS'un operasyonel eşleştirme, dönüş yükü, boş kilometre, ekonomik sıralama, CPIE veya kullanıcıya sunulan rota mesafesi hesaplamalarında kesinlikle kullanılmayacaktır.
 - Gerçek karayolu verisi mevcut değilse sonuç bilinmiyor (`UNAVAILABLE`) olarak işaretlenir; sahte mesafe veya sıfır kilometre varsayımı üretilmez.
-- Sprint 09 kamyon rotası ve otomatik toll altyapısı (`@freightos/routing`, `RoutingModule`, 12 tablolu Prisma şeması ve `MatchingModule` çok aşamalı bütçeli entegrasyon) fixture-tested olarak tamamlandı; canlı ticari sağlayıcı anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, `CUSTOM_ROUTING_BASE_URL`) olmadan sistem ticari üretim navigasyonu olarak sunulmaz (`BLOCKED_EXTERNAL_PROVIDER`).
+- Sprint 09 kamyon rotası ve otomatik toll altyapısı (`@freightos/routing`, `RoutingModule`, 12 tablolu Prisma şeması ve `MatchingModule` çok aşamalı bütçeli entegrasyon) ve Sprint 09.5 zaman/trafik/hava/rüzgâr/EU 561/AETR/sınırlı yeniden hesaplama katmanları fixture-tested olarak tamamlandı; canlı ticari sağlayıcı anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, `CUSTOM_ROUTING_BASE_URL`, Open-Meteo ticari onayı) olmadan sistem ticari üretim navigasyonu veya canlı çevre tahmini olarak sunulmaz (`BLOCKED_EXTERNAL_PROVIDER`).
 - Kullanıcı manuel olarak kilometre girmek zorunda kalmamalıdır; PTV Logistics ve HERE gibi ticari kamyon rota sağlayıcılarına uygun sağlayıcıdan bağımsız mimari hazırlanacaktır (yetkisiz ücretli servis satın alma/abonelik başlatma yasaktır).
 
 ## Performans ve benchmark politikası (kalıcı)

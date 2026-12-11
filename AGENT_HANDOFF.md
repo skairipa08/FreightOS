@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Antigravity (Gemini 4 Neon · High) |
-| Model | Antigravity / Gemini 4 Neon (`High`) |
-| Aktif sprint | 09.5 · Time-Aware Routing, Environmental Intelligence & Dynamic Cost Estimation |
+| Aktif ajan | — (`AVAILABLE`) |
+| Model | Son çalışma: Antigravity / Gemini 4 Neon (`High`) |
+| Aktif sprint | 09.5 · Time-Aware Routing, Environmental Intelligence & Dynamic Cost Estimation (Tamamlandı) |
 | Aktif Git dalı | `sprint/09.5-time-env-dynamic-routing` |
 | Başlangıç commit'i | `c3de35c` (`sprint/09-truck-routing-toll-engine`) |
-| Son checkpoint commit'i | `c3de35c` (Sprint 09 final; Sprint 09.5 Faz 0 başlıyor) |
+| Son checkpoint commit'i | `c6cf09a` + dokümantasyon kapanış commit'i (`git rev-parse HEAD`) |
 | Görev başlangıç zamanı | 2026-12-11T20:10:00+03:00 |
-| Son güncelleme zamanı | 2026-12-11T20:10:00+03:00 |
-| Görev durumu | `IN_PROGRESS` |
-| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/truck_aware_routing_engine` (`D:/FreightOS` çalışma alanına dokunulmaz; yalnızca `kaynaklar/FreightOS_CPIE_Veritabani_ve_Algoritma_Raporu_v0_2 (2).pdf` okundu) |
-| Sonraki görev | Faz 1 (Sprint 09 hedefli doğruluk denetimi 1.1–1.10 düzeltmeleri) -> Faz 2 (Zaman çizelgesi, trafik, hava/rüzgâr, çevresel yakıt, EU 561/AETR, bekleme, zaman bağımlı toll, sınırlı yeniden hesaplama döngüsü) -> Faz 3 (Prisma migration + API) -> Faz 4 (UI) -> Faz 5 (Test & final kabul) -> Faz 6 (`SPRINT_09_5_REPORT.md` & devir). |
+| Son güncelleme zamanı | 2026-12-13T16:30:00+03:00 |
+| Görev durumu | `AVAILABLE` |
+| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/truck_aware_routing_engine` (`D:/FreightOS` çalışma alanına dokunulmaz) |
+| Sonraki görev | Harici canlı kimlikler (`HERE_API_KEY` / `PTV_API_KEY` / `WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED`) sağlandığında canlı doğrulama yapmak veya **kullanıcı talimat verdiğinde** Sprint 10'a (Dijital Belgeler & Güven) başlamak. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -508,3 +508,25 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 2. Kalıcı `DEFERRED_LOCAL_BENCHMARK` kuralına uy: kullanıcı açıkça istemedikçe 10k/50k/stres benchmark'ları koşma; kullanım limitini özellik doğruluğu ve güvenliğe ayır.
 3. Harici `HERE_API_KEY` / `PTV_API_KEY` verildiğinde ilk olarak `docs/SPRINT_09_REPORT.md` Bölüm 17'deki canlı koridor duman testlerini koşturarak `BLOCKED_EXTERNAL_PROVIDER` durumunu kapat.
 4. `sprint/09-truck-routing-toll-engine` dalı yerel commit'lerle temiz ve `AVAILABLE` durumdadır; kullanıcı onayı olmadan `main`'e merge yapma ve `.env` dosyasını commit'leme.
+
+---
+
+### Görev kaydı · 2026-12-13 (Sprint 09.5 · Time-Aware Routing, Environmental Intelligence & Dynamic Cost Estimation · Kapanış)
+
+- **Ajan / Model:** Antigravity / Gemini 4 Neon (`High`) — tek ajan yürütme; Carbon/harici model ve gereksiz paralel ajan kullanılmadı.
+- **Dal ve commit zinciri:** `sprint/09.5-time-env-dynamic-routing` (`c3de35c` üzerinden) -> `df1f7d1` (Faz 0–2) -> `728bd2e` (Faz 3) -> `3f9ce73` (Faz 4) -> `c6cf09a` (Faz 5 tam doğrulama) -> dokümantasyon kapanış commit'i.
+- **Tamamlanan kapsam:**
+  - Sprint 09 hedefli denetim düzeltmeleri (1.1–1.10): RO TollRo (`>= 2026-10-01`) / NL Trucktoll (`>= 2026-07-01`) rejim tarihleri, `PROVIDER_DOCUMENTED` vs `LIVE_VERIFIED` ayrımı, operasyon bazlı faturalandırma muhasebesi, 15 dk UTC + gece yarısı tarife sınırı cache TTL'si, `PROCESS_LOCAL_SINGLEFLIGHT` etiketi + PostgreSQL `pg_advisory_xact_lock` atomik kota rezervasyonu, `VIEWER` operasyonel sıralamalı tam redaksiyon, üretimde `FIXTURE` fail-closed kilidi, değişmez child `RouteSnapshot` toll override revizyonu, net benchmark paydaları ve dönüş yükü ikili kâr etiketleri.
+  - `@freightos/contracts` + `@freightos/routing`: IANA DST/gece yarısı güvenli segment zaman çizelgesi (`timeline.ts`), adaptif ~40 km/45 dk örnekleme, `TrafficProvider` (`traffic.ts`), lisans geçitli `OpenMeteoWeatherAdapter` & 384 saat ufuk/rüzgâr vektörlü `WeatherProvider` (`weather.ts`), düşük güven etiketli çevresel yakıt farkı (`environment-fuel.ts`), deterministik EU 561/2006 MP2020 & AETR motoru (`driver-hours.ts`), 8 beklemeli model (`wait-events.ts`), ETA bağımlı toll (`evaluateTimeDependentTolls`) ve varsayılan `maxIterations: 3` yakınsama döngüsü + `statusMatrix` (`engine.ts`).
+  - Veritabanı & UI: `202612130001_time_aware_environmental_routing` migration, 6 toggle'lı harita katmanı, zaman/sürücü/bekleme denetimleri, 5 rozetli kapsam matrisi, Base/Optimistic/Pessimistic duyarlılık kartları ve TR/EN/DE tam yerelleştirme.
+- **Doğrulanan final komutları (`c6cf09a` üzerinde):**
+  - `pnpm build`: geçti (6/6 paket)
+  - `pnpm typecheck`: geçti (10/10 görev)
+  - `pnpm lint`: geçti (0 hata)
+  - `pnpm test`: **62/62 unit testi geçti** (`routing.time-env.unit.test.ts` dâhil)
+  - `pnpm test:migration`: **13 migration geçti** (Docker PG `5434`)
+  - `pnpm test:integration`: **8/8 integration suite geçti**
+  - `pnpm test:e2e`: **18/18 web E2E geçti** (Axe 0 ihlal, 390px taşma <=1px, 7 ekran görüntüsü `docs/screenshots/sprint-09.5/`)
+  - `pnpm test:e2e:backend`: **6/6 backend E2E geçti** (`37.8s`, sonrasında `web` temiz rebuild edildi)
+- **Dış engeller & ertelemeler:** Canlı HERE/PTV/Custom/Open-Meteo doğrulamaları `BLOCKED_EXTERNAL_PROVIDER` statüsünde kaldı; `10k/50k` ve uzun stres testleri kalıcı politika gereği `DEFERRED_LOCAL_BENCHMARK` olarak koşulmadı.
+- **Sonraki ajan için not:** `sprint/09.5-time-env-dynamic-routing` dalı temiz ve `AVAILABLE` durumdadır. Kullanıcı açıkça istemedikçe Sprint 10'a geçme, `main`'e merge etme veya büyük ölçekli benchmark koşma.

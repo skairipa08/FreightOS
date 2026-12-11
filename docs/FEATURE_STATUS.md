@@ -20,7 +20,7 @@
 | Kimlik, organizasyon ve üyelik | Backend bağlı, test edildi | Kurgusal hesaplarla oturum açma/kapatma, dört rol ve şirket sınırı |
 | Filo, sürücüler, sefer ve planlama | Backend bağlı, Sprint 05 | Özel çalışma alanında PostgreSQL kayıtları ve manuel durum geçişleri |
 | Finans, CPIE, bildirim ve mesajlaşma | Demo ve backend bağlı özel görünüm | Demo, kurgusal kaynaklarla aynı CPIE çekirdeğini kullanır. Özel iletişim pilot şirket kapsamındadır |
-| Rota motoru, GPS ve belgeler | Sprint 09 uygulandı (Fixture testli; canlı trafik/GPS Sprint 09.5, belgeler Sprint 10) | `@freightos/routing`, `RoutingModule` ve `/app/routes` harita/toll/alternatif arayüzü tamamlandı (`FIXTURE` testli; canlı HERE/PTV anahtarı olmadığından ticari doğrulama `BLOCKED_EXTERNAL_PROVIDER`). |
+| Rota motoru, GPS ve belgeler | Sprint 09 + 09.5 uygulandı (Fixture testli; canlı GPS Sprint 09.6/sonrası, belgeler Sprint 10) | `@freightos/routing`, `RoutingModule` ve `/app/routes` üzerinde kamyon rotası, zaman bağımlı toll (RO TollRo / NL Trucktoll dahil), trafik/hava/rüzgâr ETA örneklemesi, EU 561/AETR sürücü süreleri ve sınırlı yeniden hesaplama tamamlandı (`FIXTURE` testli; canlı HERE/PTV/Open-Meteo kimlikleri/lisans onayı olmadığından `BLOCKED_EXTERNAL_PROVIDER`). |
 | Kayıt, doğrulama ve parola kurtarma | Backend bağlı, yerel test edildi | Depo dışındaki geliştirme posta kutusu. Üretim posta sağlayıcısı planlanıyor |
 | Şirket kurulumu, ekip daveti ve roller | Backend bağlı, test edildi | Çoklu şirket, ayarlar ve doğrulanmış davet. Ticari doğrulama, departman, şube ve Owner devri planlanıyor |
 | Profil, parola değiştirme ve aktif oturumlar | Backend bağlı, test edildi | Hesap güvenliği ekranı ve diğer oturumları iptal etme |
@@ -90,3 +90,14 @@ Ayrıntılar için [Sprint 08 raporuna](SPRINT_08_REPORT.md) ve [Sprint 08.5 do�
 | Canlı sağlayıcı & benchmark kapsamı | Harici anahtar olmadığından canlı koridor duman testleri `BLOCKED_EXTERNAL_PROVIDER` durumundadır. Kontrollü `100`/`1.000` rota benchmark'ları geçti; `10k`/`50k` ilan, uzun süreli stres ve yüksek eşzamanlılık benchmark'ları kalıcı karar gereği `DEFERRED_LOCAL_BENCHMARK` olarak `scripts/benchmark-routing.cjs --scale=50k` arkasına alındı. |
 
 Ayrıntılar için [Sprint 09 teslim raporuna](SPRINT_09_REPORT.md) ve [ADR-009](adr/ADR-009-truck-routing-toll-engine.md) kaydına bakın.
+
+## Sprint 09.5 · Zaman Farkındalıklı Rota, Çevresel Zekâ ve Dinamik Maliyet Tahmini
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Sprint 09 denetim sertleştirmesi (1.1–1.10) | RO TollRo (`>= 2026-10-01`) / NL Trucktoll (`>= 2026-07-01`) rejim tarihleri, `PROVIDER_DOCUMENTED` vs `LIVE_VERIFIED` ayrımı, operasyon bazlı kota muhasebesi, 15 dk UTC + tarife sınırı cache TTL'si, `pg_advisory_xact_lock` atomik kota rezervasyonu, `PROCESS_LOCAL_SINGLEFLIGHT` etiketi, `VIEWER` tam finansal redaksiyon, üretimde `FIXTURE` fail-closed kilidi, değişmez child `RouteSnapshot` toll override revizyonu ve dönüş yükü ikili kâr etiketleri uygulandı. |
+| Segment zaman çizelgesi, trafik, hava/rüzgâr & çevresel yakıt | DST/gece yarısı güvenli IANA zaman çizelgesi, çift sayım korumalı `TrafficProvider`, adaptif (~40 km/45 dk) ETA-eşli `WeatherProvider` (384 saat ufku + `quoteAsOfUtc` geçmiş veri koruması + gerçek karşı/yan rüzgâr vektörü) ve bacak yükü izolasyonlu düşük güven etiketli çevresel yakıt farkı eklendi. |
+| EU 561/AETR, beklemeler, zaman bağımlı toll & döngü | Deterministik sürücü mola/dinlenme kural motoru (`historyKnown: false` durumunda `COMPLIANT_VERIFIED` engelli), 8 beklemeli model (uydurma sabit sınır süresi yok), ETA bağımlı gece/rejim toll hesabı ve `maxIterations = 3` sınırlı yeniden hesaplama döngüsü + `BASE`/`OPTIMISTIC`/`PESSIMISTIC` duyarlılık senaryoları doğrulandı (`62` unit, `13` migration, `8` integration, `18` web E2E, `6` backend E2E). |
+| Kapsam dışı & dış bağımlılıklar | Canlı sağlayıcı doğrulaması `BLOCKED_EXTERNAL_PROVIDER`, `10k/50k` benchmark `DEFERRED_LOCAL_BENCHMARK` statüsündedir; canlı GPS, fiziksel takograf, off-route yeniden rotalama ve PostGIS geofence kapsam dışı tutuldu. |
+
+Ayrıntılar için [Sprint 09.5 teslim raporuna](SPRINT_09_5_REPORT.md) bakın.

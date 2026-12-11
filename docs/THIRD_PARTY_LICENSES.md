@@ -96,3 +96,9 @@ Ayrıntılı envanter ve uyumluluk notları [SKILL_INVENTORY.md](SKILL_INVENTORY
 - Monorepo içine yeni dahili paket **`packages/routing` (`@freightos/routing`)** eklendi (lisans gereksinimi mevcut `@freightos/contracts`, `@freightos/cpie` ve `decimal.js` MIT bağımlılıklarını yeniden kullanır; **yeni harici npm paketi veya ticari harita SDK'sı kurulmadı**).
 - `HERE` (Routing API v8) ve `PTV Logistics` (Developer Routing API v1) için yalnızca dokümante HTTP sözleşmelerine dayalı saf TypeScript/fetch adaptörleri eklendi; hiçbir ücretli abonelik, lisans sözleşmesi veya canlı harita tile önbelleği depolanmamıştır ve etkinleştirilmemiştir.
 - Web arayüzündeki rota haritası (`apps/web/src/features/private-workspace/route-map.tsx`) yerelde üretilen SVG/WGS84 koordinat projeksiyonunu kullanır; harici harita karosu (`MapLibre` / ticari tile sunucusu) eklenmemiştir.
+
+## Sprint 09.5 · Çevresel Zekâ ve Zaman Farkındalıklı Rota (2026-12-13)
+
+- Uygulamaya veya monorepo'ya **yeni npm bağımlılığı, Redis, mesaj kuyruğu veya harici SDK eklenmedi**.
+- Hava verisi için `OpenMeteoWeatherAdapter` sözleşme/HTTP iskeleti eklendi ancak `WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED=true` açık ticari lisans onayı ve `WEATHER_OPEN_METEO_BASE_URL` tanımlanmadan canlı istek başlatılmaz (yetkisiz canlı API kullanımı veya ücretsiz lisans dışı ticari veri önbelleklemesi engellenmiştir).
+- Saat dilimi ve DST dönüşümleri Node.js standart `Intl.DateTimeFormat` API'si üzerinden ek kütüphanesiz uygulanır.
