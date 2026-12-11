@@ -410,7 +410,7 @@ export function EpodPanel({
                   </p>
                   {epod.reservations && <p><strong>{d('reservations')}:</strong> {epod.reservations}</p>}
                   {epod.geoConsentGiven && epod.geoLat !== null && epod.geoLng !== null && (
-                    <p className="finance-meta">GPS (consented): {epod.geoLat}, {epod.geoLng}</p>
+                    <p className="finance-meta">{tr('GPS (rızalı):', 'GPS (consented):', 'GPS (mit Einwilligung):')} {epod.geoLat}, {epod.geoLng}</p>
                   )}
                   <p className="finance-meta">
                     {tr('Fotoğraf:', 'Photos:', 'Fotos:')} {epod.photos?.length ?? 0} ·{' '}

@@ -137,7 +137,7 @@ export function TrackingClient({ token }: { token?: string }) {
                 <ShieldCheck size={15} aria-hidden="true" /> {d('trackingRedactionNotice')}
               </p>
               <p className="finance-meta">
-                {tr('Gizlenen alanlar:', 'Redacted fields:', 'Geschwärzte Felder:')} {data.redactedFieldsNotice.join(', ')}
+                {tr('Gizlenen alanlar:', 'Redacted fields:', 'Geschwärzte Felder:')} {data.redactedFieldsNotice.map(labelOrKey).join(', ')}
               </p>
             </div>
           </section>

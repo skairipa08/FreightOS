@@ -439,6 +439,7 @@ export function CmrWorkspace({
 
           {activeCmr && (
             <CmrDetailCard
+              key={activeCmr.id}
               cmr={activeCmr}
               organizationId={organization.id}
               canDispatch={canDispatch}

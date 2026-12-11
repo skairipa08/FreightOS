@@ -1,5 +1,6 @@
 'use client';
 
+import { ZodError } from 'zod';
 import { localizedError, useAccountLocale } from '@/features/accounts/i18n';
 import { ApiError } from './api-client';
 
@@ -63,7 +64,8 @@ const copy = {
 
   // Malware scan & quarantine
   QUARANTINED: ['Karantinada', 'Quarantined', 'Unter Quarantäne'],
-  SCAN_UNAVAILABLE: ['Tarayıcı Yok — Karantina Aktif', 'Scanner Unavailable — Quarantined', 'Kein Scanner — Quarantäne aktiv'],
+  SCAN_UNAVAILABLE: ['Tarayıcı Kullanılamıyor', 'Scanner Unavailable', 'Scanner nicht verfügbar'],
+  QUARANTINE_RELEASED_UNSCANNED: ['Karantina Kaldırıldı (Taranmadı)', 'Quarantine Released (Unscanned)', 'Quarantäne aufgehoben (ungeprüft)'],
   CLEAN: ['Temiz', 'Clean', 'Sauber'],
   INFECTED: ['Virüslü / Engellendi', 'Infected / Blocked', 'Infiziert / Gesperrt'],
 
@@ -420,6 +422,55 @@ const copy = {
     'Refused delivery must not have positive delivered quantity.',
     'Bei Annahmeverweigerung muss die zugestellte Menge null sein.',
   ],
+
+  // Trip statuses
+  PLANNED: ['Planlandı', 'Planned', 'Geplant'],
+  LOADING: ['Yükleniyor', 'Loading', 'Wird beladen'],
+  IN_TRANSIT: ['Taşımada', 'In Transit', 'Unterwegs'],
+  DELIVERED: ['Teslim Edildi', 'Delivered', 'Zugestellt'],
+  COMPLETED: ['Tamamlandı', 'Completed', 'Abgeschlossen'],
+
+  // Extraction & Wait Dispute Statuses / Events / Categories
+  PENDING: ['Bekliyor', 'Pending', 'Ausstehend'],
+  EVIDENCE_COLLECTED: ['Kanıt Toplandı', 'Evidence Collected', 'Beweise gesammelt'],
+  SUBMITTED: ['Gönderildi', 'Submitted', 'Eingereicht'],
+  UNDER_REVIEW: ['İnceleniyor', 'Under Review', 'In Prüfung'],
+  OBJECTED: ['İtiraz Edildi', 'Objected', 'Einspruch erhoben'],
+  RESOLVED_AGREED: ['Uzlaşıldı', 'Resolved (Agreed)', 'Einvernehmlich gelöst'],
+  CLOSED_UNRESOLVED: ['Uzlaşmasız Kapatıldı', 'Closed Unresolved', 'Ungelöst geschlossen'],
+
+  ARRIVED: ['Varış', 'Arrived', 'Angekommen'],
+  LOADING_START: ['Yükleme Başladı', 'Loading Start', 'Beladebeginn'],
+  LOADING_END: ['Yükleme Bitti', 'Loading End', 'Beladeende'],
+  UNLOADING_START: ['Boşaltma Başladı', 'Unloading Start', 'Entladebeginn'],
+  UNLOADING_END: ['Boşaltma Bitti', 'Unloading End', 'Entladeende'],
+  DELAY_LOGGED: ['Gecikme Kaydedildi', 'Delay Logged', 'Verzögerung erfasst'],
+  PARTY_APPROVED: ['Taraf Onayladı', 'Party Approved', 'Partei genehmigt'],
+  OBJECTION_RAISED: ['İtiraz Bildirildi', 'Objection Raised', 'Einspruch erhoben'],
+  EVIDENCE_ATTACHED: ['Kanıt Eklendi', 'Evidence Attached', 'Beweis angehängt'],
+  STATUS_CHANGED: ['Durum Değişti', 'Status Changed', 'Status geändert'],
+
+  BORDER_CROSSING: ['Sınır Geçişi', 'Border Crossing', 'Grenzübergang'],
+  CUSTOMS: ['Gümrük', 'Customs', 'Zoll'],
+  UNLOADING: ['Boşaltma', 'Unloading', 'Entladung'],
+  PORT: ['Liman', 'Port', 'Hafen'],
+  FERRY: ['Feribot', 'Ferry', 'Fähre'],
+  TERMINAL: ['Terminal', 'Terminal', 'Terminal'],
+  OPERATIONAL_WAIT: ['Operasyonel Bekleme', 'Operational Wait', 'Betriebliche Wartezeit'],
+
+  FUEL: ['Yakıt', 'Fuel', 'Kraftstoff'],
+  TOLL: ['Geçiş Ücreti', 'Toll', 'Maut'],
+  BORDER: ['Sınır Masrafı', 'Border Fee', 'Grenzgebühr'],
+  MAINTENANCE: ['Bakım', 'Maintenance', 'Wartung'],
+  INSURANCE: ['Sigorta', 'Insurance', 'Versicherung'],
+  OFFICE: ['Ofis / Genel', 'Office / Overhead', 'Büro / Gemeinkosten'],
+  EXTRA_REVENUE: ['Ek Gelir', 'Extra Revenue', 'Zusatzerlös'],
+
+  DRIVER_IDENTITY: ['Sürücü Kimliği', 'Driver Identity', 'Fahreridentität'],
+  ADR_PERSONAL_DOCUMENTS: ['ADR Kişisel Belgeleri', 'ADR Personal Documents', 'Persönliche ADR-Dokumente'],
+  FREIGHT_PRICE: ['Navlun Tutarı', 'Freight Price', 'Frachtpreis'],
+  INVOICES: ['Faturalar', 'Invoices', 'Rechnungen'],
+  CARRIER_COSTS: ['Taşıyıcı Maliyetleri', 'Carrier Costs', 'Frachtführerkosten'],
 } as const;
 
 export type DocsCopyKey = keyof typeof copy;
@@ -441,6 +492,11 @@ export function useDocumentsCopy() {
     tr,
     labelOrKey,
     errorText: (error: unknown) => {
+      if (error instanceof ZodError) {
+        const first = error.issues[0];
+        const path = first?.path.length ? ` (${first.path.join('.')})` : '';
+        return `${t.bad}${path}`;
+      }
       if (error instanceof ApiError) {
         if (error.code && Object.hasOwn(copy, error.code)) {
           return copy[error.code as DocsCopyKey][idx];

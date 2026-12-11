@@ -332,7 +332,7 @@ export class DocumentsService {
           activeShare = share;
           break;
         }
-        if (share.bookingId) {
+        if (share.targetOrgId === null && share.bookingId) {
           const booking = await tx.transportBooking.findFirst({
             where: {
               id: share.bookingId,

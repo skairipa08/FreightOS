@@ -80,8 +80,8 @@ async function cleanInstall() {
       db.documentExtractionJob.count(), db.documentExtractionField.count(),
       db.documentInvoice.count(), db.invoiceTripAllocation.count(),
       db.waitDisputeCase.count(), db.waitDisputeEvent.count(),
-      db.customerTrackingLink.count(), db.documentRetentionPolicy.count(),
-    ]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      db.customerTrackingLink.count(), db.documentRetentionPolicy.count(), db.documentIdempotencyKey.count(),
+    ]), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert.equal(await db.documentRequirementRule.count({ where: { organizationId: null } }), 10);
     const docIndexes = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname IN ('EpodRecord_active_stop_key', 'DocumentInvoice_active_issuer_num_key', 'DocumentInvoice_active_content_hash_key', 'FinanceEntry_organizationId_id_key')`;

@@ -111,11 +111,25 @@ describe('Sprint 10 · Documents Unit Tests', () => {
 
     const exePretendingPdf = new Uint8Array([0x4d, 0x5a, 0x90, 0x00]); // MZ header
     assert.equal(validateFileMagicBytes(exePretendingPdf, 'application/pdf').valid, false);
+    const elfPretendingPdf = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01]); // ELF header
+    assert.equal(validateFileMagicBytes(elfPretendingPdf, 'application/pdf').valid, false);
+    const htmlPretendingPdf = new TextEncoder().encode('<!DOCTYPE html><html></html>');
+    assert.equal(validateFileMagicBytes(htmlPretendingPdf, 'application/pdf').valid, false);
     assert.equal(validateFileMagicBytes(new Uint8Array(0), 'application/pdf').reason, 'EMPTY_FILE_CONTENT');
+
+    const exact10Mb = new Uint8Array(10 * 1024 * 1024);
+    exact10Mb.fill(0x20);
+    exact10Mb.set([0x25, 0x50, 0x44, 0x46, 0x2d]);
+    assert.equal(validateFileMagicBytes(exact10Mb, 'application/pdf').valid, true);
 
     const oversized = new Uint8Array(10 * 1024 * 1024 + 1);
     oversized.set([0x25, 0x50, 0x44, 0x46, 0x2d]);
     assert.equal(validateFileMagicBytes(oversized, 'application/pdf').reason, 'FILE_EXCEEDS_10MB_LIMIT');
+
+    // Null byte beyond 64KB in text/plain must still be rejected as binary
+    const lateNullText = new Uint8Array(70_000).fill(0x41);
+    lateNullText[68_000] = 0x00;
+    assert.equal(validateFileMagicBytes(lateNullText, 'text/plain').valid, false);
   });
 
   it('blocks path traversal, rejects public storage roots, enforces quarantine and unconfigured S3 status', async () => {
@@ -123,6 +137,8 @@ describe('Sprint 10 · Documents Unit Tests', () => {
     try {
       assert.throws(() => assertPrivateStorageRoot('/repo/apps/web/public/uploads'));
       assert.throws(() => resolveContainedStoragePath(tmpRoot, '../etc/passwd'));
+      assert.throws(() => resolveContainedStoragePath(tmpRoot, '..\\evil.pdf'));
+      assert.throws(() => resolveContainedStoragePath(tmpRoot, 'org/evil\0.pdf'));
       assert.throws(() => resolveContainedStoragePath(tmpRoot, 'org/../../secret.pdf'));
       assert.throws(() => resolveContainedStoragePath(tmpRoot, '/absolute/path.pdf'));
 
@@ -524,6 +540,7 @@ describe('Sprint 10 · Documents Unit Tests', () => {
       options: { nowIso: '2026-12-14T10:00:00.000Z', organizationId: orgId },
     });
     assert.equal(elig.status, 'INELIGIBLE');
+    assert.ok(elig.reasons.some(r => r.code === 'ADR_CERTIFICATE_EXPIRED'));
   });
 
   it('validates invoice totals, multi-trip allocation bounds, bounded externalRef, and wait-dispute overlap/billing', () => {
@@ -547,6 +564,15 @@ describe('Sprint 10 · Documents Unit Tests', () => {
     assert.ok(allocCheck.errors.includes('ALLOCATIONS_EXCEED_INVOICE_GROSS'));
 
     const ref = buildBoundedInvoiceExternalRef({
+      invoiceId: randomUUID(),
+      issuerNormalized: 'SHELLDEUTSCHLAND',
+      invoiceNumberNormalized: 'INV20260001',
+      currency: 'EUR',
+      tripId: t1,
+      category: 'FUEL',
+    });
+    const ref2 = buildBoundedInvoiceExternalRef({
+      invoiceId: randomUUID(),
       issuerNormalized: 'SHELLDEUTSCHLAND',
       invoiceNumberNormalized: 'INV20260001',
       currency: 'EUR',
@@ -555,6 +581,7 @@ describe('Sprint 10 · Documents Unit Tests', () => {
     });
     assert.ok(ref.length <= 120);
     assert.ok(ref.startsWith('INV:'));
+    assert.notEqual(ref, ref2);
 
     assert.equal(
       computeInvoicePaymentStatus({ grossAmount: '119.00', paidAmount: '50.00', dueDate: '2026-12-31', todayUtc: '2026-12-15' }),

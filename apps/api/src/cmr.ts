@@ -535,70 +535,157 @@ export class CmrService {
   }
 
   async amendCmr(request: ApiRequest, cmrId: string, input: AmendCmrInput) {
-    return this.store.write(request, 'dispatch', async (tx, organizationId) => {
-      const existingIdem = await tx.cmrRevision.findUnique({
-        where: { organizationId_requestKey: { organizationId, requestKey: input.requestKey } },
-      });
-      if (existingIdem) {
-        if (existingIdem.cmrId !== cmrId) {
-          operationConflict('CMR_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir CMR belgesinde kullanıldı.');
+    const orgId = request.scope!.organizationId;
+    try {
+      return await this.store.write(request, 'dispatch', async (tx, organizationId) => {
+        const existingIdem = await tx.cmrRevision.findUnique({
+          where: { organizationId_requestKey: { organizationId, requestKey: input.requestKey } },
+        });
+        if (existingIdem) {
+          if (existingIdem.cmrId !== cmrId) {
+            operationConflict('CMR_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir CMR belgesinde kullanıldı.');
+          }
+          const existingCmr = await tx.cmrDocument.findUniqueOrThrow({
+            where: { id: cmrId },
+            include: {
+              revisions: {
+                orderBy: { revisionNumber: 'asc' },
+                include: { signatures: { orderBy: { signedAtUtc: 'asc' } } },
+              },
+            },
+          });
+          return serializeCmr(existingCmr, request.scope!.role === 'VIEWER');
         }
-        const existingCmr = await tx.cmrDocument.findUniqueOrThrow({
-          where: { id: cmrId },
-          include: {
-            revisions: {
-              orderBy: { revisionNumber: 'asc' },
-              include: { signatures: { orderBy: { signedAtUtc: 'asc' } } },
+
+        const existingDraftIdem = await tx.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId,
+              scope: 'CMR_DRAFT_PATCH',
+              requestKey: input.requestKey,
             },
           },
         });
-        return serializeCmr(existingCmr, request.scope!.role === 'VIEWER');
-      }
+        if (existingDraftIdem) {
+          if (existingDraftIdem.resourceId !== cmrId) {
+            operationConflict('CMR_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir CMR belgesinde kullanıldı.');
+          }
+          const existingCmr = await tx.cmrDocument.findUniqueOrThrow({
+            where: { id: cmrId },
+            include: {
+              revisions: {
+                orderBy: { revisionNumber: 'asc' },
+                include: { signatures: { orderBy: { signedAtUtc: 'asc' } } },
+              },
+            },
+          });
+          return serializeCmr(existingCmr, request.scope!.role === 'VIEWER');
+        }
 
-      const current = await tx.cmrDocument.findUnique({
-        where: { organizationId_id: { organizationId, id: cmrId } },
-        include: {
-          revisions: {
-            orderBy: { revisionNumber: 'asc' },
-            include: { signatures: true },
-          },
-        },
-      });
-      if (!current) throw new NotFoundException();
-      if (current.version !== input.version) {
-        operationConflict('CMR_VERSION_CONFLICT', 'CMR başka bir işlemde güncellendi.');
-      }
-      if (current.status === 'CANCELLED') {
-        operationConflict('CMR_CANCELLED', 'İptal edilmiş CMR değiştirilemez.');
-      }
-
-      const art5Agreed = input.art5ProcedureAgreed ?? current.art5ProcedureAgreed;
-
-      // In DRAFT, allow updating rev 1 in place; once ISSUED/PARTIALLY_SIGNED/SIGNED/AMENDED, MUST create new revision without carrying signatures!
-      if (current.status === 'DRAFT') {
-        const particulars = cloneCmrParticularsSnapshot(input.particulars);
-        const contentHash = computeCmrRevisionContentHash(particulars);
-        const rev1 = current.revisions[0];
-        await tx.cmrRevision.update({
-          where: { id: rev1.id },
-          data: {
-            particulars: particulars as unknown as Prisma.InputJsonValue,
-            contentHash,
-            amendmentReason: input.amendmentReason,
+        const current = await tx.cmrDocument.findUnique({
+          where: { organizationId_id: { organizationId, id: cmrId } },
+          include: {
+            revisions: {
+              orderBy: { revisionNumber: 'asc' },
+              include: { signatures: true },
+            },
           },
         });
+        if (!current) throw new NotFoundException();
+        if (current.version !== input.version) {
+          operationConflict('CMR_VERSION_CONFLICT', 'CMR başka bir işlemde güncellendi.');
+        }
+        if (current.status === 'CANCELLED') {
+          operationConflict('CMR_CANCELLED', 'İptal edilmiş CMR değiştirilemez.');
+        }
+
+        const art5Agreed = input.art5ProcedureAgreed ?? current.art5ProcedureAgreed;
+
+        // In DRAFT, allow updating rev 1 in place; once ISSUED/PARTIALLY_SIGNED/SIGNED/AMENDED, MUST create new revision without carrying signatures!
+        if (current.status === 'DRAFT') {
+          await tx.documentIdempotencyKey.create({
+            data: {
+              id: randomUUID(),
+              organizationId,
+              scope: 'CMR_DRAFT_PATCH',
+              requestKey: input.requestKey,
+              resourceId: current.id,
+            },
+          });
+          const particulars = cloneCmrParticularsSnapshot(input.particulars);
+          const contentHash = computeCmrRevisionContentHash(particulars);
+          const rev1 = current.revisions[0];
+          await tx.cmrRevision.update({
+            where: { id: rev1.id },
+            data: {
+              particulars: particulars as unknown as Prisma.InputJsonValue,
+              contentHash,
+              amendmentReason: input.amendmentReason,
+            },
+          });
+          const legal = evaluateEcmrLegalStatus({
+            lifecycleStatus: 'DRAFT',
+            isInternational: current.isInternational,
+            originCountry: current.originCountry,
+            destinationCountry: current.destinationCountry,
+            art5ProcedureAgreed: art5Agreed,
+            particulars,
+            signaturesOnCurrentRevision: [],
+          });
+          const updated = await tx.cmrDocument.update({
+            where: { id: current.id },
+            data: {
+              art5ProcedureAgreed: art5Agreed,
+              art5AgreementAt: art5Agreed ? (current.art5AgreementAt ?? new Date()) : null,
+              legalValidityStatus: legal.legalValidityStatus,
+              version: { increment: 1 },
+            },
+            include: {
+              revisions: {
+                orderBy: { revisionNumber: 'asc' },
+                include: { signatures: { orderBy: { signedAtUtc: 'asc' } } },
+              },
+            },
+          });
+          return serializeCmr(updated, request.scope!.role === 'VIEWER');
+        }
+
+        const draft = buildAmendedCmrRevision({
+          currentStatus: current.status,
+          currentRevision: current.currentRevision,
+          nextParticulars: input.particulars,
+          amendmentReason: input.amendmentReason,
+        });
+
         const legal = evaluateEcmrLegalStatus({
-          lifecycleStatus: 'DRAFT',
+          lifecycleStatus: draft.nextStatus,
           isInternational: current.isInternational,
           originCountry: current.originCountry,
           destinationCountry: current.destinationCountry,
           art5ProcedureAgreed: art5Agreed,
-          particulars,
-          signaturesOnCurrentRevision: [],
+          particulars: draft.particulars,
+          signaturesOnCurrentRevision: [], // Never carry prior signatures forward!
         });
+
+        await tx.cmrRevision.create({
+          data: {
+            id: randomUUID(),
+            cmrId: current.id,
+            organizationId,
+            revisionNumber: draft.revisionNumber,
+            requestKey: input.requestKey,
+            particulars: draft.particulars as unknown as Prisma.InputJsonValue,
+            contentHash: draft.contentHash,
+            amendmentReason: draft.amendmentReason,
+            createdById: request.scope!.userId,
+          },
+        });
+
         const updated = await tx.cmrDocument.update({
           where: { id: current.id },
           data: {
+            status: draft.nextStatus,
+            currentRevision: draft.revisionNumber,
             art5ProcedureAgreed: art5Agreed,
             art5AgreementAt: art5Agreed ? (current.art5AgreementAt ?? new Date()) : null,
             legalValidityStatus: legal.legalValidityStatus,
@@ -611,61 +698,57 @@ export class CmrService {
             },
           },
         });
+
+        await this.audit.record(request, 'CMR_AMENDED', { resourceId: updated.id }, tx);
         return serializeCmr(updated, request.scope!.role === 'VIEWER');
-      }
-
-      const draft = buildAmendedCmrRevision({
-        currentStatus: current.status,
-        currentRevision: current.currentRevision,
-        nextParticulars: input.particulars,
-        amendmentReason: input.amendmentReason,
       });
-
-      const legal = evaluateEcmrLegalStatus({
-        lifecycleStatus: draft.nextStatus,
-        isInternational: current.isInternational,
-        originCountry: current.originCountry,
-        destinationCountry: current.destinationCountry,
-        art5ProcedureAgreed: art5Agreed,
-        particulars: draft.particulars,
-        signaturesOnCurrentRevision: [], // Never carry prior signatures forward!
-      });
-
-      await tx.cmrRevision.create({
-        data: {
-          id: randomUUID(),
-          cmrId: current.id,
-          organizationId,
-          revisionNumber: draft.revisionNumber,
-          requestKey: input.requestKey,
-          particulars: draft.particulars as unknown as Prisma.InputJsonValue,
-          contentHash: draft.contentHash,
-          amendmentReason: draft.amendmentReason,
-          createdById: request.scope!.userId,
-        },
-      });
-
-      const updated = await tx.cmrDocument.update({
-        where: { id: current.id },
-        data: {
-          status: draft.nextStatus,
-          currentRevision: draft.revisionNumber,
-          art5ProcedureAgreed: art5Agreed,
-          art5AgreementAt: art5Agreed ? (current.art5AgreementAt ?? new Date()) : null,
-          legalValidityStatus: legal.legalValidityStatus,
-          version: { increment: 1 },
-        },
-        include: {
-          revisions: {
-            orderBy: { revisionNumber: 'asc' },
-            include: { signatures: { orderBy: { signedAtUtc: 'asc' } } },
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        const draftKey = await this.store.db.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId: orgId,
+              scope: 'CMR_DRAFT_PATCH',
+              requestKey: input.requestKey,
+            },
           },
-        },
-      });
-
-      await this.audit.record(request, 'CMR_AMENDED', { resourceId: updated.id }, tx);
-      return serializeCmr(updated, request.scope!.role === 'VIEWER');
-    });
+        });
+        if (draftKey) {
+          if (draftKey.resourceId !== cmrId) {
+            operationConflict('CMR_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir CMR belgesinde kullanıldı.');
+          }
+          const existingCmr = await this.store.db.cmrDocument.findUniqueOrThrow({
+            where: { id: cmrId },
+            include: {
+              revisions: {
+                orderBy: { revisionNumber: 'asc' },
+                include: { signatures: { orderBy: { signedAtUtc: 'asc' } } },
+              },
+            },
+          });
+          return serializeCmr(existingCmr, request.scope!.role === 'VIEWER');
+        }
+        const revKey = await this.store.db.cmrRevision.findUnique({
+          where: { organizationId_requestKey: { organizationId: orgId, requestKey: input.requestKey } },
+        });
+        if (revKey) {
+          if (revKey.cmrId !== cmrId) {
+            operationConflict('CMR_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir CMR belgesinde kullanıldı.');
+          }
+          const existingCmr = await this.store.db.cmrDocument.findUniqueOrThrow({
+            where: { id: cmrId },
+            include: {
+              revisions: {
+                orderBy: { revisionNumber: 'asc' },
+                include: { signatures: { orderBy: { signedAtUtc: 'asc' } } },
+              },
+            },
+          });
+          return serializeCmr(existingCmr, request.scope!.role === 'VIEWER');
+        }
+      }
+      throw error;
+    }
   }
 
   async cancelCmr(request: ApiRequest, cmrId: string, input: CancelCmrInput) {

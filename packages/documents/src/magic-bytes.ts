@@ -43,8 +43,8 @@ export function detectMimeTypeFromMagicBytes(bytes: Uint8Array): AllowedDocument
     return 'image/webp';
   }
 
-  // Plain UTF-8 text (no NUL bytes, valid UTF-8)
-  for (let i = 0; i < Math.min(bytes.length, 65536); i += 1) {
+  // Plain UTF-8 text (no NUL bytes anywhere in payload, valid UTF-8)
+  for (let i = 0; i < bytes.length; i += 1) {
     if (bytes[i] === 0x00) return null;
   }
   try {

@@ -321,10 +321,10 @@ export function evaluateEligibility(params: {
 
   // 8. ADR requirement: separate declared flag vs verified official certificate
   if (terms.adr === true) {
-    if (vehicle.adrCertified === false || driver?.adrCertified === false) {
-      addReason(reasons, 'ADR_INCOMPATIBLE', 'HARD_FAIL', 'ADR', 'ADR dangerous goods authorization is missing on vehicle or driver.');
-    } else if (vehicle.adrCertificateExpired === true || driver?.adrCertificateExpired === true) {
+    if (vehicle.adrCertificateExpired === true || driver?.adrCertificateExpired === true) {
       addReason(reasons, 'ADR_CERTIFICATE_EXPIRED', 'HARD_FAIL', 'ADR', 'Uploaded ADR certificate is expired or rejected.');
+    } else if (vehicle.adrCertified === false || driver?.adrCertified === false) {
+      addReason(reasons, 'ADR_INCOMPATIBLE', 'HARD_FAIL', 'ADR', 'ADR dangerous goods authorization is missing on vehicle or driver.');
     } else if (vehicle.adrVerifiedCertificate === true && driver?.adrVerifiedCertificate === true) {
       addReason(reasons, 'ADR_VERIFIED', 'PASS', 'ADR', 'ADR vehicle and driver certificates recorded.');
     } else if (vehicle.adrCertified === true && driver?.adrCertified === true) {

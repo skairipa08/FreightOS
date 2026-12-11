@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -1077,7 +1077,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     });
     assert.ok(reversedEntry.reversedAt);
 
-    // Re-upload / re-create with same invoice identity succeeds after void
+    // Re-upload / re-create with same invoice identity AND re-post FinanceEntry succeeds after void
     await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
       requestKey: randomUUID(),
       documentId: invDocMeta.document.id,
@@ -1090,7 +1090,16 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       netAmount: '400.00',
       taxAmount: '76.00',
       grossAmount: '476.00',
-      allocations: [],
+      allocations: [
+        {
+          tripId: trip2.id,
+          category: 'FUEL',
+          allocatedNetAmount: '250.00',
+          allocatedTaxAmount: '47.50',
+          allocatedGrossAmount: '297.50',
+          postToLedger: true,
+        },
+      ],
     }).expect(201);
 
     // Wait-Time Dispute Case: overlap rejection, VIEWER redaction, non-binding disclaimer & anti-double-count fee posting
@@ -1173,5 +1182,203 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       direction: 'RECEIVABLE',
     }).expect(409);
     assert.equal(dupPost.body.code, 'WAIT_FEE_ALREADY_POSTED');
+  });
+
+  // -------------------------------------------------------------------------
+  // 6. Challenger Regression Probes: Boundary, Security & Idempotency
+  // -------------------------------------------------------------------------
+  await t.test('Challenger 6a: null-byte filename rejection (400, never 500)', async () => {
+    const nullNameRes = await server.post(`${api}/documents`).set(carrierOwner).send({
+      category: 'WAYBILL',
+      title: 'Null Byte Filename Guard',
+      containsPersonalData: false,
+      originalFileName: 'evil\0.pdf',
+      mimeType: 'application/pdf',
+    });
+    assert.equal(nullNameRes.status, 400, `Expected 400 for null-byte filename, got ${nullNameRes.status}`);
+  });
+
+  await t.test('Challenger 6b: INFECTED block, concurrent orphan cleanup, and ADR plannedDelivery check', async () => {
+    // INFECTED version cannot be released even by OWNER
+    const infDoc = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'WAYBILL',
+        title: 'Infected Quarantine Test',
+        containsPersonalData: false,
+        originalFileName: 'infected.txt',
+        mimeType: 'text/plain',
+      }).expect(201)).body,
+    );
+    const infUp = documentUploadResponseSchema.parse(
+      (await server.post(`${api}${infDoc.uploadPath.replace('/api/v1', '')}`)
+        .set(carrierOwner)
+        .set('Content-Type', 'text/plain')
+        .send(Buffer.from('infected-sample', 'utf8'))
+        .expect(200)).body,
+    );
+    await db.documentVersion.update({
+      where: { id: infUp.version.id },
+      data: { scanStatus: 'INFECTED', quarantined: true },
+    });
+    const relBlocked = await server.post(`${api}/documents/${infDoc.document.id}/versions/${infUp.version.id}/quarantine-release`)
+      .set(carrierOwner)
+      .send({ acknowledgeUnscannedRisk: true, reason: 'Force release attempt' })
+      .expect(409);
+    assert.equal(relBlocked.body.code, 'INFECTED_FILE_CANNOT_BE_RELEASED');
+
+    // Concurrent upload to same versionId leaves zero orphan files on disk
+    const countFiles = (dir: string): number => readdirSync(dir, { withFileTypes: true })
+      .reduce((sum, e) => sum + (e.isDirectory() ? countFiles(join(dir, e.name)) : 1), 0);
+    const filesBefore = countFiles(tempStorageRoot);
+    const concDoc = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'WAYBILL',
+        title: 'Concurrent Upload Cleanup',
+        containsPersonalData: false,
+        originalFileName: 'conc.txt',
+        mimeType: 'text/plain',
+      }).expect(201)).body,
+    );
+    const [upA, upB] = await Promise.all([
+      server.post(`${api}${concDoc.uploadPath.replace('/api/v1', '')}`)
+        .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('payload A', 'utf8')),
+      server.post(`${api}${concDoc.uploadPath.replace('/api/v1', '')}`)
+        .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('payload B', 'utf8')),
+    ]);
+    assert.deepEqual([upA.status, upB.status].sort(), [200, 409]);
+    assert.equal(countFiles(tempStorageRoot), filesBefore + 1);
+
+    // verifyAssignment blocks ADR_CERTIFICATE expiring before plannedDelivery even if valid today
+    const adrDriver = await db.driver.create({
+      data: {
+        organizationId: carrier.id,
+        firstName: 'ADR',
+        lastName: `Challenger ${suf}`,
+        licenseClass: 'CE',
+        licenseExpires: new Date('2030-01-01'),
+        status: 'AVAILABLE',
+      },
+    });
+    const adrDoc = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'ADR_CERTIFICATE',
+        title: 'Expiring ADR Cert',
+        validFrom: '2020-01-01',
+        validUntil: '2026-12-21',
+        containsPersonalData: true,
+        originalFileName: 'adr.txt',
+        mimeType: 'text/plain',
+        links: [{ entityKind: 'DRIVER', entityId: adrDriver.id }],
+      }).expect(201)).body,
+    );
+    await server.post(`${api}${adrDoc.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('ADR cert', 'utf8')).expect(200);
+    const adrFreight = await db.freightListing.create({
+      data: {
+        organizationId: carrier.id,
+        originCity: 'İstanbul',
+        originCountry: 'TR',
+        destinationCity: 'München',
+        destinationCountry: 'DE',
+        cargo: 'ADR UN1203 Flammable Fuel',
+        pickupDate: new Date('2026-12-24'),
+        weightKg: 14000,
+        distanceKm: 1850,
+        rateAmount: '3100.00',
+        currency: 'EUR',
+      },
+    });
+    const adrBlocked = await server.post(`${api}/trips`).set(carrierOwner).send({
+      freightId: adrFreight.id,
+      vehicleId: tractor.id,
+      trailerId: trailer.id,
+      driverId: adrDriver.id,
+      plannedPickup: '2026-12-24T08:00:00.000Z',
+      plannedDelivery: '2026-12-25T18:00:00.000Z',
+      requiredEquipment: 'Curtainsider',
+      note: null,
+      status: 'PLANNED',
+    }).expect(409);
+    assert.equal(adrBlocked.body.code, 'DOCUMENT_EXPIRED_OR_REJECTED');
+  });
+
+  await t.test('Challenger 6c: DRAFT CMR amendment must be idempotent on requestKey', async () => {
+    const draftCmr = cmrDocumentViewSchema.parse(
+      (await server.post(`${api}/cmr/from-trip/${trip1.id}`)
+        .set(carrierDispatcher).send({ locale: 'tr', bookingId: booking.id, art5ProcedureAgreed: true }).expect(201)).body,
+    );
+    const draftAmendKey = randomUUID();
+    const draftAmendPayload = {
+      requestKey: draftAmendKey,
+      version: draftCmr.version,
+      amendmentReason: 'Draft CMR idempotency check',
+      particulars: { ...draftCmr.revisions![0].particulars, grossWeightKg: 18600 },
+    };
+    const da1 = await server.patch(`${api}/cmr/${draftCmr.id}`).set(carrierDispatcher).send(draftAmendPayload).expect(200);
+    const da2 = await server.patch(`${api}/cmr/${draftCmr.id}`).set(carrierDispatcher).send(draftAmendPayload).expect(200);
+    assert.equal(da1.body.version, da2.body.version);
+  });
+
+  await t.test('Challenger 6d: Invoice concurrent reconcile, multi-trip reconcileExistingInvoice, and recordPayment requestKey idempotency', async () => {
+    const idemInvDoc = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'INVOICE',
+        title: 'Idempotency Test Invoice',
+        containsPersonalData: false,
+        originalFileName: 'idem-inv.txt',
+        mimeType: 'text/plain',
+      }).expect(201)).body,
+    );
+    await server.post(`${api}${idemInvDoc.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('Idem Invoice Bytes', 'utf8')).expect(200);
+
+    const createInvKey = randomUUID();
+    const createInvPayload = {
+      requestKey: createInvKey,
+      documentId: idemInvDoc.document.id,
+      direction: 'PAYABLE',
+      issuerName: 'Idem Issuer GmbH',
+      invoiceNumber: 'CH-IDEM-001',
+      invoiceDate: '2026-12-28',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '200.00',
+      taxAmount: '40.00',
+      grossAmount: '240.00',
+      allocations: [],
+    };
+    const [ci1, ci2] = await Promise.all([
+      server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send(createInvPayload),
+      server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send(createInvPayload),
+    ]);
+    assert.ok([200, 201].includes(ci1.status), `Concurrent reconcile #1 status=${ci1.status}`);
+    assert.ok([200, 201].includes(ci2.status), `Concurrent reconcile #2 status=${ci2.status}`);
+    assert.equal(ci1.body.id, ci2.body.id);
+
+    const multiAllocKey = randomUUID();
+    const multiAllocPayload = {
+      requestKey: multiAllocKey,
+      allocations: [
+        { tripId: trip1.id, category: 'TOLL', allocatedNetAmount: '100.00', allocatedTaxAmount: '20.00', allocatedGrossAmount: '120.00', postToLedger: false },
+        { tripId: trip2.id, category: 'TOLL', allocatedNetAmount: '100.00', allocatedTaxAmount: '20.00', allocatedGrossAmount: '120.00', postToLedger: false },
+      ],
+    };
+    await server.post(`${api}/finance/invoices/${ci1.body.id}/reconcile`).set(carrierOwner).send(multiAllocPayload).expect(200);
+    await server.post(`${api}/finance/invoices/${ci1.body.id}/reconcile`).set(carrierOwner).send(multiAllocPayload).expect(200);
+
+    const payKey = randomUUID();
+    const payPayload = {
+      requestKey: payKey,
+      paymentAmount: '100.00',
+      paidOn: '2026-12-29',
+    };
+    const p1 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/${ci1.body.id}/payments`).set(carrierOwner).send(payPayload).expect(200)).body,
+    );
+    const p2 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/${ci1.body.id}/payments`).set(carrierOwner).send(payPayload).expect(200)).body,
+    );
+    assert.equal(p1.paidAmount, '100.00');
+    assert.equal(p2.paidAmount, '100.00', 'Duplicate payment with same requestKey must not double-count paidAmount');
   });
 });

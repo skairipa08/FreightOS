@@ -587,6 +587,18 @@ CREATE TABLE "DocumentRetentionPolicy" (
     )
 );
 
+-- CreateTable DocumentIdempotencyKey
+CREATE TABLE "DocumentIdempotencyKey" (
+    "id" UUID NOT NULL,
+    "organizationId" UUID NOT NULL,
+    "scope" VARCHAR(48) NOT NULL,
+    "requestKey" UUID NOT NULL,
+    "resourceId" UUID NOT NULL,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "DocumentIdempotencyKey_pkey" PRIMARY KEY ("id")
+);
+
 -- Unique & Regular Indexes
 CREATE UNIQUE INDEX "Document_organizationId_id_key" ON "Document"("organizationId", "id");
 CREATE INDEX "Document_organizationId_category_status_idx" ON "Document"("organizationId", "category", "status");
@@ -678,6 +690,11 @@ CREATE INDEX "CustomerTrackingLink_expiresAt_idx" ON "CustomerTrackingLink"("exp
 
 CREATE UNIQUE INDEX "DocumentRetentionPolicy_organizationId_category_key"
   ON "DocumentRetentionPolicy"("organizationId", "category");
+
+CREATE UNIQUE INDEX "DocumentIdempotencyKey_organizationId_scope_requestKey_key"
+  ON "DocumentIdempotencyKey"("organizationId", "scope", "requestKey");
+CREATE INDEX "DocumentIdempotencyKey_organizationId_resourceId_idx"
+  ON "DocumentIdempotencyKey"("organizationId", "resourceId");
 
 -- Foreign Keys
 ALTER TABLE "Document"
@@ -831,6 +848,10 @@ ALTER TABLE "CustomerTrackingLink"
 ALTER TABLE "DocumentRetentionPolicy"
   ADD CONSTRAINT "DocumentRetentionPolicy_organizationId_fkey"
   FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+ALTER TABLE "DocumentIdempotencyKey"
+  ADD CONSTRAINT "DocumentIdempotencyKey_organizationId_fkey"
+  FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- Baseline System Document Requirement Rules (TR / EU road freight baseline)
 INSERT INTO "DocumentRequirementRule" (

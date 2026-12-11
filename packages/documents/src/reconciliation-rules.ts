@@ -11,6 +11,7 @@ export function normalizeInvoicePartyOrNumber(raw: string): string {
 }
 
 export function buildBoundedInvoiceExternalRef(params: {
+  invoiceId?: string;
   issuerNormalized: string;
   invoiceNumberNormalized: string;
   currency: string;
@@ -18,7 +19,7 @@ export function buildBoundedInvoiceExternalRef(params: {
   category: string;
 }): string {
   const digest = sha256Hex(
-    `${params.issuerNormalized}|${params.invoiceNumberNormalized}|${params.currency.toUpperCase()}`,
+    `${params.invoiceId ? `${params.invoiceId}|` : ''}${params.issuerNormalized}|${params.invoiceNumberNormalized}|${params.currency.toUpperCase()}`,
   ).slice(0, 24);
   return `INV:${digest}:${params.tripId}:${params.category}`;
 }

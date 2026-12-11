@@ -212,20 +212,33 @@ export class WaitDisputesService {
           if (!role) throw new NotFoundException();
           if (!permits(role, 'write')) throw new ForbiddenException();
 
-          const { row } = await this.loadDisputeWithPartyAccess(tx, request, disputeId);
+          const { row, isOwnerOrg } = await this.loadDisputeWithPartyAccess(tx, request, disputeId);
           if (row.status === 'RESOLVED_AGREED' || row.status === 'CLOSED_UNRESOLVED') {
             operationConflict('DISPUTE_CLOSED', 'Kapanmış veya uzlaşılmış uyuşmazlık dosyasına olay eklenemez.');
           }
 
           if (input.documentId) {
-            const doc = await tx.document.findFirst({
-              where: {
-                id: input.documentId,
-                OR: [{ organizationId: row.organizationId }, { organizationId: scope.organizationId }],
-              },
-              select: { id: true },
+            const doc = await tx.document.findUnique({
+              where: { organizationId_id: { organizationId: row.organizationId, id: input.documentId } },
+              include: { shares: true },
             });
             if (!doc) throw new NotFoundException();
+            if (!isOwnerOrg) {
+              const now = new Date();
+              const hasActiveShare = doc.shares.some(
+                s =>
+                  s.revokedAt === null
+                  && (!s.expiresAt || s.expiresAt > now)
+                  && (
+                    s.targetOrgId === scope.organizationId
+                    || (s.targetOrgId === null && s.bookingId !== null && s.bookingId === row.bookingId)
+                  ),
+              );
+              if (!hasActiveShare) {
+                await this.audit.denied(request, input.documentId);
+                throw new ForbiddenException();
+              }
+            }
           }
 
           const existingIntervals = row.events.map(ev => ({

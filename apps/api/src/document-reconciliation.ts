@@ -169,6 +169,13 @@ export class DocumentReconciliationService {
     if (!version || version.storageKey.startsWith('pending/') || version.storageKey.startsWith('PURGED_ANONYMIZED:')) {
       throw new NotFoundException();
     }
+    if (version.scanStatus === 'INFECTED') {
+      await this.audit.denied(request, documentId);
+      throw new ForbiddenException({
+        code: 'QUARANTINE_BLOCKED',
+        message: 'Virüslü işaretlenen dosya üzerinde metin çıkarımı yapılamaz.',
+      });
+    }
 
     const bytes = await this.storage.get(version.storageKey);
     const outcome = await this.extractionProvider.extract({
@@ -381,6 +388,7 @@ export class DocumentReconciliationService {
         const netNum = decimal(alloc.allocatedNetAmount).toDecimalPlaces(2).toFixed(2);
         const taxNum = decimal(alloc.allocatedTaxAmount).toDecimalPlaces(2).toFixed(2);
         const externalRef = buildBoundedInvoiceExternalRef({
+          invoiceId: invoice.id,
           issuerNormalized,
           invoiceNumberNormalized,
           currency: invoice.currency,
@@ -579,6 +587,18 @@ export class DocumentReconciliationService {
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existingIdem = await this.store.db.documentInvoice.findUnique({
+          where: {
+            organizationId_requestKey: {
+              organizationId: request.scope!.organizationId,
+              requestKey: input.requestKey,
+            },
+          },
+          include: { allocations: true },
+        });
+        if (existingIdem) {
+          return serializeInvoice(existingIdem);
+        }
         operationConflict('DUPLICATE_INVOICE', 'Mükerrer fatura veya eşleştirme isteği engellendi.');
       }
       throw error;
@@ -586,101 +606,217 @@ export class DocumentReconciliationService {
   }
 
   async reconcileExistingInvoice(request: ApiRequest, invoiceId: string, input: ReconcileInvoiceInput) {
-    return this.store.write(request, 'finance-cost', async (tx, organizationId) => {
-      const existingByReq = await tx.invoiceTripAllocation.findUnique({
-        where: { organizationId_requestKey: { organizationId, requestKey: input.requestKey } },
-      });
-      if (existingByReq) {
-        const inv = await tx.documentInvoice.findUniqueOrThrow({
-          where: { id: existingByReq.invoiceId },
+    const orgId = request.scope!.organizationId;
+    try {
+      return await this.store.write(request, 'finance-cost', async (tx, organizationId) => {
+        const existingIdemKey = await tx.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId,
+              scope: 'INVOICE_RECONCILE',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingIdemKey) {
+          if (existingIdemKey.resourceId !== invoiceId) {
+            operationConflict('INVOICE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir faturada kullanıldı.');
+          }
+          const inv = await tx.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(inv);
+        }
+
+        const existingByReq = await tx.invoiceTripAllocation.findUnique({
+          where: { organizationId_requestKey: { organizationId, requestKey: input.requestKey } },
+        });
+        if (existingByReq) {
+          if (existingByReq.invoiceId !== invoiceId) {
+            operationConflict('INVOICE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir faturada kullanıldı.');
+          }
+          const inv = await tx.documentInvoice.findUniqueOrThrow({
+            where: { id: existingByReq.invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(inv);
+        }
+
+        const invoice = await tx.documentInvoice.findUnique({
+          where: { organizationId_id: { organizationId, id: invoiceId } },
+        });
+        if (!invoice) throw new NotFoundException();
+        if (invoice.status !== 'ACTIVE') {
+          operationConflict('INVOICE_NOT_ACTIVE', 'Yalnızca aktif faturalar seferlere dağıtılabilir.');
+        }
+        this.assertInvoiceWritePermissions(request, invoice.direction, input.allocations);
+
+        await tx.documentIdempotencyKey.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            scope: 'INVOICE_RECONCILE',
+            requestKey: input.requestKey,
+            resourceId: invoice.id,
+          },
+        });
+
+        await this.persistAllocations({
+          tx,
+          request,
+          organizationId,
+          invoice,
+          allocations: input.allocations,
+          requestKey: input.requestKey,
+        });
+
+        const full = await tx.documentInvoice.findUniqueOrThrow({
+          where: { id: invoice.id },
           include: { allocations: true },
         });
-        return serializeInvoice(inv);
+        await this.audit.record(request, 'INVOICE_RECONCILED', { resourceId: full.id }, tx);
+        return serializeInvoice(full);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existingIdemKey = await this.store.db.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId: orgId,
+              scope: 'INVOICE_RECONCILE',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingIdemKey) {
+          if (existingIdemKey.resourceId !== invoiceId) {
+            operationConflict('INVOICE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir faturada kullanıldı.');
+          }
+          const inv = await this.store.db.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(inv);
+        }
+        operationConflict('DUPLICATE_INVOICE', 'Mükerrer sefer dağıtım isteği engellendi.');
       }
-
-      const invoice = await tx.documentInvoice.findUnique({
-        where: { organizationId_id: { organizationId, id: invoiceId } },
-      });
-      if (!invoice) throw new NotFoundException();
-      if (invoice.status !== 'ACTIVE') {
-        operationConflict('INVOICE_NOT_ACTIVE', 'Yalnızca aktif faturalar seferlere dağıtılabilir.');
-      }
-      this.assertInvoiceWritePermissions(request, invoice.direction, input.allocations);
-
-      await this.persistAllocations({
-        tx,
-        request,
-        organizationId,
-        invoice,
-        allocations: input.allocations,
-        requestKey: input.requestKey,
-      });
-
-      const full = await tx.documentInvoice.findUniqueOrThrow({
-        where: { id: invoice.id },
-        include: { allocations: true },
-      });
-      await this.audit.record(request, 'INVOICE_RECONCILED', { resourceId: full.id }, tx);
-      return serializeInvoice(full);
-    });
+      throw error;
+    }
   }
 
   async recordPayment(request: ApiRequest, invoiceId: string, input: RecordInvoicePaymentInput) {
-    return this.store.write(request, 'finance-cost', async (tx, organizationId) => {
-      const invoice = await tx.documentInvoice.findUnique({
-        where: { organizationId_id: { organizationId, id: invoiceId } },
-        include: { allocations: true },
-      });
-      if (!invoice) throw new NotFoundException();
-      this.assertInvoiceWritePermissions(request, invoice.direction, []);
-      if (invoice.status !== 'ACTIVE') {
-        operationConflict('INVOICE_NOT_ACTIVE', 'İptal edilmiş faturaya ödeme kaydedilemez.');
-      }
-
-      if (input.paymentProofDocumentId) {
-        const proofDoc = await tx.document.findUnique({
-          where: { organizationId_id: { organizationId, id: input.paymentProofDocumentId } },
-          select: { id: true, status: true },
+    const orgId = request.scope!.organizationId;
+    try {
+      return await this.store.write(request, 'finance-cost', async (tx, organizationId) => {
+        const existingPaymentKey = await tx.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId,
+              scope: 'INVOICE_PAYMENT',
+              requestKey: input.requestKey,
+            },
+          },
         });
-        if (!proofDoc) throw new NotFoundException();
-        if (proofDoc.status !== 'ACTIVE') {
-          operationConflict('PAYMENT_PROOF_NOT_ACTIVE', 'Ödeme kanıt belgesi aktif değil.');
+        if (existingPaymentKey) {
+          if (existingPaymentKey.resourceId !== invoiceId) {
+            operationConflict('PAYMENT_REQUEST_KEY_MISMATCH', 'Ödeme istek anahtarı başka bir faturada kullanıldı.');
+          }
+          const existingInv = await tx.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(existingInv);
+        }
+
+        const invoice = await tx.documentInvoice.findUnique({
+          where: { organizationId_id: { organizationId, id: invoiceId } },
+          include: { allocations: true },
+        });
+        if (!invoice) throw new NotFoundException();
+        this.assertInvoiceWritePermissions(request, invoice.direction, []);
+        if (invoice.status !== 'ACTIVE') {
+          operationConflict('INVOICE_NOT_ACTIVE', 'İptal edilmiş faturaya ödeme kaydedilemez.');
+        }
+
+        if (input.paymentProofDocumentId) {
+          const proofDoc = await tx.document.findUnique({
+            where: { organizationId_id: { organizationId, id: input.paymentProofDocumentId } },
+            select: { id: true, status: true },
+          });
+          if (!proofDoc) throw new NotFoundException();
+          if (proofDoc.status !== 'ACTIVE') {
+            operationConflict('PAYMENT_PROOF_NOT_ACTIVE', 'Ödeme kanıt belgesi aktif değil.');
+          }
+        }
+
+        const payDec = decimal(input.paymentAmount);
+        if (payDec.lte(0)) {
+          operationConflict('INVALID_PAYMENT_AMOUNT', 'Ödeme tutarı sıfırdan büyük olmalıdır.');
+        }
+        const nextPaid = decimal(invoice.paidAmount.toString()).add(payDec);
+        const gross = decimal(invoice.grossAmount.toString());
+        if (nextPaid.gt(gross)) {
+          operationConflict('PAYMENT_EXCEEDS_INVOICE_GROSS', 'Ödenen toplam tutar fatura brüt tutarını aşamaz.');
+        }
+
+        await tx.documentIdempotencyKey.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            scope: 'INVOICE_PAYMENT',
+            requestKey: input.requestKey,
+            resourceId: invoice.id,
+          },
+        });
+
+        const todayUtc = input.paidOn ?? new Date().toISOString().slice(0, 10);
+        const nextStatus = computeInvoicePaymentStatus({
+          grossAmount: gross.toFixed(4),
+          paidAmount: nextPaid.toFixed(4),
+          dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
+          todayUtc,
+        });
+
+        const updated = await tx.documentInvoice.update({
+          where: { id: invoice.id },
+          data: {
+            paidAmount: nextPaid.toFixed(4),
+            paymentStatus: nextStatus,
+            ...(input.paymentProofDocumentId !== undefined
+              ? { paymentProofDocumentId: input.paymentProofDocumentId }
+              : {}),
+          },
+          include: { allocations: true },
+        });
+
+        await this.audit.record(request, 'INVOICE_PAYMENT_RECORDED', { resourceId: updated.id }, tx);
+        return serializeInvoice(updated);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existingPaymentKey = await this.store.db.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId: orgId,
+              scope: 'INVOICE_PAYMENT',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingPaymentKey) {
+          if (existingPaymentKey.resourceId !== invoiceId) {
+            operationConflict('PAYMENT_REQUEST_KEY_MISMATCH', 'Ödeme istek anahtarı başka bir faturada kullanıldı.');
+          }
+          const existingInv = await this.store.db.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(existingInv);
         }
       }
-
-      const payDec = decimal(input.paymentAmount);
-      if (payDec.lte(0)) {
-        operationConflict('INVALID_PAYMENT_AMOUNT', 'Ödeme tutarı sıfırdan büyük olmalıdır.');
-      }
-      const nextPaid = decimal(invoice.paidAmount.toString()).add(payDec);
-      const gross = decimal(invoice.grossAmount.toString());
-      if (nextPaid.gt(gross)) {
-        operationConflict('PAYMENT_EXCEEDS_INVOICE_GROSS', 'Ödenen toplam tutar fatura brüt tutarını aşamaz.');
-      }
-
-      const todayUtc = input.paidOn ?? new Date().toISOString().slice(0, 10);
-      const nextStatus = computeInvoicePaymentStatus({
-        grossAmount: gross.toFixed(4),
-        paidAmount: nextPaid.toFixed(4),
-        dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
-        todayUtc,
-      });
-
-      const updated = await tx.documentInvoice.update({
-        where: { id: invoice.id },
-        data: {
-          paidAmount: nextPaid.toFixed(4),
-          paymentStatus: nextStatus,
-          ...(input.paymentProofDocumentId !== undefined
-            ? { paymentProofDocumentId: input.paymentProofDocumentId }
-            : {}),
-        },
-        include: { allocations: true },
-      });
-
-      await this.audit.record(request, 'INVOICE_PAYMENT_RECORDED', { resourceId: updated.id }, tx);
-      return serializeInvoice(updated);
-    });
+      throw error;
+    }
   }
 
   async voidInvoice(request: ApiRequest, invoiceId: string, input: VoidInvoiceInput) {

@@ -77,6 +77,7 @@ export function ReconciliationDisputesPanel({
   const client = useQueryClient();
 
   const isViewer = organization.role === 'VIEWER';
+  const canFinanceRead = organization.role === 'OWNER' || organization.role === 'ADMIN';
   const canFinanceWrite = organization.role === 'OWNER' || organization.role === 'ADMIN';
   const canDispatch = !isViewer;
 
@@ -93,7 +94,7 @@ export function ReconciliationDisputesPanel({
 
   const invoicesQuery = useQuery({
     queryKey: [...operationKey(userId, organization.id), 'invoices'],
-    enabled: !isViewer && mode !== 'disputes',
+    enabled: canFinanceRead && mode !== 'disputes',
     queryFn: ({ signal }) => docsApi.listInvoices(organization.id, signal),
   });
 
@@ -112,7 +113,7 @@ export function ReconciliationDisputesPanel({
 
   const comparisonQuery = useQuery({
     queryKey: [...operationKey(userId, organization.id), 'invoice-comparison', activeComparisonTripId],
-    enabled: !isViewer && mode !== 'disputes' && Boolean(activeComparisonTripId),
+    enabled: canFinanceRead && mode !== 'disputes' && Boolean(activeComparisonTripId),
     queryFn: ({ signal }) => docsApi.getTripComparison(organization.id, activeComparisonTripId, signal),
   });
 
@@ -261,19 +262,20 @@ export function ReconciliationDisputesPanel({
         <div className="docs-workspace" data-testid="invoice-reconciliation-section">
           <div className="private-panel">
             <h2>{d('tabReconciliation')}</h2>
-            {isViewer && <p className="finance-notice">{d('viewerRestrictedNotice')}</p>}
-            {!isViewer && !canFinanceWrite && (
+            {!canFinanceRead && (
               <p className="finance-notice">
-                {tr(
-                  'Fatura mutabakatı oluşturma, ödeme ve iptal işlemleri yalnızca OWNER veya ADMIN yetkisiyle yapılabilir.',
-                  'Creating invoice reconciliations, recording payments, and voiding invoices require OWNER or ADMIN role.',
-                  'Rechnungsabgleich, Zahlungserfassung und Stornierung erfordern die Rolle OWNER oder ADMIN.',
-                )}
+                {isViewer
+                  ? d('viewerRestrictedNotice')
+                  : tr(
+                      'Fatura mutabakatı ve CPIE finansal karşılaştırmaları yalnızca OWNER veya ADMIN yetkisiyle görüntülenebilir.',
+                      'Invoice reconciliation and CPIE financial comparisons require OWNER or ADMIN role.',
+                      'Rechnungsabgleich und CPIE-Finanzvergleiche erfordern die Rolle OWNER oder ADMIN.',
+                    )}
               </p>
             )}
           </div>
 
-          {!isViewer && (
+          {canFinanceRead && (
             <>
               <div className="private-panel">
                 <h3>{d('estimatedVsActual')}</h3>
@@ -425,7 +427,7 @@ export function ReconciliationDisputesPanel({
                             onChange={e => setAllocRows(prev => prev.map((r, i) => (i === idx ? { ...r, category: e.target.value } : r)))}
                           >
                             {allocationCategories.map(cat => (
-                              <option key={cat} value={cat}>{cat}</option>
+                              <option key={cat} value={cat}>{labelOrKey(cat)}</option>
                             ))}
                           </select>
                         </FormField>
@@ -507,7 +509,7 @@ export function ReconciliationDisputesPanel({
                         </p>
                         {inv.allocations && inv.allocations.length > 0 && (
                           <p className="finance-meta">
-                            {d('allocations')}: {inv.allocations.map(a => `${a.category} ${a.allocatedGrossAmount} ${a.currency} (${a.postedToLedger ? 'LEDGER' : 'DRAFT'})`).join(' · ')}
+                            {d('allocations')}: {inv.allocations.map(a => `${labelOrKey(a.category)} ${a.allocatedGrossAmount} ${a.currency} (${a.postedToLedger ? tr('DEFTER', 'LEDGER', 'HAUPTBUCH') : d('DRAFT')})`).join(' · ')}
                           </p>
                         )}
                         {canFinanceWrite && inv.status === 'ACTIVE' && (
@@ -793,9 +795,9 @@ function WaitDisputeDetailCard({
       </div>
 
       <div className="finance-metrics" style={{ marginBottom: 14 }}>
-        <div><span>{d('contractFreeWaitMinutes')}</span><strong>{dispute.contractFreeWaitMinutes} min</strong></div>
-        <div><span>{d('totalRecordedWaitMinutes')}</span><strong>{dispute.totalRecordedWaitMinutes} min</strong></div>
-        <div><span>{d('billableWaitMinutes')}</span><strong>{dispute.billableWaitMinutes} min</strong></div>
+        <div><span>{d('contractFreeWaitMinutes')}</span><strong>{dispute.contractFreeWaitMinutes} {tr('dk', 'min', 'Min.')}</strong></div>
+        <div><span>{d('totalRecordedWaitMinutes')}</span><strong>{dispute.totalRecordedWaitMinutes} {tr('dk', 'min', 'Min.')}</strong></div>
+        <div><span>{d('billableWaitMinutes')}</span><strong>{dispute.billableWaitMinutes} {tr('dk', 'min', 'Min.')}</strong></div>
         <div>
           <span>{d('claimedAmount')}</span>
           <strong>
@@ -844,14 +846,14 @@ function WaitDisputeDetailCard({
             <FormField label={tr('Olay Türü', 'Event Kind', 'Ereignisart')}>
               <select name="eventKind" defaultValue="DELAY_LOGGED">
                 {waitDisputeEventKindSchema.options.map(k => (
-                  <option key={k} value={k}>{k}</option>
+                  <option key={k} value={k}>{labelOrKey(k)}</option>
                 ))}
               </select>
             </FormField>
             <FormField label={tr('Bekleme Nedeni', 'Wait Reason', 'Wartegrund')}>
               <select name="waitKind" defaultValue="LOADING">
                 {waitEventKindSchema.options.map(k => (
-                  <option key={k} value={k}>{k}</option>
+                  <option key={k} value={k}>{labelOrKey(k)}</option>
                 ))}
               </select>
             </FormField>
@@ -908,14 +910,14 @@ function WaitDisputeDetailCard({
           <ol className="docs-timeline">
             {dispute.events.map(ev => (
               <li key={ev.id}>
-                <strong>{ev.eventKind} · {ev.waitKind} · {d(ev.partyRole)}</strong>
+                <strong>{labelOrKey(ev.eventKind)} · {labelOrKey(ev.waitKind)} · {d(ev.partyRole)}</strong>
                 <time dateTime={ev.occurredAtUtc}>
                   {ev.occurredAtUtc}{ev.endAtUtc ? ` → ${ev.endAtUtc}` : ''}
-                  {ev.durationMinutes !== null ? ` (${ev.durationMinutes} min)` : ''}
+                  {ev.durationMinutes !== null ? ` (${ev.durationMinutes} ${tr('dk', 'min', 'Min.')})` : ''}
                 </time>
                 {ev.countsAsLegalRest && <StatusBadge muted>{d('countsAsLegalRest')}</StatusBadge>}
                 {ev.note && <p>{ev.note}</p>}
-                {ev.documentId && <p className="finance-meta">Evidence Doc: {ev.documentId}</p>}
+                {ev.documentId && <p className="finance-meta">{tr('Kanıt Belgesi:', 'Evidence Doc:', 'Beweisdokument:')} {ev.documentId}</p>}
               </li>
             ))}
           </ol>

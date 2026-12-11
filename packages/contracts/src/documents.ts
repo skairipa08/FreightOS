@@ -7,7 +7,9 @@ import { waitEventKindSchema } from './routing';
 const instant = z.iso.datetime({ offset: true });
 const isoDate = z.iso.date();
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/i);
-const shortText = (max = 120) => z.string().trim().min(1).max(max);
+const noNullByte = (v: string) => !v.includes('\0');
+const shortText = (max = 120) =>
+  z.string().trim().min(1).max(max).refine(noNullByte, 'NULL_BYTE_NOT_ALLOWED');
 
 // ---------------------------------------------------------------------------
 // 1. Enums
@@ -613,7 +615,7 @@ export const cmrDocumentViewSchema = z.object({
 
 export const epodPhotoInputSchema = z.strictObject({
   documentId: idSchema,
-  caption: z.string().trim().max(240).optional().default(''),
+  caption: z.string().trim().max(240).refine(noNullByte, 'NULL_BYTE_NOT_ALLOWED').optional().default(''),
   sortOrder: z.number().int().min(0).max(50).optional().default(0),
 });
 

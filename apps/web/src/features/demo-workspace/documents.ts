@@ -893,6 +893,21 @@ export function demoDocuments(req: DemoRequest): unknown {
         }
       }
 
+      const issuerNormalized = normalizeInvoicePartyOrNumber(input.issuerName);
+      const invoiceNumberNormalized = normalizeInvoicePartyOrNumber(input.invoiceNumber);
+      const contentHash = doc.versions?.[0]?.contentHash ?? 'f'.repeat(64);
+      const hasDuplicate = state.invoices.some(
+        existing =>
+          existing.organizationId === organizationId
+          && existing.status !== 'VOIDED'
+          && existing.status !== 'CANCELLED'
+          && ((existing.issuerNormalized === issuerNormalized
+            && existing.invoiceNumberNormalized === invoiceNumberNormalized
+            && existing.currency === input.currency)
+            || existing.contentHash === contentHash),
+      );
+      check(!hasDuplicate, 'DUPLICATE_INVOICE');
+
       const invoiceId = crypto.randomUUID();
       const inv: DocumentInvoiceView = {
         id: invoiceId,
@@ -901,9 +916,9 @@ export function demoDocuments(req: DemoRequest): unknown {
         status: 'ACTIVE',
         direction: input.direction,
         issuerName: input.issuerName,
-        issuerNormalized: normalizeInvoicePartyOrNumber(input.issuerName),
+        issuerNormalized,
         invoiceNumber: input.invoiceNumber,
-        invoiceNumberNormalized: normalizeInvoicePartyOrNumber(input.invoiceNumber),
+        invoiceNumberNormalized,
         invoiceDate: input.invoiceDate,
         dueDate: input.dueDate ?? null,
         currency: input.currency,
@@ -921,7 +936,7 @@ export function demoDocuments(req: DemoRequest): unknown {
         }),
         paidAmount: '0.00',
         paymentProofDocumentId: null,
-        contentHash: doc.versions?.[0]?.contentHash ?? 'f'.repeat(64),
+        contentHash,
         voidedAt: null,
         voidReason: null,
         createdById: actorId,

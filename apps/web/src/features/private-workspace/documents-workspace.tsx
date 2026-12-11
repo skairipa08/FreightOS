@@ -79,7 +79,7 @@ const hubTabs: DocumentsHubTab[] = [
 export function DocumentsHub(context: OperationContext) {
   const params = useSearchParams();
   const { d } = useDocumentsCopy();
-  const isViewer = context.organization.role === 'VIEWER';
+  const canFinanceRead = context.organization.role === 'OWNER' || context.organization.role === 'ADMIN';
 
   const paramTab = params.get('docTab') as DocumentsHubTab | null;
   const paramTripId = params.get('docTripId') ?? undefined;
@@ -87,7 +87,7 @@ export function DocumentsHub(context: OperationContext) {
   const paramEntityKind = params.get('docEntityKind') as DocumentEntityKind | null;
   const paramEntityId = params.get('docEntityId') ?? undefined;
 
-  const availableTabs = hubTabs.filter(tab => !(isViewer && tab === 'reconciliation'));
+  const availableTabs = hubTabs.filter(tab => !(tab === 'reconciliation' && !canFinanceRead));
   const initialTab = paramTab && availableTabs.includes(paramTab) ? paramTab : 'archive';
 
   const [activeTab, setActiveTab] = useState<DocumentsHubTab>(initialTab);
@@ -166,7 +166,7 @@ export function DocumentsHub(context: OperationContext) {
           }}
         />
       )}
-      {activeTab === 'reconciliation' && !isViewer && (
+      {activeTab === 'reconciliation' && canFinanceRead && (
         <ReconciliationDisputesPanel
           {...context}
           mode="invoices"
@@ -333,8 +333,12 @@ function DocumentsArchivePanel({
                   <div className="docs-badge-row">
                     <StatusBadge muted={doc.status !== 'ACTIVE'}>{labelOrKey(doc.status)}</StatusBadge>
                     {doc.versions?.[0] && (
-                      <StatusBadge muted={doc.versions[0].quarantined}>
-                        {doc.versions[0].quarantined ? d('QUARANTINED') : labelOrKey(doc.versions[0].scanStatus)}
+                      <StatusBadge muted={doc.versions[0].quarantined || doc.versions[0].scanStatus !== 'CLEAN'}>
+                        {doc.versions[0].quarantined
+                          ? d('QUARANTINED')
+                          : doc.versions[0].scanStatus === 'CLEAN'
+                            ? d('CLEAN')
+                            : d('QUARANTINE_RELEASED_UNSCANNED')}
                       </StatusBadge>
                     )}
                   </div>
@@ -837,8 +841,12 @@ function DocumentDetailDialog({
                 <li key={ver.id}>
                   <strong>v{ver.versionNumber} · {ver.originalFileName}</strong> ({ver.sizeBytes} bytes)
                   <div className="docs-badge-row" style={{ marginTop: 4 }}>
-                    <StatusBadge muted={ver.quarantined}>
-                      {ver.quarantined ? d('QUARANTINED') : d('CLEAN')}
+                    <StatusBadge muted={ver.quarantined || ver.scanStatus !== 'CLEAN'}>
+                      {ver.quarantined
+                        ? d('QUARANTINED')
+                        : ver.scanStatus === 'CLEAN'
+                          ? d('CLEAN')
+                          : d('QUARANTINE_RELEASED_UNSCANNED')}
                     </StatusBadge>
                     <StatusBadge muted>{labelOrKey(ver.scanStatus)}</StatusBadge>
                   </div>
@@ -938,7 +946,7 @@ function DocumentDetailDialog({
                 {doc.shares.map(sh => (
                   <li key={sh.id}>
                     <div style={{ flex: '1 1 200px' }}>
-                      <span>Target: {sh.targetOrgId ?? sh.bookingId ?? sh.tripId ?? '—'}</span>
+                      <span>{tr('Hedef:', 'Target:', 'Ziel:')} {sh.targetOrgId ?? sh.bookingId ?? sh.tripId ?? '—'}</span>
                       <small style={{ display: 'block' }}>{sh.revokedAt ? `${d('revokedAt')}: ${sh.revokedAt}` : d('ACTIVE')}</small>
                     </div>
                     {!sh.revokedAt && (
@@ -958,6 +966,7 @@ function DocumentDetailDialog({
             doc={doc}
             organizationId={organizationId}
             canWrite={canWrite}
+            canCreateInvoice={isAdmin}
             demo={demo}
             jobs={extractionsQuery.data ?? []}
             onRunExtract={(preferFixture, fixtureScenario) => extractMut.mutate({ preferFixture, fixtureScenario })}
@@ -999,6 +1008,7 @@ function OcrExtractionSection({
   doc,
   organizationId,
   canWrite,
+  canCreateInvoice,
   demo,
   jobs,
   onRunExtract,
@@ -1010,6 +1020,7 @@ function OcrExtractionSection({
   doc: DocumentView;
   organizationId: string;
   canWrite: boolean;
+  canCreateInvoice: boolean;
   demo?: boolean;
   jobs: DocumentExtractionJobView[];
   onRunExtract: (preferFixture: boolean, fixtureScenario?: 'FUEL_INVOICE' | 'CMR_STANDARD' | 'DRIVER_LICENSE' | 'ADR_CERT') => void;
@@ -1164,7 +1175,7 @@ function OcrExtractionSection({
                     <CheckCircle2 size={16} aria-hidden="true" /> {d('approveExtractionBtn')}
                   </Button>
                 )}
-                {latestJob.status === 'APPROVED' && ['INVOICE', 'FUEL_RECEIPT', 'TOLL_RECEIPT'].includes(doc.category) && (
+                {canCreateInvoice && latestJob.status === 'APPROVED' && ['INVOICE', 'FUEL_RECEIPT', 'TOLL_RECEIPT'].includes(doc.category) && (
                   <Button type="button" onClick={() => onCreateInvoiceFromExtraction(buildInvoicePrefill(latestJob))}>
                     {d('createInvoiceFromOcr')}
                   </Button>
@@ -1352,8 +1363,8 @@ function ComplianceRulesPanel({
         >
           <h3>{d('addRule')}</h3>
           <div className="operations-form-grid">
-            <FormField label="Rule Key"><input name="ruleKey" required maxLength={80} /></FormField>
-            <FormField label="Scope">
+            <FormField label={tr('Kural Anahtarı', 'Rule Key', 'Regelschlüssel')}><input name="ruleKey" required maxLength={80} /></FormField>
+            <FormField label={tr('Kapsam', 'Scope', 'Geltungsbereich')}>
               <select name="scopeKind" defaultValue="VEHICLE">
                 {requirementScopeKindSchema.options.map(sk => <option key={sk} value={sk}>{d(sk)}</option>)}
               </select>
@@ -1458,7 +1469,8 @@ function RetentionPoliciesPanel({ organization, userId, expire }: OperationConte
                 <div>
                   <strong>{d(pol.category)}</strong>
                   <p className="finance-meta">
-                    {pol.retentionDays} days · Anonymize: {pol.anonymizePersonalDataAfterDays ?? '—'} days · {pol.legalBasisNote}
+                    {pol.retentionDays} {tr('gün', 'days', 'Tage')} · {tr('Anonimleştirme:', 'Anonymize:', 'Anonymisierung:')}{' '}
+                    {pol.anonymizePersonalDataAfterDays ?? '—'} {tr('gün', 'days', 'Tage')} · {pol.legalBasisNote}
                   </p>
                 </div>
               </li>
