@@ -6,7 +6,7 @@ import { freightSchema, idSchema, profileView, tripSchema } from '@freightos/con
 import { PageHeader } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
-import { FinanceCalculator } from './finance-calculator';
+import { FinanceCalculator, type QuotePrefill } from './finance-calculator';
 import { useFinanceCopy } from './finance-copy';
 import { FinanceEntries, FinanceOverviewPanel, FinanceVariance } from './finance-ledger';
 import { FinanceProfilesPanel } from './finance-profiles';
@@ -17,7 +17,7 @@ import { OperationResult, type OperationContext } from './operations-ui';
 const sections = ['summary', 'profitability', 'revenue', 'expenses', 'profiles', 'scenarios'] as const;
 type Section = (typeof sections)[number];
 
-export default function FinanceWorkspace({ organization, userId }: OperationContext) {
+export default function FinanceWorkspace({ organization, userId, initialInputs }: OperationContext & { initialInputs?: QuotePrefill }) {
   const request = useWorkspaceRequest();
   const { operationApi } = useOperationsApi();
   const { label, t } = useFinanceCopy();
@@ -27,17 +27,15 @@ export default function FinanceWorkspace({ organization, userId }: OperationCont
   const managing = organization.role === 'OWNER' || organization.role === 'ADMIN';
   const organizationId = organization.id;
   const key = ['private', userId, 'finance', organizationId];
-  const [section, setSection] = useState<Section>(linkedTrip || linkedFreight || !managing ? 'profitability' : 'summary');
+  const [section, setSection] = useState<Section>(linkedTrip || linkedFreight || initialInputs || !managing ? 'profitability' : 'summary');
   const [chosen, setChosen] = useState(linkedTrip ? 'trip/' + linkedTrip : linkedFreight ? 'freight/' + linkedFreight : '');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const showSelector = section !== 'summary' && section !== 'profiles';
   const ledger = section === 'expenses' || section === 'revenue';
-  const [kind, recordId] = chosen.split('/');
-  const tripMode = kind === 'trip';
   const calculator = section === 'profitability' || section === 'scenarios';
   const needsProfiles = calculator || section === 'profiles';
-  const needsFleet = needsProfiles && (!tripMode || section === 'profiles');
+  const needsFleet = needsProfiles && (!chosen.startsWith('trip/') || section === 'profiles');
   const profiles = useQuery({ queryKey: [...key, 'profiles'], enabled: needsProfiles,
     queryFn: ({ signal }) => request('/finance/cost-profiles', profileView.array(), { organizationId, signal }) });
   const vehicles = useQuery({ queryKey: [...key, 'vehicles'], enabled: needsFleet,
@@ -49,6 +47,9 @@ export default function FinanceWorkspace({ organization, userId }: OperationCont
   const tripList = useQuery({ queryKey: [...key, 'trips', appliedSearch, ledger], enabled: showSelector,
     queryFn: ({ signal }) => operationApi.trips(organizationId, { limit: 50, search: appliedSearch || undefined,
       status: ledger ? 'COMPLETED' : undefined }, signal) });
+  const effectiveChosen = chosen || (initialInputs && freightList.data?.items[0] ? 'freight/' + freightList.data.items[0].id : '');
+  const [kind, recordId] = effectiveChosen.split('/');
+  const tripMode = kind === 'trip';
   const trip = useQuery({ queryKey: [...key, 'trip', recordId], enabled: !!recordId && tripMode && showSelector,
     queryFn: ({ signal }) => request('/trips/' + recordId, tripSchema, { organizationId, signal }) });
   const freight = useQuery({ queryKey: [...key, 'load', recordId], enabled: !!recordId && !tripMode && calculator,
@@ -60,7 +61,7 @@ export default function FinanceWorkspace({ organization, userId }: OperationCont
     ...(!ledger ? (freightList.data?.items ?? []).map(row => ({ value: 'freight/' + row.id, text: row.cargo + ' · ' + row.originCity + ' → ' + row.destinationCity })) : []),
   ];
   const labelChosen = tripMode ? trip.data?.reference : freight.data?.cargo;
-  const visibleChoice = ledger && !tripMode ? '' : chosen;
+  const visibleChoice = ledger && !tripMode ? '' : effectiveChosen;
   const selectedFallback = visibleChoice && !choices.some(row => row.value === visibleChoice);
   const resources = [profiles, vehicles, drivers];
 
@@ -93,9 +94,10 @@ export default function FinanceWorkspace({ organization, userId }: OperationCont
     {calculator && <>
       {recordId && <OperationResult pending={tripMode ? trip.isPending : freight.isPending} error={tripMode ? trip.error : freight.error}
         retry={() => { if (tripMode) void trip.refetch(); else void freight.refetch(); }} />}
-      <FinanceCalculator key={chosen + '/' + section} organizationId={organizationId} queryKey={key}
+      <FinanceCalculator key={effectiveChosen + '/' + section + (initialInputs?.routeLabel ?? '')} organizationId={organizationId} queryKey={key}
         trip={tripMode ? trip.data : undefined} freight={tripMode ? undefined : freight.data}
-        vehicles={vehicles.data?.items ?? []} drivers={drivers.data?.items ?? []} profiles={profiles.data ?? []} compare={section === 'scenarios'} />
+        vehicles={vehicles.data?.items ?? []} drivers={drivers.data?.items ?? []} profiles={profiles.data ?? []} compare={section === 'scenarios'}
+        initialInputs={initialInputs} />
       {managing && section === 'profitability' && trip.data?.status === 'COMPLETED' &&
         <FinanceVariance key={trip.data.id} trip={trip.data} organizationId={organizationId} queryKey={key} />}
     </>}

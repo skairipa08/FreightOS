@@ -5,6 +5,7 @@ import { demoCompanies, initialDemo, type DemoRole, type DemoState } from './fix
 import { finance, seedDemoEstimate } from './finance';
 import { marketplace } from './marketplace';
 import { matching } from './matching';
+import { routing } from './routing';
 import { operations, type DemoRequest } from './operations';
 
 const key = 'freightos-sprint-075-demo-v1';
@@ -53,6 +54,7 @@ export function openDemoStore(onStorageError: () => void) {
       let result: unknown;
       if (area === 'finance' || (area === 'marketplace' && id === 'listings' && detail === 'estimates')) result = finance(input);
       else if (area === 'matching') result = matching(input);
+      else if (area === 'routing') result = await routing(input);
       else if (area === 'marketplace') result = marketplace(input);
       else if (area === 'catalog' && !options.method) result = id === 'quality' ? {
         manufacturers: 0, families: 0, variants: 0, technical: 0, observations: 0, curves: 0, quarantined: 0,

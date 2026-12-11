@@ -11,8 +11,10 @@ import { AccessShell } from '@/features/accounts/access-shell';
 import { PasswordField } from '@/features/accounts/account-page';
 import { OrganizationSettings, SecuritySettings, TeamManagement } from '@/features/accounts/management';
 import { ApiError, privateApi, request } from './api-client';
+import type { QuotePrefill } from './finance-calculator';
 import { OperationsOverview } from './overview';
 import { Planning } from './planning';
+import { RoutingWorkspace } from './routing-workspace';
 import { Trips } from './trips';
 import { Drivers } from './drivers';
 import { Fleet } from './fleet';
@@ -116,10 +118,11 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const params = useSearchParams();
   const selected = params.get('organization');
   const requested = params.get('view');
-  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'finance', 'company', 'team', 'security', ...marketViews];
+  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'finance', 'company', 'team', 'security', ...marketViews];
   const view = views.find(item => item === requested) ?? 'overview';
   const [page, setPage] = useState(1);
   const [booking, setBooking] = useState<{ organizationId: string; freightId: string; pickupAt: string; deliveryAt: string; title: string }>();
+  const [financePrefill, setFinancePrefill] = useState<QuotePrefill | undefined>();
 
   function navigate(field: 'organization' | 'view', value: string, record?: Record<string, string>) {
     const next = new URLSearchParams(window.location.search);
@@ -184,8 +187,13 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
             clearBooking={() => setView('trips')} />}
           {currentView === 'freight' && <Listings organization={active} userId={user.id} expire={expire}
             publish={pilot?.shipper && active.role !== 'VIEWER' ? item => navigate('view', 'marketListings', { marketFreight: item.id }) : undefined} />}
-          {currentView === 'finance' && <FinanceWorkspace organization={active} userId={user.id} expire={expire} />}
+          {currentView === 'finance' && <FinanceWorkspace organization={active} userId={user.id} expire={expire} initialInputs={financePrefill} />}
           {currentView === 'planning' && <Planning organization={active} userId={user.id} expire={expire} />}
+          {currentView === 'routes' && <RoutingWorkspace organization={active} userId={user.id} expire={expire}
+            onTransferToFinance={prefill => {
+              setFinancePrefill(prefill);
+              navigate('view', 'finance');
+            }} />}
           {marketView && pilot && <MarketplaceWorkspace key={marketView} view={marketView}
             context={{ organization: active, userId: user.id, expire }} canQuote={pilot.carrier && active.role !== 'VIEWER'}
             freightId={marketFreight} planTrip={record => {

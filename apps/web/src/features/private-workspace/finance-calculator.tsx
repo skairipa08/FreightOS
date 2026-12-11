@@ -30,6 +30,9 @@ export type QuotePrefill = {
   currency?: 'EUR' | 'TRY' | 'USD' | 'GBP';
   loadedKm?: string;
   emptyKm?: string;
+  driveHours?: string;
+  tollAmount?: string;
+  routeLabel?: string;
 };
 
 export function FinanceCalculator({ organizationId, queryKey, trip, freight, vehicles, drivers, profiles, compare, market, demo, initialInputs }: {
@@ -196,7 +199,9 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
               ? (initialInputs?.loadedKm ?? freight?.distanceKm?.toString())
               : field === 'emptyKm'
                 ? initialInputs?.emptyKm
-                : undefined
+                : field === 'driveHours'
+                  ? initialInputs?.driveHours
+                  : undefined
           } />)}
         <DecimalField name="price" caption={label('price')} />
         {freight && <p className="finance-meta">{label('inheritedRevenue')} <strong>{money(freight.rateAmount, freight.currency)}</strong></p>}
@@ -236,7 +241,8 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
             <option value="AUTO">{label('automatic')}</option><option value="MISSING">{label('missing')}</option>
             <option value="NOT_APPLICABLE">{label('notApplicable')}</option>
           </FinanceSelect>
-          <DecimalField name={'lineAmount' + id} caption={label('amount')} />
+          <DecimalField name={'lineAmount' + id} caption={label('amount')}
+            defaultValue={category === 'TOLL' ? initialInputs?.tollAmount : undefined} />
           <FormField label={label('reason')}><input name={'lineReason' + id} maxLength={200} /></FormField>
           <Button className="secondary" onClick={() => setLines(items => items.filter(item => item.id !== id))}>{label('remove')}</Button>
         </div>)}

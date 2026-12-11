@@ -13,6 +13,7 @@ import { WorkspaceRequestProvider } from '../private-workspace/workspace-request
 import { isMarketView, useMarketCopy, type MarketView } from '../private-workspace/marketplace-copy';
 import { idSchema } from '@freightos/contracts';
 import type { OperationContext } from '../private-workspace/operations-ui';
+import type { QuotePrefill } from '../private-workspace/finance-calculator';
 import { demoCompanies, demoId, type DemoRole } from './fixtures';
 import { demoHref, demoSections, type DemoSection } from './routes';
 
@@ -21,6 +22,7 @@ const Fleet = dynamic(() => import('../private-workspace/fleet').then(module => 
 const Drivers = dynamic(() => import('../private-workspace/drivers').then(module => module.Drivers));
 const Trips = dynamic(() => import('../private-workspace/trips').then(module => module.Trips));
 const Planning = dynamic(() => import('../private-workspace/planning').then(module => module.Planning));
+const Routing = dynamic(() => import('../private-workspace/routing-workspace').then(module => module.RoutingWorkspace));
 const Listings = dynamic(() => import('../private-workspace/listings').then(module => module.Listings));
 const Finance = dynamic(() => import('../private-workspace/finance-workspace'));
 const Marketplace = dynamic(() => import('../private-workspace/marketplace-workspace'));
@@ -40,6 +42,7 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
   const [storageError, setStorageError] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [resetStatus, setResetStatus] = useState(false);
+  const [demoRoutePrefill, setDemoRoutePrefill] = useState<QuotePrefill | undefined>();
   useEffect(() => {
     let alive = true;
     void import('./store').then(({ openDemoStore }) => {
@@ -74,7 +77,7 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
   ];
   const requested = demoSections[section];
   const canOpen = requested && (!isMarketView(requested) || marketViews.includes(requested)) &&
-    (role === 'carrier' || !['fleet', 'drivers', 'trips', 'planning', 'finance', 'cpie'].includes(requested));
+    (role === 'carrier' || !['fleet', 'drivers', 'trips', 'planning', 'routes', 'finance', 'cpie'].includes(requested));
   const view: WorkspaceView = canOpen ? requested : 'overview';
   const go = (target: WorkspaceView) => router.push(demoHref(target));
   const company = demoCompanies[role];
@@ -120,7 +123,14 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
           {view === 'drivers' && <Drivers {...context} />}
           {view === 'trips' && <DemoTrips {...context} />}
           {view === 'planning' && <Planning {...context} />}
-          {view === 'finance' && <Finance {...context} />}
+          {view === 'routes' && <Routing {...context} onTransferToFinance={prefill => {
+            setDemoRoutePrefill(prefill);
+            try {
+              sessionStorage.setItem('freightos-demo-route-prefill', JSON.stringify(prefill));
+            } catch {}
+            go('finance');
+          }} />}
+          {view === 'finance' && <DemoFinanceBridge {...context} routePrefill={demoRoutePrefill} />}
           {view === 'cpie' && <CpieExamples />}
           {isMarketView(view) && <Marketplace key={view} view={view} context={context} canQuote={role === 'carrier'} planTrip={record => {
             router.push(demoHref('trips') + '?' + new URLSearchParams(record));
@@ -150,6 +160,21 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
       </Dialog>
     </PrivateShell>
   </QueryClientProvider>;
+}
+
+function DemoFinanceBridge(props: OperationContext & { routePrefill?: QuotePrefill }) {
+  const [storedPrefill] = useState<QuotePrefill | undefined>(() => {
+    if (props.routePrefill) return props.routePrefill;
+    try {
+      const raw = sessionStorage.getItem('freightos-demo-route-prefill');
+      if (raw) {
+        sessionStorage.removeItem('freightos-demo-route-prefill');
+        return JSON.parse(raw) as QuotePrefill;
+      }
+    } catch {}
+    return undefined;
+  });
+  return <Finance {...props} initialInputs={storedPrefill} />;
 }
 
 function DemoTrips(context: OperationContext) {
