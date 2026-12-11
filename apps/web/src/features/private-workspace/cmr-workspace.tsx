@@ -711,7 +711,7 @@ function CmrDetailCard({
       )}
 
       {signOpen && (
-        <Dialog open visibleTitle title={d('signCmr')} onOpenChange={setSignOpen} className="private-workspace private-dialog" closeLabel={t.close}>
+        <Dialog open drawer visibleTitle title={d('signCmr')} onOpenChange={setSignOpen} className="private-workspace private-dialog" closeLabel={t.close}>
           <form
             className="private-panel private-form"
             onSubmit={e => {
@@ -774,7 +774,7 @@ function CmrDetailCard({
       )}
 
       {amendOpen && activeRevision && (
-        <Dialog open visibleTitle title={d('amendCmr')} onOpenChange={setAmendOpen} className="private-workspace private-dialog" closeLabel={t.close}>
+        <Dialog open drawer visibleTitle title={d('amendCmr')} onOpenChange={setAmendOpen} className="private-workspace private-dialog" closeLabel={t.close}>
           <form
             className="private-panel private-form"
             onSubmit={e => {

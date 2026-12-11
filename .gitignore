@@ -15,6 +15,7 @@ coverage/
 pgdata/
 backups/
 mailbox/
+.data/
 *.log
 *.pem
 *.key

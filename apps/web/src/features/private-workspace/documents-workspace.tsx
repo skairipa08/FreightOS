@@ -471,6 +471,8 @@ function UploadDocumentDialog({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
     setSubmitError(null);
     if (!selectedFile) {
       setSubmitError(d('missingFile'));
@@ -489,7 +491,6 @@ function UploadDocumentDialog({
       return;
     }
 
-    const fd = new FormData(e.currentTarget);
     const entityKindRaw = String(fd.get('entityKind') ?? '').trim();
     const entityIdRaw = String(fd.get('entityId') ?? '').trim();
     const links = entityKindRaw && entityIdRaw

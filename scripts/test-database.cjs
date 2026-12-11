@@ -15,6 +15,7 @@ function testEnv() {
   return {
     ...process.env, DATABASE_URL: database.toString(), NODE_ENV: 'test',
     LOCAL_MAILBOX: mkdtempSync(resolve(tmpdir(), 'freightos-test-mailbox-')),
+    DOCUMENT_STORAGE_ROOT: mkdtempSync(resolve(tmpdir(), 'freightos-test-docs-')),
   };
 }
 

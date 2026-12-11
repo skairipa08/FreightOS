@@ -158,6 +158,7 @@
 .private-loading > span:last-child { width: min(72%, 400px); }
 .private-toast { border: 1px solid var(--private-control); border-radius: 5px; background: var(--private-input); color: var(--private-accent); padding: 10px 13px; margin-bottom: 12px; }
 .private-dialog { --surface: #142025; --muted: #a9bec0; background: var(--surface); width: min(100vw, 530px); padding: 36px 18px 18px; }
+.private-dialog:not(.detail-drawer) { top: min(12vh, 4rem); max-height: calc(100dvh - 6rem); overflow-y: auto; overflow-x: hidden; }
 .private-dialog .private-panel { padding: 14px 10px; margin: 0; border: 0; }
 .private-dialog .close { padding: 9px; top: 6px; right: 7px; }
 body:has(.private-app.light) .private-dialog {

@@ -355,6 +355,71 @@ const copy = {
     'Document changed concurrently. Please refresh and retry.',
     'Dokument wurde gleichzeitig geändert. Bitte aktualisieren und erneut versuchen.',
   ],
+  DOCUMENT_IMMUTABLE: [
+    'İptal edilmiş veya anonimleştirilmiş belge değiştirilemez.',
+    'Cancelled or anonymized documents cannot be modified.',
+    'Stornierte oder anonymisierte Dokumente können nicht geändert werden.',
+  ],
+  DOCUMENT_NOT_UPLOADED: [
+    'Dosyası henüz yüklenmemiş belge üzerinde bu işlem yapılamaz.',
+    'This action requires an uploaded document file.',
+    'Diese Aktion erfordert eine hochgeladene Dokumentdatei.',
+  ],
+  FILE_TOO_LARGE: [
+    'Dosya 10 MB sınırını aşıyor.',
+    'File exceeds the 10 MB limit.',
+    'Datei überschreitet das 10-MB-Limit.',
+  ],
+  DUPLICATE_INVOICE: [
+    'Aynı fatura numarası veya belge özetiyle aktif bir fatura zaten kayıtlı.',
+    'An active invoice with the same invoice number or file hash already exists.',
+    'Eine aktive Rechnung mit derselben Rechnungsnummer oder Datei-Hash existiert bereits.',
+  ],
+  INVOICE_NET_PLUS_TAX_MUST_EQUAL_GROSS: [
+    'Fatura net + vergi tutarı brüt toplama eşit olmalıdır.',
+    'Invoice net + tax must equal gross amount.',
+    'Rechnungs-Netto + Steuer muss dem Bruttobetrag entsprechen.',
+  ],
+  ALLOCATIONS_EXCEED_INVOICE_GROSS: [
+    'Sefer dağıtımları fatura brüt toplamını aşamaz.',
+    'Trip allocations cannot exceed invoice gross total.',
+    'Fahrtzuordnungen dürfen den Rechnungs-Bruttobetrag nicht überschreiten.',
+  ],
+  PAYMENT_EXCEEDS_INVOICE_GROSS: [
+    'Ödenen toplam tutar fatura brüt tutarını aşamaz.',
+    'Total paid amount cannot exceed invoice gross total.',
+    'Der gezahlte Gesamtbetrag darf den Rechnungs-Bruttobetrag nicht überschreiten.',
+  ],
+  WAIT_FEE_ALREADY_POSTED: [
+    'Bu uyuşmazlık için bekleme ücreti daha önce deftere işlendi.',
+    'Wait fee has already been posted to the ledger for this dispute.',
+    'Die Wartegebühr wurde für diesen Streitfall bereits gebucht.',
+  ],
+  DUPLICATE_WAIT_FEE: [
+    'Bu bekleme talebi için mükerrer finans kaydı engellendi.',
+    'Duplicate wait fee ledger entry blocked.',
+    'Doppelte Wartegebühren-Buchung blockiert.',
+  ],
+  EPOD_PARTIAL_DELIVERY_REQUIRES_QUANTITY_SHORTFALL: [
+    'Kısmi teslimat için eksik miktar veya beklenen/teslim edilen farkı girilmelidir.',
+    'Partial delivery requires a missing quantity or delivered shortfall.',
+    'Teillieferung erfordert eine Fehlmenge oder Lieferabweichung.',
+  ],
+  EPOD_RESERVATIONS_REQUIRED_FOR_RESERVATION_STATUS: [
+    'Şerhli teslimat için şerh açıklaması veya hasarlı miktar girilmelidir.',
+    'Delivery with reservations requires reservation notes or damaged quantity.',
+    'Zustellung mit Vorbehalt erfordert Vorbehaltshinweise oder Schadensmenge.',
+  ],
+  EPOD_REFUSAL_REASON_REQUIRED: [
+    'Teslimat reddi için şerh veya açıklama alanına gerekçe girilmelidir.',
+    'Refused delivery requires a reason in reservations or remarks.',
+    'Annahmeverweigerung erfordert eine Begründung.',
+  ],
+  EPOD_REFUSED_MUST_NOT_HAVE_POSITIVE_DELIVERED_QTY: [
+    'Reddedilen teslimatta teslim edilen miktar sıfır olmalıdır.',
+    'Refused delivery must not have positive delivered quantity.',
+    'Bei Annahmeverweigerung muss die zugestellte Menge null sein.',
+  ],
 } as const;
 
 export type DocsCopyKey = keyof typeof copy;
@@ -376,11 +441,19 @@ export function useDocumentsCopy() {
     tr,
     labelOrKey,
     errorText: (error: unknown) => {
-      if (error instanceof ApiError && error.code && Object.hasOwn(copy, error.code)) {
-        return copy[error.code as DocsCopyKey][idx];
+      if (error instanceof ApiError) {
+        if (error.code && Object.hasOwn(copy, error.code)) {
+          return copy[error.code as DocsCopyKey][idx];
+        }
+        return localizedError(error, t);
       }
-      if (error instanceof ApiError && error.message) {
-        return error.message;
+      if (error instanceof Error) {
+        if (Object.hasOwn(copy, error.message)) {
+          return copy[error.message as DocsCopyKey][idx];
+        }
+        if (error.message) {
+          return error.message;
+        }
       }
       return localizedError(error, t);
     },

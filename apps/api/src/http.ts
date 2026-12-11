@@ -51,10 +51,10 @@ export class ErrorFilter implements ExceptionFilter {
     const body = error instanceof BadRequestException ? error.getResponse() : undefined;
     const fields = body && typeof body === 'object' && 'fields' in body && Array.isArray(body.fields) ? body.fields : undefined;
     if (status >= 500) logger.error({ requestId: request.requestId, status }, 'İstek işlenemedi');
-    const conflict = status === 409 && error instanceof HttpException ? error.getResponse() : undefined;
-    const detail = conflict && typeof conflict === 'object' && 'code' in conflict && 'message' in conflict
-      && typeof conflict.code === 'string' && typeof conflict.message === 'string'
-      ? { code: conflict.code, message: conflict.message } : undefined;
+    const structured = (status === 403 || status === 409) && error instanceof HttpException ? error.getResponse() : undefined;
+    const detail = structured && typeof structured === 'object' && 'code' in structured && 'message' in structured
+      && typeof structured.code === 'string' && typeof structured.message === 'string'
+      ? { code: structured.code, message: structured.message } : undefined;
     sendError(response, request.requestId, status, fields, detail);
   }
 }
