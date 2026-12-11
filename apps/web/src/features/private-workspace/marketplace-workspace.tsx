@@ -1,20 +1,23 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
-import { freightSchema, marketAck, marketBid, marketBooking, marketChange, marketCompany, marketConversation,
+import { useRef, useState, type FormEvent } from 'react';
+import { freightSchema, idSchema, marketAck, marketBooking, marketChange, marketCompany, marketConversation,
   marketListing, marketMessage, marketMessageInput, marketMetrics, marketNotice, marketPage, marketQuery, marketSave,
   marketTemplate, profileView, trailerKind, vehiclePageSchema, vehicleTypeSchema } from '@freightos/contracts';
 import type { z } from 'zod';
 import { Bookmark, Plus } from 'lucide-react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FormField } from '@/components/ui/form-field';
-import { request } from './api-client';
+import { RegionalField } from '@/features/accounts/regional-field';
 import { FinanceCalculator } from './finance-calculator';
 import { useMarketCopy, type MarketView } from './marketplace-copy';
 import { marketKey, useMarketQuery, useMarketWrite, type Listing } from './marketplace-api';
 import { MarketListingEditor } from './marketplace-editor';
 import { MarketBids } from './marketplace-offers';
-import { tripContextOptions } from './operations-api';
+import { useOperationsApi } from './operations-api';
 import { formatOperationTime, organizationInstant } from './operations-time';
 import { formText, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
 import type { BookingTrip } from './trip-editor';
@@ -23,19 +26,21 @@ export default function MarketplaceWorkspace({ context, view, canQuote, freightI
   context: OperationContext; view: MarketView; canQuote: boolean; freightId?: string;
   planTrip: (record: BookingTrip) => void;
 }) {
+  const { tripContextOptions } = useOperationsApi();
   const company = useQuery(tripContextOptions(context));
   const { tr } = useMarketCopy();
+  const reference = idSchema.safeParse(useSearchParams().get('noticeRef')).data;
   return <div className="market-area">
     <OperationResult pending={company.isPending} error={company.error} retry={() => void company.refetch()} />
     {company.data && <>
-      {view === 'market' && <MarketplaceListings context={context} mine={false} canQuote={canQuote} timeZone={company.data.timeZone} />}
+      {view === 'market' && <MarketplaceListings context={context} mine={false} canQuote={canQuote} timeZone={company.data.timeZone} reference={reference} />}
       {view === 'marketListings' && <MarketplaceListings context={context} mine canQuote={false} timeZone={company.data.timeZone} freightId={freightId} />}
-      {view === 'marketBids' && <MarketBids context={context} timeZone={company.data.timeZone} />}
-      {view === 'marketJobs' && <MarketJobs context={context} timeZone={company.data.timeZone} planTrip={planTrip} />}
-      {view === 'marketMessages' && <MarketMessages context={context} timeZone={company.data.timeZone} />}
+      {view === 'marketBids' && <MarketBids context={context} timeZone={company.data.timeZone} reference={reference} />}
+      {view === 'marketJobs' && <MarketJobs context={context} timeZone={company.data.timeZone} planTrip={planTrip} reference={reference} />}
+      {view === 'marketMessages' && <MarketMessages context={context} timeZone={company.data.timeZone} reference={reference} />}
       {view === 'marketNotices' && <MarketNotices context={context} timeZone={company.data.timeZone} />}
     </>}
-    <small className="finance-meta">{tr('Erişim yalnızca pilot şirketlere açıktır.', 'Access is limited to pilot companies.', 'Zugang für Pilotunternehmen.')}</small>
+    {!context.demo && <small className="finance-meta">{tr('Erişim yalnızca pilot şirketlere açıktır.', 'Access is limited to pilot companies.', 'Zugang für Pilotunternehmen.')}</small>}
   </div>;
 }
 
@@ -59,15 +64,16 @@ export function MarketplaceMetrics({ context, open, views }: { context: Operatio
   </section>;
 }
 
-function MarketplaceListings({ context, mine, canQuote, timeZone, freightId }: {
-  context: OperationContext; mine: boolean; canQuote: boolean; timeZone: string; freightId?: string;
+function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, reference }: {
+  context: OperationContext; mine: boolean; canQuote: boolean; timeZone: string; freightId?: string; reference?: string;
 }) {
-  const { tr, t, money, status, locale } = useMarketCopy();
-  const [view, setView] = useState<'mine' | 'open' | 'saved' | 'requests'>(mine ? 'mine' : 'open');
+  const { tr, t, money, status, term, countryName, locale } = useMarketCopy();
+  const [view, setView] = useState<'mine' | 'open' | 'saved' | 'requests'>(reference ? 'requests' : mine ? 'mine' : 'open');
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [invalid, setInvalid] = useState(false);
-  const [detail, setDetail] = useState<string>();
+  const [detail, setDetail] = useState(reference);
+  const [detailOpener, setDetailOpener] = useState<HTMLButtonElement | null>(null);
   const [create, setCreate] = useState(Boolean(freightId));
   const [templates, setTemplates] = useState(false);
   const writable = context.organization.role !== 'VIEWER';
@@ -82,8 +88,6 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId }: {
   ] as const;
   const filterFields = [
     ['search', tr('Yük veya şehir', 'Cargo or city', 'Fracht oder Stadt'), 'search'],
-    ['originCountry', tr('Çıkış ülkesi (ISO)', 'Origin country (ISO)', 'Startland (ISO)'), 'text'],
-    ['destinationCountry', tr('Varış ülkesi (ISO)', 'Destination country (ISO)', 'Zielland (ISO)'), 'text'],
     ['originCity', tr('Çıkış şehri', 'Origin city', 'Startort'), 'text'],
     ['destinationCity', tr('Varış şehri', 'Destination city', 'Zielort'), 'text'],
     ['pickupOn', tr('Yükleme tarihi', 'Pickup date', 'Abholdatum'), 'date'],
@@ -114,7 +118,9 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId }: {
     </div>
     <form className="private-panel private-form market-filters" onSubmit={filter}>
       <div className="finance-fields">
-        {filterFields.slice(0, 3).map(([name, label, type]) => <FormField key={name} label={label}><input name={name} type={type} /></FormField>)}
+        <FormField label={filterFields[0][1]}><input name="search" type="search" /></FormField>
+        <RegionalField name="country" fieldName="originCountry" label={tr('Çıkış ülkesi', 'Origin country', 'Startland')} initial="" optional />
+        <RegionalField name="country" fieldName="destinationCountry" label={tr('Varış ülkesi', 'Destination country', 'Zielland')} initial="" optional />
         <FormField label={tr('Sıralama', 'Sort', 'Sortierung')}><select name="sort">
           <option value="newest">{tr('En yeni', 'Newest', 'Neueste')}</option><option value="pickup">{tr('Yükleme tarihi', 'Pickup date', 'Abholdatum')}</option>
           <option value="price">{tr('Fiyat', 'Price', 'Preis')}</option>
@@ -122,13 +128,13 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId }: {
       </div>
       <details><summary>{tr('Diğer filtreler', 'More filters', 'Weitere Filter')}</summary>
         <div className="finance-fields">
-          {filterFields.slice(3).map(([name, label, type]) => <FormField key={name} label={label}><input name={name} type={type} /></FormField>)}
+          {filterFields.slice(1).map(([name, label, type]) => <FormField key={name} label={label}><input name={name} type={type} /></FormField>)}
           <FormField label={tr('Yük tipi', 'Load type', 'Ladungsart')}><select name="mode"><option value="">—</option><option>FTL</option><option>LTL</option></select></FormField>
           <FormField label={tr('Araç tipi', 'Vehicle type', 'Fahrzeugtyp')}><select name="vehicleType"><option value="">—</option>
-            {vehicleTypeSchema.options.filter(code => code !== 'TRAILER').map(code => <option key={code}>{code}</option>)}
+            {vehicleTypeSchema.options.filter(code => code !== 'TRAILER').map(code => <option key={code} value={code}>{term(code)}</option>)}
           </select></FormField>
           <FormField label={tr('Dorse tipi', 'Trailer type', 'Aufliegertyp')}><select name="trailerKind"><option value="">—</option>
-            {trailerKind.options.map(code => <option key={code}>{code}</option>)}
+            {trailerKind.options.map(code => <option key={code} value={code}>{term(code)}</option>)}
           </select></FormField>
         </div>
       </details>
@@ -138,16 +144,27 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId }: {
     <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.total === 0} />
     {list.data && list.data.items.length > 0 && <div className="private-panel market-results">
       <OperationTable title={queryTitle} items={list.data.items} fields={[
-        { id: 'load', label: tr('Yük', 'Load', 'Fracht'), render: row => <Button className="secondary market-row-button" onClick={() => setDetail(row.id)}>{row.terms.title}</Button> },
-        { id: 'lane', label: tr('Güzergâh', 'Route', 'Strecke'), render: row => <span>{row.terms.originCity} ({row.terms.originCountry}) → {row.terms.destinationCity} ({row.terms.destinationCountry})</span> },
-        { id: 'pickup', label: tr('Yükleme', 'Pickup', 'Abholung'), render: row => <time dateTime={row.terms.pickup.start}>{formatOperationTime(row.terms.pickup.start, locale, timeZone)}</time> },
-        { id: 'weight', label: tr('Yük tipi', 'Load type', 'Ladungsart'), render: row => <span>{row.terms.mode} · {row.terms.weightKg.toLocaleString(locale)} kg</span> },
-        { id: 'price', label: tr('Fiyat', 'Price', 'Preis'), render: row => <strong>{money(row.terms.price, row.terms.currency)}</strong> },
+        { id: 'load', label: tr('Yük', 'Load', 'Fracht'), render: row => <Button className="secondary market-row-button" onClick={event => {
+          setDetailOpener(event.currentTarget);
+          setDetail(row.id);
+        }}>{row.terms.title}</Button> },
+        { id: 'lane', label: tr('Güzergâh', 'Route', 'Strecke'), render: row => <span>{row.terms.originCity}, {countryName(row.terms.originCountry)} → {row.terms.destinationCity}, {countryName(row.terms.destinationCountry)}</span> },
+        { id: 'pickup', label: tr('Yükleme aralığı', 'Pickup window', 'Abholfenster'), render: row => <span>
+          <time dateTime={row.terms.pickup.start}>{formatOperationTime(row.terms.pickup.start, locale, timeZone)}</time>{' – '}
+          <time dateTime={row.terms.pickup.end}>{formatOperationTime(row.terms.pickup.end, locale, timeZone)}</time></span> },
+        { id: 'weight', label: tr('Yük ve araç', 'Cargo and vehicle', 'Fracht und Fahrzeug'), render: row => <span>
+          {row.terms.mode} · {row.terms.weightKg.toLocaleString(locale)} kg<small>{[row.terms.vehicleType, row.terms.trailerKind].flatMap(code => code ? [term(code)] : []).join(' · ')}</small></span> },
+        { id: 'price', label: tr('Fiyat', 'Price', 'Preis'), render: row => <strong className="market-cell-price">{money(row.terms.price, row.terms.currency)}</strong> },
+        { id: 'verification', label: tr('Şirket', 'Company', 'Unternehmen'), render: row => <span>{row.owner.name}<small>{row.owner.verified
+          ? tr('Doğrulanmış', 'Verified', 'Verifiziert') : tr('Doğrulanmamış', 'Unverified', 'Nicht verifiziert')}</small></span> },
         { id: 'status', label: t.status, render: row => <span>{status(row.status)}{row.saved && <Bookmark size={14} aria-label={tr('Kaydedildi', 'Saved', 'Gespeichert')} />}</span> },
       ]} />
       <OperationPager page={page} limit={20} total={list.data.total} change={setPage} />
     </div>}
-    {detail && <ListingDetail key={detail} context={context} id={detail} canQuote={canQuote} timeZone={timeZone} close={() => setDetail(undefined)} />}
+    {detail && <ListingDetail key={detail} context={context} id={detail} canQuote={canQuote} timeZone={timeZone} returnFocus={detailOpener} close={() => {
+      setDetail(undefined);
+      requestAnimationFrame(() => detailOpener?.focus({ preventScroll: true }));
+    }} />}
     {create && <CreateListing context={context} timeZone={timeZone} freightId={freightId} close={() => setCreate(false)}
       saved={row => { setCreate(false); setDetail(row.id); }} />}
     {templates && <MarketTemplates context={context} timeZone={timeZone} close={() => setTemplates(false)}
@@ -158,6 +175,7 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId }: {
 function CreateListing({ context, timeZone, freightId, close, saved }: {
   context: OperationContext; timeZone: string; freightId?: string; close: () => void; saved: (row: Listing) => void;
 }) {
+  const request = useWorkspaceRequest();
   const { t, tr } = useMarketCopy();
   const [id] = useState(() => crypto.randomUUID());
   const carriers = useMarketQuery(context, '/carriers?limit=50', marketCompany.array());
@@ -169,16 +187,16 @@ function CreateListing({ context, timeZone, freightId, close, saved }: {
     className="private-workspace private-dialog market-drawer" closeLabel={t.close}>
     <OperationResult pending={!!freightId && freight.isPending} error={freight.error ?? carriers.error}
       retry={() => { void carriers.refetch(); if (freightId) void freight.refetch(); }} />
-    {(!freightId || freight.data) && <MarketListingEditor title={tr('İlan şartları', 'Listing terms', 'Inseratbedingungen')} timeZone={timeZone}
+    {(!freightId || freight.data) && <MarketListingEditor title={tr('İlan şartları', 'Listing terms', 'Inseratbedingungen')} timeZone={timeZone} demo={context.demo}
       recipients={carriers.data ?? []} freight={freight.data} busy={write.isPending} error={write.error}
       save={(terms, recipientId) => write.mutate({ method: 'POST', path: '/listings', body: { id, terms, recipientId, freightId } })} />}
   </Dialog>;
 }
 
-function ListingDetail({ context, id, timeZone, canQuote, close }: {
-  context: OperationContext; id: string; timeZone: string; canQuote: boolean; close: () => void;
+function ListingDetail({ context, id, timeZone, canQuote, close, returnFocus }: {
+  context: OperationContext; id: string; timeZone: string; canQuote: boolean; close: () => void; returnFocus?: HTMLElement | null;
 }) {
-  const { t, tr, locale, status, money, errorText } = useMarketCopy();
+  const { t, tr, locale, status, money, term, errorText } = useMarketCopy();
   const [panel, setPanel] = useState<'terms' | 'quote' | 'bids' | 'edit'>('terms');
   const [estimate, setEstimate] = useState<{ id: string; version: number }>();
   const [notice, setNotice] = useState('');
@@ -196,7 +214,7 @@ function ListingDetail({ context, id, timeZone, canQuote, close }: {
     method: 'PATCH', path: '/listings/' + row.id + '/status', body: { version: row.version, status: value },
   });
   const title = row?.terms.title ?? tr('İlan detayı', 'Listing details', 'Inseratdetails');
-  return <Dialog open onOpenChange={open => { if (!open && !write.isPending) close(); }} title={title} drawer visibleTitle
+  return <Dialog open onOpenChange={open => { if (!open && !write.isPending) close(); }} title={title} drawer visibleTitle returnFocus={returnFocus}
     className="private-workspace private-dialog market-drawer" closeLabel={t.close}>
     <OperationResult pending={listing.isPending} error={listing.error} retry={() => void listing.refetch()} />
     {row && <>
@@ -217,10 +235,10 @@ function ListingDetail({ context, id, timeZone, canQuote, close }: {
           <div><dt>{tr('Yük ve ekipman', 'Cargo and equipment', 'Fracht und Ausrüstung')}</dt><dd>{[
             row.terms.mode, row.terms.category, row.terms.weightKg.toLocaleString(locale) + ' kg',
             row.terms.volumeM3 && row.terms.volumeM3 + ' m³', row.terms.pallets && row.terms.pallets + ' ' + tr('palet', 'pallets', 'Paletten'),
-            row.terms.vehicleType, row.terms.trailerKind, row.terms.temperatureC !== null && row.terms.temperatureC + ' °C',
+            row.terms.vehicleType && term(row.terms.vehicleType), row.terms.trailerKind && term(row.terms.trailerKind), row.terms.temperatureC !== null && row.terms.temperatureC + ' °C',
             row.terms.adr && 'ADR', row.terms.equipment,
           ].filter(Boolean).join(' · ')}</dd></div>
-          <div><dt>{tr('Fiyat ve vade', 'Price and payment', 'Preis und Zahlungsziel')}</dt><dd>{money(row.terms.price, row.terms.currency)} · {row.terms.taxBasis}
+          <div><dt>{tr('Fiyat ve vade', 'Price and payment', 'Preis und Zahlungsziel')}</dt><dd>{money(row.terms.price, row.terms.currency)} · {term(row.terms.taxBasis)}
             {row.terms.paymentDays !== null && ' · ' + row.terms.paymentDays + ' ' + tr('gün', 'days', 'Tage')}</dd></div>
           {row.terms.conditions && <div><dt>{tr('Şartlar', 'Terms', 'Bedingungen')}</dt><dd>{row.terms.conditions}</dd></div>}
           {row.privateTerms && <div><dt>{tr('Özel bilgiler', 'Private details', 'Private Angaben')}</dt><dd>{Object.values(row.privateTerms).filter(Boolean).join(' · ') || '—'}</dd></div>}
@@ -258,6 +276,7 @@ function ListingDetail({ context, id, timeZone, canQuote, close }: {
 }
 
 function QuotePanel({ context, row, estimated }: { context: OperationContext; row: Listing; estimated: (id: string) => void }) {
+  const request = useWorkspaceRequest();
   const { tr } = useMarketCopy();
   const organizationId = context.organization.id;
   const key = marketKey(context.userId, organizationId);
@@ -270,7 +289,7 @@ function QuotePanel({ context, row, estimated }: { context: OperationContext; ro
     <OperationResult pending={vehicles.isPending || profiles.isPending} error={vehicles.error ?? profiles.error}
       retry={() => { void vehicles.refetch(); void profiles.refetch(); }} />
     {vehicles.data && profiles.data && <FinanceCalculator organizationId={organizationId} queryKey={key} vehicles={vehicles.data.items}
-      drivers={[]} profiles={profiles.data} compare={false} market={{ id: row.id, version: row.version, terms: row.terms, estimated }} />}
+      drivers={[]} profiles={profiles.data} compare={false} demo={context.demo} market={{ id: row.id, version: row.version, terms: row.terms, estimated }} />}
   </>;
 }
 
@@ -313,11 +332,11 @@ function MarketTemplates({ context, timeZone, close, saved }: {
   </Dialog>;
 }
 
-function MarketJobs({ context, timeZone, planTrip }: {
-  context: OperationContext; timeZone: string; planTrip: (record: BookingTrip) => void;
+function MarketJobs({ context, timeZone, planTrip, reference }: {
+  context: OperationContext; timeZone: string; planTrip: (record: BookingTrip) => void; reference?: string;
 }) {
-  const { tr, t, money, locale, status, errorText } = useMarketCopy();
-  const [selected, setSelected] = useState<string>();
+  const { tr, t, money, term, locale, status, errorText } = useMarketCopy();
+  const [selected, setSelected] = useState(reference);
   const list = useMarketQuery(context, '/bookings?limit=50', marketBooking.array(), true, true);
   const write = useMarketWrite(context, marketBooking);
   const row = list.data?.find(item => item.id === selected);
@@ -328,21 +347,37 @@ function MarketJobs({ context, timeZone, planTrip }: {
       items={list.data} fields={[
         { id: 'job', label: tr('Yük', 'Load', 'Fracht'), render: item => <Button className="secondary" onClick={() => setSelected(item.id)}>{item.listing.title}</Button> },
         { id: 'company', label: tr('Taraflar', 'Parties', 'Beteiligte'), render: item => <span>{item.shipper.name} → {item.carrier.name}</span> },
-        { id: 'price', label: tr('Navlun', 'Freight rate', 'Frachtrate'), render: item => <strong>{money(item.terms.price, item.terms.currency)} · {item.terms.taxBasis}</strong> },
+        { id: 'price', label: tr('Navlun', 'Freight rate', 'Frachtrate'), render: item => <strong className="market-cell-price">{money(item.terms.price, item.terms.currency)} · {term(item.terms.taxBasis)}</strong> },
         { id: 'status', label: t.status, render: item => <span>{status(item.status)}</span> },
       ]} /></div>}
     {row && <Dialog open onOpenChange={open => { if (!open && !write.isPending) setSelected(undefined); }} title={row.listing.title} drawer visibleTitle
       className="private-workspace private-dialog market-drawer" closeLabel={t.close}>
-      <p>{row.shipper.name} → {row.carrier.name} · {status(row.status)}</p>
-      <dl className="finance-compact">
-        <div><dt>{tr('Anlaşılan navlun', 'Agreed freight rate', 'Vereinbarte Frachtrate')}</dt><dd>{money(row.terms.price, row.terms.currency)} · {row.terms.taxBasis}</dd></div>
+      <div className="market-job-section">
+        <h3>{tr('Taşıma özeti', 'Transport summary', 'Transportübersicht')}</h3>
+        <p>{row.listing.originCity} → {row.listing.destinationCity} · {status(row.status)}</p>
+        <dl className="finance-compact">
+        <div><dt>{tr('Taraflar', 'Parties', 'Beteiligte')}</dt><dd>{row.shipper.name} → {row.carrier.name}</dd></div>
+        <div><dt>{tr('Anlaşılan navlun', 'Agreed freight rate', 'Vereinbarte Frachtrate')}</dt><dd>{money(row.terms.price, row.terms.currency)} · {term(row.terms.taxBasis)}</dd></div>
+        <div><dt>{tr('Vade (gün)', 'Payment terms (days)', 'Zahlungsziel (Tage)')}</dt><dd>{row.terms.paymentDays ?? '—'}</dd></div>
+        {row.terms.conditions && <div><dt>{tr('Ticari şartlar', 'Commercial terms', 'Geschäftsbedingungen')}</dt><dd>{row.terms.conditions}</dd></div>}
         <div><dt>{tr('Yükleme ve teslim', 'Pickup and delivery', 'Abholung und Zustellung')}</dt><dd>{date(row.terms.pickupAt)} → {date(row.terms.deliveryAt)} · {timeZone}</dd></div>
-        <div><dt>{tr('İlan ve teklif sürümü', 'Listing and bid revisions', 'Inserat- und Angebotsversion')}</dt><dd>v{row.listingVersion} / v{row.bidVersion}</dd></div>
-        {row.status === 'PENDING' && <div><dt>{tr('Onay süresi', 'Confirmation deadline', 'Bestätigungsfrist')}</dt><dd>{date(row.expiresAt)}</dd></div>}
         {row.transportStatus && <div><dt>{tr('Sefer durumu', 'Trip status', 'Fahrtstatus')}</dt><dd>{status(row.transportStatus)}</dd></div>}
         {row.privateTerms && <div><dt>{tr('Adres ve irtibat', 'Address and contact', 'Adresse und Kontakt')}</dt><dd>{
           [row.privateTerms.originAddress, row.privateTerms.destinationAddress, row.privateTerms.contact].filter(Boolean).join(' · ') || '—'}</dd></div>}
-      </dl>
+        </dl>
+      </div>
+      <div className="market-job-section">
+        <h3>{tr('Onay geçmişi', 'Confirmation history', 'Bestätigungsverlauf')}</h3>
+        <dl className="finance-compact">
+          <div><dt>{tr('Seçilen teklif sürümü', 'Selected bid revision', 'Gewählte Angebotsversion')}</dt><dd>v{row.bidVersion}</dd></div>
+          <div><dt>{tr('Seçim zamanı', 'Selected on', 'Ausgewählt am')}</dt><dd>{date(row.selectedAt)}</dd></div>
+          {row.confirmedAt && <div><dt>{tr('Onay zamanı', 'Confirmed on', 'Bestätigt am')}</dt><dd>{date(row.confirmedAt)}</dd></div>}
+          {row.status === 'PENDING' && <div><dt>{tr('Onay süresi', 'Confirmation deadline', 'Bestätigungsfrist')}</dt><dd>{date(row.expiresAt)}</dd></div>}
+        </dl>
+      </div>
+      {!context.demo && <Link className="market-resource-link" href={marketHref(context, 'marketMessages', row.bidId)}>
+        {tr('İlgili konuşma', 'Related conversation', 'Zugehörige Unterhaltung')}
+      </Link>}
       {row.carrier.id === context.organization.id && row.status === 'PENDING' && ['OWNER', 'ADMIN'].includes(context.organization.role) &&
         <div className="private-actions">{[true, false].map(confirm => <Button key={String(confirm)} disabled={write.isPending} className={confirm ? '' : 'secondary'}
           onClick={() => write.mutate({ method: 'PATCH', path: '/bookings/' + row.id + '/confirm', body: { version: row.bidVersion, confirm } })}>
@@ -356,9 +391,9 @@ function MarketJobs({ context, timeZone, planTrip }: {
   </>;
 }
 
-function MarketMessages({ context, timeZone }: { context: OperationContext; timeZone: string }) {
+function MarketMessages({ context, timeZone, reference }: { context: OperationContext; timeZone: string; reference?: string }) {
   const { tr, locale, errorText } = useMarketCopy();
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(reference);
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState(false);
   const groups = useMarketQuery(context, '/conversations?limit=50', marketConversation.array(), true, true);
@@ -366,18 +401,28 @@ function MarketMessages({ context, timeZone }: { context: OperationContext; time
   const send = useMarketWrite(context, marketMessage, () => setText(''));
   const mark = useMarketWrite(context, marketAck);
   const row = groups.data?.find(item => item.id === selected);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const listSelection = useRef<HTMLButtonElement>(null);
   return <>
     <OperationResult pending={groups.isPending} error={groups.error} retry={() => void groups.refetch()} empty={groups.data?.length === 0} />
-    {!!groups.data?.length && <div className="market-messages">
+    {!!groups.data?.length && <div className="market-messages" data-thread-open={Boolean(row)}>
       <ul className="market-inbox private-panel" aria-label={tr('Konuşmalar', 'Conversations', 'Unterhaltungen')}>{groups.data.map(item => <li key={item.id}>
-        <Button className="secondary" aria-pressed={selected === item.id} onClick={() => { setSelected(item.id); setText(''); setInvalid(false); send.reset(); }}>
+        <Button className="secondary" aria-pressed={selected === item.id} ref={selected === item.id ? listSelection : undefined}
+          onClick={() => { setSelected(item.id); setText(''); setInvalid(false); send.reset(); requestAnimationFrame(() => heading.current?.focus()); }}>
           <strong>{item.listingTitle}</strong><span>{item.participant.name}{item.unread > 0 && ' · ' + item.unread}</span>
         </Button>
       </li>)}</ul>
       {row && <section className="private-panel market-thread" aria-label={row.listingTitle}>
-        <h2>{row.participant.name}</h2>
+        <Button className="secondary market-back" onClick={() => {
+          const previous = listSelection.current;
+          setSelected(undefined);
+          requestAnimationFrame(() => previous?.focus());
+        }}>{tr('Konuşmalara dön', 'Back to conversations', 'Zurück zu Unterhaltungen')}</Button>
+        <h2 ref={heading} tabIndex={-1}>{row.participant.name}</h2>
+        <p className="finance-meta">{row.listingTitle}</p>
         <OperationResult pending={messages.isPending} error={messages.error} retry={() => void messages.refetch()} empty={messages.data?.length === 0} />
         {messages.data && <ol className="market-message-list">{[...messages.data].reverse().map(item => <li key={item.id} data-mine={item.mine}>
+          <small>{item.mine ? tr('Siz', 'You', 'Sie') : row.participant.name}</small>
           <p>{item.body}</p><time dateTime={item.createdAt}>{formatOperationTime(item.createdAt, locale, timeZone)}</time>
         </li>)}</ol>}
         {row.unread > 0 && <Button className="secondary" disabled={mark.isPending} onClick={() => mark.mutate({
@@ -408,6 +453,10 @@ function MarketNotices({ context, timeZone }: { context: OperationContext; timeZ
     BID_SUBMITTED: tr('Yeni teklif', 'New bid', 'Neues Angebot'),
     BID_COUNTERED: tr('Karşı teklif', 'Counteroffer', 'Gegenangebot'),
     BID_REVISED: tr('Teklif revize edildi', 'Bid revised', 'Angebot überarbeitet'),
+    BID_ACCEPTED: tr('Teklif kabul edildi', 'Bid accepted', 'Angebot angenommen'),
+    BID_WITHDRAWN: tr('Teklif geri çekildi', 'Bid withdrawn', 'Angebot zurückgezogen'),
+    BID_REJECTED: tr('Teklif reddedildi', 'Bid rejected', 'Angebot abgelehnt'),
+    BID_EXPIRED: tr('Teklifin süresi doldu', 'Bid expired', 'Angebot abgelaufen'),
     BID_STALE: tr('İlan şartları değişti', 'Listing terms changed', 'Inseratbedingungen geändert'),
     BOOKING_REQUEST: tr('Rezervasyon onay bekliyor', 'Booking awaits confirmation', 'Buchung wartet auf Bestätigung'),
     BOOKING_CONFIRMED: tr('Rezervasyon kesinleşti', 'Booking confirmed', 'Buchung bestätigt'),
@@ -419,11 +468,32 @@ function MarketNotices({ context, timeZone }: { context: OperationContext; timeZ
   return <>
     <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
     {!!list.data?.length && <ul className="private-panel market-notices">{list.data.map(row => <li key={row.id}>
-      <div><strong>{kinds[row.kind] ?? row.kind}</strong><time dateTime={row.createdAt}>{formatOperationTime(row.createdAt, locale, timeZone)}</time></div>
+      <div><strong>{kinds[row.kind] ?? tr('Pazaryeri güncellemesi', 'Marketplace update', 'Marktplatzaktualisierung')}</strong>
+        <time dateTime={row.createdAt}>{formatOperationTime(row.createdAt, locale, timeZone)} · {timeZone}</time>
+        {noticeTarget(row.kind) && <Link href={marketHref(context, noticeTarget(row.kind)!, row.resourceId)}>
+          {tr('İlgili kaydı aç', 'Open related record', 'Zugehörigen Eintrag öffnen')}
+        </Link>}
+      </div>
       {row.readAt ? <span>{tr('Okundu', 'Read', 'Gelesen')}</span> : <Button className="secondary" disabled={mark.isPending} onClick={() => mark.mutate({
         method: 'PATCH', path: '/notifications/' + row.id + '/read', body: { read: true },
       })}>{tr('Okundu olarak işaretle', 'Mark as read', 'Als gelesen markieren')}</Button>}
     </li>)}</ul>}
     {mark.error && <p role="alert">{errorText(mark.error)}</p>}
   </>;
+}
+
+function noticeTarget(kind: string): MarketView | undefined {
+  if (kind.startsWith('BID_')) return 'marketBids';
+  if (kind.startsWith('BOOKING_')) return 'marketJobs';
+  if (kind === 'MESSAGE_RECEIVED') return 'marketMessages';
+  if (kind === 'REQUEST_RECEIVED') return 'market';
+}
+
+function marketHref(context: OperationContext, view: MarketView, reference: string) {
+  if (context.demo) {
+    const route = { market: 'marketplace', marketListings: 'listings', marketBids: 'bids',
+      marketJobs: 'jobs', marketMessages: 'messages', marketNotices: 'notifications' }[view];
+    return '/app/' + route + '?' + new URLSearchParams({ noticeRef: reference });
+  }
+  return '/private-workspace?' + new URLSearchParams({ view, organization: context.organization.id, noticeRef: reference });
 }

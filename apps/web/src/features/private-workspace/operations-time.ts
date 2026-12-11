@@ -26,5 +26,7 @@ export function organizationInstant(value: string, timeZone: string) {
 }
 
 export function formatOperationTime(value: string, locale: string, timeZone: string) {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value));
+  return new Intl.DateTimeFormat(locale, locale === 'tr'
+    ? { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }
+    : { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value));
 }

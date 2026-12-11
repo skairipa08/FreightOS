@@ -11,11 +11,11 @@ import { formNumber, formText, OperationResult, OperationTable, type OperationCo
 type Bid = z.infer<typeof marketBid>;
 const active = ['SUBMITTED', 'COUNTERED', 'REVISED', 'ACCEPTED'];
 
-export function MarketBids({ context, listing, timeZone, estimateId, canBid }: {
-  context: OperationContext; listing?: Listing; timeZone: string; estimateId?: string; canBid?: boolean;
+export function MarketBids({ context, listing, timeZone, estimateId, canBid, reference }: {
+  context: OperationContext; listing?: Listing; timeZone: string; estimateId?: string; canBid?: boolean; reference?: string;
 }) {
-  const { tr, t, status, money, locale } = useMarketCopy();
-  const [selected, setSelected] = useState<string>();
+  const { tr, t, status, money, term, locale } = useMarketCopy();
+  const [selected, setSelected] = useState(reference);
   const [newBid, setNewBid] = useState(false);
   const [compare, setCompare] = useState(false);
   const [page, setPage] = useState(1);
@@ -37,19 +37,20 @@ export function MarketBids({ context, listing, timeZone, estimateId, canBid }: {
       {listing?.mine && <Button className="secondary" aria-pressed={compare} disabled={list.data.length < 2} onClick={() => setCompare(value => !value)}>
         {tr('Teklifleri karşılaştır', 'Compare bids', 'Angebote vergleichen')}
       </Button>}
-      {compare ? <div className="market-compare">
-        {list.data.map(row => <section className="private-panel" key={row.id}>
-          <Button className="secondary" onClick={() => setSelected(row.id)}>{row.carrier.name}</Button>
-          <BidSummary row={row} timeZone={timeZone} />
-        </section>)}
-      </div> : <div className="private-panel market-results"><OperationTable title={label} items={list.data} fields={[
+      <div className="private-panel market-results"><OperationTable title={label} items={list.data} fields={[
         { id: 'bid', label: tr('Teklif', 'Bid', 'Angebot'), render: row => <Button className="secondary" onClick={() => setSelected(row.id)}>
           {listing ? row.carrier.name : row.listingTitle}
         </Button> },
-        { id: 'price', label: tr('Fiyat', 'Price', 'Preis'), render: row => <strong>{money(row.terms.price, row.terms.currency)} · {row.terms.taxBasis}</strong> },
+        { id: 'price', label: tr('Fiyat', 'Price', 'Preis'), render: row => <strong className="market-cell-price">{money(row.terms.price, row.terms.currency)} · {term(row.terms.taxBasis)}</strong> },
         { id: 'pickup', label: tr('Yükleme', 'Pickup', 'Abholung'), render: row => <time dateTime={row.terms.pickupAt}>{date(row.terms.pickupAt)}</time> },
+        ...(compare ? [
+          { id: 'delivery', label: tr('Teslim', 'Delivery', 'Zustellung'), render: (row: Bid) => <time dateTime={row.terms.deliveryAt}>{date(row.terms.deliveryAt)}</time> },
+          { id: 'payment', label: tr('Vade (gün)', 'Payment days', 'Zahlungsziel (Tage)'), render: (row: Bid) => row.terms.paymentDays ?? '—' },
+          { id: 'company', label: tr('Doğrulama', 'Verification', 'Verifizierung'), render: (row: Bid) => row.carrier.verified
+            ? tr('Doğrulandı', 'Verified', 'Verifiziert') : tr('Doğrulanmadı', 'Unverified', 'Nicht verifiziert') },
+        ] : []),
         { id: 'status', label: t.status, render: row => <span>{status(row.status)} · v{row.version}</span> },
-      ]} /></div>}
+      ]} /></div>
     </>}
     {(page > 1 || list.data?.length === limit) && <div className="private-actions private-pagination">
       <Button className="secondary" disabled={page === 1} onClick={() => { setPage(page - 1); setSelected(undefined); }}>{t.previous}</Button>
@@ -61,14 +62,14 @@ export function MarketBids({ context, listing, timeZone, estimateId, canBid }: {
 }
 
 function BidSummary({ row, timeZone }: { row: Bid; timeZone: string }) {
-  const { tr, money, status, locale } = useMarketCopy();
+  const { tr, money, term, status, locale } = useMarketCopy();
   const date = (value: string) => formatOperationTime(value, locale, timeZone);
   const terms = row.terms;
   return <dl className="finance-compact">
-    <div><dt>{tr('Fiyat', 'Price', 'Preis')}</dt><dd><strong>{money(terms.price, terms.currency)} · {terms.taxBasis}</strong></dd></div>
+    <div><dt>{tr('Fiyat', 'Price', 'Preis')}</dt><dd><strong>{money(terms.price, terms.currency)} · {term(terms.taxBasis)}</strong></dd></div>
     <div><dt>{tr('Yükleme ve teslim', 'Pickup and delivery', 'Abholung und Zustellung')}</dt><dd>{date(terms.pickupAt)} → {date(terms.deliveryAt)}</dd></div>
     <div><dt>{tr('Geçerlilik', 'Validity', 'Gültigkeit')}</dt><dd>{date(terms.validUntil)} · {timeZone}</dd></div>
-    <div><dt>{tr('Araç ve dorse', 'Vehicle and trailer', 'Fahrzeug und Auflieger')}</dt><dd>{[terms.vehicleType, terms.trailerKind].filter(Boolean).join(' · ') || '—'}</dd></div>
+    <div><dt>{tr('Araç ve dorse', 'Vehicle and trailer', 'Fahrzeug und Auflieger')}</dt><dd>{[terms.vehicleType, terms.trailerKind].flatMap(code => code ? [term(code)] : []).join(' · ') || '—'}</dd></div>
     <div><dt>{tr('Vade (gün)', 'Payment terms (days)', 'Zahlungsziel (Tage)')}</dt><dd>{terms.paymentDays ?? '—'}</dd></div>
     {terms.conditions && <div><dt>{tr('Şartlar', 'Terms', 'Bedingungen')}</dt><dd>{terms.conditions}</dd></div>}
     {terms.note && <div><dt>{tr('Teklif notu', 'Bid note', 'Angebotsnotiz')}</dt><dd>{terms.note}</dd></div>}
@@ -81,7 +82,7 @@ function BidSummary({ row, timeZone }: { row: Bid; timeZone: string }) {
 function BidDetail({ context, row, supplied, timeZone, estimateId, close }: {
   context: OperationContext; row: Bid; supplied?: Listing; timeZone: string; estimateId?: string; close: () => void;
 }) {
-  const { tr, t, locale, money, errorText } = useMarketCopy();
+  const { tr, t, locale, money, term, errorText } = useMarketCopy();
   const [revision, setRevision] = useState(false);
   const [review, setReview] = useState(false);
   const [reservationId] = useState(() => crypto.randomUUID());
@@ -118,7 +119,7 @@ function BidDetail({ context, row, supplied, timeZone, estimateId, close }: {
     {review && maySelect && <section className="market-review">
       <h4>{tr('Rezervasyon şartlarını gözden geçir', 'Review booking terms', 'Buchungsbedingungen prüfen')}</h4>
       <p>{tr('Taşıyıcı onaylayana kadar rezervasyon beklemede kalır.', 'The booking stays pending until the carrier confirms.', 'Die Buchung bleibt ausstehend, bis der Frachtführer bestätigt.')}</p>
-      <p>v{row.listingVersion} / v{row.version} · {money(row.terms.price, row.terms.currency)} · {row.terms.taxBasis}</p>
+      <p>{tr('Seçilecek teklif', 'Bid to select', 'Auszuwählendes Angebot')} v{row.version} · {money(row.terms.price, row.terms.currency)} · {term(row.terms.taxBasis)}</p>
       <Button disabled={reserve.isPending} onClick={() => reserve.mutate({
         method: 'POST', path: '/bids/' + row.id + '/select', body: { id: reservationId, version: row.version, listingVersion: row.listingVersion },
       })}>{tr('Onaya gönder', 'Request confirmation', 'Bestätigung anfordern')}</Button>
@@ -128,8 +129,10 @@ function BidDetail({ context, row, supplied, timeZone, estimateId, close }: {
       prior={row} timeZone={timeZone} estimateId={seller ? undefined : estimateId} complete={() => setRevision(false)} />}
     {(update.error ?? reserve.error) && <p role="alert">{errorText(update.error ?? reserve.error)}</p>}
     <details className="market-history"><summary>{tr('Teklif geçmişi', 'Bid history', 'Angebotsverlauf')}</summary>
-      <ol>{row.revisions.map(rev => <li key={rev.version}>
-        <strong>v{rev.version} · {money(rev.terms.price, rev.terms.currency)} · {rev.terms.taxBasis}</strong>
+      <ol>{[...row.revisions].sort((a, b) => a.version - b.version).map(rev => <li key={rev.version}>
+        <strong>v{rev.version} · {money(rev.terms.price, rev.terms.currency)} · {term(rev.terms.taxBasis)}</strong>
+        {rev.version === row.version && ['ACCEPTED', 'SELECTED'].includes(row.status) && <span>
+          {' · '}{tr('Onaylanan revizyon', 'Accepted revision', 'Angenommene Version')}</span>}
         <span>{rev.authorParty === 'CARRIER' ? tr('Taşıyıcı', 'Carrier', 'Frachtführer') : tr('Gönderici', 'Shipper', 'Versender')}
           {' · '}{formatOperationTime(rev.createdAt, locale, timeZone)}</span>
       </li>)}</ol>
@@ -140,7 +143,7 @@ function BidDetail({ context, row, supplied, timeZone, estimateId, close }: {
 function BidForm({ context, listing, timeZone, prior, estimateId, complete }: {
   context: OperationContext; listing: Listing; timeZone: string; prior?: Bid; estimateId?: string; complete: (row: Bid) => void;
 }) {
-  const { tr, errorText } = useMarketCopy();
+  const { tr, term, errorText } = useMarketCopy();
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
   const [invalid, setInvalid] = useState(false);
   const write = useMarketWrite(context, marketBid, complete);
@@ -180,7 +183,7 @@ function BidForm({ context, listing, timeZone, prior, estimateId, complete }: {
         <input name="price" required inputMode="decimal" defaultValue={value?.price ?? terms.price ?? ''} />
       </FormField>
       <FormField label={tr('Vergi matrahı', 'Tax basis', 'Steuerbasis')}><select name="taxBasis" defaultValue={value?.taxBasis ?? terms.taxBasis}>
-        <option>NET</option><option>GROSS</option>
+        {['NET', 'GROSS'].map(code => <option key={code} value={code}>{term(code)}</option>)}
       </select></FormField>
       {times.map(([name, label, date]) => <FormField key={name} label={label}>
         <input name={name} type="datetime-local" required defaultValue={organizationLocalTime(date, timeZone)} />
@@ -190,10 +193,11 @@ function BidForm({ context, listing, timeZone, prior, estimateId, complete }: {
       <FormField label={tr('Ticari şartlar', 'Commercial terms', 'Geschäftsbedingungen')}><textarea name="conditions" maxLength={800} defaultValue={value?.conditions ?? ''} /></FormField>
       <FormField label={tr('Teklif notu', 'Bid note', 'Angebotsnotiz')}><textarea name="note" maxLength={600} defaultValue={value?.note ?? ''} /></FormField>
     </div>
-    <small>{timeZone}{terms.vehicleType && ' · ' + terms.vehicleType}{terms.trailerKind && ' · ' + terms.trailerKind}</small>
-    {estimateId && <FormField label={tr('Özel CPIE tahminini bağla', 'Link private CPIE estimate', 'Private CPIE-Kalkulation verknüpfen')}>
+    <small>{timeZone}{terms.vehicleType && ' · ' + term(terms.vehicleType)}{terms.trailerKind && ' · ' + term(terms.trailerKind)}</small>
+    {estimateId && <label className="market-check">
       <input type="checkbox" checked={attached} onChange={event => setAttached(event.target.checked)} />
-    </FormField>}
+      {tr('Özel CPIE tahminini bağla', 'Link private CPIE estimate', 'Private CPIE-Kalkulation verknüpfen')}
+    </label>}
     {invalid && <p role="alert">{tr('Fiyatı ve tarihleri kontrol edin.', 'Check the price and dates.', 'Prüfen Sie Preis und Zeitangaben.')}</p>}
     {write.error && <p role="alert">{errorText(write.error)}</p>}
     <Button type="submit" disabled={write.isPending}>{submitText}</Button>

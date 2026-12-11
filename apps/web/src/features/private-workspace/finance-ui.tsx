@@ -52,5 +52,6 @@ export function openFinance(kind: 'financeFreight' | 'financeTrip', id: string) 
   params.delete('financeFreight');
   params.delete('financeTrip');
   params.set(kind, id);
-  window.history.pushState(null, '', window.location.pathname + '?' + params.toString());
+  const pathname = window.location.pathname;
+  window.history.pushState(null, '', (pathname.startsWith('/app/') ? '/app/finance' : pathname) + '?' + params.toString());
 }

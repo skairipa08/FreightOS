@@ -1,3 +1,4 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { driverBaseStatusSchema, driverInputSchema, driverPageSchema, driverQuerySchema, driverSchema, driverStatusSchema,
@@ -10,13 +11,14 @@ import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
 import { AssetAssignments } from './asset-assignments';
-import { ApiError, request } from './api-client';
+import { ApiError } from './api-client';
 import { useOperationsCopy } from './operations-copy';
 import { formText, operationKey, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
 
 const defaults = driverQuerySchema.parse({});
 
 export function Drivers(context: OperationContext) {
+  const request = useWorkspaceRequest();
   const { organization, userId, expire } = context;
   const { t, label } = useOperationsCopy();
   const [filters, setFilters] = useState<DriverQuery>(defaults);
@@ -65,6 +67,7 @@ export function Drivers(context: OperationContext) {
 function DriverDialog({ context, id, canManage, close, saved }: {
   context: OperationContext; id?: string; canManage: boolean; close: () => void; saved: (id?: string) => void;
 }) {
+  const request = useWorkspaceRequest();
   const { t, label, locale, errorText } = useOperationsCopy();
   const [mode, setMode] = useState<'detail' | 'edit' | 'archive'>(id ? 'detail' : 'edit');
   const [invalid, setInvalid] = useState(false);

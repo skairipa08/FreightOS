@@ -15,12 +15,14 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
   const reviews = result.explanations.filter(signal => reviewSignals.has(signal));
   return <div className="finance-result">
     <div className="finance-metrics">
-      <div><span>{label('profit')}</span><strong data-sign={result.profit === null ? 'unknown' : result.profit.startsWith('-') ? 'loss' : 'gain'}>{value(result.profit)}</strong></div>
+      <div><span>{label('price')}</span><strong>{value(result.revenue)}</strong></div>
       <div><span>{label('totalCost')}</span><strong>{value(result.totalCost)}</strong></div>
+      <div><span>{label('profit')}</span><strong data-sign={result.profit === null ? 'unknown' : result.profit.startsWith('-') ? 'loss' : 'gain'}>{value(result.profit)}</strong></div>
+      <div><span>{label('margin')}</span><strong>{rate(result.margin)}</strong></div>
       <div><span>{label('breakEven')}</span><strong>{value(result.breakEven)}</strong></div>
       <div><span>{label('targetRevenue')}</span><strong>{value(result.targetRevenue)}</strong></div>
     </div>
-    <p className="finance-meta">{label('knownCosts')} <b>{value(result.knownCost)}</b> · {label('margin')} <b>{rate(result.margin)}</b>
+    <p className="finance-meta">{label('knownCosts')} <b>{value(result.knownCost)}</b>
       {result.fuelLitres !== null && <> · {label('FUEL')} <b>{Number(result.fuelLitres).toLocaleString(locale, { maximumFractionDigits: 2 })} L</b></>}
       {' · CPIE '}{result.engineVersion}{' · '}{label('evidence')} {result.evidence}</p>
     {result.curveSelection && <p className="finance-meta">{label('curveProfile')}{' · '}

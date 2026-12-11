@@ -1,19 +1,27 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { operationsOverviewSchema, type TripItem } from '@freightos/contracts';
+import { financeOverview, operationsOverviewSchema, type TripItem } from '@freightos/contracts';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ApiError, privateApi, request } from './api-client';
+import { ApiError } from './api-client';
+import { useOperationsApi } from './operations-api';
 import { useOperationsCopy } from './operations-copy';
+import { useMarketCopy } from './marketplace-copy';
+import { useFinanceCopy } from './finance-copy';
 import { formatOperationTime } from './operations-time';
 import { operationKey, OperationResult, type OperationContext } from './operations-ui';
 import { PrivateFreightTable } from './private-freight-table';
 import { TripBadge, TripDialog } from './trips';
 
-export function OperationsOverview({ openPlanning, openFreight, context }: {
-  openPlanning: () => void; openFreight: () => void; context: OperationContext;
+export function OperationsOverview({ openPlanning, openFreight, openFinance, context }: {
+  openPlanning: () => void; openFreight: () => void; openFinance?: () => void; context: OperationContext;
 }) {
+  const request = useWorkspaceRequest();
+  const { operationApi } = useOperationsApi();
   const { t, label, locale } = useOperationsCopy();
+  const { tr } = useMarketCopy();
+  const financeLabels = useFinanceCopy();
   const [selected, setSelected] = useState<string | null>(null);
   const organizationId = context.organization.id;
   const overview = useQuery({
@@ -23,7 +31,12 @@ export function OperationsOverview({ openPlanning, openFreight, context }: {
   const freightFilters = { page: 1, status: 'ACTIVE', sort: 'newest' } as const;
   const freight = useQuery({
     queryKey: ['private', context.userId, 'freight', organizationId, freightFilters],
-    queryFn: ({ signal }) => privateApi.freight(organizationId, freightFilters, signal),
+    queryFn: ({ signal }) => operationApi.freight(organizationId, freightFilters, signal),
+  });
+  const finance = useQuery({
+    queryKey: ['private', context.userId, 'finance', organizationId, 'overview'],
+    queryFn: ({ signal }) => request('/finance/overview', financeOverview, { organizationId, signal }),
+    enabled: Boolean(openFinance) && ['OWNER', 'ADMIN'].includes(context.organization.role),
   });
   const data = overview.data;
   return <>
@@ -32,11 +45,13 @@ export function OperationsOverview({ openPlanning, openFreight, context }: {
     {data && <>
       <div className="s2-dispatch-strip private-metrics operations-overview-metrics">
         {[
-          [t.activeLoads, data.activeFreight], [label('totalVehicles'), data.totalVehicles],
-          [label('availableVehicles'), data.availableVehicles], [label('runningVehicles'), data.runningVehicles],
+          [t.activeLoads, data.activeFreight], data.motorVehicles === undefined
+            ? [label('totalVehicles'), data.totalVehicles] : [tr('Motorlu araçlar', 'Motor vehicles', 'Motorfahrzeuge'), data.motorVehicles],
+          [tr('Dorseler', 'Trailers', 'Auflieger'), data.totalTrailers],
+          [label('availableVehicles'), data.availableMotorVehicles ?? data.availableVehicles], [label('runningVehicles'), data.runningMotorVehicles ?? data.runningVehicles],
           [label('availableDrivers'), data.availableDrivers], [label('plannedTrips'), data.plannedTrips],
           [label('runningTrips'), data.runningTrips],
-        ].map(([name, value]) => <div key={name}><span>{name}</span><strong>{value.toLocaleString(locale)}</strong></div>)}
+        ].map(([name, value]) => value === undefined ? null : <div key={name}><span>{name}</span><strong>{value.toLocaleString(locale)}</strong></div>)}
       </div>
       <div className="operations-overview-lists">
         <section className="private-panel">
@@ -54,6 +69,17 @@ export function OperationsOverview({ openPlanning, openFreight, context }: {
         </section>
       </div>
     </>}
+    {openFinance && finance.data && <section className="private-panel">
+      <div className="private-section-head">
+        <h2>{tr('Finans özeti', 'Finance summary', 'Finanzübersicht')}</h2>
+        <Button className="secondary" onClick={openFinance}>{financeLabels.label('finance')}<ArrowRight size={16} aria-hidden="true" /></Button>
+      </div>
+      <p>{financeLabels.label('incomplete')} <strong>{finance.data.incompleteTrips.toLocaleString(locale)}</strong></p>
+      {finance.data.totals.length > 0 && <dl className="finance-compact">
+        {finance.data.totals.map(row => <div key={row.currency}><dt>{financeLabels.label('profit')} · {row.currency}</dt>
+          <dd>{financeLabels.money(row.profit, row.currency)}</dd></div>)}
+      </dl>}
+    </section>}
     <section className="private-panel">
       <div className="private-section-head">
         <h2>{t.recentLoads}</h2>

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import { useOperationsCopy } from './operations-copy';
 
-export type OperationContext = { organization: import('@freightos/contracts').Organization; userId: string; expire: () => void };
+export type OperationContext = { organization: import('@freightos/contracts').Organization; userId: string; expire: () => void; demo?: boolean };
 export const operationKey = (userId: string, organizationId: string) => ['private', userId, 'operations', organizationId];
 
 export function queryPath(path: string, filters: Record<string, string | number | undefined>) {

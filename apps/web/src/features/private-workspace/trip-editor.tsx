@@ -1,10 +1,11 @@
+import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tripCheckSchema, tripInputSchema, tripSchema, type Trip, type TripInput } from '@freightos/contracts';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
-import { ApiError, request } from './api-client';
-import { operationApi } from './operations-api';
+import { ApiError } from './api-client';
+import { useOperationsApi } from './operations-api';
 import { useOperationsCopy } from './operations-copy';
 import { formatOperationTime, organizationInstant, organizationLocalTime } from './operations-time';
 import { formText, operationKey, OperationPager, OperationResult, type OperationContext } from './operations-ui';
@@ -18,6 +19,7 @@ export function TripEditor({ context, timeZone, trip, close, saved, setBusy, boo
   context: OperationContext; timeZone: string; trip?: Trip; booking?: BookingTrip;
   close: () => void; saved: (trip: Trip) => void; setBusy: (value: boolean) => void;
 }) {
+  const request = useWorkspaceRequest();
   const { t, label, locale, errorText } = useOperationsCopy();
   const [step, setStep] = useState(1);
   const [load, setLoad] = useState<Option | null>(trip ? { id: trip.freightId, text: trip.snapshot.cargo }
@@ -156,6 +158,7 @@ export function TripWarnings({ warnings }: { warnings: Trip['warnings'] }) {
 function AssignmentPicker({ context, kind, selected, select, window }: {
   context: OperationContext; kind: PickerKind; selected: Option | null; select: (value: Option | null) => void; window?: Window;
 }) {
+  const { operationApi } = useOperationsApi();
   const { t, label, locale } = useOperationsCopy();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);

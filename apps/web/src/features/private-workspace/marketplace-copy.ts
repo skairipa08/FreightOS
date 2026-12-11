@@ -19,6 +19,17 @@ const statusNames: Record<string, [string, string, string]> = {
   COMPLETED: ['Tamamlandı', 'Completed', 'Abgeschlossen'],
 };
 
+const terms: Record<string, [string, string, string]> = {
+  TRACTOR: ['Çekici', 'Tractor', 'Sattelzugmaschine'], RIGID: ['Kamyon', 'Rigid truck', 'Sololastwagen'],
+  VAN: ['Hafif ticari', 'Van', 'Transporter'], CURTAINSIDER: ['Tenteli', 'Curtainsider', 'Schiebeplane'],
+  MEGA: ['Mega dorse', 'Mega trailer', 'Mega-Auflieger'], BOX: ['Kapalı kasa', 'Box trailer', 'Kofferauflieger'],
+  REEFER: ['Frigorifik', 'Reefer', 'Kühlauflieger'], TANKER: ['Tanker', 'Tanker', 'Tankauflieger'],
+  TIPPER: ['Damperli', 'Tipper', 'Kipper'], LOWBED: ['Alçak platform', 'Lowbed', 'Tieflader'],
+  CONTAINER: ['Konteyner', 'Container', 'Containerchassis'], SILO: ['Silo', 'Silo', 'Siloauflieger'],
+  FLATBED: ['Açık platform', 'Flatbed', 'Plateauauflieger'], CAR_CARRIER: ['Oto taşıyıcı', 'Car carrier', 'Autotransporter'],
+  NET: ['Net', 'Net', 'Netto'], GROSS: ['Brüt', 'Gross', 'Brutto'],
+};
+
 export function useMarketCopy() {
   const { locale, t, errorText } = useOperationsCopy();
   const tr = (turkish: string, english: string, german: string) => locale === 'tr' ? turkish : locale === 'de' ? german : english;
@@ -33,5 +44,7 @@ export function useMarketCopy() {
   const status = (value: string) => statusNames[value] ? tr(...statusNames[value]) : value;
   const money = (amount: string | null, currency: string) => amount === null ? '—' :
     new Intl.NumberFormat(locale, { style: 'currency', currency }).format(Number(amount));
-  return { locale, t, tr, titles, status, money, errorText };
+  const term = (value: string) => terms[value] ? tr(...terms[value]) : tr('Belirtilmemiş', 'Unspecified', 'Ohne Angabe');
+  const countryName = (code: string) => new Intl.DisplayNames(locale, { type: 'region' }).of(code) ?? code;
+  return { locale, t, tr, titles, status, money, term, countryName, errorText };
 }

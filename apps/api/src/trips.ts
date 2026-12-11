@@ -44,14 +44,17 @@ class Trips {
     const scope = this.store.scoped(request);
     const now = new Date();
     const assets = { ...scope, archivedAt: null };
-    const [company, activeFreight, totalVehicles, availableVehicles, runningVehicles, availableDrivers,
+    const [company, activeFreight, totalVehicles, totalTrailers, availableVehicles, availableTrailers, runningVehicles, runningTrailers, availableDrivers,
       plannedTrips, runningTrips, recentCompleted, upcoming] = await this.store.db.$transaction([
       this.store.db.organization.findFirst({ where: { id: scope.organizationId, memberships: scope.organization.memberships },
         select: { timeZone: true } }),
       this.store.db.freightListing.count({ where: { ...scope, status: 'ACTIVE' } }),
       this.store.db.vehicle.count({ where: assets }),
+      this.store.db.vehicle.count({ where: { ...assets, type: 'TRAILER' } }),
       this.store.db.vehicle.count({ where: { ...assets, ...vehicleIdle, status: 'AVAILABLE' } }),
+      this.store.db.vehicle.count({ where: { ...assets, ...vehicleIdle, status: 'AVAILABLE', type: 'TRAILER' } }),
       this.store.db.vehicle.count({ where: { ...assets, ...vehicleBusy } }),
+      this.store.db.vehicle.count({ where: { ...assets, ...vehicleBusy, type: 'TRAILER' } }),
       this.store.db.driver.count({ where: { ...assets, ...driverIdle, status: 'AVAILABLE' } }),
       this.store.db.trip.count({ where: { ...scope, status: 'PLANNED' } }),
       this.store.db.trip.count({ where: { ...scope, ...runningTrip } }),
@@ -60,7 +63,9 @@ class Trips {
         orderBy: [{ plannedPickup: 'asc' }, { id: 'asc' }], take: 5 }),
     ], { isolationLevel: 'RepeatableRead' });
     if (!company) throw new NotFoundException();
-    return { ...company, activeFreight, totalVehicles, availableVehicles, runningVehicles, availableDrivers, plannedTrips, runningTrips,
+    return { ...company, activeFreight, totalVehicles, totalTrailers, availableVehicles, runningVehicles, availableDrivers, plannedTrips, runningTrips,
+      motorVehicles: totalVehicles - totalTrailers, availableMotorVehicles: availableVehicles - availableTrailers,
+      runningMotorVehicles: runningVehicles - runningTrailers,
       recentCompleted: recentCompleted.map(tripItem), upcoming: upcoming.map(tripItem) };
   }
 
