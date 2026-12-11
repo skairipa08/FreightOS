@@ -18,6 +18,8 @@ export function queryPath(path: string, filters: Record<string, string | number 
 type Field<T> = { id: string; label: string; render: (item: T) => ReactNode };
 
 declare module '@tanstack/react-table' {
+  // Match TanStack's column metadata signature without requiring an accessor value.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface ColumnMeta<TData extends RowData, TValue> {
     renderOperationItem?: (item: TData) => ReactNode;
   }
