@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Yok (Sprint 08.5 tamamlandı) |
+| Aktif ajan | Antigravity (Ana ajan; tek ajan akışı) |
 | Model | Gemini 4 Neon (High) |
-| Aktif sprint | 08.5 · Matching & Economic Engine Correctness Hardening |
-| Aktif Git dalı | `sprint/08.5-matching-hardening` |
-| Başlangıç commit'i | `42b8f48f6d4f5b68e769d355854223930da47e14` (`sprint/08-smart-matching`) |
-| Son checkpoint commit'i | `sprint/08.5-matching-hardening^{/^docs: record Sprint 08.5 CI results and closing handoff}` |
-| Görev başlangıç zamanı | 2026-12-11T14:00:00+03:00 |
-| Son güncelleme zamanı | 2026-12-11T14:32:00+03:00 |
-| Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `D:/FreightOS` (`apps/web/next-env.d.ts` korunmuştur; çalışma ağacı temizdir) |
-| Sonraki görev | PR inceleme zincirini (`#1` → `#8` → `#9`) sırayla yürüt ve onay sonrası Sprint 09 (PTV Logistics / HERE uyumlu sağlayıcıdan bağımsız gerçek kamyon rotası, otomatik mesafe, harita, GPS ve toll) aşamasına geç. |
+| Aktif sprint | 09 · Truck-Aware Routing, Road Network Intelligence, Toll Engine & Economic Route Optimization |
+| Aktif Git dalı | `sprint/09-truck-routing-toll-engine` |
+| Başlangıç commit'i | `2a4954b` (`sprint/08.5-matching-hardening`) |
+| Son checkpoint commit'i | `sprint/09-truck-routing-toll-engine` başlangıç checkpoint'i |
+| Görev başlangıç zamanı | 2026-12-11T15:52:00+03:00 |
+| Son güncelleme zamanı | 2026-12-11T16:00:00+03:00 |
+| Görev durumu | `IN_PROGRESS` |
+| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/truck_aware_routing_engine` (`D:/FreightOS` çalışma alanına dokunulmadı; `.env` untracked olarak kopyalandı) |
+| Sonraki görev | Sprint 09 aşamaları yürütülüyor: `@freightos/routing` + sözleşmeler, Prisma şeması ve `RoutingModule`, etkileşimli rota haritası, R01–R35 testleri, 50k benchmark ve `SPRINT_09_REPORT.md`. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
