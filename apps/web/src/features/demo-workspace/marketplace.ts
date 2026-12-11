@@ -17,11 +17,18 @@ export function marketplace({ state, query, id: area, action: id, detail: action
   const listing = (listingId: string | undefined) => record(state.listings.find(row => row.id === listingId && visible(row)));
   const allowedBid = (bid: Bid) => bid.carrier.id === organizationId || state.listings.some(row => row.id === bid.listingId && myListing(row));
   const bidView = (bid: Bid) => ({ ...bid, mine: bid.carrier.id === organizationId });
+  const linkEstimate = (bid: Bid, estimateId?: string) => {
+    if (!estimateId) return;
+    check(bid.carrier.id === organizationId && state.quotes.some(quote => quote.id === estimateId &&
+      quote.listingId === bid.listingId && quote.listingVersion === bid.listingVersion));
+    state.bidEstimateLinks[bid.id] = estimateId;
+  };
   const listingView = (row: DemoListing) => ({ id: row.id, owner: row.owner, version: row.version, status: row.status,
     direct: Boolean(row.recipient), mine: myListing(row), terms: publicMarketTerms.parse(row.terms),
     privateTerms: myListing(row) ? { originAddress: row.terms.originAddress, destinationAddress: row.terms.destinationAddress,
       contact: row.terms.contact, privateNote: row.terms.privateNote } : undefined,
-    publishedAt: row.publishedAt, recipient: row.recipient, saved: row.savedBy.includes(organizationId) });
+    publishedAt: row.publishedAt, recipient: row.recipient, saved: row.savedBy.includes(organizationId),
+    myBidStatus: !myListing(row) ? state.bids.find(bid => bid.listingId === row.id && bid.carrier.id === organizationId)?.status : undefined });
   const jobs = state.bookings.filter(row => row.carrier.id === organizationId || row.shipper.id === organizationId);
   const threads = state.threads.filter(row => row.parties.some(party => party.id === organizationId));
   const notices = state.notices.filter(row => row.companyId === organizationId);
@@ -40,7 +47,7 @@ export function marketplace({ state, query, id: area, action: id, detail: action
     bid.authorParty = authorParty;
     bid.revisions.push({ version: bid.version, listingVersion: bid.listingVersion, authorParty, terms, createdAt: now });
   };
-  if (area === 'metrics') return { listings: state.listings.filter(myListing).length,
+  if (area === 'metrics') return { listings: state.listings.filter(row => myListing(row) && row.status === 'PUBLISHED').length,
     inbound: state.bids.filter(row => row.carrier.id !== organizationId && allowedBid(row)).length,
     outbound: state.bids.filter(row => row.carrier.id === organizationId).length, pending: jobs.filter(row => row.status === 'PENDING').length,
     confirmed: jobs.filter(row => row.status === 'CONFIRMED').length,
@@ -81,7 +88,7 @@ export function marketplace({ state, query, id: area, action: id, detail: action
           (filter.maxPrice === undefined || (terms.price !== null && Number(terms.price) <= filter.maxPrice));
       });
       rows.sort((a, b) => filter.sort === 'pickup' ? a.terms.pickup.start.localeCompare(b.terms.pickup.start)
-        : filter.sort === 'price' ? Number(b.terms.price) - Number(a.terms.price) : (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
+        : filter.sort === 'price' ? Number(a.terms.price ?? Infinity) - Number(b.terms.price ?? Infinity) : (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
       return pageOf(rows.map(listingView), query);
     }
     const row = listing(id);
@@ -94,6 +101,7 @@ export function marketplace({ state, query, id: area, action: id, detail: action
       check(!state.bids.some(bid => bid.listingId === id && bid.carrier.id === organizationId));
       validateBid(input.terms, row);
       const bid = addBid(row, carrier, input.terms, input.requestKey);
+      linkEstimate(bid, input.estimateId);
       if (!state.threads.some(thread => thread.listingId === id)) state.threads.unshift({
         id: crypto.randomUUID(), listingId: id, listingTitle: row.terms.title, parties: [carrier, shipper], messages: [],
       });
@@ -146,6 +154,7 @@ export function marketplace({ state, query, id: area, action: id, detail: action
       check(!seller || bid.authorParty === 'CARRIER');
       validateBid(input.terms, row);
       revision(bid, input.terms, seller ? 'SHIPPER' : 'CARRIER');
+      linkEstimate(bid, input.estimateId);
       notice(seller ? bid.carrier.id : row.owner.id, 'BID_' + bid.status, bid.id);
       return bidView(bid);
     }

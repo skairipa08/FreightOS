@@ -1,11 +1,13 @@
 'use client';
 
 import { createContext, useContext } from 'react';
-import { request } from './api-client';
+import type { RequestTransport } from './api-client';
 
-export type WorkspaceRequest = typeof request;
-const WorkspaceRequestContext = createContext<WorkspaceRequest>(request);
+export type WorkspaceRequest = RequestTransport;
+const WorkspaceRequestContext = createContext<WorkspaceRequest | null>(null);
 export const WorkspaceRequestProvider = WorkspaceRequestContext.Provider;
 export function useWorkspaceRequest() {
-  return useContext(WorkspaceRequestContext);
+  const transport = useContext(WorkspaceRequestContext);
+  if (!transport) throw new Error('Workspace transport is unavailable');
+  return transport;
 }

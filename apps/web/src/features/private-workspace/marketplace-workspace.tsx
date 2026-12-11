@@ -45,8 +45,10 @@ export default function MarketplaceWorkspace({ context, view, canQuote, freightI
 }
 
 export function MarketplaceMetrics({ context, open, views }: { context: OperationContext; open: (view: MarketView) => void; views: MarketView[] }) {
-  const { tr, titles, locale } = useMarketCopy();
+  const { tr, titles, status, money, locale } = useMarketCopy();
   const metrics = useMarketQuery(context, '/metrics', marketMetrics);
+  const shipperOverview = views.includes('marketListings') && !views.includes('market');
+  const jobs = useMarketQuery(context, '/bookings?limit=50', marketBooking.array(), shipperOverview);
   const fields = [
     ['listings', 'marketListings', tr('Yayındaki ilan', 'Published listings', 'Veröffentlichte Inserate')],
     ['inbound', 'marketListings', tr('Gelen teklif', 'Incoming bids', 'Eingegangene Angebote')],
@@ -61,6 +63,15 @@ export function MarketplaceMetrics({ context, open, views }: { context: Operatio
     {metrics.data && <ul className="market-metrics">{fields.filter(([, route]) => views.includes(route)).map(([key, route, label]) => <li key={key}>
       <Button className="secondary" onClick={() => open(route)}><strong>{metrics.data?.[key].toLocaleString(locale)}</strong>{label}</Button>
     </li>)}</ul>}
+    {shipperOverview && <section>
+      <h3>{tr('Son taşıma işleri', 'Recent transport jobs', 'Letzte Transportaufträge')}</h3>
+      <OperationResult pending={jobs.isPending} error={jobs.error} retry={() => void jobs.refetch()} empty={jobs.data?.length === 0} />
+      {!!jobs.data?.length && <ul className="overview-trip-list">{jobs.data.slice(0, 3).map(row => <li key={row.id}>
+        <div><strong>{row.listing.originCity} → {row.listing.destinationCity}</strong><span>{row.carrier.name}</span></div>
+        <span>{status(row.transportStatus ?? row.status)}</span>
+        <Link href={marketHref(context, 'marketJobs', row.id)}>{money(row.terms.price, row.terms.currency)}</Link>
+      </li>)}</ul>}
+    </section>}
   </section>;
 }
 
@@ -157,7 +168,8 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
         { id: 'price', label: tr('Fiyat', 'Price', 'Preis'), render: row => <strong className="market-cell-price">{money(row.terms.price, row.terms.currency)}</strong> },
         { id: 'verification', label: tr('Şirket', 'Company', 'Unternehmen'), render: row => <span>{row.owner.name}<small>{row.owner.verified
           ? tr('Doğrulanmış', 'Verified', 'Verifiziert') : tr('Doğrulanmamış', 'Unverified', 'Nicht verifiziert')}</small></span> },
-        { id: 'status', label: t.status, render: row => <span>{status(row.status)}{row.saved && <Bookmark size={14} aria-label={tr('Kaydedildi', 'Saved', 'Gespeichert')} />}</span> },
+        { id: 'status', label: t.status, render: row => <span>{status(row.status)}{row.saved && <Bookmark size={14} aria-label={tr('Kaydedildi', 'Saved', 'Gespeichert')} />}
+          {row.myBidStatus && <small>{tr('Teklifim', 'My bid', 'Mein Angebot')} · {status(row.myBidStatus)}</small>}</span> },
       ]} />
       <OperationPager page={page} limit={20} total={list.data.total} change={setPage} />
     </div>}
@@ -340,6 +352,8 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
   const list = useMarketQuery(context, '/bookings?limit=50', marketBooking.array(), true, true);
   const write = useMarketWrite(context, marketBooking);
   const row = list.data?.find(item => item.id === selected);
+  const threads = useMarketQuery(context, '/conversations?limit=50', marketConversation.array(), Boolean(row && context.demo));
+  const threadId = context.demo ? threads.data?.find(item => item.listingId === row?.listingId)?.id : row?.bidId;
   const date = (value: string) => formatOperationTime(value, locale, timeZone);
   return <>
     <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
@@ -375,7 +389,7 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
           {row.status === 'PENDING' && <div><dt>{tr('Onay süresi', 'Confirmation deadline', 'Bestätigungsfrist')}</dt><dd>{date(row.expiresAt)}</dd></div>}
         </dl>
       </div>
-      {!context.demo && <Link className="market-resource-link" href={marketHref(context, 'marketMessages', row.bidId)}>
+      {threadId && <Link className="market-resource-link" href={marketHref(context, 'marketMessages', threadId)}>
         {tr('İlgili konuşma', 'Related conversation', 'Zugehörige Unterhaltung')}
       </Link>}
       {row.carrier.id === context.organization.id && row.status === 'PENDING' && ['OWNER', 'ADMIN'].includes(context.organization.role) &&

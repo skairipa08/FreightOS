@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
+import { getCoreRowModel, useReactTable, type CellContext, type ColumnDef, type RowData } from '@tanstack/react-table';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import { useOperationsCopy } from './operations-copy';
@@ -17,11 +17,21 @@ export function queryPath(path: string, filters: Record<string, string | number 
 
 type Field<T> = { id: string; label: string; render: (item: T) => ReactNode };
 
+declare module '@tanstack/react-table' {
+  interface ColumnMeta<TData extends RowData, TValue> {
+    renderOperationItem?: (item: TData) => ReactNode;
+  }
+}
+
+function renderOperationCell<T extends { id: string }>({ column, row }: CellContext<T, unknown>) {
+  return column.columnDef.meta?.renderOperationItem?.(row.original);
+}
+
 export function OperationTable<T extends { id: string }>({ items, fields, title }: {
   items: T[]; fields: Field<T>[]; title: string;
 }) {
   const columns = useMemo<ColumnDef<T>[]>(() => fields.map(field => ({
-    id: field.id, header: field.label, cell: ({ row }) => field.render(row.original),
+    id: field.id, header: field.label, cell: renderOperationCell, meta: { renderOperationItem: field.render },
   })), [fields]);
   const table = useReactTable({ data: items, columns, getCoreRowModel: getCoreRowModel(), getRowId: item => item.id,
     manualFiltering: true, manualPagination: true, manualSorting: true });

@@ -1,5 +1,5 @@
 import type { Driver, Freight, MarketBidTerms, MarketTerms, Trip, Vehicle, marketBid, marketBooking, marketCompany,
-  marketConversation, marketMessage, marketNotice, marketTemplate, entryView, estimateView, odometerRecordSchema, profileView } from '@freightos/contracts';
+  marketConversation, marketMessage, marketNotice, marketQuote, marketTemplate, entryView, estimateView, odometerRecordSchema, profileView } from '@freightos/contracts';
 import type { z } from 'zod';
 
 export const demoTimeZone = 'Europe/Istanbul';
@@ -34,6 +34,8 @@ export type DemoState = {
   entries: Array<z.infer<typeof entryView>>;
   estimates: Array<z.infer<typeof estimateView>>;
   profiles: Array<z.infer<typeof profileView>>;
+  quotes: Array<z.infer<typeof marketQuote>>;
+  bidEstimateLinks: Record<string, string>;
 };
 
 const corridors = [
@@ -102,7 +104,7 @@ export function initialDemo(anchor = new Date().toISOString()): DemoState {
         originAddress: null, destinationAddress: null, contact: null, privateNote: null } };
   });
   const freight = [0, 1, 2, 3, 4, 5, 6].map(index => {
-    const row = demoFreight(listings[index], carrier.id, date(-6), demoId(400 + index));
+    const row = demoFreight(listings[index === 1 ? 35 : index], carrier.id, date(-6), demoId(400 + index));
     return { ...row, pickupDate: date(index - 2).slice(0, 10), distanceKm: index === 0 ? 1800 : null };
   });
   const trips: Trip[] = freight.slice(0, 4).map((load, index) => {
@@ -156,7 +158,7 @@ export function initialDemo(anchor = new Date().toISOString()): DemoState {
       description: 'P02 · Demo', classification: 'ECONOMIC', transactionOn: date(-1).slice(0, 10),
       source: { label: 'Demo', evidence: 'C' } } } as DemoState['entries'][number]));
   return { anchor, role: 'carrier', vehicles, odometer: {}, drivers, freight, trips, listings, bids, bookings, threads, entries,
-    estimates: [], profiles: [], templates: [], notices: [
+    estimates: [], profiles: [], templates: [], quotes: [], bidEstimateLinks: {}, notices: [
       { id: demoId(850), companyId: carrier.id, kind: 'MESSAGE_RECEIVED', resourceId: threads[0].id, createdAt: date(-1, 9), readAt: null },
       { id: demoId(851), companyId: shipper.id, kind: 'BID_SUBMITTED', resourceId: bids[0].id, createdAt: date(-1, 12), readAt: null },
     ] };

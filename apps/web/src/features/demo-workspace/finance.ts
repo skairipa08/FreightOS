@@ -63,8 +63,10 @@ export function finance({ state, query, area, id, action, detail, entryId, organ
       row.status === 'PUBLISHED' && (!row.recipient || row.recipient.id === organizationId)));
     const input = marketQuoteInput.parse(body);
     check(input.listingVersion === listing.version);
-    return { id: input.id, listingId: listing.id, listingVersion: listing.version,
+    const row = { id: input.id, listingId: listing.id, listingVersion: listing.version,
       result: estimate(input, listing.terms.price ?? '0', listing.terms.weightKg) };
+    state.quotes.unshift(row);
+    return row;
   }
   if (id === 'estimates') {
     if (!method) return state.estimates.filter(row => (!query.has('tripId') || row.tripId === query.get('tripId')) &&

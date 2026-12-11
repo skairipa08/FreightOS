@@ -21,7 +21,9 @@ function read(): DemoState {
       const data = JSON.parse(raw) as DemoState;
       if (['carrier', 'shipper'].includes(data.role) && typeof data.anchor === 'string' &&
         [data.vehicles, data.trips, data.listings, data.freight, data.estimates, data.entries, data.profiles,
-          data.drivers, data.bids, data.bookings, data.templates, data.threads, data.notices].every(Array.isArray)) return data;
+          data.drivers, data.bids, data.bookings, data.templates, data.threads, data.notices].every(Array.isArray)) {
+        return { ...data, quotes: data.quotes ?? [], bidEstimateLinks: data.bidEstimateLinks ?? {} };
+      }
     }
   } catch {}
   return seed();

@@ -320,7 +320,7 @@ body:has(.private-app.light) .private-dialog {
 
 .private-filter-bar .operation-filters { flex-basis: 100%; max-width: none; }
 @media (min-width: 1280px) {
-  .operations-overview-metrics { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .operations-overview-metrics { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
   .operations-overview-metrics > div { padding-inline: 16px; border-bottom: 0; }
   .operations-overview-metrics > div:nth-child(4n) { border-inline-end: 1px solid var(--private-border); }
 }
@@ -403,6 +403,7 @@ ul.finance-notice { padding-inline-start: 32px; }
 }
 
 .market-area { display: grid; gap: 16px; min-width: 0; }
+.market-area > .button { justify-self: start; }
 .market-area .private-panel { margin-block: 0; }
 .market-toolbar { gap: 8px; margin-block: 12px; }
 .private-workspace .market-toolbar [aria-pressed="true"],

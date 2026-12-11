@@ -85,13 +85,40 @@ test('özel çalışma alanı PostgreSQL kaydını oluşturur, düzenler ve şir
   await expect(page.getByRole('row').filter({ hasText: updated })).toBeVisible();
 
   const demoRequests: string[] = [];
-  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/v1/')) demoRequests.push(request.url()); });
+  const collectDemoRequest = (request: import('@playwright/test').Request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/v1/')) demoRequests.push(request.url());
+  };
+  page.on('request', collectDemoRequest);
   await page.goto('/app/marketplace');
-  await expect(page.getByRole('heading', { name: 'Marketplace', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pazaryeri', exact: true })).toBeVisible();
   await expect(page.getByText(updated, { exact: false })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Demoyu sıfırla' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Demoyu sıfırla' }).click();
+  await expect(page.getByText('Demo başlangıç verileri geri yüklendi.')).toBeVisible();
   expect(demoRequests).toEqual([]);
+  page.off('request', collectDemoRequest);
+  const retained = await page.request.get('/api/v1/freight-listings/' + id, { headers: { 'X-Organization-Id': org } });
+  expect(retained.status()).toBe(200);
+  expect(await retained.json()).toMatchObject({ cargo: updated, status: 'ARCHIVED' });
+  const demoOnly = await browser.newContext({ baseURL });
+  try {
+    const publicPage = await demoOnly.newPage();
+    await publicPage.goto('/app/fleet');
+    await expect(publicPage.locator('.workspace')).toHaveAttribute('data-ready', 'true');
+    expect((await publicPage.request.get('/api/v1/vehicles', { headers: { 'X-Organization-Id': org } })).status()).toBe(401);
+  } finally { await demoOnly.close(); }
 
   await page.goto('/private-workspace');
+  if (process.env.SPRINT075_SCREENSHOTS === 'true') {
+    const evidence = 'docs/screenshots/sprint-07.5';
+    await mkdir(evidence, { recursive: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole('table', { name: 'Yük kayıtları' }).or(page.getByText('Bu görünümde kayıt bulunamadı.')).first()).toBeVisible();
+    await page.screenshot({ path: evidence + '/ozel-genel-bakis.png', animations: 'disabled' });
+    await page.getByRole('navigation').getByRole('button', { name: 'Finans', exact: true }).click();
+    await expect(page.locator('.finance-summary-metrics')).toBeVisible();
+    await page.screenshot({ path: evidence + '/ozel-finans.png', animations: 'disabled' });
+  }
   await page.getByLabel('Profil', { exact: true }).click();
   await page.getByRole('button', { name: 'Oturumu kapat' }).click();
   await expect(page.getByRole('button', { name: 'Giriş yap', exact: true })).toBeVisible();

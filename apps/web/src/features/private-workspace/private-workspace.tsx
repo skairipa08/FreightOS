@@ -19,6 +19,7 @@ import { Fleet } from './fleet';
 import { CompanySwitcher, PrivateShell, type WorkspaceView } from './workspace-presentation';
 import dynamic from 'next/dynamic';
 import { Listings } from './listings';
+import { WorkspaceRequestProvider } from './workspace-request';
 import { isMarketView, marketViews } from './marketplace-copy';
 
 const MarketplaceWorkspace = dynamic(() => import('./marketplace-workspace'), { loading: LoadingSkeleton });
@@ -29,7 +30,9 @@ const unauthorized = (error: Error | null) => error instanceof ApiError && error
 
 export function PrivateWorkspace() {
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
-  return <QueryClientProvider client={queryClient}><SessionWorkspace /></QueryClientProvider>;
+  return <QueryClientProvider client={queryClient}>
+    <WorkspaceRequestProvider value={request}><SessionWorkspace /></WorkspaceRequestProvider>
+  </QueryClientProvider>;
 }
 
 function SessionWorkspace() {
