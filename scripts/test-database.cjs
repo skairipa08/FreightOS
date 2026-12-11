@@ -40,6 +40,7 @@ switch (process.argv[2]) {
       'dist/test/catalog.integration.test.js',
       'dist/test/marketplace.integration.test.js',
       'dist/test/matching.integration.test.js',
+      'dist/test/routing.integration.test.js',
     ]) {
       run(api, ['--test', file], env);
     }

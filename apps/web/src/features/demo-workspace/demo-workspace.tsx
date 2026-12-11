@@ -30,6 +30,7 @@ const MarketplaceMetrics = dynamic(() => import('../private-workspace/marketplac
 const CpieExamples = dynamic(() => import('./cpie-examples'));
 type Store = ReturnType<typeof import('./store').openDemoStore>;
 const expire = () => {};
+let pendingDemoRoutePrefill: QuotePrefill | undefined;
 
 export default function DemoWorkspace({ section }: { section: DemoSection }) {
   const { t } = useAccountLocale();
@@ -124,6 +125,7 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
           {view === 'trips' && <DemoTrips {...context} />}
           {view === 'planning' && <Planning {...context} />}
           {view === 'routes' && <Routing {...context} onTransferToFinance={prefill => {
+            pendingDemoRoutePrefill = prefill;
             setDemoRoutePrefill(prefill);
             try {
               sessionStorage.setItem('freightos-demo-route-prefill', JSON.stringify(prefill));
@@ -162,19 +164,28 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
   </QueryClientProvider>;
 }
 
-function DemoFinanceBridge(props: OperationContext & { routePrefill?: QuotePrefill }) {
-  const [storedPrefill] = useState<QuotePrefill | undefined>(() => {
-    if (props.routePrefill) return props.routePrefill;
-    try {
-      const raw = sessionStorage.getItem('freightos-demo-route-prefill');
-      if (raw) {
-        sessionStorage.removeItem('freightos-demo-route-prefill');
-        return JSON.parse(raw) as QuotePrefill;
-      }
-    } catch {}
+function readDemoRoutePrefill(): QuotePrefill | undefined {
+  if (pendingDemoRoutePrefill) return pendingDemoRoutePrefill;
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = sessionStorage.getItem('freightos-demo-route-prefill');
+    return raw ? (JSON.parse(raw) as QuotePrefill) : undefined;
+  } catch {
     return undefined;
-  });
-  return <Finance {...props} initialInputs={storedPrefill} />;
+  }
+}
+
+function DemoFinanceBridge(props: OperationContext & { routePrefill?: QuotePrefill }) {
+  const [storedPrefill] = useState<QuotePrefill | undefined>(
+    () => props.routePrefill ?? readDemoRoutePrefill(),
+  );
+  useEffect(() => {
+    pendingDemoRoutePrefill = undefined;
+    try {
+      sessionStorage.removeItem('freightos-demo-route-prefill');
+    } catch {}
+  }, []);
+  return <Finance key={storedPrefill?.routeLabel ?? 'finance'} {...props} initialInputs={storedPrefill} />;
 }
 
 function DemoTrips(context: OperationContext) {

@@ -78,7 +78,7 @@ export function RouteMap({
     >
       <div className="route-map-header">
         <div>
-          <h3>{tr('Avrupa ve Türkiye Karayolu Ağı', 'European & Turkey Road Network', 'Europa- & Türkei-Straßennetz')}</h3>
+          <h2>{tr('Avrupa ve Türkiye Karayolu Ağı', 'European & Turkey Road Network', 'Europa- & Türkei-Straßennetz')}</h2>
           <p className="finance-meta">
             {enumText(dataSourceKind)}
             {selectedAlt ? ` · ${selectedAlt.countrySequence.join(' → ') || '—'}` : ''}

@@ -94,8 +94,8 @@ export function RoutingWorkspace({
   const [currency, setCurrency] = useState<'EUR' | 'TRY' | 'USD' | 'GBP'>('EUR');
   const [revenue, setRevenue] = useState('2400.00');
 
-  const [startCity, setStartCity] = useState('München');
-  const [startCountry, setStartCountry] = useState('DE');
+  const [startCity, setStartCity] = useState('');
+  const [startCountry, setStartCountry] = useState('');
   const [pickupCity, setPickupCity] = useState('München');
   const [pickupCountry, setPickupCountry] = useState('DE');
   const [pickupAddress, setPickupAddress] = useState('GVZ München-Riem Tor 4');
@@ -119,8 +119,8 @@ export function RoutingWorkspace({
   const [snapshotNotice, setSnapshotNotice] = useState('');
 
   // Return comparison inputs
-  const [retPickupCity, setRetPickupCity] = useState('Milano');
-  const [retPickupCountry, setRetPickupCountry] = useState('IT');
+  const [retPickupCity, setRetPickupCity] = useState('Lyon');
+  const [retPickupCountry, setRetPickupCountry] = useState('FR');
   const [retDeliveryCity, setRetDeliveryCity] = useState('München');
   const [retDeliveryCountry, setRetDeliveryCountry] = useState('DE');
   const [retPayloadKg, setRetPayloadKg] = useState('12000');
@@ -684,7 +684,7 @@ export function RoutingWorkspace({
       {/* Ambiguous Geocoding Disambiguation */}
       {routeResult?.status === 'AMBIGUOUS_LOCATION' && routeResult.ambiguousLocations.length > 0 && (
         <section className="private-panel route-ambiguous-panel" role="alert">
-          <h3>{tr('Belirsiz konum seçimi gerekli', 'Ambiguous location selection required', 'Mehrdeutige Ortsauswahl erforderlich')}</h3>
+          <h2>{tr('Belirsiz konum seçimi gerekli', 'Ambiguous location selection required', 'Mehrdeutige Ortsauswahl erforderlich')}</h2>
           <p>
             {tr(
               'Aynı isimde birden fazla şehir/nokta bulundu. Sistem sessizce tahmin yapmaz; lütfen doğru hedefi seçin:',
@@ -802,7 +802,7 @@ export function RoutingWorkspace({
                     >
                       <div className="route-alt-head">
                         <div>
-                          <h4>{alt.label}</h4>
+                          <h2>{alt.label}</h2>
                           <p className="finance-meta">
                             {alt.countrySequence.join(' → ')} · {alt.providerId ? enumText(alt.providerId) : enumText(alt.dataSourceKind)}
                           </p>
@@ -1004,7 +1004,7 @@ export function RoutingWorkspace({
 
                     {selectedAlt.economicSummary.countryAllocation.length > 0 && (
                       <>
-                        <h4>{tr('Ülke Bazlı Maliyet Dağılımı (Muhasebe Dağıtımı — Toplama Eklenmez)', 'Country Cost Allocation (Accounting Breakdown — Not Added to Total)', 'Länderkostenverteilung (Nicht zum Gesamtbetrag addiert)')}</h4>
+                        <h2>{tr('Ülke Bazlı Maliyet Dağılımı (Muhasebe Dağıtımı — Toplama Eklenmez)', 'Country Cost Allocation (Accounting Breakdown — Not Added to Total)', 'Länderkostenverteilung (Nicht zum Gesamtbetrag addiert)')}</h2>
                         <div className="route-table-scroll">
                           <table className="route-data-table">
                             <thead>
@@ -1075,7 +1075,7 @@ export function RoutingWorkspace({
                     </table>
                   </div>
 
-                  <h4>{tr('Araç ve Yük Kısıt Kontrolleri (Yasal İzin Yerine Geçmez)', 'Vehicle & Cargo Restriction Checks (Not Full Legal Compliance)', 'Fahrzeug- & Ladungsbeschränkungen')}</h4>
+                  <h2>{tr('Araç ve Yük Kısıt Kontrolleri (Yasal İzin Yerine Geçmez)', 'Vehicle & Cargo Restriction Checks (Not Full Legal Compliance)', 'Fahrzeug- & Ladungsbeschränkungen')}</h2>
                   <dl className="finance-compact">
                     {([
                       ['HEIGHT', selectedAlt.restrictions.height],
@@ -1170,10 +1170,15 @@ export function RoutingWorkspace({
                   </Button>
                   {returnResult && (
                     <div className="route-return-grid">
+                      {returnResult.warnings.length > 0 && (
+                        <p className="finance-meta" style={{ gridColumn: '1 / -1' }} role="status">
+                          {returnResult.warnings.map(enumText).join(' · ')}
+                        </p>
+                      )}
                       <div className="private-panel">
-                        <h4>{tr('Senaryo A · Gidiş + Boş Dönüş', 'Scenario A · Outbound + Empty Return', 'Szenario A · Hinfahrt + Leerrückfahrt')}</h4>
+                        <h2>{tr('Senaryo A · Gidiş + Boş Dönüş', 'Scenario A · Outbound + Empty Return', 'Szenario A · Hinfahrt + Leerrückfahrt')}</h2>
                         <dl className="finance-compact">
-                          <div><dt>{tr('Toplam / Boş km', 'Total / Empty km', 'Gesamt / Leer km')}</dt><dd>{returnResult.scenarioA.totalKm} / {returnResult.scenarioA.emptyKm} km</dd></div>
+                          <div><dt>{tr('Toplam / Boş km', 'Total / Empty km', 'Gesamt / Leer km')}</dt><dd>{returnResult.scenarioA.totalKm ?? '—'} / {returnResult.scenarioA.emptyKm ?? '—'} km</dd></div>
                           {!isViewer && (
                             <>
                               <div><dt>{tr('Gidiş bacağı maliyeti', 'Outbound leg cost', 'Hinfahrtkosten')}</dt><dd>{moneyFmt(returnResult.scenarioA.outboundLegCost, returnResult.currency)}</dd></div>
@@ -1183,9 +1188,9 @@ export function RoutingWorkspace({
                         </dl>
                       </div>
                       <div className="private-panel">
-                        <h4>{tr('Senaryo B · Gidiş + Dönüş Yükü', 'Scenario B · Outbound + Return Load', 'Szenario B · Hinfahrt + Rückladung')}</h4>
+                        <h2>{tr('Senaryo B · Gidiş + Dönüş Yükü', 'Scenario B · Outbound + Return Load', 'Szenario B · Hinfahrt + Rückladung')}</h2>
                         <dl className="finance-compact">
-                          <div><dt>{tr('Toplam / Boş km', 'Total / Empty km', 'Gesamt / Leer km')}</dt><dd>{returnResult.scenarioB.totalKm} / {returnResult.scenarioB.emptyKm} km</dd></div>
+                          <div><dt>{tr('Toplam / Boş km', 'Total / Empty km', 'Gesamt / Leer km')}</dt><dd>{returnResult.scenarioB.totalKm ?? '—'} / {returnResult.scenarioB.emptyKm ?? '—'} km</dd></div>
                           <div><dt>{tr('Önlenen boş km', 'Avoided empty km', 'Vermiedene Leerkm')}</dt><dd>{returnResult.comparison.avoidedEmptyKm ?? '—'} km</dd></div>
                           {!isViewer && (
                             <>
@@ -1202,7 +1207,7 @@ export function RoutingWorkspace({
 
               {detailTab === 'coverage' && providersData && (
                 <div className="route-tab-content">
-                  <h4>{tr('Sağlayıcı Yetenekleri ve Sağlık Durumu', 'Provider Capabilities & Health', 'Anbieter-Fähigkeiten & Status')}</h4>
+                  <h2>{tr('Sağlayıcı Yetenekleri ve Sağlık Durumu', 'Provider Capabilities & Health', 'Anbieter-Fähigkeiten & Status')}</h2>
                   <div className="route-table-scroll">
                     <table className="route-data-table">
                       <thead>
@@ -1225,7 +1230,7 @@ export function RoutingWorkspace({
                       </tbody>
                     </table>
                   </div>
-                  <h4>{tr('Türkiye ve Avrupa Geçiş Ücreti Kapsam Matrisi', 'Turkey & Europe Toll Coverage Matrix', 'Türkei- & Europa-Mautabdeckungsmatrix')}</h4>
+                  <h2>{tr('Türkiye ve Avrupa Geçiş Ücreti Kapsam Matrisi', 'Turkey & Europe Toll Coverage Matrix', 'Türkei- & Europa-Mautabdeckungsmatrix')}</h2>
                   <div className="route-table-scroll">
                     <table className="route-data-table">
                       <thead>

@@ -42,7 +42,9 @@ import {
   type RouteManualTollOverrideRequest,
   type RouteReturnCompareRequest,
   type RoutingProviderId,
+  type Source,
 } from '@freightos/contracts';
+import type { Prisma } from '@prisma/client';
 import {
   CustomRoutingAdapter,
   FixtureRoutingAdapter,
@@ -340,6 +342,60 @@ export class RoutingService {
         currency: pol.currency,
         source: pol.source,
       });
+    }
+    const allowance = driverCfg?.allowancePerDay ?? companyCfg?.allowancePerDay;
+    if (allowance !== undefined) {
+      const pol = driverCfg?.allowancePerDay !== undefined ? driverCfg : companyCfg!;
+      lines.push({ category: 'ALLOWANCE', status: 'ESTIMATED', quantity: '1', unit: 'day', unitPrice: allowance, currency: pol.currency, source: pol.source });
+    }
+
+    const pushAllocatedFixed = (
+      category: CostInput['category'],
+      annualAmount: Prisma.Decimal,
+      policy: { currency: 'EUR' | 'TRY' | 'USD' | 'GBP'; source: Source },
+      alloc: { basis: string; annualUnits: string; annualAssetKm?: string } | undefined,
+    ) => {
+      if (lines.some(l => l.category === category)) return;
+      const units = alloc ? decimal(alloc.annualUnits) : decimal(0);
+      if (!alloc || units.lte(0)) {
+        lines.push({ category, status: 'MISSING', reason: 'ALLOCATION_MISSING' });
+        return;
+      }
+      if (alloc.basis === 'ASSET_DAY') {
+        lines.push({ category, status: 'ESTIMATED', quantity: '1', unit: 'day', unitPrice: annualAmount.div(units).toFixed(6), currency: policy.currency, source: policy.source });
+      } else if (alloc.basis === 'PER_VEHICLE') {
+        const assetKm = decimal(alloc.annualAssetKm ?? '0');
+        if (assetKm.lte(0)) {
+          lines.push({ category, status: 'MISSING', reason: 'ALLOCATION_MISSING' });
+          return;
+        }
+        lines.push({ category, status: 'ESTIMATED', quantity: '1', unit: 'km', unitPrice: annualAmount.div(units).div(assetKm).toFixed(6), currency: policy.currency, source: policy.source });
+      } else {
+        const unitRate = alloc.basis === 'MANUAL_KM' ? units : annualAmount.div(units);
+        lines.push({ category, status: 'ESTIMATED', quantity: '1', unit: 'km', unitPrice: unitRate.toFixed(6), currency: policy.currency, source: policy.source });
+      }
+    };
+
+    const companyDefaultAlloc = companyCfg
+      ? companyCfg.fixedAllocation === 'DAY'
+        ? { basis: 'ASSET_DAY', annualUnits: companyCfg.annualDays ?? '0' }
+        : { basis: 'COMPANY_KM', annualUnits: companyCfg.annualKm ?? '0' }
+      : undefined;
+    for (const fixed of companyCfg?.fixed ?? []) {
+      const annual = decimal(fixed.amount).mul(fixed.period === 'MONTH' ? 12 : 1);
+      pushAllocatedFixed(fixed.category, annual, companyCfg!, fixed.allocation ?? companyDefaultAlloc);
+    }
+    if (vehicleCfg) {
+      if (vehicleCfg.leasePerMonth !== undefined) {
+        pushAllocatedFixed('TRACTOR_LEASE', decimal(vehicleCfg.leasePerMonth).mul(12), vehicleCfg, vehicleCfg.allocation);
+      }
+      if (vehicleCfg.purchase !== undefined && vehicleCfg.lifeYears !== undefined && decimal(vehicleCfg.lifeYears).gt(0)) {
+        const dep = decimal(vehicleCfg.purchase).sub(vehicleCfg.residual ?? '0').div(vehicleCfg.lifeYears);
+        pushAllocatedFixed('TRACTOR_DEPRECIATION', dep, vehicleCfg, vehicleCfg.allocation);
+      }
+      if (vehicleCfg.insurancePerYear !== undefined) {
+        pushAllocatedFixed('INSURANCE', decimal(vehicleCfg.insurancePerYear), vehicleCfg, vehicleCfg.allocation);
+      }
     }
 
     const adBlueRatio = vehicleCfg?.adBlueRatio ?? companyCfg?.adBlueRatio;
