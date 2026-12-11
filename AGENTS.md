@@ -24,5 +24,11 @@
 
 - Kuş uçuşu, Haversine veya düz çizgi mesafeleri FreightOS'un operasyonel eşleştirme, dönüş yükü, boş kilometre, ekonomik sıralama, CPIE veya kullanıcıya sunulan rota mesafesi hesaplamalarında kesinlikle kullanılmayacaktır.
 - Gerçek karayolu verisi mevcut değilse sonuç bilinmiyor (`UNAVAILABLE`) olarak işaretlenir; sahte mesafe veya sıfır kilometre varsayımı üretilmez.
-- Sprint 09 zorunlu kabul kriterleri: gerçek harita ağı üzerinden tıra özel rota hesaplama; otomatik karayolu mesafesi; yüklü ve yüksüz yol bölümlerinin ayrı hesaplanması; sağlayıcı tarafından bulunabilen alternatif güzergâhların haritada gösterilmesi; en hızlı, en kısa ve en düşük tahmini ekonomik maliyetli geçerli rotaların karşılaştırılması; otomatik geçiş ücretleri; araç özelliklerine bağlı rota kısıtlamaları; CPIE ve eşleştirme motoruna doğrudan entegrasyon.
+- Sprint 09 kamyon rotası ve otomatik toll altyapısı (`@freightos/routing`, `RoutingModule`, 12 tablolu Prisma şeması ve `MatchingModule` çok aşamalı bütçeli entegrasyon) fixture-tested olarak tamamlandı; canlı ticari sağlayıcı anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, `CUSTOM_ROUTING_BASE_URL`) olmadan sistem ticari üretim navigasyonu olarak sunulmaz (`BLOCKED_EXTERNAL_PROVIDER`).
 - Kullanıcı manuel olarak kilometre girmek zorunda kalmamalıdır; PTV Logistics ve HERE gibi ticari kamyon rota sağlayıcılarına uygun sağlayıcıdan bağımsız mimari hazırlanacaktır (yetkisiz ücretli servis satın alma/abonelik başlatma yasaktır).
+
+## Performans ve benchmark politikası (kalıcı)
+
+- Büyük ölçekli (10.000 / 50.000+ ilan) benchmark'lar, uzun süreli stres testleri ve yüksek eşzamanlılık yük testleri kullanıcı tarafından ayrıca açıkça talep edilmedikçe çalıştırılmaz (`DEFERRED_LOCAL_BENCHMARK`).
+- Mevcut benchmark scriptleri (`scripts/benchmark-routing.cjs`, `scripts/benchmark-matching.cjs`) ve veri üretim altyapısı silinmez; yerel bağımsız doğrulama için korunur.
+- Oturum/sprint doğrulamasında `build`, `typecheck`, `lint`, `unit` (cache/bütçe/timeout/rate-limit/singleflight dahil), `integration`, `migration`, `E2E` ve kontrollü 100/1.000 senaryoları esastır; öncelik özellik geliştirme, algoritma doğruluğu, güvenlik ve hata düzeltmelerindedir.

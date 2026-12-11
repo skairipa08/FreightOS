@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Antigravity (Ana ajan; tek ajan akışı) |
-| Model | Gemini 4 Neon (High) |
-| Aktif sprint | 09 · Truck-Aware Routing, Road Network Intelligence, Toll Engine & Economic Route Optimization |
+| Aktif ajan | — (Sprint 09 tamamlandı; devir bekliyor) |
+| Model | Son teslim: Antigravity / Gemini 4 Neon (`High`) |
+| Aktif sprint | 09 · Truck-Aware Routing, Road Network Intelligence, Toll Engine & Economic Route Optimization (Tamamlandı — harici canlı sağlayıcı duman testleri `BLOCKED_EXTERNAL_PROVIDER`) |
 | Aktif Git dalı | `sprint/09-truck-routing-toll-engine` |
 | Başlangıç commit'i | `2a4954b` (`sprint/08.5-matching-hardening`) |
-| Son checkpoint commit'i | `sprint/09-truck-routing-toll-engine` başlangıç checkpoint'i |
+| Son checkpoint commit'i | `5d24921` + Sprint 09 kapanış dokümantasyon/devir commit'i |
 | Görev başlangıç zamanı | 2026-12-11T15:52:00+03:00 |
-| Son güncelleme zamanı | 2026-12-11T16:00:00+03:00 |
-| Görev durumu | `IN_PROGRESS` |
-| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/truck_aware_routing_engine` (`D:/FreightOS` çalışma alanına dokunulmadı; `.env` untracked olarak kopyalandı) |
-| Sonraki görev | Sprint 09 aşamaları yürütülüyor: `@freightos/routing` + sözleşmeler, Prisma şeması ve `RoutingModule`, etkileşimli rota haritası, R01–R35 testleri, 50k benchmark ve `SPRINT_09_REPORT.md`. |
+| Son güncelleme zamanı | 2026-12-11T18:20:00+03:00 |
+| Görev durumu | `AVAILABLE` |
+| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/truck_aware_routing_engine` (`D:/FreightOS` çalışma alanına dokunulmadı; `.env` untracked) |
+| Sonraki görev | 1) Canlı `HERE_API_KEY` / `PTV_API_KEY` sağlandığında `docs/SPRINT_09_REPORT.md` Bölüm 17 canlı koridor duman testlerini koştur (`BLOCKED_EXTERNAL_PROVIDER` kapat); 2) Yerelde 10k/50k benchmark çalıştırılmak istenirse `DEFERRED_LOCAL_BENCHMARK` komutlarını manuel koştur; 3) Kullanıcı onayıyla Sprint 09 PR'ını incele (`main`'e otomatik merge etme); 4) Talimat verildiğinde Sprint 09.5'e (canlı/tarihsel trafik, segment ETA hava/rüzgâr/eğim, sınır kapısı bekleme, EU 561/2006 sürücü dinlenme/takograf, canlı GPS & PostGIS geofencing) geç. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -442,3 +442,69 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 1. PR inceleme zincirini (`#1` → `#8` → `#9`) sırayla koru; kullanıcı onayı olmadan `main` dalına merge yapma.
 2. Sprint 09'a geçerken `AGENTS.md`, `docs/ROADMAP.md` ve `packages/contracts/src/matching.ts` içindeki `routeProviderContractSchema` üzerinden PTV Logistics / HERE uyumlu sağlayıcıdan bağımsız kamyon rotası ve otomatik geçiş ücreti entegrasyonunu başlat (ücretli abonelik/API satın alımı için kullanıcı onayı al).
 3. Çalışma ağacı temiz ve `AVAILABLE` durumdadır.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T18:20:00+03:00
+- Ajan: Antigravity (Ana ajan; tek ajan akışı)
+- Model: Gemini 4 Neon (`High`) — Carbon veya harici model kullanılmadı; alt ajan başlatılmadı
+- Sprint: 09 · Truck-Aware Routing, Road Network Intelligence, Toll Engine & Economic Route Optimization
+- Görev: Sağlayıcıdan bağımsız kamyon rotası (`@freightos/routing`), otomatik toll/vinyet motoru, ağır vasıta kısıt denetimi, CPIE + 6 bacaklı dönüş yükü + bütçe kontrollü `MatchingModule` entegrasyonu, etkileşimli SVG harita/UI ve R01–R35 doğrulaması
+- Başlangıç commit'i: `2a4954b` (`sprint/08.5-matching-hardening`)
+- Bitiş commit'i: `sprint/09-truck-routing-toll-engine^{/^docs: add Sprint 09 ADR}` (Checkpoint zinciri: `175b7de`, `a658494`, `f1ee456`, `8528123`, `5d24921` ve kapanış commit'i)
+- Git dalı: `sprint/09-truck-routing-toll-engine`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- **`packages/contracts` & `packages/routing` (`@freightos/routing`):** Geocoding/belirsiz konum (`AMBIGUOUS_LOCATION`), kapı/bina ofseti, şehir düzeyi yaklaşık uyarısı (`APPROXIMATE`), bağlayıcı Haversine/düz çizgi yasağı (`policy.ts`), `HERE`/`PTV_LOGISTICS`/`CUSTOM`/`FIXTURE` adaptörleri & `CapabilityRegistry`, ağır vasıta profili ve eksik profil koruması (`vehicleRestrictionsChecked: false`), otomatik toll/vinyet tekilleştirme + çift köprü geçişi koruması + TR/AB kapsam matrisi (`evaluateTolls`), tek uçuş/circuit breaker/429 retry/kota (`ProviderExecutor`, `QuotaTracker`), CPIE bacak/alternatif köprüsü ve 6 bacaklı dönüş yükü senaryo karşılaştırması tamamlandı.
+- **`apps/api` & PostgreSQL 17:** 12 yeni routing/toll/cache/usage/log tablosu ve `CHECK` kısıtları içeren `202612120001_truck_routing_toll_engine` migration'ı, `RoutingModule` (`/api/v1/routing/*`), `TenantRouteCache`, `COMPANY.fixed`/`vehicleCfg` sabit overhead dağılımı düzeltmesi ve `MatchingModule` çok aşamalı `routeBudget` entegrasyonu tamamlandı; `VIEWER` direct/indirect finans redaksiyonu ve cross-tenant `404` izolasyonu uygulandı.
+- **`apps/web`:** `RoutingWorkspace`, etkileşimli `RouteMap` SVG (boş kesikli vs yüklü düz bacak, 3 alternatif, Zoom/Reset, demo sentetik uyarı banner'ı), ara durak düzenleyici, `Transfer to CPIE` (`DemoFinanceBridge` R30 el sıkışması), belirsiz `Frankfurt` seçici, TR/EN/DE yerelleştirme ve heading-order Axe WCAG21AA uyumu eklendi.
+- **Testler & kontrollü benchmark:** `routing.unit.test.ts` (15 test bloğu, R01–R27, R33–R35), `routing.integration.test.ts` (gerçek PG `5434` üzerinde snapshot, override audit, `VIEWER`, cross-tenant, matching bütçe), `tests/e2e/routing.spec.ts` (+7 ekran görüntüsü `docs/screenshots/sprint-09/`) ve kontrollü `100`/`1.000` benchmark (`scripts/benchmark-routing.cjs` varsayılan `1k_CONTROLLED`) doğrulandı.
+
+#### Değiştirilen dosyalar
+
+- `AGENTS.md`, `AGENT_HANDOFF.md`, `.agents/skills/freightos-algorithm-engineering/SKILL.md`
+- `docs/{ROADMAP.md,FEATURE_STATUS.md,THIRD_PARTY_LICENSES.md,ARCHITECTURE.md,SPRINT_09_PROGRESS.md,SPRINT_09_REPORT.md,adr/ADR-009-truck-routing-toll-engine.md}`
+- `docs/screenshots/sprint-09/01..07*.png`
+- `packages/contracts/src/{index.ts,matching.ts,routing.ts}`
+- `packages/routing/{package.json,tsconfig.json,src/**}`
+- `apps/api/{package.json,prisma/schema.prisma,prisma/migrations/202612120001_truck_routing_toll_engine/migration.sql,src/**,test/routing.{unit,integration}.test.ts}`
+- `apps/web/{package.json,next.config.ts,src/**}`
+- `scripts/{benchmark-routing.cjs,test-database.cjs,test-upgrade.cjs}`, `tests/e2e/routing.spec.ts`, `pnpm-lock.yaml`
+
+#### Mimari kararlar
+
+- Ayrı `@freightos/routing` paketi ile dış ağ/adaptör sınırı deterministik CPIE/toll kurallarından izole edildi (`docs/adr/ADR-009-truck-routing-toll-engine.md`).
+- Harici kimlik bilgileri olmadan hiçbir düz çizgi/Haversine fallback üretilmez (`UNAVAILABLE` / `PROVIDER_UNCONFIGURED`); PostGIS mekânsal sorguları Sprint 09.5 geofencing'e ertelendi.
+- Kalıcı benchmark kararı (`DEFERRED_LOCAL_BENCHMARK`): `10k`/`50k` ve uzun stres / yüksek eşzamanlılık benchmark'ları gelecek sprintlerde açık talimat olmadıkça çalıştırılmaz; `scripts/benchmark-routing.cjs --scale=50k` ve `scripts/benchmark-matching.cjs` yerel kullanım için korunur.
+
+#### Veritabanı değişiklikleri
+
+- `202612120001_truck_routing_toll_engine/migration.sql` (12 yeni tablo + `AuditAction` genişletmesi; Sprint 04→09 artımlı yükseltme ve temiz kurulum test edildi).
+
+#### Test sonuçları (Sprint 09 kapanış doğrulaması)
+
+- `pnpm build`: Geçti (6/6 paket)
+- `pnpm typecheck`: Geçti (10/10 görev)
+- `pnpm lint`: Geçti (0 hata; 2 mevcut TanStack Table uyarısı)
+- `pnpm test`: Geçti (**52/52** — 37 önceki + 15 Sprint 09 R01–R27, R33–R35 test bloğu)
+- `pnpm test:migration` (`5434`): Geçti (Sprint 04→09 yükseltme + temiz kurulum)
+- `pnpm test:integration` (`5434`): Geçti (**8/8** dosya, **31/31** test)
+- `pnpm test:e2e` (`SPRINT09_SCREENSHOTS=true`): Geçti (**18/18** — 17 mevcut + `routing.spec.ts`, Axe 0 ihlal, 390px overflow `<= 1`)
+- `pnpm test:e2e:backend` (`FREIGHTOS_E2E_API_PORT=3011`, temiz `5434`, ardından `3001` web rebuild): Geçti (**6/6**)
+- Kontrollü `1k` benchmark (`scripts/benchmark-routing.cjs`, `FIXTURE`): Cold 100 = `48,36 ms`, Warm 100 = `26,75 ms` (cache hit `1.000`), `1.000` aday = `187,13 ms`, Cold API P50/P95 = `46,28 / 146,96 ms`, Warm API P50/P95 = `19,69 / 21,04 ms`.
+
+#### Bilinen engeller ve devredilen işler
+
+- **`BLOCKED_EXTERNAL_PROVIDER`:** Ortamda `HERE_API_KEY`, `PTV_API_KEY` veya `CUSTOM_ROUTING_BASE_URL` bulunmadığından ticari sağlayıcı canlı koridor duman testleri koşturulamadı; canlı anahtar sağlanıp doğrulanana kadar üretim navigasyonu hazır değildir.
+- **Eksik `kaynaklar/` dosyası:** `FreightOS_CPIE_Veritabani_ve_Algoritma_Raporu_v0_2.pdf` çalışma ağacının `kaynaklar/` klasöründe bulunmamaktadır.
+- **`DEFERRED_LOCAL_BENCHMARK`:** `10.000`/`50.000` ilan ve yüksek eşzamanlılık/stres benchmark'ları yerel ortama ertelendi (`$env:BENCHMARK_SCALE="50k"; node --env-file=.env scripts/benchmark-routing.cjs` ve `node --env-file=.env scripts/benchmark-matching.cjs`).
+- **Sprint 09.5 devri:** Canlı/tarihsel trafik, segment ETA bazlı hava/rüzgâr/eğim (`weatherSampleAtIso`), sınır bekleme, EU 561/2006 dinlenme/takograf ve canlı GPS/geofence.
+
+#### Sonraki ajana devir notu
+
+1. Devam ederken **yalnızca talimat verildiğinde** Sprint 09.5'e başla; başlamadan önce `AGENT_HANDOFF.md`, `AGENTS.md` ve `docs/SPRINT_09_REPORT.md` dosyalarını oku.
+2. Kalıcı `DEFERRED_LOCAL_BENCHMARK` kuralına uy: kullanıcı açıkça istemedikçe 10k/50k/stres benchmark'ları koşma; kullanım limitini özellik doğruluğu ve güvenliğe ayır.
+3. Harici `HERE_API_KEY` / `PTV_API_KEY` verildiğinde ilk olarak `docs/SPRINT_09_REPORT.md` Bölüm 17'deki canlı koridor duman testlerini koşturarak `BLOCKED_EXTERNAL_PROVIDER` durumunu kapat.
+4. `sprint/09-truck-routing-toll-engine` dalı yerel commit'lerle temiz ve `AVAILABLE` durumdadır; kullanıcı onayı olmadan `main`'e merge yapma ve `.env` dosyasını commit'leme.

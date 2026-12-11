@@ -90,3 +90,9 @@ Proje seviyesindeki `.agents/skills/` dizinine eklenen mühendislik skill'leri i
 | `microsoft/playwright-cli` | `9d4d8e9a9070b2cb3438e64477b2f2674f52bce0` | Apache-2.0 | 1 |
 
 Ayrıntılı envanter ve uyumluluk notları [SKILL_INVENTORY.md](SKILL_INVENTORY.md) ile [SOURCE_INSTALLATION.md](SOURCE_INSTALLATION.md) dosyalarında yer alır.
+
+## Sprint 09 · Kamyon Rotası ve Geçiş Ücreti Motoru (2026-12-12)
+
+- Monorepo içine yeni dahili paket **`packages/routing` (`@freightos/routing`)** eklendi (lisans gereksinimi mevcut `@freightos/contracts`, `@freightos/cpie` ve `decimal.js` MIT bağımlılıklarını yeniden kullanır; **yeni harici npm paketi veya ticari harita SDK'sı kurulmadı**).
+- `HERE` (Routing API v8) ve `PTV Logistics` (Developer Routing API v1) için yalnızca dokümante HTTP sözleşmelerine dayalı saf TypeScript/fetch adaptörleri eklendi; hiçbir ücretli abonelik, lisans sözleşmesi veya canlı harita tile önbelleği depolanmamıştır ve etkinleştirilmemiştir.
+- Web arayüzündeki rota haritası (`apps/web/src/features/private-workspace/route-map.tsx`) yerelde üretilen SVG/WGS84 koordinat projeksiyonunu kullanır; harici harita karosu (`MapLibre` / ticari tile sunucusu) eklenmemiştir.

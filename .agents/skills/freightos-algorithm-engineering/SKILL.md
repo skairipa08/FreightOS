@@ -113,11 +113,11 @@ Eşleştirme motoru aday çiftleri veya üçlüleri (yük × motorlu araç × is
 - N+1 veritabanı sorgusu yasaktır: aday yükler, araçlar, treylerler, sürücüler, açık sefer zaman pencereleri ve ilgili CPIE profilleri toplu (batch) veya mekansal indeksli (PostGIS GiST) sorgularla tek geçişte çekilmelidir.
 - Büyük filolarda (`1000+` araç, `5000+` yük) önce veritabanı/indeks düzeyinde kaba eleme (bölge, araç sınıfı, kapasite, aktif durum), ardından bellek içi kesin skorlama uygulanmalıdır.
 
-## 14. Performans Benchmark'ları
+## 14. Performans Benchmark'ları ve Kalıcı Ölçek Politikası
 
-- Saf eşleştirme/CPIE fonksiyonları için tekrarlanabilir sentetik benchmark veri setleri (ör. 100 araç × 500 yük, 1000 araç × 2000 yük) oluşturulmalıdır.
-- P95 gecikme ve bellek kullanımı ölçülmeli; olay döngüsünü (Node.js event loop) bloklayacak uzun senkron döngülerden kaçınılmalıdır.
-- Performans iyileştirmeleri varsayımla değil, ölçüm kanıtıyla doğrulanmalıdır.
+- Saf eşleştirme/CPIE/routing fonksiyonları için kontrollü `100` ve `1.000` ilanlık sentetik benchmark senaryoları (`scripts/benchmark-routing.cjs` varsayılan `1k_CONTROLLED` modu), önbellek hit/miss, bütçe sınırı, timeout ve `429` retry kurtarma fonksiyonel doğrulaması çalıştırılmalıdır.
+- **Kalıcı benchmark kararı (`DEFERRED_LOCAL_BENCHMARK`):** `10.000` ve `50.000` ilanlık benchmark'lar, uzun süreli stres testleri ve yüksek eşzamanlılık yük testleri ayrıca açıkça talimat verilmedikçe sprint akışlarında çalıştırılmaz; mevcut scriptler (`scripts/benchmark-routing.cjs --scale=50k`, `scripts/benchmark-matching.cjs`) silinmeden yerel bağımsız doğrulama için korunur. Kullanım limiti öncelikli olarak özellik geliştirme, algoritma doğruluğu, güvenlik ve hata düzeltmeleri için ayrılır.
+- Ölçülmemiş performans sonuçları asla üretilmez ve test/fixture sağlayıcısı gecikmesi canlı ticari sağlayıcı performansı gibi sunulmaz.
 
 ## 15. Sınır Durumları
 

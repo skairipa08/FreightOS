@@ -20,7 +20,7 @@
 | Kimlik, organizasyon ve üyelik | Backend bağlı, test edildi | Kurgusal hesaplarla oturum açma/kapatma, dört rol ve şirket sınırı |
 | Filo, sürücüler, sefer ve planlama | Backend bağlı, Sprint 05 | Özel çalışma alanında PostgreSQL kayıtları ve manuel durum geçişleri |
 | Finans, CPIE, bildirim ve mesajlaşma | Demo ve backend bağlı özel görünüm | Demo, kurgusal kaynaklarla aynı CPIE çekirdeğini kullanır. Özel iletişim pilot şirket kapsamındadır |
-| Rota motoru, GPS ve belgeler | Planlanıyor | İlgili demo sayfaları yol haritası durumu gösterir |
+| Rota motoru, GPS ve belgeler | Sprint 09 uygulandı (Fixture testli; canlı trafik/GPS Sprint 09.5, belgeler Sprint 10) | `@freightos/routing`, `RoutingModule` ve `/app/routes` harita/toll/alternatif arayüzü tamamlandı (`FIXTURE` testli; canlı HERE/PTV anahtarı olmadığından ticari doğrulama `BLOCKED_EXTERNAL_PROVIDER`). |
 | Kayıt, doğrulama ve parola kurtarma | Backend bağlı, yerel test edildi | Depo dışındaki geliştirme posta kutusu. Üretim posta sağlayıcısı planlanıyor |
 | Şirket kurulumu, ekip daveti ve roller | Backend bağlı, test edildi | Çoklu şirket, ayarlar ve doğrulanmış davet. Ticari doğrulama, departman, şube ve Owner devri planlanıyor |
 | Profil, parola değiştirme ve aktif oturumlar | Backend bağlı, test edildi | Hesap güvenliği ekranı ve diğer oturumları iptal etme |
@@ -79,3 +79,14 @@ Aşama ve kabul kanıtları için [Sprint 07 raporuna](SPRINT_07_REPORT.md) bak�
 | Planlama Gantt | Günlük/haftalık görünümde Motorlu Araç, Dorse ve Sürücü bazlı kaynak zaman çizelgesi eklendi; sefer atama motoru değiştirilmedi. |
 
 Ayrıntılar için [Sprint 08 raporuna](SPRINT_08_REPORT.md) ve [Sprint 08.5 doğruluk raporuna](SPRINT_08_5_REPORT.md) bakın.
+
+## Sprint 09 · Kamyon Rotası, Toll Motoru ve Ekonomik Rota Optimizasyonu
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Sağlayıcıdan bağımsız routing (`@freightos/routing`) | `HERE` v8, `PTV_LOGISTICS` v1, `CUSTOM` HTTP adaptörleri, `CapabilityRegistry`, tek uçuş (singleflight), circuit breaker, 429 retry/backoff ve tenant günlük kotası (`QuotaTracker` + `RoutingProviderUsage`) uygulandı. |
+| Konum, kamyon profili ve toll motoru | Kapı vs bina merkezi ayrımı, belirsiz `AMBIGUOUS_LOCATION` seçici (`Frankfurt`), şehir düzeyi yaklaşık etiketi, fiilî/teknik azami ağırlık & boyut & aks yükü kontrolleri (eksik profilde `vehicleRestrictionsChecked: false`), vinyet tekilleştirme, çift köprü geçişi koruması ve TR/AB ülke toll kapsam matrisi eklendi. |
+| CPIE, Smart Matching & Harita UI | Her rota alternatifi bağımsız `@freightos/cpie` ile değerlendirilir; eksik maliyetli rota `LOWEST_ECONOMIC_COST` seçilemez (`R35`). Etkileşimli SVG harita, ara duraklar, 6 bacaklı dönüş yükü senaryo karşılaştırması, CPIE hesaplayıcıya aktarım (`Transfer to CPIE`) ve `VIEWER` direct/indirect gizliliği doğrulandı. |
+| Canlı sağlayıcı & benchmark kapsamı | Harici anahtar olmadığından canlı koridor duman testleri `BLOCKED_EXTERNAL_PROVIDER` durumundadır. Kontrollü `100`/`1.000` rota benchmark'ları geçti; `10k`/`50k` ilan, uzun süreli stres ve yüksek eşzamanlılık benchmark'ları kalıcı karar gereği `DEFERRED_LOCAL_BENCHMARK` olarak `scripts/benchmark-routing.cjs --scale=50k` arkasına alındı. |
+
+Ayrıntılar için [Sprint 09 teslim raporuna](SPRINT_09_REPORT.md) ve [ADR-009](adr/ADR-009-truck-routing-toll-engine.md) kaydına bakın.
