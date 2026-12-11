@@ -13,7 +13,7 @@ Akıllı Eşleştirme, Dönüş Yükleri ve Ekonomik Karar Motoru (Smart Matchin
 | C | PostgreSQL şeması/migration, toplu sorgular ve NestJS `MatchingModule` | Ana ajan | Tamamlandı |
 | D | Eşleştirme arayüzü, dönüş yükleri, kaynak zaman çizelgesi (Gantt) ve demo adaptörü | Ana ajan | Tamamlandı |
 | E | Birim, property-based, entegrasyon, migration, E2E testleri ve 50.000 ilan performans testi | Ana ajan | Tamamlandı |
-| F | Nihai kod inceleme, güvenlik/lisans denetimi, görsel kanıtlar, `SPRINT_08_REPORT.md` ve taslak PR | Ana ajan | Devam ediyor |
+| F | Nihai kod inceleme, güvenlik/lisans denetimi, görsel kanıtlar, `SPRINT_08_REPORT.md` ve taslak PR | Ana ajan | Tamamlandı |
 
 ## Notlar
 - `apps/web/next-env.d.ts` üzerindeki yerel değişiklik korunmaktadır; commit'lere alınmayacaktır.
