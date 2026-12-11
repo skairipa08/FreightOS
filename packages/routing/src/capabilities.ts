@@ -4,8 +4,98 @@ import type {
   RoutingProviderId,
 } from '@freightos/contracts';
 
+export interface ResolvedCountryTollRegime {
+  countryCode: string;
+  regime: 'DISTANCE_TOLL' | 'VIGNETTE' | 'UNVERIFIED';
+  operator: string;
+  tariffVersion: string;
+  transitionApplied: boolean;
+  notes: string;
+}
+
+/**
+ * Resolves time- and weight-dependent toll regime transitions:
+ * - Romania (RO): Official CNAIR TollRo (`portal.etoll.ro`) distance-based HGV toll (>3.5t) effective 2026-10-01;
+ *   Rovinieta vignette remains applicable only for <=3.5t or departures before 2026-10-01.
+ * - Netherlands (NL): NL Trucktoll (`vrachtwagenheffing`) distance-based HGV toll (>3.5t) effective 2026-07-01;
+ *   Eurovignette applies only before 2026-07-01.
+ */
+export function resolveCountryTollRegime(
+  countryCode: string,
+  effectiveDateIso: string,
+  grossWeightKg: number | null,
+): ResolvedCountryTollRegime {
+  const code = countryCode.toUpperCase();
+  const datePart = effectiveDateIso.slice(0, 10);
+  const weightKg = grossWeightKg ?? 40000;
+  const isHgv = weightKg > 3500;
+
+  if (code === 'RO') {
+    if (isHgv && datePart >= '2026-10-01') {
+      return {
+        countryCode: 'RO',
+        regime: 'DISTANCE_TOLL',
+        operator: 'CNAIR TollRo',
+        tariffVersion: 'RO_TOLLRO_2026_10',
+        transitionApplied: true,
+        notes: 'MTMA >3.5t distance-based electronic toll (TollRo) effective 2026-10-01; Danube bridges integrated.',
+      };
+    }
+    return {
+      countryCode: 'RO',
+      regime: 'VIGNETTE',
+      operator: 'CNAIR Rovinieta',
+      tariffVersion: isHgv ? 'RO_ROVINIETA_PRE_2026_10' : 'RO_ROVINIETA_LIGHT_MTI888',
+      transitionApplied: false,
+      notes: 'Time-based Rovinieta vignette applies before 2026-10-01 or for <=3.5t vehicles.',
+    };
+  }
+
+  if (code === 'NL') {
+    if (isHgv && datePart >= '2026-07-01') {
+      return {
+        countryCode: 'NL',
+        regime: 'DISTANCE_TOLL',
+        operator: 'RDW NL Trucktoll',
+        tariffVersion: 'NL_TRUCKTOLL_2026_07',
+        transitionApplied: true,
+        notes: 'Netherlands Trucktoll (vrachtwagenheffing) >3.5t distance-based effective 2026-07-01.',
+      };
+    }
+    return {
+      countryCode: 'NL',
+      regime: 'VIGNETTE',
+      operator: 'Eurovignette',
+      tariffVersion: 'NL_EUROVIGNETTE_PRE_2026_07',
+      transitionApplied: false,
+      notes: 'Eurovignette applicable before 2026-07-01 transition.',
+    };
+  }
+
+  const entry = getCountryTollCoverage(code);
+  if (!entry || entry.supportStatus === 'UNVERIFIED_EXTERNAL' || entry.supportStatus === 'UNSUPPORTED') {
+    return {
+      countryCode: code,
+      regime: 'UNVERIFIED',
+      operator: 'UNKNOWN',
+      tariffVersion: `${code}_UNVERIFIED`,
+      transitionApplied: false,
+      notes: entry?.notes ?? 'External provider coverage required.',
+    };
+  }
+  return {
+    countryCode: code,
+    regime: entry.distanceTollSupported ? 'DISTANCE_TOLL' : 'VIGNETTE',
+    operator: code,
+    tariffVersion: `${code}_DOCUMENTED_SPEC`,
+    transitionApplied: false,
+    notes: entry.notes,
+  };
+}
+
 /**
  * Turkey and European corridor toll & routing coverage matrix.
+ * Explicitly separates PROVIDER_DOCUMENTED specs from LIVE_VERIFIED external verification (`liveVerified: false` until live credentials pass smoke tests).
  * Non-EU / Turkey corridors are NEVER marked verified without external provider verification.
  */
 export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] = [
@@ -21,6 +111,9 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: false,
     supportStatus: 'UNVERIFIED_EXTERNAL',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'HGS/OGS, Avrasya Tüneli, Yavuz Sultan Selim, Osmangazi ve Çanakkale köprüleri için canlı dış sağlayıcı/tarife doğrulaması gereklidir; bilinmeyen ücret sıfır sayılmaz.',
   },
   {
@@ -35,6 +128,9 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     ferryRailSupported: true,
     euroCo2ClassDifferentiated: true,
     supportStatus: 'PARTIAL_COVERAGE',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'BGTOLL mesafe bazlı kamyon ücreti (Euro sınıfı ve aks duyarlı) + Tuna köprüleri (Vidin-Calafat, Ruse-Giurgiu) sağlayıcı sözleşmesine bağlıdır.',
   },
   {
@@ -43,13 +139,16 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     countryNameEn: 'Romania',
     countryNameDe: 'Rumänien',
     corridorPriority: 'TR_EU_PRIMARY',
-    distanceTollSupported: false,
+    distanceTollSupported: true,
     vignetteSupported: true,
     bridgeTunnelSupported: true,
     ferryRailSupported: false,
-    euroCo2ClassDifferentiated: false,
-    supportStatus: 'VIGNETTE_ONLY',
-    notes: 'Rovinieta zaman bazlı vinyet + Fetești/Giurgiu köprü geçişleri; aynı geçerlilik penceresinde vinyet çifte sayılmaz.',
+    euroCo2ClassDifferentiated: true,
+    supportStatus: 'TRANSITION_REGIME',
+    liveVerified: false,
+    regimeTransitionDate: '2026-10-01',
+    regimeNote: '01.10.2026 itibarıyla >3.5t ağır vasıtalarda mesafe bazlı TollRo (MTMA/Euro/yol sınıfı + Tuna köprüleri); <=3.5t ve öncesi Rovinieta.',
+    notes: 'CNAIR TollRo (>3.5t için 01.10.2026 itibarıyla mesafe bazlı elektronik tarife, Tuna köprüleri entegre) ve Rovinieta geçiş rejimi; canlı sağlayıcı doğrulaması gerektirir.',
   },
   {
     countryCode: 'RS',
@@ -63,6 +162,9 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: false,
     supportStatus: 'UNVERIFIED_EXTERNAL',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'AB dışı koridor (JP Putevi Srbije kapalı gişe sistemi); sağlayıcı kapsamı doğrulanana kadar kısmi/doğrulanmamış olarak işaretlenir.',
   },
   {
@@ -76,8 +178,11 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: false,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: true,
-    supportStatus: 'SUPPORTED_VERIFIED',
-    notes: 'HU-GO elektronik mesafe bazlı kamyon toll (J2/J3/J4 aks + Euro/CO2 sınıfı).',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
+    notes: 'HU-GO elektronik mesafe bazlı kamyon toll (J2/J3/J4 aks + Euro/CO2 sınıfı) sağlayıcı dokümantasyonuna göre tanımlı; canlı doğrulama beklenir.',
   },
   {
     countryCode: 'AT',
@@ -90,8 +195,11 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: true,
     ferryRailSupported: true,
     euroCo2ClassDifferentiated: true,
-    supportStatus: 'SUPPORTED_VERIFIED',
-    notes: 'ASFINAG GO-Maut (>3.5t mesafe bazlı + Euro/CO2 sınıfı) + Brenner/Tauern/Karawanken özel tünel ve geçit tarifeleri.',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
+    notes: 'ASFINAG GO-Maut (>3.5t mesafe bazlı + Euro/CO2 sınıfı) + Brenner gece tarifesi/Tauern/Karawanken özel geçitleri; canlı doğrulama gerektirir.',
   },
   {
     countryCode: 'DE',
@@ -104,8 +212,11 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: true,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: true,
-    supportStatus: 'SUPPORTED_VERIFIED',
-    notes: 'Toll Collect >3.5t mesafe bazlı kamyon geçiş ücreti (aks, ağırlık, Euro ve CO2 sınıfı duyarlı).',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
+    notes: 'Toll Collect >3.5t mesafe bazlı kamyon geçiş ücreti (aks, ağırlık, Euro ve CO2 sınıfı duyarlı) sağlayıcı dokümantasyonunda desteklenir.',
   },
   {
     countryCode: 'IT',
@@ -118,7 +229,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: true,
     ferryRailSupported: true,
     euroCo2ClassDifferentiated: false,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'Autostrade/Telepass kapalı otoyol ağı + Ro-Ro feribot bağlantıları (Trieste/Pendik/Çeşme hattı ücret kapsamı harici sağlayıcıya bağlıdır).',
   },
   {
@@ -132,7 +246,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: true,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: false,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'APRR/VINCI/SANEF sınıf 3–4 kamyon otoyol ücretleri + Mont Blanc/Fréjus tünelleri.',
   },
   {
@@ -147,6 +264,9 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     ferryRailSupported: true,
     euroCo2ClassDifferentiated: true,
     supportStatus: 'PARTIAL_COVERAGE',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'AB dışı LSVA/RPLP ağırlık-mesafe-emisyon vergisi + Gotthard/San Bernardino geçitleri; gümrük ve izin doğrulaması gerekir.',
   },
   {
@@ -155,13 +275,16 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     countryNameEn: 'Netherlands',
     countryNameDe: 'Niederlande',
     corridorPriority: 'EU_CORE',
-    distanceTollSupported: false,
+    distanceTollSupported: true,
     vignetteSupported: true,
     bridgeTunnelSupported: true,
     ferryRailSupported: false,
-    euroCo2ClassDifferentiated: false,
-    supportStatus: 'VIGNETTE_ONLY',
-    notes: 'Eurovignette + Westerscheldetunnel / Kiltunnel özel geçiş ücretleri.',
+    euroCo2ClassDifferentiated: true,
+    supportStatus: 'TRANSITION_REGIME',
+    liveVerified: false,
+    regimeTransitionDate: '2026-07-01',
+    regimeNote: '01.07.2026 itibarıyla >3.5t ağır vasıtalarda mesafe bazlı NL Trucktoll (vrachtwagenheffing); öncesi Eurovignette.',
+    notes: 'NL Trucktoll (01.07.2026 sonrası >3.5t mesafe bazlı) / Eurovignette (öncesi) + Westerscheldetunnel / Kiltunnel.',
   },
   {
     countryCode: 'BE',
@@ -174,7 +297,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: true,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: true,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'Viapass kilometre bazlı ücret (ağırlık ve Euro sınıfı) + Liefkenshoektunnel.',
   },
   {
@@ -188,7 +314,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: false,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: false,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'e-TOLL kamu ağı + imtiyazlı otoyollar (A1/A2/A4).',
   },
   {
@@ -202,7 +331,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: false,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: true,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'MYTO CZ elektronik mesafe ve CO2 sınıfı tarifesi.',
   },
   {
@@ -216,7 +348,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: false,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: true,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'eMyto mesafe bazlı kamyon geçiş ücreti.',
   },
   {
@@ -230,7 +365,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: true,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: false,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'DarsGo mesafe bazlı kamyon ücreti + Karawanken tüneli.',
   },
   {
@@ -244,7 +382,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: true,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: false,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'HAC/ARZ kapalı otoyol ücretleri + Učka tüneli.',
   },
   {
@@ -258,7 +399,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: true,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: false,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'İmtiyazlı AP otoyol kesimleri (büyük bölümü ücretsiz autovía ağı).',
   },
   {
@@ -272,7 +416,10 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     bridgeTunnelSupported: true,
     ferryRailSupported: false,
     euroCo2ClassDifferentiated: false,
-    supportStatus: 'SUPPORTED_VERIFIED',
+    supportStatus: 'PROVIDER_DOCUMENTED',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'Via Verde elektronik + klasik ücretli kesimler ve Lizbon köprüleri.',
   },
   {
@@ -287,6 +434,9 @@ export const COUNTRY_TOLL_COVERAGE_MATRIX: readonly CountryTollCoverageEntry[] =
     ferryRailSupported: true,
     euroCo2ClassDifferentiated: false,
     supportStatus: 'PARTIAL_COVERAGE',
+    liveVerified: false,
+    regimeTransitionDate: null,
+    regimeNote: null,
     notes: 'AB dışı HGV Levy + Dartford/M6 Toll/Eurotunnel geçişleri.',
   },
 ];

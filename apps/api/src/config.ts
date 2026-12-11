@@ -26,6 +26,10 @@ const schema = z.object({
   ROUTING_MAX_RETRIES: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(0).max(5)).default(2),
   ROUTING_TENANT_DAILY_BUDGET: z.string().regex(/^\d{1,6}$/).transform(Number).pipe(z.number().int().min(1).max(100000)).default(500),
   ROUTING_SEARCH_ROUTE_BUDGET: z.string().regex(/^\d{1,4}$/).transform(Number).pipe(z.number().int().min(1).max(200)).default(15),
+  WEATHER_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
+  WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED: z.enum(['true', 'false']).optional(),
+  WEATHER_OPEN_METEO_BASE_URL: z.url().optional(),
+  WEATHER_OPEN_METEO_API_KEY: z.string().trim().min(1).optional(),
 });
 
 export function readConfig(env: NodeJS.ProcessEnv) {
@@ -40,8 +44,21 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   if (config.NODE_ENV === 'production' && config.LOCAL_MAILBOX) {
     throw new Error('Üretimde LOCAL_MAILBOX kullanılamaz');
   }
+  if (
+    config.NODE_ENV === 'production'
+    && (
+      config.ROUTING_ALLOW_FIXTURE === 'true'
+      || config.ROUTING_PRIMARY_PROVIDER === 'FIXTURE'
+      || config.ROUTING_FALLBACK_PROVIDER === 'FIXTURE'
+      || config.WEATHER_ALLOW_FIXTURE === 'true'
+    )
+  ) {
+    throw new Error('Üretimde FIXTURE routing/weather adaptörü etkinleştirilemez');
+  }
   const allowFixture =
     config.NODE_ENV !== 'production' && config.ROUTING_ALLOW_FIXTURE === 'true';
+  const allowWeatherFixture =
+    config.NODE_ENV !== 'production' && (config.WEATHER_ALLOW_FIXTURE === 'true' || allowFixture);
 
   return {
     databaseUrl: config.DATABASE_URL,
@@ -64,6 +81,10 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       maxRetries: config.ROUTING_MAX_RETRIES,
       tenantDailyBudget: config.ROUTING_TENANT_DAILY_BUDGET,
       searchRouteBudget: config.ROUTING_SEARCH_ROUTE_BUDGET,
+      weatherAllowFixture: allowWeatherFixture,
+      weatherOpenMeteoCommercialConfirmed: config.WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED === 'true',
+      weatherOpenMeteoBaseUrl: config.WEATHER_OPEN_METEO_BASE_URL,
+      weatherOpenMeteoApiKey: config.WEATHER_OPEN_METEO_API_KEY,
     },
   };
 }

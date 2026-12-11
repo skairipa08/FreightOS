@@ -295,3 +295,116 @@ export function applyManualTollOverride(params: {
     },
   };
 }
+
+export interface EvaluateTimeDependentTollsParams extends EvaluateTollsParams {
+  segmentEntryById: ReadonlyMap<string, { entryAtUtc: string; localTimeZone: string; distanceKm: number }>;
+  segmentEntryByCountry?: ReadonlyMap<string, { entryAtUtc: string; localTimeZone: string; distanceKm: number }>;
+  grossWeightKg: number | null;
+}
+
+/**
+ * Evaluates tolls dynamically against updated segment ETAs and local crossing timezones:
+ * - Updates each charge event's crossingAt & tariffVersion when segment ETA shifts across a midnight/date transition.
+ * - Handles Romania TollRo (>= 2026-10-01 & >3.5t) and NL Trucktoll (>= 2026-07-01 & >3.5t) regime transitions.
+ * - Applies night-tariff multiplier when local crossing falls in Austria night window (22:00–05:00) on eligible corridors.
+ * - Re-evaluates existing vignette validity windows against actual crossing ETA (expiry across midnight flips ownership).
+ */
+export function evaluateTimeDependentTolls(params: EvaluateTimeDependentTollsParams): {
+  tollSummary: TollSummary;
+  tariffChanged: boolean;
+  nightTariffAppliedCountries: string[];
+} {
+  const { rawEvents, segmentEntryById, segmentEntryByCountry, grossWeightKg, day } = params;
+  const nightTariffAppliedCountries = new Set<string>();
+  let tariffChanged = false;
+
+  const adjustedEvents: TollChargeEvent[] = rawEvents.map(ev => {
+    const country = ev.country.toUpperCase();
+    const segTiming =
+      (ev.segmentId ? segmentEntryById.get(ev.segmentId) : undefined)
+      ?? segmentEntryByCountry?.get(country);
+    const crossingAt = segTiming?.entryAtUtc ?? ev.crossingAt ?? `${day}T00:00:00Z`;
+    const crossingDate = crossingAt.slice(0, 10);
+
+    let nextTariffVersion = ev.tariffVersion;
+    let nextChargeType = ev.chargeType;
+    let nextAmount = ev.amount;
+
+    // 1) Check RO TollRo / NL Trucktoll date+weight transition if route ETA crosses transition boundary
+    if ((country === 'RO' || country === 'NL') && (grossWeightKg ?? 40000) > 3500) {
+      if (country === 'RO' && crossingDate >= '2026-10-01' && ev.chargeType === 'VIGNETTE' && ev.tariffVersion !== 'RO_TOLLRO_2026_10') {
+        nextChargeType = 'DISTANCE_TOLL';
+        nextTariffVersion = 'RO_TOLLRO_2026_10';
+        const segKm = segTiming?.distanceKm ?? 420;
+        nextAmount = (segKm * 0.21).toFixed(2);
+        tariffChanged = true;
+      } else if (country === 'NL' && crossingDate >= '2026-07-01' && ev.chargeType === 'VIGNETTE' && ev.tariffVersion !== 'NL_TRUCKTOLL_2026_07') {
+        nextChargeType = 'DISTANCE_TOLL';
+        nextTariffVersion = 'NL_TRUCKTOLL_2026_07';
+        const segKm = segTiming?.distanceKm ?? 125;
+        nextAmount = (segKm * 0.20).toFixed(2);
+        tariffChanged = true;
+      }
+    }
+
+    // 2) Check Austria Brenner/A13/GO-Maut night tariff window (22:00-05:00 local Europe/Vienna)
+    if (country === 'AT' && segTiming && nextAmount !== null && ev.chargeType === 'DISTANCE_TOLL' && !ev.manualOverride) {
+      const localHour = getLocalHour(crossingAt, segTiming.localTimeZone);
+      const isNight = localHour >= 22 || localHour < 5;
+      const alreadyNight = ev.tariffVersion.includes('NIGHT');
+      if (isNight && !alreadyNight) {
+        nextAmount = money(decimal(nextAmount).mul('1.12'));
+        nextTariffVersion = `${nextTariffVersion}:NIGHT_22_05`;
+        nightTariffAppliedCountries.add('AT');
+        tariffChanged = true;
+      } else if (!isNight && alreadyNight) {
+        nextTariffVersion = nextTariffVersion.replace(':NIGHT_22_05', '');
+        tariffChanged = true;
+      }
+    }
+
+    if (crossingAt !== ev.crossingAt) {
+      tariffChanged = true;
+    }
+
+    return {
+      ...ev,
+      chargeType: nextChargeType,
+      crossingAt,
+      tariffVersion: nextTariffVersion,
+      amount: nextAmount,
+    };
+  });
+
+  const summary = evaluateTolls({
+    ...params,
+    rawEvents: adjustedEvents,
+  });
+
+  // Check if any vignette ownership flipped (e.g., ETA pushed past existingVignettes.validTo)
+  for (let i = 0; i < rawEvents.length; i += 1) {
+    if (rawEvents[i].vignetteOwnership !== summary.events[i]?.vignetteOwnership) {
+      tariffChanged = true;
+    }
+  }
+
+  return {
+    tollSummary: summary,
+    tariffChanged,
+    nightTariffAppliedCountries: Array.from(nightTariffAppliedCountries),
+  };
+}
+
+function getLocalHour(utcIso: string, timeZone: string): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      hour: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date(utcIso));
+    const hr = parts.find(p => p.type === 'hour')?.value ?? '12';
+    return Number.parseInt(hr === '24' ? '0' : hr, 10);
+  } catch {
+    return new Date(utcIso).getUTCHours();
+  }
+}

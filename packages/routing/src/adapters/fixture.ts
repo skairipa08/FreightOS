@@ -5,7 +5,7 @@ import type {
   RoutingLocationInput,
   TollChargeEvent,
 } from '@freightos/contracts';
-import { DEFAULT_PROVIDER_CAPABILITIES } from '../capabilities';
+import { DEFAULT_PROVIDER_CAPABILITIES, resolveCountryTollRegime } from '../capabilities';
 import { normalizeText } from '../policy';
 import { RoutingProviderError } from '../resilience';
 import type {
@@ -1231,6 +1231,11 @@ export class FixtureRoutingAdapter implements RoutingProviderAdapter {
       || ((oCity === 'munich' || oCity === 'munchen') && dCity === 'istanbul')
     ) {
       const fwd = oCity === 'istanbul';
+      const roRegimeEu = resolveCountryTollRegime('RO', input.departureAtIso, input.profile.actualTotalCombinationKg);
+      const roEventEu = roRegimeEu.regime === 'DISTANCE_TOLL'
+        ? mkToll('ro-tollro', 'RO', 'CNAIR TollRo (Fixture)', 'DISTANCE_TOLL', (520 * 0.21).toFixed(2), 'EUR', 'VERIFIED_PRICED', roRegimeEu.tariffVersion)
+        : mkToll('ro-rov', 'RO', 'CNAIR Rovinieta', 'VIGNETTE', '11.00', 'EUR', 'VERIFIED_PRICED', 'ROVINIETA_7D');
+
       const altEu: AdapterRawRouteAlternative = {
         providerRouteId: 'fix-ist-muc-eu',
         label: 'BG–RO–HU–AT–DE (AB Koridoru)',
@@ -1258,7 +1263,7 @@ export class FixtureRoutingAdapter implements RoutingProviderAdapter {
         tollEvents: [
           mkToll('tr-o3', 'TR', 'KGM (Fixture)', 'DISTANCE_TOLL', '18.50', 'EUR', 'VERIFIED_PRICED'),
           mkToll('bg-bgtoll', 'BG', 'BGTOLL', 'DISTANCE_TOLL', '64.80', 'EUR', 'VERIFIED_PRICED'),
-          mkToll('ro-rov', 'RO', 'CNAIR Rovinieta', 'VIGNETTE', '11.00', 'EUR', 'VERIFIED_PRICED', 'ROVINIETA_7D'),
+          roEventEu,
           mkToll('ro-bridge', 'BG', 'Danube Bridge', 'BRIDGE', '37.00', 'EUR', 'VERIFIED_PRICED'),
           mkToll('hu-hugo', 'HU', 'HU-GO', 'DISTANCE_TOLL', '118.40', 'EUR', 'VERIFIED_PRICED'),
           mkToll('at-gomaut', 'AT', 'ASFINAG', 'DISTANCE_TOLL', '143.00', 'EUR', 'VERIFIED_PRICED'),
@@ -1387,17 +1392,25 @@ export class FixtureRoutingAdapter implements RoutingProviderAdapter {
         freeRoadKm: 0,
         unknownTollKm: 0,
       });
-      const tollAmt = (c.km * c.tollPerKm).toFixed(2);
+      const countryRegime = resolveCountryTollRegime(c.code, input.departureAtIso, input.profile.actualTotalCombinationKg);
+      const isRoVignette = c.code === 'RO' && countryRegime.regime === 'VIGNETTE';
+      const isNlVignette = c.code === 'NL' && countryRegime.regime === 'VIGNETTE';
+      const effectiveRate = c.code === 'RO' && countryRegime.regime === 'DISTANCE_TOLL'
+        ? 0.21
+        : c.code === 'NL' && countryRegime.regime === 'DISTANCE_TOLL'
+          ? 0.20
+          : c.tollPerKm;
+      const tollAmt = (c.km * effectiveRate).toFixed(2);
       tollEvents.push(
         mkToll(
           `fix-${key}-${c.code}-${idx}`,
           c.code,
-          `${c.code} Operator (Fixture)`,
-          c.code === 'RO' ? 'VIGNETTE' : 'DISTANCE_TOLL',
-          c.code === 'RO' ? '11.00' : tollAmt,
+          countryRegime.operator !== c.code && countryRegime.operator !== 'UNKNOWN' ? `${countryRegime.operator} (Fixture)` : `${c.code} Operator (Fixture)`,
+          isRoVignette || isNlVignette ? 'VIGNETTE' : 'DISTANCE_TOLL',
+          isRoVignette ? '11.00' : isNlVignette ? '12.00' : tollAmt,
           'EUR',
           'VERIFIED_PRICED',
-          c.code === 'RO' ? 'ROVINIETA_7D' : undefined,
+          isRoVignette ? 'ROVINIETA_7D' : countryRegime.tariffVersion,
         ),
       );
       idx += 1;

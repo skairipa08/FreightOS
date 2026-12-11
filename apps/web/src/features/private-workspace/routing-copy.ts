@@ -78,7 +78,9 @@ export function useRoutingCopy() {
       BASELINE_EMPTY_RETURN: ['Referans boş dönüş', 'Baseline empty return', 'Referenz-Leerfahrt'],
 
       // Coverage matrix support
-      SUPPORTED_VERIFIED: ['Doğrulanmış destek', 'Verified support', 'Verifizierte Unterstützung'],
+      LIVE_VERIFIED: ['Canlı doğrulandı', 'Live verified', 'Live verifiziert'],
+      PROVIDER_DOCUMENTED: ['Sağlayıcı belgeli (canlı beklenir)', 'Provider documented (unverified live)', 'Anbieter-dokumentiert (nicht live geprüft)'],
+      TRANSITION_REGIME: ['Geçiş rejimi (tarih/tonaj)', 'Transition regime (date/weight)', 'Übergangsregime (Datum/Gewicht)'],
       PARTIAL_COVERAGE: ['Kısmi kapsam', 'Partial coverage', 'Teilweise Abdeckung'],
       VIGNETTE_ONLY: ['Vinyet ağırlıklı', 'Vignette based', 'Vignettenpflicht'],
       UNVERIFIED_EXTERNAL: ['Dış doğrulama gerekli', 'External verification needed', 'Externe Prüfung erforderlich'],

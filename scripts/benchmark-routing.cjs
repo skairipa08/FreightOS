@@ -483,28 +483,40 @@ async function runStageScenario(params) {
   const rankingMs = performance.now() - r0;
   const totalMs = performance.now() - tStart;
 
-  const totalAttempts = cacheHits + cacheMisses + (routeCandidates.length - (cacheHits + cacheMisses));
+  const evaluatedCount = cacheHits + cacheMisses;
+  const budgetSkippedCount = Math.max(0, routeCandidates.length - evaluatedCount);
   return {
     scenario: name,
     totalMarketPoolCount,
     scannedCount: rows.length,
     eligibleCount: eligibleRows.length,
+    routeCandidatesCount: routeCandidates.length,
+    evaluatedCount,
+    budgetSkippedCount,
     routeBudget,
-    budgetExhausted: budgetLeft === 0 && routeCandidates.length > cacheHits + cacheMisses,
+    budgetExhausted: budgetLeft === 0 && routeCandidates.length > evaluatedCount,
+    // End-to-end vs isolated micro-timers explicitly distinguished
     candidateQueryMs: Number(candidateQueryMs.toFixed(2)),
     eligibilityMs: Number(eligibilityMs.toFixed(2)),
     geocodingMs: Number(geocodingMs.toFixed(2)),
     routingMs: Number(routingMs.toFixed(2)),
-    tollMs: Number(tollMs.toFixed(2)),
-    cpieMs: Number(cpieMs.toFixed(2)),
+    isolatedTollRecalcMs: Number(tollMs.toFixed(2)),
+    isolatedCpieRecalcMs: Number(cpieMs.toFixed(2)),
     rankingMs: Number(rankingMs.toFixed(2)),
-    totalMs: Number(totalMs.toFixed(2)),
+    endToEndRouteMs: Number(totalMs.toFixed(2)),
     providerRequestCount: providerCalls,
     cacheHits,
     cacheMisses,
-    cacheHitRatio: Number((cacheHits / Math.max(1, cacheHits + cacheMisses)).toFixed(3)),
+    cacheHitRatio: Number((cacheHits / Math.max(1, evaluatedCount)).toFixed(3)),
     economicallyEvaluatedRatio: Number((economicEvaluated / Math.max(1, routeCandidates.length)).toFixed(3)),
-    missingOrFailedRouteRatio: Number((missingOrFailed / Math.max(1, totalAttempts)).toFixed(3)),
+    budgetSkippedRatio: Number((budgetSkippedCount / Math.max(1, routeCandidates.length)).toFixed(3)),
+    failedRouteRatio: Number((missingOrFailed / Math.max(1, evaluatedCount)).toFixed(3)),
+    metricDefinitions: {
+      cacheHitRatio: 'cacheHits / evaluatedCount',
+      economicallyEvaluatedRatio: 'economicEvaluated / routeCandidatesCount',
+      budgetSkippedRatio: 'budgetSkippedCount / routeCandidatesCount',
+      failedRouteRatio: 'providerFailedCount / evaluatedCount',
+    },
     memory: memMb(),
   };
 }

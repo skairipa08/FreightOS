@@ -1,0 +1,405 @@
+import type {
+  DriverComplianceSummary,
+  DriverInitialStateInput,
+  DriverRuleRegime,
+  OperationalWaitEvent,
+  ScheduledRestEvent,
+} from '@freightos/contracts';
+import { addMinutesToIso, countryToDefaultTimeZone, formatLocalIsoInTimeZone } from './timeline';
+
+export interface DriverRuleConstants {
+  ruleVersion: string;
+  continuousDriveLimitMin: number;
+  mandatoryBreakMin: number;
+  dailyDriveRegularMin: number;
+  dailyDriveExtendedMin: number;
+  maxExtendedDaysPerWeek: number;
+  weeklyDriveLimitMin: number;
+  fortnightlyDriveLimitMin: number;
+  dailyRestRegularMin: number;
+  dailyRestReducedMin: number;
+  maxReducedDailyRestsPerPeriod: number;
+  weeklyRestRegularMin: number;
+  weeklyRestReducedMin: number;
+  maxHoursBetweenWeeklyRests: number;
+  multiManningCycleRestMin: number;
+  multiManningCycleMaxDriveMin: number;
+}
+
+export function getDriverRuleset(regime: DriverRuleRegime, effectiveDate = '2026-12-11'): DriverRuleConstants {
+  // Mobility Package I (Regulation (EU) 2020/1054 amending (EC) 561/2006) & UNECE AETR core driving/rest limits
+  if (regime === 'AETR') {
+    return {
+      ruleVersion: `AETR_UNECE_${effectiveDate}`,
+      continuousDriveLimitMin: 270, // 4h30
+      mandatoryBreakMin: 45,
+      dailyDriveRegularMin: 540, // 9h
+      dailyDriveExtendedMin: 600, // 10h max 2x/wk
+      maxExtendedDaysPerWeek: 2,
+      weeklyDriveLimitMin: 3360, // 56h
+      fortnightlyDriveLimitMin: 5400, // 90h
+      dailyRestRegularMin: 660, // 11h
+      dailyRestReducedMin: 540, // 9h max 3x between weekly rests
+      maxReducedDailyRestsPerPeriod: 3,
+      weeklyRestRegularMin: 2700, // 45h
+      weeklyRestReducedMin: 1440, // 24h
+      maxHoursBetweenWeeklyRests: 144, // 6 x 24h periods
+      multiManningCycleRestMin: 540, // 9h within 30h cycle
+      multiManningCycleMaxDriveMin: 1200, // 2 x 10h or 2 x 9h equivalent cycle
+    };
+  }
+
+  return {
+    ruleVersion: `EU_561_2006_MP2020_${effectiveDate}`,
+    continuousDriveLimitMin: 270, // 4.5h Art. 7
+    mandatoryBreakMin: 45,
+    dailyDriveRegularMin: 540, // 9h Art. 6(1)
+    dailyDriveExtendedMin: 600, // 10h twice weekly Art. 6(1)
+    maxExtendedDaysPerWeek: 2,
+    weeklyDriveLimitMin: 3360, // 56h Art. 6(2)
+    fortnightlyDriveLimitMin: 5400, // 90h Art. 6(3)
+    dailyRestRegularMin: 660, // 11h Art. 8(2)
+    dailyRestReducedMin: 540, // 9h max 3x Art. 8(4)
+    maxReducedDailyRestsPerPeriod: 3,
+    weeklyRestRegularMin: 2700, // 45h Art. 8(6) (prohibited in cabin under 2020/1054)
+    weeklyRestReducedMin: 1440, // 24h (compensation required within 3 weeks under Art. 8(6))
+    maxHoursBetweenWeeklyRests: 144, // 6 x 24h periods
+    multiManningCycleRestMin: 540, // 9h within 30h Art. 8(5)
+    multiManningCycleMaxDriveMin: 1200, // Two drivers alternating
+  };
+}
+
+export interface DriverScheduleSegmentInput {
+  segmentId: string;
+  countryCode: string;
+  drivingMinutes: number;
+  trafficDelayMinutes: number;
+  waitMinutes: number;
+  ferryRestQualifiedMinutes?: number;
+}
+
+export interface SimulateDriverHoursParams {
+  departureAtUtc: string;
+  promisedDeliveryAtUtc?: string | null;
+  driverState?: DriverInitialStateInput;
+  segments: readonly DriverScheduleSegmentInput[];
+  waitEvents?: readonly OperationalWaitEvent[];
+}
+
+export interface SegmentRestAllocation {
+  segmentId: string;
+  breakMinutes: number;
+  restMinutes: number;
+  events: ScheduledRestEvent[];
+}
+
+export interface DriverSimulationResult {
+  summary: DriverComplianceSummary;
+  perSegment: SegmentRestAllocation[];
+  estimatedArrivalUtc: string;
+}
+
+/**
+ * Deterministically simulates EU 561/2006 (+ 2020/1054) / AETR breaks, daily rests, and weekly rests
+ * across route segments and operational waits.
+ *
+ * Critical safeguards:
+ * - If `driverState` is omitted or `historyKnown === false`, NEVER assumes a freshly rested driver
+ *   and NEVER returns `COMPLIANT_VERIFIED` or `MEETS_WINDOW` (`UNVERIFIED_MISSING_DRIVER_HISTORY` instead).
+ * - Operational waits (border, customs, loading, unloading, terminal) NEVER count as legally valid rest!
+ * - Evaluates delivery window compliance strictly against calendar total arrival (driving + traffic + waits + breaks + rests).
+ */
+export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSimulationResult {
+  const effectiveDate = params.driverState?.regimeEffectiveDate ?? params.departureAtUtc.slice(0, 10);
+  const regime: DriverRuleRegime = params.driverState?.regime ?? 'EU_561_2006';
+  const rules = getDriverRuleset(regime, effectiveDate);
+  const historyKnown = params.driverState?.historyKnown ?? false;
+  const multiManning = params.driverState?.multiManning ?? false;
+
+  let sinceBreak = params.driverState?.drivingSinceLastBreakMinutes ?? 0;
+  let dailyDrive = params.driverState?.dailyDrivingUsedMinutes ?? 0;
+  let weeklyDrive = params.driverState?.weeklyDrivingUsedMinutes ?? 0;
+  let fortnightlyDrive = params.driverState?.fortnightlyDrivingUsedMinutes ?? 0;
+  let extendedUsedThisWeek = params.driverState?.extendedDailyDrivingUsedThisWeek ?? 0;
+  let reducedRestsUsed = params.driverState?.reducedDailyRestsUsedSinceWeeklyRest ?? 0;
+  let elapsedSinceWeeklyRestMin = (params.driverState?.hoursSinceLastWeeklyRest ?? 0) * 60;
+  let lastWeeklyWasReduced = params.driverState?.lastWeeklyRestWasReduced ?? false;
+
+  const warnings: string[] = [];
+  if (!historyKnown) {
+    warnings.push('DRIVER_TACHOGRAPH_HISTORY_UNKNOWN_CANNOT_CONFIRM_LEGAL_COMPLIANCE');
+  }
+
+  let cursorIso = params.departureAtUtc;
+  let totalDriving = 0;
+  let totalBreak = 0;
+  let totalDailyRest = 0;
+  let totalWeeklyRest = 0;
+  let totalWait = 0;
+  const allEvents: ScheduledRestEvent[] = [];
+  const perSegment: SegmentRestAllocation[] = [];
+
+  for (const seg of params.segments) {
+    const segEvents: ScheduledRestEvent[] = [];
+    let segBreak = 0;
+    let segRest = 0;
+    const tz = countryToDefaultTimeZone(seg.countryCode);
+
+    // Note: traffic delays & operational waits consume calendar time toward 6x24h (144h) weekly limit
+    // and DO NOT reset continuous/daily driving rest unless marked qualified ferry bunk rest!
+    const preDriveWait = Math.max(0, seg.trafficDelayMinutes) + Math.max(0, seg.waitMinutes);
+    totalWait += seg.waitMinutes;
+    if (preDriveWait > 0) {
+      cursorIso = addMinutesToIso(cursorIso, preDriveWait);
+      elapsedSinceWeeklyRestMin += preDriveWait;
+    }
+
+    let remainingSegDrive = Math.max(0, seg.drivingMinutes);
+    totalDriving += remainingSegDrive;
+
+    while (remainingSegDrive > 0) {
+      // Check fortnightly / weekly exhaustion first -> mandatory weekly rest
+      if (
+        weeklyDrive >= rules.weeklyDriveLimitMin
+        || fortnightlyDrive >= rules.fortnightlyDriveLimitMin
+        || elapsedSinceWeeklyRestMin >= rules.maxHoursBetweenWeeklyRests * 60
+      ) {
+        const canReduce = !lastWeeklyWasReduced && weeklyDrive < rules.weeklyDriveLimitMin;
+        const weeklyRestDur = canReduce ? rules.weeklyRestReducedMin : rules.weeklyRestRegularMin;
+        const kind = canReduce ? 'WEEKLY_REST_REDUCED_24H' : 'WEEKLY_REST_45H';
+        const endIso = addMinutesToIso(cursorIso, weeklyRestDur);
+        const ev: ScheduledRestEvent = {
+          eventId: `rest-${allEvents.length + 1}`,
+          kind,
+          atSegmentId: seg.segmentId,
+          startAtUtc: cursorIso,
+          endAtUtc: endIso,
+          durationMinutes: weeklyRestDur,
+          localTimeZone: tz,
+          localStartIso: formatLocalIsoInTimeZone(cursorIso, tz),
+          reason:
+            weeklyDrive >= rules.weeklyDriveLimitMin
+              ? 'Weekly 56h driving limit reached'
+              : fortnightlyDrive >= rules.fortnightlyDriveLimitMin
+                ? 'Fortnightly 90h driving limit reached'
+                : '6x24h (144h) period since previous weekly rest elapsed',
+          legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 6 & Art. 8(6) (2020/1054 cabin ban for 45h)' : 'AETR Art. 6 & Art. 8',
+        };
+        segEvents.push(ev);
+        allEvents.push(ev);
+        segRest += weeklyRestDur;
+        totalWeeklyRest += weeklyRestDur;
+        cursorIso = endIso;
+        sinceBreak = 0;
+        dailyDrive = 0;
+        weeklyDrive = 0;
+        extendedUsedThisWeek = 0;
+        reducedRestsUsed = 0;
+        elapsedSinceWeeklyRestMin = 0;
+        lastWeeklyWasReduced = canReduce;
+        if (!canReduce && regime === 'EU_561_2006') {
+          warnings.push('EU_2020_1054_REGULAR_45H_WEEKLY_REST_PROHIBITED_IN_CABIN');
+        }
+        continue;
+      }
+
+      // Check daily limit
+      const dailyCap = multiManning
+        ? rules.multiManningCycleMaxDriveMin
+        : dailyDrive >= rules.dailyDriveRegularMin && extendedUsedThisWeek < rules.maxExtendedDaysPerWeek
+          ? rules.dailyDriveExtendedMin
+          : rules.dailyDriveRegularMin;
+
+      // Allow 10h extension automatically up to 2x/wk when remaining drive exceeds 9h
+      const effectiveDailyCap =
+        !multiManning && dailyDrive === rules.dailyDriveRegularMin && remainingSegDrive > 0 && extendedUsedThisWeek < rules.maxExtendedDaysPerWeek
+          ? rules.dailyDriveExtendedMin
+          : dailyCap;
+
+      if (dailyDrive >= effectiveDailyCap) {
+        const useReduced = !multiManning && reducedRestsUsed < rules.maxReducedDailyRestsPerPeriod;
+        const restDur = multiManning
+          ? rules.multiManningCycleRestMin
+          : useReduced
+            ? rules.dailyRestReducedMin
+            : rules.dailyRestRegularMin;
+        const kind: ScheduledRestEvent['kind'] = multiManning
+          ? 'MULTI_MANNING_REST_9H'
+          : useReduced
+            ? 'DAILY_REST_REDUCED_9H'
+            : 'DAILY_REST_11H';
+        const endIso = addMinutesToIso(cursorIso, restDur);
+        const ev: ScheduledRestEvent = {
+          eventId: `rest-${allEvents.length + 1}`,
+          kind,
+          atSegmentId: seg.segmentId,
+          startAtUtc: cursorIso,
+          endAtUtc: endIso,
+          durationMinutes: restDur,
+          localTimeZone: tz,
+          localStartIso: formatLocalIsoInTimeZone(cursorIso, tz),
+          reason: multiManning
+            ? 'Multi-manning cycle daily rest required (9h within 30h)'
+            : `Daily driving limit (${(effectiveDailyCap / 60).toFixed(0)}h) reached`,
+          legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 8(2)-(5)' : 'AETR Art. 8',
+        };
+        if (dailyDrive > rules.dailyDriveRegularMin) {
+          extendedUsedThisWeek += 1;
+        }
+        if (useReduced) {
+          reducedRestsUsed += 1;
+        }
+        segEvents.push(ev);
+        allEvents.push(ev);
+        segRest += restDur;
+        totalDailyRest += restDur;
+        cursorIso = endIso;
+        elapsedSinceWeeklyRestMin += restDur;
+        sinceBreak = 0;
+        dailyDrive = 0;
+        continue;
+      }
+
+      // Check 4.5h continuous break
+      if (sinceBreak >= rules.continuousDriveLimitMin) {
+        if (params.driverState?.allowSplitBreak15Plus30) {
+          const end15Iso = addMinutesToIso(cursorIso, 15);
+          const ev15: ScheduledRestEvent = {
+            eventId: `brk-${allEvents.length + 1}`,
+            kind: 'SPLIT_BREAK_15M',
+            atSegmentId: seg.segmentId,
+            startAtUtc: cursorIso,
+            endAtUtc: end15Iso,
+            durationMinutes: 15,
+            localTimeZone: tz,
+            localStartIso: formatLocalIsoInTimeZone(cursorIso, tz),
+            reason: 'Split break first block (15m) of 4.5h cycle',
+            legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 7' : 'AETR Art. 7',
+          };
+          const end30Iso = addMinutesToIso(end15Iso, 30);
+          const ev30: ScheduledRestEvent = {
+            eventId: `brk-${allEvents.length + 2}`,
+            kind: 'SPLIT_BREAK_30M',
+            atSegmentId: seg.segmentId,
+            startAtUtc: end15Iso,
+            endAtUtc: end30Iso,
+            durationMinutes: 30,
+            localTimeZone: tz,
+            localStartIso: formatLocalIsoInTimeZone(end15Iso, tz),
+            reason: 'Split break second block (30m) completing 45m requirement',
+            legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 7' : 'AETR Art. 7',
+          };
+          segEvents.push(ev15, ev30);
+          allEvents.push(ev15, ev30);
+          segBreak += 45;
+          totalBreak += 45;
+          cursorIso = end30Iso;
+          elapsedSinceWeeklyRestMin += 45;
+          sinceBreak = 0;
+          continue;
+        }
+        const brkDur = rules.mandatoryBreakMin;
+        const endIso = addMinutesToIso(cursorIso, brkDur);
+        const ev: ScheduledRestEvent = {
+          eventId: `brk-${allEvents.length + 1}`,
+          kind: 'MANDATORY_BREAK_45M',
+          atSegmentId: seg.segmentId,
+          startAtUtc: cursorIso,
+          endAtUtc: endIso,
+          durationMinutes: brkDur,
+          localTimeZone: tz,
+          localStartIso: formatLocalIsoInTimeZone(cursorIso, tz),
+          reason: '4.5h continuous driving threshold reached',
+          legalReference: regime === 'EU_561_2006' ? 'EC 561/2006 Art. 7' : 'AETR Art. 7',
+        };
+        segEvents.push(ev);
+        allEvents.push(ev);
+        segBreak += brkDur;
+        totalBreak += brkDur;
+        cursorIso = endIso;
+        elapsedSinceWeeklyRestMin += brkDur;
+        sinceBreak = 0;
+        continue;
+      }
+
+      // Advance driving chunk up to the nearest limit
+      const toBreak = Math.max(1, rules.continuousDriveLimitMin - sinceBreak);
+      const nextDailyGoal =
+        !multiManning && dailyDrive < rules.dailyDriveRegularMin
+          ? rules.dailyDriveRegularMin
+          : effectiveDailyCap;
+      const toDaily = Math.max(1, nextDailyGoal - dailyDrive);
+      const toWeekly = Math.max(1, rules.weeklyDriveLimitMin - weeklyDrive);
+      const toFortnight = Math.max(1, rules.fortnightlyDriveLimitMin - fortnightlyDrive);
+
+      const chunk = Math.min(remainingSegDrive, toBreak, toDaily, toWeekly, toFortnight);
+      remainingSegDrive -= chunk;
+      sinceBreak += chunk;
+      dailyDrive += chunk;
+      weeklyDrive += chunk;
+      fortnightlyDrive += chunk;
+      elapsedSinceWeeklyRestMin += chunk;
+      cursorIso = addMinutesToIso(cursorIso, chunk);
+    }
+
+    perSegment.push({
+      segmentId: seg.segmentId,
+      breakMinutes: segBreak,
+      restMinutes: segRest,
+      events: segEvents,
+    });
+  }
+
+  const totalCalendarMinutes = Math.max(
+    0,
+    Math.round((Date.parse(cursorIso) - Date.parse(params.departureAtUtc)) / 60_000),
+  );
+
+  // Delivery window evaluation uses total calendar ETA (NOT raw driving time!)
+  let deliveryStatus: DriverComplianceSummary['deliveryWindow']['status'] = 'NO_WINDOW_SPECIFIED';
+  let slackMinutes: number | null = null;
+  if (params.promisedDeliveryAtUtc) {
+    const promisedMs = Date.parse(params.promisedDeliveryAtUtc);
+    const estMs = Date.parse(cursorIso);
+    if (Number.isFinite(promisedMs) && Number.isFinite(estMs)) {
+      slackMinutes = Math.round((promisedMs - estMs) / 60_000);
+      deliveryStatus = !historyKnown
+        ? 'UNVERIFIED_MISSING_HISTORY'
+        : slackMinutes >= 0
+          ? 'MEETS_WINDOW'
+          : 'MISSES_WINDOW';
+    }
+  }
+
+  const complianceStatus: DriverComplianceSummary['complianceStatus'] = !historyKnown
+    ? 'UNVERIFIED_MISSING_DRIVER_HISTORY'
+    : deliveryStatus === 'MISSES_WINDOW'
+      ? 'NON_COMPLIANT_WINDOW'
+      : 'COMPLIANT_VERIFIED';
+
+  return {
+    summary: {
+      regime,
+      ruleVersion: rules.ruleVersion,
+      complianceStatus,
+      historyKnown,
+      multiManning,
+      totalDrivingMinutes: totalDriving,
+      totalBreakMinutes: totalBreak,
+      totalDailyRestMinutes: totalDailyRest,
+      totalWeeklyRestMinutes: totalWeeklyRest,
+      totalWaitMinutes: totalWait,
+      totalCalendarMinutes,
+      scheduledEvents: allEvents,
+      warnings,
+      deliveryWindow: {
+        promisedByUtc: params.promisedDeliveryAtUtc ?? null,
+        estimatedArrivalUtc: cursorIso,
+        status: deliveryStatus,
+        slackMinutes,
+      },
+    },
+    perSegment,
+    estimatedArrivalUtc: cursorIso,
+  };
+}

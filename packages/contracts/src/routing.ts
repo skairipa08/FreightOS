@@ -10,8 +10,59 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 export const routingProviderIdSchema = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
 export const dataSourceKindSchema = z.enum(['LIVE_PROVIDER', 'FIXTURE_SYNTHETIC', 'USER_PROVIDED', 'UNAVAILABLE']);
 
+export const routingBillingOperationSchema = z.enum([
+  'GEOCODE',
+  'REVERSE_GEOCODE',
+  'ROUTE_LEG',
+  'TOLL',
+  'MATRIX',
+  'WEATHER_BATCH',
+  'TRAFFIC',
+  'RETRY',
+  'FALLBACK',
+]);
+
+export const routingBillingBreakdownSchema = z.object({
+  geocodeUnits: z.number().int().nonnegative().default(0),
+  reverseGeocodeUnits: z.number().int().nonnegative().default(0),
+  routeLegUnits: z.number().int().nonnegative().default(0),
+  tollUnits: z.number().int().nonnegative().default(0),
+  matrixUnits: z.number().int().nonnegative().default(0),
+  weatherBatchUnits: z.number().int().nonnegative().default(0),
+  trafficUnits: z.number().int().nonnegative().default(0),
+  retryUnits: z.number().int().nonnegative().default(0),
+  fallbackUnits: z.number().int().nonnegative().default(0),
+  totalUnits: z.number().int().nonnegative().default(0),
+});
+
+export const dataValueKindSchema = z.enum([
+  'MEASURED',
+  'VERIFIED_ZERO',
+  'ESTIMATED',
+  'SYNTHETIC_FIXTURE',
+  'NOT_APPLICABLE',
+  'MISSING',
+]);
+
+export const dataProvenanceSchema = z.object({
+  source: z.string(),
+  sourceVersion: z.string().nullable().default(null),
+  retrievedAt: instant,
+  validFrom: instant.nullable().default(null),
+  validTo: instant.nullable().default(null),
+  forecastIssuedAt: instant.nullable().default(null),
+  forecastValidAt: instant.nullable().default(null),
+  confidence: z.enum(['HIGH', 'MEDIUM', 'LOW', 'UNAVAILABLE']),
+  coverage: z.enum(['FULL', 'PARTIAL', 'UNAVAILABLE']),
+  valueKind: dataValueKindSchema,
+  assumption: z.string().nullable().default(null),
+  modelVersion: z.string().nullable().default(null),
+});
+
 export const countryTollSupportSchema = z.enum([
-  'SUPPORTED_VERIFIED',
+  'LIVE_VERIFIED',
+  'PROVIDER_DOCUMENTED',
+  'TRANSITION_REGIME',
   'PARTIAL_COVERAGE',
   'VIGNETTE_ONLY',
   'UNVERIFIED_EXTERNAL',
@@ -30,6 +81,9 @@ export const countryTollCoverageEntrySchema = z.object({
   ferryRailSupported: z.boolean(),
   euroCo2ClassDifferentiated: z.boolean(),
   supportStatus: countryTollSupportSchema,
+  liveVerified: z.boolean().default(false),
+  regimeTransitionDate: z.string().nullable().default(null),
+  regimeNote: z.string().nullable().default(null),
   notes: z.string(),
 });
 
@@ -356,6 +410,55 @@ export const routeLegKindSchema = z.enum([
   'WAYPOINT_SEGMENT',
 ]);
 
+export const segmentDurationBreakdownSchema = z.object({
+  drivingMinutes: z.number().nonnegative(),
+  trafficDelayMinutes: z.number().nonnegative().default(0),
+  waitMinutes: z.number().nonnegative().default(0),
+  loadingMinutes: z.number().nonnegative().default(0),
+  unloadingMinutes: z.number().nonnegative().default(0),
+  workingMinutes: z.number().nonnegative().default(0),
+  breakMinutes: z.number().nonnegative().default(0),
+  restMinutes: z.number().nonnegative().default(0),
+  ferryMinutes: z.number().nonnegative().default(0),
+  calendarDurationMinutes: z.number().nonnegative(),
+});
+
+export const segmentRiskFlagSchema = z.enum([
+  'HIGH_WIND',
+  'HEAVY_PRECIP',
+  'FREEZING_RISK',
+  'SEVERE_TRAFFIC',
+  'STEEP_GRADE',
+  'BORDER_WAIT',
+  'DRIVER_REST_REQUIRED',
+  'NIGHT_TARIFF_TRANSITION',
+  'HORIZON_EXCEEDED',
+]);
+
+export const icingRiskSchema = z.enum(['NONE', 'LOW', 'MODERATE', 'HIGH', 'UNKNOWN']);
+
+export const segmentWeatherSampleSchema = z.object({
+  sampleId: z.string(),
+  segmentId: z.string(),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  etaUtc: instant,
+  temperatureC: z.number().nullable(),
+  rainMmPerHr: z.number().nonnegative().nullable(),
+  snowCmPerHr: z.number().nonnegative().nullable(),
+  visibilityM: z.number().nonnegative().nullable(),
+  windSpeedKmh: z.number().nonnegative().nullable(),
+  windFromDeg: z.number().min(0).max(360).nullable(),
+  windGustKmh: z.number().nonnegative().nullable(),
+  icingRisk: icingRiskSchema,
+  headwindKmh: z.number().nullable(),
+  crosswindKmh: z.number().nonnegative().nullable(),
+  forecastIssuedAt: instant.nullable(),
+  forecastValidAt: instant.nullable(),
+  horizonExceeded: z.boolean().default(false),
+  provenance: dataProvenanceSchema,
+});
+
 export const routeSegmentSchema = z.object({
   segmentId: z.string(),
   sequence: z.number().int().nonnegative(),
@@ -366,16 +469,260 @@ export const routeSegmentSchema = z.object({
   distanceKm: z.number().nonnegative(),
   drivingMinutes: z.number().nonnegative(),
   estimatedArrivalAt: instant,
-  // Sprint 09.5 forward-compatible hooks (never fake-populated when unintegrated)
+  entryAtUtc: instant.optional(),
+  exitAtUtc: instant.optional(),
+  localTimeZone: z.string().optional(),
+  localEntryIso: z.string().optional(),
+  localExitIso: z.string().optional(),
+  bearingDeg: z.number().min(0).max(360).nullable().optional(),
+  startCoord: z.tuple([z.number(), z.number()]).nullable().optional(),
+  endCoord: z.tuple([z.number(), z.number()]).nullable().optional(),
+  payloadKg: z.number().int().nonnegative().optional(),
+  grossWeightKg: z.number().int().nonnegative().nullable().optional(),
+  durationBreakdown: segmentDurationBreakdownSchema.optional(),
   trafficDelayIncludedInEta: z.boolean(),
   trafficDelayMinutesIncluded: z.number().nonnegative(),
+  trafficDelaySource: z.enum(['PROVIDER_ETA_INCLUDED', 'EXTERNAL_TRAFFIC_OVERLAY', 'HISTORICAL_PROFILE', 'NONE']).optional(),
+  trafficCoverageStatus: z.enum(['FULL', 'PARTIAL', 'UNAVAILABLE']).optional(),
   elevationGainM: z.number().nullable(),
   averageGradePct: z.number().nullable(),
   weatherSampleAtIso: instant,
   weatherCondition: z.string().nullable(),
   windSpeedKmh: z.number().nonnegative().nullable(),
   windDirectionDeg: z.number().min(0).max(360).nullable(),
+  weatherSample: segmentWeatherSampleSchema.nullable().optional(),
   borderWaitMinutes: z.number().nonnegative().nullable(),
+  tollCalculatedAtUtc: instant.optional(),
+  riskFlags: z.array(segmentRiskFlagSchema).optional(),
+});
+
+export const trafficIncidentSchema = z.object({
+  incidentId: z.string(),
+  kind: z.enum(['ACCIDENT', 'ROADWORKS', 'CLOSURE', 'CONGESTION', 'SEASONAL_RESTRICTION']),
+  severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
+  segmentId: z.string().nullable(),
+  delayMinutes: z.number().nonnegative(),
+  validFrom: instant.nullable(),
+  validTo: instant.nullable(),
+  description: z.string(),
+  source: z.string(),
+});
+
+export const trafficSummarySchema = z.object({
+  coverageStatus: z.enum(['FULL', 'PARTIAL', 'UNAVAILABLE']),
+  mode: z.enum(['LIVE_AND_HISTORICAL', 'HISTORICAL_ONLY', 'LIVE_IGNORED_FUTURE_DEPARTURE', 'UNAVAILABLE']),
+  totalDelayMinutes: z.number().nonnegative().nullable(),
+  includedInProviderEta: z.boolean(),
+  additionalDelayMinutes: z.number().nonnegative().nullable(),
+  incidents: z.array(trafficIncidentSchema),
+  provenance: dataProvenanceSchema,
+});
+
+export const weatherSummarySchema = z.object({
+  coverageStatus: z.enum(['FULL', 'PARTIAL', 'HORIZON_EXCEEDED', 'UNAVAILABLE']),
+  providerId: z.string().nullable(),
+  sampleCount: z.number().int().nonnegative(),
+  batchQueryCount: z.number().int().nonnegative(),
+  horizonLimitHours: z.number().int().nonnegative(),
+  maxHeadwindKmh: z.number().nullable(),
+  minTemperatureC: z.number().nullable(),
+  maxPrecipitationMmPerHr: z.number().nonnegative().nullable(),
+  icingRiskDetected: z.boolean(),
+  samples: z.array(segmentWeatherSampleSchema),
+  provenance: dataProvenanceSchema,
+});
+
+export const environmentalFuelImpactSchema = z.object({
+  modelVersion: z.string(),
+  calibrationStatus: z.enum(['UNVERIFIED_ENGINEERING_ESTIMATE', 'TELEMETRY_CALIBRATED']),
+  gradeLitres: z.string().nullable(),
+  speedTrafficLitres: z.string().nullable(),
+  idleLitres: z.string().nullable(),
+  temperatureLitres: z.string().nullable(),
+  precipitationLitres: z.string().nullable(),
+  windLitres: z.string().nullable(),
+  reeferAuxLitres: z.string().nullable(),
+  totalDeltaLitres: z.string().nullable(),
+  costDelta: z.string().nullable(),
+  currency: financeCurrency,
+  curveDoubleCountGuard: z.object({
+    curveIncludesIdle: z.boolean(),
+    curveIncludesAuxiliary: z.boolean(),
+    skippedFactors: z.array(z.string()),
+  }),
+  perLegDeltas: z.array(z.object({
+    legId: z.string(),
+    payloadKg: z.number().int().nonnegative(),
+    totalDeltaLitres: z.string(),
+    headwindAvgKmh: z.number().nullable(),
+    gradeDeltaLitres: z.string(),
+    windDeltaLitres: z.string(),
+  })),
+  provenance: dataProvenanceSchema,
+});
+
+export const driverRuleRegimeSchema = z.enum(['EU_561_2006', 'AETR']);
+
+export const driverInitialStateInputSchema = z.strictObject({
+  regime: driverRuleRegimeSchema.default('EU_561_2006'),
+  regimeEffectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  multiManning: z.boolean().default(false),
+  historyKnown: z.boolean().default(false),
+  drivingSinceLastBreakMinutes: z.number().int().min(0).max(270).default(0),
+  dailyDrivingUsedMinutes: z.number().int().min(0).max(600).default(0),
+  weeklyDrivingUsedMinutes: z.number().int().min(0).max(3360).default(0),
+  fortnightlyDrivingUsedMinutes: z.number().int().min(0).max(5400).default(0),
+  extendedDailyDrivingUsedThisWeek: z.number().int().min(0).max(2).default(0),
+  reducedDailyRestsUsedSinceWeeklyRest: z.number().int().min(0).max(3).default(0),
+  hoursSinceLastWeeklyRest: z.number().min(0).max(168).default(0),
+  lastWeeklyRestWasReduced: z.boolean().default(false),
+  allowSplitBreak15Plus30: z.boolean().default(false),
+});
+
+export const scheduledRestEventSchema = z.object({
+  eventId: z.string(),
+  kind: z.enum([
+    'MANDATORY_BREAK_45M',
+    'SPLIT_BREAK_15M',
+    'SPLIT_BREAK_30M',
+    'DAILY_REST_11H',
+    'DAILY_REST_REDUCED_9H',
+    'WEEKLY_REST_45H',
+    'WEEKLY_REST_REDUCED_24H',
+    'MULTI_MANNING_REST_9H',
+  ]),
+  atSegmentId: z.string().nullable(),
+  startAtUtc: instant,
+  endAtUtc: instant,
+  durationMinutes: z.number().int().nonnegative(),
+  localTimeZone: z.string(),
+  localStartIso: z.string(),
+  reason: z.string(),
+  legalReference: z.string(),
+});
+
+export const deliveryWindowComplianceSchema = z.object({
+  promisedByUtc: instant.nullable(),
+  estimatedArrivalUtc: instant,
+  status: z.enum([
+    'MEETS_WINDOW',
+    'MISSES_WINDOW',
+    'UNVERIFIED_MISSING_HISTORY',
+    'NO_WINDOW_SPECIFIED',
+  ]),
+  slackMinutes: z.number().nullable(),
+});
+
+export const driverComplianceSummarySchema = z.object({
+  regime: driverRuleRegimeSchema,
+  ruleVersion: z.string(),
+  complianceStatus: z.enum([
+    'COMPLIANT_VERIFIED',
+    'NON_COMPLIANT_WINDOW',
+    'UNVERIFIED_MISSING_DRIVER_HISTORY',
+    'UNVERIFIED_NOT_CALCULATED',
+  ]),
+  historyKnown: z.boolean(),
+  multiManning: z.boolean(),
+  totalDrivingMinutes: z.number().nonnegative(),
+  totalBreakMinutes: z.number().nonnegative(),
+  totalDailyRestMinutes: z.number().nonnegative(),
+  totalWeeklyRestMinutes: z.number().nonnegative(),
+  totalWaitMinutes: z.number().nonnegative(),
+  totalCalendarMinutes: z.number().nonnegative(),
+  scheduledEvents: z.array(scheduledRestEventSchema),
+  warnings: z.array(z.string()),
+  deliveryWindow: deliveryWindowComplianceSchema,
+});
+
+export const waitEventKindSchema = z.enum([
+  'BORDER_CROSSING',
+  'CUSTOMS',
+  'LOADING',
+  'UNLOADING',
+  'PORT',
+  'FERRY',
+  'TERMINAL',
+  'OPERATIONAL_WAIT',
+]);
+
+export const waitEventSourceKindSchema = z.enum([
+  'USER_PROVIDED',
+  'PROVIDER_ESTIMATE',
+  'HISTORICAL',
+  'ACTUAL',
+  'UNAVAILABLE',
+]);
+
+export const operationalWaitEventInputSchema = z.strictObject({
+  kind: waitEventKindSchema,
+  locationLabel: text(120),
+  countryCode: country.optional(),
+  segmentId: z.string().max(120).optional(),
+  afterLegSequence: z.number().int().nonnegative().optional(),
+  estimatedMinutes: z.number().int().min(0).max(10_080).nullable(),
+  actualMinutes: z.number().int().min(0).max(10_080).nullable().optional(),
+  countsAsWorkingTime: z.boolean().default(true),
+  idleFuelActive: z.boolean().default(false),
+  ferryBunkRestQualified: z.boolean().default(false),
+  sourceKind: waitEventSourceKindSchema.default('USER_PROVIDED'),
+});
+
+export const operationalWaitEventSchema = z.object({
+  waitEventId: z.string(),
+  kind: waitEventKindSchema,
+  locationLabel: z.string(),
+  countryCode: country.nullable(),
+  segmentId: z.string().nullable(),
+  startAtUtc: instant.nullable(),
+  endAtUtc: instant.nullable(),
+  estimatedMinutes: z.number().int().nonnegative().nullable(),
+  actualMinutes: z.number().int().nonnegative().nullable(),
+  countsAsLegalRest: z.boolean(),
+  countsAsWorkingTime: z.boolean(),
+  idleFuelActive: z.boolean(),
+  sourceKind: waitEventSourceKindSchema,
+  provenance: dataProvenanceSchema,
+});
+
+export const recalculationLoopReportSchema = z.object({
+  iterationsRun: z.number().int().positive(),
+  maxIterations: z.number().int().positive(),
+  converged: z.boolean(),
+  convergenceReason: z.string(),
+  etaShiftMinutesLastIteration: z.number().nonnegative(),
+  triggeredWeatherRefresh: z.boolean(),
+  triggeredTollReevaluation: z.boolean(),
+  uncertaintyNotes: z.array(z.string()),
+});
+
+export const economicScenarioSchema = z.object({
+  scenarioKind: z.enum(['BASE', 'OPTIMISTIC', 'PESSIMISTIC']),
+  label: z.string(),
+  assumptions: z.array(z.string()),
+  totalCalendarMinutes: z.number().nonnegative(),
+  estimatedArrivalUtc: instant,
+  fuelLitres: z.string().nullable(),
+  tollCost: z.string().nullable(),
+  totalCost: z.string().nullable(),
+  profit: z.string().nullable(),
+  margin: z.string().nullable(),
+  breakEvenRevenue: z.string().nullable(),
+  targetRevenue: z.string().nullable(),
+  profitPerKm: z.string().nullable(),
+  profitPerVehicleDay: z.string().nullable(),
+  comparable: z.boolean(),
+  economicScope: z.enum(['FULL', 'VARIABLE', 'UNAVAILABLE']),
+  disclaimer: z.literal('SENSITIVITY_SCENARIO_NO_CALIBRATED_PROBABILITY'),
+});
+
+export const alternativeStatusMatrixSchema = z.object({
+  routeAccuracy: z.enum(['VERIFIED_TRUCK_ROUTE', 'APPROXIMATE_CITY_LEVEL_ROUTE', 'USER_ROAD_DISTANCE', 'UNAVAILABLE']),
+  economicScope: z.enum(['FULL', 'VARIABLE', 'UNAVAILABLE']),
+  tollCoverage: tollCoverageStatusSchema,
+  trafficCoverage: z.enum(['FULL', 'PARTIAL', 'UNAVAILABLE']),
+  weatherCoverage: z.enum(['FULL', 'PARTIAL', 'HORIZON_EXCEEDED', 'UNAVAILABLE']),
+  legalCompliance: z.enum(['COMPLIANT_VERIFIED', 'NON_COMPLIANT_WINDOW', 'UNVERIFIED_MISSING_DRIVER_HISTORY', 'UNVERIFIED_NOT_CALCULATED']),
 });
 
 export const routeLegCountryBreakdownSchema = z.object({
@@ -401,8 +748,19 @@ export const routeLegSchema = z.object({
   calendarDurationMinutes: z.number().nonnegative(),
   departureAt: instant,
   arrivalAt: instant,
-  driverRestIncluded: z.literal(false),
-  deliveryFeasibilityStatus: z.enum(['UNVERIFIED_DRIVER_REST_NOT_CALCULATED']),
+  localDepartureIso: z.string().optional(),
+  localArrivalIso: z.string().optional(),
+  departureTimeZone: z.string().optional(),
+  arrivalTimeZone: z.string().optional(),
+  durationBreakdown: segmentDurationBreakdownSchema.optional(),
+  driverRestIncluded: z.boolean(),
+  deliveryFeasibilityStatus: z.enum([
+    'UNVERIFIED_DRIVER_REST_NOT_CALCULATED',
+    'UNVERIFIED_MISSING_DRIVER_HISTORY',
+    'MEETS_WINDOW_VERIFIED',
+    'MISSES_WINDOW_VERIFIED',
+    'NO_WINDOW_SPECIFIED_VERIFIED',
+  ]),
   geometry: z.array(z.tuple([z.number(), z.number()])),
   geometryFingerprint: z.string(),
   countryBreakdown: z.array(routeLegCountryBreakdownSchema),
@@ -477,6 +835,11 @@ export const routeEconomicSummarySchema = z.object({
   lines: z.array(routeEconomicLineSchema),
   countryAllocation: z.array(countryCostAllocationSchema),
   redactedByRole: z.boolean(),
+  // Sprint 09.5 dynamic time & environmental breakdown (optional for older snapshots)
+  trafficDelayCost: z.string().nullable().optional(),
+  weatherFuelDeltaLitres: z.string().nullable().optional(),
+  weatherFuelDeltaCost: z.string().nullable().optional(),
+  borderWaitCost: z.string().nullable().optional(),
 });
 
 export const routeAlternativeSchema = z.object({
@@ -503,6 +866,17 @@ export const routeAlternativeSchema = z.object({
   providerVersion: z.string().nullable(),
   freshnessUpdatedAt: instant,
   warnings: z.array(z.string()),
+  // Sprint 09.5 time-aware, environmental & driver compliance extensions
+  durationBreakdown: segmentDurationBreakdownSchema.optional(),
+  trafficSummary: trafficSummarySchema.optional(),
+  weatherSummary: weatherSummarySchema.optional(),
+  environmentalFuelImpact: environmentalFuelImpactSchema.optional(),
+  driverCompliance: driverComplianceSummarySchema.optional(),
+  waitEvents: z.array(operationalWaitEventSchema).optional(),
+  timeDependentTollReevaluated: z.boolean().optional(),
+  recalculationReport: recalculationLoopReportSchema.optional(),
+  scenarios: z.array(economicScenarioSchema).nullable().optional(),
+  statusMatrix: alternativeStatusMatrixSchema.optional(),
 });
 
 export const routeWaypointInputSchema = z.strictObject({
@@ -550,11 +924,22 @@ export const routeCalculateRequestSchema = z.strictObject({
     loadedKm: decimalInput,
     emptyKm: decimalInput,
   }).optional(),
+  // Sprint 09.5 optional time, driver, wait & environmental controls
+  promisedDeliveryAt: instant.optional(),
+  driverState: driverInitialStateInputSchema.optional(),
+  waitEvents: z.array(operationalWaitEventInputSchema).max(20).optional(),
+  includeTraffic: z.boolean().optional(),
+  includeWeather: z.boolean().optional(),
+  enableEnvironmentalSensitivity: z.boolean().optional(),
+  maxRecalculationIterations: z.number().int().min(1).max(5).optional(),
+  quoteAsOfUtc: instant.optional(),
 });
 
 export const routeCalculateResponseSchema = z.object({
   status: z.enum(['OK', 'PARTIAL', 'UNAVAILABLE', 'PROVIDER_UNCONFIGURED', 'AMBIGUOUS_LOCATION', 'BUDGET_EXHAUSTED']),
   snapshotId: idSchema.nullable(),
+  parentSnapshotId: idSchema.nullable().optional(),
+  revisionNumber: z.number().int().positive().optional(),
   requestId: idSchema.nullable(),
   evaluatedAt: instant,
   cpieEngineVersion: z.string(),
@@ -570,6 +955,7 @@ export const routeCalculateResponseSchema = z.object({
     location: resolvedLocationSchema,
   })),
   quotaRemaining: z.number().int().nonnegative().nullable(),
+  billingBreakdown: routingBillingBreakdownSchema.optional(),
   warnings: z.array(z.string()),
   errorCode: z.string().nullable(),
 });
@@ -668,6 +1054,9 @@ export const routeManualTollOverrideRequestSchema = z.strictObject({
 
 export const routeSnapshotSummarySchema = z.object({
   id: idSchema,
+  parentSnapshotId: idSchema.nullable().optional(),
+  revisionNumber: z.number().int().positive().optional(),
+  revisionReason: z.string().nullable().optional(),
   requestId: idSchema.nullable(),
   vehicleId: idSchema.nullable(),
   trailerId: idSchema.nullable(),
@@ -687,6 +1076,9 @@ export const providerStatusResponseSchema = z.object({
   primaryProvider: routingProviderIdSchema.nullable(),
   fallbackProvider: routingProviderIdSchema.nullable(),
   allowFixtureInEnv: z.boolean(),
+  singleflightScope: z.literal('PROCESS_LOCAL_SINGLEFLIGHT').optional(),
+  trafficProviderConfigured: z.boolean().optional(),
+  weatherProviderConfigured: z.boolean().optional(),
   providers: z.array(z.object({
     capability: providerCapabilitySchema,
     health: providerHealthSchema,
@@ -697,9 +1089,31 @@ export const providerStatusResponseSchema = z.object({
     usedToday: z.number().int().nonnegative(),
     remainingToday: z.number().int().nonnegative(),
     dayUtc: z.string(),
+    billingBreakdown: routingBillingBreakdownSchema.optional(),
   }),
 });
 
+export type RoutingBillingOperation = z.infer<typeof routingBillingOperationSchema>;
+export type RoutingBillingBreakdown = z.infer<typeof routingBillingBreakdownSchema>;
+export type DataProvenance = z.infer<typeof dataProvenanceSchema>;
+export type SegmentDurationBreakdown = z.infer<typeof segmentDurationBreakdownSchema>;
+export type SegmentRiskFlag = z.infer<typeof segmentRiskFlagSchema>;
+export type SegmentWeatherSample = z.infer<typeof segmentWeatherSampleSchema>;
+export type TrafficIncident = z.infer<typeof trafficIncidentSchema>;
+export type TrafficSummary = z.infer<typeof trafficSummarySchema>;
+export type WeatherSummary = z.infer<typeof weatherSummarySchema>;
+export type EnvironmentalFuelImpact = z.infer<typeof environmentalFuelImpactSchema>;
+export type DriverRuleRegime = z.infer<typeof driverRuleRegimeSchema>;
+export type DriverInitialStateInput = z.infer<typeof driverInitialStateInputSchema>;
+export type ScheduledRestEvent = z.infer<typeof scheduledRestEventSchema>;
+export type DriverComplianceSummary = z.infer<typeof driverComplianceSummarySchema>;
+export type WaitEventKind = z.infer<typeof waitEventKindSchema>;
+export type WaitEventSourceKind = z.infer<typeof waitEventSourceKindSchema>;
+export type OperationalWaitEventInput = z.infer<typeof operationalWaitEventInputSchema>;
+export type OperationalWaitEvent = z.infer<typeof operationalWaitEventSchema>;
+export type RecalculationLoopReport = z.infer<typeof recalculationLoopReportSchema>;
+export type EconomicScenario = z.infer<typeof economicScenarioSchema>;
+export type AlternativeStatusMatrix = z.infer<typeof alternativeStatusMatrixSchema>;
 export type RoutingProviderId = z.infer<typeof routingProviderIdSchema>;
 export type DataSourceKind = z.infer<typeof dataSourceKindSchema>;
 export type CountryTollCoverageEntry = z.infer<typeof countryTollCoverageEntrySchema>;

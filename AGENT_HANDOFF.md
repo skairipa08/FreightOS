@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | — (Sprint 09 tamamlandı; devir bekliyor) |
-| Model | Son teslim: Antigravity / Gemini 4 Neon (`High`) |
-| Aktif sprint | 09 · Truck-Aware Routing, Road Network Intelligence, Toll Engine & Economic Route Optimization (Tamamlandı — harici canlı sağlayıcı duman testleri `BLOCKED_EXTERNAL_PROVIDER`) |
-| Aktif Git dalı | `sprint/09-truck-routing-toll-engine` |
-| Başlangıç commit'i | `2a4954b` (`sprint/08.5-matching-hardening`) |
-| Son checkpoint commit'i | `5d24921` + Sprint 09 kapanış dokümantasyon/devir commit'i |
-| Görev başlangıç zamanı | 2026-12-11T15:52:00+03:00 |
-| Son güncelleme zamanı | 2026-12-11T18:20:00+03:00 |
-| Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/truck_aware_routing_engine` (`D:/FreightOS` çalışma alanına dokunulmadı; `.env` untracked) |
-| Sonraki görev | 1) Canlı `HERE_API_KEY` / `PTV_API_KEY` sağlandığında `docs/SPRINT_09_REPORT.md` Bölüm 17 canlı koridor duman testlerini koştur (`BLOCKED_EXTERNAL_PROVIDER` kapat); 2) Yerelde 10k/50k benchmark çalıştırılmak istenirse `DEFERRED_LOCAL_BENCHMARK` komutlarını manuel koştur; 3) Kullanıcı onayıyla Sprint 09 PR'ını incele (`main`'e otomatik merge etme); 4) Talimat verildiğinde Sprint 09.5'e (canlı/tarihsel trafik, segment ETA hava/rüzgâr/eğim, sınır kapısı bekleme, EU 561/2006 sürücü dinlenme/takograf, canlı GPS & PostGIS geofencing) geç. |
+| Aktif ajan | Antigravity (Gemini 4 Neon · High) |
+| Model | Antigravity / Gemini 4 Neon (`High`) |
+| Aktif sprint | 09.5 · Time-Aware Routing, Environmental Intelligence & Dynamic Cost Estimation |
+| Aktif Git dalı | `sprint/09.5-time-env-dynamic-routing` |
+| Başlangıç commit'i | `c3de35c` (`sprint/09-truck-routing-toll-engine`) |
+| Son checkpoint commit'i | `c3de35c` (Sprint 09 final; Sprint 09.5 Faz 0 başlıyor) |
+| Görev başlangıç zamanı | 2026-12-11T20:10:00+03:00 |
+| Son güncelleme zamanı | 2026-12-11T20:10:00+03:00 |
+| Görev durumu | `IN_PROGRESS` |
+| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/truck_aware_routing_engine` (`D:/FreightOS` çalışma alanına dokunulmaz; yalnızca `kaynaklar/FreightOS_CPIE_Veritabani_ve_Algoritma_Raporu_v0_2 (2).pdf` okundu) |
+| Sonraki görev | Faz 1 (Sprint 09 hedefli doğruluk denetimi 1.1–1.10 düzeltmeleri) -> Faz 2 (Zaman çizelgesi, trafik, hava/rüzgâr, çevresel yakıt, EU 561/AETR, bekleme, zaman bağımlı toll, sınırlı yeniden hesaplama döngüsü) -> Faz 3 (Prisma migration + API) -> Faz 4 (UI) -> Faz 5 (Test & final kabul) -> Faz 6 (`SPRINT_09_5_REPORT.md` & devir). |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

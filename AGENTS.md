@@ -31,4 +31,16 @@
 
 - Büyük ölçekli (10.000 / 50.000+ ilan) benchmark'lar, uzun süreli stres testleri ve yüksek eşzamanlılık yük testleri kullanıcı tarafından ayrıca açıkça talep edilmedikçe çalıştırılmaz (`DEFERRED_LOCAL_BENCHMARK`).
 - Mevcut benchmark scriptleri (`scripts/benchmark-routing.cjs`, `scripts/benchmark-matching.cjs`) ve veri üretim altyapısı silinmez; yerel bağımsız doğrulama için korunur.
-- Oturum/sprint doğrulamasında `build`, `typecheck`, `lint`, `unit` (cache/bütçe/timeout/rate-limit/singleflight dahil), `integration`, `migration`, `E2E` ve kontrollü 100/1.000 senaryoları esastır; öncelik özellik geliştirme, algoritma doğruluğu, güvenlik ve hata düzeltmelerindedir.
+- Oturum/sprint doğrulamasında `build`, `typecheck`, `lint`, `unit` (cache/bütçe/timeout/rate-limit/singleflight dahil), `integration`, `migration`, `E2E` ve yalnızca performansı etkileyen kritik değişiklik varsa kontrollü 100/1.000 senaryoları esastır; öncelik özellik geliştirme, algoritma doğruluğu, güvenlik ve hata düzeltmelerindedir.
+
+## Kaynak verimliliği politikası (kalıcı — Sprint 09.5+)
+
+- Gereksiz kod, test ve dokümantasyon tekrarlarından kaçınılır.
+- Önceki sprintin tüm testleri başlangıçta sebepsiz yere tekrar çalıştırılmaz; geliştirme sırasında yalnızca değiştirilen bileşenlerin ilgili hedefli testleri çalıştırılır.
+- Final kabul doğrulamasında zorunlu regresyon kontrolleri (`build`, `typecheck`, `lint`, `test`, `test:migration`, `test:integration`, `test:e2e`, `test:e2e:backend`) bir kez temiz şekilde çalıştırılır.
+- 100/1.000 ilan benchmark'ları yalnızca performansı etkileyen kritik değişiklik varsa çalıştırılır; 10k/50k ve uzun stres testleri `DEFERRED_LOCAL_BENCHMARK` olarak kalır.
+- Aynı ekranın gereksiz varyasyonları tekrar tekrar görüntülenmez.
+- Kullanıcı onayı olmadan ücretli servis, API aboneliği veya maliyet oluşturacak canlı dış çağrı başlatılmaz.
+- Mevcut paketler ve PostgreSQL/Prisma altyapısı korunur; kanıtlanmış bir ihtiyaç olmadan yeni framework, mikroservis, mesaj kuyruğu, Redis veya PostGIS bağımlılığı eklenmez.
+- Daha düşük kaynak tüketimiyle aynı doğruluk sağlanabiliyorsa proaktif olarak uygulanır ve raporlanır.
+- Büyük aşamalardan sonra checkpoint commit ve kısa ilerleme kaydı oluşturulur.

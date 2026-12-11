@@ -10,13 +10,18 @@ import type {
   CalculationResult,
   CostInput,
   Curve,
+  DriverComplianceSummary,
+  EconomicScenario,
+  EnvironmentalFuelImpact,
   Exchange,
+  OperationalWaitEvent,
   RouteAlternative,
   RouteEconomicSummary,
   RouteLeg,
   RouteObjective,
   Source,
   TollSummary,
+  TrafficSummary,
 } from '@freightos/contracts';
 import type { z } from 'zod';
 import type { financeCurrency } from '@freightos/contracts';
@@ -254,8 +259,25 @@ export function evaluateAlternativeEconomics(params: {
   evaluatedAt: string;
   providerLabel: string;
   isFixture: boolean;
+  environmentalFuelImpact?: EnvironmentalFuelImpact | null;
+  trafficSummary?: TrafficSummary | null;
+  driverCompliance?: DriverComplianceSummary | null;
+  waitEvents?: readonly OperationalWaitEvent[];
 }): RouteEconomicSummary {
-  const { legs, tollSummary, revenue, revenueCurrency, finance, evaluatedAt, providerLabel, isFixture } = params;
+  const {
+    legs,
+    tollSummary,
+    revenue,
+    revenueCurrency,
+    finance,
+    evaluatedAt,
+    providerLabel,
+    isFixture,
+    environmentalFuelImpact = null,
+    trafficSummary = null,
+    driverCompliance = null,
+    waitEvents = [],
+  } = params;
   const targetCurrency: Currency = finance?.currency ?? revenueCurrency;
 
   const unavailableSummary = (missingCategories: string[], explanations: string[], redacted = false): RouteEconomicSummary => ({
@@ -309,9 +331,21 @@ export function evaluateAlternativeEconomics(params: {
   const loadedKmNum = loadedLegs.reduce((s, l) => s + l.distanceKm, 0);
   const totalKmNum = emptyKmNum + loadedKmNum;
   const totalDriveMinutes = legs.reduce((s, l) => s + l.drivingMinutes, 0);
-  const totalCalendarMinutes = legs.reduce((s, l) => s + l.calendarDurationMinutes, 0);
+  // Active working wait time excludes legally mandated EU 561 / AETR rest & breaks so rests are NEVER double-counted as paid hourly wait!
+  const totalWaitMinutes = driverCompliance
+    ? (trafficSummary?.totalDelayMinutes ?? 0) + driverCompliance.totalWaitMinutes
+    : legs.reduce((s, l) => {
+        if (l.durationBreakdown) {
+          return s + l.durationBreakdown.trafficDelayMinutes + l.durationBreakdown.waitMinutes + l.durationBreakdown.loadingMinutes + l.durationBreakdown.unloadingMinutes;
+        }
+        return s + Math.max(0, l.calendarDurationMinutes - l.drivingMinutes);
+      }, 0);
+  const totalCalendarMinutes = driverCompliance
+    ? driverCompliance.totalCalendarMinutes
+    : legs.reduce((s, l) => s + l.calendarDurationMinutes, 0);
+
   const driveHoursNum = totalDriveMinutes / 60;
-  const waitHoursNum = Math.max(0, (totalCalendarMinutes - totalDriveMinutes) / 60);
+  const waitHoursNum = Math.max(0, totalWaitMinutes / 60);
   const vehicleDaysNum = Math.max(0.5, totalCalendarMinutes / 1440);
 
   // Reject unverified U-class fuel curves explicitly
@@ -501,6 +535,25 @@ export function evaluateAlternativeEconomics(params: {
     && !curveClassU
     && (tollSummary.coverageStatus === 'VERIFIED_PRICED' || tollSummary.coverageStatus === 'VERIFIED_FREE_ROAD');
 
+  const driverLine = cpieResult.lines.find(l => l.category === 'DRIVER');
+  const hourlyDriverRate =
+    driverLine && driverLine.unit === 'h' && driverLine.unitPrice !== null
+      ? Number(driverLine.unitPrice)
+      : 0;
+  const totalTrafficMins = trafficSummary?.totalDelayMinutes ?? 0;
+  const totalBorderMins = waitEvents
+    .filter(w => w.kind === 'BORDER_CROSSING' || w.kind === 'CUSTOMS')
+    .reduce((acc, w) => acc + (w.actualMinutes ?? w.estimatedMinutes ?? 0), 0);
+
+  const trafficDelayCost =
+    trafficSummary && trafficSummary.coverageStatus !== 'UNAVAILABLE' && hourlyDriverRate > 0
+      ? money(decimal((totalTrafficMins / 60) * hourlyDriverRate))
+      : null;
+  const borderWaitCost =
+    totalBorderMins > 0 && hourlyDriverRate > 0
+      ? money(decimal((totalBorderMins / 60) * hourlyDriverRate))
+      : null;
+
   return {
     comparable,
     economicScope,
@@ -537,7 +590,109 @@ export function evaluateAlternativeEconomics(params: {
       currency: targetCurrency,
     }),
     redactedByRole: false,
+    trafficDelayCost,
+    weatherFuelDeltaLitres: environmentalFuelImpact?.totalDeltaLitres ?? null,
+    weatherFuelDeltaCost: environmentalFuelImpact?.costDelta ?? null,
+    borderWaitCost,
   };
+}
+
+/**
+ * Generates deterministic Base / Optimistic / Pessimistic sensitivity scenarios on top of
+ * the base CPIE output without fabricating P10/P50/P90 probabilities when calibration is absent.
+ */
+export function buildEconomicScenarios(params: {
+  baseSummary: RouteEconomicSummary;
+  departureAtIso: string;
+  baseCalendarMinutes: number;
+  environmentalFuelImpact: EnvironmentalFuelImpact | null;
+  trafficDelayMinutes: number;
+  borderWaitMinutes: number;
+}): EconomicScenario[] | null {
+  const {
+    baseSummary,
+    departureAtIso,
+    baseCalendarMinutes,
+    environmentalFuelImpact,
+    trafficDelayMinutes,
+    borderWaitMinutes,
+  } = params;
+  if (baseSummary.redactedByRole || baseSummary.economicScope === 'UNAVAILABLE') {
+    return null;
+  }
+
+  const baseFuelL = baseSummary.fuelLitres ? Number(baseSummary.fuelLitres) : null;
+  const envDeltaL = environmentalFuelImpact?.totalDeltaLitres ? Number(environmentalFuelImpact.totalDeltaLitres) : 0;
+  const envDeltaCost = environmentalFuelImpact?.costDelta ? Number(environmentalFuelImpact.costDelta) : 0;
+  const totalKm = Math.max(
+    1,
+    baseSummary.countryAllocation.reduce((s, c) => s + c.distanceKm, 0),
+  );
+
+  const mkScenario = (
+    kind: EconomicScenario['scenarioKind'],
+    label: string,
+    assumptions: string[],
+    calendarMinutes: number,
+    extraFuelL: number,
+    extraCost: number,
+  ): EconomicScenario => {
+    const depMs = Date.parse(departureAtIso);
+    const estArr = Number.isFinite(depMs)
+      ? new Date(depMs + Math.round(calendarMinutes) * 60_000).toISOString()
+      : departureAtIso;
+    const totCostNum = baseSummary.totalCost !== null ? Number(baseSummary.totalCost) + extraCost : null;
+    const revNum = baseSummary.revenue !== null ? Number(baseSummary.revenue) : null;
+    const profitNum = revNum !== null && totCostNum !== null ? revNum - totCostNum : null;
+    const days = Math.max(0.5, calendarMinutes / 1440);
+
+    return {
+      scenarioKind: kind,
+      label,
+      assumptions,
+      totalCalendarMinutes: Math.round(calendarMinutes),
+      estimatedArrivalUtc: estArr,
+      fuelLitres: baseFuelL !== null ? Math.max(0, baseFuelL + extraFuelL).toFixed(2) : null,
+      tollCost: baseSummary.tollCost,
+      totalCost: totCostNum !== null ? totCostNum.toFixed(2) : null,
+      profit: profitNum !== null ? profitNum.toFixed(2) : null,
+      margin: profitNum !== null && revNum !== null && revNum > 0 ? (profitNum / revNum).toFixed(4) : null,
+      breakEvenRevenue: totCostNum !== null ? totCostNum.toFixed(2) : null,
+      targetRevenue: baseSummary.targetRevenue,
+      profitPerKm: profitNum !== null ? (profitNum / totalKm).toFixed(2) : null,
+      profitPerVehicleDay: profitNum !== null ? (profitNum / days).toFixed(2) : null,
+      comparable: baseSummary.comparable,
+      economicScope: baseSummary.economicScope,
+      disclaimer: 'SENSITIVITY_SCENARIO_NO_CALIBRATED_PROBABILITY',
+    };
+  };
+
+  return [
+    mkScenario(
+      'BASE',
+      'Base (ETA-matched Traffic + Weather)',
+      ['CPIE curve baseline + ETA-matched environmental & wait deltas; uncalibrated estimates clearly marked'],
+      baseCalendarMinutes,
+      envDeltaL,
+      envDeltaCost,
+    ),
+    mkScenario(
+      'OPTIMISTIC',
+      'Optimistic (Clear flow / minimal waits)',
+      ['50% reduction in traffic & border delays', 'Favorable 50% wind/weather impact'],
+      Math.max(0, baseCalendarMinutes - Math.round((trafficDelayMinutes + borderWaitMinutes) * 0.5)),
+      envDeltaL * 0.5,
+      envDeltaCost * 0.5,
+    ),
+    mkScenario(
+      'PESSIMISTIC',
+      'Pessimistic (Congestion & adverse weather buffer)',
+      ['+60 min border/traffic delay contingency', '+50% adverse weather/grade sensitivity buffer'],
+      baseCalendarMinutes + 60 + Math.round((trafficDelayMinutes + borderWaitMinutes) * 0.3),
+      envDeltaL * 1.5,
+      envDeltaCost * 1.5 + 28,
+    ),
+  ];
 }
 
 /**

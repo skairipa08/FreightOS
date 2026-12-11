@@ -1,9 +1,13 @@
 import type {
+  AlternativeStatusMatrix,
   DataSourceKind,
+  DriverComplianceSummary,
+  EnvironmentalFuelImpact,
   GeocodeRequest,
   GeocodeResponse,
   ProviderCapability,
   ProviderHealth,
+  RecalculationLoopReport,
   ResolvedLocation,
   RouteAlternative,
   RouteCalculateRequest,
@@ -13,11 +17,16 @@ import type {
   RouteReturnCompareRequest,
   RouteReturnCompareResponse,
   RouteSegment,
+  RoutingBillingBreakdown,
   RoutingLocationInput,
   RoutingProviderId,
+  SegmentRiskFlag,
+  SegmentWeatherSample,
   TollChargeEvent,
   TollSummary,
+  TrafficSummary,
   TruckRouteProfile,
+  WeatherSummary,
 } from '@freightos/contracts';
 import type {
   AdapterRawRouteAlternative,
@@ -29,27 +38,51 @@ import {
   DEFAULT_PROVIDER_CAPABILITIES,
 } from './capabilities';
 import {
+  buildEconomicScenarios,
   compareReturnLoadRoutes,
   deduplicateAndTagAlternatives,
   evaluateAlternativeEconomics,
   type RoutingFinanceContext,
 } from './cpie-bridge';
+import { simulateDriverHours } from './driver-hours';
+import { evaluateEnvironmentalFuelImpact } from './environment-fuel';
 import {
   areSameCityDifferentAddresses,
   buildRouteCacheKey,
+  computeEffectiveCacheTtlSeconds,
   computeGeometryFingerprint,
+  deterministicDigest,
 } from './policy';
 import {
+  emptyBillingBreakdown,
+  addOperationToBreakdown,
   ProviderExecutor,
   QuotaTracker,
   RoutingProviderError,
+  type BillingAttemptRecord,
 } from './resilience';
-import { evaluateTolls } from './toll-engine';
+import {
+  buildAdaptiveWeatherSamplePoints,
+  computeForwardBearingDeg,
+  countryToDefaultTimeZone,
+  formatLocalIsoInTimeZone,
+  interpolateGeometryCoordAtRatio,
+  sumSegmentBreakdowns,
+} from './timeline';
+import { evaluateTimeDependentTolls, evaluateTolls } from './toll-engine';
+import { evaluateRouteTrafficSummary, UnconfiguredTrafficProvider, type TrafficProvider } from './traffic';
 import {
   buildTruckRouteProfile,
   evaluateRouteRestrictions,
   type VehicleProfileAssetInput,
 } from './vehicle-profile';
+import { evaluateOperationalWaitEvents } from './wait-events';
+import {
+  buildWeatherSummary,
+  computeHeadwindAndCrosswind,
+  OpenMeteoWeatherAdapter,
+  type WeatherProvider,
+} from './weather';
 
 export interface RouteCacheStore {
   get(cacheKey: string, nowMs: number): Promise<RouteCalculateResponse | null>;
@@ -88,11 +121,16 @@ export interface EngineCalculateOptions {
   vehicleAsset?: VehicleProfileAssetInput;
   finance?: RoutingFinanceContext | null;
   dailyBudget?: number;
+  isReeferEquipment?: boolean;
+  onBillableCall?: (record: BillingAttemptRecord) => void | Promise<void>;
 }
 
 export interface EngineStatus {
   primaryProvider: RoutingProviderId | null;
   fallbackProvider: RoutingProviderId | null;
+  singleflightScope: 'PROCESS_LOCAL_SINGLEFLIGHT';
+  trafficProviderConfigured: boolean;
+  weatherProviderConfigured: boolean;
   providers: Array<{ capability: ProviderCapability; health: ProviderHealth }>;
   countryTollMatrix: typeof COUNTRY_TOLL_COVERAGE_MATRIX;
 }
@@ -248,6 +286,8 @@ export class TruckRoutingEngine {
   readonly executor: ProviderExecutor;
   readonly quota: QuotaTracker;
   readonly cache: RouteCacheStore;
+  readonly trafficProvider: TrafficProvider;
+  readonly weatherProvider: WeatherProvider;
   private primaryProvider: RoutingProviderId | null;
   private fallbackProvider: RoutingProviderId | null;
 
@@ -258,6 +298,8 @@ export class TruckRoutingEngine {
     executor?: ProviderExecutor;
     quota?: QuotaTracker;
     cache?: RouteCacheStore;
+    trafficProvider?: TrafficProvider;
+    weatherProvider?: WeatherProvider;
   } = {}) {
     for (const adapter of options.adapters ?? []) {
       this.adapters.set(adapter.providerId, adapter);
@@ -267,6 +309,8 @@ export class TruckRoutingEngine {
     this.executor = options.executor ?? new ProviderExecutor();
     this.quota = options.quota ?? new QuotaTracker(500);
     this.cache = options.cache ?? new InMemoryRouteCache();
+    this.trafficProvider = options.trafficProvider ?? new UnconfiguredTrafficProvider();
+    this.weatherProvider = options.weatherProvider ?? new OpenMeteoWeatherAdapter();
   }
 
   registerAdapter(adapter: RoutingProviderAdapter): void {
@@ -290,6 +334,9 @@ export class TruckRoutingEngine {
     return {
       primaryProvider: this.primaryProvider,
       fallbackProvider: this.fallbackProvider,
+      singleflightScope: this.executor.singleflightScope,
+      trafficProviderConfigured: this.trafficProvider.providerId !== 'NONE',
+      weatherProviderConfigured: this.weatherProvider.configured,
       providers,
       countryTollMatrix: COUNTRY_TOLL_COVERAGE_MATRIX,
     };
@@ -307,7 +354,7 @@ export class TruckRoutingEngine {
 
   async geocodeLocation(
     request: GeocodeRequest,
-    options: { tenantId: string; dailyBudget?: number; nowIso?: string },
+    options: { tenantId: string; dailyBudget?: number; nowIso?: string; onBillableCall?: (r: BillingAttemptRecord) => void | Promise<void> },
   ): Promise<GeocodeResponse> {
     const nowIso = options.nowIso ?? new Date().toISOString();
     const dayUtc = nowIso.slice(0, 10);
@@ -325,7 +372,7 @@ export class TruckRoutingEngine {
     }
 
     const adapter = adapters[0];
-    if (!this.quota.consume(options.tenantId, dayUtc, 1, options.dailyBudget)) {
+    if (this.quota.getRemaining(options.tenantId, dayUtc, options.dailyBudget) < 1) {
       return {
         status: 'UNAVAILABLE',
         providerId: adapter.providerId,
@@ -338,7 +385,21 @@ export class TruckRoutingEngine {
 
     const sfKey = `geo:${adapter.providerId}:${JSON.stringify(request.location)}`;
     const res = await this.executor.coalesce(sfKey, () =>
-      this.executor.executeWithResilience(adapter.providerId, signal => adapter.geocode(request.location, signal)),
+      this.executor.executeWithResilience(
+        adapter.providerId,
+        signal => adapter.geocode(request.location, signal),
+        {
+          operation: 'GEOCODE',
+          units: 1,
+          onAttempt: async rec => {
+            this.quota.consume(options.tenantId, dayUtc, rec.units, options.dailyBudget, rec.operation, {
+              isRetry: rec.isRetry,
+              isFallback: rec.isFallback,
+            });
+            await options.onBillableCall?.(rec);
+          },
+        },
+      ),
     );
 
     const cap = adapter.getCapability();
@@ -358,8 +419,14 @@ export class TruckRoutingEngine {
     loc: RoutingLocationInput,
     adapter: RoutingProviderAdapter,
     nowIso: string,
+    billingHook?: (rec: BillingAttemptRecord) => void | Promise<void>,
+    isFallback = false,
   ): Promise<{ resolved: ResolvedLocation; status: 'RESOLVED' | 'AMBIGUOUS' | 'APPROXIMATE' | 'UNAVAILABLE' }> {
-    const r = await this.executor.executeWithResilience(adapter.providerId, signal => adapter.geocode(loc, signal));
+    const r = await this.executor.executeWithResilience(
+      adapter.providerId,
+      signal => adapter.geocode(loc, signal),
+      { operation: 'GEOCODE', units: 1, isFallback, onAttempt: billingHook },
+    );
     return {
       resolved: {
         ...r.location,
@@ -410,10 +477,27 @@ export class TruckRoutingEngine {
       existingVignettes,
     } = params;
 
+    const totalRawDist = Math.max(1, raw.segments.reduce((s, r) => s + r.distanceKm, 0));
+    let runningKm = 0;
     let runningMins = 0;
+
     const segments: RouteSegment[] = raw.segments.map((seg, idx) => {
-      runningMins += seg.drivingMinutes + (seg.borderWaitMinutes ?? 0);
-      const eta = addMinutesIso(departureAtIso, runningMins);
+      const ratioStart = runningKm / totalRawDist;
+      runningKm += seg.distanceKm;
+      const ratioEnd = runningKm / totalRawDist;
+      const startCoord = interpolateGeometryCoordAtRatio(raw.geometry, ratioStart);
+      const endCoord = interpolateGeometryCoordAtRatio(raw.geometry, ratioEnd);
+      const bearingDeg = computeForwardBearingDeg(startCoord, endCoord);
+      const localTimeZone = countryToDefaultTimeZone(seg.countryCode);
+
+      const entryAtUtc = addMinutesIso(departureAtIso, runningMins);
+      const segWait = seg.borderWaitMinutes ?? 0;
+      const segDuration = seg.drivingMinutes + segWait;
+      runningMins += segDuration;
+      const exitAtUtc = addMinutesIso(departureAtIso, runningMins);
+      const trafficIncluded = seg.trafficDelayIncludedInEta ? seg.trafficDelayMinutesIncluded : 0;
+      const isFerry = seg.roadClass === 'FERRY' || seg.roadClass === 'RAIL';
+
       return {
         segmentId: seg.segmentId || `${legId}-seg-${idx}`,
         sequence: seg.sequence ?? idx,
@@ -423,23 +507,50 @@ export class TruckRoutingEngine {
         isTollRoad: seg.isTollRoad,
         distanceKm: seg.distanceKm,
         drivingMinutes: seg.drivingMinutes,
-        estimatedArrivalAt: eta,
+        estimatedArrivalAt: exitAtUtc,
+        entryAtUtc,
+        exitAtUtc,
+        localTimeZone,
+        localEntryIso: formatLocalIsoInTimeZone(entryAtUtc, localTimeZone),
+        localExitIso: formatLocalIsoInTimeZone(exitAtUtc, localTimeZone),
+        bearingDeg,
+        startCoord,
+        endCoord,
+        payloadKg,
+        grossWeightKg: profile.actualTotalCombinationKg,
+        durationBreakdown: {
+          drivingMinutes: seg.drivingMinutes,
+          trafficDelayMinutes: trafficIncluded,
+          waitMinutes: segWait,
+          loadingMinutes: 0,
+          unloadingMinutes: 0,
+          workingMinutes: seg.drivingMinutes + segWait,
+          breakMinutes: 0,
+          restMinutes: 0,
+          ferryMinutes: isFerry ? seg.drivingMinutes : 0,
+          calendarDurationMinutes: segDuration,
+        },
         trafficDelayIncludedInEta: seg.trafficDelayIncludedInEta,
         trafficDelayMinutesIncluded: seg.trafficDelayMinutesIncluded,
+        trafficDelaySource: seg.trafficDelayIncludedInEta ? 'PROVIDER_ETA_INCLUDED' : 'NONE',
         elevationGainM: seg.elevationGainM,
         averageGradePct: seg.averageGradePct,
-        // Sprint 09.5 principle: weather sampled at segment ETA, never departure time
-        weatherSampleAtIso: eta,
+        weatherSampleAtIso: entryAtUtc,
         weatherCondition: null,
         windSpeedKmh: null,
         windDirectionDeg: null,
+        weatherSample: null,
         borderWaitMinutes: seg.borderWaitMinutes,
+        tollCalculatedAtUtc: entryAtUtc,
+        riskFlags: [],
       };
     });
 
     const borderMins = segments.reduce((s, seg) => s + (seg.borderWaitMinutes ?? 0), 0);
     const calendarDurationMinutes = raw.drivingMinutes + dwellMinutes + borderMins;
     const arrivalAt = addMinutesIso(departureAtIso, calendarDurationMinutes);
+    const depTz = countryToDefaultTimeZone(origin.countryCode ?? segments[0]?.countryCode);
+    const arrTz = countryToDefaultTimeZone(destination.countryCode ?? segments[segments.length - 1]?.countryCode);
 
     const tollSummary = evaluateTolls({
       rawEvents: raw.tollEvents,
@@ -486,6 +597,11 @@ export class TruckRoutingEngine {
       calendarDurationMinutes,
       departureAt: departureAtIso,
       arrivalAt,
+      localDepartureIso: formatLocalIsoInTimeZone(departureAtIso, depTz),
+      localArrivalIso: formatLocalIsoInTimeZone(arrivalAt, arrTz),
+      departureTimeZone: depTz,
+      arrivalTimeZone: arrTz,
+      durationBreakdown: sumSegmentBreakdowns(segments),
       driverRestIncluded: false,
       deliveryFeasibilityStatus: 'UNVERIFIED_DRIVER_REST_NOT_CALCULATED',
       geometry: raw.geometry,
@@ -497,6 +613,501 @@ export class TruckRoutingEngine {
       providerId,
       providerVersion,
       dataSourceKind,
+    };
+  }
+
+  /**
+   * Bounded deterministic recalculation loop (default max 3 iterations):
+   * 1. Traffic evaluation (respecting provider ETA inclusion + future-departure guard)
+   * 2. Border/terminal/loading/unloading wait evaluation
+   * 3. EU 561/2006 / AETR driver hours & mandatory break/rest placement
+   * 4. ETA timeline propagation -> adaptive batch weather/wind lookup at segment ETAs
+   * 5. Time-dependent toll re-evaluation when crossing ETAs cross transition/night/vignette windows
+   * Stops as soon as max segment ETA shift < 10 minutes AND neither weather hour nor toll regime changed.
+   */
+  private async evaluateAlternativeDynamicTimeline(params: {
+    builtLegs: RouteLeg[];
+    request: RouteCalculateRequest;
+    capability: ProviderCapability;
+    departureIso: string;
+    nowIso: string;
+    dayUtc: string;
+    finance: RoutingFinanceContext | null;
+    vehicleProfile: TruckRouteProfile;
+    tenantId: string;
+    dailyBudget?: number;
+    billingBreakdown: RoutingBillingBreakdown;
+    onBillableCall?: (rec: BillingAttemptRecord) => void | Promise<void>;
+  }): Promise<{
+    legs: RouteLeg[];
+    combinedToll: TollSummary;
+    trafficSummary: TrafficSummary;
+    weatherSummary: WeatherSummary;
+    driverCompliance: DriverComplianceSummary;
+    waitEventsSummary: ReturnType<typeof evaluateOperationalWaitEvents>;
+    recalculationReport: RecalculationLoopReport;
+    timeDependentTollReevaluated: boolean;
+  }> {
+    const {
+      builtLegs,
+      request,
+      capability,
+      departureIso,
+      nowIso,
+      dayUtc,
+      finance,
+      vehicleProfile,
+      tenantId,
+      dailyBudget,
+      billingBreakdown,
+      onBillableCall,
+    } = params;
+
+    const maxIterations = Math.min(5, Math.max(1, request.maxRecalculationIterations ?? 3));
+    let workingLegs: RouteLeg[] = builtLegs.map(l => ({
+      ...l,
+      segments: l.segments.map(s => ({ ...s })),
+    }));
+
+    let combinedToll = combineLegTolls({
+      legs: workingLegs,
+      targetCurrency: request.currency,
+      day: dayUtc,
+      finance,
+      existingVignettes: request.existingVignettes,
+      providerCapability: capability,
+    });
+
+    const fallbackTraffic = await new UnconfiguredTrafficProvider().getTrafficForSegments({
+      segments: [],
+      nowUtc: nowIso,
+      quoteAsOfUtc: request.quoteAsOfUtc,
+    });
+    let trafficSummary: TrafficSummary = {
+      coverageStatus: 'UNAVAILABLE',
+      mode: 'UNAVAILABLE',
+      totalDelayMinutes: null,
+      includedInProviderEta: false,
+      additionalDelayMinutes: null,
+      incidents: [],
+      provenance: fallbackTraffic.provenance,
+    };
+
+    const unconfiguredWxProvider = new OpenMeteoWeatherAdapter();
+    let weatherSummary: WeatherSummary = {
+      coverageStatus: 'UNAVAILABLE',
+      providerId: this.weatherProvider.configured ? this.weatherProvider.providerId : unconfiguredWxProvider.providerId,
+      sampleCount: 0,
+      batchQueryCount: 0,
+      horizonLimitHours: this.weatherProvider.horizonLimitHours,
+      maxHeadwindKmh: null,
+      minTemperatureC: null,
+      maxPrecipitationMmPerHr: null,
+      icingRiskDetected: false,
+      samples: [],
+      provenance: {
+        source: this.weatherProvider.configured ? this.weatherProvider.providerId : 'OPEN_METEO',
+        sourceVersion: null,
+        retrievedAt: nowIso,
+        validFrom: null,
+        validTo: null,
+        forecastIssuedAt: null,
+        forecastValidAt: null,
+        confidence: 'UNAVAILABLE',
+        coverage: 'UNAVAILABLE',
+        valueKind: 'MISSING',
+        assumption: 'Weather disabled or provider unconfigured.',
+        modelVersion: null,
+      },
+    };
+
+    let waitEventsSummary = evaluateOperationalWaitEvents({
+      segments: workingLegs.flatMap(l => l.segments),
+      userWaitInputs: request.waitEvents ?? [],
+      nowUtc: nowIso,
+    });
+
+    let driverSim = simulateDriverHours({
+      departureAtUtc: departureIso,
+      promisedDeliveryAtUtc: request.promisedDeliveryAt,
+      driverState: request.driverState,
+      segments: workingLegs.flatMap(l =>
+        l.segments.map(s => ({
+          segmentId: s.segmentId,
+          countryCode: s.countryCode,
+          drivingMinutes: s.drivingMinutes,
+          trafficDelayMinutes: s.trafficDelayIncludedInEta ? s.trafficDelayMinutesIncluded : 0,
+          waitMinutes: s.borderWaitMinutes ?? 0,
+        })),
+      ),
+      waitEvents: waitEventsSummary.events,
+    });
+
+    let prevSegmentEtas = new Map<string, string>();
+    let prevWeatherHoursKey = '';
+    let iterationsRun = 0;
+    let converged = false;
+    let convergenceReason = 'SINGLE_PASS_SUFFICIENT';
+    let lastShiftMinutes = 0;
+    let triggeredWeatherRefresh = false;
+    let triggeredTollReevaluation = false;
+    const uncertaintyNotes: string[] = [];
+
+    for (let iter = 1; iter <= maxIterations; iter += 1) {
+      iterationsRun = iter;
+      const flatSegs = workingLegs.flatMap(l => l.segments);
+
+      // 1) Traffic assessment (only on iter === 1 unless ETA hour shifts significantly)
+      let segTrafficDelayMap = new Map<string, { addl: number; incDelay: number; source: RouteSegment['trafficDelaySource']; cov: 'FULL' | 'PARTIAL' | 'UNAVAILABLE' }>();
+      if (request.includeTraffic !== false && this.trafficProvider.providerId !== 'NONE') {
+        const trafficRes = await this.trafficProvider.getTrafficForSegments({
+          segments: flatSegs.map(s => ({
+            segmentId: s.segmentId,
+            countryCode: s.countryCode,
+            roadClass: s.roadClass,
+            distanceKm: s.distanceKm,
+            drivingMinutes: s.drivingMinutes,
+            entryAtUtc: s.entryAtUtc ?? s.estimatedArrivalAt,
+            localTimeZone: s.localTimeZone ?? countryToDefaultTimeZone(s.countryCode),
+            trafficDelayIncludedInEta: s.trafficDelayIncludedInEta,
+            trafficDelayMinutesIncluded: s.trafficDelayMinutesIncluded,
+          })),
+          nowUtc: nowIso,
+          quoteAsOfUtc: request.quoteAsOfUtc,
+        });
+        if (iter === 1) {
+          addOperationToBreakdown(billingBreakdown, 'TRAFFIC', 1);
+        }
+        const resById = new Map(trafficRes.segmentResults.map(r => [r.segmentId, r]));
+        for (const s of flatSegs) {
+          const r = resById.get(s.segmentId);
+          segTrafficDelayMap.set(s.segmentId, {
+            addl: s.trafficDelayIncludedInEta ? 0 : (r?.additionalDelayMinutes ?? 0),
+            incDelay: s.trafficDelayIncludedInEta ? s.trafficDelayMinutesIncluded : 0,
+            source: s.trafficDelayIncludedInEta
+              ? 'PROVIDER_ETA_INCLUDED'
+              : trafficRes.mode === 'LIVE_AND_HISTORICAL'
+                ? 'EXTERNAL_TRAFFIC_OVERLAY'
+                : trafficRes.mode === 'HISTORICAL_ONLY' || trafficRes.mode === 'LIVE_IGNORED_FUTURE_DEPARTURE'
+                  ? 'HISTORICAL_PROFILE'
+                  : 'NONE',
+            cov: r?.coverageStatus ?? 'UNAVAILABLE',
+          });
+        }
+        trafficSummary = evaluateRouteTrafficSummary({ segments: flatSegs, providerResult: trafficRes });
+      }
+
+      // 2) Wait events (borders, customs, terminal, loading/unloading)
+      waitEventsSummary = evaluateOperationalWaitEvents({
+        segments: flatSegs,
+        userWaitInputs: request.waitEvents ?? [],
+        nowUtc: nowIso,
+      });
+
+      // 3) Driver driving & rest simulation
+      const applyRestsToCalendar = Boolean(request.driverState) || Boolean(request.promisedDeliveryAt);
+      driverSim = simulateDriverHours({
+        departureAtUtc: departureIso,
+        promisedDeliveryAtUtc: request.promisedDeliveryAt,
+        driverState: request.driverState,
+        segments: flatSegs.map(s => {
+          const td = segTrafficDelayMap.get(s.segmentId);
+          const waitM =
+            (waitEventsSummary.perSegmentWaitMinutes.get(s.segmentId) ?? s.borderWaitMinutes ?? 0)
+            + (waitEventsSummary.perSegmentLoadingMinutes.get(s.segmentId) ?? 0)
+            + (waitEventsSummary.perSegmentUnloadingMinutes.get(s.segmentId) ?? 0);
+          return {
+            segmentId: s.segmentId,
+            countryCode: s.countryCode,
+            drivingMinutes: s.drivingMinutes,
+            trafficDelayMinutes: (td?.addl ?? 0) + (td?.incDelay ?? (s.trafficDelayIncludedInEta ? s.trafficDelayMinutesIncluded : 0)),
+            waitMinutes: waitM,
+          };
+        }),
+        waitEvents: waitEventsSummary.events,
+      });
+
+      const restMap = new Map(driverSim.perSegment.map(p => [p.segmentId, p]));
+
+      // 4) Re-propagate timeline across legs & segments
+      let cursorIso = departureIso;
+      const nextSegmentEtas = new Map<string, string>();
+      let maxShiftMin = 0;
+
+      workingLegs = workingLegs.map(leg => {
+        const legStartIso = cursorIso;
+        const nextSegs: RouteSegment[] = leg.segments.map(seg => {
+          const td = segTrafficDelayMap.get(seg.segmentId);
+          const addlTraffic = td?.addl ?? 0;
+          const incTraffic = td?.incDelay ?? (seg.trafficDelayIncludedInEta ? seg.trafficDelayMinutesIncluded : 0);
+          const waitMin = waitEventsSummary.perSegmentWaitMinutes.get(seg.segmentId) ?? seg.borderWaitMinutes ?? 0;
+          const loadMin = waitEventsSummary.perSegmentLoadingMinutes.get(seg.segmentId) ?? 0;
+          const unloadMin = waitEventsSummary.perSegmentUnloadingMinutes.get(seg.segmentId) ?? 0;
+          const restAlloc = applyRestsToCalendar ? restMap.get(seg.segmentId) : undefined;
+          const brkMin = restAlloc?.breakMinutes ?? 0;
+          const rstMin = restAlloc?.restMinutes ?? 0;
+          const isFerry = seg.roadClass === 'FERRY' || seg.roadClass === 'RAIL';
+
+          const segEntryUtc = cursorIso;
+          const totalSegCal = seg.drivingMinutes + addlTraffic + waitMin + loadMin + unloadMin + brkMin + rstMin;
+          const segExitUtc = addMinutesIso(segEntryUtc, totalSegCal);
+          cursorIso = segExitUtc;
+
+          const prevEta = prevSegmentEtas.get(seg.segmentId);
+          if (prevEta) {
+            const diffMin = Math.abs((Date.parse(segEntryUtc) - Date.parse(prevEta)) / 60_000);
+            if (diffMin > maxShiftMin) maxShiftMin = diffMin;
+          }
+          nextSegmentEtas.set(seg.segmentId, segEntryUtc);
+
+          const tz = seg.localTimeZone ?? countryToDefaultTimeZone(seg.countryCode);
+          const riskFlags = new Set<SegmentRiskFlag>();
+          if (seg.averageGradePct !== null && Math.abs(seg.averageGradePct) >= 3.5) riskFlags.add('STEEP_GRADE');
+          if (addlTraffic + incTraffic >= 25) riskFlags.add('SEVERE_TRAFFIC');
+          if (waitMin >= 45) riskFlags.add('BORDER_WAIT');
+          if (rstMin > 0) riskFlags.add('DRIVER_REST_REQUIRED');
+
+          return {
+            ...seg,
+            entryAtUtc: segEntryUtc,
+            exitAtUtc: segExitUtc,
+            estimatedArrivalAt: segExitUtc,
+            localTimeZone: tz,
+            localEntryIso: formatLocalIsoInTimeZone(segEntryUtc, tz),
+            localExitIso: formatLocalIsoInTimeZone(segExitUtc, tz),
+            trafficDelaySource: td?.source ?? seg.trafficDelaySource,
+            trafficCoverageStatus: td?.cov ?? 'UNAVAILABLE',
+            weatherSampleAtIso: segEntryUtc,
+            tollCalculatedAtUtc: segEntryUtc,
+            durationBreakdown: {
+              drivingMinutes: seg.drivingMinutes,
+              trafficDelayMinutes: addlTraffic + incTraffic,
+              waitMinutes: waitMin,
+              loadingMinutes: loadMin,
+              unloadingMinutes: unloadMin,
+              workingMinutes: seg.drivingMinutes + addlTraffic + waitMin + loadMin + unloadMin,
+              breakMinutes: brkMin,
+              restMinutes: rstMin,
+              ferryMinutes: isFerry ? seg.drivingMinutes : 0,
+              calendarDurationMinutes: totalSegCal,
+            },
+            riskFlags: Array.from(riskFlags),
+          };
+        });
+
+        const legBreakdown = sumSegmentBreakdowns(nextSegs);
+        const depTz = countryToDefaultTimeZone(leg.origin.countryCode ?? nextSegs[0]?.countryCode);
+        const arrTz = countryToDefaultTimeZone(leg.destination.countryCode ?? nextSegs[nextSegs.length - 1]?.countryCode);
+        const legArrivalAt = nextSegs.length > 0 ? cursorIso : leg.arrivalAt;
+
+        const legDriverRestIncluded = Boolean(request.driverState?.historyKnown);
+        const legFeasibility: RouteLeg['deliveryFeasibilityStatus'] = !request.driverState
+          ? 'UNVERIFIED_DRIVER_REST_NOT_CALCULATED'
+          : !request.driverState.historyKnown
+            ? 'UNVERIFIED_MISSING_DRIVER_HISTORY'
+            : driverSim.summary.deliveryWindow.status === 'MEETS_WINDOW'
+              ? 'MEETS_WINDOW_VERIFIED'
+              : driverSim.summary.deliveryWindow.status === 'MISSES_WINDOW'
+                ? 'MISSES_WINDOW_VERIFIED'
+                : 'NO_WINDOW_SPECIFIED_VERIFIED';
+
+        return {
+          ...leg,
+          departureAt: legStartIso,
+          arrivalAt: legArrivalAt,
+          calendarDurationMinutes: nextSegs.length > 0 ? legBreakdown.calendarDurationMinutes : leg.calendarDurationMinutes,
+          localDepartureIso: formatLocalIsoInTimeZone(legStartIso, depTz),
+          localArrivalIso: formatLocalIsoInTimeZone(legArrivalAt, arrTz),
+          durationBreakdown: nextSegs.length > 0 ? legBreakdown : leg.durationBreakdown,
+          driverRestIncluded: legDriverRestIncluded,
+          deliveryFeasibilityStatus: legFeasibility,
+          segments: nextSegs,
+        };
+      });
+
+      // 5) Weather sampling & matching at CURRENT segment ETAs (re-fetch only when hour bucket shifted!)
+      const sampleSpecs = buildAdaptiveWeatherSamplePoints(workingLegs);
+      const nextWeatherHoursKey = sampleSpecs.map(sp => `${sp.segmentId}@${sp.etaUtc.slice(0, 13)}`).join('|');
+      let weatherChanged = false;
+
+      if (request.includeWeather !== false && this.weatherProvider.configured && sampleSpecs.length > 0) {
+        if (iter === 1 || nextWeatherHoursKey !== prevWeatherHoursKey) {
+          if (iter > 1) triggeredWeatherRefresh = true;
+          const batch = await this.weatherProvider.getBatchForecast(sampleSpecs, {
+            nowUtc: nowIso,
+            quoteAsOfUtc: request.quoteAsOfUtc,
+          });
+          if (batch.batchQueryCount > 0) {
+            addOperationToBreakdown(billingBreakdown, 'WEATHER_BATCH', batch.batchQueryCount);
+            this.quota.consume(tenantId, dayUtc, batch.batchQueryCount, dailyBudget, 'WEATHER_BATCH');
+            await onBillableCall?.({
+              providerId: 'CUSTOM',
+              operation: 'WEATHER_BATCH',
+              units: batch.batchQueryCount,
+              isRetry: false,
+              isFallback: false,
+              status: 'OK',
+              latencyMs: 1,
+            });
+          }
+
+          const rawSampleBySeg = new Map<string, SegmentWeatherSample>();
+          for (const smp of batch.samples) {
+            rawSampleBySeg.set(smp.segmentId, smp);
+          }
+
+          // Map nearest preceding sample onto every segment of each leg and align wind vector to THAT segment's bearing!
+          const enrichedSamples: SegmentWeatherSample[] = [];
+          workingLegs = workingLegs.map(leg => {
+            let lastValidSample: SegmentWeatherSample | null = null;
+            const segsWithWx = leg.segments.map(seg => {
+              const direct = rawSampleBySeg.get(seg.segmentId);
+              if (direct) lastValidSample = direct;
+              const baseSmp = direct ?? lastValidSample;
+              if (!baseSmp) return seg;
+
+              const { headwindKmh, crosswindKmh } = computeHeadwindAndCrosswind({
+                windSpeedKmh: baseSmp.windSpeedKmh,
+                windFromDeg: baseSmp.windFromDeg,
+                segmentBearingDeg: seg.bearingDeg ?? null,
+              });
+              const segWx: SegmentWeatherSample = {
+                ...baseSmp,
+                segmentId: seg.segmentId,
+                etaUtc: seg.entryAtUtc ?? seg.estimatedArrivalAt,
+                headwindKmh,
+                crosswindKmh,
+              };
+              if (direct) enrichedSamples.push(segWx);
+
+              const flags = new Set<SegmentRiskFlag>(seg.riskFlags ?? []);
+              if (segWx.horizonExceeded) flags.add('HORIZON_EXCEEDED');
+              if ((segWx.windGustKmh ?? segWx.windSpeedKmh ?? 0) >= 45 || (headwindKmh ?? 0) >= 30) flags.add('HIGH_WIND');
+              if ((segWx.rainMmPerHr ?? 0) >= 4 || (segWx.snowCmPerHr ?? 0) >= 1) flags.add('HEAVY_PRECIP');
+              if (segWx.icingRisk === 'MODERATE' || segWx.icingRisk === 'HIGH') flags.add('FREEZING_RISK');
+
+              const condLabel = segWx.horizonExceeded
+                ? 'HORIZON_EXCEEDED'
+                : (segWx.snowCmPerHr ?? 0) > 0
+                  ? 'SNOW'
+                  : (segWx.rainMmPerHr ?? 0) > 0
+                    ? 'RAIN'
+                    : 'CLEAR';
+
+              return {
+                ...seg,
+                weatherSample: segWx,
+                weatherCondition: condLabel,
+                windSpeedKmh: segWx.windSpeedKmh,
+                windDirectionDeg: segWx.windFromDeg,
+                riskFlags: Array.from(flags),
+              };
+            });
+            return { ...leg, segments: segsWithWx };
+          });
+
+          weatherSummary = buildWeatherSummary({ batchResult: batch, enrichedSamples });
+          weatherChanged = iter > 1 && nextWeatherHoursKey !== prevWeatherHoursKey;
+        }
+      }
+
+      // 6) Time-dependent toll re-evaluation against current crossing ETAs
+      const segmentEntryById = new Map<string, { entryAtUtc: string; localTimeZone: string; distanceKm: number }>();
+      const segmentEntryByCountry = new Map<string, { entryAtUtc: string; localTimeZone: string; distanceKm: number }>();
+      for (const leg of workingLegs) {
+        for (const seg of leg.segments) {
+          const entry = {
+            entryAtUtc: seg.entryAtUtc ?? seg.estimatedArrivalAt,
+            localTimeZone: seg.localTimeZone ?? countryToDefaultTimeZone(seg.countryCode),
+            distanceKm: seg.distanceKm,
+          };
+          segmentEntryById.set(seg.segmentId, entry);
+          if (!segmentEntryByCountry.has(seg.countryCode)) {
+            segmentEntryByCountry.set(seg.countryCode, entry);
+          }
+        }
+      }
+
+      const rawCombinedStats = combinedToll.countryTotals.map(ct => ({
+        countryCode: ct.countryCode,
+        distanceKm: ct.distanceKm,
+        tollRoadKm: ct.tollRoadKm,
+        freeRoadKm: ct.freeRoadKm,
+        unknownTollKm: ct.unknownTollKm,
+        explicitlyVerifiedFree: ct.coverageStatus === 'VERIFIED_FREE_ROAD',
+      }));
+
+      const tdTollRes = evaluateTimeDependentTolls({
+        rawEvents: combinedToll.events,
+        countryStats: rawCombinedStats,
+        targetCurrency: request.currency,
+        day: dayUtc,
+        exchange: finance?.exchange ?? [],
+        existingVignettes: request.existingVignettes,
+        providerCapability: capability,
+        segmentEntryById,
+        segmentEntryByCountry,
+        grossWeightKg: vehicleProfile.actualTotalCombinationKg,
+      });
+
+      if (tdTollRes.tariffChanged) {
+        triggeredTollReevaluation = true;
+        combinedToll = tdTollRes.tollSummary;
+        if (tdTollRes.nightTariffAppliedCountries.length > 0) {
+          workingLegs = workingLegs.map(leg => ({
+            ...leg,
+            segments: leg.segments.map(s => {
+              if (!tdTollRes.nightTariffAppliedCountries.includes(s.countryCode)) return s;
+              const flags = new Set<SegmentRiskFlag>(s.riskFlags ?? []);
+              flags.add('NIGHT_TARIFF_TRANSITION');
+              return { ...s, riskFlags: Array.from(flags) };
+            }),
+          }));
+        }
+      }
+
+      lastShiftMinutes = Number(maxShiftMin.toFixed(1));
+      prevSegmentEtas = nextSegmentEtas;
+      prevWeatherHoursKey = nextWeatherHoursKey;
+
+      if (iter > 1 && maxShiftMin < 10 && !weatherChanged && !tdTollRes.tariffChanged) {
+        converged = true;
+        convergenceReason = 'CONVERGED_BELOW_10M_THRESHOLD';
+        break;
+      }
+      if (iter === 1 && !tdTollRes.tariffChanged && workingLegs.flatMap(l => l.segments).every(s => (s.durationBreakdown?.restMinutes ?? 0) === 0 && (s.durationBreakdown?.trafficDelayMinutes ?? 0) === 0)) {
+        converged = true;
+        convergenceReason = 'STABLE_FIRST_PASS';
+        break;
+      }
+    }
+
+    if (!converged) {
+      uncertaintyNotes.push(`MAX_ITERATIONS_${maxIterations}_REACHED_WITHOUT_FULL_CONVERGENCE`);
+    }
+
+    const driverSummary: DriverComplianceSummary = !request.driverState && !request.promisedDeliveryAt
+      ? { ...driverSim.summary, complianceStatus: 'UNVERIFIED_NOT_CALCULATED' }
+      : driverSim.summary;
+
+    return {
+      legs: workingLegs,
+      combinedToll,
+      trafficSummary,
+      weatherSummary,
+      driverCompliance: driverSummary,
+      waitEventsSummary,
+      recalculationReport: {
+        iterationsRun,
+        maxIterations,
+        converged,
+        convergenceReason,
+        etaShiftMinutesLastIteration: lastShiftMinutes,
+        triggeredWeatherRefresh,
+        triggeredTollReevaluation,
+        uncertaintyNotes,
+      },
+      timeDependentTollReevaluated: triggeredTollReevaluation,
     };
   }
 
@@ -690,6 +1301,21 @@ export class TruckRoutingEngine {
 
     const originLocInput = request.vehicleStartLocation ?? request.pickupLocation;
     const primaryAdapter = adapters[0];
+    const depTz = countryToDefaultTimeZone(request.pickupLocation.country ?? request.vehicleStartLocation?.country);
+    const localDepDate = formatLocalIsoInTimeZone(departureIso, depTz).slice(0, 10);
+    const driverContextHash = request.driverState
+      ? deterministicDigest(JSON.stringify(request.driverState)).slice(0, 16)
+      : 'NO_DRIVER_STATE';
+    const envContextHash = deterministicDigest(
+      JSON.stringify({
+        waits: request.waitEvents ?? [],
+        promised: request.promisedDeliveryAt ?? null,
+        sens: request.enableEnvironmentalSensitivity ?? true,
+        maxIter: request.maxRecalculationIterations ?? 3,
+      }),
+    ).slice(0, 16);
+    const tariffRegimeKey = `${departureIso.slice(0, 10)}:${(vehicleProfile.actualTotalCombinationKg ?? 40000) > 3500 ? 'HGV' : 'LIGHT'}`;
+
     const cacheKey = buildRouteCacheKey({
       origin: originLocInput,
       pickup: request.pickupLocation,
@@ -698,6 +1324,13 @@ export class TruckRoutingEngine {
       vehicleProfileHash: vehicleProfile.profileVersionHash,
       payloadKg: request.payloadKg,
       departureBucketIso: departureIso,
+      departureLocalDate: localDepDate,
+      tariffRegimeKey,
+      driverContextHash,
+      environmentalContextHash: envContextHash,
+      includeTraffic: request.includeTraffic ?? true,
+      includeWeather: request.includeWeather ?? true,
+      quoteAsOfUtc: request.quoteAsOfUtc ?? null,
       objectives: request.objectives,
       avoidTolls: request.avoidTolls,
       avoidFerry: request.avoidFerry,
@@ -712,18 +1345,20 @@ export class TruckRoutingEngine {
         ...cached,
         cacheHit: true,
         quotaRemaining: this.quota.getRemaining(options.tenantId, dayUtc, options.dailyBudget),
+        billingBreakdown: emptyBillingBreakdown(),
       };
     }
 
     return this.executor.coalesce(`calc:${options.tenantId}:${cacheKey}:${redact ? 'R' : 'F'}`, async () => {
       let lastError: RoutingProviderError | null = null;
+      const billingBreakdown = emptyBillingBreakdown();
 
       for (let aIdx = 0; aIdx < adapters.length; aIdx += 1) {
         const adapter = adapters[aIdx];
         const cap = adapter.getCapability();
         const fallbackUsed = aIdx > 0;
 
-        if (!this.quota.consume(options.tenantId, dayUtc, 1, options.dailyBudget)) {
+        if (this.quota.getRemaining(options.tenantId, dayUtc, options.dailyBudget) < 1) {
           return {
             status: 'BUDGET_EXHAUSTED',
             snapshotId: null,
@@ -739,19 +1374,32 @@ export class TruckRoutingEngine {
             selectedAlternativeId: null,
             ambiguousLocations: [],
             quotaRemaining: 0,
+            billingBreakdown,
             warnings: ['TENANT_DAILY_ROUTING_BUDGET_EXHAUSTED'],
             errorCode: 'QUOTA_EXCEEDED',
           };
         }
 
+        const attemptHook = async (rec: BillingAttemptRecord) => {
+          addOperationToBreakdown(billingBreakdown, rec.operation, rec.units, {
+            isRetry: rec.isRetry,
+            isFallback: rec.isFallback,
+          });
+          this.quota.consume(options.tenantId, dayUtc, rec.units, undefined, rec.operation, {
+            isRetry: rec.isRetry,
+            isFallback: rec.isFallback,
+          });
+          await options.onBillableCall?.(rec);
+        };
+
         try {
           const ambiguousLocations: RouteCalculateResponse['ambiguousLocations'] = [];
           const hasStart = Boolean(request.vehicleStartLocation);
           const [startRes, pickupRes, deliveryRes, ...waypointRes] = await Promise.all([
-            hasStart ? this.resolveEndpoint(request.vehicleStartLocation!, adapter, nowIso) : Promise.resolve(null),
-            this.resolveEndpoint(request.pickupLocation, adapter, nowIso),
-            this.resolveEndpoint(request.deliveryLocation, adapter, nowIso),
-            ...request.waypoints.map(wp => this.resolveEndpoint(wp.location, adapter, nowIso)),
+            hasStart ? this.resolveEndpoint(request.vehicleStartLocation!, adapter, nowIso, attemptHook, fallbackUsed) : Promise.resolve(null),
+            this.resolveEndpoint(request.pickupLocation, adapter, nowIso, attemptHook, fallbackUsed),
+            this.resolveEndpoint(request.deliveryLocation, adapter, nowIso, attemptHook, fallbackUsed),
+            ...request.waypoints.map(wp => this.resolveEndpoint(wp.location, adapter, nowIso, attemptHook, fallbackUsed)),
           ]);
 
           if (startRes?.status === 'AMBIGUOUS') ambiguousLocations.push({ role: 'VEHICLE_START', location: startRes.resolved });
@@ -858,27 +1506,33 @@ export class TruckRoutingEngine {
           // Call provider independently for each leg with its own payload/loaded profile!
           const legProviderResults: AdapterRouteLegResult[] = [];
           for (const spec of legSpecs) {
+            if (this.quota.getRemaining(options.tenantId, dayUtc, options.dailyBudget) < 1) {
+              throw new RoutingProviderError('QUOTA_EXCEEDED', adapter.providerId, 'Daily routing budget exhausted mid-route', false);
+            }
             const legProfile = buildTruckRouteProfile({
               ...baseAsset,
               payloadKg: spec.payloadKg,
               adrClass: request.adrClass ?? baseAsset.adrClass,
               adrTunnelCode: request.adrTunnelCode ?? baseAsset.adrTunnelCode,
             });
-            const r = await this.executor.executeWithResilience(adapter.providerId, signal =>
-              adapter.calculateTruckLeg(
-                {
-                  origin: spec.origin,
-                  destination: spec.destination,
-                  profile: legProfile,
-                  departureAtIso: departureIso,
-                  objectives: request.objectives,
-                  avoidTolls: request.avoidTolls,
-                  avoidFerry: request.avoidFerry,
-                  avoidCountries: request.avoidCountries,
-                  currency: request.currency,
-                },
-                signal,
-              ),
+            const r = await this.executor.executeWithResilience(
+              adapter.providerId,
+              signal =>
+                adapter.calculateTruckLeg(
+                  {
+                    origin: spec.origin,
+                    destination: spec.destination,
+                    profile: legProfile,
+                    departureAtIso: departureIso,
+                    objectives: request.objectives,
+                    avoidTolls: request.avoidTolls,
+                    avoidFerry: request.avoidFerry,
+                    avoidCountries: request.avoidCountries,
+                    currency: request.currency,
+                  },
+                  signal,
+                ),
+              { operation: 'ROUTE_LEG', units: 1, isFallback: fallbackUsed, onAttempt: attemptHook },
             );
             legProviderResults.push(r);
           }
@@ -926,24 +1580,37 @@ export class TruckRoutingEngine {
               cursorIso = leg.arrivalAt;
             }
 
-            const combinedToll = combineLegTolls({
-              legs: builtLegs,
-              targetCurrency: request.currency,
-              day: dayUtc,
+            // Sprint 09.5 unified bounded recalculation loop (traffic, waits, EU 561/AETR, ETA-matched weather, time-dependent tolls)
+            const dyn = await this.evaluateAlternativeDynamicTimeline({
+              builtLegs,
+              request,
+              capability: cap,
+              departureIso,
+              nowIso,
+              dayUtc,
               finance: options.finance ?? null,
-              existingVignettes: request.existingVignettes,
-              providerCapability: cap,
+              vehicleProfile,
+              tenantId: options.tenantId,
+              dailyBudget: options.dailyBudget,
+              billingBreakdown,
+              onBillableCall: options.onBillableCall,
             });
 
-            const combinedRestrictions = mergeRestrictions(builtLegs.map(l => l.restrictions));
-            const totalDistanceKm = Number(builtLegs.reduce((s, l) => s + l.distanceKm, 0).toFixed(2));
-            const emptyDistanceKm = Number(builtLegs.filter(l => !l.isLoaded).reduce((s, l) => s + l.distanceKm, 0).toFixed(2));
-            const loadedDistanceKm = Number(builtLegs.filter(l => l.isLoaded).reduce((s, l) => s + l.distanceKm, 0).toFixed(2));
-            const totalDrivingMinutes = builtLegs.reduce((s, l) => s + l.drivingMinutes, 0);
-            const totalCalendarMinutes = builtLegs.reduce((s, l) => s + l.calendarDurationMinutes, 0);
-            const combinedGeom = builtLegs.flatMap(l => l.geometry);
+            const finalLegs = dyn.legs;
+            const combinedToll = dyn.combinedToll;
+            const combinedRestrictions = mergeRestrictions(finalLegs.map(l => l.restrictions));
+            const totalDistanceKm = Number(finalLegs.reduce((s, l) => s + l.distanceKm, 0).toFixed(2));
+            const emptyDistanceKm = Number(finalLegs.filter(l => !l.isLoaded).reduce((s, l) => s + l.distanceKm, 0).toFixed(2));
+            const loadedDistanceKm = Number(finalLegs.filter(l => l.isLoaded).reduce((s, l) => s + l.distanceKm, 0).toFixed(2));
+            const flatBreakdown = sumSegmentBreakdowns(finalLegs.flatMap(l => l.segments));
+            const totalDrivingMinutes = flatBreakdown.drivingMinutes || finalLegs.reduce((s, l) => s + l.drivingMinutes, 0);
+            const totalCalendarMinutes =
+              dyn.driverCompliance.totalCalendarMinutes > 0
+                ? dyn.driverCompliance.totalCalendarMinutes
+                : finalLegs.reduce((s, l) => s + l.calendarDurationMinutes, 0);
+            const combinedGeom = finalLegs.flatMap(l => l.geometry);
             const countrySeq: string[] = [];
-            for (const l of builtLegs) {
+            for (const l of finalLegs) {
               for (const cb of l.countryBreakdown) {
                 if (countrySeq[countrySeq.length - 1] !== cb.countryCode) {
                   countrySeq.push(cb.countryCode);
@@ -951,11 +1618,24 @@ export class TruckRoutingEngine {
               }
             }
 
-            const anyApprox = builtLegs.some(l => l.origin.approximateWarning || l.destination.approximateWarning);
-            const doorToDoorVerified = builtLegs.every(l => l.origin.doorToDoorVerified && l.destination.doorToDoorVerified);
+            const anyApprox = finalLegs.some(l => l.origin.approximateWarning || l.destination.approximateWarning);
+            const doorToDoorVerified = finalLegs.every(l => l.origin.doorToDoorVerified && l.destination.doorToDoorVerified);
+
+            const fuelPriceNum = options.finance?.fuelPrice ? Number(options.finance.fuelPrice) : null;
+            const environmentalFuelImpact: EnvironmentalFuelImpact = evaluateEnvironmentalFuelImpact({
+              legs: finalLegs,
+              curve: options.finance?.curve,
+              emptyCurve: options.finance?.emptyCurve,
+              isReeferEquipment: options.isReeferEquipment ?? false,
+              fuelPricePerLitre: fuelPriceNum,
+              currency: options.finance?.currency ?? request.currency,
+              nowUtc: nowIso,
+              trafficDelayHoursTotal: (dyn.trafficSummary.totalDelayMinutes ?? 0) / 60,
+              idleWaitHoursTotal: dyn.waitEventsSummary.idleFuelWaitHours,
+            });
 
             const econ = evaluateAlternativeEconomics({
-              legs: builtLegs,
+              legs: finalLegs,
               tollSummary: combinedToll,
               revenue: request.revenue ?? null,
               revenueCurrency: request.revenueCurrency ?? request.currency,
@@ -963,7 +1643,32 @@ export class TruckRoutingEngine {
               evaluatedAt: nowIso,
               providerLabel: adapter.providerId,
               isFixture: cap.isSyntheticTestOnly,
+              environmentalFuelImpact,
+              trafficSummary: dyn.trafficSummary,
+              driverCompliance: dyn.driverCompliance,
+              waitEvents: dyn.waitEventsSummary.events,
             });
+
+            const scenarios =
+              request.enableEnvironmentalSensitivity !== false && !redact
+                ? buildEconomicScenarios({
+                    baseSummary: econ,
+                    departureAtIso: departureIso,
+                    baseCalendarMinutes: totalCalendarMinutes,
+                    environmentalFuelImpact,
+                    trafficDelayMinutes: dyn.trafficSummary.totalDelayMinutes ?? 0,
+                    borderWaitMinutes: dyn.waitEventsSummary.totalKnownWaitMinutes,
+                  })
+                : null;
+
+            const statusMatrix: AlternativeStatusMatrix = {
+              routeAccuracy: anyApprox ? 'APPROXIMATE_CITY_LEVEL_ROUTE' : 'VERIFIED_TRUCK_ROUTE',
+              economicScope: econ.economicScope,
+              tollCoverage: combinedToll.coverageStatus,
+              trafficCoverage: dyn.trafficSummary.coverageStatus,
+              weatherCoverage: dyn.weatherSummary.coverageStatus,
+              legalCompliance: dyn.driverCompliance.complianceStatus,
+            };
 
             const primaryRaw = primaryRawAlts[altIdx];
             const altWarnings = Array.from(new Set([
@@ -972,6 +1677,9 @@ export class TruckRoutingEngine {
               ...(!combinedRestrictions.vehicleRestrictionsChecked ? ['VEHICLE_RESTRICTIONS_INCOMPLETE'] : []),
               ...(combinedToll.coverageStatus === 'PARTIAL' ? ['TOLL_COVERAGE_PARTIAL'] : []),
               ...(combinedToll.coverageStatus === 'UNAVAILABLE' ? ['TOLL_DATA_UNAVAILABLE'] : []),
+              ...dyn.driverCompliance.warnings,
+              ...(dyn.weatherSummary.coverageStatus === 'HORIZON_EXCEEDED' ? ['WEATHER_FORECAST_HORIZON_EXCEEDED'] : []),
+              ...(!dyn.recalculationReport.converged ? ['RECALCULATION_LOOP_MAX_ITERATIONS_UNCONVERGED'] : []),
             ]));
 
             rawBuiltAlternatives.push({
@@ -987,7 +1695,7 @@ export class TruckRoutingEngine {
               totalCalendarMinutes,
               geometryFingerprint: computeGeometryFingerprint(combinedGeom),
               countrySequence: countrySeq,
-              legs: builtLegs,
+              legs: finalLegs,
               tollSummary: combinedToll,
               restrictions: combinedRestrictions,
               economicSummary: redact ? null : econ,
@@ -998,6 +1706,19 @@ export class TruckRoutingEngine {
               providerVersion: adapter.providerVersion,
               freshnessUpdatedAt: nowIso,
               warnings: altWarnings,
+              durationBreakdown: {
+                ...flatBreakdown,
+                calendarDurationMinutes: totalCalendarMinutes,
+              },
+              trafficSummary: dyn.trafficSummary,
+              weatherSummary: dyn.weatherSummary,
+              environmentalFuelImpact: redact ? { ...environmentalFuelImpact, costDelta: null } : environmentalFuelImpact,
+              driverCompliance: dyn.driverCompliance,
+              waitEvents: dyn.waitEventsSummary.events,
+              timeDependentTollReevaluated: dyn.timeDependentTollReevaluated,
+              recalculationReport: dyn.recalculationReport,
+              scenarios: redact ? null : scenarios,
+              statusMatrix,
             });
           }
 
@@ -1028,12 +1749,26 @@ export class TruckRoutingEngine {
             selectedAlternativeId: selected?.alternativeId ?? null,
             ambiguousLocations: [],
             quotaRemaining: this.quota.getRemaining(options.tenantId, dayUtc, options.dailyBudget),
+            billingBreakdown,
             warnings: Array.from(new Set(alternatives.flatMap(a => a.warnings))),
             errorCode: null,
           };
 
           if (!redact) {
-            await this.cache.set(cacheKey, response, cap.cacheTtlSeconds, nowMs);
+            const nextMidnightUtc = Date.UTC(
+              new Date(nowMs).getUTCFullYear(),
+              new Date(nowMs).getUTCMonth(),
+              new Date(nowMs).getUTCDate() + 1,
+              0,
+              0,
+              0,
+            );
+            const effectiveTtl = computeEffectiveCacheTtlSeconds({
+              providerTtlSeconds: cap.cacheTtlSeconds,
+              nowMs,
+              nextTariffBoundaryMs: nextMidnightUtc,
+            });
+            await this.cache.set(cacheKey, response, effectiveTtl, nowMs);
           }
 
           return response;
@@ -1145,6 +1880,16 @@ export class TruckRoutingEngine {
     };
 
     try {
+      if (this.quota.getRemaining(options.tenantId, dayUtc, options.dailyBudget) < 6) {
+        return failResponse('UNAVAILABLE', 'QUOTA_EXCEEDED');
+      }
+      const retBillingHook = async (rec: BillingAttemptRecord) => {
+        this.quota.consume(options.tenantId, dayUtc, rec.units, undefined, rec.operation, {
+          isRetry: rec.isRetry,
+          isFallback: rec.isFallback,
+        });
+        await options.onBillableCall?.(rec);
+      };
       const [
         outboundStart,
         outboundPickup,
@@ -1153,12 +1898,12 @@ export class TruckRoutingEngine {
         returnDelivery,
         finalTarget,
       ] = await Promise.all([
-        this.resolveEndpoint(request.outboundStartLocation, adapter, nowIso),
-        this.resolveEndpoint(request.outboundPickupLocation, adapter, nowIso),
-        this.resolveEndpoint(request.outboundDeliveryLocation, adapter, nowIso),
-        this.resolveEndpoint(request.returnPickupLocation, adapter, nowIso),
-        this.resolveEndpoint(request.returnDeliveryLocation, adapter, nowIso),
-        this.resolveEndpoint(request.finalTargetLocation, adapter, nowIso),
+        this.resolveEndpoint(request.outboundStartLocation, adapter, nowIso, retBillingHook),
+        this.resolveEndpoint(request.outboundPickupLocation, adapter, nowIso, retBillingHook),
+        this.resolveEndpoint(request.outboundDeliveryLocation, adapter, nowIso, retBillingHook),
+        this.resolveEndpoint(request.returnPickupLocation, adapter, nowIso, retBillingHook),
+        this.resolveEndpoint(request.returnDeliveryLocation, adapter, nowIso, retBillingHook),
+        this.resolveEndpoint(request.finalTargetLocation, adapter, nowIso, retBillingHook),
       ]);
 
       const outboundDepart = request.outboundDepartureAt ?? nowIso;
@@ -1221,25 +1966,28 @@ export class TruckRoutingEngine {
           };
         }
 
-        if (!this.quota.consume(options.tenantId, dayUtc, 1, options.dailyBudget)) {
+        if (this.quota.getRemaining(options.tenantId, dayUtc, options.dailyBudget) < 1) {
           throw new RoutingProviderError('QUOTA_EXCEEDED', adapter.providerId, 'Daily routing quota exceeded', false);
         }
 
-        const res = await this.executor.executeWithResilience(adapter.providerId, signal =>
-          adapter.calculateTruckLeg(
-            {
-              origin,
-              destination,
-              profile,
-              departureAtIso: departIso,
-              objectives: ['FASTEST'],
-              avoidTolls: false,
-              avoidFerry: false,
-              avoidCountries: [],
-              currency: request.currency,
-            },
-            signal,
-          ),
+        const res = await this.executor.executeWithResilience(
+          adapter.providerId,
+          signal =>
+            adapter.calculateTruckLeg(
+              {
+                origin,
+                destination,
+                profile,
+                departureAtIso: departIso,
+                objectives: ['FASTEST'],
+                avoidTolls: false,
+                avoidFerry: false,
+                avoidCountries: [],
+                currency: request.currency,
+              },
+              signal,
+            ),
+          { operation: 'ROUTE_LEG', units: 1, onAttempt: retBillingHook },
         );
         return this.buildLegFromRaw({
           legId,

@@ -73,6 +73,13 @@ export function buildRouteCacheKey(params: {
   vehicleProfileHash: string;
   payloadKg: number;
   departureBucketIso: string;
+  departureLocalDate?: string;
+  tariffRegimeKey?: string;
+  driverContextHash?: string;
+  environmentalContextHash?: string;
+  includeTraffic?: boolean;
+  includeWeather?: boolean;
+  quoteAsOfUtc?: string | null;
   objectives: readonly RouteObjective[];
   avoidTolls: boolean;
   avoidFerry: boolean;
@@ -80,6 +87,13 @@ export function buildRouteCacheKey(params: {
   providerId: RoutingProviderId;
   providerVersion: string;
 }): string {
+  const parsedDep = Date.parse(params.departureBucketIso);
+  let quarterHourBucket = params.departureBucketIso.slice(0, 13);
+  if (Number.isFinite(parsedDep)) {
+    const d = new Date(parsedDep);
+    const q = Math.floor(d.getUTCMinutes() / 15) * 15;
+    quarterHourBucket = `${d.toISOString().slice(0, 14)}${String(q).padStart(2, '0')}`;
+  }
   const canonical = JSON.stringify({
     origin: normalizeLocationKey(params.origin),
     pickup: normalizeLocationKey(params.pickup),
@@ -92,7 +106,14 @@ export function buildRouteCacheKey(params: {
     profile: params.vehicleProfileHash,
     payloadKg: params.payloadKg,
     isLoaded: params.payloadKg > 0,
-    departureBucket: params.departureBucketIso.slice(0, 13), // hour bucket
+    departureQuarterHour: quarterHourBucket,
+    departureLocalDate: params.departureLocalDate ?? params.departureBucketIso.slice(0, 10),
+    tariffRegimeKey: params.tariffRegimeKey ?? 'DEFAULT',
+    driverContextHash: params.driverContextHash ?? 'NO_DRIVER_STATE',
+    environmentalContextHash: params.environmentalContextHash ?? 'NO_ENV_OVERRIDES',
+    includeTraffic: params.includeTraffic ?? true,
+    includeWeather: params.includeWeather ?? true,
+    quoteAsOfUtc: params.quoteAsOfUtc ? params.quoteAsOfUtc.slice(0, 13) : 'LIVE',
     objectives: [...params.objectives].sort(),
     avoidTolls: params.avoidTolls,
     avoidFerry: params.avoidFerry,
@@ -101,6 +122,28 @@ export function buildRouteCacheKey(params: {
     providerVersion: params.providerVersion,
   });
   return `rt_${deterministicDigest(canonical)}`;
+}
+
+/**
+ * Clamps provider cache TTL so cached routes/estimates never survive across a tariff transition,
+ * truck ban window boundary, or expired meteorological forecast horizon.
+ */
+export function computeEffectiveCacheTtlSeconds(params: {
+  providerTtlSeconds: number;
+  nowMs: number;
+  nextTariffBoundaryMs?: number | null;
+  forecastValidUntilMs?: number | null;
+}): number {
+  let effectiveSec = Math.max(0, Math.trunc(params.providerTtlSeconds));
+  if (params.nextTariffBoundaryMs != null && Number.isFinite(params.nextTariffBoundaryMs)) {
+    const deltaSec = Math.max(0, Math.floor((params.nextTariffBoundaryMs - params.nowMs) / 1000));
+    effectiveSec = Math.min(effectiveSec, deltaSec);
+  }
+  if (params.forecastValidUntilMs != null && Number.isFinite(params.forecastValidUntilMs)) {
+    const deltaSec = Math.max(0, Math.floor((params.forecastValidUntilMs - params.nowMs) / 1000));
+    effectiveSec = Math.min(effectiveSec, deltaSec);
+  }
+  return effectiveSec;
 }
 
 export function areSameCityDifferentAddresses(a: RoutingLocationInput, b: RoutingLocationInput): boolean {

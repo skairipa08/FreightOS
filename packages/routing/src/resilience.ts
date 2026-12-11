@@ -1,4 +1,20 @@
-import type { ProviderHealth, RoutingProviderId } from '@freightos/contracts';
+import type { ProviderHealth, RoutingBillingBreakdown, RoutingBillingOperation, RoutingProviderId } from '@freightos/contracts';
+
+export const SINGLEFLIGHT_SCOPE = 'PROCESS_LOCAL_SINGLEFLIGHT' as const;
+
+export interface BillingAttemptRecord {
+  providerId: RoutingProviderId;
+  operation: RoutingBillingOperation;
+  units: number;
+  isRetry: boolean;
+  isFallback: boolean;
+  status: 'OK' | 'ERROR';
+  latencyMs: number;
+  httpStatus?: number;
+  errorCode?: string | null;
+}
+
+export type BillingHook = (record: BillingAttemptRecord) => void | Promise<void>;
 
 export type RoutingErrorCode =
   | 'AUTH_ERROR'
@@ -50,6 +66,7 @@ interface CircuitState {
 }
 
 export class ProviderExecutor {
+  readonly singleflightScope = SINGLEFLIGHT_SCOPE;
   private readonly circuits = new Map<RoutingProviderId, CircuitState>();
   private readonly inFlight = new Map<string, Promise<unknown>>();
   private readonly config: ResilienceConfig;
@@ -112,7 +129,8 @@ export class ProviderExecutor {
   }
 
   /**
-   * Singleflight request coalescing: concurrent identical requests share one in-flight execution.
+   * Process-local singleflight request coalescing: concurrent identical requests in this process share one execution.
+   * Multi-instance API deployments MUST rely on atomic PostgreSQL quota/cache persistence rather than this map alone.
    */
   coalesce<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const existing = this.inFlight.get(key) as Promise<T> | undefined;
@@ -127,6 +145,12 @@ export class ProviderExecutor {
   async executeWithResilience<T>(
     providerId: RoutingProviderId,
     fn: (signal: AbortSignal) => Promise<T>,
+    options?: {
+      operation?: RoutingBillingOperation;
+      units?: number;
+      isFallback?: boolean;
+      onAttempt?: BillingHook;
+    },
   ): Promise<T> {
     const circuit = this.getOrCreateCircuit(providerId);
     if (circuit.state === 'OPEN') {
@@ -135,14 +159,29 @@ export class ProviderExecutor {
 
     let attempt = 0;
     let lastError: RoutingProviderError | null = null;
+    const operation = options?.operation ?? 'ROUTE_LEG';
+    const units = options?.units ?? 1;
+    const isFallback = options?.isFallback ?? false;
 
     while (attempt <= this.config.maxRetries) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
+      const t0 = this.now();
 
       try {
         const result = await fn(controller.signal);
         clearTimeout(timer);
+        if (options?.onAttempt) {
+          await options.onAttempt({
+            providerId,
+            operation: attempt > 0 ? 'RETRY' : isFallback ? 'FALLBACK' : operation,
+            units,
+            isRetry: attempt > 0,
+            isFallback,
+            status: 'OK',
+            latencyMs: Math.max(0, this.now() - t0),
+          });
+        }
         circuit.state = 'CLOSED';
         circuit.consecutiveFailures = 0;
         circuit.openedAtMs = null;
@@ -152,6 +191,19 @@ export class ProviderExecutor {
       } catch (err) {
         clearTimeout(timer);
         const mapped = normalizeProviderError(err, providerId, controller.signal.aborted);
+        if (options?.onAttempt) {
+          await options.onAttempt({
+            providerId,
+            operation: attempt > 0 ? 'RETRY' : isFallback ? 'FALLBACK' : operation,
+            units,
+            isRetry: attempt > 0,
+            isFallback,
+            status: 'ERROR',
+            latencyMs: Math.max(0, this.now() - t0),
+            httpStatus: mapped.httpStatus,
+            errorCode: mapped.code,
+          });
+        }
         lastError = mapped;
         circuit.lastErrorCode = mapped.code;
         circuit.lastCheckedAtIso = new Date(this.now()).toISOString();
@@ -206,8 +258,65 @@ export function normalizeProviderError(
   return new RoutingProviderError('UPSTREAM_ERROR', providerId, msg || `${providerId} upstream failure`, true, 502);
 }
 
+export function emptyBillingBreakdown(): RoutingBillingBreakdown {
+  return {
+    geocodeUnits: 0,
+    reverseGeocodeUnits: 0,
+    routeLegUnits: 0,
+    tollUnits: 0,
+    matrixUnits: 0,
+    weatherBatchUnits: 0,
+    trafficUnits: 0,
+    retryUnits: 0,
+    fallbackUnits: 0,
+    totalUnits: 0,
+  };
+}
+
+export function addOperationToBreakdown(
+  breakdown: RoutingBillingBreakdown,
+  operation: RoutingBillingOperation,
+  units: number,
+  options?: { isRetry?: boolean; isFallback?: boolean },
+): void {
+  const safeUnits = Math.max(0, Math.trunc(units));
+  switch (operation) {
+    case 'GEOCODE':
+      breakdown.geocodeUnits += safeUnits;
+      break;
+    case 'REVERSE_GEOCODE':
+      breakdown.reverseGeocodeUnits += safeUnits;
+      break;
+    case 'ROUTE_LEG':
+      breakdown.routeLegUnits += safeUnits;
+      break;
+    case 'TOLL':
+      breakdown.tollUnits += safeUnits;
+      break;
+    case 'MATRIX':
+      breakdown.matrixUnits += safeUnits;
+      break;
+    case 'WEATHER_BATCH':
+      breakdown.weatherBatchUnits += safeUnits;
+      break;
+    case 'TRAFFIC':
+      breakdown.trafficUnits += safeUnits;
+      break;
+    case 'RETRY':
+      breakdown.retryUnits += safeUnits;
+      break;
+    case 'FALLBACK':
+      breakdown.fallbackUnits += safeUnits;
+      break;
+  }
+  if (options?.isRetry && operation !== 'RETRY') breakdown.retryUnits += safeUnits;
+  if (options?.isFallback && operation !== 'FALLBACK') breakdown.fallbackUnits += safeUnits;
+  breakdown.totalUnits += safeUnits;
+}
+
 export class QuotaTracker {
   private readonly usage = new Map<string, number>();
+  private readonly breakdowns = new Map<string, RoutingBillingBreakdown>();
 
   constructor(private readonly defaultDailyBudget = 500) {}
 
@@ -219,17 +328,31 @@ export class QuotaTracker {
     return this.usage.get(this.key(tenantId, dayUtc)) ?? 0;
   }
 
+  getBreakdown(tenantId: string, dayUtc: string): RoutingBillingBreakdown {
+    return { ...(this.breakdowns.get(this.key(tenantId, dayUtc)) ?? emptyBillingBreakdown()) };
+  }
+
   getRemaining(tenantId: string, dayUtc: string, budgetOverride?: number): number {
     const budget = budgetOverride ?? this.defaultDailyBudget;
     return Math.max(0, budget - this.getUsed(tenantId, dayUtc));
   }
 
-  consume(tenantId: string, dayUtc: string, count = 1, budgetOverride?: number): boolean {
+  consume(
+    tenantId: string,
+    dayUtc: string,
+    count = 1,
+    budgetOverride?: number,
+    operation: RoutingBillingOperation = 'ROUTE_LEG',
+    options?: { isRetry?: boolean; isFallback?: boolean },
+  ): boolean {
     const budget = budgetOverride ?? this.defaultDailyBudget;
     const k = this.key(tenantId, dayUtc);
     const current = this.usage.get(k) ?? 0;
     if (current + count > budget) return false;
     this.usage.set(k, current + count);
+    const b = this.breakdowns.get(k) ?? emptyBillingBreakdown();
+    addOperationToBreakdown(b, operation, count, options);
+    this.breakdowns.set(k, b);
     return true;
   }
 
