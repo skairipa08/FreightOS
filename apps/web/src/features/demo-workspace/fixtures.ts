@@ -50,6 +50,15 @@ const corridors = [
   ['Edirne', 'TR', 'Budapest', 'HU', 'Insulated panels'],
 ] as const;
 
+const demoHubLocations = [
+  ['İstanbul', 'TR', 41.0082, 28.9784],
+  ['München', 'DE', 48.1351, 11.5820],
+  ['Bursa', 'TR', 40.1885, 29.0610],
+  ['Milano', 'IT', 45.4642, 9.1900],
+  ['Wien', 'AT', 48.2082, 16.3738],
+  ['Sofia', 'BG', 42.6977, 23.3219],
+] as const;
+
 export function demoBidTerms(terms: MarketTerms, price: string): MarketBidTerms {
   return { price, currency: terms.currency, taxBasis: terms.taxBasis, pickupAt: terms.pickup.start,
     deliveryAt: terms.delivery.start, validUntil: terms.deadline, vehicleType: terms.vehicleType,
@@ -70,6 +79,7 @@ export function initialDemo(anchor = new Date().toISOString()): DemoState {
   const vehicles: Vehicle[] = Array.from({ length: 22 }, (_, index) => {
     const trailer = index >= 16;
     const status = index === 9 ? 'MAINTENANCE' : index === 12 ? 'OUT_OF_SERVICE' : 'AVAILABLE';
+    const [hubCity, hubCountry, hubLat, hubLng] = demoHubLocations[index % demoHubLocations.length];
     return { id: demoId(100 + index), organizationId: carrier.id, make: 'Atlas Demo', model: trailer ? 'T-serisi' : 'M-serisi',
       plate: `DEMO ${110 + index}`, plateCountry: 'TR', modelYear: 2023 + index % 3,
       type: trailer ? 'TRAILER' : index < 10 ? 'TRACTOR' : index < 14 ? 'RIGID' : 'VAN',
@@ -77,6 +87,12 @@ export function initialDemo(anchor = new Date().toISOString()): DemoState {
       payloadKg: !trailer && index < 10 ? null : trailer ? 24000 : index < 14 ? 18000 : 2200,
       volumeM3: trailer ? 90 : null, pallets: trailer ? 33 : null, status, baseStatus: status,
       activeTrip: null, archivedAt: null, odometerKm: trailer ? null : 82000 + index * 11130,
+      lastKnownCity: trailer ? null : hubCity,
+      lastKnownCountry: trailer ? null : hubCountry,
+      lastKnownLat: trailer ? null : hubLat,
+      lastKnownLng: trailer ? null : hubLng,
+      locationRecordedAt: trailer ? null : date(-1, 8),
+      locationSource: trailer ? null : 'MANUAL',
       createdAt: date(-32), updatedAt: date(-1) };
   });
   const drivers: Driver[] = Array.from({ length: 19 }, (_, index) => {
@@ -103,6 +119,48 @@ export function initialDemo(anchor = new Date().toISOString()): DemoState {
         paymentDays: 30, deadline: date(pickup - 1, 12), conditions: null,
         originAddress: null, destinationAddress: null, contact: null, privateNote: null } };
   });
+  // Customize indices 31..33 for Sprint 08 matching & return-corridor scenarios while preserving total 34 published listings
+  listings[31] = {
+    id: demoId(331), owner: shipper, version: 1, status: 'PUBLISHED', publishedAt: date(-1, 6), savedBy: [],
+    terms: {
+      title: 'Return industrial pallets · München–İstanbul',
+      originCity: 'München', originCountry: 'DE', destinationCity: 'İstanbul', destinationCountry: 'TR',
+      pickup: { start: date(2, 12), end: date(2, 16) }, delivery: { start: date(5, 10), end: date(5, 16) },
+      category: 'Return components', description: 'Return corridor demo load (fictional)',
+      weightKg: 16500, volumeM3: 72, pallets: 26, vehicleType: 'TRACTOR', trailerKind: 'CURTAINSIDER',
+      mode: 'FTL', temperatureC: null, adr: false, equipment: 'Curtainsider',
+      price: '2550.00', currency: 'EUR', taxBasis: 'NET', paymentDays: 30,
+      deadline: date(2, 6), conditions: null, originAddress: null, destinationAddress: null, contact: null, privateNote: null,
+    },
+  };
+  listings[32] = {
+    id: demoId(332), owner: shipper, version: 1, status: 'PUBLISHED', publishedAt: date(-1, 4), savedBy: [],
+    terms: {
+      title: 'Urgent express fasteners · İstanbul–Wien',
+      originCity: 'İstanbul', originCountry: 'TR', destinationCity: 'Wien', destinationCountry: 'AT',
+      pickup: { start: new Date(Date.parse(anchor) + 18 * 3_600_000).toISOString(), end: new Date(Date.parse(anchor) + 22 * 3_600_000).toISOString() },
+      delivery: { start: date(3, 8), end: date(3, 14) },
+      category: 'Priority machinery', description: 'Urgent deadline demo load (fictional)',
+      weightKg: 18500, volumeM3: 68, pallets: 24, vehicleType: 'TRACTOR', trailerKind: 'CURTAINSIDER',
+      mode: 'FTL', temperatureC: null, adr: false, equipment: null,
+      price: '2780.00', currency: 'EUR', taxBasis: 'NET', paymentDays: 21,
+      deadline: new Date(Date.parse(anchor) + 10 * 3_600_000).toISOString(),
+      conditions: null, originAddress: null, destinationAddress: null, contact: null, privateNote: null,
+    },
+  };
+  listings[33] = {
+    id: demoId(333), owner: shipper, version: 1, status: 'PUBLISHED', publishedAt: date(-1, 2), savedBy: [],
+    terms: {
+      title: 'Temperature + ADR chemicals · Milano–İstanbul',
+      originCity: 'Milano', originCountry: 'IT', destinationCity: 'İstanbul', destinationCountry: 'TR',
+      pickup: { start: date(4, 7), end: date(4, 11) }, delivery: { start: date(7, 9), end: date(7, 15) },
+      category: 'Chemical cold-chain', description: 'Requires ADR verification & reefer (fictional)',
+      weightKg: 14000, volumeM3: 55, pallets: 20, vehicleType: 'TRACTOR', trailerKind: 'REEFER',
+      mode: 'FTL', temperatureC: 4, adr: true, equipment: 'Reefer',
+      price: '3350.00', currency: 'EUR', taxBasis: 'NET', paymentDays: 30,
+      deadline: date(3, 18), conditions: null, originAddress: null, destinationAddress: null, contact: null, privateNote: null,
+    },
+  };
   const freight = [0, 1, 2, 3, 4, 5, 6].map(index => {
     const row = demoFreight(listings[index === 1 ? 35 : index], carrier.id, date(-6), demoId(400 + index));
     return { ...row, pickupDate: date(index - 2).slice(0, 10), distanceKm: index === 0 ? 1800 : null };

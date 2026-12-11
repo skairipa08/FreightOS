@@ -1,0 +1,214 @@
+import type { z } from 'zod';
+import type {
+  CostInput,
+  Curve,
+  Exchange,
+  MarketTerms,
+  MatchingAlternative,
+  MatchingCandidate,
+  MatchingReason,
+  MatchingSortObjective,
+  ReturnLoadCandidate,
+  Source,
+  TripStatus,
+  driverBaseStatusSchema,
+  evidenceClass,
+  financeCurrency,
+  marketListing,
+  marketStatus,
+  matchingEconomicSchema,
+  trailerKind,
+  vehicleBaseStatusSchema,
+  vehicleTypeSchema,
+} from '@freightos/contracts';
+
+export type FinanceCurrency = z.infer<typeof financeCurrency>;
+export type EvidenceClass = z.infer<typeof evidenceClass>;
+export type MarketListingDto = z.infer<typeof marketListing>;
+export type MarketStatus = z.infer<typeof marketStatus>;
+export type TrailerKind = z.infer<typeof trailerKind>;
+export type VehicleType = z.infer<typeof vehicleTypeSchema>;
+export type VehicleBaseStatus = z.infer<typeof vehicleBaseStatusSchema>;
+export type DriverBaseStatus = z.infer<typeof driverBaseStatusSchema>;
+export type MatchingEconomic = z.infer<typeof matchingEconomicSchema>;
+
+export interface MatchingRecordedLocation {
+  city: string;
+  country: string;
+  lat?: number | null;
+  lng?: number | null;
+  recordedAt?: string | null;
+  source: 'MANUAL' | 'LAST_TRIP_DESTINATION';
+}
+
+export interface MatchingListingInput {
+  id: string;
+  organizationId: string;
+  recipientId: string | null;
+  owner: { id: string; name: string; verified: boolean };
+  recipient?: { id: string; name: string; verified: boolean };
+  status: MarketStatus;
+  version: number;
+  publishedAt: string | null;
+  saved: boolean;
+  myBidStatus?: MarketListingDto['myBidStatus'];
+  terms: MarketTerms;
+  originLat?: number | null;
+  originLng?: number | null;
+  destinationLat?: number | null;
+  destinationLng?: number | null;
+}
+
+export interface MatchingVehicleInput {
+  id: string;
+  organizationId: string;
+  plate: string;
+  type: VehicleType;
+  status: VehicleBaseStatus;
+  archivedAt: string | null;
+  payloadKg: number | null;
+  volumeM3: number | null;
+  pallets: number | null;
+  equipment: string | null;
+  trailerKind?: TrailerKind | null;
+  adrCertified?: boolean | null;
+  lastKnownCity?: string | null;
+  lastKnownCountry?: string | null;
+  lastKnownLat?: number | null;
+  lastKnownLng?: number | null;
+  locationRecordedAt?: string | null;
+  locationSource?: 'MANUAL' | 'LAST_TRIP_DESTINATION' | null;
+}
+
+export interface MatchingDriverInput {
+  id: string;
+  organizationId: string;
+  firstName: string;
+  lastName: string;
+  status: DriverBaseStatus;
+  archivedAt: string | null;
+  licenseClass: string;
+  licenseExpires: string | null;
+  adrCertified?: boolean | null;
+}
+
+export interface MatchingTripWindow {
+  id: string;
+  vehicleId: string;
+  trailerId: string | null;
+  driverId: string;
+  status: TripStatus;
+  plannedPickup: string;
+  plannedDelivery: string;
+  deliveredAt?: string | null;
+  destinationCity?: string | null;
+  destinationCountry?: string | null;
+}
+
+export interface MatchingFinanceContext {
+  currency: FinanceCurrency;
+  date: string;
+  curve?: Curve;
+  emptyCurve?: Curve;
+  fuelPrice?: string;
+  fuelPriceCurrency?: FinanceCurrency;
+  fuelSource?: Source;
+  commission?: string;
+  commissionSource?: Source;
+  targetMargin?: string;
+  lines?: readonly CostInput[];
+  exchange?: readonly Exchange[];
+  tollIncludesCrossings?: boolean;
+  variableOnly?: boolean;
+  existingEstimate?: {
+    id: string;
+    listingVersion: number;
+    vehicleId: string | null;
+    trailerId: string | null;
+    profit: string | null;
+    totalCost: string | null;
+    margin: string | null;
+    profitPerDay: string | null;
+    evidence: EvidenceClass;
+    fresh: boolean;
+  } | null;
+}
+
+export interface MatchingEvaluationOptions {
+  nowIso: string;
+  organizationId: string;
+  organizationTimeZone?: string;
+  manualLocation?: MatchingRecordedLocation | null;
+  manualEmptyKm?: string;
+  manualLoadedKm?: string;
+  driveHours?: string;
+  waitHours?: string;
+  vehicleDays?: string;
+  finance?: MatchingFinanceContext;
+  availableAfterIso?: string | null;
+  lastTripDestination?: {
+    city: string;
+    country: string;
+    recordedAt: string;
+  } | null;
+}
+
+export interface ReturnLoadEvaluationOptions extends MatchingEvaluationOptions {
+  baselineTrip?: {
+    id: string;
+    originCity: string;
+    originCountry: string;
+    destinationCity: string;
+    destinationCountry: string;
+    plannedPickup: string;
+    plannedDelivery: string;
+    revenue: string;
+    currency: FinanceCurrency;
+    loadedKm: string;
+    emptyKm: string;
+    driveHours: string;
+    waitHours: string;
+    vehicleDays: string;
+  } | null;
+  returnTargetCity?: string;
+  returnTargetCountry?: string;
+  returnTargetLat?: number | null;
+  returnTargetLng?: number | null;
+  maxDetourKm?: number;
+  baselineEmptyKm?: string;
+  baselineLoadedKm?: string;
+}
+
+export interface EligibilityEvaluationResult {
+  status: 'ELIGIBLE' | 'CONDITIONAL' | 'INELIGIBLE';
+  reasons: MatchingReason[];
+  effectivePayloadKg: number | null;
+  effectiveVolumeM3: number | null;
+  effectivePallets: number | null;
+  missingFields: string[];
+  capacityUtilization: number | null;
+}
+
+export interface LocationEvaluationResult {
+  vehicleCity: string | null;
+  vehicleCountry: string | null;
+  recordedAt: string | null;
+  source: 'MANUAL' | 'LAST_TRIP_DESTINATION' | 'UNAVAILABLE';
+  distanceKind: 'USER_PROVIDED' | 'STRAIGHT_LINE_APPROXIMATE' | 'UNAVAILABLE';
+  emptyKm: number | null;
+  loadedKm: number | null;
+  corridorMatch: 'SAME_CITY' | 'SAME_COUNTRY' | 'PROXIMITY' | 'UNKNOWN';
+  timingVerified: false;
+  score0To1: number;
+}
+
+export interface RankedSearchOutput {
+  items: MatchingCandidate[];
+  counts: {
+    eligible: number;
+    conditional: number;
+    ineligible: number;
+  };
+}
+
+export type { MatchingAlternative, MatchingCandidate, MatchingReason, MatchingSortObjective, ReturnLoadCandidate };

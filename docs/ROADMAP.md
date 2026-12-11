@@ -16,12 +16,16 @@
 | 06.5 | Avrupa ağır vasıta katalog temeli, EEA HDV, VECTO, doğrulanmış tüketim, enerji ve kaynak güveni. |
 | 07 | Açık yük pazaryerinde teklif öncesi maliyet ve kâr tahmini. |
 | 07.5 | Tarayıcı demosu ve özel çalışma alanının deneyim uyumu, CPIE örnekleri, mobil ticaret, operasyon ve bildirimler. |
-| 08 | Araç, yük, boş kilometre ve kârlılık odaklı eşleştirme. Araç ve treyler planlama ayrımı, gelişmiş filtreler ve Gantt. |
-| 09 | Kamyona özel yönlendirme, otomatik mesafe, araç kısıtları, toll ve geçiş olayları. Otomatik mesafe ve toll bağlayıcı ürün hedefidir. |
-| 09.5 | Geçmiş ve canlı trafik, ETA bazlı hava, rüzgâr, eğim ve sınır beklemesi. |
-| 09.6 | Birleşik CPIE, alternatif rota, dönüş yükü kârlılığı, yakıt alımı optimizasyonu ve AI karar açıklamaları. |
-| 11 | Firmalarla pilot. Fatura, yakıt, telemetri ve operasyon kayıtlarıyla tahmin hatasının ölçümü. |
-| 12 | Yeterli saha verisinden sonra öğrenme, araç kalibrasyonu ve risk ayarlı optimizasyon. |
+| 08 | Akıllı eşleştirme ve dönüş yükleri. Araç, yük, boş kilometre ve kârlılık odaklı deterministik öneri motoru, araç/treyler/sürücü kaynak planlama (Gantt) ayrımı. |
+| 09 | Gerçek kamyon rotası, otomatik mesafe, harita, GPS ve toll. Kamyona özel yönlendirme, araç kısıtları, ülke geçiş ücretleri. |
+| 09.5 | Trafik, hava, rüzgâr ve sınır bekleme tahmini. Geçmiş ve canlı trafik, ETA bazlı hava, rüzgâr, eğim. |
+| 09.6 | Birleşik CPIE, rota alternatifleri ve AI karar motoru. Yakıt alımı optimizasyonu ve gelişmiş karar açıklamaları. |
+| 10 | Dijital belgeler ve güven. Dijital CMR, ePOD, belge arşivi, OCR, doğrulama ve uyuşmazlık yönetimi. |
+| 10.5A — Signature Design | Tasarım araştırması, kaynak görseller, üç alternatif tasarım yönü ve kurucu onayı. |
+| 10.5B — Signature Design | FreightOS'a özgü tasarım sistemi, mevcut skill ve kaynak repoların değerlendirilmesi, kapsamlı frontend dönüşümü. |
+| 10.5C — Signature Design | Detay işçiliği, insan eliyle tasarlanmış ürün hissi, performans, erişilebilirlik ve kurucu kullanım testleri. |
+| 11 | Web MVP ve pilot müşteriler. Fatura, yakıt, telemetri ve operasyon kayıtlarıyla tahmin hatasının ölçümü. |
+| 12–14 | İleri optimizasyon, mobil ve masaüstü. Saha verisinden öğrenme, araç kalibrasyonu, risk ayarlı optimizasyon ve diğer istemciler. |
 
 06.5 başlangıç kataloğu ve P02 kalem doğrulaması tamamlandı. EEA ham veri eşlemesi ve daha geniş marka/dorse kapsamı veri çalışmasında açık. 07’de fiyat eşiğini pazaryerine taşırken kapsam ve kanıt düzeyi teklifte korunacak. CPIE 0.2’nin pilot hedefleri yakıt ve toplam maliyet ortalama mutlak yüzde hatası için <%10, yeterli araç verisinde özel yakıt tahmini için <%5 ve kaynağın/eksikliğin izlenebilirliği için %100. Pilot ölçümü planlı.
 

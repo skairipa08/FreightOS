@@ -59,7 +59,13 @@ async function cleanInstall() {
     const financeIndex = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'FinanceEntry_active_freight_key'`;
     assert.equal(financeIndex.length, 1);
-    console.log('Sprint 06.5 zinciri boş PostgreSQL şemasına kuruldu. Sefer, finans ve katalog yapıları doğrulandı.');
+    assert.deepEqual(await Promise.all([
+      db.matchingPolicyVersion.count(), db.matchingRequest.count(), db.matchingSnapshot.count(),
+    ]), [0, 0, 0]);
+    const matchingIndex = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'MarketplaceListing_status_recipientId_deadline_weightKg_idx'`;
+    assert.equal(matchingIndex.length, 1);
+    console.log('Sprint 08 zinciri boş PostgreSQL şemasına kuruldu. Sefer, finans, katalog, pazaryeri ve eşleştirme yapıları doğrulandı.');
   } finally { await db.$disconnect(); }
 }
 
@@ -123,7 +129,8 @@ async function verify() {
     console.log('Sprint 05 → 06 yükseltmesi operasyon kaydını ve navlunu korudu.');
     await db.$disconnect();
     applyMigration('202612100001_vehicle_catalog');
-    const migrated = await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } });
+    const vehicleColumns065 = { id: true, plate: true, catalogVariantId: true, registeredTechnical: true };
+    const migrated = await db.vehicle.findUniqueOrThrow({ where: { id: motor.id }, select: vehicleColumns065 });
     assert.equal(migrated.plate, motor.plate);
     assert.equal(migrated.catalogVariantId, null);
     assert.equal(migrated.registeredTechnical, null);
@@ -131,12 +138,21 @@ async function verify() {
     console.log('Sprint 06 → 06.5 yükseltmesi eski araç ve seferi korudu.');
     await db.$disconnect();
     applyMigration('202612100002_marketplace');
-    assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), migrated);
+    assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id }, select: vehicleColumns065 }), migrated);
     assert.equal((await db.organization.findUniqueOrThrow({ where: { id: organization } })).marketplacePilot, false);
     assert.equal(await db.marketplaceListing.count(), 0);
     assert.equal((await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'TransportBooking_open_listing_key'`).length, 1);
     console.log('Sprint 06.5 → 07 yükseltmesi filo kaydını korudu ve pilot erişimi kapalı başlattı.');
+    await db.$disconnect();
+    applyMigration('202612110001_smart_matching');
+    const vehicleAfter08 = await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } });
+    assert.equal(vehicleAfter08.plate, motor.plate);
+    assert.equal(vehicleAfter08.lastKnownCity, null);
+    assert.equal(vehicleAfter08.lastKnownCountry, null);
+    assert.equal(await db.matchingRequest.count(), 0);
+    assert.equal(await db.matchingSnapshot.count(), 0);
+    console.log('Sprint 07 → 08 yükseltmesi araç, sefer ve pazaryeri kayıtlarını korudu.');
   } finally { await db.$disconnect(); }
 }
 

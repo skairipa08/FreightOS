@@ -30,6 +30,9 @@ importers:
       '@freightos/cpie':
         specifier: workspace:*
         version: link:../../packages/cpie
+      '@freightos/matching':
+        specifier: workspace:*
+        version: link:../../packages/matching
       '@nestjs/common':
         specifier: 11.2.12
         version: 11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -112,6 +115,9 @@ importers:
       '@freightos/design-tokens':
         specifier: workspace:^
         version: link:../../packages/design-tokens
+      '@freightos/matching':
+        specifier: workspace:*
+        version: link:../../packages/matching
       '@radix-ui/react-dialog':
         specifier: ^1.3.4
         version: 1.3.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -210,6 +216,25 @@ importers:
         version: 5.9.3
 
   packages/design-tokens: {}
+
+  packages/matching:
+    dependencies:
+      '@freightos/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@freightos/cpie':
+        specifier: workspace:*
+        version: link:../cpie
+      decimal.js:
+        specifier: 10.6.0
+        version: 10.6.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
 
 packages:
 

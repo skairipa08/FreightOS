@@ -25,7 +25,7 @@
 | Şirket kurulumu, ekip daveti ve roller | Backend bağlı, test edildi | Çoklu şirket, ayarlar ve doğrulanmış davet. Ticari doğrulama, departman, şube ve Owner devri planlanıyor |
 | Profil, parola değiştirme ve aktif oturumlar | Backend bağlı, test edildi | Hesap güvenliği ekranı ve diğer oturumları iptal etme |
 | Şirketler arası pazaryeri, teklifler ve iletişim | Pilot kapsam | Özel API’de faaliyet tipi, rol ve taraf kapsamı uygulanır |
-| Akıllı eşleştirme ve ödeme | Planlanıyor | Ayrı ürün ve entegrasyon işleri |
+| Akıllı eşleştirme ve dönüş yükleri | Pilot / Sprint 08 | Deterministik üç durumlu uygunluk (`ELIGIBLE`/`CONDITIONAL`/`INELIGIBLE`), `@freightos/cpie` ekonomik sıralama, dönüş yükü ek katkı analizi ve kaynak zaman çizelgesi (Gantt). Gerçek kamyon rotası (Sprint 09), çoklu yük birleştirme optimizasyonu (sözleşme taslağı) ve ödeme planlı. |
 
 Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kısmen doğrulandı. İlan yayını, ekipman ayrıntıları, gelişmiş filtreler ve şirketler arası erişim envanter kapsamının kalan parçalarıdır. Envanter **10** için tarayıcı demosu ve özel kayıt arşivleme mevcut. Tekliften teslimata taşıma durum zinciri planlanıyor. Tamamlanan envanter özelliği ve üretim statüsü ataması yok.
 
@@ -68,3 +68,14 @@ Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kı
 | Ticari erişim | Pilot varsayılan kapalıdır. Canlı ticari açılış ve tam şirket doğrulaması planlandı. |
 
 Aşama ve kabul kanıtları için [Sprint 07 raporuna](SPRINT_07_REPORT.md) bakın.
+
+## Sprint 08 akıllı eşleştirme ve dönüş yükleri
+
+| Envanter / Alan | Sprint 08 kapsamı |
+|---|---|
+| 13–21 · Akıllı yük-araç eşleştirme | Araç tipi, çekici-dorse kombinasyonu, ağırlık/hacim/palet, ekipman, sıcaklık, ADR, müsaitlik, yarı açık `[yükleme, teslimat)` çakışması, acil yük ve alternatif filo önerileri deterministik kurallarla doğrulandı. |
+| 22 · Aynı rota çoklu yük birleştirme | Yalnızca mimari veri sözleşmesi (`consolidationContractSchema`, `PLANNED_ARCHITECTURAL_ONLY`) tanımlandı; çok duraklı routing/optimizasyon Sprint 09+ sonrasına bırakıldı. |
+| 24–25 · Dönüş yükü ve boş km | Sefer varış noktası ve beklenen müsaitlik sonrası dönüş koridoru araması ve `@freightos/cpie` ile çifte gider sayımsız `IncrementalProfit` hesabı uygulandı. Düz çizgi mesafesi `STRAIGHT_LINE_APPROXIMATE` olarak etiketlenir ve kesin yol/CPIE sürüş mesafesi sayılmaz. |
+| Planlama Gantt | Günlük/haftalık görünümde Motorlu Araç, Dorse ve Sürücü bazlı kaynak zaman çizelgesi eklendi; sefer atama motoru değiştirilmedi. |
+
+Ayrıntılar için [Sprint 08 raporuna](SPRINT_08_REPORT.md) bakın.

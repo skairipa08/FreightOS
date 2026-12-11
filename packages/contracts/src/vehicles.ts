@@ -5,6 +5,7 @@ import { registeredTechnical } from './catalog';
 export const vehicleTypeSchema = z.enum(['TRACTOR', 'RIGID', 'VAN', 'TRAILER']);
 export const vehicleBaseStatusSchema = z.enum(['AVAILABLE', 'MAINTENANCE', 'OUT_OF_SERVICE']);
 export const vehicleStatusSchema = z.enum([...vehicleBaseStatusSchema.options, 'ON_TRIP']);
+export const locationSourceSchema = z.enum(['MANUAL', 'LAST_TRIP_DESTINATION']);
 const text = z.string().trim().min(1).max(80);
 const km = z.number().int().min(0).max(20_000_000);
 const vehicleFields = z.strictObject({
@@ -21,6 +22,12 @@ const vehicleFields = z.strictObject({
   status: vehicleBaseStatusSchema,
   catalogVariantId: idSchema.nullable().optional(),
   registeredTechnical: registeredTechnical.nullable().optional(),
+  lastKnownCity: z.string().trim().min(1).max(120).nullable().optional(),
+  lastKnownCountry: country.nullable().optional(),
+  lastKnownLat: z.number().min(-90).max(90).nullable().optional(),
+  lastKnownLng: z.number().min(-180).max(180).nullable().optional(),
+  locationRecordedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  locationSource: locationSourceSchema.nullable().optional(),
 });
 export const vehicleInputSchema = vehicleFields.extend({ odometerKm: km.nullable() });
 export const vehiclePatchSchema = vehicleFields.partial().extend({ archived: z.literal(true).optional() })

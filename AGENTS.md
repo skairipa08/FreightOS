@@ -16,6 +16,6 @@
 - Her sprint öncesi Git durumunu, yerel değişiklikleri ve kararlı sürümü incele.
 - Kararlı `main` dalını koru. Ayrı geliştirme dalında çalış ve değişiklikleri test et.
 - Gönderilecek geçmişi ve dosyaları gizli bilgi ile veri açısından denetle. Anlamlı commit'ler oluştur.
-- Yalnızca yetkilendirilmiş private GitHub deposuna push et. `main` hedefli Pull Request aç ve gerçek CI sonucunu kontrol et.
+- Yalnızca yetkilendirilmiş GitHub deposuna (`skairipa08/FreightOS`, public) push et. Uygun hedef dala Pull Request aç ve gerçek CI sonucunu kontrol et.
 - İnceleme yapılmadan `main` dalına otomatik birleştirme.
 - Gizli dosyaları ve gerçek verileri GitHub'a gönderme.

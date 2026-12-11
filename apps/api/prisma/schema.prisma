@@ -55,6 +55,7 @@ enum AuditAction {
   FINANCE_ENTRY_REVERSED
   FINANCE_RECONCILED
   MARKETPLACE_CHANGED
+  MATCHING_EVALUATED
 }
 
 enum Locale {
@@ -130,6 +131,8 @@ model Organization {
   financeReconciliations FinanceReconciliation[]
   auditLogs    AuditLog[]
   invitations  OrganizationInvitation[]
+  matchingRequests  MatchingRequest[]
+  matchingSnapshots MatchingSnapshot[]
 }
 
 model UserActionToken {
@@ -285,11 +288,13 @@ model MarketplaceListing {
   bookings        TransportBooking[]
   saves           SavedMarketListing[]
   quotes          MarketEstimate[]
+  matchingSnapshots MatchingSnapshot[]
 
   @@unique([organizationId, freightId])
   @@index([organizationId, status, createdAt])
   @@index([recipientId, status, deadline])
   @@index([status, recipientId, publishedAt, id])
+  @@index([status, recipientId, deadline, weightKg])
   @@index([status, originCountry, destinationCountry, pickupStart])
   @@index([status, currency, price])
 }
@@ -503,6 +508,12 @@ model Vehicle {
   catalogVariantId String?      @db.Uuid
   catalogVariant CatalogRecord? @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
   registeredTechnical Json?
+  lastKnownCity      String?    @db.VarChar(120)
+  lastKnownCountry   String?    @db.Char(2)
+  lastKnownLat       Float?
+  lastKnownLng       Float?
+  locationRecordedAt DateTime?  @db.Timestamptz(3)
+  locationSource     String?    @db.VarChar(32)
   status         VehicleStatus  @default(AVAILABLE)
   archivedAt     DateTime?      @db.Timestamptz(3)
   createdAt      DateTime       @default(now()) @db.Timestamptz(3)
@@ -817,4 +828,53 @@ model FinanceReconciliation {
 
   @@index([organizationId, tripId, createdAt])
   @@unique([organizationId, tripId, fingerprint])
+}
+
+model MatchingPolicyVersion {
+  id           String   @id @default(uuid()) @db.Uuid
+  version      String   @unique @db.VarChar(32)
+  weights      Json
+  experimental Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model MatchingRequest {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @db.Uuid
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actorId        String             @db.Uuid
+  kind           String             @db.VarChar(24)
+  policyVersion  String             @db.VarChar(32)
+  criteria       Json
+  candidateCount Int
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  snapshots      MatchingSnapshot[]
+
+  @@index([organizationId, createdAt])
+}
+
+model MatchingSnapshot {
+  id                String             @id @default(uuid()) @db.Uuid
+  requestId         String?            @db.Uuid
+  request           MatchingRequest?   @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  organizationId    String             @db.Uuid
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  listingId         String             @db.Uuid
+  listing           MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  listingVersion    Int
+  vehicleId         String             @db.Uuid
+  trailerId         String?            @db.Uuid
+  driverId          String?            @db.Uuid
+  policyVersion     String             @db.VarChar(32)
+  eligibilityStatus String             @db.VarChar(16)
+  operationalScore  Decimal?           @db.Decimal(5, 2)
+  estimateId        String?            @db.Uuid
+  evidence          String             @db.Char(1)
+  sourceCoverage    String             @db.VarChar(16)
+  reasons           Json
+  result            Json
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, listingId, createdAt])
+  @@index([organizationId, createdAt])
 }

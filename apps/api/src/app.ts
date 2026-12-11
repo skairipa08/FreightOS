@@ -22,6 +22,7 @@ import { OrganizationManagementModule } from './organization-management';
 import { FinanceModule } from './finance';
 import { CatalogModule } from './catalog';
 import { MarketplaceModule } from './marketplace';
+import { MatchingModule } from './matching';
 import { TripsModule } from './trips';
 import { DriversModule } from './drivers';
 import { VehiclesModule } from './vehicles';
@@ -54,7 +55,7 @@ class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
   OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
-  MarketplaceModule] })
+  MarketplaceModule, MatchingModule] })
 class AppModule {}
 
 export async function createApp() {
