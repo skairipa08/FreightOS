@@ -601,3 +601,36 @@ ul.finance-notice { padding-inline-start: 32px; }
   .route-scenarios-grid { grid-template-columns: minmax(0, 1fr); }
   .route-waypoint-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+.docs-workspace { display: grid; gap: 14px; min-width: 0; }
+.docs-workspace .private-panel { margin-block: 0; }
+.docs-tabs { gap: 8px; }
+.docs-badge-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.docs-compliance-box {
+  padding: 12px; border: 1px solid var(--private-border); border-radius: 6px;
+  background: var(--private-input); display: grid; gap: 8px; min-width: 0;
+}
+.docs-cmr-grid { display: grid; grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1.4fr); gap: 14px; align-items: start; }
+.docs-extraction-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+.docs-alloc-row {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto auto; gap: 8px; align-items: end;
+  padding-block: 8px; border-top: 1px solid var(--private-border);
+}
+.docs-signature-pad { display: grid; gap: 8px; max-width: 360px; }
+.docs-signature-pad canvas {
+  width: 100%; max-width: 360px; height: 120px; border: 1px solid var(--private-control);
+  border-radius: 4px; background: var(--private-input); touch-action: none; cursor: crosshair;
+}
+.docs-timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.docs-timeline li { border-inline-start: 3px solid var(--private-accent); padding: 6px 12px; background: var(--private-input); border-radius: 4px; }
+.docs-timeline time { display: block; color: var(--private-muted); font-size: .82rem; }
+.docs-epod-mobile .private-panel, .docs-epod-mobile input, .docs-epod-mobile select, .docs-epod-mobile textarea { max-width: 100%; min-width: 0; }
+.docs-track-shell { min-height: 100svh; display: grid; grid-template-rows: auto 1fr; padding-inline: clamp(12px, 3vw, 36px); }
+@media (max-width: 900px) {
+  .docs-cmr-grid { grid-template-columns: minmax(0, 1fr); }
+  .docs-alloc-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .docs-alloc-row { grid-template-columns: minmax(0, 1fr); }
+  .docs-tabs .button { flex: 1 1 auto; }
+}

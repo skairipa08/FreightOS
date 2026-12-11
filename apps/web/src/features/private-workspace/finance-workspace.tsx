@@ -13,14 +13,17 @@ import { FinanceProfilesPanel } from './finance-profiles';
 import { OptionalRecord } from './finance-ui';
 import { useOperationsApi } from './operations-api';
 import { OperationResult, type OperationContext } from './operations-ui';
+import { ReconciliationDisputesPanel } from './reconciliation-disputes';
+import { useDocumentsCopy } from './documents-copy';
 
-const sections = ['summary', 'profitability', 'revenue', 'expenses', 'profiles', 'scenarios'] as const;
+const sections = ['summary', 'profitability', 'revenue', 'expenses', 'reconciliation', 'profiles', 'scenarios'] as const;
 type Section = (typeof sections)[number];
 
-export default function FinanceWorkspace({ organization, userId, initialInputs }: OperationContext & { initialInputs?: QuotePrefill }) {
+export default function FinanceWorkspace({ organization, userId, expire, demo, initialInputs }: OperationContext & { initialInputs?: QuotePrefill }) {
   const request = useWorkspaceRequest();
   const { operationApi } = useOperationsApi();
   const { label, t } = useFinanceCopy();
+  const docsCopy = useDocumentsCopy();
   const params = useSearchParams();
   const linkedTrip = idSchema.safeParse(params.get('financeTrip')).data;
   const linkedFreight = idSchema.safeParse(params.get('financeFreight')).data;
@@ -31,7 +34,7 @@ export default function FinanceWorkspace({ organization, userId, initialInputs }
   const [chosen, setChosen] = useState(linkedTrip ? 'trip/' + linkedTrip : linkedFreight ? 'freight/' + linkedFreight : '');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
-  const showSelector = section !== 'summary' && section !== 'profiles';
+  const showSelector = section !== 'summary' && section !== 'profiles' && section !== 'reconciliation';
   const ledger = section === 'expenses' || section === 'revenue';
   const calculator = section === 'profitability' || section === 'scenarios';
   const needsProfiles = calculator || section === 'profiles';
@@ -69,9 +72,12 @@ export default function FinanceWorkspace({ organization, userId, initialInputs }
     <PageHeader title={label('finance')} description={organization.name} />
     <nav className="finance-tabs" aria-label={label('finance')}>
       {sectionList.map(item => <Button key={item} className={section === item ? '' : 'secondary'} aria-pressed={section === item}
-        onClick={() => setSection(item)}>{label(item)}</Button>)}
+        onClick={() => setSection(item)}>{item === 'reconciliation' ? docsCopy.d('tabReconciliation') : label(item)}</Button>)}
     </nav>
     {section === 'summary' && <FinanceOverviewPanel organizationId={organizationId} queryKey={key} />}
+    {section === 'reconciliation' && managing && (
+      <ReconciliationDisputesPanel organization={organization} userId={userId} expire={expire} demo={demo} mode="invoices" initialTripId={tripMode ? recordId : undefined} />
+    )}
     {showSelector && <div className="private-panel finance-record-select">
       <form className="private-actions" onSubmit={event => { event.preventDefault(); setAppliedSearch(search.trim()); }}>
         <FormField label={t.search}><input type="search" maxLength={80} value={search} onChange={event => setSearch(event.target.value)} /></FormField>

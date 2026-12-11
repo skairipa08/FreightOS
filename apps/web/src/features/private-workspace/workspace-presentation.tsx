@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Building2, CalendarDays, Compass, LayoutDashboard, Wallet, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X, Store, ClipboardList, Handshake, MessagesSquare, Bell, Send, PanelLeft, Search } from 'lucide-react';
+import { Building2, CalendarDays, Compass, FileText, LayoutDashboard, Wallet, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X, Store, ClipboardList, Handshake, MessagesSquare, Bell, Send, PanelLeft, Search } from 'lucide-react';
 import type { Identity, Organization } from '@freightos/contracts';
 import { AppShell, Breadcrumbs, HeaderBar, PageHeader, Sidebar } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,7 @@ import { useOperationsCopy } from './operations-copy';
 
 import { useMarketCopy, type MarketView } from './marketplace-copy';
 
-export type WorkspaceView = MarketView | 'overview' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'planning' | 'routes' | 'finance' | 'cpie' | 'company' | 'team' | 'security';
+export type WorkspaceView = MarketView | 'overview' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'planning' | 'routes' | 'documents' | 'finance' | 'cpie' | 'company' | 'team' | 'security';
 
 export function CompanySwitcher({ companies, active, select }: {
   companies: Organization[]; active: Organization; select: (id: string) => void;
@@ -86,6 +86,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
     { id: 'trips', label: label('trips'), icon: Route, available: operations },
     { id: 'planning', label: label('planning'), icon: CalendarDays, available: operations },
     { id: 'routes', label: market.tr('Rota ve Toll', 'Routes & Tolls', 'Routen & Maut'), icon: Compass, available: operations },
+    { id: 'documents', label: market.tr('Belgeler & CMR', 'Documents & CMR', 'Dokumente & CMR'), icon: FileText, available: Boolean(active) },
     { id: 'finance', label: finance.label('finance'), icon: Wallet, available: operations && active?.role !== 'VIEWER' },
     { id: 'cpie', label: 'CPIE', icon: Wallet, available: operations && Boolean(demo) },
     ...markets.map(id => ({ id, label: market.titles[id], icon: marketIcons[id], available: true })),
@@ -96,7 +97,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
   const groups: { label: string; ids: WorkspaceView[] }[] = [
     { label: market.tr('Genel', 'General', 'Allgemein'), ids: ['overview'] },
     { label: market.tr('Ticaret', 'Trade', 'Handel'), ids: ['market', 'marketListings', 'marketBids', 'marketJobs'] },
-    { label: market.tr('Operasyon', 'Operations', 'Disposition'), ids: ['freight', 'fleet', 'drivers', 'trips', 'planning', 'routes'] },
+    { label: market.tr('Operasyon', 'Operations', 'Disposition'), ids: ['freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'documents'] },
     { label: finance.label('finance'), ids: ['finance', 'cpie'] },
     { label: market.tr('İletişim', 'Communication', 'Kommunikation'), ids: ['marketMessages', 'marketNotices'] },
     { label: market.tr('Yönetim', 'Administration', 'Verwaltung'), ids: ['company', 'team', 'security'] },
@@ -168,7 +169,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
     </HeaderBar>}>
     <main className="app-content">
       {demo && <aside className="workspace-demo-banner" aria-label={demo.label}><div><strong>{demo.label}</strong><p>{demo.description}</p></div>{demo.actions}</aside>}
-      {view !== 'fleet' && view !== 'drivers' && view !== 'trips' && view !== 'planning' && view !== 'routes' && view !== 'finance' && <PageHeader title={title} description={description} />}
+      {view !== 'fleet' && view !== 'drivers' && view !== 'trips' && view !== 'planning' && view !== 'routes' && view !== 'documents' && view !== 'finance' && <PageHeader title={title} description={description} />}
       {error && <p role="alert">{error}</p>}
       {children}
     </main>

@@ -27,6 +27,7 @@ import { isMarketView, marketViews } from './marketplace-copy';
 const MarketplaceWorkspace = dynamic(() => import('./marketplace-workspace'), { loading: LoadingSkeleton });
 const MarketplaceMetrics = dynamic(() => import('./marketplace-workspace').then(module => module.MarketplaceMetrics), { loading: LoadingSkeleton });
 const FinanceWorkspace = dynamic(() => import('./finance-workspace'), { loading: LoadingSkeleton });
+const DocumentsHub = dynamic(() => import('./documents-workspace').then(module => module.DocumentsHub), { loading: LoadingSkeleton });
 
 const unauthorized = (error: Error | null) => error instanceof ApiError && error.status === 401;
 
@@ -118,7 +119,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const params = useSearchParams();
   const selected = params.get('organization');
   const requested = params.get('view');
-  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'finance', 'company', 'team', 'security', ...marketViews];
+  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'documents', 'finance', 'company', 'team', 'security', ...marketViews];
   const view = views.find(item => item === requested) ?? 'overview';
   const [page, setPage] = useState(1);
   const [booking, setBooking] = useState<{ organizationId: string; freightId: string; pickupAt: string; deliveryAt: string; title: string }>();
@@ -130,6 +131,11 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
     next.delete('financeTrip');
     next.delete('marketFreight');
     next.delete('noticeRef');
+    next.delete('docTab');
+    next.delete('docTripId');
+    next.delete('docCategory');
+    next.delete('docEntityKind');
+    next.delete('docEntityId');
     setBooking(undefined);
     if (field === 'view' && value === 'overview') next.delete(field);
     else next.set(field, value);
@@ -194,6 +200,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
               setFinancePrefill(prefill);
               navigate('view', 'finance');
             }} />}
+          {currentView === 'documents' && <DocumentsHub organization={active} userId={user.id} expire={expire} />}
           {marketView && pilot && <MarketplaceWorkspace key={marketView} view={marketView}
             context={{ organization: active, userId: user.id, expire }} canQuote={pilot.carrier && active.role !== 'VIEWER'}
             freightId={marketFreight} planTrip={record => {

@@ -4,7 +4,7 @@ export const demoSections = {
   overview: 'overview', marketplace: 'market', listings: 'marketListings', bids: 'marketBids',
   jobs: 'marketJobs', shipments: 'marketJobs', freight: 'freight', fleet: 'fleet', drivers: 'drivers',
   trips: 'trips', planning: 'planning', finance: 'finance', cpie: 'cpie', messages: 'marketMessages',
-  notifications: 'marketNotices', routes: 'routes', 'live-tracking': null, documents: null, settings: 'overview',
+  notifications: 'marketNotices', routes: 'routes', 'live-tracking': null, documents: 'documents', settings: 'overview',
 } satisfies Record<string, WorkspaceView | null>;
 export type DemoSection = keyof typeof demoSections;
 

@@ -1,5 +1,6 @@
 import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { energySchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, trailerKind, vehicleBaseStatusSchema,
   vehicleInputSchema, vehiclePageSchema, vehicleQuerySchema, vehicleSchema, vehicleStatusSchema, vehicleTypeSchema,
@@ -13,6 +14,8 @@ import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
 import { ApiError } from './api-client';
 import { useCatalogCopy } from './catalog-copy';
+import { useDocumentsApi } from './documents-api';
+import { useDocumentsCopy } from './documents-copy';
 import { useOperationsCopy } from './operations-copy';
 import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
 import { CatalogBrowser, CatalogPicker, CatalogSummary, catalogVehicleDefaults, useCatalogItem } from './vehicle-catalog';
@@ -85,7 +88,7 @@ export function Fleet({ organization, userId, expire, demo }: OperationContext) 
       ]} />}
       <OperationPager {...data} change={page => setFilters(value => ({ ...value, page }))} />
     </>}
-    {dialog && <VehicleDialog key={dialog} context={{ organization, userId, expire }} id={dialog === 'new' ? undefined : dialog}
+    {dialog && <VehicleDialog key={dialog} context={{ organization, userId, expire, demo }} id={dialog === 'new' ? undefined : dialog}
       close={() => setDialog(null)} saved={created => { setNotice(true); if (created) setDialog(created); }} />}
     {catalogOpen && <CatalogBrowser context={{ organization, userId, expire }} close={() => setCatalogOpen(false)} />}
   </section>;
@@ -192,6 +195,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
           {row.reason && <p>{row.reason}</p>}
         </li>)}</ul><OperationPager {...history.data} change={setHistoryPage} /></>}
       </section>}
+      <VehicleDocumentCompliance context={context} vehicle={vehicle} />
     </section>}
     {mode === 'archive' && <section className="private-panel"><p>{label('archiveVehicleConfirm')}</p>
       <div className="private-actions"><Button className="secondary" disabled={save.isPending} onClick={() => change('detail')}>{t.cancel}</Button>
@@ -258,4 +262,80 @@ function VehicleForm({ context, vehicle, linked, submit, cancel, pending }: {
     <div className="private-actions"><Button className="secondary" disabled={pending} onClick={cancel}>{t.cancel}</Button>
       <Button type="submit" disabled={pending}>{pending ? t.loading : t.save}</Button></div>
   </form>;
+}
+
+function VehicleDocumentCompliance({ context, vehicle }: { context: OperationContext; vehicle: Vehicle }) {
+  const request = useWorkspaceRequest();
+  const docsApi = useDocumentsApi(request);
+  const { d, tr, labelOrKey } = useDocumentsCopy();
+  const router = useRouter();
+  const orgId = context.organization.id;
+  const entityKind = vehicle.type === 'TRAILER' ? 'TRAILER' : 'VEHICLE';
+  const today = new Date().toISOString().slice(0, 10);
+
+  const docsQuery = useQuery({
+    queryKey: [...operationKey(context.userId, orgId), 'vehicle-docs', vehicle.id],
+    queryFn: ({ signal }) => docsApi.listDocuments(orgId, { entityKind, entityId: vehicle.id, limit: 20 }, signal),
+  });
+
+  const evalQuery = useQuery({
+    queryKey: [...operationKey(context.userId, orgId), 'vehicle-compliance', vehicle.id],
+    queryFn: () =>
+      docsApi.evaluateRequirements(orgId, {
+        todayUtc: today,
+        plannedTransportDate: today,
+        ...(vehicle.type === 'TRAILER' ? { trailerId: vehicle.id } : { vehicleId: vehicle.id }),
+      }),
+  });
+
+  function openArchiveUpload() {
+    const qs = new URLSearchParams({ docTab: 'archive', docEntityKind: entityKind, docEntityId: vehicle.id });
+    if (context.demo) router.push(`/app/documents?${qs.toString()}`);
+    else {
+      qs.set('view', 'documents');
+      qs.set('organization', orgId);
+      router.push(`/private-workspace?${qs.toString()}`);
+    }
+  }
+
+  return (
+    <section className="operations-history" data-testid="vehicle-documents-panel">
+      <div className="private-section-head">
+        <h2>{d('tabCompliance')}</h2>
+        {context.organization.role !== 'VIEWER' && (
+          <Button className="secondary" type="button" onClick={openArchiveUpload}>{d('uploadDocument')}</Button>
+        )}
+      </div>
+      {evalQuery.data && (
+        <div className="docs-compliance-box">
+          <p>
+            <StatusBadge muted={evalQuery.data.overallStatus !== 'COMPLIANT_VERIFIED'}>
+              {labelOrKey(evalQuery.data.overallStatus)}
+            </StatusBadge>
+          </p>
+          <ul className="account-records">
+            {evalQuery.data.items.filter(i => i.complianceStatus !== 'NOT_APPLICABLE').map((item, idx) => (
+              <li key={item.ruleKey + idx}>
+                <div>
+                  <strong>{d(item.requiredCategory)}</strong> · {labelOrKey(item.complianceStatus)}
+                  <p className="finance-meta">{tr('Geçerlilik:', 'Valid until:', 'Gültig bis:')} {item.validUntil ?? '—'}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {docsQuery.data && docsQuery.data.items.length > 0 && (
+        <ul className="account-records" style={{ marginTop: 8 }}>
+          {docsQuery.data.items.map(doc => (
+            <li key={doc.id}>
+              <div>
+                <strong>{doc.title}</strong> ({d(doc.category)}) · {labelOrKey(doc.verificationStatus)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }

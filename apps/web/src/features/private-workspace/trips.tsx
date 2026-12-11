@@ -1,5 +1,6 @@
 import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { tripQuerySchema, tripSchema, tripStatusSchema, tripTransitionSchema, tripTransitions, type Trip, type TripItem, type TripQuery, type TripTransition } from '@freightos/contracts';
 import { Plus } from 'lucide-react';
@@ -10,6 +11,8 @@ import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
 import { ApiError } from './api-client';
+import { useDocumentsApi } from './documents-api';
+import { useDocumentsCopy } from './documents-copy';
 import { useOperationsApi } from './operations-api';
 import { useFinanceCopy } from './finance-copy';
 import { openFinance } from './finance-ui';
@@ -129,6 +132,7 @@ function TripDetail({ trip, timeZone, edit, context, setBusy, saved }: {
       {edit && <Button className="secondary" onClick={edit}>{t.edit}</Button>}
       {context.organization.role !== 'VIEWER' && <Button className="secondary" onClick={() => openFinance('financeTrip', trip.id)}>{finance.label('analysis')}</Button>}
     </div>
+    <TripDocumentsTrustPanel trip={trip} context={context} />
     {context.organization.role !== 'VIEWER' && tripTransitions[trip.status].length > 0 &&
       <TripStatusForm key={trip.version} trip={trip} context={context} setBusy={setBusy} saved={saved} />}
     <section className="operations-history">
@@ -185,4 +189,132 @@ function TripStatusForm({ trip, context, setBusy, saved }: {
     {change.error && <p role="alert">{errorText(change.error)}</p>}
     <div className="private-actions"><Button type="submit" disabled={change.isPending}>{change.isPending ? t.loading : label('confirmStatus')}</Button></div>
   </form>;
+}
+
+function TripDocumentsTrustPanel({ trip, context }: { trip: Trip; context: OperationContext }) {
+  const request = useWorkspaceRequest();
+  const docsApi = useDocumentsApi(request);
+  const { d, tr, locale, labelOrKey, errorText } = useDocumentsCopy();
+  const router = useRouter();
+  const orgId = context.organization.id;
+  const canDispatch = context.organization.role !== 'VIEWER';
+  const [createdTokenUrl, setCreatedTokenUrl] = useState<string | null>(null);
+
+  const docsQuery = useQuery({
+    queryKey: [...operationKey(context.userId, orgId), 'trip-docs', trip.id],
+    queryFn: ({ signal }) => docsApi.listDocuments(orgId, { entityKind: 'TRIP', entityId: trip.id, limit: 20 }, signal),
+  });
+  const cmrQuery = useQuery({
+    queryKey: [...operationKey(context.userId, orgId), 'trip-cmr', trip.id],
+    queryFn: ({ signal }) => docsApi.listCmrs(orgId, trip.id, signal),
+  });
+  const epodQuery = useQuery({
+    queryKey: [...operationKey(context.userId, orgId), 'trip-epod', trip.id],
+    queryFn: ({ signal }) => docsApi.listTripEpods(orgId, trip.id, signal),
+  });
+  const disputesQuery = useQuery({
+    queryKey: [...operationKey(context.userId, orgId), 'trip-disputes', trip.id],
+    queryFn: ({ signal }) => docsApi.listWaitDisputes(orgId, trip.id, signal),
+  });
+  const trackingQuery = useQuery({
+    queryKey: [...operationKey(context.userId, orgId), 'trip-tracking', trip.id],
+    queryFn: ({ signal }) => docsApi.listTrackingLinks(orgId, trip.id, signal),
+  });
+
+  const createTrackingMut = useMutation({
+    mutationFn: () =>
+      docsApi.createTrackingLink(orgId, {
+        tripId: trip.id,
+        allowEpodSummary: true,
+        allowCmrStatus: true,
+        redactFinancials: true,
+        redactDriverIdentity: true,
+        expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      }),
+    onSuccess: res => {
+      setCreatedTokenUrl(`/track/${res.token}`);
+      void trackingQuery.refetch();
+    },
+  });
+
+  const revokeTrackingMut = useMutation({
+    mutationFn: (id: string) => docsApi.revokeTrackingLink(orgId, id),
+    onSuccess: () => void trackingQuery.refetch(),
+  });
+
+  function jumpToDocuments(docTab: string) {
+    const qs = new URLSearchParams({ docTab, docTripId: trip.id });
+    if (context.demo) {
+      router.push(`/app/documents?${qs.toString()}`);
+    } else {
+      qs.set('view', 'documents');
+      qs.set('organization', orgId);
+      router.push(`/private-workspace?${qs.toString()}`);
+    }
+  }
+
+  return (
+    <section className="operations-history" data-testid="trip-documents-panel">
+      <h2>{d('documentsHub')}</h2>
+      <div className="private-actions" style={{ marginBottom: 10 }}>
+        <Button className="secondary" type="button" onClick={() => jumpToDocuments('cmr')}>
+          {d('tabCmr')} ({cmrQuery.data?.length ?? 0})
+        </Button>
+        <Button className="secondary" type="button" onClick={() => jumpToDocuments('epod')}>
+          {d('tabEpod')} ({epodQuery.data?.length ?? 0})
+        </Button>
+        <Button className="secondary" type="button" onClick={() => jumpToDocuments('disputes')}>
+          {d('tabDisputes')} ({disputesQuery.data?.length ?? 0})
+        </Button>
+        <Button className="secondary" type="button" onClick={() => jumpToDocuments('archive')}>
+          {d('tabArchive')} ({docsQuery.data?.items.length ?? 0})
+        </Button>
+      </div>
+
+      {cmrQuery.data && cmrQuery.data.length > 0 && (
+        <p className="finance-meta">
+          CMR: {cmrQuery.data.map(c => `${c.cmrNumber} (${labelOrKey(c.status)} / ${labelOrKey(c.legalValidityStatus)})`).join(', ')}
+        </p>
+      )}
+      {epodQuery.data && epodQuery.data.length > 0 && (
+        <p className="finance-meta">
+          ePOD: {epodQuery.data.filter(e => e.isCurrent).map(e => `#${e.stopSequence} ${d(e.deliveryStatus)} (${labelOrKey(e.verificationStatus)})`).join(', ')}
+        </p>
+      )}
+
+      <div className="docs-compliance-box" style={{ marginTop: 10 }}>
+        <div className="private-section-head">
+          <h3>{d('trackingLinks')}</h3>
+          {canDispatch && !context.demo && (
+            <Button className="secondary" type="button" disabled={createTrackingMut.isPending} onClick={() => createTrackingMut.mutate()}>
+              {d('createTrackingLink')}
+            </Button>
+          )}
+        </div>
+        {createdTokenUrl && (
+          <p className="private-toast" role="status">
+            {tr('Takip Bağlantısı:', 'Tracking URL:', 'Tracking-URL:')} <code>{createdTokenUrl}</code> ({locale.toUpperCase()})
+          </p>
+        )}
+        {createTrackingMut.error && <p role="alert">{errorText(createTrackingMut.error)}</p>}
+        {trackingQuery.data && trackingQuery.data.length > 0 && (
+          <ul className="account-records">
+            {trackingQuery.data.map(link => (
+              <li key={link.id}>
+                <div style={{ flex: '1 1 200px' }}>
+                  <span>{link.id.slice(0, 8)}… · {link.revokedAt ? d('revokedAt') : d('ACTIVE')}</span>
+                  <small style={{ display: 'block' }}>{tr('Bitiş:', 'Expires:', 'Ablauf:')} {link.expiresAt.slice(0, 10)}</small>
+                </div>
+                {canDispatch && !link.revokedAt && (
+                  <Button className="secondary button-danger" type="button" onClick={() => revokeTrackingMut.mutate(link.id)}>
+                    {d('revokeTrackingLink')}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
 }

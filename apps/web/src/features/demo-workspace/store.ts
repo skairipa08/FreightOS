@@ -3,6 +3,7 @@ import { ApiError } from '../private-workspace/api-client';
 import type { WorkspaceRequest } from '../private-workspace/workspace-request';
 import { demoCompanies, initialDemo, type DemoRole, type DemoState } from './fixtures';
 import { finance, seedDemoEstimate } from './finance';
+import { demoDocuments } from './documents';
 import { marketplace } from './marketplace';
 import { matching } from './matching';
 import { routing } from './routing';
@@ -24,7 +25,21 @@ function read(): DemoState {
       if (['carrier', 'shipper'].includes(data.role) && typeof data.anchor === 'string' &&
         [data.vehicles, data.trips, data.listings, data.freight, data.estimates, data.entries, data.profiles,
           data.drivers, data.bids, data.bookings, data.templates, data.threads, data.notices].every(Array.isArray)) {
-        return { ...data, quotes: data.quotes ?? [], bidEstimateLinks: data.bidEstimateLinks ?? {} };
+        return {
+          ...seed(),
+          ...data,
+          quotes: data.quotes ?? [],
+          bidEstimateLinks: data.bidEstimateLinks ?? {},
+          documents: Array.isArray(data.documents) ? data.documents : seed().documents,
+          requirementRules: Array.isArray(data.requirementRules) ? data.requirementRules : seed().requirementRules,
+          retentionPolicies: Array.isArray(data.retentionPolicies) ? data.retentionPolicies : seed().retentionPolicies,
+          extractions: Array.isArray(data.extractions) ? data.extractions : [],
+          cmrs: Array.isArray(data.cmrs) ? data.cmrs : seed().cmrs,
+          epods: Array.isArray(data.epods) ? data.epods : seed().epods,
+          invoices: Array.isArray(data.invoices) ? data.invoices : seed().invoices,
+          waitDisputes: Array.isArray(data.waitDisputes) ? data.waitDisputes : seed().waitDisputes,
+          trackingLinks: Array.isArray(data.trackingLinks) ? data.trackingLinks : [],
+        };
       }
     }
   } catch {}
@@ -52,7 +67,8 @@ export function openDemoStore(onStorageError: () => void) {
       method: options.method, now: new Date().toISOString() };
     try {
       let result: unknown;
-      if (area === 'finance' || (area === 'marketplace' && id === 'listings' && detail === 'estimates')) result = finance(input);
+      if ((area === 'finance' && id === 'invoices') || area === 'documents' || area === 'cmr' || area === 'document-requirements' || area === 'wait-disputes' || area === 'tracking' || area === 'tracking-links' || (area === 'trips' && action === 'epod')) result = demoDocuments(input);
+      else if (area === 'finance' || (area === 'marketplace' && id === 'listings' && detail === 'estimates')) result = finance(input);
       else if (area === 'matching') result = matching(input);
       else if (area === 'routing') result = await routing(input);
       else if (area === 'marketplace') result = marketplace(input);

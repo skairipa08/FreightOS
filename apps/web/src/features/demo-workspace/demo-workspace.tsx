@@ -23,6 +23,7 @@ const Drivers = dynamic(() => import('../private-workspace/drivers').then(module
 const Trips = dynamic(() => import('../private-workspace/trips').then(module => module.Trips));
 const Planning = dynamic(() => import('../private-workspace/planning').then(module => module.Planning));
 const Routing = dynamic(() => import('../private-workspace/routing-workspace').then(module => module.RoutingWorkspace));
+const DocumentsHub = dynamic(() => import('../private-workspace/documents-workspace').then(module => module.DocumentsHub));
 const Listings = dynamic(() => import('../private-workspace/listings').then(module => module.Listings));
 const Finance = dynamic(() => import('../private-workspace/finance-workspace'));
 const Marketplace = dynamic(() => import('../private-workspace/marketplace-workspace'));
@@ -132,6 +133,7 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
             } catch {}
             go('finance');
           }} />}
+          {view === 'documents' && <DocumentsHub {...context} />}
           {view === 'finance' && <DemoFinanceBridge {...context} routePrefill={demoRoutePrefill} />}
           {view === 'cpie' && <CpieExamples />}
           {isMarketView(view) && <Marketplace key={view} view={view} context={context} canQuote={role === 'carrier'} planTrip={record => {
