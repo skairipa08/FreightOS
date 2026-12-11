@@ -16,14 +16,14 @@ export function SiteHeader({ copy = homeCopy.en, language }: { copy?: HomeCopy; 
     </nav>
     <div className="s2-site-actions">
       <Link href="/login">{copy.login}</Link>
-      <Link className="s2-header-cta" href="/app/overview">{copy.demo}<ArrowUpRight size={15} /></Link>
+      <Link className="s2-header-cta" href="/app">{copy.demo}<ArrowUpRight size={15} /></Link>
     </div>
     {language}
     <details className="s2-mobile-menu">
       <summary aria-label={copy.menu}><Menu size={22} /></summary>
       <nav className="s2-mobile-nav" aria-label={copy.mobileNav}>
         {links.map(([label, href]) => <Link key={href} href={href}>{copy[label]}</Link>)}
-        <Link href="/login">{copy.login}</Link><Link href="/app/overview">{copy.demo}</Link><Link href="/contact">{copy.contact}</Link>
+        <Link href="/login">{copy.login}</Link><Link href="/app">{copy.demo}</Link><Link href="/contact">{copy.contact}</Link>
       </nav>
     </details>
   </header>;
