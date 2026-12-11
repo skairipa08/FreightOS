@@ -17,10 +17,12 @@ const activeAssignment = { where: runningTrip, select: { id: true, reference: tr
 const assignments = { motorTrips: activeAssignment, trailerTrips: activeAssignment };
 type VehicleWithAssignment = Prisma.VehicleGetPayload<{ include: typeof assignments }>;
 
-function serialize({ plateKey, motorTrips, trailerTrips, catalogVariantId, registeredTechnical, ...row }: VehicleWithAssignment): Vehicle {
+function serialize({ plateKey, motorTrips, trailerTrips, catalogVariantId, registeredTechnical, locationRecordedAt, locationSource, ...row }: VehicleWithAssignment): Vehicle {
   void plateKey;
   const activeTrip = motorTrips[0] ?? trailerTrips[0] ?? null;
   return { ...row, catalogVariantId, registeredTechnical: technicalDto(registeredTechnical),
+    locationRecordedAt: locationRecordedAt?.toISOString() ?? null,
+    locationSource: locationSource === 'MANUAL' || locationSource === 'LAST_TRIP_DESTINATION' ? locationSource : null,
     baseStatus: row.status, status: activeTrip ? 'ON_TRIP' : row.status, activeTrip, archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
 }
@@ -106,7 +108,9 @@ class Vehicles {
           const data = input as VehicleInput;
           await checkCatalog(tx, data);
           if (data.type === 'TRAILER' && data.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Treyler için motorlu araç kilometresi kaydedilemez.');
-          const row = await tx.vehicle.create({ data: { ...data, registeredTechnical: storedTechnical(data.registeredTechnical), organizationId, plateKey: normalizedPlate(data.plate),
+          const row = await tx.vehicle.create({ data: { ...data,
+            locationRecordedAt: data.locationRecordedAt ? new Date(data.locationRecordedAt) : data.locationRecordedAt,
+            registeredTechnical: storedTechnical(data.registeredTechnical), organizationId, plateKey: normalizedPlate(data.plate),
             readings: data.odometerKm === null ? undefined : { create: { km: data.odometerKm, actorId: request.scope!.userId } } }, include: assignments });
           await this.audit.record(request, 'VEHICLE_CREATED', { resourceId: row.id }, tx);
           return serialize(row);
@@ -125,7 +129,9 @@ class Vehicles {
           where: { organizationId, ...openTrip, ...usesVehicle([id]) }, select: { id: true },
         })) operationConflict('ASSET_ASSIGNED', 'Açık sefere atanmış kaydın müsaitliği veya atama bilgileri değiştirilemez.');
         const row = await tx.vehicle.update({ where: { organizationId_id: { id, organizationId } }, data: {
-          ...changes, registeredTechnical: storedTechnical(changes.registeredTechnical),
+          ...changes,
+          locationRecordedAt: changes.locationRecordedAt ? new Date(changes.locationRecordedAt) : changes.locationRecordedAt,
+          registeredTechnical: storedTechnical(changes.registeredTechnical),
           plateKey: changes.plate ? normalizedPlate(changes.plate) : undefined, archivedAt: archived ? new Date() : undefined,
         }, include: assignments });
         await this.audit.record(request, archived ? 'VEHICLE_ARCHIVED' : 'VEHICLE_UPDATED', { resourceId: id }, tx);

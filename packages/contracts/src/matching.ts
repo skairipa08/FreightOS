@@ -115,6 +115,8 @@ export const returnLoadSearchInputSchema = z.strictObject({
   currency: financeCurrency.default('EUR'),
   baselineEmptyKm: decimalInput.optional(),
   baselineLoadedKm: decimalInput.optional(),
+  manualEmptyKm: decimalInput.optional(),
+  manualLoadedKm: decimalInput.optional(),
   fuelPrice: decimalInput.optional(),
   fuelPriceCurrency: financeCurrency.optional(),
   exchange: z.array(exchangeInput).max(12).default([]),
