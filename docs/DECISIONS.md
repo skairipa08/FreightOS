@@ -68,3 +68,9 @@
 - Pilot yönetimi, kullanıcı üyeliği, faaliyet türü ve organizasyon rolü dört ayrı erişim koşuludur. Owner ve Admin rezervasyon onayı verebilir. Dispatcher teklif ve ilan işlemlerini yapabilir. Viewer erişim kapsamı içindeki ekranları okur.
 - Teklif geçmişi ilan sahibine ve teklifin taşıyıcısına açıktır. Taşıyıcı CPIE çıktısı özel bir snapshot olarak saklanır. Teklif revizyonu bu snapshot'a özel ilişki kurabilir.
 - Rezervasyon iki tarafın aynı revizyonu onayladığını kaydeder. Kabulden doğan anlaşılmış navlun, Sprint 06 mutabakatı yapılana kadar operasyon verisidir. Platform onayı için hukuki imza doğrulaması planlandı.
+
+## Sprint 07.5 · Ortak arayüz ve ayrı veri erişimi
+
+- Ortak arayüz Zod sözleşmeleriyle sunucu veya tarayıcı adaptöründen beslenir. Tarayıcı demosu ayrı React Query istemcisi, kurgusal kimlikler ve `sessionStorage` kullanır.
+- CPIE saf hesaplama çekirdeği ortak pakete taşındı. Şirkete ait profil çözümlemesi ve kalıcı kayıtlar mevcut NestJS ve PostgreSQL sınırlarında kaldı.
+- Başlangıç Sprint 07’nin doğrulanmış dal ucudur. Teslim PR’si Sprint 07’yi hedefler. Kullanıcı bu sprint için var olan açık GitHub deposuna denetimli gönderimi yetkilendirdi.

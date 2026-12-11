@@ -1,5 +1,9 @@
 # Third-party inventory
 
+## Sprint 07.5
+
+Ortak CPIE paketi `decimal.js` 10.6.0 kullanır. Kilit dosyası ve paket meta verisindeki MIT lisansı doğrulandı. Telif ve izin metni dağıtım bildirimi olarak depoda bulunur. [MIT bildirimi](licenses/decimal-js-MIT.md).
+
 ## Sprint 04
 
 Uygulamaya yeni npm bağımlılığı eklenmedi. Yerel posta kutusu, taşıma ve yedekleme Node.js, PowerShell ve PostgreSQL araçlarıyla çalışır. Git geçmişi denetimi için GitHub Releases üzerinden sağlama toplamı kontrol edilmiş Gitleaks 8.30.1 kullanıldı. Araç ikilisi depo dışında tutulur. [Gitleaks lisansı](https://github.com/gitleaks/gitleaks/blob/master/LICENSE).

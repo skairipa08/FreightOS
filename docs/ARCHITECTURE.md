@@ -12,6 +12,14 @@ Hesap ve yönetim ekranları TR, EN ve DE sözlüğünü ve Sprint 03'teki özel
 
 FreightOS, pnpm ve Turborepo ile yönetilen iki uygulamalı monorepo. `apps/web` Next.js App Router üzerinde tanıtımı, tarayıcı demosunu ve özel geliştirme çalışma alanını sunar. `apps/api` NestJS modüler monolitidir. PostgreSQL kalıcı sistem kaydıdır.
 
+## Sprint 07.5 açık demo
+
+`/app` rol seçimidir. `/app/[section]` ve `/private-workspace` sunum bileşenlerini paylaşır. Özel alanın adaptörü aynı-origin `/api/v1` istemcisidir. Demo, ayrı React Query istemcisi ve tarayıcı adaptörü kullanır. Adaptör yalnızca kurgusal organizasyon kimliğini kabul eder, Zod yanıt sözleşmelerini uygular ve eşleşmeyen istekte yerel hata döndürür. Özel API’yi çağıran bir geri dönüş yolu yoktur.
+
+Sürümlü demo depo anahtarı `sessionStorage` içindedir. Demo rol değişimi ve sıfırlama demo sorgu önbelleğini temizler. Sıfırlama kurgusal örnekleri yeniden kurar. Dil ve tema tercihleri ayrı anahtarlarda kalır. Tohum verisinin zaman dayanağı tarayıcıda oturum açılışında bir defa üretilir. Demoda şirketler, maliyet girdileri ve karşı taraf işlemleri kurgusaldır. Gerçek hesap menüsü ve yönetim ekranları özel alanın oturum ve üyelik kapsamındadır.
+
+`@freightos/cpie` saf hesaplama çekirdeğini API ve web arasında paylaşır. Şirkete ait maliyet kaynağı çözümlemesi, kayıt, mutabakat ve teklif gizliliği özel API katmanında sürer. Demo, kurgusal P02 profili ve defter kayıtlarıyla aynı hesaplama çekirdeğini çağırır.
+
 ## HTTP ve veri akışı
 
 ```mermaid

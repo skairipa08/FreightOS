@@ -9,7 +9,26 @@
 - `/app/[section]` başlangıçta dört kurgusal yükten besleniyordu. Filo, sürücü ve finans ekranları yol haritası metnine düşüyordu. `/private-workspace` organizasyon ve oturum kapsamlı API kullanıyordu.
 - Başlangıç görselleri mevcut yerel Sprint 07 geliştirme sunucusundan 390 ve 1440 px genişlikte alındı.
 
-## B–F · Çalışma kaydı
+## B · Ortak çalışma alanı
 
-- Ortak çalışma alanı kabuğu, veri adaptörü, operasyon ve ticaret yüzeyleri, ana sayfa ve kabul kontrolleri çalışma dalında ilerliyor.
-- Mevcut test veritabanında önceki koşulardan kalan kayıtlar varsayılan seed sayısını değiştirdi. Sonraki entegrasyon ve tarayıcı doğrulaması için bağımsız PostgreSQL/PostGIS örneği kullanılıyor.
+- Gruplu menü, masaüstü daraltma, mobil klavye odağı, ortak tablo ve form yüzeyleri. Eski demo kabuğu kaldırıldı.
+
+## C · Demo senaryoları ve izolasyon
+
+- Taşıyıcı ve gönderici seçimi, kurgusal şirketler, ayrı tarayıcı adaptörü, sıfırlama ve ayrı sorgu önbelleği.
+- CPIE çekirdeği ortak pakete taşındı. P02 referansları birim ve tarayıcı testlerinde doğrulandı.
+
+## D · Ticaret, sefer ve finans
+
+- İlan sihirbazı, ülke filtreleri, teklif karşılaştırması, rezervasyon özeti ve araç/sürücü ataması. Teklif üzerinden CPIE ve sentetik P02 girdileri.
+
+## E · Özet, iletişim ve mobil
+
+- Motorlu araç ve dorse sayımları, izinli finans özeti ve gönderici taşıma işleri. TR/EN/DE bildirim metinleri ve mobil konuşma listesi.
+- Playwright 360, 390, 768, 1024, 1440 ve 1920 px genişliklerini, odak iadesini ve Axe denetimini kapsıyor.
+
+## F · Tanıtım ve doğrulama
+
+- Ana sayfa, demo rol seçimi ve hesap girişi güncellendi. Kurgusal arayüz ekranları ürün tanıtımında kullanılıyor.
+- Önceki test koşularının verilerinden bağımsız doğrulama için geçici PostgreSQL/PostGIS örnekleri ayrıldı. Geliştirme veritabanı sıfırlanmadı.
+- Test, ölçüm, gönderim ve CI sonuçları [sprint raporunda](SPRINT_07_5_REPORT.md) izlenir.

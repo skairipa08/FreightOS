@@ -12,6 +12,10 @@ Space Grotesk başlık ve sayıları, DM Sans gövde metni ve kontrolleri taşı
 
 ## Çalışma alanı
 
+Sprint 07.5’te açık demo ve özel alan aynı gezinme kabuğunu, operasyon tablolarını, formları ve drawer bileşenlerini kullanır. Menü genel, ticaret, operasyon, finans, iletişim ve yönetim bölümlerine ayrılır. Masaüstünde simge görünümüne daralır. Mobilde kapalı menü klavyeyle gezinmeden çıkar ve Escape menü düğmesine odağı döndürür. Sayfa araması görünür ve yetkili modülleri kapsar.
+
+Demo girişinde taşıyıcı ve gönderici seçilir. Çalışma alanında rol seçici, kurgusal veri bildirimi ve geri alınamayan demo değişikliklerini sıfırlamadan önce onay adımı görünür. Listelerde para tutarları tek parça kalır ve küçük ekranlarda aynı alanlar kartlara dönüşür. İlan editörü üç aşamada ilerler. Teklif karşılaştırması satır bazında ticari ölçütleri ve güncel revizyonu, rezervasyon paneli tarafları ve onay zamanlarını gösterir. Mobil mesajlarda konuşma listesi ve mesaj içeriği birer görünüm olarak açılır.
+
 `AppShell`, `Sidebar`, `HeaderBar`, `PageHeader`, `Breadcrumbs`, `DataTable`, `FilterBar` ve `StatusBadge` demo ile özel alan tarafından kullanılır. Özel alan şirket seçimi, kullanıcı menüsü, rol bazlı gezinme ve API durumları içerir. Access ve ayarlar `FormField` ve `Toast` bileşenlerini paylaşır. `SettingsLayout` şirket, ekip ve hesap ekranlarını düzenler. Masaüstünde veri satırları, mobil görünümde yük kartları kullanılır.
 
 Access masaüstünde görsel ve form olarak iki sütuna ayrılır. Mobilde formlar tek sütunda açılır. Parola denetimi 44 px hedef, görünür etiket, otomatik doldurma ve parola kuralı içerir. Onboarding ilerlemesi profil, şirket bilgileri, faaliyetler, bölgesel tercihler ve hazırlığı gösterir. Ülke, para birimi ve saat dilimi alanları yerelleştirilmiş önerilerle API kodunu kabul eder. Ticari doğrulama durumunu API belirler.
