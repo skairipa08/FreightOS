@@ -134,6 +134,9 @@ test('mobil teklif, kurgu karşı teklif, karşılaştırma, rezervasyon ve sefe
   drawer = page.getByRole('dialog');
   await drawer.getByRole('button', { name: 'Bids', exact: true }).click();
   await drawer.getByRole('button', { name: 'Compare bids' }).click();
+  const comparison = drawer.getByRole('table', { name: 'Incoming bids' });
+  await expect(comparison.getByRole('columnheader', { name: 'Status' })).toBeVisible();
+  expect(await comparison.locator('..').evaluate(table => table.scrollWidth - table.clientWidth)).toBeLessThanOrEqual(1);
   await capture(page, 'teklif-karsilastirma');
   await drawer.getByRole('button', { name: 'Marmara Atlas Transport', exact: false }).click();
   await drawer.getByRole('button', { name: 'Select bid' }).click();

@@ -41,7 +41,8 @@ export function MarketBids({ context, listing, timeZone, estimateId, canBid, ref
         { id: 'bid', label: tr('Teklif', 'Bid', 'Angebot'), render: row => <Button className="secondary" onClick={() => setSelected(row.id)}>
           {listing ? row.carrier.name : row.listingTitle}
         </Button> },
-        { id: 'price', label: tr('Fiyat', 'Price', 'Preis'), render: row => <strong className="market-cell-price">{money(row.terms.price, row.terms.currency)} · {term(row.terms.taxBasis)}</strong> },
+        { id: 'price', label: tr('Fiyat', 'Price', 'Preis'), render: row => <span>
+          <strong className="market-cell-price">{money(row.terms.price, row.terms.currency)}</strong><small>{term(row.terms.taxBasis)}</small></span> },
         { id: 'pickup', label: tr('Yükleme', 'Pickup', 'Abholung'), render: row => <time dateTime={row.terms.pickupAt}>{date(row.terms.pickupAt)}</time> },
         ...(compare ? [
           { id: 'delivery', label: tr('Teslim', 'Delivery', 'Zustellung'), render: (row: Bid) => <time dateTime={row.terms.deliveryAt}>{date(row.terms.deliveryAt)}</time> },

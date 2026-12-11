@@ -420,6 +420,9 @@ ul.finance-notice { padding-inline-start: 32px; }
 .market-drawer :is(.private-form,.finance-fields,.finance-fields > *,fieldset) { min-width: 0; }
 .market-drawer input:is([type=date],[type=datetime-local]) { display: block; }
 .market-drawer form .button { width: auto; }
+.market-drawer .operation-table table { min-width: 0; table-layout: fixed; }
+.market-drawer .operation-table :is(th,td) { padding-inline: 9px; overflow-wrap: anywhere; }
+.market-drawer .operation-table td .button { white-space: normal; text-align: start; }
 .market-cell-price { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .market-check { display: flex !important; align-items: center; justify-content: flex-start; gap: 8px; }
 .market-check input { flex: none; width: 18px; height: 18px; accent-color: var(--private-accent); }

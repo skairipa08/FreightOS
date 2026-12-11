@@ -2,7 +2,7 @@
 
 ## Dal ve başlangıç
 
-Sprint dalı `sprint/07.5-product-experience`. Başlangıç `1e50a6dc3d61a0a48c9aa4ad395b15de6574fdae`, Sprint 07 kabul noktası `ce602ed50478ce63c2d594127b9ea406261148ec`. Uygulama ve kabul testi ucu `7f5fbdc`. Teslim ucu ve CI, Sprint 07’yi hedefleyen taslak PR üzerinden izlenir.
+Sprint dalı `sprint/07.5-product-experience`. Başlangıç `1e50a6dc3d61a0a48c9aa4ad395b15de6574fdae`, Sprint 07 kabul noktası `ce602ed50478ce63c2d594127b9ea406261148ec`. Tam uygulama kabul koşusu `7f5fbdc`. Teslim ucu Sprint 07’yi hedefleyen taslak PR’nin commit listesinde izlenir. [Taslak PR #7](https://github.com/skairipa08/FreightOS/pull/7), [teslim commit’leri](https://github.com/skairipa08/FreightOS/pull/7/commits).
 
 Ürün kapsamı envanter ve detaylı ürün ağacındaki pazaryeri, taşıma onayı, filo, sürücü ataması, sefer finansı ve operasyon panolarına dayanır.
 
@@ -50,6 +50,23 @@ Mevcut matematik `@freightos/cpie` altında API ve demo tarafından paylaşılı
 | Temiz Chromium | Kritik demo yüzeylerinde test, konsol hatası veya React hydration hatası kaydetmedi. |
 | Veri sınırı | Demo yazma ve sıfırlama sırasında özel API isteği gözlenmedi. Özel oturum açıkken demo sıfırlandı ve PostgreSQL kaydı korundu. Oturumsuz özel istek 401 döndü. |
 | Gönderim denetimi | Gitleaks Sprint 07.5 geçmişinde bulgu vermedi. Orta ve üstü bağımlılık denetimi temiz. Decimal.js MIT bildirimi depoda. |
+
+## Lighthouse karşılaştırması
+
+Aynı Windows makinesindeki üretim derlemeleri kullanıldı. Lighthouse 13.4.0, yeni ve eklentisiz Chromium oturumları, 1350 × 940 masaüstü profili ve simüle edilmiş kısıtlama ile ölçüm yaptı. Sprint 07 tabanı ve `7f5fbdc` için her rota üç kez dönüşümlü çalıştırıldı. Tablo medyanları gösterir. Son teklif tablosu düzeltmesi bu iki ölçüm rotasının açılış içeriğinin dışında kalır.
+
+| Rota | Performans | Erişilebilirlik | LCP | CLS |
+|---|---:|---:|---:|---:|
+| Ana sayfa `/` | 99 → 99 | 100 → 100 | 932 → 936 ms | 0,0010 → 0,0089 |
+| Demo genel bakış `/app/overview` | 100 → 99 | 100 → 100 | 700 → 967 ms | 0,0032 → 0,0399 |
+
+Demo genel bakışta ölçülen LCP 267 ms arttı ve yerleşim kayması 0,0399 oldu. Ölçümler yerel masaüstü yüklemelerini kapsıyor. Mobil ağ ve gerçek kullanıcı performansına ilişkin saha ölçümü kapsam dışında kaldı.
+
+## GitHub
+
+- [Taslak PR #7 ve güncel kontroller](https://github.com/skairipa08/FreightOS/pull/7/checks)
+- [Sprint dalının push Quality koşuları](https://github.com/skairipa08/FreightOS/actions/workflows/quality.yml?query=branch%3Asprint%2F07.5-product-experience+event%3Apush)
+- İlk teslim ucu `c4a9091` için [push Quality](https://github.com/skairipa08/FreightOS/actions/runs/48752013819) ve [PR Quality](https://github.com/skairipa08/FreightOS/actions/runs/48752021163).
 
 ## Bilinen sınırlar
 
