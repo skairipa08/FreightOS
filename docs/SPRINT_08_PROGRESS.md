@@ -8,9 +8,9 @@ Akıllı Eşleştirme, Dönüş Yükleri ve Ekonomik Karar Motoru (Smart Matchin
 | Aşama | Açıklama | Sorumlu | Durum |
 |---|---|---|---|
 | Başlangıç | Sprint 07.5 senkronizasyonu (`6410f64`), `sprint/08-smart-matching` dalı, `AGENTS.md` ve `AGENT_HANDOFF.md` güncellemesi | Ana ajan | Tamamlandı |
-| A | Mevcut veri sözleşmeleri, mimari sınırlar ve eşleştirme kuralları | Ana ajan | Devam ediyor |
-| B | Saf eşleştirme motoru (`@freightos/matching`), kriterler ve ekonomik sıralama | Ana ajan | Bekliyor |
-| C | PostgreSQL şeması/migration, toplu sorgular ve NestJS `MatchingModule` | Alt ajan / Ana ajan | Bekliyor |
+| A | Mevcut veri sözleşmeleri, mimari sınırlar ve eşleştirme kuralları | Ana ajan | Tamamlandı |
+| B | Saf eşleştirme motoru (`@freightos/matching`), kriterler ve ekonomik sıralama | Ana ajan | Tamamlandı |
+| C | PostgreSQL şeması/migration, toplu sorgular ve NestJS `MatchingModule` | Ana ajan | Devam ediyor |
 | D | Eşleştirme arayüzü, dönüş yükleri, kaynak zaman çizelgesi (Gantt) ve demo adaptörü | Alt ajan / Ana ajan | Bekliyor |
 | E | Birim, property-based, entegrasyon, migration, E2E testleri ve 50.000 ilan performans testi | Alt ajan / Ana ajan | Bekliyor |
 | F | Nihai kod inceleme, güvenlik/lisans denetimi, görsel kanıtlar, `SPRINT_08_REPORT.md` ve taslak PR | Ana ajan | Bekliyor |

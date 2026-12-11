@@ -1,0 +1,20 @@
+{
+  "name": "@freightos/matching",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@freightos/contracts": "workspace:*",
+    "@freightos/cpie": "workspace:*",
+    "decimal.js": "10.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}
