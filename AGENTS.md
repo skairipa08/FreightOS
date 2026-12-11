@@ -19,3 +19,10 @@
 - Yalnızca yetkilendirilmiş GitHub deposuna (`skairipa08/FreightOS`, public) push et. Uygun hedef dala Pull Request aç ve gerçek CI sonucunu kontrol et.
 - İnceleme yapılmadan `main` dalına otomatik birleştirme.
 - Gizli dosyaları ve gerçek verileri GitHub'a gönderme.
+
+## Rota ve mesafe kararı (bağlayıcı)
+
+- Kuş uçuşu, Haversine veya düz çizgi mesafeleri FreightOS'un operasyonel eşleştirme, dönüş yükü, boş kilometre, ekonomik sıralama, CPIE veya kullanıcıya sunulan rota mesafesi hesaplamalarında kesinlikle kullanılmayacaktır.
+- Gerçek karayolu verisi mevcut değilse sonuç bilinmiyor (`UNAVAILABLE`) olarak işaretlenir; sahte mesafe veya sıfır kilometre varsayımı üretilmez.
+- Sprint 09 zorunlu kabul kriterleri: gerçek harita ağı üzerinden tıra özel rota hesaplama; otomatik karayolu mesafesi; yüklü ve yüksüz yol bölümlerinin ayrı hesaplanması; sağlayıcı tarafından bulunabilen alternatif güzergâhların haritada gösterilmesi; en hızlı, en kısa ve en düşük tahmini ekonomik maliyetli geçerli rotaların karşılaştırılması; otomatik geçiş ücretleri; araç özelliklerine bağlı rota kısıtlamaları; CPIE ve eşleştirme motoruna doğrudan entegrasyon.
+- Kullanıcı manuel olarak kilometre girmek zorunda kalmamalıdır; PTV Logistics ve HERE gibi ticari kamyon rota sağlayıcılarına uygun sağlayıcıdan bağımsız mimari hazırlanacaktır (yetkisiz ücretli servis satın alma/abonelik başlatma yasaktır).

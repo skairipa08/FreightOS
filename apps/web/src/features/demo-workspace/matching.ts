@@ -2,6 +2,7 @@ import {
   matchingEvaluateInputSchema,
   matchingSearchInputSchema,
   returnLoadSearchInputSchema,
+  type CandidateRoadDistanceInput,
   type CostInput,
   type MatchingCandidate,
   type ReturnLoadCandidate,
@@ -23,39 +24,65 @@ import {
 import { demoCompanies, type DemoState } from './fixtures';
 import { check, record, type DemoRequest } from './operations';
 
-const DEMO_CITY_COORDS: Record<string, [number, number]> = {
-  'i̇stanbul': [41.0082, 28.9784],
-  'istanbul': [41.0082, 28.9784],
-  'münchen': [48.1351, 11.582],
-  'munich': [48.1351, 11.582],
-  'bursa': [40.1885, 29.061],
-  'milano': [45.4642, 9.19],
-  'i̇zmir': [38.4237, 27.1428],
-  'izmir': [38.4237, 27.1428],
-  'lyon': [45.764, 4.8357],
-  'tekirdağ': [40.9781, 27.5117],
-  'wien': [48.2082, 16.3738],
-  'sakarya': [40.7569, 30.3783],
-  'poznań': [52.4064, 16.9252],
-  'gebze': [40.8028, 29.4307],
-  'rotterdam': [51.9244, 4.4777],
-  'konya': [37.8746, 32.4932],
-  'praha': [50.0755, 14.4378],
-  'çorlu': [41.1592, 27.8001],
-  'sofia': [42.6977, 23.3219],
-  'edirne': [41.6771, 26.5557],
-  'budapest': [47.4979, 19.0402],
+/**
+ * Fictional corridor road distances (km) strictly for interactive demo scenarios.
+ * Never Haversine/straight-line and never broadcast across unrelated routes.
+ */
+const DEMO_FICTIONAL_CORRIDOR_KM: Record<string, string> = {
+  'İstanbul->München': '1860',
+  'Istanbul->Munich': '1860',
+  'München->İstanbul': '1860',
+  'Munich->Istanbul': '1860',
+  'Bursa->Milano': '1790',
+  'İzmir->Lyon': '2240',
+  'Tekirdağ->Wien': '1340',
+  'Sakarya->Poznań': '1980',
+  'Gebze->Rotterdam': '2540',
+  'Konya->Praha': '2160',
+  'Çorlu->Sofia': '410',
+  'Edirne->Budapest': '980',
+  'İstanbul->Wien': '1490',
+  'Milano->İstanbul': '1880',
 };
 
-function cityCoords(city: string): [number, number] | null {
-  return DEMO_CITY_COORDS[city.trim().toLocaleLowerCase('tr-TR')]
-    ?? DEMO_CITY_COORDS[city.trim().toLocaleLowerCase('en-US')]
-    ?? null;
+const DEMO_FICTIONAL_APPROACH_KM: Record<string, string> = {
+  'İstanbul->İstanbul': '18',
+  'İstanbul->Gebze': '48',
+  'İstanbul->Çorlu': '115',
+  'İstanbul->Tekirdağ': '138',
+  'İstanbul->Bursa': '155',
+  'İstanbul->Sakarya': '152',
+  'İstanbul->Edirne': '235',
+  'İstanbul->İzmir': '480',
+  'İstanbul->Konya': '660',
+  'München->München': '24',
+  'München->Milano': '495',
+};
+
+function fictionalDemoCorridorKm(originCity: string, destinationCity: string): string | undefined {
+  return DEMO_FICTIONAL_CORRIDOR_KM[`${originCity}->${destinationCity}`];
+}
+
+function fictionalDemoApproachKm(vehicleCity: string | null | undefined, pickupCity: string): string | undefined {
+  if (!vehicleCity) return undefined;
+  return DEMO_FICTIONAL_APPROACH_KM[`${vehicleCity}->${pickupCity}`];
+}
+
+function resolveCandidateDistance(
+  entries: readonly CandidateRoadDistanceInput[],
+  listing: MatchingListingInput,
+  vehicle: MatchingVehicleInput,
+  trailer: MatchingVehicleInput | null,
+): CandidateRoadDistanceInput | undefined {
+  return entries.find(entry => {
+    if (entry.listingId !== listing.id || entry.listingVersion !== listing.version) return false;
+    if (entry.vehicleId !== undefined && entry.vehicleId !== vehicle.id) return false;
+    if (entry.trailerId !== undefined && (entry.trailerId ?? null) !== (trailer?.id ?? null)) return false;
+    return true;
+  });
 }
 
 function toDomainListing(state: DemoState, organizationId: string, row: DemoState['listings'][number]): MatchingListingInput {
-  const o = cityCoords(row.terms.originCity);
-  const d = cityCoords(row.terms.destinationCity);
   return {
     id: row.id,
     organizationId: row.owner.id,
@@ -68,10 +95,10 @@ function toDomainListing(state: DemoState, organizationId: string, row: DemoStat
     saved: row.savedBy.includes(organizationId),
     myBidStatus: state.bids.find(bid => bid.listingId === row.id && bid.carrier.id === organizationId)?.status,
     terms: row.terms,
-    originLat: o?.[0] ?? null,
-    originLng: o?.[1] ?? null,
-    destinationLat: d?.[0] ?? null,
-    destinationLng: d?.[1] ?? null,
+    originLat: null,
+    originLng: null,
+    destinationLat: null,
+    destinationLng: null,
   };
 }
 
@@ -88,10 +115,12 @@ function toDomainVehicles(state: DemoState): MatchingVehicleInput[] {
     pallets: v.pallets,
     equipment: v.equipment,
     trailerKind: v.registeredTechnical?.trailerKind ?? null,
+    technicalMaxCombinationKg: v.registeredTechnical?.maxCombinationKg ?? null,
+    technicalMaxGrossKg: v.registeredTechnical?.maxGrossKg ?? null,
     lastKnownCity: v.lastKnownCity ?? null,
     lastKnownCountry: v.lastKnownCountry ?? null,
-    lastKnownLat: v.lastKnownLat ?? null,
-    lastKnownLng: v.lastKnownLng ?? null,
+    lastKnownLat: null,
+    lastKnownLng: null,
     locationRecordedAt: v.locationRecordedAt ?? null,
     locationSource: v.locationSource ?? null,
   }));
@@ -133,6 +162,7 @@ function buildDemoFinanceContext(params: {
   fuelPrice?: string;
   fuelPriceCurrency?: MatchingFinanceContext['fuelPriceCurrency'];
   exchange?: MatchingFinanceContext['exchange'];
+  variableOnly?: boolean;
 }): MatchingFinanceContext {
   const source = { label: 'P02 · Kurgusal Demo', evidence: 'C' as const };
   const totalKm = (Number(params.loadedKm ?? 0) || 0) + (Number(params.emptyKm ?? 0) || 0);
@@ -157,6 +187,7 @@ function buildDemoFinanceContext(params: {
     targetMargin: '0.15',
     lines,
     exchange: params.exchange ?? [],
+    variableOnly: params.variableOnly,
   };
 }
 
@@ -192,15 +223,37 @@ export function matching({ state, id: action, organizationId, body, method }: De
       && (!input.destinationCity || l.terms.destinationCity.toLocaleLowerCase().includes(input.destinationCity.toLocaleLowerCase())),
     );
 
+    const sharedSynthetic = input.syntheticScenarioDistance
+      ?? (input.manualLoadedKm !== undefined || input.manualEmptyKm !== undefined
+        ? {
+            loadedKm: input.manualLoadedKm ?? '0',
+            emptyKm: input.manualEmptyKm ?? '0',
+            label: 'SHARED_SYNTHETIC_DEMO',
+          }
+        : undefined);
+
     const candidates: MatchingCandidate[] = filteredListings.map(listing => {
+      const scoped = resolveCandidateDistance(input.candidateDistances, listing, selectedVehicle, selectedTrailer);
+      const demoLoadedKm = scoped?.loadedKm
+        ?? (!sharedSynthetic ? fictionalDemoCorridorKm(listing.terms.originCity, listing.terms.destinationCity) : undefined);
+      const demoEmptyKm = scoped?.emptyKm
+        ?? (!sharedSynthetic ? fictionalDemoApproachKm(selectedVehicle.lastKnownCity, listing.terms.originCity) : undefined);
+
+      const useSynthetic = !scoped && sharedSynthetic !== undefined;
+      const effectiveLoadedKm = demoLoadedKm ?? sharedSynthetic?.loadedKm;
+      const effectiveEmptyKm = demoEmptyKm ?? (sharedSynthetic && input.manualEmptyKm !== undefined
+        ? sharedSynthetic.emptyKm
+        : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
+
       const finance = buildDemoFinanceContext({
         currency: input.currency,
         day,
-        loadedKm: input.manualLoadedKm,
-        emptyKm: input.manualEmptyKm,
+        loadedKm: effectiveLoadedKm,
+        emptyKm: effectiveEmptyKm,
         fuelPrice: input.fuelPrice,
         fuelPriceCurrency: input.fuelPriceCurrency,
         exchange: input.exchange,
+        variableOnly: input.variableOnly,
       });
       const candidate = evaluateCandidatePair({
         listing,
@@ -213,8 +266,10 @@ export function matching({ state, id: action, organizationId, body, method }: De
           organizationId,
           organizationTimeZone: 'Europe/Istanbul',
           manualLocation: input.manualLocation,
-          manualEmptyKm: input.manualEmptyKm,
-          manualLoadedKm: input.manualLoadedKm,
+          manualEmptyKm: effectiveEmptyKm,
+          manualLoadedKm: effectiveLoadedKm,
+          distanceSource: scoped?.source ?? (effectiveLoadedKm && effectiveEmptyKm ? 'USER_PROVIDED' : undefined),
+          syntheticDistanceUsed: useSynthetic,
           finance,
         },
         alternatives: [],
@@ -246,6 +301,13 @@ export function matching({ state, id: action, organizationId, body, method }: De
       sortBy: input.sortBy,
       currency: input.currency,
       totalCandidatesEvaluated: candidates.length,
+      scanScope: {
+        totalMatchingListings: filteredListings.length,
+        scannedListings: filteredListings.length,
+        economicallyEvaluatedListings: candidates.filter(c => c.economic.comparable).length,
+        partialScan: false,
+        budgetExhausted: false,
+      },
       counts: ranked.counts,
       items: ranked.items.slice(start, start + input.limit),
       page: input.page,
@@ -273,6 +335,7 @@ export function matching({ state, id: action, organizationId, body, method }: De
         manualLocation: input.manualLocation,
         manualEmptyKm: input.manualEmptyKm,
         manualLoadedKm: input.manualLoadedKm,
+        distanceSource: input.distanceSource,
         driveHours: input.driveHours,
         waitHours: input.waitHours,
         vehicleDays: input.vehicleDays,
@@ -284,6 +347,7 @@ export function matching({ state, id: action, organizationId, body, method }: De
           fuelPrice: input.fuelPrice,
           fuelPriceCurrency: input.fuelPriceCurrency,
           exchange: input.exchange,
+          variableOnly: input.variableOnly,
         }),
       },
       alternatives: [],
@@ -331,8 +395,10 @@ export function matching({ state, id: action, organizationId, body, method }: De
     const returnTargetCity = input.returnTargetCity ?? trip?.snapshot.originCity ?? 'İstanbul';
     const returnTargetCountry = input.returnTargetCountry ?? trip?.snapshot.originCountry ?? 'TR';
     const availableFrom = input.availableFrom ?? trip?.deliveredAt ?? trip?.plannedDelivery ?? nowIso;
-    const originCoords = cityCoords(originCity);
-    const targetCoords = cityCoords(returnTargetCity);
+
+    const baselinePayloadKg = input.baselinePayloadKg ?? trip?.snapshot.weightKg ?? 20000;
+    const baselineLoadedKm = input.baselineLoadedKm ?? '1860';
+    const baselineEmptyReturnKm = input.baselineEmptyReturnKm ?? fictionalDemoCorridorKm(originCity, returnTargetCity) ?? '1860';
 
     const baselineTrip = trip
       ? {
@@ -345,8 +411,10 @@ export function matching({ state, id: action, organizationId, body, method }: De
           plannedDelivery: trip.plannedDelivery,
           revenue: '3000.00',
           currency: 'EUR' as const,
-          loadedKm: input.baselineLoadedKm ?? '1800',
-          emptyKm: input.baselineEmptyKm ?? '200',
+          payloadKg: baselinePayloadKg,
+          loadedKm: baselineLoadedKm,
+          emptyKm: input.baselineEmptyKm ?? '18',
+          emptyReturnKm: baselineEmptyReturnKm,
           driveHours: '26',
           waitHours: '4',
           vehicleDays: '3.00',
@@ -355,6 +423,12 @@ export function matching({ state, id: action, organizationId, body, method }: De
 
     const results: ReturnLoadCandidate[] = [];
     for (const listing of visibleListings) {
+      const scoped = resolveCandidateDistance(input.candidateDistances, listing, vehicle, trailer);
+      const effectiveLoadedKm = scoped?.loadedKm ?? fictionalDemoCorridorKm(listing.terms.originCity, listing.terms.destinationCity) ?? input.manualLoadedKm;
+      const effectiveEmptyKm = scoped?.emptyKm ?? fictionalDemoApproachKm(originCity, listing.terms.originCity) ?? input.manualEmptyKm;
+      const effectivePostEmptyKm = scoped?.postEmptyKm ?? input.returnPostEmptyKm
+        ?? (listing.terms.destinationCity === returnTargetCity ? '0' : undefined);
+
       const candidate = evaluateReturnLoadCandidate({
         listing,
         vehicle,
@@ -369,26 +443,27 @@ export function matching({ state, id: action, organizationId, body, method }: De
           manualLocation: {
             city: originCity,
             country: originCountry,
-            lat: input.originLat ?? originCoords?.[0] ?? null,
-            lng: input.originLng ?? originCoords?.[1] ?? null,
+            lat: null,
+            lng: null,
             recordedAt: availableFrom,
             source: 'LAST_TRIP_DESTINATION',
           },
-          manualLoadedKm: input.manualLoadedKm,
-          manualEmptyKm: input.manualEmptyKm,
+          manualLoadedKm: effectiveLoadedKm,
+          manualEmptyKm: effectiveEmptyKm,
           returnTargetCity,
           returnTargetCountry,
-          returnTargetLat: input.returnTargetLat ?? targetCoords?.[0] ?? null,
-          returnTargetLng: input.returnTargetLng ?? targetCoords?.[1] ?? null,
           maxDetourKm: input.maxDetourKm,
           baselineTrip,
-          baselineEmptyKm: input.baselineEmptyKm,
-          baselineLoadedKm: input.baselineLoadedKm,
+          baselinePayloadKg,
+          baselineEmptyKm: input.baselineEmptyKm ?? '18',
+          baselineLoadedKm,
+          baselineEmptyReturnKm,
+          returnPostEmptyKm: effectivePostEmptyKm,
           finance: buildDemoFinanceContext({
             currency: input.currency,
             day,
-            loadedKm: input.manualLoadedKm,
-            emptyKm: input.manualEmptyKm,
+            loadedKm: effectiveLoadedKm,
+            emptyKm: effectiveEmptyKm,
             fuelPrice: input.fuelPrice,
             fuelPriceCurrency: input.fuelPriceCurrency,
             exchange: input.exchange,
@@ -410,6 +485,13 @@ export function matching({ state, id: action, organizationId, body, method }: De
       returnTargetCountry,
       availableFrom,
       currency: input.currency,
+      scanScope: {
+        totalMatchingListings: visibleListings.length,
+        scannedListings: visibleListings.length,
+        economicallyEvaluatedListings: ranked.filter(r => r.returnEconomics.comparable).length,
+        partialScan: false,
+        budgetExhausted: false,
+      },
       items: ranked.slice(start, start + input.limit),
       page: input.page,
       limit: input.limit,

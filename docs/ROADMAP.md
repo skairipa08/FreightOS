@@ -17,7 +17,8 @@
 | 07 | Açık yük pazaryerinde teklif öncesi maliyet ve kâr tahmini. |
 | 07.5 | Tarayıcı demosu ve özel çalışma alanının deneyim uyumu, CPIE örnekleri, mobil ticaret, operasyon ve bildirimler. |
 | 08 | Akıllı eşleştirme ve dönüş yükleri. Araç, yük, boş kilometre ve kârlılık odaklı deterministik öneri motoru, araç/treyler/sürücü kaynak planlama (Gantt) ayrımı. |
-| 09 | Gerçek kamyon rotası, otomatik mesafe, harita, GPS ve toll. Kamyona özel yönlendirme, araç kısıtları, ülke geçiş ücretleri. |
+| 08.5 | Eşleştirme ve ekonomik karar motoru doğruluk sağlamlaştırması: kuş uçuşu/Haversine mesafelerin operasyonel kararlardan tamamen kaldırılması, bilinmeyen boş km sıfır varsayımının kaldırılması, aday bazlı karayolu mesafe izolasyonu, gidiş/dönüş ayrı bacaklı CPIE dönüş yükü matematiği, 13 noktalı tahmin güncelliği, çoklu batch aday tarama, sürücü/teknik uyumluluk ve finans rol gizliliği sertleştirmesi. |
+| 09 | Gerçek kamyon rotası, otomatik mesafe, harita, GPS ve toll. Sağlayıcıdan bağımsız (PTV Logistics / HERE uyumlu) kamyon yönlendirme mimarisi: otomatik karayolu mesafesi (manuel km zorunluluğu olmadan), yüklü/yüksüz yol bölümlerinin ayrı hesabı, alternatif güzergâhların haritada gösterilmesi, en hızlı/en kısa/en düşük tahmini ekonomik maliyetli rotaların karşılaştırılması, otomatik geçiş ücretleri, araç kısıtları ve CPIE/eşleştirme motoruna doğrudan entegrasyon. |
 | 09.5 | Trafik, hava, rüzgâr ve sınır bekleme tahmini. Geçmiş ve canlı trafik, ETA bazlı hava, rüzgâr, eğim. |
 | 09.6 | Birleşik CPIE, rota alternatifleri ve AI karar motoru. Yakıt alımı optimizasyonu ve gelişmiş karar açıklamaları. |
 | 10 | Dijital belgeler ve güven. Dijital CMR, ePOD, belge arşivi, OCR, doğrulama ve uyuşmazlık yönetimi. |

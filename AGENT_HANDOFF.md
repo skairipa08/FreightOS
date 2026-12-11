@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Yok (Sprint 08 tamamlandı) |
-| Model | Gemini 4 Neon (Medium) |
-| Aktif sprint | 08 · Smart Matching, Return Loads & Economic Decision Engine |
-| Aktif Git dalı | `sprint/08-smart-matching` |
-| Başlangıç commit'i | `6410f64` (`docs: expand backend and engineering skills for Sprint 08`) |
-| Son checkpoint commit'i | `sprint/08-smart-matching^{/^docs: record Sprint 08 CI results and closing handoff}` |
-| Görev başlangıç zamanı | 2026-12-11T12:55:00+03:00 |
-| Son güncelleme zamanı | 2026-12-11T13:30:00+03:00 |
+| Aktif ajan | Yok (Sprint 08.5 tamamlandı) |
+| Model | Gemini 4 Neon (High) |
+| Aktif sprint | 08.5 · Matching & Economic Engine Correctness Hardening |
+| Aktif Git dalı | `sprint/08.5-matching-hardening` |
+| Başlangıç commit'i | `42b8f48f6d4f5b68e769d355854223930da47e14` (`sprint/08-smart-matching`) |
+| Son checkpoint commit'i | `sprint/08.5-matching-hardening^{/^docs: record Sprint 08.5 CI results and closing handoff}` |
+| Görev başlangıç zamanı | 2026-12-11T14:00:00+03:00 |
+| Son güncelleme zamanı | 2026-12-11T14:32:00+03:00 |
 | Görev durumu | `AVAILABLE` |
 | Aktif çalışma alanı | `D:/FreightOS` (`apps/web/next-env.d.ts` korunmuştur; çalışma ağacı temizdir) |
-| Sonraki görev | PR #7 ve taslak PR #8 inceleme sırasını yürüt ve onay sonrası Sprint 09 (gerçek kamyon rotası, otomatik mesafe, harita, GPS ve toll) aşamasına geç. |
+| Sonraki görev | PR inceleme zincirini (`#1` → `#8` → `#9`) sırayla yürüt ve onay sonrası Sprint 09 (PTV Logistics / HERE uyumlu sağlayıcıdan bağımsız gerçek kamyon rotası, otomatik mesafe, harita, GPS ve toll) aşamasına geç. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -366,3 +366,79 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 1. PR inceleme zincirini (`#1` → `#7` → `#8`) sırayla koru; kullanıcı onayı olmadan `main` dalına merge yapma.
 2. Sprint 09 (gerçek kamyon rotası, otomatik mesafe, harita, GPS ve toll) başlangıcında `docs/SPRINT_08_REPORT.md` Bölüm 14 geçiş kriterlerini uygula.
 3. Çalışma ağacı temiz ve `AVAILABLE` durumdadır; yeni ajan doğrudan protokolü okuyarak devralabilir.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T14:32:00+03:00
+- Ajan: Antigravity (Ana ajan; tek ajan akışı)
+- Model: Gemini 4 Neon (High) — alt ajan başlatılmadı; Carbon veya harici model kullanılmadı
+- Sprint: 08.5 · Matching & Economic Engine Correctness Hardening (+ Bağlayıcı Rota ve Mesafe Kararı)
+- Görev: Eşleştirme ve ekonomik karar motoru doğruluk sertleştirmesi (P0/P1/P2), kuş uçuşu/Haversine mesafelerinin operasyonel kararlardan tamamen kaldırılması, 50k benchmark ve taslak PR #9 teslimi
+- Başlangıç commit'i: `42b8f48f6d4f5b68e769d355854223930da47e14` (`sprint/08-smart-matching`)
+- Bitiş commit'i: `sprint/08.5-matching-hardening^{/^docs: record Sprint 08.5 CI results and closing handoff}`
+- Git dalı: `sprint/08.5-matching-hardening`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- Bağlayıcı Rota ve Mesafe Kararı kalıcı olarak `AGENTS.md`, `.agents/skills/freightos-algorithm-engineering/SKILL.md`, `docs/ROADMAP.md`, `docs/FEATURE_STATUS.md` ve `AGENT_HANDOFF.md` dosyalarına işlendi; `haversineKm`, `STRAIGHT_LINE_APPROXIMATE`, `PROXIMITY` / `PROXIMITY_CORRIDOR` ve `DEMO_CITY_COORDS` kaldırıldı; Sprint 09 için sağlayıcıdan bağımsız `routeProviderContractSchema` (PTV Logistics / HERE uyumlu) tanımlandı.
+- TDD Red → Green akışıyla `apps/api/test/matching.hardening.unit.test.ts` (12 regresyon testi, 10'u düzeltme öncesi kırmızı) üzerinden P0/P1 hataları yeniden üretildi ve giderildi: bilinmeyen `emptyKm` `'0'` varsayımı kaldırıldı, aynı şehir otomatik `0 km` sayılmıyor, `candidateRoadDistanceInputSchema` ile ilan bazlı karayolu mesafesi izole edildi, ortak manuel mesafe sentetik (`comparable: false`) olarak etiketlendi.
+- `evaluateReturnLoadEconomics` `@freightos/cpie` üzerinde 3 ayrı yol bacağına (Leg 1 gidiş, Leg 2A boş dönüş, Leg 2B yaklaşma + dönüş yüklü + dönüş sonrası boş) bölündü; sabit `15000` kg varsayımı ve tek bacak/aynı kalem hatası giderildi; `doubleCountingChecked` dürüst doğrulamaya bağlandı.
+- `economicScope` (`FULL | VARIABLE | UNAVAILABLE`) ve `CandidateFinder` içinde 13 noktalı `MarketEstimate` güncellik doğrulaması eklendi; eksik `snapshot.profiles` otomatik reddedildi.
+- `eligibility.ts` içinde `ON_TRIP`/aktif sefer gelecek müsaitliği ile `MAINTENANCE` ayrıldı (`ACTIVE_TRIP_ETA_UNVERIFIED`), planlanan teslimatı aşan aktif seferler `TRIP_DELAYED_AVAILABILITY_UNVERIFIED` ile engellendi, ehliyet sınıfı uyumluluğu (`CE`/`C`/`C1`/`B`), ADR belge doğrulama ayrımı, reefer sıcaklık aralığı doğrulaması ve çekici/dorse/kombinasyon kapasite ayrımı eklendi.
+- `CandidateFinder.loadSearchBatch` tek `take: 200` yerine cursor tabanlı çoklu batch taramasıyla (`maxScanBudget: 2000`) 201+ sıradaki kârlı ilanları da kapsayacak şekilde güncellendi; `scanScope` eklendi; `VIEWER` rolü için özel taşıyıcı finans verileri sunucu tarafında gizlendi (`FINANCE_ACCESS_RESTRICTED`).
+- `apps/web` üzerinde `marketplace-matching.tsx`, `marketplace-workspace.tsx`, `finance-calculator.tsx`, `private-workspace.css` ve `demo-workspace/matching.ts` içinde TR/EN/DE gerekçe ve enum yerelleştirme, seçici taşma düzeltmesi, kompakt kartlar, `CONDITIONAL` doğrulama kutusu ve `CPIE detayına geç` girdi aktarımı tamamlandı.
+
+#### Değiştirilen dosyalar
+
+- `AGENTS.md`, `AGENT_HANDOFF.md`, `.agents/skills/freightos-algorithm-engineering/SKILL.md`
+- `docs/{ROADMAP.md,FEATURE_STATUS.md,SPRINT_08_5_PROGRESS.md,SPRINT_08_5_REPORT.md}`
+- `packages/contracts/src/matching.ts`, `packages/matching/src/{economics.ts,eligibility.ts,location.ts,policy.ts,ranker.ts,return-loads.ts,types.ts}`
+- `apps/api/{package.json,src/{matching.ts,matching-candidates.ts},test/{matching.unit.test.ts,matching.hardening.unit.test.ts,matching.integration.test.ts}}`
+- `apps/web/src/{app/private-workspace/private-workspace.css,features/demo-workspace/{fixtures.ts,matching.ts},features/private-workspace/{finance-calculator.tsx,marketplace-matching.tsx,marketplace-workspace.tsx}}`
+- `scripts/benchmark-matching.cjs`, `tests/e2e/matching.spec.ts`
+
+#### Mimari kararlar
+
+- Gerçek karayolu verisi yoksa mesafe `UNAVAILABLE` bırakılır; kuş uçuşu/Haversine asla operasyonel skor, CPIE, boş km veya dönüş yükü katkısı için kullanılmaz.
+- Mevcut Prisma 6 ve PostgreSQL 17 şeması korundu; Sprint 08.5'te şema migration'ı eklenmedi.
+
+#### Veritabanı değişiklikleri
+
+- Yeni veritabanı migration'ı yapılmadı (`202612110001_smart_matching` korundu).
+
+#### Bağımlılıklar
+
+- Yeni harici npm bağımlılığı, Playwright CLI, MCP sunucusu veya ücretli rota/toll servisi kurulmadı.
+
+#### Test sonuçları
+
+- Build (`pnpm build`): 5/5 paket geçti.
+- Typecheck (`pnpm typecheck`): 8/8 görev geçti (strict TypeScript).
+- Lint (`pnpm lint`): 0 hata (2 mevcut TanStack Table uyarısı).
+- Unit test (`pnpm test`): 37/37 geçti (25 önceki + 12 yeni Sprint 08.5 sertleştirme testi; düzeltme öncesi 10/12 kırmızıydı).
+- Integration test (`pnpm test:integration`): 7/7 dosya, 30/30 test geçti (`freightos_test`; 205 ilan cursor taraması, `VIEWER` redaksiyonu, 13 noktalı güncellik, mesafe izolasyonu).
+- E2E (`pnpm test:e2e` ve `pnpm test:e2e:backend`): 17/17 açık web/demo + 6/6 arka uç Playwright testi geçti.
+- Migration (`pnpm test:migration`): Sprint 04 → 08 yükseltmesi ve boş şema kurulumu geçti.
+- Performans benchmark (`scripts/benchmark-matching.cjs`, 50.000 kurgusal ilan, 30 tekrar): `candidateQueryMs` P50=292,71 ms / P95=508,75 ms; `eligibilityMs` P50=159,10 ms / P95=204,07 ms; `cpieMs` P50=117,14 ms / P95=141,86 ms; `alternativesMs` P50=24,70 ms / P95=41,34 ms; `rankingMs` P50=1,18 ms / P95=2,43 ms; `domainTotalMs` P50=608,23 ms / P95=812,53 ms; Gerçek API E2E Tam Tarama (`ES` 1.000/1.000) P50=262,61 ms / P95=621,00 ms; Gerçek API E2E Kısmi Tarama (`TR` 2.000/16.333) P50=572,51 ms / P95=634,35 ms.
+- Güvenlik kontrolü: `git diff sprint/08-smart-matching..HEAD` taraması temiz; `apps/web/next-env.d.ts` commit edilmedi.
+
+#### GitHub durumu
+
+- Commit'ler: `629e93c`, `ed0df8d`, `7027a6a`, `05cf947` ve bu devir kapanış commit'i.
+- Push durumu: `sprint/08.5-matching-hardening` uzak `origin` deposuna gönderildi.
+- Pull request: Taslak PR [#9](https://github.com/skairipa08/FreightOS/pull/9) (`sprint/08.5-matching-hardening` → `sprint/08-smart-matching`).
+- CI sonucu: `05cf947` için [Quality · push (`48772730598`)](https://github.com/skairipa08/FreightOS/actions/runs/48772730598/job/149940739668) (`3m42s`) ve [Quality · pull_request (`48772739707`)](https://github.com/skairipa08/FreightOS/actions/runs/48772739707/job/149940770112) (`4m52s`) başarılı geçti.
+- Gönderilmemiş değişiklikler: Yok.
+
+#### Bilinen hatalar ve eksikler
+
+- Gerçek kamyon rota ağı, otomatik karayolu mesafesi, alternatif harita rotaları, otomatik toll ve canlı ETA henüz uygulanmamıştır (`routeProviderContractSchema` Sprint 09 geçiş sözleşmesi olarak tanımlanmıştır).
+- `adrVerifiedCertificate` ve `reeferMinTempC` / `reeferMaxTempC` alanları opsiyonel domain alanıdır; belge yükleme ve OCR Sprint 10 kapsamındadır.
+- Çoklu batch tarama varsayılan bütçesi `2.000` ilandır (`partialScan` bayrağı açıkça raporlanır).
+
+#### Sonraki ajana devir notu
+
+1. PR inceleme zincirini (`#1` → `#8` → `#9`) sırayla koru; kullanıcı onayı olmadan `main` dalına merge yapma.
+2. Sprint 09'a geçerken `AGENTS.md`, `docs/ROADMAP.md` ve `packages/contracts/src/matching.ts` içindeki `routeProviderContractSchema` üzerinden PTV Logistics / HERE uyumlu sağlayıcıdan bağımsız kamyon rotası ve otomatik geçiş ücreti entegrasyonunu başlat (ücretli abonelik/API satın alımı için kullanıcı onayı al).
+3. Çalışma ağacı temiz ve `AVAILABLE` durumdadır.

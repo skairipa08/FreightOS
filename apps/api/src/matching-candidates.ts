@@ -19,14 +19,28 @@ import type {
   MatchingVehicleInput,
 } from '@freightos/matching';
 import type { FinanceProfile, MarketEstimate, Prisma } from '@prisma/client';
+import { engineVersion, validSource } from './cpie';
+import { canonical } from './finance-estimates';
 import { company, companyFields, availableListing } from './marketplace-access';
 import { openTrip } from './trip-rules';
 
 type ProfileData = FinanceProfileInput;
 
+export interface MatchingScanScope {
+  totalMatchingListings: number;
+  scannedListings: number;
+  economicallyEvaluatedListings: number;
+  partialScan: boolean;
+  budgetExhausted: boolean;
+}
+
 export interface LoadedMatchingBatch {
   organizationTimeZone: string;
   listings: MatchingListingInput[];
+  totalMatchingListings: number;
+  scannedListings: number;
+  partialScan: boolean;
+  budgetExhausted: boolean;
   vehicles: MatchingVehicleInput[];
   drivers: MatchingDriverInput[];
   openTrips: MatchingTripWindow[];
@@ -38,6 +52,9 @@ export interface LoadedMatchingBatch {
   consumptionCurves: Map<string, { curve: Curve; version: number }>;
   estimatesByListing: Map<string, MarketEstimate[]>;
 }
+
+const DEFAULT_BATCH_SIZE = 200;
+const DEFAULT_MAX_SCAN_BUDGET = 2000;
 
 function parseProfile(row: FinanceProfile): ProfileData | null {
   const parsed = profileInput.safeParse({
@@ -66,7 +83,9 @@ export class CandidateFinder {
       pickupFrom?: string;
       pickupTo?: string;
       listingId?: string;
-      limitCandidates?: number;
+      canViewFinance?: boolean;
+      maxScanBudget?: number;
+      batchSize?: number;
     },
   ): Promise<LoadedMatchingBatch> {
     const {
@@ -80,7 +99,9 @@ export class CandidateFinder {
       pickupFrom,
       pickupTo,
       listingId,
-      limitCandidates = 200,
+      canViewFinance = true,
+      maxScanBudget = DEFAULT_MAX_SCAN_BUDGET,
+      batchSize = DEFAULT_BATCH_SIZE,
     } = params;
 
     const listingWhere: Prisma.MarketplaceListingWhereInput = listingId
@@ -107,19 +128,9 @@ export class CandidateFinder {
             : {}),
         };
 
-    const [orgRow, listingRows, vehicleRows, driverRows, openTripRows, completedTripRows, profileRows] = await Promise.all([
+    const [orgRow, totalMatchingListings, vehicleRows, driverRows, openTripRows, completedTripRows, profileRows] = await Promise.all([
       tx.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { timeZone: true } }),
-      tx.marketplaceListing.findMany({
-        where: listingWhere,
-        orderBy: [{ deadline: 'asc' }, { publishedAt: 'desc' }, { id: 'asc' }],
-        take: limitCandidates,
-        include: {
-          organization: { select: companyFields },
-          recipient: { select: companyFields },
-          saves: { where: { organizationId }, select: { organizationId: true }, take: 1 },
-          bids: { where: { carrierId: organizationId }, select: { status: true }, take: 1 },
-        },
-      }),
+      tx.marketplaceListing.count({ where: listingWhere }),
       tx.vehicle.findMany({
         where: { organizationId, archivedAt: null },
         orderBy: [{ plate: 'asc' }, { id: 'asc' }],
@@ -154,14 +165,55 @@ export class CandidateFinder {
           snapshot: true,
         },
       }),
-      tx.financeProfile.findMany({
-        where: { organizationId, effectiveOn: { lte: new Date(day) } },
-        orderBy: [{ effectiveOn: 'desc' }, { version: 'desc' }],
-      }),
+      canViewFinance
+        ? tx.financeProfile.findMany({
+            where: { organizationId, effectiveOn: { lte: new Date(day) } },
+            orderBy: [{ effectiveOn: 'desc' }, { version: 'desc' }],
+          })
+        : Promise.resolve([] as FinanceProfile[]),
     ]);
 
+    const listingInclude = {
+      organization: { select: companyFields },
+      recipient: { select: companyFields },
+      saves: { where: { organizationId }, select: { organizationId: true }, take: 1 },
+      bids: { where: { carrierId: organizationId }, select: { status: true }, take: 1 },
+    } as const;
+
+    // Cursor-based multi-batch scanning across matching listings within safe compute budget
+    type ListingRowWithIncludes = Prisma.MarketplaceListingGetPayload<{ include: typeof listingInclude }>;
+    const listingRows: ListingRowWithIncludes[] = [];
+    if (listingId) {
+      const single = await tx.marketplaceListing.findMany({
+        where: listingWhere,
+        take: 1,
+        include: listingInclude,
+      });
+      listingRows.push(...single);
+    } else {
+      let cursorId: string | undefined;
+      while (listingRows.length < maxScanBudget) {
+        const remaining = maxScanBudget - listingRows.length;
+        const take = Math.min(batchSize, remaining);
+        const pageRows = await tx.marketplaceListing.findMany({
+          where: listingWhere,
+          orderBy: [{ deadline: 'asc' }, { id: 'asc' }],
+          take,
+          ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+          include: listingInclude,
+        });
+        listingRows.push(...pageRows);
+        if (pageRows.length < take) break;
+        cursorId = pageRows[pageRows.length - 1].id;
+      }
+    }
+
+    const scannedListings = listingRows.length;
+    const partialScan = scannedListings < totalMatchingListings;
+    const budgetExhausted = scannedListings >= maxScanBudget && scannedListings < totalMatchingListings;
+
     const listingIds = listingRows.map(l => l.id);
-    const estimateRows = listingIds.length
+    const estimateRows = canViewFinance && listingIds.length
       ? await tx.marketEstimate.findMany({
           where: { organizationId, listingId: { in: listingIds } },
           orderBy: [{ createdAt: 'desc' }],
@@ -217,10 +269,12 @@ export class CandidateFinder {
         pallets: row.pallets,
         equipment: row.equipment,
         trailerKind,
+        technicalMaxCombinationKg: tech?.maxCombinationKg ?? cat?.technical?.maxCombinationKg ?? null,
+        technicalMaxGrossKg: tech?.maxGrossKg ?? cat?.technical?.maxGrossKg ?? null,
         lastKnownCity: row.lastKnownCity,
         lastKnownCountry: row.lastKnownCountry,
-        lastKnownLat: row.lastKnownLat,
-        lastKnownLng: row.lastKnownLng,
+        lastKnownLat: null,
+        lastKnownLng: null,
         locationRecordedAt: row.locationRecordedAt?.toISOString() ?? null,
         locationSource:
           row.locationSource === 'MANUAL' || row.locationSource === 'LAST_TRIP_DESTINATION'
@@ -296,6 +350,10 @@ export class CandidateFinder {
     return {
       organizationTimeZone: orgRow.timeZone,
       listings,
+      totalMatchingListings,
+      scannedListings,
+      partialScan,
+      budgetExhausted,
       vehicles,
       drivers,
       openTrips,
@@ -318,6 +376,7 @@ export class CandidateFinder {
       driver: MatchingDriverInput | null;
       currency: MatchingFinanceContext['currency'];
       day: string;
+      canViewFinance?: boolean;
       loadedKm?: string;
       emptyKm?: string;
       driveHours?: string;
@@ -326,18 +385,29 @@ export class CandidateFinder {
       fuelPrice?: string;
       fuelPriceCurrency?: MatchingFinanceContext['fuelPriceCurrency'];
       exchange?: MatchingFinanceContext['exchange'];
+      variableOnly?: boolean;
+      syntheticDistanceUsed?: boolean;
     },
   ): MatchingFinanceContext {
+    if (params.canViewFinance === false) {
+      return {
+        currency: params.currency,
+        date: params.day,
+        restrictedByRole: true,
+      };
+    }
+
     const { listing, vehicle, trailer, driver, currency, day, loadedKm, emptyKm, driveHours, waitHours, vehicleDays } = params;
     const company = batch.companyProfile;
     const motor = batch.vehicleProfiles.get(vehicle.id);
     const driverProf = driver ? batch.driverProfiles.get(driver.id) : undefined;
     const curveEntry = batch.consumptionCurves.get(vehicle.id) ?? batch.consumptionCurves.get('__ORG__');
 
-    const totalKmNum = (Number(loadedKm ?? 0) || 0) + (Number(emptyKm ?? 0) || 0);
+    const hasKnownKm = loadedKm !== undefined && emptyKm !== undefined;
+    const totalKmNum = hasKnownKm ? (Number(loadedKm) || 0) + (Number(emptyKm) || 0) : 0;
     const lines: CostInput[] = [];
     const maint = motor?.config.maintenancePerKm ?? company?.maintenancePerKm;
-    if (maint !== undefined && totalKmNum > 0) {
+    if (maint !== undefined && hasKnownKm && totalKmNum > 0) {
       const policy = motor?.config.maintenancePerKm !== undefined ? motor.config : company!;
       lines.push({
         category: 'MAINT',
@@ -350,7 +420,7 @@ export class CandidateFinder {
       });
     }
     const tyres = motor?.config.tyresPerKm ?? company?.tyresPerKm;
-    if (tyres !== undefined && totalKmNum > 0) {
+    if (tyres !== undefined && hasKnownKm && totalKmNum > 0) {
       const policy = motor?.config.tyresPerKm !== undefined ? motor.config : company!;
       lines.push({
         category: 'TYRE',
@@ -372,7 +442,7 @@ export class CandidateFinder {
         currency: driverProf.config.currency,
         source: driverProf.config.source,
       });
-    } else if (driverProf?.config.perHour !== undefined || company?.driverPerHour !== undefined) {
+    } else if ((driverProf?.config.perHour !== undefined || company?.driverPerHour !== undefined) && hasKnownKm) {
       const hrs = Number(driveHours ?? Math.max(1, totalKmNum / 72).toFixed(2)) + Number(waitHours ?? 2);
       const rate = driverProf?.config.perHour ?? company!.driverPerHour!;
       const policy = driverProf?.config.perHour !== undefined ? driverProf.config : company!;
@@ -387,29 +457,97 @@ export class CandidateFinder {
       });
     }
 
-    // Check existing MarketEstimate freshness against listing version and latest profile versions
+    const manualFuelPrice = params.fuelPrice;
+    const manualFuelCurrency = params.fuelPriceCurrency ?? currency;
+    const validCurrency = financeCurrency.safeParse(company?.currency).data ?? currency;
+    const effectiveFuelPrice = manualFuelPrice ?? company?.fuelPrice;
+    const requestedScope = params.variableOnly ? 'VARIABLE' : 'FULL';
+
+    // 13-point strict MarketEstimate freshness validation:
+    // Missing snapshot or profile references NEVER default to fresh!
     let existingEstimate: MatchingFinanceContext['existingEstimate'] = null;
-    const candidates = batch.estimatesByListing.get(listing.id) ?? [];
-    for (const est of candidates) {
-      const estInput = est.input as { vehicleId?: string; trailerId?: string; currency?: string } | null;
-      const estSnap = est.snapshot as { profiles?: Array<{ kind: string; version: number }> } | null;
-      const sameAssets = estInput?.vehicleId === vehicle.id && (estInput?.trailerId ?? null) === (trailer?.id ?? null);
-      const sameCurrency = (estInput?.currency ?? null) === currency;
-      if (!sameAssets || !sameCurrency) continue;
+    if (!params.syntheticDistanceUsed) {
+      const candidates = batch.estimatesByListing.get(listing.id) ?? [];
+      for (const est of candidates) {
+        const estInput = est.input as {
+          vehicleId?: string | null;
+          trailerId?: string | null;
+          driverId?: string | null;
+          currency?: string;
+          date?: string;
+          loadedKm?: string;
+          emptyKm?: string;
+          driveHours?: string;
+          waitHours?: string;
+          vehicleDays?: string;
+          fuelPrice?: string;
+          exchange?: unknown[];
+          costContext?: { scope?: string };
+        } | null;
+        const estSnap = est.snapshot as {
+          profiles?: Array<{ kind: string; id?: string; version: number }>;
+          policy?: { company?: { fuelPrice?: string; source?: { validOn?: string; expiresOn?: string } } };
+          revenueSource?: { label?: string; agreed?: { amount?: string; currency?: string } };
+          taxBasis?: string;
+        } | null;
 
-      const parsedResult = calculationResult.safeParse(est.result);
-      if (!parsedResult.success) continue;
+        if (!estInput || !estSnap || !Array.isArray(estSnap.profiles)) continue;
 
-      const snapCompany = estSnap?.profiles?.find(p => p.kind === 'COMPANY');
-      const snapVehicle = estSnap?.profiles?.find(p => p.kind === 'VEHICLE');
-      const snapCurve = estSnap?.profiles?.find(p => p.kind === 'CONSUMPTION');
-      const profileStale =
-        (batch.companyProfileVersion !== null && snapCompany && snapCompany.version !== batch.companyProfileVersion)
-        || (motor && snapVehicle && snapVehicle.version !== motor.version)
-        || (curveEntry && snapCurve && snapCurve.version !== curveEntry.version);
+        // 1. Listing revision
+        if (est.listingVersion !== listing.version) continue;
+        // 2. Vehicle & trailer match
+        if (estInput.vehicleId !== vehicle.id || (estInput.trailerId ?? null) !== (trailer?.id ?? null)) continue;
+        // 3. Driver & driver profile version match
+        if ((estInput.driverId ?? null) !== (driver?.id ?? null)) continue;
+        const snapDriver = estSnap.profiles.find(p => p.kind === 'DRIVER');
+        if (driverProf && (!snapDriver || snapDriver.version !== driverProf.version)) continue;
+        // 4. Company profile match
+        const snapCompany = estSnap.profiles.find(p => p.kind === 'COMPANY');
+        if (batch.companyProfileVersion !== null && (!snapCompany || snapCompany.version !== batch.companyProfileVersion)) continue;
+        // 5. Vehicle profile match
+        const snapVehicle = estSnap.profiles.find(p => p.kind === 'VEHICLE');
+        if (motor && (!snapVehicle || snapVehicle.version !== motor.version)) continue;
+        // 6. Consumption curve version & validity date match
+        const snapCurve = estSnap.profiles.find(p => p.kind === 'CONSUMPTION');
+        if (curveEntry && (!snapCurve || snapCurve.version !== curveEntry.version || !validSource(curveEntry.curve.source, day))) {
+          continue;
+        }
+        // 7. Fuel price & date validity match
+        if (estInput.currency !== currency || estInput.date !== day) continue;
+        if (effectiveFuelPrice !== undefined && estInput.fuelPrice !== undefined && Number(estInput.fuelPrice) !== Number(effectiveFuelPrice)) {
+          continue;
+        }
+        if (manualFuelPrice !== undefined && Number(estInput.fuelPrice ?? -1) !== Number(manualFuelPrice)) {
+          continue;
+        }
+        // 8. FX rates match
+        if (canonical(estInput.exchange ?? []) !== canonical(params.exchange ?? [])) continue;
+        // 9. Distances match current request inputs
+        if (loadedKm !== undefined && Number(estInput.loadedKm ?? -1) !== Number(loadedKm)) continue;
+        if (emptyKm !== undefined && Number(estInput.emptyKm ?? -1) !== Number(emptyKm)) continue;
+        // 10. Duration inputs match
+        if (driveHours !== undefined && Number(estInput.driveHours ?? -1) !== Number(driveHours)) continue;
+        if (waitHours !== undefined && Number(estInput.waitHours ?? -1) !== Number(waitHours)) continue;
+        if (vehicleDays !== undefined && Number(estInput.vehicleDays ?? -1) !== Number(vehicleDays)) continue;
+        // 11. Revenue & taxBasis match current listing terms
+        if (
+          estSnap.revenueSource?.label === 'MARKETPLACE_LISTING'
+          && (estSnap.revenueSource.agreed?.amount !== listing.terms.price
+            || estSnap.revenueSource.agreed?.currency !== listing.terms.currency)
+        ) {
+          continue;
+        }
+        if (estSnap.taxBasis && estSnap.taxBasis !== listing.terms.taxBasis) continue;
+        // 12. Calculation scope match
+        const estScope = estInput.costContext?.scope ?? 'FULL';
+        if (estScope !== requestedScope) continue;
 
-      const fresh = est.listingVersion === listing.version && !profileStale;
-      if (fresh) {
+        const parsedResult = calculationResult.safeParse(est.result);
+        if (!parsedResult.success) continue;
+        // 13. CPIE engine version match
+        if (parsedResult.data.engineVersion !== engineVersion) continue;
+        if ((parsedResult.data.coverage ?? 'PARTIAL') !== requestedScope) continue;
+
         existingEstimate = {
           id: est.id,
           listingVersion: est.listingVersion,
@@ -419,6 +557,7 @@ export class CandidateFinder {
           totalCost: parsedResult.data.totalCost,
           margin: parsedResult.data.margin,
           profitPerDay: parsedResult.data.profitPerDay,
+          coverage: parsedResult.data.coverage ?? 'PARTIAL',
           evidence: parsedResult.data.evidence,
           fresh: true,
         };
@@ -426,15 +565,11 @@ export class CandidateFinder {
       }
     }
 
-    const manualFuelPrice = params.fuelPrice;
-    const manualFuelCurrency = params.fuelPriceCurrency ?? currency;
-    const validCurrency = financeCurrency.safeParse(company?.currency).data ?? currency;
-
     return {
       currency,
       date: day,
       curve: curveEntry?.curve,
-      fuelPrice: manualFuelPrice ?? company?.fuelPrice,
+      fuelPrice: effectiveFuelPrice,
       fuelPriceCurrency: manualFuelPrice !== undefined ? manualFuelCurrency : validCurrency,
       fuelSource: manualFuelPrice !== undefined
         ? { label: 'MANUAL_MATCHING_INPUT', evidence: 'C' }
@@ -444,6 +579,7 @@ export class CandidateFinder {
       targetMargin: company?.targetMargin,
       lines,
       exchange: params.exchange ?? [],
+      variableOnly: params.variableOnly,
       existingEstimate,
     };
   }

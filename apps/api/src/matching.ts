@@ -8,6 +8,7 @@ import {
   returnLoadSearchInputSchema,
   returnLoadResponseSchema,
   storedTripSnapshotSchema,
+  type CandidateRoadDistanceInput,
   type MatchingCandidate,
   type MatchingEvaluateInput,
   type MatchingSearchInput,
@@ -22,6 +23,7 @@ import {
   findAlternativeAssets,
   rankCandidates,
   rankReturnLoadCandidates,
+  type MatchingListingInput,
   type MatchingVehicleInput,
 } from '@freightos/matching';
 import type { Prisma } from '@prisma/client';
@@ -35,6 +37,30 @@ import { CandidateFinder } from './matching-candidates';
 import { Contract } from './openapi';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
 
+function normalizeCity(v: string | null | undefined): string {
+  return (v ?? '').trim().toLocaleLowerCase('en-US');
+}
+
+function resolveCandidateDistance(
+  entries: readonly CandidateRoadDistanceInput[],
+  params: {
+    listing: MatchingListingInput;
+    vehicle: MatchingVehicleInput;
+    trailer: MatchingVehicleInput | null;
+  },
+): CandidateRoadDistanceInput | undefined {
+  const { listing, vehicle, trailer } = params;
+  return entries.find(entry => {
+    if (entry.listingId !== listing.id || entry.listingVersion !== listing.version) return false;
+    if (entry.vehicleId !== undefined && entry.vehicleId !== vehicle.id) return false;
+    if (entry.trailerId !== undefined && (entry.trailerId ?? null) !== (trailer?.id ?? null)) return false;
+    if (entry.originCity !== undefined && normalizeCity(entry.originCity) !== normalizeCity(vehicle.lastKnownCity)) return false;
+    if (entry.pickupCity !== undefined && normalizeCity(entry.pickupCity) !== normalizeCity(listing.terms.originCity)) return false;
+    if (entry.deliveryCity !== undefined && normalizeCity(entry.deliveryCity) !== normalizeCity(listing.terms.destinationCity)) return false;
+    return true;
+  });
+}
+
 @Injectable()
 export class MatchingService {
   constructor(
@@ -45,6 +71,7 @@ export class MatchingService {
 
   async search(request: ApiRequest, input: MatchingSearchInput) {
     const startTotal = performance.now();
+    const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
     return this.store.db.$transaction(async tx => {
       const { organizationId } = await marketActor(tx, request, 'carrier');
       const now = new Date();
@@ -62,6 +89,7 @@ export class MatchingService {
         destinationCity: input.destinationCity,
         pickupFrom: input.pickupFrom,
         pickupTo: input.pickupTo,
+        canViewFinance,
       });
       const candidateQueryMs = Number((performance.now() - tQueryStart).toFixed(2));
 
@@ -96,6 +124,13 @@ export class MatchingService {
           sortBy: input.sortBy,
           currency: input.currency,
           totalCandidatesEvaluated: 0,
+          scanScope: {
+            totalMatchingListings: batch.totalMatchingListings,
+            scannedListings: batch.scannedListings,
+            economicallyEvaluatedListings: 0,
+            partialScan: batch.partialScan,
+            budgetExhausted: batch.budgetExhausted,
+          },
           counts: { eligible: 0, conditional: 0, ineligible: 0 },
           items: [],
           page: input.page,
@@ -105,6 +140,8 @@ export class MatchingService {
             candidateQueryMs,
             eligibilityMs: 0,
             cpieMs: 0,
+            alternativesMs: 0,
+            rankingMs: 0,
             totalMs: Number((performance.now() - startTotal).toFixed(2)),
           },
         };
@@ -113,8 +150,29 @@ export class MatchingService {
       const candidates: MatchingCandidate[] = [];
       let eligibilityMs = 0;
       let cpieMs = 0;
+      let alternativesMs = 0;
+
+      // Single shared manual distance MUST NOT be broadcast across different routes as real comparable economics
+      const sharedSynthetic = input.syntheticScenarioDistance
+        ?? (input.manualLoadedKm !== undefined || input.manualEmptyKm !== undefined
+          ? {
+              loadedKm: input.manualLoadedKm ?? '0',
+              emptyKm: input.manualEmptyKm ?? '0',
+              label: 'SHARED_LEGACY_SCENARIO',
+            }
+          : undefined);
 
       for (const listing of batch.listings) {
+        const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+          listing,
+          vehicle: selectedVehicle,
+          trailer: selectedTrailer,
+        });
+        const useSynthetic = !scopedDist && sharedSynthetic !== undefined;
+        const effectiveLoadedKm = scopedDist?.loadedKm ?? sharedSynthetic?.loadedKm;
+        const effectiveEmptyKm = scopedDist?.emptyKm ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
+        const distanceSource = scopedDist?.source;
+
         const tEvalStart = performance.now();
         const finance = this.finder.buildFinanceContext(batch, {
           listing,
@@ -123,11 +181,14 @@ export class MatchingService {
           driver: selectedDriver,
           currency: input.currency,
           day,
-          loadedKm: input.manualLoadedKm,
-          emptyKm: input.manualEmptyKm,
+          canViewFinance,
+          loadedKm: effectiveLoadedKm,
+          emptyKm: effectiveEmptyKm,
           fuelPrice: input.fuelPrice,
           fuelPriceCurrency: input.fuelPriceCurrency,
           exchange: input.exchange,
+          variableOnly: input.variableOnly,
+          syntheticDistanceUsed: useSynthetic,
         });
         const tCpieStart = performance.now();
         const candidate = evaluateCandidatePair({
@@ -141,8 +202,10 @@ export class MatchingService {
             organizationId,
             organizationTimeZone: batch.organizationTimeZone,
             manualLocation: input.manualLocation,
-            manualEmptyKm: input.manualEmptyKm,
-            manualLoadedKm: input.manualLoadedKm,
+            manualEmptyKm: effectiveEmptyKm,
+            manualLoadedKm: effectiveLoadedKm,
+            distanceSource,
+            syntheticDistanceUsed: useSynthetic,
             lastTripDestination: batch.lastTripByVehicle.get(selectedVehicle.id) ?? null,
             finance,
           },
@@ -153,6 +216,7 @@ export class MatchingService {
         eligibilityMs += tCpieStart - tEvalStart;
 
         if (input.includeAlternatives && candidate.eligibility.status !== 'ELIGIBLE') {
+          const tAltStart = performance.now();
           candidate.alternatives = findAlternativeAssets({
             listing,
             vehicles: batch.vehicles,
@@ -167,17 +231,21 @@ export class MatchingService {
             excludeVehicleId: selectedVehicle.id,
             limit: 3,
           });
+          alternativesMs += performance.now() - tAltStart;
         }
         candidates.push(candidate);
       }
 
+      const tRankStart = performance.now();
       const ranked = rankCandidates({
         candidates,
         sortBy: input.sortBy,
         includeConditional: input.includeConditional,
         includeIneligible: input.includeIneligible,
       });
+      const rankingMs = Number((performance.now() - tRankStart).toFixed(2));
 
+      const economicallyEvaluatedListings = candidates.filter(c => c.economic.comparable).length;
       const start = (input.page - 1) * input.limit;
       const paged = ranked.items.slice(start, start + input.limit);
 
@@ -187,6 +255,13 @@ export class MatchingService {
         sortBy: input.sortBy,
         currency: input.currency,
         totalCandidatesEvaluated: candidates.length,
+        scanScope: {
+          totalMatchingListings: batch.totalMatchingListings,
+          scannedListings: batch.scannedListings,
+          economicallyEvaluatedListings,
+          partialScan: batch.partialScan,
+          budgetExhausted: batch.budgetExhausted,
+        },
         counts: ranked.counts,
         items: paged,
         page: input.page,
@@ -196,6 +271,8 @@ export class MatchingService {
           candidateQueryMs,
           eligibilityMs: Number(eligibilityMs.toFixed(2)),
           cpieMs: Number(cpieMs.toFixed(2)),
+          alternativesMs: Number(alternativesMs.toFixed(2)),
+          rankingMs,
           totalMs: Number((performance.now() - startTotal).toFixed(2)),
         },
       };
@@ -203,6 +280,7 @@ export class MatchingService {
   }
 
   async evaluate(request: ApiRequest, input: MatchingEvaluateInput) {
+    const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
     if (input.persistSnapshot && !permits(request.scope!.role, 'finance-estimate')) {
       throw new ForbiddenException();
     }
@@ -218,7 +296,7 @@ export class MatchingService {
         now,
         day,
         listingId: input.listingId,
-        limitCandidates: 1,
+        canViewFinance,
       });
 
       const listing = batch.listings[0];
@@ -238,6 +316,7 @@ export class MatchingService {
         driver,
         currency: input.currency,
         day,
+        canViewFinance,
         loadedKm: input.manualLoadedKm,
         emptyKm: input.manualEmptyKm,
         driveHours: input.driveHours,
@@ -246,6 +325,7 @@ export class MatchingService {
         fuelPrice: input.fuelPrice,
         fuelPriceCurrency: input.fuelPriceCurrency,
         exchange: input.exchange,
+        variableOnly: input.variableOnly,
       });
 
       const candidate = evaluateCandidatePair({
@@ -261,6 +341,7 @@ export class MatchingService {
           manualLocation: input.manualLocation,
           manualEmptyKm: input.manualEmptyKm,
           manualLoadedKm: input.manualLoadedKm,
+          distanceSource: input.distanceSource,
           driveHours: input.driveHours,
           waitHours: input.waitHours,
           vehicleDays: input.vehicleDays,
@@ -356,6 +437,7 @@ export class MatchingService {
   }
 
   async returnLoads(request: ApiRequest, input: ReturnLoadSearchInput) {
+    const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
     return this.store.db.$transaction(async tx => {
       const { organizationId } = await marketActor(tx, request, 'carrier');
       const now = new Date();
@@ -383,6 +465,7 @@ export class MatchingService {
         originCity: input.originCity,
         pickupFrom: input.pickupFrom,
         pickupTo: input.pickupTo,
+        canViewFinance,
       });
 
       const motorVehicles = batch.vehicles.filter(v => v.type !== 'TRAILER');
@@ -423,6 +506,13 @@ export class MatchingService {
           returnTargetCountry,
           availableFrom: availableFromIso,
           currency: input.currency,
+          scanScope: {
+            totalMatchingListings: batch.totalMatchingListings,
+            scannedListings: batch.scannedListings,
+            economicallyEvaluatedListings: 0,
+            partialScan: batch.partialScan,
+            budgetExhausted: batch.budgetExhausted,
+          },
           items: [],
           page: input.page,
           limit: input.limit,
@@ -433,10 +523,11 @@ export class MatchingService {
       const baselineDays = baselineTripRow
         ? Math.max(0.5, (baselineTripRow.plannedDelivery.getTime() - baselineTripRow.plannedPickup.getTime()) / 86_400_000).toFixed(2)
         : '1.00';
-      const baselineLoadedKm = input.baselineLoadedKm ?? String(baselineTripRow?.freight.distanceKm ?? 0);
+      const baselineLoadedKm = input.baselineLoadedKm ?? (baselineTripRow?.freight.distanceKm != null ? String(baselineTripRow.freight.distanceKm) : undefined);
       const baselineEmptyKm = input.baselineEmptyKm ?? '0';
+      const baselinePayloadKg = input.baselinePayloadKg ?? baselineTripRow?.freight.weightKg ?? null;
 
-      const baselineTrip = baselineTripRow && tripSnapshot
+      const baselineTrip = baselineTripRow && tripSnapshot && baselineLoadedKm !== undefined
         ? {
             id: baselineTripRow.id,
             originCity: tripSnapshot.originCity,
@@ -447,8 +538,10 @@ export class MatchingService {
             plannedDelivery: baselineTripRow.plannedDelivery.toISOString(),
             revenue: baselineTripRow.freight.rateAmount.toFixed(2),
             currency: baselineTripRow.freight.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
+            payloadKg: baselinePayloadKg,
             loadedKm: baselineLoadedKm,
             emptyKm: baselineEmptyKm,
+            emptyReturnKm: input.baselineEmptyReturnKm ?? null,
             driveHours: Math.max(1, Number(baselineLoadedKm) / 72).toFixed(2),
             waitHours: '2',
             vehicleDays: baselineDays,
@@ -459,15 +552,34 @@ export class MatchingService {
         ? {
             city: baselineOriginCity,
             country: baselineOriginCountry,
-            lat: input.originLat ?? vehicle.lastKnownLat ?? null,
-            lng: input.originLng ?? vehicle.lastKnownLng ?? null,
+            lat: null,
+            lng: null,
             recordedAt: availableFromIso,
             source: 'LAST_TRIP_DESTINATION' as const,
           }
         : null;
 
+      const sharedSynthetic = input.syntheticScenarioDistance
+        ?? (input.manualLoadedKm !== undefined || input.manualEmptyKm !== undefined
+          ? {
+              loadedKm: input.manualLoadedKm ?? '0',
+              emptyKm: input.manualEmptyKm ?? '0',
+              label: 'SHARED_LEGACY_SCENARIO',
+            }
+          : undefined);
+
       const results: ReturnLoadCandidate[] = [];
       for (const listing of batch.listings) {
+        const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+          listing,
+          vehicle,
+          trailer,
+        });
+        const useSynthetic = !scopedDist && sharedSynthetic !== undefined;
+        const effectiveLoadedKm = scopedDist?.loadedKm ?? sharedSynthetic?.loadedKm;
+        const effectiveEmptyKm = scopedDist?.emptyKm ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
+        const effectivePostEmptyKm = scopedDist?.postEmptyKm ?? input.returnPostEmptyKm;
+
         const finance = this.finder.buildFinanceContext(batch, {
           listing,
           vehicle,
@@ -475,11 +587,13 @@ export class MatchingService {
           driver,
           currency: input.currency,
           day,
-          loadedKm: input.manualLoadedKm,
-          emptyKm: input.manualEmptyKm,
+          canViewFinance,
+          loadedKm: effectiveLoadedKm,
+          emptyKm: effectiveEmptyKm,
           fuelPrice: input.fuelPrice,
           fuelPriceCurrency: input.fuelPriceCurrency,
           exchange: input.exchange,
+          syntheticDistanceUsed: useSynthetic,
         });
 
         const candidate = evaluateReturnLoadCandidate({
@@ -494,16 +608,21 @@ export class MatchingService {
             organizationTimeZone: batch.organizationTimeZone,
             availableAfterIso: availableFromIso,
             manualLocation,
-            manualLoadedKm: input.manualLoadedKm,
-            manualEmptyKm: input.manualEmptyKm,
+            manualLoadedKm: effectiveLoadedKm,
+            manualEmptyKm: effectiveEmptyKm,
+            distanceSource: scopedDist?.source,
+            syntheticDistanceUsed: useSynthetic,
             returnTargetCity: returnTargetCity ?? undefined,
             returnTargetCountry: returnTargetCountry ?? undefined,
-            returnTargetLat: input.returnTargetLat,
-            returnTargetLng: input.returnTargetLng,
             maxDetourKm: input.maxDetourKm,
             baselineTrip,
             baselineEmptyKm,
             baselineLoadedKm,
+            baselineEmptyReturnKm: input.baselineEmptyReturnKm,
+            baselineTollAmount: input.baselineTollAmount,
+            returnPostEmptyKm: effectivePostEmptyKm,
+            returnTollAmount: input.returnTollAmount,
+            baselinePayloadKg: baselinePayloadKg ?? undefined,
             finance,
           },
         });
@@ -513,6 +632,7 @@ export class MatchingService {
       }
 
       const ranked = rankReturnLoadCandidates(results);
+      const economicallyEvaluatedListings = ranked.filter(r => r.returnEconomics.comparable).length;
       const start = (input.page - 1) * input.limit;
       return {
         policyVersion: MATCHING_POLICY_VERSION,
@@ -524,6 +644,13 @@ export class MatchingService {
         returnTargetCountry,
         availableFrom: availableFromIso,
         currency: input.currency,
+        scanScope: {
+          totalMatchingListings: batch.totalMatchingListings,
+          scannedListings: batch.scannedListings,
+          economicallyEvaluatedListings,
+          partialScan: batch.partialScan,
+          budgetExhausted: batch.budgetExhausted,
+        },
         items: ranked.slice(start, start + input.limit),
         page: input.page,
         limit: input.limit,

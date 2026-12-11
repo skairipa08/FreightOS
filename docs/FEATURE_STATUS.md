@@ -25,7 +25,7 @@
 | Şirket kurulumu, ekip daveti ve roller | Backend bağlı, test edildi | Çoklu şirket, ayarlar ve doğrulanmış davet. Ticari doğrulama, departman, şube ve Owner devri planlanıyor |
 | Profil, parola değiştirme ve aktif oturumlar | Backend bağlı, test edildi | Hesap güvenliği ekranı ve diğer oturumları iptal etme |
 | Şirketler arası pazaryeri, teklifler ve iletişim | Pilot kapsam | Özel API’de faaliyet tipi, rol ve taraf kapsamı uygulanır |
-| Akıllı eşleştirme ve dönüş yükleri | Pilot / Sprint 08 | Deterministik üç durumlu uygunluk (`ELIGIBLE`/`CONDITIONAL`/`INELIGIBLE`), `@freightos/cpie` ekonomik sıralama, dönüş yükü ek katkı analizi ve kaynak zaman çizelgesi (Gantt). Gerçek kamyon rotası (Sprint 09), çoklu yük birleştirme optimizasyonu (sözleşme taslağı) ve ödeme planlı. |
+| Akıllı eşleştirme ve dönüş yükleri | Pilot / Sprint 08 + 08.5 | Deterministik üç durumlu uygunluk (`ELIGIBLE`/`CONDITIONAL`/`INELIGIBLE`), `@freightos/cpie` ekonomik sıralama, dönüş yükü 3 bacaklı ek katkı analizi, aday bazlı karayolu mesafe izolasyonu, 13 noktalı tahmin güncelliği ve kaynak zaman çizelgesi (Gantt). Kuş uçuşu/Haversine operasyonel kararlardan tamamen kaldırıldı; gerçek karayolu verisi yoksa `UNAVAILABLE`. Gerçek kamyon rotası ve otomatik geçiş ücreti (Sprint 09, PTV Logistics/HERE uyumlu sağlayıcıdan bağımsız mimari), çoklu yük birleştirme optimizasyonu (sözleşme taslağı) ve ödeme planlı. |
 
 Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kısmen doğrulandı. İlan yayını, ekipman ayrıntıları, gelişmiş filtreler ve şirketler arası erişim envanter kapsamının kalan parçalarıdır. Envanter **10** için tarayıcı demosu ve özel kayıt arşivleme mevcut. Tekliften teslimata taşıma durum zinciri planlanıyor. Tamamlanan envanter özelliği ve üretim statüsü ataması yok.
 
@@ -69,13 +69,13 @@ Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kı
 
 Aşama ve kabul kanıtları için [Sprint 07 raporuna](SPRINT_07_REPORT.md) bakın.
 
-## Sprint 08 akıllı eşleştirme ve dönüş yükleri
+## Sprint 08 & 08.5 akıllı eşleştirme ve doğruluk sağlamlaştırma
 
-| Envanter / Alan | Sprint 08 kapsamı |
+| Envanter / Alan | Durum ve kapsam |
 |---|---|
-| 13–21 · Akıllı yük-araç eşleştirme | Araç tipi, çekici-dorse kombinasyonu, ağırlık/hacim/palet, ekipman, sıcaklık, ADR, müsaitlik, yarı açık `[yükleme, teslimat)` çakışması, acil yük ve alternatif filo önerileri deterministik kurallarla doğrulandı. |
+| 13–21 · Akıllı yük-araç eşleştirme | Araç tipi, çekici-dorse kombinasyonu, çekici/dorse/azami kombinasyon ayrımı, ağırlık/hacim/palet, ekipman, doğrulanmış sıcaklık aralığı, ADR belge ayrımı, sürücü ehliyet sınıfı (`CE`/`C`/`C1`/`B`), gelecek sefer müsaitliği ve gecikmiş sefer blokajı, yarı açık `[yükleme, teslimat)` çakışması, çoklu batch cursor taraması (200 sınırının aşılması) ve finansal rol gizliliği (`VIEWER` kısıtı) deterministik kurallarla doğrulandı. |
 | 22 · Aynı rota çoklu yük birleştirme | Yalnızca mimari veri sözleşmesi (`consolidationContractSchema`, `PLANNED_ARCHITECTURAL_ONLY`) tanımlandı; çok duraklı routing/optimizasyon Sprint 09+ sonrasına bırakıldı. |
-| 24–25 · Dönüş yükü ve boş km | Sefer varış noktası ve beklenen müsaitlik sonrası dönüş koridoru araması ve `@freightos/cpie` ile çifte gider sayımsız `IncrementalProfit` hesabı uygulandı. Düz çizgi mesafesi `STRAIGHT_LINE_APPROXIMATE` olarak etiketlenir ve kesin yol/CPIE sürüş mesafesi sayılmaz. |
+| 24–25 · Dönüş yükü ve karayolu mesafe kuralı | Gidiş yüklü bacak (Leg 1), boş dönüş baz senaryosu (Leg 2A) ve dönüş yüklü bacak (Leg 2B) `@freightos/cpie` ile ayrı ayrı hesaplanır; çifte gider sayımı kontrol edilir (`doubleCountingChecked`). Kuş uçuşu / Haversine operasyonel kararlar, boş km ve CPIE'den tamamen çıkarılmıştır; gerçek karayolu mesafesi yoksa `UNAVAILABLE` döndürülür. Sprint 09 için sağlayıcıdan bağımsız (`routeProviderContractSchema`: PTV/HERE uyumlu) sözleşme hazırlandı. |
 | Planlama Gantt | Günlük/haftalık görünümde Motorlu Araç, Dorse ve Sürücü bazlı kaynak zaman çizelgesi eklendi; sefer atama motoru değiştirilmedi. |
 
-Ayrıntılar için [Sprint 08 raporuna](SPRINT_08_REPORT.md) bakın.
+Ayrıntılar için [Sprint 08 raporuna](SPRINT_08_REPORT.md) ve [Sprint 08.5 doğruluk raporuna](SPRINT_08_5_REPORT.md) bakın.
