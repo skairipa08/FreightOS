@@ -9,6 +9,8 @@ import {
 import { syntheticP02 } from '@freightos/cpie';
 import {
   FixtureRoutingAdapter,
+  FixtureTrafficProvider,
+  FixtureWeatherAdapter,
   QuotaTracker,
   TruckRoutingEngine,
   applyManualTollOverride,
@@ -19,12 +21,16 @@ import { demoCompanies, type DemoState } from './fixtures';
 import { check, type DemoRequest } from './operations';
 
 const demoFixtureAdapter = new FixtureRoutingAdapter();
+const demoTrafficProvider = new FixtureTrafficProvider();
+const demoWeatherProvider = new FixtureWeatherAdapter();
 const demoQuota = new QuotaTracker(2000);
 const demoEngine = new TruckRoutingEngine({
   adapters: [demoFixtureAdapter],
   primaryProvider: 'FIXTURE',
   fallbackProvider: null,
   quota: demoQuota,
+  trafficProvider: demoTrafficProvider,
+  weatherProvider: demoWeatherProvider,
 });
 
 const demoSnapshots = new Map<string, RouteCalculateResponse>();
@@ -99,6 +105,9 @@ export async function routing({ state, id: action, action: subId, detail: subAct
       primaryProvider: status.primaryProvider,
       fallbackProvider: status.fallbackProvider,
       allowFixtureInEnv: true,
+      singleflightScope: status.singleflightScope,
+      trafficProviderConfigured: status.trafficProviderConfigured,
+      weatherProviderConfigured: status.weatherProviderConfigured,
       providers: status.providers,
       countryTollMatrix: status.countryTollMatrix,
       tenantQuota: {
@@ -106,6 +115,7 @@ export async function routing({ state, id: action, action: subId, detail: subAct
         usedToday,
         remainingToday: Math.max(0, 2000 - usedToday),
         dayUtc: day,
+        billingBreakdown: demoQuota.getBreakdown(organizationId, day),
       },
     };
   }

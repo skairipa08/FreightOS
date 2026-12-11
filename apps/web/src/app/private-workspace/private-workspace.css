@@ -583,8 +583,21 @@ ul.finance-notice { padding-inline-start: 32px; }
 .route-data-table th { color: var(--private-muted); font-weight: 600; }
 .route-return-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .route-leg-card { padding: 10px 12px; display: grid; gap: 6px; }
+.route-layer-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+.route-layer-toggles button { font-size: .78rem; padding: 4px 10px; min-height: 30px; }
+.route-marker-risk circle { fill: #c92a2a; stroke: var(--private-surface); stroke-width: 1.5; }
+.route-marker-rest rect { fill: #5f3dc4; stroke: var(--private-surface); stroke-width: 1.2; }
+.route-marker-rest text { fill: #fff; font-size: 7.5px; font-weight: 700; }
+.route-marker-weather circle { fill: #1c7ed6; stroke: var(--private-surface); stroke-width: 1.5; }
+.route-marker-weather text { fill: var(--private-text); font-size: 8px; font-weight: 600; }
+.route-marker-border polygon { fill: #e67700; stroke: var(--private-surface); stroke-width: 1.2; }
+.route-marker-eta text { fill: var(--private-muted); font-size: 7.5px; font-weight: 600; }
+.route-status-matrix { display: flex; flex-wrap: wrap; gap: 6px; }
+.route-scenarios-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.route-time-env-panel { border-top: 1px solid var(--private-border); padding-top: 10px; display: grid; gap: 10px; }
 @media (max-width: 900px) {
   .route-main-grid { grid-template-columns: minmax(0, 1fr); }
   .route-return-grid { grid-template-columns: minmax(0, 1fr); }
+  .route-scenarios-grid { grid-template-columns: minmax(0, 1fr); }
   .route-waypoint-row { grid-template-columns: minmax(0, 1fr); }
 }

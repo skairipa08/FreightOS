@@ -137,6 +137,33 @@ export function useRoutingCopy() {
         'No external routing provider configured; user-provided road distance used without geometry.',
         'Kein Routing-Anbieter konfiguriert; benutzerdefinierte Straßendistanz ohne Geometrie verwendet.',
       ],
+      COMPLIANT_VERIFIED: ['Hukuken uygun (Doğrulandı)', 'Compliant (Verified)', 'Rechtskonform (Verifiziert)'],
+      NON_COMPLIANT_WINDOW: ['Teslimat penceresini aşar', 'Misses delivery window', 'Verpasst Zeitfenster'],
+      UNVERIFIED_MISSING_DRIVER_HISTORY: ['Doğrulanamadı (Sürücü geçmişi eksik)', 'Unverified (Missing history)', 'Ungeprüft (Historie fehlt)'],
+      UNVERIFIED_NOT_CALCULATED: ['Sürücü süresi hesaplanmadı', 'Driver hours not calculated', 'Lenkzeiten nicht berechnet'],
+      MEETS_WINDOW: ['Teslimat penceresine uygun', 'Meets delivery window', 'Zeitfenster eingehalten'],
+      MISSES_WINDOW: ['Teslimat penceresini aşar', 'Misses delivery window', 'Zeitfenster überschritten'],
+      UNVERIFIED_MISSING_HISTORY: ['Doğrulanamadı (Geçmiş eksik)', 'Unverified (Missing history)', 'Ungeprüft (Historie fehlt)'],
+      NO_WINDOW_SPECIFIED: ['Teslimat penceresi belirtilmedi', 'No window specified', 'Kein Zeitfenster angegeben'],
+      HORIZON_EXCEEDED: ['Tahmin ufku aşıldı', 'Forecast horizon exceeded', 'Vorhersagehorizont überschritten'],
+      LIVE_AND_HISTORICAL: ['Canlı + tarihsel trafik', 'Live + historical traffic', 'Live + historischer Verkehr'],
+      HISTORICAL_ONLY: ['Tarihsel trafik profili', 'Historical traffic profile', 'Historisches Verkehrsprofil'],
+      LIVE_IGNORED_FUTURE_DEPARTURE: ['Gelecek kalkış (canlı trafik hariç)', 'Future departure (live skipped)', 'Zukünftige Abfahrt (Live ignoriert)'],
+      DRIVER_TACHOGRAPH_HISTORY_UNKNOWN_CANNOT_CONFIRM_LEGAL_COMPLIANCE: [
+        'Sürücü takograf geçmişi bilinmiyor; mola planı yalnızca senaryo tahminidir ve hukuki uygunluk sayılmaz.',
+        'Driver tachograph history is unknown; break plan is scenario-only and cannot confirm legal compliance.',
+        'Tachographenhistorie unbekannt; Plan dient nur als Szenario ohne Rechtsbestätigung.',
+      ],
+      WEATHER_FORECAST_HORIZON_EXCEEDED: [
+        'Rota meteorolojik tahmin ufkunu aşıyor; eksik kesimlere sahte hava tahmini üretilmedi.',
+        'Route exceeds meteorological forecast horizon; unavailable weather segments are not fabricated.',
+        'Route überschreitet Vorhersagehorizont; fehlendes Wetter wird nicht simuliert.',
+      ],
+      RECALCULATION_LOOP_MAX_ITERATIONS_UNCONVERGED: [
+        'Maksimum yeniden hesaplama turuna ulaşıldı; ETA belirsizliği korunuyor.',
+        'Maximum recalculation iterations reached; ETA uncertainty noted.',
+        'Maximale Neuberechnungszyklen erreicht; ETA-Unsicherheit bleibt.',
+      ],
     };
     const hit = map[code];
     if (hit) return tr(hit[0], hit[1], hit[2]);

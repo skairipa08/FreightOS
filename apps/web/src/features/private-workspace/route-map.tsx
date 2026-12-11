@@ -64,12 +64,45 @@ export function RouteMap({
 }) {
   const { tr, enumText } = useRoutingCopy();
   const [zoom, setZoom] = useState(1);
+  const [layers, setLayers] = useState<{
+    traffic: boolean;
+    weather: boolean;
+    risks: boolean;
+    rest: boolean;
+    borders: boolean;
+    eta: boolean;
+  }>({
+    traffic: true,
+    weather: true,
+    risks: true,
+    rest: true,
+    borders: true,
+    eta: false,
+  });
+
+  const toggleLayer = (key: keyof typeof layers) =>
+    setLayers(prev => ({ ...prev, [key]: !prev[key] }));
 
   const selectedAlt =
     alternatives.find(a => a.alternativeId === selectedAlternativeId) ?? alternatives[0] ?? null;
   const hasRealGeometry =
     selectedAlt !== null && selectedAlt.legs.some(leg => leg.geometry.length >= 2);
   const isSynthetic = demo || dataSourceKind === 'FIXTURE_SYNTHETIC';
+
+  const flatSegments = selectedAlt ? selectedAlt.legs.flatMap(l => l.segments) : [];
+  const segById = new Map(flatSegments.map(s => [s.segmentId, s]));
+  const coordForSegmentId = (segId: string | null, fallbackRatio: number): [number, number] | null => {
+    const seg = segId ? segById.get(segId) : undefined;
+    if (seg?.endCoord) return seg.endCoord;
+    if (seg?.startCoord) return seg.startCoord;
+    const firstLeg = selectedAlt?.legs[0];
+    if (!firstLeg || firstLeg.geometry.length === 0) return null;
+    const idx = Math.min(firstLeg.geometry.length - 1, Math.floor(fallbackRatio * firstLeg.geometry.length));
+    return firstLeg.geometry[idx];
+  };
+
+  const trafficUnavailable = layers.traffic && selectedAlt?.trafficSummary?.coverageStatus === 'UNAVAILABLE';
+  const weatherUnavailable = layers.weather && selectedAlt?.weatherSummary?.coverageStatus === 'UNAVAILABLE';
 
   return (
     <section
@@ -123,6 +156,36 @@ export function RouteMap({
             )}
           </span>
         </div>
+      )}
+
+      {selectedAlt && (
+        <div className="route-layer-toggles" role="group" aria-label={tr('Harita katmanları', 'Map layers', 'Kartenebenen')}>
+          {([
+            ['traffic', tr('Trafik', 'Traffic delays', 'Verkehr')],
+            ['weather', tr('Hava & Rüzgâr', 'Weather & wind', 'Wetter & Wind')],
+            ['risks', tr('Riskli kesimler', 'Risky segments', 'Risikosegmente')],
+            ['rest', tr('Mola / Dinlenme', 'Breaks & rests', 'Pausen & Ruhezeiten')],
+            ['borders', tr('Sınır geçişleri', 'Border crossings', 'Grenzübergänge')],
+            ['eta', tr('Segment ETA', 'Segment ETAs', 'Segment-ETA')],
+          ] as const).map(([key, label]) => (
+            <Button
+              key={key}
+              type="button"
+              className={layers[key] ? '' : 'secondary'}
+              aria-pressed={layers[key]}
+              onClick={() => toggleLayer(key)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {(trafficUnavailable || weatherUnavailable) && (
+        <p className="finance-meta" role="status" style={{ margin: 0 }}>
+          {trafficUnavailable ? `${tr('Trafik katmanı:', 'Traffic layer:', 'Verkehrsebene:')} UNAVAILABLE. ` : ''}
+          {weatherUnavailable ? `${tr('Hava katmanı:', 'Weather layer:', 'Wetterebene:')} UNAVAILABLE.` : ''}
+        </p>
       )}
 
       <div className="route-map-viewport">
@@ -235,18 +298,95 @@ export function RouteMap({
 
             {/* Toll / Bridge / Tunnel badges near segment midpoints */}
             {selectedAlt?.tollSummary.events.slice(0, 6).map((ev, eIdx) => {
-              const firstLeg = selectedAlt.legs[0];
-              if (!firstLeg || firstLeg.geometry.length === 0) return null;
-              const geomIdx = Math.min(
-                firstLeg.geometry.length - 1,
-                Math.floor(((eIdx + 1) / (Math.min(6, selectedAlt.tollSummary.events.length) + 1)) * firstLeg.geometry.length),
+              const pt = coordForSegmentId(
+                ev.segmentId,
+                (eIdx + 1) / (Math.min(6, selectedAlt.tollSummary.events.length) + 1),
               );
-              const [tx, ty] = projectPoint(firstLeg.geometry[geomIdx]);
+              if (!pt) return null;
+              const [tx, ty] = projectPoint(pt);
               return (
                 <g key={ev.chargeEventId} className="route-toll-marker">
                   <rect x={tx - 11} y={ty - 16} width={22} height={14} rx={3} />
                   <text x={tx} y={ty - 6} textAnchor="middle">{ev.country}</text>
                   <title>{`${ev.country} · ${ev.operator} · ${ev.amount ?? '—'} ${ev.currency}`}</title>
+                </g>
+              );
+            })}
+
+            {/* Layer: Risky segments & Traffic delays */}
+            {(layers.risks || layers.traffic) && flatSegments.map((seg, sIdx) => {
+              const hasRisk = layers.risks && (seg.riskFlags?.length ?? 0) > 0;
+              const hasTraffic = layers.traffic && (seg.durationBreakdown?.trafficDelayMinutes ?? 0) > 0;
+              if (!hasRisk && !hasTraffic) return null;
+              const pt = coordForSegmentId(seg.segmentId, (sIdx + 1) / (flatSegments.length + 1));
+              if (!pt) return null;
+              const [rx, ry] = projectPoint(pt);
+              return (
+                <g key={`risk-${seg.segmentId}`} className="route-marker-risk">
+                  <circle cx={rx} cy={ry + 10} r={4.5} />
+                  <title>
+                    {`${seg.roadName ?? seg.countryCode} · Risk: ${(seg.riskFlags ?? []).join(', ') || 'TRAFFIC'} · +${seg.durationBreakdown?.trafficDelayMinutes ?? 0}m`}
+                  </title>
+                </g>
+              );
+            })}
+
+            {/* Layer: Weather & wind samples */}
+            {layers.weather && selectedAlt?.weatherSummary?.samples.slice(0, 8).map((wx, wIdx) => {
+              if (wx.horizonExceeded || wx.temperatureC === null) return null;
+              const [wxX, wxY] = projectPoint([wx.lng, wx.lat]);
+              return (
+                <g key={`wx-${wIdx}-${wx.sampleId}`} className="route-marker-weather">
+                  <circle cx={wxX - 10} cy={wxY - 10} r={4} />
+                  <text x={wxX - 10} y={wxY - 18} textAnchor="middle">
+                    {`${Math.round(wx.temperatureC)}°`}
+                  </text>
+                  <title>
+                    {`ETA ${wx.etaUtc.slice(11, 16)} UTC · ${wx.temperatureC}°C · Headwind ${wx.headwindKmh ?? '—'} km/h`}
+                  </title>
+                </g>
+              );
+            })}
+
+            {/* Layer: Border crossings */}
+            {layers.borders && selectedAlt?.waitEvents?.filter(w => w.kind === 'BORDER_CROSSING' || w.kind === 'CUSTOMS').map((w, bIdx) => {
+              const pt = coordForSegmentId(w.segmentId, (bIdx + 1) / 4);
+              if (!pt) return null;
+              const [bx, by] = projectPoint(pt);
+              return (
+                <g key={w.waitEventId} className="route-marker-border">
+                  <polygon points={`${bx},${by - 7} ${bx + 6},${by} ${bx},${by + 7} ${bx - 6},${by}`} />
+                  <title>{`${w.locationLabel} · ${w.estimatedMinutes !== null ? `${w.estimatedMinutes} min` : 'UNAVAILABLE'}`}</title>
+                </g>
+              );
+            })}
+
+            {/* Layer: Driver breaks & rest stops */}
+            {layers.rest && selectedAlt?.driverCompliance?.scheduledEvents.slice(0, 8).map((ev, rIdx) => {
+              const pt = coordForSegmentId(ev.atSegmentId, (rIdx + 1) / 5);
+              if (!pt) return null;
+              const [rx, ry] = projectPoint(pt);
+              return (
+                <g key={ev.eventId} className="route-marker-rest">
+                  <rect x={rx + 6} y={ry + 4} width={16} height={11} rx={2} />
+                  <text x={rx + 14} y={ry + 12} textAnchor="middle">
+                    {ev.kind.includes('WEEKLY') ? 'W' : ev.kind.includes('DAILY') ? 'R' : 'B'}
+                  </text>
+                  <title>{`${ev.kind} · ${ev.localStartIso} (${ev.durationMinutes} min)`}</title>
+                </g>
+              );
+            })}
+
+            {/* Layer: Segment ETAs */}
+            {layers.eta && flatSegments.slice(0, 8).map((seg, eIdx) => {
+              const pt = coordForSegmentId(seg.segmentId, (eIdx + 1) / (flatSegments.length + 1));
+              if (!pt || !seg.localExitIso) return null;
+              const [ex, ey] = projectPoint(pt);
+              return (
+                <g key={`eta-${seg.segmentId}`} className="route-marker-eta">
+                  <text x={ex} y={ey + 20} textAnchor="middle">
+                    {`${seg.countryCode} ${seg.localExitIso.slice(11, 16)}`}
+                  </text>
                 </g>
               );
             })}
@@ -259,6 +399,9 @@ export function RouteMap({
         <span><i className="legend-empty" />{tr('Boş bacak', 'Empty leg', 'Leerfahrt')}</span>
         <span><i className="legend-alt" />{tr('Alternatif rota', 'Alternative route', 'Alternativroute')}</span>
         <span><i className="legend-toll" />{tr('Ücretli geçiş / ülke', 'Toll / country node', 'Maut / Länderpunkt')}</span>
+        {layers.weather && <span>● {tr('Hava (°C)', 'Weather (°C)', 'Wetter (°C)')}</span>}
+        {layers.borders && <span>◆ {tr('Sınır kapısı', 'Border', 'Grenze')}</span>}
+        {layers.rest && <span>[B/R] {tr('Mola / Dinlenme', 'Break / Rest', 'Pause / Ruhe')}</span>}
       </div>
     </section>
   );

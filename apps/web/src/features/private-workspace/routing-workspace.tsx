@@ -110,6 +110,14 @@ export function RoutingWorkspace({
   const [avoidSwitzerland, setAvoidSwitzerland] = useState(false);
   const [hasRoVignette, setHasRoVignette] = useState(false);
 
+  // Sprint 09.5 Time, Driver & Environment controls
+  const [promisedDeliveryAt, setPromisedDeliveryAt] = useState('');
+  const [driverRegime, setDriverRegime] = useState<'EU_561_2006' | 'AETR'>('EU_561_2006');
+  const [driverHistoryKnown, setDriverHistoryKnown] = useState(false);
+  const [driverDailyUsedMin, setDriverDailyUsedMin] = useState('0');
+  const [userBorderWaitMin, setUserBorderWaitMin] = useState('');
+  const [enableEnvSensitivity, setEnableEnvSensitivity] = useState(true);
+
   const [waypoints, setWaypoints] = useState<WaypointDraft[]>([]);
   const [detailTab, setDetailTab] = useState<'cpie' | 'tolls' | 'legs' | 'return' | 'coverage'>('cpie');
   const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
@@ -213,6 +221,37 @@ export function RoutingWorkspace({
       exchange: [],
       variableOnly: false,
       persistSnapshot: overrides?.persistSnapshot ?? false,
+      promisedDeliveryAt: promisedDeliveryAt ? `${promisedDeliveryAt}:00Z` : undefined,
+      driverState: {
+        regime: driverRegime,
+        multiManning: false,
+        historyKnown: driverHistoryKnown,
+        drivingSinceLastBreakMinutes: 0,
+        dailyDrivingUsedMinutes: driverHistoryKnown ? Math.max(0, Math.min(600, Number(driverDailyUsedMin) || 0)) : 0,
+        weeklyDrivingUsedMinutes: 0,
+        fortnightlyDrivingUsedMinutes: 0,
+        extendedDailyDrivingUsedThisWeek: 0,
+        reducedDailyRestsUsedSinceWeeklyRest: 0,
+        hoursSinceLastWeeklyRest: 0,
+        lastWeeklyRestWasReduced: false,
+        allowSplitBreak15Plus30: false,
+      },
+      waitEvents:
+        userBorderWaitMin.trim() && Number(userBorderWaitMin) >= 0
+          ? [{
+              kind: 'BORDER_CROSSING' as const,
+              locationLabel: tr('Kullanıcı Sınır / Terminal Beklemesi', 'User Border / Terminal Wait', 'Benutzer-Grenz-/Terminalwartezeit'),
+              estimatedMinutes: Math.round(Number(userBorderWaitMin)),
+              countsAsWorkingTime: true,
+              idleFuelActive: true,
+              ferryBunkRestQualified: false,
+              sourceKind: 'USER_PROVIDED' as const,
+            }]
+          : [],
+      includeTraffic: true,
+      includeWeather: true,
+      enableEnvironmentalSensitivity: enableEnvSensitivity,
+      maxRecalculationIterations: 3,
     };
   };
 
@@ -511,6 +550,64 @@ export function RoutingWorkspace({
             <input type="checkbox" checked={hasRoVignette} onChange={e => setHasRoVignette(e.target.checked)} />
             <span>{tr('Mevcut geçerli RO vinyeti var', 'Existing valid RO vignette', 'Vorhandene RO-Vignette')}</span>
           </label>
+          <label className="route-checkbox">
+            <input type="checkbox" checked={enableEnvSensitivity} onChange={e => setEnableEnvSensitivity(e.target.checked)} />
+            <span>{tr('Çevresel yakıt / senaryo analizi', 'Environmental sensitivity scenarios', 'Umwelt-Sensitivitätsanalyse')}</span>
+          </label>
+        </div>
+
+        {/* Sprint 09.5 Time, Driver & Wait Controls */}
+        <div className="route-time-env-panel">
+          <strong>{tr('Zaman Penceresi, Sürücü Çalışma Rejimi ve Bekleme', 'Delivery Window, Driver Hours & Wait Controls', 'Zeitfenster, Lenkzeiten & Wartezeit')}</strong>
+          <div className="finance-fields">
+            <FormField label={tr('Hedef teslim zamanı (UTC)', 'Promised delivery (UTC)', 'Lieferzeitfenster (UTC)')}>
+              <input
+                type="datetime-local"
+                aria-label={tr('Hedef teslim zamanı (UTC)', 'Promised delivery (UTC)', 'Lieferzeitfenster (UTC)')}
+                value={promisedDeliveryAt}
+                onChange={e => setPromisedDeliveryAt(e.target.value)}
+              />
+            </FormField>
+            <FormField label={tr('Sürücü hukuki rejimi', 'Driver rule regime', 'Lenkzeit-Regime')}>
+              <select
+                aria-label={tr('Sürücü hukuki rejimi', 'Driver rule regime', 'Lenkzeit-Regime')}
+                value={driverRegime}
+                onChange={e => setDriverRegime(e.target.value as 'EU_561_2006' | 'AETR')}
+              >
+                <option value="EU_561_2006">EU (EC) 561/2006 + 2020/1054</option>
+                <option value="AETR">UNECE AETR</option>
+              </select>
+            </FormField>
+            <FormField label={tr('Sınır / terminal bekleme (dk · USER_PROVIDED)', 'Border / wait (min · USER_PROVIDED)', 'Grenzwartezeit (Min · USER_PROVIDED)')}>
+              <input
+                type="number"
+                min={0}
+                max={2880}
+                placeholder={tr('Boş = bilinmiyor', 'Blank = unknown', 'Leer = unbekannt')}
+                value={userBorderWaitMin}
+                onChange={e => setUserBorderWaitMin(e.target.value)}
+              />
+            </FormField>
+            <label className="route-checkbox" style={{ alignSelf: 'end', paddingBottom: '6px' }}>
+              <input
+                type="checkbox"
+                checked={driverHistoryKnown}
+                onChange={e => setDriverHistoryKnown(e.target.checked)}
+              />
+              <span>{tr('Sürücü takograf geçmişi doğrulanmış', 'Driver tachograph history verified', 'Tachographenhistorie verifiziert')}</span>
+            </label>
+            {driverHistoryKnown && (
+              <FormField label={tr('Önceki günlük sürüş (dk)', 'Prior daily drive (min)', 'Bisherige Tageslenkzeit (Min)')}>
+                <input
+                  type="number"
+                  min={0}
+                  max={600}
+                  value={driverDailyUsedMin}
+                  onChange={e => setDriverDailyUsedMin(e.target.value)}
+                />
+              </FormField>
+            )}
+          </div>
         </div>
 
         {/* Waypoints Editor */}
@@ -844,13 +941,36 @@ export function RoutingWorkspace({
                           <dd>{alt.emptyDistanceKm} / {alt.loadedDistanceKm} km</dd>
                         </div>
                         <div>
-                          <dt>{tr('Sürüş süresi', 'Driving time', 'Fahrzeit')}</dt>
-                          <dd>{formatDuration(alt.totalDrivingMinutes)}</dd>
+                          <dt>{tr('Sürüş / Takvimsel süre', 'Driving / Calendar duration', 'Fahrzeit / Gesamtdauer')}</dt>
+                          <dd>
+                            {formatDuration(alt.totalDrivingMinutes)} /{' '}
+                            <strong>{formatDuration(alt.totalCalendarMinutes)}</strong>
+                          </dd>
+                        </div>
+                        {alt.driverCompliance && (
+                          <div>
+                            <dt>{tr('Teslimat penceresi & hukuk', 'Delivery & legal status', 'Lieferfenster & Recht')}</dt>
+                            <dd>
+                              {enumText(alt.driverCompliance.deliveryWindow.status)} ·{' '}
+                              <small>{enumText(alt.driverCompliance.complianceStatus)}</small>
+                            </dd>
+                          </div>
+                        )}
+                        <div>
+                          <dt>{tr('Trafik & Hava kapsamı', 'Traffic & Weather', 'Verkehr & Wetter')}</dt>
+                          <dd>
+                            {alt.trafficSummary ? enumText(alt.trafficSummary.coverageStatus) : 'UNAVAILABLE'}
+                            {alt.trafficSummary?.totalDelayMinutes ? ` (+${alt.trafficSummary.totalDelayMinutes}m)` : ''} ·{' '}
+                            {alt.weatherSummary ? enumText(alt.weatherSummary.coverageStatus) : 'UNAVAILABLE'}
+                            {alt.weatherSummary?.maxHeadwindKmh != null ? ` (${alt.weatherSummary.maxHeadwindKmh} km/h)` : ''}
+                          </dd>
                         </div>
                         <div>
                           <dt>{tr('Geçiş ücreti', 'Toll total', 'Maut gesamt')}</dt>
                           <dd>
-                            {moneyFmt(alt.tollSummary.completeTotalAmount ?? alt.tollSummary.knownTotalAmount, alt.tollSummary.currency)}
+                            {!isViewer
+                              ? moneyFmt(alt.tollSummary.completeTotalAmount ?? alt.tollSummary.knownTotalAmount, alt.tollSummary.currency)
+                              : tr('Gizli (VIEWER)', 'Redacted (VIEWER)', 'Geschützt (VIEWER)')}
                             {' · '}
                             <small>{enumText(alt.tollSummary.coverageStatus)}</small>
                           </dd>
@@ -858,10 +978,11 @@ export function RoutingWorkspace({
                         {!isViewer && econ && !econ.redactedByRole && (
                           <>
                             <div>
-                              <dt>{tr('Yakıt', 'Fuel', 'Kraftstoff')}</dt>
+                              <dt>{tr('Yakıt (Çevre farkı)', 'Fuel (Env delta)', 'Kraftstoff (Umwelt-Delta)')}</dt>
                               <dd>
                                 {econ.fuelLitres ? `${Number(econ.fuelLitres).toFixed(1)} L · ` : ''}
                                 {moneyFmt(econ.fuelCost, econ.currency)}
+                                {alt.environmentalFuelImpact?.totalDeltaLitres ? ` (${Number(alt.environmentalFuelImpact.totalDeltaLitres) >= 0 ? '+' : ''}${alt.environmentalFuelImpact.totalDeltaLitres} L est.)` : ''}
                               </dd>
                             </div>
                             <div>
@@ -882,6 +1003,16 @@ export function RoutingWorkspace({
                           </>
                         )}
                       </dl>
+
+                      {alt.statusMatrix && (
+                        <div className="route-status-matrix" aria-label={tr('Kapsam matrisi', 'Coverage status matrix', 'Statusmatrix')}>
+                          <small className="matching-status-badge">{tr('Rota:', 'Route:', 'Route:')} {enumText(alt.statusMatrix.routeAccuracy)}</small>
+                          <small className="matching-status-badge">{tr('Toll:', 'Toll:', 'Maut:')} {enumText(alt.statusMatrix.tollCoverage)}</small>
+                          <small className="matching-status-badge">{tr('Trafik:', 'Traffic:', 'Verkehr:')} {enumText(alt.statusMatrix.trafficCoverage)}</small>
+                          <small className="matching-status-badge">{tr('Hava:', 'Weather:', 'Wetter:')} {enumText(alt.statusMatrix.weatherCoverage)}</small>
+                          <small className="matching-status-badge">{tr('Sürücü:', 'Driver:', 'Fahrer:')} {enumText(alt.statusMatrix.legalCompliance)}</small>
+                        </div>
+                      )}
 
                       {alt.warnings.length > 0 && (
                         <p className="finance-meta route-alt-warnings">
@@ -1001,6 +1132,32 @@ export function RoutingWorkspace({
                         </tbody>
                       </table>
                     </div>
+
+                    {selectedAlt.scenarios && selectedAlt.scenarios.length > 0 && (
+                      <>
+                        <h2>
+                          {tr(
+                            'Duyarlılık Senaryoları (Kalibreli Olasılık / P10-P50-P90 Değildir)',
+                            'Sensitivity Scenarios (Not Calibrated Probability / No P10-P50-P90)',
+                            'Sensitivitätsszenarien (Keine kalibrierte Wahrscheinlichkeit / Kein P10-P50-P90)',
+                          )}
+                        </h2>
+                        <div className="route-scenarios-grid">
+                          {selectedAlt.scenarios.map(sc => (
+                            <div key={sc.scenarioKind} className="private-panel" style={{ padding: '10px' }}>
+                              <strong>{sc.label}</strong>
+                              <dl className="finance-compact">
+                                <div><dt>{tr('Takvimsel süre', 'Calendar time', 'Gesamtdauer')}</dt><dd>{formatDuration(sc.totalCalendarMinutes)}</dd></div>
+                                <div><dt>{tr('Yakıt', 'Fuel', 'Kraftstoff')}</dt><dd>{sc.fuelLitres ?? '—'} L</dd></div>
+                                <div><dt>{tr('Toplam maliyet', 'Total cost', 'Gesamtkosten')}</dt><dd>{moneyFmt(sc.totalCost, selectedAlt.economicSummary!.currency)}</dd></div>
+                                <div><dt>{tr('Tahmini kâr', 'Est. profit', 'Gesch. Gewinn')}</dt><dd><strong>{moneyFmt(sc.profit, selectedAlt.economicSummary!.currency)}</strong></dd></div>
+                              </dl>
+                              <p className="finance-meta" style={{ margin: '4px 0 0' }}>{sc.assumptions.join(' · ')}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
 
                     {selectedAlt.economicSummary.countryAllocation.length > 0 && (
                       <>
@@ -1125,7 +1282,10 @@ export function RoutingWorkspace({
                                   <td>{seg.countryCode}</td>
                                   <td>{seg.roadName ?? seg.roadClass}</td>
                                   <td>{seg.distanceKm} km</td>
-                                  <td>{seg.weatherSampleAtIso}</td>
+                                  <td>
+                                    {seg.localEntryIso ?? seg.weatherSampleAtIso} ({seg.localTimeZone ?? 'UTC'})
+                                    {seg.weatherSample?.temperatureC != null ? ` · ${seg.weatherSample.temperatureC}°C` : ''}
+                                  </td>
                                 </tr>
                               ))}
                             </tbody>
@@ -1134,6 +1294,35 @@ export function RoutingWorkspace({
                       )}
                     </div>
                   ))}
+                  {selectedAlt.driverCompliance && selectedAlt.driverCompliance.scheduledEvents.length > 0 && (
+                    <div className="private-panel route-leg-card">
+                      <strong>
+                        {tr('Sürücü Mola ve Dinlenme Planı', 'Driver Break & Rest Schedule', 'Lenk- & Ruhezeitenplan')} ({selectedAlt.driverCompliance.ruleVersion})
+                      </strong>
+                      <div className="route-table-scroll">
+                        <table className="route-data-table">
+                          <thead>
+                            <tr>
+                              <th>{tr('Tür', 'Event', 'Ereignis')}</th>
+                              <th>{tr('Yerel Başlangıç', 'Local Start', 'Lokaler Start')}</th>
+                              <th>{tr('Süre', 'Duration', 'Dauer')}</th>
+                              <th>{tr('Dayanak', 'Reference', 'Rechtsgrundlage')}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {selectedAlt.driverCompliance.scheduledEvents.map(ev => (
+                              <tr key={ev.eventId}>
+                                <td>{ev.kind}</td>
+                                <td>{ev.localStartIso} ({ev.localTimeZone})</td>
+                                <td>{ev.durationMinutes} min</td>
+                                <td>{ev.legalReference}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1195,7 +1384,8 @@ export function RoutingWorkspace({
                           {!isViewer && (
                             <>
                               <div><dt>{tr('Gidiş bacağı (korundu)', 'Outbound leg (preserved)', 'Hinfahrt (unverändert)')}</dt><dd>{moneyFmt(returnResult.scenarioB.outboundLegCost, returnResult.currency)}</dd></div>
-                              <div><dt>{tr('Dönüş katkı kârı', 'Return contribution profit', 'Rückladungs-Deckungsbeitrag')}</dt><dd><strong>{moneyFmt(returnResult.comparison.returnContributionProfit, returnResult.currency)}</strong></dd></div>
+                              <div><dt>{tr('Dönüşlü toplam sefer kârı', 'Total trip profit (with return)', 'Gesamtgewinn inkl. Rückladung')}</dt><dd>{moneyFmt(returnResult.comparison.totalTripProfitWithReturn, returnResult.currency)}</dd></div>
+                              <div><dt>{tr('Dönüş yükü katkı kârı (artımlı)', 'Return contribution profit (incremental)', 'Rückladungs-Deckungsbeitrag (inkrementell)')}</dt><dd><strong>{moneyFmt(returnResult.comparison.returnContributionProfit, returnResult.currency)}</strong></dd></div>
                             </>
                           )}
                         </dl>
