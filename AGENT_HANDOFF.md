@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | — (Codex checkpoint'i devredilebilir) |
+| Aktif ajan | — |
 | Model | GPT-6 |
 | Aktif sprint | 11.1 · Frontend deneyimi |
 | Aktif Git dalı | `sprint/11.1-frontend-overhaul` |
-| Başlangıç commit'i | `18e207d` (`sprint/11-pilot-readiness`) |
-| Son checkpoint commit'i | `7f4ed4f` |
-| Görev başlangıç zamanı | 2026-12-12T14:16:46+03:00 |
-| Son güncelleme zamanı | 2026-12-12T16:08:16+03:00 |
-| Görev durumu | `AVAILABLE` (Sprint 11.1 kısmi) |
+| Başlangıç commit'i | `7253284` |
+| Son checkpoint commit'i | `c646ee3` |
+| Görev başlangıç zamanı | 2026-12-12T17:27:24+03:00 |
+| Son güncelleme zamanı | 2026-12-12T17:38:02+03:00 |
+| Görev durumu | `AWAITING_VISUAL_APPROVAL` (Marketplace) |
 | Aktif çalışma alanı | `C:/Users/Administrator/.codex/worktrees/sprint-11.1/FreightOS` |
-| Sonraki görev | Raporun açık kapsamından devam et. Yayın öncesi depo görünürlüğünü ve Sprint 11 PR tabanını teyit et. |
+| Sonraki görev | Pazaryeri için görsel onayı bekle. Başka modüle geçme. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -639,3 +639,10 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - P0 uygulaması, görsel doğrulama, kalan maddeler ve GitHub durumu [Sprint raporunda](docs/SPRINT_11_1_REPORT.md) kayıtlı.
 - API entegrasyon ve backend E2E için ayrı yerel PostGIS örneği gerekiyor. Docker Desktop bu oturumda başlayamadı. Mevcut migration geçmişi korundu.
 - Uzak depo public. Doğrudan Sprint 11 PR tabanı yok. Sprint 11.5'e başlanmadı.
+
+### Görev kaydı · Sprint 11.1 Pazaryeri görsel onayı
+
+- 2026-12-12T17:38:02+03:00 · Codex / GPT-6 · sprint/11.1-frontend-overhaul · 7253284 → c646ee3 · AWAITING_VISUAL_APPROVAL
+- [Rapor ve üç ekran görüntüsü](docs/SPRINT_11_1_VISUAL_RESET.md). apps/web/preview bağımsız yerel prototip. ESLint üretilen Next dosyalarını hariç tutar. Uygulama rotası, API, mimari, şema ve bağımlılıklar değişmedi.
+- Önizleme typecheck, lint, hedefli Playwright ve Axe geçti. Gönderim dosyaları ve Git farkı incelendi. Build, unit, entegrasyon, backend E2E, migration ve benchmark çalıştırılmadı. Önceki Docker engeli açık.
+- Yerel commit. Push, PR ve uzak CI yok. Sprint 11.1 açık. Görsel onay gelmeden diğer ekranlara veya Sprint 11.5'e geçme.
