@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Building2, CalendarDays, Compass, FileText, LayoutDashboard, Wallet, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X, Store, ClipboardList, Handshake, MessagesSquare, Bell, Send, PanelLeft, Search } from 'lucide-react';
+import { Building2, CalendarDays, Compass, FileText, LayoutDashboard, Wallet, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X, Store, ClipboardList, Handshake, MessagesSquare, Bell, Send, PanelLeft, Search, Scale } from 'lucide-react';
 import type { Identity, Organization } from '@freightos/contracts';
 import { AppShell, Breadcrumbs, HeaderBar, PageHeader, Sidebar } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,7 @@ import { useOperationsCopy } from './operations-copy';
 
 import { useMarketCopy, type MarketView } from './marketplace-copy';
 
-export type WorkspaceView = MarketView | 'overview' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'planning' | 'routes' | 'documents' | 'finance' | 'cpie' | 'company' | 'team' | 'security';
+export type WorkspaceView = MarketView | 'overview' | 'pilot' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'planning' | 'routes' | 'documents' | 'finance' | 'cpie' | 'company' | 'team' | 'security';
 
 export function CompanySwitcher({ companies, active, select }: {
   companies: Organization[]; active: Organization; select: (id: string) => void;
@@ -80,6 +80,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
   const operations = Boolean(active) && (!demo || demo.operations);
   const pages = [
     { id: 'overview', label: t.overview, icon: LayoutDashboard, available: Boolean(active) },
+    { id: 'pilot', label: market.tr('Pilot Karar Akışı', 'Pilot Decision', 'Pilot-Entscheidung'), icon: Scale, available: operations },
     { id: 'freight', label: t.myFreight, icon: Package, available: Boolean(active) },
     { id: 'fleet', label: label('fleet'), icon: Truck, available: operations },
     { id: 'drivers', label: label('drivers'), icon: ContactRound, available: operations },
@@ -95,7 +96,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
     { id: 'security', label: t.security, icon: ShieldCheck, available: !demo },
   ] as const;
   const groups: { label: string; ids: WorkspaceView[] }[] = [
-    { label: market.tr('Genel', 'General', 'Allgemein'), ids: ['overview'] },
+    { label: market.tr('Genel', 'General', 'Allgemein'), ids: ['overview', 'pilot'] },
     { label: market.tr('Ticaret', 'Trade', 'Handel'), ids: ['market', 'marketListings', 'marketBids', 'marketJobs'] },
     { label: market.tr('Operasyon', 'Operations', 'Disposition'), ids: ['freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'documents'] },
     { label: finance.label('finance'), ids: ['finance', 'cpie'] },

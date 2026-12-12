@@ -1,7 +1,7 @@
 import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { actualSummary, costCategory, entryInput, entryView, estimateView, finalizeInput, financeCurrency, financeOverview, varianceView,
+import { actualSummary, calibrationTargetScopeSchema, costCategory, cpieCalibrationProposalViewSchema, createCalibrationProposalInputSchema, entryInput, entryView, estimateView, finalizeInput, financeCurrency, financeOverview, reviewCalibrationProposalInputSchema, tripActualComparisonSchema, varianceView,
   type EntryInput, type TripItem } from '@freightos/contracts';
 import type { z } from 'zod';
 import { Button } from '@/components/ui/button';
@@ -162,6 +162,28 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
     mutationFn: (body: z.infer<typeof finalizeInput>) => request(path + '/reconcile', actualSummary, { organizationId, method: 'POST', body }),
     onSuccess: () => void client.invalidateQueries({ queryKey }),
   });
+  const actuals = useQuery({
+    queryKey: [...queryKey, trip.id, 'pilot-actuals'],
+    queryFn: ({ signal }) => request('/pilot/trips/' + trip.id + '/actuals', tripActualComparisonSchema, { organizationId, signal }),
+  });
+  const proposals = useQuery({
+    queryKey: [...queryKey, 'calibration-proposals'],
+    queryFn: ({ signal }) => request('/pilot/calibration/proposals', cpieCalibrationProposalViewSchema.array(), { organizationId, signal }),
+  });
+  const proposeCal = useMutation({
+    mutationFn: (body: z.infer<typeof createCalibrationProposalInputSchema>) =>
+      request('/pilot/calibration/proposals', cpieCalibrationProposalViewSchema, { organizationId, method: 'POST', body }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: [...queryKey, 'calibration-proposals'] }),
+  });
+  const reviewCal = useMutation({
+    mutationFn: ({ id, decision, reviewNote }: { id: string; decision: 'APPROVED' | 'REJECTED'; reviewNote: string }) =>
+      request('/pilot/calibration/proposals/' + id + '/review', cpieCalibrationProposalViewSchema, {
+        organizationId,
+        method: 'PATCH',
+        body: reviewCalibrationProposalInputSchema.parse({ decision, reviewNote }),
+      }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: [...queryKey, 'calibration-proposals'] }),
+  });
   const data = variance.data;
   if (!data) return <OperationResult pending={variance.isPending} error={variance.error} retry={() => void variance.refetch()} />;
   const currency = data.actual.currency;
@@ -212,5 +234,71 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
       {invalid && <p role="alert">{label('invalid')}</p>}<FinanceError error={reconcile.error} />
       <div className="private-actions"><PrimarySubmit busy={reconcile.isPending} text={label('reconcile')} /></div>
     </form>}
+
+    {actuals.data && (
+      <details className="route-detail-accordion" style={{ marginTop: 14 }}>
+        <summary>CPIE Gerçekleşen Karşılaştırma ve Kalibrasyon Önerisi ({actuals.data.errorCategories.length} bulgu)</summary>
+        <div style={{ display: 'grid', gap: 10, paddingTop: 10 }}>
+          <dl className="finance-compact">
+            <div><dt>Tahmini / Gerçekleşen Karayolu Km</dt><dd>{actuals.data.distance.estimatedKm ?? '—'} / {actuals.data.distance.actualKm ?? '—'} km ({actuals.data.distance.source})</dd></div>
+            <div><dt>Yakıt Satın Alımı (Tüketim Değildir!)</dt><dd>{actuals.data.consumption.fuelPurchasedLitres ?? '—'} L · Ort. Fiyat: {actuals.data.consumption.fuelAverageUnitPrice ?? '—'}</dd></div>
+            <div><dt>Ölçülen Gerçek Tüketim</dt><dd>{actuals.data.consumption.measuredConsumptionLitres ?? 'Yok (MISSING_MEASURED_CONSUMPTION)'} {actuals.data.consumption.measuredL100Km ? `(${actuals.data.consumption.measuredL100Km} L/100km)` : ''}</dd></div>
+            <div><dt>Tahmini / Gerçekleşen Toll</dt><dd>{money(actuals.data.toll.estimatedAmount, currency)} / {money(actuals.data.toll.actualAmount, currency)}</dd></div>
+            <div><dt>Sürüş / Bekleme Süreleri</dt><dd>{actuals.data.timing.estimatedDriveHours ?? '—'}h est · {actuals.data.timing.actualTripHours ?? '—'}h gerçek · {actuals.data.timing.recordedWaitHours ?? '—'}h bekleme</dd></div>
+          </dl>
+          <p className="finance-meta" style={{ margin: 0 }}>
+            Hata kategorileri: {actuals.data.errorCategories.join(', ') || 'Yok'} · Eski snapshot değiştirilmez (snapshotMutated=false).
+          </p>
+          {actuals.data.hasRealData && (
+            <form className="private-form" onSubmit={(e: FormEvent<HTMLFormElement>) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              proposeCal.mutate(createCalibrationProposalInputSchema.parse({
+                targetScope: calibrationTargetScopeSchema.parse(fd.get('targetScope')),
+                tripIds: [trip.id],
+                rationale: String(fd.get('rationale') ?? '').trim(),
+              }));
+            }}>
+              <div className="finance-fields">
+                <FormField label="Kalibrasyon Hedefi">
+                  <select name="targetScope" defaultValue="TOLL_FACTOR">
+                    <option value="CONSUMPTION_MULTIPLIER">Tüketim Çarpanı (Ölçülen tüketim gerektirir)</option>
+                    <option value="TOLL_FACTOR">Toll Çarpanı</option>
+                    <option value="WAIT_BASELINE">Bekleme Süresi Bazı</option>
+                  </select>
+                </FormField>
+                <FormField label="Gerekçe">
+                  <input name="rationale" required minLength={5} maxLength={500} placeholder="Mutabakatlı gerçek sefer sapmasına dayalı kalibrasyon" />
+                </FormField>
+              </div>
+              <FinanceError error={proposeCal.error} />
+              <Button type="submit" className="secondary" disabled={proposeCal.isPending}>Yeni Sürümlü Kalibrasyon Önerisi Üret</Button>
+            </form>
+          )}
+          {proposals.data && proposals.data.length > 0 && (
+            <ul className="account-records">
+              {proposals.data.map(p => (
+                <li key={p.id}>
+                  <strong>v{p.versionNumber} · {p.targetScope} = {p.proposedValue} {p.unit}</strong> · <StatusBadge tone={p.status === 'APPROVED' ? 'success' : p.status === 'REJECTED' ? 'danger' : 'warning'}>{p.status}</StatusBadge>
+                  <div className="finance-meta">{p.rationale} (Kanıt: {p.evidenceCount} sefer)</div>
+                  {p.status === 'PROPOSED' && (
+                    <div className="private-actions" style={{ marginTop: 6 }}>
+                      <Button type="button" className="secondary" disabled={reviewCal.isPending}
+                        onClick={() => reviewCal.mutate({ id: p.id, decision: 'APPROVED', reviewNote: 'Yetkili insan onayı verildi' })}>
+                        Onayla
+                      </Button>
+                      <Button type="button" className="secondary" disabled={reviewCal.isPending}
+                        onClick={() => reviewCal.mutate({ id: p.id, decision: 'REJECTED', reviewNote: 'Yetersiz saha örneği' })}>
+                        Reddet
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </details>
+    )}
   </section>;
 }

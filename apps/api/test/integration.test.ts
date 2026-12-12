@@ -22,7 +22,7 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
   process.env.WEB_ORIGINS = origin;
   process.env.SWAGGER_ENABLED = 'true';
   let app = await createApp();
-  await app.init();
+  await app.listen(0, '127.0.0.1');
   t.after(async () => { await app.close(); });
   let db = app.get(Database);
   let server = supertest(app.getHttpServer());
@@ -80,9 +80,15 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     await server.post(api + '/auth/login').set('Origin', 'https://other.example.test').send({ email: ownerEmail, password }).expect(403);
     await server.post(api + '/auth/login').set('Origin', origin).set('Content-Type', 'text/plain').send('text').expect(415);
     await server.post(api + '/auth/login').set('Origin', origin).send({ email: ownerEmail, password: 'x'.repeat(18000) }).expect(413);
-    const docs = await server.get('/docs-json').expect(200);
-    assert.ok(docs.body.paths[api + '/freight-listings'].post.requestBody);
-    assert.ok(docs.body.components.securitySchemes.session);
+    const { port } = app.getHttpServer().address() as { port: number };
+    const docsResponse = await fetch('http://127.0.0.1:' + port + '/docs-json');
+    assert.equal(docsResponse.status, 200);
+    const docsBody = await docsResponse.json() as {
+      paths: Record<string, { post?: { requestBody?: unknown } }>;
+      components: { securitySchemes: { session?: unknown } };
+    };
+    assert.ok(docsBody.paths[api + '/freight-listings'].post?.requestBody);
+    assert.ok(docsBody.components.securitySchemes.session);
   });
 
   await t.test('giriş, rol ve organizasyon sınırları', async () => {
@@ -155,7 +161,7 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
   await t.test('API yeniden başlatıldığında kayıt ve oturum kalıcıdır; arşiv ve audit atomiktir', async () => {
     await app.close();
     app = await createApp();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     db = app.get(Database);
     server = supertest(app.getHttpServer());
     const response = await server.get(api + '/freight-listings/' + id).set('Cookie', northCookie)

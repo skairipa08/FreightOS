@@ -25,7 +25,9 @@ const schema = z.object({
   OCR_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
   DOCUMENTS_ALLOW_UNSCANNED_RELEASE: z.enum(['true', 'false']).optional(),
   DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK: z.enum(['true', 'false']).optional(),
-  MALWARE_SCANNER_MODE: z.enum(['UNCONFIGURED']).default('UNCONFIGURED'),
+  MALWARE_SCANNER_MODE: z.enum(['UNCONFIGURED', 'CLAMAV_LOCAL']).default('UNCONFIGURED'),
+  CLAMSCAN_PATH: z.string().trim().min(1).optional(),
+  PILOT_OPERATIONAL_DOCUMENTS_ENABLED: z.enum(['true', 'false']).optional(),
   ROUTING_PRIMARY_PROVIDER: providerEnum.optional(),
   ROUTING_FALLBACK_PROVIDER: providerEnum.optional(),
   ROUTING_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
@@ -100,6 +102,11 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       allowUnscannedQuarantineRelease,
       enforceMandatoryTripDocuments,
       malwareScannerMode: config.MALWARE_SCANNER_MODE,
+      clamscanPath: config.CLAMSCAN_PATH ?? null,
+      operationalDocumentsEnabled:
+        config.NODE_ENV === 'production'
+          ? config.PILOT_OPERATIONAL_DOCUMENTS_ENABLED === 'true' && config.MALWARE_SCANNER_MODE !== 'UNCONFIGURED'
+          : config.PILOT_OPERATIONAL_DOCUMENTS_ENABLED !== 'false',
       s3: {
         endpoint: config.S3_STORAGE_ENDPOINT ?? null,
         bucket: config.S3_STORAGE_BUCKET ?? null,

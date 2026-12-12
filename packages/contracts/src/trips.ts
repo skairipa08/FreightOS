@@ -85,6 +85,15 @@ export const tripTransitionSchema = z.strictObject({
 });
 export type TripTransition = z.infer<typeof tripTransitionSchema>;
 
+export const operationsActionSummarySchema = z.object({
+  unreconciledCompletedTrips: z.number().int().nonnegative(),
+  quarantinedDocuments: z.number().int().nonnegative(),
+  unverifiedDocuments: z.number().int().nonnegative(),
+  expiringSoonDocuments: z.number().int().nonnegative(),
+  pendingMarketInboundBids: z.number().int().nonnegative(),
+  pendingMarketBookings: z.number().int().nonnegative(),
+});
+
 export const operationsOverviewSchema = z.object({
   timeZone: z.string(),
   activeFreight: z.number(), totalVehicles: z.number(), availableVehicles: z.number(), runningVehicles: z.number(),
@@ -92,4 +101,5 @@ export const operationsOverviewSchema = z.object({
   motorVehicles: z.number().optional(), availableMotorVehicles: z.number().optional(), runningMotorVehicles: z.number().optional(),
   availableDrivers: z.number(), plannedTrips: z.number(), runningTrips: z.number(),
   recentCompleted: z.array(tripItemSchema), upcoming: z.array(tripItemSchema),
+  actionSummary: operationsActionSummarySchema.optional(),
 });

@@ -18,6 +18,7 @@ import { demoCompanies, demoId, type DemoRole } from './fixtures';
 import { demoHref, demoSections, type DemoSection } from './routes';
 
 const Overview = dynamic(() => import('../private-workspace/overview').then(module => module.OperationsOverview));
+const Pilot = dynamic(() => import('../private-workspace/pilot-workspace').then(module => module.PilotWorkspace));
 const Fleet = dynamic(() => import('../private-workspace/fleet').then(module => module.Fleet));
 const Drivers = dynamic(() => import('../private-workspace/drivers').then(module => module.Drivers));
 const Trips = dynamic(() => import('../private-workspace/trips').then(module => module.Trips));
@@ -79,7 +80,7 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
   ];
   const requested = demoSections[section];
   const canOpen = requested && (!isMarketView(requested) || marketViews.includes(requested)) &&
-    (role === 'carrier' || !['fleet', 'drivers', 'trips', 'planning', 'routes', 'finance', 'cpie'].includes(requested));
+    (role === 'carrier' || !['pilot', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'finance', 'cpie'].includes(requested));
   const view: WorkspaceView = canOpen ? requested : 'overview';
   const go = (target: WorkspaceView) => router.push(demoHref(target));
   const company = demoCompanies[role];
@@ -118,8 +119,9 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
         </section> : <>
           {view === 'overview' && <>
             <MarketplaceMetrics context={context} views={marketViews} open={go} />
-            {role === 'carrier' && <Overview context={context} openFreight={() => go('freight')} openPlanning={() => go('planning')} openFinance={() => go('finance')} />}
+            {role === 'carrier' && <Overview context={context} openFreight={() => go('freight')} openPlanning={() => go('planning')} openFinance={() => go('finance')} openDocuments={() => go('documents')} openPilot={() => go('pilot')} openMarket={() => go('market')} />}
           </>}
+          {view === 'pilot' && <Pilot {...context} />}
           {view === 'freight' && <Listings {...context} />}
           {view === 'fleet' && <Fleet {...context} />}
           {view === 'drivers' && <Drivers {...context} />}

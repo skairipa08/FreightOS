@@ -503,7 +503,7 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     await expect(epodPanel).toContainText('#1 · unloading-proof.png');
 
     await expect(epodPanel.getByRole('button', { name: 'Capture Location', exact: true })).toBeDisabled();
-    await epodPanel.getByRole('combobox', { name: 'Delivery Status', exact: true }).selectOption('PARTIAL_DELIVERY');
+    await epodPanel.getByRole('button', { name: 'Partial Delivery', exact: true }).click();
     await epodPanel.getByLabel('Recipient Name', { exact: true }).fill('M. Weber');
     await epodPanel.getByLabel('Expected Qty', { exact: true }).fill('20');
     await epodPanel.getByLabel('Delivered Qty', { exact: true }).fill('18');

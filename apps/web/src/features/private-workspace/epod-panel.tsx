@@ -154,6 +154,7 @@ export function EpodPanel({
         const raw = String(form.get(name) ?? '').trim();
         return raw === '' ? null : Number(raw);
       };
+      const showIssueFields = deliveryStatus !== 'DELIVERED_CLEAN';
       const payload = {
         stopSequence,
         deliveryStatus,
@@ -162,10 +163,10 @@ export function EpodPanel({
         deliveredAtUtc: new Date().toISOString(),
         expectedQuantity: numOrNull('expectedQuantity'),
         deliveredQuantity: numOrNull('deliveredQuantity'),
-        damagedQuantity: numOrNull('damagedQuantity'),
-        missingQuantity: numOrNull('missingQuantity'),
+        damagedQuantity: showIssueFields ? (numOrNull('damagedQuantity') ?? 0) : 0,
+        missingQuantity: showIssueFields ? (numOrNull('missingQuantity') ?? 0) : 0,
         unitLabel: String(form.get('unitLabel') ?? '').trim() || null,
-        reservations: String(form.get('reservations') ?? '').trim() || null,
+        reservations: showIssueFields ? (String(form.get('reservations') ?? '').trim() || null) : null,
         remarks: String(form.get('remarks') ?? '').trim() || null,
         geoConsentGiven: geoConsent,
         geoLat: geoConsent && geoCoords ? geoCoords.lat : null,
@@ -245,34 +246,27 @@ export function EpodPanel({
           }}
         >
           <h3>{d('recordEpod')}</h3>
-          <div className="epod-quick-status" role="group" aria-label={d('deliveryStatusLabel')}>
-            {epodDeliveryStatusSchema.options.map(st => (
-              <Button
-                key={st}
-                type="button"
-                className="secondary"
-                aria-pressed={deliveryStatus === st}
-                onClick={() => setDeliveryStatus(st)}
-              >
-                {d(st)}
-              </Button>
-            ))}
+          <div className="epod-status-field">
+            <span className="epod-status-label" id="epod-delivery-status-heading">{d('deliveryStatusLabel')}</span>
+            <div className="epod-quick-status" role="group" aria-labelledby="epod-delivery-status-heading">
+              {epodDeliveryStatusSchema.options.map(st => (
+                <Button
+                  key={st}
+                  type="button"
+                  className="secondary"
+                  aria-pressed={deliveryStatus === st}
+                  onClick={() => setDeliveryStatus(st)}
+                >
+                  {d(st)}
+                </Button>
+              ))}
+            </div>
           </div>
           <div className="operations-form-grid">
             <FormField label={d('stopSeqLabel')}>
               <select value={stopSequence} onChange={e => setStopSequence(Number(e.target.value))}>
                 {[1, 2, 3, 4, 5].map(seq => (
                   <option key={seq} value={seq}>#{seq}</option>
-                ))}
-              </select>
-            </FormField>
-            <FormField label={d('deliveryStatusLabel')}>
-              <select
-                value={deliveryStatus}
-                onChange={e => setDeliveryStatus(epodDeliveryStatusSchema.parse(e.target.value))}
-              >
-                {epodDeliveryStatusSchema.options.map(st => (
-                  <option key={st} value={st}>{d(st)}</option>
                 ))}
               </select>
             </FormField>
@@ -286,29 +280,43 @@ export function EpodPanel({
               <input name="expectedQuantity" type="number" min={0} step="1" defaultValue={24} />
             </FormField>
             <FormField label={d('deliveredQty')}>
-              <input name="deliveredQuantity" type="number" min={0} step="1" defaultValue={deliveryStatus === 'REFUSED' ? 0 : 24} />
+              <input
+                key={deliveryStatus === 'REFUSED' ? 'refused-qty' : 'std-qty'}
+                name="deliveredQuantity"
+                type="number"
+                min={0}
+                step="1"
+                defaultValue={deliveryStatus === 'REFUSED' ? 0 : 24}
+              />
             </FormField>
-            <FormField label={d('damagedQty')}>
-              <input name="damagedQuantity" type="number" min={0} step="1" defaultValue={0} />
-            </FormField>
-            <FormField label={d('missingQty')}>
-              <input name="missingQuantity" type="number" min={0} step="1" defaultValue={0} />
-            </FormField>
+            {deliveryStatus !== 'DELIVERED_CLEAN' && (
+              <>
+                <FormField label={d('damagedQty')}>
+                  <input name="damagedQuantity" type="number" min={0} step="1" defaultValue={0} />
+                </FormField>
+                <FormField label={d('missingQty')}>
+                  <input name="missingQuantity" type="number" min={0} step="1" defaultValue={0} />
+                </FormField>
+              </>
+            )}
             <FormField label={d('unitLabel')}>
               <input name="unitLabel" maxLength={32} defaultValue="pallet" />
             </FormField>
           </div>
 
-          <FormField label={d('reservations')}>
-            <textarea
-              name="reservations"
-              maxLength={1000}
-              required={deliveryStatus === 'DELIVERED_WITH_RESERVATIONS' || deliveryStatus === 'REFUSED'}
-              placeholder={tr('Hasar, eksik kap veya ret gerekçesi...', 'Damage, shortfall, or refusal reason...', 'Schäden, Fehlmengen oder Ablehnungsgrund...')}
-            />
-          </FormField>
+          {deliveryStatus !== 'DELIVERED_CLEAN' && (
+            <FormField label={d('reservations')}>
+              <textarea
+                name="reservations"
+                rows={2}
+                maxLength={1000}
+                required={deliveryStatus === 'DELIVERED_WITH_RESERVATIONS' || deliveryStatus === 'REFUSED'}
+                placeholder={tr('Hasar, eksik kap veya ret gerekçesi...', 'Damage, shortfall, or refusal reason...', 'Schäden, Fehlmengen oder Ablehnungsgrund...')}
+              />
+            </FormField>
+          )}
           <FormField label={d('remarks')}>
-            <textarea name="remarks" maxLength={1000} />
+            <textarea name="remarks" rows={2} maxLength={1000} />
           </FormField>
 
           <div className="docs-compliance-box">
@@ -339,16 +347,23 @@ export function EpodPanel({
           </div>
 
           <div className="epod-photo-drop">
-            <label>
-              <span><Camera size={16} aria-hidden="true" /> {d('attachPhoto')}</span>
+            <label className="epod-photo-trigger">
+              <span><Camera size={16} aria-hidden="true" /> {photoUploading ? t.loading : d('attachPhoto')}</span>
               <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoSelected} disabled={photoUploading} />
             </label>
             {photoError && <p role="alert">{photoError}</p>}
             {photos.length > 0 && (
               <ul className="account-records" style={{ marginTop: 4 }}>
                 {photos.map((ph, idx) => (
-                  <li key={ph.documentId + idx}>
+                  <li key={ph.documentId + idx} className="private-section-head" style={{ marginBottom: 0 }}>
                     <span>#{idx + 1} · {ph.caption || ph.documentId}</span>
+                    <Button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setPhotos(prev => prev.filter((_, pIdx) => pIdx !== idx))}
+                    >
+                      {tr('Kaldır', 'Remove', 'Entfernen')}
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -356,7 +371,14 @@ export function EpodPanel({
           </div>
 
           <div>
-            <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{d('SIMPLE_DRAWN')}</p>
+            <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{d('SIMPLE_DRAWN')}</p>
+            <p className="finance-meta" style={{ marginBottom: 6 }}>
+              {tr(
+                'Alıcı parmak veya fare ile imza çizerse SIMPLE_DRAWN, çizmeden onaylarsa USER_APPROVAL kaydedilir.',
+                'Drawing captures SIMPLE_DRAWN; submitting without drawing records USER_APPROVAL.',
+                'Zeichnen erfasst SIMPLE_DRAWN; ohne Zeichnung wird USER_APPROVAL gespeichert.',
+              )}
+            </p>
             <SignaturePadCanvas
               value={drawnSvg}
               onChange={setDrawnSvg}
@@ -366,8 +388,10 @@ export function EpodPanel({
           </div>
 
           <FormField label={d('consentStatement')}>
-            <input
+            <textarea
               name="consentStatement"
+              className="epod-consent-textarea"
+              rows={3}
               required
               minLength={10}
               maxLength={500}

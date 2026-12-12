@@ -13,6 +13,7 @@ import { OrganizationSettings, SecuritySettings, TeamManagement } from '@/featur
 import { ApiError, privateApi, request } from './api-client';
 import type { QuotePrefill } from './finance-calculator';
 import { OperationsOverview } from './overview';
+import { PilotWorkspace } from './pilot-workspace';
 import { Planning } from './planning';
 import { RoutingWorkspace } from './routing-workspace';
 import { Trips } from './trips';
@@ -119,7 +120,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const params = useSearchParams();
   const selected = params.get('organization');
   const requested = params.get('view');
-  const views: WorkspaceView[] = ['freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'documents', 'finance', 'company', 'team', 'security', ...marketViews];
+  const views: WorkspaceView[] = ['pilot', 'freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'documents', 'finance', 'company', 'team', 'security', ...marketViews];
   const view = views.find(item => item === requested) ?? 'overview';
   const [page, setPage] = useState(1);
   const [booking, setBooking] = useState<{ organizationId: string; freightId: string; pickupAt: string; deliveryAt: string; title: string }>();
@@ -184,6 +185,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
           {organizations.data.total > organizations.data.limit && <Pagination page={page} limit={organizations.data.limit} total={organizations.data.total} change={setPage} />}
         </div>
         <div key={active.id}>
+          {currentView === 'pilot' && <PilotWorkspace organization={active} userId={user.id} expire={expire} />}
           {currentView === 'company' && owner && <OrganizationSettings userId={user.id} organization={active} />}
           {currentView === 'team' && team && <TeamManagement userId={user.id} organization={active} />}
           {currentView === 'fleet' && <Fleet organization={active} userId={user.id} expire={expire} />}
@@ -210,7 +212,9 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
           {currentView === 'overview' && <>
             {pilot && <MarketplaceMetrics context={{ organization: active, userId: user.id, expire }} open={setView} views={allowedMarkets} />}
             <OperationsOverview context={{ organization: active, userId: user.id, expire }}
-              openFreight={() => setView('freight')} openPlanning={() => setView('planning')} openFinance={() => setView('finance')} />
+              openFreight={() => setView('freight')} openPlanning={() => setView('planning')} openFinance={() => setView('finance')}
+              openDocuments={() => setView('documents')} openPilot={() => setView('pilot')}
+              openMarket={allowedMarkets.length ? () => setView(allowedMarkets[0]) : undefined} />
           </>}
         </div>
       </>}

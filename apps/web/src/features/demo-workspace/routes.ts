@@ -1,7 +1,7 @@
 import type { WorkspaceView } from '../private-workspace/workspace-presentation';
 
 export const demoSections = {
-  overview: 'overview', marketplace: 'market', listings: 'marketListings', bids: 'marketBids',
+  overview: 'overview', pilot: 'pilot', marketplace: 'market', listings: 'marketListings', bids: 'marketBids',
   jobs: 'marketJobs', shipments: 'marketJobs', freight: 'freight', fleet: 'fleet', drivers: 'drivers',
   trips: 'trips', planning: 'planning', finance: 'finance', cpie: 'cpie', messages: 'marketMessages',
   notifications: 'marketNotices', routes: 'routes', 'live-tracking': null, documents: 'documents', settings: 'overview',

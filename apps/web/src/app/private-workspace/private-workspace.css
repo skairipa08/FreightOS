@@ -2840,7 +2840,7 @@ ul.finance-notice {
 
 .route-main-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.95fr);
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 0.9fr);
   gap: 12px;
   align-items: start;
 }
@@ -2850,6 +2850,13 @@ ul.finance-notice {
   gap: 10px;
   padding: 14px;
   min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .route-map-panel {
+    position: sticky;
+    top: 68px;
+  }
 }
 
 .route-map-header {
@@ -3404,5 +3411,130 @@ ul.finance-notice {
   .epod-submit-bar,
   .epod-submit-bar .button {
     width: 100%;
+  }
+}
+
+/* Sprint 11 Targeted UX Optimizations & Pilot Decision Flow */
+.routing-workspace > * {
+  min-width: 0;
+}
+
+.route-alt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--private-border);
+  border-radius: var(--fos-radius-md);
+  background: var(--private-surface);
+}
+
+.route-compare-table tr.is-selected {
+  background: var(--fos-accent-soft);
+}
+
+.route-detail-accordion {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  border: 1px solid var(--private-border-subtle);
+  border-radius: var(--fos-radius-md);
+  padding: 8px 12px;
+  background: var(--private-subtle);
+}
+
+.route-detail-accordion summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--fos-text-sm);
+  color: var(--private-text);
+}
+
+.overview-action-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.overview-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.overview-action-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--private-border-subtle);
+  border-radius: var(--fos-radius-sm);
+  background: var(--private-subtle);
+  align-content: space-between;
+}
+
+.matching-priority-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--private-border-subtle);
+  border-radius: var(--fos-radius-sm);
+  background: var(--private-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.matching-priority-strip div {
+  display: grid;
+  gap: 2px;
+}
+
+.matching-priority-strip span {
+  font-size: 11px;
+  color: var(--private-muted);
+}
+
+.matching-priority-strip strong {
+  font-size: var(--fos-text-sm);
+  font-family: var(--fos-font-display);
+}
+
+.market-results table th,
+.market-results table td {
+  padding: 8px 10px;
+}
+
+.epod-status-field {
+  display: grid;
+  gap: 6px;
+}
+
+.epod-status-label {
+  font-size: var(--fos-text-sm);
+  font-weight: 600;
+}
+
+.epod-consent-textarea {
+  width: 100%;
+  line-height: 1.45;
+  white-space: normal;
+  resize: vertical;
+  min-height: 76px;
+}
+
+.pilot-workspace {
+  display: grid;
+  gap: 12px;
+}
+
+.pilot-scenarios-input-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 10px;
+}
+
+@media (max-width: 900px) {
+  .pilot-scenarios-input-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

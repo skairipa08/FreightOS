@@ -5,3 +5,4 @@ export * from './location';
 export * from './economics';
 export * from './ranker';
 export * from './return-loads';
+export * from './pilot-decision';

@@ -119,6 +119,7 @@ export function RoutingWorkspace({
   const [enableEnvSensitivity, setEnableEnvSensitivity] = useState(true);
 
   const [waypoints, setWaypoints] = useState<WaypointDraft[]>([]);
+  const [altViewMode, setAltViewMode] = useState<'cards' | 'table'>('cards');
   const [detailTab, setDetailTab] = useState<'cpie' | 'tolls' | 'legs' | 'return' | 'coverage'>('cpie');
   const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
   const [routeResult, setRouteResult] = useState<RouteCalculateResponse | null>(null);
@@ -880,12 +881,86 @@ export function RoutingWorkspace({
             />
 
             <section className="route-alternatives-list" aria-label={tr('Alternatif kamyon rotaları', 'Alternative truck routes', 'Alternative Lkw-Routen')}>
+              {routeResult.alternatives.length > 0 && (
+                <div className="private-section-head route-alt-toolbar">
+                  <strong>{tr('Alternatif karşılaştırma', 'Route comparison', 'Routenvergleich')} ({routeResult.alternatives.length})</strong>
+                  <div className="private-actions">
+                    <Button
+                      type="button"
+                      className={altViewMode === 'cards' ? '' : 'secondary'}
+                      aria-pressed={altViewMode === 'cards'}
+                      onClick={() => setAltViewMode('cards')}
+                    >
+                      {tr('Kartlar', 'Cards', 'Karten')}
+                    </Button>
+                    <Button
+                      type="button"
+                      className={altViewMode === 'table' ? '' : 'secondary'}
+                      aria-pressed={altViewMode === 'table'}
+                      onClick={() => setAltViewMode('table')}
+                    >
+                      {tr('Tablo', 'Table', 'Tabelle')}
+                    </Button>
+                  </div>
+                </div>
+              )}
               {routeResult.alternatives.length === 0 ? (
                 <div className="private-panel">
                   <strong>{enumText(routeResult.status)}</strong>
                   <p className="finance-meta">
                     {routeResult.warnings.map(enumText).join(' · ') || tr('Geçerli rota bulunamadı.', 'No valid truck route found.', 'Keine gültige Lkw-Route gefunden.')}
                   </p>
+                </div>
+              ) : altViewMode === 'table' ? (
+                <div className="private-panel route-table-scroll">
+                  <table className="route-data-table route-compare-table">
+                    <thead>
+                      <tr>
+                        <th>{tr('Rota', 'Route', 'Route')}</th>
+                        <th>{tr('Mesafe (Boş)', 'Dist (Empty)', 'Dist (Leer)')}</th>
+                        <th>{tr('Sürüş / Toplam', 'Drive / Total', 'Fahr / Gesamt')}</th>
+                        <th>{tr('Toll', 'Toll', 'Maut')}</th>
+                        {!isViewer && <th>{tr('Tahmini Kâr', 'Est. Profit', 'Gesch. Gewinn')}</th>}
+                        <th>{tr('Seçim', 'Action', 'Aktion')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {routeResult.alternatives.map(alt => {
+                        const isSel = alt.alternativeId === selectedAlt?.alternativeId;
+                        const econ = alt.economicSummary;
+                        return (
+                          <tr key={alt.alternativeId} className={isSel ? 'is-selected' : undefined}>
+                            <td>
+                              <strong>{alt.label}</strong>
+                              <div className="finance-meta">{alt.countrySequence.join(' → ')}</div>
+                            </td>
+                            <td>{alt.totalDistanceKm} km ({alt.emptyDistanceKm} km)</td>
+                            <td>{formatDuration(alt.totalDrivingMinutes)} / {formatDuration(alt.totalCalendarMinutes)}</td>
+                            <td>
+                              {!isViewer
+                                ? moneyFmt(alt.tollSummary.completeTotalAmount ?? alt.tollSummary.knownTotalAmount, alt.tollSummary.currency)
+                                : tr('Gizli', 'Redacted', 'Geschützt')}
+                            </td>
+                            {!isViewer && (
+                              <td>
+                                <strong>{econ && !econ.redactedByRole ? moneyFmt(econ.profit, econ.currency) : '—'}</strong>
+                              </td>
+                            )}
+                            <td>
+                              <Button
+                                type="button"
+                                className={isSel ? '' : 'secondary'}
+                                aria-pressed={isSel}
+                                onClick={() => setSelectedAltId(alt.alternativeId)}
+                              >
+                                {isSel ? tr('Seçili', 'Selected', 'Aktiv') : tr('Seç', 'Select', 'Wählen')}
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               ) : (
                 routeResult.alternatives.map(alt => {
@@ -1106,32 +1181,35 @@ export function RoutingWorkspace({
                         'Nur zwischen den vom Anbieter gelieferten Alternativen verglichen (kein globales Optimum).',
                       )}
                     </p>
-                    <div className="route-table-scroll">
-                      <table className="route-data-table">
-                        <thead>
-                          <tr>
-                            <th>{tr('Kalem', 'Category', 'Position')}</th>
-                            <th>{tr('Durum', 'Status', 'Status')}</th>
-                            <th>{tr('Miktar', 'Quantity', 'Menge')}</th>
-                            <th>{tr('Birim Fiyat', 'Unit Price', 'Einzelpreis')}</th>
-                            <th>{tr('Tutar', 'Amount', 'Betrag')}</th>
-                            <th>{tr('Kaynak / Güven', 'Source / Confidence', 'Quelle / Konfidenz')}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {selectedAlt.economicSummary.lines.map(line => (
-                            <tr key={line.category}>
-                              <td>{line.category}</td>
-                              <td>{line.status}</td>
-                              <td>{line.quantity ?? '—'} {line.unit ?? ''}</td>
-                              <td>{line.unitPrice ?? '—'}</td>
-                              <td>{moneyFmt(line.amount, line.currency)}</td>
-                              <td>{line.source?.label ?? '—'} ({line.confidence})</td>
+                    <details className="route-detail-accordion" open>
+                      <summary>{tr('CPIE maliyet kalemleri', 'CPIE cost line items', 'CPIE-Kostenpositionen')}</summary>
+                      <div className="route-table-scroll">
+                        <table className="route-data-table">
+                          <thead>
+                            <tr>
+                              <th>{tr('Kalem', 'Category', 'Position')}</th>
+                              <th>{tr('Durum', 'Status', 'Status')}</th>
+                              <th>{tr('Miktar', 'Quantity', 'Menge')}</th>
+                              <th>{tr('Birim Fiyat', 'Unit Price', 'Einzelpreis')}</th>
+                              <th>{tr('Tutar', 'Amount', 'Betrag')}</th>
+                              <th>{tr('Kaynak / Güven', 'Source / Confidence', 'Quelle / Konfidenz')}</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody>
+                            {selectedAlt.economicSummary.lines.map(line => (
+                              <tr key={line.category}>
+                                <td>{line.category}</td>
+                                <td>{line.status}</td>
+                                <td>{line.quantity ?? '—'} {line.unit ?? ''}</td>
+                                <td>{line.unitPrice ?? '—'}</td>
+                                <td>{moneyFmt(line.amount, line.currency)}</td>
+                                <td>{line.source?.label ?? '—'} ({line.confidence})</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </details>
 
                     {selectedAlt.scenarios && selectedAlt.scenarios.length > 0 && (
                       <>
@@ -1160,8 +1238,8 @@ export function RoutingWorkspace({
                     )}
 
                     {selectedAlt.economicSummary.countryAllocation.length > 0 && (
-                      <>
-                        <h2>{tr('Ülke Bazlı Maliyet Dağılımı (Muhasebe Dağıtımı — Toplama Eklenmez)', 'Country Cost Allocation (Accounting Breakdown — Not Added to Total)', 'Länderkostenverteilung (Nicht zum Gesamtbetrag addiert)')}</h2>
+                      <details className="route-detail-accordion">
+                        <summary>{tr('Ülke bazlı maliyet dağılımı (muhasebe dağıtımı — toplama eklenmez)', 'Country cost allocation (accounting breakdown)', 'Länderkostenverteilung (Aufschlüsselung)')}</summary>
                         <div className="route-table-scroll">
                           <table className="route-data-table">
                             <thead>
@@ -1188,7 +1266,7 @@ export function RoutingWorkspace({
                             </tbody>
                           </table>
                         </div>
-                      </>
+                      </details>
                     )}
                   </div>
                 ) : null
@@ -1201,36 +1279,39 @@ export function RoutingWorkspace({
                     {tr('Ücretsiz Doğrulanmış Yol', 'Verified Free Road', 'Verifiziert mautfrei')}: {selectedAlt.tollSummary.verifiedFreeRoadKm} km ·{' '}
                     {tr('Bilinmeyen Toll Yolu', 'Unknown Toll Road', 'Unbekannte Mautstrecke')}: {selectedAlt.tollSummary.unknownTollKm} km
                   </p>
-                  <div className="route-table-scroll">
-                    <table className="route-data-table">
-                      <thead>
-                        <tr>
-                          <th>{tr('Ülke', 'Country', 'Land')}</th>
-                          <th>{tr('İşletmeci', 'Operator', 'Betreiber')}</th>
-                          <th>{tr('Tür', 'Type', 'Typ')}</th>
-                          <th>{tr('Tutar', 'Amount', 'Betrag')}</th>
-                          <th>{tr('Vinyet Sahipliği', 'Vignette Ownership', 'Vignettenstatus')}</th>
-                          <th>{tr('Kapsam', 'Coverage', 'Abdeckung')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selectedAlt.tollSummary.events.length === 0 ? (
-                          <tr><td colSpan={6}>{tr('Geçiş ücreti olayı yok.', 'No toll charge events.', 'Keine Mautereignisse.')}</td></tr>
-                        ) : (
-                          selectedAlt.tollSummary.events.map(ev => (
-                            <tr key={ev.chargeEventId}>
-                              <td>{ev.country}</td>
-                              <td>{ev.operator}</td>
-                              <td>{enumText(ev.chargeType)}</td>
-                              <td>{ev.normalizedAmount !== null ? moneyFmt(ev.normalizedAmount, ev.normalizedCurrency) : 'UNAVAILABLE'}</td>
-                              <td>{enumText(ev.vignetteOwnership)}</td>
-                              <td>{enumText(ev.coverageStatus)}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
+                  <details className="route-detail-accordion" open>
+                    <summary>{tr('Geçiş ücreti olayları', 'Toll charge events', 'Mautereignisse')} ({selectedAlt.tollSummary.events.length})</summary>
+                    <div className="route-table-scroll">
+                      <table className="route-data-table">
+                        <thead>
+                          <tr>
+                            <th>{tr('Ülke', 'Country', 'Land')}</th>
+                            <th>{tr('İşletmeci', 'Operator', 'Betreiber')}</th>
+                            <th>{tr('Tür', 'Type', 'Typ')}</th>
+                            <th>{tr('Tutar', 'Amount', 'Betrag')}</th>
+                            <th>{tr('Vinyet Sahipliği', 'Vignette Ownership', 'Vignettenstatus')}</th>
+                            <th>{tr('Kapsam', 'Coverage', 'Abdeckung')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedAlt.tollSummary.events.length === 0 ? (
+                            <tr><td colSpan={6}>{tr('Geçiş ücreti olayı yok.', 'No toll charge events.', 'Keine Mautereignisse.')}</td></tr>
+                          ) : (
+                            selectedAlt.tollSummary.events.map(ev => (
+                              <tr key={ev.chargeEventId}>
+                                <td>{ev.country}</td>
+                                <td>{ev.operator}</td>
+                                <td>{enumText(ev.chargeType)}</td>
+                                <td>{ev.normalizedAmount !== null ? moneyFmt(ev.normalizedAmount, ev.normalizedCurrency) : 'UNAVAILABLE'}</td>
+                                <td>{enumText(ev.vignetteOwnership)}</td>
+                                <td>{enumText(ev.coverageStatus)}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
 
                   <h2>{tr('Araç ve Yük Kısıt Kontrolleri (Yasal İzin Yerine Geçmez)', 'Vehicle & Cargo Restriction Checks (Not Full Legal Compliance)', 'Fahrzeug- & Ladungsbeschränkungen')}</h2>
                   <dl className="finance-compact">
@@ -1264,33 +1345,36 @@ export function RoutingWorkspace({
                         {tr('Tahmini Varış (Sürücü molası hariç)', 'ETA (Driver rest excluded)', 'Ankunft (ohne Lenkzeitpausen)')}: {leg.arrivalAt}
                       </p>
                       {leg.segments.length > 0 && (
-                        <div className="route-table-scroll">
-                          <table className="route-data-table">
-                            <thead>
-                              <tr>
-                                <th>#</th>
-                                <th>{tr('Ülke', 'Country', 'Land')}</th>
-                                <th>{tr('Yol', 'Road', 'Straße')}</th>
-                                <th>{tr('Mesafe', 'Distance', 'Distanz')}</th>
-                                <th>{tr('Segment ETA / Hava Örnekleme', 'Segment ETA / Weather Hook', 'Segment-ETA / Wetterzeit')}</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {leg.segments.map(seg => (
-                                <tr key={seg.segmentId}>
-                                  <td>{seg.sequence + 1}</td>
-                                  <td>{seg.countryCode}</td>
-                                  <td>{seg.roadName ?? seg.roadClass}</td>
-                                  <td>{seg.distanceKm} km</td>
-                                  <td>
-                                    {seg.localEntryIso ?? seg.weatherSampleAtIso} ({seg.localTimeZone ?? 'UTC'})
-                                    {seg.weatherSample?.temperatureC != null ? ` · ${seg.weatherSample.temperatureC}°C` : ''}
-                                  </td>
+                        <details className="route-detail-accordion">
+                          <summary>{tr('Yol segmentleri ve ETA detayı', 'Road segments & ETA details', 'Straßensegmente & ETA-Details')} ({leg.segments.length})</summary>
+                          <div className="route-table-scroll">
+                            <table className="route-data-table">
+                              <thead>
+                                <tr>
+                                  <th>#</th>
+                                  <th>{tr('Ülke', 'Country', 'Land')}</th>
+                                  <th>{tr('Yol', 'Road', 'Straße')}</th>
+                                  <th>{tr('Mesafe', 'Distance', 'Distanz')}</th>
+                                  <th>{tr('Segment ETA / Hava Örnekleme', 'Segment ETA / Weather Hook', 'Segment-ETA / Wetterzeit')}</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                              </thead>
+                              <tbody>
+                                {leg.segments.map(seg => (
+                                  <tr key={seg.segmentId}>
+                                    <td>{seg.sequence + 1}</td>
+                                    <td>{seg.countryCode}</td>
+                                    <td>{seg.roadName ?? seg.roadClass}</td>
+                                    <td>{seg.distanceKm} km</td>
+                                    <td>
+                                      {seg.localEntryIso ?? seg.weatherSampleAtIso} ({seg.localTimeZone ?? 'UTC'})
+                                      {seg.weatherSample?.temperatureC != null ? ` · ${seg.weatherSample.temperatureC}°C` : ''}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </details>
                       )}
                     </div>
                   ))}

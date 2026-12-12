@@ -50,7 +50,7 @@ test('Sprint 09 · Truck-aware routing, map alternatives, tolls, CPIE transfer, 
 
   await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
   await expect(page.locator('.route-map-svg')).toBeVisible();
-  await expect(page.locator('.route-synthetic-banner')).toContainText(/Demo \/ Fixture synthetic route data/i);
+  await expect(page.locator('.route-synthetic-banner')).toContainText(/Demo \/ Fixture synthetic route (?:data|geometry)/i);
   await expect(page.locator('.route-layer-toggles')).toBeVisible();
   await page.getByRole('button', { name: 'Segment ETAs', exact: true }).click();
   await expect(page.locator('.route-alt-card')).toHaveCount(3);

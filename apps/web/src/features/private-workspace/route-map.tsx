@@ -88,7 +88,7 @@ export function RouteMap({
     alternatives.find(a => a.alternativeId === selectedAlternativeId) ?? alternatives[0] ?? null;
   const hasRealGeometry =
     selectedAlt !== null && selectedAlt.legs.some(leg => leg.geometry.length >= 2);
-  const isSynthetic = demo || dataSourceKind === 'FIXTURE_SYNTHETIC';
+  const isSynthetic = demo || dataSourceKind !== 'LIVE_PROVIDER';
 
   const flatSegments = selectedAlt ? selectedAlt.legs.flatMap(l => l.segments) : [];
   const segById = new Map(flatSegments.map(s => [s.segmentId, s]));
@@ -151,9 +151,9 @@ export function RouteMap({
           <AlertTriangle size={16} aria-hidden="true" />
           <span>
             {tr(
-              'Demo / Fixture sentetik rota verisi gösteriliyor — canlı ticari sağlayıcı navigasyonu değildir.',
-              'Demo / Fixture synthetic route data shown — not live commercial truck navigation.',
-              'Synthetische Demo-/Fixture-Routendaten — keine kommerzielle Live-Lkw-Navigation.',
+              'Demo / Fixture sentetik rota geometrisi gösteriliyor — gerçek sağlayıcı yol verisi ve canlı ticari navigasyon değildir.',
+              'Demo / Fixture synthetic route geometry shown — not live provider road geometry or commercial truck navigation.',
+              'Synthetische Demo-/Fixture-Routengeometrie — keine Live-Anbieterdaten und keine kommerzielle Lkw-Navigation.',
             )}
           </span>
         </div>

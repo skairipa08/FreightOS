@@ -1,9 +1,13 @@
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import type { MalwareScanStatus } from '@freightos/contracts';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
 import { CONFIG, type Config } from './config';
+
+const execFileAsync = promisify(execFile);
 
 export interface StorageHealthStatus {
   providerId: string;
@@ -220,5 +224,59 @@ export class UnconfiguredMalwareScanner implements MalwareScanAdapter {
       detail: 'NO_LIVE_MALWARE_SCANNER_CONFIGURED: File remains quarantined until verified or explicitly released by OWNER/ADMIN.',
       scannedAt: new Date(),
     };
+  }
+}
+
+@Injectable()
+export class ClamAvLocalScanner implements MalwareScanAdapter {
+  readonly scannerId = 'CLAMAV_LOCAL';
+
+  constructor(@Optional() @Inject(CONFIG) private readonly config?: Config) {}
+
+  async scan(bytes: Uint8Array, mimeType: string): Promise<MalwareScanResult> {
+    if (this.config?.documents.malwareScannerMode !== 'CLAMAV_LOCAL') {
+      return new UnconfiguredMalwareScanner().scan(bytes, mimeType);
+    }
+    const bin = this.config.documents.clamscanPath ?? 'clamdscan';
+    try {
+      const tempDir = resolve(this.config.documents.storageRoot, '.scan-tmp');
+      await mkdir(tempDir, { recursive: true });
+      const tmpFile = resolve(tempDir, `${randomUUID()}.bin`);
+      await writeFile(tmpFile, bytes, { flag: 'wx' });
+      try {
+        await execFileAsync(bin, ['--no-summary', tmpFile], { timeout: 15_000 });
+        return {
+          scanStatus: 'CLEAN',
+          quarantined: false,
+          detail: `CLAMAV_CLEAN (${bin})`,
+          scannedAt: new Date(),
+        };
+      } catch (err) {
+        const code = (err as { code?: number | string } | undefined)?.code;
+        if (code === 1) {
+          return {
+            scanStatus: 'INFECTED',
+            quarantined: true,
+            detail: `CLAMAV_INFECTED (${bin})`,
+            scannedAt: new Date(),
+          };
+        }
+        return {
+          scanStatus: 'SCAN_UNAVAILABLE',
+          quarantined: true,
+          detail: `CLAMAV_SCAN_FAILED_CLOSED (${String(code ?? 'ERR')})`,
+          scannedAt: new Date(),
+        };
+      } finally {
+        await unlink(tmpFile).catch(() => undefined);
+      }
+    } catch {
+      return {
+        scanStatus: 'SCAN_UNAVAILABLE',
+        quarantined: true,
+        detail: 'CLAMAV_TEMP_IO_FAILED_CLOSED',
+        scannedAt: new Date(),
+      };
+    }
   }
 }

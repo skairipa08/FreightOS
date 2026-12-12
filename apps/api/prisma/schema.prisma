@@ -85,6 +85,10 @@ enum AuditAction {
   DISPUTE_UPDATED
   TRACKING_LINK_CREATED
   TRACKING_LINK_REVOKED
+  PILOT_DECISION_RECORDED
+  PILOT_DECISION_OUTCOME_RECORDED
+  CPIE_CALIBRATION_PROPOSED
+  CPIE_CALIBRATION_REVIEWED
 }
 
 enum Locale {
@@ -189,6 +193,8 @@ model Organization {
   customerTrackingLinks CustomerTrackingLink[]
   documentRetentionPolicies DocumentRetentionPolicy[]
   documentIdempotencyKeys DocumentIdempotencyKey[]
+  pilotDecisionRecords      PilotDecisionRecord[]
+  cpieCalibrationProposals  CpieCalibrationProposal[]
 }
 
 model UserActionToken {
@@ -1941,4 +1947,57 @@ model DocumentIdempotencyKey {
 
   @@unique([organizationId, scope, requestKey])
   @@index([organizationId, resourceId])
+}
+
+model PilotDecisionRecord {
+  id                     String       @id @default(uuid()) @db.Uuid
+  organizationId         String       @db.Uuid
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actorId                String       @db.Uuid
+  corridorPreset         String       @db.VarChar(32)
+  currency               String       @db.Char(3)
+  taxBasis               String       @db.VarChar(10)
+  vehicleId              String       @db.Uuid
+  trailerId              String?      @db.Uuid
+  driverId               String?      @db.Uuid
+  recommendationStatus   String       @db.VarChar(40)
+  recommendedScenarioKey String?      @db.VarChar(32)
+  outcome                String?      @db.VarChar(32)
+  outcomeReason          String?      @db.VarChar(300)
+  linkedTripId           String?      @db.Uuid
+  economicCoveragePct    Decimal      @db.Decimal(5, 2)
+  evaluationDurationMs   Int?
+  userCorrectedFields    String[]     @default([])
+  falsePositiveFlagged   Boolean      @default(false)
+  requestPayload         Json
+  responseSummary        Json
+  createdAt              DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, actorId])
+}
+
+model CpieCalibrationProposal {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String       @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  versionNumber   Int
+  status          String       @db.VarChar(24)
+  targetScope     String       @db.VarChar(40)
+  proposedValue   Decimal      @db.Decimal(12, 6)
+  unit            String       @db.VarChar(24)
+  evidenceTripIds String[]     @default([])
+  evidenceCount   Int
+  errorCategories String[]     @default([])
+  rationale       String       @db.VarChar(500)
+  snapshotDetails Json
+  createdById     String       @db.Uuid
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  reviewedById    String?      @db.Uuid
+  reviewedAt      DateTime?    @db.Timestamptz(3)
+  reviewNote      String?      @db.VarChar(400)
+
+  @@unique([organizationId, targetScope, versionNumber])
+  @@index([organizationId, status, createdAt])
 }

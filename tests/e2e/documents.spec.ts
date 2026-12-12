@@ -192,8 +192,8 @@ test('Sprint 10 · Demo Workspace Documents Hub: Archive, Quarantine, OCR Review
   await expect(epodPanel).toContainText(/not fabricated|unavailable/i);
   await geoCheckbox.uncheck();
 
-  // Record partial delivery with reservations & drawn signature
-  await epodPanel.getByRole('combobox', { name: 'Delivery Status', exact: true }).selectOption('PARTIAL_DELIVERY');
+  // Record partial delivery with reservations & drawn signature (unified single status button group)
+  await epodPanel.getByRole('button', { name: 'Partial Delivery', exact: true }).click();
   await epodPanel.getByLabel('Recipient Name', { exact: true }).fill('K. Schmidt');
   await epodPanel.getByLabel('Delivered Qty', { exact: true }).fill('20');
   await epodPanel.getByLabel('Damaged Qty', { exact: true }).fill('1');

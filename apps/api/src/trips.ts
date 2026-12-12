@@ -56,10 +56,16 @@ class Trips {
 
   async overview(request: ApiRequest) {
     const scope = this.store.scoped(request);
+    const isViewer = request.scope?.role === 'VIEWER';
     const now = new Date();
+    const soon = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
     const assets = { ...scope, archivedAt: null };
+    const docScopeFilter = isViewer
+      ? { category: { notIn: ['INVOICE', 'FUEL_RECEIPT', 'TOLL_RECEIPT', 'TRANSPORT_CONTRACT'] as ('INVOICE' | 'FUEL_RECEIPT' | 'TOLL_RECEIPT' | 'TRANSPORT_CONTRACT')[] } }
+      : {};
     const [company, activeFreight, totalVehicles, totalTrailers, availableVehicles, availableTrailers, runningVehicles, runningTrailers, availableDrivers,
-      plannedTrips, runningTrips, recentCompleted, upcoming] = await this.store.db.$transaction([
+      plannedTrips, runningTrips, recentCompleted, upcoming,
+      unreconciledCompletedTrips, quarantinedDocuments, unverifiedDocuments, expiringSoonDocuments, pendingMarketInboundBids, pendingMarketBookings] = await this.store.db.$transaction([
       this.store.db.organization.findFirst({ where: { id: scope.organizationId, memberships: scope.organization.memberships },
         select: { timeZone: true } }),
       this.store.db.freightListing.count({ where: { ...scope, status: 'ACTIVE' } }),
@@ -75,12 +81,60 @@ class Trips {
       this.store.db.trip.findMany({ where: { ...scope, status: 'COMPLETED' }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 5 }),
       this.store.db.trip.findMany({ where: { ...scope, status: 'PLANNED', plannedPickup: { gte: now } },
         orderBy: [{ plannedPickup: 'asc' }, { id: 'asc' }], take: 5 }),
+      isViewer
+        ? this.store.db.trip.count({ where: { id: '00000000-0000-0000-0000-000000000000' } })
+        : this.store.db.trip.count({ where: { ...scope, status: 'COMPLETED', financeReconciliations: { none: {} } } }),
+      this.store.db.document.count({
+        where: {
+          ...scope,
+          ...docScopeFilter,
+          status: 'ACTIVE',
+          versions: { some: { quarantined: true } },
+        },
+      }),
+      this.store.db.document.count({
+        where: {
+          ...scope,
+          ...docScopeFilter,
+          status: 'ACTIVE',
+          verificationStatus: 'UNVERIFIED',
+        },
+      }),
+      this.store.db.document.count({
+        where: {
+          ...scope,
+          ...docScopeFilter,
+          status: 'ACTIVE',
+          validUntil: { not: null, lte: soon },
+        },
+      }),
+      this.store.db.freightBid.count({
+        where: {
+          listing: { organizationId: scope.organizationId, status: 'PUBLISHED' },
+          status: { in: ['SUBMITTED', 'REVISED'] },
+        },
+      }),
+      this.store.db.transportBooking.count({
+        where: {
+          status: 'PENDING',
+          OR: [{ carrierId: scope.organizationId }, { listing: { organizationId: scope.organizationId } }],
+        },
+      }),
     ], { isolationLevel: 'RepeatableRead' });
     if (!company) throw new NotFoundException();
     return { ...company, activeFreight, totalVehicles, totalTrailers, availableVehicles, runningVehicles, availableDrivers, plannedTrips, runningTrips,
       motorVehicles: totalVehicles - totalTrailers, availableMotorVehicles: availableVehicles - availableTrailers,
       runningMotorVehicles: runningVehicles - runningTrailers,
-      recentCompleted: recentCompleted.map(tripItem), upcoming: upcoming.map(tripItem) };
+      recentCompleted: recentCompleted.map(tripItem), upcoming: upcoming.map(tripItem),
+      actionSummary: {
+        unreconciledCompletedTrips,
+        quarantinedDocuments,
+        unverifiedDocuments,
+        expiringSoonDocuments,
+        pendingMarketInboundBids,
+        pendingMarketBookings,
+      },
+    };
   }
 
   async list(request: ApiRequest, query: TripQuery) {

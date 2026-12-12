@@ -772,6 +772,15 @@ function MatchingCandidateCard({
     emptyKm: item.location.emptyKm !== null ? String(item.location.emptyKm) : undefined,
   };
 
+  const hasMissingCritical =
+    item.economic.missingCategories.length > 0
+    || !item.economic.comparable
+    || item.location.distanceKind === 'UNAVAILABLE'
+    || status !== 'ELIGIBLE';
+  const unverifiedClearanceBadge = hasMissingCritical
+    ? tr('Doğrulama Gerekli / Eksik Veri', 'Verification Required / Incomplete', 'Prüfung nötig / Unvollständig')
+    : tr('Operasyonel & Ekonomik Hazır', 'Operationally & Economically Verified', 'Operativ & wirtschaftlich geprüft');
+
   return (
     <li className={`private-panel matching-card matching-card-${status.toLowerCase()}`}>
       <div className="matching-card-head">
@@ -780,6 +789,9 @@ function MatchingCandidateCard({
             <span className={`matching-status-badge matching-status-${status.toLowerCase()}`}>
               <StatusIcon size={14} aria-hidden="true" />
               {statusLabel}
+            </span>
+            <span className={`matching-status-badge ${hasMissingCritical ? 'matching-status-conditional' : 'matching-status-eligible'}`}>
+              {unverifiedClearanceBadge}
             </span>
             {item.urgency.urgent && (
               <span className="matching-urgent-badge">
@@ -811,9 +823,36 @@ function MatchingCandidateCard({
         </div>
 
         <div className="matching-score-box">
-          <span>{tr('Uyum endeksi (kural)', 'Fit index (rule)', 'Eignungsindex (Regel)')}</span>
+          <span>{tr('Kural uyum endeksi', 'Rule fit index', 'Regel-Eignungsindex')}</span>
           <strong>{item.operationalFit.score0To100.toFixed(1)} / 100</strong>
-          <small>{tr('Deneysel ağırlıklar', 'Experimental weights', 'Experimentelle Gewichte')}</small>
+          <small>{tr('Hukuki/ekonomik onay değildir', 'Not legal/economic clearance', 'Keine Rechts-/Wirtschaftsfreigabe')}</small>
+        </div>
+      </div>
+
+      <div className="matching-priority-strip">
+        <div>
+          <span>{tr('Tahmini kâr', 'Est. profit', 'Gesch. Gewinn')}</span>
+          <strong>{item.economic.comparable ? money(item.economic.profit, item.economic.currency) : tr('Kıyaslanamaz', 'N/A', 'N/V')}</strong>
+        </div>
+        <div>
+          <span>{tr('Boş km', 'Empty km', 'Leer-km')}</span>
+          <strong>{item.location.emptyKm !== null ? `${item.location.emptyKm} km` : tr('Bilinmiyor', 'Unknown', 'Unbekannt')}</strong>
+        </div>
+        <div>
+          <span>{tr('Kâr / araç-gün', 'Profit / day', 'Gewinn / Tag')}</span>
+          <strong>{item.economic.comparable && item.economic.profitPerDay ? money(item.economic.profitPerDay, item.economic.currency) : '—'}</strong>
+        </div>
+        <div>
+          <span>{tr('Teslimat uyumu', 'Delivery fit', 'Zustellfenster')}</span>
+          <strong>{statusLabel}</strong>
+        </div>
+        <div>
+          <span>{tr('Eksik veri', 'Missing data', 'Fehlende Daten')}</span>
+          <strong>
+            {item.economic.missingCategories.length > 0
+              ? item.economic.missingCategories.map(c => localizeMissingCode(c, tr)).join(', ')
+              : tr('Yok', 'None', 'Keine')}
+          </strong>
         </div>
       </div>
 

@@ -50,6 +50,7 @@ import { Memberships } from './memberships';
 import { operationConflict, OperationsStore } from './operations-store';
 import {
   buildRandomStorageKey,
+  ClamAvLocalScanner,
   LocalPrivateStorageProvider,
   UnconfiguredMalwareScanner,
 } from './storage-provider';
@@ -210,6 +211,7 @@ export class DocumentsService {
     private readonly storage: LocalPrivateStorageProvider,
     private readonly scanner: UnconfiguredMalwareScanner,
     @Optional() @Inject(CONFIG) private readonly config?: Config,
+    @Optional() private readonly clamAvScanner?: ClamAvLocalScanner,
   ) {}
 
   private isProductionMode(): boolean {
@@ -219,6 +221,15 @@ export class DocumentsService {
   private canReleaseUnscanned(): boolean {
     if (this.isProductionMode()) return false;
     return this.config?.documents.allowUnscannedQuarantineRelease ?? true;
+  }
+
+  private assertOperationalUploadAllowed(): void {
+    if (this.isProductionMode() && !(this.config?.documents.operationalDocumentsEnabled ?? false)) {
+      throw new ForbiddenException({
+        code: 'OPERATIONAL_DOCUMENTS_BLOCKED_IN_PRODUCTION',
+        message: 'Üretim pilotunda zararlı yazılım tarayıcısı ve güvenlik kapısı doğrulanmadan gerçek belge yükleme açılamaz.',
+      });
+    }
   }
 
   async assertLinkTargetOwned(
@@ -475,6 +486,7 @@ export class DocumentsService {
   }
 
   async createDocument(request: ApiRequest, input: CreateDocumentInput) {
+    this.assertOperationalUploadAllowed();
     return this.store.write(request, 'write', async (tx, organizationId) => {
       for (const link of input.links) {
         await this.assertLinkTargetOwned(tx, organizationId, link);
@@ -553,6 +565,7 @@ export class DocumentsService {
   }
 
   async createVersion(request: ApiRequest, documentId: string, input: CreateDocumentVersionInput) {
+    this.assertOperationalUploadAllowed();
     return this.store.write(request, 'write', async (tx, organizationId) => {
       const doc = await tx.document.findUnique({
         where: { organizationId_id: { organizationId, id: documentId } },
@@ -605,6 +618,7 @@ export class DocumentsService {
     bodyBytes: Buffer | Uint8Array,
     contentTypeHeader?: string,
   ) {
+    this.assertOperationalUploadAllowed();
     const scope = request.scope!;
     const bytes = bodyBytes instanceof Uint8Array ? bodyBytes : new Uint8Array(bodyBytes);
     if (!bytes || bytes.byteLength === 0) {
@@ -645,7 +659,10 @@ export class DocumentsService {
 
     const contentHash = sha256Hex(bytes);
     const storageKey = buildRandomStorageKey(scope.organizationId, existingVersion.mimeType);
-    const scanResult = await this.scanner.scan(bytes, existingVersion.mimeType);
+    const activeScanner = this.config?.documents.malwareScannerMode === 'CLAMAV_LOCAL' && this.clamAvScanner
+      ? this.clamAvScanner
+      : this.scanner;
+    const scanResult = await activeScanner.scan(bytes, existingVersion.mimeType);
 
     await this.storage.put(storageKey, bytes, existingVersion.mimeType);
 
