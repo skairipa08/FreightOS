@@ -134,7 +134,7 @@ body:has(.private-app.light) .private-dialog {
   --fos-bg-subtle: #f4f7f9;
   --fos-bg-elevated: #edf2f5;
   --fos-bg-hover: #e4ecf0;
-  --fos-bg-active: #d7efe6;
+  --fos-bg-active: #dff4ec;
 
   --fos-border-subtle: #d8e2e8;
   --fos-border-default: #c5d3dc;
@@ -146,15 +146,15 @@ body:has(.private-app.light) .private-dialog {
   --fos-text-muted: #4a5f6b;
   --fos-text-inverse: #071316;
 
-  --fos-accent: #0e6649;
+  --fos-accent: #0b5a40;
   --fos-accent-fill: #32d6a0;
   --fos-accent-fill-hover: #26c28e;
   --fos-accent-ink: #071316;
-  --fos-accent-soft: rgba(14, 102, 73, 0.1);
-  --fos-accent-border: rgba(14, 102, 73, 0.36);
-  --fos-focus-ring: #0e6649;
+  --fos-accent-soft: rgba(11, 90, 64, 0.1);
+  --fos-accent-border: rgba(11, 90, 64, 0.4);
+  --fos-focus-ring: #0b5a40;
 
-  --fos-success: #0e6649;
+  --fos-success: #0b5a40;
   --fos-success-soft: rgba(14, 102, 73, 0.1);
   --fos-success-border: rgba(14, 102, 73, 0.36);
 

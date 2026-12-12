@@ -37,8 +37,12 @@ class Trips {
   ) {}
 
   private enforceMandatoryDocs(): boolean {
-    return this.config?.documents.enforceMandatoryTripDocuments
-      ?? (process.env.NODE_ENV === 'production' || process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK === 'true');
+    if (process.env.NODE_ENV === 'production' || this.config?.nodeEnv === 'production') {
+      return process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK !== 'false'
+        && (this.config?.documents.enforceMandatoryTripDocuments ?? true);
+    }
+    return process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK === 'true'
+      || this.config?.documents.enforceMandatoryTripDocuments === true;
   }
 
   async context(request: ApiRequest) {
@@ -116,7 +120,7 @@ class Trips {
       const current = id ? await tx.trip.findFirst({ where: { organizationId, id } }) : null;
       if (id && !current) throw new NotFoundException();
       const weight = current?.freightId === input.freightId ? tripItem(current).snapshot.weightKg : undefined;
-      const { warnings, documentWarnings, documentComplianceStatus, payloadKg } = await verifyAssignment(
+      const { warnings, payloadKg } = await verifyAssignment(
         tx,
         organizationId,
         input,
@@ -124,7 +128,7 @@ class Trips {
         weight,
         { enforceMandatoryDocuments: this.enforceMandatoryDocs() },
       );
-      return { warnings, documentWarnings, documentComplianceStatus, payloadKg };
+      return { warnings, payloadKg };
     });
   }
 

@@ -184,8 +184,9 @@ export async function verifyAssignment(
       operationConflict('DOCUMENT_EXPIRED_OR_REJECTED', `Atanan aracın zorunlu belgesi (${cat}) süresi dolmuş veya reddedilmiş.`);
     }
     if (st === 'MISSING') {
-      documentWarnings.push(`DOCUMENT_MISSING_${cat}`);
-      missingMandatoryDocuments.push(cat);
+      const label = cat === 'INSPECTION_CERTIFICATE' ? 'TRAILER_INSPECTION_CERTIFICATE' : cat;
+      documentWarnings.push(`DOCUMENT_MISSING_${label}`);
+      missingMandatoryDocuments.push(label);
     } else if (st !== 'VERIFIED') {
       hasUnverifiedMandatoryDocument = true;
     }

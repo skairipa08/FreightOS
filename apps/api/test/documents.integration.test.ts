@@ -1490,7 +1490,8 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       process.env.NODE_ENV = prevNodeEnv;
     }
 
-    // 4. Trip compliance check never reports COMPLIANT_VERIFIED when mandatory documents are missing
+    // 4. Real operational strict mode blocks missing mandatory docs (409 MANDATORY_DOCUMENT_MISSING)
+    //    while requirements evaluation NEVER returns COMPLIANT_VERIFIED when mandatory docs are missing
     const freshFreight = await db.freightListing.create({
       data: {
         organizationId: carrier.id,
@@ -1516,18 +1517,39 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
         status: 'AVAILABLE',
       },
     });
-    const checkRes = await server.post(`${api}/trips/check`).set(carrierOwner).send({
-      freightId: freshFreight.id,
-      vehicleId: tractor.id,
-      trailerId: trailer.id,
-      driverId: freshDriver.id,
-      plannedPickup: '2027-03-10T08:00:00.000Z',
-      plannedDelivery: '2027-03-12T18:00:00.000Z',
-      requiredEquipment: 'Curtainsider',
-      note: null,
-      status: 'PLANNED',
-    }).expect(200);
-    assert.equal(checkRes.body.documentComplianceStatus, 'ACTION_REQUIRED');
-    assert.ok(Array.isArray(checkRes.body.documentWarnings) && checkRes.body.documentWarnings.length > 0);
+    const reqEvalMissing = requirementsEvaluationResultSchema.parse(
+      (await server.post(`${api}/document-requirements/evaluate`).set(carrierOwner).send({
+        vehicleId: tractor.id,
+        trailerId: trailer.id,
+        driverId: freshDriver.id,
+        freightId: freshFreight.id,
+        routeCountries: ['TR', 'AT'],
+        isInternational: true,
+        adrRequired: false,
+        plannedTransportDate: '2027-03-10',
+      }).expect(200)).body,
+    );
+    assert.notEqual(reqEvalMissing.overallStatus, 'COMPLIANT_VERIFIED');
+    assert.ok(reqEvalMissing.missingCount > 0);
+
+    const prevStrict = process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK;
+    process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK = 'true';
+    try {
+      const strictTripBlock = await server.post(`${api}/trips/check`).set(carrierOwner).send({
+        freightId: freshFreight.id,
+        vehicleId: tractor.id,
+        trailerId: trailer.id,
+        driverId: freshDriver.id,
+        plannedPickup: '2027-03-10T08:00:00.000Z',
+        plannedDelivery: '2027-03-12T18:00:00.000Z',
+        requiredEquipment: 'Curtainsider',
+        note: null,
+        status: 'PLANNED',
+      }).expect(409);
+      assert.equal(strictTripBlock.body.code, 'MANDATORY_DOCUMENT_MISSING');
+    } finally {
+      if (prevStrict === undefined) delete process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK;
+      else process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK = prevStrict;
+    }
   });
 });

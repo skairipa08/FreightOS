@@ -520,6 +520,13 @@
   white-space: nowrap;
 }
 
+@media (max-width: 1180px) {
+  .workspace-context-meta,
+  .private-app .workspace-search kbd {
+    display: none;
+  }
+}
+
 .workspace-demo-banner {
   display: flex;
   align-items: center;

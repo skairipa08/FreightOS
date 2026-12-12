@@ -105,7 +105,6 @@
   border-radius: var(--fos-radius-sm);
   border-left: 2px solid transparent;
   color: var(--fos-text-secondary);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
 .s2-workspace .side-nav a:hover,
