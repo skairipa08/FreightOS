@@ -245,6 +245,19 @@ export function EpodPanel({
           }}
         >
           <h3>{d('recordEpod')}</h3>
+          <div className="epod-quick-status" role="group" aria-label={d('deliveryStatusLabel')}>
+            {epodDeliveryStatusSchema.options.map(st => (
+              <Button
+                key={st}
+                type="button"
+                className="secondary"
+                aria-pressed={deliveryStatus === st}
+                onClick={() => setDeliveryStatus(st)}
+              >
+                {d(st)}
+              </Button>
+            ))}
+          </div>
           <div className="operations-form-grid">
             <FormField label={d('stopSeqLabel')}>
               <select value={stopSequence} onChange={e => setStopSequence(Number(e.target.value))}>
@@ -325,14 +338,14 @@ export function EpodPanel({
             {geoMessage && <p className="finance-meta" style={{ marginTop: 6 }}>{geoMessage}</p>}
           </div>
 
-          <div className="docs-compliance-box">
+          <div className="epod-photo-drop">
             <label>
-              <span><Camera size={15} aria-hidden="true" /> {d('attachPhoto')}</span>
+              <span><Camera size={16} aria-hidden="true" /> {d('attachPhoto')}</span>
               <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoSelected} disabled={photoUploading} />
             </label>
             {photoError && <p role="alert">{photoError}</p>}
             {photos.length > 0 && (
-              <ul className="account-records" style={{ marginTop: 8 }}>
+              <ul className="account-records" style={{ marginTop: 4 }}>
                 {photos.map((ph, idx) => (
                   <li key={ph.documentId + idx}>
                     <span>#{idx + 1} · {ph.caption || ph.documentId}</span>
@@ -367,9 +380,9 @@ export function EpodPanel({
           </FormField>
 
           {clientError && <p role="alert">{clientError}</p>}
-          <div className="private-actions">
+          <div className="private-actions epod-submit-bar">
             <Button type="submit" disabled={recordEpodMut.isPending || photoUploading}>
-              <CheckCircle2 size={16} aria-hidden="true" />
+              <CheckCircle2 size={18} aria-hidden="true" />
               {recordEpodMut.isPending ? t.loading : d('recordEpod')}
             </Button>
           </div>
@@ -394,8 +407,13 @@ export function EpodPanel({
                       {d('stopSeqLabel')} #{epod.stopSequence} · Rev {epod.revisionNumber} ({epod.isCurrent ? d('ACTIVE') : d('SUPERSEDED')})
                     </strong>
                     <div className="docs-badge-row">
-                      <StatusBadge>{d('deliveryStatusLabel')}: {d(epod.deliveryStatus)}</StatusBadge>
-                      <StatusBadge muted={epod.verificationStatus !== 'VERIFIED'}>
+                      <StatusBadge tone={epod.deliveryStatus === 'DELIVERED_CLEAN' ? 'success' : epod.deliveryStatus === 'REFUSED' ? 'danger' : 'warning'}>
+                        {d('deliveryStatusLabel')}: {d(epod.deliveryStatus)}
+                      </StatusBadge>
+                      <StatusBadge
+                        tone={epod.verificationStatus === 'VERIFIED' ? 'success' : epod.verificationStatus === 'DISPUTED' ? 'danger' : 'neutral'}
+                        muted={epod.verificationStatus !== 'VERIFIED'}
+                      >
                         {d('podVerificationLabel')}: {labelOrKey(epod.verificationStatus)}
                       </StatusBadge>
                     </div>

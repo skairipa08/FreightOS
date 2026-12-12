@@ -158,9 +158,17 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
     header={<HeaderBar
       leading={<button ref={mobileToggle} type="button" className="mobile-menu" aria-label={t.navigation} aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={20} /></button>}
       actions={<>
+        {active && (
+          <span className="workspace-context-meta" title={`${active.name} · ${demo?.label ?? t[roleKey[active.role]]}`}>
+            <span>{active.name}</span>
+            <span aria-hidden="true">·</span>
+            <span>{demo ? demo.label : t[roleKey[active.role]]}</span>
+          </span>
+        )}
         <div className="company-switcher-desktop">{switcher}</div>
         <button type="button" className="workspace-search" aria-label={searchTitle} aria-keyshortcuts="Control+K Meta+K" onClick={() => setSearch(true)}>
-          <Search size={18} aria-hidden="true" />
+          <Search size={16} aria-hidden="true" />
+          <kbd aria-hidden="true">⌘K</kbd>
         </button>
         <LanguageSelect />
         {user && signOut && <UserMenu email={user.email} signOut={signOut} signingOut={Boolean(signingOut)} />}

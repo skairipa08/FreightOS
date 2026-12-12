@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { DataSourceKind, RouteAlternative } from '@freightos/contracts';
 import { AlertTriangle, Minus, Plus, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SourceTag } from '@/components/ui/feedback';
 import { useRoutingCopy } from './routing-copy';
 
 const LON_MIN = -10;
@@ -112,9 +113,9 @@ export function RouteMap({
       <div className="route-map-header">
         <div>
           <h2>{tr('Avrupa ve Türkiye Karayolu Ağı', 'European & Turkey Road Network', 'Europa- & Türkei-Straßennetz')}</h2>
-          <p className="finance-meta">
-            {enumText(dataSourceKind)}
-            {selectedAlt ? ` · ${selectedAlt.countrySequence.join(' → ') || '—'}` : ''}
+          <p className="finance-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, margin: '4px 0 0' }}>
+            <SourceTag kind={isSynthetic ? 'fixture' : 'estimate'}>{enumText(dataSourceKind)}</SourceTag>
+            {selectedAlt ? <span>{selectedAlt.countrySequence.join(' → ') || '—'}</span> : null}
           </p>
         </div>
         <div className="route-map-zoom">
@@ -254,18 +255,23 @@ export function RouteMap({
                 </g>
               ))}
 
-            {/* Selected alternative legs: dashed empty vs solid loaded */}
-            {selectedAlt?.legs.map(leg => (
-              <path
-                key={leg.legId}
-                d={toPolylinePath(leg.geometry)}
-                fill="none"
-                className={leg.isLoaded ? 'route-leg-loaded' : 'route-leg-empty'}
-                strokeDasharray={leg.isLoaded ? undefined : '8 6'}
-              >
-                <title>{`${enumText(leg.legKind)} · ${leg.distanceKm} km`}</title>
-              </path>
-            ))}
+            {/* Selected alternative legs: dashed empty vs solid loaded with subtle halo emphasis */}
+            {selectedAlt?.legs.map(leg => {
+              const dPath = toPolylinePath(leg.geometry);
+              return (
+                <g key={leg.legId}>
+                  {leg.isLoaded && <path d={dPath} fill="none" className="route-leg-loaded-halo" />}
+                  <path
+                    d={dPath}
+                    fill="none"
+                    className={leg.isLoaded ? 'route-leg-loaded' : 'route-leg-empty'}
+                    strokeDasharray={leg.isLoaded ? undefined : '8 6'}
+                  >
+                    <title>{`${enumText(leg.legKind)} · ${leg.distanceKm} km`}</title>
+                  </path>
+                </g>
+              );
+            })}
 
             {/* Endpoint pins for selected alternative */}
             {selectedAlt?.legs.map((leg, idx) => {
@@ -393,6 +399,33 @@ export function RouteMap({
           </svg>
         )}
       </div>
+
+      {selectedAlt && (
+        <div className="route-map-summary-strip" aria-label={tr('Seçili rota özeti', 'Selected route summary', 'Zusammenfassung der gewählten Route')}>
+          <div>
+            <span>{tr('Toplam mesafe', 'Total distance', 'Gesamtstrecke')}</span>
+            <strong>{selectedAlt.totalDistanceKm.toLocaleString()} km</strong>
+          </div>
+          <div>
+            <span>{tr('Yüklü / Boş bacak', 'Loaded / Empty', 'Last / Leer')}</span>
+            <strong>{selectedAlt.loadedDistanceKm.toLocaleString()} / {selectedAlt.emptyDistanceKm.toLocaleString()} km</strong>
+          </div>
+          <div>
+            <span>{tr('Sürüş süresi', 'Driving time', 'Fahrzeit')}</span>
+            <strong>
+              {Math.floor(selectedAlt.totalDrivingMinutes / 60)}h {selectedAlt.totalDrivingMinutes % 60}m
+            </strong>
+          </div>
+          <div>
+            <span>{tr('Geçiş ücreti', 'Toll total', 'Maut gesamt')}</span>
+            <strong>
+              {selectedAlt.tollSummary.completeTotalAmount !== null
+                ? `${selectedAlt.tollSummary.completeTotalAmount} ${selectedAlt.tollSummary.currency}`
+                : enumText(selectedAlt.tollSummary.coverageStatus)}
+            </strong>
+          </div>
+        </div>
+      )}
 
       <div className="route-map-legend">
         <span><i className="legend-loaded" />{tr('Yüklü bacak', 'Loaded leg', 'Lastfahrt')}</span>

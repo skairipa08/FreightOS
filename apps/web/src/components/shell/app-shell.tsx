@@ -4,7 +4,7 @@ import Link from 'next/link';
 export function AppShell({ theme, sidebar, header, children, className = '', ready, navigationOpen }: {
   theme: string; sidebar: ReactNode; header: ReactNode; children: ReactNode; className?: string; ready?: boolean; navigationOpen?: boolean;
 }) {
-  return <div className={`workspace ${theme} s2-workspace ${className}`} data-ready={ready}>
+  return <div className={`workspace ${theme} s2-workspace ${className}`} data-theme={theme} data-ready={ready}>
     {sidebar}
     <div className="main-area" inert={navigationOpen}>{header}{children}</div>
   </div>;

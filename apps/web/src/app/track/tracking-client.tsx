@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { CustomerTrackingPublicView } from '@freightos/contracts';
-import { ShieldCheck } from 'lucide-react';
+import { Moon, ShieldCheck, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/feedback';
 import { AccountLanguage, LanguageSelect } from '@/features/accounts/i18n';
@@ -14,12 +14,20 @@ import { useDocumentsCopy } from '@/features/private-workspace/documents-copy';
 export function TrackingClient({ token }: { token?: string }) {
   const { t, d, tr, labelOrKey } = useDocumentsCopy();
   const router = useRouter();
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [inputToken, setInputToken] = useState(token ?? '');
   const [result, setResult] = useState<{
     token: string;
     data: CustomerTrackingPublicView | null;
     notFound: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try { if (localStorage.getItem('freightos-theme') === 'light') setTheme('light'); } catch {}
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -40,13 +48,25 @@ export function TrackingClient({ token }: { token?: string }) {
   const notFoundError = result && result.token === token ? result.notFound : false;
 
   return (
-    <div className="workspace dark s2-workspace private-workspace private-app docs-track-shell">
+    <div className={`workspace ${theme} s2-workspace private-workspace private-app docs-track-shell`} data-theme={theme}>
       <AccountLanguage />
       <header className="access-header">
         <Link className="side-brand" href="/" aria-label="FreightOS">
           <span aria-hidden="true">F<span>.</span></span><b>FREIGHTOS</b>
         </Link>
         <div className="private-actions">
+          <Button
+            className="secondary"
+            type="button"
+            aria-label={theme === 'dark' ? t.light : t.dark}
+            onClick={() => {
+              const next = theme === 'dark' ? 'light' : 'dark';
+              setTheme(next);
+              try { localStorage.setItem('freightos-theme', next); } catch {}
+            }}
+          >
+            {theme === 'dark' ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+          </Button>
           <LanguageSelect />
           <Link href="/login">{t.login}</Link>
         </div>

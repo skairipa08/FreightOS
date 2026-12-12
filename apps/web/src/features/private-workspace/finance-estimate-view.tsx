@@ -1,6 +1,6 @@
 import type { CalculationResult } from '@freightos/contracts';
 import { AlertTriangle } from 'lucide-react';
-import { StatusBadge } from '@/components/ui/feedback';
+import { SourceTag, StatusBadge } from '@/components/ui/feedback';
 import { OperationTable } from './operations-ui';
 import { useFinanceCopy } from './finance-copy';
 
@@ -10,14 +10,34 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
   const { t, label, money, rate, locale } = useFinanceCopy();
   const value = (amount: string | null) => money(amount, result.currency);
   const known = result.lines.filter(line => line.amount !== null && Number(line.amount) > 0);
-  const largest = known.reduce((max, line) => Math.max(max, Number(line.amount)), 0);
+  const largestLine = known.reduce<(typeof known)[number] | null>(
+    (best, line) => (!best || Number(line.amount) > Number(best.amount) ? line : best),
+    null,
+  );
+  const largest = largestLine ? Number(largestLine.amount) : 0;
+  const knownSum = known.reduce((sum, line) => sum + Number(line.amount), 0);
+  const topDriverSharePct = largestLine && knownSum > 0 ? Math.round((Number(largestLine.amount) / knownSum) * 100) : null;
   const explanations = result.explanations.filter(signal => signal !== 'INCOMPLETE' && !reviewSignals.has(signal));
   const reviews = result.explanations.filter(signal => reviewSignals.has(signal));
+  const profitSign = result.profit === null ? 'unknown' : result.profit.startsWith('-') ? 'loss' : 'gain';
+  const profitPrefix = profitSign === 'gain' ? '+' : '';
   return <div className="finance-result">
+    <div className="finance-decision-provenance">
+      <SourceTag kind="estimate">CPIE {result.engineVersion}</SourceTag>
+      {result.coverage && (
+        <StatusBadge tone={result.coverage === 'FULL' ? 'success' : 'warning'}>{label(result.coverage)}</StatusBadge>
+      )}
+      <span>{label('evidence')}: <strong>{result.evidence}</strong></span>
+      {largestLine && topDriverSharePct !== null && (
+        <span>
+          {label(largestLine.category)}: <strong>{value(largestLine.amount)} ({topDriverSharePct}%)</strong>
+        </span>
+      )}
+    </div>
     <div className="finance-metrics">
       <div><span>{label('price')}</span><strong>{value(result.revenue)}</strong></div>
       <div><span>{label('totalCost')}</span><strong>{value(result.totalCost)}</strong></div>
-      <div><span>{label('profit')}</span><strong data-sign={result.profit === null ? 'unknown' : result.profit.startsWith('-') ? 'loss' : 'gain'}>{value(result.profit)}</strong></div>
+      <div><span>{label('profit')}</span><strong data-sign={profitSign}>{result.profit !== null ? `${profitPrefix}${value(result.profit)}` : value(result.profit)}</strong></div>
       <div><span>{label('margin')}</span><strong>{rate(result.margin)}</strong></div>
       <div><span>{label('breakEven')}</span><strong>{value(result.breakEven)}</strong></div>
       <div><span>{label('targetRevenue')}</span><strong>{value(result.targetRevenue)}</strong></div>

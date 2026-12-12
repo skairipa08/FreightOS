@@ -82,7 +82,17 @@ export function TripTable({ items, timeZone, open }: { items: TripItem[]; timeZo
 
 export function TripBadge({ trip }: { trip: TripItem }) {
   const { label } = useOperationsCopy();
-  return <StatusBadge muted={trip.status === 'DRAFT' || trip.status === 'CANCELLED'}>{label(trip.status)}</StatusBadge>;
+  const tone =
+    trip.status === 'COMPLETED' || trip.status === 'DELIVERED'
+      ? 'success'
+      : trip.status === 'IN_TRANSIT' || trip.status === 'LOADING'
+        ? 'info'
+        : trip.status === 'PLANNED'
+          ? 'warning'
+          : trip.status === 'CANCELLED'
+            ? 'danger'
+            : 'neutral';
+  return <StatusBadge tone={tone} muted={trip.status === 'DRAFT' || trip.status === 'CANCELLED'}>{label(trip.status)}</StatusBadge>;
 }
 
 export function TripDialog({ context, id, timeZone, close, saved, booking }: {

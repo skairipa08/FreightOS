@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { financeOverview, operationsOverviewSchema, type TripItem } from '@freightos/contracts';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SourceTag } from '@/components/ui/feedback';
 import { ApiError } from './api-client';
 import { useOperationsApi } from './operations-api';
 import { useOperationsCopy } from './operations-copy';
@@ -71,7 +72,10 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, con
     </>}
     {openFinance && finance.data && <section className="private-panel">
       <div className="private-section-head">
-        <h2>{tr('Finans özeti', 'Finance summary', 'Finanzübersicht')}</h2>
+        <div className="private-actions">
+          <h2>{tr('Finans özeti', 'Finance summary', 'Finanzübersicht')}</h2>
+          <SourceTag kind="actual">{tr('Defter', 'Ledger', 'Buchhaltung')}</SourceTag>
+        </div>
         <Button className="secondary" onClick={openFinance}>{financeLabels.label('finance')}<ArrowRight size={16} aria-hidden="true" /></Button>
       </div>
       <p>{financeLabels.label('incomplete')} <strong>{finance.data.incompleteTrips.toLocaleString(locale)}</strong></p>

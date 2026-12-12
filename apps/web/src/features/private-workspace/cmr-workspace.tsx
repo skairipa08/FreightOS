@@ -62,8 +62,9 @@ export function SignaturePadCanvas({
     pointsRef.current.push(pt);
     const ctx = event.currentTarget.getContext('2d');
     if (ctx) {
-      ctx.strokeStyle = '#70e3b8';
-      ctx.lineWidth = 2;
+      const computedAccent = getComputedStyle(event.currentTarget).getPropertyValue('--fos-accent').trim();
+      ctx.strokeStyle = computedAccent || '#32d6a0';
+      ctx.lineWidth = 2.25;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(pt[0], pt[1]);
@@ -597,10 +598,17 @@ function CmrDetailCard({
           <p className="finance-meta">{cmr.originCountry} → {cmr.destinationCountry} · {cmr.isInternational ? d('isInternational') : tr('Yurtiçi', 'Domestic', 'Inland')}</p>
         </div>
         <div className="docs-badge-row">
-          <StatusBadge muted={cmr.status === 'DRAFT' || cmr.status === 'CANCELLED'}>
+          <StatusBadge
+            tone={cmr.status === 'SIGNED' ? 'success' : cmr.status === 'CANCELLED' ? 'danger' : cmr.status === 'DRAFT' ? 'neutral' : 'info'}
+            muted={cmr.status === 'DRAFT' || cmr.status === 'CANCELLED'}
+          >
             {d('cmrLifecycle')}: {labelOrKey(cmr.status)}
           </StatusBadge>
-          <StatusBadge muted={cmr.legalValidityStatus !== 'LEGALLY_VALID_ECMR'} className="private-status">
+          <StatusBadge
+            tone={cmr.legalValidityStatus === 'LEGALLY_VALID_ECMR' ? 'success' : 'warning'}
+            muted={cmr.legalValidityStatus !== 'LEGALLY_VALID_ECMR'}
+            className="private-status"
+          >
             {d('ecmrLegalStatus')}: {labelOrKey(cmr.legalValidityStatus)}
           </StatusBadge>
         </div>
@@ -614,7 +622,16 @@ function CmrDetailCard({
             <span><strong>{tr('Anlaşma', 'Treaty', 'Vertrag')}:</strong> {legal.treatyRef} ({legal.treatySnapshotDate})</span>
             <span><strong>{cmr.originCountry}:</strong> {legal.originIsContractingParty ? tr('e-CMR Tarafı', 'e-CMR Party', 'e-CMR-Vertragsstaat') : tr('Taraf Değil', 'Non-Party', 'Kein Vertragsstaat')}</span>
             <span><strong>{cmr.destinationCountry}:</strong> {legal.destinationIsContractingParty ? tr('e-CMR Tarafı', 'e-CMR Party', 'e-CMR-Vertragsstaat') : tr('Taraf Değil', 'Non-Party', 'Kein Vertragsstaat')}</span>
-            <span><strong>{d('signatureReliability')}:</strong> {legal.art3SignatureReliability}</span>
+            <span><strong>{d('signatureReliability')}:</strong> {legal.art3AuthenticationClass ?? legal.art3SignatureReliability}</span>
+            <span><strong>{tr('Madde 5 Usul', 'Art. 5 Procedure', 'Art. 5 Verfahren')}:</strong> {cmr.art5ProcedureAgreed ? tr('Onaylı', 'Agreed', 'Vereinbart') : tr('Eksik', 'Missing', 'Fehlt')}</span>
+            {legal.eftiClassification && (
+              <span>
+                <strong>eFTI (EU 2020/1056):</strong>{' '}
+                {legal.eftiClassification.applicableForEuAuthorityInspection
+                  ? tr('AB otorite denetimi (B2G, e-CMR sözleşme ön koşulu değil)', 'EU authority inspection (B2G, not unconditional e-CMR prerequisite)', 'EU-Behördenprüfung (B2G, keine unbedingte e-CMR-Pflicht)')
+                  : tr('AB dışı koridor (uygulanmaz)', 'Non-EU corridor (not applicable)', 'Nicht-EU-Korridor (nicht anwendbar)')}
+              </span>
+            )}
           </div>
           {!legal.art6Validation.valid && (
             <p className="finance-notice" style={{ marginTop: 8 }}>
