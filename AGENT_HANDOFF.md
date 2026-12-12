@@ -9,12 +9,12 @@
 | Aktif sprint | 11.5 |
 | Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
 | Başlangıç commit'i | ff6a6964945a76559ebda1f39dff2ae3f810442b |
-| Son checkpoint commit'i | 41dc78f |
+| Son checkpoint commit'i | 9b05d601495af77ea6f9bff2e5d5ffc4acfdae2b |
 | Görev başlangıç zamanı | 2026-12-12T19:20:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T00:35:50+03:00 |
-| Görev durumu | IN_PROGRESS |
+| Son güncelleme zamanı | 2026-12-13T00:39:02+03:00 |
+| Görev durumu | PAUSED |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Karşılaştırılabilir senaryolarda hedef seçimi ve doğrulama |
+| Sonraki görev | Kullanıcı hedefi duraklattı. Devam izninde rapordaki açık kabul işlerini ve son kontrol noktasını incele. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -654,3 +654,9 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - Değişiklikler apps/web/src, packages/design-tokens, tests, DESIGN.md ve docs altında. API, mimari, veritabanı şeması ve bağımlılıklar değişmedi.
 - Build, typecheck, lint (2 mevcut uyarı), 78 unit, 43 entegrasyon, migration, 22 demo ve 7 backend E2E geçti. Son görsel ayarlar için derleme ve hedefli Axe kontrolleri geçti. PostgreSQL 17 geçici sunucusu kapatıldı. PostGIS doğrulaması açık.
 - Git farkı ve gizli bilgi denetimi yapıldı. Yerel checkpoint korundu. Push, PR, uzak CI ve dağıtım yok. Sprint 11.5 başlatılmadı.
+
+### 2026-12-13T00:39:02+03:00 · Sprint 11.5 · PAUSED
+
+- Kullanıcı hedefi duraklattı. Önceki SHA 9b05d601495af77ea6f9bff2e5d5ffc4acfdae2b. Yeni kayıt başlığı `checkpoint(11.5): preserve reviewed scenario ranking and paused handoff`. GPT-6 oturumu kullanıldı. ASTRA 6.3 Medium seçilemedi.
+- Katalog, Türkçe PDF, geçişler, çoklu yük, rezervasyon, operasyon ve finans akışları ile seçilebilir sıralama kaydedildi. [Ara rapor](docs/SPRINT_11_5_REPORT.md) kabul durumunu, komutları ve eksikleri içerir. Build, tip, lint, 85 birim ve hedefli 7 test geçti. Önceki tam entegrasyon 44 geçti. Son özel tarayıcı testinde hesap açma 500 döndü, değişiklik olmadan tekrar geçti. Test PostgreSQL sunucusu kapatıldı.
+- Yeniden başlarken `git status -sb`, `git log -2`, `git diff --check ff6a696..HEAD` ile doğrula. Raporun son SHA ve denetim kaydını tamamla. Eksik yasal ve sağlayıcı kapsamını, dinamik değişiklikleri ve uçtan uca kabulü kontrol et. Uzak 11.1 tabanı yok. Push, PR, CI, dağıtım ve Sprint 12 yok.

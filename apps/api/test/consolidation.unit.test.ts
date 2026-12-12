@@ -1,3 +1,4 @@
+import { rankReviewed } from '../src/manifest-ranking';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { drawbarPayload, combinations, occupancy, optimise, type Job, type Capacity } from '@freightos/matching';
@@ -195,4 +196,24 @@ test('light trailer respects separate permitted tow mass, trailer payload and co
   assert.equal(drawbarPayload(m, { ...t, maxGrossKg: 1801 }), null);
   assert.equal(drawbarPayload(m, { ...t, space: { ...t.space, couplingRef: 'OTHER' } }), null);
   assert.equal(drawbarPayload({ ...m, maxCombinationKg: null }, t), null);
+});
+
+test('reviewed scenarios rank by profit, deadhead or total road distance without rewarding missing costs', () => {
+  for (const [objective, expected] of [
+    ['PROFIT', '19.01'],
+    ['EMPTY_KM', '11'],
+    ['DISTANCE', '19.00'],
+  ] as const) {
+    const rows = [
+      { profit: null, emptyKm: 0, distance: 2, rejected: [] },
+      { profit: '30', emptyKm: 0, distance: 1, rejected: ['TIME'] },
+      { profit: '19.00', emptyKm: 4, distance: 10, rejected: [] },
+      { profit: '19.01', emptyKm: 5, distance: 20, rejected: [] },
+      { profit: '11', emptyKm: 1, distance: 32, rejected: [] },
+    ];
+    rankReviewed(rows, objective);
+    assert.equal(rows[0].profit, expected);
+    assert.equal(rows[3].profit, null);
+    assert.equal(rows[4].profit, '30');
+  }
 });

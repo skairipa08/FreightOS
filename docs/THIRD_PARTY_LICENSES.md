@@ -113,3 +113,7 @@ Ayrıntılı envanter ve uyumluluk notları [SKILL_INVENTORY.md](SKILL_INVENTORY
 ## Sprint 11.1 · 21st.dev tasarım referansları
 
 [Business Metrics Bar](https://21st.dev/@shadcnspace/components/statistics-02), [Interactive Logs Table](https://21st.dev/@moumensoliman/components/interactive-logs-table-shadcnui) ve [Multi Step Form](https://21st.dev/@infiniterraetincelle/components/multi-step-form) içerik yoğunluğu ve görev sırası için değerlendirildi. Projeye harici kod, varlık veya bağımlılık aktarımı olmadı. Kilit dosyasına mevcut `@freightos/documents` çalışma alanı bağlantısı eklendi.
+
+## Sprint 11.5
+
+Yeni uygulama bağımlılığı eklenmedi. Hesaplarda mevcut decimal.js kullanılır. Çevrimdışı PDF üreticisi Python ve kurulu ReportLab ile çalışır. Windows Arial yazı tipleri yerel sistemden okunur. Bağımsız font dosyaları depoya eklenmedi. Yeniden dağıtım öncesi gömülü font ve kaynak izinleri gözden geçirilmelidir. [Kaynak kaydı](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/sources.json) belge bağlantısı ve olgu kullanımını sınırlar. [Kural bağlantıları](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/rules.json) tarife lisansı sağlamaz. Harici üretici belgeleri ve gerçek müşteri kayıtları eklenmez.

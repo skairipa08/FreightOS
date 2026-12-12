@@ -211,6 +211,13 @@ export function ManifestPlanner({
               trailerId: String(f.get('trailer') ?? '') || null,
               bookingIds: ids,
               origin: origin?.data,
+              objective: rates
+                ? f.get('objective') === 'DISTANCE'
+                  ? 'DISTANCE'
+                  : f.get('objective') === 'EMPTY_KM'
+                    ? 'EMPTY_KM'
+                    : 'PROFIT'
+                : undefined,
               rates: rates?.data,
             });
           }}
@@ -317,7 +324,24 @@ export function ManifestPlanner({
                 <input type="checkbox" checked={scenario} onChange={(e) => setScenario(e.target.checked)} />
                 {tr('CPIE · maliyet senaryosu', 'CPIE · cost scenario', 'CPIE · Kostenszenario')}
               </label>
-              {scenario && <RateInputs />}
+              {scenario && (
+                <>
+                  <FormField label={tr('Karşılaştırma hedefi', 'Ranking objective', 'Vergleichsziel')}>
+                    <select name="objective">
+                      <option value="PROFIT">
+                        {tr('En yüksek net kâr', 'Highest net profit', 'Höchster Nettogewinn')}
+                      </option>
+                      <option value="EMPTY_KM">
+                        {tr('En az boş km', 'Least empty km', 'Wenigste Leerkilometer')}
+                      </option>
+                      <option value="DISTANCE">
+                        {tr('En kısa mesafe', 'Shortest distance', 'Kürzeste Strecke')}
+                      </option>
+                    </select>
+                  </FormField>
+                  <RateInputs />
+                </>
+              )}
             </>
           )}
           {rateError && (
@@ -368,6 +392,19 @@ export function ManifestPlanner({
                       'Auswahl erzeugt Entwurf. Andere Buchungen bleiben bestehen.',
                     )}
                   </small>
+                  <small>
+                    {tr(
+                      'Yalnız karşılaştırılabilir yol ve maliyet kayıtları sıralanır',
+                      'Only comparable road and cost records are ranked',
+                      'Nur vergleichbare Strecken und Kosten werden gewertet',
+                    )}{' '}
+                    ·{' '}
+                    {plan.objective === 'EMPTY_KM'
+                      ? tr('Boş km', 'Empty km', 'Leerkilometer')
+                      : plan.objective === 'DISTANCE'
+                        ? tr('Mesafe', 'Distance', 'Strecke')
+                        : tr('Kâr', 'Profit', 'Gewinn')}
+                  </small>
                   {plan.comparisons.map((r) => (
                     <div key={r.ids.join()} className="ml-actions">
                       <Button
@@ -382,6 +419,7 @@ export function ManifestPlanner({
                             bookingIds: r.ids,
                             origin: plan.origin,
                             rates: plan.rates,
+                            objective: plan.objective,
                             order: r.order,
                           })
                         }
@@ -393,6 +431,12 @@ export function ManifestPlanner({
                           r.rejected.map((x) => labels[x] ?? x).join(' · ')
                         ) : (
                           <>
+                            {r.rank && (
+                              <b>
+                                #{r.rank} · {num(r.distance ?? null)} km · {tr('Boş', 'Empty', 'Leer')}{' '}
+                                {num(r.emptyKm ?? null)} km ·{' '}
+                              </b>
+                            )}
                             {num(r.peakKg)} kg · {tr('Kâr', 'Profit', 'Gewinn')}{' '}
                             {money(r.profit, r.currency ?? currency)} · Δ {money(r.delta, r.currency ?? currency)}
                           </>
@@ -576,6 +620,7 @@ export function ManifestPlanner({
                                   bookingIds: plan.jobs.map((j) => j.id),
                                   origin: plan.origin,
                                   rates: plan.rates,
+                                  objective: plan.objective,
                                   order,
                                 });
                               }}

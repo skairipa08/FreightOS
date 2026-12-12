@@ -83,12 +83,14 @@ export const planOrigin = z.strictObject({
   addressLine: z.string().trim().min(1).max(240),
   departureAt: z.iso.datetime(),
 });
+const objective = z.enum(['PROFIT', 'EMPTY_KM', 'DISTANCE']);
 export const planRequest = z.strictObject({
   id,
   vehicleId: id,
   driverId: id,
   trailerId: id.nullable(),
   origin: planOrigin.optional(),
+  objective: objective.optional(),
   rates: sharedRates.optional(),
   bookingIds: id
     .array()
@@ -150,6 +152,7 @@ export const roadReview = z.object({
 });
 export type RoadReview = z.infer<typeof roadReview>;
 export const manifestView = z.object({
+  objective: objective.optional(),
   id,
   vehicleId: id,
   driverId: id,
@@ -200,6 +203,9 @@ export const manifestView = z.object({
         currency: z.string().nullable(),
         peakKg: z.number().nullable(),
         delta: z.string().nullable(),
+        distance: z.number().optional(),
+        emptyKm: z.number().optional(),
+        rank: z.number().optional(),
       }),
     )
     .optional(),

@@ -167,7 +167,13 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       .expect(200);
     bookingIds.push(key);
   }
-  const input = { vehicleId: asset.body.id, driverId: driver.body.id, trailerId: null, bookingIds };
+  const input = {
+    objective: 'EMPTY_KM',
+    vehicleId: asset.body.id,
+    driverId: driver.body.id,
+    trailerId: null,
+    bookingIds,
+  };
   await http
     .post(route)
     .set(c.headers)
@@ -229,6 +235,8 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.ok((archived.detail as { routeReview: unknown }).routeReview);
   await http.get(route).set(b.headers).expect(200);
   const draft = (await create()).body;
+  assert.equal(draft.objective, 'EMPTY_KM');
+  assert.ok(draft.comparisons.every((c: { rank?: number }) => c.rank === undefined));
   const hold = await http
     .post(route + '/' + draft.id)
     .set(b.headers)

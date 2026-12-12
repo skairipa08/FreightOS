@@ -141,10 +141,11 @@ Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
 
 - Devam checkpoint’i seçili kamyon rotasının çerçevelenmesini, masaüstü yük özetini, CPIE parasal karşılaştırmasını ve pilot maliyet profili geri dönüşünü ekler. Tam kapsam ve uzak CI bekliyor.
 
-## Sprint 11.5 · Multi-Vehicle Intelligence & Consumption Database (Planlı)
+## Sprint 11.5 · Ticari araç, küçük yük ve parsiyel taşıma
 
-- **Durum:** Yol haritasına eklendi (`PLANNED` — Sprint 11 içinde implementasyona başlanmadı; teknik referans bekleniyor).
-- **Kapsam:** Çekici-dorse, rijit kamyon, orta sınıf kamyon, Mercedes-Benz Atego sınıfı, kamyonet ve pick-up, Iveco Daily sınıfı, Mercedes-Benz Sprinter sınıfı, hafif ticari panelvanlar, minivan ve yük taşımaya uygun küçük ticari araçlar; dizel, benzinli, elektrikli ve diğer desteklenen enerji türleri. Araç sınıfı, kasa tipi, enerji türü ve ekipman sınıfı kesinlikle ayrı tutulacak; tonaj bazlı tüketim eğrileri, rota profilleri, geçiş ücretleri, ehliyet/yasal rejim, eşleştirme ve CPIE kapsamı genişletilecektir.
+- Yerel olarak uygulanmış ve test edilmiş özellikler arasında sürümlü katalog, araç ve paket ölçüleri, paylaşım izni, gövde filtreleri, tek araçta çoklu rezervasyon, durak bazlı kapasite, kısmi teslimat, işe bağlı CMR taslağı ve takip, ePOD ve gider dağıtımı bulunur.
+- Şirketin kendi tüketim eğrisi ve eksiksiz rota girdileri gereklidir. Gerçek sağlayıcı, mevzuat, aks yükü dağılımı, özel kasa ve kalibrasyon için açık işler vardır. Belgeli hafif bağlantıda yalnız römorkta yük taşınabilir. Bu kombinasyon için otomatik rota ve fiyat kapalıdır. Demo sentetiktir. Pilot kapsamı genişlemedi.
+- [Sürüm ve kabul kaydı](SPRINT_11_5_REPORT.md) · [Araştırma](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/README.md)
 
 ## Sprint 11.1 · Çalışma alanı
 

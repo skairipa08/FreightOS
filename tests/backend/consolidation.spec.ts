@@ -147,9 +147,22 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     const click = async (name: string) => panel.getByRole('button', { name, exact: true }).click();
     await panel.getByLabel('Motorlu araç').selectOption(vehicle);
     for (const n of [0, 1]) await panel.getByRole('checkbox', { name: 'Koli ' + n }).check();
+    await panel.getByLabel('CPIE · maliyet senaryosu').check();
+    await panel.getByLabel('Karşılaştırma hedefi').selectOption('EMPTY_KM');
+    for (const [name, value] of Object.entries({
+      unitPrice: '1.6',
+      auxiliaryPer100Km: '0',
+      otherPerKm: '0.1',
+      fixed: '4',
+      service: '20',
+      source: 'fixture',
+    })) {
+      await panel.locator(`input[name="${name}"]`).fill(value);
+    }
     await click('Planı hesapla');
     await expect(panel.locator('li')).toHaveCount(4);
     await panel.getByText('İlk iş ile karşılaştır').click();
+    await expect(panel).toContainText('sıralanır · Boş km');
     await click('Karayolu ve geçişleri kontrol et');
     await expect(panel).toContainText('Harita verisi yok');
     if (process.env.CAPTURE_115 === '1')

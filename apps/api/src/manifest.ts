@@ -15,6 +15,7 @@ import {
   type PlanAction,
   type PlanRequest,
 } from '@freightos/contracts';
+import { rankReviewed } from './manifest-ranking';
 import { ledgerTotals } from './finance-ledger';
 import { resolveProfile } from './finance-profiles';
 import { allocateCommon, money, costManifest, decimal } from '@freightos/cpie';
@@ -304,6 +305,7 @@ function show(row: Row) {
   return manifestView.parse({
     ...row,
     roads,
+    objective: (row.snapshot as unknown as Snapshot).input.objective ?? 'PROFIT',
     origin: (row.snapshot as unknown as Snapshot).input.origin,
     regimes: Array.isArray((row.snapshot as unknown as Snapshot).rules)
       ? (row.snapshot as unknown as Snapshot).rules
@@ -376,6 +378,10 @@ function compareReviewed(rows: Row[]) {
           canonical(c.ids.map((id) => s.jobs.find((j) => j.id === id))) === canonical(p.s.jobs) &&
           c.ids.every((id, i) => s.versions[3 + s.input.bookingIds.indexOf(id)] === p.s.versions[3 + i]),
       );
+      const legs = option?.s.roads?.legs;
+      if (!legs?.length || legs.some((l) => l.km === null || l.provider !== legs[0].provider)) return null;
+      c.distance = legs.reduce((sum, l) => sum + l.km!, 0);
+      c.emptyKm = legs.reduce((sum, l) => sum + (l.payloadKg === 0 ? l.km! : 0), 0);
       return option?.v.profit ?? null;
     });
     if (!found) continue;
@@ -383,6 +389,7 @@ function compareReviewed(rows: Row[]) {
       c.profit = found[i];
       c.delta = found[i] !== null && found[0] !== null ? money(decimal(found[i]!).sub(found[0])) : null;
     }
+    rankReviewed(v.comparisons ?? [], v.objective);
   }
   return views;
 }
