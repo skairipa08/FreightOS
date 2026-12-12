@@ -50,26 +50,17 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
     <OperationResult pending={overview.isPending} error={overview.error}
       retry={() => overview.error instanceof ApiError && overview.error.status === 401 ? context.expire() : void overview.refetch()} />
     {data && <>
-      <div className="s2-dispatch-strip private-metrics operations-overview-metrics">
-        {[
-          [t.activeLoads, data.activeFreight], data.motorVehicles === undefined
-            ? [label('totalVehicles'), data.totalVehicles] : [tr('Motorlu araçlar', 'Motor vehicles', 'Motorfahrzeuge'), data.motorVehicles],
-          [tr('Dorseler', 'Trailers', 'Auflieger'), data.totalTrailers],
-          [label('availableVehicles'), data.availableMotorVehicles ?? data.availableVehicles], [label('runningVehicles'), data.runningMotorVehicles ?? data.runningVehicles],
-          [label('availableDrivers'), data.availableDrivers], [label('plannedTrips'), data.plannedTrips],
-          [label('runningTrips'), data.runningTrips],
-        ].map(([name, value]) => value === undefined ? null : <div key={name}><span>{name}</span><strong>{value.toLocaleString(locale)}</strong></div>)}
-      </div>
-
       <section className="private-panel overview-action-panel" aria-label={tr('Öncelikli aksiyonlar', 'Action required', 'Handlungsbedarf')}>
         <div className="private-section-head">
           <div className="private-actions">
             <h2>{tr('Öncelikli işler', 'Action required', 'Prioritärer Handlungsbedarf')}</h2>
-            <SourceTag kind="actual">{tr('Gerçek kayıtlar', 'Live records', 'Echtdaten')}</SourceTag>
+            <SourceTag kind={context.demo ? 'fixture' : 'actual'}>
+              {context.demo ? tr('Demo kayıtları', 'Demo records', 'Demo-Daten') : tr('Şirket kayıtları', 'Company records', 'Unternehmensdaten')}
+            </SourceTag>
           </div>
           {openPilot && (
             <Button className="secondary" onClick={openPilot}>
-              {tr('Pilot Karar Akışı', 'Pilot Decision Flow', 'Pilot-Entscheidungsfluss')}
+              {tr('Sefer Karar Merkezi', 'Trip Decision Center', 'Transport-Entscheidungszentrum')}
               <ArrowRight size={16} aria-hidden="true" />
             </Button>
           )}
@@ -126,6 +117,17 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
         </div>
       </section>
 
+      <div className="s2-dispatch-strip private-metrics operations-overview-metrics">
+        {[
+          [t.activeLoads, data.activeFreight], data.motorVehicles === undefined
+            ? [label('totalVehicles'), data.totalVehicles] : [tr('Motorlu araçlar', 'Motor vehicles', 'Motorfahrzeuge'), data.motorVehicles],
+          [tr('Dorseler', 'Trailers', 'Auflieger'), data.totalTrailers],
+          [label('availableVehicles'), data.availableMotorVehicles ?? data.availableVehicles], [label('runningVehicles'), data.runningMotorVehicles ?? data.runningVehicles],
+          [label('availableDrivers'), data.availableDrivers], [label('plannedTrips'), data.plannedTrips],
+          [label('runningTrips'), data.runningTrips],
+        ].map(([name, value]) => value === undefined ? null : <div key={name}><span>{name}</span><strong>{value.toLocaleString(locale)}</strong></div>)}
+      </div>
+
       <div className="operations-overview-lists">
         <section className="private-panel">
           <div className="private-section-head">
@@ -146,7 +148,9 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
       <div className="private-section-head">
         <div className="private-actions">
           <h2>{tr('Finans özeti', 'Finance summary', 'Finanzübersicht')}</h2>
-          <SourceTag kind="actual">{tr('Defter', 'Ledger', 'Buchhaltung')}</SourceTag>
+          <SourceTag kind={context.demo ? 'fixture' : 'actual'}>
+            {context.demo ? tr('Demo defteri', 'Demo ledger', 'Demo-Buchhaltung') : tr('Defter', 'Ledger', 'Buchhaltung')}
+          </SourceTag>
         </div>
         <Button className="secondary" onClick={openFinance}>{financeLabels.label('finance')}<ArrowRight size={16} aria-hidden="true" /></Button>
       </div>

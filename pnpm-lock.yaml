@@ -127,6 +127,9 @@ importers:
       '@freightos/design-tokens':
         specifier: workspace:^
         version: link:../../packages/design-tokens
+      '@freightos/documents':
+        specifier: workspace:*
+        version: link:../../packages/documents
       '@freightos/matching':
         specifier: workspace:*
         version: link:../../packages/matching

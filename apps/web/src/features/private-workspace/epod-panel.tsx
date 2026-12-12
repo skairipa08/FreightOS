@@ -246,6 +246,15 @@ export function EpodPanel({
           }}
         >
           <h3>{d('recordEpod')}</h3>
+          <div className="operations-form-grid">
+            <FormField label={d('stopSeqLabel')}>
+              <select value={stopSequence} onChange={e => setStopSequence(Number(e.target.value))}>
+                {[1, 2, 3, 4, 5].map(seq => (
+                  <option key={seq} value={seq}>#{seq}</option>
+                ))}
+              </select>
+            </FormField>
+          </div>
           <div className="epod-status-field">
             <span className="epod-status-label" id="epod-delivery-status-heading">{d('deliveryStatusLabel')}</span>
             <div className="epod-quick-status" role="group" aria-labelledby="epod-delivery-status-heading">
@@ -263,19 +272,6 @@ export function EpodPanel({
             </div>
           </div>
           <div className="operations-form-grid">
-            <FormField label={d('stopSeqLabel')}>
-              <select value={stopSequence} onChange={e => setStopSequence(Number(e.target.value))}>
-                {[1, 2, 3, 4, 5].map(seq => (
-                  <option key={seq} value={seq}>#{seq}</option>
-                ))}
-              </select>
-            </FormField>
-            <FormField label={d('recipientName')}>
-              <input name="recipientName" required minLength={1} maxLength={120} />
-            </FormField>
-            <FormField label={d('recipientRole')}>
-              <input name="recipientRole" required minLength={1} maxLength={80} defaultValue={tr('Depo Sorumlusu', 'Warehouse Receiver', 'Lagerleiter')} />
-            </FormField>
             <FormField label={d('expectedQty')}>
               <input name="expectedQuantity" type="number" min={0} step="1" defaultValue={24} />
             </FormField>
@@ -315,9 +311,11 @@ export function EpodPanel({
               />
             </FormField>
           )}
-          <FormField label={d('remarks')}>
-            <textarea name="remarks" rows={2} maxLength={1000} />
-          </FormField>
+          <details className="route-detail-accordion">
+            <summary>{tr('Notlar ve konum', 'Notes and location', 'Notizen und Standort')}</summary>
+            <FormField label={d('remarks')}>
+              <textarea name="remarks" rows={2} maxLength={1000} />
+            </FormField>
 
           <div className="docs-compliance-box">
             <label className="market-check">
@@ -346,6 +344,8 @@ export function EpodPanel({
             {geoMessage && <p className="finance-meta" style={{ marginTop: 6 }}>{geoMessage}</p>}
           </div>
 
+          </details>
+
           <div className="epod-photo-drop">
             <label className="epod-photo-trigger">
               <span><Camera size={16} aria-hidden="true" /> {photoUploading ? t.loading : d('attachPhoto')}</span>
@@ -370,13 +370,21 @@ export function EpodPanel({
             )}
           </div>
 
+          <div className="operations-form-grid">
+            <FormField label={d('recipientName')}>
+              <input name="recipientName" required minLength={1} maxLength={120} />
+            </FormField>
+            <FormField label={d('recipientRole')}>
+              <input name="recipientRole" required minLength={1} maxLength={80} defaultValue={tr('Depo Sorumlusu', 'Warehouse Receiver', 'Lagerleiter')} />
+            </FormField>
+          </div>
           <div>
             <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{d('SIMPLE_DRAWN')}</p>
             <p className="finance-meta" style={{ marginBottom: 6 }}>
               {tr(
-                'Alıcı parmak veya fare ile imza çizerse SIMPLE_DRAWN, çizmeden onaylarsa USER_APPROVAL kaydedilir.',
-                'Drawing captures SIMPLE_DRAWN; submitting without drawing records USER_APPROVAL.',
-                'Zeichnen erfasst SIMPLE_DRAWN; ohne Zeichnung wird USER_APPROVAL gespeichert.',
+                'İmza çizilirse çizilmiş imza kaydedilir. İmza çizilmeden gönderilirse kullanıcı onayı kaydedilir.',
+                'Draw to record a handwritten signature. Submitting without a drawing records user approval.',
+                'Eine Zeichnung wird als handschriftliche Unterschrift gespeichert. Ohne Zeichnung wird die Benutzerbestätigung erfasst.',
               )}
             </p>
             <SignaturePadCanvas

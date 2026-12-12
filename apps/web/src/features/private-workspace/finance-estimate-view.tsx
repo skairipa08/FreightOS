@@ -40,6 +40,8 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
       <div><span>{label('profit')}</span><strong data-sign={profitSign}>{result.profit !== null ? `${profitPrefix}${value(result.profit)}` : value(result.profit)}</strong></div>
       <div><span>{label('margin')}</span><strong>{rate(result.margin)}</strong></div>
       <div><span>{label('breakEven')}</span><strong>{value(result.breakEven)}</strong></div>
+      <div><span>{label('profitPerKm')}</span><strong>{value(result.profitPerKm)}</strong></div>
+      <div><span>{label('profitPerDay')}</span><strong>{value(result.profitPerDay)}</strong></div>
       <div><span>{label('targetRevenue')}</span><strong>{value(result.targetRevenue)}</strong></div>
     </div>
     <p className="finance-meta">{label('knownCosts')} <b>{value(result.knownCost)}</b>

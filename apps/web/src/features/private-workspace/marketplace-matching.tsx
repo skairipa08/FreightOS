@@ -761,7 +761,7 @@ function MatchingCandidateCard({
       ? tr('Doğrulanmış kamyon rotası', 'Verified truck route', 'Geprüfte Lkw-Route')
       : item.economic.routeConfidence === 'USER_ROAD_DISTANCE'
         ? tr('Kullanıcı karayolu mesafesi', 'User road distance', 'Manuelle Straßendistanz')
-        : tr('Rota doğrulanmadı (Sprint 09)', 'Route not verified (Sprint 09)', 'Route nicht geprüft (Sprint 09)');
+        : tr('Rota doğrulanmadı', 'Route not verified', 'Route nicht geprüft');
 
   const prefill: QuotePrefill = {
     vehicleId: item.vehicleId,
@@ -772,14 +772,10 @@ function MatchingCandidateCard({
     emptyKm: item.location.emptyKm !== null ? String(item.location.emptyKm) : undefined,
   };
 
-  const hasMissingCritical =
-    item.economic.missingCategories.length > 0
-    || !item.economic.comparable
-    || item.location.distanceKind === 'UNAVAILABLE'
-    || status !== 'ELIGIBLE';
-  const unverifiedClearanceBadge = hasMissingCritical
-    ? tr('Doğrulama Gerekli / Eksik Veri', 'Verification Required / Incomplete', 'Prüfung nötig / Unvollständig')
-    : tr('Operasyonel & Ekonomik Hazır', 'Operationally & Economically Verified', 'Operativ & wirtschaftlich geprüft');
+  const estimateLabel = item.economic.comparable
+    ? tr('Ekonomik tahmin mevcut', 'Economic estimate available', 'Wirtschaftliche Schätzung verfügbar')
+    : tr('Ekonomik tahmin eksik', 'Economic estimate incomplete', 'Wirtschaftliche Schätzung unvollständig');
+  const timingLabel = tr('Teslimat uygunluğu doğrulanmadı', 'Delivery feasibility unverified', 'Zustellbarkeit nicht verifiziert');
 
   return (
     <li className={`private-panel matching-card matching-card-${status.toLowerCase()}`}>
@@ -790,9 +786,7 @@ function MatchingCandidateCard({
               <StatusIcon size={14} aria-hidden="true" />
               {statusLabel}
             </span>
-            <span className={`matching-status-badge ${hasMissingCritical ? 'matching-status-conditional' : 'matching-status-eligible'}`}>
-              {unverifiedClearanceBadge}
-            </span>
+            <span className="matching-evidence-badge">{estimateLabel}</span>
             {item.urgency.urgent && (
               <span className="matching-urgent-badge">
                 <Clock size={14} aria-hidden="true" />
@@ -839,12 +833,16 @@ function MatchingCandidateCard({
           <strong>{item.location.emptyKm !== null ? `${item.location.emptyKm} km` : tr('Bilinmiyor', 'Unknown', 'Unbekannt')}</strong>
         </div>
         <div>
+          <span>{tr('Kâr / km', 'Profit / km', 'Gewinn / km')}</span>
+          <strong>{item.economic.comparable ? money(item.economic.profitPerKm, item.economic.currency) : '—'}</strong>
+        </div>
+        <div>
           <span>{tr('Kâr / araç-gün', 'Profit / day', 'Gewinn / Tag')}</span>
           <strong>{item.economic.comparable && item.economic.profitPerDay ? money(item.economic.profitPerDay, item.economic.currency) : '—'}</strong>
         </div>
         <div>
           <span>{tr('Teslimat uyumu', 'Delivery fit', 'Zustellfenster')}</span>
-          <strong>{statusLabel}</strong>
+          <strong>{timingLabel}</strong>
         </div>
         <div>
           <span>{tr('Eksik veri', 'Missing data', 'Fehlende Daten')}</span>

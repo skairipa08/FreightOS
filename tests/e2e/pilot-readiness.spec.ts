@@ -32,6 +32,7 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
   await expect(page.locator('.overview-action-panel')).toBeVisible();
   await expect(page.locator('.overview-action-grid')).toContainText(/Upcoming pickups/i);
   await expect(page.locator('.overview-action-grid')).toContainText(/Financial reconciliations/i);
+  await expect(page.locator('.overview-action-panel')).toContainText('Demo records');
   await capture(page, '01-dashboard-action-summary', false);
 
   // 2. Pilot Decision Flow: Gemlik-Orhangazi <-> Gebze-Dilovası, 4 scenarios, incremental vs total profit

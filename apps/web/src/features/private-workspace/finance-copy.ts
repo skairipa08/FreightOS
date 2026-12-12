@@ -80,6 +80,8 @@ const words = {
   knownCosts: ["Bilinen giderler","Known costs","Bekannte Kosten"],
   totalCost: ["Toplam gider","Total cost","Gesamtkosten"],
   profit: ["Vergi öncesi sefer kârı","Pre-tax trip profit","Fahrtgewinn vor Steuern"],
+  profitPerKm: ["Kâr / km","Profit per km","Gewinn je km"],
+  profitPerDay: ["Kâr / araç-gün","Profit per vehicle-day","Gewinn je Fahrzeugtag"],
   costPerKm: ["Maliyet / km","Cost per km","Kosten je km"],
   distanceCoverage: ["Ölçülebilen mesafeli seferler","Trips with usable distance","Fahrten mit nutzbarer Strecke"],
   lines: ["Gider dökümü","Cost breakdown","Kostenaufschlüsselung"],

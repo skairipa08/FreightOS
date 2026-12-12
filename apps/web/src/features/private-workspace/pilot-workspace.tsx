@@ -142,7 +142,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
   const [taxBasis, setTaxBasis] = useState<'NET' | 'GROSS'>('NET');
   const [fuelPrice, setFuelPrice] = useState('1.45');
   const [driverHourlyCost, setDriverHourlyCost] = useState('18.00');
-  const [driverHistoryKnown, setDriverHistoryKnown] = useState(true);
+  const [driverHistoryDeclared, setDriverHistoryDeclared] = useState(false);
 
   const p0 = CORRIDOR_PRESETS.GEMLIK_GEBZE;
   const [startCity, setStartCity] = useState<string>(p0.startCity);
@@ -338,7 +338,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
               approachDriveHours: nextJobApproachH.trim() || undefined,
             }
           : undefined,
-        driverHistoryKnown,
+        driverHistoryKnown: false,
         driverRegime: 'EU_561_2006',
         driverDailyUsedMinutes: 0,
         evaluationStartedAtMs: evalStartMs,
@@ -500,21 +500,22 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
             </FormField>
             <FormField label={tr('Vergi temeli', 'Tax basis', 'Steuerbasis')}>
               <select value={taxBasis} onChange={e => setTaxBasis(pilotTaxBasisSchema.parse(e.target.value))}>
-                <option value="NET">NET (KDV hariç)</option>
-                <option value="GROSS">GROSS (KDV dâhil)</option>
+                <option value="NET">{tr('KDV hariç', 'Excluding VAT', 'Ohne MwSt.')}</option>
+                <option value="GROSS">{tr('KDV dâhil', 'Including VAT', 'Mit MwSt.')}</option>
               </select>
             </FormField>
-            {!isViewer && (
-              <>
-                <FormField label={tr('Yakıt fiyatı (/L)', 'Fuel price (/L)', 'Kraftstoffpreis (/L)')}>
-                  <input value={fuelPrice} onChange={e => { setFuelPrice(e.target.value); trackCorrection('fuelPrice'); }} placeholder="Boş = eksik" />
-                </FormField>
-                <FormField label={tr('Sürücü saat ücreti', 'Driver hourly cost', 'Fahrer-Stundensatz')}>
-                  <input value={driverHourlyCost} onChange={e => { setDriverHourlyCost(e.target.value); trackCorrection('driverHourlyCost'); }} />
-                </FormField>
-              </>
-            )}
           </div>
+          {!isViewer && <details className="route-detail-accordion">
+            <summary>{tr('Yakıt ve sürücü maliyetleri', 'Fuel and driver costs', 'Kraftstoff- und Fahrerkosten')}</summary>
+            <div className="finance-fields">
+              <FormField label={tr('Yakıt fiyatı (/L)', 'Fuel price (/L)', 'Kraftstoffpreis (/L)')}>
+                <input value={fuelPrice} onChange={e => { setFuelPrice(e.target.value); trackCorrection('fuelPrice'); }} />
+              </FormField>
+              <FormField label={tr('Sürücü saat ücreti', 'Driver hourly cost', 'Fahrer-Stundensatz')}>
+                <input value={driverHourlyCost} onChange={e => { setDriverHourlyCost(e.target.value); trackCorrection('driverHourlyCost'); }} />
+              </FormField>
+            </div>
+          </details>}
 
           <div className="pilot-scenarios-input-grid">
             <div className="private-panel">
@@ -529,7 +530,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                   </FormField>
                 )}
                 <FormField label={tr('Gidiş toll', 'Outbound toll', 'Hinweg-Maut')}>
-                  <input value={outToll} onChange={e => { setOutToll(e.target.value); trackCorrection('outboundToll'); }} placeholder="Boş = eksik" />
+                  <input value={outToll} onChange={e => { setOutToll(e.target.value); trackCorrection('outboundToll'); }} placeholder={tr('Girilmedi', 'Not entered', 'Nicht angegeben')} />
                 </FormField>
                 <FormField label={tr('Boş dönüş km', 'Empty return km', 'Leerrückfahrt km')}>
                   <input value={emptyKm} onChange={e => { setEmptyKm(e.target.value); trackCorrection('emptyReturnKm'); }} required />
@@ -538,7 +539,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                   <input value={emptyDriveH} onChange={e => setEmptyDriveH(e.target.value)} required />
                 </FormField>
                 <FormField label={tr('Boş dönüş toll', 'Empty return toll', 'Leerrückfahrt Maut')}>
-                  <input value={emptyToll} onChange={e => { setEmptyToll(e.target.value); trackCorrection('emptyToll'); }} placeholder="Boş = eksik" />
+                  <input value={emptyToll} onChange={e => { setEmptyToll(e.target.value); trackCorrection('emptyToll'); }} placeholder={tr('Girilmedi', 'Not entered', 'Nicht angegeben')} />
                 </FormField>
               </div>
             </div>
@@ -567,7 +568,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                     <input value={retDriveH} onChange={e => setRetDriveH(e.target.value)} required />
                   </FormField>
                   <FormField label={tr('Dönüş toll', 'Return toll', 'Rückweg-Maut')}>
-                    <input value={retToll} onChange={e => { setRetToll(e.target.value); trackCorrection('returnToll'); }} placeholder="Boş = eksik" />
+                    <input value={retToll} onChange={e => { setRetToll(e.target.value); trackCorrection('returnToll'); }} placeholder={tr('Girilmedi', 'Not entered', 'Nicht angegeben')} />
                   </FormField>
                   {!isViewer && (
                     <FormField label={tr('Dönüş navlunu', 'Return revenue', 'Rückfracht')}>
@@ -602,7 +603,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                     <input value={altDriveH} onChange={e => setAltDriveH(e.target.value)} required />
                   </FormField>
                   <FormField label={tr('Alternatif toll', 'Alt toll', 'Alt. Maut')}>
-                    <input value={altToll} onChange={e => { setAltToll(e.target.value); trackCorrection('altToll'); }} placeholder="Boş = eksik" />
+                    <input value={altToll} onChange={e => { setAltToll(e.target.value); trackCorrection('altToll'); }} placeholder={tr('Girilmedi', 'Not entered', 'Nicht angegeben')} />
                   </FormField>
                   {!isViewer && (
                     <FormField label={tr('Alternatif navlunu', 'Alt revenue', 'Alt. Erlös')}>
@@ -636,9 +637,10 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                     <input value={nextJobApproachH} onChange={e => setNextJobApproachH(e.target.value)} />
                   </FormField>
                   <label className="market-check" style={{ alignSelf: 'end' }}>
-                    <input type="checkbox" checked={driverHistoryKnown} onChange={e => setDriverHistoryKnown(e.target.checked)} />
-                    <span>{tr('Sürücü takograf geçmişi doğrulandı', 'Driver tachograph verified', 'Tachograph verifiziert')}</span>
+                    <input type="checkbox" checked={driverHistoryDeclared} onChange={e => setDriverHistoryDeclared(e.target.checked)} />
+                    <span>{tr('Sürüş geçmişini inceledim (sürücü beyanı)', 'I reviewed the driving history (self-declared)', 'Fahrhistorie eingesehen (Selbstauskunft)')}</span>
                   </label>
+                  {driverHistoryDeclared && <p className="finance-meta">{tr('Takograf kaydı otomatik olarak doğrulanmadı.', 'Tachograph evidence remains unverified.', 'Der Fahrtenschreibernachweis bleibt ungeprüft.')}</p>}
                 </div>
               )}
             </div>
@@ -672,7 +674,11 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                     : 'danger'
               }
             >
-              {evalResult.recommendationStatus}
+              {evalResult.recommendationStatus === 'CLEAR_ECONOMIC_LEADER'
+                ? tr('Ekonomik açıdan önde', 'Leading economic estimate', 'Wirtschaftlich führende Schätzung')
+                : evalResult.recommendationStatus === 'VERIFICATION_REQUIRED'
+                  ? tr('Ek doğrulama gerekli', 'Further checks required', 'Weitere Prüfung erforderlich')
+                  : tr('Eksik verilerle karar verilemedi', 'Decision withheld pending missing data', 'Entscheidung erst nach Datenergänzung')}
             </StatusBadge>
           </div>
 
@@ -728,7 +734,13 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                               : 'warning'
                         }
                       >
-                        {sc.nextJobFeasibility.status}
+                        {sc.nextJobFeasibility.status === 'FEASIBLE_VERIFIED'
+                          ? tr('Senaryoya göre zamanında', 'On time in this scenario', 'Im Szenario pünktlich')
+                          : sc.nextJobFeasibility.status === 'INFEASIBLE'
+                            ? tr('Senaryoya göre gecikiyor', 'Late in this scenario', 'Im Szenario verspätet')
+                            : sc.nextJobFeasibility.status === 'AT_RISK'
+                              ? tr('Zaman payı dar', 'Tight pickup window', 'Knapper Zeitpuffer')
+                              : tr('Uygunluk doğrulanmadı', 'Feasibility unverified', 'Machbarkeit ungeprüft')}
                       </StatusBadge>
                       {sc.nextJobFeasibility.slackMinutes !== null && (
                         <div className="finance-meta">{sc.nextJobFeasibility.slackMinutes} dk</div>

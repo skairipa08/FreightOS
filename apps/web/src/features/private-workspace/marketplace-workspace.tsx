@@ -159,22 +159,22 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
     {listViewMode && <>
     <form className="private-panel private-form market-filters" onSubmit={filter}>
       <div className="finance-fields">
-        <FormField label={filterFields[0][1]}><input name="search" type="search" /></FormField>
-        <RegionalField name="country" fieldName="originCountry" label={tr('Çıkış ülkesi', 'Origin country', 'Startland')} initial="" optional />
-        <RegionalField name="country" fieldName="destinationCountry" label={tr('Varış ülkesi', 'Destination country', 'Zielland')} initial="" optional />
-        <FormField label={tr('Sıralama', 'Sort', 'Sortierung')}><select name="sort">
+        <FormField label={filterFields[0][1]}><input name="search" type="search" defaultValue={filters.search} /></FormField>
+        <RegionalField name="country" fieldName="originCountry" label={tr('Çıkış ülkesi', 'Origin country', 'Startland')} initial={filters.originCountry ?? ""} optional />
+        <RegionalField name="country" fieldName="destinationCountry" label={tr('Varış ülkesi', 'Destination country', 'Zielland')} initial={filters.destinationCountry ?? ""} optional />
+        <FormField label={tr('Sıralama', 'Sort', 'Sortierung')}><select name="sort" defaultValue={filters.sort ?? "newest"}>
           <option value="newest">{tr('En yeni', 'Newest', 'Neueste')}</option><option value="pickup">{tr('Yükleme tarihi', 'Pickup date', 'Abholdatum')}</option>
           <option value="price">{tr('Fiyat', 'Price', 'Preis')}</option>
         </select></FormField>
       </div>
       <details><summary>{tr('Diğer filtreler', 'More filters', 'Weitere Filter')}</summary>
         <div className="finance-fields">
-          {filterFields.slice(1).map(([name, label, type]) => <FormField key={name} label={label}><input name={name} type={type} /></FormField>)}
-          <FormField label={tr('Yük tipi', 'Load type', 'Ladungsart')}><select name="mode"><option value="">—</option><option>FTL</option><option>LTL</option></select></FormField>
-          <FormField label={tr('Araç tipi', 'Vehicle type', 'Fahrzeugtyp')}><select name="vehicleType"><option value="">—</option>
+          {filterFields.slice(1).map(([name, label, type]) => <FormField key={name} label={label}><input name={name} type={type} defaultValue={filters[name]} /></FormField>)}
+          <FormField label={tr('Yük tipi', 'Load type', 'Ladungsart')}><select name="mode" defaultValue={filters.mode ?? ""}><option value="">—</option><option>FTL</option><option>LTL</option></select></FormField>
+          <FormField label={tr('Araç tipi', 'Vehicle type', 'Fahrzeugtyp')}><select name="vehicleType" defaultValue={filters.vehicleType ?? ""}><option value="">—</option>
             {vehicleTypeSchema.options.filter(code => code !== 'TRAILER').map(code => <option key={code} value={code}>{term(code)}</option>)}
           </select></FormField>
-          <FormField label={tr('Dorse tipi', 'Trailer type', 'Aufliegertyp')}><select name="trailerKind"><option value="">—</option>
+          <FormField label={tr('Dorse tipi', 'Trailer type', 'Aufliegertyp')}><select name="trailerKind" defaultValue={filters.trailerKind ?? ""}><option value="">—</option>
             {trailerKind.options.map(code => <option key={code} value={code}>{term(code)}</option>)}
           </select></FormField>
         </div>
@@ -183,6 +183,9 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
       <Button type="submit">{tr('Yükleri filtrele', 'Filter loads', 'Frachten filtern')}</Button>
     </form>
     <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.total === 0} />
+    {list.data && <p className="finance-meta" role="status">
+      {tr('Sonuçlar', 'Results', 'Ergebnisse')} · {list.data.total.toLocaleString(locale)}
+    </p>}
     {list.data && list.data.items.length > 0 && <div className="private-panel market-results">
       <OperationTable title={queryTitle} items={list.data.items} fields={[
         { id: 'load', label: tr('Yük', 'Load', 'Fracht'), render: row => <Button className="secondary market-row-button" onClick={event => {
@@ -194,6 +197,9 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
         { id: 'pickup', label: tr('Yükleme aralığı', 'Pickup window', 'Abholfenster'), render: row => <span>
           <time dateTime={row.terms.pickup.start}>{formatOperationTime(row.terms.pickup.start, locale, timeZone)}</time>{' – '}
           <time dateTime={row.terms.pickup.end}>{formatOperationTime(row.terms.pickup.end, locale, timeZone)}</time></span> },
+        { id: 'delivery', label: tr('Teslimat aralığı', 'Delivery window', 'Zustellfenster'), render: row => <span>
+          <time dateTime={row.terms.delivery.start}>{formatOperationTime(row.terms.delivery.start, locale, timeZone)}</time>{' – '}
+          <time dateTime={row.terms.delivery.end}>{formatOperationTime(row.terms.delivery.end, locale, timeZone)}</time></span> },
         { id: 'weight', label: tr('Yük ve araç', 'Cargo and vehicle', 'Fracht und Fahrzeug'), render: row => <span>
           {row.terms.mode} · {row.terms.weightKg.toLocaleString(locale)} kg<small>{[row.terms.vehicleType, row.terms.trailerKind].flatMap(code => code ? [term(code)] : []).join(' · ')}</small></span> },
         { id: 'price', label: tr('Fiyat', 'Price', 'Preis'), render: row => <strong className="market-cell-price">{money(row.terms.price, row.terms.currency)}</strong> },

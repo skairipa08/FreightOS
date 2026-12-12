@@ -3112,6 +3112,8 @@ ul.finance-notice {
 }
 
 .route-table-scroll {
+  min-width: 0;
+  max-width: 100%;
   width: 100%;
   overflow-x: auto;
 }
@@ -3437,7 +3439,6 @@ ul.finance-notice {
 .route-detail-accordion {
   min-width: 0;
   max-width: 100%;
-  overflow-x: clip;
   border: 1px solid var(--private-border-subtle);
   border-radius: var(--fos-radius-md);
   padding: 8px 12px;
@@ -3458,18 +3459,34 @@ ul.finance-notice {
 
 .overview-action-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 10px;
 }
 
 .overview-action-item {
   display: grid;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--private-border-subtle);
-  border-radius: var(--fos-radius-sm);
-  background: var(--private-subtle);
-  align-content: space-between;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  padding-block: 8px;
+  border-block-start: 1px solid var(--private-border-subtle);
+}
+
+.overview-action-item > button {
+  justify-self: end;
+}
+
+@media (max-width: 768px) {
+  .overview-action-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .overview-action-item > p {
+    grid-column: 1;
+  }
+
+  .overview-action-item > button {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
 }
 
 .matching-priority-strip {
