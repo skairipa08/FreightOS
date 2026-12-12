@@ -2,12 +2,12 @@ import { mkdir } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 
-const screenshots = process.env.SPRINT11_SCREENSHOTS === 'true';
+const screenshots = process.env.SPRINT11_1_SCREENSHOTS === 'true';
 test.use({ actionTimeout: 12_000, reducedMotion: 'reduce' });
 
 async function capture(page: Page, name: string, fullPage = false) {
   if (!screenshots) return;
-  const folder = 'docs/screenshots/sprint-11';
+  const folder = 'docs/screenshots/sprint-11.1';
   await mkdir(folder, { recursive: true });
   await page.screenshot({ path: `${folder}/${name}.png`, animations: 'disabled', fullPage });
 }
@@ -40,6 +40,8 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
   const pilotWs = page.getByTestId('pilot-workspace');
   await expect(pilotWs).toBeVisible();
+  await pilotWs.getByRole('checkbox', { name: /I reviewed the driving history/ }).check();
+  await expect(pilotWs).toContainText('Tachograph evidence remains unverified.');
   await pilotWs.getByRole('button', { name: 'Compare 4 Scenarios', exact: true }).click();
   await expect(pilotWs).toContainText(/Total Trip Profit/i);
   await expect(pilotWs).toContainText(/Incremental Contribution/i);
@@ -68,6 +70,8 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Smart matching', exact: true }).click();
   await expect(page.locator('.matching-priority-strip').first()).toBeVisible();
+  await expect(page.locator('.matching-priority-strip').first()).toContainText('Delivery feasibility unverified');
+  await expect(page.getByText('Operationally & Economically Verified')).toHaveCount(0);
   await capture(page, '05-matching-density', false);
 
   // 4. Mobile 390px ePOD: Unified status group, conditional damage/missing/refusal fields, readable consent textarea

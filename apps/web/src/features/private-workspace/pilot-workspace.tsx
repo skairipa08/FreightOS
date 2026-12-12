@@ -408,7 +408,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
   return (
     <section className="pilot-workspace" data-testid="pilot-workspace">
       <PageHeader
-        title={tr('Pilot Karar Akışı ve Kalibrasyon Hazırlığı', 'Pilot Decision Flow & Readiness', 'Pilot-Entscheidungsfluss & Bereitschaft')}
+        title={tr('Sefer Karar Merkezi', 'Trip Decision Center', 'Transport-Entscheidungszentrum')}
         description={tr(
           'Pazaryerinde aktif ilan olmasa bile kendi yük tekliflerinizi aynı araç, hedef, zaman ufku ve vergi temelinde değerlendirin.',
           'Evaluate your own freight offers on identical vehicle, destination, horizon, and tax basis — even with zero active marketplace listings.',

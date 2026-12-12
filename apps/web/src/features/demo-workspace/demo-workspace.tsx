@@ -118,8 +118,8 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
           <p>{tr('Bu bölüm için demo iş akışı henüz planlanıyor.', 'The demo workflow for this section is planned.', 'Der Demo-Ablauf für diesen Bereich ist geplant.')}</p>
         </section> : <>
           {view === 'overview' && <>
-            <MarketplaceMetrics context={context} views={marketViews} open={go} />
             {role === 'carrier' && <Overview context={context} openFreight={() => go('freight')} openPlanning={() => go('planning')} openFinance={() => go('finance')} openDocuments={() => go('documents')} openPilot={() => go('pilot')} openMarket={() => go('market')} />}
+            <MarketplaceMetrics context={context} views={marketViews} open={go} />
           </>}
           {view === 'pilot' && <Pilot {...context} />}
           {view === 'freight' && <Listings {...context} />}

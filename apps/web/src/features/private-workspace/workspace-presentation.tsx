@@ -80,7 +80,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
   const operations = Boolean(active) && (!demo || demo.operations);
   const pages = [
     { id: 'overview', label: t.overview, icon: LayoutDashboard, available: Boolean(active) },
-    { id: 'pilot', label: market.tr('Pilot Karar Akışı', 'Pilot Decision', 'Pilot-Entscheidung'), icon: Scale, available: operations },
+    { id: 'pilot', label: market.tr('Sefer Karar Merkezi', 'Trip Decision Center', 'Transport-Entscheidungszentrum'), icon: Scale, available: operations },
     { id: 'freight', label: t.myFreight, icon: Package, available: Boolean(active) },
     { id: 'fleet', label: label('fleet'), icon: Truck, available: operations },
     { id: 'drivers', label: label('drivers'), icon: ContactRound, available: operations },

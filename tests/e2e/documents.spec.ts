@@ -183,6 +183,7 @@ test('Sprint 10 · Demo Workspace Documents Hub: Archive, Quarantine, OCR Review
   expect(mobileOverflow).toBeLessThanOrEqual(1);
 
   // GPS consent guard: button disabled without consent, never fabricates GPS when consented in headless browser
+  await epodPanel.getByText('Notes and location', { exact: true }).click();
   const captureLocBtn = epodPanel.getByRole('button', { name: 'Capture Location', exact: true });
   await expect(captureLocBtn).toBeDisabled();
   const geoCheckbox = epodPanel.getByRole('checkbox', { name: /I consent to sharing browser geolocation/i });

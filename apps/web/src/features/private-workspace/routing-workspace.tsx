@@ -557,9 +557,8 @@ export function RoutingWorkspace({
           </label>
         </div>
 
-        {/* Sprint 09.5 Time, Driver & Wait Controls */}
-        <div className="route-time-env-panel">
-          <strong>{tr('Zaman Penceresi, Sürücü Çalışma Rejimi ve Bekleme', 'Delivery Window, Driver Hours & Wait Controls', 'Zeitfenster, Lenkzeiten & Wartezeit')}</strong>
+        <details className="route-time-env-panel route-detail-accordion" onInvalid={event => { event.currentTarget.open = true; }}>
+          <summary>{tr('Zaman Penceresi, Sürücü Çalışma Rejimi ve Bekleme', 'Delivery Window, Driver Hours & Wait Controls', 'Zeitfenster, Lenkzeiten & Wartezeit')}</summary>
           <div className="finance-fields">
             <FormField label={tr('Hedef teslim zamanı (UTC)', 'Promised delivery (UTC)', 'Lieferzeitfenster (UTC)')}>
               <input
@@ -579,7 +578,7 @@ export function RoutingWorkspace({
                 <option value="AETR">UNECE AETR</option>
               </select>
             </FormField>
-            <FormField label={tr('Sınır / terminal bekleme (dk · USER_PROVIDED)', 'Border / wait (min · USER_PROVIDED)', 'Grenzwartezeit (Min · USER_PROVIDED)')}>
+            <FormField label={tr('Sınır / terminal bekleme (dk)', 'Border / wait (min)', 'Grenzwartezeit (Min)')}>
               <input
                 type="number"
                 min={0}
@@ -609,7 +608,7 @@ export function RoutingWorkspace({
               </FormField>
             )}
           </div>
-        </div>
+        </details>
 
         {/* Waypoints Editor */}
         <div className="route-waypoints-box">

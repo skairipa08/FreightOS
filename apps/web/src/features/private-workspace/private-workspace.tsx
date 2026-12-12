@@ -210,11 +210,11 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
               setBooking({ ...record, organizationId: active.id });
             }} />}
           {currentView === 'overview' && <>
-            {pilot && <MarketplaceMetrics context={{ organization: active, userId: user.id, expire }} open={setView} views={allowedMarkets} />}
             <OperationsOverview context={{ organization: active, userId: user.id, expire }}
               openFreight={() => setView('freight')} openPlanning={() => setView('planning')} openFinance={() => setView('finance')}
               openDocuments={() => setView('documents')} openPilot={() => setView('pilot')}
               openMarket={allowedMarkets.length ? () => setView(allowedMarkets[0]) : undefined} />
+            {pilot && <MarketplaceMetrics context={{ organization: active, userId: user.id, expire }} open={setView} views={allowedMarkets} />}
           </>}
         </div>
       </>}
