@@ -64,7 +64,9 @@ export function RouteMap({
   providerUnconfigured?: boolean;
 }) {
   const { tr, enumText } = useRoutingCopy();
-  const [zoom, setZoom] = useState(1);
+  const [camera, setCamera] = useState({ route: selectedAlternativeId, zoom: 1 });
+  const zoom = camera.route === selectedAlternativeId ? camera.zoom : 1;
+  const setZoom = (value: number) => setCamera({ route: selectedAlternativeId, zoom: value });
   const [layers, setLayers] = useState<{
     traffic: boolean;
     weather: boolean;
@@ -88,6 +90,16 @@ export function RouteMap({
     alternatives.find(a => a.alternativeId === selectedAlternativeId) ?? alternatives[0] ?? null;
   const hasRealGeometry =
     selectedAlt !== null && selectedAlt.legs.some(leg => leg.geometry.length >= 2);
+  const points = selectedAlt?.legs.filter(leg => leg.geometry.length >= 2).flatMap(leg => leg.geometry.map(projectPoint)) ?? [];
+  const bounds = points.reduce((box, [x, y]) => ({
+    left: Math.min(box.left, x), right: Math.max(box.right, x),
+    top: Math.min(box.top, y), bottom: Math.max(box.bottom, y),
+  }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
+  const width = Math.max(180, bounds.right - bounds.left + 84, (bounds.bottom - bounds.top + 84) * W / H) / zoom;
+  const height = width * H / W;
+  const viewBox = points.length
+    ? `${(bounds.left + bounds.right - width) / 2} ${(bounds.top + bounds.bottom - height) / 2} ${width} ${height}`
+    : `0 0 ${W} ${H}`;
   const isSynthetic = demo || dataSourceKind !== 'LIVE_PROVIDER';
 
   const flatSegments = selectedAlt ? selectedAlt.legs.flatMap(l => l.segments) : [];
@@ -123,7 +135,7 @@ export function RouteMap({
             type="button"
             className="secondary"
             aria-label={tr('Haritayı yakınlaştır', 'Zoom in map', 'Karte vergrößern')}
-            onClick={() => setZoom(z => Math.min(2, Number((z + 0.25).toFixed(2))))}
+            onClick={() => setZoom(Math.min(2, zoom + 0.25))}
           >
             <Plus size={15} aria-hidden="true" />
           </Button>
@@ -131,7 +143,7 @@ export function RouteMap({
             type="button"
             className="secondary"
             aria-label={tr('Haritayı uzaklaştır', 'Zoom out map', 'Karte verkleinern')}
-            onClick={() => setZoom(z => Math.max(1, Number((z - 0.25).toFixed(2))))}
+            onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}
           >
             <Minus size={15} aria-hidden="true" />
           </Button>
@@ -208,8 +220,7 @@ export function RouteMap({
         ) : (
           <svg
             className="route-map-svg"
-            viewBox={`0 0 ${W} ${H}`}
-            style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
+            viewBox={viewBox}
             role="img"
             aria-label={tr(
               'Kamyon rota geometrisi ve alternatif güzergâhlar',

@@ -158,6 +158,7 @@ test('Sprint 11 · Pilot Decision Flow compares scenarios, separates incremental
   assert.equal(fullRes.unbookedFutureRevenueExcluded, true);
   assert.equal(fullRes.recommendationStatus, 'CLEAR_ECONOMIC_LEADER');
   const emptySc = fullRes.scenarios.find(s => s.scenarioKey === 'RETURN_EMPTY')!;
+  assert.ok(emptySc.driveAndWaitMinutes !== undefined && emptySc.driveAndWaitMinutes > 0);
   const retSc = fullRes.scenarios.find(s => s.scenarioKey === 'ACCEPT_RETURN_OFFER')!;
   const altSc = fullRes.scenarios.find(s => s.scenarioKey === 'ALTERNATIVE_OFFER')!;
   assert.equal(emptySc.incrementalContributionProfit, '0.00');

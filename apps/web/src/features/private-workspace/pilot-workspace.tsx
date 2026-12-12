@@ -24,6 +24,7 @@ import { AlertTriangle, CheckCircle2, Compass, ShieldAlert, ShieldCheck, Truck }
 import { Button } from '@/components/ui/button';
 import { SourceTag, StatusBadge, Toast } from '@/components/ui/feedback';
 import { FormField } from '@/components/ui/form-field';
+import Link from 'next/link';
 import { useMarketCopy } from './marketplace-copy';
 import { useFinanceCopy } from './finance-copy';
 import { useRoutingCopy } from './routing-copy';
@@ -167,8 +168,8 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
   const [driverId, setDriverId] = useState('');
   const [currency, setCurrency] = useState<'EUR' | 'TRY' | 'USD' | 'GBP'>('EUR');
   const [taxBasis, setTaxBasis] = useState<'NET' | 'GROSS'>('NET');
-  const [fuelPrice, setFuelPrice] = useState('1.45');
-  const [driverHourlyCost, setDriverHourlyCost] = useState('18.00');
+  const [fuelPrice, setFuelPrice] = useState(demo ? '1.45' : '');
+  const [driverHourlyCost, setDriverHourlyCost] = useState(demo ? '18.00' : '');
   const [driverHistoryDeclared, setDriverHistoryDeclared] = useState(false);
 
   const p0 = CORRIDOR_PRESETS.GEMLIK_GEBZE;
@@ -525,6 +526,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
           </div>
           {!isViewer && <details className="route-detail-accordion" id="pilot-cost-inputs">
             <summary>{tr('Yakıt ve sürücü maliyetleri', 'Fuel and driver costs', 'Kraftstoff- und Fahrerkosten')}</summary>
+            {!demo && <p className="finance-meta">{tr('Boş alanlarda geçerli maliyet profili kullanılır.', 'Blank fields use the applicable cost profile.', 'Leere Felder verwenden das gültige Kostenprofil.')}</p>}
             <div className="finance-fields">
               <FormField label={tr('Yakıt fiyatı (/L)', 'Fuel price (/L)', 'Kraftstoffpreis (/L)')}>
                 <input value={fuelPrice} onChange={e => { setFuelPrice(e.target.value); trackCorrection('fuelPrice'); }} />
@@ -709,6 +711,9 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
               {!evalResult.redactedByRole && <> · <a href="#pilot-cost-inputs">
                 {tr('Maliyet girdilerine dön', 'Review cost inputs', 'Kosteneingaben prüfen')}
               </a></>}
+              {!demo && ['OWNER', 'ADMIN'].includes(organization.role) && <> · <Link href="/private-workspace?view=finance&financeSection=profiles">
+                {tr('Maliyet profilleri', 'Cost profiles', 'Kostenprofile')}
+              </Link></>}
             </div>
           )}
 
@@ -718,6 +723,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                 <tr>
                   <th>{tr('Senaryo', 'Scenario', 'Szenario')}</th>
                   <th>{tr('Toplam / Boş km', 'Total / Empty km', 'Gesamt / Leer km')}</th>
+                  <th>{tr('Sürüş ve bekleme', 'Driving and waiting', 'Fahrt und Wartezeit')}</th>
                   {!evalResult.redactedByRole && (
                     <>
                       <th>{tr('Toplam maliyet', 'Total cost', 'Gesamtkosten')}</th>
@@ -739,6 +745,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                       <div className="finance-meta">{routeLabel(sc.dataSourceKind)}</div>
                     </td>
                     <td>{distance.format(Number(sc.totalDistanceKm))} ({distance.format(Number(sc.emptyDistanceKm))})</td>
+                    <td>{sc.driveAndWaitMinutes === undefined ? '—' : duration.format(sc.driveAndWaitMinutes)}</td>
                     {!evalResult.redactedByRole && (
                       <>
                         <td>{money(sc.totalCost, evalResult.currency)}</td>

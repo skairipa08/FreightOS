@@ -825,6 +825,16 @@ function MatchingCandidateCard({
 
       <div className="matching-priority-strip">
         <div>
+          <span>{tr('Kâr marjı', 'Profit margin', 'Gewinnmarge')}</span>
+          <strong>{item.economic.comparable && item.economic.margin !== null
+            ? new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(Number(item.economic.margin))
+            : '—'}</strong>
+        </div>
+        <div>
+          <span>{tr('Veri kapsamı', 'Data coverage', 'Datenabdeckung')}</span>
+          <strong>{coverageLabel}</strong>
+        </div>
+        <div>
           <span>{tr('Tahmini kâr', 'Est. profit', 'Gesch. Gewinn')}</span>
           <strong>{item.economic.comparable ? money(item.economic.profit, item.economic.currency) : tr('Kıyaslanamaz', 'N/A', 'N/V')}</strong>
         </div>
@@ -1193,6 +1203,7 @@ export function ReturnLoadsPanel({
                 item={item}
                 money={money}
                 tr={tr}
+                locale={locale}
                 onOpen={(panel, prefill) => openListing(item.listing.id, panel, prefill)}
               />
             ))}
@@ -1207,11 +1218,13 @@ function ReturnLoadCard({
   item,
   money,
   tr,
+  locale,
   onOpen,
 }: {
   item: ReturnLoadCandidate;
   money: (amount: string | null, currency: string) => string;
   tr: Translator;
+  locale: string;
   onOpen: (panel: 'terms' | 'quote' | 'bids', prefill?: QuotePrefill) => void;
 }) {
   const econ = item.returnEconomics;
@@ -1265,6 +1278,14 @@ function ReturnLoadCard({
           <h3>{tr('Dönüş yükü olmadan vs ile', 'Without vs With return load', 'Ohne vs. Mit Rückladung')}</h3>
           <dl className="finance-compact">
             <div>
+              <dt>{tr('Boş dönüş maliyeti', 'Empty return cost', 'Kosten der Leerrückfahrt')}</dt>
+              <dd>{money(econ.emptyReturnLegCost, econ.currency)}</dd>
+            </div>
+            <div>
+              <dt>{tr('Yüklü dönüş maliyeti', 'Loaded return cost', 'Kosten der Rückladung')}</dt>
+              <dd>{money(econ.returnLoadedLegCost, econ.currency)}</dd>
+            </div>
+            <div>
               <dt>{tr('Dönüşsüz gelir / maliyet', 'Without return rev / cost', 'Ohne Rückladung Erlös / Kosten')}</dt>
               <dd>{money(econ.revenueWithoutReturn, econ.currency)} / {money(econ.costWithoutReturn, econ.currency)}</dd>
             </div>
@@ -1290,6 +1311,10 @@ function ReturnLoadCard({
               <dd>{econ.incrementalKm ?? '—'} km / {econ.savedEmptyKm ?? '—'} km</dd>
             </div>
             <div>
+              <dt>{tr('Ek araç-gün', 'Additional vehicle-days', 'Zusätzliche Fahrzeugtage')}</dt>
+              <dd>{econ.incrementalVehicleDays === null ? '—' : Number(econ.incrementalVehicleDays).toLocaleString(locale)}</dd>
+            </div>
+            <div>
               <dt>{tr('Ek yakıt / komisyon', 'Incremental fuel / commission', 'Zusatzkraftstoff / Provision')}</dt>
               <dd>{econ.incrementalFuelLitres ? `${Number(econ.incrementalFuelLitres).toFixed(1)} L` : '—'} / {money(econ.incrementalCommission, econ.currency)}</dd>
             </div>
@@ -1297,6 +1322,11 @@ function ReturnLoadCard({
         </div>
       </div>
 
+      {!econ.comparable && <p className="finance-meta">
+        {tr('Kâr farkı için senaryoların hedefi ve maliyet kapsamı eşleşmelidir.',
+          'Profit differences require a common destination and comparable cost coverage.',
+          'Gewinnunterschiede erfordern dasselbe Ziel und einen vergleichbaren Kostenumfang.')}
+      </p>}
       {econ.missingReasons.length > 0 && (
         <p className="finance-meta">
           {tr('Eksik maliyet kalemi nedeniyle kesin katkı kârı üretilmedi', 'Exact contribution profit withheld due to missing inputs', 'Genauer Zusatzgewinn wegen fehlender Angaben nicht berechnet')}:{' '}

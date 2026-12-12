@@ -33,7 +33,6 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
   await expect(page.locator('.overview-action-grid')).toContainText(/Upcoming pickups/i);
   await expect(page.locator('.overview-action-grid')).toContainText(/Financial reconciliations/i);
   await expect(page.locator('.overview-action-panel')).toContainText('Demo records');
-  await capture(page, '01-dashboard-action-summary', false);
 
   // 2. Pilot Decision Flow: Gemlik-Orhangazi <-> Gebze-Dilovası, 4 scenarios, incremental vs total profit
   await page.goto('/app/pilot');
@@ -47,7 +46,6 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
   await expect(pilotWs).toContainText(/Total Trip Profit/i);
   await expect(pilotWs).toContainText(/Incremental Contribution/i);
   await expect(pilotWs).toContainText(/Next Confirmed Job/i);
-  await capture(page, '02-pilot-decision-flow', true);
 
   const pilotAxe = await new AxeBuilder({ page })
     .include('.pilot-workspace')
@@ -59,21 +57,57 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
   await page.goto('/app/routes');
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  await expect(page.locator('.route-map-svg')).toBeVisible();
+  const routeMap = page.locator('.route-map-svg');
+  await expect(routeMap).toBeVisible();
+  const fitted = await routeMap.getAttribute('viewBox');
+  expect(fitted).not.toBe('0 0 840 440');
+  await page.getByRole('button', { name: 'Zoom in map' }).click();
+  await expect(routeMap).not.toHaveAttribute('viewBox', fitted ?? '');
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
+  await expect(routeMap).toHaveAttribute('viewBox', fitted ?? '');
+  await page.locator('.route-map-panel').scrollIntoViewIfNeeded();
+  await capture(page, '06-routing-fitted-map');
   await expect(page.locator('.route-synthetic-banner')).toContainText(/synthetic route geometry/i);
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await expect(page.locator('.route-compare-table')).toBeVisible();
   await expect(page.locator('.route-detail-accordion').first()).toBeVisible();
-  await capture(page, '03-routing-desktop-primary-map', false);
 
   // 3b. Marketplace & Matching density + clearance badges
   await page.goto('/app/marketplace');
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
+  const preview = page.getByRole('complementary', { name: 'Selected load' });
+  for (const width of [1440, 1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width >= 1180) await expect(preview).toBeVisible();
+    else await expect(preview).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const secondRoute = page.locator('.market-preview-trigger:visible').nth(1);
+  await secondRoute.click();
+  await expect(secondRoute).toHaveAttribute('aria-pressed', 'true');
+  await capture(page, '07-marketplace-split-view');
   await page.getByRole('button', { name: 'Smart matching', exact: true }).click();
   await expect(page.locator('.matching-priority-strip').first()).toBeVisible();
   await expect(page.locator('.matching-priority-strip').first()).toContainText('Delivery feasibility unverified');
   await expect(page.getByText('Operationally & Economically Verified')).toHaveCount(0);
-  await capture(page, '05-matching-density', false);
+
+  await page.getByRole('button', { name: 'Return loads', exact: true }).click();
+  await expect(page.getByText('Empty return cost', { exact: true }).first()).toBeVisible();
+  await capture(page, '08-return-cost-comparison', true);
+
+  await page.goto('/app/cpie');
+  const bridge = page.locator('.finance-value-bridge');
+  await expect(bridge).toContainText('€247.80');
+  await bridge.scrollIntoViewIfNeeded();
+  await capture(page, '09-cpie-financial-comparison');
+  await page.getByRole('button', { name: 'Missing toll cost' }).click();
+  await expect(bridge).toHaveCount(0);
+  await page.getByRole('button', { name: 'Loss scenario' }).click();
+  await expect(bridge.locator('[data-kind=loss]')).toBeVisible();
+  await page.getByRole('button', { name: 'Light theme', exact: true }).click();
+  await capture(page, '10-cpie-light-theme');
+  await page.getByRole('button', { name: 'Dark theme', exact: true }).click();
 
   // 4. Mobile 390px ePOD: Unified status group, conditional damage/missing/refusal fields, readable consent textarea
   await page.goto('/app/documents');
@@ -94,7 +128,6 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(1);
-  await capture(page, '04-mobile-epod-390', true);
 
   expect(pageErrors).toEqual([]);
 });

@@ -911,7 +911,8 @@ export function RoutingWorkspace({
                   </p>
                 </div>
               ) : altViewMode === 'table' ? (
-                <div className="private-panel route-table-scroll">
+                <div className="private-panel route-table-scroll" tabIndex={0} role="region"
+                  aria-label={tr('Rota karşılaştırma tablosu', 'Route comparison table', 'Routenvergleichstabelle')}>
                   <table className="route-data-table route-compare-table">
                     <thead>
                       <tr>
@@ -1080,7 +1081,7 @@ export function RoutingWorkspace({
 
                       {alt.statusMatrix && (
                         <div className="route-status-matrix" aria-label={tr('Kapsam matrisi', 'Coverage status matrix', 'Statusmatrix')}>
-                          <small className="matching-status-badge">{tr('Rota:', 'Route:', 'Route:')} {enumText(alt.statusMatrix.routeAccuracy)}</small>
+                          <small className="matching-status-badge">{tr('Rota:', 'Route:', 'Route:')} {enumText(demo || alt.dataSourceKind !== 'LIVE_PROVIDER' ? alt.dataSourceKind : alt.statusMatrix.routeAccuracy)}</small>
                           <small className="matching-status-badge">{tr('Toll:', 'Toll:', 'Maut:')} {enumText(alt.statusMatrix.tollCoverage)}</small>
                           <small className="matching-status-badge">{tr('Trafik:', 'Traffic:', 'Verkehr:')} {enumText(alt.statusMatrix.trafficCoverage)}</small>
                           <small className="matching-status-badge">{tr('Hava:', 'Weather:', 'Wetter:')} {enumText(alt.statusMatrix.weatherCoverage)}</small>

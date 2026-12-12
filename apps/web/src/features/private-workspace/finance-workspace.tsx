@@ -30,7 +30,7 @@ export default function FinanceWorkspace({ organization, userId, expire, demo, i
   const managing = organization.role === 'OWNER' || organization.role === 'ADMIN';
   const organizationId = organization.id;
   const key = ['private', userId, 'finance', organizationId];
-  const [section, setSection] = useState<Section>(linkedTrip || linkedFreight || initialInputs || !managing ? 'profitability' : 'summary');
+  const [section, setSection] = useState<Section>(linkedTrip || linkedFreight || initialInputs || !managing ? 'profitability' : params.get('financeSection') === 'profiles' ? 'profiles' : 'summary');
   const [chosen, setChosen] = useState(linkedTrip ? 'trip/' + linkedTrip : linkedFreight ? 'freight/' + linkedFreight : '');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');

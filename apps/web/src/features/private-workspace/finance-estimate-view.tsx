@@ -44,6 +44,20 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
       <div><span>{label('profitPerDay')}</span><strong>{value(result.profitPerDay)}</strong></div>
       <div><span>{label('targetRevenue')}</span><strong>{value(result.targetRevenue)}</strong></div>
     </div>
+    {detail && result.totalCost !== null && result.profit !== null && <dl className="finance-value-bridge">
+      {([
+        ['price', result.revenue, 'revenue'],
+        ['totalCost', result.totalCost, 'cost'],
+        ['profit', result.profit, profitSign],
+      ] as const).map(([key, amount, kind]) => {
+        if (amount === null) return null;
+        const scale = Math.max(Math.abs(Number(result.revenue)), Math.abs(Number(result.totalCost)), Math.abs(Number(result.profit)), 1);
+        return <div key={key} data-kind={kind}>
+          <dt>{label(key)}</dt>
+          <dd><meter aria-hidden="true" min={0} max={scale} value={Math.abs(Number(amount))} /><strong>{value(amount)}</strong></dd>
+        </div>;
+      })}
+    </dl>}
     <p className="finance-meta">{label('knownCosts')} <b>{value(result.knownCost)}</b>
       {result.fuelLitres !== null && <> · {label('FUEL')} <b>{Number(result.fuelLitres).toLocaleString(locale, { maximumFractionDigits: 2 })} L</b></>}
       {' · CPIE '}{result.engineVersion}{' · '}{label('evidence')} {result.evidence}</p>

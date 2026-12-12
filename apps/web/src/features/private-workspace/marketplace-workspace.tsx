@@ -85,6 +85,7 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [invalid, setInvalid] = useState(false);
   const [detail, setDetail] = useState(reference);
+  const [previewId, setPreviewId] = useState<string>();
   const [detailPanel, setDetailPanel] = useState<'terms' | 'quote' | 'bids'>('terms');
   const [detailPrefill, setDetailPrefill] = useState<QuotePrefill | undefined>(undefined);
   const [detailOpener, setDetailOpener] = useState<HTMLButtonElement | null>(null);
@@ -94,6 +95,7 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
   const listViewMode = view === 'mine' || view === 'open' || view === 'saved' || view === 'requests';
   const list = useMarketQuery(context, queryPath('/listings', { ...filters, view: listViewMode ? view : 'open', page, limit: 20 }), marketPage, listViewMode);
   const queryTitle = mine ? tr('İlanlarım', 'My listings', 'Meine Inserate') : tr('Yükler', 'Loads', 'Frachten');
+  const preview = list.data?.items.find(row => row.id === previewId) ?? list.data?.items[0];
   const switches = [
     ['open', tr('Açık yükler', 'Open loads', 'Offene Frachten')],
     ['matching', tr('Bana uygun yükler', 'Smart matching', 'Passende Frachten')],
@@ -186,14 +188,17 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
     {list.data && <p className="finance-meta" role="status">
       {tr('Sonuçlar', 'Results', 'Ergebnisse')} · {list.data.total.toLocaleString(locale)}
     </p>}
-    {list.data && list.data.items.length > 0 && <div className="private-panel market-results">
+    {list.data && list.data.items.length > 0 && <div className="market-split"><div className="private-panel market-results">
       <OperationTable title={queryTitle} items={list.data.items} fields={[
         { id: 'load', label: tr('Yük', 'Load', 'Fracht'), render: row => <Button className="secondary market-row-button" onClick={event => {
           setDetailOpener(event.currentTarget);
           setDetailPanel('terms');
           setDetail(row.id);
         }}>{row.terms.title}</Button> },
-        { id: 'lane', label: tr('Güzergâh', 'Route', 'Strecke'), render: row => <span>{row.terms.originCity}, {countryName(row.terms.originCountry)} → {row.terms.destinationCity}, {countryName(row.terms.destinationCountry)}</span> },
+        { id: 'lane', label: tr('Güzergâh', 'Route', 'Strecke'), render: row => <><Button className="secondary market-preview-trigger"
+          aria-pressed={preview?.id === row.id} onClick={() => setPreviewId(row.id)}>
+          {row.terms.originCity}, {countryName(row.terms.originCountry)} → {row.terms.destinationCity}, {countryName(row.terms.destinationCountry)}
+        </Button><span className="market-preview-route-text">{row.terms.originCity} → {row.terms.destinationCity}</span></> },
         { id: 'pickup', label: tr('Yükleme aralığı', 'Pickup window', 'Abholfenster'), render: row => <span>
           <time dateTime={row.terms.pickup.start}>{formatOperationTime(row.terms.pickup.start, locale, timeZone)}</time>{' – '}
           <time dateTime={row.terms.pickup.end}>{formatOperationTime(row.terms.pickup.end, locale, timeZone)}</time></span> },
@@ -209,6 +214,25 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
           {row.myBidStatus && <small>{tr('Teklifim', 'My bid', 'Mein Angebot')} · {status(row.myBidStatus)}</small>}</span> },
       ]} />
       <OperationPager page={page} limit={20} total={list.data.total} change={setPage} />
+    </div>
+      {preview && <aside className="private-panel market-preview" aria-label={tr('Seçili yük', 'Selected load', 'Ausgewählte Fracht')}>
+        <div aria-live="polite">
+          <h2>{preview.terms.title}</h2>
+          <p className="market-title-lane">{preview.terms.originCity} → {preview.terms.destinationCity}</p>
+          <p>{preview.owner.name} · {status(preview.status)}</p>
+          <dl className="finance-compact">
+            <div><dt>{tr('Navlun', 'Freight rate', 'Frachtrate')}</dt><dd>{money(preview.terms.price, preview.terms.currency)}</dd></div>
+            <div><dt>{tr('Yükleme', 'Pickup', 'Abholung')}</dt><dd>{formatOperationTime(preview.terms.pickup.start, locale, timeZone)}</dd></div>
+            <div><dt>{tr('Teslimat', 'Delivery', 'Zustellung')}</dt><dd>{formatOperationTime(preview.terms.delivery.end, locale, timeZone)}</dd></div>
+            <div><dt>{tr('Yük', 'Cargo', 'Fracht')}</dt><dd>{preview.terms.weightKg.toLocaleString(locale)} kg</dd></div>
+          </dl>
+        </div>
+        <Button className="secondary" onClick={event => {
+          setDetailOpener(event.currentTarget);
+          setDetailPanel('terms');
+          setDetail(preview.id);
+        }}>{tr('Yük ayrıntıları', 'Load details', 'Frachtdetails')}</Button>
+      </aside>}
     </div>}
     </>}
     {detail && <ListingDetail key={`${detail}-${detailPanel}`} context={context} id={detail} initialPanel={detailPanel} initialPrefill={detailPrefill} canQuote={canQuote} timeZone={timeZone} returnFocus={detailOpener} close={() => {

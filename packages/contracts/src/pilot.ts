@@ -97,6 +97,7 @@ export const pilotScenarioResultSchema = z.object({
   economicScope: z.enum(['FULL', 'VARIABLE', 'UNAVAILABLE']),
   dataSourceKind: dataSourceKindSchema,
   totalDistanceKm: z.string(),
+  driveAndWaitMinutes: z.number().int().nonnegative().optional(),
   emptyDistanceKm: z.string(),
   loadedDistanceKm: z.string(),
   totalCost: z.string().nullable(),

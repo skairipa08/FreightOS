@@ -102,7 +102,8 @@ export class PilotService {
         throw new NotFoundException();
       }
 
-      const companyCfg = companyProfile?.data.kind === 'COMPANY' ? companyProfile.data.configuration : undefined;
+      const profile = companyProfile?.data.kind === 'COMPANY' ? companyProfile.data.configuration : undefined;
+      const companyCfg = profile?.currency === input.currency && profile.taxBasis === input.taxBasis ? profile : undefined;
       const estHorizonKm = decimal(input.outboundTrip.loadedRoadKm).add(input.outboundTrip.approachRoadKm).add(input.emptyReturnRoadKm);
       const estHorizonDays = decimal('1.00');
       const companyFixedLines: CostInput[] = [];

@@ -432,6 +432,8 @@ export function evaluatePilotDecision(
         economicScope,
         dataSourceKind: 'USER_PROVIDED',
         totalDistanceKm: totalDist.toFixed(1),
+        driveAndWaitMinutes: Math.round(decimal(input.outboundTrip.driveHours).add(input.outboundTrip.waitHours)
+          .add(legDriveHours).add(legWaitHours).mul(60).toNumber()),
         emptyDistanceKm: totalEmpty.toFixed(1),
         loadedDistanceKm: totalLoaded.toFixed(1),
         totalCost: isViewer ? null : (combinedTotalCost ? money(combinedTotalCost) : null),
