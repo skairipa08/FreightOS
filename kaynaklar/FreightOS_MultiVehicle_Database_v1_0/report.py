@@ -1,0 +1,44 @@
+import json
+from pathlib import Path
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.lib.utils import simpleSplit
+
+root = Path(__file__).parent
+for name, font in [('R','arial'),('B','arialbd')]:
+    pdfmetrics.registerFont(TTFont(name,'C:/Windows/Fonts/'+font+'.ttf'))
+c = Canvas(str(root/'FreightOS_MultiVehicle_Veritabani_ve_Algoritma_Raporu_v1_0.pdf'), pagesize=(595,842), invariant=True)
+c.setTitle('FreightOS | Ticari araç veritabanı ve algoritma raporu')
+def label(x,y,t,size=11,color='#183452',face='R'):
+    c.setFillColor(color)
+    c.setFont(face,size)
+    c.drawString(x,y,t)
+def page(i,title):
+    label(44,790,'FREIGHTOS     /     TEKNİK REFERANS                                    12.12.2026     •     v1.0',11,'#1754bf','B')
+    label(44,725,title,25,'#13263d','B')
+    label(44,35,'ARAÇ VE ENERJİ VERİSİ     /     '+str(i)+'     •     Kaynak dizini ve tam kayıtlar aynı klasördedir.',9)
+def section(y,name,t):
+    label(44,y,name,14,'#1754bf','B')
+    for i,line in enumerate(simpleSplit(t,'R',11,495)):
+        label(44,y-24-i*16,line)
+def table(y,rows,pos):
+    for i,row in enumerate(rows):
+        c.setFillColor(['#f1f5fc','#e6eef9'][i%2] if i else '#17365b')
+        c.rect(44,y-9-i*32,507,32,fill=1,stroke=0)
+        for x,t in zip(pos,row):
+            label(x,y+2-i*32,t,10,'#183452' if i else '#ffffff','R' if i else 'B')
+page(1,'Ticari araç veritabanı')
+section(675,'Hangi araca ne yüklenebilir?', '129 aday aile kaydı araştırma kapsamını gösterir. 19 teknik varyantta yalnız kaynağın bildirdiği alanlar kullanılır. Bir filonun kullanılabilir yükünü ruhsat, takılı ekipman, sürücü ve gerçek boş kütle belirler. Ad benzerliği teknik eşdeğerlik sağlamaz.')
+table(555,[['Varyant','Boş kg','Azami kg','İstiap kg','Kaynak'],['Courier 100 PS benzin','1259','1930','671','Ford 01/2024 s.2'],['Courier 100 PS dizel','1317','1985','669','Ford 01/2024 s.2'],['350L Frigo Trend OT','2542','3500','958','Ford 08/2023 s.9'],['NPR 10','—','9800','—','Anadolu Isuzu']],[53,215,285,364,435])
+section(365,'Ölçü tanımı', 'Ford satırlarında sürücü hariç, yakıt %90, en hafif donanım esas alınır. Courier için zeminde 1802 mm uzunluk, kemerler arasında 1220 mm genişlik ve arka kapıda 1120 mm yükseklik ayrı kısıtlardır. 2,9 m³ beyanı tek başına sığma garantisi vermez.')
+section(242,'Enerji ve üstyapı', 'E-Transit Van için 68 kWh (Ford 03/2023 s.2), Kangoo Van E-Tech için 45 kWh (Renault Fransa) batarya bildirimi vardır. Kullanılabilir kapasite ve şarj kaybı ayrıca gerekir. Frigorifik kasa yardımcı enerjisi bilinmiyorsa maliyet eksiktir.')
+section(125,'Veri izi', 'database.json içindeki source alanı sources.json anahtarına bağlanır. Teknik ayrıntılar vehicle_variants.json ve body_configurations.json içindedir.')
+c.showPage()
+page(2,'Tüketim ve sefer hesabı')
+section(672,'Kanıt düzeyleri', 'A resmi kapsamı, B yayımlanmış test veya çalışmayı, C mühendislik senaryosunu, U doğrulanmamış kaydı belirtir. 24 gözlemin 16 tanesi karantinadadır. Courier EcoBlue için 5,4–5,5 L/100 km WLTP birleşik aralığı yüklü karayolu eğrisine çevrilemez.')
+table(555,[['Kayıt','Koşul','L/100 km','Kanıt'],['ICCT 2017','19.300 kg yük, simülasyon','33,1','B'],['ICCT 2018','Kontrollü test','29,9','B'],['P02','0 / 10 / 25 ton yük','21 / 25,8 / 33','C']],[55,190,382,491])
+section(395,'Ara değer ve maliyet', 'İki komşu yük noktası arasında oran (yük − alt yük) / (üst yük − alt yük) ile tüketim farkı çarpılıp alt değere eklenir. Alan dışında sonuç bilinmez. Enerji miktarı = karayolu km × tüketim / 100. Fiyat birimi enerji ile eşleşir. Eksik yol veya tarife kesin kâr üretmez.')
+section(267,'Birden çok gönderi', 'Durakta teslim edilen yük çıkarılır, alınan yük eklenir. Sonraki kesimde kalan kütle ve hacim yeniden hesaplanır. Toplam kütle dingil dağılımını doğrulamaz. Her siparişin teslimi kendi alımından sonra gelir. Sınırlı arama tüm ağ için en iyi sonucu garanti etmez.')
+section(145,'Doğrulama ve sınırlar', 'Beş C profili ve otuz nokta CPIE v0.2 s.5 ve 17 kaynaklıdır. 7,5–26 ton rijit sınıf aralıkları s.6 kaynaklıdır. Hafif ticari yük eğrileri, güncel geçiş ücretleri ve yasal uygunluk saha doğrulaması bekler. README.md içe aktarma ve kapsam sözlüğünü içerir.')
+c.save()

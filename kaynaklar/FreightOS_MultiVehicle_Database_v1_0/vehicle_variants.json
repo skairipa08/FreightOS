@@ -1,0 +1,430 @@
+[
+  {
+    "source": "ford-trucks-gen2",
+    "kind": "VARIANT",
+    "key": "ford-f-max-gen2-510",
+    "name": "F-MAX 510",
+    "manufacturer": "Ford Trucks",
+    "family": "F-MAX",
+    "evidence": "A",
+    "sourceRef": "Teknik föy · s. 2",
+    "category": "TRACTOR",
+    "market": "TR",
+    "engine": {
+      "family": "Ecotorq GEN2",
+      "energy": "DIESEL",
+      "displacementL": 12.74,
+      "powerKw": 375,
+      "powerPs": 510
+    },
+    "technical": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "dieselTankL": 600,
+      "adBlueTankL": 78
+    }
+  },
+  {
+    "source": "ford-trucks-gen2",
+    "kind": "VARIANT",
+    "key": "ford-f-max-gen2-max-range",
+    "name": "F-MAX Max Range 510",
+    "manufacturer": "Ford Trucks",
+    "family": "F-MAX",
+    "evidence": "A",
+    "sourceRef": "Teknik föy · s. 2",
+    "category": "TRACTOR",
+    "market": "TR",
+    "engine": {
+      "family": "Ecotorq GEN2",
+      "energy": "DIESEL",
+      "displacementL": 12.74,
+      "powerKw": 375,
+      "powerPs": 510
+    },
+    "technical": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "dieselTankL": 1350,
+      "adBlueTankL": 78
+    }
+  },
+  {
+    "source": "ford-trucks-gen2",
+    "kind": "VARIANT",
+    "key": "ford-f-max-gen2-midilli",
+    "name": "F-MAX Midilli 510",
+    "manufacturer": "Ford Trucks",
+    "family": "F-MAX",
+    "evidence": "A",
+    "sourceRef": "Teknik föy · s. 2",
+    "category": "TRACTOR",
+    "market": "TR",
+    "engine": {
+      "family": "Ecotorq GEN2",
+      "energy": "DIESEL",
+      "displacementL": 12.74,
+      "powerKw": 375,
+      "powerPs": 510
+    },
+    "technical": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "dieselTankL": 920,
+      "adBlueTankL": 55
+    }
+  },
+  {
+    "source": "ford-trucks-gen15",
+    "kind": "VARIANT",
+    "key": "ford-f-max-gen15-500",
+    "name": "F-MAX 500",
+    "manufacturer": "Ford Trucks",
+    "family": "F-MAX",
+    "evidence": "A",
+    "sourceRef": "Teknik föy · s. 2",
+    "category": "TRACTOR",
+    "market": null,
+    "engine": {
+      "family": "Ecotorq GEN1.5",
+      "energy": "DIESEL",
+      "displacementL": 12.74,
+      "powerKw": 368,
+      "powerPs": 500
+    },
+    "technical": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "transmission": "Ecotorq 16S 2600 DD AMT"
+    }
+  },
+  {
+    "source": "schmitz-s-cs-paper",
+    "kind": "VARIANT",
+    "key": "schmitz-s-cs-paper",
+    "name": "S.CS PAPER",
+    "manufacturer": "Schmitz Cargobull",
+    "family": "S.CS",
+    "evidence": "A",
+    "sourceRef": "Üretici · Technical data",
+    "category": "TRAILER",
+    "trailerKind": "CURTAINSIDER",
+    "technical": {
+      "pallets": 34
+    }
+  },
+  {
+    "source": "courier-tr",
+    "kind": "VARIANT",
+    "key": "courier-0",
+    "manufacturer": "Ford",
+    "family": "Transit Courier",
+    "name": "Courier EcoBoost 100 PS MT",
+    "technical": {
+      "curbKg": 1259,
+      "maxGrossKg": 1930,
+      "payloadKg": 671,
+      "massBasis": "Min. sürücüsüz, %90 yakıt",
+      "volumeM3": 2.9,
+      "wheelbaseMm": 2692,
+      "lengthMm": 4337,
+      "heightMm": 1827,
+      "bayLengthMm": 1802,
+      "betweenArchesMm": 1220,
+      "bayHeightMm": 1262,
+      "rearDoorHeightMm": 1120,
+      "euroClass": "Euro 6.2"
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "Transit Courier Van · s.2 ağırlık, ölçüler ve WLTP",
+    "powertrainLabel": "Petrol"
+  },
+  {
+    "source": "courier-tr",
+    "kind": "VARIANT",
+    "key": "courier-1",
+    "manufacturer": "Ford",
+    "family": "Transit Courier",
+    "name": "Courier EcoBoost 125 PS AT",
+    "technical": {
+      "curbKg": 1286,
+      "maxGrossKg": 1960,
+      "payloadKg": 674,
+      "massBasis": "Min. sürücüsüz, %90 yakıt",
+      "volumeM3": 2.9,
+      "wheelbaseMm": 2692,
+      "lengthMm": 4337,
+      "heightMm": 1827,
+      "bayLengthMm": 1802,
+      "betweenArchesMm": 1220,
+      "bayHeightMm": 1262,
+      "rearDoorHeightMm": 1120,
+      "euroClass": "Euro 6.2"
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "Transit Courier Van · s.2 ağırlık, ölçüler ve WLTP",
+    "powertrainLabel": "Petrol"
+  },
+  {
+    "source": "courier-tr",
+    "kind": "VARIANT",
+    "key": "courier-2",
+    "manufacturer": "Ford",
+    "family": "Transit Courier",
+    "name": "Courier EcoBlue 100 PS MT",
+    "technical": {
+      "curbKg": 1317,
+      "maxGrossKg": 1985,
+      "payloadKg": 669,
+      "massBasis": "Min. sürücüsüz, %90 yakıt",
+      "volumeM3": 2.9,
+      "wheelbaseMm": 2692,
+      "lengthMm": 4337,
+      "heightMm": 1827,
+      "bayLengthMm": 1802,
+      "betweenArchesMm": 1220,
+      "bayHeightMm": 1262,
+      "rearDoorHeightMm": 1120,
+      "euroClass": "Euro 6.2"
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "Transit Courier Van · s.2 ağırlık, ölçüler ve WLTP",
+    "engine": {
+      "family": "Courier EcoBlue 100 PS MT",
+      "energy": "DIESEL"
+    },
+    "powertrainLabel": "Diesel"
+  },
+  {
+    "source": "etransit-tr",
+    "kind": "VARIANT",
+    "key": "ev-350m-trend",
+    "manufacturer": "Ford",
+    "family": "E-Transit",
+    "name": "E-Transit 350M Trend",
+    "technical": {
+      "batteryNominalKwh": 68
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+    "engine": {
+      "family": "E-Transit 350M Trend",
+      "energy": "ELECTRIC",
+      "powerKw": 135
+    }
+  },
+  {
+    "source": "etransit-tr",
+    "kind": "VARIANT",
+    "key": "ev-350l-trend",
+    "manufacturer": "Ford",
+    "family": "E-Transit",
+    "name": "E-Transit 350L Trend",
+    "technical": {
+      "batteryNominalKwh": 68
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+    "engine": {
+      "family": "E-Transit 350L Trend",
+      "energy": "ELECTRIC",
+      "powerKw": 135
+    }
+  },
+  {
+    "source": "etransit-tr",
+    "kind": "VARIANT",
+    "key": "ev-350l-deluxe",
+    "manufacturer": "Ford",
+    "family": "E-Transit",
+    "name": "E-Transit 350L Deluxe",
+    "technical": {
+      "batteryNominalKwh": 68
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+    "engine": {
+      "family": "E-Transit 350L Deluxe",
+      "energy": "ELECTRIC",
+      "powerKw": 198
+    }
+  },
+  {
+    "source": "etransit-tr",
+    "kind": "VARIANT",
+    "key": "ev-350e-trend",
+    "manufacturer": "Ford",
+    "family": "E-Transit",
+    "name": "E-Transit 350E Trend",
+    "technical": {
+      "batteryNominalKwh": 68
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+    "engine": {
+      "family": "E-Transit 350E Trend",
+      "energy": "ELECTRIC",
+      "powerKw": 135
+    }
+  },
+  {
+    "source": "etransit-tr",
+    "kind": "VARIANT",
+    "key": "ev-350e-deluxe",
+    "manufacturer": "Ford",
+    "family": "E-Transit",
+    "name": "E-Transit 350E Deluxe",
+    "technical": {
+      "batteryNominalKwh": 68
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+    "engine": {
+      "family": "E-Transit 350E Deluxe",
+      "energy": "ELECTRIC",
+      "powerKw": 198
+    }
+  },
+  {
+    "source": "etransit-tr",
+    "kind": "VARIANT",
+    "key": "ev-390m-deluxe",
+    "manufacturer": "Ford",
+    "family": "E-Transit",
+    "name": "E-Transit 390M Deluxe",
+    "technical": {
+      "batteryNominalKwh": 68
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+    "engine": {
+      "family": "E-Transit 390M Deluxe",
+      "energy": "ELECTRIC",
+      "powerKw": 198
+    }
+  },
+  {
+    "source": "etransit-tr",
+    "kind": "VARIANT",
+    "key": "ev-420e-deluxe",
+    "manufacturer": "Ford",
+    "family": "E-Transit",
+    "name": "E-Transit 420E Deluxe",
+    "technical": {
+      "batteryNominalKwh": 68
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+    "engine": {
+      "family": "E-Transit 420E Deluxe",
+      "energy": "ELECTRIC",
+      "powerKw": 198
+    }
+  },
+  {
+    "source": "frigo-tr",
+    "kind": "VARIANT",
+    "key": "frigo-ot",
+    "manufacturer": "Ford",
+    "family": "Transit",
+    "name": "350L Frigo Trend OT",
+    "technical": {
+      "curbKg": 2542,
+      "maxGrossKg": 3500,
+      "payloadKg": 958,
+      "dieselTankL": 70,
+      "adBlueTankL": 24,
+      "massBasis": "Min. sürücüsüz, %90 yakıt"
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "Transit Van · s.9 350L Frigo, sürücü hariç %90 yakıt",
+    "engine": {
+      "family": "350L Frigo Trend OT",
+      "energy": "DIESEL"
+    }
+  },
+  {
+    "source": "frigo-tr",
+    "kind": "VARIANT",
+    "key": "frigo-yt",
+    "manufacturer": "Ford",
+    "family": "Transit",
+    "name": "350L Frigo Trend YT",
+    "technical": {
+      "curbKg": 2598,
+      "maxGrossKg": 3500,
+      "payloadKg": 902,
+      "dieselTankL": 70,
+      "adBlueTankL": 24,
+      "massBasis": "Min. sürücüsüz, %90 yakıt"
+    },
+    "category": "VAN",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "Transit Van · s.9 350L Frigo, sürücü hariç %90 yakıt",
+    "engine": {
+      "family": "350L Frigo Trend YT",
+      "energy": "DIESEL"
+    }
+  },
+  {
+    "source": "npr-tr",
+    "kind": "VARIANT",
+    "key": "npr10-tr",
+    "manufacturer": "Isuzu",
+    "family": "NPR 10",
+    "name": "NPR 10",
+    "technical": {
+      "maxGrossKg": 9800
+    },
+    "category": "RIGID",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "NPR 10 · Azami Yüklü Ağırlık"
+  },
+  {
+    "source": "kangoo-fr",
+    "kind": "VARIANT",
+    "key": "kangoo-l1",
+    "manufacturer": "Renault",
+    "family": "Kangoo Van",
+    "name": "E-Tech FG L1 advance AC11",
+    "technical": {
+      "batteryNominalKwh": 45
+    },
+    "category": "VAN",
+    "market": "FR",
+    "evidence": "A",
+    "sourceRef": "Kangoo Van E-Tech electric · batterie",
+    "engine": {
+      "family": "E-Tech FG L1 advance AC11",
+      "energy": "ELECTRIC"
+    }
+  }
+]

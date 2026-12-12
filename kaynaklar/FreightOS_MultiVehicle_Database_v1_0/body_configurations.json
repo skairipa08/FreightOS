@@ -1,0 +1,196 @@
+[
+  {
+    "variantKey": "ford-f-max-gen2-510",
+    "category": "TRACTOR",
+    "spec": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "dieselTankL": 600,
+      "adBlueTankL": 78
+    }
+  },
+  {
+    "variantKey": "ford-f-max-gen2-max-range",
+    "category": "TRACTOR",
+    "spec": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "dieselTankL": 1350,
+      "adBlueTankL": 78
+    }
+  },
+  {
+    "variantKey": "ford-f-max-gen2-midilli",
+    "category": "TRACTOR",
+    "spec": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "dieselTankL": 920,
+      "adBlueTankL": 55
+    }
+  },
+  {
+    "variantKey": "ford-f-max-gen15-500",
+    "category": "TRACTOR",
+    "spec": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "transmission": "Ecotorq 16S 2600 DD AMT"
+    }
+  },
+  {
+    "variantKey": "schmitz-s-cs-paper",
+    "category": "TRAILER",
+    "spec": {
+      "pallets": 34
+    }
+  },
+  {
+    "variantKey": "courier-0",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 1259,
+      "maxGrossKg": 1930,
+      "payloadKg": 671,
+      "massBasis": "Min. sürücüsüz, %90 yakıt",
+      "volumeM3": 2.9,
+      "wheelbaseMm": 2692,
+      "lengthMm": 4337,
+      "heightMm": 1827,
+      "bayLengthMm": 1802,
+      "betweenArchesMm": 1220,
+      "bayHeightMm": 1262,
+      "rearDoorHeightMm": 1120,
+      "euroClass": "Euro 6.2"
+    }
+  },
+  {
+    "variantKey": "courier-1",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 1286,
+      "maxGrossKg": 1960,
+      "payloadKg": 674,
+      "massBasis": "Min. sürücüsüz, %90 yakıt",
+      "volumeM3": 2.9,
+      "wheelbaseMm": 2692,
+      "lengthMm": 4337,
+      "heightMm": 1827,
+      "bayLengthMm": 1802,
+      "betweenArchesMm": 1220,
+      "bayHeightMm": 1262,
+      "rearDoorHeightMm": 1120,
+      "euroClass": "Euro 6.2"
+    }
+  },
+  {
+    "variantKey": "courier-2",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 1317,
+      "maxGrossKg": 1985,
+      "payloadKg": 669,
+      "massBasis": "Min. sürücüsüz, %90 yakıt",
+      "volumeM3": 2.9,
+      "wheelbaseMm": 2692,
+      "lengthMm": 4337,
+      "heightMm": 1827,
+      "bayLengthMm": 1802,
+      "betweenArchesMm": 1220,
+      "bayHeightMm": 1262,
+      "rearDoorHeightMm": 1120,
+      "euroClass": "Euro 6.2"
+    }
+  },
+  {
+    "variantKey": "ev-350m-trend",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-350l-trend",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-350l-deluxe",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-350e-trend",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-350e-deluxe",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-390m-deluxe",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-420e-deluxe",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "frigo-ot",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 2542,
+      "maxGrossKg": 3500,
+      "payloadKg": 958,
+      "dieselTankL": 70,
+      "adBlueTankL": 24,
+      "massBasis": "Min. sürücüsüz, %90 yakıt"
+    }
+  },
+  {
+    "variantKey": "frigo-yt",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 2598,
+      "maxGrossKg": 3500,
+      "payloadKg": 902,
+      "dieselTankL": 70,
+      "adBlueTankL": 24,
+      "massBasis": "Min. sürücüsüz, %90 yakıt"
+    }
+  },
+  {
+    "variantKey": "npr10-tr",
+    "category": "RIGID",
+    "spec": {
+      "maxGrossKg": 9800
+    }
+  },
+  {
+    "variantKey": "kangoo-l1",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 45
+    }
+  }
+]

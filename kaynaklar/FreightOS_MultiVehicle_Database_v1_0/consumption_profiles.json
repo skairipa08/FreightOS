@@ -1,0 +1,247 @@
+[
+  {
+    "source": "freightos-cpie",
+    "kind": "CURVE",
+    "key": "p01",
+    "name": "P01",
+    "evidence": "C",
+    "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+    "mission": "LONG_HAUL",
+    "trailerKind": "CURTAINSIDER",
+    "axleConfiguration": "4x2",
+    "approximateCurbKg": 15000,
+    "maxGrossKg": 40000,
+    "review": "RESEARCH",
+    "configuration": {
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "configuration": "TRACTOR_TRAILER",
+      "basis": "PAYLOAD_KG",
+      "includesAdBlue": false,
+      "includesIdle": false,
+      "includesAuxiliary": false,
+      "points": [
+        {
+          "kg": "0",
+          "consumption": "19"
+        },
+        {
+          "kg": "5000",
+          "consumption": "21"
+        },
+        {
+          "kg": "10000",
+          "consumption": "23"
+        },
+        {
+          "kg": "15000",
+          "consumption": "25"
+        },
+        {
+          "kg": "20000",
+          "consumption": "27"
+        },
+        {
+          "kg": "25000",
+          "consumption": "29"
+        }
+      ]
+    }
+  },
+  {
+    "source": "freightos-cpie",
+    "kind": "CURVE",
+    "key": "p02",
+    "name": "P02",
+    "evidence": "C",
+    "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+    "mission": "LONG_HAUL",
+    "trailerKind": "CURTAINSIDER",
+    "axleConfiguration": "4x2",
+    "approximateCurbKg": 15000,
+    "maxGrossKg": 40000,
+    "review": "RESEARCH",
+    "configuration": {
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "configuration": "TRACTOR_TRAILER",
+      "basis": "PAYLOAD_KG",
+      "includesAdBlue": false,
+      "includesIdle": false,
+      "includesAuxiliary": false,
+      "points": [
+        {
+          "kg": "0",
+          "consumption": "21"
+        },
+        {
+          "kg": "5000",
+          "consumption": "23.4"
+        },
+        {
+          "kg": "10000",
+          "consumption": "25.8"
+        },
+        {
+          "kg": "15000",
+          "consumption": "28.2"
+        },
+        {
+          "kg": "20000",
+          "consumption": "30.6"
+        },
+        {
+          "kg": "25000",
+          "consumption": "33"
+        }
+      ]
+    }
+  },
+  {
+    "source": "freightos-cpie",
+    "kind": "CURVE",
+    "key": "p03",
+    "name": "P03",
+    "evidence": "C",
+    "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+    "mission": "LONG_HAUL",
+    "trailerKind": "CURTAINSIDER",
+    "axleConfiguration": "4x2",
+    "approximateCurbKg": 15000,
+    "maxGrossKg": 40000,
+    "review": "RESEARCH",
+    "configuration": {
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "configuration": "TRACTOR_TRAILER",
+      "basis": "PAYLOAD_KG",
+      "includesAdBlue": false,
+      "includesIdle": false,
+      "includesAuxiliary": false,
+      "points": [
+        {
+          "kg": "0",
+          "consumption": "23"
+        },
+        {
+          "kg": "5000",
+          "consumption": "25.6"
+        },
+        {
+          "kg": "10000",
+          "consumption": "28.2"
+        },
+        {
+          "kg": "15000",
+          "consumption": "30.8"
+        },
+        {
+          "kg": "20000",
+          "consumption": "33.4"
+        },
+        {
+          "kg": "25000",
+          "consumption": "36"
+        }
+      ]
+    }
+  },
+  {
+    "source": "freightos-cpie",
+    "kind": "CURVE",
+    "key": "p04",
+    "name": "P04",
+    "evidence": "C",
+    "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+    "mission": "LONG_HAUL",
+    "trailerKind": "CURTAINSIDER",
+    "axleConfiguration": "4x2",
+    "approximateCurbKg": 15000,
+    "maxGrossKg": 40000,
+    "review": "RESEARCH",
+    "configuration": {
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "configuration": "TRACTOR_TRAILER",
+      "basis": "PAYLOAD_KG",
+      "includesAdBlue": false,
+      "includesIdle": false,
+      "includesAuxiliary": false,
+      "points": [
+        {
+          "kg": "0",
+          "consumption": "25"
+        },
+        {
+          "kg": "5000",
+          "consumption": "28"
+        },
+        {
+          "kg": "10000",
+          "consumption": "31"
+        },
+        {
+          "kg": "15000",
+          "consumption": "34"
+        },
+        {
+          "kg": "20000",
+          "consumption": "37"
+        },
+        {
+          "kg": "25000",
+          "consumption": "40"
+        }
+      ]
+    }
+  },
+  {
+    "source": "freightos-cpie",
+    "kind": "CURVE",
+    "key": "p05",
+    "name": "P05",
+    "evidence": "C",
+    "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+    "mission": "LONG_HAUL",
+    "trailerKind": "CURTAINSIDER",
+    "axleConfiguration": "4x2",
+    "approximateCurbKg": 15000,
+    "maxGrossKg": 40000,
+    "review": "RESEARCH",
+    "configuration": {
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "configuration": "TRACTOR_TRAILER",
+      "basis": "PAYLOAD_KG",
+      "includesAdBlue": false,
+      "includesIdle": false,
+      "includesAuxiliary": false,
+      "points": [
+        {
+          "kg": "0",
+          "consumption": "27"
+        },
+        {
+          "kg": "5000",
+          "consumption": "30"
+        },
+        {
+          "kg": "10000",
+          "consumption": "33"
+        },
+        {
+          "kg": "15000",
+          "consumption": "36"
+        },
+        {
+          "kg": "20000",
+          "consumption": "39"
+        },
+        {
+          "kg": "25000",
+          "consumption": "42"
+        }
+      ]
+    }
+  }
+]
