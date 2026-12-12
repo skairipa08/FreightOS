@@ -76,7 +76,7 @@ export function ManifestPlanner({
     submit.mutate({
       action,
       version: plan!.version,
-      ...(action === 'CONFIRM' || action === 'RECONCILE' ? { review } : {}),
+      ...(action === 'CONFIRM' || action === 'UNASSIGN' || action === 'RECONCILE' ? { review } : {}),
     });
   const current = plan?.stops[plan.next];
   const delivery = current?.key.startsWith('D');
@@ -217,9 +217,10 @@ export function ManifestPlanner({
                 ))}
             </select>
           </FormField>
-          {motor?.type === 'TRACTOR' && (
+          {(motor?.type === 'TRACTOR' || (!context.demo && motor?.registeredTechnical?.space?.maxTowKg)) && (
             <FormField label={tr('Dorse', 'Trailer', 'Auflieger')}>
-              <select name="trailer" required>
+              <select key={vehicle} name="trailer" required={motor?.type === 'TRACTOR'}>
+                {motor?.type !== 'TRACTOR' && <option value="">—</option>}
                 {fleet.data?.items
                   .filter((v) => v.type === 'TRAILER' && v.status === 'AVAILABLE')
                   .map((v) => (
@@ -228,6 +229,15 @@ export function ManifestPlanner({
                     </option>
                   ))}
               </select>
+              {motor?.type !== 'TRACTOR' && (
+                <small>
+                  {tr(
+                    'Bağlantıda yük yalnız römorka atanır. Rota ve maliyet desteklenmez.',
+                    'If coupled, cargo uses the trailer only. Routing and costs unavailable.',
+                    'Bei Kopplung nur Anhänger beladen. Route und Kosten nicht verfügbar.',
+                  )}
+                </small>
+              )}
             </FormField>
           )}
           <FormField label={tr('Sürücü', 'Driver', 'Fahrer')}>
@@ -524,6 +534,32 @@ export function ManifestPlanner({
                     <Button disabled={busy || plan.roads?.blocked} onClick={() => act('DISPATCH')}>
                       {tr('Sefere çıkar', 'Dispatch', 'Disponieren')}
                     </Button>
+                  )}
+                  {!context.demo && plan.state === 'CONFIRMED' && (
+                    <details>
+                      <summary>{tr('Atamayı değiştir', 'Reassign trip', 'Fahrt neu zuweisen')}</summary>
+                      <p>
+                        {tr(
+                          'İşler korunur. Sefer iptal edilir, takip bağlantıları kapanır.',
+                          'Bookings stay confirmed. The trip is cancelled and links revoked.',
+                          'Buchungen bleiben bestehen. Fahrt und Links werden aufgehoben.',
+                        )}
+                      </p>
+                      <FormField label={tr('Gerekçe', 'Reason', 'Grund')}>
+                        <input value={review} maxLength={500} onChange={(e) => setReview(e.target.value)} />
+                      </FormField>
+                      <Button
+                        className="secondary"
+                        disabled={busy || review.trim().length < 8}
+                        onClick={() => act('UNASSIGN')}
+                      >
+                        {tr(
+                          'Araç ve sürücü atamasını kaldır',
+                          'Unassign vehicle and driver',
+                          'Fahrzeug und Fahrer lösen',
+                        )}
+                      </Button>
+                    </details>
                   )}
                   {plan.state === 'RUNNING' && current && (
                     <div key={plan.id + plan.version} className="ml-event">

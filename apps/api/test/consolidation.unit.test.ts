@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combinations, occupancy, optimise, type Job, type Capacity } from '@freightos/matching';
+import { drawbarPayload, combinations, occupancy, optimise, type Job, type Capacity } from '@freightos/matching';
 import { costManifest, allocateCommon, energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
 import { commercialScope } from '@freightos/routing';
 
@@ -176,4 +176,23 @@ test('light commercial applicability remains conditional at boundaries', () => {
   assert.equal(commercialScope(x).hours, 'EU_561_REVIEW');
   assert.equal(commercialScope({ ...x, day: '2026-06-30' }).hours, 'UNVERIFIED');
   assert.equal(commercialScope({ ...x, country: 'TR', axles: 2, wheelbaseMm: 3200 }).toll, 'KGM_2_REVIEW');
+});
+
+test('light trailer respects separate permitted tow mass, trailer payload and combined gross', () => {
+  const base = {
+    ...van.space!,
+    couplingRef: 'PAIR',
+    externalMm: [4000, 2000, 2000] as [number, number, number],
+    axleLimitsKg: [1500, 1500],
+  };
+  const m = {
+    maxGrossKg: 3500,
+    maxCombinationKg: 3900,
+    space: { ...base, operatingTareKg: 2300, maxTowKg: 1800 },
+  };
+  const t = { maxGrossKg: 1800, payloadKg: 1250, space: { ...base, operatingTareKg: 600 } };
+  assert.equal(drawbarPayload(m, t), 1000);
+  assert.equal(drawbarPayload(m, { ...t, maxGrossKg: 1801 }), null);
+  assert.equal(drawbarPayload(m, { ...t, space: { ...t.space, couplingRef: 'OTHER' } }), null);
+  assert.equal(drawbarPayload({ ...m, maxCombinationKg: null }, t), null);
 });

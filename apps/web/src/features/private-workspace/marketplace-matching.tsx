@@ -437,13 +437,13 @@ export function SmartMatchingPanel({
 
   const activeVehicleId = vehicleId || motorVehicles[0]?.id || '';
   const activeVehicle = motorVehicles.find(v => v.id === activeVehicleId);
-  const activeTrailerId = activeVehicle?.type === 'TRACTOR' ? (trailerId || trailers[0]?.id || '') : '';
+  const activeTrailerId = activeVehicle?.type === 'TRACTOR' ? (trailerId || trailers[0]?.id || '') : activeVehicle?.registeredTechnical?.space?.maxTowKg?trailerId:'';
   const activeDriverId = driverId || drivers.find(d => d.baseStatus === 'AVAILABLE')?.id || '';
 
   const buildPayload = (targetPage: number) =>
     matchingSearchInputSchema.parse({
       ...(activeVehicleId ? { vehicleId: activeVehicleId } : {}),
-      ...(activeVehicle?.type === 'TRACTOR' ? { trailerId: activeTrailerId || null } : { trailerId: null }),
+      trailerId:activeTrailerId||null,
       ...(activeDriverId ? { driverId: activeDriverId } : {}),
       ...(originCountry ? { originCountry } : {}),
       ...(destinationCountry ? { destinationCountry } : {}),
@@ -554,7 +554,7 @@ export function SmartMatchingPanel({
               </select>
             </FormField>
 
-            {activeVehicle?.type === 'TRACTOR' && (
+            {(activeVehicle?.type === 'TRACTOR'||activeVehicle?.registeredTechnical?.space?.maxTowKg) && (
               <FormField label={tr('Dorse seçimi', 'Trailer', 'Auflieger')}>
                 <select
                   aria-label={tr('Dorse seçimi', 'Trailer', 'Auflieger')}

@@ -63,6 +63,8 @@ export function readSpace(f: FormData, prior?: Space) {
     source: f.get('spaceSource'),
     equipment: list(f.get('tools')),
     temperature: pair(f),
+    couplingRef: f.get('couplingRef') || undefined,
+    maxTowKg: f.get('maxTowKg') ? Number(f.get('maxTowKg')) : undefined,
     powertrain: f.get('powertrain') || undefined,
     axleLimitsKg: f.get('axles') ? list(f.get('axles')).map(Number) : undefined,
     externalMm: f.get('exterior') ? list(f.get('exterior')).map(Number) : undefined,
@@ -105,6 +107,24 @@ export function SpaceFields({ value }: { value?: Space }) {
         </FormField>
         <FormField label={tr('Dingil sınırları (kg)', 'Axle limits (kg)', 'Achslasten (kg)')}>
           <input name="axles" placeholder="1700, 1900" defaultValue={value?.axleLimitsKg?.join(', ')} />
+        </FormField>
+        <FormField
+          label={tr(
+            'Hafif römork · ortak bağlantı belgesi',
+            'Light trailer · shared coupling reference',
+            'Leichtanhänger · gemeinsame Freigabe',
+          )}
+        >
+          <input name="couplingRef" minLength={3} maxLength={80} defaultValue={value?.couplingRef} />
+        </FormField>
+        <FormField
+          label={tr(
+            'Çekme sınırı (motorlu araç, kg)',
+            'Towing limit (motor vehicle, kg)',
+            'Anhängelast (Zugfahrzeug, kg)',
+          )}
+        >
+          <input name="maxTowKg" type="number" min="1" max="3500" defaultValue={value?.maxTowKg} />
         </FormField>
         <FormField label="Euro">
           <input name="euro" defaultValue={value?.euroClass} />

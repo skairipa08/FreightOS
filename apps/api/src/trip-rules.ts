@@ -1,6 +1,6 @@
 import type { DocumentCategory, DocumentEntityKind, Prisma } from '@prisma/client';
 import { marketTerms, registeredTechnical } from '@freightos/contracts';
-import { occupancy } from '@freightos/matching';
+import { drawbarPayload, occupancy } from '@freightos/matching';
 import type { TripInput, TripWarning } from '@freightos/contracts';
 import { NotFoundException } from '@nestjs/common';
 import { operationConflict } from './operations-store';
@@ -81,9 +81,15 @@ export async function verifyAssignment(
   const trailer = vehicles.find(row => row.id === trailerId);
   if (!freight || !vehicle || !driver || (trailerId && !trailer)) throw new NotFoundException();
   if (freight.status !== 'ACTIVE') operationConflict('FREIGHT_ARCHIVED', 'Arşivlenmiş yük sefere atanamaz.');
-  if (vehicle.type === 'TRAILER' || (trailer && (trailer.type !== 'TRAILER' || vehicle.type !== 'TRACTOR'))
+  const drawbar=!!trailer && vehicle.type!=='TRACTOR';
+  const attachment=trailer?registeredTechnical.parse(trailer.registeredTechnical??{}):null;
+  const towing=trailer&&drawbar?drawbarPayload(registeredTechnical.parse(vehicle.registeredTechnical??{}),{
+    ...attachment,payloadKg:trailer.payloadKg}):null;
+  if ((drawbar&&(!towing||!['BE','CE','C1E'].includes(driver.licenseClass.toUpperCase())))||
+    (trailer&&!drawbar&&attachment?.space?.couplingRef)||
+    vehicle.type === 'TRAILER' || (trailer && trailer.type !== 'TRAILER')
     || (vehicle.type === 'TRACTOR' && !trailer)) {
-    operationConflict('VEHICLE_COMBINATION', 'Çekici için treyler seçin. Rijit kamyon ve hafif ticari araç tek başına atanır.');
+    operationConflict('VEHICLE_COMBINATION', 'Çekici için treyler seçin. Hafif römork için bağlantı, ruhsat sınırları ve sürücü sınıfını kontrol edin.');
   }
   if (vehicles.some(row => row.archivedAt || row.status !== 'AVAILABLE')) {
     operationConflict('VEHICLE_UNAVAILABLE', 'Atanan araçlardan biri hizmete uygun durumda değil.');
@@ -97,10 +103,10 @@ export async function verifyAssignment(
   }
 
   const carryingUnit = trailer ?? vehicle;
-  const payloadKg = carryingUnit.payloadKg === null ? null
+  const payloadKg = drawbar?towing:carryingUnit.payloadKg === null ? null
     : trailer && vehicle.payloadKg !== null ? Math.min(carryingUnit.payloadKg, vehicle.payloadKg) : carryingUnit.payloadKg;
   if ((payloadKg !== null && payloadKg < (snapshotWeight ?? freight.weightKg))
-    || (vehicle.payloadKg !== null && vehicle.payloadKg < (snapshotWeight ?? freight.weightKg))) {
+    || (!drawbar && vehicle.payloadKg !== null && vehicle.payloadKg < (snapshotWeight ?? freight.weightKg))) {
     operationConflict('PAYLOAD_EXCEEDED', 'Yük ağırlığı kayıtlı taşıma kapasitesini aşıyor.');
   }
   if (booking) {

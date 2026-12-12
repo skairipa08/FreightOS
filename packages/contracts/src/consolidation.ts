@@ -16,6 +16,8 @@ export const cargoSpace = z.strictObject({
   temperature: temperature.optional(),
   axleLimitsKg: z.array(z.number().int().positive()).min(2).max(12).optional(),
   wheelbaseMm: mm.optional(),
+  couplingRef: z.string().trim().min(3).max(80).optional(),
+  maxTowKg: z.number().int().positive().max(3500).optional(),
   operatingTareKg: z.number().int().positive().max(100000).optional(),
   externalMm: z.tuple([mm, mm, mm]).optional(),
   euroClass: z.string().max(20).optional(),
@@ -90,7 +92,7 @@ export const planRequest = z.strictObject({
 });
 export const planAction = z.strictObject({
   version: count,
-  action: z.enum(['RESERVE', 'RELEASE', 'CONFIRM', 'DISPATCH', 'STOP', 'CLOSE', 'RECONCILE']),
+  action: z.enum(['RESERVE', 'RELEASE', 'CONFIRM', 'DISPATCH', 'UNASSIGN', 'STOP', 'CLOSE', 'RECONCILE']),
   review: z.string().trim().min(8).max(500).optional(),
   event: z
     .strictObject({

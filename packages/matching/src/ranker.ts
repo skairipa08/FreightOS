@@ -239,7 +239,7 @@ export function findAlternativeAssets(params: {
 
   const alternatives: MatchingAlternative[] = [];
   for (const motor of motorVehicles) {
-    const candidateTrailers: Array<MatchingVehicleInput | null> = motor.type === 'TRACTOR' ? trailers : [null];
+    const candidateTrailers: Array<MatchingVehicleInput | null> = motor.type === 'TRACTOR' ? trailers : motor.space?.maxTowKg?[null,...trailers.filter(t=>t.space?.couplingRef===motor.space?.couplingRef)]:[null];
     for (const tr of candidateTrailers) {
       const eligibility = evaluateEligibility({
         listing,

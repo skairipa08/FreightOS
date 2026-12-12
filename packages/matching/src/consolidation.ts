@@ -12,6 +12,7 @@ export interface Capacity {
   space?: Space;
   tareKg?: number | null;
   grossKg?: number | null;
+  combined?: boolean;
 }
 
 export function occupancy(unit: Capacity, loads: Load[]) {
@@ -82,7 +83,8 @@ export function occupancy(unit: Capacity, loads: Load[]) {
   if (unknownPallets || (pallets && unit.pallets === null)) review.add('PALLET_UNKNOWN');
   if (gross === null || unit.grossKg == null) review.add('GROSS_UNKNOWN');
   else if (gross > unit.grossKg) hard.add('GROSS');
-  if (gross !== null && s?.axleLimitsKg && gross > s.axleLimitsKg.reduce((a, b) => a + b, 0)) hard.add('AXLES');
+  if (gross !== null && !unit.combined && s?.axleLimitsKg && gross > s.axleLimitsKg.reduce((a, b) => a + b, 0))
+    hard.add('AXLES');
   const area = s?.widthMm && s.lengthMm ? s.widthMm * s.lengthMm : null;
   if (area && floor > area) hard.add('FLOOR');
   if (s?.lengthMm && length * 1000 > s.lengthMm) hard.add('LENGTH');
@@ -356,4 +358,43 @@ export function combinations(unit: Capacity, jobs: Job[], opts: SearchOptions = 
     const comparable = r.profit !== null && baseline.profit !== null && baseline.currency === r.currency;
     return { ...r, delta: comparable ? money(decimal(r.profit!).sub(baseline.profit!)) : null };
   });
+}
+
+// Declared light drawbar assembly, freight in the trailer only. Never sum the two payload ratings.
+export function drawbarPayload(
+  motor: { space?: Space; maxGrossKg?: number | null; maxCombinationKg?: number | null },
+  attachment: { space?: Space; maxGrossKg?: number | null; payloadKg: number | null },
+) {
+  const m = motor.space,
+    t = attachment.space;
+  const head = m?.operatingTareKg,
+    tail = t?.operatingTareKg;
+  if (
+    !m?.couplingRef ||
+    m.couplingRef !== t?.couplingRef ||
+    !head ||
+    !tail ||
+    !m.maxTowKg ||
+    !motor.maxCombinationKg ||
+    !motor.maxGrossKg ||
+    head >= motor.maxGrossKg ||
+    motor.maxGrossKg > 3500 ||
+    !attachment.maxGrossKg ||
+    !attachment.payloadKg ||
+    attachment.maxGrossKg > m.maxTowKg ||
+    !t.axleLimitsKg ||
+    !m.axleLimitsKg ||
+    t.maxTowKg ||
+    !t.externalMm ||
+    !m.externalMm
+  )
+    return null;
+  if (m.axleLimitsKg.reduce((a, b) => a + b, 0) < head) return null;
+  const kg = Math.min(
+    attachment.payloadKg,
+    attachment.maxGrossKg - tail,
+    motor.maxCombinationKg - head - tail,
+    t.axleLimitsKg.reduce((a, b) => a + b, 0) - tail,
+  );
+  return kg > 0 ? kg : null;
 }

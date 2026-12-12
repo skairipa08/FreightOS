@@ -1308,7 +1308,8 @@ export class DocumentsService {
 
       const rawToken = randomBytes(24).toString('base64url');
       const tokenHash = hashOpaqueToken(rawToken);
-      const shared=await tx.sharedPlan.findUnique({where:{tripId:trip.id},select:{id:true}});
+      const shared=await tx.sharedPlan.findUnique({where:{tripId:trip.id},select:{id:true,state:true}});
+      if(shared?.state==='RELEASED')throw new NotFoundException();
       if(shared&&!input.bookingId)operationConflict('SHARED_TRACKING_RESTRICTED','Birleşik seferin tamamı paylaşılamaz.');
       if(input.bookingId && (!shared||!await tx.planBooking.findFirst({where:{
         planId:shared.id,bookingId:input.bookingId,booking:{carrierId:organizationId,status:'CONFIRMED'}

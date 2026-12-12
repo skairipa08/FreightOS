@@ -28,5 +28,23 @@
     "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX%3A02006R0561-20241231",
     "accessed": "2026-12-12",
     "use": "scope review only, no tariff"
+  },
+  {
+    "publisher": "EUR-Lex · Directive 2006/126/EC Art. 4",
+    "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32006L0126",
+    "accessed": "2026-12-13",
+    "use": "Licence class screening only. Check jurisdiction, effective dates, national implementation and exemptions before dispatch."
+  },
+  {
+    "publisher": "EUR-Lex · Directive (EU) 2025/2205",
+    "url": "https://eur-lex.europa.eu/eli/dir/2025/2205/oj/eng",
+    "accessed": "2026-12-13",
+    "use": "Licence class screening only. Check jurisdiction, effective dates, national implementation and exemptions before dispatch."
+  },
+  {
+    "publisher": "NVİ · Viyana Konvansiyonu",
+    "url": "https://nvi.gov.tr/kurumlar/nvi.gov.tr/mevzuat/nufusmevzuat/milletlerarasi/DigerSozlesmeler/karayolu_trafigi_konvansiyonu.pdf#page=69",
+    "accessed": "2026-12-13",
+    "use": "Licence class screening only. Check jurisdiction, effective dates, national implementation and exemptions before dispatch."
   }
 ]

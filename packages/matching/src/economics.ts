@@ -113,6 +113,10 @@ export function evaluateEconomics(params: {
     });
   }
 
+  if (trailer&&vehicle.type!=='TRACTOR')return unavailableEconomic({
+    currency:targetCurrency,listingCurrency,revenue:null,vehicleDays,
+    missingCategories:['TOW_PROFILE'],explanations:['TOW_PROFILE']
+  });
   // Verify existing MarketEstimate reuse only if completely fresh, matching scope, and not using synthetic shared distance
   const requestedScope = finance?.variableOnly ? 'VARIABLE' : 'FULL';
   const routeConfidence: MatchingEconomic['routeConfidence'] =
@@ -528,6 +532,7 @@ export function evaluateReturnLoadEconomics(params: {
   if (finance?.restrictedByRole) {
     return failReturn(['FINANCE_ACCESS_RESTRICTED']);
   }
+  if(trailer&&vehicle.type!=='TRACTOR')return failReturn(['TOW_PROFILE']);
 
   if (!finance || vehicle.type === 'TRAILER') {
     return failReturn(['FINANCE_CONTEXT_MISSING']);

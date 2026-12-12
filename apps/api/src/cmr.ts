@@ -319,7 +319,8 @@ export class CmrService {
       });
       if (!trip) throw new NotFoundException();
 
-      const shared=await tx.sharedPlan.findUnique({where:{tripId:trip.id},select:{id:true}});
+      const shared=await tx.sharedPlan.findUnique({where:{tripId:trip.id},select:{id:true,state:true}});
+      if(shared?.state==='RELEASED')throw new NotFoundException();
       if(shared&&!input.bookingId)operationConflict('BOOKING_REQUIRED','Taşıma işini seçin.');
       const booking = input.bookingId
         ? await tx.transportBooking.findFirst({

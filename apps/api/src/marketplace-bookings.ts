@@ -14,7 +14,7 @@ const include = {
     select:{plan:{select:{events:{orderBy:{version:'asc'},select:{occurredAt:true,detail:true}},trip:{select:{status:true}}}}},take:1},
   carrier: { select: companyFields },
   listing: { include: { organization: { select: companyFields } } },
-  freight: { select: { trips: { select: { status: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } } },
+  freight: { select: { trips: { where:{status:{not:'CANCELLED'}}, select: { status: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } } },
 } as const satisfies Prisma.TransportBookingInclude;
 type Booking = Prisma.TransportBookingGetPayload<{ include: typeof include }>;
 

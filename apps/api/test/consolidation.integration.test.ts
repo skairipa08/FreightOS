@@ -235,6 +235,91 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
     .set(b.headers)
     .send({ version: 1, action: 'RESERVE' })
     .expect(409);
+  const unit = async (motor: boolean) => {
+    const res = await http
+      .post(api + '/vehicles')
+      .set(b.headers)
+      .send({
+        plate: 'TEST ' + randomUUID().slice(0, 8),
+        plateCountry: 'TR',
+        make: 'Example',
+        model: 'Test',
+        modelYear: null,
+        type: motor ? 'VAN' : 'TRAILER',
+        equipment: null,
+        payloadKg: motor ? 700 : 1200,
+        volumeM3: 10,
+        pallets: null,
+        odometerKm: null,
+        status: 'AVAILABLE',
+        registeredTechnical: {
+          maxGrossKg: motor ? 3500 : 1800,
+          ...(motor ? { maxCombinationKg: 3900 } : {}),
+          space: {
+            source: 'Fixture',
+            body: 'PANEL',
+            equipment: [],
+            couplingRef: 'PAIR',
+            externalMm: [4000, 2000, 2000],
+            axleLimitsKg: [1500, 1500],
+            operatingTareKg: motor ? 2300 : 600,
+            ...(motor ? { maxTowKg: 1800 } : {}),
+          },
+        },
+      })
+      .expect(201);
+    return res.body.id;
+  };
+  const pair = { ...input, vehicleId: await unit(true), trailerId: await unit(false) };
+  await http
+    .post(route)
+    .set(b.headers)
+    .send({ ...pair, id: randomUUID() })
+    .expect(409);
+  const licensed = await http
+    .post(api + '/drivers')
+    .set(b.headers)
+    .send({
+      firstName: 'Test',
+      lastName: 'Tow',
+      licenseClass: 'BE',
+      licenseExpires: null,
+      status: 'AVAILABLE',
+      workEmail: null,
+      workPhone: null,
+    })
+    .expect(201);
+  const towing = (
+    await http
+      .post(route)
+      .set(b.headers)
+      .send({ ...pair, id: randomUUID(), driverId: licensed.body.id })
+      .expect(201)
+  ).body;
+  assert.equal(towing.stops[1].after.remainingKg, 0);
+  const pairUrl = route + '/' + towing.id;
+  await http.post(pairUrl).set(b.headers).send({ action: 'RESERVE', version: 1 }).expect(201);
+  const towTrip = (
+    await http
+      .post(pairUrl)
+      .set(b.headers)
+      .send({ action: 'CONFIRM', version: 2, review: 'Fixture operation' })
+      .expect(201)
+  ).body;
+  const oldTrack = (
+    await http
+      .post(api + '/tracking')
+      .set(b.headers)
+      .send({ tripId: towTrip.tripId, bookingId: bookingIds[0], expiresAt: day(1) + 'T00:00:00Z' })
+      .expect(201)
+  ).body;
+  await http
+    .post(pairUrl)
+    .set(b.headers)
+    .send({ action: 'UNASSIGN', version: 3, review: 'Test rescheduling' })
+    .expect(201);
+  await http.get(api + '/tracking/' + oldTrack.token).expect(404);
+  assert.equal((await prisma.trip.findUniqueOrThrow({ where: { id: towTrip.tripId } })).status, 'CANCELLED');
   const plans = [(await create()).body, (await create()).body];
   assert.equal(plans[0].stops[1].after.remainingKg, 0);
   const race = await Promise.all(
@@ -280,6 +365,11 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(doc.revisions[0].particulars.grossWeightKg, 400);
   assert.equal(doc.revisions[0].particulars.numberOfPackages, 2);
   assert.equal(doc.legalValidityStatus, 'DRAFT_NOT_VALID');
+  await http
+    .post(url)
+    .set(b.headers)
+    .send({ version: plan.version, action: 'UNASSIGN', review: 'Existing CMR must block' })
+    .expect(409);
   await http
     .get(api + '/cmr/' + doc.id)
     .set(a.headers)

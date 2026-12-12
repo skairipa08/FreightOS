@@ -448,6 +448,7 @@ export class RoutingService {
 
     if (vehicleId && !vehicle) throw new NotFoundException();
     if (trailerId && (!trailer || trailer.type !== 'TRAILER')) throw new NotFoundException();
+    if(trailer && vehicle?.type!=='TRACTOR')throw new BadRequestException('UNSUPPORTED_COMBINATION');
     if (driverId && !driver) throw new NotFoundException();
     if (listingId && !listing) throw new NotFoundException();
     if (tripId && !trip) throw new NotFoundException();
@@ -625,7 +626,7 @@ export class RoutingService {
         currency: params.currency,
         date: params.day,
         configuration,
-        curve,
+        curve:space?.powertrain || (vehicleAsset.fuelEnergyType && curve?.energy!==vehicleAsset.fuelEnergyType)?undefined:curve,
         fuelPrice: effectiveFuelPrice,
         fuelPriceCurrency: params.fuelPrice !== undefined ? (params.fuelPriceCurrency ?? params.currency) : validCurrency,
         fuelSource: params.fuelPrice !== undefined ? { label: 'MANUAL_ROUTING_INPUT', evidence: 'C' } : companyCfg?.source,

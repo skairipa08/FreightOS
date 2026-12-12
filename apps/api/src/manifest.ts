@@ -18,7 +18,14 @@ import {
 import { ledgerTotals } from './finance-ledger';
 import { resolveProfile } from './finance-profiles';
 import { allocateCommon, money, costManifest, decimal } from '@freightos/cpie';
-import { combinations, manifestProgress, optimise, type Job, type Capacity } from '@freightos/matching';
+import {
+  drawbarPayload,
+  combinations,
+  manifestProgress,
+  optimise,
+  type Job,
+  type Capacity,
+} from '@freightos/matching';
 import { buildTruckRouteProfile, commercialScope } from '@freightos/routing';
 import type { Prisma, PlanState, TripStatus } from '@prisma/client';
 import { z } from 'zod';
@@ -56,7 +63,7 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
     throw new NotFoundException();
   if (
     vehicle.type === 'TRAILER' ||
-    (vehicle.type === 'TRACTOR') !== !!trailer ||
+    (!trailer && vehicle.type === 'TRACTOR') ||
     (trailer && trailer.type !== 'TRAILER')
   )
     fail('COMBINATION');
@@ -65,11 +72,21 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
   const unit = trailer ?? vehicle;
   const space = cargo.space;
   const tare = motor.space?.operatingTareKg;
+  const drawbar = !!trailer && vehicle.type !== 'TRACTOR';
+  const towCapacity = drawbar ? drawbarPayload(motor, { ...cargo, payloadKg: unit.payloadKg }) : null;
+  if (drawbar && (!towCapacity || !['BE', 'C1E', 'CE'].includes(driver.licenseClass.toUpperCase())))
+    fail('DRAWBAR');
+  if (trailer && !drawbar && space?.couplingRef) fail('COMBINATION');
   const capacity: Capacity = {
+    combined: !!trailer,
     space,
     volumeM3: unit.volumeM3,
     pallets: unit.pallets,
-    payloadKg: unit.payloadKg === null ? null : Math.min(unit.payloadKg, vehicle.payloadKg ?? unit.payloadKg),
+    payloadKg: drawbar
+      ? towCapacity
+      : unit.payloadKg === null
+        ? null
+        : Math.min(unit.payloadKg, vehicle.payloadKg ?? unit.payloadKg),
     tareKg: trailer ? (tare && space?.operatingTareKg ? tare + space.operatingTareKg : null) : (tare ?? null),
     grossKg: trailer ? motor.maxCombinationKg : motor.maxGrossKg,
   };
@@ -127,25 +144,27 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
   const search = optimise(capacity, jobs, { order: input.order });
   const starts = new Date(Math.min(...jobs.map((j) => j.pickup[0])));
   const ends = new Date(Math.max(...jobs.map((j) => j.delivery[0] + (j.shipment?.deliveryMinutes ?? 0) * 60000)));
-  const profiles = search.best?.stops.map((s) =>
-    buildTruckRouteProfile({
-      vehicleId,
-      trailerId,
-      vehicleType: vehicle.type,
-      tractorCurbKg: tare,
-      trailerCurbKg: trailer ? space?.operatingTareKg : null,
-      tractorMaxGrossKg: motor.maxGrossKg,
-      technicalMaxCombinationKg: motor.maxCombinationKg,
-      payloadKg: s.after.kg,
-      totalLengthMm: !trailer ? space?.externalMm?.[0] : null,
-      totalWidthMm: !trailer ? space?.externalMm?.[1] : null,
-      totalHeightMm: !trailer ? space?.externalMm?.[2] : null,
-      axleCount: !trailer ? space?.axleLimitsKg?.length : null,
-      euroClass: motor.space?.euroClass,
-      co2Class: motor.space?.co2Class,
-      fuelEnergyType: motor.energy,
-    }),
-  );
+  const profiles = drawbar
+    ? null
+    : search.best?.stops.map((s) =>
+        buildTruckRouteProfile({
+          vehicleId,
+          trailerId,
+          vehicleType: vehicle.type,
+          tractorCurbKg: tare,
+          trailerCurbKg: trailer ? space?.operatingTareKg : null,
+          tractorMaxGrossKg: motor.maxGrossKg,
+          technicalMaxCombinationKg: motor.maxCombinationKg,
+          payloadKg: s.after.kg,
+          totalLengthMm: !trailer ? space?.externalMm?.[0] : null,
+          totalWidthMm: !trailer ? space?.externalMm?.[1] : null,
+          totalHeightMm: !trailer ? space?.externalMm?.[2] : null,
+          axleCount: !trailer ? space?.axleLimitsKg?.length : null,
+          euroClass: motor.space?.euroClass,
+          co2Class: motor.space?.co2Class,
+          fuelEnergyType: motor.energy,
+        }),
+      );
   const rules = commercialScope({
     country: ordered[0].freight!.originCountry,
     day: starts.toISOString().slice(0, 10),
@@ -419,6 +438,10 @@ export class ManifestController {
         status: 'UNAVAILABLE',
       };
       roads.legs.push(leg);
+      if (input.trailerId && vehicle.type !== 'TRACTOR') {
+        leg.status = 'UNSUPPORTED_COMBINATION';
+        continue;
+      }
       if (!enabled || !start || !best.economics.currency) continue;
       if (calls >= 10 || Date.now() - started > 20000) {
         leg.status = 'BUDGET';
@@ -541,7 +564,35 @@ export class ManifestController {
         });
         await this.audit.record(req, 'TRIP_STATUS_CHANGED', { resourceId: current.id }, tx);
       };
-      if (action === 'RELEASE' && ['DRAFT', 'RESERVED'].includes(state)) {
+      if (action === 'UNASSIGN' && state === 'CONFIRMED' && tripId && row.trip?.status === 'PLANNED') {
+        if (!cmd.review) fail('MANUAL_REVIEW_REQUIRED');
+        const trip = await tx.trip.findUniqueOrThrow({
+          where: { id: tripId },
+          select: {
+            _count: {
+              select: {
+                estimates: true,
+                financeEntries: true,
+                financeReconciliations: true,
+                documentShares: true,
+                cmrDocuments: { where: { status: { not: 'CANCELLED' } } },
+                epodRecords: true,
+                invoiceTripAllocations: true,
+                waitDisputeCases: true,
+              },
+            },
+          },
+        });
+        if (Object.values(trip._count).some(Boolean)) fail('TRIP_HAS_RECORDS');
+        await tx.customerTrackingLink.updateMany({ where: { tripId, revokedAt: null }, data: { revokedAt: now } });
+        await move('CANCELLED');
+        state = 'RELEASED';
+        const parties = await tx.transportBooking.findMany({
+          where: { carrierId: organizationId, id: { in: input.bookingIds } },
+          select: { id: true, listing: { select: { organizationId: true } } },
+        });
+        for (const r of parties) await notice(tx, r.listing.organizationId, 'TRANSPORT_STATUS', r.id);
+      } else if (action === 'RELEASE' && ['DRAFT', 'RESERVED'].includes(state)) {
         state = 'RELEASED';
         expires = null;
       } else if (
