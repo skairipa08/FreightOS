@@ -8,13 +8,13 @@
 | Model | GPT-6 |
 | Aktif sprint | 11.1 · Frontend deneyimi |
 | Aktif Git dalı | `sprint/11.1-frontend-overhaul` |
-| Başlangıç commit'i | `7253284` |
-| Son checkpoint commit'i | `c646ee3` |
-| Görev başlangıç zamanı | 2026-12-12T17:27:24+03:00 |
-| Son güncelleme zamanı | 2026-12-12T17:38:02+03:00 |
-| Görev durumu | `AWAITING_VISUAL_APPROVAL` (Marketplace) |
+| Başlangıç commit'i | `ce8e22e` |
+| Son checkpoint commit'i | `32928df` |
+| Görev başlangıç zamanı | 2026-12-12T17:39:47+03:00 |
+| Son güncelleme zamanı | 2026-12-12T19:02:27+03:00 |
+| Görev durumu | `AVAILABLE` (Sprint 11.1 görsel aktarımı) |
 | Aktif çalışma alanı | `C:/Users/Administrator/.codex/worktrees/sprint-11.1/FreightOS` |
-| Sonraki görev | Pazaryeri için görsel onayı bekle. Başka modüle geçme. |
+| Sonraki görev | Açık Sprint 11.1 maddelerini ve PostGIS doğrulamasını rapordan incele. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -646,3 +646,11 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - [Rapor ve üç ekran görüntüsü](docs/SPRINT_11_1_VISUAL_RESET.md). apps/web/preview bağımsız yerel prototip. ESLint üretilen Next dosyalarını hariç tutar. Uygulama rotası, API, mimari, şema ve bağımlılıklar değişmedi.
 - Önizleme typecheck, lint, hedefli Playwright ve Axe geçti. Gönderim dosyaları ve Git farkı incelendi. Build, unit, entegrasyon, backend E2E, migration ve benchmark çalıştırılmadı. Önceki Docker engeli açık.
 - Yerel commit. Push, PR ve uzak CI yok. Sprint 11.1 açık. Görsel onay gelmeden diğer ekranlara veya Sprint 11.5'e geçme.
+
+### Görev kaydı · Sprint 11.1 görsel aktarımı
+
+- 2026-12-12T19:02:27+03:00 · Codex / GPT-6 · sprint/11.1-frontend-overhaul · ce8e22e → 32928df · AVAILABLE
+- Kullanıcı prototipi ve aktarımı onayladı. Demo ve özel alan kabuğu, ilan listesi ve ayrıntıları, genel bakış, rota girişleri, finans, karar, belge ve operasyon yüzeyleri güncellendi. [Uygulama, testler ve ekranlar](docs/SPRINT_11_1_REPORT.md).
+- Değişiklikler apps/web/src, packages/design-tokens, tests, DESIGN.md ve docs altında. API, mimari, veritabanı şeması ve bağımlılıklar değişmedi.
+- Build, typecheck, lint (2 mevcut uyarı), 78 unit, 43 entegrasyon, migration, 22 demo ve 7 backend E2E geçti. Son görsel ayarlar için derleme ve hedefli Axe kontrolleri geçti. PostgreSQL 17 geçici sunucusu kapatıldı. PostGIS doğrulaması açık.
+- Git farkı ve gizli bilgi denetimi yapıldı. Yerel checkpoint korundu. Push, PR, uzak CI ve dağıtım yok. Sprint 11.5 başlatılmadı.

@@ -1,6 +1,6 @@
 # Sprint 11.1 · Pazaryeri görsel onayı
 
-**AWAITING_VISUAL_APPROVAL** · Yerel prototip commit’i `c646ee31a60b9dd01ccfe68792b2e5041ddbf565`. Dal `sprint/11.1-frontend-overhaul`, başlangıç `7253284`. Sprint 11 tabanı `18e207d` ve önceki kontrol noktası `7f4ed4f` geçmişte doğrulandı.
+**Görsel onay alındı.** · Yerel prototip commit’i `c646ee31a60b9dd01ccfe68792b2e5041ddbf565`. Dal `sprint/11.1-frontend-overhaul`, başlangıç `7253284`. Sprint 11 tabanı `18e207d` ve önceki kontrol noktası `7f4ed4f` geçmişte doğrulandı.
 
 ## Yerel önizleme
 
@@ -27,4 +27,4 @@ Güzergâh, tarih ve navlun aynı satırda karşılaştırılır. Mavi seçim i�
 - Arama, LTL filtresi, sıfırlama, fiyat sıralama, kayıt kaldırma, menü, satır seçimi, panel geçişi, Enter, Escape ve odak dönüşü geçti. Axe WCAG 2.1 A/AA etiketlerinde masaüstü iki tema, mobil liste ve çekmecede sıfır ihlal bildirdi.
 - `apps/web` içinde `pnpm exec tsc --noEmit -p preview` ve `pnpm exec eslint preview --max-warnings 0` karşılığı yerel araçlar geçti. Çalışan geliştirme sunucusu doğrulandı. Üretim derlemesi, tam regresyon, migration ve benchmark çalıştırılmadı. Docker nedeniyle önceki API entegrasyonu ve backend E2E doğrulaması hâlâ açık.
 
-Sprint tamamlanmadı. Görsel onay gelmeden üretime veya başka ekranlara aktarım yapılmayacak.
+Kullanıcı görsel tasarımı ve diğer ekranlara aktarımı onayladı. [Entegrasyon kaydı](SPRINT_11_1_REPORT.md) sonraki uygulama ve testleri açıklar.

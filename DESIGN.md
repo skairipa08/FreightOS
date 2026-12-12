@@ -4,11 +4,13 @@
 
 Endüstriyel sinema ve Avrupa karayolu operasyonları. Ana sayfa çelik tonlu lojistik fotoğrafları, karbon zemin, sinyal yeşili ve mineral renkli ürün anlatımıyla ilerler. Fotoğraflar özgün, temsili sahnelerdir. Ürün durumu ilgili yüzeylerde belirtilir.
 
-## Token ve tipografi
+## Sprint 11.1 · Onaylanan çalışma alanı
 
-Karbon `#0B1015` / `#0A0F14`, çelik `#121B22` / `#192630`, sinyal yeşili `#32D6A0` (açık tema metin/odak `#0B5A40`), operasyonel amber `#E9A23B` / `#F3B352`, açık yüzey `#F2F5F7` / `#FFFFFF`. Tüm semantik yüzey, kenarlık, metin, durum/risk, grafik ve harita katmanı token’ları (`--fos-*`) tek kaynak olarak `packages/design-tokens/tokens.css` içinde konsolide edilmiştir; `workspace-sprint-02.css` ve `private-workspace.css` bu token’ları doğrudan tüketir.
+Demo ve özel çalışma alanında aynı kabuk, DM Sans ve tabular rakamlar kullanılır. Masaüstü başlığı 64 px, sol menü 206 px ve daraltılmış menü 62 px genişliğindedir. Şirket, oturum, dil, tema ve sayfa araması mevcut yetki ve bağlamı korur. Demo etiketi ve rol seçimi görünür kalır. Açıklama etiketten açılır.
 
-Space Grotesk başlık ve tabular rakamlı (`tabular-nums`) KPI/fiyat vurgularını, DM Sans kompakt kontrol ve yoğun operasyon tablolarını, sistem monospace ailesi referans/plaka/SHA-256 kodlarını taşır. Fontlar yerel Fontsource dosyalarından yüklenir. Çalışma alanı üst çubuğu `56px`, kenar çubuğu `236px` (`62px` daraltılmış), mimari köşe ölçeği `4px / 6px / 8px` ve `1px` ince çizgi düzenindedir.
+Koyu zeminde `#10141b`, menüde `#0b0f15`, panelde `#161c25` kullanılır. Açık zeminde karşılıkları `#ffffff`, `#f1f4f9` ve `#f8faff` olur. Mavi seçim ve ana işlemi, yeşil olumlu sonuçları, amber uyarıları gösterir. Her durumun metin karşılığı bulunur. Ortak değişkenler `packages/design-tokens/tokens.css` içindedir. Tanıtım sayfası kendi kimliğini korur.
+
+Pazaryerinde güzergâh seçimi 1180 px ve üstünde bağlamsal paneli, daha dar ekranlarda ilan penceresini açar. Yük adı her genişlikte tam ilanı açar. Tarih ve saatler şirketin saat diliminde gösterilir. Genel bakışta sayaçlar ile işlem gerektiren kayıtlar, rota ekranında araç konumu ve yükleme/teslimat grupları, finans ekranlarında ise tutarlar ve karşılaştırma çubukları önceliklidir.
 
 ## Sprint 10.5 · Signature Design System
 

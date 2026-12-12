@@ -145,3 +145,7 @@ Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
 
 - **Durum:** Yol haritasına eklendi (`PLANNED` — Sprint 11 içinde implementasyona başlanmadı; teknik referans bekleniyor).
 - **Kapsam:** Çekici-dorse, rijit kamyon, orta sınıf kamyon, Mercedes-Benz Atego sınıfı, kamyonet ve pick-up, Iveco Daily sınıfı, Mercedes-Benz Sprinter sınıfı, hafif ticari panelvanlar, minivan ve yük taşımaya uygun küçük ticari araçlar; dizel, benzinli, elektrikli ve diğer desteklenen enerji türleri. Araç sınıfı, kasa tipi, enerji türü ve ekipman sınıfı kesinlikle ayrı tutulacak; tonaj bazlı tüketim eğrileri, rota profilleri, geçiş ücretleri, ehliyet/yasal rejim, eşleştirme ve CPIE kapsamı genişletilecektir.
+
+## Sprint 11.1 · Çalışma alanı
+
+Onaylanan Pazaryeri tasarımı demo ve özel çalışma alanına aktarıldı. Yük seçimi, kısa zaman aralıkları, gelişmiş filtreler, mobil ayrıntı penceresi, genel bakış, rota girişleri, sefer karar ekranı, finans, CPIE ve belge görünümleri güncellendi. Demo kurgusal verilerini korur. Şirket yetkileri, mevcut pilot sınırları ve dış sağlayıcıların doğrulama durumu değişmedi.
