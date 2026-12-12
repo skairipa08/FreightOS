@@ -20,7 +20,7 @@
 | Kimlik, organizasyon ve üyelik | Backend bağlı, test edildi | Kurgusal hesaplarla oturum açma/kapatma, dört rol ve şirket sınırı |
 | Filo, sürücüler, sefer ve planlama | Backend bağlı, Sprint 05 | Özel çalışma alanında PostgreSQL kayıtları ve manuel durum geçişleri |
 | Finans, CPIE, bildirim ve mesajlaşma | Demo ve backend bağlı özel görünüm | Demo, kurgusal kaynaklarla aynı CPIE çekirdeğini kullanır. Özel iletişim pilot şirket kapsamındadır |
-| Rota motoru, GPS ve belgeler | Sprint 09 + 09.5 uygulandı (Fixture testli; canlı GPS Sprint 09.6/sonrası, belgeler Sprint 10) | `@freightos/routing`, `RoutingModule` ve `/app/routes` üzerinde kamyon rotası, zaman bağımlı toll (RO TollRo / NL Trucktoll dahil), trafik/hava/rüzgâr ETA örneklemesi, EU 561/AETR sürücü süreleri ve sınırlı yeniden hesaplama tamamlandı (`FIXTURE` testli; canlı HERE/PTV/Open-Meteo kimlikleri/lisans onayı olmadığından `BLOCKED_EXTERNAL_PROVIDER`). |
+| Rota motoru, GPS ve belgeler | Sprint 09 + 09.5 + 10 uygulandı (Canlı GPS/sağlayıcılar `BLOCKED_EXTERNAL_PROVIDER`) | `@freightos/routing` ve `RoutingModule` üzerinde kamyon rotası, zaman bağımlı toll, trafik/hava/rüzgâr ETA örneklemesi ve EU 561/AETR sürücü süreleri (`FIXTURE` testli; canlı HERE/PTV/Open-Meteo `BLOCKED_EXTERNAL_PROVIDER`). Sprint 10 ile `@freightos/documents` ve `DocumentsModule` üzerinde belge arşivi, karantina, imzalı indirme, CMR/e-CMR PDF, ePOD, gereksinim uyumluluğu, metin PDF çıkarımı, fatura mutabakatı, bekleme uyuşmazlığı ve redakte müşteri takibi eklendi (canlı S3, AV, `tesseract` OCR, QES TSP ve eFTI `BLOCKED_EXTERNAL_PROVIDER`). |
 | Kayıt, doğrulama ve parola kurtarma | Backend bağlı, yerel test edildi | Depo dışındaki geliştirme posta kutusu. Üretim posta sağlayıcısı planlanıyor |
 | Şirket kurulumu, ekip daveti ve roller | Backend bağlı, test edildi | Çoklu şirket, ayarlar ve doğrulanmış davet. Ticari doğrulama, departman, şube ve Owner devri planlanıyor |
 | Profil, parola değiştirme ve aktif oturumlar | Backend bağlı, test edildi | Hesap güvenliği ekranı ve diğer oturumları iptal etme |
@@ -101,3 +101,13 @@ Ayrıntılar için [Sprint 09 teslim raporuna](SPRINT_09_REPORT.md) ve [ADR-009]
 | Kapsam dışı & dış bağımlılıklar | Canlı sağlayıcı doğrulaması `BLOCKED_EXTERNAL_PROVIDER`, `10k/50k` benchmark `DEFERRED_LOCAL_BENCHMARK` statüsündedir; canlı GPS, fiziksel takograf, off-route yeniden rotalama ve PostGIS geofence kapsam dışı tutuldu. |
 
 Ayrıntılar için [Sprint 09.5 teslim raporuna](SPRINT_09_5_REPORT.md) bakın.
+
+## Sprint 10 · Dijital Belgeler, CMR/e-CMR, ePOD ve Operasyonel Güven
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Belge arşivi, depolama & KVKK | 2 aşamalı yükleme (`PENDING_UPLOAD` -> sihirli baytlar + `SHA-256` + yetim dosya temizliği), `LocalPrivateStorageProvider` (rastgele UUID anahtarları), tarayıcı yokluğunda katı karantina (`SCAN_UNAVAILABLE`, yalnızca `OWNER`/`ADMIN` denetimli serbest bırakma), 5 dk süreli token indirme, anında paylaşım iptali, `VIEWER` finans redaksiyonu ve KVKK/GDPR saklama/anonimleştirme (`S3CompatibleStorageProvider` ve canlı AV `BLOCKED_EXTERNAL_PROVIDER`). |
+| Dijital CMR / e-CMR & ePOD | UNECE e-CMR (`UNTC_XI_B_11_b` 2026-12-11 + Art. 3/5/6) kuralları, değişmez revizyonlar, `pdfkit` + `Geist-Regular.ttf` TR/EN/DE Unicode PDF üretimi, 390px mobil uyumlu ePOD (teslimat vs doğrulama ayrımı, kısmi/hasarlı/reddedilen miktarlar, yalnızca açık onaylı GPS, `TripStatus` ihlali yok). Nitelikli e-imza TSP ve eFTI `BLOCKED_EXTERNAL_PROVIDER` olduğundan basit imzalar asla `LEGALLY_VALID_ECMR` işaretlenmez. |
+| Gereksinimler, çıkarım, mutabakat & uyuşmazlıklar | `DocumentRequirementsService` (`matching-candidates.ts` & `trip-rules.ts` entegre), `PdfTextExtractionAdapter` (`/ToUnicode` CMap) + `LocalOcrAdapter` (`BLOCKED_ENGINE_UNAVAILABLE`) + insan onaylı alan aktarımı, `COMPLETED` sefer defter korumalı çoklu sefer fatura mutabakatı/kısmi ödeme/void, anti-çift-sayım korumalı bekleme uyuşmazlığı dosyası ve redakte genel `/track/:token` görünümü (`74` unit, `14` migration, `41` integration, `19` web E2E, `7` backend E2E). |
+
+Ayrıntılar için [Sprint 10 teslim raporuna](SPRINT_10_REPORT.md) bakın.

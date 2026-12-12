@@ -102,3 +102,10 @@ Ayrıntılı envanter ve uyumluluk notları [SKILL_INVENTORY.md](SKILL_INVENTORY
 - Uygulamaya veya monorepo'ya **yeni npm bağımlılığı, Redis, mesaj kuyruğu veya harici SDK eklenmedi**.
 - Hava verisi için `OpenMeteoWeatherAdapter` sözleşme/HTTP iskeleti eklendi ancak `WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED=true` açık ticari lisans onayı ve `WEATHER_OPEN_METEO_BASE_URL` tanımlanmadan canlı istek başlatılmaz (yetkisiz canlı API kullanımı veya ücretsiz lisans dışı ticari veri önbelleklemesi engellenmiştir).
 - Saat dilimi ve DST dönüşümleri Node.js standart `Intl.DateTimeFormat` API'si üzerinden ek kütüphanesiz uygulanır.
+
+## Sprint 10 · Dijital Belgeler ve PDF Üretimi (2026-12-12)
+
+- Monorepo içine dahili **`packages/documents` (`@freightos/documents`)** paketi eklendi; yalnızca mevcut `@freightos/contracts` ve `decimal.js` (`10.6.0`, MIT) bağımlılıklarını kullanır.
+- Sunucu tarafı Unicode CMR/e-CMR PDF üretimi için **`apps/api/package.json`** içine `pdfkit` (`0.21.0`, **MIT**, `@foliojs/pdfkit`) çalışma zamanı bağımlılığı ve `@types/pdfkit` (`0.17.7`, **MIT**) geliştirme bağımlılığı eklendi.
+- Türkçe, İngilizce ve Almanca karakter kapsamını işletim sistemi fontlarına bağımlı kalmadan sağlamak amacıyla **`apps/api/assets/fonts/Geist-Regular.ttf`** (**SIL Open Font License 1.1 / OFL-1.1**) yazı tipi paketi depoya dâhil edildi.
+- Harici ücretli OCR, S3 nesne depolama, zararlı yazılım tarayıcı veya nitelikli elektronik imza SaaS SDK'sı **eklenmedi**.

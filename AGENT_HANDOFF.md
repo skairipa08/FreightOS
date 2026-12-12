@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | — (`AVAILABLE`) |
 | Model | Son çalışma: Antigravity / Gemini 4 Neon (`High`) |
-| Aktif sprint | 09.5 · Time-Aware Routing, Environmental Intelligence & Dynamic Cost Estimation (Tamamlandı) |
-| Aktif Git dalı | `sprint/09.5-time-env-dynamic-routing` |
-| Başlangıç commit'i | `c3de35c` (`sprint/09-truck-routing-toll-engine`) |
-| Son checkpoint commit'i | `c6cf09a` + dokümantasyon kapanış commit'i (`git rev-parse HEAD`) |
-| Görev başlangıç zamanı | 2026-12-11T20:10:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T16:30:00+03:00 |
+| Aktif sprint | 10 · Digital Documents, CMR/e-CMR, Electronic Proof of Delivery & Operational Trust (Tamamlandı) |
+| Aktif Git dalı | `sprint/10-digital-documents-trust` |
+| Başlangıç commit'i | `9277166` (`sprint/09.5-time-env-dynamic-routing`) |
+| Son checkpoint commit'i | `ace0de2` + dokümantasyon kapanış commit'i (`git rev-parse HEAD`) |
+| Görev başlangıç zamanı | 2026-12-11T23:30:00+03:00 |
+| Son güncelleme zamanı | 2026-12-12T05:15:00+03:00 |
 | Görev durumu | `AVAILABLE` |
 | Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/truck_aware_routing_engine` (`D:/FreightOS` çalışma alanına dokunulmaz) |
-| Sonraki görev | Harici canlı kimlikler (`HERE_API_KEY` / `PTV_API_KEY` / `WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED`) sağlandığında canlı doğrulama yapmak veya **kullanıcı talimat verdiğinde** Sprint 10'a (Dijital Belgeler & Güven) başlamak. |
+| Sonraki görev | Kullanıcı açıkça talimat verdiğinde Sprint 10.5'e (Signature Design) başlamak veya yetkili harici sağlayıcı kimlikleri (`S3_STORAGE_*`, AV, OCR, QES TSP, `HERE_API_KEY`, `PTV_API_KEY`) sağlandığında canlı doğrulama yapmak. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -530,3 +530,27 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
   - `pnpm test:e2e:backend`: **6/6 backend E2E geçti** (`37.8s`, sonrasında `web` temiz rebuild edildi)
 - **Dış engeller & ertelemeler:** Canlı HERE/PTV/Custom/Open-Meteo doğrulamaları `BLOCKED_EXTERNAL_PROVIDER` statüsünde kaldı; `10k/50k` ve uzun stres testleri kalıcı politika gereği `DEFERRED_LOCAL_BENCHMARK` olarak koşulmadı.
 - **Sonraki ajan için not:** `sprint/09.5-time-env-dynamic-routing` dalı temiz ve `AVAILABLE` durumdadır. Kullanıcı açıkça istemedikçe Sprint 10'a geçme, `main`'e merge etme veya büyük ölçekli benchmark koşma.
+
+---
+
+### Görev kaydı · 2026-12-12 (Sprint 10 · Digital Documents, CMR/e-CMR, Electronic Proof of Delivery & Operational Trust · Kapanış)
+
+- **Ajan / Model:** Antigravity / Gemini 4 Neon (`High`)
+- **Dal ve commit zinciri:** `sprint/10-digital-documents-trust` (`9277166` üzerinden) -> `69b1dc4` (M1) -> `854fcbe` (M2) -> `d3a4cea` (M3) -> `bed5f4c` (M4) -> `4a164fc` (Gate 2 düzeltmeleri) -> `ace0de2` (Gate 1 doğrulama sabitlemesi) -> dokümantasyon kapanış commit'i (`git rev-parse HEAD`).
+- **Git / PR durumu:** Yerel `sprint/10-digital-documents-trust` dalı `ace0de2` + kapanış dokümanlarıyla temiz durumdadır; kullanıcı incelemesi/onayı olmadan uzak depoya push edilmedi ve `main` dalına merge edilmedi.
+- **Tamamlanan kapsam:**
+  - **Sprint 09.5 kapanış denetimi (R2.1–R2.7):** R2.1 (Art. 8(4) haftalık dinlenme sıfırlaması & AETR ayrımı doğrulandı), R2.2 (`regimeSelected` / `multiManningKnown` / `fortnightlyDrivingKnown` / `weeklyRestCompensation*` eksikliğinde `COMPLIANT_VERIFIED` reddi + bir sonraki `WEEKLY_REST_45H` dinlenmesine telafi ekleme), R2.3 (çevresel yakıt farkının CPIE & sıralamaya dokunmadığı doğrulandı), R2.4 (yakınsama döngüsü sürücü planı, kısıt/yasak sınırı ve hava/ufuk değişimlerinde erken çıkışı engeller), R2.5 (açık kalkış saatinde dakika hassasiyetli cache anahtarı + en erken yerel tarife/yasak/gece yarısı/tahmin ufku TTL sıkıştırması), R2.6 (`OpenMeteoWeatherAdapter` & `TrafficProvider` `BLOCKED_EXTERNAL_PROVIDER`), R2.7 (`FreightOS_CPIE_Veritabani_ve_Algoritma_Raporu_v0_2.pdf` `kaynaklar/` dizininde yok).
+  - **Domain & Backend (`@freightos/contracts`, `@freightos/documents`, `DocumentsModule`):** UNECE e-CMR (`UNTC_XI_B_11_b` 2026-12-11 + Art. 3/5/6), değişmez CMR revizyonları, `pdfkit` (`0.21.0`) + `Geist-Regular.ttf` (OFL-1.1) TR/EN/DE Unicode PDF üretimi, 2 aşamalı yükleme + sihirli bayt + SHA-256 + `LocalPrivateStorageProvider` (yetim dosya temizliği + karantina kilidi + 5 dk süreli token indirme + `S3CompatibleStorageProvider` `BLOCKED_EXTERNAL_PROVIDER`), `PdfTextExtractionAdapter` (`/ToUnicode` CMap) + `LocalOcrAdapter` (`BLOCKED_ENGINE_UNAVAILABLE`), ePOD (onaylı GPS, kısmi/hasarlı/reddedilen teslimat), belge gereksinim motoru (`matching-candidates.ts` & `trip-rules.ts`), CPIE fatura mutabakatı (`COMPLETED` sefer koruması, çoklu sefer dağıtımı, kısmi ödeme, void/ters kayıt), bekleme uyuşmazlığı zaman çizelgesi, redakte müşteri takip linki (`/api/v1/tracking/:token`), `VIEWER` redaksiyonu ve KVKK/GDPR anonimleştirme.
+  - **Veritabanı & UI:** `202612140001_digital_documents_cmr_trust` migration (19 domain + 1 idempotency tablosu, 18 yeni enum, `AuditAction` genişletmeleri, kısmi benzersiz indeksler, `CHECK` kısıtları ve 10 başlangıç kuralı tohumu); özel ve demo çalışma alanlarında arşiv, uyumluluk uyarıları, OCR inceleme, CMR, 390px mobil ePOD, mutabakat/uyuşmazlık ve `/track/[token]` ekranları (TR/EN/DE).
+- **Doğrulanan final komutları (`ace0de2` üzerinde, Docker PG `5434`):**
+  - `pnpm build`: **7/7** Turbo build görevi geçti (`10.84s`, 8 paket)
+  - `pnpm typecheck`: **12/12** Turbo typecheck görevi geçti (`8.00s`, 0 hata)
+  - `pnpm lint`: **2/2** görev geçti (`4.12s`, 0 hata; 2 mevcut TanStack Table uyarısı)
+  - `pnpm test`: **74/74** birim testi geçti (`2.43s`, 7 dosya)
+  - `pnpm test:migration`: **14/14** Prisma migration geçti (`14.28s`)
+  - `pnpm test:integration`: **41/41** PostgreSQL entegrasyon testi geçti (`31.77s`, 9 dosya)
+  - `pnpm test:e2e`: **19/19** Playwright web/demo E2E testi geçti (`68.50s`, `documents.spec.ts` ve 7 ekran görüntüsü `docs/screenshots/sprint-10/` dâhil)
+  - `pnpm test:e2e:backend`: **7/7** Playwright gerçek API + PostgreSQL E2E testi geçti (`53.96s`)
+  - Performans benchmark'ları (`benchmark-routing.cjs`, `benchmark-matching.cjs`): Kalıcı `DEFERRED_LOCAL_BENCHMARK` politikası gereği çalıştırılmadı.
+- **Dış engeller & ertelemeler:** `S3`, canlı malware tarayıcı, `tesseract` / harici OCR, nitelikli e-imza TSP, eFTI, canlı otorite doğrulaması ve HERE/PTV/Open-Meteo `BLOCKED_EXTERNAL_PROVIDER` statüsündedir.
+- **Sonraki ajan için not:** `sprint/10-digital-documents-trust` dalı temiz ve `AVAILABLE` durumdadır. **Kullanıcı açıkça talimat vermedikçe Sprint 10.5'e başlama**, `main` dalına merge etme veya büyük ölçekli benchmark koşma.
