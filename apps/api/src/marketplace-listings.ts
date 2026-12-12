@@ -45,6 +45,11 @@ function filter(query: MarketQuery): Prisma.MarketplaceListingWhereInput {
     vehicleType, trailerKind, category, mode, currency, minWeight, maxWeight, minPrice, maxPrice } = query;
   return {
     originCountry, destinationCountry, vehicleType, trailerKind, mode, currency,
+    AND: [
+      ...(query.body ? [{ terms:{ path:['shipment','body'], equals:query.body } }] : []),
+      ...(query.maxVolume ? [{ terms:{ path:['volumeM3'], lte:query.maxVolume } }] : []),
+      ...(query.maxPallets ? [{ terms:{ path:['pallets'], lte:query.maxPallets } }] : []),
+    ],
     originCity: originCity ? { contains: originCity, mode: 'insensitive' } : undefined,
     destinationCity: destinationCity ? { contains: destinationCity, mode: 'insensitive' } : undefined,
     category: category ? { equals: category, mode: 'insensitive' } : undefined,

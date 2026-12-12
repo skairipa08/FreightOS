@@ -5,6 +5,7 @@
       "dependsOn": [
         "^build"
       ],
+      "passThroughEnv": ["PRISMA_QUERY_ENGINE_LIBRARY", "PRISMA_SCHEMA_ENGINE_BINARY"],
       "outputs": [
         ".next/**",
         "!.next/cache/**",

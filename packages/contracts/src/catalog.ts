@@ -1,3 +1,4 @@
+import { cargoSpace } from './consolidation';
 import { z } from 'zod';
 import { idSchema } from './index';
 import { curveSchema, decimalInput, energySchema, evidenceClass } from './finance';
@@ -28,6 +29,7 @@ export const vehicleTechnical = z.strictObject({
   auxiliaryEnergy: energySchema.nullable().default(null),
 }).refine(row => !row.maxGrossKg || !row.curbKg || row.maxGrossKg > row.curbKg);
 export const registeredTechnical = z.strictObject({
+  space: cargoSpace.optional(),
   energy: energySchema.nullable().default(null), curbKg: mass, maxGrossKg: mass, maxCombinationKg: mass,
   heightMm: dimension, axleConfiguration: text, trailerKind: trailerKind.nullable().default(null),
 }).refine(row => !row.maxGrossKg || !row.curbKg || row.maxGrossKg > row.curbKg);

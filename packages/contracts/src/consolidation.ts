@@ -1,0 +1,48 @@
+import { z } from 'zod';
+
+const mm = z.number().int().positive().max(30000);
+const count = z.number().int().positive().max(10000);
+const body = z.enum(['PANEL','BOX','REEFER','OPEN','CURTAIN']);
+const temperature = z.tuple([z.number().min(-80),z.number().max(80)]).refine(([a,b])=>a<=b);
+export const cargoSpace = z.strictObject({
+  body, source: z.string().trim().min(2).max(120),
+  lengthMm:mm.optional(), widthMm:mm.optional(), heightMm:mm.optional(),
+  doorWidthMm:mm.optional(), doorHeightMm:mm.optional(),
+  equipment:z.array(z.string().trim().min(1).max(40)).max(20),
+  temperature:temperature.optional(), axleLimitsKg:z.array(z.number().int().positive()).min(2).max(12).optional(),
+  wheelbaseMm:mm.optional(), operatingTareKg:z.number().int().positive().max(100000).optional(),
+  externalMm:z.tuple([mm,mm,mm]).optional(), euroClass:z.string().max(20).optional(), co2Class:z.string().max(20).optional(),
+  powertrain:z.enum(['PETROL','HYBRID','OTHER']).optional(),
+});
+export const piece = z.strictObject({
+  quantity:count, unit:z.enum(['PIECE','CARTON','CRATE','PALLET']), kg:z.number().positive().max(100000),
+  sizeMm:z.tuple([mm,mm,mm]).optional(), rotate:z.boolean(), stackable:z.boolean(),
+  palletStandard:z.string().max(40).optional(),
+});
+const service = z.number().int().min(0).max(1440);
+export const consignment = z.strictObject({
+  lines:piece.array().min(1).max(40), shared:z.boolean(), body:body.optional(),
+  handling:z.array(z.string().trim().min(1).max(40)).max(20),
+  pickupMinutes:service, deliveryMinutes:service, temperature:temperature.optional(),
+  segregation:z.enum(['GENERAL','FOOD','CHEMICAL']), fragile:z.boolean().optional(), highValue:z.boolean().optional(),
+  loadingMetres:z.number().positive().max(50).optional(),
+  quote:z.strictObject({ basis:z.enum(['SHIPMENT','KG','PALLET','M3','LDM']),
+    rate:z.string().regex(/^\d{1,7}(?:\.\d{1,4})?$/).refine(v=>Number(v)>0),
+    minimum:z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/).optional() }).optional(),
+});
+export type Space = z.infer<typeof cargoSpace>;
+export type Consignment = z.infer<typeof consignment>;
+const id=z.uuid();
+export const planRequest = z.strictObject({
+  id, vehicleId:id, driverId:id, trailerId:id.nullable(), bookingIds:id.array().min(1).max(5).refine(a=>new Set(a).size===a.length),
+  order:z.array(z.string().max(40)).max(10).optional(),
+});
+export const planAction = z.strictObject({
+  version:count, action:z.enum(['RESERVE','RELEASE','CONFIRM','DISPATCH','STOP','CLOSE']),
+  review:z.string().trim().min(8).max(500).optional(),
+  event:z.strictObject({ stop:z.string().max(40), quantities:z.array(z.number().int().min(0).max(10000)).min(1).max(40),
+    outcome:z.enum(['OK','PARTIAL','REFUSED','DAMAGED','MISSING']), note:z.string().trim().min(3).max(300).optional(),
+    evidenceId:id.optional(), acknowledged:z.literal(true) }).optional(),
+});
+export type PlanRequest=z.infer<typeof planRequest>;
+export type PlanAction=z.infer<typeof planAction>;
