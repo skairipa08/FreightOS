@@ -426,5 +426,252 @@
       "family": "E-Tech FG L1 advance AC11",
       "energy": "ELECTRIC"
     }
+  },
+  {
+    "source": "fuso-ice",
+    "kind": "VARIANT",
+    "key": "canter-3s13-2500",
+    "manufacturer": "FUSO",
+    "family": "Canter",
+    "name": "3S13 Single 2500",
+    "category": "RIGID",
+    "market": "EU",
+    "evidence": "A",
+    "sourceRef": "Canter 3.5 Standard · Single / 3 · 2500 mm",
+    "technical": {
+      "wheelbaseMm": 2500,
+      "chassisPayloadKg": 1565,
+      "maxBodyLengthMm": 3500
+    },
+    "engine": {
+      "family": "3S13",
+      "energy": "DIESEL",
+      "powerKw": 96
+    }
+  },
+  {
+    "source": "fuso-ice",
+    "kind": "VARIANT",
+    "key": "canter-3s15-2800",
+    "manufacturer": "FUSO",
+    "family": "Canter",
+    "name": "3S15 Single 2800",
+    "category": "RIGID",
+    "market": "EU",
+    "evidence": "A",
+    "sourceRef": "Canter 3.5 Standard · Single / 3 · 2800 mm",
+    "technical": {
+      "wheelbaseMm": 2800,
+      "chassisPayloadKg": 1555,
+      "maxBodyLengthMm": 3995
+    },
+    "engine": {
+      "family": "3S15",
+      "energy": "DIESEL",
+      "powerKw": 110
+    }
+  },
+  {
+    "source": "fuso-ice",
+    "kind": "VARIANT",
+    "key": "canter-7c15-3400",
+    "manufacturer": "FUSO",
+    "family": "Canter",
+    "name": "7C15 Single 3400",
+    "category": "RIGID",
+    "market": "EU",
+    "evidence": "A",
+    "sourceRef": "Canter 7.5 Comfort · Single / 3 · 3400 mm",
+    "technical": {
+      "wheelbaseMm": 3400,
+      "chassisPayloadKg": 4940,
+      "maxBodyLengthMm": 4985
+    },
+    "engine": {
+      "family": "7C15",
+      "energy": "DIESEL",
+      "powerKw": 110
+    }
+  },
+  {
+    "source": "fuso-ice",
+    "kind": "VARIANT",
+    "key": "canter-7c18-4750",
+    "manufacturer": "FUSO",
+    "family": "Canter",
+    "name": "7C18 Single 4750",
+    "category": "RIGID",
+    "market": "EU",
+    "evidence": "A",
+    "sourceRef": "Canter 7.5 Comfort · Single / 3 · 4750 mm",
+    "technical": {
+      "wheelbaseMm": 4750,
+      "chassisPayloadKg": 4855,
+      "maxBodyLengthMm": 7210
+    },
+    "engine": {
+      "family": "7C18",
+      "energy": "DIESEL",
+      "powerKw": 129
+    }
+  },
+  {
+    "source": "fuso-bev",
+    "kind": "VARIANT",
+    "key": "ecanter-7c18e-3400m",
+    "manufacturer": "FUSO",
+    "family": "eCanter",
+    "name": "7C18e M 3400",
+    "category": "RIGID",
+    "market": "EU",
+    "evidence": "A",
+    "sourceRef": "7.49 t Comfort · Single / 3 · 3400 mm · M · tepe güç",
+    "technical": {
+      "wheelbaseMm": 3400,
+      "chassisPayloadKg": 4210,
+      "maxBodyLengthMm": 4985
+    },
+    "engine": {
+      "family": "Next Generation",
+      "energy": "ELECTRIC",
+      "powerKw": 129
+    }
+  },
+  {
+    "source": "fuso-bev",
+    "kind": "VARIANT",
+    "key": "ecanter-7c18e-4450m",
+    "manufacturer": "FUSO",
+    "family": "eCanter",
+    "name": "7C18e M 4450",
+    "category": "RIGID",
+    "market": "EU",
+    "evidence": "A",
+    "sourceRef": "7.49 t Comfort · Single / 3 · 4450 mm · M · tepe güç",
+    "technical": {
+      "wheelbaseMm": 4450,
+      "chassisPayloadKg": 4170,
+      "maxBodyLengthMm": 6718
+    },
+    "engine": {
+      "family": "Next Generation",
+      "energy": "ELECTRIC",
+      "powerKw": 129
+    }
+  },
+  {
+    "source": "fuso-bev",
+    "kind": "VARIANT",
+    "key": "ecanter-7c18e-4450l",
+    "manufacturer": "FUSO",
+    "family": "eCanter",
+    "name": "7C18e L 4450",
+    "category": "RIGID",
+    "market": "EU",
+    "evidence": "A",
+    "sourceRef": "7.49 t Comfort · Single / 3 · 4450 mm · L · tepe güç",
+    "technical": {
+      "wheelbaseMm": 4450,
+      "chassisPayloadKg": 3650,
+      "maxBodyLengthMm": 6718,
+      "batteryNominalKwh": 123.9
+    },
+    "engine": {
+      "family": "Next Generation",
+      "energy": "ELECTRIC",
+      "powerKw": 129
+    }
+  },
+  {
+    "source": "fuso-bev",
+    "kind": "VARIANT",
+    "key": "ecanter-7c18e-4750l",
+    "manufacturer": "FUSO",
+    "family": "eCanter",
+    "name": "7C18e L 4750",
+    "category": "RIGID",
+    "market": "EU",
+    "evidence": "A",
+    "sourceRef": "7.49 t Comfort · Single / 3 · 4750 mm · L · tepe güç",
+    "technical": {
+      "wheelbaseMm": 4750,
+      "chassisPayloadKg": 3660,
+      "maxBodyLengthMm": 7213,
+      "batteryNominalKwh": 123.9
+    },
+    "engine": {
+      "family": "Next Generation",
+      "energy": "ELECTRIC",
+      "powerKw": 129
+    }
+  },
+  {
+    "source": "ford-1833",
+    "kind": "VARIANT",
+    "key": "ford-1833-dc-4250",
+    "manufacturer": "Ford Trucks",
+    "family": "1833",
+    "name": "1833 DC Euro 6 4250",
+    "category": "RIGID",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "s.1-2 · yataksız kabin. 19 t teknik, 18 t yasal föy değeri.",
+    "technical": {
+      "wheelbaseMm": 4250,
+      "axleCount": 2,
+      "axleConfiguration": "4x2",
+      "technicalGrossKg": 19000,
+      "declaredLegalKg": 18000,
+      "euroClass": "Euro 6"
+    },
+    "engine": {
+      "family": "Ecotorq 9",
+      "energy": "DIESEL",
+      "powerKw": 243
+    }
+  },
+  {
+    "source": "ford-6x2",
+    "kind": "VARIANT",
+    "key": "ford-2533-dc",
+    "manufacturer": "Ford Trucks",
+    "family": "2533",
+    "name": "2533 DC GEN1.5",
+    "category": "RIGID",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "s.2 motor, s.6 DC kabin. Aks düzeni 6x2. Üstyapı ve kütleler belirsiz.",
+    "technical": {
+      "axleCount": 3,
+      "axleConfiguration": "6x2",
+      "euroClass": "Euro 6"
+    },
+    "engine": {
+      "family": "GEN1.5 Ecotorq",
+      "energy": "DIESEL",
+      "powerKw": 243
+    }
+  },
+  {
+    "source": "ford-6x2",
+    "kind": "VARIANT",
+    "key": "ford-2633-dc",
+    "manufacturer": "Ford Trucks",
+    "family": "2633",
+    "name": "2633 DC GEN1.5",
+    "category": "RIGID",
+    "market": "TR",
+    "evidence": "A",
+    "sourceRef": "s.2 motor, s.6 DC kabin. Aks düzeni 6x2. Üstyapı ve kütleler belirsiz.",
+    "technical": {
+      "axleCount": 3,
+      "axleConfiguration": "6x2",
+      "euroClass": "Euro 6"
+    },
+    "engine": {
+      "family": "GEN1.5 Ecotorq",
+      "energy": "DIESEL",
+      "powerKw": 243
+    }
   }
 ]

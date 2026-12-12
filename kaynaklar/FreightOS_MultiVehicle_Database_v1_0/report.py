@@ -15,7 +15,7 @@ def label(x,y,t,size=11,color='#183452',face='R'):
     c.setFont(face,size)
     c.drawString(x,y,t)
 def page(i,title):
-    label(44,790,'FREIGHTOS     /     TEKNİK REFERANS                                    12.12.2026     •     v1.0',11,'#1754bf','B')
+    label(44,790,'FREIGHTOS     /     TEKNİK REFERANS                                    13.12.2026     •     v1.0',11,'#1754bf','B')
     label(44,725,title,25,'#13263d','B')
     label(44,35,'ARAÇ VE ENERJİ VERİSİ     /     '+str(i)+'     •     Kaynak dizini ve tam kayıtlar aynı klasördedir.',9)
 def section(y,name,t):
@@ -29,9 +29,9 @@ def table(y,rows,pos):
         for x,t in zip(pos,row):
             label(x,y+2-i*32,t,10,'#183452' if i else '#ffffff','R' if i else 'B')
 page(1,'Ticari araç veritabanı')
-section(675,'Hangi araca ne yüklenebilir?', '129 aday aile kaydı araştırma kapsamını gösterir. 19 teknik varyantta yalnız kaynağın bildirdiği alanlar kullanılır. Bir filonun kullanılabilir yükünü ruhsat, takılı ekipman, sürücü ve gerçek boş kütle belirler. Ad benzerliği teknik eşdeğerlik sağlamaz.')
+section(675,'Hangi araca ne yüklenebilir?', '129 aday aile kaydı araştırma kapsamını gösterir. 30 teknik varyantta yalnız kaynağın bildirdiği alanlar kullanılır. Bir filonun kullanılabilir yükünü ruhsat, takılı ekipman, sürücü ve gerçek boş kütle belirler. Ad benzerliği teknik eşdeğerlik sağlamaz.')
 table(555,[['Varyant','Boş kg','Azami kg','İstiap kg','Kaynak'],['Courier 100 PS benzin','1259','1930','671','Ford 01/2024 s.2'],['Courier 100 PS dizel','1317','1985','669','Ford 01/2024 s.2'],['350L Frigo Trend OT','2542','3500','958','Ford 08/2023 s.9'],['NPR 10','—','9800','—','Anadolu Isuzu']],[53,215,285,364,435])
-section(365,'Ölçü tanımı', 'Ford satırlarında sürücü hariç, yakıt %90, en hafif donanım esas alınır. Courier için zeminde 1802 mm uzunluk, kemerler arasında 1220 mm genişlik ve arka kapıda 1120 mm yükseklik ayrı kısıtlardır. 2,9 m³ beyanı tek başına sığma garantisi vermez.')
+section(365,'Ölçü tanımı', 'Tablodaki Ford satırlarında sürücü hariç, yakıt %90, en hafif donanım esas alınır. Courier için zeminde 1802 mm uzunluk, kemerler arasında 1220 mm genişlik ve arka kapıda 1120 mm yükseklik ayrı kısıtlardır. 2,9 m³ beyanı tek başına sığma garantisi vermez.')
 section(242,'Enerji ve üstyapı', 'E-Transit Van için 68 kWh (Ford 03/2023 s.2), Kangoo Van E-Tech için 45 kWh (Renault Fransa) batarya bildirimi vardır. Kullanılabilir kapasite ve şarj kaybı ayrıca gerekir. Frigorifik kasa yardımcı enerjisi bilinmiyorsa maliyet eksiktir.')
 section(125,'Veri izi', 'database.json içindeki source alanı sources.json anahtarına bağlanır. Teknik ayrıntılar vehicle_variants.json ve body_configurations.json içindedir.')
 c.showPage()
@@ -41,4 +41,11 @@ table(555,[['Kayıt','Koşul','L/100 km','Kanıt'],['ICCT 2017','19.300 kg yük,
 section(395,'Ara değer ve maliyet', 'İki komşu yük noktası arasında oran (yük − alt yük) / (üst yük − alt yük) ile tüketim farkı çarpılıp alt değere eklenir. Alan dışında sonuç bilinmez. Enerji miktarı = karayolu km × tüketim / 100. Fiyat birimi enerji ile eşleşir. Eksik yol veya tarife kesin kâr üretmez.')
 section(267,'Birden çok gönderi', 'Durakta teslim edilen yük çıkarılır, alınan yük eklenir. Sonraki kesimde kalan kütle ve hacim yeniden hesaplanır. Toplam kütle dingil dağılımını doğrulamaz. Her siparişin teslimi kendi alımından sonra gelir. Sınırlı arama tüm ağ için en iyi sonucu garanti etmez.')
 section(145,'Doğrulama ve sınırlar', 'Beş C profili ve otuz nokta CPIE v0.2 s.5 ve 17 kaynaklıdır. 7,5–26 ton rijit sınıf aralıkları s.6 kaynaklıdır. Hafif ticari yük eğrileri, güncel geçiş ücretleri ve yasal uygunluk saha doğrulaması bekler. README.md içe aktarma ve kapsam sözlüğünü içerir.')
+c.showPage()
+page(3,'Şasi ve üstyapı sınırları')
+section(670,'Şasi taşıma payı', 'Şasiye eklenecek kasa, ekipman ve yük aynı kütle bütçesini kullanır. Üreticinin azami üstyapı uzunluğu içeride kullanılabilir yük uzunluğu değildir. Aşağıdaki FUSO tek kabin örnekleri araç ruhsatına otomatik aktarılmaz.')
+table(550,[['Model','Dingil (mm)','Şasi payı (kg)','Üstyapı sınırı (mm)'],['3S13','2500','1565','3500'],['7C18','4750','4855','7210'],['7C18e M','4450','4170','6718'],['7C18e L','4450','3650','6718']],[55,180,285,430])
+section(350,'Çelişki kaydı', 'FUSO eCanter 7,49 t teknik tablo M paketi için 82,6 kWh, aynı sayfanın batarya açıklaması 83,6 kWh verir. M alanı boş bırakıldı. L için iki bölümde de 123,9 kWh yazılıdır. Bu değer nominaldir. Kaynaklar fuso-ice ve fuso-bev.')
+section(225,'Farklı kütle tanımları', 'Ford Trucks 1833 DC teknik föyünde s.2 teknik üst sınır 19.000 kg, yasal toplam 18.000 kg olarak yer alır. Her iki değer kaynak kapsamıyla tutulur. Taşıyıcının güncel ruhsatı, üstyapı ve dingil kayıtları ayrıca gerekir.')
+section(112,'Veri denetimi', '196 kayıt ve 19 kaynak için validate.py kullanılır. coverage.json kapsamı ve eksikleri listeler. Kurallar ayrı olarak rules.json içindedir.')
 c.save()

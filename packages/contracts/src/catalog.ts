@@ -19,6 +19,8 @@ export const unitForEnergy: Record<z.infer<typeof energySchema>, z.infer<typeof 
   DIESEL: 'L_100KM', HVO: 'L_100KM', B100: 'L_100KM', LNG: 'KG_100KM', CNG: 'KG_100KM', ELECTRIC: 'KWH_100KM', HYDROGEN: 'KG_100KM',
 };
 export const vehicleTechnical = z.strictObject({
+  chassisPayloadKg: mass.optional(), maxBodyLengthMm: dimension.optional(),
+  technicalGrossKg: mass.optional(), declaredLegalKg: mass.optional(),
   wheelbaseMm: dimension.optional(), bayLengthMm: dimension.optional(), bayHeightMm: dimension.optional(), betweenArchesMm: dimension.optional(),
   rearDoorHeightMm: dimension.optional(), batteryNominalKwh: number.optional(), massBasis: text.optional(),
   curbKg: mass, maxGrossKg: mass, maxCombinationKg: mass, payloadKg: mass,

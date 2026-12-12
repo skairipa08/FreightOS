@@ -192,5 +192,109 @@
     "spec": {
       "batteryNominalKwh": 45
     }
+  },
+  {
+    "variantKey": "canter-3s13-2500",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 2500,
+      "chassisPayloadKg": 1565,
+      "maxBodyLengthMm": 3500
+    }
+  },
+  {
+    "variantKey": "canter-3s15-2800",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 2800,
+      "chassisPayloadKg": 1555,
+      "maxBodyLengthMm": 3995
+    }
+  },
+  {
+    "variantKey": "canter-7c15-3400",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 3400,
+      "chassisPayloadKg": 4940,
+      "maxBodyLengthMm": 4985
+    }
+  },
+  {
+    "variantKey": "canter-7c18-4750",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4750,
+      "chassisPayloadKg": 4855,
+      "maxBodyLengthMm": 7210
+    }
+  },
+  {
+    "variantKey": "ecanter-7c18e-3400m",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 3400,
+      "chassisPayloadKg": 4210,
+      "maxBodyLengthMm": 4985
+    }
+  },
+  {
+    "variantKey": "ecanter-7c18e-4450m",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4450,
+      "chassisPayloadKg": 4170,
+      "maxBodyLengthMm": 6718
+    }
+  },
+  {
+    "variantKey": "ecanter-7c18e-4450l",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4450,
+      "chassisPayloadKg": 3650,
+      "maxBodyLengthMm": 6718,
+      "batteryNominalKwh": 123.9
+    }
+  },
+  {
+    "variantKey": "ecanter-7c18e-4750l",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4750,
+      "chassisPayloadKg": 3660,
+      "maxBodyLengthMm": 7213,
+      "batteryNominalKwh": 123.9
+    }
+  },
+  {
+    "variantKey": "ford-1833-dc-4250",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4250,
+      "axleCount": 2,
+      "axleConfiguration": "4x2",
+      "technicalGrossKg": 19000,
+      "declaredLegalKg": 18000,
+      "euroClass": "Euro 6"
+    }
+  },
+  {
+    "variantKey": "ford-2533-dc",
+    "category": "RIGID",
+    "spec": {
+      "axleCount": 3,
+      "axleConfiguration": "6x2",
+      "euroClass": "Euro 6"
+    }
+  },
+  {
+    "variantKey": "ford-2633-dc",
+    "category": "RIGID",
+    "spec": {
+      "axleCount": 3,
+      "axleConfiguration": "6x2",
+      "euroClass": "Euro 6"
+    }
   }
 ]

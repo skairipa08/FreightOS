@@ -147,5 +147,45 @@
     "scope": "Kangoo Van E-Tech electric · batterie",
     "retrievedOn": "2026-12-12",
     "url": "https://professionnels.renault.fr/vehicules-utilitaires/kangoo-van-e-tech-electrique.html?bodyTypeCode=PT1261_fourgon_tole"
+  },
+  {
+    "key": "fuso-ice",
+    "publisher": "FUSO",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Canter, 3.5 Standard ve 7.5 Comfort tabloları. Tek kabin. Üstyapı öncesi şasi değerleri yük sınırı değildir.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://www.fuso-trucks.com/product/canter/7-5-tonnes/"
+  },
+  {
+    "key": "fuso-bev",
+    "publisher": "FUSO",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Next Generation eCanter 7.49 t. M paket tablosu 82,6 ve açıklama 83,6 kWh ile çelişiyor. M kapasitesi kullanılmaz. L nominal, menzil doğrulanmadı.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://www.fuso-trucks.com/product/ecanter/7-49-tonnes-e/"
+  },
+  {
+    "key": "ford-1833",
+    "publisher": "Ford Trucks",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "1833 DC Euro 6 TR. Teknik 19000, föyde yasal 18000 kg. Üstyapı sonrası istiap bilinmiyor.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://media.fordtrucks.com.tr/Uploads/vehicles-document/FORD_1833_DC_EU6_TR.pdf"
+  },
+  {
+    "key": "ford-6x2",
+    "publisher": "Ford Trucks",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "6x2 Yol Serisi. 2533/2633 kabin seçenekleri. Aks ve boş kütle sütunları tekil araca aktarılmadı.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://media.fordtrucks.com.tr/Uploads/teknikfoyler28022025/6x2yolserisi-tr.pdf"
   }
 ]
