@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { occupancy, optimise, type Job, type Capacity } from '@freightos/matching';
+import { combinations, occupancy, optimise, type Job, type Capacity } from '@freightos/matching';
 import { costManifest, allocateCommon, energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
 import { commercialScope } from '@freightos/routing';
 
@@ -99,6 +99,18 @@ test('reuse, fixed order, next obligation and bounded deterministic search', () 
   assert.deepEqual(search().best?.order, ['PA', 'PB', 'DA', 'DB']);
   assert.deepEqual(search(), search());
   assert.equal(optimise(van, [a, b]).best?.economics.profit, null);
+  assert.deepEqual(combinations(van, []), []);
+  assert.equal(combinations(van, [a, b], { onboard: ['B'] }).length, 1);
+  const fixedJobs = Array.from({ length: 5 }, (_, i) => ({
+    ...job(String(5 - i), 100, 1),
+    from: 'Depot',
+    pickup: [i * 3600000, i * 3600000] as [number, number],
+    delivery: [(i + 5) * 3600000, (i + 5) * 3600000] as [number, number],
+  }));
+  assert.ok(optimise(van, fixedJobs, { limit: 1 }).rejected.includes('FLOOR'));
+  const longVan = { ...van, space: { ...van.space!, lengthMm: 5000 } };
+  assert.equal(optimise(longVan, fixedJobs, { limit: 1 }).best?.stops.length, 10);
+  assert.equal(combinations(van, fixedJobs).length, 16);
 });
 test('bounded energy, explicit units and monetary reconciliation', () => {
   const terms: EnergyTerms = {

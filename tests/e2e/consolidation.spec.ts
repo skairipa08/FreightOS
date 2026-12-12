@@ -140,3 +140,19 @@ test('shipper publishes two package units, carrier filters and checks van fit', 
   await expect(page.locator('.matching-workspace')).toContainText(title);
   await capture('08-matching');
 });
+
+test('German small-screen comparison preserves the two-job draft', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('freightos-account-language', 'de'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/app/jobs');
+  const panel = page.getByTestId('manifest');
+  await panel.getByLabel('Motorfahrzeug').selectOption('75000000-0000-4000-8000-000000000114');
+  for (const city of ['Bursa', 'Gemlik']) await panel.getByRole('checkbox', { name: new RegExp(city) }).check();
+  await panel.getByRole('button', { name: 'Plan berechnen' }).click();
+  await panel.getByText('Mit erstem Auftrag vergleichen').click();
+  await expect(panel.locator('details').first()).toContainText('Δ');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await panel.locator('details button').first().click();
+  await expect(panel.locator('li')).toHaveCount(2);
+  await expect(panel.locator('header select option')).toHaveCount(2);
+});

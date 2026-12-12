@@ -316,6 +316,7 @@ export class CandidateFinder {
         trailerKind,
         technicalMaxCombinationKg: tech?.maxCombinationKg ?? cat?.technical?.maxCombinationKg ?? null,
         space: tech?.space,
+        energy: tech?.space?.powertrain ?? tech?.energy ?? cat?.engine?.energy,
         technicalMaxGrossKg: tech?.maxGrossKg ?? cat?.technical?.maxGrossKg ?? null,
         ...(adrDocs.hasAny ? {
           adrCertified: !adrDocs.expiredOrRejected,
@@ -465,7 +466,9 @@ export class CandidateFinder {
     const company = batch.companyProfile;
     const motor = batch.vehicleProfiles.get(vehicle.id);
     const driverProf = driver ? batch.driverProfiles.get(driver.id) : undefined;
-    const curveEntry = batch.consumptionCurves.get(vehicle.id) ?? batch.consumptionCurves.get('__ORG__');
+    const selectedCurve = batch.consumptionCurves.get(vehicle.id) ?? batch.consumptionCurves.get('__ORG__');
+    const energy = vehicle.energy ?? motor?.config.energy;
+    const curveEntry = energy && selectedCurve?.curve.energy !== energy ? undefined : selectedCurve;
 
     const hasKnownKm = loadedKm !== undefined && emptyKm !== undefined;
     const totalKmNum = hasKnownKm ? (Number(loadedKm) || 0) + (Number(emptyKm) || 0) : 0;

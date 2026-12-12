@@ -32,7 +32,7 @@ export const registeredTechnical = z.strictObject({
   space: cargoSpace.optional(),
   energy: energySchema.nullable().default(null), curbKg: mass, maxGrossKg: mass, maxCombinationKg: mass,
   heightMm: dimension, axleConfiguration: text, trailerKind: trailerKind.nullable().default(null),
-}).refine(row => !row.maxGrossKg || !row.curbKg || row.maxGrossKg > row.curbKg);
+}).refine(row => !row.energy || !row.space?.powertrain).refine(row => !row.maxGrossKg || !row.curbKg || row.maxGrossKg > row.curbKg);
 
 export const catalogSourceInput = z.strictObject({
   key, publisher: name, url: z.url({ protocol: /^https$/ }).optional(),

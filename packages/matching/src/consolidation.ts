@@ -1,5 +1,5 @@
 import type { MarketTerms, Space } from '@freightos/contracts';
-import { energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
+import { money, decimal, energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
 
 export type Load = Pick<
   MarketTerms,
@@ -31,6 +31,7 @@ export function occupancy(unit: Capacity, loads: Load[]) {
   for (const l of loads) {
     const cargo = l.shipment;
     if (loads.length > 1 && (l.mode === 'FTL' || !cargo?.shared)) hard.add('EXCLUSIVE');
+    if (cargo?.highValue || cargo?.fragile) review.add('SPECIAL_CARE');
     if (l.adr) hard.add('ADR_SPECIALIST');
     if (l.adr === null) review.add('ADR_UNKNOWN');
     if (cargo?.body && s && cargo.body !== s.body) hard.add('BODY');
@@ -70,7 +71,7 @@ export function occupancy(unit: Capacity, loads: Load[]) {
     if (l.volumeM3 === null && (!cargo || cargo.lines.some((p) => !p.sizeMm))) unknownVolume = true;
     volume += Math.max(derived, l.volumeM3 ?? 0);
     if (l.pallets === null && !cargo) unknownPallets = true;
-    pallets += l.pallets ?? slots;
+    pallets += Math.max(l.pallets ?? 0, slots);
   }
   const gross = unit.tareKg == null ? null : unit.tareKg + kg;
   if (unit.payloadKg === null) review.add('PAYLOAD_UNKNOWN');
@@ -254,7 +255,14 @@ export function optimise(unit: Capacity, jobs: Job[], opts: SearchOptions = {}) 
     }
   }
   if (opts.order) visit(opts.order, []);
-  else visit([], keys.slice().sort());
+  else {
+    // Earliest windows first keeps the unique time-feasible order reachable for five fixed jobs.
+    const deadline = (k: string) => map.get(k.slice(1))![k.startsWith('P') ? 'pickup' : 'delivery'][1];
+    visit(
+      [],
+      keys.slice().sort((a, b) => deadline(a) - deadline(b) || (a < b ? -1 : 1)),
+    );
+  }
   results.sort(
     (a, b) =>
       Number(a.economics.cost === null) - Number(b.economics.cost === null) ||
@@ -265,7 +273,7 @@ export function optimise(unit: Capacity, jobs: Job[], opts: SearchOptions = {}) 
       (a.order.join() < b.order.join() ? -1 : 1),
   );
   return {
-    algorithm: 'single-vehicle/1',
+    algorithm: 'single-vehicle/2',
     checked,
     partial,
     limit,
@@ -319,4 +327,33 @@ export function manifestProgress(
     0,
   );
   return { next, remaining: remaining(), actualKg };
+}
+
+// Keep the first job as an explicit anchor. All subsets are previews, never a release of another job.
+export function combinations(unit: Capacity, jobs: Job[], opts: SearchOptions = {}) {
+  if (!jobs.length) return [];
+  if (jobs.length > 5) throw new RangeError('CANDIDATES');
+  const mandatory = new Set([jobs[0].id, ...(opts.onboard ?? []), ...(opts.fixed ?? []).map((k) => k.slice(1))]);
+  const optional = jobs.filter((j) => !mandatory.has(j.id));
+  const result = [];
+  for (let mask = 0; mask < 2 ** optional.length; mask++) {
+    const picked = jobs.filter((j) => mandatory.has(j.id) || Boolean(mask & (1 << optional.indexOf(j))));
+    const s = optimise(unit, picked, { ...opts, order: undefined, limit: Math.min(24, opts.limit ?? 24) });
+    result.push({
+      ids: picked.map((j) => j.id),
+      order: s.best?.order ?? [],
+      checked: s.checked,
+      partial: s.partial,
+      rejected: s.best ? [] : s.rejected,
+      profit: s.best?.economics.profit ?? null,
+      revenue: s.best?.economics.revenue ?? null,
+      currency: s.best?.economics.currency ?? null,
+      peakKg: s.best ? Math.max(...s.best.stops.map((x) => x.after.kg)) : null,
+    });
+  }
+  const baseline = result[0];
+  return result.map((r) => {
+    const comparable = r.profit !== null && baseline.profit !== null && baseline.currency === r.currency;
+    return { ...r, delta: comparable ? money(decimal(r.profit!).sub(baseline.profit!)) : null };
+  });
 }

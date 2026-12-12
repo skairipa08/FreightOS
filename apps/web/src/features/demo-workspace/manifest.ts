@@ -1,5 +1,5 @@
 import { manifestView, planAction, planRequest, type ManifestView, type PlanAction } from '@freightos/contracts';
-import { optimise, manifestProgress, type Job } from '@freightos/matching';
+import { combinations, type SearchOptions, optimise, manifestProgress, type Job } from '@freightos/matching';
 import { check, record, type DemoRequest } from './operations';
 
 export type DemoManifest = { view: ManifestView; jobs: Job[]; events: NonNullable<PlanAction['event']>[] };
@@ -33,41 +33,44 @@ export function demoManifest({ state, id, body, method, organizationId, now }: D
       };
     });
     const tech = unit.registeredTechnical;
-    const search = optimise(
-      { ...unit, space: tech?.space, tareKg: tech?.space?.operatingTareKg, grossKg: tech?.maxGrossKg },
-      jobs,
-      {
-        order: req.order,
-        origin: 'Demo',
-        start: Math.min(...jobs.map((j) => j.pickup[0])) - 3600000,
-        road: () => ({ km: 22, minutes: 30, toll: '2', source: 'DEMO' }),
-        overhead: '35',
-        serviceCosts: '28',
-        energy: unit.id.endsWith('000114')
-          ? {
-              day: now.slice(0, 10),
-              unitPrice: '1.5',
-              priceUnit: 'L',
-              auxiliary: '0',
+    const capacity = {
+      ...unit,
+      space: tech?.space,
+      tareKg: tech?.space?.operatingTareKg,
+      grossKg: tech?.maxGrossKg,
+    };
+    const options: SearchOptions = {
+      order: req.order,
+      origin: 'Demo',
+      start: Math.min(...jobs.map((j) => j.pickup[0])) - 3600000,
+      road: () => ({ km: 22, minutes: 30, toll: '2', source: 'DEMO' }),
+      overhead: '35',
+      serviceCosts: '28',
+      energy: unit.id.endsWith('000114')
+        ? {
+            day: now.slice(0, 10),
+            unitPrice: '1.5',
+            priceUnit: 'L',
+            auxiliary: '0',
+            configuration: 'VAN',
+            curve: {
+              source: { label: 'DEMO', evidence: 'C' },
+              basis: 'PAYLOAD_KG',
               configuration: 'VAN',
-              curve: {
-                source: { label: 'DEMO', evidence: 'C' },
-                basis: 'PAYLOAD_KG',
-                configuration: 'VAN',
-                energy: 'DIESEL',
-                unit: 'L_100KM',
-                includesAdBlue: false,
-                includesIdle: false,
-                includesAuxiliary: false,
-                points: [
-                  { kg: '0', consumption: '9' },
-                  { kg: '1000', consumption: '12' },
-                ],
-              },
-            }
-          : undefined,
-      },
-    );
+              energy: 'DIESEL',
+              unit: 'L_100KM',
+              includesAdBlue: false,
+              includesIdle: false,
+              includesAuxiliary: false,
+              points: [
+                { kg: '0', consumption: '9' },
+                { kg: '1000', consumption: '12' },
+              ],
+            },
+          }
+        : undefined,
+    };
+    const search = optimise(capacity, jobs, options);
     const chosen = search.best;
     const view = manifestView.parse({
       ...req,
@@ -79,6 +82,7 @@ export function demoManifest({ state, id, body, method, organizationId, now }: D
       stops: chosen?.stops ?? [],
       review: chosen?.review ?? [],
       rejected: chosen ? [] : search.rejected,
+      comparisons: jobs.length > 1 ? combinations(capacity, jobs, options) : [],
       alternatives: search.alternatives.map((a) => a.order),
       checked: search.checked,
       partial: search.partial,

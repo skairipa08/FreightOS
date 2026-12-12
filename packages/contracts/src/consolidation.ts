@@ -171,6 +171,22 @@ export const manifestView = z.object({
   stops: manifestStop.array(),
   review: z.string().array(),
   rejected: z.string().array(),
+  comparisons: z
+    .array(
+      z.object({
+        ids: z.string().array(),
+        order: z.string().array(),
+        checked: z.number(),
+        partial: z.boolean(),
+        rejected: z.string().array(),
+        profit: z.string().nullable(),
+        revenue: z.string().nullable(),
+        currency: z.string().nullable(),
+        peakKg: z.number().nullable(),
+        delta: z.string().nullable(),
+      }),
+    )
+    .optional(),
   alternatives: z.array(z.string().array()),
   checked: z.number(),
   partial: z.boolean(),

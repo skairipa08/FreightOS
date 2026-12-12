@@ -186,9 +186,9 @@ export class FinanceEstimates {
       operationConflict('GROSS_WEIGHT_CONFLICT', 'Boş ağırlık, yük ve teknik azami ağırlığı kontrol edin.');
     }
     const rawPrivate = curveProfile?.data.kind === 'CONSUMPTION' ? curveProfile.data.configuration : undefined;
-    const privateCurve = rawPrivate && rawPrivate.configuration === configuration && (!energy || energy === rawPrivate.energy)
+    const privateCurve = !motorConfirmed?.space?.powertrain && rawPrivate && rawPrivate.configuration === configuration && (!energy || energy === rawPrivate.energy)
       && validSource(rawPrivate.source, input.date) ? rawPrivate : undefined;
-    const catalogCurve = privateCurve || input.curveProfileId ? null : await findCatalogCurve(tx, input.catalogCurveId, input.exampleP02, {
+    const catalogCurve = motorConfirmed?.space?.powertrain || privateCurve || input.curveProfileId ? null : await findCatalogCurve(tx, input.catalogCurveId, input.exampleP02, {
       day: input.date, mission: input.mission, energy, configuration, gross: loadedGross, emptyGross: combinationCurb?.toString()
         ?? (loadedGross ? decimal(loadedGross).sub(weightKg).toString() : emptyGross),
       variantKey: motorSpec?.key, axle: motorConfirmed?.axleConfiguration ?? motorSpec?.technical?.axleConfiguration,
@@ -274,7 +274,7 @@ export class FinanceEstimates {
     const profiles = [companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile, emptyProfile].flatMap(item => item ? [showProfile(item.row, false)] : []);
     const operations = trip ? auditTripMetrics(trip) : null;
     if (operations) result.explanations.push(...operations.warnings);
-    const unavailable = energy && energy !== 'DIESEL' && !(energy === 'ELECTRIC' && curve?.energy === 'ELECTRIC' && input.electricityPrice !== undefined) ? 'ENERGY_UNSUPPORTED'
+    const unavailable = motorConfirmed?.space?.powertrain || energy && energy !== 'DIESEL' && !(energy === 'ELECTRIC' && curve?.energy === 'ELECTRIC' && input.electricityPrice !== undefined) ? 'ENERGY_UNSUPPORTED'
       : input.catalogCurveId || input.exampleP02 || input.curveProfileId ? 'PROFILE_INCOMPATIBLE' : 'CURVE_MISSING';
     if (unavailable === 'ENERGY_UNSUPPORTED') result.explanations.push(unavailable);
     result.curveSelection = catalogCurve ? catalogSelection(catalogCurve, motorCatalog) : {

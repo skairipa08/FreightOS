@@ -62,6 +62,7 @@ export interface MatchingListingInput {
 }
 
 export interface MatchingVehicleInput {
+  energy?: string | null;
   space?: import('@freightos/contracts').Space;
   id: string;
   organizationId: string;

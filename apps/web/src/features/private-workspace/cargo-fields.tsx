@@ -38,6 +38,23 @@ const list = (v: FormDataEntryValue | null) =>
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean);
+function pair(f: FormData) {
+  const a = f.get('coolMin'),
+    b = f.get('coolMax');
+  return a || b ? [a ? Number(a) : NaN, b ? Number(b) : NaN] : undefined;
+}
+function Thermal({ range }: { range?: number[] }) {
+  const { tr } = useMarketCopy();
+  return (
+    <>
+      {['coolMin', 'coolMax'].map((k, i) => (
+        <FormField key={k} label={tr('Sıcaklık', 'Temperature', 'Temperatur') + (i ? ' max °C' : ' min °C')}>
+          <input type="number" name={k} min="-80" max="80" step="any" defaultValue={range?.[i]} />
+        </FormField>
+      ))}
+    </>
+  );
+}
 export function readSpace(f: FormData, prior?: Space) {
   if (!f.get('body')) return undefined;
   return {
@@ -45,6 +62,12 @@ export function readSpace(f: FormData, prior?: Space) {
     body: f.get('body'),
     source: f.get('spaceSource'),
     equipment: list(f.get('tools')),
+    temperature: pair(f),
+    powertrain: f.get('powertrain') || undefined,
+    axleLimitsKg: f.get('axles') ? list(f.get('axles')).map(Number) : undefined,
+    externalMm: f.get('exterior') ? list(f.get('exterior')).map(Number) : undefined,
+    euroClass: f.get('euro') || undefined,
+    co2Class: f.get('co2') || undefined,
     ...Object.fromEntries(codes.map((k) => [k, f.get(k + 'Space') ? Number(f.get(k + 'Space')) : undefined])),
   };
 }
@@ -76,6 +99,33 @@ export function SpaceFields({ value }: { value?: Space }) {
             <input type="number" min="1" name={k + 'Space'} defaultValue={value?.[k]} />
           </FormField>
         ))}
+        <Thermal range={value?.temperature} />
+        <FormField label={tr('Dış boy, en, yükseklik (mm)', 'External L, W, H (mm)', 'Außenmaße L, B, H (mm)')}>
+          <input name="exterior" placeholder="5200, 2000, 2300" defaultValue={value?.externalMm?.join(', ')} />
+        </FormField>
+        <FormField label={tr('Dingil sınırları (kg)', 'Axle limits (kg)', 'Achslasten (kg)')}>
+          <input name="axles" placeholder="1700, 1900" defaultValue={value?.axleLimitsKg?.join(', ')} />
+        </FormField>
+        <FormField label="Euro">
+          <input name="euro" defaultValue={value?.euroClass} />
+        </FormField>
+        <FormField label="CO₂">
+          <input name="co2" defaultValue={value?.co2Class} />
+        </FormField>
+        <FormField
+          label={tr(
+            'Diğer motor (maliyet hesaplanmaz)',
+            'Other powertrain (unpriced)',
+            'Sonstiger Antrieb (ohne Kalkulation)',
+          )}
+        >
+          <select name="powertrain" defaultValue={value?.powertrain}>
+            <option value="">—</option>
+            <option value="PETROL">{tr('Benzin', 'Petrol', 'Benzin')}</option>
+            <option value="HYBRID">{tr('Hibrit', 'Hybrid', 'Hybrid')}</option>
+            <option value="OTHER">{tr('Diğer', 'Other', 'Sonstige')}</option>
+          </select>
+        </FormField>
         <FormField label={tr('Ekipman listesi', 'Equipment list', 'Ausstattungsliste')}>
           <input name="tools" defaultValue={value?.equipment.join(', ')} />
         </FormField>
@@ -90,6 +140,7 @@ export function readCargo(f: FormData, prior?: Consignment) {
     return {
       ...prior?.lines[i],
       unit: f.get('unit' + v),
+      palletStandard: f.get('standard' + v) || undefined,
       quantity: nums('q' + v),
       kg: nums('kg' + v),
       sizeMm: dim.some(Boolean) ? dim : undefined,
@@ -101,6 +152,10 @@ export function readCargo(f: FormData, prior?: Consignment) {
     ? {
         ...prior,
         lines,
+        temperature: pair(f),
+        loadingMetres: f.get('ldm') ? nums('ldm') : undefined,
+        fragile: f.has('fragile'),
+        highValue: f.has('highValue'),
         shared: f.has('shared'),
         body: f.get('body') || undefined,
         handling: list(f.get('handling')),
@@ -166,6 +221,9 @@ export function CargoFields({ value }: { value?: Consignment }) {
                     <input name={v + i} type="number" min="1" defaultValue={l?.sizeMm?.[n]} />
                   </FormField>
                 ))}
+                <FormField label={tr('Palet standardı', 'Pallet standard', 'Palettenstandard')}>
+                  <input name={'standard' + i} defaultValue={l?.palletStandard} />
+                </FormField>
                 <label>
                   <input type="checkbox" name={'rotate' + i} defaultChecked={l?.rotate} />{' '}
                   {tr('Döndürülebilir', 'Rotation allowed', 'Drehbar')}
@@ -205,6 +263,7 @@ export function CargoFields({ value }: { value?: Consignment }) {
                 <option>KG</option>
                 <option>PALLET</option>
                 <option>M3</option>
+                <option>LDM</option>
               </select>
             </FormField>
             <FormField label={tr('Birim fiyat', 'Unit price', 'Einzelpreis')}>
@@ -214,6 +273,30 @@ export function CargoFields({ value }: { value?: Consignment }) {
               <input name="minimum" type="number" step="any" defaultValue={value?.quote?.minimum} />
             </FormField>
           </div>
+          <details>
+            <summary>{tr('Ek gereksinimler', 'Additional requirements', 'Weitere Anforderungen')}</summary>
+            <div className="operations-form-grid">
+              <Thermal range={value?.temperature} />
+              <FormField label={tr('Yükleme metresi', 'Loading metres', 'Lademeter')}>
+                <input
+                  name="ldm"
+                  type="number"
+                  step="any"
+                  min="0.001"
+                  max="50"
+                  defaultValue={value?.loadingMetres}
+                />
+              </FormField>
+              <label>
+                <input type="checkbox" name="fragile" defaultChecked={value?.fragile} />
+                {tr('Kırılabilir', 'Fragile', 'Zerbrechlich')}
+              </label>
+              <label>
+                <input type="checkbox" name="highValue" defaultChecked={value?.highValue} />
+                {tr('Değerli', 'High value', 'Wertgut')}
+              </label>
+            </div>
+          </details>
           <label>
             <input type="checkbox" name="shared" defaultChecked={value?.shared} />{' '}
             {tr('Alan paylaşımına izin ver', 'Allow shared capacity', 'Geteilte Kapazität erlauben')}

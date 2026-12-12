@@ -31,7 +31,7 @@ const technicalDto = (data: Prisma.JsonValue) => data ? registeredTechnical.pars
 const storedTechnical = (data: VehicleInput['registeredTechnical']) => data === undefined ? undefined : data ?? Prisma.DbNull;
 
 async function checkCatalog(tx: Prisma.TransactionClient, vehicle: Pick<VehicleInput, 'catalogVariantId' | 'type' | 'modelYear' | 'registeredTechnical'>) {
-  if (vehicle.type === 'TRAILER' && vehicle.registeredTechnical?.energy) {
+  if (vehicle.type === 'TRAILER' && (vehicle.registeredTechnical?.energy || vehicle.registeredTechnical?.space?.powertrain)) {
     operationConflict('CATALOG_SCOPE', 'Dorse için motor enerji türü seçilemez.');
   }
   if (!vehicle.catalogVariantId) return;

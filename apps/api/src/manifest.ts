@@ -18,7 +18,7 @@ import {
 import { ledgerTotals } from './finance-ledger';
 import { resolveProfile } from './finance-profiles';
 import { allocateCommon, money, costManifest, decimal } from '@freightos/cpie';
-import { manifestProgress, optimise, type Job, type Capacity } from '@freightos/matching';
+import { combinations, manifestProgress, optimise, type Job, type Capacity } from '@freightos/matching';
 import { buildTruckRouteProfile, commercialScope } from '@freightos/routing';
 import type { Prisma, PlanState, TripStatus } from '@prisma/client';
 import { z } from 'zod';
@@ -178,6 +178,7 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
   const snapshot = {
     ...(input.rates ? { energyProfile } : {}),
     input,
+    comparisons: jobs.length > 1 ? combinations(capacity, jobs) : [],
     jobs,
     search,
     capacity,
@@ -276,6 +277,7 @@ function show(row: Row) {
     partial: search.partial,
     checked: search.checked,
     rejected: best ? [] : search.rejected,
+    comparisons: (row.snapshot as unknown as Snapshot).comparisons,
     alternatives: search.alternatives.map((r) => r.order),
     rates: (row.snapshot as unknown as Snapshot).input.rates,
     review: (best?.review ?? []).filter((k) => !(priced && (k === 'COST_UNKNOWN' || k === 'ROAD_UNAVAILABLE'))),
