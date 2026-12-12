@@ -109,3 +109,7 @@ Ayrıntılı envanter ve uyumluluk notları [SKILL_INVENTORY.md](SKILL_INVENTORY
 - Sunucu tarafı Unicode CMR/e-CMR PDF üretimi için **`apps/api/package.json`** içine `pdfkit` (`0.21.0`, **MIT**, `@foliojs/pdfkit`) çalışma zamanı bağımlılığı ve `@types/pdfkit` (`0.17.7`, **MIT**) geliştirme bağımlılığı eklendi.
 - Türkçe, İngilizce ve Almanca karakter kapsamını işletim sistemi fontlarına bağımlı kalmadan sağlamak amacıyla **`apps/api/assets/fonts/Geist-Regular.ttf`** (**SIL Open Font License 1.1 / OFL-1.1**) yazı tipi paketi depoya dâhil edildi.
 - Harici ücretli OCR, S3 nesne depolama, zararlı yazılım tarayıcı veya nitelikli elektronik imza SaaS SDK'sı **eklenmedi**.
+
+## Sprint 11.1 · 21st.dev tasarım referansları
+
+[Business Metrics Bar](https://21st.dev/@shadcnspace/components/statistics-02), [Interactive Logs Table](https://21st.dev/@moumensoliman/components/interactive-logs-table-shadcnui) ve [Multi Step Form](https://21st.dev/@infiniterraetincelle/components/multi-step-form) içerik yoğunluğu ve görev sırası için değerlendirildi. Projeye harici kod, varlık veya bağımlılık aktarımı olmadı. Kilit dosyasına mevcut `@freightos/documents` çalışma alanı bağlantısı eklendi.

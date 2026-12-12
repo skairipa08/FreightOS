@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | — (`AVAILABLE`) |
-| Model | Son çalışma: Antigravity / Gemini 4 Neon (`High`) |
-| Aktif sprint | 11 · Pilot Readiness, Real Data Validation & Targeted UX Optimization (Tamamlandı) |
-| Aktif Git dalı | `sprint/11-pilot-readiness` |
-| Başlangıç commit'i | `ab7a2eb` (`sprint/10.5-signature-design` final HEAD; son test edilmiş kod `3e30dbe`) |
-| Son checkpoint commit'i | `dfa7829` (kod, migration, testler ve ekran görüntüleri) + kapanış dokümantasyon commit'i |
-| Görev başlangıç zamanı | 2026-12-12T12:45:00+03:00 |
-| Son güncelleme zamanı | 2026-12-12T14:04:00+03:00 |
-| Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/pilot_readiness_cpie_calibration` (`D:/FreightOS` ve komşu worktree'lere dokunulmaz) |
-| Sonraki görev | Kullanıcı açıkça talimat verdiğinde ve teknik tüketim veritabanı referansını sağladığında **Sprint 11.5 — Multi-Vehicle Intelligence & Consumption Database**'e başlamak veya yetkili dış servis anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, `S3_STORAGE_*`, `CLAMAV_LOCAL`) sağlandığında canlı pilot doğrulamalarını yürütmek. |
+| Aktif ajan | — (Codex checkpoint'i devredilebilir) |
+| Model | GPT-6 |
+| Aktif sprint | 11.1 · Frontend deneyimi |
+| Aktif Git dalı | `sprint/11.1-frontend-overhaul` |
+| Başlangıç commit'i | `18e207d` (`sprint/11-pilot-readiness`) |
+| Son checkpoint commit'i | `b051e04` |
+| Görev başlangıç zamanı | 2026-12-12T14:16:46+03:00 |
+| Son güncelleme zamanı | 2026-12-12T14:33:00+03:00 |
+| Görev durumu | `AVAILABLE` (Sprint 11.1 kısmi) |
+| Aktif çalışma alanı | `C:/Users/Administrator/.codex/worktrees/sprint-11.1/FreightOS` |
+| Sonraki görev | Raporun açık kapsamından devam et. Yayın öncesi depo görünürlüğünü ve Sprint 11 PR tabanını teyit et. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -613,3 +613,16 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
   - `pnpm test:e2e:backend`: **7/7** Playwright gerçek API + PostgreSQL E2E testi geçti
   - Performans benchmark'ları (`benchmark-routing.cjs`, `benchmark-matching.cjs`): Kalıcı `DEFERRED_LOCAL_BENCHMARK` politikası gereği çalıştırılmadı.
 - **Sonraki ajan için not:** `sprint/11-pilot-readiness` dalı temiz ve `AVAILABLE` durumdadır. Gerçek müşteri, rota veya tüketim verisi kullanılmadığı için pilot hedefleri açık beklemektedir. **Kullanıcı açıkça talimat vermedikçe ve tüketim veritabanı teknik referansı sağlanmadıkça Sprint 11.5 implementasyonuna başlama**, `main` dalına incelemesiz merge yapma veya büyük ölçekli benchmark koşma.
+
+
+### Görev kaydı · Sprint 11.1 frontend checkpoint
+
+- Tarih ve saat: 2026-12-12T14:33:00+03:00
+- Ajan / model: Codex / GPT-6
+- Başlangıç: `18e207d`. Son uygulama commit'i: `b051e04`.
+- Dal: `sprint/11.1-frontend-overhaul`. Durum: `AVAILABLE` (kısmi teslim).
+- Çalışma ve dosyalar: [Sprint 11.1 raporu](docs/SPRINT_11_1_REPORT.md). Çalışma alanı web sunumu, erişilebilirlik, i18n ve E2E testleri.
+- Mimari ve veritabanı: API ve şema değişikliği yok. pnpm kilit dosyası mevcut `@freightos/documents` bağlantısıyla eşitlendi.
+- Doğrulama: Build, lint (iki mevcut uyarı), 12 typecheck görevi, 78 birim testi, tam demo koşusunda 21 E2E ve son pilot değişikliklerinde hedefli Playwright/Axe geçti. Temiz PostGIS'te 15 migration ve 7 özel alan E2E testi geçti. Ayrı API entegrasyon ve migration yükseltme paketleri çalıştırılmadı.
+- GitHub: Yetkili public hedef GitHub'da `PRIVATE` görünüyor ve Sprint 11 taban dalı uzak depoda yok. Push ve PR bekliyor, uzak CI sonucu yok.
+- Devir: Geniş frontend yenilemesinin açık maddeleri raporda. Kullanıcının `D:/FreightOS` çalışma ağacındaki değişiklikleri korundu.

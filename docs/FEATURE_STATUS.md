@@ -131,6 +131,14 @@ Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
 | Gerçekleşen sefer karşılaştırması & CPIE kalibrasyonu | 7 boyutlu tahmin–gerçekleşen karşılaştırması (`GET /api/v1/pilot/trips/:id/actuals`: yakıt satın alımı tüketim sayılmaz, seçilmeyen dönüş kârı gerçekleşmiş kazanç yazılmaz, eski snapshot değiştirilmez) ve insan onaylı sürümlü `CpieCalibrationProposal` (`PROPOSED -> APPROVED | REJECTED`, gerçek müşteri verisi yoksa kalibrasyon üretilmez). |
 | Pilot ölçüm telemetrisi & hedefli UX düzeltmeleri | `PilotDecisionRecord` ile karar süresi, kabul/ret nedeni, maliyet kapsamı, kullanıcı düzeltmeleri ve yanlış olumlu takibi (`GET /api/v1/pilot/metrics`; müşteri verisi olmadan hedefler başarı sayılmaz). Routing masaüstü yapışkan harita ve açılır detaylar, Dashboard gerçek aksiyon özeti, Matching yoğunluk/güven ayrımı ve Mobil ePOD birleşik durum/koşullu alan düzeltmeleri uygulandı. |
 
+## Sprint 11.1 · Frontend deneyimi (kısmi)
+
+- Operasyon özeti öncelikli işlemleri önce gösterir ve demo kaynağını açıkça işaretler.
+- Pazaryeri teslimat penceresini ve sonuç sayısını listeler. Filtreler görünüm geçişinden sonra uygulanan değerlerle açılır.
+- Akıllı eşleştirme ekonomik tahmini, yol mesafesi kaynağını ve doğrulanmamış teslimat uygunluğunu ayrı gösterir.
+- Sefer Karar Merkezi isteğe bağlı maliyet alanlarını açılır bölümde sunar. Sürüş geçmişi beyanı takograf doğrulaması olarak değerlendirilmez.
+- Rota ekranında zaman ve bekleme denetimleri açılır. CPIE sonuç şeridi motorun kâr/km ve kâr/araç-gün değerlerini gösterir. ePOD formu teslimat noktası, miktar, kanıt ve onay sırasını izler.
+
 ## Sprint 11.5 · Multi-Vehicle Intelligence & Consumption Database (Planlı)
 
 - **Durum:** Yol haritasına eklendi (`PLANNED` — Sprint 11 içinde implementasyona başlanmadı; teknik referans bekleniyor).
