@@ -132,7 +132,10 @@ export class DocumentRequirementsService {
             organizationId: scope.organizationId,
             status: { in: ['ACTIVE', 'PENDING_UPLOAD'] },
           },
-          include: { links: true },
+          include: {
+            links: true,
+            versions: { orderBy: { versionNumber: 'desc' }, take: 1, select: { quarantined: true, scanStatus: true } },
+          },
         }),
       ]);
 
@@ -178,6 +181,8 @@ export class DocumentRequirementsService {
         validFrom: d.validFrom ? d.validFrom.toISOString().slice(0, 10) : null,
         validUntil: d.validUntil ? d.validUntil.toISOString().slice(0, 10) : null,
         currentVersionNumber: d.currentVersionNumber,
+        latestVersionQuarantined: d.versions[0]?.quarantined ?? false,
+        latestScanStatus: d.versions[0]?.scanStatus,
         links: d.links.map(l => ({ entityKind: l.entityKind, entityId: l.entityId })),
       }));
 

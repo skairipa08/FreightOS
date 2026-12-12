@@ -8,16 +8,72 @@ export interface PdfTextExtractionResult {
   pageCount: number;
   pagesText: string[];
   rawText: string;
+  truncated?: boolean;
 }
 
-export type StreamInflator = (compressed: Uint8Array) => Uint8Array;
+export type PdfParserLimitErrorCode =
+  | 'PDF_INPUT_TOO_LARGE'
+  | 'PDF_DECOMPRESSION_LIMIT_EXCEEDED'
+  | 'PDF_STREAM_LIMIT_EXCEEDED'
+  | 'PDF_OBJECT_LIMIT_EXCEEDED'
+  | 'PDF_PAGE_LIMIT_EXCEEDED'
+  | 'PDF_TIMEOUT_EXCEEDED';
+
+export class PdfParserLimitError extends Error {
+  constructor(
+    readonly code: PdfParserLimitErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'PdfParserLimitError';
+  }
+}
+
+export interface PdfParserLimits {
+  maxInputBytes: number;
+  maxStreamInflatedBytes: number;
+  maxTotalInflatedBytes: number;
+  maxStreams: number;
+  maxObjects: number;
+  maxPages: number;
+  maxCmapEntries: number;
+  maxOutputChars: number;
+  maxProcessingMs: number;
+}
+
+export const DEFAULT_PDF_PARSER_LIMITS: Readonly<PdfParserLimits> = {
+  maxInputBytes: 10 * 1024 * 1024, // 10 MB
+  maxStreamInflatedBytes: 2 * 1024 * 1024, // 2 MB per FlateDecode stream
+  maxTotalInflatedBytes: 8 * 1024 * 1024, // 8 MB cumulative inflated bytes
+  maxStreams: 256,
+  maxObjects: 4096,
+  maxPages: 100,
+  maxCmapEntries: 32_768,
+  maxOutputChars: 512 * 1024,
+  maxProcessingMs: 1_500,
+};
+
+export type StreamInflator = (compressed: Uint8Array, maxOutputBytes: number) => Uint8Array;
+
+function assertWithinDeadline(startedAt: number, maxProcessingMs: number): void {
+  if (Date.now() - startedAt > maxProcessingMs) {
+    throw new PdfParserLimitError('PDF_TIMEOUT_EXCEEDED', `PDF text extraction exceeded ${maxProcessingMs}ms budget.`);
+  }
+}
 
 function latin1Decode(bytes: Uint8Array, start = 0, end = bytes.length): string {
-  let out = '';
-  for (let i = start; i < end; i += 1) {
-    out += String.fromCharCode(bytes[i]);
+  const chunks: string[] = [];
+  const CHUNK_SIZE = 16_384;
+  for (let offset = start; offset < end; offset += CHUNK_SIZE) {
+    const sliceEnd = Math.min(end, offset + CHUNK_SIZE);
+    const sub = bytes.subarray(offset, sliceEnd);
+    let chunk = '';
+    for (let i = 0; i < sub.length; i += 1) {
+      chunk += String.fromCharCode(sub[i]);
+    }
+    chunks.push(chunk);
   }
-  return out;
+  return chunks.join('');
 }
 
 function decodeUtf16BeHex(hex: string): string {
@@ -36,15 +92,23 @@ function decodeUtf16BeHex(hex: string): string {
   return out;
 }
 
-function parseToUnicodeCMap(cmapText: string, map: Map<string, string>): void {
+function parseToUnicodeCMap(
+  cmapText: string,
+  map: Map<string, string>,
+  maxCmapEntries: number,
+  startedAt: number,
+  maxProcessingMs: number,
+): void {
   // Parse beginbfchar ... endbfchar (supports multi-codepoint targets like <002d 003e>)
   const bfCharRe = /beginbfchar([\s\S]*?)endbfchar/g;
   let m: RegExpExecArray | null;
   while ((m = bfCharRe.exec(cmapText)) !== null) {
+    assertWithinDeadline(startedAt, maxProcessingMs);
     const body = m[1];
     const pairRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F\s]+)>/g;
     let p: RegExpExecArray | null;
     while ((p = pairRe.exec(body)) !== null) {
+      if (map.size >= maxCmapEntries) return;
       map.set(p[1].toUpperCase(), decodeUtf16BeHex(p[2]));
     }
   }
@@ -54,16 +118,19 @@ function parseToUnicodeCMap(cmapText: string, map: Map<string, string>): void {
   // and `<start> <end> <dstStart>` without mis-matching entries inside `[...]`.
   const bfRangeRe = /beginbfrange([\s\S]*?)endbfrange/g;
   while ((m = bfRangeRe.exec(cmapText)) !== null) {
+    assertWithinDeadline(startedAt, maxProcessingMs);
     const body = m[1];
     const entryRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(?:\[([\s\S]*?)\]|<([0-9a-fA-F\s]+)>)/g;
     let e: RegExpExecArray | null;
     while ((e = entryRe.exec(body)) !== null) {
+      if (map.size >= maxCmapEntries) return;
       const startCode = Number.parseInt(e[1], 16);
       const endCode = Number.parseInt(e[2], 16);
       const keyWidth = e[1].length;
       if (e[3] !== undefined) {
         const targets = Array.from(e[3].matchAll(/<([0-9a-fA-F\s]+)>/g)).map(x => x[1]);
         for (let i = 0; i <= endCode - startCode && i < targets.length; i += 1) {
+          if (map.size >= maxCmapEntries) return;
           const key = (startCode + i).toString(16).toUpperCase().padStart(keyWidth, '0');
           map.set(key, decodeUtf16BeHex(targets[i]));
         }
@@ -71,6 +138,7 @@ function parseToUnicodeCMap(cmapText: string, map: Map<string, string>): void {
         const cleanDst = e[4].replace(/\s+/g, '');
         let dstCode = Number.parseInt(cleanDst, 16);
         for (let c = startCode; c <= endCode && c - startCode < 4096; c += 1) {
+          if (map.size >= maxCmapEntries) return;
           const key = c.toString(16).toUpperCase().padStart(keyWidth, '0');
           map.set(key, String.fromCharCode(dstCode));
           dstCode += 1;
@@ -166,14 +234,27 @@ function extractTextFromContentStream(
   streamText: string,
   fallbackCmap: ReadonlyMap<string, string>,
   cmapsByFontName: ReadonlyMap<string, ReadonlyMap<string, string>>,
-): string {
+  limits: { maxOutputChars: number; startedAt: number; maxProcessingMs: number },
+): { text: string; truncated: boolean } {
   const lines: string[] = [];
   let currentLine = '';
+  let emittedChars = 0;
+  let truncated = false;
   let activeCmap: ReadonlyMap<string, string> = fallbackCmap;
 
   const flushLine = () => {
     const trimmed = currentLine.replace(/\s+/g, ' ').trim();
-    if (trimmed) lines.push(trimmed);
+    if (trimmed) {
+      if (emittedChars + trimmed.length > limits.maxOutputChars) {
+        const remaining = Math.max(0, limits.maxOutputChars - emittedChars);
+        if (remaining > 0) lines.push(trimmed.slice(0, remaining));
+        emittedChars = limits.maxOutputChars;
+        truncated = true;
+      } else {
+        lines.push(trimmed);
+        emittedChars += trimmed.length + 1;
+      }
+    }
     currentLine = '';
   };
 
@@ -215,7 +296,12 @@ function extractTextFromContentStream(
     return decodeHexPdfString(hex, activeCmap);
   };
 
-  while (i < len) {
+  let stepCount = 0;
+  while (i < len && !truncated) {
+    stepCount += 1;
+    if ((stepCount & 4095) === 0) {
+      assertWithinDeadline(limits.startedAt, limits.maxProcessingMs);
+    }
     const ch = streamText[i];
     if (ch === '/') {
       const tfMatch = /^\/([A-Za-z0-9_.-]+)\s+[0-9.]+\s+Tf\b/.exec(streamText.slice(i, i + 64));
@@ -294,28 +380,59 @@ function extractTextFromContentStream(
     i += 1;
   }
   flushLine();
-  return lines.join('\n');
+  return { text: lines.join('\n'), truncated };
 }
 
 export function extractPdfText(
   pdfBytes: Uint8Array,
   inflate?: StreamInflator,
+  customLimits?: Partial<PdfParserLimits>,
 ): PdfTextExtractionResult {
+  const limits: PdfParserLimits = {
+    ...DEFAULT_PDF_PARSER_LIMITS,
+    ...(customLimits ?? {}),
+  };
+  const startedAt = Date.now();
+
+  if (pdfBytes.byteLength > limits.maxInputBytes) {
+    throw new PdfParserLimitError(
+      'PDF_INPUT_TOO_LARGE',
+      `PDF input exceeds maximum allowed size of ${limits.maxInputBytes} bytes.`,
+    );
+  }
+
   const rawLatin = latin1Decode(pdfBytes);
 
   // Count pages via `/Type /Page` (excluding `/Type /Pages`)
   const pageMatches = rawLatin.match(/\/Type\s*\/Page\b(?!s)/g);
   const declaredPageCount = pageMatches ? pageMatches.length : 0;
+  if (declaredPageCount > limits.maxPages) {
+    throw new PdfParserLimitError(
+      'PDF_PAGE_LIMIT_EXCEEDED',
+      `PDF page count (${declaredPageCount}) exceeds limit of ${limits.maxPages}.`,
+    );
+  }
 
   const decodedStreams: string[] = [];
   const fallbackCmap = new Map<string, string>();
   const cmapsByStreamObjId = new Map<string, Map<string, string>>();
+  let streamCount = 0;
+  let totalInflatedBytes = 0;
 
   // Locate every stream ... endstream block and associate with enclosing indirect object ID
   let pos = 0;
   while (pos < rawLatin.length) {
+    assertWithinDeadline(startedAt, limits.maxProcessingMs);
     const streamKwIdx = rawLatin.indexOf('stream', pos);
     if (streamKwIdx === -1) break;
+
+    streamCount += 1;
+    if (streamCount > limits.maxStreams) {
+      throw new PdfParserLimitError(
+        'PDF_STREAM_LIMIT_EXCEEDED',
+        `PDF stream count exceeds limit of ${limits.maxStreams}.`,
+      );
+    }
 
     const headerSlice = rawLatin.slice(Math.max(0, streamKwIdx - 512), streamKwIdx);
     const objMatches = Array.from(headerSlice.matchAll(/(\d+)\s+\d+\s+obj\b/g));
@@ -340,22 +457,66 @@ export function extractPdfText(
     let text = '';
     if (isFlate) {
       if (inflate) {
+        const remainingBudget = limits.maxTotalInflatedBytes - totalInflatedBytes;
+        if (remainingBudget <= 0) {
+          throw new PdfParserLimitError(
+            'PDF_DECOMPRESSION_LIMIT_EXCEEDED',
+            `PDF cumulative inflated size exceeded ${limits.maxTotalInflatedBytes} bytes.`,
+          );
+        }
+        const streamCap = Math.min(limits.maxStreamInflatedBytes, remainingBudget);
+        let inflated: Uint8Array | null = null;
         try {
-          const inflated = inflate(rawSlice);
+          inflated = inflate(rawSlice, streamCap);
+        } catch (err) {
+          const code = (err as { code?: string })?.code;
+          const msg = err instanceof Error ? err.message : '';
+          if (
+            err instanceof PdfParserLimitError
+            || code === 'ERR_BUFFER_TOO_LARGE'
+            || /maxOutputLength|buffer length|too large/i.test(msg)
+          ) {
+            throw new PdfParserLimitError(
+              'PDF_DECOMPRESSION_LIMIT_EXCEEDED',
+              `PDF FlateDecode stream exceeded maximum inflated size (${streamCap} bytes).`,
+            );
+          }
+          inflated = null;
+        }
+        if (inflated) {
+          if (inflated.byteLength > streamCap || totalInflatedBytes + inflated.byteLength > limits.maxTotalInflatedBytes) {
+            throw new PdfParserLimitError(
+              'PDF_DECOMPRESSION_LIMIT_EXCEEDED',
+              `PDF inflated data exceeded safety limit (${limits.maxTotalInflatedBytes} bytes).`,
+            );
+          }
+          totalInflatedBytes += inflated.byteLength;
           text = latin1Decode(inflated);
-        } catch {
-          text = '';
         }
       }
     } else {
+      if (rawSlice.byteLength > limits.maxStreamInflatedBytes) {
+        throw new PdfParserLimitError(
+          'PDF_DECOMPRESSION_LIMIT_EXCEEDED',
+          `PDF uncompressed stream exceeded ${limits.maxStreamInflatedBytes} bytes.`,
+        );
+      }
+      totalInflatedBytes += rawSlice.byteLength;
+      if (totalInflatedBytes > limits.maxTotalInflatedBytes) {
+        throw new PdfParserLimitError(
+          'PDF_DECOMPRESSION_LIMIT_EXCEEDED',
+          `PDF cumulative stream size exceeded ${limits.maxTotalInflatedBytes} bytes.`,
+        );
+      }
       text = latin1Decode(rawSlice);
     }
 
     if (text) {
       if (text.includes('beginbfchar') || text.includes('beginbfrange')) {
         const localCmap = new Map<string, string>();
-        parseToUnicodeCMap(text, localCmap);
+        parseToUnicodeCMap(text, localCmap, limits.maxCmapEntries, startedAt, limits.maxProcessingMs);
         for (const [k, v] of localCmap.entries()) {
+          if (fallbackCmap.size >= limits.maxCmapEntries) break;
           fallbackCmap.set(k, v);
         }
         if (objId) {
@@ -372,7 +533,18 @@ export function extractPdfText(
   const fontObjToCmapObj = new Map<string, string>();
   const objBlockRe = /(\d+)\s+\d+\s+obj\b([\s\S]*?)endobj/g;
   let om: RegExpExecArray | null;
+  let objectCount = 0;
   while ((om = objBlockRe.exec(rawLatin)) !== null) {
+    objectCount += 1;
+    if (objectCount > limits.maxObjects) {
+      throw new PdfParserLimitError(
+        'PDF_OBJECT_LIMIT_EXCEEDED',
+        `PDF object count exceeds limit of ${limits.maxObjects}.`,
+      );
+    }
+    if ((objectCount & 255) === 0) {
+      assertWithinDeadline(startedAt, limits.maxProcessingMs);
+    }
     const toUni = /\/ToUnicode\s+(\d+)\s+\d+\s+R\b/.exec(om[2]);
     if (toUni) {
       fontObjToCmapObj.set(om[1], toUni[1]);
@@ -383,6 +555,7 @@ export function extractPdfText(
   const fontDictRe = /\/Font\s*<<([^>]*)>>/g;
   let fd: RegExpExecArray | null;
   while ((fd = fontDictRe.exec(rawLatin)) !== null) {
+    assertWithinDeadline(startedAt, limits.maxProcessingMs);
     const entryRe = /\/([A-Za-z0-9_.-]+)\s+(\d+)\s+\d+\s+R\b/g;
     let fe: RegExpExecArray | null;
     while ((fe = entryRe.exec(fd[1])) !== null) {
@@ -396,14 +569,32 @@ export function extractPdfText(
     }
   }
 
-  const pagesText = decodedStreams
-    .map(stream => extractTextFromContentStream(stream, fallbackCmap, cmapsByFontName))
-    .filter(t => t.trim().length > 0);
+  const pagesText: string[] = [];
+  let remainingChars = limits.maxOutputChars;
+  let truncated = false;
+  for (const stream of decodedStreams) {
+    assertWithinDeadline(startedAt, limits.maxProcessingMs);
+    if (remainingChars <= 0) {
+      truncated = true;
+      break;
+    }
+    const res = extractTextFromContentStream(stream, fallbackCmap, cmapsByFontName, {
+      maxOutputChars: remainingChars,
+      startedAt,
+      maxProcessingMs: limits.maxProcessingMs,
+    });
+    if (res.truncated) truncated = true;
+    if (res.text.trim().length > 0) {
+      pagesText.push(res.text);
+      remainingChars -= res.text.length + 2;
+    }
+  }
 
   const pageCount = Math.max(declaredPageCount, pagesText.length, 1);
   return {
     pageCount,
     pagesText,
     rawText: pagesText.join('\n\n'),
+    ...(truncated ? { truncated: true } : {}),
   };
 }

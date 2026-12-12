@@ -23,6 +23,8 @@ const schema = z.object({
   S3_STORAGE_ACCESS_KEY_ID: z.string().trim().min(1).optional(),
   S3_STORAGE_SECRET_ACCESS_KEY: z.string().trim().min(1).optional(),
   OCR_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
+  DOCUMENTS_ALLOW_UNSCANNED_RELEASE: z.enum(['true', 'false']).optional(),
+  DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK: z.enum(['true', 'false']).optional(),
   MALWARE_SCANNER_MODE: z.enum(['UNCONFIGURED']).default('UNCONFIGURED'),
   ROUTING_PRIMARY_PROVIDER: providerEnum.optional(),
   ROUTING_FALLBACK_PROVIDER: providerEnum.optional(),
@@ -71,8 +73,17 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   if (config.NODE_ENV === 'production' && config.OCR_ALLOW_FIXTURE === 'true') {
     throw new Error('Üretimde FIXTURE OCR adaptörü etkinleştirilemez');
   }
+  if (config.NODE_ENV === 'production' && config.DOCUMENTS_ALLOW_UNSCANNED_RELEASE === 'true') {
+    throw new Error('Üretimde taranmamış belge karantina istisnası etkinleştirilemez');
+  }
   const allowOcrFixture =
     config.NODE_ENV !== 'production' && config.OCR_ALLOW_FIXTURE === 'true';
+  const allowUnscannedQuarantineRelease =
+    config.NODE_ENV !== 'production' && config.DOCUMENTS_ALLOW_UNSCANNED_RELEASE !== 'false';
+  const enforceMandatoryTripDocuments =
+    config.NODE_ENV === 'production'
+      ? config.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK !== 'false'
+      : config.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK === 'true';
   const documentStorageRoot = resolve(config.DOCUMENT_STORAGE_ROOT ?? resolve(process.cwd(), '.data', 'private-documents'));
 
   return {
@@ -86,6 +97,8 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     documents: {
       storageRoot: documentStorageRoot,
       allowOcrFixture,
+      allowUnscannedQuarantineRelease,
+      enforceMandatoryTripDocuments,
       malwareScannerMode: config.MALWARE_SCANNER_MODE,
       s3: {
         endpoint: config.S3_STORAGE_ENDPOINT ?? null,

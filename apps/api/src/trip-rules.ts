@@ -22,8 +22,14 @@ export function availabilityWindow({ from, to, excludeTripId }: { from?: string;
     plannedPickup: { lt: new Date(to) }, plannedDelivery: { gt: new Date(from) } } satisfies Prisma.TripWhereInput;
 }
 
-export async function verifyAssignment(tx: Prisma.TransactionClient, organizationId: string, input: TripInput, excludingId?: string,
-  snapshotWeight?: number) {
+export async function verifyAssignment(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  input: TripInput,
+  excludingId?: string,
+  snapshotWeight?: number,
+  options?: { enforceMandatoryDocuments?: boolean },
+) {
   const { vehicleId, trailerId, driverId, freightId, requiredEquipment } = input;
   const plannedPickup = new Date(input.plannedPickup);
   const plannedDelivery = new Date(input.plannedDelivery);
@@ -134,12 +140,18 @@ export async function verifyAssignment(tx: Prisma.TransactionClient, organizatio
     return validDocs.some(d => d.verificationStatus === 'VERIFIED') ? 'VERIFIED' as const : 'UNVERIFIED' as const;
   };
 
+  const missingMandatoryDocuments: string[] = [];
+  let hasUnverifiedMandatoryDocument = false;
+
   const driverLicenseState = checkDocStatus('DRIVER', driver.id, 'DRIVER_LICENSE');
   if (driverLicenseState === 'EXPIRED_OR_REJECTED') {
     operationConflict('LICENSE_EXPIRED', 'Sürücünün yüklenen ehliyet belgesi süresi dolmuş veya reddedilmiş.');
   }
   if (driverLicenseState === 'MISSING') {
     documentWarnings.push('DOCUMENT_MISSING_DRIVER_LICENSE');
+    missingMandatoryDocuments.push('DRIVER_LICENSE');
+  } else if (driverLicenseState !== 'VERIFIED') {
+    hasUnverifiedMandatoryDocument = true;
   }
 
   const bookingTerms = booking?.listing.terms as { adr?: boolean } | null | undefined;
@@ -154,8 +166,15 @@ export async function verifyAssignment(tx: Prisma.TransactionClient, organizatio
     if (driverAdr === 'EXPIRED_OR_REJECTED' || vehicleAdr === 'EXPIRED_OR_REJECTED') {
       operationConflict('DOCUMENT_EXPIRED_OR_REJECTED', 'ADR taşıma için gerekli sürücü veya araç ADR belgesi süresi dolmuş veya reddedilmiş.');
     }
+    if (driverAdr === 'MISSING') {
+      missingMandatoryDocuments.push('DRIVER_ADR_CERTIFICATE');
+    }
+    if (vehicleAdr === 'MISSING') {
+      missingMandatoryDocuments.push('VEHICLE_ADR_CERTIFICATE');
+    }
     if (driverAdr !== 'VERIFIED' || vehicleAdr !== 'VERIFIED') {
       documentWarnings.push('ADR_DOC_UNVERIFIED');
+      hasUnverifiedMandatoryDocument = true;
     }
   }
 
@@ -164,7 +183,12 @@ export async function verifyAssignment(tx: Prisma.TransactionClient, organizatio
     if (st === 'EXPIRED_OR_REJECTED') {
       operationConflict('DOCUMENT_EXPIRED_OR_REJECTED', `Atanan aracın zorunlu belgesi (${cat}) süresi dolmuş veya reddedilmiş.`);
     }
-    if (st === 'MISSING') documentWarnings.push(`DOCUMENT_MISSING_${cat}`);
+    if (st === 'MISSING') {
+      documentWarnings.push(`DOCUMENT_MISSING_${cat}`);
+      missingMandatoryDocuments.push(cat);
+    } else if (st !== 'VERIFIED') {
+      hasUnverifiedMandatoryDocument = true;
+    }
   }
 
   if (trailer) {
@@ -173,9 +197,40 @@ export async function verifyAssignment(tx: Prisma.TransactionClient, organizatio
       if (st === 'EXPIRED_OR_REJECTED') {
         operationConflict('DOCUMENT_EXPIRED_OR_REJECTED', `Atanan treylerin zorunlu belgesi (${cat}) süresi dolmuş veya reddedilmiş.`);
       }
-      if (st === 'MISSING') documentWarnings.push(`DOCUMENT_MISSING_${cat}`);
+      if (st === 'MISSING') {
+        documentWarnings.push(`DOCUMENT_MISSING_${cat}`);
+        missingMandatoryDocuments.push(cat);
+      } else if (st !== 'VERIFIED') {
+        hasUnverifiedMandatoryDocument = true;
+      }
     }
   }
 
-  return { freight, vehicle, trailer, driver, warnings, documentWarnings, payloadKg, plannedPickup, plannedDelivery };
+  if (options?.enforceMandatoryDocuments && missingMandatoryDocuments.length > 0) {
+    operationConflict(
+      'MANDATORY_DOCUMENT_MISSING',
+      `Sefer ataması için zorunlu belgeler eksik: ${missingMandatoryDocuments.join(', ')}.`,
+    );
+  }
+
+  // Missing mandatory documents NEVER produce COMPLIANT_VERIFIED.
+  const documentComplianceStatus: 'COMPLIANT_VERIFIED' | 'ACTION_REQUIRED' | 'UNVERIFIED' =
+    missingMandatoryDocuments.length > 0
+      ? 'ACTION_REQUIRED'
+      : hasUnverifiedMandatoryDocument
+        ? 'UNVERIFIED'
+        : 'COMPLIANT_VERIFIED';
+
+  return {
+    freight,
+    vehicle,
+    trailer,
+    driver,
+    warnings,
+    documentWarnings,
+    documentComplianceStatus,
+    payloadKg,
+    plannedPickup,
+    plannedDelivery,
+  };
 }

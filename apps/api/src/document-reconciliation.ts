@@ -1,7 +1,9 @@
 import {
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type {
   ApproveExtractionInput,
@@ -35,6 +37,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { AuditLogs } from './audit-logs';
 import { permits } from './authorization';
+import { CONFIG, type Config } from './config';
 import { decimal } from './cpie';
 import { isViewerRestrictedDocument } from './documents';
 import { DocumentExtractionProvider } from './extraction-provider';
@@ -144,6 +147,7 @@ export class DocumentReconciliationService {
     private readonly audit: AuditLogs,
     private readonly storage: LocalPrivateStorageProvider,
     private readonly extractionProvider: DocumentExtractionProvider,
+    @Optional() @Inject(CONFIG) private readonly config?: Config,
   ) {}
 
   async startExtraction(request: ApiRequest, documentId: string, input: StartExtractionInput) {
@@ -169,11 +173,18 @@ export class DocumentReconciliationService {
     if (!version || version.storageKey.startsWith('pending/') || version.storageKey.startsWith('PURGED_ANONYMIZED:')) {
       throw new NotFoundException();
     }
-    if (version.scanStatus === 'INFECTED') {
+    const isProd = this.config?.nodeEnv === 'production' || process.env.NODE_ENV === 'production';
+    if (
+      version.scanStatus === 'INFECTED'
+      || version.quarantined
+      || (isProd && version.scanStatus !== 'CLEAN')
+    ) {
       await this.audit.denied(request, documentId);
       throw new ForbiddenException({
         code: 'QUARANTINE_BLOCKED',
-        message: 'Virüslü işaretlenen dosya üzerinde metin çıkarımı yapılamaz.',
+        message: isProd && version.scanStatus !== 'CLEAN'
+          ? 'Üretim ortamında taraması CLEAN olmayan veya karantinadaki belge üzerinde OCR/metin ayrıştırma yapılamaz.'
+          : 'Karantinadaki veya virüslü işaretlenen dosya üzerinde metin çıkarımı yapılamaz.',
       });
     }
 

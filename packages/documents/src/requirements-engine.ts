@@ -33,6 +33,8 @@ export interface EvaluableDocumentRecord {
   validFrom: string | null; // YYYY-MM-DD
   validUntil: string | null; // YYYY-MM-DD
   currentVersionNumber: number;
+  latestVersionQuarantined?: boolean;
+  latestScanStatus?: 'QUARANTINED' | 'SCAN_UNAVAILABLE' | 'CLEAN' | 'INFECTED';
   links: ReadonlyArray<{ entityKind: DocumentEntityKind; entityId: string }>;
 }
 
@@ -190,9 +192,11 @@ export function evaluateRequirementRules(params: {
       let complianceStatus: RequirementComplianceStatus;
       let reasonCode = 'OK';
 
-      if (doc.verificationStatus === 'REJECTED') {
+      if (doc.verificationStatus === 'REJECTED' || doc.latestScanStatus === 'INFECTED') {
         complianceStatus = 'REJECTED';
-        reasonCode = `DOCUMENT_REJECTED_${rule.requiredCategory}`;
+        reasonCode = doc.latestScanStatus === 'INFECTED'
+          ? `DOCUMENT_INFECTED_${rule.requiredCategory}`
+          : `DOCUMENT_REJECTED_${rule.requiredCategory}`;
       } else if (
         doc.verificationStatus === 'EXPIRED'
         || (daysToday !== null && daysToday < 0)
@@ -206,6 +210,9 @@ export function evaluateRequirementRules(params: {
       } else if (doc.verificationStatus === 'VERIFICATION_UNAVAILABLE') {
         complianceStatus = 'VERIFICATION_UNAVAILABLE';
         reasonCode = `VERIFICATION_UNAVAILABLE_${rule.requiredCategory}`;
+      } else if (doc.latestVersionQuarantined === true) {
+        complianceStatus = 'PENDING_REVIEW';
+        reasonCode = `DOCUMENT_QUARANTINED_${rule.requiredCategory}`;
       } else if (
         (daysToday !== null && daysToday <= rule.expiringWarningDays)
         || (daysTransport !== null && daysTransport <= rule.expiringWarningDays)

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { DocumentCategory, ExtractionStatus, StartExtractionInput } from '@freightos/contracts';
-import { extractPdfText } from '@freightos/documents';
+import { extractPdfText, PdfParserLimitError } from '@freightos/documents';
 import { spawnSync } from 'node:child_process';
 import { inflateSync } from 'node:zlib';
 import { CONFIG, type Config } from './config';
@@ -144,19 +144,38 @@ export class DocumentExtractionProvider {
 
     // 1. Text-based PDF extraction FIRST (no unnecessary rasterization!)
     if (mimeType === 'application/pdf') {
-      const pdfResult = extractPdfText(bytes, compressed => new Uint8Array(inflateSync(compressed)));
-      if (pdfResult.rawText.trim().length > 0) {
-        const parsed = parseKeyValueLines(pdfResult.rawText, 'PDF_TEXT_STREAM');
-        return {
-          providerId: 'PDF_TEXT_EXTRACTOR',
-          modelVersion: 'pdf-cmap-v1',
-          status: 'NEEDS_REVIEW',
-          detectedCategory: parsed.detectedCategory ?? categoryHint ?? null,
-          rawText: pdfResult.rawText,
-          pageCount: pdfResult.pageCount,
-          errorCode: null,
-          fields: parsed.fields,
-        };
+      try {
+        const pdfResult = extractPdfText(
+          bytes,
+          (compressed, maxOutputBytes) => new Uint8Array(inflateSync(compressed, { maxOutputLength: maxOutputBytes })),
+        );
+        if (pdfResult.rawText.trim().length > 0) {
+          const parsed = parseKeyValueLines(pdfResult.rawText, 'PDF_TEXT_STREAM');
+          return {
+            providerId: 'PDF_TEXT_EXTRACTOR',
+            modelVersion: 'pdf-cmap-v1',
+            status: 'NEEDS_REVIEW',
+            detectedCategory: parsed.detectedCategory ?? categoryHint ?? null,
+            rawText: pdfResult.rawText,
+            pageCount: pdfResult.pageCount,
+            errorCode: null,
+            fields: parsed.fields,
+          };
+        }
+      } catch (err) {
+        if (err instanceof PdfParserLimitError) {
+          return {
+            providerId: 'PDF_TEXT_EXTRACTOR',
+            modelVersion: 'pdf-cmap-v1',
+            status: 'FAILED',
+            detectedCategory: null,
+            rawText: null,
+            pageCount: 0,
+            errorCode: err.code,
+            fields: [],
+          };
+        }
+        throw err;
       }
     }
 

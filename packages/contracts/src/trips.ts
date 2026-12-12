@@ -48,7 +48,12 @@ export const tripQuerySchema = pageQuerySchema.extend({
   sort: z.enum(['pickup', 'newest', 'delivery']).default('newest'),
 });
 export const tripPageSchema = z.object({ ...pageShape, items: z.array(tripItemSchema) });
-export const tripCheckSchema = z.object({ warnings: z.array(tripWarningSchema), payloadKg: z.number().nullable() });
+export const tripCheckSchema = z.object({
+  warnings: z.array(tripWarningSchema),
+  payloadKg: z.number().nullable(),
+  documentWarnings: z.array(z.string()).optional(),
+  documentComplianceStatus: z.enum(['COMPLIANT_VERIFIED', 'ACTION_REQUIRED', 'UNVERIFIED']).optional(),
+});
 export const tripContextSchema = z.object({ timeZone: z.string() });
 
 export type TripInput = z.infer<typeof tripInputSchema>;

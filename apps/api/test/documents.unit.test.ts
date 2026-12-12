@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  PdfParserLimitError,
   buildAmendedCmrRevision,
   buildBoundedInvoiceExternalRef,
   computeCmrRevisionContentHash,
@@ -22,8 +23,9 @@ import {
 } from '@freightos/documents';
 import type { CmrDocumentView, CmrParticulars, CmrRevisionView } from '@freightos/contracts';
 import { evaluateEligibility, type MatchingDriverInput, type MatchingListingInput, type MatchingVehicleInput } from '@freightos/matching';
-import { inflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { generateCmrPdf } from '../src/cmr-pdf';
+import { readConfig } from '../src/config';
 import { DocumentExtractionProvider } from '../src/extraction-provider';
 import {
   LocalPrivateStorageProvider,
@@ -624,5 +626,155 @@ describe('Sprint 10 · Documents Unit Tests', () => {
     assert.equal(totals.billableWaitMinutes, 60);
     assert.equal(totals.claimedAmount, '60.00');
     assert.equal(totals.legalDisclaimer, 'EVIDENCE_DOSSIER_NOT_BINDING_LEGAL_DECISION');
+  });
+
+  it('Sprint 10.5 closure: enforces PDF FlateDecode/page/stream/object limits, e-CMR Art. 3/5 & eFTI classification, production fail-closed config, and quarantined compliance guard', async () => {
+    // 1. Production config fail-closed blocks DOCUMENTS_ALLOW_UNSCANNED_RELEASE=true
+    assert.throws(
+      () =>
+        readConfig({
+          NODE_ENV: 'production',
+          DATABASE_URL: 'postgresql://user:pass@127.0.0.1:5432/freightos',
+          WEB_ORIGINS: 'https://freightos.example',
+          DOCUMENTS_ALLOW_UNSCANNED_RELEASE: 'true',
+        }),
+      /karantina istisnası/,
+    );
+    const prodCfg = readConfig({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://user:pass@127.0.0.1:5432/freightos',
+      WEB_ORIGINS: 'https://freightos.example',
+    });
+    assert.equal(prodCfg.documents.allowUnscannedQuarantineRelease, false);
+    assert.equal(prodCfg.documents.enforceMandatoryTripDocuments, true);
+
+    // 2. PDF FlateDecode zip-bomb protection (maxOutputLength) & page/stream limits
+    const bombContent = Buffer.from(`BT /F1 12 Tf (${'A'.repeat(250_000)}) Tj ET`, 'latin1');
+    const compressedBomb = deflateSync(bombContent);
+    const bombPdf = Buffer.concat([
+      Buffer.from('%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode /Length ' + compressedBomb.length + ' >>\nstream\n', 'latin1'),
+      compressedBomb,
+      Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1'),
+    ]);
+    assert.throws(
+      () =>
+        extractPdfText(
+          bombPdf,
+          (c, maxOut) => new Uint8Array(inflateSync(c, { maxOutputLength: maxOut })),
+          { maxStreamInflatedBytes: 16_384, maxTotalInflatedBytes: 32_768 },
+        ),
+      (err: unknown) => err instanceof PdfParserLimitError && err.code === 'PDF_DECOMPRESSION_LIMIT_EXCEEDED',
+    );
+
+    const manyPagesPdf = Buffer.from(
+      `%PDF-1.4\n${Array.from({ length: 12 }, (_, i) => `${i + 1} 0 obj\n<< /Type /Page >>\nendobj\n`).join('')}%%EOF\n`,
+      'latin1',
+    );
+    assert.throws(
+      () => extractPdfText(manyPagesPdf, undefined, { maxPages: 5 }),
+      (err: unknown) => err instanceof PdfParserLimitError && err.code === 'PDF_PAGE_LIMIT_EXCEEDED',
+    );
+
+    // Extraction provider catches PdfParserLimitError cleanly as FAILED (never throws OOM)
+    const overLimitBomb = deflateSync(Buffer.from(`BT (${'B'.repeat(3_000_000)}) Tj ET`, 'latin1'));
+    const overLimitPdf = Buffer.concat([
+      Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode /Length ${overLimitBomb.length} >>\nstream\n`, 'latin1'),
+      overLimitBomb,
+      Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1'),
+    ]);
+    const extractor = new DocumentExtractionProvider();
+    const bombOutcome = await extractor.extract({
+      bytes: overLimitPdf,
+      mimeType: 'application/pdf',
+      input: { preferFixture: false },
+    });
+    assert.equal(bombOutcome.status, 'FAILED');
+    assert.equal(bombOutcome.errorCode, 'PDF_DECOMPRESSION_LIMIT_EXCEEDED');
+
+    // 3. e-CMR Art. 3, Art. 5 & eFTI classification: eFTI is EU B2G inspection, NOT unconditional e-CMR requirement
+    const particulars = makeParticulars();
+    const trToCh = evaluateEcmrLegalStatus({
+      lifecycleStatus: 'SIGNED',
+      isInternational: true,
+      originCountry: 'TR',
+      destinationCountry: 'CH',
+      art5ProcedureAgreed: true,
+      particulars,
+      signaturesOnCurrentRevision: [
+        { signerPartyRole: 'CONSIGNOR', signatureMethod: 'QUALIFIED_ESIGNATURE', providerVerificationStatus: 'VERIFIED' },
+        { signerPartyRole: 'CARRIER', signatureMethod: 'QUALIFIED_ESIGNATURE', providerVerificationStatus: 'VERIFIED' },
+      ],
+    });
+    assert.equal(trToCh.legalValidityStatus, 'LEGALLY_VALID_ECMR');
+    assert.equal(trToCh.art3AuthenticationClass, 'QES_VERIFIED');
+    assert.equal(trToCh.art5ProcedureStatus, 'AGREED');
+    assert.equal(trToCh.eftiClassification?.applicableForEuAuthorityInspection, false);
+    assert.equal(trToCh.eftiClassification?.mandatoryForEcmrContractValidity, false);
+
+    const trToDeUnverifiedQes = evaluateEcmrLegalStatus({
+      lifecycleStatus: 'SIGNED',
+      isInternational: true,
+      originCountry: 'TR',
+      destinationCountry: 'DE',
+      art5ProcedureAgreed: true,
+      particulars,
+      signaturesOnCurrentRevision: [
+        { signerPartyRole: 'CONSIGNOR', signatureMethod: 'QUALIFIED_ESIGNATURE', providerVerificationStatus: 'BLOCKED_EXTERNAL_PROVIDER' },
+        { signerPartyRole: 'CARRIER', signatureMethod: 'QUALIFIED_ESIGNATURE', providerVerificationStatus: 'BLOCKED_EXTERNAL_PROVIDER' },
+      ],
+    });
+    assert.equal(trToDeUnverifiedQes.legalValidityStatus, 'NOT_LEGALLY_VALID_ECMR_UNQUALIFIED_SIGNATURE');
+    assert.equal(trToDeUnverifiedQes.art3AuthenticationClass, 'RELIABLE_ELECTRONIC_AUTH_UNVERIFIED');
+    assert.equal(trToDeUnverifiedQes.eftiClassification?.applicableForEuAuthorityInspection, true);
+    assert.equal(trToDeUnverifiedQes.eftiClassification?.mandatoryForEcmrContractValidity, false);
+
+    // 4. Quarantined or missing mandatory documents NEVER yield COMPLIANT_VERIFIED
+    const orgId = randomUUID();
+    const drvId = randomUUID();
+    const quarantinedEval = evaluateRequirementRules({
+      rules: [
+        {
+          id: randomUUID(),
+          organizationId: null,
+          ruleKey: 'DRIVER_LICENSE_REQUIRED',
+          ruleVersion: 1,
+          scopeKind: 'DRIVER',
+          countryCode: null,
+          requiredCategory: 'DRIVER_LICENSE',
+          conditionExpr: {},
+          expiringWarningDays: 30,
+          legalSource: 'Test',
+          effectiveFrom: '2026-01-01',
+          isActive: true,
+        },
+      ],
+      documents: [
+        {
+          id: randomUUID(),
+          category: 'DRIVER_LICENSE',
+          status: 'ACTIVE',
+          verificationStatus: 'VERIFIED',
+          verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+          validFrom: '2025-01-01',
+          validUntil: '2029-01-01',
+          currentVersionNumber: 1,
+          latestVersionQuarantined: true,
+          latestScanStatus: 'SCAN_UNAVAILABLE',
+          links: [{ entityKind: 'DRIVER', entityId: drvId }],
+        },
+      ],
+      context: {
+        organizationId: orgId,
+        todayUtc: '2026-12-14',
+        plannedTransportDate: '2026-12-20',
+        driver: { id: drvId },
+        routeCountries: ['TR', 'DE'],
+        adrRequired: false,
+        isInternational: true,
+      },
+      evaluatedAtUtc: '2026-12-14T10:00:00Z',
+    });
+    assert.notEqual(quarantinedEval.overallStatus, 'COMPLIANT_VERIFIED');
+    assert.equal(quarantinedEval.items[0].complianceStatus, 'PENDING_REVIEW');
   });
 });

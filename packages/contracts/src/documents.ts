@@ -566,6 +566,20 @@ export const cmrRevisionViewSchema = z.object({
   signatures: z.array(electronicSignatureRecordViewSchema).optional(),
 });
 
+export const art3AuthenticationClassSchema = z.enum([
+  'QES_VERIFIED',
+  'RELIABLE_ELECTRONIC_AUTH_UNVERIFIED',
+  'INTERNAL_APPROVAL_ONLY',
+  'SIMPLE_VISUAL_ONLY',
+  'UNSIGNED',
+]);
+
+export const eftiClassificationSchema = z.object({
+  applicableForEuAuthorityInspection: z.boolean(),
+  mandatoryForEcmrContractValidity: z.literal(false),
+  regulatoryScope: z.enum(['EU_B2G_AUTHORITY_INSPECTION', 'NON_EU_CORRIDOR_NOT_APPLICABLE']),
+});
+
 export const ecmrLegalEvaluationSchema = z.object({
   legalValidityStatus: cmrLegalValidityStatusSchema,
   treatyRef: z.literal('UNTC_XI_B_11_b'),
@@ -579,6 +593,9 @@ export const ecmrLegalEvaluationSchema = z.object({
     warnings: z.array(z.string()),
   }),
   art3SignatureReliability: z.enum(['ART3_QUALIFIED_TSP_REQUIRED', 'OPERATIONAL_APPROVAL_ONLY', 'SIMPLE_VISUAL_ONLY', 'UNSIGNED']),
+  art3AuthenticationClass: art3AuthenticationClassSchema.optional(),
+  art5ProcedureStatus: z.enum(['AGREED', 'MISSING_MUTUAL_AGREEMENT']).optional(),
+  eftiClassification: eftiClassificationSchema.optional(),
   reasons: z.array(z.string()),
 });
 

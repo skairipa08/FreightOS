@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Injectable, Module, NotFoundException, Optional, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { idSchema, marketBidTerms, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
   tripQuerySchema, tripSchema, tripTransitionSchema, tripTransitions, type TripInput, type TripPatch, type TripQuery, type TripTransition } from '@freightos/contracts';
@@ -6,6 +6,7 @@ import { Prisma, type Trip as TripRow, type TripStatusEvent } from '@prisma/clie
 import { randomUUID } from 'node:crypto';
 import { AuditLogs } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { CONFIG, ConfigModule, type Config } from './config';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { notice } from './marketplace-access';
@@ -29,7 +30,16 @@ const orders = {
 
 @Injectable()
 class Trips {
-  constructor(private readonly store: OperationsStore, private readonly audit: AuditLogs) {}
+  constructor(
+    private readonly store: OperationsStore,
+    private readonly audit: AuditLogs,
+    @Optional() @Inject(CONFIG) private readonly config?: Config,
+  ) {}
+
+  private enforceMandatoryDocs(): boolean {
+    return this.config?.documents.enforceMandatoryTripDocuments
+      ?? (process.env.NODE_ENV === 'production' || process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK === 'true');
+  }
 
   async context(request: ApiRequest) {
     const scope = this.store.scoped(request);
@@ -106,8 +116,15 @@ class Trips {
       const current = id ? await tx.trip.findFirst({ where: { organizationId, id } }) : null;
       if (id && !current) throw new NotFoundException();
       const weight = current?.freightId === input.freightId ? tripItem(current).snapshot.weightKg : undefined;
-      const { warnings, payloadKg } = await verifyAssignment(tx, organizationId, input, id, weight);
-      return { warnings, payloadKg };
+      const { warnings, documentWarnings, documentComplianceStatus, payloadKg } = await verifyAssignment(
+        tx,
+        organizationId,
+        input,
+        id,
+        weight,
+        { enforceMandatoryDocuments: this.enforceMandatoryDocs() },
+      );
+      return { warnings, documentWarnings, documentComplianceStatus, payloadKg };
     });
   }
 
@@ -120,8 +137,14 @@ class Trips {
           || !('version' in input) || input.version !== current.version || input.status !== current.status)) {
           operationConflict('TRIP_EDIT_CONFLICT', 'Yalnızca güncel taslak ve planlanmış sefer düzenlenebilir. Durumu sefer işlemlerinden değiştirin.');
         }
-        const { freight, vehicle, trailer, driver, warnings, plannedPickup, plannedDelivery } = await verifyAssignment(tx, organizationId, input, id,
-          current?.freightId === input.freightId ? tripItem(current).snapshot.weightKg : undefined);
+        const { freight, vehicle, trailer, driver, warnings, plannedPickup, plannedDelivery } = await verifyAssignment(
+          tx,
+          organizationId,
+          input,
+          id,
+          current?.freightId === input.freightId ? tripItem(current).snapshot.weightKg : undefined,
+          { enforceMandatoryDocuments: this.enforceMandatoryDocs() },
+        );
         const booking = await tx.transportBooking.findFirst({ where: { carrierId: organizationId, freightId: freight.id, status: 'CONFIRMED' },
           select: { snapshot: true, id: true, listing: { select: { organizationId: true } } } });
         if (booking) {
@@ -180,7 +203,9 @@ class Trips {
         const status = input.status;
         if (status === 'PLANNED' || status === 'LOADING') {
           const planned = tripItem(current);
-          await verifyAssignment(tx, organizationId, { ...planned, status: 'PLANNED' }, id, planned.snapshot.weightKg);
+          await verifyAssignment(tx, organizationId, { ...planned, status: 'PLANNED' }, id, planned.snapshot.weightKg, {
+            enforceMandatoryDocuments: this.enforceMandatoryDocs(),
+          });
         }
         if (status === 'LOADING') {
           const ids = current.trailerId ? [current.vehicleId, current.trailerId] : [current.vehicleId];
@@ -302,5 +327,5 @@ class TripController {
   }
 }
 
-@Module({ imports: [OperationsStoreModule, AuthorizationModule], controllers: [TripController], providers: [Trips] })
+@Module({ imports: [ConfigModule, OperationsStoreModule, AuthorizationModule], controllers: [TripController], providers: [Trips] })
 export class TripsModule {}

@@ -926,6 +926,19 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     await server.get(`${api}/finance/invoices`).set(carrierViewer).expect(403);
     await server.get(`${api}/finance/invoices`).set(carrierDispatcher).expect(403);
 
+    // Sprint 10.5 closure: Quarantined untrusted file MUST be blocked from OCR/extraction (403 QUARANTINE_BLOCKED)
+    const blockedExtract = await server.post(`${api}/documents/${invDocMeta.document.id}/extract`)
+      .set(carrierOwner)
+      .send({ preferFixture: false })
+      .expect(403);
+    assert.equal(blockedExtract.body.code, 'QUARANTINE_BLOCKED');
+
+    // Release quarantine in non-production test mode before extraction
+    await server.post(`${api}/documents/${invDocMeta.document.id}/versions/${invDocMeta.version.id}/quarantine-release`)
+      .set(carrierOwner)
+      .send({ acknowledgeUnscannedRisk: true, reason: 'Verified test fuel invoice text' })
+      .expect(200);
+
     // Extraction runs & caches idempotently; NEVER auto-creates DocumentInvoice
     const job1 = documentExtractionJobViewSchema.parse(
       (await server.post(`${api}/documents/${invDocMeta.document.id}/extract`).set(carrierOwner).send({ preferFixture: false }).expect(200)).body,
@@ -1380,5 +1393,141 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     );
     assert.equal(p1.paidAmount, '100.00');
     assert.equal(p2.paidAmount, '100.00', 'Duplicate payment with same requestKey must not double-count paidAmount');
+  });
+
+  await t.test('Sprint 10.5 closure: production quarantine block, multi-version anonymization purge, VIEWER category filter, and trip compliance check', async () => {
+    // 1. Multi-version anonymization purges BOTH v1 and v2 binaries, scrubs OCR & revokes shares/download tokens
+    const mvMeta = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'WAYBILL',
+        title: 'Multi-Version Anonymize Test',
+        containsPersonalData: false, // Even when containsPersonalData=false, explicit anonymize must purge all binaries!
+        originalFileName: 'v1-secret.txt',
+        mimeType: 'text/plain',
+      }).expect(201)).body,
+    );
+    await server.post(`${api}${mvMeta.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('Issuer: PII Carrier v1\nInvoice No: MV-001', 'utf8')).expect(200);
+    await server.post(`${api}/documents/${mvMeta.document.id}/versions/${mvMeta.version.id}/quarantine-release`)
+      .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Release v1 for extraction' }).expect(200);
+    await server.post(`${api}/documents/${mvMeta.document.id}/extract`)
+      .set(carrierOwner).send({ preferFixture: false }).expect(200);
+
+    const v2Meta = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents/${mvMeta.document.id}/versions`).set(carrierOwner).send({
+        originalFileName: 'v2-secret.txt',
+        mimeType: 'text/plain',
+      }).expect(201)).body,
+    );
+    await server.post(`${api}${v2Meta.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('Issuer: PII Carrier v2\nInvoice No: MV-002', 'utf8')).expect(200);
+    await server.post(`${api}/documents/${mvMeta.document.id}/versions/${v2Meta.version.id}/quarantine-release`)
+      .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Release v2' }).expect(200);
+
+    const mvShare = await server.post(`${api}/documents/${mvMeta.document.id}/shares`)
+      .set(carrierOwner).send({ targetOrgId: shipper.id, allowDownload: true }).expect(201);
+    const mvTok = documentDownloadTokenResponseSchema.parse(
+      (await server.post(`${api}/documents/${mvMeta.document.id}/download-token`).set(carrierOwner).send({}).expect(201)).body,
+    );
+
+    const versionsBefore = await db.documentVersion.findMany({ where: { documentId: mvMeta.document.id } });
+    assert.equal(versionsBefore.length, 2);
+    for (const v of versionsBefore) {
+      assert.equal(await storage.exists(v.storageKey), true);
+    }
+
+    const docBeforeAnon = documentViewSchema.parse(
+      (await server.get(`${api}/documents/${mvMeta.document.id}`).set(carrierOwner).expect(200)).body,
+    );
+    await server.post(`${api}/documents/${mvMeta.document.id}/anonymize`)
+      .set(carrierOwner)
+      .send({ reason: 'Full GDPR erasure test', version: docBeforeAnon.version })
+      .expect(200);
+
+    for (const v of versionsBefore) {
+      assert.equal(await storage.exists(v.storageKey), false, `Expected version ${v.versionNumber} binary to be purged`);
+    }
+    const shareAfter = await db.documentShare.findUniqueOrThrow({ where: { id: mvShare.body.id } });
+    assert.ok(shareAfter.revokedAt, 'Active share must be revoked on anonymization');
+    await server.get(`${api}/documents/download/${mvTok.token}`).set({ Cookie: carrierOwner.Cookie }).expect(403);
+    const jobsAfter = await db.documentExtractionJob.findMany({
+      where: { documentId: mvMeta.document.id },
+      include: { fields: true },
+    });
+    assert.ok(jobsAfter.length >= 1);
+    assert.equal(jobsAfter[0].rawText, null);
+    assert.ok(jobsAfter[0].fields.every(f => f.rawText === '[ANONYMIZED]' && f.normalizedValue === '[ANONYMIZED]'));
+
+    // 2. VIEWER category filter must preserve requested non-restricted category without leaking other categories
+    const viewerCmrList = await server.get(`${api}/documents?category=CMR`).set(carrierViewer).expect(200);
+    assert.ok(
+      (viewerCmrList.body.items as Array<{ category: string }>).every(item => item.category === 'CMR'),
+      'VIEWER ?category=CMR filter must only return CMR documents',
+    );
+
+    // 3. Production quarantine isolation: when NODE_ENV=production, SCAN_UNAVAILABLE release & download are blocked
+    const prodDoc = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'WAYBILL',
+        title: 'Prod Quarantine Guard',
+        containsPersonalData: false,
+        originalFileName: 'prod-guard.txt',
+        mimeType: 'text/plain',
+      }).expect(201)).body,
+    );
+    await server.post(`${api}${prodDoc.uploadPath.replace('/api/v1', '')}`)
+      .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('unscanned prod doc', 'utf8')).expect(200);
+
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const prodRel = await server.post(`${api}/documents/${prodDoc.document.id}/versions/${prodDoc.version.id}/quarantine-release`)
+        .set(carrierOwner)
+        .send({ acknowledgeUnscannedRisk: true, reason: 'Attempt release in prod' })
+        .expect(403);
+      assert.equal(prodRel.body.code, 'UNSCANNED_RELEASE_BLOCKED_IN_PRODUCTION');
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+
+    // 4. Trip compliance check never reports COMPLIANT_VERIFIED when mandatory documents are missing
+    const freshFreight = await db.freightListing.create({
+      data: {
+        organizationId: carrier.id,
+        originCity: 'İstanbul',
+        originCountry: 'TR',
+        destinationCity: 'Wien',
+        destinationCountry: 'AT',
+        cargo: 'General Cargo Compliance Check',
+        pickupDate: new Date('2027-03-10'),
+        weightKg: 10000,
+        distanceKm: 1500,
+        rateAmount: '2500.00',
+        currency: 'EUR',
+      },
+    });
+    const freshDriver = await db.driver.create({
+      data: {
+        organizationId: carrier.id,
+        firstName: 'Compliance',
+        lastName: `Driver ${suf}`,
+        licenseClass: 'CE',
+        licenseExpires: new Date('2030-01-01'),
+        status: 'AVAILABLE',
+      },
+    });
+    const checkRes = await server.post(`${api}/trips/check`).set(carrierOwner).send({
+      freightId: freshFreight.id,
+      vehicleId: tractor.id,
+      trailerId: trailer.id,
+      driverId: freshDriver.id,
+      plannedPickup: '2027-03-10T08:00:00.000Z',
+      plannedDelivery: '2027-03-12T18:00:00.000Z',
+      requiredEquipment: 'Curtainsider',
+      note: null,
+      status: 'PLANNED',
+    }).expect(200);
+    assert.equal(checkRes.body.documentComplianceStatus, 'ACTION_REQUIRED');
+    assert.ok(Array.isArray(checkRes.body.documentWarnings) && checkRes.body.documentWarnings.length > 0);
   });
 });

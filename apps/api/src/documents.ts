@@ -2,8 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type {
   AnonymizeDocumentInput,
@@ -42,6 +44,7 @@ import {
 } from '@prisma/client';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditLogs } from './audit-logs';
+import { CONFIG, type Config } from './config';
 import type { ApiRequest } from './http';
 import { Memberships } from './memberships';
 import { operationConflict, OperationsStore } from './operations-store';
@@ -206,7 +209,17 @@ export class DocumentsService {
     private readonly memberships: Memberships,
     private readonly storage: LocalPrivateStorageProvider,
     private readonly scanner: UnconfiguredMalwareScanner,
+    @Optional() @Inject(CONFIG) private readonly config?: Config,
   ) {}
+
+  private isProductionMode(): boolean {
+    return this.config?.nodeEnv === 'production' || process.env.NODE_ENV === 'production';
+  }
+
+  private canReleaseUnscanned(): boolean {
+    if (this.isProductionMode()) return false;
+    return this.config?.documents.allowUnscannedQuarantineRelease ?? true;
+  }
 
   async assertLinkTargetOwned(
     tx: Prisma.TransactionClient,
@@ -374,21 +387,29 @@ export class DocumentsService {
     }
 
     const now = new Date();
+    const andFilters: Prisma.DocumentWhereInput[] = [];
+    if (query.category) andFilters.push({ category: query.category });
+    if (query.entityKind || query.entityId) {
+      andFilters.push({
+        links: {
+          some: {
+            ...(query.entityKind ? { entityKind: query.entityKind } : {}),
+            ...(query.entityId ? { entityId: query.entityId } : {}),
+          },
+        },
+      });
+    }
+    if (scope.role === 'VIEWER') {
+      andFilters.push({
+        category: { notIn: [...VIEWER_RESTRICTED_DOCUMENT_CATEGORIES] },
+        links: { none: { entityKind: { in: [...VIEWER_RESTRICTED_ENTITY_KINDS] } } },
+      });
+    }
     const where: Prisma.DocumentWhereInput = {
       ...this.store.scoped(request),
-      ...(query.category ? { category: query.category } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.verificationStatus ? { verificationStatus: query.verificationStatus } : {}),
-      ...(query.entityKind || query.entityId
-        ? {
-            links: {
-              some: {
-                ...(query.entityKind ? { entityKind: query.entityKind } : {}),
-                ...(query.entityId ? { entityId: query.entityId } : {}),
-              },
-            },
-          }
-        : {}),
+      ...(andFilters.length > 0 ? { AND: andFilters } : {}),
       ...(query.expiringWithinDays
         ? {
             validUntil: {
@@ -403,12 +424,6 @@ export class DocumentsService {
               { documentNumber: { contains: query.search, mode: 'insensitive' } },
               { issuingAuthority: { contains: query.search, mode: 'insensitive' } },
             ],
-          }
-        : {}),
-      ...(scope.role === 'VIEWER'
-        ? {
-            category: { notIn: [...VIEWER_RESTRICTED_DOCUMENT_CATEGORIES] },
-            links: { none: { entityKind: { in: [...VIEWER_RESTRICTED_ENTITY_KINDS] } } },
           }
         : {}),
     };
@@ -745,6 +760,13 @@ export class DocumentsService {
       if (version.scanStatus === 'INFECTED') {
         operationConflict('INFECTED_FILE_CANNOT_BE_RELEASED', 'Virüslü işaretlenen dosya karantinadan çıkarılamaz.');
       }
+      if (version.scanStatus !== 'CLEAN' && !this.canReleaseUnscanned()) {
+        await this.audit.denied(request, documentId);
+        throw new ForbiddenException({
+          code: 'UNSCANNED_RELEASE_BLOCKED_IN_PRODUCTION',
+          message: 'Üretim ortamında taraması tamamlanmamış (SCAN_UNAVAILABLE/QUARANTINED) belgeler karantinadan çıkarılamaz.',
+        });
+      }
 
       const updatedVersion = await tx.documentVersion.update({
         where: { id: version.id },
@@ -807,6 +829,16 @@ export class DocumentsService {
       if (!doc) throw new NotFoundException();
       if (doc.status === 'CANCELLED' || doc.status === 'ANONYMIZED') {
         operationConflict('DOCUMENT_IMMUTABLE', 'İptal edilmiş veya anonimleştirilmiş belge paylaşılamaz.');
+      }
+      if (this.isProductionMode()) {
+        const latestVer = doc.versions[0];
+        if (!latestVer || latestVer.quarantined || latestVer.scanStatus !== 'CLEAN') {
+          await this.audit.denied(request, documentId);
+          throw new ForbiddenException({
+            code: 'UNSCANNED_SHARE_BLOCKED_IN_PRODUCTION',
+            message: 'Üretim ortamında taraması CLEAN olmayan belgeler başka organizasyonlarla paylaşılamaz.',
+          });
+        }
       }
 
       if (input.targetOrgId) {
@@ -892,11 +924,17 @@ export class DocumentsService {
       if (!targetVersion || targetVersion.storageKey.startsWith('pending/')) {
         throw new NotFoundException();
       }
-      if (targetVersion.quarantined || targetVersion.scanStatus === 'INFECTED') {
+      if (
+        targetVersion.quarantined
+        || targetVersion.scanStatus === 'INFECTED'
+        || (this.isProductionMode() && targetVersion.scanStatus !== 'CLEAN')
+      ) {
         await this.audit.denied(request, documentId);
         throw new ForbiddenException({
           code: 'QUARANTINE_BLOCKED',
-          message: 'Tarama doğrulanmadan veya karantina kaldırılmadan dosya indirilemez.',
+          message: this.isProductionMode() && targetVersion.scanStatus !== 'CLEAN'
+            ? 'Üretim ortamında zararlı yazılım taraması CLEAN olmayan dosyalar indirilemez.'
+            : 'Tarama doğrulanmadan veya karantina kaldırılmadan dosya indirilemez.',
         });
       }
 
@@ -976,11 +1014,17 @@ export class DocumentsService {
         await this.audit.denied(request, tokenRow.documentId);
         throw new ForbiddenException();
       }
-      if (tokenRow.version.quarantined || tokenRow.version.scanStatus === 'INFECTED') {
+      if (
+        tokenRow.version.quarantined
+        || tokenRow.version.scanStatus === 'INFECTED'
+        || (this.isProductionMode() && tokenRow.version.scanStatus !== 'CLEAN')
+      ) {
         await this.audit.denied(request, tokenRow.documentId);
         throw new ForbiddenException({
           code: 'QUARANTINE_BLOCKED',
-          message: 'Karantinadaki dosya indirilemez.',
+          message: this.isProductionMode() && tokenRow.version.scanStatus !== 'CLEAN'
+            ? 'Üretim ortamında zararlı yazılım taraması CLEAN olmayan dosyalar indirilemez.'
+            : 'Karantinadaki dosya indirilemez.',
         });
       }
 
@@ -1039,31 +1083,46 @@ export class DocumentsService {
       }
 
       const now = new Date();
-      const shouldPurgeBinary =
-        doc.containsPersonalData
-        || doc.category === 'DRIVER_LICENSE'
-        || doc.category === 'ADR_CERTIFICATE'
-        || doc.category === 'COMPETENCE_CERTIFICATE';
+      const versionIds = doc.versions.map(v => v.id);
 
+      // Purge ALL uploaded binary files (current AND historical versions) while preserving immutable SHA-256 contentHash
       for (const ver of doc.versions) {
-        if (shouldPurgeBinary && !ver.storageKey.startsWith('pending/') && !ver.storageKey.startsWith('PURGED_ANONYMIZED:')) {
+        if (!ver.storageKey.startsWith('pending/') && !ver.storageKey.startsWith('PURGED_ANONYMIZED:')) {
           storageKeysToDelete.push(ver.storageKey);
         }
         await tx.documentVersion.update({
           where: { id: ver.id },
           data: {
             originalFileName: `anonymized-v${ver.versionNumber}`,
-            ...(shouldPurgeBinary ? { storageKey: `PURGED_ANONYMIZED:${ver.id}` } : {}),
+            storageKey: ver.storageKey.startsWith('pending/') ? ver.storageKey : `PURGED_ANONYMIZED:${ver.id}`,
+            scanDetail: null,
           },
         });
       }
 
+      // Immediately revoke all active shares and download tokens for this document
+      await tx.documentShare.updateMany({
+        where: { documentId: doc.id, ownerOrgId: organizationId, revokedAt: null },
+        data: { revokedAt: now, revokedById: request.scope!.userId },
+      });
+      await tx.documentDownloadToken.updateMany({
+        where: { documentId: doc.id, organizationId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+
+      const jobFilter: Prisma.DocumentExtractionJobWhereInput = {
+        organizationId,
+        OR: [
+          { documentId: doc.id },
+          ...(versionIds.length > 0 ? [{ versionId: { in: versionIds } }] : []),
+        ],
+      };
       await tx.documentExtractionJob.updateMany({
-        where: { organizationId, documentId: doc.id },
+        where: jobFilter,
         data: { rawText: null },
       });
       const jobs = await tx.documentExtractionJob.findMany({
-        where: { organizationId, documentId: doc.id },
+        where: jobFilter,
         select: { id: true },
       });
       if (jobs.length > 0) {
@@ -1077,23 +1136,31 @@ export class DocumentsService {
         });
       }
 
-      // Scrub PII on directly linked CMR revisions / signatures / ePOD records while preserving hashes & audit logs
+      // Scrub PII on directly linked CMR revisions / signatures / ePOD records / ePOD photos / wait dispute notes while preserving hashes & audit logs
       for (const cmr of doc.cmrDocuments) {
         await tx.electronicSignatureRecord.updateMany({
           where: { organizationId, cmrId: cmr.id },
           data: {
             signerName: '[ANONYMIZED]',
+            signerAuthority: '[ANONYMIZED]',
             ipAuditHash: null,
             drawnSvgOrDataRef: null,
           },
         });
         for (const rev of cmr.revisions) {
           const particulars = (rev.particulars ?? {}) as Record<string, unknown>;
+          const scrubPartyContact = (party: unknown) =>
+            party && typeof party === 'object'
+              ? { ...(party as Record<string, unknown>), contact: '' }
+              : party;
           await tx.cmrRevision.update({
             where: { id: rev.id },
             data: {
               particulars: {
                 ...particulars,
+                consignor: scrubPartyContact(particulars.consignor),
+                carrier: scrubPartyContact(particulars.carrier),
+                consignee: scrubPartyContact(particulars.consignee),
                 driverName: '[ANONYMIZED]',
               } as Prisma.InputJsonValue,
             },
@@ -1106,6 +1173,7 @@ export class DocumentsService {
           where: { id: epod.id },
           data: {
             recipientName: '[ANONYMIZED]',
+            recipientRole: '[ANONYMIZED]',
             geoLat: null,
             geoLng: null,
             geoAccuracyM: null,
@@ -1115,16 +1183,28 @@ export class DocumentsService {
           where: { organizationId, epodId: epod.id },
           data: {
             signerName: '[ANONYMIZED]',
+            signerAuthority: '[ANONYMIZED]',
             ipAuditHash: null,
             drawnSvgOrDataRef: null,
           },
         });
       }
 
+      await tx.epodPhoto.updateMany({
+        where: { documentId: doc.id, epod: { organizationId } },
+        data: { caption: '[ANONYMIZED]' },
+      });
+
+      await tx.waitDisputeEvent.updateMany({
+        where: { organizationId, documentId: doc.id },
+        data: { note: '[ANONYMIZED]' },
+      });
+
       await tx.electronicSignatureRecord.updateMany({
-        where: { organizationId, documentVersionId: { in: doc.versions.map(v => v.id) } },
+        where: { organizationId, documentVersionId: { in: versionIds } },
         data: {
           signerName: '[ANONYMIZED]',
+          signerAuthority: '[ANONYMIZED]',
           ipAuditHash: null,
           drawnSvgOrDataRef: null,
         },
@@ -1136,6 +1216,7 @@ export class DocumentsService {
           status: 'ANONYMIZED',
           title: '[ANONYMIZED]',
           documentNumber: null,
+          issuingAuthority: null,
           verificationNote: `ANONYMIZED: ${input.reason}`.slice(0, 500),
           anonymizedAt: now,
           version: { increment: 1 },
