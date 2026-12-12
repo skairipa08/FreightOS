@@ -1,0 +1,123 @@
+import {useState} from 'react';
+import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
+import {manifestView,marketBooking,vehiclePageSchema,driverPageSchema,type ManifestView,type PlanAction,type PlanRequest} from '@freightos/contracts';
+import type {z} from 'zod';
+import {Button} from '@/components/ui/button';
+import {FormField} from '@/components/ui/form-field';
+import {useWorkspaceRequest} from './workspace-request';
+import {useMarketCopy} from './marketplace-copy';
+import {OperationResult,operationKey,type OperationContext} from './operations-ui';
+import {formatOperationTime} from './operations-time';
+import {EpodPanel} from './epod-panel';
+import './manifest.css';
+
+type Booking=z.infer<typeof marketBooking>;
+export function ManifestPlanner({context,bookings,timeZone}:{context:OperationContext;bookings:Booking[];timeZone:string}){
+ const {tr,money,locale,term}=useMarketCopy();
+ const request=useWorkspaceRequest();
+ const client=useQueryClient();
+ const organizationId=context.organization.id;
+ const key=[...operationKey(context.userId,organizationId),'manifests'];
+ const plans=useQuery({queryKey:key,queryFn:({signal})=>request('/manifests?limit=50',manifestView.array(),{organizationId,signal})});
+ const fleet=useQuery({queryKey:[...key,'fleet'],queryFn:({signal})=>request('/vehicles?limit=50',vehiclePageSchema,{organizationId,signal})});
+ const drivers=useQuery({queryKey:[...key,'drivers'],queryFn:({signal})=>request('/drivers?limit=50',driverPageSchema,{organizationId,signal})});
+ const [selected,setSelected]=useState('');
+ const [vehicle,setVehicle]=useState('');
+ const [review,setReview]=useState('');
+ const [ids,setIds]=useState<string[]>([]);
+ const [evidence,setEvidence]=useState<string>();
+ const plan=plans.data?.find(p=>p.id===selected)??plans.data?.[0];
+ const motor=fleet.data?.items.find(v=>v.id===vehicle);
+ const submit=useMutation({mutationFn:(body:PlanRequest|PlanAction)=>request('/manifests'+('action' in body?'/'+plan!.id:''),manifestView,{method:'POST',body,organizationId}),
+ onSuccess:async row=>{
+   client.setQueryData<ManifestView[]>(key,old=>[row,...(old??[]).filter(p=>p.id!==row.id)]);
+   setSelected(row.id);setEvidence(undefined);setReview('');
+   await client.invalidateQueries({queryKey:operationKey(context.userId,organizationId)});
+ }});
+ const act=(action:PlanAction['action'])=>submit.mutate({action,version:plan!.version,...(action==='CONFIRM'?{review}:{})});
+ const current=plan?.stops[plan.next];
+ const delivery=current?.key.startsWith('D');
+ const jobs=bookings.filter(b=>b.carrier.id===organizationId&&b.status==='CONFIRMED'&&!b.transportStatus&&b.listing.mode==='LTL');
+ const busy=submit.isPending;
+ const num=(n:number|null)=>n===null?'—':n.toLocaleString(locale,{maximumFractionDigits:3});
+ const title=(id:string)=>plan?.jobs.find(j=>j.id===id)?.title;
+ const states={DRAFT:tr('Taslak','Draft','Entwurf'),RESERVED:tr('Ayrıldı','Reserved','Reserviert'),CONFIRMED:tr('Onaylı','Confirmed','Bestätigt'),
+ RUNNING:tr('Yolda','In progress','Unterwegs'),DELIVERED:tr('Teslim edildi','Delivered','Zugestellt'),COMPLETED:tr('Tamamlandı','Complete','Abgeschlossen'),RELEASED:tr('Serbest','Released','Freigegeben')};
+ const labels:Record<string,string>={
+ PAYLOAD:tr('Ağırlık aşıldı','Payload exceeded','Nutzlast überschritten'),VOLUME:tr('Hacim aşıldı','Volume exceeded','Volumen überschritten'),
+ WINDOW:tr('Saatler çakışıyor','Time conflict','Zeitkonflikt'),ORDER:tr('Durak sırası','Stop order','Reihenfolge'),
+ PLACEMENT:tr('Yerleşim','Placement','Platzierung'),AXLE_DISTRIBUTION:tr('Dingil yükü','Axle loads','Achslast'),
+ DRIVER_HISTORY:tr('Sürüş geçmişi','Driver history','Lenkzeiten'),LEGAL_REVIEW:tr('İzinler','Permits','Genehmigungen'),
+ ROAD_UNAVAILABLE:tr('Yol verisi yok','No road data','Keine Straßendaten'),COST_UNKNOWN:tr('Maliyet eksik','Costs incomplete','Kosten unvollständig'),
+ GEOMETRY:tr('Ölçüler','Dimensions','Maße'),GROSS_UNKNOWN:tr('Brüt ağırlık','Gross mass','Gesamtgewicht')};
+ const route=plan?.stops??[];
+ const currency=plan?.currency??'EUR';
+ return <section className="private-panel ml-panel" data-testid="manifest">
+ <header><h3>{tr('Çoklu yük planı','Multi-load planner','Sammelladung')}</h3>
+ {context.demo&&<small>{tr('Demo · Kurgusal rota ve maliyet','Demo · Synthetic route and costs','Demo · Fiktive Strecke und Kosten')}</small>}
+ {!!plans.data?.length&&<select aria-label={tr('Plan','Plan','Plan')} value={plan?.id} onChange={e=>{setSelected(e.target.value);setEvidence(undefined);setReview('');}}>
+ {plans.data.map(p=><option value={p.id} key={p.id}>{states[p.state]} · {p.id.slice(0,6)}</option>)}</select>}</header>
+ <OperationResult pending={plans.isPending||fleet.isPending||drivers.isPending} error={plans.error??fleet.error??drivers.error}
+ retry={()=>void client.invalidateQueries({queryKey:key})}/>
+ <div className="ml-layout">
+ <form className="private-form" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);
+ submit.mutate({id:crypto.randomUUID(),vehicleId:vehicle,driverId:String(f.get('driver')),trailerId:String(f.get('trailer')??'')||null,bookingIds:ids});}}>
+ <FormField label={tr('Motorlu araç','Motor vehicle','Motorfahrzeug')}><select required value={vehicle} onChange={e=>setVehicle(e.target.value)}>
+ <option value="">—</option>{fleet.data?.items.filter(v=>v.type!=='TRAILER'&&v.status==='AVAILABLE'&&(!context.demo||v.type!=='TRACTOR')).map(v=>
+ <option key={v.id} value={v.id}>{v.plate} · {term(v.type)} · {num(v.payloadKg)} kg</option>)}</select></FormField>
+ {motor?.type==='TRACTOR'&&<FormField label={tr('Dorse','Trailer','Auflieger')}><select name="trailer" required>
+ {fleet.data?.items.filter(v=>v.type==='TRAILER'&&v.status==='AVAILABLE').map(v=><option key={v.id} value={v.id}>{v.plate}</option>)}</select></FormField>}
+ <FormField label={tr('Sürücü','Driver','Fahrer')}><select name="driver" required>
+ {drivers.data?.items.filter(d=>d.status==='AVAILABLE').map(d=><option key={d.id} value={d.id}>{d.firstName} {d.lastName}</option>)}</select></FormField>
+ <strong>{tr('Onaylı parsiyel yükler','Confirmed partial loads','Bestätigte Teilladungen')}</strong>
+ {!jobs.length&&<p>{tr('Uygun iş yok','No available jobs','Keine Aufträge verfügbar')}</p>}
+ {jobs.map(j=><label className="ml-choice" key={j.id}><input type="checkbox" checked={ids.includes(j.id)}
+ onChange={e=>setIds(e.target.checked?[...ids,j.id]:ids.filter(x=>x!==j.id))}/>
+ <span>{j.listing.title}<small>{j.listing.originCity} → {j.listing.destinationCity}</small></span><b>{num(j.listing.weightKg)} kg</b></label>)}
+ <Button type="submit" disabled={!ids.length||ids.length>5||busy}>{tr('Planı hesapla','Calculate plan','Plan berechnen')}</Button>
+ </form>
+ <div className="ml-route" aria-live="polite">
+ {!plan?<p>{tr('En fazla beş iş seçin. Hesaplama araç ayırmaz.','Select up to five jobs. Calculation does not reserve capacity.','Bis zu fünf Aufträge wählen. Berechnen reserviert keinen Platz.')}</p>:<>
+ <header><strong>{states[plan.state]} · {plan.checked} {tr('sıra','orders checked','Reihenfolgen')}</strong>{plan.partial&&<span>{tr('Kısmi arama','Partial search','Teilsuche')}</span>}
+ {plan.expires&&<small>{formatOperationTime(plan.expires,locale,timeZone)}</small>}</header>
+ {!!plan.rejected.length&&<p role="alert" className="ml-risk">{plan.rejected.map(x=>labels[x]??x).join(' · ')}</p>}
+ {!!route.length&&<>
+ <div className="ml-totals">{[tr('Gelir','Revenue','Erlös'),tr('Gider','Costs','Kosten'),tr('Kâr','Profit','Gewinn')].map((l,i)=>
+ <span key={l}>{l}<b>{money([plan.revenue,plan.cost,plan.profit][i],currency)}</b></span>)}</div>
+ <p className="ml-risk">{tr('Kontrol gerekli','Review required','Prüfung erforderlich')} · {plan.review.map(x=>labels[x]??x).join(' · ')}</p>
+ <small>{tr('Planlanan duraklar · kalan kapasite','Planned stops · remaining capacity','Geplante Stopps · Restkapazität')} · {timeZone}</small>
+ <ol>{route.map((s,i)=><li key={s.key} aria-current={plan.state==='RUNNING'&&i===plan.next?'step':undefined}>
+ <b>{i+1}</b><span><strong>{s.key.startsWith('P')?tr('Al','Pickup','Abholung'):tr('Teslim','Delivery','Zustellung')} · {s.site}</strong>
+ <small>{title(s.key.slice(1))} · {formatOperationTime(new Date(s.arrival).toISOString(),locale,timeZone)}</small></span>
+ <span>{num(s.after.remainingKg)} kg · {num(s.after.remainingM3)} m³
+ {s.after.remainingKg!==null&&<progress aria-label={s.site+' kg'} value={s.after.kg} max={s.after.kg+s.after.remainingKg}/>}</span></li>)}</ol>
+ {plan.state==='DRAFT'&&<div className="ml-actions"><Button disabled={busy} onClick={()=>act('RESERVE')}>{tr('Kapasite ayır','Reserve capacity','Kapazität reservieren')}</Button>
+ {route.map((s,i)=>i>0&&<Button key={s.key} disabled={busy} className="secondary" onClick={()=>{
+ const order=route.map(x=>x.key);[order[i-1],order[i]]=[order[i],order[i-1]];
+ submit.mutate({id:crypto.randomUUID(),vehicleId:plan.vehicleId,driverId:plan.driverId,trailerId:plan.trailerId,bookingIds:plan.jobs.map(j=>j.id),order});
+ }}>↑ {i+1}</Button>)}</div>}
+ {plan.state==='RESERVED'&&<><FormField label={tr('Rota, süre ve yükleme kontrol notu','Route, duty and loading review','Prüfung von Route, Zeit und Beladung')}>
+ <input value={review} maxLength={500} onChange={e=>setReview(e.target.value)}/></FormField>
+ <div className="ml-actions"><Button disabled={busy||review.trim().length<8} onClick={()=>act('CONFIRM')}>{tr('Planı onayla','Confirm plan','Plan bestätigen')}</Button>
+ <Button className="secondary" disabled={busy} onClick={()=>act('RELEASE')}>{tr('Serbest bırak','Release','Freigeben')}</Button></div></>}
+ {plan.state==='CONFIRMED'&&<Button disabled={busy} onClick={()=>act('DISPATCH')}>{tr('Sefere çıkar','Dispatch','Disponieren')}</Button>}
+ {plan.state==='RUNNING'&&current&&<div key={plan.id+plan.version} className="ml-event">
+ <strong>{current.site} · {title(current.key.slice(1))} · {num(plan.actualKg)} kg {tr('araçta','on board','an Bord')}</strong>
+ {delivery&&plan.tripId&&<details><summary>ePOD · {tr('Teslim kanıtı','Proof of delivery','Zustellnachweis')}</summary>
+ <EpodPanel {...context} initialTripId={plan.tripId} manifestStop={{sequence:plan.next+1,expected:plan.remaining.reduce((a,b)=>a+b,0),saved:setEvidence}}/></details>}
+ <form className="private-form" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);
+ submit.mutate({action:'STOP',version:plan.version,event:{stop:current.key,quantities:f.getAll('qty').map(Number),
+ outcome:f.get('outcome') as NonNullable<PlanAction['event']>['outcome'],note:String(f.get('note'))||undefined,evidenceId:evidence,acknowledged:true}});}}>
+ {plan.remaining.map((n,i)=><FormField key={i} label={tr('Adet','Quantity','Anzahl')+' #'+(i+1)}><input required name="qty" type="number" min="0" max={n} defaultValue={n}/></FormField>)}
+ <FormField label={tr('Sonuç','Outcome','Ergebnis')}><select name="outcome"><option value="OK">OK</option><option value="PARTIAL">{tr('Kısmi','Partial','Teilweise')}</option>
+ {delivery&&<option value="REFUSED">{tr('Reddedildi','Refused','Verweigert')}</option>}</select></FormField>
+ <FormField label={tr('İstisna açıklaması','Exception note','Abweichung')}><input name="note"/></FormField>
+ <Button type="submit" disabled={busy||delivery&&!evidence}>{delivery?tr('Teslimi kaydet','Record delivery','Zustellung erfassen'):tr('Alımı kaydet','Record pickup','Abholung erfassen')}</Button>
+ </form></div>}
+ {plan.state==='DELIVERED'&&<Button disabled={busy} onClick={()=>act('CLOSE')}>{tr('Seferi bitir','Close trip','Fahrt abschließen')}</Button>}
+ {plan.ledger&&<div><strong>{tr('Kayıtlı gider','Recorded cost','Erfasste Kosten')} · {money(plan.ledger.total,currency)}</strong>
+ {Object.entries(plan.ledger.shares).map(([id,v])=><p key={id}>{title(id)} · {money(v,currency)}</p>)}</div>}
+ </>}</>}
+ {submit.error&&<p role="alert">{tr('Seçimi ve kayıtların güncelliğini kontrol edin.','Check selection and refresh records.','Auswahl prüfen und aktualisieren.')}</p>}
+ </div></div></section>;
+}

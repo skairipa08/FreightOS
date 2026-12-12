@@ -13,6 +13,7 @@ import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
 import { ApiError } from './api-client';
+import { SpaceFields, readSpace } from './cargo-fields';
 import { useCatalogCopy } from './catalog-copy';
 import { useDocumentsApi } from './documents-api';
 import { useDocumentsCopy } from './documents-copy';
@@ -143,10 +144,10 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
       plateCountry: formText(form, 'plateCountry').toUpperCase(), type: form.get('type'), status: form.get('status'),
       odometerKm: form.get('type') === 'TRAILER' ? null : formNumber(form, 'odometerKm'),
       catalogVariantId: formText(form, 'catalogVariantId') || null,
-      registeredTechnical: Object.fromEntries([
+      registeredTechnical: {space:readSpace(form,vehicle?.registeredTechnical?.space),...Object.fromEntries([
         ...confirmedNumbers.map(field => [field, formNumber(form, field)]),
         ...['energy', 'axleConfiguration', 'trailerKind'].map(field => [field, formText(form, field) || null]),
-      ]),
+      ])},
     });
     if (!input.success) { setInvalid(true); return; }
     if (id) {
@@ -176,7 +177,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
       {vehicle.registeredTechnical && Object.values(vehicle.registeredTechnical).some(value => value !== null) &&
         <details><summary>{catalogLabel('documents')}</summary><dl>{Object.entries(vehicle.registeredTechnical)
           .filter(([, value]) => value !== null).map(([key, value]) => <div key={key}>
-            <dt>{catalogLabel(key)}</dt><dd>{typeof value === 'string' ? catalogLabel(value) : readNumber(value)}</dd></div>)}</dl></details>}
+            <dt>{catalogLabel(key)}</dt><dd>{typeof value === 'string' ? catalogLabel(value) : typeof value==='object' ? value?.body : readNumber(value)}</dd></div>)}</dl></details>}
       {catalog.data && <details><summary>{catalogLabel('catalogDetails')}</summary><CatalogSummary item={catalog.data} /></details>}
       {canManage && <div className="private-actions">
         <Button className="secondary" onClick={() => change('edit')}>{t.edit}</Button>
@@ -243,6 +244,7 @@ function VehicleForm({ context, vehicle, linked, submit, cancel, pending }: {
       <FormField label={t.status}><select name="status" defaultValue={vehicle?.baseStatus ?? 'AVAILABLE'}>
         {vehicleBaseStatusSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
     </div>
+    <SpaceFields value={vehicle?.registeredTechnical?.space}/>
     <details className="catalog-picker"><summary>{catalogLabel('documents')}</summary>
       <div className="finance-fields" key={type}>
         {confirmedNumbers.filter(field => field !== 'maxCombinationKg' || type === 'TRACTOR').map(field =>

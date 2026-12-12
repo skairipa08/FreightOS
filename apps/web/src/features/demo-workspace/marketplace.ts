@@ -73,6 +73,8 @@ export function marketplace({ state, query, id: area, action: id, detail: action
         if (filter.view === 'requests' && !row.recipient) return false;
         if (filter.view === 'open' && (row.status !== 'PUBLISHED' || row.recipient || myListing(row))) return false;
         const terms = row.terms;
+        if(filter.body && terms.shipment?.body!==filter.body || filter.maxVolume && (terms.volumeM3??Infinity)>filter.maxVolume ||
+          filter.maxPallets && (terms.pallets??Infinity)>filter.maxPallets) return false;
         const searchText = [terms.title, terms.originCity, terms.destinationCity, terms.description].join(' ').toLocaleLowerCase();
         return (!filter.search || searchText.includes(filter.search.toLocaleLowerCase())) &&
           (!filter.originCountry || terms.originCountry === filter.originCountry) && (!filter.destinationCountry || terms.destinationCountry === filter.destinationCountry) &&

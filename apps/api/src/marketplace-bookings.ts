@@ -10,6 +10,8 @@ import { privateListingTerms } from './marketplace-listings';
 import { operationConflict, OperationsStore } from './operations-store';
 
 const include = {
+  assignments:{where:{plan:{state:{in:['CONFIRMED','RUNNING','DELIVERED','COMPLETED']}}},
+    select:{plan:{select:{trip:{select:{status:true}}}}},take:1},
   carrier: { select: companyFields },
   listing: { include: { organization: { select: companyFields } } },
   freight: { select: { trips: { select: { status: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } } },
@@ -31,7 +33,7 @@ function show(row: Booking, organizationId: string) {
     expiresAt: row.expiresAt.toISOString(), selectedAt: row.selectedAt.toISOString(), confirmedAt: row.confirmedAt?.toISOString() ?? null,
     terms: data.terms, listing: publicMarketTerms.parse(data.listing),
     ...(row.status === 'CONFIRMED' && { privateTerms: { ...privateListingTerms(data.listing), privateNote: null } }),
-    transportStatus: row.freight?.trips[0]?.status ?? null,
+    transportStatus: row.assignments[0]?.plan.trip?.status ?? row.freight?.trips[0]?.status ?? null,
   };
 }
 

@@ -1,3 +1,4 @@
+import { CargoFields,readCargo } from './cargo-fields';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { financeCurrency, marketTerms, trailerKind, vehicleTypeSchema, type Freight, type MarketTerms } from '@freightos/contracts';
 import { Button } from '@/components/ui/button';
@@ -55,6 +56,7 @@ export function MarketListingEditor({ initial, freight, timeZone, recipients, ti
       title: value('title'), originCountry: value('originCountry').toUpperCase(), originCity: value('originCity'),
       destinationCountry: value('destinationCountry').toUpperCase(), destinationCity: value('destinationCity'),
       pickup: { start: instant('pickupStart'), end: instant('pickupEnd') }, delivery: { start: instant('deliveryStart'), end: instant('deliveryEnd') },
+      shipment:readCargo(form,start.shipment),
       weightKg: number('weightKg'), volumeM3: number('volumeM3'), pallets: number('pallets'), temperatureC: number('temperatureC'),
       category: value('category'), description: value('description'), mode: value('mode'), vehicleType: value('vehicleType') || null,
       trailerKind: value('trailerKind') || null, adr: value('adr') ? value('adr') === 'yes' : null, equipment: value('equipment') || null,
@@ -108,6 +110,7 @@ export function MarketListingEditor({ initial, freight, timeZone, recipients, ti
       {field('temperatureC', tr('Sıcaklık (°C)', 'Temperature (°C)', 'Temperatur (°C)'), start.temperatureC, { type: 'number', min: -100, max: 100, step: 'any' })}
       {select('adr', 'ADR', start.adr == null ? '' : start.adr ? 'yes' : 'no', <><option value="">—</option>
         <option value="yes">{tr('Evet', 'Yes', 'Ja')}</option><option value="no">{tr('Hayır', 'No', 'Nein')}</option></>)}
+      <CargoFields value={start.shipment}/>
       {field('equipment', tr('Ekipman', 'Equipment', 'Ausrüstung'), start.equipment, { maxLength: 80 })}
     </fieldset>
     <fieldset hidden={step !== 2} className="finance-fields">

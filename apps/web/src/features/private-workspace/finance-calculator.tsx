@@ -16,7 +16,7 @@ import { formText, OperationResult, queryPath } from './operations-ui';
 type Profile = z.infer<typeof profileView>;
 type DriverOption = Pick<Driver, 'id' | 'firstName' | 'lastName'>;
 const distances = ['loadedKm', 'emptyKm', 'driveHours', 'waitHours', 'vehicleDays'] as const;
-const extras = ['fuelPrice', 'commission', 'targetMargin', 'idleLitres', 'auxiliaryLitres', 'loadedGrossKg', 'emptyGrossKg', 'consumptionMultiplier'] as const;
+const extras = ['fuelPrice','electricityPrice','chargingEfficiency','auxiliaryKwh', 'commission', 'targetMargin', 'idleLitres', 'auxiliaryLitres', 'loadedGrossKg', 'emptyGrossKg', 'consumptionMultiplier'] as const;
 const scenarioFields = ['fuelPrice', 'multiplier', 'loadedKm', 'emptyKm', 'waitCost', 'toll', 'price', 'commission', 'targetMargin'] as const;
 const manualSource = { label: 'MANUAL_INPUT', evidence: 'C' as const };
 const coreLines = ['ADBLUE', 'TOLL', 'MAINT', 'TYRE', 'DRIVER', 'OFFICE', 'INSURANCE', 'TRACTOR_DEPRECIATION',

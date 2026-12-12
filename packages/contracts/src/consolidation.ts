@@ -52,7 +52,7 @@ export const manifestStop = z.object({
   after:z.object({kg:z.number(),remainingKg:z.number().nullable(),remainingM3:z.number().nullable(),remainingPallets:z.number().nullable()}),
 });
 export const manifestView = z.object({
-  id,vehicleId:id,driverId:id,tripId:id.nullable(),version:z.number(),expires:z.string().nullable(),
+  id,vehicleId:id,driverId:id,trailerId:id.nullable(),tripId:id.nullable(),version:z.number(),expires:z.string().nullable(),
   state:z.enum(['DRAFT','RESERVED','CONFIRMED','RUNNING','DELIVERED','COMPLETED','RELEASED']),
   jobs:z.array(z.object({id:z.string(),title:z.string(),shipment:consignment.optional(),weightKg:z.number()})),
   stops:manifestStop.array(),review:z.string().array(),rejected:z.string().array(),

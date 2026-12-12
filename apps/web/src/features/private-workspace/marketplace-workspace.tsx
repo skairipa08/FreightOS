@@ -16,6 +16,8 @@ import { RegionalField } from '@/features/accounts/regional-field';
 import { FinanceCalculator, type QuotePrefill } from './finance-calculator';
 import { useMarketCopy, type MarketView } from './marketplace-copy';
 import { marketKey, useMarketQuery, useMarketWrite, type Listing } from './marketplace-api';
+import { BodyOptions } from './cargo-fields';
+import { ManifestPlanner } from './manifest-planner';
 import { MarketListingEditor } from './marketplace-editor';
 import { ReturnLoadsPanel, SmartMatchingPanel } from './marketplace-matching';
 import { MarketBids } from './marketplace-offers';
@@ -200,6 +202,9 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
           <FormField label={tr('Araç tipi', 'Vehicle type', 'Fahrzeugtyp')}><select name="vehicleType" defaultValue={filters.vehicleType ?? ""}><option value="">—</option>
             {vehicleTypeSchema.options.filter(code => code !== 'TRAILER').map(code => <option key={code} value={code}>{term(code)}</option>)}
           </select></FormField>
+          <FormField label={tr('Kasa','Body','Aufbau')}><select name="body" defaultValue={filters.body}><BodyOptions/></select></FormField>
+          <FormField label="Max. m³"><input type="number" min="0.01" step="any" name="maxVolume" defaultValue={filters.maxVolume}/></FormField>
+          <FormField label={tr('Azami palet','Max. pallets','Max. Paletten')}><input type="number" min="1" name="maxPallets" defaultValue={filters.maxPallets}/></FormField>
           <FormField label={tr('Dorse tipi', 'Trailer type', 'Aufliegertyp')}><select name="trailerKind" defaultValue={filters.trailerKind ?? ""}><option value="">—</option>
             {trailerKind.options.map(code => <option key={code} value={code}>{term(code)}</option>)}
           </select></FormField>
@@ -467,6 +472,8 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
   const date = (value: string) => formatOperationTime(value, locale, timeZone);
   return <>
     <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
+    {['OWNER','ADMIN'].includes(context.organization.role)&&list.data?.some(j=>j.carrier.id===context.organization.id)&&
+      <ManifestPlanner context={context} bookings={list.data} timeZone={timeZone}/>}
     {!!list.data?.length && <div className="private-panel market-results"><OperationTable title={tr('Taşıma işleri', 'Transport jobs', 'Transportaufträge')}
       items={list.data} fields={[
         { id: 'job', label: tr('Yük', 'Load', 'Fracht'), render: item => <Button className="secondary" onClick={() => setSelected(item.id)}>{item.listing.title}</Button> },

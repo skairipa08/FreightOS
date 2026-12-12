@@ -1,3 +1,4 @@
+import { demoManifest } from './manifest';
 import { ZodError } from 'zod';
 import { ApiError } from '../private-workspace/api-client';
 import type { WorkspaceRequest } from '../private-workspace/workspace-request';
@@ -69,6 +70,7 @@ export function openDemoStore(onStorageError: () => void) {
       let result: unknown;
       if ((area === 'finance' && id === 'invoices') || area === 'documents' || area === 'cmr' || area === 'document-requirements' || area === 'wait-disputes' || area === 'tracking' || area === 'tracking-links' || (area === 'trips' && action === 'epod')) result = demoDocuments(input);
       else if (area === 'finance' || (area === 'marketplace' && id === 'listings' && detail === 'estimates')) result = finance(input);
+      else if (area === 'manifests') result = demoManifest(input);
       else if (area === 'matching') result = matching(input);
       else if (area === 'routing') result = await routing(input);
       else if (area === 'marketplace') result = marketplace(input);

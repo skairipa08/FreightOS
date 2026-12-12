@@ -45,6 +45,7 @@ type Thread = Omit<z.infer<typeof marketConversation>, 'participant' | 'unread'>
   parties: Company[]; messages: Array<Omit<z.infer<typeof marketMessage>, 'mine'> & { senderId: string }>;
 };
 export type DemoState = {
+  manifests?:import('./manifest').DemoManifest[];
   anchor: string;
   role: DemoRole;
   vehicles: Vehicle[];
@@ -247,6 +248,22 @@ export function initialDemo(anchor = new Date().toISOString()): DemoState {
     bidVersion: 1, listingVersion: 1, carrier, shipper, status: 'CONFIRMED', expiresAt: date(1), selectedAt: date(-4),
     confirmedAt: date(-3), freightId: freight[1].id, terms: bids[3].terms, listing: listings[35].terms,
     privateTerms: undefined, transportStatus: 'IN_TRANSIT' }];
+  vehicles[14]={...vehicles[14],payloadKg:1000,volumeM3:10,model:'Panel 10 m³',
+    registeredTechnical:{energy:'DIESEL',curbKg:2000,maxGrossKg:3200,maxCombinationKg:null,heightMm:null,
+      axleConfiguration:null,trailerKind:null,space:{body:'PANEL',source:'Demo',operatingTareKg:2000,equipment:[]}}};
+  for(const [i,title] of ['Bursa · A','Gemlik · B','Nilüfer · C'].entries()){
+    const kg=[600,400,100][i];
+    const pickupAt=date(6,7+i),deliveryAt=date(6,12+i);
+    const listing={...listings[0].terms,title,originCity:title.split(' ·')[0],originCountry:'TR',
+      destinationCity:['Gebze','Pendik','Tuzla'][i],destinationCountry:'TR',mode:'LTL' as const,weightKg:kg,
+      volumeM3:[4,5,2][i],pallets:null,vehicleType:'VAN' as const,trailerKind:null,temperatureC:null,adr:false,equipment:null,
+      pickup:{start:pickupAt,end:pickupAt},delivery:{start:deliveryAt,end:deliveryAt},
+      shipment:{shared:true,body:'PANEL' as const,lines:[{quantity:2,unit:'CARTON' as const,kg:kg/2,rotate:false,stackable:false}],
+        handling:[],segregation:'GENERAL' as const,pickupMinutes:15,deliveryMinutes:15}};
+    bookings.push({...bookings[0],id:demoId(4781+i),listingId:demoId(4791+i),bidId:demoId(4801+i),listing,
+      terms:{...bookings[0].terms,validUntil:date(4),pickupAt,deliveryAt,price:['170','115','55'][i],currency:'EUR',taxBasis:'NET',vehicleType:'VAN',trailerKind:null},
+      transportStatus:null,freightId:demoId(4901+i)});
+  }
   const threads: Thread[] = [listings[0], listings[1], listings[35]].map((row, index) => ({
     id: demoId(800 + index), listingId: row.id, listingTitle: row.terms.title, parties: [carrier, shipper],
     messages: [

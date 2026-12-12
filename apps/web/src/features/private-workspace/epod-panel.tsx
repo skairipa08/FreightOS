@@ -32,8 +32,8 @@ export function EpodPanel({
   userId,
   expire,
   demo,
-  initialTripId,
-}: OperationContext & { initialTripId?: string }) {
+  initialTripId, manifestStop,
+}: OperationContext & { initialTripId?: string; manifestStop?: {sequence:number;expected:number; saved:(id:string)=>void} }) {
   const request = useWorkspaceRequest();
   const docsApi = useDocumentsApi(request);
   const { operationApi } = useOperationsApi();
@@ -57,7 +57,7 @@ export function EpodPanel({
     queryFn: ({ signal }) => docsApi.listTripEpods(organization.id, activeTripId, signal),
   });
 
-  const [stopSequence, setStopSequence] = useState(1);
+  const [stopSequence, setStopSequence] = useState(manifestStop?.sequence??1);
   const [deliveryStatus, setDeliveryStatus] = useState<EpodDeliveryStatus>('DELIVERED_CLEAN');
   const [geoConsent, setGeoConsent] = useState(false);
   const [geoCoords, setGeoCoords] = useState<{ lat: number; lng: number; accuracyM: number | null } | null>(null);
@@ -187,7 +187,8 @@ export function EpodPanel({
       }
       return docsApi.recordEpod(organization.id, activeTripId, payload);
     },
-    onSuccess: async () => {
+    onSuccess: async result => {
+      manifestStop?.saved(result.id);
       setDrawnSvg('');
       setPhotos([]);
       setGeoCoords(null);
@@ -248,8 +249,8 @@ export function EpodPanel({
           <h3>{d('recordEpod')}</h3>
           <div className="operations-form-grid">
             <FormField label={d('stopSeqLabel')}>
-              <select value={stopSequence} onChange={e => setStopSequence(Number(e.target.value))}>
-                {[1, 2, 3, 4, 5].map(seq => (
+              <select disabled={!!manifestStop} value={stopSequence} onChange={e => setStopSequence(Number(e.target.value))}>
+                {(manifestStop?[manifestStop.sequence]:[1,2,3,4,5]).map(seq => (
                   <option key={seq} value={seq}>#{seq}</option>
                 ))}
               </select>
@@ -273,7 +274,7 @@ export function EpodPanel({
           </div>
           <div className="operations-form-grid">
             <FormField label={d('expectedQty')}>
-              <input name="expectedQuantity" type="number" min={0} step="1" defaultValue={24} />
+              <input name="expectedQuantity" type="number" min={0} step="1" defaultValue={manifestStop?.expected??24} />
             </FormField>
             <FormField label={d('deliveredQty')}>
               <input
@@ -282,7 +283,7 @@ export function EpodPanel({
                 type="number"
                 min={0}
                 step="1"
-                defaultValue={deliveryStatus === 'REFUSED' ? 0 : 24}
+                defaultValue={deliveryStatus === 'REFUSED' ? 0 : manifestStop?.expected??24}
               />
             </FormField>
             {deliveryStatus !== 'DELIVERED_CLEAN' && (
@@ -296,7 +297,7 @@ export function EpodPanel({
               </>
             )}
             <FormField label={d('unitLabel')}>
-              <input name="unitLabel" maxLength={32} defaultValue="pallet" />
+              <input name="unitLabel" maxLength={32} defaultValue={manifestStop?"piece":"pallet"} />
             </FormField>
           </div>
 
