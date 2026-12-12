@@ -1382,6 +1382,7 @@ export class DocumentsService {
       const data=plan.bookings[0].booking.snapshot as {listing:unknown;terms:unknown};
       const listing=marketTerms.parse(data.listing),bid=marketBidTerms.parse(data.terms);
       const accepted=plan.events.flatMap(row=>{
+        if((row.detail as {routeReview?:unknown}).routeReview)return [];
         const event=planAction.parse((row.detail as {command?:unknown}).command??row.detail).event;
         return event?.stop.slice(1)===bookingId?[{event,at:row.occurredAt}]:[];
       });

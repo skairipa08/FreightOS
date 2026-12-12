@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   manifestView,
   sharedRates,
+  planOrigin,
   marketBooking,
   vehiclePageSchema,
   driverPageSchema,
@@ -190,7 +191,17 @@ export function ManifestPlanner({
                   source: f.get('source'),
                 })
               : null;
-            setRateError(!!rates && !rates.success);
+            const origin =
+              f.get('startCity') || f.get('startAddress') || f.get('startCountry') || f.get('startTime')
+                ? planOrigin.safeParse({
+                    city: f.get('startCity'),
+                    country: String(f.get('startCountry')).toUpperCase(),
+                    addressLine: f.get('startAddress'),
+                    departureAt: f.get('startTime') ? String(f.get('startTime')) + ':00.000Z' : undefined,
+                  })
+                : null;
+            setRateError((!!rates && !rates.success) || (!!origin && !origin.success));
+            if (origin && !origin.success) return;
             if (rates && !rates.success) return;
             submit.mutate({
               id: crypto.randomUUID(),
@@ -198,6 +209,7 @@ export function ManifestPlanner({
               driverId: String(f.get('driver')),
               trailerId: String(f.get('trailer') ?? '') || null,
               bookingIds: ids,
+              origin: origin?.data,
               rates: rates?.data,
             });
           }}
@@ -271,6 +283,28 @@ export function ManifestPlanner({
           ))}
           {!context.demo && (
             <>
+              <details>
+                <summary>{tr('Araç çıkış noktası', 'Vehicle departure', 'Fahrzeugstart')}</summary>
+                <small>
+                  {tr(
+                    'İsteğe bağlı. Boş yaklaşımı zaman aralığına katmak için tüm alanları doldurun.',
+                    'Optional. Complete all fields to reserve time for empty approach.',
+                    'Optional. Für die Leeranfahrt alle Felder ausfüllen.',
+                  )}
+                </small>
+                <FormField label={tr('Ülke kodu', 'Country code', 'Ländercode')}>
+                  <input name="startCountry" maxLength={2} placeholder="TR" />
+                </FormField>
+                <FormField label={tr('Şehir', 'City', 'Stadt')}>
+                  <input name="startCity" maxLength={120} />
+                </FormField>
+                <FormField label={tr('Çıkış adresi', 'Start address', 'Startadresse')}>
+                  <input name="startAddress" maxLength={240} />
+                </FormField>
+                <FormField label={tr('Çıkış (UTC)', 'Departure (UTC)', 'Abfahrt (UTC)')}>
+                  <input name="startTime" type="datetime-local" />
+                </FormField>
+              </details>
               <label className="ml-choice">
                 <input type="checkbox" checked={scenario} onChange={(e) => setScenario(e.target.checked)} />
                 {tr('CPIE · maliyet senaryosu', 'CPIE · cost scenario', 'CPIE · Kostenszenario')}
@@ -280,7 +314,11 @@ export function ManifestPlanner({
           )}
           {rateError && (
             <p role="alert">
-              {tr('Fiyat ve birimleri kontrol edin.', 'Check rates and units.', 'Preise und Einheiten prüfen.')}
+              {tr(
+                'Çıkış ve fiyat alanlarını kontrol edin.',
+                'Check departure and prices.',
+                'Abfahrt und Preise prüfen.',
+              )}
             </p>
           )}
           <Button type="submit" disabled={!ids.length || ids.length > 5 || busy}>
@@ -334,6 +372,7 @@ export function ManifestPlanner({
                             driverId: plan.driverId,
                             trailerId: plan.trailerId,
                             bookingIds: r.ids,
+                            origin: plan.origin,
                             rates: plan.rates,
                             order: r.order,
                           })
@@ -498,6 +537,7 @@ export function ManifestPlanner({
                                   driverId: plan.driverId,
                                   trailerId: plan.trailerId,
                                   bookingIds: plan.jobs.map((j) => j.id),
+                                  origin: plan.origin,
                                   rates: plan.rates,
                                   order,
                                 });

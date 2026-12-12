@@ -142,7 +142,9 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
     };
   });
   const search = optimise(capacity, jobs, { order: input.order });
-  const starts = new Date(Math.min(...jobs.map((j) => j.pickup[0])));
+  const earliest = Math.min(...jobs.map((j) => j.pickup[0]));
+  const starts = new Date(input.origin?.departureAt ?? earliest);
+  if (starts.getTime() > earliest) fail('START_WINDOW');
   const ends = new Date(Math.max(...jobs.map((j) => j.delivery[0] + (j.shipment?.deliveryMinutes ?? 0) * 60000)));
   const profiles = drawbar
     ? null
@@ -211,9 +213,14 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
   return { snapshot, ordered, vehicle, trailer, driver, starts, ends };
 }
 type Snapshot = Awaited<ReturnType<typeof calculate>>['snapshot'] & { roads?: RoadReview };
+function revisionBase(s: Snapshot) {
+  const { roads, ...base } = s;
+  return { roads, base };
+}
 function progress(row: Row, event?: PlanAction['event']) {
   const s = row.snapshot as unknown as Snapshot;
   const events = row.events.flatMap((e) => {
+    if ((e.detail as { routeReview?: unknown }).routeReview) return [];
     const action = planAction.parse((e.detail as { command?: unknown }).command ?? e.detail);
     return action.event ? [action.event] : [];
   });
@@ -243,7 +250,9 @@ function price(s: Snapshot) {
     energyProfile.curve,
     roads.legs.map((leg, i) => ({
       ...leg,
-      day: i ? new Date(stops[i - 1].departure).toISOString().slice(0, 10) : roads.checkedAt.slice(0, 10),
+      day: i
+        ? new Date(stops[i - 1].departure).toISOString().slice(0, 10)
+        : (input.origin?.departureAt ?? roads.checkedAt).slice(0, 10),
     })),
   );
 }
@@ -291,6 +300,7 @@ function show(row: Row) {
   return manifestView.parse({
     ...row,
     roads,
+    origin: (row.snapshot as unknown as Snapshot).input.origin,
     expires: row.expires?.toISOString() ?? null,
     jobs,
     partial: search.partial,
@@ -299,13 +309,75 @@ function show(row: Row) {
     comparisons: (row.snapshot as unknown as Snapshot).comparisons,
     alternatives: search.alternatives.map((r) => r.order),
     rates: (row.snapshot as unknown as Snapshot).input.rates,
-    review: (best?.review ?? []).filter((k) => !(priced && (k === 'COST_UNKNOWN' || k === 'ROAD_UNAVAILABLE'))),
+    review: (best?.review ?? []).filter((k) => {
+      if (k === 'COST_UNKNOWN') return !priced;
+      if (k === 'ROAD_UNAVAILABLE')
+        return !roads || !roads.legs.length || roads.legs.some((l) => l.status !== 'VERIFIED_TRUCK_ROUTE');
+      return true;
+    }),
     stops: best?.stops ?? [],
     ...(best ?? search.baseline).economics,
     ...priced,
     ...progress(row),
     ledger: journal(row),
   });
+}
+
+// Compare only actually reviewed orders from this tenant page. A subset remains conditional until reviewed.
+function compareReviewed(rows: Row[]) {
+  const now = Date.now();
+  const views = rows.map(show);
+  const pool = rows.flatMap((row, i) => {
+    const s = row.snapshot as unknown as Snapshot,
+      v = views[i];
+    if (
+      !s.roads ||
+      s.roads.blocked ||
+      !v.profit ||
+      !s.input.rates ||
+      row.state !== 'DRAFT' ||
+      now - Date.parse(s.roads.checkedAt) > 900000 ||
+      row.starts.getTime() <= now ||
+      s.roads.legs.some((l) => l.status !== 'VERIFIED_TRUCK_ROUTE' || !l.provider)
+    )
+      return [];
+    return [
+      {
+        s,
+        v,
+        key: canonical([
+          s.input.origin,
+          s.input.vehicleId,
+          s.input.trailerId,
+          s.input.driverId,
+          s.input.rates,
+          s.versions.slice(0, 3),
+          s.energyProfile,
+          s.search.algorithm,
+          s.roads.legs[0].provider,
+          row.starts.toISOString(),
+        ]),
+      },
+    ];
+  });
+  for (const { s, v, key } of pool) {
+    const found = v.comparisons?.map((c) => {
+      const option = pool.find(
+        (p) =>
+          key === p.key &&
+          canonical(c.order) === canonical(p.s.search.best?.order) &&
+          canonical(c.ids.map((id) => s.jobs.find((j) => j.id === id))) === canonical(p.s.jobs) &&
+          c.ids.every((id, i) => s.versions[3 + s.input.bookingIds.indexOf(id)] === p.s.versions[3 + i]),
+      );
+      return option?.v.profit ?? null;
+    });
+    if (!found) continue;
+    for (const [i, c] of (v.comparisons ?? []).entries()) {
+      c.profit = found[i];
+      c.delta = found[i] !== null && found[0] !== null ? money(decimal(found[i]!).sub(found[0])) : null;
+    }
+  }
+  return views;
 }
 
 @Controller('manifests')
@@ -322,15 +394,15 @@ export class ManifestController {
   async list(@Req() req: ApiRequest, @Query(new SchemaPipe(pageQuerySchema)) q: z.infer<typeof pageQuerySchema>) {
     return this.store.write(req, 'marketplace-book', async (tx) => {
       const { organizationId } = await marketActor(tx, req, 'carrier');
-      return (
+      return compareReviewed(
         await tx.sharedPlan.findMany({
           where: { organizationId },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
           take: q.limit,
           skip: (q.page - 1) * q.limit,
           include,
-        })
-      ).map(show);
+        }),
+      );
     });
   }
 
@@ -380,7 +452,7 @@ export class ManifestController {
       if (!plan) throw new NotFoundException();
       const { input } = plan.snapshot as unknown as Snapshot;
       const data = await calculate(tx, organizationId, input);
-      const { roads: priorRoads, ...saved } = plan.snapshot as unknown as Snapshot;
+      const { roads: priorRoads, base: saved } = revisionBase(plan.snapshot as unknown as Snapshot);
       if (canonical(data.snapshot) !== canonical(saved)) fail('STALE_PLAN');
       if (priorRoads && Date.now() - Date.parse(priorRoads.checkedAt) < 30000) fail('RECENT_ROUTE');
       if (!data.snapshot.search.best) fail('ORDER');
@@ -420,10 +492,18 @@ export class ManifestController {
       const previous = best.stops[i - 1];
       const start = previous
         ? point(previous.key)
-        : vehicle.lastKnownCity && vehicle.lastKnownCountry
-          ? { kind: 'CITY_COUNTRY', city: vehicle.lastKnownCity, country: vehicle.lastKnownCountry }
-          : null;
-      const departure = previous?.departure ?? started;
+        : input.origin
+          ? {
+              kind: 'FULL_ADDRESS',
+              city: input.origin.city,
+              country: input.origin.country,
+              addressLine: input.origin.addressLine,
+              source: 'MANUAL_DISPATCH',
+            }
+          : vehicle.lastKnownCity && vehicle.lastKnownCountry
+            ? { kind: 'CITY_COUNTRY', city: vehicle.lastKnownCity, country: vehicle.lastKnownCountry }
+            : null;
+      const departure = previous?.departure ?? (input.origin ? Date.parse(input.origin.departureAt) : started);
       const payloadKg = previous?.after.kg ?? 0;
       const leg: RoadReview['legs'][number] = {
         stop: stop.key,
@@ -512,7 +592,23 @@ export class ManifestController {
         fail('STALE_PLAN');
       const row = await tx.sharedPlan.update({
         where: { id, version },
-        data: { snapshot: json({ ...snapshot, roads }), version: { increment: 1 } },
+        data: {
+          snapshot: json({ ...snapshot, roads }),
+          version: { increment: 1 },
+          events: {
+            create: {
+              actorId: req.scope!.userId,
+              version,
+              detail: json({
+                routeReview: {
+                  ...roads,
+                  legs: roads.legs.map((l) => ({ ...l, geometry: undefined })),
+                  economics: price({ ...snapshot, roads }),
+                },
+              }),
+            },
+          },
+        },
         include,
       });
       await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: id }, tx);
@@ -605,7 +701,7 @@ export class ManifestController {
           organizationId,
           input,
         );
-        const { roads, ...saved } = row.snapshot as unknown as Snapshot;
+        const { roads, base: saved } = revisionBase(row.snapshot as unknown as Snapshot);
         if (roads?.blocked) fail('ROUTE_CONFLICT');
         if (roads?.source === 'LIVE_PROVIDER' && now.getTime() - Date.parse(roads.checkedAt) > 900000)
           fail('STALE_ROAD');

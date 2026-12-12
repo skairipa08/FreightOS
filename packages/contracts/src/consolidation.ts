@@ -77,11 +77,18 @@ export const sharedRates = z.strictObject({
   source: z.string().trim().min(3).max(100),
 });
 export type SharedRates = z.infer<typeof sharedRates>;
+export const planOrigin = z.strictObject({
+  country: z.string().regex(/^[A-Z]{2}$/),
+  city: z.string().trim().min(1).max(120),
+  addressLine: z.string().trim().min(1).max(240),
+  departureAt: z.iso.datetime(),
+});
 export const planRequest = z.strictObject({
   id,
   vehicleId: id,
   driverId: id,
   trailerId: id.nullable(),
+  origin: planOrigin.optional(),
   rates: sharedRates.optional(),
   bookingIds: id
     .array()
@@ -150,6 +157,7 @@ export const manifestView = z.object({
   version: z.number(),
   expires: z.string().nullable(),
   state: z.enum(['DRAFT', 'RESERVED', 'CONFIRMED', 'RUNNING', 'DELIVERED', 'COMPLETED', 'RELEASED']),
+  origin: planOrigin.optional(),
   roads: roadReview.optional(),
   rates: sharedRates.optional(),
   estimate: z

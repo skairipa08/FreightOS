@@ -179,6 +179,17 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       .set(b.headers)
       .send({ id: randomUUID(), ...input })
       .expect(201);
+  const start = {
+    country: 'TR',
+    city: 'Bursa',
+    addressLine: 'Test depot',
+    departureAt: day(4) + 'T06:00:00.000Z',
+  };
+  await http
+    .post(route)
+    .set(b.headers)
+    .send({ ...input, origin: { ...start, departureAt: day(5) + 'T06:00:00.000Z' }, id: randomUUID() })
+    .expect(409);
   const rates = {
     currency: 'EUR',
     taxBasis: 'NET',
@@ -199,10 +210,11 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
     await http
       .post(route)
       .set(b.headers)
-      .send({ ...input, id: randomUUID(), rates })
+      .send({ ...input, id: randomUUID(), origin: start, rates })
       .expect(201)
   ).body;
   assert.equal(reviewCase.rates.source, 'fixture');
+  assert.equal(reviewCase.origin.departureAt, start.departureAt);
   assert.equal(reviewCase.profit, null);
   const disabled = await http
     .post(route + '/' + reviewCase.id + '/roads')
@@ -211,6 +223,9 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
     .expect(201);
   assert.equal(disabled.body.roads.source, 'UNAVAILABLE');
   assert.ok(disabled.body.roads.legs.every((l: { km: number | null }) => l.km === null));
+  const archived = await prisma.planEvent.findFirstOrThrow({ where: { planId: reviewCase.id } });
+  assert.ok((archived.detail as { routeReview: unknown }).routeReview);
+  await http.get(route).set(b.headers).expect(200);
   const draft = (await create()).body;
   const hold = await http
     .post(route + '/' + draft.id)

@@ -27,6 +27,7 @@ function show(row: Booking, organizationId: string) {
   const data = snapshot(row);
   const plan=row.assignments[0]?.plan;
   const handlingHistory=plan?.events.flatMap(e=>{
+    if((e.detail as {routeReview?:unknown}).routeReview)return [];
     const event=planAction.parse((e.detail as {command?:unknown}).command??e.detail).event;
     if(!event||event.stop.slice(1)!==row.id)return [];
     return [{at:e.occurredAt.toISOString(),pickup:event.stop.startsWith('P'),quantities:event.quantities,
