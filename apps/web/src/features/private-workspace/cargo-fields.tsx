@@ -1,74 +1,225 @@
-import {useState} from 'react';
-import {cargoSpace,piece,type Consignment,type Space} from '@freightos/contracts';
-import {FormField} from '@/components/ui/form-field';
-import {Button} from '@/components/ui/button';
-import {useMarketCopy} from './marketplace-copy';
+import { useState } from 'react';
+import { cargoSpace, piece, type Consignment, type Space } from '@freightos/contracts';
+import { FormField } from '@/components/ui/form-field';
+import { Button } from '@/components/ui/button';
+import { useMarketCopy } from './marketplace-copy';
 
-export function BodyOptions(){
- const {tr}=useMarketCopy();
- const labels=[tr('Panelvan','Panel van','Kastenwagen'),tr('Kapalı kasa','Box','Koffer'),tr('Soğutuculu','Refrigerated','Kühlaufbau'),
- tr('Açık kasa','Open bed','Pritsche'),tr('Tenteli','Curtain','Plane')];
- return <><option value="">—</option>{cargoSpace.shape.body.options.map((v,i)=><option key={v} value={v}>{labels[i]}</option>)}</>;
+export function BodyOptions() {
+  const { tr } = useMarketCopy();
+  const labels = [
+    tr('Panelvan', 'Panel van', 'Kastenwagen'),
+    tr('Kapalı kasa', 'Box', 'Koffer'),
+    tr('Soğutuculu', 'Refrigerated', 'Kühlaufbau'),
+    tr('Açık kasa', 'Open bed', 'Pritsche'),
+    tr('Tenteli', 'Curtain', 'Plane'),
+  ];
+  return (
+    <>
+      <option value="">—</option>
+      {cargoSpace.shape.body.options.map((v, i) => (
+        <option key={v} value={v}>
+          {labels[i]}
+        </option>
+      ))}
+    </>
+  );
 }
-const codes=['lengthMm','widthMm','heightMm','doorWidthMm','doorHeightMm','operatingTareKg','wheelbaseMm'] as const;
-const list=(v:FormDataEntryValue|null)=>String(v??'').split(',').map(x=>x.trim()).filter(Boolean);
-export function readSpace(f:FormData,prior?:Space){
- if(!f.get('body'))return undefined;
- return {...prior,body:f.get('body'),source:f.get('spaceSource'),equipment:list(f.get('tools')),
-  ...Object.fromEntries(codes.map(k=>[k,f.get(k+'Space')?Number(f.get(k+'Space')):undefined]))};
+const codes = [
+  'lengthMm',
+  'widthMm',
+  'heightMm',
+  'doorWidthMm',
+  'doorHeightMm',
+  'operatingTareKg',
+  'wheelbaseMm',
+] as const;
+const list = (v: FormDataEntryValue | null) =>
+  String(v ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+export function readSpace(f: FormData, prior?: Space) {
+  if (!f.get('body')) return undefined;
+  return {
+    ...prior,
+    body: f.get('body'),
+    source: f.get('spaceSource'),
+    equipment: list(f.get('tools')),
+    ...Object.fromEntries(codes.map((k) => [k, f.get(k + 'Space') ? Number(f.get(k + 'Space')) : undefined])),
+  };
 }
-export function SpaceFields({value}:{value?:Space}){
- const {tr}=useMarketCopy();
- const labels=[tr('İç uzunluk','Inner length','Innenlänge'),tr('İç genişlik','Inner width','Innenbreite'),tr('İç yükseklik','Inner height','Innenhöhe'),
- tr('Kapı genişliği','Door width','Türbreite'),tr('Kapı yüksekliği','Door height','Türhöhe'),tr('İşletme darası','Operating tare','Betriebsleergewicht'),
- tr('Dingil mesafesi','Wheelbase','Radstand')];
- return <details className="catalog-picker" open={!!value}><summary>{tr('Yük alanı ve donanım','Cargo space and equipment','Laderaum und Ausrüstung')}</summary>
- <div className="operations-form-grid">
- <FormField label={tr('Kasa','Body','Aufbau')}><select name="body" defaultValue={value?.body}><BodyOptions/></select></FormField>
- <FormField label={tr('Ölçü kaynağı','Measurement source','Messquelle')}><input name="spaceSource" defaultValue={value?.source}/></FormField>
- {codes.map((k,i)=><FormField key={k} label={labels[i]+(i===5?' (kg)':' (mm)')}><input type="number" min="1" name={k+'Space'} defaultValue={value?.[k]}/></FormField>)}
- <FormField label={tr('Ekipman listesi','Equipment list','Ausstattungsliste')}><input name="tools" defaultValue={value?.equipment.join(', ')}/></FormField>
- </div></details>;
+export function SpaceFields({ value }: { value?: Space }) {
+  const { tr } = useMarketCopy();
+  const labels = [
+    tr('İç uzunluk', 'Inner length', 'Innenlänge'),
+    tr('İç genişlik', 'Inner width', 'Innenbreite'),
+    tr('İç yükseklik', 'Inner height', 'Innenhöhe'),
+    tr('Kapı genişliği', 'Door width', 'Türbreite'),
+    tr('Kapı yüksekliği', 'Door height', 'Türhöhe'),
+    tr('İşletme darası', 'Operating tare', 'Betriebsleergewicht'),
+    tr('Dingil mesafesi', 'Wheelbase', 'Radstand'),
+  ];
+  return (
+    <details className="catalog-picker" open={!!value}>
+      <summary>{tr('Yük alanı ve donanım', 'Cargo space and equipment', 'Laderaum und Ausrüstung')}</summary>
+      <div className="operations-form-grid">
+        <FormField label={tr('Kasa', 'Body', 'Aufbau')}>
+          <select name="body" defaultValue={value?.body}>
+            <BodyOptions />
+          </select>
+        </FormField>
+        <FormField label={tr('Ölçü kaynağı', 'Measurement source', 'Messquelle')}>
+          <input name="spaceSource" defaultValue={value?.source} />
+        </FormField>
+        {codes.map((k, i) => (
+          <FormField key={k} label={labels[i] + (i === 5 ? ' (kg)' : ' (mm)')}>
+            <input type="number" min="1" name={k + 'Space'} defaultValue={value?.[k]} />
+          </FormField>
+        ))}
+        <FormField label={tr('Ekipman listesi', 'Equipment list', 'Ausstattungsliste')}>
+          <input name="tools" defaultValue={value?.equipment.join(', ')} />
+        </FormField>
+      </div>
+    </details>
+  );
 }
-export function readCargo(f:FormData, prior?:Consignment){
- const nums=(k:string)=>f.get(k)===''?NaN:Number(f.get(k));
- const lines=f.getAll('line').map((v,i)=>{
- const dim=['x','y','z'].map(k=>Number(f.get(k+v)));
- return {...prior?.lines[i],unit:f.get('unit'+v),quantity:nums('q'+v),kg:nums('kg'+v),sizeMm:dim.some(Boolean)?dim:undefined,
-   rotate:f.has('rotate'+v),stackable:f.has('stack'+v)};
- });
- return lines.length?{...prior,lines,shared:f.has('shared'),body:f.get('body')||undefined,handling:list(f.get('handling')),
-  segregation:f.get('segregation'),pickupMinutes:nums('loadTime'),deliveryMinutes:nums('dropTime'),
-  quote:f.get('rate')?{basis:f.get('basis'),rate:f.get('rate'),minimum:f.get('minimum')||undefined}:undefined}:undefined;
+export function readCargo(f: FormData, prior?: Consignment) {
+  const nums = (k: string) => (f.get(k) === '' ? NaN : Number(f.get(k)));
+  const lines = f.getAll('line').map((v, i) => {
+    const dim = ['x', 'y', 'z'].map((k) => Number(f.get(k + v)));
+    return {
+      ...prior?.lines[i],
+      unit: f.get('unit' + v),
+      quantity: nums('q' + v),
+      kg: nums('kg' + v),
+      sizeMm: dim.some(Boolean) ? dim : undefined,
+      rotate: f.has('rotate' + v),
+      stackable: f.has('stack' + v),
+    };
+  });
+  return lines.length
+    ? {
+        ...prior,
+        lines,
+        shared: f.has('shared'),
+        body: f.get('body') || undefined,
+        handling: list(f.get('handling')),
+        segregation: f.get('segregation'),
+        pickupMinutes: nums('loadTime'),
+        deliveryMinutes: nums('dropTime'),
+        quote: f.get('rate')
+          ? { basis: f.get('basis'), rate: f.get('rate'), minimum: f.get('minimum') || undefined }
+          : undefined,
+      }
+    : undefined;
 }
-export function CargoFields({value}:{value?:Consignment}){
- const {tr}=useMarketCopy();
- const [count,setCount]=useState(value?.lines.length??0);
- return <div className="ml-packages">
- <Button type="button" className="secondary" disabled={count>=40} onClick={()=>setCount(count+1)}>+ {tr('Paket satırı','Package line','Packstückzeile')}</Button>
- {!!count&&<>
- <Button type="button" className="secondary" onClick={()=>setCount(count-1)}>{tr('Son satırı sil','Remove last line','Letzte Zeile entfernen')}</Button>
- <p>{tr('Satırların toplamı yük ağırlığıyla eşleşmeli. Paylaşım için LTL seçin.','Match the declared weight. Select LTL to share space.','Gesamtgewicht prüfen. Für geteilten Platz LTL wählen.')}</p>
- {Array.from({length:count},(_,i)=>{
- const l=value?.lines[i];
- return <fieldset key={i} className="operations-form-grid"><legend>#{i+1}</legend><input type="hidden" name="line" value={i}/>
- <FormField label={tr('Birim','Unit','Einheit')}><select name={'unit'+i} defaultValue={l?.unit}>{piece.shape.unit.options.map(v=><option key={v}>{v}</option>)}</select></FormField>
- <FormField label={tr('Adet','Quantity','Anzahl')}><input name={'q'+i} min="1" type="number" defaultValue={l?.quantity??1}/></FormField>
- <FormField label={tr('Birim kg','kg per unit','kg je Einheit')}><input name={'kg'+i} type="number" step="any" defaultValue={l?.kg}/></FormField>
- {['x','y','z'].map((v,n)=><FormField key={v} label={[tr('Boy','Length','Länge'),tr('En','Width','Breite'),tr('Yükseklik','Height','Höhe')][n]+' (mm)'}>
- <input name={v+i} type="number" min="1" defaultValue={l?.sizeMm?.[n]}/></FormField>)}
- <label><input type="checkbox" name={'rotate'+i} defaultChecked={l?.rotate}/> {tr('Döndürülebilir','Rotation allowed','Drehbar')}</label>
- <label><input type="checkbox" name={'stack'+i} defaultChecked={l?.stackable}/> {tr('İstiflenebilir','Stackable','Stapelbar')}</label>
- </fieldset>})}
- <div className="operations-form-grid">
- <FormField label={tr('Kasa','Body','Aufbau')}><select name="body" defaultValue={value?.body}><BodyOptions/></select></FormField>
- <FormField label={tr('Ayırma','Segregation','Trennung')}><select name="segregation" defaultValue={value?.segregation}><option>GENERAL</option><option>FOOD</option><option>CHEMICAL</option></select></FormField>
- <FormField label={tr('Donanım','Handling equipment','Ladehilfen')}><input name="handling" defaultValue={value?.handling.join(', ')}/></FormField>
- <FormField label={tr('Yükleme (dk)','Pickup (min)','Beladen (min)')}><input name="loadTime" type="number" min="0" defaultValue={value?.pickupMinutes}/></FormField>
- <FormField label={tr('İndirme (dk)','Delivery (min)','Entladen (min)')}><input name="dropTime" type="number" min="0" defaultValue={value?.deliveryMinutes}/></FormField>
- <FormField label={tr('Fiyat temeli','Quote basis','Preisgrundlage')}><select name="basis" defaultValue={value?.quote?.basis}><option>SHIPMENT</option><option>KG</option><option>PALLET</option><option>M3</option></select></FormField>
- <FormField label={tr('Birim fiyat','Unit price','Einzelpreis')}><input name="rate" type="number" step="any" defaultValue={value?.quote?.rate}/></FormField>
- <FormField label={tr('Minimum','Minimum','Mindestpreis')}><input name="minimum" type="number" step="any" defaultValue={value?.quote?.minimum}/></FormField>
- </div><label><input type="checkbox" name="shared" defaultChecked={value?.shared}/> {tr('Alan paylaşımına izin ver','Allow shared capacity','Geteilte Kapazität erlauben')}</label>
- </>}</div>;
+export function CargoFields({ value }: { value?: Consignment }) {
+  const { tr } = useMarketCopy();
+  const [count, setCount] = useState(value?.lines.length ?? 0);
+  return (
+    <div className="ml-packages">
+      <Button type="button" className="secondary" disabled={count >= 40} onClick={() => setCount(count + 1)}>
+        + {tr('Paket satırı', 'Package line', 'Packstückzeile')}
+      </Button>
+      {!!count && (
+        <>
+          <Button type="button" className="secondary" onClick={() => setCount(count - 1)}>
+            {tr('Son satırı sil', 'Remove last line', 'Letzte Zeile entfernen')}
+          </Button>
+          <p>
+            {tr(
+              'Satırların toplamı yük ağırlığıyla eşleşmeli. Paylaşım için LTL seçin.',
+              'Match the declared weight. Select LTL to share space.',
+              'Gesamtgewicht prüfen. Für geteilten Platz LTL wählen.',
+            )}
+          </p>
+          {Array.from({ length: count }, (_, i) => {
+            const l = value?.lines[i];
+            return (
+              <fieldset key={i} className="operations-form-grid">
+                <legend>#{i + 1}</legend>
+                <input type="hidden" name="line" value={i} />
+                <FormField label={tr('Birim', 'Unit', 'Einheit')}>
+                  <select name={'unit' + i} defaultValue={l?.unit}>
+                    {piece.shape.unit.options.map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </FormField>
+                <FormField label={tr('Adet', 'Quantity', 'Anzahl')}>
+                  <input name={'q' + i} min="1" type="number" defaultValue={l?.quantity ?? 1} />
+                </FormField>
+                <FormField label={tr('Birim kg', 'kg per unit', 'kg je Einheit')}>
+                  <input name={'kg' + i} type="number" step="any" defaultValue={l?.kg} />
+                </FormField>
+                {['x', 'y', 'z'].map((v, n) => (
+                  <FormField
+                    key={v}
+                    label={
+                      [
+                        tr('Boy', 'Length', 'Länge'),
+                        tr('En', 'Width', 'Breite'),
+                        tr('Yükseklik', 'Height', 'Höhe'),
+                      ][n] + ' (mm)'
+                    }
+                  >
+                    <input name={v + i} type="number" min="1" defaultValue={l?.sizeMm?.[n]} />
+                  </FormField>
+                ))}
+                <label>
+                  <input type="checkbox" name={'rotate' + i} defaultChecked={l?.rotate} />{' '}
+                  {tr('Döndürülebilir', 'Rotation allowed', 'Drehbar')}
+                </label>
+                <label>
+                  <input type="checkbox" name={'stack' + i} defaultChecked={l?.stackable} />{' '}
+                  {tr('İstiflenebilir', 'Stackable', 'Stapelbar')}
+                </label>
+              </fieldset>
+            );
+          })}
+          <div className="operations-form-grid">
+            <FormField label={tr('Kasa', 'Body', 'Aufbau')}>
+              <select name="body" defaultValue={value?.body}>
+                <BodyOptions />
+              </select>
+            </FormField>
+            <FormField label={tr('Ayırma', 'Segregation', 'Trennung')}>
+              <select name="segregation" defaultValue={value?.segregation}>
+                <option>GENERAL</option>
+                <option>FOOD</option>
+                <option>CHEMICAL</option>
+              </select>
+            </FormField>
+            <FormField label={tr('Donanım', 'Handling equipment', 'Ladehilfen')}>
+              <input name="handling" defaultValue={value?.handling.join(', ')} />
+            </FormField>
+            <FormField label={tr('Yükleme (dk)', 'Pickup (min)', 'Beladen (min)')}>
+              <input name="loadTime" type="number" min="0" defaultValue={value?.pickupMinutes} />
+            </FormField>
+            <FormField label={tr('İndirme (dk)', 'Delivery (min)', 'Entladen (min)')}>
+              <input name="dropTime" type="number" min="0" defaultValue={value?.deliveryMinutes} />
+            </FormField>
+            <FormField label={tr('Fiyat temeli', 'Quote basis', 'Preisgrundlage')}>
+              <select name="basis" defaultValue={value?.quote?.basis}>
+                <option>SHIPMENT</option>
+                <option>KG</option>
+                <option>PALLET</option>
+                <option>M3</option>
+              </select>
+            </FormField>
+            <FormField label={tr('Birim fiyat', 'Unit price', 'Einzelpreis')}>
+              <input name="rate" type="number" step="any" defaultValue={value?.quote?.rate} />
+            </FormField>
+            <FormField label={tr('Minimum', 'Minimum', 'Mindestpreis')}>
+              <input name="minimum" type="number" step="any" defaultValue={value?.quote?.minimum} />
+            </FormField>
+          </div>
+          <label>
+            <input type="checkbox" name="shared" defaultChecked={value?.shared} />{' '}
+            {tr('Alan paylaşımına izin ver', 'Allow shared capacity', 'Geteilte Kapazität erlauben')}
+          </label>
+        </>
+      )}
+    </div>
+  );
 }

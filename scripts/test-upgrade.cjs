@@ -194,6 +194,11 @@ async function verify() {
       AND indexname IN ('EpodRecord_active_stop_key', 'DocumentInvoice_active_issuer_num_key', 'DocumentInvoice_active_content_hash_key')`;
     assert.equal(partialDocIndexes.length, 3);
     console.log('Sprint 09.5 → 10 yükseltmesi araç, sefer ve rota kayıtlarını korudu; baseline gereksinim kuralları ve kısmi indeksler doğrulandı.');
+    await db.$disconnect();
+    applyMigration('202612150001_pilot_readiness_calibration','202612160001_consolidation');
+    assert.deepEqual(await db.trip.findUniqueOrThrow({where:{id:legacy.id}}),legacy);
+    assert.equal(await db.sharedPlan.count(),0);
+    console.log('Sprint 11.5 upgrade preserved legacy trip and did not fabricate assignments.');
   } finally { await db.$disconnect(); }
 }
 

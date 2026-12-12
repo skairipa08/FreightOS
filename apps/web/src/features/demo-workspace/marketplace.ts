@@ -1,3 +1,4 @@
+import { shipmentPrice } from '@freightos/cpie';
 import { marketBidChange, marketBidRevise, marketBidWrite, marketChange, marketConfirmation, marketCreate, marketEdit, marketMessageInput,
   marketQuery, marketSave, marketSelection, marketTemplateInput, marketTemplateUse, publicMarketTerms, type MarketBidTerms } from '@freightos/contracts';
 import { demoBidTerms, demoCompanies, demoFreight, type DemoListing, type DemoState } from './fixtures';
@@ -57,6 +58,7 @@ export function marketplace({ state, query, id: area, action: id, detail: action
     if (!id && method === 'POST') {
       check(organizationId === shipper.id);
       const input = marketCreate.parse(body);
+      input.terms.price=shipmentPrice(input.terms);
       const existing = state.listings.find(row => row.id === input.id && myListing(row));
       if (existing) return listingView(existing);
       const row: DemoListing = { id: input.id, owner: sender, version: 1, status: 'DRAFT', publishedAt: null,
@@ -137,6 +139,7 @@ export function marketplace({ state, query, id: area, action: id, detail: action
         }
       } else if (!action) {
         const input = marketEdit.parse(body);
+      input.terms.price=shipmentPrice(input.terms);
         check(input.version === row.version && ['DRAFT', 'PAUSED', 'PUBLISHED'].includes(row.status));
         row.terms = input.terms;
         row.version += 1;

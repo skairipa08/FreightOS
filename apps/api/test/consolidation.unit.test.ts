@@ -4,62 +4,145 @@ import { occupancy, optimise, type Job, type Capacity } from '@freightos/matchin
 import { allocateCommon, energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
 import { commercialScope } from '@freightos/routing';
 
-const van:Capacity={ payloadKg:1000,volumeM3:10,pallets:4, tareKg:2000,grossKg:3200,
-  space:{source:'fixture',body:'PANEL',lengthMm:3000,widthMm:1500,heightMm:2000,doorHeightMm:1700,equipment:[]} };
-function job(id:string,weightKg:number,volumeM3:number):Job {
-  return { id,title:id,from:id,to:id+'!',weightKg,volumeM3,pallets:null,mode:'LTL',adr:false,temperatureC:null,
-    pickup:[0,10000000],delivery:[0,20000000],currency:'EUR',taxBasis:'NET',price:'80',
-    shipment:{shared:true,lines:[{kg:weightKg,quantity:1,unit:'CRATE',sizeMm:[1000,1000,1000],rotate:false,stackable:false}],
-      pickupMinutes:1,deliveryMinutes:1,handling:[],segregation:'GENERAL'} };
+const van: Capacity = {
+  payloadKg: 1000,
+  volumeM3: 10,
+  pallets: 4,
+  tareKg: 2000,
+  grossKg: 3200,
+  space: {
+    source: 'fixture',
+    body: 'PANEL',
+    lengthMm: 3000,
+    widthMm: 1500,
+    heightMm: 2000,
+    doorHeightMm: 1700,
+    equipment: [],
+  },
+};
+function job(id: string, weightKg: number, volumeM3: number): Job {
+  return {
+    id,
+    title: id,
+    from: id,
+    to: id + '!',
+    weightKg,
+    volumeM3,
+    pallets: null,
+    mode: 'LTL',
+    adr: false,
+    temperatureC: null,
+    pickup: [0, 10000000],
+    delivery: [0, 20000000],
+    currency: 'EUR',
+    taxBasis: 'NET',
+    price: '80',
+    shipment: {
+      shared: true,
+      lines: [
+        { kg: weightKg, quantity: 1, unit: 'CRATE', sizeMm: [1000, 1000, 1000], rotate: false, stackable: false },
+      ],
+      pickupMinutes: 1,
+      deliveryMinutes: 1,
+      handling: [],
+      segregation: 'GENERAL',
+    },
+  };
 }
-const a=job('A',600,4), b=job('B',400,5);
-test('event capacity, footprint, aperture and segregation',()=>{
-  assert.equal(occupancy(van,[a,b]).remainingKg,0);
-  assert.deepEqual(occupancy(van,[a,b]).hard,[]);
-  assert.ok(occupancy(van,[a,b,job('C',100,1)]).hard.includes('PAYLOAD'));
-  assert.ok(occupancy(van,[a,job('C',100,7)]).hard.includes('VOLUME'));
-  const c=job('C',100,1);
-  c.shipment!.lines[0].sizeMm=[1000,1000,1800];
-  c.shipment!.lines[0].quantity=5;
-  c.shipment!.segregation='FOOD';
-  c.mode='FTL';
-  assert.deepEqual(occupancy({...van,volumeM3:15},[a,c]).hard.sort(),['APERTURE','EXCLUSIVE','FLOOR','SEGREGATION']);
-  assert.ok(occupancy(van,[{...a,temperatureC:2},{...b,temperatureC:10}]).hard.includes('TEMPERATURE'));
-  assert.ok(occupancy(van,[{...a,adr:null}]).review.includes('ADR_UNKNOWN'));
+const a = job('A', 600, 4),
+  b = job('B', 400, 5);
+test('event capacity, footprint, aperture and segregation', () => {
+  assert.equal(occupancy(van, [a, b]).remainingKg, 0);
+  assert.deepEqual(occupancy(van, [a, b]).hard, []);
+  assert.ok(occupancy(van, [a, b, job('C', 100, 1)]).hard.includes('PAYLOAD'));
+  assert.ok(occupancy(van, [a, job('C', 100, 7)]).hard.includes('VOLUME'));
+  const c = job('C', 100, 1);
+  c.shipment!.lines[0].sizeMm = [1000, 1000, 1800];
+  c.shipment!.lines[0].quantity = 5;
+  c.shipment!.segregation = 'FOOD';
+  c.mode = 'FTL';
+  assert.deepEqual(occupancy({ ...van, volumeM3: 15 }, [a, c]).hard.sort(), [
+    'APERTURE',
+    'EXCLUSIVE',
+    'FLOOR',
+    'SEGREGATION',
+  ]);
+  assert.ok(
+    occupancy(van, [
+      { ...a, temperatureC: 2 },
+      { ...b, temperatureC: 10 },
+    ]).hard.includes('TEMPERATURE'),
+  );
+  assert.ok(occupancy(van, [{ ...a, adr: null }]).review.includes('ADR_UNKNOWN'));
 });
-test('reuse, fixed order, next obligation and bounded deterministic search',()=>{
-  const c=job('C',700,6);
-  const run=(order:string[])=>optimise(van,[a,c],{order});
-  assert.ok(run(['PA','DA','PC','DC']).best);
-  assert.equal(run(['PA','PC','DA','DC']).best,null);
-  assert.equal(run(['DA','PA','PC','DC']).best,null);
-  assert.ok(optimise(van,[a,c],{onboard:['A']}).best);
-  assert.ok(optimise(van,[a],{nextJobAt:5000}).rejected.includes('NEXT_JOB'));
-  assert.equal(optimise(van,[a,b],{limit:1}).partial,true);
-  const search=()=>optimise(van,[a,b],{origin:'Depot',fixed:['PA','PB'],road:(x,y)=>({
-    km:['DepotA','AB','BA!','A!B!'].includes(x+y)?1:9,minutes:1,toll:'0',source:'TEST' })});
-  assert.equal(search().best?.km,4);
-  assert.deepEqual(search().best?.order,['PA','PB','DA','DB']);
-  assert.deepEqual(search(),search());
-  assert.equal(optimise(van,[a,b]).best?.economics.profit,null);
+test('reuse, fixed order, next obligation and bounded deterministic search', () => {
+  const c = job('C', 700, 6);
+  const run = (order: string[]) => optimise(van, [a, c], { order });
+  assert.ok(run(['PA', 'DA', 'PC', 'DC']).best);
+  assert.equal(run(['PA', 'PC', 'DA', 'DC']).best, null);
+  assert.equal(run(['DA', 'PA', 'PC', 'DC']).best, null);
+  assert.ok(optimise(van, [a, c], { onboard: ['A'] }).best);
+  assert.ok(optimise(van, [a], { nextJobAt: 5000 }).rejected.includes('NEXT_JOB'));
+  assert.equal(optimise(van, [a, b], { limit: 1 }).partial, true);
+  const search = () =>
+    optimise(van, [a, b], {
+      origin: 'Depot',
+      fixed: ['PA', 'PB'],
+      road: (x, y) => ({
+        km: ['DepotA', 'AB', 'BA!', 'A!B!'].includes(x + y) ? 1 : 9,
+        minutes: 1,
+        toll: '0',
+        source: 'TEST',
+      }),
+    });
+  assert.equal(search().best?.km, 4);
+  assert.deepEqual(search().best?.order, ['PA', 'PB', 'DA', 'DB']);
+  assert.deepEqual(search(), search());
+  assert.equal(optimise(van, [a, b]).best?.economics.profit, null);
 });
-test('bounded energy, explicit units and monetary reconciliation',()=>{
-  const terms:EnergyTerms={day:'2026-12-12',unitPrice:'2',priceUnit:'L',configuration:'VAN',auxiliary:'0',
-    curve:{basis:'PAYLOAD_KG',configuration:'VAN',energy:'DIESEL',unit:'L_100KM',includesAdBlue:false,includesIdle:false,
-      includesAuxiliary:false,source:{label:'test',evidence:'C'},points:[{kg:'0',consumption:'10'},{kg:'1000',consumption:'12'}]}};
-  assert.equal(energyForLeg(terms,0,100)?.cost,'20');
-  assert.equal(energyForLeg(terms,500,100)?.traction,'11');
-  assert.equal(energyForLeg(terms,1001,100),null);
-  terms.curve.energy='ELECTRIC'; terms.curve.unit='KWH_100KM'; terms.curve.points[0].consumption='22';
-  assert.equal(energyForLeg(terms,0,100),null);
-  assert.equal(energyForLeg({...terms,priceUnit:'KWH',efficiency:1},0,100)?.traction,'22');
-  assert.deepEqual(allocateCommon('10',{B:1,A:1,C:1}).shares,{A:'3.34',B:'3.33',C:'3.33'});
-  assert.equal(sharedEconomics([a,b],['12','35.51']).profit,'112.49');
-  assert.equal(sharedEconomics([a,{...b,currency:'TRY'}],['10']).profit,null);
+test('bounded energy, explicit units and monetary reconciliation', () => {
+  const terms: EnergyTerms = {
+    day: '2026-12-12',
+    unitPrice: '2',
+    priceUnit: 'L',
+    configuration: 'VAN',
+    auxiliary: '0',
+    curve: {
+      basis: 'PAYLOAD_KG',
+      configuration: 'VAN',
+      energy: 'DIESEL',
+      unit: 'L_100KM',
+      includesAdBlue: false,
+      includesIdle: false,
+      includesAuxiliary: false,
+      source: { label: 'test', evidence: 'C' },
+      points: [
+        { kg: '0', consumption: '10' },
+        { kg: '1000', consumption: '12' },
+      ],
+    },
+  };
+  assert.equal(energyForLeg(terms, 0, 100)?.cost, '20');
+  assert.equal(energyForLeg(terms, 500, 100)?.traction, '11');
+  assert.equal(energyForLeg(terms, 1001, 100), null);
+  terms.curve.energy = 'ELECTRIC';
+  terms.curve.unit = 'KWH_100KM';
+  terms.curve.points[0].consumption = '22';
+  assert.equal(energyForLeg(terms, 0, 100), null);
+  assert.equal(energyForLeg({ ...terms, priceUnit: 'KWH', efficiency: 1 }, 0, 100)?.traction, '22');
+  assert.deepEqual(allocateCommon('10', { B: 1, A: 1, C: 1 }).shares, { A: '3.34', B: '3.33', C: '3.33' });
+  assert.equal(sharedEconomics([a, b], ['12', '35.51']).profit, '112.49');
+  assert.equal(sharedEconomics([a, { ...b, currency: 'TRY' }], ['10']).profit, null);
 });
-test('light commercial applicability remains conditional at boundaries',()=>{
-  const x={country:'DE',day:'2026-07-01',operation:'INTERNATIONAL' as const,motorKg:3500,combinationKg:3500};
-  assert.equal(commercialScope(x).hours,'EU_561_REVIEW');
-  assert.equal(commercialScope({...x,day:'2026-06-30'}).hours,'UNVERIFIED');
-  assert.equal(commercialScope({...x,country:'TR',axles:2,wheelbaseMm:3200}).toll,'KGM_2_REVIEW');
+test('light commercial applicability remains conditional at boundaries', () => {
+  const x = {
+    country: 'DE',
+    day: '2026-07-01',
+    operation: 'INTERNATIONAL' as const,
+    motorKg: 3500,
+    combinationKg: 3500,
+  };
+  assert.equal(commercialScope(x).hours, 'EU_561_REVIEW');
+  assert.equal(commercialScope({ ...x, day: '2026-06-30' }).hours, 'UNVERIFIED');
+  assert.equal(commercialScope({ ...x, country: 'TR', axles: 2, wheelbaseMm: 3200 }).toll, 'KGM_2_REVIEW');
 });

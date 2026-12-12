@@ -29,6 +29,15 @@ test('mobil katalog bağlantısı, kaynaklı P02 ve veri kalitesi', async ({ pag
   await page.goto(workflow('fleet'));
   await page.getByRole('button', { name: 'Yeni araç', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'Yeni araç', exact: true });
+  await form.locator('select[name="type"]').selectOption('VAN');
+  await form.getByText('Araç kataloğu',{exact:true}).click();
+  await form.getByRole('combobox',{name:'Marka',exact:true}).selectOption('Ford');
+  await form.getByRole('combobox',{name:'Model ailesi'}).selectOption('Transit Courier');
+  await form.getByRole('combobox',{name:'Kaynak dönemi'}).selectOption('2024-01');
+  await form.getByRole('combobox',{name:'Varyant veya motor'}).selectOption({index:1});
+  await form.getByRole('button',{name:'Varyantı araca uygula'}).click();
+  await expect(form.locator('input[name="payloadKg"]')).not.toHaveValue('');
+  if(process.env.CAPTURE_115==='1')await page.screenshot({path:'docs/screenshots/sprint-11.5/09-van.png'});
   await form.locator('select[name="type"]').selectOption('TRACTOR');
   await form.getByText('Araç kataloğu', { exact: true }).click();
   await form.getByRole('combobox', { name: 'Marka', exact: true }).selectOption('Ford Trucks');

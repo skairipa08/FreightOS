@@ -1,4 +1,6 @@
 import type { DocumentCategory, DocumentEntityKind, Prisma } from '@prisma/client';
+import { marketTerms, registeredTechnical } from '@freightos/contracts';
+import { occupancy } from '@freightos/matching';
 import type { TripInput, TripWarning } from '@freightos/contracts';
 import { NotFoundException } from '@nestjs/common';
 import { operationConflict } from './operations-store';
@@ -100,6 +102,18 @@ export async function verifyAssignment(
   if ((payloadKg !== null && payloadKg < (snapshotWeight ?? freight.weightKg))
     || (vehicle.payloadKg !== null && vehicle.payloadKg < (snapshotWeight ?? freight.weightKg))) {
     operationConflict('PAYLOAD_EXCEEDED', 'Yük ağırlığı kayıtlı taşıma kapasitesini aşıyor.');
+  }
+  if (booking) {
+    const terms=marketTerms.parse(booking.listing.terms);
+    if (terms.shipment) {
+      const motor=registeredTechnical.parse(vehicle.registeredTechnical??{});
+      const space=registeredTechnical.parse(carryingUnit.registeredTechnical??{}).space;
+      const check=occupancy({payloadKg,volumeM3:carryingUnit.volumeM3,pallets:carryingUnit.pallets,
+        space,tareKg:trailer?null:space?.operatingTareKg,grossKg:trailer?motor.maxCombinationKg:motor.maxGrossKg},[terms]);
+      if(check.hard.length)operationConflict('CARGO_CONFLICT',check.hard.join(', '));
+      if(!options?.sharedPlanId&&terms.shipment.shared)
+        operationConflict('MANIFEST_REQUIRED','Paylaşımlı gönderiyi durak ve miktar takibiyle planlayın.');
+    }
   }
   const equipment = carryingUnit.equipment;
   if (requiredEquipment && equipment && requiredEquipment.toLowerCase() !== equipment.toLowerCase()) {

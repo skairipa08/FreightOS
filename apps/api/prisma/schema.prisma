@@ -559,7 +559,8 @@ enum VehicleStatus {
 }
 
 model Vehicle {
-  sharedPlans SharedPlan[]
+  sharedPlans SharedPlan[] @relation("PlanMotor")
+  trailerPlans SharedPlan[] @relation("PlanTrailer")
   id             String         @id @default(uuid()) @db.Uuid
   organizationId String         @db.Uuid
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -2020,10 +2021,11 @@ model SharedPlan {
  id String @id @db.Uuid
  organizationId String @db.Uuid
  vehicleId String @db.Uuid
- vehicle Vehicle @relation(fields:[organizationId,vehicleId], references:[organizationId,id])
+ vehicle Vehicle @relation("PlanMotor",fields:[organizationId,vehicleId], references:[organizationId,id])
  driverId String @db.Uuid
  driver Driver @relation(fields:[organizationId,driverId], references:[organizationId,id])
  trailerId String? @db.Uuid
+ trailer Vehicle? @relation("PlanTrailer",fields:[organizationId,trailerId],references:[organizationId,id],onDelete:Restrict,map:"plan_trailer")
  tripId String? @unique @db.Uuid
  trip Trip? @relation(fields:[tripId],references:[id])
  state PlanState @default(DRAFT)

@@ -123,6 +123,9 @@ export class FinanceEstimates {
     if ((!listing && !freightId) || (trip && input.freightId && input.freightId !== trip.freightId)) throw new NotFoundException();
     const freight = freightId ? await tx.freightListing.findFirst({ where: { id: freightId, organizationId } }) : null;
     if (!listing && (!freight || (!trip && freight.archivedAt))) throw new NotFoundException();
+    // A single aggregate payload cannot stand in for per-leg occupancy.
+    if(trip && await tx.sharedPlan.findUnique({where:{tripId:trip.id}}))
+      operationConflict('MANIFEST_COST_REQUIRED','Paylaşımlı seferi durak bazında değerlendirin.');
     const captured = trip ? storedTripSnapshotSchema.parse(trip.snapshot) : null;
     const vehicleId = trip?.vehicleId ?? input.vehicleId;
     const trailerId = trip ? (trip.trailerId ?? undefined) : input.trailerId;
@@ -246,10 +249,10 @@ export class FinanceEstimates {
       }
     }
     const adBlueRatio = motor?.adBlueRatio ?? company?.adBlueRatio;
-    const adBlue = adBlueRatio !== undefined && company?.adBluePrice !== undefined && !lines.some(item => item.category === 'ADBLUE')
+    const adBlue = energy !== 'ELECTRIC' && adBlueRatio !== undefined && company?.adBluePrice !== undefined && !lines.some(item => item.category === 'ADBLUE')
       ? { ratio: adBlueRatio, price: company.adBluePrice, currency: company.currency, source: company.source } : undefined;
     const route = captured ?? listing ?? freight!;
-    const usesReefer = (trailerConfirmed?.trailerKind ?? trailerSpec?.trailerKind) === 'REEFER';
+    const usesReefer = motorConfirmed?.space?.body==='REEFER' || (trailerConfirmed?.trailerKind ?? trailerSpec?.trailerKind) === 'REEFER';
     requiredCosts(usesReefer ? { ...input, costContext: { scope: 'FULL', ...input.costContext, refrigerated: true } } : input,
       configuration, route.originCountry !== route.destinationCountry, lines);
     let result;
@@ -257,7 +260,7 @@ export class FinanceEstimates {
       result = calculateTrip({ ...input, revenue, payloadKg: String(weightKg), configuration, loadedGrossKg: loadedGross, emptyGrossKg: emptyGross,
         curve, emptyCurve: soloCurve, emptyConfiguration,
         fuelPrice: input.fuelPrice ?? company?.fuelPrice, fuelPriceCurrency: input.fuelPrice !== undefined ? input.currency : company?.currency,
-        fuelSource: input.fuelPrice !== undefined ? manualSource : company?.source,
+        fuelSource: input.electricityPrice !== undefined && energy==='ELECTRIC' || input.fuelPrice !== undefined ? manualSource : company?.source,
         commission: input.commission ?? company?.commission, commissionSource: input.commission !== undefined ? manualSource : company?.source,
         targetMargin: input.targetMargin ?? company?.targetMargin, adBlue, lines, variableOnly: input.costContext?.scope === 'VARIABLE',
       });
@@ -271,7 +274,7 @@ export class FinanceEstimates {
     const profiles = [companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile, emptyProfile].flatMap(item => item ? [showProfile(item.row, false)] : []);
     const operations = trip ? auditTripMetrics(trip) : null;
     if (operations) result.explanations.push(...operations.warnings);
-    const unavailable = energy && energy !== 'DIESEL' ? 'ENERGY_UNSUPPORTED'
+    const unavailable = energy && energy !== 'DIESEL' && energy !== 'ELECTRIC' ? 'ENERGY_UNSUPPORTED'
       : input.catalogCurveId || input.exampleP02 || input.curveProfileId ? 'PROFILE_INCOMPATIBLE' : 'CURVE_MISSING';
     if (unavailable === 'ENERGY_UNSUPPORTED') result.explanations.push(unavailable);
     result.curveSelection = catalogCurve ? catalogSelection(catalogCurve, motorCatalog) : {

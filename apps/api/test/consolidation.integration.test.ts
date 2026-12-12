@@ -11,102 +11,323 @@ const api = '/api/v1';
 const market = api + '/marketplace';
 const day = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 
-test('two shippers’ consignments, one van, racing plans, independent proof and shared ledger', async t => {
+test('two shippers’ consignments, one van, racing plans, independent proof and shared ledger', async (t) => {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   process.env.WEB_ORIGINS = origin;
   const prisma = new PrismaClient();
   const app = await createApp();
   await app.init();
-  t.after(async () => { await app.close(); await prisma.$disconnect(); });
+  t.after(async () => {
+    await app.close();
+    await prisma.$disconnect();
+  });
   const http = supertest(app.getHttpServer());
   const password = randomBytes(24).toString('base64url');
   const passwordHash = await hashPassword(password);
   async function account(label: string, activity: 'SHIPPER' | 'CARRIER', enabled = true) {
     const email = randomUUID() + '@example.test';
-    const org = await prisma.organization.create({ data: { name: label, activities: [activity], marketplacePilot: enabled,
-      memberships: { create: { role: 'OWNER', user: { create: { email, passwordHash, emailVerifiedAt: new Date() } } } } } });
-    const login = await http.post(api + '/auth/login').set('Origin', origin).send({ email, password }).expect(200);
+    const org = await prisma.organization.create({
+      data: {
+        name: label,
+        activities: [activity],
+        marketplacePilot: enabled,
+        memberships: {
+          create: { role: 'OWNER', user: { create: { email, passwordHash, emailVerifiedAt: new Date() } } },
+        },
+      },
+    });
+    const login = await http
+      .post(api + '/auth/login')
+      .set('Origin', origin)
+      .send({ email, password })
+      .expect(200);
     const cookies = login.headers['set-cookie'] as unknown as string[];
-    return { id: org.id, headers: { Origin: origin, Cookie: cookies[0].split(';')[0], 'X-Organization-Id': org.id } };
+    return {
+      id: org.id,
+      headers: { Origin: origin, Cookie: cookies[0].split(';')[0], 'X-Organization-Id': org.id },
+    };
   }
   const a = await account('Gönderici test', 'SHIPPER');
   const b = await account('Taşıyıcı test', 'CARRIER');
   const c = await account('Rakip test', 'CARRIER');
-  const route=api+'/manifests';
-  const asset=await http.post(api+'/vehicles').set(b.headers).send({
-    plate:'TEST '+randomUUID().slice(0,8),plateCountry:'TR',make:'Test',model:'Panel',modelYear:null,
-    type:'VAN',equipment:null,payloadKg:1000,volumeM3:10,pallets:null,odometerKm:null,status:'AVAILABLE',
-    registeredTechnical:{energy:'DIESEL',maxGrossKg:3500,space:{source:'Test',body:'PANEL',equipment:[],operatingTareKg:2000}},
-  }).expect(201);
-  const driver=await http.post(api+'/drivers').set(b.headers).send({
-    firstName:'Kurgusal',lastName:'Sürücü',licenseClass:'B',licenseExpires:null,status:'AVAILABLE',workEmail:null,workPhone:null,
-  }).expect(201);
-  const bookingIds:string[]=[];
-  const second=await account('İkinci gönderici','SHIPPER');
-  for(const [i,shipper] of [a,second].entries()){
-    const id=randomUUID(),kg=i?400:600;
-    const terms={title:'Koli '+i,originCountry:'TR',originCity:'Bursa',destinationCountry:'TR',destinationCity:'Gebze',
-      pickup:{start:day(4)+'T07:00:00Z',end:day(4)+'T10:00:00Z'},delivery:{start:day(4)+'T12:00:00Z',end:day(4)+'T16:00:00Z'},
-      weightKg:kg,category:'Koli',description:'Kurgusal test',mode:'LTL',vehicleType:'VAN',volumeM3:i?5:4,adr:false,
-      price:'120',currency:'EUR',taxBasis:'NET',deadline:day(3)+'T12:00:00Z',
-      shipment:{shared:true,lines:[{quantity:2,unit:'CARTON',kg:kg/2,rotate:false,stackable:false}],
-        segregation:'GENERAL',body:'PANEL',handling:[],pickupMinutes:10,deliveryMinutes:10}};
-    await http.post(market+'/listings').set(shipper.headers).send({id,terms}).expect(201);
-    await http.patch(market+'/listings/'+id+'/status').set(shipper.headers).send({version:1,status:'PUBLISHED'}).expect(200);
-    const found=await http.get(market+'/listings?mode=LTL&body=PANEL').set(b.headers).expect(200);
-    assert.ok(found.body.items.some((j:{id:string})=>j.id===id));
-    const bid=await http.post(market+'/listings/'+id+'/bids').set(b.headers).send({requestKey:randomUUID(),listingVersion:1,
-      terms:{price:'110',currency:'EUR',taxBasis:'NET',vehicleType:'VAN',pickupAt:day(4)+'T0'+(8+i)+':00:00Z',
-        deliveryAt:day(4)+'T1'+(3+i)+':00:00Z',validUntil:day(2)+'T19:00:00Z'}}).expect(201);
-    const key=randomUUID();
-    await http.post(market+'/bids/'+bid.body.id+'/select').set(shipper.headers).send({id:key,version:1,listingVersion:1}).expect(201);
-    await http.patch(market+'/bookings/'+key+'/confirm').set(b.headers).send({version:1,confirm:true}).expect(200);
+  const route = api + '/manifests';
+  const asset = await http
+    .post(api + '/vehicles')
+    .set(b.headers)
+    .send({
+      plate: 'TEST ' + randomUUID().slice(0, 8),
+      plateCountry: 'TR',
+      make: 'Test',
+      model: 'Panel',
+      modelYear: null,
+      type: 'VAN',
+      equipment: null,
+      payloadKg: 1000,
+      volumeM3: 10,
+      pallets: null,
+      odometerKm: null,
+      status: 'AVAILABLE',
+      registeredTechnical: {
+        energy: 'DIESEL',
+        maxGrossKg: 3500,
+        space: { source: 'Test', body: 'PANEL', equipment: [], operatingTareKg: 2000 },
+      },
+    })
+    .expect(201);
+  const driver = await http
+    .post(api + '/drivers')
+    .set(b.headers)
+    .send({
+      firstName: 'Kurgusal',
+      lastName: 'Sürücü',
+      licenseClass: 'B',
+      licenseExpires: null,
+      status: 'AVAILABLE',
+      workEmail: null,
+      workPhone: null,
+    })
+    .expect(201);
+  const bookingIds: string[] = [];
+  const second = await account('İkinci gönderici', 'SHIPPER');
+  for (const [i, shipper] of [a, second].entries()) {
+    const id = randomUUID(),
+      kg = i ? 400 : 600;
+    const terms = {
+      title: 'Koli ' + i,
+      originCountry: 'TR',
+      originCity: 'Bursa',
+      destinationCountry: 'TR',
+      destinationCity: 'Gebze',
+      pickup: { start: day(4) + 'T07:00:00Z', end: day(4) + 'T10:00:00Z' },
+      delivery: { start: day(4) + 'T12:00:00Z', end: day(4) + 'T16:00:00Z' },
+      weightKg: kg,
+      category: 'Koli',
+      description: 'Kurgusal test',
+      mode: 'LTL',
+      vehicleType: 'VAN',
+      volumeM3: i ? 5 : 4,
+      adr: false,
+      price: '120',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      deadline: day(3) + 'T12:00:00Z',
+      shipment: {
+        shared: true,
+        lines: [{ quantity: 2, unit: 'CARTON', kg: kg / 2, rotate: false, stackable: false }],
+        segregation: 'GENERAL',
+        body: 'PANEL',
+        handling: [],
+        pickupMinutes: 10,
+        deliveryMinutes: 10,
+      },
+    };
+    await http
+      .post(market + '/listings')
+      .set(shipper.headers)
+      .send({ id, terms })
+      .expect(201);
+    await http
+      .patch(market + '/listings/' + id + '/status')
+      .set(shipper.headers)
+      .send({ version: 1, status: 'PUBLISHED' })
+      .expect(200);
+    const found = await http
+      .get(market + '/listings?mode=LTL&body=PANEL')
+      .set(b.headers)
+      .expect(200);
+    assert.ok(found.body.items.some((j: { id: string }) => j.id === id));
+    const bid = await http
+      .post(market + '/listings/' + id + '/bids')
+      .set(b.headers)
+      .send({
+        requestKey: randomUUID(),
+        listingVersion: 1,
+        terms: {
+          price: '110',
+          currency: 'EUR',
+          taxBasis: 'NET',
+          vehicleType: 'VAN',
+          pickupAt: day(4) + 'T0' + (8 + i) + ':00:00Z',
+          deliveryAt: day(4) + 'T1' + (3 + i) + ':00:00Z',
+          validUntil: day(2) + 'T19:00:00Z',
+        },
+      })
+      .expect(201);
+    const key = randomUUID();
+    await http
+      .post(market + '/bids/' + bid.body.id + '/select')
+      .set(shipper.headers)
+      .send({ id: key, version: 1, listingVersion: 1 })
+      .expect(201);
+    await http
+      .patch(market + '/bookings/' + key + '/confirm')
+      .set(b.headers)
+      .send({ version: 1, confirm: true })
+      .expect(200);
     bookingIds.push(key);
   }
-  const input={vehicleId:asset.body.id,driverId:driver.body.id,trailerId:null,bookingIds};
-  await http.post(route).set(c.headers).send({...input,id:randomUUID()}).expect(404);
-  const create=()=>http.post(route).set(b.headers).send({id:randomUUID(),...input}).expect(201);
-  const plans=[(await create()).body,(await create()).body];
-  assert.equal(plans[0].stops[1].after.remainingKg,0);
-  const race=await Promise.all(plans.map(p=>http.post(route+'/'+p.id).set(b.headers).send({action:'RESERVE',version:1})));
-  assert.deepEqual(race.map(r=>r.status).sort(),[201,409]);
-  let plan=race.find(r=>r.status===201)!.body;
-  const url=route+'/'+plan.id;
-  await http.post(url).set(c.headers).send({version:2,action:'RELEASE'}).expect(404);
-  const change=async(action:string,extra:object={})=>{
-    const res=await http.post(url).set(b.headers).send({action,version:plan.version,...extra});
-    assert.equal(res.status,201,JSON.stringify(res.body));plan=res.body;
+  const input = { vehicleId: asset.body.id, driverId: driver.body.id, trailerId: null, bookingIds };
+  await http
+    .post(route)
+    .set(c.headers)
+    .send({ ...input, id: randomUUID() })
+    .expect(404);
+  const create = () =>
+    http
+      .post(route)
+      .set(b.headers)
+      .send({ id: randomUUID(), ...input })
+      .expect(201);
+  const reviewCase = (await create()).body;
+  const disabled = await http
+    .post(route + '/' + reviewCase.id + '/roads')
+    .set(b.headers)
+    .send({})
+    .expect(201);
+  assert.equal(disabled.body.roads.source, 'UNAVAILABLE');
+  assert.ok(disabled.body.roads.legs.every((l: { km: number | null }) => l.km === null));
+  const draft = (await create()).body;
+  const hold = await http
+    .post(route + '/' + draft.id)
+    .set(b.headers)
+    .send({ action: 'RESERVE', version: 1 })
+    .expect(201);
+  await prisma.sharedPlan.update({ where: { id: draft.id }, data: { expires: new Date(0) } });
+  await http
+    .post(route + '/' + draft.id)
+    .set(b.headers)
+    .send({ action: 'CONFIRM', version: hold.body.version, review: 'Manual review' })
+    .expect(409);
+  await http
+    .post(route + '/' + draft.id)
+    .set(b.headers)
+    .send({ action: 'RELEASE', version: hold.body.version })
+    .expect(201);
+  const stale = (await create()).body;
+  await prisma.vehicle.update({ where: { id: asset.body.id }, data: { volumeM3: 11 } });
+  await http
+    .post(route + '/' + stale.id)
+    .set(b.headers)
+    .send({ version: 1, action: 'RESERVE' })
+    .expect(409);
+  const plans = [(await create()).body, (await create()).body];
+  assert.equal(plans[0].stops[1].after.remainingKg, 0);
+  const race = await Promise.all(
+    plans.map((p) =>
+      http
+        .post(route + '/' + p.id)
+        .set(b.headers)
+        .send({ action: 'RESERVE', version: 1 }),
+    ),
+  );
+  assert.deepEqual(race.map((r) => r.status).sort(), [201, 409]);
+  let plan = race.find((r) => r.status === 201)!.body;
+  const url = route + '/' + plan.id;
+  await http.post(url).set(c.headers).send({ version: 2, action: 'RELEASE' }).expect(404);
+  const change = async (action: string, extra: object = {}) => {
+    const res = await http
+      .post(url)
+      .set(b.headers)
+      .send({ action, version: plan.version, ...extra });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    plan = res.body;
   };
-  const review='Reviewed axle, hours and manual route checks';
-  await change('CONFIRM',{review});
-  await change('CONFIRM',{version:2,review});
-  assert.equal(plan.version,3);
+  const review = 'Reviewed axle, hours and manual route checks';
+  await change('CONFIRM', { review });
+  await change('CONFIRM', { version: 2, review });
+  assert.equal(plan.version, 3);
+  const linked = await http
+    .get(market + '/bookings')
+    .set(second.headers)
+    .expect(200);
+  assert.equal(linked.body.length, 1);
+  assert.equal(linked.body[0].transportStatus, 'PLANNED');
+  assert.equal(linked.body[0].freightId, null);
+  await http
+    .patch(api + '/trips/' + plan.tripId + '/status')
+    .set(b.headers)
+    .send({ version: 1, status: 'LOADING' })
+    .expect(409);
   await change('DISPATCH');
-  const stop=(n:number,outcome='OK',evidenceId?:string)=>change('STOP',{event:{
-    stop:plan.stops[plan.next].key,quantities:[n],outcome,evidenceId,acknowledged:true,note:'Test event'}});
-  await stop(2);await stop(2);
-  assert.equal(plan.actualKg,1000);
-  const proof=async(n:number,expected:number)=>{
-    const r=await http.post(api+'/trips/'+plan.tripId+'/epod').set(b.headers).send({
-      stopSequence:plan.next+1,recipientName:'Test recipient',recipientRole:'Depot',deliveredAtUtc:new Date().toISOString(),
-      deliveryStatus:n===expected?'DELIVERED_CLEAN':'PARTIAL_DELIVERY',deliveredQuantity:n,expectedQuantity:expected,
-      missingQuantity:expected-n,unitLabel:'piece',reservations:n===expected?undefined:'One remains',photos:[],geoConsentGiven:false});
-    assert.equal(r.status,201,JSON.stringify(r.body));return r.body.id;
+  const stop = (n: number, outcome = 'OK', evidenceId?: string) =>
+    change('STOP', {
+      event: {
+        stop: plan.stops[plan.next].key,
+        quantities: [n],
+        outcome,
+        evidenceId,
+        acknowledged: true,
+        note: 'Test event',
+      },
+    });
+  await stop(2);
+  await stop(2);
+  assert.equal(plan.actualKg, 1000);
+  const proof = async (n: number, expected: number) => {
+    const r = await http
+      .post(api + '/trips/' + plan.tripId + '/epod')
+      .set(b.headers)
+      .send({
+        stopSequence: plan.next + 1,
+        recipientName: 'Test recipient',
+        recipientRole: 'Depot',
+        deliveredAtUtc: new Date().toISOString(),
+        deliveryStatus: n === expected ? 'DELIVERED_CLEAN' : 'PARTIAL_DELIVERY',
+        deliveredQuantity: n,
+        expectedQuantity: expected,
+        missingQuantity: expected - n,
+        unitLabel: 'piece',
+        reservations: n === expected ? undefined : 'One remains',
+        photos: [],
+        geoConsentGiven: false,
+      });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body.id;
   };
-  await stop(1,'PARTIAL',await proof(1,2));
-  assert.equal(plan.next,2);assert.equal(plan.actualKg,700);
-  await stop(1,'OK',await proof(1,1));
-  assert.equal(plan.state,'RUNNING');
-  await stop(2,'OK',await proof(2,2));
+  await stop(1, 'PARTIAL', await proof(1, 2));
+  assert.equal(plan.next, 2);
+  assert.equal(plan.actualKg, 700);
+  await stop(1, 'OK', await proof(1, 1));
+  assert.equal(plan.state, 'RUNNING');
+  await stop(2, 'OK', await proof(2, 2));
   await change('CLOSE');
-  assert.equal(plan.state,'COMPLETED');
-  const cost={id:randomUUID(),category:'FUEL',quantity:'1',unitPrice:'50',unit:'trip',description:'Synthetic fuel',
-    currency:'EUR',taxBasis:'NET',transactionOn:day(0),source:{label:'Test',evidence:'C'}};
-  await http.post(api+'/finance/trips/'+plan.tripId+'/costs').set(b.headers).send(cost).expect(201);
-  const list=await http.get(route).set(b.headers).expect(200);
-  const result=list.body.find((x:{id:string})=>x.id===plan.id);
-  assert.equal(result.ledger.shares[bookingIds[0]],'30.00');
-  assert.equal(result.ledger.shares[bookingIds[1]],'20.00');
-  assert.equal(result.revenue,'220.00');
+  assert.equal(plan.state, 'COMPLETED');
+  const cost = {
+    id: randomUUID(),
+    category: 'FUEL',
+    quantity: '1',
+    unitPrice: '50',
+    unit: 'trip',
+    description: 'Synthetic fuel',
+    currency: 'EUR',
+    taxBasis: 'NET',
+    transactionOn: day(0),
+    source: { label: 'Test', evidence: 'C' },
+  };
+  await http
+    .post(api + '/finance/trips/' + plan.tripId + '/costs')
+    .set(b.headers)
+    .send(cost)
+    .expect(201);
+  const list = await http.get(route).set(b.headers).expect(200);
+  const result = list.body.find((x: { id: string }) => x.id === plan.id);
+  assert.equal(result.ledger.shares[bookingIds[0]], '30.00');
+  assert.equal(result.ledger.shares[bookingIds[1]], '20.00');
+  assert.equal(result.revenue, '220.00');
+  await http
+    .post(api + '/finance/trips/' + plan.tripId + '/revenue')
+    .set(b.headers)
+    .send({
+      ...cost,
+      id: randomUUID(),
+      category: 'FREIGHT',
+      externalRef: randomUUID(),
+      collection: 'PAID',
+      unitPrice: '219',
+    })
+    .expect(201);
+  await change('RECONCILE', { review: 'Synthetic journal reviewed' });
+  assert.equal(plan.ledger.settled, true);
+  assert.equal(plan.ledger.difference, '-1.00');
 });

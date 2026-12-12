@@ -4,8 +4,13 @@ import { curveConsumption, decimal, money, validSource } from './index';
 export function shipmentPrice(terms: MarketTerms) {
   const quote = terms.shipment?.quote;
   if (!quote) return terms.price;
-  const quantity = { SHIPMENT: 1, KG: terms.weightKg, PALLET: terms.pallets, M3: terms.volumeM3,
-    LDM: terms.shipment?.loadingMetres }[quote.basis];
+  const quantity = {
+    SHIPMENT: 1,
+    KG: terms.weightKg,
+    PALLET: terms.pallets,
+    M3: terms.volumeM3,
+    LDM: terms.shipment?.loadingMetres,
+  }[quote.basis];
   if (!quantity) return null;
   const value = decimal(quote.rate).mul(quantity);
   return money(value.lt(quote.minimum ?? 0) ? decimal(quote.minimum) : value);
@@ -15,47 +20,83 @@ export function shipmentPrice(terms: MarketTerms) {
 export function allocateCommon(amount: string, weights: Record<string, number>) {
   const cents = decimal(amount).mul(100).round();
   const ids = Object.keys(weights).sort();
-  const total = ids.reduce((sum,id) => sum.add(weights[id]), decimal());
-  if (cents.isNegative() || ids.some(id=>!Number.isFinite(weights[id]) || weights[id]<0)) throw new RangeError('allocation');
-  if (total.isZero()) return { shares: {} as Record<string,string>, unallocated: money(cents.div(100)) };
-  const parts = ids.map(id => {
-    const exact = cents.mul(weights[id]).div(total);
-    return { id, base: exact.floor(), remainder: exact.mod(1) };
-  }).sort((a,b)=>b.remainder.cmp(a.remainder));
-  const extra = parts.reduce((sum,p)=>sum.sub(p.base),cents).toNumber();
-  const shares: Record<string,string> = {};
-  parts.forEach((p,i)=>{ shares[p.id] = money(p.base.add(i<extra?1:0).div(100)); });
-  return { shares, unallocated:'0.00' };
+  const total = ids.reduce((sum, id) => sum.add(weights[id]), decimal());
+  if (cents.isNegative() || ids.some((id) => !Number.isFinite(weights[id]) || weights[id] < 0))
+    throw new RangeError('allocation');
+  if (total.isZero()) return { shares: {} as Record<string, string>, unallocated: money(cents.div(100)) };
+  const parts = ids
+    .map((id) => {
+      const exact = cents.mul(weights[id]).div(total);
+      return { id, base: exact.floor(), remainder: exact.mod(1) };
+    })
+    .sort((a, b) => b.remainder.cmp(a.remainder));
+  const extra = parts.reduce((sum, p) => sum.sub(p.base), cents).toNumber();
+  const shares: Record<string, string> = {};
+  parts.forEach((p, i) => {
+    shares[p.id] = money(p.base.add(i < extra ? 1 : 0).div(100));
+  });
+  return { shares, unallocated: '0.00' };
 }
 
 export interface EnergyTerms {
-  curve: Curve; day: string; unitPrice: string; priceUnit:'L'|'KWH';
-  efficiency?: number; auxiliary: string; configuration: Curve['configuration'];
+  curve: Curve;
+  day: string;
+  unitPrice: string;
+  priceUnit: 'L' | 'KWH';
+  efficiency?: number;
+  auxiliary: string;
+  configuration: Curve['configuration'];
 }
 export function energyForLeg(profile: EnergyTerms, kg: number, distanceKm: number | null) {
   const { curve, efficiency, priceUnit } = profile;
-  if (distanceKm === null || !Number.isFinite(distanceKm) || distanceKm<0 || kg<0 ||
-    !validSource(curve.source,profile.day) || curve.basis!=='PAYLOAD_KG' ||
-    curve.configuration!==profile.configuration || decimal(profile.unitPrice).lte(0) || decimal(profile.auxiliary).lt(0)) return null;
-  const electric = curve.energy==='ELECTRIC' && curve.unit==='KWH_100KM' && priceUnit==='KWH';
-  if (electric ? (!efficiency || efficiency>1 || efficiency<=0)
-    : !(curve.energy==='DIESEL' && curve.unit==='L_100KM' && priceUnit==='L')) return null;
-  const rate = curveConsumption(curve,String(kg));
+  if (
+    distanceKm === null ||
+    !Number.isFinite(distanceKm) ||
+    distanceKm < 0 ||
+    kg < 0 ||
+    !validSource(curve.source, profile.day) ||
+    curve.basis !== 'PAYLOAD_KG' ||
+    curve.configuration !== profile.configuration ||
+    decimal(profile.unitPrice).lte(0) ||
+    decimal(profile.auxiliary).lt(0)
+  )
+    return null;
+  const electric = curve.energy === 'ELECTRIC' && curve.unit === 'KWH_100KM' && priceUnit === 'KWH';
+  if (
+    electric
+      ? !efficiency || efficiency > 1 || efficiency <= 0
+      : !(curve.energy === 'DIESEL' && curve.unit === 'L_100KM' && priceUnit === 'L')
+  )
+    return null;
+  const rate = curveConsumption(curve, String(kg));
   if (!rate) return null;
   const traction = rate.mul(distanceKm).div(100);
   const purchased = traction.add(curve.includesAuxiliary ? 0 : profile.auxiliary).div(electric ? efficiency! : 1);
-  return { traction: traction.toString(), purchased:purchased.toString(), unit:priceUnit,
-    cost:purchased.mul(profile.unitPrice).toString(), evidence:curve.source.evidence };
+  return {
+    traction: traction.toString(),
+    purchased: purchased.toString(),
+    unit: priceUnit,
+    cost: purchased.mul(profile.unitPrice).toString(),
+    evidence: curve.source.evidence,
+  };
 }
 
-export type Revenue = { id:string; price:string; currency:string; taxBasis:string; weightKg:number };
-export function sharedEconomics(jobs:Revenue[], costs: (string|null)[]) {
-  const comparable = jobs.length>0 && jobs.every(j=>j.currency===jobs[0].currency && j.taxBasis===jobs[0].taxBasis)
-    && new Set(jobs.map(j=>j.id)).size===jobs.length;
-  const revenue = comparable ? jobs.reduce((n,j)=>n.add(j.price),decimal()) : null;
-  const cost = comparable && costs.length && costs.every(v=>v!==null)
-    ? costs.reduce((n,v)=>n.add(v!),decimal()) : null;
-  return { currency:comparable?jobs[0].currency:null, revenue:revenue?money(revenue):null,
-    cost:cost?money(cost):null, profit:cost && revenue?money(revenue.sub(cost)):null,
-    allocation:cost?allocateCommon(money(cost),Object.fromEntries(jobs.map(j=>[j.id,j.weightKg]))):null };
+export type Revenue = { id: string; price: string; currency: string; taxBasis: string; weightKg: number };
+export function sharedEconomics(jobs: Revenue[], costs: (string | null)[]) {
+  const comparable =
+    jobs.length > 0 &&
+    jobs.every((j) => j.currency === jobs[0].currency && j.taxBasis === jobs[0].taxBasis) &&
+    new Set(jobs.map((j) => j.id)).size === jobs.length;
+  const revenue = comparable ? jobs.reduce((n, j) => n.add(j.price), decimal()) : null;
+  const cost =
+    comparable && costs.length && costs.every((v) => v !== null)
+      ? costs.reduce((n, v) => n.add(v!), decimal())
+      : null;
+  return {
+    currency: comparable ? jobs[0].currency : null,
+    revenue: revenue ? money(revenue) : null,
+    cost: cost ? money(cost) : null,
+    profit: cost && revenue ? money(revenue.sub(cost)) : null,
+    allocation: cost ? allocateCommon(money(cost), Object.fromEntries(jobs.map((j) => [j.id, j.weightKg]))) : null,
+  };
 }

@@ -125,3 +125,15 @@ test('dorsesiz boş etap ayrı brüt ağırlık eğrisi gerektirir', () => {
   const outside = calculateTrip({ ...input, curve: { ...syntheticP02, basis: 'GROSS_KG' }, emptyGrossKg: '15000', loadedGrossKg: '35000' });
   assert.equal(outside.fuelLitres, null);
 });
+
+test('electric CPIE requires an explicit kWh price, efficiency and auxiliaries',()=>{
+ const ev:EngineInput={...input,configuration:'VAN',loadedKm:'100',emptyKm:'0',payloadKg:'500',
+   curve:{...syntheticP02,energy:'ELECTRIC',configuration:'VAN',unit:'KWH_100KM',
+    points:[{kg:'0',consumption:'20'},{kg:'1000',consumption:'24'}]},
+   lines:input.lines.filter(l=>l.category!=='ADBLUE')};
+ assert.equal(calculateTrip(ev).totalCost,null);
+ const result=calculateTrip({...ev,electricityPrice:'0.5',chargingEfficiency:'0.8',auxiliaryKwh:'2'});
+ assert.equal(result.purchasedKwh,'30.000000');
+ assert.equal(result.fuelLitres,null);
+ assert.equal(result.lines.find(l=>l.category==='FUEL')?.amount,'15.00');
+});

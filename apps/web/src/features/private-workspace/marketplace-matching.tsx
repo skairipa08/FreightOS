@@ -36,6 +36,13 @@ const REASON_MESSAGES: Record<string, [string, string, string]> = {
     'Own organization listings cannot be matched as carrier opportunities.',
     'Eigene Inserate können nicht als Frachtführer-Angebot zugeordnet werden.',
   ],
+  APERTURE:['Paket kapıdan veya kasadan geçmiyor','Package exceeds door or bay','Paket passt nicht durch Tür oder in Aufbau'],
+  BODY:['Kasa uygun değil','Incompatible body','Aufbau ungeeignet'],
+  FLOOR:['Taban alanı yetersiz','Insufficient floor space','Bodenfläche zu klein'],
+  PLACEMENT:['Yerleşim kontrolü gerekli','Review placement','Platzierung prüfen'],
+  AXLE_DISTRIBUTION:['Dingil dağılımını kontrol edin','Check axle distribution','Achslast prüfen'],
+  GROSS_UNKNOWN:['Brüt ağırlık bilinmiyor','Gross mass unknown','Gesamtgewicht unbekannt'],
+  GEOMETRY:['Ölçüler eksik','Dimensions incomplete','Maße unvollständig'],
   UNAUTHORIZED_DIRECT_REQUEST: [
     'Doğrudan talep başka bir taşıyıcı kuruluşa yönlendirilmiştir.',
     'Direct request is addressed to another carrier organization.',

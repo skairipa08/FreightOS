@@ -91,6 +91,7 @@ export const calculationBase = z.strictObject({
   loadedKm: decimalInput, emptyKm: decimalInput, driveHours: decimalInput, waitHours: decimalInput,
   vehicleDays: decimalInput, loadedGrossKg: decimalInput.optional(), emptyGrossKg: decimalInput.optional(),
   revenue: decimalInput.optional(), fuelPrice: decimalInput.optional(), consumptionMultiplier: decimalInput.optional(),
+  electricityPrice: decimalInput.optional(), chargingEfficiency: decimalInput.optional(), auxiliaryKwh: decimalInput.optional(),
   idleLitres: decimalInput.optional(), auxiliaryLitres: decimalInput.optional(),
   commission: decimalInput.optional(), targetMargin: decimalInput.optional(),
   tollIncludesCrossings: z.boolean().default(false),
@@ -118,6 +119,7 @@ export const calculationResult = z.object({
     catalogVersion: z.string().nullable().optional(), catalogVariantName: z.string().nullable().optional(),
     evidence: evidenceClass.nullable(), reason: z.string(), assumptions: z.array(z.string()),
   }).optional(),
+  purchasedKwh: amount.optional(),
   fuelLegs: z.array(z.object({ stage: z.enum(['LOADED', 'EMPTY']), litres: amount, cost: amount.nullable() })).optional(),
 });
 export const estimateView = z.object({

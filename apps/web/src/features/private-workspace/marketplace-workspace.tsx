@@ -273,6 +273,9 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
           <Vehicle type={preview.terms.mode + ' · ' + preview.terms.weightKg.toLocaleString(locale) + ' kg'} />
           <dl className="finance-compact">
             <div><dt>{tr('Yük', 'Cargo', 'Fracht')}</dt><dd>{preview.terms.category}</dd></div>
+            {preview.terms.shipment&&<div><dt>{tr('Paketler','Packages','Packstücke')}</dt>
+              <dd>{preview.terms.shipment.lines.map((l,i)=><span key={i}>{l.quantity} × {l.kg} kg · {l.unit} {l.sizeMm?.join(' × ')} {l.sizeMm?'mm':''} </span>)}
+                {preview.terms.shipment.shared?tr('Paylaşılabilir','Shared use','Teilbar'):tr('Özel','Exclusive','Exklusiv')}</dd></div>}
             <div><dt>{tr('Ekipman', 'Equipment', 'Aufbau')}</dt><dd>{[preview.terms.equipment, ...[preview.terms.vehicleType, preview.terms.trailerKind].map(code => code && term(code))].filter(Boolean).join(' · ') || '—'}</dd></div>
             <div><dt>{t.status}</dt><dd>{status(preview.status)}</dd></div>
           </dl>
@@ -514,7 +517,7 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
           onClick={() => write.mutate({ method: 'PATCH', path: '/bookings/' + row.id + '/confirm', body: { version: row.bidVersion, confirm } })}>
           {confirm ? tr('Şartları onayla', 'Confirm terms', 'Bedingungen bestätigen') : tr('Reddet', 'Reject', 'Ablehnen')}
         </Button>)}</div>}
-      {row.freightId && !row.transportStatus && context.organization.role !== 'VIEWER' && <Button onClick={() => {
+      {row.freightId && !row.listing.shipment?.shared && !row.transportStatus && context.organization.role !== 'VIEWER' && <Button onClick={() => {
         if (row.freightId) planTrip({ freightId: row.freightId, pickupAt: row.terms.pickupAt, deliveryAt: row.terms.deliveryAt, title: row.listing.title });
       }}>{tr('Sefer planla', 'Plan trip', 'Fahrt planen')}</Button>}
       {write.error && <p role="alert">{errorText(write.error)}</p>}
