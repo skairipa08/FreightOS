@@ -1,0 +1,152 @@
+import type { MarketTerms, Space } from '@freightos/contracts';
+import { energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
+
+export type Load = Pick<MarketTerms,'shipment'|'weightKg'|'volumeM3'|'pallets'|'mode'|'adr'|'temperatureC'>;
+export interface Capacity {
+  payloadKg:number|null; volumeM3:number|null; pallets:number|null; space?:Space;
+  tareKg?:number|null; grossKg?:number|null;
+}
+
+export function occupancy(unit:Capacity, loads:Load[]) {
+  const hard = new Set<string>(), review = new Set<string>();
+  const s = unit.space;
+  let kg=0, volume=0, pallets=0, floor=0, length=0, unknownVolume=false, unknownPallets=false;
+  let low=s?.temperature?.[0] ?? -Infinity, high=s?.temperature?.[1] ?? Infinity;
+  if (new Set(loads.map(l=>l.shipment?.segregation)).size>1) hard.add('SEGREGATION');
+  for (const l of loads) {
+    const cargo=l.shipment;
+    if(loads.length>1 && (l.mode==='FTL'||!cargo?.shared)) hard.add('EXCLUSIVE');
+    if(l.adr) hard.add('ADR_SPECIALIST');
+    if(l.adr===null) review.add('ADR_UNKNOWN');
+    if(cargo?.body && s && cargo.body!==s.body) hard.add('BODY');
+    if(cargo?.handling.some(e=>!s?.equipment.includes(e))) (s?hard:review).add('HANDLING');
+    for(const range of [cargo?.temperature,l.temperatureC===null?undefined:[l.temperatureC,l.temperatureC]]) {
+      if(!range) continue;
+      low=Math.max(low,range[0]); high=Math.min(high,range[1]);
+      if(!s?.temperature) review.add('COOLING_UNKNOWN');
+      if(low>high) hard.add('TEMPERATURE');
+    }
+    kg+=l.weightKg;
+    length+=cargo?.loadingMetres ?? 0;
+    let derived=0, slots=0;
+    if(!cargo || !s) review.add('GEOMETRY');
+    for(const line of cargo?.lines ?? []) {
+      if(line.unit==='PALLET') slots+=line.quantity;
+      if(!line.sizeMm) { review.add('GEOMETRY'); continue; }
+      const [a,b,h]=line.sizeMm;
+      derived+=a*b*h*line.quantity/1e9;
+      if(!line.stackable) floor+=a*b*line.quantity;
+      const fits=(x:number,y:number)=>x<=(s?.lengthMm??Infinity) && y<=(s?.widthMm??Infinity) && y<=(s?.doorWidthMm??Infinity);
+      if(!(fits(a,b)||line.rotate&&fits(b,a)) || h>Math.min(s?.heightMm??Infinity,s?.doorHeightMm??Infinity)) hard.add('APERTURE');
+    }
+    if(l.volumeM3===null && (!cargo || cargo.lines.some(p=>!p.sizeMm))) unknownVolume=true;
+    volume+=Math.max(derived,l.volumeM3??0);
+    if(l.pallets===null && !cargo) unknownPallets=true;
+    pallets+=l.pallets??slots;
+  }
+  const gross=unit.tareKg==null?null:unit.tareKg+kg;
+  if(unit.payloadKg===null) review.add('PAYLOAD_UNKNOWN');
+  else if(kg>unit.payloadKg) hard.add('PAYLOAD');
+  if(unit.volumeM3===null || unknownVolume) review.add('VOLUME_UNKNOWN');
+  if(unit.volumeM3!==null && volume>unit.volumeM3+1e-7) hard.add('VOLUME');
+  if(unit.pallets!==null && pallets>unit.pallets) hard.add('PALLETS');
+  if(unknownPallets || pallets && unit.pallets===null) review.add('PALLET_UNKNOWN');
+  if(gross===null || unit.grossKg==null) review.add('GROSS_UNKNOWN');
+  else if(gross>unit.grossKg) hard.add('GROSS');
+  if(gross!==null && s?.axleLimitsKg && gross>s.axleLimitsKg.reduce((a,b)=>a+b,0)) hard.add('AXLES');
+  const area=s?.widthMm && s.lengthMm?s.widthMm*s.lengthMm:null;
+  if(area && floor>area) hard.add('FLOOR');
+  if(s?.lengthMm && length*1000>s.lengthMm) hard.add('LENGTH');
+  if(loads.length) { review.add('PLACEMENT'); review.add('AXLE_DISTRIBUTION'); }
+  return { hard:[...hard], review:[...review], kg, gross, volume:unknownVolume?null:volume,
+    remainingKg:unit.payloadKg===null?null:unit.payloadKg-kg,
+    remainingM3:unit.volumeM3===null||unknownVolume?null:unit.volumeM3-volume,
+    remainingPallets:unit.pallets===null||unknownPallets?null:unit.pallets-pallets,
+    nonStackableM2:floor/1e6 };
+}
+
+export interface Job extends Load {
+  id:string; title:string; price:string; currency:string; taxBasis:string;
+  from:string; to:string; pickup:[number,number]; delivery:[number,number];
+}
+export interface RoadLeg { km:number; minutes:number; toll:string|null; source:string }
+export interface SearchOptions {
+  order?:string[]; fixed?:string[]; onboard?:string[]; limit?:number; nextJobAt?:number;
+  origin?:string; start?:number; road?:(from:string,to:string,kg:number,departure:number)=>RoadLeg|null;
+  energy?:EnergyTerms; overhead?:string; serviceCosts?:string; deadlineReached?:()=>boolean;
+}
+export function optimise(unit:Capacity,jobs:Job[],opts:SearchOptions={}) {
+  if(!jobs.length || jobs.length>5 || new Set(jobs.map(j=>j.id)).size!==jobs.length) throw new RangeError('CANDIDATES');
+  const map=new Map(jobs.map(j=>[j.id,j]));
+  const initial=opts.onboard??[];
+  if(initial.some(id=>!map.has(id)) || new Set(initial).size!==initial.length) throw new RangeError('ONBOARD');
+  const keys=jobs.flatMap(j=>initial.includes(j.id)?['D'+j.id]:['P'+j.id,'D'+j.id]);
+  const limit=Math.min(512,Math.max(1,opts.limit??192));
+  let checked=0, partial=false;
+  const rejected=new Set<string>();
+  function evaluate(order:string[]) {
+    const hard=new Set<string>(), review=new Set(['DRIVER_HISTORY','LEGAL_REVIEW']);
+    const onboard=new Set(initial);
+    const atStart=occupancy(unit,initial.map(id=>map.get(id)!));
+    atStart.hard.forEach(x=>hard.add(x));
+    if(order.length!==keys.length || new Set(order).size!==keys.length || keys.some(k=>!order.includes(k)) ||
+      (opts.fixed??[]).some((key,i,f)=>!order.includes(key)||i>0&&order.indexOf(key)<order.indexOf(f[i-1]))) hard.add('ORDER');
+    let time=opts.start??Math.min(...jobs.map(j=>j.pickup[0])), km=0, previous=opts.origin;
+    const costs:(string|null)[]=[opts.overhead??null,opts.serviceCosts??null];
+    const stops=[];
+    for(const key of order) {
+      const job=map.get(key.slice(1)), pick=key.startsWith('P');
+      if(!job || pick===onboard.has(job.id)) { hard.add('ORDER'); break; }
+      const site=pick?job.from:job.to;
+      const before=occupancy(unit,[...onboard].map(id=>map.get(id)!));
+      const road=previous?opts.road?.(previous,site,before.kg,time):null;
+      const energy=road && opts.energy?energyForLeg(opts.energy,before.kg,road.km):null;
+      if(!road) review.add('ROAD_UNAVAILABLE');
+      else { km+=road.km; time+=road.minutes*60000; }
+      costs.push(road?.toll??null,energy?.cost??null);
+      const [start,end]=pick?job.pickup:job.delivery;
+      time=Math.max(time,start);
+      if(time>end) hard.add('WINDOW');
+      const service=pick?job.shipment?.pickupMinutes:job.shipment?.deliveryMinutes;
+      if(service===undefined) review.add('SERVICE_UNKNOWN');
+      const arrival=time;
+      time+=(service??0)*60000;
+      if(pick) onboard.add(job.id); else onboard.delete(job.id);
+      const after=occupancy(unit,[...onboard].map(id=>map.get(id)!));
+      after.hard.forEach(x=>hard.add(x)); after.review.forEach(x=>review.add(x));
+      stops.push({key,site,arrival,departure:time,road:road??null,energy,after,onboard:[...onboard]});
+      previous=site;
+    }
+    if(opts.nextJobAt!==undefined && time>opts.nextJobAt) hard.add('NEXT_JOB');
+    if(onboard.size) hard.add('OUTSTANDING');
+    const economics=sharedEconomics(jobs,costs);
+    if(economics.cost===null) review.add('COST_UNKNOWN');
+    return { order, stops, hard:[...hard], review:[...review], economics,
+      km:review.has('ROAD_UNAVAILABLE')?null:km, end:time };
+  }
+  type Result=ReturnType<typeof evaluate>;
+  const results:Result[]=[];
+  const baseline=evaluate(keys);
+  function visit(order:string[],rest:string[]) {
+    if(checked>=limit || opts.deadlineReached?.()) { partial=true;return; }
+    if(!rest.length) {
+      checked++;
+      const row=evaluate(order);
+      row.hard.forEach(x=>rejected.add(x));
+      if(!row.hard.length) results.push(row);
+      return;
+    }
+    for(const k of rest) {
+      if(partial) return;
+      if(k[0]==='D' && rest.includes('P'+k.slice(1))) continue;
+      visit([...order,k],rest.filter(x=>x!==k));
+    }
+  }
+  if(opts.order) visit(opts.order,[]);
+  else visit([],keys.slice().sort());
+  results.sort((a,b)=>Number(a.economics.cost===null)-Number(b.economics.cost===null)
+    || Number(a.economics.cost)-Number(b.economics.cost) || Number(a.km===null)-Number(b.km===null)
+    || Number(a.km)-Number(b.km) || a.end-b.end || (a.order.join()<b.order.join()?-1:1));
+  return { algorithm:'single-vehicle/1', checked,partial,limit,baseline, best:results[0]??null,
+    alternatives:results.slice(1,4),rejected:[...rejected] };
+}

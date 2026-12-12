@@ -1,3 +1,4 @@
+import { occupancy } from './consolidation';
 import type { MatchingReason } from '@freightos/contracts';
 import type {
   EligibilityEvaluationResult,
@@ -181,6 +182,14 @@ export function evaluateEligibility(params: {
         required: terms.trailerKind,
       });
     }
+  }
+
+  if (terms.shipment) {
+    const carrying = trailer ?? vehicle;
+    const fit = occupancy({ ...carrying, tareKg: trailer ? null : carrying.space?.operatingTareKg,
+      grossKg: trailer ? vehicle.technicalMaxCombinationKg : vehicle.technicalMaxGrossKg }, [terms]);
+    for (const reason of fit.hard) addReason(reasons, reason, 'HARD_FAIL', 'CAPACITY', reason);
+    for (const reason of fit.review) addReason(reasons, reason, 'MISSING_DATA', 'CAPACITY', reason);
   }
 
   // 5. Capacity: keep tractor payload, trailer payload, technical max combination weight, and legal payload distinct.

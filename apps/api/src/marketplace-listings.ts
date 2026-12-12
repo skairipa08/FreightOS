@@ -1,3 +1,4 @@
+import { shipmentPrice } from '@freightos/cpie';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { marketTerms, publicMarketTerms, type MarketQuery, type MarketTerms } from '@freightos/contracts';
 import { Prisma, type MarketplaceStatus } from '@prisma/client';
@@ -8,6 +9,11 @@ import { availableListing, company, companyFields, marketActor, marketplaceProfi
 import { operationConflict, OperationsStore } from './operations-store';
 
 function listingFields(terms: MarketTerms) {
+  if (terms.shipment?.quote) {
+    const price = shipmentPrice(terms);
+    if (!price || Number(price)<=0 || Number(price)>=1e9) operationConflict('PRICE_INVALID','Birim fiyatı kontrol edin.');
+    terms = { ...terms, price };
+  }
   return {
     title: terms.title, originCountry: terms.originCountry, originCity: terms.originCity,
     destinationCountry: terms.destinationCountry, destinationCity: terms.destinationCity,

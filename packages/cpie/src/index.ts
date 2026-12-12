@@ -229,3 +229,5 @@ export function auditTripMetrics(input: {
     ? null : km;
   return { warnings, hours, km: usableKm };
 }
+
+export * from './shared';

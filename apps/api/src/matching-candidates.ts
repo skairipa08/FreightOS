@@ -315,6 +315,7 @@ export class CandidateFinder {
         equipment: row.equipment,
         trailerKind,
         technicalMaxCombinationKg: tech?.maxCombinationKg ?? cat?.technical?.maxCombinationKg ?? null,
+        space: tech?.space,
         technicalMaxGrossKg: tech?.maxGrossKg ?? cat?.technical?.maxGrossKg ?? null,
         ...(adrDocs.hasAny ? {
           adrCertified: !adrDocs.expiredOrRejected,
