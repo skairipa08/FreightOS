@@ -3555,3 +3555,12 @@ ul.finance-notice {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.pilot-scenarios-input-grid {
+  align-items: start;
+}
+
+.pilot-scenarios-input-grid details > .finance-fields,
+.pilot-scenario-toggle {
+  margin-block-start: 8px;
+}

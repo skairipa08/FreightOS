@@ -21,11 +21,12 @@ import {
 import { evaluatePilotDecision } from '@freightos/matching';
 import { syntheticP02 } from '@freightos/cpie';
 import { AlertTriangle, CheckCircle2, Compass, ShieldAlert, ShieldCheck, Truck } from 'lucide-react';
-import { PageHeader } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
 import { SourceTag, StatusBadge, Toast } from '@/components/ui/feedback';
 import { FormField } from '@/components/ui/form-field';
 import { useMarketCopy } from './marketplace-copy';
+import { useFinanceCopy } from './finance-copy';
+import { useRoutingCopy } from './routing-copy';
 import { OperationResult, type OperationContext } from './operations-ui';
 import { useWorkspaceRequest } from './workspace-request';
 
@@ -101,6 +102,24 @@ const CORRIDOR_PRESETS = {
 export function PilotWorkspace({ organization, userId, demo }: OperationContext) {
   const request = useWorkspaceRequest();
   const { tr, money, locale, errorText } = useMarketCopy();
+  const { label: costLabel } = useFinanceCopy();
+  const { enumText: routeLabel } = useRoutingCopy();
+  const missingLabel = (code: string) => {
+    switch (code) {
+      case 'DRIVER_TACHOGRAPH_HISTORY':
+        return tr('Doğrulanmış sürüş geçmişi', 'Verified driving history', 'Verifizierte Fahrhistorie');
+      case 'FUEL_CURVE':
+        return tr('Araç tüketim profili', 'Vehicle consumption profile', 'Fahrzeug-Verbrauchsprofil');
+      case 'FUEL_PRICE':
+        return tr('Yakıt fiyatı', 'Fuel price', 'Kraftstoffpreis');
+      case 'FX_MISSING':
+        return tr('Kur bilgisi', 'Exchange rate', 'Wechselkurs');
+      default:
+        return costLabel(code);
+    }
+  };
+  const distance = new Intl.NumberFormat(locale, { style: 'unit', unit: 'kilometer', maximumFractionDigits: 1 });
+  const duration = new Intl.NumberFormat(locale, { style: 'unit', unit: 'minute' });
   const client = useQueryClient();
   const orgId = organization.id;
   const isViewer = organization.role === 'VIEWER';
@@ -407,15 +426,6 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
 
   return (
     <section className="pilot-workspace" data-testid="pilot-workspace">
-      <PageHeader
-        title={tr('Sefer Karar Merkezi', 'Trip Decision Center', 'Transport-Entscheidungszentrum')}
-        description={tr(
-          'Pazaryerinde aktif ilan olmasa bile kendi yük tekliflerinizi aynı araç, hedef, zaman ufku ve vergi temelinde değerlendirin.',
-          'Evaluate your own freight offers on identical vehicle, destination, horizon, and tax basis — even with zero active marketplace listings.',
-          'Bewerten Sie eigene Frachtangebote auf gleicher Fahrzeug-, Ziel-, Zeit- und Steuerbasis – auch ohne aktive Marktplatz-Inserate.',
-        )}
-      />
-
       <div className="private-panel">
         <div className="private-section-head">
           <div className="private-actions">
@@ -505,7 +515,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
               </select>
             </FormField>
           </div>
-          {!isViewer && <details className="route-detail-accordion">
+          {!isViewer && <details className="route-detail-accordion" id="pilot-cost-inputs">
             <summary>{tr('Yakıt ve sürücü maliyetleri', 'Fuel and driver costs', 'Kraftstoff- und Fahrerkosten')}</summary>
             <div className="finance-fields">
               <FormField label={tr('Yakıt fiyatı (/L)', 'Fuel price (/L)', 'Kraftstoffpreis (/L)')}>
@@ -518,8 +528,8 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
           </details>}
 
           <div className="pilot-scenarios-input-grid">
-            <div className="private-panel">
-              <h3>{tr('Gidiş Seferi & Boş Dönüş (Senaryo 1)', 'Outbound & Empty Return (Scenario 1)', 'Hinweg & Leerrückfahrt (Szenario 1)')}</h3>
+            <details className="route-detail-accordion" open onInvalid={event => { event.currentTarget.open = true; }}>
+              <summary>{tr('Gidiş Seferi & Boş Dönüş (Senaryo 1)', 'Outbound & Empty Return (Scenario 1)', 'Hinweg & Leerrückfahrt (Szenario 1)')}</summary>
               <div className="finance-fields">
                 <FormField label={tr('Gidiş yüklü km', 'Outbound km', 'Hinweg km')}>
                   <input value={outLoadedKm} onChange={e => setOutLoadedKm(e.target.value)} required />
@@ -542,12 +552,12 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                   <input value={emptyToll} onChange={e => { setEmptyToll(e.target.value); trackCorrection('emptyToll'); }} placeholder={tr('Girilmedi', 'Not entered', 'Nicht angegeben')} />
                 </FormField>
               </div>
-            </div>
+            </details>
 
-            <div className="private-panel">
-              <div className="private-section-head">
-                <h3>{tr('Mevcut Dönüş Yükü Teklifi (Senaryo 2)', 'Existing Return Offer (Scenario 2)', 'Aktuelles Rücklade-Angebot (Szenario 2)')}</h3>
-                <label className="market-check">
+            <details className="route-detail-accordion" onInvalid={event => { event.currentTarget.open = true; }}>
+              <summary>{tr('Mevcut Dönüş Yükü Teklifi (Senaryo 2)', 'Existing Return Offer (Scenario 2)', 'Aktuelles Rücklade-Angebot (Szenario 2)')}</summary>
+              <div className="private-actions pilot-scenario-toggle">
+                  <label className="market-check">
                   <input type="checkbox" checked={includeReturn} onChange={e => setIncludeReturn(e.target.checked)} />
                   <span>{tr('Dahil et', 'Include', 'Einbeziehen')}</span>
                 </label>
@@ -577,12 +587,12 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                   )}
                 </div>
               )}
-            </div>
+            </details>
 
-            <div className="private-panel">
-              <div className="private-section-head">
-                <h3>{tr('Alternatif Teklif (Senaryo 3)', 'Alternative Offer (Scenario 3)', 'Alternativangebot (Szenario 3)')}</h3>
-                <label className="market-check">
+            <details className="route-detail-accordion" onInvalid={event => { event.currentTarget.open = true; }}>
+              <summary>{tr('Alternatif Teklif (Senaryo 3)', 'Alternative Offer (Scenario 3)', 'Alternativangebot (Szenario 3)')}</summary>
+              <div className="private-actions pilot-scenario-toggle">
+                  <label className="market-check">
                   <input type="checkbox" checked={includeAlt} onChange={e => setIncludeAlt(e.target.checked)} />
                   <span>{tr('Dahil et', 'Include', 'Einbeziehen')}</span>
                 </label>
@@ -612,12 +622,12 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                   )}
                 </div>
               )}
-            </div>
+            </details>
 
-            <div className="private-panel">
-              <div className="private-section-head">
-                <h3>{tr('Sonraki Kesin İşe Yetişme (Senaryo 4)', 'Next Confirmed Job Check (Scenario 4)', 'Nächster bestätigter Auftrag (Szenario 4)')}</h3>
-                <label className="market-check">
+            <details className="route-detail-accordion" onInvalid={event => { event.currentTarget.open = true; }}>
+              <summary>{tr('Sonraki Kesin İşe Yetişme (Senaryo 4)', 'Next Confirmed Job Check (Scenario 4)', 'Nächster bestätigter Auftrag (Szenario 4)')}</summary>
+              <div className="private-actions pilot-scenario-toggle">
+                  <label className="market-check">
                   <input type="checkbox" checked={checkNextJob} onChange={e => setCheckNextJob(e.target.checked)} />
                   <span>{tr('Kontrol et', 'Check', 'Prüfen')}</span>
                 </label>
@@ -643,7 +653,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                   {driverHistoryDeclared && <p className="finance-meta">{tr('Takograf kaydı otomatik olarak doğrulanmadı.', 'Tachograph evidence remains unverified.', 'Der Fahrtenschreibernachweis bleibt ungeprüft.')}</p>}
                 </div>
               )}
-            </div>
+            </details>
           </div>
 
           {evaluateMut.error && <p role="alert">{errorText(evaluateMut.error)}</p>}
@@ -663,7 +673,6 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
           <div className="private-section-head">
             <div>
               <h2>{tr('2. Ekonomik & Operasyonel Karşılaştırma', '2. Economic & Operational Comparison', '2. Wirtschaftlicher & operativer Vergleich')}</h2>
-              <p className="finance-meta">{evalResult.equipmentScopeNotice}</p>
             </div>
             <StatusBadge
               tone={
@@ -688,11 +697,14 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                 <AlertTriangle size={14} aria-hidden="true" />{' '}
                 {tr('Eksik veriler nedeniyle kesin olumlu öneri kısıtlandı:', 'Missing inputs prevent definitive recommendation:', 'Fehlende Daten verhindern eindeutige Empfehlung:')}
               </strong>{' '}
-              {evalResult.missingInformation.join(', ')}
+              {evalResult.missingInformation.map(missingLabel).join(', ')}
+              {!evalResult.redactedByRole && <> · <a href="#pilot-cost-inputs">
+                {tr('Maliyet girdilerine dön', 'Review cost inputs', 'Kosteneingaben prüfen')}
+              </a></>}
             </div>
           )}
 
-          <div className="route-table-scroll" style={{ marginTop: 12 }}>
+          <div className="route-table-scroll" role="region" tabIndex={0} aria-label={tr('Senaryo sonuçları', 'Scenario results', 'Szenarioergebnisse')} style={{ marginTop: 12 }}>
             <table className="route-data-table">
               <thead>
                 <tr>
@@ -700,6 +712,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                   <th>{tr('Toplam / Boş km', 'Total / Empty km', 'Gesamt / Leer km')}</th>
                   {!evalResult.redactedByRole && (
                     <>
+                      <th>{tr('Toplam maliyet', 'Total cost', 'Gesamtkosten')}</th>
                       <th>{tr('Toplam Sefer Kârı', 'Total Trip Profit', 'Gesamtgewinn')}</th>
                       <th>{tr('Ek Katkı Kârı (vs Boş)', 'Incremental Contribution', 'Zusatz-Deckungsbeitrag')}</th>
                       <th>{tr('Kâr / Araç-Gün', 'Profit / Day', 'Gewinn / Tag')}</th>
@@ -713,12 +726,14 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                 {evalResult.scenarios.map(sc => (
                   <tr key={sc.scenarioKey} className={evalResult.recommendedScenarioKey === sc.scenarioKey ? 'is-selected' : undefined}>
                     <td>
-                      <strong>{sc.label}</strong>
-                      <div className="finance-meta">{sc.scenarioKey} · {sc.dataSourceKind}</div>
+                      <strong>{sc.scenarioKey === 'RETURN_EMPTY'
+                        ? tr('Boş dönüş', 'Empty return', 'Leerrückfahrt') : sc.label}</strong>
+                      <div className="finance-meta">{routeLabel(sc.dataSourceKind)}</div>
                     </td>
-                    <td>{sc.totalDistanceKm} km ({sc.emptyDistanceKm} km)</td>
+                    <td>{distance.format(Number(sc.totalDistanceKm))} ({distance.format(Number(sc.emptyDistanceKm))})</td>
                     {!evalResult.redactedByRole && (
                       <>
+                        <td>{money(sc.totalCost, evalResult.currency)}</td>
                         <td><strong>{sc.totalTripProfit !== null ? money(sc.totalTripProfit, evalResult.currency) : '—'}</strong></td>
                         <td><strong>{sc.incrementalContributionProfit !== null ? money(sc.incrementalContributionProfit, evalResult.currency) : '—'}</strong></td>
                         <td>{sc.profitPerVehicleDay !== null ? money(sc.profitPerVehicleDay, evalResult.currency) : '—'}</td>
@@ -743,12 +758,16 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
                               : tr('Uygunluk doğrulanmadı', 'Feasibility unverified', 'Machbarkeit ungeprüft')}
                       </StatusBadge>
                       {sc.nextJobFeasibility.slackMinutes !== null && (
-                        <div className="finance-meta">{sc.nextJobFeasibility.slackMinutes} dk</div>
+                        <div className="finance-meta">{duration.format(sc.nextJobFeasibility.slackMinutes)}</div>
                       )}
                     </td>
                     <td>
-                      <div>{sc.economicScope}</div>
-                      {sc.missingCosts.length > 0 && <small className="finance-meta">{sc.missingCosts.join(', ')}</small>}
+                      <div>{sc.economicScope === 'FULL'
+                        ? tr('Tam maliyet kapsamı', 'Full cost scope', 'Vollkostenumfang')
+                        : sc.economicScope === 'VARIABLE'
+                          ? tr('Değişken maliyetler', 'Variable costs', 'Variable Kosten')
+                          : tr('Maliyet kapsamı eksik', 'Cost scope incomplete', 'Kostenumfang unvollständig')}</div>
+                      {sc.missingCosts.length > 0 && <small className="finance-meta">{sc.missingCosts.map(missingLabel).join(', ')}</small>}
                     </td>
                   </tr>
                 ))}
@@ -762,7 +781,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
               <ul className="account-records" style={{ marginTop: 6 }}>
                 {evalResult.decisionChangingCosts.map((c, idx) => (
                   <li key={`${c.category}-${idx}`}>
-                    <strong>{c.category}</strong>: {money(c.deltaAmount, evalResult.currency)} ({c.betweenScenarios}) · {c.note}
+                    <strong>{costLabel(c.category)}</strong>: {money(c.deltaAmount, evalResult.currency)} ({c.betweenScenarios}) · {c.note}
                   </li>
                 ))}
               </ul>

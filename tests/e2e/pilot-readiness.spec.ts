@@ -40,6 +40,7 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
   const pilotWs = page.getByTestId('pilot-workspace');
   await expect(pilotWs).toBeVisible();
+  await pilotWs.getByText('Next Confirmed Job Check (Scenario 4)', { exact: true }).click();
   await pilotWs.getByRole('checkbox', { name: /I reviewed the driving history/ }).check();
   await expect(pilotWs).toContainText('Tachograph evidence remains unverified.');
   await pilotWs.getByRole('button', { name: 'Compare 4 Scenarios', exact: true }).click();
