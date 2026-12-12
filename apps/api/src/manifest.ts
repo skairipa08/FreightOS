@@ -16,7 +16,8 @@ import {
   type PlanRequest,
 } from '@freightos/contracts';
 import { ledgerTotals } from './finance-ledger';
-import { allocateCommon, money } from '@freightos/cpie';
+import { resolveProfile } from './finance-profiles';
+import { allocateCommon, money, costManifest, decimal } from '@freightos/cpie';
 import { manifestProgress, optimise, type Job, type Capacity } from '@freightos/matching';
 import { buildTruckRouteProfile, commercialScope } from '@freightos/routing';
 import type { Prisma, PlanState, TripStatus } from '@prisma/client';
@@ -156,7 +157,26 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
       ? 'INTERNATIONAL'
       : 'DOMESTIC',
   });
+  const rateProfile = input.rates
+    ? await resolveProfile(tx, {
+        organizationId,
+        vehicleId,
+        kind: 'CONSUMPTION',
+        day: starts.toISOString().slice(0, 10),
+      })
+    : null;
+  const candidate = rateProfile?.data.kind === 'CONSUMPTION' ? rateProfile.data.configuration : null;
+  const energyProfile =
+    candidate &&
+    !motor.space?.powertrain &&
+    motor.energy === candidate.energy &&
+    candidate.configuration === (trailer ? 'TRACTOR_TRAILER' : vehicle.type)
+      ? { curve: candidate, id: rateProfile!.row.id, version: rateProfile!.row.version }
+      : null;
+  if (input.rates && jobs.some((j) => j.currency !== input.rates?.currency || j.taxBasis !== input.rates.taxBasis))
+    fail('INCOMPARABLE');
   const snapshot = {
+    ...(input.rates ? { energyProfile } : {}),
     input,
     jobs,
     search,
@@ -184,6 +204,29 @@ function progress(row: Row, event?: PlanAction['event']) {
     return fail('INVALID_STOP');
   }
 }
+function price(s: Snapshot) {
+  const { roads, energyProfile, input, jobs, search } = s;
+  if (
+    !input.rates ||
+    !energyProfile ||
+    roads?.source !== 'LIVE_PROVIDER' ||
+    roads.blocked ||
+    !search.best ||
+    roads.legs.length !== search.best.stops.length ||
+    roads.legs.some((l) => !l.provider)
+  )
+    return null;
+  const stops = search.best.stops;
+  return costManifest(
+    jobs,
+    input.rates,
+    energyProfile.curve,
+    roads.legs.map((leg, i) => ({
+      ...leg,
+      day: i ? new Date(stops[i - 1].departure).toISOString().slice(0, 10) : roads.checkedAt.slice(0, 10),
+    })),
+  );
+}
 function journal(row: Row) {
   const { jobs, search } = row.snapshot as unknown as Snapshot;
   const entries =
@@ -204,6 +247,8 @@ function journal(row: Row) {
   const total = money(totals.knownCosts);
   const actualRevenue = totals.warnings.size ? null : money(totals.knownRevenue);
   const difference = actualRevenue ? money(totals.knownRevenue.sub(search.best!.economics.revenue!)) : null;
+  const estimated = price(row.snapshot as unknown as Snapshot)?.cost;
+  const costDifference = estimated ? money(totals.knownCosts.sub(estimated)) : null;
   const ids = entries.map((e) => e.id).sort();
   const settled = row.events.some(
     (e) => canonical((e.detail as { ledger?: { ids: string[] } }).ledger?.ids) === canonical(ids),
@@ -212,6 +257,7 @@ function journal(row: Row) {
     ids,
     total,
     actualRevenue,
+    costDifference,
     difference,
     settled,
     shares: allocateCommon(total, Object.fromEntries(jobs.map((j) => [j.id, j.weightKg]))).shares,
@@ -221,6 +267,7 @@ function journal(row: Row) {
 function show(row: Row) {
   const { jobs, search, roads } = row.snapshot as unknown as Snapshot;
   const best = search.best;
+  const priced = price(row.snapshot as unknown as Snapshot);
   return manifestView.parse({
     ...row,
     roads,
@@ -230,9 +277,11 @@ function show(row: Row) {
     checked: search.checked,
     rejected: best ? [] : search.rejected,
     alternatives: search.alternatives.map((r) => r.order),
-    review: best?.review ?? [],
+    rates: (row.snapshot as unknown as Snapshot).input.rates,
+    review: (best?.review ?? []).filter((k) => !(priced && (k === 'COST_UNKNOWN' || k === 'ROAD_UNAVAILABLE'))),
     stops: best?.stops ?? [],
     ...(best ?? search.baseline).economics,
+    ...priced,
     ...progress(row),
     ledger: journal(row),
   });
@@ -345,6 +394,7 @@ export class ManifestController {
     };
     const started = Date.now();
     let calls = 0;
+    const chargeKeys = new Set<string>();
     for (const [i, stop] of best.stops.entries()) {
       const previous = best.stops[i - 1];
       const start = previous
@@ -405,13 +455,25 @@ export class ManifestController {
       roads.source = 'LIVE_PROVIDER';
       const late = departure + alt.totalCalendarMinutes * 60000 > stop.arrival;
       if (alt.restrictions.violations.length || late) roads.blocked = true;
+      const summary = alt.tollSummary;
+      let comparable =
+        summary.doubleCountCheckPassed &&
+        summary.currency === best.economics.currency &&
+        !summary.unknownTollKm &&
+        !summary.missingCountries.length;
+      for (const e of summary.events.filter((e) => !e.isParentSummary)) {
+        if (chargeKeys.has(e.chargeKey) || ![snapshot.jobs[0].taxBasis, 'EXEMPT'].includes(e.taxBasis))
+          comparable = false;
+        chargeKeys.add(e.chargeKey);
+      }
+      if (!summary.events.length && decimal(summary.completeTotalAmount ?? '0').gt(0)) comparable = false;
       Object.assign(leg, {
         status: late ? 'LATE' : alt.restrictions.violations.length ? 'RESTRICTED' : alt.routeConfidence,
         snapshotId: result.snapshotId,
         provider: result.providerUsed,
         km: alt.totalDistanceKm,
         minutes: alt.totalCalendarMinutes,
-        toll: alt.tollSummary.completeTotalAmount,
+        toll: comparable ? summary.completeTotalAmount : null,
         fuelCost: alt.economicSummary?.fuelCost ?? null,
         geometry: alt.legs.map((l) => l.geometry),
       });

@@ -61,11 +61,26 @@ export const consignment = z.strictObject({
 export type Space = z.infer<typeof cargoSpace>;
 export type Consignment = z.infer<typeof consignment>;
 const id = z.uuid();
+const price = z.string().regex(/^(?:0|[1-9]\d{0,6})(?:\.\d{1,6})?$/);
+export const sharedRates = z.strictObject({
+  currency: z.enum(['EUR', 'TRY', 'USD', 'GBP']),
+  taxBasis: z.enum(['NET', 'GROSS']),
+  unitPrice: price.refine((v) => Number(v) > 0),
+  priceUnit: z.enum(['L', 'KWH']),
+  efficiency: z.number().positive().max(1).optional(),
+  auxiliaryPer100Km: price,
+  otherPerKm: price,
+  fixed: price,
+  service: price,
+  source: z.string().trim().min(3).max(100),
+});
+export type SharedRates = z.infer<typeof sharedRates>;
 export const planRequest = z.strictObject({
   id,
   vehicleId: id,
   driverId: id,
   trailerId: id.nullable(),
+  rates: sharedRates.optional(),
   bookingIds: id
     .array()
     .min(1)
@@ -134,6 +149,22 @@ export const manifestView = z.object({
   expires: z.string().nullable(),
   state: z.enum(['DRAFT', 'RESERVED', 'CONFIRMED', 'RUNNING', 'DELIVERED', 'COMPLETED', 'RELEASED']),
   roads: roadReview.optional(),
+  rates: sharedRates.optional(),
+  estimate: z
+    .object({
+      curve: z.string(),
+      evidence: z.string(),
+      km: z.number(),
+      emptyKm: z.number(),
+      perKm: z.string().nullable(),
+      margin: z.string().nullable(),
+      fuel: z.string(),
+      other: z.string(),
+      toll: z.string(),
+      shares: z.record(z.string(), z.string()),
+      legs: z.array(z.object({ purchased: z.string(), cost: z.string() })),
+    })
+    .optional(),
   jobs: z.array(
     z.object({ id: z.string(), title: z.string(), shipment: consignment.optional(), weightKg: z.number() }),
   ),
@@ -154,6 +185,7 @@ export const manifestView = z.object({
     .object({
       total: z.string(),
       actualRevenue: z.string().nullable(),
+      costDifference: z.string().nullable().optional(),
       difference: z.string().nullable(),
       settled: z.boolean(),
       shares: z.record(z.string(), z.string()),

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { occupancy, optimise, type Job, type Capacity } from '@freightos/matching';
-import { allocateCommon, energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
+import { costManifest, allocateCommon, energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
 import { commercialScope } from '@freightos/routing';
 
 const van: Capacity = {
@@ -125,6 +125,25 @@ test('bounded energy, explicit units and monetary reconciliation', () => {
   assert.equal(energyForLeg(terms, 0, 100)?.cost, '20');
   assert.equal(energyForLeg(terms, 500, 100)?.traction, '11');
   assert.equal(energyForLeg(terms, 1001, 100), null);
+  const rates = {
+    currency: 'EUR',
+    taxBasis: 'NET',
+    priceUnit: 'L',
+    unitPrice: '2',
+    auxiliaryPer100Km: '0',
+    otherPerKm: '0.10',
+    fixed: '5',
+    service: '3',
+    source: 'fixture',
+  } as const;
+  const legs = [0, 1000].map((payloadKg) => ({ payloadKg, km: 100, toll: '2', day: terms.day }));
+  const priced = costManifest([a, b], rates, terms.curve, legs)!;
+  assert.equal(priced.cost, '76.00'); // 44 energy + 20 distance + 4 tolls + 8 once
+  assert.equal(priced.profit, '84.00');
+  assert.equal(priced.estimate.emptyKm, 100);
+  assert.equal(priced.estimate.shares.A, '45.60');
+  assert.equal(costManifest([a, b], rates, terms.curve, [{ ...legs[0], toll: null }]), null);
+  assert.equal(costManifest([a, b], { ...rates, taxBasis: 'GROSS' }, terms.curve, legs), null);
   terms.curve.energy = 'ELECTRIC';
   terms.curve.unit = 'KWH_100KM';
   terms.curve.points[0].consumption = '22';

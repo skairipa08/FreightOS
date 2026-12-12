@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   manifestView,
+  sharedRates,
   marketBooking,
   vehiclePageSchema,
   driverPageSchema,
@@ -48,6 +49,8 @@ export function ManifestPlanner({
   });
   const [selected, setSelected] = useState('');
   const [vehicle, setVehicle] = useState('');
+  const [rateError, setRateError] = useState(false);
+  const [scenario, setScenario] = useState(false);
   const [review, setReview] = useState('');
   const [ids, setIds] = useState<string[]>([]);
   const [evidence, setEvidence] = useState<string>();
@@ -153,12 +156,29 @@ export function ManifestPlanner({
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
+            const rates = scenario
+              ? sharedRates.safeParse({
+                  currency: f.get('currency'),
+                  taxBasis: f.get('taxBasis'),
+                  unitPrice: f.get('unitPrice'),
+                  priceUnit: f.get('priceUnit'),
+                  efficiency: f.get('efficiency') ? Number(f.get('efficiency')) : undefined,
+                  auxiliaryPer100Km: f.get('auxiliaryPer100Km'),
+                  otherPerKm: f.get('otherPerKm'),
+                  fixed: f.get('fixed'),
+                  service: f.get('service'),
+                  source: f.get('source'),
+                })
+              : null;
+            setRateError(!!rates && !rates.success);
+            if (rates && !rates.success) return;
             submit.mutate({
               id: crypto.randomUUID(),
               vehicleId: vehicle,
               driverId: String(f.get('driver')),
               trailerId: String(f.get('trailer') ?? '') || null,
               bookingIds: ids,
+              rates: rates?.data,
             });
           }}
         >
@@ -219,6 +239,20 @@ export function ManifestPlanner({
               <b>{num(j.listing.weightKg)} kg</b>
             </label>
           ))}
+          {!context.demo && (
+            <>
+              <label className="ml-choice">
+                <input type="checkbox" checked={scenario} onChange={(e) => setScenario(e.target.checked)} />
+                {tr('CPIE · maliyet senaryosu', 'CPIE · cost scenario', 'CPIE · Kostenszenario')}
+              </label>
+              {scenario && <RateInputs />}
+            </>
+          )}
+          {rateError && (
+            <p role="alert">
+              {tr('Fiyat ve birimleri kontrol edin.', 'Check rates and units.', 'Preise und Einheiten prüfen.')}
+            </p>
+          )}
           <Button type="submit" disabled={!ids.length || ids.length > 5 || busy}>
             {tr('Planı hesapla', 'Calculate plan', 'Plan berechnen')}
           </Button>
@@ -260,6 +294,59 @@ export function ManifestPlanner({
                       </span>
                     ))}
                   </div>
+                  {plan.rates && (
+                    <details>
+                      <summary>
+                        {tr('Senaryo', 'Scenario', 'Szenario')} · {plan.rates.source} · {plan.rates.taxBasis}
+                      </summary>
+                      <p>
+                        {money(plan.rates.unitPrice, currency)}/{plan.rates.priceUnit} ·{' '}
+                        {money(plan.rates.otherPerKm, currency)}/km
+                      </p>
+                      {plan.estimate ? (
+                        <>
+                          <p>
+                            {plan.estimate.curve} ({plan.estimate.evidence}) · {num(plan.estimate.km)} km ·{' '}
+                            {tr('Boş', 'Empty', 'Leer')} {num(plan.estimate.emptyKm)} km
+                          </p>
+                          <p>
+                            {tr(
+                              'Enerji / Geçiş / Diğer / Sabit / Hizmet',
+                              'Energy / Tolls / Other / Fixed / Service',
+                              'Energie / Maut / Sonstige / Fix / Dienst',
+                            )}
+                          </p>
+                          <p>
+                            {[
+                              plan.estimate.fuel,
+                              plan.estimate.toll,
+                              plan.estimate.other,
+                              plan.rates.fixed,
+                              plan.rates.service,
+                            ]
+                              .map((a) => money(a, currency))
+                              .join(' / ')}
+                          </p>
+                          <p>
+                            {money(plan.estimate.perKm, currency)}/km · {plan.estimate.margin ?? '—'}%
+                          </p>
+                          {Object.entries(plan.estimate.shares).map(([id, v]) => (
+                            <p key={id}>
+                              {title(id)} · {money(v, currency)}
+                            </p>
+                          ))}
+                        </>
+                      ) : (
+                        <p>
+                          {tr(
+                            'Araç eğrisi, birimler, geçişler veya yol bilgisi eksik.',
+                            'Check vehicle curve, units, tolls and road coverage.',
+                            'Fahrzeugkurve, Einheiten, Maut und Strecke prüfen.',
+                          )}
+                        </p>
+                      )}
+                    </details>
+                  )}
                   <p className="ml-risk">
                     {tr('Kontrol gerekli', 'Review required', 'Prüfung erforderlich')} ·{' '}
                     {plan.review.map((x) => labels[x] ?? x).join(' · ')}
@@ -335,6 +422,7 @@ export function ManifestPlanner({
                                   driverId: plan.driverId,
                                   trailerId: plan.trailerId,
                                   bookingIds: plan.jobs.map((j) => j.id),
+                                  rates: plan.rates,
                                   order,
                                 });
                               }}
@@ -452,6 +540,11 @@ export function ManifestPlanner({
                           {money(plan.ledger.actualRevenue, currency)}· Δ {money(plan.ledger.difference, currency)}
                         </p>
                       )}
+                      {plan.ledger.costDifference && (
+                        <p>
+                          Δ {tr('Gider', 'Costs', 'Kosten')} {money(plan.ledger.costDifference, currency)}
+                        </p>
+                      )}
                       {plan.ledger.settled ? (
                         <p>{tr('Dağıtım kayıtlı', 'Allocation recorded', 'Verteilung erfasst')}</p>
                       ) : (
@@ -531,9 +624,83 @@ function RoadEvidence({ plan }: { plan: ManifestView }) {
       {legs.map((l, i) => (
         <small key={l.stop}>
           {i + 1} · {l.provider ?? '—'} · {l.km?.toLocaleString(locale) ?? '—'} km · {l.minutes ?? '—'} min ·
+          {plan.estimate && (
+            <>
+              {numEnergy(plan.estimate.legs[i].purchased, locale)} {plan.rates?.priceUnit} ·{' '}
+              {money(plan.estimate.legs[i].cost, plan.currency ?? 'EUR')} ·{' '}
+            </>
+          )}
           {tr('Geçiş', 'Toll', 'Maut')} {money(l.toll, plan.currency ?? 'EUR')} · {l.status}
         </small>
       ))}
     </div>
+  );
+}
+
+function numEnergy(v: string, locale: string) {
+  return Number(v).toLocaleString(locale, { maximumFractionDigits: 3 });
+}
+function RateInputs() {
+  const { tr } = useMarketCopy();
+  const [electric, setElectric] = useState(false);
+  return (
+    <>
+      <small>
+        {tr(
+          'Araç tüketim profilini ve yol denetimini kullanır. Tüm ek giderleri yalnız bir kez girin.',
+          'Uses the vehicle consumption profile and road review. Include all additional expenses once.',
+          'Verwendet Fahrzeugprofil und Straßenprüfung. Alle Zusatzkosten einmal erfassen.',
+        )}
+      </small>
+      <FormField label={tr('Para birimi', 'Currency', 'Währung')}>
+        <select name="currency">
+          {['EUR', 'TRY', 'USD', 'GBP'].map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </FormField>
+      <FormField label={tr('Vergi esası', 'Tax basis', 'Steuerbasis')}>
+        <select name="taxBasis">
+          <option>NET</option>
+          <option>GROSS</option>
+        </select>
+      </FormField>
+      <FormField label={tr('Enerji birimi', 'Energy unit', 'Energieeinheit')}>
+        <select name="priceUnit" onChange={(e) => setElectric(e.target.value === 'KWH')}>
+          <option>L</option>
+          <option value="KWH">kWh</option>
+        </select>
+      </FormField>
+      {electric && (
+        <FormField label={tr('Şarj verimi', 'Charging efficiency', 'Ladewirkungsgrad')}>
+          <input name="efficiency" type="number" required min="0.001" max="1" step="0.001" />
+        </FormField>
+      )}
+      {Object.entries({
+        unitPrice: tr('Enerji fiyatı', 'Energy price', 'Energiepreis'),
+        auxiliaryPer100Km: tr('Ek enerji / 100 km', 'Auxiliary energy / 100 km', 'Zusatzenergie / 100 km'),
+        otherPerKm: tr(
+          'Bakım, lastik ve diğer / km',
+          'Maintenance, tyres and other / km',
+          'Wartung, Reifen und weitere / km',
+        ),
+        fixed: tr('Sabit giderler', 'Fixed expenses', 'Fixkosten'),
+        service: tr('Sürücü, hizmet ve bekleme', 'Driver, service and waiting', 'Fahrer, Dienst und Wartezeit'),
+      }).map(([name, label]) => (
+        <FormField key={name} label={label}>
+          <input
+            name={name}
+            required
+            type="number"
+            step="0.000001"
+            min={name === 'unitPrice' ? '0.000001' : '0'}
+            max="9999999"
+          />
+        </FormField>
+      ))}
+      <FormField label={tr('Fiyat kaynağı', 'Price source', 'Preisquelle')}>
+        <input name="source" required minLength={3} maxLength={100} />
+      </FormField>
+    </>
   );
 }

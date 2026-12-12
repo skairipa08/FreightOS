@@ -1,4 +1,4 @@
-import type { Curve, MarketTerms } from '@freightos/contracts';
+import type { Curve, MarketTerms, SharedRates } from '@freightos/contracts';
 import { curveConsumption, decimal, money, validSource } from './index';
 
 export function shipmentPrice(terms: MarketTerms) {
@@ -98,5 +98,73 @@ export function sharedEconomics(jobs: Revenue[], costs: (string | null)[]) {
     cost: cost ? money(cost) : null,
     profit: cost && revenue ? money(revenue.sub(cost)) : null,
     allocation: cost ? allocateCommon(money(cost), Object.fromEntries(jobs.map((j) => [j.id, j.weightKg]))) : null,
+  };
+}
+
+// Trip-level commercial scenario. Price only complete, tax-compatible road legs.
+export function costManifest(
+  jobs: Revenue[],
+  rates: SharedRates,
+  curve: Curve,
+  legs: {
+    payloadKg: number;
+    km: number | null;
+    toll: string | null;
+    day: string;
+  }[],
+) {
+  if (!legs.length || jobs.some((j) => j.currency !== rates.currency || j.taxBasis !== rates.taxBasis))
+    return null;
+  if (curve.includesAuxiliary && !decimal(rates.auxiliaryPer100Km).isZero()) return null;
+  const energy = [];
+  let fuel = decimal(),
+    toll = decimal(),
+    distance = decimal(),
+    empty = decimal();
+  for (const l of legs) {
+    if (l.km === null || l.toll === null || decimal(l.toll).lt(0)) return null;
+    const leg = energyForLeg(
+      {
+        ...rates,
+        curve,
+        configuration: curve.configuration,
+        day: l.day,
+        auxiliary: decimal(rates.auxiliaryPer100Km).mul(l.km).div(100).toString(),
+      },
+      l.payloadKg,
+      l.km,
+    );
+    if (!leg) return null;
+    fuel = fuel.add(leg.cost);
+    toll = toll.add(l.toll);
+    distance = distance.add(l.km);
+    if (!l.payloadKg) empty = empty.add(l.km);
+    energy.push(leg);
+  }
+  const other = distance.mul(rates.otherPerKm);
+  const economics = sharedEconomics(jobs, [
+    fuel.toString(),
+    toll.toString(),
+    other.toString(),
+    rates.fixed,
+    rates.service,
+  ]);
+  if (economics.profit === null || !economics.allocation) return null;
+  const profit = decimal(economics.profit);
+  return {
+    ...economics,
+    estimate: {
+      curve: curve.source.label,
+      evidence: curve.source.evidence,
+      km: distance.toNumber(),
+      emptyKm: empty.toNumber(),
+      perKm: distance.gt(0) ? money(profit.div(distance)) : null,
+      margin: decimal(economics.revenue!).gt(0) ? money(profit.mul(100).div(economics.revenue!)) : null,
+      fuel: money(fuel),
+      other: money(other),
+      toll: money(toll),
+      shares: economics.allocation.shares,
+      legs: energy,
+    },
   };
 }

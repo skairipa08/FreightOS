@@ -179,7 +179,31 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       .set(b.headers)
       .send({ id: randomUUID(), ...input })
       .expect(201);
-  const reviewCase = (await create()).body;
+  const rates = {
+    currency: 'EUR',
+    taxBasis: 'NET',
+    unitPrice: '1.6',
+    priceUnit: 'L',
+    auxiliaryPer100Km: '0',
+    otherPerKm: '0.10',
+    service: '20',
+    fixed: '4',
+    source: 'fixture',
+  };
+  await http
+    .post(route)
+    .set(b.headers)
+    .send({ ...input, id: randomUUID(), rates: { ...rates, currency: 'TRY' } })
+    .expect(409);
+  const reviewCase = (
+    await http
+      .post(route)
+      .set(b.headers)
+      .send({ ...input, id: randomUUID(), rates })
+      .expect(201)
+  ).body;
+  assert.equal(reviewCase.rates.source, 'fixture');
+  assert.equal(reviewCase.profit, null);
   const disabled = await http
     .post(route + '/' + reviewCase.id + '/roads')
     .set(b.headers)
