@@ -121,3 +121,17 @@ Ayrıntılar için [Sprint 10 teslim raporuna](SPRINT_10_REPORT.md) bakın.
 | P0 / P1 / P2 ekranlar, harita & mobil | Çok sütunlu kompakt Routing komut şeridi, vurgulu `RouteMap` + 4 göstergeli telemetri özeti, CPIE kaynak ve en yüksek maliyet sürücüsü şeridi, 390px tek dokunuş mobil ePOD, Madde 3/5/eFTI CMR detay paneli ve tema destekli `/track/[token]` doğrulandı (`75` unit, `14` migration, `42` integration, `20` web E2E, `7` backend E2E, WCAG 2.1 AA 0 ihlal). |
 
 Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
+
+## Sprint 11 · Pilot Hazırlığı, Gerçek Veri Doğrulama ve Hedefli UX İyileştirmeleri
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Pilot karar akışı (`PilotModule` & `PilotWorkspace`) | Pazaryerinde aktif ilan olmasa bile taşıyıcının kendi tekliflerini aynı araç, başlangıç durumu, nihai hedef, zaman ufku, para birimi ve vergi temeli üzerinden değerlendirebildiği 4 senaryolu akış (`RETURN_EMPTY`, `ACCEPT_RETURN_OFFER`, `ALTERNATIVE_OFFER`, `nextConfirmedJob` yetişme kontrolü). İlk önerilen koridor: Gemlik–Orhangazi ↔ Gebze–Dilovası; yedek koridor: Düzce–Arifiye/Sakarya; ilk ekipman kapsamı: ADR dışı standart tenteli çekici-dorse FTL. |
+| Gerçek rota/toll doğrulama & pilot güvenliği | 12 senaryolu gerçek sağlayıcı değerlendirme seti (`scripts/validate-routing-providers.cjs`, `routing.validation.unit.test.ts`); canlı anahtar olmadığından `BLOCKED_EXTERNAL_PROVIDER` korunur. Üretimde `MALWARE_SCANNER_MODE=UNCONFIGURED` iken operasyonel belge yükleme ve taranmamış serbest bırakma fail-closed engellenir (`GET /api/v1/pilot/security-readiness`). |
+| Gerçekleşen sefer karşılaştırması & CPIE kalibrasyonu | 7 boyutlu tahmin–gerçekleşen karşılaştırması (`GET /api/v1/pilot/trips/:id/actuals`: yakıt satın alımı tüketim sayılmaz, seçilmeyen dönüş kârı gerçekleşmiş kazanç yazılmaz, eski snapshot değiştirilmez) ve insan onaylı sürümlü `CpieCalibrationProposal` (`PROPOSED -> APPROVED | REJECTED`, gerçek müşteri verisi yoksa kalibrasyon üretilmez). |
+| Pilot ölçüm telemetrisi & hedefli UX düzeltmeleri | `PilotDecisionRecord` ile karar süresi, kabul/ret nedeni, maliyet kapsamı, kullanıcı düzeltmeleri ve yanlış olumlu takibi (`GET /api/v1/pilot/metrics`; müşteri verisi olmadan hedefler başarı sayılmaz). Routing masaüstü yapışkan harita ve açılır detaylar, Dashboard gerçek aksiyon özeti, Matching yoğunluk/güven ayrımı ve Mobil ePOD birleşik durum/koşullu alan düzeltmeleri uygulandı. |
+
+## Sprint 11.5 · Multi-Vehicle Intelligence & Consumption Database (Planlı)
+
+- **Durum:** Yol haritasına eklendi (`PLANNED` — Sprint 11 içinde implementasyona başlanmadı; teknik referans bekleniyor).
+- **Kapsam:** Çekici-dorse, rijit kamyon, orta sınıf kamyon, Mercedes-Benz Atego sınıfı, kamyonet ve pick-up, Iveco Daily sınıfı, Mercedes-Benz Sprinter sınıfı, hafif ticari panelvanlar, minivan ve yük taşımaya uygun küçük ticari araçlar; dizel, benzinli, elektrikli ve diğer desteklenen enerji türleri. Araç sınıfı, kasa tipi, enerji türü ve ekipman sınıfı kesinlikle ayrı tutulacak; tonaj bazlı tüketim eğrileri, rota profilleri, geçiş ücretleri, ehliyet/yasal rejim, eşleştirme ve CPIE kapsamı genişletilecektir.

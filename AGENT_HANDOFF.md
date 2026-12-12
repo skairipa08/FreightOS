@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | — (`AVAILABLE`) |
 | Model | Son çalışma: Antigravity / Gemini 4 Neon (`High`) |
-| Aktif sprint | 10.5 · Signature Design System, Product Identity & User Experience Consolidation (Tamamlandı) |
-| Aktif Git dalı | `sprint/10.5-signature-design` |
-| Başlangıç commit'i | `3309cd5` (`sprint/10-digital-documents-trust`; test edilmiş kod `ace0de2`) |
-| Son checkpoint commit'i | `3e30dbe` + dokümantasyon kapanış commit'i (`git rev-parse HEAD`) |
-| Görev başlangıç zamanı | 2026-12-12T11:42:16+03:00 |
-| Son güncelleme zamanı | 2026-12-12T12:28:00+03:00 |
+| Aktif sprint | 11 · Pilot Readiness, Real Data Validation & Targeted UX Optimization (Tamamlandı) |
+| Aktif Git dalı | `sprint/11-pilot-readiness` |
+| Başlangıç commit'i | `ab7a2eb` (`sprint/10.5-signature-design` final HEAD; son test edilmiş kod `3e30dbe`) |
+| Son checkpoint commit'i | `dfa7829` (kod, migration, testler ve ekran görüntüleri) + kapanış dokümantasyon commit'i |
+| Görev başlangıç zamanı | 2026-12-12T12:45:00+03:00 |
+| Son güncelleme zamanı | 2026-12-12T14:04:00+03:00 |
 | Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/freightos_sprint_ten_config` (`D:/FreightOS` çalışma alanına dokunulmaz) |
-| Sonraki görev | Kullanıcı açıkça talimat verdiğinde Sprint 11'e başlamak veya yetkili harici sağlayıcı kimlikleri (`S3_STORAGE_*`, AV, OCR, QES TSP, eFTI, `HERE_API_KEY`, `PTV_API_KEY`) sağlandığında canlı doğrulama yapmak. |
+| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/pilot_readiness_cpie_calibration` (`D:/FreightOS` ve komşu worktree'lere dokunulmaz) |
+| Sonraki görev | Kullanıcı açıkça talimat verdiğinde ve teknik tüketim veritabanı referansını sağladığında **Sprint 11.5 — Multi-Vehicle Intelligence & Consumption Database**'e başlamak veya yetkili dış servis anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, `S3_STORAGE_*`, `CLAMAV_LOCAL`) sağlandığında canlı pilot doğrulamalarını yürütmek. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -588,3 +588,28 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
   - Performans benchmark'ları: Kalıcı `DEFERRED_LOCAL_BENCHMARK` politikası gereği çalıştırılmadı.
 - **Dış engeller & ertelemeler:** `S3`, canlı malware tarayıcı, `tesseract` / harici OCR, nitelikli e-imza TSP, eFTI, canlı otorite doğrulaması ve HERE/PTV/Open-Meteo `BLOCKED_EXTERNAL_PROVIDER` statüsünde kalır.
 - **Sonraki ajan için not:** `sprint/10.5-signature-design` dalı temiz ve `AVAILABLE` durumdadır. **Kullanıcı açıkça talimat vermedikçe Sprint 11'e başlama**, incelemesiz `main` dalına merge etme veya büyük ölçekli benchmark koşma.
+
+---
+
+### Görev kaydı · 2026-12-12 (Sprint 11 · Pilot Readiness, Real Data Validation & Targeted UX Optimization · Kapanış)
+
+- **Ajan / Model:** Antigravity / Gemini 4 Neon (`High`)
+- **Dal ve commit zinciri:** `sprint/11-pilot-readiness` (`ab7a2eb` üzerinden; Sprint 10.5 son kod commit'i `3e30dbe`) -> `dfa7829` (pilot karar akışı, CPIE gerçekleşen/kalibrasyon, fail-closed güvenlik, 12 senaryolu rota doğrulama, hedefli UX düzeltmeleri, testler ve ekran görüntüleri) + kapanış dokümantasyon commit'i (`git rev-parse HEAD`). `.env` git dışı korundu, incelemesiz `main` merge yapılmadı ve yeni harici bağımlılık eklenmedi.
+- **Tamamlanan kapsam:**
+  - **Hedefli Signature Design düzeltmeleri:** Routing Workspace (masaüstü sticky primary harita `1.65fr : 0.9fr`, harita altı boşluk giderimi, `Kartlar / Tablo` alternatif görünüm seçici, `<details class="route-detail-accordion">` açılır detaylar + 390px mobil taşma `<= 1px` düzeltmesi, açık `Synthetic / Fixture data` etiketi), Dashboard (`Overview` altında sahte KPI/grafik olmadan gerçek operasyon/finans kayıtlarından `Action required` şeridi ve `VIEWER` redaksiyonu), Marketplace & Matching (satır yoğunluğu iyileştirmesi, 5'li öncelik şeridi, `Rule fit index` vs hukuki/ekonomik onay ayrımı, eksik veride yanıltıcı pozitif rozet engeli) ve Mobil ePOD (tek birleştirilmiş durum butonları, duruma göre koşullu hasar/eksik/çekince alanları, tam okunabilir `<textarea>` onay metni, sadeleştirilmiş fotoğraf ve çizim imza açıklaması).
+  - **Pilot Karar Akışı (`@freightos/contracts`, `@freightos/matching`, `PilotModule`, `/app/pilot`):** Gemlik–Orhangazi ↔ Gebze–Dilovası (ilk) ve Düzce–Arifiye/Sakarya (yedek) koridorları, ADR dışı standart tenteli çekici-dorse FTL kapsamı, aktif pazaryeri ilanı olmadan 4 senaryolu karşılaştırma (`RETURN_EMPTY`, `ACCEPT_RETURN_OFFER`, `ALTERNATIVE_OFFER`, `nextConfirmedJob`), ek katkı vs toplam sefer kârı ayrımı, eksik maliyette `INCOMPLETE_DATA_WITHHELD`, belirsiz gelecek gelirin hariç tutulması, kararı değiştiren maliyet farkları ve `VIEWER` gizliliği.
+  - **Gerçek Rota & Toll Doğrulama (12 senaryo):** `scripts/validate-routing-providers.cjs` ve `apps/api/test/routing.validation.unit.test.ts` (C01–C12 + kaynaklı `USER_PROVIDED` manuel pilot girişi); canlı anahtar olmadığı için `HERE`/`PTV`/`CUSTOM` `BLOCKED_EXTERNAL_PROVIDER` statüsünde korundu.
+  - **Gerçekleşen Sefer Verisi & CPIE Kalibrasyonu:** 7 boyutlu gerçek/tahmin karşılaştırması, yakıt satın alımı (`L`) vs ölçülmüş tüketim (`L_MEASURED`) ayrımı, seçilmeyen dönüş teklifinin kazanç sayılmaması, hata kategorizasyonu, değişmez `FinancialEstimate` snapshot koruması ve insan onaylı sürümlü `CpieCalibrationProposal` (`202612150001_pilot_readiness_calibration` migration).
+  - **Pilot Veri Güvenliği & Telemetri:** Ekonomik karar aşaması (`economicPhaseReady: true`) vs üretimde fail-closed operasyonel belge yükleme kilidi (`MALWARE_SCANNER_MODE=UNCONFIGURED` iken `403 OPERATIONAL_DOCUMENTS_BLOCKED_IN_PRODUCTION` + `ClamAvLocalScanner` `CLAMAV_LOCAL` adaptörü), `PilotDecisionRecord` + `AuditLog` üzerinden karar süresi/kapsam/sapma/yanlış olumlu/tekrar kullanım telemetrisi ve dürüst `NOT_ACHIEVED_NO_REAL_DATA` hedefleri.
+  - **Yol Haritası Genişletmesi:** `docs/ROADMAP.md` ve `docs/FEATURE_STATUS.md` içine `Sprint 11.5 — Multi-Vehicle Intelligence & Consumption Database` (`PLANNED`, başlatılmadı) eklendi.
+- **Doğrulanan final komutları (temiz Docker PG 17.5 `127.0.0.1:5434/freightos_test`):**
+  - `pnpm build`: **7/7** Turbo build görevi geçti (`apps/web` 43/43 rota `/app/pilot` dâhil)
+  - `pnpm typecheck`: **12/12** Turbo typecheck görevi geçti (**0** hata)
+  - `pnpm lint`: **2/2** görev geçti (**0** hata; 2 mevcut TanStack Table uyarısı)
+  - `pnpm test`: **78/78** birim testi geçti
+  - `pnpm test:migration`: **15/15** Prisma migration geçti
+  - `pnpm test:integration`: **10/10** dosya, **43/43** PostgreSQL entegrasyon testi geçti (`integration.test.ts` içinde 2.1 MB `/docs-json` için Node 24/supertest keep-alive yerine `fetch` kullanıldı; tüm iddialar korundu)
+  - `pnpm test:e2e`: **21/21** Playwright Web/Demo E2E testi geçti (`tests/e2e/pilot-readiness.spec.ts` ve `docs/screenshots/sprint-11/01..05*.png` dâhil)
+  - `pnpm test:e2e:backend`: **7/7** Playwright gerçek API + PostgreSQL E2E testi geçti
+  - Performans benchmark'ları (`benchmark-routing.cjs`, `benchmark-matching.cjs`): Kalıcı `DEFERRED_LOCAL_BENCHMARK` politikası gereği çalıştırılmadı.
+- **Sonraki ajan için not:** `sprint/11-pilot-readiness` dalı temiz ve `AVAILABLE` durumdadır. Gerçek müşteri, rota veya tüketim verisi kullanılmadığı için pilot hedefleri açık beklemektedir. **Kullanıcı açıkça talimat vermedikçe ve tüketim veritabanı teknik referansı sağlanmadıkça Sprint 11.5 implementasyonuna başlama**, `main` dalına incelemesiz merge yapma veya büyük ölçekli benchmark koşma.
