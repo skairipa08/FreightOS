@@ -88,6 +88,7 @@ test('yerelleştirilmiş ülke filtresi, sıralama, sayfalama ve kaydedilen yük
   await capture(page, 'demo-pazaryeri');
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByText(/Page 2 · 34 records/)).toBeVisible();
+  await page.locator('.market-filters summary').click();
   await page.getByLabel('Destination country').fill('Germany');
   await page.getByRole('button', { name: 'Filter loads' }).click();
   await expect(page.getByRole('button', { name: primary }).first()).toBeVisible();
@@ -297,4 +298,26 @@ test('temiz konsol ve duyarlı ekranlar, Axe ve klavye odağı', async ({ page }
     await fit(page, width);
   }
   expect(errors).toEqual([]);
+});
+
+test('pazaryeri paneli, klavye odağı ve mobil ilan geçişi', async ({ page }) => {
+  await open(page, 'marketplace');
+  const panel = page.getByRole('complementary', { name: 'Selected load' });
+  const lane = page.locator('.market-preview-trigger:visible').nth(1);
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText(primary);
+  await lane.press('Enter');
+  await expect(panel).toBeFocused();
+  await expect(panel).toContainText('Machine parts');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(lane).toBeFocused();
+  await lane.click();
+  await expect(panel).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel).toBeHidden();
+  await lane.click();
+  await expect(page.getByRole('dialog')).toContainText('Machine parts');
+  await page.keyboard.press('Escape');
+  await expect(lane).toBeFocused();
 });

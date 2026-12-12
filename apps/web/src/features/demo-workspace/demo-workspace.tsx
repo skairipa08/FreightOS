@@ -102,7 +102,7 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
             <option value="shipper">{tr('Gönderici', 'Shipper', 'Verlader')}</option>
           </select>
         </label>
-        <Button className="secondary" disabled={!store} onClick={() => { setResetStatus(false); setConfirm(true); }}>
+        <Button className="secondary" title={resetLabel} disabled={!store} onClick={() => { setResetStatus(false); setConfirm(true); }}>
           <RotateCcw size={16} aria-hidden="true" />{resetLabel}
         </Button>
       </div>,

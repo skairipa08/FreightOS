@@ -445,7 +445,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
             {demo ? tr('Demo · Sentetik eğri', 'Demo · Synthetic curve', 'Demo · Synthetisch') : tr('Kullanıcı karayolu & CPIE', 'User road & CPIE', 'Manuelle Straße & CPIE')}
           </SourceTag>
         </div>
-        <div className="private-actions" role="group" aria-label={tr('Pilot koridor seçimi', 'Pilot corridor preset', 'Pilotkorridor')}>
+        <div className="private-actions market-toolbar" role="group" aria-label={tr('Pilot koridor seçimi', 'Pilot corridor preset', 'Pilotkorridor')}>
           {([
             ['GEMLIK_GEBZE', tr('1. Koridor: Gemlik–Orhangazi ↔ Gebze–Dilovası', 'Primary: Gemlik–Orhangazi ↔ Gebze–Dilovası', 'Primär: Gemlik–Orhangazi ↔ Gebze–Dilovası')],
             ['DUZCE_SAKARYA', tr('Yedek Koridor: Düzce ↔ Arifiye/Sakarya', 'Backup: Düzce ↔ Arifiye/Sakarya', 'Backup: Düzce ↔ Arifiye/Sakarya')],

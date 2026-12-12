@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Building2, CalendarDays, Compass, FileText, LayoutDashboard, Wallet, LogOut, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X, Store, ClipboardList, Handshake, MessagesSquare, Bell, Send, PanelLeft, Search, Scale } from 'lucide-react';
+import { Building2, CalendarDays, Compass, FileText, LayoutDashboard, Wallet, LogOut, FlaskConical, Menu, Moon, Package, ShieldCheck, Sun, Truck, ContactRound, Route, Users, X, Store, ClipboardList, Handshake, MessagesSquare, Bell, Send, PanelLeft, Search, Scale } from 'lucide-react';
 import type { Identity, Organization } from '@freightos/contracts';
-import { AppShell, Breadcrumbs, HeaderBar, PageHeader, Sidebar } from '@/components/shell/app-shell';
+import { AppShell, HeaderBar, Sidebar } from '@/components/shell/app-shell';
 import { Button } from '@/components/ui/button';
 import { CommandPalette } from '@/components/shell/command-palette';
 import { AccountLanguage, LanguageSelect, roleKey, useAccountLocale } from '@/features/accounts/i18n';
@@ -104,7 +104,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
     { label: market.tr('Yönetim', 'Administration', 'Verwaltung'), ids: ['company', 'team', 'security'] },
   ];
   const title = pages.find(page => page.id === view)?.label ?? t.workspace;
-  const description = view === 'overview' && active ? (demo ? active.name : active.name + ' · ' + t[roleKey[active.role]]) : undefined;
+  const pageHasHeading = ['fleet', 'drivers', 'trips', 'planning', 'routes', 'documents', 'finance'].includes(view);
   const desktopCollapse = market.tr('Menüyü daralt veya genişlet', 'Collapse or expand navigation', 'Navigation ein- oder ausklappen');
   const searchTitle = market.tr('Sayfa ara', 'Search pages', 'Seiten suchen');
 
@@ -119,7 +119,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
     requestAnimationFrame(() => mobileToggle.current?.focus());
   }
 
-  return <AppShell theme={theme} ready={demo?.ready} navigationOpen={mobile} className="private-workspace private-app"
+  return <AppShell theme={theme} ready={demo?.ready} navigationOpen={mobile} className={`private-workspace private-app desk-${view}`}
     sidebar={<>
       <AccountLanguage />
       {mobile && <button type="button" className="mobile-scrim" tabIndex={-1} aria-hidden="true" onClick={closeMobile} />}
@@ -131,13 +131,6 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
         </div>}
         footer={<>
           <Link className="private-demo-link" href={demo ? '/login' : '/app/overview'}>{demo ? t.login : t.demo}</Link>
-          <button type="button" onClick={changeTheme} aria-label={theme === 'dark' ? t.light : t.dark}>
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            <span>{theme === 'dark' ? t.light : t.dark}</span>
-          </button>
-          <button type="button" className="workspace-collapse" onClick={() => setCollapsed(value => !value)} aria-pressed={collapsed} aria-label={desktopCollapse}>
-            <PanelLeft size={18} aria-hidden="true" /><span>{desktopCollapse}</span>
-          </button>
         </>}>
         {groups.map(group => {
           const children = pages.filter(page => page.available && group.ids.includes(page.id));
@@ -157,28 +150,34 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
       </Sidebar>
     </>}
     header={<HeaderBar
-      leading={<button ref={mobileToggle} type="button" className="mobile-menu" aria-label={t.navigation} aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={20} /></button>}
+      leading={<><button type="button" className="workspace-collapse" onClick={() => setCollapsed(value => !value)} aria-pressed={collapsed} aria-label={desktopCollapse}>
+        <PanelLeft size={18} />
+      </button><button ref={mobileToggle} type="button" className="mobile-menu" aria-label={t.navigation} aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Menu size={20} /></button></>}
       actions={<>
-        {active && (
-          <span className="workspace-context-meta" title={`${active.name} · ${demo?.label ?? t[roleKey[active.role]]}`}>
-            <span>{active.name}</span>
-            <span aria-hidden="true">·</span>
-            <span>{demo ? demo.label : t[roleKey[active.role]]}</span>
-          </span>
-        )}
+        {active && <span className="workspace-context-meta" title={active.name}>
+          <Building2 aria-hidden="true" size={14} />
+          <span>{active.name}</span>
+        </span>}
         <div className="company-switcher-desktop">{switcher}</div>
         <button type="button" className="workspace-search" aria-label={searchTitle} aria-keyshortcuts="Control+K Meta+K" onClick={() => setSearch(true)}>
           <Search size={16} aria-hidden="true" />
           <kbd aria-hidden="true">⌘K</kbd>
         </button>
         <LanguageSelect />
+        <button type="button" className="desk-theme" onClick={changeTheme} aria-label={theme === 'dark' ? t.light : t.dark}>
+          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
         {user && signOut && <UserMenu email={user.email} signOut={signOut} signingOut={Boolean(signingOut)} />}
       </>}>
-      <Breadcrumbs workspace={demo?.label ?? t.workspace} page={title} />
+      <div className="desk-title">
+        {pageHasHeading ? <b>{view === 'finance' ? t.workspace : groups.find(group => group.ids.includes(view))?.label ?? t.workspace}</b> : <h1>{title}</h1>}
+      </div>
     </HeaderBar>}>
     <main className="app-content">
-      {demo && <aside className="workspace-demo-banner" aria-label={demo.label}><div><strong>{demo.label}</strong><p>{demo.description}</p></div>{demo.actions}</aside>}
-      {view !== 'fleet' && view !== 'drivers' && view !== 'trips' && view !== 'planning' && view !== 'routes' && view !== 'documents' && view !== 'finance' && <PageHeader title={title} description={description} />}
+      {demo && <aside className="workspace-demo-banner" aria-label={demo.label}>
+        <details><summary><strong><FlaskConical size={14} />{demo.label}</strong></summary><p>{demo.description}</p></details>
+        {demo.actions}
+      </aside>}
       {error && <p role="alert">{error}</p>}
       {children}
     </main>

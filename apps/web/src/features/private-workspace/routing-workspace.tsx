@@ -390,7 +390,7 @@ export function RoutingWorkspace({
           calculateMutation.mutate(buildCalculateBody({ persistSnapshot: false }));
         }}
       >
-        <div className="finance-fields">
+        <div className="finance-fields route-setup">
           <FormField label={tr('Araç', 'Vehicle', 'Fahrzeug')}>
             <select
               aria-label={tr('Araç', 'Vehicle', 'Fahrzeug')}
@@ -492,45 +492,51 @@ export function RoutingWorkspace({
         </div>
 
         {/* Location endpoints */}
-        <div className="finance-fields">
-          <FormField label={tr('Araç başlangıç şehri', 'Vehicle start city', 'Fahrzeug-Startort')}>
-            <input name="startCity" value={startCity} onChange={e => setStartCity(e.target.value)} />
-          </FormField>
-          <FormField label={tr('Başlangıç ülkesi', 'Start country', 'Startland')}>
-            <input name="startCountry" maxLength={2} value={startCountry} onChange={e => setStartCountry(e.target.value.toUpperCase())} />
-          </FormField>
-          <FormField label={tr('Yükleme şehri', 'Pickup city', 'Abholort')}>
-            <input
-              name="pickupCity"
-              value={pickupCity}
-              onChange={e => {
-                setPickupCity(e.target.value);
-                setSelectedPickupCandidateId(undefined);
-              }}
-            />
-          </FormField>
-          <FormField label={tr('Yükleme ülkesi', 'Pickup country', 'Abholland')}>
-            <input name="pickupCountry" maxLength={2} value={pickupCountry} onChange={e => setPickupCountry(e.target.value.toUpperCase())} />
-          </FormField>
-          <FormField label={tr('Yükleme adresi / kapı', 'Pickup address / gate', 'Abholadresse / Tor')}>
-            <input name="pickupAddress" value={pickupAddress} onChange={e => setPickupAddress(e.target.value)} />
-          </FormField>
-          <FormField label={tr('Teslimat şehri', 'Delivery city', 'Zielort')}>
-            <input
-              name="deliveryCity"
-              value={deliveryCity}
-              onChange={e => {
-                setDeliveryCity(e.target.value);
-                setSelectedDeliveryCandidateId(undefined);
-              }}
-            />
-          </FormField>
-          <FormField label={tr('Teslimat ülkesi', 'Delivery country', 'Zielland')}>
-            <input name="deliveryCountry" maxLength={2} value={deliveryCountry} onChange={e => setDeliveryCountry(e.target.value.toUpperCase())} />
-          </FormField>
-          <FormField label={tr('Teslimat adresi / kapı', 'Delivery address / gate', 'Zieladresse / Tor')}>
-            <input name="deliveryAddress" value={deliveryAddress} onChange={e => setDeliveryAddress(e.target.value)} />
-          </FormField>
+        <div className="route-locations">
+          <fieldset><legend>{tr('Araç konumu', 'Vehicle location', 'Fahrzeugstandort')}</legend>
+            <FormField label={tr('Araç başlangıç şehri', 'Vehicle start city', 'Fahrzeug-Startort')}>
+              <input name="startCity" value={startCity} onChange={e => setStartCity(e.target.value)} />
+            </FormField>
+            <FormField label={tr('Başlangıç ülkesi', 'Start country', 'Startland')}>
+              <input name="startCountry" maxLength={2} value={startCountry} onChange={e => setStartCountry(e.target.value.toUpperCase())} />
+            </FormField>
+          </fieldset>
+          <fieldset><legend>{tr('Yükleme', 'Pickup', 'Abholung')}</legend>
+            <FormField label={tr('Yükleme şehri', 'Pickup city', 'Abholort')}>
+              <input
+                name="pickupCity"
+                value={pickupCity}
+                onChange={e => {
+                  setPickupCity(e.target.value);
+                  setSelectedPickupCandidateId(undefined);
+                }}
+              />
+            </FormField>
+            <FormField label={tr('Yükleme ülkesi', 'Pickup country', 'Abholland')}>
+              <input name="pickupCountry" maxLength={2} value={pickupCountry} onChange={e => setPickupCountry(e.target.value.toUpperCase())} />
+            </FormField>
+            <FormField label={tr('Yükleme adresi / kapı', 'Pickup address / gate', 'Abholadresse / Tor')}>
+              <input name="pickupAddress" value={pickupAddress} onChange={e => setPickupAddress(e.target.value)} />
+            </FormField>
+          </fieldset>
+          <fieldset><legend>{tr('Teslimat', 'Delivery', 'Zustellung')}</legend>
+            <FormField label={tr('Teslimat şehri', 'Delivery city', 'Zielort')}>
+              <input
+                name="deliveryCity"
+                value={deliveryCity}
+                onChange={e => {
+                  setDeliveryCity(e.target.value);
+                  setSelectedDeliveryCandidateId(undefined);
+                }}
+              />
+            </FormField>
+            <FormField label={tr('Teslimat ülkesi', 'Delivery country', 'Zielland')}>
+              <input name="deliveryCountry" maxLength={2} value={deliveryCountry} onChange={e => setDeliveryCountry(e.target.value.toUpperCase())} />
+            </FormField>
+            <FormField label={tr('Teslimat adresi / kapı', 'Delivery address / gate', 'Zieladresse / Tor')}>
+              <input name="deliveryAddress" value={deliveryAddress} onChange={e => setDeliveryAddress(e.target.value)} />
+            </FormField>
+          </fieldset>
         </div>
 
         {/* Preferences & Vignettes */}

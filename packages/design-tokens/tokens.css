@@ -194,3 +194,63 @@ body:has(.private-app.light) .private-dialog {
   --fos-chart-actual: #0e6649;
   --fos-chart-estimate: #14599e;
 }
+
+/* Approved workspace palette. Keep public site and sign-in surfaces independent. */
+.private-app, .private-dialog {
+  --fos-sidebar-w: 206px;
+  --fos-header-h: 64px;
+  --fos-font-display: var(--fos-font-sans);
+  --fos-bg-canvas: #10141b;
+  --fos-bg-rail: #0b0f15;
+  --fos-bg-surface: #161c25;
+  --fos-bg-subtle: #131923;
+  --fos-bg-elevated: #1a2230;
+  --fos-bg-hover: #202b3d;
+  --fos-bg-active: #192f50;
+  --fos-border-default: #303948;
+  --fos-border-subtle: #29303b;
+  --fos-border-control: #48566c;
+  --fos-text-primary: #f0f4fc;
+  --fos-text-secondary: #c1cbdb;
+  --fos-text-muted: #a0aabc;
+  --fos-accent: #89b5ff;
+  --fos-accent-fill: #235ed1;
+  --fos-accent-fill-hover: #194fb9;
+  --fos-accent-ink: #fff;
+  --fos-accent-soft: #192f50;
+  --fos-accent-border: #4877c1;
+  --fos-focus-ring: #89b5ff;
+  --fos-map-loaded: #89b5ff;
+  --fos-chart-bar: #679fff;
+  --fos-map-bg: #10141b;
+  --fos-map-toll-bg: #161c25;
+  --trailer: #303d50;
+}
+
+.private-app.light, body:has(.private-app.light) .private-dialog {
+  --fos-bg-canvas: #fff;
+  --fos-bg-rail: #f1f4f9;
+  --fos-bg-surface: #f8faff;
+  --fos-bg-subtle: #f3f6fb;
+  --fos-bg-elevated: #fff;
+  --fos-bg-hover: #edf3fc;
+  --fos-bg-active: #e4efff;
+  --fos-border-default: #d5ddea;
+  --fos-border-subtle: #dce2ec;
+  --fos-border-control: #afbdd2;
+  --fos-text-primary: #182238;
+  --fos-text-secondary: #38475e;
+  --fos-text-muted: #556379;
+  --fos-accent: #174fbb;
+  --fos-accent-fill: #235ed1;
+  --fos-accent-fill-hover: #194fb9;
+  --fos-accent-ink: #fff;
+  --fos-accent-soft: #e4efff;
+  --fos-accent-border: #7ca4e9;
+  --fos-focus-ring: #174fbb;
+  --fos-map-loaded: #235ed1;
+  --fos-map-bg: #f1f4f9;
+  --fos-map-toll-bg: #fff;
+  --fos-chart-bar: #235ed1;
+  --trailer: #e2eaf6;
+}

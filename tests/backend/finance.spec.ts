@@ -134,7 +134,11 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await quote(false);
   await addToll();
   await calculate.click();
-  await expect(result.getByText('Toplam gider', { exact: true })).toBeVisible();
+  const costMetric = result.locator('.finance-metrics > div').filter({ hasText: 'Toplam gider' });
+  await expect(costMetric.getByText('Toplam gider', { exact: true })).toBeVisible();
+  const costBar = result.locator('.finance-value-bridge [data-kind="cost"]');
+  await expect(costBar.getByRole('term')).toHaveText('Toplam gider');
+  await expect(costBar.locator('strong')).toHaveText(await costMetric.locator('strong').innerText());
   saved = postResponse('/finance/estimates');
   await form.getByRole('button', { name: 'Tahmini kaydet', exact: true }).click();
   const estimateResponse = await saved;
