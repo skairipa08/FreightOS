@@ -111,3 +111,13 @@ Ayrıntılar için [Sprint 09.5 teslim raporuna](SPRINT_09_5_REPORT.md) bakın.
 | Gereksinimler, çıkarım, mutabakat & uyuşmazlıklar | `DocumentRequirementsService` (`matching-candidates.ts` & `trip-rules.ts` entegre), `PdfTextExtractionAdapter` (`/ToUnicode` CMap) + `LocalOcrAdapter` (`BLOCKED_ENGINE_UNAVAILABLE`) + insan onaylı alan aktarımı, `COMPLETED` sefer defter korumalı çoklu sefer fatura mutabakatı/kısmi ödeme/void, anti-çift-sayım korumalı bekleme uyuşmazlığı dosyası ve redakte genel `/track/:token` görünümü (`74` unit, `14` migration, `41` integration, `19` web E2E, `7` backend E2E). |
 
 Ayrıntılar için [Sprint 10 teslim raporuna](SPRINT_10_REPORT.md) bakın.
+
+## Sprint 10.5 · Signature Design System, Ürün Kimliği ve UX Konsolidasyonu
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Sprint 10 hedefli kapanış denetimi | Üretimde `SCAN_UNAVAILABLE`/taranmamış belgelerin serbest bırakılması ve paylaşımı fail-closed engellendi; PDF `FlateDecode` (`maxOutputLength`), akış/sayfa/nesne/süre korumaları eklendi; karantinadaki belgeler OCR/metin ayrıştırmadan engellendi; zorunlu belge eksikliği üretimde `409 MANDATORY_DOCUMENT_MISSING` ile demo/uyumluluk modundan ayrıldı; UNECE e-CMR Madde 3/5 ve AB eFTI (B2G) sınıflandırıldı; anonimleştirme tüm sürümleri/paylaşımları/OCR/türetilmiş PII alanlarını temizleyecek şekilde genişletildi; `VIEWER` kategori filtresi düzeltildi. |
+| Tasarım sistemi & ortak bileşenler | `@freightos/design-tokens/tokens.css` içinde tek kaynak `--fos-*` açık/koyu tema, tipografi (`tabular-nums`), durum/risk, grafik ve harita token'ları konsolide edildi; `56px` üst çubuk, `236px` kenar çubuğu, şirket/mod bağlam rozeti, semantik `StatusBadge` (`tone`), `SourceTag` (`actual`/`estimate`/`scenario`/`fixture`) ve tutarlı `4px/6px/8px` köşe sistemi uygulandı. |
+| P0 / P1 / P2 ekranlar, harita & mobil | Çok sütunlu kompakt Routing komut şeridi, vurgulu `RouteMap` + 4 göstergeli telemetri özeti, CPIE kaynak ve en yüksek maliyet sürücüsü şeridi, 390px tek dokunuş mobil ePOD, Madde 3/5/eFTI CMR detay paneli ve tema destekli `/track/[token]` doğrulandı (`75` unit, `14` migration, `42` integration, `20` web E2E, `7` backend E2E, WCAG 2.1 AA 0 ihlal). |
+
+Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.

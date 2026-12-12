@@ -6,9 +6,15 @@ Endüstriyel sinema ve Avrupa karayolu operasyonları. Ana sayfa çelik tonlu lo
 
 ## Token ve tipografi
 
-Karbon `#0B1015`, çelik `#192630`, sinyal yeşili `#32D6A0`, amber `#E9A23B`, açık yüzey `#F4F6F8`. Renk ve ölçü kaynakları `packages/design-tokens/tokens.css` içindedir. Demo ve özel çalışma alanı `workspace-sprint-02.css` içindeki açık ve koyu yüzey token’larını paylaşır. Açık temada kontrol, durum ve bağlantı metinleri daha koyu yeşil kullanır.
+Karbon `#0B1015` / `#0A0F14`, çelik `#121B22` / `#192630`, sinyal yeşili `#32D6A0` (açık tema metin/odak `#0B5A40`), operasyonel amber `#E9A23B` / `#F3B352`, açık yüzey `#F2F5F7` / `#FFFFFF`. Tüm semantik yüzey, kenarlık, metin, durum/risk, grafik ve harita katmanı token’ları (`--fos-*`) tek kaynak olarak `packages/design-tokens/tokens.css` içinde konsolide edilmiştir; `workspace-sprint-02.css` ve `private-workspace.css` bu token’ları doğrudan tüketir.
 
-Space Grotesk başlık ve sayıları, DM Sans gövde metni ve kontrolleri taşır. Fontlar yerel Fontsource dosyalarından yüklenir. Büyük tanıtım başlıkları dengeli satır sonları kullanır. Tablolarda birim bilgisi, mobil kartlarda hat ve durum önceliklidir.
+Space Grotesk başlık ve tabular rakamlı (`tabular-nums`) KPI/fiyat vurgularını, DM Sans kompakt kontrol ve yoğun operasyon tablolarını, sistem monospace ailesi referans/plaka/SHA-256 kodlarını taşır. Fontlar yerel Fontsource dosyalarından yüklenir. Çalışma alanı üst çubuğu `56px`, kenar çubuğu `236px` (`62px` daraltılmış), mimari köşe ölçeği `4px / 6px / 8px` ve `1px` ince çizgi düzenindedir.
+
+## Sprint 10.5 · Signature Design System
+
+- **Ortak bileşenler:** `AppShell` (`data-theme`), `StatusBadge` (semantik `tone`: `success | warning | danger | info | neutral`, renge tek başına dayanmayan metin ve kenarlık kontrastı), `SourceTag` (`actual | estimate | scenario | fixture` veri kaynağı ayrımı) ve üst çubukta aktif şirket/mod bağlam etiketi standartlaştırıldı.
+- **Ekonomik karar & harita deneyimi:** CPIE görünümünde tahmin (`CPIE`), defter gerçeği (`Ledger`) ve en yüksek maliyet sürücüsü açıkça ayrılır. `RouteMap` seçili rota halo vurgusu, 4 göstergeli mesafe/süre/toll özet şeridi ve yüklü/boş bacak ayrımı sunar; veri yoksa `UNAVAILABLE` korunur.
+- **Mobil 390px ePOD & CMR:** ePOD ekranı 46px tek dokunuş teslimat durumu butonları, belirgin fotoğraf yükleme alanı ve 48px tam genişlik kayıt eylemiyle 390px taşmasız çalışır; CMR kartı Madde 3, Madde 5 ve eFTI (AB B2G kapsamı) ayrımını ve tema uyumlu imza tuvalini kullanır. Müşteri takip ekranı (`/track/[token]`) açık/koyu tema desteği sunar.
 
 ## Çalışma alanı
 

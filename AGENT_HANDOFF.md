@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | — (`AVAILABLE`) |
 | Model | Son çalışma: Antigravity / Gemini 4 Neon (`High`) |
-| Aktif sprint | 10 · Digital Documents, CMR/e-CMR, Electronic Proof of Delivery & Operational Trust (Tamamlandı) |
-| Aktif Git dalı | `sprint/10-digital-documents-trust` |
-| Başlangıç commit'i | `9277166` (`sprint/09.5-time-env-dynamic-routing`) |
-| Son checkpoint commit'i | `ace0de2` + dokümantasyon kapanış commit'i (`git rev-parse HEAD`) |
-| Görev başlangıç zamanı | 2026-12-11T23:30:00+03:00 |
-| Son güncelleme zamanı | 2026-12-12T05:15:00+03:00 |
+| Aktif sprint | 10.5 · Signature Design System, Product Identity & User Experience Consolidation (Tamamlandı) |
+| Aktif Git dalı | `sprint/10.5-signature-design` |
+| Başlangıç commit'i | `3309cd5` (`sprint/10-digital-documents-trust`; test edilmiş kod `ace0de2`) |
+| Son checkpoint commit'i | `3e30dbe` + dokümantasyon kapanış commit'i (`git rev-parse HEAD`) |
+| Görev başlangıç zamanı | 2026-12-12T11:42:16+03:00 |
+| Son güncelleme zamanı | 2026-12-12T12:28:00+03:00 |
 | Görev durumu | `AVAILABLE` |
-| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/truck_aware_routing_engine` (`D:/FreightOS` çalışma alanına dokunulmaz) |
-| Sonraki görev | Kullanıcı açıkça talimat verdiğinde Sprint 10.5'e (Signature Design) başlamak veya yetkili harici sağlayıcı kimlikleri (`S3_STORAGE_*`, AV, OCR, QES TSP, `HERE_API_KEY`, `PTV_API_KEY`) sağlandığında canlı doğrulama yapmak. |
+| Aktif çalışma alanı | `C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/freightos_sprint_ten_config` (`D:/FreightOS` çalışma alanına dokunulmaz) |
+| Sonraki görev | Kullanıcı açıkça talimat verdiğinde Sprint 11'e başlamak veya yetkili harici sağlayıcı kimlikleri (`S3_STORAGE_*`, AV, OCR, QES TSP, eFTI, `HERE_API_KEY`, `PTV_API_KEY`) sağlandığında canlı doğrulama yapmak. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -554,3 +554,37 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
   - Performans benchmark'ları (`benchmark-routing.cjs`, `benchmark-matching.cjs`): Kalıcı `DEFERRED_LOCAL_BENCHMARK` politikası gereği çalıştırılmadı.
 - **Dış engeller & ertelemeler:** `S3`, canlı malware tarayıcı, `tesseract` / harici OCR, nitelikli e-imza TSP, eFTI, canlı otorite doğrulaması ve HERE/PTV/Open-Meteo `BLOCKED_EXTERNAL_PROVIDER` statüsündedir.
 - **Sonraki ajan için not:** `sprint/10-digital-documents-trust` dalı temiz ve `AVAILABLE` durumdadır. **Kullanıcı açıkça talimat vermedikçe Sprint 10.5'e başlama**, `main` dalına merge etme veya büyük ölçekli benchmark koşma.
+
+---
+
+### Görev kaydı · 2026-12-12 (Sprint 10.5 · Signature Design System, Product Identity & UX Consolidation · Kapanış)
+
+- **Ajan / Model:** Antigravity / Gemini 4 Neon (`High`)
+- **Dal ve commit zinciri:** `sprint/10.5-signature-design` (`3309cd5` üzerinden; test edilmiş Sprint 10 kodu `ace0de2`) -> `aab44ce` (Sprint 10 7 maddelik hedefli denetim düzeltmeleri) -> `4fe43c2` (Signature Design System, paylaşılan UI, P0/P1 ekran ergonomisi ve 7 ekran görüntüsü) -> `3e30dbe` (`POST /trips/check` sözleşme uyumu, açık tema WCAG kontrast ve 768px DE başlık taşması düzeltmesi) -> dokümantasyon kapanış commit'i (`git rev-parse HEAD`).
+- **Git / PR durumu:** Yerel `sprint/10.5-signature-design` dalı `3e30dbe` + kapanış dokümanlarıyla temiz durumdadır; kullanıcı incelemesi/onayı olmadan uzak depoya push edilmedi ve `main` dalına merge edilmedi. `.env` dosyası commit'lere alınmadı ve yeni harici npm bağımlılığı eklenmedi.
+- **Tamamlanan kapsam:**
+  - **Sprint 10 kapanış hedefli denetimi (7/7 madde kapatıldı):**
+    1. Üretim fail-closed tarama kilidi: `DOCUMENTS_ALLOW_UNSCANNED_RELEASE` üretimde reddedilir; üretimde `releaseQuarantine`, `createShare`, `issueDownloadToken` ve `downloadByToken` yalnızca `scanStatus === 'CLEAN'` için izin verir (`403 UNSCANNED_RELEASE_BLOCKED_IN_PRODUCTION` / `UNSCANNED_SHARE_BLOCKED_IN_PRODUCTION` / `QUARANTINE_BLOCKED`).
+    2. PDF ayrıştırıcı kaynak sınırları: `packages/documents/src/pdf-text-parser.ts` üzerinde `DEFAULT_PDF_PARSER_LIMITS` (`10 MB` giriş, `2 MB`/stream, `8 MB` kümülatif şişirme, `256` stream, `4096` nesne, `100` sayfa, `32768` CMap girişi, `512 KB` metin, `1500 ms` zaman aşımı), `PdfParserLimitError` ve `zlib.inflateSync(..., { maxOutputLength })` uygulandı; `extraction-provider.ts` hata kodunu `FAILED` olarak döndürür.
+    3. Karantina/enfekte sürüm OCR koruması: `startExtraction` dosya baytlarını okumadan önce `quarantined` / `INFECTED` (ve üretimde `scanStatus !== 'CLEAN'`) için `403 QUARANTINE_BLOCKED` + audit kaydı üretir.
+    4. Zorunlu belge kuralı & karantina uyumluluğu: `requirements-engine.ts` / `document-requirements.ts` / `trip-rules.ts` / `trips.ts` güncel sürüm karantinalı/enfekte ise `VERIFIED` / `COMPLIANT_VERIFIED` üretimini engeller; `verifyAssignment` üretimde veya `DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK=true` iken `409 MANDATORY_DOCUMENT_MISSING` döner (`POST /trips/check` geriye dönük sözleşmesi korunarak).
+    5. UNECE e-CMR Art. 3/5 ve eFTI ayrımı: `art3AuthenticationClass`, `art5ProcedureStatus` ve `eftiClassification` (`mandatoryForEcmrContractValidity: false`) ile AB B2G eFTI ve sözleşmesel UNECE e-CMR geçerliliği ayrıştırıldı.
+    6. KVKK/GDPR anonimleştirme tamlığı: `anonymizeDocument` tüm güncel ve tarihsel ikili dosyaları temizler, aktif paylaşım/indirme tokenlarını anında iptal eder, `documentId`/`versionId` OCR verilerini, ePOD fotoğraf açıklamalarını, bekleme uyuşmazlığı notlarını, CMR kişi/sürücü alanlarını ve imza `signerAuthority` alanını maskeler; değişmez `SHA-256` `contentHash` ve `AuditLog` korunur.
+    7. Güvenlik & erişim doğrulaması: `listDocuments` içindeki `VIEWER` filtre ezilme hatası `AND` ile birleştirilerek giderildi; token, iptal ve idempotency akışları birim/entegrasyon testleriyle doğrulandı.
+  - **FreightOS Signature Design System & UX Konsolidasyonu:**
+    - `packages/design-tokens/tokens.css`: Kanonik `--fos-*` koyu ve açık tema token seti (yüzeyler, sınırlar, WCAG AA metin/vurgu token'ları, risk/finans/durum sinyalleri, harita ve grafik katmanları, tipografi/yoğunluk ölçeği). Açık tema `--fos-accent: #0b5a40` ve `--fos-bg-active: #dff4ec` ile yüksek kontrast sağlandı.
+    - `apps/web/src/app/globals.css` tekilleştirildi; `workspace-sprint-02.css` ve `private-workspace.css` kanonik `--fos-*` token'larına taşındı (56px üst çubuk, 236px sol menü, 4/6/8px mimari yarıçaplar, 1180px altında kompakt tablet başlığı).
+    - Paylaşılan bileşenler (`app-shell.tsx`, `feedback.tsx` `StatusBadge` + `SourceTag`, `workspace-presentation.tsx` şirket/mod rozeti + `⌘K` arama rozeti) ve P0/P1 ekranları (`overview.tsx`, `trips.tsx`, `route-map.tsx`, `finance-estimate-view.tsx`, `epod-panel.tsx`, `cmr-workspace.tsx`, `tracking-client.tsx`) standartlaştırıldı.
+    - `tests/e2e/signature-design.spec.ts` ve 7 temsili görsel kanıt (`docs/screenshots/sprint-10.5/01..07*.png`) üretildi ve görsel inceleme sonrası 3 CSS kusuru düzeltilip yeniden doğrulandı.
+- **Doğrulanan final komutları (`3e30dbe` üzerinde, Docker PG `5434`):**
+  - `pnpm build`: **7/7** Turbo build görevi geçti (8 paket, 42/42 Next.js sayfası, Prisma v6.19.3)
+  - `pnpm typecheck`: **12/12** Turbo typecheck görevi geçti (0 hata)
+  - `pnpm lint`: **2/2** görev geçti (0 hata; 2 mevcut TanStack Table uyarısı)
+  - `pnpm test`: **75/75** birim testi geçti (0 hata)
+  - `pnpm test:migration`: **14/14** Prisma migration geçti
+  - `pnpm test:integration`: **42/42** PostgreSQL entegrasyon testi geçti (9/9 dosya)
+  - `pnpm test:e2e`: **20/20** Playwright web/demo E2E testi geçti (`signature-design.spec.ts`, koyu/açık tema Axe WCAG 2.1 AA 0 ihlal, 390px mobil ve DE taşma `<= 1px` dâhil)
+  - `pnpm test:e2e:backend`: **7/7** Playwright gerçek API + PostgreSQL E2E testi geçti (768px DE tablet ve koyu/açık tema Axe 0 ihlal dâhil)
+  - Performans benchmark'ları: Kalıcı `DEFERRED_LOCAL_BENCHMARK` politikası gereği çalıştırılmadı.
+- **Dış engeller & ertelemeler:** `S3`, canlı malware tarayıcı, `tesseract` / harici OCR, nitelikli e-imza TSP, eFTI, canlı otorite doğrulaması ve HERE/PTV/Open-Meteo `BLOCKED_EXTERNAL_PROVIDER` statüsünde kalır.
+- **Sonraki ajan için not:** `sprint/10.5-signature-design` dalı temiz ve `AVAILABLE` durumdadır. **Kullanıcı açıkça talimat vermedikçe Sprint 11'e başlama**, incelemesiz `main` dalına merge etme veya büyük ölçekli benchmark koşma.
