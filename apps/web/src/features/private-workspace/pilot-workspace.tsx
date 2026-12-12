@@ -45,7 +45,7 @@ const CORRIDOR_PRESETS = {
     emptyKm: '112',
     emptyDriveH: '1.9',
     emptyToll: '14.50',
-    retLabel: 'Dilovası → Orhangazi Dönüş Teklifi',
+    retLabel: 'Dilovası → Orhangazi',
     retPickupCity: 'Gebze',
     retDeliveryCity: 'Orhangazi',
     retApproachKm: '12',
@@ -54,7 +54,7 @@ const CORRIDOR_PRESETS = {
     retDriveH: '1.8',
     retToll: '14.50',
     retRevenue: '360.00',
-    altLabel: 'Tuzla → Gemlik Alternatif Teklif',
+    altLabel: 'Tuzla → Gemlik',
     altPickupCity: 'Tuzla',
     altDeliveryCity: 'Gemlik',
     altApproachKm: '26',
@@ -78,7 +78,7 @@ const CORRIDOR_PRESETS = {
     emptyKm: '76',
     emptyDriveH: '1.2',
     emptyToll: '4.20',
-    retLabel: 'Arifiye → Düzce Dönüş Teklifi',
+    retLabel: 'Arifiye → Düzce',
     retPickupCity: 'Arifiye',
     retDeliveryCity: 'Düzce',
     retApproachKm: '8',
@@ -87,7 +87,7 @@ const CORRIDOR_PRESETS = {
     retDriveH: '1.3',
     retToll: '4.20',
     retRevenue: '250.00',
-    altLabel: 'Hendek → Bolu Alternatif Teklif',
+    altLabel: 'Hendek → Bolu',
     altPickupCity: 'Hendek',
     altDeliveryCity: 'Düzce',
     altApproachKm: '22',
@@ -116,6 +116,14 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
         return tr('Kur bilgisi', 'Exchange rate', 'Wechselkurs');
       default:
         return costLabel(code);
+    }
+  };
+  const scenarioName = (key: string) => {
+    switch (key) {
+      case 'RETURN_EMPTY': return tr('Boş dönüş', 'Empty return', 'Leerrückfahrt');
+      case 'ACCEPT_RETURN_OFFER': return tr('Mevcut dönüş teklifi', 'Existing return offer', 'Aktuelles Rückladeangebot');
+      case 'ALTERNATIVE_OFFER': return tr('Alternatif teklif', 'Alternative offer', 'Alternativangebot');
+      default: return key;
     }
   };
   const distance = new Intl.NumberFormat(locale, { style: 'unit', unit: 'kilometer', maximumFractionDigits: 1 });
@@ -198,7 +206,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
   const [altRevenue, setAltRevenue] = useState<string>(p0.altRevenue);
 
   const [checkNextJob, setCheckNextJob] = useState(true);
-  const [nextJobLabel, setNextJobLabel] = useState('Gemlik Borusan Liman Yüklemesi');
+  const [nextJobLabel, setNextJobLabel] = useState('Borusan Limanı · Gemlik');
   const [nextJobCity, setNextJobCity] = useState('Gemlik');
   const [nextJobLatest, setNextJobLatest] = useState('2026-12-15T16:30');
   const [nextJobApproachH, setNextJobApproachH] = useState('0.5');
@@ -781,7 +789,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
               <ul className="account-records" style={{ marginTop: 6 }}>
                 {evalResult.decisionChangingCosts.map((c, idx) => (
                   <li key={`${c.category}-${idx}`}>
-                    <strong>{costLabel(c.category)}</strong>: {money(c.deltaAmount, evalResult.currency)} ({c.betweenScenarios}) · {c.note}
+                    <strong>{costLabel(c.category)}</strong>: {money(c.deltaAmount, evalResult.currency)} ({c.betweenScenarios.split(' -> ').map(scenarioName).join(' → ')})
                   </li>
                 ))}
               </ul>
