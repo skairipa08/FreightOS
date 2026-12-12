@@ -496,6 +496,10 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
         {row.terms.conditions && <div><dt>{tr('Ticari şartlar', 'Commercial terms', 'Geschäftsbedingungen')}</dt><dd>{row.terms.conditions}</dd></div>}
         <div><dt>{tr('Yükleme ve teslim', 'Pickup and delivery', 'Abholung und Zustellung')}</dt><dd>{date(row.terms.pickupAt)} → {date(row.terms.deliveryAt)} · {timeZone}</dd></div>
         {row.transportStatus && <div><dt>{tr('Sefer durumu', 'Trip status', 'Fahrtstatus')}</dt><dd>{status(row.transportStatus)}</dd></div>}
+        {row.handlingHistory?.map((e,i)=><div key={i}>
+          <dt>{date(e.at)} · {e.pickup?tr('Alım','Pickup','Abholung'):tr('Teslim','Delivery','Zustellung')}</dt>
+          <dd>{e.quantities.join(' / ')} · {e.outcome} {e.proof?' · ePOD':''}</dd>
+        </div>)}
         {row.privateTerms && <div><dt>{tr('Adres ve irtibat', 'Address and contact', 'Adresse und Kontakt')}</dt><dd>{
           [row.privateTerms.originAddress, row.privateTerms.destinationAddress, row.privateTerms.contact].filter(Boolean).join(' · ') || '—'}</dd></div>}
         </dl>

@@ -98,6 +98,10 @@ export const marketBooking = z.object({
   carrier: marketCompany, shipper: marketCompany, status: z.enum(['PENDING','CONFIRMED','REJECTED','EXPIRED']),
   expiresAt: instant, selectedAt: instant, confirmedAt: instant.nullable(), freightId: idSchema.nullable(),
   terms: marketBidTerms, listing: publicMarketTerms, privateTerms: marketListing.shape.privateTerms,
+  handlingHistory:z.array(z.object({
+    at:z.iso.datetime(), pickup:z.boolean(), quantities:z.number().int().nonnegative().array(),
+    outcome:z.enum(['OK','REFUSED','PARTIAL','DAMAGED','MISSING']), proof:z.boolean()
+  })).optional(),
   transportStatus: z.enum(['DRAFT','PLANNED','LOADING','IN_TRANSIT','DELIVERED','COMPLETED','CANCELLED']).nullable(),
 });
 export type MarketBidWrite = z.infer<typeof marketBidWrite>;

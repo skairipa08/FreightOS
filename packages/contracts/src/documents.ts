@@ -1041,6 +1041,7 @@ export const waitDisputeCaseViewSchema = z.object({
 // ---------------------------------------------------------------------------
 
 export const createCustomerTrackingLinkInputSchema = z.strictObject({
+  bookingId:idSchema.optional(),
   tripId: idSchema,
   allowEpodSummary: z.boolean().default(true),
   allowCmrStatus: z.boolean().default(true),
@@ -1050,6 +1051,7 @@ export const createCustomerTrackingLinkInputSchema = z.strictObject({
 });
 
 export const customerTrackingLinkViewSchema = z.object({
+  bookingId:idSchema.nullable().optional(),
   id: idSchema,
   organizationId: idSchema,
   tripId: idSchema,

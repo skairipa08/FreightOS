@@ -427,6 +427,7 @@ model MarketBidEvent {
 }
 
 model TransportBooking {
+  trackingLinks CustomerTrackingLink[]
   assignments PlanBooking[]
   id              String @id @db.Uuid
   listingId       String @db.Uuid
@@ -1908,6 +1909,9 @@ model WaitDisputeEvent {
 }
 
 model CustomerTrackingLink {
+  bookingId            String?      @db.Uuid
+  booking              TransportBooking? @relation(fields:[bookingId], references:[id], onDelete:Restrict)
+  @@index([bookingId])
   id                   String       @id @default(uuid()) @db.Uuid
   organizationId       String       @db.Uuid
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)

@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { marketBidTerms, marketTerms, publicMarketTerms } from '@freightos/contracts';
+import { planAction, marketBidTerms, marketTerms, publicMarketTerms } from '@freightos/contracts';
 import { Prisma } from '@prisma/client';
 import { AuditLogs } from './audit-logs';
 import { json } from './finance-estimates';
@@ -11,7 +11,7 @@ import { operationConflict, OperationsStore } from './operations-store';
 
 const include = {
   assignments:{where:{plan:{state:{in:['CONFIRMED','RUNNING','DELIVERED','COMPLETED']}}},
-    select:{plan:{select:{trip:{select:{status:true}}}}},take:1},
+    select:{plan:{select:{events:{orderBy:{version:'asc'},select:{occurredAt:true,detail:true}},trip:{select:{status:true}}}}},take:1},
   carrier: { select: companyFields },
   listing: { include: { organization: { select: companyFields } } },
   freight: { select: { trips: { select: { status: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } } },
@@ -25,6 +25,17 @@ function snapshot(row: Booking) {
 
 function show(row: Booking, organizationId: string) {
   const data = snapshot(row);
+  const plan=row.assignments[0]?.plan;
+  const handlingHistory=plan?.events.flatMap(e=>{
+    const event=planAction.parse((e.detail as {command?:unknown}).command??e.detail).event;
+    if(!event||event.stop.slice(1)!==row.id)return [];
+    return [{at:e.occurredAt.toISOString(),pickup:event.stop.startsWith('P'),quantities:event.quantities,
+      outcome:event.outcome,proof:!!event.evidenceId}];
+  });
+  const delivered=handlingHistory?.filter(e=>!e.pickup).reduce((n,e)=>n+e.quantities.reduce((a,b)=>a+b,0),0);
+  const expected=data.listing.shipment?.lines.reduce((n,l)=>n+l.quantity,0)??1;
+  const ownStatus=delivered===expected?'DELIVERED':handlingHistory?.length?'IN_TRANSIT':'PLANNED';
+
   return {
     id: row.id, listingId: row.listingId, bidId: row.bidId, bidVersion: row.bidVersion, listingVersion: row.listingVersion,
     carrier: company(row.carrier), shipper: company(row.listing.organization),
@@ -33,7 +44,8 @@ function show(row: Booking, organizationId: string) {
     expiresAt: row.expiresAt.toISOString(), selectedAt: row.selectedAt.toISOString(), confirmedAt: row.confirmedAt?.toISOString() ?? null,
     terms: data.terms, listing: publicMarketTerms.parse(data.listing),
     ...(row.status === 'CONFIRMED' && { privateTerms: { ...privateListingTerms(data.listing), privateNote: null } }),
-    transportStatus: row.assignments[0]?.plan.trip?.status ?? row.freight?.trips[0]?.status ?? null,
+    handlingHistory,
+    transportStatus: plan && row.carrierId!==organizationId ? ownStatus : plan?.trip?.status ?? row.freight?.trips[0]?.status ?? null,
   };
 }
 

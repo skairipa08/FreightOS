@@ -17,6 +17,7 @@ import { useWorkspaceRequest } from './workspace-request';
 import { useMarketCopy } from './marketplace-copy';
 import { OperationResult, operationKey, type OperationContext } from './operations-ui';
 import { formatOperationTime } from './operations-time';
+import { useDocumentsApi } from './documents-api';
 import { EpodPanel } from './epod-panel';
 import './manifest.css';
 
@@ -110,6 +111,25 @@ export function ManifestPlanner({
     ROAD_UNAVAILABLE: tr('Yol verisi yok', 'No road data', 'Keine Straßendaten'),
     COST_UNKNOWN: tr('Maliyet eksik', 'Costs incomplete', 'Kosten unvollständig'),
     GEOMETRY: tr('Ölçüler', 'Dimensions', 'Maße'),
+    SPECIAL_CARE: tr('Özel taşıma', 'Special care', 'Besondere Vorsicht'),
+    ADR_SPECIALIST: tr('ADR kontrolü', 'ADR check', 'ADR-Prüfung'),
+    ADR_UNKNOWN: tr('ADR belirsiz', 'Unknown ADR', 'ADR unklar'),
+    APERTURE: tr('Kapı veya iç ölçü', 'Door or bay', 'Tür oder Laderaum'),
+    EXCLUSIVE: tr('Özel kullanım', 'Exclusive use', 'Alleinnutzung'),
+    FLOOR: tr('Taban alanı', 'Floor area', 'Bodenfläche'),
+    LENGTH: tr('Yükleme metresi', 'Loading metres', 'Lademeter'),
+    BODY: tr('Kasa uyuşmuyor', 'Wrong body', 'Falscher Aufbau'),
+    HANDLING: tr('Ekipman', 'Equipment', 'Ausstattung'),
+    SEGREGATION: tr('Yük ayrımı', 'Segregation', 'Trennung'),
+    TEMPERATURE: tr('Sıcaklık', 'Temperature', 'Temperatur'),
+    AXLES: tr('Dingil sınırı', 'Axle limit', 'Achslastgrenze'),
+    GROSS: tr('Brüt sınır', 'Gross limit', 'Gesamtgewicht überschritten'),
+    PAYLOAD_UNKNOWN: tr('Taşıma sınırı belirsiz', 'Unknown payload', 'Nutzlast unbekannt'),
+    VOLUME_UNKNOWN: tr('Hacim belirsiz', 'Unknown volume', 'Volumen unbekannt'),
+    PALLET_UNKNOWN: tr('Palet sayısı belirsiz', 'Unknown pallet count', 'Palettenzahl unklar'),
+    PALLETS: tr('Palet sınırı', 'Pallet limit', 'Palettengrenze'),
+    COOLING_UNKNOWN: tr('Soğutma belirsiz', 'Unknown cooling', 'Kühlung unklar'),
+    SERVICE_UNKNOWN: tr('Hizmet süresi belirsiz', 'Unknown service time', 'Servicezeit unklar'),
     GROSS_UNKNOWN: tr('Brüt ağırlık', 'Gross mass', 'Gesamtgewicht'),
   };
   const route = plan?.stops ?? [];
@@ -279,6 +299,52 @@ export function ManifestPlanner({
                 <p role="alert" className="ml-risk">
                   {plan.rejected.map((x) => labels[x] ?? x).join(' · ')}
                 </p>
+              )}
+              {plan.state === 'DRAFT' && !!plan.comparisons?.length && (
+                <details>
+                  <summary>
+                    {tr('İlk iş ile karşılaştır', 'Compare with first job', 'Mit erstem Auftrag vergleichen')}
+                  </summary>
+                  <small>
+                    {tr(
+                      'Seçim yeni taslak açar. Diğer işler iptal edilmez.',
+                      'Selection creates a draft. Other jobs remain booked.',
+                      'Auswahl erzeugt Entwurf. Andere Buchungen bleiben bestehen.',
+                    )}
+                  </small>
+                  {plan.comparisons.map((r) => (
+                    <div key={r.ids.join()} className="ml-actions">
+                      <Button
+                        className="secondary"
+                        disabled={busy || !r.order.length || !r.currency}
+                        onClick={() =>
+                          submit.mutate({
+                            id: crypto.randomUUID(),
+                            vehicleId: plan.vehicleId,
+                            driverId: plan.driverId,
+                            trailerId: plan.trailerId,
+                            bookingIds: r.ids,
+                            rates: plan.rates,
+                            order: r.order,
+                          })
+                        }
+                      >
+                        {r.ids.map(title).join(' + ')}
+                      </Button>
+                      <small>
+                        {r.rejected.length ? (
+                          r.rejected.map((x) => labels[x] ?? x).join(' · ')
+                        ) : (
+                          <>
+                            {num(r.peakKg)} kg · {tr('Kâr', 'Profit', 'Gewinn')}{' '}
+                            {money(r.profit, r.currency ?? currency)} · Δ {money(r.delta, r.currency ?? currency)}
+                          </>
+                        )}
+                        {r.partial && tr(' · Kısmi', ' · Partial', ' · Teilweise')}
+                      </small>
+                    </div>
+                  ))}
+                </details>
               )}
               {!!route.length && (
                 <>
@@ -507,6 +573,8 @@ export function ManifestPlanner({
                           <select name="outcome">
                             <option value="OK">OK</option>
                             <option value="PARTIAL">{tr('Kısmi', 'Partial', 'Teilweise')}</option>
+                            <option value="DAMAGED">{tr('Hasar', 'Damage', 'Schaden')}</option>
+                            <option value="MISSING">{tr('Eksik', 'Missing', 'Fehlmenge')}</option>
                             {delivery && (
                               <option value="REFUSED">{tr('Reddedildi', 'Refused', 'Verweigert')}</option>
                             )}
@@ -522,6 +590,26 @@ export function ManifestPlanner({
                         </Button>
                       </form>
                     </div>
+                  )}
+                  {!context.demo && plan.tripId && (
+                    <details>
+                      <summary>
+                        {tr(
+                          'Gönderi belgeleri ve takip',
+                          'Consignment documents and tracking',
+                          'Sendungsdokumente und Verfolgung',
+                        )}
+                      </summary>
+                      {plan.jobs.map((j) => (
+                        <BookingDocuments
+                          key={plan.id + j.id}
+                          tripId={plan.tripId!}
+                          bookingId={j.id}
+                          title={j.title}
+                          organizationId={organizationId}
+                        />
+                      ))}
+                    </details>
                   )}
                   {plan.state === 'DELIVERED' && (
                     <Button disabled={busy} onClick={() => act('CLOSE')}>
@@ -702,5 +790,80 @@ function RateInputs() {
         <input name="source" required minLength={3} maxLength={100} />
       </FormField>
     </>
+  );
+}
+
+function BookingDocuments({
+  tripId,
+  bookingId,
+  title,
+  organizationId,
+}: {
+  tripId: string;
+  bookingId: string;
+  title: string;
+  organizationId: string;
+}) {
+  const api = useDocumentsApi(useWorkspaceRequest());
+  const { tr, locale, errorText } = useMarketCopy();
+  const [link, setLink] = useState<{ id: string; url: string }>();
+  const [cmr, setCmr] = useState('');
+  const create = useMutation({
+    mutationFn: async (action: 'CMR' | 'LINK' | 'REVOKE') => {
+      if (action === 'CMR') {
+        const draft = await api.createCmrFromTrip(organizationId, tripId, {
+          bookingId,
+          locale,
+          art5ProcedureAgreed: false,
+        });
+        setCmr(draft.cmrNumber);
+      } else if (action === 'LINK') {
+        const res = await api.createTrackingLink(organizationId, {
+          tripId,
+          bookingId,
+          expiresAt: new Date(Date.now() + 86400000).toISOString(),
+          allowCmrStatus: true,
+          allowEpodSummary: true,
+          redactDriverIdentity: true,
+          redactFinancials: true,
+        });
+        setLink({ id: res.link.id, url: location.origin + '/track/' + res.token });
+      } else if (link) {
+        await api.revokeTrackingLink(organizationId, link.id);
+        setLink(undefined);
+      }
+    },
+  });
+  return (
+    <section>
+      <strong>{title}</strong>
+      <div className="ml-actions">
+        {cmr ? (
+          <span>
+            {tr('Geçersiz taslak', 'Draft · not valid', 'Entwurf · ungültig')} · {cmr}
+          </span>
+        ) : (
+          <Button className="secondary" disabled={create.isPending} onClick={() => create.mutate('CMR')}>
+            {tr('CMR taslağı oluştur', 'Create CMR draft', 'CMR-Entwurf erstellen')}
+          </Button>
+        )}
+        <Button
+          className="secondary"
+          disabled={create.isPending}
+          onClick={() => create.mutate(link ? 'REVOKE' : 'LINK')}
+        >
+          {link
+            ? tr('İptal et', 'Revoke', 'Widerrufen')
+            : tr('Takip bağlantısı · 24 sa', 'Tracking link · 24 h', 'Tracking-Link · 24 Std.')}
+        </Button>
+      </div>
+      {link && (
+        <p style={{ overflowWrap: 'anywhere' }}>
+          {tr('Sadece alıcıyla paylaşın', 'Share only with the recipient', 'Nur dem Empfänger mitteilen')} ·{' '}
+          <code>{link.url}</code>
+        </p>
+      )}
+      {create.error && <p role="alert">{errorText(create.error)}</p>}
+    </section>
   );
 }

@@ -273,6 +273,40 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
     .set(b.headers)
     .send({ version: 1, status: 'LOADING' })
     .expect(409);
+  const cmrPath = api + '/cmr/from-trip/' + plan.tripId;
+  await http.post(cmrPath).set(b.headers).send({}).expect(409);
+  await http.post(cmrPath).set(b.headers).send({ bookingId: randomUUID() }).expect(404);
+  const doc = (await http.post(cmrPath).set(b.headers).send({ bookingId: bookingIds[1] }).expect(201)).body;
+  assert.equal(doc.revisions[0].particulars.grossWeightKg, 400);
+  assert.equal(doc.revisions[0].particulars.numberOfPackages, 2);
+  assert.equal(doc.legalValidityStatus, 'DRAFT_NOT_VALID');
+  await http
+    .get(api + '/cmr/' + doc.id)
+    .set(a.headers)
+    .expect(404);
+  await http
+    .get(api + '/cmr/' + doc.id)
+    .set(second.headers)
+    .expect(200);
+  const link = { tripId: plan.tripId, expiresAt: day(2) + 'T00:00:00Z' };
+  await http
+    .post(api + '/tracking')
+    .set(b.headers)
+    .send(link)
+    .expect(409);
+  await http
+    .post(api + '/tracking')
+    .set(b.headers)
+    .send({ ...link, bookingId: randomUUID() })
+    .expect(404);
+  const track = (
+    await http
+      .post(api + '/tracking')
+      .set(b.headers)
+      .send({ ...link, bookingId: bookingIds[1] })
+      .expect(201)
+  ).body;
+  const view = () => http.get(api + '/tracking/' + track.token);
   await change('DISPATCH');
   const stop = (n: number, outcome = 'OK', evidenceId?: string) =>
     change('STOP', {
@@ -314,7 +348,39 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(plan.actualKg, 700);
   await stop(1, 'OK', await proof(1, 1));
   assert.equal(plan.state, 'RUNNING');
+  const own = (
+    await http
+      .get(market + '/bookings')
+      .set(a.headers)
+      .expect(200)
+  ).body[0];
+  assert.equal(own.transportStatus, 'DELIVERED');
+  assert.equal(own.handlingHistory.length, 3);
+  assert.equal(own.handlingHistory[1].outcome, 'PARTIAL');
+  const other = (
+    await http
+      .get(market + '/bookings')
+      .set(second.headers)
+      .expect(200)
+  ).body[0];
+  assert.equal(other.handlingHistory.length, 1);
+  assert.equal(other.transportStatus, 'IN_TRANSIT');
+  const restricted = (await view().expect(200)).body;
+  assert.equal(restricted.tripStatus, 'IN_TRANSIT');
+  assert.deepEqual(restricted.epodSummary, []);
+  assert.equal(restricted.cmrStatus, 'DRAFT');
   await stop(2, 'OK', await proof(2, 2));
+  const delivered = (await view().expect(200)).body;
+  assert.equal(delivered.tripStatus, 'DELIVERED');
+  assert.equal(delivered.epodSummary.length, 1);
+  assert.equal(delivered.epodSummary[0].stopSequence, 1);
+  assert.equal(delivered.epodSummary[0].reservations, null);
+  await http
+    .post(api + '/tracking/' + track.link.id + '/revoke')
+    .set(b.headers)
+    .send({})
+    .expect(200);
+  await view().expect(404);
   await change('CLOSE');
   assert.equal(plan.state, 'COMPLETED');
   const cost = {
