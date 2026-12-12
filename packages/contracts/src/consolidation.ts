@@ -126,6 +126,7 @@ export const manifestStop = z.object({
     remainingKg: z.number().nullable(),
     remainingM3: z.number().nullable(),
     remainingPallets: z.number().nullable(),
+    remainingMetres: z.number().nullable().optional(),
   }),
 });
 export const roadReview = z.object({
@@ -158,6 +159,11 @@ export const manifestView = z.object({
   expires: z.string().nullable(),
   state: z.enum(['DRAFT', 'RESERVED', 'CONFIRMED', 'RUNNING', 'DELIVERED', 'COMPLETED', 'RELEASED']),
   origin: planOrigin.optional(),
+  regimes: z
+    .array(
+      z.object({ country: z.string(), toll: z.string(), hours: z.string(), compliance: z.literal('UNVERIFIED') }),
+    )
+    .optional(),
   roads: roadReview.optional(),
   rates: sharedRates.optional(),
   estimate: z

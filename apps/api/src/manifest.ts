@@ -91,7 +91,8 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
     grossKg: trailer ? motor.maxCombinationKg : motor.maxGrossKg,
   };
   if (
-    (vehicle.type === 'TRACTOR' && driver.licenseClass === 'B') ||
+    (vehicle.type === 'TRACTOR' && ['B', 'BE', 'C1', 'C', 'C1E'].includes(driver.licenseClass.toUpperCase())) ||
+    (motor.maxGrossKg && motor.maxGrossKg > 7500 && ['C1', 'C1E'].includes(driver.licenseClass.toUpperCase())) ||
     (motor.maxGrossKg && motor.maxGrossKg > 3500 && ['B', 'BE'].includes(driver.licenseClass.toUpperCase()))
   )
     fail('LICENSE_CLASS');
@@ -167,17 +168,20 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
           fuelEnergyType: motor.energy,
         }),
       );
-  const rules = commercialScope({
-    country: ordered[0].freight!.originCountry,
-    day: starts.toISOString().slice(0, 10),
-    motorKg: motor.maxGrossKg,
-    combinationKg: capacity.grossKg ?? null,
-    axles: trailer ? undefined : space?.axleLimitsKg?.length,
-    wheelbaseMm: space?.wheelbaseMm,
-    operation: ordered.some((r) => r.freight!.originCountry !== r.freight!.destinationCountry)
-      ? 'INTERNATIONAL'
-      : 'DOMESTIC',
-  });
+  const countries = new Set(ordered.flatMap((r) => [r.freight!.originCountry, r.freight!.destinationCountry]));
+  if (input.origin) countries.add(input.origin.country);
+  const rules = [...countries].sort().map((country) => ({
+    country,
+    ...commercialScope({
+      country,
+      day: starts.toISOString().slice(0, 10),
+      motorKg: motor.maxGrossKg,
+      combinationKg: capacity.grossKg ?? null,
+      axles: trailer ? undefined : space?.axleLimitsKg?.length,
+      wheelbaseMm: space?.wheelbaseMm,
+      operation: countries.size > 1 ? 'INTERNATIONAL' : 'DOMESTIC',
+    }),
+  }));
   const rateProfile = input.rates
     ? await resolveProfile(tx, {
         organizationId,
@@ -301,6 +305,9 @@ function show(row: Row) {
     ...row,
     roads,
     origin: (row.snapshot as unknown as Snapshot).input.origin,
+    regimes: Array.isArray((row.snapshot as unknown as Snapshot).rules)
+      ? (row.snapshot as unknown as Snapshot).rules
+      : [],
     expires: row.expires?.toISOString() ?? null,
     jobs,
     partial: search.partial,

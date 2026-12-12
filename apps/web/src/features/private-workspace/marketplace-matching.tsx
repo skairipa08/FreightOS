@@ -79,9 +79,9 @@ const REASON_MESSAGES: Record<string, [string, string, string]> = {
     'Für eine Sattelzugmaschine muss ein passender Auflieger gewählt werden.',
   ],
   TRAILER_NOT_ALLOWED_FOR_UNIT: [
-    'Rijit kamyon veya hafif ticari araç ile ayrı dorse kombinasyonu desteklenmiyor.',
-    'Separate trailer combination is not supported for rigid trucks or vans.',
-    'Für Sololastwagen oder Transporter wird kein separater Auflieger unterstützt.',
+    'Römork bağlantısını, belge eşleşmesini ve ağırlık sınırlarını kontrol edin.',
+    'Check the trailer coupling, matching approval and weight limits.',
+    'Kupplung, gemeinsame Freigabe und Gewichtsgrenzen prüfen.',
   ],
   INVALID_TRAILER_ASSET: [
     'Seçilen ek birim dorse tipinde değil.',

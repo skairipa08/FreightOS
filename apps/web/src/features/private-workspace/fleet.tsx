@@ -13,6 +13,7 @@ import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
 import { ApiError } from './api-client';
+import { VehicleMark } from './vehicle-mark';
 import { SpaceFields, readSpace } from './cargo-fields';
 import { useCatalogCopy } from './catalog-copy';
 import { useDocumentsApi } from './documents-api';
@@ -79,7 +80,7 @@ export function Fleet({ organization, userId, expire, demo }: OperationContext) 
     {data && <>
       {data.items.length > 0 && <OperationTable title={label('vehicles')} items={data.items} fields={[
         { id: 'plate', label: label('plate'), render: v => <strong translate="no">{v.plate} <small>{v.plateCountry}</small></strong> },
-        { id: 'type', label: label('type'), render: v => label(v.type) },
+        { id: 'type', label: label('type'), render: v => <><VehicleMark type={v.type} body={v.registeredTechnical?.space?.body}/>{label(v.type)}</> },
         { id: 'model', label: label('model'), render: v => v.make + ' ' + v.model },
         { id: 'capacity', label: label('payloadKg'), render: v => number(v.payloadKg, 'kg') },
         { id: 'distance', label: label('odometerKm'), render: v => number(v.odometerKm, 'km') },

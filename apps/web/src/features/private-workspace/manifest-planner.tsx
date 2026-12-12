@@ -19,6 +19,7 @@ import { useMarketCopy } from './marketplace-copy';
 import { OperationResult, operationKey, type OperationContext } from './operations-ui';
 import { formatOperationTime } from './operations-time';
 import { useDocumentsApi } from './documents-api';
+import { VehicleMark } from './vehicle-mark';
 import { EpodPanel } from './epod-panel';
 import './manifest.css';
 
@@ -229,6 +230,13 @@ export function ManifestPlanner({
                 ))}
             </select>
           </FormField>
+          {motor && (
+            <div>
+              <VehicleMark type={motor.type} body={motor.registeredTechnical?.space?.body} />
+              {term(motor.type)} · {num(motor.volumeM3)} m³
+              <small>{motor.registeredTechnical?.space?.source}</small>
+            </div>
+          )}
           {(motor?.type === 'TRACTOR' || (!context.demo && motor?.registeredTechnical?.space?.maxTowKg)) && (
             <FormField label={tr('Dorse', 'Trailer', 'Auflieger')}>
               <select key={vehicle} name="trailer" required={motor?.type === 'TRACTOR'}>
@@ -483,6 +491,29 @@ export function ManifestPlanner({
                       )}
                     </Button>
                   )}
+                  {!!plan.regimes?.length && (
+                    <details>
+                      <summary>
+                        {tr(
+                          'Ülke kontrolleri · doğrulanmadı',
+                          'Country checks · unverified',
+                          'Länderprüfung · ungeprüft',
+                        )}
+                      </summary>
+                      <small>
+                        {tr(
+                          'Yalnız çıkış ve varış ülkeleri. Transit, muafiyet ve sürücü geçmişini ayrıca inceleyin.',
+                          'Endpoint countries only. Check transit, exemptions and driver history separately.',
+                          'Nur Start- und Zielländer. Transit, Ausnahmen und Lenkzeiten separat prüfen.',
+                        )}
+                      </small>
+                      {plan.regimes.map((r) => (
+                        <p key={r.country}>
+                          {r.country} · {r.toll} · {r.hours}
+                        </p>
+                      ))}
+                    </details>
+                  )}
                   {plan.roads && <RoadEvidence plan={plan} />}
                   <ol>
                     {route.map((s, i) => (
@@ -505,6 +536,12 @@ export function ManifestPlanner({
                         </span>
                         <span>
                           {num(s.after.remainingKg)} kg · {num(s.after.remainingM3)} m³
+                          {s.after.remainingPallets !== null && (
+                            <small>
+                              {num(s.after.remainingPallets)} {tr('palet', 'pallets', 'Paletten')}
+                            </small>
+                          )}
+                          {s.after.remainingMetres != null && <small>{num(s.after.remainingMetres)} LDM</small>}
                           {s.after.remainingKg !== null && (
                             <progress
                               aria-label={s.site + ' kg'}
@@ -667,7 +704,7 @@ export function ManifestPlanner({
                       </form>
                     </div>
                   )}
-                  {!context.demo && plan.tripId && (
+                  {!context.demo && plan.tripId && plan.state !== 'RELEASED' && (
                     <details>
                       <summary>
                         {tr(
@@ -794,7 +831,8 @@ function RoadEvidence({ plan }: { plan: ManifestView }) {
               {money(plan.estimate.legs[i].cost, plan.currency ?? 'EUR')} ·{' '}
             </>
           )}
-          {tr('Geçiş', 'Toll', 'Maut')} {money(l.toll, plan.currency ?? 'EUR')} · {l.status}
+          {tr('Geçiş', 'Toll', 'Maut')} {money(l.toll, plan.currency ?? 'EUR')} ·{' '}
+          {l.status === 'UNAVAILABLE' ? tr('Veri yok', 'Unavailable', 'Nicht verfügbar') : l.status}
         </small>
       ))}
     </div>

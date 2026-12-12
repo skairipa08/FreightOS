@@ -101,6 +101,10 @@ export function occupancy(unit: Capacity, loads: Load[]) {
     remainingKg: unit.payloadKg === null ? null : unit.payloadKg - kg,
     remainingM3: unit.volumeM3 === null || unknownVolume ? null : unit.volumeM3 - volume,
     remainingPallets: unit.pallets === null || unknownPallets ? null : unit.pallets - pallets,
+    remainingMetres:
+      s?.lengthMm && loads.every((l) => l.shipment?.loadingMetres !== undefined)
+        ? s.lengthMm / 1000 - length
+        : null,
     nonStackableM2: floor / 1e6,
   };
 }

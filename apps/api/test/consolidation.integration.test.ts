@@ -214,6 +214,8 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       .expect(201)
   ).body;
   assert.equal(reviewCase.rates.source, 'fixture');
+  assert.equal(reviewCase.regimes[0].hours, 'TR_REVIEW');
+  assert.equal(reviewCase.regimes[0].compliance, 'UNVERIFIED');
   assert.equal(reviewCase.origin.departureAt, start.departureAt);
   assert.equal(reviewCase.profit, null);
   const disabled = await http
