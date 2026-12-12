@@ -9,9 +9,9 @@
 | Aktif sprint | 11.1 · Frontend deneyimi |
 | Aktif Git dalı | `sprint/11.1-frontend-overhaul` |
 | Başlangıç commit'i | `18e207d` (`sprint/11-pilot-readiness`) |
-| Son checkpoint commit'i | `b051e04` |
+| Son checkpoint commit'i | `7f4ed4f` |
 | Görev başlangıç zamanı | 2026-12-12T14:16:46+03:00 |
-| Son güncelleme zamanı | 2026-12-12T14:33:00+03:00 |
+| Son güncelleme zamanı | 2026-12-12T16:08:16+03:00 |
 | Görev durumu | `AVAILABLE` (Sprint 11.1 kısmi) |
 | Aktif çalışma alanı | `C:/Users/Administrator/.codex/worktrees/sprint-11.1/FreightOS` |
 | Sonraki görev | Raporun açık kapsamından devam et. Yayın öncesi depo görünürlüğünü ve Sprint 11 PR tabanını teyit et. |
@@ -626,3 +626,16 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - Doğrulama: Build, lint (iki mevcut uyarı), 12 typecheck görevi, 78 birim testi, tam demo koşusunda 21 E2E ve son pilot değişikliklerinde hedefli Playwright/Axe geçti. Temiz PostGIS'te 15 migration ve 7 özel alan E2E testi geçti. Ayrı API entegrasyon ve migration yükseltme paketleri çalıştırılmadı.
 - GitHub: Yetkili public hedef GitHub'da `PRIVATE` görünüyor ve Sprint 11 taban dalı uzak depoda yok. Push ve PR bekliyor, uzak CI sonucu yok.
 - Devir: Geniş frontend yenilemesinin açık maddeleri raporda. Kullanıcının `D:/FreightOS` çalışma ağacındaki değişiklikleri korundu.
+
+
+### Görev kaydı · Sprint 11.1 devam checkpoint’i
+
+- Tarih ve saat: 2026-12-12T16:08:16+03:00
+- Ajan: Codex
+- Sprint ve dal: `sprint/11.1-frontend-overhaul`
+- Başlangıç commit'i: `2e0b118`
+- Uygulama checkpoint'i: `7f4ed4f`
+- Durum: `AVAILABLE` (kısmi)
+- P0 uygulaması, görsel doğrulama, kalan maddeler ve GitHub durumu [Sprint raporunda](docs/SPRINT_11_1_REPORT.md) kayıtlı.
+- API entegrasyon ve backend E2E için ayrı yerel PostGIS örneği gerekiyor. Docker Desktop bu oturumda başlayamadı. Mevcut migration geçmişi korundu.
+- Uzak depo public. Doğrudan Sprint 11 PR tabanı yok. Sprint 11.5'e başlanmadı.

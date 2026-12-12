@@ -139,6 +139,8 @@ Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
 - Sefer Karar Merkezi isteğe bağlı maliyet alanlarını açılır bölümde sunar. Sürüş geçmişi beyanı takograf doğrulaması olarak değerlendirilmez.
 - Rota ekranında zaman ve bekleme denetimleri açılır. CPIE sonuç şeridi motorun kâr/km ve kâr/araç-gün değerlerini gösterir. ePOD formu teslimat noktası, miktar, kanıt ve onay sırasını izler.
 
+- Devam checkpoint’i seçili kamyon rotasının çerçevelenmesini, masaüstü yük özetini, CPIE parasal karşılaştırmasını ve pilot maliyet profili geri dönüşünü ekler. Tam kapsam ve uzak CI bekliyor.
+
 ## Sprint 11.5 · Multi-Vehicle Intelligence & Consumption Database (Planlı)
 
 - **Durum:** Yol haritasına eklendi (`PLANNED` — Sprint 11 içinde implementasyona başlanmadı; teknik referans bekleniyor).

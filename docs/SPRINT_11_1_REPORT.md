@@ -37,3 +37,27 @@ Ortak kabukta yetkili kayıt araması ve sayfaya özgü işlem komutları, göst
 ## GitHub
 
 `skairipa08/FreightOS` GitHub’da `PRIVATE`. Proje yönergesi public hedef belirtir. Ayrıca Sprint 11 taban dalı uzakta bulunmuyor. Checkpoint’ler yerel dalda kayıtlı. Push, PR ve uzak CI sonucu yok.
+
+## Devam çalışması · P0 checkpoint
+
+Başlangıç `2e0b118`, Sprint 11 tabanı `18e207d`, P0 uygulama checkpoint’i `7f4ed4f`. Kapanış belgesi commit’inden sonra dal ucu `git rev-parse HEAD` ile doğrulanır.
+
+- **Sefer Karar Merkezi.** Özel alanda boş bırakılan yakıt ve sürücü maliyet girdileri sunucudaki geçerli şirket profiline bırakılır. Şirket profili ancak para birimi ve vergi temeli eşleşirse kullanılır. Yönetim rolleri için maliyet profillerine doğrudan bağlantı sunulur. Opsiyonel `driveAndWaitMinutes` alanı planlanan sürüş ve beklemeyi gösterir. Takograf veya takvimsel teslimat doğrulaması bu değerden türetilmez.
+- **Rota.** Seçilen rota geometrisi çerçeveyi belirler. Yakınlaştırma ve sıfırlama SVG görünüm alanını değiştirir. Karşılaştırma tablosunda klavye erişimli yatay kaydırma var. Sentetik alternatiflerin rota etiketi fixture kaynağını gösterir.
+- **CPIE.** Gelir, maliyet ve vergi öncesi kâr aynı parasal ölçekte gösterilir. Zarar işaretli tutar ve semantik renkle görünür. Toplam maliyet veya kâr bilinmiyorsa grafik gösterilmez. Mevcut gider dağılımı ve gider tablosu korunur.
+- **Pazaryeri.** Masaüstünde rota düğmesi yan özetin seçimini değiştirir. Ayrıntı, kayıt ve teklif işlemleri mevcut drawer üzerinden açılır. Akıllı eşleştirme marj ve veri kapsamını öncelikli metriklere taşır. Dönüş yükü kartı boş ve yüklü dönüş maliyetlerini, ek araç-günü ve karşılaştırma koşullarını gösterir.
+- **Tasarım ve bağımlılıklar.** Önceden incelenen üç 21st.dev referansı yeniden indirilmeden kullanıldı. MCP statik incelemesinde hata ve uyarı yoktu. Var olan iki sabit renk için bilgi düzeyinde öneri çıktı. Yeni paket, şema veya migration yok.
+
+### Görsel fark ve doğrulama
+
+Sprint 11 [harita tabanı](screenshots/sprint-11/03-routing-desktop-primary-map.png) ile [seçili rotaya odaklanan harita](screenshots/sprint-11.1/06-routing-fitted-map.png) karşılaştırıldı. Uygulama Chromium’da açıldı. [Pazaryeri bölünmüş görünümü](screenshots/sprint-11.1/07-marketplace-split-view.png), [dönüş karşılaştırması](screenshots/sprint-11.1/08-return-cost-comparison.png) ve [CPIE koyu](screenshots/sprint-11.1/09-cpie-financial-comparison.png) / [açık](screenshots/sprint-11.1/10-cpie-light-theme.png) tema görüntüleri eklendi. Mevcut beş görüntü korundu.
+
+- Build, typecheck ve lint geçti. Lint iki mevcut TanStack Table uyarısı verdi. 78 birim testi geçti.
+- Tam demo paketi 21/21 geçti. Görsel inceleme sonrası pilot ve routing hedefli E2E geçti. Pazaryeri görünümü 1440, 1280, 768 ve 390 px genişlikte belge taşması açısından kontrol edildi. Pilot Axe kontrolü ve mevcut TR/EN/DE akışları geçti.
+- API entegrasyon ve backend E2E komutları çalıştırıldı. Bu oturumda Docker Desktop Linux motoru başlayamadı ve ayrı test veritabanı adresi sağlanamadı. İki paket test aşamasına ulaşmadı. Şema ve migration geçmişi değişmediği için bağımsız migration regresyonu tekrarlanmadı.
+
+### Kalan kabul kapsamı
+
+Rota girişinin daha kompakt şekilde harita önünde düzenlenmesi, doğrulanmış gerçekleşen gider ile tahmini giderin aynı görünümde karşılaştırılması, sabit/değişken gider görsel ayrımı ve dönüş yükünde sonraki iş uygunluğu açık. Dashboard risk ve yaklaşan teslimat ayrıntıları, çok aşamalı mobil ePOD, yetkili kayıt arama ve bağlamsal komutlar, filo/sürücü/sefer ve CMR sunum çalışmaları açık. Uygunluk ve ticari hizmetlerle ilgili önceki üretim engelleri geçerlidir. Sprint 11.5 başlatılmadı.
+
+Bu oturumda GitHub depo görünürlüğü `PUBLIC` olarak doğrulandı. Uzak Sprint 11 taban dalı bulunmadı. Çalışma yerel checkpoint olarak saklandı. PR ve uzak CI sonucu yok.
