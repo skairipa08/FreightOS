@@ -274,7 +274,7 @@ export class FinanceEstimates {
     const profiles = [companyProfile, vehicleProfile, trailerProfile, driverProfile, curveProfile, emptyProfile].flatMap(item => item ? [showProfile(item.row, false)] : []);
     const operations = trip ? auditTripMetrics(trip) : null;
     if (operations) result.explanations.push(...operations.warnings);
-    const unavailable = energy && energy !== 'DIESEL' && energy !== 'ELECTRIC' ? 'ENERGY_UNSUPPORTED'
+    const unavailable = energy && energy !== 'DIESEL' && !(energy === 'ELECTRIC' && curve?.energy === 'ELECTRIC' && input.electricityPrice !== undefined) ? 'ENERGY_UNSUPPORTED'
       : input.catalogCurveId || input.exampleP02 || input.curveProfileId ? 'PROFILE_INCOMPATIBLE' : 'CURVE_MISSING';
     if (unavailable === 'ENERGY_UNSUPPORTED') result.explanations.push(unavailable);
     result.curveSelection = catalogCurve ? catalogSelection(catalogCurve, motorCatalog) : {
