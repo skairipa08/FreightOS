@@ -28,7 +28,7 @@ export async function verifyAssignment(
   input: TripInput,
   excludingId?: string,
   snapshotWeight?: number,
-  options?: { enforceMandatoryDocuments?: boolean },
+  options?: { enforceMandatoryDocuments?: boolean; sharedPlanId?: string },
 ) {
   const { vehicleId, trailerId, driverId, freightId, requiredEquipment } = input;
   const plannedPickup = new Date(input.plannedPickup);
@@ -105,6 +105,16 @@ export async function verifyAssignment(
   if (requiredEquipment && equipment && requiredEquipment.toLowerCase() !== equipment.toLowerCase()) {
     operationConflict('EQUIPMENT_INCOMPATIBLE', 'Kayıtlı ekipman yük için belirtilen gereksinimle uyuşmuyor.');
   }
+  const hold = await tx.sharedPlan.findFirst({where:{
+    organizationId, id:options?.sharedPlanId?{not:options.sharedPlanId}:undefined,
+    OR:[
+      {state:'RESERVED',expires:{gt:new Date()},starts:{lt:plannedDelivery},ends:{gt:plannedPickup},
+        OR:[{driverId},{vehicleId:{in:vehicleIds}},{trailerId:{in:vehicleIds}}]},
+      {bookings:{some:{booking:{freightId}}},OR:[{state:'RESERVED',expires:{gt:new Date()}},
+        {state:{in:['CONFIRMED','RUNNING','DELIVERED','COMPLETED']}}]},
+    ],
+  }});
+  if (hold) operationConflict('PLAN_HELD','Bu araç, sürücü veya yük başka plana bağlı.');
   const conflicts = await tx.trip.findMany({
     where: { organizationId, ...openTrip, id: excludingId ? { not: excludingId } : undefined, OR: [
       { freightId },

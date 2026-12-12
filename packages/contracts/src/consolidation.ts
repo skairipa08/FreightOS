@@ -46,3 +46,19 @@ export const planAction = z.strictObject({
 });
 export type PlanRequest=z.infer<typeof planRequest>;
 export type PlanAction=z.infer<typeof planAction>;
+
+export const manifestStop = z.object({
+  key:z.string(),site:z.string(),arrival:z.number(),departure:z.number(),onboard:z.string().array(),
+  after:z.object({kg:z.number(),remainingKg:z.number().nullable(),remainingM3:z.number().nullable(),remainingPallets:z.number().nullable()}),
+});
+export const manifestView = z.object({
+  id,vehicleId:id,driverId:id,tripId:id.nullable(),version:z.number(),expires:z.string().nullable(),
+  state:z.enum(['DRAFT','RESERVED','CONFIRMED','RUNNING','DELIVERED','COMPLETED','RELEASED']),
+  jobs:z.array(z.object({id:z.string(),title:z.string(),shipment:consignment.optional(),weightKg:z.number()})),
+  stops:manifestStop.array(),review:z.string().array(),rejected:z.string().array(),
+  alternatives:z.array(z.string().array()),checked:z.number(),partial:z.boolean(),
+  next:z.number(),remaining:z.number().array(),actualKg:z.number(),
+  currency:z.string().nullable(),revenue:z.string().nullable(),profit:z.string().nullable(),cost:z.string().nullable(),
+  ledger:z.object({total:z.string(),shares:z.record(z.string(),z.string())}).nullable(),
+});
+export type ManifestView=z.infer<typeof manifestView>;

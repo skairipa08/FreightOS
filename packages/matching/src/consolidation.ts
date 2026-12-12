@@ -150,3 +150,33 @@ export function optimise(unit:Capacity,jobs:Job[],opts:SearchOptions={}) {
   return { algorithm:'single-vehicle/1', checked,partial,limit,baseline, best:results[0]??null,
     alternatives:results.slice(1,4),rejected:[...rejected] };
 }
+
+// Rebuild operation state exclusively from accepted events, including failed delivery attempts.
+export function manifestProgress(jobs:Job[],order:string[],events:NonNullable<import('@freightos/contracts').PlanAction['event']>[]) {
+  const expected=new Map(jobs.map(j=>[j.id,j.shipment?.lines.map(l=>l.quantity)??[1]]));
+  const onboard=new Map(jobs.map(j=>[j.id,expected.get(j.id)!.map(()=>0)]));
+  let next=0;
+  const remaining=()=> {
+    const k=order[next];
+    if(!k) return [];
+    const id=k.slice(1);
+    return onboard.get(id)!.map((n,i)=>k[0]==='P'?expected.get(id)![i]-n:n);
+  };
+  const used=new Set<string>();
+  for(const e of events) {
+    const rest=remaining();
+    const pick=e.stop.startsWith('P');
+    const complete=e.quantities.every((n,i)=>n===rest[i]);
+    if(e.stop!==order[next] || e.quantities.length!==rest.length ||
+      e.quantities.some((n,i)=>!Number.isInteger(n)||n<0||n>rest[i]) ||
+      (e.outcome==='OK'&&!complete) || (e.outcome==='PARTIAL'&&(complete||!e.quantities.some(Boolean))) ||
+      (e.outcome==='REFUSED'&&(pick||e.quantities.some(Boolean))) ||
+      (e.outcome!=='OK'&&!e.note) || (e.evidenceId && used.has(e.evidenceId))) throw new Error('INVALID_STOP');
+    if(e.evidenceId) used.add(e.evidenceId);
+    const counts=onboard.get(e.stop.slice(1))!;
+    e.quantities.forEach((n,i)=>{counts[i]+=pick?n:-n;});
+    if(complete) next++;
+  }
+  const actualKg=jobs.reduce((n,j)=>n+onboard.get(j.id)!.reduce((m,q,i)=>m+q*(j.shipment?.lines[i].kg??j.weightKg),0),0);
+  return {next,remaining:remaining(),actualKg};
+}

@@ -191,6 +191,8 @@ class Trips {
       return await this.store.write(request, 'dispatch', async (tx, organizationId) => {
         const current = id ? await tx.trip.findFirst({ where: { id, organizationId } }) : null;
         if (id && !current) throw new NotFoundException();
+        if (current && await tx.sharedPlan.findUnique({where:{tripId:current.id}}))
+          operationConflict('MANIFEST_LOCKED','Seferi çoklu yük planından yönetin.');
         if (current && (current.status !== 'DRAFT' && current.status !== 'PLANNED'
           || !('version' in input) || input.version !== current.version || input.status !== current.status)) {
           operationConflict('TRIP_EDIT_CONFLICT', 'Yalnızca güncel taslak ve planlanmış sefer düzenlenebilir. Durumu sefer işlemlerinden değiştirin.');
@@ -255,6 +257,8 @@ class Trips {
       return await this.store.write(request, 'dispatch', async (tx, organizationId) => {
         const current = await tx.trip.findFirst({ where: { id, organizationId }, include: { events: { orderBy: eventOrder } } });
         if (!current) throw new NotFoundException();
+        if (current && await tx.sharedPlan.findUnique({where:{tripId:current.id}}))
+          operationConflict('MANIFEST_LOCKED','Seferi çoklu yük planından yönetin.');
         if (input.version !== current.version || !tripTransitions[current.status].includes(input.status)) {
           operationConflict('TRIP_TRANSITION_INVALID', 'Bu durum geçişi güncel sefer için geçerli değil.');
         }

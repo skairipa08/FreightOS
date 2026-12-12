@@ -1306,6 +1306,8 @@ export class DocumentsService {
 
       const rawToken = randomBytes(24).toString('base64url');
       const tokenHash = hashOpaqueToken(rawToken);
+      if (await tx.sharedPlan.findUnique({where:{tripId:trip.id}}))
+        operationConflict('SHARED_TRACKING_RESTRICTED','Birleşik seferin tamamı paylaşılamaz.');
       const link = await tx.customerTrackingLink.create({
         data: {
           id: randomUUID(),

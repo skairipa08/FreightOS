@@ -127,6 +127,7 @@ export const estimateView = z.object({
 export const scenariosInput = z.strictObject({ scenarios: z.array(calculationInput).length(3) });
 export const scenariosView = z.array(z.object({ title: name, result: calculationResult }));
 export const entryInput = z.strictObject({
+  taxBasis:z.enum(['NET','GROSS']).optional(),
   id: idSchema, category: z.union([costCategory, z.enum(['FREIGHT', 'EXTRA_REVENUE'])]),
   currency: financeCurrency, quantity: decimalInput, unitPrice: decimalInput,
   unit: z.string().trim().min(1).max(32), description: name, transactionOn: z.iso.date(),
