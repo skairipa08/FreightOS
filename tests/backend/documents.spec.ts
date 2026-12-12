@@ -321,7 +321,7 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     const detailDialog = page.getByRole('dialog', { name: 'Autobahn Diesel Invoice 771' });
     await expect(detailDialog).toBeVisible();
     await expect(detailDialog).toContainText('Quarantined');
-    await expect(detailDialog).toContainText('Scanner Unavailable — Quarantined');
+    await expect(detailDialog).toContainText('Scanner Unavailable');
 
     // Download must be blocked while quarantined
     await detailDialog.getByRole('button', { name: 'Generate Secure Token & Download', exact: true }).click();
@@ -341,7 +341,9 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     await releaseForm.getByRole('checkbox', { name: /I acknowledge this file has not passed automated malware scanning/i }).check();
     await releaseForm.getByLabel('Reason', { exact: true }).fill('Reviewed valid diesel PDF invoice');
     await releaseForm.getByRole('button', { name: 'Release Quarantine (OWNER/ADMIN)', exact: true }).click();
-    await expect(detailDialog).toContainText('Clean');
+    await expect(detailDialog).toContainText('Quarantine Released (Unscanned)');
+    await expect(detailDialog).toContainText('Scanner Unavailable');
+    await expect(detailDialog).not.toContainText('Clean');
 
     // Download now succeeds
     const downloadPromise = page.waitForEvent('download');
@@ -409,7 +411,7 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     await reconSection.getByRole('button', { name: 'Create & Reconcile Invoice', exact: true }).click();
     await expect(reconSection).toContainText('Autobahn Fuel GmbH · #FUEL-2026-771');
     await expect(reconSection).toContainText('(LEDGER)');
-    await expect(reconSection).toContainText('(DRAFT)');
+    await expect(reconSection).toContainText('(Draft)');
 
     // Record partial payment (150.00 of 357.00)
     await reconSection.getByRole('button', { name: 'Record Payment', exact: true }).click();
@@ -573,8 +575,8 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
       await expect(pubView).toBeVisible();
       await expect(pubView).toContainText(trip2.reference);
       await expect(pubView).toContainText('Partial Delivery');
-      await expect(pubView).toContainText('DRIVER_IDENTITY');
-      await expect(pubView).toContainText('FREIGHT_PRICE');
+      await expect(pubView).toContainText('Driver Identity');
+      await expect(pubView).toContainText('Freight Price');
 
       const pubText = await trackPage.locator('main').innerText();
       expect(pubText).not.toContain('Şükrü');

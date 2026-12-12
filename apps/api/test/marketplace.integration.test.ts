@@ -23,7 +23,7 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   const password = randomBytes(24).toString('base64url');
   const passwordHash = await hashPassword(password);
   async function account(label: string, activity: 'SHIPPER' | 'CARRIER', enabled = true) {
-    const email = randomUUID() + '@marketplace.example.test';
+    const email = randomUUID() + '@example.test';
     const org = await prisma.organization.create({ data: { name: label, activities: [activity], marketplacePilot: enabled,
       memberships: { create: { role: 'OWNER', user: { create: { email, passwordHash, emailVerifiedAt: new Date() } } } } } });
     const login = await http.post(api + '/auth/login').set('Origin', origin).send({ email, password }).expect(200);

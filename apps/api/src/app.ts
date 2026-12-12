@@ -91,9 +91,10 @@ export async function createApp() {
   } }));
   app.enableCors({ origin: [...browserOrigins], credentials: true, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-Organization-Id'], exposedHeaders: ['X-Request-Id'] });
+  const sharedE2eOrigin = process.env.NODE_ENV === 'test' && process.env.FREIGHTOS_E2E_SHARED_ORIGIN === 'true';
   app.use('/' + prefix, rateLimit({
     // Playwright's separate browser sessions share a single loopback proxy address.
-    windowMs: 60_000, limit: process.env.NODE_ENV === 'test' && process.env.FREIGHTOS_E2E_SHARED_ORIGIN === 'true' ? 1200 : 300,
+    windowMs: 60_000, limit: sharedE2eOrigin ? 1200 : 300,
     standardHeaders: 'draft-8', legacyHeaders: false,
     // The socket peer is authoritative until a trusted ingress is configured.
     validate: { xForwardedForHeader: false },
@@ -110,7 +111,7 @@ export async function createApp() {
     next();
   });
   app.use('/' + prefix + '/auth/login', rateLimit({
-    windowMs: 15 * 60_000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false,
+    windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 100 : 10, standardHeaders: 'draft-8', legacyHeaders: false,
     validate: { xForwardedForHeader: false },
     skip: request => request.method !== 'POST',
     handler: async (request, response) => {
@@ -124,7 +125,7 @@ export async function createApp() {
     },
   }));
   app.use('/' + prefix + '/account', rateLimit({
-    windowMs: 15 * 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false,
+    windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 120 : 30, standardHeaders: 'draft-8', legacyHeaders: false,
     validate: { xForwardedForHeader: false },
     skip: request => request.method !== 'POST',
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
@@ -172,7 +173,9 @@ export async function createApp() {
   });
   app.use((error: { status?: number }, request: Request, response: Response, _next: NextFunction) => {
     void _next;
-    sendError(response, (request as ApiRequest).requestId, [400, 413, 415].includes(error.status ?? 0) ? error.status! : 500);
+    const status = [400, 413, 415].includes(error.status ?? 0) ? error.status! : 500;
+    if (status === 413) response.setHeader('Connection', 'close');
+    sendError(response, (request as ApiRequest).requestId, status);
   });
   app.useGlobalFilters(new ErrorFilter());
 

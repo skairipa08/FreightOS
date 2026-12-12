@@ -250,7 +250,7 @@ test('Sprint 10 · Demo Workspace Documents Hub: Archive, Quarantine, OCR Review
   await expect(disputeSection).toBeVisible();
   await expect(page.getByTestId('wait-dispute-disclaimer')).toContainText('EVIDENCE_DOSSIER_NOT_BINDING_LEGAL_DECISION');
   const disputeDetail = page.getByTestId('wait-dispute-detail');
-  await expect(disputeDetail).toContainText('BORDER_CROSSING');
+  await expect(disputeDetail).toContainText('Border Crossing');
   await expect(disputeDetail).toContainText('90.00 EUR');
 
   // Add a non-overlapping wait event via UI and verify billable wait & claimed amount update

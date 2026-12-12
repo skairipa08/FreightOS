@@ -6,7 +6,12 @@ async function main() {
   const app = await createApp();
   const config = app.get<Config>(CONFIG);
   app.enableShutdownHooks();
-  await app.listen(config.port, config.host);
+  const server: unknown = await app.listen(config.port, config.host);
+  if (server && typeof server === 'object') {
+    const httpServer = server as { keepAliveTimeout?: number; headersTimeout?: number };
+    httpServer.keepAliveTimeout = 65_000;
+    httpServer.headersTimeout = 66_000;
+  }
   logger.info({ port: config.port }, 'FreightOS API dinliyor');
 }
 
