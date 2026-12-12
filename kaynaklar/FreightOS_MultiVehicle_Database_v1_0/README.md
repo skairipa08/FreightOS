@@ -13,3 +13,7 @@
 Hafif ticari için doğrulanmış yüklü tüketim eğrisi yoktur. 7,5/12/18/26 t sınıfları aralık düzeyindedir. Hibrit, gaz, pikap ve özel üstyapılar için kapsam eksiktir. Aynı platformu paylaşan araçlar birbirinin ölçülerini devralmaz. Kaynak belgeler kopyalanmadı. Eski ağır vasıta kümesi Sprint 06.5 kayıtlarından taşındı.
 
 Kök dizinde pnpm exec turbo build --filter=api... ardından node apps/api/dist/catalog-cli.js check-seed çalıştırın. İzole DATABASE_URL ile pnpm --filter api db:migrate ve node apps/api/dist/catalog-cli.js seed uygulayın. [İçe aktarıcı](../../apps/api/src/catalog-starter.ts) kaynak başına SHA-256 ve işlem kullanır. Aynı dosya atlanır. Hatalı sürümü düzeltmek için önceki sürümü koruyun, yeni kaynak revizyonu ekleyin, görünümleri ana tablodan yenileyin ve doğrulayın. Şirket alanları güncellenmez.
+
+## Kapsam denetimi
+
+Bu dizinde `python validate.py` birleşimleri, tekil anahtarları, nokta sırasını, dışa aktarılan tabloları ve [kapsam kaydını](coverage.json) karşılaştırır. SHA-256 girdisi sıralı anahtarlı, boşluksuz UTF-8 JSON'dur. Kaynak değişiklikleri incelendikten sonra `python validate.py --write` ile yeni kaydı üretin. UNKNOWN alanları için belge tarihi veya üretici ülkesi ikame edilmez. A yalnız ilgili hücreyi kapsar. B gözlemleri test koşullarından bağımsız varsayılan değildir. C mühendislik senaryosudur. U isim araştırması veya karantina içindir. Tablo denetimi bağımsız kaynak doğrulamasının yerini tutmaz.
