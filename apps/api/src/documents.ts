@@ -1,4 +1,5 @@
-import {marketTerms,marketBidTerms,planAction} from '@freightos/contracts';
+import { manifestCommand } from './manifest-execution';
+import {marketTerms,marketBidTerms} from '@freightos/contracts';
 import {
   BadRequestException,
   ConflictException,
@@ -1382,8 +1383,7 @@ export class DocumentsService {
       const data=plan.bookings[0].booking.snapshot as {listing:unknown;terms:unknown};
       const listing=marketTerms.parse(data.listing),bid=marketBidTerms.parse(data.terms);
       const accepted=plan.events.flatMap(row=>{
-        if((row.detail as {routeReview?:unknown}).routeReview)return [];
-        const event=planAction.parse((row.detail as {command?:unknown}).command??row.detail).event;
+        const event=manifestCommand(row.detail)?.event;
         return event?.stop.slice(1)===bookingId?[{event,at:row.occurredAt}]:[];
       });
       const deliveries=accepted.filter(x=>x.event.stop==='D'+bookingId);

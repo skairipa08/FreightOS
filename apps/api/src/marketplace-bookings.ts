@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { planAction, marketBidTerms, marketTerms, publicMarketTerms } from '@freightos/contracts';
+import { manifestCommand } from './manifest-execution';
+import { marketBidTerms, marketTerms, publicMarketTerms } from '@freightos/contracts';
 import { Prisma } from '@prisma/client';
 import { AuditLogs } from './audit-logs';
 import { json } from './finance-estimates';
@@ -28,8 +29,8 @@ function show(row: Booking, organizationId: string) {
   const plan=row.assignments[0]?.plan;
   let rescheduledAt:string|undefined;
   const handlingHistory=plan?.events.flatMap(e=>{
-    if((e.detail as {routeReview?:unknown}).routeReview)return [];
-    const command=planAction.parse((e.detail as {command?:unknown}).command??e.detail);
+    const command=manifestCommand(e.detail);
+    if(!command)return [];
     if(command.action==='RESCHEDULE'&&(e.detail as {stop?:string}).stop?.slice(1)===row.id)rescheduledAt=command.retryAt;
     const event=command.event;
     if(!event||event.stop.slice(1)!==row.id)return [];

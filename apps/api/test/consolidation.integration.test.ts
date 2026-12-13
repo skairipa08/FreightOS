@@ -498,18 +498,24 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal((await prisma.trip.findUniqueOrThrow({ where: { id: towTrip.tripId } })).status, 'CANCELLED');
   const plans = [(await create()).body, (await create()).body];
   assert.equal(plans[0].stops[1].after.remainingKg, 0);
+  for (const draft of plans)
+    await http
+      .post(route + '/' + draft.id + '/candidates')
+      .set(b.headers)
+      .send({ version: 1 })
+      .expect(201);
   const race = await Promise.all(
     plans.map((p) =>
       http
         .post(route + '/' + p.id)
         .set(b.headers)
-        .send({ action: 'RESERVE', version: 1 }),
+        .send({ action: 'RESERVE', version: 2 }),
     ),
   );
   assert.deepEqual(race.map((r) => r.status).sort(), [201, 409]);
   let plan = race.find((r) => r.status === 201)!.body;
   const url = route + '/' + plan.id;
-  await http.post(url).set(c.headers).send({ version: 2, action: 'RELEASE' }).expect(404);
+  await http.post(url).set(c.headers).send({ version: 3, action: 'RELEASE' }).expect(404);
   const change = async (action: string, extra: object = {}) => {
     const res = await http
       .post(url)
@@ -520,8 +526,8 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   };
   const review = 'Reviewed axle, hours and manual route checks';
   await change('CONFIRM', { review });
-  await change('CONFIRM', { version: 2, review });
-  assert.equal(plan.version, 3);
+  await change('CONFIRM', { version: 3, review });
+  assert.equal(plan.version, 4);
   const linked = await http
     .get(market + '/bookings')
     .set(second.headers)
@@ -573,6 +579,9 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       .expect(201)
   ).body;
   const view = () => http.get(api + '/tracking/' + track.token);
+  const beforeDispatch = (await view().expect(200)).body;
+  assert.equal(beforeDispatch.tripStatus, 'PLANNED');
+  assert.ok(!JSON.stringify(beforeDispatch).includes('candidateScan'));
   await change('DISPATCH');
   const stop = (n: number, outcome = 'OK', evidenceId?: string) =>
     change('STOP', {

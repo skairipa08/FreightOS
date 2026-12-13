@@ -148,7 +148,15 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await panel.getByLabel('Motorlu araç').selectOption(vehicle);
     for (const n of [0, 1]) await panel.getByRole('checkbox', { name: 'Koli ' + n }).check();
     await panel.getByLabel('CPIE · maliyet senaryosu').check();
-    await panel.getByLabel('Karşılaştırma hedefi').selectOption('EMPTY_KM');
+    const objective = panel.getByLabel('Karşılaştırma hedefi');
+    await expect(objective.locator('option')).toHaveText([
+      'En yüksek net kâr',
+      'Kâr / 24 saat',
+      'Ton-km kullanımı',
+      'En az boş km',
+      'En kısa mesafe',
+    ]);
+    await objective.selectOption('PROFIT_DAY');
     for (const [name, value] of Object.entries({
       unitPrice: '1.6',
       auxiliaryPer100Km: '0',
@@ -165,8 +173,12 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await expect(panel.locator('li')).toHaveCount(4);
     await click('Ek yük ara');
     await expect(panel).toContainText('Yol ve maliyet doğrulanmadı');
+    await carrier.reload();
+    await expect(panel).toContainText(/Son tarama .* · [0-9]+ ilan · [0-9]+ sıra/);
+    await expect(panel).not.toContainText('Yol ve maliyet doğrulanmadı');
+    await expect(panel.locator('li')).toHaveCount(4);
     await panel.getByText('İlk iş ile karşılaştır').click();
-    await expect(panel).toContainText('sıralanır · Boş km');
+    await expect(panel).toContainText('sıralanır · Kâr / 24 saat');
     await click('Karayolu ve geçişleri kontrol et');
     await expect(panel).toContainText('Harita verisi yok');
     if (process.env.CAPTURE_115 === '1')
@@ -184,6 +196,7 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await click('Planı onayla');
     await expect(panel.getByText('Sefere çıkar')).toBeVisible();
     await carrier.reload();
+    await expect(panel.getByText('Gönderi belgeleri ve takip')).toBeVisible();
     await panel.getByText('Gönderi belgeleri ve takip').click();
     await panel.getByRole('button', { name: 'CMR taslağı oluştur' }).first().click();
     await expect(panel).toContainText('Geçersiz taslak');

@@ -2,6 +2,13 @@ import { planAction, type PlanAction } from '@freightos/contracts';
 import { manifestProgress, type Job } from '@freightos/matching';
 import { operationConflict } from './operations-store';
 
+// Planning evidence is never a pickup, delivery or schedule command.
+export function manifestCommand(detail: unknown) {
+  const entry = detail as { candidateScan?: unknown; routeReview?: unknown; command?: unknown };
+  if (entry.candidateScan || entry.routeReview) return null;
+  return planAction.parse(entry.command ?? detail);
+}
+
 // Rebuild custody in event version order. Road reviews never advance a physical stop.
 export function progress(row: { snapshot: unknown; events: { detail: unknown }[] }, event?: PlanAction['event']) {
   const s = row.snapshot as {
@@ -12,13 +19,12 @@ export function progress(row: { snapshot: unknown; events: { detail: unknown }[]
   let retryAt: string | undefined;
   let scheduleChanged = false;
   const events = row.events.flatMap((e) => {
-    if ((e.detail as { candidateScan?: unknown }).candidateScan) return [];
+    const action = manifestCommand(e.detail);
     const road = (e.detail as { routeReview?: { active?: unknown } }).routeReview;
-    if (road) {
-      if (road.active) scheduleChanged = true;
+    if (!action) {
+      if (road?.active) scheduleChanged = true;
       return [];
     }
-    const action = planAction.parse((e.detail as { command?: unknown }).command ?? e.detail);
     if (action.action === 'RESCHEDULE') {
       retryAt = action.retryAt;
       scheduleChanged = true;
