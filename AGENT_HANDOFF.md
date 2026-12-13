@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 (çalışma ayarı doğrulanmadı) |
-| Aktif sprint | 11.5.1 |
-| Aktif Git dalı | codex/sprint-11.5.1 |
-| Başlangıç commit'i | 15a1b0fa0474a72df7a73dcde32e126bab64effb |
-| Son checkpoint commit'i | 0019f7de1c38ccd39706d6b1c8fe218c800e02b1 |
-| Görev başlangıç zamanı | 2026-12-13T13:19:43+03:00 |
-| Son güncelleme zamanı | 2026-12-13T13:27:26+03:00 |
-| Görev durumu | AVAILABLE |
+| Aktif sprint | 11.5.2 |
+| Aktif Git dalı | codex/sprint-11.5.2 |
+| Başlangıç commit'i | 4c43af3011fc41815ababe0b768efcdbdabe9458 |
+| Son checkpoint commit'i | 4c43af3 |
+| Görev başlangıç zamanı | 2026-12-13T15:58:20+03:00 |
+| Son güncelleme zamanı | 2026-12-13T15:58:20+03:00 |
+| Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | 11.5.1 sekiz madde teslimi. Taslak PR ve CI incelemesi. Sprint 12 başlamadı. |
+| Sonraki görev | Yalnız çoklu ek yük ve dinamik durak optimizasyonu |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

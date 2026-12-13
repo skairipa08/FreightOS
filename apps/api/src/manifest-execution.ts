@@ -4,8 +4,8 @@ import { operationConflict } from './operations-store';
 
 // Planning evidence is never a pickup, delivery or schedule command.
 export function manifestCommand(detail: unknown) {
-  const entry = detail as { candidateScan?: unknown; routeReview?: unknown; command?: unknown };
-  if (entry.candidateScan || entry.routeReview) return null;
+  const entry = detail as { reorder?: unknown; candidateScan?: unknown; routeReview?: unknown; command?: unknown };
+  if (entry.reorder || entry.candidateScan || entry.routeReview) return null;
   return planAction.parse(entry.command ?? detail);
 }
 
@@ -15,12 +15,13 @@ export function progress(
   event?: PlanAction['event'],
 ) {
   const s = row.snapshot as {
+    itinerary?: { key: string }[];
     jobs: Job[];
     search: { best?: { order: string[] } | null };
     capacity: { payloadKg: number | null };
   };
   let retryAt: string | undefined;
-  let scheduleChanged = false;
+  let scheduleChanged = !!s.itinerary;
   const times: (string | undefined)[] = [];
   const events = row.events.flatMap((e) => {
     const action = manifestCommand(e.detail);
@@ -41,7 +42,7 @@ export function progress(
   });
   if (event) events.push(event);
   try {
-    const order = s.search.best?.order ?? [];
+    const order = s.itinerary?.map((x) => x.key) ?? s.search.best?.order ?? [];
     const state = manifestProgress(s.jobs, order, events, s.capacity.payloadKg);
     return {
       ...state,

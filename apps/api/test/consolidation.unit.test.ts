@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   manifestProgress,
+  jointInsertions,
   drawbarPayload,
   combinations,
   occupancy,
@@ -98,6 +99,29 @@ test('planned tonne-km uses onboard work and holds costs when evidence is incomp
   legs[0].status = 'VERIFIED_TRUCK_ROUTE';
   legs.forEach((l) => (l.km = 0));
   assert.equal(run().unallocated, '10.01');
+});
+test('joint insertion checks simultaneous capacity and fixed stops, and reports bounded work', () => {
+  const x = job('X', 200, 1),
+    y = job('Y', 200, 1),
+    z = job('Z', 300, 1);
+  const narrow = (j: Job): Job => ({ ...j, pickup: [0, 300000], delivery: [600000, 900000] });
+  const opts = { fixed: ['PA', 'DA'] };
+  const unit = { ...van, space: undefined };
+  const result = jointInsertions(unit, [narrow(a)], [narrow(x), narrow(y), narrow(z)], opts);
+  assert.equal(result.groups.length, 1);
+  assert.deepEqual(result.groups[0].ids, ['X', 'Y']);
+  assert.equal(result.groups[0].peakKg, 1000);
+  assert.deepEqual(
+    result.groups[0].order.filter((k) => k.endsWith('A')),
+    opts.fixed,
+  );
+  assert.ok(jointInsertions(unit, [a], [x, y], { ...opts, deadlineReached: () => true }).partial);
+});
+test('reordering unloads heavy freight earlier, protects slots and respects a forced next delivery', () => {
+  const opts = { slots: [100000, 200000], onboard: ['A', 'B'] };
+  assert.deepEqual(optimise(van, [b, a], opts).best?.order, ['DA', 'DB']);
+  assert.deepEqual(optimise(van, [b, a], { ...opts, firstStop: 'DB' }).best?.order, ['DB', 'DA']);
+  assert.equal(optimise(van, [{ ...a, delivery: [200000, 300000] }, b], { ...opts, firstStop: 'DA' }).best, null);
 });
 test('event capacity, footprint, aperture and segregation', () => {
   assert.equal(occupancy(van, [a, b]).remainingKg, 0);

@@ -183,12 +183,36 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
           })
           .expect(201)
       ).body;
+      const extraIds = [randomUUID(), randomUUID()];
+      for (const extra of extraIds) {
+        const small = {
+          ...terms,
+          title: 'Extra ' + extra.slice(0, 5),
+          weightKg: 100,
+          volumeM3: 1,
+          shipment: { ...terms.shipment, lines: [{ ...terms.shipment.lines[0], kg: 50 }] },
+        };
+        await http
+          .post(market + '/listings')
+          .set(shipper.headers)
+          .send({ id: extra, terms: small })
+          .expect(201);
+        await http
+          .patch(market + '/listings/' + extra + '/status')
+          .set(shipper.headers)
+          .send({ version: 1, status: 'PUBLISHED' })
+          .expect(200);
+      }
       const scanPath = route + '/' + baseline.id + '/candidates';
       await http.get(scanPath).set(c.headers).expect(404);
       const scan = (await http.get(scanPath).set(b.headers).expect(200)).body;
       const found = scan.items.find((item: { id: string }) => item.id === id);
       assert.ok(found.pickupPosition > 0 && found.deliveryPosition > found.pickupPosition);
       assert.equal(found.peakKg, 1000);
+      const group = scan.groups.find((g: { ids: string[] }) => extraIds.every((k) => g.ids.includes(k)));
+      assert.equal(group.peakKg, 800);
+      assert.equal(group.order.length, 6);
+      assert.ok(!group.ids.includes(id));
       assert.equal(found.price, undefined);
       assert.equal(found.originAddress, undefined);
       assert.ok(!JSON.stringify(scan).includes('Private warehouse test entrance'));
@@ -597,6 +621,36 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   await stop(2);
   await stop(2);
   assert.equal(plan.actualKg, 1000);
+  const reorder = (firstStop: string, order?: string[], version = plan.version) =>
+    http
+      .post(url + '/reorder')
+      .set(b.headers)
+      .send({ version, firstStop, confirm: order ? { order, review: 'Confirmed revised slots' } : undefined });
+  const initial = plan.stops.map((s: { key: string }) => s.key);
+  await http
+    .post(url + '/reorder')
+    .set(c.headers)
+    .send({ version: plan.version })
+    .expect(404);
+  const reversed = initial.slice(2).reverse();
+  const preview = (await reorder(reversed[0]).expect(201)).body;
+  assert.deepEqual(
+    preview.stops.map((s: { key: string }) => s.key),
+    reversed,
+  );
+  assert.equal(preview.plan, undefined);
+  await reorder(reversed[0], [initial[0], reversed[1]]).expect(409);
+  const oldVersion = plan.version;
+  plan = (await reorder(reversed[0], reversed).expect(201)).body.plan;
+  assert.equal(plan.reordered, true);
+  assert.equal(plan.actualKg, 1000);
+  assert.deepEqual(
+    plan.stops.map((s: { key: string }) => s.key),
+    initial.slice(0, 2).concat(reversed),
+  );
+  assert.equal(plan.remainingScenario, null);
+  await reorder(reversed[0], reversed, oldVersion).expect(409);
+  plan = (await reorder(initial[2], initial.slice(2)).expect(201)).body.plan;
   const departurePoint = { ...start, departureAt: day(4) + 'T10:00:00.000Z' };
   const refresh = (version: number) =>
     http
@@ -643,6 +697,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   };
   await stop(1, 'PARTIAL', await proof(1, 2));
   assert.equal(plan.next, 2);
+  await reorder(initial[3]).expect(409);
   assert.equal(plan.attempts.length, 3);
   assert.equal(plan.attempts[2].source, 'MANUAL');
   assert.ok(Date.parse(plan.attempts[2].recordedAt));
@@ -716,9 +771,9 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(own.transportStatus, 'DELIVERED');
   assert.equal(own.handlingHistory.length, 3);
   assert.equal(own.handlingHistory[1].outcome, 'PARTIAL');
-  assert.deepEqual(own.handlingHistory[1].remaining,[1]);
-  assert.deepEqual(own.handlingHistory[2].remaining,[0]);
-  assert.equal(own.handlingHistory[1].missing,undefined);
+  assert.deepEqual(own.handlingHistory[1].remaining, [1]);
+  assert.deepEqual(own.handlingHistory[2].remaining, [0]);
+  assert.equal(own.handlingHistory[1].missing, undefined);
   assert.ok(!JSON.stringify(own.handlingHistory).includes('Test event'));
   const other = (
     await http

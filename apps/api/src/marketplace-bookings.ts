@@ -31,6 +31,15 @@ function show(row: Booking, organizationId: string) {
   const toLoad=data.listing.shipment?.lines.map(l=>l.quantity)??[1];
   const inTransit=toLoad.map(()=>0);
   const handlingHistory=plan?.events.flatMap(e=>{
+    const revised=(e.detail as {reorder?:{slots:{key:string;arrival:number}[]}}).reorder;
+    if(revised){
+      const own=revised.slots.find(x=>x.key.slice(1)===row.id);
+      if(own){
+        const agreed=own.key.startsWith('P')?data.terms.pickupAt:data.terms.deliveryAt;
+        rescheduledAt=own.arrival===Date.parse(agreed)?undefined:new Date(own.arrival).toISOString();
+      }
+      return [];
+    }
     const command=manifestCommand(e.detail);
     if(!command)return [];
     if(command.action==='RESCHEDULE'&&(e.detail as {stop?:string}).stop?.slice(1)===row.id)rescheduledAt=command.retryAt;
