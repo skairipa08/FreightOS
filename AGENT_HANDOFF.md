@@ -9,12 +9,12 @@
 | Aktif sprint | 11.5 |
 | Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
 | Başlangıç commit'i | ff6a6964945a76559ebda1f39dff2ae3f810442b |
-| Son checkpoint commit'i | a82ee14 |
+| Son checkpoint commit'i | ecc08c82da3ff3d8ffb2cd71f149fbb8e6b94126 |
 | Görev başlangıç zamanı | 2026-12-12T19:20:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T05:46:51+03:00 |
-| Görev durumu | IN_PROGRESS |
+| Son güncelleme zamanı | 2026-12-13T12:47:14+03:00 |
+| Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Planlanan ton-km dağıtım seçeneği, mali mutabakat ve testler |
+| Sonraki görev | Sprint 11.5 kısmi kabul. Açık işler docs/SPRINT_11_5_REPORT.md içinde. Sprint 12 başlamadı. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -678,3 +678,8 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 #### GitHub durumu ve sonraki çalışma
 - Yalnız yerel commit. Uzak ana dal 065dfd67712e26fcb4a6407306ac4c1862f4bec3. Herkese açık depoda uzak 11.1 tabanı bulunmadı. Önceki 35 commit için yayımlama kararı yok. Push, PR, CI, merge ve dağıtım yapılmadı.
 - Önce `git status -sb`, `git log -2`, `git diff --check ff6a696..HEAD` ve `python kaynaklar/FreightOS_MultiVehicle_Database_v1_0/validate.py`. Raporun açık kabul listesindeki sürücü geçmişi, mevzuat, dinamik rota, kalibrasyon ve pilot şartlarını kontrol et. Sağlayıcı kimlik bilgileri olmadan canlı sonuç üretme. Sprint 12 için ayrı talimat bekle.
+
+### 2026-12-13T12:47:14+03:00 · Sprint 11.5 yerel teslim
+- ecc08c82da3ff3d8ffb2cd71f149fbb8e6b94126 uygulama sürümü. Kalan rota olayı ve ton-km tahsisi kaydedildi. Son belge commit başlığı `docs: record Sprint 11.5 allocation and remaining route verification`.
+- pnpm build, typecheck, lint (iki uyarı), test (88), odaklı API (10), test:e2e consolidation.spec.ts (3) ve test:e2e:backend consolidation.spec.ts (1) geçti. Tam paketler tekrar edilmedi. Yerel deneme PostgreSQL kapalı.
+- Canlı rota, yasal kapsam, kalibrasyon, PostGIS CI ve saha pilotu açık. Önceki yayımlanmamış geçmiş korunarak yerel teslim yapıldı. Push, PR ve dağıtım yok.
