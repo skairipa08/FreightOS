@@ -93,7 +93,10 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
   await expect(page.getByText('Operationally & Economically Verified')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Return loads', exact: true }).click();
-  await expect(page.getByText('Empty return cost', { exact: true }).first()).toBeVisible();
+  const comparison = page.locator('details').filter({ has: page.locator('summary', { hasText: /^Cost comparison/ }) }).first();
+  await comparison.locator('summary').click();
+  await expect(comparison.getByText('Empty return cost', { exact: true })).toBeVisible();
+  await expect(comparison.getByText('Loaded return cost', { exact: true })).toBeVisible();
   await capture(page, '08-return-cost-comparison', true);
 
   await page.goto('/app/cpie');
