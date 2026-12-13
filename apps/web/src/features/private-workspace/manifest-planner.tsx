@@ -5,6 +5,7 @@ import {
   insertionScan,
   sharedRates,
   planOrigin,
+  planObjective,
   marketBooking,
   vehiclePageSchema,
   driverPageSchema,
@@ -265,13 +266,7 @@ export function ManifestPlanner({
                   ? 'PLANNED_TONNE_KM'
                   : 'WEIGHT',
               origin: origin?.data,
-              objective: rates
-                ? f.get('objective') === 'DISTANCE'
-                  ? 'DISTANCE'
-                  : f.get('objective') === 'EMPTY_KM'
-                    ? 'EMPTY_KM'
-                    : 'PROFIT'
-                : undefined,
+              objective: rates ? planObjective.parse(f.get('objective')) : undefined,
               rates: rates?.data,
             });
           }}
@@ -396,6 +391,12 @@ export function ManifestPlanner({
                     <select name="objective">
                       <option value="PROFIT">
                         {tr('En yüksek net kâr', 'Highest net profit', 'Höchster Nettogewinn')}
+                      </option>
+                      <option value="PROFIT_DAY">
+                        {tr('Kâr / 24 saat', 'Profit / 24 h', 'Gewinn / 24 Std.')}
+                      </option>
+                      <option value="UTILISATION">
+                        {tr('Ton-km kullanımı', 'Tonne-km utilisation', 'Tonnenkilometer-Auslastung')}
                       </option>
                       <option value="EMPTY_KM">
                         {tr('En az boş km', 'Least empty km', 'Wenigste Leerkilometer')}
@@ -540,11 +541,15 @@ export function ManifestPlanner({
                       'Nur vergleichbare Strecken und Kosten werden gewertet',
                     )}{' '}
                     ·{' '}
-                    {plan.objective === 'EMPTY_KM'
-                      ? tr('Boş km', 'Empty km', 'Leerkilometer')
-                      : plan.objective === 'DISTANCE'
-                        ? tr('Mesafe', 'Distance', 'Strecke')
-                        : tr('Kâr', 'Profit', 'Gewinn')}
+                    {plan.objective === 'PROFIT_DAY'
+                      ? tr('Kâr / 24 saat', 'Profit / 24 h', 'Gewinn / 24 Std.')
+                      : plan.objective === 'UTILISATION'
+                        ? tr('Ton-km kullanımı', 'Tonne-km utilisation', 'Tonnenkilometer-Auslastung')
+                        : plan.objective === 'EMPTY_KM'
+                          ? tr('Boş km', 'Empty km', 'Leerkilometer')
+                          : plan.objective === 'DISTANCE'
+                            ? tr('Mesafe', 'Distance', 'Strecke')
+                            : tr('Kâr', 'Profit', 'Gewinn')}
                   </small>
                   {plan.comparisons.map((r) => (
                     <div key={r.ids.join()} className="ml-actions">
@@ -573,6 +578,20 @@ export function ManifestPlanner({
                           r.rejected.map((x) => labels[x] ?? x).join(' · ')
                         ) : (
                           <>
+                            {r.differentEnd && (
+                              <span>
+                                {tr(
+                                  'Son teslimat farklı, sıralama dışı',
+                                  'Different final delivery, unranked',
+                                  'Abweichende letzte Lieferung, ohne Rang',
+                                )}{' '}
+                                ·{' '}
+                              </span>
+                            )}
+                            {plan.objective === 'PROFIT_DAY' && (
+                              <span>{money(r.profitPerDay ?? null, r.currency ?? currency)} / 24 h · </span>
+                            )}
+                            {plan.objective === 'UTILISATION' && <span>{r.utilisation ?? '—'} % · </span>}
                             {r.rank && (
                               <b>
                                 #{r.rank} · {num(r.distance ?? null)} km · {tr('Boş', 'Empty', 'Leer')}{' '}

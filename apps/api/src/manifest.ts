@@ -21,7 +21,7 @@ import {
   type PlanAction,
   type PlanRequest,
 } from '@freightos/contracts';
-import { rankReviewed } from './manifest-ranking';
+import { rankReviewed, sameDeliveryEnd } from './manifest-ranking';
 import { ledgerTotals } from './finance-ledger';
 import { resolveProfile } from './finance-profiles';
 import { remainingScenario, allocatePlanCost, money, costManifest, decimal } from '@freightos/cpie';
@@ -454,6 +454,9 @@ function compareReviewed(rows: Row[]) {
   });
   for (const { s, v, key } of pool) {
     const found = v.comparisons?.map((c) => {
+      // A shared final booking also fixes its signed address, time and service duration.
+      c.differentEnd = !sameDeliveryEnd(v.comparisons?.[0]?.order ?? [], c.order);
+      if (c.differentEnd) return null;
       const option = pool.find(
         (p) =>
           key === p.key &&
@@ -463,6 +466,8 @@ function compareReviewed(rows: Row[]) {
       );
       const legs = option?.s.roads?.legs;
       if (!legs?.length || legs.some((l) => l.km === null || l.provider !== legs[0].provider)) return null;
+      c.profitPerDay = option?.v.estimate?.profitPerDay;
+      c.utilisation = option?.v.estimate?.utilisation;
       c.distance = legs.reduce((sum, l) => sum + l.km!, 0);
       c.emptyKm = legs.reduce((sum, l) => sum + (l.payloadKg === 0 ? l.km! : 0), 0);
       return option?.v.profit ?? null;

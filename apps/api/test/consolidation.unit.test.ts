@@ -1,4 +1,4 @@
-import { rankReviewed } from '../src/manifest-ranking';
+import { rankReviewed, sameDeliveryEnd } from '../src/manifest-ranking';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -275,6 +275,27 @@ test('light trailer respects separate permitted tow mass, trailer payload and co
   assert.equal(drawbarPayload({ ...m, maxCombinationKg: null }, t), null);
 });
 
+test('comparison requires the same final booking and known objective values', () => {
+  const first = ['PA', 'DA'];
+  assert.equal(sameDeliveryEnd(first, ['PA', 'PB', 'DB', 'DA']), true);
+  assert.equal(sameDeliveryEnd(first, ['PA', 'PB', 'DA', 'DB']), false);
+  assert.equal(sameDeliveryEnd([], []), false);
+  const base = { profit: '10', distance: 70, emptyKm: 10, rejected: [], rank: 9 as number | undefined };
+  const rows = [
+    { ...base, profitPerDay: '60', utilisation: '23' },
+    { ...base, profitPerDay: '45', utilisation: '80' },
+    { ...base, profitPerDay: null, utilisation: null },
+    { ...base, differentEnd: true, profitPerDay: '90', utilisation: '99' },
+  ];
+  rankReviewed(rows, 'PROFIT_DAY');
+  assert.deepEqual(
+    rows.map((r) => r.rank),
+    [1, 2, undefined, undefined],
+  );
+  assert.equal(rows[0].profitPerDay, '60');
+  rankReviewed(rows, 'UTILISATION');
+  assert.equal(rows[0].utilisation, '80');
+});
 test('reviewed scenarios rank by profit, deadhead or total road distance without rewarding missing costs', () => {
   for (const [objective, expected] of [
     ['PROFIT', '19.01'],
