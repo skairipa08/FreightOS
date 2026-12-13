@@ -46,5 +46,29 @@
     "url": "https://nvi.gov.tr/kurumlar/nvi.gov.tr/mevzuat/nufusmevzuat/milletlerarasi/DigerSozlesmeler/karayolu_trafigi_konvansiyonu.pdf#page=69",
     "accessed": "2026-12-13",
     "use": "Licence class screening only. Check jurisdiction, effective dates, national implementation and exemptions before dispatch."
+  },
+  {
+    "publisher": "ASFA",
+    "url": "https://www.autoroutes.fr/fr/classification-des-vehicules.htm",
+    "accessed": "2026-12-13",
+    "use": "FR 2026: total height, motor F2 and ground axles. Check exemptions and special structures."
+  },
+  {
+    "publisher": "Viapass",
+    "url": "https://www.viapass.be/en/faqs-and-resources/faqs/",
+    "accessed": "2026-12-13",
+    "use": "BE 2026: goods vehicles over 3.5 t and N1/BC review. Registration and exemptions required."
+  },
+  {
+    "publisher": "e-TOLL",
+    "url": "https://etoll.gov.pl/en/news/changes-to-the-e-toll-as-of-1-february-2026/",
+    "accessed": "2026-12-13",
+    "use": "PL from 2026-02-01: vehicle or combination permissible mass over 3.5 t. Check road network."
+  },
+  {
+    "publisher": "RDW",
+    "url": "https://www.vrachtwagenheffing.nl/en/for-whom-and-why",
+    "accessed": "2026-12-13",
+    "use": "NL from 2026-07-01: verify N2 or N3, technical mass, registration and exemptions."
   }
 ]

@@ -111,6 +111,38 @@ export function ManifestPlanner({
     RELEASED: tr('Serbest', 'Released', 'Freigegeben'),
   };
   const labels: Record<string, string> = {
+    NEXT_JOB: tr('Sonraki iş saati', 'Next job time', 'Folgetermin'),
+    UNAVAILABLE: tr('Geçiş sınıfı bilinmiyor', 'Toll class unavailable', 'Mautklasse unbekannt'),
+    UNVERIFIED: tr('Sürüş rejimi doğrulanmadı', 'Driving rules unverified', 'Lenkzeitregeln ungeprüft'),
+    TR_REVIEW: tr('Türkiye sürüş süreleri', 'Turkish driving hours', 'Lenkzeiten Türkei'),
+    EU_561_REVIEW: tr('AB 561/2006 süreleri', 'EU 561/2006 hours', 'Lenkzeiten EU 561/2006'),
+    AETR_REVIEW: tr('AETR kontrolü', 'Review AETR', 'AETR prüfen'),
+    DE_DISTANCE_REVIEW: tr('Mesafeye bağlı geçiş', 'Distance toll', 'Streckenmaut'),
+    DE_OUTSIDE_WEIGHT_SCOPE: tr(
+      'Tonaj eşiği aşılmıyor',
+      'Within weight threshold',
+      'Gewichtsgrenze nicht überschritten',
+    ),
+    AT_VIGNETTE_REVIEW: tr('Vinyet ve özel kesimler', 'Vignette and special sections', 'Vignette und Sondermaut'),
+    AT_GO_REVIEW: 'GO-Maut',
+    BE_N1_BC_REVIEW: tr('N1/BC ruhsat kontrolü', 'Check N1/BC registration', 'N1/BC-Zulassung prüfen'),
+    BE_VIAPASS_REVIEW: 'Viapass',
+    NL_N2_N3_REVIEW: tr(
+      'N2/N3 ruhsat ve muafiyet',
+      'N2/N3 registration and exemption',
+      'N2/N3-Zulassung und Ausnahme',
+    ),
+    PL_LIGHT_REVIEW: tr('Hafif araç geçişleri', 'Light vehicle tolls', 'Maut für leichte Fahrzeuge'),
+    PL_ETOLL_REVIEW: 'e-TOLL',
+    ...Object.fromEntries(
+      [1, 2, 3, 4].map((i) => [
+        'FR_' + i + '_REVIEW',
+        tr('Otoyol sınıfı', 'Motorway class', 'Mautklasse') + ' ' + i,
+      ]),
+    ),
+    ...Object.fromEntries(
+      [1, 2].map((i) => ['KGM_' + i + '_REVIEW', 'KGM · ' + tr('Sınıf', 'Class', 'Klasse') + ' ' + i]),
+    ),
     PAYLOAD: tr('Ağırlık aşıldı', 'Payload exceeded', 'Nutzlast überschritten'),
     VOLUME: tr('Hacim aşıldı', 'Volume exceeded', 'Volumen überschritten'),
     WINDOW: tr('Saatler çakışıyor', 'Time conflict', 'Zeitkonflikt'),
@@ -669,7 +701,7 @@ export function ManifestPlanner({
                       </small>
                       {plan.regimes.map((r) => (
                         <p key={r.country}>
-                          {r.country} · {r.toll} · {r.hours}
+                          {r.country} · {labels[r.toll] ?? r.toll} · {labels[r.hours] ?? r.hours}
                         </p>
                       ))}
                     </details>

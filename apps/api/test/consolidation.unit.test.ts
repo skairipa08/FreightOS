@@ -192,6 +192,19 @@ test('light commercial applicability remains conditional at boundaries', () => {
     motorKg: 3500,
     combinationKg: 3500,
   };
+  const scope = (country: string, changes: Partial<Parameters<typeof commercialScope>[0]> = {}) =>
+    commercialScope({ ...x, country, ...changes });
+  assert.equal(scope('PL', { combinationKg: 3501 }).toll, 'PL_ETOLL_REVIEW');
+  assert.equal(scope('PL', { combinationKg: null }).toll, 'UNAVAILABLE');
+  assert.equal(scope('BE').toll, 'BE_N1_BC_REVIEW');
+  assert.equal(scope('NL', { motorKg: 7500, day: '2026-06-30' }).toll, 'UNAVAILABLE');
+  assert.equal(scope('NL', { motorKg: 7500 }).toll, 'NL_N2_N3_REVIEW');
+  assert.equal(scope('FR', { heightMm: 2000 }).toll, 'FR_1_REVIEW');
+  assert.equal(scope('FR', { heightMm: 2001 }).toll, 'FR_2_REVIEW');
+  assert.equal(scope('FR', { heightMm: 3000 }).toll, 'UNAVAILABLE');
+  assert.equal(scope('FR', { heightMm: 3000, axles: 2 }).toll, 'FR_3_REVIEW');
+  assert.equal(scope('FR', { motorKg: 7500, axles: 3 }).toll, 'FR_4_REVIEW');
+  assert.equal(scope('FR', { motorKg: 7500, axles: 3 }).tariff, null);
   assert.equal(commercialScope(x).hours, 'EU_561_REVIEW');
   assert.equal(commercialScope({ ...x, day: '2026-06-30' }).hours, 'UNVERIFIED');
   assert.equal(commercialScope({ ...x, country: 'TR', axles: 2, wheelbaseMm: 3200 }).toll, 'KGM_2_REVIEW');

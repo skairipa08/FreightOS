@@ -201,6 +201,7 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
       combinationKg: capacity.grossKg ?? null,
       axles: trailer ? undefined : space?.axleLimitsKg?.length,
       wheelbaseMm: space?.wheelbaseMm,
+      heightMm: trailer ? undefined : (space?.externalMm?.[2] ?? motor.heightMm ?? undefined),
       operation: countries.size > 1 ? 'INTERNATIONAL' : 'DOMESTIC',
     }),
   }));
