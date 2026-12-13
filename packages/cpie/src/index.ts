@@ -54,6 +54,7 @@ export type EngineInput = {
   currency: Currency; date: string; revenue: string; loadedKm: string; emptyKm: string; payloadKg: string;
   driveHours: string; waitHours: string; vehicleDays: string; configuration: Curve['configuration'];
   loadedGrossKg?: string; emptyGrossKg?: string; curve?: Curve; fuelPrice?: string; fuelPriceCurrency?: Currency;
+  electricityPrice?:string; chargingEfficiency?:string; auxiliaryKwh?:string;
   fuelSource?: Source; idleLitres?: string; auxiliaryLitres?: string; consumptionMultiplier?: string;
   adBlue?: { ratio: string; price: string; currency: Currency; source: Source };
   commission?: string; commissionSource?: Source; targetMargin?: string; lines: readonly CostInput[];
@@ -113,6 +114,7 @@ export function calculateTrip(input: EngineInput): CalculationResult {
   const profile = input.curve;
   const emptyProfile = input.emptyConfiguration && input.emptyConfiguration !== input.configuration ? input.emptyCurve : profile;
   let litres: DecimalJs | null = null;
+  let purchasedKwh:string|undefined;
   let fuelLegs: CalculationResult['fuelLegs'];
   let fuel = unavailable('FUEL', currency, 'CURVE_MISSING');
   if (profile) {
@@ -122,7 +124,26 @@ export function calculateTrip(input: EngineInput): CalculationResult {
       || (curve.includesAuxiliary && (!decimal(input.auxiliaryLitres).isZero() || applied('REEFER_PTO'))))) {
       throw new CalculationError('DUPLICATE_COST');
     }
-    if (profile.energy !== 'DIESEL' || profile.unit !== 'L_100KM' || profile.configuration !== input.configuration) {
+    if (profile.energy === 'ELECTRIC' && input.electricityPrice !== undefined) {
+      if (input.adBlue || applied('ADBLUE') || decimal(input.idleLitres).gt(0) || decimal(input.auxiliaryLitres).gt(0)
+        || (profile.includesAuxiliary && decimal(input.auxiliaryKwh).gt(0))) throw new CalculationError('DUPLICATE_COST');
+      const efficiency = decimal(input.chargingEfficiency);
+      const rate = profile.basis === 'PAYLOAD_KG' ? curveConsumption(profile,input.payloadKg) : null;
+      const emptyRate = empty.isZero() ? decimal(0) : emptyProfile === profile ? curveConsumption(profile,'0') : null;
+      if (profile.configuration !== input.configuration || profile.unit !== 'KWH_100KM' || !validSource(profile.source,date))
+        fuel.reason = 'PROFILE_INCOMPATIBLE';
+      else if (!rate || !emptyRate) fuel.reason = 'CURVE_RANGE';
+      else if (input.electricityPrice === undefined || !input.fuelSource || !efficiency.gt(0) || !efficiency.lte(1)
+        || (!profile.includesAuxiliary && input.auxiliaryKwh === undefined) || decimal(input.auxiliaryKwh).lt(0)
+        || !decimal(input.electricityPrice).gt(0)) fuel.reason = 'ENERGY_INPUT_MISSING';
+      else {
+        purchasedKwh = loaded.mul(rate).add(empty.mul(emptyRate)).div(100).mul(input.consumptionMultiplier ?? 1)
+          .add(input.auxiliaryKwh ?? 0).div(efficiency).toFixed(6);
+        fuel = line({category:'FUEL',status:'ESTIMATED',quantity:purchasedKwh,unitPrice:input.electricityPrice,
+          unit:'kWh',currency,source:input.fuelSource},'battery energy / charging efficiency');
+      }
+      if (!categories.includes('ADBLUE')) rows.push({...unavailable('ADBLUE',currency,'BATTERY_ELECTRIC'),status:'NOT_APPLICABLE'});
+    } else if (profile.energy !== 'DIESEL' || profile.unit !== 'L_100KM' || profile.configuration !== input.configuration) {
       fuel.reason = 'PROFILE_INCOMPATIBLE';
     } else if (empty.gt(0) && (!emptyProfile || emptyProfile.energy !== 'DIESEL' || emptyProfile.unit !== 'L_100KM'
       || emptyProfile.configuration !== (input.emptyConfiguration ?? input.configuration))) {
@@ -152,7 +173,7 @@ export function calculateTrip(input: EngineInput): CalculationResult {
     }
   }
   rows.unshift(fuel);
-  if (profile?.includesAdBlue && (empty.isZero() || emptyProfile?.includesAdBlue) && !categories.includes('ADBLUE')) rows.push({
+  if (profile?.energy !== 'ELECTRIC' && profile?.includesAdBlue && (empty.isZero() || emptyProfile?.includesAdBlue) && !categories.includes('ADBLUE')) rows.push({
     ...unavailable('ADBLUE', currency, 'INCLUDED_IN_PROFILE'), status: 'NOT_APPLICABLE',
   });
   if (input.adBlue) {
@@ -200,7 +221,7 @@ export function calculateTrip(input: EngineInput): CalculationResult {
     ...input.exchange.map(rate => rate.source.evidence)].reduce<Evidence>((worst, item) =>
     item && evidenceOrder.indexOf(item) > evidenceOrder.indexOf(worst) ? item : worst, complete ? 'A' : 'U');
   return {
-    engineVersion, currency, distanceKm: distance.toString(), emptyRatio: ratio(empty, distance), fuelLitres: litres?.toFixed(6) ?? null,
+    engineVersion, currency, purchasedKwh, distanceKm: distance.toString(), emptyRatio: ratio(empty, distance), fuelLitres: litres?.toFixed(6) ?? null,
     revenue: money(base), commission: optionalMoney(commission), knownCost: money(knownCost), totalCost: optionalMoney(total),
     profit: optionalMoney(profit), margin, breakEven: optionalMoney(breakEven), targetRevenue: optionalMoney(targetRevenue),
     costPerKm: total && !distance.isZero() ? money(total.div(distance)) : null,
@@ -229,3 +250,5 @@ export function auditTripMetrics(input: {
     ? null : km;
   return { warnings, hours, km: usableKm };
 }
+
+export * from './shared';

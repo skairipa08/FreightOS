@@ -1,3 +1,4 @@
+import { catalogPowertrain } from '@freightos/contracts';
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { catalogVariant, idSchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, pageQuerySchema, registeredTechnical,
@@ -31,12 +32,17 @@ const technicalDto = (data: Prisma.JsonValue) => data ? registeredTechnical.pars
 const storedTechnical = (data: VehicleInput['registeredTechnical']) => data === undefined ? undefined : data ?? Prisma.DbNull;
 
 async function checkCatalog(tx: Prisma.TransactionClient, vehicle: Pick<VehicleInput, 'catalogVariantId' | 'type' | 'modelYear' | 'registeredTechnical'>) {
-  if (vehicle.type === 'TRAILER' && vehicle.registeredTechnical?.energy) {
+  if (vehicle.type === 'TRAILER' && (vehicle.registeredTechnical?.energy || vehicle.registeredTechnical?.space?.powertrain)) {
     operationConflict('CATALOG_SCOPE', 'Dorse için motor enerji türü seçilemez.');
   }
   if (!vehicle.catalogVariantId) return;
   const selected = await tx.catalogRecord.findUnique({ where: { id: vehicle.catalogVariantId } });
   const variant = catalogVariant.safeParse(selected?.payload);
+  const propulsion = catalogPowertrain(variant.data);
+  if (propulsion && (vehicle.registeredTechnical?.energy ||
+    (vehicle.registeredTechnical?.space?.powertrain && vehicle.registeredTechnical.space.powertrain !== propulsion))) {
+    operationConflict('CATALOG_SCOPE', 'Katalogdaki motor türüyle kayıt uyuşmuyor.');
+  }
   if (!variant.success || selected?.evidence === 'U' || variant.data.category !== vehicle.type
     || (vehicle.modelYear !== null && ((variant.data.fromYear !== null && vehicle.modelYear < variant.data.fromYear)
       || (variant.data.toYear !== null && vehicle.modelYear > variant.data.toYear)))) {

@@ -1,3 +1,4 @@
+import { consignment } from './consolidation';
 import { z } from 'zod';
 import { country, idSchema, pageQuerySchema } from './index';
 import { calculationBase, calculationResult, financeCurrency } from './finance';
@@ -15,6 +16,7 @@ const version = z.number().int().positive().max(2147483647);
 const taxBasis = z.enum(['NET','GROSS']);
 export const marketWindow = z.strictObject({ start: instant, end: instant }).refine(row => Date.parse(row.start) <= Date.parse(row.end));
 const publicMarketFields = {
+  shipment: consignment.optional(),
   title: text(120), originCountry: country, originCity: text(120), destinationCountry: country, destinationCity: text(120),
   pickup: marketWindow, delivery: marketWindow, category: text(80), description: text(600), weightKg: z.number().int().min(1).max(100000),
   volumeM3: optional(z.number().positive().max(500)), pallets: optional(z.number().int().positive().max(150)),
@@ -27,6 +29,18 @@ export const publicMarketTerms = z.object(publicMarketFields);
 export const marketTerms = z.strictObject({
   ...publicMarketFields, originAddress: optional(text(240)), destinationAddress: optional(text(240)),
   contact: optional(text(240)), privateNote: optional(text(600)),
+}).superRefine((row,ctx)=>{
+  const s=row.shipment;
+  if(!s) return;
+  const kg=s.lines.reduce((n,l)=>n+l.quantity*l.kg,0);
+  const volume=s.lines.reduce((n,l)=>n+(l.sizeMm ? l.quantity*l.sizeMm[0]*l.sizeMm[1]*l.sizeMm[2]/1e9 : 0),0);
+  const pallets=s.lines.reduce((n,l)=>n+(l.unit==='PALLET'?l.quantity:0),0);
+  if(Math.abs(kg-row.weightKg)>0.00001 || (s.shared && row.mode!=='LTL')
+    || (row.volumeM3!==null && volume>row.volumeM3+1e-7)
+    || (row.pallets!==null && pallets!==row.pallets)
+    || (s.quote?.basis==='PALLET' && !pallets) || (s.quote?.basis==='M3' && !row.volumeM3)
+    || (s.quote?.basis==='LDM' && !s.loadingMetres))
+    ctx.addIssue({code:'custom',path:['shipment'],message:'Check package totals, shared consent and billing units'});
 }).refine(row => Date.parse(row.deadline) <= Date.parse(row.pickup.start)
   && Date.parse(row.pickup.end) < Date.parse(row.delivery.start), { path: ['deadline'] });
 
@@ -49,6 +63,8 @@ export const marketQuery = pageQuerySchema.extend({
   originCountry: country.optional(), destinationCountry: country.optional(), originCity: text(120).optional(), destinationCity: text(120).optional(),
   pickupOn: z.iso.date().optional(), publishedSince: z.iso.date().optional(), mode: z.enum(['FTL','LTL']).optional(),
   vehicleType: vehicleTypeSchema.exclude(['TRAILER']).optional(), trailerKind: trailerKind.optional(), category: text(80).optional(),
+  body:consignment.shape.body, maxVolume:z.coerce.number().positive().max(500).optional(),
+  maxPallets:z.coerce.number().int().positive().max(150).optional(),
   minWeight: z.string().regex(/^\d{1,6}$/).transform(Number).optional(), maxWeight: z.string().regex(/^\d{1,6}$/).transform(Number).optional(),
   minPrice: queryAmount, maxPrice: queryAmount, currency: financeCurrency.optional(),
   sort: z.enum(['newest','pickup','price']).default('newest'),
@@ -82,6 +98,11 @@ export const marketBooking = z.object({
   carrier: marketCompany, shipper: marketCompany, status: z.enum(['PENDING','CONFIRMED','REJECTED','EXPIRED']),
   expiresAt: instant, selectedAt: instant, confirmedAt: instant.nullable(), freightId: idSchema.nullable(),
   terms: marketBidTerms, listing: publicMarketTerms, privateTerms: marketListing.shape.privateTerms,
+  rescheduledAt:z.iso.datetime().optional(),
+  handlingHistory:z.array(z.object({
+    at:z.iso.datetime(), pickup:z.boolean(), quantities:z.number().int().nonnegative().array(),
+    outcome:z.enum(['OK','REFUSED','PARTIAL','DAMAGED','MISSING']), proof:z.boolean()
+  })).optional(),
   transportStatus: z.enum(['DRAFT','PLANNED','LOADING','IN_TRANSIT','DELIVERED','COMPLETED','CANCELLED']).nullable(),
 });
 export type MarketBidWrite = z.infer<typeof marketBidWrite>;

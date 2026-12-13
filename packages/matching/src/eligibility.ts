@@ -1,3 +1,4 @@
+import { drawbarPayload, occupancy } from './consolidation';
 import type { MatchingReason } from '@freightos/contracts';
 import type {
   EligibilityEvaluationResult,
@@ -65,6 +66,7 @@ function evaluateDriverLicenseCompatibility(
     return 'UNVERIFIED';
   }
 
+  if(trailer&&vehicle.type!=='TRACTOR')return ['BE','CE','C1E'].includes(lc)?'UNVERIFIED':'INCOMPATIBLE';
   if (vehicle.type === 'TRACTOR' && trailer) {
     // Articulated tractor + semi-trailer combination requires CE
     return lc === 'CE' ? 'COMPATIBLE' : 'INCOMPATIBLE';
@@ -85,7 +87,10 @@ function evaluateDriverLicenseCompatibility(
     return 'INCOMPATIBLE';
   }
 
-  // VAN
+  const gross=vehicle.technicalMaxGrossKg;
+  if(!gross)return 'UNVERIFIED';
+  if(gross>3500&&['B','BE'].includes(lc))return 'INCOMPATIBLE';
+  if(gross>7500&&['C1','C1E'].includes(lc))return 'INCOMPATIBLE';
   return 'COMPATIBLE';
 }
 
@@ -137,13 +142,16 @@ export function evaluateEligibility(params: {
     addReason(reasons, 'LISTING_OPEN', 'PASS', 'LISTING_STATUS', 'Listing is active and open for bidding.');
   }
 
+  const drawbar=!!trailer&&vehicle.type!=='TRACTOR';
+  const towing=drawbar&&trailer?drawbarPayload({...vehicle,maxGrossKg:vehicle.technicalMaxGrossKg,maxCombinationKg:vehicle.technicalMaxCombinationKg},
+    {...trailer,maxGrossKg:trailer.technicalMaxGrossKg}):null;
   // 3. Vehicle & trailer combination rules
   if (vehicle.type === 'TRAILER') {
     addReason(reasons, 'MOTOR_VEHICLE_REQUIRED', 'HARD_FAIL', 'VEHICLE_TYPE', 'Primary unit must be a motor vehicle (tractor, rigid, or van).');
   } else if (vehicle.type === 'TRACTOR' && !trailer) {
     addReason(reasons, 'TRAILER_REQUIRED_FOR_TRACTOR', 'HARD_FAIL', 'TRAILER', 'A compatible trailer must be selected for a tractor.');
-  } else if (vehicle.type !== 'TRACTOR' && trailer) {
-    addReason(reasons, 'TRAILER_NOT_ALLOWED_FOR_UNIT', 'HARD_FAIL', 'TRAILER', 'Separate trailer combination is not supported for rigid or van units.');
+  } else if ((drawbar&&!towing)||(!drawbar&&trailer?.space?.couplingRef)) {
+    addReason(reasons, 'TRAILER_NOT_ALLOWED_FOR_UNIT', 'HARD_FAIL', 'TRAILER', 'Coupling evidence or combination capacity is missing or incompatible.');
   } else if (trailer && trailer.type !== 'TRAILER') {
     addReason(reasons, 'INVALID_TRAILER_ASSET', 'HARD_FAIL', 'TRAILER', 'Selected coupled asset is not a trailer.');
   }
@@ -183,15 +191,23 @@ export function evaluateEligibility(params: {
     }
   }
 
+  if (terms.shipment) {
+    const carrying = trailer ?? vehicle;
+    const fit = occupancy({ ...carrying, tareKg: trailer ? null : carrying.space?.operatingTareKg,
+      grossKg: trailer ? vehicle.technicalMaxCombinationKg : vehicle.technicalMaxGrossKg }, [terms]);
+    for (const reason of fit.hard) addReason(reasons, reason, 'HARD_FAIL', 'CAPACITY', reason);
+    for (const reason of fit.review) addReason(reasons, reason, 'MISSING_DATA', 'CAPACITY', reason);
+  }
+
   // 5. Capacity: keep tractor payload, trailer payload, technical max combination weight, and legal payload distinct.
   // Unknown critical capacity NEVER means unlimited.
-  const tractorPayloadKg = vehicle.type === 'TRAILER' ? null : vehicle.payloadKg;
+  const tractorPayloadKg = vehicle.type === 'TRAILER' ? null : drawbar?towing:vehicle.payloadKg;
   const trailerPayloadKg = trailer ? trailer.payloadKg : null;
   const technicalMaxCombinationKg = vehicle.technicalMaxCombinationKg ?? trailer?.technicalMaxCombinationKg ?? null;
 
   let effectivePayloadKg: number | null = null;
   let missingCriticalPayload = false;
-  if (vehicle.type === 'TRACTOR' && trailer) {
+  if(drawbar){effectivePayloadKg=towing;}else if (vehicle.type === 'TRACTOR' && trailer) {
     if (trailerPayloadKg === null) {
       missingCriticalPayload = true;
       effectivePayloadKg = null;

@@ -16,6 +16,8 @@ import { RegionalField } from '@/features/accounts/regional-field';
 import { FinanceCalculator, type QuotePrefill } from './finance-calculator';
 import { useMarketCopy, type MarketView } from './marketplace-copy';
 import { marketKey, useMarketQuery, useMarketWrite, type Listing } from './marketplace-api';
+import { BodyOptions } from './cargo-fields';
+import { ManifestPlanner } from './manifest-planner';
 import { MarketListingEditor } from './marketplace-editor';
 import { ReturnLoadsPanel, SmartMatchingPanel } from './marketplace-matching';
 import { MarketBids } from './marketplace-offers';
@@ -200,6 +202,9 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
           <FormField label={tr('Araç tipi', 'Vehicle type', 'Fahrzeugtyp')}><select name="vehicleType" defaultValue={filters.vehicleType ?? ""}><option value="">—</option>
             {vehicleTypeSchema.options.filter(code => code !== 'TRAILER').map(code => <option key={code} value={code}>{term(code)}</option>)}
           </select></FormField>
+          <FormField label={tr('Kasa','Body','Aufbau')}><select name="body" defaultValue={filters.body}><BodyOptions/></select></FormField>
+          <FormField label="Max. m³"><input type="number" min="0.01" step="any" name="maxVolume" defaultValue={filters.maxVolume}/></FormField>
+          <FormField label={tr('Azami palet','Max. pallets','Max. Paletten')}><input type="number" min="1" name="maxPallets" defaultValue={filters.maxPallets}/></FormField>
           <FormField label={tr('Dorse tipi', 'Trailer type', 'Aufliegertyp')}><select name="trailerKind" defaultValue={filters.trailerKind ?? ""}><option value="">—</option>
             {trailerKind.options.map(code => <option key={code} value={code}>{term(code)}</option>)}
           </select></FormField>
@@ -268,6 +273,9 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
           <Vehicle type={preview.terms.mode + ' · ' + preview.terms.weightKg.toLocaleString(locale) + ' kg'} />
           <dl className="finance-compact">
             <div><dt>{tr('Yük', 'Cargo', 'Fracht')}</dt><dd>{preview.terms.category}</dd></div>
+            {preview.terms.shipment&&<div><dt>{tr('Paketler','Packages','Packstücke')}</dt>
+              <dd>{preview.terms.shipment.lines.map((l,i)=><span key={i}>{l.quantity} × {l.kg} kg · {l.unit} {l.sizeMm?.join(' × ')} {l.sizeMm?'mm':''} </span>)}
+                {preview.terms.shipment.shared?tr('Paylaşılabilir','Shared use','Teilbar'):tr('Özel','Exclusive','Exklusiv')}</dd></div>}
             <div><dt>{tr('Ekipman', 'Equipment', 'Aufbau')}</dt><dd>{[preview.terms.equipment, ...[preview.terms.vehicleType, preview.terms.trailerKind].map(code => code && term(code))].filter(Boolean).join(' · ') || '—'}</dd></div>
             <div><dt>{t.status}</dt><dd>{status(preview.status)}</dd></div>
           </dl>
@@ -467,6 +475,8 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
   const date = (value: string) => formatOperationTime(value, locale, timeZone);
   return <>
     <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
+    {['OWNER','ADMIN'].includes(context.organization.role)&&list.data?.some(j=>j.carrier.id===context.organization.id)&&
+      <ManifestPlanner context={context} bookings={list.data} timeZone={timeZone}/>}
     {!!list.data?.length && <div className="private-panel market-results"><OperationTable title={tr('Taşıma işleri', 'Transport jobs', 'Transportaufträge')}
       items={list.data} fields={[
         { id: 'job', label: tr('Yük', 'Load', 'Fracht'), render: item => <Button className="secondary" onClick={() => setSelected(item.id)}>{item.listing.title}</Button> },
@@ -486,6 +496,11 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
         {row.terms.conditions && <div><dt>{tr('Ticari şartlar', 'Commercial terms', 'Geschäftsbedingungen')}</dt><dd>{row.terms.conditions}</dd></div>}
         <div><dt>{tr('Yükleme ve teslim', 'Pickup and delivery', 'Abholung und Zustellung')}</dt><dd>{date(row.terms.pickupAt)} → {date(row.terms.deliveryAt)} · {timeZone}</dd></div>
         {row.transportStatus && <div><dt>{tr('Sefer durumu', 'Trip status', 'Fahrtstatus')}</dt><dd>{status(row.transportStatus)}</dd></div>}
+        {row.rescheduledAt&&<p>{tr('Yeni deneme','Next attempt','Neuer Versuch')} · {date(row.rescheduledAt)}</p>}
+        {row.handlingHistory?.map((e,i)=><div key={i}>
+          <dt>{date(e.at)} · {e.pickup?tr('Alım','Pickup','Abholung'):tr('Teslim','Delivery','Zustellung')}</dt>
+          <dd>{e.quantities.join(' / ')} · {e.outcome} {e.proof?' · ePOD':''}</dd>
+        </div>)}
         {row.privateTerms && <div><dt>{tr('Adres ve irtibat', 'Address and contact', 'Adresse und Kontakt')}</dt><dd>{
           [row.privateTerms.originAddress, row.privateTerms.destinationAddress, row.privateTerms.contact].filter(Boolean).join(' · ') || '—'}</dd></div>}
         </dl>
@@ -507,7 +522,7 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
           onClick={() => write.mutate({ method: 'PATCH', path: '/bookings/' + row.id + '/confirm', body: { version: row.bidVersion, confirm } })}>
           {confirm ? tr('Şartları onayla', 'Confirm terms', 'Bedingungen bestätigen') : tr('Reddet', 'Reject', 'Ablehnen')}
         </Button>)}</div>}
-      {row.freightId && !row.transportStatus && context.organization.role !== 'VIEWER' && <Button onClick={() => {
+      {row.freightId && !row.listing.shipment?.shared && !row.transportStatus && context.organization.role !== 'VIEWER' && <Button onClick={() => {
         if (row.freightId) planTrip({ freightId: row.freightId, pickupAt: row.terms.pickupAt, deliveryAt: row.terms.deliveryAt, title: row.listing.title });
       }}>{tr('Sefer planla', 'Plan trip', 'Fahrt planen')}</Button>}
       {write.error && <p role="alert">{errorText(write.error)}</p>}

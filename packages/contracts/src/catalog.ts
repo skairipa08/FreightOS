@@ -1,3 +1,4 @@
+import { cargoSpace } from './consolidation';
 import { z } from 'zod';
 import { idSchema } from './index';
 import { curveSchema, decimalInput, energySchema, evidenceClass } from './finance';
@@ -18,6 +19,13 @@ export const unitForEnergy: Record<z.infer<typeof energySchema>, z.infer<typeof 
   DIESEL: 'L_100KM', HVO: 'L_100KM', B100: 'L_100KM', LNG: 'KG_100KM', CNG: 'KG_100KM', ELECTRIC: 'KWH_100KM', HYDROGEN: 'KG_100KM',
 };
 export const vehicleTechnical = z.strictObject({
+  bodyKind: z.enum(['PICKUP','PANEL']).optional(), runningOrderKg: mass.optional(),
+  declaredCapacityExDriverKg: mass.optional(), bayWidthMm: dimension.optional(),
+  brakedTowKg: mass.optional(), unbrakedTowKg: mass.optional(),
+  chassisPayloadKg: mass.optional(), maxBodyLengthMm: dimension.optional(),
+  technicalGrossKg: mass.optional(), declaredLegalKg: mass.optional(),
+  wheelbaseMm: dimension.optional(), bayLengthMm: dimension.optional(), bayHeightMm: dimension.optional(), betweenArchesMm: dimension.optional(),
+  rearDoorHeightMm: dimension.optional(), batteryNominalKwh: number.optional(), massBasis: text.optional(),
   curbKg: mass, maxGrossKg: mass, maxCombinationKg: mass, payloadKg: mass,
   axleConfiguration: text, axleCount: z.number().int().min(1).max(20).nullable().default(null),
   lengthMm: dimension, widthMm: dimension, heightMm: dimension, transmission: text,
@@ -26,9 +34,10 @@ export const vehicleTechnical = z.strictObject({
   auxiliaryEnergy: energySchema.nullable().default(null),
 }).refine(row => !row.maxGrossKg || !row.curbKg || row.maxGrossKg > row.curbKg);
 export const registeredTechnical = z.strictObject({
+  space: cargoSpace.optional(),
   energy: energySchema.nullable().default(null), curbKg: mass, maxGrossKg: mass, maxCombinationKg: mass,
   heightMm: dimension, axleConfiguration: text, trailerKind: trailerKind.nullable().default(null),
-}).refine(row => !row.maxGrossKg || !row.curbKg || row.maxGrossKg > row.curbKg);
+}).refine(row => !row.energy || !row.space?.powertrain).refine(row => !row.maxGrossKg || !row.curbKg || row.maxGrossKg > row.curbKg);
 
 export const catalogSourceInput = z.strictObject({
   key, publisher: name, url: z.url({ protocol: /^https$/ }).optional(),
@@ -40,10 +49,16 @@ const base = { key, name, evidence: evidenceClass, sourceRef: z.string().trim().
   observedOn: z.iso.date().optional(), validFrom: z.iso.date().optional(), validTo: z.iso.date().optional() };
 export const catalogVariant = z.strictObject({
   ...base, kind: z.literal('VARIANT'), manufacturer: name, family: name, category: catalogCategory,
-  fromYear: year, toYear: year, market: text,
+  powertrainLabel: text.optional(), fromYear: year, toYear: year, market: text,
   engine: z.strictObject({ family: name, energy: energySchema, displacementL: number, powerKw: number, powerPs: number }).nullable().default(null),
   trailerKind: trailerKind.nullable().default(null), technical: vehicleTechnical.optional(),
 });
+// Preserve unsupported propulsion on light vehicles instead of implicitly treating liquid fuel as a diesel model.
+export function catalogPowertrain(variant?: z.infer<typeof catalogVariant>) {
+  if (variant?.powertrainLabel === 'Petrol') return 'PETROL';
+  if (variant?.powertrainLabel?.split(/\s+/).includes('MHEV')) return 'HYBRID';
+  return undefined;
+}
 export const catalogCandidate = z.strictObject({
   ...base, kind: z.literal('CANDIDATE'), manufacturer: name, family: name, historic: z.boolean(),
 });
@@ -56,7 +71,7 @@ export const catalogCurve = z.strictObject({
 export const catalogObservation = z.strictObject({
   ...base, kind: z.literal('OBSERVATION'), variantKey: key.optional(), mission: catalogMission.optional(),
   context: z.enum(['ROAD_TEST', 'CONTROLLED_TEST', 'SIMULATION', 'FLEET_STUDY']), energy: energySchema, unit: consumptionUnit,
-  consumption: decimalInput, distanceKm: number, payloadKg: mass, grossKg: mass, speedKmh: number,
+  upperConsumption: decimalInput.optional(), consumption: decimalInput, distanceKm: number, payloadKg: mass, grossKg: mass, speedKmh: number,
   includesAdBlue: z.boolean().nullable().default(null), conditions: z.string().trim().min(1).max(200),
 });
 export const catalogRange = z.strictObject({

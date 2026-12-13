@@ -427,6 +427,8 @@ model MarketBidEvent {
 }
 
 model TransportBooking {
+  trackingLinks CustomerTrackingLink[]
+  assignments PlanBooking[]
   id              String @id @db.Uuid
   listingId       String @db.Uuid
   listing         MarketplaceListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
@@ -558,6 +560,8 @@ enum VehicleStatus {
 }
 
 model Vehicle {
+  sharedPlans SharedPlan[] @relation("PlanMotor")
+  trailerPlans SharedPlan[] @relation("PlanTrailer")
   id             String         @id @default(uuid()) @db.Uuid
   organizationId String         @db.Uuid
   organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -699,6 +703,7 @@ enum DriverStatus {
 }
 
 model Driver {
+  sharedPlans SharedPlan[]
   id             String       @id @default(uuid()) @db.Uuid
   organizationId String       @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -730,6 +735,7 @@ enum TripStatus {
 }
 
 model Trip {
+  manifest SharedPlan?
   id               String         @id @default(uuid()) @db.Uuid
   organizationId   String         @db.Uuid
   organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -1903,6 +1909,9 @@ model WaitDisputeEvent {
 }
 
 model CustomerTrackingLink {
+  bookingId            String?      @db.Uuid
+  booking              TransportBooking? @relation(fields:[bookingId], references:[id], onDelete:Restrict)
+  @@index([bookingId])
   id                   String       @id @default(uuid()) @db.Uuid
   organizationId       String       @db.Uuid
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -2000,4 +2009,56 @@ model CpieCalibrationProposal {
 
   @@unique([organizationId, targetScope, versionNumber])
   @@index([organizationId, status, createdAt])
+}
+
+enum PlanState {
+ DRAFT
+ RESERVED
+ CONFIRMED
+ RUNNING
+ DELIVERED
+ COMPLETED
+ RELEASED
+}
+
+model SharedPlan {
+ id String @id @db.Uuid
+ organizationId String @db.Uuid
+ vehicleId String @db.Uuid
+ vehicle Vehicle @relation("PlanMotor",fields:[organizationId,vehicleId], references:[organizationId,id])
+ driverId String @db.Uuid
+ driver Driver @relation(fields:[organizationId,driverId], references:[organizationId,id])
+ trailerId String? @db.Uuid
+ trailer Vehicle? @relation("PlanTrailer",fields:[organizationId,trailerId],references:[organizationId,id],onDelete:Restrict,map:"plan_trailer")
+ tripId String? @unique @db.Uuid
+ trip Trip? @relation(fields:[tripId],references:[id])
+ state PlanState @default(DRAFT)
+ version Int @default(1)
+ snapshot Json
+ starts DateTime @db.Timestamptz(3)
+ ends DateTime @db.Timestamptz(3)
+ expires DateTime? @db.Timestamptz(3)
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ bookings PlanBooking[]
+ events PlanEvent[]
+ @@index([organizationId,state,starts,ends])
+}
+
+model PlanBooking {
+ planId String @db.Uuid
+ plan SharedPlan @relation(fields:[planId],references:[id])
+ bookingId String @db.Uuid
+ booking TransportBooking @relation(fields:[bookingId],references:[id])
+ @@id([planId,bookingId])
+ @@index([bookingId])
+}
+
+model PlanEvent {
+ planId String @db.Uuid
+ plan SharedPlan @relation(fields:[planId],references:[id])
+ version Int
+ actorId String @db.Uuid
+ occurredAt DateTime @default(now()) @db.Timestamptz(3)
+ detail Json
+ @@id([planId,version])
 }

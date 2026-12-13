@@ -1,3 +1,5 @@
+import { manifestCommand } from './manifest-execution';
+import {marketTerms,marketBidTerms} from '@freightos/contracts';
 import {
   BadRequestException,
   ConflictException,
@@ -191,6 +193,7 @@ export function serializeTrackingLink(row: CustomerTrackingLink): CustomerTracki
     id: row.id,
     organizationId: row.organizationId,
     tripId: row.tripId,
+    bookingId:row.bookingId,
     allowEpodSummary: row.allowEpodSummary,
     allowCmrStatus: row.allowCmrStatus,
     redactFinancials: row.redactFinancials,
@@ -1306,12 +1309,18 @@ export class DocumentsService {
 
       const rawToken = randomBytes(24).toString('base64url');
       const tokenHash = hashOpaqueToken(rawToken);
+      const shared=await tx.sharedPlan.findUnique({where:{tripId:trip.id},select:{id:true,state:true}});
+      if(shared?.state==='RELEASED')throw new NotFoundException();
+      if(shared&&!input.bookingId)operationConflict('SHARED_TRACKING_RESTRICTED','Birleşik seferin tamamı paylaşılamaz.');
+      if(input.bookingId && (!shared||!await tx.planBooking.findFirst({where:{
+        planId:shared.id,bookingId:input.bookingId,booking:{carrierId:organizationId,status:'CONFIRMED'}
+      }}))) throw new NotFoundException();
       const link = await tx.customerTrackingLink.create({
         data: {
           id: randomUUID(),
           organizationId,
           tripId: input.tripId,
-          tokenHash,
+          tokenHash,bookingId:input.bookingId,
           allowEpodSummary: input.allowEpodSummary,
           allowCmrStatus: input.allowCmrStatus,
           redactFinancials: true,
@@ -1364,6 +1373,36 @@ export class DocumentsService {
       throw new NotFoundException();
     }
 
+    if(link.bookingId){
+      const bookingId=link.bookingId;
+      const plan=await this.store.db.sharedPlan.findUnique({where:{tripId:link.tripId},select:{
+        bookings:{where:{bookingId,booking:{carrierId:link.organizationId,status:'CONFIRMED'}},select:{booking:{select:{snapshot:true}}}},
+        events:{orderBy:{version:'asc'},select:{detail:true,occurredAt:true}}
+      }});
+      if(!plan?.bookings.length)throw new NotFoundException();
+      const data=plan.bookings[0].booking.snapshot as {listing:unknown;terms:unknown};
+      const listing=marketTerms.parse(data.listing),bid=marketBidTerms.parse(data.terms);
+      const accepted=plan.events.flatMap(row=>{
+        const event=manifestCommand(row.detail)?.event;
+        return event?.stop.slice(1)===bookingId?[{event,at:row.occurredAt}]:[];
+      });
+      const deliveries=accepted.filter(x=>x.event.stop==='D'+bookingId);
+      const proofs=new Set(deliveries.map(x=>x.event.evidenceId));
+      const total=listing.shipment?.lines.reduce((n,l)=>n+l.quantity,0)??1;
+      const delivered=deliveries.reduce((n,x)=>n+x.event.quantities.reduce((s,v)=>s+v,0),0)===total;
+      const cmr=link.allowCmrStatus?await this.store.db.cmrDocument.findFirst({
+        where:{organizationId:link.organizationId,bookingId,tripId:link.tripId},orderBy:{createdAt:'desc'}
+      }):null;
+      return {tripReference:'ML-'+link.id.slice(0,8),tripStatus:delivered?'DELIVERED':accepted.length?'IN_TRANSIT':'PLANNED',
+        originCity:listing.originCity,originCountry:listing.originCountry,destinationCity:listing.destinationCity,
+        destinationCountry:listing.destinationCountry,plannedPickup:bid.pickupAt,plannedDelivery:bid.deliveryAt,
+        deliveredAt:delivered?deliveries.at(-1)!.at.toISOString():null,
+        cmrStatus:cmr?.status??null,cmrLegalValidityStatus:cmr?.legalValidityStatus??null,
+        epodSummary:link.allowEpodSummary?link.trip.epodRecords.filter(e=>proofs.has(e.id)).map(e=>({
+          stopSequence:1,deliveryStatus:e.deliveryStatus,verificationStatus:e.verificationStatus,
+          deliveredAtUtc:e.deliveredAtUtc.toISOString(),reservations:null})):null,
+        redactedFieldsNotice:['DRIVER_IDENTITY','DRIVER_LICENSE','ADR_PERSONAL_DOCUMENTS','FREIGHT_PRICE','INVOICES','CARRIER_COSTS','OTHER_BOOKINGS']};
+    }
     const snap = (link.trip.snapshot ?? {}) as {
       originCity?: string;
       originCountry?: string;

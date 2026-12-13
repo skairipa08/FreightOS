@@ -78,6 +78,7 @@ export function FinanceEntries({ organizationId, queryKey, trip, kind }: Finance
     }
     const data = entryInput.safeParse({
       id: entryId, category: form.get('category'), currency: form.get('currency'), quantity: amountField(form, 'quantity'),
+      taxBasis:formText(form,'taxBasis')||undefined,
       unitPrice: amountField(form, 'unitPrice'), tax: amountField(form, 'tax'), transactionOn: form.get('date'), unit: formText(form, 'unit'),
       description: formText(form, 'description'), externalRef: formText(form, 'invoice') || undefined,
       agreed: amountField(form, 'agreed'), collection: form.get('collection') ?? undefined,
@@ -112,7 +113,10 @@ export function FinanceEntries({ organizationId, queryKey, trip, kind }: Finance
             <DecimalField name="quantity" caption={label('quantity')} required defaultValue="1" />
             <FormField label={label('unit')}><input name="unit" defaultValue="trip" required maxLength={32} /></FormField>
             <DecimalField name="unitPrice" caption={label('unitPrice')} required />
-            <DecimalField name="tax" caption={label('tax')} />
+            <FinanceSelect name="taxBasis" label={label('taxBasis')}><option value="">—</option>
+              <option value="NET">{label('NET')}</option><option value="GROSS">{label('GROSS')}</option>
+            </FinanceSelect>
+            <DecimalField name="tax"  caption={label('tax')} />
             <FormField label={label(revenue ? 'revenueRef' : 'invoice')}><input name="invoice" required={revenue} maxLength={120} /></FormField>
             <FormField label={label('source')}><input name="source" maxLength={120} /></FormField>
             {revenue ? <>

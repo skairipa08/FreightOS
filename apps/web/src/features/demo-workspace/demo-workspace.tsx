@@ -73,7 +73,7 @@ export default function DemoWorkspace({ section }: { section: DemoSection }) {
     client.clear();
     store.changeRole(next);
     setRole(next);
-    router.replace(demoHref('overview'));
+    if (section !== 'overview') router.replace(demoHref('overview'));
   };
   const marketViews: MarketView[] = [
     role === 'carrier' ? 'market' : 'marketListings', 'marketBids', 'marketJobs', 'marketMessages', 'marketNotices',

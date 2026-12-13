@@ -6,9 +6,9 @@ import { seedCatalog } from './src/catalog-starter';
 
 async function run() {
   const [command, manifestFile, dataFile] = process.argv.slice(2);
-  const client = command === 'validate' ? null : new PrismaClient();
+  const client = ['validate','check-seed'].includes(command) ? null : new PrismaClient();
   try {
-    if (command === 'seed' && client) {
+    if (['seed','check-seed'].includes(command)) {
       process.stdout.write(JSON.stringify(await seedCatalog(client), null, 2) + '\n');
       return;
     }

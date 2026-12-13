@@ -2,7 +2,7 @@ import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { energySchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, trailerKind, vehicleBaseStatusSchema,
+import { catalogPowertrain, energySchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, trailerKind, vehicleBaseStatusSchema,
   vehicleInputSchema, vehiclePageSchema, vehicleQuerySchema, vehicleSchema, vehicleStatusSchema, vehicleTypeSchema,
   type CatalogItem, type Vehicle, type VehicleInput, type VehicleQuery } from '@freightos/contracts';
 import { Plus } from 'lucide-react';
@@ -13,6 +13,8 @@ import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FormField } from '@/components/ui/form-field';
 import { ApiError } from './api-client';
+import { VehicleMark } from './vehicle-mark';
+import { SpaceFields, readSpace } from './cargo-fields';
 import { useCatalogCopy } from './catalog-copy';
 import { useDocumentsApi } from './documents-api';
 import { useDocumentsCopy } from './documents-copy';
@@ -78,7 +80,7 @@ export function Fleet({ organization, userId, expire, demo }: OperationContext) 
     {data && <>
       {data.items.length > 0 && <OperationTable title={label('vehicles')} items={data.items} fields={[
         { id: 'plate', label: label('plate'), render: v => <strong translate="no">{v.plate} <small>{v.plateCountry}</small></strong> },
-        { id: 'type', label: label('type'), render: v => label(v.type) },
+        { id: 'type', label: label('type'), render: v => <><VehicleMark type={v.type} body={v.registeredTechnical?.space?.body}/>{label(v.type)}</> },
         { id: 'model', label: label('model'), render: v => v.make + ' ' + v.model },
         { id: 'capacity', label: label('payloadKg'), render: v => number(v.payloadKg, 'kg') },
         { id: 'distance', label: label('odometerKm'), render: v => number(v.odometerKm, 'km') },
@@ -143,10 +145,10 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
       plateCountry: formText(form, 'plateCountry').toUpperCase(), type: form.get('type'), status: form.get('status'),
       odometerKm: form.get('type') === 'TRAILER' ? null : formNumber(form, 'odometerKm'),
       catalogVariantId: formText(form, 'catalogVariantId') || null,
-      registeredTechnical: Object.fromEntries([
+      registeredTechnical: {space:readSpace(form,vehicle?.registeredTechnical?.space),...Object.fromEntries([
         ...confirmedNumbers.map(field => [field, formNumber(form, field)]),
         ...['energy', 'axleConfiguration', 'trailerKind'].map(field => [field, formText(form, field) || null]),
-      ]),
+      ])},
     });
     if (!input.success) { setInvalid(true); return; }
     if (id) {
@@ -176,7 +178,7 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
       {vehicle.registeredTechnical && Object.values(vehicle.registeredTechnical).some(value => value !== null) &&
         <details><summary>{catalogLabel('documents')}</summary><dl>{Object.entries(vehicle.registeredTechnical)
           .filter(([, value]) => value !== null).map(([key, value]) => <div key={key}>
-            <dt>{catalogLabel(key)}</dt><dd>{typeof value === 'string' ? catalogLabel(value) : readNumber(value)}</dd></div>)}</dl></details>}
+            <dt>{catalogLabel(key)}</dt><dd>{typeof value === 'string' ? catalogLabel(value) : typeof value==='object' ? value?.body : readNumber(value)}</dd></div>)}</dl></details>}
       {catalog.data && <details><summary>{catalogLabel('catalogDetails')}</summary><CatalogSummary item={catalog.data} /></details>}
       {canManage && <div className="private-actions">
         <Button className="secondary" onClick={() => change('edit')}>{t.edit}</Button>
@@ -243,9 +245,16 @@ function VehicleForm({ context, vehicle, linked, submit, cancel, pending }: {
       <FormField label={t.status}><select name="status" defaultValue={vehicle?.baseStatus ?? 'AVAILABLE'}>
         {vehicleBaseStatusSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
     </div>
+    <SpaceFields key={'space-'+(picked?.id??'manual')} value={vehicle?.registeredTechnical?.space ?? (defaults?.technical?.bodyKind ? {
+      body:defaults.technical.bodyKind==='PICKUP'?'OPEN':'PANEL',source:defaults.sourceRef.slice(0,120),
+      equipment:[], powertrain:catalogPowertrain(defaults),lengthMm:defaults.technical.bayLengthMm??undefined,
+      widthMm:defaults.technical.bayWidthMm??undefined,heightMm:defaults.technical.bayHeightMm??undefined,
+      externalMm:defaults.technical.lengthMm && defaults.technical.widthMm && defaults.technical.heightMm ?
+        [defaults.technical.lengthMm,defaults.technical.widthMm,defaults.technical.heightMm] : undefined
+    }:undefined)}/>
     <details className="catalog-picker"><summary>{catalogLabel('documents')}</summary>
       <div className="finance-fields" key={type}>
-        {confirmedNumbers.filter(field => field !== 'maxCombinationKg' || type === 'TRACTOR').map(field =>
+        {confirmedNumbers.filter(field => field !== 'maxCombinationKg' || type !== 'TRAILER').map(field =>
           <FormField key={field} label={catalogLabel(field)}><input name={field} type="number" min={1}
             max={field === 'heightMm' ? 50000 : 150000} defaultValue={vehicle?.registeredTechnical?.[field] ?? undefined} /></FormField>)}
         <FormField label={catalogLabel('axleConfiguration')}><input name="axleConfiguration"
@@ -253,7 +262,7 @@ function VehicleForm({ context, vehicle, linked, submit, cancel, pending }: {
         {type === 'TRAILER' ? <FormField label={catalogLabel('trailerKind')}><select name="trailerKind"
           defaultValue={vehicle?.registeredTechnical?.trailerKind ?? ''}><option value="">{catalogLabel('none')}</option>
           {trailerKind.options.map(value => <option key={value} value={value}>{catalogLabel(value)}</option>)}</select></FormField>
-          : <FormField label={catalogLabel('energy')}><select name="energy" defaultValue={vehicle?.registeredTechnical?.energy ?? ''}>
+          : <FormField label={catalogLabel('energy')}><select name="energy" disabled={!!catalogPowertrain(defaults)} defaultValue={vehicle?.registeredTechnical?.energy ?? ''}>
             <option value="">{catalogLabel('none')}</option>
             {energySchema.options.map(value => <option key={value} value={value}>{catalogLabel(value)}</option>)}</select></FormField>}
       </div>

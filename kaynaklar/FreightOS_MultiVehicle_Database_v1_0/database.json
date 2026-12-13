@@ -1,0 +1,3014 @@
+{
+  "version": "1.0",
+  "records": [
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-mercedes-benz-actros",
+      "name": "Actros",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Mercedes-Benz",
+      "family": "Actros",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-mercedes-benz-actros-l",
+      "name": "Actros L",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Mercedes-Benz",
+      "family": "Actros L",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-mercedes-benz-arocs",
+      "name": "Arocs",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Mercedes-Benz",
+      "family": "Arocs",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-mercedes-benz-eactros",
+      "name": "eActros",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Mercedes-Benz",
+      "family": "eActros",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-mercedes-benz-axor",
+      "name": "Axor",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Mercedes-Benz",
+      "family": "Axor",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-mercedes-benz-actros-mp1-mp4",
+      "name": "Actros MP1–MP4",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Mercedes-Benz",
+      "family": "Actros MP1–MP4",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-volvo-fh",
+      "name": "FH",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Volvo",
+      "family": "FH",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-volvo-fh-aero",
+      "name": "FH Aero",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Volvo",
+      "family": "FH Aero",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-volvo-fh16",
+      "name": "FH16",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Volvo",
+      "family": "FH16",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-volvo-fm",
+      "name": "FM",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Volvo",
+      "family": "FM",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-volvo-fmx",
+      "name": "FMX",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Volvo",
+      "family": "FMX",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-volvo-fh12",
+      "name": "FH12",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Volvo",
+      "family": "FH12",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-volvo-fh13",
+      "name": "FH13",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Volvo",
+      "family": "FH13",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-scania-r",
+      "name": "R",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Scania",
+      "family": "R",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-scania-s",
+      "name": "S",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Scania",
+      "family": "S",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-scania-g",
+      "name": "G",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Scania",
+      "family": "G",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-scania-p",
+      "name": "P",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Scania",
+      "family": "P",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-scania-4-serisi",
+      "name": "4 Serisi",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Scania",
+      "family": "4 Serisi",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-man-tgx",
+      "name": "TGX",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "MAN",
+      "family": "TGX",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-man-tgs",
+      "name": "TGS",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "MAN",
+      "family": "TGS",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-man-tgm",
+      "name": "TGM",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "MAN",
+      "family": "TGM",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-man-etgx",
+      "name": "eTGX",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "MAN",
+      "family": "eTGX",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-man-tga",
+      "name": "TGA",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "MAN",
+      "family": "TGA",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-man-f2000",
+      "name": "F2000",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "MAN",
+      "family": "F2000",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-daf-xf",
+      "name": "XF",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "DAF",
+      "family": "XF",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-daf-xg",
+      "name": "XG",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "DAF",
+      "family": "XG",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-daf-xg-plus",
+      "name": "XG+",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "DAF",
+      "family": "XG+",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-daf-xd",
+      "name": "XD",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "DAF",
+      "family": "XD",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-daf-xb",
+      "name": "XB",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "DAF",
+      "family": "XB",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-daf-xf95",
+      "name": "XF95",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "DAF",
+      "family": "XF95",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-daf-xf105",
+      "name": "XF105",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "DAF",
+      "family": "XF105",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-daf-cf",
+      "name": "CF",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "DAF",
+      "family": "CF",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-daf-lf",
+      "name": "LF",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "DAF",
+      "family": "LF",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-renault-trucks-t",
+      "name": "T",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Renault Trucks",
+      "family": "T",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-renault-trucks-t-high",
+      "name": "T High",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Renault Trucks",
+      "family": "T High",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-renault-trucks-c",
+      "name": "C",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Renault Trucks",
+      "family": "C",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-renault-trucks-k",
+      "name": "K",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Renault Trucks",
+      "family": "K",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-renault-trucks-d",
+      "name": "D",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Renault Trucks",
+      "family": "D",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-renault-trucks-e-tech-t",
+      "name": "E-Tech T",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Renault Trucks",
+      "family": "E-Tech T",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-renault-trucks-premium",
+      "name": "Premium",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Renault Trucks",
+      "family": "Premium",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-renault-trucks-magnum",
+      "name": "Magnum",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Renault Trucks",
+      "family": "Magnum",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-renault-trucks-kerax",
+      "name": "Kerax",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Renault Trucks",
+      "family": "Kerax",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-iveco-s-way",
+      "name": "S-Way",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Iveco",
+      "family": "S-Way",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-iveco-x-way",
+      "name": "X-Way",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Iveco",
+      "family": "X-Way",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-iveco-t-way",
+      "name": "T-Way",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Iveco",
+      "family": "T-Way",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-iveco-eurocargo",
+      "name": "Eurocargo",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Iveco",
+      "family": "Eurocargo",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-iveco-stralis",
+      "name": "Stralis",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Iveco",
+      "family": "Stralis",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-iveco-eurostar",
+      "name": "EuroStar",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Iveco",
+      "family": "EuroStar",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-iveco-trakker",
+      "name": "Trakker",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Iveco",
+      "family": "Trakker",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-ford-trucks-f-max",
+      "name": "F-MAX",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Ford Trucks",
+      "family": "F-MAX",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-ford-trucks-f-line",
+      "name": "F-Line",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Ford Trucks",
+      "family": "F-Line",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-ford-trucks-cargo-1838",
+      "name": "Cargo 1838",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Ford Trucks",
+      "family": "Cargo 1838",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-ford-trucks-cargo-1846",
+      "name": "Cargo 1846",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Ford Trucks",
+      "family": "Cargo 1846",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-ford-trucks-cargo-1848",
+      "name": "Cargo 1848",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Ford Trucks",
+      "family": "Cargo 1848",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-bmc-tugra",
+      "name": "Tuğra",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "BMC",
+      "family": "Tuğra",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-bmc-professional",
+      "name": "Professional",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "BMC",
+      "family": "Professional",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-tatra-phoenix",
+      "name": "Phoenix",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Tatra",
+      "family": "Phoenix",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-tatra-force",
+      "name": "Force",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Tatra",
+      "family": "Force",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-tatra-t815",
+      "name": "T815",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Tatra",
+      "family": "T815",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-sisu-polar",
+      "name": "Polar",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Sisu",
+      "family": "Polar",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-sisu-e11",
+      "name": "E11",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Sisu",
+      "family": "E11",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-sisu-e12",
+      "name": "E12",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Sisu",
+      "family": "E12",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-sisu-e14",
+      "name": "E14",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Sisu",
+      "family": "E14",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-sisu-e18",
+      "name": "E18",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Sisu",
+      "family": "E18",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-fuso-canter",
+      "name": "Canter",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Fuso",
+      "family": "Canter",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-fuso-ecanter",
+      "name": "eCanter",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Fuso",
+      "family": "eCanter",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-fuso-eski-canter",
+      "name": "Eski Canter",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Fuso",
+      "family": "Eski Canter",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-isuzu-n",
+      "name": "N",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Isuzu",
+      "family": "N",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-isuzu-f",
+      "name": "F",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Isuzu",
+      "family": "F",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-isuzu-npr",
+      "name": "NPR",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Isuzu",
+      "family": "NPR",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-isuzu-nqr",
+      "name": "NQR",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Isuzu",
+      "family": "NQR",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-isuzu-fsr",
+      "name": "FSR",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Isuzu",
+      "family": "FSR",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-hyundai-xcient",
+      "name": "XCIENT",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Hyundai",
+      "family": "XCIENT",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-hyundai-xcient-fuel-cell",
+      "name": "XCIENT Fuel Cell",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Hyundai",
+      "family": "XCIENT Fuel Cell",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-hyundai-trago",
+      "name": "Trago",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Hyundai",
+      "family": "Trago",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-byd-etm6",
+      "name": "ETM6",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "BYD",
+      "family": "ETM6",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-byd-eth8",
+      "name": "ETH8",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "BYD",
+      "family": "ETH8",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-foton-auman",
+      "name": "Auman",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Foton",
+      "family": "Auman",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-sitrak-c7h",
+      "name": "C7H",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Sitrak",
+      "family": "C7H",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-sitrak-c9h",
+      "name": "C9H",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Sitrak",
+      "family": "C9H",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-shacman-x3000",
+      "name": "X3000",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Shacman",
+      "family": "X3000",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-shacman-x5000",
+      "name": "X5000",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Shacman",
+      "family": "X5000",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-shacman-x6000",
+      "name": "X6000",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Shacman",
+      "family": "X6000",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-shacman-f2000",
+      "name": "F2000",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Shacman",
+      "family": "F2000",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-shacman-f3000",
+      "name": "F3000",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Shacman",
+      "family": "F3000",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-kamaz-5490",
+      "name": "5490",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Kamaz",
+      "family": "5490",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-kamaz-54901",
+      "name": "54901",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Kamaz",
+      "family": "54901",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-kamaz-5460",
+      "name": "5460",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "Kamaz",
+      "family": "5460",
+      "historic": true
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-maz-5440",
+      "name": "5440",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "MAZ",
+      "family": "5440",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CANDIDATE",
+      "key": "candidate-maz-6430",
+      "name": "6430",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 3",
+      "manufacturer": "MAZ",
+      "family": "6430",
+      "historic": false
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CURVE",
+      "key": "p01",
+      "name": "P01",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+      "mission": "LONG_HAUL",
+      "trailerKind": "CURTAINSIDER",
+      "axleConfiguration": "4x2",
+      "approximateCurbKg": 15000,
+      "maxGrossKg": 40000,
+      "review": "RESEARCH",
+      "configuration": {
+        "energy": "DIESEL",
+        "unit": "L_100KM",
+        "configuration": "TRACTOR_TRAILER",
+        "basis": "PAYLOAD_KG",
+        "includesAdBlue": false,
+        "includesIdle": false,
+        "includesAuxiliary": false,
+        "points": [
+          {
+            "kg": "0",
+            "consumption": "19"
+          },
+          {
+            "kg": "5000",
+            "consumption": "21"
+          },
+          {
+            "kg": "10000",
+            "consumption": "23"
+          },
+          {
+            "kg": "15000",
+            "consumption": "25"
+          },
+          {
+            "kg": "20000",
+            "consumption": "27"
+          },
+          {
+            "kg": "25000",
+            "consumption": "29"
+          }
+        ]
+      }
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CURVE",
+      "key": "p02",
+      "name": "P02",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+      "mission": "LONG_HAUL",
+      "trailerKind": "CURTAINSIDER",
+      "axleConfiguration": "4x2",
+      "approximateCurbKg": 15000,
+      "maxGrossKg": 40000,
+      "review": "RESEARCH",
+      "configuration": {
+        "energy": "DIESEL",
+        "unit": "L_100KM",
+        "configuration": "TRACTOR_TRAILER",
+        "basis": "PAYLOAD_KG",
+        "includesAdBlue": false,
+        "includesIdle": false,
+        "includesAuxiliary": false,
+        "points": [
+          {
+            "kg": "0",
+            "consumption": "21"
+          },
+          {
+            "kg": "5000",
+            "consumption": "23.4"
+          },
+          {
+            "kg": "10000",
+            "consumption": "25.8"
+          },
+          {
+            "kg": "15000",
+            "consumption": "28.2"
+          },
+          {
+            "kg": "20000",
+            "consumption": "30.6"
+          },
+          {
+            "kg": "25000",
+            "consumption": "33"
+          }
+        ]
+      }
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CURVE",
+      "key": "p03",
+      "name": "P03",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+      "mission": "LONG_HAUL",
+      "trailerKind": "CURTAINSIDER",
+      "axleConfiguration": "4x2",
+      "approximateCurbKg": 15000,
+      "maxGrossKg": 40000,
+      "review": "RESEARCH",
+      "configuration": {
+        "energy": "DIESEL",
+        "unit": "L_100KM",
+        "configuration": "TRACTOR_TRAILER",
+        "basis": "PAYLOAD_KG",
+        "includesAdBlue": false,
+        "includesIdle": false,
+        "includesAuxiliary": false,
+        "points": [
+          {
+            "kg": "0",
+            "consumption": "23"
+          },
+          {
+            "kg": "5000",
+            "consumption": "25.6"
+          },
+          {
+            "kg": "10000",
+            "consumption": "28.2"
+          },
+          {
+            "kg": "15000",
+            "consumption": "30.8"
+          },
+          {
+            "kg": "20000",
+            "consumption": "33.4"
+          },
+          {
+            "kg": "25000",
+            "consumption": "36"
+          }
+        ]
+      }
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CURVE",
+      "key": "p04",
+      "name": "P04",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+      "mission": "LONG_HAUL",
+      "trailerKind": "CURTAINSIDER",
+      "axleConfiguration": "4x2",
+      "approximateCurbKg": 15000,
+      "maxGrossKg": 40000,
+      "review": "RESEARCH",
+      "configuration": {
+        "energy": "DIESEL",
+        "unit": "L_100KM",
+        "configuration": "TRACTOR_TRAILER",
+        "basis": "PAYLOAD_KG",
+        "includesAdBlue": false,
+        "includesIdle": false,
+        "includesAuxiliary": false,
+        "points": [
+          {
+            "kg": "0",
+            "consumption": "25"
+          },
+          {
+            "kg": "5000",
+            "consumption": "28"
+          },
+          {
+            "kg": "10000",
+            "consumption": "31"
+          },
+          {
+            "kg": "15000",
+            "consumption": "34"
+          },
+          {
+            "kg": "20000",
+            "consumption": "37"
+          },
+          {
+            "kg": "25000",
+            "consumption": "40"
+          }
+        ]
+      }
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "CURVE",
+      "key": "p05",
+      "name": "P05",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 5 ve 17",
+      "mission": "LONG_HAUL",
+      "trailerKind": "CURTAINSIDER",
+      "axleConfiguration": "4x2",
+      "approximateCurbKg": 15000,
+      "maxGrossKg": 40000,
+      "review": "RESEARCH",
+      "configuration": {
+        "energy": "DIESEL",
+        "unit": "L_100KM",
+        "configuration": "TRACTOR_TRAILER",
+        "basis": "PAYLOAD_KG",
+        "includesAdBlue": false,
+        "includesIdle": false,
+        "includesAuxiliary": false,
+        "points": [
+          {
+            "kg": "0",
+            "consumption": "27"
+          },
+          {
+            "kg": "5000",
+            "consumption": "30"
+          },
+          {
+            "kg": "10000",
+            "consumption": "33"
+          },
+          {
+            "kg": "15000",
+            "consumption": "36"
+          },
+          {
+            "kg": "20000",
+            "consumption": "39"
+          },
+          {
+            "kg": "25000",
+            "consumption": "42"
+          }
+        ]
+      }
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "RANGE",
+      "key": "range-rigid-075",
+      "name": "7.5 t",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 6",
+      "configuration": "RIGID",
+      "emptyMin": "11",
+      "emptyMax": "15",
+      "loadedMin": "15",
+      "loadedMax": "20"
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "RANGE",
+      "key": "range-rigid-12",
+      "name": "12 t",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 6",
+      "configuration": "RIGID",
+      "emptyMin": "14",
+      "emptyMax": "18",
+      "loadedMin": "19",
+      "loadedMax": "24"
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "RANGE",
+      "key": "range-rigid-18",
+      "name": "18 t",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 6",
+      "configuration": "RIGID",
+      "emptyMin": "17",
+      "emptyMax": "22",
+      "loadedMin": "23",
+      "loadedMax": "30"
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "RANGE",
+      "key": "range-rigid-26",
+      "name": "26 t",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 6",
+      "configuration": "RIGID",
+      "emptyMin": "20",
+      "emptyMax": "27",
+      "loadedMin": "28",
+      "loadedMax": "36"
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "RANGE",
+      "key": "range-solo",
+      "name": "4×2",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 6",
+      "configuration": "TRACTOR_SOLO",
+      "emptyMin": "13",
+      "emptyMax": "19",
+      "loadedMin": null,
+      "loadedMax": null
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "RANGE",
+      "key": "range-combination-40",
+      "name": "40 t",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 6",
+      "configuration": "TRACTOR_TRAILER",
+      "emptyMin": "19",
+      "emptyMax": "25",
+      "loadedMin": "29",
+      "loadedMax": "40"
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "RANGE",
+      "key": "range-combination-44",
+      "name": "44 t",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 6",
+      "configuration": "TRACTOR_TRAILER",
+      "emptyMin": "20",
+      "emptyMax": "27",
+      "loadedMin": "32",
+      "loadedMax": "42"
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "RANGE",
+      "key": "range-combination-60",
+      "name": "60 t",
+      "evidence": "C",
+      "sourceRef": "CPIE 0.2 · s. 6",
+      "configuration": "TRACTOR_TRAILER",
+      "emptyMin": "24",
+      "emptyMax": "34",
+      "loadedMin": "39",
+      "loadedMax": "52"
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-scania-super-460-r",
+      "name": "Scania Super 460 R",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "23.61",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-scania-super-500-s",
+      "name": "Scania Super 500 S",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "25.34",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-scania-s770-v8",
+      "name": "Scania S770 V8",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "31.64",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-actros-1845",
+      "name": "Actros 1845",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "25.10",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-actros-1853",
+      "name": "Actros 1853",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "28.73",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-man-tgx-18-510",
+      "name": "MAN TGX 18.510",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "22.68",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-man-tgx-18-680",
+      "name": "MAN TGX 18.680",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "34.13",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-daf-xg-plus-480",
+      "name": "DAF XG+ 480",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "23.25",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-daf-xf105-460",
+      "name": "DAF XF105.460",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "30.29",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-renault-t480-tc",
+      "name": "Renault T480 TC",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "23.51",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-renault-t520-high",
+      "name": "Renault T520 High",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "26.53",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-renault-magnum-520",
+      "name": "Renault Magnum 520",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "33.35",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-iveco-s-way-530",
+      "name": "Iveco S-Way 530",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "26.50",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-iveco-s-way-480",
+      "name": "Iveco S-Way 480",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "24.61",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-iveco-stralis-560",
+      "name": "Iveco Stralis 560",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "33.38",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "freightos-cpie",
+      "kind": "OBSERVATION",
+      "key": "unverified-ford-f-max-500",
+      "name": "Ford F-MAX 500",
+      "evidence": "U",
+      "sourceRef": "CPIE 0.2 · s. 4",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "37.00",
+      "conditions": "Ölçüm koşulları doğrulanmadı."
+    },
+    {
+      "source": "ford-trucks-gen2",
+      "kind": "VARIANT",
+      "key": "ford-f-max-gen2-510",
+      "name": "F-MAX 510",
+      "manufacturer": "Ford Trucks",
+      "family": "F-MAX",
+      "evidence": "A",
+      "sourceRef": "Teknik föy · s. 2",
+      "category": "TRACTOR",
+      "market": "TR",
+      "engine": {
+        "family": "Ecotorq GEN2",
+        "energy": "DIESEL",
+        "displacementL": 12.74,
+        "powerKw": 375,
+        "powerPs": 510
+      },
+      "technical": {
+        "axleConfiguration": "4x2",
+        "axleCount": 2,
+        "euroClass": "Euro 6",
+        "dieselTankL": 600,
+        "adBlueTankL": 78
+      }
+    },
+    {
+      "source": "ford-trucks-gen2",
+      "kind": "VARIANT",
+      "key": "ford-f-max-gen2-max-range",
+      "name": "F-MAX Max Range 510",
+      "manufacturer": "Ford Trucks",
+      "family": "F-MAX",
+      "evidence": "A",
+      "sourceRef": "Teknik föy · s. 2",
+      "category": "TRACTOR",
+      "market": "TR",
+      "engine": {
+        "family": "Ecotorq GEN2",
+        "energy": "DIESEL",
+        "displacementL": 12.74,
+        "powerKw": 375,
+        "powerPs": 510
+      },
+      "technical": {
+        "axleConfiguration": "4x2",
+        "axleCount": 2,
+        "euroClass": "Euro 6",
+        "dieselTankL": 1350,
+        "adBlueTankL": 78
+      }
+    },
+    {
+      "source": "ford-trucks-gen2",
+      "kind": "VARIANT",
+      "key": "ford-f-max-gen2-midilli",
+      "name": "F-MAX Midilli 510",
+      "manufacturer": "Ford Trucks",
+      "family": "F-MAX",
+      "evidence": "A",
+      "sourceRef": "Teknik föy · s. 2",
+      "category": "TRACTOR",
+      "market": "TR",
+      "engine": {
+        "family": "Ecotorq GEN2",
+        "energy": "DIESEL",
+        "displacementL": 12.74,
+        "powerKw": 375,
+        "powerPs": 510
+      },
+      "technical": {
+        "axleConfiguration": "4x2",
+        "axleCount": 2,
+        "euroClass": "Euro 6",
+        "dieselTankL": 920,
+        "adBlueTankL": 55
+      }
+    },
+    {
+      "source": "ford-trucks-gen15",
+      "kind": "VARIANT",
+      "key": "ford-f-max-gen15-500",
+      "name": "F-MAX 500",
+      "manufacturer": "Ford Trucks",
+      "family": "F-MAX",
+      "evidence": "A",
+      "sourceRef": "Teknik föy · s. 2",
+      "category": "TRACTOR",
+      "market": null,
+      "engine": {
+        "family": "Ecotorq GEN1.5",
+        "energy": "DIESEL",
+        "displacementL": 12.74,
+        "powerKw": 368,
+        "powerPs": 500
+      },
+      "technical": {
+        "axleConfiguration": "4x2",
+        "axleCount": 2,
+        "euroClass": "Euro 6",
+        "transmission": "Ecotorq 16S 2600 DD AMT"
+      }
+    },
+    {
+      "source": "schmitz-s-cs-paper",
+      "kind": "VARIANT",
+      "key": "schmitz-s-cs-paper",
+      "name": "S.CS PAPER",
+      "manufacturer": "Schmitz Cargobull",
+      "family": "S.CS",
+      "evidence": "A",
+      "sourceRef": "Üretici · Technical data",
+      "category": "TRAILER",
+      "trailerKind": "CURTAINSIDER",
+      "technical": {
+        "pallets": 34
+      }
+    },
+    {
+      "source": "cnr-longue-distance",
+      "kind": "OBSERVATION",
+      "key": "cnr-2025-long-haul",
+      "name": "CNR 2025",
+      "evidence": "B",
+      "sourceRef": "Enquête longue distance 2025",
+      "context": "FLEET_STUDY",
+      "mission": "LONG_HAUL",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "29.6",
+      "conditions": "Fransa uzun mesafe dizel filosu. 44 t çalışma sınıfı; ölçülen brüt ağırlık belirtilmedi."
+    },
+    {
+      "source": "trucker-volvo-2025",
+      "kind": "OBSERVATION",
+      "key": "trucker-volvo-fh-aero-500",
+      "name": "Volvo FH Aero 500 I-Save",
+      "evidence": "B",
+      "sourceRef": "Trucker 01/2025 · tüketim ve hız tablosu",
+      "context": "ROAD_TEST",
+      "mission": "MIXED",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "23.49",
+      "distanceKm": 342.8,
+      "grossKg": 32000,
+      "speedKmh": 79.88,
+      "includesAdBlue": true,
+      "conditions": "Karma güzergâh. Yayımlanan toplama AdBlue oransal olarak dahil."
+    },
+    {
+      "source": "trucker-comparison-2025",
+      "kind": "OBSERVATION",
+      "key": "trucker-fh-500-tc",
+      "name": "Volvo FH 500 TC",
+      "evidence": "B",
+      "sourceRef": "Trucker 01/2025 · karşılaştırma paneli",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "24.6",
+      "speedKmh": 80.4,
+      "includesAdBlue": true,
+      "conditions": "Karşılaştırma panelinde yayımlanan, AdBlue dahil ölçüm. Tam test mesafesi ve ağırlığı bu kayda aktarılmadı."
+    },
+    {
+      "source": "trucker-comparison-2025",
+      "kind": "OBSERVATION",
+      "key": "trucker-scania-460-r",
+      "name": "Scania 460 R",
+      "evidence": "B",
+      "sourceRef": "Trucker 01/2025 · karşılaştırma paneli",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "24.7",
+      "speedKmh": 79.7,
+      "includesAdBlue": true,
+      "conditions": "Karşılaştırma panelinde yayımlanan, AdBlue dahil ölçüm. Tam test mesafesi ve ağırlığı bu kayda aktarılmadı."
+    },
+    {
+      "source": "trucker-comparison-2025",
+      "kind": "OBSERVATION",
+      "key": "trucker-daf-xf-480",
+      "name": "DAF XF 480",
+      "evidence": "B",
+      "sourceRef": "Trucker 01/2025 · karşılaştırma paneli",
+      "context": "ROAD_TEST",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "24.6",
+      "speedKmh": 79.4,
+      "includesAdBlue": true,
+      "conditions": "Karşılaştırma panelinde yayımlanan, AdBlue dahil ölçüm. Tam test mesafesi ve ağırlığı bu kayda aktarılmadı."
+    },
+    {
+      "source": "icct-hdv-2017",
+      "kind": "OBSERVATION",
+      "key": "icct-long-haul-2017",
+      "name": "ICCT 2015 referansı",
+      "evidence": "B",
+      "sourceRef": "ICCT 2017 · 2015 baseline",
+      "context": "SIMULATION",
+      "mission": "LONG_HAUL",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "33.1",
+      "payloadKg": 19300,
+      "conditions": "4×2, 40 t teknik sınıfı, uzun yol simülasyonu."
+    },
+    {
+      "source": "icct-hdv-2018",
+      "kind": "OBSERVATION",
+      "key": "icct-long-haul-2018",
+      "name": "ICCT kontrollü test",
+      "evidence": "B",
+      "sourceRef": "ICCT 2018 · Long Haul",
+      "context": "CONTROLLED_TEST",
+      "mission": "LONG_HAUL",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "29.9",
+      "payloadKg": null,
+      "conditions": "Temsili çekici-dorse, laboratuvar ve standart uzun yol çevrimi."
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Atego",
+      "key": "mv-mercedes-benz-atego",
+      "family": "Atego",
+      "manufacturer": "Mercedes-Benz",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Sprinter",
+      "key": "mv-mercedes-benz-sprinter",
+      "family": "Sprinter",
+      "manufacturer": "Mercedes-Benz",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Vito",
+      "key": "mv-mercedes-benz-vito",
+      "family": "Vito",
+      "manufacturer": "Mercedes-Benz",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Citan",
+      "key": "mv-mercedes-benz-citan",
+      "family": "Citan",
+      "manufacturer": "Mercedes-Benz",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Daily",
+      "key": "mv-iveco-daily",
+      "family": "Daily",
+      "manufacturer": "Iveco",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "TGL",
+      "key": "mv-man-tgl",
+      "family": "TGL",
+      "manufacturer": "MAN",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "TGE",
+      "key": "mv-man-tge",
+      "family": "TGE",
+      "manufacturer": "MAN",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "FL",
+      "key": "mv-volvo-fl",
+      "family": "FL",
+      "manufacturer": "Volvo",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "FE",
+      "key": "mv-volvo-fe",
+      "family": "FE",
+      "manufacturer": "Volvo",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "L",
+      "key": "mv-scania-l",
+      "family": "L",
+      "manufacturer": "Scania",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Master",
+      "key": "mv-renault-trucks-master",
+      "family": "Master",
+      "manufacturer": "Renault Trucks",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Trafic",
+      "key": "mv-renault-trucks-trafic",
+      "family": "Trafic",
+      "manufacturer": "Renault Trucks",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Transit",
+      "key": "mv-ford-transit",
+      "family": "Transit",
+      "manufacturer": "Ford",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "E-Transit",
+      "key": "mv-ford-e-transit",
+      "family": "E-Transit",
+      "manufacturer": "Ford",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Transit Custom",
+      "key": "mv-ford-transit-custom",
+      "family": "Transit Custom",
+      "manufacturer": "Ford",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Transit Courier",
+      "key": "mv-ford-transit-courier",
+      "family": "Transit Courier",
+      "manufacturer": "Ford",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Crafter",
+      "key": "mv-volkswagen-crafter",
+      "family": "Crafter",
+      "manufacturer": "Volkswagen",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Transporter",
+      "key": "mv-volkswagen-transporter",
+      "family": "Transporter",
+      "manufacturer": "Volkswagen",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Caddy",
+      "key": "mv-volkswagen-caddy",
+      "family": "Caddy",
+      "manufacturer": "Volkswagen",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Ducato",
+      "key": "mv-fiat-ducato",
+      "family": "Ducato",
+      "manufacturer": "Fiat",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Scudo",
+      "key": "mv-fiat-scudo",
+      "family": "Scudo",
+      "manufacturer": "Fiat",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Doblò",
+      "key": "mv-fiat-dobl",
+      "family": "Doblò",
+      "manufacturer": "Fiat",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Boxer",
+      "key": "mv-peugeot-boxer",
+      "family": "Boxer",
+      "manufacturer": "Peugeot",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Expert",
+      "key": "mv-peugeot-expert",
+      "family": "Expert",
+      "manufacturer": "Peugeot",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Partner",
+      "key": "mv-peugeot-partner",
+      "family": "Partner",
+      "manufacturer": "Peugeot",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Jumper",
+      "key": "mv-citro-n-jumper",
+      "family": "Jumper",
+      "manufacturer": "Citroën",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Jumpy",
+      "key": "mv-citro-n-jumpy",
+      "family": "Jumpy",
+      "manufacturer": "Citroën",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Berlingo",
+      "key": "mv-citro-n-berlingo",
+      "family": "Berlingo",
+      "manufacturer": "Citroën",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Movano",
+      "key": "mv-opel-movano",
+      "family": "Movano",
+      "manufacturer": "Opel",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Vivaro",
+      "key": "mv-opel-vivaro",
+      "family": "Vivaro",
+      "manufacturer": "Opel",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Combo",
+      "key": "mv-opel-combo",
+      "family": "Combo",
+      "manufacturer": "Opel",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Proace",
+      "key": "mv-toyota-proace",
+      "family": "Proace",
+      "manufacturer": "Toyota",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Proace City",
+      "key": "mv-toyota-proace-city",
+      "family": "Proace City",
+      "manufacturer": "Toyota",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Proace Max",
+      "key": "mv-toyota-proace-max",
+      "family": "Proace Max",
+      "manufacturer": "Toyota",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Hilux",
+      "key": "mv-toyota-hilux",
+      "family": "Hilux",
+      "manufacturer": "Toyota",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Kangoo Van",
+      "key": "mv-renault-kangoo-van",
+      "family": "Kangoo Van",
+      "manufacturer": "Renault",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Master",
+      "key": "mv-renault-master",
+      "family": "Master",
+      "manufacturer": "Renault",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "Trafic",
+      "key": "mv-renault-trafic",
+      "family": "Trafic",
+      "manufacturer": "Renault",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "mv-targets",
+      "kind": "CANDIDATE",
+      "name": "NPR 10",
+      "key": "mv-isuzu-npr-10",
+      "family": "NPR 10",
+      "manufacturer": "Isuzu",
+      "historic": false,
+      "evidence": "U",
+      "sourceRef": "§2.1"
+    },
+    {
+      "source": "courier-tr",
+      "kind": "VARIANT",
+      "key": "courier-0",
+      "manufacturer": "Ford",
+      "family": "Transit Courier",
+      "name": "Courier EcoBoost 100 PS MT",
+      "technical": {
+        "curbKg": 1259,
+        "maxGrossKg": 1930,
+        "payloadKg": 671,
+        "massBasis": "Min. sürücüsüz, %90 yakıt",
+        "volumeM3": 2.9,
+        "wheelbaseMm": 2692,
+        "lengthMm": 4337,
+        "heightMm": 1827,
+        "bayLengthMm": 1802,
+        "betweenArchesMm": 1220,
+        "bayHeightMm": 1262,
+        "rearDoorHeightMm": 1120,
+        "euroClass": "Euro 6.2"
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "Transit Courier Van · s.2 ağırlık, ölçüler ve WLTP",
+      "powertrainLabel": "Petrol"
+    },
+    {
+      "source": "courier-tr",
+      "kind": "VARIANT",
+      "key": "courier-1",
+      "manufacturer": "Ford",
+      "family": "Transit Courier",
+      "name": "Courier EcoBoost 125 PS AT",
+      "technical": {
+        "curbKg": 1286,
+        "maxGrossKg": 1960,
+        "payloadKg": 674,
+        "massBasis": "Min. sürücüsüz, %90 yakıt",
+        "volumeM3": 2.9,
+        "wheelbaseMm": 2692,
+        "lengthMm": 4337,
+        "heightMm": 1827,
+        "bayLengthMm": 1802,
+        "betweenArchesMm": 1220,
+        "bayHeightMm": 1262,
+        "rearDoorHeightMm": 1120,
+        "euroClass": "Euro 6.2"
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "Transit Courier Van · s.2 ağırlık, ölçüler ve WLTP",
+      "powertrainLabel": "Petrol"
+    },
+    {
+      "source": "courier-tr",
+      "kind": "VARIANT",
+      "key": "courier-2",
+      "manufacturer": "Ford",
+      "family": "Transit Courier",
+      "name": "Courier EcoBlue 100 PS MT",
+      "technical": {
+        "curbKg": 1317,
+        "maxGrossKg": 1985,
+        "payloadKg": 669,
+        "massBasis": "Min. sürücüsüz, %90 yakıt",
+        "volumeM3": 2.9,
+        "wheelbaseMm": 2692,
+        "lengthMm": 4337,
+        "heightMm": 1827,
+        "bayLengthMm": 1802,
+        "betweenArchesMm": 1220,
+        "bayHeightMm": 1262,
+        "rearDoorHeightMm": 1120,
+        "euroClass": "Euro 6.2"
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "Transit Courier Van · s.2 ağırlık, ölçüler ve WLTP",
+      "engine": {
+        "family": "Courier EcoBlue 100 PS MT",
+        "energy": "DIESEL"
+      },
+      "powertrainLabel": "Diesel"
+    },
+    {
+      "source": "courier-tr",
+      "kind": "OBSERVATION",
+      "key": "courier-2-wltp",
+      "variantKey": "courier-2",
+      "name": "Courier EcoBlue WLTP",
+      "sourceRef": "s.2 WLTP",
+      "evidence": "A",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "5.4",
+      "upperConsumption": "5.5",
+      "context": "CONTROLLED_TEST",
+      "conditions": "WLTP combined EU6d, payload unknown; lower and upper bound only"
+    },
+    {
+      "source": "etransit-tr",
+      "kind": "VARIANT",
+      "key": "ev-350m-trend",
+      "manufacturer": "Ford",
+      "family": "E-Transit",
+      "name": "E-Transit 350M Trend",
+      "technical": {
+        "batteryNominalKwh": 68
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+      "engine": {
+        "family": "E-Transit 350M Trend",
+        "energy": "ELECTRIC",
+        "powerKw": 135
+      }
+    },
+    {
+      "source": "etransit-tr",
+      "kind": "VARIANT",
+      "key": "ev-350l-trend",
+      "manufacturer": "Ford",
+      "family": "E-Transit",
+      "name": "E-Transit 350L Trend",
+      "technical": {
+        "batteryNominalKwh": 68
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+      "engine": {
+        "family": "E-Transit 350L Trend",
+        "energy": "ELECTRIC",
+        "powerKw": 135
+      }
+    },
+    {
+      "source": "etransit-tr",
+      "kind": "VARIANT",
+      "key": "ev-350l-deluxe",
+      "manufacturer": "Ford",
+      "family": "E-Transit",
+      "name": "E-Transit 350L Deluxe",
+      "technical": {
+        "batteryNominalKwh": 68
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+      "engine": {
+        "family": "E-Transit 350L Deluxe",
+        "energy": "ELECTRIC",
+        "powerKw": 198
+      }
+    },
+    {
+      "source": "etransit-tr",
+      "kind": "VARIANT",
+      "key": "ev-350e-trend",
+      "manufacturer": "Ford",
+      "family": "E-Transit",
+      "name": "E-Transit 350E Trend",
+      "technical": {
+        "batteryNominalKwh": 68
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+      "engine": {
+        "family": "E-Transit 350E Trend",
+        "energy": "ELECTRIC",
+        "powerKw": 135
+      }
+    },
+    {
+      "source": "etransit-tr",
+      "kind": "VARIANT",
+      "key": "ev-350e-deluxe",
+      "manufacturer": "Ford",
+      "family": "E-Transit",
+      "name": "E-Transit 350E Deluxe",
+      "technical": {
+        "batteryNominalKwh": 68
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+      "engine": {
+        "family": "E-Transit 350E Deluxe",
+        "energy": "ELECTRIC",
+        "powerKw": 198
+      }
+    },
+    {
+      "source": "etransit-tr",
+      "kind": "VARIANT",
+      "key": "ev-390m-deluxe",
+      "manufacturer": "Ford",
+      "family": "E-Transit",
+      "name": "E-Transit 390M Deluxe",
+      "technical": {
+        "batteryNominalKwh": 68
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+      "engine": {
+        "family": "E-Transit 390M Deluxe",
+        "energy": "ELECTRIC",
+        "powerKw": 198
+      }
+    },
+    {
+      "source": "etransit-tr",
+      "kind": "VARIANT",
+      "key": "ev-420e-deluxe",
+      "manufacturer": "Ford",
+      "family": "E-Transit",
+      "name": "E-Transit 420E Deluxe",
+      "technical": {
+        "batteryNominalKwh": 68
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+      "engine": {
+        "family": "E-Transit 420E Deluxe",
+        "energy": "ELECTRIC",
+        "powerKw": 198
+      }
+    },
+    {
+      "source": "frigo-tr",
+      "kind": "VARIANT",
+      "key": "frigo-ot",
+      "manufacturer": "Ford",
+      "family": "Transit",
+      "name": "350L Frigo Trend OT",
+      "technical": {
+        "curbKg": 2542,
+        "maxGrossKg": 3500,
+        "payloadKg": 958,
+        "dieselTankL": 70,
+        "adBlueTankL": 24,
+        "massBasis": "Min. sürücüsüz, %90 yakıt"
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "Transit Van · s.9 350L Frigo, sürücü hariç %90 yakıt",
+      "engine": {
+        "family": "350L Frigo Trend OT",
+        "energy": "DIESEL"
+      }
+    },
+    {
+      "source": "frigo-tr",
+      "kind": "VARIANT",
+      "key": "frigo-yt",
+      "manufacturer": "Ford",
+      "family": "Transit",
+      "name": "350L Frigo Trend YT",
+      "technical": {
+        "curbKg": 2598,
+        "maxGrossKg": 3500,
+        "payloadKg": 902,
+        "dieselTankL": 70,
+        "adBlueTankL": 24,
+        "massBasis": "Min. sürücüsüz, %90 yakıt"
+      },
+      "category": "VAN",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "Transit Van · s.9 350L Frigo, sürücü hariç %90 yakıt",
+      "engine": {
+        "family": "350L Frigo Trend YT",
+        "energy": "DIESEL"
+      }
+    },
+    {
+      "source": "npr-tr",
+      "kind": "VARIANT",
+      "key": "npr10-tr",
+      "manufacturer": "Isuzu",
+      "family": "NPR 10",
+      "name": "NPR 10",
+      "technical": {
+        "maxGrossKg": 9800
+      },
+      "category": "RIGID",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "NPR 10 · Azami Yüklü Ağırlık"
+    },
+    {
+      "source": "kangoo-fr",
+      "kind": "VARIANT",
+      "key": "kangoo-l1",
+      "manufacturer": "Renault",
+      "family": "Kangoo Van",
+      "name": "E-Tech FG L1 advance AC11",
+      "technical": {
+        "batteryNominalKwh": 45
+      },
+      "category": "VAN",
+      "market": "FR",
+      "evidence": "A",
+      "sourceRef": "Kangoo Van E-Tech electric · batterie",
+      "engine": {
+        "family": "E-Tech FG L1 advance AC11",
+        "energy": "ELECTRIC"
+      }
+    },
+    {
+      "source": "fuso-ice",
+      "kind": "VARIANT",
+      "key": "canter-3s13-2500",
+      "manufacturer": "FUSO",
+      "family": "Canter",
+      "name": "3S13 Single 2500",
+      "category": "RIGID",
+      "market": "EU",
+      "evidence": "A",
+      "sourceRef": "Canter 3.5 Standard · Single / 3 · 2500 mm",
+      "technical": {
+        "wheelbaseMm": 2500,
+        "chassisPayloadKg": 1565,
+        "maxBodyLengthMm": 3500
+      },
+      "engine": {
+        "family": "3S13",
+        "energy": "DIESEL",
+        "powerKw": 96
+      }
+    },
+    {
+      "source": "fuso-ice",
+      "kind": "VARIANT",
+      "key": "canter-3s15-2800",
+      "manufacturer": "FUSO",
+      "family": "Canter",
+      "name": "3S15 Single 2800",
+      "category": "RIGID",
+      "market": "EU",
+      "evidence": "A",
+      "sourceRef": "Canter 3.5 Standard · Single / 3 · 2800 mm",
+      "technical": {
+        "wheelbaseMm": 2800,
+        "chassisPayloadKg": 1555,
+        "maxBodyLengthMm": 3995
+      },
+      "engine": {
+        "family": "3S15",
+        "energy": "DIESEL",
+        "powerKw": 110
+      }
+    },
+    {
+      "source": "fuso-ice",
+      "kind": "VARIANT",
+      "key": "canter-7c15-3400",
+      "manufacturer": "FUSO",
+      "family": "Canter",
+      "name": "7C15 Single 3400",
+      "category": "RIGID",
+      "market": "EU",
+      "evidence": "A",
+      "sourceRef": "Canter 7.5 Comfort · Single / 3 · 3400 mm",
+      "technical": {
+        "wheelbaseMm": 3400,
+        "chassisPayloadKg": 4940,
+        "maxBodyLengthMm": 4985
+      },
+      "engine": {
+        "family": "7C15",
+        "energy": "DIESEL",
+        "powerKw": 110
+      }
+    },
+    {
+      "source": "fuso-ice",
+      "kind": "VARIANT",
+      "key": "canter-7c18-4750",
+      "manufacturer": "FUSO",
+      "family": "Canter",
+      "name": "7C18 Single 4750",
+      "category": "RIGID",
+      "market": "EU",
+      "evidence": "A",
+      "sourceRef": "Canter 7.5 Comfort · Single / 3 · 4750 mm",
+      "technical": {
+        "wheelbaseMm": 4750,
+        "chassisPayloadKg": 4855,
+        "maxBodyLengthMm": 7210
+      },
+      "engine": {
+        "family": "7C18",
+        "energy": "DIESEL",
+        "powerKw": 129
+      }
+    },
+    {
+      "source": "fuso-bev",
+      "kind": "VARIANT",
+      "key": "ecanter-7c18e-3400m",
+      "manufacturer": "FUSO",
+      "family": "eCanter",
+      "name": "7C18e M 3400",
+      "category": "RIGID",
+      "market": "EU",
+      "evidence": "A",
+      "sourceRef": "7.49 t Comfort · Single / 3 · 3400 mm · M · tepe güç",
+      "technical": {
+        "wheelbaseMm": 3400,
+        "chassisPayloadKg": 4210,
+        "maxBodyLengthMm": 4985
+      },
+      "engine": {
+        "family": "Next Generation",
+        "energy": "ELECTRIC",
+        "powerKw": 129
+      }
+    },
+    {
+      "source": "fuso-bev",
+      "kind": "VARIANT",
+      "key": "ecanter-7c18e-4450m",
+      "manufacturer": "FUSO",
+      "family": "eCanter",
+      "name": "7C18e M 4450",
+      "category": "RIGID",
+      "market": "EU",
+      "evidence": "A",
+      "sourceRef": "7.49 t Comfort · Single / 3 · 4450 mm · M · tepe güç",
+      "technical": {
+        "wheelbaseMm": 4450,
+        "chassisPayloadKg": 4170,
+        "maxBodyLengthMm": 6718
+      },
+      "engine": {
+        "family": "Next Generation",
+        "energy": "ELECTRIC",
+        "powerKw": 129
+      }
+    },
+    {
+      "source": "fuso-bev",
+      "kind": "VARIANT",
+      "key": "ecanter-7c18e-4450l",
+      "manufacturer": "FUSO",
+      "family": "eCanter",
+      "name": "7C18e L 4450",
+      "category": "RIGID",
+      "market": "EU",
+      "evidence": "A",
+      "sourceRef": "7.49 t Comfort · Single / 3 · 4450 mm · L · tepe güç",
+      "technical": {
+        "wheelbaseMm": 4450,
+        "chassisPayloadKg": 3650,
+        "maxBodyLengthMm": 6718,
+        "batteryNominalKwh": 123.9
+      },
+      "engine": {
+        "family": "Next Generation",
+        "energy": "ELECTRIC",
+        "powerKw": 129
+      }
+    },
+    {
+      "source": "fuso-bev",
+      "kind": "VARIANT",
+      "key": "ecanter-7c18e-4750l",
+      "manufacturer": "FUSO",
+      "family": "eCanter",
+      "name": "7C18e L 4750",
+      "category": "RIGID",
+      "market": "EU",
+      "evidence": "A",
+      "sourceRef": "7.49 t Comfort · Single / 3 · 4750 mm · L · tepe güç",
+      "technical": {
+        "wheelbaseMm": 4750,
+        "chassisPayloadKg": 3660,
+        "maxBodyLengthMm": 7213,
+        "batteryNominalKwh": 123.9
+      },
+      "engine": {
+        "family": "Next Generation",
+        "energy": "ELECTRIC",
+        "powerKw": 129
+      }
+    },
+    {
+      "source": "ford-1833",
+      "kind": "VARIANT",
+      "key": "ford-1833-dc-4250",
+      "manufacturer": "Ford Trucks",
+      "family": "1833",
+      "name": "1833 DC Euro 6 4250",
+      "category": "RIGID",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "s.1-2 · yataksız kabin. 19 t teknik, 18 t yasal föy değeri.",
+      "technical": {
+        "wheelbaseMm": 4250,
+        "axleCount": 2,
+        "axleConfiguration": "4x2",
+        "technicalGrossKg": 19000,
+        "declaredLegalKg": 18000,
+        "euroClass": "Euro 6"
+      },
+      "engine": {
+        "family": "Ecotorq 9",
+        "energy": "DIESEL",
+        "powerKw": 243
+      }
+    },
+    {
+      "source": "ford-6x2",
+      "kind": "VARIANT",
+      "key": "ford-2533-dc",
+      "manufacturer": "Ford Trucks",
+      "family": "2533",
+      "name": "2533 DC GEN1.5",
+      "category": "RIGID",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "s.2 motor, s.6 DC kabin. Aks düzeni 6x2. Üstyapı ve kütleler belirsiz.",
+      "technical": {
+        "axleCount": 3,
+        "axleConfiguration": "6x2",
+        "euroClass": "Euro 6"
+      },
+      "engine": {
+        "family": "GEN1.5 Ecotorq",
+        "energy": "DIESEL",
+        "powerKw": 243
+      }
+    },
+    {
+      "source": "ford-6x2",
+      "kind": "VARIANT",
+      "key": "ford-2633-dc",
+      "manufacturer": "Ford Trucks",
+      "family": "2633",
+      "name": "2633 DC GEN1.5",
+      "category": "RIGID",
+      "market": "TR",
+      "evidence": "A",
+      "sourceRef": "s.2 motor, s.6 DC kabin. Aks düzeni 6x2. Üstyapı ve kütleler belirsiz.",
+      "technical": {
+        "axleCount": 3,
+        "axleConfiguration": "6x2",
+        "euroClass": "Euro 6"
+      },
+      "engine": {
+        "family": "GEN1.5 Ecotorq",
+        "energy": "DIESEL",
+        "powerKw": 243
+      }
+    },
+    {
+      "source": "toyota-tr-hilux",
+      "sourceRef": "s. 2 · Adventure · TR",
+      "evidence": "A",
+      "kind": "VARIANT",
+      "key": "toyota-hilux-adventure",
+      "name": "Hilux Adventure",
+      "manufacturer": "Toyota",
+      "family": "Hilux",
+      "category": "VAN",
+      "market": "TR",
+      "powertrainLabel": "2.8 D-4D MHEV · 1GD-MHEV · 204 PS",
+      "technical": {
+        "widthMm": 1855,
+        "declaredCapacityExDriverKg": 1015,
+        "runningOrderKg": 2270,
+        "bodyKind": "PICKUP",
+        "massBasis": "Yürür kütle sürücü dahil. İstiap sürücü hariç.",
+        "lengthMm": 5320,
+        "heightMm": 1865,
+        "bayLengthMm": 1555,
+        "bayWidthMm": 1540,
+        "wheelbaseMm": 3085,
+        "maxGrossKg": 3210,
+        "maxCombinationKg": 6300,
+        "brakedTowKg": 3500,
+        "unbrakedTowKg": 750,
+        "axleConfiguration": "4x4",
+        "euroClass": "Euro 6 EB",
+        "dieselTankL": 80
+      }
+    },
+    {
+      "source": "toyota-tr-hilux",
+      "sourceRef": "s. 2 · Adventure · TR",
+      "evidence": "A",
+      "kind": "OBSERVATION",
+      "key": "toyota-hilux-adventure-combined",
+      "variantKey": "toyota-hilux-adventure",
+      "name": "Hilux Adventure · birleşik",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "9.9",
+      "context": "CONTROLLED_TEST",
+      "conditions": "1GD-MHEV diesel mild hybrid; combined; cycle not assigned; test payload unknown; no payload curve"
+    },
+    {
+      "source": "toyota-tr-hilux",
+      "sourceRef": "s. 2 · Hi-Cruiser · TR",
+      "evidence": "A",
+      "kind": "VARIANT",
+      "key": "toyota-hilux-hi-cruiser",
+      "name": "Hilux Hi-Cruiser",
+      "manufacturer": "Toyota",
+      "family": "Hilux",
+      "category": "VAN",
+      "market": "TR",
+      "powertrainLabel": "2.8 D-4D MHEV · 1GD-MHEV · 204 PS",
+      "technical": {
+        "widthMm": 1885,
+        "declaredCapacityExDriverKg": 1003,
+        "runningOrderKg": 2322,
+        "bodyKind": "PICKUP",
+        "massBasis": "Yürür kütle sürücü dahil. İstiap sürücü hariç.",
+        "lengthMm": 5320,
+        "heightMm": 1865,
+        "bayLengthMm": 1555,
+        "bayWidthMm": 1540,
+        "wheelbaseMm": 3085,
+        "maxGrossKg": 3250,
+        "maxCombinationKg": 6300,
+        "brakedTowKg": 3500,
+        "unbrakedTowKg": 750,
+        "axleConfiguration": "4x4",
+        "euroClass": "Euro 6 EB",
+        "dieselTankL": 80
+      }
+    },
+    {
+      "source": "toyota-tr-hilux",
+      "sourceRef": "s. 2 · Hi-Cruiser · TR",
+      "evidence": "A",
+      "kind": "OBSERVATION",
+      "key": "toyota-hilux-hi-cruiser-combined",
+      "variantKey": "toyota-hilux-hi-cruiser",
+      "name": "Hilux Hi-Cruiser · birleşik",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "9.9",
+      "context": "CONTROLLED_TEST",
+      "conditions": "1GD-MHEV diesel mild hybrid; combined; cycle not assigned; test payload unknown; no payload curve"
+    },
+    {
+      "source": "toyota-tr-hilux",
+      "sourceRef": "s. 2 · Invincible · TR",
+      "evidence": "A",
+      "kind": "VARIANT",
+      "key": "toyota-hilux-invincible",
+      "name": "Hilux Invincible",
+      "manufacturer": "Toyota",
+      "family": "Hilux",
+      "category": "VAN",
+      "market": "TR",
+      "powertrainLabel": "2.8 D-4D MHEV · 1GD-MHEV · 204 PS",
+      "technical": {
+        "widthMm": 1885,
+        "declaredCapacityExDriverKg": 981,
+        "runningOrderKg": 2344,
+        "bodyKind": "PICKUP",
+        "massBasis": "Yürür kütle sürücü dahil. İstiap sürücü hariç.",
+        "lengthMm": 5320,
+        "heightMm": 1865,
+        "bayLengthMm": 1555,
+        "bayWidthMm": 1540,
+        "wheelbaseMm": 3085,
+        "maxGrossKg": 3250,
+        "maxCombinationKg": 6300,
+        "brakedTowKg": 3500,
+        "unbrakedTowKg": 750,
+        "axleConfiguration": "4x4",
+        "euroClass": "Euro 6 EB",
+        "dieselTankL": 80
+      }
+    },
+    {
+      "source": "toyota-tr-hilux",
+      "sourceRef": "s. 2 · Invincible · TR",
+      "evidence": "A",
+      "kind": "OBSERVATION",
+      "key": "toyota-hilux-invincible-combined",
+      "variantKey": "toyota-hilux-invincible",
+      "name": "Hilux Invincible · birleşik",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "10",
+      "context": "CONTROLLED_TEST",
+      "conditions": "1GD-MHEV diesel mild hybrid; combined; cycle not assigned; test payload unknown; no payload curve"
+    },
+    {
+      "source": "toyota-tr-city",
+      "sourceRef": "s. 2 · Vision · TR",
+      "evidence": "A",
+      "kind": "VARIANT",
+      "key": "toyota-city-vision",
+      "name": "Proace City Cargo Vision",
+      "manufacturer": "Toyota",
+      "family": "Proace City Cargo",
+      "category": "VAN",
+      "market": "TR",
+      "engine": {
+        "family": "1.5 Diesel",
+        "energy": "DIESEL",
+        "displacementL": 1.499,
+        "powerKw": 75
+      },
+      "technical": {
+        "widthMm": 1848,
+        "declaredCapacityExDriverKg": 930,
+        "runningOrderKg": 1525,
+        "bodyKind": "PANEL",
+        "massBasis": "İstiap sürücü hariç. Yürür kütlede sürücü kapsamı belirsiz.",
+        "lengthMm": 4753,
+        "heightMm": 1880,
+        "bayLengthMm": 2167,
+        "bayWidthMm": 1527,
+        "bayHeightMm": 1200,
+        "wheelbaseMm": 2975,
+        "volumeM3": 4.4,
+        "euroClass": "Euro 6 EA",
+        "dieselTankL": 53,
+        "transmission": "6MT"
+      }
+    },
+    {
+      "source": "toyota-tr-city",
+      "sourceRef": "s. 2 · Vision · TR",
+      "evidence": "A",
+      "kind": "OBSERVATION",
+      "key": "toyota-city-vision-combined",
+      "variantKey": "toyota-city-vision",
+      "name": "Proace City Cargo Vision · birleşik",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "5.5",
+      "context": "CONTROLLED_TEST",
+      "conditions": "WLTP combined; AT 715/2007; test payload unknown; no payload curve"
+    },
+    {
+      "source": "toyota-tr-city",
+      "sourceRef": "s. 2 · Dream · TR",
+      "evidence": "A",
+      "kind": "VARIANT",
+      "key": "toyota-city-dream",
+      "name": "Proace City Cargo Dream",
+      "manufacturer": "Toyota",
+      "family": "Proace City Cargo",
+      "category": "VAN",
+      "market": "TR",
+      "engine": {
+        "family": "1.5 Diesel",
+        "energy": "DIESEL",
+        "displacementL": 1.499,
+        "powerKw": 75
+      },
+      "technical": {
+        "widthMm": 1848,
+        "declaredCapacityExDriverKg": 908,
+        "runningOrderKg": 1567,
+        "bodyKind": "PANEL",
+        "massBasis": "İstiap sürücü hariç. Yürür kütlede sürücü kapsamı belirsiz.",
+        "lengthMm": 4753,
+        "heightMm": 1880,
+        "bayLengthMm": 2167,
+        "bayWidthMm": 1527,
+        "bayHeightMm": 1200,
+        "wheelbaseMm": 2975,
+        "volumeM3": 4.4,
+        "euroClass": "Euro 6 EA",
+        "dieselTankL": 53,
+        "transmission": "6MT"
+      }
+    },
+    {
+      "source": "toyota-tr-city",
+      "sourceRef": "s. 2 · Dream · TR",
+      "evidence": "A",
+      "kind": "OBSERVATION",
+      "key": "toyota-city-dream-combined",
+      "variantKey": "toyota-city-dream",
+      "name": "Proace City Cargo Dream · birleşik",
+      "energy": "DIESEL",
+      "unit": "L_100KM",
+      "consumption": "5.5",
+      "context": "CONTROLLED_TEST",
+      "conditions": "WLTP combined; AT 715/2007; test payload unknown; no payload curve"
+    }
+  ]
+}

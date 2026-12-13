@@ -1,3 +1,4 @@
+import { shipmentPrice } from '@freightos/cpie';
 import { marketBidChange, marketBidRevise, marketBidWrite, marketChange, marketConfirmation, marketCreate, marketEdit, marketMessageInput,
   marketQuery, marketSave, marketSelection, marketTemplateInput, marketTemplateUse, publicMarketTerms, type MarketBidTerms } from '@freightos/contracts';
 import { demoBidTerms, demoCompanies, demoFreight, type DemoListing, type DemoState } from './fixtures';
@@ -57,6 +58,7 @@ export function marketplace({ state, query, id: area, action: id, detail: action
     if (!id && method === 'POST') {
       check(organizationId === shipper.id);
       const input = marketCreate.parse(body);
+      input.terms.price=shipmentPrice(input.terms);
       const existing = state.listings.find(row => row.id === input.id && myListing(row));
       if (existing) return listingView(existing);
       const row: DemoListing = { id: input.id, owner: sender, version: 1, status: 'DRAFT', publishedAt: null,
@@ -73,6 +75,8 @@ export function marketplace({ state, query, id: area, action: id, detail: action
         if (filter.view === 'requests' && !row.recipient) return false;
         if (filter.view === 'open' && (row.status !== 'PUBLISHED' || row.recipient || myListing(row))) return false;
         const terms = row.terms;
+        if(filter.body && terms.shipment?.body!==filter.body || filter.maxVolume && (terms.volumeM3??Infinity)>filter.maxVolume ||
+          filter.maxPallets && (terms.pallets??Infinity)>filter.maxPallets) return false;
         const searchText = [terms.title, terms.originCity, terms.destinationCity, terms.description].join(' ').toLocaleLowerCase();
         return (!filter.search || searchText.includes(filter.search.toLocaleLowerCase())) &&
           (!filter.originCountry || terms.originCountry === filter.originCountry) && (!filter.destinationCountry || terms.destinationCountry === filter.destinationCountry) &&
@@ -135,6 +139,7 @@ export function marketplace({ state, query, id: area, action: id, detail: action
         }
       } else if (!action) {
         const input = marketEdit.parse(body);
+      input.terms.price=shipmentPrice(input.terms);
         check(input.version === row.version && ['DRAFT', 'PAUSED', 'PUBLISHED'].includes(row.status));
         row.terms = input.terms;
         row.version += 1;

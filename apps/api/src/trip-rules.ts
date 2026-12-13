@@ -1,4 +1,6 @@
 import type { DocumentCategory, DocumentEntityKind, Prisma } from '@prisma/client';
+import { marketTerms, registeredTechnical } from '@freightos/contracts';
+import { drawbarPayload, occupancy } from '@freightos/matching';
 import type { TripInput, TripWarning } from '@freightos/contracts';
 import { NotFoundException } from '@nestjs/common';
 import { operationConflict } from './operations-store';
@@ -28,7 +30,7 @@ export async function verifyAssignment(
   input: TripInput,
   excludingId?: string,
   snapshotWeight?: number,
-  options?: { enforceMandatoryDocuments?: boolean },
+  options?: { enforceMandatoryDocuments?: boolean; sharedPlanId?: string },
 ) {
   const { vehicleId, trailerId, driverId, freightId, requiredEquipment } = input;
   const plannedPickup = new Date(input.plannedPickup);
@@ -79,9 +81,15 @@ export async function verifyAssignment(
   const trailer = vehicles.find(row => row.id === trailerId);
   if (!freight || !vehicle || !driver || (trailerId && !trailer)) throw new NotFoundException();
   if (freight.status !== 'ACTIVE') operationConflict('FREIGHT_ARCHIVED', 'Arşivlenmiş yük sefere atanamaz.');
-  if (vehicle.type === 'TRAILER' || (trailer && (trailer.type !== 'TRAILER' || vehicle.type !== 'TRACTOR'))
+  const drawbar=!!trailer && vehicle.type!=='TRACTOR';
+  const attachment=trailer?registeredTechnical.parse(trailer.registeredTechnical??{}):null;
+  const towing=trailer&&drawbar?drawbarPayload(registeredTechnical.parse(vehicle.registeredTechnical??{}),{
+    ...attachment,payloadKg:trailer.payloadKg}):null;
+  if ((drawbar&&(!towing||!['BE','CE','C1E'].includes(driver.licenseClass.toUpperCase())))||
+    (trailer&&!drawbar&&attachment?.space?.couplingRef)||
+    vehicle.type === 'TRAILER' || (trailer && trailer.type !== 'TRAILER')
     || (vehicle.type === 'TRACTOR' && !trailer)) {
-    operationConflict('VEHICLE_COMBINATION', 'Çekici için treyler seçin. Rijit kamyon ve hafif ticari araç tek başına atanır.');
+    operationConflict('VEHICLE_COMBINATION', 'Çekici için treyler seçin. Hafif römork için bağlantı, ruhsat sınırları ve sürücü sınıfını kontrol edin.');
   }
   if (vehicles.some(row => row.archivedAt || row.status !== 'AVAILABLE')) {
     operationConflict('VEHICLE_UNAVAILABLE', 'Atanan araçlardan biri hizmete uygun durumda değil.');
@@ -95,16 +103,38 @@ export async function verifyAssignment(
   }
 
   const carryingUnit = trailer ?? vehicle;
-  const payloadKg = carryingUnit.payloadKg === null ? null
+  const payloadKg = drawbar?towing:carryingUnit.payloadKg === null ? null
     : trailer && vehicle.payloadKg !== null ? Math.min(carryingUnit.payloadKg, vehicle.payloadKg) : carryingUnit.payloadKg;
   if ((payloadKg !== null && payloadKg < (snapshotWeight ?? freight.weightKg))
-    || (vehicle.payloadKg !== null && vehicle.payloadKg < (snapshotWeight ?? freight.weightKg))) {
+    || (!drawbar && vehicle.payloadKg !== null && vehicle.payloadKg < (snapshotWeight ?? freight.weightKg))) {
     operationConflict('PAYLOAD_EXCEEDED', 'Yük ağırlığı kayıtlı taşıma kapasitesini aşıyor.');
+  }
+  if (booking) {
+    const terms=marketTerms.parse(booking.listing.terms);
+    if (terms.shipment) {
+      const motor=registeredTechnical.parse(vehicle.registeredTechnical??{});
+      const space=registeredTechnical.parse(carryingUnit.registeredTechnical??{}).space;
+      const check=occupancy({payloadKg,volumeM3:carryingUnit.volumeM3,pallets:carryingUnit.pallets,
+        space,tareKg:trailer?null:space?.operatingTareKg,grossKg:trailer?motor.maxCombinationKg:motor.maxGrossKg},[terms]);
+      if(check.hard.length)operationConflict('CARGO_CONFLICT',check.hard.join(', '));
+      if(!options?.sharedPlanId&&terms.shipment.shared)
+        operationConflict('MANIFEST_REQUIRED','Paylaşımlı gönderiyi durak ve miktar takibiyle planlayın.');
+    }
   }
   const equipment = carryingUnit.equipment;
   if (requiredEquipment && equipment && requiredEquipment.toLowerCase() !== equipment.toLowerCase()) {
     operationConflict('EQUIPMENT_INCOMPATIBLE', 'Kayıtlı ekipman yük için belirtilen gereksinimle uyuşmuyor.');
   }
+  const hold = await tx.sharedPlan.findFirst({where:{
+    organizationId, id:options?.sharedPlanId?{not:options.sharedPlanId}:undefined,
+    OR:[
+      {state:'RESERVED',expires:{gt:new Date()},starts:{lt:plannedDelivery},ends:{gt:plannedPickup},
+        OR:[{driverId},{vehicleId:{in:vehicleIds}},{trailerId:{in:vehicleIds}}]},
+      {bookings:{some:{booking:{freightId}}},OR:[{state:'RESERVED',expires:{gt:new Date()}},
+        {state:{in:['CONFIRMED','RUNNING','DELIVERED','COMPLETED']}}]},
+    ],
+  }});
+  if (hold) operationConflict('PLAN_HELD','Bu araç, sürücü veya yük başka plana bağlı.');
   const conflicts = await tx.trip.findMany({
     where: { organizationId, ...openTrip, id: excludingId ? { not: excludingId } : undefined, OR: [
       { freightId },

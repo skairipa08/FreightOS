@@ -448,6 +448,7 @@ export class RoutingService {
 
     if (vehicleId && !vehicle) throw new NotFoundException();
     if (trailerId && (!trailer || trailer.type !== 'TRAILER')) throw new NotFoundException();
+    if(trailer && vehicle?.type!=='TRACTOR')throw new BadRequestException('UNSUPPORTED_COMBINATION');
     if (driverId && !driver) throw new NotFoundException();
     if (listingId && !listing) throw new NotFoundException();
     if (tripId && !trip) throw new NotFoundException();
@@ -458,24 +459,28 @@ export class RoutingService {
     const trailerTech = trailer ? registeredTechnical.safeParse(trailer.registeredTechnical).data : undefined;
     const trailerCat = trailer ? catalogVariant.safeParse(trailer.catalogVariant?.payload).data : undefined;
 
-    const axleCount = motorCat?.technical?.axleCount ?? (vehicle?.type === 'TRACTOR' ? (trailer ? 5 : 2) : 2);
+    const space = motorTech?.space;
+    const external = !trailer ? space?.externalMm : undefined;
+    const axleCount = trailer ? (space?.axleLimitsKg && trailerTech?.space?.axleLimitsKg
+      ? space.axleLimitsKg.length + trailerTech.space.axleLimitsKg.length : null)
+      : space?.axleLimitsKg?.length ?? motorCat?.technical?.axleCount ?? null;
     const vehicleAsset: VehicleProfileAssetInput = {
       vehicleId: vehicle?.id ?? null,
       vehicleType: vehicle?.type ?? 'TRACTOR',
       trailerId: trailer?.id ?? null,
-      tractorCurbKg: motorTech?.curbKg ?? motorCat?.technical?.curbKg ?? (vehicle?.type === 'TRACTOR' ? 7800 : null),
-      trailerCurbKg: trailer ? (trailerTech?.curbKg ?? trailerCat?.technical?.curbKg ?? 6700) : null,
+      tractorCurbKg: space?.operatingTareKg ?? motorTech?.curbKg ?? null,
+      trailerCurbKg: trailer ? (trailerTech?.space?.operatingTareKg ?? trailerTech?.curbKg ?? null) : null,
       tractorMaxGrossKg: motorTech?.maxGrossKg ?? motorCat?.technical?.maxGrossKg ?? null,
       technicalMaxCombinationKg:
-        motorTech?.maxCombinationKg ?? motorCat?.technical?.maxCombinationKg ?? (vehicle?.type === 'TRACTOR' ? 40000 : null),
-      totalLengthMm: (motorCat?.technical?.lengthMm ?? 6100) + (trailer ? (trailerCat?.technical?.lengthMm ?? 13600) : 0),
-      totalWidthMm: trailerCat?.technical?.widthMm ?? motorCat?.technical?.widthMm ?? 2550,
-      totalHeightMm: trailerTech?.heightMm ?? trailerCat?.technical?.heightMm ?? motorTech?.heightMm ?? motorCat?.technical?.heightMm ?? 4000,
+        motorTech?.maxCombinationKg ?? motorCat?.technical?.maxCombinationKg ?? null,
+      totalLengthMm: external?.[0] ?? (trailer ? null : motorCat?.technical?.lengthMm ?? null),
+      totalWidthMm: external?.[1] ?? trailerCat?.technical?.widthMm ?? motorCat?.technical?.widthMm ?? null,
+      totalHeightMm: external?.[2] ?? trailerTech?.heightMm ?? trailerCat?.technical?.heightMm ?? motorTech?.heightMm ?? motorCat?.technical?.heightMm ?? null,
       axleCount,
-      axleLoadsKg: axleCount === 5 ? [7500, 11500, 8000, 8000, 8000] : null,
-      euroClass: motorCat?.technical?.euroClass ?? null,
-      co2Class: motorCat?.technical?.co2Class ?? null,
-      fuelEnergyType: motorTech?.energy ?? motorCat?.engine?.energy ?? 'DIESEL',
+      axleLoadsKg: null,
+      euroClass: space?.euroClass ?? motorCat?.technical?.euroClass ?? null,
+      co2Class: space?.co2Class ?? motorCat?.technical?.co2Class ?? null,
+      fuelEnergyType: space?.powertrain ? null : motorTech?.energy ?? motorCat?.engine?.energy ?? null,
       payloadKg: params.payloadKg,
       adrClass: params.adrClass ?? null,
       adrTunnelCode: params.adrTunnelCode,
@@ -514,7 +519,7 @@ export class RoutingService {
       else if (parsed.kind === 'VEHICLE' && row.vehicleId === vehicleId && !vehicleCfg) vehicleCfg = parsed.configuration;
       else if (parsed.kind === 'DRIVER' && row.driverId === driverId && !driverCfg) driverCfg = parsed.configuration;
       else if (parsed.kind === 'CONSUMPTION' && (!row.vehicleId || row.vehicleId === vehicleId) && !curve) {
-        if (validSource(parsed.configuration.source, params.day)) curve = parsed.configuration;
+        if (vehicleAsset.fuelEnergyType === parsed.configuration.energy && validSource(parsed.configuration.source, params.day)) curve = parsed.configuration;
       }
     }
 
@@ -621,7 +626,7 @@ export class RoutingService {
         currency: params.currency,
         date: params.day,
         configuration,
-        curve,
+        curve:space?.powertrain || (vehicleAsset.fuelEnergyType && curve?.energy!==vehicleAsset.fuelEnergyType)?undefined:curve,
         fuelPrice: effectiveFuelPrice,
         fuelPriceCurrency: params.fuelPrice !== undefined ? (params.fuelPriceCurrency ?? params.currency) : validCurrency,
         fuelSource: params.fuelPrice !== undefined ? { label: 'MANUAL_ROUTING_INPUT', evidence: 'C' } : companyCfg?.source,

@@ -1,3 +1,4 @@
+import { shipmentPrice } from '@freightos/cpie';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { marketTerms, publicMarketTerms, type MarketQuery, type MarketTerms } from '@freightos/contracts';
 import { Prisma, type MarketplaceStatus } from '@prisma/client';
@@ -8,6 +9,11 @@ import { availableListing, company, companyFields, marketActor, marketplaceProfi
 import { operationConflict, OperationsStore } from './operations-store';
 
 function listingFields(terms: MarketTerms) {
+  if (terms.shipment?.quote) {
+    const price = shipmentPrice(terms);
+    if (!price || Number(price)<=0 || Number(price)>=1e9) operationConflict('PRICE_INVALID','Birim fiyatı kontrol edin.');
+    terms = { ...terms, price };
+  }
   return {
     title: terms.title, originCountry: terms.originCountry, originCity: terms.originCity,
     destinationCountry: terms.destinationCountry, destinationCity: terms.destinationCity,
@@ -45,6 +51,11 @@ function filter(query: MarketQuery): Prisma.MarketplaceListingWhereInput {
     vehicleType, trailerKind, category, mode, currency, minWeight, maxWeight, minPrice, maxPrice } = query;
   return {
     originCountry, destinationCountry, vehicleType, trailerKind, mode, currency,
+    AND: [
+      ...(query.body ? [{ terms:{ path:['shipment','body'], equals:query.body } }] : []),
+      ...(query.maxVolume ? [{ terms:{ path:['volumeM3'], lte:query.maxVolume } }] : []),
+      ...(query.maxPallets ? [{ terms:{ path:['pallets'], lte:query.maxPallets } }] : []),
+    ],
     originCity: originCity ? { contains: originCity, mode: 'insensitive' } : undefined,
     destinationCity: destinationCity ? { contains: destinationCity, mode: 'insensitive' } : undefined,
     category: category ? { equals: category, mode: 'insensitive' } : undefined,

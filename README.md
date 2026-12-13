@@ -2,13 +2,22 @@
 
 FreightOS, Avrupa karayolu taşımacılığı için geliştirilen web uygulamasının geçici adıdır. Açık demo, taşıyıcı ve gönderici senaryolarındaki örnek kayıtları tarayıcı oturumunda tutar. Özel çalışma alanı şirket kapsamlı yük, operasyon ve finans kayıtlarını PostgreSQL’de yönetir. Pazaryeri özel alanda pilot şirketlere açıktır.
 
-## Windows'ta başlatma
+## Windows'ta günlük kullanım
+
+`START_FREIGHTOS.cmd` kayıtlı `sprint/11.5-multi-vehicle-consolidation` ağacını Git üzerinden bulur ve [localhost:3000](http://localhost:3000) adresini açar. Bu ağaçta Node 24, pnpm 9.1.0, kurulu bağımlılıklar, kök `.env` ve aşağıda açıklanan yerel PostgreSQL 17 kümesi gerekir. Docker veya WSL gerekmez.
+
+- Next.js geliştirme sunucusu 3000 portunda çalışır. Tarayıcı sekmesinde dal ve başlangıç commit'i görünür. Aynı origin üzerindeki `/api/v1`, 127.0.0.1:3001 adresine iletilir. Geliştirme veritabanı 127.0.0.1:5433 üzerinde `freightos` adlı veritabanıdır. Test hesabı ve veritabanı ayrıdır.
+- Soğuk başlangıç bekleyen migration'ları uygular, API ve paketleri derler, v1.0 kataloğunu yinelenebilir biçimde içe aktarır. Kullanıcıları yeniden oluşturmaz. Demo verisi yalnız tarayıcı oturumundadır. Özel geliştirme hesapları aşağıdadır. Sadece kurgusal şirketler için gerekirse `pnpm marketplace:pilot <şirket-UUID> enable` kullanın. Canlı sağlayıcılar ayrıca yapılandırılmalıdır.
+- Web HMR ve TypeScript izleyicileri açıktır. Aynı sürüm yeniden başlatıldığında mevcut süreçler kullanılır. Yeni commit sonrası START komutunu tekrarlayın. Ortam, şema veya bağımlılık değişince önce STOP, sonra START çalıştırın. Günlükler `.data/windows-dev/` altındadır.
+- `STOP_FREIGHTOS.cmd` oluşturulma zamanı ve rastgele süreç etiketi doğrulanmış web, API ve derleyici süreçlerini kapatır. Geliştirme ve testin paylaştığı PostgreSQL açık kalır. İlgisiz port sahiplerine müdahale edilmez.
+
+## İlk kurulum ve alternatif Compose akışı
 
 Node.js 24 ve pnpm 9.1.0 kullanın. Compose seçeneği için Docker Desktop'ın Linux motoru çalışıyor olmalıdır.
 
 ```powershell
-cd D:\FreightOS
-Copy-Item .env.example .env
+# Sprint 11.5 çalışma ağacının kökünde
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 pnpm install --frozen-lockfile
 ```
 

@@ -44,3 +44,8 @@
 - Mevcut paketler ve PostgreSQL/Prisma altyapısı korunur; kanıtlanmış bir ihtiyaç olmadan yeni framework, mikroservis, mesaj kuyruğu, Redis veya PostGIS bağımlılığı eklenmez.
 - Daha düşük kaynak tüketimiyle aynı doğruluk sağlanabiliyorsa proaktif olarak uygulanır ve raporlanır.
 - Büyük aşamalardan sonra checkpoint commit ve kısa ilerleme kaydı oluşturulur.
+
+## Windows yerel geliştirme
+
+- `START_FREIGHTOS.cmd` ile Sprint 11.5 çalışma ağacını [localhost:3000](http://localhost:3000) üzerinden aç. Web HMR, API ve paket izleme bu komutta birlikte çalışır. Aynı portlarda başka sunucu başlatma.
+- `STOP_FREIGHTOS.cmd` yalnızca bu başlatıcının süreçlerini durdurur. Yerel PostgreSQL 17 kümesi paylaşılır. `freightos` ve `freightos_test` ayrı kalır. [Kurulum ve erişim](README.md). Docker ve PostGIS doğrulamasını CI için koru.

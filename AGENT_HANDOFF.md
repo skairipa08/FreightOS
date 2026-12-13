@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | — |
-| Model | GPT-6 |
-| Aktif sprint | 11.1 · Frontend deneyimi |
-| Aktif Git dalı | `sprint/11.1-frontend-overhaul` |
-| Başlangıç commit'i | `ce8e22e` |
-| Son checkpoint commit'i | `32928df` |
-| Görev başlangıç zamanı | 2026-12-12T17:39:47+03:00 |
-| Son güncelleme zamanı | 2026-12-12T19:02:27+03:00 |
-| Görev durumu | `AVAILABLE` (Sprint 11.1 görsel aktarımı) |
-| Aktif çalışma alanı | `C:/Users/Administrator/.codex/worktrees/sprint-11.1/FreightOS` |
-| Sonraki görev | Açık Sprint 11.1 maddelerini ve PostGIS doğrulamasını rapordan incele. |
+| Aktif ajan | Codex |
+| Model | GPT-6 (çalışma ayarı doğrulanmadı) |
+| Aktif sprint | 11.5 |
+| Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
+| Başlangıç commit'i | 3f7ef9a511658f5370e500089437801931971485 |
+| Son checkpoint commit'i | 0377577974c1b789730901fdf308d8de79d5854f |
+| Görev başlangıç zamanı | 2026-12-13T13:01:39.9675901+03:00 |
+| Son güncelleme zamanı | 2026-12-13T13:12:59.4173625+03:00 |
+| Görev durumu | AVAILABLE |
+| Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
+| Sonraki görev | Sprint 11.5 kısmi kabul. GitHub Quality ve taslak PR incelemesini kontrol et. Sprint 12 başlamadı. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -654,3 +654,56 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - Değişiklikler apps/web/src, packages/design-tokens, tests, DESIGN.md ve docs altında. API, mimari, veritabanı şeması ve bağımlılıklar değişmedi.
 - Build, typecheck, lint (2 mevcut uyarı), 78 unit, 43 entegrasyon, migration, 22 demo ve 7 backend E2E geçti. Son görsel ayarlar için derleme ve hedefli Axe kontrolleri geçti. PostgreSQL 17 geçici sunucusu kapatıldı. PostGIS doğrulaması açık.
 - Git farkı ve gizli bilgi denetimi yapıldı. Yerel checkpoint korundu. Push, PR, uzak CI ve dağıtım yok. Sprint 11.5 başlatılmadı.
+
+### 2026-12-13T00:39:02+03:00 · Sprint 11.5 · PAUSED
+
+- Kullanıcı hedefi duraklattı. Önceki SHA 9b05d601495af77ea6f9bff2e5d5ffc4acfdae2b. Yeni kayıt başlığı `checkpoint(11.5): preserve reviewed scenario ranking and paused handoff`. GPT-6 oturumu kullanıldı. ASTRA 6.3 Medium seçilemedi.
+- Katalog, Türkçe PDF, geçişler, çoklu yük, rezervasyon, operasyon ve finans akışları ile seçilebilir sıralama kaydedildi. [Ara rapor](docs/SPRINT_11_5_REPORT.md) kabul durumunu, komutları ve eksikleri içerir. Build, tip, lint, 85 birim ve hedefli 7 test geçti. Önceki tam entegrasyon 44 geçti. Son özel tarayıcı testinde hesap açma 500 döndü, değişiklik olmadan tekrar geçti. Test PostgreSQL sunucusu kapatıldı.
+- Yeniden başlarken `git status -sb`, `git log -2`, `git diff --check ff6a696..HEAD` ile doğrula. Raporun son SHA ve denetim kaydını tamamla. Eksik yasal ve sağlayıcı kapsamını, dinamik değişiklikleri ve uçtan uca kabulü kontrol et. Uzak 11.1 tabanı yok. Push, PR, CI, dağıtım ve Sprint 12 yok.
+### Görev kaydı · 2026-12-13T05:40:40+03:00
+
+- Codex · GPT-6. İstenen ASTRA 6.3 Medium seçilemedi. Kullanıcı talebi üzerine üç saat beklendi. 05.12 TRT itibarıyla 77bf6e4 üzerinden aynı dalda devam edildi.
+- Sprint 11.5 · `sprint/11.5-multi-vehicle-consolidation` · Yerel kısmi kabul, AVAILABLE.
+- Taban ff6a6964945a76559ebda1f39dff2ae3f810442b. Test edilen sürüm d657d331eb0322892869436c0a7518f6acb64a78. Kapanış `docs(sprint-11.5): record tested revision, acceptance gaps and handoff`.
+
+#### Yapılan çalışmalar ve dosyalar
+- [Kabul raporu](docs/SPRINT_11_5_REPORT.md), [ADR](docs/adr/ADR-011-5-multi-consignment.md), [kalıcı veri ve PDF](kaynaklar/FreightOS_MultiVehicle_Database_v1_0/README.md). 101 dosya, 25 uygulama ve devir kontrol noktası, ardından belge kaydı.
+- Kapsamlı katalog, paket, parsiyel ilan, ek yük, tek araçta zaman ve kapasite, sürümlü tahsis, ePOD, ret, yeni deneme ve defter. Son aşamada Hilux, City Cargo, dört ülke kontrolü, taban yerleşimi ve kalan kesim senaryosu eklendi.
+- Mimari korundu. PlanBooking, SharedPlan ve PlanEvent, takip kapsamı için iki migration. Yeni uygulama bağımlılığı yok.
+
+#### Test sonuçları
+- Build 7/7, lint 0 hata ve iki mevcut uyarı, typecheck 12/12, birim 87/87, entegrasyon 44/44, özel E2E 8/8, demo E2E 25/25. Temiz şema ve yükseltme geçti. Yerel PostgreSQL 17.12 kapatıldı. PostGIS ve canlı sağlayıcı çalıştırılmadı.
+- 206 kayıttan 190 kabul, 16 karantina. İkinci aktarım 21 kaynağın tamamını tanıdı. 11.5 Git geçmişinde yaygın gizli anahtar kalıpları ve hassas dosya adı eşleşmesi yok.
+
+#### GitHub durumu ve sonraki çalışma
+- Yalnız yerel commit. Uzak ana dal 065dfd67712e26fcb4a6407306ac4c1862f4bec3. Herkese açık depoda uzak 11.1 tabanı bulunmadı. Önceki 35 commit için yayımlama kararı yok. Push, PR, CI, merge ve dağıtım yapılmadı.
+- Önce `git status -sb`, `git log -2`, `git diff --check ff6a696..HEAD` ve `python kaynaklar/FreightOS_MultiVehicle_Database_v1_0/validate.py`. Raporun açık kabul listesindeki sürücü geçmişi, mevzuat, dinamik rota, kalibrasyon ve pilot şartlarını kontrol et. Sağlayıcı kimlik bilgileri olmadan canlı sonuç üretme. Sprint 12 için ayrı talimat bekle.
+
+### 2026-12-13T12:47:14+03:00 · Sprint 11.5 yerel teslim
+- ecc08c82da3ff3d8ffb2cd71f149fbb8e6b94126 uygulama sürümü. Kalan rota olayı ve ton-km tahsisi kaydedildi. Son belge commit başlığı `docs: record Sprint 11.5 allocation and remaining route verification`.
+- pnpm build, typecheck, lint (iki uyarı), test (88), odaklı API (10), test:e2e consolidation.spec.ts (3) ve test:e2e:backend consolidation.spec.ts (1) geçti. Tam paketler tekrar edilmedi. Yerel deneme PostgreSQL kapalı.
+- Canlı rota, yasal kapsam, kalibrasyon, PostGIS CI ve saha pilotu açık. Önceki yayımlanmamış geçmiş korunarak yerel teslim yapıldı. Push, PR ve dağıtım yok.
+
+### 2026-12-13T12:48:55+03:00 · Sprint 11.5 karşılaştırma
+- aa02b7ffb5872c9fa5886a75a04645f851c34641 son teslim kapsamı, günlük kâr ve ton-km hedefleri. pnpm --filter @freightos/contracts build, pnpm --filter api exec tsc, pnpm --filter web typecheck ve node --test apps/api/dist/test/consolidation.unit.test.js (10/10) geçti. Tarayıcı paketi tekrarlanmadı. Açık kabul maddeleri sprint raporunda. Push ve Sprint 12 yok.
+
+### 2026-12-13T12:51:01+03:00 · Sprint 11.5
+- fb88cc334d646b3a5c18444a5b321c270eaf566e Ek yük önerileri sürücü, araç ve römorkun ortak boş zaman aralığıyla sınırlıdır. Açık seferler, geçerli rezervasyonlar ve mevcut yük atamaları kontrol edilir. API derlemesi ve PostgreSQL üzerinde consolidation.integration.test.js geçti. Aynı taslak için tarama rezervasyondan önce 200, çakışan rezervasyon sırasında 409, serbest bırakılınca 200 döndü. Yerel test veritabanı durduruldu. Sprint 12 başlamadı.
+
+### 2026-12-13T12:52:39+03:00 · Sprint 11.5
+- b164d52658a56fa2a89523880639ad4d60242ffb Özel ekrandaki Ek yük ara işlemi sürümlü POST ile taramayı kaydeder. GET önizlemesi planı değiştirmez. POST /manifests/:id/candidates tarama zamanı, algoritma, sınırlar, sabit sıra, aday kimlikleri, sürümler ve sonuçları PlanEvent içinde tutar. Listeye yalnız son olay taramaysa sayı ve zaman özeti döner. Ayrıntılar yeniden yetkili tarama gerektirir. Sözleşme ve API derlemeleri, web tip kontrolü ve PostgreSQL konsolidasyon testi geçti. Farklı şirket 404, eski sürüm 409 döndürdü. Bu değişiklik için tarayıcı tekrarı yapılmadı. Sprint 12 başlamadı.
+
+### 2026-12-13T12:56:15+03:00 · Sprint 11.5
+- d8dcacaef20d216eba4554bbb70287a89dc4d364 Gönderi geçmişi ve alıcı takibi, tarama ve rota kayıtlarını fiziksel hareketlerden ayırır. İlk özel tarayıcı koşusu onaydan sonra zaman aşımına uğradı. Ortak olay okuyucusu düzeltildikten sonra API ve web derlemesi, PostgreSQL entegrasyonu ve pnpm test:e2e:backend consolidation.spec.ts geçti. Yenilemede tarama özeti ve günlük kâr tercihi, CMR, takip bağlantısı, mobil teslim, kapanış ve Axe kontrol edildi. Sevk öncesi takip PLANNED döndürdü. Sprint 12 başlamadı.
+
+### 2026-12-13T12:58:01+03:00 · Sprint 11.5
+- cbe833afb220967a6600df5a1674062458ec5472 Durak denemelerinde beklenen, işlenen, kalan, hasarlı ve eksik adetler ayrı gösterilir. Son değişiklik için sözleşme, eşleştirme ve API derlemesi ile web tip kontrolü geçti. Yeni testler çalıştırılmadı. Kullanıcı talebiyle ek geliştirme ve testler durduruldu. Görev mevcut haliyle kapatıldı, sprint kabulü kısmi kaldı. Sprint 12 başlamadı.
+
+### 2026-12-13T13:12:40+03:00 · Windows ortamı ve GitHub senkronizasyonu
+
+- Codex / GPT-6 · sprint/11.5-multi-vehicle-consolidation · 3f7ef9a → 00ea11e → 0377577 → `docs: hand off native Windows development and publication checks` · AVAILABLE.
+- [Windows talimatı](README.md) ve AGENTS.md güncellendi. START_FREIGHTOS.cmd Git üzerinden bu ağacı bulur ve http://localhost:3000 adresini açar. STOP_FREIGHTOS.cmd yalnızca kaydedilen süreçleri kapatır. Paylaşılan PostgreSQL açık kalır. Sürüm sekme başlığında, günlükler .data/windows-dev altında. Next dev, API ve beş paket izlenir. Mevcut uygulama tasarımı ve mimarisi korundu. Yeni bağımlılık yok. Geist lisansı eklendi.
+- Yerel PostgreSQL 17.12 cold-20261213-130320-992 yedeğinden sonra freightos üzerinde 11 bekleyen migration uygulandı, 17/17 güncel. Test veritabanı kullanılmadı. 21 katalog kaynağı tekrarda atlandı, 35 teknik varyant, 16 karantina. Aynı dosyaları içeren yerel ZIP ve otomatik next-env.d.ts farkı commit dışı.
+- Yerel örnek şirketlerde kuzey taşıyıcı, güney gönderici ve pilot erişimi açık. Mevcut parolalar korundu. Yerel API ile kurgusal araç, sürücü, iki taşıma işi ve bir parsiyel ilan oluşturuldu. Demo /app/jobs, özel alan /private-workspace → Taşıma işleri. Geçerli iş ve yetki olmadan planlayıcı görünmez.
+- API ve paket derlemeleri, tarayıcıda HMR, iki yükle demo kapasite ve ilk yükleme, özel oturum, 19 menü ve katalog kontrol edildi. İlk geniş Node izleyicisi proxy hatalarına yol açtı. Derlenmiş JS dizinleriyle sınırlandı. Yerel tam regresyon, lint, ayrı typecheck, unit, entegrasyon, benchmark ve PostGIS çalıştırılmadı. Sprint kabul eksikleri ve canlı sağlayıcı sınırları değişmedi.
+- 74 önceki commit incelendi. Gitleaks eşleşmeleri katalog kimlikleri ve test tarife kodları. 09–11.1 dalları gönderildi. Quality 09, 09.5 ve 11.1 başarılı. 10, 10.5 ve 11 eski kilit dosyasında durdu, 11.1 bağlantıyı içeriyor. Bu kayıt 11.5 gönderimi öncesidir. Son uzak SHA, 11.1 tabanlı taslak PR ve CI için git ls-remote origin ve gh pr view kullan. Main birleştirmesi veya dağıtım yok.

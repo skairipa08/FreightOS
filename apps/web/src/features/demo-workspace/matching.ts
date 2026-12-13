@@ -114,6 +114,7 @@ function toDomainVehicles(state: DemoState): MatchingVehicleInput[] {
     volumeM3: v.volumeM3,
     pallets: v.pallets,
     equipment: v.equipment,
+    space: v.registeredTechnical?.space,
     trailerKind: v.registeredTechnical?.trailerKind ?? null,
     technicalMaxCombinationKg: v.registeredTechnical?.maxCombinationKg ?? null,
     technicalMaxGrossKg: v.registeredTechnical?.maxGrossKg ?? null,

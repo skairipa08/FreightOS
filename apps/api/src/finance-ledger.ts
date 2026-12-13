@@ -102,7 +102,7 @@ export async function reverseLedgerEntryInTx(params: {
   return row;
 }
 
-function ledgerTotals(rows: FinanceEntry[], currency: Currency, exchange: Exchange[], basis: 'NET' | 'GROSS') {
+export function ledgerTotals(rows: FinanceEntry[], currency: Currency, exchange: Exchange[], basis: 'NET' | 'GROSS') {
   const costs = new Map<string, Prisma.Decimal>();
   const warnings = new Set<string>();
   let knownCosts = decimal();

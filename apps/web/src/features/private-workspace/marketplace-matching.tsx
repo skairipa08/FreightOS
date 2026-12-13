@@ -36,6 +36,13 @@ const REASON_MESSAGES: Record<string, [string, string, string]> = {
     'Own organization listings cannot be matched as carrier opportunities.',
     'Eigene Inserate können nicht als Frachtführer-Angebot zugeordnet werden.',
   ],
+  APERTURE:['Paket kapıdan veya kasadan geçmiyor','Package exceeds door or bay','Paket passt nicht durch Tür oder in Aufbau'],
+  BODY:['Kasa uygun değil','Incompatible body','Aufbau ungeeignet'],
+  FLOOR:['Taban alanı yetersiz','Insufficient floor space','Bodenfläche zu klein'],
+  PLACEMENT:['Yerleşim kontrolü gerekli','Review placement','Platzierung prüfen'],
+  AXLE_DISTRIBUTION:['Dingil dağılımını kontrol edin','Check axle distribution','Achslast prüfen'],
+  GROSS_UNKNOWN:['Brüt ağırlık bilinmiyor','Gross mass unknown','Gesamtgewicht unbekannt'],
+  GEOMETRY:['Ölçüler eksik','Dimensions incomplete','Maße unvollständig'],
   UNAUTHORIZED_DIRECT_REQUEST: [
     'Doğrudan talep başka bir taşıyıcı kuruluşa yönlendirilmiştir.',
     'Direct request is addressed to another carrier organization.',
@@ -72,9 +79,9 @@ const REASON_MESSAGES: Record<string, [string, string, string]> = {
     'Für eine Sattelzugmaschine muss ein passender Auflieger gewählt werden.',
   ],
   TRAILER_NOT_ALLOWED_FOR_UNIT: [
-    'Rijit kamyon veya hafif ticari araç ile ayrı dorse kombinasyonu desteklenmiyor.',
-    'Separate trailer combination is not supported for rigid trucks or vans.',
-    'Für Sololastwagen oder Transporter wird kein separater Auflieger unterstützt.',
+    'Römork bağlantısını, belge eşleşmesini ve ağırlık sınırlarını kontrol edin.',
+    'Check the trailer coupling, matching approval and weight limits.',
+    'Kupplung, gemeinsame Freigabe und Gewichtsgrenzen prüfen.',
   ],
   INVALID_TRAILER_ASSET: [
     'Seçilen ek birim dorse tipinde değil.',
@@ -430,13 +437,13 @@ export function SmartMatchingPanel({
 
   const activeVehicleId = vehicleId || motorVehicles[0]?.id || '';
   const activeVehicle = motorVehicles.find(v => v.id === activeVehicleId);
-  const activeTrailerId = activeVehicle?.type === 'TRACTOR' ? (trailerId || trailers[0]?.id || '') : '';
+  const activeTrailerId = activeVehicle?.type === 'TRACTOR' ? (trailerId || trailers[0]?.id || '') : activeVehicle?.registeredTechnical?.space?.maxTowKg?trailerId:'';
   const activeDriverId = driverId || drivers.find(d => d.baseStatus === 'AVAILABLE')?.id || '';
 
   const buildPayload = (targetPage: number) =>
     matchingSearchInputSchema.parse({
       ...(activeVehicleId ? { vehicleId: activeVehicleId } : {}),
-      ...(activeVehicle?.type === 'TRACTOR' ? { trailerId: activeTrailerId || null } : { trailerId: null }),
+      trailerId:activeTrailerId||null,
       ...(activeDriverId ? { driverId: activeDriverId } : {}),
       ...(originCountry ? { originCountry } : {}),
       ...(destinationCountry ? { destinationCountry } : {}),
@@ -547,7 +554,7 @@ export function SmartMatchingPanel({
               </select>
             </FormField>
 
-            {activeVehicle?.type === 'TRACTOR' && (
+            {(activeVehicle?.type === 'TRACTOR'||activeVehicle?.registeredTechnical?.space?.maxTowKg) && (
               <FormField label={tr('Dorse seçimi', 'Trailer', 'Auflieger')}>
                 <select
                   aria-label={tr('Dorse seçimi', 'Trailer', 'Auflieger')}

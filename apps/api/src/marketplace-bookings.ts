@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { manifestCommand } from './manifest-execution';
 import { marketBidTerms, marketTerms, publicMarketTerms } from '@freightos/contracts';
 import { Prisma } from '@prisma/client';
 import { AuditLogs } from './audit-logs';
@@ -10,9 +11,11 @@ import { privateListingTerms } from './marketplace-listings';
 import { operationConflict, OperationsStore } from './operations-store';
 
 const include = {
+  assignments:{where:{plan:{state:{in:['CONFIRMED','RUNNING','DELIVERED','COMPLETED']}}},
+    select:{plan:{select:{events:{orderBy:{version:'asc'},select:{occurredAt:true,detail:true}},trip:{select:{status:true}}}}},take:1},
   carrier: { select: companyFields },
   listing: { include: { organization: { select: companyFields } } },
-  freight: { select: { trips: { select: { status: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } } },
+  freight: { select: { trips: { where:{status:{not:'CANCELLED'}}, select: { status: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } } },
 } as const satisfies Prisma.TransportBookingInclude;
 type Booking = Prisma.TransportBookingGetPayload<{ include: typeof include }>;
 
@@ -23,6 +26,22 @@ function snapshot(row: Booking) {
 
 function show(row: Booking, organizationId: string) {
   const data = snapshot(row);
+  const plan=row.assignments[0]?.plan;
+  let rescheduledAt:string|undefined;
+  const handlingHistory=plan?.events.flatMap(e=>{
+    const command=manifestCommand(e.detail);
+    if(!command)return [];
+    if(command.action==='RESCHEDULE'&&(e.detail as {stop?:string}).stop?.slice(1)===row.id)rescheduledAt=command.retryAt;
+    const event=command.event;
+    if(!event||event.stop.slice(1)!==row.id)return [];
+    rescheduledAt=undefined;
+    return [{at:e.occurredAt.toISOString(),pickup:event.stop.startsWith('P'),quantities:event.quantities,
+      outcome:event.outcome,proof:!!event.evidenceId}];
+  });
+  const delivered=handlingHistory?.filter(e=>!e.pickup).reduce((n,e)=>n+e.quantities.reduce((a,b)=>a+b,0),0);
+  const expected=data.listing.shipment?.lines.reduce((n,l)=>n+l.quantity,0)??1;
+  const ownStatus=delivered===expected?'DELIVERED':handlingHistory?.length?'IN_TRANSIT':'PLANNED';
+
   return {
     id: row.id, listingId: row.listingId, bidId: row.bidId, bidVersion: row.bidVersion, listingVersion: row.listingVersion,
     carrier: company(row.carrier), shipper: company(row.listing.organization),
@@ -31,7 +50,8 @@ function show(row: Booking, organizationId: string) {
     expiresAt: row.expiresAt.toISOString(), selectedAt: row.selectedAt.toISOString(), confirmedAt: row.confirmedAt?.toISOString() ?? null,
     terms: data.terms, listing: publicMarketTerms.parse(data.listing),
     ...(row.status === 'CONFIRMED' && { privateTerms: { ...privateListingTerms(data.listing), privateNote: null } }),
-    transportStatus: row.freight?.trips[0]?.status ?? null,
+    handlingHistory,rescheduledAt,
+    transportStatus: plan && row.carrierId!==organizationId ? ownStatus : plan?.trip?.status ?? row.freight?.trips[0]?.status ?? null,
   };
 }
 

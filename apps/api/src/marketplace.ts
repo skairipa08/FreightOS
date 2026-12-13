@@ -1,4 +1,6 @@
 import { Body, Controller, Get, Module, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { RoutingModule } from './routing';
+import { ManifestController } from './manifest';
 import { ApiTags } from '@nestjs/swagger';
 import { idSchema, marketBid, marketBidChange, marketBidRevise, marketBidWrite, marketBooking, marketChange, marketConfirmation,
   marketCreate, marketEdit, marketListing, marketPage, marketProfile, marketQuery, marketSave, marketSelection, pageQuerySchema } from '@freightos/contracts';
@@ -130,6 +132,6 @@ class MarketplaceController {
   }
 }
 
-@Module({ imports: [AuthorizationModule, AuditLogsModule, OperationsStoreModule, FinanceModule],
-  controllers: [MarketplaceController, MarketplaceExtrasController], providers: [MarketplaceListings, MarketplaceBids, MarketplaceBookings, MarketplaceExtras] })
+@Module({ imports: [AuthorizationModule, AuditLogsModule, OperationsStoreModule, FinanceModule, RoutingModule],
+  controllers: [ManifestController, MarketplaceController, MarketplaceExtrasController], providers: [MarketplaceListings, MarketplaceBids, MarketplaceBookings, MarketplaceExtras] })
 export class MarketplaceModule {}

@@ -1,3 +1,4 @@
+import {marketBidTerms,marketTerms} from '@freightos/contracts';
 import {
   ForbiddenException,
   Injectable,
@@ -227,6 +228,9 @@ export class CmrService {
         where: { organizationId_id: { organizationId, id: input.tripId } },
       });
       if (!trip) throw new NotFoundException();
+      if (await tx.sharedPlan.findUnique({where:{tripId:trip.id}})) {
+        operationConflict('USE_BOOKING_CMR','Çoklu seferde taşıma işinden belge oluşturun.');
+      }
       if (input.freightId) {
         const freight = await tx.freightListing.findUnique({
           where: { organizationId_id: { organizationId, id: input.freightId } },
@@ -315,11 +319,14 @@ export class CmrService {
       });
       if (!trip) throw new NotFoundException();
 
+      const shared=await tx.sharedPlan.findUnique({where:{tripId:trip.id},select:{id:true,state:true}});
+      if(shared?.state==='RELEASED')throw new NotFoundException();
+      if(shared&&!input.bookingId)operationConflict('BOOKING_REQUIRED','Taşıma işini seçin.');
       const booking = input.bookingId
         ? await tx.transportBooking.findFirst({
             where: {
-              id: input.bookingId,
-              OR: [{ carrierId: organizationId }, { listing: { organizationId } }],
+              id: input.bookingId,carrierId:organizationId,status:'CONFIRMED',
+              ...(shared?{assignments:{some:{planId:shared.id}}}:{freightId:trip.freightId}),
             },
             include: {
               listing: {
@@ -346,8 +353,12 @@ export class CmrService {
 
       if (input.bookingId && !booking) throw new NotFoundException();
 
-      const snap = storedTripSnapshotSchema.parse(trip.snapshot);
-      const listingTerms = (booking?.listing.terms ?? {}) as {
+      const frozen=shared&&booking?booking.snapshot as {listing:unknown;terms:unknown}:null;
+      const cargo=frozen?marketTerms.parse(frozen.listing):null;
+      const bid=frozen?marketBidTerms.parse(frozen.terms):null;
+      const snap=cargo&&bid?{...cargo,cargo:cargo.category,agreedFreight:{amount:bid.price,currency:bid.currency}}
+        :storedTripSnapshotSchema.parse(trip.snapshot);
+      const listingTerms = (cargo??booking?.listing.terms ?? {}) as {
         originAddress?: string | null;
         destinationAddress?: string | null;
         adr?: boolean;
@@ -380,7 +391,7 @@ export class CmrService {
           taxOrRegNo: trip.organization.registrationNumber ?? '',
         },
         placeOfTakingOver: `${snap.originCity}, ${originCountry}`,
-        dateOfTakingOver: trip.plannedPickup.toISOString().slice(0, 10),
+        dateOfTakingOver: (bid?.pickupAt??trip.plannedPickup.toISOString()).slice(0, 10),
         placeOfDelivery: `${snap.destinationCity}, ${destinationCountry}`,
         consignee: {
           name: 'Consignee',
@@ -389,7 +400,7 @@ export class CmrService {
           country: destinationCountry,
         },
         goodsNatureAndMethodOfPacking: snap.cargo,
-        numberOfPackages: listingTerms.pallets ?? 1,
+        numberOfPackages: cargo?.shipment?.lines.reduce((n,l)=>n+l.quantity,0)??listingTerms.pallets ?? 1,
         marksAndNumbers: `TRIP-${trip.reference}`,
         grossWeightKg: snap.weightKg,
         volumeM3: listingTerms.volumeM3 ?? null,
@@ -439,7 +450,7 @@ export class CmrService {
           id: cmrId,
           organizationId,
           tripId: trip.id,
-          freightId: trip.freightId,
+          freightId: shared?booking!.freightId:trip.freightId,
           bookingId: booking?.id ?? null,
           cmrNumber,
           status: 'DRAFT',

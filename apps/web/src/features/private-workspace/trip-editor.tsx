@@ -10,7 +10,7 @@ import { useOperationsCopy } from './operations-copy';
 import { formatOperationTime, organizationInstant, organizationLocalTime } from './operations-time';
 import { formText, operationKey, OperationPager, OperationResult, type OperationContext } from './operations-ui';
 
-type Option = { id: string; text: string; type?: string };
+type Option = { id: string; text: string; type?: string; towing?:boolean };
 type PickerKind = 'freightChoice' | 'vehicle' | 'TRAILER' | 'driver';
 type Window = { from: string; to: string; excludeTripId?: string };
 export type BookingTrip = { freightId: string; pickupAt: string; deliveryAt: string; title: string };
@@ -117,7 +117,7 @@ export function TripEditor({ context, timeZone, trip, close, saved, setBusy, boo
           setVehicle(next);
           if (next?.type !== 'TRACTOR') setTrailer(null);
         }} />
-        {vehicle?.type === 'TRACTOR' && <AssignmentPicker context={context} kind="TRAILER" window={window} selected={trailer} select={setTrailer} />}
+        {(vehicle?.type === 'TRACTOR'||vehicle?.towing) && <AssignmentPicker context={context} kind="TRAILER" window={window} selected={trailer} select={setTrailer} />}
         <AssignmentPicker context={context} kind="driver" window={window} selected={driver} select={setDriver} />
         <FormField label={label('requiredEquipment')}><input name="requiredEquipment" maxLength={80} defaultValue={setup.requiredEquipment ?? ''} /></FormField>
         <FormField label={label('tripNote')}><textarea name="note" maxLength={1000} defaultValue={setup.note ?? ''} /></FormField>
@@ -179,7 +179,7 @@ function AssignmentPicker({ context, kind, selected, select, window }: {
       }
       const rows = await operationApi.vehicles(organizationId,
         { ...input, status: 'AVAILABLE', ...(kind === 'TRAILER' ? { type: 'TRAILER' } : { motor: 'true' }) }, signal);
-      return { ...rows, options: rows.items.map(item => ({ id: item.id, type: item.type,
+      return { ...rows, options: rows.items.map(item => ({ id: item.id, type: item.type, towing:Boolean(item.registeredTechnical?.space?.maxTowKg),
         text: item.plate + ' · ' + label(item.type) + ' · ' + (item.payloadKg === null ? '—' : item.payloadKg.toLocaleString(locale) + ' kg')
           + ' · ' + label(item.status) })) };
     },
