@@ -9,12 +9,12 @@
 | Aktif sprint | 11.5 · driver access |
 | Aktif Git dalı | codex/driver-access |
 | Başlangıç commit'i | 9b50f341bf830dc099c0d4b07d94b9e095446a80 |
-| Son checkpoint commit'i | 9b50f34 |
+| Son checkpoint commit'i | e263c292ef1f3b8a8a8bb304bf2fa2959233a56e |
 | Görev başlangıç zamanı | 2026-12-13T18:39:21+03:00 |
-| Son güncelleme zamanı | 2026-12-13T18:39:21+03:00 |
-| Görev durumu | IN_PROGRESS |
+| Son güncelleme zamanı | 2026-12-13T18:49:29+03:00 |
+| Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Driver role for assigned consolidated trips |
+| Sonraki görev | Review driver access against codex/refused-delivery-redirect. No merge or Sprint 12. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -730,3 +730,8 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - AVAILABLE · codex/refused-delivery-redirect · f87048e → 870968b → docs: record refused delivery verification.
 - Only refused deliveries can be redirected. Operator attestation, scoped booking visibility, tracking revocation, road review and fresh proof. No schema or dependency change. Windows launchers in both working directories recognize this branch.
 - Contracts and API compiled, web typecheck passed. 14 unit checks passed. The reused test database failed an earlier group lookup. A new schema needed the catalog seed. The focused two-shipper integration passed on isolated PostgreSQL with that seed. Test server stopped. No browser suite, paid provider, deployment or merge. Local Next type changes and the research ZIP remain excluded.
+
+### 2026-12-13T18:49:29+03:00 · Codex · FreightOS 11.5 follow-up 4
+- AVAILABLE · codex/driver-access · 9b50f34 → e263c29 → docs: record scoped driver access and checks. Parent PR #14 passed CI.
+- Assigned driver workspace and proof flows only. Both local Windows launchers recognize this branch. No dependency changes. Apply 202612160003_driver_role before API startup. The existing Windows start script runs migrations.
+- Contracts, API, web types, changed web ESLint and 14 unit checks passed. A test variable naming collision was fixed before the final build. Isolated seeded PostgreSQL scenario passed with two drivers, scoped photo upload, signature, fresh proof, redirect, repeated actions and role removal. Clean migration chain passed separately. Temporary 390 px Playwright check used mocked HTTP responses. No full suite, outbound invitation, shared database migration, merge or deployment. Test server stopped. Local Next types and ZIP remain excluded.
