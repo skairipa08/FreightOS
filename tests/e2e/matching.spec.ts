@@ -101,7 +101,9 @@ test('Sprint 08 · Akıllı eşleştirme, dönüş yükleri, Gantt planlama, eri
   // 7. Return loads tab
   await page.getByRole('button', { name: 'Return loads', exact: true }).click();
   await expect(page.locator('.matching-card-list .matching-card').first()).toBeVisible();
-  await expect(page.getByText('Without vs With return load', { exact: false }).first()).toBeVisible();
+  const comparison = page.locator('details').filter({ has: page.locator('summary', { hasText: /^Cost comparison/ }) }).first();
+  await comparison.locator('summary').click();
+  await expect(comparison.getByRole('heading', { name: 'Without vs With return load' })).toBeVisible();
   const returnBodyTextEn = await page.locator('.matching-workspace').innerText();
   expect(returnBodyTextEn).not.toMatch(/EXACT_TARGET_CITY|TARGET_COUNTRY|STRAIGHT_LINE_APPROXIMATE/);
   await capture(page, '06-return-load-comparison');

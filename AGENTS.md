@@ -49,3 +49,7 @@
 
 - `START_FREIGHTOS.cmd` ile Sprint 11.5 çalışma ağacını [localhost:3000](http://localhost:3000) üzerinden aç. Web HMR, API ve paket izleme bu komutta birlikte çalışır. Aynı portlarda başka sunucu başlatma.
 - `STOP_FREIGHTOS.cmd` yalnızca bu başlatıcının süreçlerini durdurur. Yerel PostgreSQL 17 kümesi paylaşılır. `freightos` ve `freightos_test` ayrı kalır. [Kurulum ve erişim](README.md). Docker ve PostGIS doğrulamasını CI için koru.
+
+## Sprint closure
+
+Before closing each sprint, update docs/PROJECT_STATUS.md, docs/FEATURE_STATUS.md, docs/ROADMAP.md, docs/CHANGELOG.md, the sprint progress record and the final sprint report. Record tested revisions, actual outcomes, blockers and unexecuted checks in English.

@@ -62,7 +62,7 @@ try {
         return
     }
     $branch = git branch --show-current
-    if ($branch -ne 'sprint/11.5-multi-vehicle-consolidation') { throw 'Wrong worktree' }
+    if ($branch -notin @('codex/sprint-11.5.3', 'sprint/11.5-multi-vehicle-consolidation')) { throw 'Wrong worktree' }
     $version = "$branch @$(git rev-parse --short HEAD)"
     Write-Host "FreightOS $version"
     Get-Command node.exe,pnpm.cmd -ErrorAction Stop | Out-Null

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; foreach($line in (git -c core.quotePath=false worktree list --porcelain)){ if($line.StartsWith('worktree ')){$dir=$line.Substring(9)}; if($line -eq 'branch refs/heads/sprint/11.5-multi-vehicle-consolidation'){ Set-Location -LiteralPath $dir; & ./infrastructure/windows-dev.ps1 stop; exit 0 } }; throw 'Sprint 11.5 worktree not found.'"
+powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $trees=git -c core.quotePath=false worktree list --porcelain; foreach($branch in 'codex/sprint-11.5.3','sprint/11.5-multi-vehicle-consolidation'){ foreach($line in $trees){ if($line.StartsWith('worktree ')){$dir=$line.Substring(9)}; if($line -eq ('branch refs/heads/'+$branch)){ Set-Location -LiteralPath $dir; & ./infrastructure/windows-dev.ps1 stop; exit 0 } } }; throw 'Sprint 11.5 worktree not found.'"
 if errorlevel 1 (
   echo FreightOS stop failed. Check the error above.
   if not defined FREIGHTOS_NO_PAUSE pause
