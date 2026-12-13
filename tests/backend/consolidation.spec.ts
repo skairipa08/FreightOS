@@ -161,6 +161,8 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     }
     await click('Planı hesapla');
     await expect(panel.locator('li')).toHaveCount(4);
+    await click('Ek yük ara');
+    await expect(panel).toContainText('Yol ve maliyet doğrulanmadı');
     await panel.getByText('İlk iş ile karşılaştır').click();
     await expect(panel).toContainText('sıralanır · Boş km');
     await click('Karayolu ve geçişleri kontrol et');

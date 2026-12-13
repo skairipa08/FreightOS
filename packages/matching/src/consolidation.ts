@@ -140,7 +140,7 @@ export interface SearchOptions {
   serviceCosts?: string;
   deadlineReached?: () => boolean;
 }
-export function optimise(unit: Capacity, jobs: Job[], opts: SearchOptions = {}) {
+export function optimise(unit: Capacity, jobs: (Job | Omit<Job, 'price'>)[], opts: SearchOptions = {}) {
   if (!jobs.length || jobs.length > 5 || new Set(jobs.map((j) => j.id)).size !== jobs.length)
     throw new RangeError('CANDIDATES');
   const map = new Map(jobs.map((j) => [j.id, j]));
@@ -224,7 +224,8 @@ export function optimise(unit: Capacity, jobs: Job[], opts: SearchOptions = {}) 
     }
     if (opts.nextJobAt !== undefined && time > opts.nextJobAt) hard.add('NEXT_JOB');
     if (onboard.size) hard.add('OUTSTANDING');
-    const economics = sharedEconomics(jobs, costs);
+    const priced = jobs.filter((j): j is Job => 'price' in j);
+    const economics = sharedEconomics(priced.length === jobs.length ? priced : [], costs);
     if (economics.cost === null) review.add('COST_UNKNOWN');
     return {
       order,
@@ -254,6 +255,8 @@ export function optimise(unit: Capacity, jobs: Job[], opts: SearchOptions = {}) 
     for (const k of rest) {
       if (partial) return;
       if (k[0] === 'D' && rest.includes('P' + k.slice(1))) continue;
+      // Insert new pairs around committed stops without enumerating permutations of the commitments.
+      if (opts.fixed?.includes(k) && opts.fixed.find((f) => rest.includes(f)) !== k) continue;
       visit(
         [...order, k],
         rest.filter((x) => x !== k),

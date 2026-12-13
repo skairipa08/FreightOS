@@ -97,6 +97,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       title: 'Koli ' + i,
       originCountry: 'TR',
       originCity: 'Bursa',
+      originAddress: 'Private warehouse test entrance',
       destinationCountry: 'TR',
       destinationCity: 'Gebze',
       pickup: { start: day(4) + 'T07:00:00Z', end: day(4) + 'T10:00:00Z' },
@@ -137,6 +138,31 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       .set(b.headers)
       .expect(200);
     assert.ok(found.body.items.some((j: { id: string }) => j.id === id));
+    if (i === 1) {
+      const baseline = (
+        await http
+          .post(route)
+          .set(b.headers)
+          .send({
+            id: randomUUID(),
+            vehicleId: asset.body.id,
+            driverId: driver.body.id,
+            trailerId: null,
+            bookingIds,
+          })
+          .expect(201)
+      ).body;
+      const scanPath = route + '/' + baseline.id + '/candidates';
+      await http.get(scanPath).set(c.headers).expect(404);
+      const scan = (await http.get(scanPath).set(b.headers).expect(200)).body;
+      const found = scan.items.find((item: { id: string }) => item.id === id);
+      assert.ok(found.pickupPosition > 0 && found.deliveryPosition > found.pickupPosition);
+      assert.equal(found.peakKg, 1000);
+      assert.equal(found.price, undefined);
+      assert.equal(found.originAddress, undefined);
+      assert.ok(!JSON.stringify(scan).includes('Private warehouse test entrance'));
+      assert.equal((await prisma.sharedPlan.findUniqueOrThrow({ where: { id: baseline.id } })).version, 1);
+    }
     const bid = await http
       .post(market + '/listings/' + id + '/bids')
       .set(b.headers)

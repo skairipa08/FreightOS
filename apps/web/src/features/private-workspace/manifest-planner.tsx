@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   manifestView,
+  insertionScan,
   sharedRates,
   planOrigin,
   marketBooking,
@@ -59,6 +60,13 @@ export function ManifestPlanner({
   const [damageStop, setDamageStop] = useState('');
   const [evidence, setEvidence] = useState<string>();
   const plan = plans.data?.find((p) => p.id === selected) ?? plans.data?.[0];
+  const scan = useQuery({
+    queryKey: [...key, 'insertions', plan?.id, plan?.version],
+    enabled: false,
+    retry: false,
+    queryFn: ({ signal }) =>
+      request('/manifests/' + plan!.id + '/candidates', insertionScan, { organizationId, signal }),
+  });
   const motor = fleet.data?.items.find((v) => v.id === vehicle);
   const submit = useMutation({
     mutationFn: (body: PlanRequest | PlanAction | 'roads') =>
@@ -380,6 +388,73 @@ export function ManifestPlanner({
                 <p role="alert" className="ml-risk">
                   {plan.rejected.map((x) => labels[x] ?? x).join(' · ')}
                 </p>
+              )}
+              {!context.demo && plan.state === 'DRAFT' && plan.stops.length > 0 && plan.jobs.length < 5 && (
+                <div>
+                  <Button
+                    className="secondary"
+                    disabled={busy || scan.isFetching}
+                    onClick={() => void scan.refetch()}
+                  >
+                    {tr('Ek yük ara', 'Find additional freight', 'Beiladung suchen')}
+                  </Button>
+                  <OperationResult
+                    pending={scan.isFetching}
+                    error={scan.error}
+                    retry={() => void scan.refetch()}
+                  />
+                  {scan.data && (
+                    <div aria-live="polite">
+                      <p>
+                        {scan.data.checked} {tr('ilan', 'listings', 'Inserate')} · {scan.data.orders}{' '}
+                        {tr('sıra', 'orders', 'Reihenfolgen')}{' '}
+                        {scan.data.partial && tr('· Kısmi tarama', '· Partial scan', '· Teilsuche')}
+                      </p>
+                      <small>
+                        {tr(
+                          'Ön kontrol. Yol ve maliyet doğrulanmadı. İlanlar gelir veya rezervasyona dahil değildir.',
+                          'Preliminary check. Road and cost are unverified. Listings are excluded from revenue and reservations.',
+                          'Vorprüfung. Strecke und Kosten ungeprüft. Keine Erlöse oder Reservierungen aus Inseraten.',
+                        )}
+                      </small>
+                      {scan.data.items.map((r) => (
+                        <div key={r.id}>
+                          <a
+                            href={
+                              '/private-workspace?organization=' +
+                              organizationId +
+                              '&view=market&noticeRef=' +
+                              r.id
+                            }
+                          >
+                            {r.title} · {r.from} → {r.to}
+                          </a>
+                          <small>
+                            {r.pickupPosition
+                              ? tr(
+                                  'Olası alım ve teslim',
+                                  'Possible pickup and delivery',
+                                  'Mögliche Abholung und Zustellung',
+                                ) +
+                                ' #' +
+                                r.pickupPosition +
+                                ' → #' +
+                                r.deliveryPosition +
+                                ' · ' +
+                                num(r.peakKg) +
+                                ' kg'
+                              : tr(
+                                  'Uygun sıra bulunamadı',
+                                  'No feasible order found',
+                                  'Keine passende Reihenfolge',
+                                )}{' '}
+                            · {r.reasons.map((code) => labels[code] ?? code).join(' · ')}
+                          </small>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
               {plan.state === 'DRAFT' && !!plan.comparisons?.length && (
                 <details>

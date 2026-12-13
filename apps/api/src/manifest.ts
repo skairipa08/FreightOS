@@ -6,6 +6,8 @@ import {
   type RoadReview,
   idSchema,
   manifestView,
+  insertionScan,
+  publicMarketTerms,
   marketTerms,
   marketBidTerms,
   pageQuerySchema,
@@ -35,7 +37,7 @@ import { OrganizationAccess } from './authorization';
 import { AuditLogs } from './audit-logs';
 import { SchemaPipe, type ApiRequest } from './http';
 import { canonical, json } from './finance-estimates';
-import { marketActor, notice } from './marketplace-access';
+import { availableListing, marketActor, notice } from './marketplace-access';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore } from './operations-store';
 import { verifyAssignment, usesVehicle, runningTrip } from './trip-rules';
@@ -452,6 +454,86 @@ export class ManifestController {
           include,
         }),
       );
+    });
+  }
+
+  @Get(':id/candidates')
+  @OrganizationAccess('marketplace-book')
+  @Contract({ ...scoped, result: insertionScan })
+  async candidates(@Req() req: ApiRequest, @Param('id', new SchemaPipe(idSchema)) id: string) {
+    return this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
+      await marketActor(tx, req, 'carrier');
+      const row = await tx.sharedPlan.findFirst({ where: { organizationId, id, state: 'DRAFT' } });
+      if (!row) throw new NotFoundException();
+      const { base } = revisionBase(row.snapshot as unknown as Snapshot);
+      const { snapshot, vehicle, trailer } = await calculate(tx, organizationId, base.input);
+      if (canonical(base) !== canonical(snapshot) || !snapshot.search.best || snapshot.jobs.length >= 5)
+        fail('STALE_PLAN');
+      const fixed = snapshot.search.best.order;
+      const now = new Date();
+      const ceiling = snapshot.nextTrip ? Date.parse(snapshot.nextTrip.dueAt) : undefined;
+      const candidates = await tx.marketplaceListing.findMany({
+        where: {
+          ...availableListing(organizationId, now),
+          mode: 'LTL',
+          ...(ceiling ? { pickupStart: { lt: new Date(ceiling) } } : {}),
+        },
+        select: { id: true, version: true, terms: true },
+        orderBy: [{ pickupStart: 'asc' }, { id: 'asc' }],
+        take: 21,
+      });
+      const items: z.infer<typeof insertionScan>['items'] = [];
+      const deadline = Date.now() + 350;
+      let orders = 0,
+        partial = candidates.length > 20;
+      for (const candidate of candidates.slice(0, 20)) {
+        if (Date.now() >= deadline) {
+          partial = true;
+          break;
+        }
+        const l = publicMarketTerms.parse(candidate.terms);
+        const { price: asking, ...unpriced } = l;
+        void asking;
+        const job: Omit<Job, 'price'> = {
+          ...unpriced,
+          id: candidate.id,
+          from: l.originCity,
+          to: l.destinationCity,
+          pickup: [Date.parse(l.pickup.start), Date.parse(l.pickup.end)],
+          delivery: [Date.parse(l.delivery.start), Date.parse(l.delivery.end)],
+        };
+        // Never use an asking price as confirmed revenue.
+        const wrongUnit =
+          (l.vehicleType && l.vehicleType !== vehicle.type) ||
+          (l.trailerKind &&
+            (!trailer ||
+              l.trailerKind !== registeredTechnical.parse(trailer.registeredTechnical ?? {}).trailerKind));
+        const result = wrongUnit
+          ? null
+          : optimise(snapshot.capacity, [...snapshot.jobs, job], {
+              fixed,
+              limit: 45,
+              start: snapshot.input.origin ? Date.parse(snapshot.input.origin.departureAt) : now.getTime(),
+              nextJobAt: ceiling,
+              deadlineReached: () => Date.now() >= deadline,
+            });
+        orders += result?.checked ?? 0;
+        if (result?.partial) partial = true;
+        const best = result?.best;
+        items.push({
+          id: candidate.id,
+          version: candidate.version,
+          title: l.title,
+          from: l.originCity,
+          to: l.destinationCity,
+          pickupPosition: best ? best.order.indexOf('P' + candidate.id) + 1 : null,
+          deliveryPosition: best ? best.order.indexOf('D' + candidate.id) + 1 : null,
+          peakKg: best ? Math.max(...best.stops.map((s) => s.after.kg)) : null,
+          reasons: best ? best.review : (result?.rejected ?? ['BODY']),
+        });
+      }
+      items.sort((a, b) => Number(a.peakKg === null) - Number(b.peakKg === null));
+      return { items, checked: items.length, orders, partial };
     });
   }
 

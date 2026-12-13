@@ -17,6 +17,9 @@ Sözleşme, rezervasyon ve fiziksel seferin ömürleri farklıdır. İlanın pak
 
 * Karşılaştırma hedefi plan girdisinde saklanır. Maliyet ve yol incelemesi eksiksiz seçenekler kâr, boş km veya toplam km hedefine göre sıralanır. Önce ilk işin kâr farkı hesaplanır. Eksik seçenekler sırasız kalır. Onay ve rezervasyon her zaman ayrı bir işlemdir.
 
+* İlave ilan taraması, mevcut sırayı sabit tutar. İlanın kamusal alanlarından geçici bir aday türetir. Ek gelir, sözleşme ve rezervasyon kaydetmez. Bir sonraki planlı sefer ayrı bir konum ve süre kısıtıdır. Konumlanma bacağı bu işlerin maliyetine eklenmez.
+* Yükün fiili durumu paket satırı bazında olaylardan türetilir. Reddedilen mal araçta kalır. Hasarlı teslim adedi kanıtla karşılaştırılır. Eski bir olayın miktarı bilinmiyorsa sıfır hasar varsayılmaz.
+
 ## Sonuçlar
 
 Kısmi teslimat sonraki durağa geçişi bekletir. Birleşik seferi taşıma sırasında bölme ve başka araca aktarma yoktur. Programın tümü aynı araçta ayrılır. Aynı zaman diliminde ayrı planların kalan kapasiteyi kullanması engellenir. Kaynak veya fiyat değişiminden sonra eski taslak saklanır ve yeni hesap gerekir. Gerçek ağ, dingil, mevzuat ve kalibrasyon kapsamı [kabul kaydında](../SPRINT_11_5_REPORT.md) belirtilmiştir.

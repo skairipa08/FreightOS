@@ -259,3 +259,22 @@ export const manifestView = z.object({
     .nullable(),
 });
 export type ManifestView = z.infer<typeof manifestView>;
+
+export const insertionScan = z.object({
+  checked: z.number(),
+  partial: z.boolean(),
+  orders: z.number(),
+  items: z.array(
+    z.object({
+      id,
+      version: z.number(),
+      title: z.string(),
+      from: z.string(),
+      to: z.string(),
+      pickupPosition: z.number().nullable(),
+      deliveryPosition: z.number().nullable(),
+      peakKg: z.number().nullable(),
+      reasons: z.string().array(),
+    }),
+  ),
+});
