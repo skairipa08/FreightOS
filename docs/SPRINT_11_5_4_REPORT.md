@@ -13,3 +13,5 @@ The partner ZIP installs the approved Sprint 11.5.3 application at f87048e. Inst
 ## Open acceptance
 
 No pristine Windows VM was available. Desktop interaction by a partner, actual internet disconnection, a second approved GitHub promotion and exhaustive manual verification of every module remain open. CPIE and consolidation have automated coverage. External production integrations are not configured. Package is unsigned. Retained database copies and checkouts require disk space. No real customer data, tokens, local environment or database files belong in the ZIP.
+
+The package verification pass corrected a locale-sensitive INSTALL argument. Three launcher tests now pass locally. The corrected CMD started the redirected UI harness from a directory containing spaces and reached the healthy web page.

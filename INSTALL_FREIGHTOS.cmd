@@ -1,4 +1,4 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-start "" powershell.exe -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0preview\launcher.ps1" ?nstall
+start "" powershell.exe -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0preview\launcher.ps1" install

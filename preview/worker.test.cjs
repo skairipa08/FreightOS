@@ -30,3 +30,11 @@ test('busy loopback listener survives',async t=>{
   await assert.rejects(free(server.address().port),/dolu/)
   assert(server.listening)
 })
+
+test('all four Windows entry points pass literal ASCII actions',()=>{
+  for(const action of ['install','start','update','stop']){
+    const cmd=fs.readFileSync(join(__dirname,'..',action.toUpperCase()+'_FREIGHTOS.cmd'),'utf8')
+    assert(cmd.trim().endsWith('preview\\launcher.ps1" '+action))
+    assert(!/[^\x00-\x7f]/.test(cmd))
+  }
+})
