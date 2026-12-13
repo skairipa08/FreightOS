@@ -4542,3 +4542,35 @@ ul.finance-notice {
   border-width: 6px 0 6px 8px;
   border-left-color: #265198;
 }
+
+/* Return search keeps the route, contribution and actions visible at every width. */
+.matching-card.return-compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 16px;
+  padding: 12px 16px;
+  align-items: center;
+}
+.return-compact .matching-card-head { grid-column: 1 / -1; align-items: center; }
+.return-compact .matching-card-head > div { min-width: 0; overflow-wrap: anywhere; }
+.return-compact .matching-card-head h2 { display: inline; margin-inline-end: 10px; }
+.return-compact .matching-lane { display: inline; }
+.return-compact .private-actions { margin: 0; flex-wrap: wrap; }
+.return-breakdown[open] { grid-column: 1 / -1; }
+.return-breakdown summary, .cmr-hash summary { cursor: pointer; padding-block: 8px; font-size: var(--fos-text-sm); }
+.cmr-summary, .docs-cmr-grid .cmr-particulars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.cmr-summary { padding: 12px; margin-block: 12px; background: var(--fos-bg-subtle); border-radius: 8px; }
+.cmr-summary strong, .cmr-summary small { display: block; }
+.cmr-summary small, .cmr-particulars dt { color: var(--fos-text-secondary); font-size: var(--fos-text-xs); }
+.docs-cmr-grid .cmr-particulars > div { display: block; padding-block: 8px; border-bottom: 1px solid var(--fos-border-subtle); }
+.docs-cmr-grid .cmr-particulars dd { margin: 4px 0 0; text-align: start; }
+.cmr-hash code { overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 760px) {
+  .matching-card.return-compact { grid-template-columns: minmax(0, 1fr); }
+  .return-compact .private-actions > button { flex: 1 1 auto; }
+}

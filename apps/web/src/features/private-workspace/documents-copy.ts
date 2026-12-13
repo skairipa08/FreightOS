@@ -5,6 +5,31 @@ import { localizedError, useAccountLocale } from '@/features/accounts/i18n';
 import { ApiError } from './api-client';
 
 const copy = {
+  ART6_1A_PLACE_OF_ISSUE: ["Düzenleme yeri", "Place of issue", "Ausstellungsort"],
+  ART6_1A_DATE_OF_ISSUE: ["Düzenleme tarihi", "Issue date", "Ausstellungsdatum"],
+  ART6_1B_CONSIGNOR: ["Gönderici", "Consignor", "Absender"],
+  ART6_1C_CARRIER: ["Taşıyıcı", "Carrier", "Frachtführer"],
+  ART6_1D_PLACE_OF_TAKING_OVER: ["Yükleme yeri", "Pickup location", "Übernahmeort"],
+  ART6_1D_DATE_OF_TAKING_OVER: ["Yükleme tarihi", "Pickup date", "Übernahmedatum"],
+  ART6_1D_PLACE_OF_DELIVERY: ["Teslim yeri", "Delivery location", "Lieferort"],
+  ART6_1E_CONSIGNEE: ["Alıcı", "Consignee", "Empfänger"],
+  ART6_1F_GOODS_NATURE_AND_PACKING: ["Eşya ve ambalaj", "Goods and packing", "Gut und Verpackung"],
+  ART6_1G_NUMBER_OF_PACKAGES: ["Paket sayısı", "Package count", "Packstückzahl"],
+  ART6_1G_MARKS_AND_NUMBERS: ["İşaret ve numaralar", "Marks and numbers", "Zeichen und Nummern"],
+  ART6_1H_GROSS_WEIGHT_KG: ["Brüt ağırlık", "Gross weight", "Bruttogewicht"],
+  ART6_1I_CARRIER_CHARGES_AND_TERMS: ["Ücret ve koşullar", "Charges and terms", "Kosten und Bedingungen"],
+  ART6_1J_CUSTOMS_INSTRUCTIONS: ["Gümrük talimatları", "Customs instructions", "Zollanweisungen"],
+  ART6_1K_CMR_PARAMOUNT_CLAUSE: ["CMR hükmü", "CMR clause", "CMR-Klausel"],
+  ART6_2_DANGEROUS_GOODS_ADR_CLASS_AND_UN: ["ADR sınıfı ve UN numarası", "ADR class and UN number", "ADR-Klasse und UN-Nummer"],
+  ART6_2_COD_CURRENCY: ["Teslimde ödeme para birimi", "COD currency", "Nachnahmewährung"],
+  ART6_2_DECLARED_VALUE_CURRENCY: ["Beyan edilen değer para birimi", "Declared value currency", "Währung des Warenwerts"],
+  UNSIGNED: ["İmzasız", "Unsigned", "Nicht unterzeichnet"],
+  SIMPLE_VISUAL_ONLY: ["Görsel imza", "Visual signature", "Visuelle Unterschrift"],
+  INTERNAL_APPROVAL_ONLY: ["Kurum içi onay", "Internal approval", "Interne Freigabe"],
+  OPERATIONAL_APPROVAL_ONLY: ["Operasyon onayı", "Operational approval", "Operative Freigabe"],
+  RELIABLE_ELECTRONIC_AUTH_UNVERIFIED: ["Kimlik doğrulanmadı", "Authentication unverified", "Identität ungeprüft"],
+  QES_VERIFIED: ["Nitelikli imza doğrulandı", "Qualified signature verified", "Qualifizierte Signatur geprüft"],
+  ART3_QUALIFIED_TSP_REQUIRED: ["Nitelikli hizmet sağlayıcı gerekli", "Qualified provider required", "Qualifizierter Anbieter erforderlich"],
   // Navigation & sections
   documentsHub: ['Belgeler & CMR', 'Documents & CMR', 'Dokumente & CMR'],
   documentsHubDesc: [
@@ -226,7 +251,7 @@ const copy = {
   // Signature methods & roles
   SIMPLE_DRAWN: ['Basit Çizim İmza', 'Simple Drawn Signature', 'Einfache gezeichnete Signatur'],
   USER_APPROVAL: ['Kullanıcı Onayı', 'User Approval', 'Benutzerfreigabe'],
-  QUALIFIED_ESIGNATURE: ['Nitelikli e-İmza (BLOCKED_EXTERNAL_PROVIDER)', 'Qualified e-Signature (BLOCKED_EXTERNAL_PROVIDER)', 'Qualifizierte e-Signatur (BLOCKED_EXTERNAL_PROVIDER)'],
+  QUALIFIED_ESIGNATURE: ['Nitelikli e-İmza (sağlayıcı gerekli)', 'Qualified e-signature (provider required)', 'Qualifizierte e-Signatur (Anbieter erforderlich)'],
   CONSIGNOR: ['Gönderici', 'Consignor', 'Absender'],
   CARRIER: ['Taşıyıcı', 'Carrier', 'Frachtführer'],
   CONSIGNEE: ['Alıcı', 'Consignee', 'Empfänger'],

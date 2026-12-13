@@ -1,3 +1,4 @@
+import { allocatePostedCosts, decimal, money as amountText } from '@freightos/cpie';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -6,6 +7,7 @@ import {
   sharedRates,
   planOrigin,
   planObjective,
+  objectiveWeights,
   marketBooking,
   vehiclePageSchema,
   driverPageSchema,
@@ -55,6 +57,16 @@ export function ManifestPlanner({
   const [selected, setSelected] = useState('');
   const [vehicle, setVehicle] = useState('');
   const [rateError, setRateError] = useState(false);
+  const [weighted, setWeighted] = useState(false);
+  const [weightError, setWeightError] = useState(false);
+  const weightLabels = {
+    profit: tr('Kâr', 'Profit', 'Gewinn'),
+    profitPerDay: tr('Kâr / 24 saat', 'Profit / 24 h', 'Gewinn / 24 Std.'),
+    emptyKm: tr('Boş km', 'Empty km', 'Leerkilometer'),
+    distance: tr('Mesafe', 'Distance', 'Strecke'),
+    utilisation: tr('Ton-km kullanımı', 'Tonne-km utilisation', 'Tonnenkilometer-Auslastung'),
+  };
+  const weightedLabel = tr('Ağırlıklı puan', 'Weighted score', 'Gewichtete Punktzahl');
   const [scenario, setScenario] = useState(false);
   const [review, setReview] = useState('');
   const [ids, setIds] = useState<string[]>([]);
@@ -202,6 +214,8 @@ export function ManifestPlanner({
     SERVICE_UNKNOWN: tr('Hizmet süresi belirsiz', 'Unknown service time', 'Servicezeit unklar'),
     GROSS_UNKNOWN: tr('Brüt ağırlık', 'Gross mass', 'Gesamtgewicht'),
   };
+  const explain = (code: string) =>
+    labels[code] ?? tr('Ek kontrol gerekiyor', 'Further review required', 'Weitere Prüfung nötig');
   const route = plan?.stops ?? [];
   const currency = plan?.currency ?? 'EUR';
   return (
@@ -246,6 +260,14 @@ export function ManifestPlanner({
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
+            const weights =
+              f.get('objective') === 'WEIGHTED'
+                ? objectiveWeights.safeParse(
+                    Object.fromEntries(Object.keys(weightLabels).map((k) => [k, Number(f.get('w-' + k))])),
+                  )
+                : null;
+            setWeightError(!!weights && !weights.success);
+            if (weights && !weights.success) return;
             const rates = scenario
               ? sharedRates.safeParse({
                   currency: f.get('currency'),
@@ -284,6 +306,7 @@ export function ManifestPlanner({
                   ? 'PLANNED_TONNE_KM'
                   : 'WEIGHT',
               origin: origin?.data,
+              weights: weights?.data,
               objective: rates ? planObjective.parse(f.get('objective')) : undefined,
               rates: rates?.data,
             });
@@ -406,7 +429,14 @@ export function ManifestPlanner({
               {scenario && (
                 <>
                   <FormField label={tr('Karşılaştırma hedefi', 'Ranking objective', 'Vergleichsziel')}>
-                    <select name="objective">
+                    <select
+                      name="objective"
+                      onChange={(e) => {
+                        setWeighted(e.target.value === 'WEIGHTED');
+                        setWeightError(false);
+                      }}
+                      defaultValue={weighted ? 'WEIGHTED' : 'PROFIT'}
+                    >
                       <option value="PROFIT">
                         {tr('En yüksek net kâr', 'Highest net profit', 'Höchster Nettogewinn')}
                       </option>
@@ -422,8 +452,42 @@ export function ManifestPlanner({
                       <option value="DISTANCE">
                         {tr('En kısa mesafe', 'Shortest distance', 'Kürzeste Strecke')}
                       </option>
+                      <option value="WEIGHTED">{weightedLabel}</option>
                     </select>
                   </FormField>
+                  {weighted && (
+                    <fieldset className="ml-weights">
+                      <legend>{weightedLabel}</legend>
+                      <small>
+                        {tr(
+                          'En az iki hedefe 1–100 arası ağırlık verin. 0 hedefi dışlar. Puanlar bu listedeki uygun planlara göredir.',
+                          'Weight at least two goals from 1–100. Zero excludes a goal. Scores are relative to eligible plans here.',
+                          'Mindestens zwei Ziele mit 1–100 gewichten. Null schließt ein Ziel aus. Punkte gelten für vergleichbare Pläne dieser Liste.',
+                        )}
+                      </small>
+                      {Object.entries(weightLabels).map(([k, label]) => (
+                        <FormField key={k} label={label}>
+                          <input
+                            name={'w-' + k}
+                            type="number"
+                            min={0}
+                            max={100}
+                            required
+                            defaultValue={k === 'profit' ? 60 : k === 'emptyKm' ? 40 : 0}
+                          />
+                        </FormField>
+                      ))}
+                      {weightError && (
+                        <p role="alert">
+                          {tr(
+                            'En az iki pozitif ağırlık gerekli.',
+                            'Use two or more positive weights.',
+                            'Mindestens zwei positive Gewichte erforderlich.',
+                          )}
+                        </p>
+                      )}
+                    </fieldset>
+                  )}
                   <RateInputs />
                 </>
               )}
@@ -470,7 +534,7 @@ export function ManifestPlanner({
               )}
               {!!plan.rejected.length && (
                 <p role="alert" className="ml-risk">
-                  {plan.rejected.map((x) => labels[x] ?? x).join(' · ')}
+                  {plan.rejected.map((x) => explain(x)).join(' · ')}
                 </p>
               )}
               {!context.demo && plan.state === 'DRAFT' && plan.stops.length > 0 && plan.jobs.length < 5 && (
@@ -533,7 +597,7 @@ export function ManifestPlanner({
                                   'No feasible order found',
                                   'Keine passende Reihenfolge',
                                 )}{' '}
-                            · {r.reasons.map((code) => labels[code] ?? code).join(' · ')}
+                            · {r.reasons.map((code) => explain(code)).join(' · ')}
                           </small>
                         </div>
                       ))}
@@ -560,15 +624,22 @@ export function ManifestPlanner({
                       'Nur vergleichbare Strecken und Kosten werden gewertet',
                     )}{' '}
                     ·{' '}
-                    {plan.objective === 'PROFIT_DAY'
-                      ? tr('Kâr / 24 saat', 'Profit / 24 h', 'Gewinn / 24 Std.')
-                      : plan.objective === 'UTILISATION'
-                        ? tr('Ton-km kullanımı', 'Tonne-km utilisation', 'Tonnenkilometer-Auslastung')
-                        : plan.objective === 'EMPTY_KM'
-                          ? tr('Boş km', 'Empty km', 'Leerkilometer')
-                          : plan.objective === 'DISTANCE'
-                            ? tr('Mesafe', 'Distance', 'Strecke')
-                            : tr('Kâr', 'Profit', 'Gewinn')}
+                    {plan.weights
+                      ? weightedLabel +
+                        ' · ' +
+                        Object.entries(weightLabels)
+                          .filter(([k]) => plan.weights![k as keyof typeof weightLabels] > 0)
+                          .map(([k, label]) => label + ' ' + plan.weights![k as keyof typeof weightLabels])
+                          .join(' / ')
+                      : plan.objective === 'PROFIT_DAY'
+                        ? tr('Kâr / 24 saat', 'Profit / 24 h', 'Gewinn / 24 Std.')
+                        : plan.objective === 'UTILISATION'
+                          ? tr('Ton-km kullanımı', 'Tonne-km utilisation', 'Tonnenkilometer-Auslastung')
+                          : plan.objective === 'EMPTY_KM'
+                            ? tr('Boş km', 'Empty km', 'Leerkilometer')
+                            : plan.objective === 'DISTANCE'
+                              ? tr('Mesafe', 'Distance', 'Strecke')
+                              : tr('Kâr', 'Profit', 'Gewinn')}
                   </small>
                   {plan.comparisons.map((r) => (
                     <div key={r.ids.join()} className="ml-actions">
@@ -585,6 +656,7 @@ export function ManifestPlanner({
                             origin: plan.origin,
                             rates: plan.rates,
                             objective: plan.objective,
+                            weights: plan.weights,
                             allocationBasis: plan.allocationBasis,
                             order: r.order,
                           })
@@ -594,7 +666,7 @@ export function ManifestPlanner({
                       </Button>
                       <small>
                         {r.rejected.length ? (
-                          r.rejected.map((x) => labels[x] ?? x).join(' · ')
+                          r.rejected.map((x) => explain(x)).join(' · ')
                         ) : (
                           <>
                             {r.differentEnd && (
@@ -611,6 +683,7 @@ export function ManifestPlanner({
                               <span>{money(r.profitPerDay ?? null, r.currency ?? currency)} / 24 h · </span>
                             )}
                             {plan.objective === 'UTILISATION' && <span>{r.utilisation ?? '—'} % · </span>}
+                            {r.score != null && <strong>{num(r.score)} / 100 · </strong>}
                             {r.rank && (
                               <b>
                                 #{r.rank} · {num(r.distance ?? null)} km · {tr('Boş', 'Empty', 'Leer')}{' '}
@@ -644,7 +717,8 @@ export function ManifestPlanner({
                   {plan.rates && (
                     <details>
                       <summary>
-                        {tr('Senaryo', 'Scenario', 'Szenario')} · {plan.rates.source} · {plan.rates.taxBasis}
+                        {tr('Senaryo', 'Scenario', 'Szenario')} · {plan.rates.source} ·{' '}
+                        {plan.rates.taxBasis === 'NET' ? tr('Net', 'Net', 'Netto') : tr('Brüt', 'Gross', 'Brutto')}
                       </summary>
                       <p>
                         {money(plan.rates.unitPrice, currency)}/{plan.rates.priceUnit} ·{' '}
@@ -656,24 +730,41 @@ export function ManifestPlanner({
                             {plan.estimate.curve} ({plan.estimate.evidence}) · {num(plan.estimate.km)} km ·{' '}
                             {tr('Boş', 'Empty', 'Leer')} {num(plan.estimate.emptyKm)} km
                           </p>
-                          <p>
-                            {tr(
-                              'Enerji / Geçiş / Diğer / Sabit / Hizmet',
-                              'Energy / Tolls / Other / Fixed / Service',
-                              'Energie / Maut / Sonstige / Fix / Dienst',
-                            )}
-                          </p>
-                          <p>
-                            {[
-                              plan.estimate.fuel,
-                              plan.estimate.toll,
-                              plan.estimate.other,
-                              plan.rates.fixed,
-                              plan.rates.service,
-                            ]
-                              .map((a) => money(a, currency))
-                              .join(' / ')}
-                          </p>
+                          <dl className="finance-compact">
+                            <div>
+                              <dt>{tr('Sabit gider', 'Fixed cost', 'Fixkosten')}</dt>
+                              <dd>{money(plan.rates.fixed, currency)}</dd>
+                            </div>
+                            <div>
+                              <dt>{tr('Değişken gider', 'Variable cost', 'Variable Kosten')}</dt>
+                              <dd>
+                                {money(
+                                  amountText(
+                                    decimal(plan.estimate.fuel).add(plan.estimate.toll).add(plan.estimate.other),
+                                  ),
+                                  currency,
+                                )}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>
+                                {tr(
+                                  'Enerji / Geçiş / Diğer',
+                                  'Energy / Tolls / Other',
+                                  'Energie / Maut / Sonstige',
+                                )}
+                              </dt>
+                              <dd>
+                                {[plan.estimate.fuel, plan.estimate.toll, plan.estimate.other]
+                                  .map((v) => money(v, currency))
+                                  .join(' / ')}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>{tr('Sürücü ve hizmet', 'Driver and service', 'Fahrer und Dienst')}</dt>
+                              <dd>{money(plan.rates.service, currency)}</dd>
+                            </div>
+                          </dl>
                           <p>
                             {tr('Kâr', 'Profit', 'Gewinn')} {money(plan.estimate.perKm, currency)}/km ·{' '}
                             {plan.estimate.margin ?? '—'}%
@@ -714,7 +805,7 @@ export function ManifestPlanner({
                   )}
                   <p className="ml-risk">
                     {tr('Kontrol gerekli', 'Review required', 'Prüfung erforderlich')} ·{' '}
-                    {plan.review.map((x) => labels[x] ?? x).join(' · ')}
+                    {plan.review.map((x) => explain(x)).join(' · ')}
                   </p>
                   <small>
                     {tr(
@@ -779,7 +870,7 @@ export function ManifestPlanner({
                       </small>
                       {plan.regimes.map((r) => (
                         <p key={r.country}>
-                          {r.country} · {labels[r.toll] ?? r.toll} · {labels[r.hours] ?? r.hours}
+                          {r.country} · {explain(r.toll)} · {explain(r.hours)}
                         </p>
                       ))}
                     </details>
@@ -860,6 +951,7 @@ export function ManifestPlanner({
                                   origin: plan.origin,
                                   rates: plan.rates,
                                   objective: plan.objective,
+                                  weights: plan.weights,
                                   allocationBasis: plan.allocationBasis,
                                   order,
                                 });
@@ -1199,7 +1291,7 @@ export function ManifestPlanner({
                               setDamageStop(e.target.value === 'DAMAGED' ? plan.id + plan.version : '')
                             }
                           >
-                            <option value="OK">OK</option>
+                            <option value="OK">{labels.OK}</option>
                             <option value="PARTIAL">{tr('Kısmi', 'Partial', 'Teilweise')}</option>
                             <option value="DAMAGED">{tr('Hasar', 'Damage', 'Schaden')}</option>
                             <option value="MISSING">{tr('Eksik', 'Missing', 'Fehlmenge')}</option>
@@ -1270,36 +1362,14 @@ export function ManifestPlanner({
                           Δ {tr('Gider', 'Costs', 'Kosten')} {money(plan.ledger.costDifference, currency)}
                         </p>
                       )}
-                      {plan.ledger.unallocated && plan.ledger.unallocated !== '0.00' ? (
-                        <p className="ml-risk">
-                          {tr(
-                            'Dağıtılmamış • doğrulanmış taşıma verisi eksik',
-                            'Unallocated • missing verified transport data',
-                            'Nicht verteilt • geprüfte Transportdaten fehlen',
-                          )}{' '}
-                          · {money(plan.ledger.unallocated, currency)}
-                        </p>
-                      ) : plan.ledger.settled ? (
-                        <p>{tr('Dağıtım kayıtlı', 'Allocation recorded', 'Verteilung erfasst')}</p>
-                      ) : (
-                        plan.ledger.actualRevenue && (
-                          <>
-                            <FormField
-                              label={tr('Gider dağıtım notu', 'Allocation review', 'Prüfung der Verteilung')}
-                            >
-                              <input value={review} onChange={(e) => setReview(e.target.value)} />
-                            </FormField>
-                            <Button disabled={busy || review.trim().length < 8} onClick={() => act('RECONCILE')}>
-                              {tr('Dağıtımı kaydet', 'Record allocation', 'Verteilung speichern')}
-                            </Button>
-                          </>
-                        )
-                      )}
-                      {Object.entries(plan.ledger.shares).map(([id, v]) => (
-                        <p key={id}>
-                          {title(id)} · {money(v, currency)}
-                        </p>
-                      ))}
+                      <CostAssignments
+                        key={plan.id + plan.version + plan.ledger.costs?.map((c) => c.id).join()}
+                        plan={plan}
+                        busy={busy}
+                        save={(review, directCosts) =>
+                          submit.mutate({ action: 'RECONCILE', version: plan.version, review, directCosts })
+                        }
+                      />
                     </div>
                   )}
                 </>
@@ -1323,6 +1393,20 @@ export function ManifestPlanner({
 
 function RoadEvidence({ plan, active = false }: { plan: ManifestView; active?: boolean }) {
   const { tr, money, locale } = useMarketCopy();
+  const statuses: Record<string, string> = {
+    VERIFIED_TRUCK_ROUTE: tr('Kamyon rotası doğrulandı', 'Verified truck route', 'Lkw-Route geprüft'),
+    UNAVAILABLE: tr('Veri yok', 'Unavailable', 'Nicht verfügbar'),
+    LATE: tr('Geç varış', 'Late arrival', 'Verspätung'),
+    RESTRICTED: tr('Güzergâh kısıtlı', 'Restricted route', 'Streckenbeschränkung'),
+    NO_TRAVEL_WINDOW: tr('Yol için süre yok', 'No travel time available', 'Keine Fahrzeit verfügbar'),
+    BUDGET: tr('Sorgu sınırına ulaşıldı', 'Request limit reached', 'Anfragelimit erreicht'),
+    UNSUPPORTED_COMBINATION: tr(
+      'Araç birleşimi desteklenmiyor',
+      'Unsupported vehicle combination',
+      'Fahrzeugkombination nicht unterstützt',
+    ),
+    CITY_REVIEW: tr('Şehir düzeyinde kontrol', 'City-level check', 'Prüfung auf Stadtebene'),
+  };
   const review = active ? plan.activeReview : undefined;
   const legs = (review?.roads ?? plan.roads!).legs;
   const points = legs.flatMap((l) => l.geometry.flat());
@@ -1367,7 +1451,7 @@ function RoadEvidence({ plan, active = false }: { plan: ManifestView; active?: b
             </>
           )}
           {tr('Geçiş', 'Toll', 'Maut')} {money(l.toll, plan.currency ?? 'EUR')} ·{' '}
-          {l.status === 'UNAVAILABLE' ? tr('Veri yok', 'Unavailable', 'Nicht verfügbar') : l.status}
+          {statuses[l.status] ?? tr('Rota doğrulanmadı', 'Unverified route', 'Route ungeprüft')}
         </small>
       ))}
     </div>
@@ -1398,8 +1482,8 @@ function RateInputs() {
       </FormField>
       <FormField label={tr('Vergi esası', 'Tax basis', 'Steuerbasis')}>
         <select name="taxBasis">
-          <option>NET</option>
-          <option>GROSS</option>
+          <option value="NET">{tr('Net', 'Net', 'Netto')}</option>
+          <option value="GROSS">{tr('Brüt', 'Gross', 'Brutto')}</option>
         </select>
       </FormField>
       <FormField label={tr('Enerji birimi', 'Energy unit', 'Energieeinheit')}>
@@ -1514,5 +1598,88 @@ function BookingDocuments({
       )}
       {create.error && <p role="alert">{errorText(create.error)}</p>}
     </section>
+  );
+}
+
+function CostAssignments({
+  plan,
+  busy,
+  save,
+}: {
+  plan: ManifestView;
+  busy: boolean;
+  save: (review: string, directCosts: Record<string, string>) => void;
+}) {
+  const { tr, money } = useMarketCopy();
+  const ledger = plan.ledger!;
+  const currency = plan.currency!;
+  const [review, setReview] = useState('');
+  const [linked, setLinked] = useState<Record<string, string>>(() =>
+    Object.fromEntries((ledger.costs ?? []).flatMap((c) => (c.bookingId ? [[c.id, c.bookingId]] : []))),
+  );
+  const rows = (ledger.costs ?? []).map((c) => ({ ...c, bookingId: linked[c.id] || undefined }));
+  const preview =
+    ledger.settled || !rows.length
+      ? ledger
+      : allocatePostedCosts(
+          ledger.total,
+          rows,
+          plan.jobs,
+          plan.allocationBasis,
+          plan.stops.map((s) => s.key),
+          plan.roads,
+        );
+  const common = tr('Ortak gider', 'Shared cost', 'Gemeinkosten');
+  return (
+    <div className="private-form">
+      {rows.map((c, i) => (
+        <FormField key={c.id} label={'#' + (i + 1) + ' · ' + c.description + ' · ' + money(c.amount, currency)}>
+          <select
+            disabled={ledger.settled || busy}
+            value={c.bookingId ?? ''}
+            onChange={(e) => setLinked({ ...linked, [c.id]: e.target.value })}
+          >
+            <option value="">{common}</option>
+            {plan.jobs.map((j, index) => (
+              <option value={j.id} key={j.id}>
+                {index + 1} · {j.title}
+              </option>
+            ))}
+          </select>
+        </FormField>
+      ))}
+      <strong>
+        {common} · {money(preview.common ?? null, currency)}
+      </strong>
+      {plan.jobs.map((j, i) => (
+        <small key={j.id}>
+          {i + 1} · {j.title} · {money(preview.shares[j.id] ?? null, currency)}
+        </small>
+      ))}
+      {preview.unallocated && preview.unallocated !== '0.00' ? (
+        <p className="ml-risk">
+          {tr('Dağıtılmamış', 'Unallocated', 'Nicht verteilt')} · {money(preview.unallocated, currency)}
+        </p>
+      ) : ledger.settled ? (
+        <p>{tr('Dağıtım kayıtlı', 'Allocation recorded', 'Verteilung erfasst')}</p>
+      ) : (
+        ledger.actualRevenue &&
+        plan.state === 'COMPLETED' && (
+          <>
+            <FormField label={tr('Gider dağıtım notu', 'Allocation review', 'Prüfung der Verteilung')}>
+              <input value={review} maxLength={500} onChange={(e) => setReview(e.target.value)} />
+            </FormField>
+            <Button
+              disabled={busy || review.trim().length < 8}
+              onClick={() =>
+                save(review, Object.fromEntries(rows.flatMap((c) => (c.bookingId ? [[c.id, c.bookingId]] : []))))
+              }
+            >
+              {tr('Dağıtımı kaydet', 'Record allocation', 'Verteilung speichern')}
+            </Button>
+          </>
+        )
+      )}
+    </div>
   );
 }

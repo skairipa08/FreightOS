@@ -1245,7 +1245,7 @@ function ReturnLoadCard({
   };
 
   return (
-    <li className="private-panel matching-card">
+    <li className="private-panel matching-card return-compact">
       <div className="matching-card-head">
         <div>
           <div className="matching-badges">
@@ -1280,6 +1280,10 @@ function ReturnLoadCard({
         </div>
       </div>
 
+      <details className="return-breakdown">
+        <summary>{tr('Gider karşılaştırması', 'Cost comparison', 'Kostenvergleich')}
+          {econ.missingReasons.length > 0 && <> · {econ.missingReasons.length} {tr('eksik girdi','missing inputs','fehlende Angaben')}</>}
+        </summary>
       <div className="matching-dimensions matching-dimensions-compact">
         <div>
           <h3>{tr('Dönüş yükü olmadan vs ile', 'Without vs With return load', 'Ohne vs. Mit Rückladung')}</h3>
@@ -1341,6 +1345,7 @@ function ReturnLoadCard({
         </p>
       )}
 
+      </details>
       <div className="private-actions">
         <Button className="secondary" onClick={() => onOpen('quote', prefill)}>
           <Calculator size={16} aria-hidden="true" />

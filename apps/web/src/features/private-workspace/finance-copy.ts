@@ -232,6 +232,7 @@ const words = {
   RECONCILIATION_INCOMPLETE: ["Önce eksik maliyet, vergi ve kur kayıtlarını tamamlayın.","Complete missing cost, tax, and exchange records first.","Fehlende Kosten-, Steuer- und Kursangaben zuerst ergänzen."],
   costScope: ['Hesap kapsamı', 'Calculation scope', 'Berechnungsumfang'],
   fullCost: ['Tam ekonomik maliyet', 'Full economic cost', 'Volle wirtschaftliche Kosten'],
+  fixedCost: ['Sabit maliyet','Fixed cost','Fixkosten'],
   variableCost: ['Değişken maliyet', 'Variable cost', 'Variable Kosten'],
   variableOnly: ['Değişken maliyet görünümü. Tam maliyet ve teklif eşikleri için ekonomik giderleri tamamlayın.', 'Variable cost view. Complete economic costs to calculate full cost and quote thresholds.', 'Variable Kosten. Für Gesamtkosten und Angebotsschwellen wirtschaftliche Kosten ergänzen.'],
   inheritedRevenue: ['Kayıttan devralınan navlun', 'Freight rate from the record', 'Frachtrate aus dem Datensatz'],
