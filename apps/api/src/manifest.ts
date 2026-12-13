@@ -148,6 +148,31 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
   const starts = new Date(input.origin?.departureAt ?? earliest);
   if (starts.getTime() > earliest) fail('START_WINDOW');
   const ends = new Date(Math.max(...jobs.map((j) => j.delivery[0] + (j.shipment?.deliveryMinutes ?? 0) * 60000)));
+  const following = await tx.trip.findFirst({
+    where: { organizationId, vehicleId, status: 'PLANNED', plannedPickup: { gte: ends } },
+    orderBy: [{ plannedPickup: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      version: true,
+      plannedPickup: true,
+      snapshot: true,
+      manifest: { select: { snapshot: true } },
+    },
+  });
+  const dispatch = (following?.manifest?.snapshot as { input?: PlanRequest } | undefined)?.input?.origin;
+  const place = following?.snapshot as { originCity: string; originCountry: string } | undefined;
+  const nextTrip =
+    following && place
+      ? {
+          id: following.id,
+          version: following.version,
+          dueAt: following.plannedPickup.toISOString(),
+          gapMinutes: (+following.plannedPickup - +ends) / 60000,
+          city: dispatch?.city ?? place.originCity,
+          country: dispatch?.country ?? place.originCountry,
+          ...(dispatch ? { addressLine: dispatch.addressLine } : {}),
+        }
+      : undefined;
   const profiles = drawbar
     ? null
     : search.best?.stops.map((s) =>
@@ -202,6 +227,7 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
   if (input.rates && jobs.some((j) => j.currency !== input.rates?.currency || j.taxBasis !== input.rates.taxBasis))
     fail('INCOMPARABLE');
   const snapshot = {
+    ...(nextTrip ? { nextTrip } : {}),
     ...(input.rates ? { energyProfile } : {}),
     input,
     comparisons: jobs.length > 1 ? combinations(capacity, jobs) : [],
@@ -305,6 +331,7 @@ function show(row: Row) {
   return manifestView.parse({
     ...row,
     roads,
+    nextTrip: (row.snapshot as unknown as Snapshot).nextTrip,
     objective: (row.snapshot as unknown as Snapshot).input.objective ?? 'PROFIT',
     origin: (row.snapshot as unknown as Snapshot).input.origin,
     regimes: Array.isArray((row.snapshot as unknown as Snapshot).rules)
@@ -343,6 +370,7 @@ function compareReviewed(rows: Row[]) {
       !s.roads ||
       s.roads.blocked ||
       !v.profit ||
+      (s.nextTrip && s.roads.positioning?.status !== 'VERIFIED_TRUCK_ROUTE') ||
       !s.input.rates ||
       row.state !== 'DRAFT' ||
       now - Date.parse(s.roads.checkedAt) > 900000 ||
@@ -355,6 +383,7 @@ function compareReviewed(rows: Row[]) {
         s,
         v,
         key: canonical([
+          s.nextTrip,
           s.input.origin,
           s.input.vehicleId,
           s.input.trailerId,
@@ -502,7 +531,13 @@ export class ManifestController {
     const started = Date.now();
     let calls = 0;
     const chargeKeys = new Set<string>();
-    for (const [i, stop] of best.stops.entries()) {
+    // The next contract is a positioning constraint. Its approach is not invoiced to this manifest.
+    const next = snapshot.nextTrip;
+    const targets = [
+      ...best.stops.map(({ key, arrival }) => ({ key, arrival })),
+      ...(next ? [{ key: 'NEXT', arrival: Date.parse(next.dueAt) }] : []),
+    ];
+    for (const [i, stop] of targets.entries()) {
       const previous = best.stops[i - 1];
       const start = previous
         ? point(previous.key)
@@ -531,7 +566,12 @@ export class ManifestController {
         geometry: [],
         status: 'UNAVAILABLE',
       };
-      roads.legs.push(leg);
+      if (stop.key === 'NEXT') roads.positioning = leg;
+      else roads.legs.push(leg);
+      if (stop.key === 'NEXT' && departure >= stop.arrival) {
+        leg.status = 'NO_TRAVEL_WINDOW';
+        continue;
+      }
       if (input.trailerId && vehicle.type !== 'TRACTOR') {
         leg.status = 'UNSUPPORTED_COMBINATION';
         continue;
@@ -550,7 +590,15 @@ export class ManifestController {
           driverId: input.driverId,
           payloadKg,
           pickupLocation: start,
-          deliveryLocation: point(stop.key),
+          deliveryLocation:
+            stop.key === 'NEXT' && next
+              ? {
+                  kind: next.addressLine ? 'FULL_ADDRESS' : 'CITY_COUNTRY',
+                  city: next.city,
+                  country: next.country,
+                  addressLine: next.addressLine,
+                }
+              : point(stop.key),
           departureAt: new Date(departure).toISOString(),
           promisedDeliveryAt: new Date(stop.arrival).toISOString(),
           preferredProvider: provider,
@@ -573,7 +621,8 @@ export class ManifestController {
         continue;
       roads.source = 'LIVE_PROVIDER';
       const late = departure + alt.totalCalendarMinutes * 60000 > stop.arrival;
-      if (alt.restrictions.violations.length || late) roads.blocked = true;
+      const exactTarget = stop.key !== 'NEXT' || (!!next?.addressLine && !!point(previous.key).addressLine);
+      if (alt.restrictions.violations.length || (late && exactTarget)) roads.blocked = true;
       const summary = alt.tollSummary;
       let comparable =
         summary.doubleCountCheckPassed &&
@@ -587,7 +636,13 @@ export class ManifestController {
       }
       if (!summary.events.length && decimal(summary.completeTotalAmount ?? '0').gt(0)) comparable = false;
       Object.assign(leg, {
-        status: late ? 'LATE' : alt.restrictions.violations.length ? 'RESTRICTED' : alt.routeConfidence,
+        status: !exactTarget
+          ? 'CITY_REVIEW'
+          : late
+            ? 'LATE'
+            : alt.restrictions.violations.length
+              ? 'RESTRICTED'
+              : alt.routeConfidence,
         snapshotId: result.snapshotId,
         provider: result.providerUsed,
         km: alt.totalDistanceKm,

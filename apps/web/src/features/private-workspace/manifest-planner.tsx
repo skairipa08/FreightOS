@@ -536,6 +536,34 @@ export function ManifestPlanner({
                       )}
                     </Button>
                   )}
+                  {plan.nextTrip && (
+                    <div>
+                      <strong>
+                        {tr('Sonraki sefer', 'Next trip', 'Nächste Fahrt')} · {plan.nextTrip.city},{' '}
+                        {plan.nextTrip.country}
+                      </strong>
+                      <div>
+                        {formatOperationTime(plan.nextTrip.dueAt, locale, timeZone)} ·{' '}
+                        {num(plan.nextTrip.gapMinutes)} {tr('dk aralık', 'min gap', 'Min. Zeitfenster')}
+                      </div>
+                      <small>
+                        {tr(
+                          'Boş yaklaşım (bu seferin gideri dışında)',
+                          'Repositioning (excluded from this trip cost)',
+                          'Leerfahrt (separat von diesen Fahrtkosten)',
+                        )}{' '}
+                        · {num(plan.roads?.positioning?.km ?? null)} km ·{' '}
+                        {num(plan.roads?.positioning?.minutes ?? null)} min
+                      </small>
+                      {plan.roads?.positioning?.status !== 'VERIFIED_TRUCK_ROUTE' && (
+                        <strong>
+                          {plan.roads?.blocked
+                            ? tr('Rota veya süre engeli', 'Road or timing conflict', 'Strecken- oder Zeitkonflikt')
+                            : tr('Yetişme doğrulanmadı', 'Arrival not verified', 'Ankunft ungeprüft')}
+                        </strong>
+                      )}
+                    </div>
+                  )}
                   {!!plan.regimes?.length && (
                     <details>
                       <summary>

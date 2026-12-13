@@ -234,6 +234,62 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   const archived = await prisma.planEvent.findFirstOrThrow({ where: { planId: reviewCase.id } });
   assert.ok((archived.detail as { routeReview: unknown }).routeReview);
   await http.get(route).set(b.headers).expect(200);
+  const beforeFollowing = (await create()).body;
+  const freight = await prisma.freightListing.create({
+    data: {
+      organizationId: b.id,
+      originCity: 'Izmir',
+      originCountry: 'TR',
+      destinationCity: 'Bursa',
+      destinationCountry: 'TR',
+      cargo: 'Later',
+      pickupDate: new Date(day(5)),
+      weightKg: 100,
+      rateAmount: 90,
+      currency: 'EUR',
+    },
+  });
+  const next = await prisma.trip.create({
+    data: {
+      organizationId: b.id,
+      reference: 'NEXT-' + randomUUID().slice(0, 8),
+      freightId: freight.id,
+      vehicleId: input.vehicleId,
+      driverId: input.driverId,
+      snapshot: { originCity: 'Izmir', originCountry: 'TR' },
+      vehiclePlate: asset.body.plate,
+      driverName: 'Fixture',
+      status: 'PLANNED',
+      warnings: [],
+      plannedPickup: new Date(day(5) + 'T07:00:00Z'),
+      plannedDelivery: new Date(day(5) + 'T12:00:00Z'),
+    },
+  });
+  await http
+    .post(route + '/' + beforeFollowing.id)
+    .set(b.headers)
+    .send({ action: 'RESERVE', version: 1 })
+    .expect(409);
+  const constrained = (await create()).body;
+  assert.equal(constrained.nextTrip.city, 'Izmir');
+  assert.ok(constrained.nextTrip.gapMinutes > 0);
+  const reviewed = (
+    await http
+      .post(route + '/' + constrained.id + '/roads')
+      .set(b.headers)
+      .send({})
+      .expect(201)
+  ).body;
+  assert.equal(reviewed.roads.positioning.km, null);
+  assert.equal(reviewed.roads.positioning.payloadKg, 0);
+  assert.equal(reviewed.roads.legs.length, 4);
+  assert.equal(reviewed.revenue, beforeFollowing.revenue);
+  await prisma.trip.update({ where: { id: next.id }, data: { status: 'CANCELLED' } });
+  await http
+    .post(route + '/' + constrained.id)
+    .set(b.headers)
+    .send({ action: 'RESERVE', version: reviewed.version })
+    .expect(409);
   const draft = (await create()).body;
   assert.equal(draft.objective, 'EMPTY_KM');
   assert.ok(draft.comparisons.every((c: { rank?: number }) => c.rank === undefined));

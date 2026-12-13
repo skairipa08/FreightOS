@@ -132,24 +132,24 @@ export const manifestStop = z.object({
     remainingMetres: z.number().nullable().optional(),
   }),
 });
+const roadLeg = z.object({
+  stop: z.string(),
+  payloadKg: z.number(),
+  km: z.number().nullable(),
+  minutes: z.number().nullable(),
+  provider: z.string().nullable(),
+  snapshotId: id.nullable(),
+  toll: z.string().nullable(),
+  fuelCost: z.string().nullable(),
+  geometry: z.array(z.array(z.tuple([z.number(), z.number()]))),
+  status: z.string(),
+});
 export const roadReview = z.object({
   checkedAt: z.string(),
   source: z.enum(['LIVE_PROVIDER', 'UNAVAILABLE']),
   blocked: z.boolean(),
-  legs: z.array(
-    z.object({
-      stop: z.string(),
-      payloadKg: z.number(),
-      km: z.number().nullable(),
-      minutes: z.number().nullable(),
-      provider: z.string().nullable(),
-      snapshotId: id.nullable(),
-      toll: z.string().nullable(),
-      fuelCost: z.string().nullable(),
-      geometry: z.array(z.array(z.tuple([z.number(), z.number()]))),
-      status: z.string(),
-    }),
-  ),
+  legs: z.array(roadLeg),
+  positioning: roadLeg.optional(),
 });
 export type RoadReview = z.infer<typeof roadReview>;
 export const manifestView = z.object({
@@ -163,6 +163,9 @@ export const manifestView = z.object({
   expires: z.string().nullable(),
   state: z.enum(['DRAFT', 'RESERVED', 'CONFIRMED', 'RUNNING', 'DELIVERED', 'COMPLETED', 'RELEASED']),
   origin: planOrigin.optional(),
+  nextTrip: z
+    .object({ city: z.string(), country: z.string(), dueAt: z.iso.datetime(), gapMinutes: z.number() })
+    .optional(),
   regimes: z
     .array(
       z.object({ country: z.string(), toll: z.string(), hours: z.string(), compliance: z.literal('UNVERIFIED') }),
