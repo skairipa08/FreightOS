@@ -14,6 +14,9 @@ import {
   pageQuerySchema,
   planAction,
   planRequest,
+  roadReview,
+  roadReviewRequest,
+  type RoadReviewRequest,
   registeredTechnical,
   type PlanAction,
   type PlanRequest,
@@ -245,7 +248,7 @@ function revisionBase(s: Snapshot) {
   const { roads, ...base } = s;
   return { roads, base };
 }
-function price(s: Snapshot) {
+function price(s: Snapshot, offset = 0) {
   const { roads, energyProfile, input, jobs, search } = s;
   if (
     !input.rates ||
@@ -253,11 +256,11 @@ function price(s: Snapshot) {
     roads?.source !== 'LIVE_PROVIDER' ||
     roads.blocked ||
     !search.best ||
-    roads.legs.length !== search.best.stops.length ||
+    roads.legs.length + offset !== search.best.stops.length ||
     roads.legs.some((l) => !l.provider || l.status !== 'VERIFIED_TRUCK_ROUTE')
   )
     return null;
-  const stops = search.best.stops;
+  const stops = search.best.stops.slice(offset);
   return costManifest(
     jobs,
     input.rates,
@@ -313,13 +316,35 @@ function journal(row: Row) {
   };
 }
 
+function latestReview(row: Row) {
+  return (
+    row.events.at(-1)?.detail as
+      | {
+          routeReview?: {
+            active?: { origin: NonNullable<PlanRequest['origin']>; offset: number };
+            checkedAt: string;
+          };
+        }
+      | undefined
+  )?.routeReview;
+}
 function show(row: Row) {
   const { jobs, search, roads } = row.snapshot as unknown as Snapshot;
   const best = search.best;
   const snapshot = row.snapshot as unknown as Snapshot;
   const priced = price(snapshot);
   const state = progress(row);
-  const remaining =
+  const last = latestReview(row);
+  const activeReview =
+    row.state === 'RUNNING' && last?.active && last.active.offset === state.next
+      ? {
+          ...last.active,
+          roads: roadReview.parse(last),
+          expired: Date.now() - Date.parse(last.checkedAt) > 900000,
+        }
+      : undefined;
+  let remaining =
+    !activeReview &&
     row.state === 'RUNNING' &&
     roads?.source === 'LIVE_PROVIDER' &&
     !roads.blocked &&
@@ -333,8 +358,26 @@ function show(row: Row) {
             : undefined,
         )
       : null;
+  if (
+    activeReview &&
+    !activeReview.expired &&
+    activeReview.roads.source === 'LIVE_PROVIDER' &&
+    !activeReview.roads.blocked &&
+    activeReview.roads.legs.every((l) => l.provider)
+  ) {
+    const { origin, offset, roads: updated } = activeReview;
+    const revised = price({ ...snapshot, input: { ...snapshot.input, origin }, roads: updated }, offset);
+    remaining = remainingScenario(
+      updated.legs,
+      { ...state, next: 0, scheduleChanged: false },
+      revised && snapshot.input.rates
+        ? { energy: revised.estimate.legs, otherPerKm: snapshot.input.rates.otherPerKm }
+        : undefined,
+    );
+  }
   return manifestView.parse({
     ...row,
+    activeReview,
     roads,
     nextTrip: (row.snapshot as unknown as Snapshot).nextTrip,
     objective: (row.snapshot as unknown as Snapshot).input.objective ?? 'PROFIT',
@@ -571,23 +614,47 @@ export class ManifestController {
   // Never hold a database transaction across geocoding, routing or quota waits.
   @Post(':id/roads')
   @OrganizationAccess('marketplace-book')
-  @Contract({ ...scoped, result: manifestView })
-  async roads(@Req() req: ApiRequest, @Param('id', new SchemaPipe(idSchema)) id: string) {
+  @Contract({ ...scoped, body: roadReviewRequest, result: manifestView })
+  async roads(
+    @Req() req: ApiRequest,
+    @Param('id', new SchemaPipe(idSchema)) id: string,
+    @Body(new SchemaPipe(roadReviewRequest)) request: RoadReviewRequest,
+  ) {
+    const running = 'origin' in request;
+    const eligible = running ? ('RUNNING' as const) : { in: ['DRAFT' as const, 'CONFIRMED' as const] };
     const original = await this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
       await marketActor(tx, req, 'carrier');
       const plan = await tx.sharedPlan.findFirst({
-        where: { id, organizationId, state: { in: ['DRAFT', 'CONFIRMED'] } },
+        where: { id, organizationId, state: eligible },
+        include,
       });
       if (!plan) throw new NotFoundException();
+      if (running && request.version !== plan.version) fail('STALE_VERSION');
       const { input } = plan.snapshot as unknown as Snapshot;
       const data = await calculate(tx, organizationId, input);
       const { roads: priorRoads, base: saved } = revisionBase(plan.snapshot as unknown as Snapshot);
       if (canonical(data.snapshot) !== canonical(saved)) fail('STALE_PLAN');
-      if (priorRoads && Date.now() - Date.parse(priorRoads.checkedAt) < 30000) fail('RECENT_ROUTE');
-      if (!data.snapshot.search.best) fail('ORDER');
-      return { ...data, version: plan.version };
+      const prior = running ? latestReview(plan) : priorRoads;
+      if (prior && Date.now() - Date.parse(prior.checkedAt) < 30000) fail('RECENT_ROUTE');
+      const best = data.snapshot.search.best;
+      if (!best) fail('ORDER');
+      const state = progress(plan);
+      if (
+        running &&
+        (state.interrupted ||
+          !best.stops[state.next] ||
+          Math.abs((best.stops[state.next - 1]?.after.kg ?? 0) - state.actualKg) > 1e-6)
+      )
+        fail('INVALID_STOP');
+      if (running && Date.parse(request.origin.departureAt) < Date.now() - 300000) fail('START_WINDOW');
+      const active = running
+        ? { origin: request.origin, offset: state.next, actualKg: state.actualKg }
+        : undefined;
+      return { ...data, version: plan.version, active };
     });
-    const { snapshot, ordered, vehicle, version } = original;
+    const { snapshot, ordered, vehicle, version, active } = original;
+    const origin = active?.origin ?? snapshot.input.origin;
+    const offset = active?.offset ?? 0;
     const { input, search } = snapshot;
     const best = search.best!;
     const status = await this.routing.getProviders(req);
@@ -624,22 +691,23 @@ export class ManifestController {
       ...(next ? [{ key: 'NEXT', arrival: Date.parse(next.dueAt) }] : []),
     ];
     for (const [i, stop] of targets.entries()) {
-      const previous = best.stops[i - 1];
+      if (i < offset) continue;
+      const previous = i === offset ? undefined : best.stops[i - 1];
       const start = previous
         ? point(previous.key)
-        : input.origin
+        : origin
           ? {
               kind: 'FULL_ADDRESS',
-              city: input.origin.city,
-              country: input.origin.country,
-              addressLine: input.origin.addressLine,
+              city: origin.city,
+              country: origin.country,
+              addressLine: origin.addressLine,
               source: 'MANUAL_DISPATCH',
             }
           : vehicle.lastKnownCity && vehicle.lastKnownCountry
             ? { kind: 'CITY_COUNTRY', city: vehicle.lastKnownCity, country: vehicle.lastKnownCountry }
             : null;
-      const departure = previous?.departure ?? (input.origin ? Date.parse(input.origin.departureAt) : started);
-      const payloadKg = previous?.after.kg ?? 0;
+      const departure = previous?.departure ?? (origin ? Date.parse(origin.departureAt) : started);
+      const payloadKg = previous?.after.kg ?? active?.actualKg ?? 0;
       const leg: RoadReview['legs'][number] = {
         stop: stop.key,
         payloadKg,
@@ -654,7 +722,8 @@ export class ManifestController {
       };
       if (stop.key === 'NEXT') roads.positioning = leg;
       else roads.legs.push(leg);
-      if (stop.key === 'NEXT' && departure >= stop.arrival) {
+      if ((active || stop.key === 'NEXT') && departure >= stop.arrival) {
+        if (active) roads.blocked = true;
         leg.status = 'NO_TRAVEL_WINDOW';
         continue;
       }
@@ -707,7 +776,7 @@ export class ManifestController {
         continue;
       roads.source = 'LIVE_PROVIDER';
       const late = departure + alt.totalCalendarMinutes * 60000 > stop.arrival;
-      const exactTarget = stop.key !== 'NEXT' || (!!next?.addressLine && !!point(previous.key).addressLine);
+      const exactTarget = stop.key !== 'NEXT' || (!!next?.addressLine && !!point(previous!.key).addressLine);
       if (alt.restrictions.violations.length || (late && exactTarget)) roads.blocked = true;
       const summary = alt.tollSummary;
       let comparable =
@@ -741,25 +810,27 @@ export class ManifestController {
     return this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
       await marketActor(tx, req, 'carrier');
       const current = await tx.sharedPlan.findFirst({
-        where: { id, organizationId, version, state: { in: ['DRAFT', 'CONFIRMED'] } },
+        where: { id, organizationId, version, state: eligible },
       });
       if (!current || canonical((await calculate(tx, organizationId, input)).snapshot) !== canonical(snapshot))
         fail('STALE_PLAN');
       const row = await tx.sharedPlan.update({
         where: { id, version },
         data: {
-          snapshot: json({ ...snapshot, roads }),
+          ...(active ? {} : { snapshot: json({ ...snapshot, roads }) }),
           version: { increment: 1 },
           events: {
             create: {
               actorId: req.scope!.userId,
               version,
               detail: json({
-                routeReview: {
-                  ...roads,
-                  legs: roads.legs.map((l) => ({ ...l, geometry: undefined })),
-                  economics: price({ ...snapshot, roads }),
-                },
+                routeReview: active
+                  ? { ...roads, active }
+                  : {
+                      ...roads,
+                      legs: roads.legs.map((l) => ({ ...l, geometry: undefined })),
+                      economics: price({ ...snapshot, roads }),
+                    },
               }),
             },
           },

@@ -197,6 +197,20 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await expect(panel.locator('.ml-event')).toContainText('600 kg');
     await click('Alımı kaydet');
     await carrier.setViewportSize({ width: 390, height: 844 });
+    const remaining = panel.locator('.ml-recheck');
+    await remaining.locator('summary').click();
+    for (const [name, value] of Object.entries({
+      country: 'TR',
+      city: 'Bursa',
+      address: 'Test depot',
+      departure: day(4) + 'T10:00',
+    }))
+      await remaining.locator('[name=' + name + ']').fill(value);
+    await click('Yolu yeniden hesapla');
+    await expect(remaining).toContainText('Harita verisi yok');
+    await expect(remaining).toContainText('Veri yok');
+    await carrier.reload();
+    await expect(remaining).toContainText('Bursa');
     for (const i of [0, 1]) {
       await panel.locator('.ml-event summary').first().click();
       const pod = panel.getByTestId('epod-panel');

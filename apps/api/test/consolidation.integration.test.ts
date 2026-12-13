@@ -550,6 +550,29 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   await stop(2);
   await stop(2);
   assert.equal(plan.actualKg, 1000);
+  const departurePoint = { ...start, departureAt: day(4) + 'T10:00:00.000Z' };
+  const refresh = (version: number) =>
+    http
+      .post(url + '/roads')
+      .set(b.headers)
+      .send({ origin: departurePoint, version });
+  await http
+    .post(url + '/roads')
+    .set(c.headers)
+    .send({ origin: departurePoint, version: plan.version })
+    .expect(404);
+  await refresh(plan.version - 1).expect(409);
+  const prior = plan;
+  plan = (await refresh(plan.version).expect(201)).body;
+  assert.deepEqual(plan.inventory, prior.inventory);
+  assert.deepEqual(plan.roads, prior.roads);
+  assert.deepEqual(plan.ledger, prior.ledger);
+  assert.equal(plan.activeReview.offset, 2);
+  assert.equal(plan.activeReview.roads.legs.length, 2);
+  assert.equal(plan.activeReview.roads.legs[0].payloadKg, 1000);
+  assert.equal(plan.activeReview.roads.legs[0].km, null);
+  assert.equal(plan.remainingScenario, null);
+  await refresh(plan.version).expect(409);
   const proof = async (n: number, expected: number) => {
     const r = await http
       .post(api + '/trips/' + plan.tripId + '/epod')
@@ -573,6 +596,8 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   };
   await stop(1, 'PARTIAL', await proof(1, 2));
   assert.equal(plan.next, 2);
+  assert.equal(plan.activeReview, undefined);
+  await refresh(plan.version).expect(409);
   assert.equal(plan.actualKg, 700);
   assert.equal(plan.availableKg, 300);
   assert.deepEqual(

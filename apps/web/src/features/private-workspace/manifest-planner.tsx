@@ -69,9 +69,16 @@ export function ManifestPlanner({
   });
   const motor = fleet.data?.items.find((v) => v.id === vehicle);
   const submit = useMutation({
-    mutationFn: (body: PlanRequest | PlanAction | 'roads') =>
+    mutationFn: (
+      body: PlanRequest | PlanAction | 'roads' | { origin: z.infer<typeof planOrigin>; version: number },
+    ) =>
       request(
-        '/manifests' + (body === 'roads' ? '/' + plan!.id + '/roads' : 'action' in body ? '/' + plan!.id : ''),
+        '/manifests' +
+          (body === 'roads' || ('version' in body && 'origin' in body)
+            ? '/' + plan!.id + '/roads'
+            : 'action' in body
+              ? '/' + plan!.id
+              : ''),
         manifestView,
         { method: 'POST', body: body === 'roads' ? {} : body, organizationId },
       ),
@@ -845,7 +852,76 @@ export function ManifestPlanner({
                       </Button>
                     </details>
                   )}
-                  {plan.scheduleChanged && (
+                  {!context.demo && plan.state === 'RUNNING' && !plan.interrupted && (
+                    <details className="ml-recheck">
+                      <summary>{tr('Kalan yolu denetle', 'Review remaining route', 'Reststrecke prüfen')}</summary>
+                      <small>
+                        {tr(
+                          'Güncel çıkış noktasını girin. İlk plan ve durak sırası korunur. GPS kullanılmaz.',
+                          'Enter the current departure point. The original plan and stop order are preserved. No GPS.',
+                          'Aktuellen Startpunkt eingeben. Plan und Reihenfolge bleiben unverändert. Kein GPS.',
+                        )}
+                      </small>
+                      <form
+                        className="private-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const fields = new FormData(e.currentTarget);
+                          const origin = planOrigin.safeParse({
+                            country: String(fields.get('country')).toUpperCase(),
+                            city: fields.get('city'),
+                            addressLine: fields.get('address'),
+                            departureAt: new Date(String(fields.get('departure')) + 'Z').toISOString(),
+                          });
+                          if (origin.success) submit.mutate({ version: plan.version, origin: origin.data });
+                        }}
+                      >
+                        <FormField label={tr('Ülke kodu', 'Country code', 'Ländercode')}>
+                          <input name="country" pattern="[a-zA-Z]{2}" required maxLength={2} />
+                        </FormField>
+                        <FormField label={tr('Şehir', 'City', 'Stadt')}>
+                          <input name="city" required pattern=".*[^ ].*" maxLength={120} />
+                        </FormField>
+                        <FormField label={tr('Güncel adres', 'Current address', 'Aktuelle Adresse')}>
+                          <input name="address" required pattern=".*[^ ].*" maxLength={240} />
+                        </FormField>
+                        <FormField label={tr('Çıkış (UTC)', 'Departure (UTC)', 'Abfahrt (UTC)')}>
+                          <input name="departure" required type="datetime-local" />
+                        </FormField>
+                        <Button type="submit" disabled={busy}>
+                          {tr('Yolu yeniden hesapla', 'Recalculate route', 'Route neu berechnen')}
+                        </Button>
+                      </form>
+                      {plan.activeReview && (
+                        <>
+                          <strong>
+                            {plan.activeReview.origin.city} ·{' '}
+                            {formatOperationTime(plan.activeReview.origin.departureAt, locale, timeZone)}
+                          </strong>
+                          <small>
+                            {tr('Denetim', 'Reviewed', 'Geprüft')} ·{' '}
+                            {formatOperationTime(plan.activeReview.roads.checkedAt, locale, timeZone)}
+                          </small>
+                          {plan.activeReview.expired && (
+                            <p className="ml-risk">
+                              {tr('Denetim süresi doldu', 'Review expired', 'Prüfung abgelaufen')}
+                            </p>
+                          )}
+                          {plan.activeReview.roads.blocked && (
+                            <p className="ml-risk">
+                              {tr(
+                                'Rota veya süre uyuşmazlığı',
+                                'Route or timing conflict',
+                                'Strecken- oder Zeitkonflikt',
+                              )}
+                            </p>
+                          )}
+                          <RoadEvidence plan={plan} active />
+                        </>
+                      )}
+                    </details>
+                  )}
+                  {plan.scheduleChanged && !plan.activeReview && (
                     <p className="ml-risk">
                       {tr(
                         'Süre değişti. Yol ve maliyet ilk plana aittir. Sürüş ve beklemeyi tekrar kontrol edin.',
@@ -863,11 +939,17 @@ export function ManifestPlanner({
                       </summary>
                       {!context.demo && plan.state === 'RUNNING' && (
                         <p>
-                          {tr(
-                            'Son tamamlanan duraktan kalan plan',
-                            'Plan remaining from last completed stop',
-                            'Restplan ab letztem erledigten Stopp',
-                          )}{' '}
+                          {plan.activeReview
+                            ? tr(
+                                'Güncel çıkıştan kalan yol',
+                                'Route from updated departure',
+                                'Strecke ab neuem Startpunkt',
+                              )
+                            : tr(
+                                'Son tamamlanan duraktan kalan plan',
+                                'Plan remaining from last completed stop',
+                                'Restplan ab letztem erledigten Stopp',
+                              )}{' '}
                           · {num(plan.remainingScenario?.km ?? null)} km ·{' '}
                           {num(plan.remainingScenario?.minutes ?? null)} min
                           <small>
@@ -1114,9 +1196,10 @@ export function ManifestPlanner({
   );
 }
 
-function RoadEvidence({ plan }: { plan: ManifestView }) {
+function RoadEvidence({ plan, active = false }: { plan: ManifestView; active?: boolean }) {
   const { tr, money, locale } = useMarketCopy();
-  const legs = plan.roads!.legs;
+  const review = active ? plan.activeReview : undefined;
+  const legs = (review?.roads ?? plan.roads!).legs;
   const points = legs.flatMap((l) => l.geometry.flat());
   const bounds = (values: number[]) =>
     values.reduce(([lo, hi], n) => [Math.min(lo, n), Math.max(hi, n)], [Infinity, -Infinity]);
@@ -1150,8 +1233,9 @@ function RoadEvidence({ plan }: { plan: ManifestView }) {
       <small>{points.length ? caption : tr('Harita verisi yok', 'Map unavailable', 'Keine Kartendaten')}</small>
       {legs.map((l, i) => (
         <small key={l.stop}>
-          {i + 1} · {l.provider ?? '—'} · {l.km?.toLocaleString(locale) ?? '—'} km · {l.minutes ?? '—'} min ·
-          {plan.estimate && (
+          {i + 1 + (review?.offset ?? 0)} · {l.payloadKg.toLocaleString(locale)} kg · {l.provider ?? '—'} ·{' '}
+          {l.km?.toLocaleString(locale) ?? '—'} km · {l.minutes ?? '—'} min ·
+          {!active && plan.estimate && (
             <>
               {numEnergy(plan.estimate.legs[i].purchased, locale)} {plan.rates?.priceUnit} ·{' '}
               {money(plan.estimate.legs[i].cost, plan.currency ?? 'EUR')} ·{' '}

@@ -83,6 +83,11 @@ export const planOrigin = z.strictObject({
   addressLine: z.string().trim().min(1).max(240),
   departureAt: z.iso.datetime(),
 });
+export const roadReviewRequest = z.union([
+  z.strictObject({ version: count, origin: planOrigin }),
+  z.strictObject({}),
+]);
+export type RoadReviewRequest = z.infer<typeof roadReviewRequest>;
 const objective = z.enum(['PROFIT', 'EMPTY_KM', 'DISTANCE']);
 export const planRequest = z.strictObject({
   id,
@@ -190,6 +195,14 @@ export const manifestView = z.object({
     )
     .optional(),
   roads: roadReview.optional(),
+  activeReview: z
+    .object({
+      origin: planOrigin,
+      offset: z.number().int().nonnegative(),
+      roads: roadReview,
+      expired: z.boolean(),
+    })
+    .optional(),
   rates: sharedRates.optional(),
   estimate: z
     .object({
