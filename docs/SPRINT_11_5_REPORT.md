@@ -14,7 +14,7 @@
 
 ### Uygulama checkpoint'leri
 
-Aşağıdaki satırlar uygulamanın Git geçmişini verir. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
+Aşağıdaki 25 kontrol noktası test edilen uygulama sürümü `d657d331eb0322892869436c0a7518f6acb64a78` ile biter. Taban ile uygulama arasında 101 dosya değişti. Devir ve sonuç belgeleri ayrı kaydedildi. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
 
 ```text
 1512cf12b51f16477cd3c9923055f6aac899dd60 feat(catalog): seed traceable multi-vehicle records and Turkish technical reference
@@ -32,6 +32,16 @@ ce50512a5225122e75ca0805bc073d046330fbf9 feat(cpie): price electric legs, check 
 c88e4695fd5a2be4a7b7c18e57f728c7ebf0bf89 feat(catalog): distinguish chassis allowances and legal mass across 30 scoped variants
 41dc78fee2bdaeadd24d6ee2238d79c3fa25d5ae feat(routing): preserve reviewed costs and reserve time from the declared dispatch location
 9b05d601495af77ea6f9bff2e5d5ffc4acfdae2b feat(web): show vehicle silhouettes, remaining space and country review requirements
+77bf6e490eee928f2114623188d5ff4f940d95d0 checkpoint(11.5): preserve reviewed scenario ranking and paused handoff
+084e4e729c1ebdc23db628a035c5e90fb0563df8 feat(dispatch): replay per-line custody and validate damage counts against proof
+6cf1549761f6c628856d7cd315cf05be2802875b feat(dispatch): version the next vehicle commitment and check positioning separately
+f1c30aa59895bf5b129cc71c213d6ae382789fe0 feat(cpie): expose tonne-kilometre utilization and time-normalized returns
+21c48515988193824cd505e0ce1289451d764dc6 feat(marketplace): screen scoped open freight around fixed manifest stops
+a776224e17d78ef3a126edacbce78fc20f2e6450 feat(dispatch): reschedule interrupted stops and guard per-stop delivery evidence
+bcf7a2f4fa2745113f0e7dbd8c1cafd0fe6efca1 feat(catalog): source Toyota pickup and compact van variants and guard hybrid onboarding
+58d76ebc98af7b64d4f8f6102ca775871bfe2441 feat(routing): screen French, Dutch, Belgian and Polish toll scope with localized warnings
+9530822d0628e3522e20e933b452e32b98680182 feat(matching): bound floor placement and exclude advisory routes from pricing
+d657d331eb0322892869436c0a7518f6acb64a78 feat(cpie): project remaining verified legs until actual custody or timing diverges
 ```
 
 ## Kaynak ve araştırma
@@ -47,11 +57,11 @@ c88e4695fd5a2be4a7b7c18e57f728c7ebf0bf89 feat(catalog): distinguish chassis allo
 | Profil | 5 C | 30 bağlı nokta, ağır vasıta senaryosu |
 | Toplam | 206 | 41 A, 7 B, 13 C, 145 U. Gövde görünümleri ve eğri noktaları yeniden sayılmaz |
 
-19 kaynak grubu. Varyantlarda Ford 12, Ford Trucks 7, FUSO 8, Isuzu, Renault ve Schmitz birer kayıt. Toyota 5 kayıt. 16 dizel, 12 elektrikli, 3 hibrit, 4 enerji alanı belirsiz. 24 TR, 8 EU, 1 FR ve iki pazar belirsiz. Tekil model yılı 35 kayıtta da belirsiz. [Kaynaklar](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/sources.json) ile [kapsam](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/coverage.json) birlikte değerlendirilmelidir. [FUSO eCanter](https://www.fuso-trucks.com/product/ecanter/7-49-tonnes-e/) M paketinde tablo ve açıklama tutarsız olduğundan kapasite kullanılmadı. [Ford Trucks 1833 DC](https://media.fordtrucks.com.tr/Uploads/vehicles-document/FORD_1833_DC_EU6_TR.pdf) teknik kütle ile yasal toplamı ayrı bildirir. Şasi payı bitmiş araç istiabı olarak taşınmaz. [Hilux](https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/hilux/Toyota-Hilux-Teknik-Ozellikler-ve-Donanim-Tablosu.pdf) ve [Proace City Cargo](https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/proace-city-cargo/Proace-City-Cargo-Teknik-ve-Donanim-Ozellikleri.pdf) için yürür kütle ve sürücü hariç istiap beyanı ayrı tutulur. Üretici dosyaları dağıtılmaz. CPIE v0.2 yerel okuma kopyası Git dışında kaldı.
+21 teknik kaynak grubu ve [12 kural bağlantısı](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/rules.json). Varyantlarda Ford 12, Ford Trucks 7, FUSO 8, Isuzu, Renault ve Schmitz birer kayıt. Toyota 5 kayıt. 16 dizel, 12 elektrikli, 3 hibrit, 4 enerji alanı belirsiz. 24 TR, 8 EU, 1 FR ve iki pazar belirsiz. Tekil model yılı 35 kayıtta da belirsiz. [Kaynaklar](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/sources.json) ile [kapsam](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/coverage.json) birlikte değerlendirilmelidir. [FUSO eCanter](https://www.fuso-trucks.com/product/ecanter/7-49-tonnes-e/) M paketinde tablo ve açıklama tutarsız olduğundan kapasite kullanılmadı. [Ford Trucks 1833 DC](https://media.fordtrucks.com.tr/Uploads/vehicles-document/FORD_1833_DC_EU6_TR.pdf) teknik kütle ile yasal toplamı ayrı bildirir. Şasi payı bitmiş araç istiabı olarak taşınmaz. [Hilux](https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/hilux/Toyota-Hilux-Teknik-Ozellikler-ve-Donanim-Tablosu.pdf) ve [Proace City Cargo](https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/proace-city-cargo/Proace-City-Cargo-Teknik-ve-Donanim-Ozellikleri.pdf) için yürür kütle ve sürücü hariç istiap beyanı ayrı tutulur. Üretici dosyaları dağıtılmaz. CPIE v0.2 yerel okuma kopyası Git dışında kaldı.
 
 ## Yerel çalışma
 
-Node ve pnpm 9.1.0, yerel PostgreSQL, geliştirme ve test için farklı adresler kullanın. .env.example dosyasındaki değişkenleri ortamda doldurun. DATABASE_URL geliştirme içindir. TEST_DATABASE_URL yalnız localhost üzerindeki ayrı freightos_test veritabanına bağlanır. DEV_SEED_PASSWORD en az 16 karakterlik yerel geçici bir değer olmalıdır. Canlı servis anahtarları gerekmez.
+Node 24.23.0 ve pnpm 9.1.0, yerel PostgreSQL, geliştirme ve test için farklı adresler kullanın. .env.example dosyasındaki değişkenleri ortamda doldurun. DATABASE_URL geliştirme içindir. TEST_DATABASE_URL yalnız localhost üzerindeki ayrı freightos_test veritabanına bağlanır. DEV_SEED_PASSWORD en az 16 karakterlik yerel geçici bir değer olmalıdır. Canlı servis anahtarları gerekmez.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -118,9 +128,11 @@ Yerel PostgreSQL 17.12 yalnız döngü arabiriminde, ayrı test dizininde kullan
 | `pnpm test:migration` | Temiz kurulum ve yükseltme geçti. Son şemada iki yeni migration dahil |
 | `pnpm test:integration` | 11 dosyada 44 geçti, boş test veritabanında gerçek seed ile |
 | Katalog | Doğrulama ve gerçek aktarım aynı sonucu verdi. 206 işlendi, 190 kabul, 16 karantina, 0 tekrar. İkinci aktarım 21/21 grubu atladı |
-| `pnpm test:e2e` | bcf7a2f sürümünde 25/25 geçti. Önceki koşuda rota ekranından CPIE aktarımı zaman aşımından sonra tek başına geçti |
-| `pnpm test:e2e:backend` | a776224 ve bcf7a2f üzerinde 8/8 tek koşuda geçti. İlk denemelerdeki belge ve pazaryeri zaman aşımları bu koşuda tekrarlanmadı |
+| `pnpm test:e2e` | d657d33 ve bcf7a2f sürümlerinde 25/25 geçti. Önceki koşuda rota ekranından CPIE aktarımı zaman aşımından sonra tek başına geçti |
+| `pnpm test:e2e:backend` | d657d33, bcf7a2f ve a776224 üzerinde 8/8 tek koşuda geçti. İlk denemelerdeki belge ve pazaryeri zaman aşımları bu koşuda tekrarlanmadı |
 | Erişilebilirlik | Planlayıcıda kapsamlı olmayan Axe WCAG 2.1 A/AA taraması özel alan ve demoda geçti. 1440, 1280, 820 ve 390 piksel, iki tema ve üç dil farklı senaryolarda denendi |
+
+Geçiş denetimi bcf7a2f sürümünde tamamlandı. Sonraki üç kontrol noktası şema ve seed verisini değiştirmedi. Son test veritabanı da 17 geçişi sıfırdan uyguladı. Gizli bilgi ve hassas dosya adı denetimi 11.5 geçmişinde eşleşme bulmadı. Yayımlanmamış eski geçmişteki üç test girdisi ayrıca incelendi.
 
 İlk entegrasyon ve özel tarayıcı komutları geçici seed parolası olmadığı için testlere ulaşmadı. Test ortamı değişkeni tanımlandı. Kayıt çağrısındaki tekil HTTP 500 tekrar etmedi. Demo rol geçişindeki çift yönlendirme ile katalog alanındaki React anahtar çakışması giderildi. Elektrikliye geçirilen araçta eski dizel profilinin uyarısı geri getirildi. Beş kasalık sıra testinde 4,5 m² tabanın yetmediği doğrulandı, uzun kasayla aynı sıra geçti. Gönderiye ait geçmiş görünümü tip denetiminde ilan yerine taşıma işine bağlandı. Sonuçlar bağımsız denemeleri toplamaz. Büyük performans koşuları yapılmadı. `DEFERRED_LOCAL_BENCHMARK` korunur.
 
@@ -148,6 +160,10 @@ Yerel PostgreSQL 17.12 yalnız döngü arabiriminde, ayrı test dizininde kullan
 ### Ekran kanıtı
 
 [10 görüntü](screenshots/sprint-11.5/) uygulamanın farklı kontrol noktalarından alınmıştır. 01 kapasite reddi, 02 dört durak ve demo ekonomisi, 03 yoldaki yük, 04 mobil ePOD, 05 açık tema, 06 koli satırları, 07 filtre ve ilan, 08 koşullu eşleşme, 09 özel filo kataloğu, 10 özel rijit sefer karşılaştırması. 01–08 sentetik demo, 09–10 yerel PostgreSQL test verisidir. Geçerli bir canlı yol geometrisi olmadığı için harita çizilmedi. Sonraki ayrıntı ve alan eklemelerinden önce alınan görüntüler tekrar üretilmedi.
+
+## Kabul kararı
+
+Yerel test paketi geçti. Son uygulama sürümünde başarısız veya atlanan otomatik test yok. 25 demo ve 8 özel tarayıcı testi iki ayrı komutla, her paket tek koşuda geçti. Pilot kabulü açık kaldı. Dış testlere ait herhangi bir başarı sayısı yerel sonuçlara eklenmedi. Kapanışta uygulama sürümünden sonraki tek değişiklik rapor ve devir kaydıdır.
 
 ## Açık kabul işleri
 

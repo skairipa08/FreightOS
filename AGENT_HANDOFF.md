@@ -9,12 +9,12 @@
 | Aktif sprint | 11.5 |
 | Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
 | Başlangıç commit'i | ff6a6964945a76559ebda1f39dff2ae3f810442b |
-| Son checkpoint commit'i | 9530822 |
+| Son checkpoint commit'i | d657d331eb0322892869436c0a7518f6acb64a78 |
 | Görev başlangıç zamanı | 2026-12-12T19:20:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T05:37:57+03:00 |
-| Görev durumu | IN_PROGRESS |
+| Son güncelleme zamanı | 2026-12-13T05:40:40+03:00 |
+| Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Son tarayıcı doğrulaması, sonuç özeti ve devir |
+| Sonraki görev | Sprint 11.5 açık kabul işleri. Önce raporu ve son SHA değerini doğrula. Sprint 12 başlamadı. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -660,3 +660,21 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - Kullanıcı hedefi duraklattı. Önceki SHA 9b05d601495af77ea6f9bff2e5d5ffc4acfdae2b. Yeni kayıt başlığı `checkpoint(11.5): preserve reviewed scenario ranking and paused handoff`. GPT-6 oturumu kullanıldı. ASTRA 6.3 Medium seçilemedi.
 - Katalog, Türkçe PDF, geçişler, çoklu yük, rezervasyon, operasyon ve finans akışları ile seçilebilir sıralama kaydedildi. [Ara rapor](docs/SPRINT_11_5_REPORT.md) kabul durumunu, komutları ve eksikleri içerir. Build, tip, lint, 85 birim ve hedefli 7 test geçti. Önceki tam entegrasyon 44 geçti. Son özel tarayıcı testinde hesap açma 500 döndü, değişiklik olmadan tekrar geçti. Test PostgreSQL sunucusu kapatıldı.
 - Yeniden başlarken `git status -sb`, `git log -2`, `git diff --check ff6a696..HEAD` ile doğrula. Raporun son SHA ve denetim kaydını tamamla. Eksik yasal ve sağlayıcı kapsamını, dinamik değişiklikleri ve uçtan uca kabulü kontrol et. Uzak 11.1 tabanı yok. Push, PR, CI, dağıtım ve Sprint 12 yok.
+### Görev kaydı · 2026-12-13T05:40:40+03:00
+
+- Codex · GPT-6. İstenen ASTRA 6.3 Medium seçilemedi. Kullanıcı talebi üzerine üç saat beklendi. 05.12 TRT itibarıyla 77bf6e4 üzerinden aynı dalda devam edildi.
+- Sprint 11.5 · `sprint/11.5-multi-vehicle-consolidation` · Yerel kısmi kabul, AVAILABLE.
+- Taban ff6a6964945a76559ebda1f39dff2ae3f810442b. Test edilen sürüm d657d331eb0322892869436c0a7518f6acb64a78. Kapanış `docs(sprint-11.5): record tested revision, acceptance gaps and handoff`.
+
+#### Yapılan çalışmalar ve dosyalar
+- [Kabul raporu](docs/SPRINT_11_5_REPORT.md), [ADR](docs/adr/ADR-011-5-multi-consignment.md), [kalıcı veri ve PDF](kaynaklar/FreightOS_MultiVehicle_Database_v1_0/README.md). 101 dosya, 25 uygulama ve devir kontrol noktası, ardından belge kaydı.
+- Kapsamlı katalog, paket, parsiyel ilan, ek yük, tek araçta zaman ve kapasite, sürümlü tahsis, ePOD, ret, yeni deneme ve defter. Son aşamada Hilux, City Cargo, dört ülke kontrolü, taban yerleşimi ve kalan kesim senaryosu eklendi.
+- Mimari korundu. PlanBooking, SharedPlan ve PlanEvent, takip kapsamı için iki migration. Yeni uygulama bağımlılığı yok.
+
+#### Test sonuçları
+- Build 7/7, lint 0 hata ve iki mevcut uyarı, typecheck 12/12, birim 87/87, entegrasyon 44/44, özel E2E 8/8, demo E2E 25/25. Temiz şema ve yükseltme geçti. Yerel PostgreSQL 17.12 kapatıldı. PostGIS ve canlı sağlayıcı çalıştırılmadı.
+- 206 kayıttan 190 kabul, 16 karantina. İkinci aktarım 21 kaynağın tamamını tanıdı. 11.5 Git geçmişinde yaygın gizli anahtar kalıpları ve hassas dosya adı eşleşmesi yok.
+
+#### GitHub durumu ve sonraki çalışma
+- Yalnız yerel commit. Uzak ana dal 065dfd67712e26fcb4a6407306ac4c1862f4bec3. Herkese açık depoda uzak 11.1 tabanı bulunmadı. Önceki 35 commit için yayımlama kararı yok. Push, PR, CI, merge ve dağıtım yapılmadı.
+- Önce `git status -sb`, `git log -2`, `git diff --check ff6a696..HEAD` ve `python kaynaklar/FreightOS_MultiVehicle_Database_v1_0/validate.py`. Raporun açık kabul listesindeki sürücü geçmişi, mevzuat, dinamik rota, kalibrasyon ve pilot şartlarını kontrol et. Sağlayıcı kimlik bilgileri olmadan canlı sonuç üretme. Sprint 12 için ayrı talimat bekle.
