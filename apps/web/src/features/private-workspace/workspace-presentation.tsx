@@ -77,17 +77,18 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
     return () => window.removeEventListener('keydown', openSearch);
   }, [mobile]);
 
-  const operations = Boolean(active) && (!demo || demo.operations);
+  const driver=active?.role==='DRIVER';
+  const operations = !driver && Boolean(active) && (!demo || demo.operations);
   const pages = [
-    { id: 'overview', label: t.overview, icon: LayoutDashboard, available: Boolean(active) },
+    { id: 'overview', label: driver ? market.tr('Duraklarım','My stops','Meine Stopps') : t.overview, icon: LayoutDashboard, available: Boolean(active) },
     { id: 'pilot', label: market.tr('Sefer Karar Merkezi', 'Trip Decision Center', 'Transport-Entscheidungszentrum'), icon: Scale, available: operations },
-    { id: 'freight', label: t.myFreight, icon: Package, available: Boolean(active) },
+    { id: 'freight', label: t.myFreight, icon: Package, available: !driver && Boolean(active) },
     { id: 'fleet', label: label('fleet'), icon: Truck, available: operations },
     { id: 'drivers', label: label('drivers'), icon: ContactRound, available: operations },
     { id: 'trips', label: label('trips'), icon: Route, available: operations },
     { id: 'planning', label: label('planning'), icon: CalendarDays, available: operations },
     { id: 'routes', label: market.tr('Rota ve Toll', 'Routes & Tolls', 'Routen & Maut'), icon: Compass, available: operations },
-    { id: 'documents', label: market.tr('Belgeler & CMR', 'Documents & CMR', 'Dokumente & CMR'), icon: FileText, available: Boolean(active) },
+    { id: 'documents', label: market.tr('Belgeler & CMR', 'Documents & CMR', 'Dokumente & CMR'), icon: FileText, available: !driver && Boolean(active) },
     { id: 'finance', label: finance.label('finance'), icon: Wallet, available: operations && active?.role !== 'VIEWER' },
     { id: 'cpie', label: 'CPIE', icon: Wallet, available: operations && Boolean(demo) },
     ...markets.map(id => ({ id, label: market.titles[id], icon: marketIcons[id], available: true })),

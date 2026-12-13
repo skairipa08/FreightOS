@@ -44,6 +44,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       .expect(200);
     const cookies = login.headers['set-cookie'] as unknown as string[];
     return {
+      email,
       id: org.id,
       headers: { Origin: origin, Cookie: cookies[0].split(';')[0], 'X-Organization-Id': org.id },
     };
@@ -115,7 +116,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       licenseClass: 'B',
       licenseExpires: null,
       status: 'AVAILABLE',
-      workEmail: null,
+      workEmail: c.email,
       workPhone: null,
     })
     .expect(201);
@@ -485,7 +486,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       licenseClass: 'BE',
       licenseExpires: null,
       status: 'AVAILABLE',
-      workEmail: null,
+      workEmail: a.email,
       workPhone: null,
     })
     .expect(201);
@@ -607,6 +608,47 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(beforeDispatch.tripStatus, 'PLANNED');
   assert.ok(!JSON.stringify(beforeDispatch).includes('candidateScan'));
   await change('DISPATCH');
+  const bind = async (account: typeof c) => {
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: account.email } });
+    await prisma.organizationMembership.create({
+      data: { userId: user.id, organizationId: b.id, role: 'VIEWER' },
+    });
+    const path = api + '/organization-management/team/' + user.id;
+    await http.patch(path).set(b.headers).send({ role: 'DRIVER' }).expect(200);
+    return { path, headers: { ...account.headers, 'X-Organization-Id': b.id } };
+  };
+  const assigned = await bind(c),
+    otherDriver = await bind(a);
+  const tasks = route + '/driver/tasks';
+  const driverTasks = async () => (await http.get(tasks).set(assigned.headers).expect(200)).body;
+  assert.deepEqual((await http.get(tasks).set(otherDriver.headers).expect(200)).body, []);
+  const task = (await driverTasks())[0];
+  assert.equal(task.id, plan.id);
+  assert.equal(task.stops.length, 4);
+  for (const field of ['ledger', 'profit', 'rates', 'revenue', 'jobs', 'roads']) assert.ok(!(field in task));
+  await http.get(route).set(assigned.headers).expect(403);
+  await http
+    .get(api + '/trips')
+    .set(assigned.headers)
+    .expect(403);
+  await http.post(url).set(assigned.headers).send({ action: 'CLOSE', version: plan.version }).expect(403);
+  const sendStop = async (n: number, evidenceId?: string) => {
+    const body = {
+      version: plan.version,
+      event: { stop: plan.stops[plan.next].key, quantities: [n], outcome: 'OK', evidenceId, acknowledged: true },
+    };
+    const path = url + '/driver-stop';
+    await http.post(path).set(otherDriver.headers).send(body).expect(404);
+    await http.post(path).set(assigned.headers).send(body).expect(201);
+    await http.post(path).set(assigned.headers).send(body).expect(201);
+    plan = (
+      await http
+        .get(route + '?limit=50')
+        .set(b.headers)
+        .expect(200)
+    ).body.find((p: { id: string }) => p.id === plan.id);
+    assert.equal(plan.version, body.version + 1);
+  };
   const stop = (n: number, outcome = 'OK', evidenceId?: string) =>
     change('STOP', {
       event: {
@@ -618,7 +660,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
         note: 'Test event',
       },
     });
-  await stop(2);
+  await sendStop(2);
   await stop(2);
   assert.equal(plan.actualKg, 1000);
   const reorder = (firstStop: string, order?: string[], version = plan.version) =>
@@ -674,10 +716,10 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(plan.activeReview.roads.legs[0].km, null);
   assert.equal(plan.remainingScenario, null);
   await refresh(plan.version).expect(409);
-  const proof = async (n: number, expected: number) => {
+  const proof = async (n: number, expected: number, headers = b.headers, photoId?: string) => {
     const r = await http
       .post(api + '/trips/' + plan.tripId + '/epod')
-      .set(b.headers)
+      .set(headers)
       .send({
         stopSequence: plan.next + 1,
         recipientName: 'Test recipient',
@@ -689,7 +731,17 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
         missingQuantity: expected - n,
         unitLabel: 'piece',
         reservations: n === 0 ? 'Depot closed' : n === expected ? undefined : 'One remains',
-        photos: [],
+        ...(photoId
+          ? {
+              driverStop: { version: plan.version, key: plan.stops[plan.next].key },
+              signature: {
+                requestKey: randomUUID(),
+                signatureMethod: 'USER_APPROVAL',
+                consentStatement: 'I confirm the delivery details.',
+              },
+            }
+          : {}),
+        photos: photoId ? [{ documentId: photoId, sortOrder: 0 }] : [],
         geoConsentGiven: false,
       });
     assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -839,7 +891,75 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(plan.retryAt, nextDay);
   const updatedTrip = await prisma.trip.findUniqueOrThrow({ where: { id: plan.tripId } });
   assert.equal(updatedTrip.plannedDelivery.toISOString(), day(5) + 'T08:20:00.000Z');
-  await stop(2, 'OK', await proof(2, 2));
+  const lastTask = (await driverTasks())[0];
+  assert.equal(lastTask.stops[lastTask.next].address, redirect.addressLine);
+  const outdatedProof = {
+    driverStop: { version: plan.version - 1, key: lastTask.stops[lastTask.next].key },
+    stopSequence: plan.next + 1,
+    recipientName: 'Test recipient',
+    recipientRole: 'Depot',
+    deliveredAtUtc: new Date().toISOString(),
+    deliveryStatus: 'DELIVERED_CLEAN',
+    expectedQuantity: 2,
+    deliveredQuantity: 2,
+    missingQuantity: 0,
+    unitLabel: 'piece',
+    photos: [],
+    geoConsentGiven: false,
+  };
+  await http
+    .post(api + '/trips/' + plan.tripId + '/epod')
+    .set(otherDriver.headers)
+    .send(outdatedProof)
+    .expect(404);
+  await http
+    .post(api + '/trips/' + plan.tripId + '/epod')
+    .set(assigned.headers)
+    .send(outdatedProof)
+    .expect(409);
+  const photo = {
+    category: 'UNLOADING_PHOTO',
+    title: 'Test photo',
+    containsPersonalData: false,
+    originalFileName: 'test.png',
+    mimeType: 'image/png',
+    links: [{ entityKind: 'TRIP', entityId: plan.tripId, stopSequence: plan.next + 1 }],
+  };
+  await http
+    .post(api + '/documents')
+    .set(otherDriver.headers)
+    .send(photo)
+    .expect(404);
+  await http
+    .post(api + '/documents')
+    .set(assigned.headers)
+    .send({ ...photo, category: 'OTHER' })
+    .expect(404);
+  const created = (
+    await http
+      .post(api + '/documents')
+      .set(assigned.headers)
+      .send(photo)
+      .expect(201)
+  ).body;
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+    'base64',
+  );
+  await http
+    .post(created.uploadPath)
+    .set(otherDriver.headers)
+    .set('Content-Type', 'image/png')
+    .send(png)
+    .expect(404);
+  await http.post(created.uploadPath).set(assigned.headers).set('Content-Type', 'image/png').send(png).expect(200);
+  const evidence = await proof(2, 2, assigned.headers, created.document.id);
+  assert.equal((await driverTasks())[0].proof.id, evidence);
+  assert.equal(await prisma.electronicSignatureRecord.count({ where: { epodId: evidence } }), 1);
+  await sendStop(2, evidence);
+  assert.deepEqual(await driverTasks(), []);
+  await http.patch(assigned.path).set(b.headers).send({ role: 'VIEWER' }).expect(200);
+  await http.get(tasks).set(assigned.headers).expect(403);
   const delivered = (await view().expect(200)).body;
   assert.equal(delivered.tripStatus, 'DELIVERED');
   assert.equal(delivered.epodSummary.length, 1);

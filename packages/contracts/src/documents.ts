@@ -637,6 +637,7 @@ export const epodPhotoInputSchema = z.strictObject({
 });
 
 export const createEpodInputSchema = z.strictObject({
+  driverStop: z.strictObject({ version: z.number().int().positive(), key: z.string().max(40) }).optional(),
   stopSequence: z.number().int().min(1).max(100).default(1),
   deliveryStatus: epodDeliveryStatusSchema,
   recipientName: shortText(120),

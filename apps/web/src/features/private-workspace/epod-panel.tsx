@@ -33,7 +33,7 @@ export function EpodPanel({
   expire,
   demo,
   initialTripId, manifestStop,
-}: OperationContext & { initialTripId?: string; manifestStop?: {sequence:number;expected:number; saved:(id:string)=>void} }) {
+}: OperationContext & { initialTripId?: string; manifestStop?: {sequence:number;expected:number; saved?:(id:string)=>void;driverStop?:{version:number;key:string};onProof?:(proof:EpodRecordView)=>void} }) {
   const request = useWorkspaceRequest();
   const docsApi = useDocumentsApi(request);
   const { operationApi } = useOperationsApi();
@@ -41,8 +41,10 @@ export function EpodPanel({
   const client = useQueryClient();
   const isViewer = organization.role === 'VIEWER';
   const canWrite = !isViewer;
+  const driver = organization.role === 'DRIVER';
 
   const tripsQuery = useQuery({
+    enabled: !driver,
     queryKey: [...operationKey(userId, organization.id), 'trips', 'epod-list'],
     queryFn: ({ signal }) => operationApi.trips(organization.id, { limit: 50, sort: 'newest' }, signal),
   });
@@ -53,7 +55,7 @@ export function EpodPanel({
 
   const epodsQuery = useQuery({
     queryKey: [...operationKey(userId, organization.id), 'epod', activeTripId],
-    enabled: Boolean(activeTripId),
+    enabled: !driver && Boolean(activeTripId),
     queryFn: ({ signal }) => docsApi.listTripEpods(organization.id, activeTripId, signal),
   });
 
@@ -156,6 +158,7 @@ export function EpodPanel({
       };
       const showIssueFields = deliveryStatus !== 'DELIVERED_CLEAN';
       const payload = {
+        driverStop:manifestStop?.driverStop,
         stopSequence,
         deliveryStatus,
         recipientName: String(form.get('recipientName') ?? '').trim(),
@@ -188,7 +191,8 @@ export function EpodPanel({
       return docsApi.recordEpod(organization.id, activeTripId, payload);
     },
     onSuccess: async result => {
-      manifestStop?.saved(result.id);
+      manifestStop?.saved?.(result.id);
+      manifestStop?.onProof?.(result);
       setDrawnSvg('');
       setPhotos([]);
       setGeoCoords(null);
@@ -422,7 +426,7 @@ export function EpodPanel({
         </form>
       )}
 
-      {activeTripId && (
+      {!driver && activeTripId && (
         <div className="private-panel">
           <h3>{tr('Kayıtlı ePOD Teslimatları', 'Recorded ePOD Deliveries', 'Erfasste ePOD-Nachweise')}</h3>
           <OperationResult

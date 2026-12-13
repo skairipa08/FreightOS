@@ -1,7 +1,11 @@
-import { progress } from './manifest-execution';
+import { assignedDriver } from './driver-access';
+import { progress, manifestCommand } from './manifest-execution';
 import { Body, Controller, Get, NotFoundException, Param, Post, Query, Req } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
+  acknowledgementSchema,
+  driverTask,
+  driverStop,
   financeCurrency,
   routeCalculateRequestSchema,
   type RoadReview,
@@ -365,6 +369,14 @@ function journal(row: Row, selected?: PlanAction['directCosts']) {
   };
 }
 
+function supersededProof(events: Row['events'], createdAt: Date) {
+  return events.some(
+    (e) =>
+      e.occurredAt > createdAt &&
+      (manifestCommand(e.detail)?.action === 'RESCHEDULE' || !!(e.detail as { reorder?: unknown }).reorder),
+  );
+}
+
 function operationalStops(
   stops: NonNullable<Snapshot['itinerary']>,
   redirects: ReturnType<typeof progress>['redirects'],
@@ -566,6 +578,103 @@ export class ManifestController {
         }),
       );
     });
+  }
+
+  @Get('driver/tasks')
+  @OrganizationAccess('driver-tasks')
+  @Contract({ ...scoped, result: driverTask.array() })
+  tasks(@Req() req: ApiRequest) {
+    return this.store.write(req, 'driver-tasks', async (tx, organizationId) => {
+      const driverId = await assignedDriver(tx, req);
+      const rows = await tx.sharedPlan.findMany({
+        where: {
+          organizationId,
+          driverId,
+          state: 'RUNNING',
+          trip: { driverId, status: { in: ['LOADING', 'IN_TRANSIT'] } },
+        },
+        orderBy: { starts: 'asc' },
+        include: {
+          events: { orderBy: { version: 'asc' } },
+          trip: {
+            select: {
+              epodRecords: {
+                where: { isCurrent: true, recordedById: req.scope!.userId },
+                select: {
+                  id: true,
+                  createdAt: true,
+                  stopSequence: true,
+                  deliveryStatus: true,
+                  deliveredQuantity: true,
+                  damagedQuantity: true,
+                  reservations: true,
+                },
+              },
+            },
+          },
+          bookings: { select: { booking: { select: { id: true, snapshot: true } } } },
+        },
+      });
+      return rows.map((row) => {
+        const { next, remaining, actualKg, interrupted, retryAt, redirects } = progress(row);
+        const saved = row.snapshot as unknown as Snapshot;
+        const stops = operationalStops(saved.itinerary ?? saved.search.best!.stops, redirects).map(
+          ({ key, arrival }) => {
+            const booking = row.bookings.find((b) => b.booking.id === key.slice(1))!.booking;
+            const l = marketTerms.parse((booking.snapshot as { listing: unknown }).listing);
+            const dest = redirects[key];
+            const pickup = key.startsWith('P');
+            return {
+              key,
+              arrival,
+              title: l.title,
+              city: dest?.city ?? (pickup ? l.originCity : l.destinationCity),
+              country: dest?.country ?? (pickup ? l.originCountry : l.destinationCountry),
+              address: dest?.addressLine ?? (pickup ? l.originAddress : l.destinationAddress),
+              lines: l.shipment?.lines.map((line) => line.unit) ?? ['PIECE'],
+            };
+          },
+        );
+        // Recover a driver's pending proof after reload, never a prior attempt or a superseded destination.
+        const pending = row.trip?.epodRecords.find((p) => p.stopSequence === next + 1);
+        const proof =
+          pending &&
+          !supersededProof(row.events, pending.createdAt) &&
+          !row.events.some((e) => manifestCommand(e.detail)?.event?.evidenceId === pending.id)
+            ? {
+                id: pending.id,
+                deliveryStatus: pending.deliveryStatus,
+                deliveredQuantity: pending.deliveredQuantity,
+                damagedQuantity: pending.damagedQuantity,
+                reservations: pending.reservations,
+              }
+            : undefined;
+        return driverTask.parse({
+          proof,
+          id: row.id,
+          tripId: row.tripId,
+          version: row.version,
+          next,
+          remaining,
+          actualKg,
+          interrupted,
+          retryAt,
+          stops,
+        });
+      });
+    });
+  }
+
+  @Post(':id/driver-stop')
+  @OrganizationAccess('driver-tasks')
+  @Contract({ ...scoped, body: driverStop, result: acknowledgementSchema })
+  async driverEvent(
+    @Req() req: ApiRequest,
+    @Param('id', new SchemaPipe(idSchema)) id: string,
+    @Body(new SchemaPipe(driverStop)) input: z.infer<typeof driverStop>,
+  ) {
+    await this.change(req, id, { ...input, action: 'STOP' });
+    return { status: 'accepted' };
   }
 
   @Get(':id/candidates')
@@ -1197,9 +1306,13 @@ export class ManifestController {
     @Param('id', new SchemaPipe(idSchema)) id: string,
     @Body(new SchemaPipe(planAction)) cmd: PlanAction,
   ) {
-    return this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
+    const driver = req.scope!.role === 'DRIVER';
+    return this.store.write(req, driver ? 'driver-tasks' : 'marketplace-book', async (tx, organizationId) => {
       const { userId: actorId } = await marketActor(tx, req, 'carrier');
-      const row = await tx.sharedPlan.findFirst({ where: { id, organizationId }, include });
+      const driverId = driver ? await assignedDriver(tx, req) : undefined;
+      const row = await tx.sharedPlan.findFirst({ where: { id, organizationId, driverId }, include });
+      if (driver && (cmd.action !== 'STOP' || !row?.trip || row.trip.driverId !== driverId))
+        throw new NotFoundException();
       if (!row) throw new NotFoundException();
       const { version, action, event } = cmd;
       if (row.version !== version) {
@@ -1213,6 +1326,8 @@ export class ManifestController {
           return show(row);
         fail('STALE_VERSION');
       }
+      if (driver && (row.state !== 'RUNNING' || !row.trip || !['LOADING', 'IN_TRANSIT'].includes(row.trip.status)))
+        fail('INVALID_STATE');
       if (cmd.redirect && action !== 'RESCHEDULE') fail('INVALID_STOP');
       if (cmd.directCosts && action !== 'RECONCILE') fail('INVALID_ALLOCATION');
       if (!!cmd.retryAt !== (action === 'RESCHEDULE')) fail('INVALID_STOP');
@@ -1498,6 +1613,7 @@ export class ManifestController {
                   : 'DELIVERED_WITH_RESERVATIONS';
           if (
             !pod ||
+            (driver && (pod.recordedById !== actorId || supersededProof(row.events, pod.createdAt))) ||
             (before.redirects[event.stop] &&
               +pod.createdAt < Date.parse(before.redirects[event.stop].recordedAt)) ||
             pod.deliveryStatus !== expected ||

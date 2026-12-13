@@ -6,7 +6,7 @@ import { AuditLogs, AuditLogsModule } from './audit-logs';
 import type { ApiRequest } from './http';
 import { Memberships, MembershipsModule } from './memberships';
 
-export type Permission = 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch' | 'finance-read' | 'finance-estimate'
+export type Permission = 'driver-tasks' | 'delivery-proof' | 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch' | 'finance-read' | 'finance-estimate'
   | 'finance-profile' | 'finance-cost' | 'finance-revenue' | 'finance-correct' | 'finance-export' | 'marketplace-write' | 'marketplace-book'
   | 'documents-verify' | 'documents-quarantine-release' | 'documents-anonymize' | 'documents-share';
 const financeManagement = ['finance-read', 'finance-estimate', 'finance-profile', 'finance-cost',
@@ -16,10 +16,12 @@ const permissions: Record<Role, readonly Permission[]> = {
   OWNER: ['read', 'write', 'archive', 'team', 'settings', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement, ...documentManagement],
   ADMIN: ['read', 'write', 'archive', 'team', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement, ...documentManagement],
   DISPATCHER: ['read', 'write', 'dispatch', 'finance-estimate', 'marketplace-write', 'documents-share'],
+  DRIVER: ['driver-tasks', 'delivery-proof'],
   VIEWER: ['read'],
 };
 
 export function permits(role: Role, permission: Permission) {
+  if (permission === 'delivery-proof' && role !== 'DRIVER') return permissions[role].includes('write');
   return permissions[role].includes(permission);
 }
 

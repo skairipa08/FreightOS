@@ -1,3 +1,4 @@
+import { requireDelivery } from './driver-access';
 import { manifestCommand } from './manifest-execution';
 import {marketTerms,marketBidTerms} from '@freightos/contracts';
 import {
@@ -490,7 +491,13 @@ export class DocumentsService {
 
   async createDocument(request: ApiRequest, input: CreateDocumentInput) {
     this.assertOperationalUploadAllowed();
-    return this.store.write(request, 'write', async (tx, organizationId) => {
+    return this.store.write(request, 'delivery-proof', async (tx, organizationId) => {
+      if(request.scope!.role==='DRIVER'){
+        const [link]=input.links;
+        if(input.category!=='UNLOADING_PHOTO'||!input.mimeType.startsWith('image/')||input.links.length!==1||link.entityKind!=='TRIP')
+          throw new NotFoundException();
+        await requireDelivery(tx,request,link.entityId,link.stopSequence);
+      }
       for (const link of input.links) {
         await this.assertLinkTargetOwned(tx, organizationId, link);
       }
@@ -633,7 +640,9 @@ export class DocumentsService {
 
     // First verify document & pending version ownership before writing to disk
     const existingVersion = await this.store.db.documentVersion.findFirst({
-      where: { id: versionId, documentId, organizationId: scope.organizationId },
+      where: { id: versionId, documentId, organizationId: scope.organizationId,
+        ...(scope.role==='DRIVER'?{uploadedById:scope.userId,document:{createdById:scope.userId,category:'UNLOADING_PHOTO'}}:{}),
+      },
       include: { document: true },
     });
     if (!existingVersion) {
@@ -670,7 +679,12 @@ export class DocumentsService {
     await this.storage.put(storageKey, bytes, existingVersion.mimeType);
 
     try {
-      return await this.store.write(request, 'write', async (tx, organizationId) => {
+      return await this.store.write(request, 'delivery-proof', async (tx, organizationId) => {
+        if(scope.role==='DRIVER'){
+          const link=await tx.documentLink.findFirst({where:{organizationId,documentId,entityKind:'TRIP'}});
+          if(!link)throw new NotFoundException();
+          await requireDelivery(tx,request,link.entityId,link.stopSequence);
+        }
         const versionRow = await tx.documentVersion.findFirst({
           where: { id: versionId, documentId, organizationId },
         });
@@ -1017,7 +1031,7 @@ export class DocumentsService {
         await this.audit.denied(request, tokenRow.documentId);
         throw new NotFoundException();
       }
-      if (role === 'VIEWER' && isViewerRestrictedDocument(tokenRow.document.category, tokenRow.document.links)) {
+      if (role === 'DRIVER' || (role === 'VIEWER' && isViewerRestrictedDocument(tokenRow.document.category, tokenRow.document.links))) {
         await this.audit.denied(request, tokenRow.documentId);
         throw new ForbiddenException();
       }
