@@ -285,6 +285,12 @@ function price(s: Snapshot) {
         ? new Date(stops[i - 1].departure).toISOString().slice(0, 10)
         : (input.origin?.departureAt ?? roads.checkedAt).slice(0, 10),
     })),
+    {
+      payloadKg: s.capacity.payloadKg,
+      durationMinutes: input.origin
+        ? (stops.at(-1)!.departure - Date.parse(input.origin.departureAt)) / 60000
+        : null,
+    },
   );
 }
 function journal(row: Row) {

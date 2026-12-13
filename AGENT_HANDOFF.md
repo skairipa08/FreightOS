@@ -9,12 +9,12 @@
 | Aktif sprint | 11.5 |
 | Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
 | Başlangıç commit'i | ff6a6964945a76559ebda1f39dff2ae3f810442b |
-| Son checkpoint commit'i | 084e4e7 |
+| Son checkpoint commit'i | 6cf1549 |
 | Görev başlangıç zamanı | 2026-12-12T19:20:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T05:16:17+03:00 |
+| Son güncelleme zamanı | 2026-12-13T05:17:40+03:00 |
 | Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | CPIE kapasite kullanımı ve araç günü senaryosu |
+| Sonraki görev | Onaylı işin yanına yayımlanmış parsiyel ilan ara |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

@@ -162,6 +162,16 @@ test('bounded energy, explicit units and monetary reconciliation', () => {
   assert.equal(priced.cost, '76.00'); // 44 energy + 20 distance + 4 tolls + 8 once
   assert.equal(priced.profit, '84.00');
   assert.equal(priced.estimate.emptyKm, 100);
+  assert.equal(priced.estimate.profitPerDay, null);
+  assert.equal(priced.estimate.utilisation, null);
+  const scoped = costManifest([a, b], rates, terms.curve, legs, {
+    durationMinutes: 720,
+    payloadKg: 1000,
+  })!.estimate;
+  assert.equal(scoped.breakEven, '76.00');
+  assert.equal(scoped.costPerTonne, '76.00');
+  assert.equal(scoped.profitPerDay, '168.00');
+  assert.equal(scoped.utilisation, '50.00');
   assert.equal(priced.estimate.shares.A, '45.60');
   assert.equal(costManifest([a, b], rates, terms.curve, [{ ...legs[0], toll: null }]), null);
   assert.equal(costManifest([a, b], { ...rates, taxBasis: 'GROSS' }, terms.curve, legs), null);

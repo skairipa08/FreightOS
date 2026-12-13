@@ -496,7 +496,19 @@ export function ManifestPlanner({
                               .join(' / ')}
                           </p>
                           <p>
-                            {money(plan.estimate.perKm, currency)}/km · {plan.estimate.margin ?? '—'}%
+                            {tr('Kâr', 'Profit', 'Gewinn')} {money(plan.estimate.perKm, currency)}/km ·{' '}
+                            {plan.estimate.margin ?? '—'}%
+                          </p>
+                          <p>
+                            {tr('Başabaş geliri', 'Break-even revenue', 'Kostendeckender Erlös')}{' '}
+                            {money(plan.estimate.breakEven ?? null, currency)} · {tr('Maliyet', 'Cost', 'Kosten')}{' '}
+                            {money(plan.estimate.costPerTonne ?? null, currency)}/t
+                          </p>
+                          <p>
+                            {tr('Kâr / 24 saat', 'Profit / 24 h', 'Gewinn / 24 Std.')}{' '}
+                            {money(plan.estimate.profitPerDay ?? null, currency)} ·{' '}
+                            {tr('Ton-km kullanımı', 'Tonne-km utilisation', 'Tonnenkilometer-Auslastung')}{' '}
+                            {plan.estimate.utilisation ?? '—'}%
                           </p>
                           {Object.entries(plan.estimate.shares).map(([id, v]) => (
                             <p key={id}>

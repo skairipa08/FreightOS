@@ -112,6 +112,7 @@ export function costManifest(
     toll: string | null;
     day: string;
   }[],
+  scope?: { durationMinutes: number | null; payloadKg: number | null },
 ) {
   if (!legs.length || jobs.some((j) => j.currency !== rates.currency || j.taxBasis !== rates.taxBasis))
     return null;
@@ -151,6 +152,10 @@ export function costManifest(
   ]);
   if (economics.profit === null || !economics.allocation) return null;
   const profit = decimal(economics.profit);
+  const shippedKg = jobs.reduce((total, j) => total.add(j.weightKg), decimal());
+  const capacity = scope?.payloadKg;
+  const minutes = scope?.durationMinutes;
+  const kgKm = legs.reduce((total, l) => total.add(decimal(l.payloadKg).mul(l.km!)), decimal());
   return {
     ...economics,
     estimate: {
@@ -158,6 +163,13 @@ export function costManifest(
       evidence: curve.source.evidence,
       km: distance.toNumber(),
       emptyKm: empty.toNumber(),
+      breakEven: economics.cost,
+      profitPerDay: minutes && minutes > 0 ? money(profit.mul(1440).div(minutes)) : null,
+      costPerTonne: shippedKg.gt(0) ? money(decimal(economics.cost!).mul(1000).div(shippedKg)) : null,
+      utilisation:
+        capacity && capacity > 0 && distance.gt(0) && legs.every((l) => l.payloadKg <= capacity)
+          ? money(kgKm.mul(100).div(distance.mul(capacity)))
+          : null,
       perKm: distance.gt(0) ? money(profit.div(distance)) : null,
       margin: decimal(economics.revenue!).gt(0) ? money(profit.mul(100).div(economics.revenue!)) : null,
       fuel: money(fuel),
