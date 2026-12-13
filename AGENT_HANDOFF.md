@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | 11.5.3 |
-| Aktif Git dalı | codex/sprint-11.5.3 |
-| Başlangıç commit'i | 51ea10361891b4c3cb7335b40d2f42c0689c51cc |
-| Son checkpoint commit'i | 1d76f35173a434577d1a7bdce384f1e934599429 |
-| Görev başlangıç zamanı | 2026-12-13T18:07:21+03:00 |
-| Son güncelleme zamanı | 2026-12-13T18:17:20+03:00 |
-| Görev durumu | AVAILABLE |
+| Aktif sprint | 11.5 · delivery redirect |
+| Aktif Git dalı | codex/refused-delivery-redirect |
+| Başlangıç commit'i | f87048e2182ef099ad58cc0defc673e0711e005d |
+| Son checkpoint commit'i | f87048e |
+| Görev başlangıç zamanı | 2026-12-13T18:34:40+03:00 |
+| Son güncelleme zamanı | 2026-12-13T18:34:40+03:00 |
+| Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Review PR #13 and the consolidation plan. No merge or Sprint 12 without approval. |
+| Sonraki görev | Redirect refused deliveries only |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

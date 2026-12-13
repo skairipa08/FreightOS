@@ -1,3 +1,4 @@
+import { whereAlpha2 } from 'iso-3166-1';
 import { z } from 'zod';
 
 const mm = z.number().int().positive().max(30000);
@@ -83,6 +84,10 @@ export const planOrigin = z.strictObject({
   addressLine: z.string().trim().min(1).max(240),
   departureAt: z.iso.datetime(),
 });
+export const deliveryRedirect = planOrigin.omit({ departureAt: true }).extend({
+  country: planOrigin.shape.country.refine((value) => Boolean(whereAlpha2(value))),
+  authorized: z.literal(true),
+});
 export const roadReviewRequest = z.union([
   z.strictObject({ version: count, origin: planOrigin }),
   z.strictObject({}),
@@ -128,6 +133,7 @@ export const planAction = z.strictObject({
     'RECONCILE',
   ]),
   directCosts: z.record(id, id).optional(),
+  redirect: deliveryRedirect.optional(),
   retryAt: z.iso.datetime().optional(),
   review: z.string().trim().min(8).max(500).optional(),
   event: z
@@ -188,6 +194,9 @@ export const roadReview = z.object({
 export type RoadReview = z.infer<typeof roadReview>;
 export const scanRequest = z.strictObject({ version: count });
 export const manifestView = z.object({
+  redirects: z
+    .record(z.string(), deliveryRedirect.extend({ retryAt: z.iso.datetime(), recordedAt: z.iso.datetime() }))
+    .optional(),
   reordered: z.boolean().optional(),
   approvedOrder: z.string().array().optional(),
   weights: objectiveWeights.optional(),
