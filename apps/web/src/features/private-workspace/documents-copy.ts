@@ -167,9 +167,9 @@ const copy = {
   runExtraction: ['Metin / OCR Çıkarımını Başlat', 'Run Text / OCR Extraction', 'Text- / OCR-Extraktion starten'],
   runDemoFixture: ['Örnek Fatura Çıkarımı Çalıştır (Demo)', 'Run Sample Invoice Extraction (Demo)', 'Beispiel-Rechnungsextraktion (Demo)'],
   ocrEngineBlocked: [
-    'Yerel OCR motoru (Tesseract) bu sunucuda kurulu değil (BLOCKED_ENGINE_UNAVAILABLE). Metin tabanlı PDF dosyaları yerel PDF ayrıştırıcıyla okunur; taranmış görseller için harici OCR gerekir.',
-    'Local OCR engine (Tesseract) is unavailable on this host (BLOCKED_ENGINE_UNAVAILABLE). Text-based PDFs are parsed natively; scanned images require an OCR engine.',
-    'Lokale OCR-Engine (Tesseract) ist auf diesem Host nicht verfügbar (BLOCKED_ENGINE_UNAVAILABLE). Text-PDFs werden nativ gelesen; gescannte Bilder erfordern OCR.',
+    'Yerel OCR motoru (Tesseract) bu sunucuda kurulu değil. Metin tabanlı PDF dosyaları yerel PDF ayrıştırıcıyla okunur; taranmış görseller için harici OCR gerekir.',
+    'Local OCR engine (Tesseract) is unavailable on this host. Text-based PDFs are parsed natively; scanned images require an OCR engine.',
+    'Lokale OCR-Engine (Tesseract) ist auf diesem Host nicht verfügbar. Text-PDFs werden nativ gelesen; gescannte Bilder erfordern OCR.',
   ],
   ocrConfidenceUnavailable: ['Motor güven skoru yok (sahte yüzde üretilmez)', 'No engine confidence (never fabricated)', 'Keine Engine-Konfidenz (nie erfunden)'],
   ocrHumanGate: [
@@ -183,7 +183,7 @@ const copy = {
   NEEDS_REVIEW: ['İnceleme Gerekli', 'Needs Review', 'Prüfung erforderlich'],
   APPROVED: ['Onaylandı', 'Approved', 'Freigegeben'],
   CORRECTED: ['Düzeltildi', 'Corrected', 'Korrigiert'],
-  BLOCKED_ENGINE_UNAVAILABLE: ['Motor Kullanılamıyor (BLOCKED)', 'Engine Unavailable (BLOCKED)', 'Engine nicht verfügbar (BLOCKED)'],
+  BLOCKED_ENGINE_UNAVAILABLE: ['Motor Kullanılamıyor', 'Engine Unavailable', 'Engine nicht verfügbar'],
   FAILED: ['Başarısız', 'Failed', 'Fehlgeschlagen'],
 
   // Compliance / Missing & Expiring Rules
@@ -229,9 +229,9 @@ const copy = {
     'Eine Änderung erstellt eine neue Revision; frühere Signaturen werden NIEMALS übertragen.',
   ],
   tspBlockedNotice: [
-    'Nitelikli e-İmza Sağlayıcı (TSP): BLOCKED_EXTERNAL_PROVIDER — Basit çizim veya kullanıcı onayı operasyonel dijital CMR içindir, tek başına hukuken geçerli e-CMR değildir.',
-    'Qualified e-Signature TSP: BLOCKED_EXTERNAL_PROVIDER — Simple drawn or user approval produces an operational digital CMR, NOT legally valid UNECE e-CMR.',
-    'Qualifizierter e-Signatur-TSP: BLOCKED_EXTERNAL_PROVIDER — Einfache Zeichnung/Freigabe erzeugt ein operatives digitales CMR, kein rechtsgültiges UNECE e-CMR.',
+    'Nitelikli e-imza sağlayıcısı bağlı değil. Basit çizim veya kullanıcı onayı operasyonel dijital CMR içindir, tek başına hukuken geçerli e-CMR değildir.',
+    'No qualified e-signature provider is connected. Simple drawn or user approval produces an operational digital CMR, NOT legally valid UNECE e-CMR.',
+    'Kein qualifizierter Signaturdienst ist angebunden. Einfache Zeichnung/Freigabe erzeugt ein operatives digitales CMR, kein rechtsgültiges UNECE e-CMR.',
   ],
   DRAFT: ['Taslak', 'Draft', 'Entwurf'],
   ISSUED: ['Yayınlandı', 'Issued', 'Ausgestellt'],
@@ -323,9 +323,9 @@ const copy = {
   VOIDED: ['İptal (Void)', 'Voided', 'Storniert'],
 
   waitDisputeDisclaimer: [
-    'HUKUKİ UYARI (EVIDENCE_DOSSIER_NOT_BINDING_LEGAL_DECISION): Bu dosya yalnızca kanıt ve zaman çizelgesi sunar; bağlayıcı hukuki karar, emanet (escrow) veya otomatik tahsilat niteliği taşımaz.',
-    'LEGAL DISCLAIMER (EVIDENCE_DOSSIER_NOT_BINDING_LEGAL_DECISION): This dossier provides operational evidence and timelines only; it is NOT a binding legal decision, escrow, or automated settlement.',
-    'RECHTSHINWEIS (EVIDENCE_DOSSIER_NOT_BINDING_LEGAL_DECISION): Diese Akte dient nur der Beweis- und Zeitachsendokumentation und ist KEINE verbindliche Rechtsentscheidung.',
+    'HUKUKİ UYARI: Bu dosya yalnızca kanıt ve zaman çizelgesi sunar; bağlayıcı hukuki karar, emanet (escrow) veya otomatik tahsilat niteliği taşımaz.',
+    'LEGAL DISCLAIMER: This dossier provides operational evidence and timelines only; it is NOT a binding legal decision, escrow, or automated settlement.',
+    'RECHTSHINWEIS: Diese Akte dient nur der Beweis- und Zeitachsendokumentation und ist KEINE verbindliche Rechtsentscheidung.',
   ],
   createWaitDispute: ['Bekleme Uyuşmazlık Dosyası Aç', 'Open Wait-Time Dispute Case', 'Wartezeit-Streitakte anlegen'],
   contractFreeWaitMinutes: ['Sözleşme Ücretsiz Bekleme (dk)', 'Contract Free Wait (min)', 'Vertragliche Frei-Wartezeit (Min.)'],
