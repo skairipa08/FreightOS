@@ -9,9 +9,9 @@
 | Aktif sprint | 11.5 |
 | Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
 | Başlangıç commit'i | ff6a6964945a76559ebda1f39dff2ae3f810442b |
-| Son checkpoint commit'i | fb88cc334d646b3a5c18444a5b321c270eaf566e |
+| Son checkpoint commit'i | b164d52658a56fa2a89523880639ad4d60242ffb |
 | Görev başlangıç zamanı | 2026-12-12T19:20:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T12:51:01+03:00 |
+| Son güncelleme zamanı | 2026-12-13T12:52:39+03:00 |
 | Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
 | Sonraki görev | Sprint 11.5 kısmi kabul. Açık işler docs/SPRINT_11_5_REPORT.md içinde. Sprint 12 başlamadı. |
@@ -689,3 +689,6 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 
 ### 2026-12-13T12:51:01+03:00 · Sprint 11.5
 - fb88cc334d646b3a5c18444a5b321c270eaf566e Ek yük önerileri sürücü, araç ve römorkun ortak boş zaman aralığıyla sınırlıdır. Açık seferler, geçerli rezervasyonlar ve mevcut yük atamaları kontrol edilir. API derlemesi ve PostgreSQL üzerinde consolidation.integration.test.js geçti. Aynı taslak için tarama rezervasyondan önce 200, çakışan rezervasyon sırasında 409, serbest bırakılınca 200 döndü. Yerel test veritabanı durduruldu. Sprint 12 başlamadı.
+
+### 2026-12-13T12:52:39+03:00 · Sprint 11.5
+- b164d52658a56fa2a89523880639ad4d60242ffb Özel ekrandaki Ek yük ara işlemi sürümlü POST ile taramayı kaydeder. GET önizlemesi planı değiştirmez. POST /manifests/:id/candidates tarama zamanı, algoritma, sınırlar, sabit sıra, aday kimlikleri, sürümler ve sonuçları PlanEvent içinde tutar. Listeye yalnız son olay taramaysa sayı ve zaman özeti döner. Ayrıntılar yeniden yetkili tarama gerektirir. Sözleşme ve API derlemeleri, web tip kontrolü ve PostgreSQL konsolidasyon testi geçti. Farklı şirket 404, eski sürüm 409 döndürdü. Bu değişiklik için tarayıcı tekrarı yapılmadı. Sprint 12 başlamadı.

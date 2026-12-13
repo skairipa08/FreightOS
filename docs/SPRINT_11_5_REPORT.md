@@ -14,7 +14,7 @@
 
 ### Uygulama checkpoint'leri
 
-Aşağıdaki 32 kontrol noktası uygulama sürümü `fb88cc334d646b3a5c18444a5b321c270eaf566e` ile biter. Taban ile uygulama arasında 101 dosya değişti. Devir ve sonuç belgeleri ayrı kaydedildi. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
+Aşağıdaki 34 kontrol noktası uygulama sürümü `b164d52658a56fa2a89523880639ad4d60242ffb` ile biter. Taban ile uygulama arasında 101 dosya değişti. Devir ve sonuç belgeleri ayrı kaydedildi. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
 
 ```text
 1512cf12b51f16477cd3c9923055f6aac899dd60 feat(catalog): seed traceable multi-vehicle records and Turkish technical reference
@@ -49,6 +49,8 @@ ecc08c82da3ff3d8ffb2cd71f149fbb8e6b94126 feat(cpie): allocate common costs by ve
 aa02b7ffb5872c9fa5886a75a04645f851c34641 feat(manifest): rank equivalent final deliveries by daily profit or utilisation
 9517f1972d4a14e7aaccfec34a1f6243c69dbb92 docs: record comparison eligibility and targeted checks
 fb88cc334d646b3a5c18444a5b321c270eaf566e fix(manifest): constrain insertion searches to free driver and vehicle intervals
+386863e73f485f34b2fcdc66713defda966b93b2 docs: record insertion reservation regression results
+b164d52658a56fa2a89523880639ad4d60242ffb feat(manifest): persist versioned insertion evidence without copying marketplace text
 ```
 
 ## Kaynak ve araştırma
@@ -175,6 +177,8 @@ Geçiş denetimi bcf7a2f sürümünde tamamlandı. Sonraki üç kontrol noktası
 Son sıralama değişikliğinde sözleşme ve API derlemeleri, web tip kontrolü ve 10/10 konsolidasyon birim testi geçti. Tarayıcı testi tekrarlanmadı. Önceki ecc08c8 sürümünde derleme, tip kontrolü, 88 birim testi, 10 odaklı API testi ve consolidation.spec.ts için 3 demo ve 1 özel tarayıcı testi geçti. Lint iki mevcut uyarı verdi. Test kümeleri örtüşür. Tam entegrasyon ve tarayıcı paketleri önceki sürümde çalıştırıldı. Son değişikliklerden sonra süreyi kısaltmak için tekrarlanmadı. Canlı pilot ve CI doğrulanmadı.
 
 Ek yük önerileri sürücü, araç ve römorkun ortak boş zaman aralığıyla sınırlıdır. Açık seferler, geçerli rezervasyonlar ve mevcut yük atamaları kontrol edilir. API derlemesi ve PostgreSQL üzerinde consolidation.integration.test.js geçti. Aynı taslak için tarama rezervasyondan önce 200, çakışan rezervasyon sırasında 409, serbest bırakılınca 200 döndü. Yerel test veritabanı durduruldu.
+
+Özel ekrandaki Ek yük ara işlemi sürümlü POST ile taramayı kaydeder. GET önizlemesi planı değiştirmez. POST /manifests/:id/candidates tarama zamanı, algoritma, sınırlar, sabit sıra, aday kimlikleri, sürümler ve sonuçları PlanEvent içinde tutar. Listeye yalnız son olay taramaysa sayı ve zaman özeti döner. Ayrıntılar yeniden yetkili tarama gerektirir. Sözleşme ve API derlemeleri, web tip kontrolü ve PostgreSQL konsolidasyon testi geçti. Farklı şirket 404, eski sürüm 409 döndürdü. Bu değişiklik için tarayıcı tekrarı yapılmadı.
 
 ## Açık kabul işleri
 

@@ -143,6 +143,7 @@ Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
 
 ## Sprint 11.5 · Ticari araç, küçük yük ve parsiyel taşıma
 
+- Özel ekrandaki Ek yük ara işlemi sürümlü POST ile taramayı kaydeder. GET önizlemesi planı değiştirmez.
 - Ek yük önerileri sürücü, araç ve römorkun ortak boş zaman aralığıyla sınırlıdır. Açık seferler, geçerli rezervasyonlar ve mevcut yük atamaları kontrol edilir.
 - Yerel olarak uygulanmış ve test edilmiş özellikler arasında sürümlü katalog, araç ve paket ölçüleri, paylaşım izni, gövde filtreleri, tek araçta çoklu rezervasyon, durak bazlı kapasite, kısmi teslimat, işe bağlı CMR taslağı ve takip, ePOD ve gider dağıtımı bulunur.
 - Aynı son teslimat sözleşmesini koruyan planlarda net kâr, km, boş km, günlük kâr ve ton-km kullanımı sıralaması desteklenir. Canlı sağlayıcıyla sıralama doğrulanmadı.
