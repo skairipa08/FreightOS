@@ -9,12 +9,12 @@
 | Aktif sprint | 11.5 · delivery redirect |
 | Aktif Git dalı | codex/refused-delivery-redirect |
 | Başlangıç commit'i | f87048e2182ef099ad58cc0defc673e0711e005d |
-| Son checkpoint commit'i | f87048e |
+| Son checkpoint commit'i | 870968b9b65196905e996c8fc5db7e5f6ff9a737 |
 | Görev başlangıç zamanı | 2026-12-13T18:34:40+03:00 |
-| Son güncelleme zamanı | 2026-12-13T18:34:40+03:00 |
-| Görev durumu | IN_PROGRESS |
+| Son güncelleme zamanı | 2026-12-13T18:38:09+03:00 |
+| Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Redirect refused deliveries only |
+| Sonraki görev | Review redirect PR against codex/sprint-11.5.3. No merge or Sprint 12. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -725,3 +725,8 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - Lint passed with two warnings, build and typecheck passed, 93 unit, 44 integration, 25 public and 8 backend browser tests passed on final local runs. Clean and staged migrations passed. No confirmed secret in scanned history. See [gate evidence](docs/SPRINT_11_5_3_REPORT.md) for initial failures and limits.
 - [Quality](https://github.com/skairipa08/FreightOS/actions/runs/49125724831) passed on fb99e25. Check [PR #13](https://github.com/skairipa08/FreightOS/pull/13) against codex/sprint-11.5.2 for the published closure SHA and final CI. No merge. Generated Next types and the local research ZIP excluded. Local D:/FreightOS launchers point to the current worktree.
 - Use STOP_FREIGHTOS.cmd before rebuilding on Windows and START_FREIGHTOS.cmd afterward. Review the consolidation plan and intermittent test outcomes. Live providers remain blocked.
+
+### 2026-12-13T18:38:09+03:00 · Codex · FreightOS 11.5 follow-up 3
+- AVAILABLE · codex/refused-delivery-redirect · f87048e → 870968b → docs: record refused delivery verification.
+- Only refused deliveries can be redirected. Operator attestation, scoped booking visibility, tracking revocation, road review and fresh proof. No schema or dependency change. Windows launchers in both working directories recognize this branch.
+- Contracts and API compiled, web typecheck passed. 14 unit checks passed. The reused test database failed an earlier group lookup. A new schema needed the catalog seed. The focused two-shipper integration passed on isolated PostgreSQL with that seed. Test server stopped. No browser suite, paid provider, deployment or merge. Local Next type changes and the research ZIP remain excluded.
