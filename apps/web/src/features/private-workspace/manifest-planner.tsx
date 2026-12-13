@@ -259,6 +259,11 @@ export function ManifestPlanner({
               driverId: String(f.get('driver')),
               trailerId: String(f.get('trailer') ?? '') || null,
               bookingIds: ids,
+              allocationBasis: context.demo
+                ? undefined
+                : f.get('allocationBasis') === 'PLANNED_TONNE_KM'
+                  ? 'PLANNED_TONNE_KM'
+                  : 'WEIGHT',
               origin: origin?.data,
               objective: rates
                 ? f.get('objective') === 'DISTANCE'
@@ -347,6 +352,18 @@ export function ManifestPlanner({
           ))}
           {!context.demo && (
             <>
+              <FormField label={tr('Ortak gider dağıtımı', 'Common cost allocation', 'Gemeinkostenverteilung')}>
+                <select name="allocationBasis">
+                  <option value="WEIGHT">{tr('Yük ağırlığı', 'Shipment weight', 'Sendungsgewicht')}</option>
+                  <option value="PLANNED_TONNE_KM">
+                    {tr(
+                      'Planlanan ton-km • doğrulanmış yol gerekir',
+                      'Planned tonne-km • verified route required',
+                      'Geplante Tonnenkilometer • geprüfte Route erforderlich',
+                    )}
+                  </option>
+                </select>
+              </FormField>
               <details>
                 <summary>{tr('Araç çıkış noktası', 'Vehicle departure', 'Fahrzeugstart')}</summary>
                 <small>
@@ -424,6 +441,14 @@ export function ManifestPlanner({
                 {plan.partial && <span>{tr('Kısmi arama', 'Partial search', 'Teilsuche')}</span>}
                 {plan.expires && <small>{formatOperationTime(plan.expires, locale, timeZone)}</small>}
               </header>
+              {!context.demo && (
+                <small>
+                  {tr('Ortak gider dağıtımı', 'Common cost allocation', 'Gemeinkostenverteilung')} ·{' '}
+                  {plan.allocationBasis === 'PLANNED_TONNE_KM'
+                    ? tr('Planlanan ton-km', 'Planned tonne-km', 'Geplante Tonnenkilometer')
+                    : 'kg'}
+                </small>
+              )}
               {!!plan.rejected.length && (
                 <p role="alert" className="ml-risk">
                   {plan.rejected.map((x) => labels[x] ?? x).join(' · ')}
@@ -536,6 +561,7 @@ export function ManifestPlanner({
                             origin: plan.origin,
                             rates: plan.rates,
                             objective: plan.objective,
+                            allocationBasis: plan.allocationBasis,
                             order: r.order,
                           })
                         }
@@ -625,6 +651,12 @@ export function ManifestPlanner({
                             {tr('Ton-km kullanımı', 'Tonne-km utilisation', 'Tonnenkilometer-Auslastung')}{' '}
                             {plan.estimate.utilisation ?? '—'}%
                           </p>
+                          {plan.estimate.unallocated && plan.estimate.unallocated !== '0.00' && (
+                            <p>
+                              {tr('Dağıtılmamış', 'Unallocated', 'Nicht verteilt')} ·{' '}
+                              {money(plan.estimate.unallocated, currency)}
+                            </p>
+                          )}
                           {Object.entries(plan.estimate.shares).map(([id, v]) => (
                             <p key={id}>
                               {title(id)} · {money(v, currency)}
@@ -790,6 +822,7 @@ export function ManifestPlanner({
                                   origin: plan.origin,
                                   rates: plan.rates,
                                   objective: plan.objective,
+                                  allocationBasis: plan.allocationBasis,
                                   order,
                                 });
                               }}
@@ -1154,7 +1187,16 @@ export function ManifestPlanner({
                           Δ {tr('Gider', 'Costs', 'Kosten')} {money(plan.ledger.costDifference, currency)}
                         </p>
                       )}
-                      {plan.ledger.settled ? (
+                      {plan.ledger.unallocated && plan.ledger.unallocated !== '0.00' ? (
+                        <p className="ml-risk">
+                          {tr(
+                            'Dağıtılmamış • doğrulanmış taşıma verisi eksik',
+                            'Unallocated • missing verified transport data',
+                            'Nicht verteilt • geprüfte Transportdaten fehlen',
+                          )}{' '}
+                          · {money(plan.ledger.unallocated, currency)}
+                        </p>
+                      ) : plan.ledger.settled ? (
                         <p>{tr('Dağıtım kayıtlı', 'Allocation recorded', 'Verteilung erfasst')}</p>
                       ) : (
                         plan.ledger.actualRevenue && (

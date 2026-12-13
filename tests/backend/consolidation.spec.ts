@@ -159,7 +159,9 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     })) {
       await panel.locator(`input[name="${name}"]`).fill(value);
     }
+    await panel.getByLabel('Ortak gider dağıtımı').selectOption('PLANNED_TONNE_KM');
     await click('Planı hesapla');
+    await expect(panel.locator('.ml-route')).toContainText('Planlanan ton-km');
     await expect(panel.locator('li')).toHaveCount(4);
     await click('Ek yük ara');
     await expect(panel).toContainText('Yol ve maliyet doğrulanmadı');

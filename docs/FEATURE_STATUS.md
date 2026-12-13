@@ -144,6 +144,7 @@ Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
 ## Sprint 11.5 · Ticari araç, küçük yük ve parsiyel taşıma
 
 - Yerel olarak uygulanmış ve test edilmiş özellikler arasında sürümlü katalog, araç ve paket ölçüleri, paylaşım izni, gövde filtreleri, tek araçta çoklu rezervasyon, durak bazlı kapasite, kısmi teslimat, işe bağlı CMR taslağı ve takip, ePOD ve gider dağıtımı bulunur.
+- Özel taşıyıcı ekranında yola çıktıktan sonra konum ve UTC saatiyle kalan duraklar yeniden denetlenebilir. Sağlayıcı kapalıyken yol ve gider bilinmiyor kalır. Ortak gider için kg veya onaylı yol üzerinden planlanan ton-km seçilebilir. Eksik kanıtla ton-km dağıtımı kaydedilemez.
 - Kesintide geçersizleşen kalan kesim hesabı, 48 dikdörtgene kadar istifsiz örnek yerleşim, FR/BE/PL/NL geçiş ön kontrolü, kesintiye uğrayan durak için yeni saat ve ePOD denetimi, Hilux MHEV ve Proace City Cargo teknik kayıtları, ek yük taraması, bir sonraki seferin yaklaşım kontrolü, satır bazlı adetler ve ton-km kullanım oranı eklendi. Şirketin kendi tüketim eğrisi ve eksiksiz rota girdileri gereklidir. Gerçek sağlayıcı, mevzuat, aks yükü dağılımı, özel kasa ve kalibrasyon için açık işler vardır. Belgeli hafif bağlantıda yalnız römorkta yük taşınabilir. Bu kombinasyon için otomatik rota ve fiyat kapalıdır. Demo sentetiktir. Pilot kapsamı genişlemedi.
 - [Sürüm ve kabul kaydı](SPRINT_11_5_REPORT.md) · [Araştırma](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/README.md)
 

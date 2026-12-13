@@ -14,6 +14,7 @@ import {
   remainingScenario,
   costManifest,
   allocateCommon,
+  allocatePlanCost,
   energyForLeg,
   sharedEconomics,
   type EnergyTerms,
@@ -67,6 +68,36 @@ function job(id: string, weightKg: number, volumeM3: number): Job {
 }
 const a = job('A', 600, 4),
   b = job('B', 400, 5);
+test('planned tonne-km uses onboard work and holds costs when evidence is incomplete', () => {
+  const order = ['PA', 'PB', 'DA', 'DB'];
+  const legs = order.map((stop, i) => ({
+    stop,
+    payloadKg: [0, 600, 1000, 400][i],
+    km: [999, 10, 10, 30][i],
+    minutes: 20,
+    provider: 'test',
+    toll: null,
+    snapshotId: null,
+    geometry: [],
+    fuelCost: null,
+    status: 'VERIFIED_TRUCK_ROUTE',
+  }));
+  const run = () =>
+    allocatePlanCost('10.01', [a, b], 'PLANNED_TONNE_KM', order, {
+      source: 'LIVE_PROVIDER',
+      blocked: false,
+      legs,
+    });
+  assert.deepEqual(run(), { shares: { A: '4.29', B: '5.72' }, unallocated: '0.00' });
+  legs[1].payloadKg = 0;
+  assert.equal(run().unallocated, '10.01');
+  legs[1].payloadKg = 600;
+  legs[0].status = 'UNAVAILABLE';
+  assert.equal(run().unallocated, '10.01');
+  legs[0].status = 'VERIFIED_TRUCK_ROUTE';
+  legs.forEach((l) => (l.km = 0));
+  assert.equal(run().unallocated, '10.01');
+});
 test('event capacity, footprint, aperture and segregation', () => {
   assert.equal(occupancy(van, [a, b]).remainingKg, 0);
   assert.deepEqual(occupancy(van, [a, b]).hard, []);

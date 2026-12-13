@@ -273,9 +273,10 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
     await http
       .post(route)
       .set(b.headers)
-      .send({ ...input, id: randomUUID(), origin: start, rates })
+      .send({ ...input, id: randomUUID(), origin: start, rates, allocationBasis: 'PLANNED_TONNE_KM' })
       .expect(201)
   ).body;
+  assert.equal(reviewCase.allocationBasis, 'PLANNED_TONNE_KM');
   assert.equal(reviewCase.rates.source, 'fixture');
   assert.equal(reviewCase.regimes[0].hours, 'TR_REVIEW');
   assert.equal(reviewCase.regimes[0].compliance, 'UNVERIFIED');

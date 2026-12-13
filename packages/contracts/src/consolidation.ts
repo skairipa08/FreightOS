@@ -88,6 +88,7 @@ export const roadReviewRequest = z.union([
   z.strictObject({}),
 ]);
 export type RoadReviewRequest = z.infer<typeof roadReviewRequest>;
+const allocationBasis = z.enum(['WEIGHT', 'PLANNED_TONNE_KM']);
 const objective = z.enum(['PROFIT', 'EMPTY_KM', 'DISTANCE']);
 export const planRequest = z.strictObject({
   id,
@@ -96,6 +97,7 @@ export const planRequest = z.strictObject({
   trailerId: id.nullable(),
   origin: planOrigin.optional(),
   objective: objective.optional(),
+  allocationBasis: allocationBasis.optional(),
   rates: sharedRates.optional(),
   bookingIds: id
     .array()
@@ -176,6 +178,7 @@ export const roadReview = z.object({
 });
 export type RoadReview = z.infer<typeof roadReview>;
 export const manifestView = z.object({
+  allocationBasis: allocationBasis.optional(),
   objective: objective.optional(),
   id,
   vehicleId: id,
@@ -220,6 +223,7 @@ export const manifestView = z.object({
       other: z.string(),
       toll: z.string(),
       shares: z.record(z.string(), z.string()),
+      unallocated: z.string().optional(),
       legs: z.array(z.object({ purchased: z.string(), cost: z.string() })),
     })
     .optional(),
@@ -287,6 +291,7 @@ export const manifestView = z.object({
   cost: z.string().nullable(),
   ledger: z
     .object({
+      unallocated: z.string().optional(),
       total: z.string(),
       actualRevenue: z.string().nullable(),
       costDifference: z.string().nullable().optional(),

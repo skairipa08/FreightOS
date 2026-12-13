@@ -38,6 +38,58 @@ export function allocateCommon(amount: string, weights: Record<string, number>) 
   return { shares, unallocated: '0.00' };
 }
 
+// Allocate against the approved plan only. Empty approach and other common
+// costs are shared over laden work. Missing geometry never means zero km.
+export function allocatePlanCost(
+  amount: string,
+  jobs: { id: string; weightKg: number }[],
+  basis: 'WEIGHT' | 'PLANNED_TONNE_KM' = 'WEIGHT',
+  order: readonly string[] = [],
+  roads?: Pick<import('@freightos/contracts').RoadReview, 'source' | 'legs' | 'blocked'>,
+) {
+  const weights = new Map(jobs.map((j) => [j.id, j.weightKg]));
+  const unknown = () => allocateCommon(amount, {});
+  if (weights.size !== jobs.length || jobs.some((j) => !Number.isFinite(j.weightKg) || j.weightKg <= 0))
+    return unknown();
+  if (basis === 'WEIGHT') return allocateCommon(amount, Object.fromEntries(weights));
+  if (
+    !roads ||
+    roads.blocked ||
+    roads.source !== 'LIVE_PROVIDER' ||
+    order.length !== jobs.length * 2 ||
+    roads.legs.length !== order.length
+  )
+    return unknown();
+  const onboard = new Set<string>();
+  const work = new Map<string, ReturnType<typeof decimal>>();
+  for (const [i, l] of roads.legs.entries()) {
+    if (
+      l.stop !== order[i] ||
+      l.status !== 'VERIFIED_TRUCK_ROUTE' ||
+      !l.provider ||
+      l.km === null ||
+      !Number.isFinite(l.km) ||
+      l.km < 0
+    )
+      return unknown();
+    let payload = 0;
+    for (const id of onboard) {
+      const kg = weights.get(id)!;
+      payload += kg;
+      work.set(id, work.get(id)!.add(decimal(kg).mul(l.km)));
+    }
+    if (!Number.isFinite(l.payloadKg) || Math.abs(payload - l.payloadKg) > 1e-6) return unknown();
+    const id = l.stop.slice(1);
+    if (!weights.has(id)) return unknown();
+    if (l.stop[0] === 'P' && !work.has(id)) {
+      onboard.add(id);
+      work.set(id, decimal());
+    } else if (l.stop[0] !== 'D' || !onboard.delete(id)) return unknown();
+  }
+  if (onboard.size || work.size !== jobs.length) return unknown();
+  return allocateCommon(amount, Object.fromEntries([...work].map(([id, value]) => [id, value.toNumber()])));
+}
+
 export interface EnergyTerms {
   curve: Curve;
   day: string;

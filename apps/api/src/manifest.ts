@@ -24,7 +24,7 @@ import {
 import { rankReviewed } from './manifest-ranking';
 import { ledgerTotals } from './finance-ledger';
 import { resolveProfile } from './finance-profiles';
-import { remainingScenario, allocateCommon, money, costManifest, decimal } from '@freightos/cpie';
+import { remainingScenario, allocatePlanCost, money, costManifest, decimal } from '@freightos/cpie';
 import { drawbarPayload, combinations, optimise, type Job, type Capacity } from '@freightos/matching';
 import { buildTruckRouteProfile, commercialScope } from '@freightos/routing';
 import type { Prisma, PlanState, TripStatus } from '@prisma/client';
@@ -261,7 +261,7 @@ function price(s: Snapshot, offset = 0) {
   )
     return null;
   const stops = search.best.stops.slice(offset);
-  return costManifest(
+  const result = costManifest(
     jobs,
     input.rates,
     energyProfile.curve,
@@ -278,9 +278,12 @@ function price(s: Snapshot, offset = 0) {
         : null,
     },
   );
+  if (!result || offset) return result;
+  const allocation = allocatePlanCost(result.cost!, jobs, input.allocationBasis, search.best.order, roads);
+  return { ...result, allocation, estimate: { ...result.estimate, ...allocation } };
 }
 function journal(row: Row) {
-  const { jobs, search } = row.snapshot as unknown as Snapshot;
+  const { jobs, search, input, roads } = row.snapshot as unknown as Snapshot;
   const entries =
     row.trip?.financeEntries.filter(
       (e) => (e.details as { classification: string }).classification === 'ECONOMIC',
@@ -312,7 +315,8 @@ function journal(row: Row) {
     costDifference,
     difference,
     settled,
-    shares: allocateCommon(total, Object.fromEntries(jobs.map((j) => [j.id, j.weightKg]))).shares,
+    basis: input.allocationBasis ?? 'WEIGHT',
+    ...allocatePlanCost(total, jobs, input.allocationBasis, search.best?.order, roads),
   };
 }
 
@@ -380,6 +384,7 @@ function show(row: Row) {
     activeReview,
     roads,
     nextTrip: (row.snapshot as unknown as Snapshot).nextTrip,
+    allocationBasis: snapshot.input.allocationBasis ?? 'WEIGHT',
     objective: (row.snapshot as unknown as Snapshot).input.objective ?? 'PROFIT',
     origin: (row.snapshot as unknown as Snapshot).input.origin,
     regimes: Array.isArray((row.snapshot as unknown as Snapshot).rules)
@@ -1126,7 +1131,8 @@ export class ManifestController {
         await move('COMPLETED');
       } else if (action === 'RECONCILE' && state === 'COMPLETED') {
         const ledger = journal(row);
-        if (!ledger?.actualRevenue || ledger.settled || !cmd.review) fail('LEDGER_INCOMPLETE');
+        if (!ledger?.actualRevenue || ledger.unallocated !== '0.00' || ledger.settled || !cmd.review)
+          fail('LEDGER_INCOMPLETE');
       } else fail('INVALID_STATE');
       const updated = await tx.sharedPlan.update({
         where: { id, version },
