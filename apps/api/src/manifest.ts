@@ -37,7 +37,7 @@ import { canonical, json } from './finance-estimates';
 import { availableListing, marketActor, notice } from './marketplace-access';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore } from './operations-store';
-import { verifyAssignment, usesVehicle, runningTrip } from './trip-rules';
+import { verifyAssignment, usesVehicle, runningTrip, openTrip } from './trip-rules';
 
 type Tx = Prisma.TransactionClient;
 const include = {
@@ -517,12 +517,75 @@ export class ManifestController {
       const row = await tx.sharedPlan.findFirst({ where: { organizationId, id, state: 'DRAFT' } });
       if (!row) throw new NotFoundException();
       const { base } = revisionBase(row.snapshot as unknown as Snapshot);
-      const { snapshot, vehicle, trailer } = await calculate(tx, organizationId, base.input);
+      const { snapshot, vehicle, trailer, driver, ordered, starts, ends } = await calculate(
+        tx,
+        organizationId,
+        base.input,
+      );
       if (canonical(base) !== canonical(snapshot) || !snapshot.search.best || snapshot.jobs.length >= 5)
         fail('STALE_PLAN');
       const fixed = snapshot.search.best.order;
       const now = new Date();
-      const ceiling = snapshot.nextTrip ? Date.parse(snapshot.nextTrip.dueAt) : undefined;
+      if (starts <= now) fail('EXPIRED');
+      if (
+        [vehicle, driver, ...(trailer ? [trailer] : [])].some(
+          (asset) => asset.archivedAt || asset.status !== 'AVAILABLE',
+        )
+      )
+        fail('RESOURCE_UNAVAILABLE');
+      // The draft must fit in one free interval, including any extension by the suggested job.
+      // Adjacent assignments may touch. An expired hold cannot shorten this interval.
+      const vehicleIds = trailer ? [vehicle.id, trailer.id] : [vehicle.id];
+      const tripFilter = { organizationId, ...openTrip, OR: [{ driverId: driver.id }, usesVehicle(vehicleIds)] };
+      const holdFilter = {
+        organizationId,
+        state: 'RESERVED' as const,
+        expires: { gt: now },
+        OR: [{ driverId: driver.id }, { vehicleId: { in: vehicleIds } }, { trailerId: { in: vehicleIds } }],
+      };
+      const prior = await tx.trip.aggregate({
+        where: { ...tripFilter, plannedPickup: { lte: starts } },
+        _max: { plannedDelivery: true },
+      });
+      const next = await tx.trip.aggregate({
+        where: { ...tripFilter, plannedPickup: { gt: starts } },
+        _min: { plannedPickup: true },
+      });
+      const previousHold = await tx.sharedPlan.aggregate({
+        where: { ...holdFilter, starts: { lte: starts } },
+        _max: { ends: true },
+      });
+      const nextHold = await tx.sharedPlan.aggregate({
+        where: { ...holdFilter, starts: { gt: starts } },
+        _min: { starts: true },
+      });
+      const earliest = Math.max(
+        +now,
+        prior._max.plannedDelivery?.getTime() ?? 0,
+        previousHold._max.ends?.getTime() ?? 0,
+      );
+      const latest = Math.min(
+        next._min.plannedPickup?.getTime() ?? Infinity,
+        nextHold._min.starts?.getTime() ?? Infinity,
+      );
+      if (earliest > +starts || latest < +ends) fail('RESOURCE_OVERLAP');
+      const assigned = await tx.trip.findFirst({
+        where: { organizationId, ...openTrip, freightId: { in: ordered.map((r) => r.freightId!) } },
+        select: { id: true },
+      });
+      const held = await tx.sharedPlan.findFirst({
+        where: {
+          organizationId,
+          bookings: { some: { bookingId: { in: base.input.bookingIds } } },
+          OR: [
+            { state: 'RESERVED', expires: { gt: now } },
+            { state: { in: ['CONFIRMED', 'RUNNING', 'DELIVERED', 'COMPLETED'] } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (assigned || held) fail('FREIGHT_ASSIGNED');
+      const ceiling = Number.isFinite(latest) ? latest : undefined;
       const candidates = await tx.marketplaceListing.findMany({
         where: {
           ...availableListing(organizationId, now),
@@ -564,7 +627,7 @@ export class ManifestController {
           : optimise(snapshot.capacity, [...snapshot.jobs, job], {
               fixed,
               limit: 45,
-              start: snapshot.input.origin ? Date.parse(snapshot.input.origin.departureAt) : now.getTime(),
+              start: snapshot.input.origin ? +starts : earliest,
               nextJobAt: ceiling,
               deadlineReached: () => Date.now() >= deadline,
             });

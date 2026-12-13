@@ -193,6 +193,25 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       assert.equal(found.originAddress, undefined);
       assert.ok(!JSON.stringify(scan).includes('Private warehouse test entrance'));
       assert.equal((await prisma.sharedPlan.findUniqueOrThrow({ where: { id: baseline.id } })).version, 1);
+      const parallel = (
+        await http
+          .post(route)
+          .set(b.headers)
+          .send({
+            id: randomUUID(),
+            vehicleId: asset.body.id,
+            driverId: driver.body.id,
+            trailerId: null,
+            bookingIds,
+          })
+          .expect(201)
+      ).body;
+      const holdUrl = route + '/' + parallel.id;
+      await http.post(holdUrl).set(b.headers).send({ action: 'RESERVE', version: 1 }).expect(201);
+      const conflict = await http.get(scanPath).set(b.headers).expect(409);
+      assert.match(JSON.stringify(conflict.body), /RESOURCE_OVERLAP/);
+      await http.post(holdUrl).set(b.headers).send({ action: 'RELEASE', version: 2 }).expect(201);
+      await http.get(scanPath).set(b.headers).expect(200);
     }
     const bid = await http
       .post(market + '/listings/' + id + '/bids')
