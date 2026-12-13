@@ -5,16 +5,16 @@
 | Alan | Değer |
 |---|---|
 | Aktif ajan | Codex |
-| Model | GPT-6 (çalışma ayarı doğrulanmadı) |
-| Aktif sprint | 11.5.2 |
-| Aktif Git dalı | codex/sprint-11.5.2 |
-| Başlangıç commit'i | 4c43af3011fc41815ababe0b768efcdbdabe9458 |
-| Son checkpoint commit'i | e8216b60440e34cd587bfad34821c8295a63064a |
-| Görev başlangıç zamanı | 2026-12-13T15:58:20+03:00 |
-| Son güncelleme zamanı | 2026-12-13T16:02:36+03:00 |
+| Model | GPT-6 |
+| Aktif sprint | 11.5.3 |
+| Aktif Git dalı | codex/sprint-11.5.3 |
+| Başlangıç commit'i | 51ea10361891b4c3cb7335b40d2f42c0689c51cc |
+| Son checkpoint commit'i | 1d76f35173a434577d1a7bdce384f1e934599429 |
+| Görev başlangıç zamanı | 2026-12-13T18:07:21+03:00 |
+| Son güncelleme zamanı | 2026-12-13T18:17:20+03:00 |
 | Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | 11.5.2 yalnız iki madde teslim edildi. Taslak PR incelemesi. Sprint 12 başlamadı. |
+| Sonraki görev | Review PR #13 and the consolidation plan. No merge or Sprint 12 without approval. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -717,3 +717,11 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - 4c43af3 → e8216b6 → `feat(web): preview grouped loads and confirm remaining stop changes`. Önceki PR #11 Quality kontrolünde kapalı dönüş gideri ayrıntılarına bakan iki eski test başarısız. Kapsam dışı bırakıldı.
 - Yalnız ek yük grupları ve kalan durak optimizasyonu. Sınırlar docs/FEATURE_STATUS.md içinde. Mevcut ilan, rezervasyon, saat, kapasite, sürüm ve teslim kanıtı denetimleri korunur. Ücretli yol servisi çağrılmadı. Yeni bağımlılık veya migration yok.
 - Sözleşme, eşleştirme, API ve web derlendi. Yerel 55115 üzerinde 14 birim ve 1 PostgreSQL testi, ayrıca pnpm test:e2e:backend consolidation.spec.ts (8,8 s) geçti. İki teslimin yer değiştirmesi, yenileme ve ePOD kapanışı sınandı. Uzun paketler çalıştırılmadı. Yerel ZIP ve otomatik next-env.d.ts değişikliği korunuyor. PR tabanı codex/sprint-11.5.1. Ana dal ve dağıtım kapsam dışı.
+
+### 2026-12-13T18:17:20+03:00 · Codex / GPT-6 · Sprint 11.5.3
+
+- AVAILABLE · codex/sprint-11.5.3 · 51ea103 → fb99e25 → 1d76f35 → `docs: record Sprint 11.5.3 release evidence`.
+- Fixed two closed comparison assertions and Windows launcher branch lookup. Updated AGENTS.md and status, roadmap, decision, change and sprint records. No architecture, dependency, data or schema change.
+- Lint passed with two warnings, build and typecheck passed, 93 unit, 44 integration, 25 public and 8 backend browser tests passed on final local runs. Clean and staged migrations passed. No confirmed secret in scanned history. See [gate evidence](docs/SPRINT_11_5_3_REPORT.md) for initial failures and limits.
+- [Quality](https://github.com/skairipa08/FreightOS/actions/runs/49125724831) passed on fb99e25. Check [PR #13](https://github.com/skairipa08/FreightOS/pull/13) against codex/sprint-11.5.2 for the published closure SHA and final CI. No merge. Generated Next types and the local research ZIP excluded. Local D:/FreightOS launchers point to the current worktree.
+- Use STOP_FREIGHTOS.cmd before rebuilding on Windows and START_FREIGHTOS.cmd afterward. Review the consolidation plan and intermittent test outcomes. Live providers remain blocked.

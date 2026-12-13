@@ -1,5 +1,9 @@
 # Yol haritası
 
+## Sprint 11.5.3 · 2026-12-13
+
+Stabilization only. Review [PR #13](https://github.com/skairipa08/FreightOS/pull/13), verify both head and merge checks, then obtain a separate decision on [main consolidation](SPRINT_11_5_3_REPORT.md#main-consolidation). Before Sprint 12, record the approved baseline and open risks, agree scope and obtain explicit authorization. Keep DEFERRED_LOCAL_BENCHMARK and provider gates in force.
+
 1. **Sprint 01–02** · Web tanıtımı, tarayıcı demosu, işlev ve erişilebilirlik testleri.
 2. **Sprint 03** · Gerçek PostgreSQL üzerinde oturum, organizasyon üyeliği, özel yük kaydı, audit ve OpenAPI. Demo ayrı rotada çalışır.
 3. **Sprint 04** · GitHub sürüm kontrolü, PostgreSQL yedekleme, kayıt, şirket kurulumu, yerel doğrulama/kurtarma, ekip yönetimi ve oturum temizleme komutu. Sonraki üretim işleri için e-posta sağlayıcısı, gizlilik metni, hesap kapatma, zamanlanmış bakım ve audit saklama politikaları.

@@ -1,5 +1,9 @@
 # Architecture decisions
 
+## Sprint 11.5.3 · 2026-12-13
+
+Exercise the native disclosure through its visible summary. Keep costs collapsed by default and scope assertions to the opened comparison. Stop launcher-owned processes before a Windows production build to release Prisma's DLL and reserve port 3001 for isolated browser tests. Preserve the sprint graph for a single reviewed integration after approval.
+
 ## Sprint 04 · 8 Aralık 2026
 
 - Profil alanları User, şirket tercihleri Organization üzerinde tutulur. Sprint 03 satırları varsayılan ve nullable alanlarla korunur.
