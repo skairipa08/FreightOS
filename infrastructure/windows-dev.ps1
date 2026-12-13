@@ -1,0 +1,122 @@
+param([Parameter(Mandatory)][ValidateSet('start','stop')]$Action)
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath (Split-Path $PSScriptRoot)
+$root = (Get-Location).Path
+$runtime = Join-Path $root '.data\windows-dev'
+New-Item -ItemType Directory -Force -Path $runtime | Out-Null
+$lock = [IO.File]::Open("$runtime\lock", 'OpenOrCreate', 'ReadWrite', 'None')
+$state = "$runtime\servers.json"
+$servers = @()
+$url = 'http://localhost:3000'
+
+function Test-OwnedServer($entry) {
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$entry.id)"
+    return ($proc.Name -eq 'node.exe' -and $proc.CommandLine.Contains("--title=freightos-$($entry.token) ") -and
+        $proc.CreationDate.ToUniversalTime().Ticks.ToString() -eq $entry.created)
+}
+
+function Stop-DevServers {
+    foreach ($entry in $script:servers) {
+        for ($attempt=0; $attempt -lt 3 -and (Test-OwnedServer $entry); $attempt++) {
+            & taskkill.exe /PID $entry.id /T /F | Out-Null
+            Start-Sleep -Milliseconds 200
+        }
+        if (Test-OwnedServer $entry) { throw "Cannot stop $($entry.name)" }
+    }
+    $script:servers = @()
+    if (Test-Path $state) { Remove-Item -LiteralPath $state }
+}
+
+function Start-DevServer($name, $folder, $arguments) {
+    $token = [guid]::NewGuid().ToString('N')
+    $options = @{
+        WorkingDirectory="$root\$folder"; WindowStyle='Hidden'; PassThru=$true
+        ArgumentList="--title=freightos-$token $arguments"
+        RedirectStandardOutput="$runtime\$name.log"; RedirectStandardError="$runtime\$name.err.log"
+    }
+    $proc = Start-Process node.exe @options
+    $info = Get-CimInstance Win32_Process -Filter "ProcessId=$($proc.Id)"
+    if (!$info) { throw "$name exited. Check $runtime" }
+    $script:servers += [pscustomobject]@{name=$name; id=$proc.Id; token=$token; version=$version
+        created=$info.CreationDate.ToUniversalTime().Ticks.ToString()}
+    ConvertTo-Json -InputObject $script:servers | Set-Content -LiteralPath $state
+}
+
+function Wait-DevHttp($address, $expected) {
+    $deadline = (Get-Date).AddSeconds(90)
+    do {
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $address -TimeoutSec 12
+            if ($response.StatusCode -eq 200 -and $response.Content -match $expected) { return }
+        } catch { $lastError = $_.Exception.Message }
+        Start-Sleep -Seconds 1
+    } while ((Get-Date) -lt $deadline)
+    throw "Not ready: $address $lastError. Check $runtime"
+}
+
+try {
+    if (Test-Path $state) { $servers = @(Get-Content -Raw $state | ConvertFrom-Json | ForEach-Object { $_ }) }
+    if ($Action -eq 'stop') {
+        Stop-DevServers
+        Write-Host 'FreightOS web, API and watchers stopped. Shared PostgreSQL left running.'
+        return
+    }
+    $branch = git branch --show-current
+    if ($branch -ne 'sprint/11.5-multi-vehicle-consolidation') { throw 'Wrong worktree' }
+    $version = "$branch @$(git rev-parse --short HEAD)"
+    Write-Host "FreightOS $version"
+    Get-Command node.exe,pnpm.cmd -ErrorAction Stop | Out-Null
+    if (!(Test-Path .env) -or !(Test-Path apps/web/node_modules/next/dist/bin/next)) {
+        throw 'Configure .env and run pnpm install --frozen-lockfile in the development worktree.'
+    }
+    $env:NODE_USE_SYSTEM_CA = '1'
+    $env:NODE_ENV = 'development'
+    $env:FREIGHTOS_VERSION = $version
+    $env:FREIGHTOS_API_URL = 'http://127.0.0.1:3001'
+    $env:API_HOST = '127.0.0.1'
+    $env:API_PORT = '3001'
+    $env:WEB_ORIGINS = $url
+    node --env-file=.env -e "try {const u=new URL(process.env.DATABASE_URL); if(+process.versions.node.split('.')[0]<24 || u.protocol!=='postgresql:' || u.host!=='127.0.0.1:5433' || u.pathname!=='/freightos' || u.username!=='freightos' || !u.password || u.search) process.exit(1)} catch {process.exit(1)}"
+    if ($LASTEXITCODE) { throw 'Require Node 24+ and local freightos DATABASE_URL on 127.0.0.1:5433.' }
+    $pg = "$env:LOCALAPPDATA\FreightOS\PostgreSQL17"
+    & "$pg\native\bin\pg_ctl.exe" -D "$pg\data" status | Out-Null
+    if ($LASTEXITCODE -eq 3) { & "$PSScriptRoot\postgres-local.ps1" -Action start }
+    elseif ($LASTEXITCODE) { throw 'Cannot verify native PostgreSQL 17 cluster.' }
+    $packages = 'contracts','cpie','routing','documents','matching'
+    $reuse = $servers.Count -eq ($packages.Count + 3) -and !($servers | Where-Object {
+        $_.version -ne $version -or !(Test-OwnedServer $_)
+    })
+    if (!$reuse) {
+        Stop-DevServers
+        $busy = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
+            Where-Object { $_.Port -in 3000,3001 }
+        if ($busy) { throw "Port(s) occupied: $($busy.Port). No unrelated process stopped." }
+        pnpm.cmd db:migrate
+        if ($LASTEXITCODE) { throw 'Migration failed' }
+        pnpm.cmd exec turbo build --filter=api... --force
+        if ($LASTEXITCODE) { throw 'Workspace / API compilation failed' }
+        node --env-file=.env apps/api/dist/catalog-cli.js seed | Set-Content "$runtime\catalog.json"
+        if ($LASTEXITCODE) { throw 'Catalog import failed' }
+        foreach ($package in $packages) {
+            Start-DevServer $package "packages\$package" 'node_modules/typescript/bin/tsc --watch --preserveWatchOutput --locale en --pretty false'
+        }
+        Start-DevServer compiler 'apps\api' 'node_modules/typescript/bin/tsc --watch --preserveWatchOutput --locale en --pretty false'
+        # Let initial watch compiles finish before the API can report readiness.
+        $deadline = (Get-Date).AddSeconds(90)
+        foreach ($name in ($packages + 'compiler')) {
+            while (!(Select-String -Quiet -Path "$runtime\$name.log" -SimpleMatch 'Found 0 errors. Watching')) {
+                if ((Get-Date) -gt $deadline) { throw "Compiler not ready. Check $runtime\$name.log" }
+                Start-Sleep -Milliseconds 400
+            }
+        }
+        $watch = ($packages | ForEach-Object { "../../packages/$_/dist" }) -join ' '
+        Start-DevServer api 'apps\api' "--env-file=../../.env ../../scripts/watch-api.cjs $watch"
+        Wait-DevHttp 'http://127.0.0.1:3001/api/v1/ready' 'ready'
+        Start-DevServer web 'apps\web' 'node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3000'
+    }
+    Wait-DevHttp "$url/api/v1/ready" 'ready'
+    Wait-DevHttp $url ([regex]::Escape($version))
+    foreach ($entry in $servers) { if (!(Test-OwnedServer $entry)) { throw "$($entry.name) exited. Check $runtime" } }
+    Write-Host "$url ready. Logs: $runtime"
+    Start-Process $url
+} finally { $lock.Dispose() }
