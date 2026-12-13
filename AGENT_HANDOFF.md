@@ -9,12 +9,12 @@
 | Aktif sprint | 11.5 |
 | Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
 | Başlangıç commit'i | ff6a6964945a76559ebda1f39dff2ae3f810442b |
-| Son checkpoint commit'i | 9b05d601495af77ea6f9bff2e5d5ffc4acfdae2b |
+| Son checkpoint commit'i | 77bf6e4 |
 | Görev başlangıç zamanı | 2026-12-12T19:20:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T00:39:02+03:00 |
-| Görev durumu | PAUSED |
+| Son güncelleme zamanı | 2026-12-13T05:14:48+03:00 |
+| Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Kullanıcı hedefi duraklattı. Devam izninde rapordaki açık kabul işlerini ve son kontrol noktasını incele. |
+| Sonraki görev | Sonraki kesin seferin boş yaklaşımını doğrula |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

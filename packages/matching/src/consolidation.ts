@@ -295,9 +295,23 @@ export function manifestProgress(
   jobs: Job[],
   order: string[],
   events: NonNullable<import('@freightos/contracts').PlanAction['event']>[],
+  payloadKg: number | null = null,
 ) {
   const expected = new Map(jobs.map((j) => [j.id, j.shipment?.lines.map((l) => l.quantity) ?? [1]]));
   const onboard = new Map(jobs.map((j) => [j.id, expected.get(j.id)!.map(() => 0)]));
+  const inventory = jobs.map((j) => ({
+    id: j.id,
+    lines: expected.get(j.id)!.map((quantity, i) => ({
+      expected: quantity,
+      loaded: 0,
+      delivered: 0,
+      onboard: 0,
+      outstanding: quantity,
+      pickupDamage: 0 as number | null,
+      deliveryDamage: 0 as number | null,
+      kg: j.shipment?.lines[i].kg ?? j.weightKg,
+    })),
+  }));
   let next = 0;
   const remaining = () => {
     const k = order[next];
@@ -312,6 +326,11 @@ export function manifestProgress(
     const complete = e.quantities.every((n, i) => n === rest[i]);
     if (
       e.stop !== order[next] ||
+      (e.damaged !== undefined &&
+        (e.outcome !== 'DAMAGED' ||
+          e.damaged.length !== rest.length ||
+          !e.damaged.some(Boolean) ||
+          e.damaged.some((q, i) => !Number.isInteger(q) || q < 0 || q > e.quantities[i]))) ||
       e.quantities.length !== rest.length ||
       e.quantities.some((n, i) => !Number.isInteger(n) || n < 0 || n > rest[i]) ||
       (e.outcome === 'OK' && !complete) ||
@@ -325,6 +344,16 @@ export function manifestProgress(
     const counts = onboard.get(e.stop.slice(1))!;
     e.quantities.forEach((n, i) => {
       counts[i] += pick ? n : -n;
+      const line = inventory.find((j) => j.id === e.stop.slice(1))!.lines[i];
+      if (pick) line.loaded += n;
+      else line.delivered += n;
+      line.onboard = counts[i];
+      line.outstanding = line.expected - line.delivered;
+      if (e.outcome === 'DAMAGED') {
+        const field = pick ? 'pickupDamage' : 'deliveryDamage';
+        // Historic reports without counts must remain unknown.
+        line[field] = line[field] === null || !e.damaged ? null : line[field] + e.damaged[i];
+      }
     });
     if (complete) next++;
   }
@@ -332,7 +361,13 @@ export function manifestProgress(
     (n, j) => n + onboard.get(j.id)!.reduce((m, q, i) => m + q * (j.shipment?.lines[i].kg ?? j.weightKg), 0),
     0,
   );
-  return { next, remaining: remaining(), actualKg };
+  return {
+    next,
+    remaining: remaining(),
+    actualKg,
+    inventory,
+    availableKg: payloadKg === null ? null : payloadKg - actualKg,
+  };
 }
 
 // Keep the first job as an explicit anchor. All subsets are previews, never a release of another job.

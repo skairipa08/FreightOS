@@ -107,6 +107,7 @@ export const planAction = z.strictObject({
     .strictObject({
       stop: z.string().max(40),
       quantities: z.array(z.number().int().min(0).max(10000)).min(1).max(40),
+      damaged: z.array(z.number().int().min(0).max(10000)).min(1).max(40).optional(),
       outcome: z.enum(['OK', 'PARTIAL', 'REFUSED', 'DAMAGED', 'MISSING']),
       note: z.string().trim().min(3).max(300).optional(),
       evidenceId: id.optional(),
@@ -215,6 +216,26 @@ export const manifestView = z.object({
   next: z.number(),
   remaining: z.number().array(),
   actualKg: z.number(),
+  availableKg: z.number().nullable().optional(),
+  inventory: z
+    .array(
+      z.object({
+        id,
+        lines: z.array(
+          z.object({
+            expected: z.number(),
+            loaded: z.number(),
+            delivered: z.number(),
+            onboard: z.number(),
+            pickupDamage: z.number().nullable(),
+            deliveryDamage: z.number().nullable(),
+            outstanding: z.number(),
+            kg: z.number(),
+          }),
+        ),
+      }),
+    )
+    .optional(),
   currency: z.string().nullable(),
   revenue: z.string().nullable(),
   profit: z.string().nullable(),

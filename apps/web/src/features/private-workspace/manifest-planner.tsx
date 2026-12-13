@@ -56,6 +56,7 @@ export function ManifestPlanner({
   const [scenario, setScenario] = useState(false);
   const [review, setReview] = useState('');
   const [ids, setIds] = useState<string[]>([]);
+  const [damageStop, setDamageStop] = useState('');
   const [evidence, setEvidence] = useState<string>();
   const plan = plans.data?.find((p) => p.id === selected) ?? plans.data?.[0];
   const motor = fleet.data?.items.find((v) => v.id === vehicle);
@@ -683,6 +684,39 @@ export function ManifestPlanner({
                       </Button>
                     </details>
                   )}
+                  {plan.inventory && ['RUNNING', 'DELIVERED', 'COMPLETED'].includes(plan.state) && (
+                    <details open={plan.state === 'RUNNING'}>
+                      <summary>
+                        {tr('Gönderi miktarları', 'Consignment quantities', 'Sendungsmengen')} ·{' '}
+                        {tr('Kalan taşıma kapasitesi', 'Available payload', 'Freie Nutzlast')}{' '}
+                        {num(plan.availableKg ?? null)} kg
+                      </summary>
+                      {plan.inventory.map((j) => (
+                        <div key={j.id}>
+                          <strong>{title(j.id)}</strong>
+                          {j.lines.map((line, i) => (
+                            <div key={i}>
+                              #{i + 1} · {tr('Beklenen', 'Expected', 'Erwartet')} {line.expected} ·{' '}
+                              {tr('Yüklendi', 'Loaded', 'Geladen')} {line.loaded} ·{' '}
+                              {tr('Teslim', 'Delivered', 'Zugestellt')} {line.delivered} ·{' '}
+                              {tr('Araçta', 'On board', 'An Bord')} {line.onboard} ({num(line.onboard * line.kg)}{' '}
+                              kg)
+                              {(line.pickupDamage !== 0 || line.deliveryDamage !== 0) && (
+                                <small>
+                                  {tr(
+                                    'Hasar (alım / teslim)',
+                                    'Damage (pickup / delivery)',
+                                    'Schaden (Abholung / Zustellung)',
+                                  )}{' '}
+                                  {num(line.pickupDamage)} / {num(line.deliveryDamage)}
+                                </small>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </details>
+                  )}
                   {plan.state === 'RUNNING' && current && (
                     <div key={plan.id + plan.version} className="ml-event">
                       <strong>
@@ -714,6 +748,7 @@ export function ManifestPlanner({
                             event: {
                               stop: current.key,
                               quantities: f.getAll('qty').map(Number),
+                              damaged: f.get('outcome') === 'DAMAGED' ? f.getAll('damage').map(Number) : undefined,
                               outcome: f.get('outcome') as NonNullable<PlanAction['event']>['outcome'],
                               note: String(f.get('note')) || undefined,
                               evidenceId: evidence,
@@ -728,7 +763,12 @@ export function ManifestPlanner({
                           </FormField>
                         ))}
                         <FormField label={tr('Sonuç', 'Outcome', 'Ergebnis')}>
-                          <select name="outcome">
+                          <select
+                            name="outcome"
+                            onChange={(e) =>
+                              setDamageStop(e.target.value === 'DAMAGED' ? plan.id + plan.version : '')
+                            }
+                          >
                             <option value="OK">OK</option>
                             <option value="PARTIAL">{tr('Kısmi', 'Partial', 'Teilweise')}</option>
                             <option value="DAMAGED">{tr('Hasar', 'Damage', 'Schaden')}</option>
@@ -738,6 +778,15 @@ export function ManifestPlanner({
                             )}
                           </select>
                         </FormField>
+                        {damageStop === plan.id + plan.version &&
+                          plan.remaining.map((n, i) => (
+                            <FormField
+                              key={i}
+                              label={tr('Hasarlı adet', 'Damaged units', 'Beschädigte Stückzahl') + ' #' + (i + 1)}
+                            >
+                              <input type="number" min="0" max={n} defaultValue={0} name="damage" required />
+                            </FormField>
+                          ))}
                         <FormField label={tr('İstisna açıklaması', 'Exception note', 'Abweichung')}>
                           <input name="note" />
                         </FormField>

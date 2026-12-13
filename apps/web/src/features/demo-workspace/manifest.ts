@@ -2,7 +2,12 @@ import { manifestView, planAction, planRequest, type ManifestView, type PlanActi
 import { combinations, type SearchOptions, optimise, manifestProgress, type Job } from '@freightos/matching';
 import { check, record, type DemoRequest } from './operations';
 
-export type DemoManifest = { view: ManifestView; jobs: Job[]; events: NonNullable<PlanAction['event']>[] };
+export type DemoManifest = {
+  view: ManifestView;
+  jobs: Job[];
+  payloadKg?: number | null;
+  events: NonNullable<PlanAction['event']>[];
+};
 
 export function demoManifest({ state, id, body, method, organizationId, now }: DemoRequest) {
   check(state.role === 'carrier');
@@ -86,14 +91,14 @@ export function demoManifest({ state, id, body, method, organizationId, now }: D
       alternatives: search.alternatives.map((a) => a.order),
       checked: search.checked,
       partial: search.partial,
-      ...manifestProgress(jobs, chosen?.order ?? [], []),
+      ...manifestProgress(jobs, chosen?.order ?? [], [], capacity.payloadKg),
       ...(chosen ?? search.baseline).economics,
       ledger: null,
     });
-    plans.unshift({ view, jobs, events: [] });
+    plans.unshift({ view, jobs, events: [], payloadKg: capacity.payloadKg });
     return view;
   }
-  const { view, jobs, events } = record(plans.find((p) => p.view.id === id));
+  const { view, jobs, events, payloadKg } = record(plans.find((p) => p.view.id === id));
   const cmd = planAction.parse(body);
   check(view.version === cmd.version);
   if (cmd.action === 'RESERVE' && view.state === 'DRAFT' && view.stops.length) {
@@ -157,15 +162,16 @@ export function demoManifest({ state, id, body, method, organizationId, now }: D
           (e) => e.tripId === view.tripId && e.stopSequence === view.next + 1 && e.id === cmd.event!.evidenceId,
         ),
       );
-    events.push(cmd.event);
-    Object.assign(
-      view,
-      manifestProgress(
-        jobs,
-        view.stops.map((s) => s.key),
-        events,
-      ),
+    check(cmd.event.outcome !== 'DAMAGED' || !!cmd.event.damaged);
+    const next = manifestProgress(
+      jobs,
+      view.stops.map((s) => s.key),
+      [...events, cmd.event],
+      payloadKg,
     );
+    check(cmd.event.outcome !== 'MISSING' || view.next === next.next);
+    events.push(cmd.event);
+    Object.assign(view, next);
     if (view.next === view.stops.length) view.state = 'DELIVERED';
   } else if (cmd.action === 'CLOSE' && view.state === 'DELIVERED') view.state = 'COMPLETED';
   else check(false);

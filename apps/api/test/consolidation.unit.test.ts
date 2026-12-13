@@ -1,7 +1,15 @@
 import { rankReviewed } from '../src/manifest-ranking';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawbarPayload, combinations, occupancy, optimise, type Job, type Capacity } from '@freightos/matching';
+import {
+  manifestProgress,
+  drawbarPayload,
+  combinations,
+  occupancy,
+  optimise,
+  type Job,
+  type Capacity,
+} from '@freightos/matching';
 import { costManifest, allocateCommon, energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
 import { commercialScope } from '@freightos/routing';
 
@@ -216,4 +224,41 @@ test('reviewed scenarios rank by profit, deadhead or total road distance without
     assert.equal(rows[3].profit, null);
     assert.equal(rows[4].profit, '30');
   }
+});
+
+test('partial pickup, refusal and damaged delivery preserve per-line custody and mass', () => {
+  const j = job('A', 600, 4);
+  j.shipment!.lines = [
+    { ...j.shipment!.lines[0], kg: 200, quantity: 2 },
+    { ...j.shipment!.lines[0], kg: 100, quantity: 2 },
+  ];
+  const pickup = {
+    stop: 'PA',
+    quantities: [1, 2],
+    outcome: 'PARTIAL',
+    acknowledged: true,
+    note: 'first pallet',
+  } as const;
+  const first = { ...pickup, quantities: [1, 2] };
+  const replay = (events: Parameters<typeof manifestProgress>[2]) =>
+    manifestProgress([j], ['PA', 'DA'], events, 1000);
+  assert.equal(replay([first]).availableKg, 600);
+  const loaded = [first, { ...first, quantities: [1, 0], outcome: 'OK' as const }];
+  const refused = { ...first, stop: 'DA', quantities: [0, 0], outcome: 'REFUSED' as const };
+  assert.equal(replay([...loaded, refused]).actualKg, 600);
+  const damage = { ...refused, quantities: [1, 1], outcome: 'DAMAGED' as const, damaged: [0, 1] };
+  assert.throws(() => replay([...loaded, { ...damage, damaged: [2, 0] }]));
+  const current = replay([...loaded, refused, damage]);
+  assert.equal(current.next, 1);
+  assert.equal(current.availableKg, 700);
+  assert.deepEqual(
+    current.inventory[0].lines.map((l) => [l.onboard, l.delivered, l.deliveryDamage]),
+    [
+      [1, 1, 0],
+      [1, 1, 1],
+    ],
+  );
+  const done = replay([...loaded, refused, damage, { ...refused, quantities: [1, 1], outcome: 'OK' }]);
+  assert.equal(done.actualKg, 0);
+  assert.equal(done.next, 2);
 });

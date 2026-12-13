@@ -461,6 +461,13 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   await stop(1, 'PARTIAL', await proof(1, 2));
   assert.equal(plan.next, 2);
   assert.equal(plan.actualKg, 700);
+  assert.equal(plan.availableKg, 300);
+  assert.deepEqual(
+    plan.inventory.map((j: { lines: { loaded: number; onboard: number; delivered: number }[] }) =>
+      j.lines.map((l) => [l.loaded, l.onboard, l.delivered]),
+    ),
+    [[[2, 1, 1]], [[2, 2, 0]]],
+  );
   await stop(1, 'OK', await proof(1, 1));
   assert.equal(plan.state, 'RUNNING');
   const own = (

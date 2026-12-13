@@ -231,7 +231,7 @@ function progress(row: Row, event?: PlanAction['event']) {
   });
   if (event) events.push(event);
   try {
-    return manifestProgress(s.jobs, s.search.best?.order ?? [], events);
+    return manifestProgress(s.jobs, s.search.best?.order ?? [], events, s.capacity.payloadKg);
   } catch {
     return fail('INVALID_STOP');
   }
@@ -811,6 +811,8 @@ export class ManifestController {
       } else if (action === 'STOP' && event && state === 'RUNNING' && tripId && search.best) {
         const before = progress(row),
           after = progress(row, event);
+        if (event.outcome === 'DAMAGED' && !event.damaged) fail('INVALID_STOP');
+        if (event.outcome === 'MISSING' && after.next !== before.next) fail('INVALID_STOP');
         if (event.stop.startsWith('D')) {
           if (!event.evidenceId) fail('POD_REQUIRED');
           const pod = await tx.epodRecord.findFirst({
@@ -835,7 +837,9 @@ export class ManifestController {
             !pod ||
             pod.deliveryStatus !== expected ||
             pod.expectedQuantity !== sum(before.remaining) ||
-            pod.deliveredQuantity !== sum(event.quantities)
+            pod.deliveredQuantity !== sum(event.quantities) ||
+            (pod.damagedQuantity ?? 0) !== sum(event.damaged ?? []) ||
+            (event.outcome === 'MISSING' && pod.missingQuantity !== sum(before.remaining) - sum(event.quantities))
           )
             fail('POD_MISMATCH');
         }
