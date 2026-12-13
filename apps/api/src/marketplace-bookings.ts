@@ -26,10 +26,14 @@ function snapshot(row: Booking) {
 function show(row: Booking, organizationId: string) {
   const data = snapshot(row);
   const plan=row.assignments[0]?.plan;
+  let rescheduledAt:string|undefined;
   const handlingHistory=plan?.events.flatMap(e=>{
     if((e.detail as {routeReview?:unknown}).routeReview)return [];
-    const event=planAction.parse((e.detail as {command?:unknown}).command??e.detail).event;
+    const command=planAction.parse((e.detail as {command?:unknown}).command??e.detail);
+    if(command.action==='RESCHEDULE'&&(e.detail as {stop?:string}).stop?.slice(1)===row.id)rescheduledAt=command.retryAt;
+    const event=command.event;
     if(!event||event.stop.slice(1)!==row.id)return [];
+    rescheduledAt=undefined;
     return [{at:e.occurredAt.toISOString(),pickup:event.stop.startsWith('P'),quantities:event.quantities,
       outcome:event.outcome,proof:!!event.evidenceId}];
   });
@@ -45,7 +49,7 @@ function show(row: Booking, organizationId: string) {
     expiresAt: row.expiresAt.toISOString(), selectedAt: row.selectedAt.toISOString(), confirmedAt: row.confirmedAt?.toISOString() ?? null,
     terms: data.terms, listing: publicMarketTerms.parse(data.listing),
     ...(row.status === 'CONFIRMED' && { privateTerms: { ...privateListingTerms(data.listing), privateNote: null } }),
-    handlingHistory,
+    handlingHistory,rescheduledAt,
     transportStatus: plan && row.carrierId!==organizationId ? ownStatus : plan?.trip?.status ?? row.freight?.trips[0]?.status ?? null,
   };
 }

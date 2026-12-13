@@ -101,7 +101,18 @@ export const planRequest = z.strictObject({
 });
 export const planAction = z.strictObject({
   version: count,
-  action: z.enum(['RESERVE', 'RELEASE', 'CONFIRM', 'DISPATCH', 'UNASSIGN', 'STOP', 'CLOSE', 'RECONCILE']),
+  action: z.enum([
+    'RESERVE',
+    'RELEASE',
+    'CONFIRM',
+    'DISPATCH',
+    'UNASSIGN',
+    'STOP',
+    'RESCHEDULE',
+    'CLOSE',
+    'RECONCILE',
+  ]),
+  retryAt: z.iso.datetime().optional(),
   review: z.string().trim().min(8).max(500).optional(),
   event: z
     .strictObject({
@@ -222,6 +233,9 @@ export const manifestView = z.object({
   partial: z.boolean(),
   next: z.number(),
   remaining: z.number().array(),
+  retryAt: z.iso.datetime().optional(),
+  interrupted: z.boolean().optional(),
+  scheduleChanged: z.boolean().optional(),
   actualKg: z.number(),
   availableKg: z.number().nullable().optional(),
   inventory: z

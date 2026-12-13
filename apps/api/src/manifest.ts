@@ -1,3 +1,4 @@
+import { progress } from './manifest-execution';
 import { Body, Controller, Get, NotFoundException, Param, Post, Query, Req } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
@@ -21,14 +22,7 @@ import { rankReviewed } from './manifest-ranking';
 import { ledgerTotals } from './finance-ledger';
 import { resolveProfile } from './finance-profiles';
 import { allocateCommon, money, costManifest, decimal } from '@freightos/cpie';
-import {
-  drawbarPayload,
-  combinations,
-  manifestProgress,
-  optimise,
-  type Job,
-  type Capacity,
-} from '@freightos/matching';
+import { drawbarPayload, combinations, optimise, type Job, type Capacity } from '@freightos/matching';
 import { buildTruckRouteProfile, commercialScope } from '@freightos/routing';
 import type { Prisma, PlanState, TripStatus } from '@prisma/client';
 import { z } from 'zod';
@@ -249,20 +243,6 @@ type Snapshot = Awaited<ReturnType<typeof calculate>>['snapshot'] & { roads?: Ro
 function revisionBase(s: Snapshot) {
   const { roads, ...base } = s;
   return { roads, base };
-}
-function progress(row: Row, event?: PlanAction['event']) {
-  const s = row.snapshot as unknown as Snapshot;
-  const events = row.events.flatMap((e) => {
-    if ((e.detail as { routeReview?: unknown }).routeReview) return [];
-    const action = planAction.parse((e.detail as { command?: unknown }).command ?? e.detail);
-    return action.event ? [action.event] : [];
-  });
-  if (event) events.push(event);
-  try {
-    return manifestProgress(s.jobs, s.search.best?.order ?? [], events, s.capacity.payloadKg);
-  } catch {
-    return fail('INVALID_STOP');
-  }
 }
 function price(s: Snapshot) {
   const { roads, energyProfile, input, jobs, search } = s;
@@ -797,6 +777,7 @@ export class ManifestController {
           return show(row);
         fail('STALE_VERSION');
       }
+      if (!!cmd.retryAt !== (action === 'RESCHEDULE')) fail('INVALID_STOP');
       if (!!event !== (action === 'STOP')) fail('INVALID_STOP');
       const { input, search, jobs } = row.snapshot as unknown as Snapshot;
       let state: PlanState = row.state,
@@ -951,6 +932,67 @@ export class ManifestController {
           state = 'RUNNING';
           await move('LOADING');
         }
+      } else if (
+        action === 'RESCHEDULE' &&
+        state === 'RUNNING' &&
+        tripId &&
+        row.trip &&
+        cmd.retryAt &&
+        cmd.review &&
+        search.best
+      ) {
+        const current = progress(row);
+        const stop = search.best.stops[current.next];
+        const retry = Date.parse(cmd.retryAt);
+        if (!current.interrupted || !stop || retry <= Math.max(+now, stop.arrival)) fail('INVALID_RETRY');
+        const departure = retry + stop.departure - stop.arrival;
+        const following = search.best.stops[current.next + 1];
+        const { roads } = row.snapshot as unknown as Snapshot;
+        const travel = roads?.legs[current.next + 1];
+        if (
+          following &&
+          (departure >= following.arrival ||
+            (travel?.minutes != null && departure + travel.minutes * 60000 > following.arrival))
+        )
+          fail('WINDOW');
+        const ends = new Date(Math.max(departure, +row.ends));
+        const related = await tx.transportBooking.findMany({
+          where: { carrierId: organizationId, id: { in: input.bookingIds }, status: 'CONFIRMED' },
+          select: { id: true, freightId: true, listing: { select: { organizationId: true } } },
+        });
+        if (related.length !== jobs.length) fail('BOOKING_CHANGED');
+        for (const r of related) {
+          if (!r.freightId) fail('BOOKING_CHANGED');
+          await verifyAssignment(
+            tx,
+            organizationId,
+            {
+              vehicleId: input.vehicleId,
+              driverId: input.driverId,
+              trailerId: input.trailerId,
+              freightId: r.freightId,
+              status: 'PLANNED',
+              plannedPickup: row.starts.toISOString(),
+              plannedDelivery: ends.toISOString(),
+              requiredEquipment: null,
+              note: null,
+            },
+            tripId,
+            current.actualKg,
+            {
+              sharedPlanId: id,
+              enforceMandatoryDocuments:
+                process.env.NODE_ENV === 'production' ||
+                process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK === 'true',
+            },
+          );
+          if (r.id === stop.key.slice(1)) await notice(tx, r.listing.organizationId, 'TRANSPORT_STATUS', r.id);
+        }
+        await tx.trip.update({
+          where: { id: tripId, version: row.trip.version },
+          data: { plannedDelivery: ends, version: { increment: 1 } },
+        });
+        row.ends = ends;
       } else if (action === 'STOP' && event && state === 'RUNNING' && tripId && search.best) {
         const before = progress(row),
           after = progress(row, event);
@@ -1001,6 +1043,7 @@ export class ManifestController {
         where: { id, version },
         data: {
           state,
+          ends: row.ends,
           expires,
           tripId,
           version: { increment: 1 },
@@ -1008,7 +1051,13 @@ export class ManifestController {
             create: {
               actorId,
               version,
-              detail: json(action === 'RECONCILE' ? { command: cmd, ledger: journal(row) } : cmd),
+              detail: json(
+                action === 'RESCHEDULE'
+                  ? { command: cmd, stop: search.best!.order[progress(row).next] }
+                  : action === 'RECONCILE'
+                    ? { command: cmd, ledger: journal(row) }
+                    : cmd,
+              ),
             },
           },
         },

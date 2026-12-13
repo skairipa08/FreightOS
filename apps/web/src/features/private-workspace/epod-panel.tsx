@@ -274,7 +274,7 @@ export function EpodPanel({
           </div>
           <div className="operations-form-grid">
             <FormField label={d('expectedQty')}>
-              <input name="expectedQuantity" type="number" min={0} step="1" defaultValue={manifestStop?.expected??24} />
+              <input name="expectedQuantity" readOnly={!!manifestStop} type="number" min={0} step="1" defaultValue={manifestStop?.expected??24} />
             </FormField>
             <FormField label={d('deliveredQty')}>
               <input
@@ -297,7 +297,7 @@ export function EpodPanel({
               </>
             )}
             <FormField label={d('unitLabel')}>
-              <input name="unitLabel" maxLength={32} defaultValue={manifestStop?"piece":"pallet"} />
+              <input name="unitLabel" readOnly={!!manifestStop} maxLength={32} defaultValue={manifestStop?"piece":"pallet"} />
             </FormField>
           </div>
 

@@ -1,3 +1,4 @@
+import {progress} from './manifest-execution';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type {
   CreateEpodInput,
@@ -157,10 +158,23 @@ export class EpodService {
               signatures: { orderBy: { signedAtUtc: 'asc' } },
             },
           });
+          if (existingEpod.tripId !== tripId || existingEpod.stopSequence !== input.stopSequence) {
+            operationConflict('SIGNATURE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir durakta kullanıldı.');
+          }
           return serializeEpod(existingEpod);
         }
       }
 
+      const shared=await tx.sharedPlan.findFirst({where:{organizationId,tripId},select:{state:true,snapshot:true,events:{select:{detail:true},orderBy:{version:'asc'}}}});
+      if(shared){
+        const current=progress(shared);
+        const order=(shared.snapshot as {search:{best:{order:string[]}}}).search.best.order;
+        if(shared.state!=='RUNNING'||!order[current.next]?.startsWith('D')||input.stopSequence!==current.next+1||
+          input.expectedQuantity!==current.remaining.reduce((a,b)=>a+b,0)||input.unitLabel!=='piece'||
+          [input.deliveredQuantity,input.damagedQuantity,input.missingQuantity].some(n=>n!=null&&!Number.isInteger(n))){
+          operationConflict('POD_STOP','Yalnız açık teslimat durağında kalan paket adedi için kanıt kaydedilebilir.');
+        }
+      }
       if (input.photos.length > 0) {
         const photoDocIds = [...new Set(input.photos.map(ph => ph.documentId))];
         const count = await tx.document.count({

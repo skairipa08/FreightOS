@@ -528,12 +528,12 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
         recipientName: 'Test recipient',
         recipientRole: 'Depot',
         deliveredAtUtc: new Date().toISOString(),
-        deliveryStatus: n === expected ? 'DELIVERED_CLEAN' : 'PARTIAL_DELIVERY',
+        deliveryStatus: n === 0 ? 'REFUSED' : n === expected ? 'DELIVERED_CLEAN' : 'PARTIAL_DELIVERY',
         deliveredQuantity: n,
         expectedQuantity: expected,
         missingQuantity: expected - n,
         unitLabel: 'piece',
-        reservations: n === expected ? undefined : 'One remains',
+        reservations: n === 0 ? 'Depot closed' : n === expected ? undefined : 'One remains',
         photos: [],
         geoConsentGiven: false,
       });
@@ -550,7 +550,51 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
     ),
     [[[2, 1, 1]], [[2, 2, 0]]],
   );
+  const retryAt = day(4) + 'T13:15:00.000Z';
+  await http
+    .post(url)
+    .set(b.headers)
+    .send({ action: 'RESCHEDULE', version: plan.version, retryAt: day(5) + 'T13:15:00.000Z', review })
+    .expect(409);
+  await change('RESCHEDULE', { retryAt, review });
+  assert.equal(plan.actualKg, 700);
+  assert.equal(plan.retryAt, retryAt);
+  assert.equal(
+    (
+      await http
+        .get(market + '/bookings')
+        .set(a.headers)
+        .expect(200)
+    ).body[0].rescheduledAt,
+    retryAt,
+  );
+  assert.equal(
+    (
+      await http
+        .get(market + '/bookings')
+        .set(second.headers)
+        .expect(200)
+    ).body[0].rescheduledAt,
+    undefined,
+  );
   await stop(1, 'OK', await proof(1, 1));
+  assert.equal(plan.retryAt, undefined);
+  await http
+    .post(api + '/trips/' + plan.tripId + '/epod')
+    .set(b.headers)
+    .send({
+      stopSequence: 3,
+      recipientName: 'Test recipient',
+      recipientRole: 'Depot',
+      deliveredAtUtc: new Date().toISOString(),
+      deliveryStatus: 'DELIVERED_CLEAN',
+      deliveredQuantity: 1,
+      expectedQuantity: 1,
+      unitLabel: 'piece',
+      photos: [],
+      geoConsentGiven: false,
+    })
+    .expect(409);
   assert.equal(plan.state, 'RUNNING');
   const own = (
     await http
@@ -573,6 +617,15 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(restricted.tripStatus, 'IN_TRANSIT');
   assert.deepEqual(restricted.epodSummary, []);
   assert.equal(restricted.cmrStatus, 'DRAFT');
+  await stop(0, 'REFUSED', await proof(0, 2));
+  assert.equal(plan.state, 'RUNNING');
+  assert.equal(plan.actualKg, 400);
+  assert.equal(plan.interrupted, true);
+  const nextDay = day(5) + 'T08:10:00.000Z';
+  await change('RESCHEDULE', { retryAt: nextDay, review });
+  assert.equal(plan.retryAt, nextDay);
+  const updatedTrip = await prisma.trip.findUniqueOrThrow({ where: { id: plan.tripId } });
+  assert.equal(updatedTrip.plannedDelivery.toISOString(), day(5) + 'T08:20:00.000Z');
   await stop(2, 'OK', await proof(2, 2));
   const delivered = (await view().expect(200)).body;
   assert.equal(delivered.tripStatus, 'DELIVERED');

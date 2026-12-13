@@ -799,6 +799,15 @@ export function ManifestPlanner({
                       </Button>
                     </details>
                   )}
+                  {plan.scheduleChanged && (
+                    <p className="ml-risk">
+                      {tr(
+                        'Süre değişti. Yol ve maliyet ilk plana aittir. Sürüş ve beklemeyi tekrar kontrol edin.',
+                        'Schedule changed. Road and cost figures refer to the original plan. Review driving and waiting time.',
+                        'Termin geändert. Strecke und Kosten gelten für den Ursprungsplan. Fahr- und Wartezeit erneut prüfen.',
+                      )}
+                    </p>
+                  )}
                   {plan.inventory && ['RUNNING', 'DELIVERED', 'COMPLETED'].includes(plan.state) && (
                     <details open={plan.state === 'RUNNING'}>
                       <summary>
@@ -838,6 +847,49 @@ export function ManifestPlanner({
                         {current.site} · {title(current.key.slice(1))} · {num(plan.actualKg)} kg{' '}
                         {tr('araçta', 'on board', 'an Bord')}
                       </strong>
+                      {!context.demo && plan.interrupted && (
+                        <details>
+                          <summary>
+                            {tr(
+                              'Aynı durakta yeniden planla',
+                              'Reschedule at this stop',
+                              'Am selben Stopp neu planen',
+                            )}{' '}
+                            {plan.retryAt && formatOperationTime(plan.retryAt, locale, timeZone)}
+                          </summary>
+                          <form
+                            className="private-form"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const data = new FormData(e.currentTarget);
+                              submit.mutate({
+                                action: 'RESCHEDULE',
+                                version: plan.version,
+                                retryAt: new Date(String(data.get('retry')) + 'Z').toISOString(),
+                                review: String(data.get('reason')),
+                              });
+                            }}
+                          >
+                            <FormField
+                              label={tr('Yeni deneme (UTC)', 'Next attempt (UTC)', 'Neuer Versuch (UTC)')}
+                            >
+                              <input name="retry" type="datetime-local" required />
+                            </FormField>
+                            <FormField
+                              label={tr(
+                                'Taraf onayı, yol ve süre kontrolü',
+                                'Party approval, route and time review',
+                                'Zustimmung, Strecken- und Zeitprüfung',
+                              )}
+                            >
+                              <input name="reason" required minLength={8} maxLength={500} />
+                            </FormField>
+                            <Button type="submit" disabled={busy}>
+                              {tr('Yeni zamanı kaydet', 'Save new time', 'Termin speichern')}
+                            </Button>
+                          </form>
+                        </details>
+                      )}
                       {delivery && plan.tripId && (
                         <details>
                           <summary>ePOD · {tr('Teslim kanıtı', 'Proof of delivery', 'Zustellnachweis')}</summary>
