@@ -1382,8 +1382,18 @@ export class DocumentsService {
       if(!plan?.bookings.length)throw new NotFoundException();
       const data=plan.bookings[0].booking.snapshot as {listing:unknown;terms:unknown};
       const listing=marketTerms.parse(data.listing),bid=marketBidTerms.parse(data.terms);
+      let {destinationCity,destinationCountry}=listing;
+      let plannedDelivery=bid.deliveryAt;
       const accepted=plan.events.flatMap(row=>{
-        const event=manifestCommand(row.detail)?.event;
+        const command=manifestCommand(row.detail);
+        if(command?.action==='RESCHEDULE'&&(row.detail as {stop?:string}).stop==='D'+bookingId){
+          plannedDelivery=command.retryAt??plannedDelivery;
+          if(command.redirect){
+            destinationCity=command.redirect.city;
+            destinationCountry=command.redirect.country;
+          }
+        }
+        const event=command?.event;
         return event?.stop.slice(1)===bookingId?[{event,at:row.occurredAt}]:[];
       });
       const deliveries=accepted.filter(x=>x.event.stop==='D'+bookingId);
@@ -1394,8 +1404,8 @@ export class DocumentsService {
         where:{organizationId:link.organizationId,bookingId,tripId:link.tripId},orderBy:{createdAt:'desc'}
       }):null;
       return {tripReference:'ML-'+link.id.slice(0,8),tripStatus:delivered?'DELIVERED':accepted.length?'IN_TRANSIT':'PLANNED',
-        originCity:listing.originCity,originCountry:listing.originCountry,destinationCity:listing.destinationCity,
-        destinationCountry:listing.destinationCountry,plannedPickup:bid.pickupAt,plannedDelivery:bid.deliveryAt,
+        originCity:listing.originCity,originCountry:listing.originCountry,destinationCity,
+        destinationCountry,plannedPickup:bid.pickupAt,plannedDelivery,
         deliveredAt:delivered?deliveries.at(-1)!.at.toISOString():null,
         cmrStatus:cmr?.status??null,cmrLegalValidityStatus:cmr?.legalValidityStatus??null,
         epodSummary:link.allowEpodSummary?link.trip.epodRecords.filter(e=>proofs.has(e.id)).map(e=>({

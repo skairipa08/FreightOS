@@ -27,6 +27,7 @@ function snapshot(row: Booking) {
 function show(row: Booking, organizationId: string) {
   const data = snapshot(row);
   const plan=row.assignments[0]?.plan;
+  let redirect:import('@freightos/contracts').PlanAction['redirect'];
   let rescheduledAt:string|undefined;
   const toLoad=data.listing.shipment?.lines.map(l=>l.quantity)??[1];
   const inTransit=toLoad.map(()=>0);
@@ -42,7 +43,10 @@ function show(row: Booking, organizationId: string) {
     }
     const command=manifestCommand(e.detail);
     if(!command)return [];
-    if(command.action==='RESCHEDULE'&&(e.detail as {stop?:string}).stop?.slice(1)===row.id)rescheduledAt=command.retryAt;
+    if(command.action==='RESCHEDULE'&&(e.detail as {stop?:string}).stop?.slice(1)===row.id){
+      rescheduledAt=command.retryAt;
+      if(command.redirect)redirect=command.redirect;
+    }
     const event=command.event;
     if(!event||event.stop.slice(1)!==row.id)return [];
     rescheduledAt=undefined;
@@ -68,7 +72,7 @@ function show(row: Booking, organizationId: string) {
     expiresAt: row.expiresAt.toISOString(), selectedAt: row.selectedAt.toISOString(), confirmedAt: row.confirmedAt?.toISOString() ?? null,
     terms: data.terms, listing: publicMarketTerms.parse(data.listing),
     ...(row.status === 'CONFIRMED' && { privateTerms: { ...privateListingTerms(data.listing), privateNote: null } }),
-    handlingHistory,rescheduledAt,
+    handlingHistory,rescheduledAt,redirect,
     transportStatus: plan && row.carrierId!==organizationId ? ownStatus : plan?.trip?.status ?? row.freight?.trips[0]?.status ?? null,
   };
 }

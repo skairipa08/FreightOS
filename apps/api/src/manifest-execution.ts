@@ -20,6 +20,8 @@ export function progress(
     search: { best?: { order: string[] } | null };
     capacity: { payloadKg: number | null };
   };
+  const redirects: Record<string, NonNullable<PlanAction['redirect']> & { retryAt: string; recordedAt: string }> =
+    {};
   let retryAt: string | undefined;
   let scheduleChanged = !!s.itinerary;
   const times: (string | undefined)[] = [];
@@ -32,6 +34,12 @@ export function progress(
     }
     if (action.action === 'RESCHEDULE') {
       retryAt = action.retryAt;
+      const key = (e.detail as { stop?: string }).stop;
+      if (key && retryAt) {
+        if (action.redirect && e.occurredAt)
+          redirects[key] = { ...action.redirect, retryAt, recordedAt: e.occurredAt.toISOString() };
+        else if (redirects[key]) redirects[key].retryAt = retryAt;
+      }
       scheduleChanged = true;
     }
     if (action.event) {
@@ -47,6 +55,7 @@ export function progress(
     return {
       ...state,
       attempts: state.attempts.map((item, i) => ({ ...item, source: 'MANUAL' as const, recordedAt: times[i] })),
+      redirects,
       retryAt,
       scheduleChanged,
       interrupted: !!events.length && events.at(-1)?.stop === order[state.next],

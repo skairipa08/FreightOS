@@ -595,7 +595,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
     .set(b.headers)
     .send({ ...link, bookingId: randomUUID() })
     .expect(404);
-  const track = (
+  let track = (
     await http
       .post(api + '/tracking')
       .set(b.headers)
@@ -720,6 +720,12 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
     .set(b.headers)
     .send({ action: 'RESCHEDULE', version: plan.version, retryAt: day(5) + 'T13:15:00.000Z', review })
     .expect(409);
+  const redirect = { country: 'TR', city: 'Izmit', addressLine: 'Synthetic depot 2', authorized: true };
+  await http
+    .post(url)
+    .set(b.headers)
+    .send({ action: 'RESCHEDULE', version: plan.version, retryAt, review, redirect })
+    .expect(409);
   await change('RESCHEDULE', { retryAt, review });
   assert.equal(plan.actualKg, 700);
   assert.equal(plan.retryAt, retryAt);
@@ -792,7 +798,44 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(plan.actualKg, 400);
   assert.equal(plan.interrupted, true);
   const nextDay = day(5) + 'T08:10:00.000Z';
-  await change('RESCHEDULE', { retryAt: nextDay, review });
+  await http
+    .post(url)
+    .set(b.headers)
+    .send({
+      action: 'RESCHEDULE',
+      version: plan.version,
+      retryAt: nextDay,
+      review,
+      redirect: { ...redirect, authorized: false },
+    })
+    .expect(400);
+  await change('RESCHEDULE', { retryAt: nextDay, review, redirect });
+  assert.equal(plan.actualKg, 400);
+  assert.equal(plan.stops[plan.next].site, redirect.city);
+  assert.equal(plan.remainingScenario, null);
+  await view().expect(404);
+  track = (
+    await http
+      .post(api + '/tracking')
+      .set(b.headers)
+      .send({ ...link, bookingId: bookingIds[1] })
+      .expect(201)
+  ).body;
+  const publicView = (await view().expect(200)).body;
+  assert.equal(publicView.destinationCity, redirect.city);
+  assert.equal(publicView.plannedDelivery, nextDay);
+  assert.ok(!JSON.stringify(publicView).includes(redirect.addressLine));
+  assert.deepEqual(
+    (
+      await http
+        .get(market + '/bookings')
+        .set(second.headers)
+        .expect(200)
+    ).body[0].redirect,
+    redirect,
+  );
+  plan = (await refresh(plan.version).expect(201)).body;
+  assert.equal(plan.redirects['D' + bookingIds[1]].addressLine, redirect.addressLine);
   assert.equal(plan.retryAt, nextDay);
   const updatedTrip = await prisma.trip.findUniqueOrThrow({ where: { id: plan.tripId } });
   assert.equal(updatedTrip.plannedDelivery.toISOString(), day(5) + 'T08:20:00.000Z');

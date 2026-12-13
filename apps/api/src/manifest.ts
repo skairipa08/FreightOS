@@ -365,6 +365,17 @@ function journal(row: Row, selected?: PlanAction['directCosts']) {
   };
 }
 
+function operationalStops(
+  stops: NonNullable<Snapshot['itinerary']>,
+  redirects: ReturnType<typeof progress>['redirects'],
+) {
+  return stops.map((stop) => {
+    const target = redirects[stop.key];
+    if (!target) return stop;
+    const arrival = Date.parse(target.retryAt);
+    return { ...stop, site: target.city, arrival, departure: arrival + (stop.departure - stop.arrival) };
+  });
+}
 function latestReview(row: Row) {
   return (
     row.events.at(-1)?.detail as
@@ -418,7 +429,7 @@ function show(row: Row) {
     const revised = price({ ...snapshot, input: { ...snapshot.input, origin }, roads: updated }, offset);
     remaining = remainingScenario(
       updated.legs,
-      { ...state, next: 0, scheduleChanged: false },
+      { ...state, next: 0, scheduleChanged: false, interrupted: false },
       revised && snapshot.input.rates
         ? { energy: revised.estimate.legs, otherPerKm: snapshot.input.rates.otherPerKm }
         : undefined,
@@ -451,7 +462,7 @@ function show(row: Row) {
         return !roads || !roads.legs.length || roads.legs.some((l) => l.status !== 'VERIFIED_TRUCK_ROUTE');
       return true;
     }),
-    stops: snapshot.itinerary ?? best?.stops ?? [],
+    stops: operationalStops(snapshot.itinerary ?? best?.stops ?? [], state.redirects),
     reordered: !!snapshot.itinerary,
     approvedOrder: best?.order,
     ...(best ?? search.baseline).economics,
@@ -965,19 +976,20 @@ export class ManifestController {
       const best = data.snapshot.search.best;
       if (!best) fail('ORDER');
       const state = progress(plan);
-      const stops = itinerary ?? best.stops;
+      const stops = operationalStops(itinerary ?? best.stops, state.redirects);
+      const redirected = state.retryAt && state.redirects[stops[state.next]?.key];
       if (
         running &&
-        (state.interrupted ||
+        ((state.interrupted && !redirected) ||
           !stops[state.next] ||
-          Math.abs((stops[state.next - 1]?.after.kg ?? 0) - state.actualKg) > 1e-6)
+          (!redirected && Math.abs((stops[state.next - 1]?.after.kg ?? 0) - state.actualKg) > 1e-6))
       )
         fail('INVALID_STOP');
       if (running && Date.parse(request.origin.departureAt) < Date.now() - 300000) fail('START_WINDOW');
       const active = running
         ? { origin: request.origin, offset: state.next, actualKg: state.actualKg }
         : undefined;
-      return { ...data, version: plan.version, active, stops };
+      return { ...data, version: plan.version, active, stops, redirects: state.redirects };
     });
     const { snapshot, ordered, vehicle, version, active } = original;
     const origin = active?.origin ?? snapshot.input.origin;
@@ -997,6 +1009,14 @@ export class ManifestController {
       blocked: false,
     };
     const point = (key: string) => {
+      const target = original.redirects[key];
+      if (target)
+        return {
+          kind: 'FULL_ADDRESS',
+          city: target.city,
+          country: target.country,
+          addressLine: target.addressLine,
+        };
       const item = ordered.find((r) => r.id === key.slice(1))!;
       const l = marketTerms.parse((item.snapshot as { listing: unknown }).listing);
       const pick = key[0] === 'P';
@@ -1193,6 +1213,7 @@ export class ManifestController {
           return show(row);
         fail('STALE_VERSION');
       }
+      if (cmd.redirect && action !== 'RESCHEDULE') fail('INVALID_STOP');
       if (cmd.directCosts && action !== 'RECONCILE') fail('INVALID_ALLOCATION');
       if (!!cmd.retryAt !== (action === 'RESCHEDULE')) fail('INVALID_STOP');
       if (!!event !== (action === 'STOP')) fail('INVALID_STOP');
@@ -1360,14 +1381,15 @@ export class ManifestController {
       ) {
         const current = progress(row);
         const revised = (row.snapshot as unknown as Snapshot).itinerary;
-        const stops = revised ?? search.best.stops;
+        const stops = operationalStops(revised ?? search.best.stops, current.redirects);
         const stop = stops[current.next];
         const retry = Date.parse(cmd.retryAt);
         if (!current.interrupted || !stop || retry <= Math.max(+now, stop.arrival)) fail('INVALID_RETRY');
         const departure = retry + stop.departure - stop.arrival;
         const following = stops[current.next + 1];
         const { roads } = row.snapshot as unknown as Snapshot;
-        const travel = revised ? undefined : roads?.legs[current.next + 1];
+        const travel =
+          revised || cmd.redirect || current.redirects[stop.key] ? undefined : roads?.legs[current.next + 1];
         if (
           following &&
           (departure >= following.arrival ||
@@ -1375,11 +1397,36 @@ export class ManifestController {
         )
           fail('WINDOW');
         const ends = new Date(Math.max(departure, +row.ends));
+        const nextTrip = (row.snapshot as unknown as Snapshot).nextTrip;
+        if (nextTrip && +ends >= Date.parse(nextTrip.dueAt)) fail('WINDOW');
         const related = await tx.transportBooking.findMany({
           where: { carrierId: organizationId, id: { in: input.bookingIds }, status: 'CONFIRMED' },
-          select: { id: true, freightId: true, listing: { select: { organizationId: true } } },
+          select: { id: true, freightId: true, snapshot: true, listing: { select: { organizationId: true } } },
         });
         if (related.length !== jobs.length) fail('BOOKING_CHANGED');
+        if (cmd.redirect) {
+          const last = current.attempts.at(-1);
+          const booking = related.find((r) => 'D' + r.id === stop.key);
+          if (!booking || last?.stop !== stop.key || last.outcome !== 'REFUSED' || !last.proof)
+            fail('INVALID_RETRY');
+          const listing = marketTerms.parse((booking.snapshot as { listing: unknown }).listing);
+          const previous = current.redirects[stop.key] ?? {
+            city: listing.destinationCity,
+            country: listing.destinationCountry,
+            addressLine: listing.destinationAddress,
+          };
+          const normalized = (v: string | null | undefined) => v?.trim().replace(/\s+/g, ' ').toLowerCase();
+          if (
+            previous.country === cmd.redirect.country &&
+            normalized(previous.city) === normalized(cmd.redirect.city) &&
+            normalized(previous.addressLine) === normalized(cmd.redirect.addressLine)
+          )
+            fail('INVALID_RETRY');
+          await tx.customerTrackingLink.updateMany({
+            where: { organizationId, tripId, bookingId: booking.id, revokedAt: null },
+            data: { revokedAt: now },
+          });
+        }
         for (const r of related) {
           if (!r.freightId) fail('BOOKING_CHANGED');
           await verifyAssignment(
@@ -1409,7 +1456,19 @@ export class ManifestController {
         }
         await tx.trip.update({
           where: { id: tripId, version: row.trip.version },
-          data: { plannedDelivery: ends, version: { increment: 1 } },
+          data: {
+            plannedDelivery: ends,
+            version: { increment: 1 },
+            ...(cmd.redirect && !following
+              ? {
+                  snapshot: json({
+                    ...(row.trip.snapshot as object),
+                    destinationCity: cmd.redirect.city,
+                    destinationCountry: cmd.redirect.country,
+                  }),
+                }
+              : {}),
+          },
         });
         row.ends = ends;
       } else if (action === 'STOP' && event && state === 'RUNNING' && tripId && search.best) {
@@ -1439,6 +1498,8 @@ export class ManifestController {
                   : 'DELIVERED_WITH_RESERVATIONS';
           if (
             !pod ||
+            (before.redirects[event.stop] &&
+              +pod.createdAt < Date.parse(before.redirects[event.stop].recordedAt)) ||
             pod.deliveryStatus !== expected ||
             pod.expectedQuantity !== sum(before.remaining) ||
             pod.deliveredQuantity !== sum(event.quantities) ||
