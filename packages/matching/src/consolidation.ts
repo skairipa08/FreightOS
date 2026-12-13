@@ -373,6 +373,7 @@ export function manifestProgress(
     const id = k.slice(1);
     return onboard.get(id)!.map((n, i) => (k[0] === 'P' ? expected.get(id)![i] - n : n));
   };
+  const attempts: NonNullable<import('@freightos/contracts').ManifestView['attempts']> = [];
   const used = new Set<string>();
   for (const e of events) {
     const rest = remaining();
@@ -395,6 +396,20 @@ export function manifestProgress(
     )
       throw new Error('INVALID_STOP');
     if (e.evidenceId) used.add(e.evidenceId);
+    // An explicit shortage is recorded per attempt. It never releases custody.
+    attempts.push({
+      stop: e.stop,
+      outcome: e.outcome,
+      note: e.note,
+      proof: !!e.evidenceId,
+      lines: rest.map((expected, i) => ({
+        expected,
+        processed: e.quantities[i],
+        remaining: expected - e.quantities[i],
+        damaged: e.outcome === 'DAMAGED' ? (e.damaged?.[i] ?? null) : 0,
+        missing: e.outcome === 'MISSING' ? expected - e.quantities[i] : 0,
+      })),
+    });
     const counts = onboard.get(e.stop.slice(1))!;
     e.quantities.forEach((n, i) => {
       counts[i] += pick ? n : -n;
@@ -418,6 +433,7 @@ export function manifestProgress(
   return {
     next,
     remaining: remaining(),
+    attempts,
     actualKg,
     inventory,
     availableKg: payloadKg === null ? null : payloadKg - actualKg,

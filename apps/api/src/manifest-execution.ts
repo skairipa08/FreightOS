@@ -10,7 +10,10 @@ export function manifestCommand(detail: unknown) {
 }
 
 // Rebuild custody in event version order. Road reviews never advance a physical stop.
-export function progress(row: { snapshot: unknown; events: { detail: unknown }[] }, event?: PlanAction['event']) {
+export function progress(
+  row: { snapshot: unknown; events: { detail: unknown; occurredAt?: Date }[] },
+  event?: PlanAction['event'],
+) {
   const s = row.snapshot as {
     jobs: Job[];
     search: { best?: { order: string[] } | null };
@@ -18,6 +21,7 @@ export function progress(row: { snapshot: unknown; events: { detail: unknown }[]
   };
   let retryAt: string | undefined;
   let scheduleChanged = false;
+  const times: (string | undefined)[] = [];
   const events = row.events.flatMap((e) => {
     const action = manifestCommand(e.detail);
     const road = (e.detail as { routeReview?: { active?: unknown } }).routeReview;
@@ -29,7 +33,10 @@ export function progress(row: { snapshot: unknown; events: { detail: unknown }[]
       retryAt = action.retryAt;
       scheduleChanged = true;
     }
-    if (action.event) retryAt = undefined;
+    if (action.event) {
+      times.push(e.occurredAt?.toISOString());
+      retryAt = undefined;
+    }
     return action.event ? [action.event] : [];
   });
   if (event) events.push(event);
@@ -38,6 +45,7 @@ export function progress(row: { snapshot: unknown; events: { detail: unknown }[]
     const state = manifestProgress(s.jobs, order, events, s.capacity.payloadKg);
     return {
       ...state,
+      attempts: state.attempts.map((item, i) => ({ ...item, source: 'MANUAL' as const, recordedAt: times[i] })),
       retryAt,
       scheduleChanged,
       interrupted: !!events.length && events.at(-1)?.stop === order[state.next],

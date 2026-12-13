@@ -351,6 +351,18 @@ test('partial pickup, refusal and damaged delivery preserve per-line custody and
   const done = replay([...loaded, refused, damage, { ...refused, quantities: [1, 1], outcome: 'OK' }]);
   assert.equal(done.actualKg, 0);
   assert.equal(done.next, 2);
+  const missing = { ...refused, outcome: 'MISSING' as const, quantities: [1, 0] };
+  const reported = replay([...loaded, missing]);
+  assert.equal(reported.actualKg, 400);
+  assert.deepEqual(
+    reported.attempts.at(-1)?.lines.map((l) => l.missing),
+    [1, 2],
+  );
+  const recovered = replay([...loaded, missing, { ...refused, quantities: [1, 2], outcome: 'OK' }]);
+  assert.equal(recovered.actualKg, 0);
+  assert.deepEqual(recovered.attempts.at(-2), reported.attempts.at(-1));
+  assert.equal(done.attempts.at(-2)?.lines[1].damaged, 1);
+  assert.equal(done.attempts[2].lines[1].missing, 0);
 });
 
 test('floor bounds distinguish pair impossibility, rotation, and inconclusive shelf searches', () => {

@@ -171,7 +171,7 @@ export function demoManifest({ state, id, body, method, organizationId, now }: D
     );
     check(cmd.event.outcome !== 'MISSING' || view.next === next.next);
     events.push(cmd.event);
-    Object.assign(view, next);
+    Object.assign(view, next, { attempts: next.attempts.map((item) => ({ ...item, source: 'DEMO' as const })) });
     if (view.next === view.stops.length) view.state = 'DELIVERED';
   } else if (cmd.action === 'CLOSE' && view.state === 'DELIVERED') view.state = 'COMPLETED';
   else check(false);

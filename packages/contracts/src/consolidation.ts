@@ -273,6 +273,27 @@ export const manifestView = z.object({
     .optional(),
   actualKg: z.number(),
   availableKg: z.number().nullable().optional(),
+  attempts: z
+    .array(
+      z.object({
+        stop: z.string(),
+        outcome: planAction.shape.event.unwrap().shape.outcome,
+        recordedAt: z.iso.datetime().optional(),
+        source: z.enum(['MANUAL', 'DEMO']).optional(),
+        note: z.string().optional(),
+        proof: z.boolean(),
+        lines: z.array(
+          z.object({
+            expected: z.number(),
+            processed: z.number(),
+            damaged: z.number().nullable(),
+            missing: z.number(),
+            remaining: z.number(),
+          }),
+        ),
+      }),
+    )
+    .optional(),
   inventory: z
     .array(
       z.object({

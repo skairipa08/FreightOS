@@ -171,6 +171,11 @@ export function ManifestPlanner({
     LAYOUT_UNRESOLVED: tr('Taban yerleşimi belirsiz', 'Floor layout unresolved', 'Bodenbelegung ungeklärt'),
     PLACEMENT: tr('Yerleşim', 'Placement', 'Platzierung'),
     AXLE_DISTRIBUTION: tr('Dingil yükü', 'Axle loads', 'Achslast'),
+    OK: tr('Tamamlandı', 'Complete', 'Erledigt'),
+    MISSING: tr('Eksik', 'Missing', 'Fehlmenge'),
+    PARTIAL: tr('Kısmi', 'Partial', 'Teilweise'),
+    DAMAGED: tr('Hasar', 'Damage', 'Schaden'),
+    REFUSED: tr('Reddedildi', 'Refused', 'Verweigert'),
     DRIVER_HISTORY: tr('Sürüş geçmişi', 'Driver history', 'Lenkzeiten'),
     LEGAL_REVIEW: tr('İzinler', 'Permits', 'Genehmigungen'),
     ROAD_UNAVAILABLE: tr('Yol verisi yok', 'No road data', 'Keine Straßendaten'),
@@ -1050,6 +1055,51 @@ export function ManifestPlanner({
                               )}
                             </div>
                           ))}
+                        </div>
+                      ))}
+                    </details>
+                  )}
+                  {!!plan.attempts?.length && (
+                    <details>
+                      <summary>
+                        {tr('Durak işlem geçmişi', 'Stop history', 'Stoppverlauf')} · {plan.attempts.length}
+                      </summary>
+                      {plan.attempts.map((a, index) => (
+                        <div key={index}>
+                          <strong>
+                            #{index + 1} · {title(a.stop.slice(1))} ·{' '}
+                            {a.stop.startsWith('P')
+                              ? tr('Alım', 'Pickup', 'Abholung')
+                              : tr('Teslim', 'Delivery', 'Zustellung')}{' '}
+                            · {labels[a.outcome]}
+                          </strong>
+                          <small>
+                            {a.source === 'DEMO'
+                              ? 'Demo'
+                              : tr('Manuel kayıt', 'Manual entry', 'Manueller Eintrag')}{' '}
+                            {a.recordedAt && formatOperationTime(a.recordedAt, locale, timeZone)}{' '}
+                            {a.proof && ' · ePOD'}
+                          </small>
+                          {a.lines.map((l, i) => (
+                            <small key={i}>
+                              #{i + 1} ·{' '}
+                              {tr('İşlenen / beklenen', 'Processed / expected', 'Bearbeitet / erwartet')}{' '}
+                              {l.processed}/{l.expected} · {tr('Kalan', 'Remaining', 'Offen')} {l.remaining}
+                              {l.damaged !== 0 && (
+                                <>
+                                  {' '}
+                                  · {labels.DAMAGED} {num(l.damaged)}
+                                </>
+                              )}
+                              {l.missing > 0 && (
+                                <>
+                                  {' '}
+                                  · {labels.MISSING} {l.missing}
+                                </>
+                              )}
+                            </small>
+                          ))}
+                          {a.note && <small>{a.note}</small>}
                         </div>
                       ))}
                     </details>

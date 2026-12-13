@@ -643,6 +643,12 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   };
   await stop(1, 'PARTIAL', await proof(1, 2));
   assert.equal(plan.next, 2);
+  assert.equal(plan.attempts.length, 3);
+  assert.equal(plan.attempts[2].source, 'MANUAL');
+  assert.ok(Date.parse(plan.attempts[2].recordedAt));
+  assert.equal(plan.attempts[2].proof, true);
+  assert.equal(plan.attempts[2].lines[0].remaining, 1);
+  assert.equal(plan.attempts[2].lines[0].missing, 0);
   assert.equal(plan.activeReview, undefined);
   await refresh(plan.version).expect(409);
   assert.equal(plan.actualKg, 700);
