@@ -41,3 +41,7 @@ Stabilization only. Review [PR #13](https://github.com/skairipa08/FreightOS/pull
 - Dağıtım hakları doğrulanan kaynak lisansları ve gerçek filo tüketim kalibrasyonu.
 
 Bu iş paketi pazaryeri pilotunun dışında ilerler. Sprint 08 eşleştirmesi için pilotun yayın, teklif, rezervasyon, gizlilik ve sefer akışları kabul edilmelidir. Katalog kapsamı ve CPIE eksik veri davranışı eşleştirme girdilerinde görünür kalmalıdır.
+
+## Sprint 11.5.4
+
+Validate the Windows package on a clean machine before wider distribution. [Release notes](SPRINT_11_5_4_REPORT.md)

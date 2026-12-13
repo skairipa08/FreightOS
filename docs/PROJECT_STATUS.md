@@ -13,3 +13,7 @@ The web development baseline is [PR #13](https://github.com/skairipa08/FreightOS
 - NOT_STARTED — Sprint 12. Explicit approval is required.
 
 [Archived pre-Sprint 01 audit](PROJECT_STATUS_PRE_SPRINT_01.md)
+
+## Sprint 11.5.4
+
+Partner preview points to owner-approved f87048e. Windows changes are under review in PR #16. Main is unchanged. [Release notes](SPRINT_11_5_4_REPORT.md)

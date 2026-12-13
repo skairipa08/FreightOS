@@ -9,3 +9,7 @@ Fixed two Playwright regressions by opening Cost comparison and checking the vis
 - Initialized the web workspace and architecture documentation.
 - Added marketing routes, responsive demo shell, operational overview, marketplace listing interactions and shipment status editing.
 - Added local demo persistence, theme and partial language switching.
+
+## Sprint 11.5.4
+
+Added a Windows preview installer and launcher with per-profile data and rollback. Developer scripts now use their own checkout. [Release notes](SPRINT_11_5_4_REPORT.md)
