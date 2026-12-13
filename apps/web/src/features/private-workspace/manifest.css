@@ -152,3 +152,12 @@
 }
 .ml-weights > small, .ml-weights > p { grid-column: 1 / -1; }
 .ml-weights input { min-width: 0; width: 100%; }
+
+.ml-combos, .ml-combos details[open], .ml-reorder[open] .private-form {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ml-combos { padding-block: 12px; border-block: 1px solid var(--fos-border-subtle); }
+.ml-reorder select { max-width: 100%; min-width: 0; }

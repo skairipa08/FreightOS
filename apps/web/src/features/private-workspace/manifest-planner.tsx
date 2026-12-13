@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   manifestView,
   insertionScan,
+  reorderResult,
+  reorderRequest,
   sharedRates,
   planOrigin,
   planObjective,
@@ -566,6 +568,66 @@ export function ManifestPlanner({
                           'Vorprüfung. Strecke und Kosten ungeprüft. Keine Erlöse oder Reservierungen aus Inseraten.',
                         )}
                       </small>
+                      {scanned.groups.length > 0 && (
+                        <section className="ml-combos">
+                          <strong>
+                            {tr(
+                              'Birlikte alınabilecek yükler',
+                              'Combined pickup options',
+                              'Kombinierbare Ladungen',
+                            )}
+                          </strong>
+                          <small>
+                            {tr(
+                              'Önce en çok ek iş, sonra erken bitiş ve düşük tepe yükü. Her ilan için ayrı anlaşma gerekir.',
+                              'More jobs first, then earlier finish and lower peak load. Each listing requires a separate agreement.',
+                              'Mehr Aufträge zuerst, dann früheres Ende und geringere Spitzenlast. Jeder Auftrag ist separat zu vereinbaren.',
+                            )}
+                          </small>
+                          {scanned.groups.map((group, i) => (
+                            <details key={group.ids.join()} open={i === 0}>
+                              <summary>
+                                +{group.ids.length} {tr('yük', 'loads', 'Ladungen')} ·{' '}
+                                {tr('En yüksek yük', 'Peak load', 'Spitzenlast')} {num(group.peakKg)} kg ·{' '}
+                                {formatOperationTime(new Date(group.end).toISOString(), locale, timeZone)}
+                              </summary>
+                              {group.order.map((stop, index) => {
+                                const id = stop.slice(1),
+                                  extra = scanned.items.find((item) => item.id === id);
+                                const site = extra
+                                  ? stop[0] === 'P'
+                                    ? extra.from
+                                    : extra.to
+                                  : route.find((x) => x.key === stop)?.site;
+                                return (
+                                  <div key={stop}>
+                                    {index + 1}.{' '}
+                                    {stop[0] === 'P'
+                                      ? tr('Alım', 'Pickup', 'Abholung')
+                                      : tr('Teslim', 'Delivery', 'Zustellung')}{' '}
+                                    · {site} ·{' '}
+                                    {extra ? (
+                                      <a
+                                        href={
+                                          '/private-workspace?organization=' +
+                                          organizationId +
+                                          '&view=market&noticeRef=' +
+                                          id
+                                        }
+                                      >
+                                        {extra.title}
+                                      </a>
+                                    ) : (
+                                      title(id)
+                                    )}
+                                  </div>
+                                );
+                              })}
+                              <small>{group.review.map(explain).join(' · ')}</small>
+                            </details>
+                          ))}
+                        </section>
+                      )}
                       {scanned.items.map((r) => (
                         <div key={r.id}>
                           <a
@@ -875,7 +937,16 @@ export function ManifestPlanner({
                       ))}
                     </details>
                   )}
-                  {plan.roads && <RoadEvidence plan={plan} />}
+                  {plan.reordered && (
+                    <p className="ml-risk">
+                      {tr(
+                        'Durak sırası değişti. İlk planın maliyeti ve yol verileri korunuyor. Güncel yol için kalan kesimi denetleyin.',
+                        'Stops changed. Original costs and road data are retained. Review the remaining route for current figures.',
+                        'Reihenfolge geändert. Ursprüngliche Kosten und Strecke bleiben erhalten. Reststrecke erneut prüfen.',
+                      )}
+                    </p>
+                  )}
+                  {plan.roads && !plan.reordered && <RoadEvidence plan={plan} />}
                   <ol>
                     {route.map((s, i) => (
                       <li
@@ -1016,73 +1087,95 @@ export function ManifestPlanner({
                     </details>
                   )}
                   {!context.demo && plan.state === 'RUNNING' && !plan.interrupted && (
-                    <details className="ml-recheck">
-                      <summary>{tr('Kalan yolu denetle', 'Review remaining route', 'Reststrecke prüfen')}</summary>
-                      <small>
-                        {tr(
-                          'Güncel çıkış noktasını girin. İlk plan ve durak sırası korunur. GPS kullanılmaz.',
-                          'Enter the current departure point. The original plan and stop order are preserved. No GPS.',
-                          'Aktuellen Startpunkt eingeben. Plan und Reihenfolge bleiben unverändert. Kein GPS.',
-                        )}
-                      </small>
-                      <form
-                        className="private-form"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const fields = new FormData(e.currentTarget);
-                          const origin = planOrigin.safeParse({
-                            country: String(fields.get('country')).toUpperCase(),
-                            city: fields.get('city'),
-                            addressLine: fields.get('address'),
-                            departureAt: new Date(String(fields.get('departure')) + 'Z').toISOString(),
-                          });
-                          if (origin.success) submit.mutate({ version: plan.version, origin: origin.data });
-                        }}
-                      >
-                        <FormField label={tr('Ülke kodu', 'Country code', 'Ländercode')}>
-                          <input name="country" pattern="[a-zA-Z]{2}" required maxLength={2} />
-                        </FormField>
-                        <FormField label={tr('Şehir', 'City', 'Stadt')}>
-                          <input name="city" required pattern=".*[^ ].*" maxLength={120} />
-                        </FormField>
-                        <FormField label={tr('Güncel adres', 'Current address', 'Aktuelle Adresse')}>
-                          <input name="address" required pattern=".*[^ ].*" maxLength={240} />
-                        </FormField>
-                        <FormField label={tr('Çıkış (UTC)', 'Departure (UTC)', 'Abfahrt (UTC)')}>
-                          <input name="departure" required type="datetime-local" />
-                        </FormField>
-                        <Button type="submit" disabled={busy}>
-                          {tr('Yolu yeniden hesapla', 'Recalculate route', 'Route neu berechnen')}
-                        </Button>
-                      </form>
-                      {plan.activeReview && (
-                        <>
-                          <strong>
-                            {plan.activeReview.origin.city} ·{' '}
-                            {formatOperationTime(plan.activeReview.origin.departureAt, locale, timeZone)}
-                          </strong>
-                          <small>
-                            {tr('Denetim', 'Reviewed', 'Geprüft')} ·{' '}
-                            {formatOperationTime(plan.activeReview.roads.checkedAt, locale, timeZone)}
-                          </small>
-                          {plan.activeReview.expired && (
-                            <p className="ml-risk">
-                              {tr('Denetim süresi doldu', 'Review expired', 'Prüfung abgelaufen')}
-                            </p>
-                          )}
-                          {plan.activeReview.roads.blocked && (
-                            <p className="ml-risk">
-                              {tr(
-                                'Rota veya süre uyuşmazlığı',
-                                'Route or timing conflict',
-                                'Strecken- oder Zeitkonflikt',
-                              )}
-                            </p>
-                          )}
-                          <RoadEvidence plan={plan} active />
-                        </>
+                    <>
+                      {route.length - plan.next >= 2 && (
+                        <ReorderStops
+                          key={plan.id + plan.version}
+                          plan={plan}
+                          organizationId={organizationId}
+                          timeZone={timeZone}
+                          busy={busy}
+                          applied={async (updated) => {
+                            setEvidence(undefined);
+                            client.setQueryData<ManifestView[]>(key, (old) =>
+                              old?.map((p) => (p.id === updated.id ? updated : p)),
+                            );
+                            await client.invalidateQueries({
+                              queryKey: operationKey(context.userId, organizationId),
+                            });
+                          }}
+                        />
                       )}
-                    </details>
+                      <details className="ml-recheck">
+                        <summary>
+                          {tr('Kalan yolu denetle', 'Review remaining route', 'Reststrecke prüfen')}
+                        </summary>
+                        <small>
+                          {tr(
+                            'Güncel çıkış noktasını girin. İlk plan ve durak sırası korunur. GPS kullanılmaz.',
+                            'Enter the current departure point. The original plan and stop order are preserved. No GPS.',
+                            'Aktuellen Startpunkt eingeben. Plan und Reihenfolge bleiben unverändert. Kein GPS.',
+                          )}
+                        </small>
+                        <form
+                          className="private-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const fields = new FormData(e.currentTarget);
+                            const origin = planOrigin.safeParse({
+                              country: String(fields.get('country')).toUpperCase(),
+                              city: fields.get('city'),
+                              addressLine: fields.get('address'),
+                              departureAt: new Date(String(fields.get('departure')) + 'Z').toISOString(),
+                            });
+                            if (origin.success) submit.mutate({ version: plan.version, origin: origin.data });
+                          }}
+                        >
+                          <FormField label={tr('Ülke kodu', 'Country code', 'Ländercode')}>
+                            <input name="country" pattern="[a-zA-Z]{2}" required maxLength={2} />
+                          </FormField>
+                          <FormField label={tr('Şehir', 'City', 'Stadt')}>
+                            <input name="city" required pattern=".*[^ ].*" maxLength={120} />
+                          </FormField>
+                          <FormField label={tr('Güncel adres', 'Current address', 'Aktuelle Adresse')}>
+                            <input name="address" required pattern=".*[^ ].*" maxLength={240} />
+                          </FormField>
+                          <FormField label={tr('Çıkış (UTC)', 'Departure (UTC)', 'Abfahrt (UTC)')}>
+                            <input name="departure" required type="datetime-local" />
+                          </FormField>
+                          <Button type="submit" disabled={busy}>
+                            {tr('Yolu yeniden hesapla', 'Recalculate route', 'Route neu berechnen')}
+                          </Button>
+                        </form>
+                        {plan.activeReview && (
+                          <>
+                            <strong>
+                              {plan.activeReview.origin.city} ·{' '}
+                              {formatOperationTime(plan.activeReview.origin.departureAt, locale, timeZone)}
+                            </strong>
+                            <small>
+                              {tr('Denetim', 'Reviewed', 'Geprüft')} ·{' '}
+                              {formatOperationTime(plan.activeReview.roads.checkedAt, locale, timeZone)}
+                            </small>
+                            {plan.activeReview.expired && (
+                              <p className="ml-risk">
+                                {tr('Denetim süresi doldu', 'Review expired', 'Prüfung abgelaufen')}
+                              </p>
+                            )}
+                            {plan.activeReview.roads.blocked && (
+                              <p className="ml-risk">
+                                {tr(
+                                  'Rota veya süre uyuşmazlığı',
+                                  'Route or timing conflict',
+                                  'Strecken- oder Zeitkonflikt',
+                                )}
+                              </p>
+                            )}
+                            <RoadEvidence plan={plan} active />
+                          </>
+                        )}
+                      </details>
+                    </>
                   )}
                   {plan.scheduleChanged && !plan.activeReview && (
                     <p className="ml-risk">
@@ -1626,7 +1719,7 @@ function CostAssignments({
           rows,
           plan.jobs,
           plan.allocationBasis,
-          plan.stops.map((s) => s.key),
+          plan.approvedOrder ?? plan.stops.map((s) => s.key),
           plan.roads,
         );
   const common = tr('Ortak gider', 'Shared cost', 'Gemeinkosten');
@@ -1681,5 +1774,131 @@ function CostAssignments({
         )
       )}
     </div>
+  );
+}
+
+function ReorderStops({
+  plan,
+  organizationId,
+  timeZone,
+  busy,
+  applied,
+}: {
+  plan: ManifestView;
+  organizationId: string;
+  timeZone: string;
+  busy: boolean;
+  applied: (row: ManifestView) => Promise<void>;
+}) {
+  const { tr, locale } = useMarketCopy();
+  const request = useWorkspaceRequest();
+  const [first, setFirst] = useState('');
+  const [note, setNote] = useState('');
+  const pending = plan.stops.slice(plan.next);
+  const replan = useMutation({
+    mutationFn: (confirm?: z.infer<typeof reorderRequest>['confirm']) =>
+      request('/manifests/' + plan.id + '/reorder', reorderResult, {
+        organizationId,
+        method: 'POST',
+        body: { version: plan.version, firstStop: first || undefined, confirm },
+      }),
+    onSuccess: async (result) => {
+      if (result.plan) await applied(result.plan);
+    },
+  });
+  const description = (s: ManifestView['stops'][number]) =>
+    [
+      s.key[0] === 'P' ? tr('Alım', 'Pickup', 'Abholung') : tr('Teslim', 'Delivery', 'Zustellung'),
+      s.site,
+      plan.jobs.find((j) => j.id === s.key.slice(1))?.title,
+    ].join(' · ');
+  const preview = replan.data;
+  const locked = busy || replan.isPending;
+  return (
+    <details className="ml-reorder">
+      <summary>
+        {tr('Kalan durakları optimize et', 'Optimise remaining stops', 'Restliche Stopps optimieren')}
+      </summary>
+      <div className="private-form">
+        <small>
+          {tr(
+            'Geçmiş duraklar ve saatler sabit kalır. Otomatik sıra ağır yükü daha erken indirmeyi hedefler. Yol süreleri ve ücretler doğrulanmadı.',
+            'Completed stops and time slots stay fixed. Automatic ordering prioritises unloading heavier cargo earlier. Travel times and charges are unverified.',
+            'Erledigte Stopps und Termine bleiben fest. Schwere Ladungen werden möglichst früh entladen. Fahrzeiten und Kosten sind ungeprüft.',
+          )}
+        </small>
+        <FormField label={tr('Sonraki durak', 'Next stop', 'Nächster Stopp')}>
+          <select
+            value={first}
+            disabled={locked}
+            onChange={(e) => {
+              setFirst(e.target.value);
+              replan.reset();
+              setNote('');
+            }}
+          >
+            <option value="">{tr('Otomatik', 'Automatic', 'Automatisch')}</option>
+            {pending
+              .filter((s) => s.key[0] === 'P' || !pending.some((x) => x.key === 'P' + s.key.slice(1)))
+              .map((s) => (
+                <option key={s.key} value={s.key}>
+                  {description(s)}
+                </option>
+              ))}
+          </select>
+        </FormField>
+        <Button disabled={locked} className="secondary" onClick={() => replan.mutate(undefined)}>
+          {tr('Yeni sırayı göster', 'Preview order', 'Reihenfolge anzeigen')}
+        </Button>
+        <OperationResult pending={replan.isPending} error={replan.error} retry={() => replan.mutate(undefined)} />
+        {preview && (
+          <div aria-live="polite">
+            <small>
+              {preview.checked} {tr('sıra incelendi', 'orders checked', 'Reihenfolgen geprüft')}{' '}
+              {preview.partial && tr('· Kısmi arama', '· Partial search', '· Teilsuche')}
+            </small>
+            {!preview.stops.length ? (
+              <p>
+                {tr(
+                  'Saat ve yük sınırlarına uyan sıra bulunamadı.',
+                  'No order found within time and load limits.',
+                  'Keine Reihenfolge erfüllt Zeit- und Lastgrenzen.',
+                )}
+              </p>
+            ) : !preview.stops.some((s, i) => s.key !== pending[i].key) ? (
+              <p>
+                {tr('Mevcut sıra korunuyor.', 'Current order retained.', 'Aktuelle Reihenfolge bleibt bestehen.')}
+              </p>
+            ) : (
+              <>
+                {preview.stops.map((s, i) => (
+                  <p key={s.key}>
+                    <strong>{formatOperationTime(new Date(s.arrival).toISOString(), locale, timeZone)}</strong>
+                    <small>
+                      {description(pending[i])} → {description(s)} · {s.after.kg} kg
+                    </small>
+                  </p>
+                ))}
+                <FormField
+                  label={tr(
+                    'Tarafların yeni saat onayı ve yol kontrol notu',
+                    'Appointment agreement and route review note',
+                    'Terminfreigabe und Streckenprüfung',
+                  )}
+                >
+                  <input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+                </FormField>
+                <Button
+                  disabled={locked || note.trim().length < 8}
+                  onClick={() => replan.mutate({ review: note, order: preview.stops.map((s) => s.key) })}
+                >
+                  {tr('Yeni sırayı onayla', 'Confirm new order', 'Neue Reihenfolge bestätigen')}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </details>
   );
 }
