@@ -141,6 +141,17 @@ Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
 
 - Devam checkpoint’i seçili kamyon rotasının çerçevelenmesini, masaüstü yük özetini, CPIE parasal karşılaştırmasını ve pilot maliyet profili geri dönüşünü ekler. Tam kapsam ve uzak CI bekliyor.
 
+## Sprint 11.5.1 · Sekiz hedefli iyileştirme
+
+1. Rota, işlem, CMR ve belge uyarıları için Türkçe, İngilizce ve Almanca açıklamalar kullanılır.
+2. Konsolidasyon için 12 birim, 1 PostgreSQL ve 1 özel tarayıcı senaryosu geçti. Tam regresyon ve belge tarayıcı paketleri bu teslimde çalıştırılmadı.
+3. Gönderici kendi işlemlerinde paket satırı bazında kalan, eksik ve hasarlı adetleri görür. Kısmi teslim eksik bildirimine dönüşmez. Operatör notları paylaşılmaz.
+4. CPIE satırları ve ara toplamları sabit ve değişken olarak ayrılır. Eksik girdiler sıfır sayılmaz. Ortak seferde hizmet ayrı gösterilir.
+5. Kompakt dönüş yükü satırında güzergâh, katkı ve eylemler görünür. Ayrıntılı maliyet karşılaştırması açılır.
+6. CMR özetinde taraflar, teslim yerleri, paket ve ağırlık görünür. Madde 6 eksikleri çevrildi. İmza ve geçerlilik değerlendirmesi değişmedi.
+7. Kapanan seferde kayıtlı bir ekonomik gider satırı tek bir gönderiye bağlanabilir. Yalnız kalan tutar kg veya doğrulanmış ton-km ile dağıtılır. Önizleme ile kayıt aynı hesaplamayı kullanır.
+8. Karşılaştırılabilir taslaklarda en az iki hedefe 1–100 ağırlık verilir. Sıfır hedefi dışlar. Her ölçüt uygun adaylar arasında min–maks ölçeklenir. Mesafe ve boş km ters yöndedir. Sabit ölçüt yarım puan alır. Ağırlıklı ortalama 100 üzerinden gösterilir. Eksik seçili ölçüt sıralamayı engeller.
+
 ## Sprint 11.5 · Ticari araç, küçük yük ve parsiyel taşıma
 
 - Durak denemelerinde beklenen, işlenen, kalan, hasarlı ve eksik adetler ayrı gösterilir.

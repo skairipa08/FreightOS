@@ -529,7 +529,7 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     await page.getByTestId('docs-tab-disputes').click();
     const disputeSection = page.getByTestId('wait-disputes-section');
     await expect(disputeSection).toBeVisible();
-    await expect(page.getByTestId('wait-dispute-disclaimer')).toContainText('EVIDENCE_DOSSIER_NOT_BINDING_LEGAL_DECISION');
+    await expect(page.getByTestId('wait-dispute-disclaimer')).toContainText('NOT a binding legal decision, escrow, or automated settlement');
 
     await disputeSection.getByRole('combobox', { name: 'Trip', exact: true }).selectOption(trip1.id);
     await disputeSection.getByLabel('Contract Free Wait (min)', { exact: true }).fill('60');

@@ -25,7 +25,14 @@ import {
 import { rankReviewed, sameDeliveryEnd } from './manifest-ranking';
 import { ledgerTotals } from './finance-ledger';
 import { resolveProfile } from './finance-profiles';
-import { remainingScenario, allocatePlanCost, money, costManifest, decimal } from '@freightos/cpie';
+import {
+  remainingScenario,
+  allocatePlanCost,
+  allocatePostedCosts,
+  money,
+  costManifest,
+  decimal,
+} from '@freightos/cpie';
 import { drawbarPayload, combinations, optimise, type Job, type Capacity } from '@freightos/matching';
 import { buildTruckRouteProfile, commercialScope } from '@freightos/routing';
 import type { Prisma, PlanState, TripStatus } from '@prisma/client';
@@ -283,7 +290,7 @@ function price(s: Snapshot, offset = 0) {
   const allocation = allocatePlanCost(result.cost!, jobs, input.allocationBasis, search.best.order, roads);
   return { ...result, allocation, estimate: { ...result.estimate, ...allocation } };
 }
-function journal(row: Row) {
+function journal(row: Row, selected?: PlanAction['directCosts']) {
   const { jobs, search, input, roads } = row.snapshot as unknown as Snapshot;
   const entries =
     row.trip?.financeEntries.filter(
@@ -306,6 +313,32 @@ function journal(row: Row) {
   const estimated = price(row.snapshot as unknown as Snapshot)?.cost;
   const costDifference = estimated ? money(totals.knownCosts.sub(estimated)) : null;
   const ids = entries.map((e) => e.id).sort();
+  const prior = row.events
+    .slice()
+    .reverse()
+    .find((e) => (e.detail as { ledger?: unknown }).ledger);
+  const previous = (prior?.detail as { command?: PlanAction } | undefined)?.command?.directCosts ?? {};
+  const costRows = entries.filter((e) => e.kind === 'COST');
+  if (
+    selected &&
+    Object.entries(selected).some(
+      ([entry, booking]) => !costRows.some((e) => e.id === entry) || !jobs.some((j) => j.id === booking),
+    )
+  )
+    fail('INVALID_ALLOCATION');
+
+  const costs = costRows.map((e) => {
+    const bookingId = (selected ?? previous)[e.id];
+    const amount = ledgerTotals([e], currency.data, [], jobs[0].taxBasis === 'NET' ? 'NET' : 'GROSS').knownCosts;
+
+    return {
+      id: e.id,
+      amount: money(amount),
+      bookingId,
+      description: (e.details as { description?: string }).description ?? e.category,
+    };
+  });
+  const allocation = allocatePostedCosts(total, costs, jobs, input.allocationBasis, search.best?.order, roads);
   const settled = row.events.some(
     (e) => canonical((e.detail as { ledger?: { ids: string[] } }).ledger?.ids) === canonical(ids),
   );
@@ -317,7 +350,8 @@ function journal(row: Row) {
     difference,
     settled,
     basis: input.allocationBasis ?? 'WEIGHT',
-    ...allocatePlanCost(total, jobs, input.allocationBasis, search.best?.order, roads),
+    costs,
+    ...allocation,
   };
 }
 
@@ -387,6 +421,7 @@ function show(row: Row) {
     roads,
     nextTrip: (row.snapshot as unknown as Snapshot).nextTrip,
     allocationBasis: snapshot.input.allocationBasis ?? 'WEIGHT',
+    weights: snapshot.input.weights,
     objective: (row.snapshot as unknown as Snapshot).input.objective ?? 'PROFIT',
     origin: (row.snapshot as unknown as Snapshot).input.origin,
     regimes: Array.isArray((row.snapshot as unknown as Snapshot).rules)
@@ -479,7 +514,7 @@ function compareReviewed(rows: Row[]) {
       c.profit = found[i];
       c.delta = found[i] !== null && found[0] !== null ? money(decimal(found[i]!).sub(found[0])) : null;
     }
-    rankReviewed(v.comparisons ?? [], v.objective);
+    rankReviewed(v.comparisons ?? [], v.objective, v.weights);
   }
   return views;
 }
@@ -990,6 +1025,7 @@ export class ManifestController {
           return show(row);
         fail('STALE_VERSION');
       }
+      if (cmd.directCosts && action !== 'RECONCILE') fail('INVALID_ALLOCATION');
       if (!!cmd.retryAt !== (action === 'RESCHEDULE')) fail('INVALID_STOP');
       if (!!event !== (action === 'STOP')) fail('INVALID_STOP');
       const { input, search, jobs } = row.snapshot as unknown as Snapshot;
@@ -1249,7 +1285,7 @@ export class ManifestController {
         state = 'COMPLETED';
         await move('COMPLETED');
       } else if (action === 'RECONCILE' && state === 'COMPLETED') {
-        const ledger = journal(row);
+        const ledger = journal(row, cmd.directCosts);
         if (!ledger?.actualRevenue || ledger.unallocated !== '0.00' || ledger.settled || !cmd.review)
           fail('LEDGER_INCOMPLETE');
       } else fail('INVALID_STATE');
@@ -1269,7 +1305,7 @@ export class ManifestController {
                 action === 'RESCHEDULE'
                   ? { command: cmd, stop: search.best!.order[progress(row).next] }
                   : action === 'RECONCILE'
-                    ? { command: cmd, ledger: journal(row) }
+                    ? { command: cmd, ledger: journal(row, cmd.directCosts) }
                     : cmd,
               ),
             },

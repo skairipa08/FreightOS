@@ -499,7 +499,16 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
         {row.rescheduledAt&&<p>{tr('Yeni deneme','Next attempt','Neuer Versuch')} · {date(row.rescheduledAt)}</p>}
         {row.handlingHistory?.map((e,i)=><div key={i}>
           <dt>{date(e.at)} · {e.pickup?tr('Alım','Pickup','Abholung'):tr('Teslim','Delivery','Zustellung')}</dt>
-          <dd>{e.quantities.join(' / ')} · {e.outcome} {e.proof?' · ePOD':''}</dd>
+          <dd>
+            <strong>{{OK:tr('Tamamlandı','Completed','Erledigt'),PARTIAL:tr('Kısmi','Partial','Teilweise'),
+              MISSING:tr('Eksik','Missing','Fehlmenge'),DAMAGED:tr('Hasarlı','Damaged','Beschädigt'),
+              REFUSED:tr('Reddedildi','Refused','Verweigert')}[e.outcome]} {e.proof?' · ePOD':''}</strong>
+            {e.quantities.map((q,index)=><div key={index}>#{index+1} · {tr('İşlenen','Processed','Bearbeitet')} {q}
+              {e.remaining && <> · {tr('Kalan','Remaining','Offen')} {e.remaining[index]}</>}
+              {e.damaged && <> · {tr('Hasarlı','Damaged','Beschädigt')} {e.damaged[index]}</>}
+              {e.missing && <> · {tr('Eksik','Missing','Fehlmenge')} {e.missing[index]}</>}
+            </div>)}
+          </dd>
         </div>)}
         {row.privateTerms && <div><dt>{tr('Adres ve irtibat', 'Address and contact', 'Adresse und Kontakt')}</dt><dd>{
           [row.privateTerms.originAddress, row.privateTerms.destinationAddress, row.privateTerms.contact].filter(Boolean).join(' · ') || '—'}</dd></div>}

@@ -155,8 +155,11 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
       'Ton-km kullanımı',
       'En az boş km',
       'En kısa mesafe',
+      'Ağırlıklı puan',
     ]);
-    await objective.selectOption('PROFIT_DAY');
+    await objective.selectOption('WEIGHTED');
+    await expect(panel.locator('[name=w-profit]')).toHaveValue('60');
+    await expect(panel.locator('[name=w-emptyKm]')).toHaveValue('40');
     for (const [name, value] of Object.entries({
       unitPrice: '1.6',
       auxiliaryPer100Km: '0',
@@ -178,7 +181,7 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await expect(panel).not.toContainText('Yol ve maliyet doğrulanmadı');
     await expect(panel.locator('li')).toHaveCount(4);
     await panel.getByText('İlk iş ile karşılaştır').click();
-    await expect(panel).toContainText('sıralanır · Kâr / 24 saat');
+    await expect(panel).toContainText('sıralanır · Ağırlıklı puan');
     await click('Karayolu ve geçişleri kontrol et');
     await expect(panel).toContainText('Harita verisi yok');
     if (process.env.CAPTURE_115 === '1')

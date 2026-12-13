@@ -1,3 +1,4 @@
+import { decimal, isFixed, money as costText } from '@freightos/cpie';
 import type { CalculationResult } from '@freightos/contracts';
 import { AlertTriangle } from 'lucide-react';
 import { SourceTag, StatusBadge } from '@/components/ui/feedback';
@@ -9,6 +10,11 @@ const reviewSignals = new Set(['FUEL_PRICE_REVIEW', 'CONSUMPTION_REVIEW', 'DISTA
 export function FinanceResult({ result, detail = true }: { result: CalculationResult; detail?: boolean }) {
   const { t, label, money, rate, locale } = useFinanceCopy();
   const value = (amount: string | null) => money(amount, result.currency);
+  const subtotal = (fixed: boolean) => {
+    const lines = result.lines.filter(line => isFixed(line.category) === fixed);
+    if (!lines.length || lines.some(l => l.amount === null && l.status !== 'NOT_APPLICABLE')) return null;
+    return costText(lines.reduce((sum, l) => sum.add(l.amount ?? '0'), decimal()));
+  };
   const known = result.lines.filter(line => line.amount !== null && Number(line.amount) > 0);
   const largestLine = known.reduce<(typeof known)[number] | null>(
     (best, line) => (!best || Number(line.amount) > Number(best.amount) ? line : best),
@@ -71,11 +77,17 @@ export function FinanceResult({ result, detail = true }: { result: CalculationRe
     {detail && <div className="finance-result-grid">
       <section className="private-panel finance-breakdown">
         <h2>{label('lines')}</h2>
+        <dl className="finance-compact">
+          {([false,true] as const).map(fixed => <div key={String(fixed)}>
+            <dt>{label(fixed ? 'fixedCost' : 'variableCost')}</dt>
+            <dd>{value(subtotal(fixed))}</dd>
+          </div>)}
+        </dl>
         {largest > 0 && <div className="finance-bars" aria-hidden="true">{known.slice().sort((a,b) => Number(b.amount) - Number(a.amount)).map(line =>
           <div key={line.category}><span>{label(line.category)}</span><meter min={0} max={largest} value={Number(line.amount)} />
             <strong>{value(line.amount)}</strong></div>)}</div>}
         <OperationTable title={label('lines')} items={result.lines.map(line => ({ ...line, id: line.category }))} fields={[
-          { id: 'category', label: label('category'), render: row => <strong>{label(row.category)}</strong> },
+          { id: 'category', label: label('category'), render: row => <><strong>{label(row.category)}</strong><small>{label(isFixed(row.category) ? 'fixedCost' : 'variableCost')}</small></> },
           { id: 'status', label: t.status, render: row => <StatusBadge muted={row.status === 'NOT_APPLICABLE'}>{label(row.status)}</StatusBadge> },
           { id: 'amount', label: label('amount'), render: row => value(row.amount) },
           { id: 'source', label: label('source'), render: row => <>{row.source ? label(row.source.label) + ' · ' + row.source.evidence : '—'}

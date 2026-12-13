@@ -99,8 +99,8 @@ test('Sprint 10 · Demo Workspace Documents Hub: Archive, Quarantine, OCR Review
 
   // Non-fixture OCR fails honestly when local Tesseract is unavailable
   await ocrPanel.getByRole('button', { name: 'Run Text / OCR Extraction', exact: true }).click();
-  await expect(ocrPanel).toContainText('Engine Unavailable (BLOCKED)');
-  await expect(ocrPanel).toContainText(/BLOCKED_ENGINE_UNAVAILABLE/);
+  await expect(ocrPanel).toContainText('Engine Unavailable');
+  await expect(ocrPanel).toContainText(/Local OCR engine .* is unavailable on this host/);
 
   // Explicit demo fixture extraction shows raw text, method, and NEVER fabricates confidence %
   await ocrPanel.getByRole('button', { name: 'Run Sample Invoice Extraction (Demo)', exact: true }).click();
@@ -122,7 +122,7 @@ test('Sprint 10 · Demo Workspace Documents Hub: Archive, Quarantine, OCR Review
   await page.getByTestId('docs-tab-cmr').click();
   const cmrWorkspace = page.getByTestId('cmr-workspace');
   await expect(cmrWorkspace).toBeVisible();
-  await expect(cmrWorkspace).toContainText(/Qualified e-Signature TSP: BLOCKED_EXTERNAL_PROVIDER/i);
+  await expect(cmrWorkspace).toContainText(/No qualified e-signature provider is connected/i);
 
   const cmrCard = cmrWorkspace.getByTestId('cmr-detail-card');
   await expect(cmrCard).toContainText('DEMO-CMR-2026-0001');
@@ -249,7 +249,7 @@ test('Sprint 10 · Demo Workspace Documents Hub: Archive, Quarantine, OCR Review
   await page.getByTestId('docs-tab-disputes').click();
   const disputeSection = page.getByTestId('wait-disputes-section');
   await expect(disputeSection).toBeVisible();
-  await expect(page.getByTestId('wait-dispute-disclaimer')).toContainText('EVIDENCE_DOSSIER_NOT_BINDING_LEGAL_DECISION');
+  await expect(page.getByTestId('wait-dispute-disclaimer')).toContainText('NOT a binding legal decision, escrow, or automated settlement');
   const disputeDetail = page.getByTestId('wait-dispute-detail');
   await expect(disputeDetail).toContainText('Border Crossing');
   await expect(disputeDetail).toContainText('90.00 EUR');

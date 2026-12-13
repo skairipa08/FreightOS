@@ -140,3 +140,15 @@
     overflow-wrap: anywhere;
   }
 }
+
+.ml-weights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--fos-border-control);
+  border-radius: 8px;
+}
+.ml-weights > small, .ml-weights > p { grid-column: 1 / -1; }
+.ml-weights input { min-width: 0; width: 100%; }

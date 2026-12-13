@@ -429,6 +429,7 @@ export function CmrWorkspace({
                   <Button
                     className={activeCmr?.id === item.id ? '' : 'secondary'}
                     type="button"
+                    aria-pressed={activeCmr?.id === item.id}
                     onClick={() => setSelectedCmrId(item.id)}
                   >
                     {tr('İncele', 'Inspect', 'Prüfen')}
@@ -614,6 +615,12 @@ function CmrDetailCard({
         </div>
       </div>
 
+      {p && <section className="cmr-summary" aria-label={tr('Taşıma özeti','Consignment summary','Sendungsübersicht')}>
+        <div><small>{d('consignor')}</small><strong>{p.consignor.name}</strong>{p.placeOfTakingOver} · {p.dateOfTakingOver}</div>
+        <div><small>{d('consignee')}</small><strong>{p.consignee.name}</strong>{p.placeOfDelivery}</div>
+        <div><small>{tr('Paket ve brüt ağırlık','Packages and gross weight','Packstücke und Bruttogewicht')}</small>
+          <strong>{p.numberOfPackages ?? '—'} · {p.grossWeightKg ?? '—'} kg</strong>{p.goodsNatureAndMethodOfPacking}</div>
+      </section>}
       {isViewer && <p className="finance-notice">{d('viewerRestrictedNotice')}</p>}
 
       {legal && (
@@ -622,7 +629,7 @@ function CmrDetailCard({
             <span><strong>{tr('Anlaşma', 'Treaty', 'Vertrag')}:</strong> {legal.treatyRef} ({legal.treatySnapshotDate})</span>
             <span><strong>{cmr.originCountry}:</strong> {legal.originIsContractingParty ? tr('e-CMR Tarafı', 'e-CMR Party', 'e-CMR-Vertragsstaat') : tr('Taraf Değil', 'Non-Party', 'Kein Vertragsstaat')}</span>
             <span><strong>{cmr.destinationCountry}:</strong> {legal.destinationIsContractingParty ? tr('e-CMR Tarafı', 'e-CMR Party', 'e-CMR-Vertragsstaat') : tr('Taraf Değil', 'Non-Party', 'Kein Vertragsstaat')}</span>
-            <span><strong>{d('signatureReliability')}:</strong> {legal.art3AuthenticationClass ?? legal.art3SignatureReliability}</span>
+            <span><strong>{d('signatureReliability')}:</strong> {labelOrKey(legal.art3AuthenticationClass ?? legal.art3SignatureReliability)}</span>
             <span><strong>{tr('Madde 5 Usul', 'Art. 5 Procedure', 'Art. 5 Verfahren')}:</strong> {cmr.art5ProcedureAgreed ? tr('Onaylı', 'Agreed', 'Vereinbart') : tr('Eksik', 'Missing', 'Fehlt')}</span>
             {legal.eftiClassification && (
               <span>
@@ -636,7 +643,7 @@ function CmrDetailCard({
           {!legal.art6Validation.valid && (
             <p className="finance-notice" style={{ marginTop: 8 }}>
               <AlertTriangle size={16} aria-hidden="true" />
-              {tr('Eksik Madde 6 alanları:', 'Missing Art. 6 particulars:', 'Fehlende Art.-6-Angaben:')} {legal.art6Validation.missingMandatory.concat(legal.art6Validation.missingConditional).join(', ')}
+              {tr('Eksik Madde 6 alanları:', 'Missing Art. 6 particulars:', 'Fehlende Art.-6-Angaben:')} {legal.art6Validation.missingMandatory.concat(legal.art6Validation.missingConditional).map(labelOrKey).join(', ')}
             </p>
           )}
         </div>
@@ -690,11 +697,12 @@ function CmrDetailCard({
       {activeRevision && p && (
         <>
           <h4>{d('art6Particulars')} (Rev {activeRevision.revisionNumber})</h4>
+          <details className="cmr-hash"><summary>{d('contentHash')}</summary>
+            <code>{activeRevision.contentHash}</code></details>
           <p className="finance-meta" style={{ marginBottom: 8 }}>
-            {d('contentHash')}: <code>{activeRevision.contentHash}</code>
             {activeRevision.amendmentReason ? ` · ${activeRevision.amendmentReason}` : ''}
           </p>
-          <dl>
+          <dl className="cmr-particulars">
             <div><dt>{d('consignor')}</dt><dd>{p.consignor.name} · {p.consignor.city}, {p.consignor.country}</dd></div>
             <div><dt>{d('carrier')}</dt><dd>{p.carrier.name} · {p.carrier.city}, {p.carrier.country}</dd></div>
             <div><dt>{d('consignee')}</dt><dd>{p.consignee.name} · {p.consignee.city}, {p.consignee.country}</dd></div>
