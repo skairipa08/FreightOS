@@ -9,7 +9,7 @@
     "typecheck": "turbo run typecheck",
     "test:e2e": "playwright test",
     "dev:web": "pnpm --filter web dev",
-    "test": "pnpm --filter api test",
+    "test": "node --test preview/worker.test.cjs && pnpm --filter api test",
     "test:integration": "node --env-file-if-exists=.env scripts/test-database.cjs integration",
     "test:e2e:backend": "node --env-file-if-exists=.env scripts/test-database.cjs browser",
     "db:up": "docker compose -f infrastructure/compose.yaml up -d --wait database",
