@@ -28,6 +28,8 @@ function show(row: Booking, organizationId: string) {
   const data = snapshot(row);
   const plan=row.assignments[0]?.plan;
   let rescheduledAt:string|undefined;
+  const toLoad=data.listing.shipment?.lines.map(l=>l.quantity)??[1];
+  const inTransit=toLoad.map(()=>0);
   const handlingHistory=plan?.events.flatMap(e=>{
     const command=manifestCommand(e.detail);
     if(!command)return [];
@@ -35,7 +37,14 @@ function show(row: Booking, organizationId: string) {
     const event=command.event;
     if(!event||event.stop.slice(1)!==row.id)return [];
     rescheduledAt=undefined;
-    return [{at:e.occurredAt.toISOString(),pickup:event.stop.startsWith('P'),quantities:event.quantities,
+    const pickup=event.stop.startsWith('P');
+    event.quantities.forEach((q,i)=>{
+      if(pickup)toLoad[i]-=q;
+      inTransit[i]+=pickup?q:-q;
+    });
+    const remaining=[...(pickup?toLoad:inTransit)];
+    return [{at:e.occurredAt.toISOString(),pickup,quantities:event.quantities,remaining,
+      damaged:event.damaged,missing:event.outcome==='MISSING'?remaining:undefined,
       outcome:event.outcome,proof:!!event.evidenceId}];
   });
   const delivered=handlingHistory?.filter(e=>!e.pickup).reduce((n,e)=>n+e.quantities.reduce((a,b)=>a+b,0),0);

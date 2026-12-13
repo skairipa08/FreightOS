@@ -90,6 +90,33 @@ export function allocatePlanCost(
   return allocateCommon(amount, Object.fromEntries([...work].map(([id, value]) => [id, value.toNumber()])));
 }
 
+// Assign a posted cost once, then share only the remaining balance.
+export function allocatePostedCosts(
+  total: string,
+  costs: { id: string; amount: string; bookingId?: string }[],
+  ...scope: Parameters<typeof allocatePlanCost> extends [string, ...infer T] ? T : never
+) {
+  const direct = new Map<string, ReturnType<typeof decimal>>();
+  const seen = new Set<string>();
+  let common = decimal();
+  for (const cost of costs) {
+    const value = decimal(cost.amount);
+    if (seen.has(cost.id) || value.lt(0) || !value.eq(value.toDecimalPlaces(2)))
+      throw new RangeError('allocation');
+    seen.add(cost.id);
+    if (!cost.bookingId) {
+      common = common.add(value);
+      continue;
+    }
+    if (!scope[0].some((j) => j.id === cost.bookingId)) throw new RangeError('booking');
+    direct.set(cost.bookingId, (direct.get(cost.bookingId) ?? decimal()).add(value));
+  }
+  if (![...direct.values()].reduce((a, b) => a.add(b), common).eq(total)) throw new RangeError('balance');
+  const allocation = allocatePlanCost(money(common), ...scope);
+  for (const [id, value] of direct) allocation.shares[id] = money(value.add(allocation.shares[id] ?? '0'));
+  return { common: money(common), ...allocation };
+}
+
 export interface EnergyTerms {
   curve: Curve;
   day: string;

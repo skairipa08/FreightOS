@@ -101,6 +101,9 @@ export const marketBooking = z.object({
   rescheduledAt:z.iso.datetime().optional(),
   handlingHistory:z.array(z.object({
     at:z.iso.datetime(), pickup:z.boolean(), quantities:z.number().int().nonnegative().array(),
+    remaining:z.number().int().nonnegative().array().optional(),
+    damaged:z.number().int().nonnegative().array().optional(),
+    missing:z.number().int().nonnegative().array().optional(),
     outcome:z.enum(['OK','REFUSED','PARTIAL','DAMAGED','MISSING']), proof:z.boolean()
   })).optional(),
   transportStatus: z.enum(['DRAFT','PLANNED','LOADING','IN_TRANSIT','DELIVERED','COMPLETED','CANCELLED']).nullable(),

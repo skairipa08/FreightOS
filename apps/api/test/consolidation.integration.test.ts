@@ -716,6 +716,10 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(own.transportStatus, 'DELIVERED');
   assert.equal(own.handlingHistory.length, 3);
   assert.equal(own.handlingHistory[1].outcome, 'PARTIAL');
+  assert.deepEqual(own.handlingHistory[1].remaining,[1]);
+  assert.deepEqual(own.handlingHistory[2].remaining,[0]);
+  assert.equal(own.handlingHistory[1].missing,undefined);
+  assert.ok(!JSON.stringify(own.handlingHistory).includes('Test event'));
   const other = (
     await http
       .get(market + '/bookings')
@@ -785,7 +789,30 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       unitPrice: '219',
     })
     .expect(201);
-  await change('RECONCILE', { review: 'Synthetic journal reviewed' });
+  await http
+    .post(url)
+    .set(b.headers)
+    .send({
+      action: 'RECONCILE',
+      version: plan.version,
+      review: 'Unknown cost',
+      directCosts: { [randomUUID()]: bookingIds[1] },
+    })
+    .expect(409);
+  await http
+    .post(url)
+    .set(b.headers)
+    .send({
+      action: 'RECONCILE',
+      version: plan.version,
+      review: 'Unknown booking',
+      directCosts: { [cost.id]: randomUUID() },
+    })
+    .expect(409);
+  await change('RECONCILE', { review: 'Synthetic journal reviewed', directCosts: { [cost.id]: bookingIds[1] } });
+  assert.equal(plan.ledger.common, '0.00');
+  assert.equal(plan.ledger.shares[bookingIds[1]], '50.00');
+  assert.equal(plan.ledger.total, '50.00');
   assert.equal(plan.ledger.settled, true);
   assert.equal(plan.ledger.difference, '-1.00');
 });

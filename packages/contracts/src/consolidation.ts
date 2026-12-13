@@ -88,24 +88,32 @@ export const roadReviewRequest = z.union([
   z.strictObject({}),
 ]);
 export type RoadReviewRequest = z.infer<typeof roadReviewRequest>;
+const weight = z.number().int().min(0).max(100);
+export const objectiveWeights = z
+  .strictObject({ profit: weight, emptyKm: weight, distance: weight, profitPerDay: weight, utilisation: weight })
+  .refine((w) => Object.values(w).filter((x) => x > 0).length >= 2);
+export type ObjectiveWeights = z.infer<typeof objectiveWeights>;
 const allocationBasis = z.enum(['WEIGHT', 'PLANNED_TONNE_KM']);
-export const planObjective = z.enum(['PROFIT', 'EMPTY_KM', 'DISTANCE', 'PROFIT_DAY', 'UTILISATION']);
-export const planRequest = z.strictObject({
-  id,
-  vehicleId: id,
-  driverId: id,
-  trailerId: id.nullable(),
-  origin: planOrigin.optional(),
-  objective: planObjective.optional(),
-  allocationBasis: allocationBasis.optional(),
-  rates: sharedRates.optional(),
-  bookingIds: id
-    .array()
-    .min(1)
-    .max(5)
-    .refine((a) => new Set(a).size === a.length),
-  order: z.array(z.string().max(40)).max(10).optional(),
-});
+export const planObjective = z.enum(['PROFIT', 'EMPTY_KM', 'DISTANCE', 'PROFIT_DAY', 'UTILISATION', 'WEIGHTED']);
+export const planRequest = z
+  .strictObject({
+    id,
+    vehicleId: id,
+    driverId: id,
+    trailerId: id.nullable(),
+    origin: planOrigin.optional(),
+    weights: objectiveWeights.optional(),
+    objective: planObjective.optional(),
+    allocationBasis: allocationBasis.optional(),
+    rates: sharedRates.optional(),
+    bookingIds: id
+      .array()
+      .min(1)
+      .max(5)
+      .refine((a) => new Set(a).size === a.length),
+    order: z.array(z.string().max(40)).max(10).optional(),
+  })
+  .refine((p) => (p.objective === 'WEIGHTED') === !!p.weights);
 export const planAction = z.strictObject({
   version: count,
   action: z.enum([
@@ -119,6 +127,7 @@ export const planAction = z.strictObject({
     'CLOSE',
     'RECONCILE',
   ]),
+  directCosts: z.record(id, id).optional(),
   retryAt: z.iso.datetime().optional(),
   review: z.string().trim().min(8).max(500).optional(),
   event: z
@@ -179,6 +188,7 @@ export const roadReview = z.object({
 export type RoadReview = z.infer<typeof roadReview>;
 export const scanRequest = z.strictObject({ version: count });
 export const manifestView = z.object({
+  weights: objectiveWeights.optional(),
   lastScan: z
     .object({ checkedAt: z.iso.datetime(), checked: z.number(), orders: z.number(), partial: z.boolean() })
     .optional(),
@@ -255,6 +265,7 @@ export const manifestView = z.object({
         profitPerDay: z.string().nullable().optional(),
         utilisation: z.string().nullable().optional(),
         differentEnd: z.boolean().optional(),
+        score: z.number().optional(),
         rank: z.number().optional(),
       }),
     )
@@ -319,6 +330,10 @@ export const manifestView = z.object({
   cost: z.string().nullable(),
   ledger: z
     .object({
+      common: z.string().optional(),
+      costs: z
+        .array(z.object({ id, amount: z.string(), description: z.string(), bookingId: id.optional() }))
+        .optional(),
       unallocated: z.string().optional(),
       total: z.string(),
       actualRevenue: z.string().nullable(),

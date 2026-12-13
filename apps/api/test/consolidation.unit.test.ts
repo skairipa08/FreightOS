@@ -15,6 +15,7 @@ import {
   costManifest,
   allocateCommon,
   allocatePlanCost,
+  allocatePostedCosts,
   energyForLeg,
   sharedEconomics,
   type EnergyTerms,
@@ -275,6 +276,39 @@ test('light trailer respects separate permitted tow mass, trailer payload and co
   assert.equal(drawbarPayload({ ...m, maxCombinationKg: null }, t), null);
 });
 
+test('direct expenses are removed before common allocation', () => {
+  const costs = [
+    { id: '1', amount: '12.00', bookingId: 'B' },
+    { id: '2', amount: '50.00' },
+  ];
+  const result = allocatePostedCosts('62', costs, [a, b]);
+  assert.deepEqual(result.shares, { A: '30.00', B: '32.00' });
+  assert.equal(result.common, '50.00');
+  assert.throws(() => allocatePostedCosts('74', [...costs, costs[0]], [a, b]));
+  assert.throws(() => allocatePostedCosts('62', costs, [a]));
+});
+test('weighted rank normalizes direction and excludes missing weighted evidence', () => {
+  const base = {
+    profit: '100',
+    distance: 60,
+    emptyKm: 4,
+    rejected: [],
+    score: undefined as number | undefined,
+    rank: undefined as number | undefined,
+  };
+  const rows = [
+    { ...base, utilisation: '50' },
+    { ...base, profit: '80', emptyKm: 0, utilisation: '80' },
+    { ...base, profit: '200', utilisation: null },
+  ];
+  rankReviewed(rows, 'WEIGHTED', { profit: 2, emptyKm: 6, utilisation: 2, distance: 0, profitPerDay: 0 });
+  assert.deepEqual(
+    rows.map((r) => r.score),
+    [80, 20, undefined],
+  );
+  assert.equal(rows[0].profit, '80');
+  assert.equal(rows[2].rank, undefined);
+});
 test('comparison requires the same final booking and known objective values', () => {
   const first = ['PA', 'DA'];
   assert.equal(sameDeliveryEnd(first, ['PA', 'PB', 'DB', 'DA']), true);
