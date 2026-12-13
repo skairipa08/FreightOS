@@ -8,13 +8,13 @@
 | Model | GPT-6 (çalışma ayarı doğrulanmadı) |
 | Aktif sprint | 11.5 |
 | Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
-| Başlangıç commit'i | ff6a6964945a76559ebda1f39dff2ae3f810442b |
-| Son checkpoint commit'i | cbe833afb220967a6600df5a1674062458ec5472 |
-| Görev başlangıç zamanı | 2026-12-12T19:20:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T12:58:01+03:00 |
+| Başlangıç commit'i | 3f7ef9a511658f5370e500089437801931971485 |
+| Son checkpoint commit'i | 0377577974c1b789730901fdf308d8de79d5854f |
+| Görev başlangıç zamanı | 2026-12-13T13:01:39.9675901+03:00 |
+| Son güncelleme zamanı | 2026-12-13T13:12:59.4173625+03:00 |
 | Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Kullanıcı talebiyle kapatıldı. Eksikler raporda. Yeni talimat bekleniyor. |
+| Sonraki görev | Sprint 11.5 kısmi kabul. GitHub Quality ve taslak PR incelemesini kontrol et. Sprint 12 başlamadı. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -698,3 +698,12 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 
 ### 2026-12-13T12:58:01+03:00 · Sprint 11.5
 - cbe833afb220967a6600df5a1674062458ec5472 Durak denemelerinde beklenen, işlenen, kalan, hasarlı ve eksik adetler ayrı gösterilir. Son değişiklik için sözleşme, eşleştirme ve API derlemesi ile web tip kontrolü geçti. Yeni testler çalıştırılmadı. Kullanıcı talebiyle ek geliştirme ve testler durduruldu. Görev mevcut haliyle kapatıldı, sprint kabulü kısmi kaldı. Sprint 12 başlamadı.
+
+### 2026-12-13T13:12:40+03:00 · Windows ortamı ve GitHub senkronizasyonu
+
+- Codex / GPT-6 · sprint/11.5-multi-vehicle-consolidation · 3f7ef9a → 00ea11e → 0377577 → `docs: hand off native Windows development and publication checks` · AVAILABLE.
+- [Windows talimatı](README.md) ve AGENTS.md güncellendi. START_FREIGHTOS.cmd Git üzerinden bu ağacı bulur ve http://localhost:3000 adresini açar. STOP_FREIGHTOS.cmd yalnızca kaydedilen süreçleri kapatır. Paylaşılan PostgreSQL açık kalır. Sürüm sekme başlığında, günlükler .data/windows-dev altında. Next dev, API ve beş paket izlenir. Mevcut uygulama tasarımı ve mimarisi korundu. Yeni bağımlılık yok. Geist lisansı eklendi.
+- Yerel PostgreSQL 17.12 cold-20261213-130320-992 yedeğinden sonra freightos üzerinde 11 bekleyen migration uygulandı, 17/17 güncel. Test veritabanı kullanılmadı. 21 katalog kaynağı tekrarda atlandı, 35 teknik varyant, 16 karantina. Aynı dosyaları içeren yerel ZIP ve otomatik next-env.d.ts farkı commit dışı.
+- Yerel örnek şirketlerde kuzey taşıyıcı, güney gönderici ve pilot erişimi açık. Mevcut parolalar korundu. Yerel API ile kurgusal araç, sürücü, iki taşıma işi ve bir parsiyel ilan oluşturuldu. Demo /app/jobs, özel alan /private-workspace → Taşıma işleri. Geçerli iş ve yetki olmadan planlayıcı görünmez.
+- API ve paket derlemeleri, tarayıcıda HMR, iki yükle demo kapasite ve ilk yükleme, özel oturum, 19 menü ve katalog kontrol edildi. İlk geniş Node izleyicisi proxy hatalarına yol açtı. Derlenmiş JS dizinleriyle sınırlandı. Yerel tam regresyon, lint, ayrı typecheck, unit, entegrasyon, benchmark ve PostGIS çalıştırılmadı. Sprint kabul eksikleri ve canlı sağlayıcı sınırları değişmedi.
+- 74 önceki commit incelendi. Gitleaks eşleşmeleri katalog kimlikleri ve test tarife kodları. 09–11.1 dalları gönderildi. Quality 09, 09.5 ve 11.1 başarılı. 10, 10.5 ve 11 eski kilit dosyasında durdu, 11.1 bağlantıyı içeriyor. Bu kayıt 11.5 gönderimi öncesidir. Son uzak SHA, 11.1 tabanlı taslak PR ve CI için git ls-remote origin ve gh pr view kullan. Main birleştirmesi veya dağıtım yok.
