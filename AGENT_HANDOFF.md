@@ -9,12 +9,12 @@
 | Aktif sprint | 11.5 |
 | Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
 | Başlangıç commit'i | ff6a6964945a76559ebda1f39dff2ae3f810442b |
-| Son checkpoint commit'i | d8dcacaef20d216eba4554bbb70287a89dc4d364 |
+| Son checkpoint commit'i | cbe833afb220967a6600df5a1674062458ec5472 |
 | Görev başlangıç zamanı | 2026-12-12T19:20:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T12:56:15+03:00 |
+| Son güncelleme zamanı | 2026-12-13T12:58:01+03:00 |
 | Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Sprint 11.5 kısmi kabul. Açık işler docs/SPRINT_11_5_REPORT.md içinde. Sprint 12 başlamadı. |
+| Sonraki görev | Kullanıcı talebiyle kapatıldı. Eksikler raporda. Yeni talimat bekleniyor. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -695,3 +695,6 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 
 ### 2026-12-13T12:56:15+03:00 · Sprint 11.5
 - d8dcacaef20d216eba4554bbb70287a89dc4d364 Gönderi geçmişi ve alıcı takibi, tarama ve rota kayıtlarını fiziksel hareketlerden ayırır. İlk özel tarayıcı koşusu onaydan sonra zaman aşımına uğradı. Ortak olay okuyucusu düzeltildikten sonra API ve web derlemesi, PostgreSQL entegrasyonu ve pnpm test:e2e:backend consolidation.spec.ts geçti. Yenilemede tarama özeti ve günlük kâr tercihi, CMR, takip bağlantısı, mobil teslim, kapanış ve Axe kontrol edildi. Sevk öncesi takip PLANNED döndürdü. Sprint 12 başlamadı.
+
+### 2026-12-13T12:58:01+03:00 · Sprint 11.5
+- cbe833afb220967a6600df5a1674062458ec5472 Durak denemelerinde beklenen, işlenen, kalan, hasarlı ve eksik adetler ayrı gösterilir. Son değişiklik için sözleşme, eşleştirme ve API derlemesi ile web tip kontrolü geçti. Yeni testler çalıştırılmadı. Kullanıcı talebiyle ek geliştirme ve testler durduruldu. Görev mevcut haliyle kapatıldı, sprint kabulü kısmi kaldı. Sprint 12 başlamadı.

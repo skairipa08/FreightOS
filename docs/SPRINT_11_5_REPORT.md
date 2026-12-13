@@ -14,7 +14,7 @@
 
 ### Uygulama checkpoint'leri
 
-Aşağıdaki 36 kontrol noktası uygulama sürümü `d8dcacaef20d216eba4554bbb70287a89dc4d364` ile biter. Taban ile uygulama arasında 101 dosya değişti. Devir ve sonuç belgeleri ayrı kaydedildi. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
+Aşağıdaki 38 kontrol noktası uygulama sürümü `cbe833afb220967a6600df5a1674062458ec5472` ile biter. Taban ile uygulama arasında 101 dosya değişti. Devir ve sonuç belgeleri ayrı kaydedildi. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
 
 ```text
 1512cf12b51f16477cd3c9923055f6aac899dd60 feat(catalog): seed traceable multi-vehicle records and Turkish technical reference
@@ -53,6 +53,8 @@ fb88cc334d646b3a5c18444a5b321c270eaf566e fix(manifest): constrain insertion sear
 b164d52658a56fa2a89523880639ad4d60242ffb feat(manifest): persist versioned insertion evidence without copying marketplace text
 3ca3a61dba094277f457aec4a2bd3e06c9e12976 docs: record candidate scan persistence checks
 d8dcacaef20d216eba4554bbb70287a89dc4d364 fix(manifest): exclude planning evidence from booking history and public tracking
+e77181501bb028277dd47819b117aacd07987dee docs: record private browser and tracking regression results
+cbe833afb220967a6600df5a1674062458ec5472 feat(manifest): retain per-attempt damage and shortage history
 ```
 
 ## Kaynak ve araştırma
@@ -183,6 +185,8 @@ Ek yük önerileri sürücü, araç ve römorkun ortak boş zaman aralığıyla 
 Özel ekrandaki Ek yük ara işlemi sürümlü POST ile taramayı kaydeder. GET önizlemesi planı değiştirmez. POST /manifests/:id/candidates tarama zamanı, algoritma, sınırlar, sabit sıra, aday kimlikleri, sürümler ve sonuçları PlanEvent içinde tutar. Listeye yalnız son olay taramaysa sayı ve zaman özeti döner. Ayrıntılar yeniden yetkili tarama gerektirir. Sözleşme ve API derlemeleri, web tip kontrolü ve PostgreSQL konsolidasyon testi geçti. Farklı şirket 404, eski sürüm 409 döndürdü. Tarayıcı sonucu aşağıdadır.
 
 Gönderi geçmişi ve alıcı takibi, tarama ve rota kayıtlarını fiziksel hareketlerden ayırır. İlk özel tarayıcı koşusu onaydan sonra zaman aşımına uğradı. Ortak olay okuyucusu düzeltildikten sonra API ve web derlemesi, PostgreSQL entegrasyonu ve pnpm test:e2e:backend consolidation.spec.ts geçti. Yenilemede tarama özeti ve günlük kâr tercihi, CMR, takip bağlantısı, mobil teslim, kapanış ve Axe kontrol edildi. Sevk öncesi takip PLANNED döndürdü.
+
+Durak denemelerinde beklenen, işlenen, kalan, hasarlı ve eksik adetler ayrı gösterilir. Son değişiklik için sözleşme, eşleştirme ve API derlemesi ile web tip kontrolü geçti. Yeni testler çalıştırılmadı. Kullanıcı talebiyle ek geliştirme ve testler durduruldu. Görev mevcut haliyle kapatıldı, sprint kabulü kısmi kaldı.
 
 ## Açık kabul işleri
 
