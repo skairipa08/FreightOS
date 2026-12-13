@@ -195,6 +195,24 @@ async function prepare(s){
       const db=new (require('@prisma/client').PrismaClient)()
       const {hashPassword}=require('./dist/src/auth')
       async function separate(){
+        const organizationId='f205b777-cde0-415d-a19d-94c6635d7b4a'
+        const shipper='8248ba82-a90a-47b7-8fd2-de8ce82159c2'
+        await db.$transaction(async tx=>{
+          for(const id of [organizationId,shipper]){
+            await tx.organization.update({where:{id},data:{
+              marketplacePilot:true,activities:id===organizationId?['CARRIER','SHIPPER']:['SHIPPER'],
+              country:'TR',city:id===organizationId?'Bursa':'İzmir',timeZone:'Europe/Istanbul'
+            }})
+          }
+          await tx.vehicle.create({data:{organizationId,plate:'DEMO 1154',plateKey:'DEMO1154',
+            plateCountry:'TR',make:'Demo',model:'Box',type:'RIGID',payloadKg:12000,volumeM3:50,pallets:18}})
+          await tx.driver.create({data:{organizationId,firstName:'Deniz',lastName:'Örnek',licenseClass:'C'}})
+          for(const [i,cargo] of ['Demo ambalaj','Demo tekstil'].entries()){
+            await tx.freightListing.create({data:{organizationId,originCity:'Bursa',originCountry:'TR',
+              destinationCity:i?'Manisa':'İzmir',destinationCountry:'TR',cargo,
+              pickupDate:new Date(Date.now()+604800000),weightKg:2000+i*500,rateAmount:250+i*40,currency:'EUR'}})
+          }
+        })
         for(const key of ['ADMIN','DISPATCH','VIEWER','SOUTH']){
           const email=key==='SOUTH'?'owner@south.example.test':key.toLowerCase()+'@north.example.test'
           const passwordHash=await hashPassword(process.env[key+'_PASSWORD'])

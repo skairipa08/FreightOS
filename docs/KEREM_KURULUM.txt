@@ -28,3 +28,6 @@ Sorun olursa
 • Önceki sürüme dönüldüyse onunla çalışabilirsin. İnternet bağlantını kontrol et.
 • Açılmazsa hata metnini ve sürüm numarasını proje ekibine bildir.
   Parolaları, .env dosyasını, veritabanını ve günlükleri paylaşma.
+
+Çoklu yük denemesi için Kuzey şirketindeki owner hesabını kullan. İlk kurulumda
+bir kamyon, bir sürücü ve iki örnek yük bulunur. Güney şirketi göndericidir.
