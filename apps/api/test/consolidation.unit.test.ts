@@ -285,3 +285,24 @@ test('partial pickup, refusal and damaged delivery preserve per-line custody and
   assert.equal(done.actualKg, 0);
   assert.equal(done.next, 2);
 });
+
+test('floor bounds distinguish pair impossibility, rotation, and inconclusive shelf searches', () => {
+  const load = job('R', 200, 2);
+  const line = load.shipment!.lines[0];
+  line.quantity = 2;
+  line.kg = 100;
+  line.sizeMm = [1600, 800, 500];
+  assert.equal(occupancy(van, [load]).nonStackableM2, 2.56);
+  assert.ok(occupancy(van, [load]).hard.includes('FLOOR'));
+  line.sizeMm = [1450, 900, 500];
+  line.quantity = 3;
+  assert.ok(occupancy(van, [load]).review.includes('LAYOUT_UNRESOLVED'));
+  assert.deepEqual(occupancy(van, [load]).hard, []);
+  line.rotate = true;
+  const placed = occupancy(van, [load]);
+  assert.deepEqual(placed.layout, { conflict: false, rows: 3, freeLengthMm: 300 });
+  assert.ok(placed.review.includes('PLACEMENT'));
+  line.quantity = 49;
+  line.sizeMm = [50, 50, 50];
+  assert.equal(occupancy(van, [load]).layout, null);
+});

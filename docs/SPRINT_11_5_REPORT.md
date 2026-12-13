@@ -1,6 +1,6 @@
 # Sprint 11.5 · Araç, parsiyel yük ve çoklu taşıma
 
-13 Aralık 2026 · Duraklatılmış ara kayıt · Kısmi kabul · Sprint 12 başlamadı
+13 Aralık 2026 · Yerel uygulama raporu · Kısmi kabul · Sprint 12 başlamadı
 
 ## Sonuç
 
@@ -14,7 +14,7 @@
 
 ### Uygulama checkpoint'leri
 
-Son sıralama değişiklikleri devir checkpoint’indedir. Özel testte hesap açma 500 döndü, aynı test tekrar geçti. Hedefli 7 test geçti. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
+Aşağıdaki satırlar uygulamanın Git geçmişini verir. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
 
 ```text
 1512cf12b51f16477cd3c9923055f6aac899dd60 feat(catalog): seed traceable multi-vehicle records and Turkish technical reference
@@ -80,6 +80,8 @@ pnpm dev
 
 Fiili hareketlerin kaynağı operatördür. [Durak ve yük hesabı](../apps/api/src/manifest-execution.ts) olay sürüm sırasını kullanır. Kısmi veya reddedilen işlemde açık satırlar aynı durakta kalır. Yetkili kullanıcı kontrol gerekçesiyle aynı konumda yeni saat belirleyebilir. Sonraki sabit durağa zaman kalmazsa işlem reddedilir. Gerekirse sefer bitişi araç ve sürücü çakışması denetlenerek uzatılır. Yalnız ilgili gönderici yeni zamanı görür. ePOD yalnız açık teslim durağında kalan adet üzerinden düzenlenir. İlk ekonomik senaryo değişmeden saklanır.
 
+Taban araması en çok 48 dikdörtgeni büyükten küçüğe işler. İzin verilen yönleri deneyerek aynı sıraya veya boş bir sıraya yerleştirir. Bulunan yerleşimde tam genişlikte kalan uzunluk gösterilir. Bir yerleşimin bulunamaması, tek başına kesin ret gerekçesi değildir. İstiflenemeyen iki paketin her yön bileşiminde hem en hem boy toplamının sınırı aşması kesin ret sebebidir. Boşluk eğrileri, teker davlumbazı, bağlantı noktaları ve indirme erişimi operatör kontrolündedir.
+
 Her olayda ağırlık, hacim, palet, taban, kapı, yön, sıcaklık, ekipman ve paylaşım kontrolü yapılır. Dingil toplamı tek tek yük dağılımını kanıtlamaz. Hafif bağlantı için aynı kayıt referansı, iki dara, dingil değerleri, ölçüler, azami çekme ve birleşik sınır gerekir. Yük yalnız römorkta tutulur. Römorklu hafif araç için otomatik rota ve maliyet kapalıdır.
 
 `GET /manifests/:id/candidates` yalnız taşıyıcının erişebildiği açık LTL ilanlarında çalışır. İlk 20 ilan, ilan başına en fazla 45 ekleme sırası, arama döngüsünde 350 ms sınırı vardır. Mevcut durak sırası korunur. Rotasız ön kontrol, ek alım ve teslimin olası sıra numaralarını gösterir. İlan fiyatı taahhüt değildir. Sorgu teklif, tahsis veya rezervasyon oluşturmaz.
@@ -103,11 +105,11 @@ Yerel PostgreSQL 17.12 yalnız döngü arabiriminde, ayrı test dizininde kullan
 | `pnpm test:migration` | Temiz kurulum ve yükseltme geçti. Son şemada iki yeni migration dahil |
 | `pnpm test:integration` | 11 dosyada 44 geçti, boş test veritabanında gerçek seed ile |
 | Katalog | Doğrulama ve gerçek aktarım aynı sonucu verdi. 206 işlendi, 190 kabul, 16 karantina, 0 tekrar. İkinci aktarım 21/21 grubu atladı |
-| `pnpm test:e2e` | 25 senaryolu koşuda 24 geçti. Rota ekranından CPIE aktarımı zaman aşımından sonra aynı testte ayrıca geçti |
-| `pnpm test:e2e:backend` | a776224 üzerinde 8/8 tek koşuda geçti. İlk denemelerdeki belge ve pazaryeri zaman aşımları bu koşuda tekrarlanmadı |
+| `pnpm test:e2e` | bcf7a2f sürümünde 25/25 geçti. Önceki koşuda rota ekranından CPIE aktarımı zaman aşımından sonra tek başına geçti |
+| `pnpm test:e2e:backend` | a776224 ve bcf7a2f üzerinde 8/8 tek koşuda geçti. İlk denemelerdeki belge ve pazaryeri zaman aşımları bu koşuda tekrarlanmadı |
 | Erişilebilirlik | Planlayıcıda kapsamlı olmayan Axe WCAG 2.1 A/AA taraması özel alan ve demoda geçti. 1440, 1280, 820 ve 390 piksel, iki tema ve üç dil farklı senaryolarda denendi |
 
-İlk entegrasyon ve özel tarayıcı komutları geçici seed parolası olmadığı için testlere ulaşmadı. Test ortamı değişkeni tanımlandı. Elektrikliye geçirilen araçta eski dizel profilinin uyarısı geri getirildi. Beş kasalık sıra testinde 4,5 m² tabanın yetmediği doğrulandı, uzun kasayla aynı sıra geçti. Gönderiye ait geçmiş görünümü tip denetiminde ilan yerine taşıma işine bağlandı. Sonuçlar bağımsız denemeleri toplamaz. Büyük performans koşuları yapılmadı. `DEFERRED_LOCAL_BENCHMARK` korunur.
+İlk entegrasyon ve özel tarayıcı komutları geçici seed parolası olmadığı için testlere ulaşmadı. Test ortamı değişkeni tanımlandı. Kayıt çağrısındaki tekil HTTP 500 tekrar etmedi. Demo rol geçişindeki çift yönlendirme ile katalog alanındaki React anahtar çakışması giderildi. Elektrikliye geçirilen araçta eski dizel profilinin uyarısı geri getirildi. Beş kasalık sıra testinde 4,5 m² tabanın yetmediği doğrulandı, uzun kasayla aynı sıra geçti. Gönderiye ait geçmiş görünümü tip denetiminde ilan yerine taşıma işine bağlandı. Sonuçlar bağımsız denemeleri toplamaz. Büyük performans koşuları yapılmadı. `DEFERRED_LOCAL_BENCHMARK` korunur.
 
 ### Kabul matrisi
 

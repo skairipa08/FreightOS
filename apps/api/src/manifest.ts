@@ -254,7 +254,7 @@ function price(s: Snapshot) {
     roads.blocked ||
     !search.best ||
     roads.legs.length !== search.best.stops.length ||
-    roads.legs.some((l) => !l.provider)
+    roads.legs.some((l) => !l.provider || l.status !== 'VERIFIED_TRUCK_ROUTE')
   )
     return null;
   const stops = search.best.stops;

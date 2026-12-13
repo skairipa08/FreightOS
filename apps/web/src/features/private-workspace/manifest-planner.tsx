@@ -147,6 +147,7 @@ export function ManifestPlanner({
     VOLUME: tr('Hacim aşıldı', 'Volume exceeded', 'Volumen überschritten'),
     WINDOW: tr('Saatler çakışıyor', 'Time conflict', 'Zeitkonflikt'),
     ORDER: tr('Durak sırası', 'Stop order', 'Reihenfolge'),
+    LAYOUT_UNRESOLVED: tr('Taban yerleşimi belirsiz', 'Floor layout unresolved', 'Bodenbelegung ungeklärt'),
     PLACEMENT: tr('Yerleşim', 'Placement', 'Platzierung'),
     AXLE_DISTRIBUTION: tr('Dingil yükü', 'Axle loads', 'Achslast'),
     DRIVER_HISTORY: tr('Sürüş geçmişi', 'Driver history', 'Lenkzeiten'),
@@ -734,6 +735,19 @@ export function ManifestPlanner({
                             </small>
                           )}
                           {s.after.remainingMetres != null && <small>{num(s.after.remainingMetres)} LDM</small>}
+                          {s.after.gross != null && (
+                            <small>
+                              {tr('Brüt', 'Gross', 'Brutto')} {num(s.after.gross)} kg
+                            </small>
+                          )}
+                          {s.after.layout?.rows != null && (
+                            <small>
+                              {tr('İstifsiz örnek', 'Unstacked example', 'Beispiel ohne Stapeln')} ·{' '}
+                              {s.after.layout.rows} {tr('sıra', 'rows', 'Reihen')} ·{' '}
+                              {num(s.after.layout.freeLengthMm)} mm{' '}
+                              {tr('boş uzunluk', 'free length', 'freie Länge')}
+                            </small>
+                          )}
                           {s.after.remainingKg !== null && (
                             <progress
                               aria-label={s.site + ' kg'}

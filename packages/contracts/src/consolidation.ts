@@ -137,6 +137,13 @@ export const manifestStop = z.object({
   onboard: z.string().array(),
   after: z.object({
     kg: z.number(),
+    gross: z.number().nullable().optional(),
+    volume: z.number().nullable().optional(),
+    nonStackableM2: z.number().optional(),
+    layout: z
+      .object({ conflict: z.boolean(), rows: z.number().nullable(), freeLengthMm: z.number().nullable() })
+      .nullable()
+      .optional(),
     remainingKg: z.number().nullable(),
     remainingM3: z.number().nullable(),
     remainingPallets: z.number().nullable(),

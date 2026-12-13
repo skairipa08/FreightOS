@@ -15,6 +15,54 @@ export interface Capacity {
   combined?: boolean;
 }
 
+// Axis-aligned floor placement. A failed shelf search is not proof of infeasibility.
+// Reject only a pair of non-stackable items that cannot be separated on either axis
+// under any permitted rotation. Unknown outlines and larger sets remain conditional.
+function floorLayout(space: Space | undefined, loads: Load[]) {
+  if (!space?.widthMm || !space.lengthMm || loads.length === 0) return null;
+  const { widthMm: width, lengthMm: length } = space;
+  type Rect = { l: number; w: number };
+  const boxes: { orientations: Rect[]; single: boolean; area: number }[] = [];
+  for (const load of loads) {
+    if (!load.shipment) return null;
+    for (const line of load.shipment.lines) {
+      if (!line.sizeMm || boxes.length + line.quantity > 48) return null;
+      const [l, w] = line.sizeMm;
+      const orientations = [{ l, w }, ...(line.rotate && l !== w ? [{ l: w, w: l }] : [])].filter(
+        (r) => r.l <= length && r.w <= width,
+      );
+      if (!orientations.length) return null;
+      for (let i = 0; i < line.quantity; i++) boxes.push({ orientations, single: !line.stackable, area: l * w });
+    }
+  }
+  boxes.sort((a, b) => b.area - a.area);
+  const shelves: { length: number; used: number }[] = [];
+  let occupied = 0;
+  for (const box of boxes) {
+    const fits = shelves.find((row) => box.orientations.some((r) => r.l <= row.length && row.used + r.w <= width));
+    if (fits) {
+      const rect = box.orientations.find((r) => r.l <= fits.length && fits.used + r.w <= width)!;
+      fits.used += rect.w;
+      continue;
+    }
+    const rect = box.orientations.filter((r) => occupied + r.l <= length).sort((a, b) => a.l - b.l)[0];
+    if (!rect) {
+      const rigid = boxes.filter((b) => b.single);
+      const conflict = rigid.some((a, i) =>
+        rigid
+          .slice(i + 1)
+          .some((b) =>
+            a.orientations.every((x) => b.orientations.every((y) => x.l + y.l > length && x.w + y.w > width)),
+          ),
+      );
+      return { conflict, rows: null, freeLengthMm: null };
+    }
+    occupied += rect.l;
+    shelves.push({ length: rect.l, used: rect.w });
+  }
+  return { conflict: false, rows: shelves.length, freeLengthMm: length - occupied };
+}
+
 export function occupancy(unit: Capacity, loads: Load[]) {
   const hard = new Set<string>(),
     review = new Set<string>();
@@ -86,7 +134,9 @@ export function occupancy(unit: Capacity, loads: Load[]) {
   if (gross !== null && !unit.combined && s?.axleLimitsKg && gross > s.axleLimitsKg.reduce((a, b) => a + b, 0))
     hard.add('AXLES');
   const area = s?.widthMm && s.lengthMm ? s.widthMm * s.lengthMm : null;
-  if (area && floor > area) hard.add('FLOOR');
+  const layout = floorLayout(s, loads);
+  if ((area && floor > area) || layout?.conflict) hard.add('FLOOR');
+  if (layout && !layout.conflict && layout.rows === null) review.add('LAYOUT_UNRESOLVED');
   if (s?.lengthMm && length * 1000 > s.lengthMm) hard.add('LENGTH');
   if (loads.length) {
     review.add('PLACEMENT');
@@ -106,6 +156,7 @@ export function occupancy(unit: Capacity, loads: Load[]) {
         ? s.lengthMm / 1000 - length
         : null,
     nonStackableM2: floor / 1e6,
+    layout,
   };
 }
 
