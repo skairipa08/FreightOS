@@ -38,6 +38,15 @@ test('mobil katalog bağlantısı, kaynaklı P02 ve veri kalitesi', async ({ pag
   await form.getByRole('button',{name:'Varyantı araca uygula'}).click();
   await expect(form.locator('input[name="payloadKg"]')).not.toHaveValue('');
   if(process.env.CAPTURE_115==='1')await page.screenshot({path:'docs/screenshots/sprint-11.5/09-van.png'});
+  await form.getByRole('combobox',{name:'Marka',exact:true}).selectOption('Toyota');
+  await form.getByRole('combobox',{name:'Model ailesi'}).selectOption('Hilux');
+  await form.getByRole('combobox',{name:'Varyant veya motor'}).selectOption({index:1});
+  await form.getByRole('button',{name:'Varyantı araca uygula'}).click();
+  await expect(form.locator('input[name="payloadKg"]')).toHaveValue('');
+  await expect(form.locator('select[name="body"]')).toHaveValue('OPEN');
+  await expect(form.locator('select[name="powertrain"]')).toHaveValue('HYBRID');
+  await expect(form.locator('select[name="energy"]')).toBeDisabled();
+  await expect(form.locator('input[name="maxCombinationKg"]')).toHaveCount(1);
   await form.locator('select[name="type"]').selectOption('TRACTOR');
   await form.getByText('Araç kataloğu', { exact: true }).click();
   await form.getByRole('combobox', { name: 'Marka', exact: true }).selectOption('Ford Trucks');

@@ -187,5 +187,25 @@
     "scope": "6x2 Yol Serisi. 2533/2633 kabin seçenekleri. Aks ve boş kütle sütunları tekil araca aktarılmadı.",
     "retrievedOn": "2026-12-13",
     "url": "https://media.fordtrucks.com.tr/Uploads/teknikfoyler28022025/6x2yolserisi-tr.pdf"
+  },
+  {
+    "key": "toyota-tr-hilux",
+    "publisher": "Toyota Türkiye",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Hilux 2.8 MHEV 4x4, üç donanım. Taşıma beyanı sürücü hariç. Birleşik tüketim hibrit içindir.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/hilux/Toyota-Hilux-Teknik-Ozellikler-ve-Donanim-Tablosu.pdf"
+  },
+  {
+    "key": "toyota-tr-city",
+    "publisher": "Toyota Türkiye",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Proace City Cargo 75 kW, Vision ve Dream. Birleşik WLTP sonucu. Sürücü hariç istiap ve yürür kütle ayrı tutulur.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/proace-city-cargo/Proace-City-Cargo-Teknik-ve-Donanim-Ozellikleri.pdf"
   }
 ]

@@ -36,18 +36,18 @@ c88e4695fd5a2be4a7b7c18e57f728c7ebf0bf89 feat(catalog): distinguish chassis allo
 
 ## Kaynak ve araştırma
 
-[Kalıcı klasör](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/) içinde README.md, database.json, vehicle_families.json, vehicle_variants.json, body_configurations.json, class_ranges.json, consumption_profiles.json, consumption_points.json, energy_observations.json, sources.json, rules.json, coverage.json, validate.py, report.py ve [Türkçe teknik rapor](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/FreightOS_MultiVehicle_Veritabani_ve_Algoritma_Raporu_v1_0.pdf) sürüm kontrolündedir. Üç sayfa metin çıkarımı ve görsel inceleme yapıldı. Raporu üretmek için dizinde Python, ReportLab ve Windows Arial ile `python report.py` kullanılır.
+[Kalıcı klasör](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/) içinde README.md, database.json, vehicle_families.json, vehicle_variants.json, body_configurations.json, class_ranges.json, consumption_profiles.json, consumption_points.json, energy_observations.json, sources.json, rules.json, coverage.json, validate.py, report.py ve [Türkçe teknik rapor](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/FreightOS_MultiVehicle_Veritabani_ve_Algoritma_Raporu_v1_0.pdf) sürüm kontrolündedir. Dört sayfa metin çıkarımı ve görsel inceleme yapıldı. Raporu üretmek için dizinde Python, ReportLab ve Windows Arial ile `python report.py` kullanılır.
 
 | Kayıt | Adet | Sınır |
 |---|---:|---|
 | Aday aile | 129 U | Araştırma dizini, doğrulanmış araç veya pazar payı anlamına gelmez |
-| Teknik varyant | 30 A | 13 VAN, 12 RIGID, 4 TRACTOR ve 1 TRAILER. Yalnız kaynaklı alanlar |
-| Gözlem | 24 | 1 A, 7 B, 16 U karantina |
+| Teknik varyant | 35 A | 18 VAN, 12 RIGID, 4 TRACTOR ve 1 TRAILER. Yalnız kaynaklı alanlar |
+| Gözlem | 29 | 6 A, 7 B, 16 U karantina |
 | Sınıf aralığı | 8 C | Varsayılan tüketim değildir |
 | Profil | 5 C | 30 bağlı nokta, ağır vasıta senaryosu |
-| Toplam | 196 | 31 A, 7 B, 13 C, 145 U. Gövde görünümleri ve eğri noktaları yeniden sayılmaz |
+| Toplam | 206 | 41 A, 7 B, 13 C, 145 U. Gövde görünümleri ve eğri noktaları yeniden sayılmaz |
 
-19 kaynak grubu. Varyantlarda Ford 12, Ford Trucks 7, FUSO 8, Isuzu, Renault ve Schmitz birer kayıt. 14 dizel, 12 elektrikli, 4 enerji alanı belirsiz. 19 TR, 8 EU, 1 FR ve iki pazar belirsiz. Tekil model yılı 30 kayıtta da belirsiz. [Kaynaklar](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/sources.json) ile [kapsam](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/coverage.json) birlikte değerlendirilmelidir. [FUSO eCanter](https://www.fuso-trucks.com/product/ecanter/7-49-tonnes-e/) M paketinde tablo ve açıklama tutarsız olduğundan kapasite kullanılmadı. [Ford Trucks 1833 DC](https://media.fordtrucks.com.tr/Uploads/vehicles-document/FORD_1833_DC_EU6_TR.pdf) teknik kütle ile yasal toplamı ayrı bildirir. Şasi payı bitmiş araç istiabı olarak taşınmaz. Üretici dosyaları dağıtılmaz. CPIE v0.2 yerel okuma kopyası Git dışında kaldı.
+19 kaynak grubu. Varyantlarda Ford 12, Ford Trucks 7, FUSO 8, Isuzu, Renault ve Schmitz birer kayıt. Toyota 5 kayıt. 16 dizel, 12 elektrikli, 3 hibrit, 4 enerji alanı belirsiz. 24 TR, 8 EU, 1 FR ve iki pazar belirsiz. Tekil model yılı 35 kayıtta da belirsiz. [Kaynaklar](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/sources.json) ile [kapsam](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/coverage.json) birlikte değerlendirilmelidir. [FUSO eCanter](https://www.fuso-trucks.com/product/ecanter/7-49-tonnes-e/) M paketinde tablo ve açıklama tutarsız olduğundan kapasite kullanılmadı. [Ford Trucks 1833 DC](https://media.fordtrucks.com.tr/Uploads/vehicles-document/FORD_1833_DC_EU6_TR.pdf) teknik kütle ile yasal toplamı ayrı bildirir. Şasi payı bitmiş araç istiabı olarak taşınmaz. [Hilux](https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/hilux/Toyota-Hilux-Teknik-Ozellikler-ve-Donanim-Tablosu.pdf) ve [Proace City Cargo](https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/proace-city-cargo/Proace-City-Cargo-Teknik-ve-Donanim-Ozellikleri.pdf) için yürür kütle ve sürücü hariç istiap beyanı ayrı tutulur. Üretici dosyaları dağıtılmaz. CPIE v0.2 yerel okuma kopyası Git dışında kaldı.
 
 ## Yerel çalışma
 
@@ -74,9 +74,11 @@ pnpm dev
 
 ### API ve algoritmalar
 
-[ADR](adr/ADR-011-5-multi-consignment.md) ve [tipler](../packages/contracts/src/consolidation.ts) geçerlidir. NestJS `/api/v1/manifests` GET ile sayfalanır, POST ile taslak oluşturur. `POST /:id/roads` yol denetimi, `POST /:id` sürümlü eylem içindir. RESERVE, RELEASE, CONFIRM, UNASSIGN, DISPATCH, STOP, CLOSE ve RECONCILE desteklenir. Atama iptalinde başlamamış, belge ve defter engeli olmayan sefer kapatılır, takip iptal edilir, sözleşmeler korunur. PlanBooking ilişki, SharedPlan karar görüntüsü, PlanEvent değişmez olay geçmişidir. Eski Trip bağlantısı ilk işi tutar. Gönderici yalnız kendi adet ve durumlarını alır.
+[ADR](adr/ADR-011-5-multi-consignment.md) ve [tipler](../packages/contracts/src/consolidation.ts) geçerlidir. NestJS `/api/v1/manifests` GET ile sayfalanır, POST ile taslak oluşturur. `POST /:id/roads` yol denetimi, `POST /:id` sürümlü eylem içindir. RESERVE, RELEASE, CONFIRM, UNASSIGN, DISPATCH, STOP, RESCHEDULE, CLOSE ve RECONCILE desteklenir. Atama iptalinde başlamamış, belge ve defter engeli olmayan sefer kapatılır, takip iptal edilir, sözleşmeler korunur. PlanBooking ilişki, SharedPlan karar görüntüsü, PlanEvent değişmez olay geçmişidir. Eski Trip bağlantısı ilk işi tutar. Gönderici yalnız kendi adet ve durumlarını alır.
 
 [Arama](../packages/matching/src/consolidation.ts) tek araçta 1–5 onaylı işi, en fazla 10 durakta değerlendirir. Teslimden önce alım zorunludur. Öncelik erken kapanan pencerelerdedir. Varsayılan 192, sert sınır 512 tam sıradır. İlk işi koruyan en fazla 16 alt küme için ayrı ayrı en fazla 24 sıra incelenir. Üç alternatif tutulur. Karşılaştırılabilir maliyet, yol km, bitiş ve deterministik kimlik sırası kullanılır. Aynı iş kümesinde gelir sabittir. Bilinmeyen maliyet kazanç üstünlüğü sağlamaz. Teklif saatleri sabittir. Elle değişen sıra aynı doğrulamadan geçer. Kısmi tarama genel optimum değildir.
+
+Fiili hareketlerin kaynağı operatördür. [Durak ve yük hesabı](../apps/api/src/manifest-execution.ts) olay sürüm sırasını kullanır. Kısmi veya reddedilen işlemde açık satırlar aynı durakta kalır. Yetkili kullanıcı kontrol gerekçesiyle aynı konumda yeni saat belirleyebilir. Sonraki sabit durağa zaman kalmazsa işlem reddedilir. Gerekirse sefer bitişi araç ve sürücü çakışması denetlenerek uzatılır. Yalnız ilgili gönderici yeni zamanı görür. ePOD yalnız açık teslim durağında kalan adet üzerinden düzenlenir. İlk ekonomik senaryo değişmeden saklanır.
 
 Her olayda ağırlık, hacim, palet, taban, kapı, yön, sıcaklık, ekipman ve paylaşım kontrolü yapılır. Dingil toplamı tek tek yük dağılımını kanıtlamaz. Hafif bağlantı için aynı kayıt referansı, iki dara, dingil değerleri, ölçüler, azami çekme ve birleşik sınır gerekir. Yük yalnız römorkta tutulur. Römorklu hafif araç için otomatik rota ve maliyet kapalıdır.
 
@@ -97,12 +99,12 @@ Yerel PostgreSQL 17.12 yalnız döngü arabiriminde, ayrı test dizininde kullan
 | `pnpm build` | 7 görev başarılı |
 | `pnpm typecheck` | 12 görev başarılı |
 | `pnpm lint` | 0 hata, TanStack Table için mevcut iki uyarı |
-| `pnpm test` | 85 geçti |
+| `pnpm test` | 86 geçti |
 | `pnpm test:migration` | Temiz kurulum ve yükseltme geçti. Son şemada iki yeni migration dahil |
 | `pnpm test:integration` | 11 dosyada 44 geçti, boş test veritabanında gerçek seed ile |
-| Katalog | Doğrulama ve gerçek aktarım aynı sonucu verdi. 196 işlendi, 180 kabul, 16 karantina, 0 tekrar. İkinci aktarım 19/19 grubu atladı |
-| `pnpm test:e2e` | İlk tam koşuda 24/24 geçti. Eklenen Almanca senaryo ile üç planlayıcı testi ayrıca geçti. 25 farklı test |
-| `pnpm test:e2e:backend` | İlk tarayıcı koşusunda 5/7. Belge ve pazaryeri zaman aşımından sonra hedefli koşularda geçti. Sonradan eklenen yerel rijit araç senaryosu dahil 8 farklı test. Tümü son commit üzerinde tek koşuda çalıştırılmadı |
+| Katalog | Doğrulama ve gerçek aktarım aynı sonucu verdi. 206 işlendi, 190 kabul, 16 karantina, 0 tekrar. İkinci aktarım 21/21 grubu atladı |
+| `pnpm test:e2e` | 25 senaryolu koşuda 24 geçti. Rota ekranından CPIE aktarımı zaman aşımından sonra aynı testte ayrıca geçti |
+| `pnpm test:e2e:backend` | a776224 üzerinde 8/8 tek koşuda geçti. İlk denemelerdeki belge ve pazaryeri zaman aşımları bu koşuda tekrarlanmadı |
 | Erişilebilirlik | Planlayıcıda kapsamlı olmayan Axe WCAG 2.1 A/AA taraması özel alan ve demoda geçti. 1440, 1280, 820 ve 390 piksel, iki tema ve üç dil farklı senaryolarda denendi |
 
 İlk entegrasyon ve özel tarayıcı komutları geçici seed parolası olmadığı için testlere ulaşmadı. Test ortamı değişkeni tanımlandı. Elektrikliye geçirilen araçta eski dizel profilinin uyarısı geri getirildi. Beş kasalık sıra testinde 4,5 m² tabanın yetmediği doğrulandı, uzun kasayla aynı sıra geçti. Gönderiye ait geçmiş görünümü tip denetiminde ilan yerine taşıma işine bağlandı. Sonuçlar bağımsız denemeleri toplamaz. Büyük performans koşuları yapılmadı. `DEFERRED_LOCAL_BENCHMARK` korunur.
@@ -122,7 +124,7 @@ Yerel PostgreSQL 17.12 yalnız döngü arabiriminde, ayrı test dizininde kullan
 | 11 | Kontrollü kesimlerde kısa sıra bulundu. Beş iş, araçtaki yük, süre, sabit sıra ve tarama sınırı testleri geçti. Canlı alternatifler ve çoklu hedef seçimi kısmi |
 | 12 | Kapalı sağlayıcıda tüm km null. Mevcut sağlayıcı, zaman ve önbellek testleri kontrollü. Gerçek sağlayıcı ve ücret doğrulaması yok |
 | 13 | Eşzamanlı yarışta bir 201 ve bir 409. Süre sonu, serbest bırakma, eski sürüm, tekrar onay, iptal ve başka şirket retleri geçti |
-| 14 | İki gönderici, iki iş, dört durak, iki ayrı teslim, kısmi teslimde 700 kg araçta, defter mutabakatı geçti. Özel tarayıcıda yenileme, CMR, takip, mobil ePOD ve kapanış ayrıca geçti |
+| 14 | İki gönderici, iki iş, dört durak, iki ayrı teslim, kısmi teslimde 700 kg araçta, ret sonrasında 400 kg araçta, ertesi gün yeniden deneme, kapanmış durakta ePOD reddi ve defter mutabakatı geçti. Özel tarayıcıda yenileme, CMR, takip, mobil ePOD ve kapanış ayrıca geçti |
 | 15–16 | Eski seferin korunması, tekil kaynak, şirket sınırı, VIEWER, belge karantinası ve iptal edilen link testleri geçti. Bir gönderici diğerinin CMR kaydına ulaşamadı. Takip diğer teslimi içermedi |
 | 17 | Türkçe özel kamyon, İngilizce demo, Almanca mobil karşılaştırma geçti. Tam dil × cihaz × tema matrisi açık |
 
@@ -137,5 +139,5 @@ Yerel PostgreSQL 17.12 yalnız döngü arabiriminde, ayrı test dizininde kullan
 * Dış doğrulama için lisanslı kamyon sağlayıcısı, saat ve tarife kapsama verisi, PostGIS CI ve önceki sprintlerin yayın kararı gerekir. Gerçek sürücü geçmişi, takograf, saha kalibrasyonu, tarama altyapısı ve operasyonel pilot kanıtı yoktur.
 * Veritabanı ilk sürümdür. Markalar, eski nesiller, pikap ve minivanlar, kasa dönüşümleri, VECTO ve yüklü hafif ticari tüketim eğrileri eksiktir. Araç başına yasal yeterlilik doğrulanmış sayılmaz. Kurallar TR, DE, AT ve bazı Avrupa eşiklerinin ön incelemesidir. AETR, kabotaj, özel geçişler ve yerel istisnalar için tam mevzuat motoru yoktur.
 * Açık ilan taraması bir taslağa tek ek iş önerebilir. Sonraki iş için canlı sağlayıcıyla konum ve zaman doğrulaması, tüm alternatiflerin canlı ücretlerle yeniden sıralanması, birden fazla hedefi aynı anda ağırlıklandırma ve sefer başladıktan sonra dinamik rota değişimi tamamlanmadı. İş kabulü, teklif, mali ödeme ve sevk otomatik değildir.
-* Araçta kalan, alımı ve teslimi yapılan miktarlar ile alım ve teslimdeki hasar adedi paket satırından izlenir. Hasar adedi teslim kanıtıyla eşleşmelidir. Kalan miktar aynı durakta açık kalır. Reddedilen yükü başka gün veya konuma taşıma, ayrı sürücü rolü, kapsamlı hasar dökümü ve kalibrasyon geri beslemesi açık. Ortak gider senaryosu bütün şirket muhasebe kurallarını kendiliğinden türetmez. Paylaştırma kg tabanlıdır. Tek fatura için gönderi bazlı otomatik yasal mutabakat yoktur.
+* Araçta kalan, alımı ve teslimi yapılan miktarlar ile alım ve teslimdeki hasar adedi paket satırından izlenir. Hasar adedi teslim kanıtıyla eşleşmelidir. Kalan miktar aynı durakta açık kalır. Reddedilen yükü başka bir konuma taşıma, ayrı sürücü rolü, kapsamlı hasar dökümü ve kalibrasyon geri beslemesi açık. Ortak gider senaryosu bütün şirket muhasebe kurallarını kendiliğinden türetmez. Paylaştırma kg tabanlıdır. Tek fatura için gönderi bazlı otomatik yasal mutabakat yoktur.
 * Sprint 11.1 görsel borcu sürüyor. Özellikle genel bakış risk ayrıntıları, hızlı arama ve komutlar, kompakt dönüş yükü satırları, harita öncelikli rota düzeni, sabit/değişken gider ayrımı ve CMR sunumu açık. Bazı teknik durum kodları ham görünür. Pilotun mevcut dar kapsamı değişmedi.

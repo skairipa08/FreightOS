@@ -57,7 +57,7 @@ report = dict(version=db['version'], sources=len(keys), records=len(rows),
               variantsByMarket=Counter(r.get('market') or 'UNKNOWN' for r in variants),
               variantsByClass=Counter(r.get('category') or 'UNKNOWN' for r in variants),
               variantsByYear=Counter(str(r.get('modelYear', 'UNKNOWN')) for r in variants),
-              variantsByEnergy=Counter(r.get('engine', {}).get('energy') or 'UNKNOWN' for r in variants),
+              variantsByEnergy=Counter(r.get('engine', {}).get('energy') or ('HYBRID' if 'MHEV' in r.get('powertrainLabel','') else 'UNKNOWN') for r in variants),
               missingTechnicalFields={k: sum(r.get('technical', {}).get(k) is None for r in variants)
                                       for k in ['curbKg', 'maxGrossKg', 'payloadKg', 'wheelbaseMm',
                                                 'axleCount', 'volumeM3', 'batteryUsableKwh']},

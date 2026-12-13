@@ -27,7 +27,7 @@ export function CatalogSummary({ item }: { item: CatalogItem }) {
   const technical = data.kind === 'VARIANT' ? data.technical : undefined;
   const rows: [string, string | number | null | undefined][] = data.kind === 'VARIANT' ? [
     ['make', data.manufacturer], ['family', data.family], ['period', [data.fromYear, data.toYear].filter(Boolean).join('–') || null],
-    ['engine', data.engine?.family], ['energy', data.engine?.energy], ['power', data.engine?.powerKw ? number(data.engine.powerKw) + ' kW' : null],
+    ['engine', data.engine?.family ?? data.powertrainLabel], ['energy', data.engine?.energy], ['power', data.engine?.powerKw ? number(data.engine.powerKw) + ' kW' : null],
     ['displacement', data.engine?.displacementL ? number(data.engine.displacementL) + ' L' : null],
     ...(data.trailerKind ? [['trailerKind', data.trailerKind] as const] : []),
     ...Object.entries(technical ?? {}).map(([key, value]): [string, string | number | null] => [key, value]),
@@ -96,7 +96,7 @@ export function CatalogPicker({ context, category, selected, select }: {
           <option key={value}>{value}</option>)}</select></FormField>
       <FormField label={label('variant')}><select value={id} onChange={event => setId(event.target.value)}>
         <option value="">{label('none')}</option>{options.map(item => <option key={item.id} value={item.id}>
-          {item.data.name} · {item.data.engine?.family ?? label(item.data.trailerKind ?? 'none')}</option>)}
+          {item.data.name} · {item.data.engine?.family ?? item.data.powertrainLabel ?? label(item.data.trailerKind ?? 'none')}</option>)}
       </select></FormField>
     </div>
     {open && <OperationResult pending={results.isPending} error={results.error} empty={results.data?.total === 0} retry={() => void results.refetch()} />}

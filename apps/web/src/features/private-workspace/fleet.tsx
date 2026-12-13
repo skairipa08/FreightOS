@@ -2,7 +2,7 @@ import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { energySchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, trailerKind, vehicleBaseStatusSchema,
+import { catalogPowertrain, energySchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, trailerKind, vehicleBaseStatusSchema,
   vehicleInputSchema, vehiclePageSchema, vehicleQuerySchema, vehicleSchema, vehicleStatusSchema, vehicleTypeSchema,
   type CatalogItem, type Vehicle, type VehicleInput, type VehicleQuery } from '@freightos/contracts';
 import { Plus } from 'lucide-react';
@@ -245,10 +245,16 @@ function VehicleForm({ context, vehicle, linked, submit, cancel, pending }: {
       <FormField label={t.status}><select name="status" defaultValue={vehicle?.baseStatus ?? 'AVAILABLE'}>
         {vehicleBaseStatusSchema.options.map(value => <option key={value} value={value}>{label(value)}</option>)}</select></FormField>
     </div>
-    <SpaceFields value={vehicle?.registeredTechnical?.space}/>
+    <SpaceFields key={'space-'+(picked?.id??'manual')} value={vehicle?.registeredTechnical?.space ?? (defaults?.technical?.bodyKind ? {
+      body:defaults.technical.bodyKind==='PICKUP'?'OPEN':'PANEL',source:defaults.sourceRef.slice(0,120),
+      equipment:[], powertrain:catalogPowertrain(defaults),lengthMm:defaults.technical.bayLengthMm??undefined,
+      widthMm:defaults.technical.bayWidthMm??undefined,heightMm:defaults.technical.bayHeightMm??undefined,
+      externalMm:defaults.technical.lengthMm && defaults.technical.widthMm && defaults.technical.heightMm ?
+        [defaults.technical.lengthMm,defaults.technical.widthMm,defaults.technical.heightMm] : undefined
+    }:undefined)}/>
     <details className="catalog-picker"><summary>{catalogLabel('documents')}</summary>
       <div className="finance-fields" key={type}>
-        {confirmedNumbers.filter(field => field !== 'maxCombinationKg' || type === 'TRACTOR').map(field =>
+        {confirmedNumbers.filter(field => field !== 'maxCombinationKg' || type !== 'TRAILER').map(field =>
           <FormField key={field} label={catalogLabel(field)}><input name={field} type="number" min={1}
             max={field === 'heightMm' ? 50000 : 150000} defaultValue={vehicle?.registeredTechnical?.[field] ?? undefined} /></FormField>)}
         <FormField label={catalogLabel('axleConfiguration')}><input name="axleConfiguration"
@@ -256,7 +262,7 @@ function VehicleForm({ context, vehicle, linked, submit, cancel, pending }: {
         {type === 'TRAILER' ? <FormField label={catalogLabel('trailerKind')}><select name="trailerKind"
           defaultValue={vehicle?.registeredTechnical?.trailerKind ?? ''}><option value="">{catalogLabel('none')}</option>
           {trailerKind.options.map(value => <option key={value} value={value}>{catalogLabel(value)}</option>)}</select></FormField>
-          : <FormField label={catalogLabel('energy')}><select name="energy" defaultValue={vehicle?.registeredTechnical?.energy ?? ''}>
+          : <FormField label={catalogLabel('energy')}><select name="energy" disabled={!!catalogPowertrain(defaults)} defaultValue={vehicle?.registeredTechnical?.energy ?? ''}>
             <option value="">{catalogLabel('none')}</option>
             {energySchema.options.map(value => <option key={value} value={value}>{catalogLabel(value)}</option>)}</select></FormField>}
       </div>

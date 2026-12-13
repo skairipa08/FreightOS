@@ -1,6 +1,6 @@
 {
   "evidence": {
-    "A": 31,
+    "A": 41,
     "B": 7,
     "C": 13,
     "U": 145
@@ -36,37 +36,38 @@
     "Volvo": 9
   },
   "missingTechnicalFields": {
-    "axleCount": 23,
-    "batteryUsableKwh": 30,
-    "curbKg": 25,
-    "maxGrossKg": 24,
-    "payloadKg": 25,
-    "volumeM3": 27,
+    "axleCount": 28,
+    "batteryUsableKwh": 35,
+    "curbKg": 30,
+    "maxGrossKg": 26,
+    "payloadKg": 30,
+    "volumeM3": 30,
     "wheelbaseMm": 18
   },
-  "records": 196,
+  "records": 206,
   "sha256": {
-    "body_configurations.json": "429cbab6e0e07aa4102c875affd7f73461afa065527cdce61f617ea27e61f6ac",
+    "body_configurations.json": "f10595bc48fabe75fab10f97cbf8d658608a79ec4526ab3ff7e70f5157bb2ea6",
     "class_ranges.json": "56a89ef8583d2af5ac39be038504d427153394046116d7dbbcd727c58aa2f872",
     "consumption_points.json": "7d3fefe12721097f5fe1abe4e286044d7e72939f66b64db83effb44d91b81582",
     "consumption_profiles.json": "e9359c26c0702831ecd8e8e34a74607115dd69dd9e4008c90b4268ea77475d8d",
-    "database.json": "a2640fb5fcf22f0b27b1dce02fb653a64d1aab61ebb63ce2f8ff673f6816ab69",
-    "energy_observations.json": "b9297a907d6406e58108cca2bd2eb5739bb0a7189abaacfa6a035e87ae8f947b",
+    "database.json": "d5cec435147ee67097b3edc269b3a28acf638865ec33e15baaed0adf22b9e613",
+    "energy_observations.json": "46d4094a2972496439c5309808f55be05e94b858fc11f02ac787e9f569335cda",
     "rules.json": "ce6ae280a796fa66414252d152e2eecb0a9cb0f00e41f7d3242eb3dde20789d8",
-    "sources.json": "a7d86c1983ea72a1a02c379ba298fc046121c7eef39e0b924d05900345901641",
+    "sources.json": "2944d9a6f43e86c0f5a534465bcd2cf0a5eb316455fef942d02a8db3b800f7c9",
     "vehicle_families.json": "b267b817f647479dbfb737a172ac6298c051577133b0733233a23baad8a92b00",
-    "vehicle_variants.json": "d62a456c40a2347867a25f58b0958dfd6cc892044245aae96d484430d32c1673"
+    "vehicle_variants.json": "677b1454386d26dc696817361028f2fc2962c4e550aecfc67020d5710d2cc482"
   },
-  "sources": 19,
+  "sources": 21,
   "variantsByClass": {
     "RIGID": 12,
     "TRACTOR": 4,
     "TRAILER": 1,
-    "VAN": 13
+    "VAN": 18
   },
   "variantsByEnergy": {
-    "DIESEL": 14,
+    "DIESEL": 16,
     "ELECTRIC": 12,
+    "HYBRID": 3,
     "UNKNOWN": 4
   },
   "variantsByMake": {
@@ -75,16 +76,17 @@
     "Ford Trucks": 7,
     "Isuzu": 1,
     "Renault": 1,
-    "Schmitz Cargobull": 1
+    "Schmitz Cargobull": 1,
+    "Toyota": 5
   },
   "variantsByMarket": {
     "EU": 8,
     "FR": 1,
-    "TR": 19,
+    "TR": 24,
     "UNKNOWN": 2
   },
   "variantsByYear": {
-    "UNKNOWN": 30
+    "UNKNOWN": 35
   },
   "version": "1.0"
 }

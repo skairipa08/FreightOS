@@ -1,6 +1,12 @@
 import { useFinanceCopy } from './finance-copy';
 
 const words = {
+  runningOrderKg: ['Yürür ağırlık (kg)', 'Running mass (kg)', 'Masse in fahrbereitem Zustand (kg)'],
+  declaredCapacityExDriverKg: ['İstiap, sürücü hariç (kg)', 'Capacity excluding driver (kg)', 'Nutzlast ohne Fahrer (kg)'],
+  bayWidthMm: ['Yük alanı genişliği (mm)', 'Bay width (mm)', 'Laderaumbreite (mm)'],
+  bodyKind: ['Gövde', 'Body', 'Aufbau'],
+  brakedTowKg: ['Frenli çekme (kg)', 'Braked towing (kg)', 'Anhängelast gebremst (kg)'],
+  unbrakedTowKg: ['Frensiz çekme (kg)', 'Unbraked towing (kg)', 'Anhängelast ungebremst (kg)'],
   catalog: ['Araç kataloğu', 'Vehicle catalog', 'Fahrzeugkatalog'],
   browse: ['Kataloğu incele', 'Browse catalog', 'Katalog ansehen'],
   VARIANT: ['Teknik varyantlar', 'Technical variants', 'Technische Varianten'],

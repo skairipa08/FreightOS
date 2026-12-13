@@ -75,6 +75,37 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       },
     })
     .expect(201);
+  const pickup = await prisma.catalogRecord.findFirstOrThrow({ where: { key: 'toyota-hilux-adventure' } });
+  const pickupInput = {
+    plate: 'TEST ' + randomUUID().slice(0, 8),
+    plateCountry: 'TR',
+    make: 'Toyota',
+    model: 'Hilux Adventure',
+    modelYear: null,
+    type: 'VAN',
+    equipment: null,
+    payloadKg: null,
+    volumeM3: null,
+    pallets: null,
+    odometerKm: null,
+    status: 'AVAILABLE',
+    catalogVariantId: pickup.id,
+  };
+  await http
+    .post(api + '/vehicles')
+    .set(b.headers)
+    .send({ ...pickupInput, registeredTechnical: { energy: 'DIESEL' } })
+    .expect(409);
+  const hybrid = await http
+    .post(api + '/vehicles')
+    .set(b.headers)
+    .send({
+      ...pickupInput,
+      registeredTechnical: { space: { body: 'OPEN', powertrain: 'HYBRID', equipment: [], source: 'Test' } },
+    })
+    .expect(201);
+  assert.equal(hybrid.body.payloadKg, null);
+  assert.equal(hybrid.body.registeredTechnical.space.powertrain, 'HYBRID');
   const driver = await http
     .post(api + '/drivers')
     .set(b.headers)

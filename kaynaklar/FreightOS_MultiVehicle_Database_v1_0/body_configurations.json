@@ -296,5 +296,116 @@
       "axleConfiguration": "6x2",
       "euroClass": "Euro 6"
     }
+  },
+  {
+    "variantKey": "toyota-hilux-adventure",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1855,
+      "declaredCapacityExDriverKg": 1015,
+      "runningOrderKg": 2270,
+      "bodyKind": "PICKUP",
+      "massBasis": "Yürür kütle sürücü dahil. İstiap sürücü hariç.",
+      "lengthMm": 5320,
+      "heightMm": 1865,
+      "bayLengthMm": 1555,
+      "bayWidthMm": 1540,
+      "wheelbaseMm": 3085,
+      "maxGrossKg": 3210,
+      "maxCombinationKg": 6300,
+      "brakedTowKg": 3500,
+      "unbrakedTowKg": 750,
+      "axleConfiguration": "4x4",
+      "euroClass": "Euro 6 EB",
+      "dieselTankL": 80
+    }
+  },
+  {
+    "variantKey": "toyota-hilux-hi-cruiser",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1885,
+      "declaredCapacityExDriverKg": 1003,
+      "runningOrderKg": 2322,
+      "bodyKind": "PICKUP",
+      "massBasis": "Yürür kütle sürücü dahil. İstiap sürücü hariç.",
+      "lengthMm": 5320,
+      "heightMm": 1865,
+      "bayLengthMm": 1555,
+      "bayWidthMm": 1540,
+      "wheelbaseMm": 3085,
+      "maxGrossKg": 3250,
+      "maxCombinationKg": 6300,
+      "brakedTowKg": 3500,
+      "unbrakedTowKg": 750,
+      "axleConfiguration": "4x4",
+      "euroClass": "Euro 6 EB",
+      "dieselTankL": 80
+    }
+  },
+  {
+    "variantKey": "toyota-hilux-invincible",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1885,
+      "declaredCapacityExDriverKg": 981,
+      "runningOrderKg": 2344,
+      "bodyKind": "PICKUP",
+      "massBasis": "Yürür kütle sürücü dahil. İstiap sürücü hariç.",
+      "lengthMm": 5320,
+      "heightMm": 1865,
+      "bayLengthMm": 1555,
+      "bayWidthMm": 1540,
+      "wheelbaseMm": 3085,
+      "maxGrossKg": 3250,
+      "maxCombinationKg": 6300,
+      "brakedTowKg": 3500,
+      "unbrakedTowKg": 750,
+      "axleConfiguration": "4x4",
+      "euroClass": "Euro 6 EB",
+      "dieselTankL": 80
+    }
+  },
+  {
+    "variantKey": "toyota-city-vision",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1848,
+      "declaredCapacityExDriverKg": 930,
+      "runningOrderKg": 1525,
+      "bodyKind": "PANEL",
+      "massBasis": "İstiap sürücü hariç. Yürür kütlede sürücü kapsamı belirsiz.",
+      "lengthMm": 4753,
+      "heightMm": 1880,
+      "bayLengthMm": 2167,
+      "bayWidthMm": 1527,
+      "bayHeightMm": 1200,
+      "wheelbaseMm": 2975,
+      "volumeM3": 4.4,
+      "euroClass": "Euro 6 EA",
+      "dieselTankL": 53,
+      "transmission": "6MT"
+    }
+  },
+  {
+    "variantKey": "toyota-city-dream",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1848,
+      "declaredCapacityExDriverKg": 908,
+      "runningOrderKg": 1567,
+      "bodyKind": "PANEL",
+      "massBasis": "İstiap sürücü hariç. Yürür kütlede sürücü kapsamı belirsiz.",
+      "lengthMm": 4753,
+      "heightMm": 1880,
+      "bayLengthMm": 2167,
+      "bayWidthMm": 1527,
+      "bayHeightMm": 1200,
+      "wheelbaseMm": 2975,
+      "volumeM3": 4.4,
+      "euroClass": "Euro 6 EA",
+      "dieselTankL": 53,
+      "transmission": "6MT"
+    }
   }
 ]

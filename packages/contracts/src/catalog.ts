@@ -19,6 +19,9 @@ export const unitForEnergy: Record<z.infer<typeof energySchema>, z.infer<typeof 
   DIESEL: 'L_100KM', HVO: 'L_100KM', B100: 'L_100KM', LNG: 'KG_100KM', CNG: 'KG_100KM', ELECTRIC: 'KWH_100KM', HYDROGEN: 'KG_100KM',
 };
 export const vehicleTechnical = z.strictObject({
+  bodyKind: z.enum(['PICKUP','PANEL']).optional(), runningOrderKg: mass.optional(),
+  declaredCapacityExDriverKg: mass.optional(), bayWidthMm: dimension.optional(),
+  brakedTowKg: mass.optional(), unbrakedTowKg: mass.optional(),
   chassisPayloadKg: mass.optional(), maxBodyLengthMm: dimension.optional(),
   technicalGrossKg: mass.optional(), declaredLegalKg: mass.optional(),
   wheelbaseMm: dimension.optional(), bayLengthMm: dimension.optional(), bayHeightMm: dimension.optional(), betweenArchesMm: dimension.optional(),
@@ -50,6 +53,12 @@ export const catalogVariant = z.strictObject({
   engine: z.strictObject({ family: name, energy: energySchema, displacementL: number, powerKw: number, powerPs: number }).nullable().default(null),
   trailerKind: trailerKind.nullable().default(null), technical: vehicleTechnical.optional(),
 });
+// Preserve unsupported propulsion on light vehicles instead of implicitly treating liquid fuel as a diesel model.
+export function catalogPowertrain(variant?: z.infer<typeof catalogVariant>) {
+  if (variant?.powertrainLabel === 'Petrol') return 'PETROL';
+  if (variant?.powertrainLabel?.split(/\s+/).includes('MHEV')) return 'HYBRID';
+  return undefined;
+}
 export const catalogCandidate = z.strictObject({
   ...base, kind: z.literal('CANDIDATE'), manufacturer: name, family: name, historic: z.boolean(),
 });
