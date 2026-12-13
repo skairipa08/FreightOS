@@ -14,7 +14,7 @@
 
 ### Uygulama checkpoint'leri
 
-Aşağıdaki 28 kontrol noktası test edilen uygulama sürümü `ecc08c82da3ff3d8ffb2cd71f149fbb8e6b94126` ile biter. Taban ile uygulama arasında 101 dosya değişti. Devir ve sonuç belgeleri ayrı kaydedildi. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
+Aşağıdaki 30 kontrol noktası uygulama sürümü `aa02b7ffb5872c9fa5886a75a04645f851c34641` ile biter. Taban ile uygulama arasında 101 dosya değişti. Devir ve sonuç belgeleri ayrı kaydedildi. Sonraki belgelerin SHA değerini `git rev-parse sprint/11.5-multi-vehicle-consolidation`, dosya listesini `git diff --name-status ff6a696..HEAD` verir.
 
 ```text
 1512cf12b51f16477cd3c9923055f6aac899dd60 feat(catalog): seed traceable multi-vehicle records and Turkish technical reference
@@ -45,6 +45,8 @@ d657d331eb0322892869436c0a7518f6acb64a78 feat(cpie): project remaining verified 
 a82ee147fee643567ae9cd9c040f58e1d38673fb docs(sprint-11.5): record tested revision, acceptance gaps and handoff
 dbe5ba0e30642b02027022ff934ced863d44193b feat(manifest): recheck remaining legs from dispatch position without changing approved costs
 ecc08c82da3ff3d8ffb2cd71f149fbb8e6b94126 feat(cpie): allocate common costs by verified planned tonne-km or weight
+3bf027d2e174bf62ad412522fe7956610c5e55f7 docs: record Sprint 11.5 allocation and remaining route verification
+aa02b7ffb5872c9fa5886a75a04645f851c34641 feat(manifest): rank equivalent final deliveries by daily profit or utilisation
 ```
 
 ## Kaynak ve araştırma
@@ -103,7 +105,7 @@ Aynı aracın sıradaki PLANNED seferi kimlik, sürüm, çıkış ve konumla pla
 
 Yol denetimi bir seçili sıra için en fazla 10 RoutingService çağrısı başlatır. 20 saniyeden sonra yeni bacak başlatılmaz. Gerçek sağlayıcı alt istekleri mevcut kota, zaman aşımı ve önbelleğe tabidir. Yeniden kontrol aralığı 30 saniyedir. 15 dakikalık canlı sonuç geçerliliği ve ayrı 15 dakikalık tahsis süresi vardır. Geçiş çakışması ve vergi belirsizliği kesin fiyatı engeller. Adres ve çıkış zamanı girilirse boş yaklaşım zaman aralığına dahildir. Bilinmeyen konuma km atanmaz.
 
-[CPIE](../packages/cpie/src/shared.ts) yük kg ekseninde enterpolasyon yapar. Her kesimde tüketim, ek enerji, şarj verimi, enerji fiyatı ve geçiş ayrıdır. Diğer km gideri, sefer sabiti ve hizmet toplamı açık senaryo girdileridir. Varsayılan gider dağıtımı kg oranına dayanır. Planlanan ton-km seçilirse her gönderinin yalnız araçta bulunduğu doğrulanmış kesimlerdeki taşıma işi kullanılır. Boş yaklaşım dahil ortak gider en büyük kalan yöntemiyle kuruş düzeyinde dağıtılır. Testte 10,01 tutar 4,29 ve 5,72 olarak paylaşıldı. Eksik kanıt, yük uyuşmazlığı veya sıfır payda tüm tutarı dağıtılmamış bırakır ve mutabakatı engeller. Kayıt seti değişirse yeni mutabakat gerekir. Eşdeğer, güncel ve doğrulanmış yol denetimleri aynı sayfadaki taslaklar arasında karşılaştırılabilir. CPIE senaryosunda hedef kaydedilir. Karşılaştırma net kârı en yükseğe ya da boş km veya toplam km değerini en düşüğe sıralar. Fark her zaman ilk işin kârına göredir. Temel seçenek ölçülemediyse fark boş kalır. Sıralamaya yalnız yol, maliyet ve zaman kontrollerinden geçen karşılaştırılabilir taslaklar girer. Bu yol canlı sağlayıcıyla sınanmadı.
+[CPIE](../packages/cpie/src/shared.ts) yük kg ekseninde enterpolasyon yapar. Her kesimde tüketim, ek enerji, şarj verimi, enerji fiyatı ve geçiş ayrıdır. Diğer km gideri, sefer sabiti ve hizmet toplamı açık senaryo girdileridir. Varsayılan gider dağıtımı kg oranına dayanır. Planlanan ton-km seçilirse her gönderinin yalnız araçta bulunduğu doğrulanmış kesimlerdeki taşıma işi kullanılır. Boş yaklaşım dahil ortak gider en büyük kalan yöntemiyle kuruş düzeyinde dağıtılır. Testte 10,01 tutar 4,29 ve 5,72 olarak paylaşıldı. Eksik kanıt, yük uyuşmazlığı veya sıfır payda tüm tutarı dağıtılmamış bırakır ve mutabakatı engeller. Kayıt seti değişirse yeni mutabakat gerekir. Eşdeğer, güncel ve doğrulanmış yol denetimleri aynı sayfadaki taslaklar arasında karşılaştırılabilir. CPIE senaryosunda hedef kaydedilir. Karşılaştırma net kâr, 24 saatlik kâr veya ton-km kullanımını en yükseğe, boş km veya toplam km değerini en düşüğe sıralar. Son sözleşmesi ilk işin tesliminden farklı olan seçenekler aynı adreste olsalar bile ayrı tutulur. Seçili ölçütü eksik olan planlar sıra almaz. Fark her zaman ilk işin kârına göredir. Temel seçenek ölçülemediyse fark boş kalır. Sıralamaya yalnız yol, maliyet ve zaman kontrollerinden geçen karşılaştırılabilir taslaklar girer. Bu yol canlı sağlayıcıyla sınanmadı.
 
 [Kalan kesim hesabı](../packages/cpie/src/shared.ts) son tamamlanmış duraktan sonraki doğrulanmış kesimlerin km, yol süresi ve enerji, geçiş ve km bazlı giderlerini toplar. Sefer sabiti ve hizmet toplamı ikinci kez eklenmez. Testte ikinci bacak için 24 enerji, 2 geçiş ve 10 km gideri ile toplam 36 bulunur. Değişen zaman, açık istisna veya fiili yük farkı kalan tahmini kapatır. GPS ölçümü değildir.
 
@@ -168,7 +170,7 @@ Geçiş denetimi bcf7a2f sürümünde tamamlandı. Sonraki üç kontrol noktası
 
 ## Kabul kararı
 
-Son uygulama sürümünde derleme, tip kontrolü, 88 birim testi, 10 odaklı API testi ve consolidation.spec.ts için 3 demo ve 1 özel tarayıcı testi geçti. Lint iki mevcut uyarı verdi. Test kümeleri örtüşür. Tam entegrasyon ve tarayıcı paketleri önceki sürümde çalıştırıldı. Son değişikliklerden sonra süreyi kısaltmak için tekrarlanmadı. Canlı pilot ve CI doğrulanmadı.
+Son sıralama değişikliğinde sözleşme ve API derlemeleri, web tip kontrolü ve 10/10 konsolidasyon birim testi geçti. Tarayıcı testi tekrarlanmadı. Önceki ecc08c8 sürümünde derleme, tip kontrolü, 88 birim testi, 10 odaklı API testi ve consolidation.spec.ts için 3 demo ve 1 özel tarayıcı testi geçti. Lint iki mevcut uyarı verdi. Test kümeleri örtüşür. Tam entegrasyon ve tarayıcı paketleri önceki sürümde çalıştırıldı. Son değişikliklerden sonra süreyi kısaltmak için tekrarlanmadı. Canlı pilot ve CI doğrulanmadı.
 
 ## Açık kabul işleri
 

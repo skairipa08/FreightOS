@@ -9,9 +9,9 @@
 | Aktif sprint | 11.5 |
 | Aktif Git dalı | sprint/11.5-multi-vehicle-consolidation |
 | Başlangıç commit'i | ff6a6964945a76559ebda1f39dff2ae3f810442b |
-| Son checkpoint commit'i | ecc08c82da3ff3d8ffb2cd71f149fbb8e6b94126 |
+| Son checkpoint commit'i | aa02b7ffb5872c9fa5886a75a04645f851c34641 |
 | Görev başlangıç zamanı | 2026-12-12T19:20:00+03:00 |
-| Son güncelleme zamanı | 2026-12-13T12:47:14+03:00 |
+| Son güncelleme zamanı | 2026-12-13T12:48:55+03:00 |
 | Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
 | Sonraki görev | Sprint 11.5 kısmi kabul. Açık işler docs/SPRINT_11_5_REPORT.md içinde. Sprint 12 başlamadı. |
@@ -683,3 +683,6 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - ecc08c82da3ff3d8ffb2cd71f149fbb8e6b94126 uygulama sürümü. Kalan rota olayı ve ton-km tahsisi kaydedildi. Son belge commit başlığı `docs: record Sprint 11.5 allocation and remaining route verification`.
 - pnpm build, typecheck, lint (iki uyarı), test (88), odaklı API (10), test:e2e consolidation.spec.ts (3) ve test:e2e:backend consolidation.spec.ts (1) geçti. Tam paketler tekrar edilmedi. Yerel deneme PostgreSQL kapalı.
 - Canlı rota, yasal kapsam, kalibrasyon, PostGIS CI ve saha pilotu açık. Önceki yayımlanmamış geçmiş korunarak yerel teslim yapıldı. Push, PR ve dağıtım yok.
+
+### 2026-12-13T12:48:55+03:00 · Sprint 11.5 karşılaştırma
+- aa02b7ffb5872c9fa5886a75a04645f851c34641 son teslim kapsamı, günlük kâr ve ton-km hedefleri. pnpm --filter @freightos/contracts build, pnpm --filter api exec tsc, pnpm --filter web typecheck ve node --test apps/api/dist/test/consolidation.unit.test.js (10/10) geçti. Tarayıcı paketi tekrarlanmadı. Açık kabul maddeleri sprint raporunda. Push ve Sprint 12 yok.
