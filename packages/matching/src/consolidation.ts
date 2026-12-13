@@ -178,6 +178,8 @@ export interface RoadLeg {
   source: string;
 }
 export interface SearchOptions {
+  slots?: number[];
+  firstStop?: string;
   order?: string[];
   fixed?: string[];
   onboard?: string[];
@@ -247,7 +249,9 @@ export function optimise(unit: Capacity, jobs: (Job | Omit<Job, 'price'>)[], opt
       }
       costs.push(road?.toll ?? null, energy?.cost ?? null);
       const [start, end] = pick ? job.pickup : job.delivery;
-      time = Math.max(time, start);
+      const slot = opts.slots?.[stops.length];
+      if (opts.slots && (slot === undefined || slot < time || slot < start)) hard.add('WINDOW');
+      time = Math.max(time, start, slot ?? start);
       if (time > end) hard.add('WINDOW');
       const service = pick ? job.shipment?.pickupMinutes : job.shipment?.deliveryMinutes;
       if (service === undefined) review.add('SERVICE_UNKNOWN');
@@ -305,6 +309,7 @@ export function optimise(unit: Capacity, jobs: (Job | Omit<Job, 'price'>)[], opt
     }
     for (const k of rest) {
       if (partial) return;
+      if (!order.length && opts.firstStop && opts.firstStop !== k) continue;
       if (k[0] === 'D' && rest.includes('P' + k.slice(1))) continue;
       // Insert new pairs around committed stops without enumerating permutations of the commitments.
       if (opts.fixed?.includes(k) && opts.fixed.find((f) => rest.includes(f)) !== k) continue;
@@ -323,12 +328,19 @@ export function optimise(unit: Capacity, jobs: (Job | Omit<Job, 'price'>)[], opt
       keys.slice().sort((a, b) => deadline(a) - deadline(b) || (a < b ? -1 : 1)),
     );
   }
+  // Same time slots, no invented travel times. Prefer releasing loaded mass earlier.
+  const exposure = (r: Result) =>
+    r.stops.reduce(
+      (sum, stop, i) => sum + stop.after.kg * ((r.stops[i + 1]?.arrival ?? stop.arrival) - stop.arrival),
+      0,
+    );
   results.sort(
     (a, b) =>
       Number(a.economics.cost === null) - Number(b.economics.cost === null) ||
       Number(a.economics.cost) - Number(b.economics.cost) ||
       Number(a.km === null) - Number(b.km === null) ||
       Number(a.km) - Number(b.km) ||
+      (opts.slots ? exposure(a) - exposure(b) : 0) ||
       a.end - b.end ||
       (a.order.join() < b.order.join() ? -1 : 1),
   );
@@ -506,4 +518,57 @@ export function drawbarPayload(
     t.axleLimitsKg.reduce((a, b) => a + b, 0) - tail,
   );
   return kg > 0 ? kg : null;
+}
+
+// Joint insertion is a feasibility screen, never a price quote or reservation.
+export function jointInsertions(
+  unit: Capacity,
+  committed: Job[],
+  extras: Omit<Job, 'price'>[],
+  opts: Pick<SearchOptions, 'fixed' | 'start' | 'nextJobAt' | 'deadlineReached'>,
+) {
+  const groups: { ids: string[]; order: string[]; peakKg: number; review: string[]; end: number }[] = [];
+  const pool = extras.slice(0, 8);
+  const max = Math.min(5 - committed.length, pool.length);
+  let checked = 0,
+    partial = extras.length > pool.length && max >= 2;
+  const budget = 720;
+  // Interleave group sizes so one large, difficult subset cannot consume the entire search.
+  const subsets: number[][] = [];
+  for (let mask = 1; mask < 1 << pool.length; mask++) {
+    const indices = pool.map((_, i) => i).filter((i) => mask & (1 << i));
+    if (indices.length >= 2 && indices.length <= max) subsets.push(indices);
+  }
+  const queues = Array.from({ length: Math.max(0, max - 1) }, (_, i) =>
+    subsets.filter((x) => x.length === max - i),
+  );
+  while (queues.some((q) => q.length)) {
+    for (const queue of queues) {
+      const indices = queue.shift();
+      if (!indices) continue;
+      if (checked >= budget || opts.deadlineReached?.()) {
+        partial = true;
+        break;
+      }
+      const added = indices.map((i) => pool[i]);
+      const search = optimise(unit, [...committed, ...added], { ...opts, limit: Math.min(90, budget - checked) });
+      checked += search.checked;
+      partial ||= search.partial;
+      const r = search.best;
+      if (r)
+        groups.push({
+          ids: added.map((x) => x.id),
+          order: r.order,
+          peakKg: Math.max(...r.stops.map((x) => x.after.kg)),
+          review: r.review,
+          end: r.end,
+        });
+    }
+    if (checked >= budget || opts.deadlineReached?.()) {
+      partial ||= queues.some((q) => q.length);
+      break;
+    }
+  }
+  groups.sort((a, b) => b.ids.length - a.ids.length || a.end - b.end || a.peakKg - b.peakKg);
+  return { groups: groups.slice(0, 5), checked, partial: partial || groups.length > 5 };
 }

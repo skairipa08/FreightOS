@@ -215,6 +215,13 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await expect(panel.locator('.ml-event')).toContainText('600 kg');
     await click('Alımı kaydet');
     await carrier.setViewportSize({ width: 390, height: 844 });
+    const reorder = panel.locator('.ml-reorder');
+    await reorder.locator('summary').click();
+    await reorder.locator('select').selectOption({ index: 2 });
+    await click('Yeni sırayı göster');
+    await reorder.locator('input').fill('Test slot agreement');
+    await click('Yeni sırayı onayla');
+    await expect(panel.locator('.ml-event')).toContainText('Koli 1');
     const remaining = panel.locator('.ml-recheck');
     await remaining.locator('summary').click();
     for (const [name, value] of Object.entries({
@@ -235,7 +242,7 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
       await pod.locator('[name=recipientName]').fill('Test ' + i);
       await pod.locator('.epod-submit-bar button').click();
       await click('Teslimi kaydet');
-      if (!i) await expect(panel.locator('.ml-event')).toContainText('400 kg');
+      if (!i) await expect(panel.locator('.ml-event')).toContainText('600 kg');
     }
     await click('Seferi bitir');
     await expect(panel.locator('.ml-route header')).toContainText('Tamamlandı');

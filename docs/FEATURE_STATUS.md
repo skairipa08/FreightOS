@@ -141,6 +141,12 @@ Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
 
 - Devam checkpoint’i seçili kamyon rotasının çerçevelenmesini, masaüstü yük özetini, CPIE parasal karşılaştırmasını ve pilot maliyet profili geri dönüşünü ekler. Tam kapsam ve uzak CI bekliyor.
 
+## Sprint 11.5.2 · Ek yük grupları ve kalan duraklar
+
+- Özel taşıyıcı ekranında **Ek yük ara** tekil sonuçların yanında birlikte sığan 2–4 ek yükü gösterir. Toplam en fazla beş iştir. En fazla 20 ilan arasından tekil ön kontrolden geçen ilk sekiz aday, mevcut durakların sırası korunarak birlikte sınanır. Grup başına 90, toplam 720 ek sıra ve tekil taramayla ortak 350 ms sınırı vardır. En fazla beş seçenek gösterilir. Öncelik daha fazla ek iş, erken bitiş ve daha düşük tepe yüküdür. Açık ilanlar otomatik rezerve edilmez.
+- **Kalan durakları optimize et** çalışan seferlerde mevcut saatleri kullanır. Tamamlanmış duraklar ve araçtaki yük korunur. En fazla 192 sıra değerlendirilir. Otomatik seçim, planlanan saatler arasında taşınan kg × dakika toplamını azaltmayı hedefler. Operatör sıradaki durağı seçebilir. Yeni zamanların ilan aralıklarına uyması, ayrıca operatörün tarafların saat onayını ve yol kontrolünü kaydetmesi gerekir. Açık teslim istisnası, bekleyen ePOD veya eski plan sürümü değişikliği engeller.
+- POST /manifests/:id/reorder önizleme ve sürümlü onay sunar. Yeni sıra sefer, bildirim ve teslim kanıtı akışlarına yansır. İlk ekonomik senaryo ve muhasebe dağıtım temeli korunur. Yol ve ücretler otomatik doğrulanmaz. Güncel konumla kalan yol yeniden denetlenebilir.
+
 ## Sprint 11.5.1 · Sekiz hedefli iyileştirme
 
 1. Rota, işlem, CMR ve belge uyarıları için Türkçe, İngilizce ve Almanca açıklamalar kullanılır.

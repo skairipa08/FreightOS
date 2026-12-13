@@ -188,6 +188,8 @@ export const roadReview = z.object({
 export type RoadReview = z.infer<typeof roadReview>;
 export const scanRequest = z.strictObject({ version: count });
 export const manifestView = z.object({
+  reordered: z.boolean().optional(),
+  approvedOrder: z.string().array().optional(),
   weights: objectiveWeights.optional(),
   lastScan: z
     .object({ checkedAt: z.iso.datetime(), checked: z.number(), orders: z.number(), partial: z.boolean() })
@@ -346,7 +348,30 @@ export const manifestView = z.object({
 });
 export type ManifestView = z.infer<typeof manifestView>;
 
+export const reorderRequest = z.strictObject({
+  version: count,
+  firstStop: z.string().max(40).optional(),
+  confirm: z
+    .strictObject({ order: z.string().max(40).array().min(2).max(10), review: z.string().trim().min(8).max(500) })
+    .optional(),
+});
+export const reorderResult = z.object({
+  plan: manifestView.optional(),
+  stops: manifestStop.array(),
+  checked: z.number(),
+  partial: z.boolean(),
+  review: z.string().array(),
+});
 export const insertionScan = z.object({
+  groups: z.array(
+    z.object({
+      ids: id.array(),
+      order: z.string().array(),
+      peakKg: z.number(),
+      review: z.string().array(),
+      end: z.number(),
+    }),
+  ),
   planId: id,
   version: count,
   checkedAt: z.iso.datetime(),

@@ -17,6 +17,8 @@ import {
   planRequest,
   roadReview,
   roadReviewRequest,
+  reorderRequest,
+  reorderResult,
   type RoadReviewRequest,
   registeredTechnical,
   type PlanAction,
@@ -33,7 +35,14 @@ import {
   costManifest,
   decimal,
 } from '@freightos/cpie';
-import { drawbarPayload, combinations, optimise, type Job, type Capacity } from '@freightos/matching';
+import {
+  drawbarPayload,
+  combinations,
+  optimise,
+  jointInsertions,
+  type Job,
+  type Capacity,
+} from '@freightos/matching';
 import { buildTruckRouteProfile, commercialScope } from '@freightos/routing';
 import type { Prisma, PlanState, TripStatus } from '@prisma/client';
 import { z } from 'zod';
@@ -251,10 +260,11 @@ async function calculate(tx: Tx, organizationId: string, input: PlanRequest) {
   };
   return { snapshot, ordered, vehicle, trailer, driver, starts, ends };
 }
-type Snapshot = Awaited<ReturnType<typeof calculate>>['snapshot'] & { roads?: RoadReview };
+type Approved = Awaited<ReturnType<typeof calculate>>['snapshot'];
+type Snapshot = Approved & { roads?: RoadReview; itinerary?: NonNullable<Approved['search']['best']>['stops'] };
 function revisionBase(s: Snapshot) {
-  const { roads, ...base } = s;
-  return { roads, base };
+  const { roads, itinerary, ...base } = s;
+  return { roads, itinerary, base };
 }
 function price(s: Snapshot, offset = 0) {
   const { roads, energyProfile, input, jobs, search } = s;
@@ -268,7 +278,7 @@ function price(s: Snapshot, offset = 0) {
     roads.legs.some((l) => !l.provider || l.status !== 'VERIFIED_TRUCK_ROUTE')
   )
     return null;
-  const stops = search.best.stops.slice(offset);
+  const stops = (s.itinerary ?? search.best.stops).slice(offset);
   const result = costManifest(
     jobs,
     input.rates,
@@ -441,7 +451,9 @@ function show(row: Row) {
         return !roads || !roads.legs.length || roads.legs.some((l) => l.status !== 'VERIFIED_TRUCK_ROUTE');
       return true;
     }),
-    stops: best?.stops ?? [],
+    stops: snapshot.itinerary ?? best?.stops ?? [],
+    reordered: !!snapshot.itinerary,
+    approvedOrder: best?.order,
     ...(best ?? search.baseline).economics,
     ...priced,
     ...state,
@@ -650,6 +662,7 @@ export class ManifestController {
         take: 21,
       });
       const items: z.infer<typeof insertionScan>['items'] = [];
+      const pool: Omit<Job, 'price'>[] = [];
       const deadline = Date.now() + 350;
       let orders = 0,
         partial = candidates.length > 20;
@@ -687,6 +700,7 @@ export class ManifestController {
         orders += result?.checked ?? 0;
         if (result?.partial) partial = true;
         const best = result?.best;
+        if (best) pool.push(job);
         items.push({
           id: candidate.id,
           version: candidate.version,
@@ -700,6 +714,14 @@ export class ManifestController {
         });
       }
       items.sort((a, b) => Number(a.peakKg === null) - Number(b.peakKg === null));
+      const joint = jointInsertions(snapshot.capacity, snapshot.jobs, pool, {
+        fixed,
+        start: snapshot.input.origin ? +starts : earliest,
+        nextJobAt: ceiling,
+        deadlineReached: () => Date.now() >= deadline,
+      });
+      orders += joint.checked;
+      partial ||= joint.partial;
       const summary = { checkedAt: now.toISOString(), checked: items.length, orders, partial };
       if (version !== undefined) {
         // Keep the versioned decision evidence without copying listing text or private addresses.
@@ -709,7 +731,8 @@ export class ManifestController {
           fixed,
           earliest,
           ceiling,
-          limits: { listings: 20, ordersPerListing: 45, milliseconds: 350 },
+          groups: joint.groups,
+          limits: { jointOrders: 720, shortlist: 8, listings: 20, ordersPerListing: 45, milliseconds: 350 },
           candidates: items.map(({ id, version, pickupPosition, deliveryPosition, peakKg, reasons }) => ({
             id,
             version,
@@ -729,6 +752,7 @@ export class ManifestController {
         await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: id }, tx);
       }
       return insertionScan.parse({
+        groups: joint.groups,
         ...summary,
         items,
         planId: id,
@@ -770,6 +794,149 @@ export class ManifestController {
     });
   }
 
+  @Post(':id/reorder')
+  @OrganizationAccess('marketplace-book')
+  @Contract({ ...scoped, body: reorderRequest, result: reorderResult })
+  reorder(
+    @Req() req: ApiRequest,
+    @Param('id', new SchemaPipe(idSchema)) id: string,
+    @Body(new SchemaPipe(reorderRequest)) body: z.infer<typeof reorderRequest>,
+  ) {
+    return this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
+      const { userId: actorId } = await marketActor(tx, req, 'carrier');
+      const row = await tx.sharedPlan.findFirst({ where: { id, organizationId, state: 'RUNNING' }, include });
+      if (!row?.tripId || !row.trip) throw new NotFoundException();
+      if (row.version !== body.version) fail('STALE_VERSION');
+      const saved = row.snapshot as unknown as Snapshot;
+      const { base } = revisionBase(saved);
+      const { snapshot, ordered } = await calculate(tx, organizationId, base.input);
+      if (canonical(base) !== canonical(snapshot) || !snapshot.search.best) fail('STALE_PLAN');
+      const current = progress(row);
+      const previous = saved.itinerary ?? snapshot.search.best.stops;
+      const pending = previous.slice(current.next);
+      if (
+        current.interrupted ||
+        pending.length < 2 ||
+        pending[0].arrival < Date.now() ||
+        (await tx.epodRecord.findFirst({
+          where: { organizationId, tripId: row.tripId, stopSequence: { gt: current.next }, isCurrent: true },
+          select: { id: true },
+        }))
+      )
+        fail('INVALID_STOP');
+      // Keep all accepted clock slots and the completed prefix. Only an operator
+      // who has checked the revised appointments can apply the proposal.
+      const finished = previous.slice(0, current.next);
+      const onboard = finished.at(-1)?.onboard ?? [];
+      if (Math.abs((finished.at(-1)?.after.kg ?? 0) - current.actualKg) > 1e-6) fail('INVALID_STOP');
+      const jobs: Job[] = snapshot.jobs
+        .filter((j) => pending.some((x) => x.key.slice(1) === j.id))
+        .map((j) => {
+          const booking = ordered.find((r) => r.id === j.id)!;
+          const terms = marketTerms.parse((booking.snapshot as { listing: unknown }).listing);
+          return {
+            ...j,
+            pickup: [Date.parse(terms.pickup.start), Date.parse(terms.pickup.end)],
+            delivery: [Date.parse(terms.delivery.start), Date.parse(terms.delivery.end)],
+          };
+        });
+      const result = optimise(snapshot.capacity, jobs, {
+        onboard,
+        firstStop: body.firstStop,
+        slots: pending.map((x) => x.arrival),
+        start: pending[0].arrival,
+        nextJobAt: +row.ends,
+        limit: 192,
+      });
+      const best = result.best;
+      const preview = {
+        stops: best?.stops ?? [],
+        checked: result.checked,
+        partial: result.partial,
+        review: best?.review ?? result.rejected,
+      };
+      if (!body.confirm) return reorderResult.parse(preview);
+      if (
+        !best ||
+        canonical(best.order) !== canonical(body.confirm.order) ||
+        canonical(best.order) === canonical(pending.map((x) => x.key))
+      )
+        fail('ORDER');
+      const itinerary = [...finished, ...best.stops];
+      const input = base.input;
+      for (const r of ordered) {
+        if (!r.freightId) fail('BOOKING_CHANGED');
+        await verifyAssignment(
+          tx,
+          organizationId,
+          {
+            vehicleId: input.vehicleId,
+            driverId: input.driverId,
+            trailerId: input.trailerId,
+            freightId: r.freightId,
+            status: 'PLANNED',
+            plannedPickup: row.starts.toISOString(),
+            plannedDelivery: row.ends.toISOString(),
+            requiredEquipment: marketTerms.parse((r.snapshot as { listing: unknown }).listing).equipment,
+            note: null,
+          },
+          row.tripId,
+          current.actualKg,
+          {
+            sharedPlanId: id,
+            enforceMandatoryDocuments:
+              process.env.NODE_ENV === 'production' ||
+              process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK === 'true',
+          },
+        );
+        if (best.order.some((k) => k.slice(1) === r.id))
+          await notice(tx, r.listing.organizationId, 'TRANSPORT_STATUS', r.id);
+      }
+      const last = itinerary.at(-1)!;
+      const first = itinerary[0];
+      await tx.trip.update({
+        where: { id: row.tripId, version: row.trip.version },
+        data: {
+          version: { increment: 1 },
+          snapshot: json({
+            ...(row.trip.snapshot as object),
+            originCity: first.site,
+            destinationCity: last.site,
+            originCountry: ordered.find((r) => r.id === first.key.slice(1))!.freight!.originCountry,
+            destinationCountry: ordered.find((r) => r.id === last.key.slice(1))!.freight!.destinationCountry,
+            weightKg: Math.max(...itinerary.map((s) => s.after.kg)),
+          }),
+        },
+      });
+      const updated = await tx.sharedPlan.update({
+        where: { id, version: body.version },
+        data: {
+          version: { increment: 1 },
+          snapshot: json({ ...saved, itinerary }),
+          events: {
+            create: {
+              version: body.version,
+              actorId,
+              detail: json({
+                reorder: {
+                  previous: pending.map((x) => x.key),
+                  slots: best.stops.map(({ key, arrival }) => ({ key, arrival })),
+                  review: body.confirm.review,
+                  algorithm: 'slots/1',
+                  checked: result.checked,
+                  partial: result.partial,
+                },
+              }),
+            },
+          },
+        },
+        include,
+      });
+      await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: id }, tx);
+      return reorderResult.parse({ ...preview, plan: show(updated) });
+    });
+  }
+
   // Never hold a database transaction across geocoding, routing or quota waits.
   @Post(':id/roads')
   @OrganizationAccess('marketplace-book')
@@ -791,31 +958,32 @@ export class ManifestController {
       if (running && request.version !== plan.version) fail('STALE_VERSION');
       const { input } = plan.snapshot as unknown as Snapshot;
       const data = await calculate(tx, organizationId, input);
-      const { roads: priorRoads, base: saved } = revisionBase(plan.snapshot as unknown as Snapshot);
+      const { roads: priorRoads, itinerary, base: saved } = revisionBase(plan.snapshot as unknown as Snapshot);
       if (canonical(data.snapshot) !== canonical(saved)) fail('STALE_PLAN');
       const prior = running ? latestReview(plan) : priorRoads;
       if (prior && Date.now() - Date.parse(prior.checkedAt) < 30000) fail('RECENT_ROUTE');
       const best = data.snapshot.search.best;
       if (!best) fail('ORDER');
       const state = progress(plan);
+      const stops = itinerary ?? best.stops;
       if (
         running &&
         (state.interrupted ||
-          !best.stops[state.next] ||
-          Math.abs((best.stops[state.next - 1]?.after.kg ?? 0) - state.actualKg) > 1e-6)
+          !stops[state.next] ||
+          Math.abs((stops[state.next - 1]?.after.kg ?? 0) - state.actualKg) > 1e-6)
       )
         fail('INVALID_STOP');
       if (running && Date.parse(request.origin.departureAt) < Date.now() - 300000) fail('START_WINDOW');
       const active = running
         ? { origin: request.origin, offset: state.next, actualKg: state.actualKg }
         : undefined;
-      return { ...data, version: plan.version, active };
+      return { ...data, version: plan.version, active, stops };
     });
     const { snapshot, ordered, vehicle, version, active } = original;
     const origin = active?.origin ?? snapshot.input.origin;
     const offset = active?.offset ?? 0;
     const { input, search } = snapshot;
-    const best = search.best!;
+    const best = { ...search.best!, stops: original.stops };
     const status = await this.routing.getProviders(req);
     const provider = status.primaryProvider;
     const enabled =
@@ -1191,13 +1359,15 @@ export class ManifestController {
         search.best
       ) {
         const current = progress(row);
-        const stop = search.best.stops[current.next];
+        const revised = (row.snapshot as unknown as Snapshot).itinerary;
+        const stops = revised ?? search.best.stops;
+        const stop = stops[current.next];
         const retry = Date.parse(cmd.retryAt);
         if (!current.interrupted || !stop || retry <= Math.max(+now, stop.arrival)) fail('INVALID_RETRY');
         const departure = retry + stop.departure - stop.arrival;
-        const following = search.best.stops[current.next + 1];
+        const following = stops[current.next + 1];
         const { roads } = row.snapshot as unknown as Snapshot;
-        const travel = roads?.legs[current.next + 1];
+        const travel = revised ? undefined : roads?.legs[current.next + 1];
         if (
           following &&
           (departure >= following.arrival ||
@@ -1303,7 +1473,12 @@ export class ManifestController {
               version,
               detail: json(
                 action === 'RESCHEDULE'
-                  ? { command: cmd, stop: search.best!.order[progress(row).next] }
+                  ? {
+                      command: cmd,
+                      stop: ((row.snapshot as unknown as Snapshot).itinerary ?? search.best!.stops)[
+                        progress(row).next
+                      ].key,
+                    }
                   : action === 'RECONCILE'
                     ? { command: cmd, ledger: journal(row, cmd.directCosts) }
                     : cmd,

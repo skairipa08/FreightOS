@@ -168,7 +168,8 @@ export class EpodService {
       const shared=await tx.sharedPlan.findFirst({where:{organizationId,tripId},select:{state:true,snapshot:true,events:{select:{detail:true},orderBy:{version:'asc'}}}});
       if(shared){
         const current=progress(shared);
-        const order=(shared.snapshot as {search:{best:{order:string[]}}}).search.best.order;
+        const saved=shared.snapshot as {itinerary?:{key:string}[];search:{best:{order:string[]}}};
+        const order=saved.itinerary?.map(s=>s.key)??saved.search.best.order;
         if(shared.state!=='RUNNING'||!order[current.next]?.startsWith('D')||input.stopSequence!==current.next+1||
           input.expectedQuantity!==current.remaining.reduce((a,b)=>a+b,0)||input.unitLabel!=='piece'||
           [input.deliveredQuantity,input.damagedQuantity,input.missingQuantity].some(n=>n!=null&&!Number.isInteger(n))){

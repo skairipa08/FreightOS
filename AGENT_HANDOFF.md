@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 (çalışma ayarı doğrulanmadı) |
-| Aktif sprint | 11.5.1 |
-| Aktif Git dalı | codex/sprint-11.5.1 |
-| Başlangıç commit'i | 15a1b0fa0474a72df7a73dcde32e126bab64effb |
-| Son checkpoint commit'i | 0019f7de1c38ccd39706d6b1c8fe218c800e02b1 |
-| Görev başlangıç zamanı | 2026-12-13T13:19:43+03:00 |
-| Son güncelleme zamanı | 2026-12-13T13:27:26+03:00 |
+| Aktif sprint | 11.5.2 |
+| Aktif Git dalı | codex/sprint-11.5.2 |
+| Başlangıç commit'i | 4c43af3011fc41815ababe0b768efcdbdabe9458 |
+| Son checkpoint commit'i | e8216b60440e34cd587bfad34821c8295a63064a |
+| Görev başlangıç zamanı | 2026-12-13T15:58:20+03:00 |
+| Son güncelleme zamanı | 2026-12-13T16:02:36+03:00 |
 | Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | 11.5.1 sekiz madde teslimi. Taslak PR ve CI incelemesi. Sprint 12 başlamadı. |
+| Sonraki görev | 11.5.2 yalnız iki madde teslim edildi. Taslak PR incelemesi. Sprint 12 başlamadı. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -712,3 +712,8 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - 15a1b0f tabanı, 4034a5c hesap ve geçmiş, 0019f7d arayüz, son commit başlığı `docs and copy: close the eight Sprint 11.5.1 items`. Yalnız kullanıcı listesinin ilk sekiz maddesi. Yeni bağımlılık veya şema değişikliği yok.
 - API ve web derlendi, web tip kontrolü geçti. Ayrı yerel PostgreSQL 55115 üzerinde 12 birim ve 1 entegrasyon, ardından özel Playwright consolidation.spec.ts 1/1 geçti. Son belge uyarılarının metin değişikliği sonrasında belge paketleri ve uzun testler çalıştırılmadı. Test kümesi kapatıldı. 3000/3001 hizmetleri korundu.
 - GitHub hedefi sprint/11.5-multi-vehicle-consolidation. Ana dala birleştirme ve dağıtım yok. Otomatik next-env.d.ts farkı ve yerel ZIP kapsam dışı. Ayrıntılar docs/FEATURE_STATUS.md içinde.
+
+### 2026-12-13T16:02:36+03:00 · Sprint 11.5.2
+- 4c43af3 → e8216b6 → `feat(web): preview grouped loads and confirm remaining stop changes`. Önceki PR #11 Quality kontrolünde kapalı dönüş gideri ayrıntılarına bakan iki eski test başarısız. Kapsam dışı bırakıldı.
+- Yalnız ek yük grupları ve kalan durak optimizasyonu. Sınırlar docs/FEATURE_STATUS.md içinde. Mevcut ilan, rezervasyon, saat, kapasite, sürüm ve teslim kanıtı denetimleri korunur. Ücretli yol servisi çağrılmadı. Yeni bağımlılık veya migration yok.
+- Sözleşme, eşleştirme, API ve web derlendi. Yerel 55115 üzerinde 14 birim ve 1 PostgreSQL testi, ayrıca pnpm test:e2e:backend consolidation.spec.ts (8,8 s) geçti. İki teslimin yer değiştirmesi, yenileme ve ePOD kapanışı sınandı. Uzun paketler çalıştırılmadı. Yerel ZIP ve otomatik next-env.d.ts değişikliği korunuyor. PR tabanı codex/sprint-11.5.1. Ana dal ve dağıtım kapsam dışı.
