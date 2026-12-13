@@ -212,6 +212,24 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       assert.match(JSON.stringify(conflict.body), /RESOURCE_OVERLAP/);
       await http.post(holdUrl).set(b.headers).send({ action: 'RELEASE', version: 2 }).expect(201);
       await http.get(scanPath).set(b.headers).expect(200);
+      await http.post(scanPath).set(c.headers).send({ version: 1 }).expect(404);
+      const recorded = (await http.post(scanPath).set(b.headers).send({ version: 1 }).expect(201)).body;
+      assert.equal(recorded.version, 2);
+      await http.post(scanPath).set(b.headers).send({ version: 1 }).expect(409);
+      const archivedScan = await prisma.planEvent.findUniqueOrThrow({
+        where: { planId_version: { planId: baseline.id, version: 1 } },
+      });
+      const detail = JSON.stringify(archivedScan.detail);
+      assert.ok(detail.includes(id) && !detail.includes(terms.title) && !detail.includes(terms.originAddress));
+      const reloaded = (
+        await http
+          .get(route + '?limit=50')
+          .set(b.headers)
+          .expect(200)
+      ).body.find((v: { id: string }) => v.id === baseline.id);
+      assert.equal(reloaded.lastScan.checked, recorded.checked);
+      assert.equal(reloaded.lastScan.candidates, undefined);
+      assert.equal(reloaded.next, 0);
     }
     const bid = await http
       .post(market + '/listings/' + id + '/bids')

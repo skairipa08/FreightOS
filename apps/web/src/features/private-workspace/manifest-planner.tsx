@@ -61,13 +61,26 @@ export function ManifestPlanner({
   const [damageStop, setDamageStop] = useState('');
   const [evidence, setEvidence] = useState<string>();
   const plan = plans.data?.find((p) => p.id === selected) ?? plans.data?.[0];
-  const scan = useQuery({
-    queryKey: [...key, 'insertions', plan?.id, plan?.version],
-    enabled: false,
-    retry: false,
-    queryFn: ({ signal }) =>
-      request('/manifests/' + plan!.id + '/candidates', insertionScan, { organizationId, signal }),
+  const scan = useMutation({
+    mutationFn: (target: ManifestView) =>
+      request('/manifests/' + target.id + '/candidates', insertionScan, {
+        organizationId,
+        method: 'POST',
+        body: { version: target.version },
+      }),
+    onSuccess: async (result) => {
+      client.setQueryData<ManifestView[]>(key, (old) =>
+        old?.map((row) =>
+          row.id === result.planId && row.version === result.version - 1
+            ? { ...row, version: result.version }
+            : row,
+        ),
+      );
+      await client.invalidateQueries({ queryKey: key, exact: true });
+    },
   });
+  const scanned =
+    scan.data && scan.data.planId === plan?.id && scan.data.version === plan.version ? scan.data : undefined;
   const motor = fleet.data?.items.find((v) => v.id === vehicle);
   const submit = useMutation({
     mutationFn: (
@@ -106,7 +119,7 @@ export function ManifestPlanner({
       !b.transportStatus &&
       b.listing.mode === 'LTL',
   );
-  const busy = submit.isPending;
+  const busy = submit.isPending || scan.isPending;
   const num = (n: number | null) => (n === null ? '—' : n.toLocaleString(locale, { maximumFractionDigits: 3 }));
   const title = (id: string) => plan?.jobs.find((j) => j.id === id)?.title;
   const states = {
@@ -457,24 +470,25 @@ export function ManifestPlanner({
               )}
               {!context.demo && plan.state === 'DRAFT' && plan.stops.length > 0 && plan.jobs.length < 5 && (
                 <div>
-                  <Button
-                    className="secondary"
-                    disabled={busy || scan.isFetching}
-                    onClick={() => void scan.refetch()}
-                  >
+                  <Button className="secondary" disabled={busy} onClick={() => scan.mutate(plan)}>
                     {tr('Ek yük ara', 'Find additional freight', 'Beiladung suchen')}
                   </Button>
-                  <OperationResult
-                    pending={scan.isFetching}
-                    error={scan.error}
-                    retry={() => void scan.refetch()}
-                  />
-                  {scan.data && (
+                  <OperationResult pending={scan.isPending} error={scan.error} retry={() => scan.mutate(plan)} />
+                  {!scanned && plan.lastScan && (
+                    <small>
+                      {tr('Son tarama', 'Last scan', 'Letzte Suche')} ·{' '}
+                      {formatOperationTime(plan.lastScan.checkedAt, locale, timeZone)} · {plan.lastScan.checked}{' '}
+                      {tr('ilan', 'listings', 'Inserate')} · {plan.lastScan.orders}{' '}
+                      {tr('sıra', 'orders', 'Reihenfolgen')}{' '}
+                      {plan.lastScan.partial && tr('· Kısmi', '· Partial', '· Teilweise')}
+                    </small>
+                  )}
+                  {scanned && (
                     <div aria-live="polite">
                       <p>
-                        {scan.data.checked} {tr('ilan', 'listings', 'Inserate')} · {scan.data.orders}{' '}
+                        {scanned.checked} {tr('ilan', 'listings', 'Inserate')} · {scanned.orders}{' '}
                         {tr('sıra', 'orders', 'Reihenfolgen')}{' '}
-                        {scan.data.partial && tr('· Kısmi tarama', '· Partial scan', '· Teilsuche')}
+                        {scanned.partial && tr('· Kısmi tarama', '· Partial scan', '· Teilsuche')}
                       </p>
                       <small>
                         {tr(
@@ -483,7 +497,7 @@ export function ManifestPlanner({
                           'Vorprüfung. Strecke und Kosten ungeprüft. Keine Erlöse oder Reservierungen aus Inseraten.',
                         )}
                       </small>
-                      {scan.data.items.map((r) => (
+                      {scanned.items.map((r) => (
                         <div key={r.id}>
                           <a
                             href={

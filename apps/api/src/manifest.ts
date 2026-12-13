@@ -8,6 +8,7 @@ import {
   idSchema,
   manifestView,
   insertionScan,
+  scanRequest,
   publicMarketTerms,
   marketTerms,
   marketBidTerms,
@@ -381,6 +382,7 @@ function show(row: Row) {
   }
   return manifestView.parse({
     ...row,
+    lastScan: (row.events.at(-1)?.detail as { candidateScan?: unknown } | undefined)?.candidateScan,
     activeReview,
     roads,
     nextTrip: (row.snapshot as unknown as Snapshot).nextTrip,
@@ -512,10 +514,26 @@ export class ManifestController {
   @OrganizationAccess('marketplace-book')
   @Contract({ ...scoped, result: insertionScan })
   async candidates(@Req() req: ApiRequest, @Param('id', new SchemaPipe(idSchema)) id: string) {
+    return this.scanCandidates(req, id);
+  }
+
+  @Post(':id/candidates')
+  @OrganizationAccess('marketplace-book')
+  @Contract({ ...scoped, body: scanRequest, result: insertionScan })
+  async saveCandidates(
+    @Req() req: ApiRequest,
+    @Param('id', new SchemaPipe(idSchema)) id: string,
+    @Body(new SchemaPipe(scanRequest)) body: z.infer<typeof scanRequest>,
+  ) {
+    return this.scanCandidates(req, id, body.version);
+  }
+
+  private scanCandidates(req: ApiRequest, id: string, version?: number) {
     return this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
       await marketActor(tx, req, 'carrier');
       const row = await tx.sharedPlan.findFirst({ where: { organizationId, id, state: 'DRAFT' } });
       if (!row) throw new NotFoundException();
+      if (version !== undefined && row.version !== version) fail('STALE_VERSION');
       const { base } = revisionBase(row.snapshot as unknown as Snapshot);
       const { snapshot, vehicle, trailer, driver, ordered, starts, ends } = await calculate(
         tx,
@@ -647,7 +665,40 @@ export class ManifestController {
         });
       }
       items.sort((a, b) => Number(a.peakKg === null) - Number(b.peakKg === null));
-      return { items, checked: items.length, orders, partial };
+      const summary = { checkedAt: now.toISOString(), checked: items.length, orders, partial };
+      if (version !== undefined) {
+        // Keep the versioned decision evidence without copying listing text or private addresses.
+        const candidateScan = {
+          ...summary,
+          algorithm: snapshot.search.algorithm,
+          fixed,
+          earliest,
+          ceiling,
+          limits: { listings: 20, ordersPerListing: 45, milliseconds: 350 },
+          candidates: items.map(({ id, version, pickupPosition, deliveryPosition, peakKg, reasons }) => ({
+            id,
+            version,
+            pickupPosition,
+            deliveryPosition,
+            peakKg,
+            reasons,
+          })),
+        };
+        await tx.sharedPlan.update({
+          where: { id, organizationId, version, state: 'DRAFT' },
+          data: {
+            version: { increment: 1 },
+            events: { create: { version, actorId: req.scope!.userId, detail: json({ candidateScan }) } },
+          },
+        });
+        await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: id }, tx);
+      }
+      return insertionScan.parse({
+        ...summary,
+        items,
+        planId: id,
+        version: row.version + (version === undefined ? 0 : 1),
+      });
     });
   }
 

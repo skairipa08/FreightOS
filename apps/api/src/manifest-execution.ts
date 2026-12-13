@@ -12,6 +12,7 @@ export function progress(row: { snapshot: unknown; events: { detail: unknown }[]
   let retryAt: string | undefined;
   let scheduleChanged = false;
   const events = row.events.flatMap((e) => {
+    if ((e.detail as { candidateScan?: unknown }).candidateScan) return [];
     const road = (e.detail as { routeReview?: { active?: unknown } }).routeReview;
     if (road) {
       if (road.active) scheduleChanged = true;

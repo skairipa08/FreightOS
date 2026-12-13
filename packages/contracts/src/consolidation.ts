@@ -177,7 +177,11 @@ export const roadReview = z.object({
   positioning: roadLeg.optional(),
 });
 export type RoadReview = z.infer<typeof roadReview>;
+export const scanRequest = z.strictObject({ version: count });
 export const manifestView = z.object({
+  lastScan: z
+    .object({ checkedAt: z.iso.datetime(), checked: z.number(), orders: z.number(), partial: z.boolean() })
+    .optional(),
   allocationBasis: allocationBasis.optional(),
   objective: planObjective.optional(),
   id,
@@ -307,6 +311,9 @@ export const manifestView = z.object({
 export type ManifestView = z.infer<typeof manifestView>;
 
 export const insertionScan = z.object({
+  planId: id,
+  version: count,
+  checkedAt: z.iso.datetime(),
   checked: z.number(),
   partial: z.boolean(),
   orders: z.number(),
