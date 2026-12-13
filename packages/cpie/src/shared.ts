@@ -180,3 +180,31 @@ export function costManifest(
     },
   };
 }
+
+// Remaining whole legs in the reviewed scenario. This is not live odometry or actual spend.
+// The first leg must start at the most recently completed stop with the current payload.
+export function remainingScenario(
+  legs: { km: number | null; minutes: number | null; payloadKg: number; toll: string | null; status: string }[],
+  state: { next: number; actualKg: number; interrupted: boolean; scheduleChanged: boolean },
+  cost?: { energy: { cost: string }[]; otherPerKm: string },
+) {
+  if (state.interrupted || state.scheduleChanged || state.next < 0 || state.next >= legs.length) return null;
+  const remaining = legs.slice(state.next);
+  if (
+    Math.abs(remaining[0].payloadKg - state.actualKg) > 1e-6 ||
+    remaining.some(
+      (l) => l.status !== 'VERIFIED_TRUCK_ROUTE' || l.km == null || l.km < 0 || l.minutes == null || l.minutes < 0,
+    )
+  )
+    return null;
+  const distance = remaining.reduce((sum, l) => sum.add(l.km!), decimal());
+  const minutes = remaining.reduce((sum, l) => sum + l.minutes!, 0);
+  const variable =
+    cost && cost.energy.length === legs.length && remaining.every((l) => l.toll !== null)
+      ? remaining.reduce(
+          (sum, l, i) => sum.add(cost.energy[state.next + i].cost).add(l.toll!),
+          distance.mul(cost.otherPerKm),
+        )
+      : null;
+  return { km: distance.toNumber(), minutes, variable: variable ? money(variable) : null };
+}

@@ -590,6 +590,8 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   await change('RESCHEDULE', { retryAt, review });
   assert.equal(plan.actualKg, 700);
   assert.equal(plan.retryAt, retryAt);
+  assert.equal(plan.remainingScenario, null);
+  assert.equal(plan.scheduleChanged, true);
   assert.equal(
     (
       await http

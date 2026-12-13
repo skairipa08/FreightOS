@@ -92,6 +92,19 @@ Yol denetimi bir seçili sıra için en fazla 10 RoutingService çağrısı baş
 
 [CPIE](../packages/cpie/src/shared.ts) yük kg ekseninde enterpolasyon yapar. Her kesimde tüketim, ek enerji, şarj verimi, enerji fiyatı ve geçiş ayrıdır. Diğer km gideri, sefer sabiti ve hizmet toplamı açık senaryo girdileridir. Defter tahsisi kayıtlı kg oranı ve en büyük kalan yöntemiyle kuruş düzeyindedir. Kayıt seti değişirse yeni mutabakat gerekir. Eşdeğer, güncel ve doğrulanmış yol denetimleri aynı sayfadaki taslaklar arasında karşılaştırılabilir. CPIE senaryosunda hedef kaydedilir. Karşılaştırma net kârı en yükseğe ya da boş km veya toplam km değerini en düşüğe sıralar. Fark her zaman ilk işin kârına göredir. Temel seçenek ölçülemediyse fark boş kalır. Sıralamaya yalnız yol, maliyet ve zaman kontrollerinden geçen karşılaştırılabilir taslaklar girer. Bu yol canlı sağlayıcıyla sınanmadı.
 
+[Kalan kesim hesabı](../packages/cpie/src/shared.ts) son tamamlanmış duraktan sonraki doğrulanmış kesimlerin km, yol süresi ve enerji, geçiş ve km bazlı giderlerini toplar. Sefer sabiti ve hizmet toplamı ikinci kez eklenmez. Testte ikinci bacak için 24 enerji, 2 geçiş ve 10 km gideri ile toplam 36 bulunur. Değişen zaman, açık istisna veya fiili yük farkı kalan tahmini kapatır. GPS ölçümü değildir.
+
+## Uygulama kapsamı
+
+| Alan | Yerel kanıt | Doğrulama sınırı |
+|---|---|---|
+| [Katalog](../apps/api/src/catalog-starter.ts) | Veritabanı aktarımı, Toyota ve Ford seçimi, hibrit uyumsuzluğu | 129 aday ailede teknik kapsam iddiası yok |
+| [Filo](../apps/web/src/features/private-workspace/fleet.tsx) ve [paketler](../apps/web/src/features/private-workspace/cargo-fields.tsx) | Panelvan ve rijit, hafif bağlantı, farklı satırlar | Aracın ruhsatı, gerçek boş kütle, aks yükü ve soğutma saha kontrolü gerektirir |
+| [Eşleştirme](../packages/matching/src/consolidation.ts) ve [sevk](../apps/api/src/manifest.ts) | Sınırlandırılmış sıra araması, açık ilan ekleme, yarış, yeni deneme | Açık adaylar için ticari karar verilmez. Aday taraması genel filo optimizasyonu yapmaz |
+| [Yol](../packages/routing/src/commercial.ts) ve [CPIE](../packages/cpie/src/shared.ts) | Ülke ve araç eşikleri, enerji birimleri, sentetik fiyat ve ton-km testleri | Yol servisi devre dışı testi yapıldı. Canlı ücret kapsaması, şarj ve menzil doğrulanmadı |
+| [Teslim](../apps/api/src/epod.ts) ve [izleme](../apps/api/src/documents.ts) | Süreli bağlantı, taraf ayrımı, teslim kanıtı, kısmi teslim, ret | Operatör kaydı, canlı GPS ve hukuki sertifika yok |
+| [Özel arayüz](../apps/web/src/features/private-workspace/manifest-planner.tsx) ve [demo](../apps/web/src/features/demo-workspace/manifest.ts) | PostgreSQL ile özel sefer, demo ile izole senaryo | Tekil gerçek operasyon veya kamuya açık pilot onayı yok |
+
 ## Doğrulama kaydı
 
 Yerel PostgreSQL 17.12 yalnız döngü arabiriminde, ayrı test dizininde kullanıldı. Docker motoru erişilebilir değildi. PostGIS yoktu. CI uzantı zorunluluğu korunmuştur. Prisma indirme sertifika hatası nedeniyle mevcut 6.19.3 motorları ortam değişkenleriyle kullanıldı. Uygulama bağımlılığı ve kilit dosyası değişmedi.
@@ -101,7 +114,7 @@ Yerel PostgreSQL 17.12 yalnız döngü arabiriminde, ayrı test dizininde kullan
 | `pnpm build` | 7 görev başarılı |
 | `pnpm typecheck` | 12 görev başarılı |
 | `pnpm lint` | 0 hata, TanStack Table için mevcut iki uyarı |
-| `pnpm test` | 86 geçti |
+| `pnpm test` | 87 geçti |
 | `pnpm test:migration` | Temiz kurulum ve yükseltme geçti. Son şemada iki yeni migration dahil |
 | `pnpm test:integration` | 11 dosyada 44 geçti, boş test veritabanında gerçek seed ile |
 | Katalog | Doğrulama ve gerçek aktarım aynı sonucu verdi. 206 işlendi, 190 kabul, 16 karantina, 0 tekrar. İkinci aktarım 21/21 grubu atladı |

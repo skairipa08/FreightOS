@@ -243,6 +243,10 @@ export const manifestView = z.object({
   retryAt: z.iso.datetime().optional(),
   interrupted: z.boolean().optional(),
   scheduleChanged: z.boolean().optional(),
+  remainingScenario: z
+    .object({ km: z.number(), minutes: z.number(), variable: z.string().nullable() })
+    .nullable()
+    .optional(),
   actualKg: z.number(),
   availableKg: z.number().nullable().optional(),
   inventory: z

@@ -10,7 +10,14 @@ import {
   type Job,
   type Capacity,
 } from '@freightos/matching';
-import { costManifest, allocateCommon, energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
+import {
+  remainingScenario,
+  costManifest,
+  allocateCommon,
+  energyForLeg,
+  sharedEconomics,
+  type EnergyTerms,
+} from '@freightos/cpie';
 import { commercialScope } from '@freightos/routing';
 
 const van: Capacity = {
@@ -168,6 +175,14 @@ test('bounded energy, explicit units and monetary reconciliation', () => {
     durationMinutes: 720,
     payloadKg: 1000,
   })!.estimate;
+  const verified = legs.map((l) => ({ ...l, minutes: 90, status: 'VERIFIED_TRUCK_ROUTE' }));
+  const state = { next: 1, actualKg: 1000, interrupted: false, scheduleChanged: false };
+  const pricing = { energy: priced.estimate.legs, otherPerKm: rates.otherPerKm };
+  assert.deepEqual(remainingScenario(verified, state, pricing), { km: 100, minutes: 90, variable: '36.00' });
+  assert.equal(remainingScenario(verified, { ...state, actualKg: 700 }, pricing), null);
+  assert.equal(remainingScenario(verified, { ...state, interrupted: true }, pricing), null);
+  assert.equal(remainingScenario(verified, { ...state, scheduleChanged: true }, pricing), null);
+  assert.equal(remainingScenario(verified, state)?.variable, null);
   assert.equal(scoped.breakEven, '76.00');
   assert.equal(scoped.costPerTonne, '76.00');
   assert.equal(scoped.profitPerDay, '168.00');

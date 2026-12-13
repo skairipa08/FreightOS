@@ -21,7 +21,7 @@ import {
 import { rankReviewed } from './manifest-ranking';
 import { ledgerTotals } from './finance-ledger';
 import { resolveProfile } from './finance-profiles';
-import { allocateCommon, money, costManifest, decimal } from '@freightos/cpie';
+import { remainingScenario, allocateCommon, money, costManifest, decimal } from '@freightos/cpie';
 import { drawbarPayload, combinations, optimise, type Job, type Capacity } from '@freightos/matching';
 import { buildTruckRouteProfile, commercialScope } from '@freightos/routing';
 import type { Prisma, PlanState, TripStatus } from '@prisma/client';
@@ -316,7 +316,23 @@ function journal(row: Row) {
 function show(row: Row) {
   const { jobs, search, roads } = row.snapshot as unknown as Snapshot;
   const best = search.best;
-  const priced = price(row.snapshot as unknown as Snapshot);
+  const snapshot = row.snapshot as unknown as Snapshot;
+  const priced = price(snapshot);
+  const state = progress(row);
+  const remaining =
+    row.state === 'RUNNING' &&
+    roads?.source === 'LIVE_PROVIDER' &&
+    !roads.blocked &&
+    roads.legs.length === best?.stops.length &&
+    roads.legs.every((l) => l.provider)
+      ? remainingScenario(
+          roads.legs,
+          state,
+          priced && snapshot.input.rates
+            ? { energy: priced.estimate.legs, otherPerKm: snapshot.input.rates.otherPerKm }
+            : undefined,
+        )
+      : null;
   return manifestView.parse({
     ...row,
     roads,
@@ -343,7 +359,8 @@ function show(row: Row) {
     stops: best?.stops ?? [],
     ...(best ?? search.baseline).economics,
     ...priced,
-    ...progress(row),
+    ...state,
+    remainingScenario: remaining,
     ledger: journal(row),
   });
 }

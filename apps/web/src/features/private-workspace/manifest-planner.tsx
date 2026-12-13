@@ -861,6 +861,25 @@ export function ManifestPlanner({
                         {tr('Kalan taşıma kapasitesi', 'Available payload', 'Freie Nutzlast')}{' '}
                         {num(plan.availableKg ?? null)} kg
                       </summary>
+                      {!context.demo && plan.state === 'RUNNING' && (
+                        <p>
+                          {tr(
+                            'Son tamamlanan duraktan kalan plan',
+                            'Plan remaining from last completed stop',
+                            'Restplan ab letztem erledigten Stopp',
+                          )}{' '}
+                          · {num(plan.remainingScenario?.km ?? null)} km ·{' '}
+                          {num(plan.remainingScenario?.minutes ?? null)} min
+                          <small>
+                            {tr(
+                              'Yalnız enerji, geçiş ve km gideri. Canlı konum değildir.',
+                              'Energy, tolls and distance costs only. No live position.',
+                              'Nur Energie, Maut und Streckenkosten. Keine Live-Position.',
+                            )}{' '}
+                            {money(plan.remainingScenario?.variable ?? null, currency)}
+                          </small>
+                        </p>
+                      )}
                       {plan.inventory.map((j) => (
                         <div key={j.id}>
                           <strong>{title(j.id)}</strong>
