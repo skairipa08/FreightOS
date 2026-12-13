@@ -117,3 +117,7 @@ Ayrıntılı envanter ve uyumluluk notları [SKILL_INVENTORY.md](SKILL_INVENTORY
 ## Sprint 11.5
 
 Yeni uygulama bağımlılığı eklenmedi. Hesaplarda mevcut decimal.js kullanılır. Çevrimdışı PDF üreticisi Python ve kurulu ReportLab ile çalışır. Windows Arial yazı tipleri yerel sistemden okunur. Bağımsız font dosyaları depoya eklenmedi. Yeniden dağıtım öncesi gömülü font ve kaynak izinleri gözden geçirilmelidir. [Kaynak kaydı](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/sources.json) belge bağlantısı ve olgu kullanımını sınırlar. [Kural bağlantıları](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/rules.json) tarife lisansı sağlamaz. Harici üretici belgeleri ve gerçek müşteri kayıtları eklenmez.
+
+## Sprint 11.5.4
+
+The bootstrapper downloads MinGit 2.56.1.2, Node.js 24.23.0 when needed, pnpm 9.1.0 and @embedded-postgres/windows-x64 17.12.0-beta.19. See upstream archives for bundled component notices. The installer ZIP contains no third-party binaries. [Release notes](SPRINT_11_5_4_REPORT.md)

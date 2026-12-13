@@ -129,3 +129,7 @@ Tamamlanmış seferler için Gelirler ve Giderler sekmelerinden kayıt girin. He
 Migrasyon ve derlemeden sonra `pnpm catalog:seed` kaynaklı başlangıç kataloğunu oluşturur. `pnpm catalog:report` gerçek PostgreSQL sayımlarını verir. Filo formunda katalog varyantı isteğe bağlıdır. CPIE seçilen profili, uyum ve maliyet kapsamını gösterir.
 
 [Sprint 06.5 raporu](docs/SPRINT_06_5_REPORT.md) · [Kaynak ve aktarım rehberi](docs/VEHICLE_CATALOG_SOURCES.md)
+
+## Windows partner preview
+
+Use the extracted installer ZIP for partners. [Turkish guide](docs/KEREM_KURULUM.txt) · [Release procedure](docs/PREVIEW_RELEASE.md). In a development checkout START and STOP use the current worktree.

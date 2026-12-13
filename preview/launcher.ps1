@@ -74,12 +74,31 @@ try{
             $login.BackColor=[Drawing.Color]::White
             $login.Text='İlk giriş parolasını göster'
             $login.Add_Click({
-                $pw=([IO.File]::ReadAllLines("$root\.env") -match '^DEV_SEED_PASSWORD=')[0].Split('=')[1]
-                $info.Text="owner@north.example.test"+[Environment]::NewLine+$pw
-                $info.Font=[Drawing.Font]::new('Consolas',9)
-                $login.Text='Parolayı kopyala'
-                $login.Add_Click({[Windows.Forms.Clipboard]::SetText($script:pw)})
-                $script:pw=$pw
+                $dialog=[Windows.Forms.Form]::new()
+                $dialog.Text='İlk giriş • Kişisel parolalarınızı paylaşmayın'
+                $dialog.StartPosition='CenterParent'
+                $dialog.ClientSize=[Drawing.Size]::new(445,135)
+                $list=[Windows.Forms.ComboBox]::new()
+                $list.DropDownStyle='DropDownList'
+                $list.SetBounds(18,15,410,32)
+                $list.Items.AddRange([object[]]@('owner@north.example.test','admin@north.example.test','dispatch@north.example.test','viewer@north.example.test','owner@south.example.test'))
+                $field=[Windows.Forms.TextBox]::new()
+                $field.SetBounds(18,53,410,30)
+                $field.ReadOnly=$true
+                $keys='DEV_SEED_PASSWORD','ADMIN_PASSWORD','DISPATCH_PASSWORD','VIEWER_PASSWORD','SOUTH_PASSWORD'
+                $list.Add_SelectedIndexChanged({
+                    $key=$keys[$list.SelectedIndex]
+                    $line=[IO.File]::ReadAllLines("$root\.env") | Where-Object { $_.StartsWith("$key=") } | Select-Object -First 1
+                    $field.Text=($line -split '=',2)[1]
+                })
+                $list.SelectedIndex=0
+                $copy=[Windows.Forms.Button]::new()
+                $copy.SetBounds(220,88,208,32)
+                $copy.Text='Parolayı kopyala'
+                $copy.Add_Click({if($field.Text){[Windows.Forms.Clipboard]::SetText($field.Text);$copy.Text='Kopyalandı'}})
+                $dialog.Controls.AddRange(@($list,$field,$copy))
+                $null=$dialog.ShowDialog($form)
+                $dialog.Dispose()
             })
             $form.Controls.Add($login)
             Start-Process 'http://localhost:3000'

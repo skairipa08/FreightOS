@@ -177,3 +177,7 @@ Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
 ## Sprint 11.1 · Çalışma alanı
 
 Onaylanan Pazaryeri tasarımı demo ve özel çalışma alanına aktarıldı. Yük seçimi, kısa zaman aralıkları, gelişmiş filtreler, mobil ayrıntı penceresi, genel bakış, rota girişleri, sefer karar ekranı, finans, CPIE ve belge görünümleri güncellendi. Demo kurgusal verilerini korur. Şirket yetkileri, mevcut pilot sınırları ve dış sağlayıcıların doğrulama durumu değişmedi.
+
+## Sprint 11.5.4
+
+Windows partner preview includes one-click install, protected updates, offline reuse and isolated PostgreSQL. Clean-machine acceptance remains open. [Release notes](SPRINT_11_5_4_REPORT.md)

@@ -15,7 +15,14 @@ function save(file,value){
   fs.writeFileSync(file+'.new', JSON.stringify(value))
   fs.renameSync(file+'.new',file)
 }
-const active = require.main===module && read('active.json')
+function slot(file){
+  const s=read(file)
+  if(s && (!/^[a-f0-9]{8}-[a-f0-9]{3}$/.test(require('node:path').basename(s.dir)) ||
+      require('node:path').dirname(s.dir)!==join(root,'releases') || s.data!==s.dir+'-db' ||
+      !/^[0-9a-f]{40}$/.test(s.sha))) throw Error('Sürüm kaydı doğrulanamadı. Dosyalar korunuyor.')
+  return s
+}
+const active = require.main===module && slot('active.json')
 let remote='—', phase='', warning=''
 function status(message,s=active,services='Denetleniyor'){
   phase=message
@@ -50,6 +57,14 @@ async function startDb(s){
 }
 function stopDb(s){
   if(s && fs.existsSync(join(s.data,'PG_VERSION')) && pg(s,'status')===0) pg(s,'-m','fast','-w','stop')
+}
+function owned(name){
+  const r=read(name+'.json')
+  if(!r || !Number.isInteger(r.pid) || r.pid<=0 || !/^freight-[a-f0-9-]{36}$/.test(r.token)) return false
+  return run('powershell.exe',['-NoProfile','-Command',`
+    $p=Get-CimInstance Win32_Process -Filter 'ProcessId=${r.pid}'
+    if($p.Name -ne 'node.exe' -or !$p.CommandLine.Contains('${r.token}')){exit 1}
+  `],root,{},false,[0,1])===0
 }
 function stopApps(){
   for(const name of ['web','api']){
@@ -124,7 +139,9 @@ function validateMigrations(old,s){
   for(const name of fs.readdirSync(files(s))){
     if(fs.existsSync(join(files(old),name))) continue
     const sql=fs.readFileSync(join(files(s),name,'migration.sql'),'utf8')
-    if(/\b(drop|truncate|delete|update|cascade|rename|execute|do|alter\s+column)\b/i.test(sql)) throw Error('Veri kaybı riski olan migration engellendi.')
+    const statements=sql.split(';').map(v=>v.trim()).filter(Boolean)
+    if(!statements.length || statements.some(v=>! /^(CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX|TYPE)\s|ALTER\s+TABLE\s+(?:"[\w]+"|\w+)\s+ADD\s+(?:COLUMN|CONSTRAINT)\s)/i.test(v))
+       || /\b(drop|truncate|delete|update|cascade|rename|execute|do|alter\s+column|insert|select|copy|call|grant|revoke|function|trigger|rule)\b/i.test(sql)) throw Error('Veri kaybı riski olan migration engellendi.')
   }
 }
 async function prepare(s){
@@ -159,7 +176,9 @@ async function prepare(s){
   } else {
     status('Yerel hesaplar hazırlanıyor')
     const secret=()=>randomBytes(32).toString('hex')
-    if(!fs.existsSync('.env')) fs.writeFileSync('.env','DATABASE_URL=postgresql://freightos:'+secret()+'@127.0.0.1:55474/freightos\nDEV_SEED_PASSWORD='+secret()+'\n',{flag:'wx'})
+    const demo=['DEV_SEED_PASSWORD','ADMIN_PASSWORD','DISPATCH_PASSWORD','VIEWER_PASSWORD','SOUTH_PASSWORD']
+      .map(key=>key+'='+randomBytes(24).toString('base64url')).join('\n')
+    if(!fs.existsSync('.env')) fs.writeFileSync('.env','DATABASE_URL=postgresql://freightos:'+secret()+'@127.0.0.1:55474/freightos\n'+demo+'\n',{flag:'wx'})
     const pw=join(root,randomUUID())
     fs.writeFileSync(pw,new URL(config(s).DATABASE_URL).password+'\n')
     try{run(join(root,'pg/bin/initdb.exe'),['-D',s.data,'-U','freightos','-A','scram-sha-256','--pwfile='+pw,'-E','UTF8','--locale=C'])}
@@ -169,16 +188,31 @@ async function prepare(s){
   status('Veritabanı güncelleniyor')
   const api=join(s.dir,'apps/api')
   node(api,['node_modules/prisma/build/index.js','migrate','deploy'],config(s))
-  if(!active) node(api,['dist/seed.js'],{...config(s),DEV_SEED_PASSWORD:require('node:util').parseEnv(fs.readFileSync('.env','utf8')).DEV_SEED_PASSWORD})
+  if(!active){
+    const accounts=require('node:util').parseEnv(fs.readFileSync('.env','utf8'))
+    node(api,['dist/seed.js'],{...config(s),DEV_SEED_PASSWORD:accounts.DEV_SEED_PASSWORD})
+    node(api,['-e',`
+      const db=new (require('@prisma/client').PrismaClient)()
+      const {hashPassword}=require('./dist/src/auth')
+      async function separate(){
+        for(const key of ['ADMIN','DISPATCH','VIEWER','SOUTH']){
+          const email=key==='SOUTH'?'owner@south.example.test':key.toLowerCase()+'@north.example.test'
+          const passwordHash=await hashPassword(process.env[key+'_PASSWORD'])
+          await db.user.update({where:{email},data:{passwordHash}})
+        }
+      }
+      separate().finally(()=>db.$disconnect())
+    `],{...config(s),...accounts})
+  }
   status('Araç kataloğu hazırlanıyor')
   node(s.dir,['apps/api/dist/catalog-cli.js','seed'],config(s))
   await launch(s)
   s.date=new Date().toLocaleString('tr-TR')
   save('active.json',s)
-  fs.unlinkSync('pending.json')
+  try{fs.unlinkSync('pending.json')}catch{warning='Güncelleme tamamlandı. Durum dosyası sonraki açılışta denetlenecek.'}
 }
 async function main(action){
-  const pending=read('pending.json')
+  const pending=slot('pending.json')
   if(pending || action==='stop'){
     stopApps()
     stopDb(pending)
@@ -186,6 +220,7 @@ async function main(action){
     if(pending) fs.unlinkSync('pending.json')
     if(action==='stop') return status('Freight OS kapatıldı',active,'PostgreSQL kapalı   ·   Backend kapalı   ·   Frontend kapalı')
   }
+  if(!active && fs.existsSync('installed')) throw Error('Son sürüm kaydı eksik. Yeni veritabanı oluşturulmadı.')
   status('GitHub erişimi denetleniyor')
   let sha
   try{
@@ -218,10 +253,11 @@ async function main(action){
     }
   }else{
     try{
-      if(!read('api.json')||!read('web.json')||pg(active,'status')!==0) throw Error()
+      if(!owned('api')||!owned('web')||pg(active,'status')!==0) throw Error()
       await healthy()
     }catch{stopApps();await launch(active)}
   }
+  if(!fs.existsSync('installed')) fs.writeFileSync('installed',current.sha)
   status(warning?'Yerel sürüm hazır':'Sürüm güncel',current,'PostgreSQL hazır   ·   Backend hazır   ·   Frontend hazır')
 }
 if(require.main===module) main(process.argv[2]).catch(e=>{status(e.message);process.exitCode=1})
