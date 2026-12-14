@@ -33,6 +33,22 @@ for (const section of ['overview', 'marketplace', 'cpie', 'documents', 'pilot', 
     await page.evaluate(() => document.fonts.ready);
     const expected = await readFile(reference + '/' + section + '-' + theme + '.png');
     const actual = await page.screenshot({ animations: 'disabled' });
+    let comparable = actual;
+    if (section === 'cpie') {
+      // 0019f7d inserted two subtotals above the original cost bars.
+      // Keep the complete capture and check both rows before comparing the 11.1 layout.
+      const rows = shell.locator('.finance-breakdown > .finance-compact > div');
+      await expect(rows).toHaveCount(2);
+      for (const row of await rows.all()) {
+        await expect(row.locator('dt')).toBeVisible();
+        await expect(row.locator('dd')).toBeVisible();
+        await expect(row.locator('dd')).toContainText('\u20ac');
+      }
+      comparable = await page.screenshot({
+        animations: 'disabled',
+        style: '.finance-breakdown > .finance-compact { display: none !important; }',
+      });
+    }
     const delta = await page.evaluate(async images => {
       const [a, b] = await Promise.all(images.map(async src => {
         const image = new Image();
@@ -70,7 +86,7 @@ for (const section of ['overview', 'marketplace', 'cpie', 'documents', 'pilot', 
         return changed * size * size / (innerWidth * innerHeight);
       }
       return { pixels: difference(1), tiles: difference(4) };
-    }, [expected, actual].map(buffer => buffer.toString('base64')));
+    }, [expected, comparable].map(buffer => buffer.toString('base64')));
     await info.attach('current', { body: actual, contentType: 'image/png' });
     console.log(section, delta);
     expect(errors).toEqual([]);

@@ -64,3 +64,5 @@ Yük listesi ortak tablo ve mobil kartları kullanır. İlan, teklif ve rezervas
 - Testleri geçirmek için referans ekranlarını değiştirme. Yeni referanslar için kullanıcı onayını ve kaynak commit'i kaydet.
 
 Görsel kaynak [32928df entegrasyonu](docs/SPRINT_11_1_REPORT.md) ve ff6a696 ile eklenen [altı ekran](docs/screenshots/sprint-11.1-integration). Önceki sprint-11.1 klasörü tarihsel kanıttır. Tanıtım sayfası çalışma alanından bağımsızdır. 1440×900 karşılaştırmasında ortalama RGB kanal farkı 32'yi geçen 4×4 blok oranı %2 altında kalmalıdır. Referansların alındığı Windows ortamında aynı eşik tek tek pikseller için de zorunludur. Her ortamda ana palet, yazı ailesi ve kabuk ölçüleri ayrıca doğrulanır. Dinamik içerik ve yazı yumuşatma farklılıkları için tanınan bu pay renk ve ölçü kontrollerinden bağımsızdır.
+
+CPIE için 0019f7d ile eklenen iki maliyet ara toplamını gerçek ekranda doğrula. Tam ekranı sakla. Yalnızca 11.1 ile karşılaştırılan ikinci çekimde bu iki satır yer almaz.

@@ -9,9 +9,9 @@
 | Aktif sprint | P0 |
 | Aktif Git dalı | codex/design-lock |
 | Başlangıç commit'i | 97af90837e0449e1fb07ab3efc3beb99f47b7bde |
-| Son checkpoint commit'i | 82e305823e0e450781a919d9d5913b1209edddbb |
+| Son checkpoint commit'i | 33aaeb005728daadc49fb4c9f99b2ee3d183d000 |
 | Görev başlangıç zamanı | 2026-12-14T22:55:02.3719782+03:00 |
-| Son güncelleme zamanı | 2026-12-14T23:08:38.3158327+03:00 |
+| Son güncelleme zamanı | 2026-12-14T23:16:13.8075643+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | C:\Users\Administrator\.codex\worktrees\p0\FreightOS |
 | Sonraki görev | codex/sprint-11.5.4 tabanlı PR ve Quality incelemesi |
@@ -743,3 +743,7 @@ Ortak token ve kabuk, manifest stilleri, AGENTS, DESIGN, özellik durumu ve Play
 ### 2026-12-14T23:08:38.3158327+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
 
 82e3058 yerel build, typecheck, lint ve 38 E2E geçti. Linux Quality 49379721634 tek piksel karşılaştırmasında %2,74–4,60 farklılık gösterdi. Onay dosyaları değişmeden tüm platformlara 4×4 ortalama karşılaştırma ve kesin palet kontrolleri eklendi. Windows tek piksel kontrolü de korunuyor. Güncellenen altı kontrol yerelde geçti. PR #17 son SHA kontrollerini esas al. Ürün kodu değişmedi.
+
+### 2026-12-14T23:16:13.8075643+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+33aaeb0 yerelde 38/38. Quality 49381177429 yalnız CPIE karşılaştırmasında başarısız. 0019f7d ile sonradan eklenen sabit ve değişken maliyet satırları ayrıca kontrol ediliyor. Gerçek görüntü korunuyor. Yalnız 11.1 karşılaştırma çekiminde iki yeni satır çıkarılınca piksel ve blok farkı yerelde sıfır. Referanslar ve ürün kodu değişmedi. PR #17 son kontrollerini doğrula.
