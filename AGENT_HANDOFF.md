@@ -9,9 +9,9 @@
 | Aktif sprint | P0 |
 | Aktif Git dalı | codex/design-lock |
 | Başlangıç commit'i | 97af90837e0449e1fb07ab3efc3beb99f47b7bde |
-| Son checkpoint commit'i | 1f01c464375f9544e68050bc4809eda38781250a |
+| Son checkpoint commit'i | 9001685f32ebc04aef7709e5660ff92472a9747d |
 | Görev başlangıç zamanı | 2026-12-14T22:55:02.3719782+03:00 |
-| Son güncelleme zamanı | 2026-12-14T23:01:31.2101841+03:00 |
+| Son güncelleme zamanı | 2026-12-14T23:04:52.7135888+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | C:\Users\Administrator\.codex\worktrees\p0\FreightOS |
 | Sonraki görev | codex/sprint-11.5.4 tabanlı PR ve Quality incelemesi |
@@ -735,3 +735,7 @@ Preview protected at f87048e. See [results](docs/SPRINT_11_5_4_REPORT.md) and PR
 codex/design-lock, 97af908 → 1f01c46. Onay kaynağı 32928df ve ff6a696. ZIP yerel indirme yolunda yok. İlk kontrolde 3000 boştu. Önceki sunucu kaydı f87048e. Eski yerel yönlendirme driver-access dalını seçiyor, dal filtresi reddediyordu. Hidrasyon günlüğünde bis_skin_checked eklentisi görüldü. Yeni Windows başlatıcısı ayrı profil ve tam SHA kullanır. D:/FreightOS yerel başlat/durdur yönlendirmesi bu dala sabitlendi. Repo dışı yedekler p0 dizininde. Next'in ürettiği next-env değişikliğini gönderme.
 
 Ortak token ve kabuk, manifest stilleri, AGENTS, DESIGN, özellik durumu ve Playwright görsel kontrolleri güncellendi. Yeni bağımlılık, iş mantığı veya şema değişikliği yok. Yerel 17 geçiş güncel. İlk katalog denemesi başarısız, ayrı kontrol ve tekrar başlatma geçti. Derleme 7/7, lint iki mevcut uyarı, typecheck, 3+93 test, E2E 31/31 ve genişletilmiş görsel paket 12/12 geçti. Altı referansta eşik üstü piksel oranı %0–1,11. Yerel özel entegrasyon ve geçiş testleri çalıştırılmadı. Git farkı ve veri denetimi temiz. Gönderim ve CI kaydı için codex/design-lock PR kontrollerini incele. Otomatik birleştirme yok.
+
+### 2026-12-14T23:04:52.7135888+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+9001685, PR #17. Tanıtımda 3ebd4be kaynaklı eski yeşil önizlemeler bulundu. Genel bakış ve pazaryeri PNG dosyaları ff6a696 referansıyla birebir eşlendi. Statik içe aktarma değişen dosyaya yeni URL verir. Görsellerin içerik eşitliği test kapsamına alındı. 3000 portunda 37 yol × 2 tercih × 3 boyutta 222 görüntü alındı. Oturumsuz özel alan ve onboarding isteklerinde beklenen 401 dışında konsol hatası veya sayfa taşması yok. Tanıtım ve hesap ekranlarının kendi teması korunur. Yeni bağımlılık ve veritabanı değişikliği yok. Son commit ve CI için PR #17 kontrollerini doğrula.

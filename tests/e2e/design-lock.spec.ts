@@ -72,3 +72,11 @@ for (const [width, height] of [[1366, 768], [1920, 1080], [390, 844]]) {
     });
   }
 }
+
+test('Public product previews use the approved demo captures', async () => {
+  for (const [asset, original] of [['dashboard', 'overview-dark'], ['marketplace', 'marketplace-light']]) {
+    const preview = await readFile('apps/web/public/previews/' + asset + '.png');
+    const approved = await readFile(reference + '/' + original + '.png');
+    expect(preview.equals(approved), asset).toBe(true);
+  }
+});
