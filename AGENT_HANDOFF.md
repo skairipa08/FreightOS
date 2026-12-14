@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | 11.5.4 |
-| Aktif Git dalı | codex/sprint-11.5.4 |
-| Başlangıç commit'i | f87048e2182ef099ad58cc0defc673e0711e005d |
-| Son checkpoint commit'i | 5f7cab5 |
-| Görev başlangıç zamanı | 2026-12-13T19:20:03+03:00 |
-| Son güncelleme zamanı | 2026-12-13T19:34:50.9022508+03:00 |
-| Görev durumu | AVAILABLE |
-| Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/s1154/FreightOS |
-| Sonraki görev | Review PR #16 and run clean Windows acceptance. No merge without approval. |
+| Aktif sprint | P0 |
+| Aktif Git dalı | codex/design-lock |
+| Başlangıç commit'i | 97af90837e0449e1fb07ab3efc3beb99f47b7bde |
+| Son checkpoint commit'i | 33aaeb005728daadc49fb4c9f99b2ee3d183d000 |
+| Görev başlangıç zamanı | 2026-12-14T22:55:02.3719782+03:00 |
+| Son güncelleme zamanı | 2026-12-14T23:16:13.8075643+03:00 |
+| Görev durumu | REVIEW_REQUIRED |
+| Aktif çalışma alanı | C:\Users\Administrator\.codex\worktrees\p0\FreightOS |
+| Sonraki görev | codex/sprint-11.5.4 tabanlı PR ve Quality incelemesi |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -729,3 +729,21 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 ## Sprint 11.5.4 · Windows preview
 
 Preview protected at f87048e. See [results](docs/SPRINT_11_5_4_REPORT.md) and PR #16 for final CI. No main changes.
+
+### 2026-12-14T23:01:31.2101841+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+codex/design-lock, 97af908 → 1f01c46. Onay kaynağı 32928df ve ff6a696. ZIP yerel indirme yolunda yok. İlk kontrolde 3000 boştu. Önceki sunucu kaydı f87048e. Eski yerel yönlendirme driver-access dalını seçiyor, dal filtresi reddediyordu. Hidrasyon günlüğünde bis_skin_checked eklentisi görüldü. Yeni Windows başlatıcısı ayrı profil ve tam SHA kullanır. D:/FreightOS yerel başlat/durdur yönlendirmesi bu dala sabitlendi. Repo dışı yedekler p0 dizininde. Next'in ürettiği next-env değişikliğini gönderme.
+
+Ortak token ve kabuk, manifest stilleri, AGENTS, DESIGN, özellik durumu ve Playwright görsel kontrolleri güncellendi. Yeni bağımlılık, iş mantığı veya şema değişikliği yok. Yerel 17 geçiş güncel. İlk katalog denemesi başarısız, ayrı kontrol ve tekrar başlatma geçti. Derleme 7/7, lint iki mevcut uyarı, typecheck, 3+93 test, E2E 31/31 ve genişletilmiş görsel paket 12/12 geçti. Altı referansta eşik üstü piksel oranı %0–1,11. Yerel özel entegrasyon ve geçiş testleri çalıştırılmadı. Git farkı ve veri denetimi temiz. Gönderim ve CI kaydı için codex/design-lock PR kontrollerini incele. Otomatik birleştirme yok.
+
+### 2026-12-14T23:04:52.7135888+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+9001685, PR #17. Tanıtımda 3ebd4be kaynaklı eski yeşil önizlemeler bulundu. Genel bakış ve pazaryeri PNG dosyaları ff6a696 referansıyla birebir eşlendi. Statik içe aktarma değişen dosyaya yeni URL verir. Görsellerin içerik eşitliği test kapsamına alındı. 3000 portunda 37 yol × 2 tercih × 3 boyutta 222 görüntü alındı. Oturumsuz özel alan ve onboarding isteklerinde beklenen 401 dışında konsol hatası veya sayfa taşması yok. Tanıtım ve hesap ekranlarının kendi teması korunur. Yeni bağımlılık ve veritabanı değişikliği yok. Son commit ve CI için PR #17 kontrollerini doğrula.
+
+### 2026-12-14T23:08:38.3158327+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+82e3058 yerel build, typecheck, lint ve 38 E2E geçti. Linux Quality 49379721634 tek piksel karşılaştırmasında %2,74–4,60 farklılık gösterdi. Onay dosyaları değişmeden tüm platformlara 4×4 ortalama karşılaştırma ve kesin palet kontrolleri eklendi. Windows tek piksel kontrolü de korunuyor. Güncellenen altı kontrol yerelde geçti. PR #17 son SHA kontrollerini esas al. Ürün kodu değişmedi.
+
+### 2026-12-14T23:16:13.8075643+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+33aaeb0 yerelde 38/38. Quality 49381177429 yalnız CPIE karşılaştırmasında başarısız. 0019f7d ile sonradan eklenen sabit ve değişken maliyet satırları ayrıca kontrol ediliyor. Gerçek görüntü korunuyor. Yalnız 11.1 karşılaştırma çekiminde iki yeni satır çıkarılınca piksel ve blok farkı yerelde sıfır. Referanslar ve ürün kodu değişmedi. PR #17 son kontrollerini doğrula.

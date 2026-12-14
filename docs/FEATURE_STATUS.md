@@ -181,3 +181,7 @@ Onaylanan Pazaryeri tasarımı demo ve özel çalışma alanına aktarıldı. Y�
 ## Sprint 11.5.4
 
 Windows partner preview includes one-click install, protected updates, offline reuse and isolated PostgreSQL. Clean-machine acceptance remains open. [Release notes](SPRINT_11_5_4_REPORT.md)
+
+## P0 · Görsel regresyon
+
+Uygulandı. [Tasarım koruması](../DESIGN.md) ve [Playwright testi](../tests/e2e/design-lock.spec.ts) onaylı altı görünümü ve demo bölümlerinin tema ve boyutlarını denetler. Windows geliştirme başlatıcısı çalışma alanını ayrı tarayıcı profilinde açar. Bu profil normal profilin oturum ve tema tercihlerini paylaşmaz.

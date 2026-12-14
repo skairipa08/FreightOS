@@ -62,8 +62,10 @@ try {
         return
     }
     $branch = git branch --show-current
-    if ($branch -notin @('codex/sprint-11.5.3', 'sprint/11.5-multi-vehicle-consolidation')) { throw 'Wrong worktree' }
-    $version = "$branch @$(git rev-parse --short HEAD)"
+    # The caller can pin a linked checkout. Direct launches use the checked-out branch.
+    if (!$branch -or ($env:FREIGHTOS_EXPECTED_BRANCH -and $branch -ne $env:FREIGHTOS_EXPECTED_BRANCH) -or (git rev-parse --show-toplevel) -ne $root.Replace('\','/')) { throw 'Wrong worktree' }
+    if (!(Test-Path 'docs/screenshots/sprint-11.1-integration/overview-dark.png')) { throw 'Missing approved workspace reference.' }
+    $version = "$branch @$(git rev-parse HEAD)"
     Write-Host "FreightOS $version"
     Get-Command node.exe,pnpm.cmd -ErrorAction Stop | Out-Null
     if (!(Test-Path .env) -or !(Test-Path apps/web/node_modules/next/dist/bin/next)) {
@@ -118,5 +120,18 @@ try {
     Wait-DevHttp $url ([regex]::Escape($version))
     foreach ($entry in $servers) { if (!(Test-OwnedServer $entry)) { throw "$($entry.name) exited. Check $runtime" } }
     Write-Host "$url ready. Logs: $runtime"
-    Start-Process $url
+    # Keep extension-injected attributes out of React hydration. Preserve the user's usual profile.
+    $browser = @(
+        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+    ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($browser) {
+        Start-Process -FilePath $browser -ArgumentList @(
+            '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+            ('--user-data-dir="' + $runtime + '\browser"'), "$url/app/overview"
+        )
+    } else {
+        Write-Warning 'Use an extension-free browser for local visual checks.'
+        Start-Process "$url/app/overview"
+    }
 } finally { $lock.Dispose() }

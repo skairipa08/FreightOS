@@ -1,6 +1,8 @@
 'use client';
 
 import Image from 'next/image';
+import dashboardPreview from '../../../public/previews/dashboard.png';
+import marketplacePreview from '../../../public/previews/marketplace.png';
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
@@ -9,8 +11,8 @@ import type { HomeCopy } from './home-copy';
 
 export function ProductStory({ copy }: { copy: HomeCopy }) {
   const previews = [
-    { title: copy.dashboard, description: copy.dashboardText, image: '/previews/dashboard.png', href: '/app/overview' },
-    { title: copy.listings, description: copy.listingsText, image: '/previews/marketplace.png', href: '/app/marketplace' },
+    { title: copy.dashboard, description: copy.dashboardText, image: dashboardPreview, href: '/app/overview' },
+    { title: copy.listings, description: copy.listingsText, image: marketplacePreview, href: '/app/marketplace' },
   ];
   const [index, setIndex] = useState(0);
   const selected = previews[index];

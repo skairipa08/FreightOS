@@ -53,3 +53,10 @@
 ## Sprint closure
 
 Before closing each sprint, update docs/PROJECT_STATUS.md, docs/FEATURE_STATUS.md, docs/ROADMAP.md, docs/CHANGELOG.md, the sprint progress record and the final sprint report. Record tested revisions, actual outcomes, blockers and unexecuted checks in English.
+
+## Tasarım koruması
+
+- Kullanıcı onayı olmadan marka renklerini değiştirme. Onay gerektiren görsel değişiklikleri ayrı raporla.
+- Her sprint mevcut tasarım sistemini korur. Yeni sayfalar ortak bileşenleri ve packages/design-tokens/tokens.css değişkenlerini kullanır.
+- Frontend değişikliklerinde görsel regresyon testleri zorunludur. pnpm build ve pnpm test:e2e çalıştır.
+- Testleri geçirmek için referans ekranlarını değiştirme. Yeni referanslar için kullanıcı onayını ve kaynak commit'i kaydet.
