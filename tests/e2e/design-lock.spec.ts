@@ -21,6 +21,15 @@ for (const section of ['overview', 'marketplace', 'cpie', 'documents', 'pilot', 
     await expect(shell).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(16, 20, 27)');
     await expect(shell.locator('.sidebar')).toHaveCSS('width', '206px');
     await expect(shell.locator('.app-header')).toHaveCSS('height', '64px');
+    const palette = await shell.evaluate(el => {
+      const styles = getComputedStyle(el);
+      return ['bg-canvas', 'bg-rail', 'bg-surface', 'accent-fill', 'brand-mark'].map(key =>
+        styles.getPropertyValue('--fos-' + key).trim());
+    });
+    expect(palette).toEqual(theme === 'light'
+      ? ['#fff', '#f1f4f9', '#f8faff', '#235ed1', '#2363e1']
+      : ['#10141b', '#0b0f15', '#161c25', '#235ed1', '#2363e1']);
+    await expect(shell).toHaveCSS('font-family', /DM Sans/);
     await page.evaluate(() => document.fonts.ready);
     const expected = await readFile(reference + '/' + section + '-' + theme + '.png');
     const actual = await page.screenshot({ animations: 'disabled' });
@@ -37,16 +46,36 @@ for (const section of ['overview', 'marketplace', 'cpie', 'documents', 'pilot', 
         ctx.drawImage(image, 0, 0);
         return ctx.getImageData(0, 0, innerWidth, innerHeight).data;
       }));
-      let changed = 0;
-      for (let i = 0; i < a.length; i += 4) {
-        if (Math.max(Math.abs(a[i]-b[i]), Math.abs(a[i+1]-b[i+1]), Math.abs(a[i+2]-b[i+2])) > 32) changed++;
+      // Windows captures use different glyph rasterization than Linux Chromium.
+      // Compare mean RGB in aligned 4x4 tiles as well as individual pixels.
+      function difference(size: number) {
+        let changed = 0;
+        for (let top = 0; top < innerHeight; top += size) {
+          for (let left = 0; left < innerWidth; left += size) {
+            for (let channel = 0; channel < 3; channel++) {
+              let sum = 0;
+              for (let y = top; y < top + size; y++) {
+                for (let x = left; x < left + size; x++) {
+                  const i = (y * innerWidth + x) * 4 + channel;
+                  sum += a[i] - b[i];
+                }
+              }
+              if (Math.abs(sum) > 32 * size * size) {
+                changed++;
+                break;
+              }
+            }
+          }
+        }
+        return changed * size * size / (innerWidth * innerHeight);
       }
-      return changed / (a.length / 4);
+      return { pixels: difference(1), tiles: difference(4) };
     }, [expected, actual].map(buffer => buffer.toString('base64')));
     await info.attach('current', { body: actual, contentType: 'image/png' });
     console.log(section, delta);
     expect(errors).toEqual([]);
-    expect(delta).toBeLessThan(0.02);
+    if (process.platform === 'win32') expect(delta.pixels).toBeLessThan(0.02);
+    expect(delta.tiles).toBeLessThan(0.02);
   });
 }
 

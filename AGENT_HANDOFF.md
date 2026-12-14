@@ -9,9 +9,9 @@
 | Aktif sprint | P0 |
 | Aktif Git dalı | codex/design-lock |
 | Başlangıç commit'i | 97af90837e0449e1fb07ab3efc3beb99f47b7bde |
-| Son checkpoint commit'i | 9001685f32ebc04aef7709e5660ff92472a9747d |
+| Son checkpoint commit'i | 82e305823e0e450781a919d9d5913b1209edddbb |
 | Görev başlangıç zamanı | 2026-12-14T22:55:02.3719782+03:00 |
-| Son güncelleme zamanı | 2026-12-14T23:04:52.7135888+03:00 |
+| Son güncelleme zamanı | 2026-12-14T23:08:38.3158327+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | C:\Users\Administrator\.codex\worktrees\p0\FreightOS |
 | Sonraki görev | codex/sprint-11.5.4 tabanlı PR ve Quality incelemesi |
@@ -739,3 +739,7 @@ Ortak token ve kabuk, manifest stilleri, AGENTS, DESIGN, özellik durumu ve Play
 ### 2026-12-14T23:04:52.7135888+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
 
 9001685, PR #17. Tanıtımda 3ebd4be kaynaklı eski yeşil önizlemeler bulundu. Genel bakış ve pazaryeri PNG dosyaları ff6a696 referansıyla birebir eşlendi. Statik içe aktarma değişen dosyaya yeni URL verir. Görsellerin içerik eşitliği test kapsamına alındı. 3000 portunda 37 yol × 2 tercih × 3 boyutta 222 görüntü alındı. Oturumsuz özel alan ve onboarding isteklerinde beklenen 401 dışında konsol hatası veya sayfa taşması yok. Tanıtım ve hesap ekranlarının kendi teması korunur. Yeni bağımlılık ve veritabanı değişikliği yok. Son commit ve CI için PR #17 kontrollerini doğrula.
+
+### 2026-12-14T23:08:38.3158327+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+82e3058 yerel build, typecheck, lint ve 38 E2E geçti. Linux Quality 49379721634 tek piksel karşılaştırmasında %2,74–4,60 farklılık gösterdi. Onay dosyaları değişmeden tüm platformlara 4×4 ortalama karşılaştırma ve kesin palet kontrolleri eklendi. Windows tek piksel kontrolü de korunuyor. Güncellenen altı kontrol yerelde geçti. PR #17 son SHA kontrollerini esas al. Ürün kodu değişmedi.
