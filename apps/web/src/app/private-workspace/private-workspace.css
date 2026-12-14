@@ -3621,11 +3621,11 @@ ul.finance-notice {
 }
 .private-app .app-header {
   background: var(--private-bg);
-  padding-inline: 18px;
-  gap: 10px;
+  padding-inline: var(--fos-workspace-inset);
+  gap: var(--fos-workspace-gap);
 }
 .private-app .app-content {
-  padding: 0 22px 44px;
+  padding: 0 var(--fos-workspace-gutter) 44px;
 }
 .private-app .desk-title {
   flex: 1;
@@ -3633,28 +3633,28 @@ ul.finance-notice {
 }
 .desk-title :is(h1, b) {
   margin: 0;
-  font: 700 21px/1.2 var(--fos-font-sans);
+  font: var(--fos-workspace-title);
   letter-spacing: -0.035em;
   overflow-wrap: anywhere;
 }
 .private-app .app-header :is(.desk-theme, .workspace-collapse) {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: var(--fos-icon-button-size);
+  height: var(--fos-icon-button-size);
   flex: none;
   background: transparent;
   border: 0;
   color: var(--private-muted);
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: var(--fos-radius-md);
 }
 .private-app .app-header :is(.desk-theme, .workspace-collapse):hover {
   color: var(--private-accent);
   background: var(--fos-bg-active);
 }
 .private-app .side-head {
-  padding-inline: 18px;
+  padding-inline: var(--fos-workspace-inset);
   border: 0;
 }
 .private-app .side-brand b {
@@ -3665,12 +3665,12 @@ ul.finance-notice {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #2363e1;
+  background: var(--fos-brand-mark);
   color: white;
   font: 700 23px Arial;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--fos-radius-lg);
   letter-spacing: -2px;
 }
 .private-app .side-brand > span span {
@@ -3716,7 +3716,7 @@ ul.finance-notice {
   border: 0;
   border-radius: 7px;
   min-height: 36px;
-  gap: 10px;
+  gap: var(--fos-workspace-gap);
   padding: 7px 10px;
   overflow-wrap: anywhere;
   color: var(--private-muted);
@@ -3795,14 +3795,14 @@ ul.finance-notice {
 }
 .private-app .private-panel {
   border-color: var(--private-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--fos-radius-lg);
 }
 .private-app .private-panel h2 {
   font-size: 16px;
   letter-spacing: -0.02em;
 }
 .private-app .button {
-  border-radius: 6px;
+  border-radius: var(--fos-radius-md);
   font-size: 13px;
 }
 .private-app .button:not(.secondary, .button-danger) {
@@ -3820,7 +3820,7 @@ ul.finance-notice {
 .private-app .private-form :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
   background: var(--private-bg);
   border-color: var(--private-border);
-  border-radius: 6px;
+  border-radius: var(--fos-radius-md);
 }
 .private-app :is(.market-toolbar, .pilot-scenario-toggle, .finance-tabs) {
   margin: 0;
@@ -3871,7 +3871,7 @@ ul.finance-notice {
   margin-block: 14px;
   background: var(--private-surface);
   border: 1px solid var(--private-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--fos-radius-lg);
 }
 .private-app .operations-overview-metrics > div {
   padding: 14px 12px;
@@ -3984,7 +3984,7 @@ ul.finance-notice {
 .private-app .route-detail-accordion {
   background: var(--private-bg);
   border: 1px solid var(--private-border);
-  border-radius: 6px;
+  border-radius: var(--fos-radius-md);
 }
 .private-app .route-detail-accordion summary {
   color: var(--private-text);
@@ -4002,12 +4002,12 @@ ul.finance-notice {
 .private-app .finance-metrics {
   border-color: var(--private-border);
   background: var(--private-surface);
-  border-radius: 8px;
+  border-radius: var(--fos-radius-lg);
 }
 .private-app .finance-value-bridge {
   background: var(--private-bg);
   border: 1px solid var(--private-border);
-  border-radius: 8px;
+  border-radius: var(--fos-radius-lg);
 }
 @media (min-width: 1100px) {
   .private-app .finance-metrics:has(> div:nth-child(4)):not(:has(> div:nth-child(5))),
@@ -4058,7 +4058,7 @@ ul.finance-notice {
   border-color: var(--private-border-subtle);
 }
 .private-app .docs-epod-mobile .epod-quick-status {
-  gap: 10px;
+  gap: var(--fos-workspace-gap);
 }
 .private-app .epod-quick-status .button {
   min-height: 44px;
@@ -4138,7 +4138,7 @@ ul.finance-notice {
   .private-app .operation-cards li {
     background: var(--private-surface);
     border: 1px solid var(--private-border);
-    border-radius: 8px;
+    border-radius: var(--fos-radius-lg);
   }
 }
 
@@ -4164,7 +4164,7 @@ ul.finance-notice {
   color: var(--private-secondary);
   padding: 6px 12px;
   border: 1px solid var(--private-border);
-  border-radius: 6px;
+  border-radius: var(--fos-radius-md);
 }
 .private-app .market-filters > .button {
   justify-self: end;
@@ -4190,7 +4190,7 @@ ul.finance-notice {
   }
 }
 .private-app .market-area:has(.market-split) {
-  gap: 10px;
+  gap: var(--fos-workspace-gap);
 }
 .load-count {
   margin: 0;
@@ -4419,7 +4419,7 @@ ul.finance-notice {
   }
   .market-split .operation-cards {
     display: grid;
-    gap: 10px;
+    gap: var(--fos-workspace-gap);
   }
   .market-split .operation-cards li {
     display: grid;
@@ -4564,7 +4564,7 @@ ul.finance-notice {
   gap: 12px;
   overflow-wrap: anywhere;
 }
-.cmr-summary { padding: 12px; margin-block: 12px; background: var(--fos-bg-subtle); border-radius: 8px; }
+.cmr-summary { padding: 12px; margin-block: 12px; background: var(--fos-bg-subtle); border-radius: var(--fos-radius-lg); }
 .cmr-summary strong, .cmr-summary small { display: block; }
 .cmr-summary small, .cmr-particulars dt { color: var(--fos-text-secondary); font-size: var(--fos-text-xs); }
 .docs-cmr-grid .cmr-particulars > div { display: block; padding-block: 8px; border-bottom: 1px solid var(--fos-border-subtle); }

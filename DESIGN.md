@@ -55,3 +55,12 @@ Filo formunda araç sınıfı, marka, aile, kaynak dönemi ve varyant sıralı o
 ## Sprint 07 · Özel pazaryeri
 
 Yük listesi ortak tablo ve mobil kartları kullanır. İlan, teklif ve rezervasyon ayrıntıları klavye odağını yöneten ortak panelde açılır. Şirket değişiminde panel ve form durumu şirket kimliğiyle yeniden kurulur. Operasyon saatleri için çalışma alanındaki şirket saat dilimi kullanılır. Ticari doğrulama, ilan durumu ve tahmin verisinin kapsamı ilgili kaydın yanında belirtilir.
+
+## Tasarım koruması
+
+- Kullanıcı onayı olmadan marka renklerini değiştirme. Onay gerektiren görsel değişiklikleri ayrı raporla.
+- Her sprint mevcut tasarım sistemini korur. Yeni sayfalar ortak bileşenleri ve packages/design-tokens/tokens.css değişkenlerini kullanır.
+- Frontend değişikliklerinde görsel regresyon testleri zorunludur. pnpm build ve pnpm test:e2e çalıştır.
+- Testleri geçirmek için referans ekranlarını değiştirme. Yeni referanslar için kullanıcı onayını ve kaynak commit'i kaydet.
+
+Görsel kaynak [32928df entegrasyonu](docs/SPRINT_11_1_REPORT.md) ve ff6a696 ile eklenen [altı ekran](docs/screenshots/sprint-11.1-integration). Önceki sprint-11.1 klasörü tarihsel kanıttır. Tanıtım sayfası çalışma alanından bağımsızdır. 1440×900 piksel karşılaştırmasında kanal farkı 32'yi geçen piksel oranı %2 altında kalmalıdır. Dinamik içerik ve yazı yumuşatma farklılıkları için tanınan bu pay renk ve ölçü kontrollerinden bağımsızdır.

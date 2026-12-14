@@ -197,6 +197,16 @@ body:has(.private-app.light) .private-dialog {
 
 /* Approved workspace palette. Keep public site and sign-in surfaces independent. */
 .private-app, .private-dialog {
+  --fos-workspace-gap: 10px;
+  --fos-workspace-inset: 18px;
+  --fos-workspace-gutter: 22px;
+  --fos-workspace-title: 700 21px/1.2 var(--fos-font-sans);
+  --fos-icon-button-size: 34px;
+  --fos-brand-mark: #2363e1;
+  --fos-manifest-check: #2964df;
+  --fos-manifest-stop: #2357c4;
+  --fos-manifest-current: #467fec;
+  --fos-manifest-progress: #427bfa;
   --fos-sidebar-w: 206px;
   --fos-header-h: 64px;
   --fos-font-display: var(--fos-font-sans);
