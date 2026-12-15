@@ -1,8 +1,8 @@
 import { Vehicle } from './load-vehicle';
 import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent } from 'react';
-import { freightSchema, idSchema, marketAck, marketBooking, marketChange, marketCompany, marketConversation,
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { driverPageSchema, freightSchema, idSchema, marketAck, marketBooking, marketChange, marketCompany, marketConversation,
   marketListing, marketMessage, marketMessageInput, marketMetrics, marketNotice, marketPage, marketQuery, marketSave,
   marketTemplate, profileView, trailerKind, vehiclePageSchema, vehicleTypeSchema } from '@freightos/contracts';
 import type { z } from 'zod';
@@ -323,6 +323,30 @@ function CreateListing({ context, timeZone, freightId, close, saved }: {
   </Dialog>;
 }
 
+function useFreshRoute(row: Listing) {
+  const [now, setNow] = useState(() => Date.now());
+  const route = row.routeEstimate;
+  const expiry = route ? Date.parse(route.validUntil) : 0;
+  useEffect(() => {
+    if (!expiry || expiry <= now) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(2147483647, Math.max(0, expiry - Date.now())));
+    return () => window.clearTimeout(timer);
+  }, [expiry, now]);
+  return expiry > now ? route : null;
+}
+
+function RouteSummary({ row }: { row: Listing }) {
+  const { locale, tr } = useMarketCopy();
+  const route = useFreshRoute(row);
+  if (!route) {
+    return <small>{tr('Mesafe ve sürüş süresi bilinmiyor', 'Distance and drive time unavailable', 'Strecke und Fahrzeit unbekannt')}</small>;
+  }
+  const minutes = route.drivingMinutes;
+  const hours = Math.floor(minutes / 60);
+  return <small>{tr('Tahmini sürüş', 'Est. drive', 'Geschätzte Fahrt')} · {(route.loadedMeters / 1000).toLocaleString(locale)} km · {' '}
+    {hours > 0 && `${hours} ${tr('sa', 'h', 'Std.')} `}{minutes % 60} {tr('dk', 'min', 'Min.')}</small>;
+}
+
 function ListingDetail({ context, id, initialPanel = 'terms', initialPrefill, timeZone, canQuote, close, returnFocus }: {
   context: OperationContext; id: string; initialPanel?: 'terms' | 'quote' | 'bids'; initialPrefill?: QuotePrefill; timeZone: string; canQuote: boolean; close: () => void; returnFocus?: HTMLElement | null;
 }) {
@@ -355,7 +379,7 @@ function ListingDetail({ context, id, initialPanel = 'terms', initialPrefill, ti
         {canEdit && <Button className="secondary" aria-pressed={panel === 'edit'} onClick={() => setPanel('edit')}>{t.edit}</Button>}
       </div>
       {panel === 'terms' && <>
-        <p className="market-title-lane">{row.terms.originCity} → {row.terms.destinationCity}</p>
+        <p className="market-title-lane">{row.terms.originCity} → {row.terms.destinationCity}<br /><RouteSummary row={row} /></p>
         <p>{row.owner.name} · {row.owner.verified ? tr('Doğrulanmış', 'Verified', 'Verifiziert') : tr('Doğrulanmamış', 'Unverified', 'Nicht verifiziert')} · {status(row.status)} · v{row.version}</p>
         <p>{row.terms.description}</p>
         <dl className="finance-compact">
@@ -397,7 +421,7 @@ function ListingDetail({ context, id, initialPanel = 'terms', initialPrefill, ti
         initial={{ ...row.terms, ...row.privateTerms }} busy={write.isPending} error={write.error} save={terms => write.mutate({
           method: 'PATCH', path: '/listings/' + row.id, body: { terms, version: row.version },
         })} />}
-      {panel === 'quote' && bid && <QuotePanel key={row.version} context={context} row={row} initialPrefill={initialPrefill} estimated={id => setEstimate({ id, version: row.version })} />}
+      {panel === 'quote' && bid && <QuotePanel key={row.version} context={context} row={row} initialPrefill={initialPrefill} estimated={id => setEstimate(id ? { id, version: row.version } : undefined)} />}
       {panel === 'bids' && <MarketBids context={context} timeZone={timeZone} listing={row}
         estimateId={estimate?.version === row.version ? estimate.id : undefined} canBid={bid} />}
       {(write.error ?? save.error ?? template.error) && panel !== 'edit' && <p role="alert">{errorText(write.error ?? save.error ?? template.error)}</p>}
@@ -405,21 +429,32 @@ function ListingDetail({ context, id, initialPanel = 'terms', initialPrefill, ti
   </Dialog>;
 }
 
-function QuotePanel({ context, row, initialPrefill, estimated }: { context: OperationContext; row: Listing; initialPrefill?: QuotePrefill; estimated: (id: string) => void }) {
+function QuotePanel({ context, row, initialPrefill, estimated }: { context: OperationContext; row: Listing; initialPrefill?: QuotePrefill; estimated: (id?: string) => void }) {
   const request = useWorkspaceRequest();
   const { tr } = useMarketCopy();
   const organizationId = context.organization.id;
   const key = marketKey(context.userId, organizationId);
   const vehicles = useQuery({ queryKey: [...key, 'quote-vehicles'], queryFn: ({ signal }) =>
     request('/vehicles?limit=50', vehiclePageSchema, { signal, organizationId }) });
+  const drivers = useQuery({ queryKey: [...key, 'quote-drivers'], queryFn: ({ signal }) =>
+    request('/drivers?limit=50', driverPageSchema, { signal, organizationId }) });
+  const route = useFreshRoute(row);
+  const useRoute = route && !initialPrefill?.loadedKm;
   const profiles = useQuery({ queryKey: [...key, 'quote-profiles'], queryFn: ({ signal }) =>
     request('/finance/cost-profiles', profileView.array(), { signal, organizationId }) });
   return <>
     <p>{tr('Maliyet, marj ve veri kaynakları şirketinize özeldir.', 'Cost, margin and data sources are private to your company.', 'Kosten, Marge und Datenquellen bleiben in Ihrem Unternehmen.')}</p>
     <OperationResult pending={vehicles.isPending || profiles.isPending} error={vehicles.error ?? profiles.error}
       retry={() => { void vehicles.refetch(); void profiles.refetch(); }} />
+    <RouteSummary row={row} />
+    {useRoute && <p>{tr('Süre yalnızca yüklü yol içindir. Boş sürüşü toplam süreye ekleyin.',
+      'Drive time covers the loaded leg only. Include empty driving in the total.',
+      'Die Fahrzeit gilt für die Lastfahrt. Leerfahrtzeit zur Gesamtzeit addieren.')}</p>}
+    {drivers.error && <OperationResult pending={false} error={drivers.error} retry={() => void drivers.refetch()} />}
     {vehicles.data && profiles.data && <FinanceCalculator organizationId={organizationId} queryKey={key} vehicles={vehicles.data.items}
-      drivers={[]} profiles={profiles.data} compare={false} demo={context.demo} initialInputs={initialPrefill} market={{ id: row.id, version: row.version, terms: row.terms, estimated }} />}
+      drivers={drivers.data?.items ?? []} profiles={profiles.data} compare={false} demo={context.demo}
+      initialInputs={useRoute ? { ...initialPrefill, loadedKm: String(route.loadedMeters / 1000),
+        driveHours: (route.drivingMinutes / 60).toFixed(6) } : initialPrefill} market={{ id: row.id, version: row.version, terms: row.terms, estimated }} />}
   </>;
 }
 

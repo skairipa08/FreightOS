@@ -52,6 +52,7 @@ import {
   FixtureTrafficProvider,
   FixtureWeatherAdapter,
   HereRoutingAdapter,
+  MetNorwayAdapter,
   OpenMeteoWeatherAdapter,
   ProviderExecutor,
   PtvRoutingAdapter,
@@ -151,7 +152,9 @@ export class RoutingService {
       ? new FixtureTrafficProvider()
       : new UnconfiguredTrafficProvider();
 
-    const weatherProvider = config.routing.weatherOpenMeteoCommercialConfirmed
+    const weatherProvider = config.routing.metNorwayContact && !config.routing.allowFixture
+      ? new MetNorwayAdapter(config.routing.metNorwayContact)
+      : config.routing.weatherOpenMeteoCommercialConfirmed
       ? new OpenMeteoWeatherAdapter({
           commercialLicenseConfirmed: true,
           baseUrl: config.routing.weatherOpenMeteoBaseUrl,
@@ -460,7 +463,9 @@ export class RoutingService {
     const trailerCat = trailer ? catalogVariant.safeParse(trailer.catalogVariant?.payload).data : undefined;
 
     const space = motorTech?.space;
-    const external = !trailer ? space?.externalMm : undefined;
+    const combination = trailer && this.config.routing.pilotCombinationMm?.find(([org, motor, tow]) =>
+      org === organizationId && motor === vehicleId && tow === trailerId);
+    const external = combination ? [combination[3], combination[4], combination[5]] : !trailer ? space?.externalMm : undefined;
     const axleCount = trailer ? (space?.axleLimitsKg && trailerTech?.space?.axleLimitsKg
       ? space.axleLimitsKg.length + trailerTech.space.axleLimitsKg.length : null)
       : space?.axleLimitsKg?.length ?? motorCat?.technical?.axleCount ?? null;

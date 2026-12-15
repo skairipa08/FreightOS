@@ -944,7 +944,11 @@ export function RoutingWorkspace({
                             <td>{formatDuration(alt.totalDrivingMinutes)} / {formatDuration(alt.totalCalendarMinutes)}</td>
                             <td>
                               {!isViewer
-                                ? moneyFmt(alt.tollSummary.completeTotalAmount ?? alt.tollSummary.knownTotalAmount, alt.tollSummary.currency)
+                                ? alt.tollSummary.completeTotalAmount != null
+                                ? moneyFmt(alt.tollSummary.completeTotalAmount, alt.tollSummary.currency)
+                                : alt.tollSummary.coverageStatus === 'PARTIAL' && Number(alt.tollSummary.knownTotalAmount) > 0
+                                  ? tr('Kısmi', 'Partial', 'Teilbetrag') + ' · ' + moneyFmt(alt.tollSummary.knownTotalAmount, alt.tollSummary.currency)
+                                  : '—'
                                 : tr('Gizli', 'Redacted', 'Geschützt')}
                             </td>
                             {!isViewer && (
@@ -1043,6 +1047,7 @@ export function RoutingWorkspace({
                             {alt.trafficSummary ? enumText(alt.trafficSummary.coverageStatus) : 'UNAVAILABLE'}
                             {alt.trafficSummary?.totalDelayMinutes ? ` (+${alt.trafficSummary.totalDelayMinutes}m)` : ''} ·{' '}
                             {alt.weatherSummary ? enumText(alt.weatherSummary.coverageStatus) : 'UNAVAILABLE'}
+                            {alt.weatherSummary?.providerId === 'MET_NORWAY' && <small> · <a href="https://www.met.no/">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></small>}
                             {alt.weatherSummary?.maxHeadwindKmh != null ? ` (${alt.weatherSummary.maxHeadwindKmh} km/h)` : ''}
                           </dd>
                         </div>
@@ -1050,7 +1055,11 @@ export function RoutingWorkspace({
                           <dt>{tr('Geçiş ücreti', 'Toll total', 'Maut gesamt')}</dt>
                           <dd>
                             {!isViewer
-                              ? moneyFmt(alt.tollSummary.completeTotalAmount ?? alt.tollSummary.knownTotalAmount, alt.tollSummary.currency)
+                              ? alt.tollSummary.completeTotalAmount != null
+                                ? moneyFmt(alt.tollSummary.completeTotalAmount, alt.tollSummary.currency)
+                                : alt.tollSummary.coverageStatus === 'PARTIAL' && Number(alt.tollSummary.knownTotalAmount) > 0
+                                  ? tr('Kısmi', 'Partial', 'Teilbetrag') + ' · ' + moneyFmt(alt.tollSummary.knownTotalAmount, alt.tollSummary.currency)
+                                  : '—'
                               : tr('Gizli (VIEWER)', 'Redacted (VIEWER)', 'Geschützt (VIEWER)')}
                             {' · '}
                             <small>{enumText(alt.tollSummary.coverageStatus)}</small>

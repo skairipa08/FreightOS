@@ -250,6 +250,7 @@ export class MatchingService {
             routeCacheMisses += 1;
             providerCalls += 1;
           }
+          if ((!startCity || !startCountry) && rRes.alternatives.some(a => a.warnings.includes('MARMARA_OSM_UNVERIFIED'))) continue;
           if (rRes.alternatives.length > 0) {
             routedCandidates += 1;
             routeByListing.set(listing.id, rRes);
@@ -365,6 +366,11 @@ export class MatchingService {
         },
         alternatives: [],
       });
+      if (!scopedDist && selectedRouteAlt?.warnings.includes('MARMARA_OSM_UNVERIFIED')) {
+        candidate.economic.routeConfidence = 'UNAVAILABLE';
+        candidate.economic.comparable = false;
+        candidate.economic.explanations.push('MARMARA_OSM_UNVERIFIED');
+      }
       const afterEval = performance.now();
       cpieMs += afterEval - tCpieStart;
       eligibilityMs += tCpieStart - tEvalStart;

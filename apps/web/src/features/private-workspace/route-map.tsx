@@ -1,5 +1,6 @@
 'use client';
 
+import { PilotMap } from './pilot-map';
 import { useState } from 'react';
 import type { DataSourceKind, RouteAlternative } from '@freightos/contracts';
 import { AlertTriangle, Minus, Plus, RotateCcw } from 'lucide-react';
@@ -114,6 +115,18 @@ export function RouteMap({
     return firstLeg.geometry[idx];
   };
 
+  if (selectedAlt?.warnings.includes('MARMARA_OSM_UNVERIFIED')) {
+    return <section className="private-panel route-map-panel">
+      <h2>{tr('Marmara yol ağı', 'Marmara road network', 'Straßennetz Marmara')}</h2>
+      <p role="status">{tr('Araç kısıtlamaları ve geçiş ücretleri kısmen doğrulandı. Tutar eksik olabilir.',
+        'Vehicle restrictions and toll coverage are incomplete. Charges may be missing.',
+        'Fahrzeugbeschränkungen und Mautdaten sind unvollständig.')}</p>
+      <div className="route-layer-toggles">{alternatives.map(a =>
+        <Button key={a.alternativeId} type="button" className="secondary" aria-pressed={a === selectedAlt}
+          onClick={() => onSelectAlternative(a.alternativeId)}>{a.label} · {a.totalDistanceKm} km</Button>)}</div>
+      <PilotMap routes={alternatives} selected={selectedAlt.alternativeId} />
+    </section>;
+  }
   const trafficUnavailable = layers.traffic && selectedAlt?.trafficSummary?.coverageStatus === 'UNAVAILABLE';
   const weatherUnavailable = layers.weather && selectedAlt?.weatherSummary?.coverageStatus === 'UNAVAILABLE';
 

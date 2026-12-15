@@ -1,3 +1,6 @@
+import { routeCalculateResponseSchema, tripProgress, locationUpdate, tripLocation, type LocationUpdate } from '@freightos/contracts';
+import { locationAccess, TripLocations } from './trip-location';
+import { permits } from './authorization';
 import { Body, Controller, Get, HttpCode, Inject, Injectable, Module, NotFoundException, Optional, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { idSchema, marketBidTerms, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
@@ -35,6 +38,43 @@ class Trips {
     private readonly audit: AuditLogs,
     @Optional() @Inject(CONFIG) private readonly config?: Config,
   ) {}
+
+  private readonly positions = new TripLocations();
+
+  async location(request: ApiRequest, id: string, update?: LocationUpdate) {
+    const { organizationId, userId, role } = request.scope!;
+    const row = await this.store.db.trip.findFirst({
+      where: { ...this.store.scoped(request), id, status: 'IN_TRANSIT' },
+      select: { driverId: true, vehicleId: true },
+    });
+    if (!row) throw new NotFoundException();
+    const canShare = locationAccess(organizationId, row.driverId, userId, permits(role, 'dispatch'), !!update);
+    const key = [organizationId, id, row.vehicleId, row.driverId].join(':');
+    if (update) this.positions.update(key, userId, update);
+    const fix = this.positions.read(key);
+    const progress = fix && this.config?.routing.customBaseUrl === 'http://127.0.0.1:8077'
+      ? await this.progress(organizationId, id, row.vehicleId, fix) : null;
+    const latest = this.positions.read(key);
+    return { canShare, fix: latest, progress: latest === fix ? progress : null };
+  }
+
+  private async progress(organizationId: string, tripId: string, vehicleId: string, fix: LocationUpdate['fix']) {
+    const snapshot = await this.store.db.routeSnapshot.findFirst({
+      where: { organizationId, tripId, vehicleId, providerId: 'CUSTOM', dataSourceKind: 'LIVE_PROVIDER' },
+      orderBy: { createdAt: 'desc' }, select: { responseSnapshot: true, selectedAlternativeId: true },
+    });
+    const route = routeCalculateResponseSchema.safeParse(snapshot?.responseSnapshot).data;
+    const selected = route?.alternatives.find(a => a.alternativeId === snapshot?.selectedAlternativeId);
+    if (!selected?.warnings.includes('MARMARA_OSM_UNVERIFIED') || selected.legs.length !== 1) return null;
+    try {
+      const response = await fetch('http://127.0.0.1:8077/progress', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
+        signal: AbortSignal.timeout(3000),
+        body: JSON.stringify({ fix, profile: route?.vehicleProfile, geometry: selected.legs[0].geometry }),
+      });
+      return response.ok ? tripProgress.safeParse(await response.json()).data ?? null : null;
+    } catch { return null; }
+  }
 
   private enforceMandatoryDocs(): boolean {
     if (process.env.NODE_ENV === 'production' || this.config?.nodeEnv === 'production') {
@@ -357,6 +397,21 @@ class TripController {
   @Contract({ ...writes, result: tripCheckSchema, body: tripInputSchema })
   checkEdit(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(tripInputSchema)) input: TripInput) {
     return this.trips.check(request, input, id);
+  }
+
+  @Get(':id/location')
+  @ApiParam(idParam)
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: tripLocation, errors: [403, 404] })
+  position(@Req() request: ApiRequest, @Id() id: string) { return this.trips.location(request, id); }
+
+  @Post(':id/location')
+  @HttpCode(200)
+  @ApiParam(idParam)
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, body: locationUpdate, result: tripLocation, errors: [403, 404, 409] })
+  share(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(locationUpdate)) body: LocationUpdate) {
+    return this.trips.location(request, id, body);
   }
 
   @Get(':id')

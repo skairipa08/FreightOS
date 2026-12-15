@@ -50,11 +50,18 @@ export const marketCreate = z.strictObject({
 export const marketEdit = z.strictObject({ version, terms: marketTerms });
 export const marketChange = z.strictObject({ version, status: z.enum(['PUBLISHED','PAUSED','CANCELLED','CLOSED']) });
 export const marketCompany = z.object({ id: idSchema, name: text(120), verified: z.boolean() });
+export const marketRouteEstimate = z.object({
+  provider: z.enum(['PTV_LOGISTICS', 'HERE', 'CUSTOM']),
+  loadedMeters: z.number().int().positive().max(9_999_999_999),
+  drivingMinutes: z.number().int().positive().max(599_999_999),
+  validUntil: instant,
+});
 export const marketListing = z.object({
   id: idSchema, owner: marketCompany, version, status: marketStatus, direct: z.boolean(), mine: z.boolean(),
   terms: publicMarketTerms, privateTerms: z.object({ originAddress: optional(text(240)), destinationAddress: optional(text(240)),
     contact: optional(text(240)), privateNote: optional(text(600)) }).optional(),
   publishedAt: instant.nullable(), saved: z.boolean(), recipient: marketCompany.optional(),
+  routeEstimate: marketRouteEstimate.nullable().optional(),
   myBidStatus: marketBidStatus.optional(),
 });
 const queryAmount = marketPrice.transform(Number).optional();

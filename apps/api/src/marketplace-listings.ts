@@ -1,4 +1,5 @@
 import { shipmentPrice } from '@freightos/cpie';
+import { readTruckRoutes } from './marketplace-routes';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { marketTerms, publicMarketTerms, type MarketQuery, type MarketTerms } from '@freightos/contracts';
 import { Prisma, type MarketplaceStatus } from '@prisma/client';
@@ -33,10 +34,13 @@ export function privateListingTerms(terms: MarketTerms) {
   return { originAddress, destinationAddress, contact, privateNote };
 }
 
+const truckRoute = readTruckRoutes(process.env.MARKET_TRUCK_ROUTES);
+
 function listingView(row: Prisma.MarketplaceListingGetPayload<{ include: ReturnType<typeof listingRelations> }>, organizationId: string) {
   const terms = marketTerms.parse(row.terms);
   const mine = row.organizationId === organizationId;
   return {
+    routeEstimate: truckRoute(row.id, row.version),
     id: row.id, owner: company(row.organization), version: row.version,
     status: (row.status === 'PUBLISHED' || row.status === 'PAUSED') && row.deadline <= new Date() ? 'EXPIRED' : row.status,
     direct: row.recipientId !== null, mine, saved: !!row.saves.length, terms: publicMarketTerms.parse(terms),
