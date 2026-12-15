@@ -1,3 +1,4 @@
+import { enforce } from './billing-policy';
 import { routeCalculateResponseSchema, tripProgress, locationUpdate, tripLocation, type LocationUpdate } from '@freightos/contracts';
 import { locationAccess, TripLocations } from './trip-location';
 import { permits } from './authorization';
@@ -211,7 +212,8 @@ class Trips {
 
   check(request: ApiRequest, input: TripInput, id?: string) {
     return this.store.write(request, 'dispatch', async (tx, organizationId) => {
-      const current = id ? await tx.trip.findFirst({ where: { organizationId, id } }) : null;
+      if (!id) await enforce(tx, request, 'fleet', 0);
+        const current = id ? await tx.trip.findFirst({ where: { organizationId, id } }) : null;
       if (id && !current) throw new NotFoundException();
       const weight = current?.freightId === input.freightId ? tripItem(current).snapshot.weightKg : undefined;
       const { warnings, payloadKg } = await verifyAssignment(
@@ -229,6 +231,7 @@ class Trips {
   async save(request: ApiRequest, input: TripInput | TripPatch, id?: string) {
     try {
       return await this.store.write(request, 'dispatch', async (tx, organizationId) => {
+        if (!id) await enforce(tx, request, 'fleet', 0);
         const current = id ? await tx.trip.findFirst({ where: { id, organizationId } }) : null;
         if (id && !current) throw new NotFoundException();
         if (current && await tx.sharedPlan.findUnique({where:{tripId:current.id}}))

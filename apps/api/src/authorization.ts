@@ -1,4 +1,5 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Module, NotFoundException, SetMetadata, UseGuards, applyDecorators } from '@nestjs/common';
+import { Database, DatabaseModule } from './database';
 import { Reflector } from '@nestjs/core';
 import { idSchema, type Role } from '@freightos/contracts';
 import { SessionGuard, AuthModule } from './auth';
@@ -27,7 +28,7 @@ const PERMISSION = Symbol('PERMISSION');
 
 @Injectable()
 class OrganizationGuard implements CanActivate {
-  constructor(private readonly memberships: Memberships, private readonly audit: AuditLogs, private readonly reflector: Reflector) {}
+  constructor(private readonly db:Database,private readonly memberships: Memberships, private readonly audit: AuditLogs, private readonly reflector: Reflector) {}
 
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<ApiRequest>();
@@ -44,6 +45,9 @@ class OrganizationGuard implements CanActivate {
       await this.audit.denied(request);
       throw new ForbiddenException();
     }
+    const period=new Date().toISOString().slice(0,7);
+    const key={organizationId:organizationId.data,period};
+    await this.db.billingUsage.upsert({where:{organizationId_period:key},create:{...key,api:1},update:{api:{increment:1}}});
     return true;
   }
 }
@@ -52,5 +56,5 @@ export function OrganizationAccess(permission: Permission) {
   return applyDecorators(SetMetadata(PERMISSION, permission), UseGuards(SessionGuard, OrganizationGuard));
 }
 
-@Module({ imports: [AuthModule, MembershipsModule, AuditLogsModule], providers: [OrganizationGuard], exports: [OrganizationGuard, AuthModule, MembershipsModule, AuditLogsModule] })
+@Module({ imports: [DatabaseModule, AuthModule, MembershipsModule, AuditLogsModule], providers: [OrganizationGuard], exports: [DatabaseModule, OrganizationGuard, AuthModule, MembershipsModule, AuditLogsModule] })
 export class AuthorizationModule {}

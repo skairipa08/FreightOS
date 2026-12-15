@@ -92,7 +92,10 @@ class OrganizationManagement {
   update(request: ApiRequest, input: OrganizationProfileInput) {
     return this.write(request, async tx => {
       const { organizationId } = await this.access(tx, request, 'settings');
-      const org = await tx.organization.update({ where: { id: organizationId }, data: input });
+      const current=await tx.organization.findUniqueOrThrow({where:{id:organizationId}});
+      const identityChanged=input.country!==current.country||input.legalName!==current.legalName||
+        (input.registrationNumber!==undefined&&input.registrationNumber!==current.registrationNumber);
+      const org = await tx.organization.update({ where: { id: organizationId }, data: {...input,...(identityChanged&&{businessVerifiedAt:null})} });
       await this.audit.record(request, 'ORGANIZATION_UPDATED', { resourceId: org.id }, tx);
       return serializeOrganization(org);
     });

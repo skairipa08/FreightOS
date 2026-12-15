@@ -1,3 +1,4 @@
+import { enforce,requireLegal } from './billing-policy';
 import { shipmentPrice } from '@freightos/cpie';
 import { readTruckRoutes } from './marketplace-routes';
 import { Injectable, NotFoundException } from '@nestjs/common';
@@ -182,6 +183,10 @@ export class MarketplaceListings {
       if (status === 'PUBLISHED' && current.recipientId && !await tx.organization.findFirst({
         where: { id: current.recipientId, marketplacePilot: true, activities: { hasSome: ['CARRIER','FORWARDER'] } },
       })) throw new NotFoundException();
+      if(status==='PUBLISHED'){
+        await requireLegal(tx,!!current.recipientId);
+        if(!current.publishedAt) await enforce(tx,request,'publish');
+      }
       const row = await tx.marketplaceListing.update({ where: { id }, data: {
         status, publishedAt: status === 'PUBLISHED' ? current.publishedAt ?? new Date() : undefined,
       }, include: listingRelations(organizationId) });

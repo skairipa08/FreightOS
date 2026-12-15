@@ -1,3 +1,4 @@
+import { enforce } from './billing-policy';
 import { Body, Controller, ForbiddenException, HttpCode, Inject, Injectable, Module, NotFoundException, Optional, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -85,6 +86,7 @@ export class MatchingService {
     const tQueryStart = performance.now();
     const { organizationId, batch } = await this.store.db.$transaction(async tx => {
       const actor = await marketActor(tx, request, 'carrier');
+      await enforce(tx,request,'matching');
       const loadedBatch: LoadedMatchingBatch = await this.finder.loadSearchBatch(tx, {
         organizationId: actor.organizationId,
         now,
@@ -475,6 +477,7 @@ export class MatchingService {
 
     const evaluateCore = async (tx: Prisma.TransactionClient) => {
       const { organizationId, userId } = await marketActor(tx, request, 'carrier');
+      await enforce(tx,request,'matching');
       const now = new Date();
       const nowIso = now.toISOString();
       const day = nowIso.slice(0, 10);
@@ -628,6 +631,7 @@ export class MatchingService {
     const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
     return this.store.db.$transaction(async tx => {
       const { organizationId } = await marketActor(tx, request, 'carrier');
+      await enforce(tx,request,'matching');
       const now = new Date();
       const nowIso = now.toISOString();
       const day = nowIso.slice(0, 10);

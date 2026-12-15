@@ -1,3 +1,4 @@
+import { enforce } from './billing-policy';
 import { progress } from './manifest-execution';
 import { Body, Controller, Get, NotFoundException, Param, Post, Query, Req } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -1303,6 +1304,7 @@ export class ManifestController {
           state = 'CONFIRMED';
           expires = null;
           const first = ordered[0].freight!;
+          await enforce(tx, req, 'fleet', 0);
           const trip = await tx.trip.create({
             data: {
               organizationId,

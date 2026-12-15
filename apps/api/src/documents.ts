@@ -1,3 +1,4 @@
+import { enforce } from './billing-policy';
 import { manifestCommand } from './manifest-execution';
 import {marketTerms,marketBidTerms} from '@freightos/contracts';
 import {
@@ -671,6 +672,7 @@ export class DocumentsService {
 
     try {
       return await this.store.write(request, 'write', async (tx, organizationId) => {
+        await enforce(tx,request,'storage',bytes.byteLength);
         const versionRow = await tx.documentVersion.findFirst({
           where: { id: versionId, documentId, organizationId },
         });
