@@ -948,6 +948,39 @@ export const routeCalculateRequestSchema = z.strictObject({
   quoteAsOfUtc: instant.optional(),
 });
 
+// Isolated evaluation. Deliberately not a RouteAlternative or a financial input.
+const tomtomPin = z.object({ lat: z.number().gt(39).lt(42.2), lng: z.number().gt(25.5).lt(31.5) });
+export const tomtomComparisonInput = z.strictObject({
+  vehicleId: idSchema,
+  trailerId: idSchema.nullable().optional(),
+  measuredTruck: routeCalculateRequestSchema.shape.measuredTruck,
+  originPin: tomtomPin.optional(),
+  destinationPin: tomtomPin.optional(),
+  origin: z.string().trim().min(1).max(100),
+  destination: z.string().trim().min(1).max(100),
+  payloadKg: z.number().int().min(0).max(100000),
+  maxAxleKg: z.number().int().positive().max(100000).optional(),
+  departureAt: instant,
+  shortest: z.boolean(),
+  avoidTolls: z.boolean(),
+});
+
+export const tomtomComparisonResult = z.union([
+  z.object({ error: z.enum(['PROFILE', 'LOCATION', 'PAST', 'DISABLED', 'QUOTA', 'UNAVAILABLE']) }),
+  z.object({
+    axleChecked: z.boolean(),
+    routes: z.array(z.object({
+      distanceMetres: z.number().int().positive(), seconds: z.number().int().positive(),
+      geometry: z.array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])).min(2).max(100000),
+      truckStatus: z.enum(['TRUCK_MODE', 'BLOCKED', 'UNKNOWN']),
+      blocked: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()])),
+      ferry: z.boolean(), tollSections: z.number().int().nonnegative(), tollAvoidanceIncomplete: z.boolean(),
+    })).min(1).max(3),
+  }),
+]);
+export type TomtomComparisonInput = z.infer<typeof tomtomComparisonInput>;
+export type TomtomComparisonResult = z.infer<typeof tomtomComparisonResult>;
+
 export const routeCalculateResponseSchema = z.object({
   status: z.enum(['OK', 'PARTIAL', 'UNAVAILABLE', 'PROVIDER_UNCONFIGURED', 'AMBIGUOUS_LOCATION', 'BUDGET_EXHAUSTED']),
   snapshotId: idSchema.nullable(),

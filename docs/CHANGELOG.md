@@ -17,3 +17,7 @@ Added a Windows preview installer and launcher with per-profile data and rollbac
 ## Sprint 12 local integration
 
 Corrected Turkish axle tariff classes, filtered restricted crossings and added optional per-route measurements. CPIE proposal evidence now includes only unique trips with usable target observations and uses decimal arithmetic.
+
+## Sprint 12 TomTom comparison
+
+Added an isolated truck comparison with section-level warnings and fixed solo tractor selection.

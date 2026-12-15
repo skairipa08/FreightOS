@@ -32,6 +32,7 @@ import { PageHeader } from '@/components/shell/app-shell';
 import type { QuotePrefill } from './finance-calculator';
 import { useOperationsApi } from './operations-api';
 import { OperationResult, type OperationContext } from './operations-ui';
+import { TomtomComparison } from './tomtom-comparison';
 import { RouteMap } from './route-map';
 import { useRoutingCopy } from './routing-copy';
 import { useWorkspaceRequest } from './workspace-request';
@@ -87,7 +88,7 @@ export function RoutingWorkspace({
   );
 
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
-  const [selectedTrailerId, setSelectedTrailerId] = useState('');
+  const [selectedTrailerId, setSelectedTrailerId] = useState<string>();
   const [selectedDriverId, setSelectedDriverId] = useState('');
   const [payloadKg, setPayloadKg] = useState(demo ? '18000' : '');
   const [departureDate, setDepartureDate] = useState(demo ? '2026-12-15T08:00' : '');
@@ -141,7 +142,7 @@ export function RoutingWorkspace({
     motorVehicles.find(v => v.id === selectedVehicleId) ?? motorVehicles[0] ?? null;
   const activeTrailer =
     activeVehicle?.type === 'TRACTOR'
-      ? (trailers.find(t => t.id === selectedTrailerId) ?? trailers[0] ?? null)
+      ? (selectedTrailerId === undefined ? trailers[0] ?? null : trailers.find(t => t.id === selectedTrailerId) ?? null)
       : null;
   const activeDriver =
     drivers.find(d => d.id === selectedDriverId) ?? drivers[0] ?? null;
@@ -408,7 +409,7 @@ export function RoutingWorkspace({
                 const vId = e.target.value;
                 setSelectedVehicleId(vId);
                 const nextVeh = motorVehicles.find(v => v.id === vId);
-                const nextTid = nextVeh?.type === 'TRACTOR' ? (activeTrailer?.id ?? trailers[0]?.id ?? null) : null;
+                const nextTid = nextVeh?.type === 'TRACTOR' ? (selectedTrailerId === undefined ? trailers[0]?.id ?? null : selectedTrailerId || null) : null;
                 triggerRecalcIfActive({ vehicleIdOverride: vId, trailerIdOverride: nextTid });
               }}
             >
@@ -809,6 +810,21 @@ export function RoutingWorkspace({
           </p>
         )}
       </form>
+
+      {localTruck && !isViewer && activeVehicle && deliveryCountry === 'TR'
+        && providersData?.providers.some(p => p.capability.providerId === 'CUSTOM' && p.capability.configured)
+        && (pickupAddress.trim() || deliveryAddress.trim() || waypoints.length || !pickupCity.trim() || !deliveryCity.trim()
+          || !departureDate || !payloadKg || !Number.isInteger(Number(payloadKg)) || Number(payloadKg) < 0
+          ? <p className="private-panel">{tr('TomTom için iki şehir, yük ve kalkış saati girin. Adres ve ara durak desteklenmiyor.',
+            'For TomTom enter two cities, payload and departure. Addresses and waypoints are unsupported.',
+            'Für TomTom zwei Städte, Ladung und Abfahrt eingeben. Keine Adressen oder Zwischenziele.')}</p>
+          : <TomtomComparison
+              key={JSON.stringify([orgId, unitKey, pickupCity, deliveryCity, startCity, startCountry, departureDate,
+                payloadKg, avoidTolls, measurements[unitKey]])}
+              organizationId={orgId} start={startCountry === 'TR' ? startCity.trim() : undefined}
+              leg={{ vehicleId: activeVehicle.id, trailerId: activeTrailer?.id ?? null, measuredTruck: measurements[unitKey],
+                origin: pickupCity.trim(), destination: deliveryCity.trim(), payloadKg: Number(payloadKg),
+                departureAt: new Date(departureDate).toISOString(), avoidTolls }} />)}
 
       {calculateMutation.error && (
         <p className="private-panel" role="alert">{String(calculateMutation.error)}</p>

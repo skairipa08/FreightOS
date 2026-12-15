@@ -10,6 +10,7 @@ import sys
 import unicodedata
 
 from flow import Flow
+from tomtom_routes import compare
 import duckdb
 import valhalla
 from valhalla.midgard.utils import decode_polyline
@@ -215,6 +216,15 @@ class Gateway:
                     result['remainingMinutes'] += round(extra)
         return result
 
+    def tomtom(self, req):
+        try:
+            truck(req['profile'], req['avoidTolls'])
+            return compare(self, req)
+        except (TypeError, ValueError, KeyError, OverflowError):
+            return dict(error='PROFILE')
+        except sqlite3.Error:
+            return dict(error='UNAVAILABLE')
+
     def route(self, req):
         profile = req['profile']
         if 'TR' in req.get('avoidCountries', []):
@@ -279,14 +289,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.headers.get_content_type() != 'application/json':
             return self.send_error(415)
-        if self.path not in ('/geocode','/truck-routes','/progress'):
+        if self.path not in ('/geocode','/truck-routes','/progress','/tomtom'):
             return self.send_error(404)
         try:
             length = int(self.headers.get('Content-Length','0'))
             if not 0 < length <= 1000000:
                 raise ValueError()
             req = json.loads(self.rfile.read(length))
-            fn = {'/progress':gateway.progress,'/geocode':gateway.geocode,'/truck-routes':gateway.route}[self.path]
+            fn = {'/tomtom':gateway.tomtom,'/progress':gateway.progress,'/geocode':gateway.geocode,'/truck-routes':gateway.route}[self.path]
             data = json.dumps(fn(req),allow_nan=False).encode()
         except (ValueError, KeyError, IndexError, TypeError, valhalla.ValhallaError):
             return self.send_error(422)

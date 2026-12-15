@@ -195,6 +195,14 @@ test('Sprint 09 · PostgreSQL Routing, Toll Overrides, Security Privacy (VIEWER/
     assert.equal(provRes.body.primaryProvider, 'FIXTURE');
     assert.ok(provRes.body.countryTollMatrix.some((c: { countryCode: string }) => c.countryCode === 'TR'));
 
+    const comparison = { vehicleId: tractor.id, origin: 'Istanbul', destination: 'Bursa', payloadKg: 10000,
+      departureAt: '2027-01-01T08:00:00Z', shortest: false, avoidTolls: true };
+    const disabled = await server.post(`${api}/routing/tomtom-compare`).set(ownerHeaders).send(comparison).expect(200);
+    assert.equal(disabled.body.error, 'DISABLED');
+    await server.post(`${api}/routing/tomtom-compare`).set(viewerHeaders).send(comparison).expect(403);
+    await server.post(`${api}/routing/tomtom-compare`).set(ownerHeaders)
+      .send({ ...comparison, originPin: { lat: 0, lng: 0 } }).expect(400);
+
     // 2. Calculate & persist immutable RouteSnapshot (München -> Lyon)
     const calcRes = await server
       .post(`${api}/routing/calculate`)

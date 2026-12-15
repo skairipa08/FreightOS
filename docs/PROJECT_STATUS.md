@@ -21,3 +21,7 @@ Partner preview points to owner-approved f87048e. Windows changes are under revi
 ## Sprint 12 local integration
 
 The local Marmara pilot is under review. Road restrictions and toll coverage remain partial. No production navigation or field calibration is claimed.
+
+## Sprint 12 TomTom comparison
+
+Development only. TomTom comparison uses the local Marmara gateway and the shared evaluation quota. Production access is disabled.

@@ -62,3 +62,19 @@ ROUTING_TIMEOUT_MS=15000
   The sample profile is for tests only. Set this flag only with a local gateway.
 - Disable by removing the pilot environment settings and stopping the gateway.
   No database migration is required.
+
+## TomTom truck comparison
+
+For local evaluation only, enable Routing API on the dedicated free Traffic API
+key. Both features share the same 1,000 request monthly limit. Use the loopback
+CUSTOM endpoint above in development. Production API requests are disabled.
+Only a manual comparison sends endpoint coordinates, departure and truck
+parameters to TomTom. Blank gate fields resolve to local city centres.
+Each request checks a single leg. Use the intended departure for that leg.
+Addresses, waypoints, hazardous loads and special permits are unsupported.
+
+The map marks non-truck sections in red. A ferry or any other-mode section
+blocks the candidate. Incomplete mode coverage remains unknown. Truck mode
+does not certify legal access. Toll counts do not establish the price.
+These previews cannot enter saved routes, finance, matching or navigation.
+Run `python infrastructure/marmara/test_tomtom.py` for offline checks.

@@ -202,3 +202,7 @@ Yerel Valhalla CUSTOM sağlayıcısı, MapLibre ana yol katmanı, kısmi KGM tar
 ## Sprint 12 local integration
 
 The Marmara pilot checks candidate road restrictions and axle classes. Missing approach legs cannot feed automatic matching. Trip measurements fill missing dimensions only for the selected local vehicle. Marketplace estimates transfer loaded distance and time only.
+
+## Sprint 12 TomTom comparison
+
+Private routing offers explicit TomTom evaluation for a loaded or empty leg, alternatives, shortest route, gate pins and truck mode warnings. No financial transfer.

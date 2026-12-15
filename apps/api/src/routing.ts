@@ -28,6 +28,10 @@ import {
   registeredTechnical,
   routeCalculateRequestSchema,
   routeCalculateResponseSchema,
+  tomtomComparisonInput,
+  tomtomComparisonResult,
+  type TomtomComparisonInput,
+  type TomtomComparisonResult,
   routeManualTollOverrideRequestSchema,
   routeReturnCompareRequestSchema,
   routeReturnCompareResponseSchema,
@@ -406,6 +410,7 @@ export class RoutingService {
     variableOnly?: boolean;
   }): Promise<{
     vehicleAsset: VehicleProfileAssetInput;
+    payloadLimit?: number;
     finance: RoutingFinanceContext;
     listingMeta: { version: number; price: string | null; currency: 'EUR' | 'TRY' | 'USD' | 'GBP' } | null;
   }> {
@@ -495,6 +500,7 @@ export class RoutingService {
     if (!params.canViewFinance) {
       return {
         vehicleAsset,
+        payloadLimit: (trailer ?? vehicle)?.payloadKg ?? undefined,
         finance: {
           currency: params.currency,
           date: params.day,
@@ -755,6 +761,46 @@ export class RoutingService {
     return { ...res, referenceId };
   }
 
+  private supplementVehicle(asset: VehicleProfileAssetInput, measurements: RouteCalculateRequest['measuredTruck']) {
+    if (!measurements || !asset.vehicleId) return;
+    for (const key of ['totalLengthMm', 'totalWidthMm', 'totalHeightMm', 'axleCount', 'wheelbaseMm'] as const) {
+      const value = measurements[key];
+      if (value !== undefined) asset[key] ??= value;
+    }
+  }
+
+  async compareTomtom(request: ApiRequest, input: TomtomComparisonInput): Promise<TomtomComparisonResult> {
+    if (request.scope!.role === 'VIEWER') throw new ForbiddenException();
+    const { primaryProvider, customBaseUrl } = this.config.routing;
+    if (this.config.nodeEnv === 'production' || primaryProvider !== 'CUSTOM'
+      || customBaseUrl !== 'http://127.0.0.1:8077') return { error: 'DISABLED' };
+
+    const { vehicleAsset, payloadLimit } = await this.loadVehicleAndFinanceContext({
+      organizationId: request.scope!.organizationId, vehicleId: input.vehicleId, trailerId: input.trailerId,
+      payloadKg: input.payloadKg, day: new Date().toISOString().slice(0, 10), currency: 'TRY', canViewFinance: false,
+    });
+    if (vehicleAsset.vehicleType === 'TRAILER' || (payloadLimit !== undefined && input.payloadKg > payloadLimit)) {
+      return { error: 'PROFILE' };
+    }
+    this.supplementVehicle(vehicleAsset, input.measuredTruck);
+    const profile = buildTruckRouteProfile(vehicleAsset);
+    try {
+      const response = await fetch('http://127.0.0.1:8077/tomtom', {
+        method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(8500),
+        body: JSON.stringify({
+          origin: input.origin, destination: input.destination, departureAt: input.departureAt,
+          originPin: input.originPin, destinationPin: input.destinationPin,
+          avoidTolls: input.avoidTolls, shortest: input.shortest, maxAxleKg: input.maxAxleKg, profile,
+        }),
+      });
+      if (response.ok) return tomtomComparisonResult.parse(await response.json());
+    } catch {
+      // Keep provider responses, credentials and route data out of exception logs.
+    }
+    return { error: 'UNAVAILABLE' };
+  }
+
   async calculate(request: ApiRequest, input: RouteCalculateRequest): Promise<RouteCalculateResponse> {
     this.assertProviderPermission(input.preferredProvider);
     const organizationId = request.scope!.organizationId;
@@ -791,10 +837,7 @@ export class RoutingService {
 
     if (input.measuredTruck && vehicleAsset.vehicleId && input.pickupLocation.country === 'TR'
       && (input.preferredProvider ?? this.config.routing.primaryProvider) === 'CUSTOM') {
-      for (const key of ['totalLengthMm', 'totalWidthMm', 'totalHeightMm', 'axleCount', 'wheelbaseMm'] as const) {
-        const value = input.measuredTruck[key];
-        if (value !== undefined) vehicleAsset[key] ??= value;
-      }
+      this.supplementVehicle(vehicleAsset, input.measuredTruck);
     }
     const vehicleProfile = buildTruckRouteProfile(vehicleAsset);
     const effectiveAdapter =
@@ -1664,6 +1707,14 @@ class RoutingController {
   @Contract({ body: routeCalculateRequestSchema, result: routeCalculateResponseSchema, errors: [400, 401, 403, 404] })
   calculate(@Req() request: ApiRequest, @Body(new SchemaPipe(routeCalculateRequestSchema)) body: RouteCalculateRequest) {
     return this.service.calculate(request, body);
+  }
+
+  @Post('tomtom-compare')
+  @HttpCode(200)
+  @OrganizationAccess('read')
+  @Contract({ body: tomtomComparisonInput, result: tomtomComparisonResult, errors: [400, 401, 403, 404] })
+  tomtomCompare(@Req() request: ApiRequest, @Body(new SchemaPipe(tomtomComparisonInput)) body: TomtomComparisonInput) {
+    return this.service.compareTomtom(request, body);
   }
 
   @Post('return-compare')

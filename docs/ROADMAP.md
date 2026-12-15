@@ -49,3 +49,7 @@ Validate the Windows package on a clean machine before wider distribution. [Rele
 ## Sprint 12 local integration
 
 Next validate candidate restrictions, tariff dates and vehicle dimensions against field evidence. Collect reconciled trip observations before applying any calibration.
+
+## Sprint 12 TomTom comparison
+
+Review gate access and additional road restrictions before any operational TomTom use. Verify toll prices independently.
