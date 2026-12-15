@@ -76,5 +76,8 @@ Addresses, waypoints, hazardous loads and special permits are unsupported.
 The map marks non-truck sections in red. A ferry or any other-mode section
 blocks the candidate. Incomplete mode coverage remains unknown. Truck mode
 does not certify legal access. Toll counts do not establish the price.
-These previews cannot enter saved routes, finance, matching or navigation.
+Only server-issued, contiguous empty and loaded legs with checked axle weights
+can prefill finance. City-only matching also requires the same user, vehicle,
+payload, departure window and lane. Evidence expires within 15 minutes or at
+departure. Unknown toll costs prevent profitability ranking. No navigation.
 Run `python infrastructure/marmara/test_tomtom.py` for offline checks.

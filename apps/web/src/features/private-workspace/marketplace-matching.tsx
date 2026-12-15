@@ -763,8 +763,9 @@ function MatchingCandidateCard({
         ? tr('Yalnızca değişken gider', 'Variable cost only', 'Nur variable Kosten')
         : tr('Ekonomik kapsam yok', 'Economics unavailable', 'Keine Wirtschaftsdaten');
 
-  const routeConfidenceLabel =
-    item.economic.routeConfidence === 'VERIFIED_TRUCK_ROUTE'
+  const routeConfidenceLabel = item.economic.explanations.includes('TOMTOM_PILOT_TOLL_UNKNOWN')
+    ? tr('TomTom · Geçiş ücreti bilinmiyor', 'TomTom · Toll unknown', 'TomTom · Maut unbekannt')
+    : item.economic.routeConfidence === 'VERIFIED_TRUCK_ROUTE'
       ? tr('Doğrulanmış kamyon rotası', 'Verified truck route', 'Geprüfte Lkw-Route')
       : item.economic.routeConfidence === 'USER_ROAD_DISTANCE'
         ? tr('Kullanıcı karayolu mesafesi', 'User road distance', 'Manuelle Straßendistanz')

@@ -25,3 +25,7 @@ The local Marmara pilot is under review. Road restrictions and toll coverage rem
 ## Sprint 12 TomTom comparison
 
 Development only. TomTom comparison uses the local Marmara gateway and the shared evaluation quota. Production access is disabled.
+
+## Sprint 12 paired truck legs
+
+Development only. Explicitly selected empty and loaded legs require continuous truck mode and checked axle inputs. Matching is limited to compatible city-only listings for the same user and vehicle for up to 15 minutes. Toll cost remains unknown and excludes profitability ranking. Field calibration is pending.

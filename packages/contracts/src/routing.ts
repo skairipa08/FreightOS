@@ -965,12 +965,15 @@ export const tomtomComparisonInput = z.strictObject({
   avoidTolls: z.boolean(),
 });
 
+export const tomtomPairInput = z.strictObject({ emptyId: idSchema, loadedId: idSchema, matching: z.boolean() });
+export type TomtomPairInput = z.infer<typeof tomtomPairInput>;
+export const tomtomPairResult = z.object({ emptyKm: decimalInput, loadedKm: decimalInput, driveHours: decimalInput });
 export const tomtomComparisonResult = z.union([
   z.object({ error: z.enum(['PROFILE', 'LOCATION', 'PAST', 'DISABLED', 'QUOTA', 'UNAVAILABLE']) }),
   z.object({
     axleChecked: z.boolean(),
     routes: z.array(z.object({
-      distanceMetres: z.number().int().positive(), seconds: z.number().int().positive(),
+      evidenceId: idSchema.optional(), distanceMetres: z.number().int().positive(), seconds: z.number().int().positive(),
       geometry: z.array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])).min(2).max(100000),
       truckStatus: z.enum(['TRUCK_MODE', 'BLOCKED', 'UNKNOWN']),
       blocked: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()])),

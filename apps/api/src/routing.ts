@@ -28,7 +28,7 @@ import {
   registeredTechnical,
   routeCalculateRequestSchema,
   routeCalculateResponseSchema,
-  tomtomComparisonInput,
+  tomtomComparisonInput, tomtomPairInput, tomtomPairResult, type TomtomPairInput,
   tomtomComparisonResult,
   type TomtomComparisonInput,
   type TomtomComparisonResult,
@@ -79,6 +79,7 @@ import {
   type RoutingProviderAdapter,
   type VehicleProfileAssetInput,
 } from '@freightos/routing';
+import { TomtomEconomics } from './tomtom-economics';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AuditLogs } from './audit-logs';
@@ -769,6 +770,16 @@ export class RoutingService {
     }
   }
 
+  readonly tomtomEconomics = new TomtomEconomics();
+
+  selectTomtom(request: ApiRequest, body: TomtomPairInput) {
+    if (this.config.nodeEnv === 'production' || request.scope!.role === 'VIEWER') throw new ForbiddenException();
+    const result = this.tomtomEconomics.select(request.scope!.organizationId + '/' + request.scope!.userId,
+      body.emptyId, body.loadedId, body.matching);
+    if (!result) throw new BadRequestException('TOMTOM_EVIDENCE_INVALID');
+    return result;
+  }
+
   async compareTomtom(request: ApiRequest, input: TomtomComparisonInput): Promise<TomtomComparisonResult> {
     if (request.scope!.role === 'VIEWER') throw new ForbiddenException();
     const { primaryProvider, customBaseUrl } = this.config.routing;
@@ -794,7 +805,17 @@ export class RoutingService {
           avoidTolls: input.avoidTolls, shortest: input.shortest, maxAxleKg: input.maxAxleKg, profile,
         }),
       });
-      if (response.ok) return tomtomComparisonResult.parse(await response.json());
+      if (response.ok) {
+        const result = tomtomComparisonResult.parse(await response.json());
+        if ('routes' in result) {
+          const shape = buildTruckRouteProfile({ ...vehicleAsset, payloadKg: 0 }).profileVersionHash;
+          for (const route of result.routes) {
+            route.evidenceId = this.tomtomEconomics.record(request.scope!.organizationId + '/' + request.scope!.userId,
+              input, shape, route, result.axleChecked);
+          }
+        }
+        return result;
+      }
     } catch {
       // Keep provider responses, credentials and route data out of exception logs.
     }
@@ -1707,6 +1728,14 @@ class RoutingController {
   @Contract({ body: routeCalculateRequestSchema, result: routeCalculateResponseSchema, errors: [400, 401, 403, 404] })
   calculate(@Req() request: ApiRequest, @Body(new SchemaPipe(routeCalculateRequestSchema)) body: RouteCalculateRequest) {
     return this.service.calculate(request, body);
+  }
+
+  @Post('tomtom-pair')
+  @HttpCode(200)
+  @OrganizationAccess('read')
+  @Contract({ body: tomtomPairInput, result: tomtomPairResult, errors: [400, 401, 403] })
+  tomtomPair(@Req() request: ApiRequest, @Body(new SchemaPipe(tomtomPairInput)) body: TomtomPairInput) {
+    return this.service.selectTomtom(request, body);
   }
 
   @Post('tomtom-compare')

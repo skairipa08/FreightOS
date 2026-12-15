@@ -100,6 +100,9 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       if (state === 'NOT_APPLICABLE' || state === 'MISSING') return [{ category, status: state, reason: raw('lineReason' + id) }];
       return [{ category, status: 'ESTIMATED', quantity: '1', unit: 'trip', unitPrice: amount, currency: unit, source: manualSource }];
     });
+    if (initialInputs?.routeLabel?.startsWith('TomTom ') && !costLines.some(line => line.category === 'TOLL')) {
+      costLines.push({ category: 'TOLL', status: 'MISSING', reason: 'TOLL_DATA_UNAVAILABLE' });
+    }
     const input = {
       id: crypto.randomUUID(), title: raw('title'), date: day, currency: unit, exampleP02: demo && sample,
       vehicleId: vehicleId || undefined, driverId: driverId || undefined, trailerId: trailerId || undefined,

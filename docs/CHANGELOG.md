@@ -21,3 +21,7 @@ Corrected Turkish axle tariff classes, filtered restricted crossings and added o
 ## Sprint 12 TomTom comparison
 
 Added an isolated truck comparison with section-level warnings and fixed solo tractor selection.
+
+## Sprint 12 paired truck legs
+
+Development only. Explicitly selected empty and loaded legs require continuous truck mode and checked axle inputs. Matching is limited to compatible city-only listings for the same user and vehicle for up to 15 minutes. Toll cost remains unknown and excludes profitability ranking. Field calibration is pending.

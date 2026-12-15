@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { TomtomEconomics } from '../src/tomtom-economics';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -240,4 +241,29 @@ test('calibration preserves equal trip weights and rounds decimal ties once', ()
   assert.equal(meanRatio([['1', '2000000']]), '0.000001');
   assert.throws(() => meanRatio([]));
   assert.throws(() => meanRatio([['1', '0']]));
+});
+
+test('TomTom requires two scoped truck legs and a compatible listing', () => {
+  const service = new TomtomEconomics();
+  const now = Date.now() + 3600000;
+  const at = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+  const input = { vehicleId: 'v', origin: 'A', destination: 'B', payloadKg: 0, departureAt: at(0),
+    shortest: false, avoidTolls: false, maxAxleKg: 5000 };
+  const route = { distanceMetres: 12345, seconds: 900, geometry: [], truckStatus: 'TRUCK_MODE' as const,
+    blocked: [], ferry: false, tollSections: 0, tollAvoidanceIncomplete: false };
+  assert.equal(service.record('s', input, 'v', route, false), undefined);
+  assert.equal(service.record('s', input, 'v', { ...route, truckStatus: 'BLOCKED' }, true), undefined);
+  const empty = service.record('s', input, 'v', route, true)!;
+  const loaded = service.record('s', { ...input, origin: 'B', destination: 'C', payloadKg: 1000,
+    departureAt: at(900) }, 'v', { ...route, distanceMetres: 45678 }, true)!;
+  assert.equal(service.select('foreign', empty, loaded, true), undefined);
+  const totals = { emptyKm: '12.345', loadedKm: '45.678', driveHours: '0.500000' };
+  assert.deepEqual(service.select('s', empty, loaded, true), totals);
+  const match = service.lookup('s', 'v', null, 'A')!;
+  const terms = { originCity: 'B', destinationCity: 'C', originCountry: 'TR', destinationCountry: 'TR',
+    weightKg: 1000, adr: false, pickup: { start: at(800), end: at(1800) } };
+  assert.deepEqual(match(terms), totals);
+  assert.equal(match({ ...terms, weightKg: 2000 }), undefined);
+  assert.equal(match({ ...terms, adr: true }), undefined);
+  assert.equal(match({ ...terms, originAddress: 'Different gate' }), undefined);
 });
