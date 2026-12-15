@@ -18,7 +18,7 @@ export const homeCopy = {
     web: 'Web workspace', mobile: 'Mobile operations', desktop: 'Desktop control',
     closing: 'Set up your workspace.', closingIntro: 'Create an account to manage your company and its private freight records.',
     register: 'Create an account', siteNote: 'European road freight · Web preview',
-    platform: 'Platform', solutions: 'Solutions', marketplace: 'Marketplace', about: 'About', contact: 'Contact information',
+    platform: 'Platform', solutions: 'Solutions', marketplace: 'Marketplace', pricing:'Pricing', about: 'About', contact: 'Contact information',
     login: 'Sign in', siteNav: 'Site navigation', mobileNav: 'Mobile site navigation', menu: 'Open site navigation', footerNav: 'Footer navigation',
   },
   tr: {
@@ -40,7 +40,7 @@ export const homeCopy = {
     web: 'Web çalışma alanı', mobile: 'Mobil operasyon', desktop: 'Masaüstü kontrolü',
     closing: 'Çalışma alanınızı kurun.', closingIntro: 'Şirketinizi ve özel yük kayıtlarınızı yönetmek için bir hesap oluşturun.',
     register: 'Hesap oluştur', siteNote: 'Avrupa karayolu taşımacılığı · Web önizlemesi',
-    platform: 'Platform', solutions: 'Çözümler', marketplace: 'Yük pazarı', about: 'Hakkında', contact: 'İletişim bilgileri',
+    platform: 'Platform', solutions: 'Çözümler', marketplace: 'Yük pazarı', pricing:'Fiyatlar', about: 'Hakkında', contact: 'İletişim bilgileri',
     login: 'Giriş yap', siteNav: 'Site menüsü', mobileNav: 'Mobil site menüsü', menu: 'Site menüsünü aç', footerNav: 'Alt bilgi menüsü',
   },
   de: {
@@ -62,7 +62,7 @@ export const homeCopy = {
     web: 'Web-Arbeitsbereich', mobile: 'Mobile Disposition', desktop: 'Desktop-Anwendung',
     closing: 'Arbeitsbereich einrichten.', closingIntro: 'Erstellen Sie ein Konto für Ihr Unternehmen und dessen private Frachtdatensätze.',
     register: 'Konto erstellen', siteNote: 'Europäischer Straßengüterverkehr · Web-Vorschau',
-    platform: 'Plattform', solutions: 'Lösungen', marketplace: 'Frachtbörse', about: 'Über uns', contact: 'Kontaktinformationen',
+    platform: 'Plattform', solutions: 'Lösungen', marketplace: 'Frachtbörse', pricing:'Preise', about: 'Über uns', contact: 'Kontaktinformationen',
     login: 'Anmelden', siteNav: 'Seitennavigation', mobileNav: 'Mobile Seitennavigation', menu: 'Seitennavigation öffnen', footerNav: 'Fußnavigation',
   },
 } as const;

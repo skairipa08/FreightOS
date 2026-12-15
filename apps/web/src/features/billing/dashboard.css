@@ -1,0 +1,108 @@
+.bill {
+  max-width: 1160px;
+  color: var(--fos-text-primary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.bill h2,
+.bill h3 {
+  font-weight: 700;
+  font-size: 18px;
+  margin-block: 14px;
+}
+.bill h2 {
+  font-size: 23px;
+}
+.bill fieldset {
+  min-width: 0;
+}
+.bill article {
+  border: 1px solid var(--fos-border-default);
+  border-radius: 8px;
+  background: var(--fos-bg-surface);
+  padding: 16px;
+  margin: 12px 0;
+}
+.bill .bill-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.bill .bill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 10px;
+}
+.bill strong {
+  display: block;
+  font-size: 19px;
+  margin-top: 6px;
+}
+.bill input:not([type='checkbox']),
+.bill textarea,
+.bill select,
+.bill button {
+  display: block;
+  width: 100%;
+  background: var(--fos-bg-elevated);
+  color: var(--fos-text-primary);
+  padding: 10px;
+  min-height: 44px;
+  border-radius: 6px;
+  border: 1px solid var(--fos-border-control);
+  margin: 6px 0;
+}
+.bill input[type='checkbox'] {
+  margin-right: 8px;
+}
+.bill button {
+  width: auto;
+  display: inline-flex;
+  font-weight: 600;
+}
+.bill button:hover {
+  border-color: var(--fos-accent);
+}
+.bill button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.bill button.bill-primary {
+  background: var(--fos-accent-fill);
+  color: var(--fos-accent-ink);
+}
+.bill a {
+  color: var(--fos-accent);
+  text-decoration: underline;
+}
+.bill label {
+  display: block;
+  margin: 10px 0;
+}
+.bill progress {
+  accent-color: var(--fos-accent-fill);
+  width: 100%;
+  height: 9px;
+}
+.bill details {
+  border-bottom: 1px solid var(--fos-border-subtle);
+  padding: 12px 0;
+}
+.bill summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.bill pre {
+  white-space: pre-wrap;
+}
+.bill p {
+  color: var(--fos-text-secondary);
+  margin: 10px 0;
+}
+.bill [role='alert'] {
+  font-weight: bold;
+  color: var(--fos-text-primary);
+}

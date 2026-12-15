@@ -25,6 +25,7 @@ import { Listings } from './listings';
 import { WorkspaceRequestProvider } from './workspace-request';
 import { isMarketView, marketViews } from './marketplace-copy';
 
+const Billing = dynamic(()=>import('../billing/dashboard'),{loading:LoadingSkeleton});
 const MarketplaceWorkspace = dynamic(() => import('./marketplace-workspace'), { loading: LoadingSkeleton });
 const MarketplaceMetrics = dynamic(() => import('./marketplace-workspace').then(module => module.MarketplaceMetrics), { loading: LoadingSkeleton });
 const FinanceWorkspace = dynamic(() => import('./finance-workspace'), { loading: LoadingSkeleton });
@@ -116,7 +117,7 @@ function EmptyState({ text }: { text: string }) {
 function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   user: Identity; expire: () => void; signOut: () => void; signingOut: boolean; signOutError?: string;
 }) {
-  const { t } = useAccountLocale();
+  const { t,locale } = useAccountLocale();
   const params = useSearchParams();
   const selected = params.get('organization');
   const requested = params.get('view');
@@ -181,12 +182,14 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
       </div>}
       {active && organizations.data && <>
         <div className="organization-links private-actions">
+          {owner&&<Link href={'/private-workspace?view=company&billing=1&organization='+active.id}>{locale==='tr'?'Abonelik ve faturalama':'Subscription & billing'}</Link>}
           <Link href="/onboarding">{t.newOrg}</Link>
           {organizations.data.total > organizations.data.limit && <Pagination page={page} limit={organizations.data.limit} total={organizations.data.total} change={setPage} />}
         </div>
         <div key={active.id}>
           {currentView === 'pilot' && <PilotWorkspace organization={active} userId={user.id} expire={expire} />}
-          {currentView === 'company' && owner && <OrganizationSettings userId={user.id} organization={active} />}
+          {currentView==='company'&&owner&&params.get('billing')==='1'&&<Billing organizationId={active.id} userId={user.id} tr={locale==='tr'}/>}
+          {currentView === 'company' && owner && params.get('billing')!=='1' && <OrganizationSettings userId={user.id} organization={active} />}
           {currentView === 'team' && team && <TeamManagement userId={user.id} organization={active} />}
           {currentView === 'fleet' && <Fleet organization={active} userId={user.id} expire={expire} />}
           {currentView === 'drivers' && <Drivers organization={active} userId={user.id} expire={expire} />}
