@@ -131,3 +131,7 @@ The bootstrapper downloads MinGit 2.56.1.2, Node.js 24.23.0 when needed, pnpm 9.
 - Optional [MET Norway](https://api.met.no/doc/TermsOfService) Locationforecast 2.0, CC BY 4.0. Hourly samples rounded to grid and wind units converted. [TomTom](https://developer.tomtom.com/pricing) Traffic Flow Segment Data subject to account terms. Neither hosted service is enabled by default.
 
 - Optional [TomTom Routing API](https://docs.tomtom.com/routing-api/documentation/tomtom-maps/v1/calculate-route) for explicit development comparisons under the account evaluation terms. No route data is bundled.
+
+## Pricing references · 2026-12-16
+
+21st.dev preview research informed the slider and live total from [Diar Muradi, ROI Pricing Calculator](https://21st.dev/@diarmuradi/components/pricing-12), highlighted column from [7ovr, Feature Comparison Table](https://21st.dev/@olewandowski1/components/comparison-3) and compact tiers from [E2B pricing](https://21st.dev/community/sites?site=e2b.dev&section=13-section). Preview metadata did not establish redistribution rights. No third-party component code, copy, artwork or runtime dependency was imported. The page uses existing project tokens, fonts and Lucide icons.
