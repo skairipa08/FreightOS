@@ -45,3 +45,7 @@ Bu iş paketi pazaryeri pilotunun dışında ilerler. Sprint 08 eşleştirmesi i
 ## Sprint 11.5.4
 
 Validate the Windows package on a clean machine before wider distribution. [Release notes](SPRINT_11_5_4_REPORT.md)
+
+## Sprint 12 local integration
+
+Next validate candidate restrictions, tariff dates and vehicle dimensions against field evidence. Collect reconciled trip observations before applying any calibration.

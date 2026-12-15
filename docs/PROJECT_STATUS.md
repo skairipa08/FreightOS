@@ -17,3 +17,7 @@ The web development baseline is [PR #13](https://github.com/skairipa08/FreightOS
 ## Sprint 11.5.4
 
 Partner preview points to owner-approved f87048e. Windows changes are under review in PR #16. Main is unchanged. [Release notes](SPRINT_11_5_4_REPORT.md)
+
+## Sprint 12 local integration
+
+The local Marmara pilot is under review. Road restrictions and toll coverage remain partial. No production navigation or field calibration is claimed.

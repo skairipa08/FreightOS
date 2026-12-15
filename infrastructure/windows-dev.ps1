@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet('start','stop')]$Action)
+param([Parameter(Mandatory)][ValidateSet('start','stop')]$Action, [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path $PSScriptRoot)
 $root = (Get-Location).Path
@@ -121,6 +121,7 @@ try {
     foreach ($entry in $servers) { if (!(Test-OwnedServer $entry)) { throw "$($entry.name) exited. Check $runtime" } }
     Write-Host "$url ready. Logs: $runtime"
     # Keep extension-injected attributes out of React hydration. Preserve the user's usual profile.
+    if ($NoBrowser) { return }
     $browser = @(
         "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
         "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"

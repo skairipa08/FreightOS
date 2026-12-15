@@ -13,3 +13,7 @@ Fixed two Playwright regressions by opening Cost comparison and checking the vis
 ## Sprint 11.5.4
 
 Added a Windows preview installer and launcher with per-profile data and rollback. Developer scripts now use their own checkout. [Release notes](SPRINT_11_5_4_REPORT.md)
+
+## Sprint 12 local integration
+
+Corrected Turkish axle tariff classes, filtered restricted crossings and added optional per-route measurements. CPIE proposal evidence now includes only unique trips with usable target observations and uses decimal arithmetic.

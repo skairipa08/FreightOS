@@ -250,7 +250,8 @@ export class MatchingService {
             routeCacheMisses += 1;
             providerCalls += 1;
           }
-          if ((!startCity || !startCountry) && rRes.alternatives.some(a => a.warnings.includes('MARMARA_OSM_UNVERIFIED'))) continue;
+          if (rRes.alternatives.some(a => a.warnings.includes('MARMARA_OSM_UNVERIFIED')
+            && (!startCity || !startCountry || !a.legs.some(l => l.legKind === 'EMPTY_APPROACH')))) continue;
           if (rRes.alternatives.length > 0) {
             routedCandidates += 1;
             routeByListing.set(listing.id, rRes);

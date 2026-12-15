@@ -89,19 +89,19 @@ export function RoutingWorkspace({
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
   const [selectedTrailerId, setSelectedTrailerId] = useState('');
   const [selectedDriverId, setSelectedDriverId] = useState('');
-  const [payloadKg, setPayloadKg] = useState('18000');
-  const [departureDate, setDepartureDate] = useState('2026-12-15T08:00');
+  const [payloadKg, setPayloadKg] = useState(demo ? '18000' : '');
+  const [departureDate, setDepartureDate] = useState(demo ? '2026-12-15T08:00' : '');
   const [currency, setCurrency] = useState<'EUR' | 'TRY' | 'USD' | 'GBP'>('EUR');
-  const [revenue, setRevenue] = useState('2400.00');
+  const [revenue, setRevenue] = useState(demo ? '2400.00' : '');
 
   const [startCity, setStartCity] = useState('');
   const [startCountry, setStartCountry] = useState('');
-  const [pickupCity, setPickupCity] = useState('München');
-  const [pickupCountry, setPickupCountry] = useState('DE');
-  const [pickupAddress, setPickupAddress] = useState('GVZ München-Riem Tor 4');
-  const [deliveryCity, setDeliveryCity] = useState('Lyon');
-  const [deliveryCountry, setDeliveryCountry] = useState('FR');
-  const [deliveryAddress, setDeliveryAddress] = useState('Port Édouard-Herriot Terminal');
+  const [pickupCity, setPickupCity] = useState(demo ? 'München' : '');
+  const [pickupCountry, setPickupCountry] = useState(demo ? 'DE' : '');
+  const [pickupAddress, setPickupAddress] = useState(demo ? 'GVZ München-Riem Tor 4' : '');
+  const [deliveryCity, setDeliveryCity] = useState(demo ? 'Lyon' : '');
+  const [deliveryCountry, setDeliveryCountry] = useState(demo ? 'FR' : '');
+  const [deliveryAddress, setDeliveryAddress] = useState(demo ? 'Port Édouard-Herriot Terminal' : '');
 
   const [selectedPickupCandidateId, setSelectedPickupCandidateId] = useState<string | undefined>();
   const [selectedDeliveryCandidateId, setSelectedDeliveryCandidateId] = useState<string | undefined>();
@@ -128,12 +128,12 @@ export function RoutingWorkspace({
   const [snapshotNotice, setSnapshotNotice] = useState('');
 
   // Return comparison inputs
-  const [retPickupCity, setRetPickupCity] = useState('Lyon');
-  const [retPickupCountry, setRetPickupCountry] = useState('FR');
-  const [retDeliveryCity, setRetDeliveryCity] = useState('München');
-  const [retDeliveryCountry, setRetDeliveryCountry] = useState('DE');
-  const [retPayloadKg, setRetPayloadKg] = useState('12000');
-  const [retRevenue, setRetRevenue] = useState('1450.00');
+  const [retPickupCity, setRetPickupCity] = useState(demo ? 'Lyon' : '');
+  const [retPickupCountry, setRetPickupCountry] = useState(demo ? 'FR' : '');
+  const [retDeliveryCity, setRetDeliveryCity] = useState(demo ? 'München' : '');
+  const [retDeliveryCountry, setRetDeliveryCountry] = useState(demo ? 'DE' : '');
+  const [retPayloadKg, setRetPayloadKg] = useState(demo ? '12000' : '');
+  const [retRevenue, setRetRevenue] = useState(demo ? '1450.00' : '');
 
   const hasCalculatedOnce = useRef(false);
 
@@ -145,6 +145,10 @@ export function RoutingWorkspace({
       : null;
   const activeDriver =
     drivers.find(d => d.id === selectedDriverId) ?? drivers[0] ?? null;
+
+  const [measurements, setMeasurements] = useState<Record<string, NonNullable<RouteCalculateRequest['measuredTruck']>>>({});
+  const unitKey = [activeVehicle?.id, activeTrailer?.id].join('/');
+  const localTruck = !demo && pickupCountry.trim().toUpperCase() === 'TR';
 
   const buildCalculateBody = (overrides?: Partial<RouteCalculateRequest> & {
     vehicleIdOverride?: string;
@@ -159,7 +163,7 @@ export function RoutingWorkspace({
     const tid = overrides?.trailerIdOverride !== undefined ? overrides.trailerIdOverride : (activeTrailer?.id ?? null);
     const pKg = Number(overrides?.payloadOverride ?? payloadKg) || 0;
     const depRaw = overrides?.departureOverride ?? departureDate;
-    const depIso = depRaw ? `${depRaw}:00Z` : '2026-12-15T08:00:00Z';
+    const depIso = depRaw ? (demo ? `${depRaw}:00Z` : new Date(depRaw).toISOString()) : '';
     const wps = overrides?.waypointsOverride ?? waypoints;
     const avoidCountries = avoidSwitzerland ? ['CH'] : [];
 
@@ -179,6 +183,7 @@ export function RoutingWorkspace({
 
     return {
       vehicleId: vid,
+      measuredTruck: localTruck ? measurements[[vid, tid].join('/')] : undefined,
       trailerId: tid,
       driverId: activeDriver?.id,
       vehicleStartLocation: startCity.trim() && startCountry.trim()
@@ -298,7 +303,7 @@ export function RoutingWorkspace({
           returnPickupLocation: { kind: 'PICKUP_POINT', city: retPickupCity, country: retPickupCountry },
           returnDeliveryLocation: { kind: 'DELIVERY_POINT', city: retDeliveryCity, country: retDeliveryCountry },
           finalTargetLocation: { kind: 'WAREHOUSE', city: pickupCity, country: pickupCountry },
-          outboundDepartureAt: `${departureDate}:00Z`,
+          outboundDepartureAt: demo ? `${departureDate}:00Z` : new Date(departureDate).toISOString(),
           outboundPayloadKg: Number(payloadKg) || 0,
           returnPayloadKg: Number(retPayloadKg) || 0,
           outboundRevenue: revenue || '0.00',
@@ -317,6 +322,10 @@ export function RoutingWorkspace({
 
   const triggerRecalcIfActive = (overrides?: Parameters<typeof buildCalculateBody>[0]) => {
     if (!hasCalculatedOnce.current) return;
+    if (!(overrides?.departureOverride ?? departureDate) || !(overrides?.payloadOverride ?? payloadKg)) {
+      setRouteResult(null);
+      return;
+    }
     calculateMutation.mutate(buildCalculateBody(overrides));
   };
 
@@ -409,6 +418,27 @@ export function RoutingWorkspace({
             </select>
           </FormField>
 
+          {localTruck && activeVehicle && <details>
+            <summary>{tr('Eksik araç bilgileri (bu rota)', 'Missing vehicle data (this route)', 'Fehlende Fahrzeugdaten (diese Route)')}</summary>
+            {([
+              ['totalLengthMm', tr('Boy', 'Length', 'Länge')],
+              ['totalWidthMm', tr('En', 'Width', 'Breite')],
+              ['totalHeightMm', tr('Yükseklik', 'Height', 'Höhe')],
+              ['wheelbaseMm', tr('Dingil mesafesi', 'Wheelbase', 'Radstand')],
+              ['axleCount', tr('Aks sayısı', 'Axles', 'Achsen')],
+            ] as const).map(([field, caption]) => (
+              <label key={field}>{caption}{field !== 'axleCount' && ' (mm)'}
+                <input type="number" min="1" step="1" disabled={calculateMutation.isPending}
+                  value={measurements[unitKey]?.[field] ?? ''}
+                  onChange={event => {
+                    const value = event.target.value;
+                    setMeasurements(prev => ({ ...prev, [unitKey]: { ...prev[unitKey], [field]: value ? Number(value) : undefined } }));
+                    setRouteResult(null);
+                  }} />
+              </label>
+            ))}
+          </details>}
+
           {activeVehicle?.type === 'TRACTOR' && (
             <FormField label={tr('Dorse', 'Trailer', 'Auflieger')}>
               <select
@@ -443,7 +473,7 @@ export function RoutingWorkspace({
 
           <FormField label={tr('Yük ağırlığı (kg)', 'Payload (kg)', 'Nutzlast (kg)')}>
             <input
-              name="payloadKg"
+              name="payloadKg" required
               type="number"
               min={0}
               max={100000}
@@ -457,7 +487,7 @@ export function RoutingWorkspace({
 
           <FormField label={tr('Kalkış zamanı', 'Departure time', 'Abfahrtszeit')}>
             <input
-              name="departureAt"
+              name="departureAt" required
               type="datetime-local"
               value={departureDate}
               onChange={e => {
@@ -765,7 +795,7 @@ export function RoutingWorkspace({
             <Button
               type="button"
               className="secondary"
-              disabled={calculateMutation.isPending}
+              disabled={calculateMutation.isPending || !departureDate || !payloadKg}
               onClick={() => calculateMutation.mutate(buildCalculateBody({ persistSnapshot: true }))}
             >
               <Save size={16} aria-hidden="true" />
@@ -1122,7 +1152,8 @@ export function RoutingWorkspace({
                             ? tr('Haritada seçili', 'Selected on map', 'Auf Karte ausgewählt')
                             : tr('Bu rotayı seç', 'Select route', 'Route auswählen')}
                         </Button>
-                        {!isViewer && onTransferToFinance && (
+                        {!isViewer && onTransferToFinance &&
+                          (!alt.warnings.includes('MARMARA_OSM_UNVERIFIED') || alt.legs.some(l => l.legKind === 'EMPTY_APPROACH')) && (
                           <Button
                             type="button"
                             className="secondary"
@@ -1451,7 +1482,8 @@ export function RoutingWorkspace({
                   </div>
                   <Button
                     type="button"
-                    disabled={returnCompareMutation.isPending}
+                    disabled={returnCompareMutation.isPending || !departureDate || !payloadKg || !retPayloadKg
+                      || !retPickupCity.trim() || !retDeliveryCity.trim() || !retPickupCountry || !retDeliveryCountry}
                     onClick={() => returnCompareMutation.mutate()}
                   >
                     {tr('Senaryo A vs B Karşılaştır', 'Compare Scenario A vs B', 'Szenario A vs B vergleichen')}
