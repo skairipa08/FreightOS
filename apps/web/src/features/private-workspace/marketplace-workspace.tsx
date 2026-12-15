@@ -1,7 +1,7 @@
 import { Vehicle } from './load-vehicle';
 import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { driverPageSchema, freightSchema, idSchema, marketAck, marketBooking, marketChange, marketCompany, marketConversation,
   marketListing, marketMessage, marketMessageInput, marketMetrics, marketNotice, marketPage, marketQuery, marketSave,
   marketTemplate, profileView, trailerKind, vehiclePageSchema, vehicleTypeSchema } from '@freightos/contracts';
@@ -323,10 +323,22 @@ function CreateListing({ context, timeZone, freightId, close, saved }: {
   </Dialog>;
 }
 
+function useFreshRoute(row: Listing) {
+  const [now, setNow] = useState(() => Date.now());
+  const route = row.routeEstimate;
+  const expiry = route ? Date.parse(route.validUntil) : 0;
+  useEffect(() => {
+    if (!expiry || expiry <= now) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(2147483647, Math.max(0, expiry - Date.now())));
+    return () => window.clearTimeout(timer);
+  }, [expiry, now]);
+  return expiry > now ? route : null;
+}
+
 function RouteSummary({ row }: { row: Listing }) {
   const { locale, tr } = useMarketCopy();
-  const route = row.routeEstimate;
-  if (!route || Date.parse(route.validUntil) <= Date.now()) {
+  const route = useFreshRoute(row);
+  if (!route) {
     return <small>{tr('Mesafe ve sürüş süresi bilinmiyor', 'Distance and drive time unavailable', 'Strecke und Fahrzeit unbekannt')}</small>;
   }
   const minutes = route.drivingMinutes;
@@ -426,8 +438,8 @@ function QuotePanel({ context, row, initialPrefill, estimated }: { context: Oper
     request('/vehicles?limit=50', vehiclePageSchema, { signal, organizationId }) });
   const drivers = useQuery({ queryKey: [...key, 'quote-drivers'], queryFn: ({ signal }) =>
     request('/drivers?limit=50', driverPageSchema, { signal, organizationId }) });
-  const route = row.routeEstimate;
-  const useRoute = route && Date.parse(route.validUntil) > Date.now() && !initialPrefill?.loadedKm;
+  const route = useFreshRoute(row);
+  const useRoute = route && !initialPrefill?.loadedKm;
   const profiles = useQuery({ queryKey: [...key, 'quote-profiles'], queryFn: ({ signal }) =>
     request('/finance/cost-profiles', profileView.array(), { signal, organizationId }) });
   return <>

@@ -7,6 +7,7 @@ export * from './resilience';
 export * from './timeline';
 export * from './traffic';
 export * from './weather';
+export * from './met-norway';
 export * from './environment-fuel';
 export * from './driver-hours';
 export * from './wait-events';

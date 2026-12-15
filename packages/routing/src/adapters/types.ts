@@ -59,6 +59,7 @@ export interface AdapterRouteLegInput {
   profile: TruckRouteProfile;
   departureAtIso: string;
   objectives: readonly RouteObjective[];
+  includeTraffic?: boolean;
   avoidTolls: boolean;
   avoidFerry: boolean;
   avoidCountries: readonly string[];

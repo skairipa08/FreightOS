@@ -194,3 +194,7 @@ Use a JSON object keyed by `<listing UUID>:<version>`. Each value requires `kind
 Only publish shareable lane summaries. Missing, expired or unsupported routes are unavailable.
 Private CPIE prefills the loaded leg unless matching already supplied distance. Include empty
 driving in total hours. Live retrieval, vehicle-specific verification and navigation remain planned.
+
+## Sprint 12 · Marmara pilotu
+
+Yerel Valhalla CUSTOM sağlayıcısı, MapLibre ana yol katmanı, kısmi KGM tarife adayları ve geçmiş İBB hücreleri eklendi. Şehir merkezi sonuçları yaklaşıktır. Eksik geçiş tarifeleri tam maliyet veya doğrulanmış ekonomik sıralama üretmez. Sürücü paylaşımı ön planda, yetkili sefer üyelerine açık ve son konum 90 saniye geçerlidir. Konum POST ve GET işlemleri /trips/:id/location altında. Gerçek cihaz, saha kısıtlamaları, MET Norway ve TomTom canlı doğrulaması bekliyor. [Kurulum ve sınırlar](../infrastructure/marmara/README.md).

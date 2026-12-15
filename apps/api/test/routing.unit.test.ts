@@ -1,3 +1,5 @@
+import { CustomRoutingAdapter } from '@freightos/routing';
+import { routeCalculateResponseSchema } from '@freightos/contracts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -744,3 +746,34 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
   const dummy: RouteAlternative[] = [];
   assert.deepEqual(deduplicateAndTagAlternatives(dummy, ['FASTEST']), []);
 });
+
+if (process.env.MARMARA_LOCAL_TEST === '1') {
+  test('Marmara · real local truck network, empty leg, toll and partial coverage', async () => {
+    const engine = new TruckRoutingEngine({
+      adapters: [new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:8077' })],
+      primaryProvider: 'CUSTOM',
+      executor: new ProviderExecutor({ timeoutMs: 15000, maxRetries: 0, baseBackoffMs: 5 }),
+      quota: new QuotaTracker(100), cache: new InMemoryRouteCache(),
+    });
+    const city = (name: string) => ({ kind: 'CITY_COUNTRY' as const, city: name, country: 'TR' });
+    for (const destination of ['Bursa', 'Kocaeli', 'Tekirdağ']) {
+      const result = await engine.calculateRoutes({
+        vehicleStartLocation: city('Silivri'), pickupLocation: city('İstanbul'), deliveryLocation: city(destination),
+        departureAt: '2026-12-15T06:00:00Z', waypoints: [], payloadKg: 18000, currency: 'TRY',
+        objectives: ['FASTEST', 'SHORTEST', 'LOWEST_ECONOMIC_COST'], avoidTolls: false,
+        avoidFerry: true, avoidCountries: [], existingVignettes: [], allowFallbackProvider: false,
+        exchange: [], variableOnly: false, persistSnapshot: false,
+      }, { tenantId: ORG_ID, vehicleAsset: baseAsset(), finance: baseFinance() });
+      routeCalculateResponseSchema.parse(result);
+      assert.equal(result.status, 'PARTIAL', JSON.stringify(result.warnings));
+      assert.ok(result.alternatives.length > 0);
+      for (const alt of result.alternatives) {
+        assert.ok(alt.emptyDistanceKm > 0 && alt.loadedDistanceKm > 0);
+        assert.ok(alt.legs.every(leg => leg.geometry.length > 2));
+        assert.notEqual(alt.routeConfidence, 'VERIFIED_TRUCK_ROUTE');
+        assert.equal(alt.tollSummary.completeTotalAmount, null);
+        if (destination === 'Bursa') assert.ok(alt.tollSummary.events.length > 0);
+      }
+    }
+  });
+}

@@ -1,3 +1,4 @@
+import { TripGps } from './trip-gps';
 import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -127,6 +128,7 @@ function TripDetail({ trip, timeZone, edit, context, setBusy, saved }: {
   const finance = useFinanceCopy();
   return <section className="private-panel operations-detail">
     <p><TripBadge trip={trip} /></p>
+    {!context.demo && trip.status === 'IN_TRANSIT' && <TripGps key={trip.id} trip={trip} dispatch={context.organization.role !== 'VIEWER'} organizationId={context.organization.id} />}
     <dl>{[
       [t.route, lane(trip)], [label('freightChoice'), trip.snapshot.cargo + ' · ' + trip.snapshot.weightKg.toLocaleString(locale) + ' kg'],
       [label('vehicle'), trip.vehiclePlate], [label('TRAILER'), trip.trailerPlate ?? '—'], [label('driver'), trip.driverName],

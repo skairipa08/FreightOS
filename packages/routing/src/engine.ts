@@ -535,7 +535,8 @@ export class TruckRoutingEngine {
         },
         trafficDelayIncludedInEta: seg.trafficDelayIncludedInEta,
         trafficDelayMinutesIncluded: seg.trafficDelayMinutesIncluded,
-        trafficDelaySource: seg.trafficDelayIncludedInEta ? 'PROVIDER_ETA_INCLUDED' : 'NONE',
+        trafficDelaySource: raw.warnings.includes('IBB_HISTORICAL_CELL_ESTIMATE')
+          ? 'HISTORICAL_PROFILE' : seg.trafficDelayIncludedInEta ? 'PROVIDER_ETA_INCLUDED' : 'NONE',
         elevationGainM: seg.elevationGainM,
         averageGradePct: seg.averageGradePct,
         weatherSampleAtIso: entryAtUtc,
@@ -918,6 +919,14 @@ export class TruckRoutingEngine {
         trafficSummary = evaluateRouteTrafficSummary({ segments: flatSegs, providerResult: trafficRes });
       }
 
+      if (flatSegs.some(s => s.trafficDelaySource === 'HISTORICAL_PROFILE' && s.trafficDelayIncludedInEta)
+        && this.trafficProvider.providerId === 'NONE') {
+        trafficSummary = { ...trafficSummary, coverageStatus: 'PARTIAL', mode: 'HISTORICAL_ONLY',
+          includedInProviderEta: true, totalDelayMinutes: flatSegs.reduce((sum, s) => sum + s.trafficDelayMinutesIncluded, 0),
+          provenance: { ...fallbackTraffic.provenance, source: 'IBB', coverage: 'PARTIAL', confidence: 'LOW',
+            valueKind: 'ESTIMATED', assumption: 'Historical road cell estimates, no direction or vehicle classification' } };
+      }
+
       // 2) Wait events (borders, customs, terminal, loading/unloading)
       waitEventsSummary = evaluateOperationalWaitEvents({
         segments: flatSegs,
@@ -1121,7 +1130,7 @@ export class TruckRoutingEngine {
                 ? 'HORIZON_EXCEEDED'
                 : (segWx.snowCmPerHr ?? 0) > 0
                   ? 'SNOW'
-                  : (segWx.rainMmPerHr ?? 0) > 0
+                  : segWx.rainMmPerHr === null ? 'UNKNOWN' : segWx.rainMmPerHr > 0
                     ? 'RAIN'
                     : 'CLEAR';
 
@@ -1693,6 +1702,7 @@ export class TruckRoutingEngine {
                     profile: legProfile,
                     departureAtIso: departureIso,
                     objectives: request.objectives,
+                    includeTraffic: request.includeTraffic,
                     avoidTolls: request.avoidTolls,
                     avoidFerry: request.avoidFerry,
                     avoidCountries: request.avoidCountries,
@@ -1829,8 +1839,11 @@ export class TruckRoutingEngine {
                   })
                 : null;
 
+            const primaryRaw = primaryRawAlts[altIdx];
+            const unverified = primaryRaw.warnings.includes('MARMARA_OSM_UNVERIFIED');
+            const accuracy = anyApprox ? 'APPROXIMATE_CITY_LEVEL_ROUTE' : unverified ? 'UNAVAILABLE' : 'VERIFIED_TRUCK_ROUTE';
             const statusMatrix: AlternativeStatusMatrix = {
-              routeAccuracy: anyApprox ? 'APPROXIMATE_CITY_LEVEL_ROUTE' : 'VERIFIED_TRUCK_ROUTE',
+              routeAccuracy: accuracy,
               economicScope: econ.economicScope,
               tollCoverage: combinedToll.coverageStatus,
               trafficCoverage: dyn.trafficSummary.coverageStatus,
@@ -1838,7 +1851,6 @@ export class TruckRoutingEngine {
               legalCompliance: dyn.driverCompliance.complianceStatus,
             };
 
-            const primaryRaw = primaryRawAlts[altIdx];
             const altWarnings = Array.from(new Set([
               ...primaryRaw.warnings,
               ...(anyApprox ? ['CITY_LEVEL_APPROXIMATE_ENDPOINT_NOT_DOOR_TO_DOOR'] : []),
@@ -1867,8 +1879,8 @@ export class TruckRoutingEngine {
               tollSummary: combinedToll,
               restrictions: combinedRestrictions,
               economicSummary: redact ? null : econ,
-              routeConfidence: anyApprox ? 'APPROXIMATE_CITY_LEVEL_ROUTE' : 'VERIFIED_TRUCK_ROUTE',
-              doorToDoorVerified,
+              routeConfidence: accuracy,
+              doorToDoorVerified: !unverified && doorToDoorVerified,
               dataSourceKind,
               providerId: adapter.providerId,
               providerVersion: adapter.providerVersion,

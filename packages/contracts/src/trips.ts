@@ -5,6 +5,14 @@ import { pageShape } from './vehicles';
 export const tripStatusSchema = z.enum(['DRAFT', 'PLANNED', 'LOADING', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED', 'CANCELLED']);
 export const tripWarningSchema = z.enum(['PAYLOAD_UNKNOWN', 'EQUIPMENT_UNKNOWN', 'LICENSE_EXPIRY_UNKNOWN']);
 const instant = z.iso.datetime({ offset: true });
+const gpsFix = z.strictObject({
+  lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
+  accuracy: z.number().nonnegative(), recordedAt: instant,
+});
+export const locationUpdate = z.strictObject({ session: z.uuid(), fix: gpsFix.nullable() });
+export const tripProgress = z.object({ onRoute: z.boolean(), trafficDelay: z.number().int().nonnegative().optional(), remainingMinutes: z.number().int().nonnegative().optional() });
+export const tripLocation = z.object({ canShare: z.boolean(), fix: gpsFix.nullable(), progress: tripProgress.nullable() });
+export type LocationUpdate = z.infer<typeof locationUpdate>;
 const km = z.number().int().min(0).max(20_000_000);
 const assignment = z.strictObject({
   freightId: idSchema,
