@@ -395,7 +395,9 @@ export class PilotService {
 
       // Toll comparison (TOLL + BRIDGE_TUNNEL + FERRY_RAIL)
       const tollCats = new Set(['TOLL', 'BRIDGE_TUNNEL', 'FERRY_RAIL']);
-      const tollLines = estimateDto?.result.lines.filter(l => tollCats.has(l.category)) ?? [];
+      const tollLines = estimateDto?.result.lines.filter(
+        line => tollCats.has(line.category) && line.status !== 'NOT_APPLICABLE',
+      ) ?? [];
       const estToll = tollLines.length && tollLines.every(l => l.amount !== null)
         ? tollLines.reduce((sum, line) => sum.add(line.amount!), decimal(0))
         : null;
