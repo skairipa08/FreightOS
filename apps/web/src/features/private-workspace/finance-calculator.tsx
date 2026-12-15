@@ -39,7 +39,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
   organizationId: string; queryKey: unknown[]; trip?: TripItem; freight?: Freight; vehicles: Vehicle[]; drivers: DriverOption[];
   profiles: Profile[]; compare: boolean;
   demo?: boolean;
-  market?: { id: string; version: number; terms: Pick<MarketTerms, 'price' | 'currency' | 'pickup'>; estimated: (id: string) => void };
+  market?: { id: string; version: number; terms: Pick<MarketTerms, 'price' | 'currency' | 'pickup'>; estimated: (id?: string) => void };
   initialInputs?: QuotePrefill;
 }) {
   const request = useWorkspaceRequest();
@@ -67,8 +67,12 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
   const comparison = useMutation({ mutationFn: (scenarios: CalculationInput[]) => request('/finance/scenarios/compare', scenariosView,
     { organizationId, method: 'POST', body: { scenarios } }) });
   const quote = useMutation({ mutationFn: ({ listingId, body }: { listingId: string; body: MarketQuoteInput }) =>
-    request('/marketplace/listings/' + listingId + '/estimates', marketQuote, { organizationId, method: 'POST', body }),
-    onSuccess: row => market?.estimated(row.id) });
+    request('/marketplace/listings/' + listingId + '/estimates', marketQuote, { organizationId, method: 'POST', body }) });
+  function invalidateQuote() {
+    if (!market) return;
+    if (!quote.isIdle) quote.reset();
+    market.estimated();
+  }
   const busy = compute.isPending || save.isPending || comparison.isPending || quote.isPending;
   const vehicle = vehicles.find(row => row.id === vehicleId);
   const catalog = useQuery({ queryKey: [...queryKey, 'catalog-curves'], enabled: !!(vehicleId || trip),
@@ -110,7 +114,10 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
     if (market) {
       const validated = marketQuoteInput.safeParse({ ...input, listingVersion: market.version });
       setInvalid(!validated.success);
-      if (validated.success) quote.mutate({ listingId: market.id, body: validated.data });
+      market.estimated();
+      if (validated.success) quote.mutate({ listingId: market.id, body: validated.data }, {
+        onSuccess: row => market.estimated(row.id),
+      });
       return;
     }
     const formInput = calculationInput.safeParse({ ...input, freightId: freight?.id, tripId: trip?.id });
@@ -151,7 +158,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
 
   return <div className="finance-content" lang={locale}>
     {output && !compare && <FinanceResult result={output} />}
-    <form className="private-panel private-form finance-form" onSubmit={submit}>
+    <form className="private-panel private-form finance-form" onSubmit={submit} onChange={invalidateQuote}>
       <h2>{label(compare ? 'scenarios' : 'quote')}</h2>
       {demo && <div className="private-actions">
         <Button className="secondary" aria-pressed={sample} onClick={event => {
@@ -161,6 +168,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
             const input = form?.elements.namedItem(name);
             if (input instanceof HTMLInputElement && !input.value) input.value = value;
           }
+          invalidateQuote();
           setSample(true);
         }}>{tr('P02 örnek girişlerini kullan', 'Use P02 sample inputs', 'P02-Beispiele verwenden')}</Button>
         {sample && <span role="status">{tr('Senaryoya ait sentetik mesafe, süre, tüketim ve giderler.',
@@ -205,7 +213,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
           } />)}
         <DecimalField name="price" caption={label('price')} />
         {freight && <p className="finance-meta">{label('inheritedRevenue')} <strong>{money(freight.rateAmount, freight.currency)}</strong></p>}
-        {market?.terms.price && <p className="finance-meta">{label('inheritedRevenue')} <strong>{money(market.terms.price, currency)}</strong></p>}
+        {market?.terms.price && <p className="finance-meta">{label('inheritedRevenue')} <strong>{money(market.terms.price, market.terms.currency)}</strong></p>}
         <FinanceSelect name="scope" label={label('costScope')}><option value="FULL">{label('fullCost')}</option>
           <option value="VARIABLE">{label('variableCost')}</option></FinanceSelect>
       </div>
@@ -244,7 +252,7 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
           <DecimalField name={'lineAmount' + id} caption={label('amount')}
             defaultValue={category === 'TOLL' ? initialInputs?.tollAmount : undefined} />
           <FormField label={label('reason')}><input name={'lineReason' + id} maxLength={200} /></FormField>
-          <Button className="secondary" onClick={() => setLines(items => items.filter(item => item.id !== id))}>{label('remove')}</Button>
+          <Button className="secondary" onClick={() => { invalidateQuote(); setLines(items => items.filter(item => item.id !== id)); }}>{label('remove')}</Button>
         </div>)}
         <Button className="secondary" disabled={lines.length >= 30} onClick={() => {
           setLines(items => [...items, { id: sequence, category: '' }]); setSequence(sequence + 1);

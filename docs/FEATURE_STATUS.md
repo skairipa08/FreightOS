@@ -185,3 +185,12 @@ Windows partner preview includes one-click install, protected updates, offline r
 ## P0 · Görsel regresyon
 
 Uygulandı. [Tasarım koruması](../DESIGN.md) ve [Playwright testi](../tests/e2e/design-lock.spec.ts) onaylı altı görünümü ve demo bölümlerinin tema ve boyutlarını denetler. Windows geliştirme başlatıcısı çalışma alanını ayrı tarayıcı profilinde açar. Bu profil normal profilin oturum ve tema tercihlerini paylaşmaz.
+### Private marketplace road estimates
+
+The API reads trusted truck-provider exports from server-only `MARKET_TRUCK_ROUTES` at startup.
+Use a JSON object keyed by `<listing UUID>:<version>`. Each value requires `kind` equal to
+`PROVIDER_TRUCK_ROUTE`, `provider` (PTV_LOGISTICS, HERE or CUSTOM), positive integer
+`loadedMeters` and `drivingMinutes` for pickup to delivery, and ISO `validUntil`.
+Only publish shareable lane summaries. Missing, expired or unsupported routes are unavailable.
+Private CPIE prefills the loaded leg unless matching already supplied distance. Include empty
+driving in total hours. Live retrieval, vehicle-specific verification and navigation remain planned.

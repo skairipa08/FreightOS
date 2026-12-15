@@ -1,3 +1,4 @@
+import { readTruckRoutes } from '../src/marketplace-routes';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { freightInputSchema, freightPatchSchema, freightQuerySchema } from '@freightos/contracts';
@@ -38,4 +39,19 @@ test('üretim HTTPS ve güvenli çerez kullanır, Swagger kapalıdır', () => {
   assert.equal(production.swagger, false);
   assert.throws(() => readConfig({ DATABASE_URL: 'file:///test.db' }));
   assert.throws(() => readConfig({ DATABASE_URL: env.DATABASE_URL, API_PORT: '0' }));
+});
+
+test('market routes isolate revisions and expose only valid loaded truck summaries', () => {
+  const summary = { provider: 'CUSTOM', loadedMeters: 123456, drivingMinutes: 135, validUntil: '2099-01-01T00:00:00Z' };
+  const entry = { ...summary, kind: 'PROVIDER_TRUCK_ROUTE', privateCost: 42 };
+  const lookup = readTruckRoutes(JSON.stringify({ 'a:2': entry }));
+  assert.deepEqual(lookup('a', 2), summary);
+  assert.equal(lookup('b', 2), null);
+  assert.equal(lookup('a', 3), null);
+  for (const invalid of [{ kind: 'USER_PROVIDED' }, { loadedMeters: 0 }, { drivingMinutes: -1 },
+    { validUntil: '2020-01-01T00:00:00Z' }]) {
+    assert.equal(readTruckRoutes(JSON.stringify({ 'a:2': { ...entry, ...invalid } }))('a', 2), null);
+  }
+  assert.equal(readTruckRoutes('{')('a', 2), null);
+  assert.equal(readTruckRoutes()('a', 2), null);
 });
