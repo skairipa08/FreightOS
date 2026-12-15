@@ -103,6 +103,10 @@ const target = command.extend({ organizationId: z.uuid() });
 export const adminCommand = z.discriminatedUnion('action', [
   command.extend({ action: z.literal('catalog'), version: z.int(), policy: billingPolicy }),
   target.extend({
+    action: z.literal('approve'),
+    request: z.uuid(),
+  }),
+  target.extend({
     action: z.literal('pilot'),
     solo: z.boolean().optional(),
     start: z.iso.datetime().optional(),

@@ -232,12 +232,37 @@ class BillingController {
                 ? null
                 : termPrice(plan.monthly, c.yearly, policy.annualDiscount, coupon?.discount);
             await record('request', { ...c, total, currency: policy.currency });
-            if (total !== null && (total === 0 || process.env.NODE_ENV !== 'production'))
+            if (total === 0)
               await record(
                 'offer',
                 { plan, total, currency: policy.currency, yearly: c.yearly, program: 'contract', code: c.code },
                 coupon ? new Date(coupon.expires) : undefined,
               );
+            break;
+          }
+          case 'approve': {
+            const pending = await tx.billingEntry.findFirst({
+              where: { organizationId, kind: 'request', id: c.request },
+            });
+            if (!pending || pending.version !== version) conflict('STALE_REQUEST');
+            const input = pending.payload as Prisma.JsonObject;
+            const plan = policy.plans.find((p) => p.name === input.name && p.lane === input.lane);
+            if (!plan || typeof input.total !== 'number' || input.total <= 0) conflict('CUSTOM_OFFER_REQUIRED');
+            const coupon = policy.codes.find((x) => x.code === input.code);
+            if (coupon && new Date(coupon.expires) <= now) conflict('INVALID_CODE');
+            await record(
+              'offer',
+              {
+                plan,
+                currency: policy.currency,
+                yearly: input.yearly,
+                total: input.total,
+                program: 'contract',
+                code: input.code,
+              },
+              coupon ? new Date(coupon.expires) : undefined,
+              pending.id,
+            );
             break;
           }
           case 'offer':

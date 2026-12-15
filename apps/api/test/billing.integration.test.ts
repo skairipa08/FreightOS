@@ -224,6 +224,11 @@ test('organization billing, quota race, offers, downgrade and history', async (t
     code,
     note: '',
   }).expect(201);
+  const pending = await prisma.billingEntry.findFirstOrThrow({
+    where: { organizationId: a.id, kind: 'request', version: pricing.body.version },
+  });
+  await admin({ action: 'approve', organizationId: a.id, request: pending.id }).expect(201);
+  await admin({ action: 'approve', organizationId: a.id, request: pending.id }).expect(409);
   const deal = await prisma.billingEntry.findFirstOrThrow({
     where: { organizationId: a.id, kind: 'offer' },
     orderBy: { createdAt: 'desc' },

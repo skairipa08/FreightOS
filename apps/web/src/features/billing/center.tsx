@@ -283,6 +283,16 @@ export default function Center({
               {String(x.payload.name)} · {String(x.payload.capacity)} · {x.organizationId}
             </summary>
             <p>{String(x.payload.note)}</p>
+            {x.version === data.version && typeof x.payload.total === 'number' && x.payload.total > 0 && (
+              <button
+                onClick={() =>
+                  action.mutate({ action: 'approve', organizationId: x.organizationId, request: x.id })
+                }
+              >
+                {t('Teklifi onayla', 'Approve offer')} · {x.payload.total / 100} {String(x.payload.currency)} /{' '}
+                {x.payload.yearly ? t('yıl', 'year') : t('ay', 'month')}
+              </button>
+            )}
             <button
               onClick={() => {
                 setTarget(x.organizationId);
