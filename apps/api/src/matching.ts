@@ -279,33 +279,44 @@ export class MatchingService {
           }
         : undefined);
 
+    const departureLocation = input.manualLocation ?? (selectedVehicle.lastKnownCity ? {
+      city: selectedVehicle.lastKnownCity, country: selectedVehicle.lastKnownCountry,
+    } : batch.lastTripByVehicle.get(selectedVehicle.id));
+    const lookupTomtom = canViewFinance && !sharedSynthetic && departureLocation?.country === 'TR'
+      ? this.routing?.tomtomEconomics?.lookup(organizationId + '/' + request.scope!.userId,
+        selectedVehicle.id, selectedTrailer?.id ?? null, departureLocation.city ?? undefined)
+      : undefined;
+
     for (const listing of batch.listings) {
       const scopedDist = resolveCandidateDistance(input.candidateDistances, {
         listing,
         vehicle: selectedVehicle,
         trailer: selectedTrailer,
       });
-      const routed = routeByListing.get(listing.id);
+      const tomtom = scopedDist ? undefined : lookupTomtom?.(listing.terms);
+      const routed = tomtom ? undefined : routeByListing.get(listing.id);
       const selectedRouteAlt = routed
         ? (routed.alternatives.find(a => a.alternativeId === routed.selectedAlternativeId) ?? routed.alternatives[0])
         : undefined;
 
       const useSynthetic = !scopedDist && !selectedRouteAlt && sharedSynthetic !== undefined;
       const effectiveLoadedKm =
-        scopedDist?.loadedKm
+        tomtom?.loadedKm ?? scopedDist?.loadedKm
         ?? (selectedRouteAlt ? selectedRouteAlt.loadedDistanceKm.toFixed(2) : undefined)
         ?? sharedSynthetic?.loadedKm;
       const effectiveEmptyKm =
-        scopedDist?.emptyKm
+        tomtom?.emptyKm ?? scopedDist?.emptyKm
         ?? (selectedRouteAlt ? selectedRouteAlt.emptyDistanceKm.toFixed(2) : undefined)
         ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
-      const effectiveDriveHours = selectedRouteAlt ? (selectedRouteAlt.totalDrivingMinutes / 60).toFixed(2) : undefined;
+      const effectiveDriveHours = tomtom?.driveHours ?? (selectedRouteAlt ? (selectedRouteAlt.totalDrivingMinutes / 60).toFixed(2) : undefined);
       const distanceSource =
         scopedDist?.source
-        ?? (selectedRouteAlt ? 'PROVIDER_TRUCK_ROUTE' : undefined);
+        ?? (selectedRouteAlt || tomtom ? 'PROVIDER_TRUCK_ROUTE' : undefined);
 
       let tollCostInputs: CostInput[] | undefined;
-      if (selectedRouteAlt) {
+      if (tomtom) {
+        tollCostInputs = [{ category: 'TOLL', status: 'MISSING', reason: 'TOLL_DATA_UNAVAILABLE' }];
+      } else if (selectedRouteAlt) {
         const ts = selectedRouteAlt.tollSummary;
         if (ts.coverageStatus === 'VERIFIED_PRICED' || ts.coverageStatus === 'VERIFIED_FREE_ROAD') {
           tollCostInputs = [{
@@ -363,10 +374,14 @@ export class MatchingService {
           driveHours: effectiveDriveHours,
           syntheticDistanceUsed: useSynthetic,
           lastTripDestination: batch.lastTripByVehicle.get(selectedVehicle.id) ?? null,
-          finance,
+          finance: tomtom && finance ? { ...finance, existingEstimate: undefined } : finance,
         },
         alternatives: [],
       });
+      if (tomtom) {
+        candidate.economic.comparable = false;
+        candidate.economic.explanations.push('TOMTOM_PILOT_TOLL_UNKNOWN');
+      }
       if (!scopedDist && selectedRouteAlt?.warnings.includes('MARMARA_OSM_UNVERIFIED')) {
         candidate.economic.routeConfidence = 'UNAVAILABLE';
         candidate.economic.comparable = false;

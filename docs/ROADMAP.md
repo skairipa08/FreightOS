@@ -53,3 +53,7 @@ Next validate candidate restrictions, tariff dates and vehicle dimensions agains
 ## Sprint 12 TomTom comparison
 
 Review gate access and additional road restrictions before any operational TomTom use. Verify toll prices independently.
+
+## Sprint 12 paired truck legs
+
+Development only. Explicitly selected empty and loaded legs require continuous truck mode and checked axle inputs. Matching is limited to compatible city-only listings for the same user and vehicle for up to 15 minutes. Toll cost remains unknown and excludes profitability ranking. Field calibration is pending.

@@ -205,4 +205,8 @@ The Marmara pilot checks candidate road restrictions and axle classes. Missing a
 
 ## Sprint 12 TomTom comparison
 
-Private routing offers explicit TomTom evaluation for a loaded or empty leg, alternatives, shortest route, gate pins and truck mode warnings. No financial transfer.
+Private routing offers explicit TomTom evaluation for a loaded or empty leg, alternatives, shortest route, gate pins and truck mode warnings. See the paired-leg pilot below.
+
+## Sprint 12 paired truck legs
+
+Development only. Explicitly selected empty and loaded legs require continuous truck mode and checked axle inputs. Matching is limited to compatible city-only listings for the same user and vehicle for up to 15 minutes. Toll cost remains unknown and excludes profitability ranking. Field calibration is pending.

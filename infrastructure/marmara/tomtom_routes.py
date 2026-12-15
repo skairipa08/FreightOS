@@ -24,7 +24,7 @@ def assess(route, avoid):
     for start, end, mode in modes:
         if not 0 <= start <= end < len(line):
             raise ValueError('Invalid section')
-        if start > cursor + 1:
+        if start > max(cursor, 0):
             complete = False
         cursor = max(cursor, end)
         if mode == 'other':

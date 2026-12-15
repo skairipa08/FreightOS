@@ -821,6 +821,10 @@ export function RoutingWorkspace({
           : <TomtomComparison
               key={JSON.stringify([orgId, unitKey, pickupCity, deliveryCity, startCity, startCountry, departureDate,
                 payloadKg, avoidTolls, measurements[unitKey]])}
+              transfer={onTransferToFinance ? values => onTransferToFinance({
+                ...values, vehicleId: activeVehicle.id, trailerId: activeTrailer?.id ?? null,
+                driverId: activeDriver?.id, currency, routeLabel: 'TomTom ' + values.loadedKm + '/' + values.emptyKm,
+              }) : undefined}
               organizationId={orgId} start={startCountry === 'TR' ? startCity.trim() : undefined}
               leg={{ vehicleId: activeVehicle.id, trailerId: activeTrailer?.id ?? null, measuredTruck: measurements[unitKey],
                 origin: pickupCity.trim(), destination: deliveryCity.trim(), payloadKg: Number(payloadKg),
