@@ -471,10 +471,12 @@ test('Sprint 11 · Pilot Decision, Telemetry, Security, CPIE Actuals & Calibrati
     .set('Origin', origin)
     .set('Cookie', ownerCookie)
     .set('X-Organization-Id', orgId)
-    .send({ targetScope: 'TOLL_FACTOR', tripIds: [trip.id], rationale: 'HGS fiili geçiş farkı' });
+    .send({ targetScope: 'TOLL_FACTOR', tripIds: [trip.id, trip.id], rationale: 'HGS fiili geçiş farkı' });
   assert.equal(tollCal.status, 201);
   const proposal = cpieCalibrationProposalViewSchema.parse(tollCal.body);
   assert.equal(proposal.status, 'PROPOSED');
+  assert.equal(proposal.evidenceCount, 1);
+  assert.deepEqual(proposal.evidenceTripIds, [trip.id]);
   assert.equal(proposal.versionNumber, 1);
 
   const reviewRes = await server

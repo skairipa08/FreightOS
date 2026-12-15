@@ -249,6 +249,7 @@ export const truckRouteProfileSchema = z.object({
   payloadKg: z.number().int().nonnegative(),
   actualTotalCombinationKg: z.number().int().positive().nullable(),
   technicalMaxCombinationKg: z.number().int().positive().nullable(),
+  wheelbaseMm: z.number().int().positive().nullable().optional(),
   totalAxleCount: z.number().int().positive().nullable(),
   axleLoadsKg: z.array(z.number().int().positive()).nullable(),
   euroClass: euroEmissionClassSchema,
@@ -892,6 +893,13 @@ export const routeWaypointInputSchema = z.strictObject({
 });
 
 export const routeCalculateRequestSchema = z.strictObject({
+  measuredTruck: z.strictObject({
+    totalLengthMm: z.number().int().positive().optional(),
+    totalWidthMm: z.number().int().positive().optional(),
+    totalHeightMm: z.number().int().positive().optional(),
+    axleCount: z.number().int().positive().optional(),
+    wheelbaseMm: z.number().int().positive().optional(),
+  }).optional(),
   vehicleId: idSchema.optional(),
   trailerId: idSchema.nullable().optional(),
   driverId: idSchema.optional(),

@@ -35,12 +35,13 @@ export type QuotePrefill = {
   routeLabel?: string;
 };
 
-export function FinanceCalculator({ organizationId, queryKey, trip, freight, vehicles, drivers, profiles, compare, market, demo, initialInputs }: {
+export function FinanceCalculator({ organizationId, queryKey, trip, freight, vehicles, drivers, profiles, compare, market, demo, initialInputs, routeControl }: {
   organizationId: string; queryKey: unknown[]; trip?: TripItem; freight?: Freight; vehicles: Vehicle[]; drivers: DriverOption[];
   profiles: Profile[]; compare: boolean;
   demo?: boolean;
   market?: { id: string; version: number; terms: Pick<MarketTerms, 'price' | 'currency' | 'pickup'>; estimated: (id?: string) => void };
   initialInputs?: QuotePrefill;
+  routeControl?: (apply: (km: string, hours: string, form: HTMLFormElement | null) => void, vehicle: string, trailer: string) => React.ReactNode;
 }) {
   const request = useWorkspaceRequest();
   const { t, label, money, locale } = useFinanceCopy();
@@ -201,6 +202,13 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
           {catalog.data?.items.map(item => <option key={item.id} value={item.id}>
             {item.data.name} · {item.source.publisher} · {item.source.version} · {label(item.data.evidence)}</option>)}</FinanceSelect>
         {catalog.error && <FinanceError error={catalog.error} />}
+        {routeControl?.((km, hours, form) => {
+          for (const [name, value] of Object.entries({ loadedKm: km, driveHours: hours })) {
+            const field = form?.elements.namedItem(name);
+            if (field instanceof HTMLInputElement) field.value = value;
+          }
+          invalidateQuote();
+        }, vehicleId, trailerId)}
         {distances.map(field => <DecimalField key={field} name={field} caption={label(field)} required
           defaultValue={
             field === 'loadedKm'

@@ -43,7 +43,7 @@ const schema = z.object({
     ? value.split(',').map(item => item.split(':')) : [],
     z.array(z.tuple([z.uuid(), z.uuid(), z.uuid(), z.coerce.number().int().positive().max(50000),
       z.coerce.number().int().positive().max(10000), z.coerce.number().int().positive().max(10000)]))),
-  MET_NORWAY_CONTACT: z.email().optional(),
+  MET_NORWAY_CONTACT: z.union([z.email(), z.literal('https://github.com/skairipa08/FreightOS')]).optional(),
   WEATHER_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
   WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED: z.enum(['true', 'false']).optional(),
   WEATHER_OPEN_METEO_BASE_URL: z.url().optional(),

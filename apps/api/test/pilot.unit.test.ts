@@ -7,6 +7,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { pilotDecisionEvaluateInputSchema } from '@freightos/contracts';
 import { syntheticP02 } from '@freightos/cpie';
 import { evaluatePilotDecision, type MatchingVehicleInput } from '@freightos/matching';
+import { meanRatio } from '../src/pilot';
 import { readConfig } from '../src/config';
 import { DocumentsService } from '../src/documents';
 import { LocalPrivateStorageProvider, UnconfiguredMalwareScanner } from '../src/storage-provider';
@@ -232,4 +233,11 @@ test('Sprint 11 · Production fail-closed blocks operational document upload whe
     process.env.NODE_ENV = prevEnv;
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('calibration preserves equal trip weights and rounds decimal ties once', () => {
+  assert.equal(meanRatio([['1', '2'], ['9', '3']]), '1.750000');
+  assert.equal(meanRatio([['1', '2000000']]), '0.000001');
+  assert.throws(() => meanRatio([]));
+  assert.throws(() => meanRatio([['1', '0']]));
 });

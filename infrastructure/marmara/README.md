@@ -6,6 +6,9 @@ On Windows use Python 3.14 for Valhalla and the existing extraction environment 
 Set `$data` to an absolute private data directory. Keep it outside Git. The pilot
 uses the local Marmara extract, the matching KGM SQLite archive at
 `toll/tolls.sqlite` and optionally the İBB archive at `traffic/traffic.duckdb`.
+Supply the matching private `restrictions/review.csv` with `osm_id` and
+`rule_id` columns. The pilot excludes heavy vehicles on B15, FSM and AVR
+candidates. Other candidate matches are review flags. Missing traces are rejected.
 Use matching road and tariff vintages. An expired tariff yields incomplete coverage.
 
 From the repository root, prepare a fresh dataset once.

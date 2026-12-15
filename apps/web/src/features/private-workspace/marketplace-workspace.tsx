@@ -1,3 +1,4 @@
+import { MarketRoute } from './marketplace-route';
 import { Vehicle } from './load-vehicle';
 import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
@@ -240,6 +241,7 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
             setDetailPanel('terms');
             setDetail(row.id);
           }}>{row.terms.title}</button>
+          <MarketRoute context={context} row={row} />
           <small>{row.terms.mode} · {row.terms.weightKg.toLocaleString(locale)} kg</small>
         </div> },
         { id: 'pickup', label: tr('Yükleme', 'Pickup', 'Abholung'), render: row => windowCell(row.terms.pickup) },
@@ -262,6 +264,7 @@ function MarketplaceListings({ context, mine, canQuote, timeZone, freightId, ref
         </div>
         <div key={preview.id} aria-live="polite">
           <p className="load-name">{preview.terms.title}</p>
+          <MarketRoute context={context} row={preview} />
           <strong className="load-price">{money(preview.terms.price, preview.terms.currency)}</strong>
           <div className="load-stops">
             {([preview.terms.pickup, preview.terms.delivery] as const).map((slot, index) => <div key={index}>
@@ -379,6 +382,7 @@ function ListingDetail({ context, id, initialPanel = 'terms', initialPrefill, ti
         {canEdit && <Button className="secondary" aria-pressed={panel === 'edit'} onClick={() => setPanel('edit')}>{t.edit}</Button>}
       </div>
       {panel === 'terms' && <>
+          <MarketRoute context={context} row={row} />
         <p className="market-title-lane">{row.terms.originCity} → {row.terms.destinationCity}<br /><RouteSummary row={row} /></p>
         <p>{row.owner.name} · {row.owner.verified ? tr('Doğrulanmış', 'Verified', 'Verifiziert') : tr('Doğrulanmamış', 'Unverified', 'Nicht verifiziert')} · {status(row.status)} · v{row.version}</p>
         <p>{row.terms.description}</p>
@@ -451,7 +455,9 @@ function QuotePanel({ context, row, initialPrefill, estimated }: { context: Oper
       'Drive time covers the loaded leg only. Include empty driving in the total.',
       'Die Fahrzeit gilt für die Lastfahrt. Leerfahrtzeit zur Gesamtzeit addieren.')}</p>}
     {drivers.error && <OperationResult pending={false} error={drivers.error} retry={() => void drivers.refetch()} />}
-    {vehicles.data && profiles.data && <FinanceCalculator organizationId={organizationId} queryKey={key} vehicles={vehicles.data.items}
+    {vehicles.data && profiles.data && <FinanceCalculator organizationId={organizationId}
+      routeControl={(apply, vehicleId, trailerId) => <MarketRoute context={context} row={row}
+        apply={apply} vehicleId={vehicleId} trailerId={trailerId} />} queryKey={key} vehicles={vehicles.data.items}
       drivers={drivers.data?.items ?? []} profiles={profiles.data} compare={false} demo={context.demo}
       initialInputs={useRoute ? { ...initialPrefill, loadedKm: String(route.loadedMeters / 1000),
         driveHours: (route.drivingMinutes / 60).toFixed(6) } : initialPrefill} market={{ id: row.id, version: row.version, terms: row.terms, estimated }} />}

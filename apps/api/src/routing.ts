@@ -481,6 +481,7 @@ export class RoutingService {
       totalLengthMm: external?.[0] ?? (trailer ? null : motorCat?.technical?.lengthMm ?? null),
       totalWidthMm: external?.[1] ?? trailerCat?.technical?.widthMm ?? motorCat?.technical?.widthMm ?? null,
       totalHeightMm: external?.[2] ?? trailerTech?.heightMm ?? trailerCat?.technical?.heightMm ?? motorTech?.heightMm ?? motorCat?.technical?.heightMm ?? null,
+      wheelbaseMm: trailer ? null : space?.wheelbaseMm ?? motorCat?.technical?.wheelbaseMm ?? null,
       axleCount,
       axleLoadsKg: null,
       euroClass: space?.euroClass ?? motorCat?.technical?.euroClass ?? null,
@@ -788,6 +789,13 @@ export class RoutingService {
       variableOnly: input.variableOnly,
     });
 
+    if (input.measuredTruck && vehicleAsset.vehicleId && input.pickupLocation.country === 'TR'
+      && (input.preferredProvider ?? this.config.routing.primaryProvider) === 'CUSTOM') {
+      for (const key of ['totalLengthMm', 'totalWidthMm', 'totalHeightMm', 'axleCount', 'wheelbaseMm'] as const) {
+        const value = input.measuredTruck[key];
+        if (value !== undefined) vehicleAsset[key] ??= value;
+      }
+    }
     const vehicleProfile = buildTruckRouteProfile(vehicleAsset);
     const effectiveAdapter =
       (input.preferredProvider ? this.engine.getAdapter(input.preferredProvider) : undefined)

@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import csv
 import json
 from pathlib import Path
 import sqlite3
@@ -31,7 +32,19 @@ def coords(loc):
     return dict(lat=lat, lon=lon)
 
 
+def tariff_class(axles, wheelbase):
+    if axles == 2 and wheelbase and wheelbase > 0:
+        return 1 if wheelbase < 3200 else 2
+    if axles and axles >= 3:
+        return 3 if axles == 3 else 4 if axles <= 5 else 5
+    return None
+
+
 def truck(profile, avoid):
+    if profile.get('technicalMaxCombinationKg') and (profile.get('actualTotalCombinationKg') or 0) > profile['technicalMaxCombinationKg']:
+        raise ValueError('Overweight')
+    if profile.get('adrTunnelCode') not in (None, 'NONE'):
+        raise ValueError('Tunnel permission not verified')
     def metric(name):
         x = profile.get(name)
         if not x or x <= 0:
@@ -61,11 +74,25 @@ class Gateway:
         self.db = sqlite3.connect((root/'toll/tolls.sqlite').as_uri()+'?mode=ro', uri=True)
         self.bridges = {way: (road, start, end) for way, road, start, end in
                         self.db.execute('SELECT * FROM bridge_way')}
+        self.review = {}
+        with (root/'restrictions/review.csv').open(encoding='utf-8-sig', newline='') as stream:
+            for row in csv.DictReader(stream):
+                self.review.setdefault(int(row['osm_id']),set()).add(row['rule_id'])
         self.gates = {}
         for lon, lat, road, station in self.db.execute('SELECT lon,lat,road,station FROM candidate'):
             self.gates.setdefault((round(lon, 6), round(lat, 6)), set()).add((road, station))
         traffic = root/'traffic/traffic.duckdb'
         self.history = duckdb.connect(str(traffic), read_only=True) if traffic.exists() else None
+
+    def restrictions(self, edges, profile):
+        if not edges:
+            raise ValueError('Unmatched road geometry')
+        rules = set().union(*(self.review.get(e['way_id'],set()) for e in edges))
+        # Conservative pilot exclusions, not a legal determination of an exemption.
+        heavy = profile.get('vehicleCategory') != 'VAN' or (profile.get('actualTotalCombinationKg') or 0) > 3500
+        if heavy and rules.intersection({'B15','FSM','AVR'}):
+            raise ValueError('Pilot excludes restricted crossings')
+        return ['MARMARA_REVIEW_' + rule for rule in sorted(rules)]
 
     def geocode(self, req):
         city = req.get('city') or ''
@@ -89,11 +116,10 @@ class Gateway:
                    alternatives=[])
         return dict(status=status, location=loc, alternatives=[], warnings=[WARNING])
 
-    def tariff(self, edges, geometry, departure, minutes, axles, fingerprint):
-        # Two-axle class depends on wheelbase, which is absent from this contract.
-        if not axles or axles < 3:
+    def tariff(self, edges, geometry, departure, minutes, axles, fingerprint, wheelbase=None):
+        cls = tariff_class(axles, wheelbase)
+        if cls is None:
             return []
-        cls = min(axles, 6) - 1
         crossings = {}
         stops = {}
         for edge in edges:
@@ -104,8 +130,9 @@ class Gateway:
             gate = self.gates.get((round(x,6),round(y,6)))
             if gate and len(gate) == 1:
                 road, label = next(iter(gate))
-                if label not in stops.setdefault(road, []):
-                    stops[road].append(label)
+                labels = stops.setdefault(road, [])
+                if not labels or labels[-1] != label:
+                    labels.append(label)
         for road, labels in stops.items():
             if len(labels) == 2:
                 crossings[(road,*labels)] = 'DISTANCE_TOLL'
@@ -116,6 +143,9 @@ class Gateway:
                 (road,start,end,cls,departure.date().isoformat(),
                  (departure+timedelta(minutes=minutes)).date().isoformat())).fetchone()
             if row:
+                # Never infer the direction of a bundled bridge from a gate name.
+                if row[2] in ('EXTRA', 'INCLUDED') and not any(k[0] == row[1] for k in crossings):
+                    continue
                 rows.append((road,start,end,kind,*row))
         included = {r[5] for r in rows if r[6]=='INCLUDED'}
         events = []
@@ -170,12 +200,16 @@ class Gateway:
         remaining = self.actor.route(dict(**params, locations=[start,finish]))['trip']
         summary = remaining['summary']
         if not summary.get('has_ferry'):
+            shape = remaining['legs'][0]['shape']
+            matched = self.actor.trace_attributes(dict(**params, shape_match='edge_walk', encoded_polyline=shape,
+                filters={'action':'include','attributes':['edge.way_id','edge.id']}))['edges']
+            try:
+                self.restrictions(matched,req['profile'])
+            except ValueError:
+                return result
             result['remainingMinutes'] = round(summary['time']/60)
             if self.flow.key:
-                shape = remaining['legs'][0]['shape']
-                edges = self.actor.trace_attributes(dict(**params, shape_match='edge_walk', encoded_polyline=shape,
-                    filters={'action':'include','attributes':['edge.id']}))['edges']
-                extra = self.flow.sample(self.actor, params, decode_polyline(shape), edges)
+                extra = self.flow.sample(self.actor, params, decode_polyline(shape), matched)
                 if extra is not None:
                     result['trafficDelay'] = round(extra)
                     result['remainingMinutes'] += round(extra)
@@ -212,14 +246,15 @@ class Gateway:
                             'edge.way_id','edge.toll','edge.length','edge.speed']}))['edges']
                 except valhalla.ValhallaError:
                     edges = []
-                if (profile.get('totalAxleCount') or 0) >= 3 and any(
-                        self.bridges.get(e['way_id'], ('',))[0] in ('15Temmuz','FSM') for e in edges):
+                try:
+                    reviews = self.restrictions(edges,profile)
+                except ValueError:
                     continue
                 km = summary['length']
                 delay = self.delays(edges,dt) if req.get('includeTraffic', True) else None
                 minutes = max(1, round(summary['time']/60+(delay or 0)))
-                events = self.tariff(edges,geometry,dt,minutes,profile.get('totalAxleCount'),uid)
-                warnings = [WARNING,'TOLL_COVERAGE_PARTIAL']
+                events = self.tariff(edges,geometry,dt,minutes,profile.get('totalAxleCount'),uid,profile.get('wheelbaseMm'))
+                warnings = [WARNING,'TOLL_COVERAGE_PARTIAL',*reviews]
                 if delay is not None:
                     warnings.append('IBB_HISTORICAL_CELL_ESTIMATE')
                 if req.get('avoidTolls') and summary.get('has_toll'):

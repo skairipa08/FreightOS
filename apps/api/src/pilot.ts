@@ -395,10 +395,11 @@ export class PilotService {
 
       // Toll comparison (TOLL + BRIDGE_TUNNEL + FERRY_RAIL)
       const tollCats = new Set(['TOLL', 'BRIDGE_TUNNEL', 'FERRY_RAIL']);
-      const estToll = estimateDto
-        ? estimateDto.result.lines
-            .filter(l => tollCats.has(l.category) && l.amount !== null)
-            .reduce((s, l) => s.add(l.amount!), decimal(0))
+      const tollLines = estimateDto?.result.lines.filter(
+        line => tollCats.has(line.category) && line.status !== 'NOT_APPLICABLE',
+      ) ?? [];
+      const estToll = tollLines.length && tollLines.every(l => l.amount !== null)
+        ? tollLines.reduce((sum, line) => sum.add(line.amount!), decimal(0))
         : null;
       const actualTollEntries = entries.filter(e => e.kind === 'COST' && tollCats.has(e.category));
       const actualToll = actualTollEntries.length > 0
@@ -407,7 +408,7 @@ export class PilotService {
 
       // Wait & timing comparison
       const recordedWaitMinutes = waitCases.reduce((s, w) => s + w.totalRecordedWaitMinutes, 0);
-      const recordedWaitHours = waitCases.length > 0 ? (recordedWaitMinutes / 60).toFixed(2) : null;
+      const recordedWaitHours = waitCases.length > 0 ? decimal(recordedWaitMinutes).div(60).toFixed(2) : null;
 
       // Total costs & profit strictly from reconciled/completed ledger (never unselected return estimates)
       const actualCostDec = entries
@@ -517,8 +518,8 @@ export class PilotService {
     request: ApiRequest,
     input: z.infer<typeof createCalibrationProposalInputSchema>,
   ) {
-    const comparisons: Array<Awaited<ReturnType<PilotService['compareTripActuals']>>> = [];
-    for (const tripId of input.tripIds) {
+    let comparisons: Array<Awaited<ReturnType<PilotService['compareTripActuals']>>> = [];
+    for (const tripId of [...new Set(input.tripIds)].sort()) {
       const cmp = await this.compareTripActuals(request, tripId);
       if (cmp.hasReconciledActuals && cmp.hasRealData) {
         comparisons.push(cmp);
@@ -536,7 +537,7 @@ export class PilotService {
     let unit = 'RATIO';
     if (input.targetScope === 'CONSUMPTION_MULTIPLIER') {
       const measured = comparisons.filter(
-        c => c.consumption.measuredConsumptionLitres !== null && c.consumption.estimatedLitres !== null && Number(c.consumption.estimatedLitres) > 0,
+        c => c.consumption.measuredConsumptionLitres !== null && c.consumption.estimatedLitres !== null && decimal(c.consumption.estimatedLitres).gt(0) && decimal(c.consumption.measuredConsumptionLitres).gte(0),
       );
       if (measured.length === 0) {
         operationConflict(
@@ -544,32 +545,27 @@ export class PilotService {
           'Yakıt satın alımı tüketim ölçümü değildir; ölçülen sefer tüketimi olmadan tüketim çarpanı kalibre edilemez.',
         );
       }
-      const sumRatio = measured.reduce(
-        (acc, c) => acc + Number(c.consumption.measuredConsumptionLitres) / Number(c.consumption.estimatedLitres),
-        0,
-      );
-      proposedValue = (sumRatio / measured.length).toFixed(6);
+      comparisons = measured;
+      proposedValue = meanRatio(measured.map(c => [c.consumption.measuredConsumptionLitres!, c.consumption.estimatedLitres!]));
       unit = 'MULTIPLIER';
     } else if (input.targetScope === 'TOLL_FACTOR') {
       const withToll = comparisons.filter(
-        c => c.toll.actualAmount !== null && c.toll.estimatedAmount !== null && Number(c.toll.estimatedAmount) > 0,
+        c => c.toll.actualAmount !== null && c.toll.estimatedAmount !== null && decimal(c.toll.estimatedAmount).gt(0) && decimal(c.toll.actualAmount).gte(0),
       );
       if (withToll.length === 0) {
         operationConflict('NO_REAL_TOLL_ACTUALS', 'Karşılaştırılabilir gerçekleşen geçiş ücreti verisi bulunamadı.');
       }
-      const sumRatio = withToll.reduce(
-        (acc, c) => acc + Number(c.toll.actualAmount) / Number(c.toll.estimatedAmount),
-        0,
-      );
-      proposedValue = (sumRatio / withToll.length).toFixed(6);
+      comparisons = withToll;
+      proposedValue = meanRatio(withToll.map(c => [c.toll.actualAmount!, c.toll.estimatedAmount!]));
       unit = 'MULTIPLIER';
     } else {
       const withWait = comparisons.filter(c => c.timing.recordedWaitHours !== null);
       if (withWait.length === 0) {
         operationConflict('NO_REAL_WAIT_ACTUALS', 'Kayıtlı gerçekleşen bekleme verisi bulunamadı.');
       }
-      const avgWait = withWait.reduce((acc, c) => acc + Number(c.timing.recordedWaitHours), 0) / withWait.length;
-      proposedValue = avgWait.toFixed(2);
+      comparisons = withWait;
+      proposedValue = withWait.reduce((acc, c) => acc.add(c.timing.recordedWaitHours!), decimal(0))
+        .div(withWait.length).toFixed(2);
       unit = 'HOURS';
     }
 
@@ -956,3 +952,11 @@ class PilotController {
   exports: [PilotService],
 })
 export class PilotModule {}
+
+export function meanRatio(values: [string, string][]) {
+  if (!values.length) throw new RangeError('Missing evidence');
+  return values.reduce((sum, [actual, estimate]) => {
+    if (!decimal(estimate).gt(0) || decimal(actual).lt(0)) throw new RangeError('Invalid evidence');
+    return sum.add(decimal(actual).div(estimate));
+  }, decimal(0)).div(values.length).toFixed(6);
+}

@@ -198,3 +198,7 @@ driving in total hours. Live retrieval, vehicle-specific verification and naviga
 ## Sprint 12 · Marmara pilotu
 
 Yerel Valhalla CUSTOM sağlayıcısı, MapLibre ana yol katmanı, kısmi KGM tarife adayları ve geçmiş İBB hücreleri eklendi. Şehir merkezi sonuçları yaklaşıktır. Eksik geçiş tarifeleri tam maliyet veya doğrulanmış ekonomik sıralama üretmez. Sürücü paylaşımı ön planda, yetkili sefer üyelerine açık ve son konum 90 saniye geçerlidir. Konum POST ve GET işlemleri /trips/:id/location altında. Gerçek cihaz, saha kısıtlamaları, MET Norway ve TomTom canlı doğrulaması bekliyor. [Kurulum ve sınırlar](../infrastructure/marmara/README.md).
+
+## Sprint 12 local integration
+
+The Marmara pilot checks candidate road restrictions and axle classes. Missing approach legs cannot feed automatic matching. Trip measurements fill missing dimensions only for the selected local vehicle. Marketplace estimates transfer loaded distance and time only.

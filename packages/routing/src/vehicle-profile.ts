@@ -16,6 +16,7 @@ export interface VehicleProfileAssetInput {
   totalLengthMm?: number | null;
   totalWidthMm?: number | null;
   totalHeightMm?: number | null;
+  wheelbaseMm?: number | null;
   axleCount?: number | null;
   axleLoadsKg?: number[] | null;
   euroClass?: string | null;
@@ -99,6 +100,7 @@ export function buildTruckRouteProfile(input: VehicleProfileAssetInput): TruckRo
     payloadKg: input.payloadKg,
     actualTotalCombinationKg,
     technicalMaxCombinationKg,
+    wheelbaseMm: input.wheelbaseMm ?? null,
     totalAxleCount: input.axleCount ?? null,
     axleLoadsKg: input.axleLoadsKg ?? null,
     euroClass,
@@ -122,6 +124,7 @@ export function buildTruckRouteProfile(input: VehicleProfileAssetInput): TruckRo
     payloadKg: input.payloadKg,
     actualTotalCombinationKg,
     technicalMaxCombinationKg,
+    wheelbaseMm: input.wheelbaseMm ?? null,
     totalAxleCount: input.axleCount ?? null,
     axleLoadsKg: input.axleLoadsKg ?? null,
     euroClass,
