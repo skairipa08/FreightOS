@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { RouteAlternative } from '@freightos/contracts';
 import type { Map as GlMap } from 'maplibre-gl';
 import { useMarketCopy } from './marketplace-copy';
 
-export function PilotMap({ routes, selected, point }: {
-  routes?: readonly RouteAlternative[]; selected?: string;
+export function PilotMap({ routes, selected, point, blocked }: {
+  routes?: readonly { alternativeId: string; legs: readonly { geometry: [number, number][] }[] }[];
+  selected?: string;
+  blocked?: [number, number][][];
   point?: { lng: number; lat: number };
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -27,6 +28,9 @@ export function PilotMap({ routes, selected, point }: {
       map = new Map({ container: host.current, center: [lng ?? 29, lat ?? 41], zoom: 11,
         style: { version: 8, sources: {
           roads: { type: 'geojson', data: '/marmara-roads.geojson', attribution: '© OpenStreetMap contributors · ODbL' },
+          blocked: { type: 'geojson', data: { type: 'FeatureCollection', features: (blocked ?? []).filter(coords => coords.length > 1).map(coords => ({
+            type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: coords },
+          })) } },
           routes: { type: 'geojson', data: { type: 'FeatureCollection', features: lines } },
         }, layers: [
           { id: 'base', type: 'background', paint: { 'background-color': '#eef2f5' } },
@@ -34,14 +38,18 @@ export function PilotMap({ routes, selected, point }: {
           { id: 'routes', type: 'line', source: 'routes', paint: {
             'line-color': ['case', ['get','active'], '#005ea8', '#64748b'],
             'line-width': ['case', ['get','active'], 5, 3] } },
+          { id: 'blocked', type: 'line', source: 'blocked', paint: { 'line-color': '#b42318', 'line-width': 7 } },
         ] } });
+      for (const section of blocked ?? []) {
+        if (section[0]) new Marker({ color: '#b42318', scale: 0.65 }).setLngLat(section[0]).addTo(map);
+      }
       map.on('error', () => { if (!closed) setFailed(true); });
       map.addControl(new NavigationControl({ showCompass: false }));
       if (lng !== undefined && lat !== undefined) new Marker().setLngLat([lng,lat]).addTo(map);
       if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 32, duration: 0 });
     }).catch(() => { if (!closed) setFailed(true); });
     return () => { closed = true; map?.remove(); };
-  }, [routes, selected, lng, lat]);
+  }, [routes, selected, lng, lat, blocked]);
   return <div>
     <div ref={host} style={{ height: 320, width: '100%' }} />
     {failed && <p role="status">{tr('Harita katmanı yüklenemedi.', 'Map layer unavailable.', 'Kartenebene nicht verfügbar.')}</p>}

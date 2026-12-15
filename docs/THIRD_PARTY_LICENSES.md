@@ -129,3 +129,5 @@ The bootstrapper downloads MinGit 2.56.1.2, Node.js 24.23.0 when needed, pnpm 9.
 - © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Road geometry, tiles and place index derived locally from Geofabrik extracts. Retain attribution and comply with database sharing conditions before distribution.
 - KGM / operator tariffs and İBB historical cell archives remain private. Redistribution rights have not been established.
 - Optional [MET Norway](https://api.met.no/doc/TermsOfService) Locationforecast 2.0, CC BY 4.0. Hourly samples rounded to grid and wind units converted. [TomTom](https://developer.tomtom.com/pricing) Traffic Flow Segment Data subject to account terms. Neither hosted service is enabled by default.
+
+- Optional [TomTom Routing API](https://docs.tomtom.com/routing-api/documentation/tomtom-maps/v1/calculate-route) for explicit development comparisons under the account evaluation terms. No route data is bundled.
