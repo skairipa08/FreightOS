@@ -228,8 +228,12 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await expect(stops.getByRole('heading', { name: 'Duraklarım' })).toBeVisible();
     await expect(stops.locator('.ml-route li')).toHaveCount(4);
     await expect(stops.getByRole('button', { name: 'Alımı onayla' })).toBeVisible();
-    expect(await driver.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
-    await test.info().attach('driver-stops', { body: await driver.screenshot(), contentType: 'image/png' });
+    for (const width of [390, 1440]) {
+      await driver.setViewportSize({ width, height: 844 });
+      await expect(stops.locator('[aria-current="step"]')).toContainText('Bursa');
+      expect(await driver.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+      await test.info().attach('driver-stops-' + width, { body: await driver.screenshot(), contentType: 'image/png' });
+    }
     await click('Alımı kaydet');
     await expect(panel.locator('.ml-event')).toContainText('600 kg');
     await click('Alımı kaydet');
