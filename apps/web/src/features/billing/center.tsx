@@ -22,6 +22,8 @@ const labels: Record<string, [string, string]> = {
   publish: ['Yayın', 'Publishing'],
   marketplace: ['Pazaryeri', 'Marketplace'],
   rfq: ['Teklif talebi', 'RFQ'],
+  bindingBookings: ['Bağlayıcı rezervasyon', 'Binding bookings'],
+  paidSubscriptions: ['Ücretli abonelikler', 'Paid subscriptions'],
   freightPayments: ['Navlun ödemeleri', 'Freight payments'],
   regulated: ['Düzenlemeye tabi hizmetler', 'Regulated services'],
   acquisition: ['Müşteri edinme', 'Acquisition'],

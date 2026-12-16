@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { billingPolicy, planFor, termPrice } from '@freightos/contracts';
-import { inLaunchYear, contractEnd, legalAllowed } from '../src/billing-policy';
+import { inLaunchYear, contractEnd, legalAllowed, isolatedLegalTest, requireLegal } from '../src/billing-policy';
 const sql = readFileSync('prisma/migrations/202612160003_billing/migration.sql', 'utf8');
 const policy = billingPolicy.parse(JSON.parse(sql.split("VALUES ('")[1].split("');")[0]));
 test('all approved capacity boundaries, VAT exclusive major units and annual totals', () => {
@@ -35,6 +35,8 @@ test('all approved capacity boundaries, VAT exclusive major units and annual tot
   assert.equal(termPrice(49900, true, 20, 25), 359280);
 });
 test('launch window, clamped monthly terms and separate closed gates', () => {
+  assert.equal(policy.legal.bindingBookings, false);
+  assert.equal(policy.legal.paidSubscriptions, false);
   const launch = '2027-04-01T00:00:00.000Z';
   assert.equal(inLaunchYear(null, new Date()), false);
   assert.ok(inLaunchYear(launch, new Date(launch)));
@@ -42,4 +44,35 @@ test('launch window, clamped monthly terms and separate closed gates', () => {
   assert.equal(contractEnd(new Date('2028-01-31'), false).toISOString().slice(0, 10), '2028-02-29');
   for (const key of Object.keys(policy.legal))
     assert.equal(legalAllowed(policy, key as keyof typeof policy.legal), false);
+});
+
+test('only a local test database in test mode can bypass release approvals', () => {
+  const url = 'postgresql://localhost/freightos_test?schema=test';
+  for (const mode of ['production', 'development', 'test', undefined]) {
+    const check = (DATABASE_URL: string) => isolatedLegalTest({ NODE_ENV: mode, DATABASE_URL });
+    assert.equal(check(url), mode === 'test');
+    assert.equal(check('postgresql://localhost/customer'), false);
+    assert.equal(check('postgresql://example.org/freightos_test'), false);
+    assert.equal(check('invalid'), false);
+  }
+});
+
+test('RFQ approval alone cannot bind a shipment and booking approval cannot open public listings', async (t) => {
+  const env = { ...process.env };
+  t.after(() => { process.env = env; });
+  process.env.NODE_ENV = 'development';
+  const local = structuredClone(policy);
+  const tx = { billingCatalog: { findFirstOrThrow: async () => ({ version: 1, policy: local }) } } as unknown as Parameters<typeof requireLegal>[0];
+  process.env.LEGAL_APPROVAL_RFQ = 'true';
+  await assert.rejects(requireLegal(tx, true));
+  local.legal.rfq = true;
+  await requireLegal(tx, true);
+  process.env.LEGAL_APPROVAL_BINDINGBOOKINGS = 'true';
+  await assert.rejects(requireLegal(tx, true, true));
+  local.legal.bindingBookings = true;
+  await requireLegal(tx, true, true);
+  await assert.rejects(requireLegal(tx, false, true));
+  delete process.env.LEGAL_APPROVAL_BINDINGBOOKINGS;
+  await assert.rejects(requireLegal(tx, true, true));
+  assert.equal(legalAllowed(local, 'paidSubscriptions'), false);
 });

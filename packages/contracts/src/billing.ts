@@ -27,6 +27,8 @@ export type BillingPlan = z.infer<typeof billingPlan>;
 export const legalSchema = z.strictObject({
   marketplace: z.boolean(),
   rfq: z.boolean(),
+  bindingBookings: z.boolean().default(false),
+  paidSubscriptions: z.boolean().default(false),
   freightPayments: z.boolean(),
   regulated: z.boolean(),
 });
