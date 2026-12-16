@@ -134,7 +134,7 @@ export class MarketplaceBookings implements OnModuleInit, OnModuleDestroy {
       const expired = await tx.transportBooking.findFirst({ where: { listingId: bid.listingId, status: 'PENDING', expiresAt: { lte: now } }, include });
       if (expired) await release(tx, expired, 'EXPIRED', now);
       const listing = expired ? await tx.marketplaceListing.findUniqueOrThrow({ where: { id: bid.listingId } }) : bid.listing;
-      await requireLegal(tx,!!listing.recipientId); listingOpen(listing, now);
+      await requireLegal(tx, !!listing.recipientId, true); listingOpen(listing, now);
       if (input.version !== bid.version || input.listingVersion !== listing.version || bid.listingVersion !== listing.version
         || bid.validUntil <= now || !(bid.authorParty === 'CARRIER' ? ['SUBMITTED','REVISED'].includes(bid.status) : bid.status === 'ACCEPTED')) {
         operationConflict('MARKET_VERSION', 'Geçerli ve iki tarafın kabul edebileceği teklif revizyonunu seçin.');
@@ -168,7 +168,7 @@ export class MarketplaceBookings implements OnModuleInit, OnModuleDestroy {
       const row = await tx.transportBooking.findFirst({ where: { id, carrierId: organizationId }, include });
       if (!row) throw new NotFoundException();
       if (version !== row.bidVersion) operationConflict('MARKET_VERSION', 'Seçilen teklif revizyonunu onaylayın.');
-      if(confirm) await requireLegal(tx,!!row.listing.recipientId);
+      if(confirm) await requireLegal(tx, !!row.listing.recipientId, true);
       if (row.status === (confirm ? 'CONFIRMED' : 'REJECTED') || row.status === 'EXPIRED') return show(row, organizationId);
       if (row.status !== 'PENDING') operationConflict('MARKET_STATUS', 'Rezervasyonun durumu değişmiş.');
       const now = new Date();

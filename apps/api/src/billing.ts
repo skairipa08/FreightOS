@@ -19,6 +19,7 @@ import {
   contractEnd,
   inLaunchYear,
   lanes,
+  requireApproval,
   resourceLimit,
   saveTerm,
   usage,
@@ -287,6 +288,8 @@ class BillingController {
               conflict('STALE_OFFER');
             const { code, ...terms } = entry.payload as Prisma.JsonObject;
             const term: BillingTerm = termSchema.parse(terms);
+            if (term.total > 0) requireApproval(policy, 'paidSubscriptions');
+            if (term.plan.lane === 'shipper') requireApproval(policy, 'marketplace');
             const used = await usage(tx, organizationId);
             const count = term.plan.lane === 'carrier' ? used.vehicles : used.listings;
             if (term.plan.max !== null && count > term.plan.max) conflict('DOWNGRADE_LIMIT');

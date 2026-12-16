@@ -136,7 +136,7 @@ export class MarketplaceBids {
       if (row.version !== version) operationConflict('MARKET_VERSION', 'Teklifin güncel revizyonunu kullanın.');
       if (row.status !== status) {
         if (!active.some(item => row.status === item) && row.status !== 'STALE') operationConflict('MARKET_STATUS', 'Teklif artık değiştirilemiyor.');
-        if(status==='ACCEPTED') await requireLegal(tx,!!row.listing.recipientId);
+        if(status==='ACCEPTED') await requireLegal(tx, !!row.listing.recipientId, true);
         if (status === 'ACCEPTED') verifyTerms(row.listing, { requestKey: id, listingVersion: row.listingVersion, terms: marketBidTerms.parse(row.terms) as MarketBidTerms });
         await tx.freightBid.update({ where: { id }, data: { status } });
         await recordBid(tx, id, status, userId);

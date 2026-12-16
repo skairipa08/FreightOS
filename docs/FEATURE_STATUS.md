@@ -214,3 +214,7 @@ Development only. Explicitly selected empty and loaded legs require continuous t
 ## Monetization v1 · 2026-12-16
 
 Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
+
+## Türkiye hukuki hazırlığı · 16 Aralık 2026
+
+[İnceleme seti](legal/README.md) taslaktır. Teklif kabulü ve rezervasyon için ek bağlayıcılık kontrolü, ücretli teklif kabulü için ayrı onay ve yalnız yerel test veritabanında istisna eklendi. Canlı satış, sözleşme sürümü kabul kaydı ve müşteri metinlerinin yayını kapalı veya planlıdır.

@@ -241,9 +241,20 @@ export async function enforce(
     conflict('PLAN_LIMIT');
 }
 
-export async function requireLegal(tx: Tx, rfq: boolean) {
-  // The existing private sandbox still requires marketplacePilot on both sides.
-  if (process.env.NODE_ENV !== 'production') return;
+export function isolatedLegalTest(env: NodeJS.ProcessEnv = process.env) {
+  if (env.NODE_ENV !== 'test' || !env.DATABASE_URL) return false;
+  const db = URL.parse(env.DATABASE_URL);
+  return !!db && ['postgres:', 'postgresql:'].includes(db.protocol)
+    && ['localhost', '127.0.0.1', '[::1]'].includes(db.hostname)
+    && db.pathname === '/freightos_test';
+}
+
+export function requireApproval(policy: BillingPolicy, key: keyof BillingPolicy['legal']) {
+  if (!isolatedLegalTest() && !legalAllowed(policy, key)) throw new ForbiddenException();
+}
+
+export async function requireLegal(tx: Tx, rfq: boolean, binding = false) {
   const { policy } = await catalog(tx);
-  if (!legalAllowed(policy, rfq ? 'rfq' : 'marketplace')) throw new ForbiddenException();
+  requireApproval(policy, rfq ? 'rfq' : 'marketplace');
+  if (binding) requireApproval(policy, 'bindingBookings');
 }
