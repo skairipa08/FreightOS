@@ -8,13 +8,13 @@
 | Model | GPT-6 |
 | Aktif sprint | PR-01 |
 | Aktif Git dalı | codex/pilot-release-baseline |
-| Başlangıç commit'i | 26cd60f88b2c5009cfb396c87349c2ce2c94dd2b |
-| Son checkpoint commit'i | e9d687ced8564205c27b39a033e9359d8385f9bb |
-| Görev başlangıç zamanı | 2026-12-16T17:09:13.5742517+03:00 |
-| Son güncelleme zamanı | 2026-12-16T17:19:09.6741226+03:00 |
-| Görev durumu | BLOCKED |
+| Başlangıç commit'i | fc830cb61072143817dba275666eda06db388f72 |
+| Son checkpoint commit'i | fc830cb61072143817dba275666eda06db388f72 |
+| Görev başlangıç zamanı | 2026-12-16T18:07:00.1507145+03:00 |
+| Son güncelleme zamanı | 2026-12-16T18:07:00.1507145+03:00 |
+| Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | pr01/FreightOS |
-| Sonraki görev | Review PR-01 and resolve #14/#15 before release |
+| Sonraki görev | Verify staged migrations and integrate #14 and #15 in PR-01 |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
