@@ -14,3 +14,9 @@ Base 36797fd on codex/tomtom-economics. Development branch codex/monetization-v1
 ## Release boundaries
 
 The launch date is unset. Platform administration requires an explicitly provisioned allowlist and owner scope. No live adapter is connected. The admin ledger requires attributed SMS, infrastructure, partner and payment data. Historical JSON exports and analytics materialize rows in memory. Validate sizing, retention, reconciliation, legal approvals, operator identity verification, provider integration and abuse review before commercial deployment. The latest 200 incoming requests are shown in the center. Pilot enrollment overrides can be effective now or backdated. Promotional vehicle replacements require manual review.
+
+## Browser and isolation follow-up
+
+All 38 public/demo browser cases passed, including the six unchanged visual baselines. With an isolated synthetic owner on localhost:3000, home, demo, private workspace and pricing returned 200. The administrator changed the annual discount to 19%, observed the public API change and restored 20% in the test schema. Axe found an intermediate contrast issue while switching themes. Limiting transitions to border and position fixed it. Both pricing themes subsequently passed WCAG 2.0/2.1 A and AA automated checks. The admin labels and history presentation were localized.
+
+The focused PostgreSQL suite also passed a second race for one remaining vehicle, SMS rollback, storage denial, disabled matching, viewer rejection, custom offer acceptance, customer-specific coupon redemption and Solo pilot date override. No real account was elevated. Draft PR [#22](https://github.com/skairipa08/FreightOS/pull/22) targets codex/tomtom-economics. Refer to its Quality checks for the final commit.

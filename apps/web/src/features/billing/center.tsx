@@ -5,11 +5,47 @@ import { billingCenter, billingPolicy, type BillingPolicy, type BillingPlan } fr
 import { request } from '../private-workspace/api-client';
 import { useCommand } from './dashboard';
 
+const labels: Record<string, [string, string]> = {
+  annualDiscount: ['Yıllık indirim (%)', 'Annual discount (%)'],
+  pilotDays: ['Pilot (gün)', 'Pilot days'],
+  trialDays: ['Deneme (gün)', 'Trial days'],
+  soloDays: ['Solo (gün)', 'Solo days'],
+  carrier: ['Taşıyıcı', 'Carrier'],
+  shipper: ['Gönderici', 'Shipper'],
+  max: ['Kapasite', 'Capacity'],
+  monthly: ['Aylık tutar', 'Monthly price'],
+  storage: ['Depolama', 'Storage'],
+  api: ['API', 'API'],
+  sms: ['SMS', 'SMS'],
+  matching: ['Eşleştirme', 'Matching'],
+  fleet: ['Filo', 'Fleet'],
+  publish: ['Yayın', 'Publishing'],
+  marketplace: ['Pazaryeri', 'Marketplace'],
+  rfq: ['Teklif talebi', 'RFQ'],
+  freightPayments: ['Navlun ödemeleri', 'Freight payments'],
+  regulated: ['Düzenlemeye tabi hizmetler', 'Regulated services'],
+  acquisition: ['Müşteri edinme', 'Acquisition'],
+  infrastructure: ['Altyapı', 'Infrastructure'],
+  partner: ['İş ortağı geliri', 'Partner revenue'],
+  fees: ['Hizmet bedelleri', 'Service fees'],
+  optionalFee: ['İsteğe bağlı hizmet', 'Optional fee'],
+  cash: ['Tahsilat', 'Cash received'],
+  payment: ['Ödeme', 'Payment'],
+  invoice: ['Fatura', 'Invoice'],
+  churn: ['Müşteri kaybı', 'Churn'],
+  conversion: ['Dönüşüm', 'Conversion'],
+  costToServe: ['Hizmet maliyeti', 'Cost to serve'],
+  referrer: ['Yönlendiren', 'Referrer'],
+  customer: ['Müşteri', 'Customer'],
+};
+const label = (key: string, tr: boolean) => labels[key]?.[tr ? 0 : 1] ?? key;
 const date = (s: FormDataEntryValue | null) => (s ? new Date(String(s) + 'Z').toISOString() : undefined);
 function Limits({
+  tr,
   plan,
   update,
 }: {
+  tr: boolean;
   plan: BillingPolicy['premium'];
   update: (p: BillingPolicy['premium']) => void;
 }) {
@@ -17,7 +53,7 @@ function Limits({
     <div className="bill-grid">
       {(['api', 'sms', 'storage'] as const).map((k) => (
         <label key={k}>
-          {k}
+          {label(k, tr)}
           <input
             type="number"
             placeholder="∞"
@@ -39,13 +75,13 @@ function Limits({
               })
             }
           />
-          {k}
+          {label(k, tr)}
         </label>
       ))}
     </div>
   );
 }
-function Editor({ plan, update }: { plan: BillingPlan; update: (x: BillingPlan) => void }) {
+function Editor({ tr, plan, update }: { tr: boolean; plan: BillingPlan; update: (x: BillingPlan) => void }) {
   return (
     <>
       <div className="bill-grid">
@@ -60,7 +96,7 @@ function Editor({ plan, update }: { plan: BillingPlan; update: (x: BillingPlan) 
         </label>
         {(['max', 'monthly'] as const).map((k) => (
           <label key={k}>
-            {k}
+            {label(k, tr)}
             <input
               type="number"
               min={k === 'max' ? 1 : 0}
@@ -71,7 +107,7 @@ function Editor({ plan, update }: { plan: BillingPlan; update: (x: BillingPlan) 
           </label>
         ))}
       </div>
-      <Limits plan={plan} update={(x) => update({ ...plan, ...x })} />
+      <Limits tr={tr} plan={plan} update={(x) => update({ ...plan, ...x })} />
     </>
   );
 }
@@ -114,7 +150,7 @@ function Catalog({
         </label>
         {(['annualDiscount', 'pilotDays', 'trialDays', 'soloDays'] as const).map((k) => (
           <label key={k}>
-            {k}
+            {label(k, tr)}
             <input
               required
               type="number"
@@ -128,14 +164,18 @@ function Catalog({
       {p.plans.map((x, i) => (
         <details key={i}>
           <summary>
-            {x.lane} · {x.name} · {x.monthly === null ? '—' : x.monthly / 100 + ' ' + p.currency}
+            {label(x.lane, tr)} · {x.name} · {x.monthly === null ? '—' : x.monthly / 100 + ' ' + p.currency}
           </summary>
-          <Editor plan={x} update={(v) => set({ ...p, plans: p.plans.map((y, j) => (i === j ? v : y)) })} />
+          <Editor
+            tr={tr}
+            plan={x}
+            update={(v) => set({ ...p, plans: p.plans.map((y, j) => (i === j ? v : y)) })}
+          />
         </details>
       ))}
       <details>
         <summary>Premium</summary>
-        <Limits plan={p.premium} update={(premium) => set({ ...p, premium })} />
+        <Limits tr={tr} plan={p.premium} update={(premium) => set({ ...p, premium })} />
       </details>
       <details>
         <summary>{t('Kupon ve referanslar', 'Coupons and referrals')}</summary>
@@ -168,7 +208,7 @@ function Catalog({
               </label>
               {(['referrer', 'customer'] as const).map((k) => (
                 <label key={k}>
-                  {k} ID
+                  {label(k, tr)} ID
                   <input value={c[k] ?? ''} onChange={(e) => patch({ [k]: e.target.value || null })} />
                 </label>
               ))}
@@ -200,7 +240,7 @@ function Catalog({
               checked={v}
               onChange={(e) => set({ ...p, legal: { ...p.legal, [k]: e.target.checked } })}
             />
-            {k}
+            {label(k, tr)}
           </label>
         ))}
       </details>
@@ -252,7 +292,7 @@ export default function Center({
             const pct = ['churn', 'conversion'].includes(name);
             return (
               <article key={name}>
-                {name}
+                {label(name, tr)}
                 <strong>{n === null ? '—' : pct ? n.toFixed(2) + '%' : n / 100 + ' ' + unit}</strong>
               </article>
             );
@@ -360,11 +400,11 @@ export default function Center({
                   value={plan.lane}
                   onChange={(e) => setCustom({ ...plan, lane: e.target.value as BillingPlan['lane'] })}
                 >
-                  <option>carrier</option>
-                  <option>shipper</option>
+                  <option value="carrier">{label('carrier', tr)}</option>
+                  <option value="shipper">{label('shipper', tr)}</option>
                 </select>
               </label>
-              <Editor plan={plan} update={setCustom} />
+              <Editor tr={tr} plan={plan} update={setCustom} />
               <label>
                 {t('Para birimi', 'Currency')}
                 <input name="currency" defaultValue={data.policy.currency} />
@@ -399,7 +439,9 @@ export default function Center({
                 <select name="category">
                   {['infrastructure', 'acquisition', 'partner', 'optionalFee', 'invoice', 'payment', 'sms'].map(
                     (x) => (
-                      <option key={x}>{x}</option>
+                      <option key={x} value={x}>
+                        {label(x, tr)}
+                      </option>
                     ),
                   )}
                 </select>

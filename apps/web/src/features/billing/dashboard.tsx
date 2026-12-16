@@ -98,7 +98,14 @@ export default function Dashboard({ organizationId, userId, tr: defaultTr }: Pro
               {d.access.map(({ plan: x, endsAt, program }) => (
                 <article key={x.lane}>
                   <h3>
-                    {role(x.lane)} · {x.name === 'Inactive' ? t('Etkin değil', 'Inactive') : x.name}
+                    {role(x.lane)} ·{' '}
+                    {x.name === 'Inactive'
+                      ? t('Etkin değil', 'Inactive')
+                      : x.name === 'trial'
+                        ? t('Deneme', 'Trial')
+                        : x.name === 'pilot'
+                          ? 'Pilot'
+                          : x.name}
                   </h3>
                   <p>
                     {endsAt
@@ -306,10 +313,31 @@ export default function Dashboard({ organizationId, userId, tr: defaultTr }: Pro
           {d.history.map((row) => (
             <details key={row.id}>
               <summary>
-                {new Date(row.createdAt).toLocaleString(locale)} · {row.kind}{' '}
+                {new Date(row.createdAt).toLocaleString(locale)} ·{' '}
+                {(
+                  {
+                    request: t('Talep', 'Plan request'),
+                    accepted: t('Onay', 'Accepted'),
+                    offer: t('Teklif', 'Offer'),
+                    carrier: role('carrier'),
+                    shipper: role('shipper'),
+                    payment: t('Ödeme', 'Payment'),
+                    invoice: t('Fatura', 'Invoice'),
+                    redemption: t('Kupon', 'Coupon'),
+                    optionalFee: t('Hizmet bedeli', 'Service fee'),
+                    pilotDates: t('Pilot tarihleri', 'Pilot dates'),
+                  } as Record<string, string>
+                )[row.kind] ?? row.kind}{' '}
                 {typeof row.payload.amount === 'number' && money(row.payload.amount, String(row.payload.currency))}
               </summary>
-              <pre>{JSON.stringify(row.payload, null, 2)}</pre>
+              <p>
+                {typeof row.payload.name === 'string' && row.payload.name}{' '}
+                {typeof row.payload.reference === 'string' && row.payload.reference}
+                {typeof row.payload.total === 'number' && money(row.payload.total, String(row.payload.currency))} ·
+                v{row.version}
+                {row.endsAt && ' · ' + new Date(row.endsAt).toLocaleString(locale)}
+              </p>
+              {typeof row.payload.note === 'string' && <p>{row.payload.note}</p>}
             </details>
           ))}
         </>

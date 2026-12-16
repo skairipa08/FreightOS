@@ -250,5 +250,51 @@ test('organization billing, quota race, offers, downgrade and history', async (t
   const override = new Date(Date.now() + 10 * 86400000).toISOString();
   await admin({ action: 'pilot', organizationId: org, solo: true, end: override }).expect(201);
   assert.equal((await access(prisma, org, policy))[0].endsAt?.toISOString(), override);
+  const custom = {
+    ...policy.plans[0],
+    name: 'Private override',
+    sms: 2,
+    storage: 0,
+    api: null,
+    features: ['fleet'],
+  };
+  await admin({
+    action: 'offer',
+    organizationId: b.id,
+    plan: custom,
+    currency: 'TRY',
+    yearly: false,
+    validUntil: override,
+  }).expect(201);
+  const ownOffer = await prisma.billingEntry.findFirstOrThrow({ where: { kind: 'offer', organizationId: b.id } });
+  await http
+    .post(url)
+    .set(b.headers)
+    .send({ action: 'accept', offer: ownOffer.id, key: randomUUID() })
+    .expect(201);
+  await admin({ ...ledger, organizationId: b.id, reference: randomUUID() }).expect(409);
+  await admin({ ...ledger, organizationId: b.id, amount: 2, reference: randomUUID() }).expect(201);
+  const vehicleRequest = () =>
+    http
+      .post(api + '/vehicles')
+      .set(b.headers)
+      .send({ ...vehicle, plate: 'BL ' + randomUUID().slice(0, 7) });
+  const race = await Promise.all([vehicleRequest(), vehicleRequest()]);
+  assert.deepEqual(race.map((x) => x.status).sort(), [201, 409]);
+  const guard = await import('../src/billing-policy.js');
+  const req = {
+    scope: { organizationId: b.id, userId: b.userId, role: 'OWNER' },
+  } as import('../src/http').ApiRequest;
+  await assert.rejects(guard.enforce(prisma, req, 'storage', 1), /STORAGE_LIMIT/);
+  await assert.rejects(guard.enforce(prisma, req, 'matching'), /Feature disabled/);
+  await prisma.organizationMembership.update({
+    where: { userId_organizationId: { userId: b.userId, organizationId: b.id } },
+    data: { role: 'VIEWER' },
+  });
+  await http.get(url).set(b.headers).expect(403);
+  await http
+    .get(url + '/admin')
+    .set(b.headers)
+    .expect(403);
   delete process.env.BILLING_ADMIN_USER_IDS;
 });
