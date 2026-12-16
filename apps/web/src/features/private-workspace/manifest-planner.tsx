@@ -72,6 +72,7 @@ export function ManifestPlanner({
   const [scenario, setScenario] = useState(false);
   const [review, setReview] = useState('');
   const [ids, setIds] = useState<string[]>([]);
+  const [redirectStop, setRedirectStop] = useState('');
   const [damageStop, setDamageStop] = useState('');
   const [evidence, setEvidence] = useState<string>();
   const plan = plans.data?.find((p) => p.id === selected) ?? plans.data?.[0];
@@ -126,6 +127,8 @@ export function ManifestPlanner({
     });
   const current = plan?.stops[plan.next];
   const delivery = current?.key.startsWith('D');
+  const refused = delivery && plan?.attempts?.at(-1)?.outcome === 'REFUSED';
+  const redirecting = refused && plan && redirectStop === plan.id + plan.version;
   const jobs = bookings.filter(
     (b) =>
       b.carrier.id === organizationId &&
@@ -219,6 +222,8 @@ export function ManifestPlanner({
   const explain = (code: string) =>
     labels[code] ?? tr('Ek kontrol gerekiyor', 'Further review required', 'Weitere Prüfung nötig');
   const route = plan?.stops ?? [];
+  const routeChanged = plan?.reordered || Object.keys(plan?.redirects ?? {}).length > 0;
+  const canReviewRoads = !plan?.interrupted || !!(current && plan.retryAt && plan.redirects?.[current.key]);
   const currency = plan?.currency ?? 'EUR';
   return (
     <section className="private-panel ml-panel" data-testid="manifest">
@@ -937,16 +942,16 @@ export function ManifestPlanner({
                       ))}
                     </details>
                   )}
-                  {plan.reordered && (
+                  {routeChanged && (
                     <p className="ml-risk">
                       {tr(
                         'Durak sırası değişti. İlk planın maliyeti ve yol verileri korunuyor. Güncel yol için kalan kesimi denetleyin.',
                         'Stops changed. Original costs and road data are retained. Review the remaining route for current figures.',
-                        'Reihenfolge geändert. Ursprüngliche Kosten und Strecke bleiben erhalten. Reststrecke erneut prüfen.',
+                        'Stopps geändert. Ursprüngliche Kosten und Strecke bleiben erhalten. Reststrecke erneut prüfen.',
                       )}
                     </p>
                   )}
-                  {plan.roads && !plan.reordered && <RoadEvidence plan={plan} />}
+                  {plan.roads && !routeChanged && <RoadEvidence plan={plan} />}
                   <ol>
                     {route.map((s, i) => (
                       <li
@@ -960,6 +965,12 @@ export function ManifestPlanner({
                               ? tr('Al', 'Pickup', 'Abholung')
                               : tr('Teslim', 'Delivery', 'Zustellung')}{' '}
                             · {s.site}
+                            {plan.redirects?.[s.key] && (
+                              <small>
+                                {tr('Yeni adres', 'New address', 'Neue Adresse')} ·{' '}
+                                {plan.redirects[s.key].addressLine}, {plan.redirects[s.key].country}
+                              </small>
+                            )}
                           </strong>
                           <small>
                             {title(s.key.slice(1))} ·{' '}
@@ -1086,9 +1097,9 @@ export function ManifestPlanner({
                       </Button>
                     </details>
                   )}
-                  {!context.demo && plan.state === 'RUNNING' && !plan.interrupted && (
+                  {!context.demo && plan.state === 'RUNNING' && canReviewRoads && (
                     <>
-                      {route.length - plan.next >= 2 && (
+                      {!plan.interrupted && route.length - plan.next >= 2 && (
                         <ReorderStops
                           key={plan.id + plan.version}
                           plan={plan}
@@ -1298,11 +1309,17 @@ export function ManifestPlanner({
                       {!context.demo && plan.interrupted && (
                         <details>
                           <summary>
-                            {tr(
-                              'Aynı durakta yeniden planla',
-                              'Reschedule at this stop',
-                              'Am selben Stopp neu planen',
-                            )}{' '}
+                            {refused
+                              ? tr(
+                                  'Yeniden planla veya başka adrese yönlendir',
+                                  'Reschedule or redirect',
+                                  'Neu planen oder umleiten',
+                                )
+                              : tr(
+                                  'Aynı durakta yeniden planla',
+                                  'Reschedule at this stop',
+                                  'Am selben Stopp neu planen',
+                                )}{' '}
                             {plan.retryAt && formatOperationTime(plan.retryAt, locale, timeZone)}
                           </summary>
                           <form
@@ -1312,12 +1329,68 @@ export function ManifestPlanner({
                               const data = new FormData(e.currentTarget);
                               submit.mutate({
                                 action: 'RESCHEDULE',
+                                ...(redirecting
+                                  ? {
+                                      redirect: {
+                                        country: String(data.get('country')).trim().toUpperCase(),
+                                        city: String(data.get('city')),
+                                        addressLine: String(data.get('addressLine')),
+                                        authorized: true as const,
+                                      },
+                                    }
+                                  : {}),
                                 version: plan.version,
                                 retryAt: new Date(String(data.get('retry')) + 'Z').toISOString(),
                                 review: String(data.get('reason')),
                               });
                             }}
                           >
+                            {refused && (
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  checked={!!redirecting}
+                                  onChange={(e) => setRedirectStop(e.target.checked ? plan.id + plan.version : '')}
+                                />
+                                {tr('Başka adrese yönlendir', 'Redirect delivery', 'Lieferung umleiten')}
+                              </label>
+                            )}
+                            {redirecting && (
+                              <>
+                                <FormField label={tr('Ülke kodu', 'Country code', 'Ländercode')}>
+                                  <input
+                                    name="country"
+                                    required
+                                    pattern="[a-zA-Z]{2}"
+                                    placeholder="TR"
+                                    maxLength={2}
+                                  />
+                                </FormField>
+                                <FormField label={tr('Şehir', 'City', 'Stadt')}>
+                                  <input name="city" required maxLength={120} />
+                                </FormField>
+                                <FormField
+                                  label={tr('Yeni teslimat adresi', 'New delivery address', 'Neue Lieferadresse')}
+                                >
+                                  <input name="addressLine" required maxLength={240} />
+                                </FormField>
+                                <p>
+                                  {tr(
+                                    'Eski takip bağlantıları iptal edilir. CMR otomatik değişmez. Yeni güzergâhı kontrol edin.',
+                                    'Old tracking links will expire. The CMR stays unchanged. Check the new route.',
+                                    'Bisherige Trackinglinks verfallen. Der CMR bleibt unverändert. Neue Route prüfen.',
+                                  )}
+                                </p>
+                                <label>
+                                  <input type="checkbox" required />
+                                  {tr(
+                                    'Adres değişikliği için yetkili tarafın onayını aldım.',
+                                    'I obtained approval from the authorized party.',
+                                    'Die Zustimmung der berechtigten Partei liegt vor.',
+                                  )}
+                                </label>
+                              </>
+                            )}
                             <FormField
                               label={tr('Yeni deneme (UTC)', 'Next attempt (UTC)', 'Neuer Versuch (UTC)')}
                             >
@@ -1333,7 +1406,9 @@ export function ManifestPlanner({
                               <input name="reason" required minLength={8} maxLength={500} />
                             </FormField>
                             <Button type="submit" disabled={busy}>
-                              {tr('Yeni zamanı kaydet', 'Save new time', 'Termin speichern')}
+                              {redirecting
+                                ? tr('Yönlendirmeyi kaydet', 'Save redirect', 'Umleitung speichern')
+                                : tr('Yeni zamanı kaydet', 'Save new time', 'Termin speichern')}
                             </Button>
                           </form>
                         </details>
@@ -1424,7 +1499,7 @@ export function ManifestPlanner({
                       </summary>
                       {plan.jobs.map((j) => (
                         <BookingDocuments
-                          key={plan.id + j.id}
+                          key={plan.id + j.id + (plan.redirects?.['D' + j.id]?.recordedAt ?? '')}
                           tripId={plan.tripId!}
                           bookingId={j.id}
                           title={j.title}

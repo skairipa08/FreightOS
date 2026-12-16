@@ -101,12 +101,13 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
   const [feedback, setFeedback] = useState('');
   const [failure, setFailure] = useState('');
   const [pending, setPending] = useState(false);
+  const driverHint = locale==='tr'?'Sürücü için doğrulanmış hesap e-postası tek bir aktif sürücü kartındaki iş e-postasıyla eşleşmelidir.':locale==='de'?'Die bestätigte E-Mail muss genau einem aktiven Fahrerprofil entsprechen.':'The verified email must match the work email on exactly one active driver profile.';
   const [inviteOpen, setInviteOpen] = useState(false);
   const [removeUser, setRemoveUser] = useState<{ id: string; email: string } | null>(null);
   const key = ['private', userId, 'team', organization.id];
   const members = useQuery({ queryKey: [...key, 'members'], queryFn: ({ signal }) => accountApi.members(organization.id, signal) });
   const invitations = useQuery({ queryKey: [...key, 'invitations'], queryFn: ({ signal }) => accountApi.invitations(organization.id, signal) });
-  const roles = organization.role === 'OWNER' ? ['ADMIN', 'DISPATCHER', 'VIEWER'] as const : ['DISPATCHER', 'VIEWER'] as const;
+  const roles = organization.role === 'OWNER' ? ['ADMIN', 'DISPATCHER', 'DRIVER', 'VIEWER'] as const : ['DISPATCHER', 'DRIVER', 'VIEWER'] as const;
   const canManage = (role: Organization['role']) => role !== 'OWNER' && (organization.role === 'OWNER' || role !== 'ADMIN');
 
   async function submit(work: () => Promise<unknown>) {
@@ -122,6 +123,7 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
   return <SettingsLayout>
     {feedback && <Toast>{feedback}</Toast>}
     {failure && !inviteOpen && !removeUser && <p role="alert">{failure}</p>}
+    <p className="finance-notice">{driverHint}</p>
     {(members.error || invitations.error) && <p role="alert">{localizedError(members.error ?? invitations.error, t)}</p>}
     {(members.isPending || invitations.isPending) && <p role="status">{t.loading}</p>}
     <Dialog open={inviteOpen} title={t.inviteTitle} closeLabel={t.close} className="private-workspace private-dialog confirm-dialog"
@@ -137,6 +139,7 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
       });
     }}>
       <h2>{t.inviteTitle}</h2>
+      <p className="finance-notice">{driverHint}</p>
       <div className="private-fields">
         <label>{t.email}<input name="email" type="email" required maxLength={254} /></label>
         <label>{t.role}<select name="role" defaultValue="VIEWER">{roles.map(role => <option key={role} value={role}>{t[roleKey[role]]}</option>)}</select></label>

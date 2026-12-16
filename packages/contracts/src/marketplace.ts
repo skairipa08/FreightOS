@@ -1,4 +1,4 @@
-import { consignment } from './consolidation';
+import { consignment, deliveryRedirect } from './consolidation';
 import { z } from 'zod';
 import { country, idSchema, pageQuerySchema } from './index';
 import { calculationBase, calculationResult, financeCurrency } from './finance';
@@ -105,6 +105,7 @@ export const marketBooking = z.object({
   carrier: marketCompany, shipper: marketCompany, status: z.enum(['PENDING','CONFIRMED','REJECTED','EXPIRED']),
   expiresAt: instant, selectedAt: instant, confirmedAt: instant.nullable(), freightId: idSchema.nullable(),
   terms: marketBidTerms, listing: publicMarketTerms, privateTerms: marketListing.shape.privateTerms,
+  redirect:deliveryRedirect.optional(),
   rescheduledAt:z.iso.datetime().optional(),
   handlingHistory:z.array(z.object({
     at:z.iso.datetime(), pickup:z.boolean(), quantities:z.number().int().nonnegative().array(),

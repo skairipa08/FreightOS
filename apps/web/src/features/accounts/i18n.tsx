@@ -62,6 +62,7 @@ const messages = {
     "owner": "Şirket sahibi",
     "admin": "Yönetici",
     "dispatcher": "Operasyon sorumlusu",
+    "driver": "Sürücü",
     "viewer": "Görüntüleyici",
     "pending": "Bekliyor",
     "revoked": "İptal edildi",
@@ -147,6 +148,7 @@ const messages = {
     "owner": "Owner",
     "admin": "Administrator",
     "dispatcher": "Dispatcher",
+    "driver": "Driver",
     "viewer": "Viewer",
     "pending": "Pending",
     "revoked": "Revoked",
@@ -232,6 +234,7 @@ const messages = {
     "owner": "Inhaber",
     "admin": "Administrator",
     "dispatcher": "Disponent",
+    "driver": "Fahrer",
     "viewer": "Betrachter",
     "pending": "Ausstehend",
     "revoked": "Widerrufen",
@@ -306,6 +309,6 @@ export function localizedError(error: unknown, t: Copy) {
   if (!(error instanceof ApiError)) return t.offline;
   return ({ 400: t.bad, 401: t.unauth, 403: t.forbidden, 404: t.missing, 409: t.conflict, 429: t.limited } as Record<number, string>)[error.status] ?? t.offline;
 }
-export const roleKey = { OWNER: 'owner', ADMIN: 'admin', DISPATCHER: 'dispatcher', VIEWER: 'viewer' } as const;
+export const roleKey = { OWNER: 'owner', ADMIN: 'admin', DISPATCHER: 'dispatcher', DRIVER:'driver', VIEWER: 'viewer' } as const;
 export const stateKey = { PENDING: 'pending', REVOKED: 'revoked', ACCEPTED: 'accepted', EXPIRED: 'expired' } as const;
 export const activityKey = { CARRIER: 'carrier', SHIPPER: 'shipper', FORWARDER: 'forwarder' } as const;

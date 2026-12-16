@@ -206,7 +206,7 @@ class DocumentsController {
   }
 
   @Post()
-  @OrganizationAccess('write')
+  @OrganizationAccess('delivery-proof')
   @Contract({
     ...scoped,
     status: 201,
@@ -250,7 +250,7 @@ class DocumentsController {
   @Post(':id/versions/:versionId/upload')
   @ApiParam(idParam)
   @HttpCode(200)
-  @OrganizationAccess('write')
+  @OrganizationAccess('delivery-proof')
   @Contract({ ...scoped, result: documentUploadResponseSchema, errors: [409, 413, 415] })
   uploadVersion(
     @Req() request: ApiRequest,
@@ -585,7 +585,7 @@ class EpodController {
   }
 
   @Post()
-  @OrganizationAccess('write')
+  @OrganizationAccess('delivery-proof')
   @Contract({
     ...scoped,
     status: 201,

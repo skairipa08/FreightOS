@@ -5,7 +5,7 @@ import { code as findCurrency } from 'currency-codes';
 export * from './accounts';
 
 export const idSchema = z.uuid();
-export const roleSchema = z.enum(['OWNER', 'ADMIN', 'DISPATCHER', 'VIEWER']);
+export const roleSchema = z.enum(['OWNER', 'ADMIN', 'DISPATCHER', 'DRIVER', 'VIEWER']);
 export const statusSchema = z.enum(['ACTIVE', 'ARCHIVED']);
 const label = z.string().trim().min(1).max(120);
 export const country = z.string().regex(/^[A-Z]{2}$/).refine(value => Boolean(whereAlpha2(value)));

@@ -19,6 +19,7 @@ import { RoutingWorkspace } from './routing-workspace';
 import { Trips } from './trips';
 import { Drivers } from './drivers';
 import { Fleet } from './fleet';
+import { DriverWorkspace } from './driver-workspace';
 import { CompanySwitcher, PrivateShell, type WorkspaceView } from './workspace-presentation';
 import dynamic from 'next/dynamic';
 import { Listings } from './listings';
@@ -154,7 +155,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const active = organizations.data?.items.find(item => item.id === selected) ?? organizations.data?.items[0];
   const access = useQuery({
     queryKey: ['private', user.id, 'marketplace', active?.id, 'access'],
-    enabled: !!active,
+    enabled: !!active && active.role !== 'DRIVER',
     queryFn: ({ signal }) => request('/marketplace/access', marketProfile, { organizationId: active?.id, signal }),
   });
   const pilot = access.data?.enabled ? access.data : undefined;
@@ -171,6 +172,11 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const selector = active && organizations.data &&
     <CompanySwitcher active={active} companies={organizations.data.items} select={id => navigate('organization', id)} />;
 
+  if(active?.role==='DRIVER')return <PrivateShell user={user} signOut={signOut} signingOut={signingOut} error={signOutError}
+    active={active} markets={[]} switcher={selector} view={view==='security'?'security':'overview'} changeView={setView}>
+    {organizations.data && organizations.data.total>organizations.data.limit && <Pagination page={page} limit={organizations.data.limit} total={organizations.data.total} change={setPage}/>}
+    {view==='security'?<SecuritySettings userId={user.id}/>:<DriverWorkspace key={active.id} organization={active} userId={user.id} expire={expire}/>}
+  </PrivateShell>;
   return <PrivateShell user={user} signOut={signOut} signingOut={signingOut} error={signOutError}
     active={active} markets={allowedMarkets} switcher={selector} view={currentView} changeView={setView}>
     {currentView === 'security' ? <SecuritySettings userId={user.id} /> : <>

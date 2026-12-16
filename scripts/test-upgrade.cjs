@@ -110,10 +110,16 @@ async function verify() {
     ]);
     await db.$disconnect();
     applyMigration('202612080002_account_organization');
+    // The current Prisma client also knows driverId, which does not exist at these stages.
+    const membershipKey = { userId_organizationId: { userId: user, organizationId: organization } };
+    const readLegacyMembership = () => db.organizationMembership.findUniqueOrThrow({
+      where: membershipKey,
+      select: { userId: true, organizationId: true, role: true, createdAt: true, updatedAt: true },
+    });
     const [person, company, member, shipment] = await Promise.all([
       db.user.findUniqueOrThrow({ where: { id: user }, select: { email: true, emailVerifiedAt: true } }),
       db.organization.findUniqueOrThrow({ where: { id: organization }, select: { name: true, legalName: true, currency: true } }),
-      db.organizationMembership.findUniqueOrThrow({ where: { userId_organizationId: { userId: user, organizationId: organization } } }),
+      readLegacyMembership(),
       db.freightListing.findUniqueOrThrow({ where: { id: freight } }),
     ]);
     assert.deepEqual(person, { email: 'legacy@sprint04.test', emailVerifiedAt: null });
@@ -127,7 +133,7 @@ async function verify() {
     const [laterUser, laterOrganization, laterMembership, laterFreight] = await Promise.all([
       db.user.findUniqueOrThrow({ where: { id: user }, select: { email: true, emailVerifiedAt: true } }),
       db.organization.findUniqueOrThrow({ where: { id: organization }, select: { name: true, legalName: true, currency: true } }),
-      db.organizationMembership.findUniqueOrThrow({ where: { userId_organizationId: { userId: user, organizationId: organization } } }),
+      readLegacyMembership(),
       db.freightListing.findUniqueOrThrow({ where: { id: freight } }),
     ]);
     assert.deepEqual(laterUser, person);
@@ -199,6 +205,13 @@ async function verify() {
     assert.deepEqual(await db.trip.findUniqueOrThrow({where:{id:legacy.id}}),legacy);
     assert.equal(await db.sharedPlan.count(),0);
     console.log('Sprint 11.5 upgrade preserved legacy trip and did not fabricate assignments.');
+    const catalog = await db.billingCatalog.findFirstOrThrow({ orderBy: { version: 'desc' } });
+    await db.$disconnect();
+    applyMigration('202612160003_driver_role');
+    assert.deepEqual(await db.billingCatalog.findUniqueOrThrow({ where: { version: catalog.version } }), catalog);
+    assert.deepEqual(await db.organizationMembership.findUniqueOrThrow({ where: membershipKey }),
+      { ...member, driverId: null });
+    console.log('Driver upgrade preserved the owner membership without assigning a driver.');
   } finally { await db.$disconnect(); }
 }
 

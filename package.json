@@ -3,6 +3,8 @@
   "private": true,
   "packageManager": "pnpm@9.1.0",
   "scripts": {
+    "pilot:setup": "pnpm --filter api exec prisma generate && node scripts/pilot-db.cjs setup",
+    "pilot:drill": "node scripts/pilot-db.cjs drill",
     "dev": "turbo run dev --filter=web --filter=api",
     "build": "turbo run build",
     "lint": "turbo run lint",

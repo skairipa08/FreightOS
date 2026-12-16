@@ -56,9 +56,14 @@ function Wait-DevHttp($address, $expected) {
 
 try {
     if (Test-Path $state) { $servers = @(Get-Content -Raw $state | ConvertFrom-Json | ForEach-Object { $_ }) }
+    $pilot = (Test-Path .env) -and (Select-String -Path .env -Quiet -Pattern '^FREIGHTOS_LOCAL_PILOT=1$')
     if ($Action -eq 'stop') {
         Stop-DevServers
-        Write-Host 'FreightOS web, API and watchers stopped. Shared PostgreSQL left running.'
+        if ($pilot) {
+            node scripts/pilot-db.cjs stop
+            if ($LASTEXITCODE) { throw 'Pilot database stop failed' }
+        }
+        Write-Host 'FreightOS stopped. Shared PostgreSQL untouched.'
         return
     }
     $branch = git branch --show-current
@@ -78,12 +83,17 @@ try {
     $env:API_HOST = '127.0.0.1'
     $env:API_PORT = '3001'
     $env:WEB_ORIGINS = $url
-    node --env-file=.env -e "try {const u=new URL(process.env.DATABASE_URL); if(+process.versions.node.split('.')[0]<24 || u.protocol!=='postgresql:' || u.host!=='127.0.0.1:5433' || u.pathname!=='/freightos' || u.username!=='freightos' || !u.password || u.search) process.exit(1)} catch {process.exit(1)}"
-    if ($LASTEXITCODE) { throw 'Require Node 24+ and local freightos DATABASE_URL on 127.0.0.1:5433.' }
-    $pg = "$env:LOCALAPPDATA\FreightOS\PostgreSQL17"
-    & "$pg\native\bin\pg_ctl.exe" -D "$pg\data" status | Out-Null
-    if ($LASTEXITCODE -eq 3) { & "$PSScriptRoot\postgres-local.ps1" -Action start }
-    elseif ($LASTEXITCODE) { throw 'Cannot verify native PostgreSQL 17 cluster.' }
+    if ($pilot) {
+        node scripts/pilot-db.cjs start
+        if ($LASTEXITCODE) { throw 'Isolated pilot database unavailable' }
+    } else {
+        node --env-file=.env -e "try {const u=new URL(process.env.DATABASE_URL); if(+process.versions.node.split('.')[0]<24 || u.protocol!=='postgresql:' || u.host!=='127.0.0.1:5433' || u.pathname!=='/freightos' || u.username!=='freightos' || !u.password || u.search) process.exit(1)} catch {process.exit(1)}"
+        if ($LASTEXITCODE) { throw 'Require Node 24+ and local freightos DATABASE_URL on 127.0.0.1:5433.' }
+        $pg = "$env:LOCALAPPDATA\FreightOS\PostgreSQL17"
+        & "$pg\native\bin\pg_ctl.exe" -D "$pg\data" status | Out-Null
+        if ($LASTEXITCODE -eq 3) { & "$PSScriptRoot\postgres-local.ps1" -Action start }
+        elseif ($LASTEXITCODE) { throw 'Cannot verify native PostgreSQL 17 cluster.' }
+    }
     $packages = 'contracts','cpie','routing','documents','matching'
     $reuse = $servers.Count -eq ($packages.Count + 3) -and !($servers | Where-Object {
         $_.version -ne $version -or !(Test-OwnedServer $_)
@@ -93,10 +103,15 @@ try {
         $busy = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
             Where-Object { $_.Port -in 3000,3001 }
         if ($busy) { throw "Port(s) occupied: $($busy.Port). No unrelated process stopped." }
+        $starting = $true
         pnpm.cmd db:migrate
         if ($LASTEXITCODE) { throw 'Migration failed' }
         pnpm.cmd exec turbo build --filter=api... --force
         if ($LASTEXITCODE) { throw 'Workspace / API compilation failed' }
+        if ($pilot) {
+            node --env-file=.env apps/api/dist/seed.js
+            if ($LASTEXITCODE) { throw 'Pilot seed failed' }
+        }
         node --env-file=.env apps/api/dist/catalog-cli.js seed | Set-Content "$runtime\catalog.json"
         if ($LASTEXITCODE) { throw 'Catalog import failed' }
         foreach ($package in $packages) {
@@ -116,6 +131,7 @@ try {
         Wait-DevHttp 'http://127.0.0.1:3001/api/v1/ready' 'ready'
         Start-DevServer web 'apps\web' 'node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3000'
     }
+    Wait-DevHttp "$url/api/v1/health" '"status":"ok"'
     Wait-DevHttp "$url/api/v1/ready" 'ready'
     Wait-DevHttp $url ([regex]::Escape($version))
     foreach ($entry in $servers) { if (!(Test-OwnedServer $entry)) { throw "$($entry.name) exited. Check $runtime" } }
@@ -135,4 +151,7 @@ try {
         Write-Warning 'Use an extension-free browser for local visual checks.'
         Start-Process "$url/app/overview"
     }
+} catch {
+    if ($starting -and $script:servers.Count) { Stop-DevServers }
+    throw
 } finally { $lock.Dispose() }

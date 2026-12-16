@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | P0 |
-| Aktif Git dalı | codex/design-lock |
-| Başlangıç commit'i | 97af90837e0449e1fb07ab3efc3beb99f47b7bde |
-| Son checkpoint commit'i | 33aaeb005728daadc49fb4c9f99b2ee3d183d000 |
-| Görev başlangıç zamanı | 2026-12-14T22:55:02.3719782+03:00 |
-| Son güncelleme zamanı | 2026-12-14T23:16:13.8075643+03:00 |
+| Aktif sprint | PR-01 |
+| Aktif Git dalı | codex/pilot-release-baseline |
+| Başlangıç commit'i | fc830cb61072143817dba275666eda06db388f72 |
+| Son checkpoint commit'i | 5fc32cc402e216991b5d2a1d7aefdfd38cd86993 |
+| Görev başlangıç zamanı | 2026-12-16T18:07:00.1507145+03:00 |
+| Son güncelleme zamanı | 2026-12-16T18:16:00.7053732+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | C:\Users\Administrator\.codex\worktrees\p0\FreightOS |
-| Sonraki görev | codex/sprint-11.5.4 tabanlı PR ve Quality incelemesi |
+| Aktif çalışma alanı | pr01/FreightOS |
+| Sonraki görev | Review the integrated pilot in #25 and final Quality results |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -726,6 +726,16 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - [Quality](https://github.com/skairipa08/FreightOS/actions/runs/49125724831) passed on fb99e25. Check [PR #13](https://github.com/skairipa08/FreightOS/pull/13) against codex/sprint-11.5.2 for the published closure SHA and final CI. No merge. Generated Next types and the local research ZIP excluded. Local D:/FreightOS launchers point to the current worktree.
 - Use STOP_FREIGHTOS.cmd before rebuilding on Windows and START_FREIGHTOS.cmd afterward. Review the consolidation plan and intermittent test outcomes. Live providers remain blocked.
 
+### 2026-12-13T18:38:09+03:00 · Codex · FreightOS 11.5 follow-up 3
+- AVAILABLE · codex/refused-delivery-redirect · f87048e → 870968b → docs: record refused delivery verification.
+- Only refused deliveries can be redirected. Operator attestation, scoped booking visibility, tracking revocation, road review and fresh proof. No schema or dependency change. Windows launchers in both working directories recognize this branch.
+- Contracts and API compiled, web typecheck passed. 14 unit checks passed. The reused test database failed an earlier group lookup. A new schema needed the catalog seed. The focused two-shipper integration passed on isolated PostgreSQL with that seed. Test server stopped. No browser suite, paid provider, deployment or merge. Local Next type changes and the research ZIP remain excluded.
+
+### 2026-12-13T18:49:29+03:00 · Codex · FreightOS 11.5 follow-up 4
+- AVAILABLE · codex/driver-access · 9b50f34 → e263c29 → docs: record scoped driver access and checks. Parent PR #14 passed CI.
+- Assigned driver workspace and proof flows only. Both local Windows launchers recognize this branch. No dependency changes. Apply 202612160003_driver_role before API startup. The existing Windows start script runs migrations.
+- Contracts, API, web types, changed web ESLint and 14 unit checks passed. A test variable naming collision was fixed before the final build. Isolated seeded PostgreSQL scenario passed with two drivers, scoped photo upload, signature, fresh proof, redirect, repeated actions and role removal. Clean migration chain passed separately. Temporary 390 px Playwright check used mocked HTTP responses. No full suite, outbound invitation, shared database migration, merge or deployment. Test server stopped. Local Next types and ZIP remain excluded.
+
 ## Sprint 11.5.4 · Windows preview
 
 Preview protected at f87048e. See [results](docs/SPRINT_11_5_4_REPORT.md) and PR #16 for final CI. No main changes.
@@ -747,3 +757,15 @@ Ortak token ve kabuk, manifest stilleri, AGENTS, DESIGN, özellik durumu ve Play
 ### 2026-12-14T23:16:13.8075643+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
 
 33aaeb0 yerelde 38/38. Quality 49381177429 yalnız CPIE karşılaştırmasında başarısız. 0019f7d ile sonradan eklenen sabit ve değişken maliyet satırları ayrıca kontrol ediliyor. Gerçek görüntü korunuyor. Yalnız 11.1 karşılaştırma çekiminde iki yeni satır çıkarılınca piksel ve blok farkı yerelde sıfır. Referanslar ve ürün kodu değişmedi. PR #17 son kontrollerini doğrula.
+
+### 2026-12-16T17:19:09.6741226+03:00 · Codex GPT-6 · PR-01 · BLOCKED
+
+pr01/FreightOS · codex/pilot-release-baseline · 26cd60f → 9e651b7 → e9d687c. [Manifest, tests and rollback](docs/pilot-readiness/PR-01.md). Setup, seed, health, restore and restart passed. No migration or dependency added. Review against codex/tr-legal-pages. Check the draft PR for the published SHA and Quality results. Resolve divergent #14/#15 first. Keep generated Next types and private pilot state local.
+
+### 2026-12-16T18:07:53.9400152+03:00 · Codex GPT-6 · PR-01 follow-up · REVIEW_REQUIRED
+
+Driver branch c99ea85, PR #15. Reproduced the missing driverId at Sprint 04. Scoped both historical membership reads and tested the owner after the driver migration. Isolated staged upgrade and clean install passed. Migration SQL untouched. Full checks on GitHub and in the pilot worktree. Local Next types and research files excluded.
+
+### 2026-12-16T18:16:00.7053732+03:00 · Codex GPT-6 · PR-01 integration · REVIEW_REQUIRED
+
+pr01/FreightOS · codex/pilot-release-baseline · fc830cb → 0685225 → 2aaea5e → 5fc32cc. Integrated #14 and repaired #15 (4e27bc7) into the pilot only. Both migration files retained, no dependency changes. [Evidence and rollback](docs/pilot-readiness/PR-01.md). Build, typecheck, lint, 105 unit, 45 integration, 40+9 browser, 19 migrations, restore and extra driver browser checks passed after the documented reruns. Check [#25](https://github.com/skairipa08/FreightOS/pull/25) for published docs SHA and final CI. No production actions or main merge.

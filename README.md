@@ -2,9 +2,13 @@
 
 FreightOS, Avrupa karayolu taşımacılığı için geliştirilen web uygulamasının geçici adıdır. Açık demo, taşıyıcı ve gönderici senaryolarındaki örnek kayıtları tarayıcı oturumunda tutar. Özel çalışma alanı şirket kapsamlı yük, operasyon ve finans kayıtlarını PostgreSQL’de yönetir. Pazaryeri özel alanda pilot şirketlere açıktır.
 
+## PR-01 · Yerel pilot
+
+[İzole kurulum, test, yedek ve geri dönüş](docs/pilot-readiness/PR-01.md). İlk kurulumda temiz çalışma ağacında pnpm pilot:setup kullanın. Paylaşılan ortam aşağıda açıklanmıştır.
+
 ## Windows'ta günlük kullanım
 
-`START_FREIGHTOS.cmd` kayıtlı `sprint/11.5-multi-vehicle-consolidation` ağacını Git üzerinden bulur ve [localhost:3000](http://localhost:3000) adresini açar. Bu ağaçta Node 24, pnpm 9.1.0, kurulu bağımlılıklar, kök `.env` ve aşağıda açıklanan yerel PostgreSQL 17 kümesi gerekir. Docker veya WSL gerekmez.
+`START_FREIGHTOS.cmd` bulunduğu çalışma ağacını kullanır ve [localhost:3000](http://localhost:3000) adresini açar. Bu ağaçta Node 24, pnpm 9.1.0, kurulu bağımlılıklar, kök `.env` ve aşağıda açıklanan yerel PostgreSQL 17 kümesi gerekir. Docker veya WSL gerekmez.
 
 - Next.js geliştirme sunucusu 3000 portunda çalışır. Tarayıcı sekmesinde dal ve başlangıç commit'i görünür. Aynı origin üzerindeki `/api/v1`, 127.0.0.1:3001 adresine iletilir. Geliştirme veritabanı 127.0.0.1:5433 üzerinde `freightos` adlı veritabanıdır. Test hesabı ve veritabanı ayrıdır.
 - Soğuk başlangıç bekleyen migration'ları uygular, API ve paketleri derler, v1.0 kataloğunu yinelenebilir biçimde içe aktarır. Kullanıcıları yeniden oluşturmaz. Demo verisi yalnız tarayıcı oturumundadır. Özel geliştirme hesapları aşağıdadır. Sadece kurgusal şirketler için gerekirse `pnpm marketplace:pilot <şirket-UUID> enable` kullanın. Canlı sağlayıcılar ayrıca yapılandırılmalıdır.
@@ -46,7 +50,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-- [Özel çalışma alanı](http://localhost:3000/private-workspace) için `owner@north.example.test` ve `DEV_SEED_PASSWORD` ile giriş yapın. Karşı şirket hesabı `owner@south.example.test`. Kuzey şirketinde `admin@north.example.test`, `dispatch@north.example.test` ve `viewer@north.example.test` de bulunur. Seed yeniden çalıştığında bu fixture hesaplarının parolaları güncellenir ve mevcut oturumları iptal edilir.
+- [Özel çalışma alanı](http://localhost:3000/private-workspace) için `owner@north.example.test` ve `DEV_SEED_PASSWORD` ile giriş yapın. Karşı şirket hesabı `owner@south.example.test`. Kuzey şirketinde `admin@north.example.test`, `dispatch@north.example.test` ve `viewer@north.example.test` de bulunur. Geliştirme seed işlemi yalnızca boş kullanıcı ve şirket tablolarında çalışır. Test ortamı kurgusal hesapların parolalarını ve oturumlarını sıfırlar.
 - [Swagger](http://127.0.0.1:3001/docs) içindeki `POST /api/v1/auth/login` işlemi tarayıcı oturum çerezini ayarlar. `GET /api/v1/organizations` ile şirket UUID'sini alın. Yük isteklerinde bunu `X-Organization-Id` başlığında gönderin.
 - [Açık demo](http://localhost:3000/app) taşıyıcı veya gönderici seçimiyle başlar. Yalnızca web sunucusu için `pnpm dev:web` kullanın.
 

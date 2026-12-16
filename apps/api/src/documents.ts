@@ -1,4 +1,5 @@
 import { enforce } from './billing-policy';
+import { requireDelivery } from './driver-access';
 import { manifestCommand } from './manifest-execution';
 import {marketTerms,marketBidTerms} from '@freightos/contracts';
 import {
@@ -491,7 +492,13 @@ export class DocumentsService {
 
   async createDocument(request: ApiRequest, input: CreateDocumentInput) {
     this.assertOperationalUploadAllowed();
-    return this.store.write(request, 'write', async (tx, organizationId) => {
+    return this.store.write(request, 'delivery-proof', async (tx, organizationId) => {
+      if(request.scope!.role==='DRIVER'){
+        const [link]=input.links;
+        if(input.category!=='UNLOADING_PHOTO'||!input.mimeType.startsWith('image/')||input.links.length!==1||link.entityKind!=='TRIP')
+          throw new NotFoundException();
+        await requireDelivery(tx,request,link.entityId,link.stopSequence);
+      }
       for (const link of input.links) {
         await this.assertLinkTargetOwned(tx, organizationId, link);
       }
@@ -634,7 +641,9 @@ export class DocumentsService {
 
     // First verify document & pending version ownership before writing to disk
     const existingVersion = await this.store.db.documentVersion.findFirst({
-      where: { id: versionId, documentId, organizationId: scope.organizationId },
+      where: { id: versionId, documentId, organizationId: scope.organizationId,
+        ...(scope.role==='DRIVER'?{uploadedById:scope.userId,document:{createdById:scope.userId,category:'UNLOADING_PHOTO'}}:{}),
+      },
       include: { document: true },
     });
     if (!existingVersion) {
@@ -671,8 +680,13 @@ export class DocumentsService {
     await this.storage.put(storageKey, bytes, existingVersion.mimeType);
 
     try {
-      return await this.store.write(request, 'write', async (tx, organizationId) => {
-        await enforce(tx,request,'storage',bytes.byteLength);
+      return await this.store.write(request, 'delivery-proof', async (tx, organizationId) => {
+        if(scope.role==='DRIVER'){
+          const link=await tx.documentLink.findFirst({where:{organizationId,documentId,entityKind:'TRIP'}});
+          if(!link)throw new NotFoundException();
+          await requireDelivery(tx,request,link.entityId,link.stopSequence);
+        }
+        await enforce(tx, request, 'storage', bytes.byteLength);
         const versionRow = await tx.documentVersion.findFirst({
           where: { id: versionId, documentId, organizationId },
         });
@@ -1019,7 +1033,7 @@ export class DocumentsService {
         await this.audit.denied(request, tokenRow.documentId);
         throw new NotFoundException();
       }
-      if (role === 'VIEWER' && isViewerRestrictedDocument(tokenRow.document.category, tokenRow.document.links)) {
+      if (role === 'DRIVER' || (role === 'VIEWER' && isViewerRestrictedDocument(tokenRow.document.category, tokenRow.document.links))) {
         await this.audit.denied(request, tokenRow.documentId);
         throw new ForbiddenException();
       }
@@ -1384,8 +1398,18 @@ export class DocumentsService {
       if(!plan?.bookings.length)throw new NotFoundException();
       const data=plan.bookings[0].booking.snapshot as {listing:unknown;terms:unknown};
       const listing=marketTerms.parse(data.listing),bid=marketBidTerms.parse(data.terms);
+      let {destinationCity,destinationCountry}=listing;
+      let plannedDelivery=bid.deliveryAt;
       const accepted=plan.events.flatMap(row=>{
-        const event=manifestCommand(row.detail)?.event;
+        const command=manifestCommand(row.detail);
+        if(command?.action==='RESCHEDULE'&&(row.detail as {stop?:string}).stop==='D'+bookingId){
+          plannedDelivery=command.retryAt??plannedDelivery;
+          if(command.redirect){
+            destinationCity=command.redirect.city;
+            destinationCountry=command.redirect.country;
+          }
+        }
+        const event=command?.event;
         return event?.stop.slice(1)===bookingId?[{event,at:row.occurredAt}]:[];
       });
       const deliveries=accepted.filter(x=>x.event.stop==='D'+bookingId);
@@ -1396,8 +1420,8 @@ export class DocumentsService {
         where:{organizationId:link.organizationId,bookingId,tripId:link.tripId},orderBy:{createdAt:'desc'}
       }):null;
       return {tripReference:'ML-'+link.id.slice(0,8),tripStatus:delivered?'DELIVERED':accepted.length?'IN_TRANSIT':'PLANNED',
-        originCity:listing.originCity,originCountry:listing.originCountry,destinationCity:listing.destinationCity,
-        destinationCountry:listing.destinationCountry,plannedPickup:bid.pickupAt,plannedDelivery:bid.deliveryAt,
+        originCity:listing.originCity,originCountry:listing.originCountry,destinationCity,
+        destinationCountry,plannedPickup:bid.pickupAt,plannedDelivery,
         deliveredAt:delivered?deliveries.at(-1)!.at.toISOString():null,
         cmrStatus:cmr?.status??null,cmrLegalValidityStatus:cmr?.legalValidityStatus??null,
         epodSummary:link.allowEpodSummary?link.trip.epodRecords.filter(e=>proofs.has(e.id)).map(e=>({
