@@ -157,6 +157,9 @@ importers:
       maplibre-gl:
         specifier: '5'
         version: 5.24.2
+      markdown-to-jsx:
+        specifier: 7.7.17
+        version: 7.7.17(react@19.3.1)
       motion:
         specifier: ^15.0.2
         version: 15.0.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2618,6 +2621,15 @@ packages:
   maplibre-gl@5.24.2:
     resolution: {integrity: sha512-DDk/s+91kHQ7FTz967meLpVdb1+H0g8Sn6izPaT7Mlm2LUcOk+VqcMjiTxoMuWsnvTnrkcIEgDSx7hIVAcqWWQ==}
     engines: {node: '>=16.14.0', npm: '>=8.1.0'}
+
+  markdown-to-jsx@7.7.17:
+    resolution: {integrity: sha512-7mG/1feQ0TX5I7YyMZVDgCC/y2I3CiEhIRQIhyov9nGBP5eoVrOXXHuL5ZP8GRfxVZKRiXWJgwXkb9It+nQZfQ==}
+    engines: {node: '>= 10'}
+    peerDependencies:
+      react: '>= 0.14.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
@@ -5891,6 +5903,10 @@ snapshots:
       potpack: 2.1.0
       quickselect: 3.0.0
       tinyqueue: 3.0.0
+
+  markdown-to-jsx@7.7.17(react@19.3.1):
+    optionalDependencies:
+      react: 19.3.1
 
   math-intrinsics@1.1.0: {}
 

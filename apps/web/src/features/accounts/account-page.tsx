@@ -193,6 +193,10 @@ export function AccountPage({ screen }: { screen: Screen }) {
           {(screen === 'login' || screen === 'reset') && <Link href="/forgot-password">{t.forgot}</Link>}
           {screen === 'onboarding' && <Link href="/accept-invitation">{t.invite}</Link>}
           {screen === 'register' && <Link href="/verify-email">{t.verify}</Link>}
+          {screen === 'register' && <>
+            <Link href="/legal/terms" target="_blank" rel="noopener">{locale === 'tr' ? 'Hizmet koşulları' : locale === 'de' ? 'Bedingungen (TR)' : 'Terms (TR)'}</Link>
+            <Link href="/legal/privacy" target="_blank" rel="noopener">{locale === 'tr' ? 'Gizlilik ve KVKK' : locale === 'de' ? 'Datenschutz (TR)' : 'Privacy (TR)'}</Link>
+          </>}
         </nav>
     </AccessShell>
   );

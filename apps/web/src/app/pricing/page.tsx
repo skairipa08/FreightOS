@@ -273,6 +273,7 @@ function Pricing() {
             ))}
           </>
         )}
+        <Link href="/legal/subscription" className="price-legal">{t('Abonelik ve kampanya koşulları (taslak)', 'Subscription terms (Turkish draft)')} <ArrowUpRight size={16}/></Link>
       </main>
     </div>
   );

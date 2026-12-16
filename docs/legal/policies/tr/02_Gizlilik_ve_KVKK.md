@@ -1,10 +1,12 @@
 # 02 · Gizlilik ve kişisel verilerin işlenmesi
 
-> TR-0.1 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
+> TR-0.2 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
 
 ## Verinizden kim sorumlu?
 
-[Yayından önce veri sorumlusunun tam unvanı, posta adresi, KEP ve başvuru kanalı girilecek.] Sağlayıcı hesap, kendi abonelik satışı, platform güvenliği ve kendi belirlediği kampanya amaçlarından sorumludur. İşvereninizin veya taşıma işletmesinin talimatıyla işlenen sefer kayıtlarında ilgili işletmenin unvanı ve kanalı da işlem ekranında gösterilir. Bu metin o işletmenin kendi açıklamasının yerine geçmez.
+Sağlayıcı hesap, kendi abonelik satışı, platform güvenliği ve kendi belirlediği kampanya amaçlarından sorumludur. İşvereninizin veya taşıma işletmesinin talimatıyla işlenen sefer kayıtlarında ilgili işletmenin unvanı ve kanalı da işlem ekranında gösterilir. Bu metin o işletmenin kendi açıklamasının yerine geçmez.
+
+**Pilot durumu** — Veri sorumlusunun ticari unvanı, posta adresi, KEP adresi ve başvuru kanalı henüz kesinleşmedi. Bu taslak üzerinden resmî başvuru alınmıyor.
 
 ## İşleminize göre kısa aydınlatmalar
 
@@ -26,15 +28,15 @@ Kapalı özellik için veri toplanmaz. Çalışanın şirket sözleşmesine tara
 
 ## Sürücü ve teslim alan için işlem anı metinleri
 
-**Sürücü daveti** — [İşletme] numaranızı bu sefere ilişkin teslim kanıtını iletebilmeniz için verdi. Bağlantı yalnız bu yükleme içindir. Hesap açmanız ve konum paylaşmanız gerekmez. Yanlış kişiye ulaştıysa belge yüklemeden [kanala] bildirin. [Tam metin]
+**Sürücü daveti** — Seferi yöneten işletme numaranızı bu sefere ilişkin teslim kanıtını iletebilmeniz için verdi. Bağlantı yalnız bu yükleme içindir. Hesap açmanız ve konum paylaşmanız gerekmez. Yanlış kişiye ulaştıysa belge yüklemeden sizi davet eden işletmeye bildirin.
 
-**Teslim anı** — [İşletme] teslimi belgelemek için gerekli ad, tarih ve teslim kaydını alır. Kayıt yalnız ilgili yetkili kişilerle paylaşılır. Kimlik fotoğrafı vermeyin. Haklarınız ve başvuru için [kısa adres veya basılı metin].
+**Teslim anı** — Seferi yöneten işletme teslimi belgelemek için gerekli ad, tarih ve teslim kaydını alır. Kayıt yalnız ilgili yetkili kişilerle paylaşılır. Kimlik fotoğrafı vermeyin. Haklarınız ve başvuru yolları için işletmeden aydınlatma metnini isteyebilirsiniz.
 
 İşletmeden alınan verilerde ilgili kişi makul sürede, iletişim kurulacaksa ilk iletişimde, aktarılacaksa en geç ilk aktarımda bilgilendirilir. İşletmenin daha önce yaptığı bilgilendirme kapsamı doğrulanır.
 
 ## Alıcılar, süreler ve haklar
 
-Yetkili işletme kullanıcılarına görevleri ölçüsünde, barındırma ve güvenlik sağlayıcılarına hizmeti sunmak için, mesaj sağlayıcısına teslim için gerekli iletişim bilgileri, mali müşavire yasal kayıtlar ve yetkili mercilere hukuki taleple sınırlı veriler iletilir. [Etkin sağlayıcı, ülke, veri grubu, amaç ve KVKK 9 mekanizması yayın öncesinde eklenecek.] Müşteri belgeleri genel model eğitimi, veri satışı veya rakip fiyatlandırması için kullanılmaz.
+Yetkili işletme kullanıcılarına görevleri ölçüsünde, barındırma ve güvenlik sağlayıcılarına hizmeti sunmak için, mesaj sağlayıcısına teslim için gerekli iletişim bilgileri, mali müşavire yasal kayıtlar ve yetkili mercilere hukuki taleple sınırlı veriler iletilir. Hangi hizmetlerde yurt dışına aktarım yapılacağı ve KVKK madde 9 kapsamında kullanılacak yöntemler henüz kesinleşmedi. Müşteri belgeleri genel model eğitimi, veri satışı veya rakip fiyatlandırması için kullanılmaz.
 
 Hesap bilgileri ilişki boyunca, mali ve ispat kayıtları uygulanabilir sürelerle, güvenlik verileri ayrı saklama çizelgesine göre korunur. Gerekçe kalkınca silme, yok etme veya anonimleştirme uygulanır. Özetlenmiş plaka kaydı da ilişkilendirilebildiği sürece korunur.
 

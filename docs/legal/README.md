@@ -1,6 +1,6 @@
 # Türkiye B2B pilotu · inceleme dosyası
 
-**TR-0.1 · 16 Aralık 2026 · Yayına kapalı.** Bu paketteki hiçbir metin imzalanmış, uzman onaylı veya müşteri ekranlarında yürürlükte değildir. [Onaylı ticari katalog](../business/MONETIZATION_STRATEGY_v1.0.md) esas alınmıştır. Fiyat değişiminde tabloyu ve teklif örneklerini yeniden doğrulayın.
+**Müşteri metinleri TR-0.2 · 16 Aralık 2026 · Yalnız taslak önizleme.** İç kayıtlar TR-0.1 sürümünde kalır. Bu paketteki hiçbir metin imzalanmış, uzman onaylı veya müşteri ekranlarında yürürlükte değildir. [Onaylı ticari katalog](../business/MONETIZATION_STRATEGY_v1.0.md) esas alınmıştır. Fiyat değişiminde tabloyu ve teklif örneklerini yeniden doğrulayın.
 
 ## Okuma sırası
 
@@ -30,4 +30,4 @@
 
 Eski kataloglarda bindingBookings ve paidSubscriptions varsayılan olarak kapalıdır. Uygulama politikası ve ilgili sunucu onayı birlikte gerekir. RFQ veya pazaryeri iznine ek olarak teklif kabulü, rezervasyon oluşturma ve onayında LEGAL_APPROVAL_BINDINGBOOKINGS kontrol edilir. Pozitif tutarlı teklif kabulünde LEGAL_APPROVAL_PAIDSUBSCRIPTIONS, yük sahibi sözleşmesinde ayrıca LEGAL_APPROVAL_MARKETPLACE aranır. Test istisnası yalnız test modunda yerel freightos_test veritabanı içindir. Gerçek müşteri test veritabanına alınmaz.
 
-Bu dal izinleri açmaz. Mevcut dönemlerin otomatik kapatılması, hukuki metin imza kaydı, canlı ödeme, SMS, yayın ekranları ve saklama otomasyonu bu teslimde yoktur. Geliştirme ortamı tek başına muafiyet sağlamaz. Teklif istemek ve iptal, sözleşmeyi kabul etmekten ayrı kalır.
+Web önizlemesi /legal altında yalnız sekiz müşteri metnini gösterir. Bu dal izinleri açmaz. Mevcut dönemlerin otomatik kapatılması, hukuki metin imza kaydı, canlı ödeme, SMS ve saklama otomasyonu bu teslimde yoktur. Geliştirme ortamı tek başına muafiyet sağlamaz. Teklif istemek ve iptal, sözleşmeyi kabul etmekten ayrı kalır.

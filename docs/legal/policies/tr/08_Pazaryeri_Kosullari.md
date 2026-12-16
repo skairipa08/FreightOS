@@ -1,6 +1,6 @@
 # 08 · Pazaryeri ve taşıma işlemleri
 
-> TR-0.1 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
+> TR-0.2 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
 
 **Kapalı hizmet.** Bu ek özel operasyon sözleşmesini genişletmez. İlan, davetli fiyat talebi ve bağlayıcı işlemler için ayrı açılış kararı gerekir.
 
@@ -22,6 +22,6 @@ Taşıma formunda taşıyıcı ve gönderen, yükleme ve boşaltma görevi, amba
 
 Eşleştirme ekranında kullanılan kriterler, sıralamaya etkileri ve bilinmeyen veriler açıklanır. Rakiplerin özel teklifleri ve maliyet girdileri paylaşılmaz. Ücretli görünürlük ayrı inceleme olmadan etkinleştirilmez. Kullanıcı kendi kayıtlarına ve gerekli işlem geçmişine ulaşabilir.
 
-Yanlış ilan, yetki kaybı, hasar veya hak ihlalinde işlem numarası, iddia ve gereken kanıt [şikâyet kanalına] iletilir. Acil riskte görünürlük sınırlandırılır. Karar gerekçesi ve itiraz yolu bildirilir. [Kullanım kuralları](06_Kabul_Edilebilir_Kullanim.md) uygulanır. Platform başvurusu taşıma taraflarına ve sigortacıya yapılması gereken ihbarların sürelerini durdurmaz.
+Yanlış ilan, yetki kaybı, hasar veya hak ihlalinde işlem numarası, iddia ve gereken kanıt sözleşmede belirtilen şikâyet kanalına iletilir. Acil riskte görünürlük sınırlandırılır. Karar gerekçesi ve itiraz yolu bildirilir. [Kullanım kuralları](06_Kabul_Edilebilir_Kullanim.md) uygulanır. Platform başvurusu taşıma taraflarına ve sigortacıya yapılması gereken ihbarların sürelerini durdurmaz.
 
-**Yayın öncesi** — Hukuki rol, zorunlu aracılık hükümleri, işlem süreleri, iletişim sistemi, belge kontrolleri, gerçek sıralama yöntemi ve taraflar arası taşıma formu onaylanmadan yayımlanmaz.
+**Açılış durumu** — Aracılık koşulları, bildirim süreleri, doğrulama ve sıralama yöntemi ile taraflar arası taşıma formu inceleme aşamasındadır. Bu taslakla işlem yapılamaz.

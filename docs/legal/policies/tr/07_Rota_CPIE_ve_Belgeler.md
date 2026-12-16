@@ -1,6 +1,6 @@
 # 07 · Rota, ekonomik hesaplar ve dijital belgeler
 
-> TR-0.1 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
+> TR-0.2 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
 
 ## Sefer kararı öncesinde
 

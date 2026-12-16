@@ -1,0 +1,106 @@
+.s2-site.legal {
+  --ink: #102629;
+  --muted: #475f63;
+  --line: #d4dfdc;
+  --accent: #006851;
+  background: #f6f9f8;
+  color: var(--ink);
+  overflow: clip;
+}
+.legal .s2-site-header { color: var(--s2-text) }
+.law-wrap { width: min(1110px, 89%); margin: auto }
+.law-banner {
+  color: var(--s2-text);
+  background: linear-gradient(90deg, #081617 4%, #081617f7 26%, #081617ab 54%, #0816171a),
+    url('/visuals/freight-highway-1536.webp') center 55%/cover;
+  padding: 52px 0 48px;
+}
+.legal .law-kicker {
+  color:var(--s2-green); text-transform:uppercase; letter-spacing:.16em;
+  display:flex; align-items:center; gap:12px; font:700 12px 'DM Sans',sans-serif;
+}
+.law-kicker::before { content:''; width:28px; height:2px; background:currentColor }
+.law-banner h1 { font-size:clamp(42px,5vw,68px); line-height:1.1; font-weight:600; margin:16px 0 12px; text-wrap:balance }
+.law-banner p { font-size:17px; color:#dce6e3; margin:0 }
+.law-status { margin-top:26px; font-size:14px; color:#ecf2f1; display:flex; align-items:center; gap:13px; flex-wrap:wrap }
+.law-status strong { border:1px solid #bda367; color:#ffe4a9; background:#302914; font-weight:600; padding:5px 10px; border-radius:5px; font-size:13px }
+.law-index { padding:36px 0 70px }
+.law-tools, .law-tools > *, .law-index li a, .law-next, .legal footer div, .legal aside button, .law-empty button, .law-detail a {
+  display:flex; align-items:center; gap:12px;
+}
+.law-tools { justify-content:space-between; flex-wrap:wrap; gap:18px }
+.law-tools .law-filters { gap:6px; flex-wrap:wrap }
+.law-filters button { padding:10px 18px; font-size:15px; font-weight:600; color:var(--muted); border-radius:6px }
+.law-filters button:hover { background:#e0ebe8 }
+.law-filters [aria-pressed=true], .law-filters [aria-pressed=true]:hover { color:white; background:var(--ink) }
+.law-search { background:white; border:1px solid #9fb1ae; padding:10px 15px; border-radius:6px; color:var(--muted); width:min(320px,100%) }
+.law-search input { min-width:0; width:100%; outline:none; color:var(--ink); font-size:16px }
+.law-search input::placeholder { color:var(--muted) }
+.law-search:focus-within, .legal .law-index :focus-visible:not(input), .legal .law-reader :focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+.law-count { color:var(--muted); font-size:14px; margin:26px 0 10px }
+.law-index li { border-top:1px solid var(--line) }
+.law-index li:last-child { border-bottom:1px solid var(--line) }
+.law-index li a { padding:21px 12px 21px 2px; gap:20px }
+.law-symbol { flex:none; display:grid; place-items:center; height:46px; width:46px; border-radius:9px; background:#dff2eb; color:var(--accent) }
+.law-index h2 { font-size:21px; font-weight:600; margin:0 0 3px; line-height:1.3 }
+.law-index li p { color:var(--muted); font-size:15px; margin:0 }
+.law-arrow { margin-left:auto; flex:none; color:var(--accent) }
+.law-index li a:hover h2, .law-reader aside a:hover { color:var(--accent); text-decoration:underline; text-underline-offset:4px }
+.law-empty { padding:30px 0 }
+.law-empty button { margin-top:16px; color:var(--accent) }
+.legal footer { background:var(--s2-bg); color:var(--s2-text); font-size:14px; padding:26px 0 }
+.legal footer a { margin-left:auto }
+.law-detail { padding:38px 0; background-position:center 60% }
+.law-detail a { width:fit-content; font-size:15px; font-weight:600; color:var(--s2-green) }
+.law-detail h1 { font-size:clamp(36px,4vw,52px); max-width:720px }
+.law-reader { display:grid; grid-template-columns:250px minmax(0,1fr); gap:7%; padding:48px 0 80px }
+.law-reader aside { align-self:start; position:sticky; top:28px; max-height:calc(100vh - 60px); overflow:auto; padding:5px }
+.law-reader aside h2 { font-size:18px; font-weight:700; margin-bottom:14px }
+.law-reader aside a { display:block; padding:8px 0 8px 14px; border-left:2px solid var(--line); color:var(--muted); font-size:15px }
+.law-reader aside a:hover { border-color:var(--accent) }
+.law-reader aside button { padding:12px 15px; background:white; color:var(--accent); font-size:14px; font-weight:600; border:1px solid #a2bbb4; margin-top:24px; border-radius:6px }
+.law-reader article { font-size:17px; line-height:1.7; color:#2d4347; overflow-wrap:anywhere }
+.law-reader section { scroll-margin-top:28px; margin-bottom:36px }
+.law-reader article h2 { color:var(--ink); font-size:27px; font-weight:600; margin-bottom:15px; line-height:1.25 }
+.law-reader article p, .law-reader article ul { margin-bottom:18px; line-height:1.7 }
+.law-reader article a { color:var(--accent); text-decoration:underline; text-underline-offset:3px }
+.law-reader ul { list-style:disc; padding-left:24px }
+.law-reader li { margin-bottom:9px }
+.law-scroll { overflow:auto; margin:18px 0 23px; border:1px solid var(--line); background:white }
+.law-reader table { min-width:510px; text-align:left }
+.law-reader :is(th,td) { font-size:15px; color:var(--ink); line-height:1.48; letter-spacing:normal; border:0; padding:13px 15px; vertical-align:top; text-align:left }
+.law-reader th { background:#deeee9; font-weight:700 }
+.law-reader tr+tr { border-top:1px solid var(--line) }
+.law-next { border-top:1px solid var(--line); justify-content:flex-end; padding-top:24px }
+@media(max-width:800px) {
+  .law-reader { grid-template-columns: minmax(0,1fr); gap:32px; padding-top:24px }
+  .law-reader aside { position:static; max-height:none; border-bottom:1px solid var(--line); padding-bottom:24px }
+  .law-search { width:100% }
+  .law-tools { flex-direction:column-reverse; align-items:stretch }
+  .law-banner { background-image:linear-gradient(90deg,#081617f5,#081617b8),url('/visuals/freight-highway-640.webp'); padding:32px 0 }
+  .law-banner p, .law-reader article { font-size:16px }
+  .law-status { gap:9px; margin-top:18px; font-size:13px }
+  .law-index { padding-top:23px }
+  .law-tools .law-filters { justify-content:space-between; gap:2px }
+  .law-filters button { padding:10px 6px; font-size:14px }
+  .law-count { margin-top:18px }
+  .law-index li a { gap:12px; padding:18px 0; align-items:flex-start }
+  .law-index h2 { font-size:18px }
+  .law-index li p { font-size:14px }
+  .law-symbol { height:36px; width:36px }
+  .law-symbol svg,.law-arrow { width:19px }
+  .law-reader article h2 { font-size:23px }
+  .legal footer div { flex-wrap:wrap }
+}
+@media print {
+  .legal .s2-site-header,.legal footer,.legal aside,.law-detail a,.law-next { display:none }
+  .s2-site.legal,.legal .law-banner,.legal .law-status,.law-status strong { background:white; color:black }
+  .law-banner { padding:0 0 24px }
+  .legal .law-wrap { width:100% }
+  .law-reader { display:block; padding:0 }
+  .law-reader article { font-size:11pt }
+  .law-reader tr { break-inside:avoid }
+  .law-scroll { overflow:visible }
+  .law-reader table { min-width:0 }
+  .law-reader :is(th,td) { font-size:9pt; padding:5px }
+}

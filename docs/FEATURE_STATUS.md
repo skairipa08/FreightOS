@@ -218,3 +218,7 @@ Versioned pricing, organization terms, metering, administration and reporting ar
 ## Türkiye hukuki hazırlığı · 16 Aralık 2026
 
 [İnceleme seti](legal/README.md) taslaktır. Teklif kabulü ve rezervasyon için ek bağlayıcılık kontrolü, ücretli teklif kabulü için ayrı onay ve yalnız yerel test veritabanında istisna eklendi. Canlı satış, sözleşme sürümü kabul kaydı ve müşteri metinlerinin yayını kapalı veya planlıdır.
+
+## LEGAL-TR web · 16 Aralık 2026
+
+/legal ve sekiz Türkçe taslak sayfası (TR-0.2) ana sayfa alt menüsünden erişilebilir. Kayıt ekranında hizmet ve gizlilik, fiyatlarda abonelik koşulları bağlantısı vardır. Arama başlık ve özetleri kapsar. Dahili belgeler sunulmaz. Yazdırma tarayıcı üzerinden yapılır. Bu önizleme onay kaydı almaz ve hukuki yürürlük sağlamaz.

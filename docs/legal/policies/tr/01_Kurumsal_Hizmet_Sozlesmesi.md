@@ -1,6 +1,6 @@
 # 01 · Kurumsal hizmet ve kullanım sözleşmesi
 
-> TR-0.1 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
+> TR-0.2 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
 
 ## 1. Taraflar ve kapsam
 
