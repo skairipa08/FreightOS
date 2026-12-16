@@ -3,7 +3,7 @@ import { ArrowUpRight, Menu } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { homeCopy, type HomeCopy } from '@/features/marketing/home-copy';
 
-const links = [['platform', '/platform'], ['solutions', '/solutions'], ['marketplace', '/marketplace'], ['about', '/about']] as const;
+const links = [['platform', '/platform'], ['solutions', '/solutions'], ['marketplace', '/marketplace'], ['pricing','/pricing'], ['about', '/about']] as const;
 
 export function SiteHeader({ copy = homeCopy.en, language }: { copy?: HomeCopy; language?: ReactNode }) {
   return <header className="s2-site-header">

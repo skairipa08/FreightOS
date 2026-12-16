@@ -1,3 +1,4 @@
+import { enforce,protectSolo } from './billing-policy';
 import { catalogPowertrain } from '@freightos/contracts';
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
@@ -113,6 +114,7 @@ class Vehicles {
         if (!id) {
           const data = input as VehicleInput;
           await checkCatalog(tx, data);
+          if(data.type!=='TRAILER') await enforce(tx,request,'fleet');
           if (data.type === 'TRAILER' && data.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Treyler için motorlu araç kilometresi kaydedilemez.');
           const row = await tx.vehicle.create({ data: { ...data,
             locationRecordedAt: data.locationRecordedAt ? new Date(data.locationRecordedAt) : data.locationRecordedAt,
@@ -127,6 +129,8 @@ class Vehicles {
         const { archived, ...changes } = input as VehiclePatch;
         if (!archived) await checkCatalog(tx, { ...current, registeredTechnical: technicalDto(current.registeredTechnical), ...changes });
         if (changes.type === 'TRAILER' && current.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Kilometre geçmişi olan araç treylere dönüştürülemez.');
+        if(!archived && current.type==='TRAILER' && changes.type && changes.type!=='TRAILER') await enforce(tx,request,'fleet');
+        if(!archived && current.type!=='TRAILER' && (changes.type==='TRAILER'||(changes.plate && normalizedPlate(changes.plate)!==current.plateKey)||(changes.plateCountry && changes.plateCountry!==current.plateCountry))) await protectSolo(tx, organizationId);
         const affectsAssignment = archived || changes.type !== undefined && changes.type !== current.type
           || changes.status !== undefined && changes.status !== current.status
           || changes.payloadKg !== undefined && changes.payloadKg !== current.payloadKg

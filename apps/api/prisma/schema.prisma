@@ -20,6 +20,7 @@ enum FreightStatus {
 }
 
 enum AuditAction {
+  BILLING_CHANGED
   LOGIN_SUCCEEDED
   LOGIN_FAILED
   ACCESS_DENIED
@@ -132,6 +133,9 @@ model User {
 }
 
 model Organization {
+  billingEntries BillingEntry[]
+  billingUsage BillingUsage[]
+  billingClaims BillingClaim[]
   id           String                   @id @default(uuid()) @db.Uuid
   name         String                   @db.VarChar(120)
   legalName    String?                  @db.VarChar(120)
@@ -356,6 +360,7 @@ model MarketplaceListing {
   routeSnapshots  RouteSnapshot[]
 
   @@unique([organizationId, freightId])
+  @@index([organizationId, publishedAt], map: "billing_publications")
   @@index([organizationId, status, createdAt])
   @@index([recipientId, status, deadline])
   @@index([status, recipientId, publishedAt, id])
@@ -2061,4 +2066,41 @@ model PlanEvent {
  occurredAt DateTime @default(now()) @db.Timestamptz(3)
  detail Json
  @@id([planId,version])
+}
+
+model BillingCatalog {
+  version Int @id @default(autoincrement())
+  policy Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model BillingEntry {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  organization Organization @relation(fields:[organizationId],references:[id],onDelete:Restrict)
+  key String @db.VarChar(128)
+  kind String @db.VarChar(32)
+  actorId String @db.Uuid
+  version Int
+  payload Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  endsAt DateTime? @db.Timestamptz(3)
+  @@unique([organizationId,key])
+  @@index([organizationId,kind,createdAt])
+  @@index([kind,createdAt])
+}
+
+model BillingClaim {
+  identity String @id
+  organizationId String @db.Uuid
+  organization Organization @relation(fields:[organizationId],references:[id],onDelete:Restrict)
+}
+
+model BillingUsage {
+  organizationId String @db.Uuid
+  organization Organization @relation(fields:[organizationId],references:[id],onDelete:Cascade)
+  period String @db.Char(7)
+  api Int @default(0)
+  sms Int @default(0)
+  @@id([organizationId,period])
 }

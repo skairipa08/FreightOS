@@ -16,7 +16,6 @@ const pages:Record<string,PageContent>={
  'route-intelligence':{title:'A route is more than a line.',intro:'Distance, restrictions, empty kilometres and cost belong in a planning decision. FreightOS does not yet calculate truck routes.',status:'Truck compliant routing is planned; diagrams are illustrative.',kind:'routes'},
  'financial-intelligence':{title:'Know what a move might cost.',intro:'Freight teams need to connect a listed rate to fuel, tolls and other operating inputs. The current web demo only totals sample listing rates.',status:'Financial calculations and integrations are planned.',kind:'finance'},
  'live-tracking':{title:'Progress needs a dependable source.',intro:'Shipment and vehicle visibility is part of the product direction. No live position data is connected.',status:'GPS and live tracking are planned.'},
- pricing:{title:'Pricing is still being shaped.',intro:'The product and its commercial model need customer validation. There are no published plans or paid services yet.',status:'No pricing or payment flow is available.'},
  about:{title:'Built for the movement of Europe.',intro:'FreightOS is a provisional name for an early road freight web product. Its scope is being narrowed through research and prototype work.',status:'Company details and formal branding are not yet published.'},
  contact:{title:'Start with a conversation.',intro:'The team is still defining the right early access process. The current site does not collect contact details.',status:'Contact capture is not connected yet.'}
 };

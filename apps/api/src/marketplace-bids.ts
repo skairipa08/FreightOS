@@ -1,3 +1,4 @@
+import { requireLegal } from './billing-policy';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { marketBidTerms, marketTerms, type MarketBidTerms, type MarketBidWrite } from '@freightos/contracts';
 import { Prisma, type MarketBidStatus, type MarketplaceListing } from '@prisma/client';
@@ -91,6 +92,7 @@ export class MarketplaceBids {
         }
         return show(replay.bid, organizationId);
       }
+      await requireLegal(tx,!!listing.recipientId);
       verifyTerms(listing, input);
       if (current && (input.version !== current.version || ['SELECTED','REJECTED'].includes(current.status)
         || await tx.transportBooking.findFirst({ where: { bidId: current.id, status: 'CONFIRMED' }, select: { id: true } }))) {
@@ -134,6 +136,7 @@ export class MarketplaceBids {
       if (row.version !== version) operationConflict('MARKET_VERSION', 'Teklifin güncel revizyonunu kullanın.');
       if (row.status !== status) {
         if (!active.some(item => row.status === item) && row.status !== 'STALE') operationConflict('MARKET_STATUS', 'Teklif artık değiştirilemiyor.');
+        if(status==='ACCEPTED') await requireLegal(tx,!!row.listing.recipientId);
         if (status === 'ACCEPTED') verifyTerms(row.listing, { requestKey: id, listingVersion: row.listingVersion, terms: marketBidTerms.parse(row.terms) as MarketBidTerms });
         await tx.freightBid.update({ where: { id }, data: { status } });
         await recordBid(tx, id, status, userId);
