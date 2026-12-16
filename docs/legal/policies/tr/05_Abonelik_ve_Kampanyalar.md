@@ -1,6 +1,6 @@
 # 05 · Abonelik, ücretsiz programlar ve kampanyalar
 
-> TR-0.1 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
+> TR-0.2 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
 
 ## Fiyat ve kapsam
 
@@ -33,7 +33,7 @@ Tutarlar TL ve KDV hariçtir. Kurumsal teklifin son adımında vergi, indirim, �
 
 Solo için açılıştan önce oluşturulmuş hesaplar açık istisna olmadan uygun değildir. Taşıyıcılık faaliyeti, doğrulanmış işletme kaydı, ülke, hesap sahibi ve işletme geçmişinde yalnız bir motorlu araç aranır. Arşivlenmiş motorlu araç geçmişi de incelenir. Daha önce yalnız deneme kullanan işletme diğer koşulları sağlıyorsa değerlendirilebilir. Solo hakkı yük sahibi dönemini değiştirmez.
 
-Aynı sahiplik, işletme veya plaka başka hesapta tekrar kullanım sinyali verebilir. Devir, ortak yetkili, kaza, pert, plaka veya araç değişikliğinde yeni hesap açmadan [destek kanalına] başvurun. İşlemin tarihini ve değişikliği gösteren gerekli, maskelenmiş kanıtı paylaşın. Yetkili kişi inceleyip gerekçeyi bildirir. Sağlık raporu veya tam kimlik kopyası göndermeyin.
+Aynı sahiplik, işletme veya plaka başka hesapta tekrar kullanım sinyali verebilir. Devir, ortak yetkili, kaza, pert, plaka veya araç değişikliğinde yeni hesap açmadan sözleşmede belirtilen destek kanalına başvurun. İşlemin tarihini ve değişikliği gösteren gerekli, maskelenmiş kanıtı paylaşın. Yetkili kişi inceleyip gerekçeyi bildirir. Sağlık raporu veya tam kimlik kopyası göndermeyin.
 
 ## Kullanım ve sınırlar
 
@@ -53,6 +53,6 @@ Talep platform yetkilisinin kesin bedeli onaylaması ve temsil yetkili hesap sah
 
 Otomatik yenileme, ücretliye dönüşüm ve karttan çekim yoktur. Süre sonunda geçmiş kayıtlar, dışa aktarma ve sürücü kayıtları saklama kurallarına göre korunur. Bu hak süresiz arşiv taahhüdü içermez. Belgeler ayrı güvenlik kontrolleriyle alınır. Hesap silme, paket iptali ve faaliyetlerden birinin sona ermesi ayrı işlemlerdir.
 
-**Ücretli yayına engel olan karar** — Mevcut uygulama iptalde seçilen hakkı hemen kapatır. Bu davranışla yıllık satış açılmaz. Önerilen kural ödenmiş dönem sonuna kadar erişim, açık derhal fesih talebinde ayrı hesap ve onaydır. Yürürlük metninde tek onaylı kural, çıkış aralığı, iade süresi ve yöntemi yer almalıdır.
+**İptal taslağı** — Mevcut pilotta iptal, seçilen erişim hakkını hemen sonlandırır. Ücretli dönemlerde erişimin ödenen sürenin sonuna kadar devam etmesi öneriliyor. Derhal fesih, iade süresi, ödeme yöntemi ve veri çıkış süresi henüz kesinleşmedi. Ücretli satış kapalıdır.
 
-Mükerrer ödeme doğrulandığında fazla tutar iade edilir. Sağlayıcı hizmeti kalıcı olarak sunamazsa kullanılmamış döneme ait net tutar, fiilen ödenen indirimli hizmet bedeli ve kullanılamayan günlerin toplam dönem günlerine oranı üzerinden hesaplanır. Vergi düzeltmesi mali kayda bağlanır. Zorunlu haklar saklıdır. İşlem hatasında [başvuru kanalına] teklif veya fatura numarası yeterlidir. Kart bilgisi göndermeyin.
+Mükerrer ödeme doğrulandığında fazla tutar iade edilir. Sağlayıcı hizmeti kalıcı olarak sunamazsa kullanılmamış döneme ait net tutar, fiilen ödenen indirimli hizmet bedeli ve kullanılamayan günlerin toplam dönem günlerine oranı üzerinden hesaplanır. Vergi düzeltmesi mali kayda bağlanır. Zorunlu haklar saklıdır. İşlem hatasında sözleşmede belirtilen başvuru kanalına teklif veya fatura numarası yeterlidir. Kart bilgisi göndermeyin.

@@ -1,8 +1,8 @@
 # 06 · Kullanım kuralları ve güvenlik
 
-> TR-0.1 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
+> TR-0.2 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
 
-Kendi işletmeniz için yetkili olduğunuz verileri girin. Kullanıcıya görevini tamamlamak için gereken en düşük yetkiyi verin. Yetki, telefon veya araç değişikliğini gecikmeden güncelleyin. Paylaşımlı şifre kullanmayın. Cihaz kaybı, hatalı alıcı veya beklenmeyen erişim durumunu [güvenlik kanalına] bildirin. İlk bildirimde işletme ve işlem numarası ile yaklaşık zaman yeterlidir. Şifre, belge içeriği ve erişim bağlantısı göndermeyin.
+Kendi işletmeniz için yetkili olduğunuz verileri girin. Kullanıcıya görevini tamamlamak için gereken en düşük yetkiyi verin. Yetki, telefon veya araç değişikliğini gecikmeden güncelleyin. Paylaşımlı şifre kullanmayın. Cihaz kaybı, hatalı alıcı veya beklenmeyen erişim durumunu sözleşmede belirtilen güvenlik kanalına bildirin. İlk bildirimde işletme ve işlem numarası ile yaklaşık zaman yeterlidir. Şifre, belge içeriği ve erişim bağlantısı göndermeyin.
 
 ## Yasaklanan işlemler
 
@@ -19,4 +19,4 @@ Kendi işletmeniz için yetkili olduğunuz verileri girin. Kullanıcıya görevi
 
 Olağan durumda ihlal açıklanır ve makul düzeltme süresi verilir. Risk devam ederse önce ilgili bağlantı veya özellik kısıtlanır. Yetkisiz erişim, dolandırıcılık veya acil zarar riski varsa geçici engel hemen uygulanabilir. Gerekçe, kapsam, süre ve itiraz kanalı hukuken izin verildiği ölçüde bildirilir. Hesabın tamamını kapatma son çaredir.
 
-Yetkili temsilci [itiraz kanalına] işlem numarasıyla başvurabilir. Otomatik eşleşme tek başına kesin ret sayılmaz. İnsan incelemesi sonunda karar korunur, düzeltilir veya erişim geri verilir. Hatalı kısıtlamanın döneme ve kotaya etkisi ayrıca giderilir. Kanuni başvuru yolları açıktır.
+Yetkili temsilci sözleşmede belirtilen itiraz kanalına işlem numarasıyla başvurabilir. Otomatik eşleşme tek başına kesin ret sayılmaz. İnsan incelemesi sonunda karar korunur, düzeltilir veya erişim geri verilir. Hatalı kısıtlamanın döneme ve kotaya etkisi ayrıca giderilir. Kanuni başvuru yolları açıktır.

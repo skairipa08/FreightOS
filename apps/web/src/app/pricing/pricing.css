@@ -247,3 +247,4 @@
     background: var(--s2-bg);
   }
 }
+ .price-legal { display: inline-flex; align-items: center; gap: 8px; margin-top: 28px; text-decoration: underline; text-underline-offset: 4px; }

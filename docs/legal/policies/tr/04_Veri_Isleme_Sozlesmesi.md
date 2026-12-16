@@ -1,6 +1,6 @@
 # 04 · Müşteri adına veri işleme eki
 
-> TR-0.1 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
+> TR-0.2 · 16 Aralık 2026 · İnceleme taslağı. Yürürlükte değildir. [Yayın koşulları](../../README.md)
 
 ## Talimat ve sınırlar
 
@@ -12,13 +12,13 @@ Müşteri talimatı yetkili kullanıcı işlemi veya kayıtlı destek talebiyle 
 
 ## Koruma ve alt işleyenler
 
-Sağlayıcı görev bazlı erişim, işletme ayrımı, gizlilik yükümlülüğü, güvenli aktarım, depolama koruması, kayıt tutma, yedekleme ve kurtarma tedbirlerini [imza öncesinde doğrulanacak güvenlik ekine] göre uygular. Destek erişimi taleple sınırlıdır ve kayda alınır. Personelin görevi sona erdiğinde erişimi kapatılır.
+Sağlayıcı görev bazlı erişim, işletme ayrımı, gizlilik yükümlülüğü, güvenli aktarım, depolama koruması, kayıt tutma, yedekleme ve kurtarma tedbirlerini imza öncesinde doğrulanacak güvenlik ekine göre uygular. Destek erişimi taleple sınırlıdır ve kayda alınır. Personelin görevi sona erdiğinde erişimi kapatılır.
 
 Taraflar ekli listede her hizmetin sağlayıcısını, işleme ve erişim ülkelerini, görevini ve veri gruplarını belirtir. Yeni alt işleyen kullanılmadan müşteri bilgilendirilir, esaslı gizlilik itirazı değerlendirilir. Uygun alternatif veya mutabakat yoksa etkilenen aktarım başlatılmaz. Alt işleyene eşdeğer yükümlülükler getirilir. Sağlayıcının kendi sorumluluğu devam eder. Yurt dışından destek erişimi dahil her aktarım için uygun hukuki mekanizma önce belgelenir.
 
 ## Olay ve talepler
 
-Sağlayıcı güvenlik olayını öğrendiğinde tam soruşturmayı beklemeden Müşterinin [acil kanalına] bildirir. Bilinen zaman, kapsam, ilgili kişi ve kayıt grupları, olası sonuçlar, önlemler ve irtibat kişisini sunar. Eksikleri aşamalı tamamlar, kanıtları korur. Her taraf kendi resmî bildirimlerini ayrıca yerine getirir.
+Sağlayıcı güvenlik olayını öğrendiğinde tam soruşturmayı beklemeden Müşterinin belirlediği acil iletişim kanalına bildirir. Bilinen zaman, kapsam, ilgili kişi ve kayıt grupları, olası sonuçlar, önlemler ve irtibat kişisini sunar. Eksikleri aşamalı tamamlar, kanıtları korur. Her taraf kendi resmî bildirimlerini ayrıca yerine getirir.
 
 Sağlayıcı doğrudan aldığı ilgili kişi talebini gecikmeksizin yetkili Müşteriye güvenle iletir. Kimlik, kayıt arama, düzeltme, silme ve alıcılara bildirim için gerekli teknik desteği sağlar. Zorunlu makam taleplerinin yetki ve kapsamını doğrular. Açıklama yasağı yoksa Müşteriye haber verir.
 
