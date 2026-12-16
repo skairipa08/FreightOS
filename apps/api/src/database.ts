@@ -11,6 +11,8 @@ export class Database extends PrismaClient implements OnModuleDestroy {
   async checkReadiness() {
     // A connected but unmigrated pilot cannot serve requests.
     await this.billingCatalog.findFirstOrThrow({ select: { version: true } });
+    // Require the driver column even on a fresh database with no accounts.
+    await this.$queryRaw`SELECT "driverId" FROM "OrganizationMembership" LIMIT 0`;
   }
 
   async onModuleDestroy() {

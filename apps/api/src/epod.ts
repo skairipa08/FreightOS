@@ -1,3 +1,4 @@
+import {requireDelivery} from './driver-access';
 import {progress} from './manifest-execution';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type {
@@ -128,7 +129,13 @@ export class EpodService {
       operationConflict(validation.errors[0], 'ePOD teslimat miktar, çekince veya konum izin kuralları geçersiz.');
     }
 
-    return this.store.write(request, 'write', async (tx, organizationId) => {
+    return this.store.write(request, 'delivery-proof', async (tx, organizationId) => {
+      const driver=request.scope!.role==='DRIVER';
+      if(driver){
+        const stop=await requireDelivery(tx,request,tripId,input.stopSequence);
+        if(input.driverStop?.key!==stop.key||input.driverStop.version!==stop.version)
+          operationConflict('STALE_VERSION','Durak değişti. Görevleri yenileyin.');
+      }
       const trip = await tx.trip.findUnique({
         where: { organizationId_id: { organizationId, id: tripId } },
         select: { id: true, status: true },
@@ -158,6 +165,7 @@ export class EpodService {
               signatures: { orderBy: { signedAtUtc: 'asc' } },
             },
           });
+          if(driver && existingEpod.recordedById!==request.scope!.userId) throw new NotFoundException();
           if (existingEpod.tripId !== tripId || existingEpod.stopSequence !== input.stopSequence) {
             operationConflict('SIGNATURE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir durakta kullanıldı.');
           }
@@ -179,7 +187,10 @@ export class EpodService {
       if (input.photos.length > 0) {
         const photoDocIds = [...new Set(input.photos.map(ph => ph.documentId))];
         const count = await tx.document.count({
-          where: { organizationId, id: { in: photoDocIds } },
+          where: { organizationId, id: { in: photoDocIds },
+            ...(driver?{createdById:request.scope!.userId,category:'UNLOADING_PHOTO',status:'ACTIVE',
+            links:{some:{entityKind:'TRIP',entityId:tripId,stopSequence:input.stopSequence}}}:{}),
+          },
         });
         if (count !== photoDocIds.length) throw new NotFoundException();
       }

@@ -29,4 +29,5 @@ export async function fixtureAccount(page: Page, origin: string, sprint = 'sprin
   await page.getByLabel('Parola', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Giriş yap', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Genel bakış', exact: true })).toBeVisible();
+  return email;
 }

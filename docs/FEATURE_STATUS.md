@@ -2,7 +2,19 @@
 
 ## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
 
-Recurring transport remains planned. Driver access and refused delivery redirects are excluded.
+Recurring transport remains planned. Assigned driver access and refused delivery redirects are integrated for review.
+
+## Driver access for consolidated trips · 2026-12-13
+
+VERIFIED_LOCAL · e263c29. Apply migration 202612160003_driver_role and regenerate Prisma Client. An owner or admin can invite a driver or change an existing member's role. The verified email must match exactly one non-archived driver record in that organization. Membership stores the driver ID. Access requires an available driver, matching work email and carrier pilot access.
+
+Drivers see assigned running manifests in the web workspace. They can confirm pickups, record quantities and exceptions, submit delivery photos and signatures, resume a pending proof and confirm the current stop. Dispatch, redirection, commercial data and general document access remain outside this role. No native app or external signature verification is implied.
+
+Local checks covered two drivers, blocked cross-assignment actions, stale proof, duplicate stop submission, redirected destination and role revocation. The 390 px browser check used simulated API responses. Outbound invitation delivery was not exercised.
+
+## Refused delivery redirect · 2026-12-13
+
+VERIFIED_LOCAL · 870968b. A carrier can redirect an ePOD-confirmed refusal with a new address, retry time, approval attestation and review note. The original order and CMR remain unchanged. Custody continues until a new proof is accepted. Existing booking links are revoked. Reissued public links show city, country and time only for the destination. Approval is recorded manually. Live truck routing depends on the configured provider. Contracts, API, web type checks, 14 unit checks and one isolated PostgreSQL scenario passed. Browser and live provider checks were skipped.
 
 ## Sprint 11.5.3 · 2026-12-13
 

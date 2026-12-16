@@ -32,7 +32,7 @@ function serializeInvitation(invitation: OrganizationInvitation) {
 }
 
 function canManage(actor: Role, target: Role) {
-  return target !== 'OWNER' && (actor === 'OWNER' || (actor === 'ADMIN' && ['DISPATCHER', 'VIEWER'].includes(target)));
+  return target !== 'OWNER' && (actor === 'OWNER' || (actor === 'ADMIN' && ['DISPATCHER', 'DRIVER', 'VIEWER'].includes(target)));
 }
 
 @Injectable()
@@ -48,6 +48,15 @@ class OrganizationManagement {
       if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) throw new ConflictException();
       throw error;
     }
+  }
+
+  private async driverBinding(tx: Prisma.TransactionClient, organizationId: string, email: string) {
+    const matches = await tx.driver.findMany({
+      where: { organizationId, archivedAt: null, workEmail: { equals: email, mode: 'insensitive' } },
+      select: { id: true }, take: 2,
+    });
+    if (matches.length !== 1) throw new ConflictException({ code: 'DRIVER_EMAIL_MATCH_REQUIRED' });
+    return matches[0].id;
   }
 
   private async actor(tx: Prisma.TransactionClient, request: ApiRequest) {
@@ -135,6 +144,7 @@ class OrganizationManagement {
         : !existing.acceptedAt && !existing.revokedAt && existing.expiresAt > new Date())) throw new ConflictException();
       const member = await tx.organizationMembership.findFirst({ where: { organizationId, user: { email: desired.email } } });
       if (member) throw new ConflictException();
+      if (desired.role === 'DRIVER') await this.driverBinding(tx, organizationId, desired.email);
       const invitation = existing
         ? await tx.organizationInvitation.update({
           where: { id: existing.id, organizationId },
@@ -178,8 +188,9 @@ class OrganizationManagement {
         data: { acceptedAt: new Date() },
       });
       if (!invite) throw new NotFoundException();
+      const driverId = invite.role === 'DRIVER' ? await this.driverBinding(tx, invite.organizationId, user.email) : null;
       await tx.organizationMembership.create({
-        data: { organizationId: invite.organizationId, userId: user.id, role: invite.role },
+        data: { organizationId: invite.organizationId, userId: user.id, role: invite.role, driverId },
       });
       await this.audit.record(request, 'INVITATION_ACCEPTED', { organizationId: invite.organizationId, resourceId: invite.id }, tx);
       return acknowledged;
@@ -193,7 +204,15 @@ class OrganizationManagement {
       if (!target) throw new NotFoundException();
       if (!canManage(role, target) || (input && !canManage(role, input.role))) throw new ForbiddenException();
       const where = { userId_organizationId: { userId, organizationId } };
-      if (input) await tx.organizationMembership.update({ where, data: { role: input.role } });
+      if (input) {
+        let driverId: string | null = null;
+        if (input.role === 'DRIVER') {
+          const user = await tx.user.findFirst({ where: { id: userId, emailVerifiedAt: { not: null }, disabledAt: null } });
+          if (!user) throw new NotFoundException();
+          driverId = await this.driverBinding(tx, organizationId, user.email);
+        }
+        await tx.organizationMembership.update({ where, data: { role: input.role, driverId } });
+      }
       else await tx.organizationMembership.delete({ where });
       await this.audit.record(request, input ? 'MEMBERSHIP_ROLE_CHANGED' : 'MEMBERSHIP_REMOVED', { resourceId: userId }, tx);
       return acknowledged;

@@ -1,3 +1,4 @@
+import { whereAlpha2 } from 'iso-3166-1';
 import { z } from 'zod';
 
 const mm = z.number().int().positive().max(30000);
@@ -83,6 +84,10 @@ export const planOrigin = z.strictObject({
   addressLine: z.string().trim().min(1).max(240),
   departureAt: z.iso.datetime(),
 });
+export const deliveryRedirect = planOrigin.omit({ departureAt: true }).extend({
+  country: planOrigin.shape.country.refine((value) => Boolean(whereAlpha2(value))),
+  authorized: z.literal(true),
+});
 export const roadReviewRequest = z.union([
   z.strictObject({ version: count, origin: planOrigin }),
   z.strictObject({}),
@@ -128,6 +133,7 @@ export const planAction = z.strictObject({
     'RECONCILE',
   ]),
   directCosts: z.record(id, id).optional(),
+  redirect: deliveryRedirect.optional(),
   retryAt: z.iso.datetime().optional(),
   review: z.string().trim().min(8).max(500).optional(),
   event: z
@@ -145,6 +151,37 @@ export const planAction = z.strictObject({
 export type PlanRequest = z.infer<typeof planRequest>;
 export type PlanAction = z.infer<typeof planAction>;
 
+export const driverTask = z.strictObject({
+  proof: z
+    .strictObject({
+      id,
+      deliveryStatus: z.enum(['DELIVERED_CLEAN', 'DELIVERED_WITH_RESERVATIONS', 'PARTIAL_DELIVERY', 'REFUSED']),
+      deliveredQuantity: z.number().nullable(),
+      damagedQuantity: z.number().nullable(),
+      reservations: z.string().nullable(),
+    })
+    .optional(),
+  id,
+  tripId: id,
+  version: count,
+  next: z.number().int().nonnegative(),
+  actualKg: z.number(),
+  remaining: z.array(z.number()),
+  retryAt: z.iso.datetime().optional(),
+  interrupted: z.boolean(),
+  stops: z.array(
+    z.strictObject({
+      key: z.string(),
+      title: z.string(),
+      city: z.string(),
+      country: z.string(),
+      address: z.string().nullish(),
+      arrival: z.number(),
+      lines: z.array(z.string()),
+    }),
+  ),
+});
+export const driverStop = planAction.pick({ version: true, event: true }).required();
 export const manifestStop = z.object({
   key: z.string(),
   site: z.string(),
@@ -188,6 +225,9 @@ export const roadReview = z.object({
 export type RoadReview = z.infer<typeof roadReview>;
 export const scanRequest = z.strictObject({ version: count });
 export const manifestView = z.object({
+  redirects: z
+    .record(z.string(), deliveryRedirect.extend({ retryAt: z.iso.datetime(), recordedAt: z.iso.datetime() }))
+    .optional(),
   reordered: z.boolean().optional(),
   approvedOrder: z.string().array().optional(),
   weights: objectiveWeights.optional(),

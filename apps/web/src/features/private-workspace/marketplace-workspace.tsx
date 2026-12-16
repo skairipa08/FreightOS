@@ -537,6 +537,7 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
         {row.terms.conditions && <div><dt>{tr('Ticari şartlar', 'Commercial terms', 'Geschäftsbedingungen')}</dt><dd>{row.terms.conditions}</dd></div>}
         <div><dt>{tr('Yükleme ve teslim', 'Pickup and delivery', 'Abholung und Zustellung')}</dt><dd>{date(row.terms.pickupAt)} → {date(row.terms.deliveryAt)} · {timeZone}</dd></div>
         {row.transportStatus && <div><dt>{tr('Sefer durumu', 'Trip status', 'Fahrtstatus')}</dt><dd>{status(row.transportStatus)}</dd></div>}
+        {row.redirect&&<p>{tr('Yeni teslimat adresi','New delivery address','Neue Lieferadresse')} · {row.redirect.addressLine}, {row.redirect.city}, {row.redirect.country}</p>}
         {row.rescheduledAt&&<p>{tr('Yeni deneme','Next attempt','Neuer Versuch')} · {date(row.rescheduledAt)}</p>}
         {row.handlingHistory?.map((e,i)=><div key={i}>
           <dt>{date(e.at)} · {e.pickup?tr('Alım','Pickup','Abholung'):tr('Teslim','Delivery','Zustellung')}</dt>

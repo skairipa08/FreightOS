@@ -726,6 +726,16 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - [Quality](https://github.com/skairipa08/FreightOS/actions/runs/49125724831) passed on fb99e25. Check [PR #13](https://github.com/skairipa08/FreightOS/pull/13) against codex/sprint-11.5.2 for the published closure SHA and final CI. No merge. Generated Next types and the local research ZIP excluded. Local D:/FreightOS launchers point to the current worktree.
 - Use STOP_FREIGHTOS.cmd before rebuilding on Windows and START_FREIGHTOS.cmd afterward. Review the consolidation plan and intermittent test outcomes. Live providers remain blocked.
 
+### 2026-12-13T18:38:09+03:00 · Codex · FreightOS 11.5 follow-up 3
+- AVAILABLE · codex/refused-delivery-redirect · f87048e → 870968b → docs: record refused delivery verification.
+- Only refused deliveries can be redirected. Operator attestation, scoped booking visibility, tracking revocation, road review and fresh proof. No schema or dependency change. Windows launchers in both working directories recognize this branch.
+- Contracts and API compiled, web typecheck passed. 14 unit checks passed. The reused test database failed an earlier group lookup. A new schema needed the catalog seed. The focused two-shipper integration passed on isolated PostgreSQL with that seed. Test server stopped. No browser suite, paid provider, deployment or merge. Local Next type changes and the research ZIP remain excluded.
+
+### 2026-12-13T18:49:29+03:00 · Codex · FreightOS 11.5 follow-up 4
+- AVAILABLE · codex/driver-access · 9b50f34 → e263c29 → docs: record scoped driver access and checks. Parent PR #14 passed CI.
+- Assigned driver workspace and proof flows only. Both local Windows launchers recognize this branch. No dependency changes. Apply 202612160003_driver_role before API startup. The existing Windows start script runs migrations.
+- Contracts, API, web types, changed web ESLint and 14 unit checks passed. A test variable naming collision was fixed before the final build. Isolated seeded PostgreSQL scenario passed with two drivers, scoped photo upload, signature, fresh proof, redirect, repeated actions and role removal. Clean migration chain passed separately. Temporary 390 px Playwright check used mocked HTTP responses. No full suite, outbound invitation, shared database migration, merge or deployment. Test server stopped. Local Next types and ZIP remain excluded.
+
 ## Sprint 11.5.4 · Windows preview
 
 Preview protected at f87048e. See [results](docs/SPRINT_11_5_4_REPORT.md) and PR #16 for final CI. No main changes.
@@ -751,3 +761,7 @@ Ortak token ve kabuk, manifest stilleri, AGENTS, DESIGN, özellik durumu ve Play
 ### 2026-12-16T17:19:09.6741226+03:00 · Codex GPT-6 · PR-01 · BLOCKED
 
 pr01/FreightOS · codex/pilot-release-baseline · 26cd60f → 9e651b7 → e9d687c. [Manifest, tests and rollback](docs/pilot-readiness/PR-01.md). Setup, seed, health, restore and restart passed. No migration or dependency added. Review against codex/tr-legal-pages. Check the draft PR for the published SHA and Quality results. Resolve divergent #14/#15 first. Keep generated Next types and private pilot state local.
+
+### 2026-12-16T18:07:53.9400152+03:00 · Codex GPT-6 · PR-01 follow-up · REVIEW_REQUIRED
+
+Driver branch c99ea85, PR #15. Reproduced the missing driverId at Sprint 04. Scoped both historical membership reads and tested the owner after the driver migration. Isolated staged upgrade and clean install passed. Migration SQL untouched. Full checks on GitHub and in the pilot worktree. Local Next types and research files excluded.

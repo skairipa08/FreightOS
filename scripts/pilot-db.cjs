@@ -67,7 +67,9 @@ async function snapshot(url) {
     const users = await db.user.findMany({ where: { email: { endsWith: '.example.test' } },
       select: { id: true }, orderBy: { id: 'asc' } });
     assert.equal(users.length, 5);
-    assert.equal(migrations.at(-1)?.migration_name, '202612160003_billing');
+    const expected = fs.readdirSync(join(root, 'apps/api/prisma/migrations'), { withFileTypes: true })
+      .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+    assert.deepEqual(migrations.map(row => row.migration_name).sort(), expected);
     return { migrations, users, plans: await db.billingCatalog.count(), memberships: await db.organizationMembership.count() };
   } finally {
     await db.$disconnect();

@@ -3,8 +3,8 @@ import { whereAlpha2 } from 'iso-3166-1';
 import { code as findCurrency } from 'currency-codes';
 
 export const localeSchema = z.enum(['tr', 'en', 'de']);
-export const assignableRoleSchema = z.enum(['ADMIN', 'DISPATCHER', 'VIEWER']);
-export const memberRoleSchema = z.enum(['OWNER', 'ADMIN', 'DISPATCHER', 'VIEWER']);
+export const assignableRoleSchema = z.enum(['ADMIN', 'DISPATCHER', 'DRIVER', 'VIEWER']);
+export const memberRoleSchema = z.enum(['OWNER', 'ADMIN', 'DISPATCHER', 'DRIVER', 'VIEWER']);
 export const activitySchema = z.enum(['CARRIER', 'SHIPPER', 'FORWARDER']);
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const name = z.string().trim().min(1).max(80);

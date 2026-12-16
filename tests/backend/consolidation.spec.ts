@@ -21,6 +21,7 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
   const origin = baseURL!;
   const buyer = await browser.newContext({ baseURL: origin, locale: 'tr-TR', timezoneId: 'Europe/Istanbul' });
   const carrier = await buyer.newPage();
+  const mobile = await browser.newContext({ baseURL: origin, locale: 'tr-TR', viewport: { width: 390, height: 844 } });
   const db = new PrismaClient();
   const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
   async function company(session: Page, name: string, activity: string, enabled = true) {
@@ -79,13 +80,15 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
         space: { source: 'Test', body: 'BOX', equipment: [], operatingTareKg: 2000 },
       },
     });
+    const driver = await mobile.newPage();
+    const workEmail = await fixtureAccount(driver, origin, 'driver');
     await send('/drivers', {
       firstName: 'Kurgusal',
       lastName: 'Sürücü',
       licenseClass: 'B',
       licenseExpires: null,
       status: 'AVAILABLE',
-      workEmail: null,
+      workEmail,
       workPhone: null,
     });
     for (const i of [0, 1]) {
@@ -211,6 +214,22 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await click('İptal et');
     await expect(panel.locator('code')).toHaveCount(0);
     await click('Sefere çıkar');
+    await expect(panel.getByRole('button', { name: 'Alımı kaydet' })).toBeVisible();
+
+    const user = await db.user.findUniqueOrThrow({ where: { email: workEmail } });
+    await db.organizationMembership.create({ data: { userId: user.id, organizationId: carrierId, role: 'VIEWER' } });
+    const binding = await carrier.request.patch('/api/v1/organization-management/team/' + user.id, {
+      headers: { Origin: origin, 'X-Organization-Id': carrierId },
+      data: { role: 'DRIVER' },
+    });
+    expect(binding.status()).toBe(200);
+    await driver.goto('/private-workspace?organization=' + carrierId + '&view=finance');
+    const stops = driver.locator('.ml-panel');
+    await expect(stops.getByRole('heading', { name: 'Duraklarım' })).toBeVisible();
+    await expect(stops.locator('.ml-route li')).toHaveCount(4);
+    await expect(stops.getByRole('button', { name: 'Alımı onayla' })).toBeVisible();
+    expect(await driver.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+    await test.info().attach('driver-stops', { body: await driver.screenshot(), contentType: 'image/png' });
     await click('Alımı kaydet');
     await expect(panel.locator('.ml-event')).toContainText('600 kg');
     await click('Alımı kaydet');
@@ -248,6 +267,7 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await expect(panel.locator('.ml-route header')).toContainText('Tamamlandı');
   } finally {
     await db.$disconnect();
+    await mobile.close();
     await buyer.close();
   }
 });
