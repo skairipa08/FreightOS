@@ -9,12 +9,12 @@
 | Aktif sprint | PR-01 |
 | Aktif Git dalı | codex/pilot-release-baseline |
 | Başlangıç commit'i | fc830cb61072143817dba275666eda06db388f72 |
-| Son checkpoint commit'i | fc830cb61072143817dba275666eda06db388f72 |
+| Son checkpoint commit'i | 5fc32cc402e216991b5d2a1d7aefdfd38cd86993 |
 | Görev başlangıç zamanı | 2026-12-16T18:07:00.1507145+03:00 |
-| Son güncelleme zamanı | 2026-12-16T18:07:00.1507145+03:00 |
-| Görev durumu | IN_PROGRESS |
+| Son güncelleme zamanı | 2026-12-16T18:16:00.7053732+03:00 |
+| Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | pr01/FreightOS |
-| Sonraki görev | Verify staged migrations and integrate #14 and #15 in PR-01 |
+| Sonraki görev | Review the integrated pilot in #25 and final Quality results |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -765,3 +765,7 @@ pr01/FreightOS · codex/pilot-release-baseline · 26cd60f → 9e651b7 → e9d687
 ### 2026-12-16T18:07:53.9400152+03:00 · Codex GPT-6 · PR-01 follow-up · REVIEW_REQUIRED
 
 Driver branch c99ea85, PR #15. Reproduced the missing driverId at Sprint 04. Scoped both historical membership reads and tested the owner after the driver migration. Isolated staged upgrade and clean install passed. Migration SQL untouched. Full checks on GitHub and in the pilot worktree. Local Next types and research files excluded.
+
+### 2026-12-16T18:16:00.7053732+03:00 · Codex GPT-6 · PR-01 integration · REVIEW_REQUIRED
+
+pr01/FreightOS · codex/pilot-release-baseline · fc830cb → 0685225 → 2aaea5e → 5fc32cc. Integrated #14 and repaired #15 (4e27bc7) into the pilot only. Both migration files retained, no dependency changes. [Evidence and rollback](docs/pilot-readiness/PR-01.md). Build, typecheck, lint, 105 unit, 45 integration, 40+9 browser, 19 migrations, restore and extra driver browser checks passed after the documented reruns. Check [#25](https://github.com/skairipa08/FreightOS/pull/25) for published docs SHA and final CI. No production actions or main merge.

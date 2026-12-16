@@ -2,7 +2,7 @@
 
 ## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
 
-Local candidate 9e651b7 verified. Release blocked by divergent drafts and pending review.
+Pilot #25 includes #14 and corrected #15. The previous integration blockers are resolved. Review remains required.
 
 ## Sprint 11.5.3 · 2026-12-13
 

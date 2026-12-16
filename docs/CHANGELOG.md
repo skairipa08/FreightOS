@@ -2,7 +2,7 @@
 
 ## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
 
-Added isolated Windows setup, safe development seed, readiness and test restore.
+Integrated refused-delivery redirects and assigned drivers. Preserved billing limits and fixed staged membership reads.
 
 ## Sprint 11.5.3 · 2026-12-13
 

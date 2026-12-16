@@ -2,7 +2,7 @@
 
 ## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
 
-Resolve #14 and #15 conflicts and upgrade failure before release.
+Review the combined pilot and confirm final CI before release. The driver migration and branch conflicts are resolved.
 
 ## Sprint 11.5.3 · 2026-12-13
 
