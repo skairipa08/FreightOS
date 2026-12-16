@@ -8,6 +8,11 @@ export class Database extends PrismaClient implements OnModuleDestroy {
     super({ datasourceUrl: config.databaseUrl });
   }
 
+  async checkReadiness() {
+    // A connected but unmigrated pilot cannot serve requests.
+    await this.billingCatalog.findFirstOrThrow({ select: { version: true } });
+  }
+
   async onModuleDestroy() {
     await this.$disconnect();
   }

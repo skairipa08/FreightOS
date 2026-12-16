@@ -54,6 +54,15 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
   await t.test('sağlık, PostgreSQL bağlantısı, migration ve seed verileri', async () => {
     await server.get(api + '/health').expect(200, { status: 'ok' });
     await server.get(api + '/ready').expect(200, { status: 'ready' });
+    const unavailable = t.mock.method(Database.prototype, 'checkReadiness', async () => {
+      throw new Error('Missing pilot migration');
+    });
+    try {
+      await server.get(api + '/health').expect(200, { status: 'ok' });
+      await server.get(api + '/ready').expect(503);
+    } finally {
+      unavailable.mock.restore();
+    }
     const [result] = await db.$queryRaw<Array<{ version: string }>>`SELECT version()`;
     assert.match(result.version, /^PostgreSQL /);
     const migrations = await db.$queryRaw<Array<{ migration_name: string }>>`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`;

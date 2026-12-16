@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | P0 |
-| Aktif Git dalı | codex/design-lock |
-| Başlangıç commit'i | 97af90837e0449e1fb07ab3efc3beb99f47b7bde |
-| Son checkpoint commit'i | 33aaeb005728daadc49fb4c9f99b2ee3d183d000 |
-| Görev başlangıç zamanı | 2026-12-14T22:55:02.3719782+03:00 |
-| Son güncelleme zamanı | 2026-12-14T23:16:13.8075643+03:00 |
-| Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | C:\Users\Administrator\.codex\worktrees\p0\FreightOS |
-| Sonraki görev | codex/sprint-11.5.4 tabanlı PR ve Quality incelemesi |
+| Aktif sprint | PR-01 |
+| Aktif Git dalı | codex/pilot-release-baseline |
+| Başlangıç commit'i | 26cd60f88b2c5009cfb396c87349c2ce2c94dd2b |
+| Son checkpoint commit'i | 26cd60f88b2c5009cfb396c87349c2ce2c94dd2b |
+| Görev başlangıç zamanı | 2026-12-16T17:09:13.5742517+03:00 |
+| Son güncelleme zamanı | 2026-12-16T17:09:13.5742517+03:00 |
+| Görev durumu | IN_PROGRESS |
+| Aktif çalışma alanı | pr01/FreightOS |
+| Sonraki görev | Verify pilot release and stacked PRs |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

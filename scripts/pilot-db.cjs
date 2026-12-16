@@ -1,0 +1,130 @@
+// Disposable Windows pilot only. Never open the shared developer cluster.
+const fs = require('node:fs');
+const { join, resolve } = require('node:path');
+const { randomBytes, randomUUID } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+const { parseEnv } = require('node:util');
+const assert = require('node:assert/strict');
+const { PrismaClient } = require('../apps/api/node_modules/@prisma/client');
+
+const root = resolve(__dirname, '..');
+const bin = join(process.env.LOCALAPPDATA, 'FreightOS/PostgreSQL17/native/bin');
+const home = join(root, '.data/pilot');
+const envFile = join(root, '.env');
+const secret = () => randomBytes(32).toString('hex');
+const databases = [
+  ['DATABASE_URL', 'freightos', 55431],
+  ['TEST_DATABASE_URL', 'freightos_test', 55432],
+];
+
+function run(tool, args) {
+  const result = spawnSync(join(bin, tool + '.exe'), args, { stdio: 'ignore', windowsHide: true, timeout: 60000 });
+  if (result.status !== 0 && !(args.includes('status') && result.status === 3))
+    throw Error(tool + ' failed. Check native PostgreSQL 17 and pilot logs.');
+  return result.status;
+}
+
+function running(data) {
+  return run('pg_ctl', ['-D', data, 'status']) === 0;
+}
+
+function start(data, port) {
+  if (!running(data))
+    run('pg_ctl', ['-D', data, '-l', data + '.log', '-o', '-h 127.0.0.1 -p ' + port, '-w', 'start']);
+  const pid = fs.readFileSync(join(data, 'postmaster.pid'), 'utf8').split(/\r?\n/);
+  assert.ok(pid[3] === String(port) && pid[5] === '127.0.0.1');
+}
+
+function stop(data) {
+  if (running(data)) run('pg_ctl', ['-D', data, '-m', 'fast', '-w', 'stop']);
+}
+
+async function provision(data, name, port, password) {
+  const admin = secret();
+  const pw = join(home, randomUUID());
+  fs.writeFileSync(pw, admin + '\n', { flag: 'wx', mode: 0o600 });
+  try {
+    run('initdb', ['-D', data, '-U', 'pilot_admin', '-A', 'scram-sha-256',
+      '--pwfile=' + pw, '-E', 'UTF8', '--locale=C']);
+  } finally {
+    fs.unlinkSync(pw);
+  }
+  start(data, port);
+  const client = new PrismaClient({ datasourceUrl: 'postgresql://pilot_admin:' + admin + '@127.0.0.1:' + port + '/postgres' });
+  try {
+    // Fixed role/database identifiers and generated hex only.
+    await client.$executeRawUnsafe("CREATE ROLE " + name + " LOGIN PASSWORD '" + password + "'");
+    await client.$executeRawUnsafe('CREATE DATABASE ' + name + ' OWNER ' + name);
+  } finally {
+    await client.$disconnect();
+  }
+}
+
+async function snapshot(url) {
+  const db = new PrismaClient({ datasourceUrl: url });
+  try {
+    const migrations = await db.$queryRawUnsafe('SELECT migration_name, checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL ORDER BY migration_name');
+    const users = await db.user.findMany({ where: { email: { endsWith: '.example.test' } },
+      select: { id: true }, orderBy: { id: 'asc' } });
+    assert.equal(users.length, 5);
+    assert.equal(migrations.at(-1)?.migration_name, '202612160003_billing');
+    return { migrations, users, plans: await db.billingCatalog.count(), memberships: await db.organizationMembership.count() };
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+async function drill(data, url, port) {
+  const before = await snapshot(url);
+  const backup = join(home, 'backup-' + randomUUID());
+  const restored = backup + '-restore';
+  stop(data);
+  try {
+    assert.ok(!fs.existsSync(join(data, 'postmaster.pid')));
+    fs.cpSync(data, backup, { recursive: true, force: false, errorOnExist: true });
+  } finally {
+    start(data, port);
+  }
+  fs.cpSync(backup, restored, { recursive: true, force: false, errorOnExist: true });
+  start(restored, 55434);
+  try {
+    assert.deepEqual(await snapshot(url.replace(':55432/', ':55434/')), before);
+    console.log('PASS restored test migrations, seed IDs, membership and catalog counts', backup);
+  } finally {
+    stop(restored);
+  }
+}
+
+async function main(action) {
+  assert.ok(['setup', 'start', 'stop', 'drill'].includes(action));
+  if (action === 'setup') {
+    assert.ok(!fs.existsSync(envFile) && (!fs.existsSync(home) || !fs.readdirSync(home).length), 'Use a fresh checkout. Existing files preserved.');
+    fs.mkdirSync(home, { recursive: true });
+    const privateRoot = join(process.env.LOCALAPPDATA, 'FreightOS', randomUUID());
+    const lines = ['FREIGHTOS_LOCAL_PILOT=1', 'DEV_SEED_PASSWORD=' + secret(),
+      'LOCAL_MAILBOX="' + join(privateRoot, 'mailbox') + '"', 'DOCUMENT_STORAGE_ROOT="' + join(privateRoot, 'documents') + '"'];
+    for (const [key, name, port] of databases) {
+      const password = secret();
+      await provision(join(home, name), name, port, password);
+      lines.push(key + '=postgresql://' + name + ':' + password + '@127.0.0.1:' + port + '/' + name);
+    }
+    fs.writeFileSync(envFile, lines.join('\n') + '\n', { flag: 'wx', mode: 0o600 });
+    return;
+  }
+  const env = parseEnv(fs.readFileSync(envFile, 'utf8'));
+  assert.ok(env.FREIGHTOS_LOCAL_PILOT === '1');
+  for (const [key, name, port] of databases) {
+    const data = join(home, name);
+    const url = env[key];
+    assert.ok(new RegExp('^postgresql://' + name + ':[a-f0-9]{64}@127\\.0\\.0\\.1:' + port + '/' + name + '$').test(url));
+    assert.ok(!process.env[key] || process.env[key] === url, 'Conflicting database environment');
+    if (action === 'stop') stop(data);
+    if (action === 'start') start(data, port);
+    if (action === 'drill' && name === 'freightos_test') await drill(data, url, port);
+  }
+}
+
+main(process.argv[2]).catch(error => {
+  console.error(error.name === 'Error' ? error.message : error.name, error.code, error.stack?.split('\n').find(line => line.includes('at ') && line.includes('pilot-db.cjs')));
+  process.exitCode = 1;
+});

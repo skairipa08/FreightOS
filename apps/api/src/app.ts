@@ -46,7 +46,7 @@ class HealthController {
   @Contract({ result: readySchema, errors: [503] })
   async ready() {
     try {
-      await this.db.$queryRaw`SELECT 1`;
+      await this.db.checkReadiness();
       return { status: 'ready' };
     } catch {
       throw new ServiceUnavailableException();
