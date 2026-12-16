@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
+
+Local candidate 9e651b7 verified. Release blocked by divergent drafts and pending review.
+
 ## Sprint 11.5.3 · 2026-12-13
 
 The web development baseline is [PR #13](https://github.com/skairipa08/FreightOS/pull/13) against Sprint 11.5.2. Main remains at Sprint 03. See the [gate report](SPRINT_11_5_3_REPORT.md), [progress](SPRINT_11_5_3_PROGRESS.md) and [feature evidence](FEATURE_STATUS.md).

@@ -1,5 +1,9 @@
 # Changelog
 
+## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
+
+Added isolated Windows setup, safe development seed, readiness and test restore.
+
 ## Sprint 11.5.3 · 2026-12-13
 
 Fixed two Playwright regressions by opening Cost comparison and checking the visible heading and both leg labels. Windows start and stop now prefer the stabilization worktree with the original 11.5 branch as fallback. Archived the original status audit. No product, schema, dataset or dependency changes.

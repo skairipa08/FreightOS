@@ -9,12 +9,12 @@
 | Aktif sprint | PR-01 |
 | Aktif Git dalı | codex/pilot-release-baseline |
 | Başlangıç commit'i | 26cd60f88b2c5009cfb396c87349c2ce2c94dd2b |
-| Son checkpoint commit'i | 26cd60f88b2c5009cfb396c87349c2ce2c94dd2b |
+| Son checkpoint commit'i | e9d687ced8564205c27b39a033e9359d8385f9bb |
 | Görev başlangıç zamanı | 2026-12-16T17:09:13.5742517+03:00 |
-| Son güncelleme zamanı | 2026-12-16T17:09:13.5742517+03:00 |
-| Görev durumu | IN_PROGRESS |
+| Son güncelleme zamanı | 2026-12-16T17:19:09.6741226+03:00 |
+| Görev durumu | BLOCKED |
 | Aktif çalışma alanı | pr01/FreightOS |
-| Sonraki görev | Verify pilot release and stacked PRs |
+| Sonraki görev | Review PR-01 and resolve #14/#15 before release |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -747,3 +747,7 @@ Ortak token ve kabuk, manifest stilleri, AGENTS, DESIGN, özellik durumu ve Play
 ### 2026-12-14T23:16:13.8075643+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
 
 33aaeb0 yerelde 38/38. Quality 49381177429 yalnız CPIE karşılaştırmasında başarısız. 0019f7d ile sonradan eklenen sabit ve değişken maliyet satırları ayrıca kontrol ediliyor. Gerçek görüntü korunuyor. Yalnız 11.1 karşılaştırma çekiminde iki yeni satır çıkarılınca piksel ve blok farkı yerelde sıfır. Referanslar ve ürün kodu değişmedi. PR #17 son kontrollerini doğrula.
+
+### 2026-12-16T17:19:09.6741226+03:00 · Codex GPT-6 · PR-01 · BLOCKED
+
+pr01/FreightOS · codex/pilot-release-baseline · 26cd60f → 9e651b7 → e9d687c. [Manifest, tests and rollback](docs/pilot-readiness/PR-01.md). Setup, seed, health, restore and restart passed. No migration or dependency added. Review against codex/tr-legal-pages. Check the draft PR for the published SHA and Quality results. Resolve divergent #14/#15 first. Keep generated Next types and private pilot state local.

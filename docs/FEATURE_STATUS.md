@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
+
+Recurring transport remains planned. Driver access and refused delivery redirects are excluded.
+
 ## Sprint 11.5.3 · 2026-12-13
 
 VERIFIED_LOCAL — return-load disclosures, group planning, reordering, cargo custody, shipment proofs, access controls and economic guardrails. Coverage combines demo fixtures, domain tests and isolated PostgreSQL. [Release evidence](SPRINT_11_5_3_REPORT.md) defines the limits. Live route and toll verification remains BLOCKED_EXTERNAL_PROVIDER.

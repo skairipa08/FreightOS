@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
+
+Resolve #14 and #15 conflicts and upgrade failure before release.
+
 ## Sprint 11.5.3 · 2026-12-13
 
 Stabilization only. Review [PR #13](https://github.com/skairipa08/FreightOS/pull/13), verify both head and merge checks, then obtain a separate decision on [main consolidation](SPRINT_11_5_3_REPORT.md#main-consolidation). Before Sprint 12, record the approved baseline and open risks, agree scope and obtain explicit authorization. Keep DEFERRED_LOCAL_BENCHMARK and provider gates in force.
