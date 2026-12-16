@@ -151,6 +151,37 @@ export const planAction = z.strictObject({
 export type PlanRequest = z.infer<typeof planRequest>;
 export type PlanAction = z.infer<typeof planAction>;
 
+export const driverTask = z.strictObject({
+  proof: z
+    .strictObject({
+      id,
+      deliveryStatus: z.enum(['DELIVERED_CLEAN', 'DELIVERED_WITH_RESERVATIONS', 'PARTIAL_DELIVERY', 'REFUSED']),
+      deliveredQuantity: z.number().nullable(),
+      damagedQuantity: z.number().nullable(),
+      reservations: z.string().nullable(),
+    })
+    .optional(),
+  id,
+  tripId: id,
+  version: count,
+  next: z.number().int().nonnegative(),
+  actualKg: z.number(),
+  remaining: z.array(z.number()),
+  retryAt: z.iso.datetime().optional(),
+  interrupted: z.boolean(),
+  stops: z.array(
+    z.strictObject({
+      key: z.string(),
+      title: z.string(),
+      city: z.string(),
+      country: z.string(),
+      address: z.string().nullish(),
+      arrival: z.number(),
+      lines: z.array(z.string()),
+    }),
+  ),
+});
+export const driverStop = planAction.pick({ version: true, event: true }).required();
 export const manifestStop = z.object({
   key: z.string(),
   site: z.string(),

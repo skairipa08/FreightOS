@@ -26,7 +26,7 @@ export class OperationsStore {
         return await this.db.$transaction(async tx => {
           const role = await this.memberships.role(userId, organizationId, tx);
           if (!role) throw new NotFoundException();
-          if (!permits(role, permission)) throw new ForbiddenException();
+          if (role !== request.scope!.role || !permits(role, permission)) throw new ForbiddenException();
           return change(tx, organizationId);
         }, { isolationLevel: 'Serializable' });
       } catch (error) {

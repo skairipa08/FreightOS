@@ -11,6 +11,7 @@ enum Role {
   OWNER
   ADMIN
   DISPATCHER
+  DRIVER
   VIEWER
 }
 
@@ -111,6 +112,7 @@ enum UserTokenKind {
 enum InvitationRole {
   ADMIN
   DISPATCHER
+  DRIVER
   VIEWER
 }
 
@@ -231,6 +233,9 @@ model OrganizationInvitation {
 }
 
 model OrganizationMembership {
+  driverId String? @db.Uuid
+  driver Driver? @relation(fields:[organizationId,driverId], references:[organizationId,id],onDelete:Restrict,onUpdate:NoAction)
+  @@unique([organizationId,driverId])
   userId         String       @db.Uuid
   organizationId String       @db.Uuid
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -703,6 +708,7 @@ enum DriverStatus {
 }
 
 model Driver {
+  accounts OrganizationMembership[]
   sharedPlans SharedPlan[]
   id             String       @id @default(uuid()) @db.Uuid
   organizationId String       @db.Uuid

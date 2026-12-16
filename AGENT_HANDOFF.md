@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | 11.5 · delivery redirect |
-| Aktif Git dalı | codex/refused-delivery-redirect |
-| Başlangıç commit'i | f87048e2182ef099ad58cc0defc673e0711e005d |
-| Son checkpoint commit'i | 870968b9b65196905e996c8fc5db7e5f6ff9a737 |
-| Görev başlangıç zamanı | 2026-12-13T18:34:40+03:00 |
-| Son güncelleme zamanı | 2026-12-13T18:38:09+03:00 |
-| Görev durumu | AVAILABLE |
+| Aktif sprint | 11.5 · driver access |
+| Aktif Git dalı | codex/driver-access |
+| Başlangıç commit'i | c99ea85cd62da699260630f7a693328a4871824d |
+| Son checkpoint commit'i | c99ea85cd62da699260630f7a693328a4871824d |
+| Görev başlangıç zamanı | 2026-12-16T18:07:08.1805259+03:00 |
+| Son güncelleme zamanı | 2026-12-16T18:07:53.9400152+03:00 |
+| Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | C:/Users/Administrator/.codex/worktrees/sprint-11.5/FreightOS |
-| Sonraki görev | Review redirect PR against codex/sprint-11.5.3. No merge or Sprint 12. |
+| Sonraki görev | Review #15 and pilot integration #25 |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -730,3 +730,12 @@ Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşa
 - AVAILABLE · codex/refused-delivery-redirect · f87048e → 870968b → docs: record refused delivery verification.
 - Only refused deliveries can be redirected. Operator attestation, scoped booking visibility, tracking revocation, road review and fresh proof. No schema or dependency change. Windows launchers in both working directories recognize this branch.
 - Contracts and API compiled, web typecheck passed. 14 unit checks passed. The reused test database failed an earlier group lookup. A new schema needed the catalog seed. The focused two-shipper integration passed on isolated PostgreSQL with that seed. Test server stopped. No browser suite, paid provider, deployment or merge. Local Next type changes and the research ZIP remain excluded.
+
+### 2026-12-13T18:49:29+03:00 · Codex · FreightOS 11.5 follow-up 4
+- AVAILABLE · codex/driver-access · 9b50f34 → e263c29 → docs: record scoped driver access and checks. Parent PR #14 passed CI.
+- Assigned driver workspace and proof flows only. Both local Windows launchers recognize this branch. No dependency changes. Apply 202612160003_driver_role before API startup. The existing Windows start script runs migrations.
+- Contracts, API, web types, changed web ESLint and 14 unit checks passed. A test variable naming collision was fixed before the final build. Isolated seeded PostgreSQL scenario passed with two drivers, scoped photo upload, signature, fresh proof, redirect, repeated actions and role removal. Clean migration chain passed separately. Temporary 390 px Playwright check used mocked HTTP responses. No full suite, outbound invitation, shared database migration, merge or deployment. Test server stopped. Local Next types and ZIP remain excluded.
+
+### 2026-12-16T18:07:53.9400152+03:00 · Codex GPT-6 · PR-01 follow-up · REVIEW_REQUIRED
+
+Driver branch c99ea85, PR #15. Reproduced the missing driverId at Sprint 04. Scoped both historical membership reads and tested the owner after the driver migration. Isolated staged upgrade and clean install passed. Migration SQL untouched. Full checks on GitHub and in the pilot worktree. Local Next types and research files excluded.
