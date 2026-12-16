@@ -44,3 +44,7 @@ API counts reflect authorized organization-scoped HTTP attempts. Configured API 
 ## Reporting definitions
 
 Report each currency separately. MRR sums active contract consideration normalized to months. ARR is twelve times MRR. Churn compares paying organizations thirty days ago with those retained today. Conversion divides ever-paying organizations by those with term history. CAC divides recorded acquisition spend by ever-paying organizations. Revenue LTV estimates monthly revenue per current paying organization divided by monthly churn. Unknown ratios and LTV without positive churn display as unavailable. Cost to serve sums attributed infrastructure entries from the last thirty days by organization. Cash uses recorded payments only. Missing cost or cash entries mean no recorded amount. These are management indicators, not audited financial statements.
+
+## Legal TR · 16 December 2026
+
+The previous non-production exception is superseded. Only test mode with a local freightos_test database bypasses release approvals. New bindingBookings and paidSubscriptions policy fields default to false. See [release boundaries](../legal/README.md). No live approval has been granted.
