@@ -6,6 +6,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const baseUrl = process.env.TEST_DATABASE_URL;
+const ALLOWED_LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 if (!baseUrl) {
   console.error('ERROR: TEST_DATABASE_URL is required (load root .env with --env-file=.env).');
@@ -20,11 +21,14 @@ try {
   process.exit(1);
 }
 
+if (!ALLOWED_LOCAL_HOSTS.has(parsed.hostname)) {
+  console.error(`ERROR: Refusing non-local host "${parsed.hostname}". Only loopback local hosts are allowed.`);
+  process.exit(1);
+}
+
 const dbName = parsed.pathname.replace(/^\//, '');
-const isSafeTestDb = dbName.includes('_test') || dbName.includes('test') || process.env.ISOLATED_TEST_DB_OK === 'true';
-if (!isSafeTestDb) {
-  console.error(`ERROR: Refusing to run against non-test database "${dbName}".`);
-  console.error('Use a dedicated test database containing "test" in its name.');
+if (!/_test$/i.test(dbName)) {
+  console.error(`ERROR: Refusing database "${dbName}". Database name must explicitly end with "_test".`);
   process.exit(1);
 }
 
@@ -34,12 +38,23 @@ const { PrismaClient } = require(path.join(root, 'apps', 'api', 'node_modules', 
   const schemaName = 'audit_iso_' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1000).toString(36);
   const prisma = new PrismaClient({ datasources: { db: { url: baseUrl } } });
   let created = false;
+  let cleanupFailed = false;
   try {
     await prisma.$executeRawUnsafe(`CREATE SCHEMA "${schemaName}"`);
     created = true;
     const isoUrl = new URL(baseUrl);
     isoUrl.searchParams.set('schema', schemaName);
-    console.log(`Isolated schema created: ${schemaName} (target db: ${dbName})`);
+
+    const checkClient = new PrismaClient({ datasources: { db: { url: isoUrl.toString() } } });
+    try {
+      const [{ active_schema }] = await checkClient.$queryRawUnsafe('SELECT current_schema() AS active_schema');
+      if (active_schema !== schemaName) {
+        throw new Error(`Schema isolation check failed: expected "${schemaName}", got "${active_schema}".`);
+      }
+      console.log(`Isolated schema verified: ${active_schema} (local db: ${dbName})`);
+    } finally {
+      await checkClient.$disconnect();
+    }
 
     execFileSync('pnpm', ['test:integration'], {
       cwd: root,
@@ -54,10 +69,12 @@ const { PrismaClient } = require(path.join(root, 'apps', 'api', 'node_modules', 
         await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`);
         console.log(`Isolated schema dropped: ${schemaName}`);
       } catch (cleanupError) {
-        console.error('WARN: Failed to drop temporary schema:', cleanupError.message);
+        cleanupFailed = true;
+        console.error('ERROR: Failed to drop temporary schema:', cleanupError.message);
       }
     }
     await prisma.$disconnect();
+    if (cleanupFailed) process.exit(1);
   }
 })().catch(error => {
   console.error('Isolated integration failed:', error.code || error.message);
