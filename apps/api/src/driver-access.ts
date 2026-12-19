@@ -2,10 +2,10 @@ import { NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { ApiRequest } from './http';
 import { progress } from './manifest-execution';
-import { marketActor } from './marketplace-access';
+import { pilotActor } from './marketplace-access';
 
 export async function assignedDriver(tx: Prisma.TransactionClient, request: ApiRequest) {
-  const { organizationId, userId } = await marketActor(tx, request, 'carrier');
+  const { organizationId, userId } = await pilotActor(tx, request, 'carrier');
   const account = await tx.organizationMembership.findFirst({
     where: {
       organizationId,

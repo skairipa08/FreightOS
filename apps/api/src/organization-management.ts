@@ -1,3 +1,4 @@
+import { platformAdmin, requireDualApproval } from './trust-security';
 import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import {
@@ -144,6 +145,19 @@ class OrganizationManagement {
         : !existing.acceptedAt && !existing.revokedAt && existing.expiresAt > new Date())) throw new ConflictException();
       const member = await tx.organizationMembership.findFirst({ where: { organizationId, user: { email: desired.email } } });
       if (member) throw new ConflictException();
+      if (desired.role === 'ADMIN') {
+        const person = await tx.user.findUnique({where:{email:desired.email},select:{id:true}});
+        if (person && platformAdmin(person.id)) {
+          await requireDualApproval(tx, request, 'admin-invite', { email: desired.email }, person.id);
+          // Bind this grant to a single invitation and recipient, including on resend.
+          await tx.securityEvent.create({
+            data: {
+              actorId: request.session!.userId, userId: person.id, organizationId,
+              kind: 'ADMIN_INVITED', reference: tokenDigest(record.tokenHash),
+            },
+          });
+        }
+      }
       if (desired.role === 'DRIVER') await this.driverBinding(tx, organizationId, desired.email);
       const invitation = existing
         ? await tx.organizationInvitation.update({
@@ -188,10 +202,14 @@ class OrganizationManagement {
         data: { acceptedAt: new Date() },
       });
       if (!invite) throw new NotFoundException();
+      if (invite.role === 'ADMIN' && platformAdmin(user.id) && !await tx.securityEvent.findFirst({
+        where: { userId: user.id, organizationId: invite.organizationId, kind: 'ADMIN_INVITED', reference: tokenDigest(invite.tokenHash) },
+      })) throw new ForbiddenException();
       const driverId = invite.role === 'DRIVER' ? await this.driverBinding(tx, invite.organizationId, user.email) : null;
       await tx.organizationMembership.create({
         data: { organizationId: invite.organizationId, userId: user.id, role: invite.role, driverId },
       });
+      await tx.securityEvent.create({data:{actorId:user.id,userId:user.id,organizationId:invite.organizationId,kind:'PRIVILEGE_CHANGED'}});
       await this.audit.record(request, 'INVITATION_ACCEPTED', { organizationId: invite.organizationId, resourceId: invite.id }, tx);
       return acknowledged;
     });
@@ -203,6 +221,8 @@ class OrganizationManagement {
       const target = await this.memberships.role(userId, organizationId, tx);
       if (!target) throw new NotFoundException();
       if (!canManage(role, target) || (input && !canManage(role, input.role))) throw new ForbiddenException();
+      if (input?.role === 'ADMIN' && platformAdmin(userId))
+        await requireDualApproval(tx,request,'admin-role',{userId},userId);
       const where = { userId_organizationId: { userId, organizationId } };
       if (input) {
         let driverId: string | null = null;
@@ -214,6 +234,13 @@ class OrganizationManagement {
         await tx.organizationMembership.update({ where, data: { role: input.role, driverId } });
       }
       else await tx.organizationMembership.delete({ where });
+      await tx.securityEvent.create({data:{actorId:request.session!.userId,userId,organizationId,kind:'PRIVILEGE_CHANGED'}});
+      await tx.securityApproval.updateMany({
+        where: { organizationId, state: { in: ['PENDING', 'APPROVED'] }, OR: [{ requestedBy: userId }, { approvedBy: userId }] },
+        data: { state: 'REJECTED' },
+      });
+      const sessions=await tx.session.findMany({where:{userId,revokedAt:null},select:{id:true}});
+      await tx.securityElevation.deleteMany({where:{sessionId:{in:sessions.map(row=>row.id)}}});
       await this.audit.record(request, input ? 'MEMBERSHIP_ROLE_CHANGED' : 'MEMBERSHIP_REMOVED', { resourceId: userId }, tx);
       return acknowledged;
     });

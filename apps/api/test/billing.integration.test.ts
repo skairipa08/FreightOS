@@ -1,3 +1,4 @@
+import { elevateForTest } from './security-fixture';
 import { access, catalog } from '../src/billing-policy';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -91,12 +92,20 @@ test('organization billing, quota race, offers, downgrade and history', async (t
     .get(url + '/admin')
     .set(a.headers)
     .expect(403);
-  process.env.BILLING_ADMIN_USER_IDS = b.userId;
-  const admin = (cmd: object) =>
-    http
-      .post(url + '/admin')
-      .set(b.headers)
-      .send({ key: randomUUID(), ...cmd });
+  process.env.BILLING_ADMIN_USER_IDS = [b.userId,c.userId].join(',');
+  await http.get(url + '/admin').set(b.headers).expect(403);
+  await prisma.organizationMembership.create({data:{userId:c.userId,organizationId:b.id,role:'ADMIN'}});
+  await elevateForTest(prisma,b.userId);
+  await elevateForTest(prisma,c.userId);
+  const admin = (cmd: object) => ({
+    async expect(status: number) {
+      const proposal = await http.post(api + '/security/propose').set(b.headers)
+        .send({kind:'billing',payload:cmd}).expect(201);
+      await http.post(api + '/security/decide').set({...c.headers,'X-Organization-Id':b.id})
+        .send({id:proposal.body.id,approve:true}).expect(201);
+      return http.post(url + '/admin').set(b.headers).send({key:randomUUID(), ...cmd}).expect(status);
+    }
+  });
   const { version } = (await dashboard()).pricing;
   const ids = Array.from({ length: 6 }, () => randomUUID());
   for (const id of ids)

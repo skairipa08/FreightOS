@@ -7,18 +7,18 @@ import { AuditLogs, AuditLogsModule } from './audit-logs';
 import type { ApiRequest } from './http';
 import { Memberships, MembershipsModule } from './memberships';
 
-export type Permission = 'driver-tasks' | 'delivery-proof' | 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch' | 'finance-read' | 'finance-estimate'
+export type Permission = 'trust-self' | 'driver-tasks' | 'delivery-proof' | 'read' | 'write' | 'archive' | 'team' | 'settings' | 'fleet-manage' | 'dispatch' | 'finance-read' | 'finance-estimate'
   | 'finance-profile' | 'finance-cost' | 'finance-revenue' | 'finance-correct' | 'finance-export' | 'marketplace-write' | 'marketplace-book'
   | 'documents-verify' | 'documents-quarantine-release' | 'documents-anonymize' | 'documents-share';
 const financeManagement = ['finance-read', 'finance-estimate', 'finance-profile', 'finance-cost',
   'finance-revenue', 'finance-correct', 'finance-export'] as const;
 const documentManagement = ['documents-verify', 'documents-quarantine-release', 'documents-anonymize', 'documents-share'] as const;
 const permissions: Record<Role, readonly Permission[]> = {
-  OWNER: ['read', 'write', 'archive', 'team', 'settings', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement, ...documentManagement],
-  ADMIN: ['read', 'write', 'archive', 'team', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement, ...documentManagement],
-  DISPATCHER: ['read', 'write', 'dispatch', 'finance-estimate', 'marketplace-write', 'documents-share'],
-  DRIVER: ['driver-tasks', 'delivery-proof'],
-  VIEWER: ['read'],
+  OWNER: ['trust-self', 'read', 'write', 'archive', 'team', 'settings', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement, ...documentManagement],
+  ADMIN: ['trust-self', 'read', 'write', 'archive', 'team', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement, ...documentManagement],
+  DISPATCHER: ['trust-self', 'read', 'write', 'dispatch', 'finance-estimate', 'marketplace-write', 'documents-share'],
+  DRIVER: ['trust-self', 'driver-tasks', 'delivery-proof'],
+  VIEWER: ['trust-self', 'read'],
 };
 
 export function permits(role: Role, permission: Permission) {

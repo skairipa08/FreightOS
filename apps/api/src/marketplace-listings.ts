@@ -1,7 +1,7 @@
 import { enforce,requireLegal } from './billing-policy';
 import { shipmentPrice } from '@freightos/cpie';
 import { readTruckRoutes } from './marketplace-routes';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { marketTerms, publicMarketTerms, type MarketQuery, type MarketTerms } from '@freightos/contracts';
 import { Prisma, type MarketplaceStatus } from '@prisma/client';
 import { AuditLogs } from './audit-logs';
@@ -83,7 +83,16 @@ export class MarketplaceListings {
   async profile(request: ApiRequest) {
     const scope = this.store.scoped(request);
     const row = await this.store.db.organization.findFirstOrThrow({ where: { id: scope.organizationId, ...scope.organization } });
-    return marketplaceProfile(row);
+    const profile = marketplaceProfile(row);
+    if (profile.enabled) {
+      try {
+        await marketActor(this.store.db, request);
+      } catch (error) {
+        if (!(error instanceof ForbiddenException)) throw error;
+        return { ...profile, enabled: false };
+      }
+    }
+    return profile;
   }
 
   async list(request: ApiRequest, query: MarketQuery) {
