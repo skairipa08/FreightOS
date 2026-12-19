@@ -29,6 +29,8 @@
 }
 
 .private-header a { text-decoration: underline; text-underline-offset: 4px; }
+.private-header-actions { display: flex; align-items: center; gap: 14px; }
+.private-header-actions select { width: auto; min-height: 36px; padding: 5px 8px; }
 .private-header .private-wordmark { text-decoration: none; font-weight: 700; font-size: 1.25rem; }
 .private-main { padding-block: 36px 72px; }
 .private-heading { margin-bottom: 24px; }

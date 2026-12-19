@@ -4,7 +4,7 @@
 |---|---|---|
 | Tanıtım ve ürün sayfaları | Görsel prototip | Sprint 02 sayfaları ve şematik koridor |
 | Duyarlı çalışma alanı gezinmesi ve tema | Çalışan demo | Tarayıcı tercihi |
-| İngilizce, Türkçe, Almanca gezinme | Görsel prototip | Dil seçici var. Tam çeviri planlanıyor |
+| Türkçe (varsayılan) ve İngilizce tam yerelleştirme | Çalışan, test edildi | Merkezi `apps/web/src/lib/i18n/` mimarisi, 348/348 TR ve EN anahtar kapsamı, `Accept-Language` destekli API hata mesajları, `pnpm check:i18n` otomasyonu ve kalıcı Türkçe-öncelikli proje kuralları (`AGENTS.md`). |
 | Operasyon özeti | Görsel prototip | Örnek kayıtlardan türeyen şerit, koridor ve uyarılar |
 | Açık demo pazaryeri | Çalışan demo, test edildi | Yerel oluşturma, düzenleme, arama, filtre, sıralama ve sayfalama |
 | Demo taşıma durum seçici | Çalışan demo, test edildi | Tarayıcıda örnek durum saklama |

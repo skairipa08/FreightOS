@@ -76,7 +76,7 @@ test('özel çalışma alanı PostgreSQL kaydını oluşturur, düzenler ve şir
   const demoRequests: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/v1/')) demoRequests.push(request.url()); });
   await page.goto('/app/marketplace');
-  await expect(page.getByRole('heading', { name: 'Marketplace', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pazar yeri', exact: true })).toBeVisible();
   await expect(page.getByText(updated, { exact: false })).toHaveCount(0);
   expect(demoRequests).toEqual([]);
 

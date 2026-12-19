@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { freightInputSchema, freightPatchSchema, freightQuerySchema } from '@freightos/contracts';
 import { permits } from '../src/authorization';
 import { readConfig } from '../src/config';
+import { resolveApiLocale, sendError } from '../src/http';
 
 test('rol matrisi arşivi yalnızca sahip ve yöneticiye verir', () => {
   assert.equal(permits('OWNER', 'archive'), true);
@@ -38,4 +39,26 @@ test('üretim HTTPS ve güvenli çerez kullanır, Swagger kapalıdır', () => {
   assert.equal(production.swagger, false);
   assert.throws(() => readConfig({ DATABASE_URL: 'file:///test.db' }));
   assert.throws(() => readConfig({ DATABASE_URL: env.DATABASE_URL, API_PORT: '0' }));
+});
+
+test('API hata mesajları varsayılan Türkçe, Accept-Language en ile İngilizce döner', () => {
+  assert.equal(resolveApiLocale(undefined), 'tr');
+  assert.equal(resolveApiLocale('tr-TR,tr;q=0.9'), 'tr');
+  assert.equal(resolveApiLocale('de-DE,de;q=0.9'), 'tr');
+  assert.equal(resolveApiLocale('en-GB,en;q=0.9'), 'en');
+
+  const captured: Array<{ status: number; body: unknown }> = [];
+  const fakeRes = {
+    status(code: number) {
+      return {
+        json(body: unknown) {
+          captured.push({ status: code, body });
+        },
+      };
+    },
+  };
+  sendError(fakeRes as never, '00000000-0000-4000-8000-000000000001', 404, undefined, 'tr');
+  sendError(fakeRes as never, '00000000-0000-4000-8000-000000000002', 404, undefined, 'en');
+  assert.equal((captured[0]?.body as { message: string }).message, 'Kayıt bulunamadı.');
+  assert.equal((captured[1]?.body as { message: string }).message, 'Record not found.');
 });

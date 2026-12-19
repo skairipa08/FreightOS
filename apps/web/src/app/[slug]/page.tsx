@@ -1,32 +1,15 @@
-import Link from 'next/link';
-import Image from 'next/image';
-import {notFound} from 'next/navigation';
-import {ArrowUpRight,ArrowLeft,Truck,Route,Wallet} from 'lucide-react';
-import {SiteHeader} from '@/components/site-header';
+import { notFound } from 'next/navigation';
+import { InteriorPageContent } from '@/components/interior-page-content';
+import { trMessages } from '@/lib/i18n/tr';
 import '../sprint-02.css';
 import './interior.css';
 
-type PageContent={title:string;intro:string;status:string;kind?:'platform'|'solutions'|'marketplace'|'fleet'|'routes'|'finance'};
-const pages:Record<string,PageContent>={
- platform:{title:'One operating picture for the work between A and B.',intro:'A product direction for connecting freight listings, status, fleet context and costs. Today, the web demo covers a small local marketplace workflow.',status:'Web demo available; broader operating layer planned.',kind:'platform'},
- solutions:{title:'Built around decisions on the dispatch desk.',intro:'Different freight teams need a shared view of the same movement. FreightOS is exploring that workflow with a focused browser demo.',status:'Role-specific workflows are planned.',kind:'solutions'},
- marketplace:{title:'Find the load. Keep the context.',intro:'Search, filter and update sample freight listings in a browser-based workspace. The data remains on this device.',status:'Working local demo; no live exchange or booking.',kind:'marketplace'},
- 'fleet-management':{title:'The fleet belongs in the same picture.',intro:'Vehicle availability and suitability can inform load decisions, once verified fleet data and workflows exist.',status:'Fleet integrations and vehicle workflows are planned.',kind:'fleet'},
- 'route-intelligence':{title:'A route is more than a line.',intro:'Distance, restrictions, empty kilometres and cost belong in a planning decision. FreightOS does not yet calculate truck routes.',status:'Truck compliant routing is planned; diagrams are illustrative.',kind:'routes'},
- 'financial-intelligence':{title:'Know what a move might cost.',intro:'Freight teams need to connect a listed rate to fuel, tolls and other operating inputs. The current web demo only totals sample listing rates.',status:'Financial calculations and integrations are planned.',kind:'finance'},
- 'live-tracking':{title:'Progress needs a dependable source.',intro:'Shipment and vehicle visibility is part of the product direction. No live position data is connected.',status:'GPS and live tracking are planned.'},
- pricing:{title:'Pricing is still being shaped.',intro:'The product and its commercial model need customer validation. There are no published plans or paid services yet.',status:'No pricing or payment flow is available.'},
- about:{title:'Built for the movement of Europe.',intro:'FreightOS is a provisional name for an early road freight web product. Its scope is being narrowed through research and prototype work.',status:'Company details and formal branding are not yet published.'},
- contact:{title:'Start with a conversation.',intro:'The team is still defining the right early access process. The current site does not collect contact details.',status:'Contact capture is not connected yet.'},
- login:{title:'The demo is open.',intro:'You can explore the sample workspace without an account.',status:'Production authentication is planned.'},
- register:{title:'Explore before you register.',intro:'There is no live registration flow. The browser demo is available without an account.',status:'Registration is planned.'}
-};
-export function generateStaticParams(){return Object.keys(pages).map(slug=>({slug}))}
-export default async function Content({params}:{params:Promise<{slug:string}>}){const {slug}=await params,page=pages[slug];if(!page)notFound();return <div className="s2-site s2-interior"><a className="s2-skip" href="#main">Skip to content</a><SiteHeader/><main id="main"><section className="s2-interior-hero"><Link className="s2-back" href="/"><ArrowLeft size={16}/> Back to home</Link><div className="s2-interior-intro"><h1>{page.title}</h1><p>{page.intro}</p><Link className="s2-primary-link" href={slug==='marketplace'?'/app/marketplace':'/app/overview'}>{slug==='marketplace'?'Open sample listings':'Explore the web demo'} <ArrowUpRight size={18}/></Link></div><aside className="s2-interior-status"><span>Product status</span><p>{page.status}</p></aside></section>
-{page.kind==='platform'&&<section className="s2-interior-body s2-platform-page"><h2>A shared view begins with a clear record.</h2><div><p><strong>01 / The listing.</strong> Create a sample load with origin, destination, cargo and rate.</p><p><strong>02 / The status.</strong> Update it locally as the example changes.</p><p><strong>03 / The next layer.</strong> Vehicle, routing, tracking and finance need real service contracts and verified data.</p></div></section>}
-{page.kind==='solutions'&&<section className="s2-interior-body s2-solutions-page"><h2>One movement. Several decisions.</h2><div><article><Truck/><h3>Carrier operations</h3><p>Review sample loads and a local status flow. Fleet suitability remains planned.</p></article><article><Route/><h3>Dispatch planning</h3><p>Bring route, capacity and timing into one future planning workflow.</p></article><article><Wallet/><h3>Financial context</h3><p>Connect rates to verified costs after the operating model is defined.</p></article></div></section>}
-{page.kind==='marketplace'&&<section className="s2-interior-body s2-market-page"><div><h2>See the actual demo screen.</h2><p>Four starting records are included. Search, sort, filter, add and edit listings in your browser.</p></div><Image src="/previews/marketplace.png" alt="FreightOS local demo marketplace interface" width={1440} height={900} sizes="(max-width: 760px) 90vw, 55vw"/></section>}
-{page.kind==='fleet'&&<section className="s2-interior-body s2-planned-page"><Truck size={38}/><h2>Vehicle data is a dependency, not a decoration.</h2><p>The current dashboard deliberately leaves available vehicles blank. A future fleet workflow must establish ownership, availability and equipment requirements before matching can be trusted.</p></section>}
-{page.kind==='routes'&&<section className="s2-interior-body s2-planned-page"><Route size={38}/><h2>Route decisions require verified constraints.</h2><p>Truck dimensions, restrictions, tolls and updated road data have different sources and rights. The current corridor graphics are schematic and must never be used for navigation.</p></section>}
-{page.kind==='finance'&&<section className="s2-interior-body s2-finance-page"><div><h2>Separate rate from margin.</h2><p>The demo sums sample listing rates only. Fuel, toll, labour and other costs are not connected or calculated as a product feature.</p></div><div className="s2-finance-formula"><span>LISTED RATE</span><strong>− VERIFIED COSTS</strong><em>= INFORMED DECISION</em><small>Product concept, not a live calculation.</small></div></section>}
-{!page.kind&&<section className="s2-interior-body s2-planned-page"><h2>Current state</h2><p>{page.status}</p><Link href="/app/overview">Return to the open demo <ArrowUpRight size={16}/></Link></section>}</main><footer className="s2-footer"><div><Link className="s2-brand" href="/">FREIGHTOS</Link><small>Provisional codename · Web product preview</small></div><nav aria-label="Footer navigation"><Link href="/platform">Platform</Link><Link href="/solutions">Solutions</Link><Link href="/marketplace">Marketplace</Link><Link href="/about">About</Link><Link href="/contact">Contact information</Link></nav><p>No live freight, payments or tracking. © 2026 FreightOS project.</p></footer></div>}
+export function generateStaticParams() {
+  return Object.keys(trMessages.interior.pages).map((slug) => ({ slug }));
+}
+
+export default async function Content({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  if (!(slug in trMessages.interior.pages)) notFound();
+  return <InteriorPageContent slug={slug} />;
+}
