@@ -779,3 +779,11 @@ master_stabilization_v1 · `integration/master-stabilization-v1` · `0ac3777` �
 - Demo profilleri: Gerçek `@freightos/cpie` tabanlı 8 profil (`P1`–`P8`) `demo-presets.ts` ve `cpie-examples.tsx` (`design-lock` piksel farkı `0,00%`). `P5` VAN eksik `adBlue` açığı yakalanıp giderildi.
 - Doğrulama: Build/lint/typecheck yeşil; mevcut `pnpm test` 102/102; yeni `tests/unit/cpie-presets.test.ts` 5/5; taşınabilir PG17 üzerinde `pnpm test:migration` (19 migration + yükseltme zinciri) EXIT 0; temiz izole şemada (`audit_iso_mxum03vw`) `pnpm test:integration` **12/12 dosya, 45/45 test GEÇTİ** (önceki `9 !== 5` hatasının `freightos_test` içindeki 39 eski kullanıcı kaynaklı olduğu kanıtlandı; mevcut veri silinmedi).
 - Ayrıntılı 21 faz tablosu ve açık maddeler: [docs/audit/MASTER_SPRINT_STATUS.md](docs/audit/MASTER_SPRINT_STATUS.md). `main` dalına merge yapılmadı.
+
+### 2026-12-19T19:21:00+03:00 · Antigravity · Final Packages A/B/C Checkpoint · REVIEW_REQUIRED
+
+master_stabilization_v1 · `integration/master-stabilization-v1` · `a617be9` → mevcut kapanış commit'i.
+- Paket A: `scripts/run-isolated-integration.cjs` (non-test DB korumalı, geçici şema açıp temizleyen yeniden kullanılabilir betik) ve `scripts/start-master.ps1` (`-DryRun` doğrulandı) eklendi. `run-isolated-integration.cjs` gerçek PG17 üzerinde `ISOLATED_INTEGRATION_STATUS=PASSED` (45/45) verdi.
+- CPIE test düzeltmesi: `cpie-presets-data.ts` saf fabrika olarak ayrıldı; `tests/unit/cpie-presets.test.ts` artık gerçek `createCpieDemoPresets` tanımını test ediyor (**3/3**). Yeni `tests/e2e/cpie-presets.spec.ts` tarayıcı testi eklendi.
+- Tek geçiş tam E2E: `pnpm test:e2e` → **41/41 GEÇTİ** (3,0 dk; `cpie { pixels: 0, tiles: 0 }`, `design-lock` 13/13).
+- Dürüst açık maddeler: `test:e2e:backend`, rota bazlı tam TR/EN eksik-anahtar denetimi (Faz 12 `PARTIAL`) ve CPIE dışındaki operasyon modüllerine preset genişletmesi (Faz 10 `PARTIAL`). `main` dalına merge yapılmadı.
