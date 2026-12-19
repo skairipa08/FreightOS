@@ -441,38 +441,63 @@ export function SmartMatchingPanel({
   const activeTrailerId = activeVehicle?.type === 'TRACTOR' ? (trailerId || trailers[0]?.id || '') : activeVehicle?.registeredTechnical?.space?.maxTowKg?trailerId:'';
   const activeDriverId = driverId || drivers.find(d => d.baseStatus === 'AVAILABLE')?.id || '';
 
-  const buildPayload = (targetPage: number) =>
-    matchingSearchInputSchema.parse({
+  const buildPayload = (
+    targetPage: number,
+    overrides: {
+      sortBy?: MatchingSortObjective;
+      originCountry?: string;
+      destinationCountry?: string;
+      syntheticLoadedKm?: string;
+      syntheticEmptyKm?: string;
+    } = {},
+  ) => {
+    const effOrigin = overrides.originCountry !== undefined ? overrides.originCountry : originCountry;
+    const effDest = overrides.destinationCountry !== undefined ? overrides.destinationCountry : destinationCountry;
+    const effLoaded = overrides.syntheticLoadedKm !== undefined ? overrides.syntheticLoadedKm : syntheticLoadedKm;
+    const effEmpty = overrides.syntheticEmptyKm !== undefined ? overrides.syntheticEmptyKm : syntheticEmptyKm;
+    const effSort = overrides.sortBy ?? sortBy;
+    return matchingSearchInputSchema.parse({
       ...(activeVehicleId ? { vehicleId: activeVehicleId } : {}),
-      trailerId:activeTrailerId||null,
+      trailerId: activeTrailerId || null,
       ...(activeDriverId ? { driverId: activeDriverId } : {}),
-      ...(originCountry ? { originCountry } : {}),
-      ...(destinationCountry ? { destinationCountry } : {}),
-      ...(syntheticLoadedKm.trim() && syntheticEmptyKm.trim()
+      ...(effOrigin ? { originCountry: effOrigin } : {}),
+      ...(effDest ? { destinationCountry: effDest } : {}),
+      ...(effLoaded.trim() && effEmpty.trim()
         ? {
             syntheticScenarioDistance: {
-              loadedKm: syntheticLoadedKm.trim(),
-              emptyKm: syntheticEmptyKm.trim(),
+              loadedKm: effLoaded.trim(),
+              emptyKm: effEmpty.trim(),
               label: 'UI_SYNTHETIC_PREVIEW',
             },
           }
         : {}),
       currency,
-      sortBy,
+      sortBy: effSort,
       includeConditional,
       includeIneligible,
       includeAlternatives: true,
       page: targetPage,
       limit: 10,
     });
+  };
 
   const searchMutation = useMutation({
-    mutationFn: async (targetPage: number) =>
-      request('/matching/search', matchingSearchResponseSchema, {
+    mutationFn: async (args: number | {
+      page: number;
+      sortBy?: MatchingSortObjective;
+      originCountry?: string;
+      destinationCountry?: string;
+      syntheticLoadedKm?: string;
+      syntheticEmptyKm?: string;
+    }) => {
+      const targetPage = typeof args === 'number' ? args : args.page;
+      const overrides = typeof args === 'number' ? {} : args;
+      return request('/matching/search', matchingSearchResponseSchema, {
         method: 'POST',
-        body: buildPayload(targetPage),
+        body: buildPayload(targetPage, overrides),
         organizationId: orgId,
-      }),
+      });
+    },
   });
 
   const searchQuery = useQuery({
@@ -512,7 +537,7 @@ export function SmartMatchingPanel({
     setOriginCountry(nextOrigin);
     setDestinationCountry(nextDest);
     setPage(1);
-    searchMutation.mutate(1);
+    searchMutation.mutate({ page: 1, originCountry: nextOrigin, destinationCountry: nextDest });
   }
 
   const sortLabels: Record<MatchingSortObjective, string> = {
@@ -661,7 +686,14 @@ export function SmartMatchingPanel({
                     setSyntheticLoadedKm(preset.syntheticLoadedKm);
                     setSyntheticEmptyKm(preset.syntheticEmptyKm);
                     setPage(1);
-                    searchMutation.mutate(1);
+                    searchMutation.mutate({
+                      page: 1,
+                      sortBy: preset.sortBy,
+                      originCountry: preset.originCountry,
+                      destinationCountry: preset.destinationCountry,
+                      syntheticLoadedKm: preset.syntheticLoadedKm,
+                      syntheticEmptyKm: preset.syntheticEmptyKm,
+                    });
                   }}
                 >
                   {preset.code} · {tr(preset.labelTr, preset.labelEn, preset.labelDe)}

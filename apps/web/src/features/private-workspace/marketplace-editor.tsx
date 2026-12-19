@@ -7,6 +7,7 @@ import { RegionalField } from '@/features/accounts/regional-field';
 import { useMarketCopy } from './marketplace-copy';
 import { organizationInstant, organizationLocalTime } from './operations-time';
 import { formNumber, formText } from './operations-ui';
+import { MARKETPLACE_DEMO_PRESETS, type MarketplaceDemoListingPreset } from '../demo-workspace/fleet-marketplace-presets';
 
 export function MarketListingEditor({ initial, freight, timeZone, recipients, title, busy, error, save, demo }: {
   initial?: Partial<MarketTerms>; freight?: Freight; timeZone: string; recipients?: { id: string; name: string }[];
@@ -15,7 +16,8 @@ export function MarketListingEditor({ initial, freight, timeZone, recipients, ti
   const { t, tr, term, errorText } = useMarketCopy();
   const [step, setStep] = useState(0);
   const [invalid, setInvalid] = useState(false);
-  const start = initial ?? {};
+  const [preset, setPreset] = useState<MarketplaceDemoListingPreset | null>(null);
+  const start = preset ? { ...initial, ...preset } : (initial ?? {});
   const selectedCurrency = financeCurrency.safeParse(start.currency ?? freight?.currency);
   const groups = [
     tr('Güzergâh ve zaman', 'Route and schedule', 'Strecke und Zeitfenster'),
@@ -77,8 +79,32 @@ export function MarketListingEditor({ initial, freight, timeZone, recipients, ti
   const select = (name: string, label: string, value: string | null | undefined, options: ReactNode) =>
     <FormField label={label}><select name={name} defaultValue={value ?? ''}>{options}</select></FormField>;
 
-  return <form className="private-form market-editor" onSubmit={submit}>
+  return <form key={preset?.id ?? 'default'} className="private-form market-editor" onSubmit={submit}>
     <h3>{title}</h3>
+    {demo && !initial && (
+      <details style={{ marginBottom: 10 }}>
+        <summary style={{ cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}>
+          {tr('Hazır ilan şablonları (L1–L8 · sentetik demo)', 'Quick listing presets (L1–L8 · synthetic demo)', 'Inserat-Vorlagen (L1–L8 · synthetisch)')}
+        </summary>
+        <div className="private-actions" style={{ marginTop: 8 }}>
+          {MARKETPLACE_DEMO_PRESETS.map(item => (
+            <Button
+              key={item.id}
+              type="button"
+              className="secondary"
+              aria-pressed={preset?.id === item.id}
+              onClick={() => {
+                setPreset(item);
+                setInvalid(false);
+                setStep(0);
+              }}
+            >
+              {item.code} · {tr(item.labelTr, item.labelEn, item.labelEn)}
+            </Button>
+          ))}
+        </div>
+      </details>
+    )}
     <ol className="market-steps">{groups.map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined}>{label}</li>)}</ol>
     <fieldset hidden={step !== 0} className="finance-fields">
       <legend>{groups[0]} · {timeZone}</legend>
