@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
+
+PR-01 tabanındaki güvenlik ve politika akışları incelemede. Sonraki adım bağımsız kod incelemesi ve dış onayların doğrulanmasıdır.
+
 ## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
 
 Review the combined pilot and confirm final CI before release. The driver migration and branch conflicts are resolved.

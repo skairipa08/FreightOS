@@ -1,5 +1,9 @@
 # Changelog
 
+## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
+
+Dört ek veritabanı geçişi, değiştirilemeyen politika kayıtları, izin yönetimi, Güven Merkezi, veri talebi takibi, iki aşamalı yönetici doğrulaması ve pazaryeri erişim kontrolleri eklendi.
+
 ## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
 
 Integrated refused-delivery redirects and assigned drivers. Preserved billing limits and fixed staged membership reads.

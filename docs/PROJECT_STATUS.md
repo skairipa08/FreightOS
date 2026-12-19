@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
+
+Güven Merkezi ve manuel doğrulama [#26](https://github.com/skairipa08/FreightOS/pull/26) ile PR-01 üzerinde incelemede. Hukuki onay, saklama politikası ve sağlayıcı hakları üretimi engelliyor.
+
 ## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
 
 Pilot #25 includes #14 and corrected #15. The previous integration blockers are resolved. Review remains required.
