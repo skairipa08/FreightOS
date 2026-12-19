@@ -11,12 +11,12 @@ import { ProductStory } from './product-story';
 const vision = ['/app/fleet', '/app/trips', '/app/marketplace', '/app/cpie'] as const;
 
 export function MarketingHome() {
-  const { locale } = useAccountLocale('en');
+  const { locale } = useAccountLocale('tr');
   const t = homeCopy[locale];
   return <div className="s2-site cinema-home" lang={locale}>
-    <AccountLanguage fallback="en" />
+    <AccountLanguage fallback="tr" />
     <a className="s2-skip" href="#main">{t.skip}</a>
-    <SiteHeader copy={t} language={<div className="cinema-language"><LanguageSelect fallback="en" /></div>} />
+    <SiteHeader copy={t} language={<div className="cinema-language"><LanguageSelect fallback="tr" /></div>} />
     <main id="main">
       <section className="cinema-hero">
         <picture>

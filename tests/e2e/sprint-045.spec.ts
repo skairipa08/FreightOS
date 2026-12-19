@@ -21,6 +21,9 @@ test('guided product story, city selection and 3D WebGL rendering', async ({ bas
     });
     const page = await context.newPage();
     await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+    await page.addInitScript(() => localStorage.setItem('freightos-account-language', 'en'));
+    await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Road freight, in focus.' })).toBeVisible();
     await capture(page, 'home-hero');
     await page.getByRole('combobox', { name: 'Explore a city' }).selectOption({ label: 'Wien' });
@@ -58,6 +61,7 @@ test('guided product story, city selection and 3D WebGL rendering', async ({ bas
 
 test('geographic fallback works when WebGL cannot initialize', async ({ page }) => {
   await page.addInitScript(() => {
+    localStorage.setItem('freightos-account-language', 'en');
     const original = HTMLCanvasElement.prototype.getContext;
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       configurable: true,

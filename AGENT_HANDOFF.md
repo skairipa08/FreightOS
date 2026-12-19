@@ -769,3 +769,13 @@ Driver branch c99ea85, PR #15. Reproduced the missing driverId at Sprint 04. Sco
 ### 2026-12-16T18:16:00.7053732+03:00 · Codex GPT-6 · PR-01 integration · REVIEW_REQUIRED
 
 pr01/FreightOS · codex/pilot-release-baseline · fc830cb → 0685225 → 2aaea5e → 5fc32cc. Integrated #14 and repaired #15 (4e27bc7) into the pilot only. Both migration files retained, no dependency changes. [Evidence and rollback](docs/pilot-readiness/PR-01.md). Build, typecheck, lint, 105 unit, 45 integration, 40+9 browser, 19 migrations, restore and extra driver browser checks passed after the documented reruns. Check [#25](https://github.com/skairipa08/FreightOS/pull/25) for published docs SHA and final CI. No production actions or main merge.
+
+### 2026-12-19T19:08:00+03:00 · Antigravity · Master Sprint Stabilization · REVIEW_REQUIRED
+
+master_stabilization_v1 · `integration/master-stabilization-v1` · `0ac3777` → `dd1d627` → `5204048` → `883029f` → `8157e26` → `e7a877d` → mevcut kapanış commit'i.
+- Eski Sprint 03 `main` (`065dfd6`) üzerindeki denetim/i18n dalları (`eb9440d`, `dd01d2e`, `e64ff41`) doğrudan merge edilmedi; `cost-estimator.ts` reddedildi.
+- Yönetişim: `AGENTS.md` (kalıcı yönetişim + Türkçe varsayılan politika), `docs/DEVELOPMENT_STATE.md`, `docs/BRANCH_GOVERNANCE.md`, `docs/INTEGRATION_REGISTER.md`, `scripts/preflight.cjs`.
+- Türkçe varsayılan düzeltme: `apps/web/src/app/layout.tsx` (`<html lang="tr">`) ve `apps/web/src/features/marketing/marketing-home.tsx` (`useAccountLocale('tr')` / `fallback="tr"`).
+- Demo profilleri: Gerçek `@freightos/cpie` tabanlı 8 profil (`P1`–`P8`) `demo-presets.ts` ve `cpie-examples.tsx` (`design-lock` piksel farkı `0,00%`). `P5` VAN eksik `adBlue` açığı yakalanıp giderildi.
+- Doğrulama: Build/lint/typecheck yeşil; mevcut `pnpm test` 102/102; yeni `tests/unit/cpie-presets.test.ts` 5/5; taşınabilir PG17 üzerinde `pnpm test:migration` (19 migration + yükseltme zinciri) EXIT 0; temiz izole şemada (`audit_iso_mxum03vw`) `pnpm test:integration` **12/12 dosya, 45/45 test GEÇTİ** (önceki `9 !== 5` hatasının `freightos_test` içindeki 39 eski kullanıcı kaynaklı olduğu kanıtlandı; mevcut veri silinmedi).
+- Ayrıntılı 21 faz tablosu ve açık maddeler: [docs/audit/MASTER_SPRINT_STATUS.md](docs/audit/MASTER_SPRINT_STATUS.md). `main` dalına merge yapılmadı.
