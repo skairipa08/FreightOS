@@ -36,6 +36,7 @@ import { TomtomComparison } from './tomtom-comparison';
 import { RouteMap } from './route-map';
 import { useRoutingCopy } from './routing-copy';
 import { useWorkspaceRequest } from './workspace-request';
+import { ROUTING_DEMO_PRESETS } from '../demo-workspace/routing-presets';
 
 interface WaypointDraft {
   id: string;
@@ -1597,6 +1598,51 @@ export function RoutingWorkspace({
             </section>
           )}
         </>
+      )}
+      {demo && (
+        <section className="private-panel" aria-label={tr('Hazır rota senaryoları', 'Routing demo presets', 'Routen-Demoprofile')}>
+          <details>
+            <summary style={{ cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600 }}>
+              {tr('Hazır rota senaryoları (R1–R5 · sentetik demo)', 'Quick routing demo presets (R1–R5 · synthetic)', 'Routen-Demoprofile (R1–R5 · synthetisch)')}
+            </summary>
+            <p className="finance-meta" style={{ marginTop: 8 }}>
+              {tr(
+                'Bir senaryo seçerek kalkış, varış, ağırlık, tarih ve kısıtları tek tıkla doldurun; ardından mevcut rota motoruyla hesaplayın.',
+                'Select a scenario to populate pickup, delivery, payload, date and restrictions in one click, then calculate using the existing routing engine.',
+                'Wählen Sie ein Szenario aus, um alle Felder mit einem Klick auszufüllen und über die bestehende Routen-Engine zu berechnen.'
+              )}
+            </p>
+            <div className="private-actions" style={{ marginTop: 10 }}>
+              {ROUTING_DEMO_PRESETS.map(preset => (
+                <Button
+                  key={preset.id}
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setPayloadKg(preset.payloadKg);
+                    setRevenue(preset.revenue);
+                    setCurrency(preset.currency);
+                    setDepartureDate(preset.departureDate);
+                    setPickupCity(preset.pickupCity);
+                    setPickupCountry(preset.pickupCountry);
+                    setPickupAddress(preset.pickupAddress);
+                    setDeliveryCity(preset.deliveryCity);
+                    setDeliveryCountry(preset.deliveryCountry);
+                    setDeliveryAddress(preset.deliveryAddress);
+                    setSelectedPickupCandidateId(undefined);
+                    setSelectedDeliveryCandidateId(undefined);
+                    setAvoidTolls(preset.avoidTolls);
+                    setAvoidFerry(preset.avoidFerry);
+                    setAvoidSwitzerland(preset.avoidSwitzerland);
+                    setHasRoVignette(preset.hasRoVignette);
+                  }}
+                >
+                  {preset.code} · {tr(preset.labelTr, preset.labelEn, preset.labelDe)}
+                </Button>
+              ))}
+            </div>
+          </details>
+        </section>
       )}
     </div>
   );
