@@ -175,6 +175,7 @@ export const CPIE_DEMO_PRESETS: readonly CpieDemoPreset[] = [
       targetMargin: '0.18',
       exchange: [],
       tollIncludesCrossings: false,
+      adBlue: { ratio: '0.03', price: '0.60', currency: 'EUR', source: demoSource('P5') },
       lines: makeLines('P5', [
         ['TOLL', '14'], ['DRIVER', '68'], ['ALLOWANCE', '12'], ['MAINT', '22'],
         ['TYRE', '8'], ['TRACTOR_DEPRECIATION', '24'], ['INSURANCE', '10'], ['OFFICE', '12'],
