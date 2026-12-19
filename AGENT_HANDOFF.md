@@ -787,3 +787,10 @@ master_stabilization_v1 · `integration/master-stabilization-v1` · `a617be9` �
 - CPIE test düzeltmesi: `cpie-presets-data.ts` saf fabrika olarak ayrıldı; `tests/unit/cpie-presets.test.ts` artık gerçek `createCpieDemoPresets` tanımını test ediyor (**3/3**). Yeni `tests/e2e/cpie-presets.spec.ts` tarayıcı testi eklendi.
 - Tek geçiş tam E2E: `pnpm test:e2e` → **41/41 GEÇTİ** (3,0 dk; `cpie { pixels: 0, tiles: 0 }`, `design-lock` 13/13).
 - Dürüst açık maddeler: `test:e2e:backend`, rota bazlı tam TR/EN eksik-anahtar denetimi (Faz 12 `PARTIAL`) ve CPIE dışındaki operasyon modüllerine preset genişletmesi (Faz 10 `PARTIAL`). `main` dalına merge yapılmadı.
+
+### 2026-12-19T19:41:00+03:00 · Antigravity · Matching/Return-Load/Consolidation UX Sprint · REVIEW_REQUIRED
+
+master_stabilization_v1 · `integration/master-stabilization-v1` · `fd488d3` → mevcut commit.
+- Merkezi presetler: `apps/web/src/features/demo-workspace/consolidation-presets.ts` (`M1`–`M6` eşleştirme/dönüş yükü ve `C1`–`C6` konsolidasyon; doğrudan `@freightos/matching` `occupancy()` motorunu kullanır).
+- UI entegrasyonu (`design-lock` uyumlu): `marketplace-matching.tsx` (`M1`–`M6` tek tık filtre/sıralama + arama tetikleyici) ve `consolidation-preset-sandbox.tsx` → `manifest-planner.tsx` (`/app/jobs`, `context.demo`, canlı kapasite düzenleme + sıfırlama + `hard` red kodları).
+- Doğrulama: `tests/unit/matching-consolidation-presets.test.ts` (**3/3**), `tests/e2e/matching-consolidation-presets.spec.ts` (**1/1**), `consolidation.spec.ts` (**3/3**), `matching.spec.ts` (**1/1**), `design-lock / marketplace` (**`pixels: 0.0054`**), `web` build/lint/typecheck yeşil. `main` dalına merge yapılmadı.

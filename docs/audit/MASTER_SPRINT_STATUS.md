@@ -17,7 +17,7 @@
 | 07 | Hesaplama ve algoritma denetimi | **COMPLETE** | Mevcut 102/102 birim/property testi + gerçek `createCpieDemoPresets` kullanan 3/3 `cpie-presets.test.ts` geçti. |
 | 08 | Veri ve araç zekâsı denetimi | **PARTIAL** | İzole PG17 katalog içe aktarma doğrulandı (`freightos-cpie` 103 kabul / 16 karantina); EEA HDV ham dosyaları bekliyor. |
 | 09 | Merkezi interaktif demo profilleri | **COMPLETE** | Gerçek `@freightos/cpie` tabanlı 8 profil (`P1`–`P8`) eklendi (`cpie-presets-data.ts`, `demo-presets.ts`, `cpie-examples.tsx`) ve hem unit hem E2E ile doğrulandı. |
-| 10 | UX sadeleştirme | **PARTIAL** | `/app/cpie` `design-lock` uyumlu (`0,00%` fark) açılır `P1–P8` paneli + düzenleme + sıfırlama doğrulandı. Rotalama/eşleştirme/konsolidasyon/filo ekranlarına genişletme açık. |
+| 10 | UX sadeleştirme | **PARTIAL** | `/app/cpie` (`P1–P8`), `/app/routes` (`R1–R5`), `/app/marketplace` (`M1–M6`) ve `/app/jobs` (`C1–C6` canlı `occupancy()` sandbox) eklendi ve `design-lock` korundu. Filo/pazaryeri ilan presetleri sonraki iterasyon. |
 | 11 | Görsel tasarım ve duyarlılık denetimi | **COMPLETE** | `design-lock.spec.ts` **13/13** (`cpie { pixels: 0, tiles: 0 }`), `signature-design.spec.ts`, `sprint-02.spec.ts`, `sprint-045.spec.ts` tek geçişte geçti. |
 | 12 | TR/EN yerelleştirme | **PARTIAL** | `layout.tsx` (`<html lang="tr">`) ve `marketing-home.tsx` (`useAccountLocale('tr')`) düzeltildi; 8 merkezi `*-copy.ts` dosyası doğrulandı. Rota bazlı tam eksik-anahtar ve backend hata mesajı denetimi açık. |
 | 13 | Backend, veritabanı ve API denetimi | **COMPLETE** | Commit edilen `scripts/run-isolated-integration.cjs` ile temiz izole şemada (`audit_iso_mxume19m_3h`) **12/12 dosya, 45/45 test GEÇTİ**; `pnpm test:migration` (EXIT 0, 19 migration). |
