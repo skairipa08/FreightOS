@@ -14,6 +14,7 @@ export interface FleetDemoProfile {
   labelTr: string;
   labelEn: string;
   summaryTr: string;
+  summaryEn: string;
   vehicleCount: number;
   driverCount: number;
   availableCount: number;
@@ -50,6 +51,7 @@ function makeProfile(
   labelTr: string,
   labelEn: string,
   summaryTr: string,
+  summaryEn: string,
   driverCount: number,
   vehicles: FleetDemoVehicle[],
 ): FleetDemoProfile {
@@ -59,6 +61,7 @@ function makeProfile(
     labelTr,
     labelEn,
     summaryTr,
+    summaryEn,
     vehicleCount: vehicles.length,
     driverCount,
     availableCount: vehicles.filter(v => v.status === 'AVAILABLE').length,
@@ -75,6 +78,7 @@ export const FLEET_DEMO_PRESETS: readonly FleetDemoProfile[] = [
     'Bağımsız taşıyıcı (1 çekici)',
     'Independent carrier (1 truck)',
     'Tek çekicili bireysel taşıyıcı ve tek sürücü',
+    'Single-truck independent carrier with one driver',
     1,
     buildFleetVehicles('34 IND', [
       { type: 'TRACTOR', make: 'Ford Trucks', model: 'F-MAX', payloadKg: 24000, status: 'AVAILABLE' },
@@ -86,6 +90,7 @@ export const FLEET_DEMO_PRESETS: readonly FleetDemoProfile[] = [
     'Küçük filo (5 araç)',
     'Small fleet (5 vehicles)',
     '4 çekici ve 1 rijit kamyon · 5 sürücü',
+    '4 tractors and 1 rigid truck · 5 drivers',
     5,
     buildFleetVehicles('34 SML', [
       { type: 'TRACTOR', make: 'Ford Trucks', model: 'F-MAX', payloadKg: 24000, status: 'AVAILABLE' },
@@ -101,6 +106,7 @@ export const FLEET_DEMO_PRESETS: readonly FleetDemoProfile[] = [
     'Orta filo (10 araç)',
     'Medium fleet (10 vehicles)',
     '7 çekici, 2 rijit kamyon, 1 panelvan · 9 sürücü',
+    '7 tractors, 2 rigid trucks, 1 van · 9 drivers',
     9,
     buildFleetVehicles(
       '06 MED',
@@ -119,6 +125,7 @@ export const FLEET_DEMO_PRESETS: readonly FleetDemoProfile[] = [
     'Karma filo (çekici + rijit + dorse)',
     'Mixed fleet (tractors, rigids, trailers)',
     'Çekici, rijit kamyon ve tenteli/frigo dorseler',
+    'Tractors, rigid trucks and curtainsider/reefer trailers',
     6,
     buildFleetVehicles('34 MIX', [
       { type: 'TRACTOR', make: 'Ford Trucks', model: 'F-MAX', payloadKg: 24000, status: 'AVAILABLE' },
@@ -135,6 +142,7 @@ export const FLEET_DEMO_PRESETS: readonly FleetDemoProfile[] = [
     'Hafif ticari araç filosu (panelvan)',
     'Light commercial fleet (vans)',
     'Şehir içi ve ekspres dağıtım için 6 panelvan',
+    '6 vans for urban and express distribution',
     6,
     buildFleetVehicles('34 VAN', [
       { type: 'VAN', make: 'Ford', model: 'E-Transit', payloadKg: 1100, status: 'AVAILABLE' },
@@ -151,6 +159,7 @@ export const FLEET_DEMO_PRESETS: readonly FleetDemoProfile[] = [
     'Büyük filo (30 araç, karma müsaitlik)',
     'Large fleet (30 vehicles, mixed availability)',
     'Bölgesel ve uluslararası 30 araçlık operasyon',
+    '30-vehicle regional and international operation',
     26,
     buildFleetVehicles(
       '34 BIG',

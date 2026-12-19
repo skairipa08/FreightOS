@@ -99,13 +99,15 @@ export function Fleet({ organization, userId, expire, demo }: OperationContext) 
 }
 
 function FleetDemoPresetsPanel() {
+  const { locale } = useOperationsCopy();
+  const isTr = locale === 'tr';
   const [activeId, setActiveId] = useState(FLEET_DEMO_PRESETS[0]!.id);
   const active = FLEET_DEMO_PRESETS.find(item => item.id === activeId) ?? FLEET_DEMO_PRESETS[0]!;
   return (
     <div className="private-panel" style={{ marginTop: 12 }}>
       <details>
         <summary style={{ cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600 }}>
-          Hazır filo profilleri (F1–F6 · sentetik demo)
+          {isTr ? 'Hazır filo profilleri (F1–F6 · sentetik demo)' : 'Fleet demo profiles (F1–F6 · synthetic demo)'}
         </summary>
         <div style={{ marginTop: 10 }}>
           <div className="private-actions" style={{ marginBottom: 10 }}>
@@ -117,17 +119,17 @@ function FleetDemoPresetsPanel() {
                 aria-pressed={preset.id === activeId}
                 onClick={() => setActiveId(preset.id)}
               >
-                {preset.code} · {preset.labelTr}
+                {preset.code} · {isTr ? preset.labelTr : preset.labelEn}
               </Button>
             ))}
           </div>
-          <p style={{ marginBottom: 8 }}><strong>{active.code}:</strong> {active.summaryTr}</p>
+          <p style={{ marginBottom: 8 }}><strong>{active.code}:</strong> {isTr ? active.summaryTr : active.summaryEn}</p>
           <dl className="finance-compact">
-            <div><dt>Araç</dt><dd>{active.vehicleCount}</dd></div>
-            <div><dt>Sürücü</dt><dd>{active.driverCount}</dd></div>
-            <div><dt>Müsait</dt><dd>{active.availableCount}</dd></div>
-            <div><dt>Seferde</dt><dd>{active.onTripCount}</dd></div>
-            <div><dt>Bakım / servis dışı</dt><dd>{active.maintenanceCount}</dd></div>
+            <div><dt>{isTr ? 'Araç' : 'Vehicles'}</dt><dd>{active.vehicleCount}</dd></div>
+            <div><dt>{isTr ? 'Sürücü' : 'Drivers'}</dt><dd>{active.driverCount}</dd></div>
+            <div><dt>{isTr ? 'Müsait' : 'Available'}</dt><dd>{active.availableCount}</dd></div>
+            <div><dt>{isTr ? 'Seferde' : 'On trip'}</dt><dd>{active.onTripCount}</dd></div>
+            <div><dt>{isTr ? 'Bakım / servis dışı' : 'Maintenance / out of service'}</dt><dd>{active.maintenanceCount}</dd></div>
           </dl>
         </div>
       </details>
