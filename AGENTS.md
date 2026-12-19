@@ -54,6 +54,14 @@
 
 Before closing each sprint, update docs/PROJECT_STATUS.md, docs/FEATURE_STATUS.md, docs/ROADMAP.md, docs/CHANGELOG.md, the sprint progress record and the final sprint report. Record tested revisions, actual outcomes, blockers and unexecuted checks in English.
 
+## Kalıcı depo yönetişimi ve dil politikası
+
+- Her göreve başlamadan önce `git fetch origin --tags` çalıştır, [docs/DEVELOPMENT_STATE.md](docs/DEVELOPMENT_STATE.md) ve [AGENT_HANDOFF.md](AGENT_HANDOFF.md) dosyalarını oku ve `node scripts/preflight.cjs` ile depo kimliği, dal, `HEAD` ve çalışma ağacı yolunu doğrula.
+- `main` dalının en güncel geliştirme tabanı olduğunu asla varsayma. Eski veya alakasız worktree / `localhost` süreçleri üzerinde geliştirme veya denetim yapma.
+- Mevcut gelişmiş motorları (`@freightos/cpie`, `@freightos/matching`, `@freightos/routing`, `@freightos/documents`) sessizce basitleştirilmiş kopyalarla değiştirme.
+- Her sprint raporunda başlangıç ve bitiş commit hash'lerini kaydet.
+- **Kalıcı dil politikası:** FreightOS'un birincil ve varsayılan ürün dili **Türkçe (`tr-TR`)**'dir. Gelecekteki tüm yeni kullanıcı arayüzleri, belgeler ve raporlar sahip açıkça istemedikçe yalnızca Türkçe geliştirilir. Mevcut İngilizce (`en`) ve Almanca (`de`) çeviri altyapısı korunur. Eksik çeviri anahtarları güvenli biçimde Türkçeye geri düşer.
+
 ## Tasarım koruması
 
 - Kullanıcı onayı olmadan marka renklerini değiştirme. Onay gerektiren görsel değişiklikleri ayrı raporla.
