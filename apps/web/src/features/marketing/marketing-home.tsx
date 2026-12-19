@@ -66,6 +66,7 @@ export function MarketingHome() {
       <nav aria-label={t.footerNav}>
         <Link href="/platform">{t.platform}</Link><Link href="/solutions">{t.solutions}</Link><Link href="/marketplace">{t.marketplace}</Link>
         <Link href="/about">{t.about}</Link><Link href="/contact">{t.contact}</Link>
+        <Link href="/trust">{locale === 'tr' ? 'Güven Merkezi' : locale === 'de' ? 'Vertrauenszentrum (TR)' : 'Trust Center (TR)'}</Link>
         <Link href="/legal">{locale === 'tr' ? 'Yasal belgeler' : locale === 'de' ? 'Rechtliches (TR)' : 'Legal (TR)'}</Link>
       </nav>
       <p>© 2026 FreightOS</p>

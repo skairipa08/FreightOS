@@ -56,7 +56,7 @@ import { OrganizationAccess } from './authorization';
 import { AuditLogs } from './audit-logs';
 import { SchemaPipe, type ApiRequest } from './http';
 import { canonical, json } from './finance-estimates';
-import { availableListing, marketActor, notice } from './marketplace-access';
+import { availableListing, marketActor, pilotActor, notice } from './marketplace-access';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore } from './operations-store';
 import { verifyAssignment, usesVehicle, runningTrip, openTrip } from './trip-rules';
@@ -568,7 +568,7 @@ export class ManifestController {
   @Contract({ ...scoped, query: pageQuerySchema, result: manifestView.array() })
   async list(@Req() req: ApiRequest, @Query(new SchemaPipe(pageQuerySchema)) q: z.infer<typeof pageQuerySchema>) {
     return this.store.write(req, 'marketplace-book', async (tx) => {
-      const { organizationId } = await marketActor(tx, req, 'carrier');
+      const { organizationId } = await pilotActor(tx, req, 'carrier');
       return compareReviewed(
         await tx.sharedPlan.findMany({
           where: { organizationId },
@@ -887,7 +887,7 @@ export class ManifestController {
   @Contract({ ...scoped, body: planRequest, result: manifestView })
   create(@Req() req: ApiRequest, @Body(new SchemaPipe(planRequest)) input: PlanRequest) {
     return this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
-      await marketActor(tx, req, 'carrier');
+      await pilotActor(tx, req, 'carrier');
       const prior = await tx.sharedPlan.findUnique({ where: { id: input.id }, include });
       if (prior) {
         if (prior.organizationId !== organizationId) throw new NotFoundException();
@@ -924,7 +924,7 @@ export class ManifestController {
     @Body(new SchemaPipe(reorderRequest)) body: z.infer<typeof reorderRequest>,
   ) {
     return this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
-      const { userId: actorId } = await marketActor(tx, req, 'carrier');
+      const { userId: actorId } = await pilotActor(tx, req, 'carrier');
       const row = await tx.sharedPlan.findFirst({ where: { id, organizationId, state: 'RUNNING' }, include });
       if (!row?.tripId || !row.trip) throw new NotFoundException();
       if (row.version !== body.version) fail('STALE_VERSION');
@@ -1070,7 +1070,7 @@ export class ManifestController {
     const running = 'origin' in request;
     const eligible = running ? ('RUNNING' as const) : { in: ['DRAFT' as const, 'CONFIRMED' as const] };
     const original = await this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
-      await marketActor(tx, req, 'carrier');
+      await pilotActor(tx, req, 'carrier');
       const plan = await tx.sharedPlan.findFirst({
         where: { id, organizationId, state: eligible },
         include,
@@ -1265,7 +1265,7 @@ export class ManifestController {
       });
     }
     return this.store.write(req, 'marketplace-book', async (tx, organizationId) => {
-      await marketActor(tx, req, 'carrier');
+      await pilotActor(tx, req, 'carrier');
       const current = await tx.sharedPlan.findFirst({
         where: { id, organizationId, version, state: eligible },
       });
@@ -1309,7 +1309,7 @@ export class ManifestController {
   ) {
     const driver = req.scope!.role === 'DRIVER';
     return this.store.write(req, driver ? 'driver-tasks' : 'marketplace-book', async (tx, organizationId) => {
-      const { userId: actorId } = await marketActor(tx, req, 'carrier');
+      const { userId: actorId } = await pilotActor(tx, req, 'carrier');
       const driverId = driver ? await assignedDriver(tx, req) : undefined;
       const row = await tx.sharedPlan.findFirst({ where: { id, organizationId, driverId }, include });
       if (driver && (cmd.action !== 'STOP' || !row?.trip || row.trip.driverId !== driverId))

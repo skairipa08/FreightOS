@@ -21,6 +21,9 @@ enum FreightStatus {
 }
 
 enum AuditAction {
+  TRUST_REQUESTED
+  TRUST_REVIEWED
+  TRUST_EXPORTED
   BILLING_CHANGED
   LOGIN_SUCCEEDED
   LOGIN_FAILED
@@ -2109,4 +2112,116 @@ model BillingUsage {
   api Int @default(0)
   sms Int @default(0)
   @@id([organizationId,period])
+}
+
+model SecurityFactor {
+  userId String @id @db.Uuid
+  secret String
+  enabled Boolean @default(false)
+  recovery String[]
+  lastStep Int @default(-1)
+  failures Int @default(0)
+  lockedUntil DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model SecurityElevation {
+  sessionId String @id @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+}
+
+model SecurityEvent {
+  id String @id @default(uuid()) @db.Uuid
+  actorId String @db.Uuid
+  userId String @db.Uuid
+  organizationId String? @db.Uuid
+  kind String
+  reference String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([userId,createdAt])
+}
+
+model SecurityApproval {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  requestedBy String @db.Uuid
+  approvedBy String? @db.Uuid
+  kind String
+  payload Json
+  digest String
+  expiresAt DateTime @db.Timestamptz(3)
+  state String @default("PENDING")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([organizationId, state, expiresAt])
+}
+
+model TrustPolicy {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  document String
+  version Int
+  kind String
+  title String
+  content String
+  hash String
+  reaccept Boolean
+  effectiveAt DateTime @db.Timestamptz(3)
+  authorId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  reviewerId String? @db.Uuid
+  reviewedAt DateTime? @db.Timestamptz(3)
+  reviewRef String?
+  publishedAt DateTime? @db.Timestamptz(3)
+  publisherId String? @db.Uuid
+  archivedAt DateTime? @db.Timestamptz(3)
+  archivedBy String? @db.Uuid
+
+  @@unique([organizationId, document, version])
+}
+
+model TrustPolicyEvent {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  actorId String @db.Uuid
+  policyId String @db.Uuid
+  document String
+  version Int
+  hash String
+  action String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  sequence Int @default(autoincrement()) @unique
+  @@index([organizationId, actorId, sequence])
+}
+
+model VerificationReview {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  subjectId      String   @db.Uuid
+  reviewerId     String   @db.Uuid
+  revision       Int
+  level          Int      @db.SmallInt
+  status         String   @db.VarChar(16)
+  scope          String   @db.VarChar(180)
+  evidenceRef    String   @db.VarChar(100)
+  reviewedAt     DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt      DateTime? @db.Timestamptz(3)
+
+  @@unique([organizationId, subjectId, revision])
+  @@index([organizationId, reviewedAt])
+}
+
+model TrustRequest {
+  id String @id @db.Uuid
+  organizationId String @db.Uuid
+  userId String @db.Uuid
+  kind String
+  summary String @db.VarChar(800)
+  status String @default("OPEN")
+  revision Int @default(1)
+  reviewerId String? @db.Uuid
+  response String? @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  @@index([organizationId, userId, createdAt])
+  @@index([organizationId, status, createdAt])
 }

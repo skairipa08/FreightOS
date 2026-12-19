@@ -1,3 +1,5 @@
+import { requireAccepted } from './trust-policies';
+import { requireTrustAdmin, requireDualApproval } from './trust-security';
 import { Body, Controller, ForbiddenException, Get, Module, Post, Req } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -19,6 +21,7 @@ import {
   contractEnd,
   inLaunchYear,
   lanes,
+  isolatedLegalTest,
   requireApproval,
   resourceLimit,
   saveTerm,
@@ -130,6 +133,7 @@ class BillingController {
       await this.audit.denied(req);
       throw new ForbiddenException();
     }
+    await requireTrustAdmin(this.db,req);
     const { policy, version } = await catalog(this.db);
     const requests = await this.db.billingEntry.findMany({
       where: { kind: 'request' },
@@ -158,6 +162,7 @@ class BillingController {
   private async execute(req: ApiRequest, c: Admin | Customer, admin: boolean) {
     try {
       return await this.store.write(req, 'settings', async (tx, scope) => {
+        if (admin) await requireTrustAdmin(tx,req);
         const organizationId = 'organizationId' in c ? c.organizationId : scope;
         const actorId = req.scope!.userId;
         const key = (admin ? 'admin:' : 'owner:') + c.key;
@@ -165,6 +170,10 @@ class BillingController {
         if (prior) {
           if (prior.actorId !== actorId || canonical(prior.payload) !== canonical(c)) conflict('KEY_REUSED');
           return { id: prior.id };
+        }
+        if (admin) {
+          const payload = Object.fromEntries(Object.entries(c).filter(([field]) => field !== 'key'));
+          await requireDualApproval(tx, req, 'billing', payload);
         }
         if (!(await tx.organization.findUnique({ where: { id: organizationId } })))
           conflict('UNKNOWN_ORGANIZATION');
@@ -289,6 +298,7 @@ class BillingController {
             const { code, ...terms } = entry.payload as Prisma.JsonObject;
             const term: BillingTerm = termSchema.parse(terms);
             if (term.total > 0) requireApproval(policy, 'paidSubscriptions');
+            if ((term.total > 0 || term.plan.lane === 'shipper') && !isolatedLegalTest()) await requireAccepted(tx, req);
             if (term.plan.lane === 'shipper') requireApproval(policy, 'marketplace');
             const used = await usage(tx, organizationId);
             const count = term.plan.lane === 'carrier' ? used.vehicles : used.listings;

@@ -1,6 +1,9 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Organization, Prisma } from '@prisma/client';
 import type { ApiRequest } from './http';
+import { isolatedLegalTest, requireLegal } from './billing-policy';
+import { requireAccepted } from './trust-policies';
+import { requireVerified } from './trust-verification';
 import { operationConflict } from './operations-store';
 
 export const companyFields = { id: true, name: true, businessVerifiedAt: true } as const;
@@ -12,7 +15,7 @@ export function marketplaceProfile(row: Pick<Organization, 'marketplacePilot' | 
     carrier: row.activities.includes('CARRIER') || row.activities.includes('FORWARDER'), verified: !!row.businessVerifiedAt };
 }
 
-export async function marketActor(tx: Prisma.TransactionClient, request: ApiRequest, as?: 'shipper' | 'carrier') {
+export async function pilotActor(tx: Prisma.TransactionClient, request: ApiRequest, as?: 'shipper' | 'carrier') {
   const scope = request.scope!;
   const row = await tx.organization.findFirst({
     where: { id: scope.organizationId, memberships: { some: { userId: scope.userId } } },
@@ -22,6 +25,16 @@ export async function marketActor(tx: Prisma.TransactionClient, request: ApiRequ
   const profile = marketplaceProfile(row);
   if (!profile.enabled || (!profile.shipper && !profile.carrier) || (as && !profile[as])) throw new ForbiddenException();
   return { ...profile, organizationId: scope.organizationId, userId: scope.userId };
+}
+
+export async function marketActor(tx: Prisma.TransactionClient, request: ApiRequest, as?: 'shipper' | 'carrier') {
+  const actor = await pilotActor(tx, request, as);
+  if (!isolatedLegalTest()) {
+    await requireLegal(tx, false);
+    await requireAccepted(tx, request);
+  }
+  await requireVerified(tx, request, actor.carrier);
+  return actor;
 }
 
 export const availableListing = (organizationId: string, now: Date): Prisma.MarketplaceListingWhereInput => ({

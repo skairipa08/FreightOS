@@ -25,6 +25,10 @@ import { CatalogModule } from './catalog';
 import { MarketplaceModule } from './marketplace';
 import { MatchingModule } from './matching';
 import { RoutingModule } from './routing';
+import { TrustRequestsModule } from './trust-requests';
+import { TrustVerificationModule } from './trust-verification';
+import { TrustPoliciesModule } from './trust-policies';
+import { TrustSecurityModule } from './trust-security';
 import { BillingModule } from './billing';
 import { PilotModule } from './pilot';
 import { TripsModule } from './trips';
@@ -59,7 +63,7 @@ class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
   OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
-  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule] })
+  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule] })
 class AppModule {}
 
 export async function createApp() {
@@ -126,7 +130,7 @@ export async function createApp() {
       sendError(response, apiRequest.requestId, 429);
     },
   }));
-  app.use('/' + prefix + '/account', rateLimit({
+  app.use(['/' + prefix + '/account', '/' + prefix + '/security'], rateLimit({
     windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 120 : 30, standardHeaders: 'draft-8', legacyHeaders: false,
     validate: { xForwardedForHeader: false },
     skip: request => request.method !== 'POST',

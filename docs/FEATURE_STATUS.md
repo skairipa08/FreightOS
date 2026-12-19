@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
+
+Pilot hesapta belge ve izin geçmişi, kişisel veri talepleri, kapatma incelemesi, yönetici MFA, çift onay ve 0–5 doğrulama düzeyleri var. Pazaryeri sunucuda denetlenir. Harici sicil ve alt işleyen doğrulaması açık.
+
 ## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
 
 Recurring transport remains planned. Assigned driver access and refused delivery redirects are integrated for review.

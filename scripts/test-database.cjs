@@ -46,6 +46,10 @@ switch (process.argv[2]) {
       'dist/test/pilot.integration.test.js',
       'dist/test/consolidation.integration.test.js',
       'dist/test/billing.integration.test.js',
+      'dist/test/security.integration.test.js',
+      'dist/test/trust-policies.integration.test.js',
+      'dist/test/verification.integration.test.js',
+      'dist/test/trust-requests.integration.test.js',
     ]) {
       run(api, ['--test', file], env);
     }

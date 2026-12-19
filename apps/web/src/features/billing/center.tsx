@@ -2,7 +2,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { billingCenter, billingPolicy, type BillingPolicy, type BillingPlan } from '@freightos/contracts';
-import { request } from '../private-workspace/api-client';
+import { DualApproval } from '../accounts/trust-security';
+import { request, ApiError } from '../private-workspace/api-client';
 import { useCommand } from './dashboard';
 
 const labels: Record<string, [string, string]> = {
@@ -277,7 +278,7 @@ export default function Center({
   const [custom, setCustom] = useState<BillingPlan>();
   const data = query.data;
   if (!data)
-    return <button onClick={() => query.refetch()}>{query.error ? t('Yeniden dene', 'Retry') : '…'}</button>;
+    return <><p>Yönetim işlemleri için Güven Merkezi üzerinden iki aşamalı doğrulamayı tamamlayın.</p><button onClick={() => query.refetch()}>{query.error ? t('Yeniden dene', 'Retry') : '…'}</button></>;
   const plan = custom ?? data.policy.plans[0];
   return (
     <fieldset disabled={action.isPending}>
@@ -465,6 +466,10 @@ export default function Center({
           </details>
         </fieldset>
       </article>
+      {action.error instanceof ApiError && action.error.code==='DUAL_REQUIRED' && action.variables && <>
+        <DualApproval organizationId={organizationId} kind="billing" payload={action.variables}/>
+        <button type="button" onClick={()=>action.mutate(action.variables!)}>Onaylanan işlemi uygula</button>
+      </>}
       {action.error && <p role="alert">{action.error.message}</p>}
       {action.isSuccess && <p role="status">{t('Kaydedildi', 'Saved')}</p>}
     </fieldset>

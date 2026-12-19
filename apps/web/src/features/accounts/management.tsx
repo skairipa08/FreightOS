@@ -12,6 +12,8 @@ import { PasswordField, profileInput } from './account-page';
 import { accountApi } from './api';
 import { localizedError, roleKey, stateKey, useAccountLocale } from './i18n';
 import { OrganizationForm } from './organization-form';
+import { ApiError } from '../private-workspace/api-client';
+import { DualApproval } from './trust-security';
 import { SettingsLayout } from './settings-layout';
 
 export function SecuritySettings({ userId }: { userId: string }) {
@@ -102,6 +104,7 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
   const [failure, setFailure] = useState('');
   const [pending, setPending] = useState(false);
   const driverHint = locale==='tr'?'Sürücü için doğrulanmış hesap e-postası tek bir aktif sürücü kartındaki iş e-postasıyla eşleşmelidir.':locale==='de'?'Die bestätigte E-Mail muss genau einem aktiven Fahrerprofil entsprechen.':'The verified email must match the work email on exactly one active driver profile.';
+  const [approval,setApproval]=useState<{kind:string;payload:object}>();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [removeUser, setRemoveUser] = useState<{ id: string; email: string } | null>(null);
   const key = ['private', userId, 'team', organization.id];
@@ -110,18 +113,27 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
   const roles = organization.role === 'OWNER' ? ['ADMIN', 'DISPATCHER', 'DRIVER', 'VIEWER'] as const : ['DISPATCHER', 'DRIVER', 'VIEWER'] as const;
   const canManage = (role: Organization['role']) => role !== 'OWNER' && (organization.role === 'OWNER' || role !== 'ADMIN');
 
-  async function submit(work: () => Promise<unknown>) {
+  async function submit(work: () => Promise<unknown>, ticket?: {kind:string;payload:object}) {
+    setApproval(undefined);
     setPending(true); setFeedback(''); setFailure('');
     try {
       await work();
       setFeedback(t.updated);
       await client.invalidateQueries({ queryKey: key });
-    } catch (cause) { setFailure(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t)); }
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === 'DUAL_REQUIRED') setApproval(ticket);
+      if (cause instanceof ApiError && (cause.code === 'MFA_REQUIRED' || cause.code === 'DUAL_REQUIRED')) {
+        setFailure(cause.message);
+        return;
+      }
+      setFailure(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t));
+    }
     finally { setPending(false); }
   }
 
   return <SettingsLayout>
     {feedback && <Toast>{feedback}</Toast>}
+    {approval && !inviteOpen && <DualApproval organizationId={organization.id} {...approval}/>}
     {failure && !inviteOpen && !removeUser && <p role="alert">{failure}</p>}
     <p className="finance-notice">{driverHint}</p>
     {(members.error || invitations.error) && <p role="alert">{localizedError(members.error ?? invitations.error, t)}</p>}
@@ -136,9 +148,10 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
         await accountApi.invite(organization.id, invitationInput.parse({ email: values.get('email'), role: values.get('role'), locale }));
         element.reset();
         setInviteOpen(false);
-      });
+      },{kind:'admin-invite',payload:{email:String(values.get('email')).trim().toLowerCase()}});
     }}>
       <h2>{t.inviteTitle}</h2>
+      {approval && <DualApproval organizationId={organization.id} {...approval}/>}
       <p className="finance-notice">{driverHint}</p>
       <div className="private-fields">
         <label>{t.email}<input name="email" type="email" required maxLength={254} /></label>
@@ -178,7 +191,7 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
           <td>{canManage(member.role) ?
             <select aria-label={t.role + ' · ' + member.email} disabled={pending} value={member.role} onChange={event => {
             const body = roleInput.parse({ role: event.target.value });
-            void submit(() => accountApi.role(organization.id, member.userId, body));
+            void submit(() => accountApi.role(organization.id, member.userId, body),{kind:'admin-role',payload:{userId:member.userId}});
           }}>{roles.map(role => <option key={role} value={role}>{t[roleKey[role]]}</option>)}</select> :
             <StatusBadge>{t[roleKey[member.role]]}</StatusBadge>}</td>
           <td>{canManage(member.role) && <Button className="secondary" disabled={pending} onClick={() => {
@@ -195,7 +208,7 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
         <div><strong>{item.email}</strong><p>{t[roleKey[item.role]]}</p></div>
         <StatusBadge muted={item.state !== 'PENDING'}>{t[stateKey[item.state]]}</StatusBadge>
         {(item.state === 'PENDING' || item.state === 'EXPIRED') && canManage(item.role) && <div className="private-actions">
-          <Button className="secondary" disabled={pending} onClick={() => void submit(() => accountApi.resend(organization.id, item.id))}>{t.resend}</Button>
+          <Button className="secondary" disabled={pending} onClick={() => void submit(() => accountApi.resend(organization.id, item.id),{kind:'admin-invite',payload:{email:item.email}})}>{t.resend}</Button>
           <Button className="secondary" disabled={pending} onClick={() => void submit(() => accountApi.revoke(organization.id, item.id))}>{t.cancelInvite}</Button>
         </div>}
       </li>)}</ul>

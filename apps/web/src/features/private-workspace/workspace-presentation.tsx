@@ -14,7 +14,7 @@ import { useOperationsCopy } from './operations-copy';
 
 import { useMarketCopy, type MarketView } from './marketplace-copy';
 
-export type WorkspaceView = MarketView | 'overview' | 'pilot' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'planning' | 'routes' | 'documents' | 'finance' | 'cpie' | 'company' | 'team' | 'security';
+export type WorkspaceView = MarketView | 'overview' | 'pilot' | 'freight' | 'fleet' | 'drivers' | 'trips' | 'planning' | 'routes' | 'documents' | 'finance' | 'cpie' | 'company' | 'team' | 'security' | 'trust';
 
 export function CompanySwitcher({ companies, active, select }: {
   companies: Organization[]; active: Organization; select: (id: string) => void;
@@ -94,6 +94,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
     ...markets.map(id => ({ id, label: market.titles[id], icon: marketIcons[id], available: true })),
     { id: 'company', label: t.companySettings, icon: Building2, available: !demo && active?.role === 'OWNER' },
     { id: 'team', label: t.team, icon: Users, available: !demo && (active?.role === 'OWNER' || active?.role === 'ADMIN') },
+    { id: 'trust', label: market.tr('Güven Merkezi','Trust Center','Vertrauenszentrum'), icon: FileText, available: !demo && Boolean(active) },
     { id: 'security', label: t.security, icon: ShieldCheck, available: !demo },
   ] as const;
   const groups: { label: string; ids: WorkspaceView[] }[] = [
@@ -102,7 +103,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
     { label: market.tr('Operasyon', 'Operations', 'Disposition'), ids: ['freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'documents'] },
     { label: finance.label('finance'), ids: ['finance', 'cpie'] },
     { label: market.tr('İletişim', 'Communication', 'Kommunikation'), ids: ['marketMessages', 'marketNotices'] },
-    { label: market.tr('Yönetim', 'Administration', 'Verwaltung'), ids: ['company', 'team', 'security'] },
+    { label: market.tr('Yönetim', 'Administration', 'Verwaltung'), ids: ['company', 'team', 'security', 'trust'] },
   ];
   const title = pages.find(page => page.id === view)?.label ?? t.workspace;
   const pageHasHeading = ['fleet', 'drivers', 'trips', 'planning', 'routes', 'documents', 'finance'].includes(view);

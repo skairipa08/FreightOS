@@ -1,0 +1,11 @@
+.policy-log { min-width:0; overflow-wrap:anywhere; color:var(--fos-text-primary); }
+.policy-log :is(article,details,form) { padding-block:14px; border-top:1px solid var(--fos-border-default); }
+.policy-log :is(p,small) { display:block; margin:8px 0; color:var(--fos-text-secondary); }
+.policy-log summary { cursor:pointer; font-weight:600; padding:6px 0; }
+.policy-log a { display:inline-block; text-decoration:underline; margin:10px 16px 10px 0; }
+.policy-log pre { white-space:pre-wrap; font:inherit; max-height:320px; overflow:auto; padding:12px; background:var(--fos-bg-surface); }
+.policy-log ins { text-decoration:underline; font-weight:700; }
+.policy-log form { display:grid; gap:12px; max-width:700px; }
+.policy-log label { min-width:0; }
+.policy-log :is(input:not([type=checkbox]),select,textarea) { display:block; width:100%; min-width:0; padding:10px; margin-top:6px; color:inherit; background:var(--fos-bg-surface); border:1px solid var(--fos-border-control); border-radius:5px; }
+.policy-log .button { max-width:100%; white-space:normal; margin:4px 8px 4px 0; }

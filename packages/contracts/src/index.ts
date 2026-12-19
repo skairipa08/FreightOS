@@ -107,3 +107,4 @@ export * from './routing';
 export * from './documents';
 export * from './pilot';
 export * from './billing';
+export * from './trust-requests';

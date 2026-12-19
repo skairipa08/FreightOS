@@ -103,7 +103,7 @@ async function main(action) {
     assert.ok(!fs.existsSync(envFile) && (!fs.existsSync(home) || !fs.readdirSync(home).length), 'Use a fresh checkout. Existing files preserved.');
     fs.mkdirSync(home, { recursive: true });
     const privateRoot = join(process.env.LOCALAPPDATA, 'FreightOS', randomUUID());
-    const lines = ['FREIGHTOS_LOCAL_PILOT=1', 'DEV_SEED_PASSWORD=' + secret(),
+    const lines = ['FREIGHTOS_LOCAL_PILOT=1', 'SECURITY_MFA_KEY=' + secret(), 'DEV_SEED_PASSWORD=' + secret(),
       'LOCAL_MAILBOX="' + join(privateRoot, 'mailbox') + '"', 'DOCUMENT_STORAGE_ROOT="' + join(privateRoot, 'documents') + '"'];
     for (const [key, name, port] of databases) {
       const password = secret();

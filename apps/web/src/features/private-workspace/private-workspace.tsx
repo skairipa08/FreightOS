@@ -26,6 +26,7 @@ import { Listings } from './listings';
 import { WorkspaceRequestProvider } from './workspace-request';
 import { isMarketView, marketViews } from './marketplace-copy';
 
+const Trust = dynamic(()=>import('../trust/center'),{loading:LoadingSkeleton});
 const Billing = dynamic(()=>import('../billing/dashboard'),{loading:LoadingSkeleton});
 const MarketplaceWorkspace = dynamic(() => import('./marketplace-workspace'), { loading: LoadingSkeleton });
 const MarketplaceMetrics = dynamic(() => import('./marketplace-workspace').then(module => module.MarketplaceMetrics), { loading: LoadingSkeleton });
@@ -122,7 +123,7 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const params = useSearchParams();
   const selected = params.get('organization');
   const requested = params.get('view');
-  const views: WorkspaceView[] = ['pilot', 'freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'documents', 'finance', 'company', 'team', 'security', ...marketViews];
+  const views: WorkspaceView[] = ['pilot', 'freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'documents', 'finance', 'company', 'team', 'security', 'trust', ...marketViews];
   const view = views.find(item => item === requested) ?? 'overview';
   const [page, setPage] = useState(1);
   const [booking, setBooking] = useState<{ organizationId: string; freightId: string; pickupAt: string; deliveryAt: string; title: string }>();
@@ -172,14 +173,15 @@ function Organizations({ user, expire, signOut, signingOut, signOutError }: {
   const selector = active && organizations.data &&
     <CompanySwitcher active={active} companies={organizations.data.items} select={id => navigate('organization', id)} />;
 
+  const trust = active && view==='trust' && <Trust key={user.id+active.id} organizationId={active.id} userId={user.id}/>;
   if(active?.role==='DRIVER')return <PrivateShell user={user} signOut={signOut} signingOut={signingOut} error={signOutError}
-    active={active} markets={[]} switcher={selector} view={view==='security'?'security':'overview'} changeView={setView}>
+    active={active} markets={[]} switcher={selector} view={view==='security'||view==='trust'?view:'overview'} changeView={setView}>
     {organizations.data && organizations.data.total>organizations.data.limit && <Pagination page={page} limit={organizations.data.limit} total={organizations.data.total} change={setPage}/>}
-    {view==='security'?<SecuritySettings userId={user.id}/>:<DriverWorkspace key={active.id} organization={active} userId={user.id} expire={expire}/>}
+    {trust || (view==='security'?<SecuritySettings userId={user.id}/>:<DriverWorkspace key={active.id} organization={active} userId={user.id} expire={expire}/>)}
   </PrivateShell>;
   return <PrivateShell user={user} signOut={signOut} signingOut={signingOut} error={signOutError}
     active={active} markets={allowedMarkets} switcher={selector} view={currentView} changeView={setView}>
-    {currentView === 'security' ? <SecuritySettings userId={user.id} /> : <>
+    {trust ? trust : currentView === 'security' ? <SecuritySettings userId={user.id} /> : <>
       {organizations.isPending && <LoadingSkeleton />}
       {organizations.error && <ErrorState error={organizations.error} retry={unauthorized(organizations.error) ? expire : () => void organizations.refetch()} />}
       {organizations.data && !active && <div className="private-panel">

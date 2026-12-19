@@ -212,6 +212,16 @@ async function verify() {
     assert.deepEqual(await db.organizationMembership.findUniqueOrThrow({ where: membershipKey }),
       { ...member, driverId: null });
     console.log('Driver upgrade preserved the owner membership without assigning a driver.');
+    await db.$disconnect();
+    applyMigration('202612170001_admin_security', '202612170002_policies', '202612170003_verification',
+      '202612170004_trust_requests');
+    assert.deepEqual(await db.organizationMembership.findUniqueOrThrow({ where: membershipKey }),
+      { ...member, driverId: null });
+    assert.equal(await db.trustPolicyEvent.count(), 0);
+    assert.equal(await db.verificationReview.count(), 0);
+    assert.equal(await db.securityFactor.count(), 0);
+    assert.equal(await db.trustRequest.count(), 0);
+    console.log('Trust upgrade preserved membership and created no acceptance or verification history.');
   } finally { await db.$disconnect(); }
 }
 

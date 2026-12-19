@@ -43,6 +43,9 @@ class AuthService implements OnModuleInit {
 
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + sessionAgeMs);
+    const device = request.headers.cookie?.match(/(?:^|;\s*)freightos_device=([\w-]{43})(?=;|$)/u)?.[1]
+      ?? randomBytes(32).toString('base64url');
+    const reference = digest(user.id + ':' + device);
     await this.db.$transaction(async tx => {
       const current = await tx.user.updateMany({
         where: { id: user.id, passwordHash: user.passwordHash, disabledAt: null },
@@ -56,10 +59,12 @@ class AuthService implements OnModuleInit {
           data: { revokedAt: new Date() },
         });
       }
+      const known = await tx.securityEvent.findFirst({where:{userId:user.id,kind:'NEW_DEVICE',reference}});
+      if (!known) await tx.securityEvent.create({data:{userId:user.id,actorId:user.id,kind:'NEW_DEVICE',reference}});
       await tx.session.create({ data: { userId: user.id, tokenHash: digest(token), expiresAt } });
       await this.audit.record(request, 'LOGIN_SUCCEEDED', { actorId: user.id }, tx);
     });
-    return { token, identity: { id: user.id, email: user.email, expiresAt: expiresAt.toISOString() } };
+    return { token, device, identity: { id: user.id, email: user.email, expiresAt: expiresAt.toISOString() } };
   }
 
   async authenticate(request: ApiRequest) {
@@ -112,8 +117,9 @@ class AuthController {
   @Contract({ result: identitySchema, body: loginSchema, errors: [401, 403, 413, 415] })
   async login(@Body(new SchemaPipe(loginSchema)) input: Login, @Req() request: ApiRequest,
     @Res({ passthrough: true }) response: Response): Promise<Identity> {
-    const { token, identity } = await this.auth.login(input, request);
+    const { token, device, identity } = await this.auth.login(input, request);
     response.cookie(sessionCookie, token, { ...this.cookieOptions(), maxAge: sessionAgeMs });
+    response.cookie('freightos_device', device, { ...this.cookieOptions(), maxAge: 90 * 86400000 });
     return identity;
   }
 

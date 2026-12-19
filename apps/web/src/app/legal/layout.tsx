@@ -12,6 +12,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <a className="s2-skip" href="#legal-main">İçeriğe geç</a>
     <SiteHeader copy={homeCopy.tr} />
     <main id="legal-main">{children}</main>
-    <footer><div className="law-wrap"><FileClock size={17}/> TR-0.2 · 16 Aralık 2026 <Link href="/legal">Tüm yasal belgeler</Link></div></footer>
+    <footer><div className="law-wrap"><FileClock size={17}/> TR-0.2 · 16 Aralık 2026 <Link href="/legal">Tüm yasal belgeler</Link> <Link href="/trust">Güven Merkezi</Link></div></footer>
   </div>;
 }

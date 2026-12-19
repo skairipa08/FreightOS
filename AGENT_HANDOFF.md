@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | PR-01 |
-| Aktif Git dalı | codex/pilot-release-baseline |
-| Başlangıç commit'i | fc830cb61072143817dba275666eda06db388f72 |
-| Son checkpoint commit'i | 5fc32cc402e216991b5d2a1d7aefdfd38cd86993 |
-| Görev başlangıç zamanı | 2026-12-16T18:07:00.1507145+03:00 |
-| Son güncelleme zamanı | 2026-12-16T18:16:00.7053732+03:00 |
+| Aktif sprint | PR-02 |
+| Aktif Git dalı | codex/pilot-trust |
+| Başlangıç commit'i | 0ac3777a371d1c63e9beb8c2d51a82c689cce733 |
+| Son checkpoint commit'i | aa514a3 |
+| Görev başlangıç zamanı | 2026-12-16T18:26:48.6321941+03:00 |
+| Son güncelleme zamanı | 2026-12-19T17:36:42.325332+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | pr01/FreightOS |
-| Sonraki görev | Review the integrated pilot in #25 and final Quality results |
+| Aktif çalışma alanı | pr02/FreightOS |
+| Sonraki görev | PR #26 son Quality sonuçlarını ve bağımsız incelemeyi kontrol et |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -769,3 +769,7 @@ Driver branch c99ea85, PR #15. Reproduced the missing driverId at Sprint 04. Sco
 ### 2026-12-16T18:16:00.7053732+03:00 · Codex GPT-6 · PR-01 integration · REVIEW_REQUIRED
 
 pr01/FreightOS · codex/pilot-release-baseline · fc830cb → 0685225 → 2aaea5e → 5fc32cc. Integrated #14 and repaired #15 (4e27bc7) into the pilot only. Both migration files retained, no dependency changes. [Evidence and rollback](docs/pilot-readiness/PR-01.md). Build, typecheck, lint, 105 unit, 45 integration, 40+9 browser, 19 migrations, restore and extra driver browser checks passed after the documented reruns. Check [#25](https://github.com/skairipa08/FreightOS/pull/25) for published docs SHA and final CI. No production actions or main merge.
+
+### 2026-12-19T17:36:42.325332+03:00 · Codex GPT-6 · PR-02 · REVIEW_REQUIRED
+
+pr02/FreightOS · codex/pilot-trust · 0ac3777 → aa514a3. [Taslak #26](https://github.com/skairipa08/FreightOS/pull/26) PR-01 dalını hedefliyor. [Testler, Semgrep bulguları, yerel ekran görüntüleri, geçiş ve geri dönüş](docs/pilot-readiness/PR-02.md). Hukuki onay, saklama ve sağlayıcı hakları bekliyor. Ana dala birleştirme yapılmadı.
