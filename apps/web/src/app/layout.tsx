@@ -4,7 +4,13 @@ const version = process.env.NODE_ENV === 'development' ? process.env.FREIGHTOS_V
 export const metadata: Metadata = {
   title: version
     ? { default: 'FreightOS ' + version, template: '%s · ' + version }
-    : 'FreightOS — European freight intelligence',
-  description: 'A clearer operating picture for European road freight. Early access demo.',
+    : 'FreightOS — Avrupa karayolu taşımacılığı zekâsı',
+  description: 'Avrupa karayolu taşımacılığı için daha net operasyon resmi. Erken erişim demosu.',
 };
-export default function RootLayout({children}:{children:React.ReactNode}) { return <html lang="en" data-scroll-behavior="smooth"><body>{children}</body></html>; }
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="tr" data-scroll-behavior="smooth">
+      <body>{children}</body>
+    </html>
+  );
+}
