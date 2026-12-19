@@ -811,3 +811,12 @@ master_stabilization_v1 · `integration/master-stabilization-v1` · `c9f7dd8` �
 - `F1–F6` filo preset panelindeki sabit Türkçe dizeler (`fleet.tsx` + `fleet-marketplace-presets.ts`) tam TR/EN uyumlu hale getirildi (`summaryEn` eklendi).
 - 39 demo profilinin tamamı (`P1–P8`, `R1–R5`, `M1–M6`, `C1–C6`, `F1–F6`, `L1–L8`) TR/EN olarak doğrulandı.
 - `tests/e2e/localization-tr-en.spec.ts` ve `docs/audit/LOCALIZATION_AUDIT.md` eklendi. Faz 12 dürüst olarak `PARTIAL` (backend hata/PDF/e-posta satır satır taraması açık). `main` dalına merge yapılmadı.
+
+### 2026-12-20T01:55:00+03:00 · Antigravity · Final Local Runtime & Backend Acceptance · REVIEW_REQUIRED
+
+master_stabilization_v1 · `integration/master-stabilization-v1` · `5014bbd` → mevcut final kabul commit'i.
+- Başlatıcı iyileştirmesi: `scripts/start-master.ps1` içine Node.js/pnpm kontrolü, `.data/windows-dev/master-start.log` günlüğü (`Start-Transcript`), `5433`/`3001`/`3000` port kontrolü, ilgisiz süreçlere dokunmadan uyarı, PG17 durum/başlatma ve sağlık kontrollü tarayıcı açılışı eklendi (`-DryRun` doğrulandı).
+- Tek geçiş tam Playwright E2E: `pnpm test:e2e` → **43/43 GEÇTİ** (3,0 dk; `design-lock`: `cpie { pixels: 0, tiles: 0 }`, `pilot { pixels: 0, tiles: 0 }`, `marketplace { pixels: 0.0054 }`, `routes { pixels: 0.0015 }`, `documents { pixels: 0.0002 }`, `overview { pixels: 0.0010 }`).
+- İzole PG17 backend doğrulaması: `node --env-file=.env scripts/run-isolated-integration.cjs` → **`ISOLATED_INTEGRATION_STATUS=PASSED`** (**12/12 dosya, 45/45 test, 0 hata**; geçici şema `audit_iso_mxv0hr1q_7r` oluşturuldu ve temizlendi); `pnpm test:migration` → **`EXIT 0`** (19 migration + yükseltme zinciri + temiz kurulum).
+- Build / kalite / güvenlik: `pnpm build` (8 paket, 52 statik sayfa), `pnpm lint` (0 hata, 2 mevcut TanStack Table uyarısı), `pnpm typecheck`, `pnpm test` (**102/102**), yeni preset birim testleri (**9/9**) ve `pnpm audit --audit-level moderate` (bilinen açık yok) **GEÇTİ**.
+- Kalan engeller: `test:e2e:backend`, `3000` (PID `26772`) ve `3001` (PID `31828`) portlarının harici `pr02/FreightOS` worktree süreçlerince kullanılması ve `routes-manifest.json` içinde `3001`'in build anında sabitlenmesi nedeniyle **BLOCKED**. Kalıcı localhost oturumu için kullanıcı `START_MASTER_FREIGHTOS.cmd` dosyasını çift tıklamalıdır. Faz 12 (backend/PDF/e-posta TR/EN taraması) dürüst olarak `PARTIAL`. `main` dalına merge yapılmadı.
