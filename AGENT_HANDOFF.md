@@ -803,3 +803,11 @@ master_stabilization_v1 · `integration/master-stabilization-v1` · `4b822d7` �
 - UI entegrasyonu (`design-lock` uyumlu): `fleet.tsx` (`F1–F6` özet paneli, `demo` only, yinelenen kayıt oluşturmaz) ve `marketplace-editor.tsx` (`L1–L8` form ön doldurma, otomatik yayınlama yok).
 - Dürüst etiketleme: `C4` etiketi kanıtsız "Kârlı konsolidasyon" yerine **"Yüksek doluluklu konsolidasyon (3 LTL yük)"** (`c4-high-utilization`) olarak düzeltildi.
 - Doğrulama: `cpie-presets.test.ts` + `matching-consolidation-presets.test.ts` + `fleet-marketplace-presets.test.ts` (**9/9**), `web` build/lint/typecheck yeşil, `design-lock / marketplace` (`pixels: 0.0054`), `matching-consolidation-presets.spec.ts` (**1/1**), `matching.spec.ts` (**1/1**). `main` dalına merge yapılmadı.
+
+### 2026-12-20T01:49:00+03:00 · Antigravity · TR/EN Localization Sprint · REVIEW_REQUIRED
+
+master_stabilization_v1 · `integration/master-stabilization-v1` · `c9f7dd8` → mevcut commit.
+- 9 public `[slug]` tanıtım sayfası (`apps/web/src/features/marketing/interior-page.tsx`) tamamen Türkçe varsayılan + İngilizce geçiş + dil seçiciyle yerelleştirildi.
+- `F1–F6` filo preset panelindeki sabit Türkçe dizeler (`fleet.tsx` + `fleet-marketplace-presets.ts`) tam TR/EN uyumlu hale getirildi (`summaryEn` eklendi).
+- 39 demo profilinin tamamı (`P1–P8`, `R1–R5`, `M1–M6`, `C1–C6`, `F1–F6`, `L1–L8`) TR/EN olarak doğrulandı.
+- `tests/e2e/localization-tr-en.spec.ts` ve `docs/audit/LOCALIZATION_AUDIT.md` eklendi. Faz 12 dürüst olarak `PARTIAL` (backend hata/PDF/e-posta satır satır taraması açık). `main` dalına merge yapılmadı.
