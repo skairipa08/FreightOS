@@ -794,3 +794,12 @@ master_stabilization_v1 · `integration/master-stabilization-v1` · `fd488d3` �
 - Merkezi presetler: `apps/web/src/features/demo-workspace/consolidation-presets.ts` (`M1`–`M6` eşleştirme/dönüş yükü ve `C1`–`C6` konsolidasyon; doğrudan `@freightos/matching` `occupancy()` motorunu kullanır).
 - UI entegrasyonu (`design-lock` uyumlu): `marketplace-matching.tsx` (`M1`–`M6` tek tık filtre/sıralama + arama tetikleyici) ve `consolidation-preset-sandbox.tsx` → `manifest-planner.tsx` (`/app/jobs`, `context.demo`, canlı kapasite düzenleme + sıfırlama + `hard` red kodları).
 - Doğrulama: `tests/unit/matching-consolidation-presets.test.ts` (**3/3**), `tests/e2e/matching-consolidation-presets.spec.ts` (**1/1**), `consolidation.spec.ts` (**3/3**), `matching.spec.ts` (**1/1**), `design-lock / marketplace` (**`pixels: 0.0054`**), `web` build/lint/typecheck yeşil. `main` dalına merge yapılmadı.
+
+### 2026-12-19T19:52:00+03:00 · Antigravity · Fleet/Marketplace/Matching State Sprint · REVIEW_REQUIRED
+
+master_stabilization_v1 · `integration/master-stabilization-v1` · `4b822d7` → mevcut commit.
+- Stale React state düzeltmesi: `marketplace-matching.tsx` içinde `buildPayload` ve `searchMutation` açık `overrides` argümanlarıyla ilk tıklamada seçilen preset değerlerini gönderecek şekilde düzeltildi.
+- Merkezi presetler: `fleet-marketplace-presets.ts` (`F1`–`F6` filo profilleri: 1, 5, 10, karma, panelvan, 30 araç; `L1`–`L8` pazaryeri ilan şablonları).
+- UI entegrasyonu (`design-lock` uyumlu): `fleet.tsx` (`F1–F6` özet paneli, `demo` only, yinelenen kayıt oluşturmaz) ve `marketplace-editor.tsx` (`L1–L8` form ön doldurma, otomatik yayınlama yok).
+- Dürüst etiketleme: `C4` etiketi kanıtsız "Kârlı konsolidasyon" yerine **"Yüksek doluluklu konsolidasyon (3 LTL yük)"** (`c4-high-utilization`) olarak düzeltildi.
+- Doğrulama: `cpie-presets.test.ts` + `matching-consolidation-presets.test.ts` + `fleet-marketplace-presets.test.ts` (**9/9**), `web` build/lint/typecheck yeşil, `design-lock / marketplace` (`pixels: 0.0054`), `matching-consolidation-presets.spec.ts` (**1/1**), `matching.spec.ts` (**1/1**). `main` dalına merge yapılmadı.
