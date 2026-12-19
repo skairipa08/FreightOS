@@ -27,6 +27,7 @@ import { useMarketCopy } from './marketplace-copy';
 import { formatOperationTime } from './operations-time';
 import { OperationPager, OperationResult, type OperationContext } from './operations-ui';
 import { useWorkspaceRequest } from './workspace-request';
+import { MATCHING_DEMO_PRESETS } from '../demo-workspace/consolidation-presets';
 
 type Translator = (trText: string, enText: string, deText: string) => string;
 
@@ -646,6 +647,26 @@ export function SmartMatchingPanel({
                   placeholder={tr('Örn. 120', 'e.g. 120', 'z. B. 120')}
                 />
               </FormField>
+            </div>
+            <div className="private-actions" style={{ marginTop: 10 }}>
+              {MATCHING_DEMO_PRESETS.map(preset => (
+                <Button
+                  key={preset.id}
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setSortBy(preset.sortBy);
+                    setOriginCountry(preset.originCountry);
+                    setDestinationCountry(preset.destinationCountry);
+                    setSyntheticLoadedKm(preset.syntheticLoadedKm);
+                    setSyntheticEmptyKm(preset.syntheticEmptyKm);
+                    setPage(1);
+                    searchMutation.mutate(1);
+                  }}
+                >
+                  {preset.code} · {tr(preset.labelTr, preset.labelEn, preset.labelDe)}
+                </Button>
+              ))}
             </div>
           </details>
 

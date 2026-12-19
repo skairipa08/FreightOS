@@ -27,6 +27,7 @@ import { formatOperationTime } from './operations-time';
 import { useDocumentsApi } from './documents-api';
 import { VehicleMark } from './vehicle-mark';
 import { EpodPanel } from './epod-panel';
+import { ConsolidationPresetSandbox } from './consolidation-preset-sandbox';
 import './manifest.css';
 
 type Booking = z.infer<typeof marketBooking>;
@@ -1555,6 +1556,7 @@ export function ManifestPlanner({
           )}
         </div>
       </div>
+      {context.demo && <ConsolidationPresetSandbox />}
     </section>
   );
 }
