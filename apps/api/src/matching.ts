@@ -69,6 +69,30 @@ function resolveCandidateDistance(
   });
 }
 
+/**
+ * AUD-35: Derive effective working wait hours from a routed alternative without inventing
+ * a 120-minute fallback on top of traffic delay or double-counting embedded delays.
+ * - Explicit caller waitHours always wins.
+ * - When trafficSummary.includedInProviderEta is true, traffic delay is already in drivingMinutes/ETA.
+ * - When neither operational wait nor non-embedded traffic delay is reported, returns undefined
+ *   so the documented baseline waiting policy (options.waitHours ?? '2') applies unchanged.
+ */
+export function resolveRouteWaitHours(
+  alt: {
+    trafficSummary?: { totalDelayMinutes?: number | null; includedInProviderEta?: boolean | null } | null;
+    driverCompliance?: { totalWaitMinutes?: number | null } | null;
+  } | null | undefined,
+  explicitWaitHours?: string | null,
+): string | undefined {
+  if (explicitWaitHours !== undefined && explicitWaitHours !== null) return explicitWaitHours;
+  if (!alt) return undefined;
+  const embedded = Boolean(alt.trafficSummary?.includedInProviderEta);
+  const trafficDelayMin = embedded ? 0 : Math.max(0, alt.trafficSummary?.totalDelayMinutes ?? 0);
+  const complianceWaitMin = Math.max(0, alt.driverCompliance?.totalWaitMinutes ?? 0);
+  if (trafficDelayMin === 0 && complianceWaitMin === 0) return undefined;
+  return ((complianceWaitMin + trafficDelayMin) / 60).toFixed(2);
+}
+
 @Injectable()
 export class MatchingService {
   constructor(
@@ -124,9 +148,15 @@ export class MatchingService {
       ) {
         finance.fuelPrice = bundle.fuel.diesel.priceTry;
         finance.fuelPriceCurrency = 'TRY';
+        const isPartialCorridorFuel =
+          plates.length > 1
+          && bundle.fuel.diesel.granularity !== 'NATIONAL'
+          && bundle.fuel.diesel.provincePlateCode !== null;
         finance.fuelSource = {
-          label: `${bundle.fuel.diesel.provider}:${bundle.fuel.diesel.effectiveDate}:${bundle.fuel.diesel.granularity}`,
-          evidence: bundle.fuel.diesel.provider.startsWith('EPDK') ? 'A' : 'B',
+          label: isPartialCorridorFuel
+            ? `${bundle.fuel.diesel.provider}:${bundle.fuel.diesel.effectiveDate}:${bundle.fuel.diesel.granularity}:PARTIAL_CORRIDOR(${bundle.fuel.diesel.provincePlateCode}/${plates.join(',')})`
+            : `${bundle.fuel.diesel.provider}:${bundle.fuel.diesel.effectiveDate}:${bundle.fuel.diesel.granularity}`,
+          evidence: !isPartialCorridorFuel && bundle.fuel.diesel.provider.startsWith('EPDK') ? 'A' : 'B',
         };
       }
     } catch {
@@ -369,6 +399,8 @@ export class MatchingService {
         ?? (selectedRouteAlt ? selectedRouteAlt.emptyDistanceKm.toFixed(2) : undefined)
         ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
       const effectiveDriveHours = tomtom?.driveHours ?? (selectedRouteAlt ? (selectedRouteAlt.totalDrivingMinutes / 60).toFixed(2) : undefined);
+      // AUD-35: Use actual reported compliance wait + non-embedded traffic delay without inventing a 120-min fallback.
+      const effectiveWaitHours = resolveRouteWaitHours(selectedRouteAlt);
       const distanceSource =
         scopedDist?.source
         ?? (selectedRouteAlt || tomtom ? 'PROVIDER_TRUCK_ROUTE' : undefined);
@@ -409,6 +441,7 @@ export class MatchingService {
         loadedKm: effectiveLoadedKm,
         emptyKm: effectiveEmptyKm,
         driveHours: effectiveDriveHours,
+        waitHours: effectiveWaitHours,
         fuelPrice: input.fuelPrice,
         fuelPriceCurrency: input.fuelPriceCurrency,
         exchange: input.exchange,
@@ -442,6 +475,7 @@ export class MatchingService {
           manualLoadedKm: effectiveLoadedKm,
           distanceSource,
           driveHours: effectiveDriveHours,
+          waitHours: effectiveWaitHours,
           syntheticDistanceUsed: useSynthetic,
           lastTripDestination: batch.lastTripByVehicle.get(selectedVehicle.id) ?? null,
           finance: tomtom && finance ? { ...finance, existingEstimate: undefined } : finance,
@@ -697,16 +731,17 @@ export class MatchingService {
 
   async returnLoads(request: ApiRequest, input: ReturnLoadSearchInput) {
     const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
-    return this.store.db.$transaction(async tx => {
-      const { organizationId } = await marketActor(tx, request, 'carrier');
-      await enforce(tx,request,'matching');
-      const now = new Date();
-      const nowIso = now.toISOString();
-      const day = nowIso.slice(0, 10);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const day = nowIso.slice(0, 10);
+
+    const { organizationId, baselineTripRow, tripSnapshot, batch, vehicle, trailer, driver } = await this.store.db.$transaction(async tx => {
+      const actor = await marketActor(tx, request, 'carrier');
+      await enforce(tx, request, 'matching');
 
       const baselineTripRow = input.tripId
         ? await tx.trip.findFirst({
-            where: { id: input.tripId, organizationId },
+            where: { id: input.tripId, organizationId: actor.organizationId },
             include: { freight: true },
           })
         : null;
@@ -718,7 +753,7 @@ export class MatchingService {
       const effectiveDriverId = input.driverId ?? baselineTripRow?.driverId;
 
       const batch = await this.finder.loadSearchBatch(tx, {
-        organizationId,
+        organizationId: actor.organizationId,
         now,
         day,
         originCountry: input.originCountry,
@@ -746,164 +781,19 @@ export class MatchingService {
         ? batch.drivers.find(d => d.id === effectiveDriverId) ?? null
         : batch.drivers.find(d => d.status === 'AVAILABLE') ?? null;
 
-      const baselineOriginCity = input.originCity ?? tripSnapshot?.destinationCity ?? vehicle?.lastKnownCity ?? null;
-      const baselineOriginCountry = input.originCountry ?? tripSnapshot?.destinationCountry ?? vehicle?.lastKnownCountry ?? null;
-      const returnTargetCity = input.returnTargetCity ?? tripSnapshot?.originCity ?? null;
-      const returnTargetCountry = input.returnTargetCountry ?? tripSnapshot?.originCountry ?? null;
-      const availableFromIso = input.availableFrom
-        ?? baselineTripRow?.deliveredAt?.toISOString()
-        ?? baselineTripRow?.plannedDelivery.toISOString()
-        ?? nowIso;
+      return { organizationId: actor.organizationId, baselineTripRow, tripSnapshot, batch, vehicle, trailer, driver };
+    }, { isolationLevel: 'RepeatableRead' });
 
-      if (!vehicle) {
-        return {
-          policyVersion: MATCHING_POLICY_VERSION,
-          evaluatedAt: nowIso,
-          tripId: baselineTripRow?.id ?? null,
-          baselineOriginCity,
-          baselineOriginCountry,
-          returnTargetCity,
-          returnTargetCountry,
-          availableFrom: availableFromIso,
-          currency: input.currency,
-          scanScope: {
-            totalMatchingListings: batch.totalMatchingListings,
-            scannedListings: batch.scannedListings,
-            economicallyEvaluatedListings: 0,
-            partialScan: batch.partialScan,
-            budgetExhausted: batch.budgetExhausted,
-          },
-          items: [],
-          page: input.page,
-          limit: input.limit,
-          total: 0,
-        };
-      }
+    const baselineOriginCity = input.originCity ?? tripSnapshot?.destinationCity ?? vehicle?.lastKnownCity ?? null;
+    const baselineOriginCountry = input.originCountry ?? tripSnapshot?.destinationCountry ?? vehicle?.lastKnownCountry ?? null;
+    const returnTargetCity = input.returnTargetCity ?? tripSnapshot?.originCity ?? null;
+    const returnTargetCountry = input.returnTargetCountry ?? tripSnapshot?.originCountry ?? null;
+    const availableFromIso = input.availableFrom
+      ?? baselineTripRow?.deliveredAt?.toISOString()
+      ?? baselineTripRow?.plannedDelivery.toISOString()
+      ?? nowIso;
 
-      const baselineDays = baselineTripRow
-        ? Math.max(0.5, (baselineTripRow.plannedDelivery.getTime() - baselineTripRow.plannedPickup.getTime()) / 86_400_000).toFixed(2)
-        : '1.00';
-      const baselineLoadedKm = input.baselineLoadedKm ?? (baselineTripRow?.freight.distanceKm != null ? String(baselineTripRow.freight.distanceKm) : undefined);
-      const baselineEmptyKm = input.baselineEmptyKm ?? '0';
-      const baselinePayloadKg = input.baselinePayloadKg ?? baselineTripRow?.freight.weightKg ?? null;
-
-      const baselineTrip = baselineTripRow && tripSnapshot && baselineLoadedKm !== undefined
-        ? {
-            id: baselineTripRow.id,
-            originCity: tripSnapshot.originCity,
-            originCountry: tripSnapshot.originCountry,
-            destinationCity: tripSnapshot.destinationCity,
-            destinationCountry: tripSnapshot.destinationCountry,
-            plannedPickup: baselineTripRow.plannedPickup.toISOString(),
-            plannedDelivery: baselineTripRow.plannedDelivery.toISOString(),
-            revenue: baselineTripRow.freight.rateAmount.toFixed(2),
-            currency: baselineTripRow.freight.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
-            payloadKg: baselinePayloadKg,
-            loadedKm: baselineLoadedKm,
-            emptyKm: baselineEmptyKm,
-            emptyReturnKm: input.baselineEmptyReturnKm ?? null,
-            driveHours: Math.max(1, Number(baselineLoadedKm) / 72).toFixed(2),
-            waitHours: '2',
-            vehicleDays: baselineDays,
-          }
-        : null;
-
-      const manualLocation = baselineOriginCity && baselineOriginCountry
-        ? {
-            city: baselineOriginCity,
-            country: baselineOriginCountry,
-            lat: null,
-            lng: null,
-            recordedAt: availableFromIso,
-            source: 'LAST_TRIP_DESTINATION' as const,
-          }
-        : null;
-
-      const sharedSynthetic = input.syntheticScenarioDistance
-        ?? (input.manualLoadedKm !== undefined || input.manualEmptyKm !== undefined
-          ? {
-              loadedKm: input.manualLoadedKm ?? '0',
-              emptyKm: input.manualEmptyKm ?? '0',
-              label: 'SHARED_LEGACY_SCENARIO',
-            }
-          : undefined);
-
-      const results: ReturnLoadCandidate[] = [];
-      for (const listing of batch.listings) {
-        const scopedDist = resolveCandidateDistance(input.candidateDistances, {
-          listing,
-          vehicle,
-          trailer,
-        });
-        const useSynthetic = !scopedDist && sharedSynthetic !== undefined;
-        const effectiveLoadedKm = scopedDist?.loadedKm ?? sharedSynthetic?.loadedKm;
-        const effectiveEmptyKm = scopedDist?.emptyKm ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
-        const effectivePostEmptyKm = scopedDist?.postEmptyKm ?? input.returnPostEmptyKm;
-
-        const finance = this.finder.buildFinanceContext(batch, {
-          listing,
-          vehicle,
-          trailer,
-          driver,
-          currency: input.currency,
-          day,
-          canViewFinance,
-          loadedKm: effectiveLoadedKm,
-          emptyKm: effectiveEmptyKm,
-          fuelPrice: input.fuelPrice,
-          fuelPriceCurrency: input.fuelPriceCurrency,
-          exchange: input.exchange,
-          syntheticDistanceUsed: useSynthetic,
-        });
-        await this.enrichFinanceWithLiveData(finance, {
-          day,
-          currency: input.currency,
-          originCountry: listing.terms.originCountry,
-          originCity: listing.terms.originCity,
-          destCountry: listing.terms.destinationCountry,
-          destCity: listing.terms.destinationCity,
-          energy: finance.curve?.energy ?? null,
-          canViewFinance,
-        });
-
-        const candidate = evaluateReturnLoadCandidate({
-          listing,
-          vehicle,
-          trailer,
-          driver,
-          openTrips: batch.openTrips,
-          options: {
-            nowIso,
-            organizationId,
-            organizationTimeZone: batch.organizationTimeZone,
-            availableAfterIso: availableFromIso,
-            manualLocation,
-            manualLoadedKm: effectiveLoadedKm,
-            manualEmptyKm: effectiveEmptyKm,
-            distanceSource: scopedDist?.source,
-            syntheticDistanceUsed: useSynthetic,
-            returnTargetCity: returnTargetCity ?? undefined,
-            returnTargetCountry: returnTargetCountry ?? undefined,
-            maxDetourKm: input.maxDetourKm,
-            baselineTrip,
-            baselineEmptyKm,
-            baselineLoadedKm,
-            baselineEmptyReturnKm: input.baselineEmptyReturnKm,
-            baselineTollAmount: input.baselineTollAmount,
-            returnPostEmptyKm: effectivePostEmptyKm,
-            returnTollAmount: input.returnTollAmount,
-            baselinePayloadKg: baselinePayloadKg ?? undefined,
-            finance,
-          },
-        });
-        if (candidate.eligibility.status !== 'INELIGIBLE') {
-          results.push(candidate);
-        }
-      }
-
-      const ranked = rankReturnLoadCandidates(results);
-      const economicallyEvaluatedListings = ranked.filter(r => r.returnEconomics.comparable).length;
-      const start = (input.page - 1) * input.limit;
+    if (!vehicle) {
       return {
         policyVersion: MATCHING_POLICY_VERSION,
         evaluatedAt: nowIso,
@@ -917,16 +807,263 @@ export class MatchingService {
         scanScope: {
           totalMatchingListings: batch.totalMatchingListings,
           scannedListings: batch.scannedListings,
-          economicallyEvaluatedListings,
+          economicallyEvaluatedListings: 0,
           partialScan: batch.partialScan,
           budgetExhausted: batch.budgetExhausted,
         },
-        items: ranked.slice(start, start + input.limit),
+        items: [],
         page: input.page,
         limit: input.limit,
-        total: ranked.length,
+        total: 0,
       };
-    }, { isolationLevel: 'RepeatableRead' });
+    }
+
+    const baselineDays = baselineTripRow
+      ? Math.max(0.5, (baselineTripRow.plannedDelivery.getTime() - baselineTripRow.plannedPickup.getTime()) / 86_400_000).toFixed(2)
+      : '1.00';
+    const baselineLoadedKm = input.baselineLoadedKm ?? (baselineTripRow?.freight.distanceKm != null ? String(baselineTripRow.freight.distanceKm) : undefined);
+    const baselineEmptyKm = input.baselineEmptyKm ?? '0';
+    const baselinePayloadKg = input.baselinePayloadKg ?? baselineTripRow?.freight.weightKg ?? null;
+
+    const baselineTrip = baselineTripRow && tripSnapshot && baselineLoadedKm !== undefined
+      ? {
+          id: baselineTripRow.id,
+          originCity: tripSnapshot.originCity,
+          originCountry: tripSnapshot.originCountry,
+          destinationCity: tripSnapshot.destinationCity,
+          destinationCountry: tripSnapshot.destinationCountry,
+          plannedPickup: baselineTripRow.plannedPickup.toISOString(),
+          plannedDelivery: baselineTripRow.plannedDelivery.toISOString(),
+          revenue: baselineTripRow.freight.rateAmount.toFixed(2),
+          currency: baselineTripRow.freight.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
+          payloadKg: baselinePayloadKg,
+          loadedKm: baselineLoadedKm,
+          emptyKm: baselineEmptyKm,
+          emptyReturnKm: input.baselineEmptyReturnKm ?? null,
+          driveHours: Math.max(1, Number(baselineLoadedKm) / 72).toFixed(2),
+          waitHours: '2',
+          vehicleDays: baselineDays,
+        }
+      : null;
+
+    const manualLocation = baselineOriginCity && baselineOriginCountry
+      ? {
+          city: baselineOriginCity,
+          country: baselineOriginCountry,
+          lat: null,
+          lng: null,
+          recordedAt: availableFromIso,
+          source: 'LAST_TRIP_DESTINATION' as const,
+        }
+      : null;
+
+    // AUD-36: Route return-load candidates through the exact same TruckRoutingEngine + liveDynamicContext pipeline
+    // outside the DB transaction when useTruckRouting is enabled.
+    const routeByListing = new Map<string, RouteCalculateResponse>();
+    if (input.useTruckRouting && this.routing && baselineOriginCity && baselineOriginCountry) {
+      const configuredSearchBudget = this.config?.routing.searchRouteBudget ?? 15;
+      const requestedRouteBudget = Math.min(input.routeBudget ?? configuredSearchBudget, configuredSearchBudget);
+      const status = await this.routing.getProviders(request);
+      let remainingQuota = status.tenantQuota.remainingToday;
+      let providerCalls = 0;
+
+      for (const listing of batch.listings) {
+        const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+          listing,
+          vehicle,
+          trailer,
+        });
+        if (scopedDist) continue;
+        if (providerCalls >= requestedRouteBudget || remainingQuota <= 0) break;
+
+        try {
+          const rRes = await this.routing.calculate(request, {
+            vehicleId: vehicle.id,
+            trailerId: trailer?.id ?? null,
+            driverId: driver?.id,
+            listingId: listing.id,
+            vehicleStartLocation: { kind: 'VEHICLE_LAST_KNOWN', city: baselineOriginCity, country: baselineOriginCountry },
+            pickupLocation: { kind: 'CITY_COUNTRY', city: listing.terms.originCity, country: listing.terms.originCountry },
+            deliveryLocation: { kind: 'CITY_COUNTRY', city: listing.terms.destinationCity, country: listing.terms.destinationCountry },
+            waypoints: [],
+            departureAt: listing.terms.pickup.start,
+            payloadKg: listing.terms.weightKg,
+            adrClass: listing.terms.adr ? 'OTHER' : undefined,
+            revenue: listing.terms.price ?? undefined,
+            revenueCurrency: listing.terms.currency,
+            currency: input.currency,
+            objectives: ['FASTEST', 'SHORTEST', 'LOWEST_ECONOMIC_COST'],
+            avoidTolls: false,
+            avoidFerry: false,
+            avoidCountries: [],
+            existingVignettes: [],
+            allowFallbackProvider: true,
+            fuelPrice: input.fuelPrice,
+            fuelPriceCurrency: input.fuelPriceCurrency,
+            exchange: input.exchange,
+            variableOnly: false,
+            persistSnapshot: false,
+          });
+          if (rRes.quotaRemaining !== null) remainingQuota = rRes.quotaRemaining;
+          if (!rRes.cacheHit && rRes.providerUsed) providerCalls += 1;
+          if (rRes.alternatives.length > 0) {
+            routeByListing.set(listing.id, rRes);
+          }
+        } catch {
+          // Leave listing unrouted — never fabricate distance or cost on provider failure.
+        }
+      }
+    }
+
+    const sharedSynthetic = input.syntheticScenarioDistance
+      ?? (input.manualLoadedKm !== undefined || input.manualEmptyKm !== undefined
+        ? {
+            loadedKm: input.manualLoadedKm ?? '0',
+            emptyKm: input.manualEmptyKm ?? '0',
+            label: 'SHARED_LEGACY_SCENARIO',
+          }
+        : undefined);
+
+    const results: ReturnLoadCandidate[] = [];
+    for (const listing of batch.listings) {
+      const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+        listing,
+        vehicle,
+        trailer,
+      });
+      const routed = scopedDist ? undefined : routeByListing.get(listing.id);
+      const selectedRouteAlt = routed
+        ? (routed.alternatives.find(a => a.alternativeId === routed.selectedAlternativeId) ?? routed.alternatives[0])
+        : undefined;
+      const useSynthetic = !scopedDist && !selectedRouteAlt && sharedSynthetic !== undefined;
+      const effectiveLoadedKm = scopedDist?.loadedKm
+        ?? (selectedRouteAlt ? selectedRouteAlt.loadedDistanceKm.toFixed(2) : undefined)
+        ?? sharedSynthetic?.loadedKm;
+      const effectiveEmptyKm = scopedDist?.emptyKm
+        ?? (selectedRouteAlt ? selectedRouteAlt.emptyDistanceKm.toFixed(2) : undefined)
+        ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
+      const effectivePostEmptyKm = scopedDist?.postEmptyKm ?? input.returnPostEmptyKm;
+      const effectiveDriveHours = selectedRouteAlt ? (selectedRouteAlt.totalDrivingMinutes / 60).toFixed(2) : undefined;
+      const effectiveWaitHours = resolveRouteWaitHours(selectedRouteAlt);
+      const effectiveVehicleDays = selectedRouteAlt && selectedRouteAlt.totalCalendarMinutes > 0
+        ? Math.max(0.5, selectedRouteAlt.totalCalendarMinutes / 1440).toFixed(2)
+        : undefined;
+      const effectiveDistanceSource = scopedDist?.source
+        ?? (selectedRouteAlt ? 'PROVIDER_TRUCK_ROUTE' : undefined);
+
+      let tollCostInputs: CostInput[] | undefined;
+      let effectiveReturnTollAmount = input.returnTollAmount;
+      if (selectedRouteAlt && input.returnTollAmount === undefined) {
+        const ts = selectedRouteAlt.tollSummary;
+        if (ts.coverageStatus === 'VERIFIED_PRICED' || ts.coverageStatus === 'VERIFIED_FREE_ROAD') {
+          effectiveReturnTollAmount = ts.completeTotalAmount ?? '0.00';
+          tollCostInputs = [{
+            category: 'TOLL',
+            status: 'ESTIMATED',
+            quantity: '1',
+            unit: 'trip',
+            unitPrice: effectiveReturnTollAmount,
+            currency: ts.currency,
+            source: { label: `ROUTING_${routed?.providerUsed ?? 'PROVIDER'}`, evidence: routed?.dataSourceKind === 'FIXTURE_SYNTHETIC' ? 'C' : 'A' },
+          }];
+        } else {
+          tollCostInputs = [{ category: 'TOLL', status: 'MISSING', reason: 'TOLL_DATA_UNAVAILABLE' }];
+        }
+      }
+
+      const finance = this.finder.buildFinanceContext(batch, {
+        listing,
+        vehicle,
+        trailer,
+        driver,
+        currency: input.currency,
+        day,
+        canViewFinance,
+        loadedKm: effectiveLoadedKm,
+        emptyKm: effectiveEmptyKm,
+        driveHours: effectiveDriveHours,
+        waitHours: effectiveWaitHours,
+        vehicleDays: effectiveVehicleDays,
+        fuelPrice: input.fuelPrice,
+        fuelPriceCurrency: input.fuelPriceCurrency,
+        exchange: input.exchange,
+        syntheticDistanceUsed: useSynthetic,
+        tollCostInputs,
+      });
+      await this.enrichFinanceWithLiveData(finance, {
+        day,
+        currency: input.currency,
+        originCountry: listing.terms.originCountry,
+        originCity: listing.terms.originCity,
+        destCountry: listing.terms.destinationCountry,
+        destCity: listing.terms.destinationCity,
+        energy: finance.curve?.energy ?? null,
+        canViewFinance,
+      });
+
+      const candidate = evaluateReturnLoadCandidate({
+        listing,
+        vehicle,
+        trailer,
+        driver,
+        openTrips: batch.openTrips,
+        options: {
+          nowIso,
+          organizationId,
+          organizationTimeZone: batch.organizationTimeZone,
+          availableAfterIso: availableFromIso,
+          manualLocation,
+          manualLoadedKm: effectiveLoadedKm,
+          manualEmptyKm: effectiveEmptyKm,
+          distanceSource: effectiveDistanceSource,
+          driveHours: effectiveDriveHours,
+          waitHours: effectiveWaitHours,
+          vehicleDays: effectiveVehicleDays,
+          syntheticDistanceUsed: useSynthetic,
+          returnTargetCity: returnTargetCity ?? undefined,
+          returnTargetCountry: returnTargetCountry ?? undefined,
+          maxDetourKm: input.maxDetourKm,
+          baselineTrip,
+          baselineEmptyKm,
+          baselineLoadedKm,
+          baselineEmptyReturnKm: input.baselineEmptyReturnKm,
+          baselineTollAmount: input.baselineTollAmount,
+          returnPostEmptyKm: effectivePostEmptyKm,
+          returnTollAmount: effectiveReturnTollAmount,
+          baselinePayloadKg: baselinePayloadKg ?? undefined,
+          finance,
+        },
+      });
+      if (candidate.eligibility.status !== 'INELIGIBLE') {
+        results.push(candidate);
+      }
+    }
+
+    const ranked = rankReturnLoadCandidates(results);
+    const economicallyEvaluatedListings = ranked.filter(r => r.returnEconomics.comparable).length;
+    const start = (input.page - 1) * input.limit;
+    return {
+      policyVersion: MATCHING_POLICY_VERSION,
+      evaluatedAt: nowIso,
+      tripId: baselineTripRow?.id ?? null,
+      baselineOriginCity,
+      baselineOriginCountry,
+      returnTargetCity,
+      returnTargetCountry,
+      availableFrom: availableFromIso,
+      currency: input.currency,
+      scanScope: {
+        totalMatchingListings: batch.totalMatchingListings,
+        scannedListings: batch.scannedListings,
+        economicallyEvaluatedListings,
+        partialScan: batch.partialScan,
+        budgetExhausted: batch.budgetExhausted,
+      },
+      items: ranked.slice(start, start + input.limit),
+      page: input.page,
+      limit: input.limit,
+      total: ranked.length,
+    };
   }
 }
 

@@ -70,21 +70,15 @@ import {
   buildRouteCacheKey,
   buildTruckRouteProfile,
   computeEffectiveCacheTtlSeconds,
-  computeIstanbulRouteShare,
   computeNextTariffAndBanBoundaryMs,
   computeTariffAndBanWindowKey,
-  convertCurrencyStrict,
   countryToDefaultTimeZone,
-  deduplicateAndTagAlternatives,
   deterministicDigest,
   emptyBillingBreakdown,
   evaluateAlternativeEconomics,
-  evaluateTurkishTrafficDelay,
-  evaluateWeatherRoadRisk,
-  extractRouteTurkeyProvincePlates,
   formatLocalIsoInTimeZone,
   inferTurkishProvincePlates,
-  sampleWeatherAlongRouteAtEtas,
+  type LiveDynamicContext,
   type RoutingFinanceContext,
   type RoutingProviderAdapter,
   type VehicleProfileAssetInput,
@@ -261,6 +255,7 @@ export class RoutingService {
     vehicleProfile: ReturnType<typeof buildTruckRouteProfile>,
     effectiveAdapter: RoutingProviderAdapter,
     nowIso: string,
+    liveDynamicKey = 'NO_LIVE_DYN',
   ): string {
     const departureIso = input.departureAt ?? nowIso;
     const isExplicitDeparture = Boolean(input.departureAt);
@@ -277,6 +272,7 @@ export class RoutingService {
         promised: input.promisedDeliveryAt ?? null,
         sens: input.enableEnvironmentalSensitivity ?? true,
         maxIter: input.maxRecalculationIterations ?? 3,
+        liveDynamicKey,
       }),
     ).slice(0, 16);
     const tariffRegimeKey = computeTariffAndBanWindowKey(
@@ -956,11 +952,42 @@ export class RoutingService {
       (input.preferredProvider ? this.engine.getAdapter(input.preferredProvider) : undefined)
       ?? (this.config.routing.primaryProvider ? this.engine.getAdapter(this.config.routing.primaryProvider) : undefined);
 
-    if (effectiveAdapter && effectiveAdapter.getCapability().configured && !finance.restrictedByRole) {
-      const ck = this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso);
-      const dbHit = await this.cache.getForTenant(organizationId, ck, now.getTime());
+    // AUD-29: Fetch immutable live dynamic inputs BEFORE cache lookup so the cache key binds
+    // directly to the exact live-data snapshot, preventing stale/compounded adjustments on cache hits.
+    let liveDynamicContext: LiveDynamicContext | null = null;
+    let liveDynamicKey = 'NO_LIVE_DYN';
+    if (this.liveData && routeProvincePlates.length > 0 && input.includeTraffic !== false) {
+      try {
+        const [trafficSum, weatherRows] = await Promise.all([
+          this.liveData.getTrafficSummary(),
+          input.includeWeather !== false ? this.liveData.getWeatherSummary() : Promise.resolve([]),
+        ]);
+        liveDynamicContext = {
+          ibbLiveTrafficIndex: trafficSum.ibbLive?.trafficIndex ?? null,
+          ibbObservedAtIso: trafficSum.ibbLive?.observedAt ?? null,
+          weatherSnapshots: weatherRows,
+        };
+        const ibbBucket = trafficSum.ibbLive
+          ? `${trafficSum.ibbLive.trafficIndex}:${trafficSum.ibbLive.observedAt.slice(0, 15)}`
+          : 'NO_IBB';
+        const wxHash = weatherRows.length > 0
+          ? deterministicDigest(weatherRows.slice(0, 20).map(w => `${w.gridLat},${w.gridLon}@${w.validAt}`).join('|')).slice(0, 12)
+          : 'NO_WX';
+        liveDynamicKey = `${ibbBucket}|${wxHash}`;
+      } catch {
+        liveDynamicContext = null;
+      }
+    }
+
+    const cacheKey = effectiveAdapter && effectiveAdapter.getCapability().configured && !finance.restrictedByRole
+      ? this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso, liveDynamicKey)
+      : null;
+
+    if (cacheKey) {
+      const dbHit = await this.cache.getForTenant(organizationId, cacheKey, now.getTime());
       if (dbHit && !input.persistSnapshot) {
-        return { ...dbHit, cacheHit: true };
+        // AUD-29: Return a deep immutable copy — NEVER re-apply dynamic adjustments to a cached result!
+        return { ...structuredClone(dbHit), cacheHit: true };
       }
     }
 
@@ -998,7 +1025,8 @@ export class RoutingService {
     }
 
     const t0 = performance.now();
-    // Provider calls stay OUTSIDE database transactions
+    // Provider calls stay OUTSIDE database transactions.
+    // Dynamic traffic/weather effects run INSIDE calculateRoutes BEFORE canonical CPIE & driver-rest simulation!
     const rawResponse = await this.engine.calculateRoutes(
       {
         ...input,
@@ -1011,156 +1039,13 @@ export class RoutingService {
         vehicleAsset,
         finance,
         dailyBudget: this.config.routing.tenantDailyBudget,
+        liveDynamicContext,
       },
     );
     const latencyMs = Math.round(performance.now() - t0);
-    // AUD-19-R/20/21/23/24/25/26/27/28: Enrich REAL RouteAlternative objects directly using
-    // authoritative 81-province polygons, Istanbul-scoped İBB proxy, multi-point ETA weather sampling,
-    // dated FX validation, and existing CPIE finance context (NO hardcoded 31/22 or zero driver/fixed costs!).
-    if (this.liveData && rawResponse.alternatives.length > 0 && routeProvincePlates.length > 0) {
-      try {
-        const [trafficSum, weatherRows] = await Promise.all([
-          this.liveData.getTrafficSummary(),
-          this.liveData.getWeatherSummary(),
-        ]);
-        const departureMs = Date.parse(input.departureAt ?? nowIso);
-        const departureIsoStr = Number.isFinite(departureMs) ? new Date(departureMs).toISOString() : nowIso;
-        const departureHoursAhead = Number.isFinite(departureMs) ? Math.max(0, (departureMs - now.getTime()) / 3_600_000) : 0;
-        const localIso = formatLocalIsoInTimeZone(departureIsoStr, 'Europe/Istanbul');
-        const localHour = Number(localIso.slice(11, 13)) || 12;
-        const depDay = new Date(Number.isFinite(departureMs) ? departureMs : now.getTime()).getUTCDay();
-        const isWeekend = depDay === 0 || depDay === 6;
-        const ibbObsMs = trafficSum.ibbLive ? Date.parse(trafficSum.ibbLive.observedAt) : NaN;
-        const liveIndexAgeMinutes = Number.isFinite(ibbObsMs) ? Math.max(0, (now.getTime() - ibbObsMs) / 60_000) : null;
+    const response = canViewFinance ? structuredClone(rawResponse) : this.redactResponseForViewer(structuredClone(rawResponse));
 
-        const FIXED_CATEGORIES = new Set([
-          'TRACTOR_DEPRECIATION', 'TRAILER_DEPRECIATION', 'TRACTOR_LEASE', 'TRAILER_LEASE',
-          'INTEREST', 'INSURANCE', 'CASCO', 'TAX', 'INSPECTION', 'PERMITS', 'SOFTWARE', 'OFFICE', 'IDLE_CAPACITY',
-        ]);
-        const driverCostKnown = finance.lines.some((l) => l.category === 'DRIVER');
-        const fixedCostKnown = finance.lines.some((l) => FIXED_CATEGORIES.has(l.category));
-        const consumptionCurveKnown = Boolean(finance.curve && finance.curve.points.length > 0);
-        const revenueCurrency = input.revenueCurrency ?? listingMeta?.currency ?? input.currency;
-        const revenueVal = input.revenue ?? listingMeta?.price ?? null;
-        const fxCurrencyValidated =
-          revenueVal === null
-          || revenueCurrency === input.currency
-          || convertCurrencyStrict(revenueVal, revenueCurrency, input.currency, day, finance.exchange) !== null;
-
-        let drivingMinutesMutated = false;
-        const riskRank = { UNAVAILABLE: 0, LOW: 1, MODERATE: 2, HIGH: 3, SEVERE: 4 } as const;
-
-        for (const alt of rawResponse.alternatives) {
-          const routeGeom = alt.legs.flatMap((l) => l.geometry);
-          const geomPlates = extractRouteTurkeyProvincePlates(routeGeom);
-          const traversedPlates = geomPlates.length > 0 ? geomPlates : routeProvincePlates;
-          // AUD-28: Scope İBB citywide TI proxy STRICTLY to the Istanbul (plate 34) portion of the route!
-          const istShare = computeIstanbulRouteShare(routeGeom, alt.totalDistanceKm, alt.totalDrivingMinutes);
-          const alreadyEmbeddedTraffic = Boolean(alt.trafficSummary?.includedInProviderEta);
-          const trafficEval = evaluateTurkishTrafficDelay({
-            baseDrivingMinutes: alt.totalDrivingMinutes,
-            scopedDrivingMinutes: istShare.istanbulEstimatedMinutes,
-            alreadyEmbeddedInEta: alreadyEmbeddedTraffic,
-            liveTrafficIndex: istShare.touchesIstanbul && trafficSum.ibbLive ? trafficSum.ibbLive.trafficIndex : null,
-            liveIndexAgeMinutes,
-            localHour,
-            isWeekend,
-            departureHoursAhead,
-          });
-
-          if (!trafficEval.doubleCountPrevented && trafficEval.speedBasis === 'CITYWIDE_INDEX_PROXY' && trafficEval.additionalDelayMinutes > 0) {
-            alt.totalDrivingMinutes += trafficEval.additionalDelayMinutes;
-            alt.totalCalendarMinutes += trafficEval.additionalDelayMinutes;
-            drivingMinutesMutated = true;
-            if (alt.durationBreakdown) {
-              alt.durationBreakdown = {
-                ...alt.durationBreakdown,
-                trafficDelayMinutes: (alt.durationBreakdown.trafficDelayMinutes ?? 0) + trafficEval.additionalDelayMinutes,
-                calendarDurationMinutes: alt.totalCalendarMinutes,
-              };
-            }
-            alt.warnings.push(`DYNAMIC_TRAFFIC_PROXY:IBB_SCOPED_IST_${istShare.istanbulEstimatedKm}KM_+${trafficEval.additionalDelayMinutes}M`);
-          } else if (trafficEval.doubleCountPrevented) {
-            alt.warnings.push('DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED');
-          }
-
-          // AUD-27: Sample ACTUAL route coordinates at corresponding ETA timestamps with freshness & distance limits.
-          const weatherAlreadyApplied = alt.weatherSummary?.coverageStatus === 'FULL' && Boolean(alt.environmentalFuelImpact);
-          const etaSamples = !weatherAlreadyApplied
-            ? sampleWeatherAlongRouteAtEtas({
-                geometry: routeGeom,
-                totalDrivingMinutes: alt.totalDrivingMinutes,
-                departureAtIso: departureIsoStr,
-                snapshots: weatherRows,
-                nowIso,
-                sampleCount: 4,
-                maxTimeDiffHours: 6,
-                maxForecastAgeHours: 24,
-                maxSpatialDegSum: 2.0,
-              })
-            : [];
-
-          let worstRisk: 'LOW' | 'MODERATE' | 'HIGH' | 'SEVERE' | 'UNAVAILABLE' = 'UNAVAILABLE';
-          let matchedCount = 0;
-          for (const sample of etaSamples) {
-            if (!sample.snapshot) continue;
-            matchedCount++;
-            const r = evaluateWeatherRoadRisk({
-              temperatureC: sample.snapshot.temperatureC !== null ? Number(sample.snapshot.temperatureC) : null,
-              rainMmPerHr: sample.snapshot.precipitationMm !== null ? Number(sample.snapshot.precipitationMm) : null,
-              snowCmPerHr: sample.snapshot.snowCmPerHr !== null ? Number(sample.snapshot.snowCmPerHr) : null,
-              windSpeedKmh: sample.snapshot.windSpeedKmh !== null ? Number(sample.snapshot.windSpeedKmh) : null,
-              visibilityM: sample.snapshot.visibilityM,
-            });
-            if (riskRank[r.overallRiskLevel] > riskRank[worstRisk]) {
-              worstRisk = r.overallRiskLevel;
-            }
-          }
-          if (!weatherAlreadyApplied && worstRisk !== 'UNAVAILABLE') {
-            alt.warnings.push(`WEATHER_RISK_ETA:${worstRisk}:UNCALIBRATED_ENGINEERING_ESTIMATE`);
-          } else if (weatherAlreadyApplied) {
-            alt.warnings.push('WEATHER_DOUBLE_COUNT_PREVENTED');
-          }
-          if (!fxCurrencyValidated) {
-            alt.warnings.push('FX_CONVERSION_MISSING_FOR_REVENUE_CURRENCY');
-          }
-          if (!driverCostKnown) alt.warnings.push('DYNAMIC_CPIE_DRIVER_COST_UNKNOWN');
-          if (!fixedCostKnown) alt.warnings.push('DYNAMIC_CPIE_FIXED_COST_UNKNOWN');
-          if (!consumptionCurveKnown) alt.warnings.push('DYNAMIC_CPIE_CONSUMPTION_CURVE_UNKNOWN');
-
-          alt.dynamicContext = {
-            traversedProvincePlates: traversedPlates,
-            istanbulScope: istShare,
-            trafficSpeedBasis: trafficEval.speedBasis,
-            trafficAdditionalDelayMinutes: trafficEval.doubleCountPrevented ? 0 : trafficEval.additionalDelayMinutes,
-            weatherMatchedSamples: matchedCount,
-            weatherTotalSamples: etaSamples.length,
-            weatherRiskLevel: worstRisk,
-            calibrationStatus:
-              trafficEval.calibrationStatus === 'UNCALIBRATED_ENGINEERING_ESTIMATE' || worstRisk !== 'UNAVAILABLE'
-                ? 'UNCALIBRATED_ENGINEERING_ESTIMATE'
-                : trafficEval.calibrationStatus,
-            fxCurrencyValidated,
-            driverCostKnown,
-            fixedCostKnown,
-            consumptionCurveKnown,
-          };
-        }
-
-        // AUD-19-R: Re-run canonical ranking so dynamic traffic delays affect FASTEST & selection directly.
-        if (drivingMinutesMutated && rawResponse.alternatives.length > 0) {
-          const reranked = deduplicateAndTagAlternatives(rawResponse.alternatives, input.objectives, !canViewFinance);
-          rawResponse.alternatives = reranked;
-          rawResponse.selectedAlternativeId = reranked.find((a) => a.isRecommended)?.alternativeId ?? reranked[0]?.alternativeId ?? null;
-        }
-      } catch {
-        // Never fail route calculation due to optional dynamic overlay errors.
-      }
-    }
-    const response = canViewFinance ? rawResponse : this.redactResponseForViewer(rawResponse);
-
-    if (!response.cacheHit && effectiveAdapter && !finance.restrictedByRole && response.status !== 'UNAVAILABLE' && response.status !== 'PROVIDER_UNCONFIGURED') {
-      const ck = this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso);
+    if (!response.cacheHit && cacheKey && effectiveAdapter && !finance.restrictedByRole && response.status !== 'UNAVAILABLE' && response.status !== 'PROVIDER_UNCONFIGURED') {
       const depTz = countryToDefaultTimeZone(input.pickupLocation.country ?? input.vehicleStartLocation?.country);
       const nowMs = now.getTime();
       const nextBoundaryMs = computeNextTariffAndBanBoundaryMs({
@@ -1175,13 +1060,15 @@ export class RoutingService {
         .map(v => (v ? Date.parse(v) : NaN))
         .filter(ms => Number.isFinite(ms) && ms >= nowMs);
       const forecastValidUntilMs = wxValidDates.length > 0 ? Math.min(...wxValidDates) : null;
-      const effectiveTtl = computeEffectiveCacheTtlSeconds({
+      const baseTtl = computeEffectiveCacheTtlSeconds({
         providerTtlSeconds: effectiveAdapter.getCapability().cacheTtlSeconds,
         nowMs,
         nextTariffBoundaryMs: nextBoundaryMs,
         forecastValidUntilMs,
       });
-      await this.cache.setForTenant(organizationId, ck, rawResponse, effectiveTtl, nowMs);
+      // Clamp TTL to 5 minutes whenever live İBB traffic proxy is active so cached routes stay fresh.
+      const effectiveTtl = liveDynamicContext?.ibbLiveTrafficIndex != null ? Math.min(baseTtl, 300) : baseTtl;
+      await this.cache.setForTenant(organizationId, cacheKey, structuredClone(rawResponse), effectiveTtl, nowMs);
     }
 
     if (response.providerUsed) {

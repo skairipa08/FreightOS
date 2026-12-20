@@ -16,9 +16,23 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   process.env.WEB_ORIGINS = origin;
   const prisma = new PrismaClient();
+  // AUD-34: Ensure repeated runs on reused freightos_test do not inherit leftover PUBLISHED test listings
+  // that push this test's group candidates past the 20-candidate bounded scan window.
+  const staleTestOrgs = ['Grup adayları göndericisi', 'Kurgusal gönderici 1', 'Kurgusal gönderici 2', 'Kurgusal gönderici A', 'Kurgusal gönderici B'];
+  await prisma.marketplaceListing.updateMany({
+    where: { status: 'PUBLISHED', organization: { name: { in: staleTestOrgs } } },
+    data: { status: 'CLOSED' },
+  });
+  const createdOrgs: string[] = [];
   const app = await createApp();
   await app.init();
   t.after(async () => {
+    if (createdOrgs.length > 0) {
+      await prisma.marketplaceListing.updateMany({
+        where: { organizationId: { in: createdOrgs }, status: 'PUBLISHED' },
+        data: { status: 'CLOSED' },
+      });
+    }
     await app.close();
     await prisma.$disconnect();
   });
@@ -37,6 +51,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
         },
       },
     });
+    createdOrgs.push(org.id);
     const login = await http
       .post(api + '/auth/login')
       .set('Origin', origin)

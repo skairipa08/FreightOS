@@ -337,6 +337,10 @@ export function deterministicMedianPrice(values: readonly string[]): string {
 export interface RouteFuelEstimateResult {
   coverageStatus: 'VERIFIED_PROVINCE' | 'NATIONAL_FALLBACK' | 'PARTIAL' | 'UNAVAILABLE';
   fuelCategory: 'DIESEL' | 'GASOLINE_95' | 'LPG_AUTOGAS';
+  /** AUD-32: Explicit provincial coverage breakdown (origin-only on multi-province routes is PARTIAL!). */
+  coveredProvincePlates: number[];
+  missingProvincePlates: number[];
+  coverageRatio: number;
   totalLitres: string | null;
   totalLitresExact: string | null;
   roundingNote: string | null;
@@ -474,15 +478,26 @@ export function estimateRouteFuelAndRefueling(params: {
     };
   };
 
+  const uniqueCorridorPlates = Array.from(new Set(corridorProvincePlates));
   const provinceAggregated: AggregatedPrice[] = [];
-  for (const plate of Array.from(new Set(corridorProvincePlates))) {
+  const coveredProvincePlates: number[] = [];
+  const missingProvincePlates: number[] = [];
+  for (const plate of uniqueCorridorPlates) {
     const agg = aggregateGroup(
       usable.filter((p) => p.provincePlateCode === plate && p.granularity !== 'NATIONAL'),
       'PROVINCE_MEDIAN_LATEST_DATE',
     );
-    if (agg) provinceAggregated.push(agg);
+    if (agg) {
+      provinceAggregated.push(agg);
+      coveredProvincePlates.push(plate);
+    } else {
+      missingProvincePlates.push(plate);
+    }
   }
   provinceAggregated.sort((a, b) => Number(a.priceTry) - Number(b.priceTry) || (a.provincePlateCode ?? 0) - (b.provincePlateCode ?? 0));
+  const coverageRatio = uniqueCorridorPlates.length > 0
+    ? Number((coveredProvincePlates.length / uniqueCorridorPlates.length).toFixed(4))
+    : 0;
 
   const nationalAgg = aggregateGroup(
     usable.filter((p) => p.granularity === 'NATIONAL' || p.provincePlateCode === 0 || p.provincePlateCode === null),
@@ -494,6 +509,9 @@ export function estimateRouteFuelAndRefueling(params: {
     return {
       coverageStatus: 'UNAVAILABLE',
       fuelCategory,
+      coveredProvincePlates: [],
+      missingProvincePlates: uniqueCorridorPlates,
+      coverageRatio: 0,
       totalLitres: litresPer100Km && distanceKm > 0 ? decimal(distanceKm).mul(litresPer100Km).div(100).toFixed(2) : null,
       totalLitresExact: litresPer100Km && distanceKm > 0 ? decimal(distanceKm).mul(litresPer100Km).div(100).toFixed(6) : null,
       roundingNote: 'UNROUNDED_DECIMAL_USED_FOR_MONETARY_CALCULATION',
@@ -508,20 +526,23 @@ export function estimateRouteFuelAndRefueling(params: {
     };
   }
 
-  const startPlate = corridorProvincePlates[0];
+  const startPlate = uniqueCorridorPlates[0];
   const startPrice = startPlate !== undefined
     ? provinceAggregated.find((p) => p.provincePlateCode === startPlate)
     : undefined;
 
   const chosen = startPrice ?? provinceAggregated[0] ?? nationalAgg!;
+  // AUD-32: NEVER label an origin-only or subset route price as full VERIFIED_PROVINCE!
   const coverageStatus: RouteFuelEstimateResult['coverageStatus'] =
     provinceAggregated.length > 0
-      ? (startPrice || corridorProvincePlates.length <= 1
+      ? (missingProvincePlates.length === 0 && uniqueCorridorPlates.length > 0
           ? 'VERIFIED_PROVINCE'
           : 'PARTIAL')
       : 'NATIONAL_FALLBACK';
 
-  if (coverageStatus === 'NATIONAL_FALLBACK') {
+  if (coverageStatus === 'PARTIAL') {
+    missing.push('PARTIAL_PROVINCE_FUEL_COVERAGE');
+  } else if (coverageStatus === 'NATIONAL_FALLBACK') {
     missing.push('PROVINCE_GRANULARITY_UNAVAILABLE_USING_NATIONAL');
   }
 
@@ -637,6 +658,9 @@ export function estimateRouteFuelAndRefueling(params: {
   return {
     coverageStatus,
     fuelCategory,
+    coveredProvincePlates,
+    missingProvincePlates,
+    coverageRatio,
     totalLitres: totalLitresDec ? totalLitresDec.toFixed(2) : null,
     totalLitresExact: totalLitresDec ? totalLitresDec.toFixed(6) : null,
     roundingNote: 'COST_COMPUTED_FROM_EXACT_UNROUNDED_LITRES_DISPLAY_ROUNDED_2DP',

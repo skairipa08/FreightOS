@@ -413,7 +413,11 @@ test('LD-04: estimateRouteFuelAndRefueling rejects stale/unauthorized fuel and p
     ],
   });
 
-  assert.equal(result.coverageStatus, 'VERIFIED_PROVINCE');
+  // AUD-32: Bursa (16) has only a STALE 2016 row (rejected), so 2/3 corridor coverage MUST be PARTIAL (never VERIFIED_PROVINCE).
+  assert.equal(result.coverageStatus, 'PARTIAL');
+  assert.deepEqual(result.coveredProvincePlates, [34, 41]);
+  assert.deepEqual(result.missingProvincePlates, [16]);
+  assert.ok(result.missingComponents.includes('PARTIAL_PROVINCE_FUEL_COVERAGE'));
   assert.equal(result.totalLitres, '75.00');
   assert.equal(result.estimatedCostTry, '3750.00');
   assert.equal(result.recommendedRefuelStop?.provincePlateCode, 41);
