@@ -782,3 +782,7 @@ pr04/FreightOS · codex/pilot-cpie-actuals · 9033eea → 5c35d9e. [Taslak #28](
 ### 2026-12-20T08:15:22+03:00 · Codex GPT-6 · PR-07 · REVIEW_REQUIRED
 
 D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test eki. PR-01–06 ataları doğrulandı. Davetli başlangıç, finans ve sürücü kapsamı, Excel korumaları ve kabul testleri güncellendi. Build, tip denetimi, lint, birim, temiz şema entegrasyonu, geçiş ve DB geri yükleme geçti. Yerel başlatıcı bu çalışma ağacında. Sağlayıcı, hukuk ve gerçek veri izinleri açık. Kapsam, komutlar ve NO-GO gerekçeleri [PR-07](docs/pilot-readiness/PR-07.md) içinde. Ana dala birleştirme veya üretim kurulumu yapılmadı. Taslak PR ve CI için bu dalın GitHub durumunu doğrula.
+
+### 2026-12-20T08:21:05+03:00 · Codex GPT-6 · PR-07 ek kabul
+
+[Taslak PR #31](https://github.com/skairipa08/FreightOS/pull/31) `freightos_pilot_pr_six` tabanında açık. 41 açık ve 10 backend Playwright testi geçti. Pilot geri bildirimi Güven Merkezi kuyruğuna eklendi, izinli saha kaydı dışındaki hedefler başarı olarak gösterilmez. Ek migration `202612200003_pilot_feedback`; yalıtılmış test şeması yükseltildi ve triyaj testi geçti. Başlatıcı bu çalışma ağacında, güvenli çalışma koşulları PR-07 kaydında. Yayın durumu NO-GO. Son commit CI sonucu PR kontrollerindedir.

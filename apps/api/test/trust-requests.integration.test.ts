@@ -62,6 +62,12 @@ test('requests isolate exports and require human review, retention clearance and
   assert.equal(exported.profile.id,c.id);
   assert.equal(exported.requests.length,1);
   assert.equal(JSON.stringify(exported).includes('password'),false);
+  const feedback = (await submit('PILOT_FEEDBACK').expect(201)).body;
+  assert.equal(feedback.kind, 'PILOT_FEEDBACK');
+  assert.deepEqual((await http.get(base).set(elsewhere).expect(200)).body, []);
+  await http.post(admin).set(elsewhere).send({ id: feedback.id, revision: 1, status: 'REVIEW', response: 'Kurgusal' }).expect(403);
+  await decide(feedback.id,1,'REVIEW').expect(201);
+  await decide(feedback.id,2,'COMPLETED').expect(201);
   const close=(await submit('CLOSURE').expect(201)).body.id;
   await submit('CLOSURE').expect(409);
   await decide(close,1,'REVIEW').expect(201);

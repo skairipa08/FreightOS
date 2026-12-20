@@ -249,4 +249,4 @@ Versioned pricing, organization terms, metering, administration and reporting ar
 
 ## PR-07 pilot kabulü
 
-Şirket kurulumu üretimde doğrulanmış davetli sahip listesiyle sınırlandırılır. Pilot başlangıcı mevcut şirket, Excel/ZIP ve kurgusal demo akışlarına bağlanır. Finans ve sefer Excel aktarımı önizleme aşamasında kalır. Müşteri kârı, kayıtlarıyla eşleşen, tek para birimli tamamlanmış mutabakat kapsamı eksiksizse gösterilir. Gerçekleşen kur farkı için bağımsız defter karşılığı gerekir. [Pilot kabulü ve yayın engelleri](pilot-readiness/PR-07.md)
+Şirket kurulumu üretimde doğrulanmış davetli sahip listesiyle sınırlandırılır. Pilot başlangıcı mevcut şirket, Excel/ZIP, karar ölçümleri ve kurgusal demo akışlarına bağlanır. Pilot geri bildirimi Güven Merkezi’nin şirket kapsamlı inceleme sırasına düşer. Finans ve sefer Excel aktarımı önizleme aşamasında kalır. Müşteri kârı, kayıtlarıyla eşleşen, tek para birimli tamamlanmış mutabakat kapsamı eksiksizse gösterilir. Gerçekleşen kur farkı için bağımsız defter karşılığı gerekir. [Pilot kabulü ve yayın engelleri](pilot-readiness/PR-07.md)

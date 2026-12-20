@@ -17,7 +17,7 @@ import './center.css';
 type Props={organizationId:string;userId:string};
 type Case=z.infer<typeof trustCase>;
 const sections={policies:'Belgeler ve izinler',requests:'Talepler',portability:'Veri aktarımı (Excel/ZIP)',verification:'Doğrulama',security:'Güvenlik uyarıları'};
-const kinds={ACCESS:'Veriye erişim',EXPORT:'Veri dışa aktarma',CLOSURE:'Hesap kapatma',VULNERABILITY:'Güvenlik açığı'};
+const kinds={ACCESS:'Veriye erişim',EXPORT:'Veri dışa aktarma',CLOSURE:'Hesap kapatma',VULNERABILITY:'Güvenlik açığı',PILOT_FEEDBACK:'Pilot geri bildirimi'};
 const labels={OPEN:'Alındı',REVIEW:'İnceleniyor',HOLD:'Beklemede',REJECTED:'Reddedildi',COMPLETED:'Tamamlandı'};
 const path='/trust/requests';
 
@@ -84,6 +84,7 @@ function Requests({organizationId,userId,review}:Props & {review:boolean}){
         <label>Talep türü<select value={kind} onChange={e=>setKind(trustKind.parse(e.target.value))}>
           {trustKind.options.map(value=><option key={value} value={value}>{kinds[value]}</option>)}
         </select></label>
+        {kind==='PILOT_FEEDBACK' && <p>İşlem adımını, beklenen ve gözlenen sonucu ve varsa istek kimliğini yazın.</p>}
         {kind==='EXPORT' && <p>Onay sonrası profilinizi, bu şirketteki taleplerinizi, belge hareketlerinizi ve doğrulama kayıtlarınızı JSON olarak indirebilirsiniz.</p>}
         <label>Açıklama<textarea required minLength={5} maxLength={800} rows={3} value={summary} onChange={e=>setSummary(e.target.value)} aria-describedby="trust-note"/></label>
         <small id="trust-note">En az 5 karakter yazın. Parola, kişisel veri veya yük bilgisi paylaşmayın. Yetkili inceleme ekibi bu açıklamayı görebilir.</small>
