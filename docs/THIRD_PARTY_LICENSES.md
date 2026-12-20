@@ -175,3 +175,10 @@ Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu al�
 - **Valhalla (`valhalla/valhalla` / `pyvalhalla==3.9.3`):** MIT (`infrastructure/valhalla/` Docker konteyneri ile yerel/self-hosted çalıştırılır; ikili dosya veya tile verisi depoda barındırılmaz).
 - **osmium-tool / pyosmium (`osmium==4.4.0`):** GPL-3.0 (`osmium-tool` ayrı CLI aracı olarak Docker imajında) / BSD-2-Clause (`pyosmium` Python bağlaması); yalnız yerel veri hazırlığında kullanılır, uygulamayla dağıtılmaz.
 - **Open-Meteo (`api.open-meteo.com` / `open-meteo/open-meteo`):** AGPLv3 / CC BY 4.0 — ücretsiz uç nokta **yalnız ticari olmayan izole geliştirme** şema doğrulamasında kullanılır (`DEMO_ONLY`); üretimde ticari abonelik veya self-hosted kurulum zorunludur.
+
+## LD-03/04 · Ulusal Geçiş ve Yakıt Kaynakları (yeni npm bağımlılığı eklenmedi)
+
+- **KGM & YİD 2026 Resmî PDF Tarifeleri (20 belge, `www.kgm.gov.tr`):** Resmî kamu tarifesi (KDV dahil). Ham PDF'ler depoya gömülmez; SHA-256 kanıt manifesti [`kaynaklar/LD-03_04/kgm-2026-provenance-manifest.json`](../kaynaklar/LD-03_04/kgm-2026-provenance-manifest.json) altında tutulur.
+- **EPDK İllere Göre Akaryakıt ve Günlük LPG Bülteni (`apigateway.epdk.gov.tr`):** Resmî kamu web servisi; hız sınırı (`HTTP 429 ERR-224`) ve arşiv tarihi koruması (`>365 gün` reddi) uygulanır.
+- **Türkiye Ulusal Yol Ağı GeoJSON (`apps/web/public/turkey-roads.geojson`, `turkey-toll-assets.json`):** Geofabrik `turkey-latest.osm.pbf` verisinden yerel olarak türetilmiştir — **© OpenStreetMap contributors · ODbL 1.0** (atıf ve share-alike hukuki onayı üretim öncesi zorunludur).
+- **Yetkisiz / Ücretli Kaynaklar:** `api.opet.com.tr` (ticari geliştirici lisansı yok), web kazıma kaynakları ve ücretli `CollectAPI` projeye **eklenmemiştir**.
