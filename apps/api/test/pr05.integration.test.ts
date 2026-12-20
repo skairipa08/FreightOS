@@ -251,7 +251,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       base64Content: (await portability.getTemplate('FINANCE')).buffer.toString('base64'),
       idempotencyKey: randomUUID(),
     });
-    const dispatcher = { ...reqA, scope: { ...reqA.scope!, role: 'DISPATCHER' as const } };
+    const dispatcher = makeReq(orgAId, userAId, 'DISPATCHER');
     assert.ok((await portability.listImports(dispatcher)).every(job => job.dataset !== 'FINANCE'));
     await assert.rejects(() => portability.getImport(dispatcher, financePreview.id), { status: 404 });
     const ledgerCount = await prisma.financeEntry.count({ where: { organizationId: orgAId } });
