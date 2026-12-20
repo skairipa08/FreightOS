@@ -35,6 +35,8 @@ export function OperationTable<T extends { id: string }>({ items, fields, title 
   const columns = useMemo<ColumnDef<T>[]>(() => fields.map(field => ({
     id: field.id, header: field.label, cell: renderOperationCell, meta: { renderOperationItem: field.render },
   })), [fields]);
+  // TanStack Table v8 returns non-memoizable helper functions; React Compiler skips this component safely.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({ data: items, columns, getCoreRowModel: getCoreRowModel(), getRowId: item => item.id,
     manualFiltering: true, manualPagination: true, manualSorting: true });
   return <>

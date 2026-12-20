@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Codex |
-| Model | GPT-6 |
-| Aktif sprint | PR-07 pilot kabulü |
-| Aktif Git dalı | codex/pilot-pr-07 |
-| Başlangıç commit'i | `7047e6b` |
-| Son checkpoint commit'i | `codex/pilot-pr-07^{/^PR-07 pilot kabulü ve entegrasyon düzeltmeleri}` |
-| Görev başlangıç zamanı | 2026-12-20T08:03:10+03:00 |
-| Son güncelleme zamanı | 2026-12-20T08:15:22+03:00 |
+| Aktif ajan | Antigravity |
+| Model | Gemini |
+| Aktif sprint | RC-01 teknik yayın engelleyicileri |
+| Aktif Git dalı | codex/rc-01 |
+| Başlangıç commit'i | `1d3f517` |
+| Son checkpoint commit'i | `codex/rc-01` (taslak PR bekleniyor) |
+| Görev başlangıç zamanı | 2026-12-20T14:44:09+03:00 |
+| Son güncelleme zamanı | 2026-12-20T15:04:00+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | D:/FreightOS-pr07 |
-| Sonraki görev | Taslak PR kontrollerini ve pilot NO-GO kapılarını incele. |
+| Aktif çalışma alanı | C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/resolve_release_blockers |
+| Sonraki görev | RC-01 taslak PR kontrollerini ve kapalı dış/hukuki NO-GO kapılarını incele. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

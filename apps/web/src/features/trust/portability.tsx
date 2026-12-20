@@ -201,11 +201,16 @@ export function TrustPortability({ organizationId, userId, admin }: { organizati
               </ul>
             )}
             {job.status === 'PREVIEWED' && job.dataset === 'FINANCE' && (
-              <p>Gelir-gider satırlarını sefer bazında Finans ekranında kaydedin. Excel bu veri seti için önizleme sunar.</p>
+              <p>Yalnız doğrulanmış sefer referansı (<code>Sefer Referansi</code>) eşleşen gelir-gider satırları içe aktarılabilir.</p>
             )}
-            {job.status === 'PREVIEWED' && job.validRows > 0 && job.dataset !== 'TRIPS' && job.dataset !== 'FINANCE' && (
+            {job.status === 'PREVIEWED' && job.dataset === 'TRIPS' && (
+              <p>Sefer önizlemesi araç plakasını ve tarih aralığını doğrular; yük/sürücü eşleştirmesi olmadan doğrudan sefer oluşturulmaz.</p>
+            )}
+            {job.status === 'PREVIEWED' && job.validRows > 0 && job.dataset !== 'TRIPS' && (
               <Button disabled={commit.isPending} onClick={() => commit.mutate(job.id)}>
-                {job.validRows} Geçerli Satırı Onayla ve İçe Aktar
+                {job.dataset === 'FINANCE'
+                  ? `${job.validRows} Doğrulanmış Finans Satırını İçe Aktar`
+                  : `${job.validRows} Geçerli Satırı Onayla ve İçe Aktar`}
               </Button>
             )}
           </article>
