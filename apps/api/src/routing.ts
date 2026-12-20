@@ -218,6 +218,19 @@ export class RoutingService {
           "requestCount" = "RoutingProviderUsage"."requestCount" + ${units},
           "updatedAt" = NOW()
       `;
+      const period = dayUtc.slice(0, 7);
+      const idempotencyKey = `routing:${organizationId}:${dayUtc}:${providerId}:${used + units}`;
+      await tx.$executeRaw`
+        INSERT INTO "ServiceMeterEvent" (
+          "id", "organizationId", "idempotencyKey", "category", "units", "unitLabel",
+          "rateMinor", "costMinor", "currency", "basis", "source", "sourceDate", "period", "isSharedOverhead"
+        )
+        VALUES (
+          ${randomUUID()}::uuid, ${organizationId}::uuid, ${idempotencyKey}, 'routing', ${units}, 'request',
+          NULL, NULL, NULL, 'measured', ${'routing-engine:' + providerId}, NOW(), ${period}, false
+        )
+        ON CONFLICT ("idempotencyKey") DO NOTHING
+      `;
       return true;
     });
   }

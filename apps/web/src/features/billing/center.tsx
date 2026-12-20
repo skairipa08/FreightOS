@@ -5,6 +5,7 @@ import { billingCenter, billingPolicy, type BillingPolicy, type BillingPlan } fr
 import { DualApproval } from '../accounts/trust-security';
 import { request, ApiError } from '../private-workspace/api-client';
 import { useCommand } from './dashboard';
+import { UnitEconomicsPanel } from './unit-economics-panel';
 
 const labels: Record<string, [string, string]> = {
   annualDiscount: ['Yıllık indirim (%)', 'Annual discount (%)'],
@@ -307,6 +308,15 @@ export default function Center({
           {c.organizationId} · {c.amount / 100} {c.currency}
         </p>
       ))}
+      {data.unitEconomics && (
+        <UnitEconomicsPanel
+          data={data.unitEconomics}
+          policy={data.policy}
+          version={data.version}
+          tr={tr}
+          onAction={(payload) => action.mutate(payload)}
+        />
+      )}
       <article>
         <h3>
           {t('Ticari kurallar', 'Commercial policy')} · v{data.version}

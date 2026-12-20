@@ -1,15 +1,16 @@
 import Link from 'next/link';
 import { ArrowUpRight, Menu } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { BRAND_CONFIG } from '@freightos/contracts';
 import { homeCopy, type HomeCopy } from '@/features/marketing/home-copy';
 
 const links = [['platform', '/platform'], ['solutions', '/solutions'], ['marketplace', '/marketplace'], ['pricing','/pricing'], ['about', '/about']] as const;
 
 export function SiteHeader({ copy = homeCopy.en, language }: { copy?: HomeCopy; language?: ReactNode }) {
   return <header className="s2-site-header">
-    <Link className="s2-brand" href="/" aria-label="FreightOS">
-      <span className="s2-brand-mark" aria-hidden="true">F<span>.</span></span>
-      <span>FREIGHTOS<small>EUROPEAN ROAD FREIGHT</small></span>
+    <Link className="s2-brand" href="/" aria-label={BRAND_CONFIG.name}>
+      <span className="s2-brand-mark" aria-hidden="true">{BRAND_CONFIG.monogram}<span>{BRAND_CONFIG.monogramAccent}</span></span>
+      <span>{BRAND_CONFIG.wordmark}<small>{BRAND_CONFIG.taglineEn}</small></span>
     </Link>
     <nav className="s2-site-links" aria-label={copy.siteNav}>
       {links.map(([label, href]) => <Link key={href} href={href}>{copy[label]}</Link>)}

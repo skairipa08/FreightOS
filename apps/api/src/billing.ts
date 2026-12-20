@@ -28,6 +28,7 @@ import {
   usage,
 } from './billing-policy';
 import { analytics } from './billing-report';
+import { computeUnitEconomics, reconcileSupplierBill, recordMeterEvent } from './unit-economics';
 import { Database, DatabaseModule } from './database';
 import { canonical, json } from './finance-estimates';
 import { SchemaPipe, type ApiRequest } from './http';
@@ -86,6 +87,7 @@ class BillingController {
           usage: used,
           activated: history.some((e) => lanes.some((l) => e.kind === l)),
           soloEligible:
+            !policy.soloEnrollmentPaused &&
             inLaunchYear(policy.launch, new Date()) &&
             org.createdAt >= new Date(policy.launch!) &&
             org.activities.includes('CARRIER') &&
@@ -140,7 +142,13 @@ class BillingController {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
-    return { policy, version, requests, ...(await analytics(this.db, policy.currency)) };
+    return {
+      policy,
+      version,
+      requests,
+      ...(await analytics(this.db, policy.currency)),
+      unitEconomics: await computeUnitEconomics(this.db, policy),
+    };
   }
 
   @Post()
@@ -199,6 +207,23 @@ class BillingController {
             if (version !== c.version) conflict('STALE_CATALOG');
             await tx.billingCatalog.create({ data: { policy: json(c.policy) } });
             break;
+          case 'soloEnrollment': {
+            const next = { ...policy, soloEnrollmentPaused: c.paused };
+            await tx.billingCatalog.create({ data: { policy: json(next) } });
+            await record('soloEnrollment', { paused: c.paused, reason: c.reason, previousPaused: policy.soloEnrollmentPaused });
+            break;
+          }
+          case 'meter': {
+            await recordMeterEvent(tx, {
+              ...c.event,
+              organizationId: c.event.isSharedOverhead ? null : (c.event.organizationId ?? null),
+            });
+            break;
+          }
+          case 'reconcileBill': {
+            await reconcileSupplierBill(tx, actorId, c.bill);
+            break;
+          }
           case 'pilot': {
             const start = c.start ? new Date(c.start) : now;
             const end = c.end ? new Date(c.end) : undefined;
