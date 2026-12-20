@@ -5,6 +5,7 @@ import test from 'node:test';
 import { readConfig } from '../src/config';
 import { createSmsProvider } from '../src/messaging/sms-provider';
 import { resolveConfiguredUnitCost } from '../src/unit-economics';
+import { buildOperationsReadinessSnapshot } from '../src/operations-readiness';
 
 test('createSmsProvider selects fail-closed Unconfigured, Sandbox, Netgsm, and Twilio safely', () => {
   assert.equal(createSmsProvider(undefined).providerId, 'UNCONFIGURED');
@@ -51,4 +52,20 @@ test('resolveConfiguredUnitCost keeps missing SMS/routing/traffic/storage rates 
   assert.equal(resolveConfiguredUnitCost(cfg.providerUnitCosts, 'routing').rateMinor, null);
   assert.equal(resolveConfiguredUnitCost(cfg.providerUnitCosts, 'traffic').rateMinor, null);
   assert.equal(resolveConfiguredUnitCost(cfg.providerUnitCosts, 'storage').rateMinor, null);
+});
+
+test('buildOperationsReadinessSnapshot never leaks secret values and keeps commercial gate closed', () => {
+  const cfg = readConfig({
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://user:super-secret-db@127.0.0.1:5432/db',
+    WEB_ORIGINS: 'https://app.freightos.example',
+    HERE_API_KEY: 'here-top-secret-key-xyz',
+    RESEND_API_KEY: 're_top_secret_abc',
+    NETGSM_PASSWORD: 'netgsm-password-999',
+  });
+  const snap = buildOperationsReadinessSnapshot(cfg, true, {});
+  const json = JSON.stringify(snap);
+  assert.doesNotMatch(json, /here-top-secret-key-xyz|re_top_secret_abc|netgsm-password-999|super-secret-db/);
+  assert.equal(snap.databaseReady, true);
+  assert.equal(snap.releaseGates.find(g => g.id === 'COMMERCIAL_RELEASE')?.status, 'CLOSED');
 });

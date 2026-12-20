@@ -9,9 +9,11 @@ import {
 import type { z } from 'zod';
 
 type UnitEconomics = NonNullable<z.infer<typeof billingCenter>['unitEconomics']>;
+type OperationsStatus = NonNullable<z.infer<typeof billingCenter>['operationsStatus']>;
 
 interface Props {
   data: UnitEconomics;
+  operationsStatus?: OperationsStatus;
   policy: BillingPolicy;
   version: number;
   tr: boolean;
@@ -34,7 +36,7 @@ const statusLabels: Record<string, [string, string]> = {
   DISCREPANCY: ['Fark var', 'Discrepancy'],
 };
 
-export function UnitEconomicsPanel({ data, policy, version, tr, onAction }: Props) {
+export function UnitEconomicsPanel({ data, operationsStatus, policy, version, tr, onAction }: Props) {
   const t = (a: string, b: string) => (tr ? a : b);
   const locale = tr ? 'tr-TR' : 'en-GB';
   const money = (minor: number | null, currency = data.currency) =>
@@ -476,6 +478,72 @@ export function UnitEconomicsPanel({ data, policy, version, tr, onAction }: Prop
           ))}
         </ul>
       </article>
+
+      {operationsStatus && (
+        <article>
+          <div className="bill-line">
+            <h3>{t('Operasyon, sağlayıcı ve yayın hazırlığı', 'Operations, provider & release readiness')}</h3>
+            <span className="bill-badge">
+              {t('Gizli anahtarlar gizlenir', 'Secrets redacted')} · {operationsStatus.checkedAtUtc.slice(0, 16).replace('T', ' ')} UTC
+            </span>
+          </div>
+
+          <div className="bill-grid" style={{ marginTop: 12 }}>
+            <article className="bill-kpi">
+              <span>{t('Veritabanı', 'Database')}</span>
+              <strong>{operationsStatus.databaseReady ? t('Hazır', 'Ready') : t('Erişilemiyor', 'Unavailable')}</strong>
+            </article>
+            <article className="bill-kpi">
+              <span>{t('Belge deposu', 'Document storage')}</span>
+              <strong>{operationsStatus.storageMode === 'S3_COMPATIBLE' ? 'S3' : t('Yerel özel', 'Local private')}</strong>
+            </article>
+            <article className="bill-kpi">
+              <span>{t('Zararlı yazılım tarayıcı', 'Malware scanner')}</span>
+              <strong>{operationsStatus.malwareScannerMode}</strong>
+            </article>
+            <article className="bill-kpi">
+              <span>{t('Yedekleme doğrulaması', 'Backup verification')}</span>
+              <strong>{t('Tatbikat gerekli', 'Drill required')}</strong>
+              <small>{t('Otomatik betik hazır; dış hedef bekliyor', 'Scripts ready; offsite target pending')}</small>
+            </article>
+          </div>
+
+          <h4 style={{ marginTop: 16, marginBottom: 8 }}>{t('Sağlayıcı yapılandırması ve eksik anahtarlar', 'Provider configuration & missing keys')}</h4>
+          <div className="bill-scroll">
+            <table className="bill-table">
+              <thead>
+                <tr>
+                  <th>{t('Sağlayıcı', 'Provider')}</th>
+                  <th>{t('Mod', 'Mode')}</th>
+                  <th>{t('Yapılandırma', 'Configured')}</th>
+                  <th>{t('Canlı doğrulama', 'Live verified')}</th>
+                  <th>{t('Eksik ortam değişkenleri', 'Missing env vars')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {operationsStatus.providers.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.id}</td>
+                    <td>{p.mode}</td>
+                    <td>{p.configured ? t('Evet', 'Yes') : t('Hayır', 'No')}</td>
+                    <td>{p.liveVerified ? t('Doğrulandı', 'Verified') : t('Bekliyor', 'Pending')}</td>
+                    <td>{p.missingKeys.length > 0 ? p.missingKeys.join(', ') : t('Yok', 'None')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <h4 style={{ marginTop: 16, marginBottom: 8 }}>{t('Yayın kapıları ve açık engeller', 'Release gates & blockers')}</h4>
+          <ul className="bill-list">
+            {operationsStatus.releaseGates.map((g) => (
+              <li key={g.id} data-severity={g.status === 'BLOCKED' ? 'critical' : g.status === 'CLOSED' ? 'warning' : 'info'}>
+                <strong>{tr ? g.labelTr : g.labelEn}</strong> ({g.status === 'OPEN' ? t('AÇIK', 'OPEN') : g.status === 'BLOCKED' ? t('ENGELLİ', 'BLOCKED') : t('KAPALI', 'CLOSED')}) · {tr ? g.detailTr : g.detailEn}
+              </li>
+            ))}
+          </ul>
+        </article>
+      )}
     </div>
   );
 }
