@@ -1,0 +1,36 @@
+rules:
+  - id: unsafe-query
+    languages: [typescript, javascript]
+    message: Parametreli sorgu kullanın.
+    severity: ERROR
+    pattern-either:
+      - pattern: $DB.$queryRawUnsafe(...)
+      - pattern: $DB.$executeRawUnsafe(...)
+  - id: dynamic-code
+    languages: [typescript, javascript]
+    message: Dinamik kod çalıştırmayın.
+    severity: ERROR
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+  - id: unsafe-html
+    languages: [typescript, javascript]
+    message: Kullanıcı verisini HTML olarak eklemeyin.
+    severity: ERROR
+    pattern-either:
+      - pattern: $EL.innerHTML = $X
+      - pattern: <$TAG ... dangerouslySetInnerHTML={$X} ... />
+  - id: credential-log
+    languages: [typescript, javascript]
+    message: Gizli alanları günlüğe yazmayın.
+    severity: ERROR
+    patterns:
+      - pattern: console.$METHOD(..., $VALUE, ...)
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: '(?i).*\b(password|secret|recovery|authorization|cookie|accessToken|passwordHash)\b'
+  - id: literal-mfa-key
+    languages: [typescript, javascript]
+    message: Sabit MFA anahtarı kullanmayın.
+    severity: ERROR
+    pattern: process.env.SECURITY_MFA_KEY = "..."

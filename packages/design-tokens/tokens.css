@@ -1,1 +1,266 @@
-:root{--carbon:#0b1015;--steel:#192630;--green:#32d6a0;--amber:#e9a23b;--white:#f4f6f8;--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-6:24px;--radius-control:2px;--border-width:1px;--duration-fast:140ms;--duration-panel:220ms;--breakpoint-mobile:680px;--breakpoint-tablet:1000px}
+/* ============================================================================
+ * FreightOS Signature Design System — Canonical Design Tokens
+ * Philosophy: European Road Freight Operations Center · Industrial Intelligence
+ * Single source of truth for palette, semantic surfaces, typography, spacing,
+ * borders, radius, elevation, motion, status/risk semantics, charts & map layers.
+ * ========================================================================== */
+
+:root {
+  /* Core Brand Primitives */
+  --carbon: #0b1015;
+  --steel: #192630;
+  --green: #32d6a0;
+  --amber: #e9a23b;
+  --white: #f4f6f8;
+
+  /* Spacing Scale (4px architectural rhythm) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Border, Radius & Motion */
+  --border-width: 1px;
+  --radius-control: 4px;
+  --fos-radius-sm: 4px;
+  --fos-radius-md: 6px;
+  --fos-radius-lg: 8px;
+  --duration-fast: 140ms;
+  --duration-panel: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layout Breakpoints & Chrome Dimensions */
+  --breakpoint-mobile: 680px;
+  --breakpoint-tablet: 1000px;
+  --fos-sidebar-w: 236px;
+  --fos-sidebar-collapsed-w: 62px;
+  --fos-header-h: 56px;
+
+  /* Typography */
+  --fos-font-display: 'Space Grotesk', Arial, sans-serif;
+  --fos-font-sans: 'DM Sans', Arial, sans-serif;
+  --fos-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --fos-text-2xs: 0.6875rem;
+  --fos-text-xs: 0.75rem;
+  --fos-text-sm: 0.8125rem;
+  --fos-text-base: 0.875rem;
+  --fos-text-md: 1rem;
+  --fos-text-lg: 1.125rem;
+  --fos-text-xl: 1.5rem;
+
+  /* Dark Theme Semantic Tokens (Default Operations Center) */
+  --fos-bg-canvas: #0a0f14;
+  --fos-bg-rail: #0e151b;
+  --fos-bg-surface: #121b22;
+  --fos-bg-subtle: #152028;
+  --fos-bg-elevated: #1a2730;
+  --fos-bg-hover: #1e2d37;
+  --fos-bg-active: #16332c;
+
+  --fos-border-subtle: #202e38;
+  --fos-border-default: #293b47;
+  --fos-border-control: #4a6372;
+  --fos-border-strong: #627f90;
+
+  --fos-text-primary: #eff4f6;
+  --fos-text-secondary: #b6c5ce;
+  --fos-text-muted: #93a8b4;
+  --fos-text-inverse: #071316;
+
+  --fos-accent: #57e2b3;
+  --fos-accent-fill: #32d6a0;
+  --fos-accent-fill-hover: #4be2b0;
+  --fos-accent-ink: #071316;
+  --fos-accent-soft: rgba(50, 214, 160, 0.12);
+  --fos-accent-border: rgba(87, 226, 179, 0.42);
+  --fos-focus-ring: #57e2b3;
+
+  /* Semantic Status & Financial Signals (WCAG 2.1 AA >= 4.5:1 on surfaces) */
+  --fos-success: #57e2b3;
+  --fos-success-soft: rgba(50, 214, 160, 0.12);
+  --fos-success-border: rgba(87, 226, 179, 0.4);
+
+  --fos-warning: #f3b352;
+  --fos-warning-soft: rgba(233, 162, 59, 0.13);
+  --fos-warning-border: rgba(243, 179, 82, 0.45);
+
+  --fos-danger: #ffa294;
+  --fos-danger-soft: rgba(235, 87, 87, 0.14);
+  --fos-danger-border: rgba(255, 162, 148, 0.45);
+
+  --fos-info: #7ac0fa;
+  --fos-info-soft: rgba(122, 192, 250, 0.13);
+  --fos-info-border: rgba(122, 192, 250, 0.42);
+
+  --fos-rest: #b69ef8;
+  --fos-rest-soft: rgba(182, 158, 248, 0.14);
+
+  /* Elevation (floating chrome only — never decorative card shadows) */
+  --fos-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --fos-shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.45);
+
+  /* Chart & Map Layer Tokens */
+  --fos-map-bg: #0c141a;
+  --fos-map-grid: rgba(147, 168, 180, 0.11);
+  --fos-map-loaded: #32d6a0;
+  --fos-map-empty: #f3b352;
+  --fos-map-alt: #7b93a1;
+  --fos-map-delivery: #38c172;
+  --fos-map-toll-bg: #121b22;
+  --fos-map-toll-border: #f3b352;
+  --fos-map-risk: #f25f5c;
+  --fos-map-weather: #4dabf7;
+  --fos-map-border-crossing: #f08c00;
+  --fos-map-rest: #7950f2;
+
+  --fos-chart-bar: #32d6a0;
+  --fos-chart-track: #1d2b35;
+  --fos-chart-actual: #57e2b3;
+  --fos-chart-estimate: #7ac0fa;
+}
+
+/* Light Theme Semantic Overrides (High-Clarity Daylight Ledger) */
+.workspace.light,
+.s2-workspace.light,
+.private-app.light,
+[data-theme='light'],
+body:has(.private-app.light) .private-dialog {
+  --fos-bg-canvas: #f2f5f7;
+  --fos-bg-rail: #e9eff3;
+  --fos-bg-surface: #ffffff;
+  --fos-bg-subtle: #f4f7f9;
+  --fos-bg-elevated: #edf2f5;
+  --fos-bg-hover: #e4ecf0;
+  --fos-bg-active: #dff4ec;
+
+  --fos-border-subtle: #d8e2e8;
+  --fos-border-default: #c5d3dc;
+  --fos-border-control: #687f8c;
+  --fos-border-strong: #4e6572;
+
+  --fos-text-primary: #0f1b24;
+  --fos-text-secondary: #334854;
+  --fos-text-muted: #4a5f6b;
+  --fos-text-inverse: #071316;
+
+  --fos-accent: #0b5a40;
+  --fos-accent-fill: #32d6a0;
+  --fos-accent-fill-hover: #26c28e;
+  --fos-accent-ink: #071316;
+  --fos-accent-soft: rgba(11, 90, 64, 0.1);
+  --fos-accent-border: rgba(11, 90, 64, 0.4);
+  --fos-focus-ring: #0b5a40;
+
+  --fos-success: #0b5a40;
+  --fos-success-soft: rgba(14, 102, 73, 0.1);
+  --fos-success-border: rgba(14, 102, 73, 0.36);
+
+  --fos-warning: #8a4805;
+  --fos-warning-soft: rgba(186, 104, 12, 0.11);
+  --fos-warning-border: rgba(138, 72, 5, 0.42);
+
+  --fos-danger: #9e2318;
+  --fos-danger-soft: rgba(180, 35, 24, 0.09);
+  --fos-danger-border: rgba(158, 35, 24, 0.42);
+
+  --fos-info: #14599e;
+  --fos-info-soft: rgba(20, 89, 158, 0.09);
+  --fos-info-border: rgba(20, 89, 158, 0.36);
+
+  --fos-rest: #5b38b8;
+  --fos-rest-soft: rgba(91, 56, 184, 0.1);
+
+  --fos-shadow-popover: 0 10px 28px rgba(15, 27, 36, 0.14);
+  --fos-shadow-drawer: -10px 0 32px rgba(15, 27, 36, 0.16);
+
+  --fos-map-bg: #e7eef3;
+  --fos-map-grid: rgba(51, 72, 84, 0.12);
+  --fos-map-loaded: #0e6649;
+  --fos-map-empty: #b45d06;
+  --fos-map-alt: #5f7582;
+  --fos-map-delivery: #1b7a43;
+  --fos-map-toll-bg: #ffffff;
+  --fos-map-toll-border: #8a4805;
+  --fos-map-risk: #c92a2a;
+  --fos-map-weather: #14599e;
+  --fos-map-border-crossing: #c46200;
+  --fos-map-rest: #5b38b8;
+
+  --fos-chart-bar: #0e6649;
+  --fos-chart-track: #dde6ec;
+  --fos-chart-actual: #0e6649;
+  --fos-chart-estimate: #14599e;
+}
+
+/* Approved workspace palette. Keep public site and sign-in surfaces independent. */
+.private-app, .private-dialog {
+  --fos-workspace-gap: 10px;
+  --fos-workspace-inset: 18px;
+  --fos-workspace-gutter: 22px;
+  --fos-workspace-title: 700 21px/1.2 var(--fos-font-sans);
+  --fos-icon-button-size: 34px;
+  --fos-brand-mark: #2363e1;
+  --fos-manifest-check: #2964df;
+  --fos-manifest-stop: #2357c4;
+  --fos-manifest-current: #467fec;
+  --fos-manifest-progress: #427bfa;
+  --fos-sidebar-w: 206px;
+  --fos-header-h: 64px;
+  --fos-font-display: var(--fos-font-sans);
+  --fos-bg-canvas: #10141b;
+  --fos-bg-rail: #0b0f15;
+  --fos-bg-surface: #161c25;
+  --fos-bg-subtle: #131923;
+  --fos-bg-elevated: #1a2230;
+  --fos-bg-hover: #202b3d;
+  --fos-bg-active: #192f50;
+  --fos-border-default: #303948;
+  --fos-border-subtle: #29303b;
+  --fos-border-control: #48566c;
+  --fos-text-primary: #f0f4fc;
+  --fos-text-secondary: #c1cbdb;
+  --fos-text-muted: #a0aabc;
+  --fos-accent: #89b5ff;
+  --fos-accent-fill: #235ed1;
+  --fos-accent-fill-hover: #194fb9;
+  --fos-accent-ink: #fff;
+  --fos-accent-soft: #192f50;
+  --fos-accent-border: #4877c1;
+  --fos-focus-ring: #89b5ff;
+  --fos-map-loaded: #89b5ff;
+  --fos-chart-bar: #679fff;
+  --fos-map-bg: #10141b;
+  --fos-map-toll-bg: #161c25;
+  --trailer: #303d50;
+}
+
+.private-app.light, body:has(.private-app.light) .private-dialog {
+  --fos-bg-canvas: #fff;
+  --fos-bg-rail: #f1f4f9;
+  --fos-bg-surface: #f8faff;
+  --fos-bg-subtle: #f3f6fb;
+  --fos-bg-elevated: #fff;
+  --fos-bg-hover: #edf3fc;
+  --fos-bg-active: #e4efff;
+  --fos-border-default: #d5ddea;
+  --fos-border-subtle: #dce2ec;
+  --fos-border-control: #afbdd2;
+  --fos-text-primary: #182238;
+  --fos-text-secondary: #38475e;
+  --fos-text-muted: #556379;
+  --fos-accent: #174fbb;
+  --fos-accent-fill: #235ed1;
+  --fos-accent-fill-hover: #194fb9;
+  --fos-accent-ink: #fff;
+  --fos-accent-soft: #e4efff;
+  --fos-accent-border: #7ca4e9;
+  --fos-focus-ring: #174fbb;
+  --fos-map-loaded: #235ed1;
+  --fos-map-bg: #f1f4f9;
+  --fos-map-toll-bg: #fff;
+  --fos-chart-bar: #235ed1;
+  --trailer: #e2eaf6;
+}

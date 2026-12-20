@@ -3,19 +3,28 @@
   "private": true,
   "packageManager": "pnpm@9.1.0",
   "scripts": {
+    "pilot:setup": "pnpm --filter api exec prisma generate && node scripts/pilot-db.cjs setup",
+    "pilot:drill": "node scripts/pilot-db.cjs drill",
     "dev": "turbo run dev --filter=web --filter=api",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test:e2e": "playwright test",
     "dev:web": "pnpm --filter web dev",
-    "test": "pnpm --filter api test",
+    "test": "node --test preview/worker.test.cjs && pnpm --filter api test",
     "test:integration": "node --env-file-if-exists=.env scripts/test-database.cjs integration",
     "test:e2e:backend": "node --env-file-if-exists=.env scripts/test-database.cjs browser",
     "db:up": "docker compose -f infrastructure/compose.yaml up -d --wait database",
     "db:test:up": "docker compose -f infrastructure/compose.yaml --profile test up -d --wait database-test",
     "db:migrate": "pnpm --filter api db:migrate",
-    "db:seed": "pnpm --filter api db:seed"
+    "db:seed": "pnpm --filter api db:seed",
+    "db:cleanup": "pnpm --filter api db:cleanup",
+    "test:migration": "node --env-file-if-exists=.env scripts/test-upgrade.cjs",
+    "catalog:validate": "node apps/api/dist/catalog-cli.js validate",
+    "catalog:import": "node --env-file-if-exists=.env apps/api/dist/catalog-cli.js import",
+    "catalog:report": "node --env-file-if-exists=.env apps/api/dist/catalog-cli.js report",
+    "catalog:seed": "node --env-file-if-exists=.env apps/api/dist/catalog-cli.js seed",
+    "marketplace:pilot": "node --env-file-if-exists=.env apps/api/dist/marketplace-pilot.js"
   },
   "pnpm": {
     "overrides": {

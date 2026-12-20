@@ -1,0 +1,814 @@
+# FreightOS · Ajan koordinasyonu ve devir
+
+## Güncel çalışma durumu
+
+| Alan | Değer |
+|---|---|
+| Aktif ajan | Antigravity |
+| Model | Gemini |
+| Aktif sprint | LD-01 · FreightOS Live Data Foundation |
+| Aktif Git dalı | freightos_live_data_foundation |
+| Başlangıç commit'i | `ca641f4` (`codex/rc-04`) |
+| Son checkpoint commit'i | `freightos_live_data_foundation` (LD-01 tamamlandı, `origin` dalına push edildi) |
+| Görev başlangıç zamanı | 2026-12-20T18:01:57+03:00 |
+| Son güncelleme zamanı | 2026-12-20T18:16:00+03:00 |
+| Görev durumu | REVIEW_REQUIRED |
+| Aktif çalışma alanı | C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/freightos_live_data_foundation |
+| Sonraki görev | LD-01 incelemesi, `EPDK_FUEL_PETROL` düşük frekanslı zamanlama / kurumsal erişim, kalan 12 KGM 2026 PDF ayrıştırması, self-hosted Valhalla tile build ortamı ve açık NO-GO ticari/hukuki kapılar (`docs/LD-01_LIVE_DATA_FOUNDATION_TR.md`). |
+
+Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
+
+## Çalışma protokolü
+
+1. Her yeni ajan oturumunun başlangıç talimatında şunu açıkça belirt: “Önce `AGENT_HANDOFF.md` dosyasının tamamını oku ve protokolü uygula.” Bazı ajanlar `AGENTS.md` dosyasını kendiliğinden okumayabilir.
+2. Önceki görev kaydını, yarım işleri ve bilinen hataları incele. [Proje talimatlarını](AGENTS.md), [yol haritasını](docs/ROADMAP.md), [mimariyi](docs/ARCHITECTURE.md), [tasarım sistemini](DESIGN.md), özellik durumunu ve ilgili sprint raporlarını kontrol et. Her görev için `kaynaklar/` içindeki ilgili belgeleri oku. Ürün kapsamını envanter ve detaylı ürün ağacından doğrula.
+3. Dalı, sprinti, çalışma ağacını, staged ve unstaged değişiklikleri, son commit'i, upstream farkını ve uzak dalın gerçek ucunu doğrula. PR tabanını ve son commit'in CI sonucunu da kontrol et. Doğrulanmış checkpoint'ten devam et ve tamamlanan işi gereksiz yere tekrarlama.
+4. Çalışma ağacının serbest olduğunu doğrula. Eski bir durum kaydını otomatik geçersiz sayma. Git durumu, çalışma ağacı listesi ve önceki oturum bilgileriyle sahipliği kontrol et. Sahiplik belirsizse aynı ağaçta yazmadan önce durumu kaydet ve teyit et. İşe başladığında güncel durum tablosunu `IN_PROGRESS` yap ve ajan, dal, çalışma ağacı ile zamanları gir.
+5. Kullanıcı onayı alarak sprint kapsamını değiştir. Önemli aşamalarda kapsamı denetle, checkpoint commit oluştur ve durum tablosunu güncelle.
+6. Görev bitince veya kesilince güncel durum tablosunu ve kronolojik görev günlüğünü güncelle. İş güvenle devredilebiliyorsa `AVAILABLE` veya uygun diğer durumu kullan.
+
+### Çalışma kilidi
+
+Markdown'daki kayıt teknik bir eşzamanlılık kilidi değildir. İki ajan aynı çalışma ağacında eşzamanlı çalışamaz. Ayrı çalışma ağacı kullanılıyorsa ağaç, dal ve checkpoint açıkça kaydedilir.
+
+| Durum | Anlamı |
+|---|---|
+| `AVAILABLE` | Çalışma devredilebilir. Yeni ajan doğrulamalardan sonra başlayabilir. |
+| `IN_PROGRESS` | Kayıtlı ajan belirtilen çalışma ağacında aktif. |
+| `PAUSED` | İş güvenli bir checkpoint'te durduruldu. |
+| `BLOCKED` | Kayıtta belirtilen engel giderilene kadar ilgili iş bekliyor. |
+| `REVIEW_REQUIRED` | İlerlemeden önce bağımsız inceleme gerekiyor. |
+
+### Git güvenliği
+
+- `main` dalını koru. Kullanıcı onayı ve inceleme olmadan `main` dalına birleştirme yapma. Force push yapma ve depo görünürlüğünü değiştirme.
+- Başka ajanın veya kullanıcının değişikliklerini silme ya da ezme. Kontrolsüz `git reset --hard` veya `git clean` kullanma. Migration geçmişini keyfî olarak değiştirme.
+- Gönderilecek commit aralığını ve dosyaları gizli bilgiler, gerçek veriler ve lisans bakımından denetle. [AGENTS.md](AGENTS.md) içindeki GitHub gönderim yetkisini uygula. Her gönderim için hedefi ve yetkiyi doğrula.
+- Yerel ve uzak dal farkını kontrol et. Çakışmanın kaynağını, etkilenen dal veya dosyaları ve bekleyen kararı devir kaydına yaz. PR zincirini koru, her onaylı birleştirmeden sonra sıradaki PR tabanını ve Quality sonucunu yeniden doğrula.
+
+### Mimari ve veri bütünlüğü
+
+- pnpm/Turborepo monorepo, Next.js App Router ve React, NestJS modüler monolit, PostgreSQL/Prisma, Zod API sözleşmeleri, strict TypeScript, paylaşılan tasarım token'ları, test altyapısı ve TR/EN/DE desteğini koru. Önemli mimari değişiklikten önce kullanıcı onayı al ve ilgili teknik karar belgesini yaz.
+- Oturum, organizasyon üyeliği, sunucu yetkileri ve taraf kapsamını koru. `X-Organization-Id` seçili kapsamı taşır. Sunucu üyeliği ve izinleri kendisi doğrular. Özel sorgu anahtarlarında kullanıcı ve şirket kapsamını, işlemlerde audit ve eşzamanlılık güvencelerini sürdür.
+- `/app` kurgusal demo, ayrı sorgu istemcisi ve `sessionStorage` adaptörüyle çalışır. `/private-workspace` aynı origin `/api/v1` üzerinden özel sunucu verisi kullanır. Paylaşılan sunum bileşenleri bu sınırı korur. Demo için özel API'ye geri dönüş yolu açma. Temsili koridorları kamyon navigasyonu olarak gösterme.
+- `@freightos/cpie` saf hesaplama çekirdeğini, Decimal kurallarını, sürümlü kaynak ve tahmin anlık görüntülerini, eksik maliyet kapsamı davranışını ve özel finans gizliliğini koru. Ortak katalogdaki kaynak, gözlem, teknik varyant ve kanıt düzeylerini ayrı tut.
+- Şifre, API anahtarı, oturum tokenı, `.env` içeriği, gerçek müşteri verisi, kişisel bilgi veya gizli şirket finansı kaydetme. Belge yayımlanabilir içerik taşımalıdır. Gerçek veritabanını veya müşteri kaydını yetkisiz sıfırlama ya da silme. Denetim için izole veritabanı ve kurgusal kayıt kullan.
+
+### Kesinti ve kayıt geçmişi
+
+- Kota veya oturum kesintisi yaklaşırsa mümkünse güvenli checkpoint oluştur. Tamamlanan ve kalan işleri, çalışma ağacını, her testin sonucunu, gönderilmemiş commit'leri ve devam noktasını kaydet. Önemli aşamalarda güncelleme yaparak ani kesintide bilgi kaybını azalt.
+- Yeni görev kayıtlarını dosyanın sonuna kronolojik olarak ekle. Önceki kayıtları silme veya üzerine yazma. Düzeltmeyi tarihli yeni bir not olarak ekle. Dosya büyüdüğünde eski ayrıntıları sprint raporu ve commit referansları içeren özetle arşivle, erişilebilir geçmişi koru. Sprint raporlarını, mimariyi ve yol haritasını kendi amaçları için kullanmaya devam et.
+
+## Görev kaydı şablonu
+
+Her teslim veya kesintide aşağıdaki yapıyla yeni kayıt ekle. Çalıştırılmayan testleri `Çalıştırılmadı` olarak kaydet.
+
+```markdown
+### Görev kaydı
+
+- Tarih ve saat:
+- Ajan:
+- Model:
+- Sprint:
+- Görev:
+- Başlangıç commit'i:
+- Bitiş commit'i:
+- Git dalı:
+- Görev durumu:
+
+#### Yapılan çalışmalar
+#### Değiştirilen dosyalar
+#### Mimari kararlar
+#### Veritabanı değişiklikleri
+#### Bağımlılıklar
+#### Test sonuçları
+
+- Build:
+- Lint:
+- Typecheck:
+- Unit test:
+- Integration test:
+- E2E:
+- Migration:
+- Güvenlik kontrolü:
+
+#### GitHub durumu
+
+- Commit'ler:
+- Push durumu:
+- Pull request:
+- CI sonucu:
+- Gönderilmemiş değişiklikler:
+
+#### Bilinen hatalar ve eksikler
+#### Sonraki ajana devir notu
+```
+
+## Görev geçmişi
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T12:25:09+03:00
+- Ajan: Codex
+- Model: GPT-6
+- Sprint: 07.5 · Ürün deneyimi
+- Görev: Çoklu ajan devir protokolünü oluşturma ve Sprint 08 öncesi kabul kanıtlarını kaydetme
+- Başlangıç commit'i: `2dc8b063cdc3f55284cdaf74d45d50953d0c8671`
+- Bitiş commit'i: `sprint/07.5-product-experience^{/^docs: establish multi-agent handoff protocol}`
+- Git dalı: `sprint/07.5-product-experience`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+Devir protokolü, çalışma kilidi, görev şablonu ve Sprint 08 başlangıç koşulları kaydedildi. Sprint 07.5 ürün teslimi kabul testlerinden geçti ve inceleme için taslak PR zincirinde. Sprint 08 çalışması başlamadı.
+
+| Sprint | Gerçekleşen çalışma | Kanıt |
+|---|---|---|
+| 00 · Sprint öncesi | Tek Next.js uygulamasında web tanıtımı, tarayıcı içi yük prototipi ve planlanan modül ekranları. İlk Git kapsamı `e8585b3`. | [Prototip denetimi](docs/PROJECT_STATUS.md) |
+| 01 | pnpm/Turborepo web temeli, ortak tipli veri ve tasarım token'ları, modüler kabuk, yerel pazaryeri ve Playwright temeli. | [Sprint 01](docs/SPRINT_01_REPORT.md) |
+| 02 | Endüstriyel tasarım, ayrı ürün sayfaları, demo kabuğu ve temsili Avrupa koridoru. | [Sprint 02](docs/SPRINT_02_REPORT.md) |
+| 03 | NestJS, PostgreSQL/Prisma, oturum, organizasyon izolasyonu, özel yük kaydı, audit ve OpenAPI. Bu sprintin rapor commit'i kararlı `main` ucu. | [Sprint 03](docs/SPRINT_03_REPORT.md) |
+| 04 | Kayıt, doğrulama, parola kurtarma, şirket kurulumu, ekip daveti, roller ve yerel posta kutusu. | [Sprint 04](docs/SPRINT_04_REPORT.md) |
+| 04.5 | Tanıtım ve çalışma alanı görsel yenilemesi, ortak kabuk, erişim/şirket kurulum yüzeyleri, duyarlı yük tablosu ve örnek coğrafi ağ. | [Sprint 04.5](docs/SPRINT_04_5_REPORT.md) |
+| 05 | Şirkete özel filo ve sürücüler, tek yükten sefer, çakışma denetimli atamalar, operasyon durumları, planlama ve özet. | [Sprint 05](docs/SPRINT_05_REPORT.md) |
+| 06 | CPIE v0.1 ile sürümlü maliyet tahmini, kârlılık ve teklif eşiği, gerçekleşen gelir/gider ve mutabakat. | [Sprint 06](docs/SPRINT_06_REPORT.md) |
+| 06.5 | Kaynaklı ağır vasıta kataloğu, doğrulanmış teknik alanlar, sürümlü içe aktarma ve karantina, CPIE kanıt düzeyi ve P02 kalem doğrulaması. | [Sprint 06.5](docs/SPRINT_06_5_REPORT.md) |
+| 07 | Pilot açık yük yayını, teklif ve karşı teklif, iki taraflı rezervasyon, özel CPIE, mesaj/bildirim ve sefer bağlantısı. | [Sprint 07](docs/SPRINT_07_REPORT.md) |
+| 07.5 | Taşıyıcı/gönderici demosu ve özel alanın ortak deneyimi, ayrı demo adaptörü, mobil ticaret, teklif karşılaştırması, P02 örnekleri ve kabul ölçümleri. | [Sprint 07.5](docs/SPRINT_07_5_REPORT.md) · [İlerleme](docs/SPRINT_07_5_PROGRESS.md) |
+
+#### Değiştirilen dosyalar
+
+- `AGENT_HANDOFF.md` ortak koordinasyon protokolü ve ilk devir kaydı.
+- `AGENTS.md` her görev için devir belgesini okuma ve güncelleme talimatı.
+
+#### Mimari kararlar
+
+Mevcut mimari korundu. Çalışma sahipliği ve devir için proje kökünde ortak kayıt tutulacak. Ürün ve teknik kararlar ilgili [mimari](docs/ARCHITECTURE.md), [tasarım](DESIGN.md), [özellik durumu](docs/FEATURE_STATUS.md) ve sprint belgelerinde izlenecek.
+
+#### Veritabanı değişiklikleri
+
+Bu görevde model, migration veya veri değişikliği yapılmadı.
+
+#### Bağımlılıklar
+
+Bu görevde paket, proje becerisi veya kaynak deposu eklenmedi. Önceki tasarım ve uygulama işlerinde `frontend-design`, `interface-design`, `react-best-practices`, `ui-ux-pro-max`, `impeccable`, `design-taste-frontend`, `animate`, `fixing-motion-performance` ve `web-design-guidelines` kullanımı sprint raporlarında kayıtlı. Tasarım çalışmasında `.agents/skills/frontend-design` becerisini uygula. Önceki tasarım kararları için Sprint 01, 02 ve 04.5 raporlarını incele.
+
+44 yerel kaynak kopyasının kayıtları arasında `anthropics/skills`, `vercel-labs/agent-skills`, `Leonxlnx/taste-skill`, `TanStack/table`, `microsoft/playwright` ve `GoogleChrome/lighthouse` bulunur. Kurulum, uygulama kullanımı ve lisans kanıtını her kaynak için doğrula. [Kaynak kurulumu](docs/SOURCE_INSTALLATION.md) · [Kaynak envanteri](docs/PROJECT_STATUS.md) · [Lisanslar](docs/THIRD_PARTY_LICENSES.md) · [Görsel varlıklar](docs/VISUAL_ASSETS.md)
+
+#### Test sonuçları
+
+Bu belge görevinde uygulama testleri yerelde yeniden çalıştırılmadı. Aşağıdaki sayımlar Sprint 07.5 kabul raporundan, son Sprint 07.5 ürün commit'i `2dc8b06` için sonuçlar ise GitHub Quality iş adımlarından doğrulandı.
+
+| Kontrol | Bu görevde yerel | Sprint 07.5 kanıtı |
+|---|---|---|
+| Build | Çalıştırılmadı | Geçti |
+| Lint | Çalıştırılmadı | Geçti. Yerel kabulde iki TanStack Table uyumluluk uyarısı kaydedildi. |
+| Typecheck | Çalıştırılmadı | Strict TypeScript geçti |
+| Unit test | Çalıştırılmadı | 11 test geçti |
+| Integration test | Çalıştırılmadı | 29 PostgreSQL/PostGIS testi geçti |
+| E2E | Çalıştırılmadı | 16 açık web/demo ve 6 özel alan Playwright testi geçti |
+| Migration | Çalıştırılmadı | Boş şema ve Sprint 03 → 07 zinciri geçti |
+| Güvenlik kontrolü | Belge farkı, gönderim dosyaları ve commit aralığı gönderim öncesi denetlendi | Kabul raporunda Gitleaks bulgusu ve orta veya üstü bilinen bağımlılık açığı kaydedilmedi. |
+
+[Yerel kabul ve Lighthouse](docs/SPRINT_07_5_REPORT.md) · [Quality · push](https://github.com/skairipa08/FreightOS/actions/runs/48752415257) · [Quality · PR](https://github.com/skairipa08/FreightOS/actions/runs/48752422295)
+
+#### GitHub durumu
+
+- Commit'ler: Doğrulanan ürün ucu `2dc8b063cdc3f55284cdaf74d45d50953d0c8671`. Bu kaydın ayrı belge commit'i `docs: establish multi-agent handoff protocol`.
+- Push durumu: Kayıt hazırlanırken yerel dal ve `origin/sprint/07.5-product-experience` ucu `2dc8b06` idi. Belge commit'inin yayın durumunu `git ls-remote origin refs/heads/sprint/07.5-product-experience` ve PR #7 commit listesiyle doğrula. GitHub görünürlüğü `PUBLIC`.
+- Pull request: Mevcut taslak PR #7, Sprint 07 dalını hedefliyor. Zincir aşağıdaki sırayla açık.
+- CI sonucu: Ürün ucu `2dc8b06` için push ve PR Quality başarılı. Belge commit'i için güncel durum PR #7 kontrollerinde ve sprint dalı Quality koşularında izlenir. [PR kontrolleri](https://github.com/skairipa08/FreightOS/pull/7/checks) · [Dal koşuları](https://github.com/skairipa08/FreightOS/actions/workflows/quality.yml?query=branch%3Asprint%2F07.5-product-experience)
+- Gönderilmemiş değişiklikler: Başlangıçta `apps/web/next-env.d.ts` için mevcut yerel değişiklik görüldü. Kullanıcı değişikliği korundu ve belge commit'ine alınmadı. Kararlı `main` ve `origin/main` ucu `065dfd67712e26fcb4a6407306ac4c1862f4bec3`.
+
+| Taslak PR | Kaynak dal | Hedef dal |
+|---|---|---|
+| [#1](https://github.com/skairipa08/FreightOS/pull/1) | `sprint/04-account-organization` | `main` |
+| [#2](https://github.com/skairipa08/FreightOS/pull/2) | `sprint/04.5-visual-experience` | `sprint/04-account-organization` |
+| [#3](https://github.com/skairipa08/FreightOS/pull/3) | `sprint/05-fleet-driver-trip` | `sprint/04.5-visual-experience` |
+| [#4](https://github.com/skairipa08/FreightOS/pull/4) | `sprint/06-cpie-finance-engine` | `sprint/05-fleet-driver-trip` |
+| [#5](https://github.com/skairipa08/FreightOS/pull/5) | `sprint/06.5-vehicle-intelligence` | `sprint/06-cpie-finance-engine` |
+| [#6](https://github.com/skairipa08/FreightOS/pull/6) | `sprint/07-marketplace-bidding` | `sprint/06.5-vehicle-intelligence` |
+| [#7](https://github.com/skairipa08/FreightOS/pull/7) | `sprint/07.5-product-experience` | `sprint/07-marketplace-bidding` |
+
+#### Bilinen hatalar ve eksikler
+
+- Katalog başlangıç seti 21 marka, 91 marka/aile birleşimi, 5 teknik varyant, 7 gözlem ve 5 eğri içeriyor. Teknik alan kapsamı seçili varyant sözleşmesinde %73,33. Doğrulanmış varyantlar Ford çekicileri ve bir Schmitz dorseyle sınırlı. EEA HDV 2024–2025 ham dosyası, sözlüğü ve lisansı doğrulanmayı bekliyor. EEA tarafında 0 satır işlendi. VECTO sürümü, lisansı ve görev çevrimi eşlemesi, daha geniş üretici/dorse kapsamı ve saha tüketim kalibrasyonu açık. VECTO çıktısını yol ölçümü sayma. [Katalog kabulü](docs/SPRINT_06_5_REPORT.md) · [Kaynaklar ve içe aktarma](docs/VEHICLE_CATALOG_SOURCES.md)
+- Mesaj, bildirim ve rezervasyon listelerinde ilk 50 sonuç sınırı var. Kurgusal serbest metin örnek dilinde kalır. Yerel tarih seçicinin görünümü platform diline bağlıdır. Temiz Chromium'da kabul edilen demo akışları için hydration hatası kaydedilmedi. Bildirilen tarayıcı eklentisiyle test çalıştırılmadı. Lighthouse yerel masaüstü ölçümünde demo genel bakış LCP'si 700 ms'den 967 ms'ye çıktı. [Sprint 07.5 sınırları](docs/SPRINT_07_5_REPORT.md)
+- Pazaryeri özel API'de pilot kapsamıyla sınırlı. Tam ticari doğrulama, üretim posta sağlayıcısı, kamyon rotası ve otomatik geçiş ücreti, canlı GPS, ödeme, e-CMR ve akıllı eşleştirme planlı. [Özellik durumu](docs/FEATURE_STATUS.md) · [Yol haritası](docs/ROADMAP.md)
+
+#### Sonraki ajana devir notu
+
+1. Antigravity oturumunda protokolü başlangıç talimatına ekle. Bu kaydın checkpoint'ini çöz, uzak dal ve PR #7 Quality sonucunu karşılaştır. Çalışma ağacı sahipliğini kontrol et ve mevcut `next-env.d.ts` değişikliğini koru. Sprint 07.5 kabul işlerini sprint değişikliği veya somut bir regresyon gerekmedikçe tekrarlama.
+2. Sprint 08'e geçmeden önce pilot yayın ve erişim, taraflara özel teklif ve mesajlar, çift rezervasyon engeli, iki taraflı onay, özel sefer bağlantısı ve finans gizliliği için kabul kanıtlarını doğrula. PR incelemesini eski tabandan yeniye yürüt. Her onaylı birleştirme sonrası sonraki tabanı ve son commit'in Quality sonucunu kontrol et. [Sprint 07 kabulü](docs/SPRINT_07_REPORT.md) · [Sprint 07.5 geçişi](docs/SPRINT_07_5_REPORT.md)
+3. Kullanıcı Sprint 08'i başlattığında araç, yük, boş kilometre ve kârlılık odaklı eşleştirme, araç/treyler planlama ayrımı, gelişmiş filtreler ve Gantt kapsamını kaynaklarla doğrula. Araç tipi, kapasitesi, konumu ve çok kriterli eşleştirme için ürün envanteri ile detaylı ürün ağacını birlikte oku. Vehicle Data Expansion ayrı iş paketi olarak ilerler. Katalog eksiklerini ve CPIE kanıt kapsamını eşleştirme girdilerinde göster. [Yol haritası](docs/ROADMAP.md) · [Ürün envanteri](kaynaklar/FreightOS_Urun_Envanteri_v2_0.xlsx) · [Detaylı ürün ağacı](kaynaklar/FreightOS_Detayli_Urun_Agaci_v2_0.pdf)
+4. Son ürün kararı, gelecekteki **Sprint 10.5 Signature Design** aşamasında kapsamlı, özgün ve insan eliyle tasarlanmış hissi veren bir frontend dönüşümü yapılmasıdır. Bu aşama planlıdır. Sprint 08 boyunca mevcut tasarım sistemi, duyarlı ve erişilebilir arayüz, TR/EN/DE, demo/özel alan ayrımı ve API sözleşmeleri korunur.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T12:38:00+03:00
+- Ajan: Antigravity
+- Model: Gemini 4 Hydrogen (Medium)
+- Sprint: 07.5 · Ürün deneyimi (denetim)
+- Görev: Codex ve Antigravity ortak skill ve kaynak kütüphanesi denetimi (`docs/SKILL_INVENTORY.md`)
+- Başlangıç commit'i: `fd96aa6`
+- Bitiş commit'i: Çalışma ağacında uncommitted belge değişikliği (`fd96aa6` üzerinde)
+- Git dalı: `sprint/07.5-product-experience`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- `D:\FreightOS\.agents\skills` (9 skill), `D:\FreightOS\.agents\sources` (44 kaynak), `%USERPROFILE%\.agents\skills` (6 skill) ve `%USERPROFILE%\.codex\skills` (1 kullanıcı + 6 `.system` skill) incelendi; `%USERPROFILE%\.gemini\config\skills` dizininin mevcut olmadığı doğrulandı.
+- Her skill için kaynak repo, konum, commit/sürüm, lisans, kullanım amacı, Antigravity/Codex uyumluluğu, bağımlılıklar ve güvenlik riskleri belirlendi.
+- Antigravity tarafından otomatik algılanan proje skill'leri (9 adet) ile yalnızca dosya olarak erişilebilen kaynaklar/kullanıcı skill'leri ayrıştırıldı.
+- Sprint 08+ için 12 teknik alandaki eksikler ve güvenilir kaynak repo önerileri `docs/SKILL_INVENTORY.md` dosyasına kaydedildi. Mevcut skill'ler değiştirilmedi, yeni paket/skill/MCP kurulmadı, üçüncü taraf scriptleri çalıştırılmadı ve uygulama kaynak koduna dokunulmadı.
+
+#### Değiştirilen dosyalar
+
+- `docs/SKILL_INVENTORY.md` (yeni oluşturuldu)
+- `AGENT_HANDOFF.md` (durum tablosu ve devir kaydı eklendi)
+
+#### Test sonuçları
+
+- Build: Çalıştırılmadı (uygulama kodu değiştirilmedi)
+- Lint: Çalıştırılmadı
+- Typecheck: Çalıştırılmadı
+- Unit test: Çalıştırılmadı
+- Integration test: Çalıştırılmadı
+- E2E: Çalıştırılmadı
+- Migration: Çalıştırılmadı
+- Güvenlik kontrolü: Salt okuma denetimi yapıldı; incelenmemiş üçüncü taraf scriptleri çalıştırılmadı.
+
+#### Sonraki ajana devir notu
+
+1. Mevcut `apps/web/next-env.d.ts` yerel değişikliği korunmuştur.
+2. `docs/SKILL_INVENTORY.md` içindeki önerilen Sprint 08+ skill'lerinden hangilerinin `.agents/skills/` altına kurulacağı konusunda kullanıcı onayı alınmalıdır.
+3. Sprint 08 geliştirmesine kullanıcı onayı ve PR #7 doğrulaması sonrasında başlanmalıdır.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T12:42:30+03:00
+- Ajan: Antigravity
+- Model: Gemini 4 Hydrogen (Medium)
+- Sprint: 07.5 · Ürün deneyimi (Sprint 08 hazırlık)
+- Görev: Backend ve mühendislik skill genişletmesi (6 kaynak repo, 19 harici + 1 yerel skill)
+- Başlangıç commit'i: `fd96aa6`
+- Bitiş commit'i: `sprint/07.5-product-experience^{/^docs: expand backend and engineering skills for Sprint 08}`
+- Git dalı: `sprint/07.5-product-experience`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- Kullanıcı onayıyla 6 kaynak repo (`obra/superpowers`, `nestjs/agent-skills`, `prisma/skills`, `supabase/agent-skills`, `addyosmani/agent-skills`, `microsoft/playwright-cli`) `.agents/sources/` altına sığ klonlandı (toplam 50 kaynak repo; `.gitignore` kapsamında Git dışı).
+- Seçilen 19 harici mühendislik skill'i (MIT ve Apache-2.0) ile yeni oluşturulan `freightos-algorithm-engineering` yerel skill'i `.agents/skills/` altına eklendi (toplam 29 proje skill'i).
+- Mevcut 44 kaynak repo, 9 proje skill'i ve `apps/web/next-env.d.ts` değişikliği korundu; uygulama kodu, `package.json` ve migration'lara dokunulmadı; incelenmemiş script, hook, MCP veya `@playwright/cli` kurulmadı/çalıştırılmadı.
+- `docs/SKILL_INVENTORY.md`, `docs/SOURCE_INSTALLATION.md`, `docs/THIRD_PARTY_LICENSES.md` ve `AGENT_HANDOFF.md` güncellendi.
+
+#### Değiştirilen dosyalar
+
+- `.agents/skills/freightos-algorithm-engineering/SKILL.md` ve 19 yeni harici skill dizini
+- `docs/SKILL_INVENTORY.md`
+- `docs/SOURCE_INSTALLATION.md`
+- `docs/THIRD_PARTY_LICENSES.md`
+- `AGENT_HANDOFF.md`
+
+#### Test sonuçları
+
+- Build: Çalıştırılmadı (uygulama kodu değiştirilmedi)
+- Lint: Çalıştırılmadı
+- Typecheck: Çalıştırılmadı
+- Unit test: Çalıştırılmadı
+- Integration test: Çalıştırılmadı
+- E2E: Çalıştırılmadı
+- Migration: Çalıştırılmadı
+- Güvenlik kontrolü: Tüm 6 yeni kaynağın MIT/Apache-2.0 lisansları ve commit SHA'ları doğrulandı; yalnızca `systematic-debugging/find-polluter.sh` (çalıştırılmamış benign bash yardımcısı) dışında script yok; `playwright-cli` için `@playwright/cli` paketinin kurulu olmadığı raporlandı.
+
+#### Sonraki ajana devir notu
+
+1. `apps/web/next-env.d.ts` üzerindeki önceden mevcut yerel değişiklik hâlâ uncommitted olarak korunmaktadır.
+2. Yeni eklenen 20 skill Antigravity'nin bir sonraki oturumunda otomatik algılanacaktır; Codex proje `.agents/skills/` altından doğrudan görür.
+3. `@playwright/cli` paketi kurulmamıştır; E2E testleri için mevcut `pnpm test:e2e` (`npx playwright test`) kullanılmaya devam edilir.
+4. Sprint 08 geliştirmesine PR #7 kontrolleri ve kullanıcı kapsam onayıyla başlanabilir.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T13:30:00+03:00
+- Ajan: Antigravity (Ana ajan; tek ajan akışı)
+- Model: Gemini 4 Neon (Medium) — Carbon veya harici model kullanılmadı
+- Sprint: 08 · Smart Matching, Return Loads & Economic Decision Engine
+- Görev: Deterministik akıllı eşleştirme, dönüş yükleri, `@freightos/cpie` ekonomik karar motoru, kaynak zaman çizelgesi (Gantt), demo uyumu, 50k performans testi, kapsamlı testler ve taslak PR teslimi
+- Başlangıç commit'i: `6410f64` (`sprint/07.5-product-experience` senkronize edildi)
+- Bitiş commit'i: `sprint/08-smart-matching^{/^docs: record Sprint 08 CI results and closing handoff}`
+- Git dalı: `sprint/08-smart-matching`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- `sprint/07.5-product-experience` yerel hazırlık commit'i (`6410f64`) denetlenip `origin`'e gönderildi ve `sprint/08-smart-matching` dalı açıldı; `AGENTS.md` güncel public depo kararına göre uyarlandı.
+- `packages/contracts/src/matching.ts` ve `packages/contracts/src/vehicles.ts` üzerinden üç durumlu uygunluk (`ELIGIBLE` / `CONDITIONAL` / `INELIGIBLE`), 6 sıralama hedefi, dönüş yükü ek katkı senaryoları, araç kayıtlı konum alanları ve Özellik 22 mimari placeholder sözleşmesi (`consolidationContractSchema`) tanımlandı.
+- `packages/matching` (`@freightos/matching`) saf domain paketi oluşturuldu (`policy.ts`, `eligibility.ts`, `location.ts`, `economics.ts`, `ranker.ts`, `return-loads.ts`, `types.ts`); `@freightos/cpie` çekirdeği doğrudan kullanıldı, `U` sınıfı eğriler ve düz çizgi mesafesi CPIE kesin sürüş mesafesinden dışlandı, çifte gider sayımı önlendi.
+- PostgreSQL şemasına `Vehicle` konum alanları, `MatchingPolicyVersion`, `MatchingRequest`, `MatchingSnapshot`, `AuditAction.MATCHING_EVALUATED` ve `MarketplaceListing` bileşik indeksi (`202612110001_smart_matching`) eklendi; `MatchingModule` (`CandidateFinder`, `MatchingService`, `MatchingController`) ile `POST /api/v1/matching/search`, `/evaluate` ve `/return-loads` uç noktaları geliştirildi.
+- `apps/web` üzerinde `SmartMatchingPanel`, `ReturnLoadsPanel`, `Planning` kaynak zaman çizelgesi (Gantt) ve `demo-workspace/matching.ts` demo adaptörü eklendi (TR/EN/DE, açık/koyu tema, mobil uyumlu).
+- `docs/ROADMAP.md`, `docs/FEATURE_STATUS.md`, `docs/ARCHITECTURE.md`, `docs/SPRINT_08_PROGRESS.md` ve `docs/SPRINT_08_REPORT.md` güncellendi; 10 görsel kanıt `docs/screenshots/sprint-08/` altında üretildi.
+
+#### Değiştirilen dosyalar
+
+- `AGENTS.md`, `AGENT_HANDOFF.md`, `pnpm-lock.yaml`
+- `packages/contracts/src/{index.ts,matching.ts,vehicles.ts}`
+- `packages/matching/{package.json,tsconfig.json,src/*.ts}`
+- `apps/api/{package.json,prisma/schema.prisma,prisma/migrations/202612110001_smart_matching/migration.sql,src/{app.ts,matching.ts,matching-candidates.ts,vehicles.ts},test/{matching.unit.test.ts,matching.integration.test.ts}}`
+- `apps/web/{package.json,src/app/private-workspace/private-workspace.css,src/features/demo-workspace/{fixtures.ts,matching.ts,store.ts},src/features/private-workspace/{marketplace-matching.tsx,marketplace-workspace.tsx,operations-copy.ts,planning.tsx}}`
+- `scripts/{test-database.cjs,test-upgrade.cjs,benchmark-matching.cjs}`, `tests/e2e/matching.spec.ts`
+- `docs/{ROADMAP.md,FEATURE_STATUS.md,ARCHITECTURE.md,SPRINT_08_PROGRESS.md,SPRINT_08_REPORT.md}` ve `docs/screenshots/sprint-08/*.png`
+
+#### Mimari kararlar
+
+- Eşleştirme matematiği `@freightos/matching` altında saf ve yan etkisiz domain fonksiyonları olarak izole edildi; hem NestJS API hem tarayıcı demosu aynı kuralları paylaşır.
+- `CandidateFinder` önce veritabanı seviyesinde `availableListing` + filtrelerle ön eleme (`take: 200`) ve toplu `Promise.all` sorguları çalıştırarak N+1 ve sınırsız Kartezyen çarpımı önler.
+- Deneysel ağırlıklar (`0.30 / 0.25 / 0.25 / 0.20`, `policyVersion: 0.1.0-experimental`) sürümlüdür; eksik veri ağırlıkları asla yeniden dağıtılmaz ve `INELIGIBLE` asla kâr/aciliyet ile aşılamaz.
+- `scripts/test-database.cjs` içindeki `integration` çalıştırıcısı, Node 24 test dosya zamanlamasının `integration.test.js` tohum sayımını etkilemesini önlemek için 7 entegrasyon dosyasını sırayla çalıştıracak şekilde güncellendi.
+
+#### Veritabanı değişiklikleri
+
+- `202612110001_smart_matching`: `Vehicle` konum sütunları, `MatchingPolicyVersion`, `MatchingRequest`, `MatchingSnapshot`, `AuditAction.MATCHING_EVALUATED`, `MarketplaceListing` bileşik indeksi. Prisma 6 ve PostgreSQL 17 mimarisi korundu.
+
+#### Bağımlılıklar
+
+- Yeni harici npm bağımlılığı, MCP sunucusu veya `@playwright/cli` kurulmadı; yalnızca workspace içi `@freightos/matching` paketi bağlandı.
+
+#### Test sonuçları
+
+- Build (`pnpm build`): 5/5 paket geçti.
+- Lint (`pnpm lint`): Geçti (0 hata, mevcut 2 TanStack Table uyumluluk uyarısı).
+- Typecheck (`pnpm typecheck`): 8/8 görev geçti (strict TypeScript).
+- Unit test (`pnpm test`): 25/25 geçti (11 önceki + 14 Sprint 08 birim ve 100 senaryolu property-based test).
+- Integration test (`pnpm test:integration`): 7/7 dosya, 30/30 test geçti (`freightos_test`).
+- E2E (`pnpm test:e2e` ve `pnpm test:e2e:backend`): 17/17 açık web/demo + 6/6 arka uç Playwright testi geçti.
+- Migration (`pnpm test:migration`): Sprint 03 → 08 yükseltmesi ve boş şema kurulumu geçti.
+- Performans benchmark (`scripts/benchmark-matching.cjs`, 50.000 kurgusal ilan, izole geçici şema, 30 tekrar): `candidateQueryMs` P50=26,50 ms / P95=31,07 ms; `eligibilityMs` P50=12,13 ms / P95=20,83 ms; `cpieMs` P50=7,12 ms / P95=10,14 ms; `totalMs` P50=46,54 ms / P95=62,89 ms.
+- Güvenlik kontrolü: `git diff` gizli bilgi/kimlik bilgisi taraması temiz (0 bulgu); `apps/web/next-env.d.ts` commit'lere alınmadı.
+
+#### GitHub durumu
+
+- Commit'ler: `f50530a`, `b52c74f`, `547d7f3`, `434f86e`, `d9ec340`, `b2ac909` ve bu devir kapanış commit'i.
+- Push durumu: `sprint/08-smart-matching` uzak `origin` deposuna push edildi.
+- Pull request: Taslak PR [#8](https://github.com/skairipa08/FreightOS/pull/8) (`sprint/08-smart-matching` → `sprint/07.5-product-experience`).
+- CI sonucu: `b2ac909` için [Quality · push (`48763321696`)](https://github.com/skairipa08/FreightOS/actions/runs/48763321696/job/149908568454) ve [Quality · pull_request (`48763331379`)](https://github.com/skairipa08/FreightOS/actions/runs/48763331379/job/149908601504) başarılı geçti.
+- Gönderilmemiş değişiklikler: Yok (`apps/web/next-env.d.ts` üretim derlemesi sonrası temizlendi; yerel değişiklik korunarak commit dışı tutuldu).
+
+#### Bilinen hatalar ve eksikler
+
+- Gerçek kamyon rotası, otomatik karayolu mesafesi, toll, canlı GPS, trafik/hava ve yasal sürüş süresi motoru Sprint 09+ kapsamındadır; düz çizgi mesafesi `STRAIGHT_LINE_APPROXIMATE` olarak kalır.
+- Çoklu yük birleştirme (Özellik 22) yalnızca mimari sözleşme (`consolidationContractSchema`) düzeyindedir.
+- Varsayılan eşleştirme ağırlıkları (`0.30 / 0.25 / 0.25 / 0.20`) saha kalibrasyonu öncesi deneysel mühendislik varsayımıdır.
+
+#### Sonraki ajana devir notu
+
+1. PR inceleme zincirini (`#1` → `#7` → `#8`) sırayla koru; kullanıcı onayı olmadan `main` dalına merge yapma.
+2. Sprint 09 (gerçek kamyon rotası, otomatik mesafe, harita, GPS ve toll) başlangıcında `docs/SPRINT_08_REPORT.md` Bölüm 14 geçiş kriterlerini uygula.
+3. Çalışma ağacı temiz ve `AVAILABLE` durumdadır; yeni ajan doğrudan protokolü okuyarak devralabilir.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T14:32:00+03:00
+- Ajan: Antigravity (Ana ajan; tek ajan akışı)
+- Model: Gemini 4 Neon (High) — alt ajan başlatılmadı; Carbon veya harici model kullanılmadı
+- Sprint: 08.5 · Matching & Economic Engine Correctness Hardening (+ Bağlayıcı Rota ve Mesafe Kararı)
+- Görev: Eşleştirme ve ekonomik karar motoru doğruluk sertleştirmesi (P0/P1/P2), kuş uçuşu/Haversine mesafelerinin operasyonel kararlardan tamamen kaldırılması, 50k benchmark ve taslak PR #9 teslimi
+- Başlangıç commit'i: `42b8f48f6d4f5b68e769d355854223930da47e14` (`sprint/08-smart-matching`)
+- Bitiş commit'i: `sprint/08.5-matching-hardening^{/^docs: record Sprint 08.5 CI results and closing handoff}`
+- Git dalı: `sprint/08.5-matching-hardening`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- Bağlayıcı Rota ve Mesafe Kararı kalıcı olarak `AGENTS.md`, `.agents/skills/freightos-algorithm-engineering/SKILL.md`, `docs/ROADMAP.md`, `docs/FEATURE_STATUS.md` ve `AGENT_HANDOFF.md` dosyalarına işlendi; `haversineKm`, `STRAIGHT_LINE_APPROXIMATE`, `PROXIMITY` / `PROXIMITY_CORRIDOR` ve `DEMO_CITY_COORDS` kaldırıldı; Sprint 09 için sağlayıcıdan bağımsız `routeProviderContractSchema` (PTV Logistics / HERE uyumlu) tanımlandı.
+- TDD Red → Green akışıyla `apps/api/test/matching.hardening.unit.test.ts` (12 regresyon testi, 10'u düzeltme öncesi kırmızı) üzerinden P0/P1 hataları yeniden üretildi ve giderildi: bilinmeyen `emptyKm` `'0'` varsayımı kaldırıldı, aynı şehir otomatik `0 km` sayılmıyor, `candidateRoadDistanceInputSchema` ile ilan bazlı karayolu mesafesi izole edildi, ortak manuel mesafe sentetik (`comparable: false`) olarak etiketlendi.
+- `evaluateReturnLoadEconomics` `@freightos/cpie` üzerinde 3 ayrı yol bacağına (Leg 1 gidiş, Leg 2A boş dönüş, Leg 2B yaklaşma + dönüş yüklü + dönüş sonrası boş) bölündü; sabit `15000` kg varsayımı ve tek bacak/aynı kalem hatası giderildi; `doubleCountingChecked` dürüst doğrulamaya bağlandı.
+- `economicScope` (`FULL | VARIABLE | UNAVAILABLE`) ve `CandidateFinder` içinde 13 noktalı `MarketEstimate` güncellik doğrulaması eklendi; eksik `snapshot.profiles` otomatik reddedildi.
+- `eligibility.ts` içinde `ON_TRIP`/aktif sefer gelecek müsaitliği ile `MAINTENANCE` ayrıldı (`ACTIVE_TRIP_ETA_UNVERIFIED`), planlanan teslimatı aşan aktif seferler `TRIP_DELAYED_AVAILABILITY_UNVERIFIED` ile engellendi, ehliyet sınıfı uyumluluğu (`CE`/`C`/`C1`/`B`), ADR belge doğrulama ayrımı, reefer sıcaklık aralığı doğrulaması ve çekici/dorse/kombinasyon kapasite ayrımı eklendi.
+- `CandidateFinder.loadSearchBatch` tek `take: 200` yerine cursor tabanlı çoklu batch taramasıyla (`maxScanBudget: 2000`) 201+ sıradaki kârlı ilanları da kapsayacak şekilde güncellendi; `scanScope` eklendi; `VIEWER` rolü için özel taşıyıcı finans verileri sunucu tarafında gizlendi (`FINANCE_ACCESS_RESTRICTED`).
+- `apps/web` üzerinde `marketplace-matching.tsx`, `marketplace-workspace.tsx`, `finance-calculator.tsx`, `private-workspace.css` ve `demo-workspace/matching.ts` içinde TR/EN/DE gerekçe ve enum yerelleştirme, seçici taşma düzeltmesi, kompakt kartlar, `CONDITIONAL` doğrulama kutusu ve `CPIE detayına geç` girdi aktarımı tamamlandı.
+
+#### Değiştirilen dosyalar
+
+- `AGENTS.md`, `AGENT_HANDOFF.md`, `.agents/skills/freightos-algorithm-engineering/SKILL.md`
+- `docs/{ROADMAP.md,FEATURE_STATUS.md,SPRINT_08_5_PROGRESS.md,SPRINT_08_5_REPORT.md}`
+- `packages/contracts/src/matching.ts`, `packages/matching/src/{economics.ts,eligibility.ts,location.ts,policy.ts,ranker.ts,return-loads.ts,types.ts}`
+- `apps/api/{package.json,src/{matching.ts,matching-candidates.ts},test/{matching.unit.test.ts,matching.hardening.unit.test.ts,matching.integration.test.ts}}`
+- `apps/web/src/{app/private-workspace/private-workspace.css,features/demo-workspace/{fixtures.ts,matching.ts},features/private-workspace/{finance-calculator.tsx,marketplace-matching.tsx,marketplace-workspace.tsx}}`
+- `scripts/benchmark-matching.cjs`, `tests/e2e/matching.spec.ts`
+
+#### Mimari kararlar
+
+- Gerçek karayolu verisi yoksa mesafe `UNAVAILABLE` bırakılır; kuş uçuşu/Haversine asla operasyonel skor, CPIE, boş km veya dönüş yükü katkısı için kullanılmaz.
+- Mevcut Prisma 6 ve PostgreSQL 17 şeması korundu; Sprint 08.5'te şema migration'ı eklenmedi.
+
+#### Veritabanı değişiklikleri
+
+- Yeni veritabanı migration'ı yapılmadı (`202612110001_smart_matching` korundu).
+
+#### Bağımlılıklar
+
+- Yeni harici npm bağımlılığı, Playwright CLI, MCP sunucusu veya ücretli rota/toll servisi kurulmadı.
+
+#### Test sonuçları
+
+- Build (`pnpm build`): 5/5 paket geçti.
+- Typecheck (`pnpm typecheck`): 8/8 görev geçti (strict TypeScript).
+- Lint (`pnpm lint`): 0 hata (2 mevcut TanStack Table uyarısı).
+- Unit test (`pnpm test`): 37/37 geçti (25 önceki + 12 yeni Sprint 08.5 sertleştirme testi; düzeltme öncesi 10/12 kırmızıydı).
+- Integration test (`pnpm test:integration`): 7/7 dosya, 30/30 test geçti (`freightos_test`; 205 ilan cursor taraması, `VIEWER` redaksiyonu, 13 noktalı güncellik, mesafe izolasyonu).
+- E2E (`pnpm test:e2e` ve `pnpm test:e2e:backend`): 17/17 açık web/demo + 6/6 arka uç Playwright testi geçti.
+- Migration (`pnpm test:migration`): Sprint 04 → 08 yükseltmesi ve boş şema kurulumu geçti.
+- Performans benchmark (`scripts/benchmark-matching.cjs`, 50.000 kurgusal ilan, 30 tekrar): `candidateQueryMs` P50=292,71 ms / P95=508,75 ms; `eligibilityMs` P50=159,10 ms / P95=204,07 ms; `cpieMs` P50=117,14 ms / P95=141,86 ms; `alternativesMs` P50=24,70 ms / P95=41,34 ms; `rankingMs` P50=1,18 ms / P95=2,43 ms; `domainTotalMs` P50=608,23 ms / P95=812,53 ms; Gerçek API E2E Tam Tarama (`ES` 1.000/1.000) P50=262,61 ms / P95=621,00 ms; Gerçek API E2E Kısmi Tarama (`TR` 2.000/16.333) P50=572,51 ms / P95=634,35 ms.
+- Güvenlik kontrolü: `git diff sprint/08-smart-matching..HEAD` taraması temiz; `apps/web/next-env.d.ts` commit edilmedi.
+
+#### GitHub durumu
+
+- Commit'ler: `629e93c`, `ed0df8d`, `7027a6a`, `05cf947` ve bu devir kapanış commit'i.
+- Push durumu: `sprint/08.5-matching-hardening` uzak `origin` deposuna gönderildi.
+- Pull request: Taslak PR [#9](https://github.com/skairipa08/FreightOS/pull/9) (`sprint/08.5-matching-hardening` → `sprint/08-smart-matching`).
+- CI sonucu: `05cf947` için [Quality · push (`48772730598`)](https://github.com/skairipa08/FreightOS/actions/runs/48772730598/job/149940739668) (`3m42s`) ve [Quality · pull_request (`48772739707`)](https://github.com/skairipa08/FreightOS/actions/runs/48772739707/job/149940770112) (`4m52s`) başarılı geçti.
+- Gönderilmemiş değişiklikler: Yok.
+
+#### Bilinen hatalar ve eksikler
+
+- Gerçek kamyon rota ağı, otomatik karayolu mesafesi, alternatif harita rotaları, otomatik toll ve canlı ETA henüz uygulanmamıştır (`routeProviderContractSchema` Sprint 09 geçiş sözleşmesi olarak tanımlanmıştır).
+- `adrVerifiedCertificate` ve `reeferMinTempC` / `reeferMaxTempC` alanları opsiyonel domain alanıdır; belge yükleme ve OCR Sprint 10 kapsamındadır.
+- Çoklu batch tarama varsayılan bütçesi `2.000` ilandır (`partialScan` bayrağı açıkça raporlanır).
+
+#### Sonraki ajana devir notu
+
+1. PR inceleme zincirini (`#1` → `#8` → `#9`) sırayla koru; kullanıcı onayı olmadan `main` dalına merge yapma.
+2. Sprint 09'a geçerken `AGENTS.md`, `docs/ROADMAP.md` ve `packages/contracts/src/matching.ts` içindeki `routeProviderContractSchema` üzerinden PTV Logistics / HERE uyumlu sağlayıcıdan bağımsız kamyon rotası ve otomatik geçiş ücreti entegrasyonunu başlat (ücretli abonelik/API satın alımı için kullanıcı onayı al).
+3. Çalışma ağacı temiz ve `AVAILABLE` durumdadır.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-11T18:20:00+03:00
+- Ajan: Antigravity (Ana ajan; tek ajan akışı)
+- Model: Gemini 4 Neon (`High`) — Carbon veya harici model kullanılmadı; alt ajan başlatılmadı
+- Sprint: 09 · Truck-Aware Routing, Road Network Intelligence, Toll Engine & Economic Route Optimization
+- Görev: Sağlayıcıdan bağımsız kamyon rotası (`@freightos/routing`), otomatik toll/vinyet motoru, ağır vasıta kısıt denetimi, CPIE + 6 bacaklı dönüş yükü + bütçe kontrollü `MatchingModule` entegrasyonu, etkileşimli SVG harita/UI ve R01–R35 doğrulaması
+- Başlangıç commit'i: `2a4954b` (`sprint/08.5-matching-hardening`)
+- Bitiş commit'i: `sprint/09-truck-routing-toll-engine^{/^docs: add Sprint 09 ADR}` (Checkpoint zinciri: `175b7de`, `a658494`, `f1ee456`, `8528123`, `5d24921` ve kapanış commit'i)
+- Git dalı: `sprint/09-truck-routing-toll-engine`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- **`packages/contracts` & `packages/routing` (`@freightos/routing`):** Geocoding/belirsiz konum (`AMBIGUOUS_LOCATION`), kapı/bina ofseti, şehir düzeyi yaklaşık uyarısı (`APPROXIMATE`), bağlayıcı Haversine/düz çizgi yasağı (`policy.ts`), `HERE`/`PTV_LOGISTICS`/`CUSTOM`/`FIXTURE` adaptörleri & `CapabilityRegistry`, ağır vasıta profili ve eksik profil koruması (`vehicleRestrictionsChecked: false`), otomatik toll/vinyet tekilleştirme + çift köprü geçişi koruması + TR/AB kapsam matrisi (`evaluateTolls`), tek uçuş/circuit breaker/429 retry/kota (`ProviderExecutor`, `QuotaTracker`), CPIE bacak/alternatif köprüsü ve 6 bacaklı dönüş yükü senaryo karşılaştırması tamamlandı.
+- **`apps/api` & PostgreSQL 17:** 12 yeni routing/toll/cache/usage/log tablosu ve `CHECK` kısıtları içeren `202612120001_truck_routing_toll_engine` migration'ı, `RoutingModule` (`/api/v1/routing/*`), `TenantRouteCache`, `COMPANY.fixed`/`vehicleCfg` sabit overhead dağılımı düzeltmesi ve `MatchingModule` çok aşamalı `routeBudget` entegrasyonu tamamlandı; `VIEWER` direct/indirect finans redaksiyonu ve cross-tenant `404` izolasyonu uygulandı.
+- **`apps/web`:** `RoutingWorkspace`, etkileşimli `RouteMap` SVG (boş kesikli vs yüklü düz bacak, 3 alternatif, Zoom/Reset, demo sentetik uyarı banner'ı), ara durak düzenleyici, `Transfer to CPIE` (`DemoFinanceBridge` R30 el sıkışması), belirsiz `Frankfurt` seçici, TR/EN/DE yerelleştirme ve heading-order Axe WCAG21AA uyumu eklendi.
+- **Testler & kontrollü benchmark:** `routing.unit.test.ts` (15 test bloğu, R01–R27, R33–R35), `routing.integration.test.ts` (gerçek PG `5434` üzerinde snapshot, override audit, `VIEWER`, cross-tenant, matching bütçe), `tests/e2e/routing.spec.ts` (+7 ekran görüntüsü `docs/screenshots/sprint-09/`) ve kontrollü `100`/`1.000` benchmark (`scripts/benchmark-routing.cjs` varsayılan `1k_CONTROLLED`) doğrulandı.
+
+#### Değiştirilen dosyalar
+
+- `AGENTS.md`, `AGENT_HANDOFF.md`, `.agents/skills/freightos-algorithm-engineering/SKILL.md`
+- `docs/{ROADMAP.md,FEATURE_STATUS.md,THIRD_PARTY_LICENSES.md,ARCHITECTURE.md,SPRINT_09_PROGRESS.md,SPRINT_09_REPORT.md,adr/ADR-009-truck-routing-toll-engine.md}`
+- `docs/screenshots/sprint-09/01..07*.png`
+- `packages/contracts/src/{index.ts,matching.ts,routing.ts}`
+- `packages/routing/{package.json,tsconfig.json,src/**}`
+- `apps/api/{package.json,prisma/schema.prisma,prisma/migrations/202612120001_truck_routing_toll_engine/migration.sql,src/**,test/routing.{unit,integration}.test.ts}`
+- `apps/web/{package.json,next.config.ts,src/**}`
+- `scripts/{benchmark-routing.cjs,test-database.cjs,test-upgrade.cjs}`, `tests/e2e/routing.spec.ts`, `pnpm-lock.yaml`
+
+#### Mimari kararlar
+
+- Ayrı `@freightos/routing` paketi ile dış ağ/adaptör sınırı deterministik CPIE/toll kurallarından izole edildi (`docs/adr/ADR-009-truck-routing-toll-engine.md`).
+- Harici kimlik bilgileri olmadan hiçbir düz çizgi/Haversine fallback üretilmez (`UNAVAILABLE` / `PROVIDER_UNCONFIGURED`); PostGIS mekânsal sorguları Sprint 09.5 geofencing'e ertelendi.
+- Kalıcı benchmark kararı (`DEFERRED_LOCAL_BENCHMARK`): `10k`/`50k` ve uzun stres / yüksek eşzamanlılık benchmark'ları gelecek sprintlerde açık talimat olmadıkça çalıştırılmaz; `scripts/benchmark-routing.cjs --scale=50k` ve `scripts/benchmark-matching.cjs` yerel kullanım için korunur.
+
+#### Veritabanı değişiklikleri
+
+- `202612120001_truck_routing_toll_engine/migration.sql` (12 yeni tablo + `AuditAction` genişletmesi; Sprint 04→09 artımlı yükseltme ve temiz kurulum test edildi).
+
+#### Test sonuçları (Sprint 09 kapanış doğrulaması)
+
+- `pnpm build`: Geçti (6/6 paket)
+- `pnpm typecheck`: Geçti (10/10 görev)
+- `pnpm lint`: Geçti (0 hata; 2 mevcut TanStack Table uyarısı)
+- `pnpm test`: Geçti (**52/52** — 37 önceki + 15 Sprint 09 R01–R27, R33–R35 test bloğu)
+- `pnpm test:migration` (`5434`): Geçti (Sprint 04→09 yükseltme + temiz kurulum)
+- `pnpm test:integration` (`5434`): Geçti (**8/8** dosya, **31/31** test)
+- `pnpm test:e2e` (`SPRINT09_SCREENSHOTS=true`): Geçti (**18/18** — 17 mevcut + `routing.spec.ts`, Axe 0 ihlal, 390px overflow `<= 1`)
+- `pnpm test:e2e:backend` (`FREIGHTOS_E2E_API_PORT=3011`, temiz `5434`, ardından `3001` web rebuild): Geçti (**6/6**)
+- Kontrollü `1k` benchmark (`scripts/benchmark-routing.cjs`, `FIXTURE`): Cold 100 = `48,36 ms`, Warm 100 = `26,75 ms` (cache hit `1.000`), `1.000` aday = `187,13 ms`, Cold API P50/P95 = `46,28 / 146,96 ms`, Warm API P50/P95 = `19,69 / 21,04 ms`.
+
+#### Bilinen engeller ve devredilen işler
+
+- **`BLOCKED_EXTERNAL_PROVIDER`:** Ortamda `HERE_API_KEY`, `PTV_API_KEY` veya `CUSTOM_ROUTING_BASE_URL` bulunmadığından ticari sağlayıcı canlı koridor duman testleri koşturulamadı; canlı anahtar sağlanıp doğrulanana kadar üretim navigasyonu hazır değildir.
+- **Eksik `kaynaklar/` dosyası:** `FreightOS_CPIE_Veritabani_ve_Algoritma_Raporu_v0_2.pdf` çalışma ağacının `kaynaklar/` klasöründe bulunmamaktadır.
+- **`DEFERRED_LOCAL_BENCHMARK`:** `10.000`/`50.000` ilan ve yüksek eşzamanlılık/stres benchmark'ları yerel ortama ertelendi (`$env:BENCHMARK_SCALE="50k"; node --env-file=.env scripts/benchmark-routing.cjs` ve `node --env-file=.env scripts/benchmark-matching.cjs`).
+- **Sprint 09.5 devri:** Canlı/tarihsel trafik, segment ETA bazlı hava/rüzgâr/eğim (`weatherSampleAtIso`), sınır bekleme, EU 561/2006 dinlenme/takograf ve canlı GPS/geofence.
+
+#### Sonraki ajana devir notu
+
+1. Devam ederken **yalnızca talimat verildiğinde** Sprint 09.5'e başla; başlamadan önce `AGENT_HANDOFF.md`, `AGENTS.md` ve `docs/SPRINT_09_REPORT.md` dosyalarını oku.
+2. Kalıcı `DEFERRED_LOCAL_BENCHMARK` kuralına uy: kullanıcı açıkça istemedikçe 10k/50k/stres benchmark'ları koşma; kullanım limitini özellik doğruluğu ve güvenliğe ayır.
+3. Harici `HERE_API_KEY` / `PTV_API_KEY` verildiğinde ilk olarak `docs/SPRINT_09_REPORT.md` Bölüm 17'deki canlı koridor duman testlerini koşturarak `BLOCKED_EXTERNAL_PROVIDER` durumunu kapat.
+4. `sprint/09-truck-routing-toll-engine` dalı yerel commit'lerle temiz ve `AVAILABLE` durumdadır; kullanıcı onayı olmadan `main`'e merge yapma ve `.env` dosyasını commit'leme.
+
+---
+
+### Görev kaydı · 2026-12-13 (Sprint 09.5 · Time-Aware Routing, Environmental Intelligence & Dynamic Cost Estimation · Kapanış)
+
+- **Ajan / Model:** Antigravity / Gemini 4 Neon (`High`) — tek ajan yürütme; Carbon/harici model ve gereksiz paralel ajan kullanılmadı.
+- **Dal ve commit zinciri:** `sprint/09.5-time-env-dynamic-routing` (`c3de35c` üzerinden) -> `df1f7d1` (Faz 0–2) -> `728bd2e` (Faz 3) -> `3f9ce73` (Faz 4) -> `c6cf09a` (Faz 5 tam doğrulama) -> dokümantasyon kapanış commit'i.
+- **Tamamlanan kapsam:**
+  - Sprint 09 hedefli denetim düzeltmeleri (1.1–1.10): RO TollRo (`>= 2026-10-01`) / NL Trucktoll (`>= 2026-07-01`) rejim tarihleri, `PROVIDER_DOCUMENTED` vs `LIVE_VERIFIED` ayrımı, operasyon bazlı faturalandırma muhasebesi, 15 dk UTC + gece yarısı tarife sınırı cache TTL'si, `PROCESS_LOCAL_SINGLEFLIGHT` etiketi + PostgreSQL `pg_advisory_xact_lock` atomik kota rezervasyonu, `VIEWER` operasyonel sıralamalı tam redaksiyon, üretimde `FIXTURE` fail-closed kilidi, değişmez child `RouteSnapshot` toll override revizyonu, net benchmark paydaları ve dönüş yükü ikili kâr etiketleri.
+  - `@freightos/contracts` + `@freightos/routing`: IANA DST/gece yarısı güvenli segment zaman çizelgesi (`timeline.ts`), adaptif ~40 km/45 dk örnekleme, `TrafficProvider` (`traffic.ts`), lisans geçitli `OpenMeteoWeatherAdapter` & 384 saat ufuk/rüzgâr vektörlü `WeatherProvider` (`weather.ts`), düşük güven etiketli çevresel yakıt farkı (`environment-fuel.ts`), deterministik EU 561/2006 MP2020 & AETR motoru (`driver-hours.ts`), 8 beklemeli model (`wait-events.ts`), ETA bağımlı toll (`evaluateTimeDependentTolls`) ve varsayılan `maxIterations: 3` yakınsama döngüsü + `statusMatrix` (`engine.ts`).
+  - Veritabanı & UI: `202612130001_time_aware_environmental_routing` migration, 6 toggle'lı harita katmanı, zaman/sürücü/bekleme denetimleri, 5 rozetli kapsam matrisi, Base/Optimistic/Pessimistic duyarlılık kartları ve TR/EN/DE tam yerelleştirme.
+- **Doğrulanan final komutları (`c6cf09a` üzerinde):**
+  - `pnpm build`: geçti (6/6 paket)
+  - `pnpm typecheck`: geçti (10/10 görev)
+  - `pnpm lint`: geçti (0 hata)
+  - `pnpm test`: **62/62 unit testi geçti** (`routing.time-env.unit.test.ts` dâhil)
+  - `pnpm test:migration`: **13 migration geçti** (Docker PG `5434`)
+  - `pnpm test:integration`: **8/8 integration suite geçti**
+  - `pnpm test:e2e`: **18/18 web E2E geçti** (Axe 0 ihlal, 390px taşma <=1px, 7 ekran görüntüsü `docs/screenshots/sprint-09.5/`)
+  - `pnpm test:e2e:backend`: **6/6 backend E2E geçti** (`37.8s`, sonrasında `web` temiz rebuild edildi)
+- **Dış engeller & ertelemeler:** Canlı HERE/PTV/Custom/Open-Meteo doğrulamaları `BLOCKED_EXTERNAL_PROVIDER` statüsünde kaldı; `10k/50k` ve uzun stres testleri kalıcı politika gereği `DEFERRED_LOCAL_BENCHMARK` olarak koşulmadı.
+- **Sonraki ajan için not:** `sprint/09.5-time-env-dynamic-routing` dalı temiz ve `AVAILABLE` durumdadır. Kullanıcı açıkça istemedikçe Sprint 10'a geçme, `main`'e merge etme veya büyük ölçekli benchmark koşma.
+
+---
+
+### Görev kaydı · 2026-12-12 (Sprint 10 · Digital Documents, CMR/e-CMR, Electronic Proof of Delivery & Operational Trust · Kapanış)
+
+- **Ajan / Model:** Antigravity / Gemini 4 Neon (`High`)
+- **Dal ve commit zinciri:** `sprint/10-digital-documents-trust` (`9277166` üzerinden) -> `69b1dc4` (M1) -> `854fcbe` (M2) -> `d3a4cea` (M3) -> `bed5f4c` (M4) -> `4a164fc` (Gate 2 düzeltmeleri) -> `ace0de2` (Gate 1 doğrulama sabitlemesi) -> dokümantasyon kapanış commit'i (`git rev-parse HEAD`).
+- **Git / PR durumu:** Yerel `sprint/10-digital-documents-trust` dalı `ace0de2` + kapanış dokümanlarıyla temiz durumdadır; kullanıcı incelemesi/onayı olmadan uzak depoya push edilmedi ve `main` dalına merge edilmedi.
+- **Tamamlanan kapsam:**
+  - **Sprint 09.5 kapanış denetimi (R2.1–R2.7):** R2.1 (Art. 8(4) haftalık dinlenme sıfırlaması & AETR ayrımı doğrulandı), R2.2 (`regimeSelected` / `multiManningKnown` / `fortnightlyDrivingKnown` / `weeklyRestCompensation*` eksikliğinde `COMPLIANT_VERIFIED` reddi + bir sonraki `WEEKLY_REST_45H` dinlenmesine telafi ekleme), R2.3 (çevresel yakıt farkının CPIE & sıralamaya dokunmadığı doğrulandı), R2.4 (yakınsama döngüsü sürücü planı, kısıt/yasak sınırı ve hava/ufuk değişimlerinde erken çıkışı engeller), R2.5 (açık kalkış saatinde dakika hassasiyetli cache anahtarı + en erken yerel tarife/yasak/gece yarısı/tahmin ufku TTL sıkıştırması), R2.6 (`OpenMeteoWeatherAdapter` & `TrafficProvider` `BLOCKED_EXTERNAL_PROVIDER`), R2.7 (`FreightOS_CPIE_Veritabani_ve_Algoritma_Raporu_v0_2.pdf` `kaynaklar/` dizininde yok).
+  - **Domain & Backend (`@freightos/contracts`, `@freightos/documents`, `DocumentsModule`):** UNECE e-CMR (`UNTC_XI_B_11_b` 2026-12-11 + Art. 3/5/6), değişmez CMR revizyonları, `pdfkit` (`0.21.0`) + `Geist-Regular.ttf` (OFL-1.1) TR/EN/DE Unicode PDF üretimi, 2 aşamalı yükleme + sihirli bayt + SHA-256 + `LocalPrivateStorageProvider` (yetim dosya temizliği + karantina kilidi + 5 dk süreli token indirme + `S3CompatibleStorageProvider` `BLOCKED_EXTERNAL_PROVIDER`), `PdfTextExtractionAdapter` (`/ToUnicode` CMap) + `LocalOcrAdapter` (`BLOCKED_ENGINE_UNAVAILABLE`), ePOD (onaylı GPS, kısmi/hasarlı/reddedilen teslimat), belge gereksinim motoru (`matching-candidates.ts` & `trip-rules.ts`), CPIE fatura mutabakatı (`COMPLETED` sefer koruması, çoklu sefer dağıtımı, kısmi ödeme, void/ters kayıt), bekleme uyuşmazlığı zaman çizelgesi, redakte müşteri takip linki (`/api/v1/tracking/:token`), `VIEWER` redaksiyonu ve KVKK/GDPR anonimleştirme.
+  - **Veritabanı & UI:** `202612140001_digital_documents_cmr_trust` migration (19 domain + 1 idempotency tablosu, 18 yeni enum, `AuditAction` genişletmeleri, kısmi benzersiz indeksler, `CHECK` kısıtları ve 10 başlangıç kuralı tohumu); özel ve demo çalışma alanlarında arşiv, uyumluluk uyarıları, OCR inceleme, CMR, 390px mobil ePOD, mutabakat/uyuşmazlık ve `/track/[token]` ekranları (TR/EN/DE).
+- **Doğrulanan final komutları (`ace0de2` üzerinde, Docker PG `5434`):**
+  - `pnpm build`: **7/7** Turbo build görevi geçti (`10.84s`, 8 paket)
+  - `pnpm typecheck`: **12/12** Turbo typecheck görevi geçti (`8.00s`, 0 hata)
+  - `pnpm lint`: **2/2** görev geçti (`4.12s`, 0 hata; 2 mevcut TanStack Table uyarısı)
+  - `pnpm test`: **74/74** birim testi geçti (`2.43s`, 7 dosya)
+  - `pnpm test:migration`: **14/14** Prisma migration geçti (`14.28s`)
+  - `pnpm test:integration`: **41/41** PostgreSQL entegrasyon testi geçti (`31.77s`, 9 dosya)
+  - `pnpm test:e2e`: **19/19** Playwright web/demo E2E testi geçti (`68.50s`, `documents.spec.ts` ve 7 ekran görüntüsü `docs/screenshots/sprint-10/` dâhil)
+  - `pnpm test:e2e:backend`: **7/7** Playwright gerçek API + PostgreSQL E2E testi geçti (`53.96s`)
+  - Performans benchmark'ları (`benchmark-routing.cjs`, `benchmark-matching.cjs`): Kalıcı `DEFERRED_LOCAL_BENCHMARK` politikası gereği çalıştırılmadı.
+- **Dış engeller & ertelemeler:** `S3`, canlı malware tarayıcı, `tesseract` / harici OCR, nitelikli e-imza TSP, eFTI, canlı otorite doğrulaması ve HERE/PTV/Open-Meteo `BLOCKED_EXTERNAL_PROVIDER` statüsündedir.
+- **Sonraki ajan için not:** `sprint/10-digital-documents-trust` dalı temiz ve `AVAILABLE` durumdadır. **Kullanıcı açıkça talimat vermedikçe Sprint 10.5'e başlama**, `main` dalına merge etme veya büyük ölçekli benchmark koşma.
+
+---
+
+### Görev kaydı · 2026-12-12 (Sprint 10.5 · Signature Design System, Product Identity & UX Consolidation · Kapanış)
+
+- **Ajan / Model:** Antigravity / Gemini 4 Neon (`High`)
+- **Dal ve commit zinciri:** `sprint/10.5-signature-design` (`3309cd5` üzerinden; test edilmiş Sprint 10 kodu `ace0de2`) -> `aab44ce` (Sprint 10 7 maddelik hedefli denetim düzeltmeleri) -> `4fe43c2` (Signature Design System, paylaşılan UI, P0/P1 ekran ergonomisi ve 7 ekran görüntüsü) -> `3e30dbe` (`POST /trips/check` sözleşme uyumu, açık tema WCAG kontrast ve 768px DE başlık taşması düzeltmesi) -> dokümantasyon kapanış commit'i (`git rev-parse HEAD`).
+- **Git / PR durumu:** Yerel `sprint/10.5-signature-design` dalı `3e30dbe` + kapanış dokümanlarıyla temiz durumdadır; kullanıcı incelemesi/onayı olmadan uzak depoya push edilmedi ve `main` dalına merge edilmedi. `.env` dosyası commit'lere alınmadı ve yeni harici npm bağımlılığı eklenmedi.
+- **Tamamlanan kapsam:**
+  - **Sprint 10 kapanış hedefli denetimi (7/7 madde kapatıldı):**
+    1. Üretim fail-closed tarama kilidi: `DOCUMENTS_ALLOW_UNSCANNED_RELEASE` üretimde reddedilir; üretimde `releaseQuarantine`, `createShare`, `issueDownloadToken` ve `downloadByToken` yalnızca `scanStatus === 'CLEAN'` için izin verir (`403 UNSCANNED_RELEASE_BLOCKED_IN_PRODUCTION` / `UNSCANNED_SHARE_BLOCKED_IN_PRODUCTION` / `QUARANTINE_BLOCKED`).
+    2. PDF ayrıştırıcı kaynak sınırları: `packages/documents/src/pdf-text-parser.ts` üzerinde `DEFAULT_PDF_PARSER_LIMITS` (`10 MB` giriş, `2 MB`/stream, `8 MB` kümülatif şişirme, `256` stream, `4096` nesne, `100` sayfa, `32768` CMap girişi, `512 KB` metin, `1500 ms` zaman aşımı), `PdfParserLimitError` ve `zlib.inflateSync(..., { maxOutputLength })` uygulandı; `extraction-provider.ts` hata kodunu `FAILED` olarak döndürür.
+    3. Karantina/enfekte sürüm OCR koruması: `startExtraction` dosya baytlarını okumadan önce `quarantined` / `INFECTED` (ve üretimde `scanStatus !== 'CLEAN'`) için `403 QUARANTINE_BLOCKED` + audit kaydı üretir.
+    4. Zorunlu belge kuralı & karantina uyumluluğu: `requirements-engine.ts` / `document-requirements.ts` / `trip-rules.ts` / `trips.ts` güncel sürüm karantinalı/enfekte ise `VERIFIED` / `COMPLIANT_VERIFIED` üretimini engeller; `verifyAssignment` üretimde veya `DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK=true` iken `409 MANDATORY_DOCUMENT_MISSING` döner (`POST /trips/check` geriye dönük sözleşmesi korunarak).
+    5. UNECE e-CMR Art. 3/5 ve eFTI ayrımı: `art3AuthenticationClass`, `art5ProcedureStatus` ve `eftiClassification` (`mandatoryForEcmrContractValidity: false`) ile AB B2G eFTI ve sözleşmesel UNECE e-CMR geçerliliği ayrıştırıldı.
+    6. KVKK/GDPR anonimleştirme tamlığı: `anonymizeDocument` tüm güncel ve tarihsel ikili dosyaları temizler, aktif paylaşım/indirme tokenlarını anında iptal eder, `documentId`/`versionId` OCR verilerini, ePOD fotoğraf açıklamalarını, bekleme uyuşmazlığı notlarını, CMR kişi/sürücü alanlarını ve imza `signerAuthority` alanını maskeler; değişmez `SHA-256` `contentHash` ve `AuditLog` korunur.
+    7. Güvenlik & erişim doğrulaması: `listDocuments` içindeki `VIEWER` filtre ezilme hatası `AND` ile birleştirilerek giderildi; token, iptal ve idempotency akışları birim/entegrasyon testleriyle doğrulandı.
+  - **FreightOS Signature Design System & UX Konsolidasyonu:**
+    - `packages/design-tokens/tokens.css`: Kanonik `--fos-*` koyu ve açık tema token seti (yüzeyler, sınırlar, WCAG AA metin/vurgu token'ları, risk/finans/durum sinyalleri, harita ve grafik katmanları, tipografi/yoğunluk ölçeği). Açık tema `--fos-accent: #0b5a40` ve `--fos-bg-active: #dff4ec` ile yüksek kontrast sağlandı.
+    - `apps/web/src/app/globals.css` tekilleştirildi; `workspace-sprint-02.css` ve `private-workspace.css` kanonik `--fos-*` token'larına taşındı (56px üst çubuk, 236px sol menü, 4/6/8px mimari yarıçaplar, 1180px altında kompakt tablet başlığı).
+    - Paylaşılan bileşenler (`app-shell.tsx`, `feedback.tsx` `StatusBadge` + `SourceTag`, `workspace-presentation.tsx` şirket/mod rozeti + `⌘K` arama rozeti) ve P0/P1 ekranları (`overview.tsx`, `trips.tsx`, `route-map.tsx`, `finance-estimate-view.tsx`, `epod-panel.tsx`, `cmr-workspace.tsx`, `tracking-client.tsx`) standartlaştırıldı.
+    - `tests/e2e/signature-design.spec.ts` ve 7 temsili görsel kanıt (`docs/screenshots/sprint-10.5/01..07*.png`) üretildi ve görsel inceleme sonrası 3 CSS kusuru düzeltilip yeniden doğrulandı.
+- **Doğrulanan final komutları (`3e30dbe` üzerinde, Docker PG `5434`):**
+  - `pnpm build`: **7/7** Turbo build görevi geçti (8 paket, 42/42 Next.js sayfası, Prisma v6.19.3)
+  - `pnpm typecheck`: **12/12** Turbo typecheck görevi geçti (0 hata)
+  - `pnpm lint`: **2/2** görev geçti (0 hata; 2 mevcut TanStack Table uyarısı)
+  - `pnpm test`: **75/75** birim testi geçti (0 hata)
+  - `pnpm test:migration`: **14/14** Prisma migration geçti
+  - `pnpm test:integration`: **42/42** PostgreSQL entegrasyon testi geçti (9/9 dosya)
+  - `pnpm test:e2e`: **20/20** Playwright web/demo E2E testi geçti (`signature-design.spec.ts`, koyu/açık tema Axe WCAG 2.1 AA 0 ihlal, 390px mobil ve DE taşma `<= 1px` dâhil)
+  - `pnpm test:e2e:backend`: **7/7** Playwright gerçek API + PostgreSQL E2E testi geçti (768px DE tablet ve koyu/açık tema Axe 0 ihlal dâhil)
+  - Performans benchmark'ları: Kalıcı `DEFERRED_LOCAL_BENCHMARK` politikası gereği çalıştırılmadı.
+- **Dış engeller & ertelemeler:** `S3`, canlı malware tarayıcı, `tesseract` / harici OCR, nitelikli e-imza TSP, eFTI, canlı otorite doğrulaması ve HERE/PTV/Open-Meteo `BLOCKED_EXTERNAL_PROVIDER` statüsünde kalır.
+- **Sonraki ajan için not:** `sprint/10.5-signature-design` dalı temiz ve `AVAILABLE` durumdadır. **Kullanıcı açıkça talimat vermedikçe Sprint 11'e başlama**, incelemesiz `main` dalına merge etme veya büyük ölçekli benchmark koşma.
+
+---
+
+### Görev kaydı · 2026-12-12 (Sprint 11 · Pilot Readiness, Real Data Validation & Targeted UX Optimization · Kapanış)
+
+- **Ajan / Model:** Antigravity / Gemini 4 Neon (`High`)
+- **Dal ve commit zinciri:** `sprint/11-pilot-readiness` (`ab7a2eb` üzerinden; Sprint 10.5 son kod commit'i `3e30dbe`) -> `dfa7829` (pilot karar akışı, CPIE gerçekleşen/kalibrasyon, fail-closed güvenlik, 12 senaryolu rota doğrulama, hedefli UX düzeltmeleri, testler ve ekran görüntüleri) + kapanış dokümantasyon commit'i (`git rev-parse HEAD`). `.env` git dışı korundu, incelemesiz `main` merge yapılmadı ve yeni harici bağımlılık eklenmedi.
+- **Tamamlanan kapsam:**
+  - **Hedefli Signature Design düzeltmeleri:** Routing Workspace (masaüstü sticky primary harita `1.65fr : 0.9fr`, harita altı boşluk giderimi, `Kartlar / Tablo` alternatif görünüm seçici, `<details class="route-detail-accordion">` açılır detaylar + 390px mobil taşma `<= 1px` düzeltmesi, açık `Synthetic / Fixture data` etiketi), Dashboard (`Overview` altında sahte KPI/grafik olmadan gerçek operasyon/finans kayıtlarından `Action required` şeridi ve `VIEWER` redaksiyonu), Marketplace & Matching (satır yoğunluğu iyileştirmesi, 5'li öncelik şeridi, `Rule fit index` vs hukuki/ekonomik onay ayrımı, eksik veride yanıltıcı pozitif rozet engeli) ve Mobil ePOD (tek birleştirilmiş durum butonları, duruma göre koşullu hasar/eksik/çekince alanları, tam okunabilir `<textarea>` onay metni, sadeleştirilmiş fotoğraf ve çizim imza açıklaması).
+  - **Pilot Karar Akışı (`@freightos/contracts`, `@freightos/matching`, `PilotModule`, `/app/pilot`):** Gemlik–Orhangazi ↔ Gebze–Dilovası (ilk) ve Düzce–Arifiye/Sakarya (yedek) koridorları, ADR dışı standart tenteli çekici-dorse FTL kapsamı, aktif pazaryeri ilanı olmadan 4 senaryolu karşılaştırma (`RETURN_EMPTY`, `ACCEPT_RETURN_OFFER`, `ALTERNATIVE_OFFER`, `nextConfirmedJob`), ek katkı vs toplam sefer kârı ayrımı, eksik maliyette `INCOMPLETE_DATA_WITHHELD`, belirsiz gelecek gelirin hariç tutulması, kararı değiştiren maliyet farkları ve `VIEWER` gizliliği.
+  - **Gerçek Rota & Toll Doğrulama (12 senaryo):** `scripts/validate-routing-providers.cjs` ve `apps/api/test/routing.validation.unit.test.ts` (C01–C12 + kaynaklı `USER_PROVIDED` manuel pilot girişi); canlı anahtar olmadığı için `HERE`/`PTV`/`CUSTOM` `BLOCKED_EXTERNAL_PROVIDER` statüsünde korundu.
+  - **Gerçekleşen Sefer Verisi & CPIE Kalibrasyonu:** 7 boyutlu gerçek/tahmin karşılaştırması, yakıt satın alımı (`L`) vs ölçülmüş tüketim (`L_MEASURED`) ayrımı, seçilmeyen dönüş teklifinin kazanç sayılmaması, hata kategorizasyonu, değişmez `FinancialEstimate` snapshot koruması ve insan onaylı sürümlü `CpieCalibrationProposal` (`202612150001_pilot_readiness_calibration` migration).
+  - **Pilot Veri Güvenliği & Telemetri:** Ekonomik karar aşaması (`economicPhaseReady: true`) vs üretimde fail-closed operasyonel belge yükleme kilidi (`MALWARE_SCANNER_MODE=UNCONFIGURED` iken `403 OPERATIONAL_DOCUMENTS_BLOCKED_IN_PRODUCTION` + `ClamAvLocalScanner` `CLAMAV_LOCAL` adaptörü), `PilotDecisionRecord` + `AuditLog` üzerinden karar süresi/kapsam/sapma/yanlış olumlu/tekrar kullanım telemetrisi ve dürüst `NOT_ACHIEVED_NO_REAL_DATA` hedefleri.
+  - **Yol Haritası Genişletmesi:** `docs/ROADMAP.md` ve `docs/FEATURE_STATUS.md` içine `Sprint 11.5 — Multi-Vehicle Intelligence & Consumption Database` (`PLANNED`, başlatılmadı) eklendi.
+- **Doğrulanan final komutları (temiz Docker PG 17.5 `127.0.0.1:5434/freightos_test`):**
+  - `pnpm build`: **7/7** Turbo build görevi geçti (`apps/web` 43/43 rota `/app/pilot` dâhil)
+  - `pnpm typecheck`: **12/12** Turbo typecheck görevi geçti (**0** hata)
+  - `pnpm lint`: **2/2** görev geçti (**0** hata; 2 mevcut TanStack Table uyarısı)
+  - `pnpm test`: **78/78** birim testi geçti
+  - `pnpm test:migration`: **15/15** Prisma migration geçti
+  - `pnpm test:integration`: **10/10** dosya, **43/43** PostgreSQL entegrasyon testi geçti (`integration.test.ts` içinde 2.1 MB `/docs-json` için Node 24/supertest keep-alive yerine `fetch` kullanıldı; tüm iddialar korundu)
+  - `pnpm test:e2e`: **21/21** Playwright Web/Demo E2E testi geçti (`tests/e2e/pilot-readiness.spec.ts` ve `docs/screenshots/sprint-11/01..05*.png` dâhil)
+  - `pnpm test:e2e:backend`: **7/7** Playwright gerçek API + PostgreSQL E2E testi geçti
+  - Performans benchmark'ları (`benchmark-routing.cjs`, `benchmark-matching.cjs`): Kalıcı `DEFERRED_LOCAL_BENCHMARK` politikası gereği çalıştırılmadı.
+- **Sonraki ajan için not:** `sprint/11-pilot-readiness` dalı temiz ve `AVAILABLE` durumdadır. Gerçek müşteri, rota veya tüketim verisi kullanılmadığı için pilot hedefleri açık beklemektedir. **Kullanıcı açıkça talimat vermedikçe ve tüketim veritabanı teknik referansı sağlanmadıkça Sprint 11.5 implementasyonuna başlama**, `main` dalına incelemesiz merge yapma veya büyük ölçekli benchmark koşma.
+
+
+### Görev kaydı · Sprint 11.1 frontend checkpoint
+
+- Tarih ve saat: 2026-12-12T14:33:00+03:00
+- Ajan / model: Codex / GPT-6
+- Başlangıç: `18e207d`. Son uygulama commit'i: `b051e04`.
+- Dal: `sprint/11.1-frontend-overhaul`. Durum: `AVAILABLE` (kısmi teslim).
+- Çalışma ve dosyalar: [Sprint 11.1 raporu](docs/SPRINT_11_1_REPORT.md). Çalışma alanı web sunumu, erişilebilirlik, i18n ve E2E testleri.
+- Mimari ve veritabanı: API ve şema değişikliği yok. pnpm kilit dosyası mevcut `@freightos/documents` bağlantısıyla eşitlendi.
+- Doğrulama: Build, lint (iki mevcut uyarı), 12 typecheck görevi, 78 birim testi, tam demo koşusunda 21 E2E ve son pilot değişikliklerinde hedefli Playwright/Axe geçti. Temiz PostGIS'te 15 migration ve 7 özel alan E2E testi geçti. Ayrı API entegrasyon ve migration yükseltme paketleri çalıştırılmadı.
+- GitHub: Yetkili public hedef GitHub'da `PRIVATE` görünüyor ve Sprint 11 taban dalı uzak depoda yok. Push ve PR bekliyor, uzak CI sonucu yok.
+- Devir: Geniş frontend yenilemesinin açık maddeleri raporda. Kullanıcının `D:/FreightOS` çalışma ağacındaki değişiklikleri korundu.
+
+
+### Görev kaydı · Sprint 11.1 devam checkpoint’i
+
+- Tarih ve saat: 2026-12-12T16:08:16+03:00
+- Ajan: Codex
+- Sprint ve dal: `sprint/11.1-frontend-overhaul`
+- Başlangıç commit'i: `2e0b118`
+- Uygulama checkpoint'i: `7f4ed4f`
+- Durum: `AVAILABLE` (kısmi)
+- P0 uygulaması, görsel doğrulama, kalan maddeler ve GitHub durumu [Sprint raporunda](docs/SPRINT_11_1_REPORT.md) kayıtlı.
+- API entegrasyon ve backend E2E için ayrı yerel PostGIS örneği gerekiyor. Docker Desktop bu oturumda başlayamadı. Mevcut migration geçmişi korundu.
+- Uzak depo public. Doğrudan Sprint 11 PR tabanı yok. Sprint 11.5'e başlanmadı.
+
+### Görev kaydı · Sprint 11.1 Pazaryeri görsel onayı
+
+- 2026-12-12T17:38:02+03:00 · Codex / GPT-6 · sprint/11.1-frontend-overhaul · 7253284 → c646ee3 · AWAITING_VISUAL_APPROVAL
+- [Rapor ve üç ekran görüntüsü](docs/SPRINT_11_1_VISUAL_RESET.md). apps/web/preview bağımsız yerel prototip. ESLint üretilen Next dosyalarını hariç tutar. Uygulama rotası, API, mimari, şema ve bağımlılıklar değişmedi.
+- Önizleme typecheck, lint, hedefli Playwright ve Axe geçti. Gönderim dosyaları ve Git farkı incelendi. Build, unit, entegrasyon, backend E2E, migration ve benchmark çalıştırılmadı. Önceki Docker engeli açık.
+- Yerel commit. Push, PR ve uzak CI yok. Sprint 11.1 açık. Görsel onay gelmeden diğer ekranlara veya Sprint 11.5'e geçme.
+
+### Görev kaydı · Sprint 11.1 görsel aktarımı
+
+- 2026-12-12T19:02:27+03:00 · Codex / GPT-6 · sprint/11.1-frontend-overhaul · ce8e22e → 32928df · AVAILABLE
+- Kullanıcı prototipi ve aktarımı onayladı. Demo ve özel alan kabuğu, ilan listesi ve ayrıntıları, genel bakış, rota girişleri, finans, karar, belge ve operasyon yüzeyleri güncellendi. [Uygulama, testler ve ekranlar](docs/SPRINT_11_1_REPORT.md).
+- Değişiklikler apps/web/src, packages/design-tokens, tests, DESIGN.md ve docs altında. API, mimari, veritabanı şeması ve bağımlılıklar değişmedi.
+- Build, typecheck, lint (2 mevcut uyarı), 78 unit, 43 entegrasyon, migration, 22 demo ve 7 backend E2E geçti. Son görsel ayarlar için derleme ve hedefli Axe kontrolleri geçti. PostgreSQL 17 geçici sunucusu kapatıldı. PostGIS doğrulaması açık.
+- Git farkı ve gizli bilgi denetimi yapıldı. Yerel checkpoint korundu. Push, PR, uzak CI ve dağıtım yok. Sprint 11.5 başlatılmadı.
+
+### 2026-12-13T00:39:02+03:00 · Sprint 11.5 · PAUSED
+
+- Kullanıcı hedefi duraklattı. Önceki SHA 9b05d601495af77ea6f9bff2e5d5ffc4acfdae2b. Yeni kayıt başlığı `checkpoint(11.5): preserve reviewed scenario ranking and paused handoff`. GPT-6 oturumu kullanıldı. ASTRA 6.3 Medium seçilemedi.
+- Katalog, Türkçe PDF, geçişler, çoklu yük, rezervasyon, operasyon ve finans akışları ile seçilebilir sıralama kaydedildi. [Ara rapor](docs/SPRINT_11_5_REPORT.md) kabul durumunu, komutları ve eksikleri içerir. Build, tip, lint, 85 birim ve hedefli 7 test geçti. Önceki tam entegrasyon 44 geçti. Son özel tarayıcı testinde hesap açma 500 döndü, değişiklik olmadan tekrar geçti. Test PostgreSQL sunucusu kapatıldı.
+- Yeniden başlarken `git status -sb`, `git log -2`, `git diff --check ff6a696..HEAD` ile doğrula. Raporun son SHA ve denetim kaydını tamamla. Eksik yasal ve sağlayıcı kapsamını, dinamik değişiklikleri ve uçtan uca kabulü kontrol et. Uzak 11.1 tabanı yok. Push, PR, CI, dağıtım ve Sprint 12 yok.
+### Görev kaydı · 2026-12-13T05:40:40+03:00
+
+- Codex · GPT-6. İstenen ASTRA 6.3 Medium seçilemedi. Kullanıcı talebi üzerine üç saat beklendi. 05.12 TRT itibarıyla 77bf6e4 üzerinden aynı dalda devam edildi.
+- Sprint 11.5 · `sprint/11.5-multi-vehicle-consolidation` · Yerel kısmi kabul, AVAILABLE.
+- Taban ff6a6964945a76559ebda1f39dff2ae3f810442b. Test edilen sürüm d657d331eb0322892869436c0a7518f6acb64a78. Kapanış `docs(sprint-11.5): record tested revision, acceptance gaps and handoff`.
+
+#### Yapılan çalışmalar ve dosyalar
+- [Kabul raporu](docs/SPRINT_11_5_REPORT.md), [ADR](docs/adr/ADR-011-5-multi-consignment.md), [kalıcı veri ve PDF](kaynaklar/FreightOS_MultiVehicle_Database_v1_0/README.md). 101 dosya, 25 uygulama ve devir kontrol noktası, ardından belge kaydı.
+- Kapsamlı katalog, paket, parsiyel ilan, ek yük, tek araçta zaman ve kapasite, sürümlü tahsis, ePOD, ret, yeni deneme ve defter. Son aşamada Hilux, City Cargo, dört ülke kontrolü, taban yerleşimi ve kalan kesim senaryosu eklendi.
+- Mimari korundu. PlanBooking, SharedPlan ve PlanEvent, takip kapsamı için iki migration. Yeni uygulama bağımlılığı yok.
+
+#### Test sonuçları
+- Build 7/7, lint 0 hata ve iki mevcut uyarı, typecheck 12/12, birim 87/87, entegrasyon 44/44, özel E2E 8/8, demo E2E 25/25. Temiz şema ve yükseltme geçti. Yerel PostgreSQL 17.12 kapatıldı. PostGIS ve canlı sağlayıcı çalıştırılmadı.
+- 206 kayıttan 190 kabul, 16 karantina. İkinci aktarım 21 kaynağın tamamını tanıdı. 11.5 Git geçmişinde yaygın gizli anahtar kalıpları ve hassas dosya adı eşleşmesi yok.
+
+#### GitHub durumu ve sonraki çalışma
+- Yalnız yerel commit. Uzak ana dal 065dfd67712e26fcb4a6407306ac4c1862f4bec3. Herkese açık depoda uzak 11.1 tabanı bulunmadı. Önceki 35 commit için yayımlama kararı yok. Push, PR, CI, merge ve dağıtım yapılmadı.
+- Önce `git status -sb`, `git log -2`, `git diff --check ff6a696..HEAD` ve `python kaynaklar/FreightOS_MultiVehicle_Database_v1_0/validate.py`. Raporun açık kabul listesindeki sürücü geçmişi, mevzuat, dinamik rota, kalibrasyon ve pilot şartlarını kontrol et. Sağlayıcı kimlik bilgileri olmadan canlı sonuç üretme. Sprint 12 için ayrı talimat bekle.
+
+### 2026-12-13T12:47:14+03:00 · Sprint 11.5 yerel teslim
+- ecc08c82da3ff3d8ffb2cd71f149fbb8e6b94126 uygulama sürümü. Kalan rota olayı ve ton-km tahsisi kaydedildi. Son belge commit başlığı `docs: record Sprint 11.5 allocation and remaining route verification`.
+- pnpm build, typecheck, lint (iki uyarı), test (88), odaklı API (10), test:e2e consolidation.spec.ts (3) ve test:e2e:backend consolidation.spec.ts (1) geçti. Tam paketler tekrar edilmedi. Yerel deneme PostgreSQL kapalı.
+- Canlı rota, yasal kapsam, kalibrasyon, PostGIS CI ve saha pilotu açık. Önceki yayımlanmamış geçmiş korunarak yerel teslim yapıldı. Push, PR ve dağıtım yok.
+
+### 2026-12-13T12:48:55+03:00 · Sprint 11.5 karşılaştırma
+- aa02b7ffb5872c9fa5886a75a04645f851c34641 son teslim kapsamı, günlük kâr ve ton-km hedefleri. pnpm --filter @freightos/contracts build, pnpm --filter api exec tsc, pnpm --filter web typecheck ve node --test apps/api/dist/test/consolidation.unit.test.js (10/10) geçti. Tarayıcı paketi tekrarlanmadı. Açık kabul maddeleri sprint raporunda. Push ve Sprint 12 yok.
+
+### 2026-12-13T12:51:01+03:00 · Sprint 11.5
+- fb88cc334d646b3a5c18444a5b321c270eaf566e Ek yük önerileri sürücü, araç ve römorkun ortak boş zaman aralığıyla sınırlıdır. Açık seferler, geçerli rezervasyonlar ve mevcut yük atamaları kontrol edilir. API derlemesi ve PostgreSQL üzerinde consolidation.integration.test.js geçti. Aynı taslak için tarama rezervasyondan önce 200, çakışan rezervasyon sırasında 409, serbest bırakılınca 200 döndü. Yerel test veritabanı durduruldu. Sprint 12 başlamadı.
+
+### 2026-12-13T12:52:39+03:00 · Sprint 11.5
+- b164d52658a56fa2a89523880639ad4d60242ffb Özel ekrandaki Ek yük ara işlemi sürümlü POST ile taramayı kaydeder. GET önizlemesi planı değiştirmez. POST /manifests/:id/candidates tarama zamanı, algoritma, sınırlar, sabit sıra, aday kimlikleri, sürümler ve sonuçları PlanEvent içinde tutar. Listeye yalnız son olay taramaysa sayı ve zaman özeti döner. Ayrıntılar yeniden yetkili tarama gerektirir. Sözleşme ve API derlemeleri, web tip kontrolü ve PostgreSQL konsolidasyon testi geçti. Farklı şirket 404, eski sürüm 409 döndürdü. Bu değişiklik için tarayıcı tekrarı yapılmadı. Sprint 12 başlamadı.
+
+### 2026-12-13T12:56:15+03:00 · Sprint 11.5
+- d8dcacaef20d216eba4554bbb70287a89dc4d364 Gönderi geçmişi ve alıcı takibi, tarama ve rota kayıtlarını fiziksel hareketlerden ayırır. İlk özel tarayıcı koşusu onaydan sonra zaman aşımına uğradı. Ortak olay okuyucusu düzeltildikten sonra API ve web derlemesi, PostgreSQL entegrasyonu ve pnpm test:e2e:backend consolidation.spec.ts geçti. Yenilemede tarama özeti ve günlük kâr tercihi, CMR, takip bağlantısı, mobil teslim, kapanış ve Axe kontrol edildi. Sevk öncesi takip PLANNED döndürdü. Sprint 12 başlamadı.
+
+### 2026-12-13T12:58:01+03:00 · Sprint 11.5
+- cbe833afb220967a6600df5a1674062458ec5472 Durak denemelerinde beklenen, işlenen, kalan, hasarlı ve eksik adetler ayrı gösterilir. Son değişiklik için sözleşme, eşleştirme ve API derlemesi ile web tip kontrolü geçti. Yeni testler çalıştırılmadı. Kullanıcı talebiyle ek geliştirme ve testler durduruldu. Görev mevcut haliyle kapatıldı, sprint kabulü kısmi kaldı. Sprint 12 başlamadı.
+
+### 2026-12-13T13:12:40+03:00 · Windows ortamı ve GitHub senkronizasyonu
+
+- Codex / GPT-6 · sprint/11.5-multi-vehicle-consolidation · 3f7ef9a → 00ea11e → 0377577 → `docs: hand off native Windows development and publication checks` · AVAILABLE.
+- [Windows talimatı](README.md) ve AGENTS.md güncellendi. START_FREIGHTOS.cmd Git üzerinden bu ağacı bulur ve http://localhost:3000 adresini açar. STOP_FREIGHTOS.cmd yalnızca kaydedilen süreçleri kapatır. Paylaşılan PostgreSQL açık kalır. Sürüm sekme başlığında, günlükler .data/windows-dev altında. Next dev, API ve beş paket izlenir. Mevcut uygulama tasarımı ve mimarisi korundu. Yeni bağımlılık yok. Geist lisansı eklendi.
+- Yerel PostgreSQL 17.12 cold-20261213-130320-992 yedeğinden sonra freightos üzerinde 11 bekleyen migration uygulandı, 17/17 güncel. Test veritabanı kullanılmadı. 21 katalog kaynağı tekrarda atlandı, 35 teknik varyant, 16 karantina. Aynı dosyaları içeren yerel ZIP ve otomatik next-env.d.ts farkı commit dışı.
+- Yerel örnek şirketlerde kuzey taşıyıcı, güney gönderici ve pilot erişimi açık. Mevcut parolalar korundu. Yerel API ile kurgusal araç, sürücü, iki taşıma işi ve bir parsiyel ilan oluşturuldu. Demo /app/jobs, özel alan /private-workspace → Taşıma işleri. Geçerli iş ve yetki olmadan planlayıcı görünmez.
+- API ve paket derlemeleri, tarayıcıda HMR, iki yükle demo kapasite ve ilk yükleme, özel oturum, 19 menü ve katalog kontrol edildi. İlk geniş Node izleyicisi proxy hatalarına yol açtı. Derlenmiş JS dizinleriyle sınırlandı. Yerel tam regresyon, lint, ayrı typecheck, unit, entegrasyon, benchmark ve PostGIS çalıştırılmadı. Sprint kabul eksikleri ve canlı sağlayıcı sınırları değişmedi.
+- 74 önceki commit incelendi. Gitleaks eşleşmeleri katalog kimlikleri ve test tarife kodları. 09–11.1 dalları gönderildi. Quality 09, 09.5 ve 11.1 başarılı. 10, 10.5 ve 11 eski kilit dosyasında durdu, 11.1 bağlantıyı içeriyor. Bu kayıt 11.5 gönderimi öncesidir. Son uzak SHA, 11.1 tabanlı taslak PR ve CI için git ls-remote origin ve gh pr view kullan. Main birleştirmesi veya dağıtım yok.
+
+### 2026-12-13T13:27:26+03:00 · Sprint 11.5.1
+- 15a1b0f tabanı, 4034a5c hesap ve geçmiş, 0019f7d arayüz, son commit başlığı `docs and copy: close the eight Sprint 11.5.1 items`. Yalnız kullanıcı listesinin ilk sekiz maddesi. Yeni bağımlılık veya şema değişikliği yok.
+- API ve web derlendi, web tip kontrolü geçti. Ayrı yerel PostgreSQL 55115 üzerinde 12 birim ve 1 entegrasyon, ardından özel Playwright consolidation.spec.ts 1/1 geçti. Son belge uyarılarının metin değişikliği sonrasında belge paketleri ve uzun testler çalıştırılmadı. Test kümesi kapatıldı. 3000/3001 hizmetleri korundu.
+- GitHub hedefi sprint/11.5-multi-vehicle-consolidation. Ana dala birleştirme ve dağıtım yok. Otomatik next-env.d.ts farkı ve yerel ZIP kapsam dışı. Ayrıntılar docs/FEATURE_STATUS.md içinde.
+
+### 2026-12-13T16:02:36+03:00 · Sprint 11.5.2
+- 4c43af3 → e8216b6 → `feat(web): preview grouped loads and confirm remaining stop changes`. Önceki PR #11 Quality kontrolünde kapalı dönüş gideri ayrıntılarına bakan iki eski test başarısız. Kapsam dışı bırakıldı.
+- Yalnız ek yük grupları ve kalan durak optimizasyonu. Sınırlar docs/FEATURE_STATUS.md içinde. Mevcut ilan, rezervasyon, saat, kapasite, sürüm ve teslim kanıtı denetimleri korunur. Ücretli yol servisi çağrılmadı. Yeni bağımlılık veya migration yok.
+- Sözleşme, eşleştirme, API ve web derlendi. Yerel 55115 üzerinde 14 birim ve 1 PostgreSQL testi, ayrıca pnpm test:e2e:backend consolidation.spec.ts (8,8 s) geçti. İki teslimin yer değiştirmesi, yenileme ve ePOD kapanışı sınandı. Uzun paketler çalıştırılmadı. Yerel ZIP ve otomatik next-env.d.ts değişikliği korunuyor. PR tabanı codex/sprint-11.5.1. Ana dal ve dağıtım kapsam dışı.
+
+### 2026-12-13T18:17:20+03:00 · Codex / GPT-6 · Sprint 11.5.3
+
+- AVAILABLE · codex/sprint-11.5.3 · 51ea103 → fb99e25 → 1d76f35 → `docs: record Sprint 11.5.3 release evidence`.
+- Fixed two closed comparison assertions and Windows launcher branch lookup. Updated AGENTS.md and status, roadmap, decision, change and sprint records. No architecture, dependency, data or schema change.
+- Lint passed with two warnings, build and typecheck passed, 93 unit, 44 integration, 25 public and 8 backend browser tests passed on final local runs. Clean and staged migrations passed. No confirmed secret in scanned history. See [gate evidence](docs/SPRINT_11_5_3_REPORT.md) for initial failures and limits.
+- [Quality](https://github.com/skairipa08/FreightOS/actions/runs/49125724831) passed on fb99e25. Check [PR #13](https://github.com/skairipa08/FreightOS/pull/13) against codex/sprint-11.5.2 for the published closure SHA and final CI. No merge. Generated Next types and the local research ZIP excluded. Local D:/FreightOS launchers point to the current worktree.
+- Use STOP_FREIGHTOS.cmd before rebuilding on Windows and START_FREIGHTOS.cmd afterward. Review the consolidation plan and intermittent test outcomes. Live providers remain blocked.
+
+### 2026-12-13T18:38:09+03:00 · Codex · FreightOS 11.5 follow-up 3
+- AVAILABLE · codex/refused-delivery-redirect · f87048e → 870968b → docs: record refused delivery verification.
+- Only refused deliveries can be redirected. Operator attestation, scoped booking visibility, tracking revocation, road review and fresh proof. No schema or dependency change. Windows launchers in both working directories recognize this branch.
+- Contracts and API compiled, web typecheck passed. 14 unit checks passed. The reused test database failed an earlier group lookup. A new schema needed the catalog seed. The focused two-shipper integration passed on isolated PostgreSQL with that seed. Test server stopped. No browser suite, paid provider, deployment or merge. Local Next type changes and the research ZIP remain excluded.
+
+### 2026-12-13T18:49:29+03:00 · Codex · FreightOS 11.5 follow-up 4
+- AVAILABLE · codex/driver-access · 9b50f34 → e263c29 → docs: record scoped driver access and checks. Parent PR #14 passed CI.
+- Assigned driver workspace and proof flows only. Both local Windows launchers recognize this branch. No dependency changes. Apply 202612160003_driver_role before API startup. The existing Windows start script runs migrations.
+- Contracts, API, web types, changed web ESLint and 14 unit checks passed. A test variable naming collision was fixed before the final build. Isolated seeded PostgreSQL scenario passed with two drivers, scoped photo upload, signature, fresh proof, redirect, repeated actions and role removal. Clean migration chain passed separately. Temporary 390 px Playwright check used mocked HTTP responses. No full suite, outbound invitation, shared database migration, merge or deployment. Test server stopped. Local Next types and ZIP remain excluded.
+
+## Sprint 11.5.4 · Windows preview
+
+Preview protected at f87048e. See [results](docs/SPRINT_11_5_4_REPORT.md) and PR #16 for final CI. No main changes.
+
+### 2026-12-14T23:01:31.2101841+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+codex/design-lock, 97af908 → 1f01c46. Onay kaynağı 32928df ve ff6a696. ZIP yerel indirme yolunda yok. İlk kontrolde 3000 boştu. Önceki sunucu kaydı f87048e. Eski yerel yönlendirme driver-access dalını seçiyor, dal filtresi reddediyordu. Hidrasyon günlüğünde bis_skin_checked eklentisi görüldü. Yeni Windows başlatıcısı ayrı profil ve tam SHA kullanır. D:/FreightOS yerel başlat/durdur yönlendirmesi bu dala sabitlendi. Repo dışı yedekler p0 dizininde. Next'in ürettiği next-env değişikliğini gönderme.
+
+Ortak token ve kabuk, manifest stilleri, AGENTS, DESIGN, özellik durumu ve Playwright görsel kontrolleri güncellendi. Yeni bağımlılık, iş mantığı veya şema değişikliği yok. Yerel 17 geçiş güncel. İlk katalog denemesi başarısız, ayrı kontrol ve tekrar başlatma geçti. Derleme 7/7, lint iki mevcut uyarı, typecheck, 3+93 test, E2E 31/31 ve genişletilmiş görsel paket 12/12 geçti. Altı referansta eşik üstü piksel oranı %0–1,11. Yerel özel entegrasyon ve geçiş testleri çalıştırılmadı. Git farkı ve veri denetimi temiz. Gönderim ve CI kaydı için codex/design-lock PR kontrollerini incele. Otomatik birleştirme yok.
+
+### 2026-12-14T23:04:52.7135888+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+9001685, PR #17. Tanıtımda 3ebd4be kaynaklı eski yeşil önizlemeler bulundu. Genel bakış ve pazaryeri PNG dosyaları ff6a696 referansıyla birebir eşlendi. Statik içe aktarma değişen dosyaya yeni URL verir. Görsellerin içerik eşitliği test kapsamına alındı. 3000 portunda 37 yol × 2 tercih × 3 boyutta 222 görüntü alındı. Oturumsuz özel alan ve onboarding isteklerinde beklenen 401 dışında konsol hatası veya sayfa taşması yok. Tanıtım ve hesap ekranlarının kendi teması korunur. Yeni bağımlılık ve veritabanı değişikliği yok. Son commit ve CI için PR #17 kontrollerini doğrula.
+
+### 2026-12-14T23:08:38.3158327+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+82e3058 yerel build, typecheck, lint ve 38 E2E geçti. Linux Quality 49379721634 tek piksel karşılaştırmasında %2,74–4,60 farklılık gösterdi. Onay dosyaları değişmeden tüm platformlara 4×4 ortalama karşılaştırma ve kesin palet kontrolleri eklendi. Windows tek piksel kontrolü de korunuyor. Güncellenen altı kontrol yerelde geçti. PR #17 son SHA kontrollerini esas al. Ürün kodu değişmedi.
+
+### 2026-12-14T23:16:13.8075643+03:00 · Codex / GPT-6 · P0 · REVIEW_REQUIRED
+
+33aaeb0 yerelde 38/38. Quality 49381177429 yalnız CPIE karşılaştırmasında başarısız. 0019f7d ile sonradan eklenen sabit ve değişken maliyet satırları ayrıca kontrol ediliyor. Gerçek görüntü korunuyor. Yalnız 11.1 karşılaştırma çekiminde iki yeni satır çıkarılınca piksel ve blok farkı yerelde sıfır. Referanslar ve ürün kodu değişmedi. PR #17 son kontrollerini doğrula.
+
+### 2026-12-16T17:19:09.6741226+03:00 · Codex GPT-6 · PR-01 · BLOCKED
+
+pr01/FreightOS · codex/pilot-release-baseline · 26cd60f → 9e651b7 → e9d687c. [Manifest, tests and rollback](docs/pilot-readiness/PR-01.md). Setup, seed, health, restore and restart passed. No migration or dependency added. Review against codex/tr-legal-pages. Check the draft PR for the published SHA and Quality results. Resolve divergent #14/#15 first. Keep generated Next types and private pilot state local.
+
+### 2026-12-16T18:07:53.9400152+03:00 · Codex GPT-6 · PR-01 follow-up · REVIEW_REQUIRED
+
+Driver branch c99ea85, PR #15. Reproduced the missing driverId at Sprint 04. Scoped both historical membership reads and tested the owner after the driver migration. Isolated staged upgrade and clean install passed. Migration SQL untouched. Full checks on GitHub and in the pilot worktree. Local Next types and research files excluded.
+
+### 2026-12-16T18:16:00.7053732+03:00 · Codex GPT-6 · PR-01 integration · REVIEW_REQUIRED
+
+pr01/FreightOS · codex/pilot-release-baseline · fc830cb → 0685225 → 2aaea5e → 5fc32cc. Integrated #14 and repaired #15 (4e27bc7) into the pilot only. Both migration files retained, no dependency changes. [Evidence and rollback](docs/pilot-readiness/PR-01.md). Build, typecheck, lint, 105 unit, 45 integration, 40+9 browser, 19 migrations, restore and extra driver browser checks passed after the documented reruns. Check [#25](https://github.com/skairipa08/FreightOS/pull/25) for published docs SHA and final CI. No production actions or main merge.
+
+### 2026-12-19T17:36:42.325332+03:00 · Codex GPT-6 · PR-02 · REVIEW_REQUIRED
+
+pr02/FreightOS · codex/pilot-trust · 0ac3777 → aa514a3. [Taslak #26](https://github.com/skairipa08/FreightOS/pull/26) PR-01 dalını hedefliyor. [Testler, Semgrep bulguları, yerel ekran görüntüleri, geçiş ve geri dönüş](docs/pilot-readiness/PR-02.md). Hukuki onay, saklama ve sağlayıcı hakları bekliyor. Ana dala birleştirme yapılmadı.
+
+### 2026-12-20T03:25:14.985880+03:00 · Codex GPT-6 · PR-04 · REVIEW_REQUIRED
+
+pr04/FreightOS · codex/pilot-cpie-actuals · 9033eea → 5c35d9e. [Taslak #28](https://github.com/skairipa08/FreightOS/pull/28) PR-02 tabanını hedefler. [Test, ekran, Semgrep ve geri dönüş kaydı](docs/pilot-readiness/PR-04.md). Ayrı web 3400, API 3402 ve PostgreSQL 55441/55442 kullanıldı. PR-03 d0c2bb2 ile çakışma görülmedi. Ana dala birleştirme yapılmadı.
+
+
+### 2026-12-20T08:15:22+03:00 · Codex GPT-6 · PR-07 · REVIEW_REQUIRED
+
+D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test eki. PR-01–06 ataları doğrulandı. Davetli başlangıç, finans ve sürücü kapsamı, Excel korumaları ve kabul testleri güncellendi. Build, tip denetimi, lint, birim, temiz şema entegrasyonu, geçiş ve DB geri yükleme geçti. Yerel başlatıcı bu çalışma ağacında. Sağlayıcı, hukuk ve gerçek veri izinleri açık. Kapsam, komutlar ve NO-GO gerekçeleri [PR-07](docs/pilot-readiness/PR-07.md) içinde. Ana dala birleştirme veya üretim kurulumu yapılmadı. Taslak PR ve CI için bu dalın GitHub durumunu doğrula.
+
+### 2026-12-20T08:21:05+03:00 · Codex GPT-6 · PR-07 ek kabul
+
+[Taslak PR #31](https://github.com/skairipa08/FreightOS/pull/31) `freightos_pilot_pr_six` tabanında açık. 41 açık ve 10 backend Playwright testi geçti. Pilot geri bildirimi Güven Merkezi kuyruğuna eklendi, izinli saha kaydı dışındaki hedefler başarı olarak gösterilmez. Ek migration `202612200003_pilot_feedback`; yalıtılmış test şeması yükseltildi ve triyaj testi geçti. Başlatıcı bu çalışma ağacında, güvenli çalışma koşulları PR-07 kaydında. Yayın durumu NO-GO. Son commit CI sonucu PR kontrollerindedir.
+
+### 2026-12-20T15:24:00+03:00 · Antigravity · RC-04 Faz 1 (Konsolidasyon) · IN_PROGRESS
+
+`autonomous_release_preparation` çalışma ağacında `origin/codex/rc-03` (`c1fb7bc`) üzerinden izole `codex/rc-04` dalı açıldı. PR-01–07 ve RC-01–03 ataları ile `e911205` (`apps/api/test/pr06.integration.test.ts`, PR-07 ek doğrulamaları korunarak) doğrulandı. `infrastructure_procurement_research/kaynaklar/RC-02.1/` belgeleri (PDF, Excel, `KAYNAKLAR.md`, kontrol listesi) depoya alındı. `.gitignore` içinde `.env.production.example` izlemesi düzeltildi ve gizli bilgi içermeyen `infrastructure/deploy/.env.production.example` eklendi. Faz 2'de `compose.production.yaml` `internal: true` ağında API/ClamAV dış erişim kısıtı ele alınacak. Yayın durumu **NO-GO**.
+
+### 2026-12-20T15:35:00+03:00 · Antigravity · RC-04 Faz 2–8 · REVIEW_REQUIRED
+
+`codex/rc-04` dalında commit'ler `43bd371` → `a76cfd8` → `2237bb3` → `68ae7a7` → `3deea48` → `0461f33` → `9963753` tamamlandı. `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (`3/3` + `123/123`), `test_tomtom.py` (`3/3`), `semgrep` (`0` bulgu) ve eşzamanlılık/yük testleri geçti. Canlı TCMB/ECB `18.12.2026` kurlarıyla güncel formül tabanlı Excel finansal model (`kaynaklar/RC-04/`), Valhalla değerlendirmesi, mevcut admin panelinde gizli bilgisiz operasyon görünürlüğü ve Türkçe satış/pilot rehberi oluşturuldu. Docker Linux motoru (`BLOCKED_LOCAL_DOCKER_DAEMON`), izole DB entegrasyon/E2E testleri (Çalıştırılmadı), dış sağlayıcı anahtarları (`BLOCKED_EXTERNAL_PROVIDER`) ve hukuki onaylar açık olduğundan yayın kararı **NO-GO**. Ayrıntılar: [RC-04 denetim paketi](docs/pilot-readiness/RC-04.md). `main` dalına birleştirme yapılmadı.
+
+
+### 2026-12-20T20:11:30+03:00 · Antigravity · LD-FIX-02 (AUD-01–28 Final Remediation) · REVIEW_REQUIRED
+
+`ld_fix_02_final_remediation` dalında (`ac72411` / PR #39 üzerinden) kalan bağımsız denetim bulguları kapatıldı:
+- **Toll (`AUD-01-R`, `AUD-02-R`, `AUD-04-R`):** Her `INCLUDED` oturumu tek pencere üretir ve en fazla tek köprü geçişini tüketir. Orantılı indeks tahmini ve keyfi edge-count eşiği kaldırılarak gerçek Valhalla `edge.begin_shape_index`/`end_shape_index` topolojisine geçildi; belirsiz eşleşmeler `TOLL_AMBIGUOUS:*` olarak işaretlenir ve `TollEngine` → `CPIE` → sıralama zincirinde `PARTIAL` olarak yayılır.
+- **Yakıt ve dinamik CPIE (`AUD-05-R`, `AUD-11-R`, `AUD-19-R`, `AUD-24..28`):** Geofabrik OSM PBF'ten 81/81 resmî il sınırı poligonu (`admin_level=4`, ODbL-1.0, 200 KB) çıkarıldı (`packages/routing/src/data/turkey-provinces-81.ts`). Yakıt ikmal duraklarında mesafe, kalan yakıt, boş depo kapasitesi, sapma yakıt/toll/süre doğrulandı; sabit `31/22` tüketim ve `'0.00'` sürücü/sabit maliyet kaldırıldı; tarihli FX doğrulaması (`convertCurrencyStrict`), çok noktalı rota ETA hava örneklemesi (`sampleWeatherAlongRouteAtEtas`) ve İstanbul kesimine sınırlı İBB proxy (`computeIstanbulRouteShare`) eklendi; `RouteAlternative.dynamicContext` ve `matching.ts` canlı veri bağlantısı tamamlandı.
+- **Yayın blokajları:** `apps/api/test/pr05.integration.test.ts` içinde açık test SMS `SANDBOX` config enjeksiyonu yapıldı (üretim fail-closed korundu, 2/2 PASS). `scripts/test-upgrade.cjs` izole geçici PostgreSQL/PostGIS veritabanında checksum değiştirmeden **32/32** temiz kurulum + PR-06→LD-01..06 yükseltmesini doğruladı (PASS).
+- **Test kanıtları:** Valhalla Docker yeniden derlendi (canlı Gebze–Bursa: `2950.00` + `410.00` + `TOLL_COVERAGE_PARTIAL`); Python `9/9`, hedefli LD unit `30/30`, API unit `131/131`, `pnpm build` (`web` 55/55), `typecheck` `12/12`, `lint` `2/2`, Semgrep `0`, migration `PASS`, integration `17/18` (`consolidation` yeniden kullanılan DB'deki eski ilan kalıntısıyla `line 215` verdi), browser E2E `41/41`, backend E2E `10/10`.
+- **Yayın durumu:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Ticari lisans/API kapıları kapalıdır. Ayrıntılar: [docs/LD-FIX-01.md](docs/LD-FIX-01.md).
+
+### 2026-12-20T20:32:00+03:00 · Antigravity · LD-FIX-03 (AUD-19-R/29–34) · REVIEW_REQUIRED
+
+`ld_fix_03_economic_closure` (taban: `d7d8105`, PR #40). Dinamik trafik/hava artık `TruckRoutingEngine.calculateRoutes` içinde kanonik CPIE ve `simulateDriverHours` öncesinde çalışır (`apps/api/src/routing.ts` post-hoc mutasyon kaldırıldı). Motor (`InMemoryRouteCache`) ve API önbellek anahtarlarına `liveDynamicKey` + `structuredClone` + `<= 300s` TTL eklendi. Kısmi il yakıt kapsamı (`AUD-32`) `'PARTIAL'` + `PARTIAL_PROVINCE_FUEL_COVERAGE` döndürür; `matching.ts` gecikmeyi `effectiveWaitHours` ile iletir (`AUD-33`); `consolidation.integration.test.ts` test organizasyonu temizliğiyle (`CLOSED`) **18/18** entegrasyon paketi geçti (`AUD-34`). Doğrulama: `build`/`typecheck`/`lint` PASS (`web` 55/55), Semgrep 0 bulgu, API unit `131/131`, LD unit `33/33`, `test-upgrade` `32/32`, PostGIS integration `18/18` (`53/53`), browser E2E `41/41`, backend E2E `10/10`. Yayın durumu **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Ana dala birleştirme yapılmadı.
+
+### 2026-12-20T20:40:00+03:00 · Antigravity · LD-FIX-03 Ek Kapatma (AUD-35/36) · REVIEW_REQUIRED
+
+`ld_fix_03_economic_closure` (`c27771f` üstü, PR #42). **AUD-35:** `matching.ts` uydurma `120 dk` bekleme yedeği kaldırıldı (`resolveRouteWaitHours`); gömülü trafik gecikmesi için `engine.ts` içinde gerçek çift sayım hatası düzeltildi (`trafficDelayIncludedInEta: true` segmentlerinde `+68 dk` İBB proxy eklenmesi engellendi). **AUD-36:** `returnLoads` DB transaction dışında `useTruckRouting`/`routeBudget` ile `this.routing.calculate` hattına bağlandı. Doğrulama: `build`/`typecheck`/`lint` PASS, Semgrep 0 bulgu, API unit `131/131`, LD unit `35/35`, PostGIS integration `18/18` (`53/53`). PR #42 CI (`quality`) push sonrası tekrar kontrol edilmelidir. Yayın durumu **NO-GO**.

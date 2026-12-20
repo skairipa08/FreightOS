@@ -1,0 +1,17 @@
+# Windows preview release management
+
+The public repository [preview branch](https://github.com/skairipa08/FreightOS/tree/preview) starts at owner-approved f87048e2182ef099ad58cc0defc673e0711e005d. Both Quality runs passed there. Public reads use anonymous HTTPS and Git ls-remote, without a user token or interactive login. A private repository would need a separate credential flow. No sprint branch lookup is involved.
+
+1. Branch from preview. Change preview/version.json and include a migration review, backup space estimate and acceptance evidence in the PR. Keep the launcher compatible with the previous release. Review package scripts as executable code.
+2. Target preview. Retain strict GitHub Actions quality, stale approval dismissal, one approving review and admin enforcement. Keep force pushes and deletion disabled. Check the PR head and test merge revision. Obtain explicit release approval from the project owner. The author cannot approve their own PR.
+3. Test the ZIP on a clean Windows x64 user profile, then on a populated installation. Exercise offline startup, busy ports, login, catalog, CPIE, multi-load, backend flows and rollback. Document every gap. With release approval, merge only the reviewed preview PR. Check the push run. Main has a separate approval process.
+4. For later versions the launcher checks the protected branch via GitHub REST, the required quality context and exact cloned HEAD. A failed check retains the previous installation. The original approved SHA is pinned as the bootstrap exception. To withdraw a released version submit a reviewed forward fix. Never rewrite history or restore an old database over newer user writes.
+5. Package only the four root CMD files, preview/{bootstrap.ps1,launcher.ps1,worker.cjs,freight.ico} and docs/KEREM_KURULUM.txt. Publish the SHA-256 separately. Installer changes require redistributing the ZIP and running INSTALL again. App changes arrive automatically. In a developer checkout START and STOP invoke infrastructure/windows-dev.ps1 locally. Use the extracted ZIP for partner testing.
+
+## Recovery
+
+%LOCALAPPDATA%\FreightOSPreview contains .env, active.json, pending.json, releases, documents, mailbox and preview.log. Keep it private. The installer uses native PostgreSQL 17 on 127.0.0.1 port 55474, API 3001 and Next 3000. Never run a second environment on those ports. The developer cluster on 5433 is independent.
+
+Every changed SHA receives a new checkout and frozen install. No build or install occurs for an unchanged SHA. The old cluster is cleanly stopped and retained as the cold backup. Migrations run only in its copy. Historical SQL must match. The conservative SQL filter accepts a subset of additive DDL. SQL review is still mandatory. The previous app must pass Prisma migration status, the stored introspection fingerprint and health probes on rollback. The fingerprint covers Prisma-visible structure. Review triggers, custom constraints and extensions separately. Initial users are seeded only on a fresh cluster.
+
+An interrupted switch is recorded until active.json is atomically replaced. Retry using the launcher. On a schema mismatch, stop and preserve the entire profile, including documents and the original .env. Inspect logs locally. Validate a separate backup copy before any manual recovery. Old and failed slots are intentionally retained. No automatic pruning, reset, or destructive migration. A local cold copy cannot protect against disk loss.

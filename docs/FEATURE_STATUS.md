@@ -1,18 +1,296 @@
 # Özellik durumu
 
+## [LD-FIX-03](LD-FIX-01.md) · 2026-12-20
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Bağımsız ekonomik hat kapatması (AUD-19-R / AUD-29–36): canlı dinamik trafik/hava **kanonik CPIE öncesinde** `TruckRoutingEngine.calculateRoutes` içinde uygulanır (`engine.ts` gömülü `trafficDelayIncludedInEta` çift sayım düzeltmesi dâhil); `apps/api/src/routing.ts` post-hoc mutasyonu kaldırıldı; hem API hem motor (`InMemoryRouteCache`) önbellek anahtarları `liveDynamicContext` özetine bağlanıp `structuredClone` ve `<= 300s` TTL ile korunur; çok illi koridorlarda kısmi/eski yakıt kapsamı `'PARTIAL'` olarak işaretlenir; `matching.ts` içindeki uydurma `120 dk` bekleme kaldırılıp `resolveRouteWaitHours` paylaşıldı (**AUD-35**); `returnLoads` DB transaction dışında `useTruckRouting` ile aynı canlı dinamik hatta bağlandı (**AUD-36**); `consolidation` test izolasyonu temizlendi (**AUD-34**). Doğrulama: `build`/`typecheck`/`lint` PASS, Semgrep `0` bulgu, API unit `131/131`, LD unit `35/35`, PostGIS integration `18/18` (`53/53`); `c27771f` üzerinde migration `32/32`, browser E2E `41/41`, backend E2E `10/10`. Ayrıntılar: [LD-FIX-01/02/03 matrisi](LD-FIX-01.md).
+
+## [LD-FIX-02](LD-FIX-01.md) · 2026-12-20
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). AUD-01–28 tam denetim kapatması: tek `INCLUDED` oturum = en fazla tek köprü geçişi (`AUD-01-R`), gerçek Valhalla `edge.begin_shape_index`/`end_shape_index` oturum topolojisi ve belirsiz gişe işaretlemesi (`AUD-02-R/04-R`), Geofabrik OSM `admin_level=4` **81/81 il** sınırı (`AUD-05-R`), tam sapma/depo/menzil/toll/süre doğrulaması (`AUD-11-R`), sabit `31/22` ve `0.00` maliyet temizliği (`AUD-24/25`), tarihli FX zorunluluğu (`AUD-26`), çok noktalı rota ETA hava örneklemesi (`AUD-27`), İstanbul kesimine sınırlı İBB proxy (`AUD-28`), `RouteAlternative.dynamicContext` + `matching.ts` canlı veri bağlantısı (`AUD-19-R`), `pr05` test SMS `SANDBOX` config enjeksiyonu (2/2 PASS) ve izole PostGIS `32/32` migration temiz kurulum/yükseltme doğrulaması (PASS). Ayrıntılar: [LD-FIX-01/02 matrisi](LD-FIX-01.md).
+
+## [LD-FIX-01](LD-FIX-01.md) · 2026-12-20
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Bağımsız denetim bulguları (AUD-01–23) için köprü/otoyol fiziksel geçiş ayrımı, kısmi toll uyarıları, topoloji tabanlı gişe doğrulaması, yönlü ters arama kısıtı, `Europe/Istanbul` yerel tarife tarihi, okuma anında yakıt tazelik/birim/vergi doğrulaması, deterministik medyan fiyatlama, atomik manuel import transaction'ı, varsayılan `isAuthorizedCommercial=false`, HTTP yönlendirme/boyut/Retry-After/seri hız sınırı korumaları, kalıcı 81 il EPDK imleci ve `routing.ts` üzerinde rota bazlı trafik proxy/ETA hava entegrasyonu uygulandı. Ayrıntılı AUD-01–23 matrisi, 41/41 E2E, 10/10 backend E2E, 52/53 entegrasyon ve 2 açık önceden var olan bulgu (`pr05` SMS sandbox test config, `202612200006` `public.geometry` clean-install `search_path`) için [LD-FIX-01](LD-FIX-01.md) dosyasına bakın.
+
+## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
+
+Finans 68–73 ve 78 kapsamında sürümlü teklif, gerçekleşen kalemler, onay geçmişi ve faaliyet kârı karşılaştırması genişletildi. Filo sonuçları rota, araç, müşteri ve bekleme yerine göre süzülebiliyor. Kalibrasyon önerileri insan onaylı ve geri alınabilir.
+
+## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
+
+Pilot hesapta belge ve izin geçmişi, kişisel veri talepleri, kapatma incelemesi, yönetici MFA, çift onay ve 0–5 doğrulama düzeyleri var. Pazaryeri sunucuda denetlenir. Harici sicil ve alt işleyen doğrulaması açık.
+
+## [PR-01](pilot-readiness/PR-01.md) · 2026-12-16
+
+Recurring transport remains planned. Assigned driver access and refused delivery redirects are integrated for review.
+
+## Driver access for consolidated trips · 2026-12-13
+
+VERIFIED_LOCAL · e263c29. Apply migration 202612160003_driver_role and regenerate Prisma Client. An owner or admin can invite a driver or change an existing member's role. The verified email must match exactly one non-archived driver record in that organization. Membership stores the driver ID. Access requires an available driver, matching work email and carrier pilot access.
+
+Drivers see assigned running manifests in the web workspace. They can confirm pickups, record quantities and exceptions, submit delivery photos and signatures, resume a pending proof and confirm the current stop. Dispatch, redirection, commercial data and general document access remain outside this role. No native app or external signature verification is implied.
+
+Local checks covered two drivers, blocked cross-assignment actions, stale proof, duplicate stop submission, redirected destination and role revocation. The 390 px browser check used simulated API responses. Outbound invitation delivery was not exercised.
+
+## Refused delivery redirect · 2026-12-13
+
+VERIFIED_LOCAL · 870968b. A carrier can redirect an ePOD-confirmed refusal with a new address, retry time, approval attestation and review note. The original order and CMR remain unchanged. Custody continues until a new proof is accepted. Existing booking links are revoked. Reissued public links show city, country and time only for the destination. Approval is recorded manually. Live truck routing depends on the configured provider. Contracts, API, web type checks, 14 unit checks and one isolated PostgreSQL scenario passed. Browser and live provider checks were skipped.
+
+## Sprint 11.5.3 · 2026-12-13
+
+VERIFIED_LOCAL — return-load disclosures, group planning, reordering, cargo custody, shipment proofs, access controls and economic guardrails. Coverage combines demo fixtures, domain tests and isolated PostgreSQL. [Release evidence](SPRINT_11_5_3_REPORT.md) defines the limits. Live route and toll verification remains BLOCKED_EXTERNAL_PROVIDER.
+
+| Envanter | Sprint 04 durumu |
+|---|---|
+| 104 · Çoklu kullanıcı ve rol yetkileri | Dört rol, davet, üyelik, kapsam ve rol değişiklikleri test edildi. Üretim işletim kontrolleri açık. |
+| 105 · Şirket/şube yönetimi | Ayrı organizasyonlar ve şirket ayarları test edildi. Şube hiyerarşisi planlanıyor. |
+| 106 · Departman bazlı erişim | Planlanıyor. Roller organizasyon kapsamındadır. |
+| 114 · Audit log ve etkinlik geçmişi | Çekirdek hesap, ekip ve operasyon olayları sunucuda kaydediliyor. Etkinlik ekranı, dışa aktarım ve üretim saklama politikası planlanıyor. |
+
 | Yetenek | Durum | Kanıt ve kapsam |
 |---|---|---|
-| Tanıtım ve ürün sayfaları | Görsel prototip | Sprint 02 sayfaları ve şematik koridor |
-| Duyarlı çalışma alanı gezinmesi ve tema | Çalışan demo | Tarayıcı tercihi |
-| İngilizce, Türkçe, Almanca gezinme | Görsel prototip | Dil seçici var. Tam çeviri planlanıyor |
-| Operasyon özeti | Görsel prototip | Örnek kayıtlardan türeyen şerit, koridor ve uyarılar |
-| Açık demo pazaryeri | Çalışan demo, test edildi | Yerel oluşturma, düzenleme, arama, filtre, sıralama ve sayfalama |
-| Demo taşıma durum seçici | Çalışan demo, test edildi | Tarayıcıda örnek durum saklama |
+| Tanıtım ve ürün sayfaları | Görsel prototip | Sprint 04.5 ana sayfası, ürün önizlemesi ve coğrafi örnek bağlantılar |
+| Duyarlı çalışma alanı gezinmesi ve tema | Demo ve özel çalışma alanı | Ortak sunum kabuğu ve tarayıcıda tema tercihi |
+| İngilizce, Türkçe, Almanca gezinme | Ana sayfa ve çalışma alanında mevcut | Ortak arayüz ve bildirim türleri yerelleştirildi. Kurgusal kayıtların serbest metinleri örnek dilinde kalır |
+| Operasyon özeti | Demo ve backend bağlı özel görünüm | Seferler, motorlu araçlar ve dorseler, yaklaşan yüklemeler. Yetkili kullanıcılarda finans özeti |
+| Açık demo pazaryeri | Kurgusal simülasyon | Taşıyıcı ve gönderici deneyimi, ilan sihirbazı, filtre, teklif, karşı teklif, rezervasyon ve tarayıcı oturumunda sıfırlama |
+| Demo filo, sürücü, yük, sefer ve planlama | Kurgusal simülasyon | Ortak operasyon ekranları ve taban atama kontrolleri |
 | Özel organizasyon yük kaydı | Backend bağlı, test edildi | İlan taslağı oluşturma, okuma, düzenleme ve arşivleme. Gerçek PostgreSQL, tenant ve tarayıcı testleri |
 | Özel yük arama ve filtreleme | Backend bağlı, test edildi | Şehir/yük araması, ülke ve durum filtreleri, güvenli sıralama, sayfalama |
 | Kimlik, organizasyon ve üyelik | Backend bağlı, test edildi | Kurgusal hesaplarla oturum açma/kapatma, dört rol ve şirket sınırı |
-| Fleet, Drivers, Shipments, Routes, GPS, Documents, Finance, Notifications, Settings | Planlanıyor | İlgili demo yer tutucuları veya tanıtım sayfaları |
-| Kayıt, doğrulama e-postası, kurtarma, şirket ve kullanıcı yönetimi | Planlanıyor | Sprint 04 |
-| Açık borsa, teklifler, eşleştirme, ödeme ve iletişim kaydı | Planlanıyor | Ayrı ürün ve entegrasyon işleri |
+| Filo, sürücüler, sefer ve planlama | Backend bağlı, Sprint 05 | Özel çalışma alanında PostgreSQL kayıtları ve manuel durum geçişleri |
+| Finans, CPIE, bildirim ve mesajlaşma | Demo ve backend bağlı özel görünüm | Demo, kurgusal kaynaklarla aynı CPIE çekirdeğini kullanır. Özel iletişim pilot şirket kapsamındadır |
+| Rota motoru, GPS ve belgeler | Sprint 09 + 09.5 + 10 uygulandı (Canlı GPS/sağlayıcılar `BLOCKED_EXTERNAL_PROVIDER`) | `@freightos/routing` ve `RoutingModule` üzerinde kamyon rotası, zaman bağımlı toll, trafik/hava/rüzgâr ETA örneklemesi ve EU 561/AETR sürücü süreleri (`FIXTURE` testli; canlı HERE/PTV/Open-Meteo `BLOCKED_EXTERNAL_PROVIDER`). Sprint 10 ile `@freightos/documents` ve `DocumentsModule` üzerinde belge arşivi, karantina, imzalı indirme, CMR/e-CMR PDF, ePOD, gereksinim uyumluluğu, metin PDF çıkarımı, fatura mutabakatı, bekleme uyuşmazlığı ve redakte müşteri takibi eklendi (canlı S3, AV, `tesseract` OCR, QES TSP ve eFTI `BLOCKED_EXTERNAL_PROVIDER`). |
+| Kayıt, doğrulama ve parola kurtarma | Backend bağlı, yerel test edildi | Depo dışındaki geliştirme posta kutusu. Üretim posta sağlayıcısı planlanıyor |
+| Şirket kurulumu, ekip daveti ve roller | Backend bağlı, test edildi | Çoklu şirket, ayarlar ve doğrulanmış davet. Ticari doğrulama, departman, şube ve Owner devri planlanıyor |
+| Profil, parola değiştirme ve aktif oturumlar | Backend bağlı, test edildi | Hesap güvenliği ekranı ve diğer oturumları iptal etme |
+| Şirketler arası pazaryeri, teklifler ve iletişim | Pilot kapsam | Özel API’de faaliyet tipi, rol ve taraf kapsamı uygulanır |
+| Akıllı eşleştirme ve dönüş yükleri | Pilot / Sprint 08 + 08.5 | Deterministik üç durumlu uygunluk (`ELIGIBLE`/`CONDITIONAL`/`INELIGIBLE`), `@freightos/cpie` ekonomik sıralama, dönüş yükü 3 bacaklı ek katkı analizi, aday bazlı karayolu mesafe izolasyonu, 13 noktalı tahmin güncelliği ve kaynak zaman çizelgesi (Gantt). Kuş uçuşu/Haversine operasyonel kararlardan tamamen kaldırıldı; gerçek karayolu verisi yoksa `UNAVAILABLE`. Gerçek kamyon rotası ve otomatik geçiş ücreti (Sprint 09, PTV Logistics/HERE uyumlu sağlayıcıdan bağımsız mimari), çoklu yük birleştirme optimizasyonu (sözleşme taslağı) ve ödeme planlı. |
 
 Envanterdeki **1 ve 2** numaralı özellikler özel organizasyon akışında kısmen doğrulandı. İlan yayını, ekipman ayrıntıları, gelişmiş filtreler ve şirketler arası erişim envanter kapsamının kalan parçalarıdır. Envanter **10** için tarayıcı demosu ve özel kayıt arşivleme mevcut. Tekliften teslimata taşıma durum zinciri planlanıyor. Tamamlanan envanter özelliği ve üretim statüsü ataması yok.
+
+## Sprint 05 envanter kapsamı
+
+| Envanter | Sprint 05 kapsamı |
+|---|---|
+| 34 · Araç kayıtları | Şirket kapsamlı CRUD akışı arşivleme, çekici ve treyler ayrımı, plaka normalizasyonu ve API doğrulamasıyla uygulandı. |
+| 38 · Kilometre takibi | Başlangıç, artış, gerekçeli düzeltme ve sefer kilometresi geçmişte saklanıyor. GPS kaynağı planlanıyor. |
+| 42 · Sürücü-araç ataması | Tek yüklü özel seferde araç ve sürücü ataması, zamansal çakışma ve eşzamanlılık koruması mevcut. |
+| 43 · Araç müsaitlik takvimi | Günlük ve haftalık sefer takvimi, fiili durum ile bakım ve hizmet dışı kaydı. Tarihli bakım blokları planlanıyor. |
+| 44 · Filo kapasite yönetimi | Kısmi. Müsait rijit kamyon ve hafif ticari araçların bilinen yük kapasitesi özetlenir. Çekici-treyler birleşiminin kapasitesi atamada kontrol edilir. |
+| 18, 97 · Müsaitlik | Kısmi. Kayıtlı durum ve sefer penceresi denetlenir. Vardiyalar, sürüş süresi ve pazaryeri akışları planlanıyor. |
+| 50 · Operasyon durumları | Kısmi. Yetkili şirket kullanıcısı manuel durum geçişi yapabilir. Sürücü uygulaması ve telemetri planlanıyor. |
+| 96 · Sürücü bilgileri | Kısmi. Ehliyet sınıfı ve geçerlilik günü saklanır. Belge dosyaları ve deneyim doğrulaması planlanıyor. |
+| 35–37, 39–41, 45 | Belgeler, bakım/servis takvimi, hatırlatmalar, tüketim, finans, performans raporları ve arıza geçmişi planlanıyor. |
+
+## Sprint 06 · Finans envanteri
+
+| Envanter | Sprint 06 kapsamı |
+|---|---|
+| 68, 69, 78 | Özel sefer için gelir/gider defteri, mutabakat ve tahmin–gerçekleşen karşılaştırması. |
+| 70 | Tahminde maliyet/km. Mutabakatlı, fiilî mesafesi kullanılabilir seferlerde para birimine göre ağırlıklı maliyet/km özeti. |
+| 71–73 | Ayrı yakıt, sürücü ve geçiş maliyetleri. Tüketim profili ve izlenebilir manuel fiyatlar. Telemetri ve otomatik toll planlanıyor. |
+| 74–77, 79–81 | Fatura referansı, tahsilat durumu, risk senaryosu ve kârlılık temeli kısmi. Fatura sistemi, ödeme, gecikme uyarısı, nakit akışı, dönemsel araç/filo analizi ve OCR planlanıyor. |
+
+## Sprint 06.5 · Araç kataloğu
+
+34, 39, 44 ve 68–73 kapsamlarında araç kaydına isteğe bağlı kaynaklı varyant, belgeyle doğrulanan teknik alanlar, ayrı tüketim eğrisi ve sefer maliyeti kapsam denetimi eklendi. Dizel için katalogdan CPIE teklifi doğrulandı. Başlangıç kataloğunda dört çekici, bir dorse, beş düşük güvenli araştırma eğrisi ve yedi kaynaklı gözlem bulunur. Geniş EEA ham veri aktarımı, diğer enerji türleriyle maliyet ve telemetri kalibrasyonu planlı.
+
+## Sprint 07 pilot pazaryeri
+
+| Alan | Durum ve sınır |
+|---|---|
+| İlan ve filtreler | PostgreSQL üzerinde geliştirilmiş. Özel yükü ilana dönüştürme ve yayımlama ayrı kullanıcı işlemleridir. Bir para birimi seçildiğinde fiyatla filtreleme ve sıralama yapılır. |
+| Kapalı teklif ve rezervasyon | Şirket başına tek teklif, değişmez revizyonlar, iki taraflı onay ve etkin rezervasyon benzersizliği. Gerçek zamanlı açık artırma planlandı. |
+| CPIE | İlanla ilişkili tahmin taşıyıcıya özeldir. Kullanıcı tahmini mesafe ve gider girebilir. Otomatik rota ve ücret verisi planlandı. |
+| Operasyon ve finans | Onaylanan iş taşıyıcıda özel yük açar. Mevcut sefer ve mutabakat akışları kullanılır. Ortak taşıma durumu ve anlaşılmış navlun paylaşılır. |
+| Doğrudan talep, mesaj, bildirim, şablon | Pilot kapsamı. Şablondan yeni taslak için yeni tarihler zorunludur. Zamanlanmış yayın ve harici bildirim planlandı. |
+| Ticari erişim | Pilot varsayılan kapalıdır. Canlı ticari açılış ve tam şirket doğrulaması planlandı. |
+
+Aşama ve kabul kanıtları için [Sprint 07 raporuna](SPRINT_07_REPORT.md) bakın.
+
+## Sprint 08 & 08.5 akıllı eşleştirme ve doğruluk sağlamlaştırma
+
+| Envanter / Alan | Durum ve kapsam |
+|---|---|
+| 13–21 · Akıllı yük-araç eşleştirme | Araç tipi, çekici-dorse kombinasyonu, çekici/dorse/azami kombinasyon ayrımı, ağırlık/hacim/palet, ekipman, doğrulanmış sıcaklık aralığı, ADR belge ayrımı, sürücü ehliyet sınıfı (`CE`/`C`/`C1`/`B`), gelecek sefer müsaitliği ve gecikmiş sefer blokajı, yarı açık `[yükleme, teslimat)` çakışması, çoklu batch cursor taraması (200 sınırının aşılması) ve finansal rol gizliliği (`VIEWER` kısıtı) deterministik kurallarla doğrulandı. |
+| 22 · Aynı rota çoklu yük birleştirme | Yalnızca mimari veri sözleşmesi (`consolidationContractSchema`, `PLANNED_ARCHITECTURAL_ONLY`) tanımlandı; çok duraklı routing/optimizasyon Sprint 09+ sonrasına bırakıldı. |
+| 24–25 · Dönüş yükü ve karayolu mesafe kuralı | Gidiş yüklü bacak (Leg 1), boş dönüş baz senaryosu (Leg 2A) ve dönüş yüklü bacak (Leg 2B) `@freightos/cpie` ile ayrı ayrı hesaplanır; çifte gider sayımı kontrol edilir (`doubleCountingChecked`). Kuş uçuşu / Haversine operasyonel kararlar, boş km ve CPIE'den tamamen çıkarılmıştır; gerçek karayolu mesafesi yoksa `UNAVAILABLE` döndürülür. Sprint 09 için sağlayıcıdan bağımsız (`routeProviderContractSchema`: PTV/HERE uyumlu) sözleşme hazırlandı. |
+| Planlama Gantt | Günlük/haftalık görünümde Motorlu Araç, Dorse ve Sürücü bazlı kaynak zaman çizelgesi eklendi; sefer atama motoru değiştirilmedi. |
+
+Ayrıntılar için [Sprint 08 raporuna](SPRINT_08_REPORT.md) ve [Sprint 08.5 doğruluk raporuna](SPRINT_08_5_REPORT.md) bakın.
+
+## Sprint 09 · Kamyon Rotası, Toll Motoru ve Ekonomik Rota Optimizasyonu
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Sağlayıcıdan bağımsız routing (`@freightos/routing`) | `HERE` v8, `PTV_LOGISTICS` v1, `CUSTOM` HTTP adaptörleri, `CapabilityRegistry`, tek uçuş (singleflight), circuit breaker, 429 retry/backoff ve tenant günlük kotası (`QuotaTracker` + `RoutingProviderUsage`) uygulandı. |
+| Konum, kamyon profili ve toll motoru | Kapı vs bina merkezi ayrımı, belirsiz `AMBIGUOUS_LOCATION` seçici (`Frankfurt`), şehir düzeyi yaklaşık etiketi, fiilî/teknik azami ağırlık & boyut & aks yükü kontrolleri (eksik profilde `vehicleRestrictionsChecked: false`), vinyet tekilleştirme, çift köprü geçişi koruması ve TR/AB ülke toll kapsam matrisi eklendi. |
+| CPIE, Smart Matching & Harita UI | Her rota alternatifi bağımsız `@freightos/cpie` ile değerlendirilir; eksik maliyetli rota `LOWEST_ECONOMIC_COST` seçilemez (`R35`). Etkileşimli SVG harita, ara duraklar, 6 bacaklı dönüş yükü senaryo karşılaştırması, CPIE hesaplayıcıya aktarım (`Transfer to CPIE`) ve `VIEWER` direct/indirect gizliliği doğrulandı. |
+| Canlı sağlayıcı & benchmark kapsamı | Harici anahtar olmadığından canlı koridor duman testleri `BLOCKED_EXTERNAL_PROVIDER` durumundadır. Kontrollü `100`/`1.000` rota benchmark'ları geçti; `10k`/`50k` ilan, uzun süreli stres ve yüksek eşzamanlılık benchmark'ları kalıcı karar gereği `DEFERRED_LOCAL_BENCHMARK` olarak `scripts/benchmark-routing.cjs --scale=50k` arkasına alındı. |
+
+Ayrıntılar için [Sprint 09 teslim raporuna](SPRINT_09_REPORT.md) ve [ADR-009](adr/ADR-009-truck-routing-toll-engine.md) kaydına bakın.
+
+## Sprint 09.5 · Zaman Farkındalıklı Rota, Çevresel Zekâ ve Dinamik Maliyet Tahmini
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Sprint 09 denetim sertleştirmesi (1.1–1.10) | RO TollRo (`>= 2026-10-01`) / NL Trucktoll (`>= 2026-07-01`) rejim tarihleri, `PROVIDER_DOCUMENTED` vs `LIVE_VERIFIED` ayrımı, operasyon bazlı kota muhasebesi, 15 dk UTC + tarife sınırı cache TTL'si, `pg_advisory_xact_lock` atomik kota rezervasyonu, `PROCESS_LOCAL_SINGLEFLIGHT` etiketi, `VIEWER` tam finansal redaksiyon, üretimde `FIXTURE` fail-closed kilidi, değişmez child `RouteSnapshot` toll override revizyonu ve dönüş yükü ikili kâr etiketleri uygulandı. |
+| Segment zaman çizelgesi, trafik, hava/rüzgâr & çevresel yakıt | DST/gece yarısı güvenli IANA zaman çizelgesi, çift sayım korumalı `TrafficProvider`, adaptif (~40 km/45 dk) ETA-eşli `WeatherProvider` (384 saat ufku + `quoteAsOfUtc` geçmiş veri koruması + gerçek karşı/yan rüzgâr vektörü) ve bacak yükü izolasyonlu düşük güven etiketli çevresel yakıt farkı eklendi. |
+| EU 561/AETR, beklemeler, zaman bağımlı toll & döngü | Deterministik sürücü mola/dinlenme kural motoru (`historyKnown: false` durumunda `COMPLIANT_VERIFIED` engelli), 8 beklemeli model (uydurma sabit sınır süresi yok), ETA bağımlı gece/rejim toll hesabı ve `maxIterations = 3` sınırlı yeniden hesaplama döngüsü + `BASE`/`OPTIMISTIC`/`PESSIMISTIC` duyarlılık senaryoları doğrulandı (`62` unit, `13` migration, `8` integration, `18` web E2E, `6` backend E2E). |
+| Kapsam dışı & dış bağımlılıklar | Canlı sağlayıcı doğrulaması `BLOCKED_EXTERNAL_PROVIDER`, `10k/50k` benchmark `DEFERRED_LOCAL_BENCHMARK` statüsündedir; canlı GPS, fiziksel takograf, off-route yeniden rotalama ve PostGIS geofence kapsam dışı tutuldu. |
+
+Ayrıntılar için [Sprint 09.5 teslim raporuna](SPRINT_09_5_REPORT.md) bakın.
+
+## Sprint 10 · Dijital Belgeler, CMR/e-CMR, ePOD ve Operasyonel Güven
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Belge arşivi, depolama & KVKK | 2 aşamalı yükleme (`PENDING_UPLOAD` -> sihirli baytlar + `SHA-256` + yetim dosya temizliği), `LocalPrivateStorageProvider` (rastgele UUID anahtarları), tarayıcı yokluğunda katı karantina (`SCAN_UNAVAILABLE`, yalnızca `OWNER`/`ADMIN` denetimli serbest bırakma), 5 dk süreli token indirme, anında paylaşım iptali, `VIEWER` finans redaksiyonu ve KVKK/GDPR saklama/anonimleştirme (`S3CompatibleStorageProvider` ve canlı AV `BLOCKED_EXTERNAL_PROVIDER`). |
+| Dijital CMR / e-CMR & ePOD | UNECE e-CMR (`UNTC_XI_B_11_b` 2026-12-11 + Art. 3/5/6) kuralları, değişmez revizyonlar, `pdfkit` + `Geist-Regular.ttf` TR/EN/DE Unicode PDF üretimi, 390px mobil uyumlu ePOD (teslimat vs doğrulama ayrımı, kısmi/hasarlı/reddedilen miktarlar, yalnızca açık onaylı GPS, `TripStatus` ihlali yok). Nitelikli e-imza TSP ve eFTI `BLOCKED_EXTERNAL_PROVIDER` olduğundan basit imzalar asla `LEGALLY_VALID_ECMR` işaretlenmez. |
+| Gereksinimler, çıkarım, mutabakat & uyuşmazlıklar | `DocumentRequirementsService` (`matching-candidates.ts` & `trip-rules.ts` entegre), `PdfTextExtractionAdapter` (`/ToUnicode` CMap) + `LocalOcrAdapter` (`BLOCKED_ENGINE_UNAVAILABLE`) + insan onaylı alan aktarımı, `COMPLETED` sefer defter korumalı çoklu sefer fatura mutabakatı/kısmi ödeme/void, anti-çift-sayım korumalı bekleme uyuşmazlığı dosyası ve redakte genel `/track/:token` görünümü (`74` unit, `14` migration, `41` integration, `19` web E2E, `7` backend E2E). |
+
+Ayrıntılar için [Sprint 10 teslim raporuna](SPRINT_10_REPORT.md) bakın.
+
+## Sprint 10.5 · Signature Design System, Ürün Kimliği ve UX Konsolidasyonu
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Sprint 10 hedefli kapanış denetimi | Üretimde `SCAN_UNAVAILABLE`/taranmamış belgelerin serbest bırakılması ve paylaşımı fail-closed engellendi; PDF `FlateDecode` (`maxOutputLength`), akış/sayfa/nesne/süre korumaları eklendi; karantinadaki belgeler OCR/metin ayrıştırmadan engellendi; zorunlu belge eksikliği üretimde `409 MANDATORY_DOCUMENT_MISSING` ile demo/uyumluluk modundan ayrıldı; UNECE e-CMR Madde 3/5 ve AB eFTI (B2G) sınıflandırıldı; anonimleştirme tüm sürümleri/paylaşımları/OCR/türetilmiş PII alanlarını temizleyecek şekilde genişletildi; `VIEWER` kategori filtresi düzeltildi. |
+| Tasarım sistemi & ortak bileşenler | `@freightos/design-tokens/tokens.css` içinde tek kaynak `--fos-*` açık/koyu tema, tipografi (`tabular-nums`), durum/risk, grafik ve harita token'ları konsolide edildi; `56px` üst çubuk, `236px` kenar çubuğu, şirket/mod bağlam rozeti, semantik `StatusBadge` (`tone`), `SourceTag` (`actual`/`estimate`/`scenario`/`fixture`) ve tutarlı `4px/6px/8px` köşe sistemi uygulandı. |
+| P0 / P1 / P2 ekranlar, harita & mobil | Çok sütunlu kompakt Routing komut şeridi, vurgulu `RouteMap` + 4 göstergeli telemetri özeti, CPIE kaynak ve en yüksek maliyet sürücüsü şeridi, 390px tek dokunuş mobil ePOD, Madde 3/5/eFTI CMR detay paneli ve tema destekli `/track/[token]` doğrulandı (`75` unit, `14` migration, `42` integration, `20` web E2E, `7` backend E2E, WCAG 2.1 AA 0 ihlal). |
+
+Ayrıntılar için [Sprint 10.5 teslim raporuna](SPRINT_10_5_REPORT.md) bakın.
+
+## Sprint 11 · Pilot Hazırlığı, Gerçek Veri Doğrulama ve Hedefli UX İyileştirmeleri
+
+| Alan | Durum ve kapsam |
+|---|---|
+| Pilot karar akışı (`PilotModule` & `PilotWorkspace`) | Pazaryerinde aktif ilan olmasa bile taşıyıcının kendi tekliflerini aynı araç, başlangıç durumu, nihai hedef, zaman ufku, para birimi ve vergi temeli üzerinden değerlendirebildiği 4 senaryolu akış (`RETURN_EMPTY`, `ACCEPT_RETURN_OFFER`, `ALTERNATIVE_OFFER`, `nextConfirmedJob` yetişme kontrolü). İlk önerilen koridor: Gemlik–Orhangazi ↔ Gebze–Dilovası; yedek koridor: Düzce–Arifiye/Sakarya; ilk ekipman kapsamı: ADR dışı standart tenteli çekici-dorse FTL. |
+| Gerçek rota/toll doğrulama & pilot güvenliği | 12 senaryolu gerçek sağlayıcı değerlendirme seti (`scripts/validate-routing-providers.cjs`, `routing.validation.unit.test.ts`); canlı anahtar olmadığından `BLOCKED_EXTERNAL_PROVIDER` korunur. Üretimde `MALWARE_SCANNER_MODE=UNCONFIGURED` iken operasyonel belge yükleme ve taranmamış serbest bırakma fail-closed engellenir (`GET /api/v1/pilot/security-readiness`). |
+| Gerçekleşen sefer karşılaştırması & CPIE kalibrasyonu | 7 boyutlu tahmin–gerçekleşen karşılaştırması (`GET /api/v1/pilot/trips/:id/actuals`: yakıt satın alımı tüketim sayılmaz, seçilmeyen dönüş kârı gerçekleşmiş kazanç yazılmaz, eski snapshot değiştirilmez) ve insan onaylı sürümlü `CpieCalibrationProposal` (`PROPOSED -> APPROVED | REJECTED`, gerçek müşteri verisi yoksa kalibrasyon üretilmez). |
+| Pilot ölçüm telemetrisi & hedefli UX düzeltmeleri | `PilotDecisionRecord` ile karar süresi, kabul/ret nedeni, maliyet kapsamı, kullanıcı düzeltmeleri ve yanlış olumlu takibi (`GET /api/v1/pilot/metrics`; müşteri verisi olmadan hedefler başarı sayılmaz). Routing masaüstü yapışkan harita ve açılır detaylar, Dashboard gerçek aksiyon özeti, Matching yoğunluk/güven ayrımı ve Mobil ePOD birleşik durum/koşullu alan düzeltmeleri uygulandı. |
+
+## Sprint 11.1 · Frontend deneyimi (kısmi)
+
+- Operasyon özeti öncelikli işlemleri önce gösterir ve demo kaynağını açıkça işaretler.
+- Pazaryeri teslimat penceresini ve sonuç sayısını listeler. Filtreler görünüm geçişinden sonra uygulanan değerlerle açılır.
+- Akıllı eşleştirme ekonomik tahmini, yol mesafesi kaynağını ve doğrulanmamış teslimat uygunluğunu ayrı gösterir.
+- Sefer Karar Merkezi isteğe bağlı maliyet alanlarını açılır bölümde sunar. Sürüş geçmişi beyanı takograf doğrulaması olarak değerlendirilmez.
+- Rota ekranında zaman ve bekleme denetimleri açılır. CPIE sonuç şeridi motorun kâr/km ve kâr/araç-gün değerlerini gösterir. ePOD formu teslimat noktası, miktar, kanıt ve onay sırasını izler.
+
+- Devam checkpoint’i seçili kamyon rotasının çerçevelenmesini, masaüstü yük özetini, CPIE parasal karşılaştırmasını ve pilot maliyet profili geri dönüşünü ekler. Tam kapsam ve uzak CI bekliyor.
+
+## Sprint 11.5.2 · Ek yük grupları ve kalan duraklar
+
+- Özel taşıyıcı ekranında **Ek yük ara** tekil sonuçların yanında birlikte sığan 2–4 ek yükü gösterir. Toplam en fazla beş iştir. En fazla 20 ilan arasından tekil ön kontrolden geçen ilk sekiz aday, mevcut durakların sırası korunarak birlikte sınanır. Grup başına 90, toplam 720 ek sıra ve tekil taramayla ortak 350 ms sınırı vardır. En fazla beş seçenek gösterilir. Öncelik daha fazla ek iş, erken bitiş ve daha düşük tepe yüküdür. Açık ilanlar otomatik rezerve edilmez.
+- **Kalan durakları optimize et** çalışan seferlerde mevcut saatleri kullanır. Tamamlanmış duraklar ve araçtaki yük korunur. En fazla 192 sıra değerlendirilir. Otomatik seçim, planlanan saatler arasında taşınan kg × dakika toplamını azaltmayı hedefler. Operatör sıradaki durağı seçebilir. Yeni zamanların ilan aralıklarına uyması, ayrıca operatörün tarafların saat onayını ve yol kontrolünü kaydetmesi gerekir. Açık teslim istisnası, bekleyen ePOD veya eski plan sürümü değişikliği engeller.
+- POST /manifests/:id/reorder önizleme ve sürümlü onay sunar. Yeni sıra sefer, bildirim ve teslim kanıtı akışlarına yansır. İlk ekonomik senaryo ve muhasebe dağıtım temeli korunur. Yol ve ücretler otomatik doğrulanmaz. Güncel konumla kalan yol yeniden denetlenebilir.
+
+## Sprint 11.5.1 · Sekiz hedefli iyileştirme
+
+1. Rota, işlem, CMR ve belge uyarıları için Türkçe, İngilizce ve Almanca açıklamalar kullanılır.
+2. Konsolidasyon için 12 birim, 1 PostgreSQL ve 1 özel tarayıcı senaryosu geçti. Tam regresyon ve belge tarayıcı paketleri bu teslimde çalıştırılmadı.
+3. Gönderici kendi işlemlerinde paket satırı bazında kalan, eksik ve hasarlı adetleri görür. Kısmi teslim eksik bildirimine dönüşmez. Operatör notları paylaşılmaz.
+4. CPIE satırları ve ara toplamları sabit ve değişken olarak ayrılır. Eksik girdiler sıfır sayılmaz. Ortak seferde hizmet ayrı gösterilir.
+5. Kompakt dönüş yükü satırında güzergâh, katkı ve eylemler görünür. Ayrıntılı maliyet karşılaştırması açılır.
+6. CMR özetinde taraflar, teslim yerleri, paket ve ağırlık görünür. Madde 6 eksikleri çevrildi. İmza ve geçerlilik değerlendirmesi değişmedi.
+7. Kapanan seferde kayıtlı bir ekonomik gider satırı tek bir gönderiye bağlanabilir. Yalnız kalan tutar kg veya doğrulanmış ton-km ile dağıtılır. Önizleme ile kayıt aynı hesaplamayı kullanır.
+8. Karşılaştırılabilir taslaklarda en az iki hedefe 1–100 ağırlık verilir. Sıfır hedefi dışlar. Her ölçüt uygun adaylar arasında min–maks ölçeklenir. Mesafe ve boş km ters yöndedir. Sabit ölçüt yarım puan alır. Ağırlıklı ortalama 100 üzerinden gösterilir. Eksik seçili ölçüt sıralamayı engeller.
+
+## Sprint 11.5 · Ticari araç, küçük yük ve parsiyel taşıma
+
+- Durak denemelerinde beklenen, işlenen, kalan, hasarlı ve eksik adetler ayrı gösterilir.
+- Gönderi geçmişi ve alıcı takibi, tarama ve rota kayıtlarını fiziksel hareketlerden ayırır.
+- Özel ekrandaki Ek yük ara işlemi sürümlü POST ile taramayı kaydeder. GET önizlemesi planı değiştirmez.
+- Ek yük önerileri sürücü, araç ve römorkun ortak boş zaman aralığıyla sınırlıdır. Açık seferler, geçerli rezervasyonlar ve mevcut yük atamaları kontrol edilir.
+- Yerel olarak uygulanmış ve test edilmiş özellikler arasında sürümlü katalog, araç ve paket ölçüleri, paylaşım izni, gövde filtreleri, tek araçta çoklu rezervasyon, durak bazlı kapasite, kısmi teslimat, işe bağlı CMR taslağı ve takip, ePOD ve gider dağıtımı bulunur.
+- Aynı son teslimat sözleşmesini koruyan planlarda net kâr, km, boş km, günlük kâr ve ton-km kullanımı sıralaması desteklenir. Canlı sağlayıcıyla sıralama doğrulanmadı.
+- Özel taşıyıcı ekranında yola çıktıktan sonra konum ve UTC saatiyle kalan duraklar yeniden denetlenebilir. Sağlayıcı kapalıyken yol ve gider bilinmiyor kalır. Ortak gider için kg veya onaylı yol üzerinden planlanan ton-km seçilebilir. Eksik kanıtla ton-km dağıtımı kaydedilemez.
+- Kesintide geçersizleşen kalan kesim hesabı, 48 dikdörtgene kadar istifsiz örnek yerleşim, FR/BE/PL/NL geçiş ön kontrolü, kesintiye uğrayan durak için yeni saat ve ePOD denetimi, Hilux MHEV ve Proace City Cargo teknik kayıtları, ek yük taraması, bir sonraki seferin yaklaşım kontrolü, satır bazlı adetler ve ton-km kullanım oranı eklendi. Şirketin kendi tüketim eğrisi ve eksiksiz rota girdileri gereklidir. Gerçek sağlayıcı, mevzuat, aks yükü dağılımı, özel kasa ve kalibrasyon için açık işler vardır. Belgeli hafif bağlantıda yalnız römorkta yük taşınabilir. Bu kombinasyon için otomatik rota ve fiyat kapalıdır. Demo sentetiktir. Pilot kapsamı genişlemedi.
+- [Sürüm ve kabul kaydı](SPRINT_11_5_REPORT.md) · [Araştırma](../kaynaklar/FreightOS_MultiVehicle_Database_v1_0/README.md)
+
+## Sprint 11.1 · Çalışma alanı
+
+Onaylanan Pazaryeri tasarımı demo ve özel çalışma alanına aktarıldı. Yük seçimi, kısa zaman aralıkları, gelişmiş filtreler, mobil ayrıntı penceresi, genel bakış, rota girişleri, sefer karar ekranı, finans, CPIE ve belge görünümleri güncellendi. Demo kurgusal verilerini korur. Şirket yetkileri, mevcut pilot sınırları ve dış sağlayıcıların doğrulama durumu değişmedi.
+
+## Sprint 11.5.4
+
+Windows partner preview includes one-click install, protected updates, offline reuse and isolated PostgreSQL. Clean-machine acceptance remains open. [Release notes](SPRINT_11_5_4_REPORT.md)
+
+## P0 · Görsel regresyon
+
+Uygulandı. [Tasarım koruması](../DESIGN.md) ve [Playwright testi](../tests/e2e/design-lock.spec.ts) onaylı altı görünümü ve demo bölümlerinin tema ve boyutlarını denetler. Windows geliştirme başlatıcısı çalışma alanını ayrı tarayıcı profilinde açar. Bu profil normal profilin oturum ve tema tercihlerini paylaşmaz.
+### Private marketplace road estimates
+
+The API reads trusted truck-provider exports from server-only `MARKET_TRUCK_ROUTES` at startup.
+Use a JSON object keyed by `<listing UUID>:<version>`. Each value requires `kind` equal to
+`PROVIDER_TRUCK_ROUTE`, `provider` (PTV_LOGISTICS, HERE or CUSTOM), positive integer
+`loadedMeters` and `drivingMinutes` for pickup to delivery, and ISO `validUntil`.
+Only publish shareable lane summaries. Missing, expired or unsupported routes are unavailable.
+Private CPIE prefills the loaded leg unless matching already supplied distance. Include empty
+driving in total hours. Live retrieval, vehicle-specific verification and navigation remain planned.
+
+## Sprint 12 · Marmara pilotu
+
+Yerel Valhalla CUSTOM sağlayıcısı, MapLibre ana yol katmanı, kısmi KGM tarife adayları ve geçmiş İBB hücreleri eklendi. Şehir merkezi sonuçları yaklaşıktır. Eksik geçiş tarifeleri tam maliyet veya doğrulanmış ekonomik sıralama üretmez. Sürücü paylaşımı ön planda, yetkili sefer üyelerine açık ve son konum 90 saniye geçerlidir. Konum POST ve GET işlemleri /trips/:id/location altında. Gerçek cihaz, saha kısıtlamaları, MET Norway ve TomTom canlı doğrulaması bekliyor. [Kurulum ve sınırlar](../infrastructure/marmara/README.md).
+
+## Sprint 12 local integration
+
+The Marmara pilot checks candidate road restrictions and axle classes. Missing approach legs cannot feed automatic matching. Trip measurements fill missing dimensions only for the selected local vehicle. Marketplace estimates transfer loaded distance and time only.
+
+## Sprint 12 TomTom comparison
+
+Private routing offers explicit TomTom evaluation for a loaded or empty leg, alternatives, shortest route, gate pins and truck mode warnings. See the paired-leg pilot below.
+
+## Sprint 12 paired truck legs
+
+Development only. Explicitly selected empty and loaded legs require continuous truck mode and checked axle inputs. Matching is limited to compatible city-only listings for the same user and vehicle for up to 15 minutes. Toll cost remains unknown and excludes profitability ranking. Field calibration is pending.
+
+## Monetization v1 · 2026-12-16
+
+Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
+
+## Türkiye hukuki hazırlığı · 16 Aralık 2026
+
+[İnceleme seti](legal/README.md) taslaktır. Teklif kabulü ve rezervasyon için ek bağlayıcılık kontrolü, ücretli teklif kabulü için ayrı onay ve yalnız yerel test veritabanında istisna eklendi. Canlı satış, sözleşme sürümü kabul kaydı ve müşteri metinlerinin yayını kapalı veya planlıdır.
+
+## LEGAL-TR web · 16 Aralık 2026
+
+/legal ve sekiz Türkçe taslak sayfası (TR-0.2) ana sayfa alt menüsünden erişilebilir. Kayıt ekranında hizmet ve gizlilik, fiyatlarda abonelik koşulları bağlantısı vardır. Arama başlık ve özetleri kapsar. Dahili belgeler sunulmaz. Yazdırma tarayıcı üzerinden yapılır. Bu önizleme onay kaydı almaz ve hukuki yürürlük sağlamaz.
+
+## PR-07 pilot kabulü
+
+Şirket kurulumu üretimde doğrulanmış davetli sahip listesiyle sınırlandırılır. Pilot başlangıcı mevcut şirket, Excel/ZIP, karar ölçümleri ve kurgusal demo akışlarına bağlanır. Pilot geri bildirimi Güven Merkezi’nin şirket kapsamlı inceleme sırasına düşer. Finans ve sefer Excel aktarımı önizleme aşamasında kalır. Müşteri kârı, kayıtlarıyla eşleşen, tek para birimli tamamlanmış mutabakat kapsamı eksiksizse gösterilir. Gerçekleşen kur farkı için bağımsız defter karşılığı gerekir. [Pilot kabulü ve yayın engelleri](pilot-readiness/PR-07.md)
+
+## RC-02 · Rota, trafik, CPIE, e-posta/SMS adaptörleri ve birim maliyet · 20 Aralık 2026
+
+Mevcut `@freightos/routing`, CPIE, `ServiceMeterEvent`, `LocalMail` ve `driver-portal` altyapısı yeniden kullanıldı. `here.ts` ve `ptv.ts` içindeki ISO-3 ülke kodu eşlemesi (`TUR`→`TR` vb.) ile bölüm bazlı trafik gecikmesi dağıtımı düzeltildi. Gömülü trafik verisini çifte sayım olmadan ve eksik veride `UNAVAILABLE` kalarak aktaran `EmbeddedRouteTrafficProvider`, üretimde fail-closed çalışan işlemsel e-posta (`Resend`/`Webhook`) ve SMS (`Netgsm`/`Twilio`) adaptörleri ile `PROVIDER_UNIT_COST_*` yapılandırması eklendi. Canlı dış sağlayıcı anahtarları ortamda bulunmadığından dış doğrulama `BLOCKED_EXTERNAL_PROVIDER` ve ticari kapılar **NO-GO** olarak bırakıldı. [RC-02 denetim ve sağlayıcı karşılaştırması](pilot-readiness/RC-02.md)
+
+## RC-03 · Staging/üretim dağıtımı, kalıcı ClamAV daemon, yedekleme ve izleme · 20 Aralık 2026
+
+`ClamAvDaemonScanner` (`zINSTREAM\0` TCP protokolü, fail-closed) eklendi ve `documents.ts`, `driver-portal.ts`, `pilot.ts` içine bağlandı. `infrastructure/deploy/` altında çok aşamalı `Dockerfile.api`/`Dockerfile.web`, `postgis:17-3.5` + kalıcı `clamav` + `caddy` TLS ters vekil + kaynak limitli `compose.production.yaml`, otomatik yedekleme/geri yükleme betikleri ve Prometheus uyarı kuralları hazırlandı. Yerel Docker daemon çalışmadığından canlı konteyner çalıştırma testi `BLOCKED_LOCAL_DOCKER_DAEMON` olarak kaydedildi; yayın kapısı **NO-GO** kaldı. [RC-03 dağıtım ve kurtarma hazırlığı](pilot-readiness/RC-03.md)
+
+## RC-04 Faz 1 · Konsolidasyon · 20 Aralık 2026
+
+`origin/codex/rc-03` (`c1fb7bc`) tabanında izole `codex/rc-04` dalı oluşturuldu. PR-01–07 ve RC-01–03 ataları ile `e911205` entegrasyon testi doğrulandı; `kaynaklar/RC-02.1/` satın alma paketi (PDF, Excel, kaynaklar ve kontrol listesi) ile `.env.production.example` (gizli bilgi içermeyen şablon) sürümlendi. Ticari ve yasal yayın kapıları **NO-GO** olarak korunmaktadır.
+
+## RC-04 · Otonom yayın hazırlığı denetim paketi · 20 Aralık 2026
+
+## LD-05/06 · Trafik, Hava Durumu ve Dinamik CPIE · 20 Aralık 2026
+
+`national_toll_fuel_intelligence` (`3be2f75`) tabanında izole `traffic_weather_dynamic_cpie` dalında uygulandı. **Gişe/yakıt boşlukları:** 16 doğrulanmış Türkçe/OSM alias, 9 otopark/hastane hariç tutma ve bölgesel koridor bounding-box ile eşleşen gişe **`350 → 377`** (`382` PostGIS noktası, `bad=0`, `160 m` güvenli yarıçap); 81 il EPDK dönemsel zamanlayıcı ve aykırı değer doğrulaması eklendi. **Trafik & hava:** `202612200007_traffic_weather_dynamic_cpie` (**32/32** migration) ile **`IBB_OPEN_DATA`** (`LIVE`, TI `%47` An `%58` / Av `%42` + 48 × 5 dk geçmiş), **`KGM_ROAD_CLOSURES`** (`LIVE`, 52 aktif kapalı yol/çalışma) ve **`MET_NORWAY`** (CC BY 4.0, `LIVE`) bağlandı. **Dinamik CPIE:** `161,596800 × 87,10 = 14.075,08 TRY` (`displayLitres: 161.60`) yuvarlama denetimi doğrulandı; `FASTEST`/`CHEAPEST`/`MOST_PROFITABLE` motoru ve `PilotMap` aç/kapa katmanları eklendi. `typecheck` (12/12), `lint` (2/2), `web build` (55/55), birim testleri (**80/80**), PostGIS entegrasyon (`finance`/`matching`/`routing` **6/6**), Semgrep (**0 bulgu**) **PASS**; üretim kapıları **NO-GO**. [LD-05/06 Türkçe rapor](LD-05_06_TRAFFIC_WEATHER_DYNAMIC_CPIE_TR.md)
+
+## LD-03/04 · Ulusal Geçiş Ücreti ve Canlı Yakıt Zekâsı · 20 Aralık 2026
+
+`self_hosted_valhalla_turkey` (`3e2d0b1`) tabanında izole `national_toll_fuel_intelligence` dalında uygulandı. Resmî **20/20 2026 KGM ve YİD/BOT PDF** tam giriş-çıkış matrisi (**12.396 benzersiz satır**, `mono_warnings=0`, `KDV dahil`, 3 tarife sürümü, yön bazlı ve köprü tekilleştirmeli `STANDALONE`/`INCLUDED`/`EXTRA`) ayrıştırıldı; `turkey-latest.osm.pbf` üzerinden **5 köprü (10 OSM way)**, **350 eşleşen gişe (`139` benzersiz ad)** ve **`825,27 km` eksik OSM `toll=*` etiketi** tespit edilerek `tolls.sqlite` (`ld03`) ve PostGIS `TollAssetLocation`/`TollOsmGapFinding` tablolarına (`202612200006_national_toll_fuel_intelligence`, `31/31` migration) aktarıldı. `EPDK_FUEL_PETROL` düz JSON dizisi ve **2016 arşiv satırı** hatası düzeltildi (**316** arşiv satırı reddedildi, **186** güncel Ankara 2026 motorin/benzin kaydı alındı), `EPDK_FUEL_LPG` (`47,558750 TRY/L`) ve `TCMB_FX` (`2026/239`, çift yönlü `EUR↔TRY`) `getReferenceBundle()` ve `routing.ts` içine manuel öncelikli olarak bağlandı. `PilotMap` tüm Türkiye GeoJSON (`1,1 MB`, `7.053` segment, ODbL) + köprü/gişe katmanına yükseltildi. `typecheck` (12/12), `lint` (2/2), `web build` (55/55), Semgrep (0 bulgu), sıfır kesintili Valhalla rollback ve canlı koridor/PostGIS doğrulaması **PASS**; üretim kapıları **NO-GO**. [LD-03/04 Türkçe rapor](LD-03_04_NATIONAL_TOLL_FUEL_TR.md)
+
+## LD-02 · Self-Hosted Valhalla Kamyon Yönlendirme Motoru · 20 Aralık 2026
+
+`freightos_live_data_foundation` (`06258bc`) tabanında izole `self_hosted_valhalla_turkey` dalında uygulandı. Mevcut `infrastructure/marmara/` prototipi korunarak sürümlemeli, sağlık kontrollü ve sıfır kesintili `rollback` destekli `infrastructure/valhalla/` Docker yığını (`pyvalhalla==3.9.3`, `osmium==4.4.0`, kök olmayan `uid 10001`, loopback-only) oluşturuldu. Doğrulanmış Geofabrik `turkey-latest.osm.pbf` (`627 MiB`, MD5 `a1a0119710114b7ca5b20ec9da4b2c0d`) verisinden hem **Marmara** (`260` tile, `305,2 MiB`, `290 MiB` RAM) hem **Tüm Türkiye** (`1.816` tile, `1,07 GiB`, `650,4 MiB` RAM, katı `2 GiB` derleme sınırı) tile setleri derlendi ve canlı `127.0.0.1:18077` üzerinde doğrulandı (`p50=64,70 ms`, `p95=80,34 ms`, 20 eşzamanlı istekte `0` hata). `CustomRoutingAdapter`, `fetchValhallaReleaseSnapshot`, `TruckRoutingEngine` + `CPIE` + `TollEngine` entegrasyonu ve sıfır kesintili rollback **PASS**; bilinmeyen geçiş ücretleri asla sıfır sayılmaz (`unknownTollKm` korundu). ODbL hukuki onayı, tam KGM/YİD tarife matrisi ve canlı trafik eksik olduğu için üretim kapıları **NO-GO**. [LD-02 Türkçe rapor](LD-02_SELF_HOSTED_VALHALLA_TR.md)
+
+## LD-01 · Canlı Veri Temeli (Live Data Foundation) · 20 Aralık 2026
+
+`codex/rc-04` tabanında izole `freightos_live_data_foundation` dalında uygulandı. Mevcut `@freightos/routing` (`OpenMeteoWeatherAdapter` gerçek HTTP + sıkı ticari lisans kapısı), `ServiceMeterEvent` maliyet altyapısı ve yönetici paneli (`operations-readiness.ts` + `unit-economics-panel.tsx`) genişletildi; additive Prisma şeması (`202612200005_live_data_foundation`) ve `apps/api/src/live-data/` zamanlanmış/advisory-lock veri alım modülü eklendi. İzole PostgreSQL 17 + PostGIS 3.5 kümesinde gerçek kaynaklardan **108** kayıt doğrulandı (`TCMB_FX=22 LIVE`, `EPDK_FUEL_LPG=8 LIVE`, `KGM_TOLLS=48 LIVE`, `GEOFABRIK_OSM=1 FRESH`, `VALHALLA_ROUTING=1 PARTIAL`, `OPEN_METEO=28 DEMO_ONLY`). `EPDK_FUEL_PETROL` HTTP 429 hız sınırı nedeniyle `DEGRADED` olarak kaydedildi; ticari üretim kapıları (`LIVE_DATA_PRODUCTION_GATE=false`) ve hukuki onaylar **kapalı (NO-GO)** bırakıldı. [LD-01 Türkçe rapor](LD-01_LIVE_DATA_FOUNDATION_TR.md)
+
+`codex/rc-04` dalında Faz 1–8 tamamlandı: `egress` ağ ayrımı ve `migrate` servisi (`compose.production.yaml`), `Dockerfile.api` OpenSSL, `backup-postgres.sh` Prometheus metriği ve PostGIS/belge geri yükleme doğrulaması, `SmsProvider` gerçek adaptör bağlantısı (`202612200004_sms_dispatch_sent_status`), `resolveConfiguredUnitCost` iş akışı bağlantıları, self-hosted Valhalla değerlendirmesi, TCMB/ECB **18.12.2026** resmî kurlarıyla güncellenmiş formül tabanlı finansal model (`kaynaklar/RC-04/`), Semgrep (0 bulgu) ve eşzamanlılık/yük testleri, mevcut admin panelinde gizli bilgisiz operasyon/yayın kapısı görünürlüğü (`operations-readiness.ts`) ve Türkçe satış/pilot rehberi hazırlandı. `pnpm lint`, `pnpm typecheck`, `pnpm build` ve `pnpm test` (3/3 + 123/123) **PASS**. Docker Linux motoru, canlı sağlayıcı anahtarları ve hukuki onaylar açık olduğundan yayın kararı **NO-GO**. [RC-04 denetim paketi](pilot-readiness/RC-04.md)

@@ -1,0 +1,182 @@
+[
+  {
+    "profile": "p01",
+    "payloadKg": "0",
+    "litresPer100Km": "19",
+    "fraction": 0.0
+  },
+  {
+    "profile": "p01",
+    "payloadKg": "5000",
+    "litresPer100Km": "21",
+    "fraction": 0.2
+  },
+  {
+    "profile": "p01",
+    "payloadKg": "10000",
+    "litresPer100Km": "23",
+    "fraction": 0.4
+  },
+  {
+    "profile": "p01",
+    "payloadKg": "15000",
+    "litresPer100Km": "25",
+    "fraction": 0.6
+  },
+  {
+    "profile": "p01",
+    "payloadKg": "20000",
+    "litresPer100Km": "27",
+    "fraction": 0.8
+  },
+  {
+    "profile": "p01",
+    "payloadKg": "25000",
+    "litresPer100Km": "29",
+    "fraction": 1.0
+  },
+  {
+    "profile": "p02",
+    "payloadKg": "0",
+    "litresPer100Km": "21",
+    "fraction": 0.0
+  },
+  {
+    "profile": "p02",
+    "payloadKg": "5000",
+    "litresPer100Km": "23.4",
+    "fraction": 0.2
+  },
+  {
+    "profile": "p02",
+    "payloadKg": "10000",
+    "litresPer100Km": "25.8",
+    "fraction": 0.4
+  },
+  {
+    "profile": "p02",
+    "payloadKg": "15000",
+    "litresPer100Km": "28.2",
+    "fraction": 0.6
+  },
+  {
+    "profile": "p02",
+    "payloadKg": "20000",
+    "litresPer100Km": "30.6",
+    "fraction": 0.8
+  },
+  {
+    "profile": "p02",
+    "payloadKg": "25000",
+    "litresPer100Km": "33",
+    "fraction": 1.0
+  },
+  {
+    "profile": "p03",
+    "payloadKg": "0",
+    "litresPer100Km": "23",
+    "fraction": 0.0
+  },
+  {
+    "profile": "p03",
+    "payloadKg": "5000",
+    "litresPer100Km": "25.6",
+    "fraction": 0.2
+  },
+  {
+    "profile": "p03",
+    "payloadKg": "10000",
+    "litresPer100Km": "28.2",
+    "fraction": 0.4
+  },
+  {
+    "profile": "p03",
+    "payloadKg": "15000",
+    "litresPer100Km": "30.8",
+    "fraction": 0.6
+  },
+  {
+    "profile": "p03",
+    "payloadKg": "20000",
+    "litresPer100Km": "33.4",
+    "fraction": 0.8
+  },
+  {
+    "profile": "p03",
+    "payloadKg": "25000",
+    "litresPer100Km": "36",
+    "fraction": 1.0
+  },
+  {
+    "profile": "p04",
+    "payloadKg": "0",
+    "litresPer100Km": "25",
+    "fraction": 0.0
+  },
+  {
+    "profile": "p04",
+    "payloadKg": "5000",
+    "litresPer100Km": "28",
+    "fraction": 0.2
+  },
+  {
+    "profile": "p04",
+    "payloadKg": "10000",
+    "litresPer100Km": "31",
+    "fraction": 0.4
+  },
+  {
+    "profile": "p04",
+    "payloadKg": "15000",
+    "litresPer100Km": "34",
+    "fraction": 0.6
+  },
+  {
+    "profile": "p04",
+    "payloadKg": "20000",
+    "litresPer100Km": "37",
+    "fraction": 0.8
+  },
+  {
+    "profile": "p04",
+    "payloadKg": "25000",
+    "litresPer100Km": "40",
+    "fraction": 1.0
+  },
+  {
+    "profile": "p05",
+    "payloadKg": "0",
+    "litresPer100Km": "27",
+    "fraction": 0.0
+  },
+  {
+    "profile": "p05",
+    "payloadKg": "5000",
+    "litresPer100Km": "30",
+    "fraction": 0.2
+  },
+  {
+    "profile": "p05",
+    "payloadKg": "10000",
+    "litresPer100Km": "33",
+    "fraction": 0.4
+  },
+  {
+    "profile": "p05",
+    "payloadKg": "15000",
+    "litresPer100Km": "36",
+    "fraction": 0.6
+  },
+  {
+    "profile": "p05",
+    "payloadKg": "20000",
+    "litresPer100Km": "39",
+    "fraction": 0.8
+  },
+  {
+    "profile": "p05",
+    "payloadKg": "25000",
+    "litresPer100Km": "42",
+    "fraction": 1.0
+  }
+]

@@ -1,3 +1,0 @@
-import {Bell,Package,Route,Search,Truck,Wallet} from 'lucide-react';
-export const icons=[Package,Search,Truck,Truck,Truck,Route,Route,Wallet,Package,Bell,Package];
-export const navTranslations:Record<string,Record<string,string>>={tr:{Overview:'Genel bakış',Marketplace:'Pazar yeri',Shipments:'Sevkiyatlar',Fleet:'Filo',Drivers:'Sürücüler',Routes:'Rotalar','Live tracking':'Canlı takip',Finance:'Finans',Documents:'Belgeler',Notifications:'Bildirimler',Settings:'Ayarlar'},de:{Overview:'Übersicht',Marketplace:'Marktplatz',Shipments:'Sendungen',Fleet:'Flotte',Drivers:'Fahrer',Routes:'Routen','Live tracking':'Live-Tracking',Finance:'Finanzen',Documents:'Dokumente',Notifications:'Mitteilungen',Settings:'Einstellungen'}};

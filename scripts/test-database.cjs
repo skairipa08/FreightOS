@@ -1,5 +1,7 @@
 const { spawnSync } = require('node:child_process');
 const { resolve } = require('node:path');
+const { mkdtempSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 
 function testEnv() {
   const database = new URL(process.env.TEST_DATABASE_URL ?? '');
@@ -10,7 +12,11 @@ function testEnv() {
     || development?.pathname === '/freightos_test') {
     throw new Error('TEST_DATABASE_URL yalnızca ayrı, yerel freightos_test veritabanına bağlanmalıdır.');
   }
-  return { ...process.env, DATABASE_URL: database.toString(), NODE_ENV: 'test' };
+  return {
+    ...process.env, DATABASE_URL: database.toString(), NODE_ENV: 'test',
+    LOCAL_MAILBOX: mkdtempSync(resolve(tmpdir(), 'freightos-test-mailbox-')),
+    DOCUMENT_STORAGE_ROOT: mkdtempSync(resolve(tmpdir(), 'freightos-test-docs-')),
+  };
 }
 
 function run(cwd, args, env) {
@@ -23,12 +29,34 @@ const env = testEnv();
 const api = resolve(__dirname, '../apps/api');
 run(api, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], env);
 run(api, ['dist/seed.js'], env);
+run(api, ['dist/catalog-cli.js', 'seed'], env);
 
 switch (process.argv[2]) {
   case 'integration':
-    run(api, ['--test', 'dist/test/integration.test.js'], env);
+    for (const file of [
+      'dist/test/integration.test.js',
+      'dist/test/accounts.integration.test.js',
+      'dist/test/operations.integration.test.js',
+      'dist/test/finance.integration.test.js',
+      'dist/test/catalog.integration.test.js',
+      'dist/test/marketplace.integration.test.js',
+      'dist/test/matching.integration.test.js',
+      'dist/test/routing.integration.test.js',
+      'dist/test/documents.integration.test.js',
+      'dist/test/pilot.integration.test.js',
+      'dist/test/consolidation.integration.test.js',
+      'dist/test/billing.integration.test.js',
+      'dist/test/security.integration.test.js',
+      'dist/test/trust-policies.integration.test.js',
+      'dist/test/verification.integration.test.js',
+      'dist/test/trust-requests.integration.test.js',
+      'dist/test/pr05.integration.test.js',
+      'dist/test/pr06.integration.test.js',
+    ]) {
+      run(api, ['--test', file], env);
+    }
     break;
   case 'browser':
-    run(resolve(__dirname, '..'), ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.backend.config.ts'], env);
+    run(resolve(__dirname, '..'), ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.backend.config.ts', ...process.argv.slice(3)], env);
     break;
 }

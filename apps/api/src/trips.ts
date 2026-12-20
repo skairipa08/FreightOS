@@ -1,0 +1,451 @@
+import { enforce } from './billing-policy';
+import { routeCalculateResponseSchema, tripProgress, locationUpdate, tripLocation, type LocationUpdate } from '@freightos/contracts';
+import { locationAccess, TripLocations } from './trip-location';
+import { permits } from './authorization';
+import { Body, Controller, Get, HttpCode, Inject, Injectable, Module, NotFoundException, Optional, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { ApiParam, ApiTags } from '@nestjs/swagger';
+import { idSchema, marketBidTerms, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
+  tripQuerySchema, tripSchema, tripTransitionSchema, tripTransitions, type TripInput, type TripPatch, type TripQuery, type TripTransition } from '@freightos/contracts';
+import { Prisma, type Trip as TripRow, type TripStatusEvent } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { AuditLogs } from './audit-logs';
+import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { CONFIG, ConfigModule, type Config } from './config';
+import { SchemaPipe, type ApiRequest } from './http';
+import { Contract } from './openapi';
+import { notice } from './marketplace-access';
+import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
+import { driverIdle, runningTrip, usesVehicle, vehicleBusy, vehicleIdle, verifyAssignment } from './trip-rules';
+
+export function tripItem(row: TripRow) {
+  return tripItemSchema.parse({ ...row, plannedPickup: row.plannedPickup.toISOString(), plannedDelivery: row.plannedDelivery.toISOString(),
+    startedAt: row.startedAt?.toISOString() ?? null, deliveredAt: row.deliveredAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() });
+}
+
+const eventOrder = [{ recordedAt: 'asc' }, { id: 'asc' }] satisfies Prisma.TripStatusEventOrderByWithRelationInput[];
+function detail({ events, ...row }: TripRow & { events: TripStatusEvent[] }) {
+  return { ...tripItem(row), events: events.map(event => ({ ...event, recordedAt: event.recordedAt.toISOString() })) };
+}
+
+const orders = {
+  newest: { createdAt: 'desc' }, pickup: { plannedPickup: 'asc' }, delivery: { plannedDelivery: 'asc' },
+} satisfies Record<TripQuery['sort'], Prisma.TripOrderByWithRelationInput>;
+
+@Injectable()
+class Trips {
+  constructor(
+    private readonly store: OperationsStore,
+    private readonly audit: AuditLogs,
+    @Optional() @Inject(CONFIG) private readonly config?: Config,
+  ) {}
+
+  private readonly positions = new TripLocations();
+
+  async location(request: ApiRequest, id: string, update?: LocationUpdate) {
+    const { organizationId, userId, role } = request.scope!;
+    const row = await this.store.db.trip.findFirst({
+      where: { ...this.store.scoped(request), id, status: 'IN_TRANSIT' },
+      select: { driverId: true, vehicleId: true },
+    });
+    if (!row) throw new NotFoundException();
+    const canShare = locationAccess(organizationId, row.driverId, userId, permits(role, 'dispatch'), !!update);
+    const key = [organizationId, id, row.vehicleId, row.driverId].join(':');
+    if (update) this.positions.update(key, userId, update);
+    const fix = this.positions.read(key);
+    const progress = fix && this.config?.routing.customBaseUrl === 'http://127.0.0.1:8077'
+      ? await this.progress(organizationId, id, row.vehicleId, fix) : null;
+    const latest = this.positions.read(key);
+    return { canShare, fix: latest, progress: latest === fix ? progress : null };
+  }
+
+  private async progress(organizationId: string, tripId: string, vehicleId: string, fix: LocationUpdate['fix']) {
+    const snapshot = await this.store.db.routeSnapshot.findFirst({
+      where: { organizationId, tripId, vehicleId, providerId: 'CUSTOM', dataSourceKind: 'LIVE_PROVIDER' },
+      orderBy: { createdAt: 'desc' }, select: { responseSnapshot: true, selectedAlternativeId: true },
+    });
+    const route = routeCalculateResponseSchema.safeParse(snapshot?.responseSnapshot).data;
+    const selected = route?.alternatives.find(a => a.alternativeId === snapshot?.selectedAlternativeId);
+    if (!selected?.warnings.includes('MARMARA_OSM_UNVERIFIED') || selected.legs.length !== 1) return null;
+    try {
+      const response = await fetch('http://127.0.0.1:8077/progress', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
+        signal: AbortSignal.timeout(3000),
+        body: JSON.stringify({ fix, profile: route?.vehicleProfile, geometry: selected.legs[0].geometry }),
+      });
+      return response.ok ? tripProgress.safeParse(await response.json()).data ?? null : null;
+    } catch { return null; }
+  }
+
+  private enforceMandatoryDocs(): boolean {
+    if (process.env.NODE_ENV === 'production' || this.config?.nodeEnv === 'production') {
+      return process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK !== 'false'
+        && (this.config?.documents.enforceMandatoryTripDocuments ?? true);
+    }
+    return process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK === 'true'
+      || this.config?.documents.enforceMandatoryTripDocuments === true;
+  }
+
+  async context(request: ApiRequest) {
+    const scope = this.store.scoped(request);
+    const company = await this.store.db.organization.findFirst({
+      where: { id: scope.organizationId, memberships: scope.organization.memberships }, select: { timeZone: true },
+    });
+    if (!company) throw new NotFoundException();
+    return company;
+  }
+
+  async overview(request: ApiRequest) {
+    const scope = this.store.scoped(request);
+    const isViewer = request.scope?.role === 'VIEWER';
+    const now = new Date();
+    const soon = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const assets = { ...scope, archivedAt: null };
+    const docScopeFilter = isViewer
+      ? { category: { notIn: ['INVOICE', 'FUEL_RECEIPT', 'TOLL_RECEIPT', 'TRANSPORT_CONTRACT'] as ('INVOICE' | 'FUEL_RECEIPT' | 'TOLL_RECEIPT' | 'TRANSPORT_CONTRACT')[] } }
+      : {};
+    const [company, activeFreight, totalVehicles, totalTrailers, availableVehicles, availableTrailers, runningVehicles, runningTrailers, availableDrivers,
+      plannedTrips, runningTrips, recentCompleted, upcoming,
+      unreconciledCompletedTrips, quarantinedDocuments, unverifiedDocuments, expiringSoonDocuments, pendingMarketInboundBids, pendingMarketBookings] = await this.store.db.$transaction([
+      this.store.db.organization.findFirst({ where: { id: scope.organizationId, memberships: scope.organization.memberships },
+        select: { timeZone: true } }),
+      this.store.db.freightListing.count({ where: { ...scope, status: 'ACTIVE' } }),
+      this.store.db.vehicle.count({ where: assets }),
+      this.store.db.vehicle.count({ where: { ...assets, type: 'TRAILER' } }),
+      this.store.db.vehicle.count({ where: { ...assets, ...vehicleIdle, status: 'AVAILABLE' } }),
+      this.store.db.vehicle.count({ where: { ...assets, ...vehicleIdle, status: 'AVAILABLE', type: 'TRAILER' } }),
+      this.store.db.vehicle.count({ where: { ...assets, ...vehicleBusy } }),
+      this.store.db.vehicle.count({ where: { ...assets, ...vehicleBusy, type: 'TRAILER' } }),
+      this.store.db.driver.count({ where: { ...assets, ...driverIdle, status: 'AVAILABLE' } }),
+      this.store.db.trip.count({ where: { ...scope, status: 'PLANNED' } }),
+      this.store.db.trip.count({ where: { ...scope, ...runningTrip } }),
+      this.store.db.trip.findMany({ where: { ...scope, status: 'COMPLETED' }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 5 }),
+      this.store.db.trip.findMany({ where: { ...scope, status: 'PLANNED', plannedPickup: { gte: now } },
+        orderBy: [{ plannedPickup: 'asc' }, { id: 'asc' }], take: 5 }),
+      isViewer
+        ? this.store.db.trip.count({ where: { id: '00000000-0000-0000-0000-000000000000' } })
+        : this.store.db.trip.count({ where: { ...scope, status: 'COMPLETED', financeReconciliations: { none: {} } } }),
+      this.store.db.document.count({
+        where: {
+          ...scope,
+          ...docScopeFilter,
+          status: 'ACTIVE',
+          versions: { some: { quarantined: true } },
+        },
+      }),
+      this.store.db.document.count({
+        where: {
+          ...scope,
+          ...docScopeFilter,
+          status: 'ACTIVE',
+          verificationStatus: 'UNVERIFIED',
+        },
+      }),
+      this.store.db.document.count({
+        where: {
+          ...scope,
+          ...docScopeFilter,
+          status: 'ACTIVE',
+          validUntil: { not: null, lte: soon },
+        },
+      }),
+      this.store.db.freightBid.count({
+        where: {
+          listing: { organizationId: scope.organizationId, status: 'PUBLISHED' },
+          status: { in: ['SUBMITTED', 'REVISED'] },
+        },
+      }),
+      this.store.db.transportBooking.count({
+        where: {
+          status: 'PENDING',
+          OR: [{ carrierId: scope.organizationId }, { listing: { organizationId: scope.organizationId } }],
+        },
+      }),
+    ], { isolationLevel: 'RepeatableRead' });
+    if (!company) throw new NotFoundException();
+    return { ...company, activeFreight, totalVehicles, totalTrailers, availableVehicles, runningVehicles, availableDrivers, plannedTrips, runningTrips,
+      motorVehicles: totalVehicles - totalTrailers, availableMotorVehicles: availableVehicles - availableTrailers,
+      runningMotorVehicles: runningVehicles - runningTrailers,
+      recentCompleted: recentCompleted.map(tripItem), upcoming: upcoming.map(tripItem),
+      actionSummary: {
+        unreconciledCompletedTrips,
+        quarantinedDocuments,
+        unverifiedDocuments,
+        expiringSoonDocuments,
+        pendingMarketInboundBids,
+        pendingMarketBookings,
+      },
+    };
+  }
+
+  async list(request: ApiRequest, query: TripQuery) {
+    const search = query.search;
+    const filters: Prisma.TripWhereInput[] = [];
+    if (query.schedule) filters.push({ status: { in: ['PLANNED', 'LOADING', 'IN_TRANSIT', 'DELIVERED'] } });
+    if (query.vehicleId) filters.push(usesVehicle([query.vehicleId]));
+    if (search) filters.push({ OR: [
+      { reference: { contains: search, mode: 'insensitive' } },
+      { vehiclePlate: { contains: search, mode: 'insensitive' } },
+      { trailerPlate: { contains: search, mode: 'insensitive' } },
+      { driverName: { contains: search, mode: 'insensitive' } },
+      ...(['cargo', 'originCity', 'destinationCity'].map(field => ({
+        snapshot: { path: [field], string_contains: search, mode: 'insensitive' as const },
+      }))),
+    ] });
+    const where: Prisma.TripWhereInput = { ...this.store.scoped(request), status: query.status, driverId: query.driverId,
+      plannedPickup: query.before ? { lt: new Date(query.before) } : undefined,
+      plannedDelivery: query.after ? { gt: new Date(query.after) } : undefined, AND: filters };
+    const [rows, total] = await this.store.db.$transaction([
+      this.store.db.trip.findMany({ where, orderBy: [orders[query.sort], { id: 'asc' }],
+        skip: (query.page - 1) * query.limit, take: query.limit }),
+      this.store.db.trip.count({ where }),
+    ], { isolationLevel: 'RepeatableRead' });
+    return { items: rows.map(tripItem), total, page: query.page, limit: query.limit };
+  }
+
+  async get(request: ApiRequest, id: string) {
+    const row = await this.store.db.trip.findFirst({ where: { ...this.store.scoped(request), id },
+      include: { events: { orderBy: eventOrder } } });
+    if (!row) throw new NotFoundException();
+    return detail(row);
+  }
+
+  check(request: ApiRequest, input: TripInput, id?: string) {
+    return this.store.write(request, 'dispatch', async (tx, organizationId) => {
+      if (!id) await enforce(tx, request, 'fleet', 0);
+        const current = id ? await tx.trip.findFirst({ where: { organizationId, id } }) : null;
+      if (id && !current) throw new NotFoundException();
+      const weight = current?.freightId === input.freightId ? tripItem(current).snapshot.weightKg : undefined;
+      const { warnings, payloadKg } = await verifyAssignment(
+        tx,
+        organizationId,
+        input,
+        id,
+        weight,
+        { enforceMandatoryDocuments: this.enforceMandatoryDocs() },
+      );
+      return { warnings, payloadKg };
+    });
+  }
+
+  async save(request: ApiRequest, input: TripInput | TripPatch, id?: string) {
+    try {
+      return await this.store.write(request, 'dispatch', async (tx, organizationId) => {
+        if (!id) await enforce(tx, request, 'fleet', 0);
+        const current = id ? await tx.trip.findFirst({ where: { id, organizationId } }) : null;
+        if (id && !current) throw new NotFoundException();
+        if (current && await tx.sharedPlan.findUnique({where:{tripId:current.id}}))
+          operationConflict('MANIFEST_LOCKED','Seferi çoklu yük planından yönetin.');
+        if (current && (current.status !== 'DRAFT' && current.status !== 'PLANNED'
+          || !('version' in input) || input.version !== current.version || input.status !== current.status)) {
+          operationConflict('TRIP_EDIT_CONFLICT', 'Yalnızca güncel taslak ve planlanmış sefer düzenlenebilir. Durumu sefer işlemlerinden değiştirin.');
+        }
+        const { freight, vehicle, trailer, driver, warnings, plannedPickup, plannedDelivery } = await verifyAssignment(
+          tx,
+          organizationId,
+          input,
+          id,
+          current?.freightId === input.freightId ? tripItem(current).snapshot.weightKg : undefined,
+          { enforceMandatoryDocuments: this.enforceMandatoryDocs() },
+        );
+        const booking = await tx.transportBooking.findFirst({ where: { carrierId: organizationId, freightId: freight.id, status: 'CONFIRMED' },
+          select: { snapshot: true, id: true, listing: { select: { organizationId: true } } } });
+        if (booking) {
+          const terms = marketBidTerms.parse((booking.snapshot as { terms: Prisma.JsonValue }).terms);
+          if ((terms.vehicleType && terms.vehicleType !== vehicle.type) || Date.parse(terms.pickupAt) !== plannedPickup.getTime()
+            || Date.parse(terms.deliveryAt) !== plannedDelivery.getTime()) {
+            operationConflict('MARKET_TERMS_LOCKED', 'Sefer planı onaylanmış araç ve zaman şartlarına uymalı.');
+          }
+          if (terms.trailerKind) {
+            const registered = trailer?.registeredTechnical as { trailerKind?: string } | null | undefined;
+            const linked = trailer?.catalogVariantId ? await tx.catalogRecord.findUnique({ where: { id: trailer.catalogVariantId }, select: { payload: true } }) : null;
+            const catalogue = linked?.payload as { trailerKind?: string } | null | undefined;
+            if ((registered?.trailerKind ?? catalogue?.trailerKind) !== terms.trailerKind) {
+              operationConflict('MARKET_EQUIPMENT', 'Dorse tipi onaylanmış taşıma şartına uymalı.');
+            }
+          }
+          if (await tx.trip.findFirst({ where: { organizationId, freightId: freight.id,
+            id: id ? { not: id } : undefined, status: { not: 'CANCELLED' } }, select: { id: true } })) {
+            operationConflict('MARKET_TRIP_EXISTS', 'Bu taşıma işi zaten bir sefere bağlı.');
+          }
+        }
+        const snapshot = current?.freightId === input.freightId ? storedTripSnapshotSchema.parse(current.snapshot) : {
+          cargo: freight.cargo, originCity: freight.originCity, originCountry: freight.originCountry,
+          destinationCity: freight.destinationCity, destinationCountry: freight.destinationCountry,
+          weightKg: freight.weightKg, pickupDate: freight.pickupDate.toISOString().slice(0, 10),
+          agreedFreight: { amount: freight.rateAmount.toFixed(2), currency: freight.currency, distanceKm: freight.distanceKm },
+        };
+        const data = { freightId: freight.id, vehicleId: vehicle.id, trailerId: trailer?.id ?? null, driverId: driver.id,
+          vehiclePlate: vehicle.plate, trailerPlate: trailer?.plate ?? null, driverName: driver.firstName + ' ' + driver.lastName,
+          snapshot, warnings, plannedPickup, plannedDelivery, requiredEquipment: input.requiredEquipment, note: input.note };
+        const include = { events: { orderBy: eventOrder } };
+        const row = current
+          ? await tx.trip.update({ where: { id: current.id, organizationId }, data: { ...data, version: { increment: 1 } }, include })
+          : await tx.trip.create({ data: { ...data, organizationId, reference: 'FR-' + randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase(),
+            status: input.status, events: { create: { actorId: request.scope!.userId, next: input.status } } }, include });
+        await this.audit.record(request, current ? 'TRIP_UPDATED' : 'TRIP_CREATED', { resourceId: row.id }, tx);
+        if (booking && !current) await notice(tx, booking.listing.organizationId, 'TRANSPORT_STATUS', booking.id);
+        return detail(row);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        operationConflict('OPERATIONS_CONCURRENT', 'Sefer kaydedilirken çakışma oluştu. Yenileyip tekrar deneyin.');
+      }
+      throw error;
+    }
+  }
+
+  async transition(request: ApiRequest, id: string, input: TripTransition) {
+    try {
+      return await this.store.write(request, 'dispatch', async (tx, organizationId) => {
+        const current = await tx.trip.findFirst({ where: { id, organizationId }, include: { events: { orderBy: eventOrder } } });
+        if (!current) throw new NotFoundException();
+        if (current && await tx.sharedPlan.findUnique({where:{tripId:current.id}}))
+          operationConflict('MANIFEST_LOCKED','Seferi çoklu yük planından yönetin.');
+        if (input.version !== current.version || !tripTransitions[current.status].includes(input.status)) {
+          operationConflict('TRIP_TRANSITION_INVALID', 'Bu durum geçişi güncel sefer için geçerli değil.');
+        }
+        const status = input.status;
+        if (status === 'PLANNED' || status === 'LOADING') {
+          const planned = tripItem(current);
+          await verifyAssignment(tx, organizationId, { ...planned, status: 'PLANNED' }, id, planned.snapshot.weightKg, {
+            enforceMandatoryDocuments: this.enforceMandatoryDocs(),
+          });
+        }
+        if (status === 'LOADING') {
+          const ids = current.trailerId ? [current.vehicleId, current.trailerId] : [current.vehicleId];
+          const running = await tx.trip.findFirst({
+            where: { organizationId, id: { not: id }, ...runningTrip, OR: [{ driverId: current.driverId }, usesVehicle(ids)] },
+            select: { id: true },
+          });
+          if (running) operationConflict('ASSIGNMENT_STILL_RUNNING', 'Atanan araç veya sürücünün devam eden seferi var.');
+        }
+
+        const lastEvent = current.events.at(-1);
+        const time = new Date(Math.max(Date.now(), lastEvent ? lastEvent.recordedAt.getTime() + 1 : 0));
+        if (input.km !== undefined) {
+          const vehicle = await tx.vehicle.findUniqueOrThrow({
+            where: { organizationId_id: { organizationId, id: current.vehicleId } },
+          });
+          if (input.km < (vehicle.odometerKm ?? 0) || input.km < (current.startKm ?? 0)) {
+            operationConflict('ODOMETER_DECREASE', 'Sefer kilometresi kayıtlı kilometrenin altına düşemez.');
+          }
+          await tx.vehicle.update({ where: { id: vehicle.id, organizationId }, data: {
+            odometerKm: input.km,
+            readings: { create: { km: input.km, previousKm: vehicle.odometerKm, actorId: request.scope!.userId } },
+          } });
+          await this.audit.record(request, 'VEHICLE_ODOMETER_RECORDED', { resourceId: vehicle.id }, tx);
+        }
+        const row = await tx.trip.update({ where: { id, organizationId }, data: {
+          status, version: { increment: 1 },
+          ...(status === 'LOADING' && { startedAt: time, startKm: input.km }),
+          ...(status === 'DELIVERED' && { deliveredAt: time, endKm: input.km }),
+          events: { create: { actorId: request.scope!.userId, previous: current.status, next: status,
+            reason: input.reason, recordedAt: time } },
+        }, include: { events: { orderBy: eventOrder } } });
+        await this.audit.record(request, 'TRIP_STATUS_CHANGED', { resourceId: row.id }, tx);
+        const booked = await tx.transportBooking.findFirst({ where: { carrierId: organizationId, freightId: row.freightId, status: 'CONFIRMED' },
+          select: { id: true, listing: { select: { organizationId: true } } } });
+        if (booked) await notice(tx, booked.listing.organizationId, 'TRANSPORT_STATUS', booked.id);
+        return detail(row);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        operationConflict('ASSIGNMENT_STILL_RUNNING', 'Atanan araç veya sürücünün devam eden seferi var.');
+      }
+      throw error;
+    }
+  }
+}
+
+const scoped = { auth: true, scoped: true };
+const writes = { ...scoped, result: tripSchema, errors: [409, 413, 415] };
+const idParam = { name: 'id', schema: { type: 'string', format: 'uuid' } };
+const Id = () => Param('id', new SchemaPipe(idSchema));
+
+@ApiTags('Seferler')
+@Controller('trips')
+class TripController {
+  constructor(private readonly trips: Trips) {}
+
+  @Get()
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: tripPageSchema, query: tripQuerySchema })
+  list(@Req() request: ApiRequest, @Query(new SchemaPipe(tripQuerySchema)) query: TripQuery) {
+    return this.trips.list(request, query);
+  }
+
+  @Get('context')
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: tripContextSchema })
+  context(@Req() request: ApiRequest) { return this.trips.context(request); }
+
+  @Get('overview')
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: operationsOverviewSchema })
+  overview(@Req() request: ApiRequest) { return this.trips.overview(request); }
+
+  @Post('check')
+  @HttpCode(200)
+  @OrganizationAccess('dispatch')
+  @Contract({ ...writes, result: tripCheckSchema, body: tripInputSchema })
+  check(@Req() request: ApiRequest, @Body(new SchemaPipe(tripInputSchema)) input: TripInput) {
+    return this.trips.check(request, input);
+  }
+
+  @Post(':id/check')
+  @ApiParam(idParam)
+  @HttpCode(200)
+  @OrganizationAccess('dispatch')
+  @Contract({ ...writes, result: tripCheckSchema, body: tripInputSchema })
+  checkEdit(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(tripInputSchema)) input: TripInput) {
+    return this.trips.check(request, input, id);
+  }
+
+  @Get(':id/location')
+  @ApiParam(idParam)
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: tripLocation, errors: [403, 404] })
+  position(@Req() request: ApiRequest, @Id() id: string) { return this.trips.location(request, id); }
+
+  @Post(':id/location')
+  @HttpCode(200)
+  @ApiParam(idParam)
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, body: locationUpdate, result: tripLocation, errors: [403, 404, 409] })
+  share(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(locationUpdate)) body: LocationUpdate) {
+    return this.trips.location(request, id, body);
+  }
+
+  @Get(':id')
+  @ApiParam(idParam)
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: tripSchema })
+  get(@Req() request: ApiRequest, @Id() id: string) { return this.trips.get(request, id); }
+
+  @Post()
+  @OrganizationAccess('dispatch')
+  @Contract({ ...writes, status: 201, body: tripInputSchema })
+  create(@Req() request: ApiRequest, @Body(new SchemaPipe(tripInputSchema)) input: TripInput) {
+    return this.trips.save(request, input);
+  }
+
+  @Patch(':id/status')
+  @ApiParam(idParam)
+  @OrganizationAccess('dispatch')
+  @Contract({ ...writes, body: tripTransitionSchema })
+  transition(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(tripTransitionSchema)) input: TripTransition) {
+    return this.trips.transition(request, id, input);
+  }
+
+  @Patch(':id')
+  @ApiParam(idParam)
+  @OrganizationAccess('dispatch')
+  @Contract({ ...writes, body: tripPatchSchema })
+  update(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(tripPatchSchema)) input: TripPatch) {
+    return this.trips.save(request, input, id);
+  }
+}
+
+@Module({ imports: [ConfigModule, OperationsStoreModule, AuthorizationModule], controllers: [TripController], providers: [Trips] })
+export class TripsModule {}

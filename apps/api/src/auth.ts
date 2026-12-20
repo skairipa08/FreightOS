@@ -1,7 +1,7 @@
 import { Body, CanActivate, Controller, ExecutionContext, Get, HttpCode, Inject, Injectable, Module, OnModuleInit, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { identitySchema, loginSchema, type Identity, type Login } from '@freightos/contracts';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import * as argon2 from 'argon2';
 import type { CookieOptions, Response } from 'express';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
@@ -10,10 +10,10 @@ import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { Users, UsersModule } from './users';
+import { tokenDigest as digest } from './account-tokens';
 
 export const sessionCookie = 'freightos_session';
 const sessionAgeMs = 8 * 60 * 60 * 1000;
-const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export function hashPassword(password: string) {
   return argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
@@ -43,7 +43,15 @@ class AuthService implements OnModuleInit {
 
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + sessionAgeMs);
+    const device = request.headers.cookie?.match(/(?:^|;\s*)freightos_device=([\w-]{43})(?=;|$)/u)?.[1]
+      ?? randomBytes(32).toString('base64url');
+    const reference = digest(user.id + ':' + device);
     await this.db.$transaction(async tx => {
+      const current = await tx.user.updateMany({
+        where: { id: user.id, passwordHash: user.passwordHash, disabledAt: null },
+        data: { updatedAt: new Date() },
+      });
+      if (!current.count) throw new UnauthorizedException();
       const previous = sessionToken(request);
       if (previous) {
         await tx.session.updateMany({
@@ -51,10 +59,12 @@ class AuthService implements OnModuleInit {
           data: { revokedAt: new Date() },
         });
       }
+      const known = await tx.securityEvent.findFirst({where:{userId:user.id,kind:'NEW_DEVICE',reference}});
+      if (!known) await tx.securityEvent.create({data:{userId:user.id,actorId:user.id,kind:'NEW_DEVICE',reference}});
       await tx.session.create({ data: { userId: user.id, tokenHash: digest(token), expiresAt } });
       await this.audit.record(request, 'LOGIN_SUCCEEDED', { actorId: user.id }, tx);
     });
-    return { token, identity: { id: user.id, email: user.email, expiresAt: expiresAt.toISOString() } };
+    return { token, device, identity: { id: user.id, email: user.email, expiresAt: expiresAt.toISOString() } };
   }
 
   async authenticate(request: ApiRequest) {
@@ -67,8 +77,12 @@ class AuthService implements OnModuleInit {
     if (session) return { id: session.id, userId: session.userId, expiresAt: session.expiresAt, email: session.user.email };
   }
 
-  async logout(id: string) {
-    await this.db.session.updateMany({ where: { id, revokedAt: null }, data: { revokedAt: new Date() } });
+  async logout(request: ApiRequest) {
+    await this.db.$transaction(async tx => {
+      const id = request.session!.id;
+      const revoked = await tx.session.updateMany({ where: { id, revokedAt: null }, data: { revokedAt: new Date() } });
+      if (revoked.count) await this.audit.record(request, 'SESSION_REVOKED', { resourceId: id }, tx);
+    });
   }
 }
 
@@ -103,8 +117,9 @@ class AuthController {
   @Contract({ result: identitySchema, body: loginSchema, errors: [401, 403, 413, 415] })
   async login(@Body(new SchemaPipe(loginSchema)) input: Login, @Req() request: ApiRequest,
     @Res({ passthrough: true }) response: Response): Promise<Identity> {
-    const { token, identity } = await this.auth.login(input, request);
+    const { token, device, identity } = await this.auth.login(input, request);
     response.cookie(sessionCookie, token, { ...this.cookieOptions(), maxAge: sessionAgeMs });
+    response.cookie('freightos_device', device, { ...this.cookieOptions(), maxAge: 90 * 86400000 });
     return identity;
   }
 
@@ -113,7 +128,7 @@ class AuthController {
   @UseGuards(SessionGuard)
   @Contract({ status: 204, auth: true, errors: [403] })
   async logout(@Req() request: ApiRequest, @Res({ passthrough: true }) response: Response) {
-    await this.auth.logout(request.session!.id);
+    await this.auth.logout(request);
     response.clearCookie(sessionCookie, this.cookieOptions());
   }
 

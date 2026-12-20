@@ -2,23 +2,49 @@
 
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import type { Freight, FreightInput, Organization, Status } from '@freightos/contracts';
+import { idSchema, marketProfile, type Identity } from '@freightos/contracts';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { ApiError, privateApi } from './api-client';
-import { FreightEditor } from './freight-editor';
+import { localizedError, useAccountLocale } from '@/features/accounts/i18n';
+import { AccessShell } from '@/features/accounts/access-shell';
+import { PasswordField } from '@/features/accounts/account-page';
+import { OrganizationSettings, SecuritySettings, TeamManagement } from '@/features/accounts/management';
+import { ApiError, privateApi, request } from './api-client';
+import type { QuotePrefill } from './finance-calculator';
+import { OperationsOverview } from './overview';
+import { PilotWorkspace } from './pilot-workspace';
+import { Planning } from './planning';
+import { RoutingWorkspace } from './routing-workspace';
+import { Trips } from './trips';
+import { Drivers } from './drivers';
+import { Fleet } from './fleet';
+import { DriverWorkspace } from './driver-workspace';
+import { CompanySwitcher, PrivateShell, type WorkspaceView } from './workspace-presentation';
+import dynamic from 'next/dynamic';
+import { Listings } from './listings';
+import { WorkspaceRequestProvider } from './workspace-request';
+import { isMarketView, marketViews } from './marketplace-copy';
 
-const roleLabel = { OWNER: 'Şirket sahibi', ADMIN: 'Yönetici', DISPATCHER: 'Operasyon sorumlusu', VIEWER: 'Görüntüleyici' };
+const Trust = dynamic(()=>import('../trust/center'),{loading:LoadingSkeleton});
+const Billing = dynamic(()=>import('../billing/dashboard'),{loading:LoadingSkeleton});
+const MarketplaceWorkspace = dynamic(() => import('./marketplace-workspace'), { loading: LoadingSkeleton });
+const MarketplaceMetrics = dynamic(() => import('./marketplace-workspace').then(module => module.MarketplaceMetrics), { loading: LoadingSkeleton });
+const FinanceWorkspace = dynamic(() => import('./finance-workspace'), { loading: LoadingSkeleton });
+const DocumentsHub = dynamic(() => import('./documents-workspace').then(module => module.DocumentsHub), { loading: LoadingSkeleton });
+
 const unauthorized = (error: Error | null) => error instanceof ApiError && error.status === 401;
 
 export function PrivateWorkspace() {
-  const [queryClient] = useState(() => new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  }));
-  return <QueryClientProvider client={queryClient}><SessionWorkspace /></QueryClientProvider>;
+  const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  return <QueryClientProvider client={queryClient}>
+    <WorkspaceRequestProvider value={request}><SessionWorkspace /></WorkspaceRequestProvider>
+  </QueryClientProvider>;
 }
 
 function SessionWorkspace() {
   const client = useQueryClient();
+  const { t } = useAccountLocale();
   const identity = useQuery({
     queryKey: ['identity'], queryFn: ({ signal }) => privateApi.me(signal), refetchInterval: 60_000,
   });
@@ -49,7 +75,7 @@ function SessionWorkspace() {
       client.removeQueries({ queryKey: ['private'] });
       client.setQueryData(['identity'], user);
     } catch (error) {
-      setLoginError(error instanceof Error ? error.message : 'Oturum açılamadı.');
+      setLoginError(localizedError(error, t));
     } finally {
       const password = element.elements.namedItem('password');
       if (password instanceof HTMLInputElement) password.value = '';
@@ -57,169 +83,161 @@ function SessionWorkspace() {
     }
   }
 
-  if (identity.isPending) return <p role="status">Oturum kontrol ediliyor…</p>;
-  if (unauthorized(identity.error)) {
-    return (
-      <form className="private-panel private-login" onSubmit={login}>
-        <h2>Geliştirme hesabıyla giriş</h2>
-        {identity.data && <p role="alert">Oturumunuz sona erdi. Tekrar giriş yapın.</p>}
-        <label>E-posta<input type="email" name="email" autoComplete="username" required maxLength={254} /></label>
-        <label>Parola<input type="password" name="password" autoComplete="current-password" required maxLength={256} /></label>
-        {loginError && <p role="alert">{loginError}</p>}
-        <Button type="submit" disabled={signingIn}>{signingIn ? 'Giriş yapılıyor…' : 'Giriş yap'}</Button>
-      </form>
-    );
-  }
-  if (identity.error || !identity.data) {
-    return <Failure error={identity.error} retry={() => void identity.refetch()} />;
-  }
+  if (identity.isPending) return <AccessShell title={t.workspace}><LoadingSkeleton /></AccessShell>;
+  if (unauthorized(identity.error)) return <AccessShell title={t.login}>
+    <form className="private-panel private-login" onSubmit={login}>
+      {identity.data && <p role="alert">{t.sessionExpired}</p>}
+      <label>{t.email}<input type="email" name="email" autoComplete="username" required maxLength={254} /></label>
+      <PasswordField name="password" label={t.password} current />
+      {loginError && <p role="alert">{loginError}</p>}
+      <Button type="submit" disabled={signingIn}>{signingIn ? t.loading : t.login}</Button>
+    </form>
+    <div className="private-actions account-links"><Link href="/register">{t.register}</Link><Link href="/forgot-password">{t.forgot}</Link></div>
+  </AccessShell>;
+  if (identity.error || !identity.data) return <AccessShell title={t.workspace}>
+    <ErrorState error={identity.error} retry={() => void identity.refetch()} />
+  </AccessShell>;
 
-  return (
-    <>
-      <div className="private-account">
-        <span>{identity.data.email}</span>
-        <Button className="secondary" onClick={() => signOut.mutate()} disabled={signOut.isPending}>Oturumu kapat</Button>
-      </div>
-      {signOut.error && <p role="alert">{signOut.error.message}</p>}
-      <Organizations key={identity.data.id} userId={identity.data.id} expire={() => void identity.refetch()} />
-    </>
-  );
+  return <Organizations key={identity.data.id} user={identity.data} expire={() => void identity.refetch()}
+    signOut={() => signOut.mutate()} signingOut={signOut.isPending} signOutError={signOut.error ? localizedError(signOut.error, t) : undefined} />;
 }
 
-function Failure({ error, retry }: { error: Error | null; retry: () => void }) {
-  return <div className="private-panel"><p role="alert">{error?.message ?? 'İşlem tamamlanamadı.'}</p><Button className="secondary" onClick={retry}>Tekrar dene</Button></div>;
+function ErrorState({ error, retry }: { error: Error | null; retry: () => void }) {
+  const { t } = useAccountLocale();
+  return <div className="private-panel"><p role="alert">{localizedError(error, t)}</p><Button className="secondary" onClick={retry}>{t.again}</Button></div>;
 }
 
-function Organizations({ userId, expire }: { userId: string; expire: () => void }) {
-  const [selected, setSelected] = useState('');
+function LoadingSkeleton() {
+  const { t } = useAccountLocale();
+  return <div className="private-loading" role="status"><span className="sr-only">{t.loading}</span><span /><span /><span /></div>;
+}
+
+function EmptyState({ text }: { text: string }) {
+  return <p className="private-empty" role="status">{text}</p>;
+}
+
+function Organizations({ user, expire, signOut, signingOut, signOutError }: {
+  user: Identity; expire: () => void; signOut: () => void; signingOut: boolean; signOutError?: string;
+}) {
+  const { t,locale } = useAccountLocale();
+  const params = useSearchParams();
+  const selected = params.get('organization');
+  const requested = params.get('view');
+  const views: WorkspaceView[] = ['pilot', 'freight', 'fleet', 'drivers', 'trips', 'planning', 'routes', 'documents', 'finance', 'company', 'team', 'security', 'trust', ...marketViews];
+  const view = views.find(item => item === requested) ?? 'overview';
   const [page, setPage] = useState(1);
+  const [booking, setBooking] = useState<{ organizationId: string; freightId: string; pickupAt: string; deliveryAt: string; title: string }>();
+  const [financePrefill, setFinancePrefill] = useState<QuotePrefill | undefined>();
+
+  function navigate(field: 'organization' | 'view', value: string, record?: Record<string, string>) {
+    const next = new URLSearchParams(window.location.search);
+    next.delete('financeFreight');
+    next.delete('financeTrip');
+    next.delete('marketFreight');
+    next.delete('noticeRef');
+    next.delete('docTab');
+    next.delete('docTripId');
+    next.delete('docCategory');
+    next.delete('docEntityKind');
+    next.delete('docEntityId');
+    setBooking(undefined);
+    if (field === 'view' && value === 'overview') next.delete(field);
+    else next.set(field, value);
+    for (const [key, item] of Object.entries(record ?? {})) next.set(key, item);
+    const query = next.toString();
+    window.history.pushState(null, '', window.location.pathname + (query ? '?' + query : ''));
+  }
+
+  const setView = (value: WorkspaceView) => navigate('view', value);
   const organizations = useQuery({
-    queryKey: ['private', userId, 'organizations', page],
+    queryKey: ['private', user.id, 'organizations', page],
     queryFn: ({ signal }) => privateApi.organizations(page, signal),
   });
-  if (organizations.isPending) return <p role="status">Organizasyonlar yükleniyor…</p>;
-  if (organizations.error) return <Failure error={organizations.error} retry={unauthorized(organizations.error) ? expire : () => void organizations.refetch()} />;
-  const { items, total, limit } = organizations.data;
-  const active = items.find(item => item.id === selected) ?? items[0];
-  if (!active) return <p role="status">Bu hesaba bağlı organizasyon bulunamadı.</p>;
-  return (
-    <>
-      <div className="private-bar">
-        <label>Organizasyon
-          <select value={active.id} onChange={event => setSelected(event.target.value)}>
-            {items.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-          </select>
-        </label>
-        <p>{roleLabel[active.role]}</p>
-        {total > limit && <Pagination page={page} limit={limit} total={total} change={setPage} />}
-      </div>
-      <Listings key={active.id} organization={active} userId={userId} expire={expire} />
-    </>
-  );
+  const active = organizations.data?.items.find(item => item.id === selected) ?? organizations.data?.items[0];
+  const access = useQuery({
+    queryKey: ['private', user.id, 'marketplace', active?.id, 'access'],
+    enabled: !!active && active.role !== 'DRIVER',
+    queryFn: ({ signal }) => request('/marketplace/access', marketProfile, { organizationId: active?.id, signal }),
+  });
+  const pilot = access.data?.enabled ? access.data : undefined;
+  const allowedMarkets = pilot ? marketViews.filter(item => {
+    if (item === 'marketListings') return pilot.shipper;
+    if (item === 'market' || item === 'marketBids') return pilot.carrier;
+    return true;
+  }) : [];
+  const marketView = allowedMarkets.find(item => item === view);
+  const owner = active?.role === 'OWNER';
+  const team = owner || active?.role === 'ADMIN';
+  const marketFreight = idSchema.safeParse(params.get('marketFreight')).data;
+  const currentView = (isMarketView(view) && !marketView) || (view === 'company' && !owner) || (view === 'team' && !team) || (view === 'finance' && active?.role === 'VIEWER') ? 'overview' : view;
+  const selector = active && organizations.data &&
+    <CompanySwitcher active={active} companies={organizations.data.items} select={id => navigate('organization', id)} />;
+
+  const trust = active && view==='trust' && <Trust key={user.id+active.id} organizationId={active.id} userId={user.id}/>;
+  if(active?.role==='DRIVER')return <PrivateShell user={user} signOut={signOut} signingOut={signingOut} error={signOutError}
+    active={active} markets={[]} switcher={selector} view={view==='security'||view==='trust'?view:'overview'} changeView={setView}>
+    {organizations.data && organizations.data.total>organizations.data.limit && <Pagination page={page} limit={organizations.data.limit} total={organizations.data.total} change={setPage}/>}
+    {trust || (view==='security'?<SecuritySettings userId={user.id}/>:<DriverWorkspace key={active.id} organization={active} userId={user.id} expire={expire}/>)}
+  </PrivateShell>;
+  return <PrivateShell user={user} signOut={signOut} signingOut={signingOut} error={signOutError}
+    active={active} markets={allowedMarkets} switcher={selector} view={currentView} changeView={setView}>
+    {trust ? trust : currentView === 'security' ? <SecuritySettings userId={user.id} /> : <>
+      {organizations.isPending && <LoadingSkeleton />}
+      {organizations.error && <ErrorState error={organizations.error} retry={unauthorized(organizations.error) ? expire : () => void organizations.refetch()} />}
+      {organizations.data && !active && <div className="private-panel">
+        <EmptyState text={t.noOrg} />
+        <div className="private-actions"><Link href="/onboarding">{t.newOrg}</Link><Link href="/accept-invitation">{t.invite}</Link></div>
+      </div>}
+      {active && organizations.data && <>
+        <div className="organization-links private-actions">
+          {owner&&<Link href={'/private-workspace?view=company&billing=1&organization='+active.id}>{locale==='tr'?'Abonelik ve faturalama':'Subscription & billing'}</Link>}
+          <Link href="/onboarding">{t.newOrg}</Link>
+          {organizations.data.total > organizations.data.limit && <Pagination page={page} limit={organizations.data.limit} total={organizations.data.total} change={setPage} />}
+        </div>
+        <div key={active.id}>
+          {currentView === 'pilot' && <PilotWorkspace organization={active} userId={user.id} expire={expire} />}
+          {currentView==='company'&&owner&&params.get('billing')==='1'&&<Billing organizationId={active.id} userId={user.id} tr={locale==='tr'}/>}
+          {currentView === 'company' && owner && params.get('billing')!=='1' && <OrganizationSettings userId={user.id} organization={active} />}
+          {currentView === 'team' && team && <TeamManagement userId={user.id} organization={active} />}
+          {currentView === 'fleet' && <Fleet organization={active} userId={user.id} expire={expire} />}
+          {currentView === 'drivers' && <Drivers organization={active} userId={user.id} expire={expire} />}
+          {currentView === 'trips' && <Trips organization={active} userId={user.id} expire={expire}
+            booking={pilot && booking?.organizationId === active.id ? booking : undefined}
+            clearBooking={() => setView('trips')} />}
+          {currentView === 'freight' && <Listings organization={active} userId={user.id} expire={expire}
+            publish={pilot?.shipper && active.role !== 'VIEWER' ? item => navigate('view', 'marketListings', { marketFreight: item.id }) : undefined} />}
+          {currentView === 'finance' && <FinanceWorkspace organization={active} userId={user.id} expire={expire} initialInputs={financePrefill} />}
+          {currentView === 'planning' && <Planning organization={active} userId={user.id} expire={expire} />}
+          {currentView === 'routes' && <RoutingWorkspace organization={active} userId={user.id} expire={expire}
+            onTransferToFinance={prefill => {
+              setFinancePrefill(prefill);
+              navigate('view', 'finance');
+            }} />}
+          {currentView === 'documents' && <DocumentsHub organization={active} userId={user.id} expire={expire} />}
+          {marketView && pilot && <MarketplaceWorkspace key={marketView} view={marketView}
+            context={{ organization: active, userId: user.id, expire }} canQuote={pilot.carrier && active.role !== 'VIEWER'}
+            freightId={marketFreight} planTrip={record => {
+              navigate('view', 'trips');
+              setBooking({ ...record, organizationId: active.id });
+            }} />}
+          {currentView === 'overview' && <>
+            <OperationsOverview context={{ organization: active, userId: user.id, expire }}
+              openFreight={() => setView('freight')} openPlanning={() => setView('planning')} openFinance={() => setView('finance')}
+              openDocuments={() => setView('documents')} openPilot={() => setView('pilot')}
+              openMarket={allowedMarkets.length ? () => setView(allowedMarkets[0]) : undefined} />
+            {pilot && <MarketplaceMetrics context={{ organization: active, userId: user.id, expire }} open={setView} views={allowedMarkets} />}
+          </>}
+        </div>
+      </>}
+    </>}
+  </PrivateShell>;
 }
 
 function Pagination({ page, limit, total, change }: { page: number; limit: number; total: number; change: (page: number) => void }) {
-  return (
-    <div className="private-actions">
-      <Button className="secondary" disabled={page === 1} onClick={() => change(page - 1)}>Önceki</Button>
-      <span>Sayfa {page} · {total} kayıt</span>
-      <Button className="secondary" disabled={page * limit >= total} onClick={() => change(page + 1)}>Sonraki</Button>
-    </div>
-  );
-}
-
-function Listings({ organization, userId, expire }: { organization: Organization; userId: string; expire: () => void }) {
-  const client = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<Status>('ACTIVE');
-  const [editor, setEditor] = useState<Freight | 'new' | null>(null);
-  const [notice, setNotice] = useState('');
-  const key = ['private', userId, 'freight', organization.id];
-  const canEdit = organization.role !== 'VIEWER';
-  const canArchive = organization.role === 'OWNER' || organization.role === 'ADMIN';
-  const listings = useQuery({
-    queryKey: [...key, page, search, status],
-    queryFn: ({ signal }) => privateApi.freight(organization.id, page, search, status, signal),
-  });
-  const save = useMutation({
-    mutationFn: (input: FreightInput) => editor && editor !== 'new'
-      ? privateApi.update(organization.id, editor.id, { ...input, distanceKm: input.distanceKm ?? null, version: editor.version })
-      : privateApi.create(organization.id, input),
-    onSuccess: async () => {
-      if (editor === 'new') { setPage(1); setStatus('ACTIVE'); setSearch(''); }
-      setEditor(null);
-      setNotice('Yük kaydı kaydedildi.');
-      await client.invalidateQueries({ queryKey: key });
-    },
-    onError: error => { if (unauthorized(error)) expire(); },
-  });
-  const archive = useMutation({
-    mutationFn: (item: Freight) => privateApi.update(organization.id, item.id, { version: item.version, status: 'ARCHIVED' }),
-    onSuccess: async () => {
-      setPage(1);
-      setEditor(null);
-      setNotice('Yük kaydı arşivlendi.');
-      await client.invalidateQueries({ queryKey: key });
-    },
-    onError: error => { if (unauthorized(error)) expire(); },
-  });
-  function openEditor(item: Freight | 'new' | null) {
-    save.reset();
-    archive.reset();
-    setNotice('');
-    setEditor(item);
-  }
-  return (
-    <section aria-label="Organizasyon yük kayıtları">
-      <div className="private-bar">
-        <form className="private-actions" onSubmit={event => {
-          event.preventDefault();
-          setPage(1);
-          setSearch(String(new FormData(event.currentTarget).get('search')).trim());
-        }}>
-          <label>Şehir veya yük ara<input key={search} name="search" maxLength={80} type="search" defaultValue={search} /></label>
-          <Button type="submit" className="secondary">Ara</Button>
-        </form>
-        <label>Durum
-          <select value={status} onChange={event => { setPage(1); setStatus(event.target.value === 'ARCHIVED' ? 'ARCHIVED' : 'ACTIVE'); }}>
-            <option value="ACTIVE">Aktif</option>
-            <option value="ARCHIVED">Arşiv</option>
-          </select>
-        </label>
-        {canEdit && <Button disabled={save.isPending || archive.isPending} onClick={() => openEditor('new')}>Yeni yük kaydı</Button>}
-      </div>
-      {notice && <p role="status">{notice}</p>}
-      {archive.error && <p role="alert">{archive.error.message}</p>}
-      {editor && canEdit && <FreightEditor key={editor === 'new' ? editor : editor.id} listing={editor === 'new' ? undefined : editor}
-        save={save.mutate} error={save.error} pending={save.isPending} cancel={() => openEditor(null)} />}
-      {listings.isPending && <p role="status">Yük kayıtları yükleniyor…</p>}
-      {listings.error && <Failure error={listings.error} retry={unauthorized(listings.error) ? expire : () => void listings.refetch()} />}
-      {!listings.error && listings.data && (
-        <>
-          {listings.data.items.length === 0 && <p role="status">Bu görünümde yük kaydı yok.</p>}
-          <ul className="private-freight">
-            {listings.data.items.map(item => (
-              <li key={item.id}>
-                <div><h2>{item.originCity} ({item.originCountry}) → {item.destinationCity} ({item.destinationCountry})</h2>
-                  <p>{item.cargo} · {item.weightKg.toLocaleString('tr-TR')} kg</p></div>
-                <div><strong>{item.rateAmount.replace('.', ',')} {item.currency}</strong>
-                  <p>Yükleme <time dateTime={item.pickupDate}>{item.pickupDate}</time></p></div>
-                {item.status === 'ACTIVE' && canEdit && (
-                  <div className="private-actions">
-                    <Button className="secondary" disabled={save.isPending || archive.isPending} onClick={() => openEditor(item)}>Düzenle</Button>
-                    {canArchive && <Button className="secondary" disabled={save.isPending || archive.isPending}
-                      onClick={() => {
-                        if (window.confirm('Bu yük kaydı arşivlensin mi?')) archive.mutate(item);
-                      }}>Arşivle</Button>}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          {listings.data.total > listings.data.limit && <Pagination page={page} limit={listings.data.limit} total={listings.data.total} change={setPage} />}
-        </>
-      )}
-    </section>
-  );
+  const { t, locale } = useAccountLocale();
+  return <div className="private-actions private-pagination">
+    <Button className="secondary" disabled={page === 1} onClick={() => change(page - 1)}>{t.previous}</Button>
+    <span>{t.page} {page} · {total.toLocaleString(locale)} {t.records}</span>
+    <Button className="secondary" disabled={page * limit >= total} onClick={() => change(page + 1)}>{t.next}</Button>
+  </div>;
 }

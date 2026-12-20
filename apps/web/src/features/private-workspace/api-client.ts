@@ -1,16 +1,16 @@
 import {
   errorSchema, freightPageSchema, freightSchema, identitySchema, organizationsPageSchema,
-  type FreightInput, type FreightPatch, type Login, type Status,
+  type FreightInput, type FreightPatch, type FreightQuery, type Login,
 } from '@freightos/contracts';
 import type { z } from 'zod';
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly fields?: string[]) {
+  constructor(readonly status: number, message: string, readonly fields?: string[], readonly code?: string) {
     super(message);
   }
 }
 
-async function request<T>(path: string, responseSchema: z.ZodType<T> | null, options: {
+export async function request<T>(path: string, responseSchema: z.ZodType<T> | null, options: {
   method?: 'POST' | 'PATCH'; body?: unknown; organizationId?: string; signal?: AbortSignal;
 } = {}): Promise<T> {
   const { method, body, organizationId, signal } = options;
@@ -34,7 +34,7 @@ async function request<T>(path: string, responseSchema: z.ZodType<T> | null, opt
   if (!response.ok) {
     const error = errorSchema.safeParse(data);
     throw new ApiError(response.status, error.success ? error.data.message : 'API geçerli bir yanıt vermedi.',
-      error.success ? error.data.fields : undefined);
+      error.success ? error.data.fields : undefined, error.success ? error.data.code : undefined);
   }
   const result = responseSchema?.safeParse(data);
   if (result?.success) return result.data;
@@ -46,13 +46,21 @@ export const privateApi = {
   login: (body: Login) => request('/auth/login', identitySchema, { method: 'POST', body }),
   logout: () => request<void>('/auth/logout', null, { method: 'POST' }),
   organizations: (page: number, signal?: AbortSignal) => request('/organizations?limit=50&page=' + page, organizationsPageSchema, { signal }),
-  freight: (organizationId: string, page: number, search: string, status: Status, signal?: AbortSignal) => {
-    const query = new URLSearchParams({ page: String(page), status });
-    if (search) query.set('search', search);
+};
+
+export const freightApi = (request: RequestTransport) => ({
+  freight: (organizationId: string, filters: Pick<FreightQuery, 'page' | 'status' | 'sort' | 'search' | 'originCountry' | 'destinationCountry'>, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ page: String(filters.page), sort: filters.sort });
+    for (const field of ['search', 'status', 'originCountry', 'destinationCountry'] as const) {
+      const value = filters[field];
+      if (value) query.set(field, value);
+    }
     return request('/freight-listings?' + query, freightPageSchema, { organizationId, signal });
   },
   create: (organizationId: string, body: FreightInput) =>
     request('/freight-listings', freightSchema, { method: 'POST', organizationId, body }),
   update: (organizationId: string, id: string, body: FreightPatch) =>
     request('/freight-listings/' + id, freightSchema, { method: 'PATCH', organizationId, body }),
-};
+});
+
+export type RequestTransport = typeof request;

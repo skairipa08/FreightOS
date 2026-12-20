@@ -2,9 +2,11 @@
   "$schema": "https://turborepo.com/schema.json",
   "tasks": {
     "build": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/legal/policies/tr/*.md"],
       "dependsOn": [
         "^build"
       ],
+      "passThroughEnv": ["PRISMA_QUERY_ENGINE_LIBRARY", "PRISMA_SCHEMA_ENGINE_BINARY"],
       "outputs": [
         ".next/**",
         "!.next/cache/**",

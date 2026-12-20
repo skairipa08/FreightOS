@@ -1,7 +1,22 @@
 'use client';
-import {useState} from 'react';
-import {useRouter} from 'next/navigation';
-import {Search,ArrowUpRight} from 'lucide-react';
-import {appNav} from '@/lib/demo';
-import {Dialog} from '@/components/ui/dialog';
-export function CommandPalette({open,onOpenChange}:{open:boolean;onOpenChange:(value:boolean)=>void}){const router=useRouter(),[query,setQuery]=useState('');return <Dialog open={open} onOpenChange={onOpenChange} title="Search pages"><div className="palette-search"><Search size={19}/><input autoFocus aria-label="Search pages" placeholder="Search pages..." value={query} onChange={event=>setQuery(event.target.value)}/></div>{appNav.filter(([key,label])=>`${key} ${label}`.toLowerCase().includes(query.toLowerCase())).slice(0,7).map(([key,label])=><button className="palette-result" key={key} onClick={()=>{router.push(`/app/${key}`);onOpenChange(false);setQuery('')}}>{label}<ArrowUpRight size={15}/></button>)}</Dialog>}
+
+import { useState } from 'react';
+import { ArrowUpRight, Search } from 'lucide-react';
+import { Dialog } from '@/components/ui/dialog';
+
+export function CommandPalette({ title, closeLabel, pages, onClose }: {
+  title: string; closeLabel: string; pages: { id: string; label: string; open: () => void }[]; onClose: () => void;
+}) {
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLocaleLowerCase();
+  const matches = pages.filter(page => page.label.toLocaleLowerCase().includes(query)).slice(0, 7);
+  return <Dialog open onOpenChange={open => { if (!open) onClose(); }} title={title} closeLabel={closeLabel}
+    className="private-workspace private-dialog workspace-palette">
+    <div className="palette-search"><Search size={18} aria-hidden="true" />
+      <input type="search" aria-label={title} placeholder={title} value={search} onChange={event => setSearch(event.target.value)} />
+    </div>
+    {matches.map(page => <button type="button" key={page.id} onClick={() => { onClose(); page.open(); }}>
+      {page.label}<ArrowUpRight size={15} aria-hidden="true" />
+    </button>)}
+  </Dialog>;
+}

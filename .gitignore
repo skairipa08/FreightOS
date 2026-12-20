@@ -3,6 +3,8 @@ node_modules
 .turbo
 .env*
 !.env.example
+!.env.production.example
+!infrastructure/deploy/.env.production.example
 .agents/sources/
 
 *.tsbuildinfo
@@ -10,8 +12,18 @@ dist/
 playwright-report/
 test-results/
 coverage/
+*.dump
+*.backup
+pgdata/
+backups/
+mailbox/
+.data/
 *.log
 *.pem
 *.key
 __pycache__/
 
+
+/kaynaklar/FreightOS_CPIE_Veritabani_ve_Algoritma_Raporu_v0_2.pdf
+/apps/web/public/marmara-roads.geojson
+/apps/web/public/marmara-roads.tmp

@@ -1,0 +1,411 @@
+[
+  {
+    "variantKey": "ford-f-max-gen2-510",
+    "category": "TRACTOR",
+    "spec": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "dieselTankL": 600,
+      "adBlueTankL": 78
+    }
+  },
+  {
+    "variantKey": "ford-f-max-gen2-max-range",
+    "category": "TRACTOR",
+    "spec": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "dieselTankL": 1350,
+      "adBlueTankL": 78
+    }
+  },
+  {
+    "variantKey": "ford-f-max-gen2-midilli",
+    "category": "TRACTOR",
+    "spec": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "dieselTankL": 920,
+      "adBlueTankL": 55
+    }
+  },
+  {
+    "variantKey": "ford-f-max-gen15-500",
+    "category": "TRACTOR",
+    "spec": {
+      "axleConfiguration": "4x2",
+      "axleCount": 2,
+      "euroClass": "Euro 6",
+      "transmission": "Ecotorq 16S 2600 DD AMT"
+    }
+  },
+  {
+    "variantKey": "schmitz-s-cs-paper",
+    "category": "TRAILER",
+    "spec": {
+      "pallets": 34
+    }
+  },
+  {
+    "variantKey": "courier-0",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 1259,
+      "maxGrossKg": 1930,
+      "payloadKg": 671,
+      "massBasis": "Min. sürücüsüz, %90 yakıt",
+      "volumeM3": 2.9,
+      "wheelbaseMm": 2692,
+      "lengthMm": 4337,
+      "heightMm": 1827,
+      "bayLengthMm": 1802,
+      "betweenArchesMm": 1220,
+      "bayHeightMm": 1262,
+      "rearDoorHeightMm": 1120,
+      "euroClass": "Euro 6.2"
+    }
+  },
+  {
+    "variantKey": "courier-1",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 1286,
+      "maxGrossKg": 1960,
+      "payloadKg": 674,
+      "massBasis": "Min. sürücüsüz, %90 yakıt",
+      "volumeM3": 2.9,
+      "wheelbaseMm": 2692,
+      "lengthMm": 4337,
+      "heightMm": 1827,
+      "bayLengthMm": 1802,
+      "betweenArchesMm": 1220,
+      "bayHeightMm": 1262,
+      "rearDoorHeightMm": 1120,
+      "euroClass": "Euro 6.2"
+    }
+  },
+  {
+    "variantKey": "courier-2",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 1317,
+      "maxGrossKg": 1985,
+      "payloadKg": 669,
+      "massBasis": "Min. sürücüsüz, %90 yakıt",
+      "volumeM3": 2.9,
+      "wheelbaseMm": 2692,
+      "lengthMm": 4337,
+      "heightMm": 1827,
+      "bayLengthMm": 1802,
+      "betweenArchesMm": 1220,
+      "bayHeightMm": 1262,
+      "rearDoorHeightMm": 1120,
+      "euroClass": "Euro 6.2"
+    }
+  },
+  {
+    "variantKey": "ev-350m-trend",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-350l-trend",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-350l-deluxe",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-350e-trend",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-350e-deluxe",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-390m-deluxe",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "ev-420e-deluxe",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 68
+    }
+  },
+  {
+    "variantKey": "frigo-ot",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 2542,
+      "maxGrossKg": 3500,
+      "payloadKg": 958,
+      "dieselTankL": 70,
+      "adBlueTankL": 24,
+      "massBasis": "Min. sürücüsüz, %90 yakıt"
+    }
+  },
+  {
+    "variantKey": "frigo-yt",
+    "category": "VAN",
+    "spec": {
+      "curbKg": 2598,
+      "maxGrossKg": 3500,
+      "payloadKg": 902,
+      "dieselTankL": 70,
+      "adBlueTankL": 24,
+      "massBasis": "Min. sürücüsüz, %90 yakıt"
+    }
+  },
+  {
+    "variantKey": "npr10-tr",
+    "category": "RIGID",
+    "spec": {
+      "maxGrossKg": 9800
+    }
+  },
+  {
+    "variantKey": "kangoo-l1",
+    "category": "VAN",
+    "spec": {
+      "batteryNominalKwh": 45
+    }
+  },
+  {
+    "variantKey": "canter-3s13-2500",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 2500,
+      "chassisPayloadKg": 1565,
+      "maxBodyLengthMm": 3500
+    }
+  },
+  {
+    "variantKey": "canter-3s15-2800",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 2800,
+      "chassisPayloadKg": 1555,
+      "maxBodyLengthMm": 3995
+    }
+  },
+  {
+    "variantKey": "canter-7c15-3400",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 3400,
+      "chassisPayloadKg": 4940,
+      "maxBodyLengthMm": 4985
+    }
+  },
+  {
+    "variantKey": "canter-7c18-4750",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4750,
+      "chassisPayloadKg": 4855,
+      "maxBodyLengthMm": 7210
+    }
+  },
+  {
+    "variantKey": "ecanter-7c18e-3400m",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 3400,
+      "chassisPayloadKg": 4210,
+      "maxBodyLengthMm": 4985
+    }
+  },
+  {
+    "variantKey": "ecanter-7c18e-4450m",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4450,
+      "chassisPayloadKg": 4170,
+      "maxBodyLengthMm": 6718
+    }
+  },
+  {
+    "variantKey": "ecanter-7c18e-4450l",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4450,
+      "chassisPayloadKg": 3650,
+      "maxBodyLengthMm": 6718,
+      "batteryNominalKwh": 123.9
+    }
+  },
+  {
+    "variantKey": "ecanter-7c18e-4750l",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4750,
+      "chassisPayloadKg": 3660,
+      "maxBodyLengthMm": 7213,
+      "batteryNominalKwh": 123.9
+    }
+  },
+  {
+    "variantKey": "ford-1833-dc-4250",
+    "category": "RIGID",
+    "spec": {
+      "wheelbaseMm": 4250,
+      "axleCount": 2,
+      "axleConfiguration": "4x2",
+      "technicalGrossKg": 19000,
+      "declaredLegalKg": 18000,
+      "euroClass": "Euro 6"
+    }
+  },
+  {
+    "variantKey": "ford-2533-dc",
+    "category": "RIGID",
+    "spec": {
+      "axleCount": 3,
+      "axleConfiguration": "6x2",
+      "euroClass": "Euro 6"
+    }
+  },
+  {
+    "variantKey": "ford-2633-dc",
+    "category": "RIGID",
+    "spec": {
+      "axleCount": 3,
+      "axleConfiguration": "6x2",
+      "euroClass": "Euro 6"
+    }
+  },
+  {
+    "variantKey": "toyota-hilux-adventure",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1855,
+      "declaredCapacityExDriverKg": 1015,
+      "runningOrderKg": 2270,
+      "bodyKind": "PICKUP",
+      "massBasis": "Yürür kütle sürücü dahil. İstiap sürücü hariç.",
+      "lengthMm": 5320,
+      "heightMm": 1865,
+      "bayLengthMm": 1555,
+      "bayWidthMm": 1540,
+      "wheelbaseMm": 3085,
+      "maxGrossKg": 3210,
+      "maxCombinationKg": 6300,
+      "brakedTowKg": 3500,
+      "unbrakedTowKg": 750,
+      "axleConfiguration": "4x4",
+      "euroClass": "Euro 6 EB",
+      "dieselTankL": 80
+    }
+  },
+  {
+    "variantKey": "toyota-hilux-hi-cruiser",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1885,
+      "declaredCapacityExDriverKg": 1003,
+      "runningOrderKg": 2322,
+      "bodyKind": "PICKUP",
+      "massBasis": "Yürür kütle sürücü dahil. İstiap sürücü hariç.",
+      "lengthMm": 5320,
+      "heightMm": 1865,
+      "bayLengthMm": 1555,
+      "bayWidthMm": 1540,
+      "wheelbaseMm": 3085,
+      "maxGrossKg": 3250,
+      "maxCombinationKg": 6300,
+      "brakedTowKg": 3500,
+      "unbrakedTowKg": 750,
+      "axleConfiguration": "4x4",
+      "euroClass": "Euro 6 EB",
+      "dieselTankL": 80
+    }
+  },
+  {
+    "variantKey": "toyota-hilux-invincible",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1885,
+      "declaredCapacityExDriverKg": 981,
+      "runningOrderKg": 2344,
+      "bodyKind": "PICKUP",
+      "massBasis": "Yürür kütle sürücü dahil. İstiap sürücü hariç.",
+      "lengthMm": 5320,
+      "heightMm": 1865,
+      "bayLengthMm": 1555,
+      "bayWidthMm": 1540,
+      "wheelbaseMm": 3085,
+      "maxGrossKg": 3250,
+      "maxCombinationKg": 6300,
+      "brakedTowKg": 3500,
+      "unbrakedTowKg": 750,
+      "axleConfiguration": "4x4",
+      "euroClass": "Euro 6 EB",
+      "dieselTankL": 80
+    }
+  },
+  {
+    "variantKey": "toyota-city-vision",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1848,
+      "declaredCapacityExDriverKg": 930,
+      "runningOrderKg": 1525,
+      "bodyKind": "PANEL",
+      "massBasis": "İstiap sürücü hariç. Yürür kütlede sürücü kapsamı belirsiz.",
+      "lengthMm": 4753,
+      "heightMm": 1880,
+      "bayLengthMm": 2167,
+      "bayWidthMm": 1527,
+      "bayHeightMm": 1200,
+      "wheelbaseMm": 2975,
+      "volumeM3": 4.4,
+      "euroClass": "Euro 6 EA",
+      "dieselTankL": 53,
+      "transmission": "6MT"
+    }
+  },
+  {
+    "variantKey": "toyota-city-dream",
+    "category": "VAN",
+    "spec": {
+      "widthMm": 1848,
+      "declaredCapacityExDriverKg": 908,
+      "runningOrderKg": 1567,
+      "bodyKind": "PANEL",
+      "massBasis": "İstiap sürücü hariç. Yürür kütlede sürücü kapsamı belirsiz.",
+      "lengthMm": 4753,
+      "heightMm": 1880,
+      "bayLengthMm": 2167,
+      "bayWidthMm": 1527,
+      "bayHeightMm": 1200,
+      "wheelbaseMm": 2975,
+      "volumeM3": 4.4,
+      "euroClass": "Euro 6 EA",
+      "dieselTankL": 53,
+      "transmission": "6MT"
+    }
+  }
+]
