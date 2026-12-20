@@ -40,12 +40,34 @@ function applyMigration(...names) {
   deploy(base, join(scratch, 'schema.prisma'));
 }
 
-async function cleanInstall() {
-  const url = new URL(base);
-  url.searchParams.set('schema', 'sprint06_clean_' + randomUUID().replaceAll('-', ''));
-  deploy(url, join(source, 'schema.prisma'));
-  const db = new PrismaClient({ datasourceUrl: url.toString() });
+async function withIsolatedDatabase(prefix, fn) {
+  const dbName = `${prefix}_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+  const admin = new PrismaClient({ datasourceUrl: base.toString().replace(/\?schema=.*$/, '') });
+  const isoUrl = new URL(base);
+  isoUrl.searchParams.delete('schema');
+  isoUrl.pathname = `/${dbName}`;
+  await admin.$connect();
   try {
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${dbName}"`);
+    const isoClient = new PrismaClient({ datasourceUrl: isoUrl.toString() });
+    await isoClient.$connect();
+    try {
+      await isoClient.$executeRawUnsafe('CREATE EXTENSION IF NOT EXISTS postgis SCHEMA public');
+      await fn(isoUrl, isoClient);
+    } finally {
+      await isoClient.$disconnect();
+    }
+  } finally {
+    await admin.$executeRawUnsafe(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}' AND pid <> pg_backend_pid()`);
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${dbName}"`);
+    await admin.$disconnect();
+  }
+}
+
+async function cleanInstall() {
+  // Fresh isolated PostgreSQL/PostGIS database with PostGIS in `public` — NEVER modifies applied migration checksums.
+  await withIsolatedDatabase('freightos_clean', async (url, db) => {
+    deploy(url, join(source, 'schema.prisma'));
     assert.deepEqual(await Promise.all([
       db.user.count(), db.vehicle.count(), db.driver.count(), db.trip.count(), db.financeProfile.count(),
       db.financialEstimate.count(), db.financeEntry.count(), db.financeReconciliation.count(), db.catalogRecord.count(),
@@ -86,8 +108,17 @@ async function cleanInstall() {
     const docIndexes = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname IN ('EpodRecord_active_stop_key', 'DocumentInvoice_active_issuer_num_key', 'DocumentInvoice_active_content_hash_key', 'FinanceEntry_organizationId_id_key')`;
     assert.equal(docIndexes.length, 4);
-    console.log('Sprint 10 zinciri boş PostgreSQL şemasına kuruldu. Dijital belgeler, CMR, ePOD, gereksinim kuralları ve fatura mutabakatı doğrulandı.');
-  } finally { await db.$disconnect(); }
+    // LD-FIX-02: Verify LD-01..06 PostGIS toll/fuel/traffic/weather tables & GIST spatial index exist cleanly.
+    assert.deepEqual(await Promise.all([
+      db.fxRateRecord.count(), db.fuelPriceRecord.count(), db.tollTariffRecord.count(),
+      db.tollAssetLocation.count(), db.tollOsmGapFinding.count(),
+      db.trafficObservationRecord.count(), db.weatherForecastSnapshot.count(),
+    ]), [0, 0, 0, 0, 0, 0, 0]);
+    const gistIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'TollAssetLocation_geom_gist_idx'`;
+    assert.equal(gistIdx.length, 1);
+    console.log('Tüm 32 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS ve GIST indeksleri doğrulandı.');
+  });
 }
 
 async function verify() {
@@ -223,6 +254,46 @@ async function verify() {
     assert.equal(await db.trustRequest.count(), 0);
     console.log('Trust upgrade preserved membership and created no acceptance or verification history.');
   } finally { await db.$disconnect(); }
+
+  // LD-FIX-02: Verify full Sprint 03 -> LD-05/06 (all 32 migrations) upgrade on an isolated PostGIS database
+  // without altering any applied migration checksums.
+  await withIsolatedDatabase('freightos_upgrade', async (url, upgDb) => {
+    const upgScratch = mkdtempSync(join(tmpdir(), 'freightos-ld-upgrade-'));
+    mkdirSync(join(upgScratch, 'migrations'));
+    cpSync(join(source, 'schema.prisma'), join(upgScratch, 'schema.prisma'));
+    cpSync(join(source, 'migrations', 'migration_lock.toml'), join(upgScratch, 'migrations', 'migration_lock.toml'));
+    const preLd = [
+      '202612080001_foundation', '202612080002_account_organization',
+      ...sprint05, ...sprint06,
+      '202612100001_vehicle_catalog', '202612100002_marketplace',
+      '202612110001_smart_matching', '202612120001_truck_routing_toll_engine',
+      '202612130001_time_aware_environmental_routing', '202612140001_digital_documents_cmr_trust',
+      '202612150001_pilot_readiness_calibration', '202612160001_consolidation',
+      '202612160002_tracking_scope', '202612160003_billing', '202612160003_driver_role',
+      '202612170001_admin_security', '202612170002_policies', '202612170003_verification',
+      '202612170004_trust_requests', '202612180001_unit_economics_metering',
+      '202612180002_shipper_free_limit_2', '202612200001_pr05_driver_portal_portability',
+      '202612200002_pr06_receivables_compliance', '202612200003_pilot_feedback',
+      '202612200004_sms_dispatch_sent_status',
+    ];
+    for (const m of preLd) cpSync(join(source, 'migrations', m), join(upgScratch, 'migrations', m), { recursive: true });
+    deploy(url, join(upgScratch, 'schema.prisma'));
+    const orgId = randomUUID();
+    const userId = randomUUID();
+    await upgDb.user.create({ data: { id: userId, email: 'hist@ldfix02.test', passwordHash: 'disabled' } });
+    await upgDb.organization.create({ data: { id: orgId, name: 'Tarihsel Kargo AŞ', currency: 'TRY' } });
+    await upgDb.organizationMembership.create({ data: { userId, organizationId: orgId, role: 'OWNER' } });
+    // Now deploy LD-01..06 migrations on top of existing historical data!
+    for (const m of ['202612200005_live_data_foundation', '202612200006_national_toll_fuel_intelligence', '202612200007_traffic_weather_dynamic_cpie']) {
+      cpSync(join(source, 'migrations', m), join(upgScratch, 'migrations', m), { recursive: true });
+    }
+    deploy(url, join(upgScratch, 'schema.prisma'));
+    const keptOrg = await upgDb.organization.findUniqueOrThrow({ where: { id: orgId } });
+    assert.equal(keptOrg.name, 'Tarihsel Kargo AŞ');
+    assert.equal(await upgDb.tollAssetLocation.count(), 0);
+    assert.equal(await upgDb.trafficObservationRecord.count(), 0);
+    console.log('PR-06 -> LD-01..06 tam PostGIS yükseltmesi tarihsel veriyi korudu.');
+  });
 }
 
 verify().then(cleanInstall).catch(error => {

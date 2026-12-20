@@ -10,6 +10,7 @@ import { AuditLogs } from '../src/audit-logs';
 import { Memberships } from '../src/memberships';
 import { OperationsStore } from '../src/operations-store';
 import type { Database } from '../src/database';
+import type { Config } from '../src/config';
 import type { ApiRequest } from '../src/http';
 import type { Response } from 'express';
 
@@ -59,7 +60,13 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     const audit = new AuditLogs(db);
     const memberships = new Memberships(db);
     const store = new OperationsStore(db, memberships, audit);
-    driverPortal = new DriverPortalService(db, store, audit);
+    // Inject explicit test-only SMS SANDBOX configuration; production fail-closed defaults stay untouched.
+    const testConfig = {
+      documents: { malwareScannerMode: 'UNCONFIGURED' },
+      messaging: { sms: { provider: 'SANDBOX' } },
+      providerUnitCosts: {},
+    } as unknown as Config;
+    driverPortal = new DriverPortalService(db, store, audit, testConfig);
     portability = new DataPortabilityService(db, store, audit);
 
     orgAId = randomUUID();
