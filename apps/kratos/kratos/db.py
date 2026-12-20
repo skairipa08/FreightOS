@@ -7,7 +7,8 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-from .model import Lead, SCORE_VERSION, SUPPRESSION_KEY, score_lead
+from .model import Lead, SCORE_VERSION, SUPPRESSION_KEY, host_of, score_lead
+from .registry import priority, folded
 
 
 def connect(*, readonly: bool = False):
@@ -32,7 +33,25 @@ def writer():
 
 def initialize():
     with writer() as db:
+        legacy = db.execute("""
+            SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'kratos' AND table_name = 'observation'
+                  AND column_name = 'department') AS legacy
+        """).fetchone()["legacy"]
+        if legacy:
+            db.execute("ALTER SCHEMA kratos RENAME TO kratos_legacy_archive")
+            db.execute("REVOKE ALL ON SCHEMA kratos_legacy_archive FROM PUBLIC")
+            if db.execute("SELECT 1 FROM pg_roles WHERE rolname = 'kratos_panel'").fetchone():
+                db.execute("REVOKE ALL ON SCHEMA kratos_legacy_archive FROM kratos_panel")
+                db.execute("REVOKE ALL ON ALL TABLES IN SCHEMA kratos_legacy_archive FROM kratos_panel")
         db.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+        if legacy:
+            db.execute("""
+                INSERT INTO kratos.suppression (lead_key, created_at)
+                SELECT lead_key, created_at FROM kratos_legacy_archive.suppression
+                WHERE lead_key LIKE 'driver:%'
+                ON CONFLICT DO NOTHING
+            """)
 
 
 def put(db, lead: Lead) -> bool:
@@ -40,40 +59,53 @@ def put(db, lead: Lead) -> bool:
         "SELECT 1 FROM kratos.suppression WHERE lead_key = %s", (lead.key,)
     ).fetchone():
         return False
-    if lead.source not in ("fr-registry", "first-party-consent") and not db.execute(
-        "SELECT 1 FROM kratos.prospect WHERE lead_key = %s AND source = 'fr-registry'", (lead.key,)
-    ).fetchone():
+    payload = asdict(lead) | {"website_host": host_of(lead.website)}
+    if db.execute("""
+        SELECT 1 FROM kratos.observation
+        WHERE lead_key <> %(key)s AND (
+            (phone <> '' AND phone = %(phone)s) OR (email <> '' AND email = %(email)s)
+            OR (social <> '' AND social = %(social)s) OR (relay <> '' AND relay = %(relay)s)
+            OR (website <> '' AND split_part(regexp_replace(lower(website), '^(https?://)?(www[.])?', ''), '/', 1)
+                = %(website_host)s)
+        ) LIMIT 1
+    """, payload).fetchone():
         return False
     result = db.execute(
         """
         INSERT INTO kratos.observation AS prior (
             lead_key, source, publisher, source_url, terms_url, name, segment, country,
-            updated_on, activity, website, department, consent_ref, notice_version, consent_at
+            updated_on, activity, website, city, phone, email, social, relay, reference_url,
+            consent_ref, notice_version, consent_at
         ) VALUES (
             %(key)s, %(source)s, %(publisher)s, %(source_url)s, %(terms_url)s,
             %(name)s, %(segment)s, %(country)s, %(updated_on)s, %(activity)s, %(website)s,
-            %(department)s, %(consent_ref)s, %(notice_version)s, %(consent_at)s
+            %(city)s, %(phone)s, %(email)s, %(social)s, %(relay)s, %(reference_url)s,
+            %(consent_ref)s, %(notice_version)s, %(consent_at)s
         )
         ON CONFLICT (lead_key, source) DO UPDATE SET
             publisher=excluded.publisher, source_url=excluded.source_url,
             terms_url=excluded.terms_url, name=excluded.name, segment=excluded.segment,
             country=excluded.country, updated_on=excluded.updated_on, activity=excluded.activity,
-            website=excluded.website, department=excluded.department, consent_ref=excluded.consent_ref,
+            website=excluded.website, city=excluded.city, phone=excluded.phone, email=excluded.email,
+            social=excluded.social, relay=excluded.relay, reference_url=excluded.reference_url,
+            consent_ref=excluded.consent_ref,
             notice_version=excluded.notice_version, consent_at=excluded.consent_at, last_seen=now(),
             payload_changed_at=CASE WHEN (
                 prior.publisher, prior.source_url, prior.terms_url, prior.name, prior.segment,
-                prior.country, prior.updated_on, prior.activity, prior.website, prior.department,
+                prior.country, prior.updated_on, prior.activity, prior.website, prior.city, prior.phone,
+                prior.email, prior.social, prior.relay, prior.reference_url,
                 prior.consent_ref, prior.notice_version, prior.consent_at
             ) IS DISTINCT FROM (
                 excluded.publisher, excluded.source_url, excluded.terms_url, excluded.name, excluded.segment,
                 excluded.country, excluded.updated_on, excluded.activity, excluded.website,
-                excluded.department, excluded.consent_ref, excluded.notice_version, excluded.consent_at
+                excluded.city, excluded.phone, excluded.email, excluded.social, excluded.relay,
+                excluded.reference_url, excluded.consent_ref, excluded.notice_version, excluded.consent_at
             ) THEN now() ELSE prior.payload_changed_at END
         WHERE prior.updated_on <= excluded.updated_on
           AND (prior.consent_at IS NULL OR prior.consent_at <= excluded.consent_at)
         RETURNING 1
         """,
-        asdict(lead),
+        payload,
     )
     return result.fetchone() is not None
 
@@ -88,26 +120,14 @@ def exclude(db, key: str, *, permanent: bool):
     db.execute("DELETE FROM kratos.observation WHERE lead_key = %s", (key,))
 
 
-def registry_counts(db) -> dict[str, int]:
+def counts(db) -> dict[str, int]:
     return {
         row["segment"]: row["count"]
         for row in db.execute("""
             SELECT segment, count(*) AS count FROM kratos.prospect
-            WHERE source = 'fr-registry' GROUP BY segment
+            WHERE segment <> 'driver' GROUP BY segment
         """)
     }
-
-
-def next_page(db, scope: str) -> int:
-    row = db.execute("SELECT page FROM kratos.crawl_state WHERE scope = %s", (scope,)).fetchone()
-    return row["page"] if row else 1
-
-
-def save_page(db, scope: str, page: int):
-    db.execute("""
-        INSERT INTO kratos.crawl_state (scope, page) VALUES (%s, %s)
-        ON CONFLICT (scope) DO UPDATE SET page = excluded.page
-    """, (scope, page))
 
 
 def remaining_cooldown(db, host: str) -> int:
@@ -142,4 +162,6 @@ def read_rows():
             row["segment"], row["source"], row["verified_website"], row["activity"],
         )
         row["score_version"] = SCORE_VERSION
-    return sorted(records, key=lambda row: (-row["score"], row["name"].casefold(), row["lead_key"]))
+    return sorted(records, key=lambda row: (
+        priority(row["city"]), -row["score"], folded(row["name"]), row["lead_key"],
+    ))

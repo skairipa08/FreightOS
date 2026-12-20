@@ -8,6 +8,7 @@ from .model import Lead
 FIELDS = {
     "subject_id", "alias", "country", "status", "purpose",
     "consent_at", "receipt", "notice_version", "notice_url",
+    "city", "business_relay_url", "business_relay_verified",
 }
 
 
@@ -22,11 +23,14 @@ def read_consents(path: Path):
                     raise ValueError
                 if row["purpose"] != "kratos_prospecting" or row["status"] != "granted":
                     raise ValueError
+                if row["business_relay_verified"] != "true":
+                    raise ValueError
                 consent_at = datetime.fromisoformat(row["consent_at"])
                 yield Lead(
                     key="driver:" + row["subject_id"], name=row["alias"], segment="driver",
                     country=row["country"], source="first-party-consent",
-                    publisher="Birinci taraf rıza kaydı", source_url="", terms_url=row["notice_url"],
+                    publisher="Birinci taraf rıza kaydı", source_url=row["notice_url"],
+                    terms_url=row["notice_url"], city=row["city"], relay=row["business_relay_url"],
                     updated_on=consent_at.date(), consent_ref=row["receipt"],
                     notice_version=row["notice_version"], consent_at=consent_at,
                 )

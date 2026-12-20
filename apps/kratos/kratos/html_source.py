@@ -1,4 +1,4 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from ipaddress import ip_address
 import json
@@ -7,8 +7,8 @@ import re
 import socket
 from urllib.parse import urlsplit
 
-from . import db
-from .model import Lead, public_https, valid_siren
+from .model import SEGMENTS, city_name, public_https, public_website, turkish_source
+from .registry import company
 from .spider import AuthorizedSpider, run_spider
 
 
@@ -23,8 +23,12 @@ class HtmlSource:
     urls: tuple[str, ...]
     delay: int
     row_selector: str
-    siren_selector: str
-    website_selector: str
+    fields: dict[str, str]
+    country: str
+    city: str = ""
+    segment: str = ""
+    activity: str = ""
+    format: str = "html"
     browser_dom: bool = False
 
     @classmethod
@@ -45,19 +49,29 @@ class HtmlSource:
     def validate(self):
         if (
             not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,59}", self.identifier)
-            or self.kind not in ("directory", "association", "company")
+            or self.kind not in ("directory", "association", "company", "api")
+            or self.country != "TR"
+            or self.format not in ("html", "json")
+            or self.format == "json" and (self.kind != "api" or self.browser_dom)
             or not isinstance(self.publisher, str) or not 2 <= len(self.publisher.strip()) <= 100
             or not 0 <= (date.today() - self.authorized_on).days <= 90
             or self.updated_on > date.today() or type(self.delay) is not int or not 1 <= self.delay <= 120
             or type(self.browser_dom) is not bool or not 1 <= len(self.urls) <= 10
-            or not all(isinstance(value, str) and 0 < len(value) <= 200 for value in (
-                self.row_selector, self.siren_selector, self.website_selector,
-            ))
+            or not isinstance(self.row_selector, str) or not 0 < len(self.row_selector) <= 200
+            or not isinstance(self.fields, dict)
+            or not {"name"} <= self.fields.keys()
+            or not self.fields.keys() <= {"name", "country", "city", "segment", "activity",
+                                         "phone", "email", "website", "social"}
+            or not {"phone", "email"} & self.fields.keys()
+            or not (self.city and city_name(self.city) or "city" in self.fields)
+            or not (self.segment in SEGMENTS and self.segment != "driver" or "segment" in self.fields)
+            or not (self.activity or "activity" in self.fields)
+            or not all(isinstance(value, str) and 0 < len(value) <= 200 for value in self.fields.values())
         ):
             raise ValueError("Yetkili HTML kaynak manifesti geçersiz.")
         public_https(self.terms_url)
         if any(
-            urlsplit(public_https(url)).netloc != self.host or urlsplit(url).query
+            urlsplit(turkish_source(url)).netloc != self.host or urlsplit(url).query
             for url in self.urls
         ):
             raise ValueError("Manifest yalnız tek kaynak alanında sorgusuz HTTPS sayfaları içerebilir.")
@@ -74,6 +88,7 @@ class HtmlSpider(AuthorizedSpider):
         super().__init__(connection, "https://" + source.host, delay=source.delay)
         self.urls = iter(dict.fromkeys(source.urls))
         self.pages = {}
+        self.format = source.format
 
     def next_request(self):
         url = next(self.urls, None)
@@ -84,9 +99,13 @@ class HtmlSpider(AuthorizedSpider):
 
     def parse_html(self, response):
         self.check_status(response)
-        if not response.headers.get(b"Content-Type", b"").lower().startswith(b"text/html"):
-            self.stop("source_html_expected")
-        self.pages[response.url] = response.text
+        content_type = response.headers.get(b"Content-Type", b"").lower()
+        if self.format == "json" and content_type.startswith(b"application/json"):
+            self.pages[response.url] = response.json()
+        elif self.format == "html" and content_type.startswith(b"text/html"):
+            self.pages[response.url] = response.text
+        else:
+            self.stop("source_content_type")
         return self.next_request()
 
 
@@ -106,53 +125,60 @@ def browser_documents(pages):
             browser.close()
 
 
-def extract(source: HtmlSource, pages):
+def documents(source: HtmlSource, pages):
+    if source.format == "json":
+        for url, document in pages.items():
+            rows = document if source.row_selector == "." else (
+                document.get(source.row_selector) if isinstance(document, dict) else None
+            )
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise ValueError("Yetkili API veri şeması değişti.")
+            yield url, [{field: row.get(key) for field, key in source.fields.items()} for row in rows]
+        return
     from crawl4ai import JsonCssExtractionStrategy
 
     strategy = JsonCssExtractionStrategy({
-        "name": "corporate website evidence", "baseSelector": source.row_selector,
+        "name": "Türkiye kurumsal adayları", "baseSelector": source.row_selector,
         "fields": [
-            {"name": "siren", "selector": source.siren_selector, "type": "text"},
-            {"name": "website", "selector": source.website_selector, "type": "attribute", "attribute": "href"},
+            ({"name": field, "selector": selector, "type": "attribute", "attribute": "href"}
+             if field in {"website", "social"} else {"name": field, "selector": selector, "type": "text"})
+            for field, selector in source.fields.items()
         ],
     })
-    documents = browser_documents(pages) if source.browser_dom else pages.items()
-    for url, document in documents:
-        for item in strategy.run(url, [document]):
-            siren = re.sub(r"\s+", "", item.get("siren") or "")
-            if not valid_siren(siren):
-                continue
+    pages = browser_documents(pages) if source.browser_dom else pages.items()
+    for url, document in pages:
+        yield url, strategy.run(url, [document])
+
+
+def extract(source: HtmlSource, pages):
+    for url, items in documents(source, pages):
+        if not items:
+            raise ValueError("Yetkili kaynak sayfası boş veya seçim kuralları değişmiş.")
+        for item in items:
+            row = {"country": source.country, "city": source.city, "segment": source.segment,
+                   "activity": source.activity, "source_url": url}
+            for field in source.fields:
+                value = item.get(field)
+                row[field] = value.strip() if isinstance(value, str) else ""
             try:
-                website = public_https(item.get("website") or "")
-                if urlsplit(website).query:
-                    continue
-                if source.kind == "company" and urlsplit(website).netloc != source.host:
-                    continue
+                if row.get("website"):
+                    try:
+                        public_website(row["website"])
+                    except ValueError:
+                        row["website"] = ""
+                yield company(row, source="tr-" + source.identifier, publisher=source.publisher,
+                              checked=source.updated_on, terms_url=source.terms_url)
             except ValueError:
                 continue
-            yield url, siren, website
 
 
-def enrich(connection, path: Path) -> int:
+def collect(connection, path: Path):
     source = HtmlSource.load(path)
     addresses = socket.getaddrinfo(source.host, 443, type=socket.SOCK_STREAM)
     if not addresses or any(not ip_address(item[4][0]).is_global for item in addresses):
         raise ValueError("Kaynak yalnız genel ağ adreslerinde çözümlenmelidir.")
     spider = run_spider(HtmlSpider, connection=connection, source=source)
-    accepted = set()
-    for url, siren, website in extract(source, spider.pages):
-        key = f"fr:{siren}"
-        row = connection.execute("""
-            SELECT name, segment, activity, department FROM kratos.prospect
-            WHERE lead_key = %s AND source = 'fr-registry'
-        """, (key,)).fetchone()
-        if row:
-            lead = Lead(
-                key=key, name=row["name"], segment=row["segment"], country="FR",
-                source="html-" + source.identifier, publisher=source.publisher, source_url=url,
-                terms_url=source.terms_url, updated_on=source.updated_on, activity=row["activity"],
-                website=website, department=row["department"],
-            )
-            if db.put(connection, lead):
-                accepted.add(key)
-    return len(accepted)
+    leads = list(extract(source, spider.pages))
+    if not leads:
+        raise ValueError("Kaynakta doğrulanan Türkiye kaydı yok.")
+    return leads

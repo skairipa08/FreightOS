@@ -1,6 +1,7 @@
 """Kratos için yalıtılmış, yalnız loopback üzerinden erişilen yerel veritabanı."""
 
 import argparse
+import csv
 import json
 import os
 from pathlib import Path
@@ -69,6 +70,7 @@ def setup(image):
     else:
         raise ValueError("Yalıtılmış PostgreSQL bağlantısı kurulamadı.")
     db.initialize()
+    archive_legacy_exports()
     with db.writer() as connection:
         if not connection.execute("SELECT 1 FROM pg_roles WHERE rolname = 'kratos_panel'").fetchone():
             connection.execute(sql.SQL("CREATE ROLE kratos_panel LOGIN PASSWORD {}").format(
@@ -79,6 +81,32 @@ def setup(image):
         connection.execute("REVOKE SELECT ON kratos.prospect FROM kratos_panel")
         connection.execute("GRANT SELECT ON kratos.dashboard TO kratos_panel")
     print(f"Kratos PostgreSQL hazır (127.0.0.1:{PORT}).")
+
+
+def archive_legacy_exports():
+    from openpyxl import load_workbook
+
+    exports = LOCAL / "exports"
+    archive = LOCAL / "archive" / "kratos-legacy"
+    for extension in ("csv", "xlsx"):
+        path = exports / f"kratos-prospects.{extension}"
+        if not path.is_file():
+            continue
+        if extension == "csv":
+            with path.open(encoding="utf-8-sig", newline="") as stream:
+                columns = next(csv.reader(stream), [])
+        else:
+            workbook = load_workbook(path, read_only=True)
+            try:
+                columns = next(workbook.active.values, ())
+            finally:
+                workbook.close()
+        if "Departman" in columns:
+            archive.mkdir(parents=True, exist_ok=True, mode=0o700)
+            target = archive / path.name
+            if target.exists():
+                raise ValueError("Mevcut yerel arşivin üzerine yazılamaz.")
+            path.rename(target)
 
 
 def main():

@@ -9,11 +9,10 @@ import scrapy
 from scrapy.crawler import CrawlerProcess
 from scrapy.exceptions import CloseSpider
 
-from . import db, registry
-from .model import valid_siren
+from . import db
 
 
-AGENT = "KratosLeadEngine/1.0 (public business registry research)"
+AGENT = "KratosLeadEngine/1.0 (Turkish business data import)"
 
 
 def retry_seconds(raw: bytes | None) -> int:
@@ -121,103 +120,6 @@ class AuthorizedSpider(scrapy.Spider):
             db.cool_down(self.db, self.host, retry_seconds(response.headers.get(b"Retry-After")))
         if response.status != 200:
             self.stop(f"source_http_{response.status}")
-
-
-class RegistrySpider(AuthorizedSpider):
-    name = "kratos_fr_registry"
-
-    def __init__(self, connection, target: int, refresh_limit: int = 0):
-        super().__init__(connection, registry.BASE)
-        self.target = target
-        self.refresh_limit = refresh_limit
-        self.read_count = 0
-        self.rejected = 0
-        self.exhausted = set()
-        self.refresh_keys = iter(
-            row["lead_key"][3:] for row in self.db.execute("""
-                SELECT lead_key FROM kratos.observation WHERE source = 'fr-registry'
-                ORDER BY last_seen, lead_key LIMIT %s
-            """, (refresh_limit,)).fetchall()
-        ) if self.refresh_limit else iter(())
-        segments = tuple(registry.ACTIVITIES)
-        self.quotas = {
-            key: target // len(segments) + int(index < target % len(segments))
-            for index, key in enumerate(segments)
-        }
-
-    def next_request(self):
-        if self.refresh_limit:
-            siren = next(self.refresh_keys, None)
-            if siren:
-                return self.request(registry.lookup_url(siren), self.refresh_company, siren=siren)
-        else:
-            counts = db.registry_counts(self.db)
-            for segment, quota in self.quotas.items():
-                if (sum(counts.values()) < self.target
-                    and counts.get(segment, 0) < quota and segment not in self.exhausted):
-                    page = db.next_page(self.db, f"fr-naf08-v1:{segment}")
-                    return self.request(registry.search_url(segment, page), self.parse_page, segment=segment, page=page)
-        self.completed = True
-        return None
-
-    def content(self, response) -> dict:
-        self.check_status(response)
-        try:
-            result = response.json()
-        except (ValueError, AttributeError):
-            self.stop("source_invalid_json")
-        if not isinstance(result, dict) or not isinstance(result.get("results"), list):
-            self.stop("source_schema_changed")
-        if any(not isinstance(record, dict) for record in result["results"]):
-            self.stop("source_schema_changed")
-        return result
-
-    def parse_page(self, response, segment, page):
-        payload = self.content(response)
-        pages = payload.get("total_pages")
-        if type(pages) is not int or pages < 0 or payload.get("page") != page:
-            self.stop("source_pagination_changed")
-        counts = db.registry_counts(self.db)
-        for row in payload["results"]:
-            if counts.get(segment, 0) >= self.quotas[segment] or sum(counts.values()) >= self.target:
-                break
-            self.read_count += 1
-            siren = row.get("siren")
-            if isinstance(siren, str) and valid_siren(siren) and registry.has_objection(row):
-                key = f"fr:{siren}"
-                if self.db.execute(
-                    "SELECT 1 FROM kratos.observation WHERE lead_key = %s LIMIT 1", (key,),
-                ).fetchone():
-                    db.exclude(self.db, key, permanent=True)
-                    counts = db.registry_counts(self.db)
-                self.rejected += 1
-                continue
-            lead = registry.parse_company(row)
-            if lead is None or lead.segment != segment:
-                self.rejected += 1
-                continue
-            if db.put(self.db, lead):
-                counts = db.registry_counts(self.db)
-        else:
-            exhausted = page >= pages or page >= 100
-            db.save_page(self.db, f"fr-naf08-v1:{segment}", 1 if exhausted else page + 1)
-            if exhausted:
-                self.exhausted.add(segment)
-        self.db.commit()
-        return self.next_request()
-
-    def refresh_company(self, response, siren):
-        payload = self.content(response)
-        row = next((record for record in payload["results"] if record.get("siren") == siren), {})
-        lead = registry.parse_company(row)
-        if lead is None:
-            db.exclude(self.db, f"fr:{siren}", permanent=registry.has_objection(row))
-            self.rejected += 1
-        else:
-            db.put(self.db, lead)
-        self.read_count += 1
-        self.db.commit()
-        return self.next_request()
 
 
 def run_spider(spider_class, **kwargs):

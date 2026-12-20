@@ -9,9 +9,9 @@
 | Streamlit | 1.68.0 · Apache-2.0 |
 | openpyxl | 3.1.5 · MIT |
 | Crawl4AI ve Playwright | 0.9.6 ve 1.66.1 · Apache-2.0, yetkili HTML aktarımı için isteğe bağlı |
-| Insee Sirene kurumsal alanları | Etalab Açık Lisans 2.0, kaynak ve son güncelleme tarihi saklanır |
+| Türkiye kurumsal iletişim kaynakları | Şirketlerin yayımladığı iletişim sayfaları ve Türk oda/OSB/derneklerinin sunduğu firma indirmeleri. Yayıncı bağlantısı ve kontrol tarihi yerel kayıtta tutulur. |
 
-Paket lisansları kurulu dağıtım meta verisinden kontrol edildi. Uygulama Python, Chromium ve PostgreSQL ikililerini depoda dağıtmaz. [Sirene veri kümesi](https://www.data.gouv.fr/datasets/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret/) · [Etalab Açık Lisans 2.0](https://www.data.gouv.fr/pages/legal/licences/etalab-2-0)
+Paket lisansları kurulu dağıtım meta verisinden kontrol edildi. Uygulamanın bağımlılıkları ve sürümleri değişmedi. Yerel PDF ve eski Excel kaynaklarını okumak için mevcut analiz ortamı kullanıldı. Yayıncı dosyaları ve aday listeleri yerel çalışma alanında saklanır. [UTİKAD üye listesi](https://www.utikad.org.tr/UTIKAD-Uye-Listesi) · [Bursa OSB üye listesi](https://www.bosb.org.tr/bosb-firma-0-uye_firmalar.html)
 
 ## Sprint 03
 

@@ -1,76 +1,51 @@
 # Kratos Lead Engine
 
-Kratos, FreightOS için bağımsız bir yerel kurumsal aday havuzudur. Scrapy kaynakları sırayla toplar. PostgreSQL kimlik, kaynak geçmişi ve ilerleme kaydını saklar. Streamlit paneli puan, filtre, kaynak ayrıntısı ve CSV/XLSX indirme sağlar. Crawl4AI kurumsal HTML'den kurallı çıkarım yapar. Playwright tercihe bağlı olarak HTML'yi çevrimdışı tarayıcı DOM'una dönüştürür.
+Kratos, FreightOS için yerel bir Türkiye aday havuzudur. Mevcut PostgreSQL, Scrapy ve Streamlit akışıyla doğrulanmış kurumsal iletişim bilgilerini saklar, arar ve dışa aktarır.
 
-## Yerel kurulum
+## Kurulum ve toplama
 
-Python 3.11 ve Docker gerekir. Komutları `apps/kratos` altından çalıştırın. Windows'ta `.venv/bin/python` yerine `.venv/Scripts/python.exe` kullanın.
+Python 3.11 ve Docker gerekir. Komutları `apps/kratos` altında, sanal ortamın Python çalıştırıcısıyla kullanın.
 
 ```sh
-python -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python local.py setup
-.venv/bin/python local.py kratos collect --target 50
-.venv/bin/python local.py kratos status
-.venv/bin/python local.py kratos collect --target 1500
-.venv/bin/python local.py dashboard
+python -m pip install -r requirements.txt
+python local.py setup
+python local.py kratos collect --target 20 --reviewed .local/pilot-tr.json
+python local.py kratos export --organizations-only
+python local.py dashboard
 ```
 
-Panel [127.0.0.1:8501](http://127.0.0.1:8501) adresinde açılır. Yerel PostgreSQL portu 55492'dir. `local.py setup` gerekirse ücretsiz PostgreSQL imajını indirir ve ayrı bir Docker birimi kullanır. Panel kullanıcısı yalnız panel görünümünü okuyabilir. Bağlantı bilgileri ve dışa aktarımlar `.local/` altında kalır. Bu dizine ve Docker birimine erişimi yerel işletim sistemi kullanıcı izinleriyle sınırlayın. Panelin loopback bağlamasını koruyun.
+Panel [127.0.0.1:8501](http://127.0.0.1:8501) adresinde açılır. PostgreSQL 55492 portuna yalnız loopback üzerinden bağlanır. Eski kurulum ilk geçişte `kratos_legacy_archive` şemasına alınır. Panel rolü bu şemaya erişemez. Eski CSV ve XLSX, `.local/archive/kratos-legacy/` altında saklanır. Güncel dışa aktarımlar `.local/exports/` altındadır.
 
-## Kayıtlar ve güncelleme
+Pilot dosyasında tam 20 benzersiz işletme olmalıdır. Hatalı veya yinelenen pilot satırı bütün işlemi geri alır. Pilot doğrulanmadan 1.000 hedefine toplama başlatılamaz. Kayıtlar Bursa, Kocaeli, İstanbul, Sakarya ve Düzce sırasıyla önceliklendirilir. Geçerli masa telefonu, santral veya kurumsal birim e-postası zorunludur. Bağlantılar ve sektör bilgisi kaynağın yayımladığı değerleri yansıtır. Telefon araması ve e-posta teslimatı doğrulamanın parçası değildir.
 
-| İşlem | Komut |
-| --- | --- |
-| Yaşı en büyük sicil kayıtlarını tekrar kontrol et | `local.py kratos refresh --limit 50` |
-| İtirazı veya rızanın geri alınmasını uygula | `local.py kratos exclude fr:<siren>` veya `local.py kratos exclude driver:<subject_id>` |
-| 90 günlük saklama sınırını aşan gözlemleri temizle | `local.py kratos purge` |
-| Kurumsal kayıtların iki dosyasını oluştur | `local.py kratos export --organizations-only` |
+`--reviewed` şirketlerin yayımladığı iletişim sayfalarından doğrulanan yerel JSON dizisini alır. Her nesne `name`, `country`, `city`, `activity`, `segment`, `source_url` ve `verified_on` alanlarını içerir. Kurumsal iletişim için `phone` veya `email` gereklidir. `website`, `social` ve ek kanıt için `reference_url` isteğe bağlıdır. İçerik üreticileri için kurumsal profil zorunludur. Segment kodları `manufacturer`, `shipper`, `exporter`, `logistics`, `fleet`, `cooperative`, `warehouse`, `creator` olarak kullanılır. Şirket unvanından tekilleştirme kimliği üretilir. Ayrıca ortak telefon, e-posta, web alan adı veya sosyal profil taşıyan olası tekrarlar elenir.
 
-Komutları sanal ortamdaki Python ile çalıştırın. Toplama hedefi toplam kurumsal kayıt sayısıdır. 50 kayıtlık pilot doğrulandıktan sonra hedef 1.500'e çıkarılabilir. Sayfa ilerlemesi ile o sayfanın yazımları aynı işlemde saklanır. Yarım kalmış bir toplama aynı komutla sürer. Kayıt kaynağı başına SIREN üzerinden güncelleme yapılır. Daha eski kaynak sürümü yeni alanların üzerine yazmaz. Sicil araması sayfa tabanlıdır. En eski kayıtları değerlendiren `refresh` komutunu düzenli çalıştırın. Kaynak kesintisi sırasında son gözlem tutulur ve 90 günlük görünürlük sınırı uygulanır. Süresi dolan satırların fiziksel temizliği `purge` ile yapılır.
+## Yetkili yayıncılar
 
-Üretici, gönderici, lojistik, filo ve içerik stüdyosu sınıfları kaynakta yer alan NAF Rev. 2 faaliyet kodlarına dayanır. Kooperatif sınıfı hukuki forma dayanır. Gönderici ve filo etiketleri ticari adaylığı belirtir. Araç sayısı, gerçek taşıma talebi ve iletişime hazır olma durumu ölçülmemiştir. Puan iş alanı uyumu, doğrulanabilir kayıt ve mevcut kanıtlara göre hesaplanır. Puan gerekçeleri panelde ve dosyalarda görünür. NAF 2025 geçişi öncesi sorgu filtreleri ve sınıflandırmalar [INSEE geçiş notlarına](https://www.data.gouv.fr/datasets/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret/) göre yeniden doğrulanmalıdır.
+Yayıncının sunduğu toplu Excel, CSV veya PDF yayını kullanıldığında duyuru veya indirme sayfasını kaynak kanıtıyla birlikte kaydedin. Dernek ve OSB listelerindeki tüzel kişilere ait santral ve birim adresleri kullanılabilir. Kişisel numaralar, çalışan posta kutuları, sicil numaraları ve finans alanları aday dosyasına aktarılmaz. Kurumun kendi sitesinden adres, sektör veya iletişim doğrulanabilir. Örnek yayıncılar [UTİKAD](https://www.utikad.org.tr/UTIKAD-Uye-Listesi), [Bursa OSB](https://www.bosb.org.tr/bosb-firma-0-uye_firmalar.html) ve [Sakarya 1. OSB](https://sosb.org.tr/Firmalar.aspx?sayfa=4) gibi kendi firma listelerini yayımlayan kuruluşlardır.
 
-Sicil bağlayıcısı yalnız aktif ve tam yayımlanabilir kurumsal kayıtları kabul eder. Ticari yeniden kullanım itirazı alanı açıkça `false` olmalıdır. Kaynak çağrısı yönetici ve finans alanlarını istemez. İsim olarak tüzel kişi unvanı tutulur. Adres, hassas iletişim alanları ve kişisel profil toplama kapsamı dışındadır. Kaynağın en son güncellemesi ve Kratos kontrol tarihi panelden ve dışa aktarımdan görülebilir. Aynı anda tek toplama işlemi çalışabilir. Robots kuralları, tek istekli çalışma, en az bir saniye aralık, kaynak bekleme süresi ve erişim retleri uygulanır.
-
-Kratos ileti göndermez. İtiraz veya rıza geri çekme talebi geldiğinde yerel kayıt ile birlikte önceki dışa aktarımları da güncelleyin. Açık verinin yeniden kullanım koşullarını ve planlanan iletişim kanalına ilişkin kuralları kendi kullanımınız için değerlendirin. [Etalab Açık Lisans 2.0](https://www.data.gouv.fr/pages/legal/licences/etalab-2-0) · [CNIL yeniden kullanım rehberi](https://www.cnil.fr/fr/comment-reutiliser-les-donnees-diffusees) · [API sözleşmesi](https://recherche-entreprises.api.gouv.fr/docs/)
-
-## Yetkili dernek, dizin ve şirket siteleri
-
-Dizindeki `requirements-browser.txt` dosyası bu işlem için ayrı kurulabilir. Tarayıcı normalleştirmesi gerekiyorsa aynı ortamda `python -m playwright install chromium` çalıştırın. Sayfalar Scrapy üzerinden alınır. Playwright yerel HTML'yi ağ bağlantısı, JavaScript ve service worker olmadan işler. Crawl4AI yalnız CSS çıkarım stratejisini çalıştırır. Model çağrısı ve ücretli servis kullanılmaz.
-
-Operatör her kaynak için otomatik ticari kullanım izninin dayanağını ve tarihini doğrulayarak Git dışındaki `.local/source.json` dosyasında kaydeder. Örnek şema kurgusal bir dizin içindir.
-
-```json
-{
-  "identifier": "ornek-dernek",
-  "kind": "association",
-  "publisher": "Örnek Dernek",
-  "terms_url": "https://example.org/data-license",
-  "authorized_on": "2026-12-20",
-  "updated_on": "2026-12-20",
-  "commercial_automation_allowed": true,
-  "urls": ["https://example.org/business-directory"],
-  "delay": 2,
-  "row_selector": ".organization",
-  "siren_selector": ".siren",
-  "website_selector": "a.company-website",
-  "browser_dom": false
-}
+```sh
+python local.py kratos collect --target 1000 --published .local/yayinlar-tr.json
+python local.py kratos status
+python local.py kratos export --organizations-only
 ```
 
-Kaynak türleri `directory`, `association` ve `company` değerlerini alır. Her manifest yalnız bir alan adını ve en fazla 10 açık HTTPS sayfasını kapsar. Koşulların doğrulanması operatöre aittir. `local.py kratos enrich-html .local/source.json` doğrulanmış bir sicil kaydıyla aynı SIREN'e sahip kurumsal web adresini ekler. ESS France listesinin incelenen dağıtım yolu robots kuralları uyarınca engellendi. Canlı veri seti Fransa işletme sicilinden oluşturuldu. [ESS France liste bilgisi](https://www.ess-france.org/fr/la-liste-des-entreprises-de-less) · [Dağıtım sunucusu robots.txt](https://static.data.gouv.fr/robots.txt)
+Yayıncı dosyası `identifier`, `publisher`, `download_page`, `verified_on` ve `rows` alanlarını içeren bir JSON dizisidir. `rows` içindeki nesneler pilot alanlarını kullanır ve tarih yerine yayıncı grubunun doğrulama tarihini alır. Kaynak URL'si yayıncının alan adında olmalıdır. Sadece Türkiye kanıtı bulunan satırlar `TR` olarak yazılır. Yinelenen ve geçersiz satır sayıları komut sonucunda görünür. Hedefin altında kalınırsa kabul edilen geçerli kayıtlar saklanır ve toplama komutu 1 ile çıkar.
 
-## Sürücü rızası
+Doğrudan HTML taraması veya ücretsiz açık API için `collect --target 1000 --manifest .local/kaynak-tr.json` kullanılır. Otomatik kullanıma izin veren yayıncı ve koşul bağlantısı, kontrol tarihi, `country: "TR"`, `commercial_automation_allowed: true`, `kind`, `format`, `urls`, `delay`, `identifier`, `row_selector` ve `fields` manifestte kayıtlı olmalıdır. HTML'de `fields` CSS seçicilerini, JSON'da kaynak alan adlarını belirtir. JSON için `row_selector` dizinin üst anahtarı veya kök dizi için `.` olur. Şehri, sektörü ve segmenti yalnız aynı kapsamda olduklarını kaynak doğruluyorsa sabit manifest alanı olarak tanımlayın. HTML çıkarımı için `requirements-browser.txt` kullanılabilir. İsteğe bağlı Playwright normalleştirmesi ağ bağlantısı olmadan çalışır. Scrapy robots kurallarını, istek aralığını, aynı kaynak alanını ve sunucunun bildirdiği bekleme süresini uygular.
 
-`local.py kratos import-consent .local/consents.csv` uygulama sahibinin doğruladığı birinci taraf rıza kayıtlarını alır. Rıza kaydı, bu amaç için alınmış güncel bir rıza ve operatörün erişebildiği kanıt gerektirir. Sürücü toplama kanalı bu yerel dosyadır. Canlı kabul sırasında kullanılabilecek sürücü rızası bulunmuyordu.
+## Rıza, itiraz ve saklama
+
+Açık rızalı sürücü yalnız uygulama sahibinin doğruladığı birinci taraf CSV ile eklenir.
 
 ```csv
-subject_id,alias,country,status,purpose,consent_at,receipt,notice_version,notice_url
+subject_id,alias,country,status,purpose,consent_at,receipt,notice_version,notice_url,city,business_relay_url,business_relay_verified
 ```
 
-`subject_id` ve `receipt` tanımlayıcıları takma kimlik olmalıdır. `status` alanı `granted`, `purpose` alanı `kratos_prospecting`, `consent_at` saat dilimi içeren bir ISO 8601 zaman damgası olmalıdır. `notice_version` ve `notice_url` rıza anındaki bildirimi belirtir. Panel ve dışa aktarım rıza kanıt anahtarını içermez. Rıza 90 gün sonra görünümden çıkar. Bu süre Kratos'un yerel saklama politikasıdır.
+`local.py kratos import-consent .local/consents.csv` komutu `granted` statüsünü, `kratos_prospecting` amacını ve 90 gün içinde verilmiş saat dilimli rıza kaydını bekler. İletişim bağlantısı birinci tarafın doğruladığı iş amaçlı bir bağlantı olmalı ve bildirimle aynı alan adını kullanmalıdır. `business_relay_verified` değeri `true` olmalıdır. Takma kimlik ve rıza makbuzu panelde ve dosyalarda gösterilmez.
+
+İtiraz veya rıza çekme için `local.py kratos exclude <kayıt-kodu>` kullanın ve önceki dışa aktarımları güncelleyin. `local.py kratos purge` 90 günlük saklama sınırını aşan gözlemleri temizler. Kratos dışarıya ileti göndermez. Rıza dosyaları, kaynak verileri, bağlantı ayarları ve aday çıktıları Git dışındaki `.local/` dizininde kalır.
 
 ## Doğrulama
 
-`python -m unittest discover -s tests -v` ağsız denetimleri çalıştırır. `KRATOS_TEST_DSN` yalnız ayrı `kratos_test` veritabanını hedeflediğinde PostgreSQL testi çalışır. Önce o bağlantıyla `python -m kratos init-db` uygulayın. `KRATOS_TEST_BROWSER=1` ve kurulu Chromium ile çevrimdışı HTML testi de çalışır. Gerçek adaylar, kaynak manifestleri, rıza dosyaları ve dışa aktarımlar Git ve CI dışında kalır.
+`python -m unittest discover -s tests -v` çevrimdışı kontrolleri çalıştırır. PostgreSQL senaryosu yalnız `KRATOS_TEST_DSN` ayrı `kratos_test` veritabanını hedeflediğinde çalışır. Tarayıcı senaryosu için `KRATOS_TEST_BROWSER=1` ve yerel Chromium gerekir. XLSX çıktısında her kategori ayrı sekmedir ve her kaydın kaynağı satırda yer alır.

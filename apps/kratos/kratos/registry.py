@@ -1,81 +1,90 @@
-from datetime import date
+"""Türkiye kaynaklarından kurumsal iletişim kaydı aktarımı."""
+
+from datetime import date, timedelta
+import json
+from pathlib import Path
 import re
-from urllib.parse import urlencode
 
-from .model import Lead, valid_siren
-
-
-BASE = "https://recherche-entreprises.api.gouv.fr"
-PUBLISHER = "Insee / API Recherche d’entreprises"
-TERMS = "https://www.data.gouv.fr/pages/legal/licences/etalab-2-0"
-PORTAL = "https://annuaire-entreprises.data.gouv.fr/entreprise/"
-COMPANIES = "5499,5505,5510,5520,5599,5605,5699,5710,5785"
-COOPERATIVES = "5455,5555,5655,6317,6318"
-# NAF Rev. 2 kodları segmentleri birbirinden ayırır.
-ACTIVITIES = {
-    "manufacturer": "10.13A,10.51A,10.71A,22.22Z,25.11Z,28.29B",
-    "shipper": "46.31Z,46.32A,46.34Z,46.69A,46.90Z,47.91B",
-    "logistics": "52.10A,52.10B,52.24B,52.29A,52.29B",
-    "fleet": "49.41A,49.41B,49.41C,49.42Z",
-    "cooperative": "",
-    "creator": "59.11A,59.11B,59.11C,59.12Z",
-}
+from .model import Lead, PRIORITY_CITIES, company_key, folded, host_of, turkish_source
 
 
-def search_url(segment: str, page: int) -> str:
-    params = {
-        "page": page, "per_page": 25, "minimal": "true", "include": "siege",
-        "etat_administratif": "A",
-        "nature_juridique": COOPERATIVES if segment == "cooperative" else COMPANIES,
-    }
-    if ACTIVITIES[segment]:
-        params["activite_principale"] = ACTIVITIES[segment]
-    return BASE + "/search?" + urlencode(params)
+REQUIRED = {"name", "city", "country", "activity", "segment", "source_url"}
+OPTIONAL = {"website", "phone", "email", "social", "reference_url"}
 
 
-def lookup_url(siren: str) -> str:
-    return BASE + "/search?" + urlencode({"q": siren, "minimal": "true", "include": "siege"})
+def company(row: dict, *, source: str, publisher: str, checked: date, terms_url: str = "") -> Lead:
+    if not isinstance(row, dict) or not REQUIRED <= row.keys() or row.keys() - REQUIRED - OPTIONAL:
+        raise ValueError("Kurumsal kayıt alanları geçersiz.")
+    if not all(isinstance(value, str) for value in row.values()):
+        raise ValueError("Kurumsal kayıt alanları metin olmalıdır.")
+    if not date.today() - timedelta(days=90) <= checked <= date.today():
+        raise ValueError("Doğrulama tarihi son 90 gün içinde olmalıdır.")
+    return Lead(key=company_key(row["name"]), source=source, publisher=publisher,
+                updated_on=checked, terms_url=terms_url, **row)
 
 
-def has_objection(row: dict) -> bool:
-    return row.get("opposition_diffusion_commerciale") is True or row.get("statut_diffusion") == "P"
+def read_reviewed(path: Path) -> list[Lead]:
+    rows = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Doğrulanmış kayıt dosyası boş veya geçersiz.")
+    leads = []
+    for index, row in enumerate(rows, start=1):
+        try:
+            fields = dict(row)
+            checked = date.fromisoformat(fields.pop("verified_on"))
+            leads.append(company(fields, source="tr-reviewed", publisher=fields["name"], checked=checked))
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ValueError(f"İlk doğrulama durduruldu. Geçersiz kayıt satırı: {index}.") from exc
+    return leads
 
 
-def parse_company(row: dict) -> Lead | None:
-    siren = row.get("siren")
-    legal = row.get("nature_juridique")
-    activity = row.get("activite_principale")
-    actual_name = row.get("nom_raison_sociale") or row.get("nom_complet")
-    if (
-        not isinstance(siren, str) or not valid_siren(siren)
-        or row.get("etat_administratif") != "A" or row.get("statut_diffusion") != "O"
-        or row.get("opposition_diffusion_commerciale") is not False
-        or not isinstance(activity, str) or not re.fullmatch(r"[0-9]{2}\.[0-9]{2}[A-Z]", activity)
-        or not isinstance(actual_name, str)
-    ):
-        return None
-    if legal in COOPERATIVES.split(","):
-        segment = "cooperative"
-    elif legal in COMPANIES.split(","):
-        segment = next((key for key, codes in ACTIVITIES.items() if activity in codes.split(",")), None)
-    else:
-        return None
-    if segment is None:
-        return None
-    headquarters = row.get("siege") or {}
-    if not isinstance(headquarters, dict) or headquarters.get("statut_diffusion_etablissement") != "O":
-        return None
-    department = headquarters.get("departement") or ""
-    if not isinstance(department, str) or not re.fullmatch(r"[0-9A-B]{2,3}", department):
-        return None
-    updated = row.get("date_mise_a_jour_insee")
-    try:
-        if not isinstance(updated, str):
-            return None
-        return Lead(
-            key=f"fr:{siren}", name=actual_name, segment=segment, country="FR", source="fr-registry",
-            publisher=PUBLISHER, source_url=PORTAL + siren, terms_url=TERMS,
-            updated_on=date.fromisoformat(updated[:10]), activity=activity, department=department,
+def read_published(path: Path) -> tuple[list[Lead], int]:
+    batches = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(batches, list) or not batches:
+        raise ValueError("Yayıncı aktarımı boş veya geçersiz.")
+    leads = []
+    rejected = 0
+    for batch in batches:
+        if not isinstance(batch, dict) or set(batch) != {
+            "identifier", "publisher", "download_page", "verified_on", "rows",
+        }:
+            raise ValueError("Yayıncı aktarımının kapsamı geçersiz.")
+        identifier = batch["identifier"]
+        publisher = batch["publisher"]
+        if (not isinstance(identifier, str) or not re.fullmatch(r"[a-z0-9-]{3,60}", identifier)
+                or not isinstance(publisher, str) or not publisher.strip()
+                or not isinstance(batch["rows"], list) or not batch["rows"]):
+            raise ValueError("Yayıncı bilgisi veya satırlar eksik.")
+        download_page = turkish_source(batch["download_page"])
+        checked = date.fromisoformat(batch["verified_on"])
+        for row in batch["rows"]:
+            try:
+                if not isinstance(row, dict) or host_of(row.get("source_url", "")) != host_of(download_page):
+                    raise ValueError("Kaynak, yayıncının indirme sayfası ile aynı alanda olmalıdır.")
+                leads.append(company(row, source="tr-bulk-" + identifier, publisher=publisher,
+                                     checked=checked, terms_url=download_page))
+            except (TypeError, ValueError):
+                rejected += 1
+    if not leads:
+        raise ValueError("Yayıncı aktarımında doğrulanan Türkiye kaydı yok.")
+    return leads, rejected
+
+
+def priority(city: str) -> int:
+    return PRIORITY_CITIES.index(city) if city in PRIORITY_CITIES else len(PRIORITY_CITIES)
+
+
+def unique(offers):
+    seen = set()
+    for lead in sorted(offers, key=lambda item: (priority(item.city), folded(item.name))):
+        identities = {("name", lead.key)}
+        identities.update(
+            (kind, value) for kind, value in (
+                ("phone", lead.phone), ("email", lead.email), ("social", lead.social),
+                ("website", host_of(lead.website)),
+            ) if value
         )
-    except ValueError:
-        return None
+        duplicate = not seen.isdisjoint(identities)
+        seen.update(identities)
+        if not duplicate:
+            yield lead

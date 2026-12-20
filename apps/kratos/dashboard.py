@@ -51,20 +51,20 @@ metrics[2].metric("Kaynak yayıncısı", len(publishers))
 st.divider()
 st.subheader("Aday listesi")
 if not records:
-    st.info("Liste boş. İlk 50 kaydı topladıktan sonra sayfayı yenileyin.")
+    st.info("Liste boş. İlk 20 Türkiye kaydı doğrulandığında liste burada görünür.")
     st.stop()
 
-query = st.text_input("Kurum adı, takma ad veya SIREN", placeholder="Listede ara").strip().casefold()
+query = st.text_input("Kurum adı, takma ad veya kayıt kodu", placeholder="Listede ara").strip().casefold()
 filters = st.columns([1.3, 0.8, 1.3, 1])
 segments = filters[0].multiselect("Segment", list(SEGMENTS), format_func=SEGMENTS.__getitem__)
-countries = filters[1].multiselect("Ülke", sorted({row["country"] for row in records}))
+cities = filters[1].multiselect("İl", list(dict.fromkeys(row["city"] for row in records)))
 sources = filters[2].multiselect("Kaynak", publishers)
 minimum = filters[3].slider("En düşük puan", 0, 100, 0)
 filtered = [
     row for row in records
     if (not query or query in row["name"].casefold() or query in row["lead_key"])
     and (not segments or row["segment"] in segments)
-    and (not countries or row["country"] in countries)
+    and (not cities or row["city"] in cities)
     and (not sources or any(proof["publisher"] in sources for proof in row["sources"]))
     and row["score"] >= minimum
 ]
@@ -75,15 +75,17 @@ if not filtered:
     st.stop()
 
 table = [
-    {"Aday": row["name"], "Segment": SEGMENTS[row["segment"]], "Ülke": row["country"],
-     "Departman": row["department"], "Puan": row["score"], "Kaynak": row["source_url"]}
+    {"Aday": row["name"], "Kategori": SEGMENTS[row["segment"]], "İl": row["city"], "Sektör": row["activity"],
+     "Telefon": row["phone"], "E-posta": row["email"], "Web sitesi": row["verified_website"],
+     "Sosyal profil": row["social"], "İletişim bağlantısı": row["relay"],
+     "Puan": row["score"], "Kaynak": row["source_url"]}
     for row in filtered
 ]
 st.dataframe(
     table, hide_index=True, width="stretch", height=min(485, 40 + 35 * len(table)),
     column_config={
         "Puan": st.column_config.ProgressColumn("Puan", min_value=0, max_value=100, format="%d"),
-        "Kaynak": st.column_config.LinkColumn("Kaynak", display_text="Sicili aç"),
+        "Kaynak": st.column_config.LinkColumn("Kaynak", display_text="Kaynağı aç"),
     },
 )
 csv_column, xlsx_column, _ = st.columns([1, 1, 2])
@@ -99,7 +101,7 @@ with st.expander("Adayın puan ve kaynak ayrıntıları"):
     selected = st.selectbox(
         "İncelenecek aday", range(len(filtered)), index=None, placeholder="Aday seçin",
         format_func=lambda index: " · ".join(filter(None, (
-            filtered[index]["name"], filtered[index]["lead_key"], filtered[index]["department"],
+            filtered[index]["name"], filtered[index]["lead_key"], filtered[index]["city"],
         ))),
     )
     if selected is not None:
@@ -109,7 +111,7 @@ with st.expander("Adayın puan ve kaynak ayrıntıları"):
         st.dataframe(
             [{
                 "Yayıncı": proof["publisher"], "Kaynak": proof["url"], "Koşullar": proof["terms"],
-                "Kaynak güncellemesi": proof["updated_on"],
+                "Doğrulama tarihi": proof["updated_on"],
                 "Son kontrol": datetime.fromisoformat(proof["observed_at"]).strftime("%Y-%m-%d %H:%M %Z"),
             } for proof in record["sources"]],
             hide_index=True, width="stretch",
