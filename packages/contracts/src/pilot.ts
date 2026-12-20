@@ -323,7 +323,7 @@ export const pilotMetricsSummarySchema = z.object({
 export const pilotSecurityReadinessSchema = z.object({
   economicPhaseReady: z.boolean(),
   operationalDocumentsReady: z.boolean(),
-  malwareScannerMode: z.enum(['UNCONFIGURED', 'CLAMAV_LOCAL']),
+  malwareScannerMode: z.enum(['UNCONFIGURED', 'CLAMAV_LOCAL', 'CLAMAV_DAEMON']),
   storageProvider: z.string(),
   checks: z.array(
     z.object({

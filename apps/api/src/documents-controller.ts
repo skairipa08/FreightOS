@@ -108,6 +108,7 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { OperationsStoreModule } from './operations-store';
 import {
+  ClamAvDaemonScanner,
   ClamAvLocalScanner,
   LocalPrivateStorageProvider,
   S3CompatibleStorageProvider,
@@ -946,6 +947,7 @@ class TrackingController {
     S3CompatibleStorageProvider,
     UnconfiguredMalwareScanner,
     ClamAvLocalScanner,
+    ClamAvDaemonScanner,
     DocumentExtractionProvider,
     DocumentsService,
     CmrService,

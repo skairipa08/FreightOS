@@ -51,6 +51,7 @@ import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
 import {
   buildRandomStorageKey,
+  ClamAvDaemonScanner,
   ClamAvLocalScanner,
   LocalPrivateStorageProvider,
   UnconfiguredMalwareScanner,
@@ -210,7 +211,7 @@ function serializeSms(row: SmsDispatchLog) {
 @Injectable()
 export class DriverPortalService {
   private readonly storage: LocalPrivateStorageProvider;
-  private readonly scanner: ClamAvLocalScanner | UnconfiguredMalwareScanner;
+  private readonly scanner: ClamAvDaemonScanner | ClamAvLocalScanner | UnconfiguredMalwareScanner;
 
   constructor(
     private readonly db: Database,
@@ -219,9 +220,11 @@ export class DriverPortalService {
     @Optional() @Inject(CONFIG) private readonly config?: Config,
   ) {
     this.storage = new LocalPrivateStorageProvider(config);
-    this.scanner = config?.documents.malwareScannerMode === 'CLAMAV_LOCAL'
-      ? new ClamAvLocalScanner(config)
-      : new UnconfiguredMalwareScanner();
+    this.scanner = config?.documents.malwareScannerMode === 'CLAMAV_DAEMON'
+      ? new ClamAvDaemonScanner(config)
+      : config?.documents.malwareScannerMode === 'CLAMAV_LOCAL'
+        ? new ClamAvLocalScanner(config)
+        : new UnconfiguredMalwareScanner();
   }
 
   private isSecureCookie() {

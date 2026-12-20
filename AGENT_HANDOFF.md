@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Antigravity |
 | Model | Gemini |
-| Aktif sprint | RC-02 rota, HGS/trafik, CPIE, mesajlaşma ve birim maliyet denetimi |
-| Aktif Git dalı | codex/rc-02 |
-| Başlangıç commit'i | `ce607c0` |
-| Son checkpoint commit'i | `codex/rc-02` (taslak PR bekleniyor) |
-| Görev başlangıç zamanı | 2026-12-20T15:05:03+03:00 |
-| Son güncelleme zamanı | 2026-12-20T15:18:00+03:00 |
+| Aktif sprint | RC-03 tekrarlanabilir dağıtım, kalıcı ClamAV, yedekleme ve izleme |
+| Aktif Git dalı | codex/rc-03 |
+| Başlangıç commit'i | `3dee30f` |
+| Son checkpoint commit'i | `codex/rc-03` (taslak PR bekleniyor) |
+| Görev başlangıç zamanı | 2026-12-20T15:12:41+03:00 |
+| Son güncelleme zamanı | 2026-12-20T15:25:00+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/marmara_routing_cpie_audit |
-| Sonraki görev | RC-02 taslak PR incelemesini ve eksik dış sağlayıcı anahtarları / maliyet onaylarını (`docs/pilot-readiness/RC-02.md`) değerlendir. |
+| Sonraki görev | RC-03 taslak PR incelemesini, canlı Docker sunucu testini ve açık NO-GO kapılarını (`docs/pilot-readiness/RC-03.md`) değerlendir. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

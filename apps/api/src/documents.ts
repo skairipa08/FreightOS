@@ -55,6 +55,7 @@ import { Memberships } from './memberships';
 import { operationConflict, OperationsStore } from './operations-store';
 import {
   buildRandomStorageKey,
+  ClamAvDaemonScanner,
   ClamAvLocalScanner,
   LocalPrivateStorageProvider,
   UnconfiguredMalwareScanner,
@@ -218,6 +219,7 @@ export class DocumentsService {
     private readonly scanner: UnconfiguredMalwareScanner,
     @Optional() @Inject(CONFIG) private readonly config?: Config,
     @Optional() private readonly clamAvScanner?: ClamAvLocalScanner,
+    @Optional() private readonly clamAvDaemonScanner?: ClamAvDaemonScanner,
   ) {}
 
   private isProductionMode(): boolean {
@@ -673,9 +675,12 @@ export class DocumentsService {
 
     const contentHash = sha256Hex(bytes);
     const storageKey = buildRandomStorageKey(scope.organizationId, existingVersion.mimeType);
-    const activeScanner = this.config?.documents.malwareScannerMode === 'CLAMAV_LOCAL' && this.clamAvScanner
-      ? this.clamAvScanner
-      : this.scanner;
+    const mode = this.config?.documents.malwareScannerMode;
+    const activeScanner = mode === 'CLAMAV_DAEMON' && this.clamAvDaemonScanner
+      ? this.clamAvDaemonScanner
+      : mode === 'CLAMAV_LOCAL' && this.clamAvScanner
+        ? this.clamAvScanner
+        : this.scanner;
     const scanResult = await activeScanner.scan(bytes, existingVersion.mimeType);
 
     await this.storage.put(storageKey, bytes, existingVersion.mimeType);

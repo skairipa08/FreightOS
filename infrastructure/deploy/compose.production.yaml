@@ -1,0 +1,192 @@
+name: freightos-deploy
+
+services:
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN zorunludur}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    networks:
+      - edge
+      - internal
+    mem_limit: 256m
+    cpus: 0.50
+
+  database:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-freightos}
+      POSTGRES_USER: ${POSTGRES_USER:-freightos}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD zorunludur}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-freightos} -d ${POSTGRES_DB:-freightos}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - internal
+    mem_limit: 2g
+    cpus: 1.50
+    security_opt:
+      - no-new-privileges:true
+
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "false"
+      CLAMAV_NO_MILTERD: "true"
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+    networks:
+      - internal
+    mem_limit: 2g
+    cpus: 1.00
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infrastructure/deploy/Dockerfile.api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: "3001"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-freightos}:${DB_PASSWORD}@database:5432/${POSTGRES_DB:-freightos}?schema=public
+      WEB_ORIGINS: https://${APP_DOMAIN}
+      SWAGGER_ENABLED: "false"
+      DOCUMENT_STORAGE_ROOT: /data/private-documents
+      MALWARE_SCANNER_MODE: CLAMAV_DAEMON
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
+      CLAMD_TIMEOUT_MS: "15000"
+      DOCUMENTS_ALLOW_UNSCANNED_RELEASE: "false"
+      DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK: "true"
+      PILOT_OPERATIONAL_DOCUMENTS_ENABLED: ${PILOT_OPERATIONAL_DOCUMENTS_ENABLED:-false}
+      ROUTING_ALLOW_FIXTURE: "false"
+      WEATHER_ALLOW_FIXTURE: "false"
+      OCR_ALLOW_FIXTURE: "false"
+      ROUTING_PRIMARY_PROVIDER: ${ROUTING_PRIMARY_PROVIDER:-}
+      ROUTING_FALLBACK_PROVIDER: ${ROUTING_FALLBACK_PROVIDER:-}
+      HERE_API_KEY: ${HERE_API_KEY:-}
+      PTV_API_KEY: ${PTV_API_KEY:-}
+      CUSTOM_ROUTING_BASE_URL: ${CUSTOM_ROUTING_BASE_URL:-}
+      CUSTOM_ROUTING_API_KEY: ${CUSTOM_ROUTING_API_KEY:-}
+      MET_NORWAY_CONTACT: ${MET_NORWAY_CONTACT:-}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-UNCONFIGURED}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMS_PROVIDER: ${SMS_PROVIDER:-UNCONFIGURED}
+      NETGSM_USERCODE: ${NETGSM_USERCODE:-}
+      NETGSM_PASSWORD: ${NETGSM_PASSWORD:-}
+      NETGSM_MSGHEADER: ${NETGSM_MSGHEADER:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      PROVIDER_UNIT_COST_CURRENCY: ${PROVIDER_UNIT_COST_CURRENCY:-}
+      PROVIDER_UNIT_COST_ROUTING_MINOR: ${PROVIDER_UNIT_COST_ROUTING_MINOR:-}
+      PROVIDER_UNIT_COST_TRAFFIC_MINOR: ${PROVIDER_UNIT_COST_TRAFFIC_MINOR:-}
+      PROVIDER_UNIT_COST_WEATHER_MINOR: ${PROVIDER_UNIT_COST_WEATHER_MINOR:-}
+      PROVIDER_UNIT_COST_SMS_MINOR: ${PROVIDER_UNIT_COST_SMS_MINOR:-}
+      PROVIDER_UNIT_COST_EMAIL_MINOR: ${PROVIDER_UNIT_COST_EMAIL_MINOR:-}
+      PROVIDER_UNIT_COST_STORAGE_MINOR: ${PROVIDER_UNIT_COST_STORAGE_MINOR:-}
+    volumes:
+      - private-documents:/data/private-documents
+    depends_on:
+      database:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/api/v1/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    networks:
+      - internal
+    mem_limit: 1g
+    cpus: 1.00
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infrastructure/deploy/Dockerfile.web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://api:3001
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    networks:
+      - internal
+    mem_limit: 768m
+    cpus: 0.75
+    security_opt:
+      - no-new-privileges:true
+
+  backup:
+    profiles: ["backup"]
+    image: postgis/postgis:17-3.5
+    restart: "no"
+    environment:
+      PGHOST: database
+      PGUSER: ${POSTGRES_USER:-freightos}
+      PGDATABASE: ${POSTGRES_DB:-freightos}
+      PGPASSWORD: ${DB_PASSWORD:?DB_PASSWORD zorunludur}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./backup-postgres.sh:/usr/local/bin/backup-postgres.sh:ro
+      - backups:/backups
+      - private-documents:/data/private-documents:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup-postgres.sh"]
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - internal
+    mem_limit: 512m
+    cpus: 0.50
+
+networks:
+  edge:
+  internal:
+    internal: true
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  clamav-db:
+  private-documents:
+  backups:
