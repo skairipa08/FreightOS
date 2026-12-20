@@ -1036,4 +1036,6 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
   assert.equal(plan.ledger.total, '50.00');
   assert.equal(plan.ledger.settled, true);
   assert.equal(plan.ledger.difference, '-1.00');
+  assert.equal(plan.ledger.recordedProfit,'169.00');
+  assert.equal(result.ledger.recordedProfit,null);
 });

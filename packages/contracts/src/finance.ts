@@ -88,6 +88,7 @@ export const calculationBase = z.strictObject({
   catalogCurveId: idSchema.optional(), emptyCurveProfileId: idSchema.optional(),
   mission: z.enum(['LONG_HAUL', 'REGIONAL', 'URBAN', 'MIXED']).optional(),
   emptyConfiguration: z.enum(['MATCH_LOADED', 'TRACTOR_SOLO']).optional(),
+  routeLabel: z.string().trim().min(1).max(500).optional(),
   loadedKm: decimalInput, emptyKm: decimalInput, driveHours: decimalInput, waitHours: decimalInput,
   vehicleDays: decimalInput, loadedGrossKg: decimalInput.optional(), emptyGrossKg: decimalInput.optional(),
   revenue: decimalInput.optional(), fuelPrice: decimalInput.optional(), consumptionMultiplier: decimalInput.optional(),
@@ -128,7 +129,12 @@ export const estimateView = z.object({
 });
 export const scenariosInput = z.strictObject({ scenarios: z.array(calculationInput).length(3) });
 export const scenariosView = z.array(z.object({ title: name, result: calculationResult }));
+export const amountBasis = z.enum(['MEASURED','ALLOCATED','ESTIMATED']);
 export const entryInput = z.strictObject({
+  basis: amountBasis.optional(),
+  origin: z.enum(['MANUAL','FUEL_RECEIPT','INVOICE','HGS']).optional(),
+  waitingLocation: name.optional(),
+  allocationRule: name.optional(),
   taxBasis:z.enum(['NET','GROSS']).optional(),
   id: idSchema, category: z.union([costCategory, z.enum(['FREIGHT', 'EXTRA_REVENUE'])]),
   currency: financeCurrency, quantity: decimalInput, unitPrice: decimalInput,
@@ -147,16 +153,34 @@ export const actualSummary = z.object({
   currency: financeCurrency, knownCosts: amount, knownRevenue: amount, cost: amount.nullable(), profit: amount.nullable(),
   missing: z.array(z.string()), entries: z.array(entryView),
 });
+export const tripEconomics = z.object({
+  margin: amount.nullable(), profitPerKm: amount.nullable(), emptyKm: amount.nullable(),
+  emptyShare: amount.nullable(), allocatedEmptyCost: amount.nullable(),
+});
+export const fleetResult = z.object({
+  tripId: idSchema, reference: z.string(), vehicleId: idSchema, vehicle: z.string(), route: z.string().nullable(),
+  customer: z.string().nullable(), currency: financeCurrency, profit: amount, revenue: amount, cost: amount,
+  waiting: z.array(z.object({ location:z.string().nullable(), cost:amount })),
+  basis: z.enum(['NET','GROSS']), economics: tripEconomics,
+});
 export const financeOverview = z.object({
+  fleet: fleetResult.array().optional(),
   costs: z.array(entryView), revenue: z.array(entryView), incompleteTrips: z.number(), completeTrips: z.number(),
-  totals: z.array(z.object({ currency: financeCurrency, revenue: amount, cost: amount, profit: amount,
+  totals: z.array(z.object({ basis:z.enum(['NET','GROSS']).optional(), currency: financeCurrency, revenue: amount, cost: amount, profit: amount,
     margin: amount.nullable(), costPerKm: amount.nullable(), withDistance: z.number(), profitable: z.number(), loss: z.number() })),
 });
-export const finalizeInput = z.strictObject({ currency: financeCurrency, estimateId: idSchema, exchange: z.array(exchangeInput).max(12).default([]), reason: name });
+export const finalizeInput = z.strictObject({
+  customer: name.optional(), pickupOdometer: z.number().int().nonnegative().optional(),
+  currency: financeCurrency, estimateId: idSchema, exchange: z.array(exchangeInput).max(12).default([]), reason: name });
 export const varianceView = z.object({
+  economics: tripEconomics.optional(),
+  quote: z.object({engine:z.string(), rates:z.string().nullable(),route:z.string().nullable(),loadedKm:amount.nullable(),emptyKm:amount.nullable()}).nullable().optional(),
+  approval: z.object({ at:z.iso.datetime(), actorId:idSchema, reason:z.string(), basis:z.enum(['NET','GROSS']), customer:z.string().nullable() }).nullable().optional(),
+  adjustments: z.array(z.object({id:idSchema, at:z.iso.datetime(), reason:z.string(), approvedBy:idSchema, estimateId:idSchema})).optional(),
   actual: actualSummary, estimate: estimateView.nullable(),
   operations: z.object({ warnings: z.array(z.string()), hours: z.number().nullable(), km: z.number().nullable() }),
   delta: amount.nullable(), deltaRatio: amount.nullable(), revenueEffect: amount.nullable(), costEffect: amount.nullable(), categories: z.array(z.object({ category: z.string(),
+    bases: amountBasis.array().optional(), reasons: z.string().array().optional(),
     estimated: amount.nullable(), actual: amount.nullable(), difference: amount.nullable(), ratio: amount.nullable() })),
 });
 export type FinanceProfileInput = z.infer<typeof profileInput>;

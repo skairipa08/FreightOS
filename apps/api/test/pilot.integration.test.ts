@@ -411,7 +411,7 @@ test('Sprint 11 · Pilot Decision, Telemetry, Security, CPIE Actuals & Calibrati
       quantity: '1',
       unitPrice: '16.00',
       unit: 'trip',
-      description: 'HGS Toll Actual',
+      description: 'HGS Toll Actual', externalRef:'HGS-'+suf, origin:'HGS',basis:'MEASURED',taxBasis:'NET',
       transactionOn: '2026-12-15',
       source: { label: 'HGS_RECEIPT', evidence: 'A' },
     });
@@ -440,7 +440,7 @@ test('Sprint 11 · Pilot Decision, Telemetry, Security, CPIE Actuals & Calibrati
     .set('Origin', origin)
     .set('Cookie', ownerCookie)
     .set('X-Organization-Id', orgId)
-    .send({ currency: 'EUR', estimateId: estId, reason: 'Pilot sefer mutabakatı' });
+    .send({ currency: 'EUR', estimateId: estId, reason: 'Pilot sefer mutabakatı', pickupOdometer:100012, customer:'Test alıcı' });
   assert.equal(reconRes.status, 201);
 
   // VIEWER blocked from actuals & calibration
@@ -465,19 +465,55 @@ test('Sprint 11 · Pilot Decision, Telemetry, Security, CPIE Actuals & Calibrati
     .send({ targetScope: 'CONSUMPTION_MULTIPLIER', tripIds: [trip.id], rationale: 'Attempt from purchase only' });
   assert.equal(consCalFail.status, 409);
 
-  // Toll calibration proposal succeeds as versioned PROPOSED record and requires human approval
+  const headers={Origin:origin,Cookie:ownerCookie,'X-Organization-Id':orgId};
+  const costs=api+'/finance/trips/'+trip.id+'/costs';
+  const tollEntry=addToll.body.details;
+  await server.post(costs).set(headers).send(tollEntry).expect(201);
+  await server.post(costs).set(headers).send({...tollEntry,id:randomUUID(),externalRef:'hgs-'+suf}).expect(409);
+  const view=(await server.get(api+'/finance/trips/'+trip.id+'/variance').set(headers).expect(200)).body;
+  assert.equal(view.approval.customer,'Test alıcı');
+  assert.equal(view.economics.emptyKm,'12');
+  assert.equal(view.economics.allocatedEmptyCost,'14.14');
+  assert.equal(view.actual.profit,'288.00');
+  assert.equal(estCreate.body.snapshot.route.originCity,'Gemlik');
+  assert.match(estCreate.body.snapshot.versions.rates,/^[a-f0-9]{64}$/);
+  const calibration=api+'/pilot/calibration/proposals';
+  const request={targetScope:'TOLL_FACTOR',tripIds:[trip.id,trip.id],rationale:'HGS fiili geçiş farkı'};
+  await server.post(calibration).set(headers).send(request).expect(409);
+  const tripIds=[trip.id];
+  for(const index of [1,2]){
+    const job=await db.freightListing.create({data:{...freight,id:randomUUID()}});
+    const next=await db.trip.create({data:{...trip,id:randomUUID(),freightId:job.id,reference:'PLT-'+suf+'-'+index,
+      snapshot:JSON.parse(JSON.stringify(trip.snapshot))}});
+    tripIds.push(next.id);
+    const estimate=await server.post(api+'/finance/estimates').set(headers).send({...estCreate.body.snapshot.input,
+      id:randomUUID(),tripId:next.id,freightId:job.id}).expect(201);
+    const path=api+'/finance/trips/'+next.id;
+    for(const entry of [addRev,addFuelPurchase,addToll,addBrokerZero]){
+      const body={...entry.body.details,id:randomUUID(),externalRef:randomUUID()};
+      await server.post(path+(entry===addRev?'/revenue':'/costs')).set(headers).send(body).expect(201);
+    }
+    await server.post(path+'/reconcile').set(headers).send({currency:'EUR',estimateId:estimate.body.id,reason:'Belgeler doğrulandı'}).expect(201);
+  }
+  await server.post(calibration).set(headers).send({...request,tripIds,vehicleId:randomUUID()}).expect(409);
+  const company=(await server.post(calibration).set(headers).send({...request,tripIds}).expect(201)).body;
+  assert.equal(company.vehicleId,null);
+  const vehicleRequest={...request,tripIds,vehicleId:tractor.id};
+
   const tollCal = await server
     .post(`${api}/pilot/calibration/proposals`)
     .set('Origin', origin)
     .set('Cookie', ownerCookie)
     .set('X-Organization-Id', orgId)
-    .send({ targetScope: 'TOLL_FACTOR', tripIds: [trip.id, trip.id], rationale: 'HGS fiili geçiş farkı' });
+    .send(vehicleRequest);
   assert.equal(tollCal.status, 201);
   const proposal = cpieCalibrationProposalViewSchema.parse(tollCal.body);
   assert.equal(proposal.status, 'PROPOSED');
-  assert.equal(proposal.evidenceCount, 1);
-  assert.deepEqual(proposal.evidenceTripIds, [trip.id]);
-  assert.equal(proposal.versionNumber, 1);
+  assert.equal(proposal.evidenceCount, 3);
+  assert.deepEqual(proposal.evidenceTripIds, [...tripIds].sort());
+  assert.equal(proposal.versionNumber, 2);
+  assert.equal(proposal.vehicleId,tractor.id);
+  assert.equal((await server.post(calibration).set(headers).send(vehicleRequest).expect(201)).body.id,proposal.id);
 
   const reviewRes = await server
     .patch(`${api}/pilot/calibration/proposals/${proposal.id}/review`)
@@ -489,6 +525,29 @@ test('Sprint 11 · Pilot Decision, Telemetry, Security, CPIE Actuals & Calibrati
   const reviewed = cpieCalibrationProposalViewSchema.parse(reviewRes.body);
   assert.equal(reviewed.status, 'APPROVED');
 
+  const review=(id:string,decision:string)=>server.patch(calibration+'/'+id+'/review').set(headers).send({decision,reviewNote:'İnsan incelemesi'});
+  const active=async()=>cpieCalibrationProposalViewSchema.array().parse((await server.get(calibration).set(headers).expect(200)).body).filter(p=>p.active);
+  assert.equal((await active())[0]?.id,proposal.id);
+  const second=(await server.post(calibration).set(headers).send({...vehicleRequest,rationale:'İkinci araç sürümü'}).expect(201)).body;
+  await review(second.id,'APPROVED').expect(200);
+  assert.equal((await active())[0]?.id,second.id);
+  await review(second.id,'ROLLBACK').expect(200);
+  assert.equal((await active())[0]?.id,proposal.id);
+  const undone=await review(proposal.id,'ROLLBACK').expect(200);
+  assert.equal(undone.body.status,'ROLLED_BACK');
+  assert.equal(undone.body.reviewedById,reviewed.reviewedById);
+  const cash={...tollEntry,id:randomUUID(),externalRef:randomUUID(),classification:'CASH_ONLY'};
+  await server.post(costs).set(headers).send(cash).expect(201);
+  const stale=await server.get(api+'/pilot/trips/'+trip.id+'/actuals').set(headers).expect(200);
+  assert.equal(stale.body.totals.actualProfit,null);
+  assert.equal((await active()).length,0);
+  await review(company.id,'APPROVED').expect(409);
+  const refreshed=await server.post(api+'/finance/trips/'+trip.id+'/reconcile').set(headers)
+    .send({currency:'EUR',estimateId:estId,reason:'Nakit kontrolü'}).expect(201);
+  assert.equal(refreshed.body.profit,'288.00');
+  assert.equal((await server.get(api+'/pilot/trips/'+trip.id+'/actuals').set(headers)).body.totals.actualProfit,'288.00');
+  const history=(await server.get(api+'/finance/trips/'+trip.id+'/variance').set(headers)).body.adjustments;
+  assert.equal(history.length,2);
   // Verify old FinancialEstimate snapshot remained untouched
   const estCheck = await db.financialEstimate.findUniqueOrThrow({ where: { id: estId } });
   assert.equal(estCheck.totalCost?.toFixed(2), estCreate.body.result.totalCost);

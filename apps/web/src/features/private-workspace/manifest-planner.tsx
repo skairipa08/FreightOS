@@ -1525,6 +1525,11 @@ export function ManifestPlanner({
                           {money(plan.ledger.actualRevenue, currency)}· Δ {money(plan.ledger.difference, currency)}
                         </p>
                       )}
+                      {plan.ledger.recordedProfit != null && <p>
+                        {tr('Mutabakatlı kayıtların kârı', 'Reconciled profit', 'Abgestimmter Gewinn')} · {money(plan.ledger.recordedProfit,currency)}
+                        {' · Δ '}{money(plan.ledger.profitDifference??null,currency)}
+                        {plan.ledger.profitDifference==null && tr(' · Tahmin kapsamı eksik',' · Incomplete estimate',' · Unvollständige Schätzung')}
+                      </p>}
                       {plan.ledger.costDifference && (
                         <p>
                           Δ {tr('Gider', 'Costs', 'Kosten')} {money(plan.ledger.costDifference, currency)}

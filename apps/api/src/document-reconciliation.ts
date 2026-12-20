@@ -424,6 +424,11 @@ export class DocumentReconciliationService {
             description: (alloc.description ?? `${invoice.issuerName} ${invoice.invoiceNumber}`).slice(0, 120),
             transactionOn: txDate,
             tax: taxNum,
+            origin: 'INVOICE',
+            taxBasis: invoice.taxBasis === 'GROSS' ? 'GROSS' : 'NET',
+            ...(invoice.netAmount.eq(netNum) && invoice.taxAmount.eq(taxNum)
+              ? {basis:'MEASURED' as const}
+              : {basis:'ALLOCATED' as const, allocationRule: 'Fatura satırı / sefer payı'}),
             externalRef,
             source: {
               label: `INVOICE:${invoice.invoiceNumber}`.slice(0, 120),
