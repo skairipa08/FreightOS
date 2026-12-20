@@ -19,16 +19,54 @@ interface TollOverlayPayload {
   plazas: TollOverlayAsset[];
 }
 
-export function PilotMap({ routes, selected, point, blocked, showTollAssets = true }: {
+export interface PilotMapWeatherPoint {
+  lat: number;
+  lng: number;
+  label?: string;
+  temperatureC: string | null;
+  windSpeedKmh: string | null;
+  roadRiskLevel: string | null;
+  provider: string;
+}
+
+export interface PilotMapTrafficBadge {
+  trafficIndex: number | null;
+  trafficIndexAnadolu: number | null;
+  trafficIndexAvrupa: number | null;
+  activeClosureCount: number;
+  sourceLabel?: string;
+}
+
+const RISK_COLORS: Record<string, string> = {
+  SEVERE: '#b42318',
+  HIGH: '#c2410c',
+  MODERATE: '#b45309',
+  LOW: '#15803d',
+  UNAVAILABLE: '#64748b',
+};
+
+export function PilotMap({
+  routes,
+  selected,
+  point,
+  blocked,
+  showTollAssets = true,
+  weatherPoints,
+  trafficBadge,
+}: {
   routes?: readonly { alternativeId: string; legs: readonly { geometry: [number, number][] }[] }[];
   selected?: string;
   blocked?: [number, number][][];
   point?: { lng: number; lat: number };
   showTollAssets?: boolean;
+  weatherPoints?: readonly PilotMapWeatherPoint[];
+  trafficBadge?: PilotMapTrafficBadge | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const { tr } = useMarketCopy();
   const [failed, setFailed] = useState(false);
+  const [tollsVisible, setTollsVisible] = useState(showTollAssets);
+  const [weatherVisible, setWeatherVisible] = useState(Boolean(weatherPoints?.length));
   const [overlayMeta, setOverlayMeta] = useState<{ bridges: number; plazas: number } | null>(null);
   const lng = point?.lng, lat = point?.lat;
 
@@ -54,7 +92,7 @@ export function PilotMap({ routes, selected, point, blocked, showTollAssets = tr
         geometry: { type: 'Point'; coordinates: [number, number] };
       }> = [];
 
-      if (showTollAssets) {
+      if (tollsVisible) {
         try {
           const resp = await fetch('/turkey-toll-assets.json');
           if (resp.ok) {
@@ -73,6 +111,21 @@ export function PilotMap({ routes, selected, point, blocked, showTollAssets = tr
           // Optional overlay only; never block map rendering
         }
       }
+
+      const wxFeatures = weatherVisible
+        ? (weatherPoints ?? []).map(w => ({
+            type: 'Feature' as const,
+            properties: {
+              label: w.label ?? `${w.lat.toFixed(2)}, ${w.lng.toFixed(2)}`,
+              temp: w.temperatureC ?? '—',
+              wind: w.windSpeedKmh ?? '—',
+              risk: w.roadRiskLevel ?? 'UNAVAILABLE',
+              color: RISK_COLORS[w.roadRiskLevel ?? 'UNAVAILABLE'] ?? '#64748b',
+              provider: w.provider,
+            },
+            geometry: { type: 'Point' as const, coordinates: [w.lng, w.lat] as [number, number] },
+          }))
+        : [];
 
       if (!host.current || closed) return;
       const defaultCenter: [number, number] = [lng ?? 34.8, lat ?? 39.2];
@@ -93,6 +146,10 @@ export function PilotMap({ routes, selected, point, blocked, showTollAssets = tr
             tolls: {
               type: 'geojson',
               data: { type: 'FeatureCollection', features: tollFeatures },
+            },
+            weather: {
+              type: 'geojson',
+              data: { type: 'FeatureCollection', features: wxFeatures },
             },
             blocked: {
               type: 'geojson',
@@ -166,29 +223,40 @@ export function PilotMap({ routes, selected, point, blocked, showTollAssets = tr
                 'circle-stroke-color': '#ffffff',
               },
             },
+            {
+              id: 'weather-risk',
+              type: 'circle',
+              source: 'weather',
+              paint: {
+                'circle-radius': 7,
+                'circle-color': ['get', 'color'],
+                'circle-opacity': 0.85,
+                'circle-stroke-width': 2,
+                'circle-stroke-color': '#ffffff',
+              },
+            },
           ],
         },
       });
 
       const activeMap = map;
-      activeMap.on('click', 'toll-bridges', e => {
+      for (const layerId of ['toll-bridges', 'toll-plazas']) {
+        activeMap.on('click', layerId, e => {
+          const feat = e.features?.[0];
+          if (!feat || feat.geometry.type !== 'Point') return;
+          new Popup({ closeButton: false })
+            .setLngLat(feat.geometry.coordinates as [number, number])
+            .setText(`${String(feat.properties?.name ?? '')} (${String(feat.properties?.op ?? '')})`)
+            .addTo(activeMap);
+        });
+      }
+      activeMap.on('click', 'weather-risk', e => {
         const feat = e.features?.[0];
         if (!feat || feat.geometry.type !== 'Point') return;
-        const name = String(feat.properties?.name ?? '');
-        const op = String(feat.properties?.op ?? '');
+        const p = feat.properties ?? {};
         new Popup({ closeButton: false })
           .setLngLat(feat.geometry.coordinates as [number, number])
-          .setText(`${name} (${op})`)
-          .addTo(activeMap);
-      });
-      activeMap.on('click', 'toll-plazas', e => {
-        const feat = e.features?.[0];
-        if (!feat || feat.geometry.type !== 'Point') return;
-        const name = String(feat.properties?.name ?? '');
-        const op = String(feat.properties?.op ?? '');
-        new Popup({ closeButton: false })
-          .setLngLat(feat.geometry.coordinates as [number, number])
-          .setText(`${name} (${op})`)
+          .setText(`${String(p.label)} · ${String(p.temp)}°C · ${String(p.wind)} km/h · Risk: ${String(p.risk)} (${String(p.provider)})`)
           .addTo(activeMap);
       });
 
@@ -201,15 +269,69 @@ export function PilotMap({ routes, selected, point, blocked, showTollAssets = tr
       if (!bounds.isEmpty()) activeMap.fitBounds(bounds, { padding: 32, duration: 0 });
     }).catch(() => { if (!closed) setFailed(true); });
     return () => { closed = true; map?.remove(); };
-  }, [routes, selected, lng, lat, blocked, showTollAssets]);
+  }, [routes, selected, lng, lat, blocked, tollsVisible, weatherVisible, weatherPoints]);
 
   return (
-    <div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 12 }}>
+        <button
+          type="button"
+          onClick={() => setTollsVisible(v => !v)}
+          aria-pressed={tollsVisible}
+          style={{
+            padding: '4px 10px',
+            borderRadius: 6,
+            border: '1px solid var(--border, #cbd5e1)',
+            background: tollsVisible ? '#005ea8' : 'transparent',
+            color: tollsVisible ? '#ffffff' : 'inherit',
+            cursor: 'pointer',
+          }}
+        >
+          {tr('Köprü & Gişeler', 'Bridges & Plazas', 'Brücken & Maut')}
+        </button>
+        {Boolean(weatherPoints?.length) && (
+          <button
+            type="button"
+            onClick={() => setWeatherVisible(v => !v)}
+            aria-pressed={weatherVisible}
+            style={{
+              padding: '4px 10px',
+              borderRadius: 6,
+              border: '1px solid var(--border, #cbd5e1)',
+              background: weatherVisible ? '#b45309' : 'transparent',
+              color: weatherVisible ? '#ffffff' : 'inherit',
+              cursor: 'pointer',
+            }}
+          >
+            {tr('Hava & Yol Riski', 'Weather & Road Risk', 'Wetter & Risiko')}
+          </button>
+        )}
+        {trafficBadge && (
+          <span
+            role="status"
+            style={{
+              marginLeft: 'auto',
+              padding: '3px 8px',
+              borderRadius: 6,
+              background: '#eef2f5',
+              color: '#0f172a',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {trafficBadge.trafficIndex !== null
+              ? `${tr('İBB Trafik', 'IBB Traffic', 'IBB Verkehr')}: %${trafficBadge.trafficIndex}`
+              : tr('Trafik: Yok', 'Traffic: N/A', 'Verkehr: k.A.')}
+            {trafficBadge.trafficIndexAnadolu !== null ? ` (An %${trafficBadge.trafficIndexAnadolu}` : ''}
+            {trafficBadge.trafficIndexAvrupa !== null ? ` / Av %${trafficBadge.trafficIndexAvrupa})` : trafficBadge.trafficIndexAnadolu !== null ? ')' : ''}
+            {` · ${tr('KGM Kapalı', 'KGM Closures', 'KGM Sperren')}: ${trafficBadge.activeClosureCount}`}
+          </span>
+        )}
+      </div>
       <div
         ref={host}
         style={{ height: 320, width: '100%' }}
         role="region"
-        aria-label={tr('Türkiye ulusal karayolu ve geçiş haritası', 'Turkey national road and toll map', 'Türkei Fernstraßen- und Mautkarte')}
+        aria-label={tr('Türkiye ulusal karayolu, geçiş, trafik ve hava haritası', 'Turkey national road, toll, traffic and weather map', 'Türkei Fernstraßen-, Maut-, Verkehrs- und Wetterkarte')}
       />
       {failed && (
         <p role="status">
@@ -217,20 +339,12 @@ export function PilotMap({ routes, selected, point, blocked, showTollAssets = tr
         </p>
       )}
       <small>
-        {tr(
-          'Türkiye ana yolları',
-          'Turkey main roads',
-          'Türkei Hauptstraßen',
-        )}
-        {overlayMeta
+        {tr('Türkiye ana yolları', 'Turkey main roads', 'Türkei Hauptstraßen')}
+        {overlayMeta && tollsVisible
           ? ` · ${overlayMeta.bridges} ${tr('köprü', 'bridges', 'Brücken')}, ${overlayMeta.plazas} ${tr('gişe', 'plazas', 'Mautstellen')}`
           : ''}
-        {' · © OpenStreetMap contributors · ODbL / KGM 2026 · '}
-        {tr(
-          'Kamyon navigasyonu için kullanmayın.',
-          'Do not use for truck navigation.',
-          'Nicht zur Lkw-Navigation verwenden.',
-        )}
+        {' · © OpenStreetMap contributors · ODbL / KGM 2026 / İBB Açık Veri / MET Norway CC BY 4.0 · '}
+        {tr('Kamyon navigasyonu için kullanmayın.', 'Do not use for truck navigation.', 'Nicht zur Lkw-Navigation verwenden.')}
       </small>
     </div>
   );
