@@ -21,6 +21,17 @@ enum FreightStatus {
 }
 
 enum AuditAction {
+  DRIVER_LINK_CREATED
+  DRIVER_LINK_EXCHANGED
+  DRIVER_LINK_REVOKED
+  DRIVER_EVENT_RECORDED
+  SMS_SANDBOX_DISPATCHED
+  DATA_IMPORT_PREVIEWED
+  DATA_IMPORT_COMMITTED
+  DATA_EXPORT_REQUESTED
+  DATA_EXPORT_READY
+  DATA_EXPORT_DOWNLOADED
+  DATA_EXPORT_FAILED
   TRUST_REQUESTED
   TRUST_REVIEWED
   TRUST_EXPORTED
@@ -204,6 +215,12 @@ model Organization {
   documentIdempotencyKeys DocumentIdempotencyKey[]
   pilotDecisionRecords      PilotDecisionRecord[]
   cpieCalibrationProposals  CpieCalibrationProposal[]
+  driverAccessLinks         DriverAccessLink[]
+  driverTripEvents          DriverTripEvent[]
+  smsDispatchLogs           SmsDispatchLog[]
+  customerRecords           CustomerRecord[]
+  dataImportJobs            DataImportJob[]
+  dataExportJobs            DataExportJob[]
 }
 
 model UserActionToken {
@@ -790,6 +807,9 @@ model Trip {
   invoiceTripAllocations InvoiceTripAllocation[]
   waitDisputeCases WaitDisputeCase[]
   customerTrackingLinks CustomerTrackingLink[]
+  driverAccessLinks DriverAccessLink[]
+  driverTripEvents  DriverTripEvent[]
+  smsDispatchLogs   SmsDispatchLog[]
 
   @@unique([organizationId, id])
 
@@ -2269,4 +2289,210 @@ model SupplierBill {
   createdAt     DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([period, status])
+}
+
+// ---------------------------------------------------------------------------
+// PR-05: Mobile Driver Portal, SMS Sandbox Links & Excel/ZIP Data Portability
+// ---------------------------------------------------------------------------
+
+enum DriverLinkEventType {
+  ARRIVED_PICKUP
+  LOADING_COMPLETE
+  DEPARTED_PICKUP
+  ARRIVED_DELIVERY
+  DELIVERY_COMPLETE
+  WAITING_START
+  WAITING_END
+  NOTE
+}
+
+enum SmsDispatchPurpose {
+  DRIVER_LINK
+  DOCUMENT_LINK
+}
+
+enum SmsDispatchStatus {
+  SANDBOX_QUEUED
+  BLOCKED_PROVIDER
+  FAILED
+}
+
+enum ImportDatasetKind {
+  VEHICLES
+  DRIVERS
+  TRIPS
+  CUSTOMERS
+  FINANCE
+}
+
+enum ImportJobStatus {
+  PREVIEWED
+  COMMITTED
+  FAILED
+}
+
+enum ExportJobStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+  EXPIRED
+}
+
+model DriverAccessLink {
+  id                   String            @id @default(uuid()) @db.Uuid
+  organizationId       String            @db.Uuid
+  organization         Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tripId               String            @db.Uuid
+  trip                 Trip              @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  driverId             String?           @db.Uuid
+  createdById          String            @db.Uuid
+  tokenHash            String            @unique @db.Char(64)
+  sessionHash          String?           @unique @db.Char(64)
+  recipientName        String?           @db.VarChar(120)
+  recipientPhoneMasked String?           @db.VarChar(32)
+  expiresAt            DateTime          @db.Timestamptz(3)
+  exchangedAt          DateTime?         @db.Timestamptz(3)
+  lastUsedAt           DateTime?         @db.Timestamptz(3)
+  revokedAt            DateTime?         @db.Timestamptz(3)
+  revokedById          String?           @db.Uuid
+  exchangeCount        Int               @default(0)
+  maxExchanges         Int               @default(20)
+  idempotencyKey       String?           @db.VarChar(160)
+  version              Int               @default(1)
+  createdAt            DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime          @updatedAt @db.Timestamptz(3)
+  events               DriverTripEvent[]
+  smsLogs              SmsDispatchLog[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, tripId, createdAt])
+  @@index([expiresAt])
+}
+
+model DriverTripEvent {
+  id              String              @id @default(uuid()) @db.Uuid
+  organizationId  String              @db.Uuid
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tripId          String              @db.Uuid
+  trip            Trip                @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  accessLinkId    String              @db.Uuid
+  accessLink      DriverAccessLink    @relation(fields: [accessLinkId], references: [id], onDelete: Restrict)
+  idempotencyKey  String              @db.VarChar(160)
+  eventType       DriverLinkEventType
+  occurredAtUtc   DateTime            @db.Timestamptz(3)
+  receivedAtUtc   DateTime            @default(now()) @db.Timestamptz(3)
+  note            String?             @db.VarChar(500)
+  geoConsentGiven Boolean             @default(false)
+  geoLat          Float?
+  geoLng          Float?
+  geoAccuracyM    Float?
+  documentId      String?             @db.Uuid
+  epodId          String?             @db.Uuid
+  waitingMinutes  Int?
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, tripId, occurredAtUtc])
+  @@index([accessLinkId, createdAt])
+}
+
+model SmsDispatchLog {
+  id                 String             @id @default(uuid()) @db.Uuid
+  organizationId     String             @db.Uuid
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tripId             String?            @db.Uuid
+  trip               Trip?              @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  driverAccessLinkId String?            @db.Uuid
+  driverAccessLink   DriverAccessLink?  @relation(fields: [driverAccessLinkId], references: [id], onDelete: Restrict)
+  documentId         String?            @db.Uuid
+  createdById        String             @db.Uuid
+  idempotencyKey     String             @db.VarChar(160)
+  purpose            SmsDispatchPurpose
+  phoneMasked        String             @db.VarChar(32)
+  provider           String             @default("SANDBOX") @db.VarChar(32)
+  status             SmsDispatchStatus  @default(SANDBOX_QUEUED)
+  messagePreview     String             @db.VarChar(320)
+  errorDetail        String?            @db.VarChar(240)
+  createdAt          DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, tripId, createdAt])
+}
+
+model CustomerRecord {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String       @db.VarChar(160)
+  taxNumber      String?      @db.VarChar(40)
+  city           String?      @db.VarChar(120)
+  country        String?      @db.Char(2)
+  contactName    String?      @db.VarChar(120)
+  email          String?      @db.VarChar(254)
+  phone          String?      @db.VarChar(32)
+  notes          String?      @db.VarChar(500)
+  externalCode   String?      @db.VarChar(64)
+  archivedAt     DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, name])
+  @@index([organizationId, taxNumber])
+}
+
+model DataImportJob {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @db.Uuid
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdById    String            @db.Uuid
+  dataset        ImportDatasetKind
+  status         ImportJobStatus   @default(PREVIEWED)
+  fileName       String            @db.VarChar(160)
+  fileHash       String            @db.Char(64)
+  idempotencyKey String            @db.VarChar(160)
+  mapping        Json              @default("{}")
+  totalRows      Int               @default(0)
+  validRows      Int               @default(0)
+  duplicateRows  Int               @default(0)
+  errorRows      Int               @default(0)
+  committedRows  Int               @default(0)
+  errors         Json              @default("[]")
+  previewRows    Json              @default("[]")
+  committedAt    DateTime?         @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, dataset, createdAt])
+}
+
+model DataExportJob {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  requestedById  String          @db.Uuid
+  trustRequestId String?         @db.Uuid
+  status         ExportJobStatus @default(QUEUED)
+  storageKey     String?         @db.VarChar(256)
+  fileName       String?         @db.VarChar(160)
+  sizeBytes      Int?
+  contentHash    String?         @db.Char(64)
+  manifest       Json?
+  attempts       Int             @default(0)
+  maxAttempts    Int             @default(3)
+  errorDetail    String?         @db.VarChar(500)
+  expiresAt      DateTime        @db.Timestamptz(3)
+  readyAt        DateTime?       @db.Timestamptz(3)
+  downloadedAt   DateTime?       @db.Timestamptz(3)
+  downloadCount  Int             @default(0)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, status, createdAt])
+  @@index([expiresAt])
 }

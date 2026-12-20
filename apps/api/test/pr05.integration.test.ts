@@ -1,0 +1,285 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, before, describe, it } from 'node:test';
+import { PrismaClient } from '@prisma/client';
+import JSZip from 'jszip';
+import { buildXlsxBuffer } from '../src/data-portability-helpers';
+import { DataPortabilityService } from '../src/data-portability';
+import { DRIVER_SESSION_COOKIE, DriverPortalService } from '../src/driver-portal';
+import { AuditLogs } from '../src/audit-logs';
+import { Memberships } from '../src/memberships';
+import { OperationsStore } from '../src/operations-store';
+import type { Database } from '../src/database';
+import type { ApiRequest } from '../src/http';
+import type { Response } from 'express';
+
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+
+describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZIP Export)', () => {
+  let prisma: PrismaClient;
+  let driverPortal: DriverPortalService;
+  let portability: DataPortabilityService;
+  let orgAId: string;
+  let orgBId: string;
+  let userAId: string;
+  let userBId: string;
+  let tripAId: string;
+
+  function makeReq(orgId: string, userId: string, role = 'OWNER', cookie?: string): ApiRequest {
+    return {
+      requestId: randomUUID(),
+      headers: cookie ? { cookie } : {},
+      scope: { organizationId: orgId, userId, role },
+      session: { userId, id: randomUUID() },
+      ip: '127.0.0.1',
+      socket: { remoteAddress: '127.0.0.1' },
+      query: {},
+    } as unknown as ApiRequest;
+  }
+
+  function makeRes() {
+    const cookies: Record<string, string> = {};
+    const headers: Record<string, string> = {};
+    let sentBody: Buffer | null = null;
+    const res = {
+      cookie(name: string, value: string) { cookies[name] = value; },
+      setHeader(name: string, value: string) { headers[name] = value; },
+      send(body: Buffer) { sentBody = body; },
+      getCookie(name: string) { return cookies[name]; },
+      getHeader(name: string) { return headers[name]; },
+      getBody() { return sentBody; },
+    };
+    return res as unknown as Response & { getCookie: (n: string) => string; getHeader: (n: string) => string; getBody: () => Buffer | null };
+  }
+
+  before(async () => {
+    assert.ok(testDbUrl, 'TEST_DATABASE_URL required');
+    prisma = new PrismaClient({ datasources: { db: { url: testDbUrl } } });
+    const db = prisma as unknown as Database;
+    const audit = new AuditLogs(db);
+    const memberships = new Memberships(db);
+    const store = new OperationsStore(db, memberships, audit);
+    driverPortal = new DriverPortalService(db, store, audit);
+    portability = new DataPortabilityService(db, store, audit);
+
+    orgAId = randomUUID();
+    orgBId = randomUUID();
+    userAId = randomUUID();
+    userBId = randomUUID();
+    tripAId = randomUUID();
+
+    await prisma.user.createMany({
+      data: [
+        { id: userAId, email: `pr05-a-${userAId.slice(0, 6)}@example.test`, passwordHash: 'x', firstName: 'Ali', lastName: 'Yilmaz', emailVerifiedAt: new Date() },
+        { id: userBId, email: `pr05-b-${userBId.slice(0, 6)}@example.test`, passwordHash: 'x', firstName: 'Veli', lastName: 'Kaya', emailVerifiedAt: new Date() },
+      ],
+    });
+    await prisma.organization.createMany({
+      data: [
+        { id: orgAId, name: 'PR05 Test Carrier A', currency: 'TRY', timeZone: 'Europe/Istanbul', locale: 'tr' },
+        { id: orgBId, name: 'PR05 Test Carrier B', currency: 'TRY', timeZone: 'Europe/Istanbul', locale: 'tr' },
+      ],
+    });
+    await prisma.organizationMembership.createMany({
+      data: [
+        { organizationId: orgAId, userId: userAId, role: 'OWNER' },
+        { organizationId: orgBId, userId: userBId, role: 'OWNER' },
+      ],
+    });
+
+    const freightId = randomUUID();
+    const vehicleId = randomUUID();
+    const driverId = randomUUID();
+    await prisma.freightListing.create({
+      data: {
+        id: freightId,
+        organizationId: orgAId,
+        originCity: 'Istanbul',
+        originCountry: 'TR',
+        destinationCity: 'Ankara',
+        destinationCountry: 'TR',
+        cargo: 'Paletli Yük',
+        pickupDate: new Date('2026-12-20'),
+        weightKg: 12000,
+        rateAmount: '45000.00',
+        currency: 'TRY',
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.vehicle.create({
+      data: {
+        id: vehicleId,
+        organizationId: orgAId,
+        plate: `34 PR ${randomUUID().slice(0, 3).toUpperCase()}`,
+        plateCountry: 'TR',
+        plateKey: `34PR${randomUUID().slice(0, 4).toUpperCase()}`,
+        make: 'Mercedes-Benz',
+        model: 'Actros 1851',
+        type: 'TRACTOR',
+        status: 'AVAILABLE',
+      },
+    });
+    await prisma.driver.create({
+      data: {
+        id: driverId,
+        organizationId: orgAId,
+        firstName: 'Mehmet',
+        lastName: 'Demir',
+        licenseClass: 'CE',
+        status: 'AVAILABLE',
+      },
+    });
+    await prisma.trip.create({
+      data: {
+        id: tripAId,
+        organizationId: orgAId,
+        reference: `SFR-${randomUUID().slice(0, 6).toUpperCase()}`,
+        freightId,
+        vehicleId,
+        driverId,
+        snapshot: { originCity: 'Istanbul', originCountry: 'TR', destinationCity: 'Ankara', destinationCountry: 'TR', cargo: 'Paletli Yük', weightKg: 12000, rateAmount: '45000.00' },
+        vehiclePlate: '34 PR 100',
+        driverName: 'Mehmet Demir',
+        plannedPickup: new Date('2026-12-20T08:00:00Z'),
+        plannedDelivery: new Date('2026-12-20T18:00:00Z'),
+        status: 'IN_TRANSIT',
+      },
+    });
+  });
+
+  after(async () => {
+    await prisma.$disconnect();
+  });
+
+  it('creates expiring link, logs sandbox SMS metering with null unknown cost, exchanges cookie with NO financial leakage, and revokes', async () => {
+    const reqA = makeReq(orgAId, userAId, 'OWNER');
+    const created = await driverPortal.createLink(reqA, {
+      tripId: tripAId,
+      recipientName: 'Mehmet Demir',
+      recipientPhone: '+905551234567',
+      ttlHours: 12,
+      maxExchanges: 5,
+      sendSmsSandbox: true,
+    });
+    assert.ok(created.rawToken.length >= 32);
+    assert.ok(created.sms);
+    assert.equal(created.sms.provider, 'SANDBOX');
+    assert.equal(created.sms.status, 'SANDBOX_QUEUED');
+
+    // Verify SMS metering hook preserved unknown rate as NULL (never zero!)
+    const meter = await prisma.serviceMeterEvent.findFirst({
+      where: { organizationId: orgAId, category: 'sms' },
+    });
+    assert.ok(meter);
+    assert.equal(meter.rateMinor, null);
+    assert.equal(meter.costMinor, null);
+
+    // Exchange token -> HttpOnly session cookie
+    const res = makeRes();
+    const state = await driverPortal.exchangeToken(created.rawToken, res);
+    const sessionCookie = res.getCookie(DRIVER_SESSION_COOKIE);
+    assert.ok(sessionCookie);
+    assert.equal(state.trip.id, tripAId);
+
+    // Verify zero financial leakage in serialized driver state
+    const serialized = JSON.stringify(state);
+    assert.ok(!serialized.includes('45000'));
+    assert.ok(!serialized.includes('rateAmount'));
+
+    // Record arrival + loading complete -> idempotent replay & waiting interval
+    const driverReq = makeReq(orgAId, userAId, 'DRIVER', `${DRIVER_SESSION_COOKIE}=${sessionCookie}`);
+    const idemKey = randomUUID();
+    const ev1 = await driverPortal.recordEvent(driverReq, {
+      idempotencyKey: idemKey,
+      eventType: 'ARRIVED_PICKUP',
+      occurredAtUtc: '2026-12-20T08:00:00Z',
+      geoConsentGiven: false,
+    });
+    const ev1Replay = await driverPortal.recordEvent(driverReq, {
+      idempotencyKey: idemKey,
+      eventType: 'ARRIVED_PICKUP',
+      occurredAtUtc: '2026-12-20T08:00:00Z',
+      geoConsentGiven: false,
+    });
+    assert.equal(ev1.id, ev1Replay.id);
+
+    const ev2 = await driverPortal.recordEvent(driverReq, {
+      idempotencyKey: randomUUID(),
+      eventType: 'LOADING_COMPLETE',
+      occurredAtUtc: '2026-12-20T08:40:00Z',
+      geoConsentGiven: false,
+    });
+    assert.equal(ev2.waitingMinutes, 40);
+
+    // Revoke link -> subsequent access MUST fail with 401
+    await driverPortal.revokeLink(reqA, created.link.id);
+    await assert.rejects(() => driverPortal.getSessionState(driverReq));
+  });
+
+  it('previews Excel import with dedupe/errors, commits explicitly, and builds tenant-isolated async ZIP export', async () => {
+    const reqA = makeReq(orgAId, userAId, 'OWNER');
+    const reqB = makeReq(orgBId, userBId, 'OWNER');
+
+    const xlsx = await buildXlsxBuffer('Musteriler', [
+      { key: 'name', header: 'Unvan' },
+      { key: 'taxNumber', header: 'Vergi No' },
+      { key: 'city', header: 'Sehir' },
+    ], [
+      { name: 'Marmara Cari AS', taxNumber: '1112223334', city: 'Kocaeli' },
+      { name: 'Marmara Cari AS', taxNumber: '1112223334', city: 'Kocaeli' }, // duplicate
+      { name: '', taxNumber: '9999999999', city: 'Bursa' }, // invalid required
+    ]);
+
+    const preview = await portability.previewImport(reqA, {
+      dataset: 'CUSTOMERS',
+      fileName: 'musteriler.xlsx',
+      base64Content: xlsx.toString('base64'),
+      idempotencyKey: randomUUID(),
+    });
+    assert.equal(preview.totalRows, 3);
+    assert.equal(preview.validRows, 1);
+    assert.equal(preview.duplicateRows, 1);
+    assert.equal(preview.errorRows, 2);
+
+    const committed = await portability.commitImport(reqA, preview.id);
+    assert.equal(committed.status, 'COMMITTED');
+    assert.equal(committed.committedRows, 1);
+
+    // Idempotent second commit does not duplicate
+    const reCommit = await portability.commitImport(reqA, preview.id);
+    assert.equal(reCommit.committedRows, 1);
+
+    // Async ZIP export
+    const exportJob = await portability.createExportJob(reqA, { includeDocuments: true, ttlHours: 24 });
+    await portability.processExportJob(exportJob.id, orgAId, true);
+
+    const ready = await portability.getExport(reqA, exportJob.id);
+    assert.equal(ready.status, 'READY');
+    assert.ok(ready.contentHash);
+    assert.ok(ready.manifest);
+
+    // Wrong-tenant download MUST fail with 404
+    const resB = makeRes();
+    await assert.rejects(() => portability.downloadExport(reqB, exportJob.id, resB));
+
+    // Owner tenant downloads valid ZIP with all required files
+    const resA = makeRes();
+    await portability.downloadExport(reqA, exportJob.id, resA);
+    const zipBytes = resA.getBody();
+    assert.ok(zipBytes);
+    const zip = await JSZip.loadAsync(zipBytes);
+    const names = Object.keys(zip.files);
+    for (const expected of [
+      'Araclar.xlsx',
+      'Suruculer.xlsx',
+      'Seferler.xlsx',
+      'Musteriler.xlsx',
+      'Gelir-Gider.xlsx',
+      'CPIE-Hesaplamalari.xlsx',
+      'Abonelik-Gecmisi.pdf',
+      'manifest.json',
+    ]) {
+      assert.ok(names.includes(expected), `ZIP missing ${expected}`);
+    }
+  });
+});
