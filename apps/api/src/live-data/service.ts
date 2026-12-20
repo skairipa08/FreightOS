@@ -10,6 +10,11 @@ import type {
   ManualFuelImportRequest,
 } from '@freightos/contracts';
 import type { Prisma } from '@prisma/client';
+import {
+  computeFreshnessAtReadTime,
+  deterministicMedianPrice,
+  selectEpdkProvinceBatch,
+} from '@freightos/routing';
 import { CONFIG, type Config } from '../config';
 import { Database } from '../database';
 import { resolveConfiguredUnitCost } from '../unit-economics';
@@ -23,6 +28,7 @@ import {
   fetchOpenMeteoCorridorSnapshots,
   fetchTcmbFxRates,
   fetchValhallaReleaseSnapshot,
+  isValidFuelUnitForCategory,
 } from './providers';
 import {
   fetchIbbTrafficObservations,
@@ -446,7 +452,75 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         }
 
         if (providerId === 'EPDK_FUEL_PETROL') {
-          const data = await fetchEpdkPetrolPrices(this.http, epdkProvinces, httpTimeoutMs, maxRetries);
+          // AUD-22: Load persisted 81-province rotation cursor & backoff state from LiveDataCacheEntry.
+          const cursorEntry = await this.db.liveDataCacheEntry.findUnique({
+            where: {
+              providerId_cacheKey: { providerId: 'EPDK_FUEL_PETROL', cacheKey: 'epdk_province_cursor' },
+            },
+          });
+          const cursorData = (cursorEntry?.payload ?? {}) as {
+            slotIndex?: number;
+            backoffUntilMs?: number;
+            consecutive429s?: number;
+            coveredProvinces?: number[];
+          };
+          const nowMs = Date.now();
+          if (cursorData.backoffUntilMs && cursorData.backoffUntilMs > nowMs) {
+            return recordRun({
+              status: 'SKIPPED',
+              freshnessStatus: 'DEGRADED',
+              sourceUrl: policy.sourceUrl,
+              errorCode: 'EPDK_BACKOFF_ACTIVE',
+              errorMessage: `EPDK 81-province scheduler honoring backoff until ${new Date(cursorData.backoffUntilMs).toISOString()}.`,
+              metadata: {
+                backoffUntilIso: new Date(cursorData.backoffUntilMs).toISOString(),
+                slotIndex: cursorData.slotIndex ?? 0,
+                coveredProvinceCount: (cursorData.coveredProvinces ?? []).length,
+              },
+            });
+          }
+
+          const batchSize = Math.max(1, Math.min(9, epdkProvinces.length > 0 ? epdkProvinces.length : 5));
+          const slotIndex = cursorData.slotIndex ?? 0;
+          const dayOfYear = Math.floor((nowMs - Date.UTC(new Date(nowMs).getUTCFullYear(), 0, 0)) / 86_400_000);
+          const batchPlates = selectEpdkProvinceBatch({
+            priorityPlates: epdkProvinces,
+            batchSize,
+            dayOfYear,
+            slotIndex,
+          });
+
+          const data = await fetchEpdkPetrolPrices(this.http, batchPlates, httpTimeoutMs, maxRetries);
+
+          const prevCovered = new Set(cursorData.coveredProvinces ?? []);
+          if (data.prices.length > 0) {
+            for (const p of data.prices) {
+              if (p.provincePlateCode >= 1 && p.provincePlateCode <= 81) prevCovered.add(p.provincePlateCode);
+            }
+          }
+          const nextConsecutive429s = data.rateLimited ? (cursorData.consecutive429s ?? 0) + 1 : 0;
+          const backoffMs = data.rateLimited
+            ? Math.max(data.retryAfterMs ?? 0, Math.min(6 * 3_600_000, 15 * 60_000 * Math.pow(2, nextConsecutive429s - 1)))
+            : 0;
+          const nextSlotIndex = data.rateLimited ? slotIndex : (slotIndex + 1) % 81;
+
+          await this.upsertCache({
+            providerId: 'EPDK_FUEL_PETROL',
+            cacheKey: 'epdk_province_cursor',
+            payload: {
+              slotIndex: nextSlotIndex,
+              backoffUntilMs: backoffMs > 0 ? Date.now() + backoffMs : 0,
+              consecutive429s: nextConsecutive429s,
+              lastBatchPlates: batchPlates,
+              coveredProvinces: Array.from(prevCovered).sort((a, b) => a - b),
+              updatedAtIso: new Date().toISOString(),
+            },
+            licenseTag: policy.licenseTag,
+            sourcePublishedAt: data.sourcePublishedAt,
+            freshHours: 24,
+            staleHours: 24 * 14,
+          });
+
           if (data.prices.length === 0) {
             const archiveRejected = data.staleArchiveCount > 0;
             return recordRun({
@@ -463,20 +537,25 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
                   ? 'EPDK_PETROL_ARCHIVE_STALE'
                   : 'EPDK_PETROL_EMPTY_NULL',
               errorMessage: data.rateLimited
-                ? `EPDK API gateway rate-limited request (HTTP 429 ERR-224). Queried=${data.provincesQueried}.`
+                ? `EPDK API gateway rate-limited request (HTTP 429 ERR-224). Queried=${data.provincesQueried}. BackoffMs=${backoffMs}.`
                 : archiveRejected
                   ? `EPDK petrol API returned ${data.staleArchiveCount} archaic archive rows (>365 days old); rejected from live fuel feed.`
                   : `EPDK petrol API returned empty/null for ${data.nullResponses}/${data.provincesQueried} provinces.`,
               metadata: {
+                batchPlates,
                 provincesQueried: data.provincesQueried,
                 nullResponses: data.nullResponses,
                 staleArchiveCount: data.staleArchiveCount,
                 rateLimited: data.rateLimited,
+                nextSlotIndex,
+                backoffMs,
+                coveredProvinceCount: prevCovered.size,
               },
             });
           }
           const finishedAt = new Date();
-          const partial = data.rateLimited || data.nullResponses > 0 || data.rejected > 0;
+          const todayIso = finishedAt.toISOString().slice(0, 10);
+          const partial = data.rateLimited || data.nullResponses > 0 || data.rejected > 0 || prevCovered.size < 81;
           const run = await this.db.liveDataSyncRun.create({
             data: {
               providerId,
@@ -494,18 +573,21 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
               sourcePublishedAt: data.sourcePublishedAt,
               licenseTag: policy.licenseTag,
               metadata: {
+                batchPlates,
                 provincesQueried: data.provincesQueried,
                 nullResponses: data.nullResponses,
                 staleArchiveCount: data.staleArchiveCount,
                 rateLimited: data.rateLimited,
+                nextSlotIndex,
+                backoffMs,
+                coveredProvinceCount: prevCovered.size,
               },
             },
           });
           for (const p of data.prices) {
             const effDate = new Date(`${p.effectiveDate}T00:00:00Z`);
-            const rowAgeDays = (finishedAt.getTime() - effDate.getTime()) / 86_400_000;
-            // Honest per-row freshness: archaic rows are preserved as STALE, never LIVE.
-            const rowFreshness: LiveDataFreshness = rowAgeDays <= 5 ? 'LIVE' : rowAgeDays <= 14 ? 'FRESH' : 'STALE';
+            const readFresh = computeFreshnessAtReadTime(p.effectiveDate, todayIso);
+            const rowFreshness: LiveDataFreshness = readFresh === 'UNAVAILABLE' ? 'STALE' : readFresh;
             await this.db.fuelPriceRecord.upsert({
               where: {
                 provider_effectiveDate_provincePlateCode_districtName_brand_fuelTypeRaw: {
@@ -541,6 +623,7 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
                 provinceName: p.provinceName,
                 granularity: 'PROVINCE',
                 fuelCategory: p.fuelCategory,
+                unit: p.unit,
                 priceTry: p.priceTry,
                 freshnessStatus: rowFreshness,
                 sourceSha256: data.sha256,
@@ -1420,25 +1503,35 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getLatestFuelPrices(provincePlateCode?: number) {
+    const todayIso = new Date().toISOString().slice(0, 10);
     const rows = await this.db.fuelPriceRecord.findMany({
       where: provincePlateCode !== undefined ? { provincePlateCode } : undefined,
       orderBy: [{ effectiveDate: 'desc' }, { provider: 'asc' }, { fuelTypeRaw: 'asc' }],
       take: 200,
     });
-    return rows.map((r) => ({
-      provider: r.provider,
-      effectiveDate: r.effectiveDate.toISOString().slice(0, 10),
-      provincePlateCode: r.provincePlateCode || null,
-      provinceName: r.provinceName,
-      brand: r.brand || null,
-      fuelTypeRaw: r.fuelTypeRaw,
-      fuelCategory: r.fuelCategory,
-      unit: r.unit,
-      priceTry: r.priceTry.toFixed(6),
-      currency: r.currency,
-      sourceUrl: r.sourceUrl,
-      fetchedAt: r.fetchedAt.toISOString(),
-    }));
+    return rows.map((r) => {
+      // AUD-06: Recalculate freshness dynamically at read time; never trust stale DB flag blindly.
+      const effIso = r.effectiveDate.toISOString().slice(0, 10);
+      const readFreshness = r.isAuthorizedCommercial
+        ? computeFreshnessAtReadTime(effIso, todayIso)
+        : 'DEMO_ONLY';
+      return {
+        provider: r.provider,
+        effectiveDate: effIso,
+        provincePlateCode: r.provincePlateCode || null,
+        provinceName: r.provinceName,
+        brand: r.brand || null,
+        fuelTypeRaw: r.fuelTypeRaw,
+        fuelCategory: r.fuelCategory,
+        unit: r.unit,
+        priceTry: r.priceTry.toFixed(6),
+        currency: r.currency,
+        freshness: readFreshness,
+        isAuthorizedCommercial: r.isAuthorizedCommercial,
+        sourceUrl: r.sourceUrl,
+        fetchedAt: r.fetchedAt.toISOString(),
+      };
+    });
   }
 
   async getTollTariffs(vehicleClass?: number, corridorSearch?: string) {
@@ -1491,78 +1584,108 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
 
   async importOfficialFuelPrices(input: ManualFuelImportRequest) {
     const startedAt = new Date();
+    const todayIso = startedAt.toISOString().slice(0, 10);
     const policy = LIVE_DATA_PROVIDER_POLICIES[input.provider];
     const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-    const run = await this.db.liveDataSyncRun.create({
-      data: {
-        providerId: input.provider,
-        sourceUrl: input.rows[0]?.sourceUrl ?? policy.sourceUrl,
-        status: 'SUCCEEDED',
-        freshnessStatus: input.rows.every((r) => r.isAuthorizedCommercial) ? 'LIVE' : 'DEMO_ONLY',
-        httpStatus: null,
-        startedAt,
-        finishedAt: new Date(),
-        durationMs: 0,
-        recordsFetched: input.rows.length,
-        recordsPersisted: input.rows.length,
-        recordsRejected: 0,
-        checksumSha256: hash,
-        sourcePublishedAt: new Date(`${input.rows[0]!.effectiveDate}T00:00:00Z`),
-        licenseTag: policy.licenseTag,
-        isNonCommercialDev: !input.rows.every((r) => r.isAuthorizedCommercial),
-      },
-    });
-    for (const r of input.rows) {
-      const effDate = new Date(`${r.effectiveDate}T00:00:00Z`);
-      await this.db.fuelPriceRecord.upsert({
-        where: {
-          provider_effectiveDate_provincePlateCode_districtName_brand_fuelTypeRaw: {
+
+    // AUD-06, AUD-13, AUD-18: Validate every row BEFORE opening the atomic transaction.
+    for (let i = 0; i < input.rows.length; i++) {
+      const r = input.rows[i]!;
+      if (r.effectiveDate > todayIso) {
+        throw new Error(`IMPORT_ROW_${i}_FUTURE_EFFECTIVE_DATE:${r.effectiveDate}`);
+      }
+      if (!isValidFuelUnitForCategory(r.fuelCategory, r.unit)) {
+        throw new Error(`IMPORT_ROW_${i}_INVALID_UNIT_FOR_CATEGORY:${r.fuelCategory}:${r.unit}`);
+      }
+      if (r.isAuthorizedCommercial && (!r.provenanceNote || r.provenanceNote.trim().length < 5)) {
+        throw new Error(`IMPORT_ROW_${i}_COMMERCIAL_AUTH_REQUIRES_PROVENANCE`);
+      }
+    }
+
+    const allAuthorized = input.rows.every((r) => r.isAuthorizedCommercial === true);
+    // AUD-08: Execute sync run + ALL upserts inside a single atomic DB transaction so partial failures roll back completely.
+    const committed = await this.db.$transaction(async (tx) => {
+      const run = await tx.liveDataSyncRun.create({
+        data: {
+          providerId: input.provider,
+          sourceUrl: input.rows[0]?.sourceUrl ?? policy.sourceUrl,
+          status: 'SUCCEEDED',
+          freshnessStatus: allAuthorized ? 'LIVE' : 'DEMO_ONLY',
+          httpStatus: null,
+          startedAt,
+          finishedAt: new Date(),
+          durationMs: Math.max(0, Date.now() - startedAt.getTime()),
+          recordsFetched: input.rows.length,
+          recordsPersisted: input.rows.length,
+          recordsRejected: 0,
+          checksumSha256: hash,
+          sourcePublishedAt: new Date(`${input.rows[0]!.effectiveDate}T00:00:00Z`),
+          licenseTag: policy.licenseTag,
+          isNonCommercialDev: !allAuthorized,
+        },
+      });
+      let persisted = 0;
+      for (const r of input.rows) {
+        const effDate = new Date(`${r.effectiveDate}T00:00:00Z`);
+        const readFresh = computeFreshnessAtReadTime(r.effectiveDate, todayIso);
+        const authorized = r.isAuthorizedCommercial === true;
+        const rowFreshness: LiveDataFreshness = authorized
+          ? (readFresh === 'UNAVAILABLE' ? 'STALE' : readFresh)
+          : 'DEMO_ONLY';
+        await tx.fuelPriceRecord.upsert({
+          where: {
+            provider_effectiveDate_provincePlateCode_districtName_brand_fuelTypeRaw: {
+              provider: input.provider,
+              effectiveDate: effDate,
+              provincePlateCode: r.provincePlateCode,
+              districtName: r.districtName || '',
+              brand: r.brand || '',
+              fuelTypeRaw: r.fuelTypeRaw,
+            },
+          },
+          create: {
             provider: input.provider,
             effectiveDate: effDate,
             provincePlateCode: r.provincePlateCode,
+            provinceName: r.provinceName ?? null,
             districtName: r.districtName || '',
+            granularity: r.granularity,
             brand: r.brand || '',
             fuelTypeRaw: r.fuelTypeRaw,
+            fuelCategory: r.fuelCategory,
+            unit: r.unit,
+            priceTry: r.priceTry.toFixed(6),
+            currency: 'TRY',
+            freshnessStatus: rowFreshness,
+            isAuthorizedCommercial: authorized,
+            sourceSha256: hash,
+            provenanceNote: r.provenanceNote ?? null,
+            sourceUrl: r.sourceUrl,
+            fetchedAt: new Date(),
+            syncRunId: run.id,
           },
-        },
-        create: {
-          provider: input.provider,
-          effectiveDate: effDate,
-          provincePlateCode: r.provincePlateCode,
-          provinceName: r.provinceName ?? null,
-          districtName: r.districtName || '',
-          granularity: r.granularity,
-          brand: r.brand || '',
-          fuelTypeRaw: r.fuelTypeRaw,
-          fuelCategory: r.fuelCategory,
-          unit: r.unit,
-          priceTry: r.priceTry.toFixed(6),
-          currency: 'TRY',
-          freshnessStatus: r.isAuthorizedCommercial ? 'LIVE' : 'DEMO_ONLY',
-          isAuthorizedCommercial: r.isAuthorizedCommercial,
-          sourceSha256: hash,
-          provenanceNote: r.provenanceNote ?? null,
-          sourceUrl: r.sourceUrl,
-          fetchedAt: new Date(),
-          syncRunId: run.id,
-        },
-        update: {
-          provinceName: r.provinceName ?? null,
-          granularity: r.granularity,
-          fuelCategory: r.fuelCategory,
-          unit: r.unit,
-          priceTry: r.priceTry.toFixed(6),
-          freshnessStatus: r.isAuthorizedCommercial ? 'LIVE' : 'DEMO_ONLY',
-          isAuthorizedCommercial: r.isAuthorizedCommercial,
-          sourceSha256: hash,
-          provenanceNote: r.provenanceNote ?? null,
-          sourceUrl: r.sourceUrl,
-          fetchedAt: new Date(),
-          syncRunId: run.id,
-        },
-      });
-    }
-    return { syncRunId: run.id, persisted: input.rows.length, checksumSha256: hash };
+          update: {
+            provinceName: r.provinceName ?? null,
+            granularity: r.granularity,
+            fuelCategory: r.fuelCategory,
+            unit: r.unit,
+            priceTry: r.priceTry.toFixed(6),
+            freshnessStatus: rowFreshness,
+            isAuthorizedCommercial: authorized,
+            sourceSha256: hash,
+            provenanceNote: r.provenanceNote ?? null,
+            sourceUrl: r.sourceUrl,
+            fetchedAt: new Date(),
+            syncRunId: run.id,
+          },
+        });
+        persisted++;
+      }
+      return { syncRunId: run.id, persisted, checksumSha256: hash };
+    });
+
+    // Success is reported ONLY after the DB transaction has committed cleanly.
+    return committed;
   }
 
   async ingestTollAssetsAndGaps(params: { assetsPath: string; gapsPath: string }) {
@@ -1711,12 +1834,16 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
     date: string;
     targetCurrency?: 'EUR' | 'TRY' | 'USD' | 'GBP';
     provincePlateCode?: number;
+    provincePlateCodes?: readonly number[];
   }): Promise<LiveDataReferenceBundle> {
     const targetCurrency = params.targetCurrency ?? 'TRY';
     const day = params.date.slice(0, 10);
     const missingComponents: string[] = [];
+    const requestedPlates = params.provincePlateCodes && params.provincePlateCodes.length > 0
+      ? Array.from(new Set(params.provincePlateCodes.filter((p) => Number.isInteger(p) && p >= 1 && p <= 81)))
+      : (params.provincePlateCode !== undefined ? [params.provincePlateCode] : []);
 
-    const [latestFx, freshFuelRows, tollCount, tollAssetsCount, osmGapCount, distinctVersions] = await Promise.all([
+    const [latestFx, candidateFuelRows, tollCount, tollAssetsCount, osmGapCount, distinctVersions] = await Promise.all([
       this.db.fxRateRecord.findFirst({
         where: { provider: 'TCMB_FX', rateDate: { lte: new Date(`${day}T00:00:00Z`) } },
         orderBy: { rateDate: 'desc' },
@@ -1724,12 +1851,11 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       this.db.fuelPriceRecord.findMany({
         where: {
           isAuthorizedCommercial: true,
-          freshnessStatus: { in: ['LIVE', 'FRESH'] },
           effectiveDate: { lte: new Date(`${day}T00:00:00Z`) },
-          ...(params.provincePlateCode !== undefined ? { provincePlateCode: { in: [0, params.provincePlateCode] } } : {}),
+          ...(requestedPlates.length > 0 ? { provincePlateCode: { in: [0, ...requestedPlates] } } : {}),
         },
-        orderBy: [{ effectiveDate: 'desc' }, { provincePlateCode: 'desc' }],
-        take: 100,
+        orderBy: [{ effectiveDate: 'desc' }, { provincePlateCode: 'desc' }, { brand: 'asc' }],
+        take: 400,
       }),
       this.db.tollTariffRecord.count({ where: { provider: 'KGM_TOLLS' } }),
       this.db.tollAssetLocation.count(),
@@ -1778,18 +1904,63 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       missingComponents.push('FX_RATES_UNAVAILABLE');
     }
 
+    // AUD-06, AUD-07, AUD-18: Recompute freshness at read time, exclude future/stale/non-litre rows,
+    // prefer requested route province(s) in order, and deterministically aggregate brands by median.
     const pickFuel = (cat: 'DIESEL' | 'GASOLINE_95' | 'LPG_AUTOGAS') => {
-      const row = freshFuelRows.find((r) => r.fuelCategory === cat);
-      if (!row) return null;
+      const validRows = candidateFuelRows
+        .filter((r) => r.fuelCategory === cat && isValidFuelUnitForCategory(cat, r.unit))
+        .map((r) => {
+          const effIso = r.effectiveDate.toISOString().slice(0, 10);
+          return { row: r, effIso, readFreshness: computeFreshnessAtReadTime(effIso, day) };
+        })
+        .filter((x) => x.readFreshness === 'LIVE' || x.readFreshness === 'FRESH');
+
+      if (validRows.length === 0) return null;
+
+      let pool = validRows;
+      let aggMethod = 'PROVINCE_MEDIAN_LATEST_DATE';
+      if (requestedPlates.length > 0) {
+        const matchedPlate = requestedPlates.find((pl) => validRows.some((x) => x.row.provincePlateCode === pl));
+        if (matchedPlate !== undefined) {
+          pool = validRows.filter((x) => x.row.provincePlateCode === matchedPlate);
+        } else {
+          const nat = validRows.filter((x) => x.row.provincePlateCode === 0 || x.row.granularity === 'NATIONAL');
+          if (nat.length > 0) {
+            pool = nat;
+            aggMethod = 'NATIONAL_LATEST_DATE';
+          } else {
+            return null;
+          }
+        }
+      } else {
+        const firstPlate = validRows.find((x) => x.row.provincePlateCode > 0)?.row.provincePlateCode;
+        if (firstPlate !== undefined) {
+          pool = validRows.filter((x) => x.row.provincePlateCode === firstPlate);
+        } else {
+          aggMethod = 'NATIONAL_LATEST_DATE';
+        }
+      }
+
+      const latestDate = pool.reduce((m, x) => (x.effIso > m ? x.effIso : m), pool[0]!.effIso);
+      const sameDate = pool
+        .filter((x) => x.effIso === latestDate)
+        .sort((a, b) => (a.row.brand ?? '').localeCompare(b.row.brand ?? '') || Number(a.row.priceTry) - Number(b.row.priceTry));
+      const rep = sameDate[0]!;
+      const priceTry = sameDate.length === 1
+        ? rep.row.priceTry.toFixed(6)
+        : deterministicMedianPrice(sameDate.map((x) => x.row.priceTry.toFixed(6)));
+
       return {
-        priceTry: row.priceTry.toFixed(6),
-        effectiveDate: row.effectiveDate.toISOString().slice(0, 10),
-        provider: row.provider,
-        freshness: row.freshnessStatus,
-        granularity: row.granularity,
-        provincePlateCode: row.provincePlateCode || null,
-        provinceName: row.provinceName,
-        isAuthorizedCommercial: row.isAuthorizedCommercial,
+        priceTry,
+        effectiveDate: rep.effIso,
+        provider: rep.row.provider,
+        freshness: rep.readFreshness as LiveDataFreshness,
+        granularity: rep.row.granularity,
+        provincePlateCode: rep.row.provincePlateCode || null,
+        provinceName: rep.row.provinceName,
+        isAuthorizedCommercial: rep.row.isAuthorizedCommercial,
+        sampleCount: sameDate.length,
+        aggregationMethod: sameDate.length === 1 ? 'SINGLE_OBSERVATION' : aggMethod,
       };
     };
 
@@ -1908,13 +2079,29 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getFuelCoverageSummary() {
+    const todayIso = new Date().toISOString().slice(0, 10);
     const rows = await this.db.fuelPriceRecord.groupBy({
-      by: ['provincePlateCode', 'fuelCategory', 'freshnessStatus'],
+      by: ['provincePlateCode', 'fuelCategory', 'isAuthorizedCommercial'],
       _count: { _all: true },
       _max: { effectiveDate: true },
     });
+    const breakdown = rows.map((r) => {
+      const latestIso = r._max.effectiveDate?.toISOString().slice(0, 10) ?? null;
+      const freshnessStatus = !r.isAuthorizedCommercial
+        ? 'DEMO_ONLY'
+        : latestIso
+          ? computeFreshnessAtReadTime(latestIso, todayIso)
+          : 'UNAVAILABLE';
+      return {
+        provincePlateCode: r.provincePlateCode,
+        fuelCategory: r.fuelCategory,
+        freshnessStatus,
+        rowCount: r._count._all,
+        latestEffectiveDate: latestIso,
+      };
+    });
     const coveredProvinces = new Set(
-      rows
+      breakdown
         .filter((r) => r.provincePlateCode >= 1 && r.provincePlateCode <= 81 && (r.freshnessStatus === 'LIVE' || r.freshnessStatus === 'FRESH'))
         .map((r) => r.provincePlateCode),
     );
@@ -1922,13 +2109,7 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       totalProvinces: 81,
       freshCoveredProvinceCount: coveredProvinces.size,
       freshCoveredProvinces: Array.from(coveredProvinces).sort((a, b) => a - b),
-      breakdown: rows.map((r) => ({
-        provincePlateCode: r.provincePlateCode,
-        fuelCategory: r.fuelCategory,
-        freshnessStatus: r.freshnessStatus,
-        rowCount: r._count._all,
-        latestEffectiveDate: r._max.effectiveDate?.toISOString().slice(0, 10) ?? null,
-      })),
+      breakdown,
     };
   }
 }

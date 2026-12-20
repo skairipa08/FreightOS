@@ -198,10 +198,19 @@ export const manualFuelImportRowSchema = z.strictObject({
   fuelTypeRaw: z.string().min(1).max(160),
   fuelCategory: liveDataFuelCategorySchema,
   unit: z.string().min(1).max(40).default('Litre'),
+  taxBasis: z.enum(['INCLUSIVE', 'EXCLUSIVE', 'UNKNOWN']).default('UNKNOWN'),
   priceTry: z.number().positive().max(10000),
   sourceUrl: z.url(),
-  isAuthorizedCommercial: z.boolean().default(true),
+  isAuthorizedCommercial: z.boolean().default(false),
   provenanceNote: z.string().max(300).optional(),
+}).superRefine((row, ctx) => {
+  if (row.isAuthorizedCommercial && (!row.provenanceNote || row.provenanceNote.trim().length < 5)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['provenanceNote'],
+      message: 'COMMERCIAL_AUTHORIZATION_REQUIRES_PROVENANCE_NOTE',
+    });
+  }
 });
 
 export const manualFuelImportRequestSchema = z.strictObject({
@@ -273,6 +282,8 @@ export const liveDataReferenceBundleSchema = z.object({
       provincePlateCode: z.number().int().nullable(),
       provinceName: z.string().nullable(),
       isAuthorizedCommercial: z.boolean(),
+      sampleCount: z.number().int().positive().optional(),
+      aggregationMethod: z.string().optional(),
     }).nullable(),
     gasoline95: z.object({
       priceTry: z.string(),
@@ -283,6 +294,8 @@ export const liveDataReferenceBundleSchema = z.object({
       provincePlateCode: z.number().int().nullable(),
       provinceName: z.string().nullable(),
       isAuthorizedCommercial: z.boolean(),
+      sampleCount: z.number().int().positive().optional(),
+      aggregationMethod: z.string().optional(),
     }).nullable(),
     lpgAutogas: z.object({
       priceTry: z.string(),
@@ -293,6 +306,8 @@ export const liveDataReferenceBundleSchema = z.object({
       provincePlateCode: z.number().int().nullable(),
       provinceName: z.string().nullable(),
       isAuthorizedCommercial: z.boolean(),
+      sampleCount: z.number().int().positive().optional(),
+      aggregationMethod: z.string().optional(),
     }).nullable(),
     missingFuelCategories: z.array(z.string()),
   }),

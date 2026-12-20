@@ -120,13 +120,27 @@ class LiveDataController {
     @Query('date') date?: string,
     @Query('currency') currency?: string,
     @Query('province') province?: string,
+    @Query('provinces') provinces?: string,
   ) {
     const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10);
     const cur = currency && ['EUR', 'TRY', 'USD', 'GBP'].includes(currency)
       ? (currency as 'EUR' | 'TRY' | 'USD' | 'GBP')
       : 'TRY';
     const plate = province && /^\d{1,2}$/.test(province) ? Number(province) : undefined;
-    return this.service.getReferenceBundle({ date: day, targetCurrency: cur, provincePlateCode: plate });
+    const plateList = provinces
+      ? provinces
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => /^\d{1,2}$/.test(s))
+          .map(Number)
+          .filter((n) => n >= 1 && n <= 81)
+      : undefined;
+    return this.service.getReferenceBundle({
+      date: day,
+      targetCurrency: cur,
+      provincePlateCode: plate,
+      provincePlateCodes: plateList,
+    });
   }
 
   @Post('fuel/import')
