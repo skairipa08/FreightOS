@@ -883,6 +883,26 @@ export const routeAlternativeSchema = z.object({
   recalculationReport: recalculationLoopReportSchema.optional(),
   scenarios: z.array(economicScenarioSchema).nullable().optional(),
   statusMatrix: alternativeStatusMatrixSchema.optional(),
+  /** LD-FIX-02: Route-scoped live proxy & ETA weather overlay (never duplicates CPIE engine). */
+  dynamicContext: z.object({
+    traversedProvincePlates: z.array(z.number().int().min(1).max(81)),
+    istanbulScope: z.object({
+      touchesIstanbul: z.boolean(),
+      istanbulSampleRatio: z.number().min(0).max(1),
+      istanbulEstimatedKm: z.number().nonnegative(),
+      istanbulEstimatedMinutes: z.number().nonnegative(),
+    }),
+    trafficSpeedBasis: z.enum(['CITYWIDE_INDEX_PROXY', 'MEASURED_SEGMENT_SPEED', 'HISTORICAL_BASELINE', 'EMBEDDED_PROVIDER_ETA', 'UNAVAILABLE']),
+    trafficAdditionalDelayMinutes: z.number().int().nonnegative(),
+    weatherMatchedSamples: z.number().int().nonnegative(),
+    weatherTotalSamples: z.number().int().nonnegative(),
+    weatherRiskLevel: z.enum(['LOW', 'MODERATE', 'HIGH', 'SEVERE', 'UNAVAILABLE']),
+    calibrationStatus: z.enum(['UNCALIBRATED_ENGINEERING_ESTIMATE', 'PROVIDER_EMBEDDED', 'NOT_APPLICABLE']),
+    fxCurrencyValidated: z.boolean(),
+    driverCostKnown: z.boolean(),
+    fixedCostKnown: z.boolean(),
+    consumptionCurveKnown: z.boolean(),
+  }).optional(),
 });
 
 export const routeWaypointInputSchema = z.strictObject({

@@ -362,8 +362,11 @@ export interface RouteFuelEstimateResult {
     savingsVsStartTryPerLitre: string;
     estimatedTankSavingsTry: string | null;
     detourFuelCostTry: string | null;
+    detourTollCostTry: string | null;
+    detourTimeCostTry: string | null;
     netSavingsTry: string | null;
-    recommendationKind: 'NET_SAVINGS_VERIFIED' | 'NOT_WORTH_DETOUR' | 'RANGE_EXCEEDED' | 'INFORMATIONAL_ONLY';
+    freeTankCapacityLitres: string | null;
+    recommendationKind: 'NET_SAVINGS_VERIFIED' | 'NOT_WORTH_DETOUR' | 'RANGE_EXCEEDED' | 'TANK_CAPACITY_EXCEEDED' | 'INFORMATIONAL_ONLY';
     provider: string;
     effectiveDate: string;
     granularity: RouteFuelPriceInput['granularity'];
@@ -387,8 +390,13 @@ export function estimateRouteFuelAndRefueling(params: {
   litresPer100Km: number | null;
   tankRefuelLitres?: number | null;
   tankCapacityLitres?: number | null;
+  remainingFuelLitres?: number | null;
   remainingRangeKm?: number | null;
+  distanceToStopKmByProvince?: Readonly<Record<number, number>>;
   detourKmByProvince?: Readonly<Record<number, number>>;
+  detourTollTryByProvince?: Readonly<Record<number, number>>;
+  detourMinutesByProvince?: Readonly<Record<number, number>>;
+  driverHourlyCostTry?: number | null;
   prices: readonly RouteFuelPriceInput[];
   targetCurrency: Currency;
   day: string;
@@ -402,8 +410,13 @@ export function estimateRouteFuelAndRefueling(params: {
     litresPer100Km,
     tankRefuelLitres = null,
     tankCapacityLitres = null,
+    remainingFuelLitres = null,
     remainingRangeKm = null,
+    distanceToStopKmByProvince,
     detourKmByProvince,
+    detourTollTryByProvince,
+    detourMinutesByProvince,
+    driverHourlyCostTry = null,
     prices,
     targetCurrency,
     day,
@@ -530,31 +543,72 @@ export function estimateRouteFuelAndRefueling(params: {
     const cheapest = provinceAggregated[0]!;
     const baseline = startPrice ?? chosen;
     const diffDec = decimal(baseline.priceTry).sub(cheapest.priceTry);
+    const plate = cheapest.provincePlateCode ?? -1;
+
+    // AUD-11-R: Compute actual free tank capacity when tank capacity & remaining fuel are both known
+    const freeTankLitres =
+      tankCapacityLitres !== null && remainingFuelLitres !== null
+        ? Math.max(0, tankCapacityLitres - remainingFuelLitres)
+        : null;
+    const maxAllowedRefuel =
+      freeTankLitres !== null ? freeTankLitres : tankCapacityLitres;
     const effectiveTankLitres =
       tankRefuelLitres !== null && tankRefuelLitres > 0
-        ? (tankCapacityLitres !== null && tankCapacityLitres > 0 ? Math.min(tankRefuelLitres, tankCapacityLitres) : tankRefuelLitres)
+        ? (maxAllowedRefuel !== null && maxAllowedRefuel > 0 ? Math.min(tankRefuelLitres, maxAllowedRefuel) : tankRefuelLitres)
         : null;
+
     const grossSavingsDec =
       effectiveTankLitres !== null && diffDec.gt(0)
         ? diffDec.mul(effectiveTankLitres)
         : null;
 
-    const plate = cheapest.provincePlateCode ?? -1;
+    const distToStopKm = distanceToStopKmByProvince && plate in distanceToStopKmByProvince ? distanceToStopKmByProvince[plate]! : null;
     const detourKm = detourKmByProvince && plate in detourKmByProvince ? detourKmByProvince[plate]! : null;
+    const detourTollVal = detourTollTryByProvince && plate in detourTollTryByProvince ? detourTollTryByProvince[plate]! : null;
+    const detourMins = detourMinutesByProvince && plate in detourMinutesByProvince ? detourMinutesByProvince[plate]! : null;
+
     const detourFuelCostDec =
       detourKm !== null && detourKm >= 0 && litresPer100Km !== null && litresPer100Km > 0
         ? decimal(detourKm).mul(litresPer100Km).div(100).mul(cheapest.priceTry)
         : null;
-    const netSavingsDec =
-      grossSavingsDec !== null && detourFuelCostDec !== null
-        ? grossSavingsDec.sub(detourFuelCostDec)
+    const detourTollDec = detourTollVal !== null && detourTollVal >= 0 ? decimal(detourTollVal) : null;
+    const detourTimeDec =
+      detourMins !== null && detourMins >= 0 && driverHourlyCostTry !== null && driverHourlyCostTry >= 0
+        ? decimal(detourMins).div(60).mul(driverHourlyCostTry)
         : null;
 
+    const allDetourCostsKnown =
+      grossSavingsDec !== null
+      && detourFuelCostDec !== null
+      && detourTollDec !== null
+      && detourTimeDec !== null;
+    const netSavingsDec = allDetourCostsKnown
+      ? grossSavingsDec.sub(detourFuelCostDec).sub(detourTollDec).sub(detourTimeDec)
+      : (grossSavingsDec !== null && detourFuelCostDec !== null ? grossSavingsDec.sub(detourFuelCostDec) : null);
+
+    // Derive reachable range strictly from remainingFuelLitres or explicit remainingRangeKm
+    const derivedRangeKm =
+      remainingRangeKm !== null
+        ? remainingRangeKm
+        : (remainingFuelLitres !== null && litresPer100Km !== null && litresPer100Km > 0
+            ? (remainingFuelLitres / litresPer100Km) * 100
+            : null);
+
+    const requiredReachKm = (distToStopKm ?? 0) + (detourKm ?? 0);
+
     let recommendationKind: NonNullable<RouteFuelEstimateResult['recommendedRefuelStop']>['recommendationKind'] = 'INFORMATIONAL_ONLY';
-    if (remainingRangeKm !== null && detourKm !== null && detourKm > remainingRangeKm) {
+    if (derivedRangeKm !== null && (distToStopKm !== null || detourKm !== null) && requiredReachKm > derivedRangeKm) {
       recommendationKind = 'RANGE_EXCEEDED';
-    } else if (netSavingsDec !== null && tankCapacityLitres !== null && remainingRangeKm !== null) {
-      recommendationKind = netSavingsDec.gt(0) ? 'NET_SAVINGS_VERIFIED' : 'NOT_WORTH_DETOUR';
+    } else if (freeTankLitres !== null && tankRefuelLitres !== null && tankRefuelLitres > freeTankLitres && freeTankLitres === 0) {
+      recommendationKind = 'TANK_CAPACITY_EXCEEDED';
+    } else if (
+      allDetourCostsKnown
+      && distToStopKm !== null
+      && derivedRangeKm !== null
+      && tankCapacityLitres !== null
+      && remainingFuelLitres !== null
+    ) {
+      recommendationKind = netSavingsDec !== null && netSavingsDec.gt(0) ? 'NET_SAVINGS_VERIFIED' : 'NOT_WORTH_DETOUR';
     }
 
     recommendedRefuelStop = {
@@ -565,7 +619,10 @@ export function estimateRouteFuelAndRefueling(params: {
       savingsVsStartTryPerLitre: diffDec.gt(0) ? diffDec.toFixed(2) : '0.00',
       estimatedTankSavingsTry: grossSavingsDec ? money(grossSavingsDec) : null,
       detourFuelCostTry: detourFuelCostDec ? money(detourFuelCostDec) : null,
+      detourTollCostTry: detourTollDec ? money(detourTollDec) : null,
+      detourTimeCostTry: detourTimeDec ? money(detourTimeDec) : null,
       netSavingsTry: netSavingsDec ? money(netSavingsDec) : null,
+      freeTankCapacityLitres: freeTankLitres !== null ? freeTankLitres.toFixed(2) : null,
       recommendationKind,
       provider: cheapest.provider,
       effectiveDate: cheapest.effectiveDate,
