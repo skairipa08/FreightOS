@@ -90,7 +90,7 @@ async function drill(data, url, port) {
   fs.cpSync(backup, restored, { recursive: true, force: false, errorOnExist: true });
   start(restored, 55434);
   try {
-    assert.deepEqual(await snapshot(url.replace(':55432/', ':55434/')), before);
+    assert.deepEqual(await snapshot(url.replace(':' + port + '/', ':55434/')), before);
     console.log('PASS restored test migrations, seed IDs, membership and catalog counts', backup);
   } finally {
     stop(restored);
@@ -105,7 +105,12 @@ async function main(action) {
     const privateRoot = join(process.env.LOCALAPPDATA, 'FreightOS', randomUUID());
     const lines = ['FREIGHTOS_LOCAL_PILOT=1', 'SECURITY_MFA_KEY=' + secret(), 'DEV_SEED_PASSWORD=' + secret(),
       'LOCAL_MAILBOX="' + join(privateRoot, 'mailbox') + '"', 'DOCUMENT_STORAGE_ROOT="' + join(privateRoot, 'documents') + '"'];
-    for (const [key, name, port] of databases) {
+    const ports = [process.env.FREIGHTOS_PILOT_DB_PORT, process.env.FREIGHTOS_PILOT_TEST_DB_PORT]
+      .map((value, index) => Number(value ?? databases[index][2]));
+    assert.ok(ports.every(port => Number.isInteger(port) && port >= 49152 && port <= 65535 && port !== 55434)
+      && ports[0] !== ports[1], 'Choose two distinct local pilot ports, excluding restore port 55434.');
+    for (const [index, [key, name]] of databases.entries()) {
+      const port = ports[index];
       const password = secret();
       await provision(join(home, name), name, port, password);
       lines.push(key + '=postgresql://' + name + ':' + password + '@127.0.0.1:' + port + '/' + name);
@@ -115,9 +120,11 @@ async function main(action) {
   }
   const env = parseEnv(fs.readFileSync(envFile, 'utf8'));
   assert.ok(env.FREIGHTOS_LOCAL_PILOT === '1');
-  for (const [key, name, port] of databases) {
+  for (const [key, name] of databases) {
     const data = join(home, name);
     const url = env[key];
+    const port = Number(new URL(url).port);
+    assert.ok(Number.isInteger(port) && port >= 49152 && port <= 65535 && port !== 55434);
     assert.ok(new RegExp('^postgresql://' + name + ':[a-f0-9]{64}@127\\.0\\.0\\.1:' + port + '/' + name + '$').test(url));
     assert.ok(!process.env[key] || process.env[key] === url, 'Conflicting database environment');
     if (action === 'stop') stop(data);

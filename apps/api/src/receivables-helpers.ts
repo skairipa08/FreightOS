@@ -77,7 +77,7 @@ export function buildAgingByCurrency(
     totalOutstanding: ReturnType<typeof decimal>;
     totalOverdue: ReturnType<typeof decimal>;
     expectedNext30Days: ReturnType<typeof decimal>;
-    realizedFxDifference: ReturnType<typeof decimal>;
+    realizedFxDifference: ReturnType<typeof decimal> | null;
   }>();
 
   for (const row of rows) {
@@ -90,10 +90,10 @@ export function buildAgingByCurrency(
       totalOutstanding: decimal(0),
       totalOverdue: decimal(0),
       expectedNext30Days: decimal(0),
-      realizedFxDifference: decimal(0),
+      realizedFxDifference: null,
     };
     if (row.realizedFxDifference) {
-      g.realizedFxDifference = g.realizedFxDifference.add(row.realizedFxDifference);
+      g.realizedFxDifference = (g.realizedFxDifference ?? decimal(0)).add(row.realizedFxDifference);
     }
     if (row.status !== 'CANCELLED' && row.status !== 'PAID') {
       const out = decimal(row.outstanding);
@@ -127,7 +127,7 @@ export function buildAgingByCurrency(
       totalOutstanding: money(g.totalOutstanding),
       totalOverdue: money(g.totalOverdue),
       expectedNext30Days: money(g.expectedNext30Days),
-      realizedFxDifference: money(g.realizedFxDifference),
+      realizedFxDifference: g.realizedFxDifference === null ? null : money(g.realizedFxDifference),
     }));
 }
 
@@ -138,7 +138,7 @@ export function classifyCustomerSegment(input: {
   costPerTrip: number | null;
   medianCostPerTrip: number | null;
 }): { segment: CustomerProfitabilityRow['segment']; segmentLabelTr: string } {
-  if (input.tripCount === 0 || input.missingCostTripCount === input.tripCount || input.marginRatio === null) {
+  if (input.tripCount === 0 || input.missingCostTripCount > 0 || input.marginRatio === null) {
     return { segment: 'MISSING_DATA', segmentLabelTr: 'Eksik veri' };
   }
   const isLowMargin = input.marginRatio < 0.1;
@@ -166,17 +166,20 @@ export function buildCustomerProfitabilityRows(
     avgCollectionDays: number | null;
   }>,
 ): CustomerProfitabilityRow[] {
-  const costPerTripList = buckets
-    .filter(b => b.coveredTripCount > 0)
-    .map(b => decimal(b.actualCost).div(b.coveredTripCount).toNumber())
-    .sort((a, b) => a - b);
-  const medianCostPerTrip = costPerTripList.length > 0
-    ? costPerTripList[Math.floor(costPerTripList.length / 2)]
-    : null;
+  const costsByCurrency = new Map<string, number[]>();
+  for (const bucket of buckets) {
+    if (!bucket.tripCount || bucket.coveredTripCount !== bucket.tripCount) continue;
+    const costs = costsByCurrency.get(bucket.currency) ?? [];
+    costs.push(decimal(bucket.actualCost).div(bucket.tripCount).toNumber());
+    costsByCurrency.set(bucket.currency, costs);
+  }
+  for (const costs of costsByCurrency.values()) costs.sort((a, b) => a - b);
 
   return buckets.map(b => {
     const missingCostTripCount = Math.max(0, b.tripCount - b.coveredTripCount);
-    const hasCost = b.coveredTripCount > 0;
+    const hasCost = b.tripCount > 0 && missingCostTripCount === 0;
+    const comparableCosts = costsByCurrency.get(b.currency);
+    const medianCostPerTrip = comparableCosts?.[Math.floor(comparableCosts.length / 2)] ?? null;
     const econ = economics(b.revenue, hasCost ? b.actualCost : null, null, null);
     const operatingProfit = hasCost ? money(decimal(b.revenue).sub(b.actualCost)) : null;
     const costPerTrip = hasCost ? money(decimal(b.actualCost).div(b.coveredTripCount)) : null;

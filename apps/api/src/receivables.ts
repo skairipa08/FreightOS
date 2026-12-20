@@ -25,10 +25,12 @@ import {
 import type { ReceivableInvoice, ReceivablePayment } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { entrySignature } from './finance-ledger';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { decimal, money } from './cpie';
 import { Database, DatabaseModule } from './database';
+import { computeDriverWaitingIntervals } from './driver-portal';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
@@ -45,8 +47,6 @@ type FullReceivable = ReceivableInvoice & { payments: ReceivablePayment[] };
 function serializeReceivable(row: FullReceivable, today = new Date()): ReceivableView {
   const activePayments = row.payments.filter(p => !p.reversedAt);
   let paidInInvoiceCurrency = decimal(0);
-  let fxDiffTotal = decimal(0);
-  let hasFxDiff = false;
 
   for (const p of activePayments) {
     if (p.currency === row.currency) {
@@ -54,14 +54,10 @@ function serializeReceivable(row: FullReceivable, today = new Date()): Receivabl
     } else if (p.fxRate) {
       paidInInvoiceCurrency = paidInInvoiceCurrency.add(decimal(p.amount.toString()).mul(p.fxRate.toString()));
     }
-    if (p.fxDifference !== null) {
-      fxDiffTotal = fxDiffTotal.add(p.fxDifference.toString());
-      hasFxDiff = true;
-    }
   }
 
   const paidStr = money(paidInInvoiceCurrency);
-  const computed = computeReceivableStatus(row.amount.toString(), paidStr, row.dueOn, row.cancelledAt, today);
+  const computed = computeReceivableStatus(row.amount.toString(), paidInInvoiceCurrency.toString(), row.dueOn, row.cancelledAt, today);
 
   return receivableViewSchema.parse({
     id: row.id,
@@ -78,7 +74,8 @@ function serializeReceivable(row: FullReceivable, today = new Date()): Receivabl
     outstanding: computed.outstanding,
     daysOverdue: computed.daysOverdue,
     agingBucket: computed.agingBucket,
-    realizedFxDifference: hasFxDiff ? money(fxDiffTotal) : null,
+    // A realized difference requires an independent booked value in the invoice currency.
+    realizedFxDifference: null,
     notes: row.notes,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     cancelReason: row.cancelReason,
@@ -93,7 +90,7 @@ function serializeReceivable(row: FullReceivable, today = new Date()): Receivabl
       fxRate: p.fxRate ? p.fxRate.toString() : null,
       fxRateDate: p.fxRateDate ? p.fxRateDate.toISOString().slice(0, 10) : null,
       fxSource: p.fxSource,
-      fxDifference: p.fxDifference ? money(decimal(p.fxDifference.toString())) : null,
+      fxDifference: null,
       reversedAt: p.reversedAt?.toISOString() ?? null,
       reversalReason: p.reversalReason,
       createdAt: p.createdAt.toISOString(),
@@ -183,6 +180,16 @@ export class ReceivablesService {
         where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: input.idempotencyKey } },
       });
       if (existingPay) {
+        if (existingPay.receivableId !== receivableId || !decimal(existingPay.amount.toString()).eq(payAmt)
+          || existingPay.currency !== input.currency || existingPay.method !== input.method
+          || existingPay.paidOn.toISOString().slice(0, 10) !== input.paidOn
+          || existingPay.reference !== (input.reference ?? null) || existingPay.note !== (input.note ?? null)
+          || existingPay.fxRateDate?.toISOString().slice(0, 10) !== input.fxRateDate
+          || existingPay.fxSource !== (input.fxSource ?? null)
+          || (existingPay.fxRate === null ? input.fxRate !== undefined
+            : input.fxRate === undefined || !decimal(existingPay.fxRate.toString()).eq(input.fxRate))) {
+          operationConflict('PAYMENT_KEY_CONFLICT', 'Bu işlem anahtarı farklı bir tahsilat için kullanıldı.');
+        }
         const parent = await tx.receivableInvoice.findUniqueOrThrow({
           where: { organizationId_id: { organizationId, id: existingPay.receivableId } },
           include: { payments: { orderBy: { paidOn: 'asc' } } },
@@ -201,17 +208,14 @@ export class ReceivablesService {
 
       // Multi-currency guard: NO guessed FX conversions!
       let appliedInInvoiceCurrency = payAmt;
-      let fxDifference: string | null = null;
       if (input.currency !== invoice.currency) {
-        if (!input.fxRate || !input.fxRateDate || !input.fxSource) {
+        if (!input.fxRate || decimal(input.fxRate).lte(0) || !input.fxRateDate || !input.fxSource) {
           operationConflict(
             'FX_RATE_REQUIRED',
             `Fatura (${invoice.currency}) ile tahsilat (${input.currency}) para birimi farklı; tarihli kur, tarih ve kaynak girilmeden çevrim yapılmaz.`,
           );
         }
         appliedInInvoiceCurrency = payAmt.mul(input.fxRate);
-        // Realized FX difference recorded explicitly only when caller provides a dated conversion
-        fxDifference = money(appliedInInvoiceCurrency.sub(payAmt));
       }
 
       const existingPaid = invoice.payments
@@ -222,7 +226,7 @@ export class ReceivablesService {
         }, decimal(0));
 
       const remaining = decimal(invoice.amount.toString()).sub(existingPaid);
-      if (appliedInInvoiceCurrency.gt(remaining.add('0.009'))) {
+      if (appliedInInvoiceCurrency.gt(remaining)) {
         operationConflict('PAYMENT_EXCEEDS_BALANCE', 'Tahsilat kalan alacaktan büyük olamaz (negatif bakiye engellendi).');
       }
 
@@ -240,7 +244,6 @@ export class ReceivablesService {
           fxRate: input.fxRate ?? null,
           fxRateDate: input.fxRateDate ? new Date(`${input.fxRateDate}T00:00:00Z`) : null,
           fxSource: input.fxSource ?? null,
-          fxDifference,
           note: input.note ?? null,
           recordedById: request.scope!.userId,
         },
@@ -288,15 +291,47 @@ export class ReceivablesService {
   async getCustomerProfitability(request: ApiRequest) {
     const organizationId = request.scope!.organizationId;
     const [trips, entries, driverEvents, receivables] = await Promise.all([
-      this.db.trip.findMany({ where: { organizationId }, select: { id: true, snapshot: true } }),
+      this.db.trip.findMany({ where: { organizationId }, select: {
+        id: true, snapshot: true, status: true,
+        financeReconciliations: {
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1,
+          select: { details: true, estimate: { select: { currency: true } } },
+        },
+      } }),
       this.db.financeEntry.findMany({ where: { organizationId, reversedAt: null } }),
-      this.db.driverTripEvent.findMany({ where: { organizationId, waitingMinutes: { not: null } }, select: { tripId: true, waitingMinutes: true } }),
+      this.db.driverTripEvent.findMany({ where: { organizationId },
+        select: { tripId: true, eventType: true, occurredAtUtc: true } }),
       this.db.receivableInvoice.findMany({ where: { organizationId }, include: { payments: true } }),
     ]);
 
-    const waitByTrip = new Map<string, number>();
-    for (const ev of driverEvents) {
-      waitByTrip.set(ev.tripId, (waitByTrip.get(ev.tripId) ?? 0) + (ev.waitingMinutes ?? 0));
+    const eventsByTrip = new Map<string, typeof driverEvents>();
+    for (const event of driverEvents) {
+      const tripEvents = eventsByTrip.get(event.tripId) ?? [];
+      tripEvents.push(event);
+      eventsByTrip.set(event.tripId, tripEvents);
+    }
+    const waitByTrip = new Map(Array.from(eventsByTrip, ([tripId, events]) =>
+      [tripId, computeDriverWaitingIntervals(events).totalMinutes]));
+
+    const entriesByTrip = new Map<string, typeof entries>();
+    for (const entry of entries) {
+      const tripEntries = entriesByTrip.get(entry.tripId) ?? [];
+      tripEntries.push(entry);
+      entriesByTrip.set(entry.tripId, tripEntries);
+    }
+    const coveredTrips = new Set<string>();
+    for (const trip of trips) {
+      const closure = trip.financeReconciliations[0];
+      const tripEntries = entriesByTrip.get(trip.id) ?? [];
+      if (trip.status !== 'COMPLETED' || !closure || !tripEntries.length
+        || tripEntries.some(entry => entry.currency !== closure.estimate.currency)) continue;
+      const details = closure.details as { signature?: string; revenue?: string; cost?: string };
+      if (details.signature !== entrySignature(tripEntries) || details.revenue === undefined || details.cost === undefined) continue;
+      const revenue = tripEntries.filter(entry => entry.kind === 'REVENUE')
+        .reduce((total, entry) => total.add(entry.amount.toString()), decimal(0));
+      const cost = tripEntries.filter(entry => entry.kind === 'COST')
+        .reduce((total, entry) => total.add(entry.amount.toString()), decimal(0));
+      if (revenue.eq(details.revenue) && cost.eq(details.cost)) coveredTrips.add(trip.id);
     }
 
     const tripCustomer = new Map<string, { key: string; name: string }>();
@@ -352,7 +387,7 @@ export class ReceivablesService {
         b.revenue = b.revenue.add(e.amount.toString());
       } else {
         b.actualCost = b.actualCost.add(e.amount.toString());
-        b.costedTripIds.add(e.tripId);
+        if (coveredTrips.has(e.tripId)) b.costedTripIds.add(e.tripId);
       }
     }
 

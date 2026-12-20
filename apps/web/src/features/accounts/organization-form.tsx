@@ -6,6 +6,7 @@ import { Building2, Check, Globe2 } from 'lucide-react';
 import { organizationProfileInput, type organizationProfileSchema } from '@freightos/contracts';
 import type { z } from 'zod';
 import { Button } from '@/components/ui/button';
+import { ApiError } from '@/features/private-workspace/api-client';
 import { accountApi } from './api';
 import { activityKey, localizedError, useAccountLocale } from './i18n';
 import { RegionalField } from './regional-field';
@@ -75,7 +76,13 @@ export function OrganizationForm({ create = false, organization, onSave, onBack 
         setSuccess(true);
         onSave?.();
       }
-    } catch (cause) { setError(localizedError(cause, t)); }
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === 'PILOT_INVITATION_REQUIRED') {
+        setError(locale === 'tr' ? 'Şirket kurmak için pilot ekibinden davet alın.' : locale === 'de'
+          ? 'Zur Einrichtung eines Unternehmens ist eine Pilot-Einladung erforderlich.'
+          : 'Ask the pilot team for an invitation to set up a company.');
+      } else setError(localizedError(cause, t));
+    }
     finally { if (!navigating) setPending(false); }
   }
 

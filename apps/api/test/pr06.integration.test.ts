@@ -158,6 +158,20 @@ describe('PR-06 Integration (Receivables, Partial/FX Payments, Accountant RBAC, 
       method: 'BANK_TRANSFER',
     }));
 
+    await assert.rejects(() => service.recordPayment(ownerA, inv.id, {
+      idempotencyKey: payKey, amount: '10.00', currency: 'TRY', paidOn: '2026-12-20', method: 'BANK_TRANSFER',
+    }));
+    await assert.rejects(() => service.recordPayment(ownerA, inv.id, {
+      idempotencyKey: randomUUID(), amount: '6000.0001', currency: 'TRY',
+      paidOn: '2026-12-20', method: 'BANK_TRANSFER',
+    }));
+    const converted = await service.recordPayment(ownerA, inv.id, {
+      idempotencyKey: randomUUID(), amount: '100.00', currency: 'EUR', paidOn: '2026-12-20',
+      method: 'BANK_TRANSFER', fxRate: '30', fxRateDate: '2026-12-20', fxSource: 'Kurgusal test kuru',
+    });
+    assert.equal(converted.outstanding, '3000.00');
+    assert.equal(converted.realizedFxDifference, null);
+
     // Cannot cancel invoice with active payments
     await assert.rejects(() => service.cancelReceivable(ownerA, inv.id, { reason: 'Hatalı fatura' }));
 
@@ -254,6 +268,10 @@ describe('PR-06 Integration (Receivables, Partial/FX Payments, Accountant RBAC, 
       },
     });
     await prisma.driverTripEvent.create({
+      data: { id: randomUUID(), organizationId: orgAId, tripId, accessLinkId: linkId,
+        idempotencyKey: randomUUID(), eventType: 'ARRIVED_PICKUP', occurredAtUtc: new Date('2026-12-18T08:30:00Z') },
+    });
+    await prisma.driverTripEvent.create({
       data: {
         id: randomUUID(),
         organizationId: orgAId,
@@ -271,10 +289,10 @@ describe('PR-06 Integration (Receivables, Partial/FX Payments, Accountant RBAC, 
     assert.ok(integrated);
     assert.equal(integrated.revenue, '20000.00');
     assert.equal(integrated.actualCost, '15200.00'); // 10000 + 1200 + 2500 + 1500 — no double counting!
-    assert.equal(integrated.operatingProfit, '4800.00');
+    assert.equal(integrated.operatingProfit, null); // Recorded entries do not establish reconciliation.
     assert.equal(integrated.waitingMinutes, 45);
-    assert.equal(integrated.coveredTripCount, 1);
-    assert.equal(integrated.missingCostTripCount, 0);
+    assert.equal(integrated.coveredTripCount, 0);
+    assert.equal(integrated.missingCostTripCount, 1);
 
     const maint = await service.getFleetMaintenanceSummary(ownerA);
     const tryMaint = maint.find(m => m.currency === 'TRY');

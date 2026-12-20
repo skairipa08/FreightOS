@@ -51,6 +51,7 @@ test('Sprint 08 PostgreSQL eşleştirme, dönüş yükü, gizlilik ve güncellik
   }
 
   const shipper = await account('Matching Shipper', 'SHIPPER');
+  const directShipper = await account('Direct Matching Shipper', 'SHIPPER');
   const carrier = await account('Matching Carrier', 'CARRIER');
   const rival = await account('Matching Rival', 'CARRIER');
   const noPilot = await account('Matching NoPilot', 'CARRIER', false);
@@ -156,12 +157,12 @@ test('Sprint 08 PostgreSQL eşleştirme, dönüş yükü, gizlilik ve güncellik
   await http.post(market + '/listings').set(shipper.headers).send({ id: openId, terms: makeTerms({ title: 'Open Istanbul-Munich' }) }).expect(201);
   await http.patch(market + '/listings/' + openId + '/status').set(shipper.headers).send({ version: 1, status: 'PUBLISHED' }).expect(200);
 
-  await http.post(market + '/listings').set(shipper.headers).send({
+  await http.post(market + '/listings').set(directShipper.headers).send({
     id: directRivalId,
     recipientId: rival.id,
     terms: makeTerms({ title: 'Direct Rival Only' }),
   }).expect(201);
-  await http.patch(market + '/listings/' + directRivalId + '/status').set(shipper.headers).send({ version: 1, status: 'PUBLISHED' }).expect(200);
+  await http.patch(market + '/listings/' + directRivalId + '/status').set(directShipper.headers).send({ version: 1, status: 'PUBLISHED' }).expect(200);
 
   await http.post(market + '/listings').set(shipper.headers).send({
     id: returnId,

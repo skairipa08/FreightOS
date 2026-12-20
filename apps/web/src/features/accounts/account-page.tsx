@@ -192,6 +192,9 @@ export function AccountPage({ screen }: { screen: Screen }) {
           {screen !== 'register' && screen !== 'onboarding' && <Link href="/register">{t.register}</Link>}
           {(screen === 'login' || screen === 'reset') && <Link href="/forgot-password">{t.forgot}</Link>}
           {screen === 'onboarding' && <Link href="/accept-invitation">{t.invite}</Link>}
+          {(screen === 'onboarding' || screen === 'login') && <Link href="/pilot-baslangic">
+            {locale === 'tr' ? 'Pilot başlangıcı' : locale === 'de' ? 'Pilot-Einstieg' : 'Pilot quick start'}
+          </Link>}
           {screen === 'register' && <Link href="/verify-email">{t.verify}</Link>}
           {screen === 'register' && <>
             <Link href="/legal/terms" target="_blank" rel="noopener">{locale === 'tr' ? 'Hizmet koşulları' : locale === 'de' ? 'Bedingungen (TR)' : 'Terms (TR)'}</Link>

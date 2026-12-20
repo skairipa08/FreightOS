@@ -96,7 +96,13 @@ test('Sprint 04 hesap, şirket ve üyelik akışı gerçek PostgreSQL üzerinde'
   });
 
   await t.test('şirket kuruluşu, sahibi ve izinsiz şirket erişimi', async () => {
+    process.env.PILOT_INVITE_ONLY = 'true';
+    await post('/organization-management', organization, owner).expect(403);
+    process.env.PILOT_OWNER_EMAILS = ownerEmail;
     const org = await post('/organization-management', organization, owner).expect(201);
+    await post('/organization-management', organization, owner).expect(409);
+    delete process.env.PILOT_INVITE_ONLY;
+    delete process.env.PILOT_OWNER_EMAILS;
     orgId = org.body.id;
     assert.equal(org.body.businessVerified, false);
     const list = await get('/organizations', owner).expect(200);

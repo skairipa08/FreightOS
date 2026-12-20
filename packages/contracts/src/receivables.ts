@@ -91,7 +91,7 @@ export const agingCurrencySummarySchema = z.object({
   totalOutstanding: z.string(),
   totalOverdue: z.string(),
   expectedNext30Days: z.string(),
-  realizedFxDifference: z.string(),
+  realizedFxDifference: z.string().nullable(),
 });
 
 export const customerProfitabilityRowSchema = z.object({
