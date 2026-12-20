@@ -47,6 +47,14 @@ import {
 import { simulateDriverHours } from './driver-hours';
 import { evaluateEnvironmentalFuelImpact } from './environment-fuel';
 import {
+  computeIstanbulRouteShare,
+  convertCurrencyStrict,
+  evaluateTurkishTrafficDelay,
+  evaluateWeatherRoadRisk,
+  extractRouteTurkeyProvincePlates,
+  sampleWeatherAlongRouteAtEtas,
+} from './ld05-dynamic-intelligence';
+import {
   areSameCityDifferentAddresses,
   buildRouteCacheKey,
   computeEffectiveCacheTtlSeconds,
@@ -102,13 +110,13 @@ export class InMemoryRouteCache implements RouteCacheStore {
       this.entries.delete(cacheKey);
       return null;
     }
-    return entry.value;
+    return structuredClone(entry.value);
   }
 
   async set(cacheKey: string, value: RouteCalculateResponse, ttlSeconds: number, nowMs: number): Promise<void> {
     if (ttlSeconds <= 0) return;
     this.entries.set(cacheKey, {
-      value,
+      value: structuredClone(value),
       expiresAtMs: nowMs + ttlSeconds * 1000,
     });
   }
@@ -118,6 +126,25 @@ export class InMemoryRouteCache implements RouteCacheStore {
   }
 }
 
+export interface LiveDynamicWeatherPoint {
+  provider: string;
+  gridLat: string | number;
+  gridLon: string | number;
+  validAt: string;
+  fetchedAt?: string;
+  temperatureC: string | null;
+  precipitationMm: string | null;
+  snowCmPerHr: string | null;
+  visibilityM: number | null;
+  windSpeedKmh: string | null;
+}
+
+export interface LiveDynamicContext {
+  ibbLiveTrafficIndex?: number | null;
+  ibbObservedAtIso?: string | null;
+  weatherSnapshots?: readonly LiveDynamicWeatherPoint[];
+}
+
 export interface EngineCalculateOptions {
   tenantId: string;
   nowIso?: string;
@@ -125,6 +152,7 @@ export interface EngineCalculateOptions {
   finance?: RoutingFinanceContext | null;
   dailyBudget?: number;
   isReeferEquipment?: boolean;
+  liveDynamicContext?: LiveDynamicContext | null;
   onBillableCall?: (record: BillingAttemptRecord) => void | Promise<void>;
 }
 
@@ -1499,7 +1527,7 @@ export class TruckRoutingEngine {
       vehicleProfile.actualTotalCombinationKg,
     );
 
-    const cacheKey = buildRouteCacheKey({
+    const baseCacheKey = buildRouteCacheKey({
       origin: originLocInput,
       pickup: request.pickupLocation,
       delivery: request.deliveryLocation,
@@ -1524,6 +1552,27 @@ export class TruckRoutingEngine {
       providerId: primaryAdapter.providerId,
       providerVersion: primaryAdapter.providerVersion,
     });
+    // AUD-29: Bind live dynamic context (5-min İBB traffic bucket + weather snapshot digest) into engine cache key.
+    const liveCtxForKey = options.liveDynamicContext;
+    let liveDynamicKey = 'none';
+    if (liveCtxForKey) {
+      const obsMs = liveCtxForKey.ibbObservedAtIso ? Date.parse(liveCtxForKey.ibbObservedAtIso) : NaN;
+      const ibbBucket = Number.isFinite(obsMs) ? Math.floor(obsMs / 300_000) : 'na';
+      const wxDigest = (liveCtxForKey.weatherSnapshots ?? [])
+        .map(w => `${w.provider}:${w.gridLat},${w.gridLon}:${w.validAt}:${w.temperatureC ?? ''}:${w.precipitationMm ?? ''}:${w.snowCmPerHr ?? ''}:${w.windSpeedKmh ?? ''}`)
+        .sort()
+        .join('|');
+      const rawDyn = `ti=${liveCtxForKey.ibbLiveTrafficIndex ?? 'na'}|b=${ibbBucket}|wx=${wxDigest}`;
+      let h1 = 0x811c9dc5;
+      let h2 = 0x01000193;
+      for (let i = 0; i < rawDyn.length; i++) {
+        const c = rawDyn.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+      }
+      liveDynamicKey = `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+    }
+    const cacheKey = `${baseCacheKey}:dyn=${liveDynamicKey}`;
 
     const cached = await this.cache.get(cacheKey, nowMs);
     if (cached && !options.finance?.restrictedByRole) {
@@ -1783,7 +1832,7 @@ export class TruckRoutingEngine {
               onBillableCall: options.onBillableCall,
             });
 
-            const finalLegs = dyn.legs;
+            let finalLegs = dyn.legs;
             const combinedToll = dyn.combinedToll;
             const combinedRestrictions = mergeRestrictions(finalLegs.map(l => l.restrictions));
             const totalDistanceKm = Number(finalLegs.reduce((s, l) => s + l.distanceKm, 0).toFixed(2));
@@ -1791,11 +1840,175 @@ export class TruckRoutingEngine {
             const loadedDistanceKm = Number(finalLegs.filter(l => l.isLoaded).reduce((s, l) => s + l.distanceKm, 0).toFixed(2));
             const flatBreakdown = sumSegmentBreakdowns(finalLegs.flatMap(l => l.segments));
             const totalDrivingMinutes = flatBreakdown.drivingMinutes || finalLegs.reduce((s, l) => s + l.drivingMinutes, 0);
-            const totalCalendarMinutes =
-              dyn.driverCompliance.totalCalendarMinutes > 0
-                ? dyn.driverCompliance.totalCalendarMinutes
-                : finalLegs.reduce((s, l) => s + l.calendarDurationMinutes, 0);
             const combinedGeom = finalLegs.flatMap(l => l.geometry);
+
+            // AUD-19-R / AUD-30 / AUD-31 / AUD-33: Apply validated live traffic/weather effects
+            // BEFORE canonical driver-rest simulation, environmental fuel impact, CPIE evaluation, and ranking!
+            let effectiveTrafficSummary = dyn.trafficSummary;
+            let effectiveDriverCompliance = dyn.driverCompliance;
+            const dynamicWarnings: string[] = [];
+            let dynamicContext: RouteAlternative['dynamicContext'] | undefined;
+            const liveCtx = options.liveDynamicContext;
+
+            if (liveCtx) {
+              const geomPlates = extractRouteTurkeyProvincePlates(combinedGeom);
+              const istShare = computeIstanbulRouteShare(combinedGeom, totalDistanceKm, totalDrivingMinutes);
+              const depMs = Date.parse(departureIso);
+              const departureHoursAhead = Number.isFinite(depMs) ? Math.max(0, (depMs - nowMs) / 3_600_000) : 0;
+              const localIso = formatLocalIsoInTimeZone(departureIso, 'Europe/Istanbul');
+              const localHour = Number(localIso.slice(11, 13)) || 12;
+              const depDay = new Date(Number.isFinite(depMs) ? depMs : nowMs).getUTCDay();
+              const isWeekend = depDay === 0 || depDay === 6;
+              const ibbObsMs = liveCtx.ibbObservedAtIso ? Date.parse(liveCtx.ibbObservedAtIso) : NaN;
+              const liveIndexAgeMinutes = Number.isFinite(ibbObsMs) ? Math.max(0, (nowMs - ibbObsMs) / 60_000) : null;
+
+              const trafficEval = evaluateTurkishTrafficDelay({
+                baseDrivingMinutes: totalDrivingMinutes,
+                scopedDrivingMinutes: istShare.istanbulEstimatedMinutes,
+                alreadyEmbeddedInEta: dyn.trafficSummary.includedInProviderEta,
+                liveTrafficIndex: istShare.touchesIstanbul ? (liveCtx.ibbLiveTrafficIndex ?? null) : null,
+                liveIndexAgeMinutes,
+                localHour,
+                isWeekend,
+                departureHoursAhead,
+              });
+
+              if (!trafficEval.doubleCountPrevented && trafficEval.speedBasis === 'CITYWIDE_INDEX_PROXY' && trafficEval.additionalDelayMinutes > 0) {
+                const extraMin = trafficEval.additionalDelayMinutes;
+                effectiveTrafficSummary = {
+                  ...dyn.trafficSummary,
+                  coverageStatus: dyn.trafficSummary.coverageStatus === 'UNAVAILABLE' ? 'PARTIAL' : dyn.trafficSummary.coverageStatus,
+                  mode: 'LIVE_AND_HISTORICAL',
+                  totalDelayMinutes: (dyn.trafficSummary.totalDelayMinutes ?? 0) + extraMin,
+                  additionalDelayMinutes: (dyn.trafficSummary.additionalDelayMinutes ?? 0) + extraMin,
+                };
+                finalLegs = finalLegs.map((leg, li) => {
+                  if (li !== 0) return leg;
+                  const nextCal = leg.calendarDurationMinutes + extraMin;
+                  return {
+                    ...leg,
+                    calendarDurationMinutes: nextCal,
+                    arrivalAt: addMinutesIso(leg.arrivalAt, extraMin),
+                    durationBreakdown: leg.durationBreakdown
+                      ? {
+                          ...leg.durationBreakdown,
+                          trafficDelayMinutes: (leg.durationBreakdown.trafficDelayMinutes ?? 0) + extraMin,
+                          calendarDurationMinutes: nextCal,
+                        }
+                      : undefined,
+                  };
+                });
+
+                const flatSegsForRest = finalLegs.flatMap(l => l.segments);
+                const resim = simulateDriverHours({
+                  departureAtUtc: departureIso,
+                  promisedDeliveryAtUtc: request.promisedDeliveryAt,
+                  driverState: request.driverState,
+                  segments: flatSegsForRest.map((s, si) => ({
+                    segmentId: s.segmentId,
+                    countryCode: s.countryCode,
+                    drivingMinutes: s.drivingMinutes,
+                    trafficDelayMinutes:
+                      (s.trafficDelayIncludedInEta ? s.trafficDelayMinutesIncluded : 0)
+                      + (si === 0 ? (effectiveTrafficSummary.additionalDelayMinutes ?? 0) : 0),
+                    waitMinutes: dyn.waitEventsSummary.perSegmentWaitMinutes.get(s.segmentId) ?? s.borderWaitMinutes ?? 0,
+                  })),
+                  waitEvents: dyn.waitEventsSummary.events,
+                });
+                effectiveDriverCompliance = {
+                  ...resim.summary,
+                  totalCalendarMinutes: Math.max(
+                    resim.summary.totalCalendarMinutes,
+                    totalDrivingMinutes
+                      + (effectiveTrafficSummary.totalDelayMinutes ?? 0)
+                      + resim.summary.totalWaitMinutes
+                      + resim.summary.totalBreakMinutes
+                      + resim.summary.totalDailyRestMinutes
+                      + resim.summary.totalWeeklyRestMinutes,
+                  ),
+                };
+                dynamicWarnings.push(`DYNAMIC_TRAFFIC_PROXY:IBB_SCOPED_IST_${istShare.istanbulEstimatedKm}KM_+${extraMin}M`);
+              } else if (trafficEval.doubleCountPrevented) {
+                dynamicWarnings.push('DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED');
+              }
+
+              const weatherAlreadyApplied = dyn.weatherSummary.coverageStatus === 'FULL';
+              const etaSamples = !weatherAlreadyApplied && (liveCtx.weatherSnapshots?.length ?? 0) > 0
+                ? sampleWeatherAlongRouteAtEtas({
+                    geometry: combinedGeom,
+                    totalDrivingMinutes: totalDrivingMinutes + (effectiveTrafficSummary.additionalDelayMinutes ?? 0),
+                    departureAtIso: departureIso,
+                    snapshots: liveCtx.weatherSnapshots ?? [],
+                    nowIso,
+                    sampleCount: 4,
+                    maxTimeDiffHours: 6,
+                    maxForecastAgeHours: 24,
+                    maxSpatialDegSum: 2.0,
+                  })
+                : [];
+              const riskRank = { UNAVAILABLE: 0, LOW: 1, MODERATE: 2, HIGH: 3, SEVERE: 4 } as const;
+              let worstRisk: 'LOW' | 'MODERATE' | 'HIGH' | 'SEVERE' | 'UNAVAILABLE' = 'UNAVAILABLE';
+              let matchedCount = 0;
+              for (const sample of etaSamples) {
+                if (!sample.snapshot) continue;
+                matchedCount++;
+                const r = evaluateWeatherRoadRisk({
+                  temperatureC: sample.snapshot.temperatureC !== null ? Number(sample.snapshot.temperatureC) : null,
+                  rainMmPerHr: sample.snapshot.precipitationMm !== null ? Number(sample.snapshot.precipitationMm) : null,
+                  snowCmPerHr: sample.snapshot.snowCmPerHr !== null ? Number(sample.snapshot.snowCmPerHr) : null,
+                  windSpeedKmh: sample.snapshot.windSpeedKmh !== null ? Number(sample.snapshot.windSpeedKmh) : null,
+                  visibilityM: sample.snapshot.visibilityM,
+                });
+                if (riskRank[r.overallRiskLevel] > riskRank[worstRisk]) {
+                  worstRisk = r.overallRiskLevel;
+                }
+              }
+              if (!weatherAlreadyApplied && worstRisk !== 'UNAVAILABLE') {
+                dynamicWarnings.push(`WEATHER_RISK_ETA:${worstRisk}:UNCALIBRATED_ENGINEERING_ESTIMATE`);
+              } else if (weatherAlreadyApplied) {
+                dynamicWarnings.push('WEATHER_DOUBLE_COUNT_PREVENTED');
+              }
+
+              const FIXED_CATS = new Set([
+                'TRACTOR_DEPRECIATION', 'TRAILER_DEPRECIATION', 'TRACTOR_LEASE', 'TRAILER_LEASE',
+                'INTEREST', 'INSURANCE', 'CASCO', 'TAX', 'INSPECTION', 'PERMITS', 'SOFTWARE', 'OFFICE', 'IDLE_CAPACITY',
+              ]);
+              const driverCostKnown = Boolean(options.finance?.lines.some(l => l.category === 'DRIVER'));
+              const fixedCostKnown = Boolean(options.finance?.lines.some(l => FIXED_CATS.has(l.category)));
+              const consumptionCurveKnown = Boolean(options.finance?.curve && options.finance.curve.points.length > 0);
+              const revCur = request.revenueCurrency ?? request.currency;
+              const fxCurrencyValidated =
+                !request.revenue
+                || revCur === request.currency
+                || convertCurrencyStrict(request.revenue, revCur, request.currency, dayUtc, options.finance?.exchange ?? []) !== null;
+              if (!fxCurrencyValidated) dynamicWarnings.push('FX_CONVERSION_MISSING_FOR_REVENUE_CURRENCY');
+              if (!driverCostKnown) dynamicWarnings.push('DYNAMIC_CPIE_DRIVER_COST_UNKNOWN');
+              if (!fixedCostKnown) dynamicWarnings.push('DYNAMIC_CPIE_FIXED_COST_UNKNOWN');
+              if (!consumptionCurveKnown) dynamicWarnings.push('DYNAMIC_CPIE_CONSUMPTION_CURVE_UNKNOWN');
+
+              dynamicContext = {
+                traversedProvincePlates: geomPlates,
+                istanbulScope: istShare,
+                trafficSpeedBasis: trafficEval.speedBasis,
+                trafficAdditionalDelayMinutes: trafficEval.doubleCountPrevented ? 0 : trafficEval.additionalDelayMinutes,
+                weatherMatchedSamples: matchedCount,
+                weatherTotalSamples: etaSamples.length,
+                weatherRiskLevel: worstRisk,
+                calibrationStatus:
+                  trafficEval.calibrationStatus === 'UNCALIBRATED_ENGINEERING_ESTIMATE' || worstRisk !== 'UNAVAILABLE'
+                    ? 'UNCALIBRATED_ENGINEERING_ESTIMATE'
+                    : trafficEval.calibrationStatus,
+                fxCurrencyValidated,
+                driverCostKnown,
+                fixedCostKnown,
+                consumptionCurveKnown,
+              };
+            }
+
+            const totalCalendarMinutes =
+              effectiveDriverCompliance.totalCalendarMinutes > 0
+                ? effectiveDriverCompliance.totalCalendarMinutes
+                : finalLegs.reduce((s, l) => s + l.calendarDurationMinutes, 0);
             const countrySeq: string[] = [];
             for (const l of finalLegs) {
               for (const cb of l.countryBreakdown) {
@@ -1817,7 +2030,7 @@ export class TruckRoutingEngine {
               fuelPricePerLitre: fuelPriceNum,
               currency: options.finance?.currency ?? request.currency,
               nowUtc: nowIso,
-              trafficDelayHoursTotal: (dyn.trafficSummary.totalDelayMinutes ?? 0) / 60,
+              trafficDelayHoursTotal: (effectiveTrafficSummary.totalDelayMinutes ?? 0) / 60,
               idleWaitHoursTotal: dyn.waitEventsSummary.idleFuelWaitHours,
             });
 
@@ -1831,8 +2044,8 @@ export class TruckRoutingEngine {
               providerLabel: adapter.providerId,
               isFixture: cap.isSyntheticTestOnly,
               environmentalFuelImpact,
-              trafficSummary: dyn.trafficSummary,
-              driverCompliance: dyn.driverCompliance,
+              trafficSummary: effectiveTrafficSummary,
+              driverCompliance: effectiveDriverCompliance,
               waitEvents: dyn.waitEventsSummary.events,
             });
 
@@ -1843,7 +2056,7 @@ export class TruckRoutingEngine {
                     departureAtIso: departureIso,
                     baseCalendarMinutes: totalCalendarMinutes,
                     environmentalFuelImpact,
-                    trafficDelayMinutes: dyn.trafficSummary.totalDelayMinutes ?? 0,
+                    trafficDelayMinutes: effectiveTrafficSummary.totalDelayMinutes ?? 0,
                     borderWaitMinutes: dyn.waitEventsSummary.totalKnownWaitMinutes,
                   })
                 : null;
@@ -1855,9 +2068,9 @@ export class TruckRoutingEngine {
               routeAccuracy: accuracy,
               economicScope: econ.economicScope,
               tollCoverage: combinedToll.coverageStatus,
-              trafficCoverage: dyn.trafficSummary.coverageStatus,
+              trafficCoverage: effectiveTrafficSummary.coverageStatus,
               weatherCoverage: dyn.weatherSummary.coverageStatus,
-              legalCompliance: dyn.driverCompliance.complianceStatus,
+              legalCompliance: effectiveDriverCompliance.complianceStatus,
             };
 
             const altWarnings = Array.from(new Set([
@@ -1866,9 +2079,10 @@ export class TruckRoutingEngine {
               ...(!combinedRestrictions.vehicleRestrictionsChecked ? ['VEHICLE_RESTRICTIONS_INCOMPLETE'] : []),
               ...(combinedToll.coverageStatus === 'PARTIAL' ? ['TOLL_COVERAGE_PARTIAL'] : []),
               ...(combinedToll.coverageStatus === 'UNAVAILABLE' ? ['TOLL_DATA_UNAVAILABLE'] : []),
-              ...dyn.driverCompliance.warnings,
+              ...effectiveDriverCompliance.warnings,
               ...(dyn.weatherSummary.coverageStatus === 'HORIZON_EXCEEDED' ? ['WEATHER_FORECAST_HORIZON_EXCEEDED'] : []),
               ...(!dyn.recalculationReport.converged ? ['RECALCULATION_LOOP_MAX_ITERATIONS_UNCONVERGED'] : []),
+              ...dynamicWarnings,
             ]));
 
             rawBuiltAlternatives.push({
@@ -1897,17 +2111,19 @@ export class TruckRoutingEngine {
               warnings: altWarnings,
               durationBreakdown: {
                 ...flatBreakdown,
+                trafficDelayMinutes: effectiveTrafficSummary.totalDelayMinutes ?? flatBreakdown.trafficDelayMinutes,
                 calendarDurationMinutes: totalCalendarMinutes,
               },
-              trafficSummary: dyn.trafficSummary,
+              trafficSummary: effectiveTrafficSummary,
               weatherSummary: dyn.weatherSummary,
               environmentalFuelImpact: redact ? { ...environmentalFuelImpact, costDelta: null } : environmentalFuelImpact,
-              driverCompliance: dyn.driverCompliance,
+              driverCompliance: effectiveDriverCompliance,
               waitEvents: dyn.waitEventsSummary.events,
               timeDependentTollReevaluated: dyn.timeDependentTollReevaluated,
               recalculationReport: dyn.recalculationReport,
               scenarios: redact ? null : scenarios,
               statusMatrix,
+              ...(dynamicContext ? { dynamicContext } : {}),
             });
           }
 
@@ -1956,12 +2172,17 @@ export class TruckRoutingEngine {
               .map(v => (v ? Date.parse(v) : NaN))
               .filter(ms => Number.isFinite(ms) && ms >= nowMs);
             const forecastValidUntilMs = wxValidDates.length > 0 ? Math.min(...wxValidDates) : null;
-            const effectiveTtl = computeEffectiveCacheTtlSeconds({
+            const baseEffectiveTtl = computeEffectiveCacheTtlSeconds({
               providerTtlSeconds: cap.cacheTtlSeconds,
               nowMs,
               nextTariffBoundaryMs: nextBoundaryMs,
               forecastValidUntilMs,
             });
+            const effectiveTtl =
+              options.liveDynamicContext?.ibbLiveTrafficIndex !== null
+              && options.liveDynamicContext?.ibbLiveTrafficIndex !== undefined
+                ? Math.min(baseEffectiveTtl, 300)
+                : baseEffectiveTtl;
             await this.cache.set(cacheKey, response, effectiveTtl, nowMs);
           }
 

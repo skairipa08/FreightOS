@@ -124,9 +124,15 @@ export class MatchingService {
       ) {
         finance.fuelPrice = bundle.fuel.diesel.priceTry;
         finance.fuelPriceCurrency = 'TRY';
+        const isPartialCorridorFuel =
+          plates.length > 1
+          && bundle.fuel.diesel.granularity !== 'NATIONAL'
+          && bundle.fuel.diesel.provincePlateCode !== null;
         finance.fuelSource = {
-          label: `${bundle.fuel.diesel.provider}:${bundle.fuel.diesel.effectiveDate}:${bundle.fuel.diesel.granularity}`,
-          evidence: bundle.fuel.diesel.provider.startsWith('EPDK') ? 'A' : 'B',
+          label: isPartialCorridorFuel
+            ? `${bundle.fuel.diesel.provider}:${bundle.fuel.diesel.effectiveDate}:${bundle.fuel.diesel.granularity}:PARTIAL_CORRIDOR(${bundle.fuel.diesel.provincePlateCode}/${plates.join(',')})`
+            : `${bundle.fuel.diesel.provider}:${bundle.fuel.diesel.effectiveDate}:${bundle.fuel.diesel.granularity}`,
+          evidence: !isPartialCorridorFuel && bundle.fuel.diesel.provider.startsWith('EPDK') ? 'A' : 'B',
         };
       }
     } catch {
@@ -369,6 +375,12 @@ export class MatchingService {
         ?? (selectedRouteAlt ? selectedRouteAlt.emptyDistanceKm.toFixed(2) : undefined)
         ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
       const effectiveDriveHours = tomtom?.driveHours ?? (selectedRouteAlt ? (selectedRouteAlt.totalDrivingMinutes / 60).toFixed(2) : undefined);
+      // AUD-33: Propagate dynamic traffic delay & compliance wait minutes into matching economics without double-counting drivingMinutes.
+      const routeTrafficDelayMin = selectedRouteAlt?.trafficSummary?.totalDelayMinutes ?? 0;
+      const routeComplianceWaitMin = selectedRouteAlt?.driverCompliance?.totalWaitMinutes ?? 0;
+      const effectiveWaitHours = selectedRouteAlt && (routeTrafficDelayMin > 0 || routeComplianceWaitMin > 0)
+        ? ((routeComplianceWaitMin > 0 ? routeComplianceWaitMin : 120) / 60 + routeTrafficDelayMin / 60).toFixed(2)
+        : undefined;
       const distanceSource =
         scopedDist?.source
         ?? (selectedRouteAlt || tomtom ? 'PROVIDER_TRUCK_ROUTE' : undefined);
@@ -409,6 +421,7 @@ export class MatchingService {
         loadedKm: effectiveLoadedKm,
         emptyKm: effectiveEmptyKm,
         driveHours: effectiveDriveHours,
+        waitHours: effectiveWaitHours,
         fuelPrice: input.fuelPrice,
         fuelPriceCurrency: input.fuelPriceCurrency,
         exchange: input.exchange,
@@ -442,6 +455,7 @@ export class MatchingService {
           manualLoadedKm: effectiveLoadedKm,
           distanceSource,
           driveHours: effectiveDriveHours,
+          waitHours: effectiveWaitHours,
           syntheticDistanceUsed: useSynthetic,
           lastTripDestination: batch.lastTripByVehicle.get(selectedVehicle.id) ?? null,
           finance: tomtom && finance ? { ...finance, existingEstimate: undefined } : finance,

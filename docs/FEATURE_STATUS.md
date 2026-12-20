@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [LD-FIX-03](LD-FIX-01.md) · 2026-12-20
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Bağımsız ekonomik hat kapatması (AUD-19-R / AUD-29–34): canlı dinamik trafik/hava **kanonik CPIE öncesinde** `TruckRoutingEngine.calculateRoutes` içinde uygulanır ve EU 561 / AETR sürücü molası, süre, maliyet ve kârı doğrudan günceller (`apps/api/src/routing.ts` post-hoc mutasyonu kaldırıldı); hem API hem motor (`InMemoryRouteCache`) önbellek anahtarları `liveDynamicContext` özetine bağlanıp `structuredClone` ve `<= 300s` TTL ile korunur; çok illi koridorlarda kısmi/eski yakıt kapsamı `'PARTIAL'` ve `PARTIAL_PROVINCE_FUEL_COVERAGE` olarak işaretlenir; `matching.ts` rota gecikmesini `effectiveWaitHours` ile taşır; `consolidation` test izolasyonu temizlendi (assertion zayıflatılmadı). Doğrulama: `build`/`typecheck`/`lint` PASS, Semgrep `0` bulgu, API unit `131/131`, LD unit `33/33`, migration `32/32`, PostGIS integration `18/18` (`53/53`), browser E2E `41/41`, backend E2E `10/10`. Ayrıntılar: [LD-FIX-01/02/03 matrisi](LD-FIX-01.md).
+
 ## [LD-FIX-02](LD-FIX-01.md) · 2026-12-20
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). AUD-01–28 tam denetim kapatması: tek `INCLUDED` oturum = en fazla tek köprü geçişi (`AUD-01-R`), gerçek Valhalla `edge.begin_shape_index`/`end_shape_index` oturum topolojisi ve belirsiz gişe işaretlemesi (`AUD-02-R/04-R`), Geofabrik OSM `admin_level=4` **81/81 il** sınırı (`AUD-05-R`), tam sapma/depo/menzil/toll/süre doğrulaması (`AUD-11-R`), sabit `31/22` ve `0.00` maliyet temizliği (`AUD-24/25`), tarihli FX zorunluluğu (`AUD-26`), çok noktalı rota ETA hava örneklemesi (`AUD-27`), İstanbul kesimine sınırlı İBB proxy (`AUD-28`), `RouteAlternative.dynamicContext` + `matching.ts` canlı veri bağlantısı (`AUD-19-R`), `pr05` test SMS `SANDBOX` config enjeksiyonu (2/2 PASS) ve izole PostGIS `32/32` migration temiz kurulum/yükseltme doğrulaması (PASS). Ayrıntılar: [LD-FIX-01/02 matrisi](LD-FIX-01.md).
