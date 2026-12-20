@@ -246,3 +246,7 @@ Versioned pricing, organization terms, metering, administration and reporting ar
 ## LEGAL-TR web · 16 Aralık 2026
 
 /legal ve sekiz Türkçe taslak sayfası (TR-0.2) ana sayfa alt menüsünden erişilebilir. Kayıt ekranında hizmet ve gizlilik, fiyatlarda abonelik koşulları bağlantısı vardır. Arama başlık ve özetleri kapsar. Dahili belgeler sunulmaz. Yazdırma tarayıcı üzerinden yapılır. Bu önizleme onay kaydı almaz ve hukuki yürürlük sağlamaz.
+
+## PR-07 pilot kabulü
+
+Şirket kurulumu üretimde doğrulanmış davetli sahip listesiyle sınırlandırılır. Pilot başlangıcı mevcut şirket, Excel/ZIP, karar ölçümleri ve kurgusal demo akışlarına bağlanır. Pilot geri bildirimi Güven Merkezi’nin şirket kapsamlı inceleme sırasına düşer. Finans ve sefer Excel aktarımı önizleme aşamasında kalır. Müşteri kârı, kayıtlarıyla eşleşen, tek para birimli tamamlanmış mutabakat kapsamı eksiksizse gösterilir. Gerçekleşen kur farkı için bağımsız defter karşılığı gerekir. [Pilot kabulü ve yayın engelleri](pilot-readiness/PR-07.md)

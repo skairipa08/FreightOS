@@ -144,7 +144,15 @@ export function computeDriverWaitingIntervals(
     }
   }
 
-  const totalMinutes = intervals.reduce((sum, iv) => sum + iv.durationMinutes, 0);
+  let coveredUntil = Number.NEGATIVE_INFINITY;
+  let totalMs = 0;
+  for (const interval of [...intervals].sort((a, b) => a.startedAtUtc.localeCompare(b.startedAtUtc))) {
+    const start = Date.parse(interval.startedAtUtc);
+    const end = Date.parse(interval.endedAtUtc);
+    totalMs += Math.max(0, end - Math.max(start, coveredUntil));
+    coveredUntil = Math.max(end, coveredUntil);
+  }
+  const totalMinutes = Math.round(totalMs / 60_000);
   return { intervals, totalMinutes };
 }
 
@@ -561,7 +569,18 @@ export class DriverPortalService {
           },
         },
       });
-      if (existing) return serializeEvent(existing);
+      if (existing) {
+        if (existing.accessLinkId !== link.id || existing.eventType !== input.eventType || existing.epodId) {
+          throw new ConflictException({ code: 'DRIVER_EVENT_KEY_CONFLICT' });
+        }
+        return serializeEvent(existing);
+      }
+      if (input.documentId && !await tx.documentLink.findFirst({
+        where: { organizationId: link.organizationId, entityKind: 'TRIP', entityId: link.tripId,
+          documentId: input.documentId },
+        select: { id: true },
+      })) throw new NotFoundException();
+
 
       const occurredAt = new Date(input.occurredAtUtc);
       const geoAllowed = input.geoConsentGiven && input.geoLat !== undefined && input.geoLng !== undefined;
@@ -671,7 +690,8 @@ export class DriverPortalService {
       : null;
     if (existingIdem) {
       const existingDoc = await this.db.document.findFirst({
-        where: { id: existingIdem.resourceId, organizationId: link.organizationId },
+        where: { id: existingIdem.resourceId, organizationId: link.organizationId,
+          links: { some: { entityKind: 'TRIP', entityId: link.tripId } } },
         include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
       });
       if (existingDoc?.versions[0]) {
@@ -790,7 +810,12 @@ export class DriverPortalService {
           },
         },
       });
-      if (existingEvent) return { epodId: existingEvent.epodId, eventId: existingEvent.id, deduplicated: true };
+      if (existingEvent) {
+        if (existingEvent.accessLinkId !== link.id || !existingEvent.epodId) {
+          throw new ConflictException({ code: 'DRIVER_EVENT_KEY_CONFLICT' });
+        }
+        return { epodId: existingEvent.epodId, eventId: existingEvent.id, deduplicated: true };
+      }
 
       if (input.photoDocumentIds.length > 0) {
         const count = await tx.documentLink.count({

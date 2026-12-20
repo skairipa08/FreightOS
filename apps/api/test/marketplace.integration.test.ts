@@ -143,9 +143,11 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   }).expect(409);
   assert.equal(await prisma.transportBooking.count({ where: { id: staleBookingId } }), 0);
 
+  const expiryShipper = await account('Vade testi g�ndericisi', 'SHIPPER');
   const expiredId = randomUUID();
-  await http.post(market + '/listings').set(a.headers).send({ id: expiredId, terms }).expect(201);
-  await publish(expiredId);
+  await http.post(market + '/listings').set(expiryShipper.headers).send({ id: expiredId, terms }).expect(201);
+  await http.patch(market + '/listings/' + expiredId + '/status').set(expiryShipper.headers)
+    .send({ version: 1, status: 'PUBLISHED' }).expect(200);
   await prisma.marketplaceListing.update({ where: { id: expiredId }, data: { deadline: new Date(Date.now() - 1000) } });
   await http.post(market + '/listings/' + expiredId + '/bids').set(c.headers).send({
     requestKey: randomUUID(), listingVersion: 1, terms: bidTerms,

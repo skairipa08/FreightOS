@@ -81,7 +81,17 @@ class OrganizationManagement {
 
   create(request: ApiRequest, input: OrganizationProfileInput) {
     return this.write(request, async tx => {
-      const { id } = await this.actor(tx, request);
+      const { id, email } = await this.actor(tx, request);
+      if (process.env.NODE_ENV === 'production' || process.env.PILOT_INVITE_ONLY === 'true') {
+        const invited = (process.env.PILOT_OWNER_EMAILS ?? '').split(',')
+          .map(value => value.trim().toLowerCase());
+        if (!invited.includes(email.toLowerCase())) {
+          throw new ForbiddenException({ code: 'PILOT_INVITATION_REQUIRED', message: 'Şirket kurulumu için pilot daveti gerekli.' });
+        }
+        if (await tx.organizationMembership.findFirst({ where: { userId: id, role: 'OWNER' } })) {
+          throw new ConflictException({ code: 'PILOT_COMPANY_EXISTS', message: 'Bu pilot hesabında zaten bir şirket var.' });
+        }
+      }
       const org = await tx.organization.create({
         data: { ...input, memberships: { create: { userId: id, role: 'OWNER' } } },
       });

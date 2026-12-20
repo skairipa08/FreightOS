@@ -200,7 +200,10 @@ export function TrustPortability({ organizationId, userId, admin }: { organizati
                 ))}
               </ul>
             )}
-            {job.status === 'PREVIEWED' && job.validRows > 0 && job.dataset !== 'TRIPS' && (
+            {job.status === 'PREVIEWED' && job.dataset === 'FINANCE' && (
+              <p>Gelir-gider satırlarını sefer bazında Finans ekranında kaydedin. Excel bu veri seti için önizleme sunar.</p>
+            )}
+            {job.status === 'PREVIEWED' && job.validRows > 0 && job.dataset !== 'TRIPS' && job.dataset !== 'FINANCE' && (
               <Button disabled={commit.isPending} onClick={() => commit.mutate(job.id)}>
                 {job.validRows} Geçerli Satırı Onayla ve İçe Aktar
               </Button>

@@ -230,6 +230,13 @@ test('Sprint 11 · Pilot Decision, Telemetry, Security, CPIE Actuals & Calibrati
     .send({ outcome: 'REJECTED_ALL', reason: 'Yetkisiz erişim denemesi' });
   assert.equal(crossOutcome.status, 404);
 
+  const populatedMetrics = await server.get(`${api}/pilot/metrics`).set('Cookie', ownerCookie)
+    .set('X-Organization-Id', orgId).expect(200);
+  const measured = pilotMetricsSummarySchema.parse(populatedMetrics.body);
+  assert.ok(measured.measured.totalDecisions > 0);
+  assert.equal(measured.hasRealCustomerData, false);
+  assert.ok(measured.targets.every(target => target.status === 'NOT_ACHIEVED_NO_REAL_DATA'));
+
   // VIEWER privacy on decision evaluate & metrics
   const viewerEval = await server
     .post(`${api}/pilot/decision-evaluate`)

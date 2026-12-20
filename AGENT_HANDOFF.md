@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | PR-04 |
-| Aktif Git dalı | codex/pilot-cpie-actuals |
-| Başlangıç commit'i | 9033eea |
-| Son checkpoint commit'i | 5c35d9e |
-| Görev başlangıç zamanı | 2026-12-20T03:09:02.683023+03:00 |
-| Son güncelleme zamanı | 2026-12-20T03:25:14.985880+03:00 |
+| Aktif sprint | PR-07 pilot kabulü |
+| Aktif Git dalı | codex/pilot-pr-07 |
+| Başlangıç commit'i | `7047e6b` |
+| Son checkpoint commit'i | `codex/pilot-pr-07^{/^PR-07 pilot kabulü ve entegrasyon düzeltmeleri}` |
+| Görev başlangıç zamanı | 2026-12-20T08:03:10+03:00 |
+| Son güncelleme zamanı | 2026-12-20T08:15:22+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | pr04/FreightOS |
-| Sonraki görev | PR #28 Quality kontrolleri ve bağımsız inceleme |
+| Aktif çalışma alanı | D:/FreightOS-pr07 |
+| Sonraki görev | Taslak PR kontrollerini ve pilot NO-GO kapılarını incele. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -777,3 +777,12 @@ pr02/FreightOS · codex/pilot-trust · 0ac3777 → aa514a3. [Taslak #26](https:/
 ### 2026-12-20T03:25:14.985880+03:00 · Codex GPT-6 · PR-04 · REVIEW_REQUIRED
 
 pr04/FreightOS · codex/pilot-cpie-actuals · 9033eea → 5c35d9e. [Taslak #28](https://github.com/skairipa08/FreightOS/pull/28) PR-02 tabanını hedefler. [Test, ekran, Semgrep ve geri dönüş kaydı](docs/pilot-readiness/PR-04.md). Ayrı web 3400, API 3402 ve PostgreSQL 55441/55442 kullanıldı. PR-03 d0c2bb2 ile çakışma görülmedi. Ana dala birleştirme yapılmadı.
+
+
+### 2026-12-20T08:15:22+03:00 · Codex GPT-6 · PR-07 · REVIEW_REQUIRED
+
+D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test eki. PR-01–06 ataları doğrulandı. Davetli başlangıç, finans ve sürücü kapsamı, Excel korumaları ve kabul testleri güncellendi. Build, tip denetimi, lint, birim, temiz şema entegrasyonu, geçiş ve DB geri yükleme geçti. Yerel başlatıcı bu çalışma ağacında. Sağlayıcı, hukuk ve gerçek veri izinleri açık. Kapsam, komutlar ve NO-GO gerekçeleri [PR-07](docs/pilot-readiness/PR-07.md) içinde. Ana dala birleştirme veya üretim kurulumu yapılmadı. Taslak PR ve CI için bu dalın GitHub durumunu doğrula.
+
+### 2026-12-20T08:21:05+03:00 · Codex GPT-6 · PR-07 ek kabul
+
+[Taslak PR #31](https://github.com/skairipa08/FreightOS/pull/31) `freightos_pilot_pr_six` tabanında açık. 41 açık ve 10 backend Playwright testi geçti. Pilot geri bildirimi Güven Merkezi kuyruğuna eklendi, izinli saha kaydı dışındaki hedefler başarı olarak gösterilmez. Ek migration `202612200003_pilot_feedback`; yalıtılmış test şeması yükseltildi ve triyaj testi geçti. Başlatıcı bu çalışma ağacında, güvenli çalışma koşulları PR-07 kaydında. Yayın durumu NO-GO. Son commit CI sonucu PR kontrollerindedir.

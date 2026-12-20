@@ -245,6 +245,19 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     assert.equal(committed.status, 'COMMITTED');
     assert.equal(committed.committedRows, 1);
 
+    const financePreview = await portability.previewImport(reqA, {
+      dataset: 'FINANCE',
+      fileName: 'gelir-gider.xlsx',
+      base64Content: (await portability.getTemplate('FINANCE')).buffer.toString('base64'),
+      idempotencyKey: randomUUID(),
+    });
+    const dispatcher = makeReq(orgAId, userAId, 'DISPATCHER');
+    assert.ok((await portability.listImports(dispatcher)).every(job => job.dataset !== 'FINANCE'));
+    await assert.rejects(() => portability.getImport(dispatcher, financePreview.id), { status: 404 });
+    const ledgerCount = await prisma.financeEntry.count({ where: { organizationId: orgAId } });
+    await assert.rejects(() => portability.commitImport(reqA, financePreview.id), { status: 409 });
+    assert.equal(await prisma.financeEntry.count({ where: { organizationId: orgAId } }), ledgerCount);
+
     // Idempotent second commit does not duplicate
     const reCommit = await portability.commitImport(reqA, preview.id);
     assert.equal(reCommit.committedRows, 1);

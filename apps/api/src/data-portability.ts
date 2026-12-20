@@ -3,6 +3,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   Inject,
   Injectable,
@@ -32,7 +33,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
-import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { AuthorizationModule, OrganizationAccess, permits } from './authorization';
 import { CONFIG, type Config } from './config';
 import { Database, DatabaseModule } from './database';
 import {
@@ -197,7 +198,8 @@ export class DataPortabilityService {
 
   async listImports(request: ApiRequest) {
     const rows = await this.db.dataImportJob.findMany({
-      where: { organizationId: request.scope!.organizationId },
+      where: { organizationId: request.scope!.organizationId,
+        ...(permits(request.scope!.role, 'finance-read') ? {} : { dataset: { not: 'FINANCE' } }) },
       orderBy: { createdAt: 'desc' },
       take: 30,
     });
@@ -208,7 +210,7 @@ export class DataPortabilityService {
     const row = await this.db.dataImportJob.findFirst({
       where: { id, organizationId: request.scope!.organizationId },
     });
-    if (!row) throw new NotFoundException();
+    if (!row || (row.dataset === 'FINANCE' && !permits(request.scope!.role, 'finance-read'))) throw new NotFoundException();
     return serializeImportJob(row);
   }
 
@@ -235,10 +237,18 @@ export class DataPortabilityService {
 
   async previewImport(request: ApiRequest, input: z.infer<typeof importPreviewRequestSchema>) {
     return this.store.write(request, 'dispatch', async (tx, organizationId) => {
+      const canReadFinance = permits(request.scope!.role, 'finance-read');
+      if (input.dataset === 'FINANCE' && !canReadFinance) throw new ForbiddenException();
       const existingJob = await tx.dataImportJob.findUnique({
         where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: input.idempotencyKey } },
       });
-      if (existingJob) return serializeImportJob(existingJob);
+      if (existingJob) {
+        if (existingJob.dataset === 'FINANCE' && !canReadFinance) throw new ForbiddenException();
+        if (existingJob.dataset !== input.dataset || existingJob.fileHash !== sha256(Buffer.from(input.base64Content, 'base64'))) {
+          operationConflict('IMPORT_KEY_CONFLICT', 'Bu işlem anahtarı farklı bir içe aktarma için kullanıldı.');
+        }
+        return serializeImportJob(existingJob);
+      }
 
       const bytes = Buffer.from(input.base64Content, 'base64');
       if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMPORT_FILE_BYTES) {
@@ -444,7 +454,7 @@ export class DataPortabilityService {
   async commitImport(request: ApiRequest, jobId: string) {
     return this.store.write(request, 'dispatch', async (tx, organizationId) => {
       const job = await tx.dataImportJob.findFirst({ where: { id: jobId, organizationId } });
-      if (!job) throw new NotFoundException();
+      if (!job || (job.dataset === 'FINANCE' && !permits(request.scope!.role, 'finance-read'))) throw new NotFoundException();
       if (job.status === 'COMMITTED') {
         return serializeImportJob(job);
       }
@@ -513,36 +523,7 @@ export class DataPortabilityService {
           committed++;
         }
       } else if (job.dataset === 'FINANCE') {
-        const defaultTrip = await tx.trip.findFirst({
-          where: { organizationId },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true },
-        });
-        if (!defaultTrip) {
-          throw new ConflictException({
-            code: 'TRIP_REQUIRED_FOR_FINANCE',
-            message: 'Gelir-gider aktarımı için şirkette en az bir sefer bulunmalıdır.',
-          });
-        }
-        for (const r of rows) {
-          const kind = String(r.type) === 'REVENUE' ? 'REVENUE' : 'COST';
-          await tx.financeEntry.create({
-            data: {
-              id: randomUUID(),
-              organizationId,
-              tripId: defaultTrip.id,
-              kind,
-              category: String(r.category),
-              amount: String(r.amount),
-              currency: String(r.currency ?? 'TRY'),
-              transactionOn: new Date(`${String(r.entryDate)}T00:00:00Z`),
-              externalRef: r.reference ? String(r.reference) : null,
-              actorId: request.scope!.userId,
-              details: { description: String(r.description), importedFromJobId: job.id },
-            },
-          });
-          committed++;
-        }
+        operationConflict('FINANCE_TRIP_MATCH_REQUIRED', 'Gelir-gider satırları için doğrulanmış sefer eşleştirmesi gerekli.');
       } else if (job.dataset === 'TRIPS') {
         throw new ConflictException({
           code: 'TRIPS_MANUAL_MATCH_REQUIRED',

@@ -184,6 +184,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
           })
           .expect(201)
       ).body;
+      const extraShipper = await account('Grup adayları göndericisi', 'SHIPPER');
       const extraIds = [randomUUID(), randomUUID()];
       for (const extra of extraIds) {
         const small = {
@@ -195,12 +196,12 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
         };
         await http
           .post(market + '/listings')
-          .set(shipper.headers)
+          .set(extraShipper.headers)
           .send({ id: extra, terms: small })
           .expect(201);
         await http
           .patch(market + '/listings/' + extra + '/status')
-          .set(shipper.headers)
+          .set(extraShipper.headers)
           .send({ version: 1, status: 'PUBLISHED' })
           .expect(200);
       }

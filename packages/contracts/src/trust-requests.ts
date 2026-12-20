@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const trustKind = z.enum(['ACCESS', 'EXPORT', 'CLOSURE', 'VULNERABILITY']);
+export const trustKind = z.enum(['ACCESS', 'EXPORT', 'CLOSURE', 'VULNERABILITY', 'PILOT_FEEDBACK']);
 export const trustState = z.enum(['OPEN', 'REVIEW', 'HOLD', 'REJECTED', 'COMPLETED']);
 export const trustSubmission = z.strictObject({
   id: z.uuid(), kind: trustKind, summary: z.string().trim().min(5).max(800),

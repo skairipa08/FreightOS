@@ -632,7 +632,7 @@ export class PilotService {
 
   async getPilotMetrics(request: ApiRequest) {
     const scope = this.store.scoped(request);
-    const isViewer = request.scope?.role === 'VIEWER';
+    const restrictFinance = !permits(request.scope!.role, 'finance-read');
 
     const [decisions, closures] = await Promise.all([
       this.store.db.pilotDecisionRecord.findMany({
@@ -675,7 +675,11 @@ export class PilotService {
     const independentDecisionMakers = actorCounts.size;
     const repeatUsersCount = [...actorCounts.values()].filter(c => c >= 2).length;
     const avgCoveragePct = decisions.length > 0 ? Number((coverageSum / decisions.length).toFixed(1)) : 0;
-    const hasRealCustomerData = decisions.length > 0 || reconciledCount > 0;
+    const approvedOrganizations = (process.env.PILOT_FIELD_EVIDENCE_APPROVED_ORGS ?? '').split(',')
+      .map(value => value.trim().toLowerCase());
+    const hasRealCustomerData = this.config?.nodeEnv === 'production'
+      && approvedOrganizations.includes(scope.organizationId.toLowerCase())
+      && (decisions.length > 0 || reconciledCount > 0);
 
     const targetStatus = (met: boolean, started: boolean) =>
       !hasRealCustomerData ? 'NOT_ACHIEVED_NO_REAL_DATA' : met ? 'MET' : started ? 'IN_PROGRESS' : 'NOT_ACHIEVED_NO_REAL_DATA';
@@ -684,10 +688,10 @@ export class PilotService {
       measured: {
         independentDecisionMakers,
         totalDecisions: decisions.length,
-        comparableDecisions: isViewer ? 0 : comparableDecisions,
-        verifiableActualExpenseTrips: isViewer ? 0 : reconciledCount,
-        verifiableCostCoveragePct: isViewer ? 0 : avgCoveragePct,
-        falsePositiveCount: isViewer ? 0 : falsePositiveCount,
+        comparableDecisions: restrictFinance ? 0 : comparableDecisions,
+        verifiableActualExpenseTrips: restrictFinance ? 0 : reconciledCount,
+        verifiableCostCoveragePct: restrictFinance ? 0 : avgCoveragePct,
+        falsePositiveCount: restrictFinance ? 0 : falsePositiveCount,
         medianEvaluationDurationMs: medianDuration,
         repeatUsersCount,
         topOutcomes: [...outcomeCounts.entries()]
@@ -709,28 +713,28 @@ export class PilotService {
         {
           key: 'COMPARABLE_DECISIONS',
           targetLabel: 'En az 10 karşılaştırılabilir yük kararı',
-          currentValue: isViewer ? 'VIEWER_REDACTED' : `${comparableDecisions} / 10`,
-          status: targetStatus(comparableDecisions >= 10, comparableDecisions > 0),
+          currentValue: restrictFinance ? 'VIEWER_REDACTED' : `${comparableDecisions} / 10`,
+          status: targetStatus(!restrictFinance && comparableDecisions >= 10, !restrictFinance && comparableDecisions > 0),
         },
         {
           key: 'ACTUAL_EXPENSE_RECORDS',
           targetLabel: 'En az 5 doğrulanabilir gerçekleşen gider kaydı',
-          currentValue: isViewer ? 'VIEWER_REDACTED' : `${reconciledCount} / 5`,
-          status: targetStatus(reconciledCount >= 5, reconciledCount > 0),
+          currentValue: restrictFinance ? 'VIEWER_REDACTED' : `${reconciledCount} / 5`,
+          status: targetStatus(!restrictFinance && reconciledCount >= 5, !restrictFinance && reconciledCount > 0),
         },
         {
           key: 'COST_COVERAGE',
           targetLabel: 'En az %70 doğrulanabilir maliyet kapsamı',
-          currentValue: isViewer ? 'VIEWER_REDACTED' : `%${avgCoveragePct}`,
-          status: targetStatus(decisions.length > 0 && avgCoveragePct >= 70, decisions.length > 0),
+          currentValue: restrictFinance ? 'VIEWER_REDACTED' : `%${avgCoveragePct}`,
+          status: targetStatus(!restrictFinance && decisions.length > 0 && avgCoveragePct >= 70, !restrictFinance && decisions.length > 0),
         },
         {
           key: 'ZERO_FALSE_POSITIVES',
           targetLabel: 'Doğrulanabilir örneklerde sıfır yanlış olumlu öneri',
-          currentValue: isViewer ? 'VIEWER_REDACTED' : `${falsePositiveCount} bulgu`,
-          status: !hasRealCustomerData || reconciledCount === 0
+          currentValue: restrictFinance ? 'VIEWER_REDACTED' : `${falsePositiveCount} bulgu`,
+          status: !hasRealCustomerData || restrictFinance || reconciledCount === 0
             ? 'NOT_ACHIEVED_NO_REAL_DATA'
-            : falsePositiveCount === 0 ? 'MET' : 'IN_PROGRESS',
+            : 'IN_PROGRESS',
         },
         {
           key: 'MEDIAN_TIME_REDUCTION',
@@ -751,11 +755,10 @@ export class PilotService {
       this.store.db.documentRetentionPolicy.count({ where: scope }),
     ]);
     const scannerMode = this.config?.documents.malwareScannerMode ?? 'UNCONFIGURED';
-    const operationalReady = Boolean(this.config?.documents.operationalDocumentsEnabled) && scannerMode !== 'UNCONFIGURED';
 
     return pilotSecurityReadinessSchema.parse({
       economicPhaseReady: true,
-      operationalDocumentsReady: operationalReady,
+      operationalDocumentsReady: false,
       malwareScannerMode: scannerMode,
       storageProvider: s3Health.available ? s3Health.providerId : localHealth.providerId,
       checks: [
@@ -770,10 +773,10 @@ export class PilotService {
         {
           key: 'MALWARE_SCANNING',
           label: 'Zararlı yazılım taraması (üretim fail-closed)',
-          status: scannerMode === 'CLAMAV_LOCAL' ? 'READY' : 'BLOCKED',
+          status: scannerMode === 'CLAMAV_LOCAL' ? 'PARTIAL' : 'BLOCKED',
           detail:
             scannerMode === 'CLAMAV_LOCAL'
-              ? 'Yerel ClamAV tarayıcısı yapılandırıldı.'
+              ? 'Yerel ClamAV yapılandırıldı. Yayın öncesi motor, imza güncelliği ve karantina tatbikatı doğrulanmalıdır.'
               : 'MALWARE_SCANNER_MODE=UNCONFIGURED; üretimde taranmamış dosyalar karantinadan çıkarılamaz ve operasyonel belge yüklemesi kapalıdır.',
         },
         {

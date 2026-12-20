@@ -161,3 +161,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 - `exceljs` (MIT) — `apps/api`: Excel (`.xlsx`) şablon üretimi, içe aktarma önizlemesi ve veri taşınabilirliği çalışma kitapları.
 - `jszip` (MIT OR GPL-3.0-or-later, MIT seçildi) — `apps/api`: Asenkron şirket veri taşınabilirliği ZIP arşivlerinin oluşturulması.
+
+## PR-07
+
+Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu alınmadı. 21st.dev örnekleri incelendi ve mevcut FreightOS bileşenleri kullanıldı.

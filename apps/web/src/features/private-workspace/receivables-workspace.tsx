@@ -338,7 +338,7 @@ export function ReceivablesWorkspace({
           </p>
           {aging.data?.map(g => (
             <div key={g.currency} style={{ borderTop: '1px solid rgba(148,163,184,0.2)', paddingTop: 8, fontSize: 14 }}>
-              <strong>{g.currency}</strong> · Açık Alacak: {g.totalOutstanding} · Gerçekleşen Kur Farkı: {g.realizedFxDifference}
+              <strong>{g.currency}</strong> · Açık Alacak: {g.totalOutstanding} · Gerçekleşen Kur Farkı: {g.realizedFxDifference ?? 'Bilinmiyor'}
             </div>
           ))}
         </section>
