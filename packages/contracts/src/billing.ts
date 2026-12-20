@@ -226,12 +226,12 @@ export interface PricingBoundaryFinding {
 
 export function auditPricingBoundaries(policy: BillingPolicy): PricingBoundaryFinding[] {
   const findings: PricingBoundaryFinding[] = [];
-  if (policy.pilotDays !== 90) {
+  if (policy.pilotDays !== 120) {
     findings.push({
       code: 'PILOT_DAYS_CONFLICT',
       severity: 'warning',
-      messageTr: `Mevcut katalog pilotDays=${policy.pilotDays} gün. PR-03 iş kararında 90 gün alt sınır belirtildi; onaylanmadan değiştirilmedi.`,
-      messageEn: `Catalog defines pilotDays=${policy.pilotDays}. Sprint brief cites 90-day floor; left unchanged pending approval.`,
+      messageTr: `Mevcut katalog pilotDays=${policy.pilotDays} gün. Onaylanan pilot süresi 120 gündür.`,
+      messageEn: `Catalog defines pilotDays=${policy.pilotDays}. Approved pilot duration is 120 days.`,
     });
   }
   const shipperFree = policy.plans.find((x) => x.lane === 'shipper' && x.monthly === 0);
@@ -239,8 +239,8 @@ export function auditPricingBoundaries(policy: BillingPolicy): PricingBoundaryFi
     findings.push({
       code: 'SHIPPER_FREE_LIMIT_CONFLICT',
       severity: 'warning',
-      messageTr: `Mevcut katalog gönderici ücretsiz limiti=${shipperFree.max}. PR-03 iş kararında başlangıç 2 ilan belirtildi; onaylanmadan değiştirilmedi.`,
-      messageEn: `Catalog defines shipper Free max=${shipperFree.max}. Sprint brief cites 2 starter listings; left unchanged pending approval.`,
+      messageTr: `Mevcut katalog gönderici ücretsiz limiti=${shipperFree.max}. Onaylanan gönderici başlangıç limiti 2 ilandır.`,
+      messageEn: `Catalog defines shipper Free max=${shipperFree.max}. Approved shipper starter limit is 2 listings.`,
     });
   }
   if (!policy.launch) {

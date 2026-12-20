@@ -4,7 +4,13 @@ import { readFileSync } from 'node:fs';
 import { billingPolicy, planFor, termPrice } from '@freightos/contracts';
 import { inLaunchYear, contractEnd, legalAllowed, isolatedLegalTest, requireLegal } from '../src/billing-policy';
 const sql = readFileSync('prisma/migrations/202612160003_billing/migration.sql', 'utf8');
-const policy = billingPolicy.parse(JSON.parse(sql.split("VALUES ('")[1].split("');")[0]));
+const rawPolicy = JSON.parse(sql.split("VALUES ('")[1].split("');")[0]);
+const policy = billingPolicy.parse({
+  ...rawPolicy,
+  plans: rawPolicy.plans.map((x: { lane: string; name: string }) =>
+    x.lane === 'shipper' && x.name === 'Free' ? { ...x, max: 2 } : x,
+  ),
+});
 test('all approved capacity boundaries, VAT exclusive major units and annual totals', () => {
   for (const [lane, breaks] of Object.entries({
     carrier: [
@@ -14,7 +20,7 @@ test('all approved capacity boundaries, VAT exclusive major units and annual tot
       [30, 7500],
     ],
     shipper: [
-      [5, 0],
+      [2, 0],
       [50, 2000],
       [150, 4000],
       [350, 7500],

@@ -107,7 +107,7 @@ test('organization billing, quota race, offers, downgrade and history', async (t
     }
   });
   const { version } = (await dashboard()).pricing;
-  const ids = Array.from({ length: 6 }, () => randomUUID());
+  const ids = Array.from({ length: 3 }, () => randomUUID());
   for (const id of ids)
     await http
       .post(market + '/listings')
@@ -120,12 +120,12 @@ test('organization billing, quota race, offers, downgrade and history', async (t
       .patch(market + '/listings/' + id + '/status')
       .set(a.headers)
       .send({ version, status });
-  for (const id of ids.slice(0, 4)) await publish(id).expect(200);
-  const result = await Promise.all(ids.slice(4).map((id) => publish(id)));
+  await publish(ids[0]).expect(200);
+  const result = await Promise.all(ids.slice(1).map((id) => publish(id)));
   assert.deepEqual(result.map((r) => r.status).sort(), [200, 409]);
   await publish(ids[0], 1, 'PAUSED').expect(200);
   await publish(ids[0], 1).expect(200);
-  assert.equal((await dashboard()).usage.listings, 5);
+  assert.equal((await dashboard()).usage.listings, 2);
   const activation = { action: 'activate', program: 'trial', key: randomUUID() };
   await post(activation).expect(201);
   await post(activation).expect(201);
@@ -135,13 +135,13 @@ test('organization billing, quota race, offers, downgrade and history', async (t
   const active = await access(prisma, a.id, policy);
   assert.ok(Math.abs(active[0].endsAt!.getTime() - now.getTime() - 30 * 86400000) < 5000);
   assert.equal((await access(prisma, a.id, policy, active[0].endsAt!))[0].program, 'expired');
-  await publish(ids[4 + result.findIndex((r) => r.status === 409)]).expect(200);
+  await publish(ids[1 + result.findIndex((r) => r.status === 409)]).expect(200);
   await post({
     action: 'request',
     version,
     lane: 'shipper',
     name: 'Free',
-    capacity: 5,
+    capacity: 2,
     yearly: false,
     note: '',
   }).expect(201);
@@ -149,7 +149,7 @@ test('organization billing, quota race, offers, downgrade and history', async (t
   await http.post(url).set(b.headers).send({ action: 'accept', offer: offer.id, key: randomUUID() }).expect(409);
   await post({ action: 'accept', offer: offer.id }).expect(409);
   await post({ action: 'cancel', lane: 'shipper' }).expect(201);
-  assert.equal((await dashboard()).usage.listings, 6);
+  assert.equal((await dashboard()).usage.listings, 3);
   await admin({ action: 'pilot', organizationId: c.id }).expect(201);
   assert.equal((await access(prisma, c.id, policy))[0].program, 'pilot');
   const ledger = {
@@ -253,7 +253,7 @@ test('organization billing, quota race, offers, downgrade and history', async (t
     .get(url + '/export')
     .set(a.headers)
     .expect(200);
-  assert.equal(exported.body.listings.length, 6);
+  assert.equal(exported.body.listings.length, 3);
   assert.equal(exported.body.vehicles.length, 0);
   await admin({ action: 'catalog', version: pricing.body.version, policy }).expect(201);
   const override = new Date(Date.now() + 10 * 86400000).toISOString();

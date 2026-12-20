@@ -48,12 +48,21 @@ test('legacy BillingCatalog JSON parses safely with PR-03 defaults and preserves
   assert.equal(BRAND_CONFIG.commission.baseMarketplaceRate, 0);
 });
 
-test('pricing boundary audit explicitly surfaces unresolved conflicts without mutating seed', () => {
-  const policy = billingPolicy.parse(rawSeed);
-  const findings = auditPricingBoundaries(policy);
-  const codes = new Set(findings.map((f) => f.code));
-  assert.ok(codes.has('PILOT_DAYS_CONFLICT')); // 120 vs 90
-  assert.ok(codes.has('SHIPPER_FREE_LIMIT_CONFLICT')); // 5 vs 2
+test('pricing boundary audit reflects approved 120-day pilot and 2-listing shipper Free limit', () => {
+  const legacyPolicy = billingPolicy.parse(rawSeed);
+  const legacyCodes = new Set(auditPricingBoundaries(legacyPolicy).map((f) => f.code));
+  assert.ok(!legacyCodes.has('PILOT_DAYS_CONFLICT')); // 120 is approved
+  assert.ok(legacyCodes.has('SHIPPER_FREE_LIMIT_CONFLICT')); // legacy seed had 5, approved is 2
+
+  const updatedPolicy = billingPolicy.parse({
+    ...rawSeed,
+    plans: rawSeed.plans.map((p: { lane: string; name: string }) =>
+      p.lane === 'shipper' && p.name === 'Free' ? { ...p, max: 2 } : p,
+    ),
+  });
+  const codes = new Set(auditPricingBoundaries(updatedPolicy).map((f) => f.code));
+  assert.ok(!codes.has('PILOT_DAYS_CONFLICT'));
+  assert.ok(!codes.has('SHIPPER_FREE_LIMIT_CONFLICT'));
   assert.ok(codes.has('LAUNCH_DATE_UNSET'));
   assert.ok(codes.has('SOLO_BUDGET_ALERT_UNSET'));
   assert.ok(codes.has('PAID_SUBSCRIPTIONS_CLOSED'));

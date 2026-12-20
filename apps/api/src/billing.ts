@@ -369,6 +369,19 @@ async function postLedger(
       update: { sms: { increment: c.amount } },
     });
     if (limit !== null && row.sms > limit) conflict('SMS_LIMIT');
+    await recordMeterEvent(tx, {
+      idempotencyKey: `sms:${organizationId}:${c.reference}`,
+      organizationId,
+      category: 'sms',
+      units: c.amount,
+      unitLabel: 'message',
+      rateMinor: null,
+      currency: null,
+      basis: 'measured',
+      source: 'billing-ledger:sms',
+      sourceDate: now.toISOString(),
+      isSharedOverhead: false,
+    });
   }
   await record(
     c.category,
