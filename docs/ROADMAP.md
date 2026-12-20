@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
+
+Filo giderleri ve gerçekleşen kârlılık incelemede. Kalibrasyonun pilot örnek eşiği ile gerçek saha verilerinin yeterliliği ayrıca değerlendirilmeli.
+
 ## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
 
 PR-01 tabanındaki güvenlik ve politika akışları incelemede. Sonraki adım bağımsız kod incelemesi ve dış onayların doğrulanmasıdır.

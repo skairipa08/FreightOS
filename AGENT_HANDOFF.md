@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | PR-02 |
-| Aktif Git dalı | codex/pilot-trust |
-| Başlangıç commit'i | 0ac3777a371d1c63e9beb8c2d51a82c689cce733 |
-| Son checkpoint commit'i | aa514a3 |
-| Görev başlangıç zamanı | 2026-12-16T18:26:48.6321941+03:00 |
-| Son güncelleme zamanı | 2026-12-19T17:36:42.325332+03:00 |
+| Aktif sprint | PR-04 |
+| Aktif Git dalı | codex/pilot-cpie-actuals |
+| Başlangıç commit'i | 9033eea |
+| Son checkpoint commit'i | 5c35d9e |
+| Görev başlangıç zamanı | 2026-12-20T03:09:02.683023+03:00 |
+| Son güncelleme zamanı | 2026-12-20T03:25:14.985880+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | pr02/FreightOS |
-| Sonraki görev | PR #26 son Quality sonuçlarını ve bağımsız incelemeyi kontrol et |
+| Aktif çalışma alanı | pr04/FreightOS |
+| Sonraki görev | PR #28 Quality kontrolleri ve bağımsız inceleme |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -773,3 +773,7 @@ pr01/FreightOS · codex/pilot-release-baseline · fc830cb → 0685225 → 2aaea5
 ### 2026-12-19T17:36:42.325332+03:00 · Codex GPT-6 · PR-02 · REVIEW_REQUIRED
 
 pr02/FreightOS · codex/pilot-trust · 0ac3777 → aa514a3. [Taslak #26](https://github.com/skairipa08/FreightOS/pull/26) PR-01 dalını hedefliyor. [Testler, Semgrep bulguları, yerel ekran görüntüleri, geçiş ve geri dönüş](docs/pilot-readiness/PR-02.md). Hukuki onay, saklama ve sağlayıcı hakları bekliyor. Ana dala birleştirme yapılmadı.
+
+### 2026-12-20T03:25:14.985880+03:00 · Codex GPT-6 · PR-04 · REVIEW_REQUIRED
+
+pr04/FreightOS · codex/pilot-cpie-actuals · 9033eea → 5c35d9e. [Taslak #28](https://github.com/skairipa08/FreightOS/pull/28) PR-02 tabanını hedefler. [Test, ekran, Semgrep ve geri dönüş kaydı](docs/pilot-readiness/PR-04.md). Ayrı web 3400, API 3402 ve PostgreSQL 55441/55442 kullanıldı. PR-03 d0c2bb2 ile çakışma görülmedi. Ana dala birleştirme yapılmadı.
