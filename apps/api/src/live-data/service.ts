@@ -24,6 +24,11 @@ import {
   fetchTcmbFxRates,
   fetchValhallaReleaseSnapshot,
 } from './providers';
+import {
+  fetchIbbTrafficObservations,
+  fetchKgmRoadClosures,
+  fetchMetNorwayCorridorForecasts,
+} from './traffic-weather-providers';
 
 const ALL_SYNCABLE_PROVIDERS: LiveDataProviderId[] = [
   'TCMB_FX',
@@ -32,6 +37,9 @@ const ALL_SYNCABLE_PROVIDERS: LiveDataProviderId[] = [
   'KGM_TOLLS',
   'GEOFABRIK_OSM',
   'VALHALLA_ROUTING',
+  'IBB_OPEN_DATA',
+  'KGM_ROAD_CLOSURES',
+  'MET_NORWAY',
   'OPEN_METEO',
 ];
 
@@ -816,6 +824,206 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
           };
         }
 
+        if (providerId === 'IBB_OPEN_DATA') {
+          const data = await fetchIbbTrafficObservations(this.http, httpTimeoutMs, maxRetries);
+          const finishedAt = new Date();
+          const hasRows = data.observations.length > 0;
+          const run = await this.db.liveDataSyncRun.create({
+            data: {
+              providerId,
+              sourceUrl: data.sourceUrl,
+              status: hasRows ? 'SUCCEEDED' : 'FAILED',
+              freshnessStatus: hasRows ? 'LIVE' : 'UNAVAILABLE',
+              httpStatus: data.httpStatus || null,
+              startedAt,
+              finishedAt,
+              durationMs: data.durationMs,
+              recordsFetched: data.observations.length,
+              recordsPersisted: data.observations.length,
+              recordsRejected: 0,
+              checksumSha256: data.sha256,
+              sourcePublishedAt: data.observations[0]?.observedAt ?? null,
+              validUntil: new Date(finishedAt.getTime() + policy.freshWindowHours * 3_600_000),
+              licenseTag: policy.licenseTag,
+            },
+          });
+          for (const o of data.observations) {
+            await this.db.trafficObservationRecord.upsert({
+              where: { provider_observationKey: { provider: 'IBB_OPEN_DATA', observationKey: o.observationKey } },
+              create: {
+                provider: 'IBB_OPEN_DATA',
+                ...o,
+                sourceUrl: o.sourceUrl,
+                licenseTag: policy.licenseTag,
+                checksumSha256: data.sha256,
+                fetchedAt: finishedAt,
+                syncRunId: run.id,
+              },
+              update: {
+                trafficIndex: o.trafficIndex,
+                trafficIndexAnadolu: o.trafficIndexAnadolu,
+                trafficIndexAvrupa: o.trafficIndexAvrupa,
+                severity: o.severity,
+                description: o.description,
+                fetchedAt: finishedAt,
+                syncRunId: run.id,
+              },
+            });
+          }
+          return {
+            providerId,
+            status: run.status,
+            freshness: run.freshnessStatus,
+            recordsFetched: data.observations.length,
+            recordsPersisted: data.observations.length,
+            recordsRejected: 0,
+            durationMs: data.durationMs,
+            errorCode: null,
+            errorMessage: null,
+          };
+        }
+
+        if (providerId === 'KGM_ROAD_CLOSURES') {
+          const data = await fetchKgmRoadClosures(this.http, httpTimeoutMs, maxRetries);
+          const finishedAt = new Date();
+          const hasRows = data.observations.length > 0;
+          const run = await this.db.liveDataSyncRun.create({
+            data: {
+              providerId,
+              sourceUrl: data.sourceUrl,
+              status: hasRows ? 'SUCCEEDED' : 'PARTIAL',
+              freshnessStatus: hasRows ? 'LIVE' : 'PARTIAL',
+              httpStatus: data.httpStatus,
+              startedAt,
+              finishedAt,
+              durationMs: data.durationMs,
+              recordsFetched: data.observations.length + data.rejected,
+              recordsPersisted: data.observations.length,
+              recordsRejected: data.rejected,
+              checksumSha256: data.sha256,
+              sourcePublishedAt: data.observations[0]?.observedAt ?? finishedAt,
+              validUntil: new Date(finishedAt.getTime() + policy.freshWindowHours * 3_600_000),
+              licenseTag: policy.licenseTag,
+            },
+          });
+          for (const o of data.observations) {
+            await this.db.trafficObservationRecord.upsert({
+              where: { provider_observationKey: { provider: 'KGM_ROAD_CLOSURES', observationKey: o.observationKey } },
+              create: {
+                provider: 'KGM_ROAD_CLOSURES',
+                ...o,
+                licenseTag: policy.licenseTag,
+                checksumSha256: data.sha256,
+                fetchedAt: finishedAt,
+                syncRunId: run.id,
+              },
+              update: {
+                severity: o.severity,
+                reason: o.reason,
+                description: o.description,
+                observedAt: o.observedAt,
+                validUntil: o.validUntil,
+                fetchedAt: finishedAt,
+                syncRunId: run.id,
+              },
+            });
+          }
+          return {
+            providerId,
+            status: run.status,
+            freshness: run.freshnessStatus,
+            recordsFetched: data.observations.length + data.rejected,
+            recordsPersisted: data.observations.length,
+            recordsRejected: data.rejected,
+            durationMs: data.durationMs,
+            errorCode: null,
+            errorMessage: null,
+          };
+        }
+
+        if (providerId === 'MET_NORWAY') {
+          const data = await fetchMetNorwayCorridorForecasts({
+            contact: this.config.routing.metNorwayContact,
+            timeoutMs: httpTimeoutMs,
+          });
+          if (!data.configured) {
+            return recordRun({
+              status: 'SKIPPED',
+              freshnessStatus: 'BLOCKED_CREDENTIALS',
+              sourceUrl: data.sourceUrl,
+              durationMs: 0,
+              errorCode: data.errorCode,
+              errorMessage: data.errorMessage,
+            });
+          }
+          const finishedAt = new Date();
+          const hasRows = data.points.length > 0;
+          const run = await this.db.liveDataSyncRun.create({
+            data: {
+              providerId,
+              sourceUrl: data.sourceUrl,
+              status: hasRows ? 'SUCCEEDED' : 'FAILED',
+              freshnessStatus: hasRows ? 'LIVE' : 'UNAVAILABLE',
+              httpStatus: hasRows ? 200 : null,
+              startedAt,
+              finishedAt,
+              durationMs: data.durationMs,
+              recordsFetched: data.points.length,
+              recordsPersisted: data.points.length,
+              recordsRejected: 0,
+              checksumSha256: sha256Hex(JSON.stringify(data.points.map((p) => [p.gridLat, p.gridLon, p.validAt]))),
+              sourcePublishedAt: data.points[0]?.forecastIssuedAt ?? finishedAt,
+              validUntil: new Date(finishedAt.getTime() + policy.freshWindowHours * 3_600_000),
+              licenseTag: policy.licenseTag,
+              isNonCommercialDev: false,
+            },
+          });
+          for (const p of data.points) {
+            await this.db.weatherForecastSnapshot.upsert({
+              where: {
+                provider_gridLat_gridLon_validAt: {
+                  provider: 'MET_NORWAY',
+                  gridLat: p.gridLat,
+                  gridLon: p.gridLon,
+                  validAt: p.validAt,
+                },
+              },
+              create: {
+                provider: 'MET_NORWAY',
+                ...p,
+                licenseTag: policy.licenseTag,
+                sourceUrl: data.sourceUrl,
+                fetchedAt: finishedAt,
+                syncRunId: run.id,
+              },
+              update: {
+                temperatureC: p.temperatureC,
+                precipitationMm: p.precipitationMm,
+                snowCmPerHr: p.snowCmPerHr,
+                visibilityM: p.visibilityM,
+                windSpeedKmh: p.windSpeedKmh,
+                windDirectionDeg: p.windDirectionDeg,
+                icingRisk: p.icingRisk,
+                headwindKmh: p.headwindKmh,
+                roadRiskLevel: p.roadRiskLevel,
+                fetchedAt: finishedAt,
+                syncRunId: run.id,
+              },
+            });
+          }
+          return {
+            providerId,
+            status: run.status,
+            freshness: run.freshnessStatus,
+            recordsFetched: data.points.length,
+            recordsPersisted: data.points.length,
+            recordsRejected: 0,
+            durationMs: data.durationMs,
+            errorCode: data.errorCode,
+            errorMessage: data.errorMessage,
+          };
+        }
+
         if (providerId === 'OPEN_METEO') {
           const data = await fetchOpenMeteoCorridorSnapshots({
             commercialConfirmed: this.config.routing.weatherOpenMeteoCommercialConfirmed,
@@ -960,6 +1168,9 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       'KGM_TOLLS',
       'GEOFABRIK_OSM',
       'VALHALLA_ROUTING',
+      'IBB_OPEN_DATA',
+      'KGM_ROAD_CLOSURES',
+      'TOMTOM_TRAFFIC',
       'OPEN_METEO',
       'MET_NORWAY',
       'HERE_ROUTING',
@@ -976,7 +1187,10 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       tollCount,
       osmCount,
       valhallaCount,
+      ibbTrafficCount,
+      kgmClosuresCount,
       weatherCount,
+      metNorwayCount,
     ] = await Promise.all([
       this.db.liveDataSyncRun.findMany({ orderBy: { startedAt: 'desc' }, take: 200 }),
       this.db.fxRateRecord.count({ where: { provider: 'TCMB_FX' } }),
@@ -987,7 +1201,10 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       this.db.tollTariffRecord.count({ where: { provider: 'KGM_TOLLS' } }),
       this.db.osmDatasetSnapshot.count({ where: { provider: 'GEOFABRIK_OSM' } }),
       this.db.osmDatasetSnapshot.count({ where: { provider: 'VALHALLA_ROUTING' } }),
+      this.db.trafficObservationRecord.count({ where: { provider: 'IBB_OPEN_DATA' } }),
+      this.db.trafficObservationRecord.count({ where: { provider: 'KGM_ROAD_CLOSURES' } }),
       this.db.weatherForecastSnapshot.count({ where: { provider: 'OPEN_METEO' } }),
+      this.db.weatherForecastSnapshot.count({ where: { provider: 'MET_NORWAY' } }),
     ]);
 
     const recordCounts: Record<LiveDataProviderId, number> = {
@@ -999,8 +1216,11 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       KGM_TOLLS: tollCount,
       GEOFABRIK_OSM: osmCount,
       VALHALLA_ROUTING: valhallaCount,
+      IBB_OPEN_DATA: ibbTrafficCount,
+      KGM_ROAD_CLOSURES: kgmClosuresCount,
+      TOMTOM_TRAFFIC: 0,
       OPEN_METEO: weatherCount,
-      MET_NORWAY: 0,
+      MET_NORWAY: metNorwayCount,
       HERE_ROUTING: 0,
       PTV_ROUTING: 0,
     };
@@ -1020,6 +1240,8 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         || providerId === 'KGM_TOLLS'
         || providerId === 'GEOFABRIK_OSM'
         || providerId === 'VALHALLA_ROUTING'
+        || providerId === 'IBB_OPEN_DATA'
+        || providerId === 'KGM_ROAD_CLOSURES'
         || (providerId === 'OPEN_METEO' && (
           (this.config.routing.weatherOpenMeteoCommercialConfirmed && Boolean(this.config.routing.weatherOpenMeteoBaseUrl))
           || this.config.liveData.allowNonCommercialDev
@@ -1034,6 +1256,8 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         || providerId === 'EPDK_FUEL_PETROL'
         || providerId === 'MANUAL_OFFICIAL_IMPORT'
         || providerId === 'KGM_TOLLS'
+        || providerId === 'IBB_OPEN_DATA'
+        || providerId === 'KGM_ROAD_CLOSURES'
         || (providerId === 'OPEN_METEO' && this.config.routing.weatherOpenMeteoCommercialConfirmed && Boolean(this.config.routing.weatherOpenMeteoBaseUrl))
         || (providerId === 'MET_NORWAY' && Boolean(this.config.routing.metNorwayContact))
         || (providerId === 'HERE_ROUTING' && Boolean(this.config.routing.hereApiKey))
@@ -1609,6 +1833,102 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         osmGapCorridorCount: osmGapCount,
       },
       missingComponents,
+    };
+  }
+
+  async getTrafficSummary(region?: string) {
+    const [latestLive, history, closures] = await Promise.all([
+      this.db.trafficObservationRecord.findFirst({
+        where: { provider: 'IBB_OPEN_DATA', trafficIndexAnadolu: { not: null } },
+        orderBy: { observedAt: 'desc' },
+      }),
+      this.db.trafficObservationRecord.findMany({
+        where: { provider: 'IBB_OPEN_DATA', observationKind: 'INDEX' },
+        orderBy: { observedAt: 'desc' },
+        take: 48,
+      }),
+      this.db.trafficObservationRecord.findMany({
+        where: {
+          provider: 'KGM_ROAD_CLOSURES',
+          ...(region ? { region: { contains: region, mode: 'insensitive' } } : {}),
+        },
+        orderBy: [{ severity: 'asc' }, { observedAt: 'desc' }],
+        take: 100,
+      }),
+    ]);
+    return {
+      ibbLive: latestLive
+        ? {
+            trafficIndex: latestLive.trafficIndex,
+            trafficIndexAnadolu: latestLive.trafficIndexAnadolu,
+            trafficIndexAvrupa: latestLive.trafficIndexAvrupa,
+            severity: latestLive.severity,
+            observedAt: latestLive.observedAt.toISOString(),
+            licenseTag: latestLive.licenseTag,
+            sourceUrl: latestLive.sourceUrl,
+          }
+        : null,
+      historyCount: history.length,
+      closures: closures.map((c) => ({
+        observationKey: c.observationKey,
+        kind: c.observationKind,
+        region: c.region,
+        corridorRef: c.corridorRef,
+        roadName: c.roadName,
+        reason: c.reason,
+        severity: c.severity,
+        startKm: c.startKm,
+        endKm: c.endKm,
+        description: c.description,
+        observedAt: c.observedAt.toISOString(),
+      })),
+    };
+  }
+
+  async getWeatherSummary() {
+    const rows = await this.db.weatherForecastSnapshot.findMany({
+      orderBy: [{ validAt: 'asc' }, { fetchedAt: 'desc' }],
+      take: 80,
+    });
+    return rows.map((r) => ({
+      provider: r.provider,
+      gridLat: r.gridLat.toFixed(2),
+      gridLon: r.gridLon.toFixed(2),
+      validAt: r.validAt.toISOString(),
+      temperatureC: r.temperatureC?.toFixed(2) ?? null,
+      precipitationMm: r.precipitationMm?.toFixed(2) ?? null,
+      snowCmPerHr: r.snowCmPerHr?.toFixed(2) ?? null,
+      visibilityM: r.visibilityM,
+      windSpeedKmh: r.windSpeedKmh?.toFixed(2) ?? null,
+      icingRisk: r.icingRisk,
+      roadRiskLevel: r.roadRiskLevel,
+      licenseTag: r.licenseTag,
+      isNonCommercialDev: r.isNonCommercialDev,
+    }));
+  }
+
+  async getFuelCoverageSummary() {
+    const rows = await this.db.fuelPriceRecord.groupBy({
+      by: ['provincePlateCode', 'fuelCategory', 'freshnessStatus'],
+      _count: { _all: true },
+      _max: { effectiveDate: true },
+    });
+    const coveredProvinces = new Set(
+      rows
+        .filter((r) => r.provincePlateCode >= 1 && r.provincePlateCode <= 81 && (r.freshnessStatus === 'LIVE' || r.freshnessStatus === 'FRESH'))
+        .map((r) => r.provincePlateCode),
+    );
+    return {
+      totalProvinces: 81,
+      freshCoveredProvinceCount: coveredProvinces.size,
+      freshCoveredProvinces: Array.from(coveredProvinces).sort((a, b) => a - b),
+      breakdown: rows.map((r) => ({
+        provincePlateCode: r.provincePlateCode,
+        fuelCategory: r.fuelCategory,
+        freshnessStatus: r.freshnessStatus,
+        rowCount: r._count._all,
+        latestEffectiveDate: r._max.effectiveDate?.toISOString().slice(0, 10) ?? null,
+      })),
     };
   }
 }

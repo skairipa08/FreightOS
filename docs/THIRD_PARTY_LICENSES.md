@@ -182,3 +182,9 @@ Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu al�
 - **EPDK İllere Göre Akaryakıt ve Günlük LPG Bülteni (`apigateway.epdk.gov.tr`):** Resmî kamu web servisi; hız sınırı (`HTTP 429 ERR-224`) ve arşiv tarihi koruması (`>365 gün` reddi) uygulanır.
 - **Türkiye Ulusal Yol Ağı GeoJSON (`apps/web/public/turkey-roads.geojson`, `turkey-toll-assets.json`):** Geofabrik `turkey-latest.osm.pbf` verisinden yerel olarak türetilmiştir — **© OpenStreetMap contributors · ODbL 1.0** (atıf ve share-alike hukuki onayı üretim öncesi zorunludur).
 - **Yetkisiz / Ücretli Kaynaklar:** `api.opet.com.tr` (ticari geliştirici lisansı yok), web kazıma kaynakları ve ücretli `CollectAPI` projeye **eklenmemiştir**.
+
+## LD-05/06 · Trafik ve Hava Kaynakları (yeni npm bağımlılığı eklenmedi)
+
+- **İBB Açık Veri Portalı (`data.ibb.gov.tr`, `tkmservices.ibb.gov.tr`, `api.ibb.gov.tr`):** *Istanbul Metropolitan Municipality Open Data License* (kaynak atfı ile kullanılır).
+- **KGM Trafiğe Kapalı Yollar (`www.kgm.gov.tr/.../TrafigeKapaliYollar.aspx`):** Resmî kamu yol durumu bülteni.
+- **MET Norway Locationforecast 2.0 (`api.met.no`):** **CC BY 4.0** (gerçek `User-Agent` iletişim adresi ile ticari kullanıma açık; kaynak atfı zorunludur).

@@ -9,6 +9,9 @@ export const liveDataProviderIdSchema = z.enum([
   'KGM_TOLLS',
   'GEOFABRIK_OSM',
   'VALHALLA_ROUTING',
+  'IBB_OPEN_DATA',
+  'KGM_ROAD_CLOSURES',
+  'TOMTOM_TRAFFIC',
   'OPEN_METEO',
   'MET_NORWAY',
   'HERE_ROUTING',
@@ -66,7 +69,7 @@ export const liveDataProviderHealthSchema = z.object({
   providerId: liveDataProviderIdSchema,
   labelTr: z.string(),
   labelEn: z.string(),
-  category: z.enum(['fx', 'fuel', 'tolls', 'osm_routing', 'weather']),
+  category: z.enum(['fx', 'fuel', 'tolls', 'osm_routing', 'traffic', 'weather']),
   sourceUrl: z.string(),
   licenseTag: z.string(),
   isNonCommercialDev: z.boolean(),
@@ -101,7 +104,7 @@ export const liveDataSnapshotSchema = z.object({
 export type LiveDataSnapshot = z.infer<typeof liveDataSnapshotSchema>;
 
 export const liveDataSyncRequestSchema = z.strictObject({
-  providers: z.array(liveDataProviderIdSchema).min(1).max(10).optional(),
+  providers: z.array(liveDataProviderIdSchema).min(1).max(15).optional(),
   forceRefresh: z.boolean().default(false),
 });
 export type LiveDataSyncRequest = z.infer<typeof liveDataSyncRequestSchema>;

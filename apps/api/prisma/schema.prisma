@@ -2635,6 +2635,9 @@ enum LiveDataProviderId {
   KGM_TOLLS
   GEOFABRIK_OSM
   VALHALLA_ROUTING
+  IBB_OPEN_DATA
+  KGM_ROAD_CLOSURES
+  TOMTOM_TRAFFIC
   OPEN_METEO
   MET_NORWAY
   HERE_ROUTING
@@ -2719,6 +2722,7 @@ model LiveDataSyncRun {
   tollTariffs         TollTariffRecord[]
   osmSnapshots        OsmDatasetSnapshot[]
   weatherSnapshots    WeatherForecastSnapshot[]
+  trafficObservations TrafficObservationRecord[]
 
   @@index([providerId, startedAt(sort: Desc)])
   @@index([providerId, status, finishedAt(sort: Desc)])
@@ -2900,9 +2904,14 @@ model WeatherForecastSnapshot {
   validAt            DateTime           @db.Timestamptz(3)
   temperatureC       Decimal?           @db.Decimal(6, 2)
   precipitationMm    Decimal?           @db.Decimal(8, 2)
+  snowCmPerHr        Decimal?           @db.Decimal(6, 2)
+  visibilityM        Int?
   windSpeedKmh       Decimal?           @db.Decimal(6, 2)
   windDirectionDeg   Decimal?           @db.Decimal(6, 2)
   elevationM         Decimal?           @db.Decimal(8, 2)
+  icingRisk          String?            @db.VarChar(16)
+  headwindKmh        Decimal?           @db.Decimal(6, 2)
+  roadRiskLevel      String?            @db.VarChar(16)
   licenseTag         String             @db.VarChar(120)
   isNonCommercialDev Boolean            @default(false)
   sourceUrl          String             @db.VarChar(500)
@@ -2912,4 +2921,35 @@ model WeatherForecastSnapshot {
 
   @@unique([provider, gridLat, gridLon, validAt])
   @@index([validAt(sort: Desc)])
+}
+
+model TrafficObservationRecord {
+  id                  String             @id @default(uuid()) @db.Uuid
+  provider            LiveDataProviderId
+  observationKey      String             @db.VarChar(180)
+  observationKind     String             @db.VarChar(24)
+  region              String             @db.VarChar(80)
+  corridorRef         String?            @db.VarChar(48)
+  roadName            String?            @db.VarChar(240)
+  direction           String             @default("BIDIRECTIONAL") @db.VarChar(24)
+  trafficIndex        Int?
+  trafficIndexAnadolu Int?
+  trafficIndexAvrupa  Int?
+  severity            String             @default("INFO") @db.VarChar(16)
+  startKm             String?            @db.VarChar(24)
+  endKm               String?            @db.VarChar(24)
+  reason              String?            @db.VarChar(120)
+  description         String?            @db.VarChar(600)
+  observedAt          DateTime           @db.Timestamptz(3)
+  validUntil          DateTime?          @db.Timestamptz(3)
+  sourceUrl           String             @db.VarChar(500)
+  licenseTag          String             @db.VarChar(120)
+  checksumSha256      String?            @db.VarChar(64)
+  fetchedAt           DateTime           @db.Timestamptz(3)
+  syncRunId           String             @db.Uuid
+  syncRun             LiveDataSyncRun    @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, observationKey])
+  @@index([observationKind, observedAt(sort: Desc)])
+  @@index([region, observedAt(sort: Desc)])
 }
