@@ -250,3 +250,7 @@ Versioned pricing, organization terms, metering, administration and reporting ar
 ## PR-07 pilot kabulü
 
 Şirket kurulumu üretimde doğrulanmış davetli sahip listesiyle sınırlandırılır. Pilot başlangıcı mevcut şirket, Excel/ZIP, karar ölçümleri ve kurgusal demo akışlarına bağlanır. Pilot geri bildirimi Güven Merkezi’nin şirket kapsamlı inceleme sırasına düşer. Finans ve sefer Excel aktarımı önizleme aşamasında kalır. Müşteri kârı, kayıtlarıyla eşleşen, tek para birimli tamamlanmış mutabakat kapsamı eksiksizse gösterilir. Gerçekleşen kur farkı için bağımsız defter karşılığı gerekir. [Pilot kabulü ve yayın engelleri](pilot-readiness/PR-07.md)
+
+## RC-02 · Rota, trafik, CPIE, e-posta/SMS adaptörleri ve birim maliyet · 20 Aralık 2026
+
+Mevcut `@freightos/routing`, CPIE, `ServiceMeterEvent`, `LocalMail` ve `driver-portal` altyapısı yeniden kullanıldı. `here.ts` ve `ptv.ts` içindeki ISO-3 ülke kodu eşlemesi (`TUR`→`TR` vb.) ile bölüm bazlı trafik gecikmesi dağıtımı düzeltildi. Gömülü trafik verisini çifte sayım olmadan ve eksik veride `UNAVAILABLE` kalarak aktaran `EmbeddedRouteTrafficProvider`, üretimde fail-closed çalışan işlemsel e-posta (`Resend`/`Webhook`) ve SMS (`Netgsm`/`Twilio`) adaptörleri ile `PROVIDER_UNIT_COST_*` yapılandırması eklendi. Canlı dış sağlayıcı anahtarları ortamda bulunmadığından dış doğrulama `BLOCKED_EXTERNAL_PROVIDER` ve ticari kapılar **NO-GO** olarak bırakıldı. [RC-02 denetim ve sağlayıcı karşılaştırması](pilot-readiness/RC-02.md)

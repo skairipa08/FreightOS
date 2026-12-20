@@ -52,6 +52,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import {
   CustomRoutingAdapter,
+  EmbeddedRouteTrafficProvider,
   FixtureRoutingAdapter,
   FixtureTrafficProvider,
   FixtureWeatherAdapter,
@@ -153,9 +154,14 @@ export class RoutingService {
       adapters.push(this.fixtureAdapter);
     }
 
+    const hasRealRoutingProvider = Boolean(
+      config.routing.hereApiKey || config.routing.ptvApiKey || config.routing.customBaseUrl,
+    );
     const trafficProvider = config.routing.allowFixture
       ? new FixtureTrafficProvider()
-      : new UnconfiguredTrafficProvider();
+      : hasRealRoutingProvider
+        ? new EmbeddedRouteTrafficProvider()
+        : new UnconfiguredTrafficProvider();
 
     const weatherProvider = config.routing.metNorwayContact && !config.routing.allowFixture
       ? new MetNorwayAdapter(config.routing.metNorwayContact)

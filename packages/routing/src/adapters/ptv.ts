@@ -7,6 +7,7 @@ import type {
 } from '@freightos/contracts';
 import { DEFAULT_PROVIDER_CAPABILITIES } from '../capabilities';
 import { RoutingProviderError } from '../resilience';
+import { normalizeCountryCodeToIso2 } from './country-code';
 import type {
   AdapterGeocodeResult,
   AdapterMatrixEntry,
@@ -261,7 +262,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
     const tollEvents: TollChargeEvent[] = [];
     for (const sec of body.toll?.sections ?? []) {
       for (const c of sec.costs ?? []) {
-        const cc = (c.countryCode ?? 'DE').toUpperCase();
+        const cc = normalizeCountryCodeToIso2(c.countryCode, input.origin.countryCode ?? 'XX');
         tollEvents.push({
           chargeEventId: `ptv-sec-${tollEvents.length}`,
           chargeKey: `${cc}-${sec.tollRoadType ?? 'TOLL'}`,

@@ -44,6 +44,46 @@ export function calculateMeterCost(
   };
 }
 
+export interface ProviderUnitCostConfig {
+  currency: string | null;
+  routingMinor: number | null;
+  trafficMinor: number | null;
+  weatherMinor: number | null;
+  smsMinor: number | null;
+  emailMinor: number | null;
+  storageMinor: number | null;
+}
+
+export type ConfiguredUnitCostCategory =
+  | 'routing'
+  | 'traffic'
+  | 'weather'
+  | 'sms'
+  | 'email'
+  | 'storage';
+
+/**
+ * Resolves a configured provider unit cost without ever turning missing cost into zero.
+ */
+export function resolveConfiguredUnitCost(
+  cfg: ProviderUnitCostConfig,
+  category: ConfiguredUnitCostCategory,
+): { rateMinor: number | null; currency: string | null; configured: boolean } {
+  const map: Record<ConfiguredUnitCostCategory, number | null> = {
+    routing: cfg.routingMinor,
+    traffic: cfg.trafficMinor,
+    weather: cfg.weatherMinor,
+    sms: cfg.smsMinor,
+    email: cfg.emailMinor,
+    storage: cfg.storageMinor,
+  };
+  const rateMinor = map[category];
+  if (rateMinor === null || !cfg.currency) {
+    return { rateMinor: null, currency: null, configured: false };
+  }
+  return { rateMinor, currency: cfg.currency, configured: true };
+}
+
 /**
  * Idempotently records a service meter event.
  * Retries with the same idempotencyKey return the existing row without double counting.

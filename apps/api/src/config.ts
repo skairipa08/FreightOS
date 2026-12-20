@@ -48,6 +48,25 @@ const schema = z.object({
   WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED: z.enum(['true', 'false']).optional(),
   WEATHER_OPEN_METEO_BASE_URL: z.url().optional(),
   WEATHER_OPEN_METEO_API_KEY: z.string().trim().min(1).optional(),
+  EMAIL_PROVIDER: z.enum(['LOCAL_MAILBOX', 'RESEND', 'WEBHOOK', 'UNCONFIGURED']).optional(),
+  EMAIL_FROM_ADDRESS: z.string().trim().min(3).optional(),
+  RESEND_API_KEY: z.string().trim().min(1).optional(),
+  EMAIL_WEBHOOK_URL: z.url().optional(),
+  EMAIL_WEBHOOK_TOKEN: z.string().trim().min(1).optional(),
+  SMS_PROVIDER: z.enum(['SANDBOX', 'NETGSM', 'TWILIO', 'UNCONFIGURED']).optional(),
+  NETGSM_USERCODE: z.string().trim().min(1).optional(),
+  NETGSM_PASSWORD: z.string().trim().min(1).optional(),
+  NETGSM_MSGHEADER: z.string().trim().min(1).optional(),
+  TWILIO_ACCOUNT_SID: z.string().trim().min(1).optional(),
+  TWILIO_AUTH_TOKEN: z.string().trim().min(1).optional(),
+  TWILIO_FROM_NUMBER: z.string().trim().min(3).optional(),
+  PROVIDER_UNIT_COST_CURRENCY: z.string().trim().regex(/^[A-Z]{3}$/).optional(),
+  PROVIDER_UNIT_COST_ROUTING_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_TRAFFIC_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_WEATHER_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_SMS_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_EMAIL_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_STORAGE_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
 });
 
 export function readConfig(env: NodeJS.ProcessEnv) {
@@ -61,6 +80,12 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   }
   if (config.NODE_ENV === 'production' && config.LOCAL_MAILBOX) {
     throw new Error('Üretimde LOCAL_MAILBOX kullanılamaz');
+  }
+  if (config.NODE_ENV === 'production' && config.EMAIL_PROVIDER === 'LOCAL_MAILBOX') {
+    throw new Error('Üretimde LOCAL_MAILBOX e-posta sağlayıcısı kullanılamaz');
+  }
+  if (config.NODE_ENV === 'production' && config.SMS_PROVIDER === 'SANDBOX') {
+    throw new Error('Üretimde SANDBOX SMS sağlayıcısı kullanılamaz');
   }
   if (
     config.NODE_ENV === 'production'
@@ -140,6 +165,33 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       weatherOpenMeteoCommercialConfirmed: config.WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED === 'true',
       weatherOpenMeteoBaseUrl: config.WEATHER_OPEN_METEO_BASE_URL,
       weatherOpenMeteoApiKey: config.WEATHER_OPEN_METEO_API_KEY,
+    },
+    messaging: {
+      email: {
+        provider: config.EMAIL_PROVIDER ?? (config.LOCAL_MAILBOX ? 'LOCAL_MAILBOX' : 'UNCONFIGURED'),
+        fromAddress: config.EMAIL_FROM_ADDRESS ?? null,
+        resendApiKey: config.RESEND_API_KEY ?? null,
+        webhookUrl: config.EMAIL_WEBHOOK_URL ?? null,
+        webhookToken: config.EMAIL_WEBHOOK_TOKEN ?? null,
+      },
+      sms: {
+        provider: config.SMS_PROVIDER ?? (config.NODE_ENV === 'production' ? 'UNCONFIGURED' : 'SANDBOX'),
+        netgsmUsercode: config.NETGSM_USERCODE ?? null,
+        netgsmPassword: config.NETGSM_PASSWORD ?? null,
+        netgsmMsgheader: config.NETGSM_MSGHEADER ?? null,
+        twilioAccountSid: config.TWILIO_ACCOUNT_SID ?? null,
+        twilioAuthToken: config.TWILIO_AUTH_TOKEN ?? null,
+        twilioFromNumber: config.TWILIO_FROM_NUMBER ?? null,
+      },
+    },
+    providerUnitCosts: {
+      currency: config.PROVIDER_UNIT_COST_CURRENCY ?? null,
+      routingMinor: config.PROVIDER_UNIT_COST_ROUTING_MINOR ?? null,
+      trafficMinor: config.PROVIDER_UNIT_COST_TRAFFIC_MINOR ?? null,
+      weatherMinor: config.PROVIDER_UNIT_COST_WEATHER_MINOR ?? null,
+      smsMinor: config.PROVIDER_UNIT_COST_SMS_MINOR ?? null,
+      emailMinor: config.PROVIDER_UNIT_COST_EMAIL_MINOR ?? null,
+      storageMinor: config.PROVIDER_UNIT_COST_STORAGE_MINOR ?? null,
     },
   };
 }

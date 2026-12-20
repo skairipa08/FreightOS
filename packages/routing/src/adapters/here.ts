@@ -7,6 +7,7 @@ import type {
 } from '@freightos/contracts';
 import { DEFAULT_PROVIDER_CAPABILITIES } from '../capabilities';
 import { RoutingProviderError } from '../resilience';
+import { normalizeCountryCodeToIso2 } from './country-code';
 import type {
   AdapterGeocodeResult,
   AdapterMatrixEntry,
@@ -283,8 +284,23 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
         totalMeters += sec.summary?.length ?? 0;
         totalSeconds += sec.summary?.duration ?? 0;
 
-        for (const span of sec.spans ?? []) {
-          const code = (span.countryCode ?? input.origin.countryCode ?? 'DE').slice(0, 2).toUpperCase();
+        const secSpans = sec.spans ?? [];
+        const sectionBaseDuration = sec.summary?.baseDuration;
+        const sectionDuration = sec.summary?.duration;
+        const hasSectionTrafficDelay = Boolean(
+          typeof sectionBaseDuration === 'number'
+            && typeof sectionDuration === 'number'
+            && sectionDuration > sectionBaseDuration,
+        );
+        const totalSectionDelayMinutes = hasSectionTrafficDelay
+          ? Math.round((sectionDuration! - sectionBaseDuration!) / 60)
+          : 0;
+        const totalSpanLength = secSpans.reduce((sum, s) => sum + Math.max(0, s.length ?? 0), 0);
+        let remainingDelayMinutes = totalSectionDelayMinutes;
+
+        for (let spanIdx = 0; spanIdx < secSpans.length; spanIdx += 1) {
+          const span = secSpans[spanIdx]!;
+          const code = normalizeCountryCodeToIso2(span.countryCode, input.origin.countryCode ?? 'XX');
           const km = (span.length ?? 0) / 1000;
           const mins = (span.duration ?? 0) / 60;
           const isToll = Boolean(span.tollSystems && span.tollSystems.length > 0);
@@ -293,6 +309,19 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
           if (isToll) stat.tollKm += km;
           else stat.freeKm += km;
           countryDist.set(code, stat);
+
+          let spanDelayMinutes = 0;
+          if (hasSectionTrafficDelay && totalSectionDelayMinutes > 0) {
+            if (spanIdx === secSpans.length - 1) {
+              spanDelayMinutes = Math.max(0, remainingDelayMinutes);
+            } else if (totalSpanLength > 0) {
+              spanDelayMinutes = Math.min(
+                remainingDelayMinutes,
+                Math.round(totalSectionDelayMinutes * (Math.max(0, span.length ?? 0) / totalSpanLength)),
+              );
+            }
+            remainingDelayMinutes -= spanDelayMinutes;
+          }
 
           segments.push({
             segmentId: `here-seg-${rIdx}-${segments.length}`,
@@ -303,11 +332,8 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
             isTollRoad: isToll,
             distanceKm: Number(km.toFixed(2)),
             drivingMinutes: Math.round(mins),
-            trafficDelayIncludedInEta: Boolean(sec.summary?.baseDuration && sec.summary.duration && sec.summary.duration > sec.summary.baseDuration),
-            trafficDelayMinutesIncluded:
-              sec.summary?.baseDuration && sec.summary.duration && sec.summary.duration > sec.summary.baseDuration
-                ? Math.round((sec.summary.duration - sec.summary.baseDuration) / 60)
-                : 0,
+            trafficDelayIncludedInEta: hasSectionTrafficDelay,
+            trafficDelayMinutesIncluded: spanDelayMinutes,
             elevationGainM: null,
             averageGradePct: null,
             borderWaitMinutes: null,
@@ -315,7 +341,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
         }
 
         for (const toll of sec.tolls ?? []) {
-          const cc = (toll.countryCode ?? 'DE').slice(0, 2).toUpperCase();
+          const cc = normalizeCountryCodeToIso2(toll.countryCode, input.origin.countryCode ?? 'XX');
           for (const fare of toll.fares ?? []) {
             const amt = fare.price?.value;
             tollEvents.push({

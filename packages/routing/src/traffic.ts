@@ -82,6 +82,77 @@ export class UnconfiguredTrafficProvider implements TrafficProvider {
 }
 
 /**
+ * Surfaces traffic delays already embedded in a real routing provider's ETA
+ * (e.g. HERE Routing v8 `duration` vs `baseDuration`) without making extra API calls
+ * and without double-counting delays. Strictly returns UNAVAILABLE when no segments
+ * carry embedded traffic evidence — never fabricates zero delay.
+ */
+export class EmbeddedRouteTrafficProvider implements TrafficProvider {
+  readonly providerId = 'ROUTING_EMBEDDED';
+  readonly isSyntheticTestOnly = false;
+
+  async getTrafficForSegments(req: TrafficProviderRequest): Promise<TrafficProviderResult> {
+    const withEmbedded = req.segments.filter(s => s.trafficDelayIncludedInEta);
+    if (withEmbedded.length === 0) {
+      return {
+        coverageStatus: 'UNAVAILABLE',
+        mode: 'UNAVAILABLE',
+        segmentResults: req.segments.map(s => ({
+          segmentId: s.segmentId,
+          coverageStatus: 'UNAVAILABLE',
+          additionalDelayMinutes: 0,
+          historicalFactorApplied: 1.0,
+          incidents: [],
+        })),
+        provenance: {
+          source: this.providerId,
+          sourceVersion: null,
+          retrievedAt: req.nowUtc,
+          validFrom: null,
+          validTo: null,
+          forecastIssuedAt: null,
+          forecastValidAt: null,
+          confidence: 'UNAVAILABLE',
+          coverage: 'UNAVAILABLE',
+          valueKind: 'MISSING',
+          assumption: 'Routing provider did not embed live traffic delays in segment ETAs; missing delay is never asserted as zero.',
+          modelVersion: null,
+        },
+      };
+    }
+
+    const allCovered = withEmbedded.length === req.segments.length;
+    const coverageStatus = allCovered ? 'FULL' : 'PARTIAL';
+
+    return {
+      coverageStatus,
+      mode: 'LIVE_AND_HISTORICAL',
+      segmentResults: req.segments.map(s => ({
+        segmentId: s.segmentId,
+        coverageStatus: s.trafficDelayIncludedInEta ? 'FULL' : 'UNAVAILABLE',
+        additionalDelayMinutes: 0, // Already embedded in provider ETA; never double-count.
+        historicalFactorApplied: 1.0,
+        incidents: [],
+      })),
+      provenance: {
+        source: this.providerId,
+        sourceVersion: 'embedded-eta-v1',
+        retrievedAt: req.nowUtc,
+        validFrom: req.nowUtc,
+        validTo: null,
+        forecastIssuedAt: req.nowUtc,
+        forecastValidAt: null,
+        confidence: allCovered ? 'MEDIUM' : 'LOW',
+        coverage: coverageStatus,
+        valueKind: 'MEASURED',
+        assumption: 'Traffic delay extracted from routing provider ETA (baseDuration vs duration); zero additional delay added to prevent double-counting.',
+        modelVersion: null,
+      },
+    };
+  }
+}
+
+/**
  * Deterministic synthetic traffic provider for development and tests:
  * - Respects provider ETA trafficDelayIncludedInEta to NEVER double-count traffic delay.
  * - Ignores live incidents for future departures (> 6h ahead), falling back cleanly to historical day-of-week/hour patterns.
