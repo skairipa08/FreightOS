@@ -77,6 +77,7 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
       { key: 'entryDate', header: 'Tarih', required: true, example: '18.12.2026', aliases: ['tarih', 'entrydate', 'date'] },
       { key: 'description', header: 'Aciklama', required: true, example: 'Motorin alimi', aliases: ['aciklama', 'açıklama', 'description'] },
       { key: 'reference', header: 'Belge No', example: 'FTR-2026-44', aliases: ['belge no', 'referans', 'reference'] },
+      { key: 'tripReference', header: 'Sefer Referansi', required: true, example: 'SFR-2026-001', aliases: ['sefer referansi', 'sefer referansı', 'sefer no', 'sefer', 'tripreference', 'trip_reference', 'trip ref'] },
     ],
   },
 };

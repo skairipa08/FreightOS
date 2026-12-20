@@ -244,7 +244,7 @@ export class ClamAvLocalScanner implements MalwareScanAdapter {
       const tmpFile = resolve(tempDir, `${randomUUID()}.bin`);
       await writeFile(tmpFile, bytes, { flag: 'wx' });
       try {
-        await execFileAsync(bin, ['--no-summary', tmpFile], { timeout: 15_000 });
+        await execFileAsync(bin, ['--no-summary', tmpFile], { timeout: 30_000 });
         return {
           scanStatus: 'CLEAN',
           quarantined: false,

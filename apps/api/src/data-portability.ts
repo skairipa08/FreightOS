@@ -278,6 +278,8 @@ export class DataPortabilityService {
 
       // Preload existing tenant dedupe keys
       const seenKeys = new Set<string>();
+      const tripMap = new Map<string, string>();
+      const vehiclePlates = new Set<string>();
       if (input.dataset === 'VEHICLES') {
         const rows = await tx.vehicle.findMany({ where: { organizationId }, select: { plate: true } });
         rows.forEach(r => seenKeys.add(r.plate.trim().toUpperCase()));
@@ -288,11 +290,19 @@ export class DataPortabilityService {
         const rows = await tx.customerRecord.findMany({ where: { organizationId }, select: { name: true, taxNumber: true } });
         rows.forEach(r => seenKeys.add((r.taxNumber || r.name).trim().toLowerCase()));
       } else if (input.dataset === 'FINANCE') {
-        const rows = await tx.financeEntry.findMany({ where: { organizationId }, select: { externalRef: true } });
-        rows.forEach(r => { if (r.externalRef) seenKeys.add(r.externalRef.trim().toLowerCase()); });
+        const [entries, trips] = await Promise.all([
+          tx.financeEntry.findMany({ where: { organizationId }, select: { kind: true, externalRef: true } }),
+          tx.trip.findMany({ where: { organizationId }, select: { id: true, reference: true } }),
+        ]);
+        entries.forEach(r => { if (r.externalRef) seenKeys.add(`${r.kind}|${r.externalRef.trim().toLowerCase()}`); });
+        trips.forEach(t => tripMap.set(t.reference.trim().toUpperCase(), t.id));
       } else if (input.dataset === 'TRIPS') {
-        const rows = await tx.trip.findMany({ where: { organizationId }, select: { reference: true } });
-        rows.forEach(r => seenKeys.add(r.reference.trim().toUpperCase()));
+        const [trips, vehicles] = await Promise.all([
+          tx.trip.findMany({ where: { organizationId }, select: { reference: true } }),
+          tx.vehicle.findMany({ where: { organizationId }, select: { plate: true } }),
+        ]);
+        trips.forEach(r => seenKeys.add(r.reference.trim().toUpperCase()));
+        vehicles.forEach(v => vehiclePlates.add(v.plate.trim().toUpperCase()));
       }
 
       for (const row of parsed.rows) {
@@ -372,21 +382,27 @@ export class DataPortabilityService {
           const type = pick(row.values, 'type').toUpperCase();
           const category = pick(row.values, 'category').toUpperCase();
           const amount = parseTurkishNumber(row.values[mapping.amount] ?? pick(row.values, 'amount'));
-          const currency = (pick(row.values, 'currency') || 'TRY').toUpperCase().slice(0, 3);
+          const currency = (pick(row.values, 'currency') || 'TRY').toUpperCase();
           const entryDate = parseTurkishDate(row.values[mapping.entryDate] ?? pick(row.values, 'entryDate'));
           const description = pick(row.values, 'description');
           const reference = pick(row.values, 'reference') || null;
+          const tripReference = pick(row.values, 'tripReference').toUpperCase();
 
           if (!FINANCE_TYPES.has(type)) {
-            errors.push({ row: r, column: 'Tur', code: 'INVALID_ENUM', message: 'Tür REVENUE veya EXPENSE olmalıdır.' });
+            errors.push({ row: r, column: 'Tur', code: 'INVALID_ENUM', message: 'Tür REVENUE, EXPENSE veya COST olmalıdır.' });
             continue;
           }
+          const kind = type === 'REVENUE' ? 'REVENUE' : 'COST';
           if (!FINANCE_CATEGORIES.has(category)) {
             errors.push({ row: r, column: 'Kategori', code: 'INVALID_ENUM', message: `Geçersiz kategori: ${category}` });
             continue;
           }
-          if (amount === null || amount <= 0) {
+          if (amount === null || !Number.isFinite(amount) || amount <= 0) {
             errors.push({ row: r, column: 'Tutar', code: 'INVALID_NUMBER', message: 'Geçerli pozitif sayı girin (ör. 1.250,50).' });
+            continue;
+          }
+          if (!/^[A-Z]{3}$/.test(currency)) {
+            errors.push({ row: r, column: 'Para Birimi', code: 'INVALID_CURRENCY', message: 'Para birimi 3 harfli ISO kodu olmalıdır (ör. TRY, EUR).' });
             continue;
           }
           if (!entryDate) {
@@ -397,13 +413,23 @@ export class DataPortabilityService {
             errors.push({ row: r, column: 'Aciklama', code: 'REQUIRED', message: 'Açıklama zorunludur.' });
             continue;
           }
-          if (reference && seenKeys.has(reference.toLowerCase())) {
+          if (!tripReference) {
+            errors.push({ row: r, column: 'Sefer Referansi', code: 'TRIP_MATCH_REQUIRED', message: 'Güvenli finans aktarımı için doğrulanmış sefer referansı zorunludur.' });
+            continue;
+          }
+          const tripId = tripMap.get(tripReference);
+          if (!tripId) {
+            errors.push({ row: r, column: 'Sefer Referansi', code: 'TRIP_NOT_FOUND', message: `Kuruluşta bu referansla sefer bulunamadı: ${tripReference}` });
+            continue;
+          }
+          const dedupeKey = reference ? `${kind}|${reference.toLowerCase()}` : null;
+          if (dedupeKey && seenKeys.has(dedupeKey)) {
             duplicateRows++;
             errors.push({ row: r, column: 'Belge No', code: 'DUPLICATE', message: `Belge numarası zaten kayıtlı: ${reference}` });
             continue;
           }
-          if (reference) seenKeys.add(reference.toLowerCase());
-          validRows.push({ type, category, amount: amount.toFixed(2), currency, entryDate, description, reference });
+          if (dedupeKey) seenKeys.add(dedupeKey);
+          validRows.push({ type: kind, kind, category, amount: amount.toFixed(2), currency, entryDate, description, reference, tripReference, tripId });
         } else if (input.dataset === 'TRIPS') {
           const reference = pick(row.values, 'reference').toUpperCase();
           const vehiclePlate = pick(row.values, 'vehiclePlate').toUpperCase();
@@ -414,6 +440,18 @@ export class DataPortabilityService {
           const note = pick(row.values, 'note') || null;
           if (!reference || !vehiclePlate || !originCity || !destinationCity || !plannedPickup || !plannedDelivery) {
             errors.push({ row: r, column: null, code: 'REQUIRED', message: 'Sefer referansı, plaka, şehirler ve geçerli tarihler zorunludur.' });
+            continue;
+          }
+          if (reference.length > 24) {
+            errors.push({ row: r, column: 'Referans', code: 'TOO_LONG', message: 'Sefer referansı en fazla 24 karakter olabilir.' });
+            continue;
+          }
+          if (plannedDelivery < plannedPickup) {
+            errors.push({ row: r, column: 'Teslim Tarihi', code: 'INVALID_DATE_RANGE', message: 'Teslim tarihi yükleme tarihinden önce olamaz.' });
+            continue;
+          }
+          if (!vehiclePlates.has(vehiclePlate)) {
+            errors.push({ row: r, column: 'Plaka', code: 'VEHICLE_NOT_FOUND', message: `Kuruluş filosunda araç plakası bulunamadı: ${vehiclePlate}` });
             continue;
           }
           if (seenKeys.has(reference)) {
@@ -523,7 +561,55 @@ export class DataPortabilityService {
           committed++;
         }
       } else if (job.dataset === 'FINANCE') {
-        operationConflict('FINANCE_TRIP_MATCH_REQUIRED', 'Gelir-gider satırları için doğrulanmış sefer eşleştirmesi gerekli.');
+        const tripIds = [...new Set(rows.map(r => (typeof r.tripId === 'string' ? r.tripId : '')).filter(Boolean))];
+        if (!rows.length || tripIds.length === 0 || rows.some(r => typeof r.tripId !== 'string' || !r.tripId)) {
+          operationConflict('FINANCE_TRIP_MATCH_REQUIRED', 'Gelir-gider satırları için doğrulanmış sefer eşleştirmesi gerekli.');
+        }
+        const existingTrips = await tx.trip.findMany({
+          where: { organizationId, id: { in: tripIds } },
+          select: { id: true, reference: true },
+        });
+        const verifiedTripIds = new Set(existingTrips.map(t => t.id));
+        if (rows.some(r => !verifiedTripIds.has(String(r.tripId)))) {
+          operationConflict('FINANCE_TRIP_MATCH_REQUIRED', 'Eşleştirilen seferlerden biri bulunamadı veya başka bir kuruluşa ait.');
+        }
+        for (const r of rows) {
+          const kind = r.kind === 'REVENUE' || r.type === 'REVENUE' ? 'REVENUE' : 'COST';
+          if (!permits(request.scope!.role, kind === 'REVENUE' ? 'finance-revenue' : 'finance-cost')) {
+            throw new ForbiddenException();
+          }
+          const externalRef = r.reference ? String(r.reference) : null;
+          if (externalRef) {
+            const dup = await tx.financeEntry.findUnique({
+              where: { organizationId_kind_externalRef: { organizationId, kind, externalRef } },
+              select: { id: true },
+            });
+            if (dup) {
+              operationConflict('FINANCE_DUPLICATE_REF', `Belge numarası zaten kayıtlı: ${externalRef}`);
+            }
+          }
+          await tx.financeEntry.create({
+            data: {
+              id: randomUUID(),
+              organizationId,
+              tripId: String(r.tripId),
+              kind,
+              category: String(r.category),
+              currency: String(r.currency),
+              amount: String(r.amount),
+              transactionOn: new Date(`${String(r.entryDate)}T00:00:00Z`),
+              externalRef,
+              actorId: request.scope!.userId,
+              details: {
+                source: 'EXCEL_IMPORT',
+                importJobId: job.id,
+                description: String(r.description ?? ''),
+                tripReference: r.tripReference ? String(r.tripReference) : null,
+              },
+            },
+          });
+          committed++;
+        }
       } else if (job.dataset === 'TRIPS') {
         throw new ConflictException({
           code: 'TRIPS_MANUAL_MATCH_REQUIRED',

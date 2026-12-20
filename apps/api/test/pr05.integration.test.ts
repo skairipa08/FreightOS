@@ -255,8 +255,75 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     assert.ok((await portability.listImports(dispatcher)).every(job => job.dataset !== 'FINANCE'));
     await assert.rejects(() => portability.getImport(dispatcher, financePreview.id), { status: 404 });
     const ledgerCount = await prisma.financeEntry.count({ where: { organizationId: orgAId } });
+    // Template example references unknown trip -> must remain blocked/fail-closed.
+    assert.equal(financePreview.validRows, 0);
+    assert.equal(financePreview.errorRows, 1);
+    assert.equal(financePreview.errors[0]?.code, 'TRIP_NOT_FOUND');
     await assert.rejects(() => portability.commitImport(reqA, financePreview.id), { status: 409 });
     assert.equal(await prisma.financeEntry.count({ where: { organizationId: orgAId } }), ledgerCount);
+
+    // Verified trip mapping for FINANCE import succeeds and preserves RBAC + dedupe.
+    const tripA = await prisma.trip.findUniqueOrThrow({ where: { id: tripAId } });
+    const validFinanceXlsx = await buildXlsxBuffer('Gelir-Gider', [
+      { key: 'type', header: 'Tur' },
+      { key: 'category', header: 'Kategori' },
+      { key: 'amount', header: 'Tutar' },
+      { key: 'currency', header: 'Para Birimi' },
+      { key: 'entryDate', header: 'Tarih' },
+      { key: 'description', header: 'Aciklama' },
+      { key: 'reference', header: 'Belge No' },
+      { key: 'tripReference', header: 'Sefer Referansi' },
+    ], [
+      { type: 'EXPENSE', category: 'FUEL', amount: '1.250,50', currency: 'TRY', entryDate: '20.12.2026', description: 'Motorin', reference: 'RC01-FTR-1', tripReference: tripA.reference },
+      { type: 'EXPENSE', category: 'FUEL', amount: '100,00', currency: 'TRY', entryDate: '20.12.2026', description: 'Bilinmeyen sefer', reference: 'RC01-FTR-2', tripReference: 'SFR-YOK-999' },
+      { type: 'EXPENSE', category: 'FUEL', amount: '100,00', currency: 'TRY', entryDate: '20.12.2026', description: 'Eksik sefer', reference: 'RC01-FTR-3', tripReference: '' },
+    ]);
+    const mappedFinancePreview = await portability.previewImport(reqA, {
+      dataset: 'FINANCE',
+      fileName: 'gelir-gider-eslesmis.xlsx',
+      base64Content: validFinanceXlsx.toString('base64'),
+      idempotencyKey: randomUUID(),
+    });
+    assert.equal(mappedFinancePreview.validRows, 1);
+    assert.equal(mappedFinancePreview.errorRows, 2);
+    assert.ok(mappedFinancePreview.errors.some(e => e.code === 'TRIP_NOT_FOUND'));
+    assert.ok(mappedFinancePreview.errors.some(e => e.code === 'TRIP_MATCH_REQUIRED'));
+
+    const financeCommitted = await portability.commitImport(reqA, mappedFinancePreview.id);
+    assert.equal(financeCommitted.status, 'COMMITTED');
+    assert.equal(financeCommitted.committedRows, 1);
+    const createdEntry = await prisma.financeEntry.findFirst({
+      where: { organizationId: orgAId, externalRef: 'RC01-FTR-1' },
+    });
+    assert.ok(createdEntry);
+    assert.equal(createdEntry.tripId, tripAId);
+    assert.equal(createdEntry.kind, 'COST');
+
+    // TRIPS preview rejects inverted dates and unknown vehicle plates, and commit stays fail-closed.
+    const vehicleA = await prisma.vehicle.findFirstOrThrow({ where: { organizationId: orgAId } });
+    const tripsXlsx = await buildXlsxBuffer('Seferler', [
+      { key: 'reference', header: 'Referans' },
+      { key: 'vehiclePlate', header: 'Plaka' },
+      { key: 'originCity', header: 'Cikis Sehri' },
+      { key: 'destinationCity', header: 'Varis Sehri' },
+      { key: 'plannedPickup', header: 'Yukleme Tarihi' },
+      { key: 'plannedDelivery', header: 'Teslim Tarihi' },
+    ], [
+      { reference: 'RC01-SFR-BAD1', vehiclePlate: vehicleA.plate, originCity: 'Istanbul', destinationCity: 'Ankara', plannedPickup: '21.12.2026', plannedDelivery: '20.12.2026' },
+      { reference: 'RC01-SFR-BAD2', vehiclePlate: '99 XXX 999', originCity: 'Istanbul', destinationCity: 'Izmir', plannedPickup: '20.12.2026', plannedDelivery: '21.12.2026' },
+      { reference: 'RC01-SFR-OK', vehiclePlate: vehicleA.plate, originCity: 'Istanbul', destinationCity: 'Bursa', plannedPickup: '20.12.2026', plannedDelivery: '21.12.2026' },
+    ]);
+    const tripsPreview = await portability.previewImport(reqA, {
+      dataset: 'TRIPS',
+      fileName: 'seferler.xlsx',
+      base64Content: tripsXlsx.toString('base64'),
+      idempotencyKey: randomUUID(),
+    });
+    assert.equal(tripsPreview.validRows, 1);
+    assert.equal(tripsPreview.errorRows, 2);
+    assert.ok(tripsPreview.errors.some(e => e.code === 'INVALID_DATE_RANGE'));
+    assert.ok(tripsPreview.errors.some(e => e.code === 'VEHICLE_NOT_FOUND'));
+    await assert.rejects(() => portability.commitImport(reqA, tripsPreview.id), { status: 409 });
 
     // Idempotent second commit does not duplicate
     const reCommit = await portability.commitImport(reqA, preview.id);

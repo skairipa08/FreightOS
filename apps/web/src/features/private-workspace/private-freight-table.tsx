@@ -26,6 +26,8 @@ export function PrivateFreightTable({ items, edit, archive, busy, finance, publi
       id: 'actions', header: t.actions, cell: ({ row }: { row: { original: Freight } }) => <LoadActions item={row.original} edit={edit} archive={archive} busy={busy} finance={finance} publish={publish} />,
     }] : []),
   ], [archive, busy, edit, finance, locale, publish, t]);
+  // TanStack Table v8 returns non-memoizable helper functions; React Compiler skips this component safely.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({ data: items, columns, getCoreRowModel: getCoreRowModel(), getRowId: item => item.id, manualSorting: true, manualPagination: true, manualFiltering: true });
 
   return <>
