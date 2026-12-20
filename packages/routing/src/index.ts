@@ -13,6 +13,7 @@ export * from './driver-hours';
 export * from './wait-events';
 export * from './engine';
 export * from './adapters/types';
+export * from './adapters/country-code';
 export * from './adapters/here';
 export * from './adapters/ptv';
 export * from './adapters/custom';
