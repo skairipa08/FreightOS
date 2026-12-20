@@ -104,6 +104,8 @@ export function FinanceCalculator({ organizationId, queryKey, trip, freight, veh
       costLines.push({ category: 'TOLL', status: 'MISSING', reason: 'TOLL_DATA_UNAVAILABLE' });
     }
     const input = {
+      routeLabel: initialInputs?.loadedKm===decimal('loadedKm') && initialInputs?.emptyKm===decimal('emptyKm')
+        ? initialInputs?.routeLabel : undefined,
       id: crypto.randomUUID(), title: raw('title'), date: day, currency: unit, exampleP02: demo && sample,
       vehicleId: vehicleId || undefined, driverId: driverId || undefined, trailerId: trailerId || undefined,
       ...Object.fromEntries(['companyProfileId', 'vehicleProfileId', 'trailerProfileId', 'driverProfileId', 'curveProfileId'].map(key => [key, raw(key) || undefined])),

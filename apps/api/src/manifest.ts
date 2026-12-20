@@ -325,7 +325,8 @@ function journal(row: Row, selected?: PlanAction['directCosts']) {
   const total = money(totals.knownCosts);
   const actualRevenue = totals.warnings.size ? null : money(totals.knownRevenue);
   const difference = actualRevenue ? money(totals.knownRevenue.sub(search.best!.economics.revenue!)) : null;
-  const estimated = price(row.snapshot as unknown as Snapshot)?.cost;
+  const frozen = price(row.snapshot as unknown as Snapshot);
+  const estimated = frozen?.cost;
   const costDifference = estimated ? money(totals.knownCosts.sub(estimated)) : null;
   const ids = entries.map((e) => e.id).sort();
   const prior = row.events
@@ -357,7 +358,11 @@ function journal(row: Row, selected?: PlanAction['directCosts']) {
   const settled = row.events.some(
     (e) => canonical((e.detail as { ledger?: { ids: string[] } }).ledger?.ids) === canonical(ids),
   );
+  const profit = settled && actualRevenue !== null && allocation.unallocated === '0.00'
+    ? totals.knownRevenue.sub(totals.knownCosts) : null;
   return {
+    recordedProfit:profit?money(profit):null,
+    profitDifference:profit && frozen?.profit ? money(profit.sub(frozen.profit)) : null,
     ids,
     total,
     actualRevenue,

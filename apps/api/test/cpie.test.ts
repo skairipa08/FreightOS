@@ -1,3 +1,7 @@
+import { difference, economics, validEntryEvidence } from '../src/finance-actuals';
+import { ledgerTotals } from '../src/finance-ledger';
+import { entryInput } from '@freightos/contracts';
+import { Prisma, type FinanceEntry } from '@prisma/client';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CostInput } from '@freightos/contracts';
@@ -136,4 +140,58 @@ test('electric CPIE requires an explicit kWh price, efficiency and auxiliaries',
  assert.equal(result.purchasedKwh,'30.000000');
  assert.equal(result.fuelLitres,null);
  assert.equal(result.lines.find(l=>l.category==='FUEL')?.amount,'15.00');
+});
+
+test('PR-04 · 20.000 TRY teklif ve gerçekleşen gider, dört taşıma konfigürasyonu',()=>{
+  for(const configuration of ['TRACTOR_SOLO','TRACTOR_TRAILER','VAN','RIGID'] as const) {
+    const quote=calculateTrip({...input,configuration,currency:'TRY',revenue:'20000',commission:'0',
+      loadedKm:'80',emptyKm:'20',payloadKg:'500',fuelPrice:'50',
+      curve:{...syntheticP02,configuration,points:[{kg:'0',consumption:'20'},{kg:'1000',consumption:'20'}]},
+      lines:[cost('ADBLUE','100'),cost('TOLL','2000'),cost('DRIVER','4000'),cost('WAIT','300'),cost('MAINT','1000'),
+        cost('TYRE','500'),cost('OFFICE','4500')].map(row=>({...row,currency:'TRY'})),
+    });
+    assert.equal(quote.totalCost,'13400.00');
+    assert.equal(quote.profit,'6600.00');
+  }
+  const rows:FinanceEntry[]=[];
+  function line(category:string,amount:string,extras:object={}){
+    const details=entryInput.parse({id:'4b533611-48e2-4677-9efd-69b71c5fd167',category,unit:'trip',quantity:'1',
+      unitPrice:amount,currency:'TRY',source,transactionOn:'2026-12-15',description:'Sentetik',...extras});
+    rows.push({category,amount:new Prisma.Decimal(amount),currency:'TRY',kind:category==='FREIGHT'?'REVENUE':'COST',
+      transactionOn:new Date(details.transactionOn),details,actorId:details.id,tripId:details.id,id:details.id,
+      organizationId:details.id,createdAt:new Date(details.transactionOn),externalRef:null,
+      reversedAt:null,reversalReason:null,reversedBy:null});
+    return details;
+  }
+  line('FREIGHT','20000');line('FUEL','1510');line('ADBLUE','100');line('TOLL','2300');
+  line('DRIVER','4000');line('WAIT','700',{waitingLocation:'Bursa'});line('MAINT','1000');line('TYRE','500');
+  const fixed=line('OFFICE','4500',{basis:'ALLOCATED',allocationRule:'Araç gün payı'});
+  assert.ok(validEntryEvidence(fixed));
+  assert.equal(validEntryEvidence({...fixed,allocationRule:undefined}),false);
+  line('INTEREST','600',{classification:'CASH_ONLY'});
+  const totals=ledgerTotals(rows,'TRY',[],'NET');
+  assert.equal(totals.knownCosts.toFixed(2),'14610.00');
+  assert.deepEqual(totals.waiting,[{location:'Bursa',cost:'700.00'}]);
+  const actual=totals.knownRevenue.sub(totals.knownCosts).toFixed(2);
+  assert.equal(actual,'5390.00');
+  const change=difference('6600',actual);
+  assert.equal(change.difference,'-1210.00');
+  assert.equal(decimal(change.ratio!).mul(100).toFixed(1),'-18.3');
+  assert.deepEqual(economics('20000','14610',100,20),{margin:'0.269500',profitPerKm:'53.90',
+    emptyKm:'20',emptyShare:'0.200000',allocatedEmptyCost:'2922.00'});
+  line('OFFICE','4500');
+  assert.ok(ledgerTotals(rows,'TRY',[],'NET').warnings.has('DUPLICATE_COST'));
+  line('WAIT','50',{basis:'ESTIMATED'});
+  assert.ok(ledgerTotals(rows,'TRY',[],'NET').warnings.has('ESTIMATED_WAIT'));
+});
+
+test('PR-04 · zararda işaret, başa baş, eksik mesafe ve eksik maliyet',()=>{
+  assert.equal(difference('-100','-150').ratio,'-0.500000');
+  assert.equal(difference('0','0').ratio,null);
+  assert.equal(difference('100',null).difference,null);
+  assert.equal(economics('0','100',0,null).margin,null);
+  assert.equal(economics('100','100',10,0).profitPerKm,'0.00');
+  assert.equal(economics('100',null,10,0).allocatedEmptyCost,null);
+  assert.equal(economics('100','50',null,0).emptyShare,null);
+  assert.equal(economics('100','50',10,null).emptyShare,null);
 });

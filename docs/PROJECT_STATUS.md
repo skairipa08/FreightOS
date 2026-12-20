@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
+
+[Taslak #28](https://github.com/skairipa08/FreightOS/pull/28) PR-02 dalı üzerinde incelemede. PR-03 ile paylaşılan şemayı değiştirmedi. Saha doğrulaması ve canlı sağlayıcı izinleri bekleniyor.
+
 ## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
 
 Güven Merkezi ve manuel doğrulama [#26](https://github.com/skairipa08/FreightOS/pull/26) ile PR-01 üzerinde incelemede. Hukuki onay, saklama politikası ve sağlayıcı hakları üretimi engelliyor.

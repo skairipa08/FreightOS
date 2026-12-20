@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
+
+Finans 68–73 ve 78 kapsamında sürümlü teklif, gerçekleşen kalemler, onay geçmişi ve faaliyet kârı karşılaştırması genişletildi. Filo sonuçları rota, araç, müşteri ve bekleme yerine göre süzülebiliyor. Kalibrasyon önerileri insan onaylı ve geri alınabilir.
+
 ## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
 
 Pilot hesapta belge ve izin geçmişi, kişisel veri talepleri, kapatma incelemesi, yönetici MFA, çift onay ve 0–5 doğrulama düzeyleri var. Pazaryeri sunucuda denetlenir. Harici sicil ve alt işleyen doğrulaması açık.
