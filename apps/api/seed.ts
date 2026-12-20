@@ -6,7 +6,7 @@ async function seed() {
   const password = process.env.DEV_SEED_PASSWORD;
   const mode = process.env.NODE_ENV ?? 'development';
   if (!['development', 'test'].includes(mode) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-    || !['/freightos', '/freightos_test'].includes(url.pathname)) {
+    || url.pathname !== (mode === 'test' ? '/freightos_test' : '/freightos')) {
     throw new Error('Seed yalnızca yerel FreightOS geliştirme ve test veritabanlarında çalışır.');
   }
   if (!password || password.length < 16 || password.length > 256) {
@@ -16,7 +16,12 @@ async function seed() {
   const db = new PrismaClient();
   try {
     const passwordHash = await hashPassword(password);
-    await db.$transaction(async tx => {
+    const seeded = await db.$transaction(async tx => {
+      // Never reset credentials, grants or sessions on an existing development installation.
+      if (mode === 'development' && (await tx.user.count() || await tx.organization.count())) {
+        console.log('Existing development data preserved.');
+        return false;
+      }
       const [north, south] = await Promise.all([
         tx.organization.upsert({
           where: { id: 'f205b777-cde0-415d-a19d-94c6635d7b4a' },
@@ -36,7 +41,9 @@ async function seed() {
       ] as const;
       for (const { email, role, org } of accounts) {
         const { id } = await tx.user.upsert({
-          where: { email }, create: { email, passwordHash }, update: { passwordHash }, select: { id: true },
+          where: { email },
+          create: { email, passwordHash, firstName: 'Kurgusal', lastName: role, emailVerifiedAt: new Date() },
+          update: { passwordHash, emailVerifiedAt: new Date() }, select: { id: true },
         });
         await tx.organizationMembership.upsert({
           where: { userId_organizationId: { userId: id, organizationId: org.id } },
@@ -44,8 +51,9 @@ async function seed() {
         });
         await tx.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       }
-    });
-    console.log('İki kurgusal organizasyon ve beş geliştirme hesabı hazır.');
+      return true;
+    }, { isolationLevel: 'Serializable' });
+    if (seeded) console.log('İki kurgusal organizasyon ve beş geliştirme hesabı hazır.');
   } finally {
     await db.$disconnect();
   }

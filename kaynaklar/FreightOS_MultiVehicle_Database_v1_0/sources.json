@@ -1,0 +1,211 @@
+[
+  {
+    "key": "freightos-cpie",
+    "publisher": "FreightOS",
+    "version": "0.2",
+    "license": "Proje araştırması",
+    "permission": "AUTHORIZED",
+    "retrievedOn": "2026-12-10",
+    "scope": "Sayfa 3–6 ve 17. Avrupa ve Türkiye araştırma başlangıcı.",
+    "referenceHash": "f39bad8dd76d79ad2434ba8d629932d22940f496b58e465b8540872a5fde768f"
+  },
+  {
+    "key": "ford-trucks-gen2",
+    "publisher": "Ford Trucks",
+    "version": "2025-02",
+    "url": "https://media.fordtrucks.com.tr/Uploads/11nisanteknikfoylertr/f-maxserisi-tr.pdf",
+    "license": "Yalnızca teknik olgular",
+    "permission": "FACTS_ONLY",
+    "retrievedOn": "2026-12-10",
+    "scope": "Türkiye teknik föyü, seçili F-MAX varyantları."
+  },
+  {
+    "key": "ford-trucks-gen15",
+    "publisher": "Ford Trucks",
+    "version": "2024-09",
+    "url": "https://media.fordtrucks.com.tr/Uploads/aracteknikfoyleri_131124/en/f-maxseries-en.pdf",
+    "license": "Yalnızca teknik olgular",
+    "permission": "FACTS_ONLY",
+    "retrievedOn": "2026-12-10",
+    "scope": "İngilizce teknik föy, Ecotorq GEN1.5."
+  },
+  {
+    "key": "schmitz-s-cs-paper",
+    "publisher": "Schmitz Cargobull",
+    "version": "S.CS PAPER",
+    "url": "https://www.cargobull.com/en/products/curtainsider/curtainsider-semi-trailer/s-cs-paper",
+    "license": "Yalnızca teknik olgular",
+    "permission": "FACTS_ONLY",
+    "retrievedOn": "2026-12-10",
+    "scope": "S.CS PAPER ürün sayfası, palet kapasitesi."
+  },
+  {
+    "key": "cnr-longue-distance",
+    "publisher": "CNR",
+    "version": "2025",
+    "url": "https://www.cnr.fr/espaces/2/indicateurs/5?noContext=1",
+    "license": "Yalnızca kaynaklı tekil gözlem",
+    "permission": "FACTS_ONLY",
+    "retrievedOn": "2026-12-10",
+    "scope": "Fransa uzun mesafe dizel ağır taşıt işletmeciliği örneklemi."
+  },
+  {
+    "key": "trucker-volvo-2025",
+    "publisher": "Trucker",
+    "version": "01/2025",
+    "url": "https://www.volvotrucks.com/content/dam/volvo-trucks/markets/global/news-stories/fh-aero-test-results/final_SD_eng_TR_01_2025_Volvo_mAnz_WZ.pdf",
+    "license": "Yalnızca kaynaklı tekil gözlem",
+    "permission": "FACTS_ONLY",
+    "retrievedOn": "2026-12-10",
+    "scope": "Volvo tarafından yeniden yayımlanan Trucker yol testi."
+  },
+  {
+    "key": "trucker-comparison-2025",
+    "publisher": "Trucker",
+    "version": "01/2025",
+    "url": "https://www.volvotrucks.com/content/dam/volvo-trucks/markets/global/news-stories/fh-aero-test-results/final_SD_eng_TR_01_2025_Volvo_mAnz_WZ.pdf",
+    "license": "Yalnızca kaynaklı tekil gözlem",
+    "permission": "FACTS_ONLY",
+    "retrievedOn": "2026-12-10",
+    "scope": "Volvo yeniden yayımındaki üç karşılaştırma gözlemi."
+  },
+  {
+    "key": "icct-hdv-2017",
+    "publisher": "ICCT",
+    "version": "2017-07",
+    "url": "https://theicct.org/publication/fuel-efficiency-technology-in-european-heavy-duty-vehicles-baseline-and-potential-for-the-2020-2030-timeframe/",
+    "license": "Yalnızca kaynaklı tekil gözlem",
+    "permission": "FACTS_ONLY",
+    "retrievedOn": "2026-12-10",
+    "scope": "2015 referanslı 4×2 ağır vasıtanın uzun yol simülasyonu."
+  },
+  {
+    "key": "icct-hdv-2018",
+    "publisher": "ICCT",
+    "version": "2018-04",
+    "url": "https://theicct.org/publication/comparison-of-fuel-consumption-and-emissions-for-representative-heavy-duty-vehicles-in-europe/",
+    "license": "Yalnızca kaynaklı tekil gözlem",
+    "permission": "FACTS_ONLY",
+    "retrievedOn": "2026-12-10",
+    "scope": "TU Graz ve ICCT kontrollü çekici-dorse test karşılaştırması."
+  },
+  {
+    "key": "mv-targets",
+    "publisher": "FreightOS",
+    "version": "11.5",
+    "license": "Kaynak bağlantısı ve teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Master Prompt §2.1 · aday listesi, pazar iddiası yok",
+    "retrievedOn": "2026-12-12"
+  },
+  {
+    "key": "courier-tr",
+    "publisher": "Ford",
+    "version": "2024-01",
+    "license": "Kaynak bağlantısı ve teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Transit Courier Van · s.2 ağırlık, ölçüler ve WLTP",
+    "retrievedOn": "2026-12-12",
+    "url": "https://www.ford.com.tr/getmedia/c652f358-f7b0-4618-b8fd-4e0f84629003/transitcourier-teknikfoy-ocak-2024.pdf.aspx#page=2"
+  },
+  {
+    "key": "etransit-tr",
+    "publisher": "Ford",
+    "version": "2023-03",
+    "license": "Kaynak bağlantısı ve teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "E-Transit Van · s.2 güç ve batarya, kullanılabilir pay bilinmiyor",
+    "retrievedOn": "2026-12-12",
+    "url": "https://www.ford.com.tr/getmedia/aadba67a-3307-404d-a2d7-5612b60dd31f/E-Transit-Van-Teknikfoy-Mart-2023.pdf.aspx#page=2"
+  },
+  {
+    "key": "frigo-tr",
+    "publisher": "Ford",
+    "version": "2023-08",
+    "license": "Kaynak bağlantısı ve teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Transit Van · s.9 350L Frigo, sürücü hariç %90 yakıt",
+    "retrievedOn": "2026-12-12",
+    "url": "https://www.ford.com.tr/getmedia/7c0b01c7-13a6-4b80-a58f-16630903fcc7/transitvan-teknikfoy-agustos-2023.pdf.aspx#page=9"
+  },
+  {
+    "key": "npr-tr",
+    "publisher": "Anadolu Isuzu",
+    "version": "web",
+    "license": "Kaynak bağlantısı ve teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "NPR 10 · Azami Yüklü Ağırlık",
+    "retrievedOn": "2026-12-12",
+    "url": "https://www.isuzu.com.tr/modeller/kamyon/npr-10"
+  },
+  {
+    "key": "kangoo-fr",
+    "publisher": "Renault",
+    "version": "web",
+    "license": "Kaynak bağlantısı ve teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Kangoo Van E-Tech electric · batterie",
+    "retrievedOn": "2026-12-12",
+    "url": "https://professionnels.renault.fr/vehicules-utilitaires/kangoo-van-e-tech-electrique.html?bodyTypeCode=PT1261_fourgon_tole"
+  },
+  {
+    "key": "fuso-ice",
+    "publisher": "FUSO",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Canter, 3.5 Standard ve 7.5 Comfort tabloları. Tek kabin. Üstyapı öncesi şasi değerleri yük sınırı değildir.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://www.fuso-trucks.com/product/canter/7-5-tonnes/"
+  },
+  {
+    "key": "fuso-bev",
+    "publisher": "FUSO",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Next Generation eCanter 7.49 t. M paket tablosu 82,6 ve açıklama 83,6 kWh ile çelişiyor. M kapasitesi kullanılmaz. L nominal, menzil doğrulanmadı.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://www.fuso-trucks.com/product/ecanter/7-49-tonnes-e/"
+  },
+  {
+    "key": "ford-1833",
+    "publisher": "Ford Trucks",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "1833 DC Euro 6 TR. Teknik 19000, föyde yasal 18000 kg. Üstyapı sonrası istiap bilinmiyor.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://media.fordtrucks.com.tr/Uploads/vehicles-document/FORD_1833_DC_EU6_TR.pdf"
+  },
+  {
+    "key": "ford-6x2",
+    "publisher": "Ford Trucks",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "6x2 Yol Serisi. 2533/2633 kabin seçenekleri. Aks ve boş kütle sütunları tekil araca aktarılmadı.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://media.fordtrucks.com.tr/Uploads/teknikfoyler28022025/6x2yolserisi-tr.pdf"
+  },
+  {
+    "key": "toyota-tr-hilux",
+    "publisher": "Toyota Türkiye",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Hilux 2.8 MHEV 4x4, üç donanım. Taşıma beyanı sürücü hariç. Birleşik tüketim hibrit içindir.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/hilux/Toyota-Hilux-Teknik-Ozellikler-ve-Donanim-Tablosu.pdf"
+  },
+  {
+    "key": "toyota-tr-city",
+    "publisher": "Toyota Türkiye",
+    "version": "web-2026-12-13",
+    "license": "Bağlantı ve sınırlı teknik olgular",
+    "permission": "FACTS_ONLY",
+    "scope": "Proace City Cargo 75 kW, Vision ve Dream. Birleşik WLTP sonucu. Sürücü hariç istiap ve yürür kütle ayrı tutulur.",
+    "retrievedOn": "2026-12-13",
+    "url": "https://www.toyota.com.tr/content/dam/toyota/nmsc/turkey/cars/e-brosur/proace-city-cargo/Proace-City-Cargo-Teknik-ve-Donanim-Ozellikleri.pdf"
+  }
+]

@@ -22,7 +22,7 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
   process.env.WEB_ORIGINS = origin;
   process.env.SWAGGER_ENABLED = 'true';
   let app = await createApp();
-  await app.init();
+  await app.listen(0, '127.0.0.1');
   t.after(async () => { await app.close(); });
   let db = app.get(Database);
   let server = supertest(app.getHttpServer());
@@ -54,6 +54,15 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
   await t.test('sağlık, PostgreSQL bağlantısı, migration ve seed verileri', async () => {
     await server.get(api + '/health').expect(200, { status: 'ok' });
     await server.get(api + '/ready').expect(200, { status: 'ready' });
+    const unavailable = t.mock.method(Database.prototype, 'checkReadiness', async () => {
+      throw new Error('Missing pilot migration');
+    });
+    try {
+      await server.get(api + '/health').expect(200, { status: 'ok' });
+      await server.get(api + '/ready').expect(503);
+    } finally {
+      unavailable.mock.restore();
+    }
     const [result] = await db.$queryRaw<Array<{ version: string }>>`SELECT version()`;
     assert.match(result.version, /^PostgreSQL /);
     const migrations = await db.$queryRaw<Array<{ migration_name: string }>>`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`;
@@ -61,6 +70,13 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     assert.equal(await db.user.count({ where: { email: { endsWith: '.example.test' } } }), 5);
     const extensions = await db.$queryRaw<Array<{ extversion: string }>>`SELECT extversion FROM pg_extension WHERE extname = 'postgis'`;
     if (process.env.REQUIRE_POSTGIS === 'true') assert.ok(extensions[0]?.extversion);
+    if (extensions.length) {
+      const [spatial] = await db.$queryRaw<Array<{ srid: number; version: string }>>`
+        SELECT ST_SRID(ST_SetSRID(ST_MakePoint(13.4, 52.5), 4326)) AS srid, postgis_full_version() AS version
+      `;
+      assert.equal(spatial.srid, 4326);
+      assert.match(spatial.version, /POSTGIS=/);
+    }
     t.diagnostic(extensions.length ? 'PostGIS ' + extensions[0].extversion : 'PostGIS bu test veritabanında kurulu değil');
   });
 
@@ -73,9 +89,15 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     await server.post(api + '/auth/login').set('Origin', 'https://other.example.test').send({ email: ownerEmail, password }).expect(403);
     await server.post(api + '/auth/login').set('Origin', origin).set('Content-Type', 'text/plain').send('text').expect(415);
     await server.post(api + '/auth/login').set('Origin', origin).send({ email: ownerEmail, password: 'x'.repeat(18000) }).expect(413);
-    const docs = await server.get('/docs-json').expect(200);
-    assert.ok(docs.body.paths[api + '/freight-listings'].post.requestBody);
-    assert.ok(docs.body.components.securitySchemes.session);
+    const { port } = app.getHttpServer().address() as { port: number };
+    const docsResponse = await fetch('http://127.0.0.1:' + port + '/docs-json');
+    assert.equal(docsResponse.status, 200);
+    const docsBody = await docsResponse.json() as {
+      paths: Record<string, { post?: { requestBody?: unknown } }>;
+      components: { securitySchemes: { session?: unknown } };
+    };
+    assert.ok(docsBody.paths[api + '/freight-listings'].post?.requestBody);
+    assert.ok(docsBody.components.securitySchemes.session);
   });
 
   await t.test('giriş, rol ve organizasyon sınırları', async () => {
@@ -148,7 +170,7 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
   await t.test('API yeniden başlatıldığında kayıt ve oturum kalıcıdır; arşiv ve audit atomiktir', async () => {
     await app.close();
     app = await createApp();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     db = app.get(Database);
     server = supertest(app.getHttpServer());
     const response = await server.get(api + '/freight-listings/' + id).set('Cookie', northCookie)

@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
+import { resolve } from 'node:path';
 import { z } from 'zod';
+
+const providerEnum = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -12,6 +15,69 @@ const schema = z.object({
       return ['http:', 'https:'].includes(url.protocol) && url.origin === value;
     })).nonempty()),
   SWAGGER_ENABLED: z.enum(['true', 'false']).default('false'),
+  LOCAL_MAILBOX: z.string().trim().min(1).optional(),
+  DOCUMENT_STORAGE_ROOT: z.string().trim().min(1).optional(),
+  S3_STORAGE_ENDPOINT: z.url().optional(),
+  S3_STORAGE_BUCKET: z.string().trim().min(1).optional(),
+  S3_STORAGE_REGION: z.string().trim().min(1).optional(),
+  S3_STORAGE_ACCESS_KEY_ID: z.string().trim().min(1).optional(),
+  S3_STORAGE_SECRET_ACCESS_KEY: z.string().trim().min(1).optional(),
+  OCR_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
+  DOCUMENTS_ALLOW_UNSCANNED_RELEASE: z.enum(['true', 'false']).optional(),
+  DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK: z.enum(['true', 'false']).optional(),
+  MALWARE_SCANNER_MODE: z.enum(['UNCONFIGURED', 'CLAMAV_LOCAL', 'CLAMAV_DAEMON']).default('UNCONFIGURED'),
+  CLAMSCAN_PATH: z.string().trim().min(1).optional(),
+  CLAMD_HOST: z.string().trim().min(1).default('127.0.0.1'),
+  CLAMD_PORT: z.string().regex(/^\d{1,5}$/).transform(Number).pipe(z.number().int().min(1).max(65535)).default(3310),
+  CLAMD_TIMEOUT_MS: z.string().regex(/^\d{3,6}$/).transform(Number).pipe(z.number().int().min(500).max(60000)).default(15000),
+  PILOT_OPERATIONAL_DOCUMENTS_ENABLED: z.enum(['true', 'false']).optional(),
+  ROUTING_PRIMARY_PROVIDER: providerEnum.optional(),
+  ROUTING_FALLBACK_PROVIDER: providerEnum.optional(),
+  ROUTING_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
+  HERE_API_KEY: z.string().trim().min(1).optional(),
+  PTV_API_KEY: z.string().trim().min(1).optional(),
+  CUSTOM_ROUTING_BASE_URL: z.url().optional(),
+  CUSTOM_ROUTING_API_KEY: z.string().trim().min(1).optional(),
+  ROUTING_TIMEOUT_MS: z.string().regex(/^\d{3,6}$/).transform(Number).pipe(z.number().int().min(500).max(60000)).default(8000),
+  ROUTING_MAX_RETRIES: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(0).max(5)).default(2),
+  ROUTING_TENANT_DAILY_BUDGET: z.string().regex(/^\d{1,6}$/).transform(Number).pipe(z.number().int().min(1).max(100000)).default(500),
+  ROUTING_SEARCH_ROUTE_BUDGET: z.string().regex(/^\d{1,4}$/).transform(Number).pipe(z.number().int().min(1).max(200)).default(15),
+  PILOT_COMBINATION_MM: z.preprocess(value => typeof value === 'string' && value
+    ? value.split(',').map(item => item.split(':')) : [],
+    z.array(z.tuple([z.uuid(), z.uuid(), z.uuid(), z.coerce.number().int().positive().max(50000),
+      z.coerce.number().int().positive().max(10000), z.coerce.number().int().positive().max(10000)]))),
+  MET_NORWAY_CONTACT: z.union([z.email(), z.literal('https://github.com/skairipa08/FreightOS')]).optional(),
+  WEATHER_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
+  WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED: z.enum(['true', 'false']).optional(),
+  WEATHER_OPEN_METEO_BASE_URL: z.url().optional(),
+  WEATHER_OPEN_METEO_API_KEY: z.string().trim().min(1).optional(),
+  LIVE_DATA_SCHEDULER_ENABLED: z.enum(['true', 'false']).optional(),
+  LIVE_DATA_ALLOW_NON_COMMERCIAL_DEV: z.enum(['true', 'false']).optional(),
+  LIVE_DATA_SYNC_INTERVAL_MINUTES: z.string().regex(/^\d{1,4}$/).transform(Number).pipe(z.number().int().min(15).max(1440)).default(360),
+  LIVE_DATA_EPDK_PROVINCES: z.string().trim().optional(),
+  LIVE_DATA_KGM_TARIFFS_JSON: z.string().trim().optional(),
+  LIVE_DATA_HTTP_TIMEOUT_MS: z.string().regex(/^\d{3,6}$/).transform(Number).pipe(z.number().int().min(1000).max(60000)).default(15000),
+  LIVE_DATA_MAX_RETRIES: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(0).max(5)).default(2),
+  LIVE_DATA_PRODUCTION_GATE: z.enum(['true', 'false']).optional(),
+  EMAIL_PROVIDER: z.enum(['LOCAL_MAILBOX', 'RESEND', 'WEBHOOK', 'UNCONFIGURED']).optional(),
+  EMAIL_FROM_ADDRESS: z.string().trim().min(3).optional(),
+  RESEND_API_KEY: z.string().trim().min(1).optional(),
+  EMAIL_WEBHOOK_URL: z.url().optional(),
+  EMAIL_WEBHOOK_TOKEN: z.string().trim().min(1).optional(),
+  SMS_PROVIDER: z.enum(['SANDBOX', 'NETGSM', 'TWILIO', 'UNCONFIGURED']).optional(),
+  NETGSM_USERCODE: z.string().trim().min(1).optional(),
+  NETGSM_PASSWORD: z.string().trim().min(1).optional(),
+  NETGSM_MSGHEADER: z.string().trim().min(1).optional(),
+  TWILIO_ACCOUNT_SID: z.string().trim().min(1).optional(),
+  TWILIO_AUTH_TOKEN: z.string().trim().min(1).optional(),
+  TWILIO_FROM_NUMBER: z.string().trim().min(3).optional(),
+  PROVIDER_UNIT_COST_CURRENCY: z.string().trim().regex(/^[A-Z]{3}$/).optional(),
+  PROVIDER_UNIT_COST_ROUTING_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_TRAFFIC_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_WEATHER_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_SMS_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_EMAIL_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  PROVIDER_UNIT_COST_STORAGE_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
 });
 
 export function readConfig(env: NodeJS.ProcessEnv) {
@@ -23,14 +89,138 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   if (config.NODE_ENV === 'production' && config.WEB_ORIGINS.some(origin => !origin.startsWith('https://'))) {
     throw new Error('Üretimde WEB_ORIGINS HTTPS kullanmalıdır');
   }
+  if (config.NODE_ENV === 'production' && config.LOCAL_MAILBOX) {
+    throw new Error('Üretimde LOCAL_MAILBOX kullanılamaz');
+  }
+  if (config.NODE_ENV === 'production' && config.EMAIL_PROVIDER === 'LOCAL_MAILBOX') {
+    throw new Error('Üretimde LOCAL_MAILBOX e-posta sağlayıcısı kullanılamaz');
+  }
+  if (config.NODE_ENV === 'production' && config.SMS_PROVIDER === 'SANDBOX') {
+    throw new Error('Üretimde SANDBOX SMS sağlayıcısı kullanılamaz');
+  }
+  if (
+    config.NODE_ENV === 'production'
+    && (
+      config.ROUTING_ALLOW_FIXTURE === 'true'
+      || config.ROUTING_PRIMARY_PROVIDER === 'FIXTURE'
+      || config.ROUTING_FALLBACK_PROVIDER === 'FIXTURE'
+      || config.WEATHER_ALLOW_FIXTURE === 'true'
+    )
+  ) {
+    throw new Error('Üretimde FIXTURE routing/weather adaptörü etkinleştirilemez');
+  }
+  const allowFixture =
+    config.NODE_ENV !== 'production' && config.ROUTING_ALLOW_FIXTURE === 'true';
+  const allowWeatherFixture =
+    config.NODE_ENV !== 'production' && (config.WEATHER_ALLOW_FIXTURE === 'true' || allowFixture);
+  if (config.NODE_ENV === 'production' && config.OCR_ALLOW_FIXTURE === 'true') {
+    throw new Error('Üretimde FIXTURE OCR adaptörü etkinleştirilemez');
+  }
+  if (config.NODE_ENV === 'production' && config.DOCUMENTS_ALLOW_UNSCANNED_RELEASE === 'true') {
+    throw new Error('Üretimde taranmamış belge karantina istisnası etkinleştirilemez');
+  }
+  const allowOcrFixture =
+    config.NODE_ENV !== 'production' && config.OCR_ALLOW_FIXTURE === 'true';
+  const allowUnscannedQuarantineRelease =
+    config.NODE_ENV !== 'production' && config.DOCUMENTS_ALLOW_UNSCANNED_RELEASE !== 'false';
+  const enforceMandatoryTripDocuments =
+    config.NODE_ENV === 'production'
+      ? config.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK !== 'false'
+      : config.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK === 'true';
+  const documentStorageRoot = resolve(config.DOCUMENT_STORAGE_ROOT ?? resolve(process.cwd(), '.data', 'private-documents'));
+
   return {
+    nodeEnv: config.NODE_ENV,
     databaseUrl: config.DATABASE_URL,
     host: config.API_HOST,
     port: config.API_PORT,
     origins: config.WEB_ORIGINS,
     secureCookies: config.NODE_ENV === 'production',
+    localMailbox: config.LOCAL_MAILBOX,
+    documents: {
+      storageRoot: documentStorageRoot,
+      allowOcrFixture,
+      allowUnscannedQuarantineRelease,
+      enforceMandatoryTripDocuments,
+      malwareScannerMode: config.MALWARE_SCANNER_MODE,
+      clamscanPath: config.CLAMSCAN_PATH ?? null,
+      clamdHost: config.CLAMD_HOST,
+      clamdPort: config.CLAMD_PORT,
+      clamdTimeoutMs: config.CLAMD_TIMEOUT_MS,
+      operationalDocumentsEnabled:
+        config.NODE_ENV === 'production'
+          ? config.PILOT_OPERATIONAL_DOCUMENTS_ENABLED === 'true' && config.MALWARE_SCANNER_MODE !== 'UNCONFIGURED'
+          : config.PILOT_OPERATIONAL_DOCUMENTS_ENABLED !== 'false',
+      s3: {
+        endpoint: config.S3_STORAGE_ENDPOINT ?? null,
+        bucket: config.S3_STORAGE_BUCKET ?? null,
+        region: config.S3_STORAGE_REGION ?? null,
+        accessKeyId: config.S3_STORAGE_ACCESS_KEY_ID ?? null,
+        secretAccessKey: config.S3_STORAGE_SECRET_ACCESS_KEY ?? null,
+      },
+    },
     swagger: config.NODE_ENV !== 'production' && config.SWAGGER_ENABLED === 'true'
       && ['127.0.0.1', 'localhost', '::1'].includes(config.API_HOST),
+    routing: {
+      primaryProvider: config.ROUTING_PRIMARY_PROVIDER ?? (allowFixture ? 'FIXTURE' : null),
+      fallbackProvider: config.ROUTING_FALLBACK_PROVIDER ?? null,
+      allowFixture,
+      hereApiKey: config.HERE_API_KEY,
+      ptvApiKey: config.PTV_API_KEY,
+      customBaseUrl: config.CUSTOM_ROUTING_BASE_URL,
+      customApiKey: config.CUSTOM_ROUTING_API_KEY,
+      timeoutMs: config.ROUTING_TIMEOUT_MS,
+      maxRetries: config.ROUTING_MAX_RETRIES,
+      tenantDailyBudget: config.ROUTING_TENANT_DAILY_BUDGET,
+      searchRouteBudget: config.ROUTING_SEARCH_ROUTE_BUDGET,
+      weatherAllowFixture: allowWeatherFixture,
+      pilotCombinationMm: config.PILOT_COMBINATION_MM,
+      metNorwayContact: config.MET_NORWAY_CONTACT,
+      weatherOpenMeteoCommercialConfirmed: config.WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED === 'true',
+      weatherOpenMeteoBaseUrl: config.WEATHER_OPEN_METEO_BASE_URL,
+      weatherOpenMeteoApiKey: config.WEATHER_OPEN_METEO_API_KEY,
+    },
+    liveData: {
+      schedulerEnabled: config.LIVE_DATA_SCHEDULER_ENABLED === 'true',
+      allowNonCommercialDev: config.NODE_ENV !== 'production' && config.LIVE_DATA_ALLOW_NON_COMMERCIAL_DEV === 'true',
+      syncIntervalMinutes: config.LIVE_DATA_SYNC_INTERVAL_MINUTES,
+      epdkProvinces: config.LIVE_DATA_EPDK_PROVINCES
+        ? config.LIVE_DATA_EPDK_PROVINCES.split(',')
+            .map(s => Number(s.trim()))
+            .filter(n => Number.isInteger(n) && n >= 1 && n <= 81)
+        : [34, 6, 35, 16, 41],
+      kgmTariffsJsonPath: config.LIVE_DATA_KGM_TARIFFS_JSON ?? null,
+      httpTimeoutMs: config.LIVE_DATA_HTTP_TIMEOUT_MS,
+      maxRetries: config.LIVE_DATA_MAX_RETRIES,
+      productionGateOpen: config.LIVE_DATA_PRODUCTION_GATE === 'true',
+    },
+    messaging: {
+      email: {
+        provider: config.EMAIL_PROVIDER ?? (config.LOCAL_MAILBOX ? 'LOCAL_MAILBOX' : 'UNCONFIGURED'),
+        fromAddress: config.EMAIL_FROM_ADDRESS ?? null,
+        resendApiKey: config.RESEND_API_KEY ?? null,
+        webhookUrl: config.EMAIL_WEBHOOK_URL ?? null,
+        webhookToken: config.EMAIL_WEBHOOK_TOKEN ?? null,
+      },
+      sms: {
+        provider: config.SMS_PROVIDER ?? (config.NODE_ENV === 'production' ? 'UNCONFIGURED' : 'SANDBOX'),
+        netgsmUsercode: config.NETGSM_USERCODE ?? null,
+        netgsmPassword: config.NETGSM_PASSWORD ?? null,
+        netgsmMsgheader: config.NETGSM_MSGHEADER ?? null,
+        twilioAccountSid: config.TWILIO_ACCOUNT_SID ?? null,
+        twilioAuthToken: config.TWILIO_AUTH_TOKEN ?? null,
+        twilioFromNumber: config.TWILIO_FROM_NUMBER ?? null,
+      },
+    },
+    providerUnitCosts: {
+      currency: config.PROVIDER_UNIT_COST_CURRENCY ?? null,
+      routingMinor: config.PROVIDER_UNIT_COST_ROUTING_MINOR ?? null,
+      trafficMinor: config.PROVIDER_UNIT_COST_TRAFFIC_MINOR ?? null,
+      weatherMinor: config.PROVIDER_UNIT_COST_WEATHER_MINOR ?? null,
+      smsMinor: config.PROVIDER_UNIT_COST_SMS_MINOR ?? null,
+      emailMinor: config.PROVIDER_UNIT_COST_EMAIL_MINOR ?? null,
+      storageMinor: config.PROVIDER_UNIT_COST_STORAGE_MINOR ?? null,
+    },
   };
 }
 

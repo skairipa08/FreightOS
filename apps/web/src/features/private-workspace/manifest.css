@@ -1,0 +1,163 @@
+.ml-panel {
+  display: grid;
+  gap: var(--space-4);
+  container-type: inline-size;
+  font-size: var(--fos-text-base);
+}
+.ml-panel header,
+.ml-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--fos-workspace-gap);
+  flex-wrap: wrap;
+}
+.ml-panel header {
+  justify-content: space-between;
+}
+.ml-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+  gap: var(--fos-workspace-gutter);
+}
+.ml-layout > * {
+  min-width: 0;
+  align-self: start;
+}
+.ml-layout .private-form,
+.ml-route,
+.ml-event {
+  display: grid;
+  gap: var(--space-3);
+}
+.ml-panel small,
+.ml-choice small,
+.ml-totals b {
+  display: block;
+}
+.ml-panel small {
+  color: var(--fos-text-secondary);
+  font-size: var(--fos-text-xs);
+}
+.ml-panel select,
+.ml-panel input:not([type='checkbox']) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.ml-panel header select {
+  width: auto;
+}
+.ml-choice,
+.ml-route li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--fos-workspace-gap);
+  border-bottom: 1px solid var(--fos-border-subtle);
+  padding: 9px 0;
+  overflow-wrap: anywhere;
+}
+.ml-choice input[type='checkbox'],
+.ml-packages input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  accent-color: var(--fos-manifest-check);
+}
+.ml-route ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.ml-route li > b {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  background: var(--fos-manifest-stop);
+  color: white;
+}
+.ml-route li[aria-current] {
+  border-color: var(--fos-manifest-current);
+}
+.ml-route progress {
+  display: block;
+  max-width: 130px;
+  accent-color: var(--fos-manifest-progress);
+  height: 9px;
+}
+.ml-risk {
+  color: var(--fos-warning);
+  background: var(--fos-warning-soft);
+  padding: 10px;
+  border-radius: var(--fos-radius-md);
+  overflow-wrap: anywhere;
+}
+.ml-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
+  gap: var(--space-2);
+  background: var(--fos-bg-subtle);
+  border-radius: var(--fos-radius-lg);
+  padding: var(--space-3);
+}
+.ml-totals b {
+  font-size: var(--fos-text-md);
+  font-variant-numeric: tabular-nums;
+}
+.ml-event summary {
+  cursor: pointer;
+  padding: 10px;
+  border: 1px solid var(--fos-border-control);
+  border-radius: var(--fos-radius-md);
+}
+.ml-packages {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.ml-packages fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 8px 0;
+}
+@container (max-width:740px) {
+  .ml-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width:480px) {
+  .ml-route li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .ml-route li > span:last-child {
+    grid-column: 2;
+  }
+  .ml-event,
+  .ml-route,
+  .ml-event > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.ml-weights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--fos-border-control);
+  border-radius: var(--fos-radius-lg);
+}
+.ml-weights > small, .ml-weights > p { grid-column: 1 / -1; }
+.ml-weights input { min-width: 0; width: 100%; }
+
+.ml-combos, .ml-combos details[open], .ml-reorder[open] .private-form {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ml-combos { padding-block: 12px; border-block: 1px solid var(--fos-border-subtle); }
+.ml-reorder select { max-width: 100%; min-width: 0; }

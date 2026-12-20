@@ -5,17 +5,39 @@ import { type NestExpressApplication } from '@nestjs/platform-express';
 import { ApiTags, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { healthSchema, readySchema } from '@freightos/contracts';
 import { randomUUID } from 'node:crypto';
-import { json, type Request, type Response, type NextFunction } from 'express';
+import { json, raw, type Request, type Response, type NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
 import { AuthModule, sessionCookie } from './auth';
 import { CONFIG, ConfigModule, type Config } from './config';
 import { Database, DatabaseModule } from './database';
+import { DocumentsModule } from './documents-controller';
 import { FreightListingsModule } from './freight-listings';
 import { ErrorFilter, logger, sendError, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { OrganizationsModule } from './organizations';
+import { AccountsModule } from './accounts';
+import { OrganizationManagementModule } from './organization-management';
+
+import { FinanceModule } from './finance';
+import { CatalogModule } from './catalog';
+import { MarketplaceModule } from './marketplace';
+import { MatchingModule } from './matching';
+import { RoutingModule } from './routing';
+import { TrustRequestsModule } from './trust-requests';
+import { TrustVerificationModule } from './trust-verification';
+import { TrustPoliciesModule } from './trust-policies';
+import { TrustSecurityModule } from './trust-security';
+import { BillingModule } from './billing';
+import { PilotModule } from './pilot';
+import { TripsModule } from './trips';
+import { DriversModule } from './drivers';
+import { VehiclesModule } from './vehicles';
+import { DriverPortalModule } from './driver-portal';
+import { DataPortabilityModule } from './data-portability';
+import { ReceivablesModule } from './receivables';
+import { LiveDataModule } from './live-data/controller';
 
 export const prefix = 'api/v1';
 
@@ -32,7 +54,7 @@ class HealthController {
   @Contract({ result: readySchema, errors: [503] })
   async ready() {
     try {
-      await this.db.$queryRaw`SELECT 1`;
+      await this.db.checkReadiness();
       return { status: 'ready' };
     } catch {
       throw new ServiceUnavailableException();
@@ -43,7 +65,9 @@ class HealthController {
 @Module({ imports: [DatabaseModule], controllers: [HealthController] })
 class HealthModule {}
 
-@Module({ imports: [ConfigModule, HealthModule, AuthModule, OrganizationsModule, FreightListingsModule, AuditLogsModule] })
+@Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
+  OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
+  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule, LiveDataModule] })
 class AppModule {}
 
 export async function createApp() {
@@ -77,8 +101,11 @@ export async function createApp() {
   } }));
   app.enableCors({ origin: [...browserOrigins], credentials: true, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-Organization-Id'], exposedHeaders: ['X-Request-Id'] });
+  const sharedE2eOrigin = process.env.NODE_ENV === 'test' && process.env.FREIGHTOS_E2E_SHARED_ORIGIN === 'true';
   app.use('/' + prefix, rateLimit({
-    windowMs: 60_000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false,
+    // Playwright's separate browser sessions share a single loopback proxy address.
+    windowMs: 60_000, limit: sharedE2eOrigin ? 1200 : 300,
+    standardHeaders: 'draft-8', legacyHeaders: false,
     // The socket peer is authoritative until a trusted ingress is configured.
     validate: { xForwardedForHeader: false },
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
@@ -94,7 +121,7 @@ export async function createApp() {
     next();
   });
   app.use('/' + prefix + '/auth/login', rateLimit({
-    windowMs: 15 * 60_000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false,
+    windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 100 : 10, standardHeaders: 'draft-8', legacyHeaders: false,
     validate: { xForwardedForHeader: false },
     skip: request => request.method !== 'POST',
     handler: async (request, response) => {
@@ -107,18 +134,67 @@ export async function createApp() {
       sendError(response, apiRequest.requestId, 429);
     },
   }));
+  app.use(['/' + prefix + '/account', '/' + prefix + '/security', '/' + prefix + '/driver-portal/exchange'], rateLimit({
+    windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 120 : 30, standardHeaders: 'draft-8', legacyHeaders: false,
+    validate: { xForwardedForHeader: false },
+    skip: request => request.method !== 'POST',
+    handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
+  }));
+  const base64JsonPathRe = /^\/(?:api\/v1\/)?(?:driver-portal\/documents|data-portability\/imports\/preview)$/i;
+  const uploadPathRe = /^\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
+  const fullUploadPathRe = /^\/api\/v1\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
+  const uploadMimeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/plain', 'application/octet-stream'];
+  const uploadRawParser = raw({ type: uploadMimeTypes, limit: '10mb' });
+  const largeJsonParser = json({ limit: '12mb', inflate: false, strict: true });
+  const jsonParser = json({ limit: '16kb', inflate: false, strict: true });
+
   app.use('/' + prefix, (request: ApiRequest, response: Response, next: NextFunction) => {
-    if ((request.method === 'PATCH' || (request.method === 'POST' && request.path !== '/auth/logout'))
+    if (request.method === 'POST' && uploadPathRe.test(request.path)) {
+      if (!request.is(uploadMimeTypes)) {
+        sendError(response, request.requestId, 415);
+        return;
+      }
+      next();
+      return;
+    }
+    const bodyless = ['/auth/logout', '/account/sessions/revoke-others'].includes(request.path)
+      || /^\/organization-management\/(?:invitations\/[a-z0-9-]+\/(?:resend|revoke)|team\/[a-z0-9-]+\/remove)$/i.test(request.path)
+      || /^\/documents\/[0-9a-f-]+\/(?:download-token|shares\/[0-9a-f-]+\/revoke)$/i.test(request.path)
+      || /^\/tracking\/[0-9a-f-]+\/revoke$/i.test(request.path)
+      || /^\/wait-disputes\/[0-9a-f-]+\/post-fee$/i.test(request.path)
+      || /^\/driver-portal\/links\/[0-9a-f-]+\/revoke$/i.test(request.path)
+      || /^\/data-portability\/(?:imports\/[0-9a-f-]+\/commit|exports\/[0-9a-f-]+\/retry)$/i.test(request.path)
+      || request.path === '/receivables/compliance-alerts/generate';
+    if ((request.method === 'PATCH' || (request.method === 'POST' && !bodyless))
       && !request.is('application/json')) {
       sendError(response, request.requestId, 415);
       return;
     }
     next();
   });
-  app.use(json({ limit: '16kb', inflate: false, strict: true }));
+  app.use('/' + prefix, (request: Request, response: Response, next: NextFunction) => {
+    if (request.method === 'POST' && uploadPathRe.test(request.path)) {
+      uploadRawParser(request, response, next);
+      return;
+    }
+    next();
+  });
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (request.method === 'POST' && fullUploadPathRe.test(request.path)) {
+      next();
+      return;
+    }
+    if (request.method === 'POST' && base64JsonPathRe.test(request.path)) {
+      largeJsonParser(request, response, next);
+      return;
+    }
+    jsonParser(request, response, next);
+  });
   app.use((error: { status?: number }, request: Request, response: Response, _next: NextFunction) => {
     void _next;
-    sendError(response, (request as ApiRequest).requestId, [400, 413, 415].includes(error.status ?? 0) ? error.status! : 500);
+    const status = [400, 413, 415].includes(error.status ?? 0) ? error.status! : 500;
+    if (status === 413) response.setHeader('Connection', 'close');
+    sendError(response, (request as ApiRequest).requestId, status);
   });
   app.useGlobalFilters(new ErrorFilter());
 

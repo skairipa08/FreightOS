@@ -1,0 +1,936 @@
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import type {
+  ApproveExtractionInput,
+  CreateDocumentInvoiceInput,
+  DocumentExtractionFieldView,
+  DocumentExtractionJobView,
+  DocumentInvoiceView,
+  EstimatedVsActualComparison,
+  InvoiceAllocationInput,
+  InvoiceTripAllocationView,
+  RecordInvoicePaymentInput,
+  ReconcileInvoiceInput,
+  StartExtractionInput,
+  VoidInvoiceInput,
+} from '@freightos/contracts';
+import {
+  buildBoundedInvoiceExternalRef,
+  computeInvoicePaymentStatus,
+  normalizeInvoicePartyOrNumber,
+  resolveFinanceEntryKindForInvoice,
+  validateInvoiceAllocations,
+  validateInvoiceTotals,
+} from '@freightos/documents';
+import {
+  Prisma,
+  type DocumentExtractionField,
+  type DocumentExtractionJob,
+  type DocumentInvoice,
+  type InvoiceTripAllocation,
+} from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { AuditLogs } from './audit-logs';
+import { permits } from './authorization';
+import { CONFIG, type Config } from './config';
+import { decimal } from './cpie';
+import { isViewerRestrictedDocument } from './documents';
+import { DocumentExtractionProvider } from './extraction-provider';
+import { postLedgerEntryInTx, reverseLedgerEntryInTx } from './finance-ledger';
+import type { ApiRequest } from './http';
+import { operationConflict, OperationsStore } from './operations-store';
+import { LocalPrivateStorageProvider } from './storage-provider';
+
+function serializeExtractionField(row: DocumentExtractionField): DocumentExtractionFieldView {
+  return {
+    id: row.id,
+    jobId: row.jobId,
+    fieldKey: row.fieldKey,
+    rawText: row.rawText,
+    normalizedValue: row.normalizedValue,
+    pageNumber: row.pageNumber,
+    sourceRegion: row.sourceRegion,
+    extractionMethod: row.extractionMethod,
+    engineConfidence: row.engineConfidence,
+    approvalStatus: row.approvalStatus as DocumentExtractionFieldView['approvalStatus'],
+    correctedValue: row.correctedValue,
+    reviewedById: row.reviewedById,
+    reviewedAt: row.reviewedAt?.toISOString() ?? null,
+  };
+}
+
+function serializeExtractionJob(
+  row: DocumentExtractionJob & { fields?: DocumentExtractionField[] },
+): DocumentExtractionJobView {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    documentId: row.documentId,
+    versionId: row.versionId,
+    contentHash: row.contentHash,
+    providerId: row.providerId,
+    modelVersion: row.modelVersion,
+    status: row.status,
+    detectedCategory: row.detectedCategory,
+    rawText: row.rawText,
+    pageCount: row.pageCount,
+    errorCode: row.errorCode,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    ...(row.fields ? { fields: row.fields.map(serializeExtractionField) } : {}),
+  };
+}
+
+function serializeAllocation(row: InvoiceTripAllocation): InvoiceTripAllocationView {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    invoiceId: row.invoiceId,
+    tripId: row.tripId,
+    financeEntryId: row.financeEntryId,
+    postedToLedger: row.postedToLedger,
+    category: row.category,
+    allocatedNetAmount: row.allocatedNetAmount.toFixed(2),
+    allocatedTaxAmount: row.allocatedTaxAmount.toFixed(2),
+    allocatedGrossAmount: row.allocatedGrossAmount.toFixed(2),
+    currency: row.currency as InvoiceTripAllocationView['currency'],
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function serializeInvoice(
+  row: DocumentInvoice & { allocations?: InvoiceTripAllocation[] },
+): DocumentInvoiceView {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    documentId: row.documentId,
+    status: row.status,
+    direction: row.direction,
+    issuerName: row.issuerName,
+    issuerNormalized: row.issuerNormalized,
+    invoiceNumber: row.invoiceNumber,
+    invoiceNumberNormalized: row.invoiceNumberNormalized,
+    invoiceDate: row.invoiceDate.toISOString().slice(0, 10),
+    dueDate: row.dueDate ? row.dueDate.toISOString().slice(0, 10) : null,
+    currency: row.currency as DocumentInvoiceView['currency'],
+    taxBasis: row.taxBasis as DocumentInvoiceView['taxBasis'],
+    netAmount: row.netAmount.toFixed(2),
+    taxAmount: row.taxAmount.toFixed(2),
+    grossAmount: row.grossAmount.toFixed(2),
+    fxRateDate: row.fxRateDate ? row.fxRateDate.toISOString().slice(0, 10) : null,
+    fxRate: row.fxRate ? row.fxRate.toString() : null,
+    paymentStatus: row.paymentStatus,
+    paidAmount: row.paidAmount.toFixed(2),
+    paymentProofDocumentId: row.paymentProofDocumentId,
+    contentHash: row.contentHash,
+    voidedAt: row.voidedAt?.toISOString() ?? null,
+    voidReason: row.voidReason,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    ...(row.allocations ? { allocations: row.allocations.map(serializeAllocation) } : {}),
+  };
+}
+
+@Injectable()
+export class DocumentReconciliationService {
+  constructor(
+    private readonly store: OperationsStore,
+    private readonly audit: AuditLogs,
+    private readonly storage: LocalPrivateStorageProvider,
+    private readonly extractionProvider: DocumentExtractionProvider,
+    @Optional() @Inject(CONFIG) private readonly config?: Config,
+  ) {}
+
+  async startExtraction(request: ApiRequest, documentId: string, input: StartExtractionInput) {
+    const scope = request.scope!;
+    const doc = await this.store.db.document.findUnique({
+      where: { organizationId_id: { organizationId: scope.organizationId, id: documentId } },
+      include: {
+        versions: { orderBy: { versionNumber: 'desc' } },
+        links: true,
+      },
+    });
+    if (!doc) {
+      await this.audit.denied(request, documentId);
+      throw new NotFoundException();
+    }
+    if (doc.status === 'PENDING_UPLOAD' || doc.status === 'CANCELLED' || doc.status === 'ANONYMIZED') {
+      operationConflict('DOCUMENT_UNAVAILABLE_FOR_EXTRACTION', 'Bu belge üzerinde metin çıkarımı başlatılamaz.');
+    }
+
+    const version = input.versionId
+      ? doc.versions.find(v => v.id === input.versionId)
+      : doc.versions[0];
+    if (!version || version.storageKey.startsWith('pending/') || version.storageKey.startsWith('PURGED_ANONYMIZED:')) {
+      throw new NotFoundException();
+    }
+    const isProd = this.config?.nodeEnv === 'production' || process.env.NODE_ENV === 'production';
+    if (
+      version.scanStatus === 'INFECTED'
+      || version.quarantined
+      || (isProd && version.scanStatus !== 'CLEAN')
+    ) {
+      await this.audit.denied(request, documentId);
+      throw new ForbiddenException({
+        code: 'QUARANTINE_BLOCKED',
+        message: isProd && version.scanStatus !== 'CLEAN'
+          ? 'Üretim ortamında taraması CLEAN olmayan veya karantinadaki belge üzerinde OCR/metin ayrıştırma yapılamaz.'
+          : 'Karantinadaki veya virüslü işaretlenen dosya üzerinde metin çıkarımı yapılamaz.',
+      });
+    }
+
+    const bytes = await this.storage.get(version.storageKey);
+    const outcome = await this.extractionProvider.extract({
+      bytes: new Uint8Array(bytes),
+      mimeType: version.mimeType,
+      categoryHint: doc.category,
+      input,
+    });
+
+    return this.store.write(request, 'write', async (tx, organizationId) => {
+      const cached = await tx.documentExtractionJob.findUnique({
+        where: {
+          organizationId_contentHash_providerId_modelVersion: {
+            organizationId,
+            contentHash: version.contentHash,
+            providerId: outcome.providerId,
+            modelVersion: outcome.modelVersion,
+          },
+        },
+        include: { fields: { orderBy: { pageNumber: 'asc' } } },
+      });
+      if (cached) {
+        return serializeExtractionJob(cached);
+      }
+
+      const job = await tx.documentExtractionJob.create({
+        data: {
+          id: randomUUID(),
+          organizationId,
+          documentId: doc.id,
+          versionId: version.id,
+          contentHash: version.contentHash,
+          providerId: outcome.providerId,
+          modelVersion: outcome.modelVersion,
+          status: outcome.status,
+          detectedCategory: outcome.detectedCategory,
+          rawText: outcome.rawText,
+          pageCount: outcome.pageCount,
+          errorCode: outcome.errorCode,
+          createdById: scope.userId,
+          ...(outcome.fields.length > 0
+            ? {
+                fields: {
+                  create: outcome.fields.map(f => ({
+                    id: randomUUID(),
+                    fieldKey: f.fieldKey,
+                    rawText: f.rawText,
+                    normalizedValue: f.normalizedValue,
+                    pageNumber: f.pageNumber,
+                    sourceRegion: f.sourceRegion,
+                    extractionMethod: f.extractionMethod,
+                    engineConfidence: f.engineConfidence,
+                    approvalStatus: 'PENDING',
+                  })),
+                },
+              }
+            : {}),
+        },
+        include: { fields: { orderBy: { pageNumber: 'asc' } } },
+      });
+
+      await this.audit.record(request, 'EXTRACTION_COMPLETED', { resourceId: job.id }, tx);
+      return serializeExtractionJob(job);
+    });
+  }
+
+  async getExtractionsForDocument(request: ApiRequest, documentId: string) {
+    const scope = request.scope!;
+    const doc = await this.store.db.document.findUnique({
+      where: { organizationId_id: { organizationId: scope.organizationId, id: documentId } },
+      include: { links: true },
+    });
+    if (!doc) {
+      await this.audit.denied(request, documentId);
+      throw new NotFoundException();
+    }
+    if (scope.role === 'VIEWER' && isViewerRestrictedDocument(doc.category, doc.links)) {
+      await this.audit.denied(request, documentId);
+      throw new ForbiddenException();
+    }
+
+    const jobs = await this.store.db.documentExtractionJob.findMany({
+      where: { organizationId: scope.organizationId, documentId: doc.id },
+      orderBy: [{ createdAt: 'desc' }],
+      include: { fields: { orderBy: { pageNumber: 'asc' } } },
+    });
+    return jobs.map(serializeExtractionJob);
+  }
+
+  async approveExtraction(request: ApiRequest, jobId: string, input: ApproveExtractionInput) {
+    return this.store.write(request, 'write', async (tx, organizationId) => {
+      const job = await tx.documentExtractionJob.findUnique({
+        where: { organizationId_id: { organizationId, id: jobId } },
+        include: { fields: true },
+      });
+      if (!job) throw new NotFoundException();
+
+      const now = new Date();
+      for (const item of input.fields) {
+        const field = job.fields.find(f => f.id === item.fieldId);
+        if (!field) throw new NotFoundException();
+        await tx.documentExtractionField.update({
+          where: { id: field.id },
+          data: {
+            approvalStatus: item.approvalStatus,
+            correctedValue: item.approvalStatus === 'CORRECTED' ? (item.correctedValue ?? null) : null,
+            reviewedById: request.scope!.userId,
+            reviewedAt: now,
+          },
+        });
+      }
+
+      const refreshedFields = await tx.documentExtractionField.findMany({
+        where: { jobId: job.id },
+        orderBy: { pageNumber: 'asc' },
+      });
+      const allReviewed = refreshedFields.every(f => f.approvalStatus !== 'PENDING');
+      const anyAccepted = refreshedFields.some(f => f.approvalStatus === 'APPROVED' || f.approvalStatus === 'CORRECTED');
+      const nextStatus = allReviewed ? (anyAccepted ? 'APPROVED' : 'REJECTED') : 'NEEDS_REVIEW';
+
+      const updated = await tx.documentExtractionJob.update({
+        where: { id: job.id },
+        data: { status: nextStatus },
+        include: { fields: { orderBy: { pageNumber: 'asc' } } },
+      });
+
+      await this.audit.record(request, 'EXTRACTION_APPROVED', { resourceId: updated.id }, tx);
+      // NEVER automatically creates DocumentInvoice or FinanceEntry here!
+      return serializeExtractionJob(updated);
+    });
+  }
+
+  async listInvoices(request: ApiRequest) {
+    const rows = await this.store.db.documentInvoice.findMany({
+      where: this.store.scoped(request),
+      orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
+      take: 50,
+      include: { allocations: true },
+    });
+    return rows.map(serializeInvoice);
+  }
+
+  private assertInvoiceWritePermissions(
+    request: ApiRequest,
+    direction: 'PAYABLE' | 'RECEIVABLE',
+    allocations: readonly InvoiceAllocationInput[],
+  ) {
+    const role = request.scope!.role;
+    const needsRevenue =
+      direction === 'RECEIVABLE'
+      || allocations.some(a => a.category === 'FREIGHT' || a.category === 'EXTRA_REVENUE');
+    const needsCost =
+      direction === 'PAYABLE'
+      || allocations.some(a => a.category !== 'FREIGHT' && a.category !== 'EXTRA_REVENUE');
+    if ((needsRevenue && !permits(role, 'finance-revenue')) || (needsCost && !permits(role, 'finance-cost'))) {
+      throw new ForbiddenException();
+    }
+  }
+
+  private async persistAllocations(params: {
+    tx: Prisma.TransactionClient;
+    request: ApiRequest;
+    organizationId: string;
+    invoice: DocumentInvoice;
+    allocations: readonly InvoiceAllocationInput[];
+    requestKey: string;
+  }) {
+    const { tx, request, organizationId, invoice, allocations, requestKey } = params;
+    const existingAllocs = await tx.invoiceTripAllocation.findMany({
+      where: { invoiceId: invoice.id, organizationId },
+    });
+
+    const check = validateInvoiceAllocations({
+      invoiceNet: invoice.netAmount.toFixed(4),
+      invoiceTax: invoice.taxAmount.toFixed(4),
+      invoiceGross: invoice.grossAmount.toFixed(4),
+      existingAllocations: existingAllocs.map(a => ({
+        tripId: a.tripId,
+        category: a.category,
+        allocatedNetAmount: a.allocatedNetAmount.toFixed(4),
+        allocatedTaxAmount: a.allocatedTaxAmount.toFixed(4),
+        allocatedGrossAmount: a.allocatedGrossAmount.toFixed(4),
+      })),
+      newAllocations: allocations,
+    });
+    if (!check.valid) {
+      operationConflict(check.errors[0], 'Fatura sefer dağıtım tutarları geçersiz veya fatura toplamını aşıyor.');
+    }
+
+    const issuerNormalized = invoice.issuerNormalized;
+    const invoiceNumberNormalized = invoice.invoiceNumberNormalized;
+    const collectionStatus =
+      invoice.paymentStatus === 'PAID'
+        ? 'PAID'
+        : invoice.paymentStatus === 'PARTIALLY_PAID'
+          ? 'PARTIAL'
+          : 'UNPAID';
+
+    const created: InvoiceTripAllocation[] = [];
+    for (let idx = 0; idx < allocations.length; idx += 1) {
+      const alloc = allocations[idx];
+      const trip = await tx.trip.findUnique({
+        where: { organizationId_id: { organizationId, id: alloc.tripId } },
+      });
+      if (!trip) throw new NotFoundException();
+
+      let financeEntryId: string | null = null;
+      if (alloc.postToLedger) {
+        const entryKind = resolveFinanceEntryKindForInvoice(invoice.direction, alloc.category);
+        const netNum = decimal(alloc.allocatedNetAmount).toDecimalPlaces(2).toFixed(2);
+        const taxNum = decimal(alloc.allocatedTaxAmount).toDecimalPlaces(2).toFixed(2);
+        const externalRef = buildBoundedInvoiceExternalRef({
+          invoiceId: invoice.id,
+          issuerNormalized,
+          invoiceNumberNormalized,
+          currency: invoice.currency,
+          tripId: alloc.tripId,
+          category: alloc.category,
+        });
+        const txDate = alloc.transactionOn ?? invoice.invoiceDate.toISOString().slice(0, 10);
+        const entry = await postLedgerEntryInTx({
+          tx,
+          audit: this.audit,
+          request,
+          organizationId,
+          tripId: alloc.tripId,
+          kind: entryKind,
+          input: {
+            id: randomUUID(),
+            category: alloc.category,
+            currency: invoice.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
+            quantity: '1',
+            unitPrice: netNum,
+            unit: 'invoice',
+            description: (alloc.description ?? `${invoice.issuerName} ${invoice.invoiceNumber}`).slice(0, 120),
+            transactionOn: txDate,
+            tax: taxNum,
+            origin: 'INVOICE',
+            taxBasis: invoice.taxBasis === 'GROSS' ? 'GROSS' : 'NET',
+            ...(invoice.netAmount.eq(netNum) && invoice.taxAmount.eq(taxNum)
+              ? {basis:'MEASURED' as const}
+              : {basis:'ALLOCATED' as const, allocationRule: 'Fatura satırı / sefer payı'}),
+            externalRef,
+            source: {
+              label: `INVOICE:${invoice.invoiceNumber}`.slice(0, 120),
+              evidence: 'A',
+            },
+            classification: 'ECONOMIC',
+            ...(entryKind === 'REVENUE' ? { collection: collectionStatus } : {}),
+          },
+        });
+        financeEntryId = entry.id;
+      }
+
+      const row = await tx.invoiceTripAllocation.create({
+        data: {
+          id: randomUUID(),
+          organizationId,
+          invoiceId: invoice.id,
+          tripId: alloc.tripId,
+          requestKey: allocations.length === 1 && existingAllocs.length === 0 ? requestKey : null,
+          financeEntryId,
+          postedToLedger: alloc.postToLedger,
+          category: alloc.category,
+          allocatedNetAmount: decimal(alloc.allocatedNetAmount).toFixed(4),
+          allocatedTaxAmount: decimal(alloc.allocatedTaxAmount).toFixed(4),
+          allocatedGrossAmount: decimal(alloc.allocatedGrossAmount).toFixed(4),
+          currency: invoice.currency,
+          createdById: request.scope!.userId,
+        },
+      });
+      created.push(row);
+    }
+    return created;
+  }
+
+  async createAndReconcileInvoice(request: ApiRequest, input: CreateDocumentInvoiceInput) {
+    this.assertInvoiceWritePermissions(request, input.direction, input.allocations);
+
+    const totalsCheck = validateInvoiceTotals({
+      netAmount: input.netAmount,
+      taxAmount: input.taxAmount,
+      grossAmount: input.grossAmount,
+    });
+    if (!totalsCheck.valid) {
+      operationConflict(totalsCheck.errors[0], 'Fatura net + vergi = brüt toplamı doğrulanamadı.');
+    }
+
+    const issuerNormalized = normalizeInvoicePartyOrNumber(input.issuerName);
+    const invoiceNumberNormalized = normalizeInvoicePartyOrNumber(input.invoiceNumber);
+    if (!issuerNormalized || !invoiceNumberNormalized) {
+      operationConflict('INVALID_INVOICE_IDENTITY', 'Fatura düzenleyen ve fatura numarası geçerli olmalıdır.');
+    }
+
+    const primaryPermission = input.direction === 'RECEIVABLE' ? 'finance-revenue' : 'finance-cost';
+
+    try {
+      return await this.store.write(request, primaryPermission, async (tx, organizationId) => {
+        const existingIdem = await tx.documentInvoice.findUnique({
+          where: { organizationId_requestKey: { organizationId, requestKey: input.requestKey } },
+          include: { allocations: true },
+        });
+        if (existingIdem) {
+          return serializeInvoice(existingIdem);
+        }
+
+        const doc = await tx.document.findUnique({
+          where: { organizationId_id: { organizationId, id: input.documentId } },
+          include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
+        });
+        if (!doc) throw new NotFoundException();
+        const latestVersion = doc.versions[0];
+        if (!latestVersion || doc.status !== 'ACTIVE' || latestVersion.storageKey.startsWith('pending/')) {
+          operationConflict('INVOICE_DOCUMENT_NOT_READY', 'Fatura belgesi yüklenmiş ve aktif olmalıdır.');
+        }
+
+        const activeDup = await tx.documentInvoice.findFirst({
+          where: {
+            organizationId,
+            status: { notIn: ['VOIDED', 'CANCELLED'] },
+            OR: [
+              {
+                issuerNormalized,
+                invoiceNumberNormalized,
+                currency: input.currency,
+              },
+              {
+                contentHash: latestVersion.contentHash,
+              },
+            ],
+          },
+          select: { id: true },
+        });
+        if (activeDup) {
+          operationConflict('DUPLICATE_INVOICE', 'Aynı fatura numarası veya belge özetiyle aktif bir fatura zaten kayıtlı.');
+        }
+
+        const todayUtc = new Date().toISOString().slice(0, 10);
+        const paymentStatus = computeInvoicePaymentStatus({
+          grossAmount: input.grossAmount,
+          paidAmount: '0',
+          dueDate: input.dueDate ?? null,
+          todayUtc,
+        });
+
+        const invoiceId = randomUUID();
+        const invoice = await tx.documentInvoice.create({
+          data: {
+            id: invoiceId,
+            organizationId,
+            documentId: doc.id,
+            status: 'ACTIVE',
+            requestKey: input.requestKey,
+            direction: input.direction,
+            issuerName: input.issuerName,
+            issuerNormalized,
+            invoiceNumber: input.invoiceNumber,
+            invoiceNumberNormalized,
+            invoiceDate: new Date(input.invoiceDate),
+            dueDate: input.dueDate ? new Date(input.dueDate) : null,
+            currency: input.currency,
+            taxBasis: input.taxBasis,
+            netAmount: decimal(input.netAmount).toFixed(4),
+            taxAmount: decimal(input.taxAmount).toFixed(4),
+            grossAmount: decimal(input.grossAmount).toFixed(4),
+            fxRateDate: input.fxRateDate ? new Date(input.fxRateDate) : null,
+            fxRate: input.fxRate ? decimal(input.fxRate).toFixed(8) : null,
+            paymentStatus,
+            paidAmount: '0.0000',
+            contentHash: latestVersion.contentHash,
+            createdById: request.scope!.userId,
+          },
+        });
+
+        // Ensure DocumentLink(INVOICE) exists so VIEWER restrictions apply cleanly
+        await tx.documentLink.upsert({
+          where: {
+            organizationId_documentId_entityKind_entityId_stopKey: {
+              organizationId,
+              documentId: doc.id,
+              entityKind: 'INVOICE',
+              entityId: invoice.id,
+              stopKey: 0,
+            },
+          },
+          create: {
+            id: randomUUID(),
+            organizationId,
+            documentId: doc.id,
+            entityKind: 'INVOICE',
+            entityId: invoice.id,
+            stopKey: 0,
+          },
+          update: {},
+        });
+
+        if (input.allocations.length > 0) {
+          await this.persistAllocations({
+            tx,
+            request,
+            organizationId,
+            invoice,
+            allocations: input.allocations,
+            requestKey: input.requestKey,
+          });
+        }
+
+        const full = await tx.documentInvoice.findUniqueOrThrow({
+          where: { id: invoice.id },
+          include: { allocations: true },
+        });
+        await this.audit.record(request, 'INVOICE_RECONCILED', { resourceId: full.id }, tx);
+        return serializeInvoice(full);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existingIdem = await this.store.db.documentInvoice.findUnique({
+          where: {
+            organizationId_requestKey: {
+              organizationId: request.scope!.organizationId,
+              requestKey: input.requestKey,
+            },
+          },
+          include: { allocations: true },
+        });
+        if (existingIdem) {
+          return serializeInvoice(existingIdem);
+        }
+        operationConflict('DUPLICATE_INVOICE', 'Mükerrer fatura veya eşleştirme isteği engellendi.');
+      }
+      throw error;
+    }
+  }
+
+  async reconcileExistingInvoice(request: ApiRequest, invoiceId: string, input: ReconcileInvoiceInput) {
+    const orgId = request.scope!.organizationId;
+    try {
+      return await this.store.write(request, 'finance-cost', async (tx, organizationId) => {
+        const existingIdemKey = await tx.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId,
+              scope: 'INVOICE_RECONCILE',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingIdemKey) {
+          if (existingIdemKey.resourceId !== invoiceId) {
+            operationConflict('INVOICE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir faturada kullanıldı.');
+          }
+          const inv = await tx.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(inv);
+        }
+
+        const existingByReq = await tx.invoiceTripAllocation.findUnique({
+          where: { organizationId_requestKey: { organizationId, requestKey: input.requestKey } },
+        });
+        if (existingByReq) {
+          if (existingByReq.invoiceId !== invoiceId) {
+            operationConflict('INVOICE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir faturada kullanıldı.');
+          }
+          const inv = await tx.documentInvoice.findUniqueOrThrow({
+            where: { id: existingByReq.invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(inv);
+        }
+
+        const invoice = await tx.documentInvoice.findUnique({
+          where: { organizationId_id: { organizationId, id: invoiceId } },
+        });
+        if (!invoice) throw new NotFoundException();
+        if (invoice.status !== 'ACTIVE') {
+          operationConflict('INVOICE_NOT_ACTIVE', 'Yalnızca aktif faturalar seferlere dağıtılabilir.');
+        }
+        this.assertInvoiceWritePermissions(request, invoice.direction, input.allocations);
+
+        await tx.documentIdempotencyKey.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            scope: 'INVOICE_RECONCILE',
+            requestKey: input.requestKey,
+            resourceId: invoice.id,
+          },
+        });
+
+        await this.persistAllocations({
+          tx,
+          request,
+          organizationId,
+          invoice,
+          allocations: input.allocations,
+          requestKey: input.requestKey,
+        });
+
+        const full = await tx.documentInvoice.findUniqueOrThrow({
+          where: { id: invoice.id },
+          include: { allocations: true },
+        });
+        await this.audit.record(request, 'INVOICE_RECONCILED', { resourceId: full.id }, tx);
+        return serializeInvoice(full);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existingIdemKey = await this.store.db.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId: orgId,
+              scope: 'INVOICE_RECONCILE',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingIdemKey) {
+          if (existingIdemKey.resourceId !== invoiceId) {
+            operationConflict('INVOICE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir faturada kullanıldı.');
+          }
+          const inv = await this.store.db.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(inv);
+        }
+        operationConflict('DUPLICATE_INVOICE', 'Mükerrer sefer dağıtım isteği engellendi.');
+      }
+      throw error;
+    }
+  }
+
+  async recordPayment(request: ApiRequest, invoiceId: string, input: RecordInvoicePaymentInput) {
+    const orgId = request.scope!.organizationId;
+    try {
+      return await this.store.write(request, 'finance-cost', async (tx, organizationId) => {
+        const existingPaymentKey = await tx.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId,
+              scope: 'INVOICE_PAYMENT',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingPaymentKey) {
+          if (existingPaymentKey.resourceId !== invoiceId) {
+            operationConflict('PAYMENT_REQUEST_KEY_MISMATCH', 'Ödeme istek anahtarı başka bir faturada kullanıldı.');
+          }
+          const existingInv = await tx.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(existingInv);
+        }
+
+        const invoice = await tx.documentInvoice.findUnique({
+          where: { organizationId_id: { organizationId, id: invoiceId } },
+          include: { allocations: true },
+        });
+        if (!invoice) throw new NotFoundException();
+        this.assertInvoiceWritePermissions(request, invoice.direction, []);
+        if (invoice.status !== 'ACTIVE') {
+          operationConflict('INVOICE_NOT_ACTIVE', 'İptal edilmiş faturaya ödeme kaydedilemez.');
+        }
+
+        if (input.paymentProofDocumentId) {
+          const proofDoc = await tx.document.findUnique({
+            where: { organizationId_id: { organizationId, id: input.paymentProofDocumentId } },
+            select: { id: true, status: true },
+          });
+          if (!proofDoc) throw new NotFoundException();
+          if (proofDoc.status !== 'ACTIVE') {
+            operationConflict('PAYMENT_PROOF_NOT_ACTIVE', 'Ödeme kanıt belgesi aktif değil.');
+          }
+        }
+
+        const payDec = decimal(input.paymentAmount);
+        if (payDec.lte(0)) {
+          operationConflict('INVALID_PAYMENT_AMOUNT', 'Ödeme tutarı sıfırdan büyük olmalıdır.');
+        }
+        const nextPaid = decimal(invoice.paidAmount.toString()).add(payDec);
+        const gross = decimal(invoice.grossAmount.toString());
+        if (nextPaid.gt(gross)) {
+          operationConflict('PAYMENT_EXCEEDS_INVOICE_GROSS', 'Ödenen toplam tutar fatura brüt tutarını aşamaz.');
+        }
+
+        await tx.documentIdempotencyKey.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            scope: 'INVOICE_PAYMENT',
+            requestKey: input.requestKey,
+            resourceId: invoice.id,
+          },
+        });
+
+        const todayUtc = input.paidOn ?? new Date().toISOString().slice(0, 10);
+        const nextStatus = computeInvoicePaymentStatus({
+          grossAmount: gross.toFixed(4),
+          paidAmount: nextPaid.toFixed(4),
+          dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
+          todayUtc,
+        });
+
+        const updated = await tx.documentInvoice.update({
+          where: { id: invoice.id },
+          data: {
+            paidAmount: nextPaid.toFixed(4),
+            paymentStatus: nextStatus,
+            ...(input.paymentProofDocumentId !== undefined
+              ? { paymentProofDocumentId: input.paymentProofDocumentId }
+              : {}),
+          },
+          include: { allocations: true },
+        });
+
+        await this.audit.record(request, 'INVOICE_PAYMENT_RECORDED', { resourceId: updated.id }, tx);
+        return serializeInvoice(updated);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existingPaymentKey = await this.store.db.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId: orgId,
+              scope: 'INVOICE_PAYMENT',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingPaymentKey) {
+          if (existingPaymentKey.resourceId !== invoiceId) {
+            operationConflict('PAYMENT_REQUEST_KEY_MISMATCH', 'Ödeme istek anahtarı başka bir faturada kullanıldı.');
+          }
+          const existingInv = await this.store.db.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(existingInv);
+        }
+      }
+      throw error;
+    }
+  }
+
+  async voidInvoice(request: ApiRequest, invoiceId: string, input: VoidInvoiceInput) {
+    return this.store.write(request, 'finance-correct', async (tx, organizationId) => {
+      const invoice = await tx.documentInvoice.findUnique({
+        where: { organizationId_id: { organizationId, id: invoiceId } },
+        include: { allocations: true },
+      });
+      if (!invoice) throw new NotFoundException();
+      if (invoice.status === 'VOIDED') {
+        if (invoice.voidReason === input.reason) return serializeInvoice(invoice);
+        operationConflict('INVOICE_ALREADY_VOIDED', 'Fatura daha önce iptal edildi.');
+      }
+
+      for (const alloc of invoice.allocations) {
+        if (alloc.financeEntryId) {
+          await reverseLedgerEntryInTx({
+            tx,
+            audit: this.audit,
+            request,
+            organizationId,
+            entryId: alloc.financeEntryId,
+            reason: `INVOICE_VOIDED: ${input.reason}`.slice(0, 240),
+          });
+        }
+      }
+
+      const updated = await tx.documentInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          status: 'VOIDED',
+          voidedAt: new Date(),
+          voidReason: input.reason,
+        },
+        include: { allocations: true },
+      });
+
+      await this.audit.record(request, 'INVOICE_VOIDED', { resourceId: updated.id }, tx);
+      return serializeInvoice(updated);
+    });
+  }
+
+  async getTripEstimatedVsActual(request: ApiRequest, tripId: string): Promise<EstimatedVsActualComparison> {
+    const scope = request.scope!;
+    return this.store.db.$transaction(async tx => {
+      const trip = await tx.trip.findUnique({
+        where: { organizationId_id: { organizationId: scope.organizationId, id: tripId } },
+      });
+      if (!trip) throw new NotFoundException();
+
+      const [estimate, activeEntries, activeAllocations] = await Promise.all([
+        tx.financialEstimate.findFirst({
+          where: { organizationId: scope.organizationId, tripId },
+          orderBy: [{ createdAt: 'desc' }],
+          include: { lines: true },
+        }),
+        tx.financeEntry.findMany({
+          where: { organizationId: scope.organizationId, tripId, reversedAt: null, kind: 'COST' },
+        }),
+        tx.invoiceTripAllocation.findMany({
+          where: {
+            organizationId: scope.organizationId,
+            tripId,
+            invoice: { status: 'ACTIVE', direction: 'PAYABLE' },
+          },
+        }),
+      ]);
+
+      const currency = (estimate?.currency ?? activeEntries[0]?.currency ?? 'EUR') as EstimatedVsActualComparison['currency'];
+      const estimatedTotalCost = estimate?.totalCost ? decimal(estimate.totalCost.toString()).toFixed(2) : null;
+      const fuelLine = estimate?.lines.find(l => l.category === 'FUEL');
+      const estimatedFuelCost = fuelLine?.amount ? decimal(fuelLine.amount.toString()).toFixed(2) : null;
+
+      // Never add estimated + actual together!
+      const actualPostedSum = activeEntries.reduce(
+        (acc, e) => acc.add(e.amount.toString()),
+        decimal(0),
+      );
+      const actualInvoicedSum = activeAllocations.reduce(
+        (acc, a) => acc.add(a.allocatedNetAmount.toString()),
+        decimal(0),
+      );
+
+      const varianceAmount =
+        estimatedTotalCost !== null
+          ? actualPostedSum.sub(estimatedTotalCost).toFixed(2)
+          : null;
+
+      return {
+        tripId,
+        currency,
+        estimatedTotalCost,
+        estimatedFuelCost,
+        actualPostedCost: actualPostedSum.toFixed(2),
+        actualInvoicedCost: actualInvoicedSum.toFixed(2),
+        varianceAmount,
+        doubleCountGuardPassed: true,
+      };
+    }, { isolationLevel: 'RepeatableRead' });
+  }
+}

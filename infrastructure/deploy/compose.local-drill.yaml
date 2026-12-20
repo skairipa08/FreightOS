@@ -1,0 +1,17 @@
+# Isolated local HTTPS (Caddy internal CA) drill override. Never use for public production.
+# Keeps NODE_ENV=production HTTPS invariants intact without colliding with ports 80/443.
+name: freightos-rc04-drill
+
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:${LOCAL_DRILL_HTTPS_PORT:-18443}:443"
+    volumes: !override
+      - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  api:
+    environment:
+      WEB_ORIGINS: https://localhost:${LOCAL_DRILL_HTTPS_PORT:-18443}
+      PILOT_OPERATIONAL_DOCUMENTS_ENABLED: "false"

@@ -2,6 +2,8 @@ name: Quality
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   quality:
     runs-on: ubuntu-latest
@@ -36,4 +38,5 @@ jobs:
           } >> "$GITHUB_ENV"
           TEST_DB_PASSWORD="$test_password" pnpm db:test:up
       - run: pnpm test:integration
+      - run: pnpm test:migration
       - run: pnpm test:e2e:backend

@@ -1,3 +1,6 @@
+import { locationAccess, TripLocations } from '../src/trip-location';
+import { MetNorwayAdapter } from '@freightos/routing';
+import { readTruckRoutes } from '../src/marketplace-routes';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { freightInputSchema, freightPatchSchema, freightQuerySchema } from '@freightos/contracts';
@@ -38,4 +41,62 @@ test('üretim HTTPS ve güvenli çerez kullanır, Swagger kapalıdır', () => {
   assert.equal(production.swagger, false);
   assert.throws(() => readConfig({ DATABASE_URL: 'file:///test.db' }));
   assert.throws(() => readConfig({ DATABASE_URL: env.DATABASE_URL, API_PORT: '0' }));
+});
+
+test('market routes isolate revisions and expose only valid loaded truck summaries', () => {
+  const summary = { provider: 'CUSTOM', loadedMeters: 123456, drivingMinutes: 135, validUntil: '2099-01-01T00:00:00Z' };
+  const entry = { ...summary, kind: 'PROVIDER_TRUCK_ROUTE', privateCost: 42 };
+  const lookup = readTruckRoutes(JSON.stringify({ 'a:2': entry }));
+  assert.deepEqual(lookup('a', 2), summary);
+  assert.equal(lookup('b', 2), null);
+  assert.equal(lookup('a', 3), null);
+  for (const invalid of [{ kind: 'USER_PROVIDED' }, { loadedMeters: 0 }, { drivingMinutes: -1 },
+    { validUntil: '2020-01-01T00:00:00Z' }]) {
+    assert.equal(readTruckRoutes(JSON.stringify({ 'a:2': { ...entry, ...invalid } }))('a', 2), null);
+  }
+  assert.equal(readTruckRoutes('{')('a', 2), null);
+  assert.equal(readTruckRoutes()('a', 2), null);
+});
+
+test('GPS · scoped sharing, expiry, replay rejection and session ownership', () => {
+  const previous = process.env.PILOT_DRIVER_LINKS;
+  try {
+    process.env.PILOT_DRIVER_LINKS = 'org:driver:user';
+    assert.equal(locationAccess('org','driver','user',false,true),true);
+    assert.equal(locationAccess('org','driver','dispatcher',true,false),false);
+    assert.throws(() => locationAccess('org','driver','dispatcher',true,true));
+    assert.throws(() => locationAccess('other','driver','user',false,false));
+  } finally {
+    if (previous === undefined) delete process.env.PILOT_DRIVER_LINKS;
+    else process.env.PILOT_DRIVER_LINKS = previous;
+  }
+  const positions = new TripLocations();
+  const now = Date.now();
+  const fix = { lat: 41, lng: 29, accuracy: 12, recordedAt: new Date(now).toISOString() };
+  positions.update('a','user',{ session:'first', fix },now);
+  assert.equal(positions.read('b',now),null);
+  assert.throws(() => positions.update('a','user',{ session:'first', fix },now));
+  positions.update('a','user',{ session:'other',fix:null },now);
+  assert.deepEqual(positions.read('a',now),fix);
+  assert.equal(positions.read('a',now+90000),null);
+  positions.update('a','user',{ session:'first',fix:null },now);
+  assert.equal(positions.read('a',now),null);
+  assert.throws(() => positions.update('a','user',{ session:'first', fix },now+91000));
+});
+
+test('MET Norway · hourly wind, cache reuse, no data before forecast issuance', async () => {
+  const nowUtc = new Date().toISOString();
+  let calls = 0;
+  const adapter = new MetNorwayAdapter('ops@example.test', async () => {
+    calls++;
+    return Response.json({ properties: { meta: { updated_at: nowUtc }, timeseries: [
+      { time: nowUtc, data: { instant: { details: { air_temperature: 10, wind_speed: 5, wind_from_direction: 240 } } } },
+    ] } });
+  });
+  const point = { sampleId: 's', segmentId:'a', legId:'b', lat:41, lng:29, etaUtc:nowUtc, reason:'PERIODIC_STEP' as const };
+  const wx = await adapter.getBatchForecast([point], { nowUtc });
+  assert.equal(wx.samples[0].windSpeedKmh,18);
+  assert.equal((await adapter.getBatchForecast([point], {nowUtc})).batchQueryCount,0);
+  assert.equal((await adapter.getBatchForecast([point], {nowUtc,quoteAsOfUtc:new Date(Date.parse(nowUtc)-1000).toISOString()})).samples.length,0);
+  assert.equal(calls,1);
 });

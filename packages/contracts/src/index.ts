@@ -2,11 +2,13 @@ import { z } from 'zod';
 import { whereAlpha2 } from 'iso-3166-1';
 import { code as findCurrency } from 'currency-codes';
 
+export * from './accounts';
+
 export const idSchema = z.uuid();
-export const roleSchema = z.enum(['OWNER', 'ADMIN', 'DISPATCHER', 'VIEWER']);
+export const roleSchema = z.enum(['OWNER', 'ADMIN', 'DISPATCHER', 'ACCOUNTANT', 'DRIVER', 'VIEWER']);
 export const statusSchema = z.enum(['ACTIVE', 'ARCHIVED']);
 const label = z.string().trim().min(1).max(120);
-const country = z.string().regex(/^[A-Z]{2}$/).refine(value => Boolean(whereAlpha2(value)));
+export const country = z.string().regex(/^[A-Z]{2}$/).refine(value => Boolean(whereAlpha2(value)));
 const currency = z.string().regex(/^[A-Z]{3}$/).refine(value => Boolean(findCurrency(value)));
 const rate = z.string().regex(/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/);
 const version = z.number().int().positive().max(2147483647);
@@ -91,3 +93,23 @@ export type OrganizationQuery = z.infer<typeof organizationQuerySchema>;
 export type Freight = z.infer<typeof freightSchema>;
 export type Organization = z.infer<typeof organizationSchema>;
 export type Identity = z.infer<typeof identitySchema>;
+
+export * from './consolidation';
+export * from './vehicles';
+export * from './drivers';
+export * from './trips';
+
+export * from './finance';
+export * from './catalog';
+export * from './marketplace';
+export * from './matching';
+export * from './routing';
+export * from './documents';
+export * from './pilot';
+export * from './billing';
+export * from './brand';
+export * from './trust-requests';
+export * from './driver-portal';
+export * from './data-portability';
+export * from './receivables';
+export * from './live-data';
