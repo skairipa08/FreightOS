@@ -3,6 +3,8 @@ node_modules
 .turbo
 .env*
 !.env.example
+!.env.production.example
+!infrastructure/deploy/.env.production.example
 .agents/sources/
 
 *.tsbuildinfo

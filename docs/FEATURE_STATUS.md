@@ -258,3 +258,7 @@ Mevcut `@freightos/routing`, CPIE, `ServiceMeterEvent`, `LocalMail` ve `driver-p
 ## RC-03 · Staging/üretim dağıtımı, kalıcı ClamAV daemon, yedekleme ve izleme · 20 Aralık 2026
 
 `ClamAvDaemonScanner` (`zINSTREAM\0` TCP protokolü, fail-closed) eklendi ve `documents.ts`, `driver-portal.ts`, `pilot.ts` içine bağlandı. `infrastructure/deploy/` altında çok aşamalı `Dockerfile.api`/`Dockerfile.web`, `postgis:17-3.5` + kalıcı `clamav` + `caddy` TLS ters vekil + kaynak limitli `compose.production.yaml`, otomatik yedekleme/geri yükleme betikleri ve Prometheus uyarı kuralları hazırlandı. Yerel Docker daemon çalışmadığından canlı konteyner çalıştırma testi `BLOCKED_LOCAL_DOCKER_DAEMON` olarak kaydedildi; yayın kapısı **NO-GO** kaldı. [RC-03 dağıtım ve kurtarma hazırlığı](pilot-readiness/RC-03.md)
+
+## RC-04 Faz 1 · Konsolidasyon · 20 Aralık 2026
+
+`origin/codex/rc-03` (`c1fb7bc`) tabanında izole `codex/rc-04` dalı oluşturuldu. PR-01–07 ve RC-01–03 ataları ile `e911205` entegrasyon testi doğrulandı; `kaynaklar/RC-02.1/` satın alma paketi (PDF, Excel, kaynaklar ve kontrol listesi) ile `.env.production.example` (gizli bilgi içermeyen şablon) sürümlendi. Ticari ve yasal yayın kapıları **NO-GO** olarak korunmaktadır.
