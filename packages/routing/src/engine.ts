@@ -1862,10 +1862,24 @@ export class TruckRoutingEngine {
               const ibbObsMs = liveCtx.ibbObservedAtIso ? Date.parse(liveCtx.ibbObservedAtIso) : NaN;
               const liveIndexAgeMinutes = Number.isFinite(ibbObsMs) ? Math.max(0, (nowMs - ibbObsMs) / 60_000) : null;
 
+              const segsAlreadyEmbedTraffic = finalLegs.some(l => l.segments.some(s => s.trafficDelayIncludedInEta));
+              const alreadyEmbeddedInEta = dyn.trafficSummary.includedInProviderEta || segsAlreadyEmbedTraffic;
+              if (segsAlreadyEmbedTraffic && !effectiveTrafficSummary.includedInProviderEta) {
+                const embeddedTotal = finalLegs.reduce(
+                  (sum, l) => sum + l.segments.reduce((sSum, s) => sSum + (s.trafficDelayIncludedInEta ? s.trafficDelayMinutesIncluded : 0), 0),
+                  0,
+                );
+                effectiveTrafficSummary = {
+                  ...effectiveTrafficSummary,
+                  includedInProviderEta: true,
+                  totalDelayMinutes: Math.max(effectiveTrafficSummary.totalDelayMinutes ?? 0, embeddedTotal),
+                  additionalDelayMinutes: 0,
+                };
+              }
               const trafficEval = evaluateTurkishTrafficDelay({
                 baseDrivingMinutes: totalDrivingMinutes,
                 scopedDrivingMinutes: istShare.istanbulEstimatedMinutes,
-                alreadyEmbeddedInEta: dyn.trafficSummary.includedInProviderEta,
+                alreadyEmbeddedInEta,
                 liveTrafficIndex: istShare.touchesIstanbul ? (liveCtx.ibbLiveTrafficIndex ?? null) : null,
                 liveIndexAgeMinutes,
                 localHour,

@@ -10,6 +10,7 @@ import {
   estimateRouteFuelAndRefueling,
   type RoutingProviderAdapter,
 } from '@freightos/routing';
+import { resolveRouteWaitHours } from '../src/matching.js';
 
 function makeIstanbulCorridorAdapter(): RoutingProviderAdapter {
   const cap = {
@@ -619,4 +620,199 @@ test('AUD-03/33: incomplete toll (PARTIAL) cannot win LOWEST_ECONOMIC_COST even 
   assert.equal(verifiedAlt.tollSummary.coverageStatus, 'VERIFIED_PRICED');
   assert.ok(verifiedAlt.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
   assert.equal(verifiedAlt.isRecommended, true);
+});
+
+test('AUD-35: resolveRouteWaitHours eliminates invented 120-min fallback and embedded delay double-counting', () => {
+  // Traffic delay with 0 compliance wait -> exact traffic delay (0.50h), NEVER 2.50h!
+  assert.equal(
+    resolveRouteWaitHours({
+      trafficSummary: { totalDelayMinutes: 30, includedInProviderEta: false },
+      driverCompliance: { totalWaitMinutes: 0 },
+    }),
+    '0.50',
+  );
+  // Both reported -> exact sum (1.25h)
+  assert.equal(
+    resolveRouteWaitHours({
+      trafficSummary: { totalDelayMinutes: 30, includedInProviderEta: false },
+      driverCompliance: { totalWaitMinutes: 45 },
+    }),
+    '1.25',
+  );
+  // Embedded traffic delay -> never double-counted
+  assert.equal(
+    resolveRouteWaitHours({
+      trafficSummary: { totalDelayMinutes: 45, includedInProviderEta: true },
+      driverCompliance: { totalWaitMinutes: 0 },
+    }),
+    undefined,
+  );
+  assert.equal(
+    resolveRouteWaitHours({
+      trafficSummary: { totalDelayMinutes: 45, includedInProviderEta: true },
+      driverCompliance: { totalWaitMinutes: 30 },
+    }),
+    '0.50',
+  );
+  // Zero reported -> returns undefined so legitimate baseline policy (options.waitHours ?? '2') applies unchanged
+  assert.equal(
+    resolveRouteWaitHours({
+      trafficSummary: { totalDelayMinutes: 0, includedInProviderEta: false },
+      driverCompliance: { totalWaitMinutes: 0 },
+    }),
+    undefined,
+  );
+  // Explicit user override always preserved
+  assert.equal(
+    resolveRouteWaitHours(
+      {
+        trafficSummary: { totalDelayMinutes: 90, includedInProviderEta: false },
+        driverCompliance: { totalWaitMinutes: 60 },
+      },
+      '1.50',
+    ),
+    '1.50',
+  );
+});
+
+test('AUD-29/35: embedded provider traffic delay is never double-counted by live İBB proxy', async () => {
+  const baseCap = {
+    ...DEFAULT_PROVIDER_CAPABILITIES.CUSTOM,
+    configured: true,
+    isSyntheticTestOnly: false,
+    supportsTruckRestrictions: true,
+    supportsTolls: true,
+    supportsTraffic: true,
+    supportsLiveTraffic: true,
+    supportsWeather: false,
+    verifiedTollCountries: ['TR'],
+  };
+  const embeddedAdapter: RoutingProviderAdapter = {
+    providerId: 'CUSTOM',
+    providerVersion: 'test-1.0',
+    getCapability: () => baseCap,
+    async geocode(input) {
+      const lat = input.lat ?? 41.01;
+      const lng = input.lng ?? 28.98;
+      return {
+        status: 'RESOLVED',
+        location: {
+          id: null,
+          kind: 'COORDINATES',
+          source: 'CUSTOM',
+          precision: 'GATE_EXACT',
+          geocodingProvider: 'CUSTOM',
+          verificationStatus: 'VERIFIED',
+          updatedAt: '2026-12-20T09:00:00Z',
+          countryCode: 'TR',
+          city: input.city ?? 'Istanbul',
+          postalCode: null,
+          timeZone: 'Europe/Istanbul',
+          confidence: 1,
+          originalAddress: input.city ?? `${lat},${lng}`,
+          normalizedAddress: input.city ?? `${lat},${lng}`,
+          lat,
+          lng,
+          gateLat: lat,
+          gateLng: lng,
+          gateOperationalOffsetM: 0,
+          doorToDoorVerified: true,
+          approximateWarning: false,
+          alternatives: [],
+        },
+        alternatives: [],
+        warnings: [],
+      };
+    },
+    async calculateTruckLeg() {
+      return {
+        providerId: 'CUSTOM',
+        providerVersion: 'test-1.0',
+        dataSourceKind: 'LIVE_PROVIDER',
+        alternatives: [
+          {
+            providerRouteId: 'emb-1',
+            label: 'Embedded Traffic Route',
+            objectiveHint: 'FASTEST',
+            distanceKm: 100,
+            drivingMinutes: 120,
+            geometry: [[41.01, 28.80], [41.02, 28.95], [41.00, 29.15]],
+            countryStats: [
+              { countryCode: 'TR', distanceKm: 100, tollRoadKm: 100, freeRoadKm: 0, unknownTollKm: 0, explicitlyVerifiedFree: false },
+            ],
+            segments: [
+              {
+                segmentId: 's-emb-1',
+                sequence: 0,
+                countryCode: 'TR',
+                roadName: 'O-3',
+                roadClass: 'MOTORWAY',
+                isTollRoad: true,
+                distanceKm: 100,
+                drivingMinutes: 120,
+                trafficDelayIncludedInEta: true,
+                trafficDelayMinutesIncluded: 35,
+                elevationGainM: null,
+                averageGradePct: null,
+                borderWaitMinutes: null,
+              },
+            ],
+            tollEvents: [],
+            restrictionSignals: [],
+            checkedDimensions: ['height', 'width', 'length', 'weight'],
+            warnings: [],
+          },
+        ],
+      };
+    },
+  };
+
+  const engine = new TruckRoutingEngine({
+    adapters: [embeddedAdapter],
+    primaryProvider: 'CUSTOM',
+    executor: new ProviderExecutor({ timeoutMs: 5000, maxRetries: 0 }),
+    quota: new QuotaTracker(100),
+  });
+  const res = await engine.calculateRoutes(
+    {
+      pickupLocation: { kind: 'COORDINATES', lat: 41.01, lng: 28.80, city: 'Istanbul', country: 'TR' },
+      deliveryLocation: { kind: 'COORDINATES', lat: 41.00, lng: 29.15, city: 'Istanbul', country: 'TR' },
+      waypoints: [],
+      departureAt: '2026-12-20T09:00:00Z',
+      payloadKg: 15000,
+      revenue: '25000.00',
+      revenueCurrency: 'TRY',
+      currency: 'TRY',
+      objectives: ['FASTEST'],
+      avoidTolls: false,
+      avoidFerry: true,
+      avoidCountries: [],
+      existingVignettes: [],
+      allowFallbackProvider: false,
+      exchange: [],
+      variableOnly: false,
+      persistSnapshot: false,
+      driverState: driverInitialStateInputSchema.parse({
+        regime: 'EU_561_2006',
+        regimeSelected: true,
+        historyKnown: true,
+        multiManning: false,
+      }),
+    },
+    {
+      tenantId: 't1',
+      nowIso: '2026-12-20T09:00:00Z',
+      finance: makeFinanceCtx(),
+      dailyBudget: 100,
+      liveDynamicContext: {
+        ibbLiveTrafficIndex: 90,
+        ibbObservedAtIso: '2026-12-20T08:55:00Z',
+        weatherSnapshots: [],
+      },
+    },
+  );
+  const alt = res.alternatives[0]!;
+  assert.equal(alt.dynamicContext?.trafficAdditionalDelayMinutes, 0);
+  assert.equal(alt.trafficSummary?.includedInProviderEta, true);
+  assert.equal(resolveRouteWaitHours(alt), undefined);
 });

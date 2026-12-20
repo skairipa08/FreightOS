@@ -73,6 +73,8 @@
 | **AUD-32** | **FIXED** | `packages/routing/src/tr-national-intelligence.ts`: `RouteFuelEstimateResult` içine `coveredProvincePlates`, `missingProvincePlates`, `coverageRatio` eklendi; çok illi koridorda herhangi bir il eksik/eski ise `coverageStatus` artık `'PARTIAL'` döner ve `PARTIAL_PROVINCE_FUEL_COVERAGE` eklenir. `apps/api/src/matching.ts` kısmi koridor yakıt kaynağını `:PARTIAL_CORRIDOR(...)` olarak etiketler ve kanıt sınıfını `'A'→'B'` düşürür. | `ld-fix-03.unit.test.js` (5 illi koridorda yalnızca İstanbul: `PARTIAL`, `coverageRatio: 0.2`) ve `ld03-04-national-intelligence.unit.test.js` (`[34, 41, 16]` Bursa `STALE` iken `PARTIAL`, `missingProvincePlates: [16]`) (PASS) |
 | **AUD-33** | **FIXED** | `apps/api/src/matching.ts` rota tabanlı `search` akışında `selectedRouteAlt.trafficSummary.totalDelayMinutes` ve `driverCompliance.totalWaitMinutes` değerlerini `effectiveWaitHours` olarak `buildFinanceContext` ve `evaluateCandidatePair` içine iletir. `deduplicateAndTagAlternatives` (`packages/routing/src/cpie-bridge.ts`) kısmi/eksik toll (`PARTIAL`) alternatiflerinin `LOWEST_ECONOMIC_COST` kazanmasını engeller. | `ld-fix-03.unit.test.js`: ucuz görünen `PARTIAL` rota `LOWEST_ECONOMIC_COST` dışındadır; `VERIFIED_PRICED` rota seçilir (PASS) |
 | **AUD-34** | **FIXED** | `consolidation.integration.test.js` yeniden oluşturulan temiz `freightos_test` üzerinde **1/1 PASS** (`CLEAN_CONSOL_EXIT=0`, 5.6s) olarak yeniden üretildi. Kök neden `manifest.ts:795` (`candidates.slice(0, 20)`) hatası değil, tekrarlanan test koşumlarından kalan `PUBLISHED` test ilanlarının 20 aday sınırını doldurmasıydı. `apps/api/test/consolidation.integration.test.ts` başında/sonunda yalnızca test organizasyonlarının eski `PUBLISHED` ilanlarını `CLOSED` yapacak temizlik eklendi; hiçbir assertion zayıflatılmadı. | `node scripts/test-database.cjs integration`: **18/18 paket (53/53 test) PASS** |
+| **AUD-35** | **FIXED** | `apps/api/src/matching.ts` içindeki uydurma `120 dk` yedek bekleme kaldırıldı; paylaşılan `resolveRouteWaitHours(alt, explicitWaitHours?)` yardımcısı eklendi. Yalnızca raporlanan `driverCompliance.totalWaitMinutes` ve gömülü olmayan `trafficSummary.totalDelayMinutes` toplanır; ikisi de `0` ise `undefined` döner (meşru temel `options.waitHours ?? '2'` politikası korunur). Ayrıca `packages/routing/src/engine.ts` içinde **gerçek gömülü gecikme çift sayım hatası** yakalanıp düzeltildi: harici trafik sağlayıcısı `NONE` iken segmentlerde `trafficDelayIncludedInEta: true` varsa `alreadyEmbeddedInEta: true` ve `effectiveTrafficSummary.includedInProviderEta: true` olarak normalize edilir (`+68 dk` İBB proxy eklenmesi engellendi). | `ld-fix-03.unit.test.js`: `resolveRouteWaitHours` (6 senaryo) + gömülü gecikme testi (`trafficAdditionalDelayMinutes === 0`, `includedInProviderEta === true`) (PASS) |
+| **AUD-36** | **FIXED** | `apps/api/src/matching.ts` `returnLoads` akışı şemada zaten bulunan `useTruckRouting` / `routeBudget` alanlarını artık kullanıyor. Başlangıç okuması (`RepeatableRead`) HTTP rota çağrılarından önce kapatılır; adaylar `this.routing.calculate` (aynı `liveDynamicContext`, İBB trafik, hava ETA, EU 561 / AETR ve kanonik CPIE hattı) üzerinden geçirilir ve `effectiveDriveHours`, `effectiveWaitHours` (`resolveRouteWaitHours`), `effectiveVehicleDays` ve kısmi toll koruması (`MISSING`) ile `evaluateReturnLoadCandidate`'a iletilir. | `matching.integration.test.ts`: `POST /matching/return-loads` (`useTruckRouting: true`, `routeBudget: 2`) **PASS** (`18/18` entegrasyon) |
 
 ### LD-FIX-03 Tam Doğrulama Sonuçları
 
@@ -80,13 +82,13 @@
 |---|---|
 | `pnpm build` / `pnpm typecheck` / `pnpm lint` | **PASS** (8 paket, `web` 55/55 static sayfa) / **PASS** / **PASS** |
 | API birim test paketi (`pnpm --filter api test`) | **131/131 PASS** |
-| Hedefli LD birim testleri (`ld02`, `ld03-04`, `ld05-06`, `ld-fix-01`, `ld-fix-02`, `ld-fix-03`) | **33/33 PASS** |
-| Semgrep (`scripts/semgrep-trust.yml --error`, 6 TS dosyası) | **0 bulgu** |
-| Migration (`node scripts/test-upgrade.cjs`) | **PASS** (32/32 temiz kurulum + PR-06→LD-01..06 yükseltme) |
-| PostGIS entegrasyon (`node scripts/test-database.cjs integration`) | **18/18 paket (53/53 test) PASS** (`consolidation`, `pr05`, `pr06` dâhil) |
-| Playwright tarayıcı E2E (`pnpm test:e2e`) | **41/41 PASS** (`design-lock` görsel regresyon dâhil) |
-| Playwright backend E2E (`node scripts/test-database.cjs browser`) | **10/10 PASS** (57.6s) |
-| Python Valhalla gateway testleri | LD-FIX-03 kapsamında `gateway.py` değiştirilmedi; `d7d8105` üzerinde **9/9 PASS** |
+| Hedefli LD birim testleri (`ld02`, `ld03-04`, `ld05-06`, `ld-fix-01`, `ld-fix-02`, `ld-fix-03`) | **35/35 PASS** |
+| Semgrep (`scripts/semgrep-trust.yml --error`, değişen TS dosyaları) | **0 bulgu** |
+| Migration (`node scripts/test-upgrade.cjs`) | `c27771f` üzerinde **PASS** (32/32; şema değişmedi) |
+| PostGIS entegrasyon (`node scripts/test-database.cjs integration`) | **18/18 paket (53/53 test) PASS** (`consolidation`, `matching` AUD-36, `pr05`, `pr06` dâhil) |
+| Playwright tarayıcı E2E (`pnpm test:e2e`) | `c27771f` üzerinde **41/41 PASS** (web değişmedi) |
+| Playwright backend E2E (`node scripts/test-database.cjs browser`) | `c27771f` üzerinde **10/10 PASS** (57.6s; şema/UI değişmedi) |
+| Python Valhalla gateway testleri | `gateway.py` değiştirilmedi; `d7d8105` üzerinde **9/9 PASS** |
 
 ## 5. Kalan Sınırlar ve Açık Kapılar
 - Ticari sağlayıcı anahtarları/lisansları (`HERE_API_KEY`, `PTV_API_KEY`, `TOMTOM_API_KEY`, ticari `OPEN_METEO`, `OPET` ticari API lisansı) ve `EPDK` 429 hız sınırı nedeniyle üretim kapısı **NO-GO** kalır.

@@ -326,6 +326,24 @@ test('Sprint 08 PostgreSQL eşleştirme, dönüş yükü, gizlilik ve güncellik
   const returnBody = returnLoadResponseSchema.parse(returnRes.body);
   assert.ok(returnBody.items.some(i => i.listing.id === returnId));
 
+  // AUD-36: Verify return-loads executes cleanly with useTruckRouting enabled (outside DB transaction)
+  const routedReturnRes = await http.post(matching + '/return-loads').set(carrier.headers).send({
+    tripId: conflictTrip.id,
+    originCity: 'Munich',
+    originCountry: 'DE',
+    returnTargetCity: 'Istanbul',
+    returnTargetCountry: 'TR',
+    baselinePayloadKg: 10000,
+    baselineLoadedKm: '1800',
+    baselineEmptyKm: '100',
+    baselineEmptyReturnKm: '1800',
+    useTruckRouting: true,
+    routeBudget: 2,
+    currency: 'EUR',
+  }).expect(200);
+  const routedReturnBody = returnLoadResponseSchema.parse(routedReturnRes.body);
+  assert.ok(routedReturnBody.items.some(i => i.listing.id === returnId));
+
   // Role isolation: VIEWER member in carrier org receives operational match, NEVER private finance figures
   const viewerEmail = randomUUID() + '@viewer.test.local';
   const viewerUser = await prisma.user.create({ data: { email: viewerEmail, passwordHash, emailVerifiedAt: new Date() } });
