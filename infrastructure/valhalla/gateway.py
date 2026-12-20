@@ -466,10 +466,10 @@ class GatewayState:
                 bcode, road, start, end, op = self.bridges[int(way)]
                 bridge_crossings[bcode] = (road, start, end, op)
 
-        # Detect ordered entry/exit toll gates along route geometry via proximity (stride-safe)
+        # Tight 160 m proximity avoids matching adjacent parallel motorway ramp booths.
         stops_by_corridor: dict[str, list[tuple[str, str, str]]] = {}
         for x, y in geometry:
-            hit = self._match_nearest_gate(x, y, max_dist_m=180.0)
+            hit = self._match_nearest_gate(x, y, max_dist_m=160.0)
             if not hit:
                 continue
             ccode, road, station, op = hit

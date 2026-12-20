@@ -96,6 +96,60 @@ VERIFIED_BRIDGE_SPECS: list[dict[str, Any]] = [
 
 TR_TRANS = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
 
+# Verified non-highway toll booths that must NEVER match KGM/BOT motorway matrices
+EXCLUDED_NON_HIGHWAY_SUBSTRINGS = (
+    "ISPARK", "OTOPARK", "HASTANE", "ORMAN", "KURTKEMERI", "CASH POINT",
+    "DOKTORUN YERI", "GURGENDIBI", "TERMESSOS", "PAU ",
+)
+
+# Verified OSM-to-Official KGM/BOT plaza name aliases (including documented OSM typos)
+PLAZA_ALIASES: dict[str, tuple[str, str]] = {
+    "HAVALIMANI": ("TR_O31_IZMIR_AYDIN", "TAHTALIÇAY (HAVALİMANI)"),
+    "CAMLIDERE": ("TR_O4_ANADOLU", "ÇAMLIDERE"),
+    "KIZILCAHAMAM": ("TR_O4_ANADOLU", "KIZILCAHAMAM"),
+    "GOLYAKA": ("TR_O4_ANADOLU", "DÜZCE (GÖLYAKA)"),
+    "HEREKE DOGU": ("TR_O4_ANADOLU", "HEREKE DOĞU"),
+    "IZMIT BATI": ("TR_O4_ANADOLU", "BATI İZMİT"),
+    "IZMIT DOGU": ("TR_O4_ANADOLU", "DOĞU İZMİT"),
+    "MERSIN DOGU": ("TR_O51_NIGDE_MERSIN_ADANA", "MERSİN DOĞU"),
+    "NURDAGI": ("TR_O52_ADANA_GAZIANTEP", "NURDAĞI"),
+    "GAZIANTEP KUZEY": ("TR_O52_ADANA_GAZIANTEP", "GAZİANTEP KUZEY"),
+    "SERBEST BOLGE": ("TR_O5_GEBZE_IZMIR", "BURSA SERBEST BÖLGE"),
+    "YENI FOCA": ("TR_O33_MENEMEN_CANDARLI", "YENİFOÇA"),
+    "ESKI FOCA": ("TR_O33_MENEMEN_CANDARLI", "ESKİFOÇA"),
+    "YENIPAZAR YORUK ALI EFE": ("TR_O31_AYDIN_DENIZLI", "YENİ PAZAR"),
+    "FAHIH": ("TR_O7_KMO_AVRUPA", "FATİH"),
+    "CANKAYA": ("TR_O52_ADANA_GAZIANTEP", "OSMANİYE"),
+}
+
+# Coarse regional bounding boxes [min_lon, min_lat, max_lon, max_lat] to prevent wrong-corridor proximity errors
+CORRIDOR_BBOXES: dict[str, tuple[float, float, float, float]] = {
+    "TR_O3_AVRUPA": (26.3, 40.95, 29.0, 41.8),
+    "TR_O4_ANADOLU": (29.0, 40.0, 32.9, 41.05),
+    "TR_O5_GEBZE_IZMIR": (27.1, 38.35, 29.7, 40.9),
+    "TR_O6_MALKARA_CANAKKALE": (26.3, 40.15, 27.3, 41.05),
+    "TR_O7_KMO_YSS": (28.65, 40.85, 29.55, 41.35),
+    "TR_O7_KMO_AVRUPA": (28.05, 41.0, 29.0, 41.35),
+    "TR_O7_KMO_ANADOLU": (29.2, 40.6, 30.8, 41.05),
+    "TR_O21_ANKARA_NIGDE": (32.7, 37.9, 34.85, 39.95),
+    "TR_O31_IZMIR_AYDIN": (27.05, 37.75, 27.95, 38.55),
+    "TR_O31_AYDIN_DENIZLI": (27.7, 37.7, 29.4, 38.05),
+    "TR_O32_IZMIR_CESME": (26.25, 38.18, 27.15, 38.45),
+    "TR_O33_MENEMEN_CANDARLI": (26.85, 38.5, 27.25, 39.0),
+    "TR_O51_NIGDE_MERSIN_ADANA": (34.3, 36.75, 35.4, 38.1),
+    "TR_O51_CESMELI_KIZKALESI": (34.1, 36.4, 34.6, 36.8),
+    "TR_O52_ADANA_GAZIANTEP": (35.3, 36.85, 37.5, 37.35),
+    "TR_O52_GAZIANTEP_SANLIURFA": (37.35, 36.9, 39.0, 37.35),
+}
+
+
+def in_corridor_bbox(corridor_code: str, lon: float, lat: float) -> bool:
+    box = CORRIDOR_BBOXES.get(corridor_code)
+    if not box:
+        return True
+    min_lon, min_lat, max_lon, max_lat = box
+    return min_lon <= lon <= max_lon and min_lat <= lat <= max_lat
+
 
 def norm_key(s: str) -> str:
     s = s.translate(TR_TRANS).upper()
@@ -141,35 +195,61 @@ def main() -> int:
             if item not in lst:
                 lst.append(item)
 
-    # Match OSM toll booths to official KGM plazas
+    # Match OSM toll booths to official KGM plazas with non-highway exclusion, alias map & corridor bbox guard
     matched_gates: list[dict[str, Any]] = []
+    excluded_gates = 0
     seen_gate_keys: set[tuple[str, str, int]] = set()
     for g in osm_gates:
         gname = g.get("name") or ""
         if not gname:
             continue
+        raw_upper = gname.translate(TR_TRANS).upper()
+        if any(ex in raw_upper for ex in EXCLUDED_NON_HIGHWAY_SUBSTRINGS) or raw_upper.strip() == "EXIT":
+            excluded_gates += 1
+            continue
         gnk = norm_key(gname)
         if len(gnk) < 3:
             continue
-        candidates = plaza_by_norm.get(gnk)
+        glon = float(g["lon"])
+        glat = float(g["lat"])
+
+        candidates: list[tuple[str, str, str, str]] | None = None
         confidence = 0.95
+
+        # 1) Exact alias match (handles documented OSM spellings/typos & parenthesized PDF labels)
+        if gnk in PLAZA_ALIASES:
+            acode, aplaza = PLAZA_ALIASES[gnk]
+            if in_corridor_bbox(acode, glon, glat):
+                cname = next((r["corridorName"] for r in tariffs if r["corridorCode"] == acode), acode)
+                op = next((r["operatorCode"] for r in tariffs if r["corridorCode"] == acode), "KGM")
+                candidates = [(acode, cname, op, aplaza)]
+                confidence = 0.92
+
+        # 2) Direct normalized exact match filtered by regional corridor bounding box
         if not candidates:
-            # Soft token containment match only when unambiguous
+            exact = plaza_by_norm.get(gnk)
+            if exact:
+                in_box = [c for c in exact if in_corridor_bbox(c[0], glon, glat)]
+                if in_box:
+                    candidates = in_box
+                    confidence = 0.95 if len(in_box) == 1 else 0.78
+
+        # 3) Soft token containment match ONLY when unambiguous AND inside corridor bbox
+        if not candidates:
             hits: list[tuple[str, str, str, str]] = []
             for pnk, items in plaza_by_norm.items():
                 if len(pnk) >= 4 and (pnk == gnk or f" {pnk} " in f" {gnk} " or f" {gnk} " in f" {pnk} "):
-                    hits.extend(items)
+                    hits.extend([it for it in items if in_corridor_bbox(it[0], glon, glat)])
             if hits:
-                # Prefer unique corridor matches
                 uniq_corrs = {h[0] for h in hits}
                 if len(uniq_corrs) == 1:
                     candidates = [hits[0]]
-                    confidence = 0.78
+                    confidence = 0.80
+
         if not candidates:
             continue
-        # When a plaza name exists on 1 corridor, pick directly; otherwise pick first (noted lower confidence)
         if len(candidates) > 1:
-            confidence = min(confidence, 0.7)
+            confidence = min(confidence, 0.72)
         corridor_code, corridor_name, operator_code, plaza_official = candidates[0]
         dedup_k = (corridor_code, plaza_official, int(g["osmId"]))
         if dedup_k in seen_gate_keys:
@@ -186,8 +266,8 @@ def main() -> int:
             "osmType": g["osmType"],
             "osmId": int(g["osmId"]),
             "osmWayIds": [int(g["osmId"])] if g["osmType"] == "way" else [],
-            "lat": float(g["lat"]),
-            "lng": float(g["lon"]),
+            "lat": glat,
+            "lng": glon,
             "matchedDatasetId": "turkey-probe-a1a01197",
             "matchConfidence": confidence,
             "sourceProvenance": f"OSM:{g['osmType']}/{g['osmId']}->{corridor_code}",
@@ -446,8 +526,8 @@ def main() -> int:
         f"BUILT tolls.sqlite ({db_path.stat().st_size} B): "
         f"sources={len(source_ids)} prices={len(price_batch)} "
         f"bridge_ways={sum(len(b['osmWayIds']) for b in VERIFIED_BRIDGE_SPECS)} "
-        f"matched_gates={len(matched_gates)} ui_plazas={len(ui_plazas)} "
-        f"ui_bytes={ui_out.stat().st_size}"
+        f"matched_gates={len(matched_gates)} excluded_non_highway={excluded_gates} "
+        f"ui_plazas={len(ui_plazas)} ui_bytes={ui_out.stat().st_size}"
     )
     return 0
 

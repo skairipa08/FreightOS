@@ -72,6 +72,7 @@ def clean_text(s: str) -> str:
 def norm_plaza(s: str) -> str:
     s = clean_text(s).replace("*", "").strip()
     s = re.sub(r"\s+\d+[.,]\d+\s*km\b", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"^\([^)]*-\s*[^)]*\s+(?=[A-ZÇĞİÖŞÜ])", "", s, flags=re.IGNORECASE)
     s = re.sub(r"\s*-\s*", "-", s)
     return s.upper().strip()
 
