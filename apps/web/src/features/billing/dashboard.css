@@ -111,3 +111,85 @@
   font-weight: bold;
   color: var(--fos-text-primary);
 }
+.bill-ue .bill-kpi span,
+.bill-ue .bill-kpi small {
+  display: block;
+  color: var(--fos-text-secondary);
+  font-size: 12px;
+}
+.bill-ue .bill-kpi strong {
+  font-size: 18px;
+  margin-block: 4px;
+}
+.bill-badge,
+.bill-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--fos-border-control);
+  background: var(--fos-bg-elevated);
+  color: var(--fos-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.bill-badge[data-paused='true'] {
+  border-color: var(--fos-accent);
+  color: var(--fos-text-primary);
+}
+.bill-note {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--fos-border-subtle);
+  background: var(--fos-bg-elevated);
+  font-size: 13px;
+}
+.bill-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.bill-list li {
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--fos-border-subtle);
+  background: var(--fos-bg-elevated);
+  font-size: 13px;
+}
+.bill-list li[data-severity='critical'] {
+  border-color: var(--fos-accent);
+}
+.bill-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+.bill-inline-form label {
+  flex: 1 1 240px;
+  margin: 0;
+}
+.bill-scroll {
+  overflow-x: auto;
+  margin-block: 10px;
+}
+.bill-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.bill-table th,
+.bill-table td {
+  text-align: left;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--fos-border-subtle);
+  vertical-align: middle;
+}
+.bill-table input {
+  min-width: 88px;
+  max-width: 130px;
+  margin: 0;
+}

@@ -2225,3 +2225,48 @@ model TrustRequest {
   @@index([organizationId, userId, createdAt])
   @@index([organizationId, status, createdAt])
 }
+
+model ServiceMeterEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  organizationId   String?  @db.Uuid
+  userId           String?  @db.Uuid
+  idempotencyKey   String   @unique @db.VarChar(160)
+  category         String   @db.VarChar(24)
+  units            Decimal  @db.Decimal(18, 4)
+  unitLabel        String   @db.VarChar(24)
+  rateMinor        Int?
+  costMinor        BigInt?
+  currency         String?  @db.Char(3)
+  basis            String   @db.VarChar(16)
+  source           String   @db.VarChar(80)
+  sourceDate       DateTime @db.Timestamptz(3)
+  period           String   @db.Char(7)
+  isSharedOverhead Boolean  @default(false)
+  billReference    String?  @db.VarChar(64)
+  metadata         Json     @default("{}")
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([period, category])
+  @@index([organizationId, period])
+  @@index([isSharedOverhead, period])
+  @@index([billReference])
+}
+
+model SupplierBill {
+  id            String   @id @default(uuid()) @db.Uuid
+  reference     String   @unique @db.VarChar(64)
+  provider      String   @db.VarChar(80)
+  category      String   @db.VarChar(24)
+  period        String   @db.Char(7)
+  currency      String   @db.Char(3)
+  billedMinor   BigInt
+  matchedMinor  BigInt   @default(0)
+  varianceMinor BigInt   @default(0)
+  status        String   @default("PENDING") @db.VarChar(24)
+  billDate      DateTime @db.Timestamptz(3)
+  recordedBy    String   @db.Uuid
+  notes         String   @default("") @db.VarChar(500)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([period, status])
+}

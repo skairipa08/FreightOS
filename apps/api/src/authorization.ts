@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Module, NotFoundException, SetMetadata, UseGuards, applyDecorators } from '@nestjs/common';
 import { Database, DatabaseModule } from './database';
+import { recordMeterEvent } from './unit-economics';
 import { Reflector } from '@nestjs/core';
 import { idSchema, type Role } from '@freightos/contracts';
 import { SessionGuard, AuthModule } from './auth';
@@ -50,6 +51,22 @@ class OrganizationGuard implements CanActivate {
     const period=new Date().toISOString().slice(0,7);
     const key={organizationId:organizationId.data,period};
     await this.db.billingUsage.upsert({where:{organizationId_period:key},create:{...key,api:1},update:{api:{increment:1}}});
+    if (request.requestId) {
+      await recordMeterEvent(this.db, {
+        idempotencyKey: `compute:${organizationId.data}:${request.requestId}`,
+        organizationId: organizationId.data,
+        userId,
+        category: 'compute',
+        units: 1,
+        unitLabel: 'api_request',
+        rateMinor: null,
+        currency: null,
+        basis: 'measured',
+        source: 'api-guard',
+        sourceDate: new Date().toISOString(),
+        isSharedOverhead: false,
+      }).catch(() => undefined);
+    }
     return true;
   }
 }

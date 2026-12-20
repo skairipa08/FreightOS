@@ -48,6 +48,7 @@ import {
 } from '@prisma/client';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditLogs } from './audit-logs';
+import { recordMeterEvent } from './unit-economics';
 import { CONFIG, type Config } from './config';
 import type { ApiRequest } from './http';
 import { Memberships } from './memberships';
@@ -728,6 +729,20 @@ export class DocumentsService {
         });
 
         await this.audit.record(request, 'DOCUMENT_UPLOADED', { resourceId: documentId }, tx);
+        await recordMeterEvent(tx, {
+          idempotencyKey: `storage:${organizationId}:${versionId}`,
+          organizationId,
+          userId: scope.userId,
+          category: 'storage',
+          units: bytes.byteLength,
+          unitLabel: 'byte',
+          rateMinor: null,
+          currency: null,
+          basis: 'measured',
+          source: `storage:${this.storage.providerId}`,
+          sourceDate: new Date().toISOString(),
+          isSharedOverhead: false,
+        });
         return {
           document: serializeDocument(updatedDoc),
           version: serializeDocumentVersion(updatedVersion),

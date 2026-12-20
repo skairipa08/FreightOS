@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Boxes, Truck, Sun, Moon, ArrowUpRight, Check } from 'lucide-react';
-import { planFor, publicPricing, termPrice, type BillingPlan } from '@freightos/contracts';
+import { BRAND_CONFIG, planFor, publicPricing, termPrice, type BillingPlan } from '@freightos/contracts';
 import { SiteHeader } from '@/components/site-header';
 import { homeCopy } from '@/features/marketing/home-copy';
 import { request } from '@/features/private-workspace/api-client';
@@ -142,7 +142,7 @@ function Pricing() {
                   {price(selected)} {selected.monthly !== null && <small>/ {period}</small>}
                 </strong>
                 <span>
-                  {t('KDV hariç', 'Excluding VAT')} · {p.currency}
+                  {t(BRAND_CONFIG.tax.labelTr, BRAND_CONFIG.tax.labelEn)} · {p.currency}
                 </span>
               </div>
               <Link href={href(selected)}>
@@ -232,7 +232,10 @@ function Pricing() {
               </table>
             </div>
             <p>
-              {t('Pazaryeri erişimi ayrıca onay gerektirir.', 'Marketplace access requires separate approval.')}
+              {t(
+                `${BRAND_CONFIG.commission.labelTr}. Pazaryeri erişimi ayrıca onay gerektirir.`,
+                `${BRAND_CONFIG.commission.labelEn}. Marketplace access requires separate approval.`,
+              )}
             </p>
             <h2>{t('Sık sorulan sorular', 'Frequently asked questions')}</h2>
             {[

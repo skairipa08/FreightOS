@@ -146,6 +146,7 @@ export async function activate(
   const endsAt = overrideEnd ?? new Date(now.getTime() + duration * day);
   if (endsAt <= new Date() && (program === 'pilot' || pilotOverride)) conflict('INVALID_DATES');
   if (program === 'solo') {
+    if (!pilotOverride && p.soloEnrollmentPaused) conflict('SOLO_ENROLLMENT_PAUSED');
     const fleet = await tx.vehicle.findMany({
       where: { organizationId, type: { not: 'TRAILER' }, archivedAt: null },
     });
