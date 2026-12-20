@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type {
   LiveDataFreshness,
   LiveDataProviderHealth,
   LiveDataProviderId,
+  LiveDataReferenceBundle,
   LiveDataSnapshot,
+  ManualFuelImportRequest,
 } from '@freightos/contracts';
 import type { Prisma } from '@prisma/client';
 import { CONFIG, type Config } from '../config';
@@ -368,10 +372,11 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
             const effDate = new Date(`${p.effectiveDate}T00:00:00Z`);
             await this.db.fuelPriceRecord.upsert({
               where: {
-                provider_effectiveDate_provincePlateCode_brand_fuelTypeRaw: {
+                provider_effectiveDate_provincePlateCode_districtName_brand_fuelTypeRaw: {
                   provider: 'EPDK_FUEL_LPG',
                   effectiveDate: effDate,
                   provincePlateCode: p.provincePlateCode,
+                  districtName: '',
                   brand: p.brand,
                   fuelTypeRaw: p.fuelTypeRaw,
                 },
@@ -381,21 +386,29 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
                 effectiveDate: effDate,
                 provincePlateCode: p.provincePlateCode,
                 provinceName: p.provinceName,
+                districtName: '',
+                granularity: 'NATIONAL',
                 brand: p.brand,
                 fuelTypeRaw: p.fuelTypeRaw,
                 fuelCategory: p.fuelCategory,
                 unit: p.unit,
                 priceTry: p.priceTry,
                 currency: 'TRY',
+                freshnessStatus: 'LIVE',
+                isAuthorizedCommercial: true,
+                sourceSha256: data.sha256,
                 sourceUrl: data.sourceUrl,
                 fetchedAt: finishedAt,
                 syncRunId: run.id,
               },
               update: {
                 provinceName: p.provinceName,
+                granularity: 'NATIONAL',
                 fuelCategory: p.fuelCategory,
                 unit: p.unit,
                 priceTry: p.priceTry,
+                freshnessStatus: 'LIVE',
+                sourceSha256: data.sha256,
                 sourceUrl: data.sourceUrl,
                 fetchedAt: finishedAt,
                 syncRunId: run.id,
@@ -427,20 +440,29 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         if (providerId === 'EPDK_FUEL_PETROL') {
           const data = await fetchEpdkPetrolPrices(this.http, epdkProvinces, httpTimeoutMs, maxRetries);
           if (data.prices.length === 0) {
+            const archiveRejected = data.staleArchiveCount > 0;
             return recordRun({
               status: 'FAILED',
-              freshnessStatus: data.rateLimited ? 'DEGRADED' : 'UNAVAILABLE',
+              freshnessStatus: data.rateLimited ? 'DEGRADED' : (archiveRejected ? 'STALE' : 'UNAVAILABLE'),
               sourceUrl: data.sourceUrl,
               httpStatus: data.httpStatus || null,
               durationMs: data.durationMs,
+              recordsRejected: data.rejected,
               checksumSha256: data.sha256,
-              errorCode: data.rateLimited ? 'EPDK_THROTTLED_429' : 'EPDK_PETROL_EMPTY_NULL',
+              errorCode: data.rateLimited
+                ? 'EPDK_THROTTLED_429'
+                : archiveRejected
+                  ? 'EPDK_PETROL_ARCHIVE_STALE'
+                  : 'EPDK_PETROL_EMPTY_NULL',
               errorMessage: data.rateLimited
                 ? `EPDK API gateway rate-limited request (HTTP 429 ERR-224). Queried=${data.provincesQueried}.`
-                : `EPDK petrol API returned empty/null for ${data.nullResponses}/${data.provincesQueried} provinces.`,
+                : archiveRejected
+                  ? `EPDK petrol API returned ${data.staleArchiveCount} archaic archive rows (>365 days old); rejected from live fuel feed.`
+                  : `EPDK petrol API returned empty/null for ${data.nullResponses}/${data.provincesQueried} provinces.`,
               metadata: {
                 provincesQueried: data.provincesQueried,
                 nullResponses: data.nullResponses,
+                staleArchiveCount: data.staleArchiveCount,
                 rateLimited: data.rateLimited,
               },
             });
@@ -466,18 +488,23 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
               metadata: {
                 provincesQueried: data.provincesQueried,
                 nullResponses: data.nullResponses,
+                staleArchiveCount: data.staleArchiveCount,
                 rateLimited: data.rateLimited,
               },
             },
           });
           for (const p of data.prices) {
             const effDate = new Date(`${p.effectiveDate}T00:00:00Z`);
+            const rowAgeDays = (finishedAt.getTime() - effDate.getTime()) / 86_400_000;
+            // Honest per-row freshness: archaic rows are preserved as STALE, never LIVE.
+            const rowFreshness: LiveDataFreshness = rowAgeDays <= 5 ? 'LIVE' : rowAgeDays <= 14 ? 'FRESH' : 'STALE';
             await this.db.fuelPriceRecord.upsert({
               where: {
-                provider_effectiveDate_provincePlateCode_brand_fuelTypeRaw: {
+                provider_effectiveDate_provincePlateCode_districtName_brand_fuelTypeRaw: {
                   provider: 'EPDK_FUEL_PETROL',
                   effectiveDate: effDate,
                   provincePlateCode: p.provincePlateCode,
+                  districtName: '',
                   brand: p.brand,
                   fuelTypeRaw: p.fuelTypeRaw,
                 },
@@ -487,20 +514,28 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
                 effectiveDate: effDate,
                 provincePlateCode: p.provincePlateCode,
                 provinceName: p.provinceName,
+                districtName: '',
+                granularity: 'PROVINCE',
                 brand: p.brand,
                 fuelTypeRaw: p.fuelTypeRaw,
                 fuelCategory: p.fuelCategory,
                 unit: p.unit,
                 priceTry: p.priceTry,
                 currency: 'TRY',
+                freshnessStatus: rowFreshness,
+                isAuthorizedCommercial: true,
+                sourceSha256: data.sha256,
                 sourceUrl: data.sourceUrl,
                 fetchedAt: finishedAt,
                 syncRunId: run.id,
               },
               update: {
                 provinceName: p.provinceName,
+                granularity: 'PROVINCE',
                 fuelCategory: p.fuelCategory,
                 priceTry: p.priceTry,
+                freshnessStatus: rowFreshness,
+                sourceSha256: data.sha256,
                 sourceUrl: data.sourceUrl,
                 fetchedAt: finishedAt,
                 syncRunId: run.id,
@@ -551,52 +586,49 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
             },
           });
 
-          for (const e of data.entries) {
-            await this.db.tollTariffRecord.upsert({
-              where: {
-                provider_effectiveYear_corridorName_entryPlaza_exitPlaza_vehicleClass: {
+          // Fast chunked insert replacing identical sourceDocument rows (handles 12,000+ rows cleanly).
+          if (data.entries.length > 0) {
+            const touchedDocs = Array.from(new Set(data.entries.map((e) => e.sourceDocument)));
+            await this.db.tollTariffRecord.deleteMany({
+              where: { provider: 'KGM_TOLLS', sourceDocument: { in: touchedDocs } },
+            });
+            const CHUNK = 500;
+            for (let i = 0; i < data.entries.length; i += CHUNK) {
+              const slice = data.entries.slice(i, i + CHUNK);
+              await this.db.tollTariffRecord.createMany({
+                skipDuplicates: true,
+                data: slice.map((e) => ({
                   provider: 'KGM_TOLLS',
-                  effectiveYear: e.effectiveYear,
+                  sourceDocument: e.sourceDocument,
+                  sourceUrl: e.sourceUrl,
+                  sourceLastModified: e.sourceLastModified ? new Date(e.sourceLastModified) : null,
+                  sourceSha256: e.sourceSha256,
+                  corridorCode: e.corridorCode || '',
                   corridorName: e.corridorName,
+                  operatorCode: e.operatorCode || 'KGM',
+                  tariffVersion: e.tariffVersion || (e.isBotConcession ? 'BOT_2026_07' : 'KGM_2026_01'),
                   entryPlaza: e.entryPlaza,
                   exitPlaza: e.exitPlaza,
+                  direction: e.direction || 'BIDIRECTIONAL',
                   vehicleClass: e.vehicleClass,
-                },
-              },
-              create: {
-                provider: 'KGM_TOLLS',
-                sourceDocument: e.sourceDocument,
-                sourceUrl: e.sourceUrl,
-                sourceLastModified: e.sourceLastModified ? new Date(e.sourceLastModified) : null,
-                sourceSha256: e.sourceSha256,
-                corridorName: e.corridorName,
-                entryPlaza: e.entryPlaza,
-                exitPlaza: e.exitPlaza,
-                vehicleClass: e.vehicleClass,
-                vehicleClassLabel: e.vehicleClassLabel,
-                amountTry: e.amountTry.toFixed(2),
-                currency: 'TRY',
-                effectiveYear: e.effectiveYear,
-                effectiveFrom: e.effectiveFrom ? new Date(`${e.effectiveFrom}T00:00:00Z`) : null,
-                isBotConcession: e.isBotConcession,
-                verificationLevel: e.verificationLevel,
-                fetchedAt: finishedAt,
-                syncRunId: run.id,
-              },
-              update: {
-                sourceDocument: e.sourceDocument,
-                sourceUrl: e.sourceUrl,
-                sourceLastModified: e.sourceLastModified ? new Date(e.sourceLastModified) : null,
-                sourceSha256: e.sourceSha256,
-                vehicleClassLabel: e.vehicleClassLabel,
-                amountTry: e.amountTry.toFixed(2),
-                effectiveFrom: e.effectiveFrom ? new Date(`${e.effectiveFrom}T00:00:00Z`) : null,
-                isBotConcession: e.isBotConcession,
-                verificationLevel: e.verificationLevel,
-                fetchedAt: finishedAt,
-                syncRunId: run.id,
-              },
-            });
+                  vehicleClassLabel: e.vehicleClassLabel,
+                  amountTry: e.amountTry.toFixed(2),
+                  currency: 'TRY',
+                  taxBasis: e.taxBasis || 'INCLUSIVE',
+                  effectiveYear: e.effectiveYear,
+                  effectiveFrom: e.effectiveFrom ? new Date(`${e.effectiveFrom}T00:00:00Z`) : null,
+                  effectiveTo: e.effectiveTo ? new Date(`${e.effectiveTo}T00:00:00Z`) : null,
+                  isBotConcession: e.isBotConcession,
+                  bridgeIncludedMode: e.bridgeIncludedMode || 'STANDALONE',
+                  includedBridgeCode: e.includedBridgeCode ?? null,
+                  isFullCorridor: Boolean(e.isFullCorridor),
+                  isUTurnPenalty: Boolean(e.isUTurnPenalty),
+                  verificationLevel: e.verificationLevel,
+                  fetchedAt: finishedAt,
+                  syncRunId: run.id,
+                })),
+              });
+            }
           }
 
           await this.upsertCache({
@@ -923,6 +955,8 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       'TCMB_FX',
       'EPDK_FUEL_LPG',
       'EPDK_FUEL_PETROL',
+      'MANUAL_OFFICIAL_IMPORT',
+      'FUEL_OPERATOR_AUTHORIZED',
       'KGM_TOLLS',
       'GEOFABRIK_OSM',
       'VALHALLA_ROUTING',
@@ -937,6 +971,8 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       fxCount,
       lpgCount,
       petrolCount,
+      manualFuelCount,
+      operatorFuelCount,
       tollCount,
       osmCount,
       valhallaCount,
@@ -946,6 +982,8 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       this.db.fxRateRecord.count({ where: { provider: 'TCMB_FX' } }),
       this.db.fuelPriceRecord.count({ where: { provider: 'EPDK_FUEL_LPG' } }),
       this.db.fuelPriceRecord.count({ where: { provider: 'EPDK_FUEL_PETROL' } }),
+      this.db.fuelPriceRecord.count({ where: { provider: 'MANUAL_OFFICIAL_IMPORT' } }),
+      this.db.fuelPriceRecord.count({ where: { provider: 'FUEL_OPERATOR_AUTHORIZED' } }),
       this.db.tollTariffRecord.count({ where: { provider: 'KGM_TOLLS' } }),
       this.db.osmDatasetSnapshot.count({ where: { provider: 'GEOFABRIK_OSM' } }),
       this.db.osmDatasetSnapshot.count({ where: { provider: 'VALHALLA_ROUTING' } }),
@@ -956,6 +994,8 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       TCMB_FX: fxCount,
       EPDK_FUEL_LPG: lpgCount,
       EPDK_FUEL_PETROL: petrolCount,
+      MANUAL_OFFICIAL_IMPORT: manualFuelCount,
+      FUEL_OPERATOR_AUTHORIZED: operatorFuelCount,
       KGM_TOLLS: tollCount,
       GEOFABRIK_OSM: osmCount,
       VALHALLA_ROUTING: valhallaCount,
@@ -976,6 +1016,7 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         providerId === 'TCMB_FX'
         || providerId === 'EPDK_FUEL_LPG'
         || providerId === 'EPDK_FUEL_PETROL'
+        || providerId === 'MANUAL_OFFICIAL_IMPORT'
         || providerId === 'KGM_TOLLS'
         || providerId === 'GEOFABRIK_OSM'
         || providerId === 'VALHALLA_ROUTING'
@@ -991,6 +1032,7 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         providerId === 'TCMB_FX'
         || providerId === 'EPDK_FUEL_LPG'
         || providerId === 'EPDK_FUEL_PETROL'
+        || providerId === 'MANUAL_OFFICIAL_IMPORT'
         || providerId === 'KGM_TOLLS'
         || (providerId === 'OPEN_METEO' && this.config.routing.weatherOpenMeteoCommercialConfirmed && Boolean(this.config.routing.weatherOpenMeteoBaseUrl))
         || (providerId === 'MET_NORWAY' && Boolean(this.config.routing.metNorwayContact))
@@ -1221,5 +1263,352 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       localTilesReady: r.localTilesReady,
       fetchedAt: r.fetchedAt.toISOString(),
     }));
+  }
+
+  async importOfficialFuelPrices(input: ManualFuelImportRequest) {
+    const startedAt = new Date();
+    const policy = LIVE_DATA_PROVIDER_POLICIES[input.provider];
+    const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const run = await this.db.liveDataSyncRun.create({
+      data: {
+        providerId: input.provider,
+        sourceUrl: input.rows[0]?.sourceUrl ?? policy.sourceUrl,
+        status: 'SUCCEEDED',
+        freshnessStatus: input.rows.every((r) => r.isAuthorizedCommercial) ? 'LIVE' : 'DEMO_ONLY',
+        httpStatus: null,
+        startedAt,
+        finishedAt: new Date(),
+        durationMs: 0,
+        recordsFetched: input.rows.length,
+        recordsPersisted: input.rows.length,
+        recordsRejected: 0,
+        checksumSha256: hash,
+        sourcePublishedAt: new Date(`${input.rows[0]!.effectiveDate}T00:00:00Z`),
+        licenseTag: policy.licenseTag,
+        isNonCommercialDev: !input.rows.every((r) => r.isAuthorizedCommercial),
+      },
+    });
+    for (const r of input.rows) {
+      const effDate = new Date(`${r.effectiveDate}T00:00:00Z`);
+      await this.db.fuelPriceRecord.upsert({
+        where: {
+          provider_effectiveDate_provincePlateCode_districtName_brand_fuelTypeRaw: {
+            provider: input.provider,
+            effectiveDate: effDate,
+            provincePlateCode: r.provincePlateCode,
+            districtName: r.districtName || '',
+            brand: r.brand || '',
+            fuelTypeRaw: r.fuelTypeRaw,
+          },
+        },
+        create: {
+          provider: input.provider,
+          effectiveDate: effDate,
+          provincePlateCode: r.provincePlateCode,
+          provinceName: r.provinceName ?? null,
+          districtName: r.districtName || '',
+          granularity: r.granularity,
+          brand: r.brand || '',
+          fuelTypeRaw: r.fuelTypeRaw,
+          fuelCategory: r.fuelCategory,
+          unit: r.unit,
+          priceTry: r.priceTry.toFixed(6),
+          currency: 'TRY',
+          freshnessStatus: r.isAuthorizedCommercial ? 'LIVE' : 'DEMO_ONLY',
+          isAuthorizedCommercial: r.isAuthorizedCommercial,
+          sourceSha256: hash,
+          provenanceNote: r.provenanceNote ?? null,
+          sourceUrl: r.sourceUrl,
+          fetchedAt: new Date(),
+          syncRunId: run.id,
+        },
+        update: {
+          provinceName: r.provinceName ?? null,
+          granularity: r.granularity,
+          fuelCategory: r.fuelCategory,
+          unit: r.unit,
+          priceTry: r.priceTry.toFixed(6),
+          freshnessStatus: r.isAuthorizedCommercial ? 'LIVE' : 'DEMO_ONLY',
+          isAuthorizedCommercial: r.isAuthorizedCommercial,
+          sourceSha256: hash,
+          provenanceNote: r.provenanceNote ?? null,
+          sourceUrl: r.sourceUrl,
+          fetchedAt: new Date(),
+          syncRunId: run.id,
+        },
+      });
+    }
+    return { syncRunId: run.id, persisted: input.rows.length, checksumSha256: hash };
+  }
+
+  async ingestTollAssetsAndGaps(params: { assetsPath: string; gapsPath: string }) {
+    const assetsRaw = JSON.parse(await readFile(params.assetsPath, 'utf-8')) as Array<{
+      assetCode: string;
+      assetType: 'BRIDGE' | 'PLAZA' | 'BARRIER' | 'SEGMENT';
+      operatorCode: string;
+      corridorCode: string;
+      corridorName: string;
+      plazaName: string;
+      direction: string;
+      osmType: string;
+      osmId: number;
+      osmWayIds: number[];
+      lat: number;
+      lng: number;
+      matchedDatasetId: string;
+      matchConfidence: number;
+      sourceProvenance: string;
+    }>;
+
+    let assetsPersisted = 0;
+    for (const a of assetsRaw) {
+      await this.db.$executeRaw`
+        INSERT INTO "TollAssetLocation" (
+          "id", "assetCode", "assetType", "operatorCode", "corridorCode", "corridorName",
+          "plazaName", "direction", "osmType", "osmId", "osmWayIds", "lat", "lng", "geom",
+          "matchedDatasetId", "matchConfidence", "sourceProvenance", "updatedAt"
+        ) VALUES (
+          gen_random_uuid(), ${a.assetCode}, ${a.assetType}::"TollAssetType", ${a.operatorCode},
+          ${a.corridorCode}, ${a.corridorName}, ${a.plazaName}, ${a.direction},
+          ${a.osmType}, ${BigInt(a.osmId)}, ${a.osmWayIds.map((x) => BigInt(x))}::bigint[],
+          ${a.lat}, ${a.lng}, ST_SetSRID(ST_MakePoint(${a.lng}, ${a.lat}), 4326),
+          ${a.matchedDatasetId}, ${a.matchConfidence}, ${a.sourceProvenance}, NOW()
+        )
+        ON CONFLICT ("assetCode") DO UPDATE SET
+          "lat" = EXCLUDED."lat",
+          "lng" = EXCLUDED."lng",
+          "geom" = EXCLUDED."geom",
+          "matchedDatasetId" = EXCLUDED."matchedDatasetId",
+          "matchConfidence" = EXCLUDED."matchConfidence",
+          "sourceProvenance" = EXCLUDED."sourceProvenance",
+          "updatedAt" = NOW()
+      `;
+      assetsPersisted++;
+    }
+
+    const gapsRaw = JSON.parse(await readFile(params.gapsPath, 'utf-8')) as {
+      corridors: Array<{
+        ref: string;
+        corridorCode: string;
+        corridorName: string;
+        totalKm: number;
+        tollYesKm: number;
+        tollNoKm: number;
+        tollMissingKm: number;
+        missingTagPct: number;
+        tollMissingWays: number;
+        severity: string;
+        sampleMissingWayIds: number[];
+      }>;
+    };
+    const datasetId = assetsRaw[0]?.matchedDatasetId ?? 'turkey-probe-a1a01197';
+    let gapsPersisted = 0;
+    for (const g of gapsRaw.corridors) {
+      await this.db.tollOsmGapFinding.upsert({
+        where: { datasetId_corridorRef: { datasetId, corridorRef: g.ref } },
+        create: {
+          datasetId,
+          corridorRef: g.ref,
+          corridorCode: g.corridorCode,
+          corridorName: g.corridorName,
+          totalKm: g.totalKm,
+          tollYesKm: g.tollYesKm,
+          tollNoKm: g.tollNoKm,
+          tollMissingKm: g.tollMissingKm,
+          missingTagPct: g.missingTagPct,
+          tollMissingWays: g.tollMissingWays,
+          severity: g.severity,
+          sampleMissingWayIds: g.sampleMissingWayIds.map((x) => BigInt(x)),
+        },
+        update: {
+          totalKm: g.totalKm,
+          tollYesKm: g.tollYesKm,
+          tollNoKm: g.tollNoKm,
+          tollMissingKm: g.tollMissingKm,
+          missingTagPct: g.missingTagPct,
+          tollMissingWays: g.tollMissingWays,
+          severity: g.severity,
+          sampleMissingWayIds: g.sampleMissingWayIds.map((x) => BigInt(x)),
+          detectedAt: new Date(),
+        },
+      });
+      gapsPersisted++;
+    }
+    return { assetsPersisted, gapsPersisted, datasetId };
+  }
+
+  async getTollAssets(corridorCode?: string) {
+    const rows = await this.db.tollAssetLocation.findMany({
+      where: corridorCode ? { corridorCode } : undefined,
+      orderBy: [{ assetType: 'asc' }, { corridorCode: 'asc' }, { plazaName: 'asc' }],
+      take: 500,
+    });
+    return rows.map((r) => ({
+      assetCode: r.assetCode,
+      assetType: r.assetType,
+      operatorCode: r.operatorCode,
+      corridorCode: r.corridorCode,
+      corridorName: r.corridorName,
+      plazaName: r.plazaName,
+      direction: r.direction,
+      osmType: r.osmType,
+      osmId: r.osmId.toString(),
+      osmWayIds: r.osmWayIds.map((w) => w.toString()),
+      lat: r.lat,
+      lng: r.lng,
+      matchedDatasetId: r.matchedDatasetId,
+      matchConfidence: r.matchConfidence,
+      sourceProvenance: r.sourceProvenance,
+    }));
+  }
+
+  async getTollOsmGaps() {
+    const rows = await this.db.tollOsmGapFinding.findMany({
+      orderBy: [{ missingTagPct: 'desc' }, { corridorRef: 'asc' }],
+    });
+    return rows.map((r) => ({
+      datasetId: r.datasetId,
+      corridorRef: r.corridorRef,
+      corridorCode: r.corridorCode,
+      corridorName: r.corridorName,
+      totalKm: r.totalKm,
+      tollYesKm: r.tollYesKm,
+      tollNoKm: r.tollNoKm,
+      tollMissingKm: r.tollMissingKm,
+      missingTagPct: r.missingTagPct,
+      tollMissingWays: r.tollMissingWays,
+      severity: r.severity as 'LOW' | 'MEDIUM' | 'HIGH',
+      sampleMissingWayIds: r.sampleMissingWayIds.map((w) => w.toString()),
+      detectedAt: r.detectedAt.toISOString(),
+    }));
+  }
+
+  async getReferenceBundle(params: {
+    date: string;
+    targetCurrency?: 'EUR' | 'TRY' | 'USD' | 'GBP';
+    provincePlateCode?: number;
+  }): Promise<LiveDataReferenceBundle> {
+    const targetCurrency = params.targetCurrency ?? 'TRY';
+    const day = params.date.slice(0, 10);
+    const missingComponents: string[] = [];
+
+    const [latestFx, freshFuelRows, tollCount, tollAssetsCount, osmGapCount, distinctVersions] = await Promise.all([
+      this.db.fxRateRecord.findFirst({
+        where: { provider: 'TCMB_FX', rateDate: { lte: new Date(`${day}T00:00:00Z`) } },
+        orderBy: { rateDate: 'desc' },
+      }),
+      this.db.fuelPriceRecord.findMany({
+        where: {
+          isAuthorizedCommercial: true,
+          freshnessStatus: { in: ['LIVE', 'FRESH'] },
+          effectiveDate: { lte: new Date(`${day}T00:00:00Z`) },
+          ...(params.provincePlateCode !== undefined ? { provincePlateCode: { in: [0, params.provincePlateCode] } } : {}),
+        },
+        orderBy: [{ effectiveDate: 'desc' }, { provincePlateCode: 'desc' }],
+        take: 100,
+      }),
+      this.db.tollTariffRecord.count({ where: { provider: 'KGM_TOLLS' } }),
+      this.db.tollAssetLocation.count(),
+      this.db.tollOsmGapFinding.count({ where: { tollMissingKm: { gt: 0 } } }),
+      this.db.tollTariffRecord.findMany({
+        where: { provider: 'KGM_TOLLS' },
+        distinct: ['corridorCode', 'tariffVersion'],
+        select: { corridorCode: true, tariffVersion: true },
+      }),
+    ]);
+
+    const fxExchange: LiveDataReferenceBundle['fx']['exchange'] = [];
+    let fxFreshness: LiveDataFreshness = 'UNAVAILABLE';
+    if (latestFx) {
+      const fxRows = await this.db.fxRateRecord.findMany({
+        where: { provider: 'TCMB_FX', rateDate: latestFx.rateDate },
+      });
+      const rateDateStr = latestFx.rateDate.toISOString().slice(0, 10);
+      const ageDays = Math.abs((Date.parse(`${day}T00:00:00Z`) - latestFx.rateDate.getTime()) / 86_400_000);
+      fxFreshness = ageDays <= 5 ? 'LIVE' : 'STALE';
+      for (const r of fxRows) {
+        if (!['EUR', 'USD', 'GBP'].includes(r.currencyCode)) continue;
+        const rawRate = r.forexSelling ?? r.forexBuying;
+        if (!rawRate) continue;
+        const perUnit = Number(rawRate) / Math.max(1, r.unit);
+        if (!Number.isFinite(perUnit) || perUnit <= 0) continue;
+        const src = { label: `TCMB_FX:${r.bulletinNo ?? rateDateStr}`, evidence: 'A' as const };
+        fxExchange.push({
+          date: rateDateStr,
+          from: r.currencyCode,
+          to: 'TRY',
+          rate: perUnit.toFixed(6),
+          source: src,
+        });
+        // Emit inverse TRY -> FX pair because @freightos/cpie convert() requires exact directional pair match.
+        fxExchange.push({
+          date: rateDateStr,
+          from: 'TRY',
+          to: r.currencyCode,
+          rate: (1 / perUnit).toFixed(8),
+          source: src,
+        });
+      }
+      if (fxFreshness === 'STALE') missingComponents.push('FX_RATE_STALE');
+    } else {
+      missingComponents.push('FX_RATES_UNAVAILABLE');
+    }
+
+    const pickFuel = (cat: 'DIESEL' | 'GASOLINE_95' | 'LPG_AUTOGAS') => {
+      const row = freshFuelRows.find((r) => r.fuelCategory === cat);
+      if (!row) return null;
+      return {
+        priceTry: row.priceTry.toFixed(6),
+        effectiveDate: row.effectiveDate.toISOString().slice(0, 10),
+        provider: row.provider,
+        freshness: row.freshnessStatus,
+        granularity: row.granularity,
+        provincePlateCode: row.provincePlateCode || null,
+        provinceName: row.provinceName,
+        isAuthorizedCommercial: row.isAuthorizedCommercial,
+      };
+    };
+
+    const diesel = pickFuel('DIESEL');
+    const gasoline95 = pickFuel('GASOLINE_95');
+    const lpgAutogas = pickFuel('LPG_AUTOGAS');
+    const missingFuelCategories: string[] = [];
+    if (!diesel) {
+      missingFuelCategories.push('DIESEL');
+      missingComponents.push('FUEL_DIESEL_UNAVAILABLE');
+    }
+    if (!gasoline95) missingFuelCategories.push('GASOLINE_95');
+    if (!lpgAutogas) missingFuelCategories.push('LPG_AUTOGAS');
+
+    if (tollCount === 0) missingComponents.push('KGM_TOLL_MATRIX_UNAVAILABLE');
+
+    return {
+      requestedDate: day,
+      targetCurrency,
+      fx: {
+        source: 'TCMB_FX',
+        freshness: fxFreshness,
+        bulletinNo: latestFx?.bulletinNo ?? null,
+        rateDate: latestFx ? latestFx.rateDate.toISOString().slice(0, 10) : null,
+        pairCount: fxExchange.length,
+        exchange: fxExchange,
+      },
+      fuel: {
+        diesel,
+        gasoline95,
+        lpgAutogas,
+        missingFuelCategories,
+      },
+      tolls: {
+        provider: 'KGM_TOLLS',
+        freshness: tollCount > 0 ? 'LIVE' : 'UNAVAILABLE',
+        tariffVersionCount: new Set(distinctVersions.map((v) => v.tariffVersion)).size,
+        corridorCount: new Set(distinctVersions.map((v) => v.corridorCode).filter(Boolean)).size,
+        tariffRowCount: tollCount,
+        mappedAssetCount: tollAssetsCount,
+        osmGapCorridorCount: osmGapCount,
+      },
+      missingComponents,
+    };
   }
 }

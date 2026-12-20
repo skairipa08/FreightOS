@@ -1,0 +1,638 @@
+{
+  "schemaVersion": "ld03-kgm-2026-v2",
+  "sourceIndexUrl": "https://www.kgm.gov.tr/Sayfalar/KGM/SiteTr/Otoyollar/UcretlerYeni.aspx",
+  "totalDocuments": 20,
+  "parsedDocuments": 20,
+  "totalTariffRows": 12396,
+  "totalNonUTurnRows": 11400,
+  "totalMonotonicWarnings": 0,
+  "notes": [
+    "Raw official PDFs are NOT committed to Git per docs/THIRD_PARTY_LICENSES.md; SHA-256 checksums prove provenance.",
+    "All 20 official 2026 KGM PDFs declare KDV inclusive (`taxBasis: INCLUSIVE`).",
+    "Osmangazi (O-5), YSS (O-7), and 1915 Canakkale (O-6) bridge-inclusion rules prevent double billing."
+  ],
+  "documents": [
+    {
+      "sourceDocument": "1-15Temmuz-FSM.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/1-15Temmuz-FSM.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "432c81143779b91cb293f5993ab4ca64ec7856fd019b0e94577a266a0528df92",
+      "byteSize": 131770,
+      "pageCount": 1,
+      "corridorCode": "TR_B_15TEMMUZ_FSM",
+      "corridorName": "15 Temmuz Şehitler ve FSM Köprüleri",
+      "operatorCode": "KGM",
+      "isBotConcession": false,
+      "effectiveFrom": "2026-01-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 2,
+      "rowCount": 6,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "15 Temmuz Şehitler ve FSM Köprüleri",
+        "entryPlaza": "AVRUPA/ANADOLU",
+        "exitPlaza": "ANADOLU/AVRUPA"
+      },
+      "sampleClassRatesTry": {
+        "1": 59.0,
+        "2": 75.0,
+        "3": 168.0,
+        "4": 333.0,
+        "5": 440.0,
+        "6": 25.0
+      }
+    },
+    {
+      "sourceDocument": "2-Osmangazi.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/2-Osmangazi.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "48a76bc5e4139f6a3586f33a42fb79904b0fbfa3ba8ef8d9222ef2538da12cef",
+      "byteSize": 198600,
+      "pageCount": 1,
+      "corridorCode": "TR_B_OSMANGAZI",
+      "corridorName": "Osmangazi Köprüsü",
+      "operatorCode": "OTOYOL_AS",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 2,
+      "rowCount": 6,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Osmangazi Köprüsü",
+        "entryPlaza": "DİLOVASI",
+        "exitPlaza": "ALTINOVA"
+      },
+      "sampleClassRatesTry": {
+        "1": 1170.0,
+        "2": 1870.0,
+        "3": 2225.0,
+        "4": 2950.0,
+        "5": 3720.0,
+        "6": 820.0
+      }
+    },
+    {
+      "sourceDocument": "3-YSSKoprusu.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/3-YSSKoprusu.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "5e894b657a03c81a844c7a277abe3453f7d2d895bf14981eeba0f4b5a718b99a",
+      "byteSize": 201363,
+      "pageCount": 1,
+      "corridorCode": "TR_B_YSS",
+      "corridorName": "Yavuz Sultan Selim Köprüsü",
+      "operatorCode": "ICA_YSS",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 2,
+      "rowCount": 6,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Yavuz Sultan Selim Köprüsü",
+        "entryPlaza": "AVRUPA/ANADOLU",
+        "exitPlaza": "ANADOLU/AVRUPA"
+      },
+      "sampleClassRatesTry": {
+        "1": 110.0,
+        "2": 145.0,
+        "3": 270.0,
+        "4": 690.0,
+        "5": 860.0,
+        "6": 75.0
+      }
+    },
+    {
+      "sourceDocument": "4-1915Canakkale.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/4-1915Canakkale.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "e9f623572c7b794fa121cd1b5f19143292c958ee0f2eb27aadc713abfa2758a0",
+      "byteSize": 160578,
+      "pageCount": 1,
+      "corridorCode": "TR_B_1915CANAKKALE",
+      "corridorName": "1915 Çanakkale Köprüsü",
+      "operatorCode": "CANAKKALE_OTOYOL",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 2,
+      "rowCount": 6,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "1915 Çanakkale Köprüsü",
+        "entryPlaza": "GELİBOLU",
+        "exitPlaza": "LAPSEKİ"
+      },
+      "sampleClassRatesTry": {
+        "1": 1170.0,
+        "2": 1465.0,
+        "3": 2635.0,
+        "4": 2925.0,
+        "5": 5560.0,
+        "6": 295.0
+      }
+    },
+    {
+      "sourceDocument": "5-AnadoluOtoyoluCamlica-Akinci.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/5-AnadoluOtoyoluCamlica-Akinci.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "ebf4e3d7d082fa4f78ec408ac403c9e44bffb75da0cf583f2f043f3f67bce436",
+      "byteSize": 636452,
+      "pageCount": 1,
+      "corridorCode": "TR_O4_ANADOLU",
+      "corridorName": "Anadolu Otoyolu (Çamlıca - Akıncı)",
+      "operatorCode": "KGM",
+      "isBotConcession": false,
+      "effectiveFrom": "2026-01-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 34,
+      "rowCount": 3696,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Anadolu Otoyolu (Çamlıca - Akıncı)",
+        "entryPlaza": "AKINCI",
+        "exitPlaza": "ANADOLU (ÇAMLICA)"
+      },
+      "sampleClassRatesTry": {
+        "1": 338.0,
+        "2": 390.0,
+        "3": 522.0,
+        "4": 675.0,
+        "5": 811.0,
+        "6": 136.0
+      }
+    },
+    {
+      "sourceDocument": "6-Izmir-Cesme.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/6-Izmir-Cesme.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "7dbc4c7fd3e0050cc9d449041dc2855936823ca996fdd3fe87f79fa2e0f705a7",
+      "byteSize": 119695,
+      "pageCount": 1,
+      "corridorCode": "TR_O32_IZMIR_CESME",
+      "corridorName": "İzmir - Çeşme Otoyolu",
+      "operatorCode": "KGM",
+      "isBotConcession": false,
+      "effectiveFrom": "2026-01-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 6,
+      "rowCount": 126,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "İzmir - Çeşme Otoyolu",
+        "entryPlaza": "ÇEŞME",
+        "exitPlaza": "SEFERİHİSAR (GÜZELBAHÇE)"
+      },
+      "sampleClassRatesTry": {
+        "1": 53.0,
+        "2": 56.0,
+        "3": 102.0,
+        "4": 115.0,
+        "5": 148.0,
+        "6": 20.0
+      }
+    },
+    {
+      "sourceDocument": "7-Izmir-Aydin.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/7-Izmir-Aydin.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "d5de1b42eef443094081e6c66d4d12f643ce2fb3ef4b39646532b0fbcf7404f4",
+      "byteSize": 119958,
+      "pageCount": 1,
+      "corridorCode": "TR_O31_IZMIR_AYDIN",
+      "corridorName": "İzmir - Aydın Otoyolu",
+      "operatorCode": "KGM",
+      "isBotConcession": false,
+      "effectiveFrom": "2026-01-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 6,
+      "rowCount": 126,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "İzmir - Aydın Otoyolu",
+        "entryPlaza": "AYDIN BATI",
+        "exitPlaza": "IŞIKKENT"
+      },
+      "sampleClassRatesTry": {
+        "1": 73.0,
+        "2": 82.0,
+        "3": 115.0,
+        "4": 148.0,
+        "5": 168.0,
+        "6": 33.0
+      }
+    },
+    {
+      "sourceDocument": "8-CukurovaOtoyoluAdana-Gaziantep.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/8-CukurovaOtoyoluAdana-Gaziantep.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "184330f8137a0bcaefa9520977cb2f0999932b4e00d7fe9ce512b436a83e98b4",
+      "byteSize": 238260,
+      "pageCount": 1,
+      "corridorCode": "TR_O52_ADANA_GAZIANTEP",
+      "corridorName": "Çukurova Otoyolu (Adana Doğu - Gaziantep Batı)",
+      "operatorCode": "KGM",
+      "isBotConcession": false,
+      "effectiveFrom": "2026-01-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 17,
+      "rowCount": 918,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Çukurova Otoyolu (Adana Doğu - Gaziantep Batı)",
+        "entryPlaza": "GAZİANTEP BATI ALIN",
+        "exitPlaza": "ADANA DOĞU ALIN"
+      },
+      "sampleClassRatesTry": {
+        "1": 102.0,
+        "2": 120.0,
+        "3": 156.0,
+        "4": 205.0,
+        "5": 256.0,
+        "6": 45.0
+      }
+    },
+    {
+      "sourceDocument": "9-CukurovaOtoyoluGaziantep-Sanliurfa.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/9-CukurovaOtoyoluGaziantep-Sanliurfa.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "b4cdec4c8b1398c81e7ffa604cd897dbe226cd8b7dea45812d4d85cbeeef08e6",
+      "byteSize": 114826,
+      "pageCount": 2,
+      "corridorCode": "TR_O52_GAZIANTEP_SANLIURFA",
+      "corridorName": "Çukurova Otoyolu (Gaziantep Doğu - Şanlıurfa)",
+      "operatorCode": "KGM",
+      "isBotConcession": false,
+      "effectiveFrom": "2026-01-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 5,
+      "rowCount": 90,
+      "monotonicWarnings": 0,
+      "parseWarnings": [
+        "p1:NO_CLASS_COLUMN_DETECTED"
+      ],
+      "sampleFullCorridor": {
+        "corridorName": "Çukurova Otoyolu (Gaziantep Doğu - Şanlıurfa)",
+        "entryPlaza": "ŞANLIURFA",
+        "exitPlaza": "GAZİANTEP DOĞU"
+      },
+      "sampleClassRatesTry": {
+        "1": 102.0,
+        "2": 120.0,
+        "3": 156.0,
+        "4": 177.0,
+        "5": 237.0,
+        "6": 45.0
+      }
+    },
+    {
+      "sourceDocument": "10-CukurovaOtoyoluNigde-Mersin-Adana.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/10-CukurovaOtoyoluNigde-Mersin-Adana.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "910102a03ca3b2df4bf4317f1a4cf10301c7b5548fc3372d0c1038b934d8d123",
+      "byteSize": 231464,
+      "pageCount": 1,
+      "corridorCode": "TR_O51_NIGDE_MERSIN_ADANA",
+      "corridorName": "Çukurova Otoyolu (Niğde - Mersin - Adana Batı)",
+      "operatorCode": "KGM",
+      "isBotConcession": false,
+      "effectiveFrom": "2026-01-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 15,
+      "rowCount": 546,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Çukurova Otoyolu (Niğde - Mersin - Adana Batı)",
+        "entryPlaza": "TARSUS",
+        "exitPlaza": "NİĞDE GÜNEY"
+      },
+      "sampleClassRatesTry": {
+        "1": 184.0,
+        "2": 223.0,
+        "3": 289.0,
+        "4": 363.0,
+        "5": 427.0,
+        "6": 82.0
+      }
+    },
+    {
+      "sourceDocument": "11-AvrupaOtoyoluMahmutbey-Edirne.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/11-AvrupaOtoyoluMahmutbey-Edirne.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "768a03b042cd8aca5be2669f7d633429c6907bc747421d0867ba5cadf6e631db",
+      "byteSize": 253701,
+      "pageCount": 1,
+      "corridorCode": "TR_O3_AVRUPA",
+      "corridorName": "Avrupa Otoyolu (Mahmutbey - Edirne)",
+      "operatorCode": "KGM",
+      "isBotConcession": false,
+      "effectiveFrom": "2026-01-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 18,
+      "rowCount": 1020,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Avrupa Otoyolu (Mahmutbey - Edirne)",
+        "entryPlaza": "EDİRNE",
+        "exitPlaza": "MAHMUTBEY"
+      },
+      "sampleClassRatesTry": {
+        "1": 168.0,
+        "2": 193.0,
+        "3": 256.0,
+        "4": 338.0,
+        "5": 378.0,
+        "6": 69.0
+      }
+    },
+    {
+      "sourceDocument": "12-Gebze-Orhangazi-Izmir.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/12-Gebze-Orhangazi-Izmir.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "006eb48a97e90856f8545c86601bcf68b4e4d8ba0fec0311d80cc54c391af1ad",
+      "byteSize": 446827,
+      "pageCount": 1,
+      "corridorCode": "TR_O5_GEBZE_IZMIR",
+      "corridorName": "Gebze - Orhangazi - İzmir Otoyolu",
+      "operatorCode": "OTOYOL_AS",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 22,
+      "rowCount": 1476,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Gebze - Orhangazi - İzmir (Gebze-Bursa Kesimi)",
+        "entryPlaza": "GEBZE-OSMANGAZI KÖPRÜSÜ (İZMIR YÖNÜ)",
+        "exitPlaza": "BURSA KUZEY"
+      },
+      "sampleClassRatesTry": {
+        "1": 370.0,
+        "2": 630.0,
+        "3": 725.0,
+        "4": 975.0,
+        "5": 1210.0,
+        "6": 295.0
+      }
+    },
+    {
+      "sourceDocument": "13-YSSKuzeyCevreYolu.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/13-YSSKuzeyCevreYolu.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "6ad8fa01fad3bf77e50f8da59ba6b637b30b1207772127ed3f031654be8f87a9",
+      "byteSize": 216429,
+      "pageCount": 1,
+      "corridorCode": "TR_O7_KMO_YSS",
+      "corridorName": "Kuzey Çevre Otoyolu (YSS Köprüsü Dahil)",
+      "operatorCode": "ICA_YSS",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 19,
+      "rowCount": 744,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Kuzey Çevre Otoyolu (YSS Köprüsü Dahil)",
+        "entryPlaza": "FENERTEPE",
+        "exitPlaza": "KURNAKÖY"
+      },
+      "sampleClassRatesTry": {
+        "1": 600.0,
+        "2": 930.0,
+        "3": 1170.0,
+        "4": 1900.0,
+        "5": 2390.0,
+        "6": 420.0
+      }
+    },
+    {
+      "sourceDocument": "14-KMOAvrupaKinali-Odayeri.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/14-KMOAvrupaKinali-Odayeri.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "b77f767a46564c9274b97bc7dc6cc593687fb0b3f5dc23b55f8430e08ee2061e",
+      "byteSize": 158029,
+      "pageCount": 1,
+      "corridorCode": "TR_O7_KMO_AVRUPA",
+      "corridorName": "Kuzey Marmara Otoyolu (Avrupa: Kınalı - Odayeri)",
+      "operatorCode": "KMO_AVRUPA",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 14,
+      "rowCount": 294,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Kuzey Marmara Otoyolu (Avrupa: Kınalı - Odayeri)",
+        "entryPlaza": "KINALI (G11)",
+        "exitPlaza": "FATİH"
+      },
+      "sampleClassRatesTry": {
+        "1": 260.0,
+        "2": 410.0,
+        "3": 490.0,
+        "4": 630.0,
+        "5": 800.0,
+        "6": 195.0
+      }
+    },
+    {
+      "sourceDocument": "15-KMOAnadoluKurtkoy-Akyazi.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/15-KMOAnadoluKurtkoy-Akyazi.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "4c6e5e6d3a69055c1809f3120ae3a4b63d9477f4a074366d739e0889a13a4ba9",
+      "byteSize": 221737,
+      "pageCount": 1,
+      "corridorCode": "TR_O7_KMO_ANADOLU",
+      "corridorName": "Kuzey Marmara Otoyolu (Anadolu: Kurtköy - Akyazı)",
+      "operatorCode": "KMO_ANADOLU",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 15,
+      "rowCount": 1164,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Kuzey Marmara Otoyolu (Anadolu: Kurtköy - Akyazı)",
+        "entryPlaza": "KURNAKÖY 2",
+        "exitPlaza": "TEM AKYAZI"
+      },
+      "sampleClassRatesTry": {
+        "1": 600.0,
+        "2": 935.0,
+        "3": 1095.0,
+        "4": 1420.0,
+        "5": 1790.0,
+        "6": 410.0
+      }
+    },
+    {
+      "sourceDocument": "16-Menemen-Aliaga-Candarli.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/16-Menemen-Aliaga-Candarli.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "17dd4890bd34c98eb6aadb80bdae5ee962341aba29ee4bff43d45037ba27b8bb",
+      "byteSize": 154639,
+      "pageCount": 1,
+      "corridorCode": "TR_O33_MENEMEN_CANDARLI",
+      "corridorName": "Menemen - Aliağa - Çandarlı Otoyolu",
+      "operatorCode": "IZMIR_OTOYOL_MAC",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 7,
+      "rowCount": 294,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Menemen - Aliağa - Çandarlı Otoyolu",
+        "entryPlaza": "MENEMEN",
+        "exitPlaza": "ÇANDARLI"
+      },
+      "sampleClassRatesTry": {
+        "1": 240.0,
+        "2": 400.0,
+        "3": 470.0,
+        "4": 615.0,
+        "5": 615.0,
+        "6": 60.0
+      }
+    },
+    {
+      "sourceDocument": "17-Ankara-Nigde.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/17-Ankara-Nigde.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "c734645dca0060073df67f649272cdcda41c73611249a5a7f30c183e7b994725",
+      "byteSize": 364350,
+      "pageCount": 1,
+      "corridorCode": "TR_O21_ANKARA_NIGDE",
+      "corridorName": "Ankara - Niğde Otoyolu",
+      "operatorCode": "ERG_ANKARA_NIGDE",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 18,
+      "rowCount": 1176,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Ankara - Niğde Otoyolu",
+        "entryPlaza": "ANKARA ALIN",
+        "exitPlaza": "NIĞDE ALIN"
+      },
+      "sampleClassRatesTry": {
+        "1": 925.0,
+        "2": 1050.0,
+        "3": 1265.0,
+        "4": 1625.0,
+        "5": 1950.0,
+        "6": 315.0
+      }
+    },
+    {
+      "sourceDocument": "18-Malkara-Canakkale.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/18-Malkara-Canakkale.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "5278bbd8ed2ba3f917dbf48c074495ae77ea751568c6297b3e380e1b9b1e6ab5",
+      "byteSize": 219026,
+      "pageCount": 1,
+      "corridorCode": "TR_O6_MALKARA_CANAKKALE",
+      "corridorName": "Malkara - Çanakkale Otoyolu (1915 Köprüsü Dahil)",
+      "operatorCode": "CANAKKALE_OTOYOL",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 7,
+      "rowCount": 150,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Malkara - Çanakkale Otoyolu (1915 Köprüsü Dahil)",
+        "entryPlaza": "MALKARA G-1",
+        "exitPlaza": "ÇANAKKALE KÖPRÜSÜ G-5"
+      },
+      "sampleClassRatesTry": {
+        "1": 1480.0,
+        "2": 1960.0,
+        "3": 3225.0,
+        "4": 3705.0,
+        "5": 6340.0,
+        "6": 370.0
+      }
+    },
+    {
+      "sourceDocument": "19-Aydin-Denizli.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/19-Aydin-Denizli.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "ddd3b41e586af58a7f44be574862d4ed2ee1046ac2236bf2e23287c26a866ad9",
+      "byteSize": 438713,
+      "pageCount": 1,
+      "corridorCode": "TR_O31_AYDIN_DENIZLI",
+      "corridorName": "Aydın - Denizli Otoyolu",
+      "operatorCode": "FERNAS_AYDIN_DENIZLI",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-07-01",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 14,
+      "rowCount": 726,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Aydın - Denizli Otoyolu",
+        "entryPlaza": "AYDIN ALIN",
+        "exitPlaza": "KOCABAŞ"
+      },
+      "sampleClassRatesTry": {
+        "1": 590.0,
+        "2": 745.0,
+        "3": 895.0,
+        "4": 1070.0,
+        "5": 1185.0,
+        "6": 120.0
+      }
+    },
+    {
+      "sourceDocument": "20-Cesmeli-KizkalesiTR.pdf",
+      "sourceUrl": "https://www.kgm.gov.tr/SiteCollectionDocuments/KGMdocuments/Otoyollar/OtoyolKopruUcret/2026Gecis_Ucret/20-Cesmeli-KizkalesiTR.pdf",
+      "sourceLastModified": null,
+      "sourceSha256": "e188a67985325a05bd79687ba1624f21c4857cc9012c3719ae44630e191845d4",
+      "byteSize": 133187,
+      "pageCount": 1,
+      "corridorCode": "TR_O51_CESMELI_KIZKALESI",
+      "corridorName": "Çeşmeli - Kızkalesi Otoyolu",
+      "operatorCode": "CESMELI_KIZKALESI",
+      "isBotConcession": true,
+      "effectiveFrom": "2026-10-19",
+      "taxBasis": "INCLUSIVE",
+      "plazaCount": 6,
+      "rowCount": 216,
+      "monotonicWarnings": 0,
+      "parseWarnings": [],
+      "sampleFullCorridor": {
+        "corridorName": "Çeşmeli - Kızkalesi Otoyolu",
+        "entryPlaza": "ÇEŞMELİ",
+        "exitPlaza": "KIZKALESİ"
+      },
+      "sampleClassRatesTry": {
+        "1": 220.0,
+        "2": 355.0,
+        "3": 420.0,
+        "4": 555.0,
+        "5": 705.0,
+        "6": 55.0
+      }
+    }
+  ]
+}

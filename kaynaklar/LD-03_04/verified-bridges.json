@@ -1,0 +1,82 @@
+[
+  {
+    "bridgeCode": "TR_B_15TEMMUZ_FSM",
+    "assetCode": "BRIDGE_15_TEMMUZ_SEHITLER",
+    "corridorCode": "TR_B_15TEMMUZ_FSM",
+    "corridorName": "15 Temmuz Şehitler ve FSM Köprüleri",
+    "plazaName": "15 Temmuz Şehitler Köprüsü",
+    "operatorCode": "KGM",
+    "entry": "AVRUPA/ANADOLU",
+    "exit": "ANADOLU/AVRUPA",
+    "osmWayIds": [
+      4476153,
+      227607788
+    ],
+    "lat": 41.0454,
+    "lng": 29.0345
+  },
+  {
+    "bridgeCode": "TR_B_15TEMMUZ_FSM",
+    "assetCode": "BRIDGE_FSM",
+    "corridorCode": "TR_B_15TEMMUZ_FSM",
+    "corridorName": "15 Temmuz Şehitler ve FSM Köprüleri",
+    "plazaName": "Fatih Sultan Mehmet Köprüsü",
+    "operatorCode": "KGM",
+    "entry": "AVRUPA/ANADOLU",
+    "exit": "ANADOLU/AVRUPA",
+    "osmWayIds": [
+      23235398,
+      124696545
+    ],
+    "lat": 41.091,
+    "lng": 29.0548
+  },
+  {
+    "bridgeCode": "TR_B_YSS",
+    "assetCode": "BRIDGE_YSS",
+    "corridorCode": "TR_B_YSS",
+    "corridorName": "Yavuz Sultan Selim Köprüsü",
+    "plazaName": "Yavuz Sultan Selim Köprüsü",
+    "operatorCode": "ICA_YSS",
+    "entry": "AVRUPA/ANADOLU",
+    "exit": "ANADOLU/AVRUPA",
+    "osmWayIds": [
+      223995599,
+      331568968
+    ],
+    "lat": 41.2022,
+    "lng": 29.1137
+  },
+  {
+    "bridgeCode": "TR_B_OSMANGAZI",
+    "assetCode": "BRIDGE_OSMANGAZI",
+    "corridorCode": "TR_B_OSMANGAZI",
+    "corridorName": "Osmangazi Köprüsü",
+    "plazaName": "Osmangazi Köprüsü",
+    "operatorCode": "OTOYOL_AS",
+    "entry": "DİLOVASI",
+    "exit": "ALTINOVA",
+    "osmWayIds": [
+      546540483,
+      618599081
+    ],
+    "lat": 40.7518,
+    "lng": 29.5153
+  },
+  {
+    "bridgeCode": "TR_B_1915CANAKKALE",
+    "assetCode": "BRIDGE_1915_CANAKKALE",
+    "corridorCode": "TR_B_1915CANAKKALE",
+    "corridorName": "1915 Çanakkale Köprüsü",
+    "plazaName": "1915 Çanakkale Köprüsü",
+    "operatorCode": "CANAKKALE_OTOYOL",
+    "entry": "GELİBOLU",
+    "exit": "LAPSEKİ",
+    "osmWayIds": [
+      609759342,
+      610009938
+    ],
+    "lat": 40.3397,
+    "lng": 26.6368
+  }
+]

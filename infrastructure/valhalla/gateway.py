@@ -188,21 +188,61 @@ class GatewayState:
                     for row in csv.DictReader(stream):
                         review.setdefault(int(row['osm_id']), set()).add(row['rule_id'])
 
-            # Optional read-only KGM SQLite toll archive
+            # Optional read-only KGM SQLite toll archive (supports LD-03 versioned schema + legacy)
             db_path: Path | None = None
-            bridges: dict[int, tuple[str, str, str]] = {}
+            toll_schema = 'none'
+            toll_stats: dict[str, int] = {'prices': 0, 'bridges': 0, 'gates': 0, 'gaps': 0}
+            bridges: dict[int, tuple[str, str, str, str, str]] = {}
             gates: dict[tuple[float, float], set[tuple[str, str]]] = {}
+            gates_list: list[tuple[float, float, str, str, str, str]] = []
+            corridor_gaps: dict[str, dict[str, Any]] = {}
             candidate_db = self.data_root / 'toll' / 'tolls.sqlite'
             if candidate_db.is_file():
                 db_path = candidate_db
                 conn = sqlite3.connect(candidate_db.as_uri() + '?mode=ro', uri=True)
                 try:
-                    bridges = {
-                        way: (road, start, end)
-                        for way, road, start, end in conn.execute('SELECT * FROM bridge_way')
+                    p_cols = {r[1] for r in conn.execute('PRAGMA table_info(price)')}
+                    b_cols = {r[1] for r in conn.execute('PRAGMA table_info(bridge_way)')}
+                    c_cols = {r[1] for r in conn.execute('PRAGMA table_info(candidate)')}
+                    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                    toll_schema = 'ld03' if 'corridor_code' in p_cols and 'valid_from' in p_cols else 'legacy'
+
+                    if 'bridge_code' in b_cols:
+                        for way, bcode, road, start, end, op in conn.execute(
+                            'SELECT way_id, bridge_code, road, entry, exit, operator_code FROM bridge_way'
+                        ):
+                            bridges[int(way)] = (bcode, road, start, end, op)
+                    else:
+                        for way, road, start, end in conn.execute('SELECT * FROM bridge_way'):
+                            bridges[int(way)] = (road, road, start, end, 'KGM')
+
+                    if 'corridor_code' in c_cols:
+                        for lon, lat, ccode, road, station, op in conn.execute(
+                            'SELECT lon, lat, corridor_code, road, station, operator_code FROM candidate'
+                        ):
+                            gates.setdefault((round(lon, 6), round(lat, 6)), set()).add((road, station))
+                            gates_list.append((float(lon), float(lat), ccode, road, station, op))
+                    else:
+                        for lon, lat, road, station in conn.execute('SELECT lon, lat, road, station FROM candidate'):
+                            gates.setdefault((round(lon, 6), round(lat, 6)), set()).add((road, station))
+                            gates_list.append((float(lon), float(lat), road, road, station, 'KGM'))
+
+                    if 'corridor_osm_gap' in tables:
+                        for ref, ccode, cname, tot_km, yes_km, no_km, miss_km, pct, sev in conn.execute(
+                            'SELECT ref, corridor_code, corridor_name, total_km, toll_yes_km, toll_no_km, toll_missing_km, missing_pct, severity FROM corridor_osm_gap'
+                        ):
+                            corridor_gaps[ccode] = {
+                                'ref': ref, 'corridorCode': ccode, 'corridorName': cname,
+                                'totalKm': tot_km, 'tollYesKm': yes_km, 'tollNoKm': no_km,
+                                'tollMissingKm': miss_km, 'missingTagPct': pct, 'severity': sev,
+                            }
+
+                    toll_stats = {
+                        'prices': int(conn.execute('SELECT COUNT(*) FROM price').fetchone()[0]),
+                        'bridges': len(bridges),
+                        'gates': len(gates_list),
+                        'gaps': len(corridor_gaps),
                     }
-                    for lon, lat, road, station in conn.execute('SELECT lon,lat,road,station FROM candidate'):
-                        gates.setdefault((round(lon, 6), round(lat, 6)), set()).add((road, station))
                 finally:
                     conn.close()
 
@@ -216,9 +256,13 @@ class GatewayState:
             self.places = places
             self.bbox = list(manifest.get('coverageBbox') or [25.5, 39.0, 31.5, 42.2])
             self.db_path = db_path
+            self.toll_schema = toll_schema
+            self.toll_stats = toll_stats
             self.review = review
             self.bridges = bridges
             self.gates = gates
+            self.gates_list = gates_list
+            self.corridor_gaps = corridor_gaps
             self._active_mtime = mtime
             return self.health_payload()
 
@@ -252,6 +296,8 @@ class GatewayState:
                 'osmMd5Verified': self.manifest.get('osmMd5Verified', False),
                 'builtAt': self.manifest.get('builtAt'),
                 'tollArchiveAttached': self.db_path is not None,
+                'tollArchiveSchema': getattr(self, 'toll_schema', 'none'),
+                'tollStats': getattr(self, 'toll_stats', {'prices': 0, 'bridges': 0, 'gates': 0, 'gaps': 0}),
                 'restrictionCsvAttached': bool(self.review),
                 'license': self.manifest.get('license', 'ODbL-1.0'),
                 'odblAttribution': self.manifest.get('attribution', '© OpenStreetMap contributors'),
@@ -267,6 +313,8 @@ class GatewayState:
                 'rollbackAvailable': self.previous_pointer is not None,
                 'manifest': self.manifest,
                 'tollArchiveAttached': self.db_path is not None,
+                'tollArchiveSchema': getattr(self, 'toll_schema', 'none'),
+                'tollStats': getattr(self, 'toll_stats', {'prices': 0, 'bridges': 0, 'gates': 0, 'gaps': 0}),
                 'restrictionCsvAttached': bool(self.review),
             }
 
@@ -369,6 +417,27 @@ class GatewayState:
                 'warnings': ['OSM_PLACE_CENTROID_APPROXIMATE'],
             }
 
+    def _match_nearest_gate(self, lon: float, lat: float, max_dist_m: float = 160.0) -> tuple[str, str, str, str] | None:
+        """Fast equirectangular proximity match against mapped OSM toll booths."""
+        best_d = max_dist_m * max_dist_m
+        best: tuple[str, str, str, str] | None = None
+        lat_scale = 111_320.0
+        lon_scale = 111_320.0 * 0.77  # cos(~40 deg) for Turkey
+        deg_lat_lim = max_dist_m / lat_scale + 0.0005
+        deg_lon_lim = max_dist_m / lon_scale + 0.0005
+        for glon, glat, ccode, road, station, op in getattr(self, 'gates_list', ()):
+            dlat = lat - glat
+            if abs(dlat) > deg_lat_lim:
+                continue
+            dlon = lon - glon
+            if abs(dlon) > deg_lon_lim:
+                continue
+            d2 = (dlat * lat_scale) ** 2 + (dlon * lon_scale) ** 2
+            if d2 <= best_d:
+                best_d = d2
+                best = (ccode, road, station, op)
+        return best
+
     def _tariff_events(
         self,
         edges: list[dict[str, Any]],
@@ -384,73 +453,188 @@ class GatewayState:
         cls = tariff_class(axles, wheelbase_mm)
         if cls is None:
             return []
-        crossings: dict[tuple[str, str, str], str] = {}
-        stops: dict[str, list[str]] = {}
+
+        dep_date = departure.date().isoformat()
+        arr_date = (departure + timedelta(minutes=minutes)).date().isoformat()
+        toll_schema = getattr(self, 'toll_schema', 'legacy')
+
+        # Detect crossed verified bridges via OSM way IDs (dedup per bridge_code!)
+        bridge_crossings: dict[str, tuple[str, str, str, str]] = {}
         for edge in edges:
             way = edge.get('way_id')
-            if way in self.bridges:
-                crossings[self.bridges[way]] = 'BRIDGE'
+            if way is not None and int(way) in self.bridges:
+                bcode, road, start, end, op = self.bridges[int(way)]
+                bridge_crossings[bcode] = (road, start, end, op)
+
+        # Detect ordered entry/exit toll gates along route geometry via proximity (stride-safe)
+        stops_by_corridor: dict[str, list[tuple[str, str, str]]] = {}
         for x, y in geometry:
-            gate = self.gates.get((round(x, 6), round(y, 6)))
-            if gate and len(gate) == 1:
-                road, label = next(iter(gate))
-                labels = stops.setdefault(road, [])
-                if not labels or labels[-1] != label:
-                    labels.append(label)
-        for road, labels in stops.items():
-            if len(labels) == 2:
-                crossings[(road, labels[0], labels[1])] = 'DISTANCE_TOLL'
-        if not crossings:
+            hit = self._match_nearest_gate(x, y, max_dist_m=180.0)
+            if not hit:
+                continue
+            ccode, road, station, op = hit
+            seq = stops_by_corridor.setdefault(ccode, [])
+            if not seq or seq[-1][1] != station:
+                seq.append((road, station, op))
+
+        if not bridge_crossings and not stops_by_corridor:
             return []
+
         events: list[dict[str, Any]] = []
         conn = sqlite3.connect(self.db_path.as_uri() + '?mode=ro', uri=True)
         try:
-            rows = []
-            for (road, start, end), kind in crossings.items():
-                row = conn.execute(
-                    """SELECT kurus,bridge,mode FROM price JOIN source ON source_id=id
-                       WHERE road=? AND entry=? AND exit=? AND class=?
-                       AND valid_from<=? AND checked_until>=?""",
-                    (
-                        road, start, end, cls,
-                        departure.date().isoformat(),
-                        (departure + timedelta(minutes=minutes)).date().isoformat(),
-                    ),
-                ).fetchone()
-                if row:
-                    if row[2] in ('EXTRA', 'INCLUDED') and not any(k[0] == row[1] for k in crossings):
+            included_bridges: set[str] = set()
+            motorway_rows: list[tuple[str, str, str, str, str, int, str | None, str, str, str]] = []
+
+            if toll_schema == 'ld03':
+                # 1) Resolve corridor entry->exit matrix fares first (with direction fallback + bridge inclusion)
+                for ccode, seq in stops_by_corridor.items():
+                    if len(seq) < 2:
                         continue
-                    rows.append((road, start, end, kind, *row))
-            included = {r[5] for r in rows if r[6] == 'INCLUDED'}
-            for road, start, end, kind, kurus, bridge, mode in rows:
-                if mode == 'STANDALONE' and road in included:
-                    continue
-                key = '|'.join((fingerprint, road, start, end, str(cls)))
-                events.append({
-                    'chargeEventId': key,
-                    'chargeKey': key,
-                    'country': 'TR',
-                    'operator': road,
-                    'chargeType': kind,
-                    'segmentId': None,
-                    'crossingAt': None,
-                    'vehicleClass': str(cls),
-                    'amount': f'{kurus // 100}.{kurus % 100:02d}',
-                    'currency': 'TRY',
-                    'normalizedAmount': None,
-                    'normalizedCurrency': 'TRY',
-                    'taxBasis': 'UNKNOWN',
-                    'tariffVersion': departure.date().isoformat(),
-                    'source': 'KGM_OSM_CANDIDATE',
-                    'calculatedAt': datetime.now(timezone.utc).isoformat(),
-                    'coverageStatus': 'PARTIAL',
-                    'vignetteOwnership': 'NOT_APPLICABLE',
-                    'vignetteValidityWindow': None,
-                    'additionalCashOutflow': None,
-                    'accountingAllocatedAmount': None,
-                    'isParentSummary': False,
-                    'manualOverride': None,
-                })
+                    entry_road, entry_station, entry_op = seq[0]
+                    _exit_road, exit_station, _exit_op = seq[-1]
+                    if entry_station == exit_station:
+                        continue
+                    row = conn.execute(
+                        """SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis
+                           FROM price p JOIN source s ON p.source_id = s.id
+                           WHERE p.corridor_code = ? AND p.entry = ? AND p.exit = ?
+                             AND p.class = ? AND p.is_uturn = 0
+                             AND p.valid_from <= ? AND (p.valid_to IS NULL OR p.valid_to >= ?)
+                           ORDER BY p.valid_from DESC LIMIT 1""",
+                        (ccode, entry_station, exit_station, cls, dep_date, dep_date),
+                    ).fetchone()
+                    if not row:
+                        # Symmetric public KGM triangular matrix reverse lookup
+                        row = conn.execute(
+                            """SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis
+                               FROM price p JOIN source s ON p.source_id = s.id
+                               WHERE p.corridor_code = ? AND p.entry = ? AND p.exit = ?
+                                 AND p.class = ? AND p.is_uturn = 0
+                                 AND p.valid_from <= ? AND (p.valid_to IS NULL OR p.valid_to >= ?)
+                               ORDER BY p.valid_from DESC LIMIT 1""",
+                            (ccode, exit_station, entry_station, cls, dep_date, dep_date),
+                        ).fetchone()
+                    if row:
+                        kurus, bridge_ref, mode, tver, direction, tax_basis = row
+                        if mode == 'INCLUDED' and bridge_ref:
+                            included_bridges.add(bridge_ref)
+                        motorway_rows.append((
+                            ccode, entry_road, entry_station, exit_station, entry_op,
+                            int(kurus), bridge_ref, mode, tver, tax_basis,
+                        ))
+
+                # 2) Resolve standalone verified bridges UNLESS already included in a motorway matrix row!
+                for bcode, (road, start, end, op) in bridge_crossings.items():
+                    if bcode in included_bridges:
+                        continue
+                    row = conn.execute(
+                        """SELECT p.kurus, p.tariff_version, s.tax_basis
+                           FROM price p JOIN source s ON p.source_id = s.id
+                           WHERE p.corridor_code = ? AND p.class = ? AND p.is_uturn = 0
+                             AND p.valid_from <= ? AND (p.valid_to IS NULL OR p.valid_to >= ?)
+                           ORDER BY p.valid_from DESC LIMIT 1""",
+                        (bcode, cls, dep_date, dep_date),
+                    ).fetchone()
+                    if row:
+                        kurus, tver, tax_basis = row
+                        key = '|'.join((fingerprint, bcode, start, end, str(cls)))
+                        events.append({
+                            'chargeEventId': key,
+                            'chargeKey': key,
+                            'country': 'TR',
+                            'operator': op,
+                            'chargeType': 'BRIDGE',
+                            'segmentId': bcode,
+                            'crossingAt': departure.isoformat(),
+                            'vehicleClass': str(cls),
+                            'amount': f'{int(kurus) // 100}.{int(kurus) % 100:02d}',
+                            'currency': 'TRY',
+                            'normalizedAmount': None,
+                            'normalizedCurrency': 'TRY',
+                            'taxBasis': tax_basis or 'INCLUSIVE',
+                            'tariffVersion': tver or dep_date,
+                            'source': 'KGM_2026_OFFICIAL_PDF',
+                            'calculatedAt': datetime.now(timezone.utc).isoformat(),
+                            'coverageStatus': 'VERIFIED_PRICED',
+                            'vignetteOwnership': 'NOT_APPLICABLE',
+                            'vignetteValidityWindow': None,
+                            'additionalCashOutflow': None,
+                            'accountingAllocatedAmount': None,
+                            'isParentSummary': False,
+                            'manualOverride': None,
+                        })
+
+                for ccode, road, start, end, op, kurus, _bridge_ref, _mode, tver, tax_basis in motorway_rows:
+                    key = '|'.join((fingerprint, ccode, start, end, str(cls)))
+                    events.append({
+                        'chargeEventId': key,
+                        'chargeKey': key,
+                        'country': 'TR',
+                        'operator': op,
+                        'chargeType': 'DISTANCE_TOLL',
+                        'segmentId': f'{ccode}:{start}->{end}',
+                        'crossingAt': departure.isoformat(),
+                        'vehicleClass': str(cls),
+                        'amount': f'{kurus // 100}.{kurus % 100:02d}',
+                        'currency': 'TRY',
+                        'normalizedAmount': None,
+                        'normalizedCurrency': 'TRY',
+                        'taxBasis': tax_basis or 'INCLUSIVE',
+                        'tariffVersion': tver or dep_date,
+                        'source': 'KGM_2026_OFFICIAL_PDF',
+                        'calculatedAt': datetime.now(timezone.utc).isoformat(),
+                        'coverageStatus': 'VERIFIED_PRICED',
+                        'vignetteOwnership': 'NOT_APPLICABLE',
+                        'vignetteValidityWindow': None,
+                        'additionalCashOutflow': None,
+                        'accountingAllocatedAmount': None,
+                        'isParentSummary': False,
+                        'manualOverride': None,
+                    })
+            else:
+                # Legacy minimal SQLite schema fallback
+                crossings: dict[tuple[str, str, str], str] = {}
+                for _bcode, (road, start, end, _op) in bridge_crossings.items():
+                    crossings[(road, start, end)] = 'BRIDGE'
+                for _ccode, seq in stops_by_corridor.items():
+                    if len(seq) >= 2:
+                        crossings[(seq[0][0], seq[0][1], seq[-1][1])] = 'DISTANCE_TOLL'
+                for (road, start, end), kind in crossings.items():
+                    row = conn.execute(
+                        """SELECT kurus,bridge,mode FROM price JOIN source ON source_id=id
+                           WHERE road=? AND entry=? AND exit=? AND class=?
+                           AND valid_from<=? AND checked_until>=?""",
+                        (road, start, end, cls, dep_date, arr_date),
+                    ).fetchone()
+                    if row:
+                        kurus, _bridge, _mode = row
+                        key = '|'.join((fingerprint, road, start, end, str(cls)))
+                        events.append({
+                            'chargeEventId': key,
+                            'chargeKey': key,
+                            'country': 'TR',
+                            'operator': road,
+                            'chargeType': kind,
+                            'segmentId': None,
+                            'crossingAt': None,
+                            'vehicleClass': str(cls),
+                            'amount': f'{int(kurus) // 100}.{int(kurus) % 100:02d}',
+                            'currency': 'TRY',
+                            'normalizedAmount': None,
+                            'normalizedCurrency': 'TRY',
+                            'taxBasis': 'UNKNOWN',
+                            'tariffVersion': dep_date,
+                            'source': 'KGM_OSM_CANDIDATE',
+                            'calculatedAt': datetime.now(timezone.utc).isoformat(),
+                            'coverageStatus': 'PARTIAL',
+                            'vignetteOwnership': 'NOT_APPLICABLE',
+                            'vignetteValidityWindow': None,
+                            'additionalCashOutflow': None,
+                            'accountingAllocatedAmount': None,
+                            'isParentSummary': False,
+                            'manualOverride': None,
+                        })
         finally:
             conn.close()
         return events
@@ -647,12 +831,26 @@ class GatewayState:
                         profile.get('totalAxleCount'), profile.get('wheelbaseMm'), uid,
                     )
 
+                    # Independent missing-OSM-toll-tag check:
+                    # if Valhalla reports 0 toll km yet official KGM events fired or route crosses a gap corridor,
+                    # flag OSM_TOLL_TAG_MISSING and keep unknownTollKm > 0 (never silently mark as free road!).
+                    osm_tag_missing = bool(
+                        (events and toll_km == 0.0)
+                        or any(
+                            g.get('missingTagPct', 0) > 0
+                            and any(g['ref'] in str(s.get('roadName') or '') for s in segments)
+                            for g in getattr(self, 'corridor_gaps', {}).values()
+                        )
+                    )
+                    all_events_priced = bool(events) and all(e.get('coverageStatus') == 'VERIFIED_PRICED' for e in events)
                     warnings = [
                         f'VALHALLA_OSM_{region.upper()}_UNVERIFIED',
-                        'TOLL_COVERAGE_INCOMPLETE' if not events else 'TOLL_COVERAGE_PARTIAL',
+                        'TOLL_ARCHIVE_VERIFIED_PARTIAL_CORRIDOR' if all_events_priced else ('TOLL_COVERAGE_INCOMPLETE' if not events else 'TOLL_COVERAGE_PARTIAL'),
                         'STATIC_OSM_SPEED_NO_LIVE_TRAFFIC',
                         *review_warnings,
                     ]
+                    if osm_tag_missing:
+                        warnings.append('OSM_TOLL_TAG_MISSING')
                     if mode_avoid_tolls and summary.get('has_toll'):
                         warnings.append('TOLL_AVOIDANCE_INCOMPLETE')
                     if summary.get('has_highway'):

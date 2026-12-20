@@ -2630,6 +2630,8 @@ enum LiveDataProviderId {
   TCMB_FX
   EPDK_FUEL_PETROL
   EPDK_FUEL_LPG
+  MANUAL_OFFICIAL_IMPORT
+  FUEL_OPERATOR_AUTHORIZED
   KGM_TOLLS
   GEOFABRIK_OSM
   VALHALLA_ROUTING
@@ -2637,6 +2639,20 @@ enum LiveDataProviderId {
   MET_NORWAY
   HERE_ROUTING
   PTV_ROUTING
+}
+
+enum FuelPriceGranularity {
+  NATIONAL
+  PROVINCE
+  DISTRICT
+  STATION
+}
+
+enum TollAssetType {
+  BRIDGE
+  PLAZA
+  BARRIER
+  SEGMENT
 }
 
 enum LiveDataFreshness {
@@ -2746,25 +2762,32 @@ model FxRateRecord {
 }
 
 model FuelPriceRecord {
-  id                String               @id @default(uuid()) @db.Uuid
-  provider          LiveDataProviderId
-  effectiveDate     DateTime             @db.Date
-  provincePlateCode Int                  @default(0)
-  provinceName      String?              @db.VarChar(80)
-  brand             String               @default("") @db.VarChar(120)
-  fuelTypeRaw       String               @db.VarChar(160)
-  fuelCategory      LiveDataFuelCategory
-  unit              String               @db.VarChar(40)
-  priceTry          Decimal              @db.Decimal(18, 6)
-  currency          String               @default("TRY") @db.VarChar(3)
-  sourceUrl         String               @db.VarChar(500)
-  fetchedAt         DateTime             @db.Timestamptz(3)
-  syncRunId         String               @db.Uuid
-  syncRun           LiveDataSyncRun      @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
+  id                     String               @id @default(uuid()) @db.Uuid
+  provider               LiveDataProviderId
+  effectiveDate          DateTime             @db.Date
+  provincePlateCode      Int                  @default(0)
+  provinceName           String?              @db.VarChar(80)
+  districtName           String               @default("") @db.VarChar(80)
+  granularity            FuelPriceGranularity @default(PROVINCE)
+  brand                  String               @default("") @db.VarChar(120)
+  fuelTypeRaw            String               @db.VarChar(160)
+  fuelCategory           LiveDataFuelCategory
+  unit                   String               @db.VarChar(40)
+  priceTry               Decimal              @db.Decimal(18, 6)
+  currency               String               @default("TRY") @db.VarChar(3)
+  freshnessStatus        LiveDataFreshness    @default(LIVE)
+  isAuthorizedCommercial Boolean              @default(true)
+  sourceSha256           String?              @db.VarChar(64)
+  provenanceNote         String?              @db.VarChar(300)
+  sourceUrl              String               @db.VarChar(500)
+  fetchedAt              DateTime             @db.Timestamptz(3)
+  syncRunId              String               @db.Uuid
+  syncRun                LiveDataSyncRun      @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
 
-  @@unique([provider, effectiveDate, provincePlateCode, brand, fuelTypeRaw])
+  @@unique([provider, effectiveDate, provincePlateCode, districtName, brand, fuelTypeRaw])
   @@index([fuelCategory, effectiveDate(sort: Desc)])
   @@index([provincePlateCode, effectiveDate(sort: Desc)])
+  @@index([freshnessStatus, isAuthorizedCommercial])
 }
 
 model TollTariffRecord {
@@ -2774,24 +2797,78 @@ model TollTariffRecord {
   sourceUrl          String                    @db.VarChar(500)
   sourceLastModified DateTime?                 @db.Timestamptz(3)
   sourceSha256       String                    @db.VarChar(64)
+  corridorCode       String                    @default("") @db.VarChar(64)
   corridorName       String                    @db.VarChar(180)
+  operatorCode       String                    @default("KGM") @db.VarChar(64)
+  tariffVersion      String                    @default("KGM_2026_01") @db.VarChar(40)
   entryPlaza         String                    @db.VarChar(160)
   exitPlaza          String                    @db.VarChar(160)
+  direction          String                    @default("BIDIRECTIONAL") @db.VarChar(24)
   vehicleClass       Int
   vehicleClassLabel  String                    @db.VarChar(120)
   amountTry          Decimal                   @db.Decimal(18, 2)
   currency           String                    @default("TRY") @db.VarChar(3)
+  taxBasis           String                    @default("INCLUSIVE") @db.VarChar(16)
   effectiveYear      Int
   effectiveFrom      DateTime?                 @db.Date
+  effectiveTo        DateTime?                 @db.Date
   isBotConcession    Boolean                   @default(false)
+  bridgeIncludedMode String                    @default("STANDALONE") @db.VarChar(16)
+  includedBridgeCode String?                   @db.VarChar(64)
+  isFullCorridor     Boolean                   @default(false)
+  isUTurnPenalty     Boolean                   @default(false)
   verificationLevel  LiveDataVerificationLevel
   fetchedAt          DateTime                  @db.Timestamptz(3)
   syncRunId          String                    @db.Uuid
   syncRun            LiveDataSyncRun           @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
 
-  @@unique([provider, effectiveYear, corridorName, entryPlaza, exitPlaza, vehicleClass])
+  @@unique([provider, tariffVersion, corridorName, entryPlaza, exitPlaza, direction, vehicleClass])
+  @@index([corridorCode, vehicleClass, effectiveFrom])
   @@index([corridorName, vehicleClass])
   @@index([effectiveYear, isBotConcession])
+}
+
+model TollAssetLocation {
+  id               String        @id @default(uuid()) @db.Uuid
+  assetCode        String        @unique @db.VarChar(120)
+  assetType        TollAssetType
+  operatorCode     String        @db.VarChar(64)
+  corridorCode     String        @db.VarChar(64)
+  corridorName     String        @db.VarChar(180)
+  plazaName        String        @db.VarChar(160)
+  direction        String        @default("BIDIRECTIONAL") @db.VarChar(24)
+  osmType          String        @db.VarChar(16)
+  osmId            BigInt
+  osmWayIds        BigInt[]
+  lat              Float
+  lng              Float
+  matchedDatasetId String        @db.VarChar(120)
+  matchConfidence  Float         @default(1)
+  sourceProvenance String        @db.VarChar(240)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([corridorCode, assetType])
+  @@index([osmId])
+}
+
+model TollOsmGapFinding {
+  id                 String   @id @default(uuid()) @db.Uuid
+  datasetId          String   @db.VarChar(120)
+  corridorRef        String   @db.VarChar(24)
+  corridorCode       String   @db.VarChar(64)
+  corridorName       String   @db.VarChar(180)
+  totalKm            Float
+  tollYesKm          Float
+  tollNoKm           Float
+  tollMissingKm      Float
+  missingTagPct      Float
+  tollMissingWays    Int
+  severity           String   @db.VarChar(16)
+  sampleMissingWayIds BigInt[]
+  detectedAt         DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([datasetId, corridorRef])
+  @@index([severity, missingTagPct(sort: Desc)])
 }
 
 model OsmDatasetSnapshot {

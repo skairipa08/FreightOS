@@ -20,3 +20,4 @@ export * from './adapters/custom';
 export * from './adapters/fixture';
 
 export * from './commercial';
+export * from './tr-national-intelligence';

@@ -38,17 +38,37 @@ export const LIVE_DATA_PROVIDER_POLICIES: Record<LiveDataProviderId, ProviderPol
     labelEn: 'EPDK Provincial Fuel Prices (Diesel/Petrol)',
     category: 'fuel',
     sourceUrl: 'https://apigateway.epdk.gov.tr/petrolPiyasasiIllereGoreAkaryakitFiyatlari',
-    licenseTag: 'EPDK Official Public Web Service (rate-limited)',
+    licenseTag: 'EPDK Official Public Web Service (rate-limited, archive date guard)',
     freshWindowHours: 72,
+    staleWindowHours: 168,
+  },
+  MANUAL_OFFICIAL_IMPORT: {
+    providerId: 'MANUAL_OFFICIAL_IMPORT',
+    labelTr: 'Resmî/Yetkili Manuel Yakıt İçe Aktarımı',
+    labelEn: 'Official/Authorized Manual Fuel Import',
+    category: 'fuel',
+    sourceUrl: 'https://www.epdk.gov.tr/',
+    licenseTag: 'Organization-Provided Official/Invoice Source (provenance required)',
+    freshWindowHours: 72,
+    staleWindowHours: 168,
+  },
+  FUEL_OPERATOR_AUTHORIZED: {
+    providerId: 'FUEL_OPERATOR_AUTHORIZED',
+    labelTr: 'Yetkili Dağıtıcı/Filo Kart Yakıt Akışı',
+    labelEn: 'Authorized Distributor/Fleet Card Fuel Feed',
+    category: 'fuel',
+    sourceUrl: 'https://www.epdk.gov.tr/',
+    licenseTag: 'Authorized B2B Distributor Contract (API agreement required)',
+    freshWindowHours: 48,
     staleWindowHours: 168,
   },
   KGM_TOLLS: {
     providerId: 'KGM_TOLLS',
-    labelTr: 'KGM Otoyol ve Köprü Geçiş Tarifeleri (2026)',
-    labelEn: 'KGM Official Highway & Bridge Toll Tariffs (2026)',
+    labelTr: 'KGM ve YİD Otoyol/Köprü Geçiş Tarifeleri (2026 — 20 PDF Tam Matris)',
+    labelEn: 'KGM & BOT Highway/Bridge Toll Tariffs (2026 — 20 PDF Full Matrix)',
     category: 'tolls',
     sourceUrl: 'https://www.kgm.gov.tr/Sayfalar/KGM/SiteTr/Otoyollar/UcretlerYeni.aspx',
-    licenseTag: 'KGM Official Public Tariff PDFs',
+    licenseTag: 'KGM Official Public Tariff PDFs (20 docs, KDV inclusive)',
     freshWindowHours: 24 * 30,
     staleWindowHours: 24 * 90,
   },
@@ -134,7 +154,7 @@ export function evaluateProviderFreshness(params: {
   configured: boolean;
 }): LiveDataFreshness {
   if (!params.configured) {
-    if (params.providerId === 'HERE_ROUTING' || params.providerId === 'PTV_ROUTING' || params.providerId === 'MET_NORWAY') {
+    if (params.providerId === 'HERE_ROUTING' || params.providerId === 'PTV_ROUTING' || params.providerId === 'MET_NORWAY' || params.providerId === 'FUEL_OPERATOR_AUTHORIZED') {
       return 'BLOCKED_CREDENTIALS';
     }
     if (params.providerId === 'OPEN_METEO' && !params.commercialAllowed && !params.isNonCommercialDev) {
