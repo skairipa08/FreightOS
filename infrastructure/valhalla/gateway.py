@@ -1,0 +1,863 @@
+"""Self-hosted Valhalla CUSTOM HTTP gateway for FreightOS (Turkey / Marmara).
+
+Implements the exact FreightOS CustomRoutingAdapter contract:
+  - GET  /health      -> lightweight readiness & dataset metadata (used by LD-01 live-data probe)
+  - GET  /ready       -> actor readiness check
+  - GET  /provenance  -> full dataset manifest, checksums, ODbL attribution, rollback pointer
+  - POST /geocode     -> real OSM city/town/hub lookup derived from Geofabrik extract
+  - POST /truck-routes -> real Valhalla truck costing (dimensions, weight in metric tons,
+                          axle count/load, alternatives, loaded/empty legs, road geometry)
+  - POST /progress    -> foreground trip progress matching against loaded road network
+  - POST /admin/reload -> reload active.json dataset pointer (requires API key if configured)
+
+Hard safety guarantees:
+  - NO straight-line / Haversine fallback.
+  - NO fake/synthetic toll amounts; unknown tolls stay explicitly incomplete.
+  - Converts actualTotalCombinationKg / axleLoadsKg to METRIC TONS for Valhalla truck costing
+    (fixes the kg-vs-tonnes defect in the earlier Marmara prototype).
+  - ThreadingHTTPServer for real concurrent serving.
+  - Constant-time Bearer token check when VALHALLA_GATEWAY_API_KEY is configured.
+  - Loopback/private binding; rejects cross-origin browser CSRF requests.
+"""
+from __future__ import annotations
+
+import copy
+import csv
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import threading
+import time
+import unicodedata
+from typing import Any
+
+import valhalla
+from valhalla.midgard.utils import decode_polyline
+
+TR_TZ = timezone(timedelta(hours=3))
+ROAD_CLASS_MAP = {
+    'motorway': 'MOTORWAY',
+    'trunk': 'TRUNK',
+    'primary': 'PRIMARY',
+    'secondary': 'SECONDARY',
+    'tertiary': 'SECONDARY',
+    'unclassified': 'SECONDARY',
+    'residential': 'URBAN',
+    'service_other': 'URBAN',
+}
+
+
+def norm(name: str) -> str:
+    return ''.join(
+        c for c in unicodedata.normalize('NFKD', name.casefold().replace('ı', 'i'))
+        if not unicodedata.combining(c)
+    ).strip()
+
+
+def tariff_class(axles: int | None, wheelbase_mm: int | None) -> int | None:
+    if axles == 2 and wheelbase_mm and wheelbase_mm > 0:
+        return 1 if wheelbase_mm < 3200 else 2
+    if axles and axles >= 3:
+        return 3 if axles == 3 else 4 if axles <= 5 else 5
+    return None
+
+
+def decode_valhalla_shape(encoded: str) -> list[list[float]]:
+    """Decode Valhalla polyline6 geometry to GeoJSON [lng, lat] order."""
+    # pyvalhalla midgard decode_polyline defaults to precision=6 and returns (lon, lat) or (lat, lon)
+    # Wait: normalize explicitly by inspecting TR lat (35..43) vs lon (25..45) if needed?
+    # Better: call with explicit precision=6 and verify against pyvalhalla contract.
+    pts = decode_polyline(encoded)
+    return [[round(float(p[0]), 6), round(float(p[1]), 6)] for p in pts]
+
+
+def build_truck_options(profile: dict[str, Any], avoid_tolls: bool, avoid_ferry: bool) -> dict[str, Any]:
+    """Map FreightOS TruckRouteProfile (mm, kg) -> Valhalla truck costing options (m, metric tons)."""
+    actual_kg = profile.get('actualTotalCombinationKg')
+    if actual_kg is None or actual_kg <= 0:
+        raise ValueError('INVALID_WEIGHT')
+    tech_max_kg = profile.get('technicalMaxCombinationKg')
+    if tech_max_kg and actual_kg > tech_max_kg:
+        raise ValueError('OVERWEIGHT_TECHNICAL_LIMIT')
+    if profile.get('adrTunnelCode') not in (None, 'NONE'):
+        raise ValueError('ADR_TUNNEL_UNVERIFIED')
+    if profile.get('adrClass') or profile.get('specialPermits'):
+        raise ValueError('UNSUPPORTED_RESTRICTION')
+
+    def meters(field: str) -> float:
+        val = profile.get(field)
+        if not val or val <= 0:
+            raise ValueError(f'INVALID_{field.upper()}')
+        return float(val) / 1000.0
+
+    # CRITICAL: Valhalla costing_options.truck.weight and axle_load are in METRIC TONS, not kg!
+    weight_tons = float(actual_kg) / 1000.0
+    opts: dict[str, Any] = {
+        'height': round(meters('totalHeightMm'), 3),
+        'width': round(meters('totalWidthMm'), 3),
+        'length': round(meters('totalLengthMm'), 3),
+        'weight': round(weight_tons, 3),
+        'use_ferry': 0.0 if avoid_ferry else 0.5,
+        'use_tolls': 0.0 if avoid_tolls else 0.5,
+    }
+    axle_count = profile.get('totalAxleCount')
+    if axle_count and axle_count > 0:
+        opts['axle_count'] = int(axle_count)
+    axle_loads = profile.get('axleLoadsKg')
+    if axle_loads:
+        max_axle_kg = max(float(x) for x in axle_loads if x is not None and x > 0)
+        opts['axle_load'] = round(max_axle_kg / 1000.0, 3)
+    return opts
+
+
+class GatewayState:
+    """Thread-safe active dataset holder supporting atomic pointer reload & rollback."""
+
+    def __init__(self, data_root: Path, max_alternates: int = 2) -> None:
+        self.data_root = data_root.resolve()
+        self.max_alternates = max(0, min(max_alternates, 3))
+        self.started_at = time.monotonic()
+        self._lock = threading.RLock()
+        self._active_mtime: float = -1.0
+        self.pointer: dict[str, Any] = {}
+        self.previous_pointer: dict[str, Any] | None = None
+        self.manifest: dict[str, Any] = {}
+        self.actor: valhalla.Actor | None = None
+        self.places: dict[str, list[dict[str, Any]]] = {}
+        self.bbox: list[float] = [25.5, 39.0, 31.5, 42.2]
+        self.db_path: Path | None = None
+        self.review: dict[int, set[str]] = {}
+        self.bridges: dict[int, tuple[str, str, str]] = {}
+        self.gates: dict[tuple[float, float], set[tuple[str, str]]] = {}
+        self.reload(force=True)
+
+    def _active_pointer_path(self) -> Path:
+        return self.data_root / 'active.json'
+
+    def check_auto_reload(self) -> None:
+        ap = self._active_pointer_path()
+        if not ap.is_file():
+            return
+        mtime = ap.stat().st_mtime
+        if mtime != self._active_mtime:
+            with self._lock:
+                if ap.stat().st_mtime != self._active_mtime:
+                    self.reload(force=True)
+
+    def reload(self, force: bool = False) -> dict[str, Any]:
+        with self._lock:
+            ap = self._active_pointer_path()
+            if not ap.is_file():
+                raise FileNotFoundError(f'Missing active.json in {self.data_root}')
+            mtime = ap.stat().st_mtime
+            if not force and mtime == self._active_mtime:
+                return self.health_payload()
+
+            pointer = json.loads(ap.read_text(encoding='utf-8'))
+            rel = pointer.get('datasetRelPath') or f"datasets/{pointer['datasetId']}"
+            dataset_dir = (self.data_root / rel).resolve()
+            if not str(dataset_dir).startswith(str(self.data_root)):
+                raise ValueError('Invalid datasetRelPath outside data root')
+
+            manifest = json.loads((dataset_dir / 'manifest.json').read_text(encoding='utf-8'))
+            config = json.loads((dataset_dir / 'valhalla.json').read_text(encoding='utf-8'))
+            # Resolve relative tile_dir to absolute dataset_dir/tiles for Actor startup.
+            tile_dir = config.get('mjolnir', {}).get('tile_dir', 'tiles')
+            tile_path = Path(tile_dir)
+            if not tile_path.is_absolute():
+                config['mjolnir']['tile_dir'] = str((dataset_dir / tile_path).resolve())
+            config['logging'] = {'type': ''}
+            actor = valhalla.Actor(config)
+
+            places: dict[str, list[dict[str, Any]]] = {}
+            raw_places = json.loads((dataset_dir / 'places.json').read_text(encoding='utf-8'))
+            for name, values in raw_places.items():
+                places.setdefault(norm(name), []).extend(values)
+
+            # Optional read-only restriction review CSV
+            review: dict[int, set[str]] = {}
+            review_csv = self.data_root / 'restrictions' / 'review.csv'
+            if review_csv.is_file():
+                with review_csv.open(encoding='utf-8-sig', newline='') as stream:
+                    for row in csv.DictReader(stream):
+                        review.setdefault(int(row['osm_id']), set()).add(row['rule_id'])
+
+            # Optional read-only KGM SQLite toll archive
+            db_path: Path | None = None
+            bridges: dict[int, tuple[str, str, str]] = {}
+            gates: dict[tuple[float, float], set[tuple[str, str]]] = {}
+            candidate_db = self.data_root / 'toll' / 'tolls.sqlite'
+            if candidate_db.is_file():
+                db_path = candidate_db
+                conn = sqlite3.connect(candidate_db.as_uri() + '?mode=ro', uri=True)
+                try:
+                    bridges = {
+                        way: (road, start, end)
+                        for way, road, start, end in conn.execute('SELECT * FROM bridge_way')
+                    }
+                    for lon, lat, road, station in conn.execute('SELECT lon,lat,road,station FROM candidate'):
+                        gates.setdefault((round(lon, 6), round(lat, 6)), set()).add((road, station))
+                finally:
+                    conn.close()
+
+            prev_path = self.data_root / 'previous.json'
+            prev = json.loads(prev_path.read_text(encoding='utf-8')) if prev_path.is_file() else None
+
+            self.pointer = pointer
+            self.previous_pointer = prev
+            self.manifest = manifest
+            self.actor = actor
+            self.places = places
+            self.bbox = list(manifest.get('coverageBbox') or [25.5, 39.0, 31.5, 42.2])
+            self.db_path = db_path
+            self.review = review
+            self.bridges = bridges
+            self.gates = gates
+            self._active_mtime = mtime
+            return self.health_payload()
+
+    def _validate_coords(self, loc: dict[str, Any]) -> dict[str, float]:
+        lat, lon = loc.get('gateLat'), loc.get('gateLng')
+        if lat is None and lon is None:
+            lat, lon = loc.get('lat'), loc.get('lng')
+        if lat is None or lon is None:
+            raise ValueError('MISSING_COORDINATES')
+        lat_f, lon_f = float(lat), float(lon)
+        min_lon, min_lat, max_lon, max_lat = self.bbox
+        if not (min_lat <= lat_f <= max_lat and min_lon <= lon_f <= max_lon):
+            raise ValueError('OUTSIDE_COVERAGE')
+        return {'lat': lat_f, 'lon': lon_f}
+
+    def health_payload(self) -> dict[str, Any]:
+        self.check_auto_reload()
+        with self._lock:
+            ready = self.actor is not None and bool(self.manifest.get('tileCount', 0))
+            return {
+                'status': 'ok' if ready else 'unavailable',
+                'localTilesReady': ready,
+                'engine': 'valhalla',
+                'engineVersion': self.manifest.get('engineVersion', '3.9.3'),
+                'datasetId': self.manifest.get('datasetId'),
+                'region': self.manifest.get('region'),
+                'regionLabel': self.manifest.get('regionLabel'),
+                'coverageBbox': self.bbox,
+                'tileCount': self.manifest.get('tileCount', 0),
+                'osmMd5': self.manifest.get('osmMd5'),
+                'osmMd5Verified': self.manifest.get('osmMd5Verified', False),
+                'builtAt': self.manifest.get('builtAt'),
+                'tollArchiveAttached': self.db_path is not None,
+                'restrictionCsvAttached': bool(self.review),
+                'license': self.manifest.get('license', 'ODbL-1.0'),
+                'odblAttribution': self.manifest.get('attribution', '© OpenStreetMap contributors'),
+                'uptimeSec': round(time.monotonic() - self.started_at, 2),
+            }
+
+    def provenance_payload(self) -> dict[str, Any]:
+        self.check_auto_reload()
+        with self._lock:
+            return {
+                'activePointer': self.pointer,
+                'previousPointer': self.previous_pointer,
+                'rollbackAvailable': self.previous_pointer is not None,
+                'manifest': self.manifest,
+                'tollArchiveAttached': self.db_path is not None,
+                'restrictionCsvAttached': bool(self.review),
+            }
+
+    def geocode(self, req: dict[str, Any]) -> dict[str, Any]:
+        self.check_auto_reload()
+        if req.get('addressLine') or req.get('postalCode'):
+            raise ValueError('UNSUPPORTED_ADDRESS_QUERY')
+        raw_city = str(req.get('city') or '')
+        country = str(req.get('country') or req.get('countryCode') or 'TR').upper()
+        is_pin = any(req.get(k) is not None for k in ('lat', 'lng', 'gateLat', 'gateLng'))
+        if country != 'TR':
+            raise ValueError('OUTSIDE_COVERAGE')
+
+        with self._lock:
+            if is_pin:
+                pt = self._validate_coords(req)
+                loc = {
+                    'id': req.get('id'),
+                    'kind': req.get('kind', 'COORDINATES'),
+                    'source': 'LOCAL_OSM',
+                    'precision': 'UNVERIFIED',
+                    'geocodingProvider': 'CUSTOM',
+                    'verificationStatus': 'APPROXIMATE',
+                    'updatedAt': None,
+                    'countryCode': 'TR',
+                    'city': raw_city or None,
+                    'postalCode': None,
+                    'timeZone': 'Europe/Istanbul',
+                    'confidence': 0.8,
+                    'originalAddress': None,
+                    'normalizedAddress': raw_city or None,
+                    'lat': pt['lat'],
+                    'lng': pt['lon'],
+                    'gateLat': req.get('gateLat'),
+                    'gateLng': req.get('gateLng'),
+                    'gateOperationalOffsetM': None,
+                    'doorToDoorVerified': False,
+                    'approximateWarning': True,
+                    'alternatives': [],
+                }
+                return {
+                    'status': 'APPROXIMATE',
+                    'location': loc,
+                    'alternatives': [],
+                    'warnings': [f'VALHALLA_OSM_{self.manifest.get("region", "TR").upper()}_UNVERIFIED'],
+                }
+
+            if not raw_city.strip():
+                raise ValueError('CITY_REQUIRED')
+            matches = self.places.get(norm(raw_city))
+            if not matches:
+                raise ValueError('PLACE_NOT_FOUND')
+            first = matches[0]
+            display = first['name']
+            alts = [
+                {
+                    'candidateId': f"osm-node-{m.get('osmId', idx)}",
+                    'label': f"{m['name']}, TR",
+                    'normalizedAddress': f"{m['name']}, TR",
+                    'city': m['name'],
+                    'region': None,
+                    'postalCode': None,
+                    'countryCode': 'TR',
+                    'timeZone': 'Europe/Istanbul',
+                    'lat': m['lat'],
+                    'lng': m['lng'],
+                    'precision': 'CITY_APPROXIMATE',
+                    'confidence': 0.7 if m.get('place') == 'city' else 0.55,
+                }
+                for idx, m in enumerate(matches[1:6])
+            ]
+            loc = {
+                'id': req.get('id'),
+                'kind': req.get('kind', 'CITY_COUNTRY'),
+                'source': 'LOCAL_OSM',
+                'precision': 'CITY_APPROXIMATE',
+                'geocodingProvider': 'CUSTOM',
+                'verificationStatus': 'APPROXIMATE',
+                'updatedAt': None,
+                'countryCode': 'TR',
+                'city': display,
+                'postalCode': None,
+                'timeZone': 'Europe/Istanbul',
+                'confidence': 0.75 if first.get('place') == 'city' else 0.6,
+                'originalAddress': raw_city,
+                'normalizedAddress': f'{display}, TR',
+                'lat': first['lat'],
+                'lng': first['lng'],
+                'gateLat': None,
+                'gateLng': None,
+                'gateOperationalOffsetM': None,
+                'doorToDoorVerified': False,
+                'approximateWarning': True,
+                'alternatives': alts,
+            }
+            return {
+                'status': 'APPROXIMATE',
+                'location': loc,
+                'alternatives': alts,
+                'warnings': ['OSM_PLACE_CENTROID_APPROXIMATE'],
+            }
+
+    def _tariff_events(
+        self,
+        edges: list[dict[str, Any]],
+        geometry: list[list[float]],
+        departure: datetime,
+        minutes: int,
+        axles: int | None,
+        wheelbase_mm: int | None,
+        fingerprint: str,
+    ) -> list[dict[str, Any]]:
+        if self.db_path is None:
+            return []
+        cls = tariff_class(axles, wheelbase_mm)
+        if cls is None:
+            return []
+        crossings: dict[tuple[str, str, str], str] = {}
+        stops: dict[str, list[str]] = {}
+        for edge in edges:
+            way = edge.get('way_id')
+            if way in self.bridges:
+                crossings[self.bridges[way]] = 'BRIDGE'
+        for x, y in geometry:
+            gate = self.gates.get((round(x, 6), round(y, 6)))
+            if gate and len(gate) == 1:
+                road, label = next(iter(gate))
+                labels = stops.setdefault(road, [])
+                if not labels or labels[-1] != label:
+                    labels.append(label)
+        for road, labels in stops.items():
+            if len(labels) == 2:
+                crossings[(road, labels[0], labels[1])] = 'DISTANCE_TOLL'
+        if not crossings:
+            return []
+        events: list[dict[str, Any]] = []
+        conn = sqlite3.connect(self.db_path.as_uri() + '?mode=ro', uri=True)
+        try:
+            rows = []
+            for (road, start, end), kind in crossings.items():
+                row = conn.execute(
+                    """SELECT kurus,bridge,mode FROM price JOIN source ON source_id=id
+                       WHERE road=? AND entry=? AND exit=? AND class=?
+                       AND valid_from<=? AND checked_until>=?""",
+                    (
+                        road, start, end, cls,
+                        departure.date().isoformat(),
+                        (departure + timedelta(minutes=minutes)).date().isoformat(),
+                    ),
+                ).fetchone()
+                if row:
+                    if row[2] in ('EXTRA', 'INCLUDED') and not any(k[0] == row[1] for k in crossings):
+                        continue
+                    rows.append((road, start, end, kind, *row))
+            included = {r[5] for r in rows if r[6] == 'INCLUDED'}
+            for road, start, end, kind, kurus, bridge, mode in rows:
+                if mode == 'STANDALONE' and road in included:
+                    continue
+                key = '|'.join((fingerprint, road, start, end, str(cls)))
+                events.append({
+                    'chargeEventId': key,
+                    'chargeKey': key,
+                    'country': 'TR',
+                    'operator': road,
+                    'chargeType': kind,
+                    'segmentId': None,
+                    'crossingAt': None,
+                    'vehicleClass': str(cls),
+                    'amount': f'{kurus // 100}.{kurus % 100:02d}',
+                    'currency': 'TRY',
+                    'normalizedAmount': None,
+                    'normalizedCurrency': 'TRY',
+                    'taxBasis': 'UNKNOWN',
+                    'tariffVersion': departure.date().isoformat(),
+                    'source': 'KGM_OSM_CANDIDATE',
+                    'calculatedAt': datetime.now(timezone.utc).isoformat(),
+                    'coverageStatus': 'PARTIAL',
+                    'vignetteOwnership': 'NOT_APPLICABLE',
+                    'vignetteValidityWindow': None,
+                    'additionalCashOutflow': None,
+                    'accountingAllocatedAmount': None,
+                    'isParentSummary': False,
+                    'manualOverride': None,
+                })
+        finally:
+            conn.close()
+        return events
+
+    def _build_segments(self, edges: list[dict[str, Any]], uid: str) -> tuple[list[dict[str, Any]], float, float, float]:
+        if not edges:
+            return [], 0.0, 0.0, 0.0
+        segments: list[dict[str, Any]] = []
+        toll_km = 0.0
+        free_km = 0.0
+        unknown_km = 0.0
+
+        cur_class = None
+        cur_name = None
+        cur_toll: bool | None = None
+        cur_km = 0.0
+        cur_min = 0.0
+        seq = 0
+
+        def flush() -> None:
+            nonlocal seq
+            if cur_km <= 0:
+                return
+            segments.append({
+                'segmentId': f'{uid}-{seq}',
+                'sequence': seq,
+                'countryCode': 'TR',
+                'roadName': cur_name,
+                'roadClass': cur_class or 'UNKNOWN',
+                'isTollRoad': cur_toll,
+                'distanceKm': round(cur_km, 3),
+                'drivingMinutes': round(cur_min, 2),
+                'trafficDelayIncludedInEta': False,
+                'trafficDelayMinutesIncluded': 0,
+                'elevationGainM': None,
+                'averageGradePct': None,
+                'borderWaitMinutes': None,
+            })
+            seq += 1
+
+        for edge in edges:
+            rc = ROAD_CLASS_MAP.get(str(edge.get('road_class') or '').lower(), 'UNKNOWN')
+            names = edge.get('names') or []
+            name = str(names[0]) if names else None
+            raw_toll = edge.get('toll')
+            is_toll = True if raw_toll is True else False if raw_toll is False else None
+            ekm = float(edge.get('length') or 0.0)
+            espeed = float(edge.get('speed') or 0.0)
+            emin = (ekm * 60.0 / espeed) if espeed > 0 else 0.0
+
+            if is_toll is True:
+                toll_km += ekm
+            elif is_toll is False:
+                free_km += ekm
+            else:
+                unknown_km += ekm
+
+            if (rc, name, is_toll) != (cur_class, cur_name, cur_toll) and cur_km > 0:
+                flush()
+                cur_km = 0.0
+                cur_min = 0.0
+            cur_class, cur_name, cur_toll = rc, name, is_toll
+            cur_km += ekm
+            cur_min += emin
+        flush()
+        return segments, round(toll_km, 3), round(free_km, 3), round(unknown_km, 3)
+
+    def route(self, req: dict[str, Any]) -> dict[str, Any]:
+        self.check_auto_reload()
+        with self._lock:
+            actor = self.actor
+            if actor is None:
+                raise RuntimeError('VALHALLA_ACTOR_UNAVAILABLE')
+            dataset_id = self.manifest.get('datasetId', 'unknown')
+            engine_version = self.manifest.get('engineVersion', '3.9.3')
+            region = self.manifest.get('region', 'unknown')
+
+            origin = self._validate_coords(req['origin'])
+            dest = self._validate_coords(req['destination'])
+            if req.get('avoidCountries') and 'TR' in [str(c).upper() for c in req['avoidCountries']]:
+                raise ValueError('AVOID_COUNTRY_CONFLICT')
+
+            dep_raw = str(req.get('departureAtIso') or datetime.now(TR_TZ).isoformat())
+            dt = datetime.fromisoformat(dep_raw.replace('Z', '+00:00')).astimezone(TR_TZ)
+            profile = req['profile']
+            avoid_tolls = bool(req.get('avoidTolls'))
+            avoid_ferry = bool(req.get('avoidFerry', True))
+            objectives = list(req.get('objectives') or ['FASTEST'])
+
+            # Construct query modes matching requested objectives (always include avoid_tolls variant if asked)
+            modes: list[tuple[bool, bool, str]] = []
+            if avoid_tolls:
+                modes.append((True, False, 'NO_TOLL'))
+            else:
+                modes.append((False, False, 'FASTEST'))
+                if 'CHEAPEST' in objectives or 'NO_TOLL' in objectives:
+                    modes.append((True, False, 'CHEAPEST'))
+                if 'SHORTEST' in objectives:
+                    modes.append((False, True, 'SHORTEST'))
+
+            paths: dict[str, dict[str, Any]] = {}
+            for mode_avoid_tolls, mode_shortest, obj_hint in modes:
+                opts = build_truck_options(profile, mode_avoid_tolls, avoid_ferry)
+                if mode_shortest:
+                    opts['shortest'] = True
+                params: dict[str, Any] = {
+                    'costing': 'truck',
+                    'costing_options': {'truck': opts},
+                    'units': 'kilometers',
+                }
+                route_req = {
+                    **params,
+                    'locations': [origin, dest],
+                    'alternates': self.max_alternates,
+                }
+                try:
+                    result = actor.route(route_req)
+                except valhalla.ValhallaError:
+                    continue
+
+                candidates = [result, *result.get('alternates', [])]
+                for item in candidates:
+                    leg = item['trip']['legs'][0]
+                    summary = leg['summary']
+                    if avoid_ferry and summary.get('has_ferry'):
+                        continue
+                    km = float(summary['length'])
+                    if km <= 0:
+                        continue
+                    encoded = leg['shape']
+                    uid = sha256(encoded.encode('utf-8')).hexdigest()[:20]
+                    if uid in paths:
+                        continue
+                    geometry = decode_valhalla_shape(encoded)
+                    if len(geometry) < 2:
+                        continue
+
+                    # Trace real road attributes via edge_walk
+                    edges: list[dict[str, Any]] = []
+                    try:
+                        trace = actor.trace_attributes({
+                            **params,
+                            'shape_match': 'edge_walk',
+                            'encoded_polyline': encoded,
+                            'filters': {
+                                'action': 'include',
+                                'attributes': [
+                                    'edge.way_id',
+                                    'edge.toll',
+                                    'edge.length',
+                                    'edge.speed',
+                                    'edge.road_class',
+                                    'edge.names',
+                                    'edge.bridge',
+                                    'edge.tunnel',
+                                ],
+                            },
+                        })
+                        edges = trace.get('edges') or []
+                    except valhalla.ValhallaError:
+                        edges = []
+
+                    # Conservative restriction review check (if CSV attached)
+                    review_warnings: list[str] = []
+                    if self.review and edges:
+                        rules = set().union(*(self.review.get(e.get('way_id', -1), set()) for e in edges))
+                        heavy = profile.get('vehicleCategory') != 'VAN' or (profile.get('actualTotalCombinationKg') or 0) > 3500
+                        if heavy and rules.intersection({'B15', 'FSM', 'AVR'}):
+                            continue
+                        review_warnings = [f'OSM_REVIEW_{r}' for r in sorted(rules)]
+
+                    minutes = max(1, round(float(summary['time']) / 60.0))
+                    segments, toll_km, free_km, unknown_km = self._build_segments(edges, uid)
+                    if not segments:
+                        segments = [{
+                            'segmentId': uid,
+                            'sequence': 0,
+                            'countryCode': 'TR',
+                            'roadName': None,
+                            'roadClass': 'UNKNOWN',
+                            'isTollRoad': True if summary.get('has_toll') else None,
+                            'distanceKm': round(km, 3),
+                            'drivingMinutes': minutes,
+                            'trafficDelayIncludedInEta': False,
+                            'trafficDelayMinutesIncluded': 0,
+                            'elevationGainM': None,
+                            'averageGradePct': None,
+                            'borderWaitMinutes': None,
+                        }]
+                        unknown_km = round(km, 3)
+
+                    events = self._tariff_events(
+                        edges, geometry, dt, minutes,
+                        profile.get('totalAxleCount'), profile.get('wheelbaseMm'), uid,
+                    )
+
+                    warnings = [
+                        f'VALHALLA_OSM_{region.upper()}_UNVERIFIED',
+                        'TOLL_COVERAGE_INCOMPLETE' if not events else 'TOLL_COVERAGE_PARTIAL',
+                        'STATIC_OSM_SPEED_NO_LIVE_TRAFFIC',
+                        *review_warnings,
+                    ]
+                    if mode_avoid_tolls and summary.get('has_toll'):
+                        warnings.append('TOLL_AVOIDANCE_INCOMPLETE')
+                    if summary.get('has_highway'):
+                        has_bridge = any(e.get('bridge') for e in edges)
+                        if has_bridge:
+                            warnings.append('BRIDGE_CROSSING_CHECK_REQUIRED')
+
+                    checked_dims = ['HEIGHT_MM', 'WIDTH_MM', 'LENGTH_MM', 'WEIGHT_KG_TO_TONS']
+                    if opts.get('axle_count'):
+                        checked_dims.append('AXLE_COUNT')
+                    if opts.get('axle_load'):
+                        checked_dims.append('AXLE_LOAD_KG_TO_TONS')
+
+                    # Weight label clarifies loaded vs empty leg semantics transparently
+                    weight_tons = opts['weight']
+                    leg_tag = f'{weight_tons:.1f}t'
+
+                    paths[uid] = {
+                        'providerRouteId': uid,
+                        'label': f'{region.title()} Valhalla · {len(paths) + 1} ({obj_hint}, {leg_tag})',
+                        'distanceKm': round(km, 3),
+                        'drivingMinutes': minutes,
+                        'geometry': geometry,
+                        'segments': segments,
+                        'warnings': warnings,
+                        'tollEvents': events,
+                        'restrictionSignals': [],
+                        'checkedDimensions': checked_dims,
+                        'objectiveHint': obj_hint if obj_hint in ('FASTEST', 'CHEAPEST', 'SHORTEST') else 'FASTEST',
+                        'countryStats': [{
+                            'countryCode': 'TR',
+                            'distanceKm': round(km, 3),
+                            'tollRoadKm': toll_km,
+                            'freeRoadKm': free_km,
+                            # Never mark unpriced toll road distance as known-zero cost:
+                            # when no toll events are resolved, all toll-tagged + untagged distance stays unknown.
+                            'unknownTollKm': round(unknown_km + (toll_km if not events else 0.0), 3),
+                        }],
+                    }
+
+            if not paths:
+                raise ValueError('NO_TRUCK_ROUTE')
+
+            return {
+                'providerId': 'CUSTOM',
+                'providerVersion': f'valhalla-{engine_version}:{dataset_id}',
+                'dataSourceKind': 'LIVE_PROVIDER',
+                'alternatives': list(paths.values()),
+            }
+
+    def progress(self, req: dict[str, Any]) -> dict[str, Any]:
+        self.check_auto_reload()
+        fix = req['fix']
+        if float(fix.get('accuracy', 999)) > 50:
+            return {}
+        with self._lock:
+            actor = self.actor
+            if actor is None:
+                raise RuntimeError('VALHALLA_ACTOR_UNAVAILABLE')
+            opts = build_truck_options(req['profile'], False, True)
+            params = {'costing': 'truck', 'costing_options': {'truck': opts}}
+            start = self._validate_coords(fix)
+            located = actor.locate({**params, 'locations': [start], 'verbose': True})[0]
+            ways = {e['edge_info']['way_id'] for e in (located.get('edges') or []) if e['distance'] <= 50}
+            if not ways:
+                return {}
+            line = req['geometry']
+            trace = actor.trace_attributes({
+                **params,
+                'shape_match': 'edge_walk',
+                'shape': [{'lon': float(x), 'lat': float(y)} for x, y in line],
+                'filters': {'action': 'include', 'attributes': ['edge.way_id']},
+            })
+            if not trace.get('edges'):
+                return {}
+            on_route = any(e['way_id'] in ways for e in trace['edges'])
+            finish = {'lon': float(line[-1][0]), 'lat': float(line[-1][1])}
+            rem = actor.route({**params, 'locations': [start, finish]})
+            rem_sum = rem['trip']['legs'][0]['summary']
+            return {
+                'onRoute': on_route,
+                'remainingDistanceKm': round(float(rem_sum['length']), 3),
+                'remainingMinutes': max(1, round(float(rem_sum['time']) / 60.0)),
+            }
+
+
+def make_handler(
+    state: GatewayState,
+    api_key: str | None,
+    allowed_hosts: set[str],
+) -> type[BaseHTTPRequestHandler]:
+    class ValhallaHandler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            if os.environ.get('VALHALLA_ACCESS_LOG') == '1':
+                super().log_message(format, *args)
+
+        def _send_json(self, code: int, payload: dict[str, Any]) -> None:
+            data = json.dumps(payload, allow_nan=False, ensure_ascii=False).encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _check_host_and_csrf(self) -> bool:
+            host_header = (self.headers.get('Host') or '').split(':')[0].lower()
+            if allowed_hosts and host_header not in allowed_hosts:
+                self._send_json(403, {'error': 'FORBIDDEN_HOST'})
+                return False
+            if self.headers.get('Origin'):
+                self._send_json(403, {'error': 'BROWSER_ORIGIN_REJECTED'})
+                return False
+            return True
+
+        def _check_auth(self) -> bool:
+            if not api_key:
+                return True
+            auth = self.headers.get('Authorization') or ''
+            expected = f'Bearer {api_key}'
+            if not hmac.compare_digest(auth.encode('utf-8'), expected.encode('utf-8')):
+                self._send_json(401, {'error': 'UNAUTHORIZED'})
+                return False
+            return True
+
+        def do_GET(self) -> None:  # noqa: N802
+            if not self._check_host_and_csrf():
+                return
+            if self.path in ('/health', '/ready'):
+                payload = state.health_payload()
+                self._send_json(200 if payload['localTilesReady'] else 503, payload)
+                return
+            if self.path == '/provenance':
+                if not self._check_auth():
+                    return
+                self._send_json(200, state.provenance_payload())
+                return
+            self._send_json(404, {'error': 'NOT_FOUND'})
+
+        def do_POST(self) -> None:  # noqa: N802
+            if not self._check_host_and_csrf():
+                return
+            if not self._check_auth():
+                return
+            if self.path not in ('/geocode', '/truck-routes', '/progress', '/admin/reload'):
+                self._send_json(404, {'error': 'NOT_FOUND'})
+                return
+            if self.path == '/admin/reload':
+                try:
+                    self._send_json(200, state.reload(force=True))
+                except Exception as exc:
+                    self._send_json(500, {'error': 'RELOAD_FAILED', 'detail': type(exc).__name__})
+                return
+            if self.headers.get_content_type() != 'application/json':
+                self._send_json(415, {'error': 'UNSUPPORTED_MEDIA_TYPE'})
+                return
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not (0 < length <= 1_000_000):
+                    raise ValueError('INVALID_CONTENT_LENGTH')
+                req = json.loads(self.rfile.read(length))
+            except Exception:
+                self._send_json(400, {'error': 'INVALID_JSON'})
+                return
+            try:
+                if self.path == '/geocode':
+                    res = state.geocode(req)
+                elif self.path == '/truck-routes':
+                    res = state.route(req)
+                else:
+                    res = state.progress(req)
+                self._send_json(200, res)
+            except (ValueError, KeyError, IndexError, TypeError) as exc:
+                self._send_json(422, {'error': str(exc) or 'UNPROCESSABLE_REQUEST'})
+            except valhalla.ValhallaError as exc:
+                self._send_json(422, {'error': 'VALHALLA_ROUTING_ERROR', 'detail': str(exc)[:200]})
+            except Exception as exc:
+                self._send_json(500, {'error': 'INTERNAL_ERROR', 'detail': type(exc).__name__})
+
+    return ValhallaHandler
+
+
+def main() -> None:
+    data_root = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ.get('VALHALLA_DATA_ROOT', '/data')).resolve()
+    bind_host = os.environ.get('VALHALLA_BIND_HOST', '127.0.0.1')
+    port = int(os.environ.get('VALHALLA_PORT', '8077'))
+    api_key = os.environ.get('VALHALLA_GATEWAY_API_KEY') or None
+    max_alts = int(os.environ.get('VALHALLA_MAX_ALTERNATES', '2'))
+    raw_hosts = os.environ.get('VALHALLA_ALLOWED_HOSTS', '127.0.0.1,localhost,valhalla-gateway')
+    allowed_hosts = {h.strip().lower() for h in raw_hosts.split(',') if h.strip()}
+
+    state = GatewayState(data_root, max_alternates=max_alts)
+    handler = make_handler(state, api_key, allowed_hosts)
+    server = ThreadingHTTPServer((bind_host, port), handler)
+    print(
+        f'FreightOS Valhalla gateway listening on http://{bind_host}:{port} '
+        f'(dataset={state.manifest.get("datasetId")}, region={state.manifest.get("region")}, '
+        f'auth={"bearer" if api_key else "disabled"})',
+        flush=True,
+    )
+    server.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

@@ -171,6 +171,7 @@ Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu al�
 - **TCMB Döviz Kurları (`today.xml`):** Resmî kamu verisi, kaynak atfı ile kullanılır.
 - **EPDK API Gateway (`lpgBayiSatisFiyatBultenGunluk`, `petrolPiyasasiIllereGoreAkaryakitFiyatlari`):** Resmî kamu web servisi; hız sınırına (`HTTP 429`) uyulur.
 - **KGM 2026 Geçiş Ücretleri PDF'leri (`www.kgm.gov.tr`):** Resmî kamu tarifesi; PDF'ler depoya gömülmez, SHA-256 ile kaynak izlenebilirliği tutulur. `scripts/extract-kgm-2026-tariffs.py` yerel Python `pymupdf` kullanır.
-- **Geofabrik Türkiye OSM (`turkey-latest.osm.pbf`):** ODbL 1.0 (atıf ve share-alike hukuki incelemesi üretim öncesi zorunludur).
-- **Valhalla (`valhalla/valhalla` 3.9.3):** MIT (yerel/self-hosted derleme; ikili dosya depoda barındırılmaz).
+- **Geofabrik Türkiye OSM (`turkey-latest.osm.pbf`):** ODbL 1.0 (atıf ve share-alike hukuki incelemesi üretim öncesi zorunludur; LD-02 doğrulaması MD5 `a1a0119710114b7ca5b20ec9da4b2c0d`, yerel veri setleri Git dışında tutulur).
+- **Valhalla (`valhalla/valhalla` / `pyvalhalla==3.9.3`):** MIT (`infrastructure/valhalla/` Docker konteyneri ile yerel/self-hosted çalıştırılır; ikili dosya veya tile verisi depoda barındırılmaz).
+- **osmium-tool / pyosmium (`osmium==4.4.0`):** GPL-3.0 (`osmium-tool` ayrı CLI aracı olarak Docker imajında) / BSD-2-Clause (`pyosmium` Python bağlaması); yalnız yerel veri hazırlığında kullanılır, uygulamayla dağıtılmaz.
 - **Open-Meteo (`api.open-meteo.com` / `open-meteo/open-meteo`):** AGPLv3 / CC BY 4.0 — ücretsiz uç nokta **yalnız ticari olmayan izole geliştirme** şema doğrulamasında kullanılır (`DEMO_ONLY`); üretimde ticari abonelik veya self-hosted kurulum zorunludur.
