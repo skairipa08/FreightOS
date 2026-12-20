@@ -19,6 +19,7 @@
     "seed.ts",
     "cleanup.ts",
     "catalog-cli.ts",
+    "live-data-cli.ts",
     "marketplace-pilot.ts"
   ]
 }

@@ -31,6 +31,8 @@ import { analytics } from './billing-report';
 import { computeUnitEconomics, reconcileSupplierBill, recordMeterEvent } from './unit-economics';
 import { CONFIG, ConfigModule, type Config } from './config';
 import { buildOperationsReadinessSnapshot } from './operations-readiness';
+import { LiveDataModule } from './live-data/controller';
+import { LiveDataService } from './live-data/service';
 import { Database, DatabaseModule } from './database';
 import { canonical, json } from './finance-estimates';
 import { SchemaPipe, type ApiRequest } from './http';
@@ -52,6 +54,7 @@ class BillingController {
     private db: Database,
     private store: OperationsStore,
     private audit: AuditLogs,
+    private liveData: LiveDataService,
   ) {}
   @Get('pricing')
   async pricing() {
@@ -152,13 +155,21 @@ class BillingController {
     } catch {
       dbReady = false;
     }
+    let liveDataSnapshot;
+    if (dbReady) {
+      try {
+        liveDataSnapshot = await this.liveData.getSnapshot();
+      } catch {
+        liveDataSnapshot = undefined;
+      }
+    }
     return {
       policy,
       version,
       requests,
       ...(await analytics(this.db, policy.currency)),
       unitEconomics: await computeUnitEconomics(this.db, policy),
-      operationsStatus: buildOperationsReadinessSnapshot(this.config, dbReady),
+      operationsStatus: buildOperationsReadinessSnapshot(this.config, dbReady, process.env, liveDataSnapshot),
     };
   }
 
@@ -402,7 +413,7 @@ async function postLedger(
   );
 }
 @Module({
-  imports: [ConfigModule, AuthorizationModule, DatabaseModule, OperationsStoreModule],
+  imports: [ConfigModule, AuthorizationModule, DatabaseModule, OperationsStoreModule, LiveDataModule],
   controllers: [BillingController],
 })
 export class BillingModule {}

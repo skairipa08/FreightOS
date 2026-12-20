@@ -542,6 +542,65 @@ export function UnitEconomicsPanel({ data, operationsStatus, policy, version, tr
               </li>
             ))}
           </ul>
+
+          {operationsStatus.liveData && (
+            <>
+              <div className="bill-line" style={{ marginTop: 20 }}>
+                <h4>{t('Canlı veri sağlayıcı sağlığı ve kapsama (LD-01)', 'Live data provider health & coverage (LD-01)')}</h4>
+                <span className="bill-badge">
+                  {t(
+                    `${operationsStatus.liveData.liveProviderCount} güncel · ${operationsStatus.liveData.degradedOrBlockedCount} eksik/engelli · ${operationsStatus.liveData.totalPersistedRecords} kayıt`,
+                    `${operationsStatus.liveData.liveProviderCount} live/fresh · ${operationsStatus.liveData.degradedOrBlockedCount} degraded/blocked · ${operationsStatus.liveData.totalPersistedRecords} records`,
+                  )}
+                </span>
+              </div>
+              <div className="bill-scroll" style={{ marginTop: 8 }}>
+                <table className="bill-table">
+                  <thead>
+                    <tr>
+                      <th>{t('Sağlayıcı', 'Provider')}</th>
+                      <th>{t('Durum', 'Freshness')}</th>
+                      <th>{t('Kapsam', 'Coverage')}</th>
+                      <th>{t('Son başarılı senk.', 'Last successful sync')}</th>
+                      <th>{t('Lisans / Engel', 'License / Blockers')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {operationsStatus.liveData.providers.map((lp) => (
+                      <tr key={lp.providerId}>
+                        <td>
+                          <strong>{tr ? lp.labelTr : lp.labelEn}</strong>
+                          <br />
+                          <small>{lp.providerId}</small>
+                        </td>
+                        <td>
+                          <span className="bill-badge">
+                            {lp.freshness}
+                            {lp.isNonCommercialDev ? ` (${t('Geliştirme', 'Dev')})` : ''}
+                          </span>
+                        </td>
+                        <td>{tr ? lp.coverageSummaryTr : lp.coverageSummaryEn}</td>
+                        <td>
+                          {lp.lastSuccessfulSyncAt
+                            ? lp.lastSuccessfulSyncAt.slice(0, 16).replace('T', ' ') + ' UTC'
+                            : t('Yok', 'None')}
+                        </td>
+                        <td>
+                          <small>{lp.licenseTag}</small>
+                          {(tr ? lp.blockersTr : lp.blockersEn).length > 0 && (
+                            <>
+                              <br />
+                              <small>{(tr ? lp.blockersTr : lp.blockersEn).join(' · ')}</small>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </article>
       )}
     </div>

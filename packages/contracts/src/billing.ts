@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { code } from 'currency-codes';
+import { liveDataSnapshotSchema } from './live-data';
 
 const count = z.int().nonnegative().max(1e12);
 const amount = count.max(1e10);
@@ -372,6 +373,7 @@ export const operationsReadinessSchema = z.object({
   unitCostsConfigured: z.record(z.string(), z.boolean()),
   providers: z.array(operationsProviderStatusSchema),
   releaseGates: z.array(operationsReleaseGateSchema),
+  liveData: liveDataSnapshotSchema.optional(),
 });
 
 export const billingCenter = z.object({

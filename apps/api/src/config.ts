@@ -51,6 +51,14 @@ const schema = z.object({
   WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED: z.enum(['true', 'false']).optional(),
   WEATHER_OPEN_METEO_BASE_URL: z.url().optional(),
   WEATHER_OPEN_METEO_API_KEY: z.string().trim().min(1).optional(),
+  LIVE_DATA_SCHEDULER_ENABLED: z.enum(['true', 'false']).optional(),
+  LIVE_DATA_ALLOW_NON_COMMERCIAL_DEV: z.enum(['true', 'false']).optional(),
+  LIVE_DATA_SYNC_INTERVAL_MINUTES: z.string().regex(/^\d{1,4}$/).transform(Number).pipe(z.number().int().min(15).max(1440)).default(360),
+  LIVE_DATA_EPDK_PROVINCES: z.string().trim().optional(),
+  LIVE_DATA_KGM_TARIFFS_JSON: z.string().trim().optional(),
+  LIVE_DATA_HTTP_TIMEOUT_MS: z.string().regex(/^\d{3,6}$/).transform(Number).pipe(z.number().int().min(1000).max(60000)).default(15000),
+  LIVE_DATA_MAX_RETRIES: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(0).max(5)).default(2),
+  LIVE_DATA_PRODUCTION_GATE: z.enum(['true', 'false']).optional(),
   EMAIL_PROVIDER: z.enum(['LOCAL_MAILBOX', 'RESEND', 'WEBHOOK', 'UNCONFIGURED']).optional(),
   EMAIL_FROM_ADDRESS: z.string().trim().min(3).optional(),
   RESEND_API_KEY: z.string().trim().min(1).optional(),
@@ -171,6 +179,20 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       weatherOpenMeteoCommercialConfirmed: config.WEATHER_OPEN_METEO_COMMERCIAL_CONFIRMED === 'true',
       weatherOpenMeteoBaseUrl: config.WEATHER_OPEN_METEO_BASE_URL,
       weatherOpenMeteoApiKey: config.WEATHER_OPEN_METEO_API_KEY,
+    },
+    liveData: {
+      schedulerEnabled: config.LIVE_DATA_SCHEDULER_ENABLED === 'true',
+      allowNonCommercialDev: config.NODE_ENV !== 'production' && config.LIVE_DATA_ALLOW_NON_COMMERCIAL_DEV === 'true',
+      syncIntervalMinutes: config.LIVE_DATA_SYNC_INTERVAL_MINUTES,
+      epdkProvinces: config.LIVE_DATA_EPDK_PROVINCES
+        ? config.LIVE_DATA_EPDK_PROVINCES.split(',')
+            .map(s => Number(s.trim()))
+            .filter(n => Number.isInteger(n) && n >= 1 && n <= 81)
+        : [34, 6, 35, 16, 41],
+      kgmTariffsJsonPath: config.LIVE_DATA_KGM_TARIFFS_JSON ?? null,
+      httpTimeoutMs: config.LIVE_DATA_HTTP_TIMEOUT_MS,
+      maxRetries: config.LIVE_DATA_MAX_RETRIES,
+      productionGateOpen: config.LIVE_DATA_PRODUCTION_GATE === 'true',
     },
     messaging: {
       email: {

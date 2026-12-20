@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import type { LiveDataSnapshot } from '@freightos/contracts';
 import type { Config } from './config';
 
 /**
@@ -9,6 +10,7 @@ export function buildOperationsReadinessSnapshot(
   config: Config,
   databaseReady: boolean,
   env: NodeJS.ProcessEnv = process.env,
+  liveData?: LiveDataSnapshot,
 ) {
   const s3Configured = Boolean(
     config.documents.s3.endpoint
@@ -169,5 +171,6 @@ export function buildOperationsReadinessSnapshot(
       legalGate('LEGAL_APPROVAL_FREIGHTPAYMENTS', 'Hukuk: Navlun ödeme aracılığı', 'Legal: Freight payment intermediation'),
       legalGate('LEGAL_APPROVAL_REGULATED', 'Hukuk: Düzenlemeye tabi hizmetler', 'Legal: Regulated services'),
     ],
+    ...(liveData ? { liveData } : {}),
   };
 }

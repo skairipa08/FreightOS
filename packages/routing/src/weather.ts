@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type {
   DataProvenance,
   SegmentWeatherSample,
@@ -56,34 +57,109 @@ export function computeHeadwindAndCrosswind(params: {
   };
 }
 
+const openMeteoHourlyResponseSchema = z.object({
+  latitude: z.number(),
+  longitude: z.number(),
+  elevation: z.number().optional(),
+  generationtime_ms: z.number().optional(),
+  timezone: z.string().optional(),
+  hourly: z.object({
+    time: z.array(z.string()),
+    temperature_2m: z.array(z.number().nullable()).optional(),
+    precipitation: z.array(z.number().nullable()).optional(),
+    wind_speed_10m: z.array(z.number().nullable()).optional(),
+    wind_direction_10m: z.array(z.number().nullable()).optional(),
+  }),
+});
+
+export type OpenMeteoHourlyResponse = z.infer<typeof openMeteoHourlyResponseSchema>;
+
 /**
- * Open-Meteo adapter skeleton respecting commercial license terms and forecast horizon limits.
- * Refuses to make live HTTP requests unless BOTH `commercialLicenseConfirmed` AND `baseUrl` are configured.
+ * Open-Meteo adapter respecting commercial license terms and forecast horizon limits.
+ * Refuses to make live HTTP requests unless:
+ *  - BOTH `commercialLicenseConfirmed` AND `baseUrl` are configured (commercial/self-hosted mode), OR
+ *  - `allowNonCommercialDev` is explicitly enabled (isolated dev verification only, never production).
  */
 export class OpenMeteoWeatherAdapter implements WeatherProvider {
   readonly providerId = 'OPEN_METEO';
   readonly isSyntheticTestOnly = false;
   readonly horizonLimitHours: number = 384; // 16-day standard numerical forecast horizon
   readonly configured: boolean;
+  readonly commercialMode: boolean;
+  readonly isNonCommercialDev: boolean;
+  private readonly baseUrl: string;
+  private readonly apiKey?: string;
+  private readonly fetcher: typeof fetch;
+  private readonly timeoutMs: number;
+  private readonly cacheTtlMs: number;
+  private readonly maxRetries: number;
+  private readonly cache = new Map<string, { until: number; retrievedAt: string; data: OpenMeteoHourlyResponse }>();
 
   constructor(
-    private readonly config: {
+    config: {
       commercialLicenseConfirmed?: boolean;
+      allowNonCommercialDev?: boolean;
       baseUrl?: string;
       apiKey?: string;
       horizonLimitHours?: number;
+      timeoutMs?: number;
+      cacheTtlMs?: number;
+      maxRetries?: number;
+      fetcher?: typeof fetch;
     } = {},
   ) {
-    this.configured = Boolean(config.commercialLicenseConfirmed && config.baseUrl);
+    this.commercialMode = Boolean(config.commercialLicenseConfirmed && config.baseUrl);
+    this.isNonCommercialDev = !this.commercialMode && Boolean(config.allowNonCommercialDev);
+    this.configured = this.commercialMode || this.isNonCommercialDev;
+    this.baseUrl = (config.baseUrl ?? 'https://api.open-meteo.com/v1/forecast').replace(/\/$/, '');
+    this.apiKey = config.apiKey;
+    this.fetcher = config.fetcher ?? fetch;
+    this.timeoutMs = config.timeoutMs ?? 6000;
+    this.cacheTtlMs = config.cacheTtlMs ?? 15 * 60 * 1000;
+    this.maxRetries = config.maxRetries ?? 1;
     if (config.horizonLimitHours) {
       this.horizonLimitHours = config.horizonLimitHours;
     }
+  }
+
+  private async fetchGrid(latKey: string, lonKey: string, forecastDays: number): Promise<OpenMeteoHourlyResponse | null> {
+    const url = new URL(this.baseUrl);
+    url.searchParams.set('latitude', latKey);
+    url.searchParams.set('longitude', lonKey);
+    url.searchParams.set('hourly', 'temperature_2m,precipitation,wind_speed_10m,wind_direction_10m');
+    url.searchParams.set('wind_speed_unit', 'kmh');
+    url.searchParams.set('timezone', 'UTC');
+    url.searchParams.set('forecast_days', String(Math.max(1, Math.min(16, forecastDays))));
+    if (this.commercialMode && this.apiKey) {
+      url.searchParams.set('apikey', this.apiKey);
+    }
+
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      try {
+        const res = await this.fetcher(url.toString(), {
+          headers: { Accept: 'application/json', 'User-Agent': 'FreightOS-Weather/1.0' },
+          signal: AbortSignal.timeout(this.timeoutMs),
+          redirect: 'error',
+        });
+        if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
+          continue;
+        }
+        if (!res.ok) return null;
+        const json = await res.json();
+        const parsed = openMeteoHourlyResponseSchema.safeParse(json);
+        return parsed.success ? parsed.data : null;
+      } catch {
+        if (attempt >= this.maxRetries) return null;
+      }
+    }
+    return null;
   }
 
   async getBatchForecast(
     specs: readonly AdaptiveWeatherSampleSpec[],
     options: WeatherBatchQueryOptions,
   ): Promise<WeatherBatchResult> {
+    const sourceVersion = this.commercialMode ? 'open-meteo-v1-commercial' : 'open-meteo-v1-noncommercial-dev';
     if (!this.configured) {
       return {
         providerId: this.providerId,
@@ -108,16 +184,148 @@ export class OpenMeteoWeatherAdapter implements WeatherProvider {
       };
     }
 
-    // Production live HTTP fetch would batch coordinates + hourly window here; still offline-guarded.
+    const nowMs = Date.parse(options.nowUtc);
+    const asOfMs = options.quoteAsOfUtc ? Date.parse(options.quoteAsOfUtc) : nowMs;
+    const samples: SegmentWeatherSample[] = [];
+    let batchQueryCount = 0;
+
+    const maxHorizonHours = specs.reduce((max, s) => {
+      const h = (Date.parse(s.etaUtc) - asOfMs) / 3_600_000;
+      return h > max && h <= this.horizonLimitHours ? h : max;
+    }, 24);
+    const defaultForecastDays = Math.min(16, Math.max(2, Math.ceil((maxHorizonHours + 24) / 24)));
+
+    for (const spec of specs) {
+      const etaMs = Date.parse(spec.etaUtc);
+      const horizonHours = (etaMs - asOfMs) / 3_600_000;
+      if (etaMs < asOfMs - 3_600_000 || horizonHours > this.horizonLimitHours) {
+        samples.push({
+          ...spec,
+          temperatureC: null,
+          rainMmPerHr: null,
+          snowCmPerHr: null,
+          visibilityM: null,
+          windSpeedKmh: null,
+          windFromDeg: null,
+          windGustKmh: null,
+          icingRisk: 'UNKNOWN',
+          headwindKmh: null,
+          crosswindKmh: null,
+          forecastIssuedAt: null,
+          forecastValidAt: null,
+          horizonExceeded: horizonHours > this.horizonLimitHours,
+          provenance: {
+            source: 'OPEN_METEO',
+            sourceVersion,
+            retrievedAt: options.nowUtc,
+            validFrom: null,
+            validTo: null,
+            forecastIssuedAt: null,
+            forecastValidAt: null,
+            confidence: 'UNAVAILABLE',
+            coverage: 'UNAVAILABLE',
+            valueKind: 'MISSING',
+            assumption: 'Forecast ETA outside supported Open-Meteo horizon.',
+            modelVersion: 'open-meteo-v1',
+          },
+        });
+        continue;
+      }
+
+      // Coarse grid only — never send vehicle, driver, or tenant identifiers externally.
+      const latKey = spec.lat.toFixed(2);
+      const lonKey = spec.lng.toFixed(2);
+      const cacheKey = `${latKey}:${lonKey}`;
+      let cached = this.cache.get(cacheKey);
+      if (!cached || cached.until <= nowMs) {
+        if (batchQueryCount >= 8) continue;
+        batchQueryCount++;
+        const fetched = await this.fetchGrid(latKey, lonKey, defaultForecastDays);
+        if (!fetched) continue;
+        cached = {
+          until: nowMs + this.cacheTtlMs,
+          retrievedAt: options.nowUtc,
+          data: fetched,
+        };
+        if (this.cache.size >= 512) {
+          for (const [k, v] of this.cache) {
+            if (v.until <= nowMs) this.cache.delete(k);
+          }
+        }
+        this.cache.set(cacheKey, cached);
+      }
+
+      const hourly = cached.data.hourly;
+      const targetHour = new Date(etaMs).toISOString().slice(0, 13);
+      let idx = hourly.time.findIndex((t) => t.startsWith(targetHour));
+      if (idx === -1) continue;
+
+      const temp = hourly.temperature_2m?.[idx] ?? null;
+      const precip = hourly.precipitation?.[idx] ?? null;
+      const windSpeed = hourly.wind_speed_10m?.[idx] ?? null;
+      const windDir = hourly.wind_direction_10m?.[idx] ?? null;
+      const { headwindKmh, crosswindKmh } = computeHeadwindAndCrosswind({
+        windSpeedKmh: windSpeed,
+        windFromDeg: windDir,
+        segmentBearingDeg: null,
+      });
+      const validFrom = `${hourly.time[idx]}:00Z`.replace(':00:00Z', ':00Z');
+      const validTo = new Date(Date.parse(validFrom) + 3_600_000).toISOString();
+      const icingRisk = temp === null
+        ? 'UNKNOWN'
+        : temp <= 0 && (precip ?? 0) > 0
+          ? 'HIGH'
+          : temp <= 2 && (precip ?? 0) > 0
+            ? 'MODERATE'
+            : 'LOW';
+
+      samples.push({
+        ...spec,
+        temperatureC: temp,
+        rainMmPerHr: temp !== null && temp > 1 ? precip : null,
+        snowCmPerHr: null,
+        visibilityM: null,
+        windSpeedKmh: windSpeed,
+        windFromDeg: windDir,
+        windGustKmh: null,
+        icingRisk,
+        headwindKmh,
+        crosswindKmh,
+        forecastIssuedAt: cached.retrievedAt,
+        forecastValidAt: validFrom,
+        horizonExceeded: false,
+        provenance: {
+          source: 'OPEN_METEO',
+          sourceVersion,
+          retrievedAt: cached.retrievedAt,
+          validFrom,
+          validTo,
+          forecastIssuedAt: cached.retrievedAt,
+          forecastValidAt: validFrom,
+          confidence: this.commercialMode ? 'MEDIUM' : 'LOW',
+          coverage: 'PARTIAL',
+          valueKind: 'ESTIMATED',
+          assumption: this.commercialMode
+            ? 'Open-Meteo commercial/self-hosted hourly grid forecast (CC BY 4.0).'
+            : 'NON_COMMERCIAL_DEV: Open-Meteo free public endpoint used strictly for isolated development schema verification (not licensed for production commercial traffic).',
+          modelVersion: 'open-meteo-v1',
+        },
+      });
+    }
+
+    const validCount = samples.filter((s) => s.temperatureC !== null || s.windSpeedKmh !== null).length;
+    const coverageStatus: WeatherSummary['coverageStatus'] =
+      validCount === 0 ? 'UNAVAILABLE' : validCount < specs.length ? 'PARTIAL' : 'FULL';
+
     return {
       providerId: this.providerId,
-      coverageStatus: 'UNAVAILABLE',
-      batchQueryCount: specs.length > 0 ? 1 : 0,
+      coverageStatus,
+      batchQueryCount,
       horizonLimitHours: this.horizonLimitHours,
-      samples: [],
-      provenance: {
+      samples,
+      provenance: samples.find((s) => s.temperatureC !== null)?.provenance ?? {
         source: 'OPEN_METEO',
-        sourceVersion: 'open-meteo-v1-commercial',
+        sourceVersion,
         retrievedAt: options.nowUtc,
         validFrom: null,
         validTo: null,
@@ -126,7 +334,7 @@ export class OpenMeteoWeatherAdapter implements WeatherProvider {
         confidence: 'UNAVAILABLE',
         coverage: 'UNAVAILABLE',
         valueKind: 'MISSING',
-        assumption: 'External weather endpoint unreachable or unverified in sandbox (`BLOCKED_EXTERNAL_PROVIDER`).',
+        assumption: 'Open-Meteo did not return usable hourly rows for requested corridor coordinates.',
         modelVersion: 'open-meteo-v1',
       },
     };

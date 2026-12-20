@@ -165,3 +165,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## PR-07
 
 Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu alınmadı. 21st.dev örnekleri incelendi ve mevcut FreightOS bileşenleri kullanıldı.
+
+## LD-01 · Canlı Veri Kaynakları (yeni npm bağımlılığı eklenmedi)
+
+- **TCMB Döviz Kurları (`today.xml`):** Resmî kamu verisi, kaynak atfı ile kullanılır.
+- **EPDK API Gateway (`lpgBayiSatisFiyatBultenGunluk`, `petrolPiyasasiIllereGoreAkaryakitFiyatlari`):** Resmî kamu web servisi; hız sınırına (`HTTP 429`) uyulur.
+- **KGM 2026 Geçiş Ücretleri PDF'leri (`www.kgm.gov.tr`):** Resmî kamu tarifesi; PDF'ler depoya gömülmez, SHA-256 ile kaynak izlenebilirliği tutulur. `scripts/extract-kgm-2026-tariffs.py` yerel Python `pymupdf` kullanır.
+- **Geofabrik Türkiye OSM (`turkey-latest.osm.pbf`):** ODbL 1.0 (atıf ve share-alike hukuki incelemesi üretim öncesi zorunludur).
+- **Valhalla (`valhalla/valhalla` 3.9.3):** MIT (yerel/self-hosted derleme; ikili dosya depoda barındırılmaz).
+- **Open-Meteo (`api.open-meteo.com` / `open-meteo/open-meteo`):** AGPLv3 / CC BY 4.0 — ücretsiz uç nokta **yalnız ticari olmayan izole geliştirme** şema doğrulamasında kullanılır (`DEMO_ONLY`); üretimde ticari abonelik veya self-hosted kurulum zorunludur.

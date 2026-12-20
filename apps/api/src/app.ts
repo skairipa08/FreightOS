@@ -37,6 +37,7 @@ import { VehiclesModule } from './vehicles';
 import { DriverPortalModule } from './driver-portal';
 import { DataPortabilityModule } from './data-portability';
 import { ReceivablesModule } from './receivables';
+import { LiveDataModule } from './live-data/controller';
 
 export const prefix = 'api/v1';
 
@@ -66,7 +67,7 @@ class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
   OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
-  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule] })
+  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule, LiveDataModule] })
 class AppModule {}
 
 export async function createApp() {

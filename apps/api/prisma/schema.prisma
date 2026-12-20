@@ -2625,3 +2625,214 @@ model ComplianceAlert {
   @@unique([organizationId, dedupeKey])
   @@index([organizationId, severity, dueDate])
 }
+
+enum LiveDataProviderId {
+  TCMB_FX
+  EPDK_FUEL_PETROL
+  EPDK_FUEL_LPG
+  KGM_TOLLS
+  GEOFABRIK_OSM
+  VALHALLA_ROUTING
+  OPEN_METEO
+  MET_NORWAY
+  HERE_ROUTING
+  PTV_ROUTING
+}
+
+enum LiveDataFreshness {
+  LIVE
+  FRESH
+  STALE
+  PARTIAL
+  DEGRADED
+  UNAVAILABLE
+  BLOCKED_LICENSE
+  BLOCKED_CREDENTIALS
+  DEMO_ONLY
+}
+
+enum LiveDataSyncStatus {
+  SUCCEEDED
+  PARTIAL
+  FAILED
+  SKIPPED
+}
+
+enum LiveDataFuelCategory {
+  DIESEL
+  GASOLINE_95
+  LPG_AUTOGAS
+  LPG_BULK
+  LPG_CYLINDER
+  OTHER
+}
+
+enum LiveDataVerificationLevel {
+  OFFICIAL_API
+  OFFICIAL_XML
+  OFFICIAL_PDF_PARSED
+  OFFICIAL_METADATA
+  NEEDS_REVIEW
+}
+
+model LiveDataSyncRun {
+  id                  String             @id @default(uuid()) @db.Uuid
+  providerId          LiveDataProviderId
+  sourceUrl           String             @db.VarChar(500)
+  status              LiveDataSyncStatus
+  freshnessStatus     LiveDataFreshness
+  httpStatus          Int?
+  startedAt           DateTime           @db.Timestamptz(3)
+  finishedAt          DateTime           @db.Timestamptz(3)
+  durationMs          Int
+  recordsFetched      Int                @default(0)
+  recordsPersisted    Int                @default(0)
+  recordsRejected     Int                @default(0)
+  checksumSha256      String?            @db.VarChar(64)
+  sourcePublishedAt   DateTime?          @db.Timestamptz(3)
+  validUntil          DateTime?          @db.Timestamptz(3)
+  licenseTag          String             @db.VarChar(120)
+  isNonCommercialDev  Boolean            @default(false)
+  errorCode           String?            @db.VarChar(80)
+  errorMessage        String?            @db.VarChar(500)
+  estimatedCostMinor  Int?
+  costCurrency        String?            @db.VarChar(3)
+  metadata            Json?
+  fxRates             FxRateRecord[]
+  fuelPrices          FuelPriceRecord[]
+  tollTariffs         TollTariffRecord[]
+  osmSnapshots        OsmDatasetSnapshot[]
+  weatherSnapshots    WeatherForecastSnapshot[]
+
+  @@index([providerId, startedAt(sort: Desc)])
+  @@index([providerId, status, finishedAt(sort: Desc)])
+}
+
+model LiveDataCacheEntry {
+  id                String             @id @default(uuid()) @db.Uuid
+  providerId        LiveDataProviderId
+  cacheKey          String             @db.VarChar(240)
+  payloadSha256     String             @db.VarChar(64)
+  payload           Json
+  licenseTag        String             @db.VarChar(120)
+  sourcePublishedAt DateTime?          @db.Timestamptz(3)
+  fetchedAt         DateTime           @db.Timestamptz(3)
+  expiresAt         DateTime           @db.Timestamptz(3)
+  staleUntil        DateTime           @db.Timestamptz(3)
+
+  @@unique([providerId, cacheKey])
+  @@index([expiresAt])
+}
+
+model FxRateRecord {
+  id              String             @id @default(uuid()) @db.Uuid
+  provider        LiveDataProviderId
+  bulletinNo      String?            @db.VarChar(40)
+  rateDate        DateTime           @db.Date
+  currencyCode    String             @db.VarChar(3)
+  quoteCurrency   String             @default("TRY") @db.VarChar(3)
+  unit            Int                @default(1)
+  forexBuying     Decimal?           @db.Decimal(18, 6)
+  forexSelling    Decimal?           @db.Decimal(18, 6)
+  banknoteBuying  Decimal?           @db.Decimal(18, 6)
+  banknoteSelling Decimal?           @db.Decimal(18, 6)
+  sourceUrl       String             @db.VarChar(500)
+  fetchedAt       DateTime           @db.Timestamptz(3)
+  syncRunId       String             @db.Uuid
+  syncRun         LiveDataSyncRun    @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, rateDate, currencyCode])
+  @@index([currencyCode, rateDate(sort: Desc)])
+}
+
+model FuelPriceRecord {
+  id                String               @id @default(uuid()) @db.Uuid
+  provider          LiveDataProviderId
+  effectiveDate     DateTime             @db.Date
+  provincePlateCode Int                  @default(0)
+  provinceName      String?              @db.VarChar(80)
+  brand             String               @default("") @db.VarChar(120)
+  fuelTypeRaw       String               @db.VarChar(160)
+  fuelCategory      LiveDataFuelCategory
+  unit              String               @db.VarChar(40)
+  priceTry          Decimal              @db.Decimal(18, 6)
+  currency          String               @default("TRY") @db.VarChar(3)
+  sourceUrl         String               @db.VarChar(500)
+  fetchedAt         DateTime             @db.Timestamptz(3)
+  syncRunId         String               @db.Uuid
+  syncRun           LiveDataSyncRun      @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, effectiveDate, provincePlateCode, brand, fuelTypeRaw])
+  @@index([fuelCategory, effectiveDate(sort: Desc)])
+  @@index([provincePlateCode, effectiveDate(sort: Desc)])
+}
+
+model TollTariffRecord {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  provider           LiveDataProviderId
+  sourceDocument     String                    @db.VarChar(200)
+  sourceUrl          String                    @db.VarChar(500)
+  sourceLastModified DateTime?                 @db.Timestamptz(3)
+  sourceSha256       String                    @db.VarChar(64)
+  corridorName       String                    @db.VarChar(180)
+  entryPlaza         String                    @db.VarChar(160)
+  exitPlaza          String                    @db.VarChar(160)
+  vehicleClass       Int
+  vehicleClassLabel  String                    @db.VarChar(120)
+  amountTry          Decimal                   @db.Decimal(18, 2)
+  currency           String                    @default("TRY") @db.VarChar(3)
+  effectiveYear      Int
+  effectiveFrom      DateTime?                 @db.Date
+  isBotConcession    Boolean                   @default(false)
+  verificationLevel  LiveDataVerificationLevel
+  fetchedAt          DateTime                  @db.Timestamptz(3)
+  syncRunId          String                    @db.Uuid
+  syncRun            LiveDataSyncRun           @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, effectiveYear, corridorName, entryPlaza, exitPlaza, vehicleClass])
+  @@index([corridorName, vehicleClass])
+  @@index([effectiveYear, isBotConcession])
+}
+
+model OsmDatasetSnapshot {
+  id             String             @id @default(uuid()) @db.Uuid
+  provider       LiveDataProviderId
+  region         String             @db.VarChar(80)
+  artifactName   String             @db.VarChar(160)
+  downloadUrl    String             @db.VarChar(500)
+  checksumMd5    String?            @db.VarChar(32)
+  sizeBytes      BigInt?
+  lastModifiedAt DateTime?          @db.Timestamptz(3)
+  engineVersion  String?            @db.VarChar(40)
+  licenseTag     String             @db.VarChar(120)
+  localTilesReady Boolean           @default(false)
+  fetchedAt      DateTime           @db.Timestamptz(3)
+  syncRunId      String             @db.Uuid
+  syncRun        LiveDataSyncRun    @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, region, artifactName, checksumMd5])
+  @@index([region, fetchedAt(sort: Desc)])
+}
+
+model WeatherForecastSnapshot {
+  id                 String             @id @default(uuid()) @db.Uuid
+  provider           LiveDataProviderId
+  gridLat            Decimal            @db.Decimal(6, 2)
+  gridLon            Decimal            @db.Decimal(6, 2)
+  forecastIssuedAt   DateTime?          @db.Timestamptz(3)
+  validAt            DateTime           @db.Timestamptz(3)
+  temperatureC       Decimal?           @db.Decimal(6, 2)
+  precipitationMm    Decimal?           @db.Decimal(8, 2)
+  windSpeedKmh       Decimal?           @db.Decimal(6, 2)
+  windDirectionDeg   Decimal?           @db.Decimal(6, 2)
+  elevationM         Decimal?           @db.Decimal(8, 2)
+  licenseTag         String             @db.VarChar(120)
+  isNonCommercialDev Boolean            @default(false)
+  sourceUrl          String             @db.VarChar(500)
+  fetchedAt          DateTime           @db.Timestamptz(3)
+  syncRunId          String             @db.Uuid
+  syncRun            LiveDataSyncRun    @relation(fields: [syncRunId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, gridLat, gridLon, validAt])
+  @@index([validAt(sort: Desc)])
+}

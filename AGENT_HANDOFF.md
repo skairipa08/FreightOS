@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Antigravity |
 | Model | Gemini |
-| Aktif sprint | RC-04 genişletilmiş otonom yayın hazırlığı |
-| Aktif Git dalı | codex/rc-04 |
-| Başlangıç commit'i | `c1fb7bc` (`origin/codex/rc-03`) |
-| Son checkpoint commit'i | `codex/rc-04` (Faz 1–8 tamamlandı, taslak PR açılıyor) |
-| Görev başlangıç zamanı | 2026-12-20T15:21:40+03:00 |
-| Son güncelleme zamanı | 2026-12-20T15:35:00+03:00 |
+| Aktif sprint | LD-01 · FreightOS Live Data Foundation |
+| Aktif Git dalı | freightos_live_data_foundation |
+| Başlangıç commit'i | `ca641f4` (`codex/rc-04`) |
+| Son checkpoint commit'i | `freightos_live_data_foundation` (LD-01 tamamlandı, `origin` dalına push edildi) |
+| Görev başlangıç zamanı | 2026-12-20T18:01:57+03:00 |
+| Son güncelleme zamanı | 2026-12-20T18:16:00+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/autonomous_release_preparation |
-| Sonraki görev | RC-04 taslak PR incelemesi, etkileşimli Docker/staging tatbikatı ve açık NO-GO kapılarının (`docs/pilot-readiness/RC-04.md`) insan onayı. |
+| Aktif çalışma alanı | C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/freightos_live_data_foundation |
+| Sonraki görev | LD-01 incelemesi, `EPDK_FUEL_PETROL` düşük frekanslı zamanlama / kurumsal erişim, kalan 12 KGM 2026 PDF ayrıştırması, self-hosted Valhalla tile build ortamı ve açık NO-GO ticari/hukuki kapılar (`docs/LD-01_LIVE_DATA_FOUNDATION_TR.md`). |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
