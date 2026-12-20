@@ -270,6 +270,8 @@ export interface RouteFuelEstimateResult {
   coverageStatus: 'VERIFIED_PROVINCE' | 'NATIONAL_FALLBACK' | 'PARTIAL' | 'UNAVAILABLE';
   fuelCategory: 'DIESEL' | 'GASOLINE_95' | 'LPG_AUTOGAS';
   totalLitres: string | null;
+  totalLitresExact: string | null;
+  roundingNote: string | null;
   selectedPriceTryPerLitre: string | null;
   estimatedCostTry: string | null;
   normalizedCost: string | null;
@@ -357,7 +359,9 @@ export function estimateRouteFuelAndRefueling(params: {
     return {
       coverageStatus: 'UNAVAILABLE',
       fuelCategory,
-      totalLitres: litresPer100Km && distanceKm > 0 ? ((distanceKm * litresPer100Km) / 100).toFixed(2) : null,
+      totalLitres: litresPer100Km && distanceKm > 0 ? decimal(distanceKm).mul(litresPer100Km).div(100).toFixed(2) : null,
+      totalLitresExact: litresPer100Km && distanceKm > 0 ? decimal(distanceKm).mul(litresPer100Km).div(100).toFixed(6) : null,
+      roundingNote: 'UNROUNDED_DECIMAL_USED_FOR_MONETARY_CALCULATION',
       selectedPriceTryPerLitre: null,
       estimatedCostTry: null,
       normalizedCost: null,
@@ -428,6 +432,8 @@ export function estimateRouteFuelAndRefueling(params: {
     coverageStatus,
     fuelCategory,
     totalLitres: totalLitresDec ? totalLitresDec.toFixed(2) : null,
+    totalLitresExact: totalLitresDec ? totalLitresDec.toFixed(6) : null,
+    roundingNote: 'COST_COMPUTED_FROM_EXACT_UNROUNDED_LITRES_DISPLAY_ROUNDED_2DP',
     selectedPriceTryPerLitre: decimal(chosen.priceTry).toFixed(2),
     estimatedCostTry: estimatedCostTryDec ? money(estimatedCostTryDec) : null,
     normalizedCost,

@@ -4,7 +4,7 @@ export interface ProviderPolicyMeta {
   providerId: LiveDataProviderId;
   labelTr: string;
   labelEn: string;
-  category: 'fx' | 'fuel' | 'tolls' | 'osm_routing' | 'weather';
+  category: 'fx' | 'fuel' | 'tolls' | 'osm_routing' | 'traffic' | 'weather';
   sourceUrl: string;
   licenseTag: string;
   freshWindowHours: number;
@@ -92,6 +92,36 @@ export const LIVE_DATA_PROVIDER_POLICIES: Record<LiveDataProviderId, ProviderPol
     freshWindowHours: 24 * 7,
     staleWindowHours: 24 * 30,
   },
+  IBB_OPEN_DATA: {
+    providerId: 'IBB_OPEN_DATA',
+    labelTr: 'İBB Açık Veri Canlı Trafik İndeksi (TI)',
+    labelEn: 'IBB Open Data Live Traffic Index (TI)',
+    category: 'traffic',
+    sourceUrl: 'https://data.ibb.gov.tr/dataset/trafik-indeks-degeri-web-servisi',
+    licenseTag: 'Istanbul Metropolitan Municipality Open Data License',
+    freshWindowHours: 1,
+    staleWindowHours: 6,
+  },
+  KGM_ROAD_CLOSURES: {
+    providerId: 'KGM_ROAD_CLOSURES',
+    labelTr: 'KGM Trafiğe Kapalı Yollar ve Çalışmalar',
+    labelEn: 'KGM Official Road Closures & Roadworks',
+    category: 'traffic',
+    sourceUrl: 'https://www.kgm.gov.tr/Sayfalar/KGM/SiteTr/YolDanisma/TrafigeKapaliYollar.aspx',
+    licenseTag: 'KGM Official Public Road Status Bulletin',
+    freshWindowHours: 6,
+    staleWindowHours: 24,
+  },
+  TOMTOM_TRAFFIC: {
+    providerId: 'TOMTOM_TRAFFIC',
+    labelTr: 'TomTom Canlı Trafik Akışı (Opsiyonel)',
+    labelEn: 'TomTom Live Traffic Flow (Optional)',
+    category: 'traffic',
+    sourceUrl: 'https://developer.tomtom.com/pricing',
+    licenseTag: 'Commercial API Contract (TOMTOM_API_KEY required)',
+    freshWindowHours: 1,
+    staleWindowHours: 6,
+  },
   OPEN_METEO: {
     providerId: 'OPEN_METEO',
     labelTr: 'Open-Meteo Koridor Hava Tahmini',
@@ -154,7 +184,7 @@ export function evaluateProviderFreshness(params: {
   configured: boolean;
 }): LiveDataFreshness {
   if (!params.configured) {
-    if (params.providerId === 'HERE_ROUTING' || params.providerId === 'PTV_ROUTING' || params.providerId === 'MET_NORWAY' || params.providerId === 'FUEL_OPERATOR_AUTHORIZED') {
+    if (params.providerId === 'HERE_ROUTING' || params.providerId === 'PTV_ROUTING' || params.providerId === 'MET_NORWAY' || params.providerId === 'FUEL_OPERATOR_AUTHORIZED' || params.providerId === 'TOMTOM_TRAFFIC') {
       return 'BLOCKED_CREDENTIALS';
     }
     if (params.providerId === 'OPEN_METEO' && !params.commercialAllowed && !params.isNonCommercialDev) {

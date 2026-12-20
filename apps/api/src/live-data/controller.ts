@@ -96,6 +96,24 @@ class LiveDataController {
     return this.service.getTollOsmGaps();
   }
 
+  @Get('traffic')
+  @OrganizationAccess('read')
+  traffic(@Query('region') region?: string) {
+    return this.service.getTrafficSummary(region?.trim().slice(0, 64) || undefined);
+  }
+
+  @Get('weather')
+  @OrganizationAccess('read')
+  weather() {
+    return this.service.getWeatherSummary();
+  }
+
+  @Get('fuel-coverage')
+  @OrganizationAccess('read')
+  fuelCoverage() {
+    return this.service.getFuelCoverageSummary();
+  }
+
   @Get('reference-bundle')
   @OrganizationAccess('read')
   referenceBundle(
