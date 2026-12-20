@@ -50,7 +50,7 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
 import { LocalPrivateStorageProvider } from './storage-provider';
-import { recordMeterEvent } from './unit-economics';
+import { recordMeterEvent, resolveConfiguredUnitCost } from './unit-economics';
 
 const EXPORT_RETENTION_NOTICE =
   'Bu arşiv şirketin kendi operasyon kayıtlarını ve izin verilen belgelerini içerir. Karantinadaki veya üçüncü taraf kısıtlı belgeler dışarıda bırakılmıştır. Otomatik silme yapılmaz.';
@@ -186,7 +186,7 @@ export class DataPortabilityService {
     private readonly db: Database,
     private readonly store: OperationsStore,
     private readonly audit: AuditLogs,
-    @Optional() @Inject(CONFIG) config?: Config,
+    @Optional() @Inject(CONFIG) private readonly config?: Config,
   ) {
     this.storage = new LocalPrivateStorageProvider(config);
   }
@@ -874,6 +874,9 @@ export class DataPortabilityService {
             errorDetail: null,
           },
         });
+        const storageUnit = this.config
+          ? resolveConfiguredUnitCost(this.config.providerUnitCosts, 'storage')
+          : { rateMinor: null, currency: null, configured: false };
         await recordMeterEvent(tx, {
           organizationId,
           userId: job.requestedById,
@@ -881,8 +884,8 @@ export class DataPortabilityService {
           category: 'storage',
           units: Number((zipBuf.byteLength / (1024 * 1024)).toFixed(4)),
           unitLabel: 'MB',
-          rateMinor: null,
-          currency: null,
+          rateMinor: storageUnit.rateMinor,
+          currency: storageUnit.currency,
           basis: 'measured',
           source: 'data-portability-export-zip',
           sourceDate: new Date().toISOString(),

@@ -56,7 +56,8 @@ import {
   LocalPrivateStorageProvider,
   UnconfiguredMalwareScanner,
 } from './storage-provider';
-import { recordMeterEvent } from './unit-economics';
+import { createSmsProvider, type SmsProvider } from './messaging/sms-provider';
+import { recordMeterEvent, resolveConfiguredUnitCost } from './unit-economics';
 
 export const DRIVER_SESSION_COOKIE = 'fos_driver_session';
 const DRIVER_LINK_TTL_DEFAULT_HOURS = 24;
@@ -212,6 +213,7 @@ function serializeSms(row: SmsDispatchLog) {
 export class DriverPortalService {
   private readonly storage: LocalPrivateStorageProvider;
   private readonly scanner: ClamAvDaemonScanner | ClamAvLocalScanner | UnconfiguredMalwareScanner;
+  private readonly smsProvider: SmsProvider;
 
   constructor(
     private readonly db: Database,
@@ -225,6 +227,54 @@ export class DriverPortalService {
       : config?.documents.malwareScannerMode === 'CLAMAV_LOCAL'
         ? new ClamAvLocalScanner(config)
         : new UnconfiguredMalwareScanner();
+    this.smsProvider = createSmsProvider(config?.messaging.sms);
+  }
+
+  private smsUnitCost() {
+    if (!this.config) return { rateMinor: null, currency: null, configured: false };
+    return resolveConfiguredUnitCost(this.config.providerUnitCosts, 'sms');
+  }
+
+  private async dispatchSmsWithFallback(to: string, body: string, idempotencyKey: string): Promise<{
+    provider: string;
+    status: 'SANDBOX_QUEUED' | 'SENT' | 'BLOCKED_PROVIDER' | 'FAILED';
+    errorDetail: string | null;
+    notice: string;
+  }> {
+    if (this.smsProvider.isSandbox) {
+      return {
+        provider: this.smsProvider.providerId,
+        status: 'SANDBOX_QUEUED',
+        errorDetail: null,
+        notice: 'Sandbox modu: Gerçek SMS sağlayıcısı onaylanana kadar mesaj gönderilmez.',
+      };
+    }
+    if (!this.smsProvider.configured) {
+      return {
+        provider: this.smsProvider.providerId,
+        status: 'BLOCKED_PROVIDER',
+        errorDetail: 'SMS_PROVIDER_NOT_CONFIGURED',
+        notice: 'SMS sağlayıcısı yapılandırılmadığı için gönderim engellendi (fail-closed).',
+      };
+    }
+    try {
+      const sent = await this.smsProvider.send({ to, body, idempotencyKey });
+      return {
+        provider: sent.providerId,
+        status: sent.status === 'SENT' ? 'SENT' : 'SANDBOX_QUEUED',
+        errorDetail: null,
+        notice: sent.providerRef
+          ? `SMS sağlayıcısına iletildi (ref: ${sent.providerRef}).`
+          : 'SMS sağlayıcısına iletildi.',
+      };
+    } catch (err) {
+      return {
+        provider: this.smsProvider.providerId,
+        status: 'FAILED',
+        errorDetail: (err instanceof Error ? err.message : 'SMS_SEND_FAILED').slice(0, 220),
+        notice: 'SMS gönderimi başarısız oldu; denetim günlüğüne kaydedildi.',
+      };
+    }
   }
 
   private isSecureCookie() {
@@ -258,7 +308,7 @@ export class DriverPortalService {
   }
 
   async createLink(request: ApiRequest, input: z.infer<typeof createDriverAccessLinkSchema>) {
-    return this.store.write(request, 'dispatch', async (tx, organizationId) => {
+    const created = await this.store.write(request, 'dispatch', async (tx, organizationId) => {
       const trip = await tx.trip.findFirst({
         where: { organizationId, id: input.tripId },
         select: { id: true, reference: true, driverId: true, status: true },
@@ -303,6 +353,12 @@ export class DriverPortalService {
       let sms: z.infer<typeof driverAccessLinkCreatedSchema>['sms'] = null;
       if (input.sendSmsSandbox && phoneMasked) {
         const smsKey = input.idempotencyKey ? `sms:${input.idempotencyKey}` : `sms:${link.id}`;
+        const smsUnit = this.smsUnitCost();
+        const smsStatus = this.smsProvider.isSandbox
+          ? 'SANDBOX_QUEUED'
+          : this.smsProvider.configured
+            ? 'SANDBOX_QUEUED'
+            : 'BLOCKED_PROVIDER';
         const smsLog = await tx.smsDispatchLog.create({
           data: {
             id: randomUUID(),
@@ -313,9 +369,10 @@ export class DriverPortalService {
             idempotencyKey: smsKey,
             purpose: 'DRIVER_LINK',
             phoneMasked,
-            provider: 'SANDBOX',
-            status: 'SANDBOX_QUEUED',
-            messagePreview: `FreightOS sefer ${trip.reference} sürücü bağlantı daveti (sandbox, jeton gizlendi). Geçerlilik: ${ttlHours} sa.`,
+            provider: this.smsProvider.providerId,
+            status: smsStatus,
+            errorDetail: smsStatus === 'BLOCKED_PROVIDER' ? 'SMS_PROVIDER_NOT_CONFIGURED' : null,
+            messagePreview: `FreightOS sefer ${trip.reference} sürücü bağlantı daveti (${this.smsProvider.isSandbox ? 'sandbox' : this.smsProvider.providerId}, jeton gizlendi). Geçerlilik: ${ttlHours} sa.`,
           },
         });
         await recordMeterEvent(tx, {
@@ -325,20 +382,27 @@ export class DriverPortalService {
           category: 'sms',
           units: 1,
           unitLabel: 'message',
-          rateMinor: null,
-          currency: null,
+          rateMinor: smsUnit.rateMinor,
+          currency: smsUnit.currency,
           basis: 'measured',
-          source: 'driver-portal-sandbox-sms',
+          source: `driver-portal:${this.smsProvider.providerId.toLowerCase()}`,
           sourceDate: new Date().toISOString(),
           isSharedOverhead: false,
         });
-        await this.audit.record(request, 'SMS_SANDBOX_DISPATCHED', { resourceId: smsLog.id }, tx);
+        await this.audit.record(
+          request,
+          smsStatus === 'BLOCKED_PROVIDER' ? 'SMS_DISPATCH_BLOCKED' : 'SMS_SANDBOX_DISPATCHED',
+          { resourceId: smsLog.id },
+          tx,
+        );
         sms = {
           id: smsLog.id,
           provider: smsLog.provider,
           status: smsLog.status,
           phoneMasked: smsLog.phoneMasked,
-          sandboxNotice: 'Sandbox modu: Gerçek SMS sağlayıcısı onaylanana kadar mesaj gönderilmez.',
+          sandboxNotice: smsStatus === 'BLOCKED_PROVIDER'
+            ? 'SMS sağlayıcısı yapılandırılmadığı için gönderim engellendi (fail-closed).'
+            : 'Sandbox modu: Gerçek SMS sağlayıcısı onaylanana kadar mesaj gönderilmez.',
         };
       }
 
@@ -349,6 +413,42 @@ export class DriverPortalService {
         sms,
       });
     });
+
+    if (
+      created.sms
+      && input.sendSmsSandbox
+      && input.recipientPhone
+      && !this.smsProvider.isSandbox
+      && this.smsProvider.configured
+    ) {
+      const origin = this.config?.origins[0] ?? '';
+      const smsKey = input.idempotencyKey ? `sms:${input.idempotencyKey}` : `sms:${created.link.id}`;
+      const dispatched = await this.dispatchSmsWithFallback(
+        input.recipientPhone,
+        `FreightOS sürücü bağlantısı: ${origin}${created.portalPath}`,
+        smsKey,
+      );
+      await this.db.smsDispatchLog.update({
+        where: { id: created.sms.id },
+        data: { status: dispatched.status, errorDetail: dispatched.errorDetail, provider: dispatched.provider },
+      });
+      await this.audit.record(
+        request,
+        dispatched.status === 'SENT' ? 'SMS_SENT' : 'SMS_DISPATCH_FAILED',
+        { resourceId: created.sms.id },
+      );
+      return {
+        ...created,
+        sms: {
+          ...created.sms,
+          provider: dispatched.provider,
+          status: dispatched.status,
+          sandboxNotice: dispatched.notice,
+        },
+      };
+    }
+
+    return created;
   }
 
   async revokeLink(request: ApiRequest, linkId: string) {
@@ -367,11 +467,11 @@ export class DriverPortalService {
   }
 
   async sendDocumentSmsSandbox(request: ApiRequest, input: z.infer<typeof sendDocumentSmsSchema>) {
-    return this.store.write(request, 'dispatch', async (tx, organizationId) => {
+    const created = await this.store.write(request, 'dispatch', async (tx, organizationId) => {
       const existing = await tx.smsDispatchLog.findUnique({
         where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: input.idempotencyKey } },
       });
-      if (existing) return serializeSms(existing);
+      if (existing) return { view: serializeSms(existing), dedup: true, category: null as string | null };
 
       const doc = await tx.document.findFirst({
         where: { organizationId, id: input.documentId },
@@ -380,6 +480,12 @@ export class DriverPortalService {
       if (!doc) throw new NotFoundException();
 
       const phoneMasked = maskPhoneNumber(input.recipientPhone);
+      const smsUnit = this.smsUnitCost();
+      const initialStatus = this.smsProvider.isSandbox
+        ? 'SANDBOX_QUEUED'
+        : this.smsProvider.configured
+          ? 'SANDBOX_QUEUED'
+          : 'BLOCKED_PROVIDER';
       const log = await tx.smsDispatchLog.create({
         data: {
           id: randomUUID(),
@@ -389,9 +495,10 @@ export class DriverPortalService {
           idempotencyKey: input.idempotencyKey,
           purpose: 'DOCUMENT_LINK',
           phoneMasked,
-          provider: 'SANDBOX',
-          status: 'SANDBOX_QUEUED',
-          messagePreview: `FreightOS belge paylaşım bildirimi (${doc.category}) - sandbox modu, gerçek SMS gönderilmedi.`,
+          provider: this.smsProvider.providerId,
+          status: initialStatus,
+          errorDetail: initialStatus === 'BLOCKED_PROVIDER' ? 'SMS_PROVIDER_NOT_CONFIGURED' : null,
+          messagePreview: `FreightOS belge paylaşım bildirimi (${doc.category}) - ${this.smsProvider.isSandbox ? 'sandbox modu, gerçek SMS gönderilmedi' : this.smsProvider.providerId}.`,
         },
       });
       await recordMeterEvent(tx, {
@@ -401,16 +508,41 @@ export class DriverPortalService {
         category: 'sms',
         units: 1,
         unitLabel: 'message',
-        rateMinor: null,
-        currency: null,
+        rateMinor: smsUnit.rateMinor,
+        currency: smsUnit.currency,
         basis: 'measured',
-        source: 'document-sandbox-sms',
+        source: `document:${this.smsProvider.providerId.toLowerCase()}`,
         sourceDate: new Date().toISOString(),
         isSharedOverhead: false,
       });
-      await this.audit.record(request, 'SMS_SANDBOX_DISPATCHED', { resourceId: log.id }, tx);
-      return serializeSms(log);
+      await this.audit.record(
+        request,
+        initialStatus === 'BLOCKED_PROVIDER' ? 'SMS_DISPATCH_BLOCKED' : 'SMS_SANDBOX_DISPATCHED',
+        { resourceId: log.id },
+        tx,
+      );
+      return { view: serializeSms(log), dedup: false, category: doc.category };
     });
+
+    if (!created.dedup && !this.smsProvider.isSandbox && this.smsProvider.configured) {
+      const dispatched = await this.dispatchSmsWithFallback(
+        input.recipientPhone,
+        `FreightOS belge bildirimi (${created.category ?? 'BELGE'}).`,
+        input.idempotencyKey,
+      );
+      const updated = await this.db.smsDispatchLog.update({
+        where: { id: created.view.id },
+        data: { status: dispatched.status, errorDetail: dispatched.errorDetail, provider: dispatched.provider },
+      });
+      await this.audit.record(
+        request,
+        dispatched.status === 'SENT' ? 'SMS_SENT' : 'SMS_DISPATCH_FAILED',
+        { resourceId: updated.id },
+      );
+      return serializeSms(updated);
+    }
+
+    return created.view;
   }
 
   async exchangeToken(rawToken: string, response: Response) {
