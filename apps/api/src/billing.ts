@@ -1,6 +1,6 @@
 import { requireAccepted } from './trust-policies';
 import { requireTrustAdmin, requireDualApproval } from './trust-security';
-import { Body, Controller, ForbiddenException, Get, Module, Post, Req } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Inject, Module, Post, Req } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   adminCommand,
@@ -29,6 +29,8 @@ import {
 } from './billing-policy';
 import { analytics } from './billing-report';
 import { computeUnitEconomics, reconcileSupplierBill, recordMeterEvent } from './unit-economics';
+import { CONFIG, ConfigModule, type Config } from './config';
+import { buildOperationsReadinessSnapshot } from './operations-readiness';
 import { Database, DatabaseModule } from './database';
 import { canonical, json } from './finance-estimates';
 import { SchemaPipe, type ApiRequest } from './http';
@@ -46,6 +48,7 @@ const isAdmin = (id: string) =>
 @Controller('billing')
 class BillingController {
   constructor(
+    @Inject(CONFIG) private readonly config: Config,
     private db: Database,
     private store: OperationsStore,
     private audit: AuditLogs,
@@ -142,12 +145,20 @@ class BillingController {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
+    let dbReady = false;
+    try {
+      await this.db.checkReadiness();
+      dbReady = true;
+    } catch {
+      dbReady = false;
+    }
     return {
       policy,
       version,
       requests,
       ...(await analytics(this.db, policy.currency)),
       unitEconomics: await computeUnitEconomics(this.db, policy),
+      operationsStatus: buildOperationsReadinessSnapshot(this.config, dbReady),
     };
   }
 
@@ -391,7 +402,7 @@ async function postLedger(
   );
 }
 @Module({
-  imports: [AuthorizationModule, DatabaseModule, OperationsStoreModule],
+  imports: [ConfigModule, AuthorizationModule, DatabaseModule, OperationsStoreModule],
   controllers: [BillingController],
 })
 export class BillingModule {}

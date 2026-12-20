@@ -21,7 +21,7 @@ export const driverPortalUploadCategorySchema = z.enum([
 ]);
 
 export const smsDispatchPurposeSchema = z.enum(['DRIVER_LINK', 'DOCUMENT_LINK']);
-export const smsDispatchStatusSchema = z.enum(['SANDBOX_QUEUED', 'BLOCKED_PROVIDER', 'FAILED']);
+export const smsDispatchStatusSchema = z.enum(['SANDBOX_QUEUED', 'SENT', 'BLOCKED_PROVIDER', 'FAILED']);
 
 export const createDriverAccessLinkSchema = z.strictObject({
   tripId: idSchema,

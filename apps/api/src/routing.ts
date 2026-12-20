@@ -93,6 +93,7 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
 import { TenantRouteCache } from './routing-cache';
+import { resolveConfiguredUnitCost } from './unit-economics';
 
 const snapshotListSchema = z.object({
   page: z.number().int(),
@@ -226,6 +227,8 @@ export class RoutingService {
       `;
       const period = dayUtc.slice(0, 7);
       const idempotencyKey = `routing:${organizationId}:${dayUtc}:${providerId}:${used + units}`;
+      const routingCost = resolveConfiguredUnitCost(this.config.providerUnitCosts, 'routing');
+      const routingCostMinor = routingCost.rateMinor !== null ? BigInt(Math.round(units * routingCost.rateMinor)) : null;
       await tx.$executeRaw`
         INSERT INTO "ServiceMeterEvent" (
           "id", "organizationId", "idempotencyKey", "category", "units", "unitLabel",
@@ -233,7 +236,7 @@ export class RoutingService {
         )
         VALUES (
           ${randomUUID()}::uuid, ${organizationId}::uuid, ${idempotencyKey}, 'routing', ${units}, 'request',
-          NULL, NULL, NULL, 'measured', ${'routing-engine:' + providerId}, NOW(), ${period}, false
+          ${routingCost.rateMinor}, ${routingCostMinor}, ${routingCost.currency}, 'measured', ${'routing-engine:' + providerId}, NOW(), ${period}, false
         )
         ON CONFLICT ("idempotencyKey") DO NOTHING
       `;
@@ -1050,6 +1053,8 @@ export class RoutingService {
       if (selectedAlt?.trafficSummary && selectedAlt.trafficSummary.coverageStatus !== 'UNAVAILABLE') {
         const trafficPeriod = nowIso.slice(0, 7);
         const trafficKey = `traffic:${organizationId}:${snapshotId}`;
+        const trafficCost = resolveConfiguredUnitCost(this.config.providerUnitCosts, 'traffic');
+        const trafficCostMinor = trafficCost.rateMinor !== null ? BigInt(trafficCost.rateMinor) : null;
         await tx.$executeRaw`
           INSERT INTO "ServiceMeterEvent" (
             "id", "organizationId", "idempotencyKey", "category", "units", "unitLabel",
@@ -1057,7 +1062,7 @@ export class RoutingService {
           )
           VALUES (
             ${randomUUID()}::uuid, ${organizationId}::uuid, ${trafficKey}, 'traffic', 1, 'snapshot',
-            NULL, NULL, NULL, 'measured', ${'traffic:' + selectedAlt.trafficSummary.mode}, NOW(), ${trafficPeriod}, false
+            ${trafficCost.rateMinor}, ${trafficCostMinor}, ${trafficCost.currency}, 'measured', ${'traffic:' + selectedAlt.trafficSummary.mode}, NOW(), ${trafficPeriod}, false
           )
           ON CONFLICT ("idempotencyKey") DO NOTHING
         `;

@@ -343,6 +343,37 @@ export const unitEconomicsReport = z.object({
   ),
 });
 
+export const operationsProviderStatusSchema = z.object({
+  id: z.string(),
+  category: z.enum(['routing', 'weather', 'email', 'sms', 'storage', 'malware']),
+  configured: z.boolean(),
+  mode: z.string(),
+  missingKeys: z.array(z.string()),
+  liveVerified: z.boolean(),
+});
+
+export const operationsReleaseGateSchema = z.object({
+  id: z.string(),
+  labelTr: z.string(),
+  labelEn: z.string(),
+  status: z.enum(['OPEN', 'CLOSED', 'BLOCKED']),
+  detailTr: z.string(),
+  detailEn: z.string(),
+});
+
+export const operationsReadinessSchema = z.object({
+  checkedAtUtc: z.iso.datetime(),
+  databaseReady: z.boolean(),
+  storageConfigured: z.boolean(),
+  storageMode: z.enum(['LOCAL_PRIVATE', 'S3_COMPATIBLE']),
+  malwareScannerMode: z.enum(['CLAMAV_DAEMON', 'CLAMAV_LOCAL', 'UNCONFIGURED']),
+  operationalDocumentsEnabled: z.boolean(),
+  backupStatus: z.enum(['VERIFIED_DRILL_REQUIRED', 'CONFIGURED_SCRIPT_ONLY']),
+  unitCostsConfigured: z.record(z.string(), z.boolean()),
+  providers: z.array(operationsProviderStatusSchema),
+  releaseGates: z.array(operationsReleaseGateSchema),
+});
+
 export const billingCenter = z.object({
   version: z.int(),
   policy: billingPolicy,
@@ -350,4 +381,5 @@ export const billingCenter = z.object({
   metrics: z.record(z.string(), z.record(z.string(), z.number().nullable())),
   costs: z.array(z.object({ organizationId: z.uuid(), currency, amount: count })),
   unitEconomics: unitEconomicsReport.optional(),
+  operationsStatus: operationsReadinessSchema.optional(),
 });

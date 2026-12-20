@@ -175,3 +175,33 @@ export class TwilioSmsProvider implements SmsProvider {
     };
   }
 }
+
+export interface SmsFactoryConfig {
+  provider: SmsProviderId;
+  netgsmUsercode?: string | null;
+  netgsmPassword?: string | null;
+  netgsmMsgheader?: string | null;
+  twilioAccountSid?: string | null;
+  twilioAuthToken?: string | null;
+  twilioFromNumber?: string | null;
+}
+
+export function createSmsProvider(cfg?: SmsFactoryConfig): SmsProvider {
+  if (!cfg || cfg.provider === 'UNCONFIGURED') return new UnconfiguredSmsProvider();
+  if (cfg.provider === 'SANDBOX') return new SandboxSmsProvider();
+  if (cfg.provider === 'NETGSM') {
+    return new NetgsmSmsProvider({
+      usercode: cfg.netgsmUsercode ?? undefined,
+      password: cfg.netgsmPassword ?? undefined,
+      msgheader: cfg.netgsmMsgheader ?? undefined,
+    });
+  }
+  if (cfg.provider === 'TWILIO') {
+    return new TwilioSmsProvider({
+      accountSid: cfg.twilioAccountSid ?? undefined,
+      authToken: cfg.twilioAuthToken ?? undefined,
+      fromNumber: cfg.twilioFromNumber ?? undefined,
+    });
+  }
+  return new UnconfiguredSmsProvider();
+}

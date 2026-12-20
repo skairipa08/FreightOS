@@ -311,6 +311,7 @@ export default function Center({
       {data.unitEconomics && (
         <UnitEconomicsPanel
           data={data.unitEconomics}
+          operationsStatus={data.operationsStatus}
           policy={data.policy}
           version={data.version}
           tr={tr}

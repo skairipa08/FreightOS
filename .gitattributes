@@ -1,1 +1,2 @@
 apps/api/prisma/migrations/**/*.sql text eol=lf
+infrastructure/deploy/*.sh text eol=lf
