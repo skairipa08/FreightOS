@@ -262,3 +262,7 @@ Mevcut `@freightos/routing`, CPIE, `ServiceMeterEvent`, `LocalMail` ve `driver-p
 ## RC-04 Faz 1 · Konsolidasyon · 20 Aralık 2026
 
 `origin/codex/rc-03` (`c1fb7bc`) tabanında izole `codex/rc-04` dalı oluşturuldu. PR-01–07 ve RC-01–03 ataları ile `e911205` entegrasyon testi doğrulandı; `kaynaklar/RC-02.1/` satın alma paketi (PDF, Excel, kaynaklar ve kontrol listesi) ile `.env.production.example` (gizli bilgi içermeyen şablon) sürümlendi. Ticari ve yasal yayın kapıları **NO-GO** olarak korunmaktadır.
+
+## RC-04 · Otonom yayın hazırlığı denetim paketi · 20 Aralık 2026
+
+`codex/rc-04` dalında Faz 1–8 tamamlandı: `egress` ağ ayrımı ve `migrate` servisi (`compose.production.yaml`), `Dockerfile.api` OpenSSL, `backup-postgres.sh` Prometheus metriği ve PostGIS/belge geri yükleme doğrulaması, `SmsProvider` gerçek adaptör bağlantısı (`202612200004_sms_dispatch_sent_status`), `resolveConfiguredUnitCost` iş akışı bağlantıları, self-hosted Valhalla değerlendirmesi, TCMB/ECB **18.12.2026** resmî kurlarıyla güncellenmiş formül tabanlı finansal model (`kaynaklar/RC-04/`), Semgrep (0 bulgu) ve eşzamanlılık/yük testleri, mevcut admin panelinde gizli bilgisiz operasyon/yayın kapısı görünürlüğü (`operations-readiness.ts`) ve Türkçe satış/pilot rehberi hazırlandı. `pnpm lint`, `pnpm typecheck`, `pnpm build` ve `pnpm test` (3/3 + 123/123) **PASS**. Docker Linux motoru, canlı sağlayıcı anahtarları ve hukuki onaylar açık olduğundan yayın kararı **NO-GO**. [RC-04 denetim paketi](pilot-readiness/RC-04.md)

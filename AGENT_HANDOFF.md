@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Antigravity |
 | Model | Gemini |
-| Aktif sprint | RC-04 otonom yayın hazırlığı (Faz 1 konsolidasyon) |
+| Aktif sprint | RC-04 genişletilmiş otonom yayın hazırlığı |
 | Aktif Git dalı | codex/rc-04 |
 | Başlangıç commit'i | `c1fb7bc` (`origin/codex/rc-03`) |
-| Son checkpoint commit'i | `codex/rc-04` (Faz 1 konsolidasyon tamamlanıyor) |
+| Son checkpoint commit'i | `codex/rc-04` (Faz 1–8 tamamlandı, taslak PR açılıyor) |
 | Görev başlangıç zamanı | 2026-12-20T15:21:40+03:00 |
-| Son güncelleme zamanı | 2026-12-20T15:24:00+03:00 |
-| Görev durumu | IN_PROGRESS |
+| Son güncelleme zamanı | 2026-12-20T15:35:00+03:00 |
+| Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/autonomous_release_preparation |
-| Sonraki görev | Faz 2 dağıtım doğrulaması (Docker, ağ çıkış kuralları, yedekleme/geri yükleme tatbikatı) ve sonraki RC-04 fazları. |
+| Sonraki görev | RC-04 taslak PR incelemesi, etkileşimli Docker/staging tatbikatı ve açık NO-GO kapılarının (`docs/pilot-readiness/RC-04.md`) insan onayı. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -790,3 +790,7 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 ### 2026-12-20T15:24:00+03:00 · Antigravity · RC-04 Faz 1 (Konsolidasyon) · IN_PROGRESS
 
 `autonomous_release_preparation` çalışma ağacında `origin/codex/rc-03` (`c1fb7bc`) üzerinden izole `codex/rc-04` dalı açıldı. PR-01–07 ve RC-01–03 ataları ile `e911205` (`apps/api/test/pr06.integration.test.ts`, PR-07 ek doğrulamaları korunarak) doğrulandı. `infrastructure_procurement_research/kaynaklar/RC-02.1/` belgeleri (PDF, Excel, `KAYNAKLAR.md`, kontrol listesi) depoya alındı. `.gitignore` içinde `.env.production.example` izlemesi düzeltildi ve gizli bilgi içermeyen `infrastructure/deploy/.env.production.example` eklendi. Faz 2'de `compose.production.yaml` `internal: true` ağında API/ClamAV dış erişim kısıtı ele alınacak. Yayın durumu **NO-GO**.
+
+### 2026-12-20T15:35:00+03:00 · Antigravity · RC-04 Faz 2–8 · REVIEW_REQUIRED
+
+`codex/rc-04` dalında commit'ler `43bd371` → `a76cfd8` → `2237bb3` → `68ae7a7` → `3deea48` → `0461f33` → `9963753` tamamlandı. `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test` (`3/3` + `123/123`), `test_tomtom.py` (`3/3`), `semgrep` (`0` bulgu) ve eşzamanlılık/yük testleri geçti. Canlı TCMB/ECB `18.12.2026` kurlarıyla güncel formül tabanlı Excel finansal model (`kaynaklar/RC-04/`), Valhalla değerlendirmesi, mevcut admin panelinde gizli bilgisiz operasyon görünürlüğü ve Türkçe satış/pilot rehberi oluşturuldu. Docker Linux motoru (`BLOCKED_LOCAL_DOCKER_DAEMON`), izole DB entegrasyon/E2E testleri (Çalıştırılmadı), dış sağlayıcı anahtarları (`BLOCKED_EXTERNAL_PROVIDER`) ve hukuki onaylar açık olduğundan yayın kararı **NO-GO**. Ayrıntılar: [RC-04 denetim paketi](docs/pilot-readiness/RC-04.md). `main` dalına birleştirme yapılmadı.
