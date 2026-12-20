@@ -246,8 +246,13 @@ test('AUD-05, 06, 07, 11, 18: route province inference, read-time freshness, med
     litresPer100Km: 30,
     tankRefuelLitres: 500,
     tankCapacityLitres: 400, // cap!
+    remainingFuelLitres: 0,
     remainingRangeKm: 150,
+    distanceToStopKmByProvince: { 41: 50 },
     detourKmByProvince: { 41: 10 },
+    detourTollTryByProvince: { 41: 0 },
+    detourMinutesByProvince: { 41: 0 },
+    driverHourlyCostTry: 300,
     day: '2026-12-20',
     targetCurrency: 'TRY',
     exchange: FX,

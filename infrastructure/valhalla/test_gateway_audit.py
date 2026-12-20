@@ -185,6 +185,61 @@ class GatewayAuditTests(unittest.TestCase):
         self.assertEqual(events[0]["tariffVersion"], "KGM_2026_07")
         self.assertEqual(events[0]["amount"], "750.00")
 
+    def test_aud01r_single_included_session_consumes_only_one_bridge_crossing(self) -> None:
+        # Insert an INCLUDED motorway row for O-5 covering Osmangazi bridge
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            "INSERT INTO price VALUES (1, 'TR_O5_GEBZE_IZMIR', 'ORHANGAZİ', 'BURSA KUZEY', 'SOUTH_TO_NORTH', 4, 392500, '2026-07-01', NULL, 'INCLUDED', 'TR_B_OSMANGAZI', 'BOT_2026_07', 0)"
+        )
+        conn.commit()
+        conn.close()
+        # 1 INCLUDED session (shape 0..2) containing bridge crossing #1 (shape 1) + a SECOND separate bridge crossing #2 (shape 4, outside session!)
+        edges = [
+            {"way_id": 1, "length": 1.0, "speed": 80.0, "road_class": "motorway", "names": ["O-5"], "begin_shape_index": 0, "end_shape_index": 0},
+            {"way_id": 4476153, "length": 2.7, "speed": 80.0, "road_class": "motorway", "names": ["O-5"], "begin_shape_index": 1, "end_shape_index": 1},
+            {"way_id": 2, "length": 1.0, "speed": 80.0, "road_class": "motorway", "names": ["O-5"], "begin_shape_index": 2, "end_shape_index": 2},
+            {"way_id": 30, "length": 2.0, "speed": 40.0, "road_class": "secondary", "names": ["D-100"], "begin_shape_index": 3, "end_shape_index": 3},
+            {"way_id": 4476153, "length": 2.7, "speed": 80.0, "road_class": "motorway", "names": ["O-5"], "begin_shape_index": 4, "end_shape_index": 4},
+        ]
+        geom = [(29.55, 40.68), (29.53, 40.72), (29.52, 40.76), (29.50, 40.78), (29.53, 40.72)]
+        events, unresolved = self.state._tariff_events(
+            edges, geom, datetime(2026, 7, 10, 9, 0, tzinfo=timezone.utc), 30.0, 4, None, "fp-aud01r"
+        )
+        self.assertEqual(unresolved, [])
+        # MUST bill: 1 INCLUDED motorway (3925.00) + 1 SECOND standalone bridge (2950.00) = 2 events!
+        self.assertEqual(len(events), 2)
+        amounts = sorted(e["amount"] for e in events)
+        self.assertEqual(amounts, ["2950.00", "3925.00"])
+
+    def test_aud02r_immediate_motorway_exit_splits_without_edge_count_heuristic(self) -> None:
+        # Only 1 secondary edge between two O-4 motorway sessions — MUST split into 2 sessions!
+        edges = [
+            {"way_id": 1, "length": 1.0, "speed": 80.0, "road_class": "motorway", "names": ["O-4"], "begin_shape_index": 0, "end_shape_index": 0},
+            {"way_id": 2, "length": 1.0, "speed": 80.0, "road_class": "motorway", "names": ["O-4"], "begin_shape_index": 1, "end_shape_index": 1},
+            {"way_id": 99, "length": 0.5, "speed": 40.0, "road_class": "secondary", "names": ["D-100"], "begin_shape_index": 2, "end_shape_index": 2},
+            {"way_id": 3, "length": 1.0, "speed": 80.0, "road_class": "motorway", "names": ["O-4"], "begin_shape_index": 3, "end_shape_index": 3},
+            {"way_id": 4, "length": 1.0, "speed": 80.0, "road_class": "motorway", "names": ["O-4"], "begin_shape_index": 4, "end_shape_index": 4},
+        ]
+        geom = [(29.30, 40.50), (29.70, 40.60), (29.50, 40.70), (29.30, 40.50), (29.70, 40.60)]
+        events, unresolved = self.state._tariff_events(
+            edges, geom, datetime(2026, 7, 10, 9, 0, tzinfo=timezone.utc), 30.0, 4, None, "fp-aud02r"
+        )
+        self.assertEqual(unresolved, [])
+        self.assertEqual(len(events), 2)
+
+    def test_aud04r_ambiguous_gates_without_ref_marked_incomplete(self) -> None:
+        # Place two distinct corridor gates 10m apart on an unnamed motorway edge
+        self.state.gates_list.append((29.3001, 40.5000, "TR_O7_KMO_ANADOLU", "O-7", "KMO GEBZE", "KMO"))
+        edges = [
+            {"way_id": 1, "length": 1.0, "speed": 80.0, "road_class": "motorway", "names": [], "begin_shape_index": 0, "end_shape_index": 0},
+        ]
+        geom = [(29.30005, 40.5000)]
+        events, unresolved = self.state._tariff_events(
+            edges, geom, datetime(2026, 7, 10, 9, 0, tzinfo=timezone.utc), 10.0, 4, None, "fp-aud04r"
+        )
+        self.assertEqual(events, [])
+        self.assertTrue(any("TOLL_AMBIGUOUS:" in u for u in unresolved))
+
 
 if __name__ == "__main__":
     unittest.main()

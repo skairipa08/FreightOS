@@ -1,40 +1,150 @@
-import { decimal, money } from '@freightos/cpie';
+import { convert, decimal, money } from '@freightos/cpie';
+import type { Exchange, financeCurrency } from '@freightos/contracts';
+import type { z } from 'zod';
+import { TURKEY_PROVINCES_81, type TurkeyProvincePolygon } from './data/turkey-provinces-81';
 
-export const TURKEY_PROVINCE_CENTROIDS: ReadonlyArray<{ plate: number; names: readonly string[]; lat: number; lon: number }> = [
-  { plate: 1, names: ['adana'], lat: 37.0, lon: 35.32 },
-  { plate: 6, names: ['ankara'], lat: 39.93, lon: 32.86 },
-  { plate: 7, names: ['antalya'], lat: 36.89, lon: 30.71 },
-  { plate: 9, names: ['aydin', 'aydın'], lat: 37.85, lon: 27.84 },
-  { plate: 10, names: ['balikesir', 'balıkesir'], lat: 39.65, lon: 27.88 },
-  { plate: 14, names: ['bolu'], lat: 40.73, lon: 31.61 },
-  { plate: 16, names: ['bursa'], lat: 40.19, lon: 29.06 },
-  { plate: 17, names: ['canakkale', 'çanakkale'], lat: 40.15, lon: 26.41 },
-  { plate: 20, names: ['denizli'], lat: 37.78, lon: 29.09 },
-  { plate: 21, names: ['diyarbakir', 'diyarbakır'], lat: 37.91, lon: 40.23 },
-  { plate: 22, names: ['edirne'], lat: 41.67, lon: 26.56 },
-  { plate: 25, names: ['erzurum'], lat: 39.9, lon: 41.27 },
-  { plate: 26, names: ['eskisehir', 'eskişehir'], lat: 39.77, lon: 30.52 },
-  { plate: 27, names: ['gaziantep'], lat: 37.07, lon: 37.38 },
-  { plate: 31, names: ['hatay', 'iskenderun'], lat: 36.2, lon: 36.16 },
-  { plate: 33, names: ['mersin', 'icel', 'içel'], lat: 36.81, lon: 34.64 },
-  { plate: 34, names: ['istanbul', 'i̇stanbul', 'tuzla', 'pendik', 'hadimkoy', 'hadımköy', 'ikitelli'], lat: 41.01, lon: 28.98 },
-  { plate: 35, names: ['izmir', 'i̇zmir', 'aliaga', 'aliağa'], lat: 38.42, lon: 27.14 },
-  { plate: 38, names: ['kayseri'], lat: 38.73, lon: 35.48 },
-  { plate: 41, names: ['kocaeli', 'izmit', 'i̇zmit', 'gebze', 'dilovasi', 'dilovası'], lat: 40.76, lon: 29.92 },
-  { plate: 42, names: ['konya'], lat: 37.87, lon: 32.48 },
-  { plate: 44, names: ['malatya'], lat: 38.35, lon: 38.31 },
-  { plate: 45, names: ['manisa'], lat: 38.61, lon: 27.43 },
-  { plate: 54, names: ['sakarya', 'adapazari', 'adapazarı'], lat: 40.77, lon: 30.4 },
-  { plate: 55, names: ['samsun'], lat: 41.29, lon: 36.33 },
-  { plate: 59, names: ['tekirdag', 'tekirdağ', 'corlu', 'çorlu'], lat: 40.98, lon: 27.51 },
-  { plate: 61, names: ['trabzon'], lat: 41.0, lon: 39.72 },
-  { plate: 63, names: ['sanliurfa', 'şanlıurfa'], lat: 37.16, lon: 38.79 },
-];
+type DynCurrency = z.infer<typeof financeCurrency>;
+
+function pointInRing(lon: number, lat: number, ring: readonly number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i]![0]!;
+    const yi = ring[i]![1]!;
+    const xj = ring[j]![0]!;
+    const yj = ring[j]![1]!;
+    const intersect = ((yi > lat) !== (yj > lat))
+      && (lon < ((xj - xi) * (lat - yi)) / ((yj - yi) || 1e-12) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInMultiPolygon(lon: number, lat: number, poly: TurkeyProvincePolygon): boolean {
+  const [minLon, minLat, maxLon, maxLat] = poly.bbox;
+  if (lon < minLon || lon > maxLon || lat < minLat || lat > maxLat) return false;
+  for (const polygon of poly.polys) {
+    const outer = polygon[0];
+    if (!outer || !pointInRing(lon, lat, outer)) continue;
+    let inHole = false;
+    for (let h = 1; h < polygon.length; h++) {
+      if (pointInRing(lon, lat, polygon[h]!)) {
+        inHole = true;
+        break;
+      }
+    }
+    if (!inHole) return true;
+  }
+  return false;
+}
 
 /**
- * AUD-05: Infers ordered Turkish province plate codes from actual route locations
- * (name/city matching first, coarse coordinate proximity strictly for fuel province lookup —
- * NEVER used for road distance or toll calculations).
+ * AUD-05-R: Authoritative 81-province boundary lookup using Geofabrik OSM admin_level=4
+ * MultiPolygons (ODbL-1.0). Returns null outside Turkey or when coordinates are unavailable.
+ * NEVER guesses nearest city centroids.
+ */
+export function findTurkeyProvinceByPoint(
+  lat: number | null | undefined,
+  lng: number | null | undefined,
+): { plate: number; iso: string; name: string } | null {
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return null;
+  }
+  for (const prov of TURKEY_PROVINCES_81) {
+    if (pointInMultiPolygon(lng, lat, prov)) {
+      return { plate: prov.plate, iso: prov.iso, name: prov.name };
+    }
+  }
+  return null;
+}
+
+/**
+ * AUD-05-R: Extracts ordered unique Turkish province plates traversed along an actual road geometry.
+ * Geometry tuples are [lat, lng] or { lat, lng }.
+ */
+export function extractRouteTurkeyProvincePlates(
+  geometry: ReadonlyArray<{ lat: number; lng: number } | readonly [number, number]>,
+  maxSamples = 80,
+): number[] {
+  if (geometry.length === 0) return [];
+  const step = Math.max(1, Math.floor(geometry.length / maxSamples));
+  const plates: number[] = [];
+  const pushPt = (pt: { lat: number; lng: number } | readonly [number, number]) => {
+    const lat = Array.isArray(pt) ? pt[0] : (pt as { lat: number; lng: number }).lat;
+    const lng = Array.isArray(pt) ? pt[1] : (pt as { lat: number; lng: number }).lng;
+    const hit = findTurkeyProvinceByPoint(lat, lng);
+    if (hit && !plates.includes(hit.plate)) {
+      plates.push(hit.plate);
+    }
+  };
+  for (let i = 0; i < geometry.length; i += step) {
+    pushPt(geometry[i]!);
+  }
+  pushPt(geometry[geometry.length - 1]!);
+  return plates;
+}
+
+/**
+ * AUD-28: Computes the fraction of a route's geometry lying inside Istanbul (province 34)
+ * boundary polygon so the citywide İBB Traffic Index proxy is scoped strictly to the
+ * Istanbul portion — NEVER applied to an entire national journey.
+ */
+export function computeIstanbulRouteShare(
+  geometry: ReadonlyArray<{ lat: number; lng: number } | readonly [number, number]>,
+  totalDistanceKm: number,
+  totalDrivingMinutes: number,
+): {
+  touchesIstanbul: boolean;
+  istanbulSampleRatio: number;
+  istanbulEstimatedKm: number;
+  istanbulEstimatedMinutes: number;
+} {
+  if (geometry.length === 0 || totalDistanceKm <= 0 || totalDrivingMinutes <= 0) {
+    return {
+      touchesIstanbul: false,
+      istanbulSampleRatio: 0,
+      istanbulEstimatedKm: 0,
+      istanbulEstimatedMinutes: 0,
+    };
+  }
+  const istPoly = TURKEY_PROVINCES_81.find(p => p.plate === 34);
+  if (!istPoly) {
+    return {
+      touchesIstanbul: false,
+      istanbulSampleRatio: 0,
+      istanbulEstimatedKm: 0,
+      istanbulEstimatedMinutes: 0,
+    };
+  }
+  const maxSamples = 120;
+  const step = Math.max(1, Math.floor(geometry.length / maxSamples));
+  let totalChecked = 0;
+  let inIst = 0;
+  const checkIdx = (idx: number) => {
+    const pt = geometry[idx]!;
+    const lat = Array.isArray(pt) ? pt[0] : (pt as { lat: number; lng: number }).lat;
+    const lng = Array.isArray(pt) ? pt[1] : (pt as { lat: number; lng: number }).lng;
+    totalChecked++;
+    if (pointInMultiPolygon(lng, lat, istPoly)) inIst++;
+  };
+  for (let i = 0; i < geometry.length; i += step) {
+    checkIdx(i);
+  }
+  if ((geometry.length - 1) % step !== 0) {
+    checkIdx(geometry.length - 1);
+  }
+  const ratio = totalChecked > 0 ? inIst / totalChecked : 0;
+  return {
+    touchesIstanbul: inIst > 0,
+    istanbulSampleRatio: Number(ratio.toFixed(4)),
+    istanbulEstimatedKm: Number((totalDistanceKm * ratio).toFixed(2)),
+    istanbulEstimatedMinutes: Number((totalDrivingMinutes * ratio).toFixed(1)),
+  };
+}
+
+/**
+ * AUD-05-R: Resolves ordered Turkish province plate codes from actual route coordinates
+ * using authoritative 81-province admin_level=4 polygons first, falling back to exact
+ * normalized Turkish province name equality only when coordinates are absent.
  */
 export function inferTurkishProvincePlates(
   locations: ReadonlyArray<{ country?: string | null; city?: string | null; label?: string | null; lat?: number | null; lng?: number | null }>,
@@ -42,29 +152,18 @@ export function inferTurkishProvincePlates(
   const plates: number[] = [];
   for (const loc of locations) {
     if (loc.country && loc.country.toUpperCase() !== 'TR') continue;
-    const text = `${loc.city ?? ''} ${loc.label ?? ''}`.toLocaleLowerCase('tr-TR');
     let matchedPlate: number | null = null;
-    for (const p of TURKEY_PROVINCE_CENTROIDS) {
-      if (p.names.some((n) => text.includes(n))) {
-        matchedPlate = p.plate;
-        break;
-      }
+    if (typeof loc.lat === 'number' && typeof loc.lng === 'number' && Number.isFinite(loc.lat) && Number.isFinite(loc.lng)) {
+      matchedPlate = findTurkeyProvinceByPoint(loc.lat, loc.lng)?.plate ?? null;
     }
-    if (matchedPlate === null && typeof loc.lat === 'number' && typeof loc.lng === 'number' && Number.isFinite(loc.lat) && Number.isFinite(loc.lng)) {
-      let bestDist2 = Infinity;
-      let bestPlate: number | null = null;
-      for (const p of TURKEY_PROVINCE_CENTROIDS) {
-        const dLat = loc.lat - p.lat;
-        const dLon = loc.lng - p.lon;
-        const d2 = dLat * dLat + dLon * dLon;
-        if (d2 < bestDist2) {
-          bestDist2 = d2;
-          bestPlate = p.plate;
-        }
-      }
-      // Only accept within ~1.0 deg coarse region envelope inside Turkey
-      if (bestPlate !== null && bestDist2 <= 1.0) {
-        matchedPlate = bestPlate;
+    if (matchedPlate === null) {
+      const cityNorm = (loc.city ?? '').trim().toLocaleLowerCase('tr-TR');
+      if (cityNorm) {
+        const hit = TURKEY_PROVINCES_81.find(
+          p => p.name.toLocaleLowerCase('tr-TR') === cityNorm
+            || p.name.toLocaleLowerCase('tr-TR').replace(/i̇/g, 'i') === cityNorm.replace(/i̇/g, 'i'),
+        );
+        if (hit) matchedPlate = hit.plate;
       }
     }
     if (matchedPlate !== null && !plates.includes(matchedPlate)) {
@@ -74,9 +173,126 @@ export function inferTurkishProvincePlates(
   return plates;
 }
 
+export interface RouteWeatherSampleResult<T> {
+  sampleIndex: number;
+  lat: number;
+  lng: number;
+  etaIso: string;
+  snapshot: T | null;
+  distanceDegApprox: number | null;
+  timeDiffHours: number | null;
+  status: 'MATCHED' | 'OUT_OF_RANGE' | 'STALE_FORECAST' | 'UNAVAILABLE';
+}
+
 /**
- * AUD-23: Picks the weather forecast snapshot closest in arrival time (and space) to a route ETA.
+ * AUD-27: Samples actual route coordinates at their corresponding ETA timestamps
+ * with strict freshness and spatial distance limits (never just a single midpoint).
  */
+export function sampleWeatherAlongRouteAtEtas<T extends {
+  gridLat: string | number;
+  gridLon: string | number;
+  validAt: string;
+  fetchedAt?: string;
+}>(params: {
+  geometry: ReadonlyArray<{ lat: number; lng: number } | readonly [number, number]>;
+  totalDrivingMinutes: number;
+  departureAtIso: string;
+  snapshots: readonly T[];
+  nowIso?: string;
+  sampleCount?: number;
+  maxTimeDiffHours?: number;
+  maxForecastAgeHours?: number;
+  maxSpatialDegSum?: number;
+}): RouteWeatherSampleResult<T>[] {
+  const {
+    geometry,
+    totalDrivingMinutes,
+    departureAtIso,
+    snapshots,
+    nowIso = new Date().toISOString(),
+    sampleCount = 4,
+    maxTimeDiffHours = 6,
+    maxForecastAgeHours = 24,
+    maxSpatialDegSum = 2.0,
+  } = params;
+  const depMs = Date.parse(departureAtIso);
+  const nowMs = Date.parse(nowIso);
+  if (geometry.length === 0 || !Number.isFinite(depMs)) return [];
+  const count = Math.max(1, Math.min(sampleCount, geometry.length));
+  const results: RouteWeatherSampleResult<T>[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const frac = count === 1 ? 0.5 : i / (count - 1);
+    const gi = Math.min(geometry.length - 1, Math.round(frac * (geometry.length - 1)));
+    const pt = geometry[gi]!;
+    const lat = Array.isArray(pt) ? pt[0] : (pt as { lat: number; lng: number }).lat;
+    const lng = Array.isArray(pt) ? pt[1] : (pt as { lat: number; lng: number }).lng;
+    const etaMs = depMs + frac * Math.max(0, totalDrivingMinutes) * 60_000;
+    const etaIso = new Date(etaMs).toISOString();
+
+    let best: T | null = null;
+    let bestScore = Infinity;
+    let bestDist: number | null = null;
+    let bestDt: number | null = null;
+    let sawStale = false;
+    let sawOutOfRange = false;
+
+    for (const s of snapshots) {
+      const validMs = Date.parse(s.validAt);
+      if (!Number.isFinite(validMs)) continue;
+      if (s.fetchedAt) {
+        const fetchedMs = Date.parse(s.fetchedAt);
+        if (Number.isFinite(fetchedMs) && Number.isFinite(nowMs) && (nowMs - fetchedMs) / 3_600_000 > maxForecastAgeHours) {
+          sawStale = true;
+          continue;
+        }
+      }
+      const dtHours = Math.abs(validMs - etaMs) / 3_600_000;
+      const distDeg = Math.abs(lat - Number(s.gridLat)) + Math.abs(lng - Number(s.gridLon));
+      if (dtHours > maxTimeDiffHours || distDeg > maxSpatialDegSum) {
+        sawOutOfRange = true;
+        continue;
+      }
+      const score = distDeg * 10 + dtHours;
+      if (score < bestScore) {
+        bestScore = score;
+        best = s;
+        bestDist = Number(distDeg.toFixed(3));
+        bestDt = Number(dtHours.toFixed(2));
+      }
+    }
+
+    results.push({
+      sampleIndex: i,
+      lat,
+      lng,
+      etaIso,
+      snapshot: best,
+      distanceDegApprox: bestDist,
+      timeDiffHours: bestDt,
+      status: best ? 'MATCHED' : sawStale ? 'STALE_FORECAST' : sawOutOfRange ? 'OUT_OF_RANGE' : 'UNAVAILABLE',
+    });
+  }
+  return results;
+}
+
+/**
+ * AUD-26: Converts a monetary amount between currencies strictly using dated official FX rates.
+ * Returns null if the pair or date is missing — NEVER mixes currencies silently.
+ */
+export function convertCurrencyStrict(
+  amount: string | null,
+  from: DynCurrency,
+  to: DynCurrency,
+  day: string,
+  exchange: readonly Exchange[],
+): string | null {
+  if (amount === null) return null;
+  if (from === to) return money(decimal(amount));
+  const conv = convert(decimal(amount), from, to, day, exchange);
+  return conv ? money(conv.value) : null;
+}
+
 export function selectWeatherSnapshotForArrival<T extends {
   gridLat: string | number;
   gridLon: string | number;
@@ -86,31 +302,20 @@ export function selectWeatherSnapshotForArrival<T extends {
   targetLat: number | null,
   targetLng: number | null,
   targetEtaIso: string,
-  maxTimeDiffHours = 12,
+  maxTimeDiffHours = 6,
+  maxSpatialDegSum = 2.0,
 ): T | null {
-  const targetMs = Date.parse(targetEtaIso);
-  if (!Number.isFinite(targetMs) || snapshots.length === 0) return null;
-  let best: T | null = null;
-  let bestScore = Infinity;
-  for (const s of snapshots) {
-    const validMs = Date.parse(s.validAt);
-    if (!Number.isFinite(validMs)) continue;
-    const dtHours = Math.abs(validMs - targetMs) / 3_600_000;
-    if (dtHours > maxTimeDiffHours) continue;
-    const sLat = Number(s.gridLat);
-    const sLon = Number(s.gridLon);
-    let spatialPenalty = 0;
-    if (targetLat !== null && targetLng !== null && Number.isFinite(sLat) && Number.isFinite(sLon)) {
-      spatialPenalty = Math.abs(targetLat - sLat) + Math.abs(targetLng - sLon);
-      if (spatialPenalty > 3.5) continue;
-    }
-    const score = spatialPenalty * 10 + dtHours;
-    if (score < bestScore) {
-      bestScore = score;
-      best = s;
-    }
-  }
-  return best;
+  if (targetLat === null || targetLng === null) return null;
+  const res = sampleWeatherAlongRouteAtEtas({
+    geometry: [{ lat: targetLat, lng: targetLng }],
+    totalDrivingMinutes: 0,
+    departureAtIso: targetEtaIso,
+    snapshots,
+    sampleCount: 1,
+    maxTimeDiffHours,
+    maxSpatialDegSum,
+  });
+  return res[0]?.snapshot ?? null;
 }
 
 export const TURKEY_ALL_PROVINCE_PLATES: readonly number[] = Array.from({ length: 81 }, (_, i) => i + 1);
@@ -237,6 +442,8 @@ export interface TurkishTrafficEvaluation {
  */
 export function evaluateTurkishTrafficDelay(params: {
   baseDrivingMinutes: number;
+  /** AUD-28: Actual portion of the route (minutes) eligible for the citywide proxy (default = all). */
+  scopedDrivingMinutes?: number;
   alreadyEmbeddedInEta: boolean;
   liveTrafficIndex: number | null;
   liveIndexAgeMinutes?: number | null;
@@ -274,24 +481,41 @@ export function evaluateTurkishTrafficDelay(params: {
   // Only apply live İBB index for near-term departures (<= 4h ahead) and fresh observations (<= 45 min old)
   const isNearTerm = params.departureHoursAhead <= 4;
   const isFresh = params.liveIndexAgeMinutes === null || params.liveIndexAgeMinutes === undefined || params.liveIndexAgeMinutes <= 45;
+  const scopedMinutes = params.scopedDrivingMinutes !== undefined
+    ? Math.max(0, Math.min(params.baseDrivingMinutes, params.scopedDrivingMinutes))
+    : params.baseDrivingMinutes;
 
   if (isNearTerm && isFresh && params.liveTrafficIndex !== null && Number.isFinite(params.liveTrafficIndex)) {
+    if (scopedMinutes <= 0) {
+      return {
+        mode: 'UNAVAILABLE',
+        speedBasis: 'UNAVAILABLE',
+        calibrationStatus: 'NOT_APPLICABLE',
+        multiplier: 1.0,
+        additionalDelayMinutes: 0,
+        confidence: 'UNAVAILABLE',
+        doubleCountPrevented: false,
+        note: 'ROUTE_OUTSIDE_ISTANBUL_IBB_PROXY_NOT_APPLIED',
+      };
+    }
     const ti = Math.max(0, Math.min(100, params.liveTrafficIndex));
     // Uncalibrated conservative engineering envelope mapping citywide İBB TI (0..100) -> delay multiplier (1.00..1.65)
     const mult = ti <= 20 ? 1.0 : ti <= 45 ? 1.0 + (ti - 20) * 0.008 : 1.2 + (ti - 45) * 0.0082;
     const roundedMult = Number(mult.toFixed(3));
-    const extra = Math.max(0, Math.round(params.baseDrivingMinutes * (roundedMult - 1)));
+    // AUD-28: Multiply ONLY the scoped Istanbul route minutes, NEVER the whole national journey!
+    const extra = Math.max(0, Math.round(scopedMinutes * (roundedMult - 1)));
+    const effectiveMult = Number(((params.baseDrivingMinutes + extra) / params.baseDrivingMinutes).toFixed(4));
     return {
       mode: 'LIVE_OBSERVATION',
       speedBasis: 'CITYWIDE_INDEX_PROXY',
       calibrationStatus: 'UNCALIBRATED_ENGINEERING_ESTIMATE',
-      multiplier: roundedMult,
+      multiplier: effectiveMult,
       additionalDelayMinutes: extra,
       confidence: params.hasActiveClosureOnSegment ? 'MEDIUM' : 'LOW',
       doubleCountPrevented: false,
       note: params.hasActiveClosureOnSegment
-        ? 'IBB_CITYWIDE_TI_PROXY_WITH_ACTIVE_CLOSURE_ALERT_NOT_SEGMENT_SPEED'
-        : 'IBB_CITYWIDE_TI_PROXY_APPLIED_NOT_MEASURED_SEGMENT_SPEED',
+        ? 'IBB_CITYWIDE_TI_PROXY_SCOPED_TO_ISTANBUL_WITH_ACTIVE_CLOSURE'
+        : 'IBB_CITYWIDE_TI_PROXY_SCOPED_TO_ISTANBUL_PORTION_ONLY',
     };
   }
 
@@ -461,8 +685,8 @@ export interface DynamicCpieAlternativeInput {
   fuelPriceTryPerLitre: string | null;
   verifiedTollTry: string | null;
   tollComplete: boolean;
-  driverHourlyCostTry: string;
-  fixedAllocatedTry: string;
+  driverHourlyCostTry: string | null;
+  fixedAllocatedTry: string | null;
   revenueTry: string | null;
   trafficEval: TurkishTrafficEvaluation;
   weatherEval: WeatherRoadRiskEvaluation;
@@ -480,8 +704,8 @@ export interface DynamicCpieAlternativeResult {
   displayLitres: string;
   fuelCostTry: string | null;
   tollCostTry: string | null;
-  driverWaitCostTry: string;
-  fixedCostTry: string;
+  driverWaitCostTry: string | null;
+  fixedCostTry: string | null;
   totalCostTry: string | null;
   profitTry: string | null;
   costPerKmTry: string | null;
@@ -539,11 +763,14 @@ export function buildDynamicCpieComparison(
     const totalCalendarMin = totalDrivingMin + inp.waitingMinutes + inp.driverRestMinutes;
 
     const activeWorkHours = decimal(totalDrivingMin + inp.waitingMinutes).div(60);
-    const driverCostDec = activeWorkHours.mul(inp.driverHourlyCostTry);
-    const fixedCostDec = decimal(inp.fixedAllocatedTry);
+    // AUD-24/25: NEVER substitute zero for unknown driver or fixed costs!
+    const driverCostDec = inp.driverHourlyCostTry !== null ? activeWorkHours.mul(inp.driverHourlyCostTry) : null;
+    if (driverCostDec === null) missing.push('DRIVER_COST_MISSING');
+    const fixedCostDec = inp.fixedAllocatedTry !== null ? decimal(inp.fixedAllocatedTry) : null;
+    if (fixedCostDec === null) missing.push('FIXED_COST_MISSING');
 
     const totalCostDec =
-      fuelCostDec !== null && tollCostDec !== null
+      fuelCostDec !== null && tollCostDec !== null && driverCostDec !== null && fixedCostDec !== null
         ? fuelCostDec.add(tollCostDec).add(driverCostDec).add(fixedCostDec)
         : null;
 
@@ -575,8 +802,8 @@ export function buildDynamicCpieComparison(
       displayLitres: exactLitresDec.toFixed(2),
       fuelCostTry: fuelCostDec ? money(fuelCostDec) : null,
       tollCostTry: tollCostDec ? money(tollCostDec) : null,
-      driverWaitCostTry: money(driverCostDec),
-      fixedCostTry: money(fixedCostDec),
+      driverWaitCostTry: driverCostDec ? money(driverCostDec) : null,
+      fixedCostTry: fixedCostDec ? money(fixedCostDec) : null,
       totalCostTry: totalCostDec ? money(totalCostDec) : null,
       profitTry: profitDec ? money(profitDec) : null,
       costPerKmTry: costPerKm,

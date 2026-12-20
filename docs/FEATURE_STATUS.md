@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [LD-FIX-02](LD-FIX-01.md) · 2026-12-20
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). AUD-01–28 tam denetim kapatması: tek `INCLUDED` oturum = en fazla tek köprü geçişi (`AUD-01-R`), gerçek Valhalla `edge.begin_shape_index`/`end_shape_index` oturum topolojisi ve belirsiz gişe işaretlemesi (`AUD-02-R/04-R`), Geofabrik OSM `admin_level=4` **81/81 il** sınırı (`AUD-05-R`), tam sapma/depo/menzil/toll/süre doğrulaması (`AUD-11-R`), sabit `31/22` ve `0.00` maliyet temizliği (`AUD-24/25`), tarihli FX zorunluluğu (`AUD-26`), çok noktalı rota ETA hava örneklemesi (`AUD-27`), İstanbul kesimine sınırlı İBB proxy (`AUD-28`), `RouteAlternative.dynamicContext` + `matching.ts` canlı veri bağlantısı (`AUD-19-R`), `pr05` test SMS `SANDBOX` config enjeksiyonu (2/2 PASS) ve izole PostGIS `32/32` migration temiz kurulum/yükseltme doğrulaması (PASS). Ayrıntılar: [LD-FIX-01/02 matrisi](LD-FIX-01.md).
+
 ## [LD-FIX-01](LD-FIX-01.md) · 2026-12-20
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Bağımsız denetim bulguları (AUD-01–23) için köprü/otoyol fiziksel geçiş ayrımı, kısmi toll uyarıları, topoloji tabanlı gişe doğrulaması, yönlü ters arama kısıtı, `Europe/Istanbul` yerel tarife tarihi, okuma anında yakıt tazelik/birim/vergi doğrulaması, deterministik medyan fiyatlama, atomik manuel import transaction'ı, varsayılan `isAuthorizedCommercial=false`, HTTP yönlendirme/boyut/Retry-After/seri hız sınırı korumaları, kalıcı 81 il EPDK imleci ve `routing.ts` üzerinde rota bazlı trafik proxy/ETA hava entegrasyonu uygulandı. Ayrıntılı AUD-01–23 matrisi, 41/41 E2E, 10/10 backend E2E, 52/53 entegrasyon ve 2 açık önceden var olan bulgu (`pr05` SMS sandbox test config, `202612200006` `public.geometry` clean-install `search_path`) için [LD-FIX-01](LD-FIX-01.md) dosyasına bakın.

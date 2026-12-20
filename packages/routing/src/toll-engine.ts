@@ -35,6 +35,8 @@ export interface EvaluateTollsParams {
   exchange: readonly Exchange[];
   existingVignettes: readonly ExistingVignetteWindow[];
   providerCapability: ProviderCapability | null;
+  /** Optional provider warnings signalling unresolved/ambiguous/missing-tag toll segments. */
+  unresolvedWarnings?: readonly string[];
 }
 
 /**
@@ -191,6 +193,15 @@ export function evaluateTolls(params: EvaluateTollsParams): TollSummary {
     });
   }
 
+  const hasUnresolvedTollWarning = (params.unresolvedWarnings ?? []).some(w =>
+    w.startsWith('TOLL_UNRESOLVED:')
+    || w.startsWith('TOLL_AMBIGUOUS:')
+    || w === 'TOLL_COVERAGE_PARTIAL'
+    || w === 'TOLL_COVERAGE_INCOMPLETE'
+    || w === 'TOLL_AVOIDANCE_INCOMPLETE'
+    || w === 'OSM_TOLL_TAG_MISSING',
+  );
+
   const knownTotal = processedEvents.reduce(
     (sum, ev) => (ev.normalizedAmount !== null ? sum.add(ev.normalizedAmount) : sum),
     decimal(0),
@@ -208,7 +219,9 @@ export function evaluateTolls(params: EvaluateTollsParams): TollSummary {
   const unknownTollKm = countryStats.reduce((sum, c) => sum + c.unknownTollKm, 0);
 
   let overallStatus: TollCoverageStatus;
-  if (countryTotals.length === 0 && processedEvents.length === 0) {
+  if (hasUnresolvedTollWarning) {
+    overallStatus = processedEvents.some(e => e.normalizedAmount !== null) ? 'PARTIAL' : 'UNAVAILABLE';
+  } else if (countryTotals.length === 0 && processedEvents.length === 0) {
     overallStatus = 'UNAVAILABLE';
   } else if (countryTotals.every(c => c.coverageStatus === 'VERIFIED_FREE_ROAD')) {
     overallStatus = 'VERIFIED_FREE_ROAD';

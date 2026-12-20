@@ -40,6 +40,9 @@ import { marketActor } from './marketplace-access';
 import { CandidateFinder, type LoadedMatchingBatch } from './matching-candidates';
 import { Contract } from './openapi';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
+import { inferTurkishProvincePlates } from '@freightos/routing';
+import { LiveDataModule } from './live-data/controller';
+import { LiveDataService } from './live-data/service';
 import { RoutingModule, RoutingService } from './routing';
 
 function normalizeCity(v: string | null | undefined): string {
@@ -74,7 +77,62 @@ export class MatchingService {
     private readonly audit: AuditLogs,
     @Optional() private readonly routing?: RoutingService,
     @Optional() @Inject(CONFIG) private readonly config?: Config,
+    @Optional() private readonly liveData?: LiveDataService,
   ) {}
+
+  private async enrichFinanceWithLiveData(
+    finance: ReturnType<CandidateFinder['buildFinanceContext']>,
+    params: {
+      day: string;
+      currency: 'EUR' | 'TRY' | 'USD' | 'GBP';
+      originCountry?: string | null;
+      originCity?: string | null;
+      destCountry?: string | null;
+      destCity?: string | null;
+      energy?: string | null;
+      canViewFinance: boolean;
+    },
+  ): Promise<void> {
+    if (!this.liveData || !params.canViewFinance) return;
+    if (finance.exchange && finance.exchange.length > 0 && finance.fuelPrice !== undefined) return;
+    try {
+      const plates = inferTurkishProvincePlates([
+        { country: params.originCountry, city: params.originCity },
+        { country: params.destCountry, city: params.destCity },
+      ]);
+      const bundle = await this.liveData.getReferenceBundle({
+        date: params.day,
+        targetCurrency: params.currency,
+        provincePlateCodes: plates,
+      });
+      if ((!finance.exchange || finance.exchange.length === 0) && bundle.fx.freshness === 'LIVE' && bundle.fx.exchange.length > 0) {
+        finance.exchange = bundle.fx.exchange.map((fx) => ({
+          date: fx.date,
+          from: fx.from as 'EUR' | 'TRY' | 'USD' | 'GBP',
+          to: fx.to as 'EUR' | 'TRY' | 'USD' | 'GBP',
+          rate: fx.rate,
+          kind: 'MANUAL' as const,
+          source: { ...fx.source, validOn: fx.date },
+        }));
+      }
+      const dieselAllowed = !params.energy || params.energy === 'DIESEL';
+      if (
+        dieselAllowed
+        && finance.fuelPrice === undefined
+        && bundle.fuel.diesel?.isAuthorizedCommercial
+        && (bundle.fuel.diesel.freshness === 'LIVE' || bundle.fuel.diesel.freshness === 'FRESH')
+      ) {
+        finance.fuelPrice = bundle.fuel.diesel.priceTry;
+        finance.fuelPriceCurrency = 'TRY';
+        finance.fuelSource = {
+          label: `${bundle.fuel.diesel.provider}:${bundle.fuel.diesel.effectiveDate}:${bundle.fuel.diesel.granularity}`,
+          evidence: bundle.fuel.diesel.provider.startsWith('EPDK') ? 'A' : 'B',
+        };
+      }
+    } catch {
+      // Keep missing FX/fuel unset — NEVER substitute zero or synthetic values.
+    }
+  }
 
   async search(request: ApiRequest, input: MatchingSearchInput) {
     const startTotal = performance.now();
@@ -357,6 +415,16 @@ export class MatchingService {
         variableOnly: input.variableOnly,
         syntheticDistanceUsed: useSynthetic,
         tollCostInputs,
+      });
+      await this.enrichFinanceWithLiveData(finance, {
+        day,
+        currency: input.currency,
+        originCountry: listing.terms.originCountry,
+        originCity: listing.terms.originCity,
+        destCountry: listing.terms.destinationCountry,
+        destCity: listing.terms.destinationCity,
+        energy: finance.curve?.energy ?? null,
+        canViewFinance,
       });
       const tCpieStart = performance.now();
       const candidate = evaluateCandidatePair({
@@ -787,6 +855,16 @@ export class MatchingService {
           exchange: input.exchange,
           syntheticDistanceUsed: useSynthetic,
         });
+        await this.enrichFinanceWithLiveData(finance, {
+          day,
+          currency: input.currency,
+          originCountry: listing.terms.originCountry,
+          originCity: listing.terms.originCity,
+          destCountry: listing.terms.destinationCountry,
+          destCity: listing.terms.destinationCity,
+          energy: finance.curve?.energy ?? null,
+          canViewFinance,
+        });
 
         const candidate = evaluateReturnLoadCandidate({
           listing,
@@ -883,7 +961,7 @@ class MatchingController {
 }
 
 @Module({
-  imports: [ConfigModule, AuthorizationModule, OperationsStoreModule, RoutingModule],
+  imports: [ConfigModule, AuthorizationModule, OperationsStoreModule, RoutingModule, LiveDataModule],
   controllers: [MatchingController],
   providers: [CandidateFinder, MatchingService],
   exports: [MatchingService, CandidateFinder],
