@@ -25,8 +25,11 @@ const schema = z.object({
   OCR_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
   DOCUMENTS_ALLOW_UNSCANNED_RELEASE: z.enum(['true', 'false']).optional(),
   DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK: z.enum(['true', 'false']).optional(),
-  MALWARE_SCANNER_MODE: z.enum(['UNCONFIGURED', 'CLAMAV_LOCAL']).default('UNCONFIGURED'),
+  MALWARE_SCANNER_MODE: z.enum(['UNCONFIGURED', 'CLAMAV_LOCAL', 'CLAMAV_DAEMON']).default('UNCONFIGURED'),
   CLAMSCAN_PATH: z.string().trim().min(1).optional(),
+  CLAMD_HOST: z.string().trim().min(1).default('127.0.0.1'),
+  CLAMD_PORT: z.string().regex(/^\d{1,5}$/).transform(Number).pipe(z.number().int().min(1).max(65535)).default(3310),
+  CLAMD_TIMEOUT_MS: z.string().regex(/^\d{3,6}$/).transform(Number).pipe(z.number().int().min(500).max(60000)).default(15000),
   PILOT_OPERATIONAL_DOCUMENTS_ENABLED: z.enum(['true', 'false']).optional(),
   ROUTING_PRIMARY_PROVIDER: providerEnum.optional(),
   ROUTING_FALLBACK_PROVIDER: providerEnum.optional(),
@@ -133,6 +136,9 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       enforceMandatoryTripDocuments,
       malwareScannerMode: config.MALWARE_SCANNER_MODE,
       clamscanPath: config.CLAMSCAN_PATH ?? null,
+      clamdHost: config.CLAMD_HOST,
+      clamdPort: config.CLAMD_PORT,
+      clamdTimeoutMs: config.CLAMD_TIMEOUT_MS,
       operationalDocumentsEnabled:
         config.NODE_ENV === 'production'
           ? config.PILOT_OPERATIONAL_DOCUMENTS_ENABLED === 'true' && config.MALWARE_SCANNER_MODE !== 'UNCONFIGURED'

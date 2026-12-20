@@ -773,11 +773,13 @@ export class PilotService {
         {
           key: 'MALWARE_SCANNING',
           label: 'Zararlı yazılım taraması (üretim fail-closed)',
-          status: scannerMode === 'CLAMAV_LOCAL' ? 'PARTIAL' : 'BLOCKED',
+          status: scannerMode === 'CLAMAV_LOCAL' || scannerMode === 'CLAMAV_DAEMON' ? 'PARTIAL' : 'BLOCKED',
           detail:
-            scannerMode === 'CLAMAV_LOCAL'
-              ? 'Yerel ClamAV yapılandırıldı. Yayın öncesi motor, imza güncelliği ve karantina tatbikatı doğrulanmalıdır.'
-              : 'MALWARE_SCANNER_MODE=UNCONFIGURED; üretimde taranmamış dosyalar karantinadan çıkarılamaz ve operasyonel belge yüklemesi kapalıdır.',
+            scannerMode === 'CLAMAV_DAEMON'
+              ? 'Kalıcı ClamAV daemon (clamd) yapılandırıldı. Yayın öncesi imza güncelliği ve karantina tatbikatı doğrulanmalıdır.'
+              : scannerMode === 'CLAMAV_LOCAL'
+                ? 'Yerel ClamAV yapılandırıldı. Yayın öncesi motor, imza güncelliği ve karantina tatbikatı doğrulanmalıdır.'
+                : 'MALWARE_SCANNER_MODE=UNCONFIGURED; üretimde taranmamış dosyalar karantinadan çıkarılamaz ve operasyonel belge yüklemesi kapalıdır.',
         },
         {
           key: 'TENANT_ISOLATION',

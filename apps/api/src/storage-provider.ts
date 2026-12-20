@@ -3,6 +3,7 @@ import type { MalwareScanStatus } from '@freightos/contracts';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { createConnection } from 'node:net';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { CONFIG, type Config } from './config';
@@ -278,5 +279,114 @@ export class ClamAvLocalScanner implements MalwareScanAdapter {
         scannedAt: new Date(),
       };
     }
+  }
+}
+
+const CLAMD_CHUNK_SIZE = 64 * 1024;
+
+/**
+ * Persistent ClamAV daemon (`clamd`) TCP scanner using the official `zINSTREAM\0` protocol.
+ * Zero extra dependencies (uses built-in `node:net`). Strictly fail-closed: any socket error,
+ * timeout, or unrecognized response quarantines the file as `SCAN_UNAVAILABLE`.
+ */
+@Injectable()
+export class ClamAvDaemonScanner implements MalwareScanAdapter {
+  readonly scannerId = 'CLAMAV_DAEMON';
+
+  constructor(@Optional() @Inject(CONFIG) private readonly config?: Config) {}
+
+  async scan(bytes: Uint8Array, mimeType: string): Promise<MalwareScanResult> {
+    if (this.config && this.config.documents.malwareScannerMode !== 'CLAMAV_DAEMON') {
+      return new UnconfiguredMalwareScanner().scan(bytes, mimeType);
+    }
+    const host = this.config?.documents.clamdHost ?? '127.0.0.1';
+    const port = this.config?.documents.clamdPort ?? 3310;
+    const timeoutMs = this.config?.documents.clamdTimeoutMs ?? 15_000;
+
+    return this.scanOverTcp(bytes, host, port, timeoutMs);
+  }
+
+  async scanOverTcp(
+    bytes: Uint8Array,
+    host: string,
+    port: number,
+    timeoutMs: number,
+  ): Promise<MalwareScanResult> {
+    return new Promise<MalwareScanResult>(resolveResult => {
+      let settled = false;
+      const chunks: Buffer[] = [];
+      const finish = (result: MalwareScanResult) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        resolveResult(result);
+      };
+
+      const socket = createConnection({ host, port });
+      socket.setTimeout(timeoutMs);
+
+      socket.on('connect', () => {
+        socket.write('zINSTREAM\0');
+        for (let offset = 0; offset < bytes.length; offset += CLAMD_CHUNK_SIZE) {
+          const slice = bytes.subarray(offset, Math.min(offset + CLAMD_CHUNK_SIZE, bytes.length));
+          const lenBuf = Buffer.allocUnsafe(4);
+          lenBuf.writeUInt32BE(slice.length, 0);
+          socket.write(lenBuf);
+          socket.write(slice);
+        }
+        socket.write(Buffer.alloc(4, 0));
+      });
+
+      socket.on('data', chunk => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+
+      socket.on('end', () => {
+        const reply = Buffer.concat(chunks).toString('utf8').replace(/\0/g, '').trim();
+        if (/:\s*OK$/i.test(reply)) {
+          finish({
+            scanStatus: 'CLEAN',
+            quarantined: false,
+            detail: `CLAMD_CLEAN (${host}:${port})`,
+            scannedAt: new Date(),
+          });
+          return;
+        }
+        if (/\bFOUND$/i.test(reply)) {
+          finish({
+            scanStatus: 'INFECTED',
+            quarantined: true,
+            detail: `CLAMD_INFECTED (${host}:${port})`,
+            scannedAt: new Date(),
+          });
+          return;
+        }
+        finish({
+          scanStatus: 'SCAN_UNAVAILABLE',
+          quarantined: true,
+          detail: 'CLAMD_UNEXPECTED_REPLY_FAILED_CLOSED',
+          scannedAt: new Date(),
+        });
+      });
+
+      socket.on('timeout', () => {
+        finish({
+          scanStatus: 'SCAN_UNAVAILABLE',
+          quarantined: true,
+          detail: `CLAMD_TIMEOUT_FAILED_CLOSED (${host}:${port})`,
+          scannedAt: new Date(),
+        });
+      });
+
+      socket.on('error', err => {
+        const code = (err as { code?: string }).code ?? 'ERR';
+        finish({
+          scanStatus: 'SCAN_UNAVAILABLE',
+          quarantined: true,
+          detail: `CLAMD_ERROR_FAILED_CLOSED (${code})`,
+          scannedAt: new Date(),
+        });
+      });
+    });
   }
 }
