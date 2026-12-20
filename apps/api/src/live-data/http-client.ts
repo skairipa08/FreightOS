@@ -8,9 +8,13 @@ export interface ResilientHttpRequest {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  totalDeadlineMs?: number;
+  maxResponseBytes?: number;
+  allowedRedirectHosts?: readonly string[];
   maxRetries?: number;
   baseBackoffMs?: number;
   minIntervalMs?: number;
+  maxRetryAfterMs?: number;
 }
 
 export interface ResilientHttpResponse {
@@ -22,7 +26,16 @@ export interface ResilientHttpResponse {
   attempts: number;
 }
 
+export class RetryAfterExceededError extends Error {
+  constructor(public readonly retryAfterMs: number) {
+    super(`RATE_LIMITED_RETRY_AFTER_EXCEEDED:${retryAfterMs}ms`);
+    this.name = 'RetryAfterExceededError';
+  }
+}
+
 const DEFAULT_USER_AGENT = 'FreightOS-LiveData/1.0 (+https://github.com/skairipa08/FreightOS)';
+const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024; // 10 MiB hard cap
+const SENSITIVE_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'x-api-key']);
 
 export function sha256Hex(input: Buffer | string): string {
   return createHash('sha256').update(input).digest('hex');
@@ -36,20 +49,51 @@ export function sanitizeErrorMessage(err: unknown): string {
     .slice(0, 480);
 }
 
-function parseRetryAfterMs(headerVal: string | undefined): number | null {
+/**
+ * Parses full RFC 9110 Retry-After delay (delta-seconds or HTTP-date) without silent clamping.
+ */
+export function parseRetryAfterMs(headerVal: string | undefined, nowMs: number = Date.now()): number | null {
   if (!headerVal) return null;
-  const seconds = Number(headerVal.trim());
-  if (Number.isFinite(seconds) && seconds >= 0) {
-    return Math.min(30_000, Math.round(seconds * 1000));
+  const trimmed = headerVal.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return seconds * 1000;
+    }
   }
-  const dateMs = Date.parse(headerVal);
+  const dateMs = Date.parse(trimmed);
   if (Number.isFinite(dateMs)) {
-    return Math.min(30_000, Math.max(0, dateMs - Date.now()));
+    return Math.max(0, dateMs - nowMs);
   }
   return null;
 }
 
-function performSingleRequest(req: ResilientHttpRequest, redirectsLeft = 3): Promise<{
+function stripSensitiveHeaders(headers: Record<string, string>): Record<string, string> {
+  const cleaned: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    if (!SENSITIVE_HEADERS.has(k.toLowerCase())) {
+      cleaned[k] = v;
+    }
+  }
+  return cleaned;
+}
+
+function isRedirectHostAllowed(originHost: string, nextHost: string, allowList?: readonly string[]): boolean {
+  const normNext = nextHost.toLowerCase();
+  if (normNext === originHost.toLowerCase()) return true;
+  if (!allowList || allowList.length === 0) return false;
+  return allowList.some((allowed) => {
+    const a = allowed.toLowerCase();
+    return normNext === a || (a.startsWith('.') && normNext.endsWith(a));
+  });
+}
+
+function performSingleRequest(
+  req: ResilientHttpRequest,
+  redirectsLeft = 3,
+  initialOrigin?: string,
+  deadlineAtMs?: number,
+): Promise<{
   status: number;
   headers: Record<string, string>;
   body: Buffer;
@@ -60,9 +104,18 @@ function performSingleRequest(req: ResilientHttpRequest, redirectsLeft = 3): Pro
       reject(new Error(`UNSUPPORTED_PROTOCOL:${target.protocol}`));
       return;
     }
+    const originHost = initialOrigin ?? target.hostname;
+    const effectiveDeadline = deadlineAtMs ?? (Date.now() + (req.totalDeadlineMs ?? Math.max((req.timeoutMs ?? 15_000) * 2, 20_000)));
+    const remainingMs = effectiveDeadline - Date.now();
+    if (remainingMs <= 0) {
+      reject(new Error('HTTP_TOTAL_DEADLINE_EXCEEDED'));
+      return;
+    }
+
     const transport = target.protocol === 'https:' ? https : http;
     const method = req.method ?? 'GET';
     const bodyBuf = req.body !== undefined ? Buffer.from(req.body, 'utf-8') : undefined;
+    const maxBytes = req.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     const headers: Record<string, string> = {
       'User-Agent': DEFAULT_USER_AGENT,
       ...(req.headers ?? {}),
@@ -70,6 +123,14 @@ function performSingleRequest(req: ResilientHttpRequest, redirectsLeft = 3): Pro
     if (bodyBuf) {
       headers['Content-Length'] = String(bodyBuf.byteLength);
     }
+
+    let settled = false;
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadlineTimer);
+      fn();
+    };
 
     const clientReq = transport.request(
       {
@@ -79,7 +140,7 @@ function performSingleRequest(req: ResilientHttpRequest, redirectsLeft = 3): Pro
         path: `${target.pathname}${target.search}`,
         method,
         headers,
-        timeout: req.timeoutMs ?? 15_000,
+        timeout: Math.min(req.timeoutMs ?? 15_000, remainingMs),
       },
       (res) => {
         const status = res.statusCode ?? 0;
@@ -90,18 +151,49 @@ function performSingleRequest(req: ResilientHttpRequest, redirectsLeft = 3): Pro
           && typeof locationHeader === 'string'
         ) {
           res.resume();
-          const nextUrl = new URL(locationHeader, target);
-          if (target.protocol === 'https:' && nextUrl.protocol !== 'https:') {
-            reject(new Error('INSECURE_REDIRECT_BLOCKED'));
+          let nextUrl: URL;
+          try {
+            nextUrl = new URL(locationHeader, target);
+          } catch {
+            done(() => reject(new Error('INVALID_REDIRECT_URL')));
             return;
           }
-          performSingleRequest({ ...req, url: nextUrl.toString() }, redirectsLeft - 1)
-            .then(resolve, reject);
+          if (target.protocol === 'https:' && nextUrl.protocol !== 'https:') {
+            done(() => reject(new Error('INSECURE_REDIRECT_BLOCKED')));
+            return;
+          }
+          if (!isRedirectHostAllowed(originHost, nextUrl.hostname, req.allowedRedirectHosts)) {
+            done(() => reject(new Error(`REDIRECT_HOST_BLOCKED:${nextUrl.hostname}`)));
+            return;
+          }
+          const crossOrigin = nextUrl.origin !== target.origin;
+          const nextHeaders = crossOrigin ? stripSensitiveHeaders(req.headers ?? {}) : req.headers;
+          clearTimeout(deadlineTimer);
+          performSingleRequest(
+            { ...req, url: nextUrl.toString(), headers: nextHeaders },
+            redirectsLeft - 1,
+            originHost,
+            effectiveDeadline,
+          ).then(
+            (val) => done(() => resolve(val)),
+            (err) => done(() => reject(err)),
+          );
           return;
         }
+
         const chunks: Buffer[] = [];
+        let receivedBytes = 0;
         res.on('data', (chunk: Buffer | string) => {
-          chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+          const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+          receivedBytes += buf.byteLength;
+          if (receivedBytes > maxBytes) {
+            const tooLargeErr = new Error(`RESPONSE_TOO_LARGE:${maxBytes}`);
+            done(() => reject(tooLargeErr));
+            res.destroy();
+            clientReq.destroy();
+            return;
+          }
+          chunks.push(buf);
         });
         res.on('end', () => {
           const flatHeaders: Record<string, string> = {};
@@ -109,19 +201,27 @@ function performSingleRequest(req: ResilientHttpRequest, redirectsLeft = 3): Pro
             if (typeof v === 'string') flatHeaders[k.toLowerCase()] = v;
             else if (Array.isArray(v)) flatHeaders[k.toLowerCase()] = v.join(', ');
           }
-          resolve({
-            status,
-            headers: flatHeaders,
-            body: method === 'HEAD' ? Buffer.alloc(0) : Buffer.concat(chunks),
-          });
+          done(() =>
+            resolve({
+              status,
+              headers: flatHeaders,
+              body: method === 'HEAD' ? Buffer.alloc(0) : Buffer.concat(chunks),
+            }),
+          );
         });
+        res.on('error', (err) => done(() => reject(err)));
       },
     );
+
+    const deadlineTimer = setTimeout(() => {
+      clientReq.destroy(new Error('HTTP_TOTAL_DEADLINE_EXCEEDED'));
+    }, remainingMs);
+    deadlineTimer.unref?.();
 
     clientReq.on('timeout', () => {
       clientReq.destroy(new Error('HTTP_TIMEOUT'));
     });
-    clientReq.on('error', reject);
+    clientReq.on('error', (err) => done(() => reject(err)));
     if (bodyBuf) {
       clientReq.write(bodyBuf);
     }
@@ -135,48 +235,112 @@ function defaultSleep(ms: number): Promise<void> {
 
 export class ResilientHttpClient {
   private readonly lastCallByHost = new Map<string, number>();
+  private readonly hostQueue = new Map<string, Promise<void>>();
 
   constructor(
     private readonly sleep: (ms: number) => Promise<void> = defaultSleep,
     private readonly executor: typeof performSingleRequest = performSingleRequest,
+    private readonly now: () => number = Date.now,
   ) {}
 
+  /**
+   * Serializes rate-limit slot acquisition per host so concurrent callers
+   * strictly respect `minIntervalMs` and cannot burst past provider limits.
+   */
+  private async acquireRateLimitSlot(host: string, minIntervalMs: number): Promise<void> {
+    const prevChain = this.hostQueue.get(host) ?? Promise.resolve();
+    let release!: () => void;
+    const myTurn = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const nextChain = prevChain.then(() => myTurn);
+    this.hostQueue.set(host, nextChain);
+    await prevChain;
+    try {
+      const prevAt = this.lastCallByHost.get(host) ?? 0;
+      const waitMs = prevAt + minIntervalMs - this.now();
+      if (waitMs > 0) {
+        await this.sleep(waitMs);
+      }
+      this.lastCallByHost.set(host, this.now());
+    } finally {
+      release();
+      if (this.hostQueue.get(host) === nextChain) {
+        this.hostQueue.delete(host);
+      }
+    }
+  }
+
   async request(req: ResilientHttpRequest): Promise<ResilientHttpResponse> {
-    const started = Date.now();
+    const started = this.now();
     const maxRetries = req.maxRetries ?? 2;
     const baseBackoffMs = req.baseBackoffMs ?? 400;
-    const host = new URL(req.url).hostname;
+    const maxRetryAfterMs = req.maxRetryAfterMs ?? 60_000;
+    const totalDeadlineMs = req.totalDeadlineMs ?? Math.max((req.timeoutMs ?? 15_000) * 2, 20_000);
+    const deadlineAt = started + totalDeadlineMs;
+    const host = new URL(req.url).hostname.toLowerCase();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      if (req.minIntervalMs && req.minIntervalMs > 0) {
-        const prev = this.lastCallByHost.get(host) ?? 0;
-        const wait = prev + req.minIntervalMs - Date.now();
-        if (wait > 0) await this.sleep(wait);
+      if (this.now() >= deadlineAt) {
+        throw new Error('HTTP_TOTAL_DEADLINE_EXCEEDED');
       }
-      this.lastCallByHost.set(host, Date.now());
+      if (req.minIntervalMs && req.minIntervalMs > 0) {
+        await this.acquireRateLimitSlot(host, req.minIntervalMs);
+      } else {
+        this.lastCallByHost.set(host, this.now());
+      }
 
       try {
-        const res = await this.executor(req);
+        const res = await this.executor(req, 3, host, deadlineAt);
         const retryableStatus = res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504;
-        if (retryableStatus && attempt < maxRetries) {
-          const retryAfter = parseRetryAfterMs(res.headers['retry-after']);
-          const backoff = retryAfter ?? Math.round(baseBackoffMs * Math.pow(2, attempt) + Math.random() * 150);
-          await this.sleep(backoff);
-          continue;
+        if (retryableStatus) {
+          const retryAfter = parseRetryAfterMs(res.headers['retry-after'], this.now());
+          if (retryAfter !== null) {
+            const remaining = deadlineAt - this.now();
+            // Honor full Retry-After: never retry prematurely before server-requested wait expires.
+            if (retryAfter > maxRetryAfterMs || retryAfter > remaining) {
+              throw new RetryAfterExceededError(retryAfter);
+            }
+          }
+          if (attempt < maxRetries) {
+            const backoff = retryAfter ?? Math.round(baseBackoffMs * Math.pow(2, attempt) + Math.random() * 150);
+            if (this.now() + backoff >= deadlineAt) {
+              throw new Error('HTTP_TOTAL_DEADLINE_EXCEEDED');
+            }
+            await this.sleep(backoff);
+            continue;
+          }
         }
         return {
           status: res.status,
           headers: res.headers,
           body: res.body,
           sha256: sha256Hex(res.body),
-          durationMs: Date.now() - started,
+          durationMs: this.now() - started,
           attempts: attempt + 1,
         };
       } catch (err) {
+        if (err instanceof RetryAfterExceededError) {
+          throw err;
+        }
         lastError = err;
+        const msg = err instanceof Error ? err.message : '';
+        // Non-retryable safety rejections fail closed immediately.
+        if (
+          msg.startsWith('REDIRECT_HOST_BLOCKED')
+          || msg.startsWith('INSECURE_REDIRECT_BLOCKED')
+          || msg.startsWith('RESPONSE_TOO_LARGE')
+          || msg === 'HTTP_TOTAL_DEADLINE_EXCEEDED'
+          || msg.startsWith('UNSUPPORTED_PROTOCOL')
+        ) {
+          throw new Error(sanitizeErrorMessage(err));
+        }
         if (attempt < maxRetries) {
           const backoff = Math.round(baseBackoffMs * Math.pow(2, attempt) + Math.random() * 150);
+          if (this.now() + backoff >= deadlineAt) {
+            break;
+          }
           await this.sleep(backoff);
           continue;
         }

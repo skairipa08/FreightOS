@@ -24,6 +24,7 @@ export interface ParsedFuelPrice {
   fuelTypeRaw: string;
   fuelCategory: LiveDataFuelCategory;
   unit: string;
+  taxBasis: 'INCLUSIVE' | 'EXCLUSIVE' | 'UNKNOWN';
   priceTry: string;
 }
 
@@ -159,7 +160,23 @@ const epdkEnvelopeSchema = z.object({
   errors: z.array(z.unknown()).optional(),
 });
 
-export function parseEpdkLpgResponse(payload: unknown): {
+export function isValidFuelUnitForCategory(category: LiveDataFuelCategory, unit: string): boolean {
+  const u = unit.trim().toLocaleLowerCase('tr-TR');
+  const isLitre = u === 'litre' || u === 'lt' || u === 'l';
+  const isKg = u === 'kilogram' || u === 'kg';
+  if (category === 'DIESEL' || category === 'GASOLINE_95' || category === 'LPG_AUTOGAS') {
+    return isLitre;
+  }
+  if (category === 'LPG_BULK' || category === 'LPG_CYLINDER') {
+    return isKg;
+  }
+  return u.length > 0;
+}
+
+export function parseEpdkLpgResponse(
+  payload: unknown,
+  options: { nowMs?: number; maxArchiveAgeDays?: number } = {},
+): {
   effectiveDate: string | null;
   prices: ParsedFuelPrice[];
   rejected: number;
@@ -169,6 +186,9 @@ export function parseEpdkLpgResponse(payload: unknown): {
   const prices: ParsedFuelPrice[] = [];
   let rejected = 0;
   let latestDate: string | null = null;
+  const nowMs = options.nowMs ?? Date.now();
+  const todayIso = new Date(nowMs).toISOString().slice(0, 10);
+  const maxArchiveAgeDays = options.maxArchiveAgeDays ?? 365;
 
   for (const row of rows) {
     const rawDate = typeof row['Tarih'] === 'string' ? row['Tarih'].slice(0, 10) : '';
@@ -179,6 +199,18 @@ export function parseEpdkLpgResponse(payload: unknown): {
       rejected++;
       continue;
     }
+    // AUD-06: Reject future-dated or archaic archive fuel observations.
+    const rowMs = Date.parse(`${rawDate}T00:00:00Z`);
+    if (!Number.isFinite(rowMs) || rawDate > todayIso || (nowMs - rowMs) / 86_400_000 > maxArchiveAgeDays) {
+      rejected++;
+      continue;
+    }
+    // AUD-18: Enforce exact fuel grade + unit compatibility (never mix kg bulk LPG into litre autogas).
+    const fuelCategory = classifyEpdkFuelCategory(fuelTypeRaw);
+    if (!isValidFuelUnitForCategory(fuelCategory, unit)) {
+      rejected++;
+      continue;
+    }
     if (!latestDate || rawDate > latestDate) latestDate = rawDate;
     prices.push({
       effectiveDate: rawDate,
@@ -186,8 +218,10 @@ export function parseEpdkLpgResponse(payload: unknown): {
       provinceName: 'TÜRKİYE (Bülten)',
       brand: '',
       fuelTypeRaw,
-      fuelCategory: classifyEpdkFuelCategory(fuelTypeRaw),
+      fuelCategory,
       unit,
+      // EPDK daily LPG bulletin publishes retail pump/consumer prices (KDV+ÖTV inclusive).
+      taxBasis: 'INCLUSIVE',
       priceTry: priceNum.toFixed(6),
     });
   }
@@ -286,10 +320,20 @@ export function parseEpdkPetrolResponse(
       continue;
     }
     const rowMs = Date.parse(`${rawDate}T00:00:00Z`);
+    const todayIso = new Date(nowMs).toISOString().slice(0, 10);
     const ageDays = Number.isFinite(rowMs) ? (nowMs - rowMs) / 86_400_000 : Infinity;
-    if (ageDays > maxArchiveAgeDays) {
-      // Never ingest archaic archive snapshots (e.g., 2016-06-10 returned by EPDK gateway on il=6) as live prices.
-      staleArchiveCount++;
+    if (!Number.isFinite(rowMs) || rawDate > todayIso || ageDays > maxArchiveAgeDays) {
+      // Never ingest archaic archive snapshots or future-dated prices into live fuel feed.
+      if (ageDays > maxArchiveAgeDays) staleArchiveCount++;
+      rejected++;
+      continue;
+    }
+    const fuelCategory = classifyEpdkFuelCategory(fuelTypeRaw);
+    const unit = typeof row['OlcuBirimi'] === 'string' ? row['OlcuBirimi'].trim() : 'Litre';
+    if (
+      (fuelCategory !== 'DIESEL' && fuelCategory !== 'GASOLINE_95' && fuelCategory !== 'LPG_AUTOGAS')
+      || !isValidFuelUnitForCategory(fuelCategory, unit)
+    ) {
       rejected++;
       continue;
     }
@@ -300,8 +344,10 @@ export function parseEpdkPetrolResponse(
       provinceName,
       brand,
       fuelTypeRaw,
-      fuelCategory: classifyEpdkFuelCategory(fuelTypeRaw),
-      unit: 'Litre',
+      fuelCategory,
+      unit,
+      // EPDK provincial retail petrol prices include KDV+ÖTV (pump price).
+      taxBasis: 'INCLUSIVE',
       priceTry: priceNum.toFixed(6),
     });
   }
@@ -322,9 +368,12 @@ export async function fetchEpdkPetrolPrices(
   let totalDuration = 0;
   let nullResponses = 0;
   let rateLimited = false;
+  let retryAfterMs: number | null = null;
   let latestDate: string | null = null;
+  let provincesAttempted = 0;
 
   for (const plate of provinces) {
+    provincesAttempted++;
     try {
       // Polite spacing >= 5s to respect EPDK API Gateway ERR-224 throttling window.
       const res = await client.request({
@@ -355,8 +404,11 @@ export async function fetchEpdkPetrolPrices(
       if (parsed.effectiveDate && (!latestDate || parsed.effectiveDate > latestDate)) {
         latestDate = parsed.effectiveDate;
       }
-    } catch {
+    } catch (err) {
       rateLimited = true;
+      if (err && typeof err === 'object' && 'retryAfterMs' in err && typeof err.retryAfterMs === 'number') {
+        retryAfterMs = err.retryAfterMs;
+      }
       break;
     }
   }
@@ -372,7 +424,8 @@ export async function fetchEpdkPetrolPrices(
     staleArchiveCount,
     nullResponses,
     rateLimited,
-    provincesQueried: provinces.length,
+    retryAfterMs,
+    provincesQueried: provincesAttempted,
   };
 }
 
@@ -435,8 +488,8 @@ export async function fetchGeofabrikTurkeySnapshot(
   const pbfUrl = 'https://download.geofabrik.de/europe/turkey/turkey-latest.osm.pbf';
   const md5Url = `${pbfUrl}.md5`;
   const [headRes, md5Res] = await Promise.all([
-    client.request({ url: pbfUrl, method: 'HEAD', timeoutMs, maxRetries }),
-    client.request({ url: md5Url, method: 'GET', timeoutMs, maxRetries }),
+    client.request({ url: pbfUrl, method: 'HEAD', timeoutMs, maxRetries, allowedRedirectHosts: ['.geofabrik.de'] }),
+    client.request({ url: md5Url, method: 'GET', timeoutMs, maxRetries, allowedRedirectHosts: ['.geofabrik.de'] }),
   ]);
   if (headRes.status !== 200) {
     throw new Error(`GEOFABRIK_HEAD_HTTP_${headRes.status}`);

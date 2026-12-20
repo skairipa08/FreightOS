@@ -279,7 +279,8 @@ test('LD-03: enforces effective dates, excludes U-turn penalties, and avoids zer
         corridorCode: 'TR_O51_CESMELI_KIZKALESI',
         entryPlaza: 'ÇEŞMELİ',
         exitPlaza: 'KIZKALESİ',
-        crossingAtIso: '2026-10-18T23:00:00Z',
+        // 2026-10-18T20:00:00Z == 2026-10-18T23:00:00+03:00 (before 2026-10-19 TR opening date)
+        crossingAtIso: '2026-10-18T20:00:00Z',
       },
     ],
     matrix: SAMPLE_MATRIX,

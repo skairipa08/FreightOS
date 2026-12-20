@@ -28,12 +28,27 @@ export interface KgmTariffMatrixRow {
 }
 
 export interface KgmCorridorPassage {
+  passageId?: string;
   corridorCode: string;
   entryPlaza: string;
   exitPlaza: string;
   direction?: string;
   crossingAtIso: string;
   isBridgeOnly?: boolean;
+  /** Optional physical time window (ms) for matching an INCLUDED bridge crossing. */
+  includedBridgeWindowMs?: number;
+}
+
+/** Formats an ISO instant into YYYY-MM-DD in Europe/Istanbul (UTC+3) local tariff date (AUD-10). */
+export function toTurkeyLocalDate(isoInstant: string): string {
+  const ms = Date.parse(isoInstant);
+  if (!Number.isFinite(ms)) return isoInstant.slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(ms));
 }
 
 /**
@@ -66,6 +81,10 @@ function normPlaza(value: string): string {
 }
 
 function isEffectiveOn(row: KgmTariffMatrixRow, dateIso: string): boolean {
+  // AUD-12: Require valid ISO tariff effective date range when provided and reject inverted windows.
+  if (row.effectiveFrom && !/^\d{4}-\d{2}-\d{2}$/.test(row.effectiveFrom)) return false;
+  if (row.effectiveTo && !/^\d{4}-\d{2}-\d{2}$/.test(row.effectiveTo)) return false;
+  if (row.effectiveFrom && row.effectiveTo && row.effectiveFrom > row.effectiveTo) return false;
   if (row.effectiveFrom && row.effectiveFrom > dateIso) return false;
   if (row.effectiveTo && row.effectiveTo < dateIso) return false;
   return true;
@@ -118,8 +137,10 @@ export function evaluateTurkishKgmTariffEvents(params: {
   const resolvedBridges: Array<{ passage: KgmCorridorPassage; row: KgmTariffMatrixRow }> = [];
   const unresolvedPassages: string[] = [];
 
-  for (const passage of passages) {
-    const crossingDate = passage.crossingAtIso.slice(0, 10);
+  for (let idx = 0; idx < passages.length; idx++) {
+    const passage = passages[idx]!;
+    // AUD-10: Use Turkish local tariff date (Europe/Istanbul) at actual crossing instant!
+    const crossingDate = toTurkeyLocalDate(passage.crossingAtIso);
     const en = normPlaza(passage.entryPlaza);
     const ex = normPlaza(passage.exitPlaza);
     const requestedDir = passage.direction ?? 'BIDIRECTIONAL';
@@ -151,7 +172,7 @@ export function evaluateTurkishKgmTariffEvents(params: {
             && (r.direction === requestedDir || r.direction === 'BIDIRECTIONAL'),
         ),
       );
-      // Reverse lookup only for symmetric BIDIRECTIONAL public KGM triangular matrices
+      // AUD-09: Reverse lookup STRICTLY restricted to explicitly BIDIRECTIONAL rows!
       if (!matched) {
         matched = pickLatest(
           eligible.filter(
@@ -165,7 +186,7 @@ export function evaluateTurkishKgmTariffEvents(params: {
     }
 
     if (!matched) {
-      unresolvedPassages.push(`${passage.corridorCode}:${passage.entryPlaza}->${passage.exitPlaza}`);
+      unresolvedPassages.push(`${passage.corridorCode}:${passage.entryPlaza}->${passage.exitPlaza}@${crossingDate}`);
       continue;
     }
 
@@ -176,41 +197,52 @@ export function evaluateTurkishKgmTariffEvents(params: {
     }
   }
 
-  // Deduplicate bridges already INCLUDED inside a resolved motorway entry/exit row
-  // (e.g., 1915 Canakkale inside Malkara-Canakkale, YSS inside Kuzey Cevre, Osmangazi inside Izmir->Istanbul O-5).
-  const includedBridgeCodes = new Set<string>();
-  for (const { row } of resolvedMotorways) {
+  // AUD-01: Deduplicate ONLY the physical bridge crossing matched within the INCLUDED motorway session window!
+  // Repeated crossings (e.g., outbound AND return across the same bridge) remain SEPARATE billable events!
+  const includedWindows: Array<{ bridgeCode: string; crossingMs: number; maxDeltaMs: number; consumed: boolean }> = [];
+  for (const { passage, row } of resolvedMotorways) {
     if (row.bridgeIncludedMode === 'INCLUDED' && row.includedBridgeCode) {
-      includedBridgeCodes.add(row.includedBridgeCode);
+      includedWindows.push({
+        bridgeCode: row.includedBridgeCode,
+        crossingMs: Date.parse(passage.crossingAtIso),
+        maxDeltaMs: passage.includedBridgeWindowMs ?? 5_400_000, // 90 min default
+        consumed: false,
+      });
     }
   }
 
   const deduplicatedBridgeCodes: string[] = [];
-  const activeItems: Array<{ passage: KgmCorridorPassage; row: KgmTariffMatrixRow; isBridge: boolean }> = [];
+  const activeItems: Array<{ passage: KgmCorridorPassage; row: KgmTariffMatrixRow; isBridge: boolean; seqIdx: number }> = [];
 
-  for (const item of resolvedMotorways) {
-    activeItems.push({ ...item, isBridge: false });
-  }
-  for (const item of resolvedBridges) {
-    if (includedBridgeCodes.has(item.passage.corridorCode)) {
+  resolvedMotorways.forEach((item, i) => {
+    activeItems.push({ ...item, isBridge: false, seqIdx: i });
+  });
+  resolvedBridges.forEach((item, i) => {
+    const bMs = Date.parse(item.passage.crossingAtIso);
+    const matchingWin = includedWindows.find(
+      w => !w.consumed && w.bridgeCode === item.passage.corridorCode && Number.isFinite(bMs) && Number.isFinite(w.crossingMs) && Math.abs(bMs - w.crossingMs) <= w.maxDeltaMs,
+    );
+    if (matchingWin) {
+      matchingWin.consumed = true;
       deduplicatedBridgeCodes.push(item.passage.corridorCode);
-      continue;
+      return;
     }
-    activeItems.push({ ...item, isBridge: true });
-  }
+    activeItems.push({ ...item, isBridge: true, seqIdx: i });
+  });
 
   const events: TollChargeEvent[] = [];
   let knownTry = decimal(0);
 
-  for (const { passage, row, isBridge } of activeItems) {
+  for (const { passage, row, isBridge, seqIdx } of activeItems) {
     const amountStr = row.amountTry.toFixed(2);
     knownTry = knownTry.add(amountStr);
     const conv = convert(decimal(amountStr), 'TRY', targetCurrency, day, exchange);
     const normalizedAmount = conv ? money(conv.value) : null;
-    const key = `${row.corridorCode}:${row.entryPlaza}:${row.exitPlaza}:${row.vehicleClass}:${row.tariffVersion}:${passage.crossingAtIso}`;
+    const pid = passage.passageId ?? (isBridge ? `b${seqIdx}` : `m${seqIdx}`);
+    const key = `${row.corridorCode}:${pid}:${row.entryPlaza}:${row.exitPlaza}:${row.vehicleClass}:${row.tariffVersion}:${passage.crossingAtIso}`;
     events.push({
       chargeEventId: key,
-      chargeKey: `${row.corridorCode}:${row.entryPlaza}:${row.exitPlaza}:${row.vehicleClass}:${row.tariffVersion}`,
+      chargeKey: `${row.corridorCode}:${pid}:${row.entryPlaza}:${row.exitPlaza}:${row.vehicleClass}:${row.tariffVersion}`,
       country: 'TR',
       operator: row.operatorCode,
       chargeType: isBridge ? 'BRIDGE' : 'DISTANCE_TOLL',
@@ -260,10 +292,46 @@ export interface RouteFuelPriceInput {
   provincePlateCode: number | null;
   provinceName: string | null;
   districtName?: string | null;
+  brand?: string | null;
+  unit?: string | null;
+  taxBasis?: 'INCLUSIVE' | 'EXCLUSIVE' | 'UNKNOWN';
   priceTry: string;
   effectiveDate: string;
   freshness: 'LIVE' | 'FRESH' | 'STALE' | 'PARTIAL' | 'DEGRADED' | 'UNAVAILABLE' | 'BLOCKED_LICENSE' | 'BLOCKED_CREDENTIALS' | 'DEMO_ONLY';
   isAuthorizedCommercial: boolean;
+}
+
+export function computeFreshnessAtReadTime(
+  effectiveDate: string,
+  referenceDay: string,
+  options: { liveMaxDays?: number; freshMaxDays?: number } = {},
+): 'LIVE' | 'FRESH' | 'STALE' | 'UNAVAILABLE' {
+  const effIso = effectiveDate.slice(0, 10);
+  const refIso = referenceDay.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(effIso) || !/^\d{4}-\d{2}-\d{2}$/.test(refIso)) {
+    return 'UNAVAILABLE';
+  }
+  // AUD-06: Future-dated fuel prices are rejected explicitly.
+  if (effIso > refIso) return 'UNAVAILABLE';
+  const ageDays = (Date.parse(`${refIso}T00:00:00Z`) - Date.parse(`${effIso}T00:00:00Z`)) / 86_400_000;
+  if (!Number.isFinite(ageDays) || ageDays < 0) return 'UNAVAILABLE';
+  const liveMax = options.liveMaxDays ?? 5;
+  const freshMax = options.freshMaxDays ?? 14;
+  if (ageDays <= liveMax) return 'LIVE';
+  if (ageDays <= freshMax) return 'FRESH';
+  return 'STALE';
+}
+
+export function deterministicMedianPrice(values: readonly string[]): string {
+  const sorted = values
+    .map((v) => decimal(v))
+    .sort((a, b) => (a.lt(b) ? -1 : a.gt(b) ? 1 : 0));
+  if (sorted.length === 0) return '0.000000';
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return sorted[mid]!.toFixed(6);
+  }
+  return sorted[mid - 1]!.add(sorted[mid]!).div(2).toFixed(6);
 }
 
 export interface RouteFuelEstimateResult {
@@ -273,6 +341,7 @@ export interface RouteFuelEstimateResult {
   totalLitresExact: string | null;
   roundingNote: string | null;
   selectedPriceTryPerLitre: string | null;
+  aggregationMethod: 'PROVINCE_MEDIAN_LATEST_DATE' | 'NATIONAL_LATEST_DATE' | 'SINGLE_OBSERVATION' | null;
   estimatedCostTry: string | null;
   normalizedCost: string | null;
   normalizedCurrency: Currency;
@@ -283,6 +352,7 @@ export interface RouteFuelEstimateResult {
     provincePlateCode: number | null;
     provinceName: string | null;
     freshness: RouteFuelPriceInput['freshness'];
+    sampleCount?: number;
   } | null;
   recommendedRefuelStop: {
     provincePlateCode: number | null;
@@ -291,6 +361,9 @@ export interface RouteFuelEstimateResult {
     priceTryPerLitre: string;
     savingsVsStartTryPerLitre: string;
     estimatedTankSavingsTry: string | null;
+    detourFuelCostTry: string | null;
+    netSavingsTry: string | null;
+    recommendationKind: 'NET_SAVINGS_VERIFIED' | 'NOT_WORTH_DETOUR' | 'RANGE_EXCEEDED' | 'INFORMATIONAL_ONLY';
     provider: string;
     effectiveDate: string;
     granularity: RouteFuelPriceInput['granularity'];
@@ -302,7 +375,10 @@ export interface RouteFuelEstimateResult {
 /**
  * Estimates route fuel cost and recommends the cheapest verified refueling corridor province
  * strictly from authorized, non-stale price observations.
- * NEVER fabricates station-level prices and NEVER substitutes zero for missing diesel data.
+ * - AUD-06: Recalculates freshness dynamically at read time and rejects future/stale records.
+ * - AUD-07: Uses deterministic median aggregation across brands per province/date.
+ * - AUD-11: Computes net savings factoring detour fuel, range, and tank capacity; else marks INFORMATIONAL_ONLY.
+ * - AUD-18: Rejects non-litre units (e.g., kg bulk LPG) for road fuel calculations.
  */
 export function estimateRouteFuelAndRefueling(params: {
   fuelCategory: 'DIESEL' | 'GASOLINE_95' | 'LPG_AUTOGAS';
@@ -310,6 +386,9 @@ export function estimateRouteFuelAndRefueling(params: {
   distanceKm: number;
   litresPer100Km: number | null;
   tankRefuelLitres?: number | null;
+  tankCapacityLitres?: number | null;
+  remainingRangeKm?: number | null;
+  detourKmByProvince?: Readonly<Record<number, number>>;
   prices: readonly RouteFuelPriceInput[];
   targetCurrency: Currency;
   day: string;
@@ -322,6 +401,9 @@ export function estimateRouteFuelAndRefueling(params: {
     distanceKm,
     litresPer100Km,
     tankRefuelLitres = null,
+    tankCapacityLitres = null,
+    remainingRangeKm = null,
+    detourKmByProvince,
     prices,
     targetCurrency,
     day,
@@ -337,24 +419,64 @@ export function estimateRouteFuelAndRefueling(params: {
     missing.push('CONSUMPTION_CURVE_MISSING');
   }
 
-  // Strictly filter out stale, degraded, demo-only, or unauthorized prices
-  const usable = prices.filter(
-    p =>
-      p.fuelCategory === fuelCategory
-      && (p.freshness === 'LIVE' || p.freshness === 'FRESH')
-      && (allowNonCommercial || p.isAuthorizedCommercial)
-      && Number(p.priceTry) > 0,
+  // AUD-06 & AUD-18: Recompute freshness at read time, reject future/stale, reject non-litre units.
+  const usable: Array<RouteFuelPriceInput & { computedFreshness: 'LIVE' | 'FRESH' }> = [];
+  for (const p of prices) {
+    if (p.fuelCategory !== fuelCategory) continue;
+    if (!allowNonCommercial && !p.isAuthorizedCommercial) continue;
+    if (!(Number(p.priceTry) > 0)) continue;
+    if (p.taxBasis === 'EXCLUSIVE') continue; // Do not silently mix ex-tax wholesale with retail pump prices
+    if (p.unit) {
+      const u = p.unit.trim().toLocaleLowerCase('tr-TR');
+      if (u !== 'litre' && u !== 'lt' && u !== 'l') continue;
+    }
+    const readFreshness = computeFreshnessAtReadTime(p.effectiveDate, day);
+    if (readFreshness !== 'LIVE' && readFreshness !== 'FRESH') continue;
+    if (p.freshness === 'BLOCKED_LICENSE' || p.freshness === 'BLOCKED_CREDENTIALS' || p.freshness === 'DEMO_ONLY') continue;
+    usable.push({ ...p, computedFreshness: readFreshness });
+  }
+
+  // AUD-07: Deterministically aggregate brands per province using median of latest effectiveDate.
+  type AggregatedPrice = RouteFuelPriceInput & {
+    computedFreshness: 'LIVE' | 'FRESH';
+    sampleCount: number;
+    aggregationMethod: 'PROVINCE_MEDIAN_LATEST_DATE' | 'NATIONAL_LATEST_DATE' | 'SINGLE_OBSERVATION';
+  };
+  const aggregateGroup = (
+    rows: typeof usable,
+    mode: 'PROVINCE_MEDIAN_LATEST_DATE' | 'NATIONAL_LATEST_DATE',
+  ): AggregatedPrice | null => {
+    if (rows.length === 0) return null;
+    const latestDate = rows.reduce((m, r) => (r.effectiveDate > m ? r.effectiveDate : m), rows[0]!.effectiveDate);
+    const sameDate = rows
+      .filter((r) => r.effectiveDate === latestDate)
+      .sort((a, b) => (a.brand ?? '').localeCompare(b.brand ?? '') || Number(a.priceTry) - Number(b.priceTry));
+    const rep = sameDate[0]!;
+    const aggPrice = sameDate.length === 1 ? decimal(rep.priceTry).toFixed(6) : deterministicMedianPrice(sameDate.map((r) => r.priceTry));
+    return {
+      ...rep,
+      priceTry: aggPrice,
+      sampleCount: sameDate.length,
+      aggregationMethod: sameDate.length === 1 ? 'SINGLE_OBSERVATION' : mode,
+    };
+  };
+
+  const provinceAggregated: AggregatedPrice[] = [];
+  for (const plate of Array.from(new Set(corridorProvincePlates))) {
+    const agg = aggregateGroup(
+      usable.filter((p) => p.provincePlateCode === plate && p.granularity !== 'NATIONAL'),
+      'PROVINCE_MEDIAN_LATEST_DATE',
+    );
+    if (agg) provinceAggregated.push(agg);
+  }
+  provinceAggregated.sort((a, b) => Number(a.priceTry) - Number(b.priceTry) || (a.provincePlateCode ?? 0) - (b.provincePlateCode ?? 0));
+
+  const nationalAgg = aggregateGroup(
+    usable.filter((p) => p.granularity === 'NATIONAL' || p.provincePlateCode === 0 || p.provincePlateCode === null),
+    'NATIONAL_LATEST_DATE',
   );
 
-  const provinceMatches = corridorProvincePlates
-    .flatMap(plate => usable.filter(p => p.provincePlateCode === plate && p.granularity !== 'NATIONAL'))
-    .sort((a, b) => Number(a.priceTry) - Number(b.priceTry));
-
-  const nationalMatches = usable
-    .filter(p => p.granularity === 'NATIONAL' || p.provincePlateCode === 0 || p.provincePlateCode === null)
-    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
-
-  if (provinceMatches.length === 0 && nationalMatches.length === 0) {
+  if (provinceAggregated.length === 0 && !nationalAgg) {
     missing.push(`FUEL_PRICE_${fuelCategory}_UNAVAILABLE`);
     return {
       coverageStatus: 'UNAVAILABLE',
@@ -363,6 +485,7 @@ export function estimateRouteFuelAndRefueling(params: {
       totalLitresExact: litresPer100Km && distanceKm > 0 ? decimal(distanceKm).mul(litresPer100Km).div(100).toFixed(6) : null,
       roundingNote: 'UNROUNDED_DECIMAL_USED_FOR_MONETARY_CALCULATION',
       selectedPriceTryPerLitre: null,
+      aggregationMethod: null,
       estimatedCostTry: null,
       normalizedCost: null,
       normalizedCurrency: targetCurrency,
@@ -374,13 +497,13 @@ export function estimateRouteFuelAndRefueling(params: {
 
   const startPlate = corridorProvincePlates[0];
   const startPrice = startPlate !== undefined
-    ? provinceMatches.find(p => p.provincePlateCode === startPlate)
+    ? provinceAggregated.find((p) => p.provincePlateCode === startPlate)
     : undefined;
 
-  const chosen = startPrice ?? provinceMatches[0] ?? nationalMatches[0]!;
+  const chosen = startPrice ?? provinceAggregated[0] ?? nationalAgg!;
   const coverageStatus: RouteFuelEstimateResult['coverageStatus'] =
-    provinceMatches.length > 0
-      ? (provinceMatches.some(p => p.provincePlateCode === startPlate) || corridorProvincePlates.length <= 1
+    provinceAggregated.length > 0
+      ? (startPrice || corridorProvincePlates.length <= 1
           ? 'VERIFIED_PROVINCE'
           : 'PARTIAL')
       : 'NATIONAL_FALLBACK';
@@ -403,21 +526,47 @@ export function estimateRouteFuelAndRefueling(params: {
   }
 
   let recommendedRefuelStop: RouteFuelEstimateResult['recommendedRefuelStop'] = null;
-  if (provinceMatches.length > 0) {
-    const cheapest = provinceMatches[0]!;
+  if (provinceAggregated.length > 0) {
+    const cheapest = provinceAggregated[0]!;
     const baseline = startPrice ?? chosen;
     const diffDec = decimal(baseline.priceTry).sub(cheapest.priceTry);
-    const estTankSavings =
-      tankRefuelLitres !== null && tankRefuelLitres > 0 && diffDec.gt(0)
-        ? money(diffDec.mul(tankRefuelLitres))
+    const effectiveTankLitres =
+      tankRefuelLitres !== null && tankRefuelLitres > 0
+        ? (tankCapacityLitres !== null && tankCapacityLitres > 0 ? Math.min(tankRefuelLitres, tankCapacityLitres) : tankRefuelLitres)
         : null;
+    const grossSavingsDec =
+      effectiveTankLitres !== null && diffDec.gt(0)
+        ? diffDec.mul(effectiveTankLitres)
+        : null;
+
+    const plate = cheapest.provincePlateCode ?? -1;
+    const detourKm = detourKmByProvince && plate in detourKmByProvince ? detourKmByProvince[plate]! : null;
+    const detourFuelCostDec =
+      detourKm !== null && detourKm >= 0 && litresPer100Km !== null && litresPer100Km > 0
+        ? decimal(detourKm).mul(litresPer100Km).div(100).mul(cheapest.priceTry)
+        : null;
+    const netSavingsDec =
+      grossSavingsDec !== null && detourFuelCostDec !== null
+        ? grossSavingsDec.sub(detourFuelCostDec)
+        : null;
+
+    let recommendationKind: NonNullable<RouteFuelEstimateResult['recommendedRefuelStop']>['recommendationKind'] = 'INFORMATIONAL_ONLY';
+    if (remainingRangeKm !== null && detourKm !== null && detourKm > remainingRangeKm) {
+      recommendationKind = 'RANGE_EXCEEDED';
+    } else if (netSavingsDec !== null && tankCapacityLitres !== null && remainingRangeKm !== null) {
+      recommendationKind = netSavingsDec.gt(0) ? 'NET_SAVINGS_VERIFIED' : 'NOT_WORTH_DETOUR';
+    }
+
     recommendedRefuelStop = {
       provincePlateCode: cheapest.provincePlateCode,
       provinceName: cheapest.provinceName,
       districtName: cheapest.districtName ?? null,
       priceTryPerLitre: decimal(cheapest.priceTry).toFixed(2),
       savingsVsStartTryPerLitre: diffDec.gt(0) ? diffDec.toFixed(2) : '0.00',
-      estimatedTankSavingsTry: estTankSavings,
+      estimatedTankSavingsTry: grossSavingsDec ? money(grossSavingsDec) : null,
+      detourFuelCostTry: detourFuelCostDec ? money(detourFuelCostDec) : null,
+      netSavingsTry: netSavingsDec ? money(netSavingsDec) : null,
+      recommendationKind,
       provider: cheapest.provider,
       effectiveDate: cheapest.effectiveDate,
       granularity: cheapest.granularity,
@@ -435,6 +584,7 @@ export function estimateRouteFuelAndRefueling(params: {
     totalLitresExact: totalLitresDec ? totalLitresDec.toFixed(6) : null,
     roundingNote: 'COST_COMPUTED_FROM_EXACT_UNROUNDED_LITRES_DISPLAY_ROUNDED_2DP',
     selectedPriceTryPerLitre: decimal(chosen.priceTry).toFixed(2),
+    aggregationMethod: chosen.aggregationMethod,
     estimatedCostTry: estimatedCostTryDec ? money(estimatedCostTryDec) : null,
     normalizedCost,
     normalizedCurrency: targetCurrency,
@@ -444,7 +594,8 @@ export function estimateRouteFuelAndRefueling(params: {
       granularity: chosen.granularity,
       provincePlateCode: chosen.provincePlateCode,
       provinceName: chosen.provinceName,
-      freshness: chosen.freshness,
+      freshness: chosen.computedFreshness,
+      sampleCount: chosen.sampleCount,
     },
     recommendedRefuelStop,
     missingComponents: missing,

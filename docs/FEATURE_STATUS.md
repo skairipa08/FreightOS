@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [LD-FIX-01](LD-FIX-01.md) · 2026-12-20
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Bağımsız denetim bulguları (AUD-01–23) için köprü/otoyol fiziksel geçiş ayrımı, kısmi toll uyarıları, topoloji tabanlı gişe doğrulaması, yönlü ters arama kısıtı, `Europe/Istanbul` yerel tarife tarihi, okuma anında yakıt tazelik/birim/vergi doğrulaması, deterministik medyan fiyatlama, atomik manuel import transaction'ı, varsayılan `isAuthorizedCommercial=false`, HTTP yönlendirme/boyut/Retry-After/seri hız sınırı korumaları, kalıcı 81 il EPDK imleci ve `routing.ts` üzerinde rota bazlı trafik proxy/ETA hava entegrasyonu uygulandı. Ayrıntılı AUD-01–23 matrisi, 41/41 E2E, 10/10 backend E2E, 52/53 entegrasyon ve 2 açık önceden var olan bulgu (`pr05` SMS sandbox test config, `202612200006` `public.geometry` clean-install `search_path`) için [LD-FIX-01](LD-FIX-01.md) dosyasına bakın.
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 Finans 68–73 ve 78 kapsamında sürümlü teklif, gerçekleşen kalemler, onay geçmişi ve faaliyet kârı karşılaştırması genişletildi. Filo sonuçları rota, araç, müşteri ve bekleme yerine göre süzülebiliyor. Kalibrasyon önerileri insan onaylı ve geri alınabilir.

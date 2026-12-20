@@ -67,6 +67,7 @@ import {
   UnconfiguredTrafficProvider,
   addOperationToBreakdown,
   applyManualTollOverride,
+  buildDynamicCpieComparison,
   buildRouteCacheKey,
   buildTruckRouteProfile,
   computeEffectiveCacheTtlSeconds,
@@ -76,7 +77,11 @@ import {
   deterministicDigest,
   emptyBillingBreakdown,
   evaluateAlternativeEconomics,
+  evaluateTurkishTrafficDelay,
+  evaluateWeatherRoadRisk,
   formatLocalIsoInTimeZone,
+  inferTurkishProvincePlates,
+  selectWeatherSnapshotForArrival,
   type RoutingFinanceContext,
   type RoutingProviderAdapter,
   type VehicleProfileAssetInput,
@@ -435,6 +440,7 @@ export class RoutingService {
     fuelPriceCurrency?: 'EUR' | 'TRY' | 'USD' | 'GBP';
     exchange?: RouteCalculateRequest['exchange'];
     variableOnly?: boolean;
+    provincePlateCodes?: number[];
   }): Promise<{
     vehicleAsset: VehicleProfileAssetInput;
     payloadLimit?: number;
@@ -671,6 +677,7 @@ export class RoutingService {
         const bundle = await this.liveData.getReferenceBundle({
           date: params.day,
           targetCurrency: params.currency,
+          provincePlateCodes: params.provincePlateCodes,
         });
         if (effectiveExchange.length === 0 && bundle.fx.freshness === 'LIVE' && bundle.fx.exchange.length > 0) {
           effectiveExchange = bundle.fx.exchange.map((fx) => ({
@@ -910,6 +917,12 @@ export class RoutingService {
     const nowIso = now.toISOString();
     const day = nowIso.slice(0, 10);
 
+    const routeProvincePlates = inferTurkishProvincePlates([
+      ...(input.vehicleStartLocation ? [input.vehicleStartLocation] : []),
+      input.pickupLocation,
+      input.deliveryLocation,
+    ]);
+
     const { vehicleAsset, finance, listingMeta } = await this.loadVehicleAndFinanceContext({
       organizationId,
       vehicleId: input.vehicleId,
@@ -928,6 +941,7 @@ export class RoutingService {
       fuelPriceCurrency: input.fuelPriceCurrency,
       exchange: input.exchange,
       variableOnly: input.variableOnly,
+      provincePlateCodes: routeProvincePlates,
     });
 
     if (input.measuredTruck && vehicleAsset.vehicleId && input.pickupLocation.country === 'TR'
@@ -997,6 +1011,98 @@ export class RoutingService {
       },
     );
     const latencyMs = Math.round(performance.now() - t0);
+    // AUD-19/20/21/23: Wire live traffic proxy & route-ETA weather risk evaluation into real route workflow
+    // while strictly preventing double-counting and labeling uncalibrated coefficients as estimates.
+    if (this.liveData && rawResponse.alternatives.length > 0 && routeProvincePlates.length > 0) {
+      try {
+        const [trafficSum, weatherRows] = await Promise.all([
+          this.liveData.getTrafficSummary(),
+          this.liveData.getWeatherSummary(),
+        ]);
+        const departureMs = Date.parse(input.departureAt ?? nowIso);
+        const departureHoursAhead = Number.isFinite(departureMs) ? Math.max(0, (departureMs - now.getTime()) / 3_600_000) : 0;
+        const localIso = formatLocalIsoInTimeZone(input.departureAt ?? nowIso, 'Europe/Istanbul');
+        const localHour = Number(localIso.slice(11, 13)) || 12;
+        const depDay = new Date(Number.isFinite(departureMs) ? departureMs : now.getTime()).getUTCDay();
+        const isWeekend = depDay === 0 || depDay === 6;
+        const ibbObsMs = trafficSum.ibbLive ? Date.parse(trafficSum.ibbLive.observedAt) : NaN;
+        const liveIndexAgeMinutes = Number.isFinite(ibbObsMs) ? Math.max(0, (now.getTime() - ibbObsMs) / 60_000) : null;
+        const touchesIstanbul = routeProvincePlates.includes(34);
+        const dynamicInputs = [];
+
+        for (const alt of rawResponse.alternatives) {
+          const alreadyEmbeddedTraffic = Boolean(alt.trafficSummary?.includedInProviderEta);
+          const trafficEval = evaluateTurkishTrafficDelay({
+            baseDrivingMinutes: alt.totalDrivingMinutes,
+            alreadyEmbeddedInEta: alreadyEmbeddedTraffic,
+            liveTrafficIndex: touchesIstanbul && trafficSum.ibbLive ? trafficSum.ibbLive.trafficIndex : null,
+            liveIndexAgeMinutes,
+            localHour,
+            isWeekend,
+            departureHoursAhead,
+          });
+          // Sample weather at route-specific arrival time (departure + half driving time for midpoint, or destination ETA)
+          const midEtaIso = new Date((Number.isFinite(departureMs) ? departureMs : now.getTime()) + Math.round(alt.totalDrivingMinutes * 0.5) * 60_000).toISOString();
+          const wxSnap = selectWeatherSnapshotForArrival(
+            weatherRows,
+            input.deliveryLocation.lat ?? input.pickupLocation.lat ?? null,
+            input.deliveryLocation.lng ?? input.pickupLocation.lng ?? null,
+            midEtaIso,
+          );
+          const weatherAlreadyApplied = alt.weatherSummary?.coverageStatus === 'FULL' && Boolean(alt.environmentalFuelImpact);
+          const weatherEval = wxSnap && !weatherAlreadyApplied
+            ? evaluateWeatherRoadRisk({
+                temperatureC: wxSnap.temperatureC !== null ? Number(wxSnap.temperatureC) : null,
+                rainMmPerHr: wxSnap.precipitationMm !== null ? Number(wxSnap.precipitationMm) : null,
+                snowCmPerHr: wxSnap.snowCmPerHr !== null ? Number(wxSnap.snowCmPerHr) : null,
+                windSpeedKmh: wxSnap.windSpeedKmh !== null ? Number(wxSnap.windSpeedKmh) : null,
+                visibilityM: wxSnap.visibilityM,
+              })
+            : evaluateWeatherRoadRisk({ temperatureC: null, rainMmPerHr: null, windSpeedKmh: null });
+
+          if (trafficEval.speedBasis === 'CITYWIDE_INDEX_PROXY') {
+            alt.warnings.push('DYNAMIC_TRAFFIC_PROXY:IBB_CITYWIDE_TI_NOT_MEASURED_SEGMENT_SPEED');
+          } else if (trafficEval.doubleCountPrevented) {
+            alt.warnings.push('DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED');
+          }
+          if (wxSnap && !weatherAlreadyApplied && weatherEval.overallRiskLevel !== 'UNAVAILABLE') {
+            alt.warnings.push(`WEATHER_RISK_ETA:${weatherEval.overallRiskLevel}:UNCALIBRATED_ENGINEERING_ESTIMATE`);
+          } else if (weatherAlreadyApplied) {
+            alt.warnings.push('WEATHER_DOUBLE_COUNT_PREVENTED');
+          }
+
+          dynamicInputs.push({
+            alternativeId: alt.alternativeId,
+            label: alt.label,
+            emptyApproachKm: alt.emptyDistanceKm,
+            loadedKm: alt.loadedDistanceKm,
+            baseDrivingMinutes: alt.totalDrivingMinutes,
+            waitingMinutes: Math.max(0, alt.totalCalendarMinutes - alt.totalDrivingMinutes),
+            driverRestMinutes: 0,
+            litresPer100KmLoaded: 31,
+            litresPer100KmEmpty: 22,
+            fuelPriceTryPerLitre: finance.fuelPrice && finance.fuelPriceCurrency === 'TRY' ? finance.fuelPrice : null,
+            verifiedTollTry: alt.tollSummary.coverageStatus === 'VERIFIED_PRICED' ? alt.tollSummary.completeTotalAmount : null,
+            tollComplete: alt.tollSummary.coverageStatus === 'VERIFIED_PRICED',
+            driverHourlyCostTry: '0.00',
+            fixedAllocatedTry: '0.00',
+            revenueTry: input.revenue && input.revenueCurrency === 'TRY' ? input.revenue : null,
+            trafficEval,
+            weatherEval,
+            sources: [
+              ...(touchesIstanbul && trafficSum.ibbLive ? ['IBB_OPEN_DATA'] : []),
+              ...(wxSnap ? [`${wxSnap.provider}:${wxSnap.validAt}`] : []),
+            ],
+          });
+        }
+        const compared = buildDynamicCpieComparison(dynamicInputs);
+        if (compared.some((c) => c.calibrationStatus === 'UNCALIBRATED_ENGINEERING_ESTIMATE')) {
+          rawResponse.warnings.push('DYNAMIC_CPIE_ESTIMATE:UNCALIBRATED_ENGINEERING_ESTIMATE');
+        }
+      } catch {
+        // Never fail route calculation due to optional dynamic overlay errors.
+      }
+    }
     const response = canViewFinance ? rawResponse : this.redactResponseForViewer(rawResponse);
 
     if (!response.cacheHit && effectiveAdapter && !finance.restrictedByRole && response.status !== 'UNAVAILABLE' && response.status !== 'PROVIDER_UNCONFIGURED') {
@@ -1309,6 +1415,15 @@ export class RoutingService {
       }
     }
 
+    const returnProvincePlates = inferTurkishProvincePlates([
+      input.outboundStartLocation,
+      input.outboundPickupLocation,
+      input.outboundDeliveryLocation,
+      input.returnPickupLocation,
+      input.returnDeliveryLocation,
+      input.finalTargetLocation,
+    ]);
+
     const { vehicleAsset, finance } = await this.loadVehicleAndFinanceContext({
       organizationId,
       vehicleId: input.vehicleId,
@@ -1323,6 +1438,7 @@ export class RoutingService {
       fuelPrice: input.fuelPrice,
       fuelPriceCurrency: input.fuelPriceCurrency,
       exchange: input.exchange,
+      provincePlateCodes: returnProvincePlates,
     });
 
     return this.engine.compareReturnLoads(input, {
