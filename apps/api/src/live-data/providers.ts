@@ -476,6 +476,16 @@ export async function fetchValhallaReleaseSnapshot(
 
   let localTilesReady = false;
   let gatewayProbeStatus: number | null = null;
+  let gatewayHealth: {
+    datasetId?: string;
+    region?: string;
+    engineVersion?: string;
+    tileCount?: number;
+    osmMd5?: string;
+    osmMd5Verified?: boolean;
+    tollArchiveAttached?: boolean;
+    odblAttribution?: string;
+  } | null = null;
   if (customRoutingBaseUrl) {
     try {
       const probe = await client.request({
@@ -485,7 +495,24 @@ export async function fetchValhallaReleaseSnapshot(
         maxRetries: 0,
       });
       gatewayProbeStatus = probe.status;
-      localTilesReady = probe.status === 200;
+      if (probe.status === 200) {
+        try {
+          const healthJson = JSON.parse(probe.body.toString('utf-8')) as Record<string, unknown>;
+          localTilesReady = healthJson.localTilesReady === true || healthJson.status === 'ok';
+          gatewayHealth = {
+            datasetId: typeof healthJson.datasetId === 'string' ? healthJson.datasetId : undefined,
+            region: typeof healthJson.region === 'string' ? healthJson.region : undefined,
+            engineVersion: typeof healthJson.engineVersion === 'string' ? healthJson.engineVersion : undefined,
+            tileCount: typeof healthJson.tileCount === 'number' ? healthJson.tileCount : undefined,
+            osmMd5: typeof healthJson.osmMd5 === 'string' ? healthJson.osmMd5 : undefined,
+            osmMd5Verified: typeof healthJson.osmMd5Verified === 'boolean' ? healthJson.osmMd5Verified : undefined,
+            tollArchiveAttached: typeof healthJson.tollArchiveAttached === 'boolean' ? healthJson.tollArchiveAttached : undefined,
+            odblAttribution: typeof healthJson.odblAttribution === 'string' ? healthJson.odblAttribution : undefined,
+          };
+        } catch {
+          localTilesReady = false;
+        }
+      }
     } catch {
       gatewayProbeStatus = null;
       localTilesReady = false;
@@ -498,14 +525,15 @@ export async function fetchValhallaReleaseSnapshot(
     sha256: res.sha256,
     durationMs: res.durationMs,
     gatewayProbeStatus,
+    gatewayHealth,
     snapshot: {
-      region: 'europe/turkey',
-      artifactName: 'valhalla-engine-release',
+      region: gatewayHealth?.region ? `europe/turkey:${gatewayHealth.region}` : 'europe/turkey',
+      artifactName: gatewayHealth?.datasetId ?? 'valhalla-engine-release',
       downloadUrl: body.html_url ?? 'https://github.com/valhalla/valhalla',
-      checksumMd5: null,
+      checksumMd5: gatewayHealth?.osmMd5 ?? null,
       sizeBytes: null,
       lastModifiedAt: publishedAt,
-      engineVersion: tag,
+      engineVersion: gatewayHealth?.engineVersion ?? tag,
       localTilesReady,
     } satisfies ParsedOsmSnapshot,
   };

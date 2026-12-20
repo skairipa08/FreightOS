@@ -1,0 +1,49 @@
+name: freightos-valhalla
+
+services:
+  valhalla-gateway:
+    build:
+      context: ../..
+      dockerfile: infrastructure/valhalla/Dockerfile
+    image: freightos/valhalla-gateway:3.9.3
+    restart: unless-stopped
+    ports:
+      # Loopback-only binding: never expose publicly without TLS + API gateway + auth.
+      - "127.0.0.1:${VALHALLA_PORT:-8077}:8077"
+    environment:
+      VALHALLA_DATA_ROOT: /data
+      VALHALLA_BIND_HOST: "0.0.0.0"
+      VALHALLA_PORT: "8077"
+      VALHALLA_GATEWAY_API_KEY: "${CUSTOM_ROUTING_API_KEY:-}"
+      VALHALLA_MAX_ALTERNATES: "${VALHALLA_MAX_ALTERNATES:-2}"
+      VALHALLA_ALLOWED_HOSTS: "${VALHALLA_ALLOWED_HOSTS:-127.0.0.1,localhost,valhalla-gateway}"
+    volumes:
+      - "${VALHALLA_HOST_DATA_DIR:?VALHALLA_HOST_DATA_DIR is required}:/data"
+    mem_limit: ${VALHALLA_MEM_LIMIT:-2500m}
+    cpus: ${VALHALLA_CPUS:-2.0}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8077/health',timeout=3); sys.exit(0 if r.status==200 else 1)",
+        ]
+      interval: 20s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    networks:
+      - valhalla-loopback
+
+networks:
+  valhalla-loopback:
+    driver: bridge
+    # When embedded inside compose.production.yaml with no host ports, switch to internal: true.

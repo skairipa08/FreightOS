@@ -14,6 +14,33 @@ export interface CustomAdapterOptions {
   fetcher?: typeof fetch;
 }
 
+export interface CustomGatewayHealth {
+  status: string;
+  localTilesReady: boolean;
+  engine?: string;
+  engineVersion?: string;
+  datasetId?: string;
+  region?: string;
+  regionLabel?: string;
+  tileCount?: number;
+  osmMd5?: string;
+  osmMd5Verified?: boolean;
+  tollArchiveAttached?: boolean;
+  restrictionCsvAttached?: boolean;
+  license?: string;
+  odblAttribution?: string;
+  uptimeSec?: number;
+}
+
+export interface CustomGatewayProvenance {
+  activePointer: Record<string, unknown>;
+  previousPointer: Record<string, unknown> | null;
+  rollbackAvailable: boolean;
+  manifest: Record<string, unknown>;
+  tollArchiveAttached: boolean;
+  restrictionCsvAttached: boolean;
+}
+
 export class CustomRoutingAdapter implements RoutingProviderAdapter {
   readonly providerId = 'CUSTOM' as const;
   readonly providerVersion = 'custom-gateway-v1';
@@ -37,25 +64,80 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     return this.options.baseUrl.replace(/\/$/, '');
   }
 
+  private authHeaders(): Record<string, string> {
+    return this.options.apiKey ? { Authorization: `Bearer ${this.options.apiKey}` } : {};
+  }
+
+  private async throwForErrorStatus(res: Response): Promise<never> {
+    let detail = '';
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (typeof body?.error === 'string' && body.error.length > 0 && body.error.length <= 120) {
+        detail = `: ${body.error}`;
+      }
+    } catch {
+      // ignore non-JSON error body
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new RoutingProviderError('AUTH_ERROR', 'CUSTOM', `Custom gateway authentication failed${detail}`, false, res.status);
+    }
+    if (res.status === 429) {
+      throw new RoutingProviderError('RATE_LIMITED', 'CUSTOM', `Custom gateway rate limit exceeded${detail}`, true, 429);
+    }
+    if (res.status === 422) {
+      throw new RoutingProviderError(
+        'DATA_COVERAGE_UNAVAILABLE',
+        'CUSTOM',
+        `Custom gateway rejected route/coverage request${detail}`,
+        false,
+        422,
+      );
+    }
+    throw new RoutingProviderError('UPSTREAM_ERROR', 'CUSTOM', `Custom gateway HTTP ${res.status}${detail}`, true, res.status);
+  }
+
+  async health(signal?: AbortSignal): Promise<CustomGatewayHealth> {
+    const base = this.requireBaseUrl();
+    const res = await this.fetcher(`${base}/health`, {
+      method: 'GET',
+      redirect: 'error',
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!res.ok) {
+      await this.throwForErrorStatus(res);
+    }
+    return (await res.json()) as CustomGatewayHealth;
+  }
+
+  async provenance(signal?: AbortSignal): Promise<CustomGatewayProvenance> {
+    const base = this.requireBaseUrl();
+    const res = await this.fetcher(`${base}/provenance`, {
+      method: 'GET',
+      redirect: 'error',
+      headers: { Accept: 'application/json', ...this.authHeaders() },
+      signal,
+    });
+    if (!res.ok) {
+      await this.throwForErrorStatus(res);
+    }
+    return (await res.json()) as CustomGatewayProvenance;
+  }
+
   async geocode(location: RoutingLocationInput, signal: AbortSignal): Promise<AdapterGeocodeResult> {
     const base = this.requireBaseUrl();
     const res = await this.fetcher(`${base}/geocode`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
-        ...(this.options.apiKey ? { Authorization: `Bearer ${this.options.apiKey}` } : {}),
+        ...this.authHeaders(),
       },
       body: JSON.stringify(location),
       signal,
     });
-    if (res.status === 401 || res.status === 403) {
-      throw new RoutingProviderError('AUTH_ERROR', 'CUSTOM', 'Custom gateway authentication failed', false, res.status);
-    }
-    if (res.status === 429) {
-      throw new RoutingProviderError('RATE_LIMITED', 'CUSTOM', 'Custom gateway rate limit exceeded', true, 429);
-    }
     if (!res.ok) {
-      throw new RoutingProviderError('UPSTREAM_ERROR', 'CUSTOM', `Custom gateway HTTP ${res.status}`, true, res.status);
+      await this.throwForErrorStatus(res);
     }
     return (await res.json()) as AdapterGeocodeResult;
   }
@@ -64,22 +146,38 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     const base = this.requireBaseUrl();
     const res = await this.fetcher(`${base}/truck-routes`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
-        ...(this.options.apiKey ? { Authorization: `Bearer ${this.options.apiKey}` } : {}),
+        ...this.authHeaders(),
       },
       body: JSON.stringify(input),
       signal,
     });
-    if (res.status === 401 || res.status === 403) {
-      throw new RoutingProviderError('AUTH_ERROR', 'CUSTOM', 'Custom gateway authentication failed', false, res.status);
-    }
-    if (res.status === 429) {
-      throw new RoutingProviderError('RATE_LIMITED', 'CUSTOM', 'Custom gateway rate limit exceeded', true, 429);
-    }
     if (!res.ok) {
-      throw new RoutingProviderError('UPSTREAM_ERROR', 'CUSTOM', `Custom gateway HTTP ${res.status}`, true, res.status);
+      await this.throwForErrorStatus(res);
     }
-    return (await res.json()) as AdapterRouteLegResult;
+    const payload = (await res.json()) as AdapterRouteLegResult;
+    if (!Array.isArray(payload.alternatives) || payload.alternatives.length === 0) {
+      throw new RoutingProviderError(
+        'DATA_COVERAGE_UNAVAILABLE',
+        'CUSTOM',
+        'Custom gateway returned no valid truck route alternatives',
+        false,
+        200,
+      );
+    }
+    for (const alt of payload.alternatives) {
+      if (!Array.isArray(alt.geometry) || alt.geometry.length < 2 || !(alt.distanceKm > 0)) {
+        throw new RoutingProviderError(
+          'UPSTREAM_ERROR',
+          'CUSTOM',
+          'Custom gateway returned malformed road geometry or non-positive distance',
+          false,
+          200,
+        );
+      }
+    }
+    return payload;
   }
 }
