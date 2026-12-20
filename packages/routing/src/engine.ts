@@ -246,6 +246,9 @@ function combineLegTolls(params: {
       statsMap.set(ct.countryCode, prev);
     }
   }
+  const hasPartialLeg = params.legs.some(
+    l => l.tollSummary.coverageStatus === 'PARTIAL' || l.tollSummary.coverageStatus === 'UNAVAILABLE',
+  );
   return evaluateTolls({
     rawEvents: allEvents,
     countryStats: Array.from(statsMap.values()),
@@ -254,6 +257,7 @@ function combineLegTolls(params: {
     exchange: params.finance?.exchange ?? [],
     existingVignettes: params.existingVignettes,
     providerCapability: params.providerCapability,
+    unresolvedWarnings: hasPartialLeg ? ['TOLL_COVERAGE_PARTIAL'] : undefined,
   });
 }
 
@@ -564,6 +568,7 @@ export class TruckRoutingEngine {
       exchange: finance?.exchange ?? [],
       existingVignettes,
       providerCapability: capability,
+      unresolvedWarnings: raw.warnings,
     });
 
     const restrictions = evaluateRouteRestrictions({
@@ -1185,6 +1190,10 @@ export class TruckRoutingEngine {
         exchange: finance?.exchange ?? [],
         existingVignettes: request.existingVignettes,
         providerCapability: capability,
+        unresolvedWarnings:
+          combinedToll.coverageStatus === 'PARTIAL' || combinedToll.coverageStatus === 'UNAVAILABLE'
+            ? ['TOLL_COVERAGE_PARTIAL']
+            : undefined,
         segmentEntryById,
         segmentEntryByCountry,
         grossWeightKg: vehicleProfile.actualTotalCombinationKg,

@@ -417,14 +417,14 @@ class GatewayState:
                 'warnings': ['OSM_PLACE_CENTROID_APPROXIMATE'],
             }
 
-    def _match_nearest_gate(self, lon: float, lat: float, max_dist_m: float = 160.0) -> tuple[str, str, str, str] | None:
-        """Fast equirectangular proximity match against mapped OSM toll booths."""
-        best_d = max_dist_m * max_dist_m
-        best: tuple[str, str, str, str] | None = None
+    def _match_candidate_gates(self, lon: float, lat: float, max_dist_m: float = 160.0) -> list[tuple[float, str, str, str, str]]:
+        """Return all mapped OSM toll booths within max_dist_m sorted by distance (AUD-04-R)."""
+        best_d2 = max_dist_m * max_dist_m
         lat_scale = 111_320.0
         lon_scale = 111_320.0 * 0.77  # cos(~40 deg) for Turkey
         deg_lat_lim = max_dist_m / lat_scale + 0.0005
         deg_lon_lim = max_dist_m / lon_scale + 0.0005
+        matches: list[tuple[float, str, str, str, str]] = []
         for glon, glat, ccode, road, station, op in getattr(self, 'gates_list', ()):
             dlat = lat - glat
             if abs(dlat) > deg_lat_lim:
@@ -433,10 +433,17 @@ class GatewayState:
             if abs(dlon) > deg_lon_lim:
                 continue
             d2 = (dlat * lat_scale) ** 2 + (dlon * lon_scale) ** 2
-            if d2 <= best_d:
-                best_d = d2
-                best = (ccode, road, station, op)
-        return best
+            if d2 <= best_d2:
+                matches.append((d2 ** 0.5, ccode, road, station, op))
+        matches.sort(key=lambda t: (t[0], t[1], t[3]))
+        return matches
+
+    def _match_nearest_gate(self, lon: float, lat: float, max_dist_m: float = 160.0) -> tuple[str, str, str, str] | None:
+        cands = self._match_candidate_gates(lon, lat, max_dist_m)
+        if not cands:
+            return None
+        _, ccode, road, station, op = cands[0]
+        return (ccode, road, station, op)
 
     def _corridor_ref_for(self, ccode: str) -> str | None:
         m = {
@@ -460,20 +467,33 @@ class GatewayState:
         return m.get(ccode)
 
     def _edge_matches_corridor_topology(self, edge: dict[str, Any] | None, ccode: str) -> bool:
-        """AUD-04: Verify matched gate lies on a motorway/trunk/toll road edge consistent with the corridor."""
+        """AUD-04-R: Verify matched gate lies on a motorway/motorway_link/trunk toll edge matching the corridor."""
         if not edge:
             return False
         rc = str(edge.get('road_class') or '').lower()
-        if rc not in ('motorway', 'trunk', 'primary'):
+        if rc not in ('motorway', 'motorway_link', 'trunk', 'primary'):
             return False
-        if edge.get('toll') is True:
-            return True
         expected_ref = self._corridor_ref_for(ccode)
         names_joined = ' '.join(str(n) for n in (edge.get('names') or [])).upper().replace(' ', '')
         if expected_ref and expected_ref.replace('-', '') in names_joined.replace('-', ''):
             return True
-        # Motorway edge itself is accepted when OSM omits the ref tag; free secondary/urban streets are REJECTED.
-        return rc == 'motorway'
+        if edge.get('toll') is True and rc in ('motorway', 'motorway_link', 'trunk'):
+            return True
+        return rc in ('motorway', 'motorway_link')
+
+    def _edge_belongs_to_corridor_motorway(self, edge: dict[str, Any], ccode: str) -> bool:
+        """Explicit motorway-session membership based on real edge road_class/ref/toll topology (AUD-02-R)."""
+        rc = str(edge.get('road_class') or '').lower()
+        if rc in ('motorway', 'motorway_link'):
+            return True
+        if edge.get('toll') is True:
+            return True
+        expected_ref = self._corridor_ref_for(ccode)
+        if expected_ref:
+            names_joined = ' '.join(str(n) for n in (edge.get('names') or [])).upper().replace(' ', '')
+            if expected_ref.replace('-', '') in names_joined.replace('-', ''):
+                return True
+        return False
 
     def _tariff_events(
         self,
@@ -495,9 +515,9 @@ class GatewayState:
         toll_schema = getattr(self, 'toll_schema', 'legacy')
         unresolved_segments: list[str] = []
 
-        # Build cumulative ETA per geometry index (AUD-10: real crossing time & TR local date)
-        edge_count = max(1, len(edges))
-        geom_count = max(1, len(geometry))
+        # Build cumulative ETA per edge index (AUD-10: real crossing time & TR local date)
+        edge_count = len(edges)
+        geom_count = len(geometry)
         cum_edge_min: list[float] = [0.0]
         total_est_min = 0.0
         for e in edges:
@@ -511,62 +531,95 @@ class GatewayState:
             idx = max(0, min(ei, len(cum_edge_min) - 1))
             return dep_tr + timedelta(minutes=cum_edge_min[idx] * scale)
 
-        def edge_at_geom(gi: int) -> tuple[int, dict[str, Any] | None]:
-            if not edges:
-                return 0, None
-            ei = min(edge_count - 1, int(gi * edge_count / geom_count))
-            return ei, edges[ei]
+        # AUD-02-R/04-R: Use ACTUAL Valhalla edge.begin_shape_index / edge.end_shape_index topology!
+        has_shape_indices = bool(edges) and all(
+            isinstance(e.get('begin_shape_index'), int) and isinstance(e.get('end_shape_index'), int)
+            for e in edges
+        )
+        edge_shape_spans: list[tuple[int, int]] = []
+        if has_shape_indices:
+            for e in edges:
+                bs = max(0, min(int(e['begin_shape_index']), max(0, geom_count - 1)))
+                es = max(bs, min(int(e['end_shape_index']), max(0, geom_count - 1)))
+                edge_shape_spans.append((bs, es))
+        elif edge_count > 0 and geom_count == edge_count:
+            edge_shape_spans = [(i, i) for i in range(edge_count)]
+        elif edge_count > 0:
+            unresolved_segments.append('TOPOLOGY_MISSING_EDGE_SHAPE_INDICES')
+            for i in range(edge_count):
+                s0 = int(i * geom_count / edge_count)
+                s1 = max(s0, min(geom_count - 1, int((i + 1) * geom_count / edge_count) - 1))
+                edge_shape_spans.append((s0, s1))
 
-        # AUD-01: Preserve REPEATED physical bridge crossings (state machine: outside -> on bridge = new event)
-        bridge_crossings: list[tuple[int, str, str, str, str, str, datetime]] = []
+        # AUD-01-R: Preserve REPEATED physical bridge crossings with exact shape span & timestamp!
+        bridge_crossings: list[tuple[int, str, str, str, str, str, datetime, int, int]] = []
         active_bridge_code: str | None = None
         for ei, edge in enumerate(edges):
             way = edge.get('way_id')
             binfo = self.bridges.get(int(way)) if way is not None else None
             if binfo:
                 bcode, road, start, end, op = binfo
+                bs, es = edge_shape_spans[ei] if ei < len(edge_shape_spans) else (ei, ei)
                 if bcode != active_bridge_code:
                     seq_id = len(bridge_crossings)
-                    bridge_crossings.append((seq_id, bcode, road, start, end, op, crossing_time_at_edge(ei)))
+                    bridge_crossings.append((seq_id, bcode, road, start, end, op, crossing_time_at_edge(ei), bs, es))
                     active_bridge_code = bcode
+                else:
+                    prev = bridge_crossings[-1]
+                    bridge_crossings[-1] = (prev[0], prev[1], prev[2], prev[3], prev[4], prev[5], prev[6], prev[7], max(prev[8], es))
             else:
                 active_bridge_code = None
 
-        # AUD-02 & AUD-04: Track topology-validated gate hits split into separate corridor sessions
-        # A new session starts when the truck leaves motorway/corridor for >= 3 consecutive non-corridor edges.
-        sessions_by_corridor: dict[str, list[list[tuple[str, str, str, datetime]]]] = {}
-        last_edge_idx_by_corridor: dict[str, int] = {}
-        for gi, (x, y) in enumerate(geometry):
-            ei, edge = edge_at_geom(gi)
-            hit = self._match_nearest_gate(x, y, max_dist_m=160.0)
-            if not hit:
-                continue
-            ccode, road, station, op = hit
-            # AUD-04: Reject proximity-only matches on parallel free urban/secondary streets!
-            if edges and not self._edge_matches_corridor_topology(edge, ccode):
-                continue
-            cross_dt = crossing_time_at_edge(ei)
-            sessions = sessions_by_corridor.setdefault(ccode, [])
-            prev_ei = last_edge_idx_by_corridor.get(ccode)
-            # Detect corridor exit & re-entry: if we moved >= 12 edges away from same corridor's motorway
-            left_corridor = False
-            if prev_ei is not None and ei - prev_ei > 12:
-                expected_ref = self._corridor_ref_for(ccode) or ''
-                non_corr = sum(
-                    1
-                    for k in range(prev_ei + 1, ei)
-                    if str(edges[k].get('road_class') or '').lower() != 'motorway'
-                    and expected_ref.replace('-', '') not in ' '.join(str(n) for n in (edges[k].get('names') or [])).upper().replace('-', '')
-                )
-                left_corridor = non_corr >= 5
+        # AUD-02-R & AUD-04-R: Explicit motorway/corridor sessions derived from REAL edge topology.
+        sessions_by_corridor: dict[str, list[list[tuple[str, str, str, datetime, int, int]]]] = {}
+        active_session_open: dict[str, bool] = {}
 
-            if not sessions or left_corridor:
-                sessions.append([(road, station, op, cross_dt)])
-            else:
-                cur_sess = sessions[-1]
-                if cur_sess[-1][1] != station:
-                    cur_sess.append((road, station, op, cross_dt))
-            last_edge_idx_by_corridor[ccode] = ei
+        for ei, edge in enumerate(edges):
+            bs, es = edge_shape_spans[ei] if ei < len(edge_shape_spans) else (0, 0)
+            cross_dt = crossing_time_at_edge(ei)
+
+            for open_ccode in list(active_session_open.keys()):
+                if active_session_open[open_ccode] and not self._edge_belongs_to_corridor_motorway(edge, open_ccode):
+                    active_session_open[open_ccode] = False
+
+            seen_on_edge: set[tuple[str, str]] = set()
+            for gi in range(bs, min(es + 1, geom_count)):
+                x, y = geometry[gi]
+                cands = self._match_candidate_gates(x, y, max_dist_m=160.0)
+                if not cands:
+                    continue
+                topo_valid = [c for c in cands if self._edge_matches_corridor_topology(edge, c[1])]
+                if not topo_valid:
+                    continue
+                best_dist, ccode, road, station, op = topo_valid[0]
+                ambiguous = [
+                    c for c in topo_valid[1:]
+                    if (c[1] != ccode or c[3] != station) and (c[0] - best_dist) <= 35.0
+                ]
+                if ambiguous:
+                    edge_names = ' '.join(str(n) for n in (edge.get('names') or [])).upper().replace(' ', '').replace('-', '')
+                    ref_hits = [
+                        c for c in topo_valid
+                        if (self._corridor_ref_for(c[1]) or '').replace('-', '') in edge_names
+                        and bool(self._corridor_ref_for(c[1]))
+                    ]
+                    unique_corrs = {c[1] for c in ref_hits}
+                    if len(unique_corrs) == 1:
+                        best_dist, ccode, road, station, op = ref_hits[0]
+                    else:
+                        unresolved_segments.append(f'TOLL_AMBIGUOUS:{ccode}:{station}_VS_{ambiguous[0][1]}:{ambiguous[0][3]}')
+                        continue
+                if (ccode, station) in seen_on_edge:
+                    continue
+                seen_on_edge.add((ccode, station))
+                sessions = sessions_by_corridor.setdefault(ccode, [])
+                if not active_session_open.get(ccode, False) or not sessions:
+                    sessions.append([(road, station, op, cross_dt, bs, es)])
+                    active_session_open[ccode] = True
+                else:
+                    cur_sess = sessions[-1]
+                    if cur_sess[-1][1] != station:
+                        cur_sess.append((road, station, op, cross_dt, bs, es))
 
         if not bridge_crossings and not sessions_by_corridor:
             return [], unresolved_segments
@@ -574,23 +627,22 @@ class GatewayState:
         events: list[dict[str, Any]] = []
         conn = sqlite3.connect(self.db_path.as_uri() + '?mode=ro', uri=True)
         try:
-            included_bridge_windows: list[tuple[str, datetime]] = []
+            # AUD-01-R: ONE window per INCLUDED session: (bridge_ref, entry_dt, exit_dt, entry_shape, exit_shape)
+            included_bridge_windows: list[tuple[str, datetime, datetime, int, int]] = []
             motorway_rows: list[tuple[str, int, str, str, str, str, int, str | None, str, str, str, datetime]] = []
 
             if toll_schema == 'ld03':
-                # 1) Resolve EVERY separate corridor entry->exit session (AUD-02, AUD-03, AUD-09, AUD-10)
                 for ccode, sessions in sessions_by_corridor.items():
                     for si, seq in enumerate(sessions):
                         if len(seq) < 2:
                             unresolved_segments.append(f'{ccode}:SINGLE_GATE_SESSION_{si}:{seq[0][1]}')
                             continue
-                        entry_road, entry_station, entry_op, entry_dt = seq[0]
-                        _exit_road, exit_station, _exit_op, exit_dt = seq[-1]
+                        entry_road, entry_station, entry_op, entry_dt, entry_bs, _entry_es = seq[0]
+                        _exit_road, exit_station, _exit_op, exit_dt, _exit_bs, exit_es = seq[-1]
                         if entry_station == exit_station:
                             unresolved_segments.append(f'{ccode}:SAME_GATE_SESSION_{si}:{entry_station}')
                             continue
                         cross_date_tr = exit_dt.astimezone(TR_TZ).date().isoformat()
-                        # Exact directional lookup first
                         row = conn.execute(
                             """SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis
                                FROM price p JOIN source s ON p.source_id = s.id
@@ -601,7 +653,6 @@ class GatewayState:
                             (ccode, entry_station, exit_station, cls, cross_date_tr, cross_date_tr),
                         ).fetchone()
                         if not row:
-                            # AUD-09: Reverse lookup STRICTLY restricted to explicitly BIDIRECTIONAL rows!
                             row = conn.execute(
                                 """SELECT p.kurus, p.bridge, p.mode, p.tariff_version, p.direction, s.tax_basis
                                    FROM price p JOIN source s ON p.source_id = s.id
@@ -617,21 +668,26 @@ class GatewayState:
                             continue
                         kurus, bridge_ref, mode, tver, direction, tax_basis = row
                         if mode == 'INCLUDED' and bridge_ref:
-                            included_bridge_windows.append((bridge_ref, entry_dt))
-                            included_bridge_windows.append((bridge_ref, exit_dt))
+                            # AUD-01-R: EXACTLY ONE window per INCLUDED session!
+                            included_bridge_windows.append((bridge_ref, entry_dt, exit_dt, entry_bs, exit_es))
                         motorway_rows.append((
                             ccode, si, entry_road, entry_station, exit_station, entry_op,
                             int(kurus), bridge_ref, mode, tver, tax_basis, exit_dt,
                         ))
 
-                # 2) Resolve EVERY physical bridge crossing, deduplicating ONLY the crossing matched by an INCLUDED session window (AUD-01)
                 consumed_windows: set[int] = set()
-                for seq_id, bcode, road, start, end, op, b_dt in bridge_crossings:
+                for seq_id, bcode, road, start, end, op, b_dt, b_bs, b_es in bridge_crossings:
                     dedup_match_idx = None
-                    for wi, (w_bcode, w_dt) in enumerate(included_bridge_windows):
+                    for wi, (w_bcode, w_entry_dt, w_exit_dt, w_bs, w_es) in enumerate(included_bridge_windows):
                         if wi in consumed_windows or w_bcode != bcode:
                             continue
-                        if abs((b_dt - w_dt).total_seconds()) <= 5400:  # within 90 min of matching INCLUDED session
+                        span_overlaps = (b_es >= w_bs and b_bs <= w_es)
+                        time_inside = (w_entry_dt - timedelta(seconds=120)) <= b_dt <= (w_exit_dt + timedelta(seconds=120))
+                        if has_shape_indices:
+                            if span_overlaps:
+                                dedup_match_idx = wi
+                                break
+                        elif time_inside:
                             dedup_match_idx = wi
                             break
                     if dedup_match_idx is not None:
@@ -708,7 +764,7 @@ class GatewayState:
                 # Legacy schema fallback
                 dep_date = dep_tr.date().isoformat()
                 arr_date = (dep_tr + timedelta(minutes=minutes)).date().isoformat()
-                for seq_id, bcode, road, start, end, op, b_dt in bridge_crossings:
+                for seq_id, bcode, road, start, end, op, b_dt, _b_bs, _b_es in bridge_crossings:
                     row = conn.execute(
                         """SELECT kurus,bridge,mode FROM price JOIN source ON source_id=id
                            WHERE road=? AND entry=? AND exit=? AND class=?
@@ -884,6 +940,8 @@ class GatewayState:
                                     'edge.names',
                                     'edge.bridge',
                                     'edge.tunnel',
+                                    'edge.begin_shape_index',
+                                    'edge.end_shape_index',
                                 ],
                             },
                         })
@@ -969,6 +1027,8 @@ class GatewayState:
                     weight_tons = opts['weight']
                     leg_tag = f'{weight_tons:.1f}t'
 
+                    if (has_unresolved or osm_tag_missing) and unknown_km <= 0.0:
+                        unknown_km = round(min(km, 0.01), 3)
                     paths[uid] = {
                         'providerRouteId': uid,
                         'label': f'{region.title()} Valhalla · {len(paths) + 1} ({obj_hint}, {leg_tag})',
