@@ -18,6 +18,7 @@ const permissions: Record<Role, readonly Permission[]> = {
   OWNER: ['trust-self', 'read', 'write', 'archive', 'team', 'settings', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement, ...documentManagement],
   ADMIN: ['trust-self', 'read', 'write', 'archive', 'team', 'fleet-manage', 'dispatch', 'marketplace-write', 'marketplace-book', ...financeManagement, ...documentManagement],
   DISPATCHER: ['trust-self', 'read', 'write', 'dispatch', 'finance-estimate', 'marketplace-write', 'documents-share'],
+  ACCOUNTANT: ['trust-self', 'read', 'finance-read', 'finance-export'],
   DRIVER: ['trust-self', 'driver-tasks', 'delivery-proof'],
   VIEWER: ['trust-self', 'read'],
 };

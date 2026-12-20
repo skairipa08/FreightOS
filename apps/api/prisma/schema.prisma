@@ -11,6 +11,7 @@ enum Role {
   OWNER
   ADMIN
   DISPATCHER
+  ACCOUNTANT
   DRIVER
   VIEWER
 }
@@ -21,6 +22,11 @@ enum FreightStatus {
 }
 
 enum AuditAction {
+  RECEIVABLE_CREATED
+  RECEIVABLE_PAYMENT_RECORDED
+  RECEIVABLE_CANCELLED
+  COMPLIANCE_ALERT_GENERATED
+  COMPLIANCE_ALERT_ACKNOWLEDGED
   DRIVER_LINK_CREATED
   DRIVER_LINK_EXCHANGED
   DRIVER_LINK_REVOKED
@@ -221,6 +227,9 @@ model Organization {
   customerRecords           CustomerRecord[]
   dataImportJobs            DataImportJob[]
   dataExportJobs            DataExportJob[]
+  receivableInvoices        ReceivableInvoice[]
+  receivablePayments        ReceivablePayment[]
+  complianceAlerts          ComplianceAlert[]
 }
 
 model UserActionToken {
@@ -2495,4 +2504,120 @@ model DataExportJob {
   @@unique([organizationId, id])
   @@index([organizationId, status, createdAt])
   @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// PR-06: Receivables, Cash Flow, FX Tracking & Fleet Compliance Alerts
+// ---------------------------------------------------------------------------
+
+enum ReceivableStatus {
+  OPEN
+  PARTIAL
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  CASH
+  CHEQUE
+  CARD
+  OTHER
+}
+
+enum ComplianceSubjectKind {
+  VEHICLE_DOC
+  DRIVER_LICENSE
+  DRIVER_DOC
+  RECEIVABLE_OVERDUE
+}
+
+enum ComplianceSeverity {
+  EXPIRED
+  CRITICAL
+  WARNING
+  INFO
+}
+
+enum AlertDeliveryStatus {
+  LOGGED
+  SANDBOX_QUEUED
+  DELIVERY_FAILED
+}
+
+model ReceivableInvoice {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customerId     String?             @db.Uuid
+  tripId         String?             @db.Uuid
+  invoiceRef     String              @db.VarChar(64)
+  customerName   String              @db.VarChar(160)
+  amount         Decimal             @db.Decimal(20, 4)
+  currency       String              @db.Char(3)
+  issuedOn       DateTime            @db.Date
+  dueOn          DateTime            @db.Date
+  status         ReceivableStatus    @default(OPEN)
+  notes          String?             @db.VarChar(500)
+  cancelledAt    DateTime?           @db.Timestamptz(3)
+  cancelReason   String?             @db.VarChar(240)
+  createdById    String              @db.Uuid
+  version        Int                 @default(1)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+  payments       ReceivablePayment[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, invoiceRef])
+  @@index([organizationId, status, dueOn])
+  @@index([organizationId, customerName])
+}
+
+model ReceivablePayment {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @db.Uuid
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  receivableId   String            @db.Uuid
+  receivable     ReceivableInvoice @relation(fields: [organizationId, receivableId], references: [organizationId, id], onDelete: Restrict)
+  idempotencyKey String            @db.VarChar(160)
+  amount         Decimal           @db.Decimal(20, 4)
+  currency       String            @db.Char(3)
+  paidOn         DateTime          @db.Date
+  method         PaymentMethod     @default(BANK_TRANSFER)
+  reference      String?           @db.VarChar(80)
+  fxRate         Decimal?          @db.Decimal(18, 8)
+  fxRateDate     DateTime?         @db.Date
+  fxSource       String?           @db.VarChar(80)
+  fxDifference   Decimal?          @db.Decimal(20, 4)
+  note           String?           @db.VarChar(240)
+  recordedById   String            @db.Uuid
+  reversedAt     DateTime?         @db.Timestamptz(3)
+  reversalReason String?           @db.VarChar(240)
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, receivableId, paidOn])
+}
+
+model ComplianceAlert {
+  id             String                @id @default(uuid()) @db.Uuid
+  organizationId String                @db.Uuid
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  dedupeKey      String                @db.VarChar(180)
+  subjectKind    ComplianceSubjectKind
+  subjectId      String                @db.Uuid
+  title          String                @db.VarChar(200)
+  dueDate        DateTime              @db.Date
+  daysRemaining  Int
+  severity       ComplianceSeverity
+  deliveryStatus AlertDeliveryStatus   @default(SANDBOX_QUEUED)
+  deliveryError  String?               @db.VarChar(240)
+  acknowledgedAt DateTime?             @db.Timestamptz(3)
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, dedupeKey])
+  @@index([organizationId, severity, dueDate])
 }

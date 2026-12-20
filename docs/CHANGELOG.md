@@ -1,5 +1,9 @@
 # Changelog
 
+## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
+
+Gelir ve gider defteri, fiş ve HGS referansları, fatura payları, sefer mutabakatı ve çoklu yük sonuçları genişletildi. Nakit hareketlerinin pilot kârına katılması ve eski onayın düzeltme sonrası geçerli görünmesi giderildi.
+
 ## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
 
 Dört ek veritabanı geçişi, değiştirilemeyen politika kayıtları, izin yönetimi, Güven Merkezi, veri talebi takibi, iki aşamalı yönetici doğrulaması ve pazaryeri erişim kontrolleri eklendi.

@@ -1,3 +1,4 @@
+import { FleetResults, ProfitDetail, evidenceLabels } from './finance-results';
 import { useWorkspaceRequest } from './workspace-request';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
@@ -30,8 +31,8 @@ export function FinanceOverviewPanel({ organizationId, queryKey }: FinanceProps)
         <div><span>{label('incomplete')}</span><strong data-sign={metrics.data.incompleteTrips ? 'unknown' : undefined}>{metrics.data.incompleteTrips}</strong></div>
       </div>
       {!metrics.data.totals.length && <p className="private-empty">{label('RECONCILIATION_REQUIRED')}</p>}
-      {metrics.data.totals.map(row => <section className="private-panel finance-content" key={row.currency}>
-        <h2>{row.currency} · {label('actual')}</h2>
+      {metrics.data.totals.map(row => <section className="private-panel finance-content" key={row.currency+row.basis}>
+        <h2>{row.currency} · {label('actual')} {row.basis && label(row.basis)}</h2>
         <div className="finance-metrics">
           <div><span>{label('revenue')}</span><strong>{money(row.revenue, row.currency)}</strong></div>
           <div><span>{label('totalCost')}</span><strong>{money(row.cost, row.currency)}</strong></div>
@@ -41,6 +42,7 @@ export function FinanceOverviewPanel({ organizationId, queryKey }: FinanceProps)
         <p>{label('profitable')} <b>{row.profitable}</b> · {label('loss')} <b>{row.loss}</b> · {label('costPerKm')} <b>{money(row.costPerKm, row.currency)}</b>
           {' · '}{label('distanceCoverage')} {row.withDistance}</p>
       </section>)}
+      {!!metrics.data.fleet?.length && <FleetResults rows={metrics.data.fleet}/>}
       <div className="finance-overview-ledgers">
         {([['revenue', metrics.data.revenue], ['expenses', metrics.data.costs]] as const).map(([name, rows]) =>
           <section key={name} className="private-panel"><h2>{label(name)}</h2>
@@ -57,6 +59,9 @@ export function FinanceEntries({ organizationId, queryKey, trip, kind }: Finance
   const client = useQueryClient();
   const [open, setOpen] = useState<'new' | Entry>();
   const [invalid, setInvalid] = useState(false);
+  const [origin,setOrigin]=useState('MANUAL');
+  const [basis,setBasis]=useState('');
+  const [category,setCategory]=useState('FUEL');
   const [entryId, setEntryId] = useState('');
   const path = '/finance/trips/' + trip.id;
   const entries = useQuery({ queryKey: [...queryKey, trip.id, kind], queryFn: ({ signal }) =>
@@ -77,13 +82,15 @@ export function FinanceEntries({ organizationId, queryKey, trip, kind }: Finance
       return;
     }
     const data = entryInput.safeParse({
+      origin, basis:basis||undefined, allocationRule:formText(form,'allocationRule')||undefined,
+      waitingLocation:formText(form,'waitingLocation')||undefined,
       id: entryId, category: form.get('category'), currency: form.get('currency'), quantity: amountField(form, 'quantity'),
       taxBasis:formText(form,'taxBasis')||undefined,
       unitPrice: amountField(form, 'unitPrice'), tax: amountField(form, 'tax'), transactionOn: form.get('date'), unit: formText(form, 'unit'),
       description: formText(form, 'description'), externalRef: formText(form, 'invoice') || undefined,
       agreed: amountField(form, 'agreed'), collection: form.get('collection') ?? undefined,
       classification: form.get('classification') ?? 'ECONOMIC', vehicleId: formText(form, 'vehicleId') || undefined,
-      source: { ...source, label: formText(form, 'source') || source.label },
+      source: { evidence:basis==='MEASURED'?'A':'C', label: formText(form, 'source') || origin },
     });
     setInvalid(!data.success);
     if (data.success) write.mutate({ body: data.data });
@@ -94,7 +101,7 @@ export function FinanceEntries({ organizationId, queryKey, trip, kind }: Finance
     <div className="private-section-head">
       <h2>{label(revenue ? 'revenue' : 'expenses')}</h2>
       <Button disabled={trip.status !== 'COMPLETED'} onClick={() => {
-        setEntryId(crypto.randomUUID()); setInvalid(false); write.reset(); setOpen('new');
+        setBasis(''); setOrigin('MANUAL'); setCategory('FUEL'); setEntryId(crypto.randomUUID()); setInvalid(false); write.reset(); setOpen('new');
       }}>{label(revenue ? 'addRevenue' : 'addExpense')}</Button>
     </div>
     <OperationResult pending={entries.isPending} error={entries.error} retry={() => void entries.refetch()} />
@@ -104,20 +111,37 @@ export function FinanceEntries({ organizationId, queryKey, trip, kind }: Finance
       {open && <form className="private-panel private-form finance-form" onSubmit={submit}>
         {open !== 'new' ? <FormField label={label('reason')}><textarea required minLength={3} maxLength={240} name="reason" /></FormField>
           : <div className="finance-fields">
-            <FinanceSelect name="category" label={label('category')}>
+            <FormField label="Belge kaynağı"><select name="origin" value={origin} onChange={e=>{
+              const value=e.target.value;setOrigin(value);
+              if(value==='HGS'||value==='FUEL_RECEIPT')setCategory(value==='HGS'?'TOLL':'FUEL');
+              setBasis(value==='MANUAL'?'':'MEASURED');
+            }}>
+              <option value="MANUAL">Elle kayıt</option><option value="INVOICE">Fatura</option>
+              {!revenue && <><option value="FUEL_RECEIPT">Yakıt fişi</option><option value="HGS">HGS dökümü</option></>}
+            </select></FormField>
+            <FormField label="Tutar dayanağı"><select value={basis} onChange={e=>setBasis(e.target.value)}>
+              <option value="">Beyan</option><option value="MEASURED">Belgeli ölçüm</option>
+              {!revenue && <option value="ALLOCATED">Dağıtılan maliyet</option>}
+              <option value="ESTIMATED">Tahmini · mutabakata kapalı</option>
+            </select></FormField>
+            {basis==='ALLOCATED' && <FormField label="Dağıtım yöntemi"><input name="allocationRule" required maxLength={120}/></FormField>}
+            <FormField label={label('category')}><select name="category" value={revenue?undefined:category} onChange={e=>setCategory(e.target.value)}>
               {(revenue ? ['FREIGHT','EXTRA_REVENUE'] : costCategory.options.filter(code => code !== 'RISK')).map(code => <option key={code} value={code}>{label(code)}</option>)}
-            </FinanceSelect>
+            </select></FormField>
+            {!revenue && category==='WAIT' && <FormField label="Bekleme yeri"><input name="waitingLocation" maxLength={120}/></FormField>}
+            <p className="finance-meta">Net birim tutarını ve vergiyi ayrı girin. Belge satırına özgü referans kullanın. Fatura mutabakatından aktarılan kayıtları yeniden girmeyin.</p>
             <FinanceSelect name="currency" label={label('currency')}>{financeCurrency.options.map(value => <option key={value}>{value}</option>)}</FinanceSelect>
             <FormField label={label('description')}><input name="description" required maxLength={120} /></FormField>
             <FormField label={label('date')}><input type="date" name="date" required defaultValue={today()} /></FormField>
             <DecimalField name="quantity" caption={label('quantity')} required defaultValue="1" />
-            <FormField label={label('unit')}><input name="unit" defaultValue="trip" required maxLength={32} /></FormField>
+            <FormField label={label('unit')}><input key={origin} name="unit" defaultValue={origin==='FUEL_RECEIPT'?'L':'trip'} required maxLength={32} /></FormField>
+            {!revenue && category==='FUEL' && <small>Fiş için L, ölçülmüş sefer tüketimi için L_MEASURED kullanın. İkisini aynı gider olarak kaydetmeyin.</small>}
             <DecimalField name="unitPrice" caption={label('unitPrice')} required />
-            <FinanceSelect name="taxBasis" label={label('taxBasis')}><option value="">—</option>
+            <FormField label={label('taxBasis')}><select name="taxBasis" defaultValue="NET">
               <option value="NET">{label('NET')}</option><option value="GROSS">{label('GROSS')}</option>
-            </FinanceSelect>
+            </select></FormField>
             <DecimalField name="tax"  caption={label('tax')} />
-            <FormField label={label(revenue ? 'revenueRef' : 'invoice')}><input name="invoice" required={revenue} maxLength={120} /></FormField>
+            <FormField label={label(revenue ? 'revenueRef' : 'invoice')}><input name="invoice" required={revenue||origin!=='MANUAL'||basis==='MEASURED'} maxLength={120} /></FormField>
             <FormField label={label('source')}><input name="source" maxLength={120} /></FormField>
             {revenue ? <>
               <DecimalField name="agreed" caption={label('agreed')} />
@@ -141,7 +165,7 @@ function EntryList({ entries, reverse }: { entries: Entry[]; reverse?: (entry: E
   if (!entries.length) return <p className="private-empty">{label('none')}</p>;
   return <OperationTable title={label('actual')} items={entries} fields={[
     { id: 'date', label: label('date'), render: row => new Intl.DateTimeFormat(locale, { timeZone: 'UTC', dateStyle: 'medium' }).format(new Date(row.transactionOn)) },
-    { id: 'category', label: label('category'), render: row => <>{label(row.category)}<small>{row.details.description}</small></> },
+    { id: 'category', label: label('category'), render: row => <>{label(row.category)}<small>{row.details.description}</small><small>{row.details.basis?evidenceLabels[row.details.basis]:'Beyan'} · {row.details.source.label} {row.details.externalRef} {row.details.taxBasis} {row.details.allocationRule} {row.details.waitingLocation}</small></> },
     { id: 'amount', label: label('amount'), render: row => money(row.amount, row.currency) },
     { id: 'status', label: t.status, render: row => row.reversedAt
       ? <><StatusBadge muted>{label('reversed')}</StatusBadge><small>{row.reversalReason}</small></>
@@ -170,6 +194,10 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
     queryKey: [...queryKey, trip.id, 'pilot-actuals'],
     queryFn: ({ signal }) => request('/pilot/trips/' + trip.id + '/actuals', tripActualComparisonSchema, { organizationId, signal }),
   });
+  const fleet = useQuery({queryKey:[...queryKey,'overview'],
+    queryFn:({signal})=>request('/finance/overview',financeOverview,{organizationId,signal})});
+  const [sampleError,setSampleError]=useState(false);
+  const [vehicleOnly,setVehicleOnly]=useState(true);
   const proposals = useQuery({
     queryKey: [...queryKey, 'calibration-proposals'],
     queryFn: ({ signal }) => request('/pilot/calibration/proposals', cpieCalibrationProposalViewSchema.array(), { organizationId, signal }),
@@ -180,7 +208,7 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
     onSuccess: () => void client.invalidateQueries({ queryKey: [...queryKey, 'calibration-proposals'] }),
   });
   const reviewCal = useMutation({
-    mutationFn: ({ id, decision, reviewNote }: { id: string; decision: 'APPROVED' | 'REJECTED'; reviewNote: string }) =>
+    mutationFn: ({ id, decision, reviewNote }: { id: string; decision: 'APPROVED' | 'REJECTED' | 'ROLLBACK'; reviewNote: string }) =>
       request('/pilot/calibration/proposals/' + id + '/review', cpieCalibrationProposalViewSchema, {
         organizationId,
         method: 'PATCH',
@@ -189,6 +217,7 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
     onSuccess: () => void client.invalidateQueries({ queryKey: [...queryKey, 'calibration-proposals'] }),
   });
   const data = variance.data;
+  const candidates=fleet.data?.fleet?.filter(r=>r.tripId!==trip.id && (!vehicleOnly||r.vehicleId===trip.vehicleId))??[];
   if (!data) return <OperationResult pending={variance.isPending} error={variance.error} retry={() => void variance.refetch()} />;
   const currency = data.actual.currency;
   const selected = estimates.data?.find(item => item.id === estimateId) ?? data.estimate;
@@ -198,20 +227,25 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
       <div><span>{label('estimate')} · {label('profit')}</span><strong>{money(data.estimate?.result.profit ?? null, currency)}</strong></div>
       <div><span>{label('actual')} · {label('profit')}</span><strong data-sign={data.actual.profit?.startsWith('-') ? 'loss' : undefined}>{money(data.actual.profit, currency)}</strong></div>
       <div><span>{label('difference')}</span><strong>{money(data.delta, currency)}</strong></div>
-      <div><span>{label('percent')}</span><strong>{rate(data.deltaRatio)}</strong></div>
+      <div><span>{label('percent')}</span><strong>{data.deltaRatio===null?'—':new Intl.NumberFormat('tr-TR',{style:'percent',maximumFractionDigits:1}).format(Number(data.deltaRatio))}</strong></div>
     </div>
-    <p>{label('knownCosts')} <b>{money(data.actual.knownCosts, currency)}</b> · {label('revenue')} <b>{money(data.actual.knownRevenue, currency)}</b></p>
+    <ProfitDetail data={data}/>
+    <p>{label('knownCosts')} <b>{data.actual.entries.some(e=>!e.reversedAt&&e.kind==='COST'&&e.details.classification==='ECONOMIC'&&e.details.basis!=='ESTIMATED')?money(data.actual.knownCosts, currency):'—'}</b> · {label('revenue')} <b>{data.actual.missing.includes('FREIGHT_REVENUE_MISSING')?'—':money(data.actual.knownRevenue, currency)}</b></p>
     {data.delta !== null && <dl className="finance-compact">
       <div><dt>{label('revenueEffect')}</dt><dd>{money(data.revenueEffect, currency)}</dd></div>
       <div><dt>{label('costEffect')}</dt><dd>{money(data.costEffect, currency)}</dd></div>
     </dl>}
-    {data.actual.missing.length > 0 && <ul className="finance-notice">{data.actual.missing.map(item => <li key={item}>{label(item)}</li>)}</ul>}
+    {data.actual.missing.length > 0 && <ul className="finance-notice">{data.actual.missing.map(item => <li key={item}>{item.startsWith('ESTIMATED_')?'Tahmini kayıt · '+label(item.slice(10)):label(item)}</li>)}</ul>}
     {data.categories.length > 0 && <OperationTable title={label('variance')} items={data.categories.map(row => ({ ...row, id: row.category }))} fields={[
-      { id: 'category', label: label('category'), render: row => label(row.category) },
+      { id: 'category', label: label('category'), render: row => <>{label(row.category)}<small>{row.bases?.map(b=>evidenceLabels[b]).join(' + ') || (row.actual===null?'—':'Beyan')}</small></> },
       { id: 'estimate', label: label('estimate'), render: row => money(row.estimated, currency) },
       { id: 'actual', label: label('actual'), render: row => money(row.actual, currency) },
       { id: 'delta', label: label('difference'), render: row => money(row.difference, currency) },
       { id: 'ratio', label: label('percent'), render: row => rate(row.ratio) },
+      { id:'reason',label:'Sapma ve kayıt açıklaması',render:row=><>{row.actual===null ?
+        (row.estimated===null?'Uygulanmıyor veya kapsam dışı':'Gerçekleşen kayıt eksik') :
+        row.estimated===null?'Tahminde yok':row.difference==='0.00'?'Eşleşti':row.difference?.startsWith('-')?'Tahmin altında':'Tahmin üzerinde'}
+        <small>{row.reasons?.join(' · ')}</small></> },
     ]} />}
     {trip.status === 'COMPLETED' && !!estimates.data?.length && <form className="private-form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -221,6 +255,8 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
       const fxDate = formText(form, 'exchangeDay');
       const reason = formText(form, 'reason');
       const parsed = finalizeInput.safeParse({ currency: selected?.result.currency, estimateId: selected?.id, reason,
+        customer: formText(form,'customer')||undefined,
+        pickupOdometer: formText(form,'pickupOdometer')?Number(form.get('pickupOdometer')):undefined,
         exchange: fx ? [{ from: original, to: selected?.result.currency, rate: fx, date: fxDate, kind: 'MANUAL', source: { ...source, label: reason } }] : [] });
       setInvalid(!parsed.success);
       if (parsed.success) reconcile.mutate(parsed.data);
@@ -228,6 +264,8 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
       <div className="finance-fields">
         <FormField label={label('estimate')}><select required value={selected?.id ?? ''} onChange={e => setEstimateId(e.target.value)}>
           <OptionalRecord />{estimates.data.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}</select></FormField>
+        <FormField label="Müşteri kodu"><input name="customer" defaultValue={data.approval?.customer??''} maxLength={120}/></FormField>
+        <FormField label="Yüklemedeki sayaç (isteğe bağlı)"><input name="pickupOdometer" type="number" min={trip.startKm??0} max={trip.endKm??undefined} disabled={data.operations.km===null}/></FormField>
         <FormField label={label('reason')}><input name="reason" required maxLength={120} /></FormField>
       </div>
       <details><summary>{label('exchange')}</summary><div className="finance-fields">
@@ -251,19 +289,27 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
             <div><dt>Sürüş / Bekleme Süreleri</dt><dd>{actuals.data.timing.estimatedDriveHours ?? '—'}h est · {actuals.data.timing.actualTripHours ?? '—'}h gerçek · {actuals.data.timing.recordedWaitHours ?? '—'}h bekleme</dd></div>
           </dl>
           <p className="finance-meta" style={{ margin: 0 }}>
-            Hata kategorileri: {actuals.data.errorCategories.join(', ') || 'Yok'} · Eski snapshot değiştirilmez (snapshotMutated=false).
+            Kalibrasyon için en az üç farklı, belgeli ve mutabakatlı sefer seçin. Onaylanan öneri referans olarak tutulur. Mevcut teklifleri değiştirmez.
           </p>
           {actuals.data.hasRealData && (
             <form className="private-form" onSubmit={(e: FormEvent<HTMLFormElement>) => {
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
-              proposeCal.mutate(createCalibrationProposalInputSchema.parse({
+              const sample=createCalibrationProposalInputSchema.safeParse({
                 targetScope: calibrationTargetScopeSchema.parse(fd.get('targetScope')),
-                tripIds: [trip.id],
+                vehicleId:vehicleOnly?trip.vehicleId:undefined,
+                tripIds:[trip.id,...fd.getAll('evidence').map(String)],
                 rationale: String(fd.get('rationale') ?? '').trim(),
-              }));
+              });
+              setSampleError(!sample.success);
+              if(sample.success)proposeCal.mutate(sample.data);
             }}>
               <div className="finance-fields">
+                <FormField label="Kapsam"><select value={vehicleOnly?'vehicle':'company'} onChange={e=>setVehicleOnly(e.target.value==='vehicle')}>
+                  <option value="vehicle">{trip.vehiclePlate}</option><option value="company">Şirket</option></select></FormField>
+                <FormField label="Diğer kanıt seferleri"><select key={String(vehicleOnly)} name="evidence" multiple required>
+                  {candidates.map(r=><option key={r.tripId} value={r.tripId}>{r.reference} · {r.vehicle}</option>)}
+                </select></FormField>
                 <FormField label="Kalibrasyon Hedefi">
                   <select name="targetScope" defaultValue="TOLL_FACTOR">
                     <option value="CONSUMPTION_MULTIPLIER">Tüketim Çarpanı (Ölçülen tüketim gerektirir)</option>
@@ -275,15 +321,23 @@ export function FinanceVariance({ organizationId, queryKey, trip }: FinanceProps
                   <input name="rationale" required minLength={5} maxLength={500} placeholder="Mutabakatlı gerçek sefer sapmasına dayalı kalibrasyon" />
                 </FormField>
               </div>
-              <FinanceError error={proposeCal.error} />
-              <Button type="submit" className="secondary" disabled={proposeCal.isPending}>Yeni Sürümlü Kalibrasyon Önerisi Üret</Button>
+              {sampleError && <p role="alert">En fazla 49 ek sefer seçin ve en az beş karakter gerekçe girin.</p>}
+              {proposeCal.error && <p role="alert">{proposeCal.error.message}</p>}
+              {proposeCal.isSuccess && <p role="status">Öneri incelemeye kaydedildi.</p>}
+              {candidates.length<2 && <p role="status">Bu kapsamda en az iki ek mutabakatlı sefer gerekiyor.</p>}
+              <Button type="submit" className="secondary" disabled={proposeCal.isPending || candidates.length<2}>Yeni Sürümlü Kalibrasyon Önerisi Üret</Button>
             </form>
           )}
+          {reviewCal.error && <p role="alert">{reviewCal.error.message}</p>}
           {proposals.data && proposals.data.length > 0 && (
             <ul className="account-records">
               {proposals.data.map(p => (
                 <li key={p.id}>
-                  <strong>v{p.versionNumber} · {p.targetScope} = {p.proposedValue} {p.unit}</strong> · <StatusBadge tone={p.status === 'APPROVED' ? 'success' : p.status === 'REJECTED' ? 'danger' : 'warning'}>{p.status}</StatusBadge>
+                  <strong>v{p.versionNumber} · {p.targetScope} = {p.proposedValue} {p.unit}</strong> · <StatusBadge tone={p.status === 'APPROVED' ? 'success' : p.status === 'REJECTED' ? 'danger' : 'warning'}>{{APPROVED:'Onaylandı',REJECTED:'Reddedildi',PROPOSED:'İncelemede',ROLLED_BACK:'Geri alındı'}[p.status]}</StatusBadge>
+                  <p>{p.vehicleId?fleet.data?.fleet?.find(r=>r.vehicleId===p.vehicleId)?.vehicle??p.vehicleId:'Şirket'} {p.active?'· Geçerli öneri':''} {p.rollback?.reason}</p>
+                  {p.active && <form onSubmit={e=>{e.preventDefault();reviewCal.mutate({id:p.id,decision:'ROLLBACK',reviewNote:String(new FormData(e.currentTarget).get('note')).trim()});}}>
+                    <FormField label="Geri alma gerekçesi"><input name="note" required pattern=".*\S.*\S.*\S.*" maxLength={400}/></FormField>
+                    <Button type="submit" disabled={reviewCal.isPending}>Onayı geri al</Button></form>}
                   <div className="finance-meta">{p.rationale} (Kanıt: {p.evidenceCount} sefer)</div>
                   {p.status === 'PROPOSED' && (
                     <div className="private-actions" style={{ marginTop: 6 }}>

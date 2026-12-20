@@ -36,6 +36,7 @@ import { DriversModule } from './drivers';
 import { VehiclesModule } from './vehicles';
 import { DriverPortalModule } from './driver-portal';
 import { DataPortabilityModule } from './data-portability';
+import { ReceivablesModule } from './receivables';
 
 export const prefix = 'api/v1';
 
@@ -65,7 +66,7 @@ class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
   OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
-  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule] })
+  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule] })
 class AppModule {}
 
 export async function createApp() {
@@ -161,7 +162,8 @@ export async function createApp() {
       || /^\/tracking\/[0-9a-f-]+\/revoke$/i.test(request.path)
       || /^\/wait-disputes\/[0-9a-f-]+\/post-fee$/i.test(request.path)
       || /^\/driver-portal\/links\/[0-9a-f-]+\/revoke$/i.test(request.path)
-      || /^\/data-portability\/(?:imports\/[0-9a-f-]+\/commit|exports\/[0-9a-f-]+\/retry)$/i.test(request.path);
+      || /^\/data-portability\/(?:imports\/[0-9a-f-]+\/commit|exports\/[0-9a-f-]+\/retry)$/i.test(request.path)
+      || request.path === '/receivables/compliance-alerts/generate';
     if ((request.method === 'PATCH' || (request.method === 'POST' && !bodyless))
       && !request.is('application/json')) {
       sendError(response, request.requestId, 415);

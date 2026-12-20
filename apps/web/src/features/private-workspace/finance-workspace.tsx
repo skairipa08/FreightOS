@@ -14,9 +14,10 @@ import { OptionalRecord } from './finance-ui';
 import { useOperationsApi } from './operations-api';
 import { OperationResult, type OperationContext } from './operations-ui';
 import { ReconciliationDisputesPanel } from './reconciliation-disputes';
+import { ReceivablesWorkspace } from './receivables-workspace';
 import { useDocumentsCopy } from './documents-copy';
 
-const sections = ['summary', 'profitability', 'revenue', 'expenses', 'reconciliation', 'profiles', 'scenarios'] as const;
+const sections = ['summary', 'receivables', 'profitability', 'revenue', 'expenses', 'reconciliation', 'profiles', 'scenarios'] as const;
 type Section = (typeof sections)[number];
 
 export default function FinanceWorkspace({ organization, userId, expire, demo, initialInputs }: OperationContext & { initialInputs?: QuotePrefill }) {
@@ -28,13 +29,14 @@ export default function FinanceWorkspace({ organization, userId, expire, demo, i
   const linkedTrip = idSchema.safeParse(params.get('financeTrip')).data;
   const linkedFreight = idSchema.safeParse(params.get('financeFreight')).data;
   const managing = organization.role === 'OWNER' || organization.role === 'ADMIN';
+  const accountant = organization.role === 'ACCOUNTANT';
   const organizationId = organization.id;
   const key = ['private', userId, 'finance', organizationId];
   const [section, setSection] = useState<Section>(linkedTrip || linkedFreight || initialInputs || !managing ? 'profitability' : params.get('financeSection') === 'profiles' ? 'profiles' : 'summary');
   const [chosen, setChosen] = useState(linkedTrip ? 'trip/' + linkedTrip : linkedFreight ? 'freight/' + linkedFreight : '');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
-  const showSelector = section !== 'summary' && section !== 'profiles' && section !== 'reconciliation';
+  const showSelector = section !== 'summary' && section !== 'receivables' && section !== 'profiles' && section !== 'reconciliation';
   const ledger = section === 'expenses' || section === 'revenue';
   const calculator = section === 'profitability' || section === 'scenarios';
   const needsProfiles = calculator || section === 'profiles';
@@ -58,7 +60,7 @@ export default function FinanceWorkspace({ organization, userId, expire, demo, i
   const freight = useQuery({ queryKey: [...key, 'load', recordId], enabled: !!recordId && !tripMode && calculator,
     queryFn: ({ signal }) => request('/freight-listings/' + recordId, freightSchema, { organizationId, signal }) });
 
-  const sectionList = managing ? sections : sections.filter(item => item === 'profitability' || item === 'scenarios');
+  const sectionList = managing ? sections : accountant ? (['summary', 'receivables', 'profitability'] as const) : sections.filter(item => item === 'profitability' || item === 'scenarios');
   const choices = [
     ...(tripList.data?.items ?? []).map(row => ({ value: 'trip/' + row.id, text: row.reference + ' · ' + row.snapshot.cargo })),
     ...(!ledger ? (freightList.data?.items ?? []).map(row => ({ value: 'freight/' + row.id, text: row.cargo + ' · ' + row.originCity + ' → ' + row.destinationCity })) : []),
@@ -72,9 +74,12 @@ export default function FinanceWorkspace({ organization, userId, expire, demo, i
     <PageHeader title={label('finance')} description={organization.name} />
     <nav className="finance-tabs" aria-label={label('finance')}>
       {sectionList.map(item => <Button key={item} className={section === item ? '' : 'secondary'} aria-pressed={section === item}
-        onClick={() => setSection(item)}>{item === 'reconciliation' ? docsCopy.d('tabReconciliation') : label(item)}</Button>)}
+        onClick={() => setSection(item)}>{item === 'reconciliation' ? docsCopy.d('tabReconciliation') : item === 'receivables' ? 'Tahsilat & Kârlılık' : label(item)}</Button>)}
     </nav>
     {section === 'summary' && <FinanceOverviewPanel organizationId={organizationId} queryKey={key} />}
+    {section === 'receivables' && (managing || accountant) && (
+      <ReceivablesWorkspace organizationId={organizationId} userId={userId} role={organization.role} />
+    )}
     {section === 'reconciliation' && managing && (
       <ReconciliationDisputesPanel organization={organization} userId={userId} expire={expire} demo={demo} mode="invoices" initialTripId={tripMode ? recordId : undefined} />
     )}

@@ -379,6 +379,8 @@ export const manifestView = z.object({
       unallocated: z.string().optional(),
       total: z.string(),
       actualRevenue: z.string().nullable(),
+      recordedProfit: z.string().nullable().optional(),
+      profitDifference: z.string().nullable().optional(),
       costDifference: z.string().nullable().optional(),
       difference: z.string().nullable(),
       settled: z.boolean(),

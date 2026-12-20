@@ -257,21 +257,25 @@ export const calibrationTargetScopeSchema = z.enum([
   'WAIT_BASELINE',
 ]);
 
+export const minimumCalibrationTrips = 3;
 export const createCalibrationProposalInputSchema = z.strictObject({
+  vehicleId: idSchema.optional(),
   targetScope: calibrationTargetScopeSchema,
   tripIds: z.array(idSchema).min(1).max(50),
   rationale: z.string().trim().min(5).max(500),
 });
 
 export const reviewCalibrationProposalInputSchema = z.strictObject({
-  decision: z.enum(['APPROVED', 'REJECTED']),
+  decision: z.enum(['APPROVED', 'REJECTED', 'ROLLBACK']),
   reviewNote: z.string().trim().min(3).max(400),
 });
 
 export const cpieCalibrationProposalViewSchema = z.object({
   id: idSchema,
   versionNumber: z.number().int().positive(),
-  status: z.enum(['PROPOSED', 'APPROVED', 'REJECTED']),
+  status: z.enum(['PROPOSED', 'APPROVED', 'REJECTED', 'ROLLED_BACK']),
+  vehicleId: idSchema.nullable().optional(), active: z.boolean().optional(),
+  rollback: z.object({actorId:idSchema, at:instant, reason:z.string()}).optional(),
   targetScope: calibrationTargetScopeSchema,
   proposedValue: z.string(),
   unit: z.string(),

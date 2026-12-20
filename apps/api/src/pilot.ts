@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import {
+  minimumCalibrationTrips, finalizeInput,
   calibrationTargetScopeSchema,
   cpieCalibrationProposalViewSchema,
   createCalibrationProposalInputSchema,
@@ -37,6 +38,9 @@ import {
   type PilotDecisionOutcomeInput,
 } from '@freightos/contracts';
 import { evaluatePilotDecision, type MatchingVehicleInput } from '@freightos/matching';
+import { entrySignature, ledgerTotals } from './finance-ledger';
+import { basisOf } from './finance-actuals';
+import type { Prisma, CpieCalibrationProposal } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AuditLogs } from './audit-logs';
@@ -47,7 +51,7 @@ import { CONFIG, ConfigModule, type Config } from './config';
 import { auditTripMetrics, decimal, money } from './cpie';
 import { DocumentsModule } from './documents-controller';
 import { allocateFixed } from './finance-cost-policy';
-import { json, showEstimate } from './finance-estimates';
+import { canonical, json, showEstimate } from './finance-estimates';
 import { resolveProfile } from './finance-profiles';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
@@ -324,7 +328,10 @@ export class PilotService {
   }
 
   async compareTripActuals(request: ApiRequest, tripId: string) {
-    return this.store.db.$transaction(async tx => {
+    return this.store.db.$transaction(async tx => (await this.sample(tx,request,tripId)).view, { isolationLevel: 'RepeatableRead' });
+  }
+
+  private async sample(tx: Prisma.TransactionClient, request: ApiRequest, tripId: string) {
       const scope = this.store.scoped(request);
       const trip = await tx.trip.findFirst({ where: { ...scope, id: tripId } });
       if (!trip) throw new NotFoundException();
@@ -333,7 +340,7 @@ export class PilotService {
         tx.financeEntry.findMany({ where: { ...scope, tripId, reversedAt: null } }),
         tx.financeReconciliation.findFirst({
           where: { ...scope, tripId },
-          orderBy: [{ createdAt: 'desc' }],
+          orderBy: [{ createdAt: 'desc' }, {id:'desc'}],
           include: { estimate: true },
         }),
         tx.financialEstimate.findFirst({
@@ -369,7 +376,8 @@ export class PilotService {
       const distanceVar = estKm && actualKm ? actualKm.sub(estKm) : null;
 
       // Separate fuel PURCHASED vs MEASURED consumption explicitly
-      const fuelEntries = entries.filter(e => e.kind === 'COST' && e.category === 'FUEL');
+      const fuelEntries = entries.filter(e => e.kind === 'COST' && e.category === 'FUEL' &&
+        entryInput.parse(e.details).classification === 'ECONOMIC');
       let purchasedLitres = decimal(0);
       let purchasedCost = decimal(0);
       let hasPurchases = false;
@@ -381,7 +389,7 @@ export class PilotService {
         if (det.unit === 'L_MEASURED') {
           measuredLitres = measuredLitres.add(det.quantity);
           hasMeasuredConsumption = true;
-        } else if (det.unit === 'L' || det.unit.toUpperCase() === 'LITRE') {
+        } else if (det.unit.toUpperCase() === 'L' || det.unit.toUpperCase() === 'LITRE') {
           purchasedLitres = purchasedLitres.add(det.quantity);
           purchasedCost = purchasedCost.add(row.amount);
           hasPurchases = true;
@@ -391,7 +399,7 @@ export class PilotService {
       const estFuelLitres = estimateDto?.result.fuelLitres ? decimal(estimateDto.result.fuelLitres) : null;
       const estL100 = estFuelLitres && estKm && estKm.gt(0) ? estFuelLitres.div(estKm).mul(100) : null;
       const measL100 = hasMeasuredConsumption && actualKm && actualKm.gt(0) ? measuredLitres.div(actualKm).mul(100) : null;
-      const avgFuelPrice = hasPurchases && purchasedLitres.gt(0) ? purchasedCost.div(purchasedLitres) : null;
+      const avgFuelPrice = hasPurchases && fuelEntries.every(e=>e.currency===currency) && purchasedLitres.gt(0) ? purchasedCost.div(purchasedLitres) : null;
 
       // Toll comparison (TOLL + BRIDGE_TUNNEL + FERRY_RAIL)
       const tollCats = new Set(['TOLL', 'BRIDGE_TUNNEL', 'FERRY_RAIL']);
@@ -401,23 +409,19 @@ export class PilotService {
       const estToll = tollLines.length && tollLines.every(l => l.amount !== null)
         ? tollLines.reduce((sum, line) => sum.add(line.amount!), decimal(0))
         : null;
-      const actualTollEntries = entries.filter(e => e.kind === 'COST' && tollCats.has(e.category));
-      const actualToll = actualTollEntries.length > 0
-        ? actualTollEntries.reduce((s, e) => s.add(e.amount), decimal(0))
-        : null;
+      const details = closure?.details as {signature:string;input:z.infer<typeof finalizeInput>;cost:string;revenue:string}|undefined;
+      const basis = (estimate?.snapshot as { taxBasis?:'NET'|'GROSS' }|undefined)?.taxBasis ?? 'NET';
+      const totals = ledgerTotals(entries,currency,details?.input.exchange??[],basis);
+      const actualCostDec = totals.knownCosts;
+      const actualRevDec = totals.knownRevenue;
+      const hasReconciledActuals = trip.status === 'COMPLETED' && !!details && details.signature === entrySignature(entries) &&
+        totals.warnings.size === 0 && actualCostDec.eq(details.cost) && actualRevDec.eq(details.revenue);
+      const tollAmounts = [...totals.costs].filter(([category])=>tollCats.has(category));
+      const actualToll = tollAmounts.length && !totals.warnings.has('FX_MISSING') && !totals.warnings.has('TAX_MISSING')
+        ? tollAmounts.reduce((sum,[,value])=>sum.add(value),decimal()) : null;
 
-      // Wait & timing comparison
       const recordedWaitMinutes = waitCases.reduce((s, w) => s + w.totalRecordedWaitMinutes, 0);
       const recordedWaitHours = waitCases.length > 0 ? decimal(recordedWaitMinutes).div(60).toFixed(2) : null;
-
-      // Total costs & profit strictly from reconciled/completed ledger (never unselected return estimates)
-      const actualCostDec = entries
-        .filter(e => e.kind === 'COST')
-        .reduce((s, e) => s.add(e.amount), decimal(0));
-      const actualRevDec = entries
-        .filter(e => e.kind === 'REVENUE')
-        .reduce((s, e) => s.add(e.amount), decimal(0));
-      const hasReconciledActuals = trip.status === 'COMPLETED' && Boolean(closure);
       const actualProfitDec = hasReconciledActuals ? actualRevDec.sub(actualCostDec) : null;
       const estCostDec = estimateDto?.result.totalCost ? decimal(estimateDto.result.totalCost) : null;
       const estProfitDec = estimateDto?.result.profit ? decimal(estimateDto.result.profit) : null;
@@ -438,7 +442,14 @@ export class PilotService {
         errorCategories.push('REVENUE_VARIANCE');
       }
 
-      return tripActualComparisonSchema.parse({
+      const verified = (category:string) => totals.groups.get(category)?.every(e =>
+        e.source.evidence==='A' && basisOf(e)==='MEASURED' && !!e.externalRef);
+      const eligible = {
+        TOLL_FACTOR: tollAmounts.length>0 && tollAmounts.every(([category])=>verified(category)),
+        CONSUMPTION_MULTIPLIER: !!verified('FUEL') && hasMeasuredConsumption,
+        WAIT_BASELINE: !!verified('WAIT') && waitCases.length===1 && recordedWaitHours!==null,
+      };
+      return {vehicleId:trip.vehicleId, closureId:closure?.id, eligible, view:tripActualComparisonSchema.parse({
         tripId: trip.id,
         tripReference: trip.reference,
         tripStatus: trip.status,
@@ -483,56 +494,53 @@ export class PilotService {
         snapshotMutated: false,
         errorCategories,
         redactedByRole: false,
-      });
-    }, { isolationLevel: 'RepeatableRead' });
+      }) };
+  }
+
+  private async currentClosures(request:ApiRequest,ids?:string[]){
+    const scope=this.store.scoped(request);
+    const trips=await this.store.db.trip.findMany({where:{...scope,status:'COMPLETED',id:ids?{in:ids}:undefined},
+      select:{id:true,financeEntries:{where:{reversedAt:null},select:{id:true,reversedAt:true}},
+        financeReconciliations:{take:1,orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,details:true}}}});
+    const result=new Map<string,string>();
+    for(const trip of trips){
+      const closure=trip.financeReconciliations[0];
+      if(closure && (closure.details as {signature:string}).signature===entrySignature(trip.financeEntries))
+        result.set(trip.id,closure.id);
+    }
+    return result;
   }
 
   async listCalibrationProposals(request: ApiRequest) {
     const rows = await this.store.db.cpieCalibrationProposal.findMany({
-      where: this.store.scoped(request),
-      orderBy: [{ createdAt: 'desc' }, { versionNumber: 'desc' }],
-      take: 50,
+      where: this.store.scoped(request), orderBy: [{versionNumber:'desc'},{id:'asc'}],
     });
-    return rows.map(row =>
-      cpieCalibrationProposalViewSchema.parse({
-        id: row.id,
-        versionNumber: row.versionNumber,
-        status: row.status,
-        targetScope: calibrationTargetScopeSchema.parse(row.targetScope),
-        proposedValue: row.proposedValue.toString(),
-        unit: row.unit,
-        evidenceTripIds: row.evidenceTripIds,
-        evidenceCount: row.evidenceCount,
-        errorCategories: row.errorCategories,
-        rationale: row.rationale,
-        createdById: row.createdById,
-        createdAt: row.createdAt.toISOString(),
-        reviewedById: row.reviewedById,
-        reviewedAt: row.reviewedAt?.toISOString() ?? null,
-        reviewNote: row.reviewNote,
-      }),
-    );
+    const closures=await this.currentClosures(request,[...new Set(rows.filter(r=>r.status==='APPROVED').flatMap(r=>r.evidenceTripIds))]);
+    const active = new Set<string>();
+    return rows.map(row=>{
+      const meta = calibrationMeta(row);
+      const key = row.targetScope+'/'+(meta.vehicleId??'company');
+      const current = row.status==='APPROVED' && !meta.rollback && !!meta.samples &&
+        row.evidenceCount>=minimumCalibrationTrips && !active.has(key) &&
+        row.evidenceTripIds.every((id,i)=>closures.has(id) && closures.get(id)===meta.samples?.[i]?.closureId);
+      if(current)active.add(key);
+      return proposalView(row,current);
+    });
   }
 
-  async createCalibrationProposal(
-    request: ApiRequest,
-    input: z.infer<typeof createCalibrationProposalInputSchema>,
-  ) {
-    let comparisons: Array<Awaited<ReturnType<PilotService['compareTripActuals']>>> = [];
+  async createCalibrationProposal(request: ApiRequest, input: z.infer<typeof createCalibrationProposalInputSchema>) {
+    return this.store.write(request, 'finance-correct', async (tx, organizationId) => {
+    const samples = [];
     for (const tripId of [...new Set(input.tripIds)].sort()) {
-      const cmp = await this.compareTripActuals(request, tripId);
-      if (cmp.hasReconciledActuals && cmp.hasRealData) {
-        comparisons.push(cmp);
-      }
+      const item = await this.sample(tx,request,tripId);
+      if (input.vehicleId && item.vehicleId!==input.vehicleId) operationConflict('VEHICLE_MISMATCH','Sefer aynı araca ait olmalı.');
+      if (!item.view.hasReconciledActuals || !item.eligible[input.targetScope])
+        operationConflict('UNVERIFIED_SAMPLE','Her sefer için güncel mutabakat ve belgeli ölçüm gerekli.');
+      samples.push(item);
     }
-
-    if (comparisons.length === 0) {
-      operationConflict(
-        'NO_REAL_CALIBRATION_DATA',
-        'Gerçek mutabakatı tamamlanmış sefer verisi olmadan CPIE kalibrasyon önerisi üretilemez.',
-      );
-    }
-
+    if (samples.length<minimumCalibrationTrips)
+      operationConflict('INSUFFICIENT_SAMPLES','En az üç ayrı doğrulanmış sefer seçin.');
+    let comparisons = samples.map(item=>item.view);
     let proposedValue = '1.000000';
     let unit = 'RATIO';
     if (input.targetScope === 'CONSUMPTION_MULTIPLIER') {
@@ -569,98 +577,56 @@ export class PilotService {
       unit = 'HOURS';
     }
 
+    if(comparisons.length!==samples.length) operationConflict('INCOMPLETE_SAMPLE','Her örnek karşılaştırılabilir olmalı.');
     const categories = [...new Set(comparisons.flatMap(c => c.errorCategories))];
-
-    return this.store.write(request, 'finance-correct', async (tx, organizationId) => {
-      const latest = await tx.cpieCalibrationProposal.findFirst({
-        where: { organizationId, targetScope: input.targetScope },
-        orderBy: { versionNumber: 'desc' },
-        select: { versionNumber: true },
-      });
-      const row = await tx.cpieCalibrationProposal.create({
-        data: {
-          id: randomUUID(),
-          organizationId,
-          versionNumber: (latest?.versionNumber ?? 0) + 1,
-          status: 'PROPOSED',
-          targetScope: input.targetScope,
-          proposedValue,
-          unit,
-          evidenceTripIds: comparisons.map(c => c.tripId),
-          evidenceCount: comparisons.length,
-          errorCategories: categories,
-          rationale: input.rationale,
-          snapshotDetails: json({
-            immutableSnapshotsPreserved: true,
-            fuelPurchaseExcludedFromConsumption: true,
-            evidenceTrips: comparisons.map(c => ({ tripId: c.tripId, ref: c.tripReference })),
-          }),
-          createdById: request.scope!.userId,
-        },
-      });
-      await this.audit.record(request, 'CPIE_CALIBRATION_PROPOSED', { resourceId: row.id }, tx);
-      return cpieCalibrationProposalViewSchema.parse({
-        id: row.id,
-        versionNumber: row.versionNumber,
-        status: row.status,
-        targetScope: calibrationTargetScopeSchema.parse(row.targetScope),
-        proposedValue: row.proposedValue.toString(),
-        unit: row.unit,
-        evidenceTripIds: row.evidenceTripIds,
-        evidenceCount: row.evidenceCount,
-        errorCategories: row.errorCategories,
-        rationale: row.rationale,
-        createdById: row.createdById,
-        createdAt: row.createdAt.toISOString(),
-        reviewedById: row.reviewedById,
-        reviewedAt: row.reviewedAt?.toISOString() ?? null,
-        reviewNote: row.reviewNote,
-      });
+    const targetScope=input.targetScope;
+    const latest = await tx.cpieCalibrationProposal.findFirst({
+      where:{organizationId,targetScope},orderBy:{versionNumber:'desc'},
+    });
+    const evidenceTripIds=comparisons.map(c=>c.tripId);
+    const snapshotDetails=json({vehicleId:input.vehicleId??null,
+      samples:samples.map(s=>({closureId:s.closureId,view:s.view}))});
+    const previous=await tx.cpieCalibrationProposal.findFirst({
+      where:{organizationId,targetScope,status:'PROPOSED',createdById:request.scope!.userId,
+        rationale:input.rationale,snapshotDetails:{equals:snapshotDetails}},
+    });
+    if(previous)return proposalView(previous);
+    const row=await tx.cpieCalibrationProposal.create({data:{
+      id:randomUUID(),organizationId,versionNumber:(latest?.versionNumber??0)+1,status:'PROPOSED',
+      targetScope,proposedValue,unit,evidenceTripIds,evidenceCount:comparisons.length,errorCategories:categories,
+      rationale:input.rationale,snapshotDetails,createdById:request.scope!.userId,
+    }});
+    await this.audit.record(request,'CPIE_CALIBRATION_PROPOSED',{resourceId:row.id},tx);
+    return proposalView(row);
     });
   }
 
-  async reviewCalibrationProposal(
-    request: ApiRequest,
-    id: string,
-    input: z.infer<typeof reviewCalibrationProposalInputSchema>,
-  ) {
-    return this.store.write(request, 'finance-profile', async (tx, organizationId) => {
-      const row = await tx.cpieCalibrationProposal.findFirst({
-        where: { id, organizationId },
-      });
-      if (!row) throw new NotFoundException();
-      if (row.status !== 'PROPOSED') {
-        operationConflict('CALIBRATION_ALREADY_REVIEWED', 'Bu kalibrasyon önerisi zaten incelenmiş.');
+  async reviewCalibrationProposal(request:ApiRequest,id:string,input:z.infer<typeof reviewCalibrationProposalInputSchema>){
+    return this.store.write(request,'finance-profile',async(tx,organizationId)=>{
+      const row=await tx.cpieCalibrationProposal.findFirst({where:{id,organizationId}});
+      if(!row)throw new NotFoundException();
+      const meta=calibrationMeta(row);
+      const actorId=request.scope!.userId;
+      const undo=input.decision==='ROLLBACK';
+      if(undo ? row.status!=='APPROVED'||meta.rollback : row.status!=='PROPOSED')
+        operationConflict('CALIBRATION_ALREADY_REVIEWED','Kalibrasyon durumunu yenileyin.');
+      if(input.decision==='APPROVED'){
+        const target=calibrationTargetScopeSchema.parse(row.targetScope);
+        if(!meta.samples || new Set(row.evidenceTripIds).size<minimumCalibrationTrips)
+          operationConflict('INSUFFICIENT_SAMPLES','Güncel doğrulanmış örnekler gerekli.');
+        for(const [i,tripId] of row.evidenceTripIds.entries()){
+          const sample=await this.sample(tx,request,tripId);
+          const frozen=meta.samples?.[i];
+          if(!sample.view.hasReconciledActuals || !sample.eligible[target] || frozen?.closureId!==sample.closureId ||
+            canonical(sample.view)!==canonical(frozen?.view) || (meta.vehicleId && meta.vehicleId!==sample.vehicleId))
+            operationConflict('STALE_SAMPLE','Örnek değişti. Yeniden öneri oluşturun.');
+        }
       }
-
-      const updated = await tx.cpieCalibrationProposal.update({
-        where: { id: row.id },
-        data: {
-          status: input.decision,
-          reviewedById: request.scope!.userId,
-          reviewedAt: new Date(),
-          reviewNote: input.reviewNote,
-        },
-      });
-      await this.audit.record(request, 'CPIE_CALIBRATION_REVIEWED', { resourceId: updated.id }, tx);
-
-      return cpieCalibrationProposalViewSchema.parse({
-        id: updated.id,
-        versionNumber: updated.versionNumber,
-        status: updated.status,
-        targetScope: calibrationTargetScopeSchema.parse(updated.targetScope),
-        proposedValue: updated.proposedValue.toString(),
-        unit: updated.unit,
-        evidenceTripIds: updated.evidenceTripIds,
-        evidenceCount: updated.evidenceCount,
-        errorCategories: updated.errorCategories,
-        rationale: updated.rationale,
-        createdById: updated.createdById,
-        createdAt: updated.createdAt.toISOString(),
-        reviewedById: updated.reviewedById,
-        reviewedAt: updated.reviewedAt?.toISOString() ?? null,
-        reviewNote: updated.reviewNote,
-      });
+      const updated=await tx.cpieCalibrationProposal.update({where:{id,organizationId},data:undo?
+        {snapshotDetails:json({...meta,rollback:{actorId,at:new Date().toISOString(),reason:input.reviewNote}})}:
+        {status:input.decision,reviewedById:actorId,reviewedAt:new Date(),reviewNote:input.reviewNote}});
+      await this.audit.record(request,'CPIE_CALIBRATION_REVIEWED',{resourceId:id},tx);
+      return proposalView(updated);
     });
   }
 
@@ -668,14 +634,15 @@ export class PilotService {
     const scope = this.store.scoped(request);
     const isViewer = request.scope?.role === 'VIEWER';
 
-    const [decisions, reconciledCount] = await this.store.db.$transaction([
+    const [decisions, closures] = await Promise.all([
       this.store.db.pilotDecisionRecord.findMany({
         where: scope,
         orderBy: [{ createdAt: 'desc' }],
         take: 500,
       }),
-      this.store.db.financeReconciliation.count({ where: scope }),
+      this.currentClosures(request),
     ]);
+    const reconciledCount=closures.size;
 
     const actorCounts = new Map<string, number>();
     const durations: number[] = [];
@@ -959,4 +926,14 @@ export function meanRatio(values: [string, string][]) {
     if (!decimal(estimate).gt(0) || decimal(actual).lt(0)) throw new RangeError('Invalid evidence');
     return sum.add(decimal(actual).div(estimate));
   }, decimal(0)).div(values.length).toFixed(6);
+}
+
+function calibrationMeta(row:CpieCalibrationProposal){
+  return row.snapshotDetails as {vehicleId?:string|null; samples?:{closureId:string;view:unknown}[];rollback?:{actorId:string;at:string;reason:string}};
+}
+function proposalView(row:CpieCalibrationProposal,active=false){
+  const {vehicleId,rollback}=calibrationMeta(row);
+  return cpieCalibrationProposalViewSchema.parse({...row,vehicleId:vehicleId??null,rollback,active,
+    status:rollback?'ROLLED_BACK':row.status,proposedValue:row.proposedValue.toString(),
+    createdAt:row.createdAt.toISOString(),reviewedAt:row.reviewedAt?.toISOString()??null});
 }

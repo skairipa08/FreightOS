@@ -129,7 +129,7 @@ export function PrivateShell({ user, signOut, signingOut, active, markets, switc
         brandAction={mobile && <button ref={mobileClose} type="button" className="private-nav-close" aria-label={t.close} onClick={closeMobile}><X size={18} /></button>}
         context={active && <div className="workspace-switch">
           <span className="avatar" aria-hidden="true">{active.name.slice(0, 1).toLocaleUpperCase(locale)}</span>
-          <div><b>{active.name}</b><small>{demo?.label ?? t[roleKey[active.role]]}</small></div>
+          <div><b>{active.name}</b><small>{demo?.label ?? (active.role === 'ACCOUNTANT' ? 'Muhasebeci' : t[roleKey[active.role]])}</small></div>
         </div>}
         footer={<>
           <Link className="private-demo-link" href={demo ? '/login' : '/app/overview'}>{demo ? t.login : t.demo}</Link>
