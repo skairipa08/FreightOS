@@ -816,3 +816,150 @@ test('AUD-29/35: embedded provider traffic delay is never double-counted by live
   assert.equal(alt.trafficSummary?.includedInProviderEta, true);
   assert.equal(resolveRouteWaitHours(alt), undefined);
 });
+
+test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prevents embedded double-count', async () => {
+  const makeCap = (embedded: boolean) => ({
+    ...DEFAULT_PROVIDER_CAPABILITIES.CUSTOM,
+    configured: true,
+    isSyntheticTestOnly: false,
+    supportsTruckRestrictions: true,
+    supportsTolls: true,
+    supportsTraffic: embedded,
+    supportsLiveTraffic: embedded,
+    supportsWeather: false,
+    verifiedTollCountries: ['TR'],
+  });
+  const makeAdapter = (embedded: boolean): RoutingProviderAdapter => ({
+    providerId: 'CUSTOM',
+    providerVersion: 'return-test-1.0',
+    getCapability: () => makeCap(embedded),
+    async geocode(input) {
+      const isAnkara = input.city === 'Ankara';
+      const lat = isAnkara ? 39.9208 : 41.01;
+      const lng = isAnkara ? 32.8541 : 28.98;
+      return {
+        status: 'RESOLVED',
+        location: {
+          id: null,
+          kind: 'CITY_COUNTRY',
+          source: 'CUSTOM',
+          precision: 'CITY_APPROXIMATE',
+          geocodingProvider: 'CUSTOM',
+          verificationStatus: 'VERIFIED',
+          updatedAt: '2026-12-20T09:00:00Z',
+          countryCode: 'TR',
+          city: input.city ?? (isAnkara ? 'Ankara' : 'Istanbul'),
+          postalCode: null,
+          timeZone: 'Europe/Istanbul',
+          confidence: 1,
+          originalAddress: input.city ?? `${lat},${lng}`,
+          normalizedAddress: `${input.city ?? (isAnkara ? 'Ankara' : 'Istanbul')}, TR`,
+          lat,
+          lng,
+          gateLat: lat,
+          gateLng: lng,
+          gateOperationalOffsetM: 0,
+          doorToDoorVerified: true,
+          approximateWarning: false,
+          alternatives: [],
+        },
+        alternatives: [],
+        warnings: [],
+      };
+    },
+    async calculateTruckLeg() {
+      return {
+        providerId: 'CUSTOM',
+        providerVersion: 'return-test-1.0',
+        dataSourceKind: 'LIVE_PROVIDER',
+        alternatives: [
+          {
+            providerRouteId: 'ret-1',
+            label: 'Istanbul-Ankara Route',
+            objectiveHint: 'FASTEST',
+            distanceKm: 120,
+            drivingMinutes: 120,
+            geometry: [[41.01, 28.80], [41.02, 28.95], [41.00, 29.15]],
+            countryStats: [
+              { countryCode: 'TR', distanceKm: 120, tollRoadKm: 0, freeRoadKm: 120, unknownTollKm: 0, explicitlyVerifiedFree: true },
+            ],
+            segments: [
+              {
+                segmentId: 'seg-ist-ank',
+                sequence: 0,
+                countryCode: 'TR',
+                roadName: 'O-4',
+                roadClass: 'MOTORWAY',
+                isTollRoad: false,
+                distanceKm: 120,
+                drivingMinutes: 120,
+                trafficDelayIncludedInEta: embedded,
+                trafficDelayMinutesIncluded: embedded ? 18 : 0,
+                elevationGainM: null,
+                averageGradePct: null,
+                borderWaitMinutes: null,
+              },
+            ],
+            tollEvents: [],
+            restrictionSignals: [],
+            checkedDimensions: ['height', 'width', 'length', 'weight'],
+            warnings: [],
+          },
+        ],
+      };
+    },
+  });
+
+  const req = {
+    outboundStartLocation: { kind: 'CITY_COUNTRY' as const, city: 'Istanbul', country: 'TR' },
+    outboundPickupLocation: { kind: 'CITY_COUNTRY' as const, city: 'Istanbul', country: 'TR' },
+    outboundDeliveryLocation: { kind: 'CITY_COUNTRY' as const, city: 'Ankara', country: 'TR' },
+    returnPickupLocation: { kind: 'CITY_COUNTRY' as const, city: 'Ankara', country: 'TR' },
+    returnDeliveryLocation: { kind: 'CITY_COUNTRY' as const, city: 'Istanbul', country: 'TR' },
+    finalTargetLocation: { kind: 'CITY_COUNTRY' as const, city: 'Istanbul', country: 'TR' },
+    outboundDepartureAt: '2026-12-20T09:00:00Z',
+    returnDepartureAt: '2026-12-20T12:00:00Z',
+    outboundPayloadKg: 15000,
+    returnPayloadKg: 12000,
+    outboundRevenue: '25000.00',
+    outboundCurrency: 'TRY' as const,
+    returnRevenue: '18000.00',
+    returnCurrency: 'TRY' as const,
+    currency: 'TRY' as const,
+    existingVignettes: [],
+    exchange: [],
+  };
+  const liveCtx = {
+    ibbLiveTrafficIndex: 90,
+    ibbObservedAtIso: '2026-12-20T08:55:00Z',
+    weatherSnapshots: [],
+  };
+
+  const nonEmbEngine = new TruckRoutingEngine({
+    adapters: [makeAdapter(false)],
+    primaryProvider: 'CUSTOM',
+    executor: new ProviderExecutor({ timeoutMs: 5000, maxRetries: 0 }),
+    quota: new QuotaTracker(100),
+  });
+  const baseRes = await nonEmbEngine.compareReturnLoads(req, { tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: null });
+  const liveRes = await nonEmbEngine.compareReturnLoads(req, { tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: liveCtx });
+
+  assert.equal(baseRes.status, 'OK');
+  assert.equal(liveRes.status, 'OK');
+  assert.ok(liveRes.warnings.some((w) => w.startsWith('DYNAMIC_TRAFFIC_PROXY:IBB_SCOPED_IST_')));
+  assert.ok(
+    (liveRes.scenarioA.legs[0]?.calendarDurationMinutes ?? 0) > (baseRes.scenarioA.legs[0]?.calendarDurationMinutes ?? 0),
+    'Live İBB context must increase leg calendar duration when not embedded',
+  );
+
+  const embEngine = new TruckRoutingEngine({
+    adapters: [makeAdapter(true)],
+    primaryProvider: 'CUSTOM',
+    executor: new ProviderExecutor({ timeoutMs: 5000, maxRetries: 0 }),
+    quota: new QuotaTracker(100),
+  });
+  const embRes = await embEngine.compareReturnLoads(req, { tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: liveCtx });
+  assert.equal(embRes.status, 'OK');
+  assert.ok(embRes.warnings.includes('DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED'));
+  assert.equal(embRes.warnings.some((w) => w.startsWith('DYNAMIC_TRAFFIC_PROXY:')), false);
+});

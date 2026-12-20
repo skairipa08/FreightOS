@@ -902,6 +902,37 @@ export class RoutingService {
     return { error: 'UNAVAILABLE' };
   }
 
+  private async loadLiveDynamicContext(
+    provincePlates: number[],
+    options: { includeTraffic: boolean; includeWeather: boolean },
+  ): Promise<{ liveDynamicContext: LiveDynamicContext | null; liveDynamicKey: string }> {
+    let liveDynamicContext: LiveDynamicContext | null = null;
+    let liveDynamicKey = 'NO_LIVE_DYN';
+    if (this.liveData && provincePlates.length > 0 && options.includeTraffic) {
+      try {
+        const [trafficSum, weatherRows] = await Promise.all([
+          this.liveData.getTrafficSummary(),
+          options.includeWeather ? this.liveData.getWeatherSummary() : Promise.resolve([]),
+        ]);
+        liveDynamicContext = {
+          ibbLiveTrafficIndex: trafficSum.ibbLive?.trafficIndex ?? null,
+          ibbObservedAtIso: trafficSum.ibbLive?.observedAt ?? null,
+          weatherSnapshots: weatherRows,
+        };
+        const ibbBucket = trafficSum.ibbLive
+          ? `${trafficSum.ibbLive.trafficIndex}:${trafficSum.ibbLive.observedAt.slice(0, 15)}`
+          : 'NO_IBB';
+        const wxHash = weatherRows.length > 0
+          ? deterministicDigest(weatherRows.slice(0, 20).map(w => `${w.gridLat},${w.gridLon}@${w.validAt}`).join('|')).slice(0, 12)
+          : 'NO_WX';
+        liveDynamicKey = `${ibbBucket}|${wxHash}`;
+      } catch {
+        liveDynamicContext = null;
+      }
+    }
+    return { liveDynamicContext, liveDynamicKey };
+  }
+
   async calculate(request: ApiRequest, input: RouteCalculateRequest): Promise<RouteCalculateResponse> {
     this.assertProviderPermission(input.preferredProvider);
     const organizationId = request.scope!.organizationId;
@@ -954,30 +985,10 @@ export class RoutingService {
 
     // AUD-29: Fetch immutable live dynamic inputs BEFORE cache lookup so the cache key binds
     // directly to the exact live-data snapshot, preventing stale/compounded adjustments on cache hits.
-    let liveDynamicContext: LiveDynamicContext | null = null;
-    let liveDynamicKey = 'NO_LIVE_DYN';
-    if (this.liveData && routeProvincePlates.length > 0 && input.includeTraffic !== false) {
-      try {
-        const [trafficSum, weatherRows] = await Promise.all([
-          this.liveData.getTrafficSummary(),
-          input.includeWeather !== false ? this.liveData.getWeatherSummary() : Promise.resolve([]),
-        ]);
-        liveDynamicContext = {
-          ibbLiveTrafficIndex: trafficSum.ibbLive?.trafficIndex ?? null,
-          ibbObservedAtIso: trafficSum.ibbLive?.observedAt ?? null,
-          weatherSnapshots: weatherRows,
-        };
-        const ibbBucket = trafficSum.ibbLive
-          ? `${trafficSum.ibbLive.trafficIndex}:${trafficSum.ibbLive.observedAt.slice(0, 15)}`
-          : 'NO_IBB';
-        const wxHash = weatherRows.length > 0
-          ? deterministicDigest(weatherRows.slice(0, 20).map(w => `${w.gridLat},${w.gridLon}@${w.validAt}`).join('|')).slice(0, 12)
-          : 'NO_WX';
-        liveDynamicKey = `${ibbBucket}|${wxHash}`;
-      } catch {
-        liveDynamicContext = null;
-      }
-    }
+    const { liveDynamicContext, liveDynamicKey } = await this.loadLiveDynamicContext(routeProvincePlates, {
+      includeTraffic: input.includeTraffic !== false,
+      includeWeather: input.includeWeather !== false,
+    });
 
     const cacheKey = effectiveAdapter && effectiveAdapter.getCapability().configured && !finance.restrictedByRole
       ? this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso, liveDynamicKey)
@@ -1382,12 +1393,18 @@ export class RoutingService {
       provincePlateCodes: returnProvincePlates,
     });
 
+    const { liveDynamicContext } = await this.loadLiveDynamicContext(returnProvincePlates, {
+      includeTraffic: true,
+      includeWeather: true,
+    });
+
     return this.engine.compareReturnLoads(input, {
       tenantId: organizationId,
       nowIso,
       vehicleAsset,
       finance,
       dailyBudget: this.config.routing.tenantDailyBudget,
+      liveDynamicContext,
     });
   }
 

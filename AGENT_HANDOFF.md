@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Antigravity |
 | Model | Gemini |
-| Aktif sprint | LD-01 · FreightOS Live Data Foundation |
-| Aktif Git dalı | freightos_live_data_foundation |
-| Başlangıç commit'i | `ca641f4` (`codex/rc-04`) |
-| Son checkpoint commit'i | `freightos_live_data_foundation` (LD-01 tamamlandı, `origin` dalına push edildi) |
-| Görev başlangıç zamanı | 2026-12-20T18:01:57+03:00 |
-| Son güncelleme zamanı | 2026-12-20T18:16:00+03:00 |
-| Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | C:/Users/Administrator/.gemini/antigravity/worktrees/FreightOS/freightos_live_data_foundation |
-| Sonraki görev | LD-01 incelemesi, `EPDK_FUEL_PETROL` düşük frekanslı zamanlama / kurumsal erişim, kalan 12 KGM 2026 PDF ayrıştırması, self-hosted Valhalla tile build ortamı ve açık NO-GO ticari/hukuki kapılar (`docs/LD-01_LIVE_DATA_FOUNDATION_TR.md`). |
+| Aktif sprint | MAIN CONSOLIDATION (`origin/ld_fix_03_economic_closure` `dbd0d00` → `main`) |
+| Aktif Git dalı | `integration/main-consolidation-20261220` |
+| Başlangıç commit'i | `065dfd6` (`origin/main`) + `dbd0d00` (`origin/ld_fix_03_economic_closure`, PR #42) |
+| Son checkpoint commit'i | `integration/main-consolidation-20261220` (doğrulanmış `returnCompare` canlı dinamik bağlam + PR merge) |
+| Görev başlangıç zamanı | 2026-12-20T20:41:59+03:00 |
+| Son güncelleme zamanı | 2026-12-20T20:52:30+03:00 |
+| Görev durumu | AVAILABLE |
+| Aktif çalışma alanı | `D:\FreightOS` (`main` dalına senkronize) |
+| Sonraki görev | Ticari/hukuki NO-GO kapılarının kapanışı (`LIVE_DATA_PRODUCTION_GATE=false`), canlı API anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo ticari onayı) ve ayrı birleştirilmemiş dalların (`kratos-lead-engine`, `global_localization_turkish_policy`, `integration/master-stabilization-v1`) gerekirse ayrı PR'larla değerlendirilmesi. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -812,3 +812,11 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 ### 2026-12-20T20:40:00+03:00 · Antigravity · LD-FIX-03 Ek Kapatma (AUD-35/36) · REVIEW_REQUIRED
 
 `ld_fix_03_economic_closure` (`c27771f` üstü, PR #42). **AUD-35:** `matching.ts` uydurma `120 dk` bekleme yedeği kaldırıldı (`resolveRouteWaitHours`); gömülü trafik gecikmesi için `engine.ts` içinde gerçek çift sayım hatası düzeltildi (`trafficDelayIncludedInEta: true` segmentlerinde `+68 dk` İBB proxy eklenmesi engellendi). **AUD-36:** `returnLoads` DB transaction dışında `useTruckRouting`/`routeBudget` ile `this.routing.calculate` hattına bağlandı. Doğrulama: `build`/`typecheck`/`lint` PASS, Semgrep 0 bulgu, API unit `131/131`, LD unit `35/35`, PostGIS integration `18/18` (`53/53`). PR #42 CI (`quality`) push sonrası tekrar kontrol edilmelidir. Yayın durumu **NO-GO**.
+
+### 2026-12-20T20:52:30+03:00 · Antigravity · MAIN CONSOLIDATION · AVAILABLE
+
+- **Yedekler:** `backup/main-pre-consolidation-20261220` dalı ve `pre-main-consolidation-20261220` etiketli (annotated) tag'i `origin/main` (`065dfd6`) üzerinden oluşturuldu ve `origin` deposuna push edildi.
+- **Ata doğrulaması:** Tüm PR-01–07, RC-01–04, LD-01–06 ve LD-FIX-01/02/03 dalları `origin/ld_fix_03_economic_closure` (`dbd0d00`, PR #42) atasındadır. `origin/main` üzerinde `dbd0d00` dışında bağımsız commit yoktur (`0/217`). Kapsam dışı/birleştirilmemiş 3 dal korundu ve otomatik birleştirilmedi: `origin/codex/kratos-lead-engine` (`bfed75a`), `origin/global_localization_turkish_policy` (`e64ff41`), `origin/integration/master-stabilization-v1` (`bf3a553`).
+- **Kapanan denetim açığı (`returnCompare`):** `apps/api/src/routing.ts` içinde `loadLiveDynamicContext` ayrıştırıldı ve doğrudan `returnCompare()` uç noktası kanonik `liveDynamicContext` bağlamını `TruckRoutingEngine.compareReturnLoads` metoduna geçirecek şekilde bağlandı. `packages/routing/src/engine.ts` içinde `compareReturnLoads` artık gömülü olmayan İstanbul geçişlerinde İBB canlı gecikmesini `calendarDurationMinutes`/`arrivalAt`/`durationBreakdown` üzerine uygularken `trafficDelayIncludedInEta: true` segmentlerinde çift sayımı engeller (`DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED`). Regresyon testi `apps/api/test/ld-fix-03.unit.test.ts` dosyasına eklendi.
+- **Doğrulama kanıtları (tek temiz geçiş):** `pnpm build` (8 paket PASS, `web` 55/55), `pnpm typecheck` PASS, `pnpm lint` PASS, `pnpm test` (`131/131` PASS), Python gateway (`test_gateway_audit.py` `9/9`, `infrastructure/marmara` `3/3` PASS), `pnpm test:migration` (`32/32` temiz kurulum + yükseltme PASS, Docker PG17.5+PostGIS 3.5.2), `pnpm test:integration` (`18/18` paket PASS), `pnpm test:e2e:backend` (`10/10` PASS), `pnpm test:e2e` (`41/41` PASS). PR #42 GitHub Actions `quality` kontrolleri her iki iş için PASS (`8m44s`, `8m14s`).
+- **Kapı durumu:** `LIVE_DATA_PRODUCTION_GATE=false`, ticari yayın kararı **NO-GO**. Ücretli satın alma, kamuya açık dağıtım veya veri silme yapılmadı.

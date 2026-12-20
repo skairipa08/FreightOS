@@ -2338,6 +2338,10 @@ export class TruckRoutingEngine {
       const outboundDepart = request.outboundDepartureAt ?? nowIso;
       const returnDepart = request.returnDepartureAt ?? addMinutesIso(outboundDepart, 24 * 60);
 
+      const dynamicWarnings: string[] = [];
+      const liveCtx = options.liveDynamicContext;
+      const nowMs = Date.parse(nowIso);
+
       const routeSingleLeg = async (
         legId: string,
         legKind: RouteLeg['legKind'],
@@ -2418,7 +2422,7 @@ export class TruckRoutingEngine {
             ),
           { operation: 'ROUTE_LEG', units: 1, onAttempt: retBillingHook },
         );
-        return this.buildLegFromRaw({
+        const builtLeg = this.buildLegFromRaw({
           legId,
           legKind,
           sequence,
@@ -2438,6 +2442,53 @@ export class TruckRoutingEngine {
           finance: options.finance ?? null,
           existingVignettes: request.existingVignettes,
         });
+
+        if (!liveCtx || builtLeg.geometry.length === 0) {
+          return builtLeg;
+        }
+        const istShare = computeIstanbulRouteShare(builtLeg.geometry, builtLeg.distanceKm, builtLeg.drivingMinutes);
+        const depMs = Date.parse(departIso);
+        const departureHoursAhead = Number.isFinite(depMs) && Number.isFinite(nowMs) ? Math.max(0, (depMs - nowMs) / 3_600_000) : 0;
+        const localIso = formatLocalIsoInTimeZone(departIso, 'Europe/Istanbul');
+        const localHour = Number(localIso.slice(11, 13)) || 12;
+        const depDay = new Date(Number.isFinite(depMs) ? depMs : nowMs).getUTCDay();
+        const isWeekend = depDay === 0 || depDay === 6;
+        const ibbObsMs = liveCtx.ibbObservedAtIso ? Date.parse(liveCtx.ibbObservedAtIso) : NaN;
+        const liveIndexAgeMinutes = Number.isFinite(ibbObsMs) && Number.isFinite(nowMs) ? Math.max(0, (nowMs - ibbObsMs) / 60_000) : null;
+        const segsAlreadyEmbedTraffic = builtLeg.segments.some(s => s.trafficDelayIncludedInEta);
+
+        const trafficEval = evaluateTurkishTrafficDelay({
+          baseDrivingMinutes: builtLeg.drivingMinutes,
+          scopedDrivingMinutes: istShare.istanbulEstimatedMinutes,
+          alreadyEmbeddedInEta: segsAlreadyEmbedTraffic,
+          liveTrafficIndex: istShare.touchesIstanbul ? (liveCtx.ibbLiveTrafficIndex ?? null) : null,
+          liveIndexAgeMinutes,
+          localHour,
+          isWeekend,
+          departureHoursAhead,
+        });
+
+        if (!trafficEval.doubleCountPrevented && trafficEval.speedBasis === 'CITYWIDE_INDEX_PROXY' && trafficEval.additionalDelayMinutes > 0) {
+          const extraMin = trafficEval.additionalDelayMinutes;
+          const nextCal = builtLeg.calendarDurationMinutes + extraMin;
+          dynamicWarnings.push(`DYNAMIC_TRAFFIC_PROXY:IBB_SCOPED_IST_${istShare.istanbulEstimatedKm}KM_+${extraMin}M`);
+          return {
+            ...builtLeg,
+            calendarDurationMinutes: nextCal,
+            arrivalAt: addMinutesIso(builtLeg.arrivalAt, extraMin),
+            durationBreakdown: builtLeg.durationBreakdown
+              ? {
+                  ...builtLeg.durationBreakdown,
+                  trafficDelayMinutes: (builtLeg.durationBreakdown.trafficDelayMinutes ?? 0) + extraMin,
+                  calendarDurationMinutes: nextCal,
+                }
+              : undefined,
+          };
+        }
+        if (trafficEval.doubleCountPrevented) {
+          dynamicWarnings.push('DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED');
+        }
+        return builtLeg;
       };
 
       const outboundLeg = await routeSingleLeg(
@@ -2517,7 +2568,7 @@ export class TruckRoutingEngine {
         scenarioA: cmp.scenarioA,
         scenarioB: cmp.scenarioB,
         comparison: cmp.comparison,
-        warnings: [],
+        warnings: [...new Set(dynamicWarnings)],
       };
     } catch (err) {
       return failResponse('UNAVAILABLE', err instanceof Error ? err.message : 'RETURN_ROUTING_FAILED');
