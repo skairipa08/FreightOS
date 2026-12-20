@@ -1,5 +1,18 @@
 # Third-party inventory
 
+## Kratos Lead Engine
+
+| Bileşen veya kaynak | Sürüm ve lisans |
+|---|---|
+| Scrapy, Protego | 2.20.0 ve 0.7.0 · BSD-3-Clause |
+| psycopg ve psycopg-binary | 3.3.10 · LGPL-3.0-only |
+| Streamlit | 1.68.0 · Apache-2.0 |
+| openpyxl | 3.1.5 · MIT |
+| Crawl4AI ve Playwright | 0.9.6 ve 1.66.1 · Apache-2.0, yetkili HTML aktarımı için isteğe bağlı |
+| Türkiye kurumsal iletişim kaynakları | Şirketlerin yayımladığı iletişim sayfaları ve Türk oda/OSB/derneklerinin sunduğu firma indirmeleri. Yayıncı bağlantısı ve kontrol tarihi yerel kayıtta tutulur. |
+
+Paket lisansları kurulu dağıtım meta verisinden kontrol edildi. Uygulamanın bağımlılıkları ve sürümleri değişmedi. Yerel PDF ve eski Excel kaynaklarını okumak için mevcut analiz ortamı kullanıldı. Yayıncı dosyaları ve aday listeleri yerel çalışma alanında saklanır. [UTİKAD üye listesi](https://www.utikad.org.tr/UTIKAD-Uye-Listesi) · [Bursa OSB üye listesi](https://www.bosb.org.tr/bosb-firma-0-uye_firmalar.html)
+
 ## Sprint 03
 
 Yeni bileşenler paket meta verisi, kilit dosyası ve referans proje lisansları üzerinden kontrol edildi.
