@@ -9,6 +9,7 @@ import {
   Injectable,
   Module,
   NotFoundException,
+  Optional,
   Param,
   Patch,
   Post,
@@ -92,6 +93,8 @@ import { json } from './finance-estimates';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
+import { LiveDataModule } from './live-data/controller';
+import { LiveDataService } from './live-data/service';
 import { TenantRouteCache } from './routing-cache';
 import { resolveConfiguredUnitCost } from './unit-economics';
 
@@ -133,6 +136,7 @@ export class RoutingService {
     private readonly db: Database,
     private readonly store: OperationsStore,
     private readonly audit: AuditLogs,
+    @Optional() private readonly liveData?: LiveDataService,
   ) {
     this.cache = new TenantRouteCache(db);
     this.quota = new QuotaTracker(config.routing.tenantDailyBudget);
@@ -653,7 +657,55 @@ export class RoutingService {
             : 'TRACTOR_TRAILER';
 
     const validCurrency = financeCurrency.safeParse(companyCfg?.currency).data ?? params.currency;
-    const effectiveFuelPrice = params.fuelPrice ?? companyCfg?.fuelPrice;
+    let effectiveFuelPrice = params.fuelPrice ?? companyCfg?.fuelPrice;
+    let effectiveFuelCurrency: 'EUR' | 'TRY' | 'USD' | 'GBP' =
+      params.fuelPrice !== undefined ? (params.fuelPriceCurrency ?? params.currency) : validCurrency;
+    let effectiveFuelSource: Source | undefined =
+      params.fuelPrice !== undefined ? { label: 'MANUAL_ROUTING_INPUT', evidence: 'C' } : companyCfg?.source;
+    let effectiveExchange: RouteCalculateRequest['exchange'] = params.exchange ?? [];
+
+    // LD-03/04: Enrich missing FX/fuel strictly from verified, fresh, commercially authorized live records.
+    // Manual caller inputs & company overrides ALWAYS take precedence.
+    if (this.liveData && (effectiveExchange.length === 0 || effectiveFuelPrice === undefined)) {
+      try {
+        const bundle = await this.liveData.getReferenceBundle({
+          date: params.day,
+          targetCurrency: params.currency,
+        });
+        if (effectiveExchange.length === 0 && bundle.fx.freshness === 'LIVE' && bundle.fx.exchange.length > 0) {
+          effectiveExchange = bundle.fx.exchange.map((fx) => ({
+            date: fx.date,
+            from: fx.from as 'EUR' | 'TRY' | 'USD' | 'GBP',
+            to: fx.to as 'EUR' | 'TRY' | 'USD' | 'GBP',
+            rate: fx.rate,
+            kind: 'MANUAL' as const,
+            source: {
+              ...fx.source,
+              validOn: fx.date,
+            },
+          }));
+        }
+        if (effectiveFuelPrice === undefined) {
+          const energy = vehicleAsset.fuelEnergyType ?? curve?.energy;
+          // Auto-enrich diesel only when vehicle energy is DIESEL or unset (never map HVO/LNG/ELECTRIC to diesel price).
+          const candidate = !energy || energy === 'DIESEL' ? bundle.fuel.diesel : null;
+          if (
+            candidate
+            && candidate.isAuthorizedCommercial
+            && (candidate.freshness === 'LIVE' || candidate.freshness === 'FRESH')
+          ) {
+            effectiveFuelPrice = candidate.priceTry;
+            effectiveFuelCurrency = 'TRY';
+            effectiveFuelSource = {
+              label: `${candidate.provider}:${candidate.effectiveDate}:${candidate.granularity}`,
+              evidence: candidate.provider.startsWith('EPDK') ? 'A' : 'B',
+            };
+          }
+        }
+      } catch {
+        // Keep missing FX/fuel explicitly unset — NEVER substitute zero or synthetic values.
+      }
+    }
 
     return {
       vehicleAsset,
@@ -663,14 +715,14 @@ export class RoutingService {
         configuration,
         curve:space?.powertrain || (vehicleAsset.fuelEnergyType && curve?.energy!==vehicleAsset.fuelEnergyType)?undefined:curve,
         fuelPrice: effectiveFuelPrice,
-        fuelPriceCurrency: params.fuelPrice !== undefined ? (params.fuelPriceCurrency ?? params.currency) : validCurrency,
-        fuelSource: params.fuelPrice !== undefined ? { label: 'MANUAL_ROUTING_INPUT', evidence: 'C' } : companyCfg?.source,
+        fuelPriceCurrency: effectiveFuelCurrency,
+        fuelSource: effectiveFuelSource,
         adBlue,
         commission: companyCfg?.commission,
         commissionSource: companyCfg?.source,
         targetMargin: companyCfg?.targetMargin,
         lines,
-        exchange: params.exchange ?? [],
+        exchange: effectiveExchange,
         variableOnly: params.variableOnly,
         restrictedByRole: false,
       },
@@ -1824,7 +1876,7 @@ class RoutingController {
 export { evaluateAlternativeEconomics };
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, AuthorizationModule, OperationsStoreModule],
+  imports: [ConfigModule, DatabaseModule, AuthorizationModule, OperationsStoreModule, LiveDataModule],
   controllers: [RoutingController],
   providers: [RoutingService],
   exports: [RoutingService],

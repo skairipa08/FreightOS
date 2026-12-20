@@ -1,0 +1,448 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  estimateRouteFuelAndRefueling,
+  evaluateTurkishKgmTariffEvents,
+  mapTruckProfileToKgmClass,
+  type KgmTariffMatrixRow,
+} from '@freightos/routing';
+import { parseEpdkPetrolResponse } from '../src/live-data/providers';
+
+const TCMB_2026_12_18_FX = [
+  {
+    date: '2026-12-18',
+    from: 'EUR' as const,
+    to: 'TRY' as const,
+    rate: '55.032200',
+    kind: 'MANUAL' as const,
+    source: { label: 'TCMB_FX:2026/239', evidence: 'A' as const, validOn: '2026-12-18' },
+  },
+  {
+    date: '2026-12-18',
+    from: 'TRY' as const,
+    to: 'EUR' as const,
+    rate: (1 / 55.0322).toFixed(8),
+    kind: 'MANUAL' as const,
+    source: { label: 'TCMB_FX:2026/239', evidence: 'A' as const, validOn: '2026-12-18' },
+  },
+  {
+    date: '2026-12-18',
+    from: 'USD' as const,
+    to: 'TRY' as const,
+    rate: '51.324100',
+    kind: 'MANUAL' as const,
+    source: { label: 'TCMB_FX:2026/239', evidence: 'A' as const, validOn: '2026-12-18' },
+  },
+  {
+    date: '2026-12-18',
+    from: 'TRY' as const,
+    to: 'USD' as const,
+    rate: (1 / 51.3241).toFixed(8),
+    kind: 'MANUAL' as const,
+    source: { label: 'TCMB_FX:2026/239', evidence: 'A' as const, validOn: '2026-12-18' },
+  },
+];
+
+const SAMPLE_MATRIX: KgmTariffMatrixRow[] = [
+  {
+    corridorCode: 'TR_B_1915CANAKKALE',
+    corridorName: '1915 Çanakkale Köprüsü',
+    operatorCode: 'CANAKKALE_OTOYOL',
+    tariffVersion: 'BOT_2026_07',
+    entryPlaza: 'GELİBOLU',
+    exitPlaza: 'LAPSEKİ',
+    direction: 'BIDIRECTIONAL',
+    vehicleClass: 4,
+    amountTry: 2925,
+    taxBasis: 'INCLUSIVE',
+    effectiveFrom: '2026-07-01',
+    isBotConcession: true,
+    bridgeIncludedMode: 'STANDALONE',
+    includedBridgeCode: 'TR_B_1915CANAKKALE',
+    sourceDocument: '4-1915Canakkale.pdf',
+    sourceSha256: 'e9f623572c7b'.padEnd(64, '0'),
+  },
+  {
+    corridorCode: 'TR_O6_MALKARA_CANAKKALE',
+    corridorName: 'Malkara - Çanakkale Otoyolu (1915 Köprüsü Dahil)',
+    operatorCode: 'CANAKKALE_OTOYOL',
+    tariffVersion: 'BOT_2026_07',
+    entryPlaza: 'MALKARA G-1',
+    exitPlaza: '1915 ÇANAKKALE KÖPRÜSÜ G-5',
+    direction: 'BIDIRECTIONAL',
+    vehicleClass: 4,
+    amountTry: 3705,
+    taxBasis: 'INCLUSIVE',
+    effectiveFrom: '2026-07-01',
+    isBotConcession: true,
+    bridgeIncludedMode: 'INCLUDED',
+    includedBridgeCode: 'TR_B_1915CANAKKALE',
+    sourceDocument: '18-Malkara-Canakkale.pdf',
+    sourceSha256: '5278bbd8ed2b'.padEnd(64, '0'),
+  },
+  {
+    corridorCode: 'TR_O6_MALKARA_CANAKKALE',
+    corridorName: 'Malkara - Çanakkale Otoyolu (1915 Köprüsü Dahil)',
+    operatorCode: 'CANAKKALE_OTOYOL',
+    tariffVersion: 'BOT_2026_07',
+    entryPlaza: 'MALKARA G-1',
+    exitPlaza: 'MALKARA G-1',
+    direction: 'BIDIRECTIONAL',
+    vehicleClass: 4,
+    amountTry: 3705,
+    taxBasis: 'INCLUSIVE',
+    effectiveFrom: '2026-07-01',
+    isBotConcession: true,
+    bridgeIncludedMode: 'STANDALONE',
+    isUTurnPenalty: true,
+    sourceDocument: '18-Malkara-Canakkale.pdf',
+    sourceSha256: '5278bbd8ed2b'.padEnd(64, '0'),
+  },
+  {
+    corridorCode: 'TR_B_OSMANGAZI',
+    corridorName: 'Osmangazi Köprüsü',
+    operatorCode: 'OTOYOL_AS',
+    tariffVersion: 'BOT_2026_07',
+    entryPlaza: 'DİLOVASI',
+    exitPlaza: 'ALTINOVA',
+    direction: 'BIDIRECTIONAL',
+    vehicleClass: 4,
+    amountTry: 2950,
+    taxBasis: 'INCLUSIVE',
+    effectiveFrom: '2026-07-01',
+    isBotConcession: true,
+    bridgeIncludedMode: 'STANDALONE',
+    includedBridgeCode: 'TR_B_OSMANGAZI',
+    sourceDocument: '2-Osmangazi.pdf',
+    sourceSha256: '48a76bc5e413'.padEnd(64, '0'),
+  },
+  {
+    corridorCode: 'TR_O5_GEBZE_IZMIR',
+    corridorName: 'Gebze - Orhangazi - İzmir (Gebze-Bursa Kesimi)',
+    operatorCode: 'OTOYOL_AS',
+    tariffVersion: 'BOT_2026_07',
+    entryPlaza: 'OSMANGAZİ KÖPRÜSÜ (İZMİR YÖNÜ)',
+    exitPlaza: 'BURSA KUZEY',
+    direction: 'NORTH_TO_SOUTH',
+    vehicleClass: 4,
+    amountTry: 975,
+    taxBasis: 'INCLUSIVE',
+    effectiveFrom: '2026-07-01',
+    isBotConcession: true,
+    bridgeIncludedMode: 'EXTRA',
+    includedBridgeCode: 'TR_B_OSMANGAZI',
+    sourceDocument: '12-Gebze-Orhangazi-Izmir.pdf',
+    sourceSha256: '006eb48a97e9'.padEnd(64, '0'),
+  },
+  {
+    corridorCode: 'TR_O5_GEBZE_IZMIR',
+    corridorName: 'Gebze - Orhangazi - İzmir (Gebze-Bursa Kesimi)',
+    operatorCode: 'OTOYOL_AS',
+    tariffVersion: 'BOT_2026_07',
+    entryPlaza: 'BURSA KUZEY',
+    exitPlaza: 'OSMANGAZİ KÖPRÜSÜ (İSTANBUL YÖNÜ)',
+    direction: 'SOUTH_TO_NORTH',
+    vehicleClass: 4,
+    amountTry: 3925,
+    taxBasis: 'INCLUSIVE',
+    effectiveFrom: '2026-07-01',
+    isBotConcession: true,
+    bridgeIncludedMode: 'INCLUDED',
+    includedBridgeCode: 'TR_B_OSMANGAZI',
+    sourceDocument: '12-Gebze-Orhangazi-Izmir.pdf',
+    sourceSha256: '006eb48a97e9'.padEnd(64, '0'),
+  },
+  {
+    corridorCode: 'TR_O51_CESMELI_KIZKALESI',
+    corridorName: 'Çeşmeli - Kızkalesi Otoyolu',
+    operatorCode: 'CESMELI_KIZKALESI',
+    tariffVersion: 'BOT_2026_10',
+    entryPlaza: 'ÇEŞMELİ',
+    exitPlaza: 'KIZKALESİ',
+    direction: 'BIDIRECTIONAL',
+    vehicleClass: 4,
+    amountTry: 555,
+    taxBasis: 'INCLUSIVE',
+    effectiveFrom: '2026-10-19',
+    isBotConcession: true,
+    bridgeIncludedMode: 'STANDALONE',
+    sourceDocument: '20-Cesmeli-KizkalesiTR.pdf',
+    sourceSha256: 'e188a6798532'.padEnd(64, '0'),
+  },
+];
+
+test('LD-03: mapTruckProfileToKgmClass maps official KGM 1..6 classes without guessing', () => {
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 2, wheelbaseMm: 3000 }), 1);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 2, wheelbaseMm: 3200 }), 2);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 2, wheelbaseMm: null }), null);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 3 }), 3);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 4 }), 4);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 5 }), 4);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 6 }), 5);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 2, isMotorcycle: true }), 6);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: null }), null);
+});
+
+test('LD-03: deduplicates included 1915 Canakkale bridge & converts to EUR using dated TCMB FX', () => {
+  const res = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        corridorCode: 'TR_O6_MALKARA_CANAKKALE',
+        entryPlaza: 'MALKARA G-1',
+        exitPlaza: '1915 ÇANAKKALE KÖPRÜSÜ G-5',
+        crossingAtIso: '2026-12-20T09:00:00Z',
+      },
+      {
+        corridorCode: 'TR_B_1915CANAKKALE',
+        entryPlaza: 'GELİBOLU',
+        exitPlaza: 'LAPSEKİ',
+        isBridgeOnly: true,
+        crossingAtIso: '2026-12-20T09:30:00Z',
+      },
+    ],
+    matrix: SAMPLE_MATRIX,
+    vehicleClass: 4,
+    targetCurrency: 'EUR',
+    day: '2026-12-18',
+    exchange: TCMB_2026_12_18_FX,
+  });
+
+  assert.equal(res.coverageStatus, 'VERIFIED_PRICED');
+  assert.equal(res.events.length, 1);
+  assert.deepEqual(res.deduplicatedBridgeCodes, ['TR_B_1915CANAKKALE']);
+  assert.equal(res.totalKnownTry, '3705.00');
+  assert.equal(res.events[0]!.taxBasis, 'GROSS');
+  // 3705 / 55.0322 = 67.32 EUR
+  assert.equal(res.events[0]!.normalizedAmount, '67.32');
+});
+
+test('LD-03: handles direction-specific O-5 Osmangazi EXTRA vs INCLUDED billing accurately', () => {
+  const southbound = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        corridorCode: 'TR_O5_GEBZE_IZMIR',
+        entryPlaza: 'OSMANGAZİ KÖPRÜSÜ (İZMİR YÖNÜ)',
+        exitPlaza: 'BURSA KUZEY',
+        direction: 'NORTH_TO_SOUTH',
+        crossingAtIso: '2026-12-20T09:00:00Z',
+      },
+      {
+        corridorCode: 'TR_B_OSMANGAZI',
+        entryPlaza: 'DİLOVASI',
+        exitPlaza: 'ALTINOVA',
+        isBridgeOnly: true,
+        crossingAtIso: '2026-12-20T08:40:00Z',
+      },
+    ],
+    matrix: SAMPLE_MATRIX,
+    vehicleClass: 4,
+    targetCurrency: 'TRY',
+    day: '2026-12-18',
+    exchange: TCMB_2026_12_18_FX,
+  });
+  assert.equal(southbound.events.length, 2);
+  assert.equal(southbound.totalKnownTry, '3925.00'); // 975 motorway + 2950 bridge = 3925
+  assert.deepEqual(southbound.deduplicatedBridgeCodes, []);
+
+  const northbound = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        corridorCode: 'TR_O5_GEBZE_IZMIR',
+        entryPlaza: 'BURSA KUZEY',
+        exitPlaza: 'OSMANGAZİ KÖPRÜSÜ (İSTANBUL YÖNÜ)',
+        direction: 'SOUTH_TO_NORTH',
+        crossingAtIso: '2026-12-20T14:00:00Z',
+      },
+      {
+        corridorCode: 'TR_B_OSMANGAZI',
+        entryPlaza: 'DİLOVASI',
+        exitPlaza: 'ALTINOVA',
+        isBridgeOnly: true,
+        crossingAtIso: '2026-12-20T14:30:00Z',
+      },
+    ],
+    matrix: SAMPLE_MATRIX,
+    vehicleClass: 4,
+    targetCurrency: 'TRY',
+    day: '2026-12-18',
+    exchange: TCMB_2026_12_18_FX,
+  });
+  assert.equal(northbound.events.length, 1);
+  assert.equal(northbound.totalKnownTry, '3925.00'); // Bridge already INCLUDED -> NEVER 3925+2950!
+  assert.deepEqual(northbound.deduplicatedBridgeCodes, ['TR_B_OSMANGAZI']);
+});
+
+test('LD-03: enforces effective dates, excludes U-turn penalties, and avoids zero on partial trips', () => {
+  const beforeOpening = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        corridorCode: 'TR_O51_CESMELI_KIZKALESI',
+        entryPlaza: 'ÇEŞMELİ',
+        exitPlaza: 'KIZKALESİ',
+        crossingAtIso: '2026-10-18T23:00:00Z',
+      },
+    ],
+    matrix: SAMPLE_MATRIX,
+    vehicleClass: 4,
+    targetCurrency: 'TRY',
+    day: '2026-10-18',
+    exchange: TCMB_2026_12_18_FX,
+  });
+  assert.equal(beforeOpening.coverageStatus, 'UNAVAILABLE');
+  assert.equal(beforeOpening.unresolvedPassages.length, 1);
+
+  const uturn = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        corridorCode: 'TR_O6_MALKARA_CANAKKALE',
+        entryPlaza: 'MALKARA G-1',
+        exitPlaza: 'MALKARA G-1',
+        crossingAtIso: '2026-12-20T09:00:00Z',
+      },
+    ],
+    matrix: SAMPLE_MATRIX,
+    vehicleClass: 4,
+    targetCurrency: 'TRY',
+    day: '2026-12-18',
+    exchange: TCMB_2026_12_18_FX,
+  });
+  assert.equal(uturn.events.length, 0);
+  assert.equal(uturn.coverageStatus, 'UNAVAILABLE');
+
+  const missingClass = evaluateTurkishKgmTariffEvents({
+    passages: [
+      {
+        corridorCode: 'TR_B_OSMANGAZI',
+        entryPlaza: 'DİLOVASI',
+        exitPlaza: 'ALTINOVA',
+        isBridgeOnly: true,
+        crossingAtIso: '2026-12-20T09:00:00Z',
+      },
+    ],
+    matrix: SAMPLE_MATRIX,
+    vehicleClass: null,
+    targetCurrency: 'TRY',
+    day: '2026-12-18',
+    exchange: TCMB_2026_12_18_FX,
+  });
+  assert.equal(missingClass.coverageStatus, 'UNAVAILABLE');
+});
+
+test('LD-04: parseEpdkPetrolResponse handles bare array and rejects archaic 2016 archive rows', () => {
+  const real2016Sample = [
+    {
+      YakitTipi: 'Motorin',
+      Il: 'ANKARA',
+      OrtalamaFiyat: 3.821483,
+      GecerlilikTarihi: '2016-06-10T00:00:00Z',
+      Marka: 'ALFOİL',
+    },
+  ];
+  const parsedStale = parseEpdkPetrolResponse(real2016Sample, 6, {
+    nowMs: Date.parse('2026-12-20T12:00:00Z'),
+  });
+  assert.equal(parsedStale.prices.length, 0);
+  assert.equal(parsedStale.staleArchiveCount, 1);
+  assert.equal(parsedStale.rejected, 1);
+
+  const freshEnvelope = {
+    statusCode: 200,
+    data: [
+      {
+        YakitTipi: 'Motorin',
+        Il: 'İSTANBUL',
+        OrtalamaFiyat: 49.5,
+        GecerlilikTarihi: '2026-12-19T00:00:00Z',
+        Marka: 'TEST_AUTHORIZED',
+      },
+    ],
+  };
+  const parsedFresh = parseEpdkPetrolResponse(freshEnvelope, 34, {
+    nowMs: Date.parse('2026-12-20T12:00:00Z'),
+  });
+  assert.equal(parsedFresh.prices.length, 1);
+  assert.equal(parsedFresh.staleArchiveCount, 0);
+  assert.equal(parsedFresh.prices[0]!.fuelCategory, 'DIESEL');
+});
+
+test('LD-04: estimateRouteFuelAndRefueling rejects stale/unauthorized fuel and picks cheapest verified corridor province', () => {
+  const result = estimateRouteFuelAndRefueling({
+    fuelCategory: 'DIESEL',
+    corridorProvincePlates: [34, 41, 16],
+    distanceKm: 250,
+    litresPer100Km: 30,
+    tankRefuelLitres: 400,
+    targetCurrency: 'TRY',
+    day: '2026-12-20',
+    exchange: TCMB_2026_12_18_FX,
+    prices: [
+      {
+        provider: 'EPDK_FUEL_PETROL',
+        fuelCategory: 'DIESEL',
+        granularity: 'PROVINCE',
+        provincePlateCode: 16,
+        provinceName: 'BURSA',
+        priceTry: '3.820000',
+        effectiveDate: '2016-06-10',
+        freshness: 'STALE',
+        isAuthorizedCommercial: true,
+      },
+      {
+        provider: 'MANUAL_OFFICIAL_IMPORT',
+        fuelCategory: 'DIESEL',
+        granularity: 'PROVINCE',
+        provincePlateCode: 34,
+        provinceName: 'İSTANBUL',
+        priceTry: '50.000000',
+        effectiveDate: '2026-12-19',
+        freshness: 'LIVE',
+        isAuthorizedCommercial: true,
+      },
+      {
+        provider: 'MANUAL_OFFICIAL_IMPORT',
+        fuelCategory: 'DIESEL',
+        granularity: 'PROVINCE',
+        provincePlateCode: 41,
+        provinceName: 'KOCAELİ',
+        priceTry: '49.200000',
+        effectiveDate: '2026-12-19',
+        freshness: 'LIVE',
+        isAuthorizedCommercial: true,
+      },
+    ],
+  });
+
+  assert.equal(result.coverageStatus, 'VERIFIED_PROVINCE');
+  assert.equal(result.totalLitres, '75.00');
+  assert.equal(result.estimatedCostTry, '3750.00');
+  assert.equal(result.recommendedRefuelStop?.provincePlateCode, 41);
+  assert.equal(result.recommendedRefuelStop?.savingsVsStartTryPerLitre, '0.80');
+  assert.equal(result.recommendedRefuelStop?.estimatedTankSavingsTry, '320.00');
+  assert.equal(result.recommendedRefuelStop?.note, 'PROVINCE_DISTRICT_REFERENCE_ONLY_NO_STATION_FABRICATION');
+
+  const missingResult = estimateRouteFuelAndRefueling({
+    fuelCategory: 'DIESEL',
+    corridorProvincePlates: [34, 6],
+    distanceKm: 450,
+    litresPer100Km: 31,
+    targetCurrency: 'TRY',
+    day: '2026-12-20',
+    exchange: TCMB_2026_12_18_FX,
+    prices: [
+      {
+        provider: 'EPDK_FUEL_PETROL',
+        fuelCategory: 'DIESEL',
+        granularity: 'PROVINCE',
+        provincePlateCode: 6,
+        provinceName: 'ANKARA',
+        priceTry: '3.820000',
+        effectiveDate: '2016-06-10',
+        freshness: 'STALE',
+        isAuthorizedCommercial: true,
+      },
+    ],
+  });
+  assert.equal(missingResult.coverageStatus, 'UNAVAILABLE');
+  assert.equal(missingResult.estimatedCostTry, null);
+  assert.ok(missingResult.missingComponents.includes('FUEL_PRICE_DIESEL_UNAVAILABLE'));
+});

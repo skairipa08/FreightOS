@@ -254,16 +254,26 @@ export async function fetchEpdkLpgPrices(
   };
 }
 
-export function parseEpdkPetrolResponse(payload: unknown, fallbackPlateCode: number): {
+export function parseEpdkPetrolResponse(
+  payload: unknown,
+  fallbackPlateCode: number,
+  options: { nowMs?: number; maxArchiveAgeDays?: number } = {},
+): {
   effectiveDate: string | null;
   prices: ParsedFuelPrice[];
   rejected: number;
+  staleArchiveCount: number;
 } {
-  const envelope = epdkEnvelopeSchema.parse(payload);
-  const rows = envelope.data ?? [];
+  // Real EPDK gateway returns EITHER `{ statusCode, data: [...] }` envelope OR a bare JSON array `[...]`.
+  const rows: Record<string, unknown>[] = Array.isArray(payload)
+    ? payload.filter((r): r is Record<string, unknown> => r !== null && typeof r === 'object')
+    : (epdkEnvelopeSchema.parse(payload).data ?? []);
   const prices: ParsedFuelPrice[] = [];
   let rejected = 0;
+  let staleArchiveCount = 0;
   let latestDate: string | null = null;
+  const nowMs = options.nowMs ?? Date.now();
+  const maxArchiveAgeDays = options.maxArchiveAgeDays ?? 365;
 
   for (const row of rows) {
     const rawDate = typeof row['GecerlilikTarihi'] === 'string' ? row['GecerlilikTarihi'].slice(0, 10) : '';
@@ -272,6 +282,14 @@ export function parseEpdkPetrolResponse(payload: unknown, fallbackPlateCode: num
     const brand = typeof row['Marka'] === 'string' ? row['Marka'].trim() : '';
     const priceNum = typeof row['OrtalamaFiyat'] === 'number' ? row['OrtalamaFiyat'] : Number(row['OrtalamaFiyat']);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate) || !fuelTypeRaw || !Number.isFinite(priceNum) || priceNum <= 0) {
+      rejected++;
+      continue;
+    }
+    const rowMs = Date.parse(`${rawDate}T00:00:00Z`);
+    const ageDays = Number.isFinite(rowMs) ? (nowMs - rowMs) / 86_400_000 : Infinity;
+    if (ageDays > maxArchiveAgeDays) {
+      // Never ingest archaic archive snapshots (e.g., 2016-06-10 returned by EPDK gateway on il=6) as live prices.
+      staleArchiveCount++;
       rejected++;
       continue;
     }
@@ -287,7 +305,7 @@ export function parseEpdkPetrolResponse(payload: unknown, fallbackPlateCode: num
       priceTry: priceNum.toFixed(6),
     });
   }
-  return { effectiveDate: latestDate, prices, rejected };
+  return { effectiveDate: latestDate, prices, rejected, staleArchiveCount };
 }
 
 export async function fetchEpdkPetrolPrices(
@@ -299,6 +317,7 @@ export async function fetchEpdkPetrolPrices(
   const url = LIVE_DATA_PROVIDER_POLICIES.EPDK_FUEL_PETROL.sourceUrl;
   const allPrices: ParsedFuelPrice[] = [];
   let rejected = 0;
+  let staleArchiveCount = 0;
   let lastHttpStatus = 0;
   let totalDuration = 0;
   let nullResponses = 0;
@@ -307,6 +326,7 @@ export async function fetchEpdkPetrolPrices(
 
   for (const plate of provinces) {
     try {
+      // Polite spacing >= 5s to respect EPDK API Gateway ERR-224 throttling window.
       const res = await client.request({
         url,
         method: 'GET',
@@ -314,7 +334,7 @@ export async function fetchEpdkPetrolPrices(
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         timeoutMs,
         maxRetries: Math.min(1, maxRetries),
-        minIntervalMs: 2500,
+        minIntervalMs: 5000,
       });
       lastHttpStatus = res.status;
       totalDuration += res.durationMs;
@@ -331,6 +351,7 @@ export async function fetchEpdkPetrolPrices(
       const parsed = parseEpdkPetrolResponse(JSON.parse(text), plate);
       allPrices.push(...parsed.prices);
       rejected += parsed.rejected;
+      staleArchiveCount += parsed.staleArchiveCount;
       if (parsed.effectiveDate && (!latestDate || parsed.effectiveDate > latestDate)) {
         latestDate = parsed.effectiveDate;
       }
@@ -343,11 +364,12 @@ export async function fetchEpdkPetrolPrices(
   return {
     sourceUrl: url,
     httpStatus: lastHttpStatus,
-    sha256: sha256Hex(JSON.stringify({ count: allPrices.length, latestDate, nullResponses, rateLimited })),
+    sha256: sha256Hex(JSON.stringify({ count: allPrices.length, latestDate, nullResponses, staleArchiveCount, rateLimited })),
     durationMs: totalDuration,
     sourcePublishedAt: latestDate ? new Date(`${latestDate}T00:00:00Z`) : null,
     prices: allPrices,
     rejected,
+    staleArchiveCount,
     nullResponses,
     rateLimited,
     provincesQueried: provinces.length,
