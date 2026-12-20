@@ -109,3 +109,5 @@ export * from './pilot';
 export * from './billing';
 export * from './brand';
 export * from './trust-requests';
+export * from './driver-portal';
+export * from './data-portability';

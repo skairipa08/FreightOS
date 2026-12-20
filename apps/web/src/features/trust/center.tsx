@@ -11,11 +11,12 @@ import {request} from '../private-workspace/api-client';
 import {DualApproval,statusSchema,TrustSecurity} from '../accounts/trust-security';
 import {TrustVerification} from './verification';
 import {TrustPolicies} from './policies';
+import {TrustPortability} from './portability';
 import './center.css';
 
 type Props={organizationId:string;userId:string};
 type Case=z.infer<typeof trustCase>;
-const sections={policies:'Belgeler ve izinler',requests:'Talepler',verification:'Doğrulama',security:'Güvenlik uyarıları'};
+const sections={policies:'Belgeler ve izinler',requests:'Talepler',portability:'Veri aktarımı (Excel/ZIP)',verification:'Doğrulama',security:'Güvenlik uyarıları'};
 const kinds={ACCESS:'Veriye erişim',EXPORT:'Veri dışa aktarma',CLOSURE:'Hesap kapatma',VULNERABILITY:'Güvenlik açığı'};
 const labels={OPEN:'Alındı',REVIEW:'İnceleniyor',HOLD:'Beklemede',REJECTED:'Reddedildi',COMPLETED:'Tamamlandı'};
 const path='/trust/requests';
@@ -42,6 +43,7 @@ export default function Trust(props:Props){
     {section==='policies' && <TrustPolicies organizationId={organizationId} admin={admin}/>}
     {section==='verification' && <TrustVerification {...props} admin={admin}/>}
     {section==='security' && <TrustSecurity {...props}/>}
+    {section==='portability' && <TrustPortability {...props} admin={admin}/>}
     {section==='requests' && <div className="policy-log">
       <h2>Yeni talep</h2>
       <Requests {...props} review={false}/>

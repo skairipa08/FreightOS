@@ -34,6 +34,8 @@ import { PilotModule } from './pilot';
 import { TripsModule } from './trips';
 import { DriversModule } from './drivers';
 import { VehiclesModule } from './vehicles';
+import { DriverPortalModule } from './driver-portal';
+import { DataPortabilityModule } from './data-portability';
 
 export const prefix = 'api/v1';
 
@@ -63,7 +65,7 @@ class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
   OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
-  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule] })
+  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule] })
 class AppModule {}
 
 export async function createApp() {
@@ -130,16 +132,18 @@ export async function createApp() {
       sendError(response, apiRequest.requestId, 429);
     },
   }));
-  app.use(['/' + prefix + '/account', '/' + prefix + '/security'], rateLimit({
+  app.use(['/' + prefix + '/account', '/' + prefix + '/security', '/' + prefix + '/driver-portal/exchange'], rateLimit({
     windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 120 : 30, standardHeaders: 'draft-8', legacyHeaders: false,
     validate: { xForwardedForHeader: false },
     skip: request => request.method !== 'POST',
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
   }));
+  const base64JsonPathRe = /^\/(?:api\/v1\/)?(?:driver-portal\/documents|data-portability\/imports\/preview)$/i;
   const uploadPathRe = /^\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
   const fullUploadPathRe = /^\/api\/v1\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
   const uploadMimeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/plain', 'application/octet-stream'];
   const uploadRawParser = raw({ type: uploadMimeTypes, limit: '10mb' });
+  const largeJsonParser = json({ limit: '12mb', inflate: false, strict: true });
   const jsonParser = json({ limit: '16kb', inflate: false, strict: true });
 
   app.use('/' + prefix, (request: ApiRequest, response: Response, next: NextFunction) => {
@@ -155,7 +159,9 @@ export async function createApp() {
       || /^\/organization-management\/(?:invitations\/[a-z0-9-]+\/(?:resend|revoke)|team\/[a-z0-9-]+\/remove)$/i.test(request.path)
       || /^\/documents\/[0-9a-f-]+\/(?:download-token|shares\/[0-9a-f-]+\/revoke)$/i.test(request.path)
       || /^\/tracking\/[0-9a-f-]+\/revoke$/i.test(request.path)
-      || /^\/wait-disputes\/[0-9a-f-]+\/post-fee$/i.test(request.path);
+      || /^\/wait-disputes\/[0-9a-f-]+\/post-fee$/i.test(request.path)
+      || /^\/driver-portal\/links\/[0-9a-f-]+\/revoke$/i.test(request.path)
+      || /^\/data-portability\/(?:imports\/[0-9a-f-]+\/commit|exports\/[0-9a-f-]+\/retry)$/i.test(request.path);
     if ((request.method === 'PATCH' || (request.method === 'POST' && !bodyless))
       && !request.is('application/json')) {
       sendError(response, request.requestId, 415);
@@ -173,6 +179,10 @@ export async function createApp() {
   app.use((request: Request, response: Response, next: NextFunction) => {
     if (request.method === 'POST' && fullUploadPathRe.test(request.path)) {
       next();
+      return;
+    }
+    if (request.method === 'POST' && base64JsonPathRe.test(request.path)) {
+      largeJsonParser(request, response, next);
       return;
     }
     jsonParser(request, response, next);

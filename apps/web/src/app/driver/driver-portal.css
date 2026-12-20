@@ -1,0 +1,209 @@
+.dp-shell {
+  min-height: 100dvh;
+  max-width: 100%;
+  overflow-x: clip;
+  box-sizing: border-box;
+  background: var(--fos-bg, #0b0f15);
+  color: var(--fos-text, #f3f6fb);
+  font-family: var(--font-dm-sans, "DM Sans", system-ui, sans-serif);
+  padding: 16px;
+}
+
+.dp-shell *, .dp-shell *::before, .dp-shell *::after {
+  box-sizing: border-box;
+}
+
+.dp-container {
+  max-width: 680px;
+  width: 100%;
+  min-width: 0;
+  margin: 0 auto;
+  display: grid;
+  gap: 14px;
+}
+
+.dp-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--fos-surface, #161c25);
+  border: 1px solid var(--fos-border, rgba(255, 255, 255, 0.1));
+  border-radius: 12px;
+}
+
+.dp-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.dp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid currentColor;
+}
+
+.dp-badge.ok { color: #4ade80; background: rgba(74, 222, 128, 0.12); }
+.dp-badge.warn { color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
+.dp-badge.danger { color: #f87171; background: rgba(248, 113, 113, 0.12); }
+.dp-badge.info { color: #60a5fa; background: rgba(96, 165, 250, 0.12); }
+
+.dp-card {
+  background: var(--fos-surface, #161c25);
+  border: 1px solid var(--fos-border, rgba(255, 255, 255, 0.1));
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+  max-width: 100%;
+  display: grid;
+  gap: 12px;
+}
+
+.dp-card h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dp-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  font-size: 13px;
+}
+
+.dp-meta-grid dt {
+  color: var(--fos-muted, #94a3b8);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dp-meta-grid dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dp-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .dp-steps { grid-template-columns: 1fr; }
+}
+
+.dp-action-btn {
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.dp-action-btn.secondary {
+  background: transparent;
+  border-color: var(--fos-border, rgba(255, 255, 255, 0.2));
+  color: var(--fos-text, #f3f6fb);
+}
+
+.dp-action-btn.done {
+  background: rgba(74, 222, 128, 0.14);
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #4ade80;
+}
+
+.dp-action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dp-field {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.dp-field input,
+.dp-field select,
+.dp-field textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--fos-border, rgba(255, 255, 255, 0.18));
+  background: var(--fos-bg, #0b0f15);
+  color: var(--fos-text, #f3f6fb);
+  font-size: 14px;
+}
+
+.dp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.dp-toggle input {
+  width: 20px;
+  height: 20px;
+}
+
+.dp-queue-list,
+.dp-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.dp-queue-item,
+.dp-timeline-item {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--fos-border, rgba(255, 255, 255, 0.12));
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dp-notice {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fos-muted, #94a3b8);
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed rgba(251, 191, 36, 0.4);
+  background: rgba(251, 191, 36, 0.06);
+}
