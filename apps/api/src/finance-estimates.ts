@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { calculationResult, financeCurrency, storedTripSnapshotSchema, type CalculationInput, type CostInput, type Source } from '@freightos/contracts';
 import { Prisma, type FinancialEstimate } from '@prisma/client';
@@ -286,6 +287,11 @@ export class FinanceEstimates {
     if (agreed) result.inheritedRevenue = { amount: agreed.amount, currency: agreed.currency };
     return { result, freightId, tripId: trip?.id ?? null, snapshot: {
       input, weightKg, vehicleId, trailerId, driverId, configuration, operations, profiles,
+      route: { originCountry: route.originCountry, destinationCountry: route.destinationCountry,
+        originCity: captured?.originCity ?? freight?.originCity, destinationCity: captured?.destinationCity ?? freight?.destinationCity,
+        loadedKm: input.loadedKm, emptyKm: input.emptyKm, freightVersion: freight?.version,
+        tripVersion: trip?.version, source: 'QUOTE_INPUT', label:input.routeLabel },
+      versions: { engineVersion, rates: createHash('sha256').update(canonical(json({ profiles, lines:result.lines, exchange:input.exchange, commission:input.commission, convertedRevenue, fuelPrice:input.fuelPrice, electricityPrice:input.electricityPrice }))).digest('hex') },
       policy: { company, motor, attachment, operator, curve, soloCurve, coverageVersion: '06.5' },
       catalog: { motor: motorCatalog, trailer: trailerCatalog, consumption: catalogCurve?.item, loadedGross, emptyGross, emptyConfiguration },
       lines, revenueSource: input.revenue !== undefined ? manualSource

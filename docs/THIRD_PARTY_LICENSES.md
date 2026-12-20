@@ -1,5 +1,9 @@
 # Third-party inventory
 
+## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
+
+Yeni lisans veya paket yok. 21st.dev Finance Dashboard Workspace görsel referans olarak incelendi. Kodu ve varlıkları aktarılmadı.
+
 ## [PR-02](pilot-readiness/PR-02.md) · 2026-12-19
 
 Yeni paket, lisans veya dış hizmet eklenmedi. 21st.dev yalnız görsel referans olarak incelendi. Mevcut bileşenler ve Node.js yerleşik işlevleri kullanıldı.
