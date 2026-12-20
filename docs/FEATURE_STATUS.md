@@ -1,5 +1,17 @@
 # Özellik durumu
 
+## Kratos Lead Engine
+
+| Yetenek | Durum | Kapsam |
+|---|---|---|
+| Kurumsal aday toplama | Yerel doğrulama | Fransa işletme sicilinden önce 50 pilot kayıt, ardından altı segmentte 1.500 benzersiz tüzel kişi |
+| Doğrulama, güncelleme ve kaynak | Yerel doğrulama | Sicil kimliğiyle tekilleştirme, sayfa ilerlemesi, resmî kayıt yenilemesi, kaynak tarihi, itiraz ve saklama kuralları |
+| Aday paneli ve dışa aktarım | Yerel doğrulama | Kurallı puan ve gerekçeler, arama ve filtreler, CSV/XLSX |
+| Yetkili HTML kaynakları | Çevrimdışı doğrulama | Dizinin, derneğin veya şirketin izniyle mevcut kurumsal sicil kaydını web adresiyle zenginleştirme |
+| Sürücü kayıtları | Açık rıza içe aktarımı hazır | Canlı rıza kaydı sağlanmadı |
+
+[Kratos kurulum ve işletim notları](../apps/kratos/README.md)
+
 | Yetenek | Durum | Kanıt ve kapsam |
 |---|---|---|
 | Tanıtım ve ürün sayfaları | Görsel prototip | Sprint 02 sayfaları ve şematik koridor |

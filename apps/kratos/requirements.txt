@@ -1,0 +1,5 @@
+Scrapy==2.20.0
+Protego==0.7.0
+psycopg[binary]==3.3.10
+streamlit==1.68.0
+openpyxl==3.1.5

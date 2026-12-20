@@ -1,0 +1,9 @@
+.venv/
+.local/
+.crawl4ai/
+*.csv
+*.xlsx
+*.jsonl
+*.har
+*.sql.gz
+*.dump

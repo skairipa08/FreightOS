@@ -1,5 +1,18 @@
 # Third-party inventory
 
+## Kratos Lead Engine
+
+| Bileşen veya kaynak | Sürüm ve lisans |
+|---|---|
+| Scrapy, Protego | 2.20.0 ve 0.7.0 · BSD-3-Clause |
+| psycopg ve psycopg-binary | 3.3.10 · LGPL-3.0-only |
+| Streamlit | 1.68.0 · Apache-2.0 |
+| openpyxl | 3.1.5 · MIT |
+| Crawl4AI ve Playwright | 0.9.6 ve 1.66.1 · Apache-2.0, yetkili HTML aktarımı için isteğe bağlı |
+| Insee Sirene kurumsal alanları | Etalab Açık Lisans 2.0, kaynak ve son güncelleme tarihi saklanır |
+
+Paket lisansları kurulu dağıtım meta verisinden kontrol edildi. Uygulama Python, Chromium ve PostgreSQL ikililerini depoda dağıtmaz. [Sirene veri kümesi](https://www.data.gouv.fr/datasets/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret/) · [Etalab Açık Lisans 2.0](https://www.data.gouv.fr/pages/legal/licences/etalab-2-0)
+
 ## Sprint 03
 
 Yeni bileşenler paket meta verisi, kilit dosyası ve referans proje lisansları üzerinden kontrol edildi.
