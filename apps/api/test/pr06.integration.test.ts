@@ -167,4 +167,119 @@ describe('PR-06 Integration (Receivables, Partial/FX Payments, Accountant RBAC, 
     const gen2 = await service.generateComplianceAlerts(ownerA);
     assert.equal(gen2.generated, 0); // strictly deduplicated!
   });
+
+  it('integrates PR-04 actuals and PR-05 waiting minutes into customer profitability without double counting', async () => {
+    const ownerA = makeReq(orgAId, ownerAId, 'OWNER');
+    const freightId = randomUUID();
+    const vehicleId = randomUUID();
+    const driverId = randomUUID();
+    const tripId = randomUUID();
+    const linkId = randomUUID();
+
+    await prisma.freightListing.create({
+      data: {
+        id: freightId,
+        organizationId: orgAId,
+        originCity: 'Istanbul',
+        originCountry: 'TR',
+        destinationCity: 'Ankara',
+        destinationCountry: 'TR',
+        cargo: 'Tekstil',
+        pickupDate: new Date('2026-12-18'),
+        weightKg: 10000,
+        rateAmount: '20000.00',
+        currency: 'TRY',
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.vehicle.create({
+      data: {
+        id: vehicleId,
+        organizationId: orgAId,
+        plate: `34 P6 ${randomUUID().slice(0, 2).toUpperCase()}`,
+        plateCountry: 'TR',
+        plateKey: `34P6${randomUUID().slice(0, 4).toUpperCase()}`,
+        make: 'Scania',
+        model: 'R500',
+        type: 'TRACTOR',
+        status: 'AVAILABLE',
+      },
+    });
+    await prisma.driver.create({
+      data: {
+        id: driverId,
+        organizationId: orgAId,
+        firstName: 'Can',
+        lastName: 'Yildiz',
+        licenseClass: 'CE',
+        status: 'AVAILABLE',
+      },
+    });
+    await prisma.trip.create({
+      data: {
+        id: tripId,
+        organizationId: orgAId,
+        reference: `SFR-${randomUUID().slice(0, 6).toUpperCase()}`,
+        freightId,
+        vehicleId,
+        driverId,
+        snapshot: { customerName: 'Entegre Müşteri A.Ş.', cargo: 'Tekstil' },
+        vehiclePlate: '34 P6 01',
+        driverName: 'Can Yildiz',
+        plannedPickup: new Date('2026-12-18T08:00:00Z'),
+        plannedDelivery: new Date('2026-12-18T16:00:00Z'),
+        status: 'COMPLETED',
+      },
+    });
+    // PR-04 actual finance entries (REVENUE + FUEL + WAIT + MAINTENANCE + TIRE)
+    await prisma.financeEntry.createMany({
+      data: [
+        { id: randomUUID(), organizationId: orgAId, tripId, kind: 'REVENUE', category: 'FREIGHT_REVENUE', currency: 'TRY', amount: '20000.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: {} },
+        { id: randomUUID(), organizationId: orgAId, tripId, kind: 'COST', category: 'FUEL', currency: 'TRY', amount: '10000.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: {} },
+        { id: randomUUID(), organizationId: orgAId, tripId, kind: 'COST', category: 'WAIT', currency: 'TRY', amount: '1200.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: {} },
+        { id: randomUUID(), organizationId: orgAId, tripId, kind: 'COST', category: 'MAINTENANCE', currency: 'TRY', amount: '2500.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: { note: 'Yağ bakımı' } },
+        { id: randomUUID(), organizationId: orgAId, tripId, kind: 'COST', category: 'TIRE', currency: 'TRY', amount: '1500.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: { note: 'Lastik rotasyon' } },
+      ],
+    });
+    // PR-05 driver link + waiting event (45 minutes)
+    await prisma.driverAccessLink.create({
+      data: {
+        id: linkId,
+        organizationId: orgAId,
+        tripId,
+        driverId,
+        createdById: ownerAId,
+        tokenHash: randomUUID().replaceAll('-', '').padEnd(64, '0'),
+        expiresAt: new Date(Date.now() + 3600_000),
+      },
+    });
+    await prisma.driverTripEvent.create({
+      data: {
+        id: randomUUID(),
+        organizationId: orgAId,
+        tripId,
+        accessLinkId: linkId,
+        idempotencyKey: randomUUID(),
+        eventType: 'LOADING_COMPLETE',
+        occurredAtUtc: new Date('2026-12-18T09:15:00Z'),
+        waitingMinutes: 45,
+      },
+    });
+
+    const rows = await service.getCustomerProfitability(ownerA);
+    const integrated = rows.find(r => r.customerName === 'Entegre Müşteri A.Ş.' && r.currency === 'TRY');
+    assert.ok(integrated);
+    assert.equal(integrated.revenue, '20000.00');
+    assert.equal(integrated.actualCost, '15200.00'); // 10000 + 1200 + 2500 + 1500 — no double counting!
+    assert.equal(integrated.operatingProfit, '4800.00');
+    assert.equal(integrated.waitingMinutes, 45);
+    assert.equal(integrated.coveredTripCount, 1);
+    assert.equal(integrated.missingCostTripCount, 0);
+
+    const maint = await service.getFleetMaintenanceSummary(ownerA);
+    const tryMaint = maint.find(m => m.currency === 'TRY');
+    assert.ok(tryMaint);
+    assert.equal(tryMaint.maintenanceTotal, '2500.00');
+    assert.equal(tryMaint.tireTotal, '1500.00');
+  });
 });
