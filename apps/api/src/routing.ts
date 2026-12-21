@@ -456,6 +456,7 @@ export class RoutingService {
     payloadLimit?: number;
     finance: RoutingFinanceContext;
     listingMeta: { version: number; price: string | null; currency: 'EUR' | 'TRY' | 'USD' | 'GBP' } | null;
+    freightMeta: { id: string; version: number } | null;
   }> {
     const { organizationId, vehicleId, trailerId, driverId, listingId, tripId, freightId } = params;
 
@@ -557,6 +558,12 @@ export class RoutingService {
               version: listing.version,
               price: listing.price ? listing.price.toFixed(2) : null,
               currency: listing.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
+            }
+          : null,
+        freightMeta: freight
+          ? {
+              id: freight.id,
+              version: freight.version,
             }
           : null,
       };
@@ -748,6 +755,12 @@ export class RoutingService {
             version: listing.version,
             price: listing.price ? listing.price.toFixed(2) : null,
             currency: listing.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
+          }
+        : null,
+      freightMeta: freight
+        ? {
+            id: freight.id,
+            version: freight.version,
           }
         : null,
     };
@@ -988,7 +1001,7 @@ export class RoutingService {
       input.deliveryLocation,
     ]);
 
-    const { vehicleAsset, finance, listingMeta } = await this.loadVehicleAndFinanceContext({
+    const { vehicleAsset, finance, listingMeta, freightMeta } = await this.loadVehicleAndFinanceContext({
       organizationId,
       vehicleId: input.vehicleId,
       trailerId: input.trailerId,
@@ -1170,6 +1183,8 @@ export class RoutingService {
             vehicleId: input.vehicleId ?? null,
             trailerId: input.trailerId ?? null,
             listingId: input.listingId ?? null,
+            freightId: freightMeta?.id ?? input.freightId ?? null,
+            freightVersion: freightMeta?.version ?? null,
             tripId: input.tripId ?? null,
             payloadKg: input.payloadKg,
             objectives: input.objectives,

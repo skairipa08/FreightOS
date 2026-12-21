@@ -112,9 +112,24 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
         ],
       }],
     };
+    const unrelatedReqId = randomUUID();
+    await db.routeRequest.create({
+      data: {
+        id: unrelatedReqId,
+        organizationId: orgA,
+        actorId: userA,
+        requestKind: 'CALCULATE',
+        providerUsed: 'CUSTOM',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        criteria: { freightId: ap1.freightId, freightVersion: 1, payloadKg: 15000 },
+      },
+    });
+    const snapCreatedAt = new Date(Date.now() - 5000);
     await db.routeSnapshot.create({
       data: {
         id: unrelatedSnapId,
+        requestId: unrelatedReqId,
         organizationId: orgA,
         freightId: ap1.freightId,
         dataSourceKind: 'LIVE_PROVIDER',
@@ -124,6 +139,7 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
         selectedAlternativeId: 'alt-u',
         cpieEngineVersion: '0.1.0',
         currency: 'TRY',
+        createdAt: snapCreatedAt,
         responseSnapshot: {
           warnings: [],
           alternatives: [{
@@ -154,9 +170,23 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
     );
 
     // Valid bound snapshot succeeds!
+    const validReqId = randomUUID();
+    await db.routeRequest.create({
+      data: {
+        id: validReqId,
+        organizationId: orgA,
+        actorId: userA,
+        requestKind: 'CALCULATE',
+        providerUsed: 'CUSTOM',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        criteria: { freightId: ap1.freightId, freightVersion: 1, payloadKg: 15000 },
+      },
+    });
     await db.routeSnapshot.create({
       data: {
         id: snapId,
+        requestId: validReqId,
         organizationId: orgA,
         freightId: ap1.freightId,
         dataSourceKind: 'LIVE_PROVIDER',
@@ -166,6 +196,7 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
         selectedAlternativeId: 'alt-1',
         cpieEngineVersion: '0.1.0',
         currency: 'TRY',
+        createdAt: snapCreatedAt,
         responseSnapshot: validResponseSnapshot,
       },
     });
@@ -219,12 +250,36 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
         selectedAlternativeId: 'alt-1',
         cpieEngineVersion: '0.1.0',
         currency: 'TRY',
+        createdAt: snapCreatedAt,
         responseSnapshot: validResponseSnapshot,
       },
     });
     await assert.rejects(
       () => rec.publishOccurrenceFreight(orgA, 'DISPATCHER', targetOcc.id!, { cpieSnapshotId: nullFreightSnapId, confirmExplicitPublication: true }),
       /CPIE_SNAPSHOT_FREIGHT_ID_REQUIRED_OR_MISMATCH/,
+    );
+
+    // Missing freightVersion in request.criteria MUST fail closed!
+    const noVerSnapId = randomUUID();
+    await db.routeSnapshot.create({
+      data: {
+        id: noVerSnapId,
+        organizationId: orgA,
+        freightId: ap1.freightId,
+        dataSourceKind: 'LIVE_PROVIDER',
+        routeStatus: 'OK',
+        vehicleProfileHash: 'hash-no-ver',
+        vehicleProfile: { vehicleType: 'TRACTOR' },
+        selectedAlternativeId: 'alt-1',
+        cpieEngineVersion: '0.1.0',
+        currency: 'TRY',
+        createdAt: snapCreatedAt,
+        responseSnapshot: validResponseSnapshot,
+      },
+    });
+    await assert.rejects(
+      () => rec.publishOccurrenceFreight(orgA, 'DISPATCHER', targetOcc.id!, { cpieSnapshotId: noVerSnapId, confirmExplicitPublication: true }),
+      /CPIE_SNAPSHOT_FREIGHT_VERSION_REQUIRED_OR_MISMATCH/,
     );
 
     const pub = await rec.publishOccurrenceFreight(orgA, 'DISPATCHER', targetOcc.id!, {
@@ -471,6 +526,7 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
     await db.recurringOccurrenceRecord.deleteMany({ where: { organizationId: { in: [orgA, orgB, orgNoPilot] } } });
     await db.recurringLoadTemplateRecord.deleteMany({ where: { organizationId: { in: [orgA, orgB, orgNoPilot] } } });
     await db.routeSnapshot.deleteMany({ where: { organizationId: { in: [orgA, orgB, orgNoPilot] } } });
+    await db.routeRequest.deleteMany({ where: { organizationId: { in: [orgA, orgB, orgNoPilot] } } });
     await db.freightListing.deleteMany({ where: { organizationId: { in: [orgA, orgB, orgNoPilot] } } });
     await db.organization.deleteMany({ where: { id: { in: [orgA, orgB, orgNoPilot] } } });
     await db.user.deleteMany({ where: { id: { in: [userA, userB, userNoPilot] } } });

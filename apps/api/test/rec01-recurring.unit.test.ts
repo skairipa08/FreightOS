@@ -248,6 +248,30 @@ test('REC-01: DRAFT approval -> explicit CPIE-gated publication, scheduler tick 
     confirmExplicitPublication: true,
   }, now), /CPIE_SNAPSHOT_EMPTY_VEHICLE_PROFILE/);
 
+  // Missing freightVersion MUST fail closed
+  const noVersionSnapId = '66666666-6666-4666-8666-666666666666';
+  snapshots.set(noVersionSnapId, {
+    ...snapshots.get(validSnapId)!,
+    id: noVersionSnapId,
+    request: { criteria: { payloadKg: occRow.weightKg } },
+  });
+  await assert.rejects(() => svc.publishOccurrenceFreight('org-1', 'DISPATCHER', firstOccId, {
+    cpieSnapshotId: noVersionSnapId,
+    confirmExplicitPublication: true,
+  }, now), /CPIE_SNAPSHOT_FREIGHT_VERSION_REQUIRED_OR_MISMATCH/);
+
+  // Mismatched freightVersion MUST fail closed
+  const wrongVersionSnapId = '77777777-7777-4777-8777-777777777777';
+  snapshots.set(wrongVersionSnapId, {
+    ...snapshots.get(validSnapId)!,
+    id: wrongVersionSnapId,
+    request: { criteria: { payloadKg: occRow.weightKg, freightVersion: 99 } },
+  });
+  await assert.rejects(() => svc.publishOccurrenceFreight('org-1', 'DISPATCHER', firstOccId, {
+    cpieSnapshotId: wrongVersionSnapId,
+    confirmExplicitPublication: true,
+  }, now), /CPIE_SNAPSHOT_FREIGHT_VERSION_REQUIRED_OR_MISMATCH/);
+
   // Unrelated / mismatched rate snapshot MUST be rejected
   const mismatchSnapId = '33333333-3333-4333-8333-333333333333';
   snapshots.set(mismatchSnapId, {
@@ -283,4 +307,61 @@ test('REC-01: enforces tenant isolation and RBAC on persisted operations', async
   const tpl = await svc.createTemplate('org-1', 'u-1', 'OWNER', baseTemplate);
   assert.equal((await svc.listTemplates('org-2')).length, 0);
   await assert.rejects(() => svc.setStatus('org-2', 'OWNER', tpl.id, 'PAUSED'), NotFoundException);
+});
+
+test('REC-01: rejects unexpected extra waypoints even when template has empty waypoints list', async () => {
+  const { db, occurrences, snapshots } = createFakeRecurringDb();
+  const svc = new RecurringLoadsService(db);
+  const directTpl = await svc.createTemplate('org-1', 'u-1', 'DISPATCHER', {
+    ...baseTemplate,
+    templateKind: 'LOAD',
+    waypoints: [],
+  });
+  await svc.generateOccurrences('org-1', 'DISPATCHER', directTpl.id, { windowStartDate: '2026-03-23', windowEndDate: '2026-03-23' });
+  const occId = Array.from(occurrences.keys())[0]!;
+  const occRow = occurrences.get(occId)!;
+  const approved = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', occId, { rateAmount: '45000.00', currency: 'TRY' }, 'u-1');
+  const now = new Date('2026-03-23T06:00:00Z');
+  const extraWpSnapId = '88888888-8888-4888-8888-888888888888';
+  snapshots.set(extraWpSnapId, {
+    id: extraWpSnapId,
+    organizationId: 'org-1',
+    freightId: approved.freightId,
+    routeStatus: 'OK',
+    currency: 'TRY',
+    vehicleProfileHash: 'vp-hash-extra',
+    vehicleProfile: { vehicleType: 'TRACTOR', actualTotalCombinationKg: 33000 },
+    selectedAlternativeId: 'alt-extra',
+    request: { criteria: { payloadKg: occRow.weightKg, freightVersion: 1 } },
+    alternatives: [{ id: 'alt-db-extra', alternativeKey: 'alt-extra' }],
+    createdAt: new Date('2026-03-23T05:30:00Z'),
+    responseSnapshot: {
+      warnings: [],
+      alternatives: [{
+        alternativeId: 'alt-extra',
+        warnings: [],
+        legs: [
+          {
+            isLoaded: true,
+            payloadKg: occRow.weightKg,
+            departureAt: (occRow.pickupAtUtc as Date).toISOString(),
+            origin: { city: 'Istanbul', countryCode: 'TR' },
+            destination: { city: 'Sofia', countryCode: 'BG' },
+          },
+          {
+            isLoaded: true,
+            payloadKg: occRow.weightKg,
+            departureAt: (occRow.pickupAtUtc as Date).toISOString(),
+            origin: { city: 'Sofia', countryCode: 'BG' },
+            destination: { city: 'Berlin', countryCode: 'DE' },
+          },
+        ],
+      }],
+    },
+    economicEstimates: [{ alternativeId: 'alt-db-extra', comparable: true, economicScope: 'FULL', coverage: 'FULL', currency: 'TRY', revenue: '45000.00', totalCost: '32000.00', lines: [{ category: 'FUEL', status: 'ESTIMATED', amount: '12000.00' }] }],
+  });
+  await assert.rejects(() => svc.publishOccurrenceFreight('org-1', 'DISPATCHER', occId, {
+    cpieSnapshotId: extraWpSnapId,
+    confirmExplicitPublication: true,
+  }, now), /CPIE_SNAPSHOT_WAYPOINT_COUNT_MISMATCH/);
 });

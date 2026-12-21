@@ -673,13 +673,19 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
     if (criteria && criteria.payloadKg !== undefined && Number(criteria.payloadKg) !== binding.weightKg) {
       throw new BadRequestException('CPIE_SNAPSHOT_PAYLOAD_MISMATCH');
     }
-    if (
-      binding.freightVersion !== undefined
-      && binding.freightVersion !== null
-      && criteria?.freightVersion !== undefined
-      && Number(criteria.freightVersion) !== binding.freightVersion
-    ) {
-      throw new BadRequestException('CPIE_SNAPSHOT_FREIGHT_VERSION_MISMATCH');
+    // Fail closed: freightVersion MUST be present in request.criteria and match exactly
+    if (binding.freightVersion === undefined || binding.freightVersion === null) {
+      throw new BadRequestException('CPIE_SNAPSHOT_FREIGHT_VERSION_REQUIRED_OR_MISMATCH');
+    }
+    const snapFreightVersionRaw = criteria?.freightVersion;
+    const snapFreightVersion = (
+      typeof snapFreightVersionRaw === 'number'
+      || (typeof snapFreightVersionRaw === 'string' && snapFreightVersionRaw.trim() !== '')
+    )
+      ? Number(snapFreightVersionRaw)
+      : NaN;
+    if (!Number.isInteger(snapFreightVersion) || snapFreightVersion !== binding.freightVersion) {
+      throw new BadRequestException('CPIE_SNAPSHOT_FREIGHT_VERSION_REQUIRED_OR_MISMATCH');
     }
 
     // Require explicit selectedAlternativeId — NO fallback to alts[0]
@@ -742,32 +748,30 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('CPIE_SNAPSHOT_DEPARTURE_MISMATCH');
     }
 
-    // Bind ORDERED intermediate waypoint sequence (city, countryCode, and coordinates when specified)
+    // Bind ORDERED intermediate waypoint sequence (including rejecting unexpected extra waypoints when expected list is empty)
     const expectedWps = binding.waypoints ?? [];
-    if (expectedWps.length > 0) {
-      const actualStops = loadedLegs.slice(0, -1).map(l =>
-        (l.destination && typeof l.destination === 'object') ? (l.destination as Record<string, unknown>) : {},
-      );
-      if (actualStops.length !== expectedWps.length) {
-        throw new BadRequestException('CPIE_SNAPSHOT_WAYPOINT_COUNT_MISMATCH');
+    const actualStops = loadedLegs.slice(0, -1).map(l =>
+      (l.destination && typeof l.destination === 'object') ? (l.destination as Record<string, unknown>) : {},
+    );
+    if (actualStops.length !== expectedWps.length) {
+      throw new BadRequestException('CPIE_SNAPSHOT_WAYPOINT_COUNT_MISMATCH');
+    }
+    for (let i = 0; i < expectedWps.length; i += 1) {
+      const exp = expectedWps[i]!;
+      const act = actualStops[i]!;
+      if (norm(act.city) !== norm(exp.city) || norm(act.countryCode) !== norm(exp.country)) {
+        throw new BadRequestException(`CPIE_SNAPSHOT_WAYPOINT_ORDER_OR_IDENTITY_MISMATCH:${i}:${exp.city}`);
       }
-      for (let i = 0; i < expectedWps.length; i += 1) {
-        const exp = expectedWps[i]!;
-        const act = actualStops[i]!;
-        if (norm(act.city) !== norm(exp.city) || norm(act.countryCode) !== norm(exp.country)) {
-          throw new BadRequestException(`CPIE_SNAPSHOT_WAYPOINT_ORDER_OR_IDENTITY_MISMATCH:${i}:${exp.city}`);
-        }
-        if (exp.lat !== null && exp.lat !== undefined && exp.lng !== null && exp.lng !== undefined) {
-          const actLat = Number(act.lat);
-          const actLng = Number(act.lng);
-          if (
-            !Number.isFinite(actLat)
-            || !Number.isFinite(actLng)
-            || Math.abs(actLat - exp.lat) > 0.05
-            || Math.abs(actLng - exp.lng) > 0.05
-          ) {
-            throw new BadRequestException(`CPIE_SNAPSHOT_WAYPOINT_COORDS_MISMATCH:${i}:${exp.city}`);
-          }
+      if (exp.lat !== null && exp.lat !== undefined && exp.lng !== null && exp.lng !== undefined) {
+        const actLat = Number(act.lat);
+        const actLng = Number(act.lng);
+        if (
+          !Number.isFinite(actLat)
+          || !Number.isFinite(actLng)
+          || Math.abs(actLat - exp.lat) > 0.05
+          || Math.abs(actLng - exp.lng) > 0.05
+        ) {
+          throw new BadRequestException(`CPIE_SNAPSHOT_WAYPOINT_COORDS_MISMATCH:${i}:${exp.city}`);
         }
       }
     }
