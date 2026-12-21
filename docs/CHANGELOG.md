@@ -1,5 +1,9 @@
 # Changelog
 
+## [SEC-01](security/SEC01.md) · 2026-12-21
+
+Pinned workflow Actions, added security checks and SBOMs, hardened XLSX intake and pinned container inputs. Verified isolated image migration, readiness and backup/restore.
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 Gelir ve gider defteri, fiş ve HGS referansları, fatura payları, sefer mutabakatı ve çoklu yük sonuçları genişletildi. Nakit hareketlerinin pilot kârına katılması ve eski onayın düzeltme sonrası geçerli görünmesi giderildi.

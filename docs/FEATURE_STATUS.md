@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [SEC-01](security/SEC01.md) · 2026-12-21
+
+Spreadsheet import now checks expanded XLSX resource limits before parsing. Scoped dependency fixes and static supply-chain checks are in review.
+
 ## MAIN CONSOLIDATION (`origin/ld_fix_03_economic_closure` `dbd0d00` → `main`) · 2026-12-20
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). PR-01–07, RC-01–04, LD-01–06 ve LD-FIX-01–03 geçmişi `integration/main-consolidation-20261220` üzerinden `main` dalına konsolide edildi. Pre-merge yedekler: `backup/main-pre-consolidation-20261220` ve annotated tag `pre-main-consolidation-20261220` (`065dfd6`). Kapanan ek açık: doğrudan `returnCompare` uç noktası artık `loadLiveDynamicContext` ile kanonik canlı dinamik bağlamı alır; `compareReturnLoads` gömülü olmayan İstanbul geçişlerine İBB gecikmesini uygular ve `trafficDelayIncludedInEta: true` olduğunda çift sayımı önler (`DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED`). Tek temiz doğrulama: `build`/`typecheck`/`lint` PASS, API unit `131/131`, Python gateway `9/9` + `3/3`, PostGIS migration `32/32`, integration `18/18`, backend E2E `10/10`, browser E2E `41/41`. PR #42 CI `quality` kontrolleri PASS (`8m44s`, `8m14s`).

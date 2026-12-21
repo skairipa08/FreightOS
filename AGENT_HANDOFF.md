@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Antigravity |
-| Model | Gemini |
-| Aktif sprint | MAIN CONSOLIDATION (`origin/ld_fix_03_economic_closure` `dbd0d00` → `main`) |
-| Aktif Git dalı | `integration/main-consolidation-20261220` |
-| Başlangıç commit'i | `065dfd6` (`origin/main`) + `dbd0d00` (`origin/ld_fix_03_economic_closure`, PR #42) |
-| Son checkpoint commit'i | `integration/main-consolidation-20261220` (doğrulanmış `returnCompare` canlı dinamik bağlam + PR merge) |
-| Görev başlangıç zamanı | 2026-12-20T20:41:59+03:00 |
-| Son güncelleme zamanı | 2026-12-20T20:52:30+03:00 |
-| Görev durumu | AVAILABLE |
-| Aktif çalışma alanı | `D:\FreightOS` (`main` dalına senkronize) |
-| Sonraki görev | Ticari/hukuki NO-GO kapılarının kapanışı (`LIVE_DATA_PRODUCTION_GATE=false`), canlı API anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo ticari onayı) ve ayrı birleştirilmemiş dalların (`kratos-lead-engine`, `global_localization_turkish_policy`, `integration/master-stabilization-v1`) gerekirse ayrı PR'larla değerlendirilmesi. |
+| Aktif ajan | Codex |
+| Model | GPT-6 |
+| Aktif sprint | SEC-01-FIX |
+| Aktif Git dalı | codex/sec-01 |
+| Başlangıç commit'i | 9bebe14133267ab2eeb0bd1ce1390c04d895cb55 |
+| Son checkpoint commit'i | fix(security): enforce reviewed scanner and image gates |
+| Görev başlangıç zamanı | 2026-12-21T19:18:00+03:00 |
+| Son güncelleme zamanı | 2026-12-21T20:06:13+03:00 |
+| Görev durumu | REVIEW_REQUIRED |
+| Aktif çalışma alanı | D:/fos-sec00 |
+| Sonraki görev | Independent SEC-01-FIX review |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -820,3 +820,23 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Kapanan denetim açığı (`returnCompare`):** `apps/api/src/routing.ts` içinde `loadLiveDynamicContext` ayrıştırıldı ve doğrudan `returnCompare()` uç noktası kanonik `liveDynamicContext` bağlamını `TruckRoutingEngine.compareReturnLoads` metoduna geçirecek şekilde bağlandı. `packages/routing/src/engine.ts` içinde `compareReturnLoads` artık gömülü olmayan İstanbul geçişlerinde İBB canlı gecikmesini `calendarDurationMinutes`/`arrivalAt`/`durationBreakdown` üzerine uygularken `trafficDelayIncludedInEta: true` segmentlerinde çift sayımı engeller (`DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED`). Regresyon testi `apps/api/test/ld-fix-03.unit.test.ts` dosyasına eklendi.
 - **Doğrulama kanıtları (tek temiz geçiş):** `pnpm build` (8 paket PASS, `web` 55/55), `pnpm typecheck` PASS, `pnpm lint` PASS, `pnpm test` (`131/131` PASS), Python gateway (`test_gateway_audit.py` `9/9`, `infrastructure/marmara` `3/3` PASS), `pnpm test:migration` (`32/32` temiz kurulum + yükseltme PASS, Docker PG17.5+PostGIS 3.5.2), `pnpm test:integration` (`18/18` paket PASS), `pnpm test:e2e:backend` (`10/10` PASS), `pnpm test:e2e` (`41/41` PASS). PR #42 GitHub Actions `quality` kontrolleri her iki iş için PASS (`8m44s`, `8m14s`).
 - **Kapı durumu:** `LIVE_DATA_PRODUCTION_GATE=false`, ticari yayın kararı **NO-GO**. Ücretli satın alma, kamuya açık dağıtım veya veri silme yapılmadı.
+
+## 2026-12-21T15:20:48+03:00 SEC-00 · Codex · independent review pending
+
+Base 484ba73 on codex/sec-00. See docs/sec00/TOOLCHAIN.md for installation evidence, runtime blockers and scope. No product scans or release gate changes. Stop pending independent review.
+
+## 2026-12-21T18:56:57+03:00 SEC-00-FIX · Codex
+
+Resumed 32a0a427. Runtime blockers cleared. Fixture and upstream checks passed. See docs/sec00/TOOLCHAIN.md. Independent review pending. No baseline started.
+
+## 2026-12-21T19:07:00+03:00 SEC-0.5 · Codex · REVIEW_REQUIRED
+
+D:/fos-sec00 and codex/sec-0.5. Accepted SEC-00 parent 510085535c9be9c8c3cf0afb5fd661f3c171c645. Audit target 484ba73e5bbc0b28848c4d40538d1649c49a0d54 with successful target Quality run 50660367866. The main worktree and separate development branches were preserved. See [SEC-0.5 results](docs/security/BASELINE.md) for verification and gaps. Four high and three medium findings await independent review. Raw evidence remains in the ignored audit directory. No product code, database, dependencies, production gates, provider integrations, merge, PR or deployment changed. Application build, migration, integration and E2E were not run locally. SEC-01 remains pending independent review.
+
+## 2026-12-21T19:32:08+03:00 SEC-01 · Codex · REVIEW_REQUIRED
+
+Branch codex/sec-01 in D:/fos-sec00, accepted SEC-0.5 parent 59ca349ad9be426292a837297e5b85bf20c4a9e8 and product base 484ba73e5bbc0b28848c4d40538d1649c49a0d54. See [SEC-01](docs/security/SEC01.md) for completed tests and release blockers. Verify published checks and effective branch rules at handoff. Preserve NO-GO, concurrent branches and unsigned history. Independent review required. SEC-02 has not started.
+
+## 2026-12-21T20:06:13+03:00 SEC-01-FIX · Codex · REVIEW_REQUIRED
+
+D:/fos-sec00 and codex/sec-01. Continued PR #56 at 9bebe14133267ab2eeb0bd1ce1390c04d895cb55. See [review corrections](docs/security/SEC01_FIX.md) and [SEC-09 blockers](docs/security/SEC09_RELEASE_BLOCKERS.md). Active main ruleset 30139330 and owner emergency bypass preserved. Signing remains pending. Evidence is on the PR, with independent review required before SEC-02.

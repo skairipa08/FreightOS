@@ -1,0 +1,12 @@
+.git
+.sec00
+.local
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/playwright-report
+**/test-results
+**/.env*
+**/*.key
+**/*.pem

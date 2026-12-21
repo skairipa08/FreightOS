@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [SEC-01](security/SEC01.md) · 2026-12-21
+
+The SEC-01 branch is ready for independent review. Release remains NO-GO while residual container advisories and signature readiness are open.
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 [Taslak #28](https://github.com/skairipa08/FreightOS/pull/28) PR-02 dalı üzerinde incelemede. PR-03 ile paylaşılan şemayı değiştirmedi. Saha doğrulaması ve canlı sağlayıcı izinleri bekleniyor.

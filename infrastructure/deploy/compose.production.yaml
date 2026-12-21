@@ -2,7 +2,7 @@ name: freightos-deploy
 
 services:
   caddy:
-    image: caddy:2.9-alpine
+    image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     ports:
       - "${HTTP_PORT:-80}:80"
@@ -25,7 +25,7 @@ services:
     cpus: 0.50
 
   database:
-    image: postgis/postgis:17-3.5
+    image: postgis/postgis:17-3.6@sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-freightos}
@@ -46,7 +46,7 @@ services:
       - no-new-privileges:true
 
   clamav:
-    image: clamav/clamav:1.4
+    image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     restart: unless-stopped
     environment:
       CLAMAV_NO_FRESHCLAMD: "false"
@@ -180,7 +180,7 @@ services:
 
   backup:
     profiles: ["backup"]
-    image: postgis/postgis:17-3.5
+    image: postgis/postgis:17-3.6@sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095
     restart: "no"
     environment:
       PGHOST: database
