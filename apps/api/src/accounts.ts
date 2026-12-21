@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Injectable, Module, Patch, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Injectable, Module, Patch, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   accountProfileInput, accountProfileSchema, acknowledgementSchema, changePasswordSchema, mailRequestSchema,
@@ -8,6 +8,7 @@ import {
 import { Prisma, type UserTokenKind } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import type { Response } from 'express';
+import { CONFIG, ConfigModule, type Config } from './config';
 import { verify } from 'argon2';
 import { createToken, tokenDigest } from './account-tokens';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
@@ -26,7 +27,8 @@ function serializeProfile(record: Prisma.UserGetPayload<{ select: typeof profile
 
 @Injectable()
 class Accounts {
-  constructor(private readonly db: Database, private readonly audit: AuditLogs, private readonly mail: LocalMail) {}
+  constructor(private readonly db: Database, private readonly audit: AuditLogs, private readonly mail: LocalMail,
+    @Inject(CONFIG) private readonly config: Config) {}
 
   async register(input: Registration, request: ApiRequest) {
     await this.mail.ready();
@@ -134,7 +136,7 @@ class Accounts {
       await this.audit.record(request, 'SESSION_REVOKED', {}, tx);
     });
     response.cookie(sessionCookie, token, {
-      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/api/v1',
+      httpOnly: true, secure: this.config.secureCookies, sameSite: 'strict', path: '/api/v1',
       expires: request.session!.expiresAt,
     });
     return acknowledged;
@@ -243,7 +245,7 @@ class AccountController {
 }
 
 @Module({
-  imports: [AuthModule, AuditLogsModule, DatabaseModule, LocalMailModule],
+  imports: [ConfigModule, AuthModule, AuditLogsModule, DatabaseModule, LocalMailModule],
   controllers: [AccountController], providers: [Accounts],
 })
 export class AccountsModule {}

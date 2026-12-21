@@ -3,7 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
-  Module,
+  Inject, Module,
   Post,
   Req,
   Res,
@@ -12,6 +12,7 @@ import {
 import { randomBytes } from 'node:crypto';
 import type { Response } from 'express';
 import { sessionCookie, sessionToken } from './auth';
+import { CONFIG, ConfigModule, type Config } from './config';
 import { verify } from 'argon2';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
@@ -131,7 +132,8 @@ const decision = z.object({ id: z.uuid(), approve: z.boolean() }).strict();
 
 @Controller('security')
 class SecurityController {
-  constructor(private db: Database) {}
+  constructor(private db: Database,
+    @Inject(CONFIG) private readonly config: Config) {}
 
   @Get('status')
   @OrganizationAccess('trust-self')
@@ -256,7 +258,7 @@ class SecurityController {
     );
     if (!result) throw new ForbiddenException();
     response.cookie(sessionCookie, result.token, {
-      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/api/v1', expires: result.end,
+      httpOnly: true, secure: this.config.secureCookies, sameSite: 'strict', path: '/api/v1', expires: result.end,
     });
     return { codes: result.codes, expiresAt: result.expiresAt };
   }
@@ -332,5 +334,5 @@ class SecurityController {
     });
   }
 }
-@Module({ imports: [AuthorizationModule], controllers: [SecurityController] })
+@Module({ imports: [ConfigModule, AuthorizationModule], controllers: [SecurityController] })
 export class TrustSecurityModule {}

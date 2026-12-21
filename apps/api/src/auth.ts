@@ -29,7 +29,8 @@ export function sessionToken(request: ApiRequest) {
 class AuthService implements OnModuleInit {
   private dummyHash!: string;
 
-  constructor(private readonly db: Database, private readonly users: Users, private readonly audit: AuditLogs) {}
+  constructor(private readonly db: Database, private readonly users: Users, private readonly audit: AuditLogs,
+    @Inject(CONFIG) private readonly config: Config) {}
 
   async onModuleInit() {
     this.dummyHash = await hashPassword(randomBytes(32).toString('base64url'));
@@ -38,7 +39,7 @@ class AuthService implements OnModuleInit {
   async login(input: Login, request: ApiRequest) {
     const user = await this.users.credentials(input.email);
     const verified = await argon2.verify(user?.passwordHash ?? this.dummyHash, input.password);
-    if (!verified || !user || user.disabledAt || (process.env.NODE_ENV === 'production' && user.email.endsWith('.test'))) {
+    if (!verified || !user || user.disabledAt || (this.config.nodeEnv === 'production' && user.email.endsWith('.test'))) {
       await this.audit.record(request, 'LOGIN_FAILED', { actorId: user?.id });
       throw new UnauthorizedException();
     }
@@ -92,7 +93,7 @@ class AuthService implements OnModuleInit {
       where: { tokenHash: digest(token), revokedAt: null, updatedAt: { gt: idleCutoff }, expiresAt: { gt: now }, user: { disabledAt: null } },
       select: { id: true, userId: true, updatedAt: true, expiresAt: true, user: { select: { email: true } } },
     });
-    if (process.env.NODE_ENV === 'production' && session?.user.email.endsWith('.test')) return;
+    if (this.config.nodeEnv === 'production' && session?.user.email.endsWith('.test')) return;
     // Bound writes for busy clients. Background identity polling must not extend sessions.
     if (session && !request.path.endsWith('/auth/me') && now.getTime() - session.updatedAt.getTime() >= 60_000) {
       const touched = await this.db.session.updateMany({
