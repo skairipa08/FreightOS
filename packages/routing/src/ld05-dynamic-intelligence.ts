@@ -847,3 +847,110 @@ export function buildDynamicCpieComparison(
 
   return results;
 }
+
+export interface RoadClosureEventInput {
+  roadCode?: string | null;
+  corridorLabel?: string | null;
+  provincePlateCode?: number | null;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'SEVERE' | string;
+  reason?: string | null;
+  observedAtIso: string;
+  expiresAtIso?: string | null;
+  sourceProvider: string;
+}
+
+export interface RoadClosureEvaluationResult {
+  activeClosures: RoadClosureEventInput[];
+  staleClosuresIgnored: number;
+  uncoveredProvinces: number[];
+  restrictionGuaranteeStatus: 'VERIFIED' | 'PARTIAL_UNVERIFIED' | 'UNAVAILABLE';
+  warnings: string[];
+}
+
+const REQUIRED_TRUCK_DIMENSIONS = ['height', 'width', 'length', 'weight'] as const;
+
+export function evaluateRoadClosuresAndRestrictions(params: {
+  routeProvincePlates: readonly number[];
+  roadNames: readonly string[];
+  closures: readonly RoadClosureEventInput[];
+  nowIso: string;
+  maxClosureAgeHours?: number;
+  checkedDimensions?: readonly string[];
+  hasIstanbulLiveProxy?: boolean;
+}): RoadClosureEvaluationResult {
+  const maxAgeHours = params.maxClosureAgeHours ?? 24;
+  const nowMs = Date.parse(params.nowIso);
+  const platesSet = new Set(params.routeProvincePlates);
+  const normalizedRoads = params.roadNames
+    .map(r => r.trim().toUpperCase())
+    .filter(r => r.length >= 2);
+
+  const activeClosures: RoadClosureEventInput[] = [];
+  let staleClosuresIgnored = 0;
+
+  for (const closure of params.closures) {
+    const obsMs = Date.parse(closure.observedAtIso);
+    if (!Number.isFinite(obsMs) || (Number.isFinite(nowMs) && (nowMs - obsMs) / 3_600_000 > maxAgeHours)) {
+      staleClosuresIgnored += 1;
+      continue;
+    }
+    if (closure.expiresAtIso) {
+      const expMs = Date.parse(closure.expiresAtIso);
+      if (Number.isFinite(expMs) && Number.isFinite(nowMs) && expMs < nowMs) {
+        staleClosuresIgnored += 1;
+        continue;
+      }
+    }
+
+    const plateMatches =
+      closure.provincePlateCode !== null
+      && closure.provincePlateCode !== undefined
+      && platesSet.has(closure.provincePlateCode);
+    const code = (closure.roadCode ?? '').trim().toUpperCase();
+    const corridor = (closure.corridorLabel ?? '').trim().toUpperCase();
+    const roadMatches =
+      (code.length >= 2 && normalizedRoads.some(r => r.includes(code) || code.includes(r)))
+      || (corridor.length >= 2 && normalizedRoads.some(r => r.includes(corridor) || corridor.includes(r)));
+
+    if (plateMatches || roadMatches) {
+      activeClosures.push(closure);
+    }
+  }
+
+  // Istanbul (34) is the only province with a citywide live index proxy (IBB).
+  const uncoveredProvinces = Array.from(platesSet).filter(
+    plate => plate !== 34 || !params.hasIstanbulLiveProxy,
+  );
+
+  const warnings: string[] = [];
+  for (const c of activeClosures) {
+    const label = (c.roadCode || c.corridorLabel || (c.provincePlateCode ? `TR-${c.provincePlateCode}` : 'UNKNOWN')).toUpperCase();
+    warnings.push(`KGM_CLOSURE_ON_CORRIDOR:${label}:${c.severity.toUpperCase()}`);
+  }
+  if (uncoveredProvinces.some(p => p !== 34)) {
+    warnings.push(`NATIONAL_TRAFFIC_FLOW_UNAVAILABLE:${uncoveredProvinces.filter(p => p !== 34).sort((a, b) => a - b).join(',')}`);
+  }
+  if (staleClosuresIgnored > 0) {
+    warnings.push(`STALE_ROAD_CLOSURES_IGNORED:${staleClosuresIgnored}`);
+  }
+
+  const checkedSet = new Set((params.checkedDimensions ?? []).map(d => d.toLowerCase()));
+  const allDimsChecked = REQUIRED_TRUCK_DIMENSIONS.every(d => checkedSet.has(d));
+  let restrictionGuaranteeStatus: RoadClosureEvaluationResult['restrictionGuaranteeStatus'];
+  if (!allDimsChecked) {
+    restrictionGuaranteeStatus = checkedSet.size > 0 ? 'PARTIAL_UNVERIFIED' : 'UNAVAILABLE';
+    warnings.push('TRUCK_RESTRICTIONS_UNVERIFIED_DIMENSIONS');
+  } else if (activeClosures.length > 0) {
+    restrictionGuaranteeStatus = 'PARTIAL_UNVERIFIED';
+  } else {
+    restrictionGuaranteeStatus = 'VERIFIED';
+  }
+
+  return {
+    activeClosures,
+    staleClosuresIgnored,
+    uncoveredProvinces,
+    restrictionGuaranteeStatus,
+    warnings,
+  };
+}

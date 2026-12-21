@@ -918,6 +918,16 @@ export class RoutingService {
           ibbLiveTrafficIndex: trafficSum.ibbLive?.trafficIndex ?? null,
           ibbObservedAtIso: trafficSum.ibbLive?.observedAt ?? null,
           weatherSnapshots: weatherRows,
+          roadClosures: (trafficSum.closures ?? []).map(c => ({
+            roadCode: c.roadName ?? null,
+            corridorLabel: c.corridorRef ?? null,
+            provincePlateCode: null,
+            severity: c.severity,
+            reason: c.reason ?? null,
+            observedAtIso: c.observedAt,
+            expiresAtIso: null,
+            sourceProvider: 'KGM_ROAD_CLOSURES',
+          })),
         };
         const ibbBucket = trafficSum.ibbLive
           ? `${trafficSum.ibbLive.trafficIndex}:${trafficSum.ibbLive.observedAt.slice(0, 15)}`
@@ -925,7 +935,10 @@ export class RoutingService {
         const wxHash = weatherRows.length > 0
           ? deterministicDigest(weatherRows.slice(0, 20).map(w => `${w.gridLat},${w.gridLon}@${w.validAt}`).join('|')).slice(0, 12)
           : 'NO_WX';
-        liveDynamicKey = `${ibbBucket}|${wxHash}`;
+        const closureHash = (trafficSum.closures?.length ?? 0) > 0
+          ? deterministicDigest(trafficSum.closures.map(c => `${c.observationKey}:${c.severity}`).sort().join('|')).slice(0, 12)
+          : 'NO_CL';
+        liveDynamicKey = `${ibbBucket}|${wxHash}|${closureHash}`;
       } catch {
         liveDynamicContext = null;
       }

@@ -53,6 +53,8 @@ import {
   evaluateWeatherRoadRisk,
   extractRouteTurkeyProvincePlates,
   sampleWeatherAlongRouteAtEtas,
+  evaluateRoadClosuresAndRestrictions,
+  type RoadClosureEventInput,
 } from './ld05-dynamic-intelligence';
 import {
   areSameCityDifferentAddresses,
@@ -143,6 +145,7 @@ export interface LiveDynamicContext {
   ibbLiveTrafficIndex?: number | null;
   ibbObservedAtIso?: string | null;
   weatherSnapshots?: readonly LiveDynamicWeatherPoint[];
+  roadClosures?: readonly RoadClosureEventInput[];
 }
 
 export interface EngineCalculateOptions {
@@ -1981,6 +1984,26 @@ export class TruckRoutingEngine {
                 dynamicWarnings.push(`WEATHER_RISK_ETA:${worstRisk}:UNCALIBRATED_ENGINEERING_ESTIMATE`);
               } else if (weatherAlreadyApplied) {
                 dynamicWarnings.push('WEATHER_DOUBLE_COUNT_PREVENTED');
+              }
+
+              const routeRoadNames = Array.from(
+                new Set(finalLegs.flatMap(l => l.segments.map(s => s.roadName).filter((n): n is string => Boolean(n)))),
+              );
+              const checkedDims = Array.from(new Set(finalLegs.flatMap(l => l.restrictions.checkedDimensions)));
+              const closureEval = evaluateRoadClosuresAndRestrictions({
+                routeProvincePlates: geomPlates,
+                roadNames: routeRoadNames,
+                closures: liveCtx.roadClosures ?? [],
+                nowIso,
+                checkedDimensions: checkedDims,
+                hasIstanbulLiveProxy:
+                  istShare.touchesIstanbul
+                  && liveCtx.ibbLiveTrafficIndex !== null
+                  && liveCtx.ibbLiveTrafficIndex !== undefined
+                  && !trafficEval.doubleCountPrevented,
+              });
+              for (const cw of closureEval.warnings) {
+                dynamicWarnings.push(cw);
               }
 
               const FIXED_CATS = new Set([
