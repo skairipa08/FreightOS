@@ -918,13 +918,23 @@ export class RoutingService {
     if (this.liveData && provincePlates.length > 0 && (options.includeTraffic || options.includeWeather)) {
       try {
         const [trafficSum, weatherRows] = await Promise.all([
-          options.includeTraffic ? this.liveData.getTrafficSummary() : Promise.resolve({ ibbLive: null }),
+          options.includeTraffic ? this.liveData.getTrafficSummary() : Promise.resolve({ ibbLive: null, closures: [] }),
           options.includeWeather ? this.liveData.getWeatherSummary() : Promise.resolve([]),
         ]);
         liveDynamicContext = {
           ibbLiveTrafficIndex: trafficSum.ibbLive?.trafficIndex ?? null,
           ibbObservedAtIso: trafficSum.ibbLive?.observedAt ?? null,
           weatherSnapshots: weatherRows,
+          roadClosures: (trafficSum.closures ?? []).map(c => ({
+            roadCode: c.roadName ?? null,
+            corridorLabel: c.corridorRef ?? null,
+            provincePlateCode: null,
+            severity: c.severity,
+            reason: c.reason ?? null,
+            observedAtIso: c.observedAt,
+            expiresAtIso: null,
+            sourceProvider: 'KGM_ROAD_CLOSURES',
+          })),
         };
         const obsMs = trafficSum.ibbLive?.observedAt ? Date.parse(trafficSum.ibbLive.observedAt) : NaN;
         const ibbBucket = trafficSum.ibbLive
@@ -938,7 +948,10 @@ export class RoutingService {
                 .join('|'),
             ).slice(0, 16)
           : 'NO_WX';
-        liveDynamicKey = `${ibbBucket}|${wxHash}`;
+        const closureHash = (trafficSum.closures?.length ?? 0) > 0
+          ? deterministicDigest(trafficSum.closures.map(c => `${c.observationKey}:${c.severity}`).sort().join('|')).slice(0, 12)
+          : 'NO_CL';
+        liveDynamicKey = `${ibbBucket}|${wxHash}|${closureHash}`;
       } catch {
         liveDynamicContext = null;
       }
