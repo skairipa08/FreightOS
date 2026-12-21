@@ -1,5 +1,7 @@
 'use client';
 
+import { FactorReplacement } from '@/features/accounts/factor-replacement';
+
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
@@ -120,7 +122,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
         emailLinkToken.current = '';
         setMessage(t.verified);
       } else if (screen === 'reset') {
-        await accountApi.reset(resetPasswordSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current, password, passwordConfirmation }));
+        await accountApi.reset(resetPasswordSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current, code: formValue(data, 'code') || undefined, password, passwordConfirmation }));
         emailLinkToken.current = '';
         setMessage(t.resetDone);
         form.reset();
@@ -172,7 +174,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
                 <FormField label={t.email}><input name="email" required type="email" maxLength={254} aria-invalid={invalidFields.includes('email') || undefined} autoComplete={screen === 'login' ? 'username' : 'email'} /></FormField>}
               {(screen === 'login' || screen === 'register' || screen === 'reset') &&
                 <PasswordField name="password" label={t.password} current={screen === 'login'} invalid={invalidFields.includes('password')} />}
-              {screen === 'login' && mfaRequired && <label>{locale === 'tr' ? 'Doğrulama veya kurtarma kodu' : locale === 'de' ? 'Bestätigungs- oder Wiederherstellungscode' : 'Authenticator or recovery code'}
+              {(screen === 'login' || screen === 'reset') && mfaRequired && <label>{locale === 'tr' ? 'Doğrulama veya kurtarma kodu' : locale === 'de' ? 'Bestätigungs- oder Wiederherstellungscode' : 'Authenticator or recovery code'}
         <input name="code" type="password" required autoComplete="one-time-code" maxLength={32} />
       </label>}
               {(screen === 'register' || screen === 'reset') &&
@@ -187,6 +189,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
                 screen === 'onboarding' ? t.continue : t[screen]}</Button>
               {screen === 'invite' && <Button type="submit" className="secondary" data-action="signin" disabled={pending}>{t.login}</Button>}
             </form>
+            {screen === 'login' && mfaRequired && <FactorReplacement />}
             {screen === 'verify' && (
               <form className="private-panel private-login" onSubmit={submit}>
                 <FormField label={t.email}><input name="email" required type="email" autoComplete="email" /></FormField>

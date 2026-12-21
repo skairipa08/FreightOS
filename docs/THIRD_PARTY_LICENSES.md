@@ -192,3 +192,9 @@ Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu al�
 - **İBB Açık Veri Portalı (`data.ibb.gov.tr`, `tkmservices.ibb.gov.tr`, `api.ibb.gov.tr`):** *Istanbul Metropolitan Municipality Open Data License* (kaynak atfı ile kullanılır).
 - **KGM Trafiğe Kapalı Yollar (`www.kgm.gov.tr/.../TrafigeKapaliYollar.aspx`):** Resmî kamu yol durumu bülteni.
 - **MET Norway Locationforecast 2.0 (`api.met.no`):** **CC BY 4.0** (gerçek `User-Agent` iletişim adresi ile ticari kullanıma açık; kaynak atfı zorunludur).
+
+## SEC-02-FIX offline screening data
+
+- common-passwords.sha256-128 derives from the [Django 5.2 validator data](https://github.com/django/django/tree/9e7cc2b628fe8fd3895986af9b7fc9525034c1b0/django/contrib/auth), © Django Software Foundation and individual contributors. [BSD terms](../apps/api/assets/DJANGO-LICENSE.txt). The validator credits [Royce Williams](https://gist.github.com/roycewilliams/226886fd01572964e1431ac8afc999ce) and the [Pwned Passwords](https://haveibeenpwned.com/Passwords) v6 common subset by Troy Hunt. This is a sorted digest adaptation.
+- long-passwords.sha256-128 is separately licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Adapted from [Probable-Wordlists](https://github.com/berzerk0/Probable-Wordlists) by berzerk0 via [Gordon Chan's password_blocklist data](https://github.com/gchan/password_blocklist/tree/e0ae45e389036dbb7efd3c30b1cf7c52611220ce). Changes include length and character filtering, case folding, deduplication, digest conversion and sorting. No Ruby code is used.
+- See [snapshot manifest](security/SEC02_FIX.md). No added executable dependency.

@@ -7,6 +7,7 @@ const providerEnum = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.url().refine(value => ['postgres:', 'postgresql:'].includes(new URL(value).protocol)),
+  TRUSTED_INGRESS_IP: z.ipv4().optional(),
   API_HOST: z.string().min(1).default('127.0.0.1'),
   API_PORT: z.string().regex(/^\d{1,5}$/).transform(Number).pipe(z.number().int().min(1).max(65535)).default(3001),
   WEB_ORIGINS: z.string().default('http://localhost:3000').transform(value => value.split(',').map(part => part.trim()))
@@ -138,6 +139,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
 
   return {
     nodeEnv: config.NODE_ENV,
+    trustedIngress: config.TRUSTED_INGRESS_IP,
     databaseUrl: config.DATABASE_URL,
     host: config.API_HOST,
     port: config.API_PORT,

@@ -95,7 +95,7 @@ import {
 } from '@freightos/contracts';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { SessionGuard } from './auth';
+import { SensitiveRead, SessionGuard } from './auth';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { CmrService } from './cmr';
 import { ConfigModule } from './config';
@@ -174,6 +174,7 @@ class DocumentsController {
   }
 
   @Get('download/:token')
+  @SensitiveRead()
   @UseGuards(SessionGuard)
   @Contract({ auth: true, errors: [403, 404, 409] })
   async downloadByToken(
@@ -557,6 +558,7 @@ class CmrController {
   }
 
   @Get(':id/pdf')
+  @SensitiveRead()
   @ApiParam(idParam)
   @OrganizationAccess('read')
   @Contract({ ...scoped })

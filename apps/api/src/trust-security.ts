@@ -18,7 +18,7 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { base32, seal, consumeFactor } from './mfa';
 import { tokenDigest } from './account-tokens';
-import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { AuthorizationModule, FactorAccess, OrganizationAccess } from './authorization';
 import { Database } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 
@@ -43,6 +43,13 @@ function canonical(value: unknown): string {
     );
   }
   return JSON.stringify(value);
+}
+
+async function verifiedMember(tx: Tx, userId: string, organizationId: string) {
+  return tx.organizationMembership.findFirst({
+    where: { userId, organizationId, user: { disabledAt: null, emailVerifiedAt: { not: null } } },
+    select: { userId: true },
+  });
 }
 
 async function eligible(tx: Tx, userId: string, organizationId: string) {
@@ -136,18 +143,18 @@ class SecurityController {
     @Inject(CONFIG) private readonly config: Config) {}
 
   @Get('status')
-  @OrganizationAccess('trust-self')
+  @FactorAccess()
   async status(@Req() req: ApiRequest) {
     const { userId, organizationId } = req.scope!;
     const admin = await eligible(this.db, userId, organizationId);
-    const elevated = admin && (await fresh(this.db, req));
+    const elevated = await fresh(this.db, req);
     const alerts = await this.db.securityEvent.findMany({
       where: { userId, OR: [{ organizationId }, { organizationId: null }] },
       orderBy: { createdAt: 'desc' },
       take: 20,
       select: { kind: true, createdAt: true, id: true },
     });
-    const tickets = elevated
+    const tickets = admin && elevated
       ? await this.db.securityApproval.findMany({
           where: { organizationId, expiresAt: { gt: new Date() }, state: { in: ['PENDING', 'APPROVED'] } },
           orderBy: { createdAt: 'desc' },
@@ -169,7 +176,7 @@ class SecurityController {
 
   private async authenticate(req: ApiRequest, password: string) {
     const { userId, organizationId } = req.scope!;
-    if (!(await eligible(this.db, userId, organizationId))) throw new ForbiddenException();
+    if (!(await verifiedMember(this.db, userId, organizationId))) throw new ForbiddenException();
     const user = await this.db.user.findUniqueOrThrow({
       where: { id: userId },
       select: { passwordHash: true },
@@ -185,12 +192,12 @@ class SecurityController {
       where: { id: req.session!.id, userId, tokenHash: tokenDigest(sessionToken(req)!), revokedAt: null, expiresAt: { gt: new Date() },
         user: { disabledAt: null, passwordHash } },
     });
-    if (!session || !(await eligible(tx, userId, organizationId))) throw new ForbiddenException();
+    if (!session || !(await verifiedMember(tx, userId, organizationId))) throw new ForbiddenException();
     return session;
   }
 
   @Post('enroll')
-  @OrganizationAccess('team')
+  @FactorAccess()
   async enroll(
     @Req() req: ApiRequest,
     @Body(new SchemaPipe(z.object({ password }).strict())) input: { password: string },
@@ -218,7 +225,7 @@ class SecurityController {
   }
 
   @Post('challenge')
-  @OrganizationAccess('team')
+  @FactorAccess()
   async challenge(@Res({ passthrough: true }) response: Response, @Req() req: ApiRequest, @Body(new SchemaPipe(challenge)) input: z.infer<typeof challenge>) {
     const passwordHash = await this.authenticate(req, input.password);
     const { userId } = req.scope!;

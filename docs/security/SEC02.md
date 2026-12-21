@@ -22,3 +22,7 @@ Stacked on accepted 854b2cdf647e8c1fa7a04ee878173b7c34bf31d5 (PR #56). Fetched m
 ## Validation correction
 
 At bce10f07937084e07cdad1d36d4ef6bbf21627e7 Security passed. Quality reached the document quarantine integration test, which temporarily switches NODE_ENV for the quarantine decision. Reading that mutable variable again for authentication denied the synthetic session with 401 before the expected quarantine 403. Identity checks and rotated cookie flags now use validated startup configuration. The original test and production restrictions are unchanged. API compilation, targeted ESLint and 17 tests passed with node --test --test-concurrency=1 dist/test/documents.integration.test.js dist/test/accounts.integration.test.js dist/test/security.integration.test.js in the isolated fixture. See PR checks for the corrected revision.
+
+## SEC-02-FIX
+
+[Review corrections, updated policy and tests](SEC02_FIX.md) supersede the earlier activity, factor replacement, password and ingress descriptions above.

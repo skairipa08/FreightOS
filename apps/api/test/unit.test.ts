@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { open, seal } from '../src/mfa';
+import { screenPassword } from '../src/password-policy';
+import { clientBucket } from '../src/identity-limit';
+import { requiresElevation } from '../src/authorization';
+import { clockStep, validTotp, totp, open, seal } from '../src/mfa';
 import { locationAccess, TripLocations } from '../src/trip-location';
 import { MetNorwayAdapter } from '@freightos/routing';
 import { readTruckRoutes } from '../src/marketplace-routes';
@@ -124,5 +127,45 @@ test('MFA envelopes enforce canonical length, identity binding and authenticatio
   } finally {
     if (original === undefined) delete process.env.SECURITY_MFA_KEY;
     else process.env.SECURITY_MFA_KEY = original;
+  }
+});
+
+test('offline screening blocks breached, repeated, padded and contextual credentials without rejecting unrelated passphrases', () => {
+  const email = 'exampleperson@fixture.test';
+  for (const value of ['password', 'passwordpassword', 'Password123456789!', 'Freight-OS-2027!', 'exampleperson-2027!']) {
+    assert.throws(() => screenPassword(value, email));
+  }
+  assert.doesNotThrow(() => screenPassword('pines over a stormy harbour', email));
+});
+
+test('TOTP uses one half-open interval and checks bytes before constant-time comparison', () => {
+  const seed = Buffer.from('12345678901234567890');
+  const value = totp(seed, 1);
+  for (const ms of [29999, 30000, 59999, 60000]) {
+    assert.equal(validTotp(seed, clockStep(ms, ms), value), ms >= 30000 && ms < 60000);
+  }
+  assert.equal(clockStep(30000, 32000), 1);
+  for (const ms of [27999, 32001, NaN, Infinity]) assert.throws(() => clockStep(30000, ms));
+  for (const bad of ['１２３４５６', 'é23456', '12345😀', '123456\n', '1234\u000056', '12345\ud800']) {
+    assert.equal(validTotp(seed, 1, bad), false);
+  }
+});
+
+test('only the single verified Caddy peer can partition client buckets', () => {
+  const ingress = '172.30.253.254';
+  assert.equal(clientBucket('192.0.2.1', '192.0.2.2', ingress), '192.0.2.1');
+  assert.equal(clientBucket('::ffff:' + ingress, '192.0.2.2', ingress), '192.0.2.2');
+  assert.equal(clientBucket(ingress, '192.0.2.2, 192.0.2.3', ingress), ingress);
+  assert.equal(clientBucket(ingress, '192.0.2.2'), ingress);
+  assert.notEqual(clientBucket(ingress, '192.0.2.2', ingress), clientBucket(ingress, '192.0.2.3', ingress));
+  assert.equal(clientBucket(ingress, '2001:db8::1', ingress), clientBucket(ingress, '2001:db8::2', ingress));
+});
+
+test('non-platform sensitive role policy is independent of platform allowlists', () => {
+  for (const role of ['OWNER', 'ADMIN', 'ACCOUNTANT', 'DISPATCHER'] as const) {
+    assert.equal(requiresElevation(role, 'trust-self', 'POST'), true);
+    assert.equal(requiresElevation(role, 'finance-export', 'GET'), true);
+    assert.equal(requiresElevation(role, 'write', 'PATCH'), true);
+    assert.equal(requiresElevation(role, 'read', 'GET'), false);
   }
 });

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Injectable, Module, Patch, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, Body, Controller, Get, HttpCode, Inject, Injectable, Module, Patch, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   accountProfileInput, accountProfileSchema, acknowledgementSchema, changePasswordSchema, mailRequestSchema,
@@ -9,10 +9,12 @@ import { Prisma, type UserTokenKind } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import type { Response } from 'express';
 import { CONFIG, ConfigModule, type Config } from './config';
+import { consumeFactor } from './mfa';
+import { screenPassword } from './password-policy';
 import { verify } from 'argon2';
 import { createToken, tokenDigest } from './account-tokens';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
-import { AuthModule, SessionGuard, hashPassword, sessionCookie, sessionToken } from './auth';
+import { AuthModule, SessionGuard, hashPassword, sensitiveRoles, sessionCookie, sessionToken } from './auth';
 import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 import { LocalMail, LocalMailModule } from './local-mail';
@@ -25,12 +27,29 @@ function serializeProfile(record: Prisma.UserGetPayload<{ select: typeof profile
   return { ...values, emailVerified: Boolean(emailVerifiedAt) };
 }
 
+async function requireAccountProof(tx: Prisma.TransactionClient, request: ApiRequest, enrolled: boolean, config: Config) {
+  if (!enrolled) {
+    if (config.nodeEnv === 'production' && await tx.organizationMembership.findFirst({
+      where: { userId: request.session!.userId, role: { in: sensitiveRoles } },
+    })) throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'İki aşamalı doğrulama gerekli.' });
+    return;
+  }
+  const { id, userId } = request.session!;
+  const session = await tx.session.findFirst({
+    where: { id, userId, tokenHash: tokenDigest(sessionToken(request)!), revokedAt: null,
+      expiresAt: { gt: new Date() }, user: { disabledAt: null } },
+  });
+  const proof = session && await tx.securityElevation.deleteMany({ where: { sessionId: id, expiresAt: { gt: new Date() } } });
+  if (!proof?.count) throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'Güncel iki aşamalı doğrulama gerekli.' });
+}
+
 @Injectable()
 class Accounts {
   constructor(private readonly db: Database, private readonly audit: AuditLogs, private readonly mail: LocalMail,
     @Inject(CONFIG) private readonly config: Config) {}
 
   async register(input: Registration, request: ApiRequest) {
+    screenPassword(input.password, input.email, input.firstName, input.lastName);
     await this.mail.ready();
     const passwordHash = await hashPassword(input.password);
     const { token, ...record } = createToken(24 * 60);
@@ -93,27 +112,36 @@ class Accounts {
   async resetPassword(input: ResetPassword, request: ApiRequest) {
     const tokenHash = tokenDigest(input.token);
     const valid = await this.db.userActionToken.findUnique({
-      where: { tokenHash, kind: 'RESET_PASSWORD', consumedAt: null, expiresAt: { gt: new Date() } }, select: { userId: true },
+      where: { tokenHash, kind: 'RESET_PASSWORD', consumedAt: null, expiresAt: { gt: new Date() } },
+      select: { userId: true, user: { select: { email: true, firstName: true, lastName: true } } },
     });
     if (!valid) throw new BadRequestException({ fields: ['token'] });
+    screenPassword(input.password, valid.user.email, valid.user.firstName, valid.user.lastName);
     const passwordHash = await hashPassword(input.password);
-    await this.db.$transaction(async tx => {
+    const completed = await this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "userId" FROM "UserActionToken" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${valid.userId}::uuid FOR UPDATE`;
+      const factor = await tx.securityFactor.findUnique({ where: { userId: valid.userId } });
+      if (factor?.enabled && (!input.code || !await consumeFactor(tx, factor, input.code))) return false;
       const userId = await this.consume(tx, input.token, 'RESET_PASSWORD');
       await tx.user.update({ where: { id: userId, disabledAt: null }, data: { passwordHash } });
       await tx.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
       await this.audit.record(request, 'PASSWORD_RESET', { actorId: userId }, tx);
       await this.audit.record(request, 'SESSION_REVOKED', { actorId: userId }, tx);
+      return true;
     });
+    if (!completed) throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'İki aşamalı doğrulama gerekli.' });
     return acknowledged;
   }
 
   async changePassword(input: ChangePassword, request: ApiRequest, response: Response) {
     const userId = request.session!.userId;
-    const user = await this.db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+    const user = await this.db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true, email: true, firstName: true, lastName: true } });
     if (!await verify(user.passwordHash, input.currentPassword)) {
       await this.audit.denied(request);
       throw new UnauthorizedException();
     }
+    screenPassword(input.password, user.email, user.firstName, user.lastName);
     const passwordHash = await hashPassword(input.password);
     const token = randomBytes(32).toString('base64url');
     await this.db.$transaction(async tx => {
@@ -121,10 +149,11 @@ class Accounts {
       const changed = await tx.user.updateMany({ where: { id: userId, passwordHash: user.passwordHash, disabledAt: null }, data: { passwordHash } });
       if (!changed.count) throw new UnauthorizedException();
       const factor = await tx.securityFactor.findUnique({ where: { userId } });
+      await requireAccountProof(tx, request, Boolean(factor?.enabled), this.config);
       const rotated = await tx.session.updateMany({
         where: { id: request.session!.id, userId, revokedAt: null, tokenHash: tokenDigest(sessionToken(request)!),
           expiresAt: { gt: new Date() },
-          ...(factor?.enabled ? { createdAt: { gt: new Date(Date.now() - 600000) } } : {}) },
+          },
         data: { tokenHash: tokenDigest(token) },
       });
       if (!rotated.count) throw new UnauthorizedException();
@@ -162,6 +191,10 @@ class Accounts {
 
   async revokeOthers(request: ApiRequest) {
     await this.db.$transaction(async tx => {
+      const userId = request.session!.userId;
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
+      const factor = await tx.securityFactor.findUnique({ where: { userId } });
+      await requireAccountProof(tx, request, Boolean(factor?.enabled), this.config);
       await tx.session.updateMany({
         where: { userId: request.session!.userId, revokedAt: null, id: { not: request.session!.id } },
         data: { revokedAt: new Date() },

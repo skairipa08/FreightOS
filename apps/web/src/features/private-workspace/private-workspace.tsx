@@ -1,7 +1,9 @@
 'use client';
 
+import { FactorReplacement } from '@/features/accounts/factor-replacement';
+
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { idSchema, marketProfile, type Identity } from '@freightos/contracts';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -50,6 +52,23 @@ function SessionWorkspace() {
     queryKey: ['identity'], queryFn: ({ signal }) => privateApi.me(signal), refetchInterval: 60_000,
   });
   const [signingIn, setSigningIn] = useState(false);
+  const identityId = identity.data?.id;
+  useEffect(() => {
+    if (!identityId) return;
+    let last = 0;
+    function active(event: Event) {
+      if (!event.isTrusted || document.hidden || Date.now() - last < 60_000) return;
+      last = Date.now();
+      void request('/auth/activity', null, { method: 'POST', body: {} }).catch(() =>
+        client.invalidateQueries({ queryKey: ['identity'] }));
+    }
+    document.addEventListener('pointerdown', active);
+    document.addEventListener('keydown', active);
+    return () => {
+      document.removeEventListener('pointerdown', active);
+      document.removeEventListener('keydown', active);
+    };
+  }, [identityId, client]);
   const [loginError, setLoginError] = useState('');
   const signOut = useMutation({
     mutationFn: async () => {
@@ -102,6 +121,7 @@ function SessionWorkspace() {
       {loginError && <p role="alert">{loginError}</p>}
       <Button type="submit" disabled={signingIn}>{signingIn ? t.loading : t.login}</Button>
     </form>
+    {mfaRequired && <FactorReplacement />}
     <div className="private-actions account-links"><Link href="/register">{t.register}</Link><Link href="/forgot-password">{t.forgot}</Link></div>
   </AccessShell>;
   if (identity.error || !identity.data) return <AccessShell title={t.workspace}>

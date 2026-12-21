@@ -1,0 +1,28 @@
+# SEC-02-FIX · PR #57 review evidence
+
+Resumed c457d4aa53efe0e8d9e5a9f27b8dfa243b31366f in the SEC worktree. Stacked parent codex/sec-01 remains 854b2cdf647e8c1fa7a04ee878173b7c34bf31d5. Fetched main 2826ee7376e62f5d3b221d2c31a98d29cd56da07 includes concurrent #55. Its new modules remain outside this delta and need integration review. No merge or production access.
+
+## Offline snapshot manifest
+
+[Attribution and terms](../THIRD_PARTY_LICENSES.md) apply to each separate asset. Files contain sorted lowercase hex prefixes of SHA-256 (128 bits), one per LF-terminated line. These are public screening data only. User passwords are stored with the existing salted Argon2id implementation. The application verifies both snapshot checksums before serving requests. There is no network lookup or fallback.
+
+| Source revision and input | Input SHA-256 | Selection and output SHA-256 |
+| --- | --- | --- |
+| Django 9e7cc2b628fe8fd3895986af9b7fc9525034c1b0 common-passwords.txt.gz | 3c1baed62596de36860824eb3f436d5932d37ca8b06e59df78f5a44ec175afe4 | 19,640 distinct entries from the decompressed UTF-8 lines. e64a6e53f4f3c13a879c662b370a3667ad6cee2973fac562cfaf29e6473e31df |
+| password_blocklist e0ae45e389036dbb7efd3c30b1cf7c52611220ce XL data, Git blob 57cf3719a5056517a0d28546bbeac80bb66d2181 | b14b8b3afd540e43c673f2b3ee9c96028564fb04ec59259a18dc5c417a2fca73 | First 3,000 distinct case-folded entries in source order with 15–128 printable ASCII characters and no edge whitespace. cc03f746900ccdc4935e5bfb3e37035d6e25cf84b16e7840acf0f1820f42d4fa |
+
+Only 48 Django entries met the minimum length, hence the second set. Screening includes normalized variants, repeated roots and common suffix padding. Context checks use FreightOS, the email local part, first and last names of five or more normalized characters. No claim of exhaustive breach coverage. Previously accepted passwords remain usable for login. No submitted credentials or digests are sent to a screening provider.
+
+## Identity policy and operational choices
+
+- From either web login, after the password prompts for MFA, choose replacement. Re-enter the password, add the new seed and submit an unused recovery code or existing TOTP and a new authenticator code. A ten-minute authenticated ticket binds the user, original enrollment and issue time. Setup alone never changes access. Replacement serializes on the user and rotates the encrypted seed and eight backup codes. It consumes the new TOTP step, ends all sessions, clears elevations and rejects pending or approved dual approvals. Save the new codes before leaving. Use the next authenticator interval to sign in. Total loss without any valid factor remains locked.
+- Only the current database 30-second step is accepted. A greater than two-second difference from the API clock fails closed. Login does not grant administrative elevation. Verified members can enroll and prove MFA. Production OWNER, ADMIN, ACCOUNTANT and DISPATCHER permissions require live ten-minute proof on organization mutations and restricted reads. Basic read and self-service GET access remain available. Personal exports, PDF and authenticated document downloads have additional checks. Enrollment, status and challenge retain membership checks. Platform approval eligibility remains independent. Enrolled password change and revoking other sessions consume an elevation. Enrolled reset requires a new code alongside the reset token.
+- Ordinary requests, including GPS sampling and status reads, do not renew inactivity. Visible, trusted key or pointer interactions post activity at most once a minute. Explicit activity cannot resurrect an expired session. API clients must signal activity themselves. Eight-hour absolute expiry still applies.
+- Production Caddy overwrites the client IP from the TCP peer, using the dedicated identity-api alias and 172.30.253.254 address. Other peers cannot assert client identity. Standard forwarding headers are ignored. Shared PostgreSQL limits retain the 15-minute budgets in SEC02. Admission uses 256 transaction-locked shards with 512 rows each, 16 expired rows per batch, saturated counters, one-second transaction acquisition and 2.5-second transaction deadlines. Saturation denies new admissions. Live deployment validation remains open.
+
+## Targeted validation
+
+- pnpm --filter @freightos/contracts build, pnpm --filter api exec tsc, pnpm --filter web exec tsc --noEmit and targeted ESLint passed.
+- node --test apps/api/dist/test/unit.test.js passed 11. In apps/api, after isolated loopback PostGIS migrations and synthetic account and catalog seeds, node --test --test-concurrency=1 dist/test/documents.integration.test.js dist/test/accounts.integration.test.js dist/test/security.integration.test.js passed 18. The first bootstrap failed due to missing guard configuration export. Re-exported ConfigModule and reran successfully with unchanged quarantine assertions.
+- Tests exercise malformed Unicode, exact step edges and clock drift, password rejection across three flows, elevation consumption, idle polling, concurrent replacement and recovery, stale credentials, two API instances and two database clients, independent clients, spoofed forwarding and bounded cleanup. Compose configuration and pinned Caddy validation passed. An additional isolated Caddy loopback test sent duplicate client headers and forged forwarding headers from two source addresses. Both upstream requests received only the true peer. No external ports or customer data.
+- See PR #57 for the published revision and Quality and Security results. [Findings](FINDINGS.md), [ASVS review](ASVS_MATRIX.md) and [SEC-09 blockers](SEC09_RELEASE_BLOCKERS.md) remain authoritative. No automatic merge, release or SEC-03 work.

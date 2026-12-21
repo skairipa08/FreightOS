@@ -844,3 +844,7 @@ D:/fos-sec00 and codex/sec-01. Continued PR #56 at 9bebe14133267ab2eeb0bd1ce1390
 ## 2026-12-21 · Codex · SEC-02 · REVIEW_REQUIRED
 
 D:/fos-sec00 on codex/sec-02 stacked on codex/sec-01 at 854b2cdf647e8c1fa7a04ee878173b7c34bf31d5. See [SEC-02 progress and report](docs/security/SEC02.md). Preserve the private toolchain, active ruleset, SEC01-EX01, concurrent work and NO-GO. Verify exact head and both checks on the draft PR. Independent review required before advancing.
+
+## 2026-12-22 · Codex · SEC-02-FIX · REVIEW_REQUIRED
+
+D:/fos-sec00 on codex/sec-02, PR #57 stacked on #56. Resumed c457d4aa53efe0e8d9e5a9f27b8dfa243b31366f. Main advanced through #55 independently. Read [SEC-02-FIX](docs/security/SEC02_FIX.md) and check the exact published PR head and both checks before acceptance. Preserve the isolated toolchain, existing exceptions, review rules and SEC-09 NO-GO gates. No SEC-03 authorization.

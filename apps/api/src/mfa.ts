@@ -41,6 +41,26 @@ export function totp(secret: Buffer, step: number) {
   return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 
+// A 30-second half-open interval. Reject excessive drift instead of widening the window.
+export function clockStep(databaseMs: number, serverMs: number) {
+  if (!Number.isSafeInteger(databaseMs) || !Number.isSafeInteger(serverMs) || databaseMs < 0 ||
+      Math.abs(databaseMs - serverMs) > 2000) throw new ServiceUnavailableException();
+  return Math.floor(databaseMs / 30000);
+}
+
+export async function trustedTime(tx: Prisma.TransactionClient) {
+  const [row] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+  const now = row.now.getTime();
+  return { now, step: clockStep(now, Date.now()) };
+}
+
+export function validTotp(secret: Buffer, step: number, code: string) {
+  if (code.length !== 6 || Buffer.byteLength(code) !== 6 || !/^[0-9]{6}$/.test(code)) return false;
+  return timingSafeEqual(Buffer.from(totp(secret, step), 'ascii'), Buffer.from(code, 'ascii'));
+}
+
+export const backupCodes = () => Array.from({ length: 8 }, () => randomBytes(16).toString('hex'));
+
 // Caller locks the user before reading this factor. Failed attempts must commit.
 export async function consumeFactor(tx: Prisma.TransactionClient, f: SecurityFactor, code: string) {
   const userId = f.userId;
@@ -49,16 +69,11 @@ export async function consumeFactor(tx: Prisma.TransactionClient, f: SecurityFac
     (!f.enabled && f.createdAt.getTime() < Date.now() - 600000)
   )
     throw new ForbiddenException();
-  const step = Math.floor(Date.now() / 30000);
+  const { step } = await trustedTime(tx);
   const secret = open(userId, f.secret);
-  const accepted = [step - 1, step, step + 1].find(
-    (n) =>
-      n > f.lastStep &&
-      code.length === 6 &&
-      timingSafeEqual(Buffer.from(totp(secret, n)), Buffer.from(code)),
-  );
+  const accepted = step > f.lastStep && validTotp(secret, step, code);
   const digest = tokenDigest(code);
-  const recovery = f.enabled && f.recovery.includes(digest);
+  const recovery = f.enabled && code.length === 32 && /^[a-f0-9]{32}$/.test(code) && f.recovery.includes(digest);
   if (!accepted && !recovery) {
     const lock = f.failures >= 4;
     await tx.securityFactor.update({
@@ -71,14 +86,14 @@ export async function consumeFactor(tx: Prisma.TransactionClient, f: SecurityFac
 
     return null;
   }
-  const codes = f.enabled ? [] : Array.from({ length: 8 }, () => randomBytes(16).toString('hex'));
+  const codes = f.enabled ? [] : backupCodes();
   await tx.securityFactor.update({
     where: { userId },
     data: {
       enabled: true,
       failures: 0,
       lockedUntil: null,
-      lastStep: accepted ?? f.lastStep,
+      lastStep: accepted ? step : f.lastStep,
       recovery: f.enabled ? f.recovery.filter((v) => v !== digest) : codes.map(tokenDigest),
     },
   });

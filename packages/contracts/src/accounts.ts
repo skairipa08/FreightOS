@@ -26,6 +26,7 @@ export const accountProfileSchema = z.object({
 export const mailRequestSchema = z.strictObject({ email: emailSchema, locale });
 export const tokenSchema = z.strictObject({ token });
 export const resetPasswordSchema = tokenSchema.extend({
+  code: z.string().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/).optional(),
   password: newPassword, passwordConfirmation: newPassword,
 }).refine(input => input.password === input.passwordConfirmation, { path: ['passwordConfirmation'] });
 export const changePasswordSchema = z.strictObject({

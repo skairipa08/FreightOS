@@ -5,6 +5,8 @@ import supertest from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
+import { CONFIG, type Config } from '../src/config';
+import { tokenDigest } from '../src/account-tokens';
 import { allowAttempt } from '../src/identity-limit';
 import { totp } from '../src/trust-security';
 import { elevateForTest } from './security-fixture';
@@ -61,8 +63,20 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
     };
   }
   const key = randomUUID();
-  const attempts = await Promise.all(Array.from({ length: 8 }, () => allowAttempt(db, key, 3)));
+  const otherReplica = new PrismaClient();
+  t.after(() => otherReplica.$disconnect());
+  const attempts = await Promise.all(Array.from({ length: 8 }, (_, i) => allowAttempt(i % 2 ? db : otherReplica, key, 3)));
   assert.equal(attempts.filter(Boolean).length, 3);
+  const prefix = tokenDigest(key).slice(0, 2);
+  const expired = Array.from({ length: 24 }, (_, i) => prefix + i.toString(16).padStart(62, '0'));
+  await db.$executeRaw`INSERT INTO "IdentityLimit" ("key", "expiresAt", attempts)
+    SELECT value, NOW() - INTERVAL '1 hour', 1 FROM unnest(${expired}::text[]) AS value`;
+  await db.$executeRaw`UPDATE "IdentityLimit" SET "expiresAt" = NOW() - INTERVAL '1 second'
+    WHERE "key" = ${tokenDigest(key)}`;
+  assert.equal(await allowAttempt(otherReplica, key, 3), true);
+  const [remaining] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM "IdentityLimit"
+    WHERE "key" = ANY(${expired}::text[])`;
+  assert.equal(remaining.n, 8);
   const alice = await login(a.email);
   const bob = await login(b.email);
   const post = (path: string, body: object, headers = alice) =>
@@ -88,6 +102,7 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   ).join('');
   const secret = Buffer.from(bits.match(/.{8}/g)!.map((x) => parseInt(x, 2)));
   assert.equal(totp(Buffer.from('12345678901234567890'), 1), '287082');
+  await avoidRollover();
   const code = totp(secret, Math.floor(Date.now() / 30000));
   const verified = await post('challenge', { code, password }).expect(201);
   assert.equal(verified.body.codes.length, 8);
@@ -101,11 +116,14 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
     .send({ email: a.email, password, code: factor });
   await signIn().expect(403);
   await signIn(code).expect(403);
-  const freshCode = totp(secret, Math.floor(Date.now() / 30000) + 1);
+  const freshCode = verified.body.codes[2];
   const factorLogin = await signIn(freshCode).expect(200);
   const authenticated = { ...alice, Cookie: cookie(factorLogin) };
   await http.get(api + '/auth/me').set(authenticated).expect(200);
   await http.get(api + '/billing/admin').set(authenticated).expect(403);
+  const changed = randomBytes(24).toString('hex');
+  await http.post(api + '/account/password/change').set(authenticated)
+    .send({ currentPassword: password, password: changed, passwordConfirmation: changed }).expect(403);
   const race = await Promise.all([signIn(verified.body.codes[1]), signIn(verified.body.codes[1])]);
   assert.deepEqual(race.map(r => r.status).sort(), [200, 403]);
   await http.get(api + '/auth/me').set(authenticated).expect(401);
@@ -153,6 +171,7 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   const stale = await login(third.email);
   await db.session.updateMany({ where: { userId: third.id }, data: { updatedAt: new Date(0) } });
   await http.get(api + '/auth/me').set(stale).expect(401);
+  await http.post(api + '/auth/activity').set(stale).send({}).expect(401);
   const member = await login(third.email);
   const status = await http
     .get(security + 'status')
@@ -174,4 +193,106 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   await command()
     .expect(403)
     .expect((r) => assert.equal(r.body.code, 'MFA_REQUIRED'));
+});
+
+async function avoidRollover() {
+  const remaining = 30000 - (Date.now() % 30000);
+  if (remaining < 3500) await new Promise(resolve => setTimeout(resolve, remaining + 100));
+}
+
+function decodeSeed(value: string) {
+  const bits = Array.from(value, c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+  return Buffer.from(bits.match(/.{8}/g)!.map(x => parseInt(x, 2)));
+}
+
+test('non-platform enrollment, polling, distributed ingress and atomic factor replacement', async t => {
+  assert.equal(process.env.NODE_ENV, 'test');
+  assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
+  const origin = 'http://127.0.0.1:3102';
+  process.env.WEB_ORIGINS = origin;
+  process.env.SECURITY_MFA_KEY = randomBytes(32).toString('hex');
+  const db = new PrismaClient();
+  const app = await createApp();
+  await app.init();
+  t.after(async () => {
+    delete process.env.SECURITY_MFA_KEY;
+    await db.$disconnect();
+    await app.close();
+  });
+  const http = supertest(app.getHttpServer());
+  const config = app.get<Config>(CONFIG);
+  const auth = { email: randomUUID() + '@fixture.invalid', password: randomBytes(28).toString('hex') };
+  const user = await db.user.create({ data: { email: auth.email, passwordHash: await hashPassword(auth.password), emailVerifiedAt: new Date() } });
+  const org = await db.organization.create({ data: { name: 'Synthetic team',
+    memberships: { create: { userId: user.id, role: 'ACCOUNTANT' } } } });
+  const post = (path: string, body: object) => http.post('/api/v1/' + path).set('Origin', origin).send(body);
+  const cookie = (r: supertest.Response) => (r.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
+  const headers = { Cookie: cookie(await post('auth/login', auth).expect(200)), 'X-Organization-Id': org.id };
+  const session = await db.session.findFirstOrThrow({ where: { userId: user.id } });
+  const idle = new Date(Date.now() - 25 * 60000);
+  await db.session.update({ where: { id: session.id }, data: { updatedAt: idle } });
+  await http.get('/api/v1/security/status').set(headers).expect(200);
+  await http.get('/api/v1/organizations').set(headers).expect(200);
+  assert.equal((await db.session.findUniqueOrThrow({ where: { id: session.id } })).updatedAt.getTime(), idle.getTime());
+  await post('auth/activity', {}).set(headers).expect(204);
+  assert.ok((await db.session.findUniqueOrThrow({ where: { id: session.id } })).updatedAt > idle);
+  const { password } = auth;
+  const setup = await post('security/enroll', { password }).set(headers).expect(201);
+  const old = decodeSeed(setup.body.secret);
+  await avoidRollover();
+  const step = Math.floor(Date.now() / 30000);
+  const enrolled = await post('security/challenge', { password, code: totp(old, step) }).set(headers).expect(201);
+  headers.Cookie = cookie(enrolled);
+  const status = await http.get('/api/v1/security/status').set(headers).expect(200);
+  assert.equal(status.body.admin, false);
+  assert.equal(status.body.fresh, true);
+  await http.get('/api/v1/billing/admin').set(headers).expect(403);
+  const ticket = (await post('auth/factor/setup', auth).expect(201)).body;
+  const next = decodeSeed(ticket.secret);
+  await avoidRollover();
+  const body = { ...auth, issued: ticket.issued, ticket: ticket.ticket, code: enrolled.body.codes[0],
+    nextCode: totp(next, Math.floor(Date.now() / 30000)) };
+  await post('auth/factor/replace', { ...body, code: 'é23456' }).expect(400);
+  await post('auth/factor/replace', { ...body, issued: 1 }).expect(401);
+  await post('auth/factor/replace', { ...body, code: '0'.repeat(32) }).expect(401);
+  const replace = () => post('auth/factor/replace', body);
+  const results = await Promise.all([replace(), replace()]);
+  assert.deepEqual(results.map(r => r.status).sort(), [201, 401]);
+  assert.equal(await db.securityElevation.count({ where: { sessionId: session.id } }), 0);
+  await http.get('/api/v1/auth/me').set(headers).expect(401);
+  await post('auth/login', { ...auth, code: enrolled.body.codes[1] }).expect(403);
+  await post('auth/login', { ...auth, code: totp(old, Math.floor(Date.now() / 30000)) }).expect(403);
+  const codes = results.find(r => r.status === 201)!.body.codes;
+  const restored = await post('auth/login', { ...auth, code: codes[0] }).expect(200);
+  headers.Cookie = cookie(restored);
+  const factor = await db.securityFactor.findUniqueOrThrow({ where: { userId: user.id } });
+  assert.ok(!factor.recovery.includes(tokenDigest(enrolled.body.codes[2])));
+  assert.equal(factor.recovery.length, 7);
+
+  // The test application has a loopback peer. Activate the production policy on this isolated instance only.
+  config.nodeEnv = 'production';
+  await post('account/sessions/revoke-others', {}).set(headers).expect(403);
+  await http.get('/api/v1/trust/requests/' + randomUUID() + '/export').set(headers).expect(403);
+  const elevated = await post('security/challenge', { password, code: codes[1] }).set(headers).expect(201);
+  headers.Cookie = cookie(elevated);
+  await post('account/sessions/revoke-others', {}).set(headers).expect(200);
+  await post('account/sessions/revoke-others', {}).set(headers).expect(403);
+  const spoof = (i: number) => post('auth/login', auth).set('X-Forwarded-For', '192.0.2.' + i)
+    .set('X-FreightOS-Client-IP', '192.0.2.' + i);
+  await spoof(1).expect(429);
+  config.trustedIngress = '127.0.0.1';
+  await spoof(2).expect(403);
+  await spoof(3).expect(403);
+  const replica = await createApp();
+  await replica.init();
+  t.after(() => replica.close());
+  const replicaConfig = replica.get<Config>(CONFIG);
+  replicaConfig.nodeEnv = 'production';
+  replicaConfig.trustedIngress = '127.0.0.1';
+  const other = supertest(replica.getHttpServer());
+  const replicaLogin = (index: number, email: string) => other.post('/api/v1/auth/login')
+    .set('Origin', origin).set('X-FreightOS-Client-IP', '192.0.2.' + index).send({ ...auth, email });
+  for (let i = 4; i <= 11; i++) await replicaLogin(i, auth.email).expect(403);
+  await spoof(12).expect(429);
+  await replicaLogin(12, randomUUID() + '@fixture.invalid').expect(401);
 });

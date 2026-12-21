@@ -19,8 +19,10 @@ services:
       api:
         condition: service_healthy
     networks:
-      - edge
-      - internal
+      edge: {}
+      internal: {}
+      identity:
+        ipv4_address: 172.30.253.254
     mem_limit: 256m
     cpus: 0.50
 
@@ -93,6 +95,7 @@ services:
       NODE_ENV: production
       API_HOST: 0.0.0.0
       API_PORT: "3001"
+      TRUSTED_INGRESS_IP: 172.30.253.254
       DATABASE_URL: postgresql://${POSTGRES_USER:-freightos}:${DB_PASSWORD}@database:5432/${POSTGRES_DB:-freightos}?schema=public
       WEB_ORIGINS: https://${APP_DOMAIN}
       BILLING_ADMIN_USER_IDS: ${BILLING_ADMIN_USER_IDS:-}
@@ -149,8 +152,10 @@ services:
       start_period: 30s
       retries: 5
     networks:
-      - internal
-      - egress
+      internal: {}
+      egress: {}
+      identity:
+        aliases: [identity-api]
     mem_limit: 1g
     cpus: 1.00
     security_opt:
@@ -204,6 +209,11 @@ services:
     cpus: 0.50
 
 networks:
+  identity:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.253.0/24
   edge:
   # Controlled outbound egress solely for api (external providers) and clamav (freshclam).
   # Database, migrate, web and backup stay strictly on internal (no outbound internet).
