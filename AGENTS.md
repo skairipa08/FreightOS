@@ -50,6 +50,17 @@
 - `START_FREIGHTOS.cmd` ile Sprint 11.5 çalışma ağacını [localhost:3000](http://localhost:3000) üzerinden aç. Web HMR, API ve paket izleme bu komutta birlikte çalışır. Aynı portlarda başka sunucu başlatma.
 - `STOP_FREIGHTOS.cmd` yalnızca bu başlatıcının süreçlerini durdurur. Yerel PostgreSQL 17 kümesi paylaşılır. `freightos` ve `freightos_test` ayrı kalır. [Kurulum ve erişim](README.md). Docker ve PostGIS doğrulamasını CI için koru.
 
+## Geçici dosyalar ve log yönlendirme politikası (kalıcı)
+
+- Sürücü köküne (`D:\`, `C:\` vb.) veya çalışma ağacı dışındaki üst dizinlere (`../foo.log`, `*> ../ci.log` gibi) kesinlikle geçici dosya, log, HAR, Semgrep çıktısı, test raporu veya diagnostic dosyası yazma.
+- Bağlı worktree'ler (`D:\FreightOS-re01`, `D:\FreightOS-s12`, `D:\fos-sec00` vb.) doğrudan `D:\` altında olduğundan `../` göreli yolu sürücü kökünü kirletir; bu kullanım yasaktır.
+- Gelecekte açılacak tüm geçici Git worktree'leri `D:\` köküne değil, `D:\FreightOS-Worktrees\<ad>` altına oluşturulmalıdır.
+- Tüm geçici, log ve test çıktılarını proje içi ve `.gitignore` kapsamındaki şu dizinlere yönlendir:
+  - Log ve CI izleme çıktıları: `.artifacts/logs/`
+  - Geçici dosyalar ve diagnostic/HAR/Semgrep çıktıları: `.artifacts/temp/`
+  - Test ve Playwright sonuçları: `.artifacts/test-results/`
+- Eski veya aktif olmayan kök dizin çıktıları kalıcı olarak silinmez; açık dosya kilidi ve aktif süreç kontrolü yapıldıktan sonra geri döndürülebilir manifest ile `D:\FreightOS-Archive\Logs\<tarih>\` altına taşınır.
+
 ## Sprint closure
 
 Before closing each sprint, update docs/PROJECT_STATUS.md, docs/FEATURE_STATUS.md, docs/ROADMAP.md, docs/CHANGELOG.md, the sprint progress record and the final sprint report. Record tested revisions, actual outcomes, blockers and unexecuted checks in English.
