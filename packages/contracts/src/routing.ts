@@ -392,6 +392,7 @@ export const tollSummarySchema = z.object({
   completeTotalAmount: decimalInput.nullable(),
   cashOutflowAdditionalAmount: decimalInput,
   accountingAllocatedAmount: decimalInput,
+  redactedByRole: z.boolean().optional(),
   verifiedFreeRoadKm: z.number().nonnegative(),
   unknownTollKm: z.number().nonnegative(),
   doubleCountCheckPassed: z.boolean(),

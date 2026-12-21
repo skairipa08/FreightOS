@@ -6,6 +6,7 @@ import {
   type LiveDataSyncRequest,
   type ManualFuelImportRequest,
 } from '@freightos/contracts';
+import { z } from 'zod';
 import { AuditLogs, AuditLogsModule } from '../audit-logs';
 import { AuthorizationModule, OrganizationAccess } from '../authorization';
 import { ConfigModule } from '../config';
@@ -140,6 +141,54 @@ class LiveDataController {
       targetCurrency: cur,
       provincePlateCode: plate,
       provincePlateCodes: plateList,
+    });
+  }
+
+  @Post('refuel-stops/evaluate')
+  @OrganizationAccess('read')
+  evaluateRefuelStops(
+    @Body(new SchemaPipe(z.strictObject({
+      fuelCategory: z.enum(['DIESEL', 'GASOLINE_95', 'LPG_AUTOGAS']).default('DIESEL'),
+      provincePlateCodes: z.array(z.number().int().min(1).max(81)).max(81).optional(),
+      litresPer100Km: z.number().finite().positive().max(200).default(32),
+      tankCapacityLitres: z.number().finite().positive().max(5000).default(800),
+      remainingFuelLitres: z.number().finite().min(0).max(5000).nullable().default(null),
+      driverCostPerHourTry: z.string().regex(/^(?:[0-9]{1,6})(?:\.[0-9]{1,2})?$/).nullable().default(null),
+    }))) input: {
+      fuelCategory: 'DIESEL' | 'GASOLINE_95' | 'LPG_AUTOGAS';
+      provincePlateCodes?: number[];
+      litresPer100Km: number;
+      tankCapacityLitres: number;
+      remainingFuelLitres: number | null;
+      driverCostPerHourTry: string | null;
+    },
+  ) {
+    // F5-02: Never trust client-supplied prices, authorization flags, or granularity labels.
+    return this.service.evaluateServerRefuelStops(input);
+  }
+
+  @Post('parking-border/evaluate')
+  @OrganizationAccess('read')
+  evaluateParkingAndBorder(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(z.strictObject({
+      maxDetourKm: z.number().finite().min(0).max(200).default(15),
+      hasVerifiedDriverHistory: z.boolean().default(false),
+      gateCode: z.string().trim().min(2).max(40).optional(),
+      direction: z.enum(['EXIT_TR', 'ENTRY_TR', 'BOTH']).default('BOTH'),
+      borderAlreadyIncludedInRoute: z.boolean().default(false),
+    }))) body: {
+      maxDetourKm: number;
+      hasVerifiedDriverHistory: boolean;
+      gateCode?: string;
+      direction: 'EXIT_TR' | 'ENTRY_TR' | 'BOTH';
+      borderAlreadyIncludedInRoute: boolean;
+    },
+  ) {
+    // F5-02: Never trust client-supplied LIVE_NAP or MEASURED border labels; read strictly from server DB.
+    return this.service.evaluateServerParkingAndBorder({
+      organizationId: req.scope!.organizationId,
+      ...body,
     });
   }
 

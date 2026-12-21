@@ -726,7 +726,10 @@ export function deduplicateAndTagAlternatives(
   const minMinutes = Math.min(...deduped.map(a => a.totalDrivingMinutes));
   const minDistance = Math.min(...deduped.map(a => a.totalDistanceKm));
 
-  // Only eligible/restriction-clean AND full-economic-comparable routes compete for LOWEST_ECONOMIC_COST
+  // Only eligible/restriction-clean AND NOT closure-blocked AND full-economic-comparable routes compete for LOWEST_ECONOMIC_COST
+  const isRouteBlockedByClosure = (a: RouteAlternative) =>
+    a.warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
+
   const fullComparablePool = redactEconomics
     ? []
     : deduped.filter(
@@ -736,6 +739,7 @@ export function deduplicateAndTagAlternatives(
           && a.economicSummary.totalCost !== null
           && a.economicSummary.evidence !== 'U'
           && a.restrictions.violations.length === 0
+          && !isRouteBlockedByClosure(a)
           && (a.tollSummary.coverageStatus === 'VERIFIED_PRICED' || a.tollSummary.coverageStatus === 'VERIFIED_FREE_ROAD'),
       );
 
@@ -760,19 +764,31 @@ export function deduplicateAndTagAlternatives(
   }
 
   // Pick single recommended route deterministically:
-  // If VIEWER/redacted, NEVER sort or recommend by economic profit/cost (prevent indirect financial leak)
-  let recommended: RouteAlternative | undefined;
-  if (!redactEconomics && requestedObjectives.includes('LOWEST_ECONOMIC_COST') && minFullCost !== null) {
-    recommended = fullComparablePool.find(a => Number(a.economicSummary!.totalCost) === minFullCost);
-  }
-  if (!recommended && requestedObjectives.includes('SHORTEST')) {
-    recommended = deduped.find(a => a.totalDistanceKm === minDistance);
-  }
-  if (!recommended) {
-    recommended = deduped.find(a => a.totalDrivingMinutes === minMinutes) ?? deduped[0];
-  }
-  if (recommended) {
-    recommended.isRecommended = true;
+  // If VIEWER/redacted, NEVER sort or recommend by economic profit/cost (prevent indirect financial leak).
+  // SPRINT-FIX-04: NEVER recommend a closure-blocked route even if all alternatives are blocked!
+  const eligiblePool = deduped.filter(a => !isRouteBlockedByClosure(a));
+  if (eligiblePool.length > 0) {
+    let recommended: RouteAlternative | undefined;
+    if (!redactEconomics && requestedObjectives.includes('LOWEST_ECONOMIC_COST') && minFullCost !== null) {
+      recommended = eligiblePool.find(a => a.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
+    }
+    if (!recommended && requestedObjectives.includes('SHORTEST')) {
+      const eligibleMinDist = Math.min(...eligiblePool.map(a => a.totalDistanceKm));
+      recommended = eligiblePool.find(a => a.totalDistanceKm === eligibleMinDist);
+    }
+    if (!recommended) {
+      const eligibleMinMins = Math.min(...eligiblePool.map(a => a.totalDrivingMinutes));
+      recommended = eligiblePool.find(a => a.totalDrivingMinutes === eligibleMinMins) ?? eligiblePool[0];
+    }
+    if (recommended) {
+      recommended.isRecommended = true;
+    }
+  } else {
+    for (const blocked of deduped) {
+      if (!blocked.warnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE')) {
+        blocked.warnings.push('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE');
+      }
+    }
   }
 
   return deduped;

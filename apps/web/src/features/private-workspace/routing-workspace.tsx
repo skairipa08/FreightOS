@@ -993,7 +993,7 @@ export function RoutingWorkspace({
                             <td>{alt.totalDistanceKm} km ({alt.emptyDistanceKm} km)</td>
                             <td>{formatDuration(alt.totalDrivingMinutes)} / {formatDuration(alt.totalCalendarMinutes)}</td>
                             <td>
-                              {!isViewer
+                              {!isViewer && !alt.tollSummary.redactedByRole
                                 ? alt.tollSummary.completeTotalAmount != null
                                 ? moneyFmt(alt.tollSummary.completeTotalAmount, alt.tollSummary.currency)
                                 : alt.tollSummary.coverageStatus === 'PARTIAL' && Number(alt.tollSummary.knownTotalAmount) > 0

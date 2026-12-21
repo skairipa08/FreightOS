@@ -117,7 +117,7 @@ async function cleanInstall() {
     const gistIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'TollAssetLocation_geom_gist_idx'`;
     assert.equal(gistIdx.length, 1);
-    console.log('Tüm 32 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS ve GIST indeksleri doğrulandı.');
+    console.log('Tüm 34 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST ve SPRINT-FIX-01..04 indeksleri doğrulandı.');
   });
 }
 

@@ -17,6 +17,7 @@ enum Role {
 }
 
 enum FreightStatus {
+  DRAFT
   ACTIVE
   ARCHIVED
 }
@@ -2952,4 +2953,177 @@ model TrafficObservationRecord {
   @@unique([provider, observationKey])
   @@index([observationKind, observedAt(sort: Desc)])
   @@index([region, observedAt(sort: Desc)])
+}
+
+model RecurringLoadTemplateRecord {
+  id                     String                      @id @default(uuid()) @db.Uuid
+  organizationId         String                      @db.Uuid
+  templateKind           String                      @default("LOAD") @db.VarChar(16)
+  title                  String                      @db.VarChar(120)
+  originCity             String                      @db.VarChar(120)
+  originCountry          String                      @db.Char(2)
+  originLat              Float?
+  originLng              Float?
+  destinationCity        String                      @db.VarChar(120)
+  destinationCountry     String                      @db.Char(2)
+  destinationLat         Float?
+  destinationLng         Float?
+  vehicleType            String?                     @db.VarChar(24)
+  waypoints              Json                        @default("[]")
+  cargoLabel             String                      @db.VarChar(120)
+  weightKg               Int
+  defaultRateAmount      Decimal?                    @db.Decimal(11, 2)
+  defaultCurrency        String?                     @db.Char(3)
+  routeCorridorCode      String?                     @db.VarChar(80)
+  publicationMode        String                      @default("DRAFT_ONLY") @db.VarChar(24)
+  status                 String                      @default("ACTIVE") @db.VarChar(16)
+  frequency              String                      @db.VarChar(16)
+  daysOfWeek             Int[]                       @default([])
+  dayOfMonth             Int?
+  pickupTimeHm           String                      @db.VarChar(5)
+  timeZone               String                      @default("Europe/Istanbul") @db.VarChar(64)
+  startDate              String                      @db.VarChar(10)
+  endDate                String?                     @db.VarChar(10)
+  excludedDates          String[]                    @default([])
+  schedulerLastRunAt     DateTime?                   @db.Timestamptz(3)
+  schedulerLastWindowEnd String?                     @db.VarChar(10)
+  version                Int                         @default(1)
+  createdByUserId        String                      @db.Uuid
+  createdAt              DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                    @updatedAt @db.Timestamptz(3)
+  occurrences            RecurringOccurrenceRecord[]
+
+  @@index([organizationId, status])
+  @@index([status, schedulerLastWindowEnd])
+}
+
+model RecurringOccurrenceRecord {
+  id                          String                      @id @default(uuid()) @db.Uuid
+  idempotencyKey              String                      @unique @db.VarChar(120)
+  templateId                  String                      @db.Uuid
+  template                    RecurringLoadTemplateRecord @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  organizationId              String                      @db.Uuid
+  localDate                   String                      @db.VarChar(10)
+  localTimeHm                 String                      @db.VarChar(5)
+  timeZone                    String                      @db.VarChar(64)
+  pickupAtUtc                 DateTime                    @db.Timestamptz(3)
+  dstAdjustment               String                      @default("NONE") @db.VarChar(32)
+  publicationState            String                      @default("DRAFT") @db.VarChar(24)
+  requiresFreshCpieEvaluation Boolean                     @default(true)
+  cpieSnapshotId              String?                     @db.Uuid
+  cpieValidatedAt             DateTime?                   @db.Timestamptz(3)
+  cpieEvaluationStatus        String                      @default("PENDING") @db.VarChar(24)
+  explicitRateAmount          Decimal?                    @db.Decimal(11, 2)
+  explicitCurrency            String?                     @db.Char(3)
+  linkedFreightId             String?                     @unique @db.Uuid
+  approvedByUserId            String?                     @db.Uuid
+  approvedAt                  DateTime?                   @db.Timestamptz(3)
+  publishedAt                 DateTime?                   @db.Timestamptz(3)
+  originCity                  String                      @db.VarChar(120)
+  originCountry               String                      @db.Char(2)
+  destinationCity             String                      @db.VarChar(120)
+  destinationCountry          String                      @db.Char(2)
+  weightKg                    Int
+  createdAt                   DateTime                    @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, templateId])
+  @@index([pickupAtUtc])
+}
+
+model VerifiedPartnerRelationRecord {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationAId String   @db.Uuid
+  organizationBId String   @db.Uuid
+  status          String   @default("VERIFIED") @db.VarChar(16)
+  verifiedAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationAId, organizationBId])
+  @@index([organizationAId, status])
+  @@index([organizationBId, status])
+}
+
+model DriverMarketplaceProfileRecord {
+  id                 String                       @id @default(uuid()) @db.Uuid
+  organizationId     String                       @db.Uuid
+  displayAlias       String                       @db.VarChar(60)
+  regionCity         String                       @db.VarChar(80)
+  countryCode        String                       @db.Char(2)
+  licenseClasses     String[]                     @default([])
+  availableFromDate  String                       @db.VarChar(10)
+  yearsExperience    Int
+  consentGranted     Boolean                      @default(true)
+  consentOwnerUserId String                       @db.Uuid
+  consentRevokedAt   DateTime?                    @db.Timestamptz(3)
+  visibility         String                       @default("TENANT_ONLY") @db.VarChar(24)
+  publicReleaseGated Boolean                      @default(true)
+  createdAt          DateTime                     @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                     @updatedAt @db.Timestamptz(3)
+  applications       DriverJobApplicationRecord[]
+
+  @@index([organizationId, visibility])
+}
+
+model DriverJobPostingRecord {
+  id                 String                       @id @default(uuid()) @db.Uuid
+  organizationId     String                       @db.Uuid
+  title              String                       @db.VarChar(120)
+  corridorLabel      String                       @db.VarChar(120)
+  requiredLicenses   String[]                     @default([])
+  visibility         String                       @default("TENANT_ONLY") @db.VarChar(24)
+  expiresAtDate      String                       @db.VarChar(10)
+  status             String                       @default("OPEN") @db.VarChar(16)
+  publicReleaseGated Boolean                      @default(true)
+  createdAt          DateTime                     @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                     @updatedAt @db.Timestamptz(3)
+  applications       DriverJobApplicationRecord[]
+
+  @@index([organizationId, status])
+}
+
+model DriverJobApplicationRecord {
+  id                      String                         @id @default(uuid()) @db.Uuid
+  jobPostingId            String                         @db.Uuid
+  jobPosting              DriverJobPostingRecord         @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  driverProfileId         String                         @db.Uuid
+  driverProfile           DriverMarketplaceProfileRecord @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  applicantOrganizationId String                         @db.Uuid
+  postingOrganizationId   String                         @db.Uuid
+  status                  String                         @default("SUBMITTED") @db.VarChar(16)
+  note                    String?                        @db.VarChar(400)
+  createdAt               DateTime                       @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime                       @updatedAt @db.Timestamptz(3)
+
+  @@unique([jobPostingId, driverProfileId])
+  @@index([applicantOrganizationId, status])
+  @@index([postingOrganizationId, status])
+}
+
+model VehicleRentalInquiryRecord {
+  id                 String   @id @default(uuid()) @db.Uuid
+  organizationId     String   @db.Uuid
+  vehicleCategory    String   @db.VarChar(32)
+  regionCity         String   @db.VarChar(80)
+  countryCode        String   @db.Char(2)
+  startDate          String   @db.VarChar(10)
+  endDate            String   @db.VarChar(10)
+  notes              String?  @db.VarChar(400)
+  status             String   @default("INQUIRY_OPEN") @db.VarChar(24)
+  publicReleaseGated Boolean  @default(true)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([organizationId, status])
+}
+
+model OpsExceptionAckRecord {
+  id                   String   @id @default(uuid()) @db.Uuid
+  organizationId       String   @db.Uuid
+  exceptionKey         String   @db.VarChar(240)
+  entityId             String?  @db.VarChar(120)
+  eventVersion         String?  @db.VarChar(120)
+  acknowledgedByUserId String   @db.Uuid
+  acknowledgedAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, exceptionKey])
+  @@index([organizationId, acknowledgedAt(sort: Desc)])
 }

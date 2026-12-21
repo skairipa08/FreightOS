@@ -682,3 +682,277 @@ export function estimateRouteFuelAndRefueling(params: {
     missingComponents: missing,
   };
 }
+
+export interface FuelStationPriceObservation {
+  stationId: string;
+  brand: string;
+  stationName?: string | null;
+  provincePlateCode: number;
+  lat: number | null;
+  lng: number | null;
+  fuelCategory: 'DIESEL' | 'GASOLINE_95' | 'LPG_AUTOGAS' | 'LPG_BULK' | 'LPG_CYLINDER' | 'OTHER';
+  unit: 'LITRE' | 'KG' | string;
+  currency: 'TRY' | string;
+  pricePerUnit: string;
+  effectiveDate: string; // YYYY-MM-DD
+  granularity: 'STATION' | 'DISTRICT' | 'PROVINCE' | 'NATIONAL';
+  isAuthorizedCommercial: boolean;
+  provenanceNote?: string | null;
+}
+
+export interface StationFuelValidationResult {
+  valid: boolean;
+  reasons: string[];
+}
+
+export function validateStationFuelObservation(
+  obs: FuelStationPriceObservation,
+  nowDateIso: string,
+  maxAgeDays = 7,
+): StationFuelValidationResult {
+  const reasons: string[] = [];
+
+  if (obs.granularity !== 'STATION') {
+    reasons.push('NOT_STATION_GRANULARITY_PROVINCE_OR_NATIONAL_REJECTED');
+  }
+  if (!obs.isAuthorizedCommercial) {
+    reasons.push('UNAUTHORIZED_COMMERCIAL_SOURCE');
+  }
+  if (!obs.brand || !obs.brand.trim()) {
+    reasons.push('MISSING_STATION_BRAND');
+  }
+  if (!Number.isInteger(obs.provincePlateCode) || obs.provincePlateCode < 1 || obs.provincePlateCode > 81) {
+    reasons.push('INVALID_PROVINCE_PLATE_CODE');
+  }
+  if (obs.lat === null || obs.lng === null || !Number.isFinite(obs.lat) || !Number.isFinite(obs.lng)) {
+    reasons.push('MISSING_STATION_COORDINATES');
+  } else if (obs.lat < 35.8 || obs.lat > 42.2 || obs.lng < 25.6 || obs.lng > 44.9) {
+    reasons.push('COORDINATES_OUTSIDE_TURKEY_BOUNDS');
+  }
+  if (obs.fuelCategory !== 'DIESEL' && obs.fuelCategory !== 'GASOLINE_95' && obs.fuelCategory !== 'LPG_AUTOGAS') {
+    reasons.push('UNSUPPORTED_ROAD_FUEL_CATEGORY');
+  }
+  if (obs.unit !== 'LITRE') {
+    reasons.push('INVALID_UNIT_EXPECTED_LITRE');
+  }
+  if (obs.currency !== 'TRY') {
+    reasons.push('INVALID_CURRENCY_EXPECTED_TRY');
+  }
+  const priceNum = Number(obs.pricePerUnit);
+  if (!Number.isFinite(priceNum) || priceNum <= 0) {
+    reasons.push('INVALID_NON_POSITIVE_PRICE');
+  } else if (obs.fuelCategory === 'DIESEL' && (priceNum < 25 || priceNum > 180)) {
+    reasons.push('OUTLIER_DIESEL_PRICE');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(obs.effectiveDate)) {
+    reasons.push('INVALID_EFFECTIVE_DATE');
+  } else {
+    const [yy, mm, dd] = obs.effectiveDate.split('-').map(Number);
+    const calCheck = new Date(Date.UTC(yy!, mm! - 1, dd!));
+    if (calCheck.getUTCFullYear() !== yy || calCheck.getUTCMonth() + 1 !== mm || calCheck.getUTCDate() !== dd) {
+      reasons.push('INVALID_CALENDAR_DATE');
+    } else {
+      const obsMs = calCheck.getTime();
+      const nowMs = Date.parse(`${nowDateIso.slice(0, 10)}T00:00:00Z`);
+      if (Number.isFinite(obsMs) && Number.isFinite(nowMs)) {
+        const ageDays = (nowMs - obsMs) / 86_400_000;
+        if (ageDays < 0) reasons.push('FUTURE_DATED_OBSERVATION');
+        else if (ageDays > maxAgeDays) reasons.push('STALE_STATION_PRICE');
+      }
+    }
+  }
+
+  return { valid: reasons.length === 0, reasons };
+}
+
+export interface RefuelStopCandidateInput {
+  station: FuelStationPriceObservation;
+  distanceToStopKm: number | null;
+  detourKm: number | null;
+  detourTollCostTry: string | null;
+  detourTimeMinutes: number | null;
+}
+
+export interface RankedRefuelStop {
+  stationId: string;
+  brand: string;
+  priceTryPerLitre: string;
+  status: 'NET_SAVINGS_VERIFIED' | 'RANGE_EXCEEDED' | 'NOT_WORTH_DETOUR' | 'INFORMATIONAL_ONLY' | 'REJECTED_INVALID';
+  netSavingsTry: string | null;
+  detourFuelCostTry: string | null;
+  detourTollCostTry: string | null;
+  detourTimeCostTry: string | null;
+  reasons: string[];
+}
+
+export function rankVerifiedRefuelStops(params: {
+  candidates: readonly RefuelStopCandidateInput[];
+  baselinePriceTryPerLitre: string;
+  litresPer100Km: number;
+  tankCapacityLitres: number;
+  remainingFuelLitres: number | null;
+  driverCostPerHourTry: string | null;
+  nowDateIso: string;
+  maxAgeDays?: number;
+}): RankedRefuelStop[] {
+  const basePriceNum = Number(params.baselinePriceTryPerLitre);
+  if (
+    !Number.isFinite(basePriceNum) || basePriceNum <= 0
+    || !Number.isFinite(params.litresPer100Km) || params.litresPer100Km <= 0
+    || !Number.isFinite(params.tankCapacityLitres) || params.tankCapacityLitres <= 0
+    || (params.remainingFuelLitres !== null && (!Number.isFinite(params.remainingFuelLitres) || params.remainingFuelLitres < 0 || params.remainingFuelLitres > params.tankCapacityLitres))
+    || (params.driverCostPerHourTry !== null && (!Number.isFinite(Number(params.driverCostPerHourTry)) || Number(params.driverCostPerHourTry) < 0))
+  ) {
+    return params.candidates.map(cand => ({
+      stationId: cand.station.stationId,
+      brand: cand.station.brand,
+      priceTryPerLitre: cand.station.pricePerUnit,
+      status: 'REJECTED_INVALID' as const,
+      netSavingsTry: null,
+      detourFuelCostTry: null,
+      detourTollCostTry: null,
+      detourTimeCostTry: null,
+      reasons: ['INVALID_VEHICLE_OR_BASELINE_FUEL_INPUT'],
+    }));
+  }
+  const basePrice = decimal(params.baselinePriceTryPerLitre);
+  const freeTank = params.remainingFuelLitres !== null
+    ? Math.max(0, params.tankCapacityLitres - params.remainingFuelLitres)
+    : null;
+  const maxReachKm = params.remainingFuelLitres !== null && params.litresPer100Km > 0
+    ? (params.remainingFuelLitres / params.litresPer100Km) * 100
+    : null;
+
+  const ranked = params.candidates.map((cand): RankedRefuelStop => {
+    const val = validateStationFuelObservation(cand.station, params.nowDateIso, params.maxAgeDays);
+    if (!val.valid) {
+      return {
+        stationId: cand.station.stationId,
+        brand: cand.station.brand,
+        priceTryPerLitre: cand.station.pricePerUnit,
+        status: 'REJECTED_INVALID',
+        netSavingsTry: null,
+        detourFuelCostTry: null,
+        detourTollCostTry: null,
+        detourTimeCostTry: null,
+        reasons: val.reasons,
+      };
+    }
+
+    const stationPrice = decimal(cand.station.pricePerUnit);
+    if (
+      cand.distanceToStopKm === null
+      || cand.detourKm === null
+      || cand.detourTollCostTry === null
+      || cand.detourTimeMinutes === null
+      || params.driverCostPerHourTry === null
+      || freeTank === null
+      || maxReachKm === null
+    ) {
+      return {
+        stationId: cand.station.stationId,
+        brand: cand.station.brand,
+        priceTryPerLitre: stationPrice.toFixed(2),
+        status: 'INFORMATIONAL_ONLY',
+        netSavingsTry: null,
+        detourFuelCostTry: null,
+        detourTollCostTry: cand.detourTollCostTry,
+        detourTimeCostTry: null,
+        reasons: ['INCOMPLETE_DETOUR_OR_TANK_INPUTS'],
+      };
+    }
+
+    // SPRINT-FIX-04: Reject negative or non-finite detour distance, toll, or time costs explicitly!
+    const invalidDetourReasons: string[] = [];
+    if (cand.distanceToStopKm !== null && (!Number.isFinite(cand.distanceToStopKm) || cand.distanceToStopKm < 0)) {
+      invalidDetourReasons.push('INVALID_NEGATIVE_OR_NONFINITE_DISTANCE_TO_STOP');
+    }
+    if (cand.detourKm !== null && (!Number.isFinite(cand.detourKm) || cand.detourKm < 0)) {
+      invalidDetourReasons.push('INVALID_NEGATIVE_OR_NONFINITE_DETOUR_KM');
+    }
+    if (cand.detourTollCostTry !== null && (!Number.isFinite(Number(cand.detourTollCostTry)) || Number(cand.detourTollCostTry) < 0)) {
+      invalidDetourReasons.push('INVALID_NEGATIVE_OR_NONFINITE_DETOUR_TOLL');
+    }
+    if (cand.detourTimeMinutes !== null && (!Number.isFinite(cand.detourTimeMinutes) || cand.detourTimeMinutes < 0)) {
+      invalidDetourReasons.push('INVALID_NEGATIVE_OR_NONFINITE_DETOUR_MINUTES');
+    }
+    if (invalidDetourReasons.length > 0) {
+      return {
+        stationId: cand.station.stationId,
+        brand: cand.station.brand,
+        priceTryPerLitre: stationPrice.toFixed(2),
+        status: 'REJECTED_INVALID',
+        netSavingsTry: null,
+        detourFuelCostTry: null,
+        detourTollCostTry: null,
+        detourTimeCostTry: null,
+        reasons: invalidDetourReasons,
+      };
+    }
+
+    const requiredKm = cand.distanceToStopKm + cand.detourKm;
+    if (requiredKm > maxReachKm) {
+      return {
+        stationId: cand.station.stationId,
+        brand: cand.station.brand,
+        priceTryPerLitre: stationPrice.toFixed(2),
+        status: 'RANGE_EXCEEDED',
+        netSavingsTry: null,
+        detourFuelCostTry: null,
+        detourTollCostTry: cand.detourTollCostTry,
+        detourTimeCostTry: null,
+        reasons: ['STOP_BEYOND_REMAINING_RANGE'],
+      };
+    }
+
+    if (freeTank <= 0) {
+      return {
+        stationId: cand.station.stationId,
+        brand: cand.station.brand,
+        priceTryPerLitre: stationPrice.toFixed(2),
+        status: 'INFORMATIONAL_ONLY',
+        netSavingsTry: null,
+        detourFuelCostTry: null,
+        detourTollCostTry: cand.detourTollCostTry,
+        detourTimeCostTry: null,
+        reasons: ['TANK_FULL_NO_FREE_CAPACITY'],
+      };
+    }
+
+    const grossSavings = basePrice.sub(stationPrice).mul(freeTank);
+    const detourLitres = decimal(cand.detourKm).mul(params.litresPer100Km).div(100);
+    const detourFuelCost = detourLitres.mul(stationPrice);
+    const detourTollCost = decimal(cand.detourTollCostTry);
+    const detourTimeCost = decimal(cand.detourTimeMinutes).div(60).mul(params.driverCostPerHourTry);
+    const netSavings = grossSavings.sub(detourFuelCost).sub(detourTollCost).sub(detourTimeCost);
+
+    return {
+      stationId: cand.station.stationId,
+      brand: cand.station.brand,
+      priceTryPerLitre: stationPrice.toFixed(2),
+      status: netSavings.gt(0) ? 'NET_SAVINGS_VERIFIED' : 'NOT_WORTH_DETOUR',
+      netSavingsTry: money(netSavings),
+      detourFuelCostTry: money(detourFuelCost),
+      detourTollCostTry: money(detourTollCost),
+      detourTimeCostTry: money(detourTimeCost),
+      reasons: netSavings.gt(0) ? [] : ['DETOUR_COSTS_EXCEED_PRICE_SAVINGS'],
+    };
+  });
+
+  const rankOrder = {
+    NET_SAVINGS_VERIFIED: 0,
+    NOT_WORTH_DETOUR: 1,
+    INFORMATIONAL_ONLY: 2,
+    RANGE_EXCEEDED: 3,
+    REJECTED_INVALID: 4,
+  } as const;
+
+  return ranked.sort((a, b) => {
+    const o = rankOrder[a.status] - rankOrder[b.status];
+    if (o !== 0) return o;
+    if (a.netSavingsTry !== null && b.netSavingsTry !== null) {
+      return decimal(b.netSavingsTry).cmp(decimal(a.netSavingsTry));
+    }
+    return 0;
+  });
+}

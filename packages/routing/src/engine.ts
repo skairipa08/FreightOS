@@ -53,6 +53,8 @@ import {
   evaluateWeatherRoadRisk,
   extractRouteTurkeyProvincePlates,
   sampleWeatherAlongRouteAtEtas,
+  evaluateRoadClosuresAndRestrictions,
+  type RoadClosureEventInput,
 } from './ld05-dynamic-intelligence';
 import {
   areSameCityDifferentAddresses,
@@ -143,6 +145,7 @@ export interface LiveDynamicContext {
   ibbLiveTrafficIndex?: number | null;
   ibbObservedAtIso?: string | null;
   weatherSnapshots?: readonly LiveDynamicWeatherPoint[];
+  roadClosures?: readonly RoadClosureEventInput[];
 }
 
 export interface EngineCalculateOptions {
@@ -1552,27 +1555,46 @@ export class TruckRoutingEngine {
       providerId: primaryAdapter.providerId,
       providerVersion: primaryAdapter.providerVersion,
     });
-    // AUD-29: Bind live dynamic context (5-min İBB traffic bucket + weather snapshot digest) into engine cache key.
+    // AUD-29 / SPRINT-FIX-04: Bind FULL live dynamic context (İBB traffic bucket + weather snapshots incl. visibility + roadClosures) into L1 engine cache key.
     const liveCtxForKey = options.liveDynamicContext;
     let liveDynamicKey = 'none';
     if (liveCtxForKey) {
       const obsMs = liveCtxForKey.ibbObservedAtIso ? Date.parse(liveCtxForKey.ibbObservedAtIso) : NaN;
       const ibbBucket = Number.isFinite(obsMs) ? Math.floor(obsMs / 300_000) : 'na';
       const wxDigest = (liveCtxForKey.weatherSnapshots ?? [])
-        .map(w => `${w.provider}:${w.gridLat},${w.gridLon}:${w.validAt}:${w.temperatureC ?? ''}:${w.precipitationMm ?? ''}:${w.snowCmPerHr ?? ''}:${w.windSpeedKmh ?? ''}`)
+        .map(w => `${w.provider}:${w.gridLat},${w.gridLon}:${w.validAt}:${w.fetchedAt ?? ''}:${w.temperatureC ?? ''}:${w.precipitationMm ?? ''}:${w.snowCmPerHr ?? ''}:${w.visibilityM ?? ''}:${w.windSpeedKmh ?? ''}`)
         .sort()
         .join('|');
-      const rawDyn = `ti=${liveCtxForKey.ibbLiveTrafficIndex ?? 'na'}|b=${ibbBucket}|wx=${wxDigest}`;
-      let h1 = 0x811c9dc5;
-      let h2 = 0x01000193;
-      for (let i = 0; i < rawDyn.length; i++) {
-        const c = rawDyn.charCodeAt(i);
-        h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-        h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
-      }
-      liveDynamicKey = `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+      const closureDigest = (liveCtxForKey.roadClosures ?? [])
+        .map(c => `${c.sourceProvider}:${c.roadCode ?? ''}:${c.corridorLabel ?? ''}:${c.provincePlateCode ?? ''}:${c.severity}:${c.observedAtIso}:${c.expiresAtIso ?? ''}:${c.reason ?? ''}`)
+        .sort()
+        .join('|');
+      liveDynamicKey = deterministicDigest(`ti=${liveCtxForKey.ibbLiveTrafficIndex ?? 'na'}|b=${ibbBucket}|wx=${wxDigest}|cl=${closureDigest}`).slice(0, 16);
     }
-    const cacheKey = `${baseCacheKey}:dyn=${liveDynamicKey}`;
+    const finCtx = options.finance;
+    const rawFin = JSON.stringify({
+      t: options.tenantId,
+      d: finCtx?.date ?? dayUtc,
+      c: request.currency,
+      cfg: finCtx?.configuration ?? null,
+      ecfg: finCtx?.emptyConfiguration ?? null,
+      rev: request.revenue ?? null,
+      revc: request.revenueCurrency ?? null,
+      vo: request.variableOnly ?? finCtx?.variableOnly ?? false,
+      fp: finCtx?.fuelPrice ?? null,
+      fpc: finCtx?.fuelPriceCurrency ?? null,
+      fps: finCtx?.fuelSource ? `${finCtx.fuelSource.label}:${finCtx.fuelSource.evidence}:${finCtx.fuelSource.validOn ?? ''}` : null,
+      ab: finCtx?.adBlue ? `${finCtx.adBlue.ratio}:${finCtx.adBlue.price}:${finCtx.adBlue.currency}:${finCtx.adBlue.source.label}` : null,
+      cm: finCtx?.commission ?? null,
+      cms: finCtx?.commissionSource?.label ?? null,
+      tm: finCtx?.targetMargin ?? null,
+      cv: finCtx?.curve ? `${finCtx.curve.energy}:${finCtx.curve.configuration}:${finCtx.curve.source.label}:${finCtx.curve.points.map(p => `${p.kg}=${p.consumption}`).join(',')}` : null,
+      ecv: finCtx?.emptyCurve ? `${finCtx.emptyCurve.energy}:${finCtx.emptyCurve.configuration}:${finCtx.emptyCurve.source.label}:${finCtx.emptyCurve.points.map(p => `${p.kg}=${p.consumption}`).join(',')}` : null,
+      ex: (finCtx?.exchange ?? []).map(e => `${e.date}:${e.from}>${e.to}:${e.rate}`).sort(),
+      ln: (finCtx?.lines ?? []).map(l => `${l.category}:${l.status}:${'unit' in l ? l.unit : ''}:${'currency' in l ? l.currency : ''}:${'unitPrice' in l ? l.unitPrice : ''}:${'quantity' in l ? l.quantity : ''}:${'source' in l && l.source ? l.source.label : ''}`).sort(),
+    });
+    const finDigest = deterministicDigest(rawFin).slice(0, 16);
+    const cacheKey = `${baseCacheKey}:dyn=${liveDynamicKey}:fin=${finDigest}`;
 
     const cached = await this.cache.get(cacheKey, nowMs);
     if (cached && !options.finance?.restrictedByRole) {
@@ -1983,6 +2005,44 @@ export class TruckRoutingEngine {
                 dynamicWarnings.push('WEATHER_DOUBLE_COUNT_PREVENTED');
               }
 
+              // SPRINT-FIX-04: Evaluate closures and truck restrictions PER LEG — NEVER infer full coverage from a union across legs!
+              let anyLegBlockedByClosure = false;
+              let anyLegUnverifiedRestriction = false;
+              for (const leg of finalLegs) {
+                const legRoadNames = Array.from(
+                  new Set(leg.segments.map(s => s.roadName).filter((n): n is string => Boolean(n))),
+                );
+                const legPlates = extractRouteTurkeyProvincePlates(leg.geometry);
+                const legClosureEval = evaluateRoadClosuresAndRestrictions({
+                  routeProvincePlates: legPlates.length > 0 ? legPlates : geomPlates,
+                  roadNames: legRoadNames,
+                  closures: liveCtx.roadClosures ?? [],
+                  nowIso,
+                  checkedDimensions: leg.restrictions.checkedDimensions,
+                  hasIstanbulLiveProxy:
+                    istShare.touchesIstanbul
+                    && liveCtx.ibbLiveTrafficIndex !== null
+                    && liveCtx.ibbLiveTrafficIndex !== undefined
+                    && !trafficEval.doubleCountPrevented,
+                });
+                for (const cw of legClosureEval.warnings) {
+                  dynamicWarnings.push(cw);
+                }
+                if (!legClosureEval.routeEligible) {
+                  anyLegBlockedByClosure = true;
+                  dynamicWarnings.push(`LEG_BLOCKED_BY_CLOSURE:${leg.legId}`);
+                }
+                if (legClosureEval.restrictionGuaranteeStatus !== 'VERIFIED') {
+                  anyLegUnverifiedRestriction = true;
+                }
+              }
+              if (anyLegBlockedByClosure) {
+                dynamicWarnings.push('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
+              }
+              if (anyLegUnverifiedRestriction) {
+                dynamicWarnings.push('PER_LEG_RESTRICTION_COVERAGE_INCOMPLETE');
+              }
+
               const FIXED_CATS = new Set([
                 'TRACTOR_DEPRECIATION', 'TRAILER_DEPRECIATION', 'TRACTOR_LEASE', 'TRAILER_LEASE',
                 'INTEREST', 'INSURANCE', 'CASCO', 'TAX', 'INSPECTION', 'PERMITS', 'SOFTWARE', 'OFFICE', 'IDLE_CAPACITY',
@@ -2336,7 +2396,6 @@ export class TruckRoutingEngine {
       ]);
 
       const outboundDepart = request.outboundDepartureAt ?? nowIso;
-      const returnDepart = request.returnDepartureAt ?? addMinutesIso(outboundDepart, 24 * 60);
 
       const dynamicWarnings: string[] = [];
       const liveCtx = options.liveDynamicContext;
@@ -2500,6 +2559,7 @@ export class TruckRoutingEngine {
         request.outboundPayloadKg,
         outboundDepart,
       );
+      const returnDepart = request.returnDepartureAt ?? outboundLeg.arrivalAt;
       const emptyReturnLeg = await routeSingleLeg(
         'ret-empty-a',
         'BASELINE_EMPTY_RETURN',
@@ -2558,9 +2618,35 @@ export class TruckRoutingEngine {
         isFixture: cap.isSyntheticTestOnly,
       });
 
+      // SPRINT-FIX-04: Evaluate active road closures per leg in compareReturnLoads for parity with calculateRoutes!
+      let returnRouteBlockedByClosure = false;
+      if (liveCtx && (liveCtx.roadClosures?.length ?? 0) > 0) {
+        const allRetLegs = [outboundLeg, emptyReturnLeg, returnApproachLeg, returnLoadedLeg, returnPostEmptyLeg];
+        for (const rLeg of allRetLegs) {
+          if (rLeg.distanceKm <= 0) continue;
+          const legRoads = Array.from(new Set(rLeg.segments.map(s => s.roadName).filter((n): n is string => Boolean(n))));
+          const legPlates = extractRouteTurkeyProvincePlates(rLeg.geometry);
+          const legCl = evaluateRoadClosuresAndRestrictions({
+            routeProvincePlates: legPlates,
+            roadNames: legRoads,
+            closures: liveCtx.roadClosures ?? [],
+            nowIso,
+            checkedDimensions: rLeg.restrictions.checkedDimensions,
+          });
+          for (const cw of legCl.warnings) dynamicWarnings.push(cw);
+          if (!legCl.routeEligible) {
+            returnRouteBlockedByClosure = true;
+            dynamicWarnings.push(`LEG_BLOCKED_BY_CLOSURE:${rLeg.legId}`);
+          }
+        }
+        if (returnRouteBlockedByClosure) {
+          dynamicWarnings.push('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
+        }
+      }
+
       return {
-        status: cmp.comparable ? 'OK' : 'PARTIAL',
-        comparable: cmp.comparable,
+        status: returnRouteBlockedByClosure ? 'PARTIAL' : (cmp.comparable ? 'OK' : 'PARTIAL'),
+        comparable: returnRouteBlockedByClosure ? false : cmp.comparable,
         economicScope: cmp.economicScope,
         currency: cmp.currency,
         providerUsed: adapter.providerId,

@@ -256,6 +256,7 @@ export class RoutingService {
     effectiveAdapter: RoutingProviderAdapter,
     nowIso: string,
     liveDynamicKey = 'NO_LIVE_DYN',
+    financeContextHash = 'NO_FIN',
   ): string {
     const departureIso = input.departureAt ?? nowIso;
     const isExplicitDeparture = Boolean(input.departureAt);
@@ -273,6 +274,15 @@ export class RoutingService {
         sens: input.enableEnvironmentalSensitivity ?? true,
         maxIter: input.maxRecalculationIterations ?? 3,
         liveDynamicKey,
+        currency: input.currency,
+        revenue: input.revenue ?? null,
+        revenueCurrency: input.revenueCurrency ?? null,
+        fuelPrice: input.fuelPrice ?? null,
+        fuelPriceCurrency: input.fuelPriceCurrency ?? null,
+        variableOnly: input.variableOnly ?? false,
+        exchange: (input.exchange ?? []).map(e => `${e.date}:${e.from}>${e.to}:${e.rate}`).sort(),
+        financeDate: nowIso.slice(0, 10),
+        financeDigest: financeContextHash,
       }),
     ).slice(0, 16);
     const tariffRegimeKey = computeTariffAndBanWindowKey(
@@ -329,6 +339,7 @@ export class RoutingService {
       completeTotalAmount: null,
       cashOutflowAdditionalAmount: '0.00',
       accountingAllocatedAmount: '0.00',
+      redactedByRole: true,
       countryTotals: ts.countryTotals.map(ct => ({ ...ct, knownAmount: '0.00' })),
       events: ts.events.map(ev => ({
         ...ev,
@@ -445,6 +456,7 @@ export class RoutingService {
     payloadLimit?: number;
     finance: RoutingFinanceContext;
     listingMeta: { version: number; price: string | null; currency: 'EUR' | 'TRY' | 'USD' | 'GBP' } | null;
+    freightMeta: { id: string; version: number } | null;
   }> {
     const { organizationId, vehicleId, trailerId, driverId, listingId, tripId, freightId } = params;
 
@@ -546,6 +558,12 @@ export class RoutingService {
               version: listing.version,
               price: listing.price ? listing.price.toFixed(2) : null,
               currency: listing.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
+            }
+          : null,
+        freightMeta: freight
+          ? {
+              id: freight.id,
+              version: freight.version,
             }
           : null,
       };
@@ -739,6 +757,12 @@ export class RoutingService {
             currency: listing.currency as 'EUR' | 'TRY' | 'USD' | 'GBP',
           }
         : null,
+      freightMeta: freight
+        ? {
+            id: freight.id,
+            version: freight.version,
+          }
+        : null,
     };
   }
 
@@ -908,24 +932,48 @@ export class RoutingService {
   ): Promise<{ liveDynamicContext: LiveDynamicContext | null; liveDynamicKey: string }> {
     let liveDynamicContext: LiveDynamicContext | null = null;
     let liveDynamicKey = 'NO_LIVE_DYN';
-    if (this.liveData && provincePlates.length > 0 && options.includeTraffic) {
+    if (this.liveData && provincePlates.length > 0 && (options.includeTraffic || options.includeWeather)) {
       try {
         const [trafficSum, weatherRows] = await Promise.all([
-          this.liveData.getTrafficSummary(),
+          options.includeTraffic ? this.liveData.getTrafficSummary() : Promise.resolve({ ibbLive: null, closures: [] }),
           options.includeWeather ? this.liveData.getWeatherSummary() : Promise.resolve([]),
         ]);
         liveDynamicContext = {
           ibbLiveTrafficIndex: trafficSum.ibbLive?.trafficIndex ?? null,
           ibbObservedAtIso: trafficSum.ibbLive?.observedAt ?? null,
           weatherSnapshots: weatherRows,
+          roadClosures: (trafficSum.closures ?? []).map(c => ({
+            roadCode: c.roadName ?? null,
+            corridorLabel: c.corridorRef ?? null,
+            provincePlateCode: null,
+            severity: c.severity,
+            reason: c.reason ?? null,
+            observedAtIso: c.observedAt,
+            expiresAtIso: null,
+            sourceProvider: 'KGM_ROAD_CLOSURES',
+          })),
         };
+        const obsMs = trafficSum.ibbLive?.observedAt ? Date.parse(trafficSum.ibbLive.observedAt) : NaN;
         const ibbBucket = trafficSum.ibbLive
-          ? `${trafficSum.ibbLive.trafficIndex}:${trafficSum.ibbLive.observedAt.slice(0, 15)}`
+          ? `${trafficSum.ibbLive.trafficIndex}:${Number.isFinite(obsMs) ? Math.floor(obsMs / 300_000) : 'na'}`
           : 'NO_IBB';
         const wxHash = weatherRows.length > 0
-          ? deterministicDigest(weatherRows.slice(0, 20).map(w => `${w.gridLat},${w.gridLon}@${w.validAt}`).join('|')).slice(0, 12)
+          ? deterministicDigest(
+              weatherRows
+                .map(w => `${w.provider}:${w.gridLat},${w.gridLon}:${w.validAt}:${w.temperatureC ?? ''}:${w.precipitationMm ?? ''}:${w.snowCmPerHr ?? ''}:${w.visibilityM ?? ''}:${w.windSpeedKmh ?? ''}`)
+                .sort()
+                .join('|'),
+            ).slice(0, 16)
           : 'NO_WX';
-        liveDynamicKey = `${ibbBucket}|${wxHash}`;
+        const closureHash = (trafficSum.closures?.length ?? 0) > 0
+          ? deterministicDigest(
+              trafficSum.closures
+                .map(c => `${c.observationKey}:${c.severity}:${c.observedAt}:${c.roadName ?? ''}:${c.corridorRef ?? ''}:${c.reason ?? ''}`)
+                .sort()
+                .join('|'),
+            ).slice(0, 16)
+          : 'NO_CL';
+        liveDynamicKey = `${ibbBucket}|${wxHash}|${closureHash}`;
       } catch {
         liveDynamicContext = null;
       }
@@ -938,8 +986,8 @@ export class RoutingService {
     const organizationId = request.scope!.organizationId;
     const userId = request.scope!.userId;
     const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
-    if (input.persistSnapshot && !permits(request.scope!.role, 'finance-estimate') && request.scope!.role === 'VIEWER') {
-      // VIEWER cannot persist financial snapshots
+    if (input.persistSnapshot && !permits(request.scope!.role, 'finance-estimate')) {
+      // Only roles with finance-estimate permission may persist financial snapshots
       throw new ForbiddenException();
     }
 
@@ -953,7 +1001,7 @@ export class RoutingService {
       input.deliveryLocation,
     ]);
 
-    const { vehicleAsset, finance, listingMeta } = await this.loadVehicleAndFinanceContext({
+    const { vehicleAsset, finance, listingMeta, freightMeta } = await this.loadVehicleAndFinanceContext({
       organizationId,
       vehicleId: input.vehicleId,
       trailerId: input.trailerId,
@@ -990,8 +1038,26 @@ export class RoutingService {
       includeWeather: input.includeWeather !== false,
     });
 
+    const financeContextHash = deterministicDigest(
+      JSON.stringify({
+        d: finance.date,
+        c: finance.currency,
+        cfg: finance.configuration,
+        ecfg: finance.emptyConfiguration ?? null,
+        fp: finance.fuelPrice ?? null,
+        fpc: finance.fuelPriceCurrency ?? null,
+        fps: finance.fuelSource ? `${finance.fuelSource.label}:${finance.fuelSource.evidence}` : null,
+        ab: finance.adBlue ? `${finance.adBlue.ratio}:${finance.adBlue.price}:${finance.adBlue.currency}` : null,
+        cm: finance.commission ?? null,
+        tm: finance.targetMargin ?? null,
+        cv: finance.curve ? `${finance.curve.energy}:${finance.curve.source.label}:${finance.curve.points.map(p => `${p.kg}=${p.consumption}`).join(',')}` : null,
+        ex: finance.exchange.map(e => `${e.date}:${e.from}>${e.to}:${e.rate}`).sort(),
+        ln: finance.lines.map(l => `${l.category}:${l.status}:${'unit' in l ? l.unit : ''}:${'currency' in l ? l.currency : ''}:${'unitPrice' in l ? l.unitPrice : ''}:${'quantity' in l ? l.quantity : ''}`).sort(),
+      }),
+    ).slice(0, 16);
+
     const cacheKey = effectiveAdapter && effectiveAdapter.getCapability().configured && !finance.restrictedByRole
-      ? this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso, liveDynamicKey)
+      ? this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso, liveDynamicKey, financeContextHash)
       : null;
 
     if (cacheKey) {
@@ -1117,6 +1183,8 @@ export class RoutingService {
             vehicleId: input.vehicleId ?? null,
             trailerId: input.trailerId ?? null,
             listingId: input.listingId ?? null,
+            freightId: freightMeta?.id ?? input.freightId ?? null,
+            freightVersion: freightMeta?.version ?? null,
             tripId: input.tripId ?? null,
             payloadKg: input.payloadKg,
             objectives: input.objectives,
@@ -1395,7 +1463,7 @@ export class RoutingService {
 
     const { liveDynamicContext } = await this.loadLiveDynamicContext(returnProvincePlates, {
       includeTraffic: true,
-      includeWeather: true,
+      includeWeather: false,
     });
 
     return this.engine.compareReturnLoads(input, {

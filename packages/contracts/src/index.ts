@@ -7,6 +7,7 @@ export * from './accounts';
 export const idSchema = z.uuid();
 export const roleSchema = z.enum(['OWNER', 'ADMIN', 'DISPATCHER', 'ACCOUNTANT', 'DRIVER', 'VIEWER']);
 export const statusSchema = z.enum(['ACTIVE', 'ARCHIVED']);
+export const freightRecordStatusSchema = z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED']);
 const label = z.string().trim().min(1).max(120);
 export const country = z.string().regex(/^[A-Z]{2}$/).refine(value => Boolean(whereAlpha2(value)));
 const currency = z.string().regex(/^[A-Z]{3}$/).refine(value => Boolean(findCurrency(value)));
@@ -60,7 +61,7 @@ export const freightSchema = freightInputSchema.extend({
   id: idSchema,
   organizationId: idSchema,
   distanceKm: z.number().int().nullable(),
-  status: statusSchema,
+  status: freightRecordStatusSchema,
   archivedAt: z.iso.datetime().nullable(),
   version,
   createdAt: z.iso.datetime(),
@@ -113,3 +114,6 @@ export * from './driver-portal';
 export * from './data-portability';
 export * from './receivables';
 export * from './live-data';
+export * from './recurring';
+export * from './driver-marketplace';
+export * from './ops-assistant';
