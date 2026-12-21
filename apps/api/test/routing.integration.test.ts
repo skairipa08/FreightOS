@@ -249,10 +249,10 @@ test('Sprint 09 · PostgreSQL Routing, Toll Overrides, Security Privacy (VIEWER/
     assert.equal(viewerSnapRes.body.alternatives[0].economicSummary, null);
     assert.equal(viewerSnapRes.body.alternatives[0].tollSummary.completeTotalAmount, null);
     assert.equal(viewerSnapRes.body.alternatives[0].scenarios ?? null, null);
-    assert.equal(
-      viewerSnapRes.body.selectedAlternativeId,
-      viewerSnapRes.body.alternatives[0].alternativeId,
-    );
+    const fastestCovered = viewerSnapRes.body.alternatives.find((a: typeof parsedCalc.alternatives[number]) =>
+      a.restrictions.vehicleRestrictionsChecked && a.routeConfidence === 'VERIFIED_TRUCK_ROUTE'
+      && ['VERIFIED_PRICED', 'VERIFIED_FREE_ROAD'].includes(a.tollSummary.coverageStatus));
+    assert.equal(viewerSnapRes.body.selectedAlternativeId, fastestCovered?.alternativeId ?? null);
     assert.ok(
       viewerSnapRes.body.alternatives[0].totalDrivingMinutes <= viewerSnapRes.body.alternatives[1].totalDrivingMinutes,
     );
@@ -304,6 +304,10 @@ test('Sprint 09 · PostgreSQL Routing, Toll Overrides, Security Privacy (VIEWER/
     assert.equal(overrideRes.body.parentSnapshotId, snapshotId);
     assert.equal(overrideRes.body.revisionNumber, 2);
 
+    if (!parsedCalc.alternatives.some(a => a.restrictions.vehicleRestrictionsChecked)) {
+      assert.equal(viewerSnapRes.body.selectedAlternativeId, null);
+      assert.equal(parsedCalc.selectedAlternativeId, null);
+    }
     const origSnapAfterOverride = await server.get(`${api}/routing/snapshots/${snapshotId}`).set(ownerHeaders).expect(200);
     const origEventAfter = origSnapAfterOverride.body.alternatives
       .flatMap((a: { tollSummary: { events: Array<{ chargeEventId: string; amount: string }> } }) => a.tollSummary.events)

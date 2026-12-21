@@ -182,6 +182,7 @@ export function buildRouteCacheKey(params: {
   const tariffWindowKey = params.tariffRegimeKey ?? computeTariffAndBanWindowKey(params.departureBucketIso, tz);
 
   const canonical = JSON.stringify({
+    routeEvidenceVersion: 2,
     origin: normalizeLocationKey(params.origin),
     pickup: normalizeLocationKey(params.pickup),
     delivery: normalizeLocationKey(params.delivery),

@@ -1,0 +1,308 @@
+{
+  "status": "VERIFIED",
+  "columns": [
+    "type",
+    "host",
+    "path",
+    "status",
+    "mime",
+    "cache",
+    "sourceMapHeader"
+  ],
+  "net": [
+    [
+      "Document",
+      "velocost.app",
+      "/en/enterprise",
+      200,
+      "text/html",
+      "s-maxage=3600, stale-while-revalidate=31532400",
+      false
+    ],
+    [
+      "Stylesheet",
+      "velocost.app",
+      "/_next/static/chunks/3ttv15ly7l-6w.css",
+      200,
+      "text/css",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Stylesheet",
+      "velocost.app",
+      "/_next/static/chunks/0mkzofg1u12sa.css",
+      200,
+      "text/css",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/1kdjeosuyrvvq.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/17fms_jsrb1ne.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/421c_el12128q.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/33nxspo44k1et.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/turbopack-077hmtqrhcoji.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/31w34ykugz-ce.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/262uxxszab7p8.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/2ssv8md3ildgo.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/1q78drlf6otco.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/4341zpe5xvdr9.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/3hhvkmrxpr4rk.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/2rr3g1uj23dn4.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/0vi21egz07y4n.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/1izzq9ay-gyyi.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/3-o2h_l5mot8e.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/1_mvz8k5tq5nx.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/2vvvoy5d4qkql.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/2tcdfhcvgkcbx.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/0z_1-d5-u-xt6.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ],
+    [
+      "Script",
+      "velocost.app",
+      "/_next/static/chunks/2f_6xu5r_x62y.js",
+      200,
+      "application/javascript",
+      "public, max-age=31536000, immutable",
+      false
+    ]
+  ],
+  "offlineFromIndex": 23,
+  "obs": [
+    [
+      [
+        "12",
+        "3000",
+        "8",
+        "85.9"
+      ],
+      [
+        "247,392 ₺ /mo",
+        "~12,370 ₺ /mo"
+      ]
+    ],
+    [
+      [
+        "6",
+        "3000",
+        "8",
+        "85.9"
+      ],
+      [
+        "247,392 ₺ /mo",
+        "~12,370 ₺ /mo"
+      ]
+    ],
+    [
+      [
+        "6",
+        "1000",
+        "8",
+        "85.9"
+      ],
+      [
+        "247,392 ₺ /mo",
+        "~12,370 ₺ /mo"
+      ]
+    ],
+    [
+      [
+        "6",
+        "1000",
+        "30",
+        "85.9"
+      ],
+      [
+        "247,392 ₺ /mo",
+        "~12,370 ₺ /mo"
+      ]
+    ],
+    [
+      [
+        "6",
+        "1000",
+        "30",
+        "50"
+      ],
+      [
+        "247,392 ₺ /mo",
+        "~12,370 ₺ /mo"
+      ]
+    ],
+    [
+      [
+        "6",
+        "1000",
+        "30",
+        "50.01"
+      ],
+      [
+        "247,392 ₺ /mo",
+        "~12,370 ₺ /mo"
+      ]
+    ],
+    [
+      [
+        "6",
+        "1000",
+        "0",
+        "50.01"
+      ],
+      [
+        "247,392 ₺ /mo",
+        "~12,370 ₺ /mo"
+      ]
+    ]
+  ]
+}
