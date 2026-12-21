@@ -8,7 +8,7 @@
     "build": "prisma generate && tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src test",
-    "test": "node --test dist/test/billing.unit.test.js dist/test/unit-economics.unit.test.js dist/test/unit.test.js dist/test/cpie.test.js dist/test/matching.unit.test.js dist/test/matching.hardening.unit.test.js dist/test/routing.unit.test.js dist/test/routing.time-env.unit.test.js dist/test/routing.validation.unit.test.js dist/test/documents.unit.test.js dist/test/pilot.unit.test.js dist/test/consolidation.unit.test.js dist/test/pr05.unit.test.js dist/test/pr06.unit.test.js dist/test/live-data.unit.test.js",
+    "test": "node --test dist/test/billing.unit.test.js dist/test/unit-economics.unit.test.js dist/test/unit.test.js dist/test/cpie.test.js dist/test/matching.unit.test.js dist/test/matching.hardening.unit.test.js dist/test/routing.unit.test.js dist/test/routing.time-env.unit.test.js dist/test/routing.validation.unit.test.js dist/test/documents.unit.test.js dist/test/pilot.unit.test.js dist/test/consolidation.unit.test.js dist/test/pr05.unit.test.js dist/test/pr06.unit.test.js dist/test/live-data.unit.test.js dist/test/ld02-custom-valhalla.unit.test.js dist/test/ld03-04-national-intelligence.unit.test.js dist/test/ld05-06-dynamic-cpie.unit.test.js dist/test/ld-fix-01.unit.test.js dist/test/ld-fix-02.unit.test.js dist/test/ld-fix-03.unit.test.js",
     "db:migrate": "node --env-file-if-exists=../../.env node_modules/prisma/build/index.js migrate deploy",
     "db:seed": "node --env-file-if-exists=../../.env dist/seed.js",
     "db:cleanup": "node --env-file-if-exists=../../.env dist/cleanup.js"

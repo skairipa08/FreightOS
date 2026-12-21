@@ -21,6 +21,8 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Python Valhalla gateway denetim testleri
+        run: python3 -m unittest infrastructure/valhalla/test_gateway_audit.py
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
       - name: Ayrı test veritabanını başlat

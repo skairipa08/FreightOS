@@ -1572,7 +1572,20 @@ export class TruckRoutingEngine {
       }
       liveDynamicKey = `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
     }
-    const cacheKey = `${baseCacheKey}:dyn=${liveDynamicKey}`;
+    const finCtx = options.finance;
+    const rawFin = JSON.stringify({
+      t: options.tenantId,
+      c: request.currency,
+      rev: request.revenue ?? null,
+      revc: request.revenueCurrency ?? null,
+      vo: request.variableOnly ?? finCtx?.variableOnly ?? false,
+      fp: finCtx?.fuelPrice ?? null,
+      fpc: finCtx?.fuelPriceCurrency ?? null,
+      ex: (finCtx?.exchange ?? []).map(e => `${e.date}:${e.from}>${e.to}:${e.rate}`).sort(),
+      ln: (finCtx?.lines ?? []).map(l => `${l.category}:${l.status}:${'unitPrice' in l ? l.unitPrice : ''}:${'quantity' in l ? l.quantity : ''}`).sort(),
+    });
+    const finDigest = deterministicDigest(rawFin).slice(0, 16);
+    const cacheKey = `${baseCacheKey}:dyn=${liveDynamicKey}:fin=${finDigest}`;
 
     const cached = await this.cache.get(cacheKey, nowMs);
     if (cached && !options.finance?.restrictedByRole) {
@@ -2336,7 +2349,6 @@ export class TruckRoutingEngine {
       ]);
 
       const outboundDepart = request.outboundDepartureAt ?? nowIso;
-      const returnDepart = request.returnDepartureAt ?? addMinutesIso(outboundDepart, 24 * 60);
 
       const dynamicWarnings: string[] = [];
       const liveCtx = options.liveDynamicContext;
@@ -2500,6 +2512,7 @@ export class TruckRoutingEngine {
         request.outboundPayloadKg,
         outboundDepart,
       );
+      const returnDepart = request.returnDepartureAt ?? outboundLeg.arrivalAt;
       const emptyReturnLeg = await routeSingleLeg(
         'ret-empty-a',
         'BASELINE_EMPTY_RETURN',
