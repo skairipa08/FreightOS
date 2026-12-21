@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import ExcelJS from 'exceljs';
 import {
   buildTemplateWorkbookBuffer,
   buildXlsxBuffer,
@@ -82,6 +83,14 @@ describe('PR-05 Data Portability Helpers', () => {
     assert.equal(parsed.rows.length, 1);
     assert.equal(parsed.rows[0].values.Not, "'=CMD|calc");
     assert.equal(parsed.formulaErrors.length, 0);
+  });
+
+  it('rejects malformed archives and workbooks above the archive entry budget', async () => {
+    const workbook = new ExcelJS.Workbook();
+    for (let index = 0; index < 513; index++) workbook.addWorksheet(`Sheet ${index + 1}`);
+    const archive = Buffer.from(await workbook.xlsx.writeBuffer());
+    await assert.rejects(parseSpreadsheetBuffer('oversized.xlsx', archive), /XLSX_ARCHIVE_LIMIT/);
+    await assert.rejects(parseSpreadsheetBuffer('truncated.xlsx', archive.subarray(0, 60)));
   });
 
   it('computes waiting intervals accurately without negative or double-counted minutes', () => {

@@ -1,8 +1,34 @@
 import type { ImportDatasetKind, ImportRowError } from '@freightos/contracts';
 import ExcelJS from 'exceljs';
+import { fromBufferPromise } from 'yauzl';
 
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 2000;
+const MAX_XLSX_ENTRIES = 512;
+const MAX_XLSX_ENTRY_BYTES = 16 * 1024 * 1024;
+const MAX_XLSX_TOTAL_BYTES = 32 * 1024 * 1024;
+
+async function validateXlsxArchive(bytes: Buffer): Promise<void> {
+  const archive = await fromBufferPromise(bytes, { strictFileNames: true, validateEntrySizes: true });
+  if (archive.entryCount > MAX_XLSX_ENTRIES) throw new Error('XLSX_ARCHIVE_LIMIT');
+
+  const names = new Set<string>();
+  let expandedBytes = 0;
+  for await (const entry of archive.eachEntry()) {
+    expandedBytes += entry.uncompressedSize;
+    if (entry.uncompressedSize > MAX_XLSX_ENTRY_BYTES || expandedBytes > MAX_XLSX_TOTAL_BYTES) {
+      throw new Error('XLSX_ARCHIVE_LIMIT');
+    }
+    if (names.has(entry.fileName)) throw new Error('INVALID_XLSX_ARCHIVE');
+    names.add(entry.fileName);
+
+    // Consume without retaining payloads so the ZIP reader verifies actual expanded sizes.
+    const stream = await archive.openReadStreamPromise(entry);
+    for await (const chunk of stream) {
+      if (!Buffer.isBuffer(chunk)) throw new Error('INVALID_XLSX_ARCHIVE');
+    }
+  }
+}
 
 export interface TemplateColumn {
   key: string;
@@ -352,6 +378,7 @@ export async function parseSpreadsheetBuffer(
     if (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
       throw new Error('INVALID_XLSX_MAGIC_BYTES');
     }
+    await validateXlsxArchive(bytes);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(bytes as unknown as Parameters<ExcelJS.Workbook['xlsx']['load']>[0]);
     const sheet = wb.worksheets[0];

@@ -1,5 +1,9 @@
 # Third-party inventory
 
+## [SEC-01](security/SEC01.md) · 2026-12-21
+
+Added yauzl 3.4.0 and @types/yauzl 3.4.0 (MIT). Scoped overrides update archiver, archiver-utils, unzipper and uuid (MIT) and glob (BlueOak-1.0.0). Linux scanner pins retain the SEC-00 versions and licenses. Container image digests and observed packages are in the SEC-01 evidence.
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 Yeni lisans veya paket yok. 21st.dev Finance Dashboard Workspace görsel referans olarak incelendi. Kodu ve varlıkları aktarılmadı.

@@ -29,7 +29,11 @@
   "pnpm": {
     "overrides": {
       "@prisma/config@6.19.3>deepmerge-ts": "8.0.2",
-      "@prisma/config@6.19.3>effect": "3.22.1"
+      "@prisma/config@6.19.3>effect": "3.22.1",
+      "exceljs@4.4.0>unzipper": "0.12.5",
+      "exceljs@4.4.0>uuid": "11.1.1",
+      "exceljs@4.4.0>archiver": "7.0.1",
+      "archiver-utils@5.0.2>glob": "15.0.9"
     }
   },
   "devDependencies": {

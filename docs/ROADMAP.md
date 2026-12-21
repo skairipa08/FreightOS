@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [SEC-01](security/SEC01.md) · 2026-12-21
+
+Independent SEC-01 review, residual image advisory disposition and verified signing readiness are required before SEC-02.
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 Filo giderleri ve gerçekleşen kârlılık incelemede. Kalibrasyonun pilot örnek eşiği ile gerçek saha verilerinin yeterliliği ayrıca değerlendirilmeli.

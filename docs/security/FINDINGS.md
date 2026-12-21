@@ -13,3 +13,7 @@ Seven open consolidated findings. Severity grades the control or exposure docume
 | SEC05-07 | Medium | CWE-494 / V15.2, V13 | [Compose references](../../infrastructure/deploy/compose.production.yaml#L5), [API base](../../infrastructure/deploy/Dockerfile.api#L1), [web base](../../infrastructure/deploy/Dockerfile.web#L1), [gateway base](../../infrastructure/valhalla/Dockerfile#L1). Image tags lack immutable digests. | Pulls and builds may resolve to different content without source review. | Pin reviewed digests and verify signing or attestation where available. Test that deployment resolves the approved digest and schedule reviewed digest updates. |
 
 The Zizmor checkout-hygiene annotation, Semgrep candidates, Gitleaks history candidates, and Testcontainers interruptions are tracked in the [baseline](BASELINE.md). They are outside the seven consolidated product and release findings.
+
+## SEC-01 disposition
+
+The table above is the accepted SEC-0.5 observation. See the [SEC-01 report](SEC01.md) for current status and validation and [image comparison](SEC01_IMAGES.md) for remaining advisories. SEC05-01 through SEC05-04 are fixed in the branch. SEC05-05 requires verified branch rules and signing readiness. SEC05-06 retains open image advisories. SEC05-07 has pinned upstream inputs and pending final artifact trust evidence.

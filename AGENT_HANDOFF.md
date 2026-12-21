@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | SEC-0.5 |
-| Aktif Git dalı | codex/sec-0.5 |
-| Başlangıç commit'i | 510085535c9be9c8c3cf0afb5fd661f3c171c645 |
-| Son checkpoint commit'i | docs: record SEC-0.5 security baseline evidence |
-| Görev başlangıç zamanı | 2026-12-21T19:01:00+03:00 |
-| Son güncelleme zamanı | 2026-12-21T19:07:00+03:00 |
+| Aktif sprint | SEC-01 |
+| Aktif Git dalı | codex/sec-01 |
+| Başlangıç commit'i | 59ca349ad9be426292a837297e5b85bf20c4a9e8 |
+| Son checkpoint commit'i | fix(security): harden supply chain and CI |
+| Görev başlangıç zamanı | 2026-12-21T19:18:00+03:00 |
+| Son güncelleme zamanı | 2026-12-21T19:32:08+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | D:/fos-sec00 |
-| Sonraki görev | Independent SEC-0.5 review |
+| Sonraki görev | Independent SEC-01 review |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -832,3 +832,7 @@ Resumed 32a0a427. Runtime blockers cleared. Fixture and upstream checks passed. 
 ## 2026-12-21T19:07:00+03:00 SEC-0.5 · Codex · REVIEW_REQUIRED
 
 D:/fos-sec00 and codex/sec-0.5. Accepted SEC-00 parent 510085535c9be9c8c3cf0afb5fd661f3c171c645. Audit target 484ba73e5bbc0b28848c4d40538d1649c49a0d54 with successful target Quality run 50660367866. The main worktree and separate development branches were preserved. See [SEC-0.5 results](docs/security/BASELINE.md) for verification and gaps. Four high and three medium findings await independent review. Raw evidence remains in the ignored audit directory. No product code, database, dependencies, production gates, provider integrations, merge, PR or deployment changed. Application build, migration, integration and E2E were not run locally. SEC-01 remains pending independent review.
+
+## 2026-12-21T19:32:08+03:00 SEC-01 · Codex · REVIEW_REQUIRED
+
+Branch codex/sec-01 in D:/fos-sec00, accepted SEC-0.5 parent 59ca349ad9be426292a837297e5b85bf20c4a9e8 and product base 484ba73e5bbc0b28848c4d40538d1649c49a0d54. See [SEC-01](docs/security/SEC01.md) for completed tests and release blockers. Verify published checks and effective branch rules at handoff. Preserve NO-GO, concurrent branches and unsigned history. Independent review required. SEC-02 has not started.
