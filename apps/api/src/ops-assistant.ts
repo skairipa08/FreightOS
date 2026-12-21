@@ -123,7 +123,6 @@ const HELP_TOPICS: readonly HelpTopic[] = [
 
 export function hasContradictoryOrUnsafeAnswer(question: string, answerText: string): string | null {
   const normA = answerText.toLocaleLowerCase('tr-TR');
-  const normQ = question.toLocaleLowerCase('tr-TR');
 
   // Reject answers claiming unknown costs are treated as zero
   if (
