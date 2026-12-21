@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatDateTimeTr, formatWeightKgTr, translateApiErrorTr } from '@/lib/format-tr';
 
 interface OrgOption {
@@ -17,6 +17,15 @@ interface RecurringRow {
   weightKg: number;
   status: string;
   publicationMode: string;
+}
+
+interface DriverProfileRow {
+  id: string;
+  displayAlias: string;
+  regionCity: string;
+  countryCode: string;
+  licenseClasses: string[];
+  redactedCrossTenant: boolean;
 }
 
 interface ExceptionRow {
@@ -39,56 +48,79 @@ export function OperationsHubTr() {
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [organizationId, setOrganizationId] = useState('');
   const [recurring, setRecurring] = useState<RecurringRow[]>([]);
+  const [driverProfiles, setDriverProfiles] = useState<DriverProfileRow[]>([]);
   const [exceptions, setExceptions] = useState<ExceptionRow[]>([]);
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null);
   const [errorTr, setErrorTr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // Load authenticated user's organizations from existing session-backed API (no manual UUID typing).
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const activeOrgRef = useRef('');
+
   useEffect(() => {
-    let active = true;
+    const ctrl = new AbortController();
     void (async () => {
       try {
-        const res = await fetch('/api/v1/organizations?page=1&limit=20', { credentials: 'include' });
+        const res = await fetch('/api/v1/organizations?page=1&limit=20', {
+          credentials: 'include',
+          signal: ctrl.signal,
+        });
         if (!res.ok) return;
         const body = (await res.json()) as { items?: OrgOption[] };
-        if (active && body.items && body.items.length > 0) {
+        if (!ctrl.signal.aborted && body.items && body.items.length > 0) {
           setOrgs(body.items);
-          setOrganizationId(prev => prev || body.items![0]!.id);
+          setOrganizationId(prev => {
+            const next = prev || body.items![0]!.id;
+            activeOrgRef.current = next;
+            return next;
+          });
         }
       } catch {
-        // User remains unauthenticated until login
+        // Ignore abort / unauthenticated
       }
     })();
-    return () => { active = false; };
+    return () => ctrl.abort();
   }, []);
 
-  // Clear cross-tenant state immediately whenever active organization changes.
-  useEffect(() => {
+  function handleOrganizationChange(nextOrgId: string) {
+    // Cancel any in-flight request from the previous tenant to prevent stale cross-tenant UI updates.
+    activeAbortRef.current?.abort();
+    activeAbortRef.current = null;
+    activeOrgRef.current = nextOrgId;
+    setOrganizationId(nextOrgId);
     setRecurring([]);
+    setDriverProfiles([]);
     setExceptions([]);
     setAnswer(null);
     setErrorTr(null);
-  }, [organizationId]);
+    setLoading(false);
+  }
 
-  const headers = (): Record<string, string> => ({
+  const headers = (orgId: string): Record<string, string> => ({
     'content-type': 'application/json',
-    ...(organizationId ? { 'x-organization-id': organizationId } : {}),
+    'x-organization-id': orgId,
   });
 
   async function loadAll() {
-    if (!organizationId) {
+    const targetOrg = organizationId;
+    if (!targetOrg) {
       setErrorTr('Önce oturum açın ve bir organizasyon seçin.');
       return;
     }
+    activeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    activeAbortRef.current = ctrl;
     setErrorTr(null);
     setLoading(true);
     try {
-      const [recRes, exRes] = await Promise.all([
-        fetch('/api/v1/recurring-loads', { headers: headers(), credentials: 'include' }),
-        fetch('/api/v1/ops-assistant/exceptions', { headers: headers(), credentials: 'include' }),
+      const [recRes, exRes, drvRes] = await Promise.all([
+        fetch('/api/v1/recurring-loads', { headers: headers(targetOrg), credentials: 'include', signal: ctrl.signal }),
+        fetch('/api/v1/ops-assistant/exceptions', { headers: headers(targetOrg), credentials: 'include', signal: ctrl.signal }),
+        fetch('/api/v1/driver-marketplace/profiles', { headers: headers(targetOrg), credentials: 'include', signal: ctrl.signal }),
       ]);
+      if (ctrl.signal.aborted || activeOrgRef.current !== targetOrg) return;
+
       if (!recRes.ok || !exRes.ok) {
         const failed = !recRes.ok ? recRes : exRes;
         const body = (await failed.json().catch(() => ({}))) as { code?: string };
@@ -98,21 +130,29 @@ export function OperationsHubTr() {
       setRecurring((await recRes.json()) as RecurringRow[]);
       const exBody = (await exRes.json()) as { items?: ExceptionRow[] };
       setExceptions(exBody.items ?? []);
-    } catch {
-      setErrorTr(translateApiErrorTr('UNAVAILABLE'));
+      if (drvRes.ok) {
+        setDriverProfiles((await drvRes.json()) as DriverProfileRow[]);
+      } else {
+        setDriverProfiles([]);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (activeOrgRef.current === targetOrg) setErrorTr(translateApiErrorTr('UNAVAILABLE'));
     } finally {
-      setLoading(false);
+      if (activeOrgRef.current === targetOrg) setLoading(false);
     }
   }
 
   async function acknowledgeException(ex: ExceptionRow) {
-    if (!organizationId) return;
-    const key = encodeURIComponent(`${organizationId}:${ex.kind}:${ex.entityId}`);
+    const targetOrg = organizationId;
+    if (!targetOrg) return;
+    const key = encodeURIComponent(`${targetOrg}:${ex.kind}:${ex.entityId}:v1`);
     const res = await fetch(`/api/v1/ops-assistant/exceptions/${key}/acknowledge`, {
       method: 'POST',
-      headers: headers(),
+      headers: headers(targetOrg),
       credentials: 'include',
     });
+    if (activeOrgRef.current !== targetOrg) return;
     if (res.ok) {
       setExceptions(prev => prev.filter(item => !(item.kind === ex.kind && item.entityId === ex.entityId)));
     } else {
@@ -121,26 +161,33 @@ export function OperationsHubTr() {
   }
 
   async function askAssistant() {
-    if (!question.trim() || !organizationId) return;
+    const targetOrg = organizationId;
+    if (!question.trim() || !targetOrg) return;
+    activeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    activeAbortRef.current = ctrl;
     setErrorTr(null);
     setLoading(true);
     try {
       const res = await fetch('/api/v1/ops-assistant/ask', {
         method: 'POST',
-        headers: headers(),
+        headers: headers(targetOrg),
         credentials: 'include',
         body: JSON.stringify({ question: question.trim() }),
+        signal: ctrl.signal,
       });
+      if (ctrl.signal.aborted || activeOrgRef.current !== targetOrg) return;
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { code?: string };
         setErrorTr(translateApiErrorTr(body.code ?? 'UNAUTHORIZED'));
         return;
       }
       setAnswer((await res.json()) as AssistantAnswer);
-    } catch {
-      setErrorTr(translateApiErrorTr('UNAVAILABLE'));
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (activeOrgRef.current === targetOrg) setErrorTr(translateApiErrorTr('UNAVAILABLE'));
     } finally {
-      setLoading(false);
+      if (activeOrgRef.current === targetOrg) setLoading(false);
     }
   }
 
@@ -149,7 +196,7 @@ export function OperationsHubTr() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold">Operasyon Merkezi (REC · DRV · OPS)</h1>
         <p className="text-sm opacity-80">
-          Oturum tabanlı organizasyon bağlamı, düzenli yük/rota şablonları, operasyon istisnaları ve yerel destek asistanı.
+          Oturum tabanlı organizasyon bağlamı, düzenli yük/rota şablonları, pilot-kapalı sürücü pazaryeri, operasyon istisnaları ve yerel destek asistanı.
         </p>
       </header>
 
@@ -160,7 +207,7 @@ export function OperationsHubTr() {
             id="org-select"
             className="rounded border px-3 py-1.5 text-sm bg-transparent flex-1 min-w-[220px]"
             value={organizationId}
-            onChange={e => setOrganizationId(e.target.value)}
+            onChange={e => handleOrganizationChange(e.target.value)}
             disabled={orgs.length === 0}
           >
             {orgs.length === 0 ? (
@@ -191,6 +238,22 @@ export function OperationsHubTr() {
               <li key={r.id} className="py-2 flex flex-wrap justify-between gap-2">
                 <span><strong>{r.title}</strong> · {r.originCity} → {r.destinationCity} ({formatWeightKgTr(r.weightKg)})</span>
                 <span className="opacity-80">{r.status} · {r.publicationMode}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-lg border p-4 space-y-2">
+        <h2 className="text-lg font-semibold">Sürücü ve Araç Pazaryeri (DRV-01 · Pilot Kapalı)</h2>
+        {driverProfiles.length === 0 ? (
+          <p className="text-sm opacity-75">Görünür profil yok (pilot uygunluğu veya doğrulanmış partner ilişkisi gerekebilir).</p>
+        ) : (
+          <ul className="divide-y text-sm">
+            {driverProfiles.map(p => (
+              <li key={p.id} className="py-2 flex flex-wrap justify-between gap-2">
+                <span><strong>{p.displayAlias}</strong> · {p.regionCity}, {p.countryCode} ({p.licenseClasses.join(', ')})</span>
+                <span className="opacity-80">{p.redactedCrossTenant ? 'Partner (Anonim)' : 'Şirket İçi'}</span>
               </li>
             ))}
           </ul>

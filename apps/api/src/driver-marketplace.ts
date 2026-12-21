@@ -204,6 +204,7 @@ export class DriverMarketplaceService {
   }
 
   async listVisibleProfiles(viewerOrgId: string) {
+    await this.assertPilotEligible(viewerOrgId);
     const partnerRows = await this.db.verifiedPartnerRelationRecord.findMany({
       where: {
         status: 'VERIFIED',
@@ -372,6 +373,7 @@ export class DriverMarketplaceService {
   }
 
   async listRentalInquiries(organizationId: string): Promise<VehicleRentalInquiry[]> {
+    await this.assertPilotEligible(organizationId);
     const rows = await this.db.vehicleRentalInquiryRecord.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },

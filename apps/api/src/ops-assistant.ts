@@ -193,7 +193,11 @@ export async function callLocalOllamaGrounded(params: {
     const tagsData = (await tagsRes.json()) as { models?: Array<{ name?: string }> };
     const preferredModel = process.env.OLLAMA_MODEL?.trim();
     const available = (tagsData.models ?? []).map(m => m.name).filter((n): n is string => Boolean(n));
-    const modelName = preferredModel && available.includes(preferredModel) ? preferredModel : available[0];
+    const allowSmall = process.env.OLLAMA_ALLOW_SMALL_MODEL === 'true';
+    const eligibleModels = allowSmall
+      ? available
+      : available.filter(n => !/(^|[:\-_])(0\.5b|1b|tiny)\b/i.test(n));
+    const modelName = preferredModel && eligibleModels.includes(preferredModel) ? preferredModel : eligibleModels[0];
     if (!modelName) {
       return answerTurkishSupportQuery({ question: params.question });
     }
@@ -243,7 +247,7 @@ export class OpsAssistantService {
     const nowIso = now.toISOString();
     const tomorrow = new Date(now.getTime() + 24 * 3_600_000);
 
-    const [overdueTrips, upcomingTrips, incompleteRoutes, ackRows] = await Promise.all([
+    const [overdueTrips, upcomingTrips, incompleteRoutes, docLinks, ackRows] = await Promise.all([
       this.db.trip.findMany({
         where: {
           organizationId,
@@ -271,6 +275,10 @@ export class OpsAssistantService {
         orderBy: { createdAt: 'desc' },
         take: 15,
       }),
+      this.db.documentLink.findMany({
+        where: { organizationId, entityKind: 'TRIP' },
+        select: { entityId: true },
+      }),
       this.db.opsExceptionAckRecord.findMany({
         where: { organizationId },
         select: { exceptionKey: true },
@@ -278,35 +286,53 @@ export class OpsAssistantService {
     ]);
 
     const ackSet = new Set(ackRows.map(a => a.exceptionKey));
+    const tripsWithDocs = new Set(docLinks.map(l => l.entityId));
     const rawItems: OperationalExceptionItem[] = [];
 
     for (const trip of overdueTrips) {
-      const entityId = trip.reference || trip.id;
-      const key = `${organizationId}:OVERDUE_TASK:${entityId}`;
-      if (ackSet.has(key)) continue;
-      rawItems.push({
-        organizationId,
-        kind: 'OVERDUE_TASK',
-        entityId,
-        severity: 'HIGH',
-        titleTr: `Gecikmiş sefer teslimatı: ${entityId}`,
-        actionLabelTr: 'Seferi incele ve güncelle',
-        detectedAtIso: nowIso,
-        dueAtIso: trip.plannedDelivery.toISOString(),
-        requiresHumanConfirmation: true,
-      });
+      const entityId = trip.id;
+      const key = `${organizationId}:OVERDUE_TASK:${entityId}:v1`;
+      if (!ackSet.has(key) && !ackSet.has(`${organizationId}:OVERDUE_TASK:${trip.reference || trip.id}`)) {
+        rawItems.push({
+          organizationId,
+          kind: 'OVERDUE_TASK',
+          entityId: trip.reference || trip.id,
+          severity: 'HIGH',
+          titleTr: `Gecikmiş sefer teslimatı: ${trip.reference || trip.id}`,
+          actionLabelTr: 'Seferi incele ve güncelle',
+          detectedAtIso: nowIso,
+          dueAtIso: trip.plannedDelivery.toISOString(),
+          requiresHumanConfirmation: true,
+        });
+      }
+      if (!tripsWithDocs.has(trip.id)) {
+        const docKey = `${organizationId}:MISSING_DOCUMENT:${trip.id}:v1`;
+        if (!ackSet.has(docKey)) {
+          rawItems.push({
+            organizationId,
+            kind: 'MISSING_DOCUMENT',
+            entityId: trip.reference || trip.id,
+            severity: 'HIGH',
+            titleTr: `Eksik sefer belgesi (e-CMR/ePOD): ${trip.reference || trip.id}`,
+            actionLabelTr: 'Belge merkezinden yükle',
+            detectedAtIso: nowIso,
+            dueAtIso: trip.plannedDelivery.toISOString(),
+            requiresHumanConfirmation: true,
+          });
+        }
+      }
     }
 
     for (const trip of upcomingTrips) {
-      const entityId = trip.reference || trip.id;
-      const key = `${organizationId}:DISPATCH_REMINDER:${entityId}`;
+      const entityId = trip.id;
+      const key = `${organizationId}:DISPATCH_REMINDER:${entityId}:v1`;
       if (ackSet.has(key)) continue;
       rawItems.push({
         organizationId,
         kind: 'DISPATCH_REMINDER',
-        entityId,
+        entityId: trip.reference || trip.id,
         severity: 'MEDIUM',
-        titleTr: `Yaklaşan sevk hatırlatması (24s): ${entityId}`,
+        titleTr: `Yaklaşan sevk hatırlatması (24s): ${trip.reference || trip.id}`,
         actionLabelTr: 'Araç/sürücü atamasını onayla',
         detectedAtIso: nowIso,
         dueAtIso: trip.plannedPickup.toISOString(),
@@ -316,7 +342,7 @@ export class OpsAssistantService {
 
     for (const snap of incompleteRoutes) {
       const entityId = snap.id;
-      const key = `${organizationId}:TOLL_OR_FUEL_DATA_GAP:${entityId}`;
+      const key = `${organizationId}:TOLL_OR_FUEL_DATA_GAP:${entityId}:v1`;
       if (ackSet.has(key)) continue;
       rawItems.push({
         organizationId,
