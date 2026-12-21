@@ -783,6 +783,24 @@ export function rankVerifiedRefuelStops(params: {
   nowDateIso: string;
   maxAgeDays?: number;
 }): RankedRefuelStop[] {
+  const basePriceNum = Number(params.baselinePriceTryPerLitre);
+  if (
+    !Number.isFinite(basePriceNum) || basePriceNum <= 0
+    || !Number.isFinite(params.litresPer100Km) || params.litresPer100Km <= 0
+    || !Number.isFinite(params.tankCapacityLitres) || params.tankCapacityLitres <= 0
+  ) {
+    return params.candidates.map(cand => ({
+      stationId: cand.station.stationId,
+      brand: cand.station.brand,
+      priceTryPerLitre: cand.station.pricePerUnit,
+      status: 'REJECTED_INVALID' as const,
+      netSavingsTry: null,
+      detourFuelCostTry: null,
+      detourTollCostTry: null,
+      detourTimeCostTry: null,
+      reasons: ['INVALID_VEHICLE_OR_BASELINE_FUEL_INPUT'],
+    }));
+  }
   const basePrice = decimal(params.baselinePriceTryPerLitre);
   const freeTank = params.remainingFuelLitres !== null
     ? Math.max(0, params.tankCapacityLitres - params.remainingFuelLitres)

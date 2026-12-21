@@ -2018,6 +2018,9 @@ export class TruckRoutingEngine {
               for (const cw of closureEval.warnings) {
                 dynamicWarnings.push(cw);
               }
+              if (!closureEval.routeEligible) {
+                dynamicWarnings.push('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
+              }
 
               const FIXED_CATS = new Set([
                 'TRACTOR_DEPRECIATION', 'TRAILER_DEPRECIATION', 'TRACTOR_LEASE', 'TRAILER_LEASE',

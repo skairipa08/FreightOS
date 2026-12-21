@@ -336,6 +336,7 @@ export class RoutingService {
       completeTotalAmount: null,
       cashOutflowAdditionalAmount: '0.00',
       accountingAllocatedAmount: '0.00',
+      redactedByRole: true,
       countryTotals: ts.countryTotals.map(ct => ({ ...ct, knownAmount: '0.00' })),
       events: ts.events.map(ev => ({
         ...ev,
@@ -949,7 +950,12 @@ export class RoutingService {
             ).slice(0, 16)
           : 'NO_WX';
         const closureHash = (trafficSum.closures?.length ?? 0) > 0
-          ? deterministicDigest(trafficSum.closures.map(c => `${c.observationKey}:${c.severity}`).sort().join('|')).slice(0, 12)
+          ? deterministicDigest(
+              trafficSum.closures
+                .map(c => `${c.observationKey}:${c.severity}:${c.observedAt}:${c.roadName ?? ''}:${c.corridorRef ?? ''}`)
+                .sort()
+                .join('|'),
+            ).slice(0, 16)
           : 'NO_CL';
         liveDynamicKey = `${ibbBucket}|${wxHash}|${closureHash}`;
       } catch {

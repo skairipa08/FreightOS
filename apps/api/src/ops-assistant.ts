@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Injectable, Module, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Injectable, Module, Param, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   supportAssistantQuerySchema,
@@ -8,7 +8,9 @@ import {
   type SupportAssistantQuery,
   type SupportAssistantResponse,
 } from '@freightos/contracts';
+import { AuditLogs, AuditLogsModule } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 
 const SEVERITY_RANK = { HIGH: 3, MEDIUM: 2, LOW: 1 } as const;
@@ -21,7 +23,6 @@ export function dedupeOperationalExceptions(
   let deduplicatedCount = 0;
 
   for (const item of rawItems) {
-    // Enforce strict tenant scoping
     if (item.organizationId !== organizationId) continue;
     const key = `${item.organizationId}:${item.kind}:${item.entityId}`;
     const existing = map.get(key);
@@ -107,7 +108,7 @@ const HELP_TOPICS: readonly HelpTopic[] = [
     id: 'recurring',
     keywords: ['düzenli', 'duzenli', 'tekrar', 'şablon', 'sablon', 'rota'],
     answerTr:
-      'Düzenli yük şablonları gerçek yüklerden ayrı tutulur ve DST uyumlu, idempotent anahtarla çift üretim engellenerek yalnızca DRAFT veya PENDING_APPROVAL kaydı oluşturur. Her oluşum için güncel CPIE hesabı yeniden çalıştırılır.',
+      'Düzenli yük şablonları PostgreSQL üzerinde saklanır ve DST uyumlu, idempotent anahtarla çift üretim engellenerek yalnızca DRAFT veya PENDING_APPROVAL kaydı oluşturur. Her oluşum için güncel CPIE hesabı yeniden çalıştırılır.',
     citations: ['packages/matching/src/recurring-schedule.ts', 'apps/api/src/recurring.ts'],
   },
   {
@@ -120,14 +121,15 @@ const HELP_TOPICS: readonly HelpTopic[] = [
 ];
 
 export function answerTurkishSupportQuery(query: SupportAssistantQuery): SupportAssistantResponse {
-  const normalized = query.question.toLocaleLowerCase('tr-TR');
+  const normalizedTr = query.question.toLocaleLowerCase('tr-TR');
+  const normalizedAscii = query.question.toLowerCase();
   let bestTopic: HelpTopic | null = null;
   let bestScore = 0;
 
   for (const topic of HELP_TOPICS) {
     let score = 0;
     for (const kw of topic.keywords) {
-      if (normalized.includes(kw)) score += 1;
+      if (normalizedTr.includes(kw) || normalizedAscii.includes(kw)) score += 1;
     }
     if (score > bestScore) {
       bestScore = score;
@@ -136,7 +138,7 @@ export function answerTurkishSupportQuery(query: SupportAssistantQuery): Support
   }
 
   const modelNoteTr =
-    'Bu asistan kural tabanlı yerel yardım modunda (RULE_BASED_LOCAL) çalışır; harici LLM API kullanılmaz ve yerel Ollama üzerinde indirilmiş model yoktur. Hiçbir finansal veya operasyonel işlem otomatik çalıştırılmaz.';
+    'Bu asistan kural tabanlı yerel yardım modunda (RULE_BASED_LOCAL) çalışır; harici LLM API kullanılmaz ve yerel Ollama üzerinde indirilmiş uygun model bulunamadığı için fallback devrededir. Hiçbir finansal veya operasyonel işlem otomatik çalıştırılmaz.';
 
   if (!bestTopic) {
     return {
@@ -144,6 +146,7 @@ export function answerTurkishSupportQuery(query: SupportAssistantQuery): Support
         'Bu soruya karşılık gelen doğrulanmış bir kural tabanlı yardım maddesi bulunamadı. Lütfen CPIE, geçiş ücreti, EU 561/AETR, canlı veri kapıları, belgeler, düzenli yükler veya yetki/RBAC başlıklarından birini sorun.',
       matchedTopic: null,
       inferenceMode: 'RULE_BASED_LOCAL',
+      modelName: null,
       modelNoteTr,
       requiresHumanConfirmation: true,
       autonomousActionExecuted: false,
@@ -156,6 +159,7 @@ export function answerTurkishSupportQuery(query: SupportAssistantQuery): Support
     answerTr: bestTopic.answerTr,
     matchedTopic: bestTopic.id,
     inferenceMode: 'RULE_BASED_LOCAL',
+    modelName: null,
     modelNoteTr,
     requiresHumanConfirmation: true,
     autonomousActionExecuted: false,
@@ -164,27 +168,187 @@ export function answerTurkishSupportQuery(query: SupportAssistantQuery): Support
   };
 }
 
+/**
+ * SA-05: Local-only Ollama HTTP inference with strict timeout, bounded grounded context,
+ * tenant isolation, and honest fallback to RULE_BASED_LOCAL when no local model is installed.
+ */
+export async function callLocalOllamaGrounded(params: {
+  question: string;
+  groundedFacts: readonly string[];
+  baseUrl?: string;
+  timeoutMs?: number;
+}): Promise<SupportAssistantResponse> {
+  const baseUrl = (params.baseUrl ?? process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434').replace(/\/+$/, '');
+  const timeoutMs = Math.min(params.timeoutMs ?? 8000, 15000);
+  // Enforce strictly loopback-only local Ollama URL — never call cloud/paid LLM endpoints.
+  if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d{2,5})?$/.test(baseUrl)) {
+    return answerTurkishSupportQuery({ question: params.question });
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const tagsRes = await fetch(`${baseUrl}/api/tags`, { signal: controller.signal });
+    if (!tagsRes.ok) return answerTurkishSupportQuery({ question: params.question });
+    const tagsData = (await tagsRes.json()) as { models?: Array<{ name?: string }> };
+    const preferredModel = process.env.OLLAMA_MODEL?.trim();
+    const available = (tagsData.models ?? []).map(m => m.name).filter((n): n is string => Boolean(n));
+    const modelName = preferredModel && available.includes(preferredModel) ? preferredModel : available[0];
+    if (!modelName) {
+      return answerTurkishSupportQuery({ question: params.question });
+    }
+
+    const boundedFacts = params.groundedFacts.slice(0, 8).map(s => s.slice(0, 240)).join('\n- ');
+    const prompt = [
+      'Sen FreightOS için yalnızca verilen doğrulanmış bilgilere dayanarak Türkçe cevap veren yerel operasyon asistanısın.',
+      'Bilinmeyen veriyi uydurma; hiçbir finansal veya operasyonel işlemi otomatik yapma.',
+      `Doğrulanmış bağlam:\n- ${boundedFacts}`,
+      `Soru: ${params.question.slice(0, 400)}`,
+    ].join('\n\n');
+
+    const genRes = await fetch(`${baseUrl}/api/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: modelName, prompt, stream: false, options: { num_predict: 220, temperature: 0.1 } }),
+      signal: controller.signal,
+    });
+    if (!genRes.ok) return answerTurkishSupportQuery({ question: params.question });
+    const genData = (await genRes.json()) as { response?: string };
+    const answerText = (genData.response ?? '').trim();
+    if (!answerText) return answerTurkishSupportQuery({ question: params.question });
+
+    return {
+      answerTr: answerText.slice(0, 1200),
+      matchedTopic: 'ollama_grounded',
+      inferenceMode: 'OLLAMA_LOCAL',
+      modelName,
+      modelNoteTr: `Yerel Ollama modeli (${modelName}) ile sınırlı bağlam üzerinde üretildi. İnsan onayı zorunludur.`,
+      requiresHumanConfirmation: true,
+      autonomousActionExecuted: false,
+      tenantScoped: true,
+      citations: ['OLLAMA_LOCAL_GROUNDED'],
+    };
+  } catch {
+    return answerTurkishSupportQuery({ question: params.question });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 @Injectable()
 export class OpsAssistantService {
+  constructor(private readonly db: Database) {}
+
+  async listRealExceptions(organizationId: string, now = new Date()): Promise<OpsAutomationSummary> {
+    const nowIso = now.toISOString();
+    const tomorrow = new Date(now.getTime() + 24 * 3_600_000);
+
+    const [overdueTrips, upcomingTrips, ackRows] = await Promise.all([
+      this.db.trip.findMany({
+        where: {
+          organizationId,
+          status: { in: ['PLANNED', 'LOADING', 'IN_TRANSIT'] },
+          plannedDelivery: { lt: now },
+        },
+        select: { id: true, reference: true, plannedDelivery: true },
+        take: 25,
+      }),
+      this.db.trip.findMany({
+        where: {
+          organizationId,
+          status: 'PLANNED',
+          plannedPickup: { gte: now, lte: tomorrow },
+        },
+        select: { id: true, reference: true, plannedPickup: true },
+        take: 25,
+      }),
+      this.db.opsExceptionAckRecord.findMany({
+        where: { organizationId },
+        select: { exceptionKey: true },
+      }),
+    ]);
+
+    const ackSet = new Set(ackRows.map(a => a.exceptionKey));
+    const rawItems: OperationalExceptionItem[] = [];
+
+    for (const trip of overdueTrips) {
+      const entityId = trip.reference || trip.id;
+      const key = `${organizationId}:OVERDUE_TASK:${entityId}`;
+      if (ackSet.has(key)) continue;
+      rawItems.push({
+        organizationId,
+        kind: 'OVERDUE_TASK',
+        entityId,
+        severity: 'HIGH',
+        titleTr: `Gecikmiş sefer teslimatı: ${entityId}`,
+        actionLabelTr: 'Seferi incele ve güncelle',
+        detectedAtIso: nowIso,
+        dueAtIso: trip.plannedDelivery.toISOString(),
+        requiresHumanConfirmation: true,
+      });
+    }
+
+    for (const trip of upcomingTrips) {
+      const entityId = trip.reference || trip.id;
+      const key = `${organizationId}:DISPATCH_REMINDER:${entityId}`;
+      if (ackSet.has(key)) continue;
+      rawItems.push({
+        organizationId,
+        kind: 'DISPATCH_REMINDER',
+        entityId,
+        severity: 'MEDIUM',
+        titleTr: `Yaklaşan sevk hatırlatması (24s): ${entityId}`,
+        actionLabelTr: 'Araç/sürücü atamasını onayla',
+        detectedAtIso: nowIso,
+        dueAtIso: trip.plannedPickup.toISOString(),
+        requiresHumanConfirmation: true,
+      });
+    }
+
+    return dedupeOperationalExceptions(organizationId, rawItems);
+  }
+
+  async acknowledgeException(organizationId: string, userId: string, exceptionKey: string) {
+    return this.db.opsExceptionAckRecord.upsert({
+      where: { organizationId_exceptionKey: { organizationId, exceptionKey } },
+      create: { organizationId, exceptionKey, acknowledgedByUserId: userId },
+      update: { acknowledgedByUserId: userId, acknowledgedAt: new Date() },
+    });
+  }
+
   summarizeExceptions(organizationId: string, items: readonly OperationalExceptionItem[]): OpsAutomationSummary {
     return dedupeOperationalExceptions(organizationId, items);
   }
 
-  ask(query: SupportAssistantQuery): SupportAssistantResponse {
+  async ask(query: SupportAssistantQuery): Promise<SupportAssistantResponse> {
     const parsed = supportAssistantQuerySchema.parse(query);
-    return answerTurkishSupportQuery(parsed);
+    return callLocalOllamaGrounded({
+      question: parsed.question,
+      groundedFacts: HELP_TOPICS.map(t => `${t.id}: ${t.answerTr}`),
+    });
   }
 }
 
 @ApiTags('ops-assistant')
 @Controller('ops-assistant')
 class OpsAssistantController {
-  constructor(private readonly service: OpsAssistantService) {}
+  constructor(
+    private readonly service: OpsAssistantService,
+    private readonly audit: AuditLogs,
+  ) {}
 
   @Get('exceptions')
   @OrganizationAccess('read')
   exceptions(@Req() req: ApiRequest) {
-    return this.service.summarizeExceptions(req.scope!.organizationId, []);
+    return this.service.listRealExceptions(req.scope!.organizationId);
+  }
+
+  @Post('exceptions/:key/acknowledge')
+  @OrganizationAccess('write')
+  async ack(@Req() req: ApiRequest, @Param('key') key: string) {
+    const res = await this.service.acknowledgeException(req.scope!.organizationId, req.scope!.userId, key);
+    await this.audit.record(req, 'COMPLIANCE_ALERT_ACKNOWLEDGED', { resourceId: res.id });
+    return res;
   }
 
   @Post('ask')
@@ -195,7 +359,7 @@ class OpsAssistantController {
 }
 
 @Module({
-  imports: [AuthorizationModule],
+  imports: [DatabaseModule, AuthorizationModule, AuditLogsModule],
   controllers: [OpsAssistantController],
   providers: [OpsAssistantService],
   exports: [OpsAssistantService],

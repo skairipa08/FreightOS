@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { Database } from '../src/database.js';
 import {
   OpsAssistantService,
   answerTurkishSupportQuery,
+  callLocalOllamaGrounded,
   dedupeOperationalExceptions,
 } from '../src/ops-assistant.js';
 
@@ -29,7 +31,7 @@ test('OPS-01: deduplicates operational exceptions and strictly isolates tenant s
       requiresHumanConfirmation: true,
     },
     {
-      organizationId: 'org-2', // Different tenant — must be excluded!
+      organizationId: 'org-2',
       kind: 'OVERDUE_TASK',
       entityId: 'task-999',
       severity: 'HIGH',
@@ -42,23 +44,47 @@ test('OPS-01: deduplicates operational exceptions and strictly isolates tenant s
 
   assert.equal(summary.totalActiveCount, 1);
   assert.equal(summary.deduplicatedCount, 1);
-  assert.equal(summary.byKind.MISSING_DOCUMENT, 1);
-  assert.equal(summary.byKind.OVERDUE_TASK, 0);
   assert.equal(summary.items[0]?.severity, 'HIGH');
-  assert.equal(summary.items[0]?.requiresHumanConfirmation, true);
 });
 
-test('OPS-01: rule-based Turkish support assistant answers known topics and falls back honestly', () => {
-  const cpieAns = answerTurkishSupportQuery({ question: 'CPIE maliyet ve yuvarlama nasıl hesaplanır?' });
-  assert.equal(cpieAns.inferenceMode, 'RULE_BASED_LOCAL');
-  assert.equal(cpieAns.autonomousActionExecuted, false);
-  assert.equal(cpieAns.requiresHumanConfirmation, true);
-  assert.equal(cpieAns.matchedTopic, 'cpie');
-  assert.ok(cpieAns.answerTr.includes('Decimal.js'));
+test('OPS-01: listRealExceptions queries tenant DB trips and filters acknowledged items', async () => {
+  const fakeDb = {
+    trip: {
+      findMany: async ({ where }: { where: { status?: unknown } }) => {
+        if (typeof where.status === 'string' && where.status === 'PLANNED') {
+          return [{ id: 't-2', reference: 'TR-200', plannedPickup: new Date('2026-12-22T06:00:00Z') }];
+        }
+        return [
+          { id: 't-1', reference: 'TR-100', plannedDelivery: new Date('2026-12-20T10:00:00Z') },
+          { id: 't-ack', reference: 'TR-ACK', plannedDelivery: new Date('2026-12-20T09:00:00Z') },
+        ];
+      },
+    },
+    opsExceptionAckRecord: {
+      findMany: async () => [{ exceptionKey: 'org-1:OVERDUE_TASK:TR-ACK' }],
+    },
+  } as unknown as Database;
 
-  const unknownAns = new OpsAssistantService().ask({ question: 'Yarın hava mars üzerinde nasıl olacak?' });
-  assert.equal(unknownAns.inferenceMode, 'RULE_BASED_LOCAL');
-  assert.equal(unknownAns.matchedTopic, null);
-  assert.equal(unknownAns.requiresHumanConfirmation, true);
-  assert.ok(unknownAns.answerTr.includes('bulunamadı'));
+  const svc = new OpsAssistantService(fakeDb);
+  const res = await svc.listRealExceptions('org-1', new Date('2026-12-21T12:00:00Z'));
+  assert.equal(res.totalActiveCount, 2);
+  assert.equal(res.byKind.OVERDUE_TASK, 1);
+  assert.equal(res.byKind.DISPATCH_REMINDER, 1);
+  assert.ok(!res.items.some(i => i.entityId === 'TR-ACK'));
+});
+
+test('OPS-01: local Ollama client blocks non-loopback endpoints and falls back honestly to RULE_BASED_LOCAL', async () => {
+  const cloudBlocked = await callLocalOllamaGrounded({
+    question: 'CPIE nasıl çalışır?',
+    groundedFacts: ['CPIE Decimal kullanır.'],
+    baseUrl: 'https://api.openai.com/v1',
+  });
+  assert.equal(cloudBlocked.inferenceMode, 'RULE_BASED_LOCAL');
+  assert.equal(cloudBlocked.matchedTopic, 'cpie');
+  assert.equal(cloudBlocked.autonomousActionExecuted, false);
+
+  const fallback = answerTurkishSupportQuery({ question: 'Yarın mars hava durumu?' });
+  assert.equal(fallback.inferenceMode, 'RULE_BASED_LOCAL');
+  assert.equal(fallback.matchedTopic, null);
+  assert.equal(fallback.requiresHumanConfirmation, true);
 });

@@ -42,6 +42,7 @@ test('LD-07B: active KGM closure matches corridor road/province while stale clos
 
   assert.equal(res.activeClosures.length, 1);
   assert.equal(res.activeClosures[0]?.roadCode, 'O-4');
+  assert.equal(res.routeEligible, false);
   assert.equal(res.staleClosuresIgnored, 1);
   assert.equal(res.restrictionGuaranteeStatus, 'PARTIAL_UNVERIFIED');
   assert.ok(res.warnings.includes('KGM_CLOSURE_ON_CORRIDOR:O-4:HIGH'));

@@ -864,6 +864,7 @@ export interface RoadClosureEvaluationResult {
   staleClosuresIgnored: number;
   uncoveredProvinces: number[];
   restrictionGuaranteeStatus: 'VERIFIED' | 'PARTIAL_UNVERIFIED' | 'UNAVAILABLE';
+  routeEligible: boolean;
   warnings: string[];
 }
 
@@ -946,11 +947,16 @@ export function evaluateRoadClosuresAndRestrictions(params: {
     restrictionGuaranteeStatus = 'VERIFIED';
   }
 
+  const hasBlockingClosure = activeClosures.some(c => {
+    const sev = c.severity.toUpperCase();
+    return sev === 'HIGH' || sev === 'SEVERE';
+  });
   return {
     activeClosures,
     staleClosuresIgnored,
     uncoveredProvinces,
     restrictionGuaranteeStatus,
+    routeEligible: !hasBlockingClosure,
     warnings,
   };
 }

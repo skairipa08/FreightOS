@@ -38,7 +38,8 @@ export type SupportAssistantQuery = z.infer<typeof supportAssistantQuerySchema>;
 export const supportAssistantResponseSchema = z.object({
   answerTr: z.string(),
   matchedTopic: z.string().nullable(),
-  inferenceMode: z.literal('RULE_BASED_LOCAL'),
+  inferenceMode: z.enum(['OLLAMA_LOCAL', 'RULE_BASED_LOCAL']),
+  modelName: z.string().nullable().optional(),
   modelNoteTr: z.string(),
   requiresHumanConfirmation: z.literal(true),
   autonomousActionExecuted: z.literal(false),

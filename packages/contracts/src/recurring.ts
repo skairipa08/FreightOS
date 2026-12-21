@@ -32,6 +32,7 @@ export const recurringLoadTemplateInputSchema = z.strictObject({
   destinationCountry: z.string().regex(/^[A-Z]{2}$/),
   cargoLabel: z.string().trim().min(1).max(120),
   weightKg: z.number().int().positive().max(100000),
+  routeCorridorCode: z.string().trim().max(80).nullable().optional(),
   publicationMode: recurringPublicationModeSchema.default('DRAFT_ONLY'),
   schedule: recurringScheduleRuleSchema,
 });

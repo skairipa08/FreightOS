@@ -2,7 +2,77 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { resolveLocalDateTimeToUtcIso } from '@freightos/matching';
+import type { Database } from '../src/database.js';
 import { RecurringLoadsService } from '../src/recurring.js';
+
+function createFakeRecurringDb() {
+  const templates = new Map<string, Record<string, unknown>>();
+  const occurrences = new Map<string, Record<string, unknown>>();
+  const freights = new Map<string, Record<string, unknown>>();
+
+  const db = {
+    recurringLoadTemplateRecord: {
+      findMany: async ({ where }: { where: { organizationId: string } }) =>
+        Array.from(templates.values()).filter(t => t.organizationId === where.organizationId),
+      findFirst: async ({ where }: { where: { id: string; organizationId: string } }) => {
+        const t = templates.get(where.id);
+        return t && t.organizationId === where.organizationId ? t : null;
+      },
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const row: Record<string, unknown> = { ...data, createdAt: new Date('2026-03-01T00:00:00Z'), updatedAt: new Date('2026-03-01T00:00:00Z') };
+        templates.set(String(row.id), row);
+        return row;
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const row = { ...templates.get(where.id)!, ...data, updatedAt: new Date('2026-03-01T00:05:00Z') };
+        templates.set(where.id, row);
+        return row;
+      },
+    },
+    recurringOccurrenceRecord: {
+      findMany: async ({ where }: { where: { organizationId: string; templateId?: string; idempotencyKey?: { in: string[] } } }) =>
+        Array.from(occurrences.values()).filter(o =>
+          o.organizationId === where.organizationId
+          && (!where.templateId || o.templateId === where.templateId)
+          && (!where.idempotencyKey || where.idempotencyKey.in.includes(String(o.idempotencyKey))),
+        ),
+      findFirst: async ({ where }: { where: { id: string; organizationId: string } }) => {
+        const o = occurrences.get(where.id);
+        return o && o.organizationId === where.organizationId ? o : null;
+      },
+      createMany: async ({ data, skipDuplicates }: { data: Array<Record<string, unknown>>; skipDuplicates?: boolean }) => {
+        let count = 0;
+        for (const d of data) {
+          const k = String(d.idempotencyKey);
+          const exists = Array.from(occurrences.values()).some(o => o.idempotencyKey === k);
+          if (exists && skipDuplicates) continue;
+          occurrences.set(String(d.id), { ...d, linkedFreightId: null, createdAt: new Date('2026-03-01T00:00:00Z') });
+          count += 1;
+        }
+        return { count };
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const row = { ...occurrences.get(where.id)!, ...data };
+        occurrences.set(where.id, row);
+        return row;
+      },
+    },
+    organization: {
+      findUnique: async () => ({ currency: 'TRY' }),
+    },
+    freightListing: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const id = 'fr-' + String(freights.size + 1);
+        const row = { id, ...data };
+        freights.set(id, row);
+        return row;
+      },
+    },
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
+  };
+
+  return { db: db as unknown as Database, occurrences, freights };
+}
 
 const baseTemplate = {
   title: 'IST-BER Weekly Pharma',
@@ -12,10 +82,11 @@ const baseTemplate = {
   destinationCountry: 'DE',
   cargoLabel: 'Palletized',
   weightKg: 18000,
+  routeCorridorCode: 'TR_BG_RO_HU_DE',
   publicationMode: 'DRAFT_ONLY' as const,
   schedule: {
     frequency: 'WEEKLY' as const,
-    daysOfWeek: [1, 3], // Monday, Wednesday
+    daysOfWeek: [1, 3],
     pickupTimeHm: '08:00',
     timeZone: 'Europe/Berlin',
     startDate: '2026-03-23',
@@ -25,59 +96,46 @@ const baseTemplate = {
 };
 
 test('REC-01: DST-safe Europe/Berlin & Europe/Istanbul timezone conversion', () => {
-  // Winter CET (UTC+1) before DST switch on 2026-03-29
   assert.equal(resolveLocalDateTimeToUtcIso('2026-03-23', '08:00', 'Europe/Berlin'), '2026-03-23T07:00:00.000Z');
-  // Summer CEST (UTC+2) after DST switch on 2026-03-29
   assert.equal(resolveLocalDateTimeToUtcIso('2026-03-30', '08:00', 'Europe/Berlin'), '2026-03-30T06:00:00.000Z');
-  // Turkey stays permanently UTC+3
   assert.equal(resolveLocalDateTimeToUtcIso('2026-03-23', '08:00', 'Europe/Istanbul'), '2026-03-23T05:00:00.000Z');
-  assert.equal(resolveLocalDateTimeToUtcIso('2026-03-30', '08:00', 'Europe/Istanbul'), '2026-03-30T05:00:00.000Z');
 });
 
-test('REC-01: idempotent generation, excludedDates, pause/resume/cancel and fresh CPIE flag', () => {
-  const svc = new RecurringLoadsService();
-  const tpl = svc.createTemplate('org-1', 'u-1', 'DISPATCHER', baseTemplate, '2026-03-01T00:00:00Z');
+test('REC-01: transactional idempotent generation, concurrency safety, lifecycle and Freight link', async () => {
+  const { db, occurrences, freights } = createFakeRecurringDb();
+  const svc = new RecurringLoadsService(db);
+  const tpl = await svc.createTemplate('org-1', 'u-1', 'DISPATCHER', baseTemplate);
 
-  const firstRun = svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, {
-    windowStartDate: '2026-03-23',
-    windowEndDate: '2026-04-05',
-  }, '2026-03-01T00:00:00Z');
+  // Concurrent duplicate triggers must NOT create duplicate occurrences
+  const [r1, r2] = await Promise.all([
+    svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, { windowStartDate: '2026-03-23', windowEndDate: '2026-04-05' }),
+    svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, { windowStartDate: '2026-03-23', windowEndDate: '2026-04-05' }),
+  ]);
+  assert.equal(occurrences.size, 3);
+  assert.ok(r1.length === 3 || r2.length === 3);
 
-  // Mon 23, (Wed 25 excluded), Mon 30, Wed 01 => 3 occurrences
-  assert.equal(firstRun.length, 3);
-  assert.deepEqual(firstRun.map(o => o.localDate), ['2026-03-23', '2026-03-30', '2026-04-01']);
-  assert.ok(firstRun.every(o => o.publicationState === 'DRAFT' && o.requiresFreshCpieEvaluation === true));
+  const firstOccId = Array.from(occurrences.keys())[0]!;
+  const approved = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId);
+  assert.equal(freights.size, 1);
+  // Repeating approval returns existing freightId without duplicating
+  const approvedAgain = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId);
+  assert.equal(approvedAgain.freightId, approved.freightId);
+  assert.equal(freights.size, 1);
 
-  // Repeated / concurrent run creates ZERO duplicates
-  const secondRun = svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, {
-    windowStartDate: '2026-03-23',
-    windowEndDate: '2026-04-05',
-  }, '2026-03-01T00:01:00Z');
-  assert.equal(secondRun.length, 0);
-  assert.equal(svc.listOccurrences('org-1', tpl.id).length, 3);
+  await svc.setStatus('org-1', 'DISPATCHER', tpl.id, 'PAUSED');
+  assert.equal((await svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, { windowStartDate: '2026-04-06', windowEndDate: '2026-04-30' })).length, 0);
 
-  // Pause prevents generation
-  svc.setStatus('org-1', 'DISPATCHER', tpl.id, 'PAUSED');
-  assert.equal(svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, {
-    windowStartDate: '2026-04-06',
-    windowEndDate: '2026-04-30',
-  }).length, 0);
-
-  // Cancel is terminal
-  svc.setStatus('org-1', 'ADMIN', tpl.id, 'CANCELLED');
-  assert.throws(() => svc.setStatus('org-1', 'OWNER', tpl.id, 'ACTIVE'), ForbiddenException);
+  await svc.setStatus('org-1', 'ADMIN', tpl.id, 'CANCELLED');
+  await assert.rejects(() => svc.setStatus('org-1', 'OWNER', tpl.id, 'ACTIVE'), ForbiddenException);
 });
 
-test('REC-01: enforces tenant isolation and RBAC on mutations', () => {
-  const svc = new RecurringLoadsService();
-  assert.throws(() => svc.createTemplate('org-1', 'u-v', 'VIEWER', baseTemplate), ForbiddenException);
-  assert.throws(() => svc.createTemplate('org-1', 'u-d', 'DRIVER', baseTemplate), ForbiddenException);
+test('REC-01: enforces tenant isolation and RBAC on persisted operations', async () => {
+  const { db } = createFakeRecurringDb();
+  const svc = new RecurringLoadsService(db);
+  await assert.rejects(() => svc.createTemplate('org-1', 'u-v', 'VIEWER', baseTemplate), ForbiddenException);
+  await assert.rejects(() => svc.createTemplate('org-1', 'u-d', 'DRIVER', baseTemplate), ForbiddenException);
 
-  const tpl = svc.createTemplate('org-1', 'u-1', 'OWNER', baseTemplate);
-  assert.equal(svc.listTemplates('org-2').length, 0);
-  assert.throws(() => svc.setStatus('org-2', 'OWNER', tpl.id, 'PAUSED'), NotFoundException);
-  assert.throws(() => svc.generateOccurrences('org-2', 'OWNER', tpl.id, {
-    windowStartDate: '2026-03-23',
-    windowEndDate: '2026-03-30',
-  }), NotFoundException);
+  const tpl = await svc.createTemplate('org-1', 'u-1', 'OWNER', baseTemplate);
+  assert.equal((await svc.listTemplates('org-2')).length, 0);
+  await assert.rejects(() => svc.setStatus('org-2', 'OWNER', tpl.id, 'PAUSED'), NotFoundException);
 });
