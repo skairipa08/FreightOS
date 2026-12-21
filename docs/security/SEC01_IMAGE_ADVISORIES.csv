@@ -4650,27 +4650,3 @@ candidate,PostGIS Alpine,CVE-2026-97049,stdlib,v1.24.6,"1.26.12, 1.27.5",HIGH,pk
 candidate,PostGIS Alpine,CVE-2026-97053,stdlib,v1.24.6,"1.26.12, 1.27.5",HIGH,pkg:golang/stdlib@v1.24.6,candidate only; fixed version reported; applicability pending
 candidate,PostGIS Alpine,CVE-2026-97054,stdlib,v1.24.6,"1.26.11, 1.27.4",MEDIUM,pkg:golang/stdlib@v1.24.6,candidate only; fixed version reported; applicability pending
 candidate,PostGIS Alpine,CVE-2026-9947,libxslt,1.1.43-r3,1.1.43-r4,HIGH,pkg:apk/alpine/libxslt@1.1.43-r3?arch=x86_64&distro=3.24.3,candidate only; fixed version reported; applicability pending
-selected,Final API,CVE-2025-60876,busybox,1.38.0-r9,1.38.0-r11,LOW,pkg:apk/alpine/busybox@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2025-60876,busybox-binsh,1.38.0-r9,1.38.0-r11,LOW,pkg:apk/alpine/busybox-binsh@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2025-60876,ssl_client,1.38.0-r9,1.38.0-r11,LOW,pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2026-124747,busybox,1.38.0-r9,1.38.0-r12,HIGH,pkg:apk/alpine/busybox@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2026-124747,busybox-binsh,1.38.0-r9,1.38.0-r12,HIGH,pkg:apk/alpine/busybox-binsh@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2026-124747,ssl_client,1.38.0-r9,1.38.0-r12,HIGH,pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2026-38753,busybox,1.38.0-r9,1.38.0-r10,MEDIUM,pkg:apk/alpine/busybox@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2026-38753,busybox-binsh,1.38.0-r9,1.38.0-r10,MEDIUM,pkg:apk/alpine/busybox-binsh@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2026-38753,ssl_client,1.38.0-r9,1.38.0-r10,MEDIUM,pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2026-38755,busybox,1.38.0-r9,1.38.0-r13,MEDIUM,pkg:apk/alpine/busybox@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2026-38755,busybox-binsh,1.38.0-r9,1.38.0-r13,MEDIUM,pkg:apk/alpine/busybox-binsh@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final API,CVE-2026-38755,ssl_client,1.38.0-r9,1.38.0-r13,MEDIUM,pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2025-60876,busybox,1.38.0-r9,1.38.0-r11,LOW,pkg:apk/alpine/busybox@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2025-60876,busybox-binsh,1.38.0-r9,1.38.0-r11,LOW,pkg:apk/alpine/busybox-binsh@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2025-60876,ssl_client,1.38.0-r9,1.38.0-r11,LOW,pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2026-124747,busybox,1.38.0-r9,1.38.0-r12,HIGH,pkg:apk/alpine/busybox@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2026-124747,busybox-binsh,1.38.0-r9,1.38.0-r12,HIGH,pkg:apk/alpine/busybox-binsh@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2026-124747,ssl_client,1.38.0-r9,1.38.0-r12,HIGH,pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2026-38753,busybox,1.38.0-r9,1.38.0-r10,MEDIUM,pkg:apk/alpine/busybox@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2026-38753,busybox-binsh,1.38.0-r9,1.38.0-r10,MEDIUM,pkg:apk/alpine/busybox-binsh@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2026-38753,ssl_client,1.38.0-r9,1.38.0-r10,MEDIUM,pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2026-38755,busybox,1.38.0-r9,1.38.0-r13,MEDIUM,pkg:apk/alpine/busybox@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2026-38755,busybox-binsh,1.38.0-r9,1.38.0-r13,MEDIUM,pkg:apk/alpine/busybox-binsh@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending
-selected,Final web,CVE-2026-38755,ssl_client,1.38.0-r9,1.38.0-r13,MEDIUM,pkg:apk/alpine/ssl_client@1.38.0-r9?arch=x86_64&distro=3.25.1,fixed version reported; applicability pending

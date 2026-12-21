@@ -16,14 +16,14 @@ Trivy 0.77.0 and advisory DB 2026-12-21T13:07:03.888668872Z. Counts deduplicate 
 | selected | Node build base | 1 | 37 | 22 | 4 | 0 |
 | selected | Python base | 0 | 51 | 77 | 69 | 20 |
 | candidate | PostGIS Alpine | 1 | 77 | 74 | 21 | 1 |
-| selected | Final API | 0 | 3 | 6 | 3 | 0 |
-| selected | Final web | 0 | 3 | 6 | 3 | 0 |
+| selected | Final API | 0 | 0 | 0 | 0 | 0 |
+| selected | Final web | 0 | 0 | 0 | 0 | 0 |
 
 Caddy is the internet-facing service. The updated pin has zero Critical findings. High matches in its binary or collaborating OS packages still require vendor response and reachability review. PostGIS, backup jobs and clamd are internal or operator-run surfaces. Debian PostgreSQL 17 / PostGIS 3.6 base changes reduce critical matches significantly but leave Critical matches for libmariadb3/mariadb-common (CVE-2026-44172 and CVE-2026-49261), libxml2 (CVE-2026-6653), and Go stdlib detected in gosu (CVE-2025-68121). MariaDB packages are transitive OS components; the primary workload uses PostgreSQL. libxml2 is a library transitively available to spatial or XML processing. gosu is used at startup and whole-stdlib detection does not establish that the affected TLS code is called. Treat all of these as open until vendor disposition and reachability are verified. The Alpine candidate reduces the count further but requires a separately validated migration from the existing glibc/locale baseline. The production Compose template keeps Debian and the existing NO-GO gates.
 
-The Node builder still contains a scanner-reported critical bundled package. Final API and web images copy only the Node executable from that base. The final scans cover the observed layers. Final Valhalla attestation and scan remain open. Its build uses a pinned Trixie Python base and local-first build policy for the derived image.
+The Node builder still contains a scanner-reported critical bundled package. Final API and web images copy only the Node executable from that base. The final scans cover the observed layers. The first application builds returned three High package matches per image for the single BusyBox advisory CVE-2026-124747. Both runtime Dockerfiles now require BusyBox, busybox-binsh and ssl_client 1.38.0-r12 or later; the rebuilt images installed 1.38.0-r13 and produced zero matches. Final Valhalla attestation and scan remain open. Its build uses a pinned Trixie Python base and local-first build policy for the derived image.
 
 | Application image | Inspected local image ID |
 |---|---|
-| Final API | `sha256:a02d695868076cdf4c0f62069eb75885adf30b5ec068ce36ba53669b5554efa8` |
-| Final web | `sha256:d538671f7323ca5f4b6e67b2f54e306d6a1494f097d08ec6314a00c23e296528` |
+| Final API | `sha256:e7fac4ee8bc49daf65019e8cbd2204bdf7ce68ab9aef5ec16ae16b89c548855a` |
+| Final web | `sha256:568a9ad39b51fac75aaa630e2323342920c553e73b2acc86cb2c87658f0da9f5` |

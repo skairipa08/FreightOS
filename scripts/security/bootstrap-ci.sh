@@ -25,6 +25,9 @@ tar --extract --gzip --file zizmor.tar.gz --directory bin zizmor
 chmod +x bin/osv-scanner
 
 python3 -m venv semgrep
+# The accepted SEC-00 lock was compiled on Windows. Keep its hashes and gate the Windows-only wheel.
+sed -E 's/^pywin32==([0-9]+) /pywin32==\1; sys_platform == "win32" /' \
+  "$GITHUB_WORKSPACE/docs/sec00/requirements.txt" > requirements-linux.txt
 semgrep/bin/python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: \
-  -r "$GITHUB_WORKSPACE/docs/sec00/requirements.txt"
+  -r requirements-linux.txt
 printf '%s\n' "$tools_dir/bin" "$tools_dir/semgrep/bin" >> "$GITHUB_PATH"

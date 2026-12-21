@@ -37,6 +37,7 @@ def main():
     password = uuid.uuid4().hex
     owned = []
     config = ROOT / f".sec00/sec01/clamd-smoke-{tag}.conf"
+    config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(
         "Foreground yes\nTCPSocket 3310\nTCPAddr 127.0.0.1\n"
         "DatabaseDirectory /signatures\n",
@@ -105,7 +106,15 @@ def main():
             "s.on('error',()=>{process.exitCode=1});s.on('timeout',()=>{process.exitCode=1});"
         )
         wait_for(lambda: run("exec", api, "node", "-e", ping, check=False), "ClamAV daemon")
-        print(f"PASS Caddy config, {before} migrations, exact Decimal backup/restore, API/web health, legal page, ClamAV PING")
+        scanner_check = (
+            "const {ClamAvDaemonScanner}=require('./apps/api/dist/src/storage-provider');"
+            "const scanner=new ClamAvDaemonScanner();"
+            "scanner.scan(Buffer.from('SEC01 clean document'),'text/plain').then(result=>{"
+            "if(result.scanStatus!=='CLEAN'||result.quarantined) process.exitCode=1;"
+            "}).catch(()=>{process.exitCode=1});"
+        )
+        run("exec", api, "node", "-e", scanner_check)
+        print(f"PASS Caddy config, {before} migrations, exact Decimal backup/restore, API/web health, legal page, ClamAV adapter")
     finally:
         for container, name in reversed(owned):
             result = run("inspect", "--type", "container",
