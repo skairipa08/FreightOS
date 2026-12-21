@@ -22,3 +22,4 @@ export * from './adapters/fixture';
 export * from './commercial';
 export * from './tr-national-intelligence';
 export * from './ld05-dynamic-intelligence';
+export * from './ld07-parking-border';
