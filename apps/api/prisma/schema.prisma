@@ -17,6 +17,7 @@ enum Role {
 }
 
 enum FreightStatus {
+  DRAFT
   ACTIVE
   ARCHIVED
 }
@@ -2955,32 +2956,45 @@ model TrafficObservationRecord {
 }
 
 model RecurringLoadTemplateRecord {
-  id                 String                      @id @default(uuid()) @db.Uuid
-  organizationId     String                      @db.Uuid
-  title              String                      @db.VarChar(120)
-  originCity         String                      @db.VarChar(120)
-  originCountry      String                      @db.Char(2)
-  destinationCity    String                      @db.VarChar(120)
-  destinationCountry String                      @db.Char(2)
-  cargoLabel         String                      @db.VarChar(120)
-  weightKg           Int
-  routeCorridorCode  String?                     @db.VarChar(80)
-  publicationMode    String                      @default("DRAFT_ONLY") @db.VarChar(24)
-  status             String                      @default("ACTIVE") @db.VarChar(16)
-  frequency          String                      @db.VarChar(16)
-  daysOfWeek         Int[]                       @default([])
-  dayOfMonth         Int?
-  pickupTimeHm       String                      @db.VarChar(5)
-  timeZone           String                      @default("Europe/Istanbul") @db.VarChar(64)
-  startDate          String                      @db.VarChar(10)
-  endDate            String?                     @db.VarChar(10)
-  excludedDates      String[]                    @default([])
-  createdByUserId    String                      @db.Uuid
-  createdAt          DateTime                    @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime                    @updatedAt @db.Timestamptz(3)
-  occurrences        RecurringOccurrenceRecord[]
+  id                     String                      @id @default(uuid()) @db.Uuid
+  organizationId         String                      @db.Uuid
+  templateKind           String                      @default("LOAD") @db.VarChar(16)
+  title                  String                      @db.VarChar(120)
+  originCity             String                      @db.VarChar(120)
+  originCountry          String                      @db.Char(2)
+  originLat              Float?
+  originLng              Float?
+  destinationCity        String                      @db.VarChar(120)
+  destinationCountry     String                      @db.Char(2)
+  destinationLat         Float?
+  destinationLng         Float?
+  vehicleType            String?                     @db.VarChar(24)
+  waypoints              Json                        @default("[]")
+  cargoLabel             String                      @db.VarChar(120)
+  weightKg               Int
+  defaultRateAmount      Decimal?                    @db.Decimal(11, 2)
+  defaultCurrency        String?                     @db.Char(3)
+  routeCorridorCode      String?                     @db.VarChar(80)
+  publicationMode        String                      @default("DRAFT_ONLY") @db.VarChar(24)
+  status                 String                      @default("ACTIVE") @db.VarChar(16)
+  frequency              String                      @db.VarChar(16)
+  daysOfWeek             Int[]                       @default([])
+  dayOfMonth             Int?
+  pickupTimeHm           String                      @db.VarChar(5)
+  timeZone               String                      @default("Europe/Istanbul") @db.VarChar(64)
+  startDate              String                      @db.VarChar(10)
+  endDate                String?                     @db.VarChar(10)
+  excludedDates          String[]                    @default([])
+  schedulerLastRunAt     DateTime?                   @db.Timestamptz(3)
+  schedulerLastWindowEnd String?                     @db.VarChar(10)
+  version                Int                         @default(1)
+  createdByUserId        String                      @db.Uuid
+  createdAt              DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                    @updatedAt @db.Timestamptz(3)
+  occurrences            RecurringOccurrenceRecord[]
 
   @@index([organizationId, status])
+  @@index([status, schedulerLastWindowEnd])
 }
 
 model RecurringOccurrenceRecord {
@@ -2993,9 +3007,18 @@ model RecurringOccurrenceRecord {
   localTimeHm                 String                      @db.VarChar(5)
   timeZone                    String                      @db.VarChar(64)
   pickupAtUtc                 DateTime                    @db.Timestamptz(3)
+  dstAdjustment               String                      @default("NONE") @db.VarChar(32)
   publicationState            String                      @default("DRAFT") @db.VarChar(24)
   requiresFreshCpieEvaluation Boolean                     @default(true)
-  linkedFreightId             String?                     @db.Uuid
+  cpieSnapshotId              String?                     @db.Uuid
+  cpieValidatedAt             DateTime?                   @db.Timestamptz(3)
+  cpieEvaluationStatus        String                      @default("PENDING") @db.VarChar(24)
+  explicitRateAmount          Decimal?                    @db.Decimal(11, 2)
+  explicitCurrency            String?                     @db.Char(3)
+  linkedFreightId             String?                     @unique @db.Uuid
+  approvedByUserId            String?                     @db.Uuid
+  approvedAt                  DateTime?                   @db.Timestamptz(3)
+  publishedAt                 DateTime?                   @db.Timestamptz(3)
   originCity                  String                      @db.VarChar(120)
   originCountry               String                      @db.Char(2)
   destinationCity             String                      @db.VarChar(120)
@@ -3095,7 +3118,9 @@ model VehicleRentalInquiryRecord {
 model OpsExceptionAckRecord {
   id                   String   @id @default(uuid()) @db.Uuid
   organizationId       String   @db.Uuid
-  exceptionKey         String   @db.VarChar(200)
+  exceptionKey         String   @db.VarChar(240)
+  entityId             String?  @db.VarChar(120)
+  eventVersion         String?  @db.VarChar(120)
   acknowledgedByUserId String   @db.Uuid
   acknowledgedAt       DateTime @default(now()) @db.Timestamptz(3)
 

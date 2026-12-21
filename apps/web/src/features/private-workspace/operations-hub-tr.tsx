@@ -11,12 +11,33 @@ interface OrgOption {
 
 interface RecurringRow {
   id: string;
+  templateKind?: 'LOAD' | 'ROUTE';
   title: string;
   originCity: string;
+  originCountry: string;
   destinationCity: string;
+  destinationCountry: string;
+  cargoLabel: string;
   weightKg: number;
   status: string;
   publicationMode: string;
+  version?: number;
+  routeCorridorCode?: string | null;
+  schedulerLastWindowEnd?: string | null;
+}
+
+interface OccurrenceRow {
+  id?: string;
+  idempotencyKey: string;
+  templateId: string;
+  localDate: string;
+  pickupAtUtcIso: string;
+  dstAdjustment?: string;
+  publicationState: string;
+  cpieEvaluationStatus?: string;
+  linkedFreightId?: string | null;
+  explicitRateAmount?: string | null;
+  explicitCurrency?: string | null;
 }
 
 interface DriverProfileRow {
@@ -28,9 +49,42 @@ interface DriverProfileRow {
   redactedCrossTenant: boolean;
 }
 
+interface DriverJobRow {
+  id: string;
+  title: string;
+  corridorLabel: string;
+  requiredLicenses: string[];
+  visibility: string;
+  expiresAtDate: string;
+  status: string;
+  isOwnOrg: boolean;
+}
+
+interface DriverAppRow {
+  id: string;
+  jobPostingId: string;
+  driverProfileId: string;
+  status: string;
+  isApplicant: boolean;
+  isPoster: boolean;
+}
+
+interface RentalRow {
+  id: string;
+  vehicleCategory: string;
+  regionCity: string;
+  countryCode: string;
+  startDate: string;
+  endDate: string;
+  status: string;
+}
+
 interface ExceptionRow {
   kind: string;
   entityId: string;
+  displayRef?: string;
+  exceptionKey?: string;
+  eventVersion?: string;
   severity: string;
   titleTr: string;
   actionLabelTr: string;
@@ -44,21 +98,88 @@ interface AssistantAnswer {
   modelNoteTr: string;
 }
 
+interface RefuelEvalResult {
+  liveStationFeedAvailable: boolean;
+  disclaimerTr: string;
+  items: Array<{
+    stationId: string;
+    brand: string;
+    priceTryPerLitre: string;
+    status: string;
+    netSavingsTry: string | null;
+    reasons: string[];
+  }>;
+}
+
+interface ParkingBorderResult {
+  liveParkingFeedAvailable: boolean;
+  liveBorderFeedAvailable: boolean;
+  parking: {
+    recommendedStops: Array<{ facilityId: string; name: string; availabilityStatus: string; detourKm: number | null }>;
+    rejectedStops: Array<{ facilityId: string; name: string; reasons: string[] }>;
+    warnings: string[];
+  };
+  border: {
+    gateCode: string;
+    effectiveWaitKind: string;
+    additionalWaitMinutes: number | null;
+    warnings: string[];
+  };
+}
+
 export function OperationsHubTr() {
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [organizationId, setOrganizationId] = useState('');
+  const [activeTab, setActiveTab] = useState<'REC' | 'DRV' | 'FUEL' | 'OPS'>('REC');
+
   const [recurring, setRecurring] = useState<RecurringRow[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [occurrences, setOccurrences] = useState<OccurrenceRow[]>([]);
+  const [approveRate, setApproveRate] = useState('45000.00');
+  const [publishSnapshotId, setPublishSnapshotId] = useState('');
+  const [tplForm, setTplForm] = useState({
+    templateKind: 'ROUTE' as 'LOAD' | 'ROUTE',
+    title: '',
+    originCity: 'Istanbul',
+    originCountry: 'TR',
+    destinationCity: 'Berlin',
+    destinationCountry: 'DE',
+    cargoLabel: 'Paletli Yük',
+    weightKg: 18000,
+    pickupTimeHm: '08:00',
+    timeZone: 'Europe/Istanbul',
+    startDate: '2026-12-22',
+    frequency: 'WEEKLY' as 'DAILY' | 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY',
+  });
+  const [editingTpl, setEditingTpl] = useState<{ id: string; version: number; title: string } | null>(null);
+
   const [driverProfiles, setDriverProfiles] = useState<DriverProfileRow[]>([]);
+  const [driverJobs, setDriverJobs] = useState<DriverJobRow[]>([]);
+  const [driverApps, setDriverApps] = useState<DriverAppRow[]>([]);
+  const [rentals, setRentals] = useState<RentalRow[]>([]);
+  const [profileForm, setProfileForm] = useState({ displayAlias: '', regionCity: 'Istanbul', countryCode: 'TR', yearsExperience: 5, visibility: 'VERIFIED_PARTNERS' as 'TENANT_ONLY' | 'VERIFIED_PARTNERS', consent: true });
+  const [jobForm, setJobForm] = useState({ title: '', corridorLabel: 'TR-DE', expiresAtDate: '2027-03-01', visibility: 'VERIFIED_PARTNERS' as 'TENANT_ONLY' | 'VERIFIED_PARTNERS' });
+  const [rentalForm, setRentalForm] = useState({ vehicleCategory: 'TRACTOR' as 'TRACTOR' | 'SEMI_TRAILER' | 'RIGID_TRUCK' | 'REEFER_TRAILER' | 'LIGHT_COMMERCIAL', regionCity: 'Istanbul', countryCode: 'TR', startDate: '2026-12-24', endDate: '2026-12-30' });
+
+  const [fuelBasePrice, setFuelBasePrice] = useState('44.50');
+  const [fuelEval, setFuelEval] = useState<RefuelEvalResult | null>(null);
+  const [parkingBorderEval, setParkingBorderEval] = useState<ParkingBorderResult | null>(null);
+
   const [exceptions, setExceptions] = useState<ExceptionRow[]>([]);
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null);
+
+  const [noticeTr, setNoticeTr] = useState<string | null>(null);
   const [errorTr, setErrorTr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const activeAbortRef = useRef<AbortController | null>(null);
   const activeOrgRef = useRef('');
+  const requestGenRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     const ctrl = new AbortController();
     void (async () => {
       try {
@@ -66,9 +187,9 @@ export function OperationsHubTr() {
           credentials: 'include',
           signal: ctrl.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok || ctrl.signal.aborted || !mountedRef.current) return;
         const body = (await res.json()) as { items?: OrgOption[] };
-        if (!ctrl.signal.aborted && body.items && body.items.length > 0) {
+        if (!ctrl.signal.aborted && mountedRef.current && body.items && body.items.length > 0) {
           setOrgs(body.items);
           setOrganizationId(prev => {
             const next = prev || body.items![0]!.id;
@@ -80,19 +201,36 @@ export function OperationsHubTr() {
         // Ignore abort / unauthenticated
       }
     })();
-    return () => ctrl.abort();
+    return () => {
+      mountedRef.current = false;
+      ctrl.abort();
+      activeAbortRef.current?.abort();
+    };
   }, []);
 
+  function isCurrent(gen: number, targetOrg: string, signal?: AbortSignal): boolean {
+    return mountedRef.current && requestGenRef.current === gen && activeOrgRef.current === targetOrg && !signal?.aborted;
+  }
+
   function handleOrganizationChange(nextOrgId: string) {
-    // Cancel any in-flight request from the previous tenant to prevent stale cross-tenant UI updates.
+    requestGenRef.current += 1;
     activeAbortRef.current?.abort();
     activeAbortRef.current = null;
     activeOrgRef.current = nextOrgId;
     setOrganizationId(nextOrgId);
     setRecurring([]);
+    setSelectedTemplateId('');
+    setOccurrences([]);
+    setEditingTpl(null);
     setDriverProfiles([]);
+    setDriverJobs([]);
+    setDriverApps([]);
+    setRentals([]);
+    setFuelEval(null);
+    setParkingBorderEval(null);
     setExceptions([]);
     setAnswer(null);
+    setNoticeTr(null);
     setErrorTr(null);
     setLoading(false);
   }
@@ -101,6 +239,28 @@ export function OperationsHubTr() {
     'content-type': 'application/json',
     'x-organization-id': orgId,
   });
+
+  async function apiJson<T>(
+    path: string,
+    targetOrg: string,
+    gen: number,
+    init?: RequestInit,
+  ): Promise<{ ok: true; data: T } | { ok: false; aborted?: boolean; code: string }> {
+    const res = await fetch(path, {
+      ...init,
+      headers: headers(targetOrg),
+      credentials: 'include',
+    });
+    if (!isCurrent(gen, targetOrg, init?.signal ?? undefined)) return { ok: false, aborted: true, code: 'ABORTED' };
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
+      if (!isCurrent(gen, targetOrg, init?.signal ?? undefined)) return { ok: false, aborted: true, code: 'ABORTED' };
+      return { ok: false, code: body.code ?? body.message ?? `HTTP_${res.status}` };
+    }
+    const data = (await res.json()) as T;
+    if (!isCurrent(gen, targetOrg, init?.signal ?? undefined)) return { ok: false, aborted: true, code: 'ABORTED' };
+    return { ok: true, data };
+  }
 
   async function loadAll() {
     const targetOrg = organizationId;
@@ -111,92 +271,348 @@ export function OperationsHubTr() {
     activeAbortRef.current?.abort();
     const ctrl = new AbortController();
     activeAbortRef.current = ctrl;
+    const gen = ++requestGenRef.current;
     setErrorTr(null);
+    setNoticeTr(null);
     setLoading(true);
     try {
-      const [recRes, exRes, drvRes] = await Promise.all([
-        fetch('/api/v1/recurring-loads', { headers: headers(targetOrg), credentials: 'include', signal: ctrl.signal }),
-        fetch('/api/v1/ops-assistant/exceptions', { headers: headers(targetOrg), credentials: 'include', signal: ctrl.signal }),
-        fetch('/api/v1/driver-marketplace/profiles', { headers: headers(targetOrg), credentials: 'include', signal: ctrl.signal }),
+      const [rec, ex, drv, jobs, apps, rent] = await Promise.all([
+        apiJson<RecurringRow[]>('/api/v1/recurring-loads', targetOrg, gen, { signal: ctrl.signal }),
+        apiJson<{ items?: ExceptionRow[] }>('/api/v1/ops-assistant/exceptions', targetOrg, gen, { signal: ctrl.signal }),
+        apiJson<DriverProfileRow[]>('/api/v1/driver-marketplace/profiles', targetOrg, gen, { signal: ctrl.signal }),
+        apiJson<DriverJobRow[]>('/api/v1/driver-marketplace/jobs', targetOrg, gen, { signal: ctrl.signal }),
+        apiJson<DriverAppRow[]>('/api/v1/driver-marketplace/applications', targetOrg, gen, { signal: ctrl.signal }),
+        apiJson<RentalRow[]>('/api/v1/driver-marketplace/rentals', targetOrg, gen, { signal: ctrl.signal }),
       ]);
-      if (ctrl.signal.aborted || activeOrgRef.current !== targetOrg) return;
-
-      if (!recRes.ok || !exRes.ok) {
-        const failed = !recRes.ok ? recRes : exRes;
-        const body = (await failed.json().catch(() => ({}))) as { code?: string };
-        setErrorTr(translateApiErrorTr(body.code ?? 'UNAUTHORIZED'));
+      if (!isCurrent(gen, targetOrg, ctrl.signal)) return;
+      if (!rec.ok && !rec.aborted) {
+        setErrorTr(translateApiErrorTr(rec.code));
         return;
       }
-      setRecurring((await recRes.json()) as RecurringRow[]);
-      const exBody = (await exRes.json()) as { items?: ExceptionRow[] };
-      setExceptions(exBody.items ?? []);
-      if (drvRes.ok) {
-        setDriverProfiles((await drvRes.json()) as DriverProfileRow[]);
-      } else {
-        setDriverProfiles([]);
-      }
+      if (rec.ok) setRecurring(rec.data);
+      if (ex.ok) setExceptions(ex.data.items ?? []);
+      setDriverProfiles(drv.ok ? drv.data : []);
+      setDriverJobs(jobs.ok ? jobs.data : []);
+      setDriverApps(apps.ok ? apps.data : []);
+      setRentals(rent.ok ? rent.data : []);
+      setNoticeTr('Veriler güncel organizasyon bağlamıyla yenilendi.');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (activeOrgRef.current === targetOrg) setErrorTr(translateApiErrorTr('UNAVAILABLE'));
+      if (isCurrent(gen, targetOrg)) setErrorTr(translateApiErrorTr('UNAVAILABLE'));
     } finally {
-      if (activeOrgRef.current === targetOrg) setLoading(false);
+      if (isCurrent(gen, targetOrg)) setLoading(false);
     }
+  }
+
+  async function runAction(fn: (targetOrg: string, gen: number) => Promise<void>) {
+    const targetOrg = organizationId;
+    if (!targetOrg) return;
+    const gen = ++requestGenRef.current;
+    setErrorTr(null);
+    setNoticeTr(null);
+    setLoading(true);
+    try {
+      await fn(targetOrg, gen);
+    } catch {
+      if (isCurrent(gen, targetOrg)) setErrorTr(translateApiErrorTr('UNAVAILABLE'));
+    } finally {
+      if (isCurrent(gen, targetOrg)) setLoading(false);
+    }
+  }
+
+  async function createTemplate() {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<RecurringRow>('/api/v1/recurring-loads', org, gen, {
+        method: 'POST',
+        body: JSON.stringify({
+          templateKind: tplForm.templateKind,
+          title: tplForm.title.trim(),
+          originCity: tplForm.originCity.trim(),
+          originCountry: tplForm.originCountry.trim().toUpperCase(),
+          destinationCity: tplForm.destinationCity.trim(),
+          destinationCountry: tplForm.destinationCountry.trim().toUpperCase(),
+          cargoLabel: tplForm.cargoLabel.trim(),
+          weightKg: Number(tplForm.weightKg),
+          publicationMode: 'DRAFT_ONLY',
+          schedule: {
+            frequency: tplForm.frequency,
+            pickupTimeHm: tplForm.pickupTimeHm,
+            timeZone: tplForm.timeZone,
+            startDate: tplForm.startDate,
+            endDate: null,
+            excludedDates: [],
+          },
+        }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setRecurring(prev => [r.data, ...prev]);
+      setTplForm(p => ({ ...p, title: '' }));
+      setNoticeTr('Düzenli şablon oluşturuldu.');
+    });
+  }
+
+  async function saveTemplateEdit() {
+    if (!editingTpl) return;
+    await runAction(async (org, gen) => {
+      const r = await apiJson<RecurringRow>(`/api/v1/recurring-loads/${editingTpl.id}`, org, gen, {
+        method: 'PATCH',
+        body: JSON.stringify({ version: editingTpl.version, title: editingTpl.title.trim() }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setRecurring(prev => prev.map(item => (item.id === r.data.id ? r.data : item)));
+      setEditingTpl(null);
+      setNoticeTr('Şablon güncellendi.');
+    });
+  }
+
+  async function templateLifecycle(id: string, action: 'pause' | 'resume' | 'cancel') {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<RecurringRow>(`/api/v1/recurring-loads/${id}/${action}`, org, gen, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setRecurring(prev => prev.map(item => (item.id === r.data.id ? r.data : item)));
+      setNoticeTr(`Şablon durumu güncellendi: ${r.data.status}`);
+    });
+  }
+
+  async function generateAndLoadOccurrences(id: string) {
+    await runAction(async (org, gen) => {
+      const start = new Date().toISOString().slice(0, 10);
+      const end = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+      const genRes = await apiJson<{ createdCount: number }>(`/api/v1/recurring-loads/${id}/generate`, org, gen, {
+        method: 'POST',
+        body: JSON.stringify({ windowStartDate: start, windowEndDate: end }),
+      });
+      if (!genRes.ok) { if (!genRes.aborted) setErrorTr(translateApiErrorTr(genRes.code)); return; }
+      const listRes = await apiJson<OccurrenceRow[]>(`/api/v1/recurring-loads/${id}/occurrences`, org, gen);
+      if (!listRes.ok) { if (!listRes.aborted) setErrorTr(translateApiErrorTr(listRes.code)); return; }
+      setSelectedTemplateId(id);
+      setOccurrences(listRes.data);
+      setNoticeTr(`${genRes.data.createdCount} oluşum üretildi (yalnızca taslak/onay bekleyen).`);
+    });
+  }
+
+  async function approveOccurrenceDraft(occId: string) {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<{ freightId: string; freightStatus: string }>(`/api/v1/recurring-loads/occurrences/${occId}/approve-freight`, org, gen, {
+        method: 'POST',
+        body: JSON.stringify({ rateAmount: approveRate.trim(), currency: 'TRY' }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setOccurrences(prev => prev.map(o => (o.id === occId ? { ...o, linkedFreightId: r.data.freightId, publicationState: 'APPROVED', explicitRateAmount: approveRate.trim() } : o)));
+      setNoticeTr(`Taslak yük oluşturuldu (${r.data.freightStatus}). Yayın için taze CPIE snapshot gereklidir.`);
+    });
+  }
+
+  async function publishOccurrence(occId: string) {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<{ freightId: string; freightStatus: string }>(`/api/v1/recurring-loads/occurrences/${occId}/publish-freight`, org, gen, {
+        method: 'POST',
+        body: JSON.stringify({ cpieSnapshotId: publishSnapshotId.trim(), confirmExplicitPublication: true }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setOccurrences(prev => prev.map(o => (o.id === occId ? { ...o, publicationState: 'PUBLISHED', cpieEvaluationStatus: 'VALID' } : o)));
+      setNoticeTr(`Yük açık onay ve taze CPIE ile yayınlandı (${r.data.freightStatus}).`);
+    });
+  }
+
+  async function runScheduler() {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<{ templatesProcessed: number; occurrencesGenerated: number }>('/api/v1/recurring-loads/scheduler/run', org, gen, {
+        method: 'POST',
+        body: JSON.stringify({ lookaheadDays: 14, maxCatchUpDays: 7 }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setNoticeTr(`Zamanlayıcı çalıştı: ${r.data.templatesProcessed} şablon, ${r.data.occurrencesGenerated} yeni oluşum.`);
+    });
+  }
+
+  async function createDriverProfile() {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<DriverProfileRow>('/api/v1/driver-marketplace/profiles', org, gen, {
+        method: 'POST',
+        body: JSON.stringify({
+          displayAlias: profileForm.displayAlias.trim(),
+          regionCity: profileForm.regionCity.trim(),
+          countryCode: profileForm.countryCode.trim().toUpperCase(),
+          licenseClasses: ['CE'],
+          availableFromDate: '2026-12-23',
+          yearsExperience: Number(profileForm.yearsExperience),
+          consentGranted: profileForm.consent,
+          visibility: profileForm.visibility,
+        }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setDriverProfiles(prev => [{ ...r.data, redactedCrossTenant: false }, ...prev]);
+      setProfileForm(p => ({ ...p, displayAlias: '' }));
+      setNoticeTr('Sürücü profili rıza kaydıyla oluşturuldu.');
+    });
+  }
+
+  async function revokeDriverConsent(profileId: string) {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<{ id: string }>(`/api/v1/driver-marketplace/profiles/${profileId}/revoke-consent`, org, gen, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setDriverProfiles(prev => prev.filter(p => p.id !== profileId));
+      setNoticeTr('Rıza geri çekildi ve profil görünürlükten kaldırıldı.');
+    });
+  }
+
+  async function createDriverJob() {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<DriverJobRow>('/api/v1/driver-marketplace/jobs', org, gen, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: jobForm.title.trim(),
+          corridorLabel: jobForm.corridorLabel.trim(),
+          requiredLicenses: ['CE'],
+          visibility: jobForm.visibility,
+          expiresAtDate: jobForm.expiresAtDate,
+        }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setDriverJobs(prev => [{ ...r.data, isOwnOrg: true }, ...prev]);
+      setJobForm(p => ({ ...p, title: '' }));
+      setNoticeTr('İş ilanı oluşturuldu.');
+    });
+  }
+
+  async function closeJob(jobId: string) {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<DriverJobRow>(`/api/v1/driver-marketplace/jobs/${jobId}/close`, org, gen, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setDriverJobs(prev => prev.filter(j => j.id !== jobId));
+      setNoticeTr('İş ilanı kapatıldı.');
+    });
+  }
+
+  async function applyToJob(jobPostingId: string) {
+    const ownProfile = driverProfiles.find(p => !p.redactedCrossTenant);
+    if (!ownProfile) {
+      setErrorTr('Başvuru için önce şirket içi onaylı bir sürücü profili oluşturun.');
+      return;
+    }
+    await runAction(async (org, gen) => {
+      const r = await apiJson<DriverAppRow>('/api/v1/driver-marketplace/applications', org, gen, {
+        method: 'POST',
+        body: JSON.stringify({ jobPostingId, driverProfileId: ownProfile.id }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setDriverApps(prev => [{ ...r.data, isApplicant: true, isPoster: false }, ...prev]);
+      setNoticeTr('Başvuru iletildi.');
+    });
+  }
+
+  async function updateAppStatus(appId: string, status: string) {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<DriverAppRow>(`/api/v1/driver-marketplace/applications/${appId}/status`, org, gen, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setDriverApps(prev => prev.map(a => (a.id === appId ? { ...a, status: r.data.status } : a)));
+      setNoticeTr(`Başvuru durumu güncellendi: ${r.data.status}`);
+    });
+  }
+
+  async function createRental() {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<RentalRow>('/api/v1/driver-marketplace/rentals', org, gen, {
+        method: 'POST',
+        body: JSON.stringify(rentalForm),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setRentals(prev => [r.data, ...prev]);
+      setNoticeTr('Araç kiralama talebi açıldı (ödeme kapalı).');
+    });
+  }
+
+  async function updateRental(rentalId: string, status: 'REVIEWING' | 'CLOSED') {
+    await runAction(async (org, gen) => {
+      const r = await apiJson<RentalRow>(`/api/v1/driver-marketplace/rentals/${rentalId}/status`, org, gen, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setRentals(prev => prev.map(item => (item.id === rentalId ? r.data : item)));
+      setNoticeTr(`Kiralama talebi durumu: ${r.data.status}`);
+    });
+  }
+
+  async function evaluateFuelAndParking() {
+    await runAction(async (org, gen) => {
+      const [fRes, pRes] = await Promise.all([
+        apiJson<RefuelEvalResult>('/api/v1/live-data/refuel-stops/evaluate', org, gen, {
+          method: 'POST',
+          body: JSON.stringify({
+            baselinePriceTryPerLitre: fuelBasePrice,
+            litresPer100Km: 32,
+            tankCapacityLitres: 800,
+            remainingFuelLitres: 300,
+            driverCostPerHourTry: '250.00',
+            candidates: [],
+          }),
+        }),
+        apiJson<ParkingBorderResult>('/api/v1/live-data/parking-border/evaluate', org, gen, {
+          method: 'POST',
+          body: JSON.stringify({
+            maxDetourKm: 15,
+            hasVerifiedDriverHistory: false,
+            facilities: [],
+            borderObservation: null,
+            borderAlreadyIncludedInRoute: false,
+          }),
+        }),
+      ]);
+      if (fRes.ok) setFuelEval(fRes.data);
+      if (pRes.ok) setParkingBorderEval(pRes.data);
+      if (fRes.ok || pRes.ok) setNoticeTr('Yakıt, park ve sınır değerlendirmesi gerçek API üzerinden çalıştırıldı.');
+    });
   }
 
   async function acknowledgeException(ex: ExceptionRow) {
-    const targetOrg = organizationId;
-    if (!targetOrg) return;
-    const key = encodeURIComponent(`${targetOrg}:${ex.kind}:${ex.entityId}:v1`);
-    const res = await fetch(`/api/v1/ops-assistant/exceptions/${key}/acknowledge`, {
-      method: 'POST',
-      headers: headers(targetOrg),
-      credentials: 'include',
-    });
-    if (activeOrgRef.current !== targetOrg) return;
-    if (res.ok) {
-      setExceptions(prev => prev.filter(item => !(item.kind === ex.kind && item.entityId === ex.entityId)));
-    } else {
-      setErrorTr(translateApiErrorTr('FORBIDDEN'));
+    if (!ex.exceptionKey) {
+      setErrorTr('Sunucu onay anahtarı (exceptionKey) bulunamadı.');
+      return;
     }
+    await runAction(async (org, gen) => {
+      const encoded = encodeURIComponent(ex.exceptionKey!);
+      const r = await apiJson<{ id: string }>(`/api/v1/ops-assistant/exceptions/${encoded}/acknowledge`, org, gen, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setExceptions(prev => prev.filter(item => item.exceptionKey !== ex.exceptionKey));
+      setNoticeTr('İstisna sürümlü anahtarla onaylandı.');
+    });
   }
 
   async function askAssistant() {
-    const targetOrg = organizationId;
-    if (!question.trim() || !targetOrg) return;
-    activeAbortRef.current?.abort();
-    const ctrl = new AbortController();
-    activeAbortRef.current = ctrl;
-    setErrorTr(null);
-    setLoading(true);
-    try {
-      const res = await fetch('/api/v1/ops-assistant/ask', {
+    if (!question.trim()) return;
+    await runAction(async (org, gen) => {
+      const r = await apiJson<AssistantAnswer>('/api/v1/ops-assistant/ask', org, gen, {
         method: 'POST',
-        headers: headers(targetOrg),
-        credentials: 'include',
         body: JSON.stringify({ question: question.trim() }),
-        signal: ctrl.signal,
       });
-      if (ctrl.signal.aborted || activeOrgRef.current !== targetOrg) return;
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { code?: string };
-        setErrorTr(translateApiErrorTr(body.code ?? 'UNAUTHORIZED'));
-        return;
-      }
-      setAnswer((await res.json()) as AssistantAnswer);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (activeOrgRef.current === targetOrg) setErrorTr(translateApiErrorTr('UNAVAILABLE'));
-    } finally {
-      if (activeOrgRef.current === targetOrg) setLoading(false);
-    }
+      if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      setAnswer(r.data);
+    });
   }
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8 space-y-6">
+    <main className="mx-auto max-w-6xl px-4 py-8 space-y-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold">Operasyon Merkezi (REC · DRV · OPS)</h1>
+        <h1 className="text-2xl font-semibold">Operasyon Merkezi (REC · DRV · Yakıt/Park/Sınır · OPS)</h1>
         <p className="text-sm opacity-80">
-          Oturum tabanlı organizasyon bağlamı, düzenli yük/rota şablonları, pilot-kapalı sürücü pazaryeri, operasyon istisnaları ve yerel destek asistanı.
+          Oturum tabanlı organizasyon bağlamı. Bilinmeyen veriler sıfır varsayılmaz; üretim kapısı kapalıdır (NO-GO).
         </p>
       </header>
 
@@ -210,109 +626,252 @@ export function OperationsHubTr() {
             onChange={e => handleOrganizationChange(e.target.value)}
             disabled={orgs.length === 0}
           >
-            {orgs.length === 0 ? (
-              <option value="">Oturum bekleniyor…</option>
-            ) : (
-              orgs.map(o => <option key={o.id} value={o.id}>{o.name} ({o.role})</option>)
-            )}
+            {orgs.length === 0 ? <option value="">Oturum bekleniyor…</option> : orgs.map(o => (
+              <option key={o.id} value={o.id}>{o.name} ({o.role})</option>
+            ))}
           </select>
-          <button
-            type="button"
-            className="rounded border px-4 py-1.5 text-sm font-medium"
-            onClick={() => void loadAll()}
-            disabled={loading || !organizationId}
-          >
+          <button type="button" className="rounded border px-4 py-1.5 text-sm font-medium" onClick={() => void loadAll()} disabled={loading || !organizationId}>
             {loading ? 'Yükleniyor…' : 'Verileri Yenile'}
           </button>
         </div>
-        {errorTr && <p role="alert" className="text-sm text-red-600">{errorTr}</p>}
-      </section>
-
-      <section className="rounded-lg border p-4 space-y-2">
-        <h2 className="text-lg font-semibold">Düzenli Yük ve Rota Şablonları (REC-01)</h2>
-        {recurring.length === 0 ? (
-          <p className="text-sm opacity-75">Kayıtlı düzenli şablon bulunmuyor veya yenileme bekleniyor.</p>
-        ) : (
-          <ul className="divide-y text-sm">
-            {recurring.map(r => (
-              <li key={r.id} className="py-2 flex flex-wrap justify-between gap-2">
-                <span><strong>{r.title}</strong> · {r.originCity} → {r.destinationCity} ({formatWeightKgTr(r.weightKg)})</span>
-                <span className="opacity-80">{r.status} · {r.publicationMode}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="rounded-lg border p-4 space-y-2">
-        <h2 className="text-lg font-semibold">Sürücü ve Araç Pazaryeri (DRV-01 · Pilot Kapalı)</h2>
-        {driverProfiles.length === 0 ? (
-          <p className="text-sm opacity-75">Görünür profil yok (pilot uygunluğu veya doğrulanmış partner ilişkisi gerekebilir).</p>
-        ) : (
-          <ul className="divide-y text-sm">
-            {driverProfiles.map(p => (
-              <li key={p.id} className="py-2 flex flex-wrap justify-between gap-2">
-                <span><strong>{p.displayAlias}</strong> · {p.regionCity}, {p.countryCode} ({p.licenseClasses.join(', ')})</span>
-                <span className="opacity-80">{p.redactedCrossTenant ? 'Partner (Anonim)' : 'Şirket İçi'}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="rounded-lg border p-4 space-y-2">
-        <h2 className="text-lg font-semibold">Operasyon İstisnaları (OPS-01)</h2>
-        {exceptions.length === 0 ? (
-          <p className="text-sm opacity-75">Aktif istisna bulunmuyor.</p>
-        ) : (
-          <ul className="divide-y text-sm">
-            {exceptions.map(ex => (
-              <li key={`${ex.kind}:${ex.entityId}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  <strong>[{ex.severity}]</strong> {ex.titleTr} · {formatDateTimeTr(ex.detectedAtIso)} — <em>{ex.actionLabelTr}</em>
-                </span>
-                <button
-                  type="button"
-                  className="rounded border px-3 py-1 text-xs"
-                  onClick={() => void acknowledgeException(ex)}
-                >
-                  Onayla / Kapat
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="rounded-lg border p-4 space-y-3">
-        <h2 className="text-lg font-semibold">Yerel Türkçe Destek Asistanı</h2>
-        <div className="flex flex-wrap gap-2">
-          <input
-            className="rounded border px-3 py-1.5 text-sm bg-transparent flex-1 min-w-[220px]"
-            placeholder="Örn: CPIE nasıl hesaplanır?"
-            value={question}
-            onChange={e => setQuestion(e.target.value)}
-          />
-          <button
-            type="button"
-            className="rounded border px-4 py-1.5 text-sm font-medium"
-            onClick={() => void askAssistant()}
-            disabled={loading || !organizationId}
-          >
-            Sor
-          </button>
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Operasyon Modülleri">
+          {([['REC', 'Düzenli Yük & Rota'], ['DRV', 'Sürücü & Araç Pazaryeri'], ['FUEL', 'Yakıt · Park · Sınır'], ['OPS', 'İstisna & Yerel Asistan']] as const).map(([key, label]) => (
+            <button key={key} role="tab" aria-selected={activeTab === key} type="button" onClick={() => setActiveTab(key)}
+              className={`rounded border px-3 py-1.5 text-xs font-medium ${activeTab === key ? 'bg-black/10 underline' : ''}`}>
+              {label}
+            </button>
+          ))}
         </div>
-        {answer && (
-          <div className="rounded border p-3 text-sm space-y-1">
-            <p className="font-medium">Mod: {answer.inferenceMode}{answer.modelName ? ` (${answer.modelName})` : ''}</p>
-            <p>{answer.answerTr}</p>
-            <p className="text-xs opacity-75">{answer.modelNoteTr}</p>
-          </div>
-        )}
+        {errorTr && <p role="alert" className="text-sm text-red-600">{errorTr}</p>}
+        {noticeTr && <p role="status" className="text-sm text-emerald-700">{noticeTr}</p>}
       </section>
+
+      {activeTab === 'REC' && (
+        <section className="rounded-lg border p-4 space-y-4">
+          <div className="flex flex-wrap justify-between items-center gap-2">
+            <h2 className="text-lg font-semibold">Düzenli Yük ve Rota Şablonları (REC-01)</h2>
+            <button type="button" className="rounded border px-3 py-1 text-xs" onClick={() => void runScheduler()} disabled={loading || !organizationId}>
+              Zamanlayıcıyı Çalıştır (14g)
+            </button>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-4 text-sm">
+            <select className="rounded border px-2 py-1 bg-transparent" value={tplForm.templateKind} onChange={e => setTplForm(p => ({ ...p, templateKind: e.target.value as 'LOAD' | 'ROUTE' }))}>
+              <option value="ROUTE">Rota Şablonu</option>
+              <option value="LOAD">Yük Şablonu</option>
+            </select>
+            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Başlık" value={tplForm.title} onChange={e => setTplForm(p => ({ ...p, title: e.target.value }))} />
+            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Çıkış şehri" value={tplForm.originCity} onChange={e => setTplForm(p => ({ ...p, originCity: e.target.value }))} />
+            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Varış şehri" value={tplForm.destinationCity} onChange={e => setTplForm(p => ({ ...p, destinationCity: e.target.value }))} />
+            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Yük türü" value={tplForm.cargoLabel} onChange={e => setTplForm(p => ({ ...p, cargoLabel: e.target.value }))} />
+            <input className="rounded border px-2 py-1 bg-transparent" type="number" placeholder="Ağırlık (kg)" value={tplForm.weightKg} onChange={e => setTplForm(p => ({ ...p, weightKg: Number(e.target.value) }))} />
+            <input className="rounded border px-2 py-1 bg-transparent" type="date" value={tplForm.startDate} onChange={e => setTplForm(p => ({ ...p, startDate: e.target.value }))} />
+            <button type="button" className="rounded border px-3 py-1 font-medium" onClick={() => void createTemplate()} disabled={loading || !tplForm.title.trim()}>
+              Şablon Oluştur
+            </button>
+          </div>
+
+          {editingTpl && (
+            <div className="flex flex-wrap gap-2 rounded border p-2 text-sm">
+              <input className="rounded border px-2 py-1 bg-transparent flex-1" value={editingTpl.title} onChange={e => setEditingTpl({ ...editingTpl, title: e.target.value })} />
+              <button type="button" className="rounded border px-3 py-1 text-xs" onClick={() => void saveTemplateEdit()}>Kaydet</button>
+              <button type="button" className="rounded border px-3 py-1 text-xs" onClick={() => setEditingTpl(null)}>Vazgeç</button>
+            </div>
+          )}
+
+          {recurring.length === 0 ? (
+            <p className="text-sm opacity-75">Kayıtlı düzenli şablon bulunmuyor.</p>
+          ) : (
+            <ul className="divide-y text-sm">
+              {recurring.map(r => (
+                <li key={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <strong>[{r.templateKind ?? 'LOAD'}] {r.title}</strong> · {r.originCity} → {r.destinationCity} ({formatWeightKgTr(r.weightKg)}) · <em>{r.status}</em>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5 text-xs">
+                    {r.status !== 'CANCELLED' && (
+                      <>
+                        <button type="button" className="rounded border px-2 py-1" onClick={() => setEditingTpl({ id: r.id, version: r.version ?? 1, title: r.title })}>Düzenle</button>
+                        <button type="button" className="rounded border px-2 py-1" onClick={() => void generateAndLoadOccurrences(r.id)}>Üret</button>
+                      </>
+                    )}
+                    {r.status === 'ACTIVE' && <button type="button" className="rounded border px-2 py-1" onClick={() => void templateLifecycle(r.id, 'pause')}>Duraklat</button>}
+                    {r.status === 'PAUSED' && <button type="button" className="rounded border px-2 py-1" onClick={() => void templateLifecycle(r.id, 'resume')}>Sürdür</button>}
+                    {r.status !== 'CANCELLED' && <button type="button" className="rounded border px-2 py-1 text-red-600" onClick={() => void templateLifecycle(r.id, 'cancel')}>İptal</button>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {selectedTemplateId && (
+            <div className="rounded border p-3 space-y-2 text-sm">
+              <div className="flex flex-wrap gap-2 items-center">
+                <strong>Oluşumlar:</strong>
+                <input className="rounded border px-2 py-1 text-xs bg-transparent w-28" placeholder="Navlun TRY" value={approveRate} onChange={e => setApproveRate(e.target.value)} />
+                <input className="rounded border px-2 py-1 text-xs bg-transparent flex-1 min-w-[200px]" placeholder="Yayın için CPIE Snapshot UUID" value={publishSnapshotId} onChange={e => setPublishSnapshotId(e.target.value)} />
+              </div>
+              {occurrences.map(o => (
+                <div key={o.idempotencyKey} className="flex flex-wrap justify-between items-center gap-2 border-t pt-2 text-xs">
+                  <span>{o.localDate} ({formatDateTimeTr(o.pickupAtUtcIso)}) · DST: {o.dstAdjustment ?? 'NONE'} · <strong>{o.publicationState}</strong></span>
+                  <div className="flex gap-1.5">
+                    {o.id && !o.linkedFreightId && (o.publicationState === 'DRAFT' || o.publicationState === 'PENDING_APPROVAL') && (
+                      <button type="button" className="rounded border px-2 py-1" onClick={() => void approveOccurrenceDraft(o.id!)}>Taslak Onayla</button>
+                    )}
+                    {o.id && o.publicationState === 'APPROVED' && (
+                      <button type="button" className="rounded border px-2 py-1" disabled={!publishSnapshotId.trim()} onClick={() => void publishOccurrence(o.id!)}>CPIE ile Yayınla</button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeTab === 'DRV' && (
+        <section className="rounded-lg border p-4 space-y-4 text-sm">
+          <h2 className="text-lg font-semibold">Sürücü ve Araç Pazaryeri (DRV-01 · PILOT_GATED_PRIVATE_ONLY)</h2>
+
+          <div className="grid gap-2 sm:grid-cols-4">
+            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Sürücü takma adı" value={profileForm.displayAlias} onChange={e => setProfileForm(p => ({ ...p, displayAlias: e.target.value }))} />
+            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Şehir" value={profileForm.regionCity} onChange={e => setProfileForm(p => ({ ...p, regionCity: e.target.value }))} />
+            <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={profileForm.consent} onChange={e => setProfileForm(p => ({ ...p, consent: e.target.checked }))} /> Açık rıza onaylı</label>
+            <button type="button" className="rounded border px-3 py-1" disabled={!profileForm.displayAlias.trim() || !profileForm.consent || loading} onClick={() => void createDriverProfile()}>Profil Ekle</button>
+          </div>
+          <ul className="divide-y">
+            {driverProfiles.map(p => (
+              <li key={p.id} className="py-1.5 flex flex-wrap justify-between gap-2">
+                <span><strong>{p.displayAlias}</strong> · {p.regionCity}, {p.countryCode} ({p.licenseClasses.join(', ')})</span>
+                {!p.redactedCrossTenant ? (
+                  <button type="button" className="rounded border px-2 py-0.5 text-xs text-red-600" onClick={() => void revokeDriverConsent(p.id)}>Rızayı Geri Çek</button>
+                ) : <span className="text-xs opacity-70">Partner (Anonim)</span>}
+              </li>
+            ))}
+          </ul>
+
+          <div className="border-t pt-3 space-y-2">
+            <h3 className="font-semibold">İş İlanları & Başvurular</h3>
+            <div className="grid gap-2 sm:grid-cols-4">
+              <input className="rounded border px-2 py-1 bg-transparent" placeholder="İlan başlığı" value={jobForm.title} onChange={e => setJobForm(p => ({ ...p, title: e.target.value }))} />
+              <input className="rounded border px-2 py-1 bg-transparent" placeholder="Koridor (ör. TR-DE)" value={jobForm.corridorLabel} onChange={e => setJobForm(p => ({ ...p, corridorLabel: e.target.value }))} />
+              <input className="rounded border px-2 py-1 bg-transparent" type="date" value={jobForm.expiresAtDate} onChange={e => setJobForm(p => ({ ...p, expiresAtDate: e.target.value }))} />
+              <button type="button" className="rounded border px-3 py-1" disabled={!jobForm.title.trim() || loading} onClick={() => void createDriverJob()}>İlan Yayınla</button>
+            </div>
+            {driverJobs.map(j => (
+              <div key={j.id} className="flex flex-wrap justify-between gap-2 text-xs border-b py-1">
+                <span><strong>{j.title}</strong> · {j.corridorLabel} · Bitiş: {j.expiresAtDate}</span>
+                <div className="flex gap-1.5">
+                  <button type="button" className="rounded border px-2 py-0.5" onClick={() => void applyToJob(j.id)}>Başvur</button>
+                  {j.isOwnOrg && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void closeJob(j.id)}>Kapat</button>}
+                </div>
+              </div>
+            ))}
+            {driverApps.map(a => (
+              <div key={a.id} className="flex flex-wrap justify-between gap-2 text-xs py-1">
+                <span>Başvuru #{a.id.slice(0, 6)} · Durum: <strong>{a.status}</strong></span>
+                <div className="flex gap-1">
+                  {a.isPoster && a.status === 'SUBMITTED' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'SHORTLISTED')}>Kısa Liste</button>}
+                  {a.isPoster && (a.status === 'SUBMITTED' || a.status === 'SHORTLISTED') && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'REJECTED')}>Reddet</button>}
+                  {a.isApplicant && a.status !== 'WITHDRAWN' && a.status !== 'REJECTED' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'WITHDRAWN')}>Geri Çek</button>}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="border-t pt-3 space-y-2">
+            <h3 className="font-semibold">Araç Kiralama Talepleri (Ödeme Kapalı)</h3>
+            <div className="grid gap-2 sm:grid-cols-4">
+              <select className="rounded border px-2 py-1 bg-transparent" value={rentalForm.vehicleCategory} onChange={e => setRentalForm(p => ({ ...p, vehicleCategory: e.target.value as typeof rentalForm.vehicleCategory }))}>
+                <option value="TRACTOR">Çekici</option>
+                <option value="SEMI_TRAILER">Yarı Römork</option>
+                <option value="REEFER_TRAILER">Frigo Römork</option>
+              </select>
+              <input className="rounded border px-2 py-1 bg-transparent" value={rentalForm.regionCity} onChange={e => setRentalForm(p => ({ ...p, regionCity: e.target.value }))} />
+              <input className="rounded border px-2 py-1 bg-transparent" type="date" value={rentalForm.startDate} onChange={e => setRentalForm(p => ({ ...p, startDate: e.target.value }))} />
+              <button type="button" className="rounded border px-3 py-1" onClick={() => void createRental()} disabled={loading}>Talep Aç</button>
+            </div>
+            {rentals.map(rt => (
+              <div key={rt.id} className="flex flex-wrap justify-between gap-2 text-xs py-1 border-b">
+                <span>{rt.vehicleCategory} · {rt.regionCity} ({rt.startDate} → {rt.endDate}) · <strong>{rt.status}</strong></span>
+                <div className="flex gap-1">
+                  {rt.status === 'INQUIRY_OPEN' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateRental(rt.id, 'REVIEWING')}>İncelemeye Al</button>}
+                  {rt.status !== 'CLOSED' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateRental(rt.id, 'CLOSED')}>Kapat</button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'FUEL' && (
+        <section className="rounded-lg border p-4 space-y-3 text-sm">
+          <h2 className="text-lg font-semibold">Yakıt Önerisi · Tır Parkı · Sınır Bekleme (LD-07C/D)</h2>
+          <div className="flex flex-wrap gap-2 items-center">
+            <label htmlFor="fuel-base">Baz Motorin (TRY/L)</label>
+            <input id="fuel-base" className="rounded border px-2 py-1 w-28 bg-transparent" value={fuelBasePrice} onChange={e => setFuelBasePrice(e.target.value)} />
+            <button type="button" className="rounded border px-3 py-1 font-medium" onClick={() => void evaluateFuelAndParking()} disabled={loading || !organizationId}>
+              API ile Değerlendir
+            </button>
+          </div>
+          {fuelEval && (
+            <div className="rounded border p-3 text-xs space-y-1">
+              <p><strong>Canlı istasyon akışı:</strong> {fuelEval.liveStationFeedAvailable ? 'Açık' : 'UNAVAILABLE (Yok)'}</p>
+              <p>{fuelEval.disclaimerTr}</p>
+              <p>Doğrulanmış istasyon adayı sayısı: {fuelEval.items.length}</p>
+            </div>
+          )}
+          {parkingBorderEval && (
+            <div className="rounded border p-3 text-xs space-y-1">
+              <p><strong>Canlı park akışı:</strong> {parkingBorderEval.liveParkingFeedAvailable ? 'Açık' : 'UNAVAILABLE (Statik/Yok)'} · <strong>Canlı sınır bekleme:</strong> {parkingBorderEval.liveBorderFeedAvailable ? 'Açık' : 'UNAVAILABLE'}</p>
+              <p>Sınır bekleme durumu: <strong>{parkingBorderEval.border.effectiveWaitKind}</strong> (ek süre: {parkingBorderEval.border.additionalWaitMinutes ?? 'Bilinmiyor'})</p>
+              <p>Uyarılar: {[...parkingBorderEval.parking.warnings, ...parkingBorderEval.border.warnings].join(', ') || 'Yok'}</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeTab === 'OPS' && (
+        <div className="space-y-4">
+          <section className="rounded-lg border p-4 space-y-2">
+            <h2 className="text-lg font-semibold">Operasyon İstisnaları (OPS-01)</h2>
+            {exceptions.length === 0 ? (
+              <p className="text-sm opacity-75">Aktif istisna bulunmuyor.</p>
+            ) : (
+              <ul className="divide-y text-sm">
+                {exceptions.map(ex => (
+                  <li key={ex.exceptionKey ?? `${ex.kind}:${ex.entityId}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>[{ex.severity}]</strong> {ex.titleTr} · {formatDateTimeTr(ex.detectedAtIso)} · <code className="text-xs">{ex.eventVersion ?? 'na'}</code>
+                    </span>
+                    <button type="button" className="rounded border px-3 py-1 text-xs" onClick={() => void acknowledgeException(ex)}>
+                      Onayla / Kapat
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="rounded-lg border p-4 space-y-3">
+            <h2 className="text-lg font-semibold">Yerel Türkçe Destek Asistanı</h2>
+            <div className="flex flex-wrap gap-2">
+              <input className="rounded border px-3 py-1.5 text-sm bg-transparent flex-1 min-w-[220px]" placeholder="Örn: CPIE nasıl hesaplanır?" value={question} onChange={e => setQuestion(e.target.value)} />
+              <button type="button" className="rounded border px-4 py-1.5 text-sm font-medium" onClick={() => void askAssistant()} disabled={loading || !organizationId}>Sor</button>
+            </div>
+            {answer && (
+              <div className="rounded border p-3 text-sm space-y-1">
+                <p className="font-medium">Mod: {answer.inferenceMode}{answer.modelName ? ` (${answer.modelName})` : ''}</p>
+                <p>{answer.answerTr}</p>
+                <p className="text-xs opacity-75">{answer.modelNoteTr}</p>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
 
       <footer className="text-xs opacity-70">
-        Canlı veri üretim kapısı: KAPALI (NO-GO) · Sürücü/araç pazaryeri: PILOT_GATED_PRIVATE_ONLY · Park/sınır verileri statik veya erişilemezse sıfır varsayılmaz.
+        Canlı veri üretim kapısı: KAPALI (NO-GO) · Sürücü/araç pazaryeri: PILOT_GATED_PRIVATE_ONLY · Ödeme kapalı · Bilinmeyen park/sınır/maliyet sıfır varsayılmaz.
       </footer>
     </main>
   );

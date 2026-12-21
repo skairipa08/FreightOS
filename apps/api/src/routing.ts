@@ -256,6 +256,7 @@ export class RoutingService {
     effectiveAdapter: RoutingProviderAdapter,
     nowIso: string,
     liveDynamicKey = 'NO_LIVE_DYN',
+    financeContextHash = 'NO_FIN',
   ): string {
     const departureIso = input.departureAt ?? nowIso;
     const isExplicitDeparture = Boolean(input.departureAt);
@@ -280,6 +281,8 @@ export class RoutingService {
         fuelPriceCurrency: input.fuelPriceCurrency ?? null,
         variableOnly: input.variableOnly ?? false,
         exchange: (input.exchange ?? []).map(e => `${e.date}:${e.from}>${e.to}:${e.rate}`).sort(),
+        financeDate: nowIso.slice(0, 10),
+        financeDigest: financeContextHash,
       }),
     ).slice(0, 16);
     const tariffRegimeKey = computeTariffAndBanWindowKey(
@@ -944,7 +947,7 @@ export class RoutingService {
         const wxHash = weatherRows.length > 0
           ? deterministicDigest(
               weatherRows
-                .map(w => `${w.provider}:${w.gridLat},${w.gridLon}:${w.validAt}:${w.temperatureC ?? ''}:${w.precipitationMm ?? ''}:${w.snowCmPerHr ?? ''}:${w.windSpeedKmh ?? ''}`)
+                .map(w => `${w.provider}:${w.gridLat},${w.gridLon}:${w.validAt}:${w.temperatureC ?? ''}:${w.precipitationMm ?? ''}:${w.snowCmPerHr ?? ''}:${w.visibilityM ?? ''}:${w.windSpeedKmh ?? ''}`)
                 .sort()
                 .join('|'),
             ).slice(0, 16)
@@ -952,7 +955,7 @@ export class RoutingService {
         const closureHash = (trafficSum.closures?.length ?? 0) > 0
           ? deterministicDigest(
               trafficSum.closures
-                .map(c => `${c.observationKey}:${c.severity}:${c.observedAt}:${c.roadName ?? ''}:${c.corridorRef ?? ''}`)
+                .map(c => `${c.observationKey}:${c.severity}:${c.observedAt}:${c.roadName ?? ''}:${c.corridorRef ?? ''}:${c.reason ?? ''}`)
                 .sort()
                 .join('|'),
             ).slice(0, 16)
@@ -1022,8 +1025,26 @@ export class RoutingService {
       includeWeather: input.includeWeather !== false,
     });
 
+    const financeContextHash = deterministicDigest(
+      JSON.stringify({
+        d: finance.date,
+        c: finance.currency,
+        cfg: finance.configuration,
+        ecfg: finance.emptyConfiguration ?? null,
+        fp: finance.fuelPrice ?? null,
+        fpc: finance.fuelPriceCurrency ?? null,
+        fps: finance.fuelSource ? `${finance.fuelSource.label}:${finance.fuelSource.evidence}` : null,
+        ab: finance.adBlue ? `${finance.adBlue.ratio}:${finance.adBlue.price}:${finance.adBlue.currency}` : null,
+        cm: finance.commission ?? null,
+        tm: finance.targetMargin ?? null,
+        cv: finance.curve ? `${finance.curve.energy}:${finance.curve.source.label}:${finance.curve.points.map(p => `${p.kg}=${p.consumption}`).join(',')}` : null,
+        ex: finance.exchange.map(e => `${e.date}:${e.from}>${e.to}:${e.rate}`).sort(),
+        ln: finance.lines.map(l => `${l.category}:${l.status}:${'unit' in l ? l.unit : ''}:${'currency' in l ? l.currency : ''}:${'unitPrice' in l ? l.unitPrice : ''}:${'quantity' in l ? l.quantity : ''}`).sort(),
+      }),
+    ).slice(0, 16);
+
     const cacheKey = effectiveAdapter && effectiveAdapter.getCapability().configured && !finance.restrictedByRole
-      ? this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso, liveDynamicKey)
+      ? this.buildFullRouteCacheKey(input, vehicleProfile, effectiveAdapter, nowIso, liveDynamicKey, financeContextHash)
       : null;
 
     if (cacheKey) {

@@ -91,6 +91,8 @@ function createFakeDrvDb() {
       findMany: async ({ where }: { where: { organizationId: string } }) =>
         Array.from(rentals.values()).filter(r => r.organizationId === where.organizationId),
     },
+    $executeRaw: async () => 1,
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
   };
 
   return { db: db as unknown as Database, partners };

@@ -17,6 +17,17 @@ export const driverMarketplaceProfileInputSchema = z.strictObject({
 });
 export type DriverMarketplaceProfileInput = z.infer<typeof driverMarketplaceProfileInputSchema>;
 
+export const driverMarketplaceProfilePatchSchema = z.strictObject({
+  displayAlias: z.string().trim().min(2).max(60).optional(),
+  regionCity: z.string().trim().min(2).max(80).optional(),
+  countryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
+  licenseClasses: z.array(licenseClassSchema).min(1).max(6).optional(),
+  availableFromDate: z.iso.date().optional(),
+  yearsExperience: z.number().int().min(0).max(50).optional(),
+  visibility: marketplaceVisibilitySchema.optional(),
+});
+export type DriverMarketplaceProfilePatch = z.infer<typeof driverMarketplaceProfilePatchSchema>;
+
 export interface DriverMarketplaceProfile extends DriverMarketplaceProfileInput {
   id: string;
   organizationId: string;
@@ -47,6 +58,11 @@ export interface DriverJobPosting extends DriverJobPostingInput {
 export const applicationStatusSchema = z.enum(['SUBMITTED', 'REVIEWING', 'SHORTLISTED', 'REJECTED', 'WITHDRAWN']);
 export type ApplicationStatus = z.infer<typeof applicationStatusSchema>;
 
+export const applicationStatusUpdateInputSchema = z.strictObject({
+  status: applicationStatusSchema,
+});
+export type ApplicationStatusUpdateInput = z.infer<typeof applicationStatusUpdateInputSchema>;
+
 export const driverJobApplicationInputSchema = z.strictObject({
   jobPostingId: z.uuid(),
   driverProfileId: z.uuid(),
@@ -62,6 +78,14 @@ export interface DriverJobApplication extends DriverJobApplicationInput {
   createdAtIso: string;
   updatedAtIso: string;
 }
+
+export const rentalInquiryStatusSchema = z.enum(['INQUIRY_OPEN', 'REVIEWING', 'CLOSED']);
+export type RentalInquiryStatus = z.infer<typeof rentalInquiryStatusSchema>;
+
+export const rentalInquiryStatusUpdateInputSchema = z.strictObject({
+  status: rentalInquiryStatusSchema,
+});
+export type RentalInquiryStatusUpdateInput = z.infer<typeof rentalInquiryStatusUpdateInputSchema>;
 
 export const vehicleRentalInquiryInputSchema = z.strictObject({
   vehicleCategory: z.enum(['TRACTOR', 'SEMI_TRAILER', 'RIGID_TRUCK', 'REEFER_TRAILER', 'LIGHT_COMMERCIAL']),
@@ -79,7 +103,7 @@ export type VehicleRentalInquiryInput = z.infer<typeof vehicleRentalInquiryInput
 export interface VehicleRentalInquiry extends VehicleRentalInquiryInput {
   id: string;
   organizationId: string;
-  status: 'INQUIRY_OPEN' | 'REVIEWING' | 'CLOSED';
+  status: RentalInquiryStatus;
   paymentEnabled: false;
   publicReleaseGated: true;
   createdAtIso: string;

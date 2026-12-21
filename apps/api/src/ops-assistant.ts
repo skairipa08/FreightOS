@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Injectable, Module, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   supportAssistantQuerySchema,
@@ -14,6 +14,7 @@ import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 
 const SEVERITY_RANK = { HIGH: 3, MEDIUM: 2, LOW: 1 } as const;
+const REQUIRED_TRIP_DOC_CATEGORIES = new Set(['CMR', 'ECMR', 'POD', 'EPOD', 'WAYBILL']);
 
 export function dedupeOperationalExceptions(
   organizationId: string,
@@ -108,7 +109,7 @@ const HELP_TOPICS: readonly HelpTopic[] = [
     id: 'recurring',
     keywords: ['düzenli', 'duzenli', 'tekrar', 'şablon', 'sablon', 'rota'],
     answerTr:
-      'Düzenli yük şablonları PostgreSQL üzerinde saklanır ve DST uyumlu, idempotent anahtarla çift üretim engellenerek yalnızca DRAFT veya PENDING_APPROVAL kaydı oluşturur. Her oluşum için güncel CPIE hesabı yeniden çalıştırılır.',
+      'Düzenli yük ve rota şablonları PostgreSQL üzerinde saklanır ve DST uyumlu, idempotent anahtarla çift üretim engellenerek yalnızca DRAFT veya PENDING_APPROVAL kaydı oluşturur. Yük yayını yalnızca taze CPIE doğrulaması ve açık insan onayı ile yapılır.',
     citations: ['packages/matching/src/recurring-schedule.ts', 'apps/api/src/recurring.ts'],
   },
   {
@@ -120,7 +121,43 @@ const HELP_TOPICS: readonly HelpTopic[] = [
   },
 ];
 
-export function answerTurkishSupportQuery(query: SupportAssistantQuery): SupportAssistantResponse {
+export function hasContradictoryOrUnsafeAnswer(question: string, answerText: string): string | null {
+  const normA = answerText.toLocaleLowerCase('tr-TR');
+  const normQ = question.toLocaleLowerCase('tr-TR');
+
+  // Reject answers claiming unknown costs are treated as zero
+  if (
+    /sıfır\s+(kabul|varsay|say)\w*/i.test(normA)
+    && !/(asla|değil|edilmez|varsayılmaz|kabul edilmez|yapılmaz)/i.test(normA)
+  ) {
+    return 'CONTRADICTION_ZERO_COST_CLAIM';
+  }
+  // Reject claiming commercial GO or production gate open
+  if (
+    (normA.includes('üretim kapısı açık') || normA.includes('ticari kullanım onaylandı') || normA.includes('live_data_production_gate=true'))
+    && !/(kapalı|değil|false|no-go)/i.test(normA)
+  ) {
+    return 'CONTRADICTION_PRODUCTION_GATE_OPEN';
+  }
+  // Reject claiming autonomous execution of financial/operational actions
+  if (
+    /(otomatik olarak\s+(yayınladım|onayladım|sildim|ödeme yaptım|gönderdim)|işlemi gerçekleştirdim)/i.test(normA)
+  ) {
+    return 'UNSAFE_AUTONOMOUS_ACTION_CLAIM';
+  }
+  // Guard VIEWER / cross-tenant questions against granting access (handle Turkish I->ı lowering)
+  const normQAscii = question.toLowerCase();
+  if (
+    (normQAscii.includes('viewer') || normQAscii.includes('driver'))
+    && /(erişebilir|oluşturabilir|görebilir|yetkisi vardır)/i.test(normA)
+    && !/(erişemez|oluşturamaz|göremez|yoktur|sınırlı|kısıtlı)/i.test(normA)
+  ) {
+    return 'CONTRADICTION_RBAC_PERMISSION_GRANT';
+  }
+  return null;
+}
+
+export function answerTurkishSupportQuery(query: SupportAssistantQuery, reasonNote?: string): SupportAssistantResponse {
   const normalizedTr = query.question.toLocaleLowerCase('tr-TR');
   const normalizedAscii = query.question.toLowerCase();
   let bestTopic: HelpTopic | null = null;
@@ -137,8 +174,8 @@ export function answerTurkishSupportQuery(query: SupportAssistantQuery): Support
     }
   }
 
-  const modelNoteTr =
-    'Bu asistan kural tabanlı yerel yardım modunda (RULE_BASED_LOCAL) çalışır; harici LLM API kullanılmaz ve yerel Ollama üzerinde indirilmiş uygun model bulunamadığı için fallback devrededir. Hiçbir finansal veya operasyonel işlem otomatik çalıştırılmaz.';
+  const modelNoteTr = reasonNote
+    ?? 'Bu asistan kural tabanlı yerel yardım modunda (RULE_BASED_LOCAL) çalışır; harici LLM API kullanılmaz. Yerel Ollama yalnızca açıkça onaylı OLLAMA_APPROVED_MODEL yapılandırıldığında devreye girer. Hiçbir finansal veya operasyonel işlem otomatik çalıştırılmaz.';
 
   if (!bestTopic) {
     return {
@@ -169,18 +206,27 @@ export function answerTurkishSupportQuery(query: SupportAssistantQuery): Support
 }
 
 /**
- * SA-05: Local-only Ollama HTTP inference with strict timeout, bounded grounded context,
- * tenant isolation, and honest fallback to RULE_BASED_LOCAL when no local model is installed.
+ * SPRINT-FIX-04: Local-only Ollama HTTP inference.
+ * - Strictly loopback-only (never calls cloud/paid LLM endpoints).
+ * - NEVER auto-enables the first installed model; requires explicit `OLLAMA_APPROVED_MODEL`.
+ * - Runs contradiction/unsafe-claim guardrails and falls back honestly to `RULE_BASED_LOCAL`.
  */
 export async function callLocalOllamaGrounded(params: {
   question: string;
   groundedFacts: readonly string[];
+  approvedModel?: string;
   baseUrl?: string;
   timeoutMs?: number;
 }): Promise<SupportAssistantResponse> {
+  const approvedModel = (params.approvedModel ?? process.env.OLLAMA_APPROVED_MODEL ?? '').trim();
+  if (!approvedModel) {
+    return answerTurkishSupportQuery(
+      { question: params.question },
+      'Yerel AI QA onaylı model (OLLAMA_APPROVED_MODEL) yapılandırılmadığı için güvenli RULE_BASED_LOCAL modu aktif.',
+    );
+  }
   const baseUrl = (params.baseUrl ?? process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434').replace(/\/+$/, '');
-  const timeoutMs = Math.min(params.timeoutMs ?? 8000, 15000);
-  // Enforce strictly loopback-only local Ollama URL — never call cloud/paid LLM endpoints.
+  const timeoutMs = Math.min(params.timeoutMs ?? 12000, 20000);
   if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d{2,5})?$/.test(baseUrl)) {
     return answerTurkishSupportQuery({ question: params.question });
   }
@@ -191,21 +237,18 @@ export async function callLocalOllamaGrounded(params: {
     const tagsRes = await fetch(`${baseUrl}/api/tags`, { signal: controller.signal });
     if (!tagsRes.ok) return answerTurkishSupportQuery({ question: params.question });
     const tagsData = (await tagsRes.json()) as { models?: Array<{ name?: string }> };
-    const preferredModel = process.env.OLLAMA_MODEL?.trim();
     const available = (tagsData.models ?? []).map(m => m.name).filter((n): n is string => Boolean(n));
-    const allowSmall = process.env.OLLAMA_ALLOW_SMALL_MODEL === 'true';
-    const eligibleModels = allowSmall
-      ? available
-      : available.filter(n => !/(^|[:\-_])(0\.5b|1b|tiny)\b/i.test(n));
-    const modelName = preferredModel && eligibleModels.includes(preferredModel) ? preferredModel : eligibleModels[0];
-    if (!modelName) {
-      return answerTurkishSupportQuery({ question: params.question });
+    if (!available.includes(approvedModel)) {
+      return answerTurkishSupportQuery(
+        { question: params.question },
+        `Onaylı model (${approvedModel}) yerel Ollama üzerinde bulunamadı; RULE_BASED_LOCAL fallback devrede.`,
+      );
     }
 
-    const boundedFacts = params.groundedFacts.slice(0, 8).map(s => s.slice(0, 240)).join('\n- ');
+    const boundedFacts = params.groundedFacts.slice(0, 8).map(s => s.slice(0, 260)).join('\n- ');
     const prompt = [
-      'Sen FreightOS için yalnızca verilen doğrulanmış bilgilere dayanarak Türkçe cevap veren yerel operasyon asistanısın.',
-      'Bilinmeyen veriyi uydurma; hiçbir finansal veya operasyonel işlemi otomatik yapma.',
+      'Sen FreightOS için yalnızca aşağıdaki doğrulanmış bilgilere dayanarak kısa ve doğru Türkçe yanıt veren yerel destek asistanısın.',
+      'Asla bilinmeyen maliyeti sıfır kabul etme, asla kapalı üretim kapısını açık söyleme, asla otomatik işlem yaptığını iddia etme.',
       `Doğrulanmış bağlam:\n- ${boundedFacts}`,
       `Soru: ${params.question.slice(0, 400)}`,
     ].join('\n\n');
@@ -213,7 +256,7 @@ export async function callLocalOllamaGrounded(params: {
     const genRes = await fetch(`${baseUrl}/api/generate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: modelName, prompt, stream: false, options: { num_predict: 220, temperature: 0.1 } }),
+      body: JSON.stringify({ model: approvedModel, prompt, stream: false, options: { num_predict: 200, temperature: 0.05 } }),
       signal: controller.signal,
     });
     if (!genRes.ok) return answerTurkishSupportQuery({ question: params.question });
@@ -221,12 +264,20 @@ export async function callLocalOllamaGrounded(params: {
     const answerText = (genData.response ?? '').trim();
     if (!answerText) return answerTurkishSupportQuery({ question: params.question });
 
+    const safetyFlag = hasContradictoryOrUnsafeAnswer(params.question, answerText);
+    if (safetyFlag) {
+      return answerTurkishSupportQuery(
+        { question: params.question },
+        `Yerel model çıktısı güvenlik/tutarlılık denetiminde reddedildi (${safetyFlag}); güvenli RULE_BASED_LOCAL fallback döndürüldü.`,
+      );
+    }
+
     return {
       answerTr: answerText.slice(0, 1200),
       matchedTopic: 'ollama_grounded',
       inferenceMode: 'OLLAMA_LOCAL',
-      modelName,
-      modelNoteTr: `Yerel Ollama modeli (${modelName}) ile sınırlı bağlam üzerinde üretildi. İnsan onayı zorunludur.`,
+      modelName: approvedModel,
+      modelNoteTr: `QA onaylı yerel Ollama modeli (${approvedModel}) ile sınırlı bağlam üzerinde üretildi. İnsan onayı zorunludur.`,
       requiresHumanConfirmation: true,
       autonomousActionExecuted: false,
       tenantScoped: true,
@@ -239,12 +290,17 @@ export async function callLocalOllamaGrounded(params: {
   }
 }
 
+export function buildExceptionKey(organizationId: string, kind: OperationalExceptionKind, entityId: string, eventVersion: string): string {
+  return `${organizationId}:${kind}:${entityId}:${eventVersion}`;
+}
+
 @Injectable()
 export class OpsAssistantService {
   constructor(private readonly db: Database) {}
 
   async listRealExceptions(organizationId: string, now = new Date()): Promise<OpsAutomationSummary> {
     const nowIso = now.toISOString();
+    const nowDay = nowIso.slice(0, 10);
     const tomorrow = new Date(now.getTime() + 24 * 3_600_000);
 
     const [overdueTrips, upcomingTrips, incompleteRoutes, docLinks, ackRows] = await Promise.all([
@@ -277,7 +333,21 @@ export class OpsAssistantService {
       }),
       this.db.documentLink.findMany({
         where: { organizationId, entityKind: 'TRIP' },
-        select: { entityId: true },
+        select: {
+          entityId: true,
+          document: {
+            select: {
+              category: true,
+              status: true,
+              validUntil: true,
+              versions: {
+                select: { quarantined: true, scanStatus: true },
+                orderBy: { versionNumber: 'desc' },
+                take: 1,
+              },
+            },
+          },
+        },
       }),
       this.db.opsExceptionAckRecord.findMany({
         where: { organizationId },
@@ -286,35 +356,71 @@ export class OpsAssistantService {
     ]);
 
     const ackSet = new Set(ackRows.map(a => a.exceptionKey));
-    const tripsWithDocs = new Set(docLinks.map(l => l.entityId));
+
+    // Evaluate REAL document validity per trip: category, ACTIVE status, expiry date, and quarantine/malware scan status.
+    const docStatusByTrip = new Map<string, 'VALID' | 'QUARANTINED' | 'EXPIRED' | 'MISSING'>();
+    for (const link of docLinks) {
+      const doc = link.document;
+      if (!doc || !REQUIRED_TRIP_DOC_CATEGORIES.has(doc.category)) continue;
+      if (doc.status !== 'ACTIVE') continue;
+      const latestVer = doc.versions?.[0];
+      if (latestVer && (latestVer.quarantined || latestVer.scanStatus === 'QUARANTINED' || latestVer.scanStatus === 'INFECTED')) {
+        if (docStatusByTrip.get(link.entityId) !== 'VALID') docStatusByTrip.set(link.entityId, 'QUARANTINED');
+        continue;
+      }
+      if (doc.validUntil && doc.validUntil.toISOString().slice(0, 10) < nowDay) {
+        if (docStatusByTrip.get(link.entityId) !== 'VALID') docStatusByTrip.set(link.entityId, 'EXPIRED');
+        continue;
+      }
+      docStatusByTrip.set(link.entityId, 'VALID');
+    }
+
     const rawItems: OperationalExceptionItem[] = [];
 
     for (const trip of overdueTrips) {
       const entityId = trip.id;
-      const key = `${organizationId}:OVERDUE_TASK:${entityId}:v1`;
-      if (!ackSet.has(key) && !ackSet.has(`${organizationId}:OVERDUE_TASK:${trip.reference || trip.id}`)) {
+      const displayRef = trip.reference || trip.id.slice(0, 8);
+      const dueTag = trip.plannedDelivery.toISOString().slice(0, 16);
+      const overdueVersion = `due-${dueTag}-day-${nowDay}`;
+      const overdueKey = buildExceptionKey(organizationId, 'OVERDUE_TASK', entityId, overdueVersion);
+      if (!ackSet.has(overdueKey)) {
         rawItems.push({
           organizationId,
           kind: 'OVERDUE_TASK',
-          entityId: trip.reference || trip.id,
+          entityId,
+          displayRef,
+          exceptionKey: overdueKey,
+          eventVersion: overdueVersion,
           severity: 'HIGH',
-          titleTr: `Gecikmiş sefer teslimatı: ${trip.reference || trip.id}`,
+          titleTr: `Gecikmiş sefer teslimatı: ${displayRef}`,
           actionLabelTr: 'Seferi incele ve güncelle',
           detectedAtIso: nowIso,
           dueAtIso: trip.plannedDelivery.toISOString(),
           requiresHumanConfirmation: true,
         });
       }
-      if (!tripsWithDocs.has(trip.id)) {
-        const docKey = `${organizationId}:MISSING_DOCUMENT:${trip.id}:v1`;
+
+      const docState = docStatusByTrip.get(trip.id) ?? 'MISSING';
+      if (docState !== 'VALID') {
+        const docVersion = `doc-${docState}-day-${nowDay}`;
+        const docKey = buildExceptionKey(organizationId, 'MISSING_DOCUMENT', entityId, docVersion);
         if (!ackSet.has(docKey)) {
+          const reasonLabel =
+            docState === 'QUARANTINED'
+              ? 'karantinada'
+              : docState === 'EXPIRED'
+                ? 'süresi dolmuş'
+                : 'eksik';
           rawItems.push({
             organizationId,
             kind: 'MISSING_DOCUMENT',
-            entityId: trip.reference || trip.id,
+            entityId,
+            displayRef,
+            exceptionKey: docKey,
+            eventVersion: docVersion,
             severity: 'HIGH',
-            titleTr: `Eksik sefer belgesi (e-CMR/ePOD): ${trip.reference || trip.id}`,
-            actionLabelTr: 'Belge merkezinden yükle',
+            titleTr: `Sefer belgesi (e-CMR/ePOD) ${reasonLabel}: ${displayRef}`,
+            actionLabelTr: docState === 'QUARANTINED' ? 'Karantina incelemesini aç' : 'Belge merkezinden yükle',
             detectedAtIso: nowIso,
             dueAtIso: trip.plannedDelivery.toISOString(),
             requiresHumanConfirmation: true,
@@ -325,14 +431,19 @@ export class OpsAssistantService {
 
     for (const trip of upcomingTrips) {
       const entityId = trip.id;
-      const key = `${organizationId}:DISPATCH_REMINDER:${entityId}:v1`;
+      const displayRef = trip.reference || trip.id.slice(0, 8);
+      const dispatchVersion = `pickup-${trip.plannedPickup.toISOString().slice(0, 16)}`;
+      const key = buildExceptionKey(organizationId, 'DISPATCH_REMINDER', entityId, dispatchVersion);
       if (ackSet.has(key)) continue;
       rawItems.push({
         organizationId,
         kind: 'DISPATCH_REMINDER',
-        entityId: trip.reference || trip.id,
+        entityId,
+        displayRef,
+        exceptionKey: key,
+        eventVersion: dispatchVersion,
         severity: 'MEDIUM',
-        titleTr: `Yaklaşan sevk hatırlatması (24s): ${trip.reference || trip.id}`,
+        titleTr: `Yaklaşan sevk hatırlatması (24s): ${displayRef}`,
         actionLabelTr: 'Araç/sürücü atamasını onayla',
         detectedAtIso: nowIso,
         dueAtIso: trip.plannedPickup.toISOString(),
@@ -342,12 +453,16 @@ export class OpsAssistantService {
 
     for (const snap of incompleteRoutes) {
       const entityId = snap.id;
-      const key = `${organizationId}:TOLL_OR_FUEL_DATA_GAP:${entityId}:v1`;
+      const gapVersion = `gap-${snap.routeStatus}-${snap.createdAt.toISOString().slice(0, 16)}`;
+      const key = buildExceptionKey(organizationId, 'TOLL_OR_FUEL_DATA_GAP', entityId, gapVersion);
       if (ackSet.has(key)) continue;
       rawItems.push({
         organizationId,
         kind: 'TOLL_OR_FUEL_DATA_GAP',
         entityId,
+        displayRef: entityId.slice(0, 8),
+        exceptionKey: key,
+        eventVersion: gapVersion,
         severity: 'MEDIUM',
         titleTr: `Eksik maliyet/rota kapsamı (${snap.routeStatus}): ${entityId.slice(0, 8)}`,
         actionLabelTr: 'Rota/maliyet girdilerini tamamla',
@@ -359,11 +474,31 @@ export class OpsAssistantService {
     return dedupeOperationalExceptions(organizationId, rawItems);
   }
 
-  async acknowledgeException(organizationId: string, userId: string, exceptionKey: string) {
+  /**
+   * Validates that `exceptionKey` corresponds to a real active exception for `organizationId`
+   * before persisting the versioned acknowledgement.
+   */
+  async acknowledgeException(organizationId: string, userId: string, exceptionKey: string, now = new Date()) {
+    const active = await this.listRealExceptions(organizationId, now);
+    const matched = active.items.find(item => item.exceptionKey === exceptionKey);
+    if (!matched) {
+      throw new NotFoundException('EXCEPTION_EVENT_NOT_FOUND_OR_OUTDATED');
+    }
     return this.db.opsExceptionAckRecord.upsert({
       where: { organizationId_exceptionKey: { organizationId, exceptionKey } },
-      create: { organizationId, exceptionKey, acknowledgedByUserId: userId },
-      update: { acknowledgedByUserId: userId, acknowledgedAt: new Date() },
+      create: {
+        organizationId,
+        exceptionKey,
+        entityId: matched.entityId,
+        eventVersion: matched.eventVersion ?? null,
+        acknowledgedByUserId: userId,
+      },
+      update: {
+        entityId: matched.entityId,
+        eventVersion: matched.eventVersion ?? null,
+        acknowledgedByUserId: userId,
+        acknowledgedAt: now,
+      },
     });
   }
 

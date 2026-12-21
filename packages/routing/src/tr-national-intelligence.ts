@@ -718,6 +718,12 @@ export function validateStationFuelObservation(
   if (!obs.isAuthorizedCommercial) {
     reasons.push('UNAUTHORIZED_COMMERCIAL_SOURCE');
   }
+  if (!obs.brand || !obs.brand.trim()) {
+    reasons.push('MISSING_STATION_BRAND');
+  }
+  if (!Number.isInteger(obs.provincePlateCode) || obs.provincePlateCode < 1 || obs.provincePlateCode > 81) {
+    reasons.push('INVALID_PROVINCE_PLATE_CODE');
+  }
   if (obs.lat === null || obs.lng === null || !Number.isFinite(obs.lat) || !Number.isFinite(obs.lng)) {
     reasons.push('MISSING_STATION_COORDINATES');
   } else if (obs.lat < 35.8 || obs.lat > 42.2 || obs.lng < 25.6 || obs.lng > 44.9) {
@@ -794,6 +800,8 @@ export function rankVerifiedRefuelStops(params: {
     !Number.isFinite(basePriceNum) || basePriceNum <= 0
     || !Number.isFinite(params.litresPer100Km) || params.litresPer100Km <= 0
     || !Number.isFinite(params.tankCapacityLitres) || params.tankCapacityLitres <= 0
+    || (params.remainingFuelLitres !== null && (!Number.isFinite(params.remainingFuelLitres) || params.remainingFuelLitres < 0 || params.remainingFuelLitres > params.tankCapacityLitres))
+    || (params.driverCostPerHourTry !== null && (!Number.isFinite(Number(params.driverCostPerHourTry)) || Number(params.driverCostPerHourTry) < 0))
   ) {
     return params.candidates.map(cand => ({
       stationId: cand.station.stationId,
@@ -851,6 +859,34 @@ export function rankVerifiedRefuelStops(params: {
         detourTollCostTry: cand.detourTollCostTry,
         detourTimeCostTry: null,
         reasons: ['INCOMPLETE_DETOUR_OR_TANK_INPUTS'],
+      };
+    }
+
+    // SPRINT-FIX-04: Reject negative or non-finite detour distance, toll, or time costs explicitly!
+    const invalidDetourReasons: string[] = [];
+    if (cand.distanceToStopKm !== null && (!Number.isFinite(cand.distanceToStopKm) || cand.distanceToStopKm < 0)) {
+      invalidDetourReasons.push('INVALID_NEGATIVE_OR_NONFINITE_DISTANCE_TO_STOP');
+    }
+    if (cand.detourKm !== null && (!Number.isFinite(cand.detourKm) || cand.detourKm < 0)) {
+      invalidDetourReasons.push('INVALID_NEGATIVE_OR_NONFINITE_DETOUR_KM');
+    }
+    if (cand.detourTollCostTry !== null && (!Number.isFinite(Number(cand.detourTollCostTry)) || Number(cand.detourTollCostTry) < 0)) {
+      invalidDetourReasons.push('INVALID_NEGATIVE_OR_NONFINITE_DETOUR_TOLL');
+    }
+    if (cand.detourTimeMinutes !== null && (!Number.isFinite(cand.detourTimeMinutes) || cand.detourTimeMinutes < 0)) {
+      invalidDetourReasons.push('INVALID_NEGATIVE_OR_NONFINITE_DETOUR_MINUTES');
+    }
+    if (invalidDetourReasons.length > 0) {
+      return {
+        stationId: cand.station.stationId,
+        brand: cand.station.brand,
+        priceTryPerLitre: stationPrice.toFixed(2),
+        status: 'REJECTED_INVALID',
+        netSavingsTry: null,
+        detourFuelCostTry: null,
+        detourTollCostTry: null,
+        detourTimeCostTry: null,
+        reasons: invalidDetourReasons,
       };
     }
 

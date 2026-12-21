@@ -10,6 +10,7 @@ import {
   Module,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Req,
 } from '@nestjs/common';
@@ -18,21 +19,29 @@ import type {
   DriverJobApplicationRecord,
   DriverJobPostingRecord,
   DriverMarketplaceProfileRecord,
+  Prisma,
   VehicleRentalInquiryRecord,
 } from '@prisma/client';
 import {
   applicationStatusSchema,
+  applicationStatusUpdateInputSchema,
   driverJobApplicationInputSchema,
   driverJobPostingInputSchema,
   driverMarketplaceProfileInputSchema,
+  driverMarketplaceProfilePatchSchema,
+  rentalInquiryStatusUpdateInputSchema,
   vehicleRentalInquiryInputSchema,
   type ApplicationStatus,
+  type ApplicationStatusUpdateInput,
   type DriverJobApplication,
   type DriverJobApplicationInput,
   type DriverJobPosting,
   type DriverJobPostingInput,
   type DriverMarketplaceProfile,
   type DriverMarketplaceProfileInput,
+  type DriverMarketplaceProfilePatch,
+  type RentalInquiryStatus,
+  type RentalInquiryStatusUpdateInput,
   type Role,
   type VehicleRentalInquiry,
   type VehicleRentalInquiryInput,
@@ -50,6 +59,12 @@ const ALLOWED_TRANSITIONS: Record<ApplicationStatus, ReadonlySet<ApplicationStat
   SHORTLISTED: new Set(['REJECTED', 'WITHDRAWN']),
   REJECTED: new Set([]),
   WITHDRAWN: new Set([]),
+};
+
+const ALLOWED_RENTAL_TRANSITIONS: Record<RentalInquiryStatus, ReadonlySet<RentalInquiryStatus>> = {
+  INQUIRY_OPEN: new Set(['REVIEWING', 'CLOSED']),
+  REVIEWING: new Set(['CLOSED']),
+  CLOSED: new Set([]),
 };
 
 function mapProfile(row: DriverMarketplaceProfileRecord): DriverMarketplaceProfile {
@@ -111,11 +126,15 @@ function mapRental(row: VehicleRentalInquiryRecord): VehicleRentalInquiry {
     startDate: row.startDate,
     endDate: row.endDate,
     notes: row.notes ?? undefined,
-    status: row.status as VehicleRentalInquiry['status'],
+    status: row.status as RentalInquiryStatus,
     paymentEnabled: false,
     publicReleaseGated: true,
     createdAtIso: row.createdAt.toISOString(),
   };
+}
+
+function partnerPairKey(a: string, b: string): string {
+  return a < b ? `drv:partner:${a}:${b}` : `drv:partner:${b}:${a}`;
 }
 
 @Injectable()
@@ -126,8 +145,11 @@ export class DriverMarketplaceService {
     if (!CAN_MANAGE_MARKETPLACE.has(role)) throw new ForbiddenException();
   }
 
-  private async assertPilotEligible(organizationId: string): Promise<void> {
-    const org = await this.db.organization.findUnique({
+  private async assertPilotEligible(
+    organizationId: string,
+    tx: Prisma.TransactionClient | Database = this.db,
+  ): Promise<void> {
+    const org = await tx.organization.findUnique({
       where: { id: organizationId },
       select: { marketplacePilot: true },
     });
@@ -136,9 +158,13 @@ export class DriverMarketplaceService {
     }
   }
 
-  private async isVerifiedPartner(orgA: string, orgB: string): Promise<boolean> {
+  private async isVerifiedPartner(
+    orgA: string,
+    orgB: string,
+    tx: Prisma.TransactionClient | Database = this.db,
+  ): Promise<boolean> {
     if (orgA === orgB) return true;
-    const rel = await this.db.verifiedPartnerRelationRecord.findFirst({
+    const rel = await tx.verifiedPartnerRelationRecord.findFirst({
       where: {
         status: 'VERIFIED',
         OR: [
@@ -148,6 +174,20 @@ export class DriverMarketplaceService {
       },
     });
     return Boolean(rel);
+  }
+
+  private async listVerifiedPartnerIds(viewerOrgId: string): Promise<string[]> {
+    const partnerRows = await this.db.verifiedPartnerRelationRecord.findMany({
+      where: {
+        status: 'VERIFIED',
+        OR: [{ organizationAId: viewerOrgId }, { organizationBId: viewerOrgId }],
+      },
+    });
+    return Array.from(
+      new Set(
+        partnerRows.map(r => (r.organizationAId === viewerOrgId ? r.organizationBId : r.organizationAId)),
+      ),
+    );
   }
 
   getGateStatus() {
@@ -187,35 +227,65 @@ export class DriverMarketplaceService {
     return mapProfile(row);
   }
 
-  async revokeConsent(organizationId: string, userId: string, role: Role, profileId: string) {
+  async updateProfile(
+    organizationId: string,
+    role: Role,
+    profileId: string,
+    input: DriverMarketplaceProfilePatch,
+  ): Promise<DriverMarketplaceProfile> {
     this.assertCanManage(role);
-    const row = await this.db.driverMarketplaceProfileRecord.findFirst({
+    await this.assertPilotEligible(organizationId);
+    const parsed = driverMarketplaceProfilePatchSchema.parse(input);
+    const existing = await this.db.driverMarketplaceProfileRecord.findFirst({
       where: { id: profileId, organizationId },
     });
-    if (!row) throw new NotFoundException();
-    if (row.consentOwnerUserId !== userId && role !== 'OWNER' && role !== 'ADMIN') {
-      throw new ForbiddenException();
+    if (!existing) throw new NotFoundException();
+    if (!existing.consentGranted || existing.consentRevokedAt) {
+      throw new ForbiddenException('REVOKED_CONSENT_PROFILE_LOCKED');
     }
     const updated = await this.db.driverMarketplaceProfileRecord.update({
-      where: { id: row.id },
-      data: { consentGranted: false, consentRevokedAt: new Date(), visibility: 'TENANT_ONLY' },
+      where: { id: existing.id },
+      data: {
+        ...(parsed.displayAlias !== undefined ? { displayAlias: parsed.displayAlias } : {}),
+        ...(parsed.regionCity !== undefined ? { regionCity: parsed.regionCity } : {}),
+        ...(parsed.countryCode !== undefined ? { countryCode: parsed.countryCode } : {}),
+        ...(parsed.licenseClasses !== undefined ? { licenseClasses: parsed.licenseClasses } : {}),
+        ...(parsed.availableFromDate !== undefined ? { availableFromDate: parsed.availableFromDate } : {}),
+        ...(parsed.yearsExperience !== undefined ? { yearsExperience: parsed.yearsExperience } : {}),
+        ...(parsed.visibility !== undefined ? { visibility: parsed.visibility } : {}),
+      },
     });
-    return { id: updated.id, consentRevokedAt: updated.consentRevokedAt?.toISOString() ?? null };
+    return mapProfile(updated);
+  }
+
+  /**
+   * Preserves consent withdrawal rights REGARDLESS of pilot eligibility changes.
+   * Acquires advisory lock per profile to prevent race with concurrent job application submission.
+   */
+  async revokeConsent(organizationId: string, userId: string, role: Role, profileId: string) {
+    this.assertCanManage(role);
+    return this.db.$transaction(async tx => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`drv:profile:${profileId}`}))`;
+      }
+      const row = await tx.driverMarketplaceProfileRecord.findFirst({
+        where: { id: profileId, organizationId },
+      });
+      if (!row) throw new NotFoundException();
+      if (row.consentOwnerUserId !== userId && role !== 'OWNER' && role !== 'ADMIN') {
+        throw new ForbiddenException();
+      }
+      const updated = await tx.driverMarketplaceProfileRecord.update({
+        where: { id: row.id },
+        data: { consentGranted: false, consentRevokedAt: new Date(), visibility: 'TENANT_ONLY' },
+      });
+      return { id: updated.id, consentRevokedAt: updated.consentRevokedAt?.toISOString() ?? null };
+    });
   }
 
   async listVisibleProfiles(viewerOrgId: string) {
     await this.assertPilotEligible(viewerOrgId);
-    const partnerRows = await this.db.verifiedPartnerRelationRecord.findMany({
-      where: {
-        status: 'VERIFIED',
-        OR: [{ organizationAId: viewerOrgId }, { organizationBId: viewerOrgId }],
-      },
-    });
-    const partnerOrgIds = Array.from(
-      new Set(
-        partnerRows.map(r => (r.organizationAId === viewerOrgId ? r.organizationBId : r.organizationAId)),
-      ),
-    );
+    const partnerOrgIds = await this.listVerifiedPartnerIds(viewerOrgId);
     const rows = await this.db.driverMarketplaceProfileRecord.findMany({
       where: {
         consentGranted: true,
@@ -268,6 +338,51 @@ export class DriverMarketplaceService {
     return mapJob(row);
   }
 
+  async listVisibleJobs(viewerOrgId: string, nowDate = new Date().toISOString().slice(0, 10)) {
+    await this.assertPilotEligible(viewerOrgId);
+    const partnerOrgIds = await this.listVerifiedPartnerIds(viewerOrgId);
+    const rows = await this.db.driverJobPostingRecord.findMany({
+      where: {
+        status: 'OPEN',
+        expiresAtDate: { gte: nowDate },
+        OR: [
+          { organizationId: viewerOrgId },
+          ...(partnerOrgIds.length > 0
+            ? [{ organizationId: { in: partnerOrgIds }, visibility: 'VERIFIED_PARTNERS' }]
+            : []),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(row => ({
+      ...mapJob(row),
+      isOwnOrg: row.organizationId === viewerOrgId,
+      organizationId: row.organizationId === viewerOrgId ? row.organizationId : 'REDACTED_TENANT',
+    }));
+  }
+
+  async closeJobPosting(organizationId: string, role: Role, jobId: string): Promise<DriverJobPosting> {
+    this.assertCanManage(role);
+    await this.assertPilotEligible(organizationId);
+    const existing = await this.db.driverJobPostingRecord.findFirst({
+      where: { id: jobId, organizationId },
+    });
+    if (!existing) throw new NotFoundException();
+    if (existing.status === 'CLOSED') return mapJob(existing);
+    const updated = await this.db.driverJobPostingRecord.update({
+      where: { id: existing.id },
+      data: { status: 'CLOSED' },
+    });
+    return mapJob(updated);
+  }
+
+  /**
+   * Race-safe application submission verifying:
+   * - Pilot eligibility for BOTH applicant AND posting organizations
+   * - Active, non-expired job posting
+   * - Verified partner relationship (locked with advisory lock against concurrent revocation)
+   * - Active, non-revoked driver consent (locked with advisory lock against concurrent revocation)
+   */
   async submitApplication(
     applicantOrgId: string,
     role: Role,
@@ -275,46 +390,80 @@ export class DriverMarketplaceService {
     nowDate = new Date().toISOString().slice(0, 10),
   ): Promise<DriverJobApplication> {
     this.assertCanManage(role);
-    await this.assertPilotEligible(applicantOrgId);
     const parsed = driverJobApplicationInputSchema.parse(input);
-    const job = await this.db.driverJobPostingRecord.findUnique({ where: { id: parsed.jobPostingId } });
-    if (!job || job.status !== 'OPEN' || job.expiresAtDate < nowDate) {
-      throw new NotFoundException();
-    }
-    if (job.organizationId !== applicantOrgId) {
-      if (job.visibility !== 'VERIFIED_PARTNERS' || !(await this.isVerifiedPartner(applicantOrgId, job.organizationId))) {
+    return this.db.$transaction(async tx => {
+      await this.assertPilotEligible(applicantOrgId, tx);
+
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`drv:profile:${parsed.driverProfileId}`}))`;
+      }
+
+      const job = await tx.driverJobPostingRecord.findUnique({ where: { id: parsed.jobPostingId } });
+      if (!job || job.status !== 'OPEN' || job.expiresAtDate < nowDate) {
         throw new NotFoundException();
       }
-    }
-    const profile = await this.db.driverMarketplaceProfileRecord.findFirst({
-      where: {
-        id: parsed.driverProfileId,
-        organizationId: applicantOrgId,
-        consentGranted: true,
-        consentRevokedAt: null,
-      },
-    });
-    if (!profile) throw new ForbiddenException();
+      // Verify BOTH participating organizations are pilot-eligible!
+      await this.assertPilotEligible(job.organizationId, tx);
 
-    try {
-      const row = await this.db.driverJobApplicationRecord.create({
-        data: {
-          id: randomUUID(),
-          jobPostingId: job.id,
-          driverProfileId: profile.id,
-          applicantOrganizationId: applicantOrgId,
-          postingOrganizationId: job.organizationId,
-          status: 'SUBMITTED',
-          note: parsed.note ?? null,
+      if (job.organizationId !== applicantOrgId) {
+        if (typeof tx.$executeRaw === 'function') {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${partnerPairKey(applicantOrgId, job.organizationId)}))`;
+        }
+        if (job.visibility !== 'VERIFIED_PARTNERS' || !(await this.isVerifiedPartner(applicantOrgId, job.organizationId, tx))) {
+          throw new NotFoundException();
+        }
+      }
+
+      const profile = await tx.driverMarketplaceProfileRecord.findFirst({
+        where: {
+          id: parsed.driverProfileId,
+          organizationId: applicantOrgId,
+          consentGranted: true,
+          consentRevokedAt: null,
         },
       });
-      return mapApplication(row);
-    } catch (err) {
-      if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'P2002') {
-        throw new ConflictException('DUPLICATE_APPLICATION');
+      if (!profile) throw new ForbiddenException('CONSENT_REQUIRED_OR_REVOKED');
+
+      try {
+        const row = await tx.driverJobApplicationRecord.create({
+          data: {
+            id: randomUUID(),
+            jobPostingId: job.id,
+            driverProfileId: profile.id,
+            applicantOrganizationId: applicantOrgId,
+            postingOrganizationId: job.organizationId,
+            status: 'SUBMITTED',
+            note: parsed.note ?? null,
+          },
+        });
+        return mapApplication(row);
+      } catch (err) {
+        if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'P2002') {
+          throw new ConflictException('DUPLICATE_APPLICATION');
+        }
+        throw err;
       }
-      throw err;
-    }
+    });
+  }
+
+  async listApplications(viewerOrgId: string) {
+    await this.assertPilotEligible(viewerOrgId);
+    const rows = await this.db.driverJobApplicationRecord.findMany({
+      where: {
+        OR: [
+          { applicantOrganizationId: viewerOrgId },
+          { postingOrganizationId: viewerOrgId },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(row => ({
+      ...mapApplication(row),
+      isApplicant: row.applicantOrganizationId === viewerOrgId,
+      isPoster: row.postingOrganizationId === viewerOrgId,
+      applicantOrganizationId: row.applicantOrganizationId === viewerOrgId ? row.applicantOrganizationId : 'REDACTED_TENANT',
+      postingOrganizationId: row.postingOrganizationId === viewerOrgId ? row.postingOrganizationId : 'REDACTED_TENANT',
+    }));
   }
 
   async updateApplicationStatus(
@@ -328,9 +477,12 @@ export class DriverMarketplaceService {
     const app = await this.db.driverJobApplicationRecord.findUnique({ where: { id: applicationId } });
     if (!app) throw new NotFoundException();
     if (parsedStatus === 'WITHDRAWN') {
+      // Applicant can withdraw even if pilot eligibility changed later.
       if (app.applicantOrganizationId !== actorOrgId) throw new ForbiddenException();
-    } else if (app.postingOrganizationId !== actorOrgId) {
-      throw new ForbiddenException();
+    } else {
+      if (app.postingOrganizationId !== actorOrgId) throw new ForbiddenException();
+      await this.assertPilotEligible(app.postingOrganizationId);
+      await this.assertPilotEligible(app.applicantOrganizationId);
     }
     const current = app.status as ApplicationStatus;
     if (!ALLOWED_TRANSITIONS[current].has(parsedStatus)) {
@@ -370,6 +522,31 @@ export class DriverMarketplaceService {
       },
     });
     return mapRental(row);
+  }
+
+  async updateRentalInquiryStatus(
+    organizationId: string,
+    role: Role,
+    inquiryId: string,
+    nextStatus: RentalInquiryStatus,
+  ): Promise<VehicleRentalInquiry> {
+    this.assertCanManage(role);
+    await this.assertPilotEligible(organizationId);
+    const existing = await this.db.vehicleRentalInquiryRecord.findFirst({
+      where: { id: inquiryId, organizationId },
+    });
+    if (!existing) throw new NotFoundException();
+    const current = existing.status as RentalInquiryStatus;
+    if (!ALLOWED_RENTAL_TRANSITIONS[current].has(nextStatus)) {
+      throw new ConflictException(`INVALID_TRANSITION:${current}->${nextStatus}`);
+    }
+    const claim = await this.db.vehicleRentalInquiryRecord.updateMany({
+      where: { id: existing.id, organizationId, status: current },
+      data: { status: nextStatus },
+    });
+    if (claim.count === 0) throw new ConflictException('CONCURRENT_STATUS_CHANGE_RETRY');
+    const updated = await this.db.vehicleRentalInquiryRecord.findUniqueOrThrow({ where: { id: existing.id } });
+    return mapRental(updated);
   }
 
   async listRentalInquiries(organizationId: string): Promise<VehicleRentalInquiry[]> {
@@ -413,12 +590,30 @@ class DriverMarketplaceController {
     return profile;
   }
 
+  @Patch('profiles/:id')
+  @OrganizationAccess('write')
+  async updateProfile(
+    @Req() req: ApiRequest,
+    @Param('id') id: string,
+    @Body(new SchemaPipe(driverMarketplaceProfilePatchSchema)) body: DriverMarketplaceProfilePatch,
+  ) {
+    const profile = await this.service.updateProfile(req.scope!.organizationId, req.scope!.role, id, body);
+    await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: profile.id });
+    return profile;
+  }
+
   @Post('profiles/:id/revoke-consent')
   @OrganizationAccess('write')
   async revokeConsent(@Req() req: ApiRequest, @Param('id') id: string) {
     const res = await this.service.revokeConsent(req.scope!.organizationId, req.scope!.userId, req.scope!.role, id);
     await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: res.id });
     return res;
+  }
+
+  @Get('jobs')
+  @OrganizationAccess('read')
+  listJobs(@Req() req: ApiRequest) {
+    return this.service.listVisibleJobs(req.scope!.organizationId);
   }
 
   @Post('jobs')
@@ -432,6 +627,20 @@ class DriverMarketplaceController {
     return job;
   }
 
+  @Post('jobs/:id/close')
+  @OrganizationAccess('write')
+  async closeJob(@Req() req: ApiRequest, @Param('id') id: string) {
+    const job = await this.service.closeJobPosting(req.scope!.organizationId, req.scope!.role, id);
+    await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: job.id });
+    return job;
+  }
+
+  @Get('applications')
+  @OrganizationAccess('read')
+  listApplications(@Req() req: ApiRequest) {
+    return this.service.listApplications(req.scope!.organizationId);
+  }
+
   @Post('applications')
   @OrganizationAccess('write')
   async apply(
@@ -441,6 +650,18 @@ class DriverMarketplaceController {
     const app = await this.service.submitApplication(req.scope!.organizationId, req.scope!.role, body);
     await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: app.id });
     return app;
+  }
+
+  @Patch('applications/:id/status')
+  @OrganizationAccess('write')
+  async updateApplicationStatus(
+    @Req() req: ApiRequest,
+    @Param('id') id: string,
+    @Body(new SchemaPipe(applicationStatusUpdateInputSchema)) body: ApplicationStatusUpdateInput,
+  ) {
+    const updated = await this.service.updateApplicationStatus(req.scope!.organizationId, req.scope!.role, id, body.status);
+    await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: updated.id });
+    return updated;
   }
 
   @Post('applications/:id/withdraw')
@@ -466,6 +687,18 @@ class DriverMarketplaceController {
     const inquiry = await this.service.createRentalInquiry(req.scope!.organizationId, req.scope!.role, body);
     await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: inquiry.id });
     return inquiry;
+  }
+
+  @Patch('rentals/:id/status')
+  @OrganizationAccess('write')
+  async updateRentalStatus(
+    @Req() req: ApiRequest,
+    @Param('id') id: string,
+    @Body(new SchemaPipe(rentalInquiryStatusUpdateInputSchema)) body: RentalInquiryStatusUpdateInput,
+  ) {
+    const updated = await this.service.updateRentalInquiryStatus(req.scope!.organizationId, req.scope!.role, id, body.status);
+    await this.audit.record(req, 'MARKETPLACE_CHANGED', { resourceId: updated.id });
+    return updated;
   }
 }
 

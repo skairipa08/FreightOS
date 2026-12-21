@@ -48,6 +48,9 @@ export function evaluateRouteRestAndParkingStops(params: {
       if (!Number.isFinite(obsMs) || (Number.isFinite(nowMs) && (nowMs - obsMs) / 60_000 > maxLiveAgeMin)) {
         effectiveAvailability = 'UNAVAILABLE';
         reasons.push('STALE_LIVE_AVAILABILITY');
+      } else if (Number.isFinite(nowMs) && obsMs > nowMs + 5 * 60_000) {
+        effectiveAvailability = 'UNAVAILABLE';
+        reasons.push('FUTURE_LIVE_AVAILABILITY');
       }
     }
 
@@ -59,6 +62,9 @@ export function evaluateRouteRestAndParkingStops(params: {
     if (fac.detourKm === null) {
       eligible = false;
       reasons.push('DETOUR_DISTANCE_UNKNOWN');
+    } else if (!Number.isFinite(fac.detourKm) || fac.detourKm < 0) {
+      eligible = false;
+      reasons.push('INVALID_NEGATIVE_OR_NONFINITE_DETOUR');
     } else if (fac.detourKm > params.maxDetourKm) {
       eligible = false;
       reasons.push('DETOUR_EXCEEDS_LIMIT');
@@ -159,6 +165,17 @@ export function evaluateBorderWaitImpact(params: {
     ? (params.maxMeasuredAgeHours ?? 3)
     : (params.maxForecastAgeHours ?? 12);
 
+  if (!Number.isFinite(obs.waitMinutes) || obs.waitMinutes < 0) {
+    return {
+      gateCode: obs.gateCode,
+      direction: obs.direction,
+      effectiveWaitKind: 'UNAVAILABLE',
+      additionalWaitMinutes: null,
+      doubleCountPrevented: false,
+      warnings: [`BORDER_WAIT_INVALID_VALUE:${obs.gateCode}`],
+    };
+  }
+
   if (!Number.isFinite(obsMs) || (Number.isFinite(nowMs) && (nowMs - obsMs) / 3_600_000 > maxAgeHours)) {
     return {
       gateCode: obs.gateCode,
@@ -167,6 +184,16 @@ export function evaluateBorderWaitImpact(params: {
       additionalWaitMinutes: null,
       doubleCountPrevented: false,
       warnings: [`BORDER_WAIT_STALE:${obs.gateCode}`],
+    };
+  }
+  if (Number.isFinite(nowMs) && obsMs > nowMs + 5 * 60_000) {
+    return {
+      gateCode: obs.gateCode,
+      direction: obs.direction,
+      effectiveWaitKind: 'UNAVAILABLE',
+      additionalWaitMinutes: null,
+      doubleCountPrevented: false,
+      warnings: [`BORDER_WAIT_FUTURE:${obs.gateCode}`],
     };
   }
 

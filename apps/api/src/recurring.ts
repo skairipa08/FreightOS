@@ -2,29 +2,42 @@ import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   ForbiddenException,
   Get,
   Injectable,
+  Logger,
   Module,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Req,
+  type OnModuleDestroy,
+  type OnModuleInit,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { RecurringLoadTemplateRecord, RecurringOccurrenceRecord } from '@prisma/client';
+import type { Prisma, RecurringLoadTemplateRecord, RecurringOccurrenceRecord } from '@prisma/client';
 import {
   approveOccurrenceFreightInputSchema,
   generateOccurrencesInputSchema,
+  publishOccurrenceFreightInputSchema,
   recurringLoadTemplateInputSchema,
+  recurringLoadTemplatePatchSchema,
+  runSchedulerTickInputSchema,
   type ApproveOccurrenceFreightInput,
+  type DstAdjustment,
   type GeneratedOccurrenceRecord,
   type GenerateOccurrencesInput,
+  type PublishOccurrenceFreightInput,
   type RecurringLoadTemplate,
   type RecurringLoadTemplateInput,
+  type RecurringLoadTemplatePatch,
+  type RecurringRouteWaypoint,
   type RecurringTemplateStatus,
   type Role,
+  type RunSchedulerTickInput,
 } from '@freightos/contracts';
 import { generateRecurringOccurrences } from '@freightos/matching';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
@@ -33,21 +46,39 @@ import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 
 const CAN_MANAGE_RECURRING: ReadonlySet<Role> = new Set(['OWNER', 'ADMIN', 'DISPATCHER']);
+const CPIE_FRESHNESS_MAX_AGE_MS = 24 * 3_600_000;
+
+function addDaysYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + days)).toISOString().slice(0, 10);
+}
 
 function mapTemplate(row: RecurringLoadTemplateRecord): RecurringLoadTemplate {
   return {
     id: row.id,
     organizationId: row.organizationId,
+    templateKind: (row.templateKind as RecurringLoadTemplate['templateKind']) ?? 'LOAD',
     title: row.title,
     originCity: row.originCity,
     originCountry: row.originCountry,
+    originLat: row.originLat ?? null,
+    originLng: row.originLng ?? null,
     destinationCity: row.destinationCity,
     destinationCountry: row.destinationCountry,
+    destinationLat: row.destinationLat ?? null,
+    destinationLng: row.destinationLng ?? null,
+    vehicleType: (row.vehicleType as RecurringLoadTemplate['vehicleType']) ?? null,
+    waypoints: Array.isArray(row.waypoints) ? (row.waypoints as RecurringRouteWaypoint[]) : [],
     cargoLabel: row.cargoLabel,
     weightKg: row.weightKg,
+    defaultRateAmount: row.defaultRateAmount ? row.defaultRateAmount.toFixed(2) : null,
+    defaultCurrency: row.defaultCurrency ?? null,
     routeCorridorCode: row.routeCorridorCode ?? null,
     publicationMode: row.publicationMode as RecurringLoadTemplate['publicationMode'],
     status: row.status as RecurringTemplateStatus,
+    version: row.version ?? 1,
+    schedulerLastRunAtIso: row.schedulerLastRunAt?.toISOString() ?? null,
+    schedulerLastWindowEnd: row.schedulerLastWindowEnd ?? null,
     createdByUserId: row.createdByUserId,
     createdAtIso: row.createdAt.toISOString(),
     updatedAtIso: row.updatedAt.toISOString(),
@@ -74,9 +105,17 @@ function mapOccurrence(row: RecurringOccurrenceRecord): GeneratedOccurrenceRecor
     localTimeHm: row.localTimeHm,
     timeZone: row.timeZone,
     pickupAtUtcIso: row.pickupAtUtc.toISOString(),
+    dstAdjustment: (row.dstAdjustment as DstAdjustment) ?? 'NONE',
     publicationState: row.publicationState as GeneratedOccurrenceRecord['publicationState'],
-    requiresFreshCpieEvaluation: true,
+    requiresFreshCpieEvaluation: row.requiresFreshCpieEvaluation,
+    cpieSnapshotId: row.cpieSnapshotId ?? null,
+    cpieEvaluationStatus: (row.cpieEvaluationStatus as GeneratedOccurrenceRecord['cpieEvaluationStatus']) ?? 'PENDING',
+    cpieValidatedAtIso: row.cpieValidatedAt?.toISOString() ?? null,
+    explicitRateAmount: row.explicitRateAmount ? row.explicitRateAmount.toFixed(2) : null,
+    explicitCurrency: row.explicitCurrency ?? null,
     linkedFreightId: row.linkedFreightId ?? null,
+    approvedAtIso: row.approvedAt?.toISOString() ?? null,
+    publishedAtIso: row.publishedAt?.toISOString() ?? null,
     originCity: row.originCity,
     originCountry: row.originCountry,
     destinationCity: row.destinationCity,
@@ -87,8 +126,30 @@ function mapOccurrence(row: RecurringOccurrenceRecord): GeneratedOccurrenceRecor
 }
 
 @Injectable()
-export class RecurringLoadsService {
+export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(RecurringLoadsService.name);
+  private schedulerTimer: NodeJS.Timeout | null = null;
+
   constructor(private readonly db: Database) {}
+
+  onModuleInit(): void {
+    if (process.env.RECURRING_SCHEDULER_ENABLED !== 'true') return;
+    const intervalMs = Math.max(60_000, Number(process.env.RECURRING_SCHEDULER_INTERVAL_MS ?? 300_000));
+    this.logger.log(`REC-01 durable scheduler enabled: intervalMs=${intervalMs}`);
+    this.schedulerTimer = setInterval(() => {
+      void this.runDueScheduleTickAllOrgs().catch(err => {
+        this.logger.warn(`REC-01 scheduler tick failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    }, intervalMs);
+    this.schedulerTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.schedulerTimer) {
+      clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+  }
 
   private assertCanManage(role: Role): void {
     if (!CAN_MANAGE_RECURRING.has(role)) {
@@ -116,13 +177,22 @@ export class RecurringLoadsService {
       data: {
         id: randomUUID(),
         organizationId,
+        templateKind: parsed.templateKind,
         title: parsed.title,
         originCity: parsed.originCity,
         originCountry: parsed.originCountry,
+        originLat: parsed.originLat ?? null,
+        originLng: parsed.originLng ?? null,
         destinationCity: parsed.destinationCity,
         destinationCountry: parsed.destinationCountry,
+        destinationLat: parsed.destinationLat ?? null,
+        destinationLng: parsed.destinationLng ?? null,
+        vehicleType: parsed.vehicleType ?? null,
+        waypoints: (parsed.waypoints ?? []) as Prisma.InputJsonValue,
         cargoLabel: parsed.cargoLabel,
         weightKg: parsed.weightKg,
+        defaultRateAmount: parsed.defaultRateAmount ?? null,
+        defaultCurrency: parsed.defaultCurrency ?? null,
         routeCorridorCode: parsed.routeCorridorCode ?? null,
         publicationMode: parsed.publicationMode,
         status: 'ACTIVE',
@@ -134,10 +204,66 @@ export class RecurringLoadsService {
         startDate: parsed.schedule.startDate,
         endDate: parsed.schedule.endDate ?? null,
         excludedDates: parsed.schedule.excludedDates ?? [],
+        version: 1,
         createdByUserId: userId,
       },
     });
     return mapTemplate(row);
+  }
+
+  async editTemplate(
+    organizationId: string,
+    role: Role,
+    templateId: string,
+    input: RecurringLoadTemplatePatch,
+  ): Promise<RecurringLoadTemplate> {
+    this.assertCanManage(role);
+    const parsed = recurringLoadTemplatePatchSchema.parse(input);
+    return this.db.$transaction(async tx => {
+      const existing = await tx.recurringLoadTemplateRecord.findFirst({
+        where: { id: templateId, organizationId },
+      });
+      if (!existing) throw new NotFoundException();
+      if (existing.status === 'CANCELLED') {
+        throw new ForbiddenException('CANCELLED_TEMPLATE_IS_TERMINAL');
+      }
+      const res = await tx.recurringLoadTemplateRecord.updateMany({
+        where: { id: templateId, organizationId, version: parsed.version, status: { not: 'CANCELLED' } },
+        data: {
+          ...(parsed.title !== undefined ? { title: parsed.title } : {}),
+          ...(parsed.cargoLabel !== undefined ? { cargoLabel: parsed.cargoLabel } : {}),
+          ...(parsed.weightKg !== undefined ? { weightKg: parsed.weightKg } : {}),
+          ...(parsed.originCity !== undefined ? { originCity: parsed.originCity } : {}),
+          ...(parsed.originCountry !== undefined ? { originCountry: parsed.originCountry } : {}),
+          ...(parsed.destinationCity !== undefined ? { destinationCity: parsed.destinationCity } : {}),
+          ...(parsed.destinationCountry !== undefined ? { destinationCountry: parsed.destinationCountry } : {}),
+          ...(parsed.waypoints !== undefined ? { waypoints: parsed.waypoints as Prisma.InputJsonValue } : {}),
+          ...(parsed.vehicleType !== undefined ? { vehicleType: parsed.vehicleType } : {}),
+          ...(parsed.defaultRateAmount !== undefined ? { defaultRateAmount: parsed.defaultRateAmount } : {}),
+          ...(parsed.defaultCurrency !== undefined ? { defaultCurrency: parsed.defaultCurrency } : {}),
+          ...(parsed.routeCorridorCode !== undefined ? { routeCorridorCode: parsed.routeCorridorCode } : {}),
+          ...(parsed.publicationMode !== undefined ? { publicationMode: parsed.publicationMode } : {}),
+          ...(parsed.schedule
+            ? {
+                frequency: parsed.schedule.frequency,
+                daysOfWeek: parsed.schedule.daysOfWeek ?? [],
+                dayOfMonth: parsed.schedule.dayOfMonth ?? null,
+                pickupTimeHm: parsed.schedule.pickupTimeHm,
+                timeZone: parsed.schedule.timeZone,
+                startDate: parsed.schedule.startDate,
+                endDate: parsed.schedule.endDate ?? null,
+                excludedDates: parsed.schedule.excludedDates ?? [],
+              }
+            : {}),
+          version: { increment: 1 },
+        },
+      });
+      if (res.count === 0) {
+        throw new ConflictException('TEMPLATE_VERSION_CONFLICT');
+      }
+      const updated = await tx.recurringLoadTemplateRecord.findUniqueOrThrow({ where: { id: templateId } });
+      return mapTemplate(updated);
+    });
   }
 
   async setStatus(
@@ -148,6 +274,9 @@ export class RecurringLoadsService {
   ): Promise<RecurringLoadTemplate> {
     this.assertCanManage(role);
     return this.db.$transaction(async tx => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rec:tpl:${templateId}`}))`;
+      }
       const existing = await tx.recurringLoadTemplateRecord.findFirst({
         where: { id: templateId, organizationId },
       });
@@ -155,17 +284,26 @@ export class RecurringLoadsService {
       if (existing.status === 'CANCELLED' && nextStatus !== 'CANCELLED') {
         throw new ForbiddenException('CANCELLED_TEMPLATE_IS_TERMINAL');
       }
-      if (nextStatus !== 'CANCELLED') {
-        const res = await tx.recurringLoadTemplateRecord.updateMany({
-          where: { id: existing.id, organizationId, status: { not: 'CANCELLED' } },
-          data: { status: nextStatus },
-        });
-        if (res.count === 0) throw new ForbiddenException('CANCELLED_TEMPLATE_IS_TERMINAL');
-      } else {
+      if (nextStatus === 'CANCELLED') {
         await tx.recurringLoadTemplateRecord.update({
           where: { id: existing.id },
-          data: { status: 'CANCELLED' },
+          data: { status: 'CANCELLED', version: { increment: 1 } },
         });
+        // Cancel any un-published pending/draft occurrences atomically so they can never be approved later
+        await tx.recurringOccurrenceRecord.updateMany({
+          where: {
+            templateId: existing.id,
+            organizationId,
+            publicationState: { in: ['DRAFT', 'PENDING_APPROVAL'] },
+          },
+          data: { publicationState: 'CANCELLED' },
+        });
+      } else {
+        const res = await tx.recurringLoadTemplateRecord.updateMany({
+          where: { id: existing.id, organizationId, status: { not: 'CANCELLED' } },
+          data: { status: nextStatus, version: { increment: 1 } },
+        });
+        if (res.count === 0) throw new ForbiddenException('CANCELLED_TEMPLATE_IS_TERMINAL');
       }
       const updated = await tx.recurringLoadTemplateRecord.findUniqueOrThrow({ where: { id: existing.id } });
       return mapTemplate(updated);
@@ -185,6 +323,9 @@ export class RecurringLoadsService {
     this.assertCanManage(role);
     const parsed = generateOccurrencesInputSchema.parse(input);
     return this.db.$transaction(async tx => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rec:tpl:${templateId}`}))`;
+      }
       const tplRow = await tx.recurringLoadTemplateRecord.findFirst({
         where: { id: templateId, organizationId },
       });
@@ -216,8 +357,10 @@ export class RecurringLoadsService {
           localTimeHm: c.localTimeHm,
           timeZone: c.timeZone,
           pickupAtUtc: new Date(c.pickupAtUtcIso),
+          dstAdjustment: c.dstAdjustment ?? 'NONE',
           publicationState: c.publicationState,
           requiresFreshCpieEvaluation: true,
+          cpieEvaluationStatus: 'PENDING',
           originCity: c.originCity,
           originCountry: c.originCountry,
           destinationCity: c.destinationCity,
@@ -240,35 +383,168 @@ export class RecurringLoadsService {
   }
 
   /**
-   * Explicitly approves a generated occurrence and atomically links it to a FreightListing
-   * using real template cargo, actual pickupAtUtc, and explicit pricing (NEVER fabricates 0.00).
+   * Durable, restart-safe scheduler tick for a single organization with bounded catch-up
+   * and PostgreSQL advisory lock (multi-replica safe). Never publishes freight automatically.
+   */
+  async runDueScheduleTick(
+    organizationId: string,
+    role: Role,
+    input: RunSchedulerTickInput = { lookaheadDays: 14, maxCatchUpDays: 7 },
+  ): Promise<{ templatesProcessed: number; occurrencesGenerated: number; windowStartDate: string; windowEndDate: string }> {
+    this.assertCanManage(role);
+    const parsed = runSchedulerTickInputSchema.parse(input);
+    const now = parsed.nowIso ? new Date(parsed.nowIso) : new Date();
+    const today = now.toISOString().slice(0, 10);
+    const windowEndDate = addDaysYmd(today, parsed.lookaheadDays);
+    const earliestCatchUp = addDaysYmd(today, -parsed.maxCatchUpDays);
+
+    return this.db.$transaction(async tx => {
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rec:sched:${organizationId}`}))`;
+      }
+      const activeTemplates = await tx.recurringLoadTemplateRecord.findMany({
+        where: { organizationId, status: 'ACTIVE' },
+      });
+      let occurrencesGenerated = 0;
+      for (const tplRow of activeTemplates) {
+        const tpl = mapTemplate(tplRow);
+        const startCandidate = tplRow.schedulerLastWindowEnd
+          ? addDaysYmd(tplRow.schedulerLastWindowEnd, 1)
+          : earliestCatchUp;
+        const windowStart = startCandidate < earliestCatchUp ? earliestCatchUp : startCandidate;
+        if (windowStart <= windowEndDate) {
+          const existingRows = await tx.recurringOccurrenceRecord.findMany({
+            where: { templateId: tpl.id, organizationId },
+            select: { idempotencyKey: true },
+          });
+          const existingKeys = new Set(existingRows.map(r => r.idempotencyKey));
+          const candidates = generateRecurringOccurrences({
+            template: tpl,
+            windowStartDate: windowStart,
+            windowEndDate,
+            existingKeys,
+            nowIso: now.toISOString(),
+          });
+          if (candidates.length > 0) {
+            const res = await tx.recurringOccurrenceRecord.createMany({
+              data: candidates.map(c => ({
+                id: randomUUID(),
+                idempotencyKey: c.idempotencyKey,
+                templateId: c.templateId,
+                organizationId: c.organizationId,
+                localDate: c.localDate,
+                localTimeHm: c.localTimeHm,
+                timeZone: c.timeZone,
+                pickupAtUtc: new Date(c.pickupAtUtcIso),
+                dstAdjustment: c.dstAdjustment ?? 'NONE',
+                publicationState: c.publicationState,
+                requiresFreshCpieEvaluation: true,
+                cpieEvaluationStatus: 'PENDING',
+                originCity: c.originCity,
+                originCountry: c.originCountry,
+                destinationCity: c.destinationCity,
+                destinationCountry: c.destinationCountry,
+                weightKg: c.weightKg,
+              })),
+              skipDuplicates: true,
+            });
+            occurrencesGenerated += res.count;
+          }
+        }
+        await tx.recurringLoadTemplateRecord.update({
+          where: { id: tplRow.id },
+          data: { schedulerLastRunAt: now, schedulerLastWindowEnd: windowEndDate },
+        });
+      }
+      return {
+        templatesProcessed: activeTemplates.length,
+        occurrencesGenerated,
+        windowStartDate: earliestCatchUp,
+        windowEndDate,
+      };
+    });
+  }
+
+  private async runDueScheduleTickAllOrgs(): Promise<void> {
+    const orgs = await this.db.recurringLoadTemplateRecord.findMany({
+      where: { status: 'ACTIVE' },
+      select: { organizationId: true },
+      distinct: ['organizationId'],
+    });
+    for (const o of orgs) {
+      await this.runDueScheduleTick(o.organizationId, 'ADMIN', { lookaheadDays: 14, maxCatchUpDays: 7 });
+    }
+  }
+
+  /**
+   * Canonical Step 1: Approve an occurrence into a DRAFT FreightListing (NEVER directly ACTIVE!).
+   * Preserves real cargo, actual pickupAtUtc, explicit positive rate and currency.
+   * Uses PostgreSQL advisory lock per template+occurrence to prevent concurrent approval/cancellation races and orphan rows.
    */
   async createDraftFreightFromOccurrence(
     organizationId: string,
     role: Role,
     occurrenceId: string,
     input: ApproveOccurrenceFreightInput,
-  ): Promise<{ occurrenceId: string; freightId: string; requiresFreshCpieEvaluation: true }> {
+    userId?: string,
+    now = new Date(),
+  ): Promise<{
+    occurrenceId: string;
+    freightId: string;
+    freightStatus: 'DRAFT' | 'ACTIVE';
+    requiresFreshCpieEvaluation: boolean;
+    cpieEvaluationStatus: string;
+  }> {
     this.assertCanManage(role);
     const parsed = approveOccurrenceFreightInputSchema.safeParse(input);
     if (!parsed.success) {
       throw new BadRequestException('EXPLICIT_RATE_REQUIRED_NO_ZERO_FABRICATION');
     }
     return this.db.$transaction(async tx => {
+      const prelim = await tx.recurringOccurrenceRecord.findFirst({
+        where: { id: occurrenceId, organizationId },
+        select: { id: true, templateId: true },
+      });
+      if (!prelim) throw new NotFoundException();
+
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rec:tpl:${prelim.templateId}`}))`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rec:occ:${prelim.id}`}))`;
+      }
+
       const occ = await tx.recurringOccurrenceRecord.findFirst({
         where: { id: occurrenceId, organizationId },
         include: { template: true },
       });
       if (!occ) throw new NotFoundException();
       if (occ.linkedFreightId) {
-        return { occurrenceId: occ.id, freightId: occ.linkedFreightId, requiresFreshCpieEvaluation: true };
+        return {
+          occurrenceId: occ.id,
+          freightId: occ.linkedFreightId,
+          freightStatus: occ.publicationState === 'PUBLISHED' ? 'ACTIVE' : 'DRAFT',
+          requiresFreshCpieEvaluation: occ.requiresFreshCpieEvaluation,
+          cpieEvaluationStatus: occ.cpieEvaluationStatus,
+        };
       }
-      if (occ.template?.status === 'CANCELLED') {
+      if (occ.publicationState === 'CANCELLED' || occ.template?.status === 'CANCELLED') {
         throw new ForbiddenException('CANCELLED_TEMPLATE_CANNOT_APPROVE');
       }
+      if (occ.template?.status === 'PAUSED') {
+        throw new ConflictException('PAUSED_TEMPLATE_CANNOT_APPROVE');
+      }
+
       const org = await tx.organization.findUnique({ where: { id: organizationId }, select: { currency: true } });
       if (!org) throw new BadRequestException('ORGANIZATION_NOT_FOUND');
 
+      let cpieStatus: 'PENDING' | 'VALID' = 'PENDING';
+      let validatedAt: Date | null = null;
+      if (parsed.data.cpieSnapshotId) {
+        await this.assertFreshValidCpieSnapshot(tx, organizationId, parsed.data.cpieSnapshotId, now);
+        cpieStatus = 'VALID';
+        validatedAt = now;
+      }
+
+      const chosenCurrency = parsed.data.currency ?? org.currency ?? 'TRY';
       const freight = await tx.freightListing.create({
         data: {
           organizationId,
@@ -281,19 +557,158 @@ export class RecurringLoadsService {
           weightKg: occ.weightKg,
           distanceKm: parsed.data.distanceKm ?? null,
           rateAmount: parsed.data.rateAmount,
-          currency: parsed.data.currency ?? org.currency ?? 'TRY',
-          status: 'ACTIVE',
+          currency: chosenCurrency,
+          status: 'DRAFT',
         },
       });
+
       const claim = await tx.recurringOccurrenceRecord.updateMany({
-        where: { id: occ.id, organizationId, linkedFreightId: null },
-        data: { linkedFreightId: freight.id, publicationState: 'APPROVED' },
+        where: {
+          id: occ.id,
+          organizationId,
+          linkedFreightId: null,
+          publicationState: { in: ['DRAFT', 'PENDING_APPROVAL'] },
+        },
+        data: {
+          linkedFreightId: freight.id,
+          publicationState: 'APPROVED',
+          explicitRateAmount: parsed.data.rateAmount,
+          explicitCurrency: chosenCurrency,
+          cpieSnapshotId: parsed.data.cpieSnapshotId ?? null,
+          cpieEvaluationStatus: cpieStatus,
+          cpieValidatedAt: validatedAt,
+          requiresFreshCpieEvaluation: cpieStatus !== 'VALID',
+          approvedByUserId: userId ?? null,
+          approvedAt: now,
+        },
       });
       if (claim.count === 0) {
-        // Concurrent request already linked this occurrence; remove duplicate freight atomically via rollback
-        throw new BadRequestException('CONCURRENT_APPROVAL_RETRY');
+        // Atomic rollback prevents orphan FreightListing on concurrent race
+        throw new ConflictException('CONCURRENT_APPROVAL_OR_CANCEL_RETRY');
       }
-      return { occurrenceId: occ.id, freightId: freight.id, requiresFreshCpieEvaluation: true };
+
+      return {
+        occurrenceId: occ.id,
+        freightId: freight.id,
+        freightStatus: 'DRAFT',
+        requiresFreshCpieEvaluation: cpieStatus !== 'VALID',
+        cpieEvaluationStatus: cpieStatus,
+      };
+    });
+  }
+
+  private async assertFreshValidCpieSnapshot(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    snapshotId: string,
+    now: Date,
+  ): Promise<void> {
+    const snap = await tx.routeSnapshot.findFirst({
+      where: { id: snapshotId, organizationId },
+      include: { economicEstimates: true },
+    });
+    if (!snap) {
+      throw new BadRequestException('CPIE_SNAPSHOT_NOT_FOUND');
+    }
+    const ageMs = now.getTime() - snap.createdAt.getTime();
+    if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > CPIE_FRESHNESS_MAX_AGE_MS) {
+      throw new BadRequestException('FRESH_CPIE_EVALUATION_REQUIRED_STALE_SNAPSHOT');
+    }
+    if (snap.routeStatus === 'UNAVAILABLE' || snap.routeStatus === 'PROVIDER_UNCONFIGURED') {
+      throw new BadRequestException('CPIE_SNAPSHOT_ROUTE_UNAVAILABLE');
+    }
+    const hasComparable = snap.economicEstimates.some(e => e.comparable && e.totalCost !== null);
+    if (!hasComparable) {
+      throw new BadRequestException('CPIE_SNAPSHOT_NOT_COMPARABLE');
+    }
+  }
+
+  /**
+   * Canonical Step 2: Explicitly publish an APPROVED DRAFT freight to ACTIVE
+   * ONLY after verifying a fresh, tenant-scoped, comparable CPIE RouteSnapshot.
+   */
+  async publishOccurrenceFreight(
+    organizationId: string,
+    role: Role,
+    occurrenceId: string,
+    input: PublishOccurrenceFreightInput,
+    now = new Date(),
+  ): Promise<{ occurrenceId: string; freightId: string; freightStatus: 'ACTIVE'; cpieSnapshotId: string; publishedAtIso: string }> {
+    this.assertCanManage(role);
+    const parsed = publishOccurrenceFreightInputSchema.parse(input);
+    return this.db.$transaction(async tx => {
+      const prelim = await tx.recurringOccurrenceRecord.findFirst({
+        where: { id: occurrenceId, organizationId },
+        select: { id: true, templateId: true },
+      });
+      if (!prelim) throw new NotFoundException();
+
+      if (typeof tx.$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rec:tpl:${prelim.templateId}`}))`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rec:occ:${prelim.id}`}))`;
+      }
+
+      const occ = await tx.recurringOccurrenceRecord.findFirst({
+        where: { id: occurrenceId, organizationId },
+        include: { template: true },
+      });
+      if (!occ) throw new NotFoundException();
+      if (occ.template?.status === 'CANCELLED' || occ.publicationState === 'CANCELLED') {
+        throw new ForbiddenException('CANCELLED_TEMPLATE_CANNOT_PUBLISH');
+      }
+      if (!occ.linkedFreightId || occ.publicationState !== 'APPROVED') {
+        throw new ConflictException('OCCURRENCE_MUST_HAVE_APPROVED_DRAFT_FIRST');
+      }
+
+      await this.assertFreshValidCpieSnapshot(tx, organizationId, parsed.cpieSnapshotId, now);
+
+      const freight = await tx.freightListing.findFirst({
+        where: { id: occ.linkedFreightId, organizationId },
+      });
+      if (!freight) throw new NotFoundException('LINKED_FREIGHT_NOT_FOUND');
+      if (freight.status === 'ACTIVE' && occ.publishedAt) {
+        return {
+          occurrenceId: occ.id,
+          freightId: freight.id,
+          freightStatus: 'ACTIVE',
+          cpieSnapshotId: occ.cpieSnapshotId ?? parsed.cpieSnapshotId,
+          publishedAtIso: occ.publishedAt.toISOString(),
+        };
+      }
+      if (freight.status !== 'DRAFT') {
+        throw new ConflictException('ONLY_DRAFT_FREIGHT_CAN_BE_PUBLISHED');
+      }
+      if (Number(freight.rateAmount) <= 0) {
+        throw new BadRequestException('POSITIVE_EXPLICIT_RATE_REQUIRED');
+      }
+
+      const flUpdate = await tx.freightListing.updateMany({
+        where: { id: freight.id, organizationId, status: 'DRAFT' },
+        data: { status: 'ACTIVE', version: { increment: 1 } },
+      });
+      if (flUpdate.count === 0) {
+        throw new ConflictException('CONCURRENT_PUBLICATION_RETRY');
+      }
+
+      await tx.recurringOccurrenceRecord.update({
+        where: { id: occ.id },
+        data: {
+          publicationState: 'PUBLISHED',
+          cpieSnapshotId: parsed.cpieSnapshotId,
+          cpieEvaluationStatus: 'VALID',
+          cpieValidatedAt: now,
+          requiresFreshCpieEvaluation: false,
+          publishedAt: now,
+        },
+      });
+
+      return {
+        occurrenceId: occ.id,
+        freightId: freight.id,
+        freightStatus: 'ACTIVE',
+        cpieSnapshotId: parsed.cpieSnapshotId,
+        publishedAtIso: now.toISOString(),
+      };
     });
   }
 
@@ -328,6 +743,18 @@ class RecurringLoadsController {
   ) {
     const tpl = await this.service.createTemplate(req.scope!.organizationId, req.scope!.userId, req.scope!.role, body);
     await this.audit.record(req, 'FREIGHT_CREATED', { resourceId: tpl.id });
+    return tpl;
+  }
+
+  @Patch(':id')
+  @OrganizationAccess('write')
+  async edit(
+    @Req() req: ApiRequest,
+    @Param('id') id: string,
+    @Body(new SchemaPipe(recurringLoadTemplatePatchSchema)) body: RecurringLoadTemplatePatch,
+  ) {
+    const tpl = await this.service.editTemplate(req.scope!.organizationId, req.scope!.role, id, body);
+    await this.audit.record(req, 'FREIGHT_UPDATED', { resourceId: tpl.id });
     return tpl;
   }
 
@@ -367,6 +794,17 @@ class RecurringLoadsController {
     return { createdCount: created.length, items: created };
   }
 
+  @Post('scheduler/run')
+  @OrganizationAccess('write')
+  async runScheduler(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(runSchedulerTickInputSchema)) body: RunSchedulerTickInput,
+  ) {
+    const res = await this.service.runDueScheduleTick(req.scope!.organizationId, req.scope!.role, body);
+    await this.audit.record(req, 'FREIGHT_CREATED', { resourceId: req.scope!.organizationId });
+    return res;
+  }
+
   @Post('occurrences/:occurrenceId/approve-freight')
   @OrganizationAccess('write')
   async approveFreight(
@@ -374,8 +812,31 @@ class RecurringLoadsController {
     @Param('occurrenceId') occurrenceId: string,
     @Body(new SchemaPipe(approveOccurrenceFreightInputSchema)) body: ApproveOccurrenceFreightInput,
   ) {
-    const res = await this.service.createDraftFreightFromOccurrence(req.scope!.organizationId, req.scope!.role, occurrenceId, body);
+    const res = await this.service.createDraftFreightFromOccurrence(
+      req.scope!.organizationId,
+      req.scope!.role,
+      occurrenceId,
+      body,
+      req.scope!.userId,
+    );
     await this.audit.record(req, 'FREIGHT_CREATED', { resourceId: res.freightId });
+    return res;
+  }
+
+  @Post('occurrences/:occurrenceId/publish-freight')
+  @OrganizationAccess('write')
+  async publishFreight(
+    @Req() req: ApiRequest,
+    @Param('occurrenceId') occurrenceId: string,
+    @Body(new SchemaPipe(publishOccurrenceFreightInputSchema)) body: PublishOccurrenceFreightInput,
+  ) {
+    const res = await this.service.publishOccurrenceFreight(
+      req.scope!.organizationId,
+      req.scope!.role,
+      occurrenceId,
+      body,
+    );
+    await this.audit.record(req, 'FREIGHT_UPDATED', { resourceId: res.freightId });
     return res;
   }
 

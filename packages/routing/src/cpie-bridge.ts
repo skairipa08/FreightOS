@@ -764,22 +764,31 @@ export function deduplicateAndTagAlternatives(
   }
 
   // Pick single recommended route deterministically:
-  // If VIEWER/redacted, NEVER sort or recommend by economic profit/cost (prevent indirect financial leak)
-  // NEVER recommend a closure-blocked route when an eligible alternative exists.
+  // If VIEWER/redacted, NEVER sort or recommend by economic profit/cost (prevent indirect financial leak).
+  // SPRINT-FIX-04: NEVER recommend a closure-blocked route even if all alternatives are blocked!
   const eligiblePool = deduped.filter(a => !isRouteBlockedByClosure(a));
-  const selectionPool = eligiblePool.length > 0 ? eligiblePool : deduped;
-  let recommended: RouteAlternative | undefined;
-  if (!redactEconomics && requestedObjectives.includes('LOWEST_ECONOMIC_COST') && minFullCost !== null) {
-    recommended = selectionPool.find(a => a.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
-  }
-  if (!recommended && requestedObjectives.includes('SHORTEST')) {
-    recommended = selectionPool.find(a => a.totalDistanceKm === minDistance);
-  }
-  if (!recommended) {
-    recommended = selectionPool.find(a => a.totalDrivingMinutes === minMinutes) ?? selectionPool[0];
-  }
-  if (recommended) {
-    recommended.isRecommended = true;
+  if (eligiblePool.length > 0) {
+    let recommended: RouteAlternative | undefined;
+    if (!redactEconomics && requestedObjectives.includes('LOWEST_ECONOMIC_COST') && minFullCost !== null) {
+      recommended = eligiblePool.find(a => a.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
+    }
+    if (!recommended && requestedObjectives.includes('SHORTEST')) {
+      const eligibleMinDist = Math.min(...eligiblePool.map(a => a.totalDistanceKm));
+      recommended = eligiblePool.find(a => a.totalDistanceKm === eligibleMinDist);
+    }
+    if (!recommended) {
+      const eligibleMinMins = Math.min(...eligiblePool.map(a => a.totalDrivingMinutes));
+      recommended = eligiblePool.find(a => a.totalDrivingMinutes === eligibleMinMins) ?? eligiblePool[0];
+    }
+    if (recommended) {
+      recommended.isRecommended = true;
+    }
+  } else {
+    for (const blocked of deduped) {
+      if (!blocked.warnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE')) {
+        blocked.warnings.push('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE');
+      }
+    }
   }
 
   return deduped;

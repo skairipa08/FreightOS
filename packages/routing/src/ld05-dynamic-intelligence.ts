@@ -891,7 +891,7 @@ export function evaluateRoadClosuresAndRestrictions(params: {
 
   for (const closure of params.closures) {
     const obsMs = Date.parse(closure.observedAtIso);
-    if (!Number.isFinite(obsMs) || (Number.isFinite(nowMs) && (nowMs - obsMs) / 3_600_000 > maxAgeHours)) {
+    if (!Number.isFinite(obsMs) || (Number.isFinite(nowMs) && (obsMs > nowMs + 5 * 60_000 || (nowMs - obsMs) / 3_600_000 > maxAgeHours))) {
       staleClosuresIgnored += 1;
       continue;
     }

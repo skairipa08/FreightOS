@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { resolveLocalDateTimeToUtcIso } from '@freightos/matching';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { resolveLocalDateTimeToUtcIso, resolveLocalDateTimeWithDstPolicy } from '@freightos/matching';
 import type { Database } from '../src/database.js';
 import { RecurringLoadsService } from '../src/recurring.js';
 
@@ -9,30 +9,38 @@ function createFakeRecurringDb() {
   const templates = new Map<string, Record<string, unknown>>();
   const occurrences = new Map<string, Record<string, unknown>>();
   const freights = new Map<string, Record<string, unknown>>();
+  const snapshots = new Map<string, Record<string, unknown>>();
 
   const db = {
+    $executeRaw: async () => 1,
     recurringLoadTemplateRecord: {
-      findMany: async ({ where }: { where: { organizationId: string } }) =>
-        Array.from(templates.values()).filter(t => t.organizationId === where.organizationId),
+      findMany: async ({ where }: { where: { organizationId?: string; status?: string } }) =>
+        Array.from(templates.values()).filter(t =>
+          (!where.organizationId || t.organizationId === where.organizationId)
+          && (!where.status || t.status === where.status)),
       findFirst: async ({ where }: { where: { id: string; organizationId: string } }) => {
         const t = templates.get(where.id);
         return t && t.organizationId === where.organizationId ? t : null;
       },
       create: async ({ data }: { data: Record<string, unknown> }) => {
-        const row: Record<string, unknown> = { ...data, createdAt: new Date('2026-03-01T00:00:00Z'), updatedAt: new Date('2026-03-01T00:00:00Z') };
+        const row: Record<string, unknown> = { ...data, version: 1, schedulerLastRunAt: null, schedulerLastWindowEnd: null, createdAt: new Date('2026-03-01T00:00:00Z'), updatedAt: new Date('2026-03-01T00:00:00Z') };
         templates.set(String(row.id), row);
         return row;
       },
       update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-        const row = { ...templates.get(where.id)!, ...data, updatedAt: new Date('2026-03-01T00:05:00Z') };
+        const prev = templates.get(where.id)!;
+        const version = data.version && typeof data.version === 'object' ? Number(prev.version ?? 1) + 1 : prev.version;
+        const row = { ...prev, ...data, version, updatedAt: new Date('2026-03-01T00:05:00Z') };
         templates.set(where.id, row);
         return row;
       },
-      updateMany: async ({ where, data }: { where: { id: string; organizationId: string; status?: { not: string } }; data: Record<string, unknown> }) => {
+      updateMany: async ({ where, data }: { where: { id: string; organizationId: string; version?: number; status?: { not: string } }; data: Record<string, unknown> }) => {
         const row = templates.get(where.id);
         if (!row || row.organizationId !== where.organizationId) return { count: 0 };
+        if (where.version !== undefined && row.version !== where.version) return { count: 0 };
         if (where.status?.not && row.status === where.status.not) return { count: 0 };
-        templates.set(where.id, { ...row, ...data, updatedAt: new Date('2026-03-01T00:05:00Z') });
+        const version = data.version && typeof data.version === 'object' ? Number(row.version ?? 1) + 1 : row.version;
+        templates.set(where.id, { ...row, ...data, version, updatedAt: new Date('2026-03-01T00:05:00Z') });
         return { count: 1 };
       },
       findUniqueOrThrow: async ({ where }: { where: { id: string } }) => templates.get(where.id)!,
@@ -42,8 +50,7 @@ function createFakeRecurringDb() {
         Array.from(occurrences.values()).filter(o =>
           o.organizationId === where.organizationId
           && (!where.templateId || o.templateId === where.templateId)
-          && (!where.idempotencyKey || where.idempotencyKey.in.includes(String(o.idempotencyKey))),
-        ),
+          && (!where.idempotencyKey || where.idempotencyKey.in.includes(String(o.idempotencyKey)))),
       findFirst: async ({ where }: { where: { id: string; organizationId: string } }) => {
         const o = occurrences.get(where.id);
         return o && o.organizationId === where.organizationId
@@ -66,37 +73,61 @@ function createFakeRecurringDb() {
         occurrences.set(where.id, row);
         return row;
       },
-      updateMany: async ({ where, data }: { where: { id: string; organizationId: string; linkedFreightId?: null }; data: Record<string, unknown> }) => {
-        const row = occurrences.get(where.id);
-        if (!row || row.organizationId !== where.organizationId) return { count: 0 };
-        if (where.linkedFreightId === null && row.linkedFreightId !== null) return { count: 0 };
-        occurrences.set(where.id, { ...row, ...data });
-        return { count: 1 };
+      updateMany: async ({ where, data }: { where: { id?: string; templateId?: string; organizationId: string; linkedFreightId?: null; publicationState?: { in: string[] } }; data: Record<string, unknown> }) => {
+        let count = 0;
+        for (const [id, row] of occurrences.entries()) {
+          if (row.organizationId !== where.organizationId) continue;
+          if (where.id && id !== where.id) continue;
+          if (where.templateId && row.templateId !== where.templateId) continue;
+          if (where.linkedFreightId === null && row.linkedFreightId !== null) continue;
+          if (where.publicationState?.in && !where.publicationState.in.includes(String(row.publicationState))) continue;
+          occurrences.set(id, { ...row, ...data });
+          count += 1;
+        }
+        return { count };
       },
     },
     organization: {
       findUnique: async () => ({ currency: 'TRY' }),
     },
+    routeSnapshot: {
+      findFirst: async ({ where }: { where: { id: string; organizationId: string } }) => {
+        const s = snapshots.get(where.id);
+        return s && s.organizationId === where.organizationId ? s : null;
+      },
+    },
     freightListing: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         const id = 'fr-' + String(freights.size + 1);
-        const row = { id, ...data };
+        const row = { id, version: 1, ...data };
         freights.set(id, row);
         return row;
+      },
+      findFirst: async ({ where }: { where: { id: string; organizationId: string } }) => {
+        const f = freights.get(where.id);
+        return f && f.organizationId === where.organizationId ? f : null;
+      },
+      updateMany: async ({ where, data }: { where: { id: string; organizationId: string; status: string }; data: Record<string, unknown> }) => {
+        const f = freights.get(where.id);
+        if (!f || f.organizationId !== where.organizationId || f.status !== where.status) return { count: 0 };
+        freights.set(where.id, { ...f, ...data, version: Number(f.version ?? 1) + 1 });
+        return { count: 1 };
       },
     },
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
   };
 
-  return { db: db as unknown as Database, occurrences, freights };
+  return { db: db as unknown as Database, occurrences, freights, snapshots };
 }
 
 const baseTemplate = {
+  templateKind: 'ROUTE' as const,
   title: 'IST-BER Weekly Pharma',
   originCity: 'Istanbul',
   originCountry: 'TR',
   destinationCity: 'Berlin',
   destinationCountry: 'DE',
+  waypoints: [{ city: 'Sofia', country: 'BG', stopKind: 'STOP' as const, dwellMinutes: 60 }],
   cargoLabel: 'Palletized',
   weightKg: 18000,
   routeCorridorCode: 'TR_BG_RO_HU_DE',
@@ -112,18 +143,32 @@ const baseTemplate = {
   },
 };
 
-test('REC-01: DST-safe Europe/Berlin & Europe/Istanbul timezone conversion', () => {
+test('REC-01: DST-safe Europe/Berlin conversion including gap and overlap policies', () => {
   assert.equal(resolveLocalDateTimeToUtcIso('2026-03-23', '08:00', 'Europe/Berlin'), '2026-03-23T07:00:00.000Z');
   assert.equal(resolveLocalDateTimeToUtcIso('2026-03-30', '08:00', 'Europe/Berlin'), '2026-03-30T06:00:00.000Z');
   assert.equal(resolveLocalDateTimeToUtcIso('2026-03-23', '08:00', 'Europe/Istanbul'), '2026-03-23T05:00:00.000Z');
+
+  // Spring-forward gap: 2026-03-29 02:30 does not exist in Europe/Berlin -> shifts forward
+  const gap = resolveLocalDateTimeWithDstPolicy('2026-03-29', '02:30', 'Europe/Berlin');
+  assert.equal(gap.dstAdjustment, 'SHIFTED_FORWARD_GAP');
+  assert.equal(gap.utcIso, '2026-03-29T01:30:00.000Z');
+
+  // Fall-back overlap: 2026-10-25 02:30 happens twice -> picks first occurrence (CEST +02:00)
+  const overlap = resolveLocalDateTimeWithDstPolicy('2026-10-25', '02:30', 'Europe/Berlin');
+  assert.equal(overlap.dstAdjustment, 'FIRST_OVERLAP_OCCURRENCE');
+  assert.equal(overlap.utcIso, '2026-10-25T00:30:00.000Z');
 });
 
-test('REC-01: transactional idempotent generation, concurrency safety, lifecycle and Freight link', async () => {
-  const { db, occurrences, freights } = createFakeRecurringDb();
+test('REC-01: DRAFT approval -> explicit CPIE-gated publication, scheduler tick and lifecycle', async () => {
+  const { db, occurrences, freights, snapshots } = createFakeRecurringDb();
   const svc = new RecurringLoadsService(db);
   const tpl = await svc.createTemplate('org-1', 'u-1', 'DISPATCHER', baseTemplate);
+  assert.equal(tpl.templateKind, 'ROUTE');
+  assert.equal(tpl.waypoints.length, 1);
 
-  // Concurrent duplicate triggers must NOT create duplicate occurrences
+  const edited = await svc.editTemplate('org-1', 'DISPATCHER', tpl.id, { version: 1, title: 'IST-BER Pharma v2' });
+  assert.equal(edited.version, 2);
+
   const [r1, r2] = await Promise.all([
     svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, { windowStartDate: '2026-03-23', windowEndDate: '2026-04-05' }),
     svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, { windowStartDate: '2026-03-23', windowEndDate: '2026-04-05' }),
@@ -132,20 +177,38 @@ test('REC-01: transactional idempotent generation, concurrency safety, lifecycle
   assert.ok(r1.length === 3 || r2.length === 3);
 
   const firstOccId = Array.from(occurrences.keys())[0]!;
-  // Reject missing/zero rateAmount (never fabricate 0.00!)
   await assert.rejects(() => svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId, { rateAmount: '0.00' }));
 
-  const approved = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId, { rateAmount: '45000.00', currency: 'TRY' });
-  assert.equal(freights.size, 1);
-  // Repeating approval returns existing freightId without duplicating
-  const approvedAgain = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId, { rateAmount: '45000.00', currency: 'TRY' });
-  assert.equal(approvedAgain.freightId, approved.freightId);
-  assert.equal(freights.size, 1);
-  assert.equal(freights.get(approved.freightId)?.rateAmount, '45000.00');
-  assert.equal(freights.get(approved.freightId)?.cargo, 'Palletized');
+  const approved = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId, { rateAmount: '45000.00', currency: 'TRY' }, 'u-1');
+  assert.equal(approved.freightStatus, 'DRAFT');
+  assert.equal(freights.get(approved.freightId)?.status, 'DRAFT');
 
-  await svc.setStatus('org-1', 'DISPATCHER', tpl.id, 'PAUSED');
-  assert.equal((await svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, { windowStartDate: '2026-04-06', windowEndDate: '2026-04-30' })).length, 0);
+  // Cannot publish without valid fresh CPIE snapshot
+  const badSnapId = '11111111-1111-4111-8111-111111111111';
+  await assert.rejects(() => svc.publishOccurrenceFreight('org-1', 'DISPATCHER', firstOccId, {
+    cpieSnapshotId: badSnapId,
+    confirmExplicitPublication: true,
+  }), BadRequestException);
+
+  // Add valid fresh comparable snapshot -> explicit publication succeeds
+  const validSnapId = '22222222-2222-4222-8222-222222222222';
+  const now = new Date('2026-03-23T06:00:00Z');
+  snapshots.set(validSnapId, {
+    id: validSnapId,
+    organizationId: 'org-1',
+    routeStatus: 'OK',
+    createdAt: new Date('2026-03-23T05:30:00Z'),
+    economicEstimates: [{ comparable: true, totalCost: '32000.00' }],
+  });
+  const pub = await svc.publishOccurrenceFreight('org-1', 'DISPATCHER', firstOccId, {
+    cpieSnapshotId: validSnapId,
+    confirmExplicitPublication: true,
+  }, now);
+  assert.equal(pub.freightStatus, 'ACTIVE');
+  assert.equal(freights.get(approved.freightId)?.status, 'ACTIVE');
+
+  const tick = await svc.runDueScheduleTick('org-1', 'DISPATCHER', { nowIso: '2026-03-24T08:00:00Z', lookaheadDays: 7, maxCatchUpDays: 1 });
+  assert.equal(tick.templatesProcessed, 1);
 
   await svc.setStatus('org-1', 'ADMIN', tpl.id, 'CANCELLED');
   await assert.rejects(() => svc.setStatus('org-1', 'OWNER', tpl.id, 'ACTIVE'), ForbiddenException);

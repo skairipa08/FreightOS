@@ -1,4 +1,4 @@
-import type { GeneratedOccurrenceRecord, RecurringLoadTemplate } from '@freightos/contracts';
+import type { DstAdjustment, GeneratedOccurrenceRecord, RecurringLoadTemplate } from '@freightos/contracts';
 
 function parseYmd(ymd: string): { year: number; month: number; day: number } {
   const [y, m, d] = ymd.split('-').map(Number);
@@ -31,11 +31,35 @@ function getDayOfWeekYmd(ymd: string): number {
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
 
+function getLocalWallClockParts(utcMs: number, fmt: Intl.DateTimeFormat) {
+  const parts = fmt.formatToParts(new Date(utcMs));
+  const get = (t: string) => Number(parts.find(p => p.type === t)?.value ?? 0);
+  const hour = get('hour') === 24 ? 0 : get('hour');
+  return {
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour,
+    minute: get('minute'),
+    second: get('second'),
+  };
+}
+
 /**
- * Resolves a local wall-clock YYYY-MM-DD + HH:mm in the given IANA timezone to a UTC ISO timestamp,
- * accounting cleanly for DST offsets (e.g. Europe/Berlin summer CEST +02:00 vs winter CET +01:00).
+ * Deterministic DST-aware local wall-clock → UTC conversion:
+ * - Normal instants: exact wall-clock match.
+ * - DST spring-forward GAP (e.g., Europe/Berlin 2026-03-29 02:30 does not exist):
+ *   deterministically shifts forward to the first valid post-transition instant (03:30 CEST = 01:30Z)
+ *   and reports `dstAdjustment: 'SHIFTED_FORWARD_GAP'`.
+ * - DST fall-back OVERLAP (e.g., Europe/Berlin 2026-10-25 02:30 occurs twice):
+ *   deterministically selects the FIRST (pre-transition / summer DST) occurrence (02:30 CEST = 00:30Z)
+ *   and reports `dstAdjustment: 'FIRST_OVERLAP_OCCURRENCE'`.
  */
-export function resolveLocalDateTimeToUtcIso(ymd: string, timeHm: string, timeZone: string): string {
+export function resolveLocalDateTimeWithDstPolicy(
+  ymd: string,
+  timeHm: string,
+  timeZone: string,
+): { utcIso: string; dstAdjustment: DstAdjustment } {
   const { year, month, day } = parseYmd(ymd);
   const [hh, mm] = timeHm.split(':').map(Number);
   const naiveUtcMs = Date.UTC(year, month - 1, day, hh!, mm!, 0, 0);
@@ -50,21 +74,44 @@ export function resolveLocalDateTimeToUtcIso(ymd: string, timeHm: string, timeZo
     minute: '2-digit',
     second: '2-digit',
   });
-  const extractOffsetMs = (utcMs: number): number => {
-    const parts = fmt.formatToParts(new Date(utcMs));
-    const get = (t: string) => Number(parts.find(p => p.type === t)?.value ?? 0);
-    const localHour = get('hour') === 24 ? 0 : get('hour');
-    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), localHour, get('minute'), get('second'));
+  const offsetMsAt = (utcMs: number): number => {
+    const p = getLocalWallClockParts(utcMs, fmt);
+    const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
     return asUtc - utcMs;
   };
+  const matchesTarget = (utcMs: number): boolean => {
+    const p = getLocalWallClockParts(utcMs, fmt);
+    return p.year === year && p.month === month && p.day === day && p.hour === hh && p.minute === mm;
+  };
 
-  const firstOffset = extractOffsetMs(naiveUtcMs);
-  let candidateUtcMs = naiveUtcMs - firstOffset;
-  const secondOffset = extractOffsetMs(candidateUtcMs);
-  if (secondOffset !== firstOffset) {
-    candidateUtcMs = naiveUtcMs - secondOffset;
+  // Sample offsets 12h before and 12h after naive UTC to reliably capture any DST transition.
+  const offsetBefore = offsetMsAt(naiveUtcMs - 12 * 3_600_000);
+  const offsetAfter = offsetMsAt(naiveUtcMs + 12 * 3_600_000);
+  const candEarly = naiveUtcMs - offsetBefore;
+  const candLate = naiveUtcMs - offsetAfter;
+
+  const earlyMatches = matchesTarget(candEarly);
+  const lateMatches = matchesTarget(candLate);
+
+  if (earlyMatches && lateMatches && candEarly !== candLate) {
+    // Fall-back overlap: deterministically choose the earlier (pre-transition / DST) UTC instant.
+    const chosen = Math.min(candEarly, candLate);
+    return { utcIso: new Date(chosen).toISOString(), dstAdjustment: 'FIRST_OVERLAP_OCCURRENCE' };
   }
-  return new Date(candidateUtcMs).toISOString();
+  if (earlyMatches) {
+    return { utcIso: new Date(candEarly).toISOString(), dstAdjustment: 'NONE' };
+  }
+  if (lateMatches) {
+    return { utcIso: new Date(candLate).toISOString(), dstAdjustment: 'NONE' };
+  }
+
+  // Spring-forward gap: wall-clock time does not exist! Shift forward by the DST jump (usually +60 min).
+  const shiftCandidate = Math.max(candEarly, candLate);
+  return { utcIso: new Date(shiftCandidate).toISOString(), dstAdjustment: 'SHIFTED_FORWARD_GAP' };
+}
+
+export function resolveLocalDateTimeToUtcIso(ymd: string, timeHm: string, timeZone: string): string {
+  return resolveLocalDateTimeWithDstPolicy(ymd, timeHm, timeZone).utcIso;
 }
 
 export function matchesRecurrenceDate(template: RecurringLoadTemplate, ymd: string): boolean {
@@ -121,6 +168,12 @@ export function generateRecurringOccurrences(params: {
     const idempotencyKey = `${template.id}:${localDate}`;
     if (existingKeys.has(idempotencyKey)) continue;
 
+    const resolved = resolveLocalDateTimeWithDstPolicy(
+      localDate,
+      template.schedule.pickupTimeHm,
+      template.schedule.timeZone,
+    );
+
     created.push({
       idempotencyKey,
       templateId: template.id,
@@ -128,13 +181,11 @@ export function generateRecurringOccurrences(params: {
       localDate,
       localTimeHm: template.schedule.pickupTimeHm,
       timeZone: template.schedule.timeZone,
-      pickupAtUtcIso: resolveLocalDateTimeToUtcIso(
-        localDate,
-        template.schedule.pickupTimeHm,
-        template.schedule.timeZone,
-      ),
+      pickupAtUtcIso: resolved.utcIso,
+      dstAdjustment: resolved.dstAdjustment,
       publicationState: template.publicationMode === 'REQUIRES_APPROVAL' ? 'PENDING_APPROVAL' : 'DRAFT',
       requiresFreshCpieEvaluation: true,
+      cpieEvaluationStatus: 'PENDING',
       originCity: template.originCity,
       originCountry: template.originCountry,
       destinationCity: template.destinationCity,
