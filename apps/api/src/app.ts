@@ -23,6 +23,7 @@ import { OrganizationManagementModule } from './organization-management';
 import { FinanceModule } from './finance';
 import { CatalogModule } from './catalog';
 import { MarketplaceModule } from './marketplace';
+import { DriverMarketplaceModule } from './driver-marketplace';
 import { MatchingModule } from './matching';
 import { RoutingModule } from './routing';
 import { TrustRequestsModule } from './trust-requests';
@@ -67,7 +68,7 @@ class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
   OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
-  MarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule, LiveDataModule] })
+  MarketplaceModule, DriverMarketplaceModule, MatchingModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule, LiveDataModule] })
 class AppModule {}
 
 export async function createApp() {
