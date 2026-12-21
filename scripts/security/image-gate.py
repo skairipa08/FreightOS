@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 from pathlib import Path
 
 
@@ -16,6 +17,26 @@ def gateway_identity():
 def disposition(report, policy, identity, today, release=False):
     if report.get("SchemaVersion") != 2 or not isinstance(report.get("Results"), list):
         raise ValueError("Invalid Trivy image report")
+    metadata = report.get("Metadata") or {}
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", metadata.get("ImageID", "")):
+        raise ValueError("Missing final image identity")
+    os_family = (metadata.get("OS") or {}).get("Family")
+    results = report["Results"]
+    if not os_family or not any(r.get("Class") == "os-pkgs" and r.get("Type") == os_family for r in results):
+        raise ValueError("Missing operating system coverage")
+    for result in results:
+        packages = result.get("Packages")
+        if (not result.get("Target") or not result.get("Type") or not isinstance(packages, list)
+                or not packages or any(not p.get("Name") or (not p.get("Version") and not (
+                    result["Type"] == "gobinary" and p["Name"] == "caddy"
+                    and report["ArtifactName"].startswith("caddy:"))) for p in packages)):
+            raise ValueError("Incomplete package inventory")
+    for prefix, kind in (("freightos-security-valhalla:", "python-pkg"), ("freightos-security-api:", "node-pkg"),
+                         ("freightos-security-web:", "node-pkg"), ("caddy:", "gobinary"),
+                         ("postgis/postgis:", "gobinary")):
+        if report["ArtifactName"].startswith(prefix) and not any(
+                r.get("Class") == "lang-pkgs" and r["Type"] == kind for r in results):
+            raise ValueError("Missing application coverage")
     reviews = [entry for entry in policy["scopes"].values() if entry["identity"] == identity]
     if len(reviews) > 1:
         raise ValueError("Ambiguous image disposition scope")
@@ -31,6 +52,8 @@ def disposition(report, policy, identity, today, release=False):
     blocking = matches if release or expired else matches - known
     return {
         "image": report["ArtifactName"],
+        "image_id": metadata["ImageID"],
+        "coverage": [[r["Type"], len(r["Packages"])] for r in results],
         "scope_identity": identity,
         "expires_utc": policy["expires_utc"],
         "release": release,
@@ -47,6 +70,8 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--valhalla", action="store_true")
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--expected-id")
+    parser.add_argument("--source")
     args = parser.parse_args()
     report = json.loads(args.report.read_bytes())
     if report.get("ArtifactName") != args.image:
@@ -54,6 +79,13 @@ def main():
     policy = json.loads(Path(__file__).with_name("image-dispositions.json").read_bytes())
     identity = gateway_identity() if args.valhalla else args.image
     result = disposition(report, policy, identity, datetime.now(timezone.utc).date().isoformat(), args.release)
+    if args.valhalla and result["image_id"] != args.expected_id:
+        raise ValueError("Valhalla build and scan identities differ")
+    if args.valhalla:
+        if not re.fullmatch(r"[a-f0-9]{40}", args.source or ""):
+            raise ValueError("Missing Valhalla build revision")
+        result["build_revision"] = args.source
+        result["signed_provenance"] = False
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(f'{args.image}: {len(result["known_unresolved"])} reviewed unresolved, {len(result["blocking"])} blocking')
     for advisory, package, version, _, severity in result["blocking"]:

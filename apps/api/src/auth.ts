@@ -1,4 +1,4 @@
-import { Body, CanActivate, Controller, ExecutionContext, Get, HttpCode, Inject, Injectable, Module, OnModuleInit, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, ForbiddenException, CanActivate, Controller, ExecutionContext, Get, HttpCode, Inject, Injectable, Module, OnModuleInit, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { identitySchema, loginSchema, type Identity, type Login } from '@freightos/contracts';
 import { randomBytes } from 'node:crypto';
@@ -11,6 +11,7 @@ import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { Users, UsersModule } from './users';
 import { tokenDigest as digest } from './account-tokens';
+import { consumeFactor } from './mfa';
 
 export const sessionCookie = 'freightos_session';
 const sessionAgeMs = 8 * 60 * 60 * 1000;
@@ -19,7 +20,8 @@ export function hashPassword(password: string) {
   return argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
 }
 
-function sessionToken(request: ApiRequest) {
+export function sessionToken(request: ApiRequest) {
+  if (request.headers.cookie?.split(';').filter(part => part.trim().startsWith('freightos_session=')).length !== 1) return;
   return request.headers.cookie?.match(/(?:^|;\s*)freightos_session=([\w-]{43})(?=;|$)/u)?.[1];
 }
 
@@ -36,7 +38,7 @@ class AuthService implements OnModuleInit {
   async login(input: Login, request: ApiRequest) {
     const user = await this.users.credentials(input.email);
     const verified = await argon2.verify(user?.passwordHash ?? this.dummyHash, input.password);
-    if (!verified || !user || user.disabledAt) {
+    if (!verified || !user || user.disabledAt || (process.env.NODE_ENV === 'production' && user.email.endsWith('.test'))) {
       await this.audit.record(request, 'LOGIN_FAILED', { actorId: user?.id });
       throw new UnauthorizedException();
     }
@@ -46,12 +48,24 @@ class AuthService implements OnModuleInit {
     const device = request.headers.cookie?.match(/(?:^|;\s*)freightos_device=([\w-]{43})(?=;|$)/u)?.[1]
       ?? randomBytes(32).toString('base64url');
     const reference = digest(user.id + ':' + device);
-    await this.db.$transaction(async tx => {
+    const success = await this.db.$transaction(async tx => {
       const current = await tx.user.updateMany({
         where: { id: user.id, passwordHash: user.passwordHash, disabledAt: null },
         data: { updatedAt: new Date() },
       });
       if (!current.count) throw new UnauthorizedException();
+      const factor = await tx.securityFactor.findUnique({ where: { userId: user.id } });
+      if (factor?.enabled) {
+        const proof = input.code && await consumeFactor(tx, factor, input.code);
+        if (!proof) {
+          await this.audit.record(request, 'LOGIN_FAILED', { actorId: user.id }, tx);
+          return false;
+        }
+        if (proof.recovery) {
+          await tx.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+          await tx.securityEvent.create({ data: { userId: user.id, actorId: user.id, kind: 'RECOVERED' } });
+        }
+      }
       const previous = sessionToken(request);
       if (previous) {
         await tx.session.updateMany({
@@ -63,17 +77,30 @@ class AuthService implements OnModuleInit {
       if (!known) await tx.securityEvent.create({data:{userId:user.id,actorId:user.id,kind:'NEW_DEVICE',reference}});
       await tx.session.create({ data: { userId: user.id, tokenHash: digest(token), expiresAt } });
       await this.audit.record(request, 'LOGIN_SUCCEEDED', { actorId: user.id }, tx);
+      return true;
     });
+    if (!success) throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'İki aşamalı doğrulama gerekli.' });
     return { token, device, identity: { id: user.id, email: user.email, expiresAt: expiresAt.toISOString() } };
   }
 
   async authenticate(request: ApiRequest) {
     const token = sessionToken(request);
     if (!token) return;
+    const now = new Date();
+    const idleCutoff = new Date(now.getTime() - 30 * 60_000);
     const session = await this.db.session.findUnique({
-      where: { tokenHash: digest(token), revokedAt: null, expiresAt: { gt: new Date() }, user: { disabledAt: null } },
-      select: { id: true, userId: true, expiresAt: true, user: { select: { email: true } } },
+      where: { tokenHash: digest(token), revokedAt: null, updatedAt: { gt: idleCutoff }, expiresAt: { gt: now }, user: { disabledAt: null } },
+      select: { id: true, userId: true, updatedAt: true, expiresAt: true, user: { select: { email: true } } },
     });
+    if (process.env.NODE_ENV === 'production' && session?.user.email.endsWith('.test')) return;
+    // Bound writes for busy clients. Background identity polling must not extend sessions.
+    if (session && !request.path.endsWith('/auth/me') && now.getTime() - session.updatedAt.getTime() >= 60_000) {
+      const touched = await this.db.session.updateMany({
+        where: { id: session.id, tokenHash: digest(token), revokedAt: null, updatedAt: { gt: idleCutoff }, expiresAt: { gt: now } },
+        data: { updatedAt: now },
+      });
+      if (!touched.count) return;
+    }
     if (session) return { id: session.id, userId: session.userId, expiresAt: session.expiresAt, email: session.user.email };
   }
 

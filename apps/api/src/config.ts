@@ -86,6 +86,13 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     throw new Error('Geçersiz ortam değişkenleri: ' + parsed.error.issues.map(issue => issue.path.join('.')).join(', '));
   }
   const config = parsed.data;
+  if (config.NODE_ENV === 'production' && (env.BILLING_ADMIN_USER_IDS || env.SECURITY_MFA_KEY)
+    && !/^[a-f0-9]{64}$/i.test(env.SECURITY_MFA_KEY ?? '')) {
+    throw new Error('A valid SECURITY_MFA_KEY is required for privileged authentication');
+  }
+  if (config.NODE_ENV === 'production' && (env.DEV_SEED_PASSWORD || env.FREIGHTOS_E2E_SHARED_ORIGIN === 'true')) {
+    throw new Error('Development authentication settings are forbidden in production');
+  }
   if (config.NODE_ENV === 'production' && config.WEB_ORIGINS.some(origin => !origin.startsWith('https://'))) {
     throw new Error('Üretimde WEB_ORIGINS HTTPS kullanmalıdır');
   }

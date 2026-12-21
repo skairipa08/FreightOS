@@ -840,3 +840,7 @@ Branch codex/sec-01 in D:/fos-sec00, accepted SEC-0.5 parent 59ca349ad9be426292a
 ## 2026-12-21T20:06:13+03:00 SEC-01-FIX · Codex · REVIEW_REQUIRED
 
 D:/fos-sec00 and codex/sec-01. Continued PR #56 at 9bebe14133267ab2eeb0bd1ce1390c04d895cb55. See [review corrections](docs/security/SEC01_FIX.md) and [SEC-09 blockers](docs/security/SEC09_RELEASE_BLOCKERS.md). Active main ruleset 30139330 and owner emergency bypass preserved. Signing remains pending. Evidence is on the PR, with independent review required before SEC-02.
+
+## 2026-12-21 · Codex · SEC-02 · REVIEW_REQUIRED
+
+D:/fos-sec00 on codex/sec-02 stacked on codex/sec-01 at 854b2cdf647e8c1fa7a04ee878173b7c34bf31d5. See [SEC-02 progress and report](docs/security/SEC02.md). Preserve the private toolchain, active ruleset, SEC01-EX01, concurrent work and NO-GO. Verify exact head and both checks on the draft PR. Independent review required before advancing.

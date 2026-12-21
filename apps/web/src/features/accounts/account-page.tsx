@@ -52,6 +52,7 @@ export function PasswordField({ name, label, current = false, invalid = false }:
 export function AccountPage({ screen }: { screen: Screen }) {
   const router = useRouter();
   const { locale, t } = useAccountLocale();
+  const [mfaRequired, requireMfa] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -98,7 +99,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
     setMessage('');
     try {
       if (screen === 'login') {
-        const input = loginSchema.parse({ email, password });
+        const input = loginSchema.parse({ email, password, code: formValue(data, 'code') || undefined });
         await privateApi.login(input);
         const [profile, orgs] = await Promise.all([accountApi.profile(), privateApi.organizations(1)]);
         setAccountLocale(profile.locale);
@@ -139,12 +140,16 @@ export function AccountPage({ screen }: { screen: Screen }) {
         setCompanyStep(true);
       }
     } catch (cause) {
-      setError(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t));
+      if (cause instanceof ApiError && cause.code === 'MFA_REQUIRED') {
+        if (mfaRequired) setError(t.bad);
+        requireMfa(true);
+      }
+      else setError(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t));
       if (cause && typeof cause === 'object' && 'issues' in cause && Array.isArray(cause.issues)) {
         setInvalidFields(cause.issues.map(issue => String(issue.path?.[0] ?? '')));
       }
     } finally {
-      for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete$="-password"]')) entry.value = '';
+      for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete$="-password"],input[autocomplete="one-time-code"]')) entry.value = '';
       setPending(false);
     }
   }
@@ -167,6 +172,9 @@ export function AccountPage({ screen }: { screen: Screen }) {
                 <FormField label={t.email}><input name="email" required type="email" maxLength={254} aria-invalid={invalidFields.includes('email') || undefined} autoComplete={screen === 'login' ? 'username' : 'email'} /></FormField>}
               {(screen === 'login' || screen === 'register' || screen === 'reset') &&
                 <PasswordField name="password" label={t.password} current={screen === 'login'} invalid={invalidFields.includes('password')} />}
+              {screen === 'login' && mfaRequired && <label>{locale === 'tr' ? 'Doğrulama veya kurtarma kodu' : locale === 'de' ? 'Bestätigungs- oder Wiederherstellungscode' : 'Authenticator or recovery code'}
+        <input name="code" type="password" required autoComplete="one-time-code" maxLength={32} />
+      </label>}
               {(screen === 'register' || screen === 'reset') &&
                 <PasswordField name="passwordConfirmation" label={t.confirmation} invalid={invalidFields.includes('passwordConfirmation')} />}
               {(screen === 'verify' || screen === 'reset' || screen === 'invite') && <>

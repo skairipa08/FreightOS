@@ -67,16 +67,10 @@ export function hashDriverToken(raw: string): string {
 }
 
 function parseCookieValue(cookieHeader: string | undefined, name: string): string | null {
-  if (!cookieHeader) return null;
-  for (const part of cookieHeader.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx === -1) continue;
-    const key = part.slice(0, idx).trim();
-    if (key === name) {
-      return decodeURIComponent(part.slice(idx + 1).trim());
-    }
-  }
-  return null;
+  const values = cookieHeader?.split(';').map(part => part.trim()).filter(part => part.startsWith(name + '='));
+  if (values?.length !== 1) return null;
+  const value = values[0].slice(name.length + 1);
+  return /^[A-Za-z0-9_-]{43}$/.test(value) ? value : null;
 }
 
 export interface WaitingIntervalSummary {
@@ -559,8 +553,9 @@ export class DriverPortalService {
     const sessionHash = hashDriverToken(rawSession);
 
     await this.db.$transaction(async tx => {
-      await tx.driverAccessLink.update({
-        where: { id: link.id },
+      const exchanged = await tx.driverAccessLink.updateMany({
+        where: { id: link.id, tokenHash, exchangeCount: link.exchangeCount,
+          maxExchanges: { gt: link.exchangeCount }, revokedAt: null, expiresAt: { gt: new Date() } },
         data: {
           sessionHash,
           exchangedAt: link.exchangedAt ?? now,
@@ -568,6 +563,7 @@ export class DriverPortalService {
           exchangeCount: { increment: 1 },
         },
       });
+      if (!exchanged.count) throw new UnauthorizedException();
       await tx.auditLog.create({
         data: {
           action: 'DRIVER_LINK_EXCHANGED',
@@ -578,13 +574,13 @@ export class DriverPortalService {
       });
     });
 
-    const maxAgeMs = Math.max(60_000, link.expiresAt.getTime() - now.getTime());
+    const maxAgeMs = Math.max(0, link.expiresAt.getTime() - Date.now());
     response.cookie(DRIVER_SESSION_COOKIE, rawSession, {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: 'strict',
       secure: this.isSecureCookie(),
       maxAge: maxAgeMs,
-      path: '/',
+      path: '/api/v1/driver-portal',
     });
 
     return this.buildSessionState(link.id);

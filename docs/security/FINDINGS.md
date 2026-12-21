@@ -26,3 +26,20 @@ The table above preserves the accepted SEC-0.5 observations. The current disposi
 | SEC05-07 | Upstream inputs pinned. Final artifact identity, signed provenance and verification remain open for SEC-09. |
 
 See [SEC-01-FIX evidence](SEC01_FIX.md), [SEC-09 release blockers](SEC09_RELEASE_BLOCKERS.md) and the unchanged [SEC01-EX01](SEC01_TOOLCHAIN_EXCEPTION.md).
+
+## SEC-02 identity review
+
+The seven SEC-0.5 findings above are historical. Their SEC-01 dispositions still apply. [SEC-02 evidence](SEC02.md) and [ASVS rows](ASVS_MATRIX.md) distinguish confirmed defects from untested controls.
+
+| ID | Risk and mapping | Evidence, impact and disposition | Regression |
+| --- | --- | --- | --- |
+| SEC02-01 | High · CWE-287 · V6.3.4 | Password alone issued sessions to enrolled users. auth.ts:58 now consumes the factor under the user lock. Enrollment and migration revoke prior password-only sessions. Fixed. | security.integration covers missing, replay, successful TOTP, concurrent recovery and separate elevation |
+| SEC02-02 | High · CWE-384 · V7.2.4 | Previous cookies survived elevation and password changes. trust-security.ts challenge and accounts.ts:108 replace the digest and preserve absolute expiry. Fixed. | security and accounts reject previous cookies including login fixation |
+| SEC02-03 | Medium · CWE-362 · V7.2.1 | Concurrent exchanges could exceed the driver grant. driver-portal.ts:556 conditionally increments only the live observed grant. Fixed. | pr05.integration allows one winner and rejects reuse |
+| SEC02-04 | Medium · CWE-613 · V7.3.1 | Idle sessions previously lasted eight hours. auth.ts:90 enforces 30 minutes since server activity, excluding identity polling. Fixed for API inactivity. | security.integration ages active session and checks 401 |
+| SEC02-05 | Medium · CWE-307 · V6.3.1 | Per-process counters allowed independent replica budgets. identity-limit.ts:5 adds atomic production limits. Fixed at database layer. | concurrent 8 attempts admit 3. Ingress test pending |
+| SEC02-06 | Medium · CWE-20 · V6.5 | Permissive envelope decoding allowed malformed representations. mfa.ts:17 checks canonical encoding, length and tag size. Fixed. | unit tests reject corrupt, truncated and wrong-user envelopes |
+| SEC02-07 | Medium · CWE-754 · V15 | Empty Trivy Results previously permitted a clean disposition. image-gate.py:17 requires image ID, OS and relevant package inventory. Fixed. | test-gates.py rejects empty and incomplete reports |
+| SEC02-08 | Medium · CWE-521 · V6.2.4/11/12 | contracts/src/accounts.ts enforces length but lacks reviewed common, contextual and breached password lists. Open. | procure vetted offline corpus and add rejection and false-positive fixtures |
+| SEC02-09 | Medium · CWE-287 · V6.5.6 | trust-security.ts rejects replacement of active factors. Recovery codes retain the old factor. Open. | design verified lost-factor revocation and prove old TOTP and backups stop working |
+| SEC02-10 | Medium · CWE-287 · V6.5.5 | mfa.ts:45 accepts neighboring 30-second steps for drift. Open against strict ASVS lifetime. | validate clock discipline and narrow window with boundary tests |

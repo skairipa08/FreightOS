@@ -22,7 +22,10 @@ class ImageDispositionTests(unittest.TestCase):
             "PkgIdentifier": {"PURL": "pkg:generic/test-package@1.2.3"},
             "Severity": "HIGH",
         }
-        self.report = {"SchemaVersion": 2, "ArtifactName": "fixture", "Results": [{"Vulnerabilities": [self.match]}]}
+        self.report = {"SchemaVersion": 2, "ArtifactName": "fixture", "Metadata": {
+            "ImageID": "sha256:" + "a"*64, "OS": {"Family": "alpine"}},
+            "Results": [{"Target": "fixture", "Type": "alpine", "Class": "os-pkgs",
+                         "Packages": [{"Name": "test", "Version": "1"}], "Vulnerabilities": [self.match]}]}
         self.policy = {
             "expires_utc": "2027-01-15",
             "scopes": {"fixture": {
@@ -31,6 +34,15 @@ class ImageDispositionTests(unittest.TestCase):
             }},
         }
         self.today = date(2026, 12, 21).isoformat()
+
+    def test_reject_incomplete_coverage(self):
+        os_result = self.report["Results"][0]
+        for results in ([], [{}], [dict(os_result, Packages=[])], [dict(os_result, Type="unknown")]):
+            with self.assertRaises(ValueError):
+                image_gate(dict(self.report, Results=results), self.policy, "fixture", self.today)
+        with self.assertRaises(ValueError):
+            image_gate(dict(self.report, ArtifactName="freightos-security-valhalla:test"),
+                       self.policy, "fixture", self.today)
 
     def test_exact_match_is_visible_and_release_still_blocks(self):
         result = image_gate(self.report, self.policy, "fixture-digest", self.today)

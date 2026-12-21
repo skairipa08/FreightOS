@@ -6,13 +6,16 @@ import {
   Module,
   Post,
   Req,
-  ServiceUnavailableException,
+  Res,
   ConflictException,
 } from '@nestjs/common';
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import type { Response } from 'express';
+import { sessionCookie, sessionToken } from './auth';
 import { verify } from 'argon2';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
+import { base32, seal, consumeFactor } from './mfa';
 import { tokenDigest } from './account-tokens';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { Database } from './database';
@@ -23,37 +26,7 @@ export const platformAdmin = (id: string) =>
   !!process.env.BILLING_ADMIN_USER_IDS?.split(',')
     .map((s) => s.trim())
     .includes(id);
-function encryptionKey() {
-  const key = process.env.SECURITY_MFA_KEY;
-  if (!key || !/^[a-f0-9]{64}$/i.test(key)) throw new ServiceUnavailableException();
-  return Buffer.from(key, 'hex');
-}
-function seal(id: string, secret: Buffer) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', encryptionKey(), iv);
-  cipher.setAAD(Buffer.from(id));
-  return Buffer.concat([iv, cipher.update(secret), cipher.final(), cipher.getAuthTag()]).toString('base64');
-}
-function open(id: string, secret: string) {
-  const data = Buffer.from(secret, 'base64');
-  const cipher = createDecipheriv('aes-256-gcm', encryptionKey(), data.subarray(0, 12));
-  cipher.setAAD(Buffer.from(id));
-  cipher.setAuthTag(data.subarray(-16));
-  return Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]);
-}
-function base32(bytes: Buffer) {
-  const bits = Array.from(bytes, (n) => n.toString(2).padStart(8, '0')).join('');
-  return bits
-    .match(/.{5}/g)!
-    .map((group) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[parseInt(group, 2)])
-    .join('');
-}
-export function totp(secret: Buffer, step: number) {
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(step));
-  const mac = createHmac('sha1', secret).update(counter).digest();
-  return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
-}
+export { totp } from './mfa';
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value && typeof value === 'object') {
@@ -87,11 +60,12 @@ async function eligible(tx: Tx, userId: string, organizationId: string) {
 }
 async function fresh(tx: Tx, req: ApiRequest) {
   const { id, userId } = req.session!;
-  if (req.scope!.userId !== userId) return false;
+  const token = sessionToken(req);
+  if (!token || req.scope!.userId !== userId) return false;
   const now = new Date();
   return (
     !!(await tx.session.findFirst({
-      where: { id, userId, revokedAt: null, expiresAt: { gt: now } },
+      where: { id, userId, tokenHash: tokenDigest(token), revokedAt: null, expiresAt: { gt: now }, user: { disabledAt: null } },
       select: { id: true },
     })) && !!(await tx.securityElevation.findFirst({ where: { sessionId: id, expiresAt: { gt: now } } }))
   );
@@ -199,6 +173,18 @@ class SecurityController {
       select: { passwordHash: true },
     });
     if (!(await verify(user.passwordHash, password))) throw new ForbiddenException();
+    return user.passwordHash;
+  }
+
+  private async lockSession(tx: Tx, req: ApiRequest, passwordHash: string) {
+    const { userId, organizationId } = req.scope!;
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
+    const session = await tx.session.findFirst({
+      where: { id: req.session!.id, userId, tokenHash: tokenDigest(sessionToken(req)!), revokedAt: null, expiresAt: { gt: new Date() },
+        user: { disabledAt: null, passwordHash } },
+    });
+    if (!session || !(await eligible(tx, userId, organizationId))) throw new ForbiddenException();
+    return session;
   }
 
   @Post('enroll')
@@ -207,12 +193,13 @@ class SecurityController {
     @Req() req: ApiRequest,
     @Body(new SchemaPipe(z.object({ password }).strict())) input: { password: string },
   ) {
-    await this.authenticate(req, input.password);
+    const passwordHash = await this.authenticate(req, input.password);
     const { userId } = req.scope!;
     const bytes = randomBytes(20);
     const secret = seal(userId, bytes);
     await this.db.$transaction(
       async (tx) => {
+        await this.lockSession(tx, req, passwordHash);
         const old = await tx.securityFactor.findUnique({ where: { userId } });
         if (old?.enabled || (old && old.createdAt.getTime() > Date.now() - 600000))
           throw new ConflictException();
@@ -223,59 +210,28 @@ class SecurityController {
         });
         await audit(tx, req, 'ENROLL');
       },
-      { isolationLevel: 'Serializable' },
+      { isolationLevel: 'ReadCommitted' },
     );
     return { secret: base32(bytes) };
   }
 
   @Post('challenge')
   @OrganizationAccess('team')
-  async challenge(@Req() req: ApiRequest, @Body(new SchemaPipe(challenge)) input: z.infer<typeof challenge>) {
-    await this.authenticate(req, input.password);
+  async challenge(@Res({ passthrough: true }) response: Response, @Req() req: ApiRequest, @Body(new SchemaPipe(challenge)) input: z.infer<typeof challenge>) {
+    const passwordHash = await this.authenticate(req, input.password);
     const { userId } = req.scope!;
     const sessionId = req.session!.id;
     const result = await this.db.$transaction(
       async (tx) => {
+        const session = await this.lockSession(tx, req, passwordHash);
         const f = await tx.securityFactor.findUnique({ where: { userId } });
-        if (
-          !f ||
-          (f.lockedUntil && f.lockedUntil > new Date()) ||
-          (!f.enabled && f.createdAt.getTime() < Date.now() - 600000)
-        )
-          throw new ForbiddenException();
-        const step = Math.floor(Date.now() / 30000);
-        const secret = open(userId, f.secret);
-        const accepted = [step - 1, step, step + 1].find(
-          (n) =>
-            n > f.lastStep &&
-            input.code.length === 6 &&
-            timingSafeEqual(Buffer.from(totp(secret, n)), Buffer.from(input.code)),
-        );
-        const digest = tokenDigest(input.code);
-        const recovery = f.enabled && f.recovery.includes(digest);
-        if (!accepted && !recovery) {
-          const lock = f.failures >= 4;
-          await tx.securityFactor.update({
-            where: { userId },
-            data: {
-              failures: lock ? 0 : f.failures + 1,
-              lockedUntil: lock ? new Date(Date.now() + 600000) : null,
-            },
-          });
+        if (!f) throw new ForbiddenException();
+        const proof = await consumeFactor(tx, f, input.code);
+        if (!proof) {
           await audit(tx, req, 'MFA_FAILED');
           return null;
         }
-        const codes = f.enabled ? [] : Array.from({ length: 8 }, () => randomBytes(16).toString('hex'));
-        await tx.securityFactor.update({
-          where: { userId },
-          data: {
-            enabled: true,
-            failures: 0,
-            lockedUntil: null,
-            lastStep: accepted ?? f.lastStep,
-            recovery: f.enabled ? f.recovery.filter((v) => v !== digest) : codes.map(tokenDigest),
-          },
-        });
+        const { codes, recovery } = proof;
         const expiresAt = new Date(Date.now() + 600000);
         await tx.securityElevation.upsert({
           where: { sessionId },
@@ -283,17 +239,26 @@ class SecurityController {
           update: { expiresAt },
         });
         await audit(tx, req, recovery ? 'RECOVERED' : 'MFA_OK');
-        if (recovery)
+        const token = randomBytes(32).toString('base64url');
+        const rotated = await tx.session.updateMany({
+          where: { id: sessionId, tokenHash: session.tokenHash, revokedAt: null, expiresAt: { gt: new Date() } },
+          data: { tokenHash: tokenDigest(token) },
+        });
+        if (!rotated.count) throw new ForbiddenException();
+        if (recovery || !f.enabled)
           await tx.session.updateMany({
             where: { userId, id: { not: sessionId }, revokedAt: null },
             data: { revokedAt: new Date() },
           });
-        return { codes, expiresAt };
+        return { codes, expiresAt, token, end: session.expiresAt };
       },
-      { isolationLevel: 'Serializable' },
+      { isolationLevel: 'ReadCommitted' },
     );
     if (!result) throw new ForbiddenException();
-    return result;
+    response.cookie(sessionCookie, result.token, {
+      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/api/v1', expires: result.end,
+    });
+    return { codes: result.codes, expiresAt: result.expiresAt };
   }
 
   @Post('propose')

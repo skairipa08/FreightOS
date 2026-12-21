@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { open, seal } from '../src/mfa';
 import { locationAccess, TripLocations } from '../src/trip-location';
 import { MetNorwayAdapter } from '@freightos/routing';
 import { readTruckRoutes } from '../src/marketplace-routes';
@@ -37,6 +39,10 @@ test('üretim HTTPS ve güvenli çerez kullanır, Swagger kapalıdır', () => {
   const env = { NODE_ENV: 'production', DATABASE_URL: 'postgresql://localhost/freightos', SWAGGER_ENABLED: 'true' };
   assert.throws(() => readConfig(env), /HTTPS/);
   const production = readConfig({ ...env, WEB_ORIGINS: 'https://ops.example.test' });
+  for (const setting of [{ DEV_SEED_PASSWORD: 'fixture' }, { FREIGHTOS_E2E_SHARED_ORIGIN: 'true' }]) {
+    assert.throws(() => readConfig({ ...env, WEB_ORIGINS: 'https://ops.example.test', ...setting }), /Development/);
+  }
+  assert.throws(() => readConfig({ ...env, WEB_ORIGINS: 'https://ops.example.test', BILLING_ADMIN_USER_IDS: 'fixture' }), /SECURITY_MFA_KEY/);
   assert.equal(production.secureCookies, true);
   assert.equal(production.swagger, false);
   assert.throws(() => readConfig({ DATABASE_URL: 'file:///test.db' }));
@@ -99,4 +105,24 @@ test('MET Norway · hourly wind, cache reuse, no data before forecast issuance',
   assert.equal((await adapter.getBatchForecast([point], {nowUtc})).batchQueryCount,0);
   assert.equal((await adapter.getBatchForecast([point], {nowUtc,quoteAsOfUtc:new Date(Date.parse(nowUtc)-1000).toISOString()})).samples.length,0);
   assert.equal(calls,1);
+});
+
+test('MFA envelopes enforce canonical length, identity binding and authentication', () => {
+  const original = process.env.SECURITY_MFA_KEY;
+  try {
+    process.env.SECURITY_MFA_KEY = randomBytes(32).toString('hex');
+    const secret = randomBytes(20);
+    const encoded = seal('alice', secret);
+    assert.deepEqual(open('alice', encoded), secret);
+    assert.notEqual(seal('alice', secret), encoded);
+    assert.throws(() => open('bob', encoded));
+    for (const bad of ['', encoded.slice(1), encoded + '=', '!' + encoded.slice(1), Buffer.alloc(48).toString('base64')]) {
+      assert.throws(() => open('alice', bad));
+    }
+    delete process.env.SECURITY_MFA_KEY;
+    assert.throws(() => open('alice', encoded));
+  } finally {
+    if (original === undefined) delete process.env.SECURITY_MFA_KEY;
+    else process.env.SECURITY_MFA_KEY = original;
+  }
 });

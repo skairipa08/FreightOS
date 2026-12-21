@@ -59,8 +59,16 @@ else
 fi
 gate zizmor zizmor --offline --format json .github/workflows
 mkdir -p "$reports/semgrep-home"
-if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-  --max-time 60 https://semgrep.dev/c/p/default -o "$reports/semgrep-rules.yaml" \
+snapshot="$GITHUB_WORKSPACE/.sec00/snapshots/$(cut -d ' ' -f1 scripts/security/semgrep-rules.sha256)/semgrep-rules.yaml"
+get_rules() {
+  if [[ -f "$snapshot" ]]; then
+    cp "$snapshot" "$reports/semgrep-rules.yaml"
+    return
+  fi
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+  --max-time 60 https://semgrep.dev/c/p/default -o "$reports/semgrep-rules.yaml"
+}
+if get_rules \
   && (cd "$reports" && sha256sum --check "$GITHUB_WORKSPACE/scripts/security/semgrep-rules.sha256"); then
   gate semgrep env -i PATH="$PATH" HOME="$reports/semgrep-home" LANG=C.UTF-8 \
     semgrep scan --config "$reports/semgrep-rules.yaml" --metrics off --disable-version-check --error \

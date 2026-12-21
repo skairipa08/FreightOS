@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Injectable, Module, Patch, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Injectable, Module, Patch, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   accountProfileInput, accountProfileSchema, acknowledgementSchema, changePasswordSchema, mailRequestSchema,
@@ -6,10 +6,12 @@ import {
   type AccountProfileInput, type ChangePassword, type MailRequest, type Registration, type ResetPassword, type TokenInput,
 } from '@freightos/contracts';
 import { Prisma, type UserTokenKind } from '@prisma/client';
+import { randomBytes } from 'node:crypto';
+import type { Response } from 'express';
 import { verify } from 'argon2';
 import { createToken, tokenDigest } from './account-tokens';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
-import { AuthModule, SessionGuard, hashPassword } from './auth';
+import { AuthModule, SessionGuard, hashPassword, sessionCookie, sessionToken } from './auth';
 import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 import { LocalMail, LocalMailModule } from './local-mail';
@@ -103,7 +105,7 @@ class Accounts {
     return acknowledged;
   }
 
-  async changePassword(input: ChangePassword, request: ApiRequest) {
+  async changePassword(input: ChangePassword, request: ApiRequest, response: Response) {
     const userId = request.session!.userId;
     const user = await this.db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
     if (!await verify(user.passwordHash, input.currentPassword)) {
@@ -111,15 +113,29 @@ class Accounts {
       throw new UnauthorizedException();
     }
     const passwordHash = await hashPassword(input.password);
+    const token = randomBytes(32).toString('base64url');
     await this.db.$transaction(async tx => {
       await tx.userActionToken.deleteMany({ where: { userId, kind: 'RESET_PASSWORD' } });
       const changed = await tx.user.updateMany({ where: { id: userId, passwordHash: user.passwordHash, disabledAt: null }, data: { passwordHash } });
       if (!changed.count) throw new UnauthorizedException();
+      const factor = await tx.securityFactor.findUnique({ where: { userId } });
+      const rotated = await tx.session.updateMany({
+        where: { id: request.session!.id, userId, revokedAt: null, tokenHash: tokenDigest(sessionToken(request)!),
+          expiresAt: { gt: new Date() },
+          ...(factor?.enabled ? { createdAt: { gt: new Date(Date.now() - 600000) } } : {}) },
+        data: { tokenHash: tokenDigest(token) },
+      });
+      if (!rotated.count) throw new UnauthorizedException();
+      await tx.securityElevation.deleteMany({ where: { sessionId: request.session!.id } });
       await tx.session.updateMany({
         where: { userId, revokedAt: null, id: { not: request.session!.id } }, data: { revokedAt: new Date() },
       });
       await this.audit.record(request, 'PASSWORD_CHANGED', {}, tx);
       await this.audit.record(request, 'SESSION_REVOKED', {}, tx);
+    });
+    response.cookie(sessionCookie, token, {
+      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/api/v1',
+      expires: request.session!.expiresAt,
     });
     return acknowledged;
   }
@@ -198,8 +214,8 @@ class AccountController {
   @HttpCode(200)
   @UseGuards(SessionGuard)
   @Contract({ result: acknowledgementSchema, body: changePasswordSchema, auth: true })
-  change(@Body(new SchemaPipe(changePasswordSchema)) input: ChangePassword, @Req() request: ApiRequest) {
-    return this.accounts.changePassword(input, request);
+  change(@Body(new SchemaPipe(changePasswordSchema)) input: ChangePassword, @Req() request: ApiRequest, @Res({ passthrough: true }) response: Response) {
+    return this.accounts.changePassword(input, request, response);
   }
 
   @Get()

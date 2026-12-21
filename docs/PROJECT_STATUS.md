@@ -49,3 +49,7 @@ Development only. Explicitly selected empty and loaded legs require continuous t
 ## Monetization v1 · 2026-12-16
 
 Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
+
+## 2026-12-21 · [SEC-02](security/SEC02.md)
+
+Stacked identity hardening adds enrolled-factor login, session rotation, database throttling and atomic driver exchanges. Independent review pending. Production remains NO-GO. See the [open findings](security/FINDINGS.md).

@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { allowAttempt } from './identity-limit';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { type NestExpressApplication } from '@nestjs/platform-express';
@@ -87,6 +88,7 @@ export async function createApp() {
   }
   app.setGlobalPrefix(prefix);
   app.disable('x-powered-by');
+  app.set('trust proxy', false);
   app.use((request: ApiRequest, response: Response, next: NextFunction) => {
     request.requestId = randomUUID();
     response.setHeader('X-Request-Id', request.requestId);
@@ -190,6 +192,25 @@ export async function createApp() {
     }
     jsonParser(request, response, next);
   });
+  if (config.secureCookies) {
+    const db = app.get(Database);
+    app.use('/' + prefix, async (request: ApiRequest, response: Response, next: NextFunction) => {
+      if (request.method !== 'POST' || !/^\/(auth\/login|security|account|driver-portal\/exchange)(\/|$)/i.test(request.path)) return next();
+      const login = /^\/auth\/login\/?$/i.test(request.path);
+      const peer = request.socket.remoteAddress ?? 'unknown';
+      const email = typeof request.body?.email === 'string' && request.body.email.length <= 254
+        ? request.body.email.toLowerCase() : undefined;
+      try {
+        if (!await allowAttempt(db, (login ? 'login:' : 'identity:') + peer, login ? 10 : 30)
+          || (email && !await allowAttempt(db, (login ? 'credential:' : 'account:') + email, 10))) {
+          return sendError(response, request.requestId, 429);
+        }
+      } catch {
+        return sendError(response, request.requestId, 503);
+      }
+      next();
+    });
+  }
   app.use((error: { status?: number }, request: Request, response: Response, _next: NextFunction) => {
     void _next;
     const status = [400, 413, 415].includes(error.status ?? 0) ? error.status! : 500;

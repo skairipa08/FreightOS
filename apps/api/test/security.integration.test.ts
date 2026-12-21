@@ -5,6 +5,7 @@ import supertest from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
+import { allowAttempt } from '../src/identity-limit';
 import { totp } from '../src/trust-security';
 import { elevateForTest } from './security-fixture';
 
@@ -59,6 +60,9 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
       'X-Organization-Id': org.id,
     };
   }
+  const key = randomUUID();
+  const attempts = await Promise.all(Array.from({ length: 8 }, () => allowAttempt(db, key, 3)));
+  assert.equal(attempts.filter(Boolean).length, 3);
   const alice = await login(a.email);
   const bob = await login(b.email);
   const post = (path: string, body: object, headers = alice) =>
@@ -87,11 +91,29 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   const code = totp(secret, Math.floor(Date.now() / 30000));
   const verified = await post('challenge', { code, password }).expect(201);
   assert.equal(verified.body.codes.length, 8);
+  await http.get(api + '/auth/me').set(alice).expect(401);
+  const cookie = (r: supertest.Response) => (r.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
+  alice.Cookie = cookie(verified);
   await post('challenge', { code, password }).expect(403);
   await post('enroll', { password }).expect(409);
   await dashboard().expect(200);
-  const second = await login(a.email);
-  await post('challenge', { password, code: verified.body.codes[0] }, second).expect(201);
+  const signIn = (factor?: string) => http.post(api + '/auth/login').set('Origin', origin)
+    .send({ email: a.email, password, code: factor });
+  await signIn().expect(403);
+  await signIn(code).expect(403);
+  const freshCode = totp(secret, Math.floor(Date.now() / 30000) + 1);
+  const factorLogin = await signIn(freshCode).expect(200);
+  const authenticated = { ...alice, Cookie: cookie(factorLogin) };
+  await http.get(api + '/auth/me').set(authenticated).expect(200);
+  await http.get(api + '/billing/admin').set(authenticated).expect(403);
+  const race = await Promise.all([signIn(verified.body.codes[1]), signIn(verified.body.codes[1])]);
+  assert.deepEqual(race.map(r => r.status).sort(), [200, 403]);
+  await http.get(api + '/auth/me').set(authenticated).expect(401);
+  const second = { ...alice, Cookie: cookie(race.find(r => r.status === 200)!) };
+  await http.get(api + '/auth/me').set({ ...second, Cookie: second.Cookie + '; ' + second.Cookie }).expect(401);
+  const recovered = await post('challenge', { password, code: verified.body.codes[0] }, second).expect(201);
+  await http.get(api + '/auth/me').set(second).expect(401);
+  second.Cookie = cookie(recovered);
   await post('challenge', { password, code: verified.body.codes[0] }, second).expect(403);
   await dashboard().expect(401);
   const payload = { action: 'pilot', organizationId: org.id };
@@ -128,6 +150,9 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   );
   await post('decide', { id: role.body.id, approve: true }, bob).expect(201);
   await promote().expect(200);
+  const stale = await login(third.email);
+  await db.session.updateMany({ where: { userId: third.id }, data: { updatedAt: new Date(0) } });
+  await http.get(api + '/auth/me').set(stale).expect(401);
   const member = await login(third.email);
   const status = await http
     .get(security + 'status')
@@ -135,6 +160,13 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
     .expect(200);
   assert.ok(status.body.alerts.some((e: { kind: string }) => e.kind === 'PRIVILEGE_CHANGED'));
   assert.equal(status.body.fresh, false);
+  await db.organizationMembership.deleteMany({ where: { organizationId: org.id, userId: third.id } });
+  await http.get(security + 'status').set(member).expect(404);
+  await db.session.updateMany({ where: { userId: third.id }, data: { expiresAt: new Date(0) } });
+  await http.get(api + '/auth/me').set(member).expect(401);
+  await db.user.update({ where: { id: b.id }, data: { disabledAt: new Date() } });
+  await http.get(api + '/auth/me').set(bob).expect(401);
+  await http.post(api + '/auth/login').set('Origin', origin).send({ email: b.email, password }).expect(401);
   await db.securityElevation.updateMany({
     data: { expiresAt: new Date(0) },
     where: { sessionId: { in: (await db.session.findMany({ where: { userId: a.id } })).map((s) => s.id) } },

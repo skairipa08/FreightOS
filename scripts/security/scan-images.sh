@@ -13,7 +13,7 @@ scan_image() {
   local role=$1 image=$2
   shift 2
   local report="$reports/$role-image.json"
-  trivy image --scanners vuln --severity HIGH,CRITICAL --format json --output "$report" "$image"
+  trivy image --scanners vuln --list-all-pkgs --severity HIGH,CRITICAL --format json --output "$report" "$image"
   python3 scripts/security/image-gate.py "$report" "$image" \
     "$reports/image-dispositions/$role.json" "${release[@]}" "$@" || status=1
   trivy image --scanners vuln --format cyclonedx --output "$reports/sbom/$role.cdx.json" "$image"
@@ -23,7 +23,8 @@ for service in api web valhalla; do
   image="freightos-security-$service:$GITHUB_SHA"
   if [[ "$service" == valhalla ]]; then
     docker build -f infrastructure/valhalla/Dockerfile -t "$image" .
-    scan_image "$service" "$image" --valhalla
+    docker image inspect --format '{{.Id}}' "$image" > "$reports/valhalla.id"
+    scan_image "$service" "$image" --valhalla --source "$GITHUB_SHA" --expected-id "$(cat "$reports/valhalla.id")"
   else
     docker build -f "infrastructure/deploy/Dockerfile.$service" -t "$image" .
     scan_image "$service" "$image"

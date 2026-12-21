@@ -95,6 +95,8 @@ services:
       API_PORT: "3001"
       DATABASE_URL: postgresql://${POSTGRES_USER:-freightos}:${DB_PASSWORD}@database:5432/${POSTGRES_DB:-freightos}?schema=public
       WEB_ORIGINS: https://${APP_DOMAIN}
+      BILLING_ADMIN_USER_IDS: ${BILLING_ADMIN_USER_IDS:-}
+      SECURITY_MFA_KEY: ${SECURITY_MFA_KEY:-}
       SWAGGER_ENABLED: "false"
       DOCUMENT_STORAGE_ROOT: /data/private-documents
       MALWARE_SCANNER_MODE: CLAMAV_DAEMON
