@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Database } from '../src/database.js';
 import { DriverMarketplaceService } from '../src/driver-marketplace.js';
 
@@ -11,7 +11,11 @@ function createFakeDrvDb() {
   const rentals = new Map<string, Record<string, unknown>>();
   const partners: Array<{ organizationAId: string; organizationBId: string; status: string }> = [];
 
+  const pilotOrgs = new Set(['org-1', 'org-2']);
   const db = {
+    organization: {
+      findUnique: async ({ where }: { where: { id: string } }) => ({ marketplacePilot: pilotOrgs.has(where.id) }),
+    },
     verifiedPartnerRelationRecord: {
       findFirst: async ({ where }: { where: { status: string; OR: Array<{ organizationAId: string; organizationBId: string }> } }) =>
         partners.find(p => p.status === where.status && where.OR.some(o => o.organizationAId === p.organizationAId && o.organizationBId === p.organizationBId)) ?? null,
@@ -70,6 +74,13 @@ function createFakeDrvDb() {
         applications.set(where.id, row);
         return row;
       },
+      updateMany: async ({ where, data }: { where: { id: string; status: string }; data: Record<string, unknown> }) => {
+        const row = applications.get(where.id);
+        if (!row || row.status !== where.status) return { count: 0 };
+        applications.set(where.id, { ...row, ...data, updatedAt: new Date() });
+        return { count: 1 };
+      },
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => applications.get(where.id)!,
     },
     vehicleRentalInquiryRecord: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -140,11 +151,11 @@ test('DRV-01: duplicate application protection, partner gate and terminal transi
     visibility: 'VERIFIED_PARTNERS',
   });
 
-  // Non-partner org-3 blocked
+  // Non-pilot org-3 blocked by real marketplacePilot check
   await assert.rejects(() => svc.submitApplication('org-3', 'DISPATCHER', {
     jobPostingId: job.id,
     driverProfileId: profile.id,
-  }), NotFoundException);
+  }), ForbiddenException);
 
   const app = await svc.submitApplication('org-2', 'DISPATCHER', {
     jobPostingId: job.id,

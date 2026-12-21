@@ -28,6 +28,14 @@ function createFakeRecurringDb() {
         templates.set(where.id, row);
         return row;
       },
+      updateMany: async ({ where, data }: { where: { id: string; organizationId: string; status?: { not: string } }; data: Record<string, unknown> }) => {
+        const row = templates.get(where.id);
+        if (!row || row.organizationId !== where.organizationId) return { count: 0 };
+        if (where.status?.not && row.status === where.status.not) return { count: 0 };
+        templates.set(where.id, { ...row, ...data, updatedAt: new Date('2026-03-01T00:05:00Z') });
+        return { count: 1 };
+      },
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => templates.get(where.id)!,
     },
     recurringOccurrenceRecord: {
       findMany: async ({ where }: { where: { organizationId: string; templateId?: string; idempotencyKey?: { in: string[] } } }) =>
@@ -38,7 +46,9 @@ function createFakeRecurringDb() {
         ),
       findFirst: async ({ where }: { where: { id: string; organizationId: string } }) => {
         const o = occurrences.get(where.id);
-        return o && o.organizationId === where.organizationId ? o : null;
+        return o && o.organizationId === where.organizationId
+          ? { ...o, template: templates.get(String(o.templateId)) ?? null }
+          : null;
       },
       createMany: async ({ data, skipDuplicates }: { data: Array<Record<string, unknown>>; skipDuplicates?: boolean }) => {
         let count = 0;
@@ -55,6 +65,13 @@ function createFakeRecurringDb() {
         const row = { ...occurrences.get(where.id)!, ...data };
         occurrences.set(where.id, row);
         return row;
+      },
+      updateMany: async ({ where, data }: { where: { id: string; organizationId: string; linkedFreightId?: null }; data: Record<string, unknown> }) => {
+        const row = occurrences.get(where.id);
+        if (!row || row.organizationId !== where.organizationId) return { count: 0 };
+        if (where.linkedFreightId === null && row.linkedFreightId !== null) return { count: 0 };
+        occurrences.set(where.id, { ...row, ...data });
+        return { count: 1 };
       },
     },
     organization: {
@@ -115,12 +132,17 @@ test('REC-01: transactional idempotent generation, concurrency safety, lifecycle
   assert.ok(r1.length === 3 || r2.length === 3);
 
   const firstOccId = Array.from(occurrences.keys())[0]!;
-  const approved = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId);
+  // Reject missing/zero rateAmount (never fabricate 0.00!)
+  await assert.rejects(() => svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId, { rateAmount: '0.00' }));
+
+  const approved = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId, { rateAmount: '45000.00', currency: 'TRY' });
   assert.equal(freights.size, 1);
   // Repeating approval returns existing freightId without duplicating
-  const approvedAgain = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId);
+  const approvedAgain = await svc.createDraftFreightFromOccurrence('org-1', 'DISPATCHER', firstOccId, { rateAmount: '45000.00', currency: 'TRY' });
   assert.equal(approvedAgain.freightId, approved.freightId);
   assert.equal(freights.size, 1);
+  assert.equal(freights.get(approved.freightId)?.rateAmount, '45000.00');
+  assert.equal(freights.get(approved.freightId)?.cargo, 'Palletized');
 
   await svc.setStatus('org-1', 'DISPATCHER', tpl.id, 'PAUSED');
   assert.equal((await svc.generateOccurrences('org-1', 'DISPATCHER', tpl.id, { windowStartDate: '2026-04-06', windowEndDate: '2026-04-30' })).length, 0);

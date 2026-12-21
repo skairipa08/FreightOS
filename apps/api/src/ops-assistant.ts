@@ -243,7 +243,7 @@ export class OpsAssistantService {
     const nowIso = now.toISOString();
     const tomorrow = new Date(now.getTime() + 24 * 3_600_000);
 
-    const [overdueTrips, upcomingTrips, ackRows] = await Promise.all([
+    const [overdueTrips, upcomingTrips, incompleteRoutes, ackRows] = await Promise.all([
       this.db.trip.findMany({
         where: {
           organizationId,
@@ -261,6 +261,15 @@ export class OpsAssistantService {
         },
         select: { id: true, reference: true, plannedPickup: true },
         take: 25,
+      }),
+      this.db.routeSnapshot.findMany({
+        where: {
+          organizationId,
+          routeStatus: { in: ['PARTIAL', 'UNAVAILABLE'] },
+        },
+        select: { id: true, createdAt: true, routeStatus: true },
+        orderBy: { createdAt: 'desc' },
+        take: 15,
       }),
       this.db.opsExceptionAckRecord.findMany({
         where: { organizationId },
@@ -301,6 +310,22 @@ export class OpsAssistantService {
         actionLabelTr: 'Araç/sürücü atamasını onayla',
         detectedAtIso: nowIso,
         dueAtIso: trip.plannedPickup.toISOString(),
+        requiresHumanConfirmation: true,
+      });
+    }
+
+    for (const snap of incompleteRoutes) {
+      const entityId = snap.id;
+      const key = `${organizationId}:TOLL_OR_FUEL_DATA_GAP:${entityId}`;
+      if (ackSet.has(key)) continue;
+      rawItems.push({
+        organizationId,
+        kind: 'TOLL_OR_FUEL_DATA_GAP',
+        entityId,
+        severity: 'MEDIUM',
+        titleTr: `Eksik maliyet/rota kapsamı (${snap.routeStatus}): ${entityId.slice(0, 8)}`,
+        actionLabelTr: 'Rota/maliyet girdilerini tamamla',
+        detectedAtIso: snap.createdAt.toISOString(),
         requiresHumanConfirmation: true,
       });
     }

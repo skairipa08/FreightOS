@@ -57,6 +57,7 @@ export const generateOccurrencesInputSchema = z.strictObject({
 export type GenerateOccurrencesInput = z.infer<typeof generateOccurrencesInputSchema>;
 
 export interface GeneratedOccurrenceRecord {
+  id?: string;
   idempotencyKey: string;
   templateId: string;
   organizationId: string;
@@ -64,8 +65,9 @@ export interface GeneratedOccurrenceRecord {
   localTimeHm: string;
   timeZone: string;
   pickupAtUtcIso: string;
-  publicationState: 'DRAFT' | 'PENDING_APPROVAL';
+  publicationState: 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED';
   requiresFreshCpieEvaluation: true;
+  linkedFreightId?: string | null;
   originCity: string;
   originCountry: string;
   destinationCity: string;
@@ -73,3 +75,10 @@ export interface GeneratedOccurrenceRecord {
   weightKg: number;
   createdAtIso: string;
 }
+
+export const approveOccurrenceFreightInputSchema = z.strictObject({
+  rateAmount: z.string().regex(/^(?:[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  distanceKm: z.number().int().positive().max(25000).nullable().optional(),
+});
+export type ApproveOccurrenceFreightInput = z.infer<typeof approveOccurrenceFreightInputSchema>;

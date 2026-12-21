@@ -726,7 +726,10 @@ export function deduplicateAndTagAlternatives(
   const minMinutes = Math.min(...deduped.map(a => a.totalDrivingMinutes));
   const minDistance = Math.min(...deduped.map(a => a.totalDistanceKm));
 
-  // Only eligible/restriction-clean AND full-economic-comparable routes compete for LOWEST_ECONOMIC_COST
+  // Only eligible/restriction-clean AND NOT closure-blocked AND full-economic-comparable routes compete for LOWEST_ECONOMIC_COST
+  const isRouteBlockedByClosure = (a: RouteAlternative) =>
+    a.warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
+
   const fullComparablePool = redactEconomics
     ? []
     : deduped.filter(
@@ -736,6 +739,7 @@ export function deduplicateAndTagAlternatives(
           && a.economicSummary.totalCost !== null
           && a.economicSummary.evidence !== 'U'
           && a.restrictions.violations.length === 0
+          && !isRouteBlockedByClosure(a)
           && (a.tollSummary.coverageStatus === 'VERIFIED_PRICED' || a.tollSummary.coverageStatus === 'VERIFIED_FREE_ROAD'),
       );
 
@@ -761,15 +765,18 @@ export function deduplicateAndTagAlternatives(
 
   // Pick single recommended route deterministically:
   // If VIEWER/redacted, NEVER sort or recommend by economic profit/cost (prevent indirect financial leak)
+  // NEVER recommend a closure-blocked route when an eligible alternative exists.
+  const eligiblePool = deduped.filter(a => !isRouteBlockedByClosure(a));
+  const selectionPool = eligiblePool.length > 0 ? eligiblePool : deduped;
   let recommended: RouteAlternative | undefined;
   if (!redactEconomics && requestedObjectives.includes('LOWEST_ECONOMIC_COST') && minFullCost !== null) {
-    recommended = fullComparablePool.find(a => Number(a.economicSummary!.totalCost) === minFullCost);
+    recommended = selectionPool.find(a => a.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
   }
   if (!recommended && requestedObjectives.includes('SHORTEST')) {
-    recommended = deduped.find(a => a.totalDistanceKm === minDistance);
+    recommended = selectionPool.find(a => a.totalDistanceKm === minDistance);
   }
   if (!recommended) {
-    recommended = deduped.find(a => a.totalDrivingMinutes === minMinutes) ?? deduped[0];
+    recommended = selectionPool.find(a => a.totalDrivingMinutes === minMinutes) ?? selectionPool[0];
   }
   if (recommended) {
     recommended.isRecommended = true;

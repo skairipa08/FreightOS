@@ -1,7 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatDateTimeTr, formatWeightKgTr, translateApiErrorTr } from '@/lib/format-tr';
+
+interface OrgOption {
+  id: string;
+  name: string;
+  role: string;
+}
 
 interface RecurringRow {
   id: string;
@@ -30,6 +36,7 @@ interface AssistantAnswer {
 }
 
 export function OperationsHubTr() {
+  const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [organizationId, setOrganizationId] = useState('');
   const [recurring, setRecurring] = useState<RecurringRow[]>([]);
   const [exceptions, setExceptions] = useState<ExceptionRow[]>([]);
@@ -38,12 +45,43 @@ export function OperationsHubTr() {
   const [errorTr, setErrorTr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  // Load authenticated user's organizations from existing session-backed API (no manual UUID typing).
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const res = await fetch('/api/v1/organizations?page=1&limit=20', { credentials: 'include' });
+        if (!res.ok) return;
+        const body = (await res.json()) as { items?: OrgOption[] };
+        if (active && body.items && body.items.length > 0) {
+          setOrgs(body.items);
+          setOrganizationId(prev => prev || body.items![0]!.id);
+        }
+      } catch {
+        // User remains unauthenticated until login
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  // Clear cross-tenant state immediately whenever active organization changes.
+  useEffect(() => {
+    setRecurring([]);
+    setExceptions([]);
+    setAnswer(null);
+    setErrorTr(null);
+  }, [organizationId]);
+
   const headers = (): Record<string, string> => ({
     'content-type': 'application/json',
-    ...(organizationId.trim() ? { 'x-organization-id': organizationId.trim() } : {}),
+    ...(organizationId ? { 'x-organization-id': organizationId } : {}),
   });
 
   async function loadAll() {
+    if (!organizationId) {
+      setErrorTr('Önce oturum açın ve bir organizasyon seçin.');
+      return;
+    }
     setErrorTr(null);
     setLoading(true);
     try {
@@ -67,8 +105,23 @@ export function OperationsHubTr() {
     }
   }
 
+  async function acknowledgeException(ex: ExceptionRow) {
+    if (!organizationId) return;
+    const key = encodeURIComponent(`${organizationId}:${ex.kind}:${ex.entityId}`);
+    const res = await fetch(`/api/v1/ops-assistant/exceptions/${key}/acknowledge`, {
+      method: 'POST',
+      headers: headers(),
+      credentials: 'include',
+    });
+    if (res.ok) {
+      setExceptions(prev => prev.filter(item => !(item.kind === ex.kind && item.entityId === ex.entityId)));
+    } else {
+      setErrorTr(translateApiErrorTr('FORBIDDEN'));
+    }
+  }
+
   async function askAssistant() {
-    if (!question.trim()) return;
+    if (!question.trim() || !organizationId) return;
     setErrorTr(null);
     setLoading(true);
     try {
@@ -96,25 +149,31 @@ export function OperationsHubTr() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold">Operasyon Merkezi (REC · DRV · OPS)</h1>
         <p className="text-sm opacity-80">
-          Düzenli yük şablonları, pilot-kapalı sürücü/araç pazaryeri, gerçek DB tabanlı operasyon istisnaları ve yerel destek asistanı.
+          Oturum tabanlı organizasyon bağlamı, düzenli yük/rota şablonları, operasyon istisnaları ve yerel destek asistanı.
         </p>
       </header>
 
       <section className="rounded-lg border p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-3">
-          <label className="text-sm font-medium" htmlFor="org-id">Organizasyon ID (X-Organization-Id)</label>
-          <input
-            id="org-id"
+          <label className="text-sm font-medium" htmlFor="org-select">Aktif Organizasyon</label>
+          <select
+            id="org-select"
             className="rounded border px-3 py-1.5 text-sm bg-transparent flex-1 min-w-[220px]"
-            placeholder="UUID girin"
             value={organizationId}
             onChange={e => setOrganizationId(e.target.value)}
-          />
+            disabled={orgs.length === 0}
+          >
+            {orgs.length === 0 ? (
+              <option value="">Oturum bekleniyor…</option>
+            ) : (
+              orgs.map(o => <option key={o.id} value={o.id}>{o.name} ({o.role})</option>)
+            )}
+          </select>
           <button
             type="button"
             className="rounded border px-4 py-1.5 text-sm font-medium"
             onClick={() => void loadAll()}
-            disabled={loading}
+            disabled={loading || !organizationId}
           >
             {loading ? 'Yükleniyor…' : 'Verileri Yenile'}
           </button>
@@ -125,11 +184,11 @@ export function OperationsHubTr() {
       <section className="rounded-lg border p-4 space-y-2">
         <h2 className="text-lg font-semibold">Düzenli Yük ve Rota Şablonları (REC-01)</h2>
         {recurring.length === 0 ? (
-          <p className="text-sm opacity-75">Henüz yüklenmiş düzenli şablon yok.</p>
+          <p className="text-sm opacity-75">Kayıtlı düzenli şablon bulunmuyor veya yenileme bekleniyor.</p>
         ) : (
           <ul className="divide-y text-sm">
             {recurring.map(r => (
-              <li key={r.id} className="py-2 flex justify-between gap-4">
+              <li key={r.id} className="py-2 flex flex-wrap justify-between gap-2">
                 <span><strong>{r.title}</strong> · {r.originCity} → {r.destinationCity} ({formatWeightKgTr(r.weightKg)})</span>
                 <span className="opacity-80">{r.status} · {r.publicationMode}</span>
               </li>
@@ -145,8 +204,17 @@ export function OperationsHubTr() {
         ) : (
           <ul className="divide-y text-sm">
             {exceptions.map(ex => (
-              <li key={`${ex.kind}:${ex.entityId}`} className="py-2">
-                <strong>[{ex.severity}]</strong> {ex.titleTr} · {formatDateTimeTr(ex.detectedAtIso)} — <em>{ex.actionLabelTr}</em>
+              <li key={`${ex.kind}:${ex.entityId}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>[{ex.severity}]</strong> {ex.titleTr} · {formatDateTimeTr(ex.detectedAtIso)} — <em>{ex.actionLabelTr}</em>
+                </span>
+                <button
+                  type="button"
+                  className="rounded border px-3 py-1 text-xs"
+                  onClick={() => void acknowledgeException(ex)}
+                >
+                  Onayla / Kapat
+                </button>
               </li>
             ))}
           </ul>
@@ -166,7 +234,7 @@ export function OperationsHubTr() {
             type="button"
             className="rounded border px-4 py-1.5 text-sm font-medium"
             onClick={() => void askAssistant()}
-            disabled={loading}
+            disabled={loading || !organizationId}
           >
             Sor
           </button>

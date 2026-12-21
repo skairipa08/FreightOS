@@ -60,6 +60,9 @@ test('OPS-01: listRealExceptions queries tenant DB trips and filters acknowledge
         ];
       },
     },
+    routeSnapshot: {
+      findMany: async () => [{ id: 'snap-1', createdAt: new Date('2026-12-21T08:00:00Z'), routeStatus: 'PARTIAL' }],
+    },
     opsExceptionAckRecord: {
       findMany: async () => [{ exceptionKey: 'org-1:OVERDUE_TASK:TR-ACK' }],
     },
@@ -67,9 +70,10 @@ test('OPS-01: listRealExceptions queries tenant DB trips and filters acknowledge
 
   const svc = new OpsAssistantService(fakeDb);
   const res = await svc.listRealExceptions('org-1', new Date('2026-12-21T12:00:00Z'));
-  assert.equal(res.totalActiveCount, 2);
+  assert.equal(res.totalActiveCount, 3);
   assert.equal(res.byKind.OVERDUE_TASK, 1);
   assert.equal(res.byKind.DISPATCH_REMINDER, 1);
+  assert.equal(res.byKind.TOLL_OR_FUEL_DATA_GAP, 1);
   assert.ok(!res.items.some(i => i.entityId === 'TR-ACK'));
 });
 

@@ -15,8 +15,10 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import type { RecurringLoadTemplateRecord, RecurringOccurrenceRecord } from '@prisma/client';
 import {
+  approveOccurrenceFreightInputSchema,
   generateOccurrencesInputSchema,
   recurringLoadTemplateInputSchema,
+  type ApproveOccurrenceFreightInput,
   type GeneratedOccurrenceRecord,
   type GenerateOccurrencesInput,
   type RecurringLoadTemplate,
@@ -64,6 +66,7 @@ function mapTemplate(row: RecurringLoadTemplateRecord): RecurringLoadTemplate {
 
 function mapOccurrence(row: RecurringOccurrenceRecord): GeneratedOccurrenceRecord {
   return {
+    id: row.id,
     idempotencyKey: row.idempotencyKey,
     templateId: row.templateId,
     organizationId: row.organizationId,
@@ -73,6 +76,7 @@ function mapOccurrence(row: RecurringOccurrenceRecord): GeneratedOccurrenceRecor
     pickupAtUtcIso: row.pickupAtUtc.toISOString(),
     publicationState: row.publicationState as GeneratedOccurrenceRecord['publicationState'],
     requiresFreshCpieEvaluation: true,
+    linkedFreightId: row.linkedFreightId ?? null,
     originCity: row.originCity,
     originCountry: row.originCountry,
     destinationCity: row.destinationCity,
@@ -143,18 +147,29 @@ export class RecurringLoadsService {
     nextStatus: RecurringTemplateStatus,
   ): Promise<RecurringLoadTemplate> {
     this.assertCanManage(role);
-    const existing = await this.db.recurringLoadTemplateRecord.findFirst({
-      where: { id: templateId, organizationId },
+    return this.db.$transaction(async tx => {
+      const existing = await tx.recurringLoadTemplateRecord.findFirst({
+        where: { id: templateId, organizationId },
+      });
+      if (!existing) throw new NotFoundException();
+      if (existing.status === 'CANCELLED' && nextStatus !== 'CANCELLED') {
+        throw new ForbiddenException('CANCELLED_TEMPLATE_IS_TERMINAL');
+      }
+      if (nextStatus !== 'CANCELLED') {
+        const res = await tx.recurringLoadTemplateRecord.updateMany({
+          where: { id: existing.id, organizationId, status: { not: 'CANCELLED' } },
+          data: { status: nextStatus },
+        });
+        if (res.count === 0) throw new ForbiddenException('CANCELLED_TEMPLATE_IS_TERMINAL');
+      } else {
+        await tx.recurringLoadTemplateRecord.update({
+          where: { id: existing.id },
+          data: { status: 'CANCELLED' },
+        });
+      }
+      const updated = await tx.recurringLoadTemplateRecord.findUniqueOrThrow({ where: { id: existing.id } });
+      return mapTemplate(updated);
     });
-    if (!existing) throw new NotFoundException();
-    if (existing.status === 'CANCELLED' && nextStatus !== 'CANCELLED') {
-      throw new ForbiddenException();
-    }
-    const updated = await this.db.recurringLoadTemplateRecord.update({
-      where: { id: existing.id },
-      data: { status: nextStatus },
-    });
-    return mapTemplate(updated);
   }
 
   /**
@@ -225,21 +240,31 @@ export class RecurringLoadsService {
   }
 
   /**
-   * Links a generated occurrence to a real draft Freight record for downstream routing/CPIE.
+   * Explicitly approves a generated occurrence and atomically links it to a FreightListing
+   * using real template cargo, actual pickupAtUtc, and explicit pricing (NEVER fabricates 0.00).
    */
   async createDraftFreightFromOccurrence(
     organizationId: string,
     role: Role,
     occurrenceId: string,
-  ): Promise<{ occurrenceId: string; freightId: string }> {
+    input: ApproveOccurrenceFreightInput,
+  ): Promise<{ occurrenceId: string; freightId: string; requiresFreshCpieEvaluation: true }> {
     this.assertCanManage(role);
+    const parsed = approveOccurrenceFreightInputSchema.safeParse(input);
+    if (!parsed.success) {
+      throw new BadRequestException('EXPLICIT_RATE_REQUIRED_NO_ZERO_FABRICATION');
+    }
     return this.db.$transaction(async tx => {
       const occ = await tx.recurringOccurrenceRecord.findFirst({
         where: { id: occurrenceId, organizationId },
+        include: { template: true },
       });
       if (!occ) throw new NotFoundException();
       if (occ.linkedFreightId) {
-        return { occurrenceId: occ.id, freightId: occ.linkedFreightId };
+        return { occurrenceId: occ.id, freightId: occ.linkedFreightId, requiresFreshCpieEvaluation: true };
+      }
+      if (occ.template?.status === 'CANCELLED') {
+        throw new ForbiddenException('CANCELLED_TEMPLATE_CANNOT_APPROVE');
       }
       const org = await tx.organization.findUnique({ where: { id: organizationId }, select: { currency: true } });
       if (!org) throw new BadRequestException('ORGANIZATION_NOT_FOUND');
@@ -251,20 +276,24 @@ export class RecurringLoadsService {
           originCountry: occ.originCountry,
           destinationCity: occ.destinationCity,
           destinationCountry: occ.destinationCountry,
-          cargo: `RECURRING:${occ.localDate}`,
-          pickupDate: new Date(`${occ.localDate}T00:00:00Z`),
+          cargo: occ.template?.cargoLabel ?? `RECURRING:${occ.localDate}`,
+          pickupDate: occ.pickupAtUtc,
           weightKg: occ.weightKg,
-          distanceKm: null,
-          rateAmount: '0.00',
-          currency: org.currency || 'TRY',
+          distanceKm: parsed.data.distanceKm ?? null,
+          rateAmount: parsed.data.rateAmount,
+          currency: parsed.data.currency ?? org.currency ?? 'TRY',
           status: 'ACTIVE',
         },
       });
-      await tx.recurringOccurrenceRecord.update({
-        where: { id: occ.id },
+      const claim = await tx.recurringOccurrenceRecord.updateMany({
+        where: { id: occ.id, organizationId, linkedFreightId: null },
         data: { linkedFreightId: freight.id, publicationState: 'APPROVED' },
       });
-      return { occurrenceId: occ.id, freightId: freight.id };
+      if (claim.count === 0) {
+        // Concurrent request already linked this occurrence; remove duplicate freight atomically via rollback
+        throw new BadRequestException('CONCURRENT_APPROVAL_RETRY');
+      }
+      return { occurrenceId: occ.id, freightId: freight.id, requiresFreshCpieEvaluation: true };
     });
   }
 
@@ -340,8 +369,12 @@ class RecurringLoadsController {
 
   @Post('occurrences/:occurrenceId/approve-freight')
   @OrganizationAccess('write')
-  async approveFreight(@Req() req: ApiRequest, @Param('occurrenceId') occurrenceId: string) {
-    const res = await this.service.createDraftFreightFromOccurrence(req.scope!.organizationId, req.scope!.role, occurrenceId);
+  async approveFreight(
+    @Req() req: ApiRequest,
+    @Param('occurrenceId') occurrenceId: string,
+    @Body(new SchemaPipe(approveOccurrenceFreightInputSchema)) body: ApproveOccurrenceFreightInput,
+  ) {
+    const res = await this.service.createDraftFreightFromOccurrence(req.scope!.organizationId, req.scope!.role, occurrenceId, body);
     await this.audit.record(req, 'FREIGHT_CREATED', { resourceId: res.freightId });
     return res;
   }

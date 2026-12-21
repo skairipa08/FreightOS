@@ -741,12 +741,18 @@ export function validateStationFuelObservation(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(obs.effectiveDate)) {
     reasons.push('INVALID_EFFECTIVE_DATE');
   } else {
-    const obsMs = Date.parse(`${obs.effectiveDate}T00:00:00Z`);
-    const nowMs = Date.parse(`${nowDateIso.slice(0, 10)}T00:00:00Z`);
-    if (Number.isFinite(obsMs) && Number.isFinite(nowMs)) {
-      const ageDays = (nowMs - obsMs) / 86_400_000;
-      if (ageDays < 0) reasons.push('FUTURE_DATED_OBSERVATION');
-      else if (ageDays > maxAgeDays) reasons.push('STALE_STATION_PRICE');
+    const [yy, mm, dd] = obs.effectiveDate.split('-').map(Number);
+    const calCheck = new Date(Date.UTC(yy!, mm! - 1, dd!));
+    if (calCheck.getUTCFullYear() !== yy || calCheck.getUTCMonth() + 1 !== mm || calCheck.getUTCDate() !== dd) {
+      reasons.push('INVALID_CALENDAR_DATE');
+    } else {
+      const obsMs = calCheck.getTime();
+      const nowMs = Date.parse(`${nowDateIso.slice(0, 10)}T00:00:00Z`);
+      if (Number.isFinite(obsMs) && Number.isFinite(nowMs)) {
+        const ageDays = (nowMs - obsMs) / 86_400_000;
+        if (ageDays < 0) reasons.push('FUTURE_DATED_OBSERVATION');
+        else if (ageDays > maxAgeDays) reasons.push('STALE_STATION_PRICE');
+      }
     }
   }
 

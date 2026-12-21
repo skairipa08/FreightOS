@@ -126,6 +126,16 @@ export class DriverMarketplaceService {
     if (!CAN_MANAGE_MARKETPLACE.has(role)) throw new ForbiddenException();
   }
 
+  private async assertPilotEligible(organizationId: string): Promise<void> {
+    const org = await this.db.organization.findUnique({
+      where: { id: organizationId },
+      select: { marketplacePilot: true },
+    });
+    if (!org || !org.marketplacePilot) {
+      throw new ForbiddenException('PILOT_ELIGIBILITY_REQUIRED');
+    }
+  }
+
   private async isVerifiedPartner(orgA: string, orgB: string): Promise<boolean> {
     if (orgA === orgB) return true;
     const rel = await this.db.verifiedPartnerRelationRecord.findFirst({
@@ -156,6 +166,7 @@ export class DriverMarketplaceService {
     input: DriverMarketplaceProfileInput,
   ): Promise<DriverMarketplaceProfile> {
     this.assertCanManage(role);
+    await this.assertPilotEligible(organizationId);
     const parsed = driverMarketplaceProfileInputSchema.parse(input);
     const row = await this.db.driverMarketplaceProfileRecord.create({
       data: {
@@ -234,6 +245,7 @@ export class DriverMarketplaceService {
     input: DriverJobPostingInput,
   ): Promise<DriverJobPosting> {
     this.assertCanManage(role);
+    await this.assertPilotEligible(organizationId);
     const parsed = driverJobPostingInputSchema.parse(input);
     const today = new Date().toISOString().slice(0, 10);
     if (parsed.expiresAtDate < today) {
@@ -262,6 +274,7 @@ export class DriverMarketplaceService {
     nowDate = new Date().toISOString().slice(0, 10),
   ): Promise<DriverJobApplication> {
     this.assertCanManage(role);
+    await this.assertPilotEligible(applicantOrgId);
     const parsed = driverJobApplicationInputSchema.parse(input);
     const job = await this.db.driverJobPostingRecord.findUnique({ where: { id: parsed.jobPostingId } });
     if (!job || job.status !== 'OPEN' || job.expiresAtDate < nowDate) {
@@ -322,10 +335,14 @@ export class DriverMarketplaceService {
     if (!ALLOWED_TRANSITIONS[current].has(parsedStatus)) {
       throw new ConflictException(`INVALID_TRANSITION:${current}->${parsedStatus}`);
     }
-    const updated = await this.db.driverJobApplicationRecord.update({
-      where: { id: app.id },
+    const claim = await this.db.driverJobApplicationRecord.updateMany({
+      where: { id: app.id, status: current },
       data: { status: parsedStatus },
     });
+    if (claim.count === 0) {
+      throw new ConflictException('CONCURRENT_STATUS_CHANGE_RETRY');
+    }
+    const updated = await this.db.driverJobApplicationRecord.findUniqueOrThrow({ where: { id: app.id } });
     return mapApplication(updated);
   }
 
@@ -335,6 +352,7 @@ export class DriverMarketplaceService {
     input: VehicleRentalInquiryInput,
   ): Promise<VehicleRentalInquiry> {
     this.assertCanManage(role);
+    await this.assertPilotEligible(organizationId);
     const parsed = vehicleRentalInquiryInputSchema.parse(input);
     const row = await this.db.vehicleRentalInquiryRecord.create({
       data: {
