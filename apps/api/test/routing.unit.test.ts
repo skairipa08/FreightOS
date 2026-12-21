@@ -809,6 +809,7 @@ test('RE-FIX-01 separates route coverage from complete costs and physical feasib
   assert.equal(response.status, 'PARTIAL');
   assert.equal(response.selectedAlternativeId, null);
   assert.equal(alt.isRecommended, false);
+  assert.ok(!alt.warnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE'));
   assert.ok(!alt.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
   const original = structuredClone(alt);
   const precise = { ...alt, routeConfidence: 'VERIFIED_TRUCK_ROUTE' as const };
@@ -821,8 +822,12 @@ test('RE-FIX-01 separates route coverage from complete costs and physical feasib
     })),
   ]) {
     for (const viewer of [true, false]) {
+      const warnings = [...candidate.warnings];
       const [result] = deduplicateAndTagAlternatives([candidate], ['FASTEST', 'LOWEST_ECONOMIC_COST'], viewer);
       assert.equal(result!.isRecommended, false);
+      assert.deepEqual(candidate.warnings, warnings);
+      assert.equal(result!.warnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE'),
+        warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE'));
       assert.ok(!result!.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
     }
   }

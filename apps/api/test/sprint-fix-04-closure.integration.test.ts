@@ -636,7 +636,8 @@ test('FINAL-INTEGRITY: real TruckRoutingEngine CPIE calculation -> PostgreSQL pe
       objectives: ['FASTEST', 'LOWEST_ECONOMIC_COST'],
       avoidTolls: false,
       avoidFerry: false,
-      avoidCountries: [],
+      // Publication requires complete coverage. The RS fixture intentionally has unknown tolls.
+      avoidCountries: ['RS'],
       currency: 'EUR',
       revenue: '2500.00',
       revenueCurrency: 'EUR',
@@ -650,6 +651,7 @@ test('FINAL-INTEGRITY: real TruckRoutingEngine CPIE calculation -> PostgreSQL pe
       nowIso: now.toISOString(),
       vehicleAsset: {
         vehicleType: 'TRACTOR',
+        totalHeightMm: 3900, totalWidthMm: 2550, totalLengthMm: 16500,
         tractorCurbKg: 8000,
         trailerCurbKg: 7000,
         tractorMaxGrossKg: 40000,
@@ -661,6 +663,9 @@ test('FINAL-INTEGRITY: real TruckRoutingEngine CPIE calculation -> PostgreSQL pe
         currency: 'EUR',
         date: '2026-06-15',
         configuration: 'TRACTOR_TRAILER',
+        adBlue: { ratio: '0.05', price: '0.60', currency: 'EUR', source: { label: 'FIX', evidence: 'A' } },
+        commission: '0.05',
+        commissionSource: { label: 'FIX', evidence: 'A' },
         fuelPrice: '1.65',
         fuelPriceCurrency: 'EUR',
         fuelSource: { label: 'FIXTURE_FUEL', evidence: 'A' },
@@ -677,15 +682,21 @@ test('FINAL-INTEGRITY: real TruckRoutingEngine CPIE calculation -> PostgreSQL pe
         },
         exchange: [],
         lines: [
+          { category: 'TYRE', status: 'ESTIMATED', quantity: '1', unit: 'km', unitPrice: '0.04', currency: 'EUR', source: { label: 'FIX', evidence: 'A' } },
           { category: 'DRIVER', status: 'ESTIMATED', quantity: '1', unit: 'h', unitPrice: '30.00', currency: 'EUR', source: { label: 'FIX', evidence: 'A' } },
           { category: 'MAINT', status: 'ESTIMATED', quantity: '1', unit: 'km', unitPrice: '0.15', currency: 'EUR', source: { label: 'FIX', evidence: 'A' } },
           { category: 'INSURANCE', status: 'ESTIMATED', quantity: '1', unit: 'day', unitPrice: '45.00', currency: 'EUR', source: { label: 'FIX', evidence: 'A' } },
         ],
       },
     });
-    const selectedAlt = calc.alternatives.find(a => a.alternativeId === calc.selectedAlternativeId) ?? calc.alternatives[0]!;
+    assert.equal(calc.status, 'OK');
+    const selectedAlt = calc.alternatives.find(a => a.alternativeId === calc.selectedAlternativeId);
     assert.ok(selectedAlt?.economicSummary, `Real CPIE economicSummary expected (status=${calc.status}, warnings=${calc.warnings.join(',')}, alts=${calc.alternatives.length})`);
 
+    assert.equal(selectedAlt.isRecommended, true);
+    assert.equal(selectedAlt.economicSummary.economicScope, 'FULL');
+    assert.ok(selectedAlt.economicSummary.comparable);
+    assert.ok(selectedAlt.economicSummary.totalCost);
     // Persist the REAL engine output into PostgreSQL
     const reqId = randomUUID();
     const snapId = randomUUID();
@@ -700,12 +711,12 @@ test('FINAL-INTEGRITY: real TruckRoutingEngine CPIE calculation -> PostgreSQL pe
     await db.routeSnapshot.create({
       data: {
         id: snapId, requestId: reqId, organizationId: orgId, freightId: draft.freightId,
-        providerId: 'FIXTURE', dataSourceKind: calc.dataSourceKind, routeStatus: 'OK',
+        providerId: 'FIXTURE', dataSourceKind: calc.dataSourceKind, routeStatus: calc.status,
         vehicleProfileHash: calc.vehicleProfile.profileVersionHash,
         vehicleProfile: JSON.parse(JSON.stringify(calc.vehicleProfile)),
         selectedAlternativeId: selectedAlt.alternativeId,
         cpieEngineVersion: calc.cpieEngineVersion, currency: 'EUR',
-        responseSnapshot: JSON.parse(JSON.stringify({ ...calc, warnings: [] })),
+        responseSnapshot: JSON.parse(JSON.stringify(calc)),
         createdAt: now,
       },
     });
@@ -723,9 +734,9 @@ test('FINAL-INTEGRITY: real TruckRoutingEngine CPIE calculation -> PostgreSQL pe
     await db.routeEconomicEstimate.create({
       data: {
         snapshotId: snapId, alternativeId: altDbId, comparable: true, economicScope: 'FULL', currency: 'EUR',
-        revenue: '2500.00', totalCost: selectedAlt.economicSummary!.totalCost ?? '1800.00',
+        revenue: '2500.00', totalCost: selectedAlt.economicSummary.totalCost,
         evidence: 'A', coverage: 'FULL', cpieEngineVersion: calc.cpieEngineVersion,
-        lines: JSON.parse(JSON.stringify(selectedAlt.economicSummary!.lines.filter(l => l.status !== 'MISSING'))),
+        lines: JSON.parse(JSON.stringify(selectedAlt.economicSummary.lines)),
         countryAllocation: [],
       },
     });

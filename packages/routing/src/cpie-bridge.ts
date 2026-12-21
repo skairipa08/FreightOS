@@ -808,10 +808,10 @@ export function deduplicateAndTagAlternatives(
     if (recommended) {
       recommended.isRecommended = true;
     }
-  } else {
+  } else if (deduped.every(alt => alt.warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE'))) {
     for (const blocked of deduped) {
       if (!blocked.warnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE')) {
-        blocked.warnings.push('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE');
+        blocked.warnings = [...blocked.warnings, 'ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE'];
       }
     }
   }
