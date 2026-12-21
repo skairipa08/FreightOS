@@ -4,6 +4,8 @@ import subprocess
 import zipfile
 
 for line in Path("../docs/sec00/SHA256SUMS").read_text().splitlines():
+    if line.startswith("#"):
+        continue
     name, digest, url = line.split()
     file = Path(url.split("/")[-1])
     if not file.exists():

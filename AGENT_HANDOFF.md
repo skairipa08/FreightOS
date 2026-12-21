@@ -6,12 +6,12 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | SEC-00 |
+| Aktif sprint | SEC-00-FIX |
 | Aktif Git dalı | codex/sec-00 |
 | Başlangıç commit'i | 484ba73 |
-| Son checkpoint commit'i | docs: pin and verify isolated SEC-00 toolchain |
+| Son checkpoint commit'i | docs: verify SEC-00 isolated runtime and upstream manifests |
 | Görev başlangıç zamanı | 2026-12-21T15:16:48+03:00 |
-| Son güncelleme zamanı | 2026-12-21T15:20:48+03:00 |
+| Son güncelleme zamanı | 2026-12-21T18:56:57+03:00 |
 | Görev durumu | AVAILABLE |
 | Aktif çalışma alanı | D:/fos-sec00 |
 | Sonraki görev | Independent review |
@@ -824,3 +824,7 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 ## 2026-12-21T15:20:48+03:00 SEC-00 · Codex · independent review pending
 
 Base 484ba73 on codex/sec-00. See docs/sec00/TOOLCHAIN.md for installation evidence, runtime blockers and scope. No product scans or release gate changes. Stop pending independent review.
+
+## 2026-12-21T18:56:57+03:00 SEC-00-FIX · Codex
+
+Resumed 32a0a427. Runtime blockers cleared. Fixture and upstream checks passed. See docs/sec00/TOOLCHAIN.md. Independent review pending. No baseline started.
