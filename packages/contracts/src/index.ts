@@ -114,3 +114,5 @@ export * from './data-portability';
 export * from './receivables';
 export * from './live-data';
 export * from './recurring';
+export * from './driver-marketplace';
+export * from './ops-assistant';

@@ -1,5 +1,9 @@
 # Changelog
 
+## [Sprint 01–11 FINAL](audits/FINAL-INTEGRATION-20261221.md) · 2026-12-21
+
+PR #44–#54 ile denetim (`MAIN-AUDIT`), CI kör noktası ve önbellek izolasyonu düzeltmesi (`01-FIX`), yerel Windows başlatıcı doğrulaması (`LOCAL-SYNC`), canlı veri kaynak matrisi (`LD-07A`), KGM kapalı yol/araç kısıt fail-closed (`LD-07B`), istasyon yakıt doğrulama ve ikmal sıralaması (`LD-07C`), park/sınır bekleme (`LD-07D`), Türkçe `<html lang="tr">` ve `format-tr.ts` (`UI-TR`), DST uyumlu idempotent düzenli yükler (`REC-01`), pilot-kapalı sürücü/araç pazaryeri (`DRV-01`) ve `RULE_BASED_LOCAL` Türkçe destek asistanı (`OPS-01`) eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 Gelir ve gider defteri, fiş ve HGS referansları, fatura payları, sefer mutabakatı ve çoklu yük sonuçları genişletildi. Nakit hareketlerinin pilot kârına katılması ve eski onayın düzeltme sonrası geçerli görünmesi giderildi.
