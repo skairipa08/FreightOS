@@ -2,9 +2,10 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { billingDashboard, termPrice, termSchema, type BillingPlan } from '@freightos/contracts';
 import { useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { z } from 'zod';
+import { setAccountLocale } from '@/features/accounts/i18n';
 import { request, ApiError } from '../private-workspace/api-client';
 import Center from './center';
 import './dashboard.css';
@@ -23,7 +24,13 @@ export function useCommand(organizationId: string, refresh: () => void, admin = 
 }
 export default function Dashboard({ organizationId, userId, tr: defaultTr }: Props) {
   const params = useSearchParams();
-  const tr = params.get('lang') ? params.get('lang') === 'tr' : defaultTr;
+  const urlLang = params.get('lang');
+  const tr = urlLang ? urlLang === 'tr' : defaultTr;
+  useEffect(() => {
+    if (urlLang === 'tr' || urlLang === 'en' || urlLang === 'de') {
+      setAccountLocale(urlLang);
+    }
+  }, [urlLang]);
   const t = (a: string, b: string) => (tr ? a : b);
   const query = useQuery({
     queryKey: ['private', userId, organizationId, 'billing'],

@@ -5,8 +5,10 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import { CustomRoutingAdapter, TruckRoutingEngine, evaluateRoadClosuresAndRestrictions, rankVerifiedRefuelStops, deduplicateAndTagAlternatives } from '@freightos/routing';
 import { Database } from '../src/database.js';
 import { DriverMarketplaceService } from '../src/driver-marketplace.js';
+import { LiveDataService } from '../src/live-data/service.js';
 import { OpsAssistantService } from '../src/ops-assistant.js';
 import { RecurringLoadsService } from '../src/recurring.js';
+import type { Config } from '../src/config.js';
 
 /**
  * SPRINT-FIX-04 real PostgreSQL/PostGIS + real local Valhalla integration & concurrency suite.
@@ -82,20 +84,88 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
     assert.equal(ap1.freightStatus, 'DRAFT');
     assert.equal(await db.freightListing.count({ where: { organizationId: orgA } }), 1);
 
-    // Verify cannot publish without fresh valid RouteSnapshot
+    // Verify cannot publish with unrelated, stale, blocked, or mismatched snapshots (F5-01)
     const snapId = randomUUID();
+    const unrelatedSnapId = randomUUID();
     const altId = randomUUID();
+    const unrelatedAltId = randomUUID();
+    const validResponseSnapshot = {
+      warnings: [],
+      alternatives: [{
+        alternativeId: 'alt-1',
+        warnings: [],
+        legs: [
+          {
+            isLoaded: true,
+            payloadKg: 15000,
+            departureAt: targetOcc.pickupAtUtcIso,
+            origin: { city: 'Gebze', countryCode: 'TR' },
+            destination: { city: 'Yalova', countryCode: 'TR' },
+          },
+          {
+            isLoaded: true,
+            payloadKg: 15000,
+            departureAt: targetOcc.pickupAtUtcIso,
+            origin: { city: 'Yalova', countryCode: 'TR' },
+            destination: { city: 'Bursa', countryCode: 'TR' },
+          },
+        ],
+      }],
+    };
+    await db.routeSnapshot.create({
+      data: {
+        id: unrelatedSnapId,
+        organizationId: orgA,
+        dataSourceKind: 'LIVE_PROVIDER',
+        routeStatus: 'OK',
+        vehicleProfileHash: 'hash-unrelated',
+        vehicleProfile: {},
+        selectedAlternativeId: 'alt-u',
+        cpieEngineVersion: '0.1.0',
+        currency: 'TRY',
+        responseSnapshot: {
+          warnings: [],
+          alternatives: [{
+            alternativeId: 'alt-u',
+            warnings: [],
+            legs: [{ isLoaded: true, payloadKg: 15000, departureAt: targetOcc.pickupAtUtcIso, origin: { city: 'Izmir', countryCode: 'TR' }, destination: { city: 'Ankara', countryCode: 'TR' } }],
+          }],
+        },
+      },
+    });
+    await db.routeAlternative.create({
+      data: {
+        id: unrelatedAltId, snapshotId: unrelatedSnapId, alternativeKey: 'alt-u', label: 'Unrelated', objectivesMatched: ['FASTEST'],
+        totalDistanceKm: '580', emptyDistanceKm: '0', loadedDistanceKm: '580', totalDrivingMinutes: 400, totalCalendarMinutes: 400,
+        geometryFingerprint: 'fp-u', countrySequence: ['TR'], routeConfidence: 'VERIFIED_TRUCK_ROUTE', tollCoverageStatus: 'VERIFIED_PRICED', restrictions: {},
+      },
+    });
+    await db.routeEconomicEstimate.create({
+      data: {
+        snapshotId: unrelatedSnapId, alternativeId: unrelatedAltId, comparable: true, economicScope: 'FULL', currency: 'TRY',
+        revenue: '18500.00', totalCost: '15000.00', evidence: 'A', coverage: 'FULL', cpieEngineVersion: '0.1.0',
+        lines: [{ category: 'FUEL', amount: '9000.00' }], countryAllocation: [],
+      },
+    });
+    await assert.rejects(
+      () => rec.publishOccurrenceFreight(orgA, 'DISPATCHER', targetOcc.id!, { cpieSnapshotId: unrelatedSnapId, confirmExplicitPublication: true }),
+      /CPIE_SNAPSHOT_ROUTE_ENDPOINTS_MISMATCH/,
+    );
+
+    // Valid bound snapshot succeeds!
     await db.routeSnapshot.create({
       data: {
         id: snapId,
         organizationId: orgA,
+        freightId: ap1.freightId,
         dataSourceKind: 'LIVE_PROVIDER',
         routeStatus: 'OK',
         vehicleProfileHash: 'hash-sf04',
         vehicleProfile: {},
+        selectedAlternativeId: 'alt-1',
         cpieEngineVersion: '0.1.0',
         currency: 'TRY',
-        responseSnapshot: {},
+        responseSnapshot: validResponseSnapshot,
       },
     });
     await db.routeAlternative.create({
@@ -124,11 +194,12 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
         comparable: true,
         economicScope: 'FULL',
         currency: 'TRY',
+        revenue: '18500.00',
         totalCost: '12450.00',
         evidence: 'A',
         coverage: 'FULL',
         cpieEngineVersion: '0.1.0',
-        lines: [],
+        lines: [{ category: 'FUEL', amount: '5400.00' }],
         countryAllocation: [],
       },
     });
@@ -318,6 +389,31 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
     }], ['FASTEST']);
     assert.equal(allBlocked[0]?.isRecommended, false);
     assert.ok(allBlocked[0]?.warnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE'));
+
+    // === F5-02: Server-side verified fuel/parking/border reads straight from PostgreSQL ===
+    const liveDataSvc = new LiveDataService(db, { liveData: { schedulerEnabled: false, syncIntervalMinutes: 60 } } as Config);
+    const fuelServerRes = await liveDataSvc.evaluateServerRefuelStops({
+      fuelCategory: 'DIESEL',
+      provincePlateCodes: [34, 41],
+      litresPer100Km: 32,
+      tankCapacityLitres: 800,
+      remainingFuelLitres: 300,
+      driverCostPerHourTry: '250.00',
+    });
+    assert.equal(fuelServerRes.liveStationFeedAvailable, false);
+    assert.ok(['UNAVAILABLE', 'REFERENCE_ONLY', 'STORED_MANUAL_OR_OPERATOR_STATIONS'].includes(fuelServerRes.sourceMode));
+
+    const parkBorderRes = await liveDataSvc.evaluateServerParkingAndBorder({
+      organizationId: orgA,
+      maxDetourKm: 15,
+      hasVerifiedDriverHistory: false,
+      gateCode: 'KAPIKULE',
+      direction: 'BOTH',
+      borderAlreadyIncludedInRoute: false,
+    });
+    assert.equal(parkBorderRes.liveParkingFeedAvailable, false);
+    assert.equal(parkBorderRes.liveBorderFeedAvailable, false);
+    assert.equal(parkBorderRes.border.effectiveWaitKind, 'UNAVAILABLE');
   } finally {
     // Clean up test rows in FK-safe order
     await db.opsExceptionAckRecord.deleteMany({ where: { organizationId: { in: [orgA, orgB, orgNoPilot] } } });
@@ -339,8 +435,22 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
   }
 });
 
-test('SPRINT-FIX-04: real local Valhalla 3.9.3 route through CustomRoutingAdapter + TruckRoutingEngine', async () => {
-  const adapter = new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:18077' });
+test('SPRINT-FIX-04: real local Valhalla 3.9.3 route through CustomRoutingAdapter + TruckRoutingEngine', async t => {
+  const valhallaBaseUrl = process.env.VALHALLA_GATEWAY_URL ?? 'http://127.0.0.1:18077';
+  const requireValhalla = process.env.REQUIRE_VALHALLA === 'true';
+  try {
+    const h = await fetch(`${valhallaBaseUrl}/health`, { signal: AbortSignal.timeout(1500) });
+    if (!h.ok && !requireValhalla) {
+      t.skip(`Local Valhalla gateway unhealthy at ${valhallaBaseUrl} (HTTP ${h.status}); set REQUIRE_VALHALLA=true to fail closed.`);
+      return;
+    }
+  } catch {
+    if (!requireValhalla) {
+      t.skip(`Local Valhalla gateway not running at ${valhallaBaseUrl} (CI runner has no Valhalla tile container).`);
+      return;
+    }
+  }
+  const adapter = new CustomRoutingAdapter({ baseUrl: valhallaBaseUrl });
   const engine = new TruckRoutingEngine({ adapters: [adapter], primaryProvider: 'CUSTOM' });
   const res = await engine.calculateRoutes({
     pickupLocation: { kind: 'PICKUP_POINT', city: 'Gebze', country: 'TR', lat: 40.8028, lng: 29.4307 },

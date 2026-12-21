@@ -538,13 +538,23 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
 
       let cpieStatus: 'PENDING' | 'VALID' = 'PENDING';
       let validatedAt: Date | null = null;
+      const chosenCurrency = parsed.data.currency ?? org.currency ?? 'TRY';
       if (parsed.data.cpieSnapshotId) {
-        await this.assertFreshValidCpieSnapshot(tx, organizationId, parsed.data.cpieSnapshotId, now);
+        await this.assertFreshValidCpieSnapshot(tx, organizationId, parsed.data.cpieSnapshotId, now, {
+          originCity: occ.originCity,
+          originCountry: occ.originCountry,
+          destinationCity: occ.destinationCity,
+          destinationCountry: occ.destinationCountry,
+          waypoints: Array.isArray(occ.template?.waypoints) ? (occ.template.waypoints as RecurringRouteWaypoint[]) : [],
+          weightKg: occ.weightKg,
+          pickupAtUtc: occ.pickupAtUtc,
+          rateAmount: parsed.data.rateAmount,
+          currency: chosenCurrency,
+          vehicleType: occ.template?.vehicleType ?? null,
+        });
         cpieStatus = 'VALID';
         validatedAt = now;
       }
-
-      const chosenCurrency = parsed.data.currency ?? org.currency ?? 'TRY';
       const freight = await tx.freightListing.create({
         data: {
           organizationId,
@@ -602,10 +612,23 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
     organizationId: string,
     snapshotId: string,
     now: Date,
+    binding: {
+      freightId?: string | null;
+      originCity: string;
+      originCountry: string;
+      destinationCity: string;
+      destinationCountry: string;
+      waypoints?: readonly RecurringRouteWaypoint[];
+      weightKg: number;
+      pickupAtUtc: Date;
+      rateAmount: string;
+      currency: string;
+      vehicleType?: string | null;
+    },
   ): Promise<void> {
     const snap = await tx.routeSnapshot.findFirst({
       where: { id: snapshotId, organizationId },
-      include: { economicEstimates: true },
+      include: { economicEstimates: true, request: true },
     });
     if (!snap) {
       throw new BadRequestException('CPIE_SNAPSHOT_NOT_FOUND');
@@ -614,12 +637,114 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
     if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > CPIE_FRESHNESS_MAX_AGE_MS) {
       throw new BadRequestException('FRESH_CPIE_EVALUATION_REQUIRED_STALE_SNAPSHOT');
     }
-    if (snap.routeStatus === 'UNAVAILABLE' || snap.routeStatus === 'PROVIDER_UNCONFIGURED') {
-      throw new BadRequestException('CPIE_SNAPSHOT_ROUTE_UNAVAILABLE');
+    if (snap.routeStatus !== 'OK') {
+      throw new BadRequestException(`CPIE_SNAPSHOT_ROUTE_NOT_COMPLETE:${snap.routeStatus}`);
     }
-    const hasComparable = snap.economicEstimates.some(e => e.comparable && e.totalCost !== null);
-    if (!hasComparable) {
-      throw new BadRequestException('CPIE_SNAPSHOT_NOT_COMPARABLE');
+    if (!snap.vehicleProfileHash || !snap.vehicleProfileHash.trim()) {
+      throw new BadRequestException('CPIE_SNAPSHOT_MISSING_VEHICLE_PROFILE');
+    }
+    if (snap.currency !== binding.currency) {
+      throw new BadRequestException('CPIE_SNAPSHOT_CURRENCY_MISMATCH');
+    }
+    if (binding.freightId && snap.freightId && snap.freightId !== binding.freightId) {
+      throw new BadRequestException('CPIE_SNAPSHOT_FREIGHT_ID_MISMATCH');
+    }
+
+    // Bind vehicle type when template specifies one
+    const vp = (snap.vehicleProfile && typeof snap.vehicleProfile === 'object')
+      ? (snap.vehicleProfile as Record<string, unknown>)
+      : {};
+    if (binding.vehicleType && vp.vehicleType && String(vp.vehicleType) !== binding.vehicleType) {
+      throw new BadRequestException('CPIE_SNAPSHOT_VEHICLE_TYPE_MISMATCH');
+    }
+
+    // Bind payload weight via request criteria when available
+    const criteria = (snap.request?.criteria && typeof snap.request.criteria === 'object')
+      ? (snap.request.criteria as Record<string, unknown>)
+      : null;
+    if (criteria && criteria.payloadKg !== undefined && Number(criteria.payloadKg) !== binding.weightKg) {
+      throw new BadRequestException('CPIE_SNAPSHOT_PAYLOAD_MISMATCH');
+    }
+
+    // Inspect stored responseSnapshot for blocking closures, route endpoints, waypoints, departure & payload
+    const rs = (snap.responseSnapshot && typeof snap.responseSnapshot === 'object')
+      ? (snap.responseSnapshot as Record<string, unknown>)
+      : null;
+    const warnings = Array.isArray(rs?.warnings) ? rs.warnings.map(String) : [];
+    if (warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE') || warnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE')) {
+      throw new BadRequestException('CPIE_SNAPSHOT_BLOCKED_BY_CLOSURE');
+    }
+    const alts = Array.isArray(rs?.alternatives) ? (rs.alternatives as Array<Record<string, unknown>>) : [];
+    const selectedAlt = alts.find(a => a.alternativeId === snap.selectedAlternativeId) ?? alts[0];
+    if (!selectedAlt) {
+      throw new BadRequestException('CPIE_SNAPSHOT_MISSING_ALTERNATIVE');
+    }
+    const altWarnings = Array.isArray(selectedAlt.warnings) ? selectedAlt.warnings.map(String) : [];
+    if (altWarnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE') || altWarnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE')) {
+      throw new BadRequestException('CPIE_SNAPSHOT_BLOCKED_BY_CLOSURE');
+    }
+    const legs = Array.isArray(selectedAlt.legs) ? (selectedAlt.legs as Array<Record<string, unknown>>) : [];
+    if (legs.length === 0) {
+      throw new BadRequestException('CPIE_SNAPSHOT_MISSING_LEGS');
+    }
+    const norm = (v: unknown) => String(v ?? '').trim().toLocaleLowerCase('tr-TR');
+    const firstLoadedLeg = legs.find(l => l.isLoaded === true) ?? legs[0]!;
+    const lastLeg = legs[legs.length - 1]!;
+    const orig = (firstLoadedLeg.origin && typeof firstLoadedLeg.origin === 'object')
+      ? (firstLoadedLeg.origin as Record<string, unknown>)
+      : {};
+    const dest = (lastLeg.destination && typeof lastLeg.destination === 'object')
+      ? (lastLeg.destination as Record<string, unknown>)
+      : {};
+    if (
+      norm(orig.city) !== norm(binding.originCity)
+      || norm(orig.countryCode) !== norm(binding.originCountry)
+      || norm(dest.city) !== norm(binding.destinationCity)
+      || norm(dest.countryCode) !== norm(binding.destinationCountry)
+    ) {
+      throw new BadRequestException('CPIE_SNAPSHOT_ROUTE_ENDPOINTS_MISMATCH');
+    }
+    if (Number(firstLoadedLeg.payloadKg) !== binding.weightKg) {
+      throw new BadRequestException('CPIE_SNAPSHOT_PAYLOAD_MISMATCH');
+    }
+    // Bind departure timestamp within +-60 min of occurrence pickupAtUtc
+    const depIso = typeof firstLoadedLeg.departureAt === 'string' ? firstLoadedLeg.departureAt : null;
+    if (!depIso) {
+      throw new BadRequestException('CPIE_SNAPSHOT_MISSING_DEPARTURE');
+    }
+    const depMs = Date.parse(depIso);
+    const occMs = binding.pickupAtUtc.getTime();
+    if (!Number.isFinite(depMs) || Math.abs(depMs - occMs) > 60 * 60_000) {
+      throw new BadRequestException('CPIE_SNAPSHOT_DEPARTURE_MISMATCH');
+    }
+    // Bind waypoints when template declares intermediate stops
+    if (binding.waypoints && binding.waypoints.length > 0) {
+      const stopCities = new Set(
+        legs.flatMap(l => [
+          norm((l.origin as Record<string, unknown> | undefined)?.city),
+          norm((l.destination as Record<string, unknown> | undefined)?.city),
+        ]),
+      );
+      for (const wp of binding.waypoints) {
+        if (!stopCities.has(norm(wp.city))) {
+          throw new BadRequestException(`CPIE_SNAPSHOT_WAYPOINT_MISMATCH:${wp.city}`);
+        }
+      }
+    }
+
+    // Bind effective FULL CPIE estimate, revenue (rate), currency and non-empty cost breakdown lines
+    const est = snap.economicEstimates.find(e => e.comparable && e.totalCost !== null && e.economicScope === 'FULL' && e.coverage === 'FULL');
+    if (!est) {
+      throw new BadRequestException('CPIE_SNAPSHOT_NOT_FULL_COMPARABLE');
+    }
+    if (est.currency !== binding.currency) {
+      throw new BadRequestException('CPIE_SNAPSHOT_ESTIMATE_CURRENCY_MISMATCH');
+    }
+    if (!Array.isArray(est.lines) || est.lines.length === 0) {
+      throw new BadRequestException('CPIE_SNAPSHOT_MISSING_FINANCE_LINES');
+    }
+    if (est.revenue === null || Math.abs(Number(est.revenue) - Number(binding.rateAmount)) > 0.01) {
+      throw new BadRequestException('CPIE_SNAPSHOT_RATE_MISMATCH');
     }
   }
 
@@ -656,11 +781,9 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
       if (occ.template?.status === 'CANCELLED' || occ.publicationState === 'CANCELLED') {
         throw new ForbiddenException('CANCELLED_TEMPLATE_CANNOT_PUBLISH');
       }
-      if (!occ.linkedFreightId || occ.publicationState !== 'APPROVED') {
-        throw new ConflictException('OCCURRENCE_MUST_HAVE_APPROVED_DRAFT_FIRST');
+      if (occ.template?.status !== 'ACTIVE' || occ.publicationState !== 'APPROVED' || !occ.linkedFreightId) {
+        throw new ConflictException('OCCURRENCE_MUST_BE_ACTIVE_TEMPLATE_AND_APPROVED_DRAFT');
       }
-
-      await this.assertFreshValidCpieSnapshot(tx, organizationId, parsed.cpieSnapshotId, now);
 
       const freight = await tx.freightListing.findFirst({
         where: { id: occ.linkedFreightId, organizationId },
@@ -681,6 +804,20 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
       if (Number(freight.rateAmount) <= 0) {
         throw new BadRequestException('POSITIVE_EXPLICIT_RATE_REQUIRED');
       }
+
+      await this.assertFreshValidCpieSnapshot(tx, organizationId, parsed.cpieSnapshotId, now, {
+        freightId: freight.id,
+        originCity: occ.originCity,
+        originCountry: occ.originCountry,
+        destinationCity: occ.destinationCity,
+        destinationCountry: occ.destinationCountry,
+        waypoints: Array.isArray(occ.template?.waypoints) ? (occ.template.waypoints as RecurringRouteWaypoint[]) : [],
+        weightKg: occ.weightKg,
+        pickupAtUtc: occ.pickupAtUtc,
+        rateAmount: Number(freight.rateAmount).toFixed(2),
+        currency: freight.currency,
+        vehicleType: occ.template?.vehicleType ?? null,
+      });
 
       const flUpdate = await tx.freightListing.updateMany({
         where: { id: freight.id, organizationId, status: 'DRAFT' },

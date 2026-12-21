@@ -13,6 +13,9 @@ import type { Prisma } from '@prisma/client';
 import {
   computeFreshnessAtReadTime,
   deterministicMedianPrice,
+  evaluateBorderWaitImpact,
+  evaluateRouteRestAndParkingStops,
+  rankVerifiedRefuelStops,
   selectEpdkProvinceBatch,
 } from '@freightos/routing';
 import { CONFIG, type Config } from '../config';
@@ -2110,6 +2113,201 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       freshCoveredProvinceCount: coveredProvinces.size,
       freshCoveredProvinces: Array.from(coveredProvinces).sort((a, b) => a - b),
       breakdown,
+    };
+  }
+
+  /**
+   * F5-02: Server-side verified fuel evaluation.
+   * Reads ONLY stored PostgreSQL FuelPriceRecord rows — NEVER trusts client-supplied
+   * authorization flags, granularity labels, prices, or observation dates.
+   */
+  async evaluateServerRefuelStops(params: {
+    fuelCategory?: 'DIESEL' | 'GASOLINE_95' | 'LPG_AUTOGAS';
+    provincePlateCodes?: readonly number[];
+    litresPer100Km: number;
+    tankCapacityLitres: number;
+    remainingFuelLitres: number | null;
+    driverCostPerHourTry: string | null;
+  }) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const fuelCat = params.fuelCategory ?? 'DIESEL';
+    const plates = params.provincePlateCodes?.filter(p => Number.isInteger(p) && p >= 1 && p <= 81) ?? [];
+
+    const dbRows = await this.db.fuelPriceRecord.findMany({
+      where: {
+        fuelCategory: fuelCat,
+        ...(plates.length > 0 ? { provincePlateCode: { in: plates } } : {}),
+      },
+      orderBy: [{ effectiveDate: 'desc' }, { fetchedAt: 'desc' }],
+      take: 100,
+    });
+
+    const authorizedFresh = dbRows.filter(r => {
+      if (!r.isAuthorizedCommercial) return false;
+      const effIso = r.effectiveDate.toISOString().slice(0, 10);
+      const fr = computeFreshnessAtReadTime(effIso, todayIso);
+      return fr === 'LIVE' || fr === 'FRESH';
+    });
+
+    // Separate province/national references (NEVER promoted to station prices!) from verified STATION rows.
+    const referencePrices = authorizedFresh
+      .filter(r => r.granularity !== 'STATION')
+      .slice(0, 20)
+      .map(r => ({
+        provider: r.provider,
+        granularity: r.granularity,
+        provincePlateCode: r.provincePlateCode || null,
+        provinceName: r.provinceName ?? null,
+        priceTryPerLitre: r.priceTry.toFixed(2),
+        unit: r.unit,
+        effectiveDate: r.effectiveDate.toISOString().slice(0, 10),
+        freshness: computeFreshnessAtReadTime(r.effectiveDate.toISOString().slice(0, 10), todayIso),
+        warning: 'PROVINCE_OR_NATIONAL_REFERENCE_NOT_STATION_PRICE' as const,
+      }));
+
+    // Baseline strictly derived from server-side verified reference median when available; else UNAVAILABLE (never fabricated).
+    const baselinePriceTryPerLitre = referencePrices.length > 0
+      ? deterministicMedianPrice(referencePrices.map(r => r.priceTryPerLitre))
+      : null;
+
+    // Only real DB STATION rows with verified authorization enter rankVerifiedRefuelStops.
+    const stationRows = authorizedFresh.filter(r => r.granularity === 'STATION');
+    const items = baselinePriceTryPerLitre && stationRows.length > 0
+      ? rankVerifiedRefuelStops({
+          baselinePriceTryPerLitre,
+          litresPer100Km: params.litresPer100Km,
+          tankCapacityLitres: params.tankCapacityLitres,
+          remainingFuelLitres: params.remainingFuelLitres,
+          driverCostPerHourTry: params.driverCostPerHourTry,
+          nowDateIso: todayIso,
+          candidates: stationRows.map(r => ({
+            station: {
+              stationId: r.id,
+              brand: r.brand || 'UNKNOWN',
+              stationName: r.districtName || r.provinceName || null,
+              provincePlateCode: r.provincePlateCode,
+              // Coordinates require a dedicated verified station directory; absent coords remain null -> REJECTED_INVALID.
+              lat: null,
+              lng: null,
+              fuelCategory: r.fuelCategory as 'DIESEL' | 'GASOLINE_95' | 'LPG_AUTOGAS',
+              unit: r.unit.toUpperCase(),
+              currency: r.currency,
+              pricePerUnit: r.priceTry.toFixed(4),
+              effectiveDate: r.effectiveDate.toISOString().slice(0, 10),
+              granularity: 'STATION' as const,
+              isAuthorizedCommercial: r.isAuthorizedCommercial,
+              provenanceNote: r.provenanceNote ?? r.sourceUrl,
+            },
+            distanceToStopKm: null,
+            detourKm: null,
+            detourTollCostTry: null,
+            detourTimeMinutes: null,
+          })),
+        })
+      : [];
+
+    return {
+      evaluatedAtDate: todayIso,
+      fuelCategory: fuelCat,
+      liveStationFeedAvailable: false as const,
+      sourceMode: stationRows.length > 0 ? 'STORED_MANUAL_OR_OPERATOR_STATIONS' : (referencePrices.length > 0 ? 'REFERENCE_ONLY' : 'UNAVAILABLE'),
+      baselineSource: baselinePriceTryPerLitre ? 'SERVER_DB_MEDIAN_REFERENCE' : 'UNAVAILABLE',
+      baselinePriceTryPerLitre: baselinePriceTryPerLitre ? Number(baselinePriceTryPerLitre).toFixed(2) : null,
+      storedDbRowsScanned: dbRows.length,
+      stationCount: stationRows.length,
+      referencePrices,
+      items,
+      disclaimerTr:
+        'Canlı ulusal istasyon fiyat API’si yoktur; sonuçlar yalnızca sunucudaki yetkili ve taze PostgreSQL kayıtlarından üretilir. İl ortalamaları istasyon fiyatı olarak sunulmaz.',
+    };
+  }
+
+  /**
+   * F5-02: Server-side parking & border wait evaluation.
+   * Reads stored LocationReference (static parking only, availability ALWAYS UNAVAILABLE)
+   * and stored TrafficObservationRecord (border wait observations, never trusting client claims).
+   */
+  async evaluateServerParkingAndBorder(params: {
+    organizationId: string;
+    maxDetourKm: number;
+    hasVerifiedDriverHistory: boolean;
+    gateCode?: string;
+    direction?: 'EXIT_TR' | 'ENTRY_TR' | 'BOTH';
+    borderAlreadyIncludedInRoute: boolean;
+  }) {
+    const nowIso = new Date().toISOString();
+    const gate = params.gateCode?.trim().toUpperCase() || null;
+
+    const [staticParkingRows, borderObsRows] = await Promise.all([
+      this.db.locationReference.findMany({
+        where: {
+          organizationId: params.organizationId,
+          kind: { in: ['TRUCK_PARKING', 'REST_AREA', 'PARKING'] },
+          lat: { not: null },
+          lng: { not: null },
+        },
+        orderBy: { recordedAt: 'desc' },
+        take: 25,
+      }),
+      this.db.trafficObservationRecord.findMany({
+        where: {
+          observationKind: { in: ['BORDER_WAIT', 'BORDER'] },
+          ...(gate ? { corridorRef: { contains: gate, mode: 'insensitive' } } : {}),
+        },
+        orderBy: { observedAt: 'desc' },
+        take: 10,
+      }),
+    ]);
+
+    const facilities = staticParkingRows.map(r => ({
+      facilityId: r.id,
+      name: r.normalizedAddress || r.originalAddress || r.city || 'Kayıtlı Park Alanı',
+      lat: r.lat!,
+      lng: r.lng!,
+      countryCode: r.countryCode || 'TR',
+      // Stored static entries NEVER assert live occupancy.
+      sourceKind: 'STATIC_OSM' as const,
+      hgvSuitable: true,
+      totalSpaces: null,
+      availableSpaces: null,
+      availabilityStatus: 'UNAVAILABLE' as const,
+      reservationSupported: false as const,
+      detourKm: null,
+      observedAtIso: r.recordedAt.toISOString(),
+      sourceLabel: r.source || 'STATIC_LOCATION_REFERENCE',
+      amenities: [],
+    }));
+
+    const obsRow = borderObsRows[0] ?? null;
+    const borderObservation = obsRow
+      ? {
+          gateCode: obsRow.corridorRef || gate || 'UNKNOWN',
+          gateName: obsRow.roadName || obsRow.region || 'Sınır Kapısı',
+          direction: params.direction ?? 'BOTH',
+          waitKind: 'UNAVAILABLE' as const,
+          waitMinutes: null,
+          sourceLabel: obsRow.provider,
+          observedAtIso: obsRow.observedAt.toISOString(),
+        }
+      : null;
+
+    return {
+      evaluatedAtIso: nowIso,
+      liveParkingFeedAvailable: false as const,
+      liveBorderFeedAvailable: false as const,
+      storedStaticParkingCount: staticParkingRows.length,
+      storedBorderObservationCount: borderObsRows.length,
+      parking: evaluateRouteRestAndParkingStops({
+        facilities,
+        maxDetourKm: params.maxDetourKm,
+        nowIso,
+        hasVerifiedDriverHistory: params.hasVerifiedDriverHistory,
+      }),
+      border: evaluateBorderWaitImpact({
+        observation: borderObservation,
+        alreadyIncludedInRouteMinutes: params.borderAlreadyIncludedInRoute,
+        nowIso,
+      }),
     };
   }
 }

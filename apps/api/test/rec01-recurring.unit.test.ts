@@ -190,16 +190,57 @@ test('REC-01: DRAFT approval -> explicit CPIE-gated publication, scheduler tick 
     confirmExplicitPublication: true,
   }), BadRequestException);
 
-  // Add valid fresh comparable snapshot -> explicit publication succeeds
+  // Add valid fresh comparable snapshot bound strictly to the exact occurrence & freight inputs
   const validSnapId = '22222222-2222-4222-8222-222222222222';
+  const occRow = occurrences.get(firstOccId)!;
   const now = new Date('2026-03-23T06:00:00Z');
   snapshots.set(validSnapId, {
     id: validSnapId,
     organizationId: 'org-1',
     routeStatus: 'OK',
+    currency: 'TRY',
+    vehicleProfileHash: 'vp-hash-1',
+    vehicleProfile: {},
+    selectedAlternativeId: 'alt-1',
     createdAt: new Date('2026-03-23T05:30:00Z'),
-    economicEstimates: [{ comparable: true, totalCost: '32000.00' }],
+    responseSnapshot: {
+      warnings: [],
+      alternatives: [{
+        alternativeId: 'alt-1',
+        warnings: [],
+        legs: [
+          {
+            isLoaded: true,
+            payloadKg: occRow.weightKg,
+            departureAt: (occRow.pickupAtUtc as Date).toISOString(),
+            origin: { city: 'Istanbul', countryCode: 'TR' },
+            destination: { city: 'Sofia', countryCode: 'BG' },
+          },
+          {
+            isLoaded: true,
+            payloadKg: occRow.weightKg,
+            departureAt: (occRow.pickupAtUtc as Date).toISOString(),
+            origin: { city: 'Sofia', countryCode: 'BG' },
+            destination: { city: 'Berlin', countryCode: 'DE' },
+          },
+        ],
+      }],
+    },
+    economicEstimates: [{ comparable: true, economicScope: 'FULL', coverage: 'FULL', currency: 'TRY', revenue: '45000.00', totalCost: '32000.00', lines: [{ category: 'FUEL', amount: '12000.00' }] }],
   });
+
+  // Unrelated / mismatched rate snapshot MUST be rejected
+  const mismatchSnapId = '33333333-3333-4333-8333-333333333333';
+  snapshots.set(mismatchSnapId, {
+    ...snapshots.get(validSnapId)!,
+    id: mismatchSnapId,
+    economicEstimates: [{ comparable: true, economicScope: 'FULL', coverage: 'FULL', currency: 'TRY', revenue: '99999.00', totalCost: '32000.00', lines: [{ category: 'FUEL', amount: '12000.00' }] }],
+  });
+  await assert.rejects(() => svc.publishOccurrenceFreight('org-1', 'DISPATCHER', firstOccId, {
+    cpieSnapshotId: mismatchSnapId,
+    confirmExplicitPublication: true,
+  }, now), BadRequestException);
+
   const pub = await svc.publishOccurrenceFreight('org-1', 'DISPATCHER', firstOccId, {
     cpieSnapshotId: validSnapId,
     confirmExplicitPublication: true,

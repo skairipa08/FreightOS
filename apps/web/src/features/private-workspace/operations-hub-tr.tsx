@@ -100,6 +100,19 @@ interface AssistantAnswer {
 
 interface RefuelEvalResult {
   liveStationFeedAvailable: boolean;
+  sourceMode?: string;
+  baselineSource?: string;
+  baselinePriceTryPerLitre?: string | null;
+  storedDbRowsScanned?: number;
+  stationCount?: number;
+  referencePrices?: Array<{
+    provincePlateCode: number | null;
+    provinceName: string | null;
+    priceTryPerLitre: string;
+    effectiveDate: string;
+    freshness: string;
+    warning: string;
+  }>;
   disclaimerTr: string;
   items: Array<{
     stationId: string;
@@ -114,6 +127,8 @@ interface RefuelEvalResult {
 interface ParkingBorderResult {
   liveParkingFeedAvailable: boolean;
   liveBorderFeedAvailable: boolean;
+  storedStaticParkingCount?: number;
+  storedBorderObservationCount?: number;
   parking: {
     recommendedStops: Array<{ facilityId: string; name: string; availabilityStatus: string; detourKm: number | null }>;
     rejectedStops: Array<{ facilityId: string; name: string; reasons: string[] }>;
@@ -161,7 +176,8 @@ export function OperationsHubTr() {
   const [jobForm, setJobForm] = useState({ title: '', corridorLabel: 'TR-DE', expiresAtDate: '2027-03-01', visibility: 'VERIFIED_PARTNERS' as 'TENANT_ONLY' | 'VERIFIED_PARTNERS' });
   const [rentalForm, setRentalForm] = useState({ vehicleCategory: 'TRACTOR' as 'TRACTOR' | 'SEMI_TRAILER' | 'RIGID_TRUCK' | 'REEFER_TRAILER' | 'LIGHT_COMMERCIAL', regionCity: 'Istanbul', countryCode: 'TR', startDate: '2026-12-24', endDate: '2026-12-30' });
 
-  const [fuelBasePrice, setFuelBasePrice] = useState('44.50');
+  const [fuelProvinceInput, setFuelProvinceInput] = useState('34,41,16');
+  const [borderGateCode, setBorderGateCode] = useState('KAPIKULE');
   const [fuelEval, setFuelEval] = useState<RefuelEvalResult | null>(null);
   const [parkingBorderEval, setParkingBorderEval] = useState<ParkingBorderResult | null>(null);
 
@@ -549,16 +565,20 @@ export function OperationsHubTr() {
 
   async function evaluateFuelAndParking() {
     await runAction(async (org, gen) => {
+      const plates = fuelProvinceInput
+        .split(',')
+        .map(s => Number(s.trim()))
+        .filter(n => Number.isInteger(n) && n >= 1 && n <= 81);
       const [fRes, pRes] = await Promise.all([
         apiJson<RefuelEvalResult>('/api/v1/live-data/refuel-stops/evaluate', org, gen, {
           method: 'POST',
           body: JSON.stringify({
-            baselinePriceTryPerLitre: fuelBasePrice,
+            fuelCategory: 'DIESEL',
+            ...(plates.length > 0 ? { provincePlateCodes: plates } : {}),
             litresPer100Km: 32,
             tankCapacityLitres: 800,
             remainingFuelLitres: 300,
             driverCostPerHourTry: '250.00',
-            candidates: [],
           }),
         }),
         apiJson<ParkingBorderResult>('/api/v1/live-data/parking-border/evaluate', org, gen, {
@@ -566,15 +586,15 @@ export function OperationsHubTr() {
           body: JSON.stringify({
             maxDetourKm: 15,
             hasVerifiedDriverHistory: false,
-            facilities: [],
-            borderObservation: null,
+            ...(borderGateCode.trim() ? { gateCode: borderGateCode.trim().toUpperCase() } : {}),
+            direction: 'BOTH',
             borderAlreadyIncludedInRoute: false,
           }),
         }),
       ]);
       if (fRes.ok) setFuelEval(fRes.data);
       if (pRes.ok) setParkingBorderEval(pRes.data);
-      if (fRes.ok || pRes.ok) setNoticeTr('Yakıt, park ve sınır değerlendirmesi gerçek API üzerinden çalıştırıldı.');
+      if (fRes.ok || pRes.ok) setNoticeTr('Yakıt, park ve sınır değerlendirmesi sunucu PostgreSQL kayıtları üzerinden çalıştırıldı.');
     });
   }
 
@@ -808,22 +828,25 @@ export function OperationsHubTr() {
         <section className="rounded-lg border p-4 space-y-3 text-sm">
           <h2 className="text-lg font-semibold">Yakıt Önerisi · Tır Parkı · Sınır Bekleme (LD-07C/D)</h2>
           <div className="flex flex-wrap gap-2 items-center">
-            <label htmlFor="fuel-base">Baz Motorin (TRY/L)</label>
-            <input id="fuel-base" className="rounded border px-2 py-1 w-28 bg-transparent" value={fuelBasePrice} onChange={e => setFuelBasePrice(e.target.value)} />
+            <label htmlFor="fuel-plates">Koridor Plaka Kodları</label>
+            <input id="fuel-plates" className="rounded border px-2 py-1 w-32 bg-transparent" value={fuelProvinceInput} onChange={e => setFuelProvinceInput(e.target.value)} />
+            <label htmlFor="border-gate">Sınır Kapısı</label>
+            <input id="border-gate" className="rounded border px-2 py-1 w-32 bg-transparent" value={borderGateCode} onChange={e => setBorderGateCode(e.target.value)} />
             <button type="button" className="rounded border px-3 py-1 font-medium" onClick={() => void evaluateFuelAndParking()} disabled={loading || !organizationId}>
-              API ile Değerlendir
+              Sunucudan Değerlendir
             </button>
           </div>
           {fuelEval && (
             <div className="rounded border p-3 text-xs space-y-1">
-              <p><strong>Canlı istasyon akışı:</strong> {fuelEval.liveStationFeedAvailable ? 'Açık' : 'UNAVAILABLE (Yok)'}</p>
+              <p><strong>Canlı istasyon akışı:</strong> {fuelEval.liveStationFeedAvailable ? 'Açık' : 'UNAVAILABLE (Yok)'} · <strong>Kaynak Modu:</strong> {fuelEval.sourceMode ?? 'UNAVAILABLE'}</p>
+              <p><strong>Sunucu DB satırı:</strong> {fuelEval.storedDbRowsScanned ?? 0} · <strong>İstasyon:</strong> {fuelEval.stationCount ?? 0} · <strong>Referans Medyan:</strong> {fuelEval.baselinePriceTryPerLitre ? `${fuelEval.baselinePriceTryPerLitre} TRY/L` : 'UNAVAILABLE'}</p>
               <p>{fuelEval.disclaimerTr}</p>
-              <p>Doğrulanmış istasyon adayı sayısı: {fuelEval.items.length}</p>
             </div>
           )}
           {parkingBorderEval && (
             <div className="rounded border p-3 text-xs space-y-1">
               <p><strong>Canlı park akışı:</strong> {parkingBorderEval.liveParkingFeedAvailable ? 'Açık' : 'UNAVAILABLE (Statik/Yok)'} · <strong>Canlı sınır bekleme:</strong> {parkingBorderEval.liveBorderFeedAvailable ? 'Açık' : 'UNAVAILABLE'}</p>
+              <p><strong>Kayıtlı statik park:</strong> {parkingBorderEval.storedStaticParkingCount ?? 0} · <strong>Kayıtlı sınır gözlemi:</strong> {parkingBorderEval.storedBorderObservationCount ?? 0}</p>
               <p>Sınır bekleme durumu: <strong>{parkingBorderEval.border.effectiveWaitKind}</strong> (ek süre: {parkingBorderEval.border.additionalWaitMinutes ?? 'Bilinmiyor'})</p>
               <p>Uyarılar: {[...parkingBorderEval.parking.warnings, ...parkingBorderEval.border.warnings].join(', ') || 'Yok'}</p>
             </div>
