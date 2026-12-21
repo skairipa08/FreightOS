@@ -23,6 +23,7 @@ import { OrganizationManagementModule } from './organization-management';
 import { FinanceModule } from './finance';
 import { CatalogModule } from './catalog';
 import { MarketplaceModule } from './marketplace';
+import { DriverMarketplaceModule } from './driver-marketplace';
 import { MatchingModule } from './matching';
 import { RecurringModule } from './recurring';
 import { RoutingModule } from './routing';
