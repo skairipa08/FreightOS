@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | SEC-00-FIX |
-| Aktif Git dalı | codex/sec-00 |
-| Başlangıç commit'i | 484ba73 |
-| Son checkpoint commit'i | docs: verify SEC-00 isolated runtime and upstream manifests |
-| Görev başlangıç zamanı | 2026-12-21T15:16:48+03:00 |
-| Son güncelleme zamanı | 2026-12-21T18:56:57+03:00 |
-| Görev durumu | AVAILABLE |
+| Aktif sprint | SEC-0.5 |
+| Aktif Git dalı | codex/sec-0.5 |
+| Başlangıç commit'i | 510085535c9be9c8c3cf0afb5fd661f3c171c645 |
+| Son checkpoint commit'i | docs: record SEC-0.5 security baseline evidence |
+| Görev başlangıç zamanı | 2026-12-21T19:01:00+03:00 |
+| Son güncelleme zamanı | 2026-12-21T19:07:00+03:00 |
+| Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | D:/fos-sec00 |
-| Sonraki görev | Independent review |
+| Sonraki görev | Independent SEC-0.5 review |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -828,3 +828,7 @@ Base 484ba73 on codex/sec-00. See docs/sec00/TOOLCHAIN.md for installation evide
 ## 2026-12-21T18:56:57+03:00 SEC-00-FIX · Codex
 
 Resumed 32a0a427. Runtime blockers cleared. Fixture and upstream checks passed. See docs/sec00/TOOLCHAIN.md. Independent review pending. No baseline started.
+
+## 2026-12-21T19:07:00+03:00 SEC-0.5 · Codex · REVIEW_REQUIRED
+
+D:/fos-sec00 and codex/sec-0.5. Accepted SEC-00 parent 510085535c9be9c8c3cf0afb5fd661f3c171c645. Audit target 484ba73e5bbc0b28848c4d40538d1649c49a0d54 with successful target Quality run 50660367866. The main worktree and separate development branches were preserved. See [SEC-0.5 results](docs/security/BASELINE.md) for verification and gaps. Four high and three medium findings await independent review. Raw evidence remains in the ignored audit directory. No product code, database, dependencies, production gates, provider integrations, merge, PR or deployment changed. Application build, migration, integration and E2E were not run locally. SEC-01 remains pending independent review.
