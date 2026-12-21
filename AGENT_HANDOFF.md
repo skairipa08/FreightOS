@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Antigravity |
-| Model | Gemini |
-| Aktif sprint | MAIN CONSOLIDATION (`origin/ld_fix_03_economic_closure` `dbd0d00` → `main`) |
-| Aktif Git dalı | `integration/main-consolidation-20261220` |
-| Başlangıç commit'i | `065dfd6` (`origin/main`) + `dbd0d00` (`origin/ld_fix_03_economic_closure`, PR #42) |
-| Son checkpoint commit'i | `integration/main-consolidation-20261220` (doğrulanmış `returnCompare` canlı dinamik bağlam + PR merge) |
-| Görev başlangıç zamanı | 2026-12-20T20:41:59+03:00 |
-| Son güncelleme zamanı | 2026-12-20T20:52:30+03:00 |
+| Aktif ajan | Codex |
+| Model | GPT-6 |
+| Aktif sprint | SEC-00 |
+| Aktif Git dalı | codex/sec-00 |
+| Başlangıç commit'i | 484ba73 |
+| Son checkpoint commit'i | docs: pin and verify isolated SEC-00 toolchain |
+| Görev başlangıç zamanı | 2026-12-21T15:16:48+03:00 |
+| Son güncelleme zamanı | 2026-12-21T15:20:48+03:00 |
 | Görev durumu | AVAILABLE |
-| Aktif çalışma alanı | `D:\FreightOS` (`main` dalına senkronize) |
-| Sonraki görev | Ticari/hukuki NO-GO kapılarının kapanışı (`LIVE_DATA_PRODUCTION_GATE=false`), canlı API anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo ticari onayı) ve ayrı birleştirilmemiş dalların (`kratos-lead-engine`, `global_localization_turkish_policy`, `integration/master-stabilization-v1`) gerekirse ayrı PR'larla değerlendirilmesi. |
+| Aktif çalışma alanı | D:/fos-sec00 |
+| Sonraki görev | Independent review |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -820,3 +820,7 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Kapanan denetim açığı (`returnCompare`):** `apps/api/src/routing.ts` içinde `loadLiveDynamicContext` ayrıştırıldı ve doğrudan `returnCompare()` uç noktası kanonik `liveDynamicContext` bağlamını `TruckRoutingEngine.compareReturnLoads` metoduna geçirecek şekilde bağlandı. `packages/routing/src/engine.ts` içinde `compareReturnLoads` artık gömülü olmayan İstanbul geçişlerinde İBB canlı gecikmesini `calendarDurationMinutes`/`arrivalAt`/`durationBreakdown` üzerine uygularken `trafficDelayIncludedInEta: true` segmentlerinde çift sayımı engeller (`DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED`). Regresyon testi `apps/api/test/ld-fix-03.unit.test.ts` dosyasına eklendi.
 - **Doğrulama kanıtları (tek temiz geçiş):** `pnpm build` (8 paket PASS, `web` 55/55), `pnpm typecheck` PASS, `pnpm lint` PASS, `pnpm test` (`131/131` PASS), Python gateway (`test_gateway_audit.py` `9/9`, `infrastructure/marmara` `3/3` PASS), `pnpm test:migration` (`32/32` temiz kurulum + yükseltme PASS, Docker PG17.5+PostGIS 3.5.2), `pnpm test:integration` (`18/18` paket PASS), `pnpm test:e2e:backend` (`10/10` PASS), `pnpm test:e2e` (`41/41` PASS). PR #42 GitHub Actions `quality` kontrolleri her iki iş için PASS (`8m44s`, `8m14s`).
 - **Kapı durumu:** `LIVE_DATA_PRODUCTION_GATE=false`, ticari yayın kararı **NO-GO**. Ücretli satın alma, kamuya açık dağıtım veya veri silme yapılmadı.
+
+## 2026-12-21T15:20:48+03:00 SEC-00 · Codex · independent review pending
+
+Base 484ba73 on codex/sec-00. See docs/sec00/TOOLCHAIN.md for installation evidence, runtime blockers and scope. No product scans or release gate changes. Stop pending independent review.

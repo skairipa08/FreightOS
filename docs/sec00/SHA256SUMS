@@ -1,0 +1,11 @@
+API-Security 5c7f79e65e60e5d153f1f10c4cc51bb064b4ab7fa46c976e515120d80b853509 https://codeload.github.com/OWASP/API-Security/zip/33cea37b2ffde3e2e62f6b5d79a029a22a846633
+ASVS 5144b65885f1b53e32061d0f74744714281f425c198f31920dfae6aaef124209 https://codeload.github.com/OWASP/ASVS/zip/55c2dab2cbfc9b80c8e838c114febf3b9dea733d
+CheatSheetSeries c43cfca3ec9ad402ebedc97638f95c9f95ffe73dc69f613ee81e73e45bab53ea https://codeload.github.com/OWASP/CheatSheetSeries/zip/9b44ea2c3c0cda4ae91bfb46874151cdf60c2dd0
+clamav 90169f5e551010bfbd0208b50d9b2fa8988ef396cccbd46b0cc8cae03e22a4a4 https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.5/clamav-1.5.5.win.x64.zip
+gitleaks d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip
+java 739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795 https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_x64_windows_hotspot_17.0.21.1_2.zip
+osv-scanner ab2fb619a98d3288f99d275e4076054abf70d0acdc79b27a88c083533d2aed47 https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_windows_amd64.exe
+pgtap c3a073b5b6f1832245dc138d4aec9f939f04785d521950b41af3286103861d02 https://codeload.github.com/theory/pgtap/zip/refs/tags/v1.3.4
+trivy a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_windows-64bit.zip
+wstg 3dbf7fe9b35c6e9b5b22fd85bf1a457d37f9953b468e77e08d04226c46427e18 https://codeload.github.com/OWASP/wstg/zip/83264b8cae38be12d25e4fc019200a4f9cc3fc5c
+zaproxy 128968bed4afebc7bc4d6170d34d31927f69e2b52913b164450c8567eef7100e https://github.com/zaproxy/zaproxy/releases/download/v2.17.1/ZAP_2.17.1_Crossplatform.zip
