@@ -4,19 +4,21 @@ import { fromBufferPromise } from 'yauzl';
 
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 2000;
-const MAX_XLSX_ENTRIES = 512;
-const MAX_XLSX_ENTRY_BYTES = 16 * 1024 * 1024;
-const MAX_XLSX_TOTAL_BYTES = 32 * 1024 * 1024;
+const XLSX_ARCHIVE_LIMITS = {
+  entries: 512,
+  entryBytes: 16 * 1024 * 1024,
+  totalBytes: 32 * 1024 * 1024,
+};
 
-async function validateXlsxArchive(bytes: Buffer): Promise<void> {
+export async function validateXlsxArchive(bytes: Buffer, limits = XLSX_ARCHIVE_LIMITS): Promise<void> {
   const archive = await fromBufferPromise(bytes, { strictFileNames: true, validateEntrySizes: true });
-  if (archive.entryCount > MAX_XLSX_ENTRIES) throw new Error('XLSX_ARCHIVE_LIMIT');
+  if (archive.entryCount > limits.entries) throw new Error('XLSX_ARCHIVE_LIMIT');
 
   const names = new Set<string>();
   let expandedBytes = 0;
   for await (const entry of archive.eachEntry()) {
     expandedBytes += entry.uncompressedSize;
-    if (entry.uncompressedSize > MAX_XLSX_ENTRY_BYTES || expandedBytes > MAX_XLSX_TOTAL_BYTES) {
+    if (entry.uncompressedSize > limits.entryBytes || expandedBytes > limits.totalBytes) {
       throw new Error('XLSX_ARCHIVE_LIMIT');
     }
     if (names.has(entry.fileName)) throw new Error('INVALID_XLSX_ARCHIVE');

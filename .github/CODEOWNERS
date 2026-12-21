@@ -1,0 +1,8 @@
+# Independent security review for workflow, scanner and policy changes.
+/.github/ @skairipa08
+/scripts/security/ @skairipa08
+/docs/sec00/ @skairipa08
+/docs/security/ @skairipa08
+/infrastructure/deploy/ @skairipa08
+/infrastructure/compose.yaml @skairipa08
+/infrastructure/valhalla/ @skairipa08

@@ -16,4 +16,13 @@ The Zizmor checkout-hygiene annotation, Semgrep candidates, Gitleaks history can
 
 ## SEC-01 disposition
 
-The table above is the accepted SEC-0.5 observation. See the [SEC-01 report](SEC01.md) for current status and validation and [image comparison](SEC01_IMAGES.md) for remaining advisories. SEC05-01 through SEC05-04 are fixed in the branch. SEC05-05 requires verified branch rules and signing readiness. SEC05-06 retains open image advisories. SEC05-07 has pinned upstream inputs and pending final artifact trust evidence.
+The table above preserves the accepted SEC-0.5 observations. The current dispositions are below.
+
+| Finding | Current disposition |
+|---|---|
+| SEC05-01 to SEC05-04 | Fixed on PR #56. Added XLSX budget, sparse-sheet and concurrent request verification. |
+| SEC05-05 | Main ruleset 30139330 is active with independent approval, stale approval dismissal, required Quality and Security checks, force-push and deletion blocks, and the owner PR-only bypass. Forward-only signatures are pending verified Codex and Antigravity signing compatibility. |
+| SEC05-06 | Open. Image gates block new High/Critical matches and block all open High/Critical matches for release. Reviewed existing findings remain visible and expire. Residual advisories carry into SEC-09. |
+| SEC05-07 | Upstream inputs pinned. Final artifact identity, signed provenance and verification remain open for SEC-09. |
+
+See [SEC-01-FIX evidence](SEC01_FIX.md), [SEC-09 release blockers](SEC09_RELEASE_BLOCKERS.md) and the unchanged [SEC01-EX01](SEC01_TOOLCHAIN_EXCEPTION.md).

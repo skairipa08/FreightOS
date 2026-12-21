@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | SEC-01 |
+| Aktif sprint | SEC-01-FIX |
 | Aktif Git dalı | codex/sec-01 |
-| Başlangıç commit'i | 59ca349ad9be426292a837297e5b85bf20c4a9e8 |
-| Son checkpoint commit'i | fix(security): harden supply chain and CI |
+| Başlangıç commit'i | 9bebe14133267ab2eeb0bd1ce1390c04d895cb55 |
+| Son checkpoint commit'i | fix(security): enforce reviewed scanner and image gates |
 | Görev başlangıç zamanı | 2026-12-21T19:18:00+03:00 |
-| Son güncelleme zamanı | 2026-12-21T19:32:08+03:00 |
+| Son güncelleme zamanı | 2026-12-21T20:06:13+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | D:/fos-sec00 |
-| Sonraki görev | Independent SEC-01 review |
+| Sonraki görev | Independent SEC-01-FIX review |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -836,3 +836,7 @@ D:/fos-sec00 and codex/sec-0.5. Accepted SEC-00 parent 510085535c9be9c8c3cf0afb5
 ## 2026-12-21T19:32:08+03:00 SEC-01 · Codex · REVIEW_REQUIRED
 
 Branch codex/sec-01 in D:/fos-sec00, accepted SEC-0.5 parent 59ca349ad9be426292a837297e5b85bf20c4a9e8 and product base 484ba73e5bbc0b28848c4d40538d1649c49a0d54. See [SEC-01](docs/security/SEC01.md) for completed tests and release blockers. Verify published checks and effective branch rules at handoff. Preserve NO-GO, concurrent branches and unsigned history. Independent review required. SEC-02 has not started.
+
+## 2026-12-21T20:06:13+03:00 SEC-01-FIX · Codex · REVIEW_REQUIRED
+
+D:/fos-sec00 and codex/sec-01. Continued PR #56 at 9bebe14133267ab2eeb0bd1ce1390c04d895cb55. See [review corrections](docs/security/SEC01_FIX.md) and [SEC-09 blockers](docs/security/SEC09_RELEASE_BLOCKERS.md). Active main ruleset 30139330 and owner emergency bypass preserved. Signing remains pending. Evidence is on the PR, with independent review required before SEC-02.

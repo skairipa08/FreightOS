@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createApp } from '../src/app';
 import { Database } from '../src/database';
+import { buildXlsxBuffer } from '../src/data-portability-helpers';
 import supertest from 'supertest';
-import { errorSchema, freightSchema, identitySchema, organizationsPageSchema } from '@freightos/contracts';
+import { dataImportJobViewSchema, errorSchema, freightSchema, identitySchema, organizationsPageSchema } from '@freightos/contracts';
 
 const origin = 'http://127.0.0.1:3102';
 const api = '/api/v1';
@@ -113,6 +114,38 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     await server.get(api + '/organizations/' + north).set('Cookie', southCookie).expect(404);
     await server.post(api + '/freight-listings').set('Cookie', viewerCookie).set('Origin', origin)
       .set('X-Organization-Id', north).send(input).expect(403);
+  });
+
+  await t.test('concurrent XLSX previews isolate tenant state and reject an invalid workbook', async () => {
+    const imports = api + '/data-portability/imports';
+    const bytes = await buildXlsxBuffer('Customers', [{ key: 'name', header: 'Unvan' }], [{ name: 'Synthetic Freighter' }]);
+    const request = {
+      dataset: 'CUSTOMERS',
+      fileName: 'customers.xlsx',
+      base64Content: bytes.toString('base64'),
+      idempotencyKey: randomUUID(),
+    };
+    const preview = (cookie: string, scope: string) => server.post(imports + '/preview')
+      .set('Origin', origin).set('Cookie', cookie).set('X-Organization-Id', scope);
+    const organizations = { organizationId: { in: [north, south] } };
+    const before = await db.customerRecord.count({ where: organizations });
+    const [first, second] = await Promise.all([
+      preview(northCookie, north).send(request).expect(201),
+      preview(southCookie, south).send(request).expect(201),
+      preview(northCookie, north).send({
+        ...request,
+        base64Content: bytes.subarray(0, 60).toString('base64'),
+        idempotencyKey: randomUUID(),
+      }).expect(400),
+    ]);
+    const northJob = dataImportJobViewSchema.parse(first.body);
+    const southJob = dataImportJobViewSchema.parse(second.body);
+    assert.equal(northJob.validRows, 1);
+    assert.equal(southJob.validRows, 1);
+    assert.notEqual(northJob.id, southJob.id);
+    await server.get(imports + '/' + northJob.id).set('Cookie', southCookie).set('X-Organization-Id', south).expect(404);
+    await server.get(imports + '/' + southJob.id).set('Cookie', northCookie).set('X-Organization-Id', north).expect(404);
+    assert.equal(await db.customerRecord.count({ where: organizations }), before);
   });
 
   await t.test('yük doğrulaması, oluşturma, okuma, düzenleme ve sürüm çakışması', async () => {

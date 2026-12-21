@@ -59,12 +59,17 @@ else
 fi
 gate zizmor zizmor --offline --format json .github/workflows
 mkdir -p "$reports/semgrep-home"
-gate semgrep env -i PATH="$PATH" HOME="$reports/semgrep-home" LANG=C.UTF-8 \
-  semgrep scan --config p/default --metrics off --disable-version-check --error \
-  --max-target-bytes 5000000 "${semgrep_base[@]}" --json --output "$reports/semgrep.json" \
-  apps/api/src apps/web/src apps/web/public packages infrastructure scripts
-if [[ -f "$reports/semgrep.json" ]]; then
-  jq -r '"Semgrep parser/scan diagnostics: \(.errors | length)"' "$reports/semgrep.json"
+if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+  --max-time 60 https://semgrep.dev/c/p/default -o "$reports/semgrep-rules.yaml" \
+  && (cd "$reports" && sha256sum --check "$GITHUB_WORKSPACE/scripts/security/semgrep-rules.sha256"); then
+  gate semgrep env -i PATH="$PATH" HOME="$reports/semgrep-home" LANG=C.UTF-8 \
+    semgrep scan --config "$reports/semgrep-rules.yaml" --metrics off --disable-version-check --error \
+    --timeout 20 --max-target-bytes 5000000 "${semgrep_base[@]}" --json --output "$reports/semgrep.json" \
+    apps/api/src apps/web/src apps/web/public packages infrastructure scripts
+  python3 scripts/security/semgrep-gate.py "$reports/semgrep.json" || status=1
+else
+  printf 'Semgrep rules could not be verified against the reviewed snapshot hash.\n'
+  status=1
 fi
 gate sbom trivy fs --scanners vuln --format cyclonedx --output "$reports/sbom/workspace.cdx.json" .
 exit "$status"
