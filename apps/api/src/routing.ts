@@ -82,6 +82,8 @@ import {
   type RoutingFinanceContext,
   type RoutingProviderAdapter,
   type VehicleProfileAssetInput,
+  canRecommendRoute,
+  deduplicateAndTagAlternatives,
 } from '@freightos/routing';
 import { TomtomEconomics } from './tomtom-economics';
 import { randomUUID } from 'node:crypto';
@@ -331,7 +333,7 @@ export class RoutingService {
       }
       return a.alternativeId.localeCompare(b.alternativeId);
     });
-    const opsSelectedId = opsSorted[0]?.alternativeId ?? null;
+    const opsSelectedId = opsSorted.find(canRecommendRoute)?.alternativeId ?? null;
 
     const redactToll = (ts: RouteCalculateResponse['alternatives'][number]['tollSummary']) => ({
       ...ts,
@@ -518,6 +520,7 @@ export class RoutingService {
     const axleCount = trailer ? (space?.axleLimitsKg && trailerTech?.space?.axleLimitsKg
       ? space.axleLimitsKg.length + trailerTech.space.axleLimitsKg.length : null)
       : space?.axleLimitsKg?.length ?? motorCat?.technical?.axleCount ?? null;
+    if (axleCount != null && (axleCount < 2 || axleCount > 20)) throw new BadRequestException('INVALID_TRUCK_AXLE_COUNT');
     const vehicleAsset: VehicleProfileAssetInput = {
       vehicleId: vehicle?.id ?? null,
       vehicleType: vehicle?.type ?? 'TRACTOR',
@@ -1194,7 +1197,7 @@ export class RoutingService {
         },
       });
 
-      const selectedAlt = response.alternatives.find(a => a.alternativeId === response.selectedAlternativeId) ?? response.alternatives[0];
+      const selectedAlt = response.alternatives.find(a => a.alternativeId === response.selectedAlternativeId);
       const snapshotId = randomUUID();
       await tx.routeSnapshot.create({
         data: {
@@ -1218,7 +1221,7 @@ export class RoutingService {
           currency: input.currency,
           totalDistanceKm: selectedAlt ? selectedAlt.totalDistanceKm.toFixed(3) : null,
           tollAmount: selectedAlt?.tollSummary.completeTotalAmount ?? null,
-          selectedAlternativeId: selectedAlt?.alternativeId ?? null,
+          selectedAlternativeId: response.selectedAlternativeId,
           revisionNumber: 1,
           recalculationIterations: selectedAlt?.recalculationReport?.iterationsRun ?? 1,
           recalculationConverged: selectedAlt?.recalculationReport?.converged ?? true,
@@ -1586,6 +1589,7 @@ export class RoutingService {
       const snap = await tx.routeSnapshot.findFirst({
         where: { id: parsedSnap.data, organizationId: orgId },
         include: {
+          request: { select: { criteria: true } },
           alternatives: {
             include: {
               legs: { include: { segments: true } },
@@ -1641,12 +1645,16 @@ export class RoutingService {
       // CRITICAL IMMUTABILITY FIX: Never mutate the original RouteSnapshot, its TollChargeEvent rows,
       // or its RouteEconomicEstimate! Create a versioned child snapshot revision with recomputed CPIE economics.
       const resp = routeCalculateResponseSchema.parse(snap.responseSnapshot);
-      const updatedAlts = resp.alternatives.map(alt => {
+      const targetKey = snap.alternatives.find(a => a.id === targetEventRow.alternativeId)?.alternativeKey;
+      const revised = resp.alternatives.map(alt => {
+        if (alt.alternativeId !== targetKey) return alt;
         if (!alt.tollSummary.events.some(e => e.chargeEventId === targetEventRow.chargeEventId)) return alt;
         const nextEvents = alt.tollSummary.events.map(e =>
           e.chargeEventId === targetEventRow.chargeEventId ? updated : e,
         );
-        const allPriced = nextEvents.every(e => e.normalizedAmount !== null && e.coverageStatus !== 'UNAVAILABLE');
+        const allPriced = alt.tollSummary.coverageStatus === 'VERIFIED_PRICED'
+          && alt.tollSummary.unknownTollKm === 0
+          && nextEvents.every(e => e.normalizedAmount !== null && e.coverageStatus === 'VERIFIED_PRICED');
         const sumKnown = nextEvents.reduce(
           (acc, e) => (e.normalizedAmount !== null ? acc.add(e.normalizedAmount) : acc),
           decimal(0),
@@ -1683,9 +1691,17 @@ export class RoutingService {
           ...alt,
           tollSummary: nextTollSummary,
           economicSummary: recalculatedEcon,
+          statusMatrix: alt.statusMatrix ? {
+            ...alt.statusMatrix, tollCoverage: nextTollSummary.coverageStatus, economicScope: recalculatedEcon.economicScope,
+          } : alt.statusMatrix,
         };
       });
 
+      const criteria = snap.request?.criteria;
+      const objectives = routeCalculateRequestSchema.shape.objectives.parse(
+        criteria && typeof criteria === 'object' && !Array.isArray(criteria) ? criteria.objectives : undefined,
+      );
+      const updatedAlts = deduplicateAndTagAlternatives(revised, objectives);
       const rootParentId = snap.parentSnapshotId ?? snap.id;
       const revAgg = await tx.routeSnapshot.aggregate({
         where: { OR: [{ id: rootParentId }, { parentSnapshotId: rootParentId }] },
@@ -1693,14 +1709,16 @@ export class RoutingService {
       });
       const nextRev = (revAgg._max.revisionNumber ?? snap.revisionNumber ?? 1) + 1;
       const newSnapshotId = randomUUID();
-      const selectedAlt = updatedAlts.find(a => a.alternativeId === resp.selectedAlternativeId) ?? updatedAlts[0];
+      const selectedAlt = updatedAlts.find(a => a.isRecommended);
       const updatedResp: RouteCalculateResponse = {
         ...resp,
         snapshotId: newSnapshotId,
         parentSnapshotId: snap.id,
         revisionNumber: nextRev,
         evaluatedAt: nowIso,
+        status: updatedAlts.some(a => !canRecommendRoute(a)) ? 'PARTIAL' : resp.status,
         alternatives: updatedAlts,
+        selectedAlternativeId: selectedAlt?.alternativeId ?? null,
       };
 
       await tx.routeSnapshot.create({
@@ -1721,19 +1739,19 @@ export class RoutingService {
           providerId: snap.providerId,
           providerVersion: snap.providerVersion,
           dataSourceKind: snap.dataSourceKind,
-          routeStatus: snap.routeStatus,
+          routeStatus: updatedResp.status,
           vehicleProfileHash: snap.vehicleProfileHash,
           vehicleProfile: json(snap.vehicleProfile),
           cpieEngineVersion: snap.cpieEngineVersion,
           currency: snap.currency,
-          totalDistanceKm: snap.totalDistanceKm,
+          totalDistanceKm: selectedAlt?.totalDistanceKm.toFixed(3) ?? null,
           tollAmount: selectedAlt?.tollSummary.completeTotalAmount ?? null,
-          selectedAlternativeId: snap.selectedAlternativeId,
+          selectedAlternativeId: updatedResp.selectedAlternativeId,
           recalculationIterations: snap.recalculationIterations,
           recalculationConverged: snap.recalculationConverged,
-          trafficCoverageStatus: snap.trafficCoverageStatus,
-          weatherCoverageStatus: snap.weatherCoverageStatus,
-          driverComplianceStatus: snap.driverComplianceStatus,
+          trafficCoverageStatus: selectedAlt?.trafficSummary?.coverageStatus ?? 'UNAVAILABLE',
+          weatherCoverageStatus: selectedAlt?.weatherSummary?.coverageStatus ?? 'UNAVAILABLE',
+          driverComplianceStatus: selectedAlt?.driverCompliance?.complianceStatus ?? 'UNVERIFIED_NOT_CALCULATED',
           responseSnapshot: json(updatedResp),
         },
       });

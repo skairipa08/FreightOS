@@ -451,3 +451,33 @@ test('LD-04: estimateRouteFuelAndRefueling rejects stale/unauthorized fuel and p
   assert.equal(missingResult.estimatedCostTry, null);
   assert.ok(missingResult.missingComponents.includes('FUEL_PRICE_DIESEL_UNAVAILABLE'));
 });
+
+test('RE-FIX-01 rejects invalid geometry before assigning HGS classes', () => {
+  for (const totalAxleCount of [0, 1, -1, 2.5, NaN, Infinity, 21]) {
+    assert.equal(mapTruckProfileToKgmClass({ totalAxleCount }), null);
+    assert.equal(mapTruckProfileToKgmClass({ totalAxleCount, isMotorcycle: true }), null);
+  }
+  for (const wheelbaseMm of [0, -1, NaN, Infinity, 3199.5]) {
+    assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 2, wheelbaseMm }), null);
+  }
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 2, wheelbaseMm: 3199 }), 1);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 2, wheelbaseMm: 3200 }), 2);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 3, isMotorcycle: true }), null);
+  assert.equal(mapTruckProfileToKgmClass({ totalAxleCount: 2, isMotorcycle: true }), 6);
+});
+
+test('RE-FIX-01 local inclusive tariff dates, replay and separate crossings', () => {
+  const row = { ...SAMPLE_MATRIX[0]!, effectiveTo: '2026-07-01' };
+  const passage = { ...row, isBridgeOnly: true, passageId: 'a', crossingAtIso: '2026-06-30T21:00:00Z' };
+  const run = (...passages: typeof passage[]) => evaluateTurkishKgmTariffEvents({
+    passages, matrix: [row], vehicleClass: 4, targetCurrency: 'TRY', day: '2026-07-01', exchange: [],
+  });
+  assert.equal(run(passage, passage).totalKnownTry, '2925.00');
+  assert.equal(run(passage, { ...passage, passageId: 'b', crossingAtIso: '2026-07-01T20:59:59Z' }).totalKnownTry, '5850.00');
+  for (const crossingAtIso of ['2026-06-30T20:59:59Z', '2026-07-01T21:00:00Z', '2026-07-01bad']) {
+    const result = run({ ...passage, crossingAtIso });
+    assert.equal(result.events.length, 0);
+    assert.equal(result.unresolvedPassages.length, 1);
+    assert.equal(run(passage, { ...passage, passageId: 'missing', crossingAtIso }).coverageStatus, 'PARTIAL');
+  }
+});

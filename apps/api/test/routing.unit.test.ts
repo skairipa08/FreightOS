@@ -1,5 +1,5 @@
 import { CustomRoutingAdapter } from '@freightos/routing';
-import { routeCalculateResponseSchema } from '@freightos/contracts';
+import { routeCalculateRequestSchema, routeCalculateResponseSchema } from '@freightos/contracts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -412,6 +412,18 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
     assert.equal(missingToll.coverageStatus, 'UNAVAILABLE');
     assert.equal(missingToll.completeTotalAmount, null);
 
+    const priced = { ...missingToll.events[0]!, amount: '12.34', coverageStatus: 'VERIFIED_PRICED' as const };
+    const sum = (...rawEvents: typeof missingToll.events) => evaluateTolls({
+      rawEvents, countryStats: [{ countryCode: 'TR', distanceKm: 5, tollRoadKm: 5, freeRoadKm: 0, unknownTollKm: 0 }],
+      targetCurrency: 'TRY', day: '2026-12-15', exchange: [], existingVignettes: [], providerCapability: cap,
+    });
+    assert.equal(sum(priced, priced).knownTotalAmount, '12.34');
+    assert.equal(sum(priced, { ...priced, crossingAt: '2026-12-15T14:00:00Z' }).knownTotalAmount, '24.68');
+    const partial = sum(priced, { ...missingToll.events[0]!, chargeEventId: 'unknown' });
+    assert.equal(partial.coverageStatus, 'PARTIAL');
+    assert.equal(partial.knownTotalAmount, '12.34');
+    assert.equal(partial.completeTotalAmount, null);
+
     // R14: verified free road CAN produce 0.00
     const freeRoad = evaluateTolls({
       rawEvents: [],
@@ -777,3 +789,42 @@ if (process.env.MARMARA_LOCAL_TEST === '1') {
     }
   });
 }
+
+test('RE-FIX-01 separates route coverage from complete costs and physical feasibility', async () => {
+  const measured = routeCalculateRequestSchema.shape.measuredTruck;
+  for (const axleCount of [1, 2.5, 21]) {
+    assert.equal(measured.safeParse({ axleCount }).success, false);
+    assert.throws(() => buildTruckRouteProfile(baseAsset({ axleCount })), /INVALID_TRUCK_AXLE_COUNT/);
+  }
+  assert.ok(measured.safeParse({ axleCount: 2, wheelbaseMm: 3200 }).success);
+  const response = await makeEngine().calculateRoutes({
+    pickupLocation: { kind: 'CITY_COUNTRY', city: 'Munich', country: 'DE' },
+    deliveryLocation: { kind: 'CITY_COUNTRY', city: 'Lyon', country: 'FR' },
+    waypoints: [], payloadKg: 18000, currency: 'EUR', objectives: ['FASTEST', 'LOWEST_ECONOMIC_COST'],
+    avoidTolls: false, avoidFerry: false, avoidCountries: [], existingVignettes: [],
+    allowFallbackProvider: false, exchange: [], variableOnly: false, persistSnapshot: false,
+  }, { tenantId: ORG_ID, vehicleAsset: baseAsset(), finance: baseFinance(), nowIso: '2026-12-15T06:00:00Z' });
+  const alt = response.alternatives[0]!;
+  assert.equal(alt.economicSummary?.economicScope, 'FULL');
+  assert.equal(response.status, 'PARTIAL');
+  assert.equal(response.selectedAlternativeId, null);
+  assert.equal(alt.isRecommended, false);
+  assert.ok(!alt.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
+  const original = structuredClone(alt);
+  const precise = { ...alt, routeConfidence: 'VERIFIED_TRUCK_ROUTE' as const };
+  for (const candidate of [
+    { ...precise, warnings: ['ROUTE_INELIGIBLE_BLOCKING_CLOSURE'] },
+    { ...precise, restrictions: { ...alt.restrictions, vehicleRestrictionsChecked: false } },
+    { ...precise, tollSummary: { ...alt.tollSummary, completeTotalAmount: null } },
+    ...(['PARTIAL', 'UNAVAILABLE'] as const).map(coverageStatus => ({
+      ...precise, tollSummary: { ...alt.tollSummary, coverageStatus, completeTotalAmount: null },
+    })),
+  ]) {
+    for (const viewer of [true, false]) {
+      const [result] = deduplicateAndTagAlternatives([candidate], ['FASTEST', 'LOWEST_ECONOMIC_COST'], viewer);
+      assert.equal(result!.isRecommended, false);
+      assert.ok(!result!.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
+    }
+  }
+  assert.deepEqual(alt, original);
+});

@@ -81,6 +81,15 @@ def _init_ld03_db(db_path: str) -> None:
 
 
 class GatewayAuditTests(unittest.TestCase):
+    def test_truck_hgs_geometry(self):
+        for axles in [None, 0, 1, 2.5, 3.5, 21, True, "3"]:
+            self.assertIsNone(gateway.tariff_class(axles, 3200))
+        for wheelbase in [None, -1, 3199.5, True]:
+            self.assertIsNone(gateway.tariff_class(2, wheelbase))
+        for axles, wb, expected in [(2, 3199, 1), (2, 3200, 2), (3, None, 3),
+                                     (4, None, 4), (5, None, 4), (6, None, 5)]:
+            self.assertEqual(gateway.tariff_class(axles, wb), expected)
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.tmp.name, "tolls.sqlite")

@@ -59,6 +59,8 @@ export function evaluateTolls(params: EvaluateTollsParams): TollSummary {
     providerCapability,
   } = params;
 
+  // Provider event IDs may restart on each leg. Only collapse exact, timed replays.
+  const seenCharges = new Set<string>();
   const processedEvents: TollChargeEvent[] = [];
   const seenVignetteKeys = new Set<string>();
   let vignetteDeduplicatedCount = 0;
@@ -74,6 +76,13 @@ export function evaluateTolls(params: EvaluateTollsParams): TollSummary {
       continue;
     }
 
+    if (event.chargeType !== 'VIGNETTE' && event.crossingAt && event.chargeEventId) {
+      const key = JSON.stringify([event.source, event.country, event.chargeEventId, event.chargeKey,
+        event.segmentId, event.crossingAt, event.tariffVersion, event.chargeType, event.vehicleClass,
+        event.amount, event.currency, event.coverageStatus]);
+      if (seenCharges.has(key)) continue;
+      seenCharges.add(key);
+    }
     const countryUpper = event.country.toUpperCase();
     const crossingIso = event.crossingAt ?? `${day}T00:00:00Z`;
     const crossingMs = Date.parse(crossingIso);
@@ -219,7 +228,8 @@ export function evaluateTolls(params: EvaluateTollsParams): TollSummary {
   const unknownTollKm = countryStats.reduce((sum, c) => sum + c.unknownTollKm, 0);
 
   let overallStatus: TollCoverageStatus;
-  if (hasUnresolvedTollWarning) {
+  const unmatchedEvent = processedEvents.some(event => !countryStats.some(stat => stat.countryCode.toUpperCase() === event.country));
+  if (hasUnresolvedTollWarning || unmatchedEvent) {
     overallStatus = processedEvents.some(e => e.normalizedAmount !== null) ? 'PARTIAL' : 'UNAVAILABLE';
   } else if (countryTotals.length === 0 && processedEvents.length === 0) {
     overallStatus = 'UNAVAILABLE';

@@ -370,6 +370,11 @@ test('AUD-32: origin-only fuel price on a 5-province corridor is PARTIAL (never 
   assert.ok(res.missingComponents.includes('PARTIAL_PROVINCE_FUEL_COVERAGE'));
 });
 
+const checkedTruck = {
+  totalHeightMm: 3900, totalWidthMm: 2500, totalLengthMm: 16500, technicalMaxCombinationKg: 40000,
+  axleCount: 5, payloadKg: 18000,
+};
+
 test('AUD-03/33: incomplete toll (PARTIAL) cannot win LOWEST_ECONOMIC_COST even with lower displayed cost', async () => {
   const baseCap = {
     ...DEFAULT_PROVIDER_CAPABILITIES.CUSTOM,
@@ -505,7 +510,7 @@ test('AUD-03/33: incomplete toll (PARTIAL) cannot win LOWEST_ECONOMIC_COST even 
               },
             ],
             restrictionSignals: [],
-            checkedDimensions: ['height', 'width', 'length', 'weight'],
+            checkedDimensions: ['HEIGHT', 'WIDTH', 'LENGTH', 'WEIGHT'],
             warnings: ['TOLL_COVERAGE_PARTIAL'],
           },
           {
@@ -563,7 +568,7 @@ test('AUD-03/33: incomplete toll (PARTIAL) cannot win LOWEST_ECONOMIC_COST even 
               },
             ],
             restrictionSignals: [],
-            checkedDimensions: ['height', 'width', 'length', 'weight'],
+            checkedDimensions: ['HEIGHT', 'WIDTH', 'LENGTH', 'WEIGHT'],
             warnings: [],
           },
         ],
@@ -604,6 +609,7 @@ test('AUD-03/33: incomplete toll (PARTIAL) cannot win LOWEST_ECONOMIC_COST even 
       }),
     },
     {
+      vehicleAsset: checkedTruck,
       tenantId: 't1',
       nowIso: '2026-12-20T09:00:00Z',
       finance: makeFinanceCtx(),
@@ -845,7 +851,7 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
           id: null,
           kind: 'CITY_COUNTRY',
           source: 'CUSTOM',
-          precision: 'CITY_APPROXIMATE',
+          precision: 'GATE_EXACT',
           geocodingProvider: 'CUSTOM',
           verificationStatus: 'VERIFIED',
           updatedAt: '2026-12-20T09:00:00Z',
@@ -904,7 +910,7 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
             ],
             tollEvents: [],
             restrictionSignals: [],
-            checkedDimensions: ['height', 'width', 'length', 'weight'],
+            checkedDimensions: ['HEIGHT', 'WIDTH', 'LENGTH', 'WEIGHT'],
             warnings: [],
           },
         ],
@@ -943,8 +949,13 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
     executor: new ProviderExecutor({ timeoutMs: 5000, maxRetries: 0 }),
     quota: new QuotaTracker(100),
   });
-  const baseRes = await nonEmbEngine.compareReturnLoads(req, { tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: null });
-  const liveRes = await nonEmbEngine.compareReturnLoads(req, { tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: liveCtx });
+  const incomplete = await nonEmbEngine.compareReturnLoads(req, {
+    tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100,
+  });
+  assert.equal(incomplete.comparable, false);
+  assert.equal(incomplete.status, 'PARTIAL');
+  const baseRes = await nonEmbEngine.compareReturnLoads(req, { vehicleAsset: checkedTruck, tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: null });
+  const liveRes = await nonEmbEngine.compareReturnLoads(req, { vehicleAsset: checkedTruck, tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: liveCtx });
 
   assert.equal(baseRes.status, 'OK');
   assert.equal(liveRes.status, 'OK');
@@ -960,7 +971,7 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
     executor: new ProviderExecutor({ timeoutMs: 5000, maxRetries: 0 }),
     quota: new QuotaTracker(100),
   });
-  const embRes = await embEngine.compareReturnLoads(req, { tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: liveCtx });
+  const embRes = await embEngine.compareReturnLoads(req, { vehicleAsset: checkedTruck, tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: liveCtx });
   assert.equal(embRes.status, 'OK');
   assert.ok(embRes.warnings.includes('DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED'));
   assert.equal(embRes.warnings.some((w) => w.startsWith('DYNAMIC_TRAFFIC_PROXY:')), false);

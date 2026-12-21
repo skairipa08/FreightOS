@@ -61,7 +61,9 @@ def norm(name: str) -> str:
 
 
 def tariff_class(axles: int | None, wheelbase_mm: int | None) -> int | None:
-    if axles == 2 and wheelbase_mm and wheelbase_mm > 0:
+    if type(axles) is not int or not 2 <= axles <= 20:
+        return None
+    if axles == 2 and type(wheelbase_mm) is int and wheelbase_mm > 0:
         return 1 if wheelbase_mm < 3200 else 2
     if axles and axles >= 3:
         return 3 if axles == 3 else 4 if axles <= 5 else 5
@@ -107,7 +109,9 @@ def build_truck_options(profile: dict[str, Any], avoid_tolls: bool, avoid_ferry:
         'use_tolls': 0.0 if avoid_tolls else 0.5,
     }
     axle_count = profile.get('totalAxleCount')
-    if axle_count and axle_count > 0:
+    if axle_count is not None:
+        if type(axle_count) is not int or not 2 <= axle_count <= 20:
+            raise ValueError('INVALID_TRUCK_AXLE_COUNT')
         opts['axle_count'] = int(axle_count)
     axle_loads = profile.get('axleLoadsKg')
     if axle_loads:

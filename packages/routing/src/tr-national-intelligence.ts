@@ -60,15 +60,14 @@ export function mapTruckProfileToKgmClass(params: {
   wheelbaseMm?: number | null | undefined;
   isMotorcycle?: boolean;
 }): KgmVehicleClass | null {
-  if (params.isMotorcycle) return 6;
   const axles = params.totalAxleCount;
-  if (axles === null || axles === undefined || !Number.isInteger(axles) || axles <= 0) {
+  if (axles === null || axles === undefined || !Number.isInteger(axles) || axles < 2 || axles > 20) {
     return null;
   }
-  if (axles === 1) return 6;
+  if (params.isMotorcycle) return axles === 2 ? 6 : null;
   if (axles === 2) {
     const wb = params.wheelbaseMm;
-    if (wb === null || wb === undefined || wb <= 0) return null;
+    if (wb === null || wb === undefined || !Number.isSafeInteger(wb) || wb <= 0) return null;
     return wb < 3200 ? 1 : 2;
   }
   if (axles === 3) return 3;
@@ -80,10 +79,15 @@ function normPlaza(value: string): string {
   return value.trim().replace(/\s*-\s*/g, '-').replace(/\s+/g, ' ').toUpperCase();
 }
 
+function validTariffDay(day: string): boolean {
+  const ms = Date.parse(day);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === day;
+}
+
 function isEffectiveOn(row: KgmTariffMatrixRow, dateIso: string): boolean {
-  // AUD-12: Require valid ISO tariff effective date range when provided and reject inverted windows.
-  if (row.effectiveFrom && !/^\d{4}-\d{2}-\d{2}$/.test(row.effectiveFrom)) return false;
-  if (row.effectiveTo && !/^\d{4}-\d{2}-\d{2}$/.test(row.effectiveTo)) return false;
+  if (!validTariffDay(dateIso)
+    || (row.effectiveFrom != null && !validTariffDay(row.effectiveFrom))
+    || (row.effectiveTo != null && !validTariffDay(row.effectiveTo))) return false;
   if (row.effectiveFrom && row.effectiveTo && row.effectiveFrom > row.effectiveTo) return false;
   if (row.effectiveFrom && row.effectiveFrom > dateIso) return false;
   if (row.effectiveTo && row.effectiveTo < dateIso) return false;
@@ -137,8 +141,19 @@ export function evaluateTurkishKgmTariffEvents(params: {
   const resolvedBridges: Array<{ passage: KgmCorridorPassage; row: KgmTariffMatrixRow }> = [];
   const unresolvedPassages: string[] = [];
 
+  const seenCrossings = new Set<string>();
   for (let idx = 0; idx < passages.length; idx++) {
     const passage = passages[idx]!;
+    const instant = Date.parse(passage.crossingAtIso);
+    if (!Number.isFinite(instant) || !validTariffDay(passage.crossingAtIso.slice(0, 10))
+      || !/(Z|[+-]\d{2}:\d{2})$/.test(passage.crossingAtIso)) {
+      unresolvedPassages.push(passage.corridorCode + ':INVALID_CROSSING_TIME');
+      continue;
+    }
+    const identity = JSON.stringify([passage.passageId, passage.corridorCode, normPlaza(passage.entryPlaza),
+      normPlaza(passage.exitPlaza), passage.direction, !!passage.isBridgeOnly, instant]);
+    if (seenCrossings.has(identity)) continue;
+    seenCrossings.add(identity);
     // AUD-10: Use Turkish local tariff date (Europe/Istanbul) at actual crossing instant!
     const crossingDate = toTurkeyLocalDate(passage.crossingAtIso);
     const en = normPlaza(passage.entryPlaza);

@@ -695,6 +695,35 @@ export function buildEconomicScenarios(params: {
   ];
 }
 
+function completeTolls(toll: TollSummary): boolean {
+  return (toll.coverageStatus === 'VERIFIED_PRICED' || toll.coverageStatus === 'VERIFIED_FREE_ROAD')
+    && (toll.completeTotalAmount !== null || toll.redactedByRole === true)
+    && toll.unknownTollKm === 0 && toll.doubleCountCheckPassed
+    && toll.events.every(e => e.coverageStatus === 'VERIFIED_PRICED' || e.coverageStatus === 'VERIFIED_FREE_ROAD');
+}
+
+function legCovered(leg: RouteLeg): boolean {
+  return [leg.origin, leg.destination].every(loc => !loc.approximateWarning
+    && loc.precision !== 'CITY_APPROXIMATE' && loc.precision !== 'UNVERIFIED')
+    && leg.restrictions.vehicleRestrictionsChecked && !leg.restrictions.violations.length
+    && completeTolls(leg.tollSummary);
+}
+
+// Feasibility, routing evidence and CPIE scope are independent. Viewer checks must never read prices.
+export function routeEvidence(alt: RouteAlternative) {
+  const feasible = alt.restrictions.violations.length === 0
+    && !alt.warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
+  const covered = alt.routeConfidence === 'VERIFIED_TRUCK_ROUTE'
+    && alt.restrictions.vehicleRestrictionsChecked && completeTolls(alt.tollSummary)
+    && alt.legs.every(leg => leg.distanceKm === 0 || legCovered(leg));
+  return { feasible, covered };
+}
+
+export function canRecommendRoute(alt: RouteAlternative): boolean {
+  const { feasible, covered } = routeEvidence(alt);
+  return feasible && covered;
+}
+
 /**
  * Deduplicates alternatives with identical geometry fingerprints,
  * preserves genuine single-alternative outputs (never invents 3 from 1),
@@ -726,10 +755,6 @@ export function deduplicateAndTagAlternatives(
   const minMinutes = Math.min(...deduped.map(a => a.totalDrivingMinutes));
   const minDistance = Math.min(...deduped.map(a => a.totalDistanceKm));
 
-  // Only eligible/restriction-clean AND NOT closure-blocked AND full-economic-comparable routes compete for LOWEST_ECONOMIC_COST
-  const isRouteBlockedByClosure = (a: RouteAlternative) =>
-    a.warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
-
   const fullComparablePool = redactEconomics
     ? []
     : deduped.filter(
@@ -738,15 +763,13 @@ export function deduplicateAndTagAlternatives(
           && a.economicSummary.economicScope === 'FULL'
           && a.economicSummary.totalCost !== null
           && a.economicSummary.evidence !== 'U'
-          && a.restrictions.violations.length === 0
-          && !isRouteBlockedByClosure(a)
-          && (a.tollSummary.coverageStatus === 'VERIFIED_PRICED' || a.tollSummary.coverageStatus === 'VERIFIED_FREE_ROAD'),
+          && canRecommendRoute(a),
       );
 
-  const minFullCost =
-    fullComparablePool.length > 0
-      ? Math.min(...fullComparablePool.map(a => Number(a.economicSummary!.totalCost)))
-      : null;
+  const minFullCost = fullComparablePool.reduce<ReturnType<typeof decimal> | null>((min, alt) => {
+    const cost = decimal(alt.economicSummary!.totalCost!);
+    return min === null || cost.lt(min) ? cost : min;
+  }, null);
 
   for (const alt of deduped) {
     const tags = new Set<RouteObjective>(alt.objectivesMatched);
@@ -756,7 +779,7 @@ export function deduplicateAndTagAlternatives(
       !redactEconomics
       && minFullCost !== null
       && fullComparablePool.includes(alt)
-      && Number(alt.economicSummary!.totalCost) === minFullCost
+      && minFullCost.eq(alt.economicSummary!.totalCost!)
     ) {
       tags.add('LOWEST_ECONOMIC_COST');
     }
@@ -766,12 +789,14 @@ export function deduplicateAndTagAlternatives(
   // Pick single recommended route deterministically:
   // If VIEWER/redacted, NEVER sort or recommend by economic profit/cost (prevent indirect financial leak).
   // SPRINT-FIX-04: NEVER recommend a closure-blocked route even if all alternatives are blocked!
-  const eligiblePool = deduped.filter(a => !isRouteBlockedByClosure(a));
+  const eligiblePool = deduped.filter(canRecommendRoute);
   if (eligiblePool.length > 0) {
     let recommended: RouteAlternative | undefined;
     if (!redactEconomics && requestedObjectives.includes('LOWEST_ECONOMIC_COST') && minFullCost !== null) {
       recommended = eligiblePool.find(a => a.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
     }
+    if (!redactEconomics && requestedObjectives.length === 1 && requestedObjectives[0] === 'LOWEST_ECONOMIC_COST'
+      && !recommended) return deduped;
     if (!recommended && requestedObjectives.includes('SHORTEST')) {
       const eligibleMinDist = Math.min(...eligiblePool.map(a => a.totalDistanceKm));
       recommended = eligiblePool.find(a => a.totalDistanceKm === eligibleMinDist);
@@ -990,8 +1015,10 @@ export function compareReturnLoadRoutes(bundle: ReturnCompareLegBundle) {
   const scenarioBMinutes =
     outboundLeg.drivingMinutes + returnApproachLeg.drivingMinutes + returnLoadedLeg.drivingMinutes + returnPostEmptyLeg.drivingMinutes;
 
+  const covered = [outboundLeg, emptyReturnLeg, returnApproachLeg, returnLoadedLeg, returnPostEmptyLeg]
+    .every(leg => leg.distanceKm === 0 || legCovered(leg));
   const comparable =
-    !redact
+    covered && !redact
     && outboundEcon.comparable
     && emptyReturnEcon.comparable
     && approachEcon.comparable

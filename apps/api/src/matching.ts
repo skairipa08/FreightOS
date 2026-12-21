@@ -40,7 +40,7 @@ import { marketActor } from './marketplace-access';
 import { CandidateFinder, type LoadedMatchingBatch } from './matching-candidates';
 import { Contract } from './openapi';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
-import { inferTurkishProvincePlates } from '@freightos/routing';
+import { canRecommendRoute, inferTurkishProvincePlates } from '@freightos/routing';
 import { LiveDataModule } from './live-data/controller';
 import { LiveDataService } from './live-data/service';
 import { RoutingModule, RoutingService } from './routing';
@@ -410,13 +410,13 @@ export class MatchingService {
         tollCostInputs = [{ category: 'TOLL', status: 'MISSING', reason: 'TOLL_DATA_UNAVAILABLE' }];
       } else if (selectedRouteAlt) {
         const ts = selectedRouteAlt.tollSummary;
-        if (ts.coverageStatus === 'VERIFIED_PRICED' || ts.coverageStatus === 'VERIFIED_FREE_ROAD') {
+        if (ts.completeTotalAmount !== null && (ts.coverageStatus === 'VERIFIED_PRICED' || ts.coverageStatus === 'VERIFIED_FREE_ROAD')) {
           tollCostInputs = [{
             category: 'TOLL',
             status: 'ESTIMATED',
             quantity: '1',
             unit: 'trip',
-            unitPrice: ts.completeTotalAmount ?? '0.00',
+            unitPrice: ts.completeTotalAmount,
             currency: ts.currency,
             source: { label: `ROUTING_${routed?.providerUsed ?? 'PROVIDER'}`, evidence: routed?.dataSourceKind === 'FIXTURE_SYNTHETIC' ? 'C' : 'A' },
           }];
@@ -482,6 +482,10 @@ export class MatchingService {
         },
         alternatives: [],
       });
+      if (!scopedDist && routed && (!selectedRouteAlt || !canRecommendRoute(selectedRouteAlt))) {
+        candidate.economic.comparable = false;
+        candidate.economic.explanations.push('ROUTE_EVIDENCE_INCOMPLETE');
+      }
       if (tomtom) {
         candidate.economic.comparable = false;
         candidate.economic.explanations.push('TOMTOM_PILOT_TOLL_UNKNOWN');
@@ -955,8 +959,8 @@ export class MatchingService {
       let effectiveReturnTollAmount = input.returnTollAmount;
       if (selectedRouteAlt && input.returnTollAmount === undefined) {
         const ts = selectedRouteAlt.tollSummary;
-        if (ts.coverageStatus === 'VERIFIED_PRICED' || ts.coverageStatus === 'VERIFIED_FREE_ROAD') {
-          effectiveReturnTollAmount = ts.completeTotalAmount ?? '0.00';
+        if (ts.completeTotalAmount !== null && (ts.coverageStatus === 'VERIFIED_PRICED' || ts.coverageStatus === 'VERIFIED_FREE_ROAD')) {
+          effectiveReturnTollAmount = ts.completeTotalAmount;
           tollCostInputs = [{
             category: 'TOLL',
             status: 'ESTIMATED',
@@ -1034,6 +1038,11 @@ export class MatchingService {
           finance,
         },
       });
+      if (routed && (!selectedRouteAlt || !canRecommendRoute(selectedRouteAlt))) {
+        candidate.economic.comparable = false;
+        candidate.returnEconomics.comparable = false;
+        candidate.returnEconomics.missingReasons.push('ROUTE_EVIDENCE_INCOMPLETE');
+      }
       if (candidate.eligibility.status !== 'INELIGIBLE') {
         results.push(candidate);
       }
