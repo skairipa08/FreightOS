@@ -1,0 +1,7 @@
+# SEC01-EX01 scanner exception
+
+Repository owner approval on 2026-12-21 covers **CVE-2026-115563** only, for **`pkg:pypi/mcp@1.29.0`** as reported in **`docs/sec00/requirements.txt`**. The lock is used only to provision the isolated scanner job. No product image or dependency is covered.
+
+Semgrep 1.190.0 is the current published version and requires MCP 1.29.0 exactly. The advisory affects the MCP client OAuth flow. The job invokes only `semgrep scan` with a new home, an empty inherited credential environment, registry rules, and telemetry disabled. It runs neither the MCP client flow nor an MCP server. The verified synthetic static scan loaded modules as part of CLI registration. A Python profile recorded zero calls in the MCP client auth modules. An audit hook observed zero network attempts when running the local fixture rules. The synthetic finding was reported with the expected exit 1. The production application and image builds do not install Python MCP.
+
+The exception expires **2027-01-15 UTC** at the latest. The check also fails if current PyPI release metadata no longer requires exactly MCP 1.29.0 or cannot be verified. Review and remove the exception once a compatible scanner with the fixed dependency is available. On every execution the gate prints the exact advisory disposition. Expired exceptions, any other vulnerability, package, version or path, and every High/Critical misconfiguration continue to block according to the gate policy.

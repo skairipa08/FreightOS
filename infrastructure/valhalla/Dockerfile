@@ -12,9 +12,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir \
-      pyvalhalla==3.9.3 \
-      osmium==4.4.0
+COPY infrastructure/valhalla/requirements.txt /tmp/valhalla-requirements.txt
+RUN --mount=type=secret,id=build_ca \
+    if [ -f /run/secrets/build_ca ]; then \
+      cat /etc/ssl/certs/ca-certificates.crt /run/secrets/build_ca > /tmp/build-ca.pem; \
+      export PIP_CERT=/tmp/build-ca.pem; \
+    fi; \
+    pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/valhalla-requirements.txt \
+    && rm -f /tmp/build-ca.pem /tmp/valhalla-requirements.txt
 
 RUN groupadd -g 10001 valhalla \
     && useradd -u 10001 -g valhalla -m -s /usr/sbin/nologin valhalla \
