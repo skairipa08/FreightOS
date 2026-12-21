@@ -614,6 +614,7 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
     now: Date,
     binding: {
       freightId?: string | null;
+      freightVersion?: number | null;
       originCity: string;
       originCountry: string;
       destinationCity: string;
@@ -628,7 +629,7 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const snap = await tx.routeSnapshot.findFirst({
       where: { id: snapshotId, organizationId },
-      include: { economicEstimates: true, request: true },
+      include: { economicEstimates: true, alternatives: true, request: true },
     });
     if (!snap) {
       throw new BadRequestException('CPIE_SNAPSHOT_NOT_FOUND');
@@ -646,27 +647,47 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
     if (snap.currency !== binding.currency) {
       throw new BadRequestException('CPIE_SNAPSHOT_CURRENCY_MISMATCH');
     }
-    if (binding.freightId && snap.freightId && snap.freightId !== binding.freightId) {
-      throw new BadRequestException('CPIE_SNAPSHOT_FREIGHT_ID_MISMATCH');
+    // Fail closed: publication MUST bind to a snapshot with exact matching freightId (never null/missing!)
+    if (binding.freightId && snap.freightId !== binding.freightId) {
+      throw new BadRequestException('CPIE_SNAPSHOT_FREIGHT_ID_REQUIRED_OR_MISMATCH');
     }
 
-    // Bind vehicle type when template specifies one
-    const vp = (snap.vehicleProfile && typeof snap.vehicleProfile === 'object')
+    // Require non-empty vehicle profile data and exact vehicleType match when template specifies one
+    const vp = (snap.vehicleProfile && typeof snap.vehicleProfile === 'object' && !Array.isArray(snap.vehicleProfile))
       ? (snap.vehicleProfile as Record<string, unknown>)
-      : {};
-    if (binding.vehicleType && vp.vehicleType && String(vp.vehicleType) !== binding.vehicleType) {
-      throw new BadRequestException('CPIE_SNAPSHOT_VEHICLE_TYPE_MISMATCH');
+      : null;
+    if (!vp || Object.keys(vp).length === 0) {
+      throw new BadRequestException('CPIE_SNAPSHOT_EMPTY_VEHICLE_PROFILE');
+    }
+    if (binding.vehicleType) {
+      const profileVehicleType = vp.vehicleCategory ?? vp.vehicleType;
+      if (!profileVehicleType || String(profileVehicleType) !== binding.vehicleType) {
+        throw new BadRequestException('CPIE_SNAPSHOT_VEHICLE_TYPE_REQUIRED_OR_MISMATCH');
+      }
     }
 
-    // Bind payload weight via request criteria when available
+    // Bind payload weight and freightVersion via request criteria when present
     const criteria = (snap.request?.criteria && typeof snap.request.criteria === 'object')
       ? (snap.request.criteria as Record<string, unknown>)
       : null;
     if (criteria && criteria.payloadKg !== undefined && Number(criteria.payloadKg) !== binding.weightKg) {
       throw new BadRequestException('CPIE_SNAPSHOT_PAYLOAD_MISMATCH');
     }
+    if (
+      binding.freightVersion !== undefined
+      && binding.freightVersion !== null
+      && criteria?.freightVersion !== undefined
+      && Number(criteria.freightVersion) !== binding.freightVersion
+    ) {
+      throw new BadRequestException('CPIE_SNAPSHOT_FREIGHT_VERSION_MISMATCH');
+    }
 
-    // Inspect stored responseSnapshot for blocking closures, route endpoints, waypoints, departure & payload
+    // Require explicit selectedAlternativeId — NO fallback to alts[0]
+    if (!snap.selectedAlternativeId || !snap.selectedAlternativeId.trim()) {
+      throw new BadRequestException('CPIE_SNAPSHOT_MISSING_SELECTED_ALTERNATIVE');
+    }
+
+    // Inspect stored responseSnapshot for blocking closures, exact selected alternative, ordered waypoints, departure & payload
     const rs = (snap.responseSnapshot && typeof snap.responseSnapshot === 'object')
       ? (snap.responseSnapshot as Record<string, unknown>)
       : null;
@@ -675,9 +696,9 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('CPIE_SNAPSHOT_BLOCKED_BY_CLOSURE');
     }
     const alts = Array.isArray(rs?.alternatives) ? (rs.alternatives as Array<Record<string, unknown>>) : [];
-    const selectedAlt = alts.find(a => a.alternativeId === snap.selectedAlternativeId) ?? alts[0];
+    const selectedAlt = alts.find(a => a.alternativeId === snap.selectedAlternativeId);
     if (!selectedAlt) {
-      throw new BadRequestException('CPIE_SNAPSHOT_MISSING_ALTERNATIVE');
+      throw new BadRequestException('CPIE_SNAPSHOT_SELECTED_ALTERNATIVE_NOT_FOUND');
     }
     const altWarnings = Array.isArray(selectedAlt.warnings) ? selectedAlt.warnings.map(String) : [];
     if (altWarnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE') || altWarnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE')) {
@@ -688,8 +709,11 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('CPIE_SNAPSHOT_MISSING_LEGS');
     }
     const norm = (v: unknown) => String(v ?? '').trim().toLocaleLowerCase('tr-TR');
-    const firstLoadedLeg = legs.find(l => l.isLoaded === true) ?? legs[0]!;
-    const lastLeg = legs[legs.length - 1]!;
+    const firstLoadedIdx = legs.findIndex(l => l.isLoaded === true);
+    const loadedStartIdx = firstLoadedIdx >= 0 ? firstLoadedIdx : 0;
+    const loadedLegs = legs.slice(loadedStartIdx);
+    const firstLoadedLeg = loadedLegs[0]!;
+    const lastLeg = loadedLegs[loadedLegs.length - 1]!;
     const orig = (firstLoadedLeg.origin && typeof firstLoadedLeg.origin === 'object')
       ? (firstLoadedLeg.origin as Record<string, unknown>)
       : {};
@@ -717,31 +741,59 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
     if (!Number.isFinite(depMs) || Math.abs(depMs - occMs) > 60 * 60_000) {
       throw new BadRequestException('CPIE_SNAPSHOT_DEPARTURE_MISMATCH');
     }
-    // Bind waypoints when template declares intermediate stops
-    if (binding.waypoints && binding.waypoints.length > 0) {
-      const stopCities = new Set(
-        legs.flatMap(l => [
-          norm((l.origin as Record<string, unknown> | undefined)?.city),
-          norm((l.destination as Record<string, unknown> | undefined)?.city),
-        ]),
+
+    // Bind ORDERED intermediate waypoint sequence (city, countryCode, and coordinates when specified)
+    const expectedWps = binding.waypoints ?? [];
+    if (expectedWps.length > 0) {
+      const actualStops = loadedLegs.slice(0, -1).map(l =>
+        (l.destination && typeof l.destination === 'object') ? (l.destination as Record<string, unknown>) : {},
       );
-      for (const wp of binding.waypoints) {
-        if (!stopCities.has(norm(wp.city))) {
-          throw new BadRequestException(`CPIE_SNAPSHOT_WAYPOINT_MISMATCH:${wp.city}`);
+      if (actualStops.length !== expectedWps.length) {
+        throw new BadRequestException('CPIE_SNAPSHOT_WAYPOINT_COUNT_MISMATCH');
+      }
+      for (let i = 0; i < expectedWps.length; i += 1) {
+        const exp = expectedWps[i]!;
+        const act = actualStops[i]!;
+        if (norm(act.city) !== norm(exp.city) || norm(act.countryCode) !== norm(exp.country)) {
+          throw new BadRequestException(`CPIE_SNAPSHOT_WAYPOINT_ORDER_OR_IDENTITY_MISMATCH:${i}:${exp.city}`);
+        }
+        if (exp.lat !== null && exp.lat !== undefined && exp.lng !== null && exp.lng !== undefined) {
+          const actLat = Number(act.lat);
+          const actLng = Number(act.lng);
+          if (
+            !Number.isFinite(actLat)
+            || !Number.isFinite(actLng)
+            || Math.abs(actLat - exp.lat) > 0.05
+            || Math.abs(actLng - exp.lng) > 0.05
+          ) {
+            throw new BadRequestException(`CPIE_SNAPSHOT_WAYPOINT_COORDS_MISMATCH:${i}:${exp.city}`);
+          }
         }
       }
     }
 
-    // Bind effective FULL CPIE estimate, revenue (rate), currency and non-empty cost breakdown lines
-    const est = snap.economicEstimates.find(e => e.comparable && e.totalCost !== null && e.economicScope === 'FULL' && e.coverage === 'FULL');
+    // Bind CPIE economic estimate to the EXACT selected RouteAlternative row!
+    const selectedAltRecord = (snap.alternatives ?? []).find(a => a.alternativeKey === snap.selectedAlternativeId);
+    if (!selectedAltRecord) {
+      throw new BadRequestException('CPIE_SNAPSHOT_ALTERNATIVE_RECORD_MISSING');
+    }
+    const est = snap.economicEstimates.find(
+      e => e.alternativeId === selectedAltRecord.id && e.comparable && e.totalCost !== null && e.economicScope === 'FULL' && e.coverage === 'FULL',
+    );
     if (!est) {
-      throw new BadRequestException('CPIE_SNAPSHOT_NOT_FULL_COMPARABLE');
+      throw new BadRequestException('CPIE_SNAPSHOT_SELECTED_ESTIMATE_NOT_FULL_COMPARABLE');
     }
     if (est.currency !== binding.currency) {
       throw new BadRequestException('CPIE_SNAPSHOT_ESTIMATE_CURRENCY_MISMATCH');
     }
     if (!Array.isArray(est.lines) || est.lines.length === 0) {
       throw new BadRequestException('CPIE_SNAPSHOT_MISSING_FINANCE_LINES');
+    }
+    const hasMissingLine = est.lines.some(
+      l => l && typeof l === 'object' && (l as Record<string, unknown>).status === 'MISSING',
+    );
+    if (hasMissingLine) {
+      throw new BadRequestException('CPIE_SNAPSHOT_INCOMPLETE_FINANCE_LINES');
     }
     if (est.revenue === null || Math.abs(Number(est.revenue) - Number(binding.rateAmount)) > 0.01) {
       throw new BadRequestException('CPIE_SNAPSHOT_RATE_MISMATCH');
@@ -807,6 +859,7 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
 
       await this.assertFreshValidCpieSnapshot(tx, organizationId, parsed.cpieSnapshotId, now, {
         freightId: freight.id,
+        freightVersion: freight.version,
         originCity: occ.originCity,
         originCountry: occ.originCountry,
         destinationCity: occ.destinationCity,

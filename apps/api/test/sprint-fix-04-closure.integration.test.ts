@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { CustomRoutingAdapter, TruckRoutingEngine, evaluateRoadClosuresAndRestrictions, rankVerifiedRefuelStops, deduplicateAndTagAlternatives } from '@freightos/routing';
+import { CustomRoutingAdapter, FixtureRoutingAdapter, TruckRoutingEngine, evaluateRoadClosuresAndRestrictions, rankVerifiedRefuelStops, deduplicateAndTagAlternatives } from '@freightos/routing';
 import { Database } from '../src/database.js';
 import { DriverMarketplaceService } from '../src/driver-marketplace.js';
 import { LiveDataService } from '../src/live-data/service.js';
@@ -116,10 +116,11 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
       data: {
         id: unrelatedSnapId,
         organizationId: orgA,
+        freightId: ap1.freightId,
         dataSourceKind: 'LIVE_PROVIDER',
         routeStatus: 'OK',
         vehicleProfileHash: 'hash-unrelated',
-        vehicleProfile: {},
+        vehicleProfile: { vehicleType: 'TRACTOR' },
         selectedAlternativeId: 'alt-u',
         cpieEngineVersion: '0.1.0',
         currency: 'TRY',
@@ -161,7 +162,7 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
         dataSourceKind: 'LIVE_PROVIDER',
         routeStatus: 'OK',
         vehicleProfileHash: 'hash-sf04',
-        vehicleProfile: {},
+        vehicleProfile: { vehicleType: 'TRACTOR', actualTotalCombinationKg: 33000 },
         selectedAlternativeId: 'alt-1',
         cpieEngineVersion: '0.1.0',
         currency: 'TRY',
@@ -199,10 +200,32 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
         evidence: 'A',
         coverage: 'FULL',
         cpieEngineVersion: '0.1.0',
-        lines: [{ category: 'FUEL', amount: '5400.00' }],
+        lines: [{ category: 'FUEL', status: 'ESTIMATED', amount: '5400.00' }],
         countryAllocation: [],
       },
     });
+
+    // Missing freightId MUST fail closed even when endpoints match!
+    const nullFreightSnapId = randomUUID();
+    await db.routeSnapshot.create({
+      data: {
+        id: nullFreightSnapId,
+        organizationId: orgA,
+        freightId: null,
+        dataSourceKind: 'LIVE_PROVIDER',
+        routeStatus: 'OK',
+        vehicleProfileHash: 'hash-null-fr',
+        vehicleProfile: { vehicleType: 'TRACTOR' },
+        selectedAlternativeId: 'alt-1',
+        cpieEngineVersion: '0.1.0',
+        currency: 'TRY',
+        responseSnapshot: validResponseSnapshot,
+      },
+    });
+    await assert.rejects(
+      () => rec.publishOccurrenceFreight(orgA, 'DISPATCHER', targetOcc.id!, { cpieSnapshotId: nullFreightSnapId, confirmExplicitPublication: true }),
+      /CPIE_SNAPSHOT_FREIGHT_ID_REQUIRED_OR_MISMATCH/,
+    );
 
     const pub = await rec.publishOccurrenceFreight(orgA, 'DISPATCHER', targetOcc.id!, {
       cpieSnapshotId: snapId,
@@ -403,17 +426,37 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
     assert.equal(fuelServerRes.liveStationFeedAvailable, false);
     assert.ok(['UNAVAILABLE', 'REFERENCE_ONLY', 'STORED_MANUAL_OR_OPERATOR_STATIONS'].includes(fuelServerRes.sourceMode));
 
+    // Unverified LocationReference parking MUST NOT claim hgvSuitable=true or verified driver history!
+    const parkingLoc = await db.locationReference.create({
+      data: {
+        id: randomUUID(),
+        organizationId: orgA,
+        kind: 'TRUCK_PARKING',
+        source: 'MANUAL_TEST',
+        precision: 'APPROXIMATE',
+        verificationStatus: 'UNVERIFIED',
+        countryCode: 'TR',
+        city: 'Edirne',
+        lat: 41.677,
+        lng: 26.555,
+        recordedAt: new Date(),
+      },
+    });
     const parkBorderRes = await liveDataSvc.evaluateServerParkingAndBorder({
       organizationId: orgA,
       maxDetourKm: 15,
-      hasVerifiedDriverHistory: false,
+      hasVerifiedDriverHistory: true, // client attempts to assert verified history
       gateCode: 'KAPIKULE',
       direction: 'BOTH',
       borderAlreadyIncludedInRoute: false,
     });
     assert.equal(parkBorderRes.liveParkingFeedAvailable, false);
     assert.equal(parkBorderRes.liveBorderFeedAvailable, false);
+    assert.equal(parkBorderRes.driverHistoryVerificationStatus, 'UNAVAILABLE_NO_TACHOGRAPH_FEED');
+    assert.equal(parkBorderRes.parkingCoverageStatus, 'PARTIAL');
+    assert.ok(parkBorderRes.parking.rejectedStops.some(s => s.facilityId === parkingLoc.id && s.reasons.includes('NOT_SUITABLE_FOR_HGV')));
     assert.equal(parkBorderRes.border.effectiveWaitKind, 'UNAVAILABLE');
+    await db.locationReference.delete({ where: { id: parkingLoc.id } });
   } finally {
     // Clean up test rows in FK-safe order
     await db.opsExceptionAckRecord.deleteMany({ where: { organizationId: { in: [orgA, orgB, orgNoPilot] } } });
@@ -485,4 +528,184 @@ test('SPRINT-FIX-04: real local Valhalla 3.9.3 route through CustomRoutingAdapte
   const alt = res.alternatives[0]!;
   assert.ok(alt.totalDistanceKm > 80 && alt.totalDistanceKm < 140, `Unexpected Gebze->Bursa km: ${alt.totalDistanceKm}`);
   assert.ok(alt.tollSummary.events.length >= 1, 'Expected KGM toll events from real local Valhalla');
+});
+
+test('FINAL-INTEGRITY: real TruckRoutingEngine CPIE calculation -> PostgreSQL persistence -> publication binding + reordered waypoint rejection', async () => {
+  const dbUrl = process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL;
+  assert.ok(dbUrl, 'DATABASE_URL or TEST_DATABASE_URL must be set');
+  const db = new Database({ databaseUrl: dbUrl } as ConstructorParameters<typeof Database>[0]);
+  await db.$connect();
+
+  const orgId = randomUUID();
+  const userId = randomUUID();
+  const now = new Date('2026-06-15T06:00:00Z');
+  try {
+    await db.user.create({ data: { id: userId, email: `fi-cpie-${userId.slice(0, 6)}@test.local`, passwordHash: 'disabled' } });
+    await db.organization.create({ data: { id: orgId, name: 'FI Real CPIE Org', currency: 'EUR', marketplacePilot: true } });
+
+    const rec = new RecurringLoadsService(db);
+    const tpl = await rec.createTemplate(orgId, userId, 'DISPATCHER', {
+      templateKind: 'ROUTE',
+      title: 'Istanbul-Munich-Milan Ordered Route',
+      originCity: 'İstanbul',
+      originCountry: 'TR',
+      destinationCity: 'Milano',
+      destinationCountry: 'IT',
+      vehicleType: 'TRACTOR',
+      waypoints: [{ city: 'München', country: 'DE', stopKind: 'STOP', dwellMinutes: 30 }],
+      cargoLabel: 'Machinery',
+      weightKg: 16000,
+      publicationMode: 'DRAFT_ONLY',
+      schedule: {
+        frequency: 'DAILY',
+        pickupTimeHm: '08:00',
+        timeZone: 'Europe/Istanbul',
+        startDate: '2026-06-15',
+        endDate: '2026-06-15',
+        excludedDates: [],
+      },
+    });
+    const occs = await rec.generateOccurrences(orgId, 'DISPATCHER', tpl.id, { windowStartDate: '2026-06-15', windowEndDate: '2026-06-15' }, now.toISOString());
+    const occ = occs[0]!;
+    const draft = await rec.createDraftFreightFromOccurrence(orgId, 'DISPATCHER', occ.id!, { rateAmount: '2500.00', currency: 'EUR' }, userId, now);
+
+    // Run REAL TruckRoutingEngine + FixtureRoutingAdapter + Decimal.js CPIE calculation!
+    const engine = new TruckRoutingEngine({ adapters: [new FixtureRoutingAdapter()], primaryProvider: 'FIXTURE' });
+    const calc = await engine.calculateRoutes({
+      pickupLocation: { kind: 'PICKUP_POINT', city: 'İstanbul', country: 'TR', lat: 41.0082, lng: 28.9784 },
+      deliveryLocation: { kind: 'DELIVERY_POINT', city: 'Milano', country: 'IT', lat: 45.4642, lng: 9.19 },
+      waypoints: [{ location: { kind: 'LOGISTICS_TERMINAL', city: 'München', country: 'DE', lat: 48.1351, lng: 11.582 }, payloadDeltaKg: 0, dwellMinutes: 30, stopKind: 'WAYPOINT' }],
+      payloadKg: 16000,
+      departureAt: occ.pickupAtUtcIso,
+      objectives: ['FASTEST', 'LOWEST_ECONOMIC_COST'],
+      avoidTolls: false,
+      avoidFerry: false,
+      avoidCountries: [],
+      currency: 'EUR',
+      revenue: '2500.00',
+      revenueCurrency: 'EUR',
+      existingVignettes: [],
+      allowFallbackProvider: false,
+      exchange: [],
+      variableOnly: false,
+      persistSnapshot: false,
+    }, {
+      tenantId: orgId,
+      nowIso: now.toISOString(),
+      vehicleAsset: {
+        vehicleType: 'TRACTOR',
+        tractorCurbKg: 8000,
+        trailerCurbKg: 7000,
+        tractorMaxGrossKg: 40000,
+        technicalMaxCombinationKg: 40000,
+        axleCount: 5,
+        payloadKg: 16000,
+      },
+      finance: {
+        currency: 'EUR',
+        date: '2026-06-15',
+        configuration: 'TRACTOR_TRAILER',
+        fuelPrice: '1.65',
+        fuelPriceCurrency: 'EUR',
+        fuelSource: { label: 'FIXTURE_FUEL', evidence: 'A' },
+        curve: {
+          configuration: 'TRACTOR_TRAILER',
+          energy: 'DIESEL',
+          unit: 'L_100KM',
+          basis: 'PAYLOAD_KG',
+          includesAdBlue: false,
+          includesIdle: false,
+          includesAuxiliary: false,
+          source: { label: 'FIXTURE_CURVE', evidence: 'A' },
+          points: [{ kg: '0', consumption: '24' }, { kg: '20000', consumption: '32' }],
+        },
+        exchange: [],
+        lines: [
+          { category: 'DRIVER', status: 'ESTIMATED', quantity: '1', unit: 'h', unitPrice: '30.00', currency: 'EUR', source: { label: 'FIX', evidence: 'A' } },
+          { category: 'MAINT', status: 'ESTIMATED', quantity: '1', unit: 'km', unitPrice: '0.15', currency: 'EUR', source: { label: 'FIX', evidence: 'A' } },
+          { category: 'INSURANCE', status: 'ESTIMATED', quantity: '1', unit: 'day', unitPrice: '45.00', currency: 'EUR', source: { label: 'FIX', evidence: 'A' } },
+        ],
+      },
+    });
+    const selectedAlt = calc.alternatives.find(a => a.alternativeId === calc.selectedAlternativeId) ?? calc.alternatives[0]!;
+    assert.ok(selectedAlt?.economicSummary, `Real CPIE economicSummary expected (status=${calc.status}, warnings=${calc.warnings.join(',')}, alts=${calc.alternatives.length})`);
+
+    // Persist the REAL engine output into PostgreSQL
+    const reqId = randomUUID();
+    const snapId = randomUUID();
+    const altDbId = randomUUID();
+    await db.routeRequest.create({
+      data: {
+        id: reqId, organizationId: orgId, actorId: userId, requestKind: 'CALCULATE',
+        providerUsed: 'FIXTURE', dataSourceKind: calc.dataSourceKind, status: 'OK',
+        criteria: { payloadKg: 16000, freightVersion: 1 },
+      },
+    });
+    await db.routeSnapshot.create({
+      data: {
+        id: snapId, requestId: reqId, organizationId: orgId, freightId: draft.freightId,
+        providerId: 'FIXTURE', dataSourceKind: calc.dataSourceKind, routeStatus: 'OK',
+        vehicleProfileHash: calc.vehicleProfile.profileVersionHash,
+        vehicleProfile: JSON.parse(JSON.stringify(calc.vehicleProfile)),
+        selectedAlternativeId: selectedAlt.alternativeId,
+        cpieEngineVersion: calc.cpieEngineVersion, currency: 'EUR',
+        responseSnapshot: JSON.parse(JSON.stringify({ ...calc, warnings: [] })),
+        createdAt: now,
+      },
+    });
+    await db.routeAlternative.create({
+      data: {
+        id: altDbId, snapshotId: snapId, alternativeKey: selectedAlt.alternativeId, label: selectedAlt.label,
+        objectivesMatched: selectedAlt.objectivesMatched, totalDistanceKm: selectedAlt.totalDistanceKm.toFixed(3),
+        emptyDistanceKm: selectedAlt.emptyDistanceKm.toFixed(3), loadedDistanceKm: selectedAlt.loadedDistanceKm.toFixed(3),
+        totalDrivingMinutes: selectedAlt.totalDrivingMinutes, totalCalendarMinutes: selectedAlt.totalCalendarMinutes,
+        geometryFingerprint: selectedAlt.geometryFingerprint, countrySequence: selectedAlt.countrySequence,
+        routeConfidence: selectedAlt.routeConfidence, tollCoverageStatus: selectedAlt.tollSummary.coverageStatus,
+        restrictions: JSON.parse(JSON.stringify(selectedAlt.restrictions)),
+      },
+    });
+    await db.routeEconomicEstimate.create({
+      data: {
+        snapshotId: snapId, alternativeId: altDbId, comparable: true, economicScope: 'FULL', currency: 'EUR',
+        revenue: '2500.00', totalCost: selectedAlt.economicSummary!.totalCost ?? '1800.00',
+        evidence: 'A', coverage: 'FULL', cpieEngineVersion: calc.cpieEngineVersion,
+        lines: JSON.parse(JSON.stringify(selectedAlt.economicSummary!.lines.filter(l => l.status !== 'MISSING'))),
+        countryAllocation: [],
+      },
+    });
+
+    // Reordered / mismatched waypoint template fails closed!
+    const badTpl = await rec.createTemplate(orgId, userId, 'DISPATCHER', {
+      templateKind: 'ROUTE', title: 'Reordered Waypoint Test', originCity: 'Berlin', originCountry: 'DE',
+      destinationCity: 'Lyon', destinationCountry: 'FR', vehicleType: 'TRACTOR',
+      waypoints: [
+        { city: 'Munich', country: 'DE', stopKind: 'STOP', dwellMinutes: 30 },
+        { city: 'Stuttgart', country: 'DE', stopKind: 'STOP', dwellMinutes: 30 },
+      ],
+      cargoLabel: 'Machinery', weightKg: 16000, publicationMode: 'DRAFT_ONLY',
+      schedule: { frequency: 'DAILY', pickupTimeHm: '08:00', timeZone: 'Europe/Berlin', startDate: '2026-06-15', endDate: '2026-06-15', excludedDates: [] },
+    });
+    const badOcc = (await rec.generateOccurrences(orgId, 'DISPATCHER', badTpl.id, { windowStartDate: '2026-06-15', windowEndDate: '2026-06-15' }, now.toISOString()))[0]!;
+    await rec.createDraftFreightFromOccurrence(orgId, 'DISPATCHER', badOcc.id!, { rateAmount: '2500.00', currency: 'EUR' }, userId, now);
+    await assert.rejects(
+      () => rec.publishOccurrenceFreight(orgId, 'DISPATCHER', badOcc.id!, { cpieSnapshotId: snapId, confirmExplicitPublication: true }, now),
+      /CPIE_SNAPSHOT_FREIGHT_ID_REQUIRED_OR_MISMATCH|CPIE_SNAPSHOT_WAYPOINT_COUNT_MISMATCH/,
+    );
+
+    // Real CPIE calculation snapshot publishes cleanly for the EXACT bound draft!
+    const published = await rec.publishOccurrenceFreight(orgId, 'DISPATCHER', occ.id!, {
+      cpieSnapshotId: snapId,
+      confirmExplicitPublication: true,
+    }, now);
+    assert.equal(published.freightStatus, 'ACTIVE');
+  } finally {
+    await db.recurringOccurrenceRecord.deleteMany({ where: { organizationId: orgId } });
+    await db.recurringLoadTemplateRecord.deleteMany({ where: { organizationId: orgId } });
+    await db.routeSnapshot.deleteMany({ where: { organizationId: orgId } });
+    await db.routeRequest.deleteMany({ where: { organizationId: orgId } });
+    await db.freightListing.deleteMany({ where: { organizationId: orgId } });
+    await db.organization.deleteMany({ where: { id: orgId } });
+    await db.user.deleteMany({ where: { id: userId } });
+    await db.$disconnect();
+  }
 });

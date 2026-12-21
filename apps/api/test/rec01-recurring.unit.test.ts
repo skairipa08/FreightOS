@@ -197,11 +197,14 @@ test('REC-01: DRAFT approval -> explicit CPIE-gated publication, scheduler tick 
   snapshots.set(validSnapId, {
     id: validSnapId,
     organizationId: 'org-1',
+    freightId: approved.freightId,
     routeStatus: 'OK',
     currency: 'TRY',
     vehicleProfileHash: 'vp-hash-1',
-    vehicleProfile: {},
+    vehicleProfile: { vehicleType: 'TRACTOR', actualTotalCombinationKg: 33000 },
     selectedAlternativeId: 'alt-1',
+    request: { criteria: { payloadKg: occRow.weightKg, freightVersion: 1 } },
+    alternatives: [{ id: 'alt-db-1', alternativeKey: 'alt-1' }],
     createdAt: new Date('2026-03-23T05:30:00Z'),
     responseSnapshot: {
       warnings: [],
@@ -226,15 +229,31 @@ test('REC-01: DRAFT approval -> explicit CPIE-gated publication, scheduler tick 
         ],
       }],
     },
-    economicEstimates: [{ comparable: true, economicScope: 'FULL', coverage: 'FULL', currency: 'TRY', revenue: '45000.00', totalCost: '32000.00', lines: [{ category: 'FUEL', amount: '12000.00' }] }],
+    economicEstimates: [{ alternativeId: 'alt-db-1', comparable: true, economicScope: 'FULL', coverage: 'FULL', currency: 'TRY', revenue: '45000.00', totalCost: '32000.00', lines: [{ category: 'FUEL', status: 'ESTIMATED', amount: '12000.00' }] }],
   });
+
+  // Missing freightId MUST fail closed
+  const noFreightSnapId = '44444444-4444-4444-8444-444444444444';
+  snapshots.set(noFreightSnapId, { ...snapshots.get(validSnapId)!, id: noFreightSnapId, freightId: null });
+  await assert.rejects(() => svc.publishOccurrenceFreight('org-1', 'DISPATCHER', firstOccId, {
+    cpieSnapshotId: noFreightSnapId,
+    confirmExplicitPublication: true,
+  }, now), /CPIE_SNAPSHOT_FREIGHT_ID_REQUIRED_OR_MISMATCH/);
+
+  // Empty vehicleProfile MUST fail closed
+  const emptyVpSnapId = '55555555-5555-4555-8555-555555555555';
+  snapshots.set(emptyVpSnapId, { ...snapshots.get(validSnapId)!, id: emptyVpSnapId, vehicleProfile: {} });
+  await assert.rejects(() => svc.publishOccurrenceFreight('org-1', 'DISPATCHER', firstOccId, {
+    cpieSnapshotId: emptyVpSnapId,
+    confirmExplicitPublication: true,
+  }, now), /CPIE_SNAPSHOT_EMPTY_VEHICLE_PROFILE/);
 
   // Unrelated / mismatched rate snapshot MUST be rejected
   const mismatchSnapId = '33333333-3333-4333-8333-333333333333';
   snapshots.set(mismatchSnapId, {
     ...snapshots.get(validSnapId)!,
     id: mismatchSnapId,
-    economicEstimates: [{ comparable: true, economicScope: 'FULL', coverage: 'FULL', currency: 'TRY', revenue: '99999.00', totalCost: '32000.00', lines: [{ category: 'FUEL', amount: '12000.00' }] }],
+    economicEstimates: [{ alternativeId: 'alt-db-1', comparable: true, economicScope: 'FULL', coverage: 'FULL', currency: 'TRY', revenue: '99999.00', totalCost: '32000.00', lines: [{ category: 'FUEL', status: 'ESTIMATED', amount: '12000.00' }] }],
   });
   await assert.rejects(() => svc.publishOccurrenceFreight('org-1', 'DISPATCHER', firstOccId, {
     cpieSnapshotId: mismatchSnapId,

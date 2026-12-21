@@ -2206,9 +2206,12 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         })
       : [];
 
+    const coverageStatus: 'PARTIAL' | 'UNAVAILABLE' =
+      stationRows.length > 0 || referencePrices.length > 0 ? 'PARTIAL' : 'UNAVAILABLE';
     return {
       evaluatedAtDate: todayIso,
       fuelCategory: fuelCat,
+      coverageStatus,
       liveStationFeedAvailable: false as const,
       sourceMode: stationRows.length > 0 ? 'STORED_MANUAL_OR_OPERATOR_STATIONS' : (referencePrices.length > 0 ? 'REFERENCE_ONLY' : 'UNAVAILABLE'),
       baselineSource: baselinePriceTryPerLitre ? 'SERVER_DB_MEDIAN_REFERENCE' : 'UNAVAILABLE',
@@ -2259,24 +2262,31 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       }),
     ]);
 
-    const facilities = staticParkingRows.map(r => ({
-      facilityId: r.id,
-      name: r.normalizedAddress || r.originalAddress || r.city || 'Kayıtlı Park Alanı',
-      lat: r.lat!,
-      lng: r.lng!,
-      countryCode: r.countryCode || 'TR',
-      // Stored static entries NEVER assert live occupancy.
-      sourceKind: 'STATIC_OSM' as const,
-      hgvSuitable: true,
-      totalSpaces: null,
-      availableSpaces: null,
-      availabilityStatus: 'UNAVAILABLE' as const,
-      reservationSupported: false as const,
-      detourKm: null,
-      observedAtIso: r.recordedAt.toISOString(),
-      sourceLabel: r.source || 'STATIC_LOCATION_REFERENCE',
-      amenities: [],
-    }));
+    const facilities = staticParkingRows.map(r => {
+      const meta = (r.metadata && typeof r.metadata === 'object' && !Array.isArray(r.metadata))
+        ? (r.metadata as Record<string, unknown>)
+        : {};
+      // Never assume stored generic parking references are HGV-suitable without explicit metadata verification.
+      const hgvSuitable = meta.hgvSuitable === true;
+      return {
+        facilityId: r.id,
+        name: r.normalizedAddress || r.originalAddress || r.city || 'Kayıtlı Park Alanı',
+        lat: r.lat!,
+        lng: r.lng!,
+        countryCode: r.countryCode || 'TR',
+        // Stored static entries NEVER assert live occupancy.
+        sourceKind: 'STATIC_OSM' as const,
+        hgvSuitable,
+        totalSpaces: null,
+        availableSpaces: null,
+        availabilityStatus: 'UNAVAILABLE' as const,
+        reservationSupported: false as const,
+        detourKm: null,
+        observedAtIso: r.recordedAt.toISOString(),
+        sourceLabel: r.source || 'STATIC_LOCATION_REFERENCE',
+        amenities: [],
+      };
+    });
 
     const obsRow = borderObsRows[0] ?? null;
     const borderObservation = obsRow
@@ -2291,17 +2301,22 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         }
       : null;
 
+    // Never trust client-supplied hasVerifiedDriverHistory without a verified tachograph/driver-history feed.
+    const verifiedDriverHistoryAvailable = false;
     return {
       evaluatedAtIso: nowIso,
       liveParkingFeedAvailable: false as const,
       liveBorderFeedAvailable: false as const,
+      driverHistoryVerificationStatus: 'UNAVAILABLE_NO_TACHOGRAPH_FEED' as const,
+      parkingCoverageStatus: staticParkingRows.length > 0 ? ('PARTIAL' as const) : ('UNAVAILABLE' as const),
+      borderCoverageStatus: borderObsRows.length > 0 ? ('PARTIAL' as const) : ('UNAVAILABLE' as const),
       storedStaticParkingCount: staticParkingRows.length,
       storedBorderObservationCount: borderObsRows.length,
       parking: evaluateRouteRestAndParkingStops({
         facilities,
         maxDetourKm: params.maxDetourKm,
         nowIso,
-        hasVerifiedDriverHistory: params.hasVerifiedDriverHistory,
+        hasVerifiedDriverHistory: verifiedDriverHistoryAvailable,
       }),
       border: evaluateBorderWaitImpact({
         observation: borderObservation,
