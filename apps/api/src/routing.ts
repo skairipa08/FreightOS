@@ -273,6 +273,13 @@ export class RoutingService {
         sens: input.enableEnvironmentalSensitivity ?? true,
         maxIter: input.maxRecalculationIterations ?? 3,
         liveDynamicKey,
+        currency: input.currency,
+        revenue: input.revenue ?? null,
+        revenueCurrency: input.revenueCurrency ?? null,
+        fuelPrice: input.fuelPrice ?? null,
+        fuelPriceCurrency: input.fuelPriceCurrency ?? null,
+        variableOnly: input.variableOnly ?? false,
+        exchange: (input.exchange ?? []).map(e => `${e.date}:${e.from}>${e.to}:${e.rate}`).sort(),
       }),
     ).slice(0, 16);
     const tariffRegimeKey = computeTariffAndBanWindowKey(
@@ -908,10 +915,10 @@ export class RoutingService {
   ): Promise<{ liveDynamicContext: LiveDynamicContext | null; liveDynamicKey: string }> {
     let liveDynamicContext: LiveDynamicContext | null = null;
     let liveDynamicKey = 'NO_LIVE_DYN';
-    if (this.liveData && provincePlates.length > 0 && options.includeTraffic) {
+    if (this.liveData && provincePlates.length > 0 && (options.includeTraffic || options.includeWeather)) {
       try {
         const [trafficSum, weatherRows] = await Promise.all([
-          this.liveData.getTrafficSummary(),
+          options.includeTraffic ? this.liveData.getTrafficSummary() : Promise.resolve({ ibbLive: null }),
           options.includeWeather ? this.liveData.getWeatherSummary() : Promise.resolve([]),
         ]);
         liveDynamicContext = {
@@ -919,11 +926,17 @@ export class RoutingService {
           ibbObservedAtIso: trafficSum.ibbLive?.observedAt ?? null,
           weatherSnapshots: weatherRows,
         };
+        const obsMs = trafficSum.ibbLive?.observedAt ? Date.parse(trafficSum.ibbLive.observedAt) : NaN;
         const ibbBucket = trafficSum.ibbLive
-          ? `${trafficSum.ibbLive.trafficIndex}:${trafficSum.ibbLive.observedAt.slice(0, 15)}`
+          ? `${trafficSum.ibbLive.trafficIndex}:${Number.isFinite(obsMs) ? Math.floor(obsMs / 300_000) : 'na'}`
           : 'NO_IBB';
         const wxHash = weatherRows.length > 0
-          ? deterministicDigest(weatherRows.slice(0, 20).map(w => `${w.gridLat},${w.gridLon}@${w.validAt}`).join('|')).slice(0, 12)
+          ? deterministicDigest(
+              weatherRows
+                .map(w => `${w.provider}:${w.gridLat},${w.gridLon}:${w.validAt}:${w.temperatureC ?? ''}:${w.precipitationMm ?? ''}:${w.snowCmPerHr ?? ''}:${w.windSpeedKmh ?? ''}`)
+                .sort()
+                .join('|'),
+            ).slice(0, 16)
           : 'NO_WX';
         liveDynamicKey = `${ibbBucket}|${wxHash}`;
       } catch {
@@ -938,8 +951,8 @@ export class RoutingService {
     const organizationId = request.scope!.organizationId;
     const userId = request.scope!.userId;
     const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
-    if (input.persistSnapshot && !permits(request.scope!.role, 'finance-estimate') && request.scope!.role === 'VIEWER') {
-      // VIEWER cannot persist financial snapshots
+    if (input.persistSnapshot && !permits(request.scope!.role, 'finance-estimate')) {
+      // Only roles with finance-estimate permission may persist financial snapshots
       throw new ForbiddenException();
     }
 
@@ -1395,7 +1408,7 @@ export class RoutingService {
 
     const { liveDynamicContext } = await this.loadLiveDynamicContext(returnProvincePlates, {
       includeTraffic: true,
-      includeWeather: true,
+      includeWeather: false,
     });
 
     return this.engine.compareReturnLoads(input, {

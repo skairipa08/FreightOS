@@ -827,7 +827,9 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
     supportsTraffic: embedded,
     supportsLiveTraffic: embedded,
     supportsWeather: false,
-    verifiedTollCountries: ['TR'],
+    supportedCountries: ['TR'],
+    partialCountries: [],
+    unverifiedCountries: [],
   });
   const makeAdapter = (embedded: boolean): RoutingProviderAdapter => ({
     providerId: 'CUSTOM',
@@ -962,4 +964,104 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
   assert.equal(embRes.status, 'OK');
   assert.ok(embRes.warnings.includes('DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED'));
   assert.equal(embRes.warnings.some((w) => w.startsWith('DYNAMIC_TRAFFIC_PROXY:')), false);
+});
+
+test('MAIN-AUDIT MA-02: InMemoryRouteCache isolates tenantId and financial inputs', async () => {
+  const cap = {
+    ...DEFAULT_PROVIDER_CAPABILITIES.CUSTOM,
+    configured: true,
+    isSyntheticTestOnly: false,
+    supportsTruckRestrictions: true,
+    supportsTolls: true,
+    supportedCountries: ['TR'],
+    partialCountries: [],
+    unverifiedCountries: [],
+  };
+  const adapter: RoutingProviderAdapter = {
+    providerId: 'CUSTOM',
+    providerVersion: 'audit-ma02-1.0',
+    getCapability: () => cap,
+    async geocode(input) {
+      const isAnkara = input.city === 'Ankara';
+      const lat = isAnkara ? 39.9208 : 41.01;
+      const lng = isAnkara ? 32.8541 : 28.98;
+      return {
+        status: 'RESOLVED',
+        location: {
+          id: null, kind: 'CITY_COUNTRY', source: 'CUSTOM', precision: 'CITY_APPROXIMATE',
+          geocodingProvider: 'CUSTOM', verificationStatus: 'VERIFIED', updatedAt: '2026-12-20T09:00:00Z',
+          countryCode: 'TR', city: input.city ?? 'Istanbul', postalCode: null, timeZone: 'Europe/Istanbul',
+          confidence: 1, originalAddress: input.city ?? 'Istanbul', normalizedAddress: `${input.city ?? 'Istanbul'}, TR`,
+          lat, lng, gateLat: lat, gateLng: lng, gateOperationalOffsetM: 0,
+          doorToDoorVerified: true, approximateWarning: false, alternatives: [],
+        },
+        alternatives: [],
+        warnings: [],
+      };
+    },
+    async calculateTruckLeg() {
+      return {
+        providerId: 'CUSTOM',
+        providerVersion: 'audit-ma02-1.0',
+        dataSourceKind: 'LIVE_PROVIDER',
+        alternatives: [{
+          providerRouteId: 'ma02-1',
+          label: 'Istanbul-Ankara',
+          objectiveHint: 'FASTEST',
+          distanceKm: 120,
+          drivingMinutes: 120,
+          geometry: [[41.01, 28.80], [41.02, 28.95], [41.00, 29.15]],
+          countryStats: [{ countryCode: 'TR', distanceKm: 120, tollRoadKm: 0, freeRoadKm: 120, unknownTollKm: 0, explicitlyVerifiedFree: true }],
+          segments: [{
+            segmentId: 'seg-1', sequence: 0, countryCode: 'TR', roadName: 'O-4', roadClass: 'MOTORWAY',
+            isTollRoad: false, distanceKm: 120, drivingMinutes: 120,
+            trafficDelayIncludedInEta: false, trafficDelayMinutesIncluded: 0,
+            elevationGainM: null, averageGradePct: null, borderWaitMinutes: null,
+          }],
+          tollEvents: [], restrictionSignals: [], checkedDimensions: ['height', 'width', 'length', 'weight'], warnings: [],
+        }],
+      };
+    },
+  };
+  const eng = new TruckRoutingEngine({
+    adapters: [adapter],
+    primaryProvider: 'CUSTOM',
+    executor: new ProviderExecutor({ timeoutMs: 5000, maxRetries: 0 }),
+    quota: new QuotaTracker(100),
+  });
+  const baseReq = {
+    pickupLocation: { kind: 'CITY_COUNTRY' as const, city: 'Istanbul', country: 'TR' },
+    deliveryLocation: { kind: 'CITY_COUNTRY' as const, city: 'Ankara', country: 'TR' },
+    waypoints: [],
+    departureAt: '2026-12-20T09:00:00Z',
+    payloadKg: 10000,
+    revenue: '20000.00',
+    revenueCurrency: 'TRY' as const,
+    currency: 'TRY' as const,
+    objectives: ['FASTEST' as const],
+    avoidTolls: false,
+    avoidFerry: false,
+    avoidCountries: [],
+    existingVignettes: [],
+    allowFallbackProvider: false,
+    includeTraffic: true,
+    includeWeather: false,
+    exchange: [],
+    variableOnly: false,
+    persistSnapshot: false,
+  };
+  const finA = { ...makeFinanceCtx(), fuelPrice: '80.00' };
+  const finB = { ...makeFinanceCtx(), fuelPrice: '50.00' };
+
+  const a1 = await eng.calculateRoutes(baseReq, { tenantId: 'tenant-A', nowIso: '2026-12-20T09:00:00Z', finance: finA, dailyBudget: 100, liveDynamicContext: null });
+  const a2 = await eng.calculateRoutes(baseReq, { tenantId: 'tenant-A', nowIso: '2026-12-20T09:00:00Z', finance: finA, dailyBudget: 100, liveDynamicContext: null });
+  const b1 = await eng.calculateRoutes({ ...baseReq, revenue: '45000.00' }, { tenantId: 'tenant-B', nowIso: '2026-12-20T09:00:00Z', finance: finB, dailyBudget: 100, liveDynamicContext: null });
+
+  assert.equal(a1.cacheHit, false);
+  assert.equal(a2.cacheHit, true, 'Same tenant and financial inputs must reuse cache');
+  assert.equal(b1.cacheHit, false, 'Different tenant or financial inputs must NEVER share cache entry');
+  assert.notEqual(
+    b1.alternatives[0]?.economicSummary?.profit,
+    a1.alternatives[0]?.economicSummary?.profit,
+  );
 });
