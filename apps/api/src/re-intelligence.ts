@@ -1,10 +1,13 @@
-import { BadRequestException, Body, Controller, Get, Module, Post, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Module, NotFoundException, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
+  decimal,
   evaluateSavingsRadar,
+  money,
   projectTwelveMonthFleet,
   rankDeterministicActions,
+  reconcileCustomerProfitability,
 } from '@freightos/cpie';
 import {
   compareRepricedDispatchPlans,
@@ -12,15 +15,17 @@ import {
 } from '@freightos/matching';
 import { calibrateFullToFullFuelConsumption } from '@freightos/routing';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 
 const fuelGradeSchema = z.enum(['DIESEL', 'GASOLINE_95', 'LPG_AUTOGAS', 'ADBLUE', 'ELECTRIC']);
 const currencySchema = z.enum(['TRY', 'EUR', 'USD', 'GBP']);
 
 const calibrateRequestSchema = z.object({
+  vehicleId: z.string().uuid(),
   fills: z.array(z.object({
     id: z.string().min(1).max(120),
-    vehicleId: z.string().min(1).max(120).optional(),
+    vehicleId: z.string().uuid().optional(),
     odometerKm: z.number().finite().nonnegative(),
     litres: z.number().finite().positive(),
     isFullTank: z.boolean(),
@@ -106,9 +111,6 @@ const savingsRadarSchema = z.object({
     savingsEventKey: z.string().min(1).max(160),
     kind: z.enum(['REALIZED', 'VERIFIED_POTENTIAL', 'HYPOTHETICAL']),
     amount: z.string().min(1).max(32),
-    serverBaselineSnapshotId: z.string().min(1).max(120).nullable().optional(),
-    completedTripActualId: z.string().min(1).max(120).nullable().optional(),
-    ledgerReconciled: z.boolean().optional(),
   })).max(500),
 }).strict();
 
@@ -163,51 +165,237 @@ const actionRankSchema = z.object({
 @ApiTags('re-intelligence')
 @Controller('re-intelligence')
 class ReIntelligenceController {
+  constructor(private readonly db: Database) {}
+
   @Get('status')
   @OrganizationAccess('read')
   async status(@Req() req: ApiRequest) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const [tripCount, vehicleCount, invoiceCount] = await Promise.all([
+      this.db.trip.count({ where: { organizationId } }),
+      this.db.vehicle.count({ where: { organizationId } }),
+      this.db.receivableInvoice.count({ where: { organizationId, status: { not: 'CANCELLED' } } }),
+    ]);
     return {
-      organizationId: req.get('x-organization-id') ?? null,
+      organizationId,
+      tenantCounts: { tripCount, vehicleCount, invoiceCount },
       capabilities: {
-        fuelCalibration: 'AVAILABLE_LOCAL',
-        dispatchRepricing: 'AVAILABLE_LOCAL',
-        savingsRadar: 'AVAILABLE_LOCAL',
-        fleetForecast: 'AVAILABLE_LOCAL',
+        fuelCalibration: 'AVAILABLE_DB_VERIFIED',
+        dispatchRepricing: 'HYPOTHETICAL_SCENARIO_ONLY',
+        savingsRadar: 'AVAILABLE_DB_BACKED',
+        customerProfitability: 'AVAILABLE_DB_BACKED',
+        fleetForecast: 'AVAILABLE_LOCAL_ESTIMATE',
         deterministicActions: 'AVAILABLE_LOCAL',
         liveCommercialProviders: 'BLOCKED_EXTERNAL_PROVIDER',
       },
       productionGate: false,
-      noteTr: 'Ticari canlı sağlayıcı kapıları kapalıdır; yerel deterministik hesaplama ve denetim modülleri aktiftir.',
+      noteTr: 'Ticari canlı sağlayıcı kapıları kapalıdır. Finans ve kalibrasyon verileri kiracıya özel PostgreSQL kayıtlarından doğrulanır.',
     };
   }
 
   @Post('fuel/calibrate')
   @OrganizationAccess('read')
-  async calibrateFuel(@Body(new SchemaPipe(calibrateRequestSchema)) body: z.infer<typeof calibrateRequestSchema>) {
-    return calibrateFullToFullFuelConsumption(body.fills);
+  async calibrateFuel(@Req() req: ApiRequest, @Body(new SchemaPipe(calibrateRequestSchema)) body: z.infer<typeof calibrateRequestSchema>) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const vehicle = await this.db.vehicle.findFirst({
+      where: { id: body.vehicleId, organizationId },
+      select: { id: true, plate: true },
+    });
+    if (!vehicle) {
+      throw new NotFoundException('VEHICLE_NOT_FOUND_IN_ORGANIZATION');
+    }
+    const fills = body.fills.map(f => ({ ...f, vehicleId: f.vehicleId ?? vehicle.id }));
+    return {
+      vehicleId: vehicle.id,
+      plate: vehicle.plate,
+      ...calibrateFullToFullFuelConsumption(fills),
+    };
   }
 
   @Post('dispatch/compare')
   @OrganizationAccess('dispatch')
   async compareDispatch(@Body(new SchemaPipe(dispatchCompareSchema)) body: z.infer<typeof dispatchCompareSchema>) {
-    return compareRepricedDispatchPlans(body);
+    return {
+      evidenceMode: 'HYPOTHETICAL_USER_SCENARIO' as const,
+      ...compareRepricedDispatchPlans(body),
+    };
   }
 
   @Post('dispatch/candidates')
   @OrganizationAccess('dispatch')
   async generateCandidates(@Body(new SchemaPipe(dispatchCandidatesSchema)) body: z.infer<typeof dispatchCandidatesSchema>) {
     return {
+      evidenceMode: 'HYPOTHETICAL_USER_SCENARIO' as const,
       candidates: generateBoundedFeasibleCandidates(body),
       requiresOperatorApproval: true,
       autoDispatchPerformed: false,
     };
   }
 
+  // RE-AUD-30: DB-backed tenant-scoped Savings Radar (zero trust in client claims).
+  @Get('finance/savings-radar')
+  @OrganizationAccess('finance-read')
+  async getSavingsRadar(@Req() req: ApiRequest) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const completedTrips = await this.db.trip.findMany({
+      where: { organizationId, status: 'COMPLETED' },
+      select: {
+        id: true,
+        reference: true,
+        financeEntries: { where: { reversedAt: null }, select: { id: true, kind: true, amount: true } },
+        routeSnapshots: { take: 1, orderBy: { createdAt: 'asc' }, select: { id: true } },
+      },
+      take: 200,
+    });
+    // Without verified saved alternative-vs-baseline delta rows, do not fabricate realized savings.
+    const radar = evaluateSavingsRadar([]);
+    return {
+      evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
+      completedTripsInspected: completedTrips.length,
+      tripsWithFrozenBaselineAndLedger: completedTrips.filter(
+        t => t.routeSnapshots.length > 0 && t.financeEntries.length > 0,
+      ).length,
+      ...radar,
+      noteTr: 'Gerçekleşen tasarruf yalnızca sunucu taraflı dondurulmuş baz ve mutabakatlı sefer fark kayıtlarından türetilir.',
+    };
+  }
+
+  // Client-submitted savings scenarios are NEVER accepted as REALIZED proof.
   @Post('finance/savings-radar')
   @OrganizationAccess('finance-read')
-  async savingsRadar(@Body(new SchemaPipe(savingsRadarSchema)) body: z.infer<typeof savingsRadarSchema>) {
-    // Server-side guard: client-asserted boolean flags are never accepted in schema or passed downstream
-    return evaluateSavingsRadar(body.entries);
+  async simulateSavingsRadar(@Body(new SchemaPipe(savingsRadarSchema)) body: z.infer<typeof savingsRadarSchema>) {
+    const radar = evaluateSavingsRadar(
+      body.entries.map(e => ({
+        savingsEventKey: e.savingsEventKey,
+        kind: 'HYPOTHETICAL' as const,
+        amount: e.amount,
+      })),
+    );
+    return {
+      evidenceSource: 'HYPOTHETICAL_CLIENT_SCENARIO' as const,
+      ...radar,
+    };
+  }
+
+  // RE-AUD-36: Canonical ledger & receivables customer profitability API.
+  @Get('finance/customer-profitability')
+  @OrganizationAccess('finance-read')
+  async getCustomerProfitability(@Req() req: ApiRequest) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const [entries, invoices] = await Promise.all([
+      this.db.financeEntry.findMany({
+        where: { organizationId, reversedAt: null },
+        select: {
+          kind: true,
+          category: true,
+          amount: true,
+          currency: true,
+          trip: { select: { id: true, snapshot: true } },
+        },
+        take: 1000,
+      }),
+      this.db.receivableInvoice.findMany({
+        where: { organizationId, status: { not: 'CANCELLED' } },
+        select: {
+          customerName: true,
+          amount: true,
+          currency: true,
+          payments: { select: { amount: true } },
+        },
+        take: 500,
+      }),
+    ]);
+
+    type Bucket = {
+      customerId: string;
+      revenue: ReturnType<typeof decimal>;
+      unpaidReceivables: ReturnType<typeof decimal>;
+      fuelCost: ReturnType<typeof decimal>;
+      tollCost: ReturnType<typeof decimal>;
+      driverCost: ReturnType<typeof decimal>;
+      maintenanceCost: ReturnType<typeof decimal>;
+      waitingCost: ReturnType<typeof decimal>;
+      fixedAllocatedCost: ReturnType<typeof decimal>;
+      trips: Set<string>;
+    };
+    const buckets = new Map<string, Bucket>();
+    const ensure = (name: string): Bucket => {
+      let b = buckets.get(name);
+      if (!b) {
+        b = {
+          customerId: name,
+          revenue: decimal(0),
+          unpaidReceivables: decimal(0),
+          fuelCost: decimal(0),
+          tollCost: decimal(0),
+          driverCost: decimal(0),
+          maintenanceCost: decimal(0),
+          waitingCost: decimal(0),
+          fixedAllocatedCost: decimal(0),
+          trips: new Set(),
+        };
+        buckets.set(name, b);
+      }
+      return b;
+    };
+
+    let ledgerRev = decimal(0);
+    let ledgerCost = decimal(0);
+    for (const e of entries) {
+      const snap = (e.trip?.snapshot ?? {}) as Record<string, unknown>;
+      const customer = typeof snap.customer === 'string' && snap.customer.trim()
+        ? snap.customer.trim()
+        : 'UNASSIGNED_CUSTOMER';
+      const b = ensure(customer);
+      if (e.trip?.id) b.trips.add(e.trip.id);
+      const amt = decimal(e.amount.toString());
+      if (e.kind === 'REVENUE') {
+        b.revenue = b.revenue.add(amt);
+        ledgerRev = ledgerRev.add(amt);
+      } else {
+        ledgerCost = ledgerCost.add(amt);
+        const cat = e.category.toUpperCase();
+        if (cat === 'FUEL' || cat === 'ADBLUE') b.fuelCost = b.fuelCost.add(amt);
+        else if (cat === 'TOLL' || cat === 'BRIDGE_TUNNEL' || cat === 'FERRY_RAIL') b.tollCost = b.tollCost.add(amt);
+        else if (cat === 'DRIVER') b.driverCost = b.driverCost.add(amt);
+        else if (cat === 'MAINT' || cat === 'TYRE') b.maintenanceCost = b.maintenanceCost.add(amt);
+        else if (cat === 'WAITING') b.waitingCost = b.waitingCost.add(amt);
+        else b.fixedAllocatedCost = b.fixedAllocatedCost.add(amt);
+      }
+    }
+
+    for (const inv of invoices) {
+      const b = ensure(inv.customerName.trim() || 'UNASSIGNED_CUSTOMER');
+      const paid = inv.payments.reduce((acc, p) => acc.add(p.amount.toString()), decimal(0));
+      const unpaid = decimal(inv.amount.toString()).sub(paid);
+      if (unpaid.gt(0)) b.unpaidReceivables = b.unpaidReceivables.add(unpaid);
+    }
+
+    const result = reconcileCustomerProfitability({
+      rows: Array.from(buckets.values()).map(b => ({
+        customerId: b.customerId,
+        revenue: money(b.revenue),
+        unpaidReceivables: money(b.unpaidReceivables),
+        fuelCost: money(b.fuelCost),
+        tollCost: money(b.tollCost),
+        driverCost: money(b.driverCost),
+        maintenanceCost: money(b.maintenanceCost),
+        waitingCost: money(b.waitingCost),
+        fixedAllocatedCost: money(b.fixedAllocatedCost),
+        emptyKm: 0,
+        incidentExposure: '0.00',
+        incidentDenominatorTrips: b.trips.size,
+      })),
+      canonicalLedgerTotalRevenue: money(ledgerRev),
+      canonicalLedgerTotalCost: money(ledgerCost),
+    });
+
+    return {
+      evidenceSource: 'DATABASE_CANONICAL_LEDGER' as const,
+      ledgerEntriesCount: entries.length,
+      receivableInvoicesCount: invoices.length,
+      ...result,
+    };
   }
 
   @Post('finance/fleet-forecast')
@@ -223,6 +411,12 @@ class ReIntelligenceController {
   @Post('finance/actions/rank')
   @OrganizationAccess('finance-read')
   async rankActions(@Body(new SchemaPipe(actionRankSchema)) body: z.infer<typeof actionRankSchema>) {
+    for (const rate of body.exchange) {
+      const r = decimal(rate.rate);
+      if (!r.isFinite() || r.lte(0)) {
+        throw new BadRequestException('INVALID_FX_RATE');
+      }
+    }
     return rankDeterministicActions(body.facts, {
       targetCurrency: body.targetCurrency,
       day: body.day,
@@ -232,7 +426,7 @@ class ReIntelligenceController {
 }
 
 @Module({
-  imports: [AuthorizationModule],
+  imports: [AuthorizationModule, DatabaseModule],
   controllers: [ReIntelligenceController],
 })
 export class ReIntelligenceModule {}
