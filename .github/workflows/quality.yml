@@ -24,7 +24,7 @@ jobs:
       - name: UI-TR formatlayıcı birim testleri
         run: node --test apps/web/src/lib/format-tr.unit.test.mjs
       - name: Python Valhalla gateway denetim testleri
-        run: python3 -m unittest infrastructure/valhalla/test_gateway_audit.py
+        run: python3 -m unittest infrastructure/valhalla/test_gateway_audit.py infrastructure/valhalla/test_re03_truck_routing.py
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
       - name: Ayrı test veritabanını başlat
