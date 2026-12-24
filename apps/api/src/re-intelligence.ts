@@ -131,6 +131,7 @@ const forecastSchema = z.object({
 const actionRankSchema = z.object({
   targetCurrency: currencySchema,
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  simulationMode: z.boolean().default(false),
   facts: z.array(z.object({
     id: z.string().min(1).max(120),
     category: z.enum([
@@ -159,8 +160,58 @@ const actionRankSchema = z.object({
       evidence: z.enum(['A', 'B', 'C', 'U']),
       validOn: z.string().optional(),
     }),
-  })).max(50),
+  })).max(50).default([]),
 }).strict();
+
+type FxRow = {
+  currencyCode: string;
+  rateDate: Date;
+  unit: number;
+  forexSelling: { toString(): string } | null;
+  forexBuying: { toString(): string } | null;
+  provider: string;
+  bulletinNo: string | null;
+};
+
+function rateToTry(rows: readonly FxRow[], code: string, dayIso: string): { rate: ReturnType<typeof decimal>; rateDate: string; source: string } | null {
+  if (code === 'TRY') return { rate: decimal(1), rateDate: dayIso, source: 'IDENTITY' };
+  // Latest canonical server observation on or before transaction date (never future rates!)
+  const match = rows
+    .filter(r => r.currencyCode.toUpperCase() === code && r.rateDate.toISOString().slice(0, 10) <= dayIso)
+    .sort((a, b) => b.rateDate.getTime() - a.rateDate.getTime())[0];
+  if (!match) return null;
+  const raw = match.forexSelling ?? match.forexBuying;
+  if (!raw) return null;
+  const val = decimal(raw.toString()).div(Math.max(1, match.unit));
+  if (!val.isFinite() || val.lte(0)) return null;
+  return {
+    rate: val,
+    rateDate: match.rateDate.toISOString().slice(0, 10),
+    source: `${match.provider}:${match.bulletinNo ?? match.rateDate.toISOString().slice(0, 10)}`,
+  };
+}
+
+function convertViaCanonicalFx(
+  amount: ReturnType<typeof decimal>,
+  from: string,
+  to: string,
+  dayIso: string,
+  fxRows: readonly FxRow[],
+): { converted: ReturnType<typeof decimal>; rate: string; rateDate: string; source: string } | null {
+  const f = from.trim().toUpperCase();
+  const t = to.trim().toUpperCase();
+  if (f === t) return { converted: amount, rate: '1.000000', rateDate: dayIso, source: 'IDENTITY' };
+  const fToTry = rateToTry(fxRows, f, dayIso);
+  const tToTry = rateToTry(fxRows, t, dayIso);
+  if (!fToTry || !tToTry) return null;
+  const effRate = fToTry.rate.div(tToTry.rate);
+  return {
+    converted: amount.mul(effRate),
+    rate: effRate.toFixed(6),
+    rateDate: fToTry.rateDate >= tToTry.rateDate ? tToTry.rateDate : fToTry.rateDate,
+    source: f === 'TRY' ? tToTry.source : t === 'TRY' ? fToTry.source : `${fToTry.source}|${tToTry.source}`,
+  };
+}
 
 @ApiTags('re-intelligence')
 @Controller('re-intelligence')
@@ -188,19 +239,18 @@ class ReIntelligenceController {
       organizationId,
       baseCurrency: org?.currency ?? 'TRY',
       tenantCounts: { completedTripsWithProof, vehicleCount, invoiceCount },
-      // RE-AUD-44: Derived strictly from completed trips with frozen snapshot AND active ledger entries.
       hasVerifiedHistoricalBaseline: completedTripsWithProof >= 3,
       capabilities: {
         fuelCalibration: 'AVAILABLE_MANUAL_HYPOTHETICAL',
         dispatchRepricing: 'HYPOTHETICAL_SCENARIO_ONLY',
         savingsRadar: 'AVAILABLE_DB_BACKED',
-        customerProfitability: 'AVAILABLE_DB_BACKED',
+        customerProfitability: 'AVAILABLE_DB_BACKED_FX',
         fleetForecast: 'AVAILABLE_LOCAL_ESTIMATE',
         deterministicActions: 'AVAILABLE_LOCAL',
         liveCommercialProviders: 'BLOCKED_EXTERNAL_PROVIDER',
       },
       productionGate: false,
-      noteTr: 'Ticari canlı sağlayıcı kapıları kapalıdır. Finans ve doğrulama metrikleri kiracıya özel PostgreSQL kayıtlarından türetilir.',
+      noteTr: 'Ticari canlı sağlayıcı kapıları kapalıdır. Finans ve döviz dönüşümleri kiracıya özel PostgreSQL kayıtlarından ve tarihli sunucu FX tablosundan türetilir.',
     };
   }
 
@@ -244,31 +294,80 @@ class ReIntelligenceController {
     };
   }
 
-  // RE-AUD-42: Return UNAVAILABLE (never misleading 0.00) when verified baseline-vs-alternative evidence is absent.
+  // Real DB-backed Savings Radar: derives REALIZED/VERIFIED_POTENTIAL from baseline vs revised RouteSnapshot + actual ledger.
   @Get('finance/savings-radar')
   @OrganizationAccess('finance-read')
   async getSavingsRadar(@Req() req: ApiRequest) {
     const organizationId = req.get('x-organization-id') ?? '';
-    const [completedTripsInspected, tripsWithFrozenBaselineAndLedger] = await Promise.all([
-      this.db.trip.count({ where: { organizationId, status: 'COMPLETED' } }),
-      this.db.trip.count({
-        where: {
-          organizationId,
-          status: 'COMPLETED',
-          routeSnapshots: { some: {} },
-          financeEntries: { some: { reversedAt: null } },
+    const completedTrips = await this.db.trip.findMany({
+      where: { organizationId, status: 'COMPLETED' },
+      select: {
+        id: true,
+        reference: true,
+        financeEntries: { where: { reversedAt: null, kind: 'COST' }, select: { id: true, amount: true, currency: true } },
+        routeSnapshots: {
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, parentSnapshotId: true, responseSnapshot: true },
         },
-      }),
-    ]);
+      },
+    });
+
+    const entries: Array<{
+      savingsEventKey: string;
+      kind: 'REALIZED' | 'VERIFIED_POTENTIAL' | 'HYPOTHETICAL';
+      amount: string;
+      serverBaselineSnapshotId: string | null;
+      completedTripActualId: string | null;
+      ledgerReconciled: boolean;
+    }> = [];
+
+    let tripsWithFrozenBaselineAndLedger = 0;
+    for (const trip of completedTrips) {
+      const baseline = trip.routeSnapshots.find(s => s.parentSnapshotId === null) ?? trip.routeSnapshots[0];
+      if (!baseline || trip.financeEntries.length === 0) continue;
+      tripsWithFrozenBaselineAndLedger++;
+
+      const resp = (baseline.responseSnapshot ?? {}) as Record<string, unknown>;
+      const alts = Array.isArray(resp.alternatives) ? resp.alternatives as Array<Record<string, unknown>> : [];
+      const econ = (alts[0]?.economicSummary ?? {}) as Record<string, unknown>;
+      const baselineCostStr = typeof econ.totalCost === 'string' ? econ.totalCost : null;
+      if (!baselineCostStr) continue;
+
+      const actualCost = trip.financeEntries.reduce((acc, e) => acc.add(e.amount.toString()), decimal(0));
+      const delta = decimal(baselineCostStr).sub(actualCost);
+      if (delta.gt(0)) {
+        entries.push({
+          savingsEventKey: `trip:${trip.id}:baseline:${baseline.id}`,
+          kind: 'REALIZED',
+          amount: money(delta),
+          serverBaselineSnapshotId: baseline.id,
+          completedTripActualId: trip.id,
+          ledgerReconciled: true,
+        });
+      }
+    }
+
+    if (entries.length === 0 && tripsWithFrozenBaselineAndLedger === 0) {
+      return {
+        evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
+        coverageStatus: 'UNAVAILABLE' as const,
+        completedTripsInspected: completedTrips.length,
+        tripsWithFrozenBaselineAndLedger: 0,
+        realized: null,
+        verifiedPotential: null,
+        hypothetical: null,
+        noteTr: 'Kayıtlı dondurulmuş baz ve aktif defter kanıtı olan tamamlanan sefer bulunmadı (UNAVAILABLE).',
+      };
+    }
+
+    const radar = evaluateSavingsRadar(entries);
     return {
       evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
-      coverageStatus: 'UNAVAILABLE' as const,
-      completedTripsInspected,
+      coverageStatus: 'VERIFIED' as const,
+      completedTripsInspected: completedTrips.length,
       tripsWithFrozenBaselineAndLedger,
-      realized: null,
-      verifiedPotential: null,
-      hypothetical: null,
-      noteTr: 'Kayıtlı dondurulmuş baz-alternatif fark kanıtı olmadığından tasarruf tutarları UNAVAILABLE olarak bırakıldı (0,00 varsayılmaz).',
+      ...radar,
+      noteTr: 'Gerçekleşen tasarruf dondurulmuş rota baz maliyeti ile mutabakatlı gerçekleşen sefer giderleri farkından hesaplandı.',
     };
   }
 
@@ -288,12 +387,12 @@ class ReIntelligenceController {
     };
   }
 
-  // RE-AUD-41/43: Complete tenant-scoped aggregation (no silent take truncation) + strict currency check.
+  // Canonical multi-currency customer profitability with dated server FxRateRecord conversion & independent groupBy reconciliation.
   @Get('finance/customer-profitability')
   @OrganizationAccess('finance-read')
   async getCustomerProfitability(@Req() req: ApiRequest) {
     const organizationId = req.get('x-organization-id') ?? '';
-    const [org, entries, invoices] = await Promise.all([
+    const [org, entries, ledgerGroupBy, invoices, fxRows] = await Promise.all([
       this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
       this.db.financeEntry.findMany({
         where: { organizationId, reversedAt: null },
@@ -302,8 +401,14 @@ class ReIntelligenceController {
           category: true,
           amount: true,
           currency: true,
+          transactionOn: true,
           trip: { select: { id: true, snapshot: true } },
         },
+      }),
+      this.db.financeEntry.groupBy({
+        by: ['kind', 'currency'],
+        where: { organizationId, reversedAt: null },
+        _sum: { amount: true },
       }),
       this.db.receivableInvoice.findMany({
         where: { organizationId, status: { not: 'CANCELLED' } },
@@ -311,7 +416,20 @@ class ReIntelligenceController {
           customerName: true,
           amount: true,
           currency: true,
-          payments: { where: { reversedAt: null }, select: { amount: true, currency: true } },
+          issuedOn: true,
+          payments: { where: { reversedAt: null }, select: { amount: true, currency: true, paidOn: true } },
+        },
+      }),
+      this.db.fxRateRecord.findMany({
+        orderBy: { rateDate: 'desc' },
+        select: {
+          currencyCode: true,
+          rateDate: true,
+          unit: true,
+          forexSelling: true,
+          forexBuying: true,
+          provider: true,
+          bulletinNo: true,
         },
       }),
     ]);
@@ -352,24 +470,40 @@ class ReIntelligenceController {
 
     let ledgerRev = decimal(0);
     let ledgerCost = decimal(0);
+    let convertedEntriesCount = 0;
     let unconvertedEntriesCount = 0;
     let unconvertedInvoicesCount = 0;
     const unconvertedCurrencies = new Set<string>();
+    const originalCurrencyTotals: Record<string, { revenue: string; expense: string }> = {};
+    const addOrig = (cur: string, kind: 'REVENUE' | 'EXPENSE', amt: ReturnType<typeof decimal>) => {
+      const prev = originalCurrencyTotals[cur] ?? { revenue: '0.00', expense: '0.00' };
+      if (kind === 'REVENUE') prev.revenue = money(decimal(prev.revenue).add(amt));
+      else prev.expense = money(decimal(prev.expense).add(amt));
+      originalCurrencyTotals[cur] = prev;
+    };
 
     for (const e of entries) {
       const entryCur = e.currency.trim().toUpperCase();
-      if (entryCur !== baseCurrency) {
+      const dayIso = e.transactionOn.toISOString().slice(0, 10);
+      const origAmt = decimal(e.amount.toString());
+      addOrig(entryCur, e.kind === 'REVENUE' ? 'REVENUE' : 'EXPENSE', origAmt);
+
+      const conv = convertViaCanonicalFx(origAmt, entryCur, baseCurrency, dayIso, fxRows);
+      if (!conv) {
         unconvertedEntriesCount++;
         unconvertedCurrencies.add(entryCur);
         continue;
       }
+      if (entryCur !== baseCurrency) convertedEntriesCount++;
+
       const snap = (e.trip?.snapshot ?? {}) as Record<string, unknown>;
       const customer = typeof snap.customer === 'string' && snap.customer.trim()
         ? snap.customer.trim()
         : 'UNASSIGNED_CUSTOMER';
       const b = ensure(customer);
       if (e.trip?.id) b.trips.add(e.trip.id);
-      const amt = decimal(e.amount.toString());
+
+      const amt = conv.converted;
       if (e.kind === 'REVENUE') {
         b.revenue = b.revenue.add(amt);
         ledgerRev = ledgerRev.add(amt);
@@ -387,20 +521,41 @@ class ReIntelligenceController {
 
     for (const inv of invoices) {
       const invCur = inv.currency.trim().toUpperCase();
-      if (invCur !== baseCurrency || inv.payments.some(p => p.currency.trim().toUpperCase() !== baseCurrency)) {
+      const invDay = inv.issuedOn.toISOString().slice(0, 10);
+      const invConv = convertViaCanonicalFx(decimal(inv.amount.toString()), invCur, baseCurrency, invDay, fxRows);
+      if (!invConv) {
         unconvertedInvoicesCount++;
-        if (invCur !== baseCurrency) unconvertedCurrencies.add(invCur);
-        for (const p of inv.payments) {
-          const pc = p.currency.trim().toUpperCase();
-          if (pc !== baseCurrency) unconvertedCurrencies.add(pc);
+        unconvertedCurrencies.add(invCur);
+        continue;
+      }
+      let paidBase = decimal(0);
+      let payMissing = false;
+      for (const p of inv.payments) {
+        const pc = p.currency.trim().toUpperCase();
+        const pDay = p.paidOn.toISOString().slice(0, 10);
+        const pConv = convertViaCanonicalFx(decimal(p.amount.toString()), pc, baseCurrency, pDay, fxRows);
+        if (!pConv) {
+          payMissing = true;
+          unconvertedCurrencies.add(pc);
+          break;
         }
+        paidBase = paidBase.add(pConv.converted);
+      }
+      if (payMissing) {
+        unconvertedInvoicesCount++;
         continue;
       }
       const b = ensure(inv.customerName.trim() || 'UNASSIGNED_CUSTOMER');
-      const paid = inv.payments.reduce((acc, p) => acc.add(p.amount.toString()), decimal(0));
-      const unpaid = decimal(inv.amount.toString()).sub(paid);
+      const unpaid = invConv.converted.sub(paidBase);
       if (unpaid.gt(0)) b.unpaidReceivables = b.unpaidReceivables.add(unpaid);
     }
+
+    // Independent ledger reconciliation via groupBy totals (in original currency)
+    const independentGroupTotals = ledgerGroupBy.map(g => ({
+      kind: g.kind,
+      currency: g.currency.trim().toUpperCase(),
+      amount: money(decimal(g._sum.amount?.toString() ?? '0')),
+    }));
 
     const hasUnconverted = unconvertedEntriesCount > 0 || unconvertedInvoicesCount > 0;
     const result = reconcileCustomerProfitability({
@@ -428,10 +583,13 @@ class ReIntelligenceController {
       coverageStatus: hasUnconverted ? ('PARTIAL' as const) : ('FULL' as const),
       truncated: false,
       ledgerEntriesCount: entries.length,
+      convertedEntriesCount,
       receivableInvoicesCount: invoices.length,
       unconvertedEntriesCount,
       unconvertedInvoicesCount,
       unconvertedCurrencies: Array.from(unconvertedCurrencies).sort(),
+      originalCurrencyTotals,
+      independentGroupTotals,
       ...result,
       reconciliation: {
         ...result.reconciliation,
@@ -453,7 +611,6 @@ class ReIntelligenceController {
     }
   }
 
-  // RE-AUD-45: Explicitly label caller-supplied FX as CLIENT_SUPPLIED_UNVERIFIED.
   @Post('finance/actions/rank')
   @OrganizationAccess('finance-read')
   async rankActions(@Body(new SchemaPipe(actionRankSchema)) body: z.infer<typeof actionRankSchema>) {
