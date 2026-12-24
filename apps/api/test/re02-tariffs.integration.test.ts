@@ -178,6 +178,47 @@ test('RE-02 PostgreSQL: concurrency, rollback, overlapping versions, idempotency
     });
     assert.equal(v2StillOpen.effectiveTo, null);
 
+    // 7b. Stale or unverified revision on a brand-new corridor MUST NOT activate or update active cache
+    const newCorridorName = 'RE02 Test New Unverified Corridor';
+    await db.tollTariffRecord.deleteMany({ where: { corridorName: newCorridorName } });
+    const staleNewCorridor = await service.publishKgmTariffBatchAtomic({
+      ...baseMeta,
+      finishedAt: new Date('2026-01-02T00:00:01Z'), // 24h + 1s (stale)
+      sourcePublishedAt: new Date('2026-01-01T00:00:00Z'),
+      entries: [makeEntry({
+        corridorCode: 'TR_NEW_CORRIDOR_RE02_TEST',
+        corridorName: newCorridorName,
+        tariffVersion: 'NEW_STALE_V1',
+        amountTry: 400,
+        effectiveFrom: '2026-01-01',
+        sourceSha256: '1'.repeat(64),
+      })],
+    });
+    assert.equal(staleNewCorridor.recordsPersisted, 0);
+    assert.equal(staleNewCorridor.recordsRejected, 1);
+    assert.equal(staleNewCorridor.freshness, 'STALE');
+    assert.equal(await db.tollTariffRecord.count({ where: { corridorName: newCorridorName } }), 0);
+
+    const unverifiedNewCorridor = await service.publishKgmTariffBatchAtomic({
+      ...baseMeta,
+      entries: [makeEntry({
+        corridorCode: 'TR_NEW_CORRIDOR_RE02_TEST',
+        corridorName: newCorridorName,
+        tariffVersion: 'NEW_UNVER_V1',
+        amountTry: 400,
+        effectiveFrom: '2026-01-01',
+        verificationLevel: 'NEEDS_REVIEW',
+        sourceSha256: '2'.repeat(64),
+      })],
+    });
+    assert.equal(unverifiedNewCorridor.recordsPersisted, 0);
+    assert.equal(unverifiedNewCorridor.recordsRejected, 1);
+    assert.equal(await db.tollTariffRecord.count({ where: { corridorName: newCorridorName } }), 0);
+    const cacheStillSup = await db.liveDataCacheEntry.findUniqueOrThrow({
+      where: { providerId_cacheKey: { providerId: 'KGM_TOLLS', cacheKey: 'catalog_latest' } },
+    });
+    assert.equal((cacheStillSup.payload as Record<string, unknown>).syncRunId, sup.runId);
+
     // 8. Rollback safety: if insert fails, historical row is NOT modified
     const beforeV2 = await db.tollTariffRecord.findFirstOrThrow({
       where: { corridorName: corridor, tariffVersion: 'TEST_V2' },

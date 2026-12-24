@@ -237,16 +237,18 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       const isSourceFresh = Number.isFinite(sourceAgeMs) && sourceAgeMs >= 0 && sourceAgeMs <= params.freshWindowHours * 3_600_000;
       const hasUnverifiedEntry = batch.toPublish.some(e => e.verificationLevel === 'NEEDS_REVIEW');
 
-      const blockedSupersession = (!isSourceFresh || hasUnverifiedEntry) && batch.toSupersede.length > 0;
-      const effectiveToPublish = blockedSupersession ? [] : batch.toPublish;
-      const effectiveToSupersede = blockedSupersession ? [] : batch.toSupersede;
-      const extraQuarantined = blockedSupersession
+      const blockedActivation = (!isSourceFresh || hasUnverifiedEntry) && batch.toPublish.length > 0;
+      const effectiveToPublish = blockedActivation ? [] : batch.toPublish;
+      const effectiveToSupersede = blockedActivation ? [] : batch.toSupersede;
+      const extraQuarantined = blockedActivation
         ? batch.toPublish.map(row => ({
             row,
-            reason: 'UNVERIFIED_OR_STALE_REVISION_CANNOT_SUPERSEDE',
+            reason: batch.toSupersede.length > 0
+              ? 'UNVERIFIED_OR_STALE_REVISION_CANNOT_SUPERSEDE'
+              : 'UNVERIFIED_OR_STALE_REVISION_CANNOT_ACTIVATE',
             detail: !isSourceFresh
-              ? 'Stale source revision cannot supersede trusted historical tariffs'
-              : 'NEEDS_REVIEW tariff cannot supersede trusted historical tariffs',
+              ? 'Stale source revision cannot activate or supersede trusted tariffs'
+              : 'NEEDS_REVIEW tariff cannot activate or supersede trusted tariffs',
           }))
         : [];
 
