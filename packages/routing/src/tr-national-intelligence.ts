@@ -971,3 +971,306 @@ export function rankVerifiedRefuelStops(params: {
     return 0;
   });
 }
+
+const VALID_TARIFF_DIRECTIONS = new Set([
+  'BIDIRECTIONAL',
+  'FORWARD',
+  'REVERSE',
+  'NORTHBOUND',
+  'SOUTHBOUND',
+  'EASTBOUND',
+  'WESTBOUND',
+]);
+
+export interface TariffImportCandidate {
+  corridorCode: string;
+  corridorName: string;
+  operatorCode: string;
+  tariffVersion: string;
+  entryPlaza: string;
+  exitPlaza: string;
+  direction: string;
+  vehicleClass: number;
+  amountTry: number;
+  taxBasis: string;
+  effectiveFrom: string | null;
+  effectiveTo?: string | null;
+  sourceDocument: string;
+  sourceSha256: string;
+}
+
+export interface TariffExistingRecord extends TariffImportCandidate {
+  id: string;
+}
+
+export interface TariffQuarantinedEntry<T extends TariffImportCandidate = TariffImportCandidate> {
+  row: T;
+  reason:
+    | 'INVALID_AMOUNT'
+    | 'INVALID_VEHICLE_CLASS'
+    | 'INVALID_DIRECTION'
+    | 'INVALID_EFFECTIVE_INTERVAL'
+    | 'INVALID_SOURCE_DIGEST'
+    | 'MISSING_TARIFF_VERSION'
+    | 'INTRA_BATCH_CONFLICT'
+    | 'SAME_VERSION_CONFLICT'
+    | 'UNRESOLVED_SOURCE_PRICE_DELTA';
+  detail: string;
+}
+
+export interface TariffSupersession {
+  existingId: string;
+  existingTariffVersion: string;
+  newTariffVersion: string;
+  newEffectiveTo: string;
+  corridorCode: string;
+  entryPlaza: string;
+  exitPlaza: string;
+  direction: string;
+  vehicleClass: number;
+}
+
+export interface TariffReconciliationConflict {
+  corridorCode: string;
+  entryPlaza: string;
+  exitPlaza: string;
+  direction: string;
+  vehicleClass: number;
+  existingSource: string;
+  existingTariffVersion: string;
+  existingAmountTry: string;
+  incomingSource: string;
+  incomingTariffVersion: string;
+  incomingAmountTry: string;
+  deltaTry: string;
+  effectiveDate: string | null;
+}
+
+function previousIsoDay(day: string): string {
+  const dt = new Date(`${day}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+function intervalsOverlap(
+  aFrom: string | null,
+  aTo: string | null | undefined,
+  bFrom: string | null,
+  bTo: string | null | undefined,
+): boolean {
+  const af = aFrom ?? '0001-01-01';
+  const at = aTo ?? '9999-12-31';
+  const bf = bFrom ?? '0001-01-01';
+  const bt = bTo ?? '9999-12-31';
+  return af <= bt && bf <= at;
+}
+
+function segmentSignature(r: Pick<TariffImportCandidate, 'corridorCode' | 'corridorName' | 'entryPlaza' | 'exitPlaza' | 'direction' | 'vehicleClass'>): string {
+  return JSON.stringify([
+    (r.corridorCode || r.corridorName).trim().toUpperCase(),
+    normPlaza(r.entryPlaza),
+    normPlaza(r.exitPlaza),
+    (r.direction || 'BIDIRECTIONAL').trim().toUpperCase(),
+    r.vehicleClass,
+  ]);
+}
+
+/**
+ * Pure RE-02 tariff import validator, conflict/supersession detector, and reconciliation guard.
+ * - Never deletes prior versions: newer versions supersede open prior `effectiveTo` cleanly.
+ * - Quarantines invalid rows, intra-batch conflicts, same-version drift, and unresolved cross-source deltas
+ *   (e.g. Osmangazi TRY 995 vs TRY 1,170 on overlapping effective dates).
+ */
+export function reconcileAndValidateTariffImportBatch<T extends TariffImportCandidate>(params: {
+  existing: readonly TariffExistingRecord[];
+  incoming: readonly T[];
+}): {
+  toPublish: T[];
+  toSupersede: TariffSupersession[];
+  quarantined: TariffQuarantinedEntry<T>[];
+  duplicatesSkipped: number;
+  reconciliationConflicts: TariffReconciliationConflict[];
+  canPublishAtomically: boolean;
+} {
+  const quarantined: TariffQuarantinedEntry<T>[] = [];
+  const validRows: T[] = [];
+
+  for (const row of params.incoming) {
+    if (!Number.isFinite(row.amountTry) || row.amountTry <= 0) {
+      quarantined.push({ row, reason: 'INVALID_AMOUNT', detail: `amountTry=${String(row.amountTry)}` });
+      continue;
+    }
+    if (!Number.isInteger(row.vehicleClass) || row.vehicleClass < 1 || row.vehicleClass > 6) {
+      quarantined.push({ row, reason: 'INVALID_VEHICLE_CLASS', detail: `vehicleClass=${String(row.vehicleClass)}` });
+      continue;
+    }
+    const dir = (row.direction || 'BIDIRECTIONAL').trim().toUpperCase();
+    if (!VALID_TARIFF_DIRECTIONS.has(dir)) {
+      quarantined.push({ row, reason: 'INVALID_DIRECTION', detail: `direction=${dir}` });
+      continue;
+    }
+    if (!row.tariffVersion || !row.tariffVersion.trim()) {
+      quarantined.push({ row, reason: 'MISSING_TARIFF_VERSION', detail: 'Empty tariffVersion' });
+      continue;
+    }
+    if (!/^[a-fA-F0-9]{64}$/.test(row.sourceSha256 || '')) {
+      quarantined.push({ row, reason: 'INVALID_SOURCE_DIGEST', detail: 'Expected 64-hex SHA-256' });
+      continue;
+    }
+    const effFromValid = row.effectiveFrom === null || validTariffDay(row.effectiveFrom);
+    const effToValid = row.effectiveTo === null || row.effectiveTo === undefined || validTariffDay(row.effectiveTo);
+    const rangeValid = !row.effectiveFrom || !row.effectiveTo || row.effectiveFrom <= row.effectiveTo;
+    if (!effFromValid || !effToValid || !rangeValid) {
+      quarantined.push({
+        row,
+        reason: 'INVALID_EFFECTIVE_INTERVAL',
+        detail: `${row.effectiveFrom ?? 'null'}..${row.effectiveTo ?? 'null'}`,
+      });
+      continue;
+    }
+    validRows.push(row);
+  }
+
+  // Group valid rows by segment + tariffVersion to catch intra-batch conflicts & exact duplicates
+  const batchByVersionKey = new Map<string, T[]>();
+  for (const row of validRows) {
+    const vKey = `${segmentSignature(row)}|${row.tariffVersion.trim()}`;
+    const list = batchByVersionKey.get(vKey) ?? [];
+    list.push(row);
+    batchByVersionKey.set(vKey, list);
+  }
+
+  const dedupedBatch: T[] = [];
+  let duplicatesSkipped = 0;
+
+  for (const [, group] of batchByVersionKey) {
+    const canonicalAmounts = new Set(group.map(r => r.amountTry.toFixed(2)));
+    const canonicalTaxes = new Set(group.map(r => (r.taxBasis || 'INCLUSIVE').trim().toUpperCase()));
+    if (canonicalAmounts.size > 1 || canonicalTaxes.size > 1) {
+      for (const row of group) {
+        quarantined.push({
+          row,
+          reason: 'INTRA_BATCH_CONFLICT',
+          detail: `Conflicting values in batch for version ${row.tariffVersion}`,
+        });
+      }
+      continue;
+    }
+    const seenExact = new Set<string>();
+    for (const row of group) {
+      const exactKey = `${row.amountTry.toFixed(2)}|${row.effectiveFrom ?? ''}|${row.effectiveTo ?? ''}|${row.sourceSha256.toLowerCase()}`;
+      if (seenExact.has(exactKey)) {
+        duplicatesSkipped++;
+        continue;
+      }
+      seenExact.add(exactKey);
+      dedupedBatch.push(row);
+    }
+  }
+
+  // Index existing rows by segment signature
+  const existingBySeg = new Map<string, TariffExistingRecord[]>();
+  for (const ex of params.existing) {
+    const sig = segmentSignature(ex);
+    const list = existingBySeg.get(sig) ?? [];
+    list.push(ex);
+    existingBySeg.set(sig, list);
+  }
+
+  const toPublish: T[] = [];
+  const toSupersede: TariffSupersession[] = [];
+  const reconciliationConflicts: TariffReconciliationConflict[] = [];
+  const supersededIds = new Set<string>();
+
+  for (const row of dedupedBatch) {
+    const sig = segmentSignature(row);
+    const matches = existingBySeg.get(sig) ?? [];
+
+    const sameVersion = matches.filter(m => m.tariffVersion.trim() === row.tariffVersion.trim());
+    if (sameVersion.length > 0) {
+      const existingAmt = sameVersion[0]!.amountTry.toFixed(2);
+      if (existingAmt === row.amountTry.toFixed(2)) {
+        duplicatesSkipped++;
+      } else {
+        quarantined.push({
+          row,
+          reason: 'SAME_VERSION_CONFLICT',
+          detail: `Existing ${row.tariffVersion}=${existingAmt} vs incoming=${row.amountTry.toFixed(2)}`,
+        });
+      }
+      continue;
+    }
+
+    // Check cross-version overlap / supersession / cross-source reconciliation delta
+    let blocked = false;
+    const rowPendingSupersessions: TariffSupersession[] = [];
+    for (const ex of matches) {
+      if (!intervalsOverlap(ex.effectiveFrom, ex.effectiveTo, row.effectiveFrom, row.effectiveTo)) {
+        continue;
+      }
+      const amtDiffers = ex.amountTry.toFixed(2) !== row.amountTry.toFixed(2);
+      const isStrictNewerVersion =
+        Boolean(ex.effectiveFrom && row.effectiveFrom && row.effectiveFrom > ex.effectiveFrom)
+        && ex.operatorCode.trim().toUpperCase() === row.operatorCode.trim().toUpperCase()
+        && ex.sourceDocument.trim() === row.sourceDocument.trim();
+
+      if (isStrictNewerVersion && (ex.effectiveTo === null || ex.effectiveTo === undefined)) {
+        const closedTo = previousIsoDay(row.effectiveFrom!);
+        if (!supersededIds.has(ex.id)) {
+          rowPendingSupersessions.push({
+            existingId: ex.id,
+            existingTariffVersion: ex.tariffVersion,
+            newTariffVersion: row.tariffVersion,
+            newEffectiveTo: closedTo,
+            corridorCode: row.corridorCode,
+            entryPlaza: row.entryPlaza,
+            exitPlaza: row.exitPlaza,
+            direction: row.direction,
+            vehicleClass: row.vehicleClass,
+          });
+        }
+      } else if (amtDiffers) {
+        const delta = decimal(row.amountTry.toFixed(2)).sub(decimal(ex.amountTry.toFixed(2)));
+        reconciliationConflicts.push({
+          corridorCode: row.corridorCode,
+          entryPlaza: row.entryPlaza,
+          exitPlaza: row.exitPlaza,
+          direction: row.direction,
+          vehicleClass: row.vehicleClass,
+          existingSource: ex.sourceDocument,
+          existingTariffVersion: ex.tariffVersion,
+          existingAmountTry: ex.amountTry.toFixed(2),
+          incomingSource: row.sourceDocument,
+          incomingTariffVersion: row.tariffVersion,
+          incomingAmountTry: row.amountTry.toFixed(2),
+          deltaTry: money(delta),
+          effectiveDate: row.effectiveFrom ?? ex.effectiveFrom ?? null,
+        });
+        quarantined.push({
+          row,
+          reason: 'UNRESOLVED_SOURCE_PRICE_DELTA',
+          detail: `${ex.sourceDocument}(${ex.amountTry.toFixed(2)}) vs ${row.sourceDocument}(${row.amountTry.toFixed(2)})`,
+        });
+        blocked = true;
+        break;
+      }
+    }
+
+    if (blocked) continue;
+
+    for (const sup of rowPendingSupersessions) {
+      supersededIds.add(sup.existingId);
+      toSupersede.push(sup);
+    }
+    toPublish.push(row);
+  }
+
+  return {
+    toPublish,
+    toSupersede,
+    quarantined,
+    duplicatesSkipped,
+    reconciliationConflicts,
+    canPublishAtomically: true,
+  };
+}

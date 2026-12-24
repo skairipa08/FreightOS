@@ -4,6 +4,7 @@ import {
   estimateRouteFuelAndRefueling,
   evaluateTurkishKgmTariffEvents,
   mapTruckProfileToKgmClass,
+  reconcileAndValidateTariffImportBatch,
   type KgmTariffMatrixRow,
 } from '@freightos/routing';
 import { parseEpdkPetrolResponse } from '../src/live-data/providers';
@@ -480,4 +481,93 @@ test('RE-FIX-01 local inclusive tariff dates, replay and separate crossings', ()
     assert.equal(result.unresolvedPassages.length, 1);
     assert.equal(run(passage, { ...passage, passageId: 'missing', crossingAtIso }).coverageStatus, 'PARTIAL');
   }
+});
+
+test('RE-02 tariff import validates, retains superseded versions, and quarantines conflicts', () => {
+  const sha = 'a'.repeat(64);
+  const sha2 = 'b'.repeat(64);
+  const existing = [{
+    id: 'ex-osm-1',
+    corridorCode: 'TR_B_OSMANGAZI',
+    corridorName: 'Osmangazi Köprüsü',
+    operatorCode: 'OTOYOL_AS',
+    tariffVersion: 'KGM_2026_01',
+    entryPlaza: 'DİLOVASI',
+    exitPlaza: 'ALTINOVA',
+    direction: 'BIDIRECTIONAL',
+    vehicleClass: 1,
+    amountTry: 995,
+    taxBasis: 'INCLUSIVE',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    sourceDocument: '2-Osmangazi.pdf',
+    sourceSha256: sha,
+  }];
+
+  // Cross-source delta (Osmangazi TRY 995 vs TRY 1,170) is quarantined and logged
+  const deltaResult = reconcileAndValidateTariffImportBatch({
+    existing,
+    incoming: [{
+      corridorCode: 'TR_B_OSMANGAZI',
+      corridorName: 'Osmangazi Köprüsü',
+      operatorCode: 'EXTERNAL_COMPARE',
+      tariffVersion: 'EXT_2026_12',
+      entryPlaza: 'DİLOVASI',
+      exitPlaza: 'ALTINOVA',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 1,
+      amountTry: 1170,
+      taxBasis: 'INCLUSIVE',
+      effectiveFrom: '2026-12-01',
+      effectiveTo: null,
+      sourceDocument: 'external-site.html',
+      sourceSha256: sha2,
+    }],
+  });
+  assert.equal(deltaResult.toPublish.length, 0);
+  assert.equal(deltaResult.reconciliationConflicts.length, 1);
+  assert.equal(deltaResult.reconciliationConflicts[0]!.deltaTry, '175.00');
+  assert.equal(deltaResult.quarantined[0]!.reason, 'UNRESOLVED_SOURCE_PRICE_DELTA');
+
+  // Same-operator newer version supersedes open prior effectiveTo (retains prior row)
+  const supResult = reconcileAndValidateTariffImportBatch({
+    existing,
+    incoming: [{
+      corridorCode: 'TR_B_OSMANGAZI',
+      corridorName: 'Osmangazi Köprüsü',
+      operatorCode: 'OTOYOL_AS',
+      tariffVersion: 'KGM_2026_07',
+      entryPlaza: 'DİLOVASI',
+      exitPlaza: 'ALTINOVA',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 1,
+      amountTry: 1170,
+      taxBasis: 'INCLUSIVE',
+      effectiveFrom: '2026-07-01',
+      effectiveTo: null,
+      sourceDocument: '2-Osmangazi.pdf',
+      sourceSha256: sha2,
+    }],
+  });
+  assert.equal(supResult.toPublish.length, 1);
+  assert.equal(supResult.toSupersede.length, 1);
+  assert.equal(supResult.toSupersede[0]!.newEffectiveTo, '2026-06-30');
+  assert.equal(supResult.quarantined.length, 0);
+
+  // Invalid date interval, bad digest, and intra-batch conflicts are quarantined
+  const badBatch = reconcileAndValidateTariffImportBatch({
+    existing: [],
+    incoming: [
+      { ...existing[0]!, sourceSha256: 'not-a-sha' },
+      { ...existing[0]!, effectiveFrom: '2026-08-01', effectiveTo: '2026-07-01' },
+      { ...existing[0]!, corridorCode: 'TR_B_YSS', amountTry: 500 },
+      { ...existing[0]!, corridorCode: 'TR_B_YSS', amountTry: 550 },
+    ],
+  });
+  assert.equal(badBatch.toPublish.length, 0);
+  assert.equal(badBatch.quarantined.length, 4);
+  assert.deepEqual(
+    badBatch.quarantined.map(q => q.reason),
+    ['INVALID_SOURCE_DIGEST', 'INVALID_EFFECTIVE_INTERVAL', 'INTRA_BATCH_CONFLICT', 'INTRA_BATCH_CONFLICT'],
+  );
 });

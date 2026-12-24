@@ -16,6 +16,7 @@ import {
   evaluateBorderWaitImpact,
   evaluateRouteRestAndParkingStops,
   rankVerifiedRefuelStops,
+  reconcileAndValidateTariffImportBatch,
   selectEpdkProvinceBatch,
 } from '@freightos/routing';
 import { CONFIG, type Config } from '../config';
@@ -653,93 +654,218 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
           const data = await fetchKgmTariffCatalog(this.http, httpTimeoutMs, maxRetries, kgmTariffsJsonPath);
           const finishedAt = new Date();
           const hasEntries = data.entries.length > 0;
-          const status: 'SUCCEEDED' | 'PARTIAL' = hasEntries && data.rejected === 0 ? 'SUCCEEDED' : 'PARTIAL';
-          const freshness: LiveDataFreshness = hasEntries && data.rejected === 0 ? 'LIVE' : 'PARTIAL';
+
+          const normalizedIncoming = data.entries.map((e) => ({
+            ...e,
+            corridorCode: e.corridorCode || '',
+            operatorCode: e.operatorCode || 'KGM',
+            tariffVersion: e.tariffVersion || (e.isBotConcession ? 'BOT_2026_07' : 'KGM_2026_01'),
+            direction: e.direction || 'BIDIRECTIONAL',
+            taxBasis: e.taxBasis || 'INCLUSIVE',
+            effectiveFrom: e.effectiveFrom ?? null,
+            effectiveTo: e.effectiveTo ?? null,
+          }));
+
+          let publishedCount = 0;
+          let quarantinedCount = data.rejected;
+          let supersededCount = 0;
+          let duplicatesSkipped = 0;
+          let reconciliationConflictsCount = 0;
+          let reconciliationSample: unknown[] = [];
+
+          if (normalizedIncoming.length > 0) {
+            const touchedCorridors = Array.from(new Set(normalizedIncoming.map((e) => e.corridorName)));
+            const existingDbRows = await this.db.tollTariffRecord.findMany({
+              where: { provider: 'KGM_TOLLS', corridorName: { in: touchedCorridors } },
+            });
+            const existingMapped = existingDbRows.map((r) => ({
+              id: r.id,
+              corridorCode: r.corridorCode,
+              corridorName: r.corridorName,
+              operatorCode: r.operatorCode,
+              tariffVersion: r.tariffVersion,
+              entryPlaza: r.entryPlaza,
+              exitPlaza: r.exitPlaza,
+              direction: r.direction,
+              vehicleClass: r.vehicleClass,
+              amountTry: Number(r.amountTry.toFixed(2)),
+              taxBasis: r.taxBasis,
+              effectiveFrom: r.effectiveFrom ? r.effectiveFrom.toISOString().slice(0, 10) : null,
+              effectiveTo: r.effectiveTo ? r.effectiveTo.toISOString().slice(0, 10) : null,
+              sourceDocument: r.sourceDocument,
+              sourceSha256: r.sourceSha256,
+            }));
+
+            const batch = reconcileAndValidateTariffImportBatch({
+              existing: existingMapped,
+              incoming: normalizedIncoming,
+            });
+            publishedCount = batch.toPublish.length;
+            quarantinedCount += batch.quarantined.length;
+            supersededCount = batch.toSupersede.length;
+            duplicatesSkipped = batch.duplicatesSkipped;
+            reconciliationConflictsCount = batch.reconciliationConflicts.length;
+            reconciliationSample = batch.reconciliationConflicts.slice(0, 20);
+
+            const status: 'SUCCEEDED' | 'PARTIAL' =
+              publishedCount > 0 && quarantinedCount === 0 && reconciliationConflictsCount === 0
+                ? 'SUCCEEDED'
+                : 'PARTIAL';
+            const freshness: LiveDataFreshness =
+              publishedCount > 0 && quarantinedCount === 0 && reconciliationConflictsCount === 0
+                ? 'LIVE'
+                : 'PARTIAL';
+
+            const run = await this.db.$transaction(async (tx) => {
+              const createdRun = await tx.liveDataSyncRun.create({
+                data: {
+                  providerId,
+                  sourceUrl: data.sourceUrl,
+                  status,
+                  freshnessStatus: freshness,
+                  httpStatus: data.httpStatus,
+                  startedAt,
+                  finishedAt,
+                  durationMs: data.durationMs,
+                  recordsFetched: data.entries.length + data.rejected,
+                  recordsPersisted: publishedCount,
+                  recordsRejected: quarantinedCount,
+                  checksumSha256: data.sha256,
+                  sourcePublishedAt: new Date('2026-11-02T13:14:00Z'),
+                  validUntil: new Date(finishedAt.getTime() + policy.freshWindowHours * 3_600_000),
+                  licenseTag: policy.licenseTag,
+                  errorCode: reconciliationConflictsCount > 0 ? 'TARIFF_RECONCILIATION_CONFLICT' : null,
+                  errorMessage:
+                    reconciliationConflictsCount > 0
+                      ? `${reconciliationConflictsCount} unresolved tariff delta(s) quarantined; prior versions retained.`
+                      : null,
+                  metadata: {
+                    pdfCount: data.pdfCount,
+                    pdfUrls: data.pdfUrls,
+                    publishedCount,
+                    supersededCount,
+                    duplicatesSkipped,
+                    quarantinedCount,
+                    reconciliationConflictsCount,
+                    reconciliationSample: reconciliationSample as Prisma.InputJsonValue,
+                  },
+                },
+              });
+
+              // Retain prior versions: close effectiveTo on superseded rows instead of deleting.
+              for (const sup of batch.toSupersede) {
+                await tx.tollTariffRecord.update({
+                  where: { id: sup.existingId },
+                  data: { effectiveTo: new Date(`${sup.newEffectiveTo}T00:00:00Z`) },
+                });
+              }
+
+              const CHUNK = 500;
+              for (let i = 0; i < batch.toPublish.length; i += CHUNK) {
+                const slice = batch.toPublish.slice(i, i + CHUNK);
+                await tx.tollTariffRecord.createMany({
+                  skipDuplicates: true,
+                  data: slice.map((e) => ({
+                    provider: 'KGM_TOLLS',
+                    sourceDocument: e.sourceDocument,
+                    sourceUrl: e.sourceUrl,
+                    sourceLastModified: e.sourceLastModified ? new Date(e.sourceLastModified) : null,
+                    sourceSha256: e.sourceSha256,
+                    corridorCode: e.corridorCode,
+                    corridorName: e.corridorName,
+                    operatorCode: e.operatorCode,
+                    tariffVersion: e.tariffVersion,
+                    entryPlaza: e.entryPlaza,
+                    exitPlaza: e.exitPlaza,
+                    direction: e.direction,
+                    vehicleClass: e.vehicleClass,
+                    vehicleClassLabel: e.vehicleClassLabel,
+                    amountTry: e.amountTry.toFixed(2),
+                    currency: 'TRY',
+                    taxBasis: e.taxBasis,
+                    effectiveYear: e.effectiveYear,
+                    effectiveFrom: e.effectiveFrom ? new Date(`${e.effectiveFrom}T00:00:00Z`) : null,
+                    effectiveTo: e.effectiveTo ? new Date(`${e.effectiveTo}T00:00:00Z`) : null,
+                    isBotConcession: e.isBotConcession,
+                    bridgeIncludedMode: e.bridgeIncludedMode || 'STANDALONE',
+                    includedBridgeCode: e.includedBridgeCode ?? null,
+                    isFullCorridor: Boolean(e.isFullCorridor),
+                    isUTurnPenalty: Boolean(e.isUTurnPenalty),
+                    verificationLevel: e.verificationLevel,
+                    fetchedAt: finishedAt,
+                    syncRunId: createdRun.id,
+                  })),
+                });
+              }
+              return createdRun;
+            });
+
+            await this.upsertCache({
+              providerId,
+              cacheKey: 'catalog_2026',
+              payload: {
+                pdfCount: data.pdfCount,
+                importedEntries: publishedCount,
+                supersededCount,
+                quarantinedCount,
+                reconciliationConflictsCount,
+              },
+              licenseTag: policy.licenseTag,
+              sourcePublishedAt: new Date('2026-11-02T13:14:00Z'),
+              freshHours: policy.freshWindowHours,
+              staleHours: policy.staleWindowHours,
+            });
+            return {
+              providerId,
+              status,
+              freshness,
+              recordsFetched: data.entries.length + data.rejected,
+              recordsPersisted: publishedCount,
+              recordsRejected: quarantinedCount,
+              durationMs: data.durationMs,
+              errorCode: run.errorCode,
+              errorMessage: run.errorMessage,
+            };
+          }
+
           const run = await this.db.liveDataSyncRun.create({
             data: {
               providerId,
               sourceUrl: data.sourceUrl,
-              status,
-              freshnessStatus: freshness,
+              status: 'PARTIAL',
+              freshnessStatus: 'PARTIAL',
               httpStatus: data.httpStatus,
               startedAt,
               finishedAt,
               durationMs: data.durationMs,
-              recordsFetched: data.entries.length + data.rejected,
-              recordsPersisted: data.entries.length,
+              recordsFetched: data.rejected,
+              recordsPersisted: 0,
               recordsRejected: data.rejected,
               checksumSha256: data.sha256,
-              sourcePublishedAt: hasEntries ? new Date('2026-11-02T13:14:00Z') : null,
+              sourcePublishedAt: null,
               validUntil: new Date(finishedAt.getTime() + policy.freshWindowHours * 3_600_000),
               licenseTag: policy.licenseTag,
-              errorCode: hasEntries ? null : 'PDF_EXTRACTION_PENDING',
-              errorMessage: hasEntries
-                ? null
-                : `Catalogued ${data.pdfCount} official 2026 KGM PDFs; structured tariff JSON import path not configured.`,
+              errorCode: 'PDF_EXTRACTION_PENDING',
+              errorMessage: `Catalogued ${data.pdfCount} official 2026 KGM PDFs; structured tariff JSON import path not configured.`,
               metadata: { pdfCount: data.pdfCount, pdfUrls: data.pdfUrls },
             },
           });
 
-          // Fast chunked insert replacing identical sourceDocument rows (handles 12,000+ rows cleanly).
-          if (data.entries.length > 0) {
-            const touchedDocs = Array.from(new Set(data.entries.map((e) => e.sourceDocument)));
-            await this.db.tollTariffRecord.deleteMany({
-              where: { provider: 'KGM_TOLLS', sourceDocument: { in: touchedDocs } },
-            });
-            const CHUNK = 500;
-            for (let i = 0; i < data.entries.length; i += CHUNK) {
-              const slice = data.entries.slice(i, i + CHUNK);
-              await this.db.tollTariffRecord.createMany({
-                skipDuplicates: true,
-                data: slice.map((e) => ({
-                  provider: 'KGM_TOLLS',
-                  sourceDocument: e.sourceDocument,
-                  sourceUrl: e.sourceUrl,
-                  sourceLastModified: e.sourceLastModified ? new Date(e.sourceLastModified) : null,
-                  sourceSha256: e.sourceSha256,
-                  corridorCode: e.corridorCode || '',
-                  corridorName: e.corridorName,
-                  operatorCode: e.operatorCode || 'KGM',
-                  tariffVersion: e.tariffVersion || (e.isBotConcession ? 'BOT_2026_07' : 'KGM_2026_01'),
-                  entryPlaza: e.entryPlaza,
-                  exitPlaza: e.exitPlaza,
-                  direction: e.direction || 'BIDIRECTIONAL',
-                  vehicleClass: e.vehicleClass,
-                  vehicleClassLabel: e.vehicleClassLabel,
-                  amountTry: e.amountTry.toFixed(2),
-                  currency: 'TRY',
-                  taxBasis: e.taxBasis || 'INCLUSIVE',
-                  effectiveYear: e.effectiveYear,
-                  effectiveFrom: e.effectiveFrom ? new Date(`${e.effectiveFrom}T00:00:00Z`) : null,
-                  effectiveTo: e.effectiveTo ? new Date(`${e.effectiveTo}T00:00:00Z`) : null,
-                  isBotConcession: e.isBotConcession,
-                  bridgeIncludedMode: e.bridgeIncludedMode || 'STANDALONE',
-                  includedBridgeCode: e.includedBridgeCode ?? null,
-                  isFullCorridor: Boolean(e.isFullCorridor),
-                  isUTurnPenalty: Boolean(e.isUTurnPenalty),
-                  verificationLevel: e.verificationLevel,
-                  fetchedAt: finishedAt,
-                  syncRunId: run.id,
-                })),
-              });
-            }
-          }
-
           await this.upsertCache({
             providerId,
             cacheKey: 'catalog_2026',
-            payload: { pdfCount: data.pdfCount, importedEntries: data.entries.length },
+            payload: { pdfCount: data.pdfCount, importedEntries: 0 },
             licenseTag: policy.licenseTag,
-            sourcePublishedAt: hasEntries ? new Date('2026-11-02T13:14:00Z') : null,
+            sourcePublishedAt: null,
             freshHours: policy.freshWindowHours,
             staleHours: policy.staleWindowHours,
           });
           return {
             providerId,
-            status,
-            freshness,
-            recordsFetched: data.entries.length + data.rejected,
-            recordsPersisted: data.entries.length,
+            status: 'PARTIAL',
+            freshness: 'PARTIAL',
+            recordsFetched: data.rejected,
+            recordsPersisted: 0,
             recordsRejected: data.rejected,
             durationMs: data.durationMs,
             errorCode: run.errorCode,
@@ -1550,15 +1676,24 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       provider: r.provider,
       sourceDocument: r.sourceDocument,
       sourceUrl: r.sourceUrl,
+      corridorCode: r.corridorCode,
       corridorName: r.corridorName,
+      operatorCode: r.operatorCode,
+      tariffVersion: r.tariffVersion,
       entryPlaza: r.entryPlaza,
       exitPlaza: r.exitPlaza,
+      direction: r.direction,
       vehicleClass: r.vehicleClass,
       vehicleClassLabel: r.vehicleClassLabel,
       amountTry: r.amountTry.toFixed(2),
       currency: r.currency,
+      taxBasis: r.taxBasis,
       effectiveYear: r.effectiveYear,
+      effectiveFrom: r.effectiveFrom ? r.effectiveFrom.toISOString().slice(0, 10) : null,
+      effectiveTo: r.effectiveTo ? r.effectiveTo.toISOString().slice(0, 10) : null,
       isBotConcession: r.isBotConcession,
+      bridgeIncludedMode: r.bridgeIncludedMode,
+      includedBridgeCode: r.includedBridgeCode,
       verificationLevel: r.verificationLevel,
       sourceSha256: r.sourceSha256,
       fetchedAt: r.fetchedAt.toISOString(),
