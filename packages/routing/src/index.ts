@@ -23,3 +23,4 @@ export * from './commercial';
 export * from './tr-national-intelligence';
 export * from './ld05-dynamic-intelligence';
 export * from './ld07-parking-border';
+export * from './re04-fuel-eea';
