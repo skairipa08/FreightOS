@@ -45,3 +45,8 @@ Development only. Explicitly selected empty and loaded legs require continuous t
 ## Monetization v1 · 2026-12-16
 
 Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
+
+
+## [ADMIN-01](ADMIN-01.md) · 2026-12-24
+
+Added /admin, an isolated synthetic preview, two admin read/export paths, category review and the 202612240001_admin_fie migration.

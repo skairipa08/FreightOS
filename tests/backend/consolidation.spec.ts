@@ -238,7 +238,10 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     await expect(panel.locator('.ml-event')).toContainText('600 kg');
     await click('Alımı kaydet');
     await carrier.setViewportSize({ width: 390, height: 844 });
+    // The second pickup replaces the route panel. Wait for the delivery state before opening it.
+    await expect(panel.getByRole('button', { name: 'Teslimi kaydet', exact: true })).toBeVisible();
     const reorder = panel.locator('.ml-reorder');
+    await expect(reorder.locator('select')).toBeEnabled();
     await reorder.locator('summary').click();
     await reorder.locator('select').selectOption({ index: 2 });
     await click('Yeni sırayı göster');

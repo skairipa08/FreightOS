@@ -9,12 +9,12 @@
 | Aktif sprint | ADMIN-01 |
 | Aktif Git dalı | codex/admin-01 |
 | Başlangıç commit'i | 2826ee7 |
-| Son checkpoint commit'i | 2826ee7 |
+| Son checkpoint commit'i | e43460b |
 | Görev başlangıç zamanı | 2026-12-24T17:53:53.177455+03:00 |
-| Son güncelleme zamanı | 2026-12-24T17:53:53.177455+03:00 |
-| Görev durumu | IN_PROGRESS |
+| Son güncelleme zamanı | 2026-12-24T18:12:38.136992+03:00 |
+| Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | D:/fos-admin |
-| Sonraki görev | Admin API and FIE |
+| Sonraki görev | Review draft #66 and remaining coverage in docs/ADMIN-01.md |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -828,3 +828,7 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Korunan birleştirilmemiş dallar:** `origin/codex/kratos-lead-engine` (`431a13d` — önceki `bfed75a` kaydı güncellendi), `origin/global_localization_turkish_policy` (`e64ff41`), `origin/integration/master-stabilization-v1` (`bf3a553`).
 - **Doğrulama:** `pnpm build` (8/8, `web` 55/55), `pnpm typecheck`, `pnpm lint`, `pnpm test` (`185/185`), `format-tr.unit.test.mjs` (`1/1`), Python Valhalla (`9/9`) **PASS**. Docker Linux motoru kapalı olduğundan yerel Docker Valhalla/DB/E2E çalıştırılmadı.
 - **Kapı durumu:** `LIVE_DATA_PRODUCTION_GATE=false`, ticari yayın kararı **NO-GO**. Ayrıntılar: [FINAL-INTEGRATION-20261221.md](docs/audits/FINAL-INTEGRATION-20261221.md).
+
+### 2026-12-24T18:12:38.136992+03:00 · Codex · ADMIN-01 · REVIEW_REQUIRED
+
+D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. Draft PR #66. See [validation and open scope](docs/ADMIN-01-REPORT.md). No deployment or gate changes.
