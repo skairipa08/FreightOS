@@ -640,4 +640,21 @@ test('RE-02 tariff import validates, retains superseded versions, and quarantine
   assert.equal(samePriceDiffTax.duplicatesSkipped, 0);
   assert.equal(samePriceDiffTax.quarantined.length, 1);
   assert.equal(samePriceDiffTax.quarantined[0]!.reason, 'SAME_VERSION_CONFLICT');
+
+  // RE-AUD-16: Equal-price cross-version conflict, directional overlap, and corridor alias normalization
+  const crossSemantic = reconcileAndValidateTariffImportBatch({
+    existing,
+    incoming: [{
+      ...existing[0]!,
+      corridorCode: 'TR-B-OSMANGAZI', // alias with hyphens
+      tariffVersion: 'ALT_2026_01',
+      direction: 'FORWARD', // overlaps existing BIDIRECTIONAL
+      taxBasis: 'EXCLUSIVE', // same price (995), different tax basis
+      sourceDocument: 'alt-operator.pdf',
+      sourceSha256: sha2,
+    }],
+  });
+  assert.equal(crossSemantic.toPublish.length, 0);
+  assert.equal(crossSemantic.quarantined.length, 1);
+  assert.equal(crossSemantic.quarantined[0]!.reason, 'UNRESOLVED_SOURCE_PRICE_DELTA');
 });

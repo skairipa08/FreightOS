@@ -229,9 +229,30 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         incoming: normalizedIncoming,
       });
 
-      const publishedCount = batch.toPublish.length;
-      const quarantinedCount = schemaRejectedCount + batch.quarantined.length;
-      const supersededCount = batch.toSupersede.length;
+      // RE-AUD-10/15/18: Separate retrieval freshness from tariff validity.
+      // Never mark stale/unverified revisions LIVE, and never allow them to supersede trusted tariffs.
+      const sourceAgeMs = params.sourcePublishedAt
+        ? params.finishedAt.getTime() - params.sourcePublishedAt.getTime()
+        : Number.POSITIVE_INFINITY;
+      const isSourceFresh = Number.isFinite(sourceAgeMs) && sourceAgeMs >= 0 && sourceAgeMs <= params.freshWindowHours * 3_600_000;
+      const hasUnverifiedEntry = batch.toPublish.some(e => e.verificationLevel === 'NEEDS_REVIEW');
+
+      const blockedSupersession = (!isSourceFresh || hasUnverifiedEntry) && batch.toSupersede.length > 0;
+      const effectiveToPublish = blockedSupersession ? [] : batch.toPublish;
+      const effectiveToSupersede = blockedSupersession ? [] : batch.toSupersede;
+      const extraQuarantined = blockedSupersession
+        ? batch.toPublish.map(row => ({
+            row,
+            reason: 'UNVERIFIED_OR_STALE_REVISION_CANNOT_SUPERSEDE',
+            detail: !isSourceFresh
+              ? 'Stale source revision cannot supersede trusted historical tariffs'
+              : 'NEEDS_REVIEW tariff cannot supersede trusted historical tariffs',
+          }))
+        : [];
+
+      const publishedCount = effectiveToPublish.length;
+      const quarantinedCount = schemaRejectedCount + batch.quarantined.length + extraQuarantined.length;
+      const supersededCount = effectiveToSupersede.length;
       const duplicatesSkipped = batch.duplicatesSkipped;
       const reconciliationConflictsCount = batch.reconciliationConflicts.length;
       const idempotentNoop =
@@ -239,13 +260,6 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         && quarantinedCount === 0
         && reconciliationConflictsCount === 0
         && duplicatesSkipped > 0;
-
-      // RE-AUD-10: Never mark stale local JSON or unverified PDF revisions LIVE.
-      const sourceAgeMs = params.sourcePublishedAt
-        ? params.finishedAt.getTime() - params.sourcePublishedAt.getTime()
-        : Number.POSITIVE_INFINITY;
-      const isSourceFresh = Number.isFinite(sourceAgeMs) && sourceAgeMs >= 0 && sourceAgeMs <= params.freshWindowHours * 3_600_000;
-      const hasUnverifiedEntry = batch.toPublish.some(e => e.verificationLevel === 'NEEDS_REVIEW');
 
       const status: 'SUCCEEDED' | 'PARTIAL' =
         quarantinedCount === 0
@@ -268,7 +282,7 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
           detail: s.detail,
           index: s.index,
         })),
-        ...batch.quarantined.map((q) => ({
+        ...[...batch.quarantined, ...extraQuarantined].map((q) => ({
           reason: q.reason,
           detail: q.detail,
           corridorCode: q.row.corridorCode,
@@ -338,8 +352,8 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
       // If any insert fails or drops, the entire transaction rolls back and NO historical row is touched.
       const CHUNK = 500;
       let totalInserted = 0;
-      for (let i = 0; i < batch.toPublish.length; i += CHUNK) {
-        const slice = batch.toPublish.slice(i, i + CHUNK);
+      for (let i = 0; i < effectiveToPublish.length; i += CHUNK) {
+        const slice = effectiveToPublish.slice(i, i + CHUNK);
         const res = await tx.tollTariffRecord.createMany({
           data: slice.map((e) => ({
             provider: 'KGM_TOLLS',
@@ -375,59 +389,61 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         totalInserted += res.count;
       }
 
-      if (totalInserted !== batch.toPublish.length) {
-        throw new Error(`TARIFF_ATOMIC_INSERT_MISMATCH:${totalInserted}/${batch.toPublish.length}`);
+      if (totalInserted !== effectiveToPublish.length) {
+        throw new Error(`TARIFF_ATOMIC_INSERT_MISMATCH:${totalInserted}/${effectiveToPublish.length}`);
       }
 
       // Only supersede historical open effectiveTo rows AFTER replacement persistence succeeded.
-      for (const sup of batch.toSupersede) {
+      for (const sup of effectiveToSupersede) {
         await tx.tollTariffRecord.update({
           where: { id: sup.existingId },
           data: { effectiveTo: new Date(`${sup.newEffectiveTo}T00:00:00Z`) },
         });
       }
 
-      // RE-AUD-13: Update cache revision INSIDE the same advisory-locked transaction for consistency.
-      const cachePayload = {
-        pdfCount: params.pdfCount,
-        importedEntries: publishedCount,
-        supersededCount,
-        duplicatesSkipped,
-        quarantinedCount,
-        reconciliationConflictsCount,
-        syncRunId: createdRun.id,
-      };
-      const serializedCache = JSON.stringify(cachePayload);
-      const cacheExpiresAt = new Date(params.finishedAt.getTime() + params.freshWindowHours * 3_600_000);
-      const cacheStaleUntil = new Date(params.finishedAt.getTime() + params.freshWindowHours * 7 * 3_600_000);
-      await tx.liveDataCacheEntry.upsert({
-        where: {
-          providerId_cacheKey: {
+      // RE-AUD-13/17: Only advance active catalog_latest cache revision when rows were published or cleanly verified idempotent.
+      if (publishedCount > 0 || (status === 'SUCCEEDED' && idempotentNoop)) {
+        const cachePayload = {
+          pdfCount: params.pdfCount,
+          importedEntries: publishedCount,
+          supersededCount,
+          duplicatesSkipped,
+          quarantinedCount,
+          reconciliationConflictsCount,
+          syncRunId: createdRun.id,
+        };
+        const serializedCache = JSON.stringify(cachePayload);
+        const cacheExpiresAt = new Date(params.finishedAt.getTime() + params.freshWindowHours * 3_600_000);
+        const cacheStaleUntil = new Date(params.finishedAt.getTime() + params.freshWindowHours * 7 * 3_600_000);
+        await tx.liveDataCacheEntry.upsert({
+          where: {
+            providerId_cacheKey: {
+              providerId: 'KGM_TOLLS',
+              cacheKey: 'catalog_latest',
+            },
+          },
+          create: {
             providerId: 'KGM_TOLLS',
             cacheKey: 'catalog_latest',
+            payloadSha256: sha256Hex(serializedCache),
+            payload: cachePayload as Prisma.InputJsonValue,
+            licenseTag: params.licenseTag,
+            sourcePublishedAt: params.sourcePublishedAt,
+            fetchedAt: params.finishedAt,
+            expiresAt: cacheExpiresAt,
+            staleUntil: cacheStaleUntil,
           },
-        },
-        create: {
-          providerId: 'KGM_TOLLS',
-          cacheKey: 'catalog_latest',
-          payloadSha256: sha256Hex(serializedCache),
-          payload: cachePayload as Prisma.InputJsonValue,
-          licenseTag: params.licenseTag,
-          sourcePublishedAt: params.sourcePublishedAt,
-          fetchedAt: params.finishedAt,
-          expiresAt: cacheExpiresAt,
-          staleUntil: cacheStaleUntil,
-        },
-        update: {
-          payloadSha256: sha256Hex(serializedCache),
-          payload: cachePayload as Prisma.InputJsonValue,
-          licenseTag: params.licenseTag,
-          sourcePublishedAt: params.sourcePublishedAt,
-          fetchedAt: params.finishedAt,
-          expiresAt: cacheExpiresAt,
-          staleUntil: cacheStaleUntil,
-        },
-      });
+          update: {
+            payloadSha256: sha256Hex(serializedCache),
+            payload: cachePayload as Prisma.InputJsonValue,
+            licenseTag: params.licenseTag,
+            sourcePublishedAt: params.sourcePublishedAt,
+            fetchedAt: params.finishedAt,
+            expiresAt: cacheExpiresAt,
+            staleUntil: cacheStaleUntil,
+          },
+        });
+      }
 
       return {
         runId: createdRun.id,
@@ -1021,7 +1037,7 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
 
           await this.upsertCache({
             providerId,
-            cacheKey: 'catalog_latest',
+            cacheKey: 'catalog_index_only',
             payload: { pdfCount: data.pdfCount, importedEntries: 0 },
             licenseTag: policy.licenseTag,
             sourcePublishedAt: derivedPublishedAt,

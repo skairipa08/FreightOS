@@ -63,8 +63,8 @@ test('RE-02 PostgreSQL: concurrency, rollback, overlapping versions, idempotency
       sourceUrl: 'https://www.kgm.gov.tr/test/re02-test-osmangazi.pdf',
       httpStatus: 200,
       sha256: 'a'.repeat(64),
-      startedAt: new Date('2026-01-02T00:00:00Z'),
-      finishedAt: new Date('2026-01-02T00:00:01Z'),
+      startedAt: new Date('2026-01-01T23:59:59Z'),
+      finishedAt: new Date('2026-01-02T00:00:00Z'), // exact 24h boundary (LIVE)
       durationMs: 10,
       sourcePublishedAt: new Date('2026-01-01T00:00:00Z'),
       freshWindowHours: 24,
@@ -140,10 +140,11 @@ test('RE-02 PostgreSQL: concurrency, rollback, overlapping versions, idempotency
     });
     assert.equal((cacheRow.payload as Record<string, unknown>).syncRunId, sup.runId);
 
-    // 6. Stale source is NEVER marked LIVE (RE-AUD-10)
+    // 6. Exact freshness boundary (+1s exceeds 24h) is STALE and NEVER overwrites active cache (RE-AUD-14/17)
     const staleRes = await service.publishKgmTariffBatchAtomic({
       ...baseMeta,
-      sourcePublishedAt: new Date('2025-01-01T00:00:00Z'),
+      finishedAt: new Date('2026-01-02T00:00:01Z'), // 24h + 1s
+      sourcePublishedAt: new Date('2026-01-01T00:00:00Z'),
       entries: [makeEntry({
         tariffVersion: 'TEST_V2',
         amountTry: 1170,
@@ -153,8 +154,31 @@ test('RE-02 PostgreSQL: concurrency, rollback, overlapping versions, idempotency
     });
     assert.equal(staleRes.freshness, 'STALE');
     assert.equal(staleRes.status, 'PARTIAL');
+    const cacheAfterStale = await db.liveDataCacheEntry.findUniqueOrThrow({
+      where: { providerId_cacheKey: { providerId: 'KGM_TOLLS', cacheKey: 'catalog_latest' } },
+    });
+    assert.equal((cacheAfterStale.payload as Record<string, unknown>).syncRunId, sup.runId);
 
-    // 7. Rollback safety: if insert fails, historical row is NOT modified
+    // 7. Unverified revision cannot supersede trusted historical row (RE-AUD-15/18)
+    const unverifiedSup = await service.publishKgmTariffBatchAtomic({
+      ...baseMeta,
+      entries: [makeEntry({
+        tariffVersion: 'TEST_V3_UNVERIFIED',
+        amountTry: 1250,
+        effectiveFrom: '2026-09-01',
+        verificationLevel: 'NEEDS_REVIEW',
+        sourceSha256: 'f'.repeat(64),
+      })],
+    });
+    assert.equal(unverifiedSup.recordsPersisted, 0);
+    assert.equal(unverifiedSup.supersededCount, 0);
+    assert.equal(unverifiedSup.recordsRejected, 1);
+    const v2StillOpen = await db.tollTariffRecord.findFirstOrThrow({
+      where: { corridorName: corridor, tariffVersion: 'TEST_V2' },
+    });
+    assert.equal(v2StillOpen.effectiveTo, null);
+
+    // 8. Rollback safety: if insert fails, historical row is NOT modified
     const beforeV2 = await db.tollTariffRecord.findFirstOrThrow({
       where: { corridorName: corridor, tariffVersion: 'TEST_V2' },
     });

@@ -1069,12 +1069,31 @@ function intervalsOverlap(
   return af <= bt && bf <= at;
 }
 
+function normCorridor(value: string): string {
+  return value.trim().replace(/[\s\-_]+/g, '_').toUpperCase();
+}
+
+function directionsOverlap(a: string, b: string): boolean {
+  const da = (a || 'BIDIRECTIONAL').trim().toUpperCase();
+  const db = (b || 'BIDIRECTIONAL').trim().toUpperCase();
+  return da === 'BIDIRECTIONAL' || db === 'BIDIRECTIONAL' || da === db;
+}
+
 function segmentSignature(r: Pick<TariffImportCandidate, 'corridorCode' | 'corridorName' | 'entryPlaza' | 'exitPlaza' | 'direction' | 'vehicleClass'>): string {
   return JSON.stringify([
-    (r.corridorCode || r.corridorName).trim().toUpperCase(),
+    normCorridor(r.corridorCode || r.corridorName),
     normPlaza(r.entryPlaza),
     normPlaza(r.exitPlaza),
     (r.direction || 'BIDIRECTIONAL').trim().toUpperCase(),
+    r.vehicleClass,
+  ]);
+}
+
+function corridorPlazaClassKey(r: Pick<TariffImportCandidate, 'corridorCode' | 'corridorName' | 'entryPlaza' | 'exitPlaza' | 'vehicleClass'>): string {
+  return JSON.stringify([
+    normCorridor(r.corridorCode || r.corridorName),
+    normPlaza(r.entryPlaza),
+    normPlaza(r.exitPlaza),
     r.vehicleClass,
   ]);
 }
@@ -1216,15 +1235,15 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
     }
   }
 
-  // Reconcile overlapping DIFFERENT versions WITHIN the incoming batch (RE-AUD-01/12).
-  // Phase 1: detect ALL conflicts across ALL pairs (including 3+ conflicting rows) BEFORE any supersession.
+  // Reconcile overlapping DIFFERENT versions WITHIN the incoming batch (RE-AUD-01/12/16).
+  // Phase 1: detect ALL conflicts across ALL pairs (including directional overlap & corridor aliases) BEFORE any supersession.
   const reconciliationConflicts: TariffReconciliationConflict[] = [];
   const intraBatchBySeg = new Map<string, T[]>();
   for (const row of dedupedBatch) {
-    const sig = segmentSignature(row);
-    const list = intraBatchBySeg.get(sig) ?? [];
+    const key = corridorPlazaClassKey(row);
+    const list = intraBatchBySeg.get(key) ?? [];
     list.push(row);
-    intraBatchBySeg.set(sig, list);
+    intraBatchBySeg.set(key, list);
   }
   const intraQuarantined = new Set<T>();
   const conflictKeys = new Set<string>();
@@ -1236,10 +1255,12 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
       for (let j = i + 1; j < segRows.length; j++) {
         const a = segRows[i]!;
         const b = segRows[j]!;
+        if (!directionsOverlap(a.direction, b.direction)) continue;
         if (!intervalsOverlap(a.effectiveFrom, a.effectiveTo, b.effectiveFrom, b.effectiveTo)) continue;
         const sameOperatorAndDoc =
           a.operatorCode.trim().toUpperCase() === b.operatorCode.trim().toUpperCase()
-          && a.sourceDocument.trim() === b.sourceDocument.trim();
+          && a.sourceDocument.trim() === b.sourceDocument.trim()
+          && (a.direction || 'BIDIRECTIONAL').trim().toUpperCase() === (b.direction || 'BIDIRECTIONAL').trim().toUpperCase();
         const aStrictBeforeB = Boolean(a.effectiveFrom && b.effectiveFrom && b.effectiveFrom > a.effectiveFrom);
         const bStrictBeforeA = Boolean(a.effectiveFrom && b.effectiveFrom && a.effectiveFrom > b.effectiveFrom);
         if (sameOperatorAndDoc && aStrictBeforeB && (a.effectiveTo === null || a.effectiveTo === undefined)) {
@@ -1300,13 +1321,13 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
   }
   const cleanBatch = dedupedBatch.filter(r => !intraQuarantined.has(r));
 
-  // Index existing rows deterministically by segment signature
+  // Index existing rows deterministically by corridor/plaza/class (so BIDIRECTIONAL vs directional overlaps match)
   const existingBySeg = new Map<string, TariffExistingRecord[]>();
   for (const ex of params.existing) {
-    const sig = segmentSignature(ex);
-    const list = existingBySeg.get(sig) ?? [];
+    const key = corridorPlazaClassKey(ex);
+    const list = existingBySeg.get(key) ?? [];
     list.push(ex);
-    existingBySeg.set(sig, list);
+    existingBySeg.set(key, list);
   }
   for (const [, list] of existingBySeg) {
     list.sort((a, b) =>
@@ -1321,8 +1342,8 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
   const supersededIds = new Set<string>();
 
   for (const row of cleanBatch) {
-    const sig = segmentSignature(row);
-    const matches = existingBySeg.get(sig) ?? [];
+    const key = corridorPlazaClassKey(row);
+    const matches = (existingBySeg.get(key) ?? []).filter(m => directionsOverlap(m.direction, row.direction));
 
     const sameVersion = matches.filter(m => m.tariffVersion.trim() === row.tariffVersion.trim());
     if (sameVersion.length > 0) {
@@ -1340,18 +1361,19 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
       continue;
     }
 
-    // Check cross-version overlap / supersession / cross-source reconciliation delta
+    // Check cross-version overlap / supersession / semantic conflict (incl. equal price, tax, inclusion, direction)
     let blocked = false;
     const rowPendingSupersessions: TariffSupersession[] = [];
     for (const ex of matches) {
       if (!intervalsOverlap(ex.effectiveFrom, ex.effectiveTo, row.effectiveFrom, row.effectiveTo)) {
         continue;
       }
-      const amtDiffers = ex.amountTry.toFixed(2) !== row.amountTry.toFixed(2);
+      const semanticChanged = semanticIdentity(ex) !== semanticIdentity(row);
       const isStrictNewerVersion =
         Boolean(ex.effectiveFrom && row.effectiveFrom && row.effectiveFrom > ex.effectiveFrom)
         && ex.operatorCode.trim().toUpperCase() === row.operatorCode.trim().toUpperCase()
-        && ex.sourceDocument.trim() === row.sourceDocument.trim();
+        && ex.sourceDocument.trim() === row.sourceDocument.trim()
+        && (ex.direction || 'BIDIRECTIONAL').trim().toUpperCase() === (row.direction || 'BIDIRECTIONAL').trim().toUpperCase();
 
       if (isStrictNewerVersion && (ex.effectiveTo === null || ex.effectiveTo === undefined)) {
         const closedTo = previousIsoDay(row.effectiveFrom!);
@@ -1368,7 +1390,7 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
             vehicleClass: row.vehicleClass,
           });
         }
-      } else if (amtDiffers) {
+      } else if (semanticChanged) {
         const delta = decimal(row.amountTry.toFixed(2)).sub(decimal(ex.amountTry.toFixed(2)));
         reconciliationConflicts.push({
           corridorCode: row.corridorCode,
