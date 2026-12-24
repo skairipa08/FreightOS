@@ -339,6 +339,34 @@ export default function Admin() {
             <Download size={14} /> CSV
           </button>
         )}
+        {!demo && (
+          <button
+            disabled={!rows.length}
+            onClick={async () => {
+              try {
+                const response = await fetch('/api/v1/admin/workbook', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Organization-Id': org,
+                  },
+                  body: JSON.stringify({ city, product, vehicle, month, q }),
+                });
+                if (!response.ok) throw Error();
+                const url = URL.createObjectURL(await response.blob());
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'freightos-fie-v1.xlsx';
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              } catch {
+                notify('Dışa aktarım reddedildi');
+              }
+            }}
+          >
+            <Download size={14} /> Excel
+          </button>
+        )}
         {notice}
       </div>
       <div className="panes" style={{ gridTemplateColumns: width + '% 1fr' }}>

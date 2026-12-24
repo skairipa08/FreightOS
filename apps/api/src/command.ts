@@ -7,7 +7,9 @@ import {
   Post,
   Query,
   Req,
+  StreamableFile,
 } from '@nestjs/common';
+import { buildXlsxBuffer } from './data-portability-helpers';
 import { z } from 'zod';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { SchemaPipe, type ApiRequest } from './http';
@@ -18,6 +20,13 @@ import type { Prisma } from '@prisma/client';
 const query = z.strictObject({
   period: z.enum(['day', 'week', 'month', 'year']).default('month'),
   purpose: z.enum(['monitor', 'export']).default('monitor'),
+});
+const sheetFilter = z.strictObject({
+  city: z.string().max(120),
+  product: z.string().max(80),
+  vehicle: z.string().max(32),
+  month: z.union([z.literal(''), z.iso.date()]),
+  q: z.string().max(120),
 });
 const correction = z.strictObject({
   category: z
@@ -70,6 +79,63 @@ export async function flows(
 @Controller('admin')
 export class CommandController {
   constructor(private readonly store: OperationsStore) {}
+  @Post('workbook')
+  @Header('Cache-Control', 'private, no-store')
+  @OrganizationAccess('team')
+  async workbook(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(sheetFilter)) filter: z.infer<typeof sheetFilter>,
+  ) {
+    const cells = await this.store.write(req, 'team', async (tx, id) => {
+      await authorize(tx, req, 'ADMIN_WORKBOOK');
+      return flows(tx, id, 'month');
+    });
+    const rows = cells
+      .slice(0, 2000)
+      .filter(
+        (r) =>
+          (!filter.city ||
+            r.origin === filter.city ||
+            r.destination === filter.city) &&
+          (!filter.product || r.product === filter.product) &&
+          (!filter.vehicle || r.vehicle === filter.vehicle) &&
+          (!filter.month || r.bucket === filter.month) &&
+          [r.origin, r.destination, r.product, r.vehicle, r.mode, r.oc, r.dc]
+            .join(' ')
+            .toLocaleLowerCase('tr')
+            .includes(filter.q.trim().toLocaleLowerCase('tr')),
+      );
+    const headers = [
+      'bucket',
+      'oc',
+      'origin',
+      'dc',
+      'destination',
+      'product',
+      'vehicle',
+      'mode',
+      'currency',
+      'n',
+      'known',
+      'kg',
+      'offers',
+      'matched',
+      'started',
+      'delivered',
+      'cancelled',
+      'rate',
+      'minutes',
+    ];
+    const buffer = await buildXlsxBuffer(
+      'FreightOS FIE v1',
+      headers.map((key) => ({ key, header: key })),
+      rows,
+    );
+    return new StreamableFile(buffer, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: 'attachment; filename="freightos-fie-v1.xlsx"',
+    });
+  }
   @Post('dictionary')
   @OrganizationAccess('team')
   review(

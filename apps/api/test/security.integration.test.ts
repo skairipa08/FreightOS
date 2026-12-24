@@ -118,6 +118,12 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   assert.equal(row.rate,'1234.51');
   assert.equal(row.product,'Metal');
   assert.equal(row.offers,1);
+  await http.post(api+'/admin/workbook').set(alice)
+    .send({city:'Bursa',product:'Metal',vehicle:'',month:'',q:''})
+    .expect('Content-Type',/spreadsheetml/).expect(201);
+  await db.marketplaceListing.update({where:{id:listingId},data:{publishedAt:new Date('2010-01-01T00:00:00Z')}});
+  assert.deepEqual((await monitor().expect(200)).body.rows,[]);
+  await db.marketplaceListing.update({where:{id:listingId},data:{publishedAt}});
   assert.ok(!observed.text.includes(foreign.id));
   await http.post(api+'/admin/dictionary').set(alice).send({category:'Sanayi',product:'Tekstil'}).expect(201);
   assert.equal((await monitor().expect(200)).body.rows[0].product,'Tekstil');
