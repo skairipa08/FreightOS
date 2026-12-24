@@ -9,8 +9,10 @@ import { useWorkspaceRequest } from './workspace-request';
 
 const statusSchema = z.object({
   organizationId: z.string(),
+  baseCurrency: z.string(),
+  hasVerifiedHistoricalBaseline: z.boolean(),
   tenantCounts: z.object({
-    tripCount: z.number(),
+    completedTripsWithProof: z.number(),
     vehicleCount: z.number(),
     invoiceCount: z.number(),
   }),
@@ -20,17 +22,23 @@ const statusSchema = z.object({
 
 const savingsSchema = z.object({
   evidenceSource: z.string(),
+  coverageStatus: z.string(),
   completedTripsInspected: z.number(),
   tripsWithFrozenBaselineAndLedger: z.number(),
-  realized: z.string(),
-  verifiedPotential: z.string(),
-  hypothetical: z.string(),
+  realized: z.string().nullable(),
+  verifiedPotential: z.string().nullable(),
+  hypothetical: z.string().nullable(),
   noteTr: z.string(),
 });
 
 const profitabilitySchema = z.object({
+  baseCurrency: z.string(),
+  coverageStatus: z.string(),
   ledgerEntriesCount: z.number(),
   receivableInvoicesCount: z.number(),
+  unconvertedEntriesCount: z.number(),
+  unconvertedInvoicesCount: z.number(),
+  unconvertedCurrencies: z.array(z.string()),
   customers: z.array(z.object({
     customerId: z.string(),
     revenue: z.string(),
@@ -55,6 +63,7 @@ const profitabilitySchema = z.object({
 
 const forecastResultSchema = z.object({
   currency: z.string(),
+  evidenceMode: z.string(),
   label: z.string(),
   warnings: z.array(z.string()),
   scenarios: z.object({
@@ -66,14 +75,14 @@ const forecastResultSchema = z.object({
 
 export function ReIntelligencePanel({ organizationId, queryKey }: { organizationId: string; queryKey: readonly unknown[] }) {
   const request = useWorkspaceRequest();
-  const [activeVehicles, setActiveVehicles] = useState('2');
+  const [activeVehicles, setActiveVehicles] = useState('1');
   const [utilizationPct, setUtilizationPct] = useState('80');
-  const [monthlyRevenue, setMonthlyRevenue] = useState('120000');
-  const [monthlyFuel, setMonthlyFuel] = useState('42000');
-  const [monthlyTolls, setMonthlyTolls] = useState('6000');
-  const [monthlyDriver, setMonthlyDriver] = useState('28000');
-  const [monthlyMaint, setMonthlyMaint] = useState('8000');
-  const [monthlyFixed, setMonthlyFixed] = useState('12000');
+  const [monthlyRevenue, setMonthlyRevenue] = useState('0');
+  const [monthlyFuel, setMonthlyFuel] = useState('0');
+  const [monthlyTolls, setMonthlyTolls] = useState('0');
+  const [monthlyDriver, setMonthlyDriver] = useState('0');
+  const [monthlyMaint, setMonthlyMaint] = useState('0');
+  const [monthlyFixed, setMonthlyFixed] = useState('0');
 
   const status = useQuery({
     queryKey: [...queryKey, 're-status'],
@@ -88,13 +97,15 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
     queryFn: ({ signal }) => request('/re-intelligence/finance/customer-profitability', profitabilitySchema, { organizationId, signal }),
   });
 
+  const baseCur = status.data?.baseCurrency ?? 'TRY';
+
   const forecast = useMutation({
     mutationFn: () =>
       request('/re-intelligence/finance/fleet-forecast', forecastResultSchema, {
         organizationId,
         method: 'POST',
         body: {
-          currency: 'TRY',
+          currency: baseCur,
           activeVehicles: Math.max(1, Number.parseInt(activeVehicles, 10) || 1),
           monthlyRevenuePerVehicle: monthlyRevenue,
           monthlyFuelPerVehicle: monthlyFuel,
@@ -103,7 +114,7 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
           monthlyMaintenanceTyrePerVehicle: monthlyMaint,
           monthlyFixedPerVehicle: monthlyFixed,
           baseUtilizationPct: Math.min(100, Math.max(1, Number.parseFloat(utilizationPct) || 80)),
-          hasVerifiedHistoricalBaseline: (status.data?.tenantCounts.tripCount ?? 0) >= 3,
+          hasVerifiedHistoricalBaseline: status.data?.hasVerifiedHistoricalBaseline ?? false,
         },
       }),
   });
@@ -118,11 +129,11 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
           <p className="finance-meta">Tasarruf radarı yüklenemedi.</p>
         ) : savings.data ? (
           <>
-            <p className="finance-meta">{savings.data.noteTr}</p>
+            <p className="finance-meta">Kapsam: <strong>{savings.data.coverageStatus}</strong> · {savings.data.noteTr}</p>
             <dl className="finance-compact">
-              <div><dt>Gerçekleşen</dt><dd>{savings.data.realized} TRY</dd></div>
-              <div><dt>Doğrulanmış Potansiyel</dt><dd>{savings.data.verifiedPotential} TRY</dd></div>
-              <div><dt>Varsayımsal</dt><dd>{savings.data.hypothetical} TRY</dd></div>
+              <div><dt>Gerçekleşen</dt><dd>{savings.data.realized !== null ? `${savings.data.realized} ${baseCur}` : 'UNAVAILABLE'}</dd></div>
+              <div><dt>Doğrulanmış Potansiyel</dt><dd>{savings.data.verifiedPotential !== null ? `${savings.data.verifiedPotential} ${baseCur}` : 'UNAVAILABLE'}</dd></div>
+              <div><dt>Varsayımsal</dt><dd>{savings.data.hypothetical !== null ? `${savings.data.hypothetical} ${baseCur}` : 'UNAVAILABLE'}</dd></div>
               <div><dt>Tamamlanan Sefer</dt><dd>{savings.data.completedTripsInspected}</dd></div>
             </dl>
           </>
@@ -135,15 +146,22 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
           <p className="finance-meta">Hesaplanıyor…</p>
         ) : profitability.error ? (
           <p className="finance-meta">Müşteri kârlılığı yüklenemedi.</p>
-        ) : profitability.data && profitability.data.customers.length === 0 ? (
+        ) : profitability.data && profitability.data.customers.length === 0 && profitability.data.unconvertedEntriesCount === 0 && profitability.data.unconvertedInvoicesCount === 0 ? (
           <p className="finance-meta">Henüz aktif defter veya tahsilat kaydı bulunmuyor.</p>
         ) : profitability.data ? (
           <>
             <p className="finance-meta">
-              Defter Mutabakatı: <strong>{profitability.data.reconciliation.reconciled ? 'UYUMLU' : 'FARK VAR'}</strong> ·
-              Toplam Kâr: <strong>{profitability.data.totals.operatingProfit}</strong> ·
-              Açık Alacak: <strong>{profitability.data.totals.unpaidReceivables}</strong>
+              Kapsam: <strong>{profitability.data.coverageStatus}</strong> ·
+              Defter Mutabakatı: <strong>{profitability.data.reconciliation.reconciled ? 'UYUMLU' : 'EKSİK/KUR FARKI'}</strong> ·
+              Toplam Kâr: <strong>{profitability.data.totals.operatingProfit} {profitability.data.baseCurrency}</strong> ·
+              Açık Alacak: <strong>{profitability.data.totals.unpaidReceivables} {profitability.data.baseCurrency}</strong>
             </p>
+            {(profitability.data.unconvertedEntriesCount > 0 || profitability.data.unconvertedInvoicesCount > 0) ? (
+              <p className="finance-meta">
+                Kur dönüşümü eksik kayıtlar ({profitability.data.unconvertedCurrencies.join(', ')}):{' '}
+                {profitability.data.unconvertedEntriesCount} defter, {profitability.data.unconvertedInvoicesCount} fatura toplam dışında bırakıldı.
+              </p>
+            ) : null}
             <div className="route-table-scroll">
               <table className="route-data-table">
                 <thead>
@@ -177,16 +195,20 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
       </section>
 
       <section className="private-panel">
-        <h2>12 Aylık Filo Projeksiyonu (Tahmin · Gerçek Kayıt Değildir)</h2>
+        <h2>12 Aylık Filo Projeksiyonu (Düzenlenebilir Varsayım · Gerçek Kayıt Değildir)</h2>
+        <p className="finance-meta">
+          Doğrulanmış geçmiş baz: <strong>{status.data?.hasVerifiedHistoricalBaseline ? 'VAR' : 'YOK (yetersiz kanıtlı tamamlanan sefer)'}</strong> ·
+          Varsayılan değerler örnek sıfırdır; kendi filo varsayımlarınızı giriniz.
+        </p>
         <div className="private-form-grid">
           <FormField label="Aktif Araç"><input type="number" min={1} value={activeVehicles} onChange={e => setActiveVehicles(e.target.value)} /></FormField>
           <FormField label="Baz Doluluk (%)"><input type="number" min={1} max={100} value={utilizationPct} onChange={e => setUtilizationPct(e.target.value)} /></FormField>
-          <FormField label="Aylık Gelir / Araç"><input type="number" min={0} value={monthlyRevenue} onChange={e => setMonthlyRevenue(e.target.value)} /></FormField>
-          <FormField label="Aylık Yakıt / Araç"><input type="number" min={0} value={monthlyFuel} onChange={e => setMonthlyFuel(e.target.value)} /></FormField>
-          <FormField label="Aylık Geçiş / Araç"><input type="number" min={0} value={monthlyTolls} onChange={e => setMonthlyTolls(e.target.value)} /></FormField>
-          <FormField label="Aylık Sürücü / Araç"><input type="number" min={0} value={monthlyDriver} onChange={e => setMonthlyDriver(e.target.value)} /></FormField>
-          <FormField label="Aylık Bakım-Lastik"><input type="number" min={0} value={monthlyMaint} onChange={e => setMonthlyMaint(e.target.value)} /></FormField>
-          <FormField label="Aylık Sabit / Araç"><input type="number" min={0} value={monthlyFixed} onChange={e => setMonthlyFixed(e.target.value)} /></FormField>
+          <FormField label={`Aylık Gelir / Araç (${baseCur})`}><input type="number" min={0} value={monthlyRevenue} onChange={e => setMonthlyRevenue(e.target.value)} /></FormField>
+          <FormField label={`Aylık Yakıt / Araç (${baseCur})`}><input type="number" min={0} value={monthlyFuel} onChange={e => setMonthlyFuel(e.target.value)} /></FormField>
+          <FormField label={`Aylık Geçiş / Araç (${baseCur})`}><input type="number" min={0} value={monthlyTolls} onChange={e => setMonthlyTolls(e.target.value)} /></FormField>
+          <FormField label={`Aylık Sürücü / Araç (${baseCur})`}><input type="number" min={0} value={monthlyDriver} onChange={e => setMonthlyDriver(e.target.value)} /></FormField>
+          <FormField label={`Aylık Bakım-Lastik (${baseCur})`}><input type="number" min={0} value={monthlyMaint} onChange={e => setMonthlyMaint(e.target.value)} /></FormField>
+          <FormField label={`Aylık Sabit / Araç (${baseCur})`}><input type="number" min={0} value={monthlyFixed} onChange={e => setMonthlyFixed(e.target.value)} /></FormField>
         </div>
         <div className="private-actions">
           <Button type="button" onClick={() => forecast.mutate()} disabled={forecast.isPending}>

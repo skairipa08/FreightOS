@@ -5,7 +5,7 @@ import request from 'supertest';
 import { createApp } from '../src/app';
 import { Database } from '../src/database';
 
-test('RE-Intelligence PG/API: tenant isolation, RBAC, forged savings rejection, and customer profitability reconciliation', async () => {
+test('RE-Intelligence PG/API: tenant isolation, nonempty ledger, reversed entry, partial payment, mixed currency', async () => {
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   const app = await createApp();
   await app.init();
@@ -18,16 +18,14 @@ test('RE-Intelligence PG/API: tenant isolation, RBAC, forged savings rejection, 
   const pass = 'Str0ng!TestPass123';
 
   try {
-    // Register org A & org B owners using canonical auth endpoints
     const regA = await request(http).post('/api/v1/auth/register').set('Origin', origin).send({
       email: emailA, password: pass, name: 'RE Owner A',
     });
     assert.ok([200, 201].includes(regA.status));
-    const cookieA = regA.headers['set-cookie'];
     const userA = await db.user.findUniqueOrThrow({ where: { email: emailA } });
     await db.user.update({ where: { id: userA.id }, data: { emailVerifiedAt: new Date() } });
     const loginA = await request(http).post('/api/v1/auth/login').set('Origin', origin).send({ email: emailA, password: pass });
-    const sessA = loginA.headers['set-cookie'] ?? cookieA;
+    const sessA = loginA.headers['set-cookie'];
     const orgA = await request(http).post('/api/v1/organizations').set('Origin', origin).set('Cookie', sessA).send({
       name: `RE Org A ${randomUUID().slice(0, 6)}`, country: 'TR', currency: 'TRY',
     });
@@ -47,25 +45,31 @@ test('RE-Intelligence PG/API: tenant isolation, RBAC, forged savings rejection, 
     });
     const orgBId = orgB.body.id as string;
 
-    // 1. Unauthenticated access rejected
+    // 1. Unauthenticated rejected
     const unauth = await request(http).get('/api/v1/re-intelligence/status').set('X-Organization-Id', orgAId);
     assert.equal(unauth.status, 401);
 
-    // 2. Forged client REALIZED savings downgraded to HYPOTHETICAL (realized === '0.00')
+    // 2. Savings Radar returns UNAVAILABLE (never misleading 0.00) when no saved baseline-vs-alt evidence exists
+    const radar = await request(http)
+      .get('/api/v1/re-intelligence/finance/savings-radar')
+      .set('Cookie', sessA)
+      .set('X-Organization-Id', orgAId);
+    assert.equal(radar.status, 200);
+    assert.equal(radar.body.coverageStatus, 'UNAVAILABLE');
+    assert.equal(radar.body.realized, null);
+
+    // 3. Forged client REALIZED savings downgraded to HYPOTHETICAL
     const forged = await request(http)
       .post('/api/v1/re-intelligence/finance/savings-radar')
       .set('Origin', origin)
       .set('Cookie', sessA)
       .set('X-Organization-Id', orgAId)
-      .send({
-        entries: [{ savingsEventKey: 'fake-1', kind: 'REALIZED', amount: '50000.00' }],
-      });
+      .send({ entries: [{ savingsEventKey: 'fake-1', kind: 'REALIZED', amount: '50000.00' }] });
     assert.equal(forged.status, 201);
     assert.equal(forged.body.realized, '0.00');
     assert.equal(forged.body.hypothetical, '50000.00');
-    assert.equal(forged.body.evidenceSource, 'HYPOTHETICAL_CLIENT_SCENARIO');
 
-    // 3. Cross-tenant vehicleId rejected on fuel/calibrate (404)
+    // 4. Cross-tenant vehicleId rejected on fuel/calibrate (404)
     const crossVeh = await request(http)
       .post('/api/v1/re-intelligence/fuel/calibrate')
       .set('Origin', origin)
@@ -79,16 +83,73 @@ test('RE-Intelligence PG/API: tenant isolation, RBAC, forged savings rejection, 
       });
     assert.equal(crossVeh.status, 404);
 
-    // 4. DB-backed customer profitability returns reconciled canonical ledger output for empty org
+    // 5. Partial-payment ReceivableInvoice + mixed-currency invoice handled honestly (RE-AUD-41/47)
+    const invTry = await db.receivableInvoice.create({
+      data: {
+        organizationId: orgAId,
+        invoiceRef: `INV-TRY-${randomUUID().slice(0, 6)}`,
+        customerName: 'Marmara Sanayi',
+        amount: '10000.00',
+        currency: 'TRY',
+        issuedOn: new Date('2026-12-01'),
+        dueOn: new Date('2026-12-31'),
+        status: 'PARTIAL',
+        createdById: userA.id,
+      },
+    });
+    await db.receivablePayment.create({
+      data: {
+        organizationId: orgAId,
+        receivableId: invTry.id,
+        idempotencyKey: `pay-${randomUUID()}`,
+        amount: '3500.00',
+        currency: 'TRY',
+        paidOn: new Date('2026-12-10'),
+        method: 'BANK_TRANSFER',
+        recordedById: userA.id,
+      },
+    });
+    // Reversed payment MUST be excluded from paid total!
+    await db.receivablePayment.create({
+      data: {
+        organizationId: orgAId,
+        receivableId: invTry.id,
+        idempotencyKey: `pay-rev-${randomUUID()}`,
+        amount: '2000.00',
+        currency: 'TRY',
+        paidOn: new Date('2026-12-11'),
+        method: 'BANK_TRANSFER',
+        recordedById: userA.id,
+        reversedAt: new Date('2026-12-12'),
+        reversalReason: 'Returned transfer',
+      },
+    });
+    await db.receivableInvoice.create({
+      data: {
+        organizationId: orgAId,
+        invoiceRef: `INV-EUR-${randomUUID().slice(0, 6)}`,
+        customerName: 'Euro Partner',
+        amount: '500.00',
+        currency: 'EUR',
+        issuedOn: new Date('2026-12-01'),
+        dueOn: new Date('2026-12-31'),
+        status: 'OPEN',
+        createdById: userA.id,
+      },
+    });
+
     const prof = await request(http)
       .get('/api/v1/re-intelligence/finance/customer-profitability')
       .set('Cookie', sessA)
       .set('X-Organization-Id', orgAId);
     assert.equal(prof.status, 200);
-    assert.equal(prof.body.evidenceSource, 'DATABASE_CANONICAL_LEDGER');
-    assert.equal(prof.body.reconciliation.reconciled, true);
+    assert.equal(prof.body.coverageStatus, 'PARTIAL');
+    assert.equal(prof.body.unconvertedInvoicesCount, 1);
+    assert.deepEqual(prof.body.unconvertedCurrencies, ['EUR']);
+    assert.equal(prof.body.totals.unpaidReceivables, '6500.00');
+    assert.equal(prof.body.reconciliation.reconciled, false);
 
-    // 5. Cross-tenant org header access denied (404)
+    // 6. Cross-tenant org header denied (404)
     const crossOrg = await request(http)
       .get('/api/v1/re-intelligence/finance/savings-radar')
       .set('Cookie', sessA)

@@ -171,16 +171,27 @@ class ReIntelligenceController {
   @OrganizationAccess('read')
   async status(@Req() req: ApiRequest) {
     const organizationId = req.get('x-organization-id') ?? '';
-    const [tripCount, vehicleCount, invoiceCount] = await Promise.all([
-      this.db.trip.count({ where: { organizationId } }),
+    const [org, completedTripsWithProof, vehicleCount, invoiceCount] = await Promise.all([
+      this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
+      this.db.trip.count({
+        where: {
+          organizationId,
+          status: 'COMPLETED',
+          routeSnapshots: { some: {} },
+          financeEntries: { some: { reversedAt: null } },
+        },
+      }),
       this.db.vehicle.count({ where: { organizationId } }),
       this.db.receivableInvoice.count({ where: { organizationId, status: { not: 'CANCELLED' } } }),
     ]);
     return {
       organizationId,
-      tenantCounts: { tripCount, vehicleCount, invoiceCount },
+      baseCurrency: org?.currency ?? 'TRY',
+      tenantCounts: { completedTripsWithProof, vehicleCount, invoiceCount },
+      // RE-AUD-44: Derived strictly from completed trips with frozen snapshot AND active ledger entries.
+      hasVerifiedHistoricalBaseline: completedTripsWithProof >= 3,
       capabilities: {
-        fuelCalibration: 'AVAILABLE_DB_VERIFIED',
+        fuelCalibration: 'AVAILABLE_MANUAL_HYPOTHETICAL',
         dispatchRepricing: 'HYPOTHETICAL_SCENARIO_ONLY',
         savingsRadar: 'AVAILABLE_DB_BACKED',
         customerProfitability: 'AVAILABLE_DB_BACKED',
@@ -189,7 +200,7 @@ class ReIntelligenceController {
         liveCommercialProviders: 'BLOCKED_EXTERNAL_PROVIDER',
       },
       productionGate: false,
-      noteTr: 'Ticari canlı sağlayıcı kapıları kapalıdır. Finans ve kalibrasyon verileri kiracıya özel PostgreSQL kayıtlarından doğrulanır.',
+      noteTr: 'Ticari canlı sağlayıcı kapıları kapalıdır. Finans ve doğrulama metrikleri kiracıya özel PostgreSQL kayıtlarından türetilir.',
     };
   }
 
@@ -206,6 +217,7 @@ class ReIntelligenceController {
     }
     const fills = body.fills.map(f => ({ ...f, vehicleId: f.vehicleId ?? vehicle.id }));
     return {
+      evidenceMode: 'MANUAL_USER_INPUT_HYPOTHETICAL' as const,
       vehicleId: vehicle.id,
       plate: vehicle.plate,
       ...calibrateFullToFullFuelConsumption(fills),
@@ -232,35 +244,34 @@ class ReIntelligenceController {
     };
   }
 
-  // RE-AUD-30: DB-backed tenant-scoped Savings Radar (zero trust in client claims).
+  // RE-AUD-42: Return UNAVAILABLE (never misleading 0.00) when verified baseline-vs-alternative evidence is absent.
   @Get('finance/savings-radar')
   @OrganizationAccess('finance-read')
   async getSavingsRadar(@Req() req: ApiRequest) {
     const organizationId = req.get('x-organization-id') ?? '';
-    const completedTrips = await this.db.trip.findMany({
-      where: { organizationId, status: 'COMPLETED' },
-      select: {
-        id: true,
-        reference: true,
-        financeEntries: { where: { reversedAt: null }, select: { id: true, kind: true, amount: true } },
-        routeSnapshots: { take: 1, orderBy: { createdAt: 'asc' }, select: { id: true } },
-      },
-      take: 200,
-    });
-    // Without verified saved alternative-vs-baseline delta rows, do not fabricate realized savings.
-    const radar = evaluateSavingsRadar([]);
+    const [completedTripsInspected, tripsWithFrozenBaselineAndLedger] = await Promise.all([
+      this.db.trip.count({ where: { organizationId, status: 'COMPLETED' } }),
+      this.db.trip.count({
+        where: {
+          organizationId,
+          status: 'COMPLETED',
+          routeSnapshots: { some: {} },
+          financeEntries: { some: { reversedAt: null } },
+        },
+      }),
+    ]);
     return {
       evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
-      completedTripsInspected: completedTrips.length,
-      tripsWithFrozenBaselineAndLedger: completedTrips.filter(
-        t => t.routeSnapshots.length > 0 && t.financeEntries.length > 0,
-      ).length,
-      ...radar,
-      noteTr: 'Gerçekleşen tasarruf yalnızca sunucu taraflı dondurulmuş baz ve mutabakatlı sefer fark kayıtlarından türetilir.',
+      coverageStatus: 'UNAVAILABLE' as const,
+      completedTripsInspected,
+      tripsWithFrozenBaselineAndLedger,
+      realized: null,
+      verifiedPotential: null,
+      hypothetical: null,
+      noteTr: 'Kayıtlı dondurulmuş baz-alternatif fark kanıtı olmadığından tasarruf tutarları UNAVAILABLE olarak bırakıldı (0,00 varsayılmaz).',
     };
   }
 
-  // Client-submitted savings scenarios are NEVER accepted as REALIZED proof.
   @Post('finance/savings-radar')
   @OrganizationAccess('finance-read')
   async simulateSavingsRadar(@Body(new SchemaPipe(savingsRadarSchema)) body: z.infer<typeof savingsRadarSchema>) {
@@ -277,12 +288,13 @@ class ReIntelligenceController {
     };
   }
 
-  // RE-AUD-36: Canonical ledger & receivables customer profitability API.
+  // RE-AUD-41/43: Complete tenant-scoped aggregation (no silent take truncation) + strict currency check.
   @Get('finance/customer-profitability')
   @OrganizationAccess('finance-read')
   async getCustomerProfitability(@Req() req: ApiRequest) {
     const organizationId = req.get('x-organization-id') ?? '';
-    const [entries, invoices] = await Promise.all([
+    const [org, entries, invoices] = await Promise.all([
+      this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
       this.db.financeEntry.findMany({
         where: { organizationId, reversedAt: null },
         select: {
@@ -292,7 +304,6 @@ class ReIntelligenceController {
           currency: true,
           trip: { select: { id: true, snapshot: true } },
         },
-        take: 1000,
       }),
       this.db.receivableInvoice.findMany({
         where: { organizationId, status: { not: 'CANCELLED' } },
@@ -300,12 +311,12 @@ class ReIntelligenceController {
           customerName: true,
           amount: true,
           currency: true,
-          payments: { select: { amount: true } },
+          payments: { where: { reversedAt: null }, select: { amount: true, currency: true } },
         },
-        take: 500,
       }),
     ]);
 
+    const baseCurrency = (org?.currency ?? 'TRY').trim().toUpperCase();
     type Bucket = {
       customerId: string;
       revenue: ReturnType<typeof decimal>;
@@ -341,7 +352,17 @@ class ReIntelligenceController {
 
     let ledgerRev = decimal(0);
     let ledgerCost = decimal(0);
+    let unconvertedEntriesCount = 0;
+    let unconvertedInvoicesCount = 0;
+    const unconvertedCurrencies = new Set<string>();
+
     for (const e of entries) {
+      const entryCur = e.currency.trim().toUpperCase();
+      if (entryCur !== baseCurrency) {
+        unconvertedEntriesCount++;
+        unconvertedCurrencies.add(entryCur);
+        continue;
+      }
       const snap = (e.trip?.snapshot ?? {}) as Record<string, unknown>;
       const customer = typeof snap.customer === 'string' && snap.customer.trim()
         ? snap.customer.trim()
@@ -365,12 +386,23 @@ class ReIntelligenceController {
     }
 
     for (const inv of invoices) {
+      const invCur = inv.currency.trim().toUpperCase();
+      if (invCur !== baseCurrency || inv.payments.some(p => p.currency.trim().toUpperCase() !== baseCurrency)) {
+        unconvertedInvoicesCount++;
+        if (invCur !== baseCurrency) unconvertedCurrencies.add(invCur);
+        for (const p of inv.payments) {
+          const pc = p.currency.trim().toUpperCase();
+          if (pc !== baseCurrency) unconvertedCurrencies.add(pc);
+        }
+        continue;
+      }
       const b = ensure(inv.customerName.trim() || 'UNASSIGNED_CUSTOMER');
       const paid = inv.payments.reduce((acc, p) => acc.add(p.amount.toString()), decimal(0));
       const unpaid = decimal(inv.amount.toString()).sub(paid);
       if (unpaid.gt(0)) b.unpaidReceivables = b.unpaidReceivables.add(unpaid);
     }
 
+    const hasUnconverted = unconvertedEntriesCount > 0 || unconvertedInvoicesCount > 0;
     const result = reconcileCustomerProfitability({
       rows: Array.from(buckets.values()).map(b => ({
         customerId: b.customerId,
@@ -392,9 +424,19 @@ class ReIntelligenceController {
 
     return {
       evidenceSource: 'DATABASE_CANONICAL_LEDGER' as const,
+      baseCurrency,
+      coverageStatus: hasUnconverted ? ('PARTIAL' as const) : ('FULL' as const),
+      truncated: false,
       ledgerEntriesCount: entries.length,
       receivableInvoicesCount: invoices.length,
+      unconvertedEntriesCount,
+      unconvertedInvoicesCount,
+      unconvertedCurrencies: Array.from(unconvertedCurrencies).sort(),
       ...result,
+      reconciliation: {
+        ...result.reconciliation,
+        reconciled: result.reconciliation.reconciled && !hasUnconverted,
+      },
     };
   }
 
@@ -402,12 +444,16 @@ class ReIntelligenceController {
   @OrganizationAccess('finance-read')
   async fleetForecast(@Body(new SchemaPipe(forecastSchema)) body: z.infer<typeof forecastSchema>) {
     try {
-      return projectTwelveMonthFleet(body);
+      return {
+        evidenceMode: 'EDITABLE_USER_ASSUMPTIONS' as const,
+        ...projectTwelveMonthFleet(body),
+      };
     } catch (err) {
       throw new BadRequestException(err instanceof Error ? err.message : 'INVALID_FORECAST_INPUT');
     }
   }
 
+  // RE-AUD-45: Explicitly label caller-supplied FX as CLIENT_SUPPLIED_UNVERIFIED.
   @Post('finance/actions/rank')
   @OrganizationAccess('finance-read')
   async rankActions(@Body(new SchemaPipe(actionRankSchema)) body: z.infer<typeof actionRankSchema>) {
@@ -417,11 +463,14 @@ class ReIntelligenceController {
         throw new BadRequestException('INVALID_FX_RATE');
       }
     }
-    return rankDeterministicActions(body.facts, {
-      targetCurrency: body.targetCurrency,
-      day: body.day,
-      exchange: body.exchange,
-    });
+    return {
+      fxEvidenceMode: body.exchange.length > 0 ? ('CLIENT_SUPPLIED_UNVERIFIED' as const) : ('SAME_CURRENCY_ONLY' as const),
+      ...rankDeterministicActions(body.facts, {
+        targetCurrency: body.targetCurrency,
+        day: body.day,
+        exchange: body.exchange,
+      }),
+    };
   }
 }
 
