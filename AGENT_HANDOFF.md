@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Antigravity |
-| Model | Gemini |
-| Aktif sprint | MAIN CONSOLIDATION (`origin/ld_fix_03_economic_closure` `dbd0d00` → `main`) |
-| Aktif Git dalı | `integration/main-consolidation-20261220` |
-| Başlangıç commit'i | `065dfd6` (`origin/main`) + `dbd0d00` (`origin/ld_fix_03_economic_closure`, PR #42) |
-| Son checkpoint commit'i | `integration/main-consolidation-20261220` (doğrulanmış `returnCompare` canlı dinamik bağlam + PR merge) |
-| Görev başlangıç zamanı | 2026-12-20T20:41:59+03:00 |
-| Son güncelleme zamanı | 2026-12-20T20:52:30+03:00 |
-| Görev durumu | AVAILABLE |
-| Aktif çalışma alanı | `D:\FreightOS` (`main` dalına senkronize) |
-| Sonraki görev | Ticari/hukuki NO-GO kapılarının kapanışı (`LIVE_DATA_PRODUCTION_GATE=false`), canlı API anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo ticari onayı) ve ayrı birleştirilmemiş dalların (`kratos-lead-engine`, `global_localization_turkish_policy`, `integration/master-stabilization-v1`) gerekirse ayrı PR'larla değerlendirilmesi. |
+| Aktif ajan | Codex |
+| Model | GPT-6 |
+| Aktif sprint | ADMIN-01 |
+| Aktif Git dalı | codex/admin-01 |
+| Başlangıç commit'i | 2826ee7 |
+| Son checkpoint commit'i | 2826ee7 |
+| Görev başlangıç zamanı | 2026-12-24T17:53:53.177455+03:00 |
+| Son güncelleme zamanı | 2026-12-24T17:53:53.177455+03:00 |
+| Görev durumu | IN_PROGRESS |
+| Aktif çalışma alanı | D:/fos-admin |
+| Sonraki görev | Admin API and FIE |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 

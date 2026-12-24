@@ -1,0 +1,155 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Module,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { SchemaPipe, type ApiRequest } from './http';
+import { OperationsStore, OperationsStoreModule } from './operations-store';
+import { requireTrustAdmin } from './trust-security';
+import type { Prisma } from '@prisma/client';
+
+const query = z.strictObject({
+  period: z.enum(['day', 'week', 'month', 'year']).default('month'),
+  purpose: z.enum(['monitor', 'export']).default('monitor'),
+});
+const correction = z.strictObject({
+  category: z
+    .string()
+    .trim()
+    .regex(/^[\p{L} -]{2,50}$/u),
+  product: z.enum([
+    'Tahıl',
+    'Metal',
+    'Tekstil',
+    'Yaş meyve ve sebze',
+    'Bilinmeyen',
+  ]),
+});
+
+async function authorize(
+  tx: Prisma.TransactionClient,
+  req: ApiRequest,
+  kind: string,
+) {
+  await requireTrustAdmin(tx, req);
+  const { userId, organizationId } = req.scope!;
+  await tx.securityEvent.create({
+    data: { actorId: userId, userId, organizationId, kind },
+  });
+}
+
+export async function flows(
+  tx: Prisma.TransactionClient,
+  tenant: string,
+  period: string,
+) {
+  return tx.$queryRaw`
+ SELECT to_char(date_trunc(${period}, published AT TIME ZONE 'UTC'),'YYYY-MM-DD') AS bucket,
+ oc,dc,origin,destination,product,vehicle,mode,currency,
+ count(*)::int AS n, count(kg)::int AS known,
+ sum(kg)::float8 AS kg, sum(offers)::int AS offers,
+ count(accepted)::int AS matched,count(started)::int AS started,count(delivered)::int AS delivered,
+ count(cancelled)::int AS cancelled,
+ CASE WHEN count(price)>=5 THEN round(avg(price),2)::text END AS rate,
+ CASE WHEN count(accepted)>=5 THEN round(avg(extract(epoch FROM accepted-published))/60)::int END AS minutes
+ FROM fie_features_v1 WHERE tenant=${tenant}::uuid
+ AND published>=date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '35 months'
+ AND published<=now()
+ GROUP BY 1,2,3,4,5,6,7,8,9 HAVING count(*)>=5
+ ORDER BY bucket DESC,n DESC,oc,dc,origin,destination,product,vehicle,mode,currency LIMIT 2001` as Promise<
+    Array<Record<string, unknown>>
+  >;
+}
+@Controller('admin')
+export class CommandController {
+  constructor(private readonly store: OperationsStore) {}
+  @Post('dictionary')
+  @OrganizationAccess('team')
+  review(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(correction)) input: z.infer<typeof correction>,
+  ) {
+    return this.store.write(req, 'team', async (tx, id) => {
+      await authorize(tx, req, 'ADMIN_DICTIONARY_REVIEW');
+      await tx.$executeRaw`INSERT INTO fie_dictionary_v1(tenant,term,product) VALUES(${id}::uuid,${input.category.toLocaleLowerCase('tr')},${input.product})
+ ON CONFLICT(tenant,term) DO UPDATE SET product=excluded.product,revision=fie_dictionary_v1.revision+1 WHERE fie_dictionary_v1.product<>excluded.product`;
+      return { ok: true };
+    });
+  }
+  @Get('overview')
+  @Header('Cache-Control', 'private, no-store')
+  @OrganizationAccess('team')
+  overview(
+    @Req() req: ApiRequest,
+    @Query(new SchemaPipe(query)) input: z.infer<typeof query>,
+  ) {
+    return this.store.write(req, 'team', async (tx, organizationId) => {
+      await authorize(
+        tx,
+        req,
+        input.purpose === 'export' ? 'ADMIN_EXPORT' : 'ADMIN_MONITOR',
+      );
+      const rows = await flows(tx, organizationId, input.period);
+      const dataset = {
+        version: 1,
+        asOf: new Date(),
+        status: 'LIVE',
+        truncated: rows.length > 2000,
+        rows: rows.slice(0, 2000),
+      };
+      if (input.purpose === 'export') return dataset;
+      const where = { organizationId };
+      const listing = { listing: where };
+      const finance = await tx.financeEntry.groupBy({
+        by: ['kind', 'currency'],
+        where: { ...where, reversedAt: null },
+        _sum: { amount: true },
+      });
+      const providers = await tx.routingProviderLog.groupBy({
+        by: ['providerId', 'status'],
+        where,
+        _avg: { latencyMs: true },
+        _count: true,
+      });
+      const events = await tx.securityEvent.findMany({
+        where,
+        select: { kind: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 12,
+      });
+      const totals = {
+        Üyeler: await tx.organizationMembership.count({ where }),
+        Sürücüler: await tx.driver.count({ where }),
+        Araçlar: await tx.vehicle.count({ where }),
+        İlanlar: await tx.marketplaceListing.count({ where }),
+        Teklifler: await tx.freightBid.count({ where: listing }),
+        Seferler: await tx.trip.count({ where }),
+        Teslimler: await tx.trip.count({
+          where: { ...where, deliveredAt: { not: null } },
+        }),
+        İptaller: await tx.marketplaceListing.count({
+          where: { ...where, status: 'CANCELLED' },
+        }),
+        'Açık talepler': await tx.trustRequest.count({
+          where: { ...where, status: 'OPEN' },
+        }),
+        'Doğrulama incelemeleri': await tx.verificationReview.count({ where }),
+        Mutabakatlar: await tx.financeReconciliation.count({ where }),
+        'Eşleştirme istekleri': await tx.matchingRequest.count({ where }),
+      };
+      return { ...dataset, totals, events, finance, providers };
+    });
+  }
+}
+@Module({
+  imports: [AuthorizationModule, OperationsStoreModule],
+  controllers: [CommandController],
+})
+export class CommandModule {}
