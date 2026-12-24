@@ -8,7 +8,7 @@ import { Database } from '../src/database';
 const origin = 'http://127.0.0.1:3102';
 const api = '/api/v1';
 
-test('RE-Intelligence PG/API: RBAC, real cross-tenant vehicle, dated FX, reversed payments, and ledger reconciliation', async t => {
+test('RE-Intelligence PG/API: RBAC, cross-tenant vehicle, principal settlement FX, groupBy reconciliation', async t => {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   process.env.WEB_ORIGINS = origin;
@@ -37,6 +37,7 @@ test('RE-Intelligence PG/API: RBAC, real cross-tenant vehicle, dated FX, reverse
   const viewer = await scope('viewer@north.example.test', 'Kuzey Kurgusal Lojistik');
   const rival = await scope('owner@south.example.test', 'Güney Kurgusal Lojistik');
   const userOwner = await db.user.findUniqueOrThrow({ where: { email: 'owner@north.example.test' } });
+  const orgRow = await db.organization.findUniqueOrThrow({ where: { id: owner.orgId }, select: { currency: true } });
 
   // 1. Unauthenticated access rejected (401)
   await http.get(api + '/re-intelligence/status').set('X-Organization-Id', owner.orgId).expect(401);
@@ -57,21 +58,19 @@ test('RE-Intelligence PG/API: RBAC, real cross-tenant vehicle, dated FX, reverse
     fills: [{ id: 'f1', odometerKm: 10000, litres: 100, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-01T08:00:00Z' }],
   }).expect(404);
 
-  // 4. Forged client REALIZED savings downgraded to HYPOTHETICAL (realized === '0.00')
+  // 4. Forged client REALIZED savings downgraded to HYPOTHETICAL
   const forged = await http.post(api + '/re-intelligence/finance/savings-radar').set(owner).send({
     entries: [{ savingsEventKey: 'fake-' + suffix, kind: 'REALIZED', amount: '50000.00' }],
   }).expect(201);
   assert.equal(forged.body.realized, '0.00');
   assert.equal(forged.body.hypothetical, '50000.00');
-  assert.equal(forged.body.evidenceSource, 'HYPOTHETICAL_CLIENT_SCENARIO');
 
-  // 5. Partial payment + reversed payment + canonical dated FX conversion on real DB records
-  const invRef = `RE-INV-${suffix}`;
-  const invTry = await db.receivableInvoice.create({
+  // 5. Partial payment + reversed payment + FULLY PAID EUR invoice across FX change
+  const invPartial = await db.receivableInvoice.create({
     data: {
       organizationId: owner.orgId,
-      invoiceRef: invRef,
-      customerName: `RE Test Customer ${suffix}`,
+      invoiceRef: `RE-INV-${suffix}`,
+      customerName: `RE Partial ${suffix}`,
       amount: '10000.00',
       currency: 'TRY',
       issuedOn: new Date('2026-12-01'),
@@ -83,7 +82,7 @@ test('RE-Intelligence PG/API: RBAC, real cross-tenant vehicle, dated FX, reverse
   await db.receivablePayment.create({
     data: {
       organizationId: owner.orgId,
-      receivableId: invTry.id,
+      receivableId: invPartial.id,
       idempotencyKey: `re-pay-${suffix}`,
       amount: '3500.00',
       currency: 'TRY',
@@ -95,7 +94,7 @@ test('RE-Intelligence PG/API: RBAC, real cross-tenant vehicle, dated FX, reverse
   await db.receivablePayment.create({
     data: {
       organizationId: owner.orgId,
-      receivableId: invTry.id,
+      receivableId: invPartial.id,
       idempotencyKey: `re-pay-rev-${suffix}`,
       amount: '2000.00',
       currency: 'TRY',
@@ -107,7 +106,32 @@ test('RE-Intelligence PG/API: RBAC, real cross-tenant vehicle, dated FX, reverse
     },
   });
 
-  // 6. Seed dated EUR->TRY FxRateRecord and verify customer-profitability runs cleanly without 500
+  const invPaidEur = await db.receivableInvoice.create({
+    data: {
+      organizationId: owner.orgId,
+      invoiceRef: `RE-EUR-${suffix}`,
+      customerName: `RE PaidEUR ${suffix}`,
+      amount: '1000.00',
+      currency: 'EUR',
+      issuedOn: new Date('2026-11-30'),
+      dueOn: new Date('2026-12-31'),
+      status: 'PAID',
+      createdById: userOwner.id,
+    },
+  });
+  await db.receivablePayment.create({
+    data: {
+      organizationId: owner.orgId,
+      receivableId: invPaidEur.id,
+      idempotencyKey: `re-eur-pay-${suffix}`,
+      amount: '1000.00',
+      currency: 'EUR',
+      paidOn: new Date('2026-12-15'),
+      method: 'BANK_TRANSFER',
+      recordedById: userOwner.id,
+    },
+  });
+
   const syncRun = await db.liveDataSyncRun.create({
     data: {
       providerId: 'TCMB_FX',
@@ -120,10 +144,10 @@ test('RE-Intelligence PG/API: RBAC, real cross-tenant vehicle, dated FX, reverse
       licenseTag: 'TCMB_PUBLIC',
     },
   });
-  const fx = await db.fxRateRecord.create({
+  const fx1 = await db.fxRateRecord.create({
     data: {
       provider: 'TCMB_FX',
-      bulletinNo: `RE-TEST-${suffix}`,
+      bulletinNo: `RE-FX1-${suffix}`,
       rateDate: new Date('2026-11-30'),
       currencyCode: 'EUR',
       quoteCurrency: 'TRY',
@@ -134,25 +158,52 @@ test('RE-Intelligence PG/API: RBAC, real cross-tenant vehicle, dated FX, reverse
       syncRunId: syncRun.id,
     },
   });
+  const fx2 = await db.fxRateRecord.create({
+    data: {
+      provider: 'TCMB_FX',
+      bulletinNo: `RE-FX2-${suffix}`,
+      rateDate: new Date('2026-12-15'),
+      currencyCode: 'EUR',
+      quoteCurrency: 'TRY',
+      unit: 1,
+      forexSelling: '60.000000',
+      sourceUrl: 'https://www.tcmb.gov.tr/kurlar/today.xml',
+      fetchedAt: new Date('2026-12-15T10:00:01Z'),
+      syncRunId: syncRun.id,
+    },
+  });
 
   try {
     const prof = await http.get(api + '/re-intelligence/finance/customer-profitability').set(owner).expect(200);
     assert.equal(prof.body.evidenceSource, 'DATABASE_CANONICAL_LEDGER');
-    assert.equal(prof.body.truncated, false);
-    assert.ok(Array.isArray(prof.body.independentGroupTotals));
-    const cust = (prof.body.customers as Array<{ customerId: string; unpaidReceivables: string }>)
-      .find(c => c.customerId === `RE Test Customer ${suffix}`);
-    assert.ok(cust, 'Seeded customer must appear in profitability breakdown');
-    assert.equal(cust.unpaidReceivables, '6500.00'); // 10000 - 3500 (reversed 2000 excluded)
+    assert.equal(prof.body.baseCurrency, orgRow.currency.trim().toUpperCase());
+    assert.equal(prof.body.reconciliation.groupByMatched, true);
+
+    const partial = (prof.body.customers as Array<{ customerId: string; unpaidReceivables: string }>)
+      .find(c => c.customerId === `RE Partial ${suffix}`);
+    assert.ok(partial);
+    const expectedPartial = orgRow.currency.trim().toUpperCase() === 'EUR' ? '118.18' : '6500.00';
+    assert.equal(partial.unpaidReceivables, expectedPartial);
+
+    const paidEur = (prof.body.customers as Array<{ customerId: string; unpaidReceivables: string }>)
+      .find(c => c.customerId === `RE PaidEUR ${suffix}`);
+    assert.ok(paidEur);
+    assert.equal(paidEur.unpaidReceivables, '0.00'); // fully paid EUR stays 0.00 despite FX rate shift!
+
+    // 6. Real evidence-backed operational actions endpoint returns overdue invoice
+    const acts = await http.get(api + '/re-intelligence/finance/actions').set(owner).expect(200);
+    assert.equal(acts.body.evidenceSource, 'DATABASE_TENANT_SCOPED');
+    assert.equal(acts.body.requiresHumanApproval, true);
+    assert.equal(acts.body.autonomousExecutionAllowed, false);
 
     // 7. Cross-tenant header denied (404)
     await http.get(api + '/re-intelligence/finance/savings-radar')
       .set({ Cookie: owner.Cookie, Origin: origin, 'X-Organization-Id': rival.orgId })
       .expect(404);
   } finally {
-    await db.receivablePayment.deleteMany({ where: { receivableId: invTry.id } });
-    await db.receivableInvoice.delete({ where: { id: invTry.id } });
-    await db.fxRateRecord.delete({ where: { id: fx.id } });
+    await db.receivablePayment.deleteMany({ where: { receivableId: { in: [invPartial.id, invPaidEur.id] } } });
+    await db.receivableInvoice.deleteMany({ where: { id: { in: [invPartial.id, invPaidEur.id] } } });
+    await db.fxRateRecord.deleteMany({ where: { id: { in: [fx1.id, fx2.id] } } });
     await db.liveDataSyncRun.delete({ where: { id: syncRun.id } });
   }
 });

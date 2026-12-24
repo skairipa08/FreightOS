@@ -12,7 +12,7 @@ const statusSchema = z.object({
   baseCurrency: z.string(),
   hasVerifiedHistoricalBaseline: z.boolean(),
   tenantCounts: z.object({
-    completedTripsWithProof: z.number(),
+    reconciledTripsWithProof: z.number(),
     vehicleCount: z.number(),
     invoiceCount: z.number(),
   }),
@@ -24,7 +24,7 @@ const savingsSchema = z.object({
   evidenceSource: z.string(),
   coverageStatus: z.string(),
   completedTripsInspected: z.number(),
-  tripsWithFrozenBaselineAndLedger: z.number(),
+  qualifiedBaselinePairs: z.number(),
   realized: z.string().nullable(),
   verifiedPotential: z.string().nullable(),
   hypothetical: z.string().nullable(),
@@ -39,6 +39,7 @@ const profitabilitySchema = z.object({
   unconvertedEntriesCount: z.number(),
   unconvertedInvoicesCount: z.number(),
   unconvertedCurrencies: z.array(z.string()),
+  fxSettlementVariance: z.string(),
   customers: z.array(z.object({
     customerId: z.string(),
     revenue: z.string(),
@@ -56,9 +57,40 @@ const profitabilitySchema = z.object({
   }),
   reconciliation: z.object({
     reconciled: z.boolean(),
+    groupByMatched: z.boolean(),
     revenueDeltaVsLedger: z.string(),
     costDeltaVsLedger: z.string(),
   }),
+});
+
+const actionsSchema = z.object({
+  evidenceSource: z.string(),
+  baseCurrency: z.string(),
+  requiresHumanApproval: z.boolean(),
+  autonomousExecutionAllowed: z.boolean(),
+  actions: z.array(z.object({
+    rank: z.number(),
+    id: z.string(),
+    category: z.string(),
+    reasonCode: z.string(),
+    evidenceSummary: z.string(),
+    estimatedMonthlyImpact: z.string(),
+    currency: z.string(),
+    confidence: z.string(),
+  })),
+});
+
+const vehiclesListSchema = z.object({
+  items: z.array(z.object({ id: z.string(), plate: z.string() })),
+});
+
+const calibrationResultSchema = z.object({
+  evidenceMode: z.string(),
+  plate: z.string(),
+  status: z.string(),
+  litresPer100Km: z.string().nullable(),
+  intervalsAccepted: z.number(),
+  rejected: z.array(z.object({ id: z.string(), reason: z.string() })),
 });
 
 const forecastResultSchema = z.object({
@@ -84,6 +116,13 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
   const [monthlyMaint, setMonthlyMaint] = useState('0');
   const [monthlyFixed, setMonthlyFixed] = useState('0');
 
+  const [selectedVehicleId, setSelectedVehicleId] = useState('');
+  const [startOdo, setStartOdo] = useState('10000');
+  const [partialOdo, setPartialOdo] = useState('10400');
+  const [partialLitres, setPartialLitres] = useState('100');
+  const [endOdo, setEndOdo] = useState('11000');
+  const [endLitres, setEndLitres] = useState('300');
+
   const status = useQuery({
     queryKey: [...queryKey, 're-status'],
     queryFn: ({ signal }) => request('/re-intelligence/status', statusSchema, { organizationId, signal }),
@@ -96,8 +135,17 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
     queryKey: [...queryKey, 're-profitability'],
     queryFn: ({ signal }) => request('/re-intelligence/finance/customer-profitability', profitabilitySchema, { organizationId, signal }),
   });
+  const actions = useQuery({
+    queryKey: [...queryKey, 're-actions'],
+    queryFn: ({ signal }) => request('/re-intelligence/finance/actions', actionsSchema, { organizationId, signal }),
+  });
+  const vehicles = useQuery({
+    queryKey: [...queryKey, 're-vehicles'],
+    queryFn: ({ signal }) => request('/vehicles?limit=50', vehiclesListSchema, { organizationId, signal }),
+  });
 
   const baseCur = status.data?.baseCurrency ?? 'TRY';
+  const effectiveVehicleId = selectedVehicleId || vehicles.data?.items[0]?.id || '';
 
   const forecast = useMutation({
     mutationFn: () =>
@@ -119,6 +167,24 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
       }),
   });
 
+  const calibrate = useMutation({
+    mutationFn: () =>
+      request('/re-intelligence/fuel/calibrate', calibrationResultSchema, {
+        organizationId,
+        method: 'POST',
+        body: {
+          vehicleId: effectiveVehicleId,
+          fills: [
+            { id: 'ui-f1', odometerKm: Number(startOdo), litres: 1, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-01T08:00:00Z' },
+            ...(Number(partialLitres) > 0
+              ? [{ id: 'ui-f2', odometerKm: Number(partialOdo), litres: Number(partialLitres), isFullTank: false, fuelGrade: 'DIESEL', filledAtIso: '2026-12-02T08:00:00Z' }]
+              : []),
+            { id: 'ui-f3', odometerKm: Number(endOdo), litres: Number(endLitres), isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-03T08:00:00Z' },
+          ],
+        },
+      }),
+  });
+
   return (
     <div className="private-stack">
       <section className="private-panel">
@@ -134,7 +200,7 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
               <div><dt>Gerçekleşen</dt><dd>{savings.data.realized !== null ? `${savings.data.realized} ${baseCur}` : 'UNAVAILABLE'}</dd></div>
               <div><dt>Doğrulanmış Potansiyel</dt><dd>{savings.data.verifiedPotential !== null ? `${savings.data.verifiedPotential} ${baseCur}` : 'UNAVAILABLE'}</dd></div>
               <div><dt>Varsayımsal</dt><dd>{savings.data.hypothetical !== null ? `${savings.data.hypothetical} ${baseCur}` : 'UNAVAILABLE'}</dd></div>
-              <div><dt>Tamamlanan Sefer</dt><dd>{savings.data.completedTripsInspected}</dd></div>
+              <div><dt>Eşleşen Çift</dt><dd>{savings.data.qualifiedBaselinePairs}</dd></div>
             </dl>
           </>
         ) : null}
@@ -152,28 +218,20 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
           <>
             <p className="finance-meta">
               Kapsam: <strong>{profitability.data.coverageStatus}</strong> ·
-              Defter Mutabakatı: <strong>{profitability.data.reconciliation.reconciled ? 'UYUMLU' : 'EKSİK/KUR FARKI'}</strong> ·
-              Toplam Kâr: <strong>{profitability.data.totals.operatingProfit} {profitability.data.baseCurrency}</strong> ·
-              Açık Alacak: <strong>{profitability.data.totals.unpaidReceivables} {profitability.data.baseCurrency}</strong>
+              Defter Mutabakatı: <strong>{profitability.data.reconciliation.reconciled ? 'UYUMLU' : 'FARK/KUR EKSİK'}</strong> ·
+              GroupBy Kontrolü: <strong>{profitability.data.reconciliation.groupByMatched ? 'OK' : 'FARK'}</strong> ·
+              Kur Farkı (Tahsilat): <strong>{profitability.data.fxSettlementVariance} {profitability.data.baseCurrency}</strong>
             </p>
             {(profitability.data.unconvertedEntriesCount > 0 || profitability.data.unconvertedInvoicesCount > 0) ? (
               <p className="finance-meta">
                 Kur dönüşümü eksik kayıtlar ({profitability.data.unconvertedCurrencies.join(', ')}):{' '}
-                {profitability.data.unconvertedEntriesCount} defter, {profitability.data.unconvertedInvoicesCount} fatura toplam dışında bırakıldı.
+                {profitability.data.unconvertedEntriesCount} defter, {profitability.data.unconvertedInvoicesCount} fatura.
               </p>
             ) : null}
             <div className="route-table-scroll">
               <table className="route-data-table">
                 <thead>
-                  <tr>
-                    <th>Müşteri</th>
-                    <th>Gelir</th>
-                    <th>Gider</th>
-                    <th>Faaliyet Kârı</th>
-                    <th>Marj</th>
-                    <th>Açık Alacak</th>
-                    <th>Sefer</th>
-                  </tr>
+                  <tr><th>Müşteri</th><th>Gelir</th><th>Gider</th><th>Faaliyet Kârı</th><th>Marj</th><th>Açık Alacak</th><th>Sefer</th></tr>
                 </thead>
                 <tbody>
                   {profitability.data.customers.map(c => (
@@ -195,9 +253,79 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
       </section>
 
       <section className="private-panel">
+        <h2>Kanıtlı Operasyonel Aksiyon Asistanı</h2>
+        <p className="finance-meta">Yalnızca insan onaylı öneriler üretir; otomatik sefer veya ödeme işlemi başlatmaz.</p>
+        {actions.isPending ? (
+          <p className="finance-meta">Yükleniyor…</p>
+        ) : actions.error ? (
+          <p className="finance-meta">Aksiyon listesi yüklenemedi.</p>
+        ) : actions.data && actions.data.actions.length === 0 ? (
+          <p className="finance-meta">Açık vadesi geçmiş fatura veya mutabakatsız tamamlanan sefer bulunmuyor.</p>
+        ) : actions.data ? (
+          <div className="route-table-scroll">
+            <table className="route-data-table">
+              <thead>
+                <tr><th>#</th><th>Kod</th><th>Kanıt</th><th>Tahmini Etki</th><th>Güven</th></tr>
+              </thead>
+              <tbody>
+                {actions.data.actions.map(a => (
+                  <tr key={a.id}>
+                    <td>{a.rank}</td>
+                    <td>{a.reasonCode}</td>
+                    <td>{a.evidenceSummary}</td>
+                    <td>{a.estimatedMonthlyImpact} {a.currency}</td>
+                    <td>{a.confidence}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="private-panel">
+        <h2>Yakıt Tüketim Kalibrasyonu (Araç Seçimli · Manuel Senaryo)</h2>
+        <p className="finance-meta">Ara dolumlar dahil tam-dolu→tam-dolu hesabı. Manuel girişler HYPOTHETICAL olarak etiketlenir.</p>
+        {vehicles.data && vehicles.data.items.length === 0 ? (
+          <p className="finance-meta">Kalibrasyon için önce filo kaydı ekleyin.</p>
+        ) : (
+          <>
+            <div className="private-form-grid">
+              <FormField label="Araç">
+                <select value={effectiveVehicleId} onChange={e => setSelectedVehicleId(e.target.value)}>
+                  {(vehicles.data?.items ?? []).map(v => (
+                    <option key={v.id} value={v.id}>{v.plate}</option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField label="Başlangıç KM (Dolu)"><input type="number" min={0} value={startOdo} onChange={e => setStartOdo(e.target.value)} /></FormField>
+              <FormField label="Ara Dolum KM (Kısmi)"><input type="number" min={0} value={partialOdo} onChange={e => setPartialOdo(e.target.value)} /></FormField>
+              <FormField label="Ara Dolum (L)"><input type="number" min={0} value={partialLitres} onChange={e => setPartialLitres(e.target.value)} /></FormField>
+              <FormField label="Bitiş KM (Dolu)"><input type="number" min={0} value={endOdo} onChange={e => setEndOdo(e.target.value)} /></FormField>
+              <FormField label="Bitiş Dolum (L)"><input type="number" min={1} value={endLitres} onChange={e => setEndLitres(e.target.value)} /></FormField>
+            </div>
+            <div className="private-actions">
+              <Button type="button" onClick={() => calibrate.mutate()} disabled={!effectiveVehicleId || calibrate.isPending}>
+                {calibrate.isPending ? 'Hesaplanıyor…' : 'Kalibre Et'}
+              </Button>
+            </div>
+            {calibrate.error ? <p className="finance-meta">Kalibrasyon hesaplanamadı.</p> : null}
+            {calibrate.data ? (
+              <p className="finance-meta">
+                Plaka: <strong>{calibrate.data.plate}</strong> · Durum: <strong>{calibrate.data.status}</strong> ·
+                Tüketim: <strong>{calibrate.data.litresPer100Km ?? '—'} L/100km</strong> ·
+                Kabul edilen aralık: {calibrate.data.intervalsAccepted} · Reddedilen: {calibrate.data.rejected.length} ·
+                Kanıt: <code>{calibrate.data.evidenceMode}</code>
+              </p>
+            ) : null}
+          </>
+        )}
+      </section>
+
+      <section className="private-panel">
         <h2>12 Aylık Filo Projeksiyonu (Düzenlenebilir Varsayım · Gerçek Kayıt Değildir)</h2>
         <p className="finance-meta">
-          Doğrulanmış geçmiş baz: <strong>{status.data?.hasVerifiedHistoricalBaseline ? 'VAR' : 'YOK (yetersiz kanıtlı tamamlanan sefer)'}</strong> ·
+          Doğrulanmış geçmiş baz: <strong>{status.data?.hasVerifiedHistoricalBaseline ? 'VAR' : 'YOK'}</strong> ·
           Varsayılan değerler örnek sıfırdır; kendi filo varsayımlarınızı giriniz.
         </p>
         <div className="private-form-grid">

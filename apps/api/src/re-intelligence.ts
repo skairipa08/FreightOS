@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Module, NotFoundException, Post, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Module, NotFoundException, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
@@ -175,7 +175,6 @@ type FxRow = {
 
 function rateToTry(rows: readonly FxRow[], code: string, dayIso: string): { rate: ReturnType<typeof decimal>; rateDate: string; source: string } | null {
   if (code === 'TRY') return { rate: decimal(1), rateDate: dayIso, source: 'IDENTITY' };
-  // Latest canonical server observation on or before transaction date (never future rates!)
   const match = rows
     .filter(r => r.currencyCode.toUpperCase() === code && r.rateDate.toISOString().slice(0, 10) <= dayIso)
     .sort((a, b) => b.rateDate.getTime() - a.rateDate.getTime())[0];
@@ -213,6 +212,15 @@ function convertViaCanonicalFx(
   };
 }
 
+function pickSelectedAlternative(responseSnapshot: unknown): Record<string, unknown> | null {
+  if (!responseSnapshot || typeof responseSnapshot !== 'object') return null;
+  const resp = responseSnapshot as Record<string, unknown>;
+  const alts = Array.isArray(resp.alternatives) ? resp.alternatives as Array<Record<string, unknown>> : [];
+  const selectedId = typeof resp.selectedAlternativeId === 'string' ? resp.selectedAlternativeId : null;
+  if (!selectedId) return null;
+  return alts.find(a => a.alternativeId === selectedId) ?? null;
+}
+
 @ApiTags('re-intelligence')
 @Controller('re-intelligence')
 class ReIntelligenceController {
@@ -222,7 +230,7 @@ class ReIntelligenceController {
   @OrganizationAccess('read')
   async status(@Req() req: ApiRequest) {
     const organizationId = req.get('x-organization-id') ?? '';
-    const [org, completedTripsWithProof, vehicleCount, invoiceCount] = await Promise.all([
+    const [org, reconciledTripsWithProof, vehicleCount, invoiceCount] = await Promise.all([
       this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
       this.db.trip.count({
         where: {
@@ -230,6 +238,7 @@ class ReIntelligenceController {
           status: 'COMPLETED',
           routeSnapshots: { some: {} },
           financeEntries: { some: { reversedAt: null } },
+          financeReconciliations: { some: {} },
         },
       }),
       this.db.vehicle.count({ where: { organizationId } }),
@@ -237,16 +246,17 @@ class ReIntelligenceController {
     ]);
     return {
       organizationId,
-      baseCurrency: org?.currency ?? 'TRY',
-      tenantCounts: { completedTripsWithProof, vehicleCount, invoiceCount },
-      hasVerifiedHistoricalBaseline: completedTripsWithProof >= 3,
+      baseCurrency: (org?.currency ?? 'TRY').trim().toUpperCase(),
+      tenantCounts: { reconciledTripsWithProof, vehicleCount, invoiceCount },
+      // Requires REAL completed trips with snapshot, active ledger, AND canonical FinanceReconciliation!
+      hasVerifiedHistoricalBaseline: reconciledTripsWithProof >= 1,
       capabilities: {
         fuelCalibration: 'AVAILABLE_MANUAL_HYPOTHETICAL',
         dispatchRepricing: 'HYPOTHETICAL_SCENARIO_ONLY',
         savingsRadar: 'AVAILABLE_DB_BACKED',
         customerProfitability: 'AVAILABLE_DB_BACKED_FX',
         fleetForecast: 'AVAILABLE_LOCAL_ESTIMATE',
-        deterministicActions: 'AVAILABLE_LOCAL',
+        deterministicActions: 'AVAILABLE_SERVER_FX',
         liveCommercialProviders: 'BLOCKED_EXTERNAL_PROVIDER',
       },
       productionGate: false,
@@ -294,7 +304,71 @@ class ReIntelligenceController {
     };
   }
 
-  // Real DB-backed Savings Radar: derives REALIZED/VERIFIED_POTENTIAL from baseline vs revised RouteSnapshot + actual ledger.
+  // Real evidence-backed actions derived from tenant operational records (RE-AUD-54 / Gate 3C)
+  @Get('finance/actions')
+  @OrganizationAccess('finance-read')
+  async getOperationalActions(@Req() req: ApiRequest) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const [org, overdueInvoices, openTripsWithoutDocs] = await Promise.all([
+      this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
+      this.db.receivableInvoice.findMany({
+        where: { organizationId, status: { in: ['OPEN', 'PARTIAL', 'OVERDUE'] }, dueOn: { lt: new Date() } },
+        select: { id: true, invoiceRef: true, customerName: true, amount: true, currency: true, dueOn: true },
+        take: 25,
+      }),
+      this.db.trip.findMany({
+        where: { organizationId, status: 'COMPLETED', financeReconciliations: { none: {} } },
+        select: { id: true, reference: true },
+        take: 25,
+      }),
+    ]);
+
+    const baseCurrency = (org?.currency ?? 'TRY').trim().toUpperCase() as 'TRY' | 'EUR' | 'USD' | 'GBP';
+    const facts: Array<{
+      id: string;
+      category: 'MAINTENANCE_CASHFLOW_RISK' | 'UNPROFITABLE_CUSTOMER';
+      reasonCode: string;
+      evidenceSummary: string;
+      estimatedMonthlyImpact: string;
+      currency: 'TRY' | 'EUR' | 'USD' | 'GBP';
+      confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+    }> = [];
+
+    for (const inv of overdueInvoices) {
+      facts.push({
+        id: `overdue-inv:${inv.id}`,
+        category: 'MAINTENANCE_CASHFLOW_RISK',
+        reasonCode: 'OVERDUE_RECEIVABLE',
+        evidenceSummary: `Vadesi geçmiş fatura ${inv.invoiceRef} (${inv.customerName}) — ${inv.dueOn.toISOString().slice(0, 10)}`,
+        estimatedMonthlyImpact: money(decimal(inv.amount.toString())),
+        currency: inv.currency.trim().toUpperCase() as 'TRY' | 'EUR' | 'USD' | 'GBP',
+        confidence: 'HIGH',
+      });
+    }
+    for (const trip of openTripsWithoutDocs) {
+      facts.push({
+        id: `unreconciled-trip:${trip.id}`,
+        category: 'MAINTENANCE_CASHFLOW_RISK',
+        reasonCode: 'COMPLETED_TRIP_UNRECONCILED',
+        evidenceSummary: `Tamamlanan sefer ${trip.reference} için finans mutabakatı eksik`,
+        estimatedMonthlyImpact: '0.00',
+        currency: baseCurrency,
+        confidence: 'MEDIUM',
+      });
+    }
+
+    const result = rankDeterministicActions(facts);
+    return {
+      evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
+      baseCurrency,
+      actions: result,
+      requiresHumanApproval: true,
+      autonomousExecutionAllowed: false,
+    };
+  }
+
+  // GATE 2 Savings Radar: requires EXPLICIT selected baseline & alternative snapshot identities,
+  // FULL comparable economicScope, matching currency, AND real FinanceReconciliation records!
   @Get('finance/savings-radar')
   @OrganizationAccess('finance-read')
   async getSavingsRadar(@Req() req: ApiRequest) {
@@ -304,10 +378,11 @@ class ReIntelligenceController {
       select: {
         id: true,
         reference: true,
+        financeReconciliations: { select: { id: true } },
         financeEntries: { where: { reversedAt: null, kind: 'COST' }, select: { id: true, amount: true, currency: true } },
         routeSnapshots: {
           orderBy: { createdAt: 'asc' },
-          select: { id: true, parentSnapshotId: true, responseSnapshot: true },
+          select: { id: true, parentSnapshotId: true, currency: true, responseSnapshot: true },
         },
       },
     });
@@ -321,42 +396,65 @@ class ReIntelligenceController {
       ledgerReconciled: boolean;
     }> = [];
 
-    let tripsWithFrozenBaselineAndLedger = 0;
+    let qualifiedBaselinePairs = 0;
     for (const trip of completedTrips) {
-      const baseline = trip.routeSnapshots.find(s => s.parentSnapshotId === null) ?? trip.routeSnapshots[0];
-      if (!baseline || trip.financeEntries.length === 0) continue;
-      tripsWithFrozenBaselineAndLedger++;
+      const baselineSnap = trip.routeSnapshots.find(s => s.parentSnapshotId === null);
+      if (!baselineSnap) continue;
+      const altSnap = trip.routeSnapshots.find(s => s.parentSnapshotId === baselineSnap.id);
+      if (!altSnap) continue;
+      if (baselineSnap.currency !== altSnap.currency) continue;
 
-      const resp = (baseline.responseSnapshot ?? {}) as Record<string, unknown>;
-      const alts = Array.isArray(resp.alternatives) ? resp.alternatives as Array<Record<string, unknown>> : [];
-      const econ = (alts[0]?.economicSummary ?? {}) as Record<string, unknown>;
-      const baselineCostStr = typeof econ.totalCost === 'string' ? econ.totalCost : null;
-      if (!baselineCostStr) continue;
+      const baseAlt = pickSelectedAlternative(baselineSnap.responseSnapshot);
+      const revAlt = pickSelectedAlternative(altSnap.responseSnapshot);
+      if (!baseAlt || !revAlt) continue;
 
-      const actualCost = trip.financeEntries.reduce((acc, e) => acc.add(e.amount.toString()), decimal(0));
-      const delta = decimal(baselineCostStr).sub(actualCost);
-      if (delta.gt(0)) {
+      const baseEcon = (baseAlt.economicSummary ?? {}) as Record<string, unknown>;
+      const revEcon = (revAlt.economicSummary ?? {}) as Record<string, unknown>;
+      if (baseEcon.economicScope !== 'FULL' || revEcon.economicScope !== 'FULL') continue;
+      if (typeof baseEcon.totalCost !== 'string' || typeof revEcon.totalCost !== 'string') continue;
+
+      qualifiedBaselinePairs++;
+      const plannedSaving = decimal(baseEcon.totalCost).sub(decimal(revEcon.totalCost));
+      if (plannedSaving.lte(0)) continue;
+
+      const hasRealReconciliation = trip.financeReconciliations.length > 0 && trip.financeEntries.length > 0;
+      const sameCurrencyCosts = trip.financeEntries.every(e => e.currency.trim().toUpperCase() === baselineSnap.currency.trim().toUpperCase());
+
+      if (hasRealReconciliation && sameCurrencyCosts) {
+        const actualCost = trip.financeEntries.reduce((acc, e) => acc.add(e.amount.toString()), decimal(0));
+        const realizedSaving = decimal(baseEcon.totalCost).sub(actualCost);
+        if (realizedSaving.gt(0)) {
+          entries.push({
+            savingsEventKey: `trip:${trip.id}:pair:${baselineSnap.id}->${altSnap.id}`,
+            kind: 'REALIZED',
+            amount: money(realizedSaving),
+            serverBaselineSnapshotId: baselineSnap.id,
+            completedTripActualId: trip.id,
+            ledgerReconciled: true,
+          });
+        }
+      } else {
         entries.push({
-          savingsEventKey: `trip:${trip.id}:baseline:${baseline.id}`,
-          kind: 'REALIZED',
-          amount: money(delta),
-          serverBaselineSnapshotId: baseline.id,
-          completedTripActualId: trip.id,
-          ledgerReconciled: true,
+          savingsEventKey: `trip:${trip.id}:pair:${baselineSnap.id}->${altSnap.id}`,
+          kind: 'VERIFIED_POTENTIAL',
+          amount: money(plannedSaving),
+          serverBaselineSnapshotId: baselineSnap.id,
+          completedTripActualId: null,
+          ledgerReconciled: false,
         });
       }
     }
 
-    if (entries.length === 0 && tripsWithFrozenBaselineAndLedger === 0) {
+    if (qualifiedBaselinePairs === 0) {
       return {
         evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
         coverageStatus: 'UNAVAILABLE' as const,
         completedTripsInspected: completedTrips.length,
-        tripsWithFrozenBaselineAndLedger: 0,
+        qualifiedBaselinePairs: 0,
         realized: null,
         verifiedPotential: null,
         hypothetical: null,
-        noteTr: 'Kayıtlı dondurulmuş baz ve aktif defter kanıtı olan tamamlanan sefer bulunmadı (UNAVAILABLE).',
+        noteTr: 'Eşdeğer kapsamlı baz ve seçilmiş alternatif snapshot çifti olan tamamlanan sefer bulunmadı (UNAVAILABLE).',
       };
     }
 
@@ -365,9 +463,9 @@ class ReIntelligenceController {
       evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
       coverageStatus: 'VERIFIED' as const,
       completedTripsInspected: completedTrips.length,
-      tripsWithFrozenBaselineAndLedger,
+      qualifiedBaselinePairs,
       ...radar,
-      noteTr: 'Gerçekleşen tasarruf dondurulmuş rota baz maliyeti ile mutabakatlı gerçekleşen sefer giderleri farkından hesaplandı.',
+      noteTr: 'Gerçekleşen tasarruf yalnızca doğrulanmış baz→alternatif çifti ve canonical finans mutabakatı bulunan seferlerden üretildi.',
     };
   }
 
@@ -387,11 +485,17 @@ class ReIntelligenceController {
     };
   }
 
-  // Canonical multi-currency customer profitability with dated server FxRateRecord conversion & independent groupBy reconciliation.
+  // GATE 2 Customer Profitability:
+  // - Principal settlement in invoice original currency FIRST (fully paid foreign invoice = 0.00 outstanding!).
+  // - Separate FX settlement difference.
+  // - Independent groupBy ledger reconciliation actually verified against originalCurrencyTotals!
   @Get('finance/customer-profitability')
   @OrganizationAccess('finance-read')
-  async getCustomerProfitability(@Req() req: ApiRequest) {
+  async getCustomerProfitability(@Req() req: ApiRequest, @Query('page') pageRaw?: string, @Query('limit') limitRaw?: string) {
     const organizationId = req.get('x-organization-id') ?? '';
+    const page = Math.max(1, Number.parseInt(pageRaw ?? '1', 10) || 1);
+    const limit = Math.min(200, Math.max(1, Number.parseInt(limitRaw ?? '100', 10) || 100));
+
     const [org, entries, ledgerGroupBy, invoices, fxRows] = await Promise.all([
       this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
       this.db.financeEntry.findMany({
@@ -475,7 +579,7 @@ class ReIntelligenceController {
     let unconvertedInvoicesCount = 0;
     const unconvertedCurrencies = new Set<string>();
     const originalCurrencyTotals: Record<string, { revenue: string; expense: string }> = {};
-    const addOrig = (cur: string, kind: 'REVENUE' | 'EXPENSE', amt: ReturnType<typeof decimal>) => {
+    const addOrig = (cur: string, kind: 'REVENUE' | 'COST', amt: ReturnType<typeof decimal>) => {
       const prev = originalCurrencyTotals[cur] ?? { revenue: '0.00', expense: '0.00' };
       if (kind === 'REVENUE') prev.revenue = money(decimal(prev.revenue).add(amt));
       else prev.expense = money(decimal(prev.expense).add(amt));
@@ -486,7 +590,7 @@ class ReIntelligenceController {
       const entryCur = e.currency.trim().toUpperCase();
       const dayIso = e.transactionOn.toISOString().slice(0, 10);
       const origAmt = decimal(e.amount.toString());
-      addOrig(entryCur, e.kind === 'REVENUE' ? 'REVENUE' : 'EXPENSE', origAmt);
+      addOrig(entryCur, e.kind === 'REVENUE' ? 'REVENUE' : 'COST', origAmt);
 
       const conv = convertViaCanonicalFx(origAmt, entryCur, baseCurrency, dayIso, fxRows);
       if (!conv) {
@@ -519,81 +623,113 @@ class ReIntelligenceController {
       }
     }
 
+    // Settle principal in INVOICE currency FIRST so fully paid foreign invoices stay 0.00!
+    let fxSettlementVariance = decimal(0);
     for (const inv of invoices) {
       const invCur = inv.currency.trim().toUpperCase();
       const invDay = inv.issuedOn.toISOString().slice(0, 10);
-      const invConv = convertViaCanonicalFx(decimal(inv.amount.toString()), invCur, baseCurrency, invDay, fxRows);
-      if (!invConv) {
-        unconvertedInvoicesCount++;
-        unconvertedCurrencies.add(invCur);
-        continue;
-      }
-      let paidBase = decimal(0);
+      const invAmt = decimal(inv.amount.toString());
+      let settledInInvCur = decimal(0);
       let payMissing = false;
+
       for (const p of inv.payments) {
         const pc = p.currency.trim().toUpperCase();
         const pDay = p.paidOn.toISOString().slice(0, 10);
-        const pConv = convertViaCanonicalFx(decimal(p.amount.toString()), pc, baseCurrency, pDay, fxRows);
-        if (!pConv) {
-          payMissing = true;
-          unconvertedCurrencies.add(pc);
-          break;
+        const pAmt = decimal(p.amount.toString());
+        if (pc === invCur) {
+          settledInInvCur = settledInInvCur.add(pAmt);
+          const invConv = convertViaCanonicalFx(pAmt, invCur, baseCurrency, invDay, fxRows);
+          const payConv = convertViaCanonicalFx(pAmt, pc, baseCurrency, pDay, fxRows);
+          if (invConv && payConv) {
+            fxSettlementVariance = fxSettlementVariance.add(payConv.converted.sub(invConv.converted));
+          }
+        } else {
+          const pToInv = convertViaCanonicalFx(pAmt, pc, invCur, pDay, fxRows);
+          if (!pToInv) {
+            payMissing = true;
+            unconvertedCurrencies.add(pc);
+            break;
+          }
+          settledInInvCur = settledInInvCur.add(pToInv.converted);
         }
-        paidBase = paidBase.add(pConv.converted);
       }
       if (payMissing) {
         unconvertedInvoicesCount++;
         continue;
       }
+
+      const unpaidInInvCur = invAmt.sub(settledInInvCur);
       const b = ensure(inv.customerName.trim() || 'UNASSIGNED_CUSTOMER');
-      const unpaid = invConv.converted.sub(paidBase);
-      if (unpaid.gt(0)) b.unpaidReceivables = b.unpaidReceivables.add(unpaid);
+      if (unpaidInInvCur.gt('0.0001')) {
+        const unpaidConv = convertViaCanonicalFx(unpaidInInvCur, invCur, baseCurrency, invDay, fxRows);
+        if (!unpaidConv) {
+          unconvertedInvoicesCount++;
+          unconvertedCurrencies.add(invCur);
+          continue;
+        }
+        b.unpaidReceivables = b.unpaidReceivables.add(unpaidConv.converted);
+      }
     }
 
-    // Independent ledger reconciliation via groupBy totals (in original currency)
+    // ACTUALLY verify independent groupBy totals against originalCurrencyTotals!
     const independentGroupTotals = ledgerGroupBy.map(g => ({
       kind: g.kind,
       currency: g.currency.trim().toUpperCase(),
       amount: money(decimal(g._sum.amount?.toString() ?? '0')),
     }));
+    const groupByMatched = independentGroupTotals.every(g => {
+      const bucket = originalCurrencyTotals[g.currency];
+      if (!bucket) return decimal(g.amount).isZero();
+      const target = g.kind === 'REVENUE' ? bucket.revenue : bucket.expense;
+      return decimal(g.amount).sub(decimal(target)).abs().lte('0.01');
+    });
+
+    const allRows = Array.from(buckets.values()).map(b => ({
+      customerId: b.customerId,
+      revenue: money(b.revenue),
+      unpaidReceivables: money(b.unpaidReceivables),
+      fuelCost: money(b.fuelCost),
+      tollCost: money(b.tollCost),
+      driverCost: money(b.driverCost),
+      maintenanceCost: money(b.maintenanceCost),
+      waitingCost: money(b.waitingCost),
+      fixedAllocatedCost: money(b.fixedAllocatedCost),
+      emptyKm: 0,
+      incidentExposure: '0.00',
+      incidentDenominatorTrips: b.trips.size,
+    }));
 
     const hasUnconverted = unconvertedEntriesCount > 0 || unconvertedInvoicesCount > 0;
     const result = reconcileCustomerProfitability({
-      rows: Array.from(buckets.values()).map(b => ({
-        customerId: b.customerId,
-        revenue: money(b.revenue),
-        unpaidReceivables: money(b.unpaidReceivables),
-        fuelCost: money(b.fuelCost),
-        tollCost: money(b.tollCost),
-        driverCost: money(b.driverCost),
-        maintenanceCost: money(b.maintenanceCost),
-        waitingCost: money(b.waitingCost),
-        fixedAllocatedCost: money(b.fixedAllocatedCost),
-        emptyKm: 0,
-        incidentExposure: '0.00',
-        incidentDenominatorTrips: b.trips.size,
-      })),
+      rows: allRows,
       canonicalLedgerTotalRevenue: money(ledgerRev),
       canonicalLedgerTotalCost: money(ledgerCost),
     });
+
+    const start = (page - 1) * limit;
+    const pagedCustomers = result.customers.slice(start, start + limit);
 
     return {
       evidenceSource: 'DATABASE_CANONICAL_LEDGER' as const,
       baseCurrency,
       coverageStatus: hasUnconverted ? ('PARTIAL' as const) : ('FULL' as const),
-      truncated: false,
+      pagination: { page, limit, total: result.customers.length },
+      truncated: result.customers.length > start + limit,
       ledgerEntriesCount: entries.length,
       convertedEntriesCount,
       receivableInvoicesCount: invoices.length,
       unconvertedEntriesCount,
       unconvertedInvoicesCount,
       unconvertedCurrencies: Array.from(unconvertedCurrencies).sort(),
+      fxSettlementVariance: money(fxSettlementVariance),
       originalCurrencyTotals,
       independentGroupTotals,
       ...result,
+      customers: pagedCustomers,
       reconciliation: {
         ...result.reconciliation,
-        reconciled: result.reconciliation.reconciled && !hasUnconverted,
+        groupByMatched,
+        reconciled: result.reconciliation.reconciled && !hasUnconverted && groupByMatched,
       },
     };
   }
@@ -611,6 +747,7 @@ class ReIntelligenceController {
     }
   }
 
+  // Trusted server-side dated FX by default; client FX allowed ONLY in explicit simulationMode=true.
   @Post('finance/actions/rank')
   @OrganizationAccess('finance-read')
   async rankActions(@Body(new SchemaPipe(actionRankSchema)) body: z.infer<typeof actionRankSchema>) {
@@ -620,12 +757,38 @@ class ReIntelligenceController {
         throw new BadRequestException('INVALID_FX_RATE');
       }
     }
+    if (body.simulationMode) {
+      return {
+        fxEvidenceMode: 'CLIENT_SUPPLIED_UNVERIFIED' as const,
+        ...rankDeterministicActions(body.facts, {
+          targetCurrency: body.targetCurrency,
+          day: body.day,
+          exchange: body.exchange,
+        }),
+      };
+    }
+    const fxRows = await this.db.fxRateRecord.findMany({ orderBy: { rateDate: 'desc' } });
+    const serverExchange: Array<{ date: string; from: 'TRY' | 'EUR' | 'USD' | 'GBP'; to: 'TRY' | 'EUR' | 'USD' | 'GBP'; rate: string; kind: 'MANUAL'; source: { label: string; evidence: 'A' } }> = [];
+    for (const from of ['TRY', 'EUR', 'USD', 'GBP'] as const) {
+      if (from === body.targetCurrency) continue;
+      const conv = convertViaCanonicalFx(decimal(1), from, body.targetCurrency, body.day, fxRows);
+      if (conv) {
+        serverExchange.push({
+          date: body.day,
+          from,
+          to: body.targetCurrency,
+          rate: conv.rate,
+          kind: 'MANUAL',
+          source: { label: conv.source, evidence: 'A' },
+        });
+      }
+    }
     return {
-      fxEvidenceMode: body.exchange.length > 0 ? ('CLIENT_SUPPLIED_UNVERIFIED' as const) : ('SAME_CURRENCY_ONLY' as const),
+      fxEvidenceMode: 'SERVER_CANONICAL_FX' as const,
       ...rankDeterministicActions(body.facts, {
         targetCurrency: body.targetCurrency,
         day: body.day,
-        exchange: body.exchange,
+        exchange: serverExchange,
       }),
     };
   }
