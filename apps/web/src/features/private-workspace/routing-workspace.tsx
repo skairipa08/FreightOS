@@ -1358,6 +1358,7 @@ export function RoutingWorkspace({
                             <th>{tr('İşletmeci', 'Operator', 'Betreiber')}</th>
                             <th>{tr('Tür', 'Type', 'Typ')}</th>
                             <th>{tr('Tutar', 'Amount', 'Betrag')}</th>
+                            <th>{tr('Vinyet Sahipliği', 'Vignette Ownership', 'Vignettenstatus')}</th>
                             <th>{tr('Tarife / Geçiş', 'Tariff / Crossing', 'Tarif / Durchfahrt')}</th>
                             <th>{tr('Kaynak', 'Source', 'Quelle')}</th>
                             <th>{tr('Kapsam', 'Coverage', 'Abdeckung')}</th>
@@ -1365,7 +1366,7 @@ export function RoutingWorkspace({
                         </thead>
                         <tbody>
                           {selectedAlt.tollSummary.events.length === 0 ? (
-                            <tr><td colSpan={7}>{tr('Geçiş ücreti olayı yok.', 'No toll charge events.', 'Keine Mautereignisse.')}</td></tr>
+                            <tr><td colSpan={8}>{tr('Geçiş ücreti olayı yok.', 'No toll charge events.', 'Keine Mautereignisse.')}</td></tr>
                           ) : (
                             selectedAlt.tollSummary.events.map(ev => (
                               <tr key={ev.chargeEventId}>
@@ -1373,6 +1374,7 @@ export function RoutingWorkspace({
                                 <td>{ev.operator}</td>
                                 <td>{enumText(ev.chargeType)}</td>
                                 <td>{ev.normalizedAmount !== null ? moneyFmt(ev.normalizedAmount, ev.normalizedCurrency) : 'UNAVAILABLE'}</td>
+                                <td>{enumText(ev.vignetteOwnership)}</td>
                                 <td>
                                   <span>{ev.tariffVersion ?? '—'}</span>
                                   {ev.crossingAt ? <><br /><small>{ev.crossingAt.slice(0, 16).replace('T', ' ')}</small></> : null}

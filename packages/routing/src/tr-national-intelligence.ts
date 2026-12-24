@@ -1131,7 +1131,36 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
     validRows.push(row);
   }
 
-  // Group valid rows by segment + tariffVersion to catch intra-batch conflicts & exact duplicates
+  // Deterministic canonical sort guarantees order-independent results regardless of input permutation.
+  validRows.sort((a, b) => {
+    const keysA = [
+      segmentSignature(a),
+      a.effectiveFrom ?? '',
+      a.effectiveTo ?? '9999-12-31',
+      a.tariffVersion.trim(),
+      a.operatorCode.trim().toUpperCase(),
+      a.sourceDocument.trim(),
+      a.sourceSha256.toLowerCase(),
+      a.amountTry.toFixed(2),
+    ];
+    const keysB = [
+      segmentSignature(b),
+      b.effectiveFrom ?? '',
+      b.effectiveTo ?? '9999-12-31',
+      b.tariffVersion.trim(),
+      b.operatorCode.trim().toUpperCase(),
+      b.sourceDocument.trim(),
+      b.sourceSha256.toLowerCase(),
+      b.amountTry.toFixed(2),
+    ];
+    for (let i = 0; i < keysA.length; i++) {
+      const cmp = keysA[i]!.localeCompare(keysB[i]!);
+      if (cmp !== 0) return cmp;
+    }
+    return 0;
+  });
+
+  // Group valid rows by segment + tariffVersion to catch intra-batch same-version conflicts & exact duplicates
   const batchByVersionKey = new Map<string, T[]>();
   for (const row of validRows) {
     const vKey = `${segmentSignature(row)}|${row.tariffVersion.trim()}`;
@@ -1164,11 +1193,81 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
         continue;
       }
       seenExact.add(exactKey);
-      dedupedBatch.push(row);
+      dedupedBatch.push({ ...row });
     }
   }
 
-  // Index existing rows by segment signature
+  // Reconcile overlapping DIFFERENT versions WITHIN the incoming batch (RE-AUD-01).
+  const reconciliationConflicts: TariffReconciliationConflict[] = [];
+  const intraBatchBySeg = new Map<string, T[]>();
+  for (const row of dedupedBatch) {
+    const sig = segmentSignature(row);
+    const list = intraBatchBySeg.get(sig) ?? [];
+    list.push(row);
+    intraBatchBySeg.set(sig, list);
+  }
+  const intraQuarantined = new Set<T>();
+  const conflictKeys = new Set<string>();
+  for (const [, segRows] of intraBatchBySeg) {
+    for (let i = 0; i < segRows.length; i++) {
+      for (let j = i + 1; j < segRows.length; j++) {
+        const a = segRows[i]!;
+        const b = segRows[j]!;
+        if (intraQuarantined.has(a) || intraQuarantined.has(b)) continue;
+        if (!intervalsOverlap(a.effectiveFrom, a.effectiveTo, b.effectiveFrom, b.effectiveTo)) continue;
+        const sameOperatorAndDoc =
+          a.operatorCode.trim().toUpperCase() === b.operatorCode.trim().toUpperCase()
+          && a.sourceDocument.trim() === b.sourceDocument.trim();
+        const aStrictBeforeB = Boolean(a.effectiveFrom && b.effectiveFrom && b.effectiveFrom > a.effectiveFrom);
+        const bStrictBeforeA = Boolean(a.effectiveFrom && b.effectiveFrom && a.effectiveFrom > b.effectiveFrom);
+        if (sameOperatorAndDoc && aStrictBeforeB && (a.effectiveTo === null || a.effectiveTo === undefined)) {
+          a.effectiveTo = previousIsoDay(b.effectiveFrom!);
+          continue;
+        }
+        if (sameOperatorAndDoc && bStrictBeforeA && (b.effectiveTo === null || b.effectiveTo === undefined)) {
+          b.effectiveTo = previousIsoDay(a.effectiveFrom!);
+          continue;
+        }
+        if (a.amountTry.toFixed(2) !== b.amountTry.toFixed(2)) {
+          intraQuarantined.add(a);
+          intraQuarantined.add(b);
+          const ck = JSON.stringify([segmentSignature(a), a.tariffVersion, b.tariffVersion, a.amountTry.toFixed(2), b.amountTry.toFixed(2)]);
+          if (!conflictKeys.has(ck)) {
+            conflictKeys.add(ck);
+            const delta = decimal(b.amountTry.toFixed(2)).sub(decimal(a.amountTry.toFixed(2)));
+            reconciliationConflicts.push({
+              corridorCode: a.corridorCode,
+              entryPlaza: a.entryPlaza,
+              exitPlaza: a.exitPlaza,
+              direction: a.direction,
+              vehicleClass: a.vehicleClass,
+              existingSource: a.sourceDocument,
+              existingTariffVersion: a.tariffVersion,
+              existingAmountTry: a.amountTry.toFixed(2),
+              incomingSource: b.sourceDocument,
+              incomingTariffVersion: b.tariffVersion,
+              incomingAmountTry: b.amountTry.toFixed(2),
+              deltaTry: money(delta),
+              effectiveDate: b.effectiveFrom ?? a.effectiveFrom ?? null,
+            });
+          }
+          quarantined.push({
+            row: a,
+            reason: 'INTRA_BATCH_CONFLICT',
+            detail: `Overlapping incoming versions ${a.tariffVersion}(${a.amountTry.toFixed(2)}) vs ${b.tariffVersion}(${b.amountTry.toFixed(2)})`,
+          });
+          quarantined.push({
+            row: b,
+            reason: 'INTRA_BATCH_CONFLICT',
+            detail: `Overlapping incoming versions ${a.tariffVersion}(${a.amountTry.toFixed(2)}) vs ${b.tariffVersion}(${b.amountTry.toFixed(2)})`,
+          });
+        }
+      }
+    }
+  }
+  const cleanBatch = dedupedBatch.filter(r => !intraQuarantined.has(r));
+
+  // Index existing rows deterministically by segment signature
   const existingBySeg = new Map<string, TariffExistingRecord[]>();
   for (const ex of params.existing) {
     const sig = segmentSignature(ex);
@@ -1176,13 +1275,19 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
     list.push(ex);
     existingBySeg.set(sig, list);
   }
+  for (const [, list] of existingBySeg) {
+    list.sort((a, b) =>
+      (a.effectiveFrom ?? '').localeCompare(b.effectiveFrom ?? '')
+      || a.tariffVersion.localeCompare(b.tariffVersion)
+      || a.id.localeCompare(b.id),
+    );
+  }
 
   const toPublish: T[] = [];
   const toSupersede: TariffSupersession[] = [];
-  const reconciliationConflicts: TariffReconciliationConflict[] = [];
   const supersededIds = new Set<string>();
 
-  for (const row of dedupedBatch) {
+  for (const row of cleanBatch) {
     const sig = segmentSignature(row);
     const matches = existingBySeg.get(sig) ?? [];
 

@@ -876,6 +876,26 @@ test('RE-02 enforces coincident zero-distance legs and flags incomplete economic
   const [nonCoincident] = deduplicateAndTagAlternatives([{ ...verifiedBase, legs: [nonCoincidentLeg] }], ['FASTEST']);
   assert.equal(nonCoincident!.isRecommended, false);
 
+  // Coincident zero-distance leg with explicit restriction violation MUST NOT bypass legCovered
+  const restrictedZeroLeg = {
+    ...exactLeg,
+    restrictions: {
+      ...exactLeg.restrictions,
+      violations: [{
+        code: 'HEIGHT_EXCEEDED',
+        dimension: 'HEIGHT' as const,
+        severity: 'VIOLATION' as const,
+        segmentId: 'seg-0',
+        vehicleValue: '4.1m',
+        limitValue: '3.9m',
+        countryCode: 'DE',
+        message: 'Height exceeds limit',
+      }],
+    },
+  };
+  const [restrictedZero] = deduplicateAndTagAlternatives([{ ...verifiedBase, legs: [restrictedZeroLeg] }], ['FASTEST']);
+  assert.equal(restrictedZero!.isRecommended, false);
+
   // Incomplete economic scope emits explicit warning when LOWEST_ECONOMIC_COST is requested
   const incompleteEconAlt: RouteAlternative = {
     ...verifiedBase,

@@ -570,4 +570,38 @@ test('RE-02 tariff import validates, retains superseded versions, and quarantine
     badBatch.quarantined.map(q => q.reason),
     ['INVALID_SOURCE_DIGEST', 'INVALID_EFFECTIVE_INTERVAL', 'INTRA_BATCH_CONFLICT', 'INTRA_BATCH_CONFLICT'],
   );
+
+  // RE-AUD-01: Overlapping DIFFERENT versions within incoming batch are deterministic & order-independent
+  const vA = {
+    ...existing[0]!,
+    operatorCode: 'OTOYOL_AS',
+    tariffVersion: 'KGM_2026_01',
+    amountTry: 995,
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    sourceDocument: '2-Osmangazi.pdf',
+    sourceSha256: sha,
+  };
+  const vB = {
+    ...vA,
+    tariffVersion: 'KGM_2026_07',
+    amountTry: 1170,
+    effectiveFrom: '2026-07-01',
+    sourceSha256: sha2,
+  };
+  const order1 = reconcileAndValidateTariffImportBatch({ existing: [], incoming: [vA, vB] });
+  const order2 = reconcileAndValidateTariffImportBatch({ existing: [], incoming: [vB, vA] });
+  assert.deepEqual(order1.toPublish, order2.toPublish);
+  assert.equal(order1.toPublish.length, 2);
+  assert.equal(order1.toPublish[0]!.effectiveTo, '2026-06-30');
+  assert.equal(order1.toPublish[1]!.effectiveTo, null);
+
+  // Cross-source overlapping different versions inside the same batch quarantine BOTH deterministically
+  const xSource = { ...vB, operatorCode: 'EXTERNAL_COMPARE', sourceDocument: 'ext.html', tariffVersion: 'EXT_2026_07' };
+  const x1 = reconcileAndValidateTariffImportBatch({ existing: [], incoming: [vA, xSource] });
+  const x2 = reconcileAndValidateTariffImportBatch({ existing: [], incoming: [xSource, vA] });
+  assert.equal(x1.toPublish.length, 0);
+  assert.equal(x1.quarantined.length, 2);
+  assert.equal(x1.reconciliationConflicts.length, 1);
+  assert.deepEqual(x1.reconciliationConflicts, x2.reconciliationConflicts);
 });

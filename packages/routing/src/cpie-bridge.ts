@@ -710,6 +710,7 @@ function isVerifiedExactPoint(loc: RouteLeg['origin']): boolean {
 
 function isGenuineCoincidentZeroLeg(leg: RouteLeg): boolean {
   if (leg.distanceKm !== 0) return false;
+  if (leg.restrictions.violations.length > 0) return false;
   if (!isVerifiedExactPoint(leg.origin) || !isVerifiedExactPoint(leg.destination)) return false;
   const oLat = leg.origin.lat;
   const oLng = leg.origin.lng;
