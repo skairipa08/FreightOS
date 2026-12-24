@@ -68,6 +68,8 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
       .send(body);
   const dashboard = () => http.get(api + '/billing/admin').set(alice);
   await dashboard().expect(403);
+  const monitor = () => http.get(api + '/admin/overview').set(alice);
+  await monitor().expect(403);
   await http
     .get(security + 'status')
     .set({ ...alice, 'X-Organization-Id': randomUUID() })
@@ -90,6 +92,38 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   await post('challenge', { code, password }).expect(403);
   await post('enroll', { password }).expect(409);
   await dashboard().expect(200);
+  const foreign = await db.organization.create({ data: { name: 'Other synthetic tenant' } });
+  await monitor().set('X-Organization-Id', foreign.id).expect(404);
+  process.env.BILLING_ADMIN_USER_IDS = b.id;
+  await monitor().expect(403);
+  process.env.BILLING_ADMIN_USER_IDS = [a.id, b.id].join(',');
+  const publishedAt = new Date(Date.now() - 86400000);
+  const fixtures = Array.from({ length: 6 }, (_, i) => ({
+    id: randomUUID(), organizationId: i === 5 ? foreign.id : org.id, publishedAt,
+    originCity: 'Bursa', destinationCity: 'Ankara', originCountry: 'TR', destinationCountry: 'TR',
+    title: 'Çelik sac', category: 'Sanayi', weightKg: 1234, mode: 'FTL', currency: 'TRY',
+    price: '1234.51', pickupStart: new Date(Date.now()+86400000), deadline: new Date(),
+    terms: {}, status: 'PUBLISHED' as const,
+  }));
+  await db.marketplaceListing.createMany({ data: fixtures });
+  const listingId = fixtures[0].id;
+  await db.marketplaceListing.update({ where: { id:listingId }, data: { version: 2 } });
+  await db.freightBid.create({data:{id:randomUUID(),listingId,carrierId:foreign.id,
+    listingVersion:2,version:3,authorParty:'CARRIER',terms:{},validUntil:new Date()}});
+  const observed = await monitor().expect(200);
+  assert.equal(observed.body.rows.length,1);
+  const [row] = observed.body.rows;
+  assert.equal(row.n,5);
+  assert.equal(row.kg,6170);
+  assert.equal(row.rate,'1234.51');
+  assert.equal(row.product,'Metal');
+  assert.equal(row.offers,1);
+  assert.ok(!observed.text.includes(foreign.id));
+  await http.post(api+'/admin/dictionary').set(alice).send({category:'Sanayi',product:'Tekstil'}).expect(201);
+  assert.equal((await monitor().expect(200)).body.rows[0].product,'Tekstil');
+  await db.marketplaceListing.delete({where:{id:fixtures[1].id}});
+  assert.deepEqual((await monitor().expect(200)).body.rows,[]);
+  assert.deepEqual(await db.$queryRaw`SELECT listing FROM fie_publication_v1 WHERE listing=${fixtures[1].id}::uuid`,[]);
   const second = await login(a.email);
   await post('challenge', { password, code: verified.body.codes[0] }, second).expect(201);
   await post('challenge', { password, code: verified.body.codes[0] }, second).expect(403);

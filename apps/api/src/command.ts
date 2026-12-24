@@ -144,7 +144,62 @@ export class CommandController {
         Mutabakatlar: await tx.financeReconciliation.count({ where }),
         'Eşleştirme istekleri': await tx.matchingRequest.count({ where }),
       };
-      return { ...dataset, totals, events, finance, providers };
+      const fleet = await tx.vehicle.groupBy({
+        by: ['type', 'status'],
+        where: { ...where, archivedAt: null },
+        _count: true,
+      });
+      const cases = await tx.trustRequest.groupBy({
+        by: ['status'],
+        where,
+        _count: true,
+      });
+      const costs = await tx.serviceMeterEvent.groupBy({
+        by: ['category', 'currency', 'basis'],
+        where,
+        _sum: { costMinor: true },
+        _count: { _all: true, costMinor: true },
+      });
+      // Compare only the most recent approved snapshot per trip, separately by tax basis.
+      const reconciled = await tx.$queryRaw`
+        WITH latest AS (
+          SELECT DISTINCT ON ("tripId") "estimateId",details
+          FROM "FinanceReconciliation" WHERE "organizationId"=${organizationId}::uuid
+          ORDER BY "tripId","createdAt" DESC,id DESC
+        )
+        SELECT e.currency,l.details->>'basis' AS basis,count(*)::int AS n,
+          sum(e."totalCost")::text AS estimated,
+          sum((l.details->>'cost')::numeric)::text AS actual,
+          sum((l.details->>'revenue')::numeric-(l.details->>'cost')::numeric)::text AS profit,
+          round(avg(abs(e."totalCost"-(l.details->>'cost')::numeric)),2)::text AS mae
+        FROM latest l JOIN "FinancialEstimate" e ON e.id=l."estimateId"
+        WHERE e."organizationId"=${organizationId}::uuid AND e."totalCost" IS NOT NULL
+          AND l.details->>'cost' IS NOT NULL AND l.details->>'revenue' IS NOT NULL
+        GROUP BY 1,2 HAVING count(*)>=5`;
+      const gates = {
+        liveData: process.env.LIVE_DATA_PRODUCTION_GATE === 'true',
+        environment: process.env.NODE_ENV ?? 'development',
+      };
+      return {
+        ...dataset,
+        totals,
+        events,
+        finance,
+        providers,
+        fleet,
+        cases,
+        reconciled,
+        gates,
+        costs: costs.map((c) => ({
+          category: c.category,
+          currency: c.currency,
+          basis: c.basis,
+          amount:
+            c._count.costMinor === c._count._all
+              ? c._sum.costMinor?.toString()
+              : null,
+        })),
+      };
     });
   }
 }
