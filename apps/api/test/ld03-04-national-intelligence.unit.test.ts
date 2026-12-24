@@ -4,6 +4,7 @@ import {
   estimateRouteFuelAndRefueling,
   evaluateTurkishKgmTariffEvents,
   mapTruckProfileToKgmClass,
+  reconcileAndValidateTariffImportBatch,
   type KgmTariffMatrixRow,
 } from '@freightos/routing';
 import { parseEpdkPetrolResponse } from '../src/live-data/providers';
@@ -480,4 +481,180 @@ test('RE-FIX-01 local inclusive tariff dates, replay and separate crossings', ()
     assert.equal(result.unresolvedPassages.length, 1);
     assert.equal(run(passage, { ...passage, passageId: 'missing', crossingAtIso }).coverageStatus, 'PARTIAL');
   }
+});
+
+test('RE-02 tariff import validates, retains superseded versions, and quarantines conflicts', () => {
+  const sha = 'a'.repeat(64);
+  const sha2 = 'b'.repeat(64);
+  const existing = [{
+    id: 'ex-osm-1',
+    corridorCode: 'TR_B_OSMANGAZI',
+    corridorName: 'Osmangazi Köprüsü',
+    operatorCode: 'OTOYOL_AS',
+    tariffVersion: 'KGM_2026_01',
+    entryPlaza: 'DİLOVASI',
+    exitPlaza: 'ALTINOVA',
+    direction: 'BIDIRECTIONAL',
+    vehicleClass: 1,
+    amountTry: 995,
+    taxBasis: 'INCLUSIVE',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    sourceDocument: '2-Osmangazi.pdf',
+    sourceSha256: sha,
+  }];
+
+  // Cross-source delta (Osmangazi TRY 995 vs TRY 1,170) is quarantined and logged
+  const deltaResult = reconcileAndValidateTariffImportBatch({
+    existing,
+    incoming: [{
+      corridorCode: 'TR_B_OSMANGAZI',
+      corridorName: 'Osmangazi Köprüsü',
+      operatorCode: 'EXTERNAL_COMPARE',
+      tariffVersion: 'EXT_2026_12',
+      entryPlaza: 'DİLOVASI',
+      exitPlaza: 'ALTINOVA',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 1,
+      amountTry: 1170,
+      taxBasis: 'INCLUSIVE',
+      effectiveFrom: '2026-12-01',
+      effectiveTo: null,
+      sourceDocument: 'external-site.html',
+      sourceSha256: sha2,
+    }],
+  });
+  assert.equal(deltaResult.toPublish.length, 0);
+  assert.equal(deltaResult.reconciliationConflicts.length, 1);
+  assert.equal(deltaResult.reconciliationConflicts[0]!.deltaTry, '175.00');
+  assert.equal(deltaResult.quarantined[0]!.reason, 'UNRESOLVED_SOURCE_PRICE_DELTA');
+
+  // Same-operator newer version supersedes open prior effectiveTo (retains prior row)
+  const supResult = reconcileAndValidateTariffImportBatch({
+    existing,
+    incoming: [{
+      corridorCode: 'TR_B_OSMANGAZI',
+      corridorName: 'Osmangazi Köprüsü',
+      operatorCode: 'OTOYOL_AS',
+      tariffVersion: 'KGM_2026_07',
+      entryPlaza: 'DİLOVASI',
+      exitPlaza: 'ALTINOVA',
+      direction: 'BIDIRECTIONAL',
+      vehicleClass: 1,
+      amountTry: 1170,
+      taxBasis: 'INCLUSIVE',
+      effectiveFrom: '2026-07-01',
+      effectiveTo: null,
+      sourceDocument: '2-Osmangazi.pdf',
+      sourceSha256: sha2,
+    }],
+  });
+  assert.equal(supResult.toPublish.length, 1);
+  assert.equal(supResult.toSupersede.length, 1);
+  assert.equal(supResult.toSupersede[0]!.newEffectiveTo, '2026-06-30');
+  assert.equal(supResult.quarantined.length, 0);
+
+  // Invalid date interval, bad digest, and intra-batch conflicts are quarantined
+  const badBatch = reconcileAndValidateTariffImportBatch({
+    existing: [],
+    incoming: [
+      { ...existing[0]!, sourceSha256: 'not-a-sha' },
+      { ...existing[0]!, effectiveFrom: '2026-08-01', effectiveTo: '2026-07-01' },
+      { ...existing[0]!, corridorCode: 'TR_B_YSS', amountTry: 500 },
+      { ...existing[0]!, corridorCode: 'TR_B_YSS', amountTry: 550 },
+    ],
+  });
+  assert.equal(badBatch.toPublish.length, 0);
+  assert.equal(badBatch.quarantined.length, 4);
+  assert.deepEqual(
+    badBatch.quarantined.map(q => q.reason),
+    ['INVALID_SOURCE_DIGEST', 'INVALID_EFFECTIVE_INTERVAL', 'INTRA_BATCH_CONFLICT', 'INTRA_BATCH_CONFLICT'],
+  );
+
+  // RE-AUD-01: Overlapping DIFFERENT versions within incoming batch are deterministic & order-independent
+  const vA = {
+    ...existing[0]!,
+    operatorCode: 'OTOYOL_AS',
+    tariffVersion: 'KGM_2026_01',
+    amountTry: 995,
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    sourceDocument: '2-Osmangazi.pdf',
+    sourceSha256: sha,
+  };
+  const vB = {
+    ...vA,
+    tariffVersion: 'KGM_2026_07',
+    amountTry: 1170,
+    effectiveFrom: '2026-07-01',
+    sourceSha256: sha2,
+  };
+  const order1 = reconcileAndValidateTariffImportBatch({ existing: [], incoming: [vA, vB] });
+  const order2 = reconcileAndValidateTariffImportBatch({ existing: [], incoming: [vB, vA] });
+  assert.deepEqual(order1.toPublish, order2.toPublish);
+  assert.equal(order1.toPublish.length, 2);
+  assert.equal(order1.toPublish[0]!.effectiveTo, '2026-06-30');
+  assert.equal(order1.toPublish[1]!.effectiveTo, null);
+
+  // Cross-source overlapping different versions inside the same batch quarantine BOTH deterministically
+  const xSource = { ...vB, operatorCode: 'EXTERNAL_COMPARE', sourceDocument: 'ext.html', tariffVersion: 'EXT_2026_07' };
+  const x1 = reconcileAndValidateTariffImportBatch({ existing: [], incoming: [vA, xSource] });
+  const x2 = reconcileAndValidateTariffImportBatch({ existing: [], incoming: [xSource, vA] });
+  assert.equal(x1.toPublish.length, 0);
+  assert.equal(x1.quarantined.length, 2);
+  assert.equal(x1.reconciliationConflicts.length, 1);
+  assert.deepEqual(x1.reconciliationConflicts, x2.reconciliationConflicts);
+
+  // RE-AUD-12: 3-way overlapping conflict permutation regression (all 6 permutations identical, no invalid supersession)
+  const vC = {
+    ...vB,
+    operatorCode: 'THIRD_SOURCE',
+    sourceDocument: 'third.pdf',
+    tariffVersion: 'THIRD_2026_08',
+    amountTry: 1210,
+    effectiveFrom: '2026-08-01',
+    sourceSha256: 'e'.repeat(64),
+  };
+  const perms = [
+    [vA, vB, vC], [vA, vC, vB], [vB, vA, vC],
+    [vB, vC, vA], [vC, vA, vB], [vC, vB, vA],
+  ];
+  const ref = reconcileAndValidateTariffImportBatch({ existing: [], incoming: perms[0]! });
+  assert.equal(ref.toPublish.length, 0);
+  assert.equal(ref.quarantined.length, 3);
+  for (const p of perms.slice(1)) {
+    const r = reconcileAndValidateTariffImportBatch({ existing: [], incoming: p });
+    assert.deepEqual(r.toPublish, ref.toPublish);
+    assert.deepEqual(r.quarantined.map(q => q.row.tariffVersion).sort(), ref.quarantined.map(q => q.row.tariffVersion).sort());
+    assert.deepEqual(r.reconciliationConflicts, ref.reconciliationConflicts);
+  }
+
+  // RE-AUD-11: Same price & version with differing taxBasis or inclusion rules MUST NOT skip as duplicate
+  const samePriceDiffTax = reconcileAndValidateTariffImportBatch({
+    existing,
+    incoming: [{
+      ...existing[0]!,
+      taxBasis: 'EXCLUSIVE',
+    }],
+  });
+  assert.equal(samePriceDiffTax.duplicatesSkipped, 0);
+  assert.equal(samePriceDiffTax.quarantined.length, 1);
+  assert.equal(samePriceDiffTax.quarantined[0]!.reason, 'SAME_VERSION_CONFLICT');
+
+  // RE-AUD-16: Equal-price cross-version conflict, directional overlap, and corridor alias normalization
+  const crossSemantic = reconcileAndValidateTariffImportBatch({
+    existing,
+    incoming: [{
+      ...existing[0]!,
+      corridorCode: 'TR-B-OSMANGAZI', // alias with hyphens
+      tariffVersion: 'ALT_2026_01',
+      direction: 'FORWARD', // overlaps existing BIDIRECTIONAL
+      taxBasis: 'EXCLUSIVE', // same price (995), different tax basis
+      sourceDocument: 'alt-operator.pdf',
+      sourceSha256: sha2,
+    }],
+  });
+  assert.equal(crossSemantic.toPublish.length, 0);
+  assert.equal(crossSemantic.quarantined.length, 1);
+  assert.equal(crossSemantic.quarantined[0]!.reason, 'UNRESOLVED_SOURCE_PRICE_DELTA');
 });

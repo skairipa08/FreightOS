@@ -702,9 +702,33 @@ function completeTolls(toll: TollSummary): boolean {
     && toll.events.every(e => e.coverageStatus === 'VERIFIED_PRICED' || e.coverageStatus === 'VERIFIED_FREE_ROAD');
 }
 
+function isVerifiedExactPoint(loc: RouteLeg['origin']): boolean {
+  return !loc.approximateWarning
+    && loc.precision !== 'CITY_APPROXIMATE'
+    && loc.precision !== 'UNVERIFIED';
+}
+
+function isGenuineCoincidentZeroLeg(leg: RouteLeg): boolean {
+  if (leg.distanceKm !== 0) return false;
+  if (leg.restrictions.violations.length > 0) return false;
+  if (!isVerifiedExactPoint(leg.origin) || !isVerifiedExactPoint(leg.destination)) return false;
+  const oLat = leg.origin.lat;
+  const oLng = leg.origin.lng;
+  const dLat = leg.destination.lat;
+  const dLng = leg.destination.lng;
+  if (
+    typeof oLat !== 'number' || !Number.isFinite(oLat)
+    || typeof oLng !== 'number' || !Number.isFinite(oLng)
+    || typeof dLat !== 'number' || !Number.isFinite(dLat)
+    || typeof dLng !== 'number' || !Number.isFinite(dLng)
+  ) {
+    return false;
+  }
+  return Math.abs(oLat - dLat) <= 1e-6 && Math.abs(oLng - dLng) <= 1e-6;
+}
+
 function legCovered(leg: RouteLeg): boolean {
-  return [leg.origin, leg.destination].every(loc => !loc.approximateWarning
-    && loc.precision !== 'CITY_APPROXIMATE' && loc.precision !== 'UNVERIFIED')
+  return isVerifiedExactPoint(leg.origin) && isVerifiedExactPoint(leg.destination)
     && leg.restrictions.vehicleRestrictionsChecked && !leg.restrictions.violations.length
     && completeTolls(leg.tollSummary);
 }
@@ -715,7 +739,7 @@ export function routeEvidence(alt: RouteAlternative) {
     && !alt.warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
   const covered = alt.routeConfidence === 'VERIFIED_TRUCK_ROUTE'
     && alt.restrictions.vehicleRestrictionsChecked && completeTolls(alt.tollSummary)
-    && alt.legs.every(leg => leg.distanceKm === 0 || legCovered(leg));
+    && alt.legs.every(leg => isGenuineCoincidentZeroLeg(leg) || (leg.distanceKm > 0 && legCovered(leg)));
   return { feasible, covered };
 }
 
@@ -784,6 +808,14 @@ export function deduplicateAndTagAlternatives(
       tags.add('LOWEST_ECONOMIC_COST');
     }
     alt.objectivesMatched = Array.from(tags);
+  }
+
+  if (!redactEconomics && requestedObjectives.includes('LOWEST_ECONOMIC_COST') && minFullCost === null) {
+    for (const alt of deduped) {
+      if (!alt.warnings.includes('ECONOMIC_RANKING_UNAVAILABLE_INCOMPLETE_COST')) {
+        alt.warnings = [...alt.warnings, 'ECONOMIC_RANKING_UNAVAILABLE_INCOMPLETE_COST'];
+      }
+    }
   }
 
   // Pick single recommended route deterministically:

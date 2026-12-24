@@ -429,6 +429,8 @@ export async function fetchEpdkPetrolPrices(
   };
 }
 
+export type { KgmTariffEntryImport } from '@freightos/contracts';
+
 export async function fetchKgmTariffCatalog(
   client: ResilientHttpClient,
   timeoutMs: number,
@@ -443,12 +445,18 @@ export async function fetchKgmTariffCatalog(
   const html = res.body.toString('utf-8');
   const pdfUrls = Array.from(
     new Set(
-      Array.from(html.matchAll(/href="([^"]*2026Gecis_Ucret\/[^"]+\.pdf)"/gi))
+      Array.from(html.matchAll(/href="([^"]*OtoyolKopruUcret\/[^"]+\.pdf)"/gi))
         .map((m) => (m[1].startsWith('http') ? m[1] : `https://www.kgm.gov.tr${m[1]}`)),
     ),
   ).sort();
 
+  const lastModRaw = res.headers['last-modified'] ?? null;
+  const lastModParsed = lastModRaw ? new Date(lastModRaw) : null;
+  const sourcePublishedAt =
+    lastModParsed && Number.isFinite(lastModParsed.getTime()) ? lastModParsed : null;
+
   const entries: KgmTariffEntryImport[] = [];
+  const rejectedSamples: Array<{ index: number; reason: string; detail: string }> = [];
   let rejected = 0;
   let sourceSha256 = res.sha256;
   if (tariffsJsonPath) {
@@ -458,12 +466,20 @@ export async function fetchKgmTariffCatalog(
     if (!Array.isArray(rawArray)) {
       throw new Error('KGM_TARIFFS_JSON_NOT_ARRAY');
     }
-    for (const item of rawArray) {
+    for (let i = 0; i < rawArray.length; i++) {
+      const item = rawArray[i];
       const parsed = kgmTariffEntryImportSchema.safeParse(item);
       if (parsed.success && parsed.data.amountTry > 0) {
         entries.push(parsed.data);
       } else {
         rejected++;
+        rejectedSamples.push({
+          index: i,
+          reason: 'SCHEMA_VALIDATION_FAILED',
+          detail: parsed.success
+            ? `Non-positive amountTry=${String(parsed.data.amountTry)}`
+            : parsed.error.issues.map(iss => `${iss.path.join('.')}:${iss.message}`).join('; '),
+        });
       }
     }
   }
@@ -473,10 +489,12 @@ export async function fetchKgmTariffCatalog(
     httpStatus: res.status,
     sha256: sourceSha256,
     durationMs: res.durationMs,
+    sourcePublishedAt,
     pdfCount: pdfUrls.length,
     pdfUrls,
     entries,
     rejected,
+    rejectedSamples,
   };
 }
 

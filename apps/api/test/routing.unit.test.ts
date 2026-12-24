@@ -833,3 +833,86 @@ test('RE-FIX-01 separates route coverage from complete costs and physical feasib
   }
   assert.deepEqual(alt, original);
 });
+
+test('RE-02 enforces coincident zero-distance legs and flags incomplete economic ranking', async () => {
+  const response = await makeEngine().calculateRoutes({
+    pickupLocation: { kind: 'CITY_COUNTRY', city: 'Munich', country: 'DE' },
+    deliveryLocation: { kind: 'CITY_COUNTRY', city: 'Lyon', country: 'FR' },
+    waypoints: [], payloadKg: 18000, currency: 'EUR', objectives: ['FASTEST', 'LOWEST_ECONOMIC_COST'],
+    avoidTolls: false, avoidFerry: false, avoidCountries: [], existingVignettes: [],
+    allowFallbackProvider: false, exchange: [], variableOnly: false, persistSnapshot: false,
+  }, { tenantId: ORG_ID, vehicleAsset: baseAsset(), finance: baseFinance(), nowIso: '2026-12-15T06:00:00Z' });
+  const baseAlt = response.alternatives[0]!;
+  const verifiedBase: RouteAlternative = {
+    ...baseAlt,
+    routeConfidence: 'VERIFIED_TRUCK_ROUTE',
+    restrictions: { ...baseAlt.restrictions, vehicleRestrictionsChecked: true, violations: [] },
+    tollSummary: {
+      ...baseAlt.tollSummary,
+      coverageStatus: 'VERIFIED_FREE_ROAD',
+      completeTotalAmount: '0.00',
+      unknownTollKm: 0,
+      doubleCountCheckPassed: true,
+      events: [],
+    },
+  };
+  const exactLeg = {
+    ...baseAlt.legs[0]!,
+    distanceKm: 0,
+    origin: { ...baseAlt.legs[0]!.origin, precision: 'GATE_EXACT' as const, approximateWarning: false, lat: 48.1351, lng: 11.582 },
+    destination: { ...baseAlt.legs[0]!.destination, precision: 'GATE_EXACT' as const, approximateWarning: false, lat: 48.1351, lng: 11.582 },
+    restrictions: { ...baseAlt.legs[0]!.restrictions, vehicleRestrictionsChecked: false, violations: [] },
+    tollSummary: { ...baseAlt.legs[0]!.tollSummary, coverageStatus: 'UNAVAILABLE' as const, completeTotalAmount: null },
+  };
+  // Genuine coincident verified zero-distance leg may bypass legCovered
+  const [coincident] = deduplicateAndTagAlternatives([{ ...verifiedBase, legs: [exactLeg] }], ['FASTEST']);
+  assert.equal(coincident!.isRecommended, true);
+
+  // Distinct coordinates with distanceKm=0 MUST NOT bypass legCovered even when claiming full verified coverage
+  const nonCoincidentLeg = {
+    ...exactLeg,
+    destination: { ...exactLeg.destination, lat: 48.2000, lng: 11.6500 },
+    restrictions: { ...exactLeg.restrictions, vehicleRestrictionsChecked: true, violations: [] },
+    tollSummary: {
+      ...exactLeg.tollSummary,
+      coverageStatus: 'VERIFIED_FREE_ROAD' as const,
+      completeTotalAmount: '0.00',
+      unknownTollKm: 0,
+      doubleCountCheckPassed: true,
+      events: [],
+    },
+  };
+  const [nonCoincident] = deduplicateAndTagAlternatives([{ ...verifiedBase, legs: [nonCoincidentLeg] }], ['FASTEST']);
+  assert.equal(nonCoincident!.isRecommended, false);
+
+  // Coincident zero-distance leg with explicit restriction violation MUST NOT bypass legCovered
+  const restrictedZeroLeg = {
+    ...exactLeg,
+    restrictions: {
+      ...exactLeg.restrictions,
+      violations: [{
+        code: 'HEIGHT_EXCEEDED',
+        dimension: 'HEIGHT' as const,
+        severity: 'VIOLATION' as const,
+        segmentId: 'seg-0',
+        vehicleValue: '4.1m',
+        limitValue: '3.9m',
+        countryCode: 'DE',
+        message: 'Height exceeds limit',
+      }],
+    },
+  };
+  const [restrictedZero] = deduplicateAndTagAlternatives([{ ...verifiedBase, legs: [restrictedZeroLeg] }], ['FASTEST']);
+  assert.equal(restrictedZero!.isRecommended, false);
+
+  // Incomplete economic scope emits explicit warning when LOWEST_ECONOMIC_COST is requested
+  const incompleteEconAlt: RouteAlternative = {
+    ...verifiedBase,
+    economicSummary: verifiedBase.economicSummary
+      ? { ...verifiedBase.economicSummary, economicScope: 'VARIABLE', totalCost: null }
+      : null,
+  };
+  const [incomplete] = deduplicateAndTagAlternatives([incompleteEconAlt], ['FASTEST', 'LOWEST_ECONOMIC_COST']);
+  assert.ok(!incomplete!.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
+  assert.ok(incomplete!.warnings.includes('ECONOMIC_RANKING_UNAVAILABLE_INCOMPLETE_COST'));
+});
