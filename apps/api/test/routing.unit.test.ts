@@ -868,10 +868,19 @@ test('RE-02 enforces coincident zero-distance legs and flags incomplete economic
   const [coincident] = deduplicateAndTagAlternatives([{ ...verifiedBase, legs: [exactLeg] }], ['FASTEST']);
   assert.equal(coincident!.isRecommended, true);
 
-  // Distinct coordinates with distanceKm=0 MUST NOT bypass legCovered
+  // Distinct coordinates with distanceKm=0 MUST NOT bypass legCovered even when claiming full verified coverage
   const nonCoincidentLeg = {
     ...exactLeg,
     destination: { ...exactLeg.destination, lat: 48.2000, lng: 11.6500 },
+    restrictions: { ...exactLeg.restrictions, vehicleRestrictionsChecked: true, violations: [] },
+    tollSummary: {
+      ...exactLeg.tollSummary,
+      coverageStatus: 'VERIFIED_FREE_ROAD' as const,
+      completeTotalAmount: '0.00',
+      unknownTollKm: 0,
+      doubleCountCheckPassed: true,
+      events: [],
+    },
   };
   const [nonCoincident] = deduplicateAndTagAlternatives([{ ...verifiedBase, legs: [nonCoincidentLeg] }], ['FASTEST']);
   assert.equal(nonCoincident!.isRecommended, false);

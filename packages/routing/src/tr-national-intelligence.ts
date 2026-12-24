@@ -995,6 +995,10 @@ export interface TariffImportCandidate {
   taxBasis: string;
   effectiveFrom: string | null;
   effectiveTo?: string | null;
+  bridgeIncludedMode?: string;
+  includedBridgeCode?: string | null;
+  isUTurnPenalty?: boolean;
+  isFullCorridor?: boolean;
   sourceDocument: string;
   sourceSha256: string;
 }
@@ -1160,6 +1164,22 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
     return 0;
   });
 
+  const semanticIdentity = (r: TariffImportCandidate): string =>
+    JSON.stringify([
+      r.amountTry.toFixed(2),
+      (r.taxBasis || 'INCLUSIVE').trim().toUpperCase(),
+      (r.direction || 'BIDIRECTIONAL').trim().toUpperCase(),
+      r.effectiveFrom ?? '',
+      r.effectiveTo ?? '',
+      (r.bridgeIncludedMode || 'STANDALONE').trim().toUpperCase(),
+      r.includedBridgeCode ?? null,
+      Boolean(r.isUTurnPenalty),
+      Boolean(r.isFullCorridor),
+      r.operatorCode.trim().toUpperCase(),
+      r.sourceDocument.trim(),
+      r.sourceSha256.toLowerCase(),
+    ]);
+
   // Group valid rows by segment + tariffVersion to catch intra-batch same-version conflicts & exact duplicates
   const batchByVersionKey = new Map<string, T[]>();
   for (const row of validRows) {
@@ -1173,21 +1193,20 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
   let duplicatesSkipped = 0;
 
   for (const [, group] of batchByVersionKey) {
-    const canonicalAmounts = new Set(group.map(r => r.amountTry.toFixed(2)));
-    const canonicalTaxes = new Set(group.map(r => (r.taxBasis || 'INCLUSIVE').trim().toUpperCase()));
-    if (canonicalAmounts.size > 1 || canonicalTaxes.size > 1) {
+    const identities = new Set(group.map(semanticIdentity));
+    if (identities.size > 1) {
       for (const row of group) {
         quarantined.push({
           row,
           reason: 'INTRA_BATCH_CONFLICT',
-          detail: `Conflicting values in batch for version ${row.tariffVersion}`,
+          detail: `Conflicting semantic fields in batch for version ${row.tariffVersion}`,
         });
       }
       continue;
     }
     const seenExact = new Set<string>();
     for (const row of group) {
-      const exactKey = `${row.amountTry.toFixed(2)}|${row.effectiveFrom ?? ''}|${row.effectiveTo ?? ''}|${row.sourceSha256.toLowerCase()}`;
+      const exactKey = semanticIdentity(row);
       if (seenExact.has(exactKey)) {
         duplicatesSkipped++;
         continue;
@@ -1197,7 +1216,8 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
     }
   }
 
-  // Reconcile overlapping DIFFERENT versions WITHIN the incoming batch (RE-AUD-01).
+  // Reconcile overlapping DIFFERENT versions WITHIN the incoming batch (RE-AUD-01/12).
+  // Phase 1: detect ALL conflicts across ALL pairs (including 3+ conflicting rows) BEFORE any supersession.
   const reconciliationConflicts: TariffReconciliationConflict[] = [];
   const intraBatchBySeg = new Map<string, T[]>();
   for (const row of dedupedBatch) {
@@ -1208,12 +1228,14 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
   }
   const intraQuarantined = new Set<T>();
   const conflictKeys = new Set<string>();
+  const quarantinedReasonMap = new Map<T, string>();
+
   for (const [, segRows] of intraBatchBySeg) {
+    const pendingSupersedePairs: Array<{ older: T; newer: T }> = [];
     for (let i = 0; i < segRows.length; i++) {
       for (let j = i + 1; j < segRows.length; j++) {
         const a = segRows[i]!;
         const b = segRows[j]!;
-        if (intraQuarantined.has(a) || intraQuarantined.has(b)) continue;
         if (!intervalsOverlap(a.effectiveFrom, a.effectiveTo, b.effectiveFrom, b.effectiveTo)) continue;
         const sameOperatorAndDoc =
           a.operatorCode.trim().toUpperCase() === b.operatorCode.trim().toUpperCase()
@@ -1221,16 +1243,19 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
         const aStrictBeforeB = Boolean(a.effectiveFrom && b.effectiveFrom && b.effectiveFrom > a.effectiveFrom);
         const bStrictBeforeA = Boolean(a.effectiveFrom && b.effectiveFrom && a.effectiveFrom > b.effectiveFrom);
         if (sameOperatorAndDoc && aStrictBeforeB && (a.effectiveTo === null || a.effectiveTo === undefined)) {
-          a.effectiveTo = previousIsoDay(b.effectiveFrom!);
+          pendingSupersedePairs.push({ older: a, newer: b });
           continue;
         }
         if (sameOperatorAndDoc && bStrictBeforeA && (b.effectiveTo === null || b.effectiveTo === undefined)) {
-          b.effectiveTo = previousIsoDay(a.effectiveFrom!);
+          pendingSupersedePairs.push({ older: b, newer: a });
           continue;
         }
-        if (a.amountTry.toFixed(2) !== b.amountTry.toFixed(2)) {
+        if (semanticIdentity(a) !== semanticIdentity(b)) {
           intraQuarantined.add(a);
           intraQuarantined.add(b);
+          const pairDetail = `Overlapping incoming versions ${a.tariffVersion}(${a.amountTry.toFixed(2)}) vs ${b.tariffVersion}(${b.amountTry.toFixed(2)})`;
+          if (!quarantinedReasonMap.has(a)) quarantinedReasonMap.set(a, pairDetail);
+          if (!quarantinedReasonMap.has(b)) quarantinedReasonMap.set(b, pairDetail);
           const ck = JSON.stringify([segmentSignature(a), a.tariffVersion, b.tariffVersion, a.amountTry.toFixed(2), b.amountTry.toFixed(2)]);
           if (!conflictKeys.has(ck)) {
             conflictKeys.add(ck);
@@ -1251,19 +1276,27 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
               effectiveDate: b.effectiveFrom ?? a.effectiveFrom ?? null,
             });
           }
-          quarantined.push({
-            row: a,
-            reason: 'INTRA_BATCH_CONFLICT',
-            detail: `Overlapping incoming versions ${a.tariffVersion}(${a.amountTry.toFixed(2)}) vs ${b.tariffVersion}(${b.amountTry.toFixed(2)})`,
-          });
-          quarantined.push({
-            row: b,
-            reason: 'INTRA_BATCH_CONFLICT',
-            detail: `Overlapping incoming versions ${a.tariffVersion}(${a.amountTry.toFixed(2)}) vs ${b.tariffVersion}(${b.amountTry.toFixed(2)})`,
-          });
         }
       }
     }
+
+    // Phase 2: apply supersession ONLY to rows NOT involved in any conflict, keeping tightest valid closing date.
+    for (const { older, newer } of pendingSupersedePairs) {
+      if (intraQuarantined.has(older) || intraQuarantined.has(newer)) continue;
+      const closedTo = previousIsoDay(newer.effectiveFrom!);
+      if (older.effectiveFrom && closedTo < older.effectiveFrom) continue;
+      if (!older.effectiveTo || closedTo < older.effectiveTo) {
+        older.effectiveTo = closedTo;
+      }
+    }
+  }
+
+  for (const row of intraQuarantined) {
+    quarantined.push({
+      row,
+      reason: 'INTRA_BATCH_CONFLICT',
+      detail: quarantinedReasonMap.get(row) ?? `Overlapping version conflict for ${row.tariffVersion}`,
+    });
   }
   const cleanBatch = dedupedBatch.filter(r => !intraQuarantined.has(r));
 
@@ -1293,14 +1326,15 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
 
     const sameVersion = matches.filter(m => m.tariffVersion.trim() === row.tariffVersion.trim());
     if (sameVersion.length > 0) {
-      const existingAmt = sameVersion[0]!.amountTry.toFixed(2);
-      if (existingAmt === row.amountTry.toFixed(2)) {
+      const existingIdent = semanticIdentity(sameVersion[0]!);
+      const incomingIdent = semanticIdentity(row);
+      if (existingIdent === incomingIdent) {
         duplicatesSkipped++;
       } else {
         quarantined.push({
           row,
           reason: 'SAME_VERSION_CONFLICT',
-          detail: `Existing ${row.tariffVersion}=${existingAmt} vs incoming=${row.amountTry.toFixed(2)}`,
+          detail: `Existing ${row.tariffVersion} semantic metadata/rate differs from incoming row`,
         });
       }
       continue;
@@ -1321,7 +1355,7 @@ export function reconcileAndValidateTariffImportBatch<T extends TariffImportCand
 
       if (isStrictNewerVersion && (ex.effectiveTo === null || ex.effectiveTo === undefined)) {
         const closedTo = previousIsoDay(row.effectiveFrom!);
-        if (!supersededIds.has(ex.id)) {
+        if (ex.effectiveFrom && closedTo >= ex.effectiveFrom && !supersededIds.has(ex.id)) {
           rowPendingSupersessions.push({
             existingId: ex.id,
             existingTariffVersion: ex.tariffVersion,

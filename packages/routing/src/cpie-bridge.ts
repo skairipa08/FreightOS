@@ -739,7 +739,7 @@ export function routeEvidence(alt: RouteAlternative) {
     && !alt.warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
   const covered = alt.routeConfidence === 'VERIFIED_TRUCK_ROUTE'
     && alt.restrictions.vehicleRestrictionsChecked && completeTolls(alt.tollSummary)
-    && alt.legs.every(leg => isGenuineCoincidentZeroLeg(leg) || legCovered(leg));
+    && alt.legs.every(leg => isGenuineCoincidentZeroLeg(leg) || (leg.distanceKm > 0 && legCovered(leg)));
   return { feasible, covered };
 }
 

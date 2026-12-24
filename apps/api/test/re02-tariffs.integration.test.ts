@@ -36,12 +36,8 @@ function makeEntry(overrides: Partial<KgmTariffEntryImport> = {}): KgmTariffEntr
   };
 }
 
-test('RE-02 PostgreSQL: concurrency, rollback, overlapping versions, idempotency, quarantine persistence', async (t) => {
-  const dbUrl = process.env.DATABASE_URL;
-  if (!dbUrl || !dbUrl.includes('freightos_test')) {
-    t.skip('DATABASE_URL pointing to freightos_test is required for PostgreSQL integration test');
-    return;
-  }
+test('RE-02 PostgreSQL: concurrency, rollback, overlapping versions, idempotency, quarantine persistence', async () => {
+  assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
 
   const db = new PrismaClient() as unknown as Database;
   const fakeConfig = {
@@ -138,7 +134,27 @@ test('RE-02 PostgreSQL: concurrency, rollback, overlapping versions, idempotency
     assert.equal(rows[1]!.tariffVersion, 'TEST_V2');
     assert.equal(rows[1]!.effectiveTo, null);
 
-    // 5. Rollback safety: if insert fails, historical row is NOT modified
+    // 5. Cache revision matches committed publication atomically (RE-AUD-13)
+    const cacheRow = await db.liveDataCacheEntry.findUniqueOrThrow({
+      where: { providerId_cacheKey: { providerId: 'KGM_TOLLS', cacheKey: 'catalog_latest' } },
+    });
+    assert.equal((cacheRow.payload as Record<string, unknown>).syncRunId, sup.runId);
+
+    // 6. Stale source is NEVER marked LIVE (RE-AUD-10)
+    const staleRes = await service.publishKgmTariffBatchAtomic({
+      ...baseMeta,
+      sourcePublishedAt: new Date('2025-01-01T00:00:00Z'),
+      entries: [makeEntry({
+        tariffVersion: 'TEST_V2',
+        amountTry: 1170,
+        effectiveFrom: '2026-07-01',
+        sourceSha256: 'b'.repeat(64),
+      })],
+    });
+    assert.equal(staleRes.freshness, 'STALE');
+    assert.equal(staleRes.status, 'PARTIAL');
+
+    // 7. Rollback safety: if insert fails, historical row is NOT modified
     const beforeV2 = await db.tollTariffRecord.findFirstOrThrow({
       where: { corridorName: corridor, tariffVersion: 'TEST_V2' },
     });

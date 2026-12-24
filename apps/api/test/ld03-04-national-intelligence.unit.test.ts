@@ -604,4 +604,40 @@ test('RE-02 tariff import validates, retains superseded versions, and quarantine
   assert.equal(x1.quarantined.length, 2);
   assert.equal(x1.reconciliationConflicts.length, 1);
   assert.deepEqual(x1.reconciliationConflicts, x2.reconciliationConflicts);
+
+  // RE-AUD-12: 3-way overlapping conflict permutation regression (all 6 permutations identical, no invalid supersession)
+  const vC = {
+    ...vB,
+    operatorCode: 'THIRD_SOURCE',
+    sourceDocument: 'third.pdf',
+    tariffVersion: 'THIRD_2026_08',
+    amountTry: 1210,
+    effectiveFrom: '2026-08-01',
+    sourceSha256: 'e'.repeat(64),
+  };
+  const perms = [
+    [vA, vB, vC], [vA, vC, vB], [vB, vA, vC],
+    [vB, vC, vA], [vC, vA, vB], [vC, vB, vA],
+  ];
+  const ref = reconcileAndValidateTariffImportBatch({ existing: [], incoming: perms[0]! });
+  assert.equal(ref.toPublish.length, 0);
+  assert.equal(ref.quarantined.length, 3);
+  for (const p of perms.slice(1)) {
+    const r = reconcileAndValidateTariffImportBatch({ existing: [], incoming: p });
+    assert.deepEqual(r.toPublish, ref.toPublish);
+    assert.deepEqual(r.quarantined.map(q => q.row.tariffVersion).sort(), ref.quarantined.map(q => q.row.tariffVersion).sort());
+    assert.deepEqual(r.reconciliationConflicts, ref.reconciliationConflicts);
+  }
+
+  // RE-AUD-11: Same price & version with differing taxBasis or inclusion rules MUST NOT skip as duplicate
+  const samePriceDiffTax = reconcileAndValidateTariffImportBatch({
+    existing,
+    incoming: [{
+      ...existing[0]!,
+      taxBasis: 'EXCLUSIVE',
+    }],
+  });
+  assert.equal(samePriceDiffTax.duplicatesSkipped, 0);
+  assert.equal(samePriceDiffTax.quarantined.length, 1);
+  assert.equal(samePriceDiffTax.quarantined[0]!.reason, 'SAME_VERSION_CONFLICT');
 });

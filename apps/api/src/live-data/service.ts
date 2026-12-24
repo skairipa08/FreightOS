@@ -216,6 +216,10 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         taxBasis: r.taxBasis,
         effectiveFrom: r.effectiveFrom ? r.effectiveFrom.toISOString().slice(0, 10) : null,
         effectiveTo: r.effectiveTo ? r.effectiveTo.toISOString().slice(0, 10) : null,
+        bridgeIncludedMode: r.bridgeIncludedMode,
+        includedBridgeCode: r.includedBridgeCode,
+        isUTurnPenalty: r.isUTurnPenalty,
+        isFullCorridor: r.isFullCorridor,
         sourceDocument: r.sourceDocument,
         sourceSha256: r.sourceSha256,
       }));
@@ -236,11 +240,27 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
         && reconciliationConflictsCount === 0
         && duplicatesSkipped > 0;
 
+      // RE-AUD-10: Never mark stale local JSON or unverified PDF revisions LIVE.
+      const sourceAgeMs = params.sourcePublishedAt
+        ? params.finishedAt.getTime() - params.sourcePublishedAt.getTime()
+        : Number.POSITIVE_INFINITY;
+      const isSourceFresh = Number.isFinite(sourceAgeMs) && sourceAgeMs >= 0 && sourceAgeMs <= params.freshWindowHours * 3_600_000;
+      const hasUnverifiedEntry = batch.toPublish.some(e => e.verificationLevel === 'NEEDS_REVIEW');
+
       const status: 'SUCCEEDED' | 'PARTIAL' =
-        quarantinedCount === 0 && reconciliationConflictsCount === 0 && (publishedCount > 0 || idempotentNoop)
+        quarantinedCount === 0
+        && reconciliationConflictsCount === 0
+        && (publishedCount > 0 || idempotentNoop)
+        && isSourceFresh
+        && !hasUnverifiedEntry
           ? 'SUCCEEDED'
           : 'PARTIAL';
-      const freshness: LiveDataFreshness = status === 'SUCCEEDED' ? 'LIVE' : 'PARTIAL';
+      const freshness: LiveDataFreshness =
+        !isSourceFresh && params.sourcePublishedAt !== null
+          ? 'STALE'
+          : status === 'SUCCEEDED'
+            ? 'LIVE'
+            : 'PARTIAL';
 
       const quarantinedEvidence = [
         ...schemaRejectedSamples.map((s) => ({
@@ -366,6 +386,48 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
           data: { effectiveTo: new Date(`${sup.newEffectiveTo}T00:00:00Z`) },
         });
       }
+
+      // RE-AUD-13: Update cache revision INSIDE the same advisory-locked transaction for consistency.
+      const cachePayload = {
+        pdfCount: params.pdfCount,
+        importedEntries: publishedCount,
+        supersededCount,
+        duplicatesSkipped,
+        quarantinedCount,
+        reconciliationConflictsCount,
+        syncRunId: createdRun.id,
+      };
+      const serializedCache = JSON.stringify(cachePayload);
+      const cacheExpiresAt = new Date(params.finishedAt.getTime() + params.freshWindowHours * 3_600_000);
+      const cacheStaleUntil = new Date(params.finishedAt.getTime() + params.freshWindowHours * 7 * 3_600_000);
+      await tx.liveDataCacheEntry.upsert({
+        where: {
+          providerId_cacheKey: {
+            providerId: 'KGM_TOLLS',
+            cacheKey: 'catalog_latest',
+          },
+        },
+        create: {
+          providerId: 'KGM_TOLLS',
+          cacheKey: 'catalog_latest',
+          payloadSha256: sha256Hex(serializedCache),
+          payload: cachePayload as Prisma.InputJsonValue,
+          licenseTag: params.licenseTag,
+          sourcePublishedAt: params.sourcePublishedAt,
+          fetchedAt: params.finishedAt,
+          expiresAt: cacheExpiresAt,
+          staleUntil: cacheStaleUntil,
+        },
+        update: {
+          payloadSha256: sha256Hex(serializedCache),
+          payload: cachePayload as Prisma.InputJsonValue,
+          licenseTag: params.licenseTag,
+          sourcePublishedAt: params.sourcePublishedAt,
+          fetchedAt: params.finishedAt,
+          expiresAt: cacheExpiresAt,
+          staleUntil: cacheStaleUntil,
+        },
+      });
 
       return {
         runId: createdRun.id,
@@ -917,22 +979,6 @@ export class LiveDataService implements OnModuleInit, OnModuleDestroy {
               schemaRejectedSamples: data.rejectedSamples,
             });
 
-            await this.upsertCache({
-              providerId,
-              cacheKey: 'catalog_latest',
-              payload: {
-                pdfCount: data.pdfCount,
-                importedEntries: result.recordsPersisted,
-                supersededCount: result.supersededCount,
-                duplicatesSkipped: result.duplicatesSkipped,
-                quarantinedCount: result.recordsRejected,
-                reconciliationConflictsCount: result.reconciliationConflictsCount,
-              },
-              licenseTag: policy.licenseTag,
-              sourcePublishedAt: derivedPublishedAt,
-              freshHours: policy.freshWindowHours,
-              staleHours: policy.staleWindowHours,
-            });
             return {
               providerId,
               status: result.status,
