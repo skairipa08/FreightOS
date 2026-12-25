@@ -1,6 +1,5 @@
 'use client';
 import Link from 'next/link';
-import { Intelligence } from './intelligence';
 import { useEffect, useState } from 'react';
 import {
   Activity,
@@ -15,15 +14,25 @@ import {
   Clock3,
   ArrowUpRight,
   PanelRight,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { Atlas } from './map';
+import { Intelligence } from './intelligence';
 import {
   sample,
   download,
   sum,
+  sumTonnes,
+  sumMetric,
   forecast,
-  type Snapshot,
+  STAGE_LABELS,
+  type BenchmarkRow,
   type Flow,
+  type GpsObservation,
+  type MetricMode,
+  type Snapshot,
+  type StageKey,
 } from './data';
 import './terminal.css';
 
@@ -41,6 +50,7 @@ const tabs = [
   'Ürün',
   'Yük zekâsı',
 ];
+
 const modules = [
   [],
   ['Araçlar', 'Seferler', 'Teslimler'],
@@ -55,23 +65,26 @@ const modules = [
   [],
   [],
 ];
+
 const missing = [
   '',
-  'GPS ve kamyon rotası',
+  'Canlı ticari GPS ve kamyon navigasyonu',
   'Boş kapasite ve sınır bekleme',
-  'Uyuşmazlıklar',
-  'Abonelikler',
-  'MRR, ARR ve tahsilat',
-  'Kalibrasyon hatası',
-  'Karantina',
-  'Kabul oranı',
-  'Yedekleme ve kota',
-  'Sürüm yönetimi',
+  'Otomatik moderasyon aksiyonları',
+  'Abonelik ve fatura yaşam döngüsü',
+  'MRR, ARR, CAC, LTV ve tahsilat',
+  'Otomatik kalibrasyon',
+  'Karantina ve olay müdahalesi',
+  'Kabul oranı hunisi',
+  'Yedekleme ve depo kotası',
+  'Sürüm kapı değişiklikleri',
   '',
 ];
+
 const fmt = (n: number) => n.toLocaleString('tr-TR');
 const distinct = (s: string[]) =>
   Array.from(new Set(s)).sort((a, b) => a.localeCompare(b, 'tr'));
+
 async function get(path: string, id = '') {
   const response = await fetch('/api/v1/' + path, {
     headers: id ? { 'X-Organization-Id': id } : {},
@@ -80,7 +93,8 @@ async function get(path: string, id = '') {
   if (!response.ok) throw Error(String(response.status));
   return response.json();
 }
-function group(rows: Flow[], key: (r: Flow) => string) {
+
+function group(rows: Flow[], key: (r: Flow) => string, mode: MetricMode) {
   const groups = new Map<string, Flow[]>();
   for (const r of rows) {
     const k = key(r);
@@ -90,34 +104,51 @@ function group(rows: Flow[], key: (r: Flow) => string) {
   return Array.from(groups, ([name, list]) => ({
     name,
     list,
-    n: sum(list),
+    n: sumMetric(list, mode),
   })).sort((a, b) => b.n - a.n);
 }
+
 export default function Admin() {
-  const [data, set] = useState<Snapshot>(),
-    [error, fail] = useState(false),
-    [org, choose] = useState(''),
-    [orgs, options] = useState<{ id: string; name: string }[]>([]);
-  const [tab, open] = useState(0),
-    [city, select] = useState(''),
-    [product, filter] = useState(''),
-    [vehicle, truck] = useState(''),
-    [q, search] = useState(''),
-    [month, date] = useState(''),
-    [width, size] = useState(() =>
-      typeof window === 'undefined'
-        ? 65
-        : Math.max(
-            55,
-            Math.min(75, Number(localStorage.getItem('fos-panel')) || 65),
-          ),
-    ),
-    [notice, notify] = useState('');
+  const [data, set] = useState<Snapshot>();
+  const [error, fail] = useState(false);
+  const [scope, setScope] = useState<'tenant' | 'platform'>('tenant');
+  const [scopeMessage, setScopeMessage] = useState('');
+  const [org, choose] = useState('');
+  const [orgs, options] = useState<{ id: string; name: string }[]>([]);
+  const [tab, open] = useState(0);
+  const [city, select] = useState('');
+  const [direction, setDirection] = useState<'both' | 'outbound' | 'inbound'>('both');
+  const [product, filter] = useState('');
+  const [vehicle, truck] = useState('');
+  const [stage, setStage] = useState<StageKey>('');
+  const [metricMode, setMetricMode] = useState<MetricMode>('count');
+  const [q, search] = useState('');
+  const [month, date] = useState('');
+  const [page, setPage] = useState(1);
+  const [benchmarks, setBenchmarks] = useState<BenchmarkRow[]>([]);
+  const [gps, setGps] = useState<{
+    status: 'CONSENTED_OBSERVED' | 'UNAVAILABLE';
+    observations: GpsObservation[];
+  }>({ status: 'UNAVAILABLE', observations: [] });
+  const [width, size] = useState(() =>
+    typeof window === 'undefined'
+      ? 65
+      : Math.max(
+          55,
+          Math.min(75, Number(localStorage.getItem('fos-panel')) || 65),
+        ),
+  );
+  const [notice, notify] = useState('');
+  const [refreshTick, setRefreshTick] = useState(0);
+
   useEffect(() => {
     let active = true;
     async function load() {
       if (location.search === '?demo=1') {
-        if (active) set(sample());
+        if (active) {
+          set(sample());
+          fail(false);
+        }
         return;
       }
       try {
@@ -128,17 +159,55 @@ export default function Admin() {
             options(items);
             choose(items[0].id);
           }
-        } else {
-          const snapshot = await get('admin/overview', org);
-          if (active) {
-            set(snapshot);
-            fail(false);
-          }
+          return;
         }
-      } catch {
+        const endpoint =
+          scope === 'platform'
+            ? `admin/platform-overview?period=month&page=${page}&limit=200`
+            : `admin/overview?period=month&page=${page}&limit=2000`;
+        const snapshot = await get(endpoint, org);
         if (active) {
-          set(undefined);
-          fail(true);
+          if (scope === 'platform') {
+            set({
+              ...snapshot,
+              totals: snapshot.totals ?? { İlanlar: snapshot.totalListings ?? 0 },
+              events: snapshot.events ?? [],
+              finance: snapshot.finance ?? [],
+              providers: snapshot.providers ?? [],
+            });
+            setScopeMessage('Platform geneli anonimleştirilmiş veri (k ≥ 5 kurum, fark koruması aktif)');
+          } else {
+            set(snapshot);
+            setScopeMessage('');
+          }
+          fail(false);
+        }
+        // Best-effort secondary reads for consented GPS and external benchmarks
+        if (scope === 'tenant') {
+          void get('admin/benchmarks?limit=20', org)
+            .then((b) => active && setBenchmarks(b.rows ?? []))
+            .catch(() => active && setBenchmarks([]));
+          void get('admin/gps-observations?purpose=operations&limit=50', org)
+            .then(
+              (g) =>
+                active &&
+                setGps({
+                  status: g.status === 'CONSENTED_OBSERVED' ? 'CONSENTED_OBSERVED' : 'UNAVAILABLE',
+                  observations: g.observations ?? [],
+                }),
+            )
+            .catch(() => active && setGps({ status: 'UNAVAILABLE', observations: [] }));
+        }
+      } catch (err) {
+        if (active) {
+          const status = err instanceof Error ? err.message : '';
+          if (scope === 'platform' && status === '403') {
+            setScopeMessage('Platform geneli analitik için ayrı yetki listesi ve güncel MFA gerekli.');
+            setScope('tenant');
+          } else {
+            set(undefined);
+            fail(true);
+          }
         }
       }
     }
@@ -150,7 +219,8 @@ export default function Admin() {
       active = false;
       clearInterval(timer);
     };
-  }, [org]);
+  }, [org, scope, page, refreshTick]);
+
   if (!data)
     return (
       <main className="command locked">
@@ -177,18 +247,40 @@ export default function Admin() {
         )}
       </main>
     );
+
   const demo = data.status === 'DEMO';
+  const unit = metricMode === 'tonnes' ? 't' : 'ilan';
+
   const matches = (r: Flow) =>
-    (!city || r.origin === city || r.destination === city) &&
+    (!city ||
+      (direction === 'outbound'
+        ? r.origin === city
+        : direction === 'inbound'
+          ? r.destination === city
+          : r.origin === city || r.destination === city)) &&
     (!product || product === r.product) &&
     (!vehicle || r.vehicle === vehicle) &&
-    [r.origin, r.destination, r.product, r.vehicle, r.mode, r.oc, r.dc]
+    [
+      r.origin,
+      r.destination,
+      r.originDistrict ?? '',
+      r.destinationDistrict ?? '',
+      r.originOsb ?? '',
+      r.destinationOsb ?? '',
+      r.product,
+      r.productCode ?? '',
+      r.vehicle ?? '',
+      r.mode,
+      r.oc,
+      r.dc,
+    ]
       .join(' ')
       .toLocaleLowerCase('tr')
       .includes(q.trim().toLocaleLowerCase('tr'));
+
   const history = data.rows.filter(matches);
   const rows = history.filter((r) => !month || r.bucket === month);
-  const periods = group(history, (r) => r.bucket).sort((a, b) =>
+  const periods = group(history, (r) => r.bucket, metricMode).sort((a, b) =>
     a.name.localeCompare(b.name),
   );
   const full = periods.filter(
@@ -199,13 +291,17 @@ export default function Admin() {
       !i || Date.parse(p.name) - Date.parse(full[i - 1].name) < 32 * 86400000,
   );
   const prediction =
-    contiguous && !data.truncated ? forecast(full.map((p) => p.n)) : null;
-  const routes = group(rows, (r) => r.origin + ' → ' + r.destination);
-  const products = group(rows, (r) => r.product);
-  const total = sum(rows),
-    known = rows.reduce((s, r) => s + r.known, 0);
-  const weight = rows.reduce((s, r) => s + (r.kg ?? 0), 0);
+    contiguous && !data.truncated && metricMode === 'count'
+      ? forecast(full.map((p) => p.n))
+      : null;
+
+  const routes = group(rows, (r) => r.origin + ' → ' + r.destination, metricMode);
+  const products = group(rows, (r) => r.product, metricMode);
+  const total = sum(rows);
+  const totalTonnes = sumTonnes(rows);
+  const known = rows.reduce((s, r) => s + r.known, 0);
   const peak = Math.max(1, ...periods.map((p) => p.n));
+
   const fields = [
     [
       'İl',
@@ -222,13 +318,18 @@ export default function Admin() {
     ],
     ['Dönem', month, date, distinct(data.rows.map((r) => r.bucket))],
   ] as const;
+
   const reset = () => {
     select('');
+    setDirection('both');
     filter('');
     truck('');
+    setStage('');
     date('');
     search('');
+    setPage(1);
   };
+
   return (
     <main className="command">
       <header>
@@ -237,11 +338,13 @@ export default function Admin() {
           FreightOS
         </strong>
         <b>Komuta merkezi</b>
-        <span className={demo ? 'amber' : 'mint'}>● {data.status}</span>
+        <span className={demo ? 'amber' : data.scope === 'PLATFORM_AGGREGATED' ? 'cyan' : 'mint'}>
+          ● {demo ? 'DEMO' : data.scope === 'PLATFORM_AGGREGATED' ? 'PLATFORM k≥5' : 'LIVE'}
+        </span>
         <label>
           <Search size={15} />
           <input
-            placeholder="İl, ürün, taşıma türü ara"
+            placeholder="İl, ilçe, OSB, ürün, araç ara"
             value={q}
             onChange={(e) => search(e.target.value)}
           />
@@ -249,25 +352,39 @@ export default function Admin() {
         {demo ? (
           <span>İzole örneklem</span>
         ) : (
-          <select
-            aria-label="Kurum"
-            value={org}
-            onChange={(e) => {
-              set(undefined);
-              reset();
-              choose(e.target.value);
-            }}
-          >
-            {orgs.map((o) => (
-              <option value={o.id} key={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
+          <>
+            <select
+              aria-label="Kapsam"
+              value={scope}
+              onChange={(e) => {
+                setPage(1);
+                setScope(e.target.value as 'tenant' | 'platform');
+              }}
+            >
+              <option value="tenant">Seçili kurum</option>
+              <option value="platform">Platform geneli (k≥5)</option>
+            </select>
+            <select
+              aria-label="Kurum"
+              value={org}
+              onChange={(e) => {
+                set(undefined);
+                reset();
+                choose(e.target.value);
+              }}
+            >
+              {orgs.map((o) => (
+                <option value={o.id} key={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </>
         )}
         <Clock3 size={14} />
         {data.asOf.slice(0, 16).replace('T', ' ')} UTC
       </header>
+
       <nav>
         {tabs.map((name, i) => (
           <button key={name} aria-pressed={tab === i} onClick={() => open(i)}>
@@ -275,11 +392,12 @@ export default function Admin() {
           </button>
         ))}
       </nav>
+
       <section className="kpis">
         {Object.entries(data.totals)
           .slice(0, 8)
           .map(([key, n], i) => (
-            <button key={key} onClick={() => open([4, 4, 1, 3, 3, 1, 1, 3][i])}>
+            <button key={key} onClick={() => open([4, 4, 1, 3, 3, 1, 1, 3][i] ?? 0)}>
               <span>{key}</span>
               <b className={i === 7 ? 'red' : i === 6 ? 'mint' : ''}>
                 {fmt(n)}
@@ -288,6 +406,7 @@ export default function Admin() {
             </button>
           ))}
       </section>
+
       <div className="filters">
         {fields.map(([title, val, change, list]) => (
           <select
@@ -304,6 +423,39 @@ export default function Admin() {
             ))}
           </select>
         ))}
+        <select
+          aria-label="Yön"
+          value={direction}
+          onChange={(e) => setDirection(e.target.value as 'both' | 'outbound' | 'inbound')}
+        >
+          <option value="both">Yön · Tümü</option>
+          <option value="outbound">Giden</option>
+          <option value="inbound">Gelen</option>
+        </select>
+        <select
+          aria-label="Aşama"
+          value={stage}
+          onChange={(e) => setStage(e.target.value as StageKey)}
+        >
+          <option value="">Aşama · Tümü</option>
+          {Object.entries(STAGE_LABELS).map(([k, label]) => (
+            <option key={k} value={k}>{label}</option>
+          ))}
+        </select>
+        <div className="metric-toggle" role="group" aria-label="Ölçüt birimi">
+          <button
+            aria-pressed={metricMode === 'count'}
+            onClick={() => setMetricMode('count')}
+          >
+            İlan
+          </button>
+          <button
+            aria-pressed={metricMode === 'tonnes'}
+            onClick={() => setMetricMode('tonnes')}
+          >
+            Ton
+          </button>
+        </div>
         <button onClick={reset}>Temizle</button>
         <PanelRight size={15} />
         <input
@@ -350,13 +502,21 @@ export default function Admin() {
                     'Content-Type': 'application/json',
                     'X-Organization-Id': org,
                   },
-                  body: JSON.stringify({ city, product, vehicle, month, q }),
+                  body: JSON.stringify({
+                    city,
+                    direction,
+                    product,
+                    vehicle,
+                    stage,
+                    month,
+                    q,
+                  }),
                 });
                 if (!response.ok) throw Error();
                 const url = URL.createObjectURL(await response.blob());
                 const link = document.createElement('a');
                 link.href = url;
-                link.download = 'freightos-fie-v1.xlsx';
+                link.download = 'freightos-fie-v2.xlsx';
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
               } catch {
@@ -367,21 +527,29 @@ export default function Admin() {
             <Download size={14} /> Excel
           </button>
         )}
+        {scopeMessage && <span className="amber">{scopeMessage}</span>}
         {notice}
       </div>
+
       <div className="panes" style={{ gridTemplateColumns: width + '% 1fr' }}>
         <section className="west">
           <article>
             <h2>
               <MapPinned />
-              Türkiye · Yük akışları{' '}
+              Türkiye · Yönlü yük akışları{' '}
               <span>
-                {city || 'Tüm iller'} / {fmt(total)} ilan
+                {city || 'Tüm iller'} /{' '}
+                {metricMode === 'tonnes'
+                  ? `${fmt(totalTonnes)} t`
+                  : `${fmt(total)} ilan`}
               </span>
             </h2>
             <Atlas
               rows={rows}
               city={city}
+              metricMode={metricMode}
+              gpsObservations={gps.observations}
+              gpsStatus={gps.status}
               select={(s) => select(s === city ? '' : s)}
             />
             {city && (
@@ -389,12 +557,15 @@ export default function Admin() {
                 <button onClick={() => select('')}>×</button>
                 <b>{city}</b>
                 <p>
-                  Giden {fmt(sum(rows.filter((r) => r.origin === city)))} ·
-                  Gelen {fmt(sum(rows.filter((r) => r.destination === city)))}
+                  Giden{' '}
+                  {fmt(sumMetric(rows.filter((r) => r.origin === city), metricMode))}{' '}
+                  {unit} · Gelen{' '}
+                  {fmt(sumMetric(rows.filter((r) => r.destination === city), metricMode))}{' '}
+                  {unit}
                 </p>
-                {products.map((p) => (
+                {products.slice(0, 6).map((p) => (
                   <p key={p.name}>
-                    {p.name} · {p.n}
+                    {p.name} · {fmt(Math.round(p.n))} {unit}
                   </p>
                 ))}
               </aside>
@@ -403,7 +574,7 @@ export default function Admin() {
           <article>
             <h2>
               <ChartNoAxesCombined />
-              Aylık talep{' '}
+              Aylık talep ({unit}){' '}
               <span>
                 {prediction
                   ? 'ESTIMATED · Sonraki ay ' +
@@ -421,7 +592,7 @@ export default function Admin() {
                 <button
                   key={p.name}
                   aria-pressed={month === p.name}
-                  title={p.name + ' · ' + p.n}
+                  title={`${p.name} · ${fmt(Math.round(p.n))} ${unit}`}
                   onClick={() => date(month === p.name ? '' : p.name)}
                   style={{ height: Math.max(5, (p.n / peak) * 100) + '%' }}
                 >
@@ -435,6 +606,7 @@ export default function Admin() {
             </div>
           </article>
         </section>
+
         <section className="east">
           <article>
             <h2>
@@ -449,13 +621,19 @@ export default function Admin() {
                 select={date}
                 org={org}
                 demo={demo}
+                metricMode={metricMode}
+                categories={data.taxonomy?.categories}
+                districts={data.profiles?.districts}
+                osbs={data.profiles?.osbs}
+                benchmarks={benchmarks}
+                onDictionarySaved={() => setRefreshTick((v) => v + 1)}
               />
             ) : tab > 0 && tab < 11 ? (
               <>
                 {modules[tab].map((k) => (
                   <p key={k}>
                     {k}
-                    <b>{fmt(data.totals[k])}</b>
+                    <b>{fmt(data.totals[k] ?? 0)}</b>
                   </p>
                 ))}
                 {tab === 1 &&
@@ -465,11 +643,23 @@ export default function Admin() {
                       <b>{f._count}</b>
                     </p>
                   ))}
+                {tab === 1 && (
+                  <p>
+                    Rızalı GPS gözlemleri
+                    <b className={gps.status === 'CONSENTED_OBSERVED' ? 'mint' : 'amber'}>
+                      {gps.status === 'CONSENTED_OBSERVED'
+                        ? `${gps.observations.length} kayıt`
+                        : 'UNAVAILABLE'}
+                    </b>
+                  </p>
+                )}
                 {tab === 2 &&
-                  group(rows, (r) => r.mode).map((g) => (
+                  group(rows, (r) => r.mode, metricMode).map((g) => (
                     <p key={g.name}>
                       {g.name}
-                      <b>{fmt(g.n)}</b>
+                      <b>
+                        {fmt(Math.round(g.n))} {unit}
+                      </b>
                     </p>
                   ))}
                 {tab === 3 && !!total && (
@@ -484,31 +674,85 @@ export default function Admin() {
                     </b>
                   </p>
                 )}
+                {tab === 3 &&
+                  data.disputes?.map((d) => (
+                    <p key={d.status}>
+                      Uyuşmazlık · {d.status}
+                      <b>{d._count}</b>
+                    </p>
+                  ))}
+                {tab === 5 && (
+                  <>
+                    <p className="subhead">Kurum sefer defteri (GMV / tenant)</p>
+                    {data.finance.map((f) => (
+                      <p key={f.kind + f.currency}>
+                        {f.kind === 'COST' ? 'Sefer gideri' : 'Sefer geliri'}
+                        <b>
+                          {f._sum.amount} {f.currency}
+                        </b>
+                      </p>
+                    ))}
+                    <p className="subhead">Platform kurumsal finans (ayrı)</p>
+                    {data.platformFinance?.receivables.map((r) => (
+                      <p key={r.status + r.currency}>
+                        Alacak · {r.status}
+                        <b>
+                          {r.amount ?? '—'} {r.currency} ({r.count})
+                        </b>
+                      </p>
+                    ))}
+                    {data.platformFinance?.supplierBills.map((b) => (
+                      <p key={b.status + b.currency}>
+                        Tedarikçi · {b.status}
+                        <b>
+                          {b.billedMinor ?? '—'} {b.currency} alt birim
+                        </b>
+                      </p>
+                    ))}
+                  </>
+                )}
                 {tab === 6 &&
                   data.reconciled?.map((r) => (
                     <div key={r.currency + r.basis}>
                       <p>
                         Son onaylar · {r.currency} · {r.basis}
-                        <b>n = {r.n}</b>
+                        <b>
+                          n = {r.n} (tam {r.completeCount ?? r.n}, eksik{' '}
+                          {r.incompleteCount ?? 0})
+                        </b>
                       </p>
                       <p>
                         Tahmin / gerçekleşen maliyet
                         <b>
-                          {r.estimated} / {r.actual}
+                          {r.estimated ?? 'UNAVAILABLE'} / {r.actual ?? 'UNAVAILABLE'}
                         </b>
                       </p>
                       <p>
                         Kâr / ortalama mutlak hata
                         <b>
-                          {r.profit} / {r.mae}
+                          {r.profit ?? 'UNAVAILABLE'} / {r.mae ?? 'UNAVAILABLE'}
                         </b>
                       </p>
                     </div>
                   ))}
                 {tab === 7 && !demo && (
-                  <p>
-                    MFA · son denetim<b className="mint">Doğrulandı</b>
-                  </p>
+                  <>
+                    <p>
+                      MFA · son denetim<b className="mint">Doğrulandı</b>
+                    </p>
+                    {data.verifications?.map((v) => (
+                      <p key={v.status}>
+                        Doğrulama · {v.status}
+                        <b>{v._count}</b>
+                      </p>
+                    ))}
+                    {data.approvals?.map((a) => (
+                      <p key={a.state}>
+                        Çift onay · {a.state}
+                        <b>{a._count}</b>
+                      </p>
+                    ))}
+                  </>
                 )}
                 {tab === 8 &&
                   data.cases?.map((c) => (
@@ -517,21 +761,44 @@ export default function Admin() {
                       <b>{c._count}</b>
                     </p>
                   ))}
-                {tab === 9 &&
-                  data.costs?.map((c, i) => (
-                    <p key={i}>
-                      {c.category} · {c.basis}
-                      <b>
-                        {c.amount && c.currency
-                          ? c.amount + ' ' + c.currency + ' alt birim'
-                          : 'UNAVAILABLE'}
-                      </b>
-                    </p>
-                  ))}
+                {tab === 9 && (
+                  <>
+                    {data.costs?.map((c, i) => (
+                      <p key={i}>
+                        {c.category} · {c.basis}
+                        <b>
+                          {c.amount && c.currency
+                            ? c.amount + ' ' + c.currency + ' alt birim'
+                            : 'UNAVAILABLE'}
+                        </b>
+                      </p>
+                    ))}
+                    {data.providers.map((f) => (
+                      <p key={f.providerId + f.status}>
+                        {f.providerId} · {f.status}
+                        <b>
+                          {Math.round(f._avg.latencyMs)} ms · {f._count}
+                        </b>
+                      </p>
+                    ))}
+                    {data.syncRuns?.map((s, i) => (
+                      <p key={s.providerId + i}>
+                        Senkron · {s.providerId} · {s.freshnessStatus}
+                        <b>
+                          {s.status} ({s.durationMs} ms)
+                        </b>
+                      </p>
+                    ))}
+                  </>
+                )}
                 {tab === 10 && data.gates && (
                   <>
                     <p>
                       Ortam<b>{data.gates.environment}</b>
+                    </p>
+                    <p>
+                      Taksonomi sürümü
+                      <b>v{data.gates.taxonomyVersion ?? '2.0.0'}</b>
                     </p>
                     <p>
                       Canlı veri kapısı
@@ -539,24 +806,6 @@ export default function Admin() {
                     </p>
                   </>
                 )}
-                {tab === 5 &&
-                  data.finance.map((f) => (
-                    <p key={f.kind + f.currency}>
-                      {f.kind === 'COST' ? 'Sefer gideri' : 'Sefer geliri'}
-                      <b>
-                        {f._sum.amount} {f.currency}
-                      </b>
-                    </p>
-                  ))}
-                {tab === 9 &&
-                  data.providers.map((f) => (
-                    <p key={f.providerId + f.status}>
-                      {f.providerId} · {f.status}
-                      <b>
-                        {Math.round(f._avg.latencyMs)} ms · {f._count}
-                      </b>
-                    </p>
-                  ))}
                 <p>
                   {missing[tab]}
                   <b className="amber">UNAVAILABLE</b>
@@ -569,7 +818,7 @@ export default function Admin() {
                     İlan<b>{fmt(total)}</b>
                   </div>
                   <div>
-                    Bilinen ton<b>{known ? fmt(weight / 1000) : '—'}</b>
+                    Bilinen ton<b>{known ? fmt(totalTonnes) : '—'}</b>
                   </div>
                   <div>
                     Ağırlık kapsamı
@@ -578,27 +827,33 @@ export default function Admin() {
                     </b>
                   </div>
                 </div>
-                {products.map((p) => (
+                {products.slice(0, 10).map((p) => (
                   <button
                     className="line"
                     key={p.name}
                     onClick={() => filter(p.name)}
                   >
-                    {p.name}
-                    <i style={{ width: (p.n / total) * 40 + '%' }} />
-                    {fmt(p.n)}
+                    <span>{p.name}</span>
+                    <i
+                      style={{
+                        width:
+                          (p.n / Math.max(1, products[0]?.n ?? 1)) * 40 + '%',
+                      }}
+                    />
+                    {fmt(Math.round(p.n))} {unit}
                   </button>
                 ))}
                 {!total && <p>Görünür grup yok · UNAVAILABLE</p>}
               </>
             )}
           </article>
+
           <article>
             <h2>
               <Truck />
-              Koridor sıralaması <span>{routes.length} hat</span>
+              Koridor sıralaması ({unit}) <span>{routes.length} hat</span>
             </h2>
-            {routes.map(({ name, list, n }, i) => (
+            {routes.slice(0, 15).map(({ name, list, n }, i) => (
               <button
                 className="route"
                 key={name}
@@ -606,32 +861,35 @@ export default function Admin() {
               >
                 <small>{String(i + 1).padStart(2, '0')}</small>
                 {name}
-                <b>{fmt(n)}</b>
-                <i style={{ width: (n / routes[0].n) * 100 + '%' }} />
+                <b>
+                  {fmt(Math.round(n))} {unit}
+                </b>
+                <i
+                  style={{
+                    width: (n / Math.max(1, routes[0]?.n ?? 1)) * 100 + '%',
+                  }}
+                />
               </button>
             ))}
           </article>
+
           <article>
             <h2>
               <Radio />
-              {tab === 11 ? 'Yük aşamaları' : 'Olay akışı'}
+              {tab === 11 ? 'Ayrı yaşam döngüsü aşamaları' : 'Olay akışı'}
               <span>{demo ? 'DEMO' : '60 sn'}</span>
             </h2>
             {tab === 11
-              ? (
-                  ['n', 'matched', 'started', 'delivered', 'cancelled'] as const
-                ).map((k, i) => (
-                  <p key={k}>
-                    {
-                      [
-                        'Yayınlandı',
-                        'Eşleşti',
-                        'Başladı',
-                        'Teslim edildi',
-                        'İptal edildi',
-                      ][i]
-                    }
-                    <b>{fmt(rows.reduce((s, r) => s + r[k], 0))}</b>
+              ? (data.stageTotals ?? []).map((st) => (
+                  <p key={st.stage}>
+                    {STAGE_LABELS[st.stage] ?? st.stage}
+                    <b>
+                      {metricMode === 'tonnes'
+                        ? st.tonnes !== null
+                          ? `${fmt(st.tonnes)} t`
+                          : 'UNAVAILABLE'
+                        : fmt(st.count)}
+                    </b>
                   </p>
                 ))
               : data.events.map((e, i) => (
@@ -646,10 +904,34 @@ export default function Admin() {
           </article>
         </section>
       </div>
+
       <footer>
-        FreightOS · {demo ? 'Sentetik veri' : 'Seçili kurum'} · FIE v1 · n ≥ 5 /
-        grup · {data.truncated ? 'İlk 2.000 grup' : 'Kısmi kapsam'} · Pazar
-        toplamını göstermez <span>GPS · UNAVAILABLE</span>
+        FreightOS · {demo ? 'Sentetik veri' : data.scope === 'PLATFORM_AGGREGATED' ? 'Platform geneli (k≥5)' : 'Seçili kurum'}{' '}
+        · FIE v2 ({data.taxonomy?.subcategoryCount ?? 128} alt kategori) ·{' '}
+        {data.coverage
+          ? `Bastırılan ${data.coverage.suppressedCells} hücre · Kapsam %${data.coverage.weightCoveragePct ?? '—'}`
+          : 'Kısmi kapsam'}{' '}
+        · Pazar toplamını göstermez
+        {!demo && data.coverage && (
+          <span className="pager">
+            <button
+              aria-label="Önceki sayfa"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              <ChevronLeft size={13} />
+            </button>
+            S.{page}
+            <button
+              aria-label="Sonraki sayfa"
+              disabled={!data.coverage.truncated}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              <ChevronRight size={13} />
+            </button>
+          </span>
+        )}
+        <span>GPS · {gps.status === 'CONSENTED_OBSERVED' ? 'CONSENTED' : 'UNAVAILABLE'}</span>
       </footer>
     </main>
   );

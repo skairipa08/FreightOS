@@ -323,3 +323,8 @@ Mevcut `@freightos/routing`, CPIE, `ServiceMeterEvent`, `LocalMail` ve `driver-p
 ## [ADMIN-01](ADMIN-01.md) · 2026-12-24
 
 Partial · audited MFA access, province flows, cohort metrics, cost snapshots and CSV/XLSX. Precise GPS and platform financial KPIs unavailable.
+
+
+## [ADMIN-01-FIX](ADMIN-01-FIX-REPORT.md) · 2026-12-25
+
+Kısmi · Değişmez yaşam döngüsü olayları, artımlı toplulaştırma, 128 alt kategorili Türkçe ürün taksonomisi, sürümlü sözlük geçmişi, `k >= 5` + fark korumalı platform geneli özet (`PLATFORM_ANALYTICS_ADMIN_USER_IDS`), rızalı GPS okuma (`UNAVAILABLE` korumalı), ayrıştırılmış `EXTERNAL_BENCHMARK` adaptörleri ve `İlan / Ton` yönlü harita eklendi. Çok bacaklı kısmi rezervasyon şeması, canlı ticari GPS, PTV/HERE ve tam kurumsal SaaS MRR/ARR kapalıdır.

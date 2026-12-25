@@ -50,3 +50,8 @@ Versioned pricing, organization terms, metering, administration and reporting ar
 ## [ADMIN-01](ADMIN-01.md) · 2026-12-24
 
 Added /admin, an isolated synthetic preview, two admin read/export paths, category review and the 202612240001_admin_fie migration.
+
+
+## [ADMIN-01-FIX](ADMIN-01-FIX-REPORT.md) · 2026-12-25
+
+`202612250001_admin_fie_fix` ile değişmez gözlem anlık görüntüleri (`fie_observation_snapshots_v2`), idempotent yaşam döngüsü olayları (`fie_lifecycle_events_v2`), artımlı `fie_daily_rollup_v2`, kademeli silme yayılımı ve `fie_dictionary_history_v2` eklendi. 14 kategori / 128 alt kategorili Türkçe ürün taksonomisi (`fie-taxonomy.ts`), çevrimdışı TÜİK/Eurostat/KGM adaptörleri (`fie-public-adapters.ts`), ayrı yetkili platform geneli `k >= 5` + fark korumalı analitik (`GET /api/v1/admin/platform-overview`), rızalı GPS okuma (`GET /api/v1/admin/gps-observations`) ve `İlan / Ton` geçişli yönlü harita/arayüz tamamlandı.

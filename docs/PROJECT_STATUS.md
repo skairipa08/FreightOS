@@ -50,3 +50,8 @@ Versioned pricing, organization terms, metering, administration and reporting ar
 ## [ADMIN-01](ADMIN-01.md) · 2026-12-24
 
 Draft PR #66 adds a tenant-scoped elevated console. Product coverage remains incomplete. Release gates unchanged.
+
+
+## [ADMIN-01-FIX](ADMIN-01-FIX-REPORT.md) · 2026-12-25
+
+Taslak PR #66 (`codex/admin-01`) üzerinde ADMIN-01 bağımsız inceleme bulguları kapatıldı. Derleme, tip denetimi, lint, 189 birim, 2 hedefli entegrasyon ve 2 admin Playwright E2E testi geçti. Yayın kapıları değiştirilmedi (`LIVE_DATA_PRODUCTION_GATE=false`).

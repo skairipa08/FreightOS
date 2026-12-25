@@ -116,17 +116,18 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   assert.equal(row.n,5);
   assert.equal(row.kg,6170);
   assert.equal(row.rate,'1234.51');
-  assert.equal(row.product,'Metal');
+  assert.equal(row.product,'Metal ve maden · Çelik sac ve rulo');
+  assert.equal(row.productCode,'METAL.CELIK_SAC');
   assert.equal(row.offers,1);
   await http.post(api+'/admin/workbook').set(alice)
-    .send({city:'Bursa',product:'Metal',vehicle:'',month:'',q:''})
+    .send({city:'Bursa',product:'Metal ve maden · Çelik sac ve rulo',vehicle:'',month:'',q:''})
     .expect('Content-Type',/spreadsheetml/).expect(201);
   await db.marketplaceListing.update({where:{id:listingId},data:{publishedAt:new Date('2010-01-01T00:00:00Z')}});
   assert.deepEqual((await monitor().expect(200)).body.rows,[]);
   await db.marketplaceListing.update({where:{id:listingId},data:{publishedAt}});
   assert.ok(!observed.text.includes(foreign.id));
   await http.post(api+'/admin/dictionary').set(alice).send({category:'Sanayi',product:'Tekstil'}).expect(201);
-  assert.equal((await monitor().expect(200)).body.rows[0].product,'Tekstil');
+  assert.equal((await monitor().expect(200)).body.rows[0].product,'Tekstil ve hazır giyim · Tekstil ürünleri (genel)');
   await db.marketplaceListing.delete({where:{id:fixtures[1].id}});
   assert.deepEqual((await monitor().expect(200)).body.rows,[]);
   assert.deepEqual(await db.$queryRaw`SELECT listing FROM fie_publication_v1 WHERE listing=${fixtures[1].id}::uuid`,[]);

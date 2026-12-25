@@ -340,6 +340,70 @@
 .command.locked a {
   color: var(--green);
 }
+.command .cyan {
+  color: #39bded;
+}
+.command .metric-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+  background: #10171e;
+}
+.command .metric-toggle button {
+  border: 0;
+  border-radius: 0;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.command .subhead {
+  font: 11px var(--fos-font-mono);
+  color: var(--green);
+  background: #0f1c20;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.command .atlas .legend {
+  position: absolute;
+  bottom: 26px;
+  left: 12px;
+  display: flex;
+  gap: 12px;
+  font: 10px var(--fos-font-mono);
+  color: #b7c6d0;
+  background: #08121acc;
+  padding: 3px 8px;
+  border: 1px solid #243745;
+  border-radius: 3px;
+}
+.command .pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+}
+.command .pager button {
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.command .line span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.command .line {
+  white-space: nowrap;
+}
+.command .line i {
+  flex: 0 0 auto;
+  max-width: 30%;
+}
+.command aside {
+  max-width: 340px;
+}
 @media (max-width: 1050px) {
   .command header,
   .command .filters,

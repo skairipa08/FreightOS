@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
-import { Plus, Minus, Maximize, Home, Layers } from 'lucide-react';
+import { Plus, Minus, Maximize, Home, Layers, Navigation } from 'lucide-react';
 import { TURKEY_PROVINCES_81 } from '@freightos/routing/dist/data/turkey-provinces-81';
-import type { Flow } from './data';
+import { metricValue, type Flow, type GpsObservation, type MetricMode } from './data';
+
 const project = ([x, y]: number[]) => [(x - 25) * 50, (43 - y) * 65];
 const provinces = TURKEY_PROVINCES_81.map(({ name, bbox, polys: rings }) => {
   const d = rings
@@ -16,21 +17,30 @@ const provinces = TURKEY_PROVINCES_81.map(({ name, bbox, polys: rings }) => {
   const [x, y] = project([(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2]);
   return { name, d, x, y };
 });
+
 export function Atlas({
   rows,
   select,
   city,
+  metricMode = 'count',
+  gpsObservations = [],
+  gpsStatus = 'UNAVAILABLE',
 }: {
   rows: Flow[];
   select: (city: string) => void;
   city: string;
+  metricMode?: MetricMode;
+  gpsObservations?: GpsObservation[];
+  gpsStatus?: 'CONSENTED_OBSERVED' | 'UNAVAILABLE';
 }) {
-  const [zoom, setZoom] = useState(1),
-    [offset, move] = useState([0, 0]),
-    [heat, toggle] = useState(false),
-    [roads, setRoads] = useState('');
+  const [zoom, setZoom] = useState(1);
+  const [offset, move] = useState([0, 0]);
+  const [heat, toggle] = useState(false);
+  const [showGps, toggleGps] = useState(false);
+  const [roads, setRoads] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<number[]>([]);
+
   useEffect(() => {
     void fetch('/turkey-roads.geojson')
       .then((r) => r.json())
@@ -49,23 +59,34 @@ export function Atlas({
       )
       .catch(() => setRoads(''));
   }, []);
-  const counts = new Map<string, number>(),
-    links = new Map<string, number>();
+
+  const counts = new Map<string, number>();
+  const links = new Map<string, number>();
   for (const r of rows) {
-    if (r.oc === 'TR') counts.set(r.origin, (counts.get(r.origin) || 0) + r.n);
-    if (r.dc === 'TR')
-      counts.set(r.destination, (counts.get(r.destination) || 0) + r.n);
+    const val = metricValue(r, metricMode);
+    if (r.oc === 'TR') counts.set(r.origin, (counts.get(r.origin) || 0) + val);
+    if (r.dc === 'TR') counts.set(r.destination, (counts.get(r.destination) || 0) + val);
     if (r.oc === 'TR' && r.dc === 'TR') {
       const k = r.origin + '|' + r.destination;
-      links.set(k, (links.get(k) || 0) + r.n);
+      links.set(k, (links.get(k) || 0) + val);
     }
   }
   const max = Math.max(1, ...counts.values());
+  const maxLink = Math.max(1, ...links.values());
+  const unitLabel = metricMode === 'tonnes' ? 't' : 'ilan';
+
   return (
     <div ref={ref} className="atlas">
       <div className="tools">
         <button onClick={() => toggle(!heat)} aria-pressed={heat}>
           <Layers size={14} /> {heat ? 'Yoğunluk' : 'Akış'}
+        </button>
+        <button
+          onClick={() => toggleGps(!showGps)}
+          aria-pressed={showGps}
+          title="Yalnızca rızalı GPS gözlemlerini gösterir"
+        >
+          <Navigation size={13} /> GPS {gpsStatus === 'CONSENTED_OBSERVED' ? `(${gpsObservations.length})` : '· YOK'}
         </button>
         <button
           aria-label="Yakınlaştır"
@@ -102,7 +123,7 @@ export function Atlas({
       </div>
       <svg
         viewBox="0 -35 1020 570"
-        aria-label="Türkiye yük akışları"
+        aria-label="Türkiye yönlü yük akışları"
         onPointerDown={(e) => {
           drag.current = [e.clientX, e.clientY, ...offset];
         }}
@@ -115,27 +136,17 @@ export function Atlas({
         onPointerUp={() => (drag.current = [])}
       >
         <defs>
-          <pattern
-            id="grid"
-            width="50"
-            height="50"
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d="M0 50V0H50"
-              fill="none"
-              stroke="#213442"
-              strokeWidth=".6"
-            />
+          <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
+            <path d="M0 50V0H50" fill="none" stroke="#213442" strokeWidth=".6" />
           </pattern>
+          <marker id="arrow-out" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#43f3b1" />
+          </marker>
+          <marker id="arrow-in" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#39bded" />
+          </marker>
         </defs>
-        <rect
-          width="4000"
-          height="4000"
-          x="-1500"
-          y="-1500"
-          fill="url(#grid)"
-        />
+        <rect width="4000" height="4000" x="-1500" y="-1500" fill="url(#grid)" />
         <g
           transform={
             'translate(' +
@@ -148,18 +159,10 @@ export function Atlas({
           }
         >
           <g fill="#577283" fontSize="12" letterSpacing="5">
-            <text x="450" y="28">
-              KARADENİZ
-            </text>
-            <text x="240" y="504">
-              AKDENİZ
-            </text>
-            <text x="680" y="449">
-              SURİYE
-            </text>
-            <text x="853" y="91">
-              GÜRCİSTAN
-            </text>
+            <text x="450" y="28">KARADENİZ</text>
+            <text x="240" y="504">AKDENİZ</text>
+            <text x="680" y="449">SURİYE</text>
+            <text x="853" y="91">GÜRCİSTAN</text>
           </g>
           {provinces.map((p) => (
             <path
@@ -171,9 +174,7 @@ export function Atlas({
                 city === p.name
                   ? '#117a68'
                   : heat && counts.has(p.name)
-                    ? 'rgba(25,230,162,' +
-                      (0.12 + (0.7 * Number(counts.get(p.name))) / max) +
-                      ')'
+                    ? 'rgba(25,230,162,' + (0.14 + (0.72 * Number(counts.get(p.name))) / max) + ')'
                     : '#17232e'
               }
               onClick={() => select(p.name)}
@@ -195,11 +196,15 @@ export function Atlas({
             Array.from(links)
               .sort((a, b) => b[1] - a[1])
               .slice(0, 70)
-              .map(([key, n], i) => {
-                const [a, b] = key
-                  .split('|')
-                  .map((s) => provinces.find((p) => p.name === s));
+              .map(([key, val], i) => {
+                const [originName, destName] = key.split('|');
+                const a = provinces.find((p) => p.name === originName);
+                const b = provinces.find((p) => p.name === destName);
                 if (!a || !b) return null;
+                const isOut = city && originName === city;
+                const isIn = city && destName === city;
+                const stroke = isOut ? '#43f3b1' : isIn ? '#39bded' : i < 4 ? '#43f3b1' : '#39bded';
+                const opacity = city && !isOut && !isIn ? 0.2 : 0.85;
                 return (
                   <path
                     key={key}
@@ -217,33 +222,44 @@ export function Atlas({
                       ' ' +
                       b.y
                     }
-                    stroke={i < 4 ? '#43f3b1' : '#39bded'}
-                    strokeWidth={1 + (2 * n) / max}
-                    strokeOpacity=".8"
+                    stroke={stroke}
+                    strokeWidth={1 + (2.6 * val) / maxLink}
+                    strokeOpacity={opacity}
                     fill="none"
+                    markerEnd={isOut ? 'url(#arrow-out)' : isIn ? 'url(#arrow-in)' : undefined}
                   >
                     <title>
-                      {key.replace('|', ' → ')} · {n}
+                      {originName} → {destName} · {Math.round(val).toLocaleString('tr-TR')} {unitLabel}
                     </title>
                   </path>
                 );
               })}
+          {showGps &&
+            gpsStatus === 'CONSENTED_OBSERVED' &&
+            gpsObservations.map((obs) => {
+              const [gx, gy] = project([obs.lng, obs.lat]);
+              return (
+                <g key={obs.id} transform={`translate(${gx} ${gy})`}>
+                  <circle
+                    r={obs.freshness === 'FRESH' ? 5 : 4}
+                    fill={obs.freshness === 'FRESH' ? '#ffbf55' : '#95a9b7'}
+                    stroke="#05090d"
+                    strokeWidth="1.5"
+                  />
+                  <title>
+                    GPS · {obs.eventType} · {obs.freshness} ({obs.ageMinutes} dk)
+                  </title>
+                </g>
+              );
+            })}
           {provinces.map((p) => {
-            const n = counts.get(p.name);
-            if (!n && zoom < 1.8) return null;
-            const r = 3 + 7 * Math.sqrt((n || 0) / max);
+            const val = counts.get(p.name);
+            if (!val && zoom < 1.8) return null;
+            const r = 3 + 7 * Math.sqrt((val || 0) / max);
             return (
               <g
                 key={p.name}
-                transform={
-                  'translate(' +
-                  p.x +
-                  ' ' +
-                  p.y +
-                  ') scale(' +
-                  1 / Math.sqrt(zoom) +
-                  ')'
-                }
+                transform={`translate(${p.x} ${p.y}) scale(${1 / Math.sqrt(zoom)})`}
                 onClick={() => select(p.name)}
               >
                 <circle r={r * 2} fill="#35eebb30" />
@@ -261,16 +277,23 @@ export function Atlas({
                   {p.name}
                 </text>
                 <title>
-                  {p.name} · {n ?? '—'}
+                  {p.name} · {val !== undefined ? `${Math.round(val).toLocaleString('tr-TR')} ${unitLabel}` : '—'}
                 </title>
               </g>
             );
           })}
         </g>
       </svg>
+      <div className="legend">
+        <span><b className="mint">●</b> Giden akış</span>
+        <span><b style={{ color: '#39bded' }}>●</b> Gelen akış</span>
+        <span>Ölçüt: {metricMode === 'tonnes' ? 'Bilinen ton' : 'İlan adedi'}</span>
+        {showGps && gpsStatus === 'UNAVAILABLE' && (
+          <span className="amber">Rızalı GPS gözlemi yok · UNAVAILABLE</span>
+        )}
+      </div>
       <small>
-        © OpenStreetMap katkıcıları · ODbL · Şematik akışlar, navigasyon için
-        kullanılamaz
+        © OpenStreetMap katkıcıları · ODbL · Şematik yönlü akışlar; kamyon navigasyonu olarak kullanılamaz
       </small>
     </div>
   );

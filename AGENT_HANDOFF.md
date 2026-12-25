@@ -832,3 +832,12 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 ### 2026-12-24T18:12:38.136992+03:00 · Codex · ADMIN-01 · REVIEW_REQUIRED
 
 D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. Draft PR #66. See [validation and open scope](docs/ADMIN-01-REPORT.md). No deployment or gate changes.
+
+
+### 2026-12-25T21:55:00+03:00 · Antigravity · ADMIN-01-FIX · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-01` (`65c7209` → ADMIN-01-FIX) → [Taslak PR #66](https://github.com/skairipa08/FreightOS/pull/66). `main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı.
+- **Kapsam:** `202612250001_admin_fie_fix` (değişmez gözlem anlık görüntüleri, idempotent yaşam döngüsü olayları, artımlı `fie_daily_rollup_v2`, silme yayılımı, `fie_dictionary_history_v2`, `fie_external_benchmarks_v1`), 14 kategori / 128 alt kategorili Türkçe ürün taksonomisi (`fie-taxonomy.ts`), çevrimdışı TÜİK/Eurostat/KGM adaptörleri (`fie-public-adapters.ts`), ayrı yetkili platform geneli `k >= 5` + fark korumalı analitik (`platform-overview`), rızalı GPS okuma (`gps-observations`), mutabakat ve operasyon panelleri, `İlan / Ton` geçişli yönlü harita ve sentetik 1920×1080 / 1440×900 ekran görüntüleri (`docs/screenshots/admin-01-fix/`).
+- **Doğrulama:** `pnpm build` PASS (57 rota), `pnpm typecheck` PASS, `pnpm lint` PASS (0 hata), `pnpm test` `189/189` PASS, migration `36/36` (`freightos` + `freightos_test`), `security.integration.test.js` + `admin-fie-fix.integration.test.js` `2/2` PASS, `tests/e2e/admin.spec.ts` `2/2` PASS.
+- **Açık sınırlar:** Aktif rezervasyon/sefer `1:1` kısıtı nedeniyle çok bacaklı kısmi teslim senaryosu şema genişlemesini bekler; canlı ticari GPS, PTV/HERE, kurumsal SaaS MRR/ARR ve `LIVE_DATA_PRODUCTION_GATE` kapalıdır. Ayrıntılar: [docs/ADMIN-01-FIX-REPORT.md](docs/ADMIN-01-FIX-REPORT.md).
+- **Sonraki adım:** Kullanıcı incelemesinin ardından `ADMIN-02` (Veri ve Finansal Temel) sprintine geçilebilir.
