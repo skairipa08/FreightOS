@@ -78,6 +78,16 @@ const schema = z.object({
   PROVIDER_UNIT_COST_SMS_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
   PROVIDER_UNIT_COST_EMAIL_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
   PROVIDER_UNIT_COST_STORAGE_MINOR: z.string().regex(/^\d{1,9}$/).transform(Number).pipe(z.number().int().nonnegative()).optional(),
+  OLLAMA_BASE_URL: z.string().trim().min(1).optional(),
+  OLLAMA_APPROVED_MODEL: z.string().trim().min(1).optional(),
+  OLLAMA_REMOTE_ENABLED: z.enum(['true', 'false']).default('false'),
+  OLLAMA_REMOTE_BASE_URL: z.string().trim().min(1).optional(),
+  OLLAMA_REMOTE_AUTH_TOKEN: z.string().trim().min(1).optional(),
+  OLLAMA_REMOTE_ALLOWED_HOSTS: z.string().trim().optional(),
+  OLLAMA_REMOTE_APPROVED_MODEL: z.enum(['qwen3:14b', 'gpt-oss:20b']).optional(),
+  OLLAMA_REMOTE_TIMEOUT_MS: z.string().regex(/^\d{4,5}$/).transform(Number).pipe(z.number().int().min(2000).max(60000)).default(25000),
+  OLLAMA_REMOTE_MAX_CONCURRENCY: z.string().regex(/^[1-4]$/).transform(Number).pipe(z.number().int().min(1).max(4)).default(2),
+  AI_REMOTE_PRODUCTION_GATE: z.enum(['true', 'false']).default('false'),
 });
 
 export function readConfig(env: NodeJS.ProcessEnv) {
@@ -108,6 +118,9 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     )
   ) {
     throw new Error('Üretimde FIXTURE routing/weather adaptörü etkinleştirilemez');
+  }
+  if (config.NODE_ENV === 'production' && config.OLLAMA_REMOTE_ENABLED === 'true') {
+    throw new Error('Üretimde deneysel uzak Colab Ollama adaptörü etkinleştirilemez');
   }
   const allowFixture =
     config.NODE_ENV !== 'production' && config.ROUTING_ALLOW_FIXTURE === 'true';
@@ -220,6 +233,18 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       smsMinor: config.PROVIDER_UNIT_COST_SMS_MINOR ?? null,
       emailMinor: config.PROVIDER_UNIT_COST_EMAIL_MINOR ?? null,
       storageMinor: config.PROVIDER_UNIT_COST_STORAGE_MINOR ?? null,
+    },
+    ai: {
+      localBaseUrl: config.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434',
+      localApprovedModel: config.OLLAMA_APPROVED_MODEL ?? null,
+      remoteEnabled: config.NODE_ENV !== 'production' && config.OLLAMA_REMOTE_ENABLED === 'true',
+      remoteBaseUrl: config.OLLAMA_REMOTE_BASE_URL ?? null,
+      remoteAuthToken: config.OLLAMA_REMOTE_AUTH_TOKEN ?? null,
+      remoteAllowedHosts: config.OLLAMA_REMOTE_ALLOWED_HOSTS ?? '',
+      remoteApprovedModel: config.OLLAMA_REMOTE_APPROVED_MODEL ?? null,
+      remoteTimeoutMs: config.OLLAMA_REMOTE_TIMEOUT_MS,
+      remoteMaxConcurrency: config.OLLAMA_REMOTE_MAX_CONCURRENCY,
+      remoteProductionGateOpen: false as const,
     },
   };
 }

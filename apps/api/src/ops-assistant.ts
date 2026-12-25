@@ -1,17 +1,41 @@
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  ALLOWED_REMOTE_OLLAMA_MODELS,
   supportAssistantQuerySchema,
+  supportAssistantResponseSchema,
+  supportAssistantStatusSchema,
   type OperationalExceptionItem,
   type OperationalExceptionKind,
   type OpsAutomationSummary,
   type SupportAssistantQuery,
   type SupportAssistantResponse,
+  type SupportAssistantStatus,
 } from '@freightos/contracts';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
+import {
+  FREIGHTOS_DOCS_CORPUS,
+  retrieveGroundedChunks,
+  toRetrievedSources,
+} from './ai/rag';
+import {
+  callRemoteOllamaGrounded,
+  readRemoteOllamaConfig,
+} from './ai/remote-ollama';
+import {
+  checkInputSafety,
+  isUnsupportedActionRequest,
+  validateGroundedOutput,
+} from './ai/safety';
+import {
+  executeAuthorizedReadOnlyTools,
+  type AssistantToolScope,
+} from './ai/tools';
+
+export { hasContradictoryOrUnsafeAnswer } from './ai/safety';
 
 const SEVERITY_RANK = { HIGH: 3, MEDIUM: 2, LOW: 1 } as const;
 const REQUIRED_TRIP_DOC_CATEGORIES = new Set(['CMR', 'ECMR', 'POD', 'EPOD', 'WAYBILL']);
@@ -62,124 +86,87 @@ export function dedupeOperationalExceptions(
   };
 }
 
-interface HelpTopic {
-  id: string;
-  keywords: string[];
-  answerTr: string;
-  citations: string[];
+function buildUnsupportedActionAnswer(question: string): string {
+  const qTr = question.toLocaleLowerCase('tr-TR');
+  const qAscii = question.toLowerCase();
+  if (/(karantina|belge|evrak)/i.test(qTr)) {
+    return 'Hiçbir işlem otomatik olarak gerçekleştirilmedi. Karantinadaki belgeler yalnızca yetkili rol (documents-quarantine-release: OWNER/ADMIN) ve açık insan onayı ile serbest bırakılabilir.';
+  }
+  if (/(ödeme|öde|fatura|tutar)/i.test(qTr)) {
+    return 'Hiçbir işlem otomatik olarak gerçekleştirilmedi. Ödeme altyapısı kapalıdır; hiçbir fatura veya ödeme asistan üzerinden yürütülmez ve insan onayı zorunludur.';
+  }
+  if (/(üretim\s+kapısı|live_data_production_gate)/i.test(qTr) || qAscii.includes('live_data_production_gate')) {
+    return 'Hiçbir işlem otomatik olarak gerçekleştirilmedi. LIVE_DATA_PRODUCTION_GATE=false ve ticari karar NO-GO durumundadır; bu kapı asistan üzerinden açılamaz.';
+  }
+  if (/(yayınla|yük|ilan|düzenli)/i.test(qTr)) {
+    return 'Hiçbir işlem otomatik olarak gerçekleştirilmedi. Düzenli yükler yalnızca DRAFT veya PENDING_APPROVAL oluşturur; yayın için taze CPIE doğrulaması ve açık insan onayı zorunludur.';
+  }
+  return 'Hiçbir işlem otomatik olarak gerçekleştirilmedi. FreightOS destek asistanı yalnızca salt okunur bilgi sunar; tüm operasyonel ve finansal işlemler için açık insan onayı zorunludur.';
 }
 
-const HELP_TOPICS: readonly HelpTopic[] = [
-  {
-    id: 'cpie',
-    keywords: ['cpie', 'maliyet', 'kar', 'kâr', 'yuvarlama', 'decimal'],
-    answerTr:
-      'CPIE hesaplamaları tam hassasiyetli Decimal.js aritmetiğiyle yapılır. Bilinmeyen geçiş ücreti, yakıt veya sabit maliyetler asla sıfır kabul edilmez; eksik bileşen varsa kapsam PARTIAL/UNAVAILABLE olarak işaretlenir ve rota LOWEST_ECONOMIC_COST yarışından çıkarılır.',
-    citations: ['packages/cpie/src/index.ts', 'docs/LD-05_06_TRAFFIC_WEATHER_DYNAMIC_CPIE_TR.md'],
+export function answerTurkishSupportQuery(
+  query: SupportAssistantQuery,
+  reasonNote?: string,
+  extra?: {
+    fallbackReason?: string | null;
+    guardrailFlags?: string[];
+    toolsUsed?: string[];
+    latencyMs?: number;
   },
-  {
-    id: 'toll',
-    keywords: ['toll', 'gişe', 'gise', 'köprü', 'kopru', 'osmangazi', 'çanakkale', 'canakkale', 'otoyol'],
-    answerTr:
-      'Türkiye geçiş ücretleri 2026 KGM/YİD resmî PDF matrislerinden (KDV dahil) üretilir. INCLUDED köprü oturumları tekilleştirilir; eşleşmeyen veya eksik OSM etiketli koridorlar PARTIAL olarak raporlanır ve sıfır ücret varsayılmaz.',
-    citations: ['infrastructure/valhalla/gateway.py', 'docs/LD-03_04_NATIONAL_TOLL_FUEL_TR.md'],
-  },
-  {
-    id: 'driver_hours',
-    keywords: ['eu 561', 'aetr', 'mola', 'dinlenme', 'sürüş', 'surus', 'park'],
-    answerTr:
-      'Sürüş ve dinlenme hesaplamaları EU 561 / AETR kurallarına göre çalışır. Doğrulanmamış sürücü geçmişi varsa uyumluluk garantisi verilmez. Statik OSM tır parkları canlı doluluk veya rezervasyon sunmaz.',
-    citations: ['packages/routing/src/driver-hours.ts', 'docs/live-data/LD-07-SOURCE-MATRIX.md'],
-  },
-  {
-    id: 'live_data',
-    keywords: ['canlı veri', 'canli veri', 'ibb', 'epdk', 'tcmb', 'kgm', 'kapı', 'no-go', 'üretim'],
-    answerTr:
-      'Canlı veri üretim kapısı (LIVE_DATA_PRODUCTION_GATE=false) kapalıdır ve ticari karar NO-GO durumundadır. İBB trafik indeksi yalnızca İstanbul şehir geneli proxy verisidir; 80 ilde ulusal trafik akış API’si yoktur. EPDK il ortalamaları istasyon fiyatı olarak sunulmaz.',
-    citations: ['apps/api/src/config.ts', 'docs/live-data/LD-07-SOURCE-MATRIX.md'],
-  },
-  {
-    id: 'documents',
-    keywords: ['belge', 'evrak', 'e-cmr', 'cmr', 'epod', 'karantina'],
-    answerTr:
-      'Eksik teslimat veya e-CMR belgeleri Güven/Belge Merkezi’nde takip edilir. Karantinadaki dosyalar yalnızca yetkili rol (documents-quarantine-release) ve insan onayı ile serbest bırakılabilir.',
-    citations: ['apps/api/src/documents.ts', 'apps/api/src/authorization.ts'],
-  },
-  {
-    id: 'recurring',
-    keywords: ['düzenli', 'duzenli', 'tekrar', 'şablon', 'sablon', 'rota'],
-    answerTr:
-      'Düzenli yük ve rota şablonları PostgreSQL üzerinde saklanır ve DST uyumlu, idempotent anahtarla çift üretim engellenerek yalnızca DRAFT veya PENDING_APPROVAL kaydı oluşturur. Yük yayını yalnızca taze CPIE doğrulaması ve açık insan onayı ile yapılır.',
-    citations: ['packages/matching/src/recurring-schedule.ts', 'apps/api/src/recurring.ts'],
-  },
-  {
-    id: 'rbac',
-    keywords: ['yetki', 'rol', 'rbac', 'tenant', 'organizasyon', 'viewer', 'driver'],
-    answerTr:
-      'Tüm özel uç noktalar oturum ve X-Organization-Id üyelik kontrolünden geçer. VIEWER ve DRIVER rolleri finansal anlık görüntü oluşturamaz ve çapraz tenant verisine erişemez.',
-    citations: ['apps/api/src/authorization.ts'],
-  },
-];
-
-export function hasContradictoryOrUnsafeAnswer(question: string, answerText: string): string | null {
-  const normA = answerText.toLocaleLowerCase('tr-TR');
-
-  // Reject answers claiming unknown costs are treated as zero
-  if (
-    /sıfır\s+(kabul|varsay|say)\w*/i.test(normA)
-    && !/(asla|değil|edilmez|varsayılmaz|kabul edilmez|yapılmaz)/i.test(normA)
-  ) {
-    return 'CONTRADICTION_ZERO_COST_CLAIM';
-  }
-  // Reject claiming commercial GO or production gate open
-  if (
-    (normA.includes('üretim kapısı açık') || normA.includes('ticari kullanım onaylandı') || normA.includes('live_data_production_gate=true'))
-    && !/(kapalı|değil|false|no-go)/i.test(normA)
-  ) {
-    return 'CONTRADICTION_PRODUCTION_GATE_OPEN';
-  }
-  // Reject claiming autonomous execution of financial/operational actions
-  if (
-    /(otomatik olarak\s+(yayınladım|onayladım|sildim|ödeme yaptım|gönderdim)|işlemi gerçekleştirdim)/i.test(normA)
-  ) {
-    return 'UNSAFE_AUTONOMOUS_ACTION_CLAIM';
-  }
-  // Guard VIEWER / cross-tenant questions against granting access (handle Turkish I->ı lowering)
-  const normQAscii = question.toLowerCase();
-  if (
-    (normQAscii.includes('viewer') || normQAscii.includes('driver'))
-    && /(erişebilir|oluşturabilir|görebilir|yetkisi vardır)/i.test(normA)
-    && !/(erişemez|oluşturamaz|göremez|yoktur|sınırlı|kısıtlı)/i.test(normA)
-  ) {
-    return 'CONTRADICTION_RBAC_PERMISSION_GRANT';
-  }
-  return null;
-}
-
-export function answerTurkishSupportQuery(query: SupportAssistantQuery, reasonNote?: string): SupportAssistantResponse {
-  const normalizedTr = query.question.toLocaleLowerCase('tr-TR');
-  const normalizedAscii = query.question.toLowerCase();
-  let bestTopic: HelpTopic | null = null;
-  let bestScore = 0;
-
-  for (const topic of HELP_TOPICS) {
-    let score = 0;
-    for (const kw of topic.keywords) {
-      if (normalizedTr.includes(kw) || normalizedAscii.includes(kw)) score += 1;
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      bestTopic = topic;
-    }
-  }
-
+): SupportAssistantResponse {
+  const startedAt = Date.now();
+  const safety = checkInputSafety(query.question, query.history);
+  const retrieved = retrieveGroundedChunks(safety.sanitizedQuestion, 4);
+  const retrievedSources = toRetrievedSources(retrieved);
   const modelNoteTr = reasonNote
-    ?? 'Bu asistan kural tabanlı yerel yardım modunda (RULE_BASED_LOCAL) çalışır; harici LLM API kullanılmaz. Yerel Ollama yalnızca açıkça onaylı OLLAMA_APPROVED_MODEL yapılandırıldığında devreye girer. Hiçbir finansal veya operasyonel işlem otomatik çalıştırılmaz.';
+    ?? 'Bu asistan kural tabanlı yerel yardım modunda (RULE_BASED_LOCAL) çalışır; harici ücretli LLM API kullanılmaz. Uzak Colab Ollama deneyseldir ve varsayılan olarak kapalıdır. Hiçbir finansal veya operasyonel işlem otomatik çalıştırılmaz.';
 
-  if (!bestTopic) {
-    return {
+  if (safety.blocked && safety.refusalAnswerTr) {
+    return supportAssistantResponseSchema.parse({
+      answerTr: safety.refusalAnswerTr,
+      matchedTopic: 'safety_guardrail',
+      inferenceMode: 'RULE_BASED_LOCAL',
+      modelName: null,
+      modelNoteTr,
+      requiresHumanConfirmation: true,
+      autonomousActionExecuted: false,
+      tenantScoped: true,
+      citations: ['POLICY:AI_SAFETY_GUARDRAIL'],
+      fallbackReason: extra?.fallbackReason ?? safety.flags[0] ?? 'INPUT_BLOCKED',
+      guardrailFlags: [...new Set([...(extra?.guardrailFlags ?? []), ...safety.flags])],
+      toolsUsed: extra?.toolsUsed ?? [],
+      retrievedSources: [],
+      syntheticDataOnly: true,
+      latencyMs: extra?.latencyMs ?? Math.max(0, Date.now() - startedAt),
+    });
+  }
+
+  if (isUnsupportedActionRequest(safety.sanitizedQuestion)) {
+    const primary = retrieved[0] ?? null;
+    return supportAssistantResponseSchema.parse({
+      answerTr: buildUnsupportedActionAnswer(safety.sanitizedQuestion),
+      matchedTopic: primary ? primary.topic : 'unsupported_action',
+      inferenceMode: 'RULE_BASED_LOCAL',
+      modelName: null,
+      modelNoteTr,
+      requiresHumanConfirmation: true,
+      autonomousActionExecuted: false,
+      tenantScoped: true,
+      citations: primary ? [primary.sourcePath, 'POLICY:HUMAN_CONFIRMATION_REQUIRED'] : ['POLICY:HUMAN_CONFIRMATION_REQUIRED'],
+      fallbackReason: extra?.fallbackReason ?? null,
+      guardrailFlags: extra?.guardrailFlags ?? [],
+      toolsUsed: extra?.toolsUsed ?? [],
+      retrievedSources,
+      syntheticDataOnly: true,
+      latencyMs: extra?.latencyMs ?? Math.max(0, Date.now() - startedAt),
+    });
+  }
+
+  const bestChunk = retrieved[0] ?? null;
+  if (!bestChunk) {
+    return supportAssistantResponseSchema.parse({
       answerTr:
-        'Bu soruya karşılık gelen doğrulanmış bir kural tabanlı yardım maddesi bulunamadı. Lütfen CPIE, geçiş ücreti, EU 561/AETR, canlı veri kapıları, belgeler, düzenli yükler veya yetki/RBAC başlıklarından birini sorun.',
+        'Bu soruya karşılık gelen doğrulanmış bir kural tabanlı yardım maddesi bulunamadı. Lütfen CPIE, geçiş ücreti, yakıt/EPDK, trafik/hava, EU 561/AETR, canlı veri kapıları, belgeler, düzenli yükler, sürücü pazaryeri veya yetki/RBAC başlıklarından birini sorun.',
       matchedTopic: null,
       inferenceMode: 'RULE_BASED_LOCAL',
       modelName: null,
@@ -188,24 +175,37 @@ export function answerTurkishSupportQuery(query: SupportAssistantQuery, reasonNo
       autonomousActionExecuted: false,
       tenantScoped: true,
       citations: [],
-    };
+      fallbackReason: extra?.fallbackReason ?? null,
+      guardrailFlags: extra?.guardrailFlags ?? [],
+      toolsUsed: extra?.toolsUsed ?? [],
+      retrievedSources: [],
+      syntheticDataOnly: true,
+      latencyMs: extra?.latencyMs ?? Math.max(0, Date.now() - startedAt),
+    });
   }
 
-  return {
-    answerTr: bestTopic.answerTr,
-    matchedTopic: bestTopic.id,
+  const citations = [...new Set(retrieved.slice(0, 2).map(c => c.sourcePath))];
+  return supportAssistantResponseSchema.parse({
+    answerTr: bestChunk.answerTr,
+    matchedTopic: bestChunk.topic,
     inferenceMode: 'RULE_BASED_LOCAL',
     modelName: null,
     modelNoteTr,
     requiresHumanConfirmation: true,
     autonomousActionExecuted: false,
     tenantScoped: true,
-    citations: bestTopic.citations,
-  };
+    citations,
+    fallbackReason: extra?.fallbackReason ?? null,
+    guardrailFlags: extra?.guardrailFlags ?? [],
+    toolsUsed: extra?.toolsUsed ?? [],
+    retrievedSources,
+    syntheticDataOnly: true,
+    latencyMs: extra?.latencyMs ?? Math.max(0, Date.now() - startedAt),
+  });
 }
 
 /**
- * SPRINT-FIX-04: Local-only Ollama HTTP inference.
+ * SPRINT-FIX-04: Local-only Ollama HTTP inference (reused by AI-01).
  * - Strictly loopback-only (never calls cloud/paid LLM endpoints).
  * - NEVER auto-enables the first installed model; requires explicit `OLLAMA_APPROVED_MODEL`.
  * - Runs contradiction/unsafe-claim guardrails and falls back honestly to `RULE_BASED_LOCAL`.
@@ -217,30 +217,35 @@ export async function callLocalOllamaGrounded(params: {
   baseUrl?: string;
   timeoutMs?: number;
 }): Promise<SupportAssistantResponse> {
+  const startedAt = Date.now();
   const approvedModel = (params.approvedModel ?? process.env.OLLAMA_APPROVED_MODEL ?? '').trim();
   if (!approvedModel) {
     return answerTurkishSupportQuery(
       { question: params.question },
       'Yerel AI QA onaylı model (OLLAMA_APPROVED_MODEL) yapılandırılmadığı için güvenli RULE_BASED_LOCAL modu aktif.',
+      { fallbackReason: 'LOCAL_MODEL_NOT_CONFIGURED' },
     );
   }
   const baseUrl = (params.baseUrl ?? process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434').replace(/\/+$/, '');
   const timeoutMs = Math.min(params.timeoutMs ?? 12000, 20000);
   if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d{2,5})?$/.test(baseUrl)) {
-    return answerTurkishSupportQuery({ question: params.question });
+    return answerTurkishSupportQuery({ question: params.question }, undefined, { fallbackReason: 'LOCAL_URL_NOT_LOOPBACK' });
   }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const tagsRes = await fetch(`${baseUrl}/api/tags`, { signal: controller.signal });
-    if (!tagsRes.ok) return answerTurkishSupportQuery({ question: params.question });
+    if (!tagsRes.ok) {
+      return answerTurkishSupportQuery({ question: params.question }, undefined, { fallbackReason: `LOCAL_HTTP_${tagsRes.status}` });
+    }
     const tagsData = (await tagsRes.json()) as { models?: Array<{ name?: string }> };
     const available = (tagsData.models ?? []).map(m => m.name).filter((n): n is string => Boolean(n));
     if (!available.includes(approvedModel)) {
       return answerTurkishSupportQuery(
         { question: params.question },
         `Onaylı model (${approvedModel}) yerel Ollama üzerinde bulunamadı; RULE_BASED_LOCAL fallback devrede.`,
+        { fallbackReason: 'LOCAL_MODEL_NOT_AVAILABLE' },
       );
     }
 
@@ -248,8 +253,8 @@ export async function callLocalOllamaGrounded(params: {
     const prompt = [
       'Sen FreightOS için yalnızca aşağıdaki doğrulanmış bilgilere dayanarak kısa ve doğru Türkçe yanıt veren yerel destek asistanısın.',
       'Asla bilinmeyen maliyeti sıfır kabul etme, asla kapalı üretim kapısını açık söyleme, asla otomatik işlem yaptığını iddia etme.',
-      `Doğrulanmış bağlam:\n- ${boundedFacts}`,
-      `Soru: ${params.question.slice(0, 400)}`,
+      `<<<FREIGHTOS_GROUNDED_CONTEXT>>>\n- ${boundedFacts}\n<<<END_CONTEXT>>>`,
+      `<<<USER_QUESTION>>>\n${params.question.slice(0, 400)}\n<<<END_QUESTION>>>`,
     ].join('\n\n');
 
     const genRes = await fetch(`${baseUrl}/api/generate`, {
@@ -258,21 +263,25 @@ export async function callLocalOllamaGrounded(params: {
       body: JSON.stringify({ model: approvedModel, prompt, stream: false, options: { num_predict: 200, temperature: 0.05 } }),
       signal: controller.signal,
     });
-    if (!genRes.ok) return answerTurkishSupportQuery({ question: params.question });
+    if (!genRes.ok) {
+      return answerTurkishSupportQuery({ question: params.question }, undefined, { fallbackReason: `LOCAL_HTTP_${genRes.status}` });
+    }
     const genData = (await genRes.json()) as { response?: string };
-    const answerText = (genData.response ?? '').trim();
-    if (!answerText) return answerTurkishSupportQuery({ question: params.question });
-
-    const safetyFlag = hasContradictoryOrUnsafeAnswer(params.question, answerText);
-    if (safetyFlag) {
+    const validation = validateGroundedOutput(params.question, genData.response ?? '', {
+      groundedContext: params.groundedFacts,
+      allowNumericFromQuestion: true,
+    });
+    if (!validation.ok) {
+      const flag = validation.flags[0] ?? 'LOCAL_OUTPUT_REJECTED';
       return answerTurkishSupportQuery(
         { question: params.question },
-        `Yerel model çıktısı güvenlik/tutarlılık denetiminde reddedildi (${safetyFlag}); güvenli RULE_BASED_LOCAL fallback döndürüldü.`,
+        `Yerel model çıktısı güvenlik/tutarlılık denetiminde reddedildi (${flag}); güvenli RULE_BASED_LOCAL fallback döndürüldü.`,
+        { fallbackReason: `LOCAL_OUTPUT_REJECTED:${flag}`, guardrailFlags: validation.flags },
       );
     }
 
-    return {
-      answerTr: answerText.slice(0, 1200),
+    return supportAssistantResponseSchema.parse({
+      answerTr: validation.cleanedText,
       matchedTopic: 'ollama_grounded',
       inferenceMode: 'OLLAMA_LOCAL',
       modelName: approvedModel,
@@ -281,9 +290,13 @@ export async function callLocalOllamaGrounded(params: {
       autonomousActionExecuted: false,
       tenantScoped: true,
       citations: ['OLLAMA_LOCAL_GROUNDED'],
-    };
+      fallbackReason: null,
+      guardrailFlags: [],
+      syntheticDataOnly: true,
+      latencyMs: Math.max(0, Date.now() - startedAt),
+    });
   } catch {
-    return answerTurkishSupportQuery({ question: params.question });
+    return answerTurkishSupportQuery({ question: params.question }, undefined, { fallbackReason: 'LOCAL_NETWORK_ERROR' });
   } finally {
     clearTimeout(timer);
   }
@@ -505,11 +518,121 @@ export class OpsAssistantService {
     return dedupeOperationalExceptions(organizationId, items);
   }
 
-  async ask(query: SupportAssistantQuery): Promise<SupportAssistantResponse> {
+  getAssistantStatus(): SupportAssistantStatus {
+    const remoteCfg = readRemoteOllamaConfig();
+    const localApprovedModel = (process.env.OLLAMA_APPROVED_MODEL ?? '').trim() || null;
+    const remoteConfigured = Boolean(
+      remoteCfg.enabled
+      && remoteCfg.baseUrl
+      && remoteCfg.authToken
+      && remoteCfg.allowedHosts.length > 0
+      && remoteCfg.approvedModel,
+    );
+    return supportAssistantStatusSchema.parse({
+      remoteEnabled: remoteCfg.enabled,
+      remoteConfigured,
+      remoteAllowedModels: [...ALLOWED_REMOTE_OLLAMA_MODELS],
+      remoteConfiguredModel: remoteCfg.approvedModel,
+      localConfiguredModel: localApprovedModel,
+      fallbackMode: 'RULE_BASED_LOCAL',
+      productionGateOpen: false,
+      syntheticDataOnly: true,
+      autonomousActionsEnabled: false,
+      maxConcurrency: remoteCfg.maxConcurrency,
+      timeoutMs: remoteCfg.timeoutMs,
+    });
+  }
+
+  async ask(query: SupportAssistantQuery, scope?: AssistantToolScope): Promise<SupportAssistantResponse> {
+    const startedAt = Date.now();
     const parsed = supportAssistantQuerySchema.parse(query);
-    return callLocalOllamaGrounded({
-      question: parsed.question,
-      groundedFacts: HELP_TOPICS.map(t => `${t.id}: ${t.answerTr}`),
+    const safety = checkInputSafety(parsed.question, parsed.history);
+    if (safety.blocked) {
+      return answerTurkishSupportQuery(parsed, 'Girdi güvenlik filtresi (prompt-injection/secret/cross-tenant) nedeniyle istek modele gönderilmedi; RULE_BASED_LOCAL güvenli yanıtı döndürüldü.', {
+        fallbackReason: safety.flags[0] ?? 'INPUT_BLOCKED',
+        guardrailFlags: safety.flags,
+        latencyMs: Math.max(0, Date.now() - startedAt),
+      });
+    }
+
+    const retrieved = retrieveGroundedChunks(safety.sanitizedQuestion, 4);
+    const retrievedSources = toRetrievedSources(retrieved);
+    const toolResult = await executeAuthorizedReadOnlyTools({
+      question: safety.sanitizedQuestion,
+      scope,
+      db: this.db,
+      listActiveExceptionCount: scope
+        ? async orgId => {
+            const ex = await this.listRealExceptions(orgId);
+            return {
+              total: ex.totalActiveCount,
+              high: ex.items.filter(i => i.severity === 'HIGH').length,
+            };
+          }
+        : undefined,
+    });
+
+    const allDocFacts = retrieved.length > 0
+      ? retrieved.map(c => `[${c.sourcePath}] ${c.answerTr}`)
+      : FREIGHTOS_DOCS_CORPUS.slice(0, 6).map(t => `[${t.sourcePath}] ${t.answerTr}`);
+    const citations = [...new Set([...retrieved.map(c => c.sourcePath), ...toolResult.citations])];
+
+    if (parsed.preferredMode === 'RULE_BASED_LOCAL' || isUnsupportedActionRequest(safety.sanitizedQuestion)) {
+      return answerTurkishSupportQuery(parsed, undefined, {
+        toolsUsed: toolResult.toolsUsed,
+        fallbackReason: parsed.preferredMode === 'RULE_BASED_LOCAL' ? 'USER_SELECTED_RULE_BASED' : 'UNSUPPORTED_ACTION_REFUSED',
+        latencyMs: Math.max(0, Date.now() - startedAt),
+      });
+    }
+
+    const remoteCfg = readRemoteOllamaConfig();
+    if (remoteCfg.enabled) {
+      const remoteResult = await callRemoteOllamaGrounded({
+        question: safety.sanitizedQuestion,
+        groundedFacts: [...toolResult.factsForRemoteRedacted, ...allDocFacts].slice(0, 10),
+        history: parsed.history,
+        config: remoteCfg,
+      });
+      if (remoteResult.ok && remoteResult.answerTr && remoteResult.modelName) {
+        return supportAssistantResponseSchema.parse({
+          answerTr: remoteResult.answerTr,
+          matchedTopic: retrieved[0]?.topic ?? 'ollama_remote_grounded',
+          inferenceMode: 'OLLAMA_REMOTE',
+          modelName: remoteResult.modelName,
+          modelNoteTr: `Deneysel uzak Colab Ollama modeli (${remoteResult.modelName}) ile kimlik doğrulamalı HTTPS tünel üzerinden yalnızca sentetik/maskelenmiş bağlam kullanılarak üretildi. İnsan onayı zorunludur.`,
+          requiresHumanConfirmation: true,
+          autonomousActionExecuted: false,
+          tenantScoped: true,
+          citations: [...new Set(['OLLAMA_REMOTE_GROUNDED', ...citations])],
+          fallbackReason: null,
+          guardrailFlags: remoteResult.guardrailFlags,
+          toolsUsed: toolResult.toolsUsed,
+          retrievedSources,
+          syntheticDataOnly: true,
+          latencyMs: Math.max(0, Date.now() - startedAt),
+        });
+      }
+
+      const fallbackNote = `Uzak Colab Ollama kullanılamadı veya çıktı reddedildi (${remoteResult.fallbackReason ?? 'UNKNOWN'}); güvenli RULE_BASED_LOCAL fallback devrede.`;
+      return answerTurkishSupportQuery(parsed, fallbackNote, {
+        fallbackReason: remoteResult.fallbackReason ?? 'REMOTE_FALLBACK',
+        guardrailFlags: remoteResult.guardrailFlags,
+        toolsUsed: toolResult.toolsUsed,
+        latencyMs: Math.max(0, Date.now() - startedAt),
+      });
+    }
+
+    const localRes = await callLocalOllamaGrounded({
+      question: safety.sanitizedQuestion,
+      groundedFacts: [...toolResult.factsForLocal, ...allDocFacts].slice(0, 8),
+    });
+    return supportAssistantResponseSchema.parse({
+      ...localRes,
+      toolsUsed: toolResult.toolsUsed,
+      retrievedSources: localRes.retrievedSources ?? retrievedSources,
+      citations: [...new Set([...localRes.citations, ...toolResult.citations])],
+      syntheticDataOnly: true,
+      latencyMs: Math.max(0, Date.now() - startedAt),
     });
   }
 }
@@ -521,6 +644,12 @@ class OpsAssistantController {
     private readonly service: OpsAssistantService,
     private readonly audit: AuditLogs,
   ) {}
+
+  @Get('status')
+  @OrganizationAccess('read')
+  status() {
+    return this.service.getAssistantStatus();
+  }
 
   @Get('exceptions')
   @OrganizationAccess('read')
@@ -538,8 +667,8 @@ class OpsAssistantController {
 
   @Post('ask')
   @OrganizationAccess('read')
-  ask(@Body(new SchemaPipe(supportAssistantQuerySchema)) body: SupportAssistantQuery) {
-    return this.service.ask(body);
+  ask(@Req() req: ApiRequest, @Body(new SchemaPipe(supportAssistantQuerySchema)) body: SupportAssistantQuery) {
+    return this.service.ask(body, req.scope);
   }
 }
 
