@@ -80,3 +80,8 @@ Bağımsız denetim kapanışı: `202612290001_admin_05_audit_closure` (`OLD`/`N
 ## [ADMIN-05-FIX](ADMIN-05-REPORT.md) · 2026-12-26
 
 Bağımsız yeniden denetim P0 bulguları (`F01..F05`) kapatıldı: `202612300001_admin_05_fix` (`ade_env_is_test_v1()`, `is_demo`/`is_test`/`is_admin` tetikleyici yayılımı, `fie_purge_expired_retention_v1()`), `admin-reconciliation.ts` ortak Decimal mutabakat/kalibrasyon yolu ve idempotent `POST /api/v1/admin/corporate-finance/recognize-deferred` (`2400 -> 4000`), gerçek `>= 3` noktalı `RouteSnapshot` GeoJSON segmentleri ile `maplibre-atlas.tsx` `Gerçek Rota` / isteğe bağlı `Şematik OD (karayolu değildir)` ayrımı, en son kapalı ayda bitme ve `FRESH`/`STALE` kalp atışı kontrollü `signals` + `data-quality`, platform kapsamında `page > 1` engeli + tüm etkin filtrelerin `filter_hash` özeti + ayrı `truncated`/`hasSuppressedData` hesabı ve `admin-05-fix.integration.test.ts` (7/7 admin entegrasyon PASS, 41/41 migration).
+
+
+## [ADMIN-05-FIX2](ADMIN-05-REPORT.md) · 2026-12-26
+
+İkinci bağımsız denetim P0 bulguları (`F06..F10`) kapatıldı: `202612300002_admin_05_fix2` (`fie_evt_retention_expired_idx`, `FOR UPDATE SKIP LOCKED` sınırlı `fie_purge_expired_retention_v2(200)`), `admin-reconciliation.ts` zorunlu/normalize gerçekleşen para birimi (`missingCurrency`), `admin-geospatial.ts` `LIVE_PROVIDER` (`HERE`/`PTV_LOGISTICS`/`CUSTOM`) + `VERIFIED_TRUCK_ROUTE` + collinear/koordinat denetimi, `database.ts` `withAppEnvOption` + `operations-store.ts` `set_config` + `POST /admin/domain-events` `ade_env_is_test_v1()`, `FieOutboxWorker.tick()` otomatik retention purge ve temiz kurtarma turunda `last_error = NULL` temizliği (42/42 migration, 7/7 entegrasyon, 2/2 admin E2E).

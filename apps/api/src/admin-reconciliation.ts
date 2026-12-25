@@ -16,15 +16,18 @@ export interface ReconciliationExcludedReasons {
   malformedNumber: number;
   missingTaxBasis: number;
   mismatchedTaxBasis: number;
+  missingCurrency: number;
   mismatchedCurrency: number;
 }
 
 const NUMERIC_RE = /^-?\d+(?:\.\d+)?$/;
+const CURRENCY_RE = /^[A-Z]{3}$/;
 
 /**
- * F02: Single authoritative, Decimal-accurate reconciliation calibration validator.
+ * F02/F06: Single authoritative, Decimal-accurate reconciliation calibration validator.
  * Reused across both /admin/geospatial/cpie-calibration and /admin/overview.
- * Rejects missing/malformed numbers, absent or mismatched taxBasis, and mismatched currency.
+ * Rejects missing/malformed numbers, absent or mismatched taxBasis, and missing/malformed/mismatched currency.
+ * Never infers an actual currency.
  */
 export async function queryValidatedReconciliation(
   tx: Prisma.TransactionClient,
@@ -70,6 +73,7 @@ export async function queryValidatedReconciliation(
     malformedNumber: 0,
     missingTaxBasis: 0,
     mismatchedTaxBasis: 0,
+    missingCurrency: 0,
     mismatchedCurrency: 0,
   };
 
@@ -95,7 +99,13 @@ export async function queryValidatedReconciliation(
       excludedReasons.mismatchedTaxBasis += 1;
       continue;
     }
-    if (r.actCurrency && r.actCurrency !== r.estCurrency) {
+    const estCurrency = typeof r.estCurrency === 'string' ? r.estCurrency.trim().toUpperCase() : '';
+    const actCurrency = typeof r.actCurrency === 'string' ? r.actCurrency.trim().toUpperCase() : '';
+    if (!CURRENCY_RE.test(actCurrency) || !CURRENCY_RE.test(estCurrency)) {
+      excludedReasons.missingCurrency += 1;
+      continue;
+    }
+    if (actCurrency !== estCurrency) {
       excludedReasons.mismatchedCurrency += 1;
       continue;
     }
@@ -104,7 +114,7 @@ export async function queryValidatedReconciliation(
     const act = new Prisma.Decimal(r.actCost);
     const err = est.minus(act);
     const absErr = err.abs();
-    const key = `${r.estCurrency}|${r.estBasis}|${r.engineVersion}`;
+    const key = `${estCurrency}|${r.estBasis}|${r.engineVersion}`;
     const g = groups.get(key);
     if (g) {
       g.n += 1;
@@ -114,7 +124,7 @@ export async function queryValidatedReconciliation(
       g.biasSum = g.biasSum.plus(err);
     } else {
       groups.set(key, {
-        currency: r.estCurrency,
+        currency: estCurrency,
         basis: r.estBasis,
         engineVersion: r.engineVersion,
         n: 1,
@@ -144,6 +154,7 @@ export async function queryValidatedReconciliation(
     excludedReasons.malformedNumber +
     excludedReasons.missingTaxBasis +
     excludedReasons.mismatchedTaxBasis +
+    excludedReasons.missingCurrency +
     excludedReasons.mismatchedCurrency;
 
   return {

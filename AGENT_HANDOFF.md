@@ -880,6 +880,15 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Dal / PR:** `codex/admin-05` (`c92912c` → ADMIN-05-FIX) → mevcut taslak **PR #72** (`main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
 - **Kapatılan P0 Bulguları:** `F01` (gerçek `>= 3` noktalı `RouteSnapshot` GeoJSON segmentleri, demo/2-nokta hariç, `maplibre-atlas.tsx` `Gerçek Rota` vs isteğe bağlı `Şematik OD`), `F02` (ortak Decimal `queryValidatedReconciliation` + idempotent `2400 -> 4000` `recognize-deferred`), `F03` (`202612300001_admin_05_fix` çalışma zamanı `freightos.app_env` `is_test` + `fie_purge_expired_retention_v1()`), `F04` (`signals` son kapalı ay + `FRESH` kalp atışı/backlog yaşı + `SAVEPOINT` enjekte trigger rollback testi + `data-quality` birleştirme), `F05` (platform `page > 1` 400 + UI devre dışı + kanonik `filter_hash` + ayrık `truncated`/`hasSuppressedData` + 5+ kurum metrik bazlı bastırma).
 - **Doğrulama:** Migration `41/41` (`freightos` + `freightos_test`), `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, admin entegrasyon `7/7` (`admin-05-fix`, `admin-05`, `admin-04`, `admin-03`, `admin-02`, `admin-fie-fix`, `security`), Playwright `tests/e2e/admin.spec.ts` `2/2`, `D:\FreightOS\STATUS_ADMIN.cmd` (`3000 DINLIYOR`), ekran görüntüsü `docs/screenshots/admin-05-fix/maplibre-real-vs-schematic.png`.
-- **CI Durumu:** PR #71 (`c48bc52`): Quality 2/2 `SUCCESS`. PR #72 tabanı (`c92912c`): Quality 2/2 `SUCCESS`. Yeni push edilen `ADMIN-05-FIX` commit'inin CI sonucu ayrıca izlenmelidir.
-- **Karar:** Yerel Admin Kabulü **GO (CI bekleniyor)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **CI Durumu:** PR #71 (`c48bc52`): Quality 2/2 `SUCCESS`. PR #72 (`a0882a7`): Quality 2/2 `SUCCESS`.
+- **Karar:** Yerel Admin Kabulü **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T02:20:00+03:00 · Antigravity · ADMIN-05-FIX2 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`a0882a7` → ADMIN-05-FIX2) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan P0 Bulguları:** `F06` (`missingCurrency` + büyük/küçük harf/boşluk normalizasyonu), `F07` (gerçek `routing.ts` `LIVE_PROVIDER` allowlist + `VERIFIED_TRUCK_ROUTE` + collinear/koordinat reddi + `fixture-road` sahte pozitifin kaldırılması), `F08` (`Database` `withAppEnvOption` havuz-güvenli GUC + `OperationsStore.write()` `set_config` + `POST /admin/domain-events` `ade_env_is_test_v1()` sızıntı kapatma), `F09` (`202612300002_admin_05_fix2` kısmi indeks + `FOR UPDATE SKIP LOCKED` sınırlı `fie_purge_expired_retention_v2(200)` + `FieOutboxWorker.tick()` otomatik çağrı), `F10` (temiz kurtarma turunda `last_error = NULL` temizliği + aktif hata koruma).
+- **Doğrulama:** Migration `42/42` (`freightos` + `freightos_test`), `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, admin entegrasyon `7/7`, Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`).
+- **Karar:** Yerel Admin Kabulü **GO (yeni HEAD CI doğrulanmalı)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
 - **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).

@@ -34,7 +34,7 @@ export class FieOutboxWorker implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async tick(): Promise<{ skipped?: boolean; classified?: number; bucketsRefreshed?: number; failed?: number }> {
+  async tick(): Promise<{ skipped?: boolean; classified?: number; bucketsRefreshed?: number; purged?: number; failed?: number; purgeError?: string | null }> {
     if (this.running) return { skipped: true };
     this.running = true;
     try {

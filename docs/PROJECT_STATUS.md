@@ -79,4 +79,9 @@ PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalın
 
 ## [ADMIN-05-FIX](ADMIN-05-REPORT.md) · 2026-12-26
 
-`codex/admin-05` (**PR #72**) üzerinde bağımsız yeniden denetim P0 bulguları (`F01..F05`) kapatıldı: `41/41` migration, `build`/`typecheck`/`lint` PASS, unit `192/192` + worker `3/3`, admin entegrasyon `7/7`, Playwright admin E2E `2/2`. PR #71 (`c48bc52`) ve PR #72 tabanı (`c92912c`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+`codex/admin-05` (**PR #72**) üzerinde bağımsız yeniden denetim P0 bulguları (`F01..F05`) kapatıldı: `41/41` migration, `build`/`typecheck`/`lint` PASS, unit `192/192` + worker `3/3`, admin entegrasyon `7/7`, Playwright admin E2E `2/2`. PR #71 (`c48bc52`) ve PR #72 (`a0882a7`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX2](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F06..F10`** P0 denetim bulguları kapatıldı: `42/42` migration (`202612300002_admin_05_fix2`), `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, admin entegrasyon `7/7`, Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`). `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.

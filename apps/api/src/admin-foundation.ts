@@ -184,7 +184,7 @@ export class AdminFoundationController {
           ${input.idempotencyKey}, ${input.domain}, ${input.eventType}, ${actorId}::uuid,
           ${input.organizationId ?? null}::uuid, ${input.entityId ?? null},
           ${input.occurredAt}::timestamptz, ${input.provenance}, ${input.reversesEventId ?? null}::uuid,
-          false, false, false,
+          false, ade_env_is_test_v1(), false,
           ${input.currency ?? null}, ${input.amountNumeric ?? null}::numeric,
           ${input.taxBasis}, ${input.fxRate ?? null}::numeric, ${input.fxSource ?? null},
           ${input.fxDate ?? null}::date, ${JSON.stringify(input.payload)}::jsonb

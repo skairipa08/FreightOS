@@ -112,11 +112,14 @@ export function MapLibreAtlas({
         const payload = (await res.json()) as {
           geojsonFeatures?: RealRouteFeature[];
           excludedNonRoadCount?: number;
+          excludedUntrustedCount?: number;
         };
         if (!active) return;
         const features = Array.isArray(payload.geojsonFeatures) ? payload.geojsonFeatures : [];
         setRealRoutes(features);
-        setExcludedNonRoad(Number(payload.excludedNonRoadCount ?? 0));
+        setExcludedNonRoad(
+          Number(payload.excludedNonRoadCount ?? 0) + Number(payload.excludedUntrustedCount ?? 0),
+        );
         setRouteStatus(features.length > 0 ? 'VERIFIED' : 'UNAVAILABLE');
       } catch {
         if (!active) return;
@@ -451,7 +454,7 @@ export function MapLibreAtlas({
         {showSchematicOd && <span><b style={{ color: '#39bded' }}>┄</b> Şematik OD (karayolu değildir)</span>}
         <span><b className="amber">●</b> Köprü/Gişe (KGM 2026)</span>
         {routeStatus === 'UNAVAILABLE' && excludedNonRoad > 0 && (
-          <span className="amber">Hariç: {excludedNonRoad} düz/demo</span>
+          <span className="amber">Hariç: {excludedNonRoad} güvenilmez/düz</span>
         )}
         {showGps && gpsStatus === 'UNAVAILABLE' && <span className="amber">GPS · UNAVAILABLE</span>}
       </div>

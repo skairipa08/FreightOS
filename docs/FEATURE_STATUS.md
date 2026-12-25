@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ADMIN-05-FIX2](ADMIN-05-REPORT.md) · 2026-12-26
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO (yeni HEAD CI doğrulanmalı)**. `codex/admin-05` (PR #72, taban `a0882a7` Quality 2/2 `SUCCESS`) üzerinde **`F06..F10`** P0 denetim bulguları kapatıldı: `42/42` migration (`202612300002_admin_05_fix2`), zorunlu/normalize edilmiş gerçekleşen para birimi (`missingCurrency`), gerçek `routing.ts` sözleşmesine bağlı `LIVE_PROVIDER` (`HERE`/`PTV_LOGISTICS`/`CUSTOM`) + collinear reddi + koordinat/mesafe tutarlılık denetimi, havuz-güvenli `options=-c freightos.app_env` + `domain-events` `is_test` sızıntı kapatma, `FieOutboxWorker.tick()` içine bağlı indeksli/kilit-güvenli `fie_purge_expired_retention_v2(200)` ve temiz kurtarma turunda `last_error = NULL` temizliği. Doğrulama: `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, admin entegrasyon `7/7`, Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS.
+
 ## [ADMIN-05-FIX](ADMIN-05-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO (push sonrası CI izleniyor)**. `codex/admin-05` (PR #72) üzerinde `F01..F05` P0 yeniden denetim bulguları kapatıldı: `41/41` migration (`202612300001_admin_05_fix`), ortak Decimal mutabakat/kalibrasyon (`admin-reconciliation.ts`), idempotent `recognize-deferred` (`2400 -> 4000`), gerçek `>= 3` noktalı `RouteSnapshot` GeoJSON segmentleri (`Gerçek Rota` vs isteğe bağlı `Şematik OD`), `freightos.app_env` çalışma zamanı `is_test` yayılımı + `fie_purge_expired_retention_v1()`, `STALE`/`FRESH` + en son kapalı ay `signals`, `page > 1` engeli + kanonik `filter_hash` + ayrık `truncated`/`hasSuppressedData`. Doğrulama: `build`/`typecheck`/`lint` PASS, unit `192/192` + worker `3/3`, admin entegrasyon `7/7`, Playwright `tests/e2e/admin.spec.ts` `2/2`.

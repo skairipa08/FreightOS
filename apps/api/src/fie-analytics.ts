@@ -146,8 +146,22 @@ function redactPiiTokens(raw: string): string {
 export async function processFieOutbox(
   tx: Prisma.TransactionClient,
   batchSize = 200,
-): Promise<{ classified: number; bucketsRefreshed: number; failed: number }> {
+): Promise<{ classified: number; bucketsRefreshed: number; purged: number; failed: number; purgeError?: string | null }> {
   const safeBatch = Math.min(Math.max(1, batchSize), 500);
+
+  // 0. F09: Bounded, indexed, lock-safe retention purge inside SAVEPOINT (enqueues affected buckets BEFORE delete)
+  let purged = 0;
+  let purgeError: string | null = null;
+  await tx.$executeRawUnsafe('SAVEPOINT sp_retention_purge');
+  try {
+    const [res] = (await tx.$queryRaw`SELECT fie_purge_expired_retention_v2(${safeBatch}::int) AS cnt`) as Array<{ cnt: number }>;
+    purged = res?.cnt ?? 0;
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT sp_retention_purge');
+  } catch (err) {
+    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT sp_retention_purge');
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT sp_retention_purge');
+    purgeError = err instanceof Error ? err.message.slice(0, 480) : 'RETENTION_PURGE_FAILED';
+  }
 
   let classified = 0;
   const touchedBuckets = new Map<string, { tenant: string; day: string }>();
@@ -238,6 +252,7 @@ export async function processFieOutbox(
 
   let bucketsRefreshed = 0;
   let failed = 0;
+  let lastJobError: string | null = null;
 
   for (const job of jobs) {
     await tx.$executeRawUnsafe('SAVEPOINT sp_outbox_job');
@@ -255,6 +270,7 @@ export async function processFieOutbox(
       await tx.$executeRawUnsafe('RELEASE SAVEPOINT sp_outbox_job');
       failed += 1;
       const msg = err instanceof Error ? err.message.slice(0, 480) : 'UNKNOWN_ERROR';
+      lastJobError = msg;
       await tx.$executeRaw`
         UPDATE fie_rollup_outbox_v2
         SET status = 'FAILED', attempts = attempts + 1, last_error = ${msg},
@@ -264,17 +280,27 @@ export async function processFieOutbox(
     }
   }
 
+  // F10: Clear stale last_error ONLY on a genuinely clean recovery tick (no failed buckets, no purge error)
+  const tickError = purgeError ?? lastJobError;
   await tx.$executeRaw`
-    INSERT INTO fie_pipeline_status_v2 (worker_name, last_run_at, last_success_at, last_processed_count, updated_at)
-    VALUES ('fie_outbox_v3', now(), CASE WHEN ${failed} = 0 THEN now() ELSE NULL END, ${bucketsRefreshed}, now())
+    INSERT INTO fie_pipeline_status_v2 (worker_name, last_run_at, last_success_at, last_processed_count, last_error, updated_at)
+    VALUES (
+      'fie_outbox_v3',
+      now(),
+      CASE WHEN ${failed} = 0 AND ${tickError}::text IS NULL THEN now() ELSE NULL END,
+      ${bucketsRefreshed},
+      ${tickError},
+      now()
+    )
     ON CONFLICT (worker_name) DO UPDATE SET
       last_run_at = now(),
-      last_success_at = CASE WHEN ${failed} = 0 THEN now() ELSE fie_pipeline_status_v2.last_success_at END,
+      last_success_at = CASE WHEN ${failed} = 0 AND ${tickError}::text IS NULL THEN now() ELSE fie_pipeline_status_v2.last_success_at END,
       last_processed_count = ${bucketsRefreshed},
+      last_error = CASE WHEN ${failed} = 0 AND ${tickError}::text IS NULL THEN NULL ELSE ${tickError} END,
       updated_at = now()
   `;
 
-  return { classified, bucketsRefreshed, failed };
+  return { classified, bucketsRefreshed, purged, failed, ...(purgeError ? { purgeError } : {}) };
 }
 
 export async function getPipelineStatus(

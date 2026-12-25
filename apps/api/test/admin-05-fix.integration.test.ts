@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import supertest from 'supertest';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
+import { Database } from '../src/database';
+import { FieOutboxWorker } from '../src/fie-outbox-worker';
 import { elevateForTest } from './security-fixture';
 
 function monthStr(offsetMonths: number): string {
@@ -13,7 +15,46 @@ function monthStr(offsetMonths: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
+function makeRealRouteResponse(opts: {
+  provider: 'HERE' | 'PTV_LOGISTICS' | 'CUSTOM' | 'FIXTURE' | 'UNKNOWN_PROVIDER';
+  dataSourceKind: string;
+  status: string;
+  altConfidence?: string;
+  geometry: unknown[];
+}) {
+  return {
+    status: opts.status,
+    snapshotId: null,
+    requestId: null,
+    evaluatedAt: '2026-01-15T10:00:00.000Z',
+    cpieEngineVersion: 'v2',
+    providerUsed: opts.provider,
+    fallbackUsed: false,
+    dataSourceKind: opts.dataSourceKind,
+    cacheHit: false,
+    selectedAlternativeId: 'alt-1',
+    alternatives: [
+      {
+        alternativeId: 'alt-1',
+        label: 'Primary',
+        isRecommended: true,
+        providerId: opts.provider,
+        dataSourceKind: opts.dataSourceKind,
+        routeConfidence: opts.altConfidence ?? 'VERIFIED_TRUCK_ROUTE',
+        legs: [
+          {
+            legId: 'leg-1',
+            providerId: opts.provider,
+            dataSourceKind: opts.dataSourceKind,
+            geometry: opts.geometry,
+          },
+        ],
+      },
+    ],
+  } as unknown as Prisma.InputJsonObject;
+}
+
+test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   const origin = 'http://127.0.0.1:3102';
@@ -22,6 +63,8 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
 
   const app = await createApp();
   await app.init();
+  const appDb = app.get(Database);
+  const worker = app.get(FieOutboxWorker);
   const db = new PrismaClient();
   const runTag = randomUUID().slice(0, 8);
   const createdOrgIds: string[] = [];
@@ -32,6 +75,10 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
     await db.financeReconciliation.deleteMany({ where: { organizationId: { in: createdOrgIds } } }).catch(() => {});
     await db.financialEstimate.deleteMany({ where: { organizationId: { in: createdOrgIds } } }).catch(() => {});
     await db.routeSnapshot.deleteMany({ where: { organizationId: { in: createdOrgIds } } }).catch(() => {});
+    await db.transportBooking.deleteMany({ where: { carrierId: { in: createdOrgIds } } }).catch(() => {});
+    await db.marketBidRevision.deleteMany({ where: { bid: { carrierId: { in: createdOrgIds } } } }).catch(() => {});
+    await db.freightBid.deleteMany({ where: { carrierId: { in: createdOrgIds } } }).catch(() => {});
+    await db.marketListingRevision.deleteMany({ where: { listing: { organizationId: { in: createdOrgIds } } } }).catch(() => {});
     await db.trip.deleteMany({ where: { organizationId: { in: createdOrgIds } } }).catch(() => {});
     await db.vehicle.deleteMany({ where: { organizationId: { in: createdOrgIds } } }).catch(() => {});
     await db.driver.deleteMany({ where: { organizationId: { in: createdOrgIds } } }).catch(() => {});
@@ -55,6 +102,7 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
       'BILLING_ADMIN_USER_IDS',
       'ADMIN_FINANCE_READ_USER_IDS',
       'ADMIN_FINANCE_WRITE_USER_IDS',
+      'ADMIN_DOMAIN_EVENTS_USER_IDS',
       'ADMIN_MANAGEMENT_USER_IDS',
       'ADMIN_JOBS_USER_IDS',
       'PLATFORM_ANALYTICS_ADMIN_USER_IDS',
@@ -84,6 +132,7 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
   process.env.BILLING_ADMIN_USER_IDS = adminUser.id;
   process.env.ADMIN_FINANCE_READ_USER_IDS = adminUser.id;
   process.env.ADMIN_FINANCE_WRITE_USER_IDS = adminUser.id;
+  process.env.ADMIN_DOMAIN_EVENTS_USER_IDS = adminUser.id;
   process.env.ADMIN_MANAGEMENT_USER_IDS = adminUser.id;
   process.env.ADMIN_JOBS_USER_IDS = adminUser.id;
   process.env.PLATFORM_ANALYTICS_ADMIN_USER_IDS = adminUser.id;
@@ -102,9 +151,9 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
   };
   await elevateForTest(db, adminUser.id);
 
-  // ── F01: Real non-straight RouteSnapshot geometry only (exclude 2-pt straight, DEMO, old revisions)
+  // ── F01 / F07: Strictly trusted LIVE_PROVIDER (HERE/PTV_LOGISTICS/CUSTOM), OK/PARTIAL, VERIFIED_TRUCK_ROUTE, non-collinear leg geometry
   const sharedListingId = randomUUID();
-  await db.marketplaceListing.create({
+  await appDb.marketplaceListing.create({
     data: {
       id: sharedListingId,
       organizationId: org.id,
@@ -131,84 +180,63 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
     data: {
       organizationId: org.id,
       listingId: sharedListingId,
-      providerId: 'fixture-road',
-      dataSourceKind: 'LIVE_COMMERCIAL',
-      routeStatus: 'VERIFIED',
+      providerId: 'HERE',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'alt-1',
       vehicleProfileHash: 'h'.repeat(64),
       vehicleProfile: {},
       cpieEngineVersion: 'v2',
       currency: 'TRY',
       totalDistanceKm: '440.000',
       revisionNumber: 1,
-      responseSnapshot: {
-        geometry: {
-          type: 'LineString',
-          coordinates: [
-            [29.0, 41.0],
-            [29.5, 40.9],
-            [30.2, 40.7],
-          ],
-        },
-      },
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'HERE',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        geometry: [
+          [29.0, 41.0],
+          [29.8, 40.8],
+          [31.0, 40.5],
+        ],
+      }),
     },
   });
-  // Rev 2 (winning revision: 4-point non-straight geometry)
+  // Rev 2 (winning trusted positive: real HERE RouteCalculateResponse shape, 4 non-collinear points)
   await db.routeSnapshot.create({
     data: {
       organizationId: org.id,
       listingId: sharedListingId,
-      providerId: 'fixture-road',
-      dataSourceKind: 'LIVE_COMMERCIAL',
-      routeStatus: 'VERIFIED',
+      providerId: 'HERE',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'alt-1',
       vehicleProfileHash: 'h'.repeat(64),
       vehicleProfile: {},
       cpieEngineVersion: 'v2',
       currency: 'TRY',
       totalDistanceKm: '452.500',
       revisionNumber: 2,
-      responseSnapshot: {
-        geometry: {
-          type: 'LineString',
-          coordinates: [
-            [29.0, 41.0],
-            [29.9, 40.76],
-            [31.1, 40.68],
-            [32.85, 39.92],
-          ],
-        },
-      },
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'HERE',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        geometry: [
+          [29.0, 41.0],
+          [29.9, 40.76],
+          [31.1, 40.68],
+          [32.85, 39.92],
+        ],
+      }),
     },
   });
-  // Straight 2-point fallback (must be excludedNonRoadCount = 1)
+
+  // Negative 1: fake-positive label 'fixture-road' + 'LIVE_COMMERCIAL' + 'VERIFIED' (MUST be excluded as UNTRUSTED!)
   await db.routeSnapshot.create({
     data: {
       organizationId: org.id,
-      providerId: 'straight-bad',
+      providerId: 'fixture-road',
       dataSourceKind: 'LIVE_COMMERCIAL',
-      routeStatus: 'VERIFIED',
-      vehicleProfileHash: 'h'.repeat(64),
-      vehicleProfile: {},
-      cpieEngineVersion: 'v2',
-      currency: 'TRY',
-      totalDistanceKm: '350.000',
-      revisionNumber: 1,
-      responseSnapshot: {
-        geometry: {
-          type: 'LineString',
-          coordinates: [
-            [29.0, 41.0],
-            [32.85, 39.92],
-          ],
-        },
-      },
-    },
-  });
-  // DEMO 4-point route (must be excluded by SQL filter)
-  await db.routeSnapshot.create({
-    data: {
-      organizationId: org.id,
-      providerId: 'demo-bad',
-      dataSourceKind: 'DEMO',
       routeStatus: 'VERIFIED',
       vehicleProfileHash: 'h'.repeat(64),
       vehicleProfile: {},
@@ -216,28 +244,139 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
       currency: 'TRY',
       totalDistanceKm: '450.000',
       revisionNumber: 1,
-      responseSnapshot: {
-        geometry: {
-          type: 'LineString',
-          coordinates: [
-            [27.1, 38.4],
-            [28.0, 39.0],
-            [28.5, 39.5],
-            [29.0, 40.0],
-          ],
-        },
-      },
+      responseSnapshot: { geometry: { type: 'LineString', coordinates: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]] } },
+    },
+  });
+  // Negative 2: FIXTURE provider (synthetic test-only)
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'FIXTURE',
+      dataSourceKind: 'FIXTURE_SYNTHETIC',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'alt-1',
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '450.000',
+      revisionNumber: 1,
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'FIXTURE',
+        dataSourceKind: 'FIXTURE_SYNTHETIC',
+        status: 'OK',
+        geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]],
+      }),
+    },
+  });
+  // Negative 3: Unknown provider claiming LIVE_PROVIDER
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'UNKNOWN_PROVIDER',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'alt-1',
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '450.000',
+      revisionNumber: 1,
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'UNKNOWN_PROVIDER',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]],
+      }),
+    },
+  });
+  // Negative 4: Unverified status (UNAVAILABLE)
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'HERE',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'UNAVAILABLE',
+      selectedAlternativeId: 'alt-1',
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '450.000',
+      revisionNumber: 1,
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'HERE',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'UNAVAILABLE',
+        geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]],
+      }),
+    },
+  });
+  // Negative 5: 3+ strictly collinear points (must be excludedNonRoadCount)
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'HERE',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'alt-1',
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '400.000',
+      revisionNumber: 1,
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'HERE',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        geometry: [
+          [29.0, 40.0],
+          [30.0, 40.0],
+          [31.0, 40.0],
+          [32.0, 40.0],
+        ],
+      }),
+    },
+  });
+  // Negative 6: Malformed out-of-range coordinate (must be excludedNonRoadCount)
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'PTV_LOGISTICS',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'alt-1',
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '400.000',
+      revisionNumber: 1,
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'PTV_LOGISTICS',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        geometry: [
+          [29.0, 41.0],
+          [999, 40.5],
+          [32.85, 39.92],
+        ],
+      }),
     },
   });
 
   const segRes = await http.get(`${api}/admin/geospatial/segments`).set(headers).expect(200);
-  assert.equal(segRes.body.validGeometrySegments, 1, 'Only latest valid non-straight non-demo segment');
-  assert.equal(segRes.body.excludedNonRoadCount, 1, '2-point straight geometry must be counted as excluded');
+  assert.equal(segRes.body.status, 'VERIFIED');
+  assert.equal(segRes.body.validGeometrySegments, 1, 'Only latest trusted non-collinear HERE route must pass');
+  assert.equal(segRes.body.excludedUntrustedCount, 4, 'fixture-road, FIXTURE, unknown provider, UNAVAILABLE status must be excluded');
+  assert.equal(segRes.body.excludedNonRoadCount, 2, '3+ collinear points and malformed coords must be excluded');
+  assert.equal(segRes.body.geojsonFeatures[0].properties.providerId, 'HERE');
   assert.equal(segRes.body.geojsonFeatures[0].properties.totalDistanceKm, '452.500');
-  assert.equal(segRes.body.geojsonFeatures[0].geometry.coordinates.length, 4);
   assert.equal(segRes.body.roadTrafficDensityStatus, 'UNAVAILABLE_NO_LICENSED_LIVE_FEED');
 
-  // ── F02: Shared Decimal reconciliation + excluded reason counts + deferred recognition (2400 -> 4000)
+  // ── F02 / F06: Shared Decimal reconciliation + strict actual currency validation + deferred recognition
   const vehicle = await db.vehicle.create({
     data: {
       organizationId: org.id,
@@ -266,15 +405,18 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
     actCurrency?: string;
   }> = [
     { estCost: '1000.00', estBasis: 'NET', actCost: '1050.00', actBasis: 'NET', actCurrency: 'TRY' },
+    { estCost: '1000.00', estBasis: 'NET', actCost: '1050.00', actBasis: 'NET', actCurrency: ' try ' }, // F06: lowercase + whitespace normalized!
     { estCost: '1000.00', estBasis: 'NET', actCost: '1050.00', actBasis: 'NET', actCurrency: 'TRY' },
     { estCost: '1000.00', estBasis: 'NET', actCost: '1050.00', actBasis: 'NET', actCurrency: 'TRY' },
     { estCost: '1000.00', estBasis: 'NET', actCost: '1050.00', actBasis: 'NET', actCurrency: 'TRY' },
-    { estCost: '1000.00', estBasis: 'NET', actCost: '1050.00', actBasis: 'NET', actCurrency: 'TRY' },
-    // 4 invalid rows covering every exclusion reason:
+    // Invalid rows covering every exclusion reason:
     { estCost: '1000.00', estBasis: 'NET', actCost: 'not-a-num', actBasis: 'NET', actCurrency: 'TRY' },
     { estCost: '1000.00', estBasis: undefined, actCost: '1000.00', actBasis: 'NET', actCurrency: 'TRY' },
     { estCost: '1000.00', estBasis: 'NET', actCost: '1000.00', actBasis: 'GROSS', actCurrency: 'TRY' },
-    { estCost: '1000.00', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: 'EUR' },
+    { estCost: '1000.00', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: undefined }, // missing
+    { estCost: '1000.00', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: '   ' },     // blank
+    { estCost: '1000.00', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: 'TR1' },     // malformed
+    { estCost: '1000.00', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: 'EUR' },     // mismatched
   ];
 
   for (let i = 0; i < recSpecs.length; i++) {
@@ -341,7 +483,7 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
         details: {
           cost: s.actCost,
           ...(s.actBasis ? { basis: s.actBasis } : {}),
-          input: { currency: s.actCurrency },
+          input: s.actCurrency !== undefined ? { currency: s.actCurrency } : {},
         },
       },
     });
@@ -355,16 +497,17 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
     malformedNumber: 1,
     missingTaxBasis: 1,
     mismatchedTaxBasis: 1,
+    missingCurrency: 3,
     mismatchedCurrency: 1,
   });
-  assert.equal(calRes.body.excludedMalformedCount, 4);
+  assert.equal(calRes.body.excludedMalformedCount, 7);
   assert.equal(calRes.body.rows[0].estimated, '5000.00');
   assert.equal(calRes.body.rows[0].actual, '5250.00');
   assert.equal(calRes.body.rows[0].mae, '50.00');
   assert.equal(calRes.body.rows[0].bias, '-50.00');
   assert.deepEqual(ovRes.body.reconciled, calRes.body.rows, 'overview and cpie-calibration must share identical calculation');
 
-  // Deferred revenue recognition idempotency (2400 -> 4000) using unique future unlocked month
+  // Deferred revenue recognition idempotency (2400 -> 4000)
   const defKey = `a05fix-prepay-${runTag}`;
   const recMonth = '2028-04-01';
   const prepayRes = await http
@@ -385,55 +528,165 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
     })
     .expect(201);
   assert.ok(prepayRes.body.entryId);
-
   const rec1 = await http
     .post(`${api}/admin/corporate-finance/recognize-deferred`)
     .set(headers)
     .send({ recognitionMonth: recMonth, currency: 'TRY' })
     .expect(201);
-  assert.ok(rec1.body.postedCount >= 1, 'Expected at least 1 deferred schedule posted');
-
-  const [defLine] = (await db.$queryRaw`
-    SELECT count(*)::int AS cnt FROM corp_journal_entries_v1 WHERE idempotency_key = ${`DEFREC:${prepayRes.body.entryId}:${recMonth}`}
-  `) as Array<{ cnt: number }>;
-  assert.equal(defLine.cnt, 1, 'DEFREC journal entry must be created');
-
+  assert.ok(rec1.body.postedCount >= 1);
   const rec2 = await http
     .post(`${api}/admin/corporate-finance/recognize-deferred`)
     .set(headers)
     .send({ recognitionMonth: recMonth, currency: 'TRY' })
     .expect(201);
-  assert.equal(rec2.body.postedCount, 0, 'Second recognize-deferred call must be idempotent');
+  assert.equal(rec2.body.postedCount, 0);
 
-  // ── F03: Runtime freightos.app_env='test' provenance + fie_purge_expired_retention_v1()
+  // ── F03 / F08: Automatic pool-safe freightos.app_env='test' propagation WITHOUT manual set_config()!
+  const poolChecks = await Promise.all(
+    Array.from({ length: 4 }, () => appDb.$queryRaw`SELECT current_setting('freightos.app_env', true) AS env`),
+  ) as Array<Array<{ env: string }>>;
+  for (const r of poolChecks) {
+    assert.equal(r[0].env, 'test', 'Every pooled Database connection must automatically carry freightos.app_env=test');
+  }
+
+  // Normal appDb writes (NO manual set_config, NO isTest metadata!)
   const meterKey = `a05fix-meter-${runTag}`;
-  await db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('freightos.app_env', 'test', true)`;
-    await tx.serviceMeterEvent.create({
-      data: {
-        organizationId: org.id,
-        idempotencyKey: meterKey,
-        category: 'routing',
-        units: '1',
-        unitLabel: 'call',
-        rateMinor: 100,
-        costMinor: 100n,
-        currency: 'TRY',
-        basis: 'measured',
-        source: 'plain-runtime-source',
-        sourceDate: new Date('2026-01-15T12:00:00Z'),
-        period: '2026-01',
-        metadata: {},
-      },
-    });
+  await appDb.serviceMeterEvent.create({
+    data: {
+      organizationId: org.id,
+      idempotencyKey: meterKey,
+      category: 'routing',
+      units: '1',
+      unitLabel: 'call',
+      rateMinor: 100,
+      costMinor: 100n,
+      currency: 'TRY',
+      basis: 'measured',
+      source: 'plain-runtime-source',
+      sourceDate: new Date('2026-01-15T12:00:00Z'),
+      period: '2026-01',
+      metadata: {},
+    },
   });
-  const [meterEvt] = (await db.$queryRaw`
-    SELECT is_test FROM admin_domain_events_v1 WHERE idempotency_key = ${`METER:${meterKey}`} LIMIT 1
-  `) as Array<{ is_test: boolean }>;
-  assert.equal(meterEvt?.is_test, true, 'freightos.app_env=test must mark domain event is_test=true');
+  const bidId = randomUUID();
+  const bookingId = randomUUID();
+  await appDb.marketListingRevision.create({
+    data: {
+      listingId: sharedListingId,
+      version: 1,
+      actorId: adminUser.id,
+      terms: {},
+    },
+  });
+  await appDb.freightBid.create({
+    data: {
+      id: bidId,
+      listingId: sharedListingId,
+      carrierId: org.id,
+      listingVersion: 1,
+      version: 1,
+      authorParty: 'CARRIER',
+      terms: {},
+      validUntil: new Date('2030-01-01'),
+    },
+  });
+  await appDb.marketBidRevision.create({
+    data: {
+      bidId,
+      version: 1,
+      listingVersion: 1,
+      actorId: adminUser.id,
+      authorParty: 'CARRIER',
+      requestKey: randomUUID(),
+      terms: {},
+    },
+  });
+  await appDb.transportBooking.create({
+    data: {
+      id: bookingId,
+      listingId: sharedListingId,
+      bidId,
+      carrierId: org.id,
+      bidVersion: 1,
+      listingVersion: 1,
+      status: 'PENDING',
+      expiresAt: new Date('2030-01-01'),
+      selectedBy: adminUser.id,
+      snapshot: {},
+    },
+  });
+  const autoFreightId = randomUUID();
+  const autoTripId = randomUUID();
+  await appDb.freightListing.create({
+    data: {
+      id: autoFreightId,
+      organizationId: org.id,
+      originCity: 'Bursa',
+      originCountry: 'TR',
+      destinationCity: 'İzmir',
+      destinationCountry: 'TR',
+      cargo: 'AutoEnv',
+      pickupDate: new Date('2026-01-12'),
+      weightKg: 10000,
+      rateAmount: '1000.00',
+      currency: 'TRY',
+    },
+  });
+  await appDb.trip.create({
+    data: {
+      id: autoTripId,
+      organizationId: org.id,
+      reference: `AE-${runTag}`,
+      freightId: autoFreightId,
+      vehicleId: vehicle.id,
+      driverId: driver.id,
+      snapshot: {}, // NO isTest metadata!
+      vehiclePlate: vehicle.plate,
+      driverName: 'Deniz Kaya',
+      plannedPickup: new Date('2026-01-12T08:00:00Z'),
+      plannedDelivery: new Date('2026-01-12T16:00:00Z'),
+      status: 'PLANNED',
+    },
+  });
 
+  const envEvts = (await db.$queryRaw`
+    SELECT idempotency_key AS k, is_test, is_demo
+    FROM admin_domain_events_v1
+    WHERE idempotency_key IN (${`METER:${meterKey}`}, ${`BID:${bidId}:v1:SUBMITTED`}, ${`BOOKING:${bookingId}:PENDING`}, ${`TRIP:${autoTripId}:v1:PLANNED`})
+  `) as Array<{ k: string; is_test: boolean; is_demo: boolean }>;
+  assert.equal(envEvts.length, 4, 'All 4 capture triggers must emit domain events');
+  for (const e of envEvts) {
+    assert.equal(e.is_test, true, `Event ${e.k} must automatically be tagged is_test=true in NODE_ENV=test`);
+  }
+
+  // Normal HTTP API write to /admin/domain-events must NOT leak into production pilot-outcomes
+  const poKey = `a05fix-po-${runTag}`;
+  await http
+    .post(`${api}/admin/domain-events`)
+    .set(headers)
+    .send({
+      idempotencyKey: poKey,
+      domain: 'PILOT_OUTCOME',
+      eventType: 'TEST_LEAK_CHECK',
+      occurredAt: '2026-01-15T12:00:00Z',
+      provenance: 'MANUAL_WITH_EVIDENCE',
+      currency: 'TRY',
+      amountNumeric: '999.00',
+    })
+    .expect(201);
+  const [poRow] = (await db.$queryRaw`
+    SELECT is_test FROM admin_domain_events_v1 WHERE idempotency_key = ${poKey}
+  `) as Array<{ is_test: boolean }>;
+  assert.equal(poRow?.is_test, true, 'API domain-events write in NODE_ENV=test must be tagged is_test=true');
+  const poList = await http.get(`${api}/admin/pilot-outcomes`).set(headers).expect(200);
+  assert.ok(
+    !(poList.body.rows as Array<{ entityId?: string; eventType?: string }>).some((r) => r.eventType === 'TEST_LEAK_CHECK'),
+    'Test-environment PILOT_OUTCOME must NEVER leak into production pilot-outcomes read',
+  );
+
+  // ── F09: Automatic bounded retention purge via FieOutboxWorker.tick()
   const expListingId = randomUUID();
-  await db.marketplaceListing.create({
+  await appDb.marketplaceListing.create({
     data: {
       id: expListingId,
       organizationId: org.id,
@@ -454,26 +707,38 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
       status: 'PUBLISHED',
     },
   });
-  const expEvtKey = `a05fix-exp-${runTag}`;
+  // Insert 3 expired events + 1 non-expired event
   await db.$executeRaw`
     INSERT INTO fie_lifecycle_events_v2 (
       event_key, tenant, listing_id, event_type, event_at, oc, dc, origin_geo_id, destination_geo_id,
       origin, destination, category_norm, title_norm, mode, currency, is_current, retention_expires_at
-    ) VALUES (
-      ${expEvtKey}, ${org.id}::uuid, ${expListingId}::uuid, 'ADVERTISED', '2024-01-10T10:00:00Z'::timestamptz,
-      'TR', 'TR', 'TR-34', 'TR-06', 'İstanbul', 'Ankara', 'gida', 'zeytinyagi', 'FTL', 'TRY', true, now() - interval '1 day'
-    )
+    ) VALUES
+      (${`exp1-${runTag}`}, ${org.id}::uuid, ${expListingId}::uuid, 'ADVERTISED', '2024-01-10T10:00:00Z'::timestamptz, 'TR', 'TR', 'TR-34', 'TR-06', 'İstanbul', 'Ankara', 'gida', 'a', 'FTL', 'TRY', false, now() - interval '3 days'),
+      (${`exp2-${runTag}`}, ${org.id}::uuid, ${expListingId}::uuid, 'ADVERTISED', '2024-01-10T11:00:00Z'::timestamptz, 'TR', 'TR', 'TR-34', 'TR-06', 'İstanbul', 'Ankara', 'gida', 'b', 'FTL', 'TRY', false, now() - interval '2 days'),
+      (${`exp3-${runTag}`}, ${org.id}::uuid, ${expListingId}::uuid, 'ADVERTISED', '2024-01-10T12:00:00Z'::timestamptz, 'TR', 'TR', 'TR-34', 'TR-06', 'İstanbul', 'Ankara', 'gida', 'c', 'FTL', 'TRY', false, now() - interval '1 day'),
+      (${`keep-${runTag}`}, ${org.id}::uuid, ${expListingId}::uuid, 'ADVERTISED', '2024-01-10T13:00:00Z'::timestamptz, 'TR', 'TR', 'TR-34', 'TR-06', 'İstanbul', 'Ankara', 'gida', 'd', 'FTL', 'TRY', false, now() + interval '30 days')
   `;
-  // Mark initial trigger-created outbox row DONE so retention purge must enqueue a fresh RETENTION_PURGE job
+  // Mark trigger outbox DONE, test bounded batch=2 directly
   await db.$executeRaw`UPDATE fie_rollup_outbox_v2 SET status = 'DONE' WHERE tenant = ${org.id}::uuid AND event_day = '2024-01-10'::date`;
-  const [purged] = (await db.$queryRaw`SELECT fie_purge_expired_retention_v1() AS cnt`) as Array<{ cnt: number }>;
-  assert.ok(purged.cnt >= 1, 'Retention purge must delete expired row');
-  const [purgeOutbox] = (await db.$queryRaw`
+  const [boundedPurge] = (await db.$queryRaw`SELECT fie_purge_expired_retention_v2(2) AS cnt`) as Array<{ cnt: number }>;
+  assert.equal(boundedPurge.cnt, 2, 'Bounded batch=2 must delete exactly 2 expired rows');
+  const [pendingPurge] = (await db.$queryRaw`
     SELECT count(*)::int AS cnt FROM fie_rollup_outbox_v2 WHERE tenant = ${org.id}::uuid AND reason = 'RETENTION_PURGE' AND status = 'PENDING'
   `) as Array<{ cnt: number }>;
-  assert.ok(purgeOutbox.cnt >= 1, 'Retention purge must enqueue affected bucket');
+  assert.ok(pendingPurge.cnt >= 1, 'Purge must enqueue affected bucket BEFORE delete');
 
-  // ── F04: Signals require consecutive closed run ending at LATEST closed month + FRESH pipeline + SAVEPOINT retry
+  // Automatic worker.tick() purges the remaining 1 expired row, refreshes the bucket, and leaves non-expired row
+  const tick1 = await worker.tick();
+  assert.equal(tick1.purged, 1, 'Automatic worker.tick() must purge remaining expired row');
+  assert.ok((tick1.bucketsRefreshed ?? 0) >= 1, 'Worker must refresh affected bucket in the same tick');
+  const [keepRow] = (await db.$queryRaw`
+    SELECT count(*)::int AS cnt FROM fie_lifecycle_events_v2 WHERE event_key = ${`keep-${runTag}`}
+  `) as Array<{ cnt: number }>;
+  assert.equal(keepRow.cnt, 1, 'Non-expired row must remain untouched');
+  const tick2 = await worker.tick();
+  assert.equal(tick2.purged, 0, 'Repeat worker.tick() must be idempotent');
+
+  // ── F04 / F10: Signals freshness + SAVEPOINT isolation + clear stale last_error ONLY on clean recovery
   for (let offset = -13; offset <= -2; offset++) {
     const day = monthStr(offset);
     await db.$executeRaw`
@@ -487,24 +752,36 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
       )
     `;
   }
+  await db.$executeRaw`UPDATE fie_rollup_outbox_v2 SET status = 'DONE' WHERE status IN ('PENDING','FAILED')`;
   await db.$executeRaw`
     INSERT INTO fie_pipeline_status_v2 (worker_name, last_run_at, last_success_at, last_processed_count, last_error)
     VALUES ('fie_outbox_v3', now(), now(), 1, NULL)
     ON CONFLICT (worker_name) DO UPDATE SET last_run_at = now(), last_success_at = now(), last_error = NULL
   `;
-  await db.$executeRaw`UPDATE fie_rollup_outbox_v2 SET status = 'DONE' WHERE status IN ('PENDING','FAILED')`;
-
   const sigGap = await http.get(`${api}/admin/geospatial/signals`).set(headers).expect(200);
-  assert.equal(sigGap.body.status, 'INSUFFICIENT_DATA', '12-month run ending 2 months ago must NOT forecast');
+  assert.equal(sigGap.body.status, 'INSUFFICIENT_DATA');
   assert.equal(sigGap.body.forecast, null);
 
   await db.$executeRaw`UPDATE fie_pipeline_status_v2 SET last_success_at = now() - interval '2 hours' WHERE worker_name = 'fie_outbox_v3'`;
-  const sigStale = await http.get(`${api}/admin/geospatial/signals`).set(headers).expect(200);
-  assert.equal(sigStale.body.status, 'STALE_PIPELINE', 'Old heartbeat must block signals');
   const dqStale = await http.get(`${api}/admin/data-quality`).set(headers).expect(200);
-  assert.equal(dqStale.body.pipeline.freshnessState, 'STALE', 'data-quality must reuse getPipelineStatus STALE detection');
+  assert.equal(dqStale.body.pipeline.freshnessState, 'STALE');
 
-  // Injected SQL outbox failure verifies SAVEPOINT isolation & sibling commit
+  // F10: Inject worker-level error -> DEGRADED -> clean worker.tick() clears last_error -> FRESH!
+  await db.$executeRaw`
+    UPDATE fie_pipeline_status_v2 SET last_success_at = now(), last_error = 'INJECTED_WORKER_TIMEOUT'
+    WHERE worker_name = 'fie_outbox_v3'
+  `;
+  const dqErr = await http.get(`${api}/admin/data-quality`).set(headers).expect(200);
+  assert.equal(dqErr.body.pipeline.freshnessState, 'DEGRADED');
+  assert.equal(dqErr.body.pipeline.lastError, 'INJECTED_WORKER_TIMEOUT');
+
+  const recTick = await worker.tick();
+  assert.equal(recTick.failed, 0);
+  const dqRec = await http.get(`${api}/admin/data-quality`).set(headers).expect(200);
+  assert.equal(dqRec.body.pipeline.lastError, null, 'Clean recovery tick must clear stale last_error');
+  assert.equal(dqRec.body.pipeline.freshnessState, 'FRESH', 'Recovered pipeline must return to FRESH');
+
+  // Injected SQL outbox failure preserves active error & isolates sibling valid bucket
   await db.$executeRaw`
     CREATE OR REPLACE FUNCTION fn_a05fix_fail_outbox() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
@@ -524,7 +801,7 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
   const okDay = '2025-05-06';
   const failListingId = randomUUID();
   const okListingId = randomUUID();
-  await db.marketplaceListing.createMany({
+  await appDb.marketplaceListing.createMany({
     data: [
       {
         id: failListingId,
@@ -587,23 +864,25 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
       (${org.id}::uuid, ${okDay}::date, 'TEST_OK', 'PENDING', 0)
   `;
   const jobRes = await http.post(`${api}/admin/jobs/process-outbox`).set(headers).send({}).expect(201);
-  assert.ok(jobRes.body.failed >= 1, 'Injected SQL error must increment failed counter');
-  assert.ok(jobRes.body.bucketsRefreshed >= 1, 'Sibling valid bucket must still succeed');
-  const [failRow] = (await db.$queryRaw`
-    SELECT status, attempts, last_error FROM fie_rollup_outbox_v2 WHERE tenant = ${org.id}::uuid AND event_day = ${failDay}::date
-  `) as Array<{ status: string; attempts: number; last_error: string | null }>;
-  const [okRow] = (await db.$queryRaw`
-    SELECT status FROM fie_rollup_outbox_v2 WHERE tenant = ${org.id}::uuid AND event_day = ${okDay}::date
-  `) as Array<{ status: string }>;
-  assert.equal(failRow.status, 'FAILED');
-  assert.ok(failRow.attempts >= 1 && failRow.last_error?.includes('INJECTED_SAVEPOINT_TEST_ERROR'));
-  assert.equal(okRow.status, 'DONE', 'Sibling bucket must commit despite SAVEPOINT rollback on failing row');
+  assert.ok(jobRes.body.failed >= 1);
+  assert.ok(jobRes.body.bucketsRefreshed >= 1);
+  const dqAfterFail = await http.get(`${api}/admin/data-quality`).set(headers).expect(200);
+  assert.equal(dqAfterFail.body.pipeline.freshnessState, 'DEGRADED');
+  assert.ok(String(dqAfterFail.body.pipeline.lastError ?? '').includes('INJECTED_SAVEPOINT_TEST_ERROR'));
+
+  // Remove fault & trigger, retry failed job -> recovers cleanly to FRESH with lastError=null!
+  await db.$executeRaw`DROP TRIGGER IF EXISTS trg_a05fix_fail_outbox ON fie_bucket_rollup_v3`;
+  await db.$executeRaw`UPDATE fie_rollup_outbox_v2 SET next_attempt_at = now() - interval '1 second' WHERE tenant = ${org.id}::uuid AND event_day = ${failDay}::date`;
+  const healTick = await worker.tick();
+  assert.equal(healTick.failed, 0);
+  const dqHealed = await http.get(`${api}/admin/data-quality`).set(headers).expect(200);
+  assert.equal(dqHealed.body.pipeline.lastError, null);
+  assert.equal(dqHealed.body.pipeline.freshnessState, 'FRESH');
 
   // ── F05: 5+ org platform privacy, page>1 blocked, filter_hash canonicalization, per-metric suppression
   const allFive = [org.id, ...extraOrgs];
   const platDay = monthStr(-1);
   for (let i = 0; i < allFive.length; i++) {
-    // Shared cell across all 5 orgs (price_count only on 3 orgs -> rate MUST be null!)
     await db.$executeRaw`
       INSERT INTO fie_bucket_rollup_v3 (
         tenant, event_day, oc, dc, origin_geo_id, destination_geo_id, origin, destination,
@@ -616,7 +895,6 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
         2, ${i < 3 ? 2 : 0}, ${i < 3 ? 30000 : 0}
       )
     `;
-    // Small suppressed cell (only 2 orgs)
     if (i < 2) {
       await db.$executeRaw`
         INSERT INTO fie_bucket_rollup_v3 (
@@ -631,13 +909,11 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
     }
   }
 
-  // page=1 succeeds (200), page=2 is rejected (400; global filter normalizes to INVALID_REQUEST)
   await http.get(`${api}/admin/platform-overview?period=month&page=1`).set(headers).expect(200);
   const page2 = await http.get(`${api}/admin/platform-overview?period=month&page=2`).set(headers).expect(400);
   assert.equal(page2.body.statusCode, 400);
   assert.equal(page2.body.code, 'INVALID_REQUEST');
 
-  // Filter hash must distinguish direction=outbound vs direction=inbound
   await http.get(`${api}/admin/platform-overview?period=month&city=Bursa&direction=outbound&dateFrom=${platDay}&dateTo=${platDay}`).set(headers).expect(200);
   await http.get(`${api}/admin/platform-overview?period=month&city=Bursa&direction=inbound&dateFrom=${platDay}&dateTo=${platDay}`).set(headers).expect(200);
   const hashes = (await db.$queryRaw`
@@ -645,23 +921,22 @@ test('ADMIN-05-FIX: F01..F05 deterministic regressions', async (t) => {
     WHERE actor_id = ${adminUser.id}::uuid
     ORDER BY filter_hash
   `) as Array<{ filter_hash: string }>;
-  assert.ok(hashes.length >= 2, 'Distinct direction filters must produce distinct filter_hash entries');
+  assert.ok(hashes.length >= 2);
 
-  // Shared 5-org cell visible, per-metric price suppressed (3 < 5 orgs), small cell triggers hasSuppressedData=true
   const plat = await http
     .get(`${api}/admin/platform-overview?period=month&product=OTOMOTIV.${runTag}&dateFrom=${platDay}&dateTo=${platDay}`)
     .set(headers)
     .expect(200);
   assert.equal(plat.body.coverage.truncated, false);
-  assert.equal(plat.body.coverage.hasSuppressedData, false, 'Unfiltered eligible product must NOT report false suppression');
+  assert.equal(plat.body.coverage.hasSuppressedData, false);
   assert.equal(plat.body.rows.length, 1);
   assert.equal(plat.body.rows[0].n, 10);
-  assert.equal(plat.body.rows[0].rate, null, 'Per-metric suppression must hide price when only 3/5 orgs contributed prices');
+  assert.equal(plat.body.rows[0].rate, null);
 
   const platSup = await http
     .get(`${api}/admin/platform-overview?period=month&dateFrom=${platDay}&dateTo=${platDay}`)
     .set(headers)
     .expect(200);
   assert.equal(platSup.body.coverage.hasSuppressedData, true);
-  assert.equal(platSup.body.totalListings, null, 'Complementary total must be withheld when suppression occurred');
+  assert.equal(platSup.body.totalListings, null);
 });

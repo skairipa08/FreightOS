@@ -25,52 +25,158 @@ function previousClosedMonthUtc(now = new Date()): string {
 }
 
 /**
- * Extract validated GeoJSON LineString coordinates from a stored RouteSnapshot.responseSnapshot.
- * Excludes empty, < 2-point, or straight 2-point centroid-like fallback lines.
+ * F07: Derived directly from packages/contracts/src/routing.ts.
+ * FIXTURE, unknown providers, USER_PROVIDED, FIXTURE_SYNTHETIC and UNAVAILABLE are NEVER trusted.
  */
-function extractStoredPolyline(snapshot: unknown): Array<[number, number]> | null {
-  if (!snapshot || typeof snapshot !== 'object') return null;
-  const obj = snapshot as Record<string, unknown>;
-  const candidates: unknown[] = [];
+const TRUSTED_ROUTING_PROVIDERS = new Set(['HERE', 'PTV_LOGISTICS', 'CUSTOM']);
+const TRUSTED_DATA_SOURCE_KIND = 'LIVE_PROVIDER';
+const TRUSTED_ROUTE_STATUSES = new Set(['OK', 'PARTIAL']);
 
-  if (Array.isArray(obj.geometry)) candidates.push(obj.geometry);
-  if (obj.geometry && typeof obj.geometry === 'object') {
-    const g = obj.geometry as Record<string, unknown>;
-    if (Array.isArray(g.coordinates)) candidates.push(g.coordinates);
-  }
-  if (Array.isArray(obj.alternatives) && obj.alternatives.length > 0) {
-    const alt = obj.alternatives[0] as Record<string, unknown>;
-    if (alt?.geometry && typeof alt.geometry === 'object') {
-      const g = alt.geometry as Record<string, unknown>;
-      if (Array.isArray(g.coordinates)) candidates.push(g.coordinates);
+function isValidLngLat(p: unknown): p is [number, number] {
+  return (
+    Array.isArray(p) &&
+    p.length >= 2 &&
+    typeof p[0] === 'number' &&
+    typeof p[1] === 'number' &&
+    Number.isFinite(p[0]) &&
+    Number.isFinite(p[1]) &&
+    Math.abs(p[0]) <= 180 &&
+    Math.abs(p[1]) <= 90
+  );
+}
+
+/**
+ * Pure geometric sanity validator (NEVER used as operational/CPIE/user-facing distance!).
+ * Rejects < 3 unique points, collinear 3+ point lines, and degenerate coordinate envelopes
+ * wildly inconsistent with the stored route totalDistanceKm.
+ */
+function isPlausibleRoadPolyline(pts: Array<[number, number]>, totalDistanceKm: number): boolean {
+  if (!(totalDistanceKm >= 0.05) || !Number.isFinite(totalDistanceKm)) return false;
+
+  // Deduplicate consecutive identical points
+  const unique: Array<[number, number]> = [];
+  for (const pt of pts) {
+    const prev = unique[unique.length - 1];
+    if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) {
+      unique.push(pt);
     }
-    if (Array.isArray(alt?.polyline)) candidates.push(alt.polyline);
+  }
+  if (unique.length < 3) return false;
+
+  const first = unique[0];
+  const last = unique[unique.length - 1];
+  const meanLatRad = (((first[1] + last[1]) / 2) * Math.PI) / 180;
+  const cosLat = Math.max(0.1, Math.cos(meanLatRad));
+  const dx = (last[0] - first[0]) * cosLat;
+  const dy = last[1] - first[1];
+  const chordDeg = Math.hypot(dx, dy);
+
+  // Sum coarse degree path steps & guard against impossible single-step teleport jumps
+  let pathDeg = 0;
+  for (let i = 1; i < unique.length; i++) {
+    const sdx = (unique[i][0] - unique[i - 1][0]) * cosLat;
+    const sdy = unique[i][1] - unique[i - 1][1];
+    const stepDeg = Math.hypot(sdx, sdy);
+    if (stepDeg > 35) return false;
+    pathDeg += stepDeg;
+  }
+  if (pathDeg < 0.001) return false;
+
+  // Reject collinear 3+ point lines (deviation from start->end chord negligible)
+  let maxPerpDeg = 0;
+  if (chordDeg > 1e-6) {
+    for (let i = 1; i < unique.length - 1; i++) {
+      const px = (unique[i][0] - first[0]) * cosLat;
+      const py = unique[i][1] - first[1];
+      const perp = Math.abs(dx * py - dy * px) / chordDeg;
+      if (perp > maxPerpDeg) maxPerpDeg = perp;
+    }
+  } else {
+    // Closed loop: ensure points actually spread out from origin
+    for (let i = 1; i < unique.length - 1; i++) {
+      const dist = Math.hypot((unique[i][0] - first[0]) * cosLat, unique[i][1] - first[1]);
+      if (dist > maxPerpDeg) maxPerpDeg = dist;
+    }
+  }
+  if (maxPerpDeg < 0.0005 || (chordDeg > 1e-6 && maxPerpDeg / chordDeg < 0.005)) {
+    return false;
   }
 
-  for (const c of candidates) {
-    if (!Array.isArray(c) || c.length < 3) continue; // Require non-straight (>=3 points) real geometry
-    const pts: Array<[number, number]> = [];
-    let valid = true;
-    for (const p of c) {
-      if (
-        Array.isArray(p) &&
-        p.length >= 2 &&
-        typeof p[0] === 'number' &&
-        typeof p[1] === 'number' &&
-        Number.isFinite(p[0]) &&
-        Number.isFinite(p[1]) &&
-        Math.abs(p[0]) <= 180 &&
-        Math.abs(p[1]) <= 90
-      ) {
-        pts.push([p[0], p[1]]);
-      } else {
-        valid = false;
-        break;
+  // Coarse degree-envelope sanity check (1° ≈ 111 km; sanity envelope ONLY, never operational distance)
+  if (chordDeg * 111 > totalDistanceKm * 2.5) return false;
+  if (totalDistanceKm > Math.max(50, pathDeg * 111 * 15)) return false;
+
+  return true;
+}
+
+/**
+ * F07: Strictly extract verified truck-route leg geometry from the real persisted
+ * RouteCalculateResponse shape (packages/contracts/src/routing.ts).
+ */
+function extractTrustedRoutePolyline(
+  snapshot: unknown,
+  selectedAlternativeId: string | null,
+  totalDistanceKm: number,
+): { coords: Array<[number, number]>; reason: null } | { coords: null; reason: 'UNTRUSTED' | 'NON_ROAD' } {
+  if (!snapshot || typeof snapshot !== 'object') return { coords: null, reason: 'NON_ROAD' };
+  const resp = snapshot as Record<string, unknown>;
+
+  if (
+    typeof resp.providerUsed !== 'string' ||
+    !TRUSTED_ROUTING_PROVIDERS.has(resp.providerUsed) ||
+    resp.dataSourceKind !== TRUSTED_DATA_SOURCE_KIND ||
+    typeof resp.status !== 'string' ||
+    !TRUSTED_ROUTE_STATUSES.has(resp.status) ||
+    !Array.isArray(resp.alternatives) ||
+    resp.alternatives.length === 0
+  ) {
+    return { coords: null, reason: 'UNTRUSTED' };
+  }
+
+  const alts = resp.alternatives as Array<Record<string, unknown>>;
+  const selected =
+    (selectedAlternativeId ? alts.find((a) => a.alternativeId === selectedAlternativeId) : undefined) ??
+    alts.find((a) => a.isRecommended === true) ??
+    alts[0];
+
+  if (
+    !selected ||
+    typeof selected.providerId !== 'string' ||
+    !TRUSTED_ROUTING_PROVIDERS.has(selected.providerId) ||
+    selected.dataSourceKind !== TRUSTED_DATA_SOURCE_KIND ||
+    selected.routeConfidence !== 'VERIFIED_TRUCK_ROUTE' ||
+    !Array.isArray(selected.legs) ||
+    selected.legs.length === 0
+  ) {
+    return { coords: null, reason: 'UNTRUSTED' };
+  }
+
+  const combined: Array<[number, number]> = [];
+  for (const rawLeg of selected.legs as Array<Record<string, unknown>>) {
+    if (
+      typeof rawLeg.providerId !== 'string' ||
+      !TRUSTED_ROUTING_PROVIDERS.has(rawLeg.providerId) ||
+      rawLeg.dataSourceKind !== TRUSTED_DATA_SOURCE_KIND
+    ) {
+      return { coords: null, reason: 'UNTRUSTED' };
+    }
+    if (!Array.isArray(rawLeg.geometry) || rawLeg.geometry.length < 2) {
+      return { coords: null, reason: 'NON_ROAD' };
+    }
+    for (const p of rawLeg.geometry) {
+      if (!isValidLngLat(p)) return { coords: null, reason: 'NON_ROAD' };
+      const prev = combined[combined.length - 1];
+      if (!prev || prev[0] !== p[0] || prev[1] !== p[1]) {
+        combined.push([p[0], p[1]]);
       }
     }
-    if (valid && pts.length >= 3) return pts;
   }
-  return null;
+
+  if (!isPlausibleRoadPolyline(combined, totalDistanceKm)) {
+    return { coords: null, reason: 'NON_ROAD' };
+  }
+
+  return { coords: combined, reason: null };
 }
 
 @Controller('admin/geospatial')
@@ -127,8 +233,8 @@ export class AdminGeospatialController {
   }
 
   /**
-   * F01: Extracts real validated (>= 3-point non-straight) route geometries from latest RouteSnapshot revisions,
-   * excluding demo/synthetic/fallback/failed routes, deduplicating by canonical directional segment hash.
+   * F01/F07: Extracts ONLY strictly trusted LIVE_PROVIDER (HERE/PTV_LOGISTICS/CUSTOM),
+   * OK/PARTIAL, VERIFIED_TRUCK_ROUTE non-collinear leg geometries from latest RouteSnapshot revisions.
    */
   @Get('segments')
   @Header('Cache-Control', 'private, no-store')
@@ -142,6 +248,7 @@ export class AdminGeospatialController {
           "providerId",
           "dataSourceKind",
           "routeStatus",
+          "selectedAlternativeId",
           "cpieEngineVersion",
           currency,
           "totalDistanceKm"::text AS "totalDistanceKm",
@@ -152,8 +259,6 @@ export class AdminGeospatialController {
         WHERE "organizationId" = ${organizationId}::uuid
           AND "totalDistanceKm" IS NOT NULL
           AND "totalDistanceKm" > 0
-          AND upper(coalesce("dataSourceKind", '')) NOT IN ('DEMO','SYNTHETIC','FALLBACK','FIXTURE')
-          AND upper(coalesce("routeStatus", '')) NOT IN ('UNAVAILABLE','FAILED')
         ORDER BY coalesce("tripId", "freightId", "listingId", id), "revisionNumber" DESC, "createdAt" DESC
         LIMIT 100
       `) as Array<{
@@ -161,6 +266,7 @@ export class AdminGeospatialController {
         providerId: string | null;
         dataSourceKind: string;
         routeStatus: string;
+        selectedAlternativeId: string | null;
         cpieEngineVersion: string;
         currency: string;
         totalDistanceKm: string;
@@ -173,22 +279,38 @@ export class AdminGeospatialController {
         string,
         {
           segmentId: string;
-          providerId: string | null;
-          dataSourceKind: string;
-          passageKind: 'PLANNED_ROUTE_GEOMETRY';
+          providerId: string;
+          dataSourceKind: 'LIVE_PROVIDER';
+          passageKind: 'VERIFIED_PLANNED_ROUTE_GEOMETRY';
           routeCount: number;
           totalDistanceKm: string;
           coordinates: Array<[number, number]>;
         }
       >();
       let excludedNonRoadCount = 0;
+      let excludedUntrustedCount = 0;
 
       for (const s of snaps) {
-        const coords = extractStoredPolyline(s.responseSnapshot);
-        if (!coords) {
-          excludedNonRoadCount += 1;
+        if (
+          !s.providerId ||
+          !TRUSTED_ROUTING_PROVIDERS.has(s.providerId) ||
+          s.dataSourceKind !== TRUSTED_DATA_SOURCE_KIND ||
+          !TRUSTED_ROUTE_STATUSES.has(s.routeStatus)
+        ) {
+          excludedUntrustedCount += 1;
           continue;
         }
+        const extracted = extractTrustedRoutePolyline(
+          s.responseSnapshot,
+          s.selectedAlternativeId,
+          Number(s.totalDistanceKm),
+        );
+        if (!extracted.coords) {
+          if (extracted.reason === 'UNTRUSTED') excludedUntrustedCount += 1;
+          else excludedNonRoadCount += 1;
+          continue;
+        }
+        const coords = extracted.coords;
         const segHash = createHash('sha256')
           .update(JSON.stringify(coords.map(([lng, lat]) => [Number(lng.toFixed(4)), Number(lat.toFixed(4))])))
           .digest('hex')
@@ -200,8 +322,8 @@ export class AdminGeospatialController {
           segmentAgg.set(segHash, {
             segmentId: `seg-${segHash}`,
             providerId: s.providerId,
-            dataSourceKind: s.dataSourceKind,
-            passageKind: 'PLANNED_ROUTE_GEOMETRY',
+            dataSourceKind: 'LIVE_PROVIDER',
+            passageKind: 'VERIFIED_PLANNED_ROUTE_GEOMETRY',
             routeCount: 1,
             totalDistanceKm: s.totalDistanceKm,
             coordinates: coords,
@@ -229,16 +351,19 @@ export class AdminGeospatialController {
       `) as Array<{ cnt: number }>;
 
       return {
+        status: segments.length > 0 ? 'VERIFIED' : 'UNAVAILABLE',
         plannedRouteSnapshots: snaps.length,
         validGeometrySegments: segments.length,
+        excludedUntrustedCount,
         excludedNonRoadCount,
         observedConsentedGpsPoints: observed?.cnt ?? 0,
         roadTrafficDensityStatus: 'UNAVAILABLE_NO_LICENSED_LIVE_FEED',
         segments,
         geojsonFeatures,
         notes: [
-          'NON_STRAIGHT_STORED_GEOMETRY_ONLY',
-          'DEMO_FALLBACK_UNVERIFIED_EXCLUDED',
+          'TRUSTED_LIVE_PROVIDERS_ONLY',
+          'VERIFIED_TRUCK_ROUTE_NON_COLLINEAR_ONLY',
+          'FIXTURE_DEMO_UNVERIFIED_EXCLUDED',
           'NO_SCHEMATIC_ARCS_COUNTED_AS_ROAD_SEGMENTS',
         ],
       };
