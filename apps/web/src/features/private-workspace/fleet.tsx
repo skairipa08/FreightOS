@@ -21,7 +21,7 @@ import { useDocumentsCopy } from './documents-copy';
 import { useOperationsCopy } from './operations-copy';
 import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
 import { CatalogBrowser, CatalogPicker, CatalogSummary, catalogVehicleDefaults, useCatalogItem } from './vehicle-catalog';
-import { CorridorPreviewCard } from '@/components/map/CorridorPreviewCard';
+import { OperationsDataMap } from '@/components/map/OperationsDataMap';
 
 const defaults = vehicleQuerySchema.parse({});
 const textFields = ['plate', 'plateCountry', 'make', 'model', 'equipment'] as const;
@@ -94,15 +94,13 @@ export function Fleet({ organization, userId, expire, demo }: OperationContext) 
     {dialog && <VehicleDialog key={dialog} context={{ organization, userId, expire, demo }} id={dialog === 'new' ? undefined : dialog}
       close={() => setDialog(null)} saved={created => { setNotice(true); if (created) setDialog(created); }} />}
     {catalogOpen && <CatalogBrowser context={{ organization, userId, expire }} close={() => setCatalogOpen(false)} />}
-    <CorridorPreviewCard
-      title={locale === 'en' ? 'Fleet Map & Active Corridor' : locale === 'de' ? 'Flottenkarte & Korridor' : 'Filo Haritası ve Aktif Koridor'}
-      description={locale === 'en'
-        ? 'Live telematics/GPS hardware is not connected to these vehicles. Demo corridor uses real OSM vector tiles without fabricating vehicle positions.'
-        : locale === 'de'
-          ? 'Keine Live-GPS-Hardware verbunden. Demo-Korridor nutzt echte OSM-Vektorkacheln ohne erfundene Fahrzeugpositionen.'
-          : 'Bu araçlara canlı GPS/telematik donanımı bağlı değildir. Gerçek OSM vektör harita gösterilir; sahte canlı araç konumu üretilmez.'}
+    <OperationsDataMap
+      title={locale === 'en' ? 'Fleet Position Map' : locale === 'de' ? 'Flottenpositionskarte' : 'Filo Konum Haritası'}
+      vehicles={data?.items ?? []}
+      demo={Boolean(demo)}
       locale={locale === 'en' ? 'en' : locale === 'de' ? 'de' : 'tr'}
-      height={260}
+      height={270}
+      testId="fleet-positions-map"
     />
   </section>;
 }

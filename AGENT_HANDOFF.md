@@ -842,3 +842,10 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Doğrulama:** `node --test scripts/test-map-playback.mjs` (**8/8**), `pnpm --filter web lint` (**0/0**), `pnpm build` (**7/7**, 57/57 rota), `pnpm typecheck` (**12/12**), `pnpm test:e2e tests/e2e/map-demo.spec.ts` (**1/1**, 6 görsel kanıt `docs/screenshots/map-01/`).
 - **Bağımsız Denetim:** [docs/MAP_01_INDEPENDENT_AUDIT_TR.md](docs/MAP_01_INDEPENDENT_AUDIT_TR.md) (6 yüksek/kritik bulgu tespit edilip kapatıldı).
 - **Push / PR:** Yerel dalda tutuldu; kullanıcı onayı olmadan `main`'e merge veya push yapılmadı.
+
+### 2026-12-25T23:16:00+03:00 · Antigravity · MAP-01-FIX · REVIEW_REQUIRED
+
+- **Dal:** `real_world_3d_mapping` (önceki: `fe08247`).
+- **Yapılanlar:** Güvenlik sertleştirmesi (`map-security.ts`, symlink/Range/CSRF/413/429), MapLibre in-place tema/3D güncellemeleri (`data-map-init-count === "1"`), jenerik `CorridorPreviewCard` yerine yetkili `OperationsDataMap` (`overview`, `fleet`, `trips`), ara durak/tam koordinat rotası, `windows-dev.ps1` map/Valhalla sağlık kontrolleri, Marmara/Türkiye dokümantasyonu ve performans ölçümleri (`61.2 FPS`, `0 px` mobil taşma).
+- **Testler:** Birim **8/8**, `web lint` **0/0**, `pnpm build` **7/7**, `pnpm typecheck` **12/12**, `tests/e2e/map-demo.spec.ts` **1/1**.
+- **GitHub:** Dal `origin/real_world_3d_mapping` üzerine gönderiliyor ve taslak PR açılıyor. `main` dalına birleştirme yapılmadı; üretim kapıları **NO-GO**.

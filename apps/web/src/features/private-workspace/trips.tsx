@@ -21,7 +21,8 @@ import { useOperationsCopy } from './operations-copy';
 import { formatOperationTime } from './operations-time';
 import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, type OperationContext } from './operations-ui';
 import { TripEditor, TripWarnings, type BookingTrip } from './trip-editor';
-import { CorridorPreviewCard } from '@/components/map/CorridorPreviewCard';
+import { AlertTriangle } from 'lucide-react';
+import Link from 'next/link';
 
 const defaults = tripQuerySchema.parse({});
 const lane = (trip: TripItem) => trip.snapshot.originCity + ' → ' + trip.snapshot.destinationCity;
@@ -130,17 +131,24 @@ function TripDetail({ trip, timeZone, edit, context, setBusy, saved }: {
   return <section className="private-panel operations-detail">
     <p><TripBadge trip={trip} /></p>
     {!context.demo && trip.status === 'IN_TRANSIT' && <TripGps key={trip.id} trip={trip} dispatch={context.organization.role !== 'VIEWER'} organizationId={context.organization.id} />}
-    {context.demo && (
-      <CorridorPreviewCard
-        title={locale === 'en' ? 'Dispatch Map Preview' : locale === 'de' ? 'Dispositionskarte' : 'Sevk Harita Önizlemesi'}
-        description={locale === 'en'
-          ? 'Demo trip — no live GPS fix attached. Open the Düzce–Sakarya 3D demo for real Valhalla route geometry playback.'
-          : locale === 'de'
-            ? 'Demo-Fahrt — kein Live-GPS vorhanden.'
-            : 'Demo sefer — canlı GPS kaydı yoktur. Gerçek Valhalla rota geometrisi oynatımı için 3D kamyon demosunu açabilirsiniz.'}
-        locale={locale === 'en' ? 'en' : locale === 'de' ? 'de' : 'tr'}
-        height={220}
-      />
+    {(context.demo || trip.status !== 'IN_TRANSIT') && (
+      <div
+        className="route-synthetic-banner"
+        role="status"
+        data-testid="trip-route-unavailable"
+        style={{ margin: '8px 0' }}
+      >
+        <AlertTriangle size={15} aria-hidden="true" />
+        <span>
+          {context.demo
+            ? `${trip.snapshot.originCity} → ${trip.snapshot.destinationCity}: ${locale === 'en' ? 'Demo trip has no live GPS or saved road geometry. Straight lines are not drawn.' : locale === 'de' ? 'Demo-Fahrt ohne Live-GPS oder gespeicherte Routengeometrie.' : 'Demo seferde canlı GPS veya kayıtlı rota geometrisi yok; düz çizgi çizilmez.'}`
+            : `${trip.snapshot.originCity} → ${trip.snapshot.destinationCity}: ${locale === 'en' ? 'Live GPS is available only while IN_TRANSIT with driver consent. No route geometry attached.' : locale === 'de' ? 'Live-GPS nur während IN_TRANSIT mit Fahrerzustimmung.' : 'Canlı GPS yalnızca Yolda (IN_TRANSIT) ve sürücü onayıyla aktiftir. Kayıtlı rota geometrisi bağlı değil.'}`}
+          {' · '}
+          <Link href="/map-demo" style={{ color: 'inherit', textDecoration: 'underline' }}>
+            {locale === 'en' ? 'Isolated 3D demo' : locale === 'de' ? 'Separates 3D-Demo' : 'Ayrı 3D demo'}
+          </Link>
+        </span>
+      </div>
     )}
     <dl>{[
       [t.route, lane(trip)], [label('freightChoice'), trip.snapshot.cargo + ' · ' + trip.snapshot.weightKg.toLocaleString(locale) + ' kg'],

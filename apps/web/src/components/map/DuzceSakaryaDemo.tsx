@@ -2,7 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Route, ShieldAlert, Truck } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  MapPin,
+  Plus,
+  Route,
+  ShieldAlert,
+  Trash2,
+  Truck,
+} from 'lucide-react';
 import { FreightOSMap, type FreightOSMapRoute, type FreightOSMapWaypoint } from './FreightOSMap';
 import { DUZCE_SAKARYA_PRESETS, type LngLat } from './map-config';
 
@@ -29,12 +39,15 @@ interface DemoAlternative {
 interface DemoRouteResponse {
   status: string;
   sourceKind: string;
+  demoIsolated?: boolean;
+  tenantDataIncluded?: boolean;
   isSimulatedPlayback: boolean;
   notLiveNavigation: boolean;
   providerId: string;
   providerVersion: string;
   origin: { city: string; country: string; lat: number; lng: number };
   destination: { city: string; country: string; lat: number; lng: number };
+  waypoints?: Array<{ city: string; country: string; lat: number; lng: number }>;
   vehicleClass: string;
   vehicleLabel: string;
   avoidTolls: boolean;
@@ -63,27 +76,53 @@ const PLACES = [
   { key: 'gumusova', label: 'Gümüşova' },
 ] as const;
 
+type PlaceKey = (typeof PLACES)[number]['key'];
+
+function parseLatLng(raw: string): { lat: number; lng: number } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(',').map(p => Number(p.trim()));
+  if (parts.length !== 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return null;
+  const [lat, lng] = parts;
+  if (lat < 35.8 || lat > 42.2 || lng < 25.5 || lng > 44.9) return null;
+  return { lat, lng };
+}
+
 export function DuzceSakaryaDemo() {
-  const [originKey, setOriginKey] = useState('duzce');
-  const [destinationKey, setDestinationKey] = useState('sakarya');
+  const [originKey, setOriginKey] = useState<PlaceKey>('duzce');
+  const [destinationKey, setDestinationKey] = useState<PlaceKey>('sakarya');
   const [vehicleClass, setVehicleClass] = useState<'ARTIC_40T' | 'RIGID_18T' | 'VAN_3_5T'>('ARTIC_40T');
   const [avoidTolls, setAvoidTolls] = useState(false);
+  const [waypointKeys, setWaypointKeys] = useState<PlaceKey[]>([]);
+  const [useExactCoords, setUseExactCoords] = useState(false);
+  const [originCoordRaw, setOriginCoordRaw] = useState('40.8438, 31.1565'); // Düzce center street
+  const [destCoordRaw, setDestCoordRaw] = useState('40.7731, 30.3948'); // Sakarya/Adapazarı street
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<DemoRouteResponse | null>(null);
   const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
 
-  const fetchRoute = useCallback(async (params: {
-    originKey: string;
-    destinationKey: string;
-    vehicleClass: 'ARTIC_40T' | 'RIGID_18T' | 'VAN_3_5T';
-    avoidTolls: boolean;
-  }, signal?: AbortSignal) => {
+  const buildPayload = useCallback(() => {
+    const originCoord = useExactCoords ? parseLatLng(originCoordRaw) : null;
+    const destCoord = useExactCoords ? parseLatLng(destCoordRaw) : null;
+    return {
+      originKey,
+      destinationKey,
+      ...(originCoord ? { originCoord: { ...originCoord, label: 'Başlangıç Noktası' } } : {}),
+      ...(destCoord ? { destinationCoord: { ...destCoord, label: 'Varış Noktası' } } : {}),
+      waypoints: waypointKeys.map(placeKey => ({ placeKey })),
+      vehicleClass,
+      avoidTolls,
+      avoidFerry: true,
+    };
+  }, [originKey, destinationKey, useExactCoords, originCoordRaw, destCoordRaw, waypointKeys, vehicleClass, avoidTolls]);
+
+  const fetchRoute = useCallback(async (payload: ReturnType<typeof buildPayload>, signal?: AbortSignal) => {
     const res = await fetch('/api/map-routing/demo', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...params, avoidFerry: true }),
+      body: JSON.stringify(payload),
       signal,
     });
     const json = (await res.json()) as DemoRouteResponse & { error?: string; message?: string };
@@ -96,8 +135,13 @@ export function DuzceSakaryaDemo() {
   const loadRoute = useCallback(async () => {
     setLoading(true);
     setError(null);
+    if (useExactCoords && (!parseLatLng(originCoordRaw) || !parseLatLng(destCoordRaw))) {
+      setError('Geçerli Türkiye koordinatları girin (enlem, boylam). Örnek: 40.8438, 31.1565');
+      setLoading(false);
+      return;
+    }
     try {
-      const json = await fetchRoute({ originKey, destinationKey, vehicleClass, avoidTolls });
+      const json = await fetchRoute(buildPayload());
       setData(json);
       setSelectedAltId(json.alternatives[0]?.providerRouteId ?? null);
     } catch (err) {
@@ -106,11 +150,11 @@ export function DuzceSakaryaDemo() {
     } finally {
       setLoading(false);
     }
-  }, [fetchRoute, originKey, destinationKey, vehicleClass, avoidTolls]);
+  }, [buildPayload, fetchRoute, useExactCoords, originCoordRaw, destCoordRaw]);
 
   useEffect(() => {
     const ac = new AbortController();
-    fetchRoute({ originKey, destinationKey, vehicleClass, avoidTolls }, ac.signal)
+    fetchRoute(buildPayload(), ac.signal)
       .then(json => {
         if (ac.signal.aborted) return;
         setData(json);
@@ -125,7 +169,9 @@ export function DuzceSakaryaDemo() {
         setLoading(false);
       });
     return () => ac.abort();
-  }, [fetchRoute, originKey, destinationKey, vehicleClass, avoidTolls]);
+    // Initial load & when preset/vehicle/waypoint toggles change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [originKey, destinationKey, vehicleClass, avoidTolls, waypointKeys.join(',')]);
 
   const mapRoutes = useMemo<FreightOSMapRoute[]>(
     () => (data?.alternatives ?? []).map(alt => ({
@@ -145,22 +191,32 @@ export function DuzceSakaryaDemo() {
 
   const waypoints = useMemo<FreightOSMapWaypoint[]>(() => {
     if (!data) return [];
-    return [
+    const list: FreightOSMapWaypoint[] = [
       {
         id: 'origin',
         label: data.origin.city,
         coord: [data.origin.lng, data.origin.lat],
         kind: 'origin',
-        detail: `${data.origin.lat.toFixed(4)}, ${data.origin.lng.toFixed(4)}`,
-      },
-      {
-        id: 'destination',
-        label: data.destination.city,
-        coord: [data.destination.lng, data.destination.lat],
-        kind: 'destination',
-        detail: `${data.destination.lat.toFixed(4)}, ${data.destination.lng.toFixed(4)}`,
+        detail: `${data.origin.lat.toFixed(5)}, ${data.origin.lng.toFixed(5)}`,
       },
     ];
+    (data.waypoints ?? []).forEach((wp, i) => {
+      list.push({
+        id: `wp-${i}`,
+        label: `${i + 1}. ${wp.city}`,
+        coord: [wp.lng, wp.lat],
+        kind: 'waypoint',
+        detail: `${wp.lat.toFixed(5)}, ${wp.lng.toFixed(5)}`,
+      });
+    });
+    list.push({
+      id: 'destination',
+      label: data.destination.city,
+      coord: [data.destination.lng, data.destination.lat],
+      kind: 'destination',
+      detail: `${data.destination.lat.toFixed(5)}, ${data.destination.lng.toFixed(5)}`,
+    });
+    return list;
   }, [data]);
 
   const presets = useMemo(() => [
@@ -181,7 +237,7 @@ export function DuzceSakaryaDemo() {
                 FreightOS Çalışma Alanı
               </Link>
               <span>·</span>
-              <span>MAP-01 Gerçek Dünya 3D Harita</span>
+              <span>MAP-01 İzole 3D Harita &amp; Kamyon Demosu</span>
             </div>
             <h1 style={{ margin: 0, fontSize: 'clamp(1.25rem, 2.2vw, 1.7rem)', fontWeight: 700 }}>
               Düzce → Sakarya · Gerçek OSM Vektör Harita &amp; 3D Kamyon Simülasyonu
@@ -194,71 +250,144 @@ export function DuzceSakaryaDemo() {
             </span>
             <span className="fos-map-pill is-warning">
               <ShieldAlert size={13} aria-hidden="true" />
-              Simülasyon · Canlı GPS / Navigasyon Değildir
+              İzole Demo · Canlı GPS / Şirket Verisi Değildir
             </span>
           </div>
         </header>
 
-        {/* Controls */}
+        {/* Route Controls */}
         <section
           aria-label="Rota parametreleri"
           style={{
             display: 'flex',
-            flexWrap: 'wrap',
+            flexDirection: 'column',
             gap: 10,
-            alignItems: 'flex-end',
             padding: 12,
             borderRadius: 8,
             background: '#111a20',
             border: '1px solid rgba(148,163,184,0.22)',
           }}
         >
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-            <span style={{ opacity: 0.78 }}>Başlangıç</span>
-            <select
-              value={originKey}
-              onChange={e => setOriginKey(e.target.value)}
-              style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(148,163,184,0.35)' }}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+              <span style={{ opacity: 0.78 }}>Başlangıç</span>
+              <select
+                value={originKey}
+                disabled={useExactCoords}
+                onChange={e => setOriginKey(e.target.value as PlaceKey)}
+                style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(148,163,184,0.35)' }}
+              >
+                {PLACES.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+              <span style={{ opacity: 0.78 }}>Varış</span>
+              <select
+                value={destinationKey}
+                disabled={useExactCoords}
+                onChange={e => setDestinationKey(e.target.value as PlaceKey)}
+                style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(148,163,184,0.35)' }}
+              >
+                {PLACES.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+              <span style={{ opacity: 0.78 }}>Araç sınıfı</span>
+              <select
+                value={vehicleClass}
+                onChange={e => setVehicleClass(e.target.value as 'ARTIC_40T' | 'RIGID_18T' | 'VAN_3_5T')}
+                style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(148,163,184,0.35)' }}
+              >
+                <option value="ARTIC_40T">40 t TIR (Çekici + Dorse)</option>
+                <option value="RIGID_18T">18 t Kamyon</option>
+                <option value="VAN_3_5T">3.5 t Hafif Ticari</option>
+              </select>
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, paddingBottom: 7, cursor: 'pointer' }}>
+              <input type="checkbox" checked={avoidTolls} onChange={e => setAvoidTolls(e.target.checked)} />
+              <span>Ücretli yollardan kaçın</span>
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, paddingBottom: 7, cursor: 'pointer' }}>
+              <input type="checkbox" checked={useExactCoords} onChange={e => setUseExactCoords(e.target.checked)} data-testid="toggle-exact-coords" />
+              <span>Tam koordinat (lat, lng)</span>
+            </label>
+            <button
+              type="button"
+              disabled={waypointKeys.length >= 3}
+              onClick={() => setWaypointKeys(prev => [...prev, prev.includes('hendek') ? 'golyaka' : 'hendek'])}
+              className="fos-map-chip"
+              data-testid="add-waypoint-btn"
             >
-              {PLACES.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
-            </select>
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-            <span style={{ opacity: 0.78 }}>Varış</span>
-            <select
-              value={destinationKey}
-              onChange={e => setDestinationKey(e.target.value)}
-              style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(148,163,184,0.35)' }}
+              <Plus size={13} aria-hidden="true" />
+              Ara durak ekle ({waypointKeys.length}/3)
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadRoute()}
+              disabled={loading || (!useExactCoords && originKey === destinationKey && waypointKeys.length === 0)}
+              className="fos-map-chip is-active"
+              style={{ padding: '7px 14px' }}
+              data-testid="recalculate-route-btn"
             >
-              {PLACES.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
-            </select>
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-            <span style={{ opacity: 0.78 }}>Araç sınıfı</span>
-            <select
-              value={vehicleClass}
-              onChange={e => setVehicleClass(e.target.value as 'ARTIC_40T' | 'RIGID_18T' | 'VAN_3_5T')}
-              style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(148,163,184,0.35)' }}
-            >
-              <option value="ARTIC_40T">40 t TIR (Çekici + Dorse)</option>
-              <option value="RIGID_18T">18 t Kamyon</option>
-              <option value="VAN_3_5T">3.5 t Hafif Ticari</option>
-            </select>
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, paddingBottom: 7, cursor: 'pointer' }}>
-            <input type="checkbox" checked={avoidTolls} onChange={e => setAvoidTolls(e.target.checked)} />
-            <span>Ücretli yollardan kaçın</span>
-          </label>
-          <button
-            type="button"
-            onClick={() => void loadRoute()}
-            disabled={loading || originKey === destinationKey}
-            className="fos-map-chip is-active"
-            style={{ padding: '7px 14px' }}
-          >
-            <Route size={14} aria-hidden="true" />
-            {loading ? 'Valhalla hesaplıyor…' : 'Rotayı yeniden hesapla'}
-          </button>
+              <Route size={14} aria-hidden="true" />
+              {loading ? 'Valhalla hesaplıyor…' : 'Rotayı hesapla'}
+            </button>
+          </div>
+
+          {useExactCoords && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 12 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ opacity: 0.78 }}><MapPin size={12} aria-hidden="true" /> Başlangıç (enlem, boylam)</span>
+                <input
+                  value={originCoordRaw}
+                  onChange={e => setOriginCoordRaw(e.target.value)}
+                  placeholder="40.8438, 31.1565"
+                  style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(148,163,184,0.35)', width: 200 }}
+                  data-testid="origin-coord-input"
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ opacity: 0.78 }}><MapPin size={12} aria-hidden="true" /> Varış (enlem, boylam)</span>
+                <input
+                  value={destCoordRaw}
+                  onChange={e => setDestCoordRaw(e.target.value)}
+                  placeholder="40.7731, 30.3948"
+                  style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(148,163,184,0.35)', width: 200 }}
+                  data-testid="dest-coord-input"
+                />
+              </label>
+            </div>
+          )}
+
+          {waypointKeys.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 12 }}>
+              <span style={{ opacity: 0.75 }}>Ara duraklar:</span>
+              {waypointKeys.map((wk, idx) => (
+                <div key={`${wk}-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <select
+                    aria-label={`Ara durak ${idx + 1}`}
+                    value={wk}
+                    onChange={e => {
+                      const next = [...waypointKeys];
+                      next[idx] = e.target.value as PlaceKey;
+                      setWaypointKeys(next);
+                    }}
+                    style={{ padding: '4px 8px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(148,163,184,0.35)' }}
+                  >
+                    {PLACES.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+                  </select>
+                  <button
+                    type="button"
+                    className="fos-map-chip"
+                    aria-label={`Ara durak ${idx + 1} kaldır`}
+                    onClick={() => setWaypointKeys(prev => prev.filter((_, i) => i !== idx))}
+                  >
+                    <Trash2 size={12} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {error && (
@@ -308,7 +437,7 @@ export function DuzceSakaryaDemo() {
           ariaLabel="Düzce Sakarya gerçek dünya 3D harita ve simüle edilmiş kamyon oynatma ekranı"
         />
 
-        {/* Route Alternatives & Road Segments */}
+        {/* Synchronized Route Alternatives & Road Segments */}
         {data && selectedAlt && (
           <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
             <div style={{ background: '#111a20', border: '1px solid rgba(148,163,184,0.22)', borderRadius: 8, padding: 14 }}>
@@ -317,7 +446,7 @@ export function DuzceSakaryaDemo() {
                 Valhalla Alternatif Rotaları ({data.alternatives.length})
               </h2>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {data.alternatives.map(alt => {
+                {data.alternatives.map((alt, idx) => {
                   const active = alt.providerRouteId === selectedAlt.providerRouteId;
                   return (
                     <button
@@ -325,6 +454,7 @@ export function DuzceSakaryaDemo() {
                       type="button"
                       onClick={() => setSelectedAltId(alt.providerRouteId)}
                       aria-pressed={active}
+                      data-testid={`alt-option-${idx}`}
                       style={{
                         textAlign: 'left',
                         padding: 10,
@@ -350,7 +480,7 @@ export function DuzceSakaryaDemo() {
                 Gerçek Yol Segmentleri ({selectedAlt.segments.length})
               </h2>
               <ol style={{ margin: 0, paddingLeft: 18, maxHeight: 230, overflowY: 'auto', fontSize: 12, lineHeight: 1.7 }}>
-                {selectedAlt.segments.slice(0, 20).map(seg => (
+                {selectedAlt.segments.slice(0, 25).map(seg => (
                   <li key={seg.segmentId}>
                     <strong>{seg.roadName || seg.roadClass}</strong>{' '}
                     <span style={{ opacity: 0.72 }}>

@@ -1,10 +1,30 @@
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
+import {
+  checkRateLimit,
+  getClientKey,
+  isAllowedOrigin,
+  readJsonWithLimit,
+} from '../../_lib/map-security';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const MAX_BODY_BYTES = 16 * 1024;
+const TR_BBOX = { minLng: 25.5, maxLng: 44.9, minLat: 35.8, maxLat: 42.2 };
+
+const placeKeySchema = z.enum([
+  'duzce',
+  'sakarya',
+  'adapazari',
+  'arifiye',
+  'hendek',
+  'akyazi',
+  'golyaka',
+  'kaynasli',
+  'gumusova',
+]);
 
 const DEMO_CORRIDOR_PLACES: Record<string, { city: string; country: 'TR'; lat: number; lng: number }> = {
   duzce: { city: 'Düzce', country: 'TR', lat: 40.839153, lng: 31.159536 },
@@ -54,13 +74,54 @@ const VEHICLE_PROFILES = {
   },
 } as const;
 
+const trCoordSchema = z.object({
+  lng: z.number().finite().min(TR_BBOX.minLng).max(TR_BBOX.maxLng),
+  lat: z.number().finite().min(TR_BBOX.minLat).max(TR_BBOX.maxLat),
+  label: z.string().trim().min(1).max(80).optional(),
+});
+
 const demoRouteRequestSchema = z.object({
-  originKey: z.enum(['duzce', 'sakarya', 'adapazari', 'arifiye', 'hendek', 'akyazi', 'golyaka', 'kaynasli', 'gumusova']).default('duzce'),
-  destinationKey: z.enum(['duzce', 'sakarya', 'adapazari', 'arifiye', 'hendek', 'akyazi', 'golyaka', 'kaynasli', 'gumusova']).default('sakarya'),
+  originKey: placeKeySchema.default('duzce'),
+  destinationKey: placeKeySchema.default('sakarya'),
+  /** Optional exact `[lng, lat]` overrides for street/door-level routing inside Turkey bounds. */
+  originCoord: trCoordSchema.optional(),
+  destinationCoord: trCoordSchema.optional(),
+  /** Up to 3 intermediate stops (by place key or exact `[lng, lat]` coordinate). */
+  waypoints: z.array(
+    z.union([
+      z.object({ placeKey: placeKeySchema }),
+      trCoordSchema,
+    ]),
+  ).max(3).default([]),
   vehicleClass: z.enum(['ARTIC_40T', 'RIGID_18T', 'VAN_3_5T']).default('ARTIC_40T'),
   avoidTolls: z.boolean().default(false),
   avoidFerry: z.boolean().default(true),
 });
+
+interface ValhallaLegResponse {
+  providerId?: string;
+  providerVersion?: string;
+  alternatives?: Array<{
+    providerRouteId: string;
+    label: string;
+    distanceKm: number;
+    drivingMinutes: number;
+    geometry: Array<[number, number]>;
+    segments: Array<{
+      segmentId: string;
+      sequence: number;
+      countryCode: string;
+      roadName: string | null;
+      roadClass: string;
+      isTollRoad: boolean | null;
+      distanceKm: number;
+      drivingMinutes: number;
+    }>;
+    countryStats?: Array<Record<string, unknown>>;
+    tollEvents?: Array<Record<string, unknown>>;
+    warnings?: string[];
+  }>;
+}
 
 function resolveGatewayBaseUrl(): string | null {
   const candidates = [
@@ -115,24 +176,79 @@ function authHeaders(): Record<string, string> {
   return key ? { Authorization: `Bearer ${key}` } : {};
 }
 
-export async function GET(): Promise<Response> {
+async function callValhallaLeg(params: {
+  baseUrl: string;
+  origin: { city: string; country: 'TR'; lat: number; lng: number };
+  destination: { city: string; country: 'TR'; lat: number; lng: number };
+  profile: (typeof VEHICLE_PROFILES)[keyof typeof VEHICLE_PROFILES];
+  avoidTolls: boolean;
+  avoidFerry: boolean;
+}): Promise<{ ok: true; payload: ValhallaLegResponse } | { ok: false; status: number }> {
+  const res = await fetch(`${params.baseUrl}/truck-routes`, {
+    method: 'POST',
+    redirect: 'error',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders(),
+    },
+    body: JSON.stringify({
+      origin: params.origin,
+      destination: params.destination,
+      profile: {
+        vehicleType: params.profile.vehicleType,
+        actualTotalCombinationKg: params.profile.actualTotalCombinationKg,
+        totalHeightMm: params.profile.totalHeightMm,
+        totalWidthMm: params.profile.totalWidthMm,
+        totalLengthMm: params.profile.totalLengthMm,
+        totalAxleCount: params.profile.totalAxleCount,
+        axleLoadsKg: params.profile.axleLoadsKg,
+        adrClasses: params.profile.adrClasses,
+      },
+      avoidTolls: params.avoidTolls,
+      avoidFerry: params.avoidFerry,
+      avoidCountries: [],
+      objectives: ['FASTEST'],
+      currency: 'TRY',
+    }),
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!res.ok) {
+    return { ok: false, status: res.status === 422 ? 422 : 502 };
+  }
+  const payload = (await res.json()) as ValhallaLegResponse;
+  return { ok: true, payload };
+}
+
+export async function GET(req: NextRequest): Promise<Response> {
+  const rl = checkRateLimit(getClientKey(req, 'routing-demo-health'), 120, 60_000);
+  if (!rl.allowed) {
+    return Response.json(
+      { status: 'rate_limited', valhallaReady: false, error: 'RATE_LIMITED' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } },
+    );
+  }
+
   const gw = await findHealthyGateway();
   if (!gw) {
     return Response.json(
       {
         status: 'unavailable',
         valhallaReady: false,
+        demoIsolated: true,
+        tenantDataIncluded: false,
         error: 'VALHALLA_GATEWAY_UNAVAILABLE',
         message: 'Self-hosted loopback Valhalla gateway is not reachable. Straight-line fallback is disabled.',
         places: DEMO_CORRIDOR_PLACES,
       },
-      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
   }
   return Response.json(
     {
       status: 'ok',
       valhallaReady: true,
+      demoIsolated: true,
+      tenantDataIncluded: false,
       gateway: {
         engine: gw.health.engine,
         engineVersion: gw.health.engineVersion,
@@ -148,19 +264,29 @@ export async function GET(): Promise<Response> {
       },
       places: DEMO_CORRIDOR_PLACES,
     },
-    { headers: { 'Cache-Control': 'no-store' } },
+    { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
   );
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
-  let rawBody: unknown;
-  try {
-    rawBody = await req.json();
-  } catch {
-    return Response.json({ error: 'INVALID_JSON' }, { status: 400 });
+  if (!isAllowedOrigin(req)) {
+    return Response.json({ error: 'FORBIDDEN_ORIGIN' }, { status: 403 });
   }
 
-  const parsed = demoRouteRequestSchema.safeParse(rawBody);
+  const rl = checkRateLimit(getClientKey(req, 'routing-demo-calc'), 30, 60_000);
+  if (!rl.allowed) {
+    return Response.json(
+      { error: 'RATE_LIMITED' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } },
+    );
+  }
+
+  const bodyRes = await readJsonWithLimit(req, MAX_BODY_BYTES);
+  if (!bodyRes.ok) {
+    return Response.json({ error: bodyRes.error }, { status: bodyRes.status });
+  }
+
+  const parsed = demoRouteRequestSchema.safeParse(bodyRes.data);
   if (!parsed.success) {
     return Response.json(
       { error: 'INVALID_REQUEST', issues: parsed.error.issues.map(i => i.path.join('.')) },
@@ -168,9 +294,43 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
-  const { originKey, destinationKey, vehicleClass, avoidTolls, avoidFerry } = parsed.data;
-  if (originKey === destinationKey) {
-    return Response.json({ error: 'SAME_ORIGIN_DESTINATION' }, { status: 400 });
+  const {
+    originKey,
+    destinationKey,
+    originCoord,
+    destinationCoord,
+    waypoints,
+    vehicleClass,
+    avoidTolls,
+    avoidFerry,
+  } = parsed.data;
+
+  const origin = originCoord
+    ? { city: originCoord.label ?? `${originCoord.lat.toFixed(4)}, ${originCoord.lng.toFixed(4)}`, country: 'TR' as const, lat: originCoord.lat, lng: originCoord.lng }
+    : DEMO_CORRIDOR_PLACES[originKey];
+
+  const destination = destinationCoord
+    ? { city: destinationCoord.label ?? `${destinationCoord.lat.toFixed(4)}, ${destinationCoord.lng.toFixed(4)}`, country: 'TR' as const, lat: destinationCoord.lat, lng: destinationCoord.lng }
+    : DEMO_CORRIDOR_PLACES[destinationKey];
+
+  const resolvedWaypoints = waypoints.map(wp => {
+    if ('placeKey' in wp) return DEMO_CORRIDOR_PLACES[wp.placeKey];
+    return {
+      city: wp.label ?? `${wp.lat.toFixed(4)}, ${wp.lng.toFixed(4)}`,
+      country: 'TR' as const,
+      lat: wp.lat,
+      lng: wp.lng,
+    };
+  });
+
+  const stops = [origin, ...resolvedWaypoints, destination];
+  for (let i = 1; i < stops.length; i += 1) {
+    if (
+      Math.abs(stops[i].lat - stops[i - 1].lat) < 0.0001
+      && Math.abs(stops[i].lng - stops[i - 1].lng) < 0.0001
+    ) {
+      return Response.json({ error: 'DUPLICATE_CONSECUTIVE_STOP' }, { status: 400 });
+    }
   }
 
   const gw = await findHealthyGateway();
@@ -184,90 +344,121 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
-  const origin = DEMO_CORRIDOR_PLACES[originKey];
-  const destination = DEMO_CORRIDOR_PLACES[destinationKey];
   const profile = VEHICLE_PROFILES[vehicleClass];
 
   try {
-    const res = await fetch(`${gw.baseUrl}/truck-routes`, {
-      method: 'POST',
-      redirect: 'error',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders(),
-      },
-      body: JSON.stringify({
-        origin,
-        destination,
-        profile: {
-          vehicleType: profile.vehicleType,
-          actualTotalCombinationKg: profile.actualTotalCombinationKg,
-          totalHeightMm: profile.totalHeightMm,
-          totalWidthMm: profile.totalWidthMm,
-          totalLengthMm: profile.totalLengthMm,
-          totalAxleCount: profile.totalAxleCount,
-          axleLoadsKg: profile.axleLoadsKg,
-          adrClasses: profile.adrClasses,
-        },
+    // Single-leg request returns full Valhalla alternatives directly
+    if (stops.length === 2) {
+      const legRes = await callValhallaLeg({
+        baseUrl: gw.baseUrl,
+        origin: stops[0],
+        destination: stops[1],
+        profile,
         avoidTolls,
         avoidFerry,
-        avoidCountries: [],
-        objectives: ['FASTEST'],
-        currency: 'TRY',
-      }),
-      signal: AbortSignal.timeout(12000),
-    });
+      });
+      if (!legRes.ok) {
+        return Response.json({ error: 'VALHALLA_ROUTE_ERROR' }, { status: legRes.status });
+      }
+      const alternatives = (legRes.payload.alternatives ?? []).filter(
+        alt => Array.isArray(alt.geometry) && alt.geometry.length >= 2 && alt.distanceKm > 0,
+      );
+      if (alternatives.length === 0) {
+        return Response.json({ error: 'NO_VALID_ROUTE_ALTERNATIVES' }, { status: 422 });
+      }
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
       return Response.json(
-        { error: 'VALHALLA_ROUTE_ERROR', status: res.status, detail: errText.slice(0, 240) },
-        { status: res.status === 422 ? 422 : 502 },
+        {
+          status: 'OK',
+          sourceKind: 'SELF_HOSTED_VALHALLA_OSM',
+          demoIsolated: true,
+          tenantDataIncluded: false,
+          isSimulatedPlayback: true,
+          notLiveNavigation: true,
+          providerId: legRes.payload.providerId ?? 'CUSTOM',
+          providerVersion: legRes.payload.providerVersion ?? `valhalla-${String(gw.health.engineVersion ?? '3.9.3')}`,
+          origin,
+          destination,
+          waypoints: [],
+          vehicleClass,
+          vehicleLabel: profile.label,
+          avoidTolls,
+          provenance: {
+            datasetId: gw.health.datasetId,
+            engineVersion: gw.health.engineVersion,
+            osmMd5: gw.health.osmMd5,
+            osmMd5Verified: gw.health.osmMd5Verified,
+            tollArchiveAttached: gw.health.tollArchiveAttached,
+            license: gw.health.license ?? 'ODbL-1.0',
+            attribution: gw.health.odblAttribution ?? '© OpenStreetMap contributors',
+          },
+          alternatives,
+          warnings: [
+            'SIMULATED_PLAYBACK_NOT_LIVE_GPS',
+            'NOT_CERTIFIED_TRUCK_NAVIGATION',
+            'STATIC_OSM_SPEEDS_NO_LIVE_TRAFFIC',
+            'DEMO_ISOLATED_NO_TENANT_DATA',
+          ],
+        },
+        { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
       );
     }
 
-    const payload = (await res.json()) as {
-      providerId?: string;
-      providerVersion?: string;
-      alternatives?: Array<{
-        providerRouteId: string;
-        label: string;
-        distanceKm: number;
-        drivingMinutes: number;
-        geometry: Array<[number, number]>;
-        segments: Array<{
-          segmentId: string;
-          sequence: number;
-          countryCode: string;
-          roadName: string | null;
-          roadClass: string;
-          isTollRoad: boolean | null;
-          distanceKm: number;
-          drivingMinutes: number;
-        }>;
-        countryStats?: Array<Record<string, unknown>>;
-        tollEvents?: Array<Record<string, unknown>>;
-        warnings?: string[];
-      }>;
-    };
+    // Multi-stop waypoint routing: chain real Valhalla legs in order
+    const combinedGeometry: Array<[number, number]> = [];
+    const combinedSegments: NonNullable<ValhallaLegResponse['alternatives']>[number]['segments'] = [];
+    let totalDistanceKm = 0;
+    let totalDrivingMinutes = 0;
+    let providerVersion = `valhalla-${String(gw.health.engineVersion ?? '3.9.3')}`;
+    let seq = 0;
 
-    const alternatives = (payload.alternatives ?? []).filter(
-      alt => Array.isArray(alt.geometry) && alt.geometry.length >= 2 && alt.distanceKm > 0,
-    );
-    if (alternatives.length === 0) {
-      return Response.json({ error: 'NO_VALID_ROUTE_ALTERNATIVES' }, { status: 422 });
+    for (let i = 0; i < stops.length - 1; i += 1) {
+      const legRes = await callValhallaLeg({
+        baseUrl: gw.baseUrl,
+        origin: stops[i],
+        destination: stops[i + 1],
+        profile,
+        avoidTolls,
+        avoidFerry,
+      });
+      if (!legRes.ok) {
+        return Response.json({ error: 'VALHALLA_ROUTE_ERROR', legIndex: i }, { status: legRes.status });
+      }
+      if (legRes.payload.providerVersion) providerVersion = legRes.payload.providerVersion;
+      const best = (legRes.payload.alternatives ?? []).find(
+        alt => Array.isArray(alt.geometry) && alt.geometry.length >= 2 && alt.distanceKm > 0,
+      );
+      if (!best) {
+        return Response.json({ error: 'NO_VALID_ROUTE_ALTERNATIVES', legIndex: i }, { status: 422 });
+      }
+      totalDistanceKm += best.distanceKm;
+      totalDrivingMinutes += best.drivingMinutes;
+      for (const pt of best.geometry) {
+        const prev = combinedGeometry[combinedGeometry.length - 1];
+        if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) {
+          combinedGeometry.push(pt);
+        }
+      }
+      for (const seg of best.segments) {
+        combinedSegments.push({ ...seg, sequence: seq, segmentId: `leg${i}-${seq}` });
+        seq += 1;
+      }
     }
 
+    const stopLabels = stops.map(s => s.city).join(' → ');
     return Response.json(
       {
         status: 'OK',
         sourceKind: 'SELF_HOSTED_VALHALLA_OSM',
+        demoIsolated: true,
+        tenantDataIncluded: false,
         isSimulatedPlayback: true,
         notLiveNavigation: true,
-        providerId: payload.providerId ?? 'CUSTOM',
-        providerVersion: payload.providerVersion ?? `valhalla-${String(gw.health.engineVersion ?? '3.9.3')}`,
+        providerId: 'CUSTOM',
+        providerVersion,
         origin,
         destination,
+        waypoints: resolvedWaypoints,
         vehicleClass,
         vehicleLabel: profile.label,
         avoidTolls,
@@ -280,22 +471,26 @@ export async function POST(req: NextRequest): Promise<Response> {
           license: gw.health.license ?? 'ODbL-1.0',
           attribution: gw.health.odblAttribution ?? '© OpenStreetMap contributors',
         },
-        alternatives,
+        alternatives: [
+          {
+            providerRouteId: `multistop-${stops.length - 1}legs-${vehicleClass}`,
+            label: `${stopLabels} (${vehicleClass})`,
+            distanceKm: Number(totalDistanceKm.toFixed(3)),
+            drivingMinutes: Math.round(totalDrivingMinutes),
+            geometry: combinedGeometry,
+            segments: combinedSegments,
+          },
+        ],
         warnings: [
           'SIMULATED_PLAYBACK_NOT_LIVE_GPS',
           'NOT_CERTIFIED_TRUCK_NAVIGATION',
           'STATIC_OSM_SPEEDS_NO_LIVE_TRAFFIC',
+          'DEMO_ISOLATED_NO_TENANT_DATA',
         ],
       },
-      { headers: { 'Cache-Control': 'no-store' } },
+      { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
-  } catch (err) {
-    return Response.json(
-      {
-        error: 'VALHALLA_REQUEST_FAILED',
-        detail: err instanceof Error ? err.message : 'Unknown error',
-      },
-      { status: 502 },
-    );
+  } catch {
+    return Response.json({ error: 'VALHALLA_REQUEST_FAILED' }, { status: 502 });
   }
 }

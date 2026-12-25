@@ -564,3 +564,94 @@ export function buildFreightOSMapStyle(options: FreightOSStyleOptions): StyleSpe
     layers,
   };
 }
+
+/**
+ * Updates basemap layer colors in-place when switching between dark and light themes,
+ * avoiding costly MapLibre instance recreation and preserving camera/playback/3D truck state.
+ */
+export function applyMapThemeInPlace(
+  map: import('maplibre-gl').Map,
+  theme: MapTheme,
+  show3DBuildings: boolean,
+): void {
+  const p = PALETTES[theme];
+  const setPaint = (layerId: string, prop: string, value: unknown) => {
+    if (map.getLayer(layerId)) {
+      map.setPaintProperty(layerId, prop, value as never);
+    }
+  };
+
+  setPaint('background', 'background-color', p.bg);
+  setPaint('landcover-wood', 'fill-color', p.landcoverWood);
+  setPaint('landcover-grass', 'fill-color', p.landcoverGrass);
+  setPaint('landuse-residential', 'fill-color', p.landuseResidential);
+  setPaint('landuse-industrial', 'fill-color', p.landuseIndustrial);
+  setPaint('landuse-commercial', 'fill-color', p.landuseCommercial);
+  setPaint('park', 'fill-color', p.park);
+  setPaint('waterway', 'line-color', p.waterway);
+  setPaint('water', 'fill-color', p.water);
+  setPaint('boundary-admin', 'line-color', p.boundary);
+  setPaint('building-2d', 'fill-color', p.buildingFill);
+  setPaint('building-2d', 'fill-outline-color', p.buildingStroke);
+  setPaint(
+    'building-2d',
+    'fill-opacity',
+    show3DBuildings ? ['interpolate', ['linear'], ['zoom'], 12.5, 0.7, 13.5, 0.25] : 0.9,
+  );
+  setPaint('road-rail', 'line-color', p.rail);
+  setPaint('road-service', 'line-color', p.serviceFill);
+  setPaint('road-minor-casing', 'line-color', p.minorCasing);
+  setPaint('road-minor', 'line-color', p.minorFill);
+  setPaint('road-secondary-casing', 'line-color', p.secondaryCasing);
+  setPaint('road-secondary', 'line-color', p.secondaryFill);
+  setPaint('road-primary-casing', 'line-color', p.primaryCasing);
+  setPaint('road-primary', 'line-color', p.primaryFill);
+  setPaint('road-link-casing', 'line-color', p.motorwayCasing);
+  setPaint('road-link', 'line-color', p.motorwayFill);
+  setPaint('road-trunk-casing', 'line-color', p.trunkCasing);
+  setPaint('road-trunk', 'line-color', p.trunkFill);
+  setPaint('road-motorway-casing', 'line-color', p.motorwayCasing);
+  setPaint('road-motorway', 'line-color', p.motorwayFill);
+  setPaint('building-3d', 'fill-extrusion-color', [
+    'case',
+    ['has', 'render_height'],
+    [
+      'case',
+      ['>', ['coalesce', ['get', 'render_height'], 0], 10],
+      p.buildingMapped,
+      p.buildingEstimated,
+    ],
+    p.buildingEstimated,
+  ]);
+  setPaint('road-label-minor', 'text-color', p.textSecondary);
+  setPaint('road-label-minor', 'text-halo-color', p.textHalo);
+  setPaint('road-label-major', 'text-color', p.textPrimary);
+  setPaint('road-label-major', 'text-halo-color', p.textHalo);
+  setPaint('poi-labels', 'text-color', p.textMuted);
+  setPaint('poi-labels', 'text-halo-color', p.textHalo);
+  setPaint('place-neighbourhood', 'text-color', p.textMuted);
+  setPaint('place-neighbourhood', 'text-halo-color', p.textHalo);
+  setPaint('place-town', 'text-color', p.textPrimary);
+  setPaint('place-town', 'text-halo-color', p.textHalo);
+  setPaint('place-city', 'text-color', p.textPrimary);
+  setPaint('place-city', 'text-halo-color', p.textHalo);
+}
+
+/**
+ * Toggles 3D building extrusions in-place without recreating the MapLibre instance.
+ */
+export function apply3DBuildingsInPlace(
+  map: import('maplibre-gl').Map,
+  show3DBuildings: boolean,
+): void {
+  if (map.getLayer('building-3d')) {
+    map.setLayoutProperty('building-3d', 'visibility', show3DBuildings ? 'visible' : 'none');
+  }
+  if (map.getLayer('building-2d')) {
+    map.setPaintProperty(
+      'building-2d',
+      'fill-opacity',
+      show3DBuildings ? ['interpolate', ['linear'], ['zoom'], 12.5, 0.7, 13.5, 0.25] : 0.9,
+    );
+  }
+}

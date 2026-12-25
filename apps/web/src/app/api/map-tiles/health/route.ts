@@ -1,6 +1,13 @@
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
+import type { NextRequest } from 'next/server';
+import {
+  checkRateLimit,
+  getClientKey,
+  resolveContainedFile,
+  SAFE_PMTILES_NAME_RE,
+} from '../../_lib/map-security';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,20 +31,35 @@ interface ActivePointer {
   activatedAt: string;
 }
 
-export async function GET(): Promise<Response> {
+export async function GET(req: NextRequest): Promise<Response> {
+  const rl = checkRateLimit(getClientKey(req, 'tiles-health'), 120, 60_000);
+  if (!rl.allowed) {
+    return Response.json(
+      { status: 'rate_limited', pmtilesReady: false, error: 'RATE_LIMITED' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } },
+    );
+  }
+
   const dataRoot = resolve(/*turbopackIgnore: true*/ process.env.MAP_TILES_DATA_DIR || 'D:/FreightOS-map-data');
   const terrainUrl = process.env.NEXT_PUBLIC_TERRAIN_TILES_URL || null;
 
   try {
-    const activeRaw = await readFile(resolve(dataRoot, 'active.json'), 'utf-8');
+    const activeJsonPath = resolveContainedFile(dataRoot, 'active.json');
+    if (!activeJsonPath) {
+      throw new Error('ACTIVE_POINTER_MISSING');
+    }
+    const activeRaw = await readFile(/*turbopackIgnore: true*/ activeJsonPath, 'utf-8');
     const active = JSON.parse(activeRaw) as ActivePointer;
-    const archivePath = resolve(dataRoot, active.pmtilesRelPath);
-    if (!archivePath.startsWith(dataRoot + sep)) {
-      throw new Error('Archive pointer escaped data root');
+    if (!SAFE_PMTILES_NAME_RE.test(active.pmtilesFile)) {
+      throw new Error('INVALID_ACTIVE_FILE');
+    }
+    const archivePath = resolveContainedFile(dataRoot, active.pmtilesRelPath);
+    if (!archivePath) {
+      throw new Error('ARCHIVE_OUT_OF_ROOT');
     }
     const st = statSync(/*turbopackIgnore: true*/ archivePath);
     if (!st.isFile() || st.size <= 0) {
-      throw new Error('PMTiles archive missing or empty');
+      throw new Error('ARCHIVE_EMPTY');
     }
 
     return Response.json(
@@ -62,21 +84,26 @@ export async function GET(): Promise<Response> {
         activatedAt: active.activatedAt,
         terrainConfigured: Boolean(terrainUrl),
         terrainUrl,
+        security: {
+          activeAllowlistOnly: true,
+          symlinkChecked: true,
+          rangeChunkMaxBytes: 16 * 1024 * 1024,
+        },
         buildingHeightsNote: 'OSM height / building:levels used where mapped; unmapped footprints use clearly indicated fallback heights for 3D extrusion.',
       },
-      { headers: { 'Cache-Control': 'no-store' } },
+      { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
-  } catch (err) {
+  } catch {
+    // Do not expose local filesystem paths or raw exception messages
     return Response.json(
       {
         status: 'unavailable',
         pmtilesReady: false,
         error: 'PMTILES_ARCHIVE_UNAVAILABLE',
-        detail: err instanceof Error ? err.message : 'Active PMTiles archive not found',
         terrainConfigured: Boolean(terrainUrl),
         terrainUrl,
       },
-      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
   }
 }

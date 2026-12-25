@@ -14,7 +14,7 @@ import { formatOperationTime } from './operations-time';
 import { operationKey, OperationResult, type OperationContext } from './operations-ui';
 import { PrivateFreightTable } from './private-freight-table';
 import { TripBadge, TripDialog } from './trips';
-import { CorridorPreviewCard } from '@/components/map/CorridorPreviewCard';
+import { OperationsDataMap } from '@/components/map/OperationsDataMap';
 
 export function OperationsOverview({ openPlanning, openFreight, openFinance, openDocuments, openPilot, openMarket, context }: {
   openPlanning: () => void; openFreight: () => void; openFinance?: () => void; openDocuments?: () => void; openPilot?: () => void; openMarket?: () => void; context: OperationContext;
@@ -39,6 +39,10 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
     queryKey: ['private', context.userId, 'finance', organizationId, 'overview'],
     queryFn: ({ signal }) => request('/finance/overview', financeOverview, { organizationId, signal }),
     enabled: Boolean(openFinance) && ['OWNER', 'ADMIN'].includes(context.organization.role),
+  });
+  const vehiclesQuery = useQuery({
+    queryKey: [...operationKey(context.userId, organizationId), 'vehicles', 'map-summary'],
+    queryFn: ({ signal }) => operationApi.vehicles(organizationId, { limit: 50 }, signal),
   });
   const data = overview.data;
   const isViewer = context.organization.role === 'VIEWER';
@@ -170,14 +174,14 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
         retry={() => freight.error instanceof ApiError && freight.error.status === 401 ? context.expire() : void freight.refetch()} />
       {!!freight.data?.items.length && <PrivateFreightTable items={freight.data.items.slice(0, 5)} />}
     </section>
-    <CorridorPreviewCard
-      title={tr('Gerçek Dünya Harita Önizlemesi (Düzce–Sakarya)', 'Real-World Map Preview (Düzce–Sakarya)', 'Echtzeit-Kartenansicht (Düzce–Sakarya)')}
-      description={tr(
-        'Self-hosted OpenStreetMap PMTiles vektör haritası ve Valhalla 3.9.3 kamyon rotası. Canlı filo GPS verisi bağlı değildir; simüle edilmiş 3D kamyon oynatımını açmak için sağ üstteki bağlantıyı kullanın.',
-        'Self-hosted OpenStreetMap PMTiles vector basemap with Valhalla 3.9.3 truck routing. No live fleet GPS is connected; open the 3D demo to play the simulated truck.',
-        'Self-hosted OpenStreetMap-PMTiles-Vektorkarte mit Valhalla 3.9.3 Lkw-Routing. Kein Live-GPS verbunden.',
-      )}
+    <OperationsDataMap
+      title={tr('Operasyon Haritası (Yetkili Filo & Seferler)', 'Operations Map (Authorized Fleet & Trips)', 'Einsatzkarte (Autorisierte Flotte & Fahrten)')}
+      vehicles={vehiclesQuery.data?.items ?? []}
+      trips={[...(data?.upcoming ?? []), ...(data?.recentCompleted ?? [])]}
+      demo={Boolean(context.demo)}
       locale={locale === 'en' ? 'en' : locale === 'de' ? 'de' : 'tr'}
+      height={280}
+      testId="overview-operations-map"
     />
     {selected && data && <TripDialog key={selected} context={context} id={selected} timeZone={data.timeZone}
       close={() => setSelected(null)} saved={() => {}} />}

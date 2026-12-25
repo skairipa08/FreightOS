@@ -38,23 +38,42 @@ python infrastructure/map-tiles/build_vector_tiles.py build `
   --activate
 ```
 
-### 2. Expand to Marmara or All Turkey
+### 2. Expand to Marmara or All Turkey (Reproducible, Zero Duplicate Downloads)
+
+Reuse the **already verified** `D:/FreightOS-valhalla-data/downloads/turkey-latest.osm.pbf` and `.md5` (no re-download required). Notice clipping directly from `turkey-latest.osm.pbf` prevents border node truncation warnings on the eastern edge (`31.50°E`).
 
 ```powershell
-# Marmara corridor (z0-z14)
+# Marmara corridor (z0-z14, ~180 MiB PBF input, builds in ~2-4 min on 4 GB heap)
 python infrastructure/map-tiles/build_vector_tiles.py build `
   --data-root "D:/FreightOS-map-data" `
   --source-pbf "D:/FreightOS-valhalla-data/downloads/turkey-latest.osm.pbf" `
   --md5-file "D:/FreightOS-valhalla-data/downloads/turkey-latest.osm.pbf.md5" `
-  --region marmara --max-zoom 14 --java-heap 3g --download-sources
+  --region marmara `
+  --max-zoom 14 `
+  --java-heap 3g `
+  --download-sources
 
-# Full Turkey (z0-z14, recommended on 8+ GB RAM host)
+# Activate atomically after verifying manifest.json (keeps previous.json for rollback)
+python infrastructure/map-tiles/build_vector_tiles.py activate `
+  --data-root "D:/FreightOS-map-data" `
+  --dataset-id marmara-omt-a1a01197
+
+# Full Turkey (z0-z14; run ONLY on a host with 8+ GB free RAM & 20+ GB free disk)
 python infrastructure/map-tiles/build_vector_tiles.py build `
   --data-root "D:/FreightOS-map-data" `
   --source-pbf "D:/FreightOS-valhalla-data/downloads/turkey-latest.osm.pbf" `
   --md5-file "D:/FreightOS-valhalla-data/downloads/turkey-latest.osm.pbf.md5" `
-  --region turkey --max-zoom 14 --java-heap 6g --download-sources
+  --region turkey `
+  --max-zoom 14 `
+  --java-heap 6g `
+  --download-sources
+
+# Verify health endpoint & Range support after activation
+curl -s http://127.0.0.1:3000/api/map-tiles/health
+curl -s -I -H "Range: bytes=0-127" http://127.0.0.1:3000/api/map-tiles/active.pmtiles
 ```
+
+> **Resource note:** Do not run full-country builds unnecessarily during routine UI/routing development. Keep `duzce-sakarya-omt-a1a01197` active locally for fast CI/demo cycles and build `marmara` / `turkey` only when expanding geographic coverage.
 
 ### 3. Atomic Rollback
 

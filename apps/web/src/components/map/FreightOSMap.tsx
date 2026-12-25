@@ -20,7 +20,11 @@ import {
   Sun,
   Truck,
 } from 'lucide-react';
-import { buildFreightOSMapStyle } from './freightos-map-style';
+import {
+  apply3DBuildingsInPlace,
+  applyMapThemeInPlace,
+  buildFreightOSMapStyle,
+} from './freightos-map-style';
 import {
   isValidLngLat,
   MAP_CONFIG,
@@ -303,6 +307,7 @@ export function FreightOSMap({
   const [tileError, setTileError] = useState(false);
   const [health, setHealth] = useState<MapHealthInfo | null>(null);
   const [tollData, setTollData] = useState<TollOverlayPayload | null>(null);
+  const [mapInitCount, setMapInitCount] = useState(0);
   const [camHud, setCamHud] = useState<{ zoom: number; pitch: number; bearing: number }>({
     zoom: initialPreset?.zoom ?? MAP_CONFIG.defaultZoom,
     pitch: initialPreset?.pitch ?? (initialMode === '3d' ? MAP_CONFIG.pitch3D : 0),
@@ -710,9 +715,9 @@ export function FreightOSMap({
       if (closed || !host) return;
 
       const style = buildFreightOSMapStyle({
-        pmtilesUrl: health?.tilesUrl ?? MAP_CONFIG.defaultPmtilesUrl,
-        theme,
-        show3DBuildings,
+        pmtilesUrl: MAP_CONFIG.defaultPmtilesUrl,
+        theme: initialTheme,
+        show3DBuildings: true,
         terrainUrl: MAP_CONFIG.terrainTilesUrl,
       });
 
@@ -736,6 +741,7 @@ export function FreightOSMap({
       });
 
       mapRef.current = map;
+      setMapInitCount(c => c + 1);
       map.addControl(
         new maplibre.NavigationControl({ showCompass: true, showZoom: true, visualizePitch: true }),
         'top-right',
@@ -820,9 +826,21 @@ export function FreightOSMap({
       mapRef.current = null;
       setMapReady(false);
     };
-    // Intentionally initialize map once per theme/tilesUrl/3D building style change
+    // Intentionally initialize MapLibre ONCE per mount; theme/3D/layer changes update in-place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, show3DBuildings, health?.tilesUrl]);
+  }, []);
+
+  // In-place theme switching (zero MapLibre instance recreation)
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    applyMapThemeInPlace(mapRef.current, theme, show3DBuildings);
+  }, [mapReady, theme, show3DBuildings]);
+
+  // In-place 3D buildings toggle (zero MapLibre instance recreation)
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    apply3DBuildingsInPlace(mapRef.current, show3DBuildings);
+  }, [mapReady, show3DBuildings]);
 
   // Keep overlay data synchronized with props & playback
   useEffect(() => {
@@ -830,15 +848,19 @@ export function FreightOSMap({
     syncOverlayData(mapRef.current);
   }, [mapReady, syncOverlayData]);
 
-  // Auto-frame when route list changes (only if not following a playing truck)
+  // Auto-frame when route list or standalone waypoint coordinates change (only if not following a playing truck)
   const routeSignature = useMemo(
     () => routes.map(r => `${r.alternativeId}:${r.legs.reduce((s, l) => s + l.geometry.length, 0)}`).join('|'),
     [routes],
   );
+  const waypointSignature = useMemo(
+    () => (routes.length === 0 ? waypoints.map(w => `${w.id}:${w.coord[0].toFixed(3)},${w.coord[1].toFixed(3)}`).join('|') : ''),
+    [routes.length, waypoints],
+  );
   useEffect(() => {
-    if (!mapReady || !routeSignature || isPlaying) return;
+    if (!mapReady || (!routeSignature && !waypointSignature) || isPlaying) return;
     fitToData(0);
-  }, [mapReady, routeSignature, fitToData, isPlaying]);
+  }, [mapReady, routeSignature, waypointSignature, fitToData, isPlaying]);
 
   // Sync static waypoint / vehicle markers
   useEffect(() => {
@@ -1020,6 +1042,7 @@ export function FreightOSMap({
       ref={containerRef}
       className={`fos-map-card${theme === 'light' ? ' is-light' : ''}`}
       data-testid={testId}
+      data-map-init-count={mapInitCount}
       style={isFullscreen ? { height: '100vh', width: '100vw', borderRadius: 0 } : undefined}
     >
       {/* Toolbar */}

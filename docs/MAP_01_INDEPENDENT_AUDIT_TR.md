@@ -53,3 +53,14 @@
 - **Arazi DEM (Elevation):** Yerel lisanslı DEM arşivi bağlı değildir; dış sunuculara sessiz çağrı yapılmaz.
 - **Bina Yükseklikleri:** OSM `height` / `building:levels` etiketleri yoksa varsayılan `9 m` tahmini yükseklik kullanılır; fotogerçekçi uydu/Street View yoktur.
 - **ODbL / CC-BY Hukuki İnceleme & Ticari Doğrulama:** `LIVE_DATA_PRODUCTION_GATE=false`, canlı trafik/HGS doğrulaması ve `ODBL_LEGAL_REVIEW` açık kalmaktadır.
+
+## 5. MAP-01-FIX Güvenlik, Entegrasyon ve Kapanış Güncellemesi (25 Aralık 2026)
+
+- **Güvenlik Sertleştirmesi (`apps/web/src/app/api/_lib/map-security.ts`):**
+  - PMTiles uç noktası (`/api/map-tiles/[file]`) yalnız `active.json` izin listesini (`active.pmtiles` veya aktif dosya adı) sunar; `realpathSync` symlink kaçış koruması, tek Range parçası sınırı (`16 MiB`), `>64 MiB` arşivlerde zorunlu Range (`416`), çoklu Range reddi (`416`), `600 istek/dk` oran sınırı ve güvenli hata mesajları eklendi.
+  - `/api/map-routing/demo`: CSRF `Origin` kontrolü (`403`), `16 KB` gövde sınırı (`413`), `30 istek/dk` oran sınırı (`429`), sıkı loopback Valhalla kilidi, **tam `[lng, lat]` koordinat** ve **en fazla 3 ara durak (`waypoints`)** desteği eklendi.
+- **MapLibre Yeniden Oluşturma Engeli:** `applyMapThemeInPlace` ve `apply3DBuildingsInPlace` ile tema, 3D bina, 2D/3D ve alternatif değişikliklerinde **MapLibre örneği yeniden oluşturulmaz** (`data-map-init-count === "1"`).
+- **Yetkili Veri Entegrasyonu:** Jenerik `CorridorPreviewCard` kaldırıldı. `OperationsDataMap` ile `overview.tsx` ve `fleet.tsx` yalnız yetkili kayıtların gerçek `lastKnownLat`/`lastKnownLng` konumlarını otomatik çerçeveleyerek çizer (`16/16` demo araç konumu doğrulandı; canlı GPS `UNAVAILABLE`); `trips.tsx` içinde sahte demo haritası kaldırıldı.
+- **`START_FREIGHTOS.cmd` / `infrastructure/windows-dev.ps1`:** Yerel `active.json`, `/api/map-tiles/health` ve `freightos-valhalla-valhalla-gateway-1` otomatik başlatma/sağlık kontrolü eklendi.
+- **Gerçek Ölçümler (`docs/screenshots/map-01/perf-metrics.json`):** `rangeFirstProbeMs: 14 ms`, `desktopFps: 61.2`, `jsHeapMb: 31.57 MB`, `mapInitCountAfterToggles: 1`, `mobileOverflowPx: 0 px`, tek bacak `70,688 km`, ara duraklı `Düzce→Hendek→Sakarya` `71,93 km`, tam koordinat `70,648 km`.
+- **Doğrulama:** `node --test scripts/test-map-playback.mjs` (**8/8**), `web lint` (**0/0**), `pnpm build` (**7/7**), `pnpm typecheck` (**12/12**), `tests/e2e/map-demo.spec.ts` (**1/1**, güvenlik 206/416/400/404/403/413 + Dashboard/Filo ekran görüntüleri `07`–`08`).
