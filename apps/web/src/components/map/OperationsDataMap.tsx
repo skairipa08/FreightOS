@@ -155,7 +155,7 @@ export function OperationsDataMap({
             padding: 16,
             borderRadius: 6,
             border: '1px dashed var(--fos-border, rgba(148,163,184,0.4))',
-            background: 'rgba(15, 23, 27, 0.25)',
+            background: 'var(--fos-bg-subtle, transparent)',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
