@@ -326,11 +326,20 @@ export class AdminFoundationController {
         `;
       }
 
-      // Generate monthly deferred revenue schedule for annual prepayments (A03-02)
+      // A04-04: Generate monthly deferred revenue schedule STRICTLY from deferred liability (2400) credit sum!
       if (input.isAnnualPrepayment && input.deferredMonths && input.deferredMonths > 0) {
+        const deferredCreditSum = input.lines
+          .filter((l) => l.accountCode === '2400')
+          .reduce((acc, l) => acc.plus(new Prisma.Decimal(l.credit)), new Prisma.Decimal(0));
+        if (deferredCreditSum.lte(0)) {
+          throw new BadRequestException({
+            code: 'DEFERRED_LIABILITY_LINE_REQUIRED',
+            message: 'Yıllık peşin ödemelerde 2400 (Ertelenmiş Gelirler) alacak satırı zorunludur.',
+          });
+        }
         const start = new Date(`${input.entryDate}T00:00:00Z`);
-        const perMonth = debitSum.div(input.deferredMonths);
-        let remaining = debitSum;
+        const perMonth = deferredCreditSum.div(input.deferredMonths);
+        let remaining = deferredCreditSum;
         for (let i = 0; i < input.deferredMonths; i++) {
           const recMonth = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1))
             .toISOString()
@@ -364,9 +373,20 @@ export class AdminFoundationController {
     return this.store.write(req, 'team', async (tx) => {
       await requireAdminPermission(tx, req, 'FINANCE_READ', 'CORP_FINANCE_SUMMARY_READ');
 
-      const [opening] = (await tx.$queryRaw`
+      // A04-04: Opening CASH uses cash_date < dateFrom (NOT entry_date < dateFrom)!
+      const [openingCashRow] = (await tx.$queryRaw`
+        SELECT coalesce(sum(l.debit - l.credit), 0)::text AS cash
+        FROM corp_journal_lines_v1 l
+        JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
+        WHERE l.account_code = '1000'
+          AND e.currency = ${q.currency}
+          AND e.cash_date IS NOT NULL
+          AND ${q.dateFrom ?? null}::date IS NOT NULL
+          AND e.cash_date < ${q.dateFrom ?? null}::date
+      `) as Array<{ cash: string }>;
+
+      const [openingAccrualRow] = (await tx.$queryRaw`
         SELECT
-          coalesce(sum(CASE WHEN l.account_code = '1000' AND e.cash_date IS NOT NULL THEN l.debit - l.credit ELSE 0 END), 0)::text AS cash,
           coalesce(sum(CASE WHEN l.account_code = '2400' THEN l.credit - l.debit ELSE 0 END), 0)::text AS deferred,
           coalesce(sum(CASE WHEN l.account_code = '2800' THEN l.credit - l.debit ELSE 0 END), 0)::text AS founder
         FROM corp_journal_lines_v1 l
@@ -374,7 +394,12 @@ export class AdminFoundationController {
         WHERE e.currency = ${q.currency}
           AND ${q.dateFrom ?? null}::date IS NOT NULL
           AND e.entry_date < ${q.dateFrom ?? null}::date
-      `) as Array<{ cash: string; deferred: string; founder: string }>;
+      `) as Array<{ deferred: string; founder: string }>;
+      const opening = {
+        cash: openingCashRow?.cash ?? '0',
+        deferred: openingAccrualRow?.deferred ?? '0',
+        founder: openingAccrualRow?.founder ?? '0',
+      };
 
       const accrual = (await tx.$queryRaw`
         SELECT

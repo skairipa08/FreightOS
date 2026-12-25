@@ -113,6 +113,7 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   await db.freightBid.create({data:{id:randomUUID(),listingId,carrierId:foreign.id,
     listingVersion:2,version:3,authorParty:'CARRIER',terms:{},validUntil:new Date()}});
   await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
+  await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
   const observed = await monitor().expect(200);
   assert.equal(observed.body.rows.length,1);
   const [row] = observed.body.rows;
@@ -127,7 +128,9 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
     .expect('Content-Type',/spreadsheetml/).expect(201);
   await db.marketplaceListing.update({where:{id:listingId},data:{publishedAt:new Date('2010-01-01T00:00:00Z')}});
   await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
+  await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
   await db.marketplaceListing.delete({where:{id:fixtures[1].id}});
+  await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
   await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
   assert.deepEqual((await monitor().expect(200)).body.rows,[]);
   assert.deepEqual(await db.$queryRaw`SELECT listing FROM fie_publication_v1 WHERE listing=${fixtures[1].id}::uuid`,[]);

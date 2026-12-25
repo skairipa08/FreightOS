@@ -18,6 +18,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { Atlas } from './map';
+import { MapLibreAtlas } from './maplibre-atlas';
 import { Intelligence } from './intelligence';
 import { ManagementPanel } from './management';
 import {
@@ -129,6 +130,7 @@ export default function Admin() {
   const [vehicle, truck] = useState('');
   const [stage, setStage] = useState<StageKey>('');
   const [metricMode, setMetricMode] = useState<MetricMode>('count');
+  const [mapEngine, setMapEngine] = useState<'svg' | 'maplibre'>('svg');
   const [q, search] = useState('');
   const [month, date] = useState('');
   const [page, setPage] = useState(1);
@@ -560,6 +562,13 @@ export default function Admin() {
             <h2>
               <MapPinned />
               Türkiye · Yönlü yük akışları{' '}
+              <button
+                className="engine-btn"
+                aria-pressed={mapEngine === 'maplibre'}
+                onClick={() => setMapEngine(mapEngine === 'maplibre' ? 'svg' : 'maplibre')}
+              >
+                {mapEngine === 'maplibre' ? 'Şematik SVG' : 'MapLibre 3D'}
+              </button>
               <span>
                 {city || 'Tüm iller'} /{' '}
                 {metricMode === 'tonnes'
@@ -567,14 +576,25 @@ export default function Admin() {
                   : `${fmt(total)} ilan`}
               </span>
             </h2>
-            <Atlas
-              rows={rows}
-              city={city}
-              metricMode={metricMode}
-              gpsObservations={gps.observations}
-              gpsStatus={gps.status}
-              select={(s) => select(s === city ? '' : s)}
-            />
+            {mapEngine === 'maplibre' ? (
+              <MapLibreAtlas
+                rows={rows}
+                city={city}
+                metricMode={metricMode}
+                gpsObservations={gps.observations}
+                gpsStatus={gps.status}
+                select={(s) => select(s === city ? '' : s)}
+              />
+            ) : (
+              <Atlas
+                rows={rows}
+                city={city}
+                metricMode={metricMode}
+                gpsObservations={gps.observations}
+                gpsStatus={gps.status}
+                select={(s) => select(s === city ? '' : s)}
+              />
+            )}
             {city && (
               <aside>
                 <button onClick={() => select('')}>×</button>

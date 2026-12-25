@@ -65,3 +65,8 @@ Added /admin, an isolated synthetic preview, two admin read/export paths, catego
 ## [ADMIN-03](ADMIN-03-REPORT.md) · 2026-12-25
 
 `202612270001_admin_03_management` ile `A03-01..09` kapatıldı: ayrı en az ayrıcalıklı yetkiler (`admin-auth.ts`), tekil kurum/kullanıcı SaaS metrikleri ve modellenmiş etiketler, DB commit anında dengeli çift taraflı yevmiye/dönem kilidi/ertelenmiş gelir planı/fatura tablosu, otomatik `LIVE_TRANSACTIONAL` alan olayı tetikleyicileri, advisory-lock `FieOutboxWorker`, eski miktar temizliği ve serbest metin gizlilik engeli. Türkçe yönetim çalışma alanları (`Simülatör`, `Kararlar`, `Raporlar`, `profiles-360`, hedefler, öneriler, özellik istekleri, kayıtlı görünümler) ve kalıcı `http://localhost:3009/admin` başlatıcısı (`START_ADMIN.cmd`) eklendi.
+
+
+## [ADMIN-04](ADMIN-04-REPORT.md) · 2026-12-25
+
+`202612280001_admin_04_geospatial` ile `A04-01..07` kapatıldı: ana FreightOS köküne güvenli `START_ADMIN.cmd`/`STOP_ADMIN.cmd`/`STATUS_ADMIN.cmd` kuruldu, `FreightBid`/`TransportBooking`/`Trip`/`ServiceMeterEvent` otomatik olay yakalama eklendi, adil FIFO çok partili outbox işçisi devreye alındı, `cash_date` açılış nakit ve `2400` alacaklı ertelenmiş gelir düzeltildi, kilitli dönem satır mutasyon kilidi ve kiracı izole öneriler eklendi. Ücretli tile API'siz **MapLibre GL v5** (`3D`, `Marmara/TR/AB`, KGM 2026 köprü/gişe, çift ekran sync) ve `admin-geospatial.ts` API'leri tamamlandı.

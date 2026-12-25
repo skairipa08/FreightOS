@@ -91,7 +91,8 @@ test('ADMIN-03: A03-02..07 closures, scoped RBAC, period locks, deferred schedul
     .send({ idempotencyKey: `a03-${runTag}-deny`, domain: 'EXPENSE', eventType: 'TEST', occurredAt: new Date().toISOString() })
     .expect(403);
 
-  // Grant explicit least-privilege scopes
+  // Grant explicit least-privilege scopes (A04-05: MANAGEMENT is also explicit now!)
+  process.env.ADMIN_MANAGEMENT_USER_IDS = adminUser.id;
   process.env.ADMIN_FINANCE_READ_USER_IDS = adminUser.id;
   process.env.ADMIN_FINANCE_WRITE_USER_IDS = adminUser.id;
   process.env.ADMIN_JOBS_USER_IDS = adminUser.id;

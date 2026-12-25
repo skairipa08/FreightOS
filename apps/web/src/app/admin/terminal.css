@@ -437,6 +437,18 @@
   color: var(--green);
   border-radius: 3px;
 }
+.command h2 .engine-btn {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  background: #102422;
+  color: var(--green);
+  border-radius: 3px;
+  font: 11px var(--fos-font-mono);
+  padding: 3px 8px;
+}
+.command h2 .engine-btn + span {
+  margin-left: 8px;
+}
 @media (max-width: 1050px) {
   .command header,
   .command .filters,

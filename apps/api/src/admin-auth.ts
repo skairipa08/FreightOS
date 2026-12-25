@@ -49,10 +49,8 @@ export async function requireAdminPermission(
   await requireTrustAdmin(tx, req);
   const { userId, organizationId } = req.scope!;
   const allowlist = parseAllowlist(PERM_ENV[permission]);
-  const allowed =
-    permission === 'MANAGEMENT'
-      ? allowlist.has(userId) || (!process.env[PERM_ENV.MANAGEMENT] && parseAllowlist('BILLING_ADMIN_USER_IDS').has(userId))
-      : allowlist.has(userId);
+  // A04-05: Strict fail-closed on ALL permissions (no implicit BILLING_ADMIN fallback!)
+  const allowed = allowlist.has(userId);
 
   if (!allowed) {
     await tx.securityEvent.create({

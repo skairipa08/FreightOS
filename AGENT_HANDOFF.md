@@ -857,3 +857,11 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Başlatıcı:** `D:\fos-admin\START_ADMIN.cmd` / `STOP_ADMIN.cmd` → `http://localhost:3009/admin?demo=1` ve `http://localhost:3009/admin` (API `35781`, PostGIS `55781`).
 - **Doğrulama:** Migration `38/38`, `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, hedefli entegrasyon `4/4` (`security`, `admin-fie-fix`, `admin-02`, `admin-03`), admin Playwright E2E `2/2`, sınırlı benchmark 200 ilan (`ingest 130ms`, `outbox 79ms`, `query 8ms`).
 - **Ayrıntılar:** [docs/ADMIN-03-REPORT.md](docs/ADMIN-03-REPORT.md).
+
+
+### 2026-12-25T23:55:00+03:00 · Antigravity · ADMIN-04 · REVIEW_REQUIRED
+
+- **Dal / Bağımlılık:** `codex/admin-04` (`b3d1ace` → ADMIN-04, PR #70 üzerine yığılı taslak PR). `main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı.
+- **Ana kök başlatıcıları:** `D:\FreightOS\{START,STOP,STATUS}_ADMIN.cmd` → `D:\fos-admin` (`3009` / `35781` / `55781`, ana `3000` korundu).
+- **Doğrulama:** Migration `39/39`, `pnpm build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `5/5`, Playwright admin E2E `2/2`, 1.000 ilan / 5 kiracı benchmark (`ingest 402ms`, `outbox 90ms`, `P50 0.63ms`, `P95 2.23ms`).
+- **Ayrıntılar:** [docs/ADMIN-04-REPORT.md](docs/ADMIN-04-REPORT.md).

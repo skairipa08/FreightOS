@@ -338,3 +338,8 @@ Kısmi · `A02-01..05` P0 kapatmaları tamamlandı; paylaşılan alan olayları,
 ## [ADMIN-03](ADMIN-03-REPORT.md) · 2026-12-25
 
 Kısmi · `A03-01..09` kapatmaları, ayrı yetkili yönetim API'leri, izole finansal senaryo simülatörü, kural tabanlı öneriler, karar günlüğü, özellik istekleri, iç rapor tanımları (`internalOnly: true`) ve `START_ADMIN.cmd` (`localhost:3009`) tamamlandı. Canlı abonelik tahsilatı, harici e-posta gönderimi ve `LIVE_DATA_PRODUCTION_GATE` kapalıdır.
+
+
+## [ADMIN-04](ADMIN-04-REPORT.md) · 2026-12-25
+
+Kısmi · `A04-01..07` kapatmaları, MapLibre GL v5 yerel OSM/ODbL + KGM 2026 harita terminali (`3D`, opaklık, yer imleri, çift ekran sync), coğrafi OD/segment/kalibrasyon/sinyal API'leri ve 1.000 ilan çok kiracılı benchmark (`P50 = 0,63 ms`) tamamlandı. Canlı GPS, ticari trafik/hava ve `LIVE_DATA_PRODUCTION_GATE` kapalıdır.

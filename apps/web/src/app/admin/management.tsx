@@ -30,6 +30,9 @@ export function ManagementPanel({
     let active = true;
     const headers = { 'X-Organization-Id': org };
     async function load() {
+      setItems([]);
+      setSummary(null);
+      setMsg('');
       try {
         if (mode === 'ceo') {
           const r = await fetch('/api/v1/admin/management/goals', { headers });

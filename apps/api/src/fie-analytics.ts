@@ -146,26 +146,28 @@ export async function processFieOutbox(
 ): Promise<{ classified: number; bucketsRefreshed: number; failed: number }> {
   const safeBatch = Math.min(Math.max(1, batchSize), 500);
 
-  // 1. Classify pending lifecycle events in bounded batch, then erase raw title_norm (A02-03)
-  const pendingCls = (await tx.$queryRaw`
-    SELECT event_key, tenant, category_norm, title_norm, (event_at AT TIME ZONE 'UTC')::date AS event_day
-    FROM fie_lifecycle_events_v2
-    WHERE classification_pending = true
-    ORDER BY observed_at DESC
-    LIMIT ${safeBatch}
-    FOR UPDATE SKIP LOCKED
-  `) as Array<{
-    event_key: string;
-    tenant: string;
-    category_norm: string;
-    title_norm: string;
-    event_day: Date;
-  }>;
-
   let classified = 0;
   const touchedBuckets = new Map<string, { tenant: string; day: string }>();
 
-  if (pendingCls.length > 0) {
+  // A04-03: Fair FIFO multi-batch bounded drain (prevents both starvation AND unbounded scans)
+  for (let pass = 0; pass < 10; pass++) {
+    const pendingCls = (await tx.$queryRaw`
+      SELECT event_key, tenant, category_norm, title_norm, (event_at AT TIME ZONE 'UTC')::date AS event_day
+      FROM fie_lifecycle_events_v2
+      WHERE classification_pending = true
+      ORDER BY observed_at ASC, event_key ASC
+      LIMIT ${safeBatch}
+      FOR UPDATE SKIP LOCKED
+    `) as Array<{
+      event_key: string;
+      tenant: string;
+      category_norm: string;
+      title_norm: string;
+      event_day: Date;
+    }>;
+
+    if (pendingCls.length === 0) break;
+
     const tenantIds = Array.from(new Set(pendingCls.map((p) => p.tenant)));
     const dictRows = (await tx.$queryRaw`
       SELECT tenant, term, product, product_code, revision
@@ -212,9 +214,11 @@ export async function processFieOutbox(
       classified += 1;
     }
 
-    for (const b of touchedBuckets.values()) {
-      await tx.$executeRaw`SELECT fie_enqueue_bucket_v3(${b.tenant}::uuid, ${b.day}::date, 'CLASSIFIED')`;
-    }
+    if (pendingCls.length < safeBatch) break;
+  }
+
+  for (const b of touchedBuckets.values()) {
+    await tx.$executeRaw`SELECT fie_enqueue_bucket_v3(${b.tenant}::uuid, ${b.day}::date, 'CLASSIFIED')`;
   }
 
   // 2. Drain durable rollup outbox (bounded, SKIP LOCKED, single-bucket O(bucket) refresh!)

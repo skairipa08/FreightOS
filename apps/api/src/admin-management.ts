@@ -250,9 +250,9 @@ export class AdminManagementController {
 
       for (const rec of generated) {
         await tx.$executeRaw`
-          INSERT INTO admin_recommendations_v1 (rule_key, title, category, evidence, sample_size, confidence, estimated_impact)
-          VALUES (${rec.ruleKey}, ${rec.title}, ${rec.category}, ${JSON.stringify(stats)}::jsonb, ${rec.sampleSize}, ${rec.confidence}, ${rec.estimatedImpact})
-          ON CONFLICT (rule_key) DO UPDATE SET
+          INSERT INTO admin_recommendations_v1 (organization_id, rule_key, title, category, evidence, sample_size, confidence, estimated_impact)
+          VALUES (${organizationId}::uuid, ${rec.ruleKey}, ${rec.title}, ${rec.category}, ${JSON.stringify(stats)}::jsonb, ${rec.sampleSize}, ${rec.confidence}, ${rec.estimatedImpact})
+          ON CONFLICT (coalesce(organization_id, '00000000-0000-0000-0000-000000000000'::uuid), rule_key) DO UPDATE SET
             sample_size = EXCLUDED.sample_size,
             evidence = EXCLUDED.evidence,
             estimated_impact = EXCLUDED.estimated_impact,
@@ -263,7 +263,9 @@ export class AdminManagementController {
       const rows = await tx.$queryRaw`
         SELECT id, rule_key AS "ruleKey", title, category, evidence, sample_size AS "sampleSize",
                confidence, estimated_impact AS "estimatedImpact", status, outcome_note AS "outcomeNote"
-        FROM admin_recommendations_v1 ORDER BY updated_at DESC LIMIT 50
+        FROM admin_recommendations_v1
+        WHERE organization_id = ${organizationId}::uuid
+        ORDER BY updated_at DESC LIMIT 50
       `;
       return { rows };
     });
