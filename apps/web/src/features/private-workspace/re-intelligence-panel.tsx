@@ -214,14 +214,14 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
   });
 
   const dispatchCompare = useMutation({
-    mutationFn: () => {
+    mutationFn: (snapshotId: string) => {
       if (!csvPayload || !effectiveVehicleId) throw new Error('MISSING_CSV_OR_VEHICLE');
       return request('/re-intelligence/dispatch/compare', dispatchCompareResultSchema, {
         organizationId,
         method: 'POST',
         body: {
           assumptions: {
-            snapshotId: `ui-${Date.now()}`,
+            snapshotId,
             frozenDateIso: new Date().toISOString().slice(0, 10),
             currency: baseCur,
             fuelPricePerLitre: '48.00',
@@ -260,7 +260,74 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
     URL.revokeObjectURL(url);
   };
 
+  const savedComparisonsSchema = z.object({
+    items: z.array(z.object({
+      id: z.string(),
+      snapshotId: z.string(),
+      totalOrders: z.number(),
+      assignedOrders: z.number(),
+      unassignedOrders: z.number(),
+      costDelta: z.string().nullable(),
+      emptyKmDelta: z.number().nullable(),
+      createdAt: z.string(),
+    })),
+  });
+
+  const savedComparisons = useQuery({
+    queryKey: [...queryKey, 're-saved-comparisons'],
+    queryFn: ({ signal }) => request('/re-intelligence/dispatch/comparisons', savedComparisonsSchema, { organizationId, signal }),
+  });
+
+  const dispatchSaveSchema = z.object({
+    id: z.string(),
+    snapshotId: z.string(),
+    evidenceMode: z.string(),
+    comparison: dispatchCompareResultSchema,
+  });
+
+  const dispatchSave = useMutation({
+    mutationFn: (snapshotId: string) => {
+      if (!csvPayload || !effectiveVehicleId) throw new Error('MISSING_CSV_OR_VEHICLE');
+      return request('/re-intelligence/dispatch/comparisons', dispatchSaveSchema, {
+        organizationId,
+        method: 'POST',
+        body: {
+          assumptions: {
+            snapshotId,
+            frozenDateIso: new Date().toISOString().slice(0, 10),
+            currency: baseCur,
+            fuelPricePerLitre: '48.00',
+            driverCostPerHour: '300.00',
+            fxDigest: 'ui-manual-scenario',
+            tollTariffVersion: 'MANUAL_SCENARIO',
+          },
+          vehicles: [{
+            vehicleId: effectiveVehicleId,
+            plate: vehicles.data?.items.find(v => v.id === effectiveVehicleId)?.plate ?? 'ARAC',
+            maxPayloadKg: 24000,
+            maxPallets: 33,
+            equipmentTypes: ['CURTAINSIDER', 'REEFER'],
+            supportsColdChain: true,
+            availableShiftMinutes: 540,
+          }],
+          orders: csvPayload.orders,
+          originalAssignments: csvPayload.originalAssignments.map(a => ({ ...a, vehicleId: effectiveVehicleId })),
+          proposedAssignments: csvPayload.proposedAssignments.map(a => ({ ...a, vehicleId: effectiveVehicleId })),
+        },
+      });
+    },
+    onSuccess: () => {
+      void savedComparisons.refetch();
+    },
+  });
+
   const handleCsvUpload = async (file: File | undefined) => {
+    // Always clear stale import state on every upload attempt (RE-AUD-79)
+    setCsvErrors([]);
+    setCsvPreviewCount(0);
+    setCsvPayload(null);
+    dispatchCompare.reset();
+    dispatchSave.reset();
     if (!file) return;
     if (file.size > 1_048_576) {
       setCsvErrors(['Dosya boyutu 1 MB sınırını aşıyor.']);
@@ -459,15 +526,19 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
         <div className="private-actions">
           <Button type="button" className="secondary" onClick={handleDownloadTemplate}>Şablon CSV İndir</Button>
           <input type="file" accept=".csv,text/csv" aria-label="CSV sefer planı dosyası" onChange={e => void handleCsvUpload(e.target.files?.[0])} />
-          <Button type="button" onClick={() => dispatchCompare.mutate()} disabled={!csvPayload || !effectiveVehicleId || dispatchCompare.isPending}>
+          <Button type="button" onClick={() => dispatchCompare.mutate(`ui-${Date.now()}`)} disabled={!csvPayload || csvErrors.length > 0 || !effectiveVehicleId || dispatchCompare.isPending}>
             {dispatchCompare.isPending ? 'Karşılaştırılıyor…' : 'Planları Karşılaştır'}
+          </Button>
+          <Button type="button" className="secondary" onClick={() => dispatchSave.mutate(`ui-${Date.now()}`)} disabled={!csvPayload || csvErrors.length > 0 || !effectiveVehicleId || dispatchSave.isPending}>
+            {dispatchSave.isPending ? 'Kaydediliyor…' : 'Karşılaştırmayı Kaydet'}
           </Button>
         </div>
         {csvPreviewCount > 0 ? <p className="finance-meta">Doğrulanan önizleme satırı: <strong>{csvPreviewCount}</strong></p> : null}
         {csvErrors.length > 0 ? (
           <ul className="finance-meta">{csvErrors.map(err => <li key={err}>{err}</li>)}</ul>
         ) : null}
-        {dispatchCompare.error ? <p className="finance-meta">Karşılaştırma başarısız oldu.</p> : null}
+        {dispatchCompare.error || dispatchSave.error ? <p className="finance-meta">Karşılaştırma başarısız oldu.</p> : null}
+        {dispatchSave.data ? <p className="finance-meta">Kayıtlı karşılaştırma kimliği: <code>{dispatchSave.data.snapshotId}</code></p> : null}
         {dispatchCompare.data ? (
           <dl className="finance-compact">
             <div><dt>Orijinal Boş KM</dt><dd>{dispatchCompare.data.original.totals.emptyKm} km</dd></div>
@@ -477,6 +548,25 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
             <div><dt>Kanıt Modu</dt><dd><code>{dispatchCompare.data.evidenceMode}</code></dd></div>
             <div><dt>Atanamayan</dt><dd>{dispatchCompare.data.proposed.unassigned.length}</dd></div>
           </dl>
+        ) : null}
+        {savedComparisons.data && savedComparisons.data.items.length > 0 ? (
+          <div className="route-table-scroll">
+            <h3>Kayıtlı Karşılaştırmalar ({savedComparisons.data.items.length})</h3>
+            <table className="route-data-table">
+              <thead><tr><th>Snapshot</th><th>Sipariş</th><th>Boş KM Farkı</th><th>Maliyet Farkı</th><th>Tarih</th></tr></thead>
+              <tbody>
+                {savedComparisons.data.items.map(item => (
+                  <tr key={item.id}>
+                    <td><code>{item.snapshotId}</code></td>
+                    <td>{item.assignedOrders}/{item.totalOrders}</td>
+                    <td>{item.emptyKmDelta ?? '—'} km</td>
+                    <td>{item.costDelta ?? '—'}</td>
+                    <td>{item.createdAt.slice(0, 16).replace('T', ' ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : null}
       </section>
 

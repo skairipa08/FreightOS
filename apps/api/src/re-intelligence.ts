@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, Body, Controller, Get, Module, NotFoundException, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -286,11 +287,110 @@ class ReIntelligenceController {
 
   @Post('dispatch/compare')
   @OrganizationAccess('dispatch')
-  async compareDispatch(@Body(new SchemaPipe(dispatchCompareSchema)) body: z.infer<typeof dispatchCompareSchema>) {
+  async compareDispatch(@Req() req: ApiRequest, @Body(new SchemaPipe(dispatchCompareSchema)) body: z.infer<typeof dispatchCompareSchema>) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const resolvedVehicles = await this.resolveTenantVehicles(organizationId, body.vehicles);
     return {
       evidenceMode: 'HYPOTHETICAL_USER_SCENARIO' as const,
-      ...compareRepricedDispatchPlans(body),
+      ...compareRepricedDispatchPlans({ ...body, vehicles: resolvedVehicles }),
     };
+  }
+
+  @Post('dispatch/comparisons')
+  @OrganizationAccess('dispatch')
+  async saveDispatchComparison(@Req() req: ApiRequest, @Body(new SchemaPipe(dispatchCompareSchema)) body: z.infer<typeof dispatchCompareSchema>) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const actorId = req.session!.userId;
+    const resolvedVehicles = await this.resolveTenantVehicles(organizationId, body.vehicles);
+    const comparison = compareRepricedDispatchPlans({ ...body, vehicles: resolvedVehicles });
+    const payloadHash = createHash('sha256').update(JSON.stringify({ assumptions: body.assumptions, comparison })).digest('hex');
+    const idemKey = `re-dispatch-cmp:${body.assumptions.snapshotId}`;
+
+    const saved = await this.db.dataImportJob.upsert({
+      where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: idemKey } },
+      create: {
+        organizationId,
+        createdById: actorId,
+        dataset: 'TRIPS',
+        status: 'COMMITTED',
+        fileName: `dispatch-${body.assumptions.snapshotId.slice(0, 64)}.json`,
+        fileHash: payloadHash,
+        idempotencyKey: idemKey,
+        mapping: body.assumptions as object,
+        totalRows: body.orders.length,
+        validRows: comparison.proposed.assigned.length,
+        errorRows: comparison.proposed.unassigned.length,
+        committedRows: comparison.proposed.assigned.length,
+        previewRows: comparison as unknown as object,
+        committedAt: new Date(),
+      },
+      update: {},
+      select: { id: true, fileName: true, fileHash: true, totalRows: true, validRows: true, errorRows: true, createdAt: true },
+    });
+    return {
+      id: saved.id,
+      snapshotId: body.assumptions.snapshotId,
+      fileHash: saved.fileHash,
+      createdAt: saved.createdAt.toISOString(),
+      evidenceMode: 'HYPOTHETICAL_USER_SCENARIO' as const,
+      comparison,
+    };
+  }
+
+  @Get('dispatch/comparisons')
+  @OrganizationAccess('read')
+  async listDispatchComparisons(@Req() req: ApiRequest) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const rows = await this.db.dataImportJob.findMany({
+      where: { organizationId, dataset: 'TRIPS', idempotencyKey: { startsWith: 're-dispatch-cmp:' } },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      select: { id: true, idempotencyKey: true, fileHash: true, totalRows: true, validRows: true, errorRows: true, previewRows: true, createdAt: true },
+    });
+    return {
+      items: rows.map(r => {
+        const cmp = (r.previewRows ?? {}) as Record<string, unknown>;
+        const deltas = (cmp.deltas ?? {}) as Record<string, unknown>;
+        return {
+          id: r.id,
+          snapshotId: r.idempotencyKey.replace(/^re-dispatch-cmp:/, ''),
+          fileHash: r.fileHash,
+          totalOrders: r.totalRows,
+          assignedOrders: r.validRows,
+          unassignedOrders: r.errorRows,
+          costDelta: typeof deltas.costDelta === 'string' ? deltas.costDelta : null,
+          emptyKmDelta: typeof deltas.emptyKmDelta === 'number' ? deltas.emptyKmDelta : null,
+          createdAt: r.createdAt.toISOString(),
+        };
+      }),
+    };
+  }
+
+  private async resolveTenantVehicles(
+    organizationId: string,
+    vehicles: z.infer<typeof vehicleSchema>[],
+  ): Promise<z.infer<typeof vehicleSchema>[]> {
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const uuids = vehicles.map(v => v.vehicleId).filter(id => uuidRe.test(id));
+    if (uuids.length === 0) return vehicles;
+    const dbVehicles = await this.db.vehicle.findMany({
+      where: { organizationId, id: { in: uuids } },
+      select: { id: true, plate: true, payloadKg: true, pallets: true, equipment: true },
+    });
+    const byId = new Map(dbVehicles.map(v => [v.id, v]));
+    for (const id of uuids) {
+      if (!byId.has(id)) throw new NotFoundException('VEHICLE_NOT_FOUND_IN_ORGANIZATION');
+    }
+    return vehicles.map(v => {
+      const dbv = byId.get(v.vehicleId);
+      if (!dbv) return v;
+      return {
+        ...v,
+        plate: dbv.plate,
+        maxPayloadKg: dbv.payloadKg ?? v.maxPayloadKg,
+        maxPallets: dbv.pallets ?? v.maxPallets,
+      };
+    });
   }
 
   @Post('dispatch/candidates')
@@ -431,7 +531,7 @@ class ReIntelligenceController {
       const snapDay = (trip.deliveredAt ?? altSnap.createdAt).toISOString().slice(0, 10);
       const validReconciliation = trip.financeReconciliations.some(rec => {
         const d = (rec.details ?? {}) as Record<string, unknown>;
-        return d.status !== 'DISPUTED' && d.status !== 'FAILED' && d.complete !== false;
+        return d.status === 'RECONCILED' && d.complete === true;
       });
       const hasRealReconciliation = validReconciliation && trip.financeEntries.length > 0;
       const sameCurrencyCosts = trip.financeEntries.every(e => e.currency.trim().toUpperCase() === baselineSnap.currency.trim().toUpperCase());
@@ -526,8 +626,14 @@ class ReIntelligenceController {
     const page = Math.max(1, Number.parseInt(pageRaw ?? '1', 10) || 1);
     const limit = Math.min(200, Math.max(1, Number.parseInt(limitRaw ?? '100', 10) || 100));
     const dateRe = /^\d{4}-\d{2}-\d{2}$/;
-    const fromDate = fromRaw && dateRe.test(fromRaw) ? new Date(`${fromRaw}T00:00:00Z`) : null;
-    const toDate = toRaw && dateRe.test(toRaw) ? new Date(`${toRaw}T00:00:00Z`) : null;
+    if ((fromRaw && !dateRe.test(fromRaw)) || (toRaw && !dateRe.test(toRaw))) {
+      throw new BadRequestException('INVALID_REPORTING_PERIOD');
+    }
+    const fromDate = fromRaw ? new Date(`${fromRaw}T00:00:00Z`) : null;
+    const toDate = toRaw ? new Date(`${toRaw}T00:00:00Z`) : null;
+    if (fromDate && toDate && fromDate > toDate) {
+      throw new BadRequestException('INVALID_REPORTING_PERIOD_RANGE');
+    }
     const txDateFilter = (fromDate || toDate)
       ? { ...(fromDate ? { gte: fromDate } : {}), ...(toDate ? { lte: toDate } : {}) }
       : undefined;
@@ -557,7 +663,10 @@ class ReIntelligenceController {
           amount: true,
           currency: true,
           issuedOn: true,
-          payments: { where: { reversedAt: null }, select: { amount: true, currency: true, paidOn: true } },
+          payments: {
+            where: { reversedAt: null, ...(toDate ? { paidOn: { lte: toDate } } : {}) },
+            select: { amount: true, currency: true, paidOn: true },
+          },
         },
       }),
       this.db.fxRateRecord.findMany({

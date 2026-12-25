@@ -190,17 +190,49 @@ test('RE-Intelligence PG/API: RBAC, cross-tenant vehicle, principal settlement F
     assert.ok(paidEur);
     assert.equal(paidEur.unpaidReceivables, '0.00'); // fully paid EUR stays 0.00 despite FX rate shift!
 
-    // 6. Real evidence-backed operational actions endpoint returns overdue invoice
+    // 6. Strict reporting period validation (400 on bad format or reversed range) & payment cutoff
+    await http.get(api + '/re-intelligence/finance/customer-profitability?from=bad-date').set(owner).expect(400);
+    await http.get(api + '/re-intelligence/finance/customer-profitability?from=2026-12-31&to=2026-12-01').set(owner).expect(400);
+    // Cutoff before payment date (2026-12-05 < 2026-12-10) must NOT subtract future payment!
+    const cutoffProf = await http.get(api + '/re-intelligence/finance/customer-profitability?from=2026-12-01&to=2026-12-05').set(owner).expect(200);
+    const cutoffPartial = (cutoffProf.body.customers as Array<{ customerId: string; unpaidReceivables: string }>)
+      .find(c => c.customerId === `RE Partial ${suffix}`);
+    assert.ok(cutoffPartial);
+    const expectedFullBeforePay = orgRow.currency.trim().toUpperCase() === 'EUR' ? '181.82' : '10000.00';
+    assert.equal(cutoffPartial.unpaidReceivables, expectedFullBeforePay);
+
+    // 7. Real evidence-backed operational actions endpoint
     const acts = await http.get(api + '/re-intelligence/finance/actions').set(owner).expect(200);
     assert.equal(acts.body.evidenceSource, 'DATABASE_TENANT_SCOPED');
     assert.equal(acts.body.requiresHumanApproval, true);
     assert.equal(acts.body.autonomousExecutionAllowed, false);
 
-    // 7. Cross-tenant header denied (404)
+    // 8. Immutable dispatch comparison save + retrieval + tenant isolation
+    const snapId = `re-cmp-${suffix}`;
+    const ownerVeh = await http.post(api + '/vehicles').set(owner).send({
+      plate: 'OWN-' + suffix, plateCountry: 'TR', make: 'Ford', model: 'F-MAX', type: 'TRACTOR',
+      status: 'AVAILABLE', equipment: 'CURTAINSIDER', payloadKg: 24000, modelYear: null, volumeM3: null, pallets: 33, odometerKm: null,
+    }).expect(201);
+    const savedCmp = await http.post(api + '/re-intelligence/dispatch/comparisons').set(owner).send({
+      assumptions: { snapshotId: snapId, frozenDateIso: '2026-12-24', currency: 'TRY', fuelPricePerLitre: '48.00', driverCostPerHour: '300.00', fxDigest: 'a'.repeat(64), tollTariffVersion: 'KGM_2026' },
+      vehicles: [{ vehicleId: ownerVeh.body.id, plate: 'IGNORED', maxPayloadKg: 1, maxPallets: 1, equipmentTypes: ['CURTAINSIDER'], supportsColdChain: false, availableShiftMinutes: 540 }],
+      orders: [{ orderId: 'o1', customerId: 'c1', weightKg: 10000, pallets: 10, requiredEquipment: 'CURTAINSIDER', requiresColdChain: false, pickupWindowStartIso: '2026-12-24T06:00:00Z', pickupWindowEndIso: '2026-12-24T10:00:00Z', deliveryWindowEndIso: '2026-12-24T18:00:00Z', revenue: '20000' }],
+      originalAssignments: [{ orderId: 'o1', vehicleId: ownerVeh.body.id, emptyApproachKm: 60, loadedKm: 200, estimatedMinutes: 180, fuelLitres: '80', tollAmount: '500', tollComplete: true, routeVerified: true, pickupAtIso: '2026-12-24T07:00:00Z', arrivalAtIso: '2026-12-24T11:00:00Z' }],
+      proposedAssignments: [{ orderId: 'o1', vehicleId: ownerVeh.body.id, emptyApproachKm: 20, loadedKm: 200, estimatedMinutes: 160, fuelLitres: '70', tollAmount: '500', tollComplete: true, routeVerified: true, pickupAtIso: '2026-12-24T07:00:00Z', arrivalAtIso: '2026-12-24T10:30:00Z' }],
+    }).expect(201);
+    assert.equal(savedCmp.body.snapshotId, snapId);
+    assert.equal(savedCmp.body.comparison.deltas.emptyKmDelta, -40);
+    const listOwner = await http.get(api + '/re-intelligence/dispatch/comparisons').set(owner).expect(200);
+    assert.ok((listOwner.body.items as Array<{ snapshotId: string }>).some(i => i.snapshotId === snapId));
+    const listRival = await http.get(api + '/re-intelligence/dispatch/comparisons').set(rival).expect(200);
+    assert.ok(!(listRival.body.items as Array<{ snapshotId: string }>).some(i => i.snapshotId === snapId));
+
+    // 9. Cross-tenant header denied (404)
     await http.get(api + '/re-intelligence/finance/savings-radar')
       .set({ Cookie: owner.Cookie, Origin: origin, 'X-Organization-Id': rival.orgId })
       .expect(404);
   } finally {
+    await db.dataImportJob.deleteMany({ where: { organizationId: owner.orgId, idempotencyKey: `re-dispatch-cmp:re-cmp-${suffix}` } });
     await db.receivablePayment.deleteMany({ where: { receivableId: { in: [invPartial.id, invPaidEur.id] } } });
     await db.receivableInvoice.deleteMany({ where: { id: { in: [invPartial.id, invPaidEur.id] } } });
     await db.fxRateRecord.deleteMany({ where: { id: { in: [fx1.id, fx2.id] } } });
