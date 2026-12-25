@@ -264,6 +264,7 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
     items: z.array(z.object({
       id: z.string(),
       snapshotId: z.string(),
+      fileHash: z.string(),
       totalOrders: z.number(),
       assignedOrders: z.number(),
       unassignedOrders: z.number(),
@@ -321,14 +322,58 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
     },
   });
 
+  const serverImportSchema = z.object({
+    fileName: z.string(),
+    fileHash: z.string(),
+    snapshotId: z.string().optional(),
+    totalRows: z.number(),
+    validRows: z.number(),
+    errors: z.array(z.string()),
+    canOptimize: z.boolean(),
+    savedId: z.string().nullable(),
+    comparison: dispatchCompareResultSchema.omit({ evidenceMode: true }).nullable(),
+  });
+
+  const serverImport = useMutation({
+    mutationFn: (input: { fileName: string; base64Content: string; persist: boolean; snapshotId?: string }) =>
+      request('/re-intelligence/dispatch/import-optimize', serverImportSchema, {
+        organizationId,
+        method: 'POST',
+        body: input,
+      }),
+    onSuccess: (res) => {
+      setCsvErrors(res.errors);
+      setCsvPreviewCount(res.validRows);
+      if (res.savedId) void savedComparisons.refetch();
+    },
+  });
+
+  const [uploadedFileB64, setUploadedFileB64] = useState<{ fileName: string; base64Content: string } | null>(null);
+
   const handleCsvUpload = async (file: File | undefined) => {
     // Always clear stale import state on every upload attempt (RE-AUD-79)
     setCsvErrors([]);
     setCsvPreviewCount(0);
     setCsvPayload(null);
+    setUploadedFileB64(null);
     dispatchCompare.reset();
     dispatchSave.reset();
+    serverImport.reset();
     if (!file) return;
+    if (file.size > 1_048_576) {
+      setCsvErrors(['Dosya boyutu 1 MB sınırını aşıyor.']);
+      return;
+    }
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.xlsx')) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]!);
+      const base64Content = btoa(bin);
+      setUploadedFileB64({ fileName: file.name, base64Content });
+      serverImport.mutate({ fileName: file.name, base64Content, persist: false });
+      return;
+    }
     if (file.size > 1_048_576) {
       setCsvErrors(['Dosya boyutu 1 MB sınırını aşıyor.']);
       return;
@@ -525,11 +570,11 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
         <p className="finance-meta">CSV yükle → doğrula → önizle → orijinal/önerilen maliyet karşılaştır. Otomatik sefer ataması yapılmaz.</p>
         <div className="private-actions">
           <Button type="button" className="secondary" onClick={handleDownloadTemplate}>Şablon CSV İndir</Button>
-          <input type="file" accept=".csv,text/csv" aria-label="CSV sefer planı dosyası" onChange={e => void handleCsvUpload(e.target.files?.[0])} />
-          <Button type="button" onClick={() => dispatchCompare.mutate(`ui-${Date.now()}`)} disabled={!csvPayload || csvErrors.length > 0 || !effectiveVehicleId || dispatchCompare.isPending}>
-            {dispatchCompare.isPending ? 'Karşılaştırılıyor…' : 'Planları Karşılaştır'}
+          <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="CSV sefer planı dosyası" onChange={e => void handleCsvUpload(e.target.files?.[0])} />
+          <Button type="button" onClick={() => uploadedFileB64 ? serverImport.mutate({ ...uploadedFileB64, persist: false }) : dispatchCompare.mutate(`ui-${Date.now()}`)} disabled={(!csvPayload && !uploadedFileB64) || csvErrors.length > 0 || !effectiveVehicleId || dispatchCompare.isPending || serverImport.isPending}>
+            {dispatchCompare.isPending || serverImport.isPending ? 'Karşılaştırılıyor…' : 'Planları Karşılaştır'}
           </Button>
-          <Button type="button" className="secondary" onClick={() => dispatchSave.mutate(`ui-${Date.now()}`)} disabled={!csvPayload || csvErrors.length > 0 || !effectiveVehicleId || dispatchSave.isPending}>
+          <Button type="button" className="secondary" onClick={() => uploadedFileB64 ? serverImport.mutate({ ...uploadedFileB64, persist: true, snapshotId: `xlsx-${Date.now()}` }) : dispatchSave.mutate(`ui-${Date.now()}`)} disabled={(!csvPayload && !uploadedFileB64) || csvErrors.length > 0 || !effectiveVehicleId || dispatchSave.isPending || serverImport.isPending}>
             {dispatchSave.isPending ? 'Kaydediliyor…' : 'Karşılaştırmayı Kaydet'}
           </Button>
         </div>
@@ -537,27 +582,31 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
         {csvErrors.length > 0 ? (
           <ul className="finance-meta">{csvErrors.map(err => <li key={err}>{err}</li>)}</ul>
         ) : null}
-        {dispatchCompare.error || dispatchSave.error ? <p className="finance-meta">Karşılaştırma başarısız oldu.</p> : null}
+        {dispatchCompare.error || dispatchSave.error || serverImport.error ? <p className="finance-meta">Karşılaştırma başarısız oldu.</p> : null}
         {dispatchSave.data ? <p className="finance-meta">Kayıtlı karşılaştırma kimliği: <code>{dispatchSave.data.snapshotId}</code></p> : null}
-        {dispatchCompare.data ? (
-          <dl className="finance-compact">
-            <div><dt>Orijinal Boş KM</dt><dd>{dispatchCompare.data.original.totals.emptyKm} km</dd></div>
-            <div><dt>Önerilen Boş KM</dt><dd>{dispatchCompare.data.proposed.totals.emptyKm} km</dd></div>
-            <div><dt>Boş KM Farkı</dt><dd>{dispatchCompare.data.deltas.emptyKmDelta ?? '—'} km</dd></div>
-            <div><dt>Maliyet Farkı</dt><dd>{dispatchCompare.data.deltas.costDelta ?? '—'} {baseCur}</dd></div>
-            <div><dt>Kanıt Modu</dt><dd><code>{dispatchCompare.data.evidenceMode}</code></dd></div>
-            <div><dt>Atanamayan</dt><dd>{dispatchCompare.data.proposed.unassigned.length}</dd></div>
-          </dl>
-        ) : null}
+        {serverImport.data?.savedId && serverImport.data.snapshotId ? <p className="finance-meta">Kayıtlı karşılaştırma kimliği: <code>{serverImport.data.snapshotId}</code></p> : null}
+        {(dispatchCompare.data ?? serverImport.data?.comparison) ? (() => {
+          const cmp = dispatchCompare.data ?? serverImport.data!.comparison!;
+          return (
+            <dl className="finance-compact">
+              <div><dt>Orijinal Boş KM</dt><dd>{cmp.original.totals.emptyKm} km</dd></div>
+              <div><dt>Önerilen Boş KM</dt><dd>{cmp.proposed.totals.emptyKm} km</dd></div>
+              <div><dt>Boş KM Farkı</dt><dd>{cmp.deltas.emptyKmDelta ?? '—'} km</dd></div>
+              <div><dt>Maliyet Farkı</dt><dd>{cmp.deltas.costDelta ?? '—'} {baseCur}</dd></div>
+              <div><dt>Atanamayan</dt><dd>{cmp.proposed.unassigned.length}</dd></div>
+            </dl>
+          );
+        })() : null}
         {savedComparisons.data && savedComparisons.data.items.length > 0 ? (
           <div className="route-table-scroll">
             <h3>Kayıtlı Karşılaştırmalar ({savedComparisons.data.items.length})</h3>
             <table className="route-data-table">
-              <thead><tr><th>Snapshot</th><th>Sipariş</th><th>Boş KM Farkı</th><th>Maliyet Farkı</th><th>Tarih</th></tr></thead>
+              <thead><tr><th>Snapshot</th><th>SHA-256</th><th>Sipariş</th><th>Boş KM Farkı</th><th>Maliyet Farkı</th><th>Tarih</th></tr></thead>
               <tbody>
                 {savedComparisons.data.items.map(item => (
                   <tr key={item.id}>
                     <td><code>{item.snapshotId}</code></td>
+                    <td><code>{item.fileHash.slice(0, 12)}</code></td>
                     <td>{item.assignedOrders}/{item.totalOrders}</td>
                     <td>{item.emptyKmDelta ?? '—'} km</td>
                     <td>{item.costDelta ?? '—'}</td>

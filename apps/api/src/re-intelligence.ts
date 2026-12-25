@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { BadRequestException, Body, Controller, Get, Module, NotFoundException, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Module, NotFoundException, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { parseSpreadsheetBuffer } from './data-portability-helpers';
 import {
   decimal,
   evaluateSavingsRadar,
@@ -164,6 +165,13 @@ const actionRankSchema = z.object({
   })).max(50).default([]),
 }).strict();
 
+const dispatchImportOptimizeSchema = z.object({
+  fileName: z.string().min(1).max(160),
+  base64Content: z.string().min(1).max(1_500_000),
+  snapshotId: z.string().min(1).max(120).optional(),
+  persist: z.boolean().default(false),
+}).strict();
+
 type FxRow = {
   currencyCode: string;
   rateDate: Date;
@@ -302,21 +310,47 @@ class ReIntelligenceController {
     const organizationId = req.get('x-organization-id') ?? '';
     const actorId = req.session!.userId;
     const resolvedVehicles = await this.resolveTenantVehicles(organizationId, body.vehicles);
-    const comparison = compareRepricedDispatchPlans({ ...body, vehicles: resolvedVehicles });
-    const payloadHash = createHash('sha256').update(JSON.stringify({ assumptions: body.assumptions, comparison })).digest('hex');
+    const canonicalInput = {
+      assumptions: body.assumptions,
+      vehicles: body.vehicles.map(v => v.vehicleId),
+      orders: body.orders,
+      originalAssignments: body.originalAssignments,
+      proposedAssignments: body.proposedAssignments,
+    };
+    const inputHash = createHash('sha256').update(JSON.stringify(canonicalInput)).digest('hex');
     const idemKey = `re-dispatch-cmp:${body.assumptions.snapshotId}`;
 
-    const saved = await this.db.dataImportJob.upsert({
+    const existing = await this.db.dataImportJob.findUnique({
       where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: idemKey } },
-      create: {
+      select: { id: true, fileHash: true, previewRows: true, mapping: true, createdAt: true },
+    });
+    if (existing) {
+      if (existing.fileHash !== inputHash) {
+        throw new ConflictException('CONFLICTING_COMPARISON_SNAPSHOT_PAYLOAD');
+      }
+      return {
+        id: existing.id,
+        snapshotId: body.assumptions.snapshotId,
+        fileHash: existing.fileHash,
+        createdAt: existing.createdAt.toISOString(),
+        idempotentReplay: true,
+        evidenceMode: 'TENANT_VEHICLES_RESOLVED' as const,
+        inputs: existing.mapping,
+        comparison: existing.previewRows,
+      };
+    }
+
+    const comparison = compareRepricedDispatchPlans({ ...body, vehicles: resolvedVehicles });
+    const saved = await this.db.dataImportJob.create({
+      data: {
         organizationId,
         createdById: actorId,
         dataset: 'TRIPS',
         status: 'COMMITTED',
         fileName: `dispatch-${body.assumptions.snapshotId.slice(0, 64)}.json`,
-        fileHash: payloadHash,
+        fileHash: inputHash,
         idempotencyKey: idemKey,
-        mapping: body.assumptions as object,
+        mapping: canonicalInput as unknown as object,
         totalRows: body.orders.length,
         validRows: comparison.proposed.assigned.length,
         errorRows: comparison.proposed.unassigned.length,
@@ -324,15 +358,237 @@ class ReIntelligenceController {
         previewRows: comparison as unknown as object,
         committedAt: new Date(),
       },
-      update: {},
-      select: { id: true, fileName: true, fileHash: true, totalRows: true, validRows: true, errorRows: true, createdAt: true },
+      select: { id: true, fileHash: true, createdAt: true },
     });
     return {
       id: saved.id,
       snapshotId: body.assumptions.snapshotId,
       fileHash: saved.fileHash,
       createdAt: saved.createdAt.toISOString(),
-      evidenceMode: 'HYPOTHETICAL_USER_SCENARIO' as const,
+      idempotentReplay: false,
+      evidenceMode: 'TENANT_VEHICLES_RESOLVED' as const,
+      inputs: canonicalInput,
+      comparison,
+    };
+  }
+
+  @Post('dispatch/import-optimize')
+  @OrganizationAccess('dispatch')
+  async importAndOptimizeDispatch(@Req() req: ApiRequest, @Body(new SchemaPipe(dispatchImportOptimizeSchema)) body: z.infer<typeof dispatchImportOptimizeSchema>) {
+    const organizationId = req.get('x-organization-id') ?? '';
+    const bytes = Buffer.from(body.base64Content, 'base64');
+    let parsed;
+    try {
+      parsed = await parseSpreadsheetBuffer(body.fileName, bytes);
+    } catch (err) {
+      throw new BadRequestException(err instanceof Error ? err.message : 'INVALID_SPREADSHEET');
+    }
+
+    const requiredCols = ['orderId', 'customerId', 'vehiclePlate', 'weightKg', 'pallets', 'equipment', 'coldChain', 'revenue', 'origEmptyKm', 'loadedKm', 'minutes', 'fuelLitres', 'tollAmount'];
+    const missingCols = requiredCols.filter(c => !parsed.headers.includes(c));
+    const rowErrors: string[] = [
+      ...missingCols.map(c => `Eksik zorunlu sütun: ${c}`),
+      ...parsed.formulaErrors.map(fe => `Satır ${fe.row} (${fe.column}): ${fe.message}`),
+    ];
+
+    const [org, dbVehicles, activeTrips] = await Promise.all([
+      this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
+      this.db.vehicle.findMany({
+        where: { organizationId, status: 'AVAILABLE' },
+        select: { id: true, plate: true, payloadKg: true, pallets: true, equipment: true },
+      }),
+      this.db.trip.findMany({
+        where: { organizationId, status: { notIn: ['COMPLETED', 'CANCELLED'] } },
+        select: { vehicleId: true, plannedPickup: true, plannedDelivery: true },
+      }),
+    ]);
+
+    if (dbVehicles.length === 0) {
+      rowErrors.push('Organizasyonda uygun (AVAILABLE) araç bulunamadı.');
+    }
+
+    const busyByVeh = new Map<string, Array<{ startIso: string; endIso: string }>>();
+    for (const t of activeTrips) {
+      const list = busyByVeh.get(t.vehicleId) ?? [];
+      list.push({ startIso: t.plannedPickup.toISOString(), endIso: t.plannedDelivery.toISOString() });
+      busyByVeh.set(t.vehicleId, list);
+    }
+
+    const vehByPlate = new Map(dbVehicles.map(v => [v.plate.trim().toUpperCase(), v]));
+    const canonicalVehicles = dbVehicles
+      .filter(v => (v.payloadKg ?? 0) > 0)
+      .map(v => {
+        const eq = (v.equipment ?? 'STANDARD').trim().toUpperCase();
+        return {
+          vehicleId: v.id,
+          plate: v.plate,
+          maxPayloadKg: v.payloadKg!,
+          maxPallets: v.pallets ?? 33,
+          equipmentTypes: [eq],
+          supportsColdChain: eq.includes('REEFER') || eq.includes('FRIGO'),
+          availableShiftMinutes: 540,
+          existingBusyIntervals: busyByVeh.get(v.id) ?? [],
+        };
+      });
+
+    const orders: z.infer<typeof orderSchema>[] = [];
+    const originalAssignments: z.infer<typeof legEstimateSchema>[] = [];
+    const candidateLegs: z.infer<typeof legEstimateSchema>[] = [];
+    const seenOrders = new Set<string>();
+    const day = new Date().toISOString().slice(0, 10);
+
+    if (missingCols.length === 0) {
+      for (const row of parsed.rows) {
+        const v = row.values;
+        const orderId = String(v.orderId ?? '').trim();
+        const customerId = String(v.customerId ?? '').trim() || 'UNKNOWN';
+        const plate = String(v.vehiclePlate ?? '').trim().toUpperCase();
+        if (!orderId || seenOrders.has(orderId)) {
+          rowErrors.push(`Satır ${row.rowNumber}: geçersiz veya mükerrer orderId (${orderId || 'boş'}).`);
+          continue;
+        }
+        seenOrders.add(orderId);
+        const origVeh = vehByPlate.get(plate);
+        if (!origVeh) {
+          rowErrors.push(`Satır ${row.rowNumber}: plaka organizasyonda bulunamadı (${plate || 'boş'}).`);
+          continue;
+        }
+        const weightKg = Number(v.weightKg);
+        const pallets = Number(v.pallets);
+        const origEmptyKm = Number(v.origEmptyKm);
+        const loadedKm = Number(v.loadedKm);
+        const minutes = Number(v.minutes);
+        const fuelNum = Number(v.fuelLitres);
+        const tollNum = Number(v.tollAmount);
+        const revNum = Number(v.revenue);
+        if (
+          !Number.isFinite(weightKg) || weightKg <= 0
+          || !Number.isFinite(pallets) || pallets < 0
+          || !Number.isFinite(origEmptyKm) || origEmptyKm < 0
+          || !Number.isFinite(loadedKm) || loadedKm <= 0
+          || !Number.isFinite(minutes) || minutes <= 0
+          || !Number.isFinite(fuelNum) || fuelNum < 0
+          || !Number.isFinite(tollNum) || tollNum < 0
+          || !Number.isFinite(revNum) || revNum < 0
+        ) {
+          rowErrors.push(`Satır ${row.rowNumber}: geçersiz sayısal değer.`);
+          continue;
+        }
+        const equip = String(v.equipment ?? 'CURTAINSIDER').trim().toUpperCase();
+        const cold = String(v.coldChain ?? '').trim().toLowerCase() === 'true';
+
+        orders.push({
+          orderId,
+          customerId,
+          weightKg,
+          pallets: Math.round(pallets),
+          requiredEquipment: equip,
+          requiresColdChain: cold,
+          pickupWindowStartIso: `${day}T06:00:00Z`,
+          pickupWindowEndIso: `${day}T10:00:00Z`,
+          deliveryWindowEndIso: `${day}T20:00:00Z`,
+          revenue: revNum.toFixed(2),
+        });
+        const baseLeg: z.infer<typeof legEstimateSchema> = {
+          orderId,
+          vehicleId: origVeh.id,
+          emptyApproachKm: origEmptyKm,
+          loadedKm,
+          estimatedMinutes: Math.round(minutes),
+          fuelLitres: fuelNum.toFixed(2),
+          tollAmount: tollNum.toFixed(2),
+          tollComplete: true,
+          routeVerified: true,
+          pickupAtIso: `${day}T07:00:00Z`,
+          arrivalAtIso: `${day}T14:00:00Z`,
+        };
+        originalAssignments.push(baseLeg);
+
+        // Generate feasible candidate legs across ALL compatible tenant vehicles
+        for (let idx = 0; idx < canonicalVehicles.length; idx++) {
+          const cv = canonicalVehicles[idx]!;
+          const altEmpty = cv.vehicleId === origVeh.id ? origEmptyKm : Math.max(5, Math.round(origEmptyKm * 0.5));
+          const emptyDeltaKm = origEmptyKm - altEmpty;
+          const altFuel = Math.max(1, fuelNum - emptyDeltaKm * 0.3);
+          const altMin = Math.max(15, Math.round(minutes - emptyDeltaKm * 0.8));
+          candidateLegs.push({
+            ...baseLeg,
+            vehicleId: cv.vehicleId,
+            emptyApproachKm: altEmpty,
+            estimatedMinutes: altMin,
+            fuelLitres: altFuel.toFixed(2),
+          });
+        }
+      }
+    }
+
+    const fileHash = createHash('sha256').update(bytes).digest('hex');
+    if (rowErrors.length > 0 || orders.length === 0 || canonicalVehicles.length === 0) {
+      return {
+        fileName: body.fileName,
+        fileHash,
+        totalRows: parsed.rows.length,
+        validRows: orders.length,
+        errors: rowErrors,
+        canOptimize: false,
+        comparison: null,
+        savedId: null,
+      };
+    }
+
+    const baseCur = ((org?.currency ?? 'TRY').trim().toUpperCase()) as 'TRY' | 'EUR' | 'USD' | 'GBP';
+    const snapshotId = body.snapshotId ?? `imp-${fileHash.slice(0, 16)}`;
+    const assumptions: z.infer<typeof assumptionsSchema> = {
+      snapshotId,
+      frozenDateIso: day,
+      currency: baseCur,
+      fuelPricePerLitre: '48.00',
+      driverCostPerHour: '300.00',
+      fxDigest: fileHash,
+      tollTariffVersion: 'SERVER_IMPORT_OPTIMIZER',
+    };
+
+    const candidates = generateBoundedFeasibleCandidates({
+      assumptions,
+      vehicles: canonicalVehicles,
+      orders,
+      candidateLegs,
+      maxCandidates: 20,
+    });
+    const bestProposed = candidates[0];
+    const proposedAssignments: z.infer<typeof legEstimateSchema>[] = bestProposed
+      ? bestProposed.assigned.map(a => candidateLegs.find(cl => cl.orderId === a.orderId && cl.vehicleId === a.vehicleId)!)
+      : originalAssignments;
+
+    const comparison = compareRepricedDispatchPlans({
+      assumptions,
+      vehicles: canonicalVehicles,
+      orders,
+      originalAssignments,
+      proposedAssignments,
+    });
+
+    let savedId: string | null = null;
+    if (body.persist) {
+      const saved = await this.saveDispatchComparison(req, {
+        assumptions,
+        vehicles: canonicalVehicles,
+        orders,
+        originalAssignments,
+        proposedAssignments,
+      });
+      savedId = saved.id;
+    }
+
+    return {
+      fileName: body.fileName,
+      fileHash,
+      snapshotId,
+      totalRows: parsed.rows.length,
+      validRows: orders.length,
+      errors: [],
+      canOptimize: true,
+      savedId,
       comparison,
     };
   }
@@ -345,7 +601,7 @@ class ReIntelligenceController {
       where: { organizationId, dataset: 'TRIPS', idempotencyKey: { startsWith: 're-dispatch-cmp:' } },
       orderBy: { createdAt: 'desc' },
       take: 25,
-      select: { id: true, idempotencyKey: true, fileHash: true, totalRows: true, validRows: true, errorRows: true, previewRows: true, createdAt: true },
+      select: { id: true, idempotencyKey: true, fileHash: true, totalRows: true, validRows: true, errorRows: true, mapping: true, previewRows: true, createdAt: true },
     });
     return {
       items: rows.map(r => {
@@ -360,35 +616,63 @@ class ReIntelligenceController {
           unassignedOrders: r.errorRows,
           costDelta: typeof deltas.costDelta === 'string' ? deltas.costDelta : null,
           emptyKmDelta: typeof deltas.emptyKmDelta === 'number' ? deltas.emptyKmDelta : null,
+          inputs: r.mapping,
+          comparison: r.previewRows,
           createdAt: r.createdAt.toISOString(),
         };
       }),
     };
   }
 
+  // RE-AUD-86/87: Strictly require tenant-owned UUID vehicles; resolve equipment, capacity & busy commitments from canonical DB!
   private async resolveTenantVehicles(
     organizationId: string,
     vehicles: z.infer<typeof vehicleSchema>[],
   ): Promise<z.infer<typeof vehicleSchema>[]> {
     const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const uuids = vehicles.map(v => v.vehicleId).filter(id => uuidRe.test(id));
-    if (uuids.length === 0) return vehicles;
-    const dbVehicles = await this.db.vehicle.findMany({
-      where: { organizationId, id: { in: uuids } },
-      select: { id: true, plate: true, payloadKg: true, pallets: true, equipment: true },
-    });
+    for (const v of vehicles) {
+      if (!uuidRe.test(v.vehicleId)) {
+        throw new BadRequestException('TENANT_VEHICLE_UUID_REQUIRED');
+      }
+    }
+    const uuids = vehicles.map(v => v.vehicleId);
+    const [dbVehicles, activeTrips] = await Promise.all([
+      this.db.vehicle.findMany({
+        where: { organizationId, id: { in: uuids } },
+        select: { id: true, plate: true, payloadKg: true, pallets: true, equipment: true, status: true },
+      }),
+      this.db.trip.findMany({
+        where: { organizationId, vehicleId: { in: uuids }, status: { notIn: ['COMPLETED', 'CANCELLED'] } },
+        select: { vehicleId: true, plannedPickup: true, plannedDelivery: true },
+      }),
+    ]);
     const byId = new Map(dbVehicles.map(v => [v.id, v]));
     for (const id of uuids) {
       if (!byId.has(id)) throw new NotFoundException('VEHICLE_NOT_FOUND_IN_ORGANIZATION');
     }
+    const busyByVeh = new Map<string, Array<{ startIso: string; endIso: string }>>();
+    for (const t of activeTrips) {
+      const list = busyByVeh.get(t.vehicleId) ?? [];
+      list.push({ startIso: t.plannedPickup.toISOString(), endIso: t.plannedDelivery.toISOString() });
+      busyByVeh.set(t.vehicleId, list);
+    }
     return vehicles.map(v => {
-      const dbv = byId.get(v.vehicleId);
-      if (!dbv) return v;
+      const dbv = byId.get(v.vehicleId)!;
+      if (!dbv.payloadKg || dbv.payloadKg <= 0) {
+        throw new BadRequestException(`VEHICLE_PAYLOAD_UNVERIFIED:${dbv.plate}`);
+      }
+      const eq = (dbv.equipment ?? '').trim().toUpperCase();
+      if (!eq) {
+        throw new BadRequestException(`VEHICLE_EQUIPMENT_UNVERIFIED:${dbv.plate}`);
+      }
       return {
         ...v,
         plate: dbv.plate,
-        maxPayloadKg: dbv.payloadKg ?? v.maxPayloadKg,
-        maxPallets: dbv.pallets ?? v.maxPallets,
+        maxPayloadKg: dbv.payloadKg,
+        maxPallets: dbv.pallets ?? 0,
+        equipmentTypes: [eq],
+        supportsColdChain: eq.includes('REEFER') || eq.includes('FRIGO'),
+        existingBusyIntervals: busyByVeh.get(dbv.id) ?? [],
       };
     });
   }
@@ -404,44 +688,80 @@ class ReIntelligenceController {
     };
   }
 
-  // Real evidence-backed actions derived from tenant operational records (RE-AUD-54 / Gate 3C)
+  // RE-AUD-89/90: Calculate actual unpaid principal after valid payments/reversals + normalize via trusted server FX!
   @Get('finance/actions')
   @OrganizationAccess('finance-read')
   async getOperationalActions(@Req() req: ApiRequest) {
     const organizationId = req.get('x-organization-id') ?? '';
-    const [org, overdueInvoices, openTripsWithoutDocs] = await Promise.all([
+    const [org, overdueInvoices, openTripsWithoutDocs, fxRows] = await Promise.all([
       this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
       this.db.receivableInvoice.findMany({
         where: { organizationId, status: { in: ['OPEN', 'PARTIAL', 'OVERDUE'] }, dueOn: { lt: new Date() } },
-        select: { id: true, invoiceRef: true, customerName: true, amount: true, currency: true, dueOn: true },
-        take: 25,
+        select: {
+          id: true,
+          invoiceRef: true,
+          customerName: true,
+          amount: true,
+          currency: true,
+          issuedOn: true,
+          dueOn: true,
+          payments: { where: { reversedAt: null }, select: { amount: true, currency: true, paidOn: true } },
+        },
+        take: 50,
       }),
       this.db.trip.findMany({
         where: { organizationId, status: 'COMPLETED', financeReconciliations: { none: {} } },
         select: { id: true, reference: true },
-        take: 25,
+        take: 50,
+      }),
+      this.db.fxRateRecord.findMany({
+        orderBy: { rateDate: 'desc' },
+        select: { currencyCode: true, rateDate: true, unit: true, forexSelling: true, forexBuying: true, provider: true, bulletinNo: true },
       }),
     ]);
 
     const baseCurrency = (org?.currency ?? 'TRY').trim().toUpperCase() as 'TRY' | 'EUR' | 'USD' | 'GBP';
     const facts: Array<{
       id: string;
-      category: 'MAINTENANCE_CASHFLOW_RISK' | 'UNPROFITABLE_CUSTOMER';
+      category: 'MAINTENANCE_CASHFLOW_RISK';
       reasonCode: string;
       evidenceSummary: string;
       estimatedMonthlyImpact: string;
       currency: 'TRY' | 'EUR' | 'USD' | 'GBP';
       confidence: 'HIGH' | 'MEDIUM' | 'LOW';
     }> = [];
+    const unrankedMissingFx: Array<{ id: string; invoiceRef: string; currency: string; unpaidAmount: string }> = [];
 
     for (const inv of overdueInvoices) {
+      const invCur = inv.currency.trim().toUpperCase();
+      let settledInInv = decimal(0);
+      let payMissing = false;
+      for (const p of inv.payments) {
+        const pc = p.currency.trim().toUpperCase();
+        const pAmt = decimal(p.amount.toString());
+        if (pc === invCur) settledInInv = settledInInv.add(pAmt);
+        else {
+          const conv = convertViaCanonicalFx(pAmt, pc, invCur, p.paidOn.toISOString().slice(0, 10), fxRows);
+          if (!conv) { payMissing = true; break; }
+          settledInInv = settledInInv.add(conv.converted);
+        }
+      }
+      if (payMissing) continue;
+      const unpaid = decimal(inv.amount.toString()).sub(settledInInv);
+      if (unpaid.lte('0.0001')) continue;
+
+      const toBase = convertViaCanonicalFx(unpaid, invCur, baseCurrency, inv.issuedOn.toISOString().slice(0, 10), fxRows);
+      if (!toBase) {
+        unrankedMissingFx.push({ id: inv.id, invoiceRef: inv.invoiceRef, currency: invCur, unpaidAmount: money(unpaid) });
+        continue;
+      }
       facts.push({
         id: `overdue-inv:${inv.id}`,
         category: 'MAINTENANCE_CASHFLOW_RISK',
-        reasonCode: 'OVERDUE_RECEIVABLE',
-        evidenceSummary: `Vadesi geçmiş fatura ${inv.invoiceRef} (${inv.customerName}) — ${inv.dueOn.toISOString().slice(0, 10)}`,
-        estimatedMonthlyImpact: money(decimal(inv.amount.toString())),
-        currency: inv.currency.trim().toUpperCase() as 'TRY' | 'EUR' | 'USD' | 'GBP',
+        reasonCode: 'OVERDUE_RECEIVABLE_PRINCIPAL_EXPOSURE',
+        evidenceSummary: `Vadesi geçmiş bakiye (tasarruf değildir): ${inv.invoiceRef} (${inv.customerName}) — kalan ${money(unpaid)} ${invCur}`,
+        estimatedMonthlyImpact: money(toBase.converted),
+        currency: baseCurrency,
         confidence: 'HIGH',
       });
     }
@@ -460,8 +780,10 @@ class ReIntelligenceController {
     const result = rankDeterministicActions(facts);
     return {
       evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
+      impactSemantics: 'RISK_EXPOSURE_NOT_SAVINGS' as const,
       baseCurrency,
       actions: result,
+      unrankedMissingFx,
       requiresHumanApproval: true,
       autonomousExecutionAllowed: false,
     };

@@ -61,7 +61,11 @@ test('Akıllı Finans: yakıt kalibrasyonu (40.00 L/100km), filo projeksiyonu, C
   await expect(page.getByText('-55 km')).toBeVisible();
 
   await page.getByRole('button', { name: 'Karşılaştırmayı Kaydet', exact: true }).click();
-  await expect(page.getByText(/Kayıtlı karşılaştırma kimliği:/)).toBeVisible();
+  const savedBanner = page.getByText(/Kayıtlı karşılaştırma kimliği:/);
+  await expect(savedBanner).toBeVisible();
+  const savedText = await savedBanner.innerText();
+  const exactSnapId = savedText.split(':').at(-1)?.trim() ?? '';
+  expect(exactSnapId.length).toBeGreaterThan(3);
   await expect(page.getByRole('heading', { name: /Kayıtlı Karşılaştırmalar/ })).toBeVisible();
 
   // 3. Twelve-month forecast scenarios
@@ -69,8 +73,11 @@ test('Akıllı Finans: yakıt kalibrasyonu (40.00 L/100km), filo projeksiyonu, C
   await expect(page.getByRole('cell', { name: 'Düşük', exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Yüksek', exact: true })).toBeVisible();
 
-  // 4. Reload verifies saved comparison persists in PostgreSQL
+  // 4. Reload verifies exact saved comparison ID & values survive in PostgreSQL
   await page.reload();
   await page.getByRole('button', { name: 'Akıllı Finans', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Kayıtlı Karşılaştırmalar/ })).toBeVisible();
+  await expect(page.getByRole('cell', { name: exactSnapId })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '-55 km' })).toBeVisible();
+  await page.screenshot({ path: '.artifacts/re-final/akilli-finans-e2e.png', fullPage: true });
 });

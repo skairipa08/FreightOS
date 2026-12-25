@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import ExcelJS from 'exceljs';
 import supertest from 'supertest';
 import { createApp } from '../src/app';
 import { Database } from '../src/database';
@@ -207,21 +208,68 @@ test('RE-Intelligence PG/API: RBAC, cross-tenant vehicle, principal settlement F
     assert.equal(acts.body.requiresHumanApproval, true);
     assert.equal(acts.body.autonomousExecutionAllowed, false);
 
-    // 8. Immutable dispatch comparison save + retrieval + tenant isolation
+    // 8. Immutable dispatch comparison save + idempotent replay + 409 conflict + DB equipment override + XLSX import
     const snapId = `re-cmp-${suffix}`;
     const ownerVeh = await http.post(api + '/vehicles').set(owner).send({
       plate: 'OWN-' + suffix, plateCountry: 'TR', make: 'Ford', model: 'F-MAX', type: 'TRACTOR',
       status: 'AVAILABLE', equipment: 'CURTAINSIDER', payloadKg: 24000, modelYear: null, volumeM3: null, pallets: 33, odometerKm: null,
     }).expect(201);
-    const savedCmp = await http.post(api + '/re-intelligence/dispatch/comparisons').set(owner).send({
+
+    // Non-UUID vehicleId rejected (RE-AUD-86)
+    await http.post(api + '/re-intelligence/dispatch/compare').set(owner).send({
+      assumptions: { snapshotId: snapId, frozenDateIso: '2026-12-24', currency: 'TRY', fuelPricePerLitre: '48.00', driverCostPerHour: '300.00', fxDigest: 'a'.repeat(64), tollTariffVersion: 'KGM_2026' },
+      vehicles: [{ vehicleId: 'not-a-uuid', plate: 'FAKE', maxPayloadKg: 24000, maxPallets: 33, equipmentTypes: ['CURTAINSIDER'], supportsColdChain: false, availableShiftMinutes: 540 }],
+      orders: [{ orderId: 'o1', customerId: 'c1', weightKg: 10000, pallets: 10, requiredEquipment: 'CURTAINSIDER', requiresColdChain: false, pickupWindowStartIso: '2026-12-24T06:00:00Z', pickupWindowEndIso: '2026-12-24T10:00:00Z', deliveryWindowEndIso: '2026-12-24T18:00:00Z', revenue: '20000' }],
+      originalAssignments: [], proposedAssignments: [],
+    }).expect(400);
+
+    // DB equipment ('CURTAINSIDER') overrides forged client supportsColdChain=true!
+    const forgedCold = await http.post(api + '/re-intelligence/dispatch/compare').set(owner).send({
+      assumptions: { snapshotId: snapId, frozenDateIso: '2026-12-24', currency: 'TRY', fuelPricePerLitre: '48.00', driverCostPerHour: '300.00', fxDigest: 'a'.repeat(64), tollTariffVersion: 'KGM_2026' },
+      vehicles: [{ vehicleId: ownerVeh.body.id, plate: 'FORGED', maxPayloadKg: 99999, maxPallets: 99, equipmentTypes: ['REEFER'], supportsColdChain: true, availableShiftMinutes: 540 }],
+      orders: [{ orderId: 'o-cold', customerId: 'c1', weightKg: 10000, pallets: 10, requiredEquipment: 'REEFER', requiresColdChain: true, pickupWindowStartIso: '2026-12-24T06:00:00Z', pickupWindowEndIso: '2026-12-24T10:00:00Z', deliveryWindowEndIso: '2026-12-24T18:00:00Z', revenue: '20000' }],
+      originalAssignments: [{ orderId: 'o-cold', vehicleId: ownerVeh.body.id, emptyApproachKm: 10, loadedKm: 100, estimatedMinutes: 120, fuelLitres: '40', tollAmount: '100', tollComplete: true, routeVerified: true, pickupAtIso: '2026-12-24T07:00:00Z', arrivalAtIso: '2026-12-24T10:00:00Z' }],
+      proposedAssignments: [],
+    }).expect(201);
+    assert.equal(forgedCold.body.original.unassigned[0].reason, 'COLD_CHAIN_REQUIRED');
+
+    const cmpPayload = {
       assumptions: { snapshotId: snapId, frozenDateIso: '2026-12-24', currency: 'TRY', fuelPricePerLitre: '48.00', driverCostPerHour: '300.00', fxDigest: 'a'.repeat(64), tollTariffVersion: 'KGM_2026' },
       vehicles: [{ vehicleId: ownerVeh.body.id, plate: 'IGNORED', maxPayloadKg: 1, maxPallets: 1, equipmentTypes: ['CURTAINSIDER'], supportsColdChain: false, availableShiftMinutes: 540 }],
       orders: [{ orderId: 'o1', customerId: 'c1', weightKg: 10000, pallets: 10, requiredEquipment: 'CURTAINSIDER', requiresColdChain: false, pickupWindowStartIso: '2026-12-24T06:00:00Z', pickupWindowEndIso: '2026-12-24T10:00:00Z', deliveryWindowEndIso: '2026-12-24T18:00:00Z', revenue: '20000' }],
       originalAssignments: [{ orderId: 'o1', vehicleId: ownerVeh.body.id, emptyApproachKm: 60, loadedKm: 200, estimatedMinutes: 180, fuelLitres: '80', tollAmount: '500', tollComplete: true, routeVerified: true, pickupAtIso: '2026-12-24T07:00:00Z', arrivalAtIso: '2026-12-24T11:00:00Z' }],
       proposedAssignments: [{ orderId: 'o1', vehicleId: ownerVeh.body.id, emptyApproachKm: 20, loadedKm: 200, estimatedMinutes: 160, fuelLitres: '70', tollAmount: '500', tollComplete: true, routeVerified: true, pickupAtIso: '2026-12-24T07:00:00Z', arrivalAtIso: '2026-12-24T10:30:00Z' }],
-    }).expect(201);
+    };
+    const savedCmp = await http.post(api + '/re-intelligence/dispatch/comparisons').set(owner).send(cmpPayload).expect(201);
     assert.equal(savedCmp.body.snapshotId, snapId);
+    assert.equal(savedCmp.body.idempotentReplay, false);
     assert.equal(savedCmp.body.comparison.deltas.emptyKmDelta, -40);
+
+    // Exact replay returns original persisted result (idempotentReplay=true)
+    const replayCmp = await http.post(api + '/re-intelligence/dispatch/comparisons').set(owner).send(cmpPayload).expect(201);
+    assert.equal(replayCmp.body.idempotentReplay, true);
+    assert.equal(replayCmp.body.fileHash, savedCmp.body.fileHash);
+
+    // Conflicting payload under same snapshotId MUST return 409 Conflict (RE-AUD-88)
+    await http.post(api + '/re-intelligence/dispatch/comparisons').set(owner).send({
+      ...cmpPayload,
+      orders: [{ ...cmpPayload.orders[0]!, revenue: '99999' }],
+    }).expect(409);
+
+    // Real XLSX workbook server-side import + automatic candidate optimization
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Dispatch');
+    ws.addRow(['orderId', 'customerId', 'vehiclePlate', 'weightKg', 'pallets', 'equipment', 'coldChain', 'revenue', 'origEmptyKm', 'loadedKm', 'minutes', 'fuelLitres', 'tollAmount']);
+    ws.addRow(['XLSX-1', 'CUST-X', 'OWN-' + suffix, 12000, 16, 'CURTAINSIDER', 'false', 28000, 70, 300, 210, 110, 900]);
+    const xlsxBuf = Buffer.from(await wb.xlsx.writeBuffer());
+    const xlsxOpt = await http.post(api + '/re-intelligence/dispatch/import-optimize').set(owner).send({
+      fileName: 'plan.xlsx',
+      base64Content: xlsxBuf.toString('base64'),
+      persist: false,
+    }).expect(201);
+    assert.equal(xlsxOpt.body.canOptimize, true);
+    assert.equal(xlsxOpt.body.validRows, 1);
+
     const listOwner = await http.get(api + '/re-intelligence/dispatch/comparisons').set(owner).expect(200);
     assert.ok((listOwner.body.items as Array<{ snapshotId: string }>).some(i => i.snapshotId === snapId));
     const listRival = await http.get(api + '/re-intelligence/dispatch/comparisons').set(rival).expect(200);
