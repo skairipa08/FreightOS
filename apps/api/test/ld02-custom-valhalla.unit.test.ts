@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { tollChargeEventSchema } from '@freightos/contracts';
 import { CustomRoutingAdapter, RoutingProviderError, buildTruckRouteProfile } from '@freightos/routing';
 import type { AdapterRouteLegInput } from '@freightos/routing';
 import type { ResilientHttpClient } from '../src/live-data/http-client';
@@ -206,6 +207,76 @@ test('LD-02 CustomRoutingAdapter rejects empty alternatives and malformed geomet
     () => badGeomAdapter.calculateTruckLeg(SAMPLE_LEG_INPUT, new AbortController().signal),
     (err: unknown) => err instanceof RoutingProviderError && err.code === 'UPSTREAM_ERROR',
   );
+});
+
+test('CustomRoutingAdapter normalizes live Valhalla taxBasis INCLUSIVE to GROSS and preserves contract semantics', async () => {
+  const baseEvent = {
+    chargeEventId: 'fp|TR_O4_ANADOLU|s0|ÇAMLICA|AKINCI|4|2026-12-26T08:00:00+03:00',
+    chargeKey: 'TR_O4_ANADOLU|s0|ÇAMLICA|AKINCI|4',
+    country: 'TR',
+    operator: 'KGM',
+    chargeType: 'DISTANCE_TOLL',
+    segmentId: 'TR_O4_ANADOLU#s0:ÇAMLICA->AKINCI',
+    crossingAt: '2026-12-26T08:00:00+03:00',
+    vehicleClass: '4',
+    amount: '1727.00',
+    currency: 'TRY',
+    normalizedAmount: null,
+    normalizedCurrency: 'TRY',
+    tariffVersion: '2026-01-01',
+    source: 'KGM_2026_OFFICIAL_PDF',
+    calculatedAt: '2026-12-25T13:45:00.000Z',
+    coverageStatus: 'VERIFIED_PRICED',
+    vignetteOwnership: 'NOT_APPLICABLE',
+    vignetteValidityWindow: null,
+    additionalCashOutflow: null,
+    accountingAllocatedAmount: null,
+    isParentSummary: false,
+    manualOverride: null,
+  };
+  const adapter = new CustomRoutingAdapter({
+    baseUrl: 'http://127.0.0.1:18077',
+    fetcher: async () =>
+      new Response(
+        JSON.stringify({
+          providerId: 'CUSTOM',
+          providerVersion: 'valhalla-3.9.3:turkey-probe-a1a01197',
+          dataSourceKind: 'LIVE_PROVIDER',
+          alternatives: [
+            {
+              providerRouteId: 'tr-valhalla-1',
+              label: 'Turkey Valhalla · 1 (FASTEST, 32.6t)',
+              distanceKm: 521.34,
+              drivingMinutes: 311.58,
+              geometry: [[28.975872, 41.006381], [32.85405, 39.920776]],
+              segments: [],
+              countryStats: [],
+              tollEvents: [
+                { ...baseEvent, chargeType: 'BRIDGE', taxBasis: 'INCLUSIVE' },
+                { ...baseEvent, chargeEventId: 'ev-excl', taxBasis: 'EXCLUSIVE' },
+                { ...baseEvent, chargeEventId: 'ev-exempt', taxBasis: 'EXEMPT' },
+                { ...baseEvent, chargeEventId: 'ev-net', taxBasis: 'NET' },
+                { ...baseEvent, chargeEventId: 'ev-unk', taxBasis: 'UNRECOGNIZED' },
+              ],
+              restrictionSignals: [],
+              checkedDimensions: [],
+              warnings: ['TOLL_COVERAGE_PARTIAL'],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+  });
+
+  const res = await adapter.calculateTruckLeg(SAMPLE_LEG_INPUT, new AbortController().signal);
+  const events = res.alternatives[0]!.tollEvents;
+  assert.deepEqual(
+    events.map((ev) => ev.taxBasis),
+    ['GROSS', 'NET', 'EXEMPT', 'NET', 'UNKNOWN'],
+  );
+  for (const ev of events) {
+    assert.doesNotThrow(() => tollChargeEventSchema.parse(ev));
+  }
 });
 
 test('LD-02 fetchValhallaReleaseSnapshot strictly requires JSON localTilesReady=true', async () => {
