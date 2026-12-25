@@ -328,3 +328,8 @@ Partial · audited MFA access, province flows, cohort metrics, cost snapshots an
 ## [ADMIN-01-FIX](ADMIN-01-FIX-REPORT.md) · 2026-12-25
 
 Kısmi · Değişmez yaşam döngüsü olayları, artımlı toplulaştırma, 128 alt kategorili Türkçe ürün taksonomisi, sürümlü sözlük geçmişi, `k >= 5` + fark korumalı platform geneli özet (`PLATFORM_ANALYTICS_ADMIN_USER_IDS`), rızalı GPS okuma (`UNAVAILABLE` korumalı), ayrıştırılmış `EXTERNAL_BENCHMARK` adaptörleri ve `İlan / Ton` yönlü harita eklendi. Çok bacaklı kısmi rezervasyon şeması, canlı ticari GPS, PTV/HERE ve tam kurumsal SaaS MRR/ARR kapalıdır.
+
+
+## [ADMIN-02](ADMIN-02-REPORT.md) · 2026-12-25
+
+Kısmi · `A02-01..05` P0 kapatmaları tamamlandı; paylaşılan alan olayları, kurumsal çift taraflı muhasebe defteri (kiracı GMV'den ayrı), SaaS birim ekonomi motoru, maliyet dağıtımı (`MEASURED/ALLOCATED/UNKNOWN`), araç/treyler/elleçleme taksonomisi ve veri kalitesi API'leri eklendi. Canlı abonelik tahsilatı ve `LIVE_DATA_PRODUCTION_GATE` kapalıdır.

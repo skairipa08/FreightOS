@@ -48,6 +48,7 @@ switch (process.argv[2]) {
       'dist/test/billing.integration.test.js',
       'dist/test/security.integration.test.js',
       'dist/test/admin-fie-fix.integration.test.js',
+      'dist/test/admin-02.integration.test.js',
       'dist/test/trust-policies.integration.test.js',
       'dist/test/verification.integration.test.js',
       'dist/test/trust-requests.integration.test.js',

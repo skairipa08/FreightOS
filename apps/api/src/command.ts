@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { buildXlsxBuffer } from './data-portability-helpers';
 import {
-  ensureClassified,
+  processFieOutbox,
   queryPlatformAggregates,
   queryTenantRollups,
   type RollupFilter,
@@ -244,6 +244,16 @@ export class CommandController {
     });
   }
 
+  @Post('jobs/process-outbox')
+  @Header('Cache-Control', 'private, no-store')
+  @OrganizationAccess('team')
+  processOutbox(@Req() req: ApiRequest) {
+    return this.store.write(req, 'team', async (tx) => {
+      await authorize(tx, req, 'ADMIN_OUTBOX_PROCESS');
+      return processFieOutbox(tx, 200);
+    });
+  }
+
   @Get('dictionary')
   @Header('Cache-Control', 'private, no-store')
   @OrganizationAccess('team')
@@ -338,7 +348,7 @@ export class CommandController {
           SET classification_pending = true
           WHERE tenant = ${id}::uuid AND category_norm = ${termNorm}
         `;
-        await ensureClassified(tx, id);
+        await processFieOutbox(tx, 200);
       }
 
       return {
@@ -367,7 +377,12 @@ export class CommandController {
         input.purpose === 'export' ? 'PLATFORM_ANALYTICS_EXPORT' : 'PLATFORM_ANALYTICS_READ',
         filterDigest({ purpose: input.purpose, ...filter }),
       );
-      const agg = await queryPlatformAggregates(tx, filter);
+      const agg = await queryPlatformAggregates(
+        tx,
+        req.scope!.userId,
+        input.purpose,
+        filter,
+      );
       return {
         version: 2,
         scope: 'PLATFORM_AGGREGATED',
@@ -538,7 +553,7 @@ export class CommandController {
       );
       const rollup = await queryTenantRollups(tx, organizationId, filter);
       const dataset = {
-        version: 2,
+        version: 3,
         scope: 'TENANT_ISOLATED',
         asOf: new Date(),
         status: 'LIVE' as const,
@@ -546,7 +561,9 @@ export class CommandController {
         rows: rollup.rows,
         stageTotals: rollup.stageTotals,
         profiles: rollup.profiles,
+        seasonality: rollup.seasonality,
         coverage: rollup.coverage,
+        pipeline: rollup.pipeline,
         taxonomy: {
           version: TAXONOMY_VERSION,
           categoryCount: COMMODITY_CATEGORIES.length,

@@ -71,18 +71,29 @@ export type CoverageMetadata = {
   totalMatchingCells: number;
   returnedCells: number;
   truncated: boolean;
-  suppressedCells: number;
-  suppressedListings: number;
+  suppressedCells: number | null;
+  suppressedListings: number | null;
+  hasSuppressedData?: boolean;
   knownWeightCount: number;
   unknownWeightCount: number;
   weightCoveragePct: number | null;
   distinctDistrictCount: number;
   distinctOsbCount: number;
   differencingProtected?: boolean;
+  privacyModel?: string;
   minOrgThreshold?: number;
   minListingThreshold: number;
   dataStatus: 'LIVE' | 'PARTIAL' | 'UNAVAILABLE';
   notes: string[];
+};
+
+export type PipelineStatus = {
+  freshnessState: 'FRESH' | 'LAGGING' | 'DEGRADED';
+  pendingOutboxBuckets: number;
+  failedOutboxBuckets: number;
+  pendingClassificationEvents: number;
+  oldestPendingAt: string | null;
+  lastSuccessAt: string | null;
 };
 
 export type BenchmarkRow = {
@@ -131,6 +142,8 @@ export type Snapshot = {
     }>;
   };
   coverage?: CoverageMetadata;
+  pipeline?: PipelineStatus;
+  seasonality?: Array<{ bucket: string; count: number; declaredKg: number | null; measuredKg: number | null }>;
   taxonomy?: {
     version: string;
     categoryCount: number;

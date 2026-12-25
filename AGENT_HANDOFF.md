@@ -841,3 +841,11 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Doğrulama:** `pnpm build` PASS (57 rota), `pnpm typecheck` PASS, `pnpm lint` PASS (0 hata), `pnpm test` `189/189` PASS, migration `36/36` (`freightos` + `freightos_test`), `security.integration.test.js` + `admin-fie-fix.integration.test.js` `2/2` PASS, `tests/e2e/admin.spec.ts` `2/2` PASS.
 - **Açık sınırlar:** Aktif rezervasyon/sefer `1:1` kısıtı nedeniyle çok bacaklı kısmi teslim senaryosu şema genişlemesini bekler; canlı ticari GPS, PTV/HERE, kurumsal SaaS MRR/ARR ve `LIVE_DATA_PRODUCTION_GATE` kapalıdır. Ayrıntılar: [docs/ADMIN-01-FIX-REPORT.md](docs/ADMIN-01-FIX-REPORT.md).
 - **Sonraki adım:** Kullanıcı incelemesinin ardından `ADMIN-02` (Veri ve Finansal Temel) sprintine geçilebilir.
+
+
+### 2026-12-25T23:25:00+03:00 · Antigravity · ADMIN-02 · REVIEW_REQUIRED
+
+- **Dal / Bağımlılık:** `codex/admin-02` (`1f67edf` → ADMIN-02, PR #66 bağımlı taslak PR). `main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı.
+- **Kapsam:** `202612260001_admin_02_foundation` ileri migration'ı (uygulanmış checksum'lar korundu), `A02-01..05` P0 kapatmaları, `admin_domain_events_v1`, çift taraflı `corp_*` kurumsal finans defteri, `admin-saas-metrics.ts`, `admin-vehicle-taxonomy.ts`, `admin-foundation.ts`, `fie-analytics.ts` (outbox worker + per-metric privacy + true daily grain), sunucu tarafı UI filtreleri ve testler.
+- **Doğrulama:** Migration `37/37`, `pnpm build`/`typecheck`/`lint` PASS, `pnpm test` `191/191` PASS, hedefli entegrasyon `3/3` PASS (`security`, `admin-fie-fix`, `admin-02`), `tests/e2e/admin.spec.ts` `2/2` PASS.
+- **Ayrıntılar:** [docs/ADMIN-02-REPORT.md](docs/ADMIN-02-REPORT.md).

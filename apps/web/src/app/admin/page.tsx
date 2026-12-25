@@ -161,10 +161,26 @@ export default function Admin() {
           }
           return;
         }
+        const params = new URLSearchParams({
+          period: 'month',
+          page: String(page),
+          limit: scope === 'platform' ? '200' : '2000',
+        });
+        if (city) params.set('city', city);
+        if (direction !== 'both') params.set('direction', direction);
+        if (product) params.set('product', product);
+        if (vehicle) params.set('vehicle', vehicle);
+        if (stage) params.set('stage', stage);
+        if (month) {
+          params.set('dateFrom', month);
+          params.set('dateTo', month);
+        }
+        if (q.trim()) params.set('q', q.trim());
+
         const endpoint =
           scope === 'platform'
-            ? `admin/platform-overview?period=month&page=${page}&limit=200`
-            : `admin/overview?period=month&page=${page}&limit=2000`;
+            ? `admin/platform-overview?${params.toString()}`
+            : `admin/overview?${params.toString()}`;
         const snapshot = await get(endpoint, org);
         if (active) {
           if (scope === 'platform') {
@@ -219,7 +235,7 @@ export default function Admin() {
       active = false;
       clearInterval(timer);
     };
-  }, [org, scope, page, refreshTick]);
+  }, [org, scope, page, city, direction, product, vehicle, stage, month, q, refreshTick]);
 
   if (!data)
     return (
@@ -909,8 +925,11 @@ export default function Admin() {
         FreightOS · {demo ? 'Sentetik veri' : data.scope === 'PLATFORM_AGGREGATED' ? 'Platform geneli (k≥5)' : 'Seçili kurum'}{' '}
         · FIE v2 ({data.taxonomy?.subcategoryCount ?? 128} alt kategori) ·{' '}
         {data.coverage
-          ? `Bastırılan ${data.coverage.suppressedCells} hücre · Kapsam %${data.coverage.weightCoveragePct ?? '—'}`
+          ? `${data.coverage.hasSuppressedData ? 'Bastırılmış veri mevcut' : 'Kayıt görünür'} · Kapsam %${data.coverage.weightCoveragePct ?? '—'}`
           : 'Kısmi kapsam'}{' '}
+        {data.pipeline
+          ? `· Boru hattı: ${data.pipeline.freshnessState} (${data.pipeline.pendingOutboxBuckets} bekliyor)`
+          : ''}{' '}
         · Pazar toplamını göstermez
         {!demo && data.coverage && (
           <span className="pager">

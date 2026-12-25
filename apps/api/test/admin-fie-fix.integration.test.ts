@@ -134,6 +134,7 @@ test('ADMIN-01-FIX: lifecycle dates, LOADING!=PICKED_UP, repost dedup, platform 
     UPDATE "MarketplaceListing" SET status = 'CANCELLED', "updatedAt" = ${marCancel}
     WHERE id = ${ids[4]}::uuid
   `;
+  await http.post(`${api}/admin/jobs/process-outbox`).set(headers).send({}).expect(201);
 
   const ov = await http
     .get(`${api}/admin/overview?period=month&category=ZEYTINYAGI&district=Ayval%C4%B1k&page=1&limit=50`)
@@ -183,6 +184,7 @@ test('ADMIN-01-FIX: lifecycle dates, LOADING!=PICKED_UP, repost dedup, platform 
       data: baseData(randomUUID(), { organizationId: otherOrg.id, title: 'Fren Balatası', category: 'Otomotiv' }),
     });
   }
+  await http.post(`${api}/admin/jobs/process-outbox`).set(headers).send({}).expect(201);
   const platOk = await http
     .get(`${api}/admin/platform-overview?city=${encodeURIComponent(testOriginCity)}`)
     .set(headers)
@@ -349,12 +351,12 @@ test('ADMIN-01-FIX: lifecycle dates, LOADING!=PICKED_UP, repost dedup, platform 
   `) as Array<{ m: string }>;
   assert.equal(transitPicked[0]?.m, '2026-02');
 
-  // Deliver trip -> DELIVERED with exact 10000 kg (no double counting) and real Feb date
+  // Deliver trip -> DELIVERED without measured evidence MUST keep weight_kg = NULL (A02-02!)
   await db.trip.update({ where: { id: tripA.id }, data: { status: 'DELIVERED', deliveredAt: new Date('2026-02-05T15:00:00Z') } });
   const fullRows = (await db.$queryRaw`
-    SELECT event_type, weight_kg::int AS kg, to_char(event_at AT TIME ZONE 'UTC', 'YYYY-MM') AS m
+    SELECT event_type, weight_kg::int AS kg, quantity_basis AS qb, to_char(event_at AT TIME ZONE 'UTC', 'YYYY-MM') AS m
     FROM fie_lifecycle_events_v2
     WHERE listing_id = ${mlListingId}::uuid AND event_type IN ('PARTIAL_DELIVERY', 'DELIVERED')
-  `) as Array<{ event_type: string; kg: number; m: string }>;
-  assert.deepEqual(fullRows, [{ event_type: 'DELIVERED', kg: 10000, m: '2026-02' }]);
+  `) as Array<{ event_type: string; kg: number | null; qb: string; m: string }>;
+  assert.deepEqual(fullRows, [{ event_type: 'DELIVERED', kg: null, qb: 'UNKNOWN', m: '2026-02' }]);
 });

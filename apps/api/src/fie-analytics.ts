@@ -1,4 +1,6 @@
+import { BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import {
   classifyCommodity,
   normalizeTr,
@@ -28,6 +30,8 @@ export interface FlowRow {
   bucket: string;
   oc: string;
   dc: string;
+  originGeoId: string;
+  destinationGeoId: string;
   origin: string;
   destination: string;
   originDistrict: string;
@@ -42,7 +46,9 @@ export interface FlowRow {
   currency: string;
   n: number;
   known: number;
-  kg: number | null;
+  kg: number | null; // Declared listing kg (NOT measured pickup/delivery kg!)
+  declaredKg: number | null;
+  measuredKg: number | null;
   offers: number;
   matched: number;
   matchedKg: number | null;
@@ -61,14 +67,19 @@ export interface FlowRow {
 
 export interface StageSummary {
   stage: string;
-  eventMonthCount: number;
+  eventBucketCount: number;
   count: number;
+  declaredWeightCount: number;
+  declaredKg: number | null;
+  measuredWeightCount: number;
+  measuredKg: number | null;
   knownWeightCount: number;
   knownKg: number | null;
   tonnes: number | null;
 }
 
 export interface ProfileEntry {
+  geoId?: string;
   name: string;
   outboundCount: number;
   outboundKg: number;
@@ -82,130 +93,261 @@ export interface ProfileEntry {
 export interface CoverageMetadata {
   windowStart: string;
   windowEnd: string;
+  period: string;
   page: number;
   limit: number;
   totalMatchingCells: number;
   returnedCells: number;
   truncated: boolean;
-  suppressedCells: number;
-  suppressedListings: number;
+  suppressedCells: number | null; // null on platform scope to prevent exact-count disclosure
+  suppressedListings: number | null;
+  hasSuppressedData: boolean;
   knownWeightCount: number;
   unknownWeightCount: number;
   weightCoveragePct: number | null;
   distinctDistrictCount: number;
   distinctOsbCount: number;
   differencingProtected?: boolean;
+  privacyModel?: string;
   minOrgThreshold?: number;
   minListingThreshold: number;
   dataStatus: 'LIVE' | 'PARTIAL' | 'UNAVAILABLE';
   notes: string[];
 }
 
-export async function ensureClassified(
+export interface PipelineStatus {
+  freshnessState: 'FRESH' | 'LAGGING' | 'DEGRADED';
+  pendingOutboxBuckets: number;
+  failedOutboxBuckets: number;
+  pendingClassificationEvents: number;
+  oldestPendingAt: Date | null;
+  lastSuccessAt: Date | null;
+}
+
+/**
+ * Strip raw free-text PII patterns (emails, phones, IBANs, TCKN-like 11-digit numbers)
+ * before storing or processing; full raw title is NEVER retained after classification.
+ */
+function redactPiiTokens(raw: string): string {
+  return raw
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '')
+    .replace(/\bTR\d{2}[0-9A-Z]{22}\b/gi, '')
+    .replace(/\b\d{10,13}\b/g, '')
+    .trim();
+}
+
+/**
+ * Outbox & classification background processor (bounded batches, retries, PII minimization).
+ * Called explicitly by worker/job endpoint — NEVER inside GET read paths (A02-04)!
+ */
+export async function processFieOutbox(
   tx: Prisma.TransactionClient,
-  tenant: string | null,
-): Promise<number> {
-  const pending = (await tx.$queryRaw`
-    SELECT event_key, tenant, category_norm, title_norm
+  batchSize = 200,
+): Promise<{ classified: number; bucketsRefreshed: number; failed: number }> {
+  const safeBatch = Math.min(Math.max(1, batchSize), 500);
+
+  // 1. Classify pending lifecycle events in bounded batch, then erase raw title_norm (A02-03)
+  const pendingCls = (await tx.$queryRaw`
+    SELECT event_key, tenant, category_norm, title_norm, (event_at AT TIME ZONE 'UTC')::date AS event_day
     FROM fie_lifecycle_events_v2
     WHERE classification_pending = true
-      AND (${tenant}::uuid IS NULL OR tenant = ${tenant}::uuid)
-    LIMIT 2000
+    ORDER BY observed_at ASC
+    LIMIT ${safeBatch}
+    FOR UPDATE SKIP LOCKED
   `) as Array<{
     event_key: string;
     tenant: string;
     category_norm: string;
     title_norm: string;
+    event_day: Date;
   }>;
 
-  if (!pending.length) return 0;
+  let classified = 0;
+  const touchedBuckets = new Map<string, { tenant: string; day: string }>();
 
-  const tenantIds = Array.from(new Set(pending.map((p) => p.tenant)));
-  const dictRows = (await tx.$queryRaw`
-    SELECT tenant, term, product, product_code, revision
-    FROM fie_dictionary_v1
-    WHERE tenant = ANY(${tenantIds}::uuid[])
-  `) as Array<{
-    tenant: string;
-    term: string;
-    product: string;
-    product_code: string | null;
-    revision: number;
-  }>;
+  if (pendingCls.length > 0) {
+    const tenantIds = Array.from(new Set(pendingCls.map((p) => p.tenant)));
+    const dictRows = (await tx.$queryRaw`
+      SELECT tenant, term, product, product_code, revision
+      FROM fie_dictionary_v1
+      WHERE tenant = ANY(${tenantIds}::uuid[])
+    `) as Array<{
+      tenant: string;
+      term: string;
+      product: string;
+      product_code: string | null;
+      revision: number;
+    }>;
 
-  const dictByTenant = new Map<string, Map<string, DictionaryOverride>>();
-  for (const d of dictRows) {
-    if (!dictByTenant.has(d.tenant)) dictByTenant.set(d.tenant, new Map());
-    dictByTenant.get(d.tenant)!.set(normalizeTr(d.term), {
-      term: d.term,
-      product: d.product,
-      productCode: d.product_code,
-      revision: d.revision,
+    const dictByTenant = new Map<string, Map<string, DictionaryOverride>>();
+    for (const d of dictRows) {
+      if (!dictByTenant.has(d.tenant)) dictByTenant.set(d.tenant, new Map());
+      dictByTenant.get(d.tenant)!.set(normalizeTr(d.term), {
+        term: d.term,
+        product: d.product,
+        productCode: d.product_code,
+        revision: d.revision,
+      });
+    }
+
+    for (const row of pendingCls) {
+      const sanitizedTitle = redactPiiTokens(row.title_norm ?? '');
+      const result = classifyCommodity(
+        row.category_norm,
+        sanitizedTitle,
+        dictByTenant.get(row.tenant),
+      );
+      await tx.$executeRaw`
+        UPDATE fie_lifecycle_events_v2
+        SET product_code = ${result.code},
+            category_code = ${result.categoryCode},
+            product_label = ${result.label},
+            taxonomy_version = ${TAXONOMY_VERSION},
+            title_norm = '',
+            classification_pending = false
+        WHERE event_key = ${row.event_key}
+      `;
+      const dayStr = row.event_day.toISOString().slice(0, 10);
+      touchedBuckets.set(`${row.tenant}|${dayStr}`, { tenant: row.tenant, day: dayStr });
+      classified += 1;
+    }
+
+    for (const b of touchedBuckets.values()) {
+      await tx.$executeRaw`SELECT fie_enqueue_bucket_v3(${b.tenant}::uuid, ${b.day}::date, 'CLASSIFIED')`;
+    }
+  }
+
+  // 2. Drain durable rollup outbox (bounded, SKIP LOCKED, single-bucket O(bucket) refresh!)
+  const jobs = (await tx.$queryRaw`
+    SELECT id, tenant, to_char(event_day, 'YYYY-MM-DD') AS day_str
+    FROM fie_rollup_outbox_v2
+    WHERE status IN ('PENDING', 'FAILED')
+      AND attempts < 5
+      AND next_attempt_at <= now()
+    ORDER BY created_at ASC
+    LIMIT ${safeBatch}
+    FOR UPDATE SKIP LOCKED
+  `) as Array<{ id: string; tenant: string; day_str: string }>;
+
+  let bucketsRefreshed = 0;
+  let failed = 0;
+
+  for (const job of jobs) {
+    try {
+      await tx.$executeRaw`SELECT fie_refresh_bucket_v3(${job.tenant}::uuid, ${job.day_str}::date)`;
+      await tx.$executeRaw`
+        UPDATE fie_rollup_outbox_v2
+        SET status = 'DONE', processed_at = now(), attempts = attempts + 1
+        WHERE id = ${job.id}::uuid
+      `;
+      bucketsRefreshed += 1;
+    } catch (err) {
+      failed += 1;
+      const msg = err instanceof Error ? err.message.slice(0, 480) : 'UNKNOWN_ERROR';
+      await tx.$executeRaw`
+        UPDATE fie_rollup_outbox_v2
+        SET status = 'FAILED', attempts = attempts + 1, last_error = ${msg},
+            next_attempt_at = now() + interval '30 seconds'
+        WHERE id = ${job.id}::uuid
+      `;
+    }
+  }
+
+  await tx.$executeRaw`
+    INSERT INTO fie_pipeline_status_v2 (worker_name, last_run_at, last_success_at, last_processed_count, updated_at)
+    VALUES ('fie_outbox_v3', now(), CASE WHEN ${failed} = 0 THEN now() ELSE NULL END, ${bucketsRefreshed}, now())
+    ON CONFLICT (worker_name) DO UPDATE SET
+      last_run_at = now(),
+      last_success_at = CASE WHEN ${failed} = 0 THEN now() ELSE fie_pipeline_status_v2.last_success_at END,
+      last_processed_count = ${bucketsRefreshed},
+      updated_at = now()
+  `;
+
+  return { classified, bucketsRefreshed, failed };
+}
+
+export async function getPipelineStatus(
+  tx: Prisma.TransactionClient,
+): Promise<PipelineStatus> {
+  const [outbox] = (await tx.$queryRaw`
+    SELECT
+      count(*) FILTER (WHERE status = 'PENDING')::int AS pending,
+      count(*) FILTER (WHERE status = 'FAILED')::int AS failed,
+      min(created_at) FILTER (WHERE status = 'PENDING') AS "oldestPendingAt"
+    FROM fie_rollup_outbox_v2
+  `) as Array<{ pending: number; failed: number; oldestPendingAt: Date | null }>;
+
+  const [cls] = (await tx.$queryRaw`
+    SELECT count(*)::int AS cnt FROM fie_lifecycle_events_v2 WHERE classification_pending = true
+  `) as Array<{ cnt: number }>;
+
+  const [pipe] = (await tx.$queryRaw`
+    SELECT last_success_at AS "lastSuccessAt" FROM fie_pipeline_status_v2 WHERE worker_name = 'fie_outbox_v3'
+  `) as Array<{ lastSuccessAt: Date | null }>;
+
+  const freshnessState =
+    outbox.failed > 0 ? 'DEGRADED' : outbox.pending > 20 || cls.cnt > 100 ? 'LAGGING' : 'FRESH';
+
+  return {
+    freshnessState,
+    pendingOutboxBuckets: outbox.pending,
+    failedOutboxBuckets: outbox.failed,
+    pendingClassificationEvents: cls.cnt,
+    oldestPendingAt: outbox.oldestPendingAt,
+    lastSuccessAt: pipe?.lastSuccessAt ?? null,
+  };
+}
+
+/**
+ * Validate retention bounds & date ordering (A02-05).
+ */
+export function validateDateBounds(filter: RollupFilter): { windowStart: string; windowEnd: string } {
+  const now = new Date();
+  const minAllowed = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 35, 1))
+    .toISOString()
+    .slice(0, 10);
+  const maxAllowed = now.toISOString().slice(0, 10);
+
+  if (filter.dateFrom && filter.dateTo && filter.dateFrom > filter.dateTo) {
+    throw new BadRequestException({
+      code: 'INVALID_DATE_RANGE',
+      message: 'Başlangıç tarihi bitiş tarihinden büyük olamaz.',
     });
   }
-
-  const touchedTenants = new Set<string>();
-  for (const row of pending) {
-    const result = classifyCommodity(
-      row.category_norm,
-      row.title_norm,
-      dictByTenant.get(row.tenant),
-    );
-    await tx.$executeRaw`
-      UPDATE fie_lifecycle_events_v2
-      SET product_code = ${result.code},
-          category_code = ${result.categoryCode},
-          product_label = ${result.label},
-          taxonomy_version = ${TAXONOMY_VERSION},
-          classification_pending = false
-      WHERE event_key = ${row.event_key}
-    `;
-    touchedTenants.add(row.tenant);
-  }
-
-  for (const tid of touchedTenants) {
-    await tx.$executeRaw`SELECT fie_refresh_rollup_v2(${tid}::uuid)`;
-  }
-
-  return pending.length;
+  const windowStart = filter.dateFrom ? (filter.dateFrom < minAllowed ? minAllowed : filter.dateFrom) : minAllowed;
+  const windowEnd = filter.dateTo ? (filter.dateTo > maxAllowed ? maxAllowed : filter.dateTo) : maxAllowed;
+  return { windowStart, windowEnd };
 }
 
 function buildWhereConditions(
   tenant: string | null,
   filter: RollupFilter,
 ): { conditions: Prisma.Sql[]; windowStart: string; windowEnd: string } {
-  const now = new Date();
-  const winStartDate = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 35, 1),
-  );
-  const windowStart = filter.dateFrom || winStartDate.toISOString().slice(0, 10);
-  const windowEnd = filter.dateTo || now.toISOString().slice(0, 10);
+  const { windowStart, windowEnd } = validateDateBounds(filter);
 
   const conditions: Prisma.Sql[] = [
-    Prisma.sql`event_month >= date_trunc('month', ${windowStart}::date)::date`,
-    Prisma.sql`event_month <= date_trunc('month', ${windowEnd}::date)::date`,
+    Prisma.sql`event_day >= ${windowStart}::date`,
+    Prisma.sql`event_day <= ${windowEnd}::date`,
   ];
 
-  if (tenant) {
-    conditions.push(Prisma.sql`tenant = ${tenant}::uuid`);
-  }
+  if (tenant) conditions.push(Prisma.sql`tenant = ${tenant}::uuid`);
 
   if (filter.city) {
     const c = filter.city.trim();
     if (filter.direction === 'outbound') {
-      conditions.push(Prisma.sql`origin = ${c}`);
+      conditions.push(Prisma.sql`(origin = ${c} OR origin_geo_id = ${c})`);
     } else if (filter.direction === 'inbound') {
-      conditions.push(Prisma.sql`destination = ${c}`);
+      conditions.push(Prisma.sql`(destination = ${c} OR destination_geo_id = ${c})`);
     } else {
-      conditions.push(Prisma.sql`(origin = ${c} OR destination = ${c})`);
+      conditions.push(
+        Prisma.sql`(origin = ${c} OR destination = ${c} OR origin_geo_id = ${c} OR destination_geo_id = ${c})`,
+      );
     }
   }
 
   if (filter.district) {
     const d = filter.district.trim();
-    conditions.push(
-      Prisma.sql`(origin_district = ${d} OR destination_district = ${d})`,
-    );
+    conditions.push(Prisma.sql`(origin_district = ${d} OR destination_district = ${d})`);
   }
 
   if (filter.osb) {
@@ -213,36 +355,35 @@ function buildWhereConditions(
     conditions.push(Prisma.sql`(origin_osb = ${o} OR destination_osb = ${o})`);
   }
 
-  if (filter.category) {
-    const cat = filter.category.trim();
-    conditions.push(Prisma.sql`category_code = ${cat}`);
-  }
-
+  if (filter.category) conditions.push(Prisma.sql`category_code = ${filter.category.trim()}`);
   if (filter.product) {
-    const prod = filter.product.trim();
-    conditions.push(
-      Prisma.sql`(product_code = ${prod} OR product_label = ${prod})`,
-    );
+    const p = filter.product.trim();
+    conditions.push(Prisma.sql`(product_code = ${p} OR product_label = ${p})`);
   }
-
-  if (filter.vehicle) {
-    conditions.push(Prisma.sql`vehicle = ${filter.vehicle.trim()}`);
-  }
-
-  if (filter.mode) {
-    conditions.push(Prisma.sql`mode = ${filter.mode.trim()}`);
-  }
+  if (filter.vehicle) conditions.push(Prisma.sql`vehicle = ${filter.vehicle.trim()}`);
+  if (filter.mode) conditions.push(Prisma.sql`mode = ${filter.mode.trim()}`);
 
   if (filter.q && filter.q.trim()) {
     const pat = `%${filter.q.trim().toLocaleLowerCase('tr')}%`;
     conditions.push(
-      Prisma.sql`lower(concat_ws(' ', origin, destination, origin_district, destination_district, origin_osb, destination_osb, product_label, category_code, product_code, vehicle, mode, oc, dc)) LIKE ${pat}`,
+      Prisma.sql`lower(concat_ws(' ', origin, destination, origin_geo_id, destination_geo_id, origin_district, destination_district, origin_osb, destination_osb, product_label, category_code, product_code, vehicle, mode, oc, dc)) LIKE ${pat}`,
     );
   }
 
   return { conditions, windowStart, windowEnd };
 }
 
+function periodSqlExpr(period: RollupFilter['period']): Prisma.Sql {
+  if (period === 'day') return Prisma.sql`to_char(event_day, 'YYYY-MM-DD')`;
+  if (period === 'week') return Prisma.sql`to_char(date_trunc('week', event_day::timestamp), 'YYYY-MM-DD')`;
+  if (period === 'year') return Prisma.sql`to_char(date_trunc('year', event_day::timestamp), 'YYYY-MM-DD')`;
+  return Prisma.sql`to_char(date_trunc('month', event_day::timestamp), 'YYYY-MM-DD')`;
+}
+
+/**
+ * Tenant-isolated query over true daily grain fie_bucket_rollup_v3 (A02-04 & A02-05).
+ * NEVER runs classification inside GET; computes profiles/seasonality BEFORE pagination!
+ */
 export async function queryTenantRollups(
   tx: Prisma.TransactionClient,
   tenant: string,
@@ -259,90 +400,104 @@ export async function queryTenantRollups(
       productCode: string;
       label: string;
       count: number;
-      knownKg: number | null;
+      declaredKg: number | null;
+      measuredKg: number | null;
       sharePct: number;
     }>;
   };
+  seasonality: Array<{ bucket: string; count: number; declaredKg: number | null; measuredKg: number | null }>;
   coverage: CoverageMetadata;
+  pipeline: PipelineStatus;
 }> {
-  await ensureClassified(tx, tenant);
-  const { conditions, windowStart, windowEnd } = buildWhereConditions(
-    tenant,
-    filter,
-  );
+  const { conditions, windowStart, windowEnd } = buildWhereConditions(tenant, filter);
   const whereSql = Prisma.join(conditions, ' AND ');
-  const periodExpr =
-    filter.period === 'year'
-      ? Prisma.sql`to_char(date_trunc('year', event_month), 'YYYY-MM-DD')`
-      : Prisma.sql`to_char(event_month, 'YYYY-MM-DD')`;
-
-  const stageFilterSql = filter.stage
-    ? Prisma.sql`AND event_type = ${filter.stage}`
-    : Prisma.empty;
-
+  const periodExpr = periodSqlExpr(filter.period);
   const offset = (filter.page - 1) * filter.limit;
+  const pipeline = await getPipelineStatus(tx);
 
-  // Separate lifecycle stage totals keyed by actual event_month (never summed together)
+  // Separate lifecycle stage totals (never summed together; declared vs measured kept separate!)
   const rawStages = (await tx.$queryRaw`
     SELECT
       event_type AS stage,
-      count(DISTINCT event_month)::int AS "eventMonthCount",
+      count(DISTINCT ${periodExpr})::int AS "eventBucketCount",
       coalesce(sum(distinct_listings), 0)::int AS count,
-      coalesce(sum(known_weight_count), 0)::int AS "knownWeightCount",
-      sum(known_weight_kg)::double precision AS "knownKg"
-    FROM fie_daily_rollup_v2
+      coalesce(sum(declared_weight_count), 0)::int AS "declaredWeightCount",
+      sum(declared_weight_kg)::double precision AS "declaredKg",
+      coalesce(sum(measured_weight_count), 0)::int AS "measuredWeightCount",
+      sum(measured_weight_kg)::double precision AS "measuredKg"
+    FROM fie_bucket_rollup_v3
     WHERE ${whereSql}
     GROUP BY event_type
     ORDER BY event_type
   `) as Array<{
     stage: string;
-    eventMonthCount: number;
+    eventBucketCount: number;
     count: number;
-    knownWeightCount: number;
-    knownKg: number | null;
+    declaredWeightCount: number;
+    declaredKg: number | null;
+    measuredWeightCount: number;
+    measuredKg: number | null;
   }>;
 
-  const stageTotals: StageSummary[] = rawStages.map((s) => ({
-    stage: s.stage,
-    eventMonthCount: s.eventMonthCount,
-    count: s.count >= 5 ? s.count : 0,
-    knownWeightCount: s.count >= 5 ? s.knownWeightCount : 0,
-    knownKg: s.count >= 5 && s.knownKg !== null ? s.knownKg : null,
-    tonnes:
-      s.count >= 5 && s.knownKg !== null
-        ? Math.round((s.knownKg / 1000) * 100) / 100
-        : null,
-  }));
+  const stageTotals: StageSummary[] = rawStages.map((s) => {
+    const visible = s.count >= 5;
+    const isActualStage = s.stage === 'PICKED_UP' || s.stage === 'DELIVERED' || s.stage === 'PARTIAL_DELIVERY';
+    const dispKg = visible ? (isActualStage ? s.measuredKg : s.declaredKg) : null;
+    return {
+      stage: s.stage,
+      eventBucketCount: s.eventBucketCount,
+      count: visible ? s.count : 0,
+      declaredWeightCount: visible ? s.declaredWeightCount : 0,
+      declaredKg: visible ? s.declaredKg : null,
+      measuredWeightCount: visible ? s.measuredWeightCount : 0,
+      measuredKg: visible ? s.measuredKg : null,
+      knownWeightCount: visible ? (isActualStage ? s.measuredWeightCount : s.declaredWeightCount) : 0,
+      knownKg: dispKg,
+      tonnes: dispKg !== null ? Math.round((dispKg / 1000) * 100) / 100 : null,
+    };
+  });
 
-  // Coverage & suppression accounting (before LIMIT)
-  const coverageRow = (
-    await tx.$queryRaw`
-      WITH grouped AS (
-        SELECT
-          ${periodExpr} AS bucket,
-          oc, dc, origin, destination,
-          origin_district, destination_district,
-          origin_osb, destination_osb,
-          category_code, product_code, product_label,
-          vehicle, mode, currency,
-          coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS n,
-          coalesce(sum(known_weight_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS known_cnt,
-          coalesce(sum(distinct_listings) FILTER (WHERE ${filter.stage ? Prisma.sql`event_type = ${filter.stage}` : Prisma.sql`event_type = 'ADVERTISED'`}), 0)::int AS active_n
-        FROM fie_daily_rollup_v2
-        WHERE ${whereSql} ${stageFilterSql}
-        GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
-      )
+  // Visibility expression: independent per stage when stage filter is selected (A02-05)
+  const activeStageSql = filter.stage
+    ? Prisma.sql`coalesce(sum(distinct_listings) FILTER (WHERE event_type = ${filter.stage}), 0)::int`
+    : Prisma.sql`greatest(
+        coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'ADVERTISED'), 0),
+        coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'MATCHED'), 0),
+        coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'PICKED_UP'), 0),
+        coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'PARTIAL_DELIVERY'), 0),
+        coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'DELIVERED'), 0),
+        coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'CANCELLED'), 0)
+      )::int`;
+
+  const stageFilterSql = filter.stage
+    ? Prisma.sql`AND event_type = ${filter.stage}`
+    : Prisma.empty;
+
+  // Coverage & pre-pagination totals (before LIMIT!)
+  const [cov] = (await tx.$queryRaw`
+    WITH grouped AS (
       SELECT
-        count(*) FILTER (WHERE active_n >= 5)::int AS visible_cells,
-        count(*) FILTER (WHERE active_n > 0 AND active_n < 5)::int AS suppressed_cells,
-        coalesce(sum(active_n) FILTER (WHERE active_n > 0 AND active_n < 5), 0)::int AS suppressed_listings,
-        coalesce(sum(known_cnt) FILTER (WHERE active_n >= 5), 0)::int AS known_cnt,
-        coalesce(sum(greatest(n - known_cnt, 0)) FILTER (WHERE active_n >= 5), 0)::int AS unknown_cnt,
-        count(DISTINCT nullif(origin_district, ''))::int AS d_orig,
-        count(DISTINCT nullif(origin_osb, ''))::int AS o_orig
-      FROM grouped
-    `
-  ) as Array<{
+        ${periodExpr} AS bucket,
+        oc, dc, origin_geo_id, destination_geo_id, origin, destination,
+        origin_district, destination_district, origin_osb, destination_osb,
+        category_code, product_code, product_label, vehicle, mode, currency,
+        coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS n,
+        coalesce(sum(declared_weight_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS decl_cnt,
+        ${activeStageSql} AS active_n
+      FROM fie_bucket_rollup_v3
+      WHERE ${whereSql} ${stageFilterSql}
+      GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17
+    )
+    SELECT
+      count(*) FILTER (WHERE active_n >= 5)::int AS visible_cells,
+      count(*) FILTER (WHERE active_n > 0 AND active_n < 5)::int AS suppressed_cells,
+      coalesce(sum(active_n) FILTER (WHERE active_n > 0 AND active_n < 5), 0)::int AS suppressed_listings,
+      coalesce(sum(decl_cnt) FILTER (WHERE active_n >= 5), 0)::int AS known_cnt,
+      coalesce(sum(greatest(n - decl_cnt, 0)) FILTER (WHERE active_n >= 5), 0)::int AS unknown_cnt,
+      count(DISTINCT nullif(origin_district, ''))::int AS d_orig,
+      count(DISTINCT nullif(origin_osb, ''))::int AS o_orig
+    FROM grouped
+  `) as Array<{
     visible_cells: number;
     suppressed_cells: number;
     suppressed_listings: number;
@@ -352,22 +507,15 @@ export async function queryTenantRollups(
     o_orig: number;
   }>;
 
-  const cov = coverageRow[0] ?? {
-    visible_cells: 0,
-    suppressed_cells: 0,
-    suppressed_listings: 0,
-    known_cnt: 0,
-    unknown_cnt: 0,
-    d_orig: 0,
-    o_orig: 0,
-  };
-
-  // Indexed filtered query with HAVING threshold & pagination applied AFTER filter, BEFORE LIMIT
+  // Paginated visible cells
   const rows = (await tx.$queryRaw`
     WITH grouped AS (
       SELECT
         ${periodExpr} AS bucket,
-        oc, dc, origin, destination,
+        oc, dc,
+        origin_geo_id AS "originGeoId",
+        destination_geo_id AS "destinationGeoId",
+        origin, destination,
         origin_district AS "originDistrict",
         destination_district AS "destinationDistrict",
         origin_osb AS "originOsb",
@@ -378,33 +526,35 @@ export async function queryTenantRollups(
         nullif(vehicle, '') AS vehicle,
         mode, currency,
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS n,
-        coalesce(sum(known_weight_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS known,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'ADVERTISED')::double precision AS kg,
+        coalesce(sum(declared_weight_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS known,
+        sum(declared_weight_kg) FILTER (WHERE event_type = 'ADVERTISED')::double precision AS kg,
+        sum(declared_weight_kg) FILTER (WHERE event_type = 'ADVERTISED')::double precision AS "declaredKg",
+        sum(measured_weight_kg) FILTER (WHERE event_type = 'DELIVERED')::double precision AS "measuredKg",
         coalesce(sum(offer_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS offers,
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'MATCHED'), 0)::int AS matched,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'MATCHED')::double precision AS "matchedKg",
+        sum(declared_weight_kg) FILTER (WHERE event_type = 'MATCHED')::double precision AS "matchedKg",
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'PICKED_UP'), 0)::int AS started,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'PICKED_UP')::double precision AS "pickedUpKg",
+        sum(measured_weight_kg) FILTER (WHERE event_type = 'PICKED_UP')::double precision AS "pickedUpKg",
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'PARTIAL_DELIVERY'), 0)::int AS "partialDelivered",
-        sum(known_weight_kg) FILTER (WHERE event_type = 'PARTIAL_DELIVERY')::double precision AS "partialDeliveredKg",
+        sum(measured_weight_kg) FILTER (WHERE event_type = 'PARTIAL_DELIVERY')::double precision AS "partialDeliveredKg",
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'DELIVERED'), 0)::int AS delivered,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'DELIVERED')::double precision AS "deliveredKg",
+        sum(measured_weight_kg) FILTER (WHERE event_type = 'DELIVERED')::double precision AS "deliveredKg",
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'CANCELLED'), 0)::int AS cancelled,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'CANCELLED')::double precision AS "cancelledKg",
+        sum(declared_weight_kg) FILTER (WHERE event_type = 'CANCELLED')::double precision AS "cancelledKg",
         coalesce(sum(price_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS p_cnt,
         sum(price_sum) FILTER (WHERE event_type = 'ADVERTISED') AS p_sum,
         coalesce(sum(match_minutes_count) FILTER (WHERE event_type = 'MATCHED'), 0)::int AS m_cnt,
         sum(match_minutes_sum) FILTER (WHERE event_type = 'MATCHED') AS m_sum,
-        coalesce(sum(distinct_listings) FILTER (WHERE ${filter.stage ? Prisma.sql`event_type = ${filter.stage}` : Prisma.sql`event_type = 'ADVERTISED'`}), 0)::int AS active_n
-      FROM fie_daily_rollup_v2
+        ${activeStageSql} AS active_n
+      FROM fie_bucket_rollup_v3
       WHERE ${whereSql} ${stageFilterSql}
-      GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+      GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17
     )
     SELECT
-      bucket, oc, dc, origin, destination,
+      bucket, oc, dc, "originGeoId", "destinationGeoId", origin, destination,
       "originDistrict", "destinationDistrict", "originOsb", "destinationOsb",
       "categoryCode", "productCode", product, vehicle, mode, currency,
-      n, known, kg, offers,
+      n, known, kg, "declaredKg", "measuredKg", offers,
       matched, "matchedKg",
       started, "pickedUpKg",
       "partialDelivered", "partialDeliveredKg",
@@ -414,131 +564,151 @@ export async function queryTenantRollups(
       CASE WHEN m_cnt >= 5 THEN round(m_sum::numeric / m_cnt)::int ELSE NULL END AS minutes
     FROM grouped
     WHERE active_n >= 5
-    ORDER BY bucket DESC, active_n DESC, oc, dc, origin, destination, "productCode", vehicle NULLS LAST, mode, currency
+    ORDER BY bucket DESC, active_n DESC, "originGeoId", "destinationGeoId", "productCode", vehicle NULLS LAST, mode, currency
     LIMIT ${filter.limit} OFFSET ${offset}
   `) as FlowRow[];
 
-  const totalVisibleListings = rows.reduce((acc, r) => acc + r.n, 0);
-  const cityMap = new Map<string, ProfileEntry>();
-  const districtMap = new Map<string, ProfileEntry>();
-  const osbMap = new Map<string, ProfileEntry>();
-  const commMap = new Map<
-    string,
-    { categoryCode: string; productCode: string; label: string; count: number; knownKg: number; hasKg: boolean }
-  >();
+  // Profiles & seasonality computed in SQL BEFORE pagination across entire filtered set (A02-05)!
+  const activeStageType = filter.stage || 'ADVERTISED';
+  const cityProfRaw = (await tx.$queryRaw`
+    WITH out_c AS (
+      SELECT origin_geo_id AS geo, origin AS name,
+        coalesce(sum(distinct_listings), 0)::int AS cnt,
+        coalesce(sum(declared_weight_kg), 0)::double precision AS kg
+      FROM fie_bucket_rollup_v3 WHERE ${whereSql} AND event_type = ${activeStageType}
+      GROUP BY 1,2
+    ),
+    in_c AS (
+      SELECT destination_geo_id AS geo, destination AS name,
+        coalesce(sum(distinct_listings), 0)::int AS cnt,
+        coalesce(sum(declared_weight_kg), 0)::double precision AS kg
+      FROM fie_bucket_rollup_v3 WHERE ${whereSql} AND event_type = ${activeStageType}
+      GROUP BY 1,2
+    )
+    SELECT
+      coalesce(o.geo, i.geo) AS "geoId",
+      coalesce(o.name, i.name) AS name,
+      coalesce(o.cnt, 0)::int AS "outboundCount",
+      coalesce(o.kg, 0)::double precision AS "outboundKg",
+      coalesce(i.cnt, 0)::int AS "inboundCount",
+      coalesce(i.kg, 0)::double precision AS "inboundKg",
+      (coalesce(o.cnt, 0) + coalesce(i.cnt, 0))::int AS "totalCount",
+      (coalesce(o.kg, 0) + coalesce(i.kg, 0))::double precision AS "totalKg"
+    FROM out_c o FULL OUTER JOIN in_c i ON o.geo = i.geo
+    WHERE (coalesce(o.cnt, 0) + coalesce(i.cnt, 0)) >= 5
+    ORDER BY "totalCount" DESC LIMIT 50
+  `) as Array<Omit<ProfileEntry, 'sharePct'>>;
 
-  const bump = (
-    map: Map<string, ProfileEntry>,
-    name: string,
-    dir: 'out' | 'in',
-    n: number,
-    kg: number,
-  ) => {
-    if (!name) return;
-    let entry = map.get(name);
-    if (!entry) {
-      entry = {
-        name,
-        outboundCount: 0,
-        outboundKg: 0,
-        inboundCount: 0,
-        inboundKg: 0,
-        totalCount: 0,
-        totalKg: 0,
-        sharePct: 0,
-      };
-      map.set(name, entry);
-    }
-    if (dir === 'out') {
-      entry.outboundCount += n;
-      entry.outboundKg += kg;
-    } else {
-      entry.inboundCount += n;
-      entry.inboundKg += kg;
-    }
-    entry.totalCount += n;
-    entry.totalKg += kg;
-  };
+  const districtProfRaw = (await tx.$queryRaw`
+    WITH d AS (
+      SELECT origin_district AS name, sum(distinct_listings)::int AS out_n, coalesce(sum(declared_weight_kg),0)::double precision AS out_kg, 0::int AS in_n, 0::double precision AS in_kg
+      FROM fie_bucket_rollup_v3 WHERE ${whereSql} AND event_type = ${activeStageType} AND origin_district <> '' GROUP BY 1
+      UNION ALL
+      SELECT destination_district AS name, 0::int, 0::double precision, sum(distinct_listings)::int, coalesce(sum(declared_weight_kg),0)::double precision
+      FROM fie_bucket_rollup_v3 WHERE ${whereSql} AND event_type = ${activeStageType} AND destination_district <> '' GROUP BY 1
+    )
+    SELECT name, sum(out_n)::int AS "outboundCount", sum(out_kg)::double precision AS "outboundKg",
+           sum(in_n)::int AS "inboundCount", sum(in_kg)::double precision AS "inboundKg",
+           (sum(out_n)+sum(in_n))::int AS "totalCount", (sum(out_kg)+sum(in_kg))::double precision AS "totalKg"
+    FROM d GROUP BY name HAVING (sum(out_n)+sum(in_n)) >= 5 ORDER BY "totalCount" DESC LIMIT 50
+  `) as Array<Omit<ProfileEntry, 'sharePct'>>;
 
-  for (const r of rows) {
-    const kg = r.kg ?? 0;
-    bump(cityMap, r.origin, 'out', r.n, kg);
-    bump(cityMap, r.destination, 'in', r.n, kg);
-    if (r.originDistrict) bump(districtMap, r.originDistrict, 'out', r.n, kg);
-    if (r.destinationDistrict) bump(districtMap, r.destinationDistrict, 'in', r.n, kg);
-    if (r.originOsb) bump(osbMap, r.originOsb, 'out', r.n, kg);
-    if (r.destinationOsb) bump(osbMap, r.destinationOsb, 'in', r.n, kg);
+  const osbProfRaw = (await tx.$queryRaw`
+    WITH d AS (
+      SELECT origin_osb AS name, sum(distinct_listings)::int AS out_n, coalesce(sum(declared_weight_kg),0)::double precision AS out_kg, 0::int AS in_n, 0::double precision AS in_kg
+      FROM fie_bucket_rollup_v3 WHERE ${whereSql} AND event_type = ${activeStageType} AND origin_osb <> '' GROUP BY 1
+      UNION ALL
+      SELECT destination_osb AS name, 0::int, 0::double precision, sum(distinct_listings)::int, coalesce(sum(declared_weight_kg),0)::double precision
+      FROM fie_bucket_rollup_v3 WHERE ${whereSql} AND event_type = ${activeStageType} AND destination_osb <> '' GROUP BY 1
+    )
+    SELECT name, sum(out_n)::int AS "outboundCount", sum(out_kg)::double precision AS "outboundKg",
+           sum(in_n)::int AS "inboundCount", sum(in_kg)::double precision AS "inboundKg",
+           (sum(out_n)+sum(in_n))::int AS "totalCount", (sum(out_kg)+sum(in_kg))::double precision AS "totalKg"
+    FROM d GROUP BY name HAVING (sum(out_n)+sum(in_n)) >= 5 ORDER BY "totalCount" DESC LIMIT 50
+  `) as Array<Omit<ProfileEntry, 'sharePct'>>;
 
-    const existing = commMap.get(r.productCode);
-    if (existing) {
-      existing.count += r.n;
-      if (r.kg !== null) {
-        existing.knownKg += r.kg;
-        existing.hasKg = true;
-      }
-    } else {
-      commMap.set(r.productCode, {
-        categoryCode: r.categoryCode,
-        productCode: r.productCode,
-        label: r.product,
-        count: r.n,
-        knownKg: r.kg ?? 0,
-        hasKg: r.kg !== null,
-      });
-    }
-  }
+  const commRaw = (await tx.$queryRaw`
+    SELECT
+      category_code AS "categoryCode",
+      product_code AS "productCode",
+      product_label AS label,
+      coalesce(sum(distinct_listings), 0)::int AS count,
+      sum(declared_weight_kg)::double precision AS "declaredKg",
+      sum(measured_weight_kg)::double precision AS "measuredKg"
+    FROM fie_bucket_rollup_v3
+    WHERE ${whereSql} AND event_type = ${activeStageType}
+    GROUP BY 1,2,3
+    HAVING coalesce(sum(distinct_listings), 0) >= 5
+    ORDER BY count DESC
+    LIMIT 100
+  `) as Array<{
+    categoryCode: string;
+    productCode: string;
+    label: string;
+    count: number;
+    declaredKg: number | null;
+    measuredKg: number | null;
+  }>;
 
-  const finalizeProfiles = (map: Map<string, ProfileEntry>): ProfileEntry[] =>
-    Array.from(map.values())
-      .map((p) => ({
-        ...p,
-        sharePct: totalVisibleListings > 0 ? Math.round((p.totalCount / (totalVisibleListings * 2)) * 1000) / 10 : 0,
-      }))
-      .sort((a, b) => b.totalCount - a.totalCount)
-      .slice(0, 50);
+  const seasonality = (await tx.$queryRaw`
+    SELECT
+      ${periodExpr} AS bucket,
+      coalesce(sum(distinct_listings), 0)::int AS count,
+      sum(declared_weight_kg)::double precision AS "declaredKg",
+      sum(measured_weight_kg)::double precision AS "measuredKg"
+    FROM fie_bucket_rollup_v3
+    WHERE ${whereSql} AND event_type = ${activeStageType}
+    GROUP BY 1
+    HAVING coalesce(sum(distinct_listings), 0) >= 5
+    ORDER BY 1 ASC
+  `) as Array<{ bucket: string; count: number; declaredKg: number | null; measuredKg: number | null }>;
 
-  const totalKnownUnknown = cov.known_cnt + cov.unknown_cnt;
+  const totalCitySum = Math.max(1, cityProfRaw.reduce((s, c) => s + c.totalCount, 0));
+  const totalCommSum = Math.max(1, commRaw.reduce((s, c) => s + c.count, 0));
+
+  const totalKnownUnknown = (cov?.known_cnt ?? 0) + (cov?.unknown_cnt ?? 0);
   const notes: string[] = [];
-  if (cov.suppressed_cells > 0) notes.push('SUPPRESSED_SMALL_CELLS');
-  if (cov.unknown_cnt > 0) notes.push('PARTIAL_WEIGHT_COVERAGE');
-  if (cov.visible_cells > filter.page * filter.limit) notes.push('PAGINATED_PARTIAL');
-  if (!cov.d_orig) notes.push('DISTRICT_UNAVAILABLE');
-  if (!cov.o_orig) notes.push('OSB_UNAVAILABLE');
+  if ((cov?.suppressed_cells ?? 0) > 0) notes.push('SUPPRESSED_SMALL_CELLS');
+  if ((cov?.unknown_cnt ?? 0) > 0) notes.push('PARTIAL_WEIGHT_COVERAGE');
+  if ((cov?.visible_cells ?? 0) > offset + rows.length) notes.push('PAGINATED_PARTIAL');
+  if (pipeline.pendingOutboxBuckets > 0 || pipeline.pendingClassificationEvents > 0) {
+    notes.push('PIPELINE_PENDING_REFRESH');
+  }
+  if (!cov?.d_orig) notes.push('DISTRICT_UNAVAILABLE');
+  if (!cov?.o_orig) notes.push('OSB_UNAVAILABLE');
 
   return {
     rows,
     stageTotals,
     profiles: {
-      cities: finalizeProfiles(cityMap),
-      districts: finalizeProfiles(districtMap),
-      osbs: finalizeProfiles(osbMap),
-      commodities: Array.from(commMap.values())
-        .map((c) => ({
-          categoryCode: c.categoryCode,
-          productCode: c.productCode,
-          label: c.label,
-          count: c.count,
-          knownKg: c.hasKg ? c.knownKg : null,
-          sharePct: totalVisibleListings > 0 ? Math.round((c.count / totalVisibleListings) * 1000) / 10 : 0,
-        }))
-        .sort((a, b) => b.count - a.count),
+      cities: cityProfRaw.map((c) => ({ ...c, sharePct: Math.round((c.totalCount / totalCitySum) * 1000) / 10 })),
+      districts: districtProfRaw.map((d) => ({ ...d, sharePct: Math.round((d.totalCount / totalCitySum) * 1000) / 10 })),
+      osbs: osbProfRaw.map((o) => ({ ...o, sharePct: Math.round((o.totalCount / totalCitySum) * 1000) / 10 })),
+      commodities: commRaw.map((c) => ({
+        ...c,
+        sharePct: Math.round((c.count / totalCommSum) * 1000) / 10,
+      })),
     },
+    seasonality,
+    pipeline,
     coverage: {
       windowStart,
       windowEnd,
+      period: filter.period,
       page: filter.page,
       limit: filter.limit,
-      totalMatchingCells: cov.visible_cells,
+      totalMatchingCells: cov?.visible_cells ?? 0,
       returnedCells: rows.length,
-      truncated: cov.visible_cells > offset + rows.length,
-      suppressedCells: cov.suppressed_cells,
-      suppressedListings: cov.suppressed_listings,
-      knownWeightCount: cov.known_cnt,
-      unknownWeightCount: cov.unknown_cnt,
+      truncated: (cov?.visible_cells ?? 0) > offset + rows.length,
+      suppressedCells: cov?.suppressed_cells ?? 0,
+      suppressedListings: cov?.suppressed_listings ?? 0,
+      hasSuppressedData: (cov?.suppressed_cells ?? 0) > 0,
+      knownWeightCount: cov?.known_cnt ?? 0,
+      unknownWeightCount: cov?.unknown_cnt ?? 0,
       weightCoveragePct:
-        totalKnownUnknown > 0 ? Math.round((cov.known_cnt / totalKnownUnknown) * 1000) / 10 : null,
-      distinctDistrictCount: cov.d_orig,
-      distinctOsbCount: cov.o_orig,
+        totalKnownUnknown > 0 ? Math.round(((cov?.known_cnt ?? 0) / totalKnownUnknown) * 1000) / 10 : null,
+      distinctDistrictCount: cov?.d_orig ?? 0,
+      distinctOsbCount: cov?.o_orig ?? 0,
       minListingThreshold: 5,
       dataStatus: rows.length > 0 ? (notes.length ? 'PARTIAL' : 'LIVE') : 'UNAVAILABLE',
       notes,
@@ -547,12 +717,16 @@ export async function queryTenantRollups(
 }
 
 /**
- * Separately authorized platform-wide aggregates with strict k-anonymity (distinct orgs >= 5,
- * distinct listings >= 5) and complementary differencing protection.
- * Never exposes organization IDs, titles, descriptions, plates or precise coordinates.
+ * Privacy-guarded platform aggregates (A02-03):
+ * - Enforces coarse grain (month/year only; NO day/week/district/osb slicing)
+ * - Enforces distinct-org >= 5 AND listing >= 5 SEPARATELY per stage AND per metric (rate/kg/minutes)
+ * - Never returns exact suppressed counts or complementary totals
+ * - Tracks query-release budget against overlapping filter differencing probes
  */
 export async function queryPlatformAggregates(
   tx: Prisma.TransactionClient,
+  actorId: string,
+  purpose: string,
   filter: RollupFilter,
 ): Promise<{
   rows: FlowRow[];
@@ -560,30 +734,61 @@ export async function queryPlatformAggregates(
   coverage: CoverageMetadata;
   differencingProtectedTotalListings: number | null;
 }> {
-  await ensureClassified(tx, null);
-  const { conditions, windowStart, windowEnd } = buildWhereConditions(
-    null,
-    filter,
-  );
+  if (filter.period === 'day' || filter.period === 'week') {
+    throw new BadRequestException({
+      code: 'COARSE_GRAIN_REQUIRED',
+      message: 'Platform geneli analitikte yalnızca ay veya yıl kırılımı kullanılabilir.',
+    });
+  }
+  if (filter.district || filter.osb) {
+    throw new BadRequestException({
+      code: 'FINE_GEO_BLOCKED',
+      message: 'Platform geneli analitikte ilçe veya OSB kırılımı gizlilik nedeniyle kapalıdır.',
+    });
+  }
+
+  const filterHash = createHash('sha256')
+    .update(JSON.stringify({ period: filter.period, city: filter.city, category: filter.category, product: filter.product, mode: filter.mode, vehicle: filter.vehicle, dateFrom: filter.dateFrom, dateTo: filter.dateTo }))
+    .digest('hex');
+
+  // Overlapping filter probing budget (max 25 distinct filter shapes per 5 min window per user)
+  const [recent] = (await tx.$queryRaw`
+    SELECT count(DISTINCT filter_hash)::int AS cnt
+    FROM platform_privacy_audit_v2
+    WHERE actor_id = ${actorId}::uuid
+      AND queried_at >= now() - interval '5 minutes'
+      AND filter_hash <> ${filterHash}
+  `) as Array<{ cnt: number }>;
+
+  if ((recent?.cnt ?? 0) >= 25) {
+    throw new HttpException(
+      {
+        code: 'PRIVACY_BUDGET_EXCEEDED',
+        message: 'Kısa sürede çok fazla farklı filtre sorgusu yapıldı; lütfen 5 dakika sonra tekrar deneyin.',
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+
+  const { conditions, windowStart, windowEnd } = buildWhereConditions(null, filter);
   const whereSql = Prisma.join(conditions, ' AND ');
   const MIN_ORGS = 5;
   const MIN_LISTINGS = 5;
-  const offset = (filter.page - 1) * filter.limit;
+  const periodExpr = periodSqlExpr(filter.period);
 
-  const headline = (
-    await tx.$queryRaw`
-      SELECT
-        count(DISTINCT tenant)::int AS total_orgs,
-        coalesce(sum(distinct_listings), 0)::int AS total_listings
-      FROM fie_daily_rollup_v2
-      WHERE ${whereSql} AND event_type = 'ADVERTISED'
-    `
-  ) as Array<{ total_orgs: number; total_listings: number }>;
+  const [headline] = (await tx.$queryRaw`
+    SELECT
+      count(DISTINCT tenant)::int AS total_orgs,
+      coalesce(sum(distinct_listings), 0)::int AS total_listings
+    FROM fie_bucket_rollup_v3
+    WHERE ${whereSql} AND event_type = 'ADVERTISED'
+  `) as Array<{ total_orgs: number; total_listings: number }>;
 
-  const totalOrgs = headline[0]?.total_orgs ?? 0;
-  const totalListings = headline[0]?.total_listings ?? 0;
-
-  if (totalOrgs < MIN_ORGS || totalListings < MIN_LISTINGS) {
+  if ((headline?.total_orgs ?? 0) < MIN_ORGS || (headline?.total_listings ?? 0) < MIN_LISTINGS) {
+    await tx.$executeRaw`
+      INSERT INTO platform_privacy_audit_v2 (actor_id, purpose, filter_hash, period_grain, row_count, has_suppressed)
+      VALUES (${actorId}::uuid, ${purpose}, ${filterHash}, ${filter.period}, 0, true)
+    `;
     return {
       rows: [],
       stageTotals: [],
@@ -591,19 +796,22 @@ export async function queryPlatformAggregates(
       coverage: {
         windowStart,
         windowEnd,
-        page: filter.page,
+        period: filter.period,
+        page: 1,
         limit: filter.limit,
         totalMatchingCells: 0,
         returnedCells: 0,
         truncated: false,
-        suppressedCells: totalListings > 0 ? 1 : 0,
-        suppressedListings: totalListings,
+        suppressedCells: null,
+        suppressedListings: null,
+        hasSuppressedData: (headline?.total_listings ?? 0) > 0,
         knownWeightCount: 0,
         unknownWeightCount: 0,
         weightCoveragePct: null,
         distinctDistrictCount: 0,
         distinctOsbCount: 0,
         differencingProtected: true,
+        privacyModel: 'AGGREGATED_PRIVACY_GUARDED_K5_PER_METRIC',
         minOrgThreshold: MIN_ORGS,
         minListingThreshold: MIN_LISTINGS,
         dataStatus: 'UNAVAILABLE',
@@ -612,16 +820,15 @@ export async function queryPlatformAggregates(
     };
   }
 
-  const periodExpr =
-    filter.period === 'year'
-      ? Prisma.sql`to_char(date_trunc('year', event_month), 'YYYY-MM-DD')`
-      : Prisma.sql`to_char(event_month, 'YYYY-MM-DD')`;
-
-  const rows = (await tx.$queryRaw`
+  // Per-stage AND per-metric distinct-org contributor threshold (A02-03)!
+  const rawRows = (await tx.$queryRaw`
     WITH grouped AS (
       SELECT
         ${periodExpr} AS bucket,
-        oc, dc, origin, destination,
+        oc, dc,
+        origin_geo_id AS "originGeoId",
+        destination_geo_id AS "destinationGeoId",
+        origin, destination,
         ''::varchar(120) AS "originDistrict",
         ''::varchar(120) AS "destinationDistrict",
         ''::varchar(120) AS "originOsb",
@@ -631,119 +838,153 @@ export async function queryPlatformAggregates(
         product_label AS product,
         nullif(vehicle, '') AS vehicle,
         mode, currency,
-        count(DISTINCT tenant)::int AS "distinctOrgs",
+        count(DISTINCT tenant) FILTER (WHERE event_type = 'ADVERTISED')::int AS adv_orgs,
+        count(DISTINCT tenant) FILTER (WHERE event_type = 'ADVERTISED' AND declared_weight_count > 0)::int AS dw_orgs,
+        count(DISTINCT tenant) FILTER (WHERE event_type = 'ADVERTISED' AND price_count > 0)::int AS pr_orgs,
+        count(DISTINCT tenant) FILTER (WHERE event_type = 'MATCHED')::int AS ma_orgs,
+        count(DISTINCT tenant) FILTER (WHERE event_type = 'MATCHED' AND match_minutes_count > 0)::int AS mm_orgs,
+        count(DISTINCT tenant) FILTER (WHERE event_type = 'PICKED_UP')::int AS pu_orgs,
+        count(DISTINCT tenant) FILTER (WHERE event_type = 'DELIVERED')::int AS dl_orgs,
+        count(DISTINCT tenant) FILTER (WHERE event_type = 'DELIVERED' AND measured_weight_count > 0)::int AS mw_orgs,
+        count(DISTINCT tenant) FILTER (WHERE event_type = 'CANCELLED')::int AS ca_orgs,
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS n,
-        coalesce(sum(known_weight_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS known,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'ADVERTISED')::double precision AS kg,
+        coalesce(sum(declared_weight_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS known,
+        sum(declared_weight_kg) FILTER (WHERE event_type = 'ADVERTISED')::double precision AS kg,
+        sum(measured_weight_kg) FILTER (WHERE event_type = 'DELIVERED')::double precision AS mw_kg,
         coalesce(sum(offer_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS offers,
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'MATCHED'), 0)::int AS matched,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'MATCHED')::double precision AS "matchedKg",
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'PICKED_UP'), 0)::int AS started,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'PICKED_UP')::double precision AS "pickedUpKg",
-        coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'PARTIAL_DELIVERY'), 0)::int AS "partialDelivered",
-        sum(known_weight_kg) FILTER (WHERE event_type = 'PARTIAL_DELIVERY')::double precision AS "partialDeliveredKg",
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'DELIVERED'), 0)::int AS delivered,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'DELIVERED')::double precision AS "deliveredKg",
         coalesce(sum(distinct_listings) FILTER (WHERE event_type = 'CANCELLED'), 0)::int AS cancelled,
-        sum(known_weight_kg) FILTER (WHERE event_type = 'CANCELLED')::double precision AS "cancelledKg",
         coalesce(sum(price_count) FILTER (WHERE event_type = 'ADVERTISED'), 0)::int AS p_cnt,
         sum(price_sum) FILTER (WHERE event_type = 'ADVERTISED') AS p_sum,
         coalesce(sum(match_minutes_count) FILTER (WHERE event_type = 'MATCHED'), 0)::int AS m_cnt,
         sum(match_minutes_sum) FILTER (WHERE event_type = 'MATCHED') AS m_sum
-      FROM fie_daily_rollup_v2
+      FROM fie_bucket_rollup_v3
       WHERE ${whereSql}
-      GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+      GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17
     )
     SELECT
-      bucket, oc, dc, origin, destination,
+      bucket, oc, dc, "originGeoId", "destinationGeoId", origin, destination,
       "originDistrict", "destinationDistrict", "originOsb", "destinationOsb",
       "categoryCode", "productCode", product, vehicle, mode, currency,
-      n, known, kg, offers,
-      matched, "matchedKg",
-      started, "pickedUpKg",
-      "partialDelivered", "partialDeliveredKg",
-      delivered, "deliveredKg",
-      cancelled, "cancelledKg",
-      CASE WHEN p_cnt >= 5 THEN round(p_sum / p_cnt, 2)::text ELSE NULL END AS rate,
-      CASE WHEN m_cnt >= 5 THEN round(m_sum::numeric / m_cnt)::int ELSE NULL END AS minutes,
-      "distinctOrgs"
+      n,
+      CASE WHEN dw_orgs >= ${MIN_ORGS} AND known >= ${MIN_LISTINGS} THEN known ELSE 0 END AS known,
+      CASE WHEN dw_orgs >= ${MIN_ORGS} AND known >= ${MIN_LISTINGS} THEN kg ELSE NULL END AS kg,
+      CASE WHEN dw_orgs >= ${MIN_ORGS} AND known >= ${MIN_LISTINGS} THEN kg ELSE NULL END AS "declaredKg",
+      CASE WHEN mw_orgs >= ${MIN_ORGS} THEN mw_kg ELSE NULL END AS "measuredKg",
+      offers,
+      CASE WHEN ma_orgs >= ${MIN_ORGS} AND matched >= ${MIN_LISTINGS} THEN matched ELSE 0 END AS matched,
+      NULL::double precision AS "matchedKg",
+      CASE WHEN pu_orgs >= ${MIN_ORGS} AND started >= ${MIN_LISTINGS} THEN started ELSE 0 END AS started,
+      NULL::double precision AS "pickedUpKg",
+      0::int AS "partialDelivered",
+      NULL::double precision AS "partialDeliveredKg",
+      CASE WHEN dl_orgs >= ${MIN_ORGS} AND delivered >= ${MIN_LISTINGS} THEN delivered ELSE 0 END AS delivered,
+      CASE WHEN mw_orgs >= ${MIN_ORGS} THEN mw_kg ELSE NULL END AS "deliveredKg",
+      CASE WHEN ca_orgs >= ${MIN_ORGS} AND cancelled >= ${MIN_LISTINGS} THEN cancelled ELSE 0 END AS cancelled,
+      NULL::double precision AS "cancelledKg",
+      CASE WHEN pr_orgs >= ${MIN_ORGS} AND p_cnt >= ${MIN_LISTINGS} THEN round(p_sum / p_cnt, 2)::text ELSE NULL END AS rate,
+      CASE WHEN mm_orgs >= ${MIN_ORGS} AND m_cnt >= ${MIN_LISTINGS} THEN round(m_sum::numeric / m_cnt)::int ELSE NULL END AS minutes,
+      adv_orgs AS "distinctOrgs"
     FROM grouped
-    WHERE "distinctOrgs" >= ${MIN_ORGS} AND n >= ${MIN_LISTINGS}
-    ORDER BY bucket DESC, n DESC, oc, dc, origin, destination, "productCode"
-    LIMIT ${filter.limit} OFFSET ${offset}
+    WHERE adv_orgs >= ${MIN_ORGS} AND n >= ${MIN_LISTINGS}
+    ORDER BY bucket DESC, n DESC, "originGeoId", "destinationGeoId", "productCode"
+    LIMIT ${Math.min(filter.limit, 200)}
   `) as FlowRow[];
 
-  const visibleListings = rows.reduce((s, r) => s + r.n, 0);
-  const remainderListings = totalListings - visibleListings;
-  const differencingRisk =
-    remainderListings > 0 && remainderListings < MIN_LISTINGS;
-
-  // Suppress complementary headline total when differencing could expose hidden small cells
-  const safeTotal = differencingRisk ? null : totalListings;
+  const visibleListings = rawRows.reduce((s, r) => s + r.n, 0);
+  const hasSuppressedData = visibleListings < (headline?.total_listings ?? 0);
+  // NEVER expose complementary total when ANY suppression occurs (eliminates differencing!)
+  const safeTotal = hasSuppressedData ? null : headline.total_listings;
 
   const rawStages = (await tx.$queryRaw`
     SELECT
       event_type AS stage,
       count(DISTINCT tenant)::int AS orgs,
-      count(DISTINCT event_month)::int AS "eventMonthCount",
+      count(DISTINCT ${periodExpr})::int AS "eventBucketCount",
       coalesce(sum(distinct_listings), 0)::int AS count,
-      coalesce(sum(known_weight_count), 0)::int AS "knownWeightCount",
-      sum(known_weight_kg)::double precision AS "knownKg"
-    FROM fie_daily_rollup_v2
+      count(DISTINCT tenant) FILTER (WHERE declared_weight_count > 0)::int AS dw_orgs,
+      coalesce(sum(declared_weight_count), 0)::int AS "declaredWeightCount",
+      sum(declared_weight_kg)::double precision AS "declaredKg",
+      count(DISTINCT tenant) FILTER (WHERE measured_weight_count > 0)::int AS mw_orgs,
+      coalesce(sum(measured_weight_count), 0)::int AS "measuredWeightCount",
+      sum(measured_weight_kg)::double precision AS "measuredKg"
+    FROM fie_bucket_rollup_v3
     WHERE ${whereSql}
     GROUP BY event_type
     ORDER BY event_type
   `) as Array<{
     stage: string;
     orgs: number;
-    eventMonthCount: number;
+    eventBucketCount: number;
     count: number;
-    knownWeightCount: number;
-    knownKg: number | null;
+    dw_orgs: number;
+    declaredWeightCount: number;
+    declaredKg: number | null;
+    mw_orgs: number;
+    measuredWeightCount: number;
+    measuredKg: number | null;
   }>;
 
   const stageTotals: StageSummary[] = rawStages
     .filter((s) => s.orgs >= MIN_ORGS && s.count >= MIN_LISTINGS)
-    .map((s) => ({
-      stage: s.stage,
-      eventMonthCount: s.eventMonthCount,
-      count: s.count,
-      knownWeightCount: s.knownWeightCount,
-      knownKg: s.knownKg,
-      tonnes:
-        s.knownKg !== null ? Math.round((s.knownKg / 1000) * 100) / 100 : null,
-    }));
+    .map((s) => {
+      const okDecl = s.dw_orgs >= MIN_ORGS && s.declaredWeightCount >= MIN_LISTINGS;
+      const okMeas = s.mw_orgs >= MIN_ORGS && s.measuredWeightCount >= MIN_LISTINGS;
+      const isActual = s.stage === 'PICKED_UP' || s.stage === 'DELIVERED' || s.stage === 'PARTIAL_DELIVERY';
+      const dispKg = isActual ? (okMeas ? s.measuredKg : null) : (okDecl ? s.declaredKg : null);
+      return {
+        stage: s.stage,
+        eventBucketCount: s.eventBucketCount,
+        count: s.count,
+        declaredWeightCount: okDecl ? s.declaredWeightCount : 0,
+        declaredKg: okDecl ? s.declaredKg : null,
+        measuredWeightCount: okMeas ? s.measuredWeightCount : 0,
+        measuredKg: okMeas ? s.measuredKg : null,
+        knownWeightCount: isActual ? (okMeas ? s.measuredWeightCount : 0) : (okDecl ? s.declaredWeightCount : 0),
+        knownKg: dispKg,
+        tonnes: dispKg !== null ? Math.round((dispKg / 1000) * 100) / 100 : null,
+      };
+    });
 
-  const notes: string[] = ['PLATFORM_K_ANONYMITY_ENFORCED'];
-  if (differencingRisk) notes.push('DIFFERENCING_PROTECTED_TOTAL_SUPPRESSED');
-  if (remainderListings > 0) notes.push('SUPPRESSED_SMALL_ORG_CELLS');
+  await tx.$executeRaw`
+    INSERT INTO platform_privacy_audit_v2 (actor_id, purpose, filter_hash, period_grain, row_count, has_suppressed)
+    VALUES (${actorId}::uuid, ${purpose}, ${filterHash}, ${filter.period}, ${rawRows.length}, ${hasSuppressedData})
+  `;
+
+  const notes: string[] = ['AGGREGATED_PRIVACY_GUARDED_K5_PER_METRIC'];
+  if (hasSuppressedData) notes.push('SUPPRESSED_DATA_AND_TOTAL_WITHHELD');
 
   return {
-    rows,
+    rows: rawRows,
     stageTotals,
     differencingProtectedTotalListings: safeTotal,
     coverage: {
       windowStart,
       windowEnd,
-      page: filter.page,
-      limit: filter.limit,
-      totalMatchingCells: rows.length,
-      returnedCells: rows.length,
+      period: filter.period,
+      page: 1,
+      limit: Math.min(filter.limit, 200),
+      totalMatchingCells: rawRows.length,
+      returnedCells: rawRows.length,
       truncated: false,
-      suppressedCells: remainderListings > 0 ? 1 : 0,
-      suppressedListings: differencingRisk ? 0 : remainderListings,
-      knownWeightCount: rows.reduce((s, r) => s + r.known, 0),
-      unknownWeightCount: rows.reduce((s, r) => s + Math.max(0, r.n - r.known), 0),
+      suppressedCells: null, // Explicitly withheld (A02-03)
+      suppressedListings: null, // Explicitly withheld (A02-03)
+      hasSuppressedData,
+      knownWeightCount: rawRows.reduce((s, r) => s + r.known, 0),
+      unknownWeightCount: rawRows.reduce((s, r) => s + Math.max(0, r.n - r.known), 0),
       weightCoveragePct:
         visibleListings > 0
-          ? Math.round((rows.reduce((s, r) => s + r.known, 0) / visibleListings) * 1000) / 10
+          ? Math.round((rawRows.reduce((s, r) => s + r.known, 0) / visibleListings) * 1000) / 10
           : null,
       distinctDistrictCount: 0,
       distinctOsbCount: 0,
       differencingProtected: true,
+      privacyModel: 'AGGREGATED_PRIVACY_GUARDED_K5_PER_METRIC',
       minOrgThreshold: MIN_ORGS,
       minListingThreshold: MIN_LISTINGS,
-      dataStatus: rows.length > 0 ? 'PARTIAL' : 'UNAVAILABLE',
+      dataStatus: rawRows.length > 0 ? 'PARTIAL' : 'UNAVAILABLE',
       notes,
     },
   };
