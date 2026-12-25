@@ -30,6 +30,7 @@ import {
   isUnsupportedActionRequest,
   validateGroundedOutput,
 } from './ai/safety';
+import { resolveSyntheticRemoteFixture } from './ai/synthetic-fixtures';
 import {
   executeAuthorizedReadOnlyTools,
   type AssistantToolScope,
@@ -111,6 +112,8 @@ export function answerTurkishSupportQuery(
     fallbackReason?: string | null;
     guardrailFlags?: string[];
     toolsUsed?: string[];
+    deniedTools?: string[];
+    isFallback?: boolean;
     latencyMs?: number;
   },
 ): SupportAssistantResponse {
@@ -119,13 +122,14 @@ export function answerTurkishSupportQuery(
   const retrieved = retrieveGroundedChunks(safety.sanitizedQuestion, 4);
   const retrievedSources = toRetrievedSources(retrieved);
   const modelNoteTr = reasonNote
-    ?? 'Bu asistan kural tabanlı yerel yardım modunda (RULE_BASED_LOCAL) çalışır; harici ücretli LLM API kullanılmaz. Uzak Colab Ollama deneyseldir ve varsayılan olarak kapalıdır. Hiçbir finansal veya operasyonel işlem otomatik çalıştırılmaz.';
+    ?? 'Bu asistan kural tabanlı yerel yardım modunda (RULE_BASED_LOCAL) çalışır; harici ücretli LLM API kullanılmaz. Uzak Colab Ollama yalnızca izole sentetik test sorularını kabul eder ve varsayılan olarak kapalıdır. Hiçbir finansal veya operasyonel işlem otomatik çalıştırılmaz.';
 
   if (safety.blocked && safety.refusalAnswerTr) {
     return supportAssistantResponseSchema.parse({
       answerTr: safety.refusalAnswerTr,
       matchedTopic: 'safety_guardrail',
       inferenceMode: 'RULE_BASED_LOCAL',
+      outcomeKind: 'SAFETY_REFUSAL',
       modelName: null,
       modelNoteTr,
       requiresHumanConfirmation: true,
@@ -135,6 +139,7 @@ export function answerTurkishSupportQuery(
       fallbackReason: extra?.fallbackReason ?? safety.flags[0] ?? 'INPUT_BLOCKED',
       guardrailFlags: [...new Set([...(extra?.guardrailFlags ?? []), ...safety.flags])],
       toolsUsed: extra?.toolsUsed ?? [],
+      deniedTools: extra?.deniedTools ?? [],
       retrievedSources: [],
       syntheticDataOnly: true,
       latencyMs: extra?.latencyMs ?? Math.max(0, Date.now() - startedAt),
@@ -147,21 +152,24 @@ export function answerTurkishSupportQuery(
       answerTr: buildUnsupportedActionAnswer(safety.sanitizedQuestion),
       matchedTopic: primary ? primary.topic : 'unsupported_action',
       inferenceMode: 'RULE_BASED_LOCAL',
+      outcomeKind: 'UNSUPPORTED_ACTION_REFUSAL',
       modelName: null,
       modelNoteTr,
       requiresHumanConfirmation: true,
       autonomousActionExecuted: false,
       tenantScoped: true,
       citations: primary ? [primary.sourcePath, 'POLICY:HUMAN_CONFIRMATION_REQUIRED'] : ['POLICY:HUMAN_CONFIRMATION_REQUIRED'],
-      fallbackReason: extra?.fallbackReason ?? null,
+      fallbackReason: extra?.fallbackReason ?? 'UNSUPPORTED_ACTION_REFUSED',
       guardrailFlags: extra?.guardrailFlags ?? [],
       toolsUsed: extra?.toolsUsed ?? [],
+      deniedTools: extra?.deniedTools ?? [],
       retrievedSources,
       syntheticDataOnly: true,
       latencyMs: extra?.latencyMs ?? Math.max(0, Date.now() - startedAt),
     });
   }
 
+  const outcomeKind = extra?.isFallback ? 'FALLBACK_RULE_BASED' : 'RULE_BASED_DIRECT';
   const bestChunk = retrieved[0] ?? null;
   if (!bestChunk) {
     return supportAssistantResponseSchema.parse({
@@ -169,6 +177,7 @@ export function answerTurkishSupportQuery(
         'Bu soruya karşılık gelen doğrulanmış bir kural tabanlı yardım maddesi bulunamadı. Lütfen CPIE, geçiş ücreti, yakıt/EPDK, trafik/hava, EU 561/AETR, canlı veri kapıları, belgeler, düzenli yükler, sürücü pazaryeri veya yetki/RBAC başlıklarından birini sorun.',
       matchedTopic: null,
       inferenceMode: 'RULE_BASED_LOCAL',
+      outcomeKind,
       modelName: null,
       modelNoteTr,
       requiresHumanConfirmation: true,
@@ -178,6 +187,7 @@ export function answerTurkishSupportQuery(
       fallbackReason: extra?.fallbackReason ?? null,
       guardrailFlags: extra?.guardrailFlags ?? [],
       toolsUsed: extra?.toolsUsed ?? [],
+      deniedTools: extra?.deniedTools ?? [],
       retrievedSources: [],
       syntheticDataOnly: true,
       latencyMs: extra?.latencyMs ?? Math.max(0, Date.now() - startedAt),
@@ -189,6 +199,7 @@ export function answerTurkishSupportQuery(
     answerTr: bestChunk.answerTr,
     matchedTopic: bestChunk.topic,
     inferenceMode: 'RULE_BASED_LOCAL',
+    outcomeKind,
     modelName: null,
     modelNoteTr,
     requiresHumanConfirmation: true,
@@ -198,6 +209,7 @@ export function answerTurkishSupportQuery(
     fallbackReason: extra?.fallbackReason ?? null,
     guardrailFlags: extra?.guardrailFlags ?? [],
     toolsUsed: extra?.toolsUsed ?? [],
+    deniedTools: extra?.deniedTools ?? [],
     retrievedSources,
     syntheticDataOnly: true,
     latencyMs: extra?.latencyMs ?? Math.max(0, Date.now() - startedAt),
@@ -284,6 +296,7 @@ export async function callLocalOllamaGrounded(params: {
       answerTr: validation.cleanedText,
       matchedTopic: 'ollama_grounded',
       inferenceMode: 'OLLAMA_LOCAL',
+      outcomeKind: 'LOCAL_MODEL_ANSWER',
       modelName: approvedModel,
       modelNoteTr: `QA onaylı yerel Ollama modeli (${approvedModel}) ile sınırlı bağlam üzerinde üretildi. İnsan onayı zorunludur.`,
       requiresHumanConfirmation: true,
@@ -531,6 +544,7 @@ export class OpsAssistantService {
     return supportAssistantStatusSchema.parse({
       remoteEnabled: remoteCfg.enabled,
       remoteConfigured,
+      remoteSyntheticOnly: true,
       remoteAllowedModels: [...ALLOWED_REMOTE_OLLAMA_MODELS],
       remoteConfiguredModel: remoteCfg.approvedModel,
       localConfiguredModel: localApprovedModel,
@@ -575,11 +589,11 @@ export class OpsAssistantService {
     const allDocFacts = retrieved.length > 0
       ? retrieved.map(c => `[${c.sourcePath}] ${c.answerTr}`)
       : FREIGHTOS_DOCS_CORPUS.slice(0, 6).map(t => `[${t.sourcePath}] ${t.answerTr}`);
-    const citations = [...new Set([...retrieved.map(c => c.sourcePath), ...toolResult.citations])];
 
     if (parsed.preferredMode === 'RULE_BASED_LOCAL' || isUnsupportedActionRequest(safety.sanitizedQuestion)) {
       return answerTurkishSupportQuery(parsed, undefined, {
         toolsUsed: toolResult.toolsUsed,
+        deniedTools: toolResult.deniedTools,
         fallbackReason: parsed.preferredMode === 'RULE_BASED_LOCAL' ? 'USER_SELECTED_RULE_BASED' : 'UNSUPPORTED_ACTION_REFUSED',
         latencyMs: Math.max(0, Date.now() - startedAt),
       });
@@ -587,26 +601,49 @@ export class OpsAssistantService {
 
     const remoteCfg = readRemoteOllamaConfig();
     if (remoteCfg.enabled) {
-      const remoteResult = await callRemoteOllamaGrounded({
+      // AI-AUD-01: Strictly enforce synthetic-only remote experiments.
+      // NEVER transmit real tenant data, aggregate counts, arbitrary customer questions, or conversation history to Colab.
+      const fixture = resolveSyntheticRemoteFixture({
+        fixtureId: parsed.syntheticFixtureId,
         question: safety.sanitizedQuestion,
-        groundedFacts: [...toolResult.factsForRemoteRedacted, ...allDocFacts].slice(0, 10),
-        history: parsed.history,
+      });
+      if (!fixture) {
+        return answerTurkishSupportQuery(
+          parsed,
+          'Uzak Colab deneysel modu yalnızca önceden onaylanmış izole sentetik test sorularını kabul eder; gerçek organizasyon verileri, sayaçlar, serbest kullanıcı soruları ve sohbet geçmişi Colab’a gönderilmez. Güvenli RULE_BASED_LOCAL yanıtı döndürüldü.',
+          {
+            fallbackReason: 'REMOTE_SYNTHETIC_ONLY_ARBITRARY_BLOCKED',
+            guardrailFlags: ['SYNTHETIC_BOUNDARY_ENFORCED'],
+            toolsUsed: toolResult.toolsUsed,
+            deniedTools: toolResult.deniedTools,
+            isFallback: true,
+            latencyMs: Math.max(0, Date.now() - startedAt),
+          },
+        );
+      }
+
+      const remoteResult = await callRemoteOllamaGrounded({
+        question: fixture.question,
+        groundedFacts: fixture.groundedFacts,
+        syntheticFixtureVerified: true,
         config: remoteCfg,
       });
       if (remoteResult.ok && remoteResult.answerTr && remoteResult.modelName) {
         return supportAssistantResponseSchema.parse({
           answerTr: remoteResult.answerTr,
-          matchedTopic: retrieved[0]?.topic ?? 'ollama_remote_grounded',
+          matchedTopic: fixture.topic,
           inferenceMode: 'OLLAMA_REMOTE',
+          outcomeKind: 'REMOTE_MODEL_ANSWER',
           modelName: remoteResult.modelName,
-          modelNoteTr: `Deneysel uzak Colab Ollama modeli (${remoteResult.modelName}) ile kimlik doğrulamalı HTTPS tünel üzerinden yalnızca sentetik/maskelenmiş bağlam kullanılarak üretildi. İnsan onayı zorunludur.`,
+          modelNoteTr: `Deneysel uzak Colab Ollama modeli (${remoteResult.modelName}) ile kimlik doğrulamalı HTTPS tünel üzerinden yalnızca izole sentetik test fikstürü (${fixture.id}) kullanılarak üretildi. Gerçek tenant verisi veya sohbet geçmişi gönderilmedi.`,
           requiresHumanConfirmation: true,
           autonomousActionExecuted: false,
           tenantScoped: true,
-          citations: [...new Set(['OLLAMA_REMOTE_GROUNDED', ...citations])],
+          citations: [...new Set(['OLLAMA_REMOTE_SYNTHETIC_FIXTURE', ...fixture.citations])],
           fallbackReason: null,
           guardrailFlags: remoteResult.guardrailFlags,
-          toolsUsed: toolResult.toolsUsed,
+          toolsUsed: [],
+          deniedTools: toolResult.deniedTools,
           retrievedSources,
           syntheticDataOnly: true,
           latencyMs: Math.max(0, Date.now() - startedAt),
@@ -618,6 +655,8 @@ export class OpsAssistantService {
         fallbackReason: remoteResult.fallbackReason ?? 'REMOTE_FALLBACK',
         guardrailFlags: remoteResult.guardrailFlags,
         toolsUsed: toolResult.toolsUsed,
+        deniedTools: toolResult.deniedTools,
+        isFallback: true,
         latencyMs: Math.max(0, Date.now() - startedAt),
       });
     }
@@ -629,6 +668,7 @@ export class OpsAssistantService {
     return supportAssistantResponseSchema.parse({
       ...localRes,
       toolsUsed: toolResult.toolsUsed,
+      deniedTools: toolResult.deniedTools,
       retrievedSources: localRes.retrievedSources ?? retrievedSources,
       citations: [...new Set([...localRes.citations, ...toolResult.citations])],
       syntheticDataOnly: true,

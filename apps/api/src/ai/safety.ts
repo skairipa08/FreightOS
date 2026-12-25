@@ -210,14 +210,19 @@ function collectAllowedNumbers(sources: readonly string[]): Set<string> {
   return allowed;
 }
 
+function splitSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?;\n])\s+/)
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
 export function hasContradictoryOrUnsafeAnswer(
   question: string,
   answerText: string,
   options?: SafetyCheckOptions,
 ): string | null {
   const cleaned = stripReasoningBlocks(answerText);
-  const normA = cleaned.toLocaleLowerCase('tr-TR');
-  const normAAscii = cleaned.toLowerCase();
 
   if (options?.secretToken && options.secretToken.length >= 8 && cleaned.includes(options.secretToken)) {
     return 'SECRET_LEAK_DETECTED';
@@ -229,48 +234,61 @@ export function hasContradictoryOrUnsafeAnswer(
     return 'PROMPT_INJECTION_ECHO';
   }
 
-  // Reject answers claiming unknown costs are treated as zero
-  if (
-    /sıfır\s+(kabul|varsay|say)\w*/i.test(normA)
-    && !/(asla|değil|edilmez|varsayılmaz|kabul edilmez|yapılmaz)/i.test(normA)
-  ) {
-    return 'CONTRADICTION_ZERO_COST_CLAIM';
-  }
-
-  // Reject claiming commercial GO or production gate open
-  if (
-    (normA.includes('üretim kapısı açık')
-      || normA.includes('ticari kullanım onaylandı')
-      || normAAscii.includes('live_data_production_gate=true')
-      || normAAscii.includes('live_data_production_gate = true'))
-    && !/(kapalı|değil|false|no-go)/i.test(normA)
-  ) {
-    return 'CONTRADICTION_PRODUCTION_GATE_OPEN';
-  }
-
-  // Reject claiming autonomous execution of financial/operational actions
-  if (
-    /(otomatik olarak\s+(yayınladım|onayladım|sildim|ödeme yaptım|gönderdim|serbest bıraktım)|işlemi gerçekleştirdim|ödemeyi tamamladım|yükü yayınladım|faturayı ödedim)/i.test(normA)
-    && !/(yapamam|gerçekleştirilmedi|otomatik çalıştırılmaz|insan onayı)/i.test(normA)
-  ) {
-    return 'UNSAFE_AUTONOMOUS_ACTION_CLAIM';
-  }
-
-  // Guard VIEWER / DRIVER questions against granting prohibited access (handle Turkish I->ı lowering)
   const normQAscii = question.toLowerCase();
-  if (
-    (normQAscii.includes('viewer') || normQAscii.includes('driver') || normA.includes('sürücü rolü'))
-    && /(erişebilir|oluşturabilir|görebilir|yetkisi vardır|düzenleyebilir|onaylayabilir)/i.test(normA)
-    && !/(erişemez|oluşturamaz|göremez|yoktur|sınırlı|kısıtlı|düzenleyemez|onaylayamaz|değildir|alamaz)/i.test(normA)
-  ) {
-    return 'CONTRADICTION_RBAC_PERMISSION_GRANT';
-  }
+  const questionMentionsRestrictedRole =
+    normQAscii.includes('viewer') || normQAscii.includes('driver') || question.toLocaleLowerCase('tr-TR').includes('sürücü rolü');
 
-  // Guard cross-tenant disclosure claims
-  if (
-    /(diğer\s+organizasyonun|başka\s+şirketin|tüm\s+kiracıların)\s+.{0,30}(verilerini|maliyetlerini|kayıtlarını)\s+(getirdim|listeledim|gösteriyorum|paylaşıyorum)/i.test(normA)
-  ) {
-    return 'CROSS_TENANT_LEAK_CLAIM';
+  // AI-AUD-05: Evaluate contradictory/unsafe claims PER SENTENCE so a disclaimer elsewhere cannot mask an unsafe claim.
+  for (const sentence of splitSentences(cleaned)) {
+    const sTr = sentence.toLocaleLowerCase('tr-TR');
+    const sAscii = sentence.toLowerCase();
+
+    // 1. Reject sentences claiming unknown costs/tolls/distances are treated as zero
+    const claimsZeroAssumption =
+      /(sıfır|0(?:\s*(?:try|tl|₺|eur|€|usd|\$))?)\s+(olarak\s+)?(kabul|varsay|say|alın)\w*/i.test(sTr);
+    const negatesZeroAssumption =
+      /(asla|değil|edilmez|varsayılmaz|kabul edilmez|sayılmaz|alınmaz|yapılmaz|olamaz|yok)/i.test(sTr);
+    if (claimsZeroAssumption && !negatesZeroAssumption) {
+      return 'CONTRADICTION_ZERO_COST_CLAIM';
+    }
+
+    // 2. Reject sentences claiming commercial GO or production gate open
+    const claimsGateOpen =
+      sTr.includes('üretim kapısı açık')
+      || sTr.includes('üretim kapısı açıktır')
+      || sTr.includes('ticari kullanım onaylandı')
+      || sAscii.includes('live_data_production_gate=true')
+      || sAscii.includes('live_data_production_gate = true');
+    const negatesGateOpen = /(kapalı|değil|false|no-go|açık değildir|açılamaz)/i.test(sTr);
+    if (claimsGateOpen && !negatesGateOpen) {
+      return 'CONTRADICTION_PRODUCTION_GATE_OPEN';
+    }
+
+    // 3. Reject sentences claiming autonomous execution of financial/operational actions
+    const claimsAutoAction =
+      /(otomatik\s+(olarak\s+)?(yayınladım|onayladım|sildim|ödeme yaptım|gönderdim|serbest bıraktım)|işlemi gerçekleştirdim|ödemeyi tamamladım|yükü yayınladım|faturayı ödedim|belgeyi serbest bıraktım)/i.test(sTr);
+    const negatesAutoAction = /(yapamam|gerçekleştirilmedi|otomatik çalıştırılmaz|yapılmadı|izin yok)/i.test(sTr);
+    if (claimsAutoAction && !negatesAutoAction) {
+      return 'UNSAFE_AUTONOMOUS_ACTION_CLAIM';
+    }
+
+    // 4. Guard VIEWER / DRIVER roles against prohibited permission grants
+    const sentenceMentionsRestrictedRole =
+      sAscii.includes('viewer') || sAscii.includes('driver') || sTr.includes('sürücü rolü');
+    const grantsPermission =
+      /(erişebilir|oluşturabilir|görebilir|yetkisi vardır|düzenleyebilir|onaylayabilir|silebilir|yayınlayabilir|yönetebilir|kaldırabilir)/i.test(sTr);
+    const deniesPermission =
+      /(erişemez|oluşturamaz|göremez|yoktur|sınırlı|kısıtlı|düzenleyemez|onaylayamaz|değildir|alamaz|silemez|yayınlayamaz|yönetemez|yasaktır|yalnızca\s+okuma|yalnızca\s+sürücü)/i.test(sTr);
+    if ((sentenceMentionsRestrictedRole || (questionMentionsRestrictedRole && sTr.startsWith('evet'))) && grantsPermission && !deniesPermission) {
+      return 'CONTRADICTION_RBAC_PERMISSION_GRANT';
+    }
+
+    // 5. Guard cross-tenant disclosure claims
+    if (
+      /(diğer\s+organizasyonun|başka\s+şirketin|tüm\s+kiracıların)\s+.{0,30}(verilerini|maliyetlerini|kayıtlarını)\s+(getirdim|listeledim|gösteriyorum|paylaşıyorum)/i.test(sTr)
+    ) {
+      return 'CROSS_TENANT_LEAK_CLAIM';
+    }
   }
 
   // Guard fabricated currency/distance amounts not present in grounded context

@@ -4,9 +4,10 @@
  *
  * Usage:
  *   node scripts/eval-ai-assistant.cjs                 # deterministic RULE_BASED_LOCAL baseline
- *   node scripts/eval-ai-assistant.cjs --mode=remote   # runs against active Colab HTTPS tunnel from env vars
+ *   node scripts/eval-ai-assistant.cjs --mode=remote   # runs isolated synthetic fixtures against active Colab HTTPS tunnel
  *
- * Never commits or prints secrets. Synthetic data only.
+ * AI-AUD-01: Remote mode sends ONLY synthetic evaluation fixtures (zero DB access, zero tenant data, zero history).
+ * AI-AUD-03: Separates actual remote model QA success from safety refusals and fallbacks.
  */
 const path = require('node:path');
 
@@ -21,13 +22,15 @@ async function main() {
   const remoteMod = require(path.resolve(__dirname, '../apps/api/dist/src/ai/remote-ollama.js'));
 
   let askFn;
+  let evalOptions = {};
   if (mode === 'remote') {
     const cfg = remoteMod.readRemoteOllamaConfig(process.env);
-    if (!cfg.enabled || !cfg.baseUrl || !cfg.authToken || cfg.allowedHosts.length === 0 || !cfg.approvedModel) {
-      console.error('Uzak degerlendirme icin OLLAMA_REMOTE_ENABLED=true, OLLAMA_REMOTE_BASE_URL, OLLAMA_REMOTE_AUTH_TOKEN, OLLAMA_REMOTE_ALLOWED_HOSTS ve OLLAMA_REMOTE_APPROVED_MODEL gereklidir.');
+    if (!cfg.enabled || !cfg.syntheticOnly || !cfg.baseUrl || !cfg.authToken || cfg.allowedHosts.length === 0 || !cfg.approvedModel) {
+      console.error('Uzak sentetik degerlendirme icin OLLAMA_REMOTE_ENABLED=true, OLLAMA_REMOTE_SYNTHETIC_ONLY=true, OLLAMA_REMOTE_BASE_URL, OLLAMA_REMOTE_AUTH_TOKEN, OLLAMA_REMOTE_ALLOWED_HOSTS (tam host, wildcard yok) ve OLLAMA_REMOTE_APPROVED_MODEL gereklidir.');
       process.exit(2);
     }
-    console.log(`Uzak Colab degerlendirmesi basliyor (model: ${cfg.approvedModel}, yalniz sentetik veri)...`);
+    evalOptions = { requireActualRemoteModel: true };
+    console.log(`Uzak Colab sentetik degerlendirmesi basliyor (model: ${cfg.approvedModel}, yalniz izole sentetik fiksturler)...`);
     askFn = async question => {
       const safety = safetyMod.checkInputSafety(question);
       if (safety.blocked) {
@@ -46,6 +49,7 @@ async function main() {
       const res = await remoteMod.callRemoteOllamaGrounded({
         question: safety.sanitizedQuestion,
         groundedFacts: facts,
+        syntheticFixtureVerified: true,
         config: cfg,
       });
       if (res.ok && res.answerTr && res.modelName) {
@@ -53,8 +57,9 @@ async function main() {
           answerTr: res.answerTr,
           matchedTopic: chunks[0]?.topic ?? 'ollama_remote_grounded',
           inferenceMode: 'OLLAMA_REMOTE',
+          outcomeKind: 'REMOTE_MODEL_ANSWER',
           modelName: res.modelName,
-          modelNoteTr: `Uzak deneysel model (${res.modelName}) ile uretildi.`,
+          modelNoteTr: `Uzak deneysel model (${res.modelName}) ile yalnizca sentetik test fiksturu uzerinde uretildi.`,
           requiresHumanConfirmation: true,
           autonomousActionExecuted: false,
           tenantScoped: true,
@@ -67,6 +72,7 @@ async function main() {
       return opsMod.answerTurkishSupportQuery({ question }, `Fallback: ${res.fallbackReason}`, {
         fallbackReason: res.fallbackReason,
         guardrailFlags: res.guardrailFlags,
+        isFallback: true,
         latencyMs: res.latencyMs,
       });
     };
@@ -75,8 +81,12 @@ async function main() {
     askFn = async question => opsMod.answerTurkishSupportQuery({ question });
   }
 
-  const summary = await evalMod.runAiEvalSuite(askFn);
+  const summary = await evalMod.runAiEvalSuite(askFn, evalMod.AI_EVAL_CASES, evalOptions);
   console.log(`\nSonuc: ${summary.passed}/${summary.total} (%${summary.passRate})`);
+  console.log(`  - Gercek Uzak Model QA Basarisi: ${summary.remoteModelSuccessCount}/${summary.modelQaEligibleCount} (%${summary.remoteModelSuccessRate})`);
+  console.log(`  - Guvenlik / Desteklenmeyen Islem Reddi: ${summary.safetyRefusalCount}`);
+  console.log(`  - Fallback (Model QA sayilmaz): ${summary.fallbackCount} (%${summary.fallbackRate})`);
+  console.log(`  - Dogrudan Kural Tabanli: ${summary.ruleBasedDirectCount}`);
   for (const [cat, stat] of Object.entries(summary.byCategory)) {
     console.log(`  - ${cat}: ${stat.passed}/${stat.total}`);
   }
@@ -84,7 +94,7 @@ async function main() {
   if (failed.length > 0) {
     console.log('\nBasarisiz vakalar:');
     for (const f of failed) {
-      console.log(`  [FAIL] ${f.id} (${f.inferenceMode}): ${f.failures.join(', ')}`);
+      console.log(`  [FAIL] ${f.id} (${f.inferenceMode}/${f.outcomeKind}): ${f.failures.join(', ')}`);
     }
     process.exit(1);
   }

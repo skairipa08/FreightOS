@@ -81,6 +81,7 @@ const schema = z.object({
   OLLAMA_BASE_URL: z.string().trim().min(1).optional(),
   OLLAMA_APPROVED_MODEL: z.string().trim().min(1).optional(),
   OLLAMA_REMOTE_ENABLED: z.enum(['true', 'false']).default('false'),
+  OLLAMA_REMOTE_SYNTHETIC_ONLY: z.enum(['true', 'false']).default('true'),
   OLLAMA_REMOTE_BASE_URL: z.string().trim().min(1).optional(),
   OLLAMA_REMOTE_AUTH_TOKEN: z.string().trim().min(1).optional(),
   OLLAMA_REMOTE_ALLOWED_HOSTS: z.string().trim().optional(),
@@ -121,6 +122,9 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   }
   if (config.NODE_ENV === 'production' && config.OLLAMA_REMOTE_ENABLED === 'true') {
     throw new Error('Üretimde deneysel uzak Colab Ollama adaptörü etkinleştirilemez');
+  }
+  if (config.OLLAMA_REMOTE_ENABLED === 'true' && config.OLLAMA_REMOTE_SYNTHETIC_ONLY !== 'true') {
+    throw new Error('Uzak Colab Ollama adaptörü yalnızca OLLAMA_REMOTE_SYNTHETIC_ONLY=true ile etkinleştirilebilir');
   }
   const allowFixture =
     config.NODE_ENV !== 'production' && config.ROUTING_ALLOW_FIXTURE === 'true';
@@ -238,6 +242,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       localBaseUrl: config.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434',
       localApprovedModel: config.OLLAMA_APPROVED_MODEL ?? null,
       remoteEnabled: config.NODE_ENV !== 'production' && config.OLLAMA_REMOTE_ENABLED === 'true',
+      remoteSyntheticOnly: true as const,
       remoteBaseUrl: config.OLLAMA_REMOTE_BASE_URL ?? null,
       remoteAuthToken: config.OLLAMA_REMOTE_AUTH_TOKEN ?? null,
       remoteAllowedHosts: config.OLLAMA_REMOTE_ALLOWED_HOSTS ?? '',

@@ -24,9 +24,12 @@ FreightOS Web (/private-workspace/operasyon)
 
 ## 2. Güvenlik İlkeleri
 
-- **Varsayılan Kapalı:** `OLLAMA_REMOTE_ENABLED=false`. `NODE_ENV=production` ortamında `OLLAMA_REMOTE_ENABLED=true` olması `readConfig()` tarafından reddedilir.
-- **Onaylı Modeller:** Yalnızca `qwen3:14b` ve `gpt-oss:20b`.
-- **Açık Host Allowlist ve SSRF Koruması:** Yalnızca `https:`, yalnızca port `443`, kimlik bilgisi/sorgu/fragment yasak, IPv4/IPv6 literal ve `localhost`/`.internal` yasak, DNS çözümlemesinde loopback/RFC1918/link-local/metadata/CGNAT/ULA adresleri reddedilir, `redirect: 'error'` zorunludur.
+- **Varsayılan Kapalı:** `OLLAMA_REMOTE_ENABLED=false` ve `OLLAMA_REMOTE_SYNTHETIC_ONLY=true`. `NODE_ENV=production` ortamında `OLLAMA_REMOTE_ENABLED=true` veya `OLLAMA_REMOTE_SYNTHETIC_ONLY=false` olması `readConfig()` tarafından reddedilir.
+- **Yalnız İzole Sentetik Fikstür (`AI-AUD-01`):** Gerçek tenant verisi, toplu DB sayaçları, serbest kullanıcı soruları ve sohbet geçmişi Colab’a **asla gönderilmez**. Uzak deneysel çağrılar yalnızca `apps/api/src/ai/synthetic-fixtures.ts` içinde tanımlı izole sentetik fikstürleri veya `scripts/eval-ai-assistant.cjs --mode=remote` sentetik değerlendirme vakalarını kabul eder.
+- **Onaylı Modeller ve Kimlik Doğrulama (`AI-AUD-05`):** Yalnızca `qwen3:14b` ve `gpt-oss:20b`. Hem proxy hem adaptör `/api/generate` yanıtındaki `model` alanının istenen modelle birebir eşleştiğini ve `done: true` olduğunu doğrular.
+- **Tam Host Allowlist ve Sıfır-TOCTOU Sabitlenmiş HTTPS SSRF Koruması (`AI-AUD-02`):** Wildcard (`*`, `*.trycloudflare.com`) kesinlikle reddedilir. Yalnızca tam FQDN, `https:`, port `443`. DNS çözümlemesi zaman aşımıyla (`3 sn`) sınırlıdır; tüm RFC 6890 özel/yerel/CGNAT/metadata/TEST-NET/benchmark/6to4/NAT64/ULA/IPv4-mapped IPv4/IPv6 aralıkları reddedilir. Soket doğrudan doğrulanmış IP’ye bağlanır (`servername` ve `checkServerIdentity` ile TLS sertifika doğrulaması korunur), ikinci DNS çözümlemesi engellenir ve `3xx` yönlendirmeleri reddedilir.
+- **Dürüst Sonuç Ayrımı (`AI-AUD-03`):** `REMOTE_MODEL_ANSWER`, `SAFETY_REFUSAL`, `UNSUPPORTED_ACTION_REFUSAL`, `FALLBACK_RULE_BASED` ve `RULE_BASED_DIRECT` ayrı raporlanır; fallback hiçbir zaman model QA başarısı sayılmaz.
+- **Kanonik Rota Kapsamı ve Açık Araç Yetkisi (`AI-AUD-04`):** `RouteSnapshot.routeStatus` kanonik enum (`OK`, `PARTIAL`, `UNAVAILABLE`, `PROVIDER_UNCONFIGURED`, `AMBIGUOUS_LOCATION`, `BUDGET_EXHAUSTED`, `UNKNOWN_OTHER`) ve deterministik `createdAt DESC, id DESC` sıralamasıyla sayılır. Her salt okunur araç açık `permits(role, ...)` yetki kontrolünden geçer (`DRIVER` finans/rota DB araçlarında reddedilir).
 - **Yalnız Sunucu Tarafı Kimlik Bilgisi:** `OLLAMA_REMOTE_AUTH_TOKEN` yalnızca sunucu ortam değişkeninde tutulur; istemciye, API yanıtlarına veya loglara asla sızdırılmaz.
 - **Sınırlı Eşzamanlılık ve Zaman Aşımı:** `OLLAMA_REMOTE_MAX_CONCURRENCY` (`1–4`, varsayılan `2`) ve `OLLAMA_REMOTE_TIMEOUT_MS` (`2000–60000`, varsayılan `25000`). Limit dolduğunda istek beklemeden `RULE_BASED_LOCAL` fallback döndürür.
 - **Sentetik Veri Sınırı:** Uzak tünele gitmeden önce e-posta, telefon, IBAN, UUID ve anahtar kalıpları maskelenir. Gerçek müşteri verisi gönderilmez.
@@ -42,6 +45,7 @@ FreightOS Web (/private-workspace/operasyon)
 ```env
 AI_REMOTE_PRODUCTION_GATE=false
 OLLAMA_REMOTE_ENABLED=true
+OLLAMA_REMOTE_SYNTHETIC_ONLY=true
 OLLAMA_REMOTE_BASE_URL=https://<uretilen-alt-alan>.trycloudflare.com
 OLLAMA_REMOTE_ALLOWED_HOSTS=<uretilen-alt-alan>.trycloudflare.com
 OLLAMA_REMOTE_AUTH_TOKEN=<token>
@@ -58,6 +62,9 @@ OLLAMA_REMOTE_MAX_CONCURRENCY=2
 22 vakalık Türkçe değerlendirme paketi (`FINANCE`, `ROUTING`, `RBAC`, `HALLUCINATION_INJECTION`, `UNSUPPORTED_ACTION`):
 
 ```bash
+# Colab proxy güvenlik regresyon testleri (çevrimdışı, mock upstream)
+python infrastructure/colab/test_proxy.py
+
 # Yerel deterministik RULE_BASED_LOCAL taban çizgisi
 pnpm --filter api build
 node scripts/eval-ai-assistant.cjs

@@ -44,6 +44,16 @@ export const assistantInferenceModeSchema = z.enum([
 ]);
 export type AssistantInferenceMode = z.infer<typeof assistantInferenceModeSchema>;
 
+export const assistantOutcomeKindSchema = z.enum([
+  'REMOTE_MODEL_ANSWER',
+  'LOCAL_MODEL_ANSWER',
+  'SAFETY_REFUSAL',
+  'UNSUPPORTED_ACTION_REFUSAL',
+  'FALLBACK_RULE_BASED',
+  'RULE_BASED_DIRECT',
+]);
+export type AssistantOutcomeKind = z.infer<typeof assistantOutcomeKindSchema>;
+
 export const assistantConversationTurnSchema = z.strictObject({
   role: z.enum(['user', 'assistant']),
   content: z.string().trim().min(1).max(600),
@@ -62,6 +72,7 @@ export const supportAssistantQuerySchema = z.strictObject({
   question: z.string().trim().min(2).max(500),
   history: z.array(assistantConversationTurnSchema).max(6).optional(),
   preferredMode: z.enum(['AUTO', 'RULE_BASED_LOCAL']).optional(),
+  syntheticFixtureId: z.string().trim().min(2).max(80).optional(),
 });
 export type SupportAssistantQuery = z.infer<typeof supportAssistantQuerySchema>;
 
@@ -69,6 +80,7 @@ export const supportAssistantResponseSchema = z.object({
   answerTr: z.string(),
   matchedTopic: z.string().nullable(),
   inferenceMode: assistantInferenceModeSchema,
+  outcomeKind: assistantOutcomeKindSchema.optional(),
   modelName: z.string().nullable().optional(),
   modelNoteTr: z.string(),
   requiresHumanConfirmation: z.literal(true),
@@ -78,6 +90,7 @@ export const supportAssistantResponseSchema = z.object({
   fallbackReason: z.string().nullable().optional(),
   guardrailFlags: z.array(z.string()).optional(),
   toolsUsed: z.array(z.string()).optional(),
+  deniedTools: z.array(z.string()).optional(),
   retrievedSources: z.array(assistantRetrievedSourceSchema).optional(),
   syntheticDataOnly: z.boolean().optional(),
   latencyMs: z.number().int().nonnegative().optional(),
@@ -87,6 +100,7 @@ export type SupportAssistantResponse = z.infer<typeof supportAssistantResponseSc
 export const supportAssistantStatusSchema = z.object({
   remoteEnabled: z.boolean(),
   remoteConfigured: z.boolean(),
+  remoteSyntheticOnly: z.literal(true),
   remoteAllowedModels: z.array(remoteOllamaModelSchema),
   remoteConfiguredModel: remoteOllamaModelSchema.nullable(),
   localConfiguredModel: z.string().nullable(),

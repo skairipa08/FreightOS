@@ -95,12 +95,14 @@ interface AssistantAnswer {
   answerTr: string;
   matchedTopic?: string | null;
   inferenceMode: 'OLLAMA_REMOTE' | 'OLLAMA_LOCAL' | 'RULE_BASED_LOCAL';
+  outcomeKind?: 'REMOTE_MODEL_ANSWER' | 'LOCAL_MODEL_ANSWER' | 'SAFETY_REFUSAL' | 'UNSUPPORTED_ACTION_REFUSAL' | 'FALLBACK_RULE_BASED' | 'RULE_BASED_DIRECT';
   modelName?: string | null;
   modelNoteTr: string;
   citations?: string[];
   fallbackReason?: string | null;
   guardrailFlags?: string[];
   toolsUsed?: string[];
+  deniedTools?: string[];
   syntheticDataOnly?: boolean;
   latencyMs?: number;
 }
@@ -108,6 +110,7 @@ interface AssistantAnswer {
 interface AssistantStatusInfo {
   remoteEnabled: boolean;
   remoteConfigured: boolean;
+  remoteSyntheticOnly?: true;
   remoteAllowedModels: string[];
   remoteConfiguredModel: string | null;
   localConfiguredModel: string | null;
@@ -1062,8 +1065,16 @@ export function OperationsHubTr() {
                     {msg.meta && (
                       <div className="text-xs space-y-1 pt-1 border-t" style={{ borderColor: 'var(--fos-border-subtle)', color: 'var(--fos-text-muted)' }}>
                         <p>{msg.meta.modelNoteTr}</p>
+                        {msg.meta.outcomeKind && (
+                          <p>Sonuç türü: <code>{msg.meta.outcomeKind}</code></p>
+                        )}
                         {msg.meta.fallbackReason && (
                           <p>Fallback / Durum: <code>{msg.meta.fallbackReason}</code></p>
+                        )}
+                        {msg.meta.deniedTools && msg.meta.deniedTools.length > 0 && (
+                          <p style={{ color: 'var(--fos-warning)' }}>
+                            Yetki nedeniyle engellenen araçlar: <code>{msg.meta.deniedTools.join(', ')}</code>
+                          </p>
                         )}
                         {msg.meta.guardrailFlags && msg.meta.guardrailFlags.length > 0 && (
                           <p style={{ color: 'var(--fos-warning)' }}>
