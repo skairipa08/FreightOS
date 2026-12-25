@@ -828,3 +828,17 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Korunan birleştirilmemiş dallar:** `origin/codex/kratos-lead-engine` (`431a13d` — önceki `bfed75a` kaydı güncellendi), `origin/global_localization_turkish_policy` (`e64ff41`), `origin/integration/master-stabilization-v1` (`bf3a553`).
 - **Doğrulama:** `pnpm build` (8/8, `web` 55/55), `pnpm typecheck`, `pnpm lint`, `pnpm test` (`185/185`), `format-tr.unit.test.mjs` (`1/1`), Python Valhalla (`9/9`) **PASS**. Docker Linux motoru kapalı olduğundan yerel Docker Valhalla/DB/E2E çalıştırılmadı.
 - **Kapı durumu:** `LIVE_DATA_PRODUCTION_GATE=false`, ticari yayın kararı **NO-GO**. Ayrıntılar: [FINAL-INTEGRATION-20261221.md](docs/audits/FINAL-INTEGRATION-20261221.md).
+
+### 2026-12-25T21:58:00+03:00 · Antigravity · MAP-01 · AVAILABLE
+
+- **Dal:** `real_world_3d_mapping` (taban: `2826ee7`).
+- **Durum:** Yerel demo **PASS**, üretim dağıtımı **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`, ODbL/CC-BY hukuki onayı ve canlı GPS/trafik/DEM açık).
+- **Tamamlananlar:**
+  - `infrastructure/map-tiles/build_vector_tiles.py` & `README.md`: Mevcut doğrulanmış Geofabrik `turkey-latest.osm.pbf` (`MD5: a1a01197...`) üzerinden `duzce-sakarya.pmtiles` (`18,99 MiB`, `12.028` tile, `z0–z15`, Git dışı `D:/FreightOS-map-data/`).
+  - Self-hosted Türkçe SIL OFL Noto Sans PBF glifler (`apps/web/public/map-fonts/`).
+  - HTTP Range Request PMTiles sunucusu (`/api/map-tiles/[file]`, `/api/map-tiles/health`) ve SSRF korumalı loopback Valhalla 3.9.3 proxy (`/api/map-routing/demo`).
+  - Birleşik `FreightOSMap` (2D/3D, 3D OSM binaları, lazy-loaded Three.js 3D eklemli TIR, oynatma/timeline/kamera takip) + `/map-demo`.
+  - Eski SVG `route-map.tsx` ve `/turkey-roads.geojson` tabanlı `pilot-map.tsx` değiştirildi; `overview.tsx`, `fleet.tsx`, `trips.tsx` entegre edildi.
+- **Doğrulama:** `node --test scripts/test-map-playback.mjs` (**8/8**), `pnpm --filter web lint` (**0/0**), `pnpm build` (**7/7**, 57/57 rota), `pnpm typecheck` (**12/12**), `pnpm test:e2e tests/e2e/map-demo.spec.ts` (**1/1**, 6 görsel kanıt `docs/screenshots/map-01/`).
+- **Bağımsız Denetim:** [docs/MAP_01_INDEPENDENT_AUDIT_TR.md](docs/MAP_01_INDEPENDENT_AUDIT_TR.md) (6 yüksek/kritik bulgu tespit edilip kapatıldı).
+- **Push / PR:** Yerel dalda tutuldu; kullanıcı onayı olmadan `main`'e merge veya push yapılmadı.

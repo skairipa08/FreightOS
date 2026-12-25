@@ -299,6 +299,10 @@ Mevcut `@freightos/routing`, CPIE, `ServiceMeterEvent`, `LocalMail` ve `driver-p
 
 `origin/codex/rc-03` (`c1fb7bc`) tabanında izole `codex/rc-04` dalı oluşturuldu. PR-01–07 ve RC-01–03 ataları ile `e911205` entegrasyon testi doğrulandı; `kaynaklar/RC-02.1/` satın alma paketi (PDF, Excel, kaynaklar ve kontrol listesi) ile `.env.production.example` (gizli bilgi içermeyen şablon) sürümlendi. Ticari ve yasal yayın kapıları **NO-GO** olarak korunmaktadır.
 
+## MAP-01 · Gerçek Dünya 3D Harita ve Düzce–Sakarya Demo · 25 Aralık 2026
+
+Self-hosted OSM → Planetiler → PMTiles (`duzce-sakarya-omt-a1a01197`, `z0–z15`, 12.028 tile, `18,99 MiB`, HTTP `206` Range), self-hosted Türkçe SIL OFL Noto Sans PBF glifler, loopback Valhalla 3.9.3 demo proxy (`/api/map-routing/demo`), birleşik `FreightOSMap` (2D/3D, 3D binalar, lazy-loaded Three.js 3D TIR oynatımı) ve `/map-demo` tamamlandı. `route-map.tsx` (eski SVG), `pilot-map.tsx` (eski `/turkey-roads.geojson`), `overview.tsx`, `fleet.tsx` ve `trips.tsx` birleşik altyapıya bağlandı. `scripts/test-map-playback.mjs` (8/8), `web lint` (0/0), `pnpm build` (7/7), `pnpm typecheck` (12/12) ve `tests/e2e/map-demo.spec.ts` (1/1, 6 ekran görüntüsü) **PASS**. Canlı GPS ve arazi DEM bağlı değildir; üretim kapıları **NO-GO**. [Bağımsız Türkçe Denetim](MAP_01_INDEPENDENT_AUDIT_TR.md)
+
 ## RC-04 · Otonom yayın hazırlığı denetim paketi · 20 Aralık 2026
 
 ## LD-05/06 · Trafik, Hava Durumu ve Dinamik CPIE · 20 Aralık 2026

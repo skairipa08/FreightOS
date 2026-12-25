@@ -1,5 +1,9 @@
 # Changelog
 
+## [MAP-01](MAP_01_INDEPENDENT_AUDIT_TR.md) · 2026-12-25
+
+Self-hosted **OpenStreetMap → Planetiler → PMTiles** vektör harita altyapısı (Düzce–Sakarya `z0–z15`, 12.028 tile, `18,99 MiB`, Marmara/Türkiye genişletilebilir), HTTP Range sunucusu (`/api/map-tiles/[file]`), loopback Valhalla 3.9.3 demo proxy (`/api/map-routing/demo`), birleşik `FreightOSMap` (2D/3D, gerçek OSM 3D bina ekstrüzyonları, Türkçe SIL OFL glif etiketler, lazy-loaded Three.js 3D TIR oynatımı) ve `/map-demo` rotası eklendi. Eski SVG `route-map.tsx` ve `/turkey-roads.geojson` tabanlı `pilot-map.tsx` birleşik vektör haritaya taşındı; `overview.tsx`, `fleet.tsx` ve `trips.tsx` entegre edildi. Üretim kapıları **NO-GO**.
+
 ## [Sprint 01–11 FINAL](audits/FINAL-INTEGRATION-20261221.md) · 2026-12-21
 
 PR #44–#54 ile denetim (`MAIN-AUDIT`), CI kör noktası ve önbellek izolasyonu düzeltmesi (`01-FIX`), yerel Windows başlatıcı doğrulaması (`LOCAL-SYNC`), canlı veri kaynak matrisi (`LD-07A`), KGM kapalı yol/araç kısıt fail-closed (`LD-07B`), istasyon yakıt doğrulama ve ikmal sıralaması (`LD-07C`), park/sınır bekleme (`LD-07D`), Türkçe `<html lang="tr">` ve `format-tr.ts` (`UI-TR`), DST uyumlu idempotent düzenli yükler (`REC-01`), pilot-kapalı sürücü/araç pazaryeri (`DRV-01`) ve `RULE_BASED_LOCAL` Türkçe destek asistanı (`OPS-01`) eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
