@@ -117,6 +117,15 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
   const [monthlyFixed, setMonthlyFixed] = useState('0');
 
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
+  const [periodFrom, setPeriodFrom] = useState('');
+  const [periodTo, setPeriodTo] = useState('');
+  const [csvErrors, setCsvErrors] = useState<string[]>([]);
+  const [csvPreviewCount, setCsvPreviewCount] = useState(0);
+  const [csvPayload, setCsvPayload] = useState<{
+    orders: Array<{ orderId: string; customerId: string; weightKg: number; pallets: number; requiredEquipment: string; requiresColdChain: boolean; pickupWindowStartIso: string; pickupWindowEndIso: string; deliveryWindowEndIso: string; revenue: string }>;
+    originalAssignments: Array<{ orderId: string; vehicleId: string; emptyApproachKm: number; loadedKm: number; estimatedMinutes: number; fuelLitres: string; tollAmount: string; tollComplete: boolean; routeVerified: boolean; pickupAtIso: string; arrivalAtIso: string }>;
+    proposedAssignments: Array<{ orderId: string; vehicleId: string; emptyApproachKm: number; loadedKm: number; estimatedMinutes: number; fuelLitres: string; tollAmount: string; tollComplete: boolean; routeVerified: boolean; pickupAtIso: string; arrivalAtIso: string }>;
+  } | null>(null);
   const [startOdo, setStartOdo] = useState('10000');
   const [partialOdo, setPartialOdo] = useState('10400');
   const [partialLitres, setPartialLitres] = useState('100');
@@ -132,8 +141,14 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
     queryFn: ({ signal }) => request('/re-intelligence/finance/savings-radar', savingsSchema, { organizationId, signal }),
   });
   const profitability = useQuery({
-    queryKey: [...queryKey, 're-profitability'],
-    queryFn: ({ signal }) => request('/re-intelligence/finance/customer-profitability', profitabilitySchema, { organizationId, signal }),
+    queryKey: [...queryKey, 're-profitability', periodFrom, periodTo],
+    queryFn: ({ signal }) => {
+      const qs = new URLSearchParams();
+      if (periodFrom) qs.set('from', periodFrom);
+      if (periodTo) qs.set('to', periodTo);
+      const q = qs.toString();
+      return request(`/re-intelligence/finance/customer-profitability${q ? `?${q}` : ''}`, profitabilitySchema, { organizationId, signal });
+    },
   });
   const actions = useQuery({
     queryKey: [...queryKey, 're-actions'],
@@ -185,6 +200,118 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
       }),
   });
 
+  const dispatchCompareResultSchema = z.object({
+    evidenceMode: z.string(),
+    comparable: z.boolean(),
+    requiresOperatorApproval: z.boolean(),
+    deltas: z.object({
+      costDelta: z.string().nullable(),
+      marginDelta: z.string().nullable(),
+      emptyKmDelta: z.number().nullable(),
+    }),
+    original: z.object({ totals: z.object({ cost: z.string(), revenue: z.string(), margin: z.string(), emptyKm: z.number() }), unassigned: z.array(z.object({ orderId: z.string(), reason: z.string() })) }),
+    proposed: z.object({ totals: z.object({ cost: z.string(), revenue: z.string(), margin: z.string(), emptyKm: z.number() }), unassigned: z.array(z.object({ orderId: z.string(), reason: z.string() })) }),
+  });
+
+  const dispatchCompare = useMutation({
+    mutationFn: () => {
+      if (!csvPayload || !effectiveVehicleId) throw new Error('MISSING_CSV_OR_VEHICLE');
+      return request('/re-intelligence/dispatch/compare', dispatchCompareResultSchema, {
+        organizationId,
+        method: 'POST',
+        body: {
+          assumptions: {
+            snapshotId: `ui-${Date.now()}`,
+            frozenDateIso: new Date().toISOString().slice(0, 10),
+            currency: baseCur,
+            fuelPricePerLitre: '48.00',
+            driverCostPerHour: '300.00',
+            fxDigest: 'ui-manual-scenario',
+            tollTariffVersion: 'MANUAL_SCENARIO',
+          },
+          vehicles: [{
+            vehicleId: effectiveVehicleId,
+            plate: vehicles.data?.items.find(v => v.id === effectiveVehicleId)?.plate ?? 'ARAC',
+            maxPayloadKg: 24000,
+            maxPallets: 33,
+            equipmentTypes: ['CURTAINSIDER', 'REEFER'],
+            supportsColdChain: true,
+            availableShiftMinutes: 540,
+          }],
+          orders: csvPayload.orders,
+          originalAssignments: csvPayload.originalAssignments.map(a => ({ ...a, vehicleId: effectiveVehicleId })),
+          proposedAssignments: csvPayload.proposedAssignments.map(a => ({ ...a, vehicleId: effectiveVehicleId })),
+        },
+      });
+    },
+  });
+
+  const handleDownloadTemplate = () => {
+    const csv = [
+      'orderId,customerId,weightKg,pallets,equipment,coldChain,revenue,origEmptyKm,propEmptyKm,loadedKm,minutes,fuelLitres,tollAmount',
+      'ORD-1,CUST-A,12000,18,CURTAINSIDER,false,25000,80,25,350,240,120,1200',
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'freightos-dispatch-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCsvUpload = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 1_048_576) {
+      setCsvErrors(['Dosya boyutu 1 MB sınırını aşıyor.']);
+      return;
+    }
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length < 2 || lines.length > 201) {
+      setCsvErrors(['CSV dosyası 1 başlık ve 1–200 veri satırı içermelidir.']);
+      return;
+    }
+    const errs: string[] = [];
+    const orders: NonNullable<typeof csvPayload>['orders'] = [];
+    const orig: NonNullable<typeof csvPayload>['originalAssignments'] = [];
+    const prop: NonNullable<typeof csvPayload>['proposedAssignments'] = [];
+    const seen = new Set<string>();
+    const day = new Date().toISOString().slice(0, 10);
+
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i]!.split(',').map(c => c.trim());
+      if (cols.length < 13) { errs.push(`Satır ${i + 1}: eksik sütun (${cols.length}/13).`); continue; }
+      const [orderId, customerId, wStr, pStr, equip, coldStr, revStr, oeStr, peStr, lStr, mStr, fStr, tStr] = cols;
+      if (!orderId || seen.has(orderId)) { errs.push(`Satır ${i + 1}: geçersiz veya mükerrer orderId.`); continue; }
+      seen.add(orderId);
+      const w = Number(wStr); const p = Number(pStr); const oe = Number(oeStr); const pe = Number(peStr);
+      const l = Number(lStr); const m = Number(mStr);
+      if (!Number.isFinite(w) || w <= 0 || !Number.isFinite(l) || l < 0 || !Number.isFinite(m) || m < 0) {
+        errs.push(`Satır ${i + 1}: geçersiz sayısal değer.`); continue;
+      }
+      orders.push({
+        orderId, customerId: customerId || 'UNKNOWN', weightKg: w, pallets: Math.max(0, Math.round(p)),
+        requiredEquipment: equip || 'CURTAINSIDER', requiresColdChain: coldStr === 'true',
+        pickupWindowStartIso: `${day}T06:00:00Z`, pickupWindowEndIso: `${day}T10:00:00Z`,
+        deliveryWindowEndIso: `${day}T20:00:00Z`, revenue: revStr || '0',
+      });
+      orig.push({
+        orderId, vehicleId: '', emptyApproachKm: oe, loadedKm: l, estimatedMinutes: Math.round(m),
+        fuelLitres: fStr || '0', tollAmount: tStr || '0', tollComplete: true, routeVerified: true,
+        pickupAtIso: `${day}T07:00:00Z`, arrivalAtIso: `${day}T14:00:00Z`,
+      });
+      prop.push({
+        orderId, vehicleId: '', emptyApproachKm: pe, loadedKm: l, estimatedMinutes: Math.round(m),
+        fuelLitres: fStr || '0', tollAmount: tStr || '0', tollComplete: true, routeVerified: true,
+        pickupAtIso: `${day}T07:00:00Z`, arrivalAtIso: `${day}T13:00:00Z`,
+      });
+    }
+    setCsvErrors(errs);
+    setCsvPreviewCount(orders.length);
+    setCsvPayload(orders.length > 0 ? { orders, originalAssignments: orig, proposedAssignments: prop } : null);
+  };
+
   return (
     <div className="private-stack">
       <section className="private-panel">
@@ -208,6 +335,10 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
 
       <section className="private-panel">
         <h2>Müşteri Kârlılığı ve Defter Mutabakatı</h2>
+        <div className="private-form-grid">
+          <FormField label="Başlangıç Tarihi"><input type="date" value={periodFrom} onChange={e => setPeriodFrom(e.target.value)} /></FormField>
+          <FormField label="Bitiş Tarihi"><input type="date" value={periodTo} onChange={e => setPeriodTo(e.target.value)} /></FormField>
+        </div>
         {profitability.isPending ? (
           <p className="finance-meta">Hesaplanıyor…</p>
         ) : profitability.error ? (
@@ -320,6 +451,33 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
             ) : null}
           </>
         )}
+      </section>
+
+      <section className="private-panel">
+        <h2>Sefer Planı CSV İçe Aktarma ve Karşılaştırma (Senaryo · İnsan Onayı Zorunlu)</h2>
+        <p className="finance-meta">CSV yükle → doğrula → önizle → orijinal/önerilen maliyet karşılaştır. Otomatik sefer ataması yapılmaz.</p>
+        <div className="private-actions">
+          <Button type="button" className="secondary" onClick={handleDownloadTemplate}>Şablon CSV İndir</Button>
+          <input type="file" accept=".csv,text/csv" aria-label="CSV sefer planı dosyası" onChange={e => void handleCsvUpload(e.target.files?.[0])} />
+          <Button type="button" onClick={() => dispatchCompare.mutate()} disabled={!csvPayload || !effectiveVehicleId || dispatchCompare.isPending}>
+            {dispatchCompare.isPending ? 'Karşılaştırılıyor…' : 'Planları Karşılaştır'}
+          </Button>
+        </div>
+        {csvPreviewCount > 0 ? <p className="finance-meta">Doğrulanan önizleme satırı: <strong>{csvPreviewCount}</strong></p> : null}
+        {csvErrors.length > 0 ? (
+          <ul className="finance-meta">{csvErrors.map(err => <li key={err}>{err}</li>)}</ul>
+        ) : null}
+        {dispatchCompare.error ? <p className="finance-meta">Karşılaştırma başarısız oldu.</p> : null}
+        {dispatchCompare.data ? (
+          <dl className="finance-compact">
+            <div><dt>Orijinal Boş KM</dt><dd>{dispatchCompare.data.original.totals.emptyKm} km</dd></div>
+            <div><dt>Önerilen Boş KM</dt><dd>{dispatchCompare.data.proposed.totals.emptyKm} km</dd></div>
+            <div><dt>Boş KM Farkı</dt><dd>{dispatchCompare.data.deltas.emptyKmDelta ?? '—'} km</dd></div>
+            <div><dt>Maliyet Farkı</dt><dd>{dispatchCompare.data.deltas.costDelta ?? '—'} {baseCur}</dd></div>
+            <div><dt>Kanıt Modu</dt><dd><code>{dispatchCompare.data.evidenceMode}</code></dd></div>
+            <div><dt>Atanamayan</dt><dd>{dispatchCompare.data.proposed.unassigned.length}</dd></div>
+          </dl>
+        ) : null}
       </section>
 
       <section className="private-panel">

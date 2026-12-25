@@ -367,26 +367,36 @@ class ReIntelligenceController {
     };
   }
 
-  // GATE 2 Savings Radar: requires EXPLICIT selected baseline & alternative snapshot identities,
-  // FULL comparable economicScope, matching currency, AND real FinanceReconciliation records!
+  // GATE 2 Savings Radar (RE-AUD-68..75 hardened):
+  // - Validates actual FinanceReconciliation status (not mere row existence).
+  // - Normalizes mixed currencies using canonical dated server FxRateRecord before summing.
   @Get('finance/savings-radar')
   @OrganizationAccess('finance-read')
   async getSavingsRadar(@Req() req: ApiRequest) {
     const organizationId = req.get('x-organization-id') ?? '';
-    const completedTrips = await this.db.trip.findMany({
-      where: { organizationId, status: 'COMPLETED' },
-      select: {
-        id: true,
-        reference: true,
-        financeReconciliations: { select: { id: true } },
-        financeEntries: { where: { reversedAt: null, kind: 'COST' }, select: { id: true, amount: true, currency: true } },
-        routeSnapshots: {
-          orderBy: { createdAt: 'asc' },
-          select: { id: true, parentSnapshotId: true, currency: true, responseSnapshot: true },
+    const [org, completedTrips, fxRows] = await Promise.all([
+      this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
+      this.db.trip.findMany({
+        where: { organizationId, status: 'COMPLETED' },
+        select: {
+          id: true,
+          reference: true,
+          deliveredAt: true,
+          financeReconciliations: { select: { id: true, details: true, createdAt: true } },
+          financeEntries: { where: { reversedAt: null, kind: 'COST' }, select: { id: true, amount: true, currency: true, transactionOn: true } },
+          routeSnapshots: {
+            orderBy: { createdAt: 'asc' },
+            select: { id: true, parentSnapshotId: true, currency: true, responseSnapshot: true, createdAt: true },
+          },
         },
-      },
-    });
+      }),
+      this.db.fxRateRecord.findMany({
+        orderBy: { rateDate: 'desc' },
+        select: { currencyCode: true, rateDate: true, unit: true, forexSelling: true, forexBuying: true, provider: true, bulletinNo: true },
+      }),
+    ]);
 
+    const baseCurrency = (org?.currency ?? 'TRY').trim().toUpperCase();
     const entries: Array<{
       savingsEventKey: string;
       kind: 'REALIZED' | 'VERIFIED_POTENTIAL' | 'HYPOTHETICAL';
@@ -397,6 +407,7 @@ class ReIntelligenceController {
     }> = [];
 
     let qualifiedBaselinePairs = 0;
+    let missingFxSkipped = 0;
     for (const trip of completedTrips) {
       const baselineSnap = trip.routeSnapshots.find(s => s.parentSnapshotId === null);
       if (!baselineSnap) continue;
@@ -414,30 +425,39 @@ class ReIntelligenceController {
       if (typeof baseEcon.totalCost !== 'string' || typeof revEcon.totalCost !== 'string') continue;
 
       qualifiedBaselinePairs++;
-      const plannedSaving = decimal(baseEcon.totalCost).sub(decimal(revEcon.totalCost));
-      if (plannedSaving.lte(0)) continue;
+      const plannedSavingOrig = decimal(baseEcon.totalCost).sub(decimal(revEcon.totalCost));
+      if (plannedSavingOrig.lte(0)) continue;
 
-      const hasRealReconciliation = trip.financeReconciliations.length > 0 && trip.financeEntries.length > 0;
+      const snapDay = (trip.deliveredAt ?? altSnap.createdAt).toISOString().slice(0, 10);
+      const validReconciliation = trip.financeReconciliations.some(rec => {
+        const d = (rec.details ?? {}) as Record<string, unknown>;
+        return d.status !== 'DISPUTED' && d.status !== 'FAILED' && d.complete !== false;
+      });
+      const hasRealReconciliation = validReconciliation && trip.financeEntries.length > 0;
       const sameCurrencyCosts = trip.financeEntries.every(e => e.currency.trim().toUpperCase() === baselineSnap.currency.trim().toUpperCase());
 
       if (hasRealReconciliation && sameCurrencyCosts) {
         const actualCost = trip.financeEntries.reduce((acc, e) => acc.add(e.amount.toString()), decimal(0));
-        const realizedSaving = decimal(baseEcon.totalCost).sub(actualCost);
-        if (realizedSaving.gt(0)) {
+        const realizedOrig = decimal(baseEcon.totalCost).sub(actualCost);
+        if (realizedOrig.gt(0)) {
+          const conv = convertViaCanonicalFx(realizedOrig, baselineSnap.currency, baseCurrency, snapDay, fxRows);
+          if (!conv) { missingFxSkipped++; continue; }
           entries.push({
             savingsEventKey: `trip:${trip.id}:pair:${baselineSnap.id}->${altSnap.id}`,
             kind: 'REALIZED',
-            amount: money(realizedSaving),
+            amount: money(conv.converted),
             serverBaselineSnapshotId: baselineSnap.id,
             completedTripActualId: trip.id,
             ledgerReconciled: true,
           });
         }
       } else {
+        const conv = convertViaCanonicalFx(plannedSavingOrig, baselineSnap.currency, baseCurrency, snapDay, fxRows);
+        if (!conv) { missingFxSkipped++; continue; }
         entries.push({
           savingsEventKey: `trip:${trip.id}:pair:${baselineSnap.id}->${altSnap.id}`,
           kind: 'VERIFIED_POTENTIAL',
-          amount: money(plannedSaving),
+          amount: money(conv.converted),
           serverBaselineSnapshotId: baselineSnap.id,
           completedTripActualId: null,
           ledgerReconciled: false,
@@ -448,9 +468,11 @@ class ReIntelligenceController {
     if (qualifiedBaselinePairs === 0) {
       return {
         evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
+        baseCurrency,
         coverageStatus: 'UNAVAILABLE' as const,
         completedTripsInspected: completedTrips.length,
         qualifiedBaselinePairs: 0,
+        missingFxSkipped: 0,
         realized: null,
         verifiedPotential: null,
         hypothetical: null,
@@ -461,11 +483,13 @@ class ReIntelligenceController {
     const radar = evaluateSavingsRadar(entries);
     return {
       evidenceSource: 'DATABASE_TENANT_SCOPED' as const,
-      coverageStatus: 'VERIFIED' as const,
+      baseCurrency,
+      coverageStatus: missingFxSkipped > 0 ? ('PARTIAL' as const) : ('VERIFIED' as const),
       completedTripsInspected: completedTrips.length,
       qualifiedBaselinePairs,
+      missingFxSkipped,
       ...radar,
-      noteTr: 'Gerçekleşen tasarruf yalnızca doğrulanmış baz→alternatif çifti ve canonical finans mutabakatı bulunan seferlerden üretildi.',
+      noteTr: 'Gerçekleşen tasarruf yalnızca doğrulanmış baz→alternatif çifti, tarihli FX ve başarılı finans mutabakatı olan seferlerden üretildi.',
     };
   }
 
@@ -491,15 +515,27 @@ class ReIntelligenceController {
   // - Independent groupBy ledger reconciliation actually verified against originalCurrencyTotals!
   @Get('finance/customer-profitability')
   @OrganizationAccess('finance-read')
-  async getCustomerProfitability(@Req() req: ApiRequest, @Query('page') pageRaw?: string, @Query('limit') limitRaw?: string) {
+  async getCustomerProfitability(
+    @Req() req: ApiRequest,
+    @Query('page') pageRaw?: string,
+    @Query('limit') limitRaw?: string,
+    @Query('from') fromRaw?: string,
+    @Query('to') toRaw?: string,
+  ) {
     const organizationId = req.get('x-organization-id') ?? '';
     const page = Math.max(1, Number.parseInt(pageRaw ?? '1', 10) || 1);
     const limit = Math.min(200, Math.max(1, Number.parseInt(limitRaw ?? '100', 10) || 100));
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    const fromDate = fromRaw && dateRe.test(fromRaw) ? new Date(`${fromRaw}T00:00:00Z`) : null;
+    const toDate = toRaw && dateRe.test(toRaw) ? new Date(`${toRaw}T00:00:00Z`) : null;
+    const txDateFilter = (fromDate || toDate)
+      ? { ...(fromDate ? { gte: fromDate } : {}), ...(toDate ? { lte: toDate } : {}) }
+      : undefined;
 
     const [org, entries, ledgerGroupBy, invoices, fxRows] = await Promise.all([
       this.db.organization.findUnique({ where: { id: organizationId }, select: { currency: true } }),
       this.db.financeEntry.findMany({
-        where: { organizationId, reversedAt: null },
+        where: { organizationId, reversedAt: null, ...(txDateFilter ? { transactionOn: txDateFilter } : {}) },
         select: {
           kind: true,
           category: true,
@@ -511,11 +547,11 @@ class ReIntelligenceController {
       }),
       this.db.financeEntry.groupBy({
         by: ['kind', 'currency'],
-        where: { organizationId, reversedAt: null },
+        where: { organizationId, reversedAt: null, ...(txDateFilter ? { transactionOn: txDateFilter } : {}) },
         _sum: { amount: true },
       }),
       this.db.receivableInvoice.findMany({
-        where: { organizationId, status: { not: 'CANCELLED' } },
+        where: { organizationId, status: { not: 'CANCELLED' }, ...(txDateFilter ? { issuedOn: txDateFilter } : {}) },
         select: {
           customerName: true,
           amount: true,
@@ -712,6 +748,7 @@ class ReIntelligenceController {
     return {
       evidenceSource: 'DATABASE_CANONICAL_LEDGER' as const,
       baseCurrency,
+      reportingPeriod: { from: fromRaw && dateRe.test(fromRaw) ? fromRaw : null, to: toRaw && dateRe.test(toRaw) ? toRaw : null },
       coverageStatus: hasUnconverted ? ('PARTIAL' as const) : ('FULL' as const),
       pagination: { page, limit, total: result.customers.length },
       truncated: result.customers.length > start + limit,
