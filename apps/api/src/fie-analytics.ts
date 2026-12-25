@@ -151,7 +151,7 @@ export async function processFieOutbox(
     SELECT event_key, tenant, category_norm, title_norm, (event_at AT TIME ZONE 'UTC')::date AS event_day
     FROM fie_lifecycle_events_v2
     WHERE classification_pending = true
-    ORDER BY observed_at ASC
+    ORDER BY observed_at DESC
     LIMIT ${safeBatch}
     FOR UPDATE SKIP LOCKED
   `) as Array<{
@@ -744,6 +744,12 @@ export async function queryPlatformAggregates(
     throw new BadRequestException({
       code: 'FINE_GEO_BLOCKED',
       message: 'Platform geneli analitikte ilçe veya OSB kırılımı gizlilik nedeniyle kapalıdır.',
+    });
+  }
+  if (filter.q && filter.q.trim()) {
+    throw new BadRequestException({
+      code: 'FREE_TEXT_PROBE_BLOCKED',
+      message: 'Platform geneli analitikte serbest metin arama gizlilik nedeniyle kapalıdır.',
     });
   }
 

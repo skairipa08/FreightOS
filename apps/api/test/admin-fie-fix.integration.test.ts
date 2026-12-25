@@ -52,6 +52,7 @@ test('ADMIN-01-FIX: lifecycle dates, LOADING!=PICKED_UP, repost dedup, platform 
   createdOrgIds.push(org.id);
 
   process.env.BILLING_ADMIN_USER_IDS = adminUser.id;
+  process.env.ADMIN_JOBS_USER_IDS = adminUser.id;
   delete process.env.PLATFORM_ANALYTICS_ADMIN_USER_IDS;
 
   const http = supertest(app.getHttpServer());

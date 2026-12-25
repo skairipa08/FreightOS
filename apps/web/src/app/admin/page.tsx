@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Atlas } from './map';
 import { Intelligence } from './intelligence';
+import { ManagementPanel } from './management';
 import {
   sample,
   download,
@@ -49,6 +50,9 @@ const tabs = [
   'Altyapı',
   'Ürün',
   'Yük zekâsı',
+  'Simülatör',
+  'Kararlar',
+  'Raporlar',
 ];
 
 const modules = [
@@ -78,6 +82,9 @@ const missing = [
   'Kabul oranı hunisi',
   'Yedekleme ve depo kotası',
   'Sürüm kapı değişiklikleri',
+  '',
+  '',
+  '',
   '',
 ];
 
@@ -630,7 +637,13 @@ export default function Admin() {
               {tabs[tab]}
               <span>{data.status}</span>
             </h2>
-            {tab === 11 ? (
+            {tab === 12 ? (
+              <ManagementPanel mode="simulator" org={org} demo={demo} />
+            ) : tab === 13 ? (
+              <ManagementPanel mode="decisions" org={org} demo={demo} />
+            ) : tab === 14 ? (
+              <ManagementPanel mode="reports" org={org} demo={demo} />
+            ) : tab === 11 ? (
               <Intelligence
                 rows={history}
                 asOf={data.asOf}
@@ -697,6 +710,15 @@ export default function Admin() {
                       <b>{d._count}</b>
                     </p>
                   ))}
+                {tab === 4 && (
+                  <ManagementPanel mode="profiles" org={org} demo={demo} />
+                )}
+                {tab === 5 && (
+                  <ManagementPanel mode="finance" org={org} demo={demo} />
+                )}
+                {tab === 10 && (
+                  <ManagementPanel mode="features" org={org} demo={demo} />
+                )}
                 {tab === 5 && (
                   <>
                     <p className="subhead">Kurum sefer defteri (GMV / tenant)</p>

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   Header,
@@ -9,14 +10,18 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { requireAdminPermission } from './admin-auth';
 import { METRIC_DEFINITIONS } from './admin-saas-metrics';
 import { HANDLING_CONSTRAINTS, VEHICLE_TRAILER_TAXONOMY } from './admin-vehicle-taxonomy';
+import { AuthorizationModule, OrganizationAccess } from './authorization';
+import { DatabaseModule } from './database';
+import { FieOutboxWorker } from './fie-outbox-worker';
 import { SchemaPipe, type ApiRequest } from './http';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
-import { requireTrustAdmin } from './trust-security';
+import { requireDualApproval } from './trust-security';
 
 const domainEventSchema = z.strictObject({
   idempotencyKey: z.string().trim().min(4).max(160),
@@ -37,12 +42,9 @@ const domainEventSchema = z.strictObject({
   entityId: z.string().trim().max(120).optional(),
   occurredAt: z.iso.datetime(),
   provenance: z
-    .enum(['LIVE_TRANSACTIONAL', 'BACKFILL', 'MANUAL_WITH_EVIDENCE', 'CORRECTION', 'REVERSAL'])
-    .default('LIVE_TRANSACTIONAL'),
+    .enum(['BACKFILL', 'MANUAL_WITH_EVIDENCE', 'CORRECTION', 'REVERSAL'])
+    .default('MANUAL_WITH_EVIDENCE'),
   reversesEventId: z.uuid().nullable().optional(),
-  isDemo: z.boolean().default(false),
-  isTest: z.boolean().default(false),
-  isAdmin: z.boolean().default(false),
   currency: z.string().trim().length(3).toUpperCase().nullable().optional(),
   amountNumeric: z.string().regex(/^-?\d+(?:\.\d{1,4})?$/).nullable().optional(),
   taxBasis: z.enum(['NET', 'GROSS', 'EXEMPT', 'UNSPECIFIED']).default('UNSPECIFIED'),
@@ -57,6 +59,7 @@ const journalEntrySchema = z.strictObject({
   entryDate: z.iso.date(),
   cashDate: z.iso.date().nullable().optional(),
   description: z.string().trim().min(3).max(300),
+  reason: z.string().trim().min(3).max(240).optional(),
   currency: z.string().trim().length(3).toUpperCase(),
   taxBasis: z.enum(['NET', 'GROSS', 'EXEMPT']),
   fxRate: z.string().regex(/^\d+(?:\.\d{1,8})?$/).nullable().optional(),
@@ -98,6 +101,28 @@ const reconciliationSchema = z.strictObject({
   evidenceRef: z.string().trim().max(160).optional(),
 });
 
+const periodLockSchema = z.strictObject({
+  periodMonth: z.iso.date(),
+  currency: z.string().trim().length(3).toUpperCase(),
+  reason: z.string().trim().min(5).max(240),
+});
+
+const invoiceSchema = z.strictObject({
+  idempotencyKey: z.string().trim().min(4).max(160),
+  direction: z.enum(['RECEIVABLE', 'PAYABLE']),
+  invoiceNo: z.string().trim().min(2).max(64),
+  counterpartyName: z.string().trim().min(2).max(160),
+  organizationId: z.uuid().nullable().optional(),
+  issueDate: z.iso.date(),
+  dueDate: z.iso.date(),
+  currency: z.string().trim().length(3).toUpperCase(),
+  netAmount: z.string().regex(/^\d+(?:\.\d{1,4})?$/),
+  vatAmount: z.string().regex(/^\d+(?:\.\d{1,4})?$/).default('0'),
+  isAnnualPrepayment: z.boolean().default(false),
+  deferredMonths: z.number().int().min(1).max(60).nullable().optional(),
+  evidenceRef: z.string().trim().max(160).nullable().optional(),
+});
+
 const costAllocationSchema = z.strictObject({
   idempotencyKey: z.string().trim().min(4).max(160),
   periodMonth: z.iso.date(),
@@ -117,10 +142,8 @@ const periodQuerySchema = z.strictObject({
   dateTo: z.iso.date().optional(),
 });
 
-async function auditAdmin(tx: Prisma.TransactionClient, req: ApiRequest, kind: string, reference?: string) {
-  await requireTrustAdmin(tx, req);
-  const { userId, organizationId } = req.scope!;
-  await tx.securityEvent.create({ data: { actorId: userId, userId, organizationId, kind, reference } });
+function sha256(obj: unknown): string {
+  return createHash('sha256').update(JSON.stringify(obj)).digest('hex');
 }
 
 @Controller('admin')
@@ -132,7 +155,7 @@ export class AdminFoundationController {
   @OrganizationAccess('team')
   async definitions(@Req() req: ApiRequest) {
     return this.store.write(req, 'team', async (tx) => {
-      await auditAdmin(tx, req, 'ADMIN_METRIC_DEFINITIONS_READ');
+      await requireAdminPermission(tx, req, 'MANAGEMENT', 'ADMIN_METRIC_DEFINITIONS_READ');
       return {
         metrics: METRIC_DEFINITIONS,
         vehicleTrailerTaxonomy: VEHICLE_TRAILER_TAXONOMY,
@@ -148,7 +171,8 @@ export class AdminFoundationController {
     @Body(new SchemaPipe(domainEventSchema)) input: z.infer<typeof domainEventSchema>,
   ) {
     return this.store.write(req, 'team', async (tx) => {
-      await auditAdmin(tx, req, 'ADMIN_DOMAIN_EVENT_WRITE', input.domain);
+      // A03-03: dedicated DOMAIN_EVENTS permission; caller CANNOT self-label isDemo/isTest/LIVE_TRANSACTIONAL
+      await requireAdminPermission(tx, req, 'DOMAIN_EVENTS', 'ADMIN_DOMAIN_EVENT_WRITE', input.domain);
       const actorId = req.scope!.userId;
       const inserted = (await tx.$queryRaw`
         INSERT INTO admin_domain_events_v1 (
@@ -159,7 +183,7 @@ export class AdminFoundationController {
           ${input.idempotencyKey}, ${input.domain}, ${input.eventType}, ${actorId}::uuid,
           ${input.organizationId ?? null}::uuid, ${input.entityId ?? null},
           ${input.occurredAt}::timestamptz, ${input.provenance}, ${input.reversesEventId ?? null}::uuid,
-          ${input.isDemo}, ${input.isTest}, ${input.isAdmin},
+          false, false, false,
           ${input.currency ?? null}, ${input.amountNumeric ?? null}::numeric,
           ${input.taxBasis}, ${input.fxRate ?? null}::numeric, ${input.fxSource ?? null},
           ${input.fxDate ?? null}::date, ${JSON.stringify(input.payload)}::jsonb
@@ -168,11 +192,7 @@ export class AdminFoundationController {
         RETURNING event_id AS "eventId"
       `) as Array<{ eventId: string }>;
 
-      return {
-        ok: true,
-        deduplicated: inserted.length === 0,
-        eventId: inserted[0]?.eventId ?? null,
-      };
+      return { ok: true, deduplicated: inserted.length === 0, eventId: inserted[0]?.eventId ?? null };
     });
   }
 
@@ -181,7 +201,7 @@ export class AdminFoundationController {
   @OrganizationAccess('team')
   async pilotOutcomes(@Req() req: ApiRequest) {
     return this.store.write(req, 'team', async (tx) => {
-      await auditAdmin(tx, req, 'ADMIN_PILOT_OUTCOMES_READ');
+      await requireAdminPermission(tx, req, 'FINANCE_READ', 'ADMIN_PILOT_OUTCOMES_READ');
       const rows = await tx.$queryRaw`
         SELECT event_id AS "eventId", event_type AS "eventType", organization_id AS "organizationId",
                entity_id AS "entityId", occurred_at AS "occurredAt", provenance,
@@ -201,12 +221,16 @@ export class AdminFoundationController {
   @OrganizationAccess('team')
   async accounts(@Req() req: ApiRequest) {
     return this.store.write(req, 'team', async (tx) => {
-      await auditAdmin(tx, req, 'CORP_FINANCE_ACCOUNTS_READ');
+      await requireAdminPermission(tx, req, 'FINANCE_READ', 'CORP_FINANCE_ACCOUNTS_READ');
       return {
         separatedFromTenantGmv: true,
         accounts: await tx.$queryRaw`
           SELECT code, name, account_type AS "accountType", normal_side AS "normalSide", active
           FROM corp_ledger_accounts_v1 ORDER BY code ASC
+        `,
+        locks: await tx.$queryRaw`
+          SELECT period_month AS "periodMonth", currency, reason, locked_at AS "lockedAt"
+          FROM corp_period_locks_v1 ORDER BY period_month DESC LIMIT 36
         `,
       };
     });
@@ -218,7 +242,13 @@ export class AdminFoundationController {
     @Req() req: ApiRequest,
     @Body(new SchemaPipe(journalEntrySchema)) input: z.infer<typeof journalEntrySchema>,
   ) {
-    // Enforce exact balanced double-entry using Prisma.Decimal
+    if (input.fxRate && (!input.fxSource || !input.fxDate || new Prisma.Decimal(input.fxRate).lte(0))) {
+      throw new BadRequestException({
+        code: 'INVALID_FX_PROVENANCE',
+        message: 'Pozitif döviz kuru ile fxSource ve fxDate zorunludur.',
+      });
+    }
+
     let debitSum = new Prisma.Decimal(0);
     let creditSum = new Prisma.Decimal(0);
     for (const line of input.lines) {
@@ -240,45 +270,87 @@ export class AdminFoundationController {
       });
     }
 
+    const payloadHash = sha256({
+      entryDate: input.entryDate,
+      currency: input.currency,
+      taxBasis: input.taxBasis,
+      lines: input.lines,
+    });
+
     return this.store.write(req, 'team', async (tx) => {
-      await auditAdmin(tx, req, 'CORP_FINANCE_JOURNAL_CREATE', input.idempotencyKey);
+      await requireAdminPermission(tx, req, 'FINANCE_WRITE', 'CORP_FINANCE_JOURNAL_CREATE', input.idempotencyKey);
+      if (input.reversesEntryId) {
+        await requireDualApproval(tx, req, 'billing', { action: 'reverse-journal', reversesEntryId: input.reversesEntryId });
+      }
       const actorId = req.scope!.userId;
-      const inserted = (await tx.$queryRaw`
+
+      const existing = (await tx.$queryRaw`
+        SELECT id, payload_hash AS "payloadHash" FROM corp_journal_entries_v1
+        WHERE idempotency_key = ${input.idempotencyKey}
+      `) as Array<{ id: string; payloadHash: string | null }>;
+
+      if (existing.length > 0) {
+        if (existing[0].payloadHash && existing[0].payloadHash !== payloadHash) {
+          throw new ConflictException({
+            code: 'IDEMPOTENCY_CONFLICT',
+            message: 'Aynı idempotencyKey farklı bir yevmiye içeriği ile yeniden kullanılamaz.',
+          });
+        }
+        return { ok: true, deduplicated: true, entryId: existing[0].id };
+      }
+
+      const [created] = (await tx.$queryRaw`
         INSERT INTO corp_journal_entries_v1 (
-          idempotency_key, entry_date, cash_date, description, currency, tax_basis,
+          idempotency_key, payload_hash, entry_date, cash_date, description, reason, currency, tax_basis,
           fx_rate, fx_source, fx_date, is_founder_funded, is_refund,
           is_annual_prepayment, deferred_months, evidence_ref, reverses_entry_id, created_by
         ) VALUES (
-          ${input.idempotencyKey}, ${input.entryDate}::date, ${input.cashDate ?? null}::date,
-          ${input.description}, ${input.currency}, ${input.taxBasis},
+          ${input.idempotencyKey}, ${payloadHash}, ${input.entryDate}::date, ${input.cashDate ?? null}::date,
+          ${input.description}, ${input.reason ?? null}, ${input.currency}, ${input.taxBasis},
           ${input.fxRate ?? null}::numeric, ${input.fxSource ?? null}, ${input.fxDate ?? null}::date,
           ${input.isFounderFunded}, ${input.isRefund},
           ${input.isAnnualPrepayment}, ${input.deferredMonths ?? null},
           ${input.evidenceRef ?? null}, ${input.reversesEntryId ?? null}::uuid, ${actorId}::uuid
         )
-        ON CONFLICT (idempotency_key) DO NOTHING
         RETURNING id
       `) as Array<{ id: string }>;
 
-      if (!inserted.length) {
-        return { ok: true, deduplicated: true, entryId: null };
-      }
-
-      const entryId = inserted[0].id;
       for (const l of input.lines) {
         await tx.$executeRaw`
           INSERT INTO corp_journal_lines_v1 (
             entry_id, account_code, debit, credit, organization_id, feature_key, memo
           ) VALUES (
-            ${entryId}::uuid, ${l.accountCode}, ${l.debit}::numeric, ${l.credit}::numeric,
+            ${created.id}::uuid, ${l.accountCode}, ${l.debit}::numeric, ${l.credit}::numeric,
             ${l.organizationId ?? null}::uuid, ${l.featureKey ?? null}, ${l.memo ?? null}
           )
         `;
       }
-      return { ok: true, deduplicated: false, entryId, totalBalanced: debitSum.toFixed(4) };
+
+      // Generate monthly deferred revenue schedule for annual prepayments (A03-02)
+      if (input.isAnnualPrepayment && input.deferredMonths && input.deferredMonths > 0) {
+        const start = new Date(`${input.entryDate}T00:00:00Z`);
+        const perMonth = debitSum.div(input.deferredMonths);
+        let remaining = debitSum;
+        for (let i = 0; i < input.deferredMonths; i++) {
+          const recMonth = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1))
+            .toISOString()
+            .slice(0, 10);
+          const amt = i === input.deferredMonths - 1 ? remaining : perMonth.toDecimalPlaces(4);
+          remaining = remaining.minus(amt);
+          await tx.$executeRaw`
+            INSERT INTO corp_deferred_schedules_v1 (entry_id, recognition_month, currency, amount)
+            VALUES (${created.id}::uuid, ${recMonth}::date, ${input.currency}, ${amt.toFixed(4)}::numeric)
+          `;
+        }
+      }
+
+      return { ok: true, deduplicated: false, entryId: created.id, totalBalanced: debitSum.toFixed(4) };
     });
   }
 
+  /**
+   * A03-02: Separate openingBalance, periodMovements (accrual & cash), and closingBalance!
+   */
   @Get('corporate-finance/summary')
   @Header('Cache-Control', 'private, no-store')
   @OrganizationAccess('team')
@@ -290,9 +362,20 @@ export class AdminFoundationController {
       throw new BadRequestException({ code: 'INVALID_DATE_RANGE', message: 'Başlangıç tarihi bitiş tarihinden büyük olamaz.' });
     }
     return this.store.write(req, 'team', async (tx) => {
-      await auditAdmin(tx, req, 'CORP_FINANCE_SUMMARY_READ');
+      await requireAdminPermission(tx, req, 'FINANCE_READ', 'CORP_FINANCE_SUMMARY_READ');
 
-      // Accrual P&L (strictly separated by currency, never summing mixed currencies!)
+      const [opening] = (await tx.$queryRaw`
+        SELECT
+          coalesce(sum(CASE WHEN l.account_code = '1000' AND e.cash_date IS NOT NULL THEN l.debit - l.credit ELSE 0 END), 0)::text AS cash,
+          coalesce(sum(CASE WHEN l.account_code = '2400' THEN l.credit - l.debit ELSE 0 END), 0)::text AS deferred,
+          coalesce(sum(CASE WHEN l.account_code = '2800' THEN l.credit - l.debit ELSE 0 END), 0)::text AS founder
+        FROM corp_journal_lines_v1 l
+        JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
+        WHERE e.currency = ${q.currency}
+          AND ${q.dateFrom ?? null}::date IS NOT NULL
+          AND e.entry_date < ${q.dateFrom ?? null}::date
+      `) as Array<{ cash: string; deferred: string; founder: string }>;
+
       const accrual = (await tx.$queryRaw`
         SELECT
           a.account_type AS "accountType",
@@ -309,24 +392,20 @@ export class AdminFoundationController {
         ORDER BY a.code
       `) as Array<{ accountType: string; code: string; name: string; balance: string }>;
 
-      let revenue = new Prisma.Decimal(0);
-      let expenses = new Prisma.Decimal(0);
-      let cashBalance = new Prisma.Decimal(0);
-      let deferredRevenue = new Prisma.Decimal(0);
-      let founderAdvance = new Prisma.Decimal(0);
+      let periodRevenue = new Prisma.Decimal(0);
+      let periodExpenses = new Prisma.Decimal(0);
+      let periodDeferredMove = new Prisma.Decimal(0);
+      let periodFounderMove = new Prisma.Decimal(0);
       for (const r of accrual) {
         const b = new Prisma.Decimal(r.balance);
-        if (r.accountType === 'REVENUE') revenue = revenue.plus(b);
-        if (r.accountType === 'EXPENSE') expenses = expenses.plus(b);
-        if (r.code === '1000') cashBalance = cashBalance.plus(b);
-        if (r.code === '2400') deferredRevenue = deferredRevenue.plus(b);
-        if (r.code === '2800') founderAdvance = founderAdvance.plus(b);
+        if (r.accountType === 'REVENUE') periodRevenue = periodRevenue.plus(b);
+        if (r.accountType === 'EXPENSE') periodExpenses = periodExpenses.plus(b);
+        if (r.code === '2400') periodDeferredMove = periodDeferredMove.plus(b);
+        if (r.code === '2800') periodFounderMove = periodFounderMove.plus(b);
       }
 
-      // Cash-basis flow (only entries with explicit cash_date!)
-      const cashFlowRow = (await tx.$queryRaw`
-        SELECT
-          coalesce(sum(l.debit - l.credit), 0)::text AS net_cash
+      const [cashMoveRow] = (await tx.$queryRaw`
+        SELECT coalesce(sum(l.debit - l.credit), 0)::text AS net_cash
         FROM corp_journal_lines_v1 l
         JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
         WHERE l.account_code = '1000'
@@ -336,22 +415,111 @@ export class AdminFoundationController {
           AND (${q.dateTo ?? null}::date IS NULL OR e.cash_date <= ${q.dateTo ?? null}::date)
       `) as Array<{ net_cash: string }>;
 
+      const openCash = new Prisma.Decimal(opening?.cash ?? '0');
+      const openDeferred = new Prisma.Decimal(opening?.deferred ?? '0');
+      const openFounder = new Prisma.Decimal(opening?.founder ?? '0');
+      const moveCash = new Prisma.Decimal(cashMoveRow?.net_cash ?? '0');
+
       return {
         separatedFromTenantGmv: true,
         currency: q.currency,
+        openingBalances: {
+          cashBalance: openCash.toFixed(2),
+          deferredAnnualPrepayments: openDeferred.toFixed(2),
+          founderFundedLiabilities: openFounder.toFixed(2),
+        },
+        periodMovements: {
+          revenue: periodRevenue.toFixed(2),
+          expenses: periodExpenses.toFixed(2),
+          operatingResult: periodRevenue.minus(periodExpenses).toFixed(2),
+          netCashFlow: moveCash.toFixed(2),
+          deferredChange: periodDeferredMove.toFixed(2),
+          founderChange: periodFounderMove.toFixed(2),
+        },
+        closingBalances: {
+          cashBalance: openCash.plus(moveCash).toFixed(2),
+          deferredAnnualPrepayments: openDeferred.plus(periodDeferredMove).toFixed(2),
+          founderFundedLiabilities: openFounder.plus(periodFounderMove).toFixed(2),
+        },
         accrual: {
-          revenue: revenue.toFixed(2),
-          expenses: expenses.toFixed(2),
-          operatingResult: revenue.minus(expenses).toFixed(2),
-          deferredAnnualPrepayments: deferredRevenue.toFixed(2),
-          founderFundedLiabilities: founderAdvance.toFixed(2),
+          revenue: periodRevenue.toFixed(2),
+          expenses: periodExpenses.toFixed(2),
+          operatingResult: periodRevenue.minus(periodExpenses).toFixed(2),
+          deferredAnnualPrepayments: openDeferred.plus(periodDeferredMove).toFixed(2),
+          founderFundedLiabilities: openFounder.plus(periodFounderMove).toFixed(2),
           accounts: accrual,
         },
         cashBasis: {
-          cashBalance: cashBalance.toFixed(2),
-          netCashFlow: new Prisma.Decimal(cashFlowRow[0]?.net_cash ?? '0').toFixed(2),
+          cashBalance: openCash.plus(moveCash).toFixed(2),
+          netCashFlow: moveCash.toFixed(2),
         },
       };
+    });
+  }
+
+  @Post('corporate-finance/period-locks')
+  @OrganizationAccess('team')
+  async lockPeriod(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(periodLockSchema)) input: z.infer<typeof periodLockSchema>,
+  ) {
+    return this.store.write(req, 'team', async (tx) => {
+      await requireAdminPermission(tx, req, 'FINANCE_APPROVE', 'CORP_PERIOD_LOCK', input.periodMonth);
+      await requireDualApproval(tx, req, 'billing', { action: 'lock-period', periodMonth: input.periodMonth, currency: input.currency });
+      await tx.$executeRaw`
+        INSERT INTO corp_period_locks_v1 (period_month, currency, reason, locked_by)
+        VALUES (date_trunc('month', ${input.periodMonth}::date)::date, ${input.currency}, ${input.reason}, ${req.scope!.userId}::uuid)
+        ON CONFLICT (period_month, currency) DO NOTHING
+      `;
+      return { ok: true, locked: true };
+    });
+  }
+
+  @Get('corporate-finance/invoices')
+  @Header('Cache-Control', 'private, no-store')
+  @OrganizationAccess('team')
+  async listInvoices(@Req() req: ApiRequest) {
+    return this.store.write(req, 'team', async (tx) => {
+      await requireAdminPermission(tx, req, 'FINANCE_READ', 'CORP_INVOICES_READ');
+      const rows = await tx.$queryRaw`
+        SELECT id, direction, invoice_no AS "invoiceNo", counterparty_name AS "counterpartyName",
+               issue_date AS "issueDate", due_date AS "dueDate", currency,
+               net_amount::text AS "netAmount", vat_amount::text AS "vatAmount",
+               gross_amount::text AS "grossAmount", collected_amount::text AS "collectedAmount",
+               refunded_amount::text AS "refundedAmount", status, evidence_ref AS "evidenceRef"
+        FROM corp_invoices_v1 ORDER BY issue_date DESC LIMIT 200
+      `;
+      return { separatedFromTenantGmv: true, rows };
+    });
+  }
+
+  @Post('corporate-finance/invoices')
+  @OrganizationAccess('team')
+  async createInvoice(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(invoiceSchema)) input: z.infer<typeof invoiceSchema>,
+  ) {
+    const net = new Prisma.Decimal(input.netAmount);
+    const vat = new Prisma.Decimal(input.vatAmount);
+    const gross = net.plus(vat);
+    return this.store.write(req, 'team', async (tx) => {
+      await requireAdminPermission(tx, req, 'FINANCE_WRITE', 'CORP_INVOICE_CREATE', input.invoiceNo);
+      const inserted = (await tx.$queryRaw`
+        INSERT INTO corp_invoices_v1 (
+          idempotency_key, direction, invoice_no, counterparty_name, organization_id,
+          issue_date, due_date, currency, net_amount, vat_amount, gross_amount,
+          is_annual_prepayment, deferred_months, evidence_ref, created_by
+        ) VALUES (
+          ${input.idempotencyKey}, ${input.direction}, ${input.invoiceNo}, ${input.counterpartyName},
+          ${input.organizationId ?? null}::uuid, ${input.issueDate}::date, ${input.dueDate}::date,
+          ${input.currency}, ${net.toFixed(4)}::numeric, ${vat.toFixed(4)}::numeric, ${gross.toFixed(4)}::numeric,
+          ${input.isAnnualPrepayment}, ${input.deferredMonths ?? null}, ${input.evidenceRef ?? null},
+          ${req.scope!.userId}::uuid
+        )
+        ON CONFLICT (idempotency_key) DO NOTHING
+        RETURNING id
+      `) as Array<{ id: string }>;
+      return { ok: true, deduplicated: inserted.length === 0, id: inserted[0]?.id ?? null };
     });
   }
 
@@ -362,11 +530,10 @@ export class AdminFoundationController {
     @Body(new SchemaPipe(budgetSchema)) input: z.infer<typeof budgetSchema>,
   ) {
     return this.store.write(req, 'team', async (tx) => {
-      await auditAdmin(tx, req, 'CORP_FINANCE_BUDGET_WRITE', input.accountCode);
-      const actorId = req.scope!.userId;
+      await requireAdminPermission(tx, req, 'FINANCE_WRITE', 'CORP_FINANCE_BUDGET_WRITE', input.accountCode);
       await tx.$executeRaw`
         INSERT INTO corp_budgets_v1 (period_month, account_code, currency, budget_amount, note, created_by)
-        VALUES (date_trunc('month', ${input.periodMonth}::date)::date, ${input.accountCode}, ${input.currency}, ${input.budgetAmount}::numeric, ${input.note ?? null}, ${actorId}::uuid)
+        VALUES (date_trunc('month', ${input.periodMonth}::date)::date, ${input.accountCode}, ${input.currency}, ${input.budgetAmount}::numeric, ${input.note ?? null}, ${req.scope!.userId}::uuid)
         ON CONFLICT (period_month, account_code, currency) DO UPDATE SET
           budget_amount = EXCLUDED.budget_amount,
           note = EXCLUDED.note
@@ -382,9 +549,8 @@ export class AdminFoundationController {
     @Body(new SchemaPipe(reconciliationSchema)) input: z.infer<typeof reconciliationSchema>,
   ) {
     return this.store.write(req, 'team', async (tx) => {
-      await auditAdmin(tx, req, 'CORP_FINANCE_RECONCILE', input.periodMonth);
-      const actorId = req.scope!.userId;
-      const balRow = (await tx.$queryRaw`
+      await requireAdminPermission(tx, req, 'FINANCE_APPROVE', 'CORP_FINANCE_RECONCILE', input.periodMonth);
+      const [balRow] = (await tx.$queryRaw`
         SELECT coalesce(sum(l.debit - l.credit), 0)::text AS bal
         FROM corp_journal_lines_v1 l
         JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
@@ -394,7 +560,7 @@ export class AdminFoundationController {
           AND e.cash_date < (date_trunc('month', ${input.periodMonth}::date)::date + interval '1 month')::date
       `) as Array<{ bal: string }>;
 
-      const ledgerBal = new Prisma.Decimal(balRow[0]?.bal ?? '0');
+      const ledgerBal = new Prisma.Decimal(balRow?.bal ?? '0');
       const stmtBal = new Prisma.Decimal(input.statementBalance);
       const variance = stmtBal.minus(ledgerBal);
       const status = variance.eq(0) ? 'MATCHED' : 'VARIANCE';
@@ -405,7 +571,7 @@ export class AdminFoundationController {
         ) VALUES (
           date_trunc('month', ${input.periodMonth}::date)::date, ${input.currency},
           ${stmtBal.toFixed(4)}::numeric, ${ledgerBal.toFixed(4)}::numeric, ${variance.toFixed(4)}::numeric,
-          ${status}, ${input.evidenceRef ?? null}, ${actorId}::uuid
+          ${status}, ${input.evidenceRef ?? null}, ${req.scope!.userId}::uuid
         )
       `;
       return {
@@ -431,7 +597,7 @@ export class AdminFoundationController {
       });
     }
     return this.store.write(req, 'team', async (tx) => {
-      await auditAdmin(tx, req, 'ADMIN_COST_ALLOCATION_WRITE', input.targetLevel);
+      await requireAdminPermission(tx, req, 'FINANCE_WRITE', 'ADMIN_COST_ALLOCATION_WRITE', input.targetLevel);
       const res = await tx.$executeRaw`
         INSERT INTO admin_cost_allocations_v1 (
           idempotency_key, period_month, target_level, target_id, category,
@@ -453,7 +619,7 @@ export class AdminFoundationController {
   @OrganizationAccess('team')
   async dataQuality(@Req() req: ApiRequest) {
     return this.store.write(req, 'team', async (tx, organizationId) => {
-      await auditAdmin(tx, req, 'ADMIN_DATA_QUALITY_READ');
+      await requireAdminPermission(tx, req, 'FINANCE_READ', 'ADMIN_DATA_QUALITY_READ');
       const [outbox] = (await tx.$queryRaw`
         SELECT
           count(*) FILTER (WHERE status = 'PENDING')::int AS pending,
@@ -513,7 +679,8 @@ export class AdminFoundationController {
 }
 
 @Module({
-  imports: [AuthorizationModule, OperationsStoreModule],
+  imports: [AuthorizationModule, OperationsStoreModule, DatabaseModule],
   controllers: [AdminFoundationController],
+  providers: [FieOutboxWorker],
 })
 export class AdminFoundationModule {}

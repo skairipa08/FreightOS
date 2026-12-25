@@ -56,6 +56,10 @@ test('ADMIN-02: A02-01..05 closures, outbox worker, corporate ledger, privacy pe
   });
   createdOrgIds.push(org.id);
   process.env.BILLING_ADMIN_USER_IDS = adminUser.id;
+  process.env.ADMIN_FINANCE_READ_USER_IDS = adminUser.id;
+  process.env.ADMIN_FINANCE_WRITE_USER_IDS = adminUser.id;
+  process.env.ADMIN_DOMAIN_EVENTS_USER_IDS = adminUser.id;
+  process.env.ADMIN_JOBS_USER_IDS = adminUser.id;
   process.env.PLATFORM_ANALYTICS_ADMIN_USER_IDS = adminUser.id;
 
   const http = supertest(app.getHttpServer());
@@ -239,6 +243,13 @@ test('ADMIN-02: A02-01..05 closures, outbox worker, corporate ledger, privacy pe
     })
     .expect(400);
 
+  const beforeSum = await http
+    .get(`${api}/admin/corporate-finance/summary?currency=TRY`)
+    .set(headers)
+    .expect(200);
+  const startDeferred = Number(beforeSum.body.accrual.deferredAnnualPrepayments);
+  const startCash = Number(beforeSum.body.cashBasis.cashBalance);
+
   // Annual prepayment invoice (accrual deferred liability vs cash received)
   const jeRes = await http
     .post(`${api}/admin/corporate-finance/journal`)
@@ -282,10 +293,10 @@ test('ADMIN-02: A02-01..05 closures, outbox worker, corporate ledger, privacy pe
     .set(headers)
     .expect(200);
   assert.equal(finSum.body.separatedFromTenantGmv, true);
-  assert.equal(finSum.body.accrual.deferredAnnualPrepayments, '12000.00');
-  assert.equal(finSum.body.cashBasis.cashBalance, '12000.00');
+  assert.equal(Number(finSum.body.accrual.deferredAnnualPrepayments), startDeferred + 12000);
+  assert.equal(Number(finSum.body.cashBasis.cashBalance), startCash + 12000);
 
-  // --- ADMIN-02: Domain events exclude demo/test/admin from pilot outcomes ---
+  // --- ADMIN-02: Caller CANNOT self-label isDemo on domain-events (A03-03 strict schema) ---
   await http
     .post(`${api}/admin/domain-events`)
     .set(headers)
@@ -295,6 +306,20 @@ test('ADMIN-02: A02-01..05 closures, outbox worker, corporate ledger, privacy pe
       eventType: 'PILOT_SAVINGS_MEASURED',
       occurredAt: '2026-01-20T12:00:00Z',
       isDemo: true,
+      currency: 'TRY',
+      amountNumeric: '5000.00',
+    })
+    .expect(400);
+
+  await http
+    .post(`${api}/admin/domain-events`)
+    .set(headers)
+    .send({
+      idempotencyKey: `a02-${runTag}-pilot-ok`,
+      domain: 'PILOT_OUTCOME',
+      eventType: 'PILOT_SAVINGS_MEASURED',
+      occurredAt: '2026-01-20T12:00:00Z',
+      provenance: 'MANUAL_WITH_EVIDENCE',
       currency: 'TRY',
       amountNumeric: '5000.00',
     })

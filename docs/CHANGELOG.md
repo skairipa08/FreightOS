@@ -60,3 +60,8 @@ Added /admin, an isolated synthetic preview, two admin read/export paths, catego
 ## [ADMIN-02](ADMIN-02-REPORT.md) · 2026-12-25
 
 `202612260001_admin_02_foundation` ileri migration'ı ile `A02-01..A02-05` P0 bulguları kapatıldı: değişmez `ADVERTISED`/`REVISED`/`REVERSAL` olay tarihçesi, kanıtlı ağırlık / `startedAt` kaldırma, aşama ve metrik bazında `k >= 5` + gizlilik bütçesi (`platform_privacy_audit_v2`), tek kovalı durable outbox (`fie_rollup_outbox_v2`, `fie_refresh_bucket_v3`) ve gerçek günlük taneli `fie_bucket_rollup_v3`. Paylaşılan alan olayları, çift taraflı FreightOS kurumsal finans defteri, `Prisma.Decimal` SaaS metrik motoru, araç/treyler/elleçleme ayrımı ve veri kalitesi API'leri eklendi.
+
+
+## [ADMIN-03](ADMIN-03-REPORT.md) · 2026-12-25
+
+`202612270001_admin_03_management` ile `A03-01..09` kapatıldı: ayrı en az ayrıcalıklı yetkiler (`admin-auth.ts`), tekil kurum/kullanıcı SaaS metrikleri ve modellenmiş etiketler, DB commit anında dengeli çift taraflı yevmiye/dönem kilidi/ertelenmiş gelir planı/fatura tablosu, otomatik `LIVE_TRANSACTIONAL` alan olayı tetikleyicileri, advisory-lock `FieOutboxWorker`, eski miktar temizliği ve serbest metin gizlilik engeli. Türkçe yönetim çalışma alanları (`Simülatör`, `Kararlar`, `Raporlar`, `profiles-360`, hedefler, öneriler, özellik istekleri, kayıtlı görünümler) ve kalıcı `http://localhost:3009/admin` başlatıcısı (`START_ADMIN.cmd`) eklendi.

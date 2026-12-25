@@ -60,3 +60,8 @@ Taslak PR #66 (`codex/admin-01`) üzerinde ADMIN-01 bağımsız inceleme bulgula
 ## [ADMIN-02](ADMIN-02-REPORT.md) · 2026-12-25
 
 PR #66 (`codex/admin-01`, `1f67edf`) üzerinden `codex/admin-02` dalında `A02-01..05` denetim bulguları ve paylaşılan veri/finansal temel tamamlandı. Yayın kapıları değiştirilmedi (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+## [ADMIN-03](ADMIN-03-REPORT.md) · 2026-12-25
+
+PR #69 (`codex/admin-02`, `658d552`) üzerine yığılı `codex/admin-03` dalında `A03-01..09` ve Türkçe yönetim merkezi tamamlandı. Yayın kapıları değiştirilmedi (`LIVE_DATA_PRODUCTION_GATE=false`).

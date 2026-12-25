@@ -33,7 +33,7 @@ test('SaaS metrics use exact decimals, amortize annual prepayments, exclude demo
     netCashFlow: '-250.00',
   });
 
-  assert.equal(report.eligibleActiveCustomers, 2);
+  assert.equal(report.eligibleUniqueOrganizations, 2);
   assert.equal(report.excludedCount, 3);
   assert.equal(report.mrr.value, '200.00');
   assert.equal(report.arr.value, '2400.00');

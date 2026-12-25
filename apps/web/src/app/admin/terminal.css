@@ -404,6 +404,39 @@
 .command aside {
   max-width: 340px;
 }
+.command .mgmt-box {
+  padding: 6px 0;
+}
+.command .mgmt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 12px;
+}
+.command .mgmt-grid label {
+  display: grid;
+  gap: 3px;
+  font: 11px var(--fos-font-mono);
+  color: var(--muted);
+}
+.command .mgmt-grid input {
+  border: 1px solid var(--line);
+  background: #0e161d;
+  border-radius: 3px;
+  padding: 5px 8px;
+  cursor: text;
+}
+.command .mgmt-actions {
+  display: flex;
+  gap: 8px;
+  padding: 4px 12px 8px;
+}
+.command .mgmt-actions button {
+  border: 1px solid var(--line);
+  background: #102422;
+  color: var(--green);
+  border-radius: 3px;
+}
 @media (max-width: 1050px) {
   .command header,
   .command .filters,

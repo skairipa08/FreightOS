@@ -33,6 +33,7 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   const a = await person();
   const b = await person();
   process.env.BILLING_ADMIN_USER_IDS = [a.id, b.id].join(',');
+  process.env.ADMIN_JOBS_USER_IDS = [a.id, b.id].join(',');
   const org = await db.organization.create({
     data: {
       name: 'Synthetic security team',
@@ -97,6 +98,7 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   process.env.BILLING_ADMIN_USER_IDS = b.id;
   await monitor().expect(403);
   process.env.BILLING_ADMIN_USER_IDS = [a.id, b.id].join(',');
+  process.env.ADMIN_JOBS_USER_IDS = [a.id, b.id].join(',');
   const publishedAt = new Date(Date.now() - 86400000);
   const fixtures = Array.from({ length: 6 }, (_, i) => ({
     id: randomUUID(), organizationId: i === 5 ? foreign.id : org.id, publishedAt,

@@ -849,3 +849,11 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Kapsam:** `202612260001_admin_02_foundation` ileri migration'ı (uygulanmış checksum'lar korundu), `A02-01..05` P0 kapatmaları, `admin_domain_events_v1`, çift taraflı `corp_*` kurumsal finans defteri, `admin-saas-metrics.ts`, `admin-vehicle-taxonomy.ts`, `admin-foundation.ts`, `fie-analytics.ts` (outbox worker + per-metric privacy + true daily grain), sunucu tarafı UI filtreleri ve testler.
 - **Doğrulama:** Migration `37/37`, `pnpm build`/`typecheck`/`lint` PASS, `pnpm test` `191/191` PASS, hedefli entegrasyon `3/3` PASS (`security`, `admin-fie-fix`, `admin-02`), `tests/e2e/admin.spec.ts` `2/2` PASS.
 - **Ayrıntılar:** [docs/ADMIN-02-REPORT.md](docs/ADMIN-02-REPORT.md).
+
+
+### 2026-12-25T23:40:00+03:00 · Antigravity · ADMIN-03 · REVIEW_REQUIRED
+
+- **Dal / Bağımlılık:** `codex/admin-03` (`658d552` → ADMIN-03, PR #69 üzerine yığılı taslak PR). `main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı.
+- **Başlatıcı:** `D:\fos-admin\START_ADMIN.cmd` / `STOP_ADMIN.cmd` → `http://localhost:3009/admin?demo=1` ve `http://localhost:3009/admin` (API `35781`, PostGIS `55781`).
+- **Doğrulama:** Migration `38/38`, `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, hedefli entegrasyon `4/4` (`security`, `admin-fie-fix`, `admin-02`, `admin-03`), admin Playwright E2E `2/2`, sınırlı benchmark 200 ilan (`ingest 130ms`, `outbox 79ms`, `query 8ms`).
+- **Ayrıntılar:** [docs/ADMIN-03-REPORT.md](docs/ADMIN-03-REPORT.md).

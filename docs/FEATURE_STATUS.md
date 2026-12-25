@@ -333,3 +333,8 @@ Kısmi · Değişmez yaşam döngüsü olayları, artımlı toplulaştırma, 128
 ## [ADMIN-02](ADMIN-02-REPORT.md) · 2026-12-25
 
 Kısmi · `A02-01..05` P0 kapatmaları tamamlandı; paylaşılan alan olayları, kurumsal çift taraflı muhasebe defteri (kiracı GMV'den ayrı), SaaS birim ekonomi motoru, maliyet dağıtımı (`MEASURED/ALLOCATED/UNKNOWN`), araç/treyler/elleçleme taksonomisi ve veri kalitesi API'leri eklendi. Canlı abonelik tahsilatı ve `LIVE_DATA_PRODUCTION_GATE` kapalıdır.
+
+
+## [ADMIN-03](ADMIN-03-REPORT.md) · 2026-12-25
+
+Kısmi · `A03-01..09` kapatmaları, ayrı yetkili yönetim API'leri, izole finansal senaryo simülatörü, kural tabanlı öneriler, karar günlüğü, özellik istekleri, iç rapor tanımları (`internalOnly: true`) ve `START_ADMIN.cmd` (`localhost:3009`) tamamlandı. Canlı abonelik tahsilatı, harici e-posta gönderimi ve `LIVE_DATA_PRODUCTION_GATE` kapalıdır.

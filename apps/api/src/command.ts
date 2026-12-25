@@ -36,6 +36,7 @@ import {
 } from './fie-taxonomy';
 import { SchemaPipe, type ApiRequest } from './http';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
+import { requireAdminPermission } from './admin-auth';
 import { requireTrustAdmin } from './trust-security';
 
 const overviewQuery = z.strictObject({
@@ -249,7 +250,7 @@ export class CommandController {
   @OrganizationAccess('team')
   processOutbox(@Req() req: ApiRequest) {
     return this.store.write(req, 'team', async (tx) => {
-      await authorize(tx, req, 'ADMIN_OUTBOX_PROCESS');
+      await requireAdminPermission(tx, req, 'JOBS', 'ADMIN_OUTBOX_PROCESS');
       return processFieOutbox(tx, 200);
     });
   }

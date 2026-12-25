@@ -3,11 +3,15 @@ import { Prisma } from '@prisma/client';
 const D = (v: string | number | Prisma.Decimal) => new Prisma.Decimal(v);
 
 export interface SubscriptionInput {
+  subscriptionId?: string;
   organizationId: string;
+  payingUserId?: string | null;
   status: 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'TRIAL';
   billingInterval: 'MONTHLY' | 'ANNUAL';
-  contractedAmountNet: string; // Decimal string in normalized reporting currency
+  contractedAmountNet: string;
+  refundedAmountNet?: string;
   currency: string;
+  isFreeSoloPilot?: boolean;
   isDemo?: boolean;
   isTest?: boolean;
   isAdmin?: boolean;
@@ -15,7 +19,11 @@ export interface SubscriptionInput {
 
 export interface SaasInputs {
   currency: string;
+  asOfDate?: string;
   subscriptions: SubscriptionInput[];
+  distinctPayingUsers?: number | null;
+  recognizedRevenuePeriod?: string | null;
+  cashCollectedPeriod?: string | null;
   priorPeriodMrr?: string | null;
   priorPeriodCustomerCount?: number | null;
   expansionMrr?: string | null;
@@ -34,6 +42,7 @@ export interface SaasInputs {
 export interface MetricResult {
   value: string | null;
   status: 'COMPUTED' | 'UNAVAILABLE';
+  modeled?: boolean;
   currency?: string;
   unit: string;
   numerator?: string | null;
@@ -43,8 +52,13 @@ export interface MetricResult {
 
 export interface SaasMetricsReport {
   currency: string;
-  eligibleActiveCustomers: number;
+  asOfDate: string | null;
+  eligibleUniqueOrganizations: number;
+  eligibleUniquePayingUsers: number | null;
   excludedCount: number;
+  contractedMrr: MetricResult;
+  recognizedRevenue: MetricResult;
+  cashCollected: MetricResult;
   mrr: MetricResult;
   arr: MetricResult;
   arpu: MetricResult;
@@ -63,9 +77,10 @@ export interface SaasMetricsReport {
   breakEvenCustomers: MetricResult;
 }
 
-const unavail = (unit: string, reason: string, currency?: string): MetricResult => ({
+const unavail = (unit: string, reason: string, currency?: string, modeled = false): MetricResult => ({
   value: null,
   status: 'UNAVAILABLE',
+  modeled,
   unit,
   currency,
   reason,
@@ -73,61 +88,82 @@ const unavail = (unit: string, reason: string, currency?: string): MetricResult 
 
 export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
   let excludedCount = 0;
-  const eligibleActive = input.subscriptions.filter((s) => {
-    if (s.isDemo || s.isTest || s.isAdmin) {
-      excludedCount += 1;
-      return false;
-    }
-    return s.status === 'ACTIVE' && s.currency === input.currency;
-  });
-
-  const activeCount = eligibleActive.length;
+  const uniqueOrgs = new Set<string>();
+  const uniqueUsers = new Set<string>();
   let mrrDec = D(0);
-  for (const s of eligibleActive) {
-    const amt = D(s.contractedAmountNet);
-    if (amt.lt(0)) continue;
-    // Annual prepayments are strictly amortized over 12 months (accrual MRR)
-    mrrDec = mrrDec.plus(s.billingInterval === 'ANNUAL' ? amt.div(12) : amt);
+
+  for (const s of input.subscriptions) {
+    if (s.isDemo || s.isTest || s.isAdmin || s.isFreeSoloPilot) {
+      excludedCount += 1;
+      continue;
+    }
+    if (s.status !== 'ACTIVE' || s.currency !== input.currency) continue;
+    const gross = D(s.contractedAmountNet);
+    const refund = D(s.refundedAmountNet ?? '0');
+    const net = Prisma.Decimal.max(D(0), gross.minus(refund));
+    if (net.lte(0)) {
+      excludedCount += 1;
+      continue;
+    }
+    uniqueOrgs.add(s.organizationId);
+    if (s.payingUserId) uniqueUsers.add(s.payingUserId);
+    mrrDec = mrrDec.plus(s.billingInterval === 'ANNUAL' ? net.div(12) : net);
   }
 
+  const orgCount = uniqueOrgs.size;
+  const userCount =
+    input.distinctPayingUsers !== undefined && input.distinctPayingUsers !== null
+      ? input.distinctPayingUsers
+      : uniqueUsers.size > 0
+        ? uniqueUsers.size
+        : null;
   const mrrStr = mrrDec.toFixed(2);
-  const arrDec = mrrDec.mul(12);
   const ccy = input.currency;
 
   const mrr: MetricResult =
-    activeCount > 0
+    orgCount > 0
       ? { value: mrrStr, status: 'COMPUTED', currency: ccy, unit: ccy, numerator: mrrStr, denominator: '1' }
-      : unavail(ccy, 'NO_ACTIVE_PAYING_SUBSCRIPTIONS', ccy);
+      : unavail(ccy, 'NO_ACTIVE_PAYING_ORGANIZATIONS', ccy);
+
+  const recognizedRevenue: MetricResult =
+    input.recognizedRevenuePeriod !== undefined && input.recognizedRevenuePeriod !== null
+      ? { value: D(input.recognizedRevenuePeriod).toFixed(2), status: 'COMPUTED', currency: ccy, unit: ccy }
+      : unavail(ccy, 'RECOGNIZED_REVENUE_NOT_PROVIDED', ccy);
+
+  const cashCollected: MetricResult =
+    input.cashCollectedPeriod !== undefined && input.cashCollectedPeriod !== null
+      ? { value: D(input.cashCollectedPeriod).toFixed(2), status: 'COMPUTED', currency: ccy, unit: ccy }
+      : unavail(ccy, 'CASH_COLLECTIONS_NOT_PROVIDED', ccy);
 
   const arr: MetricResult =
-    activeCount > 0
-      ? { value: arrDec.toFixed(2), status: 'COMPUTED', currency: ccy, unit: ccy, numerator: mrrStr, denominator: '1/12' }
-      : unavail(ccy, 'NO_ACTIVE_PAYING_SUBSCRIPTIONS', ccy);
+    orgCount > 0
+      ? { value: mrrDec.mul(12).toFixed(2), status: 'COMPUTED', currency: ccy, unit: ccy, numerator: mrrStr, denominator: '1/12' }
+      : unavail(ccy, 'NO_ACTIVE_PAYING_ORGANIZATIONS', ccy);
 
+  // A03-01: ARPA uses UNIQUE paying organizations; ARPU NEVER falls back to ARPA!
   const arpa: MetricResult =
-    activeCount > 0
+    orgCount > 0
       ? {
-          value: mrrDec.div(activeCount).toFixed(2),
+          value: mrrDec.div(orgCount).toFixed(2),
           status: 'COMPUTED',
           currency: ccy,
           unit: `${ccy}/org`,
           numerator: mrrStr,
-          denominator: String(activeCount),
+          denominator: String(orgCount),
         }
       : unavail(`${ccy}/org`, 'DENOMINATOR_ZERO', ccy);
 
-  // ARPU equals ARPA until distinct paying seats are supplied
   const arpu: MetricResult =
-    activeCount > 0
+    userCount !== null && userCount > 0
       ? {
-          value: mrrDec.div(activeCount).toFixed(2),
+          value: mrrDec.div(userCount).toFixed(2),
           status: 'COMPUTED',
           currency: ccy,
-          unit: `${ccy}/account`,
+          unit: `${ccy}/user`,
           numerator: mrrStr,
-          denominator: String(activeCount),
+          denominator: String(userCount),
         }
-      : unavail(`${ccy}/account`, 'DENOMINATOR_ZERO', ccy);
+      : unavail(`${ccy}/user`, 'DISTINCT_PAYING_USERS_UNKNOWN', ccy);
 
   const priorCustomers = input.priorPeriodCustomerCount ?? 0;
   const churnedCustomers = input.churnedCustomers ?? null;
@@ -198,10 +234,7 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
         }
       : unavail('%', 'COGS_OR_REVENUE_MISSING');
 
-  const opex =
-    input.operatingExpenses !== undefined && input.operatingExpenses !== null
-      ? D(input.operatingExpenses)
-      : null;
+  const opex = input.operatingExpenses !== undefined && input.operatingExpenses !== null ? D(input.operatingExpenses) : null;
   const operatingMarginPct: MetricResult =
     mrrDec.gt(0) && cogs !== null && opex !== null
       ? {
@@ -221,40 +254,41 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
           value: smSpend.div(newCust).toFixed(2),
           status: 'COMPUTED',
           currency: ccy,
-          unit: `${ccy}/customer`,
+          unit: `${ccy}/org`,
           numerator: smSpend.toFixed(2),
           denominator: String(newCust),
         }
-      : unavail(`${ccy}/customer`, 'SM_SPEND_OR_NEW_CUSTOMERS_MISSING', ccy);
+      : unavail(`${ccy}/org`, 'SM_SPEND_OR_NEW_CUSTOMERS_MISSING', ccy);
 
   const churnRateDec =
     priorMrr && priorMrr.gt(0) && churnedMrr && churnedMrr.gt(0) ? churnedMrr.div(priorMrr) : null;
   const gmDec = mrrDec.gt(0) && cogs !== null ? mrrDec.minus(cogs).div(mrrDec) : null;
   const ltv: MetricResult =
-    activeCount > 0 && gmDec && gmDec.gt(0) && churnRateDec && churnRateDec.gt(0)
+    orgCount > 0 && gmDec && gmDec.gt(0) && churnRateDec && churnRateDec.gt(0)
       ? {
-          value: mrrDec.div(activeCount).mul(gmDec).div(churnRateDec).toFixed(2),
+          value: mrrDec.div(orgCount).mul(gmDec).div(churnRateDec).toFixed(2),
           status: 'COMPUTED',
+          modeled: true,
           currency: ccy,
           unit: ccy,
-          numerator: mrrDec.div(activeCount).mul(gmDec).toFixed(2),
+          numerator: mrrDec.div(orgCount).mul(gmDec).toFixed(2),
           denominator: churnRateDec.toFixed(4),
         }
-      : unavail(ccy, 'REQUIRES_POSITIVE_CHURN_AND_GROSS_MARGIN', ccy);
+      : unavail(ccy, 'REQUIRES_POSITIVE_CHURN_AND_GROSS_MARGIN', ccy, true);
 
   const ltvToCac: MetricResult =
     ltv.value !== null && cac.value !== null && D(cac.value).gt(0)
       ? {
           value: D(ltv.value).div(D(cac.value)).toFixed(2),
           status: 'COMPUTED',
+          modeled: true,
           unit: 'x',
           numerator: ltv.value,
           denominator: cac.value,
         }
-      : unavail('x', 'LTV_OR_CAC_UNAVAILABLE');
+      : unavail('x', 'LTV_OR_CAC_UNAVAILABLE', undefined, true);
 
-  const netCash =
-    input.netCashFlow !== undefined && input.netCashFlow !== null ? D(input.netCashFlow) : null;
+  const netCash = input.netCashFlow !== undefined && input.netCashFlow !== null ? D(input.netCashFlow) : null;
   const netBurnRate: MetricResult =
     netCash !== null
       ? {
@@ -273,30 +307,36 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
       ? {
           value: cashBal.div(D(netBurnRate.value)).toFixed(1),
           status: 'COMPUTED',
+          modeled: true,
           unit: 'months',
           numerator: cashBal.toFixed(2),
           denominator: netBurnRate.value,
         }
-      : unavail('months', 'NO_POSITIVE_BURN_OR_CASH_MISSING');
+      : unavail('months', 'NO_POSITIVE_BURN_OR_CASH_MISSING', undefined, true);
 
   const fixedCosts = input.fixedMonthlyCosts ? D(input.fixedMonthlyCosts) : null;
-  const contribPerCustomer =
-    activeCount > 0 && gmDec && gmDec.gt(0) ? mrrDec.div(activeCount).mul(gmDec) : null;
+  const contribPerOrg = orgCount > 0 && gmDec && gmDec.gt(0) ? mrrDec.div(orgCount).mul(gmDec) : null;
   const breakEvenCustomers: MetricResult =
-    fixedCosts !== null && contribPerCustomer !== null && contribPerCustomer.gt(0)
+    fixedCosts !== null && contribPerOrg !== null && contribPerOrg.gt(0)
       ? {
-          value: String(fixedCosts.div(contribPerCustomer).ceil().toNumber()),
+          value: String(fixedCosts.div(contribPerOrg).ceil().toNumber()),
           status: 'COMPUTED',
-          unit: 'customers',
+          modeled: true,
+          unit: 'orgs',
           numerator: fixedCosts.toFixed(2),
-          denominator: contribPerCustomer.toFixed(2),
+          denominator: contribPerOrg.toFixed(2),
         }
-      : unavail('customers', 'FIXED_COSTS_OR_CONTRIBUTION_MISSING');
+      : unavail('orgs', 'FIXED_COSTS_OR_CONTRIBUTION_MISSING', undefined, true);
 
   return {
     currency: ccy,
-    eligibleActiveCustomers: activeCount,
+    asOfDate: input.asOfDate ?? null,
+    eligibleUniqueOrganizations: orgCount,
+    eligibleUniquePayingUsers: userCount,
     excludedCount,
+    contractedMrr: mrr,
+    recognizedRevenue,
+    cashCollected,
     mrr,
     arr,
     arpu,
@@ -317,14 +357,14 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
 }
 
 export const METRIC_DEFINITIONS = [
-  { key: 'MRR', version: '1.0.0', formula: 'SUM(active monthly net) + SUM(active annual net / 12)', denominator: '1', excludes: 'demo, test, admin, cancelled, unpaid', source: 'corp_journal_entries_v1 / Subscription' },
-  { key: 'ARR', version: '1.0.0', formula: 'MRR * 12', denominator: '1/12', excludes: 'demo, test, admin', source: 'derived' },
-  { key: 'ARPA', version: '1.0.0', formula: 'MRR / eligible active organizations', denominator: 'active_orgs', excludes: 'demo, test, admin', source: 'derived' },
-  { key: 'CAC', version: '1.0.0', formula: 'Attributable S&M spend / new paying customers', denominator: 'new_paying_customers', excludes: 'unpaid trials', source: 'corp_journal_entries_v1' },
-  { key: 'GRR', version: '1.0.0', formula: 'clamp(0, 100, (priorMRR - churnedMRR - contractionMRR) / priorMRR * 100)', denominator: 'prior_mrr', excludes: 'expansion', source: 'derived' },
-  { key: 'NRR', version: '1.0.0', formula: '(priorMRR + expansionMRR - churnedMRR - contractionMRR) / priorMRR * 100', denominator: 'prior_mrr', excludes: 'demo, test, admin', source: 'derived' },
-  { key: 'LTV', version: '1.0.0', formula: '(ARPA * grossMargin) / revenueChurnRate', denominator: 'revenue_churn_rate', excludes: 'zero churn (returns UNAVAILABLE)', source: 'derived' },
-  { key: 'NET_BURN', version: '1.0.0', formula: 'max(0, -netCashFlow)', denominator: '1 month', excludes: 'non-cash accruals', source: 'corp_journal_entries_v1 (cash_date)' },
-  { key: 'RUNWAY', version: '1.0.0', formula: 'cashBalance / netBurnRate', denominator: 'net_burn_rate', excludes: 'zero burn', source: 'corp_journal_entries_v1' },
-  { key: 'BREAK_EVEN', version: '1.0.0', formula: 'ceil(fixedMonthlyCosts / (ARPA * grossMargin))', denominator: 'contribution_per_customer', excludes: 'negative margin', source: 'corp_journal_entries_v1' },
+  { key: 'CONTRACTED_MRR', version: '2.0.0', formula: 'SUM(active net monthly) + SUM(active net annual / 12) by unique paying org', denominator: '1', excludes: 'demo, test, admin, free Solo/pilot, cancelled, refunds', source: 'Subscription' },
+  { key: 'RECOGNIZED_REVENUE', version: '2.0.0', formula: 'SUM(corp_deferred_schedules_v1 + non-deferred revenue earned in period)', denominator: 'period', excludes: 'unearned prepayments', source: 'corp_journal_entries_v1' },
+  { key: 'CASH_COLLECTED', version: '2.0.0', formula: 'SUM(bank debit cash_date in period)', denominator: 'period', excludes: 'non-cash accruals', source: 'corp_journal_entries_v1 (cash_date)' },
+  { key: 'ARPA', version: '2.0.0', formula: 'contractedMRR / COUNT(DISTINCT paying organizationId)', denominator: 'unique_paying_orgs', excludes: 'duplicate subscriptions', source: 'derived' },
+  { key: 'ARPU', version: '2.0.0', formula: 'contractedMRR / COUNT(DISTINCT paying userId) — never substituted with ARPA', denominator: 'unique_paying_users', excludes: 'unknown user counts -> UNAVAILABLE', source: 'derived' },
+  { key: 'GRR', version: '2.0.0', formula: 'clamp(0, 100, (priorMRR - churnedMRR - contractionMRR) / priorMRR * 100)', denominator: 'prior_mrr', excludes: 'expansion', source: 'derived' },
+  { key: 'NRR', version: '2.0.0', formula: '(priorMRR + expansionMRR - churnedMRR - contractionMRR) / priorMRR * 100', denominator: 'prior_mrr', excludes: 'demo, test, admin', source: 'derived' },
+  { key: 'LTV', version: '2.0.0', formula: 'MODELED: (ARPA * grossMargin) / revenueChurnRate', denominator: 'revenue_churn_rate', excludes: 'zero churn -> UNAVAILABLE', source: 'modeled' },
+  { key: 'RUNWAY', version: '2.0.0', formula: 'MODELED: closingCashBalance / netBurnRate', denominator: 'net_burn_rate', excludes: 'zero/negative burn -> UNAVAILABLE', source: 'modeled' },
+  { key: 'BREAK_EVEN', version: '2.0.0', formula: 'MODELED: ceil(fixedMonthlyCosts / (ARPA * grossMargin))', denominator: 'contribution_per_org', excludes: 'negative margin -> UNAVAILABLE', source: 'modeled' },
 ];
