@@ -19,12 +19,12 @@ const DynamicFreightOSMap = dynamic(
         style={{
           height: 260,
           borderRadius: 6,
-          background: 'rgba(15, 23, 27, 0.5)',
+          background: '#0f171b',
+          color: '#f1f5f9',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           fontSize: 12,
-          opacity: 0.75,
         }}
       >
         Vektör harita yükleniyor…

@@ -701,8 +701,11 @@ export function FreightOSMap({
     }
   }, [routes, waypoints, compact]);
 
-  // Initialize MapLibre instance
+  // Initialize MapLibre instance ONLY after health check confirms PMTiles archive is ready
+  // (avoids spurious 404 console errors on environments without local vector archives).
+  const canInitMap = health?.pmtilesReady === true;
   useEffect(() => {
+    if (!canInitMap) return;
     let closed = false;
     let resizeObserver: ResizeObserver | null = null;
     const host = hostRef.current;
@@ -826,9 +829,9 @@ export function FreightOSMap({
       mapRef.current = null;
       setMapReady(false);
     };
-    // Intentionally initialize MapLibre ONCE per mount; theme/3D/layer changes update in-place.
+    // Intentionally initialize MapLibre ONCE once the archive is confirmed ready; theme/3D/layer changes update in-place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [canInitMap]);
 
   // In-place theme switching (zero MapLibre instance recreation)
   useEffect(() => {

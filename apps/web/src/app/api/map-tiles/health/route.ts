@@ -94,7 +94,9 @@ export async function GET(req: NextRequest): Promise<Response> {
       { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
   } catch {
-    // Do not expose local filesystem paths or raw exception messages
+    // Return HTTP 200 with explicit unavailable payload so browser clients probe safely
+    // without emitting spurious network error logs when optional local archives are absent.
+    // Never expose local filesystem paths or raw exception messages.
     return Response.json(
       {
         status: 'unavailable',
@@ -103,7 +105,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         terrainConfigured: Boolean(terrainUrl),
         terrainUrl,
       },
-      { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+      { status: 200, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
   }
 }

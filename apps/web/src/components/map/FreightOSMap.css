@@ -87,8 +87,8 @@
 
 .fos-map-chip[aria-pressed='true'],
 .fos-map-chip.is-active {
-  background: var(--fos-accent, #0b7a58);
-  border-color: var(--fos-accent, #0b7a58);
+  background: #0b5a40;
+  border-color: #0b5a40;
   color: #ffffff;
 }
 
