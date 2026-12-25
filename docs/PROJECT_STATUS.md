@@ -75,3 +75,8 @@ PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalın
 ## [ADMIN-05](ADMIN-05-REPORT.md) · 2026-12-25
 
 `codex/admin-05` üzerinde tüm ADMIN-01..04 zincirinin bağımsız denetim kapanışı ve kanıt matrisi yayımlandı. `main` dalına birleştirme veya kapı aktivasyonu yapılmadı.
+
+
+## [ADMIN-05-FIX](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde bağımsız yeniden denetim P0 bulguları (`F01..F05`) kapatıldı: `41/41` migration, `build`/`typecheck`/`lint` PASS, unit `192/192` + worker `3/3`, admin entegrasyon `7/7`, Playwright admin E2E `2/2`. PR #71 (`c48bc52`) ve PR #72 tabanı (`c92912c`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.

@@ -22,10 +22,25 @@ const PROVINCE_GEOJSON = {
   })),
 };
 
+type RealRouteFeature = {
+  type: 'Feature';
+  properties: {
+    segmentId: string;
+    providerId: string | null;
+    dataSourceKind: string;
+    passageKind: string;
+    routeCount: number;
+    totalDistanceKm: string;
+  };
+  geometry: { type: 'LineString'; coordinates: Array<[number, number]> };
+};
+
 export function MapLibreAtlas({
   rows,
   select,
   city,
+  org = '',
+  demo = false,
   metricMode = 'count',
   gpsObservations = [],
   gpsStatus = 'UNAVAILABLE',
@@ -33,6 +48,8 @@ export function MapLibreAtlas({
   rows: Flow[];
   select: (city: string) => void;
   city: string;
+  org?: string;
+  demo?: boolean;
   metricMode?: MetricMode;
   gpsObservations?: GpsObservation[];
   gpsStatus?: 'CONSENTED_OBSERVED' | 'UNAVAILABLE';
@@ -43,8 +60,15 @@ export function MapLibreAtlas({
   const [is3d, setIs3d] = useState(false);
   const [showTolls, setShowTolls] = useState(true);
   const [showGps, setShowGps] = useState(false);
+  const [showSchematicOd, setShowSchematicOd] = useState(demo);
   const [opacity, setOpacity] = useState(0.85);
   const [ready, setReady] = useState(false);
+  const [realRoutes, setRealRoutes] = useState<RealRouteFeature[]>([]);
+  const [excludedNonRoad, setExcludedNonRoad] = useState(0);
+  const [routeStatus, setRouteStatus] = useState<'LOADING' | 'VERIFIED' | 'UNAVAILABLE'>(
+    demo ? 'UNAVAILABLE' : 'LOADING',
+  );
+  const [selectedSeg, setSelectedSeg] = useState<RealRouteFeature['properties'] | null>(null);
 
   // Dual-monitor synchronized selection broadcast
   useEffect(() => {
@@ -68,6 +92,45 @@ export function MapLibreAtlas({
   };
 
   useEffect(() => {
+    let active = true;
+    async function loadSegments() {
+      if (demo || !org) {
+        if (active) {
+          setRealRoutes([]);
+          setExcludedNonRoad(0);
+          setRouteStatus('UNAVAILABLE');
+        }
+        return;
+      }
+      if (active) setRouteStatus('LOADING');
+      try {
+        const res = await fetch('/api/v1/admin/geospatial/segments', {
+          headers: { 'X-Organization-Id': org },
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        const payload = (await res.json()) as {
+          geojsonFeatures?: RealRouteFeature[];
+          excludedNonRoadCount?: number;
+        };
+        if (!active) return;
+        const features = Array.isArray(payload.geojsonFeatures) ? payload.geojsonFeatures : [];
+        setRealRoutes(features);
+        setExcludedNonRoad(Number(payload.excludedNonRoadCount ?? 0));
+        setRouteStatus(features.length > 0 ? 'VERIFIED' : 'UNAVAILABLE');
+      } catch {
+        if (!active) return;
+        setRealRoutes([]);
+        setRouteStatus('UNAVAILABLE');
+      }
+    }
+    void Promise.resolve().then(loadSegments);
+    return () => {
+      active = false;
+    };
+  }, [org, demo]);
+
+  useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     const map = new maplibregl.Map({
       container: containerRef.current,
@@ -82,6 +145,7 @@ export function MapLibreAtlas({
           provinces: { type: 'geojson', data: PROVINCE_GEOJSON },
           roads: { type: 'geojson', data: '/turkey-roads.geojson' },
           flows: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+          realRoutes: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
           hubs: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
           tolls: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
           gps: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
@@ -128,10 +192,22 @@ export function MapLibreAtlas({
             id: 'flows-line',
             type: 'line',
             source: 'flows',
+            layout: { visibility: 'none' },
             paint: {
               'line-color': ['coalesce', ['get', 'color'], '#39bded'],
-              'line-width': ['coalesce', ['get', 'width'], 2],
-              'line-opacity': 0.85,
+              'line-width': ['coalesce', ['get', 'width'], 1.5],
+              'line-dasharray': [3, 2],
+              'line-opacity': 0.7,
+            },
+          },
+          {
+            id: 'real-routes-line',
+            type: 'line',
+            source: 'realRoutes',
+            paint: {
+              'line-color': '#43f3b1',
+              'line-width': 3,
+              'line-opacity': 0.92,
             },
           },
           {
@@ -190,6 +266,20 @@ export function MapLibreAtlas({
         .catch(() => {});
     });
 
+    map.on('click', 'real-routes-line', (e) => {
+      const p = e.features?.[0]?.properties;
+      if (p && typeof p.segmentId === 'string') {
+        setSelectedSeg({
+          segmentId: p.segmentId,
+          providerId: typeof p.providerId === 'string' ? p.providerId : null,
+          dataSourceKind: String(p.dataSourceKind ?? ''),
+          passageKind: String(p.passageKind ?? 'PLANNED_ROUTE_GEOMETRY'),
+          routeCount: Number(p.routeCount ?? 0),
+          totalDistanceKm: String(p.totalDistanceKm ?? ''),
+        });
+      }
+    });
+
     map.on('click', 'provinces-fill', (e) => {
       const name = e.features?.[0]?.properties?.name;
       if (typeof name === 'string') broadcastCity(name);
@@ -242,31 +332,44 @@ export function MapLibreAtlas({
     if (flowSrc) {
       flowSrc.setData({
         type: 'FeatureCollection',
-        features: heat
-          ? []
-          : Array.from(links)
-              .sort((a, b) => b[1] - a[1])
-              .slice(0, 70)
-              .map(([k, val], i) => {
-                const [orig, dest] = k.split('|');
-                const a = PROVINCE_CENTROIDS.get(orig);
-                const b = PROVINCE_CENTROIDS.get(dest);
-                if (!a || !b) return null;
-                const isOut = city && orig === city;
-                const isIn = city && dest === city;
-                return {
-                  type: 'Feature' as const,
-                  properties: {
-                    width: 1 + (3 * val) / maxLink,
-                    color: isOut ? '#43f3b1' : isIn ? '#39bded' : i < 4 ? '#43f3b1' : '#39bded',
-                  },
-                  geometry: {
-                    type: 'LineString' as const,
-                    coordinates: [a, b],
-                  },
-                };
-              })
-              .filter((f): f is NonNullable<typeof f> => f !== null),
+        features:
+          heat || !showSchematicOd
+            ? []
+            : Array.from(links)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 70)
+                .map(([k, val], i) => {
+                  const [orig, dest] = k.split('|');
+                  const a = PROVINCE_CENTROIDS.get(orig);
+                  const b = PROVINCE_CENTROIDS.get(dest);
+                  if (!a || !b) return null;
+                  const isOut = city && orig === city;
+                  const isIn = city && dest === city;
+                  return {
+                    type: 'Feature' as const,
+                    properties: {
+                      width: 1 + (3 * val) / maxLink,
+                      color: isOut ? '#43f3b1' : isIn ? '#39bded' : i < 4 ? '#43f3b1' : '#39bded',
+                    },
+                    geometry: {
+                      type: 'LineString' as const,
+                      coordinates: [a, b],
+                    },
+                  };
+                })
+                .filter((f): f is NonNullable<typeof f> => f !== null),
+      });
+    }
+
+    const realSrc = map.getSource('realRoutes') as maplibregl.GeoJSONSource | undefined;
+    if (realSrc) {
+      realSrc.setData({
+        type: 'FeatureCollection',
+        features: realRoutes.map((f) => ({
+          type: 'Feature' as const,
+          properties: { ...f.properties },
+          geometry: { type: 'LineString' as const, coordinates: f.geometry.coordinates },
+        })),
       });
     }
 
@@ -308,12 +411,14 @@ export function MapLibreAtlas({
       ['==', ['get', 'selected'], 1], '#117a68',
       heat ? ['interpolate', ['linear'], ['get', 'score'], 0, '#14222f', 0.5, '#136b5b', 1, '#26e8a6'] : '#14222f',
     ]);
-    map.setPaintProperty('flows-line', 'line-opacity', opacity);
+    map.setPaintProperty('flows-line', 'line-opacity', opacity * 0.75);
+    map.setPaintProperty('real-routes-line', 'line-opacity', opacity);
+    map.setLayoutProperty('flows-line', 'visibility', showSchematicOd && !heat ? 'visible' : 'none');
     map.setLayoutProperty('provinces-3d', 'visibility', is3d ? 'visible' : 'none');
     map.setLayoutProperty('tolls-circle', 'visibility', showTolls ? 'visible' : 'none');
     map.setLayoutProperty('gps-circle', 'visibility', showGps ? 'visible' : 'none');
     map.easeTo({ pitch: is3d ? 45 : 0, duration: 400 });
-  }, [ready, rows, city, metricMode, heat, is3d, showTolls, showGps, opacity, gpsObservations, gpsStatus]);
+  }, [ready, rows, city, metricMode, heat, is3d, showTolls, showGps, showSchematicOd, realRoutes, opacity, gpsObservations, gpsStatus]);
 
   return (
     <div className="atlas maplibre-wrap">
@@ -323,22 +428,34 @@ export function MapLibreAtlas({
         <button onClick={() => mapRef.current?.flyTo({ center: [35.0, 39.0], zoom: 5.1 })}>TR</button>
         <button onClick={() => mapRef.current?.flyTo({ center: [14.0, 48.0], zoom: 3.4 })}>AB</button>
         <button onClick={() => setHeat(!heat)} aria-pressed={heat}><Layers size={14} /> {heat ? 'Yoğunluk' : 'Akış'}</button>
+        <button onClick={() => setShowSchematicOd(!showSchematicOd)} aria-pressed={showSchematicOd}>Şematik OD</button>
         <button onClick={() => setIs3d(!is3d)} aria-pressed={is3d}><Box size={14} /> 3D</button>
         <button onClick={() => setShowTolls(!showTolls)} aria-pressed={showTolls}>Köprü</button>
         <button onClick={() => setShowGps(!showGps)} aria-pressed={showGps}><Navigation size={13} /> GPS</button>
         <input type="range" min="0.2" max="1" step="0.1" value={opacity} aria-label="Katman opaklığı" onChange={(e) => setOpacity(Number(e.target.value))} style={{ width: 64 }} />
         <button aria-label="Yakınlaştır" onClick={() => mapRef.current?.zoomIn()}><Plus /></button>
         <button aria-label="Uzaklaştır" onClick={() => mapRef.current?.zoomOut()}><Minus /></button>
-        <button aria-label="Sıfırla" onClick={() => { broadcastCity(''); mapRef.current?.flyTo({ center: [35.0, 39.0], zoom: 5.1, pitch: 0 }); }}><Home /></button>
+        <button aria-label="Sıfırla" onClick={() => { broadcastCity(''); setSelectedSeg(null); mapRef.current?.flyTo({ center: [35.0, 39.0], zoom: 5.1, pitch: 0 }); }}><Home /></button>
         <button aria-label="Tam ekran" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : containerRef.current?.parentElement?.requestFullscreen())}><Maximize /></button>
       </div>
+      {selectedSeg && (
+        <aside className="seg-detail">
+          <button onClick={() => setSelectedSeg(null)}>×</button>
+          <b>{selectedSeg.segmentId}</b>
+          <p>{selectedSeg.passageKind} · {selectedSeg.dataSourceKind}</p>
+          <p>Sağlayıcı: {selectedSeg.providerId ?? 'UNAVAILABLE'} · {selectedSeg.routeCount} rota · {selectedSeg.totalDistanceKm} km</p>
+        </aside>
+      )}
       <div className="legend">
-        <span><b className="mint">●</b> Giden</span>
-        <span><b style={{ color: '#39bded' }}>●</b> Gelen</span>
+        <span><b className="mint">━</b> Gerçek Rota ({routeStatus === 'VERIFIED' ? `${realRoutes.length} segment` : routeStatus})</span>
+        {showSchematicOd && <span><b style={{ color: '#39bded' }}>┄</b> Şematik OD (karayolu değildir)</span>}
         <span><b className="amber">●</b> Köprü/Gişe (KGM 2026)</span>
+        {routeStatus === 'UNAVAILABLE' && excludedNonRoad > 0 && (
+          <span className="amber">Hariç: {excludedNonRoad} düz/demo</span>
+        )}
         {showGps && gpsStatus === 'UNAVAILABLE' && <span className="amber">GPS · UNAVAILABLE</span>}
       </div>
-      <small>© OpenStreetMap katkıcıları · ODbL / KGM 2026 · Şematik yönlü akışlar; kamyon navigasyonu olarak kullanılamaz</small>
+      <small>© OpenStreetMap katkıcıları · ODbL / KGM 2026 · Şematik OD katmanı karayolu rotası veya navigasyon değildir; canlı trafik ve ticari kamyon navigasyonu UNAVAILABLE</small>
     </div>
   );
 }

@@ -36,6 +36,7 @@ import {
 } from './fie-taxonomy';
 import { SchemaPipe, type ApiRequest } from './http';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
+import { queryValidatedReconciliation } from './admin-reconciliation';
 import { requireAdminPermission } from './admin-auth';
 import { requireTrustAdmin } from './trust-security';
 
@@ -689,47 +690,9 @@ export class CommandController {
         _count: { _all: true, costMinor: true },
       });
 
-      // Strict reconciliation verification: latest approved snapshot per trip,
-      // separated by tax basis & currency, excluding missing cost/FX mismatches.
-      const reconciled = (await tx.$queryRaw`
-        WITH latest AS (
-          SELECT DISTINCT ON ("tripId") "tripId", "estimateId", details
-          FROM "FinanceReconciliation"
-          WHERE "organizationId" = ${organizationId}::uuid
-          ORDER BY "tripId", "createdAt" DESC, id DESC
-        )
-        SELECT
-          e.currency,
-          coalesce(l.details->>'basis', 'UNSPECIFIED') AS basis,
-          count(*)::int AS n,
-          count(*) FILTER (
-            WHERE e."totalCost" IS NOT NULL
-              AND l.details->>'cost' IS NOT NULL
-              AND l.details->>'revenue' IS NOT NULL
-          )::int AS "completeCount",
-          count(*) FILTER (
-            WHERE e."totalCost" IS NULL
-               OR l.details->>'cost' IS NULL
-               OR l.details->>'revenue' IS NULL
-          )::int AS "incompleteCount",
-          count(*) FILTER (
-            WHERE jsonb_array_length(coalesce(l.details->'waiting', '[]'::jsonb)) > 0
-          )::int AS "waitingCount",
-          count(*) FILTER (
-            WHERE jsonb_array_length(coalesce(l.details->'input'->'exchange', '[]'::jsonb)) > 0
-          )::int AS "fxAdjustedCount",
-          sum(e."totalCost") FILTER (WHERE e."totalCost" IS NOT NULL)::text AS estimated,
-          sum((l.details->>'cost')::numeric) FILTER (WHERE l.details->>'cost' IS NOT NULL)::text AS actual,
-          sum((l.details->>'revenue')::numeric - (l.details->>'cost')::numeric)
-            FILTER (WHERE l.details->>'cost' IS NOT NULL AND l.details->>'revenue' IS NOT NULL)::text AS profit,
-          round(avg(abs(e."totalCost" - (l.details->>'cost')::numeric))
-            FILTER (WHERE e."totalCost" IS NOT NULL AND l.details->>'cost' IS NOT NULL), 2)::text AS mae
-        FROM latest l
-        JOIN "FinancialEstimate" e ON e.id = l."estimateId"
-        WHERE e."organizationId" = ${organizationId}::uuid
-        GROUP BY 1, 2
-        HAVING count(*) >= 5
-      `) as Array<Record<string, unknown>>;
+      // F02: Shared Decimal-accurate reconciliation validator (single path with /geospatial/cpie-calibration)
+      const reconciledReport = await queryValidatedReconciliation(tx, organizationId, 5);
+      const reconciled = reconciledReport.rows;
 
       const gates = {
         liveData: process.env.LIVE_DATA_PRODUCTION_GATE === 'true',

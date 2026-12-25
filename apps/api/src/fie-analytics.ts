@@ -116,12 +116,15 @@ export interface CoverageMetadata {
 }
 
 export interface PipelineStatus {
-  freshnessState: 'FRESH' | 'LAGGING' | 'DEGRADED';
+  freshnessState: 'FRESH' | 'LAGGING' | 'STALE' | 'DEGRADED';
   pendingOutboxBuckets: number;
   failedOutboxBuckets: number;
   pendingClassificationEvents: number;
   oldestPendingAt: Date | null;
+  oldestPendingAgeMinutes: number | null;
   lastSuccessAt: Date | null;
+  heartbeatAgeMinutes: number | null;
+  lastError: string | null;
 }
 
 /**
@@ -290,11 +293,29 @@ export async function getPipelineStatus(
   `) as Array<{ cnt: number }>;
 
   const [pipe] = (await tx.$queryRaw`
-    SELECT last_success_at AS "lastSuccessAt" FROM fie_pipeline_status_v2 WHERE worker_name = 'fie_outbox_v3'
-  `) as Array<{ lastSuccessAt: Date | null }>;
+    SELECT last_success_at AS "lastSuccessAt", last_error AS "lastError"
+    FROM fie_pipeline_status_v2 WHERE worker_name = 'fie_outbox_v3'
+  `) as Array<{ lastSuccessAt: Date | null; lastError: string | null }>;
 
-  const freshnessState =
-    outbox.failed > 0 ? 'DEGRADED' : outbox.pending > 20 || cls.cnt > 100 ? 'LAGGING' : 'FRESH';
+  const nowMs = Date.now();
+  const oldestPendingAgeMinutes = outbox.oldestPendingAt
+    ? Math.max(0, Math.round((nowMs - outbox.oldestPendingAt.getTime()) / 60_000))
+    : null;
+  const heartbeatAgeMinutes = pipe?.lastSuccessAt
+    ? Math.max(0, Math.round((nowMs - pipe.lastSuccessAt.getTime()) / 60_000))
+    : null;
+
+  // F04: Age- and heartbeat-aware freshness (not queue counts alone!)
+  const freshnessState: PipelineStatus['freshnessState'] =
+    outbox.failed > 0 || pipe?.lastError
+      ? 'DEGRADED'
+      : heartbeatAgeMinutes === null ||
+          (outbox.pending > 0 && (oldestPendingAgeMinutes ?? 0) > 15) ||
+          heartbeatAgeMinutes > 60
+        ? 'STALE'
+        : outbox.pending > 20 || cls.cnt > 100
+          ? 'LAGGING'
+          : 'FRESH';
 
   return {
     freshnessState,
@@ -302,7 +323,10 @@ export async function getPipelineStatus(
     failedOutboxBuckets: outbox.failed,
     pendingClassificationEvents: cls.cnt,
     oldestPendingAt: outbox.oldestPendingAt,
+    oldestPendingAgeMinutes,
     lastSuccessAt: pipe?.lastSuccessAt ?? null,
+    heartbeatAgeMinutes,
+    lastError: pipe?.lastError ?? null,
   };
 }
 
@@ -761,8 +785,30 @@ export async function queryPlatformAggregates(
     });
   }
 
+  if (filter.page > 1) {
+    throw new BadRequestException({
+      code: 'PLATFORM_PAGINATION_DISABLED',
+      message: 'Platform geneli analitikte sayfa arası fark (differencing) riski nedeniyle yalnızca 1. sayfa desteklenir.',
+    });
+  }
+
+  // F05: Canonicalize ALL effective filters in the privacy budget hash
   const filterHash = createHash('sha256')
-    .update(JSON.stringify({ period: filter.period, city: filter.city, category: filter.category, product: filter.product, mode: filter.mode, vehicle: filter.vehicle, dateFrom: filter.dateFrom, dateTo: filter.dateTo }))
+    .update(
+      JSON.stringify({
+        period: filter.period,
+        city: filter.city ?? '',
+        direction: filter.direction ?? 'both',
+        stage: filter.stage ?? '',
+        category: filter.category ?? '',
+        product: filter.product ?? '',
+        mode: filter.mode ?? '',
+        vehicle: filter.vehicle ?? '',
+        dateFrom: filter.dateFrom ?? '',
+        dateTo: filter.dateTo ?? '',
+        page: 1,
+      }),
+    )
     .digest('hex');
 
   // Overlapping filter probing budget (max 25 distinct filter shapes per 5 min window per user)
@@ -790,12 +836,17 @@ export async function queryPlatformAggregates(
   const MIN_LISTINGS = 5;
   const periodExpr = periodSqlExpr(filter.period);
 
+  const stageFilterSql = filter.stage
+    ? Prisma.sql`AND event_type = ${filter.stage}`
+    : Prisma.empty;
+  const headlineEventType = filter.stage || 'ADVERTISED';
+
   const [headline] = (await tx.$queryRaw`
     SELECT
       count(DISTINCT tenant)::int AS total_orgs,
       coalesce(sum(distinct_listings), 0)::int AS total_listings
     FROM fie_bucket_rollup_v3
-    WHERE ${whereSql} AND event_type = 'ADVERTISED'
+    WHERE ${whereSql} AND event_type = ${headlineEventType}
   `) as Array<{ total_orgs: number; total_listings: number }>;
 
   if ((headline?.total_orgs ?? 0) < MIN_ORGS || (headline?.total_listings ?? 0) < MIN_LISTINGS) {
@@ -875,7 +926,7 @@ export async function queryPlatformAggregates(
         coalesce(sum(match_minutes_count) FILTER (WHERE event_type = 'MATCHED'), 0)::int AS m_cnt,
         sum(match_minutes_sum) FILTER (WHERE event_type = 'MATCHED') AS m_sum
       FROM fie_bucket_rollup_v3
-      WHERE ${whereSql}
+      WHERE ${whereSql} ${stageFilterSql}
       GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17
     )
     SELECT
@@ -902,15 +953,46 @@ export async function queryPlatformAggregates(
       CASE WHEN mm_orgs >= ${MIN_ORGS} AND m_cnt >= ${MIN_LISTINGS} THEN round(m_sum::numeric / m_cnt)::int ELSE NULL END AS minutes,
       adv_orgs AS "distinctOrgs"
     FROM grouped
-    WHERE adv_orgs >= ${MIN_ORGS} AND n >= ${MIN_LISTINGS}
+    WHERE (
+      ${filter.stage === 'MATCHED'
+        ? Prisma.sql`ma_orgs >= ${MIN_ORGS} AND matched >= ${MIN_LISTINGS}`
+        : filter.stage === 'PICKED_UP'
+          ? Prisma.sql`pu_orgs >= ${MIN_ORGS} AND started >= ${MIN_LISTINGS}`
+          : filter.stage === 'DELIVERED'
+            ? Prisma.sql`dl_orgs >= ${MIN_ORGS} AND delivered >= ${MIN_LISTINGS}`
+            : filter.stage === 'CANCELLED'
+              ? Prisma.sql`ca_orgs >= ${MIN_ORGS} AND cancelled >= ${MIN_LISTINGS}`
+              : filter.stage === 'PARTIAL_DELIVERY'
+                ? Prisma.sql`false`
+                : Prisma.sql`adv_orgs >= ${MIN_ORGS} AND n >= ${MIN_LISTINGS}`}
+    )
     ORDER BY bucket DESC, n DESC, "originGeoId", "destinationGeoId", "productCode"
     LIMIT ${platformCap + 1}
   `) as FlowRow[];
   const platformTruncated = rawRowsWithProbe.length > platformCap;
   const rawRows = rawRowsWithProbe.slice(0, platformCap);
 
+  // Separate truncation from suppression accurately using pre-LIMIT eligible counts
+  const [elig] = (await tx.$queryRaw`
+    WITH g AS (
+      SELECT
+        ${periodExpr} AS bucket,
+        oc, dc, origin_geo_id, destination_geo_id, origin, destination,
+        category_code, product_code, product_label, nullif(vehicle, '') AS vehicle, mode, currency,
+        count(DISTINCT tenant) FILTER (WHERE event_type = ${headlineEventType})::int AS orgs,
+        coalesce(sum(distinct_listings) FILTER (WHERE event_type = ${headlineEventType}), 0)::int AS cnt
+      FROM fie_bucket_rollup_v3
+      WHERE ${whereSql} ${stageFilterSql}
+      GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13
+    )
+    SELECT
+      count(*) FILTER (WHERE orgs >= ${MIN_ORGS} AND cnt >= ${MIN_LISTINGS})::int AS eligible_cells,
+      coalesce(sum(cnt) FILTER (WHERE orgs >= ${MIN_ORGS} AND cnt >= ${MIN_LISTINGS}), 0)::int AS eligible_listings
+    FROM g
+  `) as Array<{ eligible_cells: number; eligible_listings: number }>;
+
   const visibleListings = rawRows.reduce((s, r) => s + r.n, 0);
-  const hasSuppressedData = visibleListings < (headline?.total_listings ?? 0);
+  const hasSuppressedData = (elig?.eligible_listings ?? 0) < (headline?.total_listings ?? 0);
   // NEVER expose complementary total when ANY suppression occurs (eliminates differencing!)
   const safeTotal = hasSuppressedData ? null : headline.total_listings;
 
@@ -971,6 +1053,7 @@ export async function queryPlatformAggregates(
 
   const notes: string[] = ['AGGREGATED_PRIVACY_GUARDED_K5_PER_METRIC'];
   if (hasSuppressedData) notes.push('SUPPRESSED_DATA_AND_TOTAL_WITHHELD');
+  if (platformTruncated) notes.push('TRUNCATED_FIRST_PAGE_ONLY');
 
   return {
     rows: rawRows,
@@ -982,7 +1065,7 @@ export async function queryPlatformAggregates(
       period: filter.period,
       page: 1,
       limit: Math.min(filter.limit, 200),
-      totalMatchingCells: rawRows.length,
+      totalMatchingCells: hasSuppressedData ? rawRows.length : (elig?.eligible_cells ?? rawRows.length),
       returnedCells: rawRows.length,
       truncated: platformTruncated,
       suppressedCells: null, // Explicitly withheld (A02-03)

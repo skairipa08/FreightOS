@@ -18,6 +18,7 @@ import { METRIC_DEFINITIONS } from './admin-saas-metrics';
 import { HANDLING_CONSTRAINTS, VEHICLE_TRAILER_TAXONOMY } from './admin-vehicle-taxonomy';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { DatabaseModule } from './database';
+import { getPipelineStatus } from './fie-analytics';
 import { FieOutboxWorker } from './fie-outbox-worker';
 import { SchemaPipe, type ApiRequest } from './http';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
@@ -482,6 +483,62 @@ export class AdminFoundationController {
     });
   }
 
+  @Post('corporate-finance/recognize-deferred')
+  @OrganizationAccess('team')
+  async recognizeDeferred(
+    @Req() req: ApiRequest,
+    @Body(new SchemaPipe(z.strictObject({ recognitionMonth: z.iso.date(), currency: z.string().trim().length(3).toUpperCase() })))
+    input: { recognitionMonth: string; currency: string },
+  ) {
+    return this.store.write(req, 'team', async (tx) => {
+      await requireAdminPermission(tx, req, 'FINANCE_WRITE', 'CORP_DEFERRED_RECOGNIZE', input.recognitionMonth);
+      const actorId = req.scope!.userId;
+      const due = (await tx.$queryRaw`
+        SELECT id, entry_id AS "entryId", to_char(recognition_month, 'YYYY-MM-DD') AS month, amount::text AS amount
+        FROM corp_deferred_schedules_v1
+        WHERE recognized = false
+          AND currency = ${input.currency}
+          AND recognition_month <= date_trunc('month', ${input.recognitionMonth}::date)::date
+        ORDER BY recognition_month ASC
+        LIMIT 100
+      `) as Array<{ id: string; entryId: string; month: string; amount: string }>;
+
+      let postedCount = 0;
+      let totalRecognized = new Prisma.Decimal(0);
+      for (const item of due) {
+        const key = `DEFREC:${item.entryId}:${item.month}`;
+        const payloadHash = sha256({ key, currency: input.currency, amount: item.amount });
+        const inserted = (await tx.$queryRaw`
+          INSERT INTO corp_journal_entries_v1 (
+            idempotency_key, payload_hash, entry_date, description, currency, tax_basis, created_by
+          ) VALUES (
+            ${key}, ${payloadHash}, ${item.month}::date, ${'Ertelenmiş gelir tahakkuku ' + item.month},
+            ${input.currency}, 'NET', ${actorId}::uuid
+          )
+          ON CONFLICT (idempotency_key) DO NOTHING
+          RETURNING id
+        `) as Array<{ id: string }>;
+        if (inserted.length > 0) {
+          await tx.$executeRaw`
+            INSERT INTO corp_journal_lines_v1 (entry_id, account_code, debit, credit, memo)
+            VALUES (${inserted[0].id}::uuid, '2400', ${item.amount}::numeric, 0, 'Deferred recognition')
+          `;
+          await tx.$executeRaw`
+            INSERT INTO corp_journal_lines_v1 (entry_id, account_code, debit, credit, memo)
+            VALUES (${inserted[0].id}::uuid, '4000', 0, ${item.amount}::numeric, 'Recognized SaaS revenue')
+          `;
+          await tx.$executeRaw`
+            UPDATE corp_deferred_schedules_v1 SET recognized = true, recognized_at = now()
+            WHERE id = ${item.id}::uuid
+          `;
+          postedCount += 1;
+          totalRecognized = totalRecognized.plus(new Prisma.Decimal(item.amount));
+        }
+      }
+      return { ok: true, postedCount, totalRecognized: totalRecognized.toFixed(2), currency: input.currency };
+    });
+  }
+
   @Post('corporate-finance/period-locks')
   @OrganizationAccess('team')
   async lockPeriod(
@@ -645,18 +702,6 @@ export class AdminFoundationController {
   async dataQuality(@Req() req: ApiRequest) {
     return this.store.write(req, 'team', async (tx, organizationId) => {
       await requireAdminPermission(tx, req, 'FINANCE_READ', 'ADMIN_DATA_QUALITY_READ');
-      const [outbox] = (await tx.$queryRaw`
-        SELECT
-          count(*) FILTER (WHERE status = 'PENDING')::int AS pending,
-          count(*) FILTER (WHERE status = 'FAILED')::int AS failed,
-          min(created_at) FILTER (WHERE status = 'PENDING') AS "oldestPendingAt"
-        FROM fie_rollup_outbox_v2
-      `) as Array<{ pending: number; failed: number; oldestPendingAt: Date | null }>;
-
-      const [pendingCls] = (await tx.$queryRaw`
-        SELECT count(*)::int AS cnt FROM fie_lifecycle_events_v2 WHERE classification_pending = true
-      `) as Array<{ cnt: number }>;
-
       const [unbalanced] = (await tx.$queryRaw`
         SELECT count(*)::int AS cnt FROM (
           SELECT entry_id FROM corp_journal_lines_v1
@@ -675,27 +720,14 @@ export class AdminFoundationController {
         WHERE tenant = ${organizationId}::uuid
       `) as Array<Record<string, number>>;
 
-      const [pipeline] = (await tx.$queryRaw`
-        SELECT last_run_at AS "lastRunAt", last_success_at AS "lastSuccessAt", last_processed_count AS "lastProcessedCount"
-        FROM fie_pipeline_status_v2 WHERE worker_name = 'fie_outbox_v3'
-      `) as Array<{ lastRunAt: Date | null; lastSuccessAt: Date | null; lastProcessedCount: number }>;
-
-      const freshnessState =
-        outbox.failed > 0 ? 'DEGRADED' : outbox.pending > 20 ? 'LAGGING' : 'FRESH';
+      const pipeline = await getPipelineStatus(tx);
 
       return {
-        status: unbalanced.cnt > 0 || outbox.failed > 0 ? 'ACTION_REQUIRED' : 'OK',
-        pipeline: {
-          freshnessState,
-          pendingOutboxBuckets: outbox.pending,
-          failedOutboxBuckets: outbox.failed,
-          oldestPendingAt: outbox.oldestPendingAt,
-          pendingClassificationEvents: pendingCls.cnt,
-          lastSuccessAt: pipeline?.lastSuccessAt ?? null,
-        },
+        status: unbalanced.cnt > 0 || pipeline.failedOutboxBuckets > 0 ? 'ACTION_REQUIRED' : 'OK',
+        pipeline,
         checks: {
           unbalancedCorporateJournals: unbalanced.cnt,
-          failedOutboxBuckets: outbox.failed,
+          failedOutboxBuckets: pipeline.failedOutboxBuckets,
         },
         coverageInventory: coverage,
       };

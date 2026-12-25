@@ -1,15 +1,26 @@
-# ADMIN-05 · Bağımsız Denetim ve Sürüm Kapanış Raporu
+# ADMIN-05 · Bağımsız Denetim, ADMIN-05-FIX ve Sürüm Kapanış Raporu
 
-- **Dal / PR Yığını:** `codex/admin-05` → taban: **PR #71** (`codex/admin-04`, `c48bc52521ef5a0bc1f566695a6ba9994faf35d2`) ← **PR #70** (`codex/admin-03`, `b3d1ace`, CI Quality: 2/2 `SUCCESS`) ← **PR #69** (`codex/admin-02`, `658d552`) ← **PR #66** (`codex/admin-01`, `1f67edf`, CI Quality: 2/2 `SUCCESS`).
+- **Dal / PR Yığını:** `codex/admin-05` (**PR #72**, draft) → taban: **PR #71** (`codex/admin-04`, `c48bc52`, CI Quality: 2/2 `SUCCESS`) ← **PR #70** (`codex/admin-03`, `b3d1ace`, CI Quality: 2/2 `SUCCESS`) ← **PR #69** (`codex/admin-02`, `658d552`, CI Quality: 2/2 `FAILURE` — downstream `codex/admin-03` dalında düzeltildi) ← **PR #66** (`codex/admin-01`, `1f67edf`, CI Quality: 2/2 `SUCCESS`).
+- **PR #72 taban (`c92912c`) CI sonucu:** Quality **2/2 `SUCCESS`**. Bu `ADMIN-05-FIX` commit'inin uzak CI durumu push sonrası ayrıca doğrulanmalıdır.
 - **Not:** `main` dalına birleştirme, dağıtım, ücretli servis veya sürüm kapısı aktivasyonu **yapılmamıştır**.
-- **Yeni ileri migration:** `202612290001_admin_05_audit_closure` (önceki tüm migration checksum'ları korunmuştur).
+- **İleri migration'lar:** `202612290001_admin_05_audit_closure` ve `202612300001_admin_05_fix` (önceki tüm migration checksum'ları korunmuştur; **41/41**).
 
 ## Açık Karar: GO / NO-GO
 
 | Kapsam | Karar | Gerekçe |
 |---|---|---|
-| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **KOŞULLU GO** | Tüm P0 regresyon düzeltmeleri (`A05-01..06`, `A05-10`), `40/40` migration, `build`/`typecheck`/`lint`, `192/192` birim, `6/6` admin entegrasyon ve `2/2` admin Playwright E2E testleri geçti. PR #71 ve PR #72 GitHub CI sonuçlarının tamamlanması izlenmelidir. |
-| **Üretim / Pilot Yayını (`LIVE_DATA_PRODUCTION_GATE`)** | **NO-GO** | Canlı ticari GPS, PTV/HERE ücretli kamyon rotası, canlı yol trafik/hava sağlayıcısı, canlı kurumsal abonelik/tahsilat verisi, harici rapor e-posta onayı ve hukuki/KVKK onayları kapalı/eksiktir (`UNAVAILABLE` / `DISABLED`). |
+| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **GO (Koşullu — push sonrası CI bekleniyor)** | `A05-01..06`, `A05-10` ve bağımsız yeniden açılan **`F01..F05`** P0 bulgularının tamamı deterministik pozitif/negatif testlerle kapatıldı: **41/41** migration, `build`/`typecheck`/`lint` (0 hata), API unit **192/192**, admin entegrasyon **7/7**, Playwright admin E2E **2/2** geçti. |
+| **Üretim / Pilot Yayını (`LIVE_DATA_PRODUCTION_GATE`)** | **NO-GO** | Canlı ticari GPS, PTV/HERE ücretli kamyon rotası, canlı yol trafik/hava sağlayıcısı, canlı kurumsal abonelik/tahsilat verisi, çok bacaklı kısmi rezervasyon şema genişlemesi, harici rapor e-posta onayı ve hukuki/KVKK onayları kapalı/eksiktir (`UNAVAILABLE` / `DISABLED`). |
+
+## ADMIN-05-FIX Kapatılan P0 Bulguları (`F01` .. `F05`)
+
+| Kod | İlgili | Durum | Kapatılan Kök Neden ve Test Kanıtı |
+|---|---|---|---|
+| **F01** | `A05-01/02` | **Implemented** | `GET /api/v1/admin/geospatial/segments` yalnızca en güncel revizyondan **>= 3 noktalı düz olmayan** gerçek `RouteSnapshot.responseSnapshot` geometrilerini (`geojsonFeatures`) döndürür; `DEMO/SYNTHETIC/FALLBACK/FIXTURE` ve `UNAVAILABLE/FAILED` kayıtları SQL'de hariç tutar, 2 noktalı düz çizgileri `excludedNonRoadCount` olarak sayar ve yönlü SHA-256 segment özetiyle tekilleştirir. `maplibre-atlas.tsx` canlı **`Gerçek Rota`** katmanını (segment tıklama detayıyla) **`Şematik OD (karayolu değildir)`** kesik çizgili isteğe bağlı katmandan ayırır; veri yokluğunda `UNAVAILABLE` gösterir. Test: `admin-05-fix.integration.test.ts` (rev 2 seçildi, 2 nokta & demo hariç tutuldu). Görsel kanıt: `docs/screenshots/admin-05-fix/maplibre-real-vs-schematic.png`. |
+| **F02** | `A05-04` | **Implemented** | `apps/api/src/admin-reconciliation.ts` (`queryValidatedReconciliation`) hem `overview` hem `cpie-calibration` için **tek ortak Decimal hesaplama yolunu** sağlar; sayısal regex, `taxBasis` eşitliği ve `actCurrency === estCurrency` doğrular; eksikleri `excludedReasons` altında ayırır. `POST /api/v1/admin/corporate-finance/recognize-deferred` idempotent `DEFREC:<entryId>:<month>` anahtarıyla dengeli **`2400 -> 4000`** ertelenmiş gelir tahakkuku kaydeder. Test: `admin-05-fix` (`estimated: 5000.00`, `actual: 5250.00`, `mae: 50.00`, `bias: -50.00`, 4 ayrı dışlama nedeni, `recognize-deferred` 1. çağrı `postedCount >= 1`, 2. çağrı `0`). |
+| **F03** | `A05-05` | **Implemented** | `202612300001_admin_05_fix` ile `ade_env_is_test_v1()` (`current_setting('freightos.app_env', true)`) eklendi; bid/booking/trip/meter tetikleyicileri `is_demo`/`is_test`/`is_admin` bilgisini gerçek bağlamdan taşır. `fie_purge_expired_retention_v1()` süresi dolan kayıtları silip etkilenen kovaları `RETENTION_PURGE` ile yeniden kuyruğa alır. Test: `admin-05-fix` (`freightos.app_env='test'` -> `is_test=true`, silme + outbox enqueue doğrulandı). |
+| **F04** | `A05-03/06` | **Implemented** | `signals` hem `pipeline.freshnessState === 'FRESH'` koşulunu hem de kesintisiz 12 kapalı ay serisinin **tam olarak en son kapalı takvim ayında (`previousClosedMonthUtc()`) bitmesini** zorunlu kılar. `getPipelineStatus` artık kalp atışı yaşını (`heartbeatAgeMinutes > 60`), en eski bekleyen kova yaşını (`> 15 dk`) ve `lastError` bilgisini denetler (`STALE`/`DEGRADED`). `admin-foundation.ts` `data-quality` ucu da `getPipelineStatus` ile birleştirildi. Test: `admin-05-fix` (2 ay önce biten 12 ay -> `INSUFFICIENT_DATA`; eski kalp atışı -> `STALE_PIPELINE` & `STALE`; enjekte SQL trigger hatası -> `SAVEPOINT` rollback, `FAILED` + `attempts`/`last_error`, kardeş geçerli kova `DONE`). |
+| **F05** | `A05-10` | **Implemented** | `platform-overview` sorgusu `page > 1` isteğini **`400`** ile reddeder (UI `Sonraki sayfa` düğmesi platform kapsamında devre dışı). `filterHash` artık **tüm etkin filtreleri** (`period`, `city`, `direction`, `stage`, `category`, `product`, `mode`, `vehicle`, `dateFrom`, `dateTo`, `page`) kanonikleştirir; `filter.stage` SQL'de de uygulanır; `truncated` ve `hasSuppressedData` pre-LIMIT `elig` sorgusuyla ayrı hesaplanır ve UI alt bilgisinde ayrı gösterilir. Test: `admin-05-fix` (5 ayrı kurum, `page=1` 200 / `page=2` 400, farklı `direction` -> farklı `filter_hash`, 3/5 fiyat -> `rate: null`, bastırmalı sorguda `totalListings: null`). |
 
 ## Kapatılan Bulgular (`A05-01` .. `A05-10`)
 
@@ -39,13 +50,13 @@
 | Canlı ticari GPS, PTV/HERE, canlı trafik/hava | **Blocked** | Lisans/API anahtarı ve `LIVE_DATA_PRODUCTION_GATE=false` |
 | Harici rapor gönderimi & ücretli hizmetler | **Blocked** | `internalOnly: true`, kurucu onayı olmadan kapalı |
 
-## Doğrulama Özeti
+## Doğrulama Özeti (`ADMIN-05-FIX`)
 
-- Migration: **40/40** (`freightos` ve `freightos_test`, Docker `fos-admin01`).
+- Migration: **41/41** (`freightos` ve `freightos_test`, Docker `fos-admin01`).
 - `pnpm build`, `pnpm typecheck`, `pnpm lint` (0 hata): **Geçti**.
 - `pnpm test`: Worker **3/3**, API unit **192/192 geçti**.
-- Hedefli entegrasyon: **6/6 geçti** (`security`, `admin-fie-fix`, `admin-02`, `admin-03`, `admin-04`, `admin-05`). Not: `admin-03` sabit `0.00` yerine delta kontrolüne geçirilerek test sırası bağımlılığı (flaky) kalıcı olarak giderildi.
+- Hedefli entegrasyon: **7/7 geçti** (`admin-05-fix`, `admin-05`, `admin-04`, `admin-03`, `admin-02`, `admin-fie-fix`, `security`). `admin-05-fix` kapanışta `fie_pipeline_status_v2` durumunu temizleyerek test sırası bağımsızlığını korur.
 - Playwright E2E (`tests/e2e/admin.spec.ts`): **2/2 geçti**.
-- Başlatıcı testi: `admin-dev.ps1 start -NoBrowser` → `D:\FreightOS\STATUS_ADMIN.cmd` (`3000 DINLIYOR`) → çift `stop` idempotent geçti.
-- Görsel kanıtlar: `docs/screenshots/admin-01-fix/`, `docs/screenshots/admin-03/`, `docs/screenshots/admin-04/`.
-- Gizli bilgi taraması: `SECRET_SCAN_CLEAN`.
+- Başlatıcı kontrolü: `D:\FreightOS\STATUS_ADMIN.cmd` (`Ana uygulama (port 3000): DINLIYOR`, `3009`/`35781` `BOSTA`).
+- Görsel kanıt: `docs/screenshots/admin-01-fix/`, `docs/screenshots/admin-03/`, `docs/screenshots/admin-04/`, `docs/screenshots/admin-05-fix/maplibre-real-vs-schematic.png`.
+- Çalıştırılmayan/ertelenen kontroller: `DEFERRED_LOCAL_BENCHMARK` (10k/50k ilan), tam backend E2E matrisi (`playwright.backend.config.ts`) ve canlı dış ticari sağlayıcı testleri (ücretli/lisanslı anahtar yok).

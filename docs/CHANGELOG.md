@@ -75,3 +75,8 @@ Added /admin, an isolated synthetic preview, two admin read/export paths, catego
 ## [ADMIN-05](ADMIN-05-REPORT.md) · 2026-12-25
 
 Bağımsız denetim kapanışı: `202612290001_admin_05_audit_closure` (`OLD`/`NEW` dönem kilidi, ilişkili `is_demo`/`is_test` olay yayılımı), `SAVEPOINT` korumalı outbox kurtarma, ardışık ay süreklilik kontrollü `signals` ve tam seri UI tahmin koruması, regex doğrulamalı `cpie-calibration`, `LIMIT + 1` doğru `truncated` bayrağı, gerçek `RouteSnapshot` planlı segment okuması ve güçlendirilmiş başlatıcı PID/env doğrulaması. Karar: **Yerel Admin = Koşullu GO**, **Üretim/Pilot = NO-GO**.
+
+
+## [ADMIN-05-FIX](ADMIN-05-REPORT.md) · 2026-12-26
+
+Bağımsız yeniden denetim P0 bulguları (`F01..F05`) kapatıldı: `202612300001_admin_05_fix` (`ade_env_is_test_v1()`, `is_demo`/`is_test`/`is_admin` tetikleyici yayılımı, `fie_purge_expired_retention_v1()`), `admin-reconciliation.ts` ortak Decimal mutabakat/kalibrasyon yolu ve idempotent `POST /api/v1/admin/corporate-finance/recognize-deferred` (`2400 -> 4000`), gerçek `>= 3` noktalı `RouteSnapshot` GeoJSON segmentleri ile `maplibre-atlas.tsx` `Gerçek Rota` / isteğe bağlı `Şematik OD (karayolu değildir)` ayrımı, en son kapalı ayda bitme ve `FRESH`/`STALE` kalp atışı kontrollü `signals` + `data-quality`, platform kapsamında `page > 1` engeli + tüm etkin filtrelerin `filter_hash` özeti + ayrı `truncated`/`hasSuppressedData` hesabı ve `admin-05-fix.integration.test.ts` (7/7 admin entegrasyon PASS, 41/41 migration).

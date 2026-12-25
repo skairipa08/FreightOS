@@ -873,3 +873,13 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Karar:** Yerel Admin Kabulü **Koşullu GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
 - **Doğrulama:** Migration `40/40`, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `6/6`, admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000` korundu).
 - **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T00:35:00+03:00 · Antigravity · ADMIN-05-FIX · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`c92912c` → ADMIN-05-FIX) → mevcut taslak **PR #72** (`main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan P0 Bulguları:** `F01` (gerçek `>= 3` noktalı `RouteSnapshot` GeoJSON segmentleri, demo/2-nokta hariç, `maplibre-atlas.tsx` `Gerçek Rota` vs isteğe bağlı `Şematik OD`), `F02` (ortak Decimal `queryValidatedReconciliation` + idempotent `2400 -> 4000` `recognize-deferred`), `F03` (`202612300001_admin_05_fix` çalışma zamanı `freightos.app_env` `is_test` + `fie_purge_expired_retention_v1()`), `F04` (`signals` son kapalı ay + `FRESH` kalp atışı/backlog yaşı + `SAVEPOINT` enjekte trigger rollback testi + `data-quality` birleştirme), `F05` (platform `page > 1` 400 + UI devre dışı + kanonik `filter_hash` + ayrık `truncated`/`hasSuppressedData` + 5+ kurum metrik bazlı bastırma).
+- **Doğrulama:** Migration `41/41` (`freightos` + `freightos_test`), `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, admin entegrasyon `7/7` (`admin-05-fix`, `admin-05`, `admin-04`, `admin-03`, `admin-02`, `admin-fie-fix`, `security`), Playwright `tests/e2e/admin.spec.ts` `2/2`, `D:\FreightOS\STATUS_ADMIN.cmd` (`3000 DINLIYOR`), ekran görüntüsü `docs/screenshots/admin-05-fix/maplibre-real-vs-schematic.png`.
+- **CI Durumu:** PR #71 (`c48bc52`): Quality 2/2 `SUCCESS`. PR #72 tabanı (`c92912c`): Quality 2/2 `SUCCESS`. Yeni push edilen `ADMIN-05-FIX` commit'inin CI sonucu ayrıca izlenmelidir.
+- **Karar:** Yerel Admin Kabulü **GO (CI bekleniyor)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).

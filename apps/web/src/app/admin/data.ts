@@ -88,12 +88,15 @@ export type CoverageMetadata = {
 };
 
 export type PipelineStatus = {
-  freshnessState: 'FRESH' | 'LAGGING' | 'DEGRADED';
+  freshnessState: 'FRESH' | 'LAGGING' | 'STALE' | 'DEGRADED';
   pendingOutboxBuckets: number;
   failedOutboxBuckets: number;
   pendingClassificationEvents: number;
   oldestPendingAt: string | null;
+  oldestPendingAgeMinutes?: number | null;
   lastSuccessAt: string | null;
+  heartbeatAgeMinutes?: number | null;
+  lastError?: string | null;
 };
 
 export type BenchmarkRow = {
@@ -188,6 +191,7 @@ export type Snapshot = {
   reconciled?: {
     currency: string;
     basis: string;
+    engineVersion?: string;
     n: number;
     completeCount?: number;
     incompleteCount?: number;
@@ -195,8 +199,9 @@ export type Snapshot = {
     fxAdjustedCount?: number;
     estimated: string | null;
     actual: string | null;
-    profit: string | null;
+    profit?: string | null;
     mae: string | null;
+    bias?: string | null;
   }[];
   providers: {
     providerId: string;

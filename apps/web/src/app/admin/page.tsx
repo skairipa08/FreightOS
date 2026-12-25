@@ -590,6 +590,8 @@ export default function Admin() {
               <MapLibreAtlas
                 rows={rows}
                 city={city}
+                org={org}
+                demo={demo}
                 metricMode={metricMode}
                 gpsObservations={gps.observations}
                 gpsStatus={gps.status}
@@ -781,13 +783,11 @@ export default function Admin() {
                 )}
                 {tab === 6 &&
                   data.reconciled?.map((r) => (
-                    <div key={r.currency + r.basis}>
+                    <div key={r.currency + r.basis + (r.engineVersion ?? '')}>
                       <p>
                         Son onaylar · {r.currency} · {r.basis}
-                        <b>
-                          n = {r.n} (tam {r.completeCount ?? r.n}, eksik{' '}
-                          {r.incompleteCount ?? 0})
-                        </b>
+                        {r.engineVersion ? ` · ${r.engineVersion}` : ''}
+                        <b>n = {r.n}</b>
                       </p>
                       <p>
                         Tahmin / gerçekleşen maliyet
@@ -796,9 +796,9 @@ export default function Admin() {
                         </b>
                       </p>
                       <p>
-                        Kâr / ortalama mutlak hata
+                        Sapma (bias) / ortalama mutlak hata (MAE)
                         <b>
-                          {r.profit ?? 'UNAVAILABLE'} / {r.mae ?? 'UNAVAILABLE'}
+                          {r.bias ?? 'UNAVAILABLE'} / {r.mae ?? 'UNAVAILABLE'}
                         </b>
                       </p>
                     </div>
@@ -977,7 +977,7 @@ export default function Admin() {
         FreightOS · {demo ? 'Sentetik veri' : data.scope === 'PLATFORM_AGGREGATED' ? 'Platform geneli (k≥5)' : 'Seçili kurum'}{' '}
         · FIE v2 ({data.taxonomy?.subcategoryCount ?? 128} alt kategori) ·{' '}
         {data.coverage
-          ? `${data.coverage.hasSuppressedData ? 'Bastırılmış veri mevcut' : 'Kayıt görünür'} · Kapsam %${data.coverage.weightCoveragePct ?? '—'}`
+          ? `${data.coverage.hasSuppressedData ? 'Bastırılmış veri mevcut' : 'Bastırma yok'}${data.coverage.truncated ? ' · Kısaltıldı (TRUNCATED)' : ''} · Kapsam %${data.coverage.weightCoveragePct ?? '—'}`
           : 'Kısmi kapsam'}{' '}
         {data.pipeline
           ? `· Boru hattı: ${data.pipeline.freshnessState} (${data.pipeline.pendingOutboxBuckets} bekliyor)`
@@ -995,7 +995,8 @@ export default function Admin() {
             S.{page}
             <button
               aria-label="Sonraki sayfa"
-              disabled={!data.coverage.truncated}
+              disabled={scope === 'platform' || !data.coverage.truncated}
+              title={scope === 'platform' ? 'Platform kapsamında yalnızca 1. sayfa desteklenir' : undefined}
               onClick={() => setPage((p) => p + 1)}
             >
               <ChevronRight size={13} />
