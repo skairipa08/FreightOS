@@ -41,6 +41,7 @@ import { DriverPortalModule } from './driver-portal';
 import { DataPortabilityModule } from './data-portability';
 import { ReceivablesModule } from './receivables';
 import { LiveDataModule } from './live-data/controller';
+import { ReIntelligenceModule } from './re-intelligence';
 
 export const prefix = 'api/v1';
 
@@ -70,7 +71,7 @@ class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
   OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
-  MarketplaceModule, DriverMarketplaceModule, MatchingModule, OpsAssistantModule, RecurringModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule, LiveDataModule] })
+  MarketplaceModule, DriverMarketplaceModule, MatchingModule, OpsAssistantModule, RecurringModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule, LiveDataModule, ReIntelligenceModule] })
 class AppModule {}
 
 export async function createApp() {

@@ -10,6 +10,11 @@ export interface FrozenDispatchAssumptions {
   tollTariffVersion: string;
 }
 
+export interface BusyInterval {
+  startIso: string;
+  endIso: string;
+}
+
 export interface DispatchVehicleInput {
   vehicleId: string;
   plate: string;
@@ -18,6 +23,8 @@ export interface DispatchVehicleInput {
   equipmentTypes: readonly string[];
   supportsColdChain: boolean;
   availableShiftMinutes: number;
+  availableFromIso?: string;
+  existingBusyIntervals?: readonly BusyInterval[];
 }
 
 export interface DispatchOrderInput {
@@ -30,6 +37,7 @@ export interface DispatchOrderInput {
   pickupWindowStartIso: string;
   pickupWindowEndIso: string;
   deliveryWindowEndIso: string;
+  serviceMinutes?: number;
   revenue: string;
 }
 
@@ -43,7 +51,12 @@ export interface DispatchLegEstimate {
   tollAmount: string | null;
   tollComplete: boolean;
   routeVerified: boolean;
+  pickupAtIso?: string | null;
   arrivalAtIso: string | null;
+  // RE-AUD-24: Optional canonical CPIE full cost breakdown items
+  adBlueCost?: string;
+  maintenanceCost?: string;
+  fixedAllocatedCost?: string;
 }
 
 export type DispatchRejectReason =
@@ -53,12 +66,15 @@ export type DispatchRejectReason =
   | 'OVERCAPACITY_PALLETS'
   | 'EQUIPMENT_INCOMPATIBLE'
   | 'COLD_CHAIN_REQUIRED'
+  | 'PICKUP_WINDOW_INFEASIBLE'
   | 'TIME_WINDOW_INFEASIBLE'
+  | 'VEHICLE_COMMITMENT_CONFLICT'
   | 'SHIFT_REST_CONFLICT'
   | 'UNKNOWN_ROAD_OR_TOLL_EVIDENCE';
 
 export interface RepricedPlanResult {
   assumptionsSnapshotId: string;
+  costScope: 'FULL' | 'VARIABLE' | 'INCOMPLETE';
   assigned: Array<{
     orderId: string;
     vehicleId: string;
@@ -67,11 +83,15 @@ export interface RepricedPlanResult {
     fuelCost: string;
     tollCost: string;
     driverCost: string;
+    adBlueCost: string;
+    maintenanceCost: string;
+    fixedAllocatedCost: string;
     totalCost: string;
     margin: string;
     emptyKm: number;
     loadedKm: number;
     minutes: number;
+    mandatoryRestMinutes: number;
   }>;
   unassigned: Array<{ orderId: string; reason: DispatchRejectReason; detail: string }>;
   totals: {
@@ -86,6 +106,15 @@ export interface RepricedPlanResult {
   optimalityDisclaimer: 'BEST_AMONG_EVALUATED_CANDIDATES_NOT_GLOBAL_OPTIMUM';
 }
 
+function overlapsBusy(startMs: number, endMs: number, intervals?: readonly BusyInterval[]): boolean {
+  if (!intervals || intervals.length === 0) return false;
+  return intervals.some(iv => {
+    const s = Date.parse(iv.startIso);
+    const e = Date.parse(iv.endIso);
+    return Number.isFinite(s) && Number.isFinite(e) && startMs < e && endMs > s;
+  });
+}
+
 function evaluatePlan(
   assumptions: FrozenDispatchAssumptions,
   vehicles: readonly DispatchVehicleInput[],
@@ -98,6 +127,8 @@ function evaluatePlan(
   const usedWeight = new Map<string, number>();
   const usedPallets = new Map<string, number>();
   const usedMinutes = new Map<string, number>();
+  const usedDrivingSinceBreak = new Map<string, number>();
+  const vehicleCursorMs = new Map<string, number>();
 
   const assigned: RepricedPlanResult['assigned'] = [];
   const unassigned: RepricedPlanResult['unassigned'] = [];
@@ -108,6 +139,7 @@ function evaluatePlan(
   let totalLoadedKm = 0;
   let totalMinutes = 0;
   let comparable = true;
+  let allHaveFullCpieLines = true;
 
   for (const leg of assignments) {
     if (seenOrders.has(leg.orderId)) {
@@ -147,24 +179,54 @@ function evaluatePlan(
       unassigned.push({ orderId: order.orderId, reason: 'OVERCAPACITY_PALLETS', detail: `${nextP}>${vehicle.maxPallets}` });
       continue;
     }
-    const nextMin = (usedMinutes.get(vehicle.vehicleId) ?? 0) + leg.estimatedMinutes;
+
+    // RE-AUD-23: Pickup window, sequential timing, service minutes, existing commitments, and EU 561 45m break
+    const pStart = Date.parse(order.pickupWindowStartIso);
+    const pEnd = Date.parse(order.pickupWindowEndIso);
+    const dEnd = Date.parse(order.deliveryWindowEndIso);
+    const serviceMin = order.serviceMinutes ?? 0;
+    const prevDrive = usedDrivingSinceBreak.get(vehicle.vehicleId) ?? 0;
+    const needsBreak = prevDrive + leg.estimatedMinutes > 270;
+    const mandatoryRestMinutes = needsBreak ? 45 : 0;
+    const totalLegMin = leg.estimatedMinutes + serviceMin + mandatoryRestMinutes;
+
+    const nextMin = (usedMinutes.get(vehicle.vehicleId) ?? 0) + totalLegMin;
     if (nextMin > vehicle.availableShiftMinutes) {
       unassigned.push({ orderId: order.orderId, reason: 'SHIFT_REST_CONFLICT', detail: `${nextMin}>${vehicle.availableShiftMinutes}` });
       continue;
     }
-    if (leg.arrivalAtIso && Date.parse(leg.arrivalAtIso) > Date.parse(order.deliveryWindowEndIso)) {
-      unassigned.push({ orderId: order.orderId, reason: 'TIME_WINDOW_INFEASIBLE', detail: `${leg.arrivalAtIso}>${order.deliveryWindowEndIso}` });
+
+    const pickupMs = leg.pickupAtIso ? Date.parse(leg.pickupAtIso) : (vehicleCursorMs.get(vehicle.vehicleId) ?? pStart);
+    if (!Number.isFinite(pickupMs) || pickupMs < pStart || pickupMs > pEnd) {
+      unassigned.push({ orderId: order.orderId, reason: 'PICKUP_WINDOW_INFEASIBLE', detail: `${leg.pickupAtIso ?? 'auto'} outside [${order.pickupWindowStartIso},${order.pickupWindowEndIso}]` });
+      continue;
+    }
+    const arrivalMs = leg.arrivalAtIso ? Date.parse(leg.arrivalAtIso) : pickupMs + totalLegMin * 60_000;
+    if (!Number.isFinite(arrivalMs) || arrivalMs > dEnd) {
+      unassigned.push({ orderId: order.orderId, reason: 'TIME_WINDOW_INFEASIBLE', detail: `${leg.arrivalAtIso ?? new Date(arrivalMs).toISOString()}>${order.deliveryWindowEndIso}` });
+      continue;
+    }
+    if (overlapsBusy(pickupMs, arrivalMs, vehicle.existingBusyIntervals)) {
+      unassigned.push({ orderId: order.orderId, reason: 'VEHICLE_COMMITMENT_CONFLICT', detail: vehicle.plate });
       continue;
     }
 
     usedWeight.set(vehicle.vehicleId, nextW);
     usedPallets.set(vehicle.vehicleId, nextP);
     usedMinutes.set(vehicle.vehicleId, nextMin);
+    usedDrivingSinceBreak.set(vehicle.vehicleId, needsBreak ? leg.estimatedMinutes : prevDrive + leg.estimatedMinutes);
+    vehicleCursorMs.set(vehicle.vehicleId, arrivalMs);
 
     const fuelCost = decimal(leg.fuelLitres).mul(decimal(assumptions.fuelPricePerLitre));
     const tollCost = decimal(leg.tollAmount);
-    const driverCost = decimal(leg.estimatedMinutes).div(60).mul(decimal(assumptions.driverCostPerHour));
-    const rowCost = fuelCost.add(tollCost).add(driverCost);
+    const driverCost = decimal(leg.estimatedMinutes + mandatoryRestMinutes).div(60).mul(decimal(assumptions.driverCostPerHour));
+    const hasFullLines = leg.adBlueCost !== undefined && leg.maintenanceCost !== undefined && leg.fixedAllocatedCost !== undefined;
+    if (!hasFullLines) allHaveFullCpieLines = false;
+    const adBlueCost = decimal(leg.adBlueCost ?? '0');
+    const maintenanceCost = decimal(leg.maintenanceCost ?? '0');
+    const fixedAllocatedCost = decimal(leg.fixedAllocatedCost ?? '0');
+
+    const rowCost = fuelCost.add(tollCost).add(driverCost).add(adBlueCost).add(maintenanceCost).add(fixedAllocatedCost);
     const rev = decimal(order.revenue);
     const margin = rev.sub(rowCost);
 
@@ -172,7 +234,7 @@ function evaluatePlan(
     totalCost = totalCost.add(rowCost);
     totalEmptyKm += leg.emptyApproachKm;
     totalLoadedKm += leg.loadedKm;
-    totalMinutes += leg.estimatedMinutes;
+    totalMinutes += totalLegMin;
 
     assigned.push({
       orderId: order.orderId,
@@ -182,15 +244,18 @@ function evaluatePlan(
       fuelCost: money(fuelCost),
       tollCost: money(tollCost),
       driverCost: money(driverCost),
+      adBlueCost: money(adBlueCost),
+      maintenanceCost: money(maintenanceCost),
+      fixedAllocatedCost: money(fixedAllocatedCost),
       totalCost: money(rowCost),
       margin: money(margin),
       emptyKm: Number(leg.emptyApproachKm.toFixed(2)),
       loadedKm: Number(leg.loadedKm.toFixed(2)),
-      minutes: leg.estimatedMinutes,
+      minutes: totalLegMin,
+      mandatoryRestMinutes,
     });
   }
 
-  // Track any completely omitted orders explicitly
   for (const order of orders) {
     if (!seenOrders.has(order.orderId)) {
       unassigned.push({ orderId: order.orderId, reason: 'UNKNOWN_ROAD_OR_TOLL_EVIDENCE', detail: 'Order not assigned in plan' });
@@ -199,6 +264,7 @@ function evaluatePlan(
 
   return {
     assumptionsSnapshotId: assumptions.snapshotId,
+    costScope: !comparable ? 'INCOMPLETE' : allHaveFullCpieLines ? 'FULL' : 'VARIABLE',
     assigned,
     unassigned,
     totals: {
@@ -214,10 +280,6 @@ function evaluatePlan(
   };
 }
 
-/**
- * RE-06 deterministic original-vs-proposed dispatch repricing under identical frozen assumptions.
- * Original plan remains immutable; operator approval is always required.
- */
 export function compareRepricedDispatchPlans(params: {
   assumptions: FrozenDispatchAssumptions;
   vehicles: readonly DispatchVehicleInput[];
@@ -242,13 +304,54 @@ export function compareRepricedDispatchPlans(params: {
     original,
     proposed,
     comparable: plansComparable,
-    deltas: {
-      costDelta,
-      marginDelta,
-      emptyKmDelta,
-    },
+    deltas: { costDelta, marginDelta, emptyKmDelta },
     requiresOperatorApproval: true as const,
     autoDispatchPerformed: false as const,
     note: plansComparable ? null : 'PLANS_NOT_COMPARABLE_MISSING_EVIDENCE_OR_DIFFERENT_ORDER_SET',
   };
+}
+
+/**
+ * RE-AUD-25: Bounded deterministic feasible alternative candidate generator.
+ * Evaluates candidate vehicle-to-order options (capped at `maxCandidates`), returning
+ * ranked feasible plans with zero heavyweight solver dependencies.
+ */
+export function generateBoundedFeasibleCandidates(params: {
+  assumptions: FrozenDispatchAssumptions;
+  vehicles: readonly DispatchVehicleInput[];
+  orders: readonly DispatchOrderInput[];
+  candidateLegs: readonly DispatchLegEstimate[];
+  maxCandidates?: number;
+}) {
+  const cap = Math.max(1, Math.min(params.maxCandidates ?? 10, 50));
+  const byOrder = new Map<string, DispatchLegEstimate[]>();
+  for (const leg of params.candidateLegs) {
+    const list = byOrder.get(leg.orderId) ?? [];
+    list.push(leg);
+    byOrder.set(leg.orderId, list);
+  }
+  const orderIds = Array.from(byOrder.keys()).sort();
+  if (orderIds.length === 0) return [];
+
+  const plans: DispatchLegEstimate[][] = [];
+  const walk = (idx: number, acc: DispatchLegEstimate[]) => {
+    if (plans.length >= cap) return;
+    if (idx === orderIds.length) {
+      plans.push([...acc]);
+      return;
+    }
+    const legs = byOrder.get(orderIds[idx]!) ?? [];
+    for (const l of legs) {
+      if (plans.length >= cap) break;
+      acc.push(l);
+      walk(idx + 1, acc);
+      acc.pop();
+    }
+  };
+  walk(0, []);
+
+  return plans
+    .map(assignments => evaluatePlan(params.assumptions, params.vehicles, params.orders, assignments))
+    .filter(p => p.comparable && p.unassigned.length === 0)
+    .sort((a, b) => decimal(a.totals.cost).cmp(decimal(b.totals.cost)));
 }

@@ -1,4 +1,12 @@
-import type { ProviderCapability, RoutingLocationInput } from '@freightos/contracts';
+import type { ProviderCapability, RoutingLocationInput, TollChargeEvent } from '@freightos/contracts';
+
+function normalizeTollTaxBasis(raw: unknown): TollChargeEvent['taxBasis'] {
+  const value = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  if (value === 'INCLUSIVE' || value === 'GROSS') return 'GROSS';
+  if (value === 'EXCLUSIVE' || value === 'NET') return 'NET';
+  if (value === 'EXEMPT') return 'EXEMPT';
+  return 'UNKNOWN';
+}
 import { DEFAULT_PROVIDER_CAPABILITIES } from '../capabilities';
 import { RoutingProviderError } from '../resilience';
 import type {
@@ -176,6 +184,12 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
           false,
           200,
         );
+      }
+      if (Array.isArray(alt.tollEvents)) {
+        alt.tollEvents = alt.tollEvents.map((event) => ({
+          ...event,
+          taxBasis: normalizeTollTaxBasis(event.taxBasis),
+        }));
       }
     }
     return payload;

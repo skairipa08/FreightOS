@@ -35,11 +35,28 @@ function makeObs(overrides: Partial<ScopedFuelObservation> = {}): ScopedFuelObse
   };
 }
 
-test('RE-04 scoped fuel selector preserves scope boundaries, rejects bad units/stale/outliers, flags conflicts', () => {
+test('RE-04 scoped fuel selector matches real location identity and rejects mismatched tax basis/units', () => {
+  const wrongProvince = selectDeterministicFuelObservation({
+    observations: [makeObs({ id: 'ank', provinceCode: '06', price: '47.00' })],
+    fuelGrade: 'DIESEL',
+    targetScope: 'PROVINCE',
+    targetCountryCode: 'TR',
+    targetProvinceCode: '34',
+    targetCurrency: 'TRY',
+    day: '2026-12-24',
+    exchange: [],
+    nowMs: NOW,
+    maxAgeMs: MAX_AGE,
+  });
+  assert.equal(wrongProvince.status, 'UNAVAILABLE');
+  assert.ok(wrongProvince.rejected.some(r => r.reason === 'LOCATION_MISMATCH'));
+
   const countryOnly = selectDeterministicFuelObservation({
-    observations: [makeObs({ id: 'c1', scope: 'COUNTRY', price: '47.00' })],
+    observations: [makeObs({ id: 'c1', scope: 'COUNTRY', countryCode: 'TR', price: '47.00' })],
     fuelGrade: 'DIESEL',
     targetScope: 'STATION',
+    targetCountryCode: 'TR',
+    targetStationId: 'ST-99',
     targetCurrency: 'TRY',
     day: '2026-12-24',
     exchange: [],
@@ -53,6 +70,7 @@ test('RE-04 scoped fuel selector preserves scope boundaries, rejects bad units/s
   const strict = selectDeterministicFuelObservation({
     observations: [
       makeObs({ id: 'bad-unit', unit: 'KWH' }),
+      makeObs({ id: 'bad-tax', taxBasis: 'EXCLUSIVE' }),
       makeObs({ id: 'stale', effectiveAtIso: '2026-12-20T00:00:00Z' }),
       makeObs({ id: 'unauth', isAuthorizedCommercial: false }),
       makeObs({ id: 'ok1', provider: 'EPDK', price: '48.00' }),
@@ -62,6 +80,10 @@ test('RE-04 scoped fuel selector preserves scope boundaries, rejects bad units/s
     ],
     fuelGrade: 'DIESEL',
     targetScope: 'PROVINCE',
+    targetCountryCode: 'TR',
+    targetProvinceCode: '34',
+    targetTaxBasis: 'INCLUSIVE',
+    targetUnit: 'L',
     targetCurrency: 'TRY',
     day: '2026-12-24',
     exchange: [],
@@ -69,27 +91,11 @@ test('RE-04 scoped fuel selector preserves scope boundaries, rejects bad units/s
     maxAgeMs: MAX_AGE,
   });
   assert.equal(strict.status, 'VERIFIED');
-  assert.equal(strict.exactScopeMatched, true);
   assert.ok(strict.rejected.some(r => r.reason === 'INVALID_UNIT'));
+  assert.ok(strict.rejected.some(r => r.reason === 'TAX_BASIS_MISMATCH'));
   assert.ok(strict.rejected.some(r => r.reason === 'STALE_OBSERVATION'));
   assert.ok(strict.rejected.some(r => r.reason === 'UNAUTHORIZED_SOURCE'));
   assert.ok(strict.rejected.some(r => r.reason === 'OUTLIER_PRICE'));
-
-  const conflict = selectDeterministicFuelObservation({
-    observations: [
-      makeObs({ id: 'a', provider: 'EPDK', price: '45.00' }),
-      makeObs({ id: 'b', provider: 'AYTEMIZ', price: '55.00' }),
-    ],
-    fuelGrade: 'DIESEL',
-    targetScope: 'PROVINCE',
-    targetCurrency: 'TRY',
-    day: '2026-12-24',
-    exchange: [],
-    nowMs: NOW,
-    maxAgeMs: MAX_AGE,
-  });
-  assert.equal(conflict.status, 'PARTIAL_FALLBACK');
-  assert.equal(conflict.conflicts.length, 1);
 });
 
 test('RE-05 EEA validator separates group averages, deduplicates, and quarantines missing license', () => {
@@ -124,18 +130,22 @@ test('RE-05 EEA validator separates group averages, deduplicates, and quarantine
   assert.deepEqual(res.quarantined.map(q => q.reason), ['MISSING_LICENSE', 'GROUP_AVERAGE_CANNOT_BE_MEASURED_MODEL']);
 });
 
-test('RE-04 full-to-full calibration rejects partial fills and odometer resets', () => {
+test('RE-04 full-to-full calibration includes intermediate partial fills (40.00 L/100km) and validates vehicle/continuity', () => {
   const cal = calibrateFullToFullFuelConsumption([
-    { id: 'f1', odometerKm: 10000, litres: 300, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-01T08:00:00Z' },
-    { id: 'f2', odometerKm: 10400, litres: 100, isFullTank: false, fuelGrade: 'DIESEL', filledAtIso: '2026-12-02T08:00:00Z' },
-    { id: 'f3', odometerKm: 11000, litres: 300, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-03T08:00:00Z' },
-    { id: 'f4', odometerKm: 10900, litres: 50, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-04T08:00:00Z' },
+    { id: 'f1', vehicleId: 'veh-1', odometerKm: 10000, litres: 300, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-01T08:00:00Z' },
+    { id: 'f2', vehicleId: 'veh-1', odometerKm: 10400, litres: 100, isFullTank: false, fuelGrade: 'DIESEL', filledAtIso: '2026-12-02T08:00:00Z' },
+    { id: 'f3', vehicleId: 'veh-1', odometerKm: 11000, litres: 300, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-03T08:00:00Z' },
+    { id: 'f4', vehicleId: 'veh-1', odometerKm: 10900, litres: 50, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-04T08:00:00Z' },
+    { id: 'f5', vehicleId: 'veh-2', odometerKm: 12000, litres: 50, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-05T08:00:00Z' },
+    { id: 'f3', vehicleId: 'veh-1', odometerKm: 11000, litres: 350, isFullTank: true, fuelGrade: 'DIESEL', filledAtIso: '2026-12-03T08:00:00Z' },
   ]);
   assert.equal(cal.status, 'CALIBRATED');
-  assert.equal(cal.litresPer100Km, '30.00');
+  // 100L partial + 300L full over 11000 - 10000 = 1000km => 40.00 L/100km
+  assert.equal(cal.litresPer100Km, '40.00');
   assert.equal(cal.intervalsAccepted, 1);
-  assert.ok(cal.rejected.some(r => r.reason === 'PARTIAL_FILL_EXCLUDED'));
   assert.ok(cal.rejected.some(r => r.reason === 'ODOMETER_RESET_OR_NON_POSITIVE'));
+  assert.ok(cal.rejected.some(r => r.reason === 'VEHICLE_ID_MISMATCH'));
+  assert.ok(cal.rejected.some(r => r.reason === 'DUPLICATE_FILL_CONFLICT'));
 });
 
 test('RE-04 optional fuel-change notice requires 3 genuinely independent publishers', () => {

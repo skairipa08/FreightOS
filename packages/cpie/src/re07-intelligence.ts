@@ -1,4 +1,7 @@
 import DecimalJs from 'decimal.js';
+import type { Exchange } from '@freightos/contracts';
+
+type Currency = Exchange['from'];
 
 const Decimal = DecimalJs.clone({ precision: 38, rounding: DecimalJs.ROUND_HALF_UP });
 const dec = (v: string | number | DecimalJs = 0) => new Decimal(v);
@@ -10,17 +13,22 @@ export interface SavingsCandidateEntry {
   savingsEventKey: string;
   kind: SavingsKind;
   amount: string;
-  hasFrozenBaseline: boolean;
-  hasActualCompletedTripEvidence: boolean;
+  serverBaselineSnapshotId?: string | null;
+  completedTripActualId?: string | null;
+  ledgerReconciled?: boolean;
+  // Kept optional so legacy callers cannot fake REALIZED without server evidence
+  hasFrozenBaseline?: boolean;
+  hasActualCompletedTripEvidence?: boolean;
 }
 
 /**
- * RE-07 Savings Radar: strictly separates REALIZED, VERIFIED_POTENTIAL, and HYPOTHETICAL savings.
- * - Realized claims REQUIRE completed-trip actual evidence and a frozen baseline (otherwise downgraded).
- * - Deduplicates by savingsEventKey to prevent double counting across trips/customers/vehicles.
+ * RE-07 Savings Radar (RE-AUD-28 hardened):
+ * - REALIZED requires immutable server-side baseline snapshot ID + completed trip actual ID + ledgerReconciled=true.
+ * - Rejects duplicate conflicting savingsEventKeys explicitly.
  */
 export function evaluateSavingsRadar(entries: readonly SavingsCandidateEntry[]) {
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
+  const conflicts: Array<{ savingsEventKey: string; existingAmount: string; incomingAmount: string }> = [];
   let realized = dec(0);
   let verifiedPotential = dec(0);
   let hypothetical = dec(0);
@@ -28,23 +36,31 @@ export function evaluateSavingsRadar(entries: readonly SavingsCandidateEntry[]) 
   let downgradedToHypothetical = 0;
 
   for (const e of entries) {
-    if (seen.has(e.savingsEventKey)) {
-      duplicatesSkipped++;
-      continue;
-    }
-    seen.add(e.savingsEventKey);
     const amt = dec(e.amount);
     if (!amt.isFinite() || amt.lte(0)) continue;
+    const prev = seen.get(e.savingsEventKey);
+    if (prev !== undefined) {
+      if (prev === fmt(amt)) {
+        duplicatesSkipped++;
+      } else {
+        conflicts.push({ savingsEventKey: e.savingsEventKey, existingAmount: prev, incomingAmount: fmt(amt) });
+      }
+      continue;
+    }
+    seen.set(e.savingsEventKey, fmt(amt));
+
+    const serverVerifiedBaseline = Boolean(e.serverBaselineSnapshotId && e.serverBaselineSnapshotId.trim());
+    const serverVerifiedActual = Boolean(e.completedTripActualId && e.completedTripActualId.trim()) && e.ledgerReconciled === true;
 
     if (e.kind === 'REALIZED') {
-      if (e.hasFrozenBaseline && e.hasActualCompletedTripEvidence) {
+      if (serverVerifiedBaseline && serverVerifiedActual) {
         realized = realized.add(amt);
       } else {
         hypothetical = hypothetical.add(amt);
         downgradedToHypothetical++;
       }
     } else if (e.kind === 'VERIFIED_POTENTIAL') {
-      if (e.hasFrozenBaseline) {
+      if (serverVerifiedBaseline) {
         verifiedPotential = verifiedPotential.add(amt);
       } else {
         hypothetical = hypothetical.add(amt);
@@ -61,6 +77,7 @@ export function evaluateSavingsRadar(entries: readonly SavingsCandidateEntry[]) 
     hypothetical: fmt(hypothetical),
     duplicatesSkipped,
     downgradedToHypothetical,
+    conflicts,
   };
 }
 
@@ -79,10 +96,6 @@ export interface CustomerProfitabilityRow {
   incidentDenominatorTrips: number;
 }
 
-/**
- * RE-07 Customer profitability reconciliation: separates unpaid receivables (cash timing)
- * from operating profit and reconciles attributable totals against the canonical ledger.
- */
 export function reconcileCustomerProfitability(params: {
   rows: readonly CustomerProfitabilityRow[];
   canonicalLedgerTotalCost: string;
@@ -138,7 +151,7 @@ export function reconcileCustomerProfitability(params: {
 }
 
 export interface FleetForecastInputs {
-  currency: 'TRY' | 'EUR' | 'USD' | 'GBP';
+  currency: Currency;
   activeVehicles: number;
   monthlyRevenuePerVehicle: string;
   monthlyFuelPerVehicle: string;
@@ -147,41 +160,81 @@ export interface FleetForecastInputs {
   monthlyMaintenanceTyrePerVehicle: string;
   monthlyFixedPerVehicle: string;
   baseUtilizationPct: number;
-  seasonalityFactors?: readonly number[]; // length 12 optional
+  seasonalityFactors?: readonly number[];
   hasVerifiedHistoricalBaseline: boolean;
 }
 
 /**
- * RE-07 12-month fleet forecast with LOW / BASE / HIGH scenarios.
- * Clearly labeled as ESTIMATE; never presents forecasts as guaranteed savings or actuals.
+ * RE-07 12-month fleet forecast (RE-AUD-26 hardened):
+ * - Validates vehicle count, utilization (0..100], non-negative inputs, and seasonality factors.
+ * - Applies utilization ratio cleanly to revenue & variable costs while keeping fixed costs distinct.
  */
 export function projectTwelveMonthFleet(input: FleetForecastInputs) {
-  const warnings: string[] = [];
-  if (!input.hasVerifiedHistoricalBaseline) warnings.push('MISSING_VERIFIED_HISTORICAL_BASELINE');
+  if (!Number.isInteger(input.activeVehicles) || input.activeVehicles <= 0) {
+    throw new Error('INVALID_ACTIVE_VEHICLES');
+  }
+  if (!Number.isFinite(input.baseUtilizationPct) || input.baseUtilizationPct <= 0 || input.baseUtilizationPct > 100) {
+    throw new Error('INVALID_UTILIZATION_PCT');
+  }
+  const moneyInputs = [
+    input.monthlyRevenuePerVehicle,
+    input.monthlyFuelPerVehicle,
+    input.monthlyTollsPerVehicle,
+    input.monthlyDriverPerVehicle,
+    input.monthlyMaintenanceTyrePerVehicle,
+    input.monthlyFixedPerVehicle,
+  ];
+  if (moneyInputs.some(v => {
+    const d = dec(v);
+    return !d.isFinite() || d.isNegative();
+  })) {
+    throw new Error('INVALID_FORECAST_AMOUNT');
+  }
   const seasons = input.seasonalityFactors && input.seasonalityFactors.length === 12
     ? input.seasonalityFactors
     : Array.from({ length: 12 }, () => 1.0);
+  if (seasons.some(s => !Number.isFinite(s) || s <= 0)) {
+    throw new Error('INVALID_SEASONALITY_FACTOR');
+  }
 
-  const buildScenario = (label: 'LOW' | 'BASE' | 'HIGH', revMult: string, varCostMult: string) => {
+  const warnings: string[] = [];
+  if (!input.hasVerifiedHistoricalBaseline) warnings.push('MISSING_VERIFIED_HISTORICAL_BASELINE');
+
+  const buildScenario = (label: 'LOW' | 'BASE' | 'HIGH', utilMult: number, varCostMult: string) => {
+    const effectiveUtilPct = Math.min(100, input.baseUtilizationPct * utilMult);
+    const utilRatio = dec(effectiveUtilPct).div(dec(input.baseUtilizationPct));
     const months = seasons.map((s, idx) => {
       const n = dec(input.activeVehicles);
-      const rev = n.mul(input.monthlyRevenuePerVehicle).mul(s).mul(revMult);
+      const rev = n.mul(input.monthlyRevenuePerVehicle).mul(s).mul(utilRatio);
       const varCost = n.mul(
         dec(input.monthlyFuelPerVehicle)
           .add(input.monthlyTollsPerVehicle)
           .add(input.monthlyMaintenanceTyrePerVehicle),
-      ).mul(s).mul(varCostMult);
+      ).mul(s).mul(utilRatio).mul(varCostMult);
       const fixedCost = n.mul(dec(input.monthlyDriverPerVehicle).add(input.monthlyFixedPerVehicle));
       const cost = varCost.add(fixedCost);
       const profit = rev.sub(cost);
-      return { month: idx + 1, revenue: fmt(rev), cost: fmt(cost), operatingProfit: fmt(profit) };
+      return {
+        month: idx + 1,
+        utilizationPct: Number(effectiveUtilPct.toFixed(1)),
+        revenue: fmt(rev),
+        variableCost: fmt(varCost),
+        fixedCost: fmt(fixedCost),
+        cost: fmt(cost),
+        operatingProfit: fmt(profit),
+      };
     });
     const annualRev = months.reduce((acc, m) => acc.add(m.revenue), dec(0));
     const annualCost = months.reduce((acc, m) => acc.add(m.cost), dec(0));
+    const annualVar = months.reduce((acc, m) => acc.add(m.variableCost), dec(0));
+    const annualFixed = months.reduce((acc, m) => acc.add(m.fixedCost), dec(0));
     return {
       scenario: label,
+      utilizationPct: Number(effectiveUtilPct.toFixed(1)),
       months,
       annualRevenue: fmt(annualRev),
+      annualVariableCost: fmt(annualVar),
+      annualFixedCost: fmt(annualFixed),
       annualCost: fmt(annualCost),
       annualOperatingProfit: fmt(annualRev.sub(annualCost)),
     };
@@ -192,9 +245,9 @@ export function projectTwelveMonthFleet(input: FleetForecastInputs) {
     label: 'FORECAST_ESTIMATE_NOT_ACTUAL' as const,
     warnings,
     scenarios: {
-      low: buildScenario('LOW', '0.90', '1.08'),
-      base: buildScenario('BASE', '1.00', '1.00'),
-      high: buildScenario('HIGH', '1.08', '0.95'),
+      low: buildScenario('LOW', 0.9, '1.08'),
+      base: buildScenario('BASE', 1.0, '1.00'),
+      high: buildScenario('HIGH', 1.08, '0.95'),
     },
   };
 }
@@ -212,23 +265,53 @@ export interface DeterministicActionFact {
   reasonCode: string;
   evidenceSummary: string;
   estimatedMonthlyImpact: string;
-  currency: 'TRY' | 'EUR' | 'USD' | 'GBP';
+  currency: Currency;
   confidence: 'HIGH' | 'MEDIUM' | 'LOW';
 }
 
 /**
- * RE-08 Deterministic rule-based action assistant (no LLM APIs, no autonomous execution).
+ * RE-08 Deterministic rule-based action assistant (RE-AUD-27 hardened):
+ * - Normalizes impacts into `targetCurrency` using verified dated FX BEFORE ranking.
+ * - Never compares raw mixed-currency amounts; missing-FX actions are returned separately.
  */
-export function rankDeterministicActions(facts: readonly DeterministicActionFact[]) {
+export function rankDeterministicActions(
+  facts: readonly DeterministicActionFact[],
+  fx?: { targetCurrency: Currency; day: string; exchange: readonly Exchange[] },
+) {
   const confRank: Record<DeterministicActionFact['confidence'], number> = {
     HIGH: 0,
     MEDIUM: 1,
     LOW: 2,
   };
-  return [...facts]
-    .filter(f => dec(f.estimatedMonthlyImpact).isFinite())
+  const rankedInput: Array<DeterministicActionFact & { normalizedImpact: string; normalizedCurrency: Currency }> = [];
+  const unrankedMissingFx: DeterministicActionFact[] = [];
+
+  for (const f of facts) {
+    const raw = dec(f.estimatedMonthlyImpact);
+    if (!raw.isFinite()) continue;
+    if (!fx || f.currency === fx.targetCurrency) {
+      rankedInput.push({
+        ...f,
+        normalizedImpact: fmt(raw),
+        normalizedCurrency: fx?.targetCurrency ?? f.currency,
+      });
+      continue;
+    }
+    const rate = fx.exchange.find(r => r.from === f.currency && r.to === fx.targetCurrency && r.date === fx.day && r.source.evidence !== 'U');
+    if (!rate) {
+      unrankedMissingFx.push(f);
+      continue;
+    }
+    rankedInput.push({
+      ...f,
+      normalizedImpact: fmt(raw.mul(rate.rate)),
+      normalizedCurrency: fx.targetCurrency,
+    });
+  }
+
+  const ranked = rankedInput
     .sort((a, b) =>
-      dec(b.estimatedMonthlyImpact).cmp(dec(a.estimatedMonthlyImpact))
+      dec(b.normalizedImpact).cmp(dec(a.normalizedImpact))
       || confRank[a.confidence] - confRank[b.confidence]
       || a.id.localeCompare(b.id),
     )
@@ -238,4 +321,8 @@ export function rankDeterministicActions(facts: readonly DeterministicActionFact
       requiresHumanApproval: true as const,
       autonomousExecutionAllowed: false as const,
     }));
+
+  // Preserve backward-compatible array return when fx options are omitted
+  if (!fx) return ranked;
+  return { ranked, unrankedMissingFx };
 }

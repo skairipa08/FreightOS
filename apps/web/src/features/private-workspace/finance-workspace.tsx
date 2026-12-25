@@ -15,9 +15,10 @@ import { useOperationsApi } from './operations-api';
 import { OperationResult, type OperationContext } from './operations-ui';
 import { ReconciliationDisputesPanel } from './reconciliation-disputes';
 import { ReceivablesWorkspace } from './receivables-workspace';
+import { ReIntelligencePanel } from './re-intelligence-panel';
 import { useDocumentsCopy } from './documents-copy';
 
-const sections = ['summary', 'receivables', 'profitability', 'revenue', 'expenses', 'reconciliation', 'profiles', 'scenarios'] as const;
+const sections = ['summary', 'receivables', 'intelligence', 'profitability', 'revenue', 'expenses', 'reconciliation', 'profiles', 'scenarios'] as const;
 type Section = (typeof sections)[number];
 
 export default function FinanceWorkspace({ organization, userId, expire, demo, initialInputs }: OperationContext & { initialInputs?: QuotePrefill }) {
@@ -36,7 +37,7 @@ export default function FinanceWorkspace({ organization, userId, expire, demo, i
   const [chosen, setChosen] = useState(linkedTrip ? 'trip/' + linkedTrip : linkedFreight ? 'freight/' + linkedFreight : '');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
-  const showSelector = section !== 'summary' && section !== 'receivables' && section !== 'profiles' && section !== 'reconciliation';
+  const showSelector = section !== 'summary' && section !== 'receivables' && section !== 'intelligence' && section !== 'profiles' && section !== 'reconciliation';
   const ledger = section === 'expenses' || section === 'revenue';
   const calculator = section === 'profitability' || section === 'scenarios';
   const needsProfiles = calculator || section === 'profiles';
@@ -60,7 +61,7 @@ export default function FinanceWorkspace({ organization, userId, expire, demo, i
   const freight = useQuery({ queryKey: [...key, 'load', recordId], enabled: !!recordId && !tripMode && calculator,
     queryFn: ({ signal }) => request('/freight-listings/' + recordId, freightSchema, { organizationId, signal }) });
 
-  const sectionList = managing ? sections : accountant ? (['summary', 'receivables', 'profitability'] as const) : sections.filter(item => item === 'profitability' || item === 'scenarios');
+  const sectionList = managing ? sections : accountant ? (['summary', 'receivables', 'intelligence', 'profitability'] as const) : sections.filter(item => item === 'profitability' || item === 'scenarios');
   const choices = [
     ...(tripList.data?.items ?? []).map(row => ({ value: 'trip/' + row.id, text: row.reference + ' · ' + row.snapshot.cargo })),
     ...(!ledger ? (freightList.data?.items ?? []).map(row => ({ value: 'freight/' + row.id, text: row.cargo + ' · ' + row.originCity + ' → ' + row.destinationCity })) : []),
@@ -74,11 +75,14 @@ export default function FinanceWorkspace({ organization, userId, expire, demo, i
     <PageHeader title={label('finance')} description={organization.name} />
     <nav className="finance-tabs" aria-label={label('finance')}>
       {sectionList.map(item => <Button key={item} className={section === item ? '' : 'secondary'} aria-pressed={section === item}
-        onClick={() => setSection(item)}>{item === 'reconciliation' ? docsCopy.d('tabReconciliation') : item === 'receivables' ? 'Tahsilat & Kârlılık' : label(item)}</Button>)}
+        onClick={() => setSection(item)}>{item === 'reconciliation' ? docsCopy.d('tabReconciliation') : item === 'receivables' ? 'Tahsilat & Kârlılık' : item === 'intelligence' ? 'Akıllı Finans' : label(item)}</Button>)}
     </nav>
     {section === 'summary' && <FinanceOverviewPanel organizationId={organizationId} queryKey={key} />}
     {section === 'receivables' && (managing || accountant) && (
       <ReceivablesWorkspace organizationId={organizationId} userId={userId} role={organization.role} />
+    )}
+    {section === 'intelligence' && (managing || accountant) && (
+      <ReIntelligencePanel organizationId={organizationId} queryKey={key} />
     )}
     {section === 'reconciliation' && managing && (
       <ReconciliationDisputesPanel organization={organization} userId={userId} expire={expire} demo={demo} mode="invoices" initialTripId={tripMode ? recordId : undefined} />
