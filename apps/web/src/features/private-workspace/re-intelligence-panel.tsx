@@ -285,7 +285,7 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
     id: z.string(),
     snapshotId: z.string(),
     evidenceMode: z.string(),
-    comparison: dispatchCompareResultSchema,
+    comparison: dispatchCompareResultSchema.omit({ evidenceMode: true }),
   });
 
   const dispatchSave = useMutation({
