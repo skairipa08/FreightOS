@@ -172,9 +172,13 @@
   gap: 8px;
   padding: 20px;
   text-align: center;
-  background: rgba(15, 22, 27, 0.84);
-  color: #e2e8f0;
-  backdrop-filter: blur(4px);
+  background: #0f161b;
+  color: #f1f5f9;
+}
+
+.fos-map-empty-overlay strong,
+.fos-map-empty-overlay span {
+  color: #f1f5f9 !important;
 }
 
 .fos-map-playback {
