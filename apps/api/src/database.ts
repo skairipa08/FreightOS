@@ -8,8 +8,9 @@ const ALLOWED_APP_ENVS = new Set(['test', 'production', 'development', 'staging'
  * F08: Pool-safe, server-controlled propagation of freightos.app_env into every
  * PostgreSQL connection created by Prisma (never reads request data or caller metadata).
  */
-export function withAppEnvOption(rawUrl: string, rawEnv: string): string {
-  const safeEnv = ALLOWED_APP_ENVS.has(rawEnv.toLowerCase()) ? rawEnv.toLowerCase() : 'development';
+export function withAppEnvOption(rawUrl: string, rawEnv?: string): string {
+  const candidate = (rawEnv ?? process.env.NODE_ENV ?? 'development').toLowerCase();
+  const safeEnv = ALLOWED_APP_ENVS.has(candidate) ? candidate : 'development';
   const parsed = new URL(rawUrl);
   const existing = parsed.searchParams.get('options') ?? '';
   const appEnvOpt = `-c freightos.app_env=${safeEnv}`;
