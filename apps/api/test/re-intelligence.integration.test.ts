@@ -256,19 +256,60 @@ test('RE-Intelligence PG/API: RBAC, cross-tenant vehicle, principal settlement F
       orders: [{ ...cmpPayload.orders[0]!, revenue: '99999' }],
     }).expect(409);
 
-    // Real XLSX workbook server-side import + automatic candidate optimization
+    // RE-AUD-95..101: Missing cost inputs fail closed (no hardcoded 48/300 TRY fallback on EUR org!)
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Dispatch');
     ws.addRow(['orderId', 'customerId', 'vehiclePlate', 'weightKg', 'pallets', 'equipment', 'coldChain', 'revenue', 'origEmptyKm', 'loadedKm', 'minutes', 'fuelLitres', 'tollAmount']);
     ws.addRow(['XLSX-1', 'CUST-X', 'OWN-' + suffix, 12000, 16, 'CURTAINSIDER', 'false', 28000, 70, 300, 210, 110, 900]);
     const xlsxBuf = Buffer.from(await wb.xlsx.writeBuffer());
-    const xlsxOpt = await http.post(api + '/re-intelligence/dispatch/import-optimize').set(owner).send({
+
+    const missingPrices = await http.post(api + '/re-intelligence/dispatch/import-optimize').set(owner).send({
       fileName: 'plan.xlsx',
       base64Content: xlsxBuf.toString('base64'),
       persist: false,
     }).expect(201);
-    assert.equal(xlsxOpt.body.canOptimize, true);
+    assert.equal(missingPrices.body.canOptimize, false);
+    assert.ok((missingPrices.body.errors as string[]).some(e => e.includes('yakıt')));
+
+    // With explicit prices, imported unverified routes FAIL CLOSED (never verified, never fabricated 50% empty-km savings!)
+    const xlsxOpt = await http.post(api + '/re-intelligence/dispatch/import-optimize').set(owner).send({
+      fileName: 'plan.xlsx',
+      base64Content: xlsxBuf.toString('base64'),
+      fuelPricePerLitre: '1.65',
+      driverCostPerHour: '32.00',
+      persist: false,
+    }).expect(201);
+    assert.equal(xlsxOpt.body.evidenceMode, 'HYPOTHETICAL_UNVERIFIED_IMPORT');
+    assert.equal(xlsxOpt.body.canOptimize, false);
     assert.equal(xlsxOpt.body.validRows, 1);
+    assert.equal(xlsxOpt.body.comparison.deltas.costDelta, null);
+    assert.equal(xlsxOpt.body.comparison.deltas.emptyKmDelta, null);
+
+    // Changing vehicle alone must NOT fabricate savings (RE-AUD-95)
+    assert.equal(xlsxOpt.body.comparison.proposed.totals.emptyKm, xlsxOpt.body.comparison.original.totals.emptyKm);
+    // Malformed non-numeric fuel price fails closed with 201 validation error (never 500)
+    const badPrice = await http.post(api + '/re-intelligence/dispatch/import-optimize').set(owner).send({
+      fileName: 'plan.xlsx',
+      base64Content: xlsxBuf.toString('base64'),
+      fuelPricePerLitre: 'not-a-number',
+      driverCostPerHour: '32.00',
+      persist: false,
+    }).expect(201);
+    assert.equal(badPrice.body.canOptimize, false);
+    assert.ok((badPrice.body.errors as string[]).some(e => e.includes('yakıt')));
+
+    // Concurrent identical saves remain strictly consistent (RE-AUD-101)
+    const concSnapId = `re-conc-${suffix}`;
+    const concPayload = { ...cmpPayload, assumptions: { ...cmpPayload.assumptions, snapshotId: concSnapId } };
+    const [c1, c2] = await Promise.all([
+      http.post(api + '/re-intelligence/dispatch/comparisons').set(owner).send(concPayload),
+      http.post(api + '/re-intelligence/dispatch/comparisons').set(owner).send(concPayload),
+    ]);
+    assert.equal(c1.status, 201);
+    assert.equal(c2.status, 201);
+    assert.equal(c1.body.fileHash, c2.body.fileHash);
+    assert.equal([c1.body.idempotentReplay, c2.body.idempotentReplay].filter(Boolean).length, 1);
+    await db.dataImportJob.deleteMany({ where: { organizationId: owner.orgId, idempotencyKey: `re-dispatch-cmp:${concSnapId}` } });
 
     const listOwner = await http.get(api + '/re-intelligence/dispatch/comparisons').set(owner).expect(200);
     assert.ok((listOwner.body.items as Array<{ snapshotId: string }>).some(i => i.snapshotId === snapId));

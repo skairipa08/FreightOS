@@ -119,6 +119,8 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
   const [periodFrom, setPeriodFrom] = useState('');
   const [periodTo, setPeriodTo] = useState('');
+  const [scenarioFuelPrice, setScenarioFuelPrice] = useState('');
+  const [scenarioDriverRate, setScenarioDriverRate] = useState('');
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
   const [csvPreviewCount, setCsvPreviewCount] = useState(0);
   const [csvPayload, setCsvPayload] = useState<{
@@ -224,10 +226,10 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
             snapshotId,
             frozenDateIso: new Date().toISOString().slice(0, 10),
             currency: baseCur,
-            fuelPricePerLitre: '48.00',
-            driverCostPerHour: '300.00',
+            fuelPricePerLitre: scenarioFuelPrice,
+            driverCostPerHour: scenarioDriverRate,
             fxDigest: 'ui-manual-scenario',
-            tollTariffVersion: 'MANUAL_SCENARIO',
+            tollTariffVersion: 'UNVERIFIED_MANUAL_SCENARIO',
           },
           vehicles: [{
             vehicleId: effectiveVehicleId,
@@ -297,10 +299,10 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
             snapshotId,
             frozenDateIso: new Date().toISOString().slice(0, 10),
             currency: baseCur,
-            fuelPricePerLitre: '48.00',
-            driverCostPerHour: '300.00',
+            fuelPricePerLitre: scenarioFuelPrice,
+            driverCostPerHour: scenarioDriverRate,
             fxDigest: 'ui-manual-scenario',
-            tollTariffVersion: 'MANUAL_SCENARIO',
+            tollTariffVersion: 'UNVERIFIED_MANUAL_SCENARIO',
           },
           vehicles: [{
             vehicleId: effectiveVehicleId,
@@ -326,6 +328,8 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
     fileName: z.string(),
     fileHash: z.string(),
     snapshotId: z.string().optional(),
+    evidenceMode: z.string().optional(),
+    warnings: z.array(z.string()).optional(),
     totalRows: z.number(),
     validRows: z.number(),
     errors: z.array(z.string()),
@@ -335,7 +339,7 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
   });
 
   const serverImport = useMutation({
-    mutationFn: (input: { fileName: string; base64Content: string; persist: boolean; snapshotId?: string }) =>
+    mutationFn: (input: { fileName: string; base64Content: string; persist: boolean; snapshotId?: string; fuelPricePerLitre?: string; driverCostPerHour?: string }) =>
       request('/re-intelligence/dispatch/import-optimize', serverImportSchema, {
         organizationId,
         method: 'POST',
@@ -410,12 +414,12 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
       });
       orig.push({
         orderId, vehicleId: '', emptyApproachKm: oe, loadedKm: l, estimatedMinutes: Math.round(m),
-        fuelLitres: fStr || '0', tollAmount: tStr || '0', tollComplete: true, routeVerified: true,
+        fuelLitres: fStr || '0', tollAmount: tStr || '0', tollComplete: false, routeVerified: false,
         pickupAtIso: `${day}T07:00:00Z`, arrivalAtIso: `${day}T14:00:00Z`,
       });
       prop.push({
         orderId, vehicleId: '', emptyApproachKm: pe, loadedKm: l, estimatedMinutes: Math.round(m),
-        fuelLitres: fStr || '0', tollAmount: tStr || '0', tollComplete: true, routeVerified: true,
+        fuelLitres: fStr || '0', tollAmount: tStr || '0', tollComplete: false, routeVerified: false,
         pickupAtIso: `${day}T07:00:00Z`, arrivalAtIso: `${day}T13:00:00Z`,
       });
     }
@@ -566,18 +570,42 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
       </section>
 
       <section className="private-panel">
-        <h2>Sefer Planı CSV İçe Aktarma ve Karşılaştırma (Senaryo · İnsan Onayı Zorunlu)</h2>
-        <p className="finance-meta">CSV yükle → doğrula → önizle → orijinal/önerilen maliyet karşılaştır. Otomatik sefer ataması yapılmaz.</p>
+        <h2>Sefer Planı CSV/XLSX İçe Aktarma ve Karşılaştırma (Senaryo · İnsan Onayı Zorunlu)</h2>
+        <p className="finance-meta">CSV/XLSX yükle → doğrula → önizle → maliyet karşılaştır. Sunucu rota kanıtı olmadan sonuçlar doğrulanmamış senaryodur; otomatik sefer ataması yapılmaz.</p>
+        <div className="private-form-grid">
+          <FormField label={`Yakıt Fiyatı (${baseCur}/L)`}>
+            <input type="number" min="0.01" step="0.01" placeholder="ör. 48.00" value={scenarioFuelPrice} onChange={e => setScenarioFuelPrice(e.target.value)} />
+          </FormField>
+          <FormField label={`Sürücü Maliyeti (${baseCur}/saat)`}>
+            <input type="number" min="0.01" step="0.01" placeholder="ör. 300.00" value={scenarioDriverRate} onChange={e => setScenarioDriverRate(e.target.value)} />
+          </FormField>
+        </div>
         <div className="private-actions">
           <Button type="button" className="secondary" onClick={handleDownloadTemplate}>Şablon CSV İndir</Button>
           <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="CSV sefer planı dosyası" onChange={e => void handleCsvUpload(e.target.files?.[0])} />
-          <Button type="button" onClick={() => uploadedFileB64 ? serverImport.mutate({ ...uploadedFileB64, persist: false }) : dispatchCompare.mutate(`ui-${Date.now()}`)} disabled={(!csvPayload && !uploadedFileB64) || csvErrors.length > 0 || !effectiveVehicleId || dispatchCompare.isPending || serverImport.isPending}>
+          <Button
+            type="button"
+            onClick={() => uploadedFileB64
+              ? serverImport.mutate({ ...uploadedFileB64, persist: false, fuelPricePerLitre: scenarioFuelPrice, driverCostPerHour: scenarioDriverRate })
+              : dispatchCompare.mutate(`ui-${Date.now()}`)}
+            disabled={(!csvPayload && !uploadedFileB64) || csvErrors.length > 0 || !effectiveVehicleId || !scenarioFuelPrice.trim() || !scenarioDriverRate.trim() || dispatchCompare.isPending || serverImport.isPending}
+          >
             {dispatchCompare.isPending || serverImport.isPending ? 'Karşılaştırılıyor…' : 'Planları Karşılaştır'}
           </Button>
-          <Button type="button" className="secondary" onClick={() => uploadedFileB64 ? serverImport.mutate({ ...uploadedFileB64, persist: true, snapshotId: `xlsx-${Date.now()}` }) : dispatchSave.mutate(`ui-${Date.now()}`)} disabled={(!csvPayload && !uploadedFileB64) || csvErrors.length > 0 || !effectiveVehicleId || dispatchSave.isPending || serverImport.isPending}>
+          <Button
+            type="button"
+            className="secondary"
+            onClick={() => uploadedFileB64
+              ? serverImport.mutate({ ...uploadedFileB64, persist: true, snapshotId: `xlsx-${Date.now()}`, fuelPricePerLitre: scenarioFuelPrice, driverCostPerHour: scenarioDriverRate })
+              : dispatchSave.mutate(`ui-${Date.now()}`)}
+            disabled={(!csvPayload && !uploadedFileB64) || csvErrors.length > 0 || !effectiveVehicleId || !scenarioFuelPrice.trim() || !scenarioDriverRate.trim() || dispatchSave.isPending || serverImport.isPending}
+          >
             {dispatchSave.isPending ? 'Kaydediliyor…' : 'Karşılaştırmayı Kaydet'}
           </Button>
         </div>
+        {serverImport.data?.warnings && serverImport.data.warnings.length > 0 ? (
+          <p className="finance-meta">Uyarılar: <code>{serverImport.data.warnings.join(', ')}</code></p>
+        ) : null}
         {csvPreviewCount > 0 ? <p className="finance-meta">Doğrulanan önizleme satırı: <strong>{csvPreviewCount}</strong></p> : null}
         {csvErrors.length > 0 ? (
           <ul className="finance-meta">{csvErrors.map(err => <li key={err}>{err}</li>)}</ul>

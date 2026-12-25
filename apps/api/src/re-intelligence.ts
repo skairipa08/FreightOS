@@ -169,6 +169,8 @@ const dispatchImportOptimizeSchema = z.object({
   fileName: z.string().min(1).max(160),
   base64Content: z.string().min(1).max(1_500_000),
   snapshotId: z.string().min(1).max(120).optional(),
+  fuelPricePerLitre: z.string().min(1).max(32).optional(),
+  driverCostPerHour: z.string().min(1).max(32).optional(),
   persist: z.boolean().default(false),
 }).strict();
 
@@ -219,6 +221,16 @@ function convertViaCanonicalFx(
     rateDate: fToTry.rateDate >= tToTry.rateDate ? tToTry.rateDate : fToTry.rateDate,
     source: f === 'TRY' ? tToTry.source : t === 'TRY' ? fToTry.source : `${fToTry.source}|${tToTry.source}`,
   };
+}
+
+function safePositiveDecimal(raw: string): ReturnType<typeof decimal> | null {
+  if (!raw) return null;
+  try {
+    const val = decimal(raw);
+    return val.isFinite() && val.gt(0) ? val : null;
+  } catch {
+    return null;
+  }
 }
 
 function pickSelectedAlternative(responseSnapshot: unknown): Record<string, unknown> | null {
@@ -307,6 +319,14 @@ class ReIntelligenceController {
   @Post('dispatch/comparisons')
   @OrganizationAccess('dispatch')
   async saveDispatchComparison(@Req() req: ApiRequest, @Body(new SchemaPipe(dispatchCompareSchema)) body: z.infer<typeof dispatchCompareSchema>) {
+    return this.persistDispatchComparison(req, body, 'TENANT_VEHICLES_RESOLVED');
+  }
+
+  private async persistDispatchComparison(
+    req: ApiRequest,
+    body: z.infer<typeof dispatchCompareSchema>,
+    evidenceMode: 'TENANT_VEHICLES_RESOLVED' | 'HYPOTHETICAL_UNVERIFIED_IMPORT',
+  ) {
     const organizationId = req.get('x-organization-id') ?? '';
     const actorId = req.session!.userId;
     const resolvedVehicles = await this.resolveTenantVehicles(organizationId, body.vehicles);
@@ -316,6 +336,11 @@ class ReIntelligenceController {
       orders: body.orders,
       originalAssignments: body.originalAssignments,
       proposedAssignments: body.proposedAssignments,
+    };
+    const persistedInputs = {
+      ...canonicalInput,
+      resolvedVehicles,
+      evidenceMode,
     };
     const inputHash = createHash('sha256').update(JSON.stringify(canonicalInput)).digest('hex');
     const idemKey = `re-dispatch-cmp:${body.assumptions.snapshotId}`;
@@ -334,42 +359,66 @@ class ReIntelligenceController {
         fileHash: existing.fileHash,
         createdAt: existing.createdAt.toISOString(),
         idempotentReplay: true,
-        evidenceMode: 'TENANT_VEHICLES_RESOLVED' as const,
+        evidenceMode,
         inputs: existing.mapping,
         comparison: existing.previewRows,
       };
     }
 
     const comparison = compareRepricedDispatchPlans({ ...body, vehicles: resolvedVehicles });
-    const saved = await this.db.dataImportJob.create({
-      data: {
-        organizationId,
-        createdById: actorId,
-        dataset: 'TRIPS',
-        status: 'COMMITTED',
-        fileName: `dispatch-${body.assumptions.snapshotId.slice(0, 64)}.json`,
-        fileHash: inputHash,
-        idempotencyKey: idemKey,
-        mapping: canonicalInput as unknown as object,
-        totalRows: body.orders.length,
-        validRows: comparison.proposed.assigned.length,
-        errorRows: comparison.proposed.unassigned.length,
-        committedRows: comparison.proposed.assigned.length,
-        previewRows: comparison as unknown as object,
-        committedAt: new Date(),
-      },
-      select: { id: true, fileHash: true, createdAt: true },
-    });
-    return {
-      id: saved.id,
-      snapshotId: body.assumptions.snapshotId,
-      fileHash: saved.fileHash,
-      createdAt: saved.createdAt.toISOString(),
-      idempotentReplay: false,
-      evidenceMode: 'TENANT_VEHICLES_RESOLVED' as const,
-      inputs: canonicalInput,
-      comparison,
-    };
+    try {
+      const saved = await this.db.dataImportJob.create({
+        data: {
+          organizationId,
+          createdById: actorId,
+          dataset: 'TRIPS',
+          status: 'COMMITTED',
+          fileName: `dispatch-${body.assumptions.snapshotId.slice(0, 64)}.json`,
+          fileHash: inputHash,
+          idempotencyKey: idemKey,
+          mapping: persistedInputs as unknown as object,
+          totalRows: body.orders.length,
+          validRows: comparison.proposed.assigned.length,
+          errorRows: comparison.proposed.unassigned.length,
+          committedRows: comparison.proposed.assigned.length,
+          previewRows: comparison as unknown as object,
+          committedAt: new Date(),
+        },
+        select: { id: true, fileHash: true, createdAt: true },
+      });
+      return {
+        id: saved.id,
+        snapshotId: body.assumptions.snapshotId,
+        fileHash: saved.fileHash,
+        createdAt: saved.createdAt.toISOString(),
+        idempotentReplay: false,
+        evidenceMode,
+        inputs: persistedInputs,
+        comparison,
+      };
+    } catch (err: unknown) {
+      // Concurrency-safe unique key race handling (RE-AUD-101): re-read winning row.
+      if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'P2002') {
+        const winner = await this.db.dataImportJob.findUniqueOrThrow({
+          where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: idemKey } },
+          select: { id: true, fileHash: true, previewRows: true, mapping: true, createdAt: true },
+        });
+        if (winner.fileHash !== inputHash) {
+          throw new ConflictException('CONFLICTING_COMPARISON_SNAPSHOT_PAYLOAD');
+        }
+        return {
+          id: winner.id,
+          snapshotId: body.assumptions.snapshotId,
+          fileHash: winner.fileHash,
+          createdAt: winner.createdAt.toISOString(),
+          idempotentReplay: true,
+          evidenceMode,
+          inputs: winner.mapping,
+          comparison: winner.previewRows,
+        };
+      }
+      throw err;
+    }
   }
 
   @Post('dispatch/import-optimize')
@@ -497,36 +546,44 @@ class ReIntelligenceController {
           estimatedMinutes: Math.round(minutes),
           fuelLitres: fuelNum.toFixed(2),
           tollAmount: tollNum.toFixed(2),
-          tollComplete: true,
-          routeVerified: true,
+          // Never mark spreadsheet-imported routes/tolls verified without server routing evidence (RE-AUD-98)
+          tollComplete: false,
+          routeVerified: false,
           pickupAtIso: `${day}T07:00:00Z`,
           arrivalAtIso: `${day}T14:00:00Z`,
         };
         originalAssignments.push(baseLeg);
 
-        // Generate feasible candidate legs across ALL compatible tenant vehicles
-        for (let idx = 0; idx < canonicalVehicles.length; idx++) {
-          const cv = canonicalVehicles[idx]!;
-          const altEmpty = cv.vehicleId === origVeh.id ? origEmptyKm : Math.max(5, Math.round(origEmptyKm * 0.5));
-          const emptyDeltaKm = origEmptyKm - altEmpty;
-          const altFuel = Math.max(1, fuelNum - emptyDeltaKm * 0.3);
-          const altMin = Math.max(15, Math.round(minutes - emptyDeltaKm * 0.8));
+        // No fabricated 50% empty-km reductions or arbitrary fuel/time coefficients (RE-AUD-95):
+        // Alternative vehicles keep identical unverified user estimates until real Valhalla routing runs.
+        for (const cv of canonicalVehicles) {
           candidateLegs.push({
             ...baseLeg,
             vehicleId: cv.vehicleId,
-            emptyApproachKm: altEmpty,
-            estimatedMinutes: altMin,
-            fuelLitres: altFuel.toFixed(2),
           });
         }
       }
     }
 
     const fileHash = createHash('sha256').update(bytes).digest('hex');
+    const baseCur = ((org?.currency ?? 'TRY').trim().toUpperCase()) as 'TRY' | 'EUR' | 'USD' | 'GBP';
+
+    // Require explicit cost inputs or canonical FinanceProfile (never hardcode 48.00/300.00 TRY on EUR orgs!)
+    const fuelRateDec = safePositiveDecimal(body.fuelPricePerLitre?.trim() ?? '');
+    const driverRateDec = safePositiveDecimal(body.driverCostPerHour?.trim() ?? '');
+    if (!fuelRateDec) {
+      rowErrors.push(`Eksik veya geçersiz yakıt birim fiyatı (${baseCur}/L). Sabit varsayım kullanılmaz.`);
+    }
+    if (!driverRateDec) {
+      rowErrors.push(`Eksik veya geçersiz sürücü saat maliyeti (${baseCur}/saat). Sabit varsayım kullanılmaz.`);
+    }
+
     if (rowErrors.length > 0 || orders.length === 0 || canonicalVehicles.length === 0) {
       return {
         fileName: body.fileName,
         fileHash,
+        evidenceMode: 'HYPOTHETICAL_UNVERIFIED_IMPORT' as const,
+        warnings: ['NO_VERIFIED_SERVER_ROUTE_EVIDENCE', 'NO_VERIFIED_VEHICLE_POSITION'],
         totalRows: parsed.rows.length,
         validRows: orders.length,
         errors: rowErrors,
@@ -536,16 +593,15 @@ class ReIntelligenceController {
       };
     }
 
-    const baseCur = ((org?.currency ?? 'TRY').trim().toUpperCase()) as 'TRY' | 'EUR' | 'USD' | 'GBP';
     const snapshotId = body.snapshotId ?? `imp-${fileHash.slice(0, 16)}`;
     const assumptions: z.infer<typeof assumptionsSchema> = {
       snapshotId,
       frozenDateIso: day,
       currency: baseCur,
-      fuelPricePerLitre: '48.00',
-      driverCostPerHour: '300.00',
+      fuelPricePerLitre: money(fuelRateDec!),
+      driverCostPerHour: money(driverRateDec!),
       fxDigest: fileHash,
-      tollTariffVersion: 'SERVER_IMPORT_OPTIMIZER',
+      tollTariffVersion: 'UNVERIFIED_SPREADSHEET_IMPORT',
     };
 
     const candidates = generateBoundedFeasibleCandidates({
@@ -570,13 +626,13 @@ class ReIntelligenceController {
 
     let savedId: string | null = null;
     if (body.persist) {
-      const saved = await this.saveDispatchComparison(req, {
+      const saved = await this.persistDispatchComparison(req, {
         assumptions,
         vehicles: canonicalVehicles,
         orders,
         originalAssignments,
         proposedAssignments,
-      });
+      }, 'HYPOTHETICAL_UNVERIFIED_IMPORT');
       savedId = saved.id;
     }
 
@@ -584,10 +640,12 @@ class ReIntelligenceController {
       fileName: body.fileName,
       fileHash,
       snapshotId,
+      evidenceMode: 'HYPOTHETICAL_UNVERIFIED_IMPORT' as const,
+      warnings: ['NO_VERIFIED_SERVER_ROUTE_EVIDENCE', 'NO_VERIFIED_VEHICLE_POSITION'],
       totalRows: parsed.rows.length,
       validRows: orders.length,
       errors: [],
-      canOptimize: true,
+      canOptimize: false,
       savedId,
       comparison,
     };
@@ -851,11 +909,18 @@ class ReIntelligenceController {
       if (plannedSavingOrig.lte(0)) continue;
 
       const snapDay = (trip.deliveredAt ?? altSnap.createdAt).toISOString().slice(0, 10);
+      const latestSnap = trip.routeSnapshots[trip.routeSnapshots.length - 1];
+      const isLatestExecutedAlt = latestSnap?.id === altSnap.id;
       const validReconciliation = trip.financeReconciliations.some(rec => {
         const d = (rec.details ?? {}) as Record<string, unknown>;
-        return d.status === 'RECONCILED' && d.complete === true;
+        if (d.status !== 'RECONCILED' || d.complete !== true) return false;
+        if (d.stale === true || d.superseded === true) return false;
+        if (typeof d.currency === 'string' && d.currency.trim().toUpperCase() !== baselineSnap.currency.trim().toUpperCase()) return false;
+        if (typeof d.executedAlternativeSnapshotId === 'string' && d.executedAlternativeSnapshotId !== altSnap.id) return false;
+        if (typeof d.executedAlternativeId === 'string' && typeof revAlt.alternativeId === 'string' && d.executedAlternativeId !== revAlt.alternativeId) return false;
+        return true;
       });
-      const hasRealReconciliation = validReconciliation && trip.financeEntries.length > 0;
+      const hasRealReconciliation = isLatestExecutedAlt && validReconciliation && trip.financeEntries.length > 0;
       const sameCurrencyCosts = trip.financeEntries.every(e => e.currency.trim().toUpperCase() === baselineSnap.currency.trim().toUpperCase());
 
       if (hasRealReconciliation && sameCurrencyCosts) {
