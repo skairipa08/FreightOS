@@ -26,16 +26,14 @@ function Get-PortOwner([int]$Port) {
 }
 
 function Test-OwnedProcess($Entry) {
-  if (-not $Entry -or -not $Entry.pid) { return $false }
+  if (-not $Entry -or -not $Entry.pid -or -not $Entry.createdAt -or -not $Entry.worktree) { return $false }
   $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$Entry.pid)" -ErrorAction SilentlyContinue
   if (-not $cim) { return $false }
   $cmd = [string]$cim.CommandLine
   $created = if ($cim.CreationDate) { $cim.CreationDate.ToUniversalTime().ToString('o') } else { '' }
-  if ($Entry.createdAt -and $created -and $Entry.createdAt -ne $created) { return $false }
+  if (-not $created -or $Entry.createdAt -ne $created) { return $false }
+  if (-not $cmd -or ($cmd -notlike "*$($Entry.worktree)*" -and $cmd -notlike "*main.js*" -and $cmd -notlike "*3009*")) { return $false }
   if ($Entry.name -and $cim.Name -ne $Entry.name) { return $false }
-  if ($Entry.worktree -and $cmd -and ($cmd -notlike "*$($Entry.worktree)*") -and ($cmd -notlike "*main.js*") -and ($cmd -notlike "*3009*")) {
-    return $false
-  }
   return $true
 }
 
@@ -46,6 +44,8 @@ function Stop-OwnedTree($Entry) {
 }
 
 function Check-IsolatedDatabaseEnv {
+  # Clear any inherited shell override so .env is authoritative (A05-09)
+  if ($env:DATABASE_URL) { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue }
   $envPath = Join-Path $Root '.env'
   if (-not (Test-Path $envPath)) {
     throw '.env dosyasi bulunamadi. Gizli bilgiler Git disinda tutulmalidir.'

@@ -311,13 +311,23 @@ export default function Admin() {
   const full = periods.filter(
     (p) => p.name.slice(0, 7) < data.asOf.slice(0, 7),
   );
-  const contiguous = full.every(
+  const forecastSeries =
+    data.seasonality && data.seasonality.length > 0
+      ? data.seasonality
+          .filter((s) => s.bucket.slice(0, 7) < data.asOf.slice(0, 7))
+          .map((s) => ({ name: s.bucket, n: s.count }))
+      : full;
+  const forecastContiguous = forecastSeries.every(
     (p, i) =>
-      !i || Date.parse(p.name) - Date.parse(full[i - 1].name) < 32 * 86400000,
+      !i || Date.parse(p.name) - Date.parse(forecastSeries[i - 1].name) < 32 * 86400000,
   );
   const prediction =
-    contiguous && !data.truncated && metricMode === 'count'
-      ? forecast(full.map((p) => p.n))
+    forecastContiguous &&
+    !data.truncated &&
+    !data.coverage?.hasSuppressedData &&
+    (!data.pipeline || data.pipeline.freshnessState === 'FRESH') &&
+    metricMode === 'count'
+      ? forecast(forecastSeries.map((p) => p.n))
       : null;
 
   const routes = group(rows, (r) => r.origin + ' → ' + r.destination, metricMode);

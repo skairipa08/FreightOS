@@ -51,6 +51,7 @@ switch (process.argv[2]) {
       'dist/test/admin-02.integration.test.js',
       'dist/test/admin-03.integration.test.js',
       'dist/test/admin-04.integration.test.js',
+      'dist/test/admin-05.integration.test.js',
       'dist/test/trust-policies.integration.test.js',
       'dist/test/verification.integration.test.js',
       'dist/test/trust-requests.integration.test.js',

@@ -45,7 +45,13 @@ export class FieOutboxWorker implements OnModuleInit, OnModuleDestroy {
         if (!lock?.acquired) return { skipped: true };
         return await processFieOutbox(tx, 200);
       });
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.slice(0, 480) : 'WORKER_TICK_FAILED';
+      await this.db.$executeRaw`
+        INSERT INTO fie_pipeline_status_v2 (worker_name, last_run_at, last_error, updated_at)
+        VALUES ('fie_outbox_v3', now(), ${msg}, now())
+        ON CONFLICT (worker_name) DO UPDATE SET last_run_at = now(), last_error = ${msg}, updated_at = now()
+      `.catch(() => {});
       return { skipped: true };
     } finally {
       this.running = false;

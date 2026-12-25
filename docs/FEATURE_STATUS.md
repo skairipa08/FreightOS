@@ -343,3 +343,8 @@ Kısmi · `A03-01..09` kapatmaları, ayrı yetkili yönetim API'leri, izole fina
 ## [ADMIN-04](ADMIN-04-REPORT.md) · 2026-12-25
 
 Kısmi · `A04-01..07` kapatmaları, MapLibre GL v5 yerel OSM/ODbL + KGM 2026 harita terminali (`3D`, opaklık, yer imleri, çift ekran sync), coğrafi OD/segment/kalibrasyon/sinyal API'leri ve 1.000 ilan çok kiracılı benchmark (`P50 = 0,63 ms`) tamamlandı. Canlı GPS, ticari trafik/hava ve `LIVE_DATA_PRODUCTION_GATE` kapalıdır.
+
+
+## [ADMIN-05](ADMIN-05-REPORT.md) · 2026-12-25
+
+Bağımsız denetim tamamlandı. `A05-01..06`, `A05-09` ve `A05-10` kapatıldı; `A05-07/08` kısmi bırakıldı. Karar: **Yerel Admin = Koşullu GO**, **Üretim/Pilot = NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

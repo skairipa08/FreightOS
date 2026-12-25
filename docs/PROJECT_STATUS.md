@@ -70,3 +70,8 @@ PR #69 (`codex/admin-02`, `658d552`) üzerine yığılı `codex/admin-03` dalın
 ## [ADMIN-04](ADMIN-04-REPORT.md) · 2026-12-25
 
 PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalında `A04-01..07` ve MapLibre GL v5 coğrafi/FIE terminali tamamlandı. Yayın kapıları değiştirilmedi (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+## [ADMIN-05](ADMIN-05-REPORT.md) · 2026-12-25
+
+`codex/admin-05` üzerinde tüm ADMIN-01..04 zincirinin bağımsız denetim kapanışı ve kanıt matrisi yayımlandı. `main` dalına birleştirme veya kapı aktivasyonu yapılmadı.

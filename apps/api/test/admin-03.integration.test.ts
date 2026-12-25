@@ -106,6 +106,7 @@ test('ADMIN-03: A03-02..07 closures, scoped RBAC, period locks, deferred schedul
     .set(headers)
     .expect(200);
   const baseOpenCash = Number(beforeFeb.body.openingBalances.cashBalance);
+  const baseFebMove = Number(beforeFeb.body.periodMovements.netCashFlow);
 
   // A03-02: Opening vs period vs closing balances + payload conflict 409 + 12-mo deferred schedule
   const jeKey = `a03-${runTag}-prepay`;
@@ -160,8 +161,8 @@ test('ADMIN-03: A03-02..07 closures, scoped RBAC, period locks, deferred schedul
     .set(headers)
     .expect(200);
   assert.equal(Number(feb.body.openingBalances.cashBalance), baseOpenCash + 12000);
-  assert.equal(feb.body.periodMovements.netCashFlow, '0.00');
-  assert.equal(Number(feb.body.closingBalances.cashBalance), baseOpenCash + 12000);
+  assert.equal(Number(feb.body.periodMovements.netCashFlow), baseFebMove);
+  assert.equal(Number(feb.body.closingBalances.cashBalance), baseOpenCash + 12000 + baseFebMove);
 
   // Corporate invoice creation
   await http

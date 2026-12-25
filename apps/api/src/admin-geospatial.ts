@@ -10,14 +10,16 @@ const corridorQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+function isConsecutiveMonth(prev: string, cur: string): boolean {
+  const [py, pm] = prev.split('-').map(Number);
+  const [cy, cm] = cur.split('-').map(Number);
+  return (cy - py) * 12 + (cm - pm) === 1;
+}
+
 @Controller('admin/geospatial')
 export class AdminGeospatialController {
   constructor(private readonly store: OperationsStore) {}
 
-  /**
-   * Directional OD corridor matrix, weight coverage, return-load balance,
-   * and comparable quoted rate index (strictly single-currency, n >= 5).
-   */
   @Get('corridors')
   @Header('Cache-Control', 'private, no-store')
   @OrganizationAccess('team')
@@ -69,8 +71,8 @@ export class AdminGeospatialController {
   }
 
   /**
-   * Directional road-segment analytics distinguishing PLANNED, ESTIMATED, and OBSERVED.
-   * Never fabricates road traffic density.
+   * A05-01/02: Returns stored RouteSnapshot planned route entries separately from
+   * consented observed GPS points. Never equates planned freight density with real traffic.
    */
   @Get('segments')
   @Header('Cache-Control', 'private, no-store')
@@ -78,25 +80,46 @@ export class AdminGeospatialController {
   segments(@Req() req: ApiRequest) {
     return this.store.write(req, 'team', async (tx, organizationId) => {
       await requireAdminPermission(tx, req, 'MANAGEMENT', 'ADMIN_GEO_SEGMENTS_READ');
-      const [planned] = (await tx.$queryRaw`
-        SELECT count(*)::int AS cnt FROM "RouteSnapshot" WHERE "organizationId" = ${organizationId}::uuid
-      `) as Array<{ cnt: number }>;
+      const plannedRows = (await tx.$queryRaw`
+        SELECT
+          id::text AS "routeSnapshotId",
+          "providerId",
+          "dataSourceKind",
+          "routeStatus",
+          "cpieEngineVersion",
+          currency,
+          "totalDistanceKm"::text AS "totalDistanceKm",
+          "tollAmount"::text AS "tollAmount",
+          'PLANNED_ROUTE_SNAPSHOT' AS "passageKind"
+        FROM "RouteSnapshot"
+        WHERE "organizationId" = ${organizationId}::uuid
+          AND "totalDistanceKm" IS NOT NULL
+          AND "totalDistanceKm" > 0
+        ORDER BY "createdAt" DESC
+        LIMIT 100
+      `) as Array<Record<string, unknown>>;
+
       const [observed] = (await tx.$queryRaw`
         SELECT count(*)::int AS cnt FROM "DriverTripEvent"
         WHERE "organizationId" = ${organizationId}::uuid AND "geoConsentGiven" = true AND "geoLat" IS NOT NULL
       `) as Array<{ cnt: number }>;
+
       return {
-        plannedRouteSnapshots: planned?.cnt ?? 0,
+        plannedRouteSnapshots: plannedRows.length,
         observedConsentedGpsPoints: observed?.cnt ?? 0,
         roadTrafficDensityStatus: 'UNAVAILABLE_NO_LICENSED_LIVE_FEED',
-        segments: [],
-        notes: ['NO_SCHEMATIC_ARCS_COUNTED_AS_ROAD_SEGMENTS'],
+        segments: plannedRows,
+        notes: [
+          'PLANNED_SNAPSHOTS_SEPARATED_FROM_OBSERVED_GPS',
+          'NO_SCHEMATIC_ARCS_COUNTED_AS_ROAD_SEGMENTS',
+        ],
       };
     });
   }
 
   /**
-   * CPIE estimate vs actual calibration summary (separated by currency & tax basis, n >= 5).
+   * A05-04: Strict regex-validated reconciliation calibration matching estimate & actual basis.
+   * Excludes malformed/incomplete rows cleanly and reports excludedMalformedCount.
    */
   @Get('cpie-calibration')
   @Header('Cache-Control', 'private, no-store')
@@ -104,6 +127,25 @@ export class AdminGeospatialController {
   cpieCalibration(@Req() req: ApiRequest) {
     return this.store.write(req, 'team', async (tx, organizationId) => {
       await requireAdminPermission(tx, req, 'MANAGEMENT', 'ADMIN_GEO_CPIE_READ');
+      const [malformed] = (await tx.$queryRaw`
+        WITH latest AS (
+          SELECT DISTINCT ON ("tripId") "estimateId", details
+          FROM "FinanceReconciliation"
+          WHERE "organizationId" = ${organizationId}::uuid
+          ORDER BY "tripId", "createdAt" DESC, id DESC
+        )
+        SELECT count(*)::int AS cnt
+        FROM latest l
+        JOIN "FinancialEstimate" e ON e.id = l."estimateId"
+        WHERE e."organizationId" = ${organizationId}::uuid
+          AND (
+            l.details->>'cost' IS NULL
+            OR NOT (l.details->>'cost' ~ '^-?\d+(?:\.\d+)?$')
+            OR e."totalCost" IS NULL
+            OR (e.snapshot->>'taxBasis' IS NOT NULL AND l.details->>'basis' IS DISTINCT FROM e.snapshot->>'taxBasis')
+          )
+      `) as Array<{ cnt: number }>;
+
       const rows = (await tx.$queryRaw`
         WITH latest AS (
           SELECT DISTINCT ON ("tripId") "estimateId", details
@@ -122,20 +164,23 @@ export class AdminGeospatialController {
         JOIN "FinancialEstimate" e ON e.id = l."estimateId"
         WHERE e."organizationId" = ${organizationId}::uuid
           AND e."totalCost" IS NOT NULL
-          AND l.details->>'cost' IS NOT NULL
+          AND (l.details->>'cost') ~ '^-?\d+(?:\.\d+)?$'
+          AND (e.snapshot->>'taxBasis' IS NULL OR l.details->>'basis' = e.snapshot->>'taxBasis')
         GROUP BY 1, 2, 3
         HAVING count(*) >= 5
       `) as Array<Record<string, unknown>>;
+
       return {
         status: rows.length > 0 ? 'COMPUTED' : 'UNAVAILABLE',
         minSampleThreshold: 5,
+        excludedMalformedCount: malformed?.cnt ?? 0,
         rows,
       };
     });
   }
 
   /**
-   * Free deterministic anomaly/forecast signals with explicit insufficient-data states.
+   * A05-03: Strict consecutive closed-month continuity verification + chronological backtesting.
    */
   @Get('signals')
   @Header('Cache-Control', 'private, no-store')
@@ -151,42 +196,55 @@ export class AdminGeospatialController {
           AND event_type = 'ADVERTISED'
           AND event_day < date_trunc('month', now() AT TIME ZONE 'UTC')::date
         GROUP BY 1
+        HAVING coalesce(sum(distinct_listings), 0) >= 5
         ORDER BY 1 ASC
       `) as Array<{ month: string; n: number }>;
 
-      const eligible = monthly.filter((m) => m.n >= 5);
-      if (eligible.length < 12) {
+      // Extract longest trailing consecutive closed-month run
+      let trailing: typeof monthly = [];
+      for (const m of monthly) {
+        if (trailing.length === 0 || isConsecutiveMonth(trailing[trailing.length - 1].month, m.month)) {
+          trailing.push(m);
+        } else {
+          trailing = [m];
+        }
+      }
+
+      if (trailing.length < 12) {
         return {
           status: 'INSUFFICIENT_DATA',
-          closedMonthsObserved: eligible.length,
+          consecutiveClosedMonths: trailing.length,
           requiredClosedMonths: 12,
           forecast: null,
           anomalies: [],
-          disclaimer: 'Tahmin ve anomali sinyalleri için en az 12 ardışık kapalı ve n≥5 ay gereklidir.',
+          disclaimer: 'Tahmin ve anomali sinyalleri için en az 12 ARDIŞIK kapalı ve n≥5 ay gereklidir.',
         };
       }
 
-      const vals = eligible.map((m) => m.n);
-      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-      const std = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length);
-      const anomalies =
-        std > 0
-          ? eligible
-              .filter((m) => Math.abs(m.n - mean) > 2 * std)
-              .map((m) => ({ month: m.month, n: m.n, zScore: Math.round(((m.n - mean) / std) * 100) / 100 }))
-          : [];
+      const vals = trailing.map((m) => m.n);
+      const mean = (arr: number[]) => arr.reduce((a, b) => a + b, 0) / arr.length;
+      const errors = vals.slice(6).map((actual, i) => Math.abs(actual - mean(vals.slice(i, i + 6))));
+      const backtestMae = Math.round(mean(errors) * 100) / 100;
+      const overallMean = mean(vals);
+      const std = Math.sqrt(vals.reduce((a, b) => a + (b - overallMean) ** 2, 0) / vals.length);
 
-      const recent6 = vals.slice(-6);
       return {
         status: 'ESTIMATED',
-        modelVersion: 'mean-6m-v1',
-        closedMonthsObserved: eligible.length,
+        modelVersion: 'mean-6m-v2',
+        consecutiveClosedMonths: trailing.length,
         requiredClosedMonths: 12,
         forecast: {
-          nextMonthCountEstimate: Math.round(recent6.reduce((a, b) => a + b, 0) / recent6.length),
+          nextMonthCountEstimate: Math.round(mean(vals.slice(-6))),
+          backtestTests: errors.length,
+          backtestMae,
           uncertaintyNote: 'MODEL_BASELINE_NOT_CONFIDENCE_INTERVAL',
         },
-        anomalies,
+        anomalies:
+          std > 0
+            ? trailing
+                .filter((m) => Math.abs(m.n - overallMean) > 2 * std)
+                .map((m) => ({ month: m.month, n: m.n, zScore: Math.round(((m.n - overallMean) / std) * 100) / 100 }))
+            : [],
       };
     });
   }

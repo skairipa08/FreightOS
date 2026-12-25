@@ -70,3 +70,8 @@ Added /admin, an isolated synthetic preview, two admin read/export paths, catego
 ## [ADMIN-04](ADMIN-04-REPORT.md) · 2026-12-25
 
 `202612280001_admin_04_geospatial` ile `A04-01..07` kapatıldı: ana FreightOS köküne güvenli `START_ADMIN.cmd`/`STOP_ADMIN.cmd`/`STATUS_ADMIN.cmd` kuruldu, `FreightBid`/`TransportBooking`/`Trip`/`ServiceMeterEvent` otomatik olay yakalama eklendi, adil FIFO çok partili outbox işçisi devreye alındı, `cash_date` açılış nakit ve `2400` alacaklı ertelenmiş gelir düzeltildi, kilitli dönem satır mutasyon kilidi ve kiracı izole öneriler eklendi. Ücretli tile API'siz **MapLibre GL v5** (`3D`, `Marmara/TR/AB`, KGM 2026 köprü/gişe, çift ekran sync) ve `admin-geospatial.ts` API'leri tamamlandı.
+
+
+## [ADMIN-05](ADMIN-05-REPORT.md) · 2026-12-25
+
+Bağımsız denetim kapanışı: `202612290001_admin_05_audit_closure` (`OLD`/`NEW` dönem kilidi, ilişkili `is_demo`/`is_test` olay yayılımı), `SAVEPOINT` korumalı outbox kurtarma, ardışık ay süreklilik kontrollü `signals` ve tam seri UI tahmin koruması, regex doğrulamalı `cpie-calibration`, `LIMIT + 1` doğru `truncated` bayrağı, gerçek `RouteSnapshot` planlı segment okuması ve güçlendirilmiş başlatıcı PID/env doğrulaması. Karar: **Yerel Admin = Koşullu GO**, **Üretim/Pilot = NO-GO**.

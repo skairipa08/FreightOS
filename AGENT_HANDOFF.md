@@ -865,3 +865,11 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Ana kök başlatıcıları:** `D:\FreightOS\{START,STOP,STATUS}_ADMIN.cmd` → `D:\fos-admin` (`3009` / `35781` / `55781`, ana `3000` korundu).
 - **Doğrulama:** Migration `39/39`, `pnpm build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `5/5`, Playwright admin E2E `2/2`, 1.000 ilan / 5 kiracı benchmark (`ingest 402ms`, `outbox 90ms`, `P50 0.63ms`, `P95 2.23ms`).
 - **Ayrıntılar:** [docs/ADMIN-04-REPORT.md](docs/ADMIN-04-REPORT.md).
+
+
+### 2026-12-26T00:05:00+03:00 · Antigravity · ADMIN-05 · REVIEW_REQUIRED
+
+- **Dal / Yığın:** `codex/admin-05` (`c48bc52` → ADMIN-05, PR #71/#70/#69/#66 üzerine yığılı final taslak PR). `main` dalına birleştirme veya kapı aktivasyonu yapılmadı.
+- **Karar:** Yerel Admin Kabulü **Koşullu GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Doğrulama:** Migration `40/40`, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `6/6`, admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000` korundu).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).

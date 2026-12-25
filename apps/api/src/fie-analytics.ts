@@ -221,7 +221,7 @@ export async function processFieOutbox(
     await tx.$executeRaw`SELECT fie_enqueue_bucket_v3(${b.tenant}::uuid, ${b.day}::date, 'CLASSIFIED')`;
   }
 
-  // 2. Drain durable rollup outbox (bounded, SKIP LOCKED, single-bucket O(bucket) refresh!)
+  // 2. Drain durable rollup outbox with SAVEPOINT per job (A05-06: one failure NEVER aborts transaction!)
   const jobs = (await tx.$queryRaw`
     SELECT id, tenant, to_char(event_day, 'YYYY-MM-DD') AS day_str
     FROM fie_rollup_outbox_v2
@@ -237,6 +237,7 @@ export async function processFieOutbox(
   let failed = 0;
 
   for (const job of jobs) {
+    await tx.$executeRawUnsafe('SAVEPOINT sp_outbox_job');
     try {
       await tx.$executeRaw`SELECT fie_refresh_bucket_v3(${job.tenant}::uuid, ${job.day_str}::date)`;
       await tx.$executeRaw`
@@ -244,8 +245,11 @@ export async function processFieOutbox(
         SET status = 'DONE', processed_at = now(), attempts = attempts + 1
         WHERE id = ${job.id}::uuid
       `;
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT sp_outbox_job');
       bucketsRefreshed += 1;
     } catch (err) {
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT sp_outbox_job');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT sp_outbox_job');
       failed += 1;
       const msg = err instanceof Error ? err.message.slice(0, 480) : 'UNKNOWN_ERROR';
       await tx.$executeRaw`
@@ -830,8 +834,8 @@ export async function queryPlatformAggregates(
     };
   }
 
-  // Per-stage AND per-metric distinct-org contributor threshold (A02-03)!
-  const rawRows = (await tx.$queryRaw`
+  const platformCap = Math.min(filter.limit, 200);
+  const rawRowsWithProbe = (await tx.$queryRaw`
     WITH grouped AS (
       SELECT
         ${periodExpr} AS bucket,
@@ -900,8 +904,10 @@ export async function queryPlatformAggregates(
     FROM grouped
     WHERE adv_orgs >= ${MIN_ORGS} AND n >= ${MIN_LISTINGS}
     ORDER BY bucket DESC, n DESC, "originGeoId", "destinationGeoId", "productCode"
-    LIMIT ${Math.min(filter.limit, 200)}
+    LIMIT ${platformCap + 1}
   `) as FlowRow[];
+  const platformTruncated = rawRowsWithProbe.length > platformCap;
+  const rawRows = rawRowsWithProbe.slice(0, platformCap);
 
   const visibleListings = rawRows.reduce((s, r) => s + r.n, 0);
   const hasSuppressedData = visibleListings < (headline?.total_listings ?? 0);
@@ -978,7 +984,7 @@ export async function queryPlatformAggregates(
       limit: Math.min(filter.limit, 200),
       totalMatchingCells: rawRows.length,
       returnedCells: rawRows.length,
-      truncated: false,
+      truncated: platformTruncated,
       suppressedCells: null, // Explicitly withheld (A02-03)
       suppressedListings: null, // Explicitly withheld (A02-03)
       hasSuppressedData,
