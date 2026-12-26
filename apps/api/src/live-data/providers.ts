@@ -554,6 +554,7 @@ export async function fetchValhallaReleaseSnapshot(
   let gatewayHealth: {
     datasetId?: string;
     datasetVersion?: string;
+    artifactSha256?: string;
     region?: string;
     engineVersion?: string;
     tileCount?: number;
@@ -579,6 +580,7 @@ export async function fetchValhallaReleaseSnapshot(
           gatewayHealth = {
             datasetId: typeof healthJson.datasetId === 'string' ? healthJson.datasetId : undefined,
             datasetVersion: typeof healthJson.datasetVersion === 'string' ? healthJson.datasetVersion : undefined,
+            artifactSha256: typeof healthJson.artifactSha256 === 'string' ? healthJson.artifactSha256 : undefined,
             region: typeof healthJson.region === 'string' ? healthJson.region : undefined,
             engineVersion: typeof healthJson.engineVersion === 'string' ? healthJson.engineVersion : undefined,
             tileCount: typeof healthJson.tileCount === 'number' ? healthJson.tileCount : undefined,

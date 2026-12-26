@@ -109,4 +109,9 @@ Altıncı bağımsız denetim bulguları (`F23..F27`) kapatıldı: `CUSTOM_ROUTI
 
 ## [ADMIN-05-FIX7](ADMIN-05-REPORT.md) · 2026-12-26
 
-Yedinci bağımsız denetim bulguları (`F28..F31`) kapatıldı: `build_dataset.py` ve `gateway.py` değişmez `datasetVersion`, `/health` `osmSha256` ve kilitli `/truck-routes` (`datasetId`/`datasetVersion`/`datasetSha256`) sözleşmesi, `custom.ts` gerçek `osmSha256` alanı doğrulaması ve katı `datasetVersion` eşitliği (`manifest`/`activePointer`/`health`/`route`), Python gateway `11/11` ve gerçek Python `gateway.py` → `CustomRoutingAdapter` uçtan uca testi (42/42 migration, 10 hedefli paket 29/29, 2/2 admin E2E).
+Yedinci bağımsız denetim bulguları (`F28..F31`) kapatıldı: `build_dataset.py` ve `gateway.py` değişmez `datasetVersion`, `/health` `osmSha256` ve kilitli `/truck-routes` (`datasetId`/`datasetVersion`/`datasetSha256`) sözleşmesi, `custom.ts` gerçek `osmSha256` alanı doğrulaması ve katı `datasetVersion` eşitliği (`manifest`/`activePointer`/`health`/`route`), Python gateway `11/11` ve stub-actor HTTP `gateway.py` → `CustomRoutingAdapter` testi (`2314974` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX8](ADMIN-05-REPORT.md) · 2026-12-26
+
+Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routing artifact SHA-256 manifesti (`artifactFiles`, `artifactSha256`), aktivasyon/rollback/`reload()` gerçek dosya baytı doğrulaması, güven çıpasının `artifactSha256` alanına bağlanması (`osmSha256` bilgilendirici), sıkı `health.datasetVersion` 4'lü eşitliği, kurcalama/eksik dosya/bozuk manifest/rollback regresyonları ve `.env.example` güncellemesi (42/42 migration, Python gateway `stub actor` 11/11, 10 hedefli paket 29/29, 2/2 admin E2E).

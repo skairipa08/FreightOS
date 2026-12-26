@@ -933,3 +933,12 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), Python gateway `11/11` (`0.614s`), worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29` alt test; gerçek Python `gateway.py` → `CustomRoutingAdapter` → `TruckRoutingEngine` testi dâhil), Playwright `tests/e2e/admin.spec.ts` `2/2` (`3.8s`), başlatıcı yaşam döngüsü PASS (`3000`/`3001` korundu, `3009`/`35781` serbest), `NO_SECRET_MATCHES`.
 - **Karar:** Yerel Admin Kabulü **GO (yeni HEAD CI doğrulanmalı)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
 - **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T05:15:00+03:00 · Antigravity · ADMIN-05-FIX8 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`2314974` → ADMIN-05-FIX8, önceki HEAD Quality **2/2 `SUCCESS`**: `51880348194`, `51880351939`) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan Bulgular:** `F32` (kanonik routing artifact SHA-256 manifesti `artifactFiles`/`artifactSha256`, `activate_dataset`/`rollback_dataset`/`GatewayState.reload()` gerçek dosya baytı doğrulaması, güven çıpasının `artifactSha256` alanına bağlanması ve kaynak PBF `osmSha256`'nın bilgilendirici ayrımı, `.env.example` güncellemesi), `F33` (sıkı boş olmayan string `health.datasetVersion` ve 4'lü tam eşitlik), `F34` (rapor/FEATURE_STATUS/PROJECT_STATUS/CHANGELOG/AGENT_HANDOFF/PR #72 senkronizasyonu; stub-actor HTTP gateway sözleşme testleri ile gerçek Valhalla 3.9.3 çalışma zamanı testi açıkça ayrıldı).
+- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), Python gateway (`stub actor`) `11/11` (`0.679s`), worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29`: `admin-05-fix` `F01..F33` stub-actor HTTP sözleşme + `sprint-fix-04-closure` gerçek yerel Valhalla 3.9.3 testi dâhil), Playwright `tests/e2e/admin.spec.ts` `2/2` (`4.0s`), başlatıcı yaşam döngüsü PASS (`3000`/`3001` korundu, `3009`/`35781` serbest), `NO_SECRET_MATCHES`.
+- **Karar:** Yerel Admin Kabulü **GO (yeni HEAD CI doğrulanmalı)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).

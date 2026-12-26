@@ -130,6 +130,113 @@ def dir_stats(directory: Path) -> tuple[int, int]:
     return file_count, total_bytes
 
 
+SHA256_HEX_RE = re.compile(r'^[0-9a-f]{64}$')
+
+
+def compute_file_sha256(path: Path) -> str:
+    h = sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _is_safe_rel_posix(rel: str) -> bool:
+    if not rel or rel.startswith('/') or '\\' in rel:
+        return False
+    parts = rel.split('/')
+    return all(p not in ('', '.', '..') for p in parts)
+
+
+def _list_actual_artifact_rel_paths(dataset_dir: Path) -> list[str]:
+    rels: list[str] = []
+    for fixed in ('places.json', 'valhalla.json'):
+        fpath = dataset_dir / fixed
+        if fpath.is_file():
+            rels.append(fixed)
+    tiles_dir = dataset_dir / 'tiles'
+    if tiles_dir.is_dir():
+        for root, _, files in os.walk(tiles_dir):
+            for fname in files:
+                fpath = Path(root) / fname
+                rels.append(fpath.relative_to(dataset_dir).as_posix())
+    return sorted(rels)
+
+
+def compute_artifact_manifest(dataset_dir: Path) -> tuple[dict[str, str], str]:
+    """Compute canonical SHA-256 integrity manifest over generated routing artifacts."""
+    root = dataset_dir.resolve()
+    rels = _list_actual_artifact_rel_paths(root)
+    for req_file in ('places.json', 'valhalla.json'):
+        if req_file not in rels:
+            raise FileNotFoundError(f'Missing required routing artifact {req_file} in {root}')
+    if not any(r.startswith('tiles/') for r in rels):
+        raise RuntimeError(f'Dataset tiles directory contains no artifact files: {root / "tiles"}')
+
+    artifact_files: dict[str, str] = {}
+    for rel in rels:
+        fpath = (root / rel).resolve()
+        if not fpath.is_relative_to(root):
+            raise ValueError(f'Artifact path escapes dataset directory: {rel}')
+        artifact_files[rel] = compute_file_sha256(fpath)
+
+    canonical = json.dumps(artifact_files, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('utf-8')
+    return artifact_files, sha256(canonical).hexdigest()
+
+
+def verify_dataset_artifacts(dataset_dir: Path, manifest: dict[str, Any]) -> str:
+    """Verify actual routing artifact bytes against manifest artifactFiles and canonical artifactSha256."""
+    if not isinstance(manifest, dict):
+        raise ValueError('Malformed manifest.json: expected JSON object')
+    expected_digest = manifest.get('artifactSha256')
+    if not isinstance(expected_digest, str) or not SHA256_HEX_RE.fullmatch(expected_digest.strip().lower()):
+        raise ValueError('Missing or malformed SHA-256 artifactSha256 in manifest.json')
+    expected_digest = expected_digest.strip().lower()
+
+    artifact_files = manifest.get('artifactFiles')
+    if not isinstance(artifact_files, dict) or not artifact_files:
+        raise ValueError('Missing or malformed artifactFiles map in manifest.json')
+
+    normalized_expected: dict[str, str] = {}
+    for rel, digest in artifact_files.items():
+        if not isinstance(rel, str) or not _is_safe_rel_posix(rel):
+            raise ValueError(f'Invalid artifact path in manifest.json: {rel!r}')
+        if not isinstance(digest, str) or not SHA256_HEX_RE.fullmatch(digest.strip().lower()):
+            raise ValueError(f'Invalid SHA-256 digest for artifact {rel}')
+        normalized_expected[rel] = digest.strip().lower()
+
+    for req_file in ('places.json', 'valhalla.json'):
+        if req_file not in normalized_expected:
+            raise ValueError(f'Manifest artifactFiles missing required file: {req_file}')
+    if not any(r.startswith('tiles/') for r in normalized_expected):
+        raise ValueError('Manifest artifactFiles must include tiles/* artifacts')
+
+    canonical = json.dumps(normalized_expected, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('utf-8')
+    recomputed_manifest_digest = sha256(canonical).hexdigest()
+    if recomputed_manifest_digest != expected_digest:
+        raise ValueError('Manifest artifactSha256 does not match canonical hash of artifactFiles')
+
+    root = dataset_dir.resolve()
+    actual_rels = set(_list_actual_artifact_rel_paths(root))
+    expected_rels = set(normalized_expected.keys())
+    missing = sorted(expected_rels - actual_rels)
+    if missing:
+        raise FileNotFoundError(f'Missing routing artifact file(s): {", ".join(missing)}')
+    unexpected = sorted(actual_rels - expected_rels)
+    if unexpected:
+        raise ValueError(f'Unexpected unlisted routing artifact file(s): {", ".join(unexpected)}')
+
+    for rel, want_sha in sorted(normalized_expected.items()):
+        fpath = (root / rel).resolve()
+        if not fpath.is_relative_to(root):
+            raise ValueError(f'Artifact path escapes dataset directory: {rel}')
+        got_sha = compute_file_sha256(fpath)
+        if got_sha != want_sha:
+            raise ValueError(f'Artifact integrity mismatch for {rel}: expected={want_sha} actual={got_sha}')
+
+    return expected_digest
+
+
 def verify_dataset_dir(dataset_dir: Path) -> dict[str, Any]:
     manifest_path = dataset_dir / 'manifest.json'
     if not manifest_path.is_file():
@@ -146,6 +253,7 @@ def verify_dataset_dir(dataset_dir: Path) -> dict[str, Any]:
         raise RuntimeError(f'Dataset tiles directory is empty: {tiles_dir}')
     if not (dataset_dir / 'places.json').is_file():
         raise FileNotFoundError(f'Missing places.json in {dataset_dir}')
+    verify_dataset_artifacts(dataset_dir, manifest)
     return manifest
 
 
@@ -155,9 +263,12 @@ def activate_dataset(data_root: Path, dataset_id: str) -> dict[str, Any]:
     manifest_version = str(manifest.get('datasetVersion') or '').strip()
     if not manifest_version:
         raise ValueError(f'Missing non-empty datasetVersion in manifest.json for {dataset_id}')
+    manifest_artifact_sha256 = str(manifest.get('artifactSha256') or '').strip().lower()
+    if not SHA256_HEX_RE.fullmatch(manifest_artifact_sha256):
+        raise ValueError(f'Missing or malformed SHA-256 artifactSha256 in manifest.json for {dataset_id}')
     manifest_sha256 = str(manifest.get('osmSha256') or '').strip().lower()
-    if not re.fullmatch(r'[0-9a-f]{64}', manifest_sha256):
-        raise ValueError(f'Missing or malformed SHA-256 osmSha256 in manifest.json for {dataset_id}')
+    if manifest_sha256 and not SHA256_HEX_RE.fullmatch(manifest_sha256):
+        raise ValueError(f'Malformed SHA-256 osmSha256 in manifest.json for {dataset_id}')
     active_path = data_root / 'active.json'
     previous_path = data_root / 'previous.json'
 
@@ -169,12 +280,13 @@ def activate_dataset(data_root: Path, dataset_id: str) -> dict[str, Any]:
     pointer = {
         'datasetId': dataset_id,
         'datasetVersion': manifest_version,
+        'artifactSha256': manifest_artifact_sha256,
         'region': manifest['region'],
         'engineVersion': manifest['engineVersion'],
         'activatedAt': datetime.now(timezone.utc).isoformat(),
         'datasetRelPath': f'datasets/{dataset_id}',
-        'osmMd5': manifest['osmMd5'],
-        'osmSha256': manifest_sha256,
+        'osmMd5': manifest.get('osmMd5'),
+        'osmSha256': manifest_sha256 or None,
     }
     atomic_write_json(active_path, pointer)
     return pointer
@@ -188,11 +300,22 @@ def rollback_dataset(data_root: Path) -> dict[str, Any]:
     target = json.loads(previous_path.read_text(encoding='utf-8'))
     target_id = target['datasetId']
     target_dir = data_root / 'datasets' / target_id
-    verify_dataset_dir(target_dir)
+    manifest = verify_dataset_dir(target_dir)
+
+    target_version = str(target.get('datasetVersion') or '').strip()
+    manifest_version = str(manifest.get('datasetVersion') or '').strip()
+    if not target_version or target_version != manifest_version:
+        raise ValueError(f'Rollback target datasetVersion mismatch for {target_id}')
+    target_artifact_sha = str(target.get('artifactSha256') or '').strip().lower()
+    manifest_artifact_sha = str(manifest.get('artifactSha256') or '').strip().lower()
+    if not target_artifact_sha or target_artifact_sha != manifest_artifact_sha:
+        raise ValueError(f'Rollback target artifactSha256 mismatch for {target_id}')
 
     current = json.loads(active_path.read_text(encoding='utf-8')) if active_path.is_file() else None
     pointer = {
         **target,
+        'datasetVersion': manifest_version,
+        'artifactSha256': manifest_artifact_sha,
         'activatedAt': datetime.now(timezone.utc).isoformat(),
         'rolledBackFrom': current.get('datasetId') if current else None,
     }
@@ -317,10 +440,14 @@ def cmd_build(args: argparse.Namespace) -> None:
     if tile_count == 0:
         raise RuntimeError('Tile build produced 0 files.')
 
+    artifact_files, artifact_sha256 = compute_artifact_manifest(dataset_dir)
+
     engine_version = getattr(valhalla, '__version__', None) or '3.9.3'
     manifest = {
         'datasetId': dataset_id,
         'datasetVersion': dataset_version,
+        'artifactSha256': artifact_sha256,
+        'artifactFiles': artifact_files,
         'region': args.region,
         'regionLabel': region_label,
         'coverageBbox': bbox,

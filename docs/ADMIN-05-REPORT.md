@@ -1,7 +1,7 @@
 # ADMIN-05 · Bağımsız Denetim, ADMIN-05-FIX ve Sürüm Kapanış Raporu
 
 - **Dal / PR Yığını:** `codex/admin-05` (**PR #72**, draft) → taban: **PR #71** (`codex/admin-04`, `c48bc52`, CI Quality: 2/2 `SUCCESS`) ← **PR #70** (`codex/admin-03`, `b3d1ace`, CI Quality: 2/2 `SUCCESS`) ← **PR #69** (`codex/admin-02`, `658d552`, CI Quality: 2/2 `FAILURE` — downstream `codex/admin-03` dalında düzeltildi) ← **PR #66** (`codex/admin-01`, `1f67edf`, CI Quality: 2/2 `SUCCESS`).
-- **PR #72 önceki HEAD (`a5c8305`) CI sonucu:** Quality **2/2 `SUCCESS`** (`51878276062`, `51878282222`). `1f5f0ed`: Quality **2/2 `SUCCESS`** (`51872275561`, `51872282914`). `7fe49e5`: Quality **2/2 `SUCCESS`** (`51870286299`, `51870291141`). Bu `ADMIN-05-FIX7` commit'inin uzak CI durumu push sonrası doğrulanıp PR #72 açıklamasına işlenecektir.
+- **PR #72 önceki HEAD (`2314974`) CI sonucu:** Quality **2/2 `SUCCESS`** (`51880348194`, `51880351939`). `a5c8305`: Quality **2/2 `SUCCESS`** (`51878276062`, `51878282222`). `1f5f0ed`: Quality **2/2 `SUCCESS`** (`51872275561`, `51872282914`). `7fe49e5`: Quality **2/2 `SUCCESS`** (`51870286299`, `51870291141`). Bu `ADMIN-05-FIX8` commit'inin uzak CI durumu push sonrası doğrulanıp PR #72 açıklamasına işlenecektir.
 - **Not:** `main` dalına birleştirme, dağıtım, ücretli servis veya sürüm kapısı aktivasyonu **yapılmamıştır**.
 - **İleri migration'lar:** `202612290001_admin_05_audit_closure`, `202612300001_admin_05_fix` ve `202612300002_admin_05_fix2` (yeni migration gerekmedi; tüm migration checksum'ları korunmuştur; **42/42**).
 
@@ -9,8 +9,16 @@
 
 | Kapsam | Karar | Gerekçe |
 |---|---|---|
-| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **GO (yeni HEAD CI doğrulaması ile)** | `A05-01..06`, `A05-10` ve **`F01..F31`** bulgularının tamamı deterministik pozitif/negatif ve gerçek Python ağ geçidi HTTP testleriyle kapatıldı: **42/42** migration eşitliği, `build`/`typecheck`/`lint` (0 hata), Python gateway **11/11**, worker **3/3**, API unit **192/192**, 10 hedefli paket **29/29**, Playwright admin E2E **2/2** ve başlatıcı yaşam döngüsü geçti. |
+| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **GO (yeni HEAD CI doğrulaması ile)** | `A05-01..06`, `A05-10` ve **`F01..F34`** bulgularının tamamı deterministik pozitif/negatif testler, stub-actor HTTP gateway sözleşme testleri ve gerçek yerel Valhalla 3.9.3 çalışma zamanı testiyle kapatıldı: **42/42** migration eşitliği, `build`/`typecheck`/`lint` (0 hata), Python gateway **11/11**, worker **3/3**, API unit **192/192**, 10 hedefli paket **29/29**, Playwright admin E2E **2/2** ve başlatıcı yaşam döngüsü geçti. |
 | **Üretim / Pilot Yayını (`LIVE_DATA_PRODUCTION_GATE`)** | **NO-GO** | Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), gerçek üretim out-of-band güven çıpası (`CUSTOM_ROUTING_EXPECTED_*`) dağıtımı, canlı GPS/trafik/hava, canlı kurumsal abonelik/tahsilat, çok bacaklı kısmi rezervasyon şema genişlemesi ve hukuki/KVKK onayları kapalı/eksiktir (`UNAVAILABLE` / `DISABLED`). |
+
+## ADMIN-05-FIX8 Kapatılan Bulgular (`F32` .. `F34`)
+
+| Kod | Önem | Durum | Yapılan Düzeltme ve Test Kanıtı |
+|---|---|---|---|
+| **F32** | P1 | **Implemented** | [build_dataset.py](../infrastructure/valhalla/build_dataset.py) üretilen gerçek routing artifact'larını (`places.json`, `valhalla.json`, `tiles/**`) kapsayan kanonik SHA-256 bütünlük manifestini (`artifactFiles`, `artifactSha256`) hesaplar; hem `activate_dataset()` hem `rollback_dataset()` gerçek dosya baytlarını doğrular (`verify_dataset_artifacts`). [gateway.py](../infrastructure/valhalla/gateway.py) `GatewayState.reload()` aktörü yüklemeden önce tüm artifact baytlarını ve `pointer`/`manifest` eşitliğini doğrular (hata hâlinde fail-closed, önceki durum korunur); `/health`, `/provenance` ve kilitli `/truck-routes` yanıtları `artifactSha256` değerini tutarlı biçimde döndürür, kaynak PBF `osmSha256` ayrı ve bilgilendirici tutulur. [custom.ts](../packages/routing/src/adapters/custom.ts) out-of-band güven çıpasını (`CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM`) yalnızca **`artifactSha256`** alanına bağlar ve `manifest.artifactFiles` varlığını zorunlu kılar. [.env.example](../.env.example) güncellendi. Testler: kurcalama (tile byte değişimi), eksik dosya (`places.json`), beklenmeyen ekstra tile, bozuk/eksik `artifactFiles`, rollback hedefi kurcalama, `reload()` fail-closed ve kaynak `osmSha256`'nın `artifactSha256` yerine geçemediği regresyonları (`test_gateway_audit.py` **11/11** + `admin-05-fix` **1/1**) geçti. |
+| **F33** | P2 | **Implemented** | [custom.ts](../packages/routing/src/adapters/custom.ts) `parseStrictVersion()` ile boş olmayan, kırpılmamış, geçerli string `health.datasetVersion` zorunluluğunu (`MISSING_HEALTH_DATASET_VERSION`) ekledi; `health`, `manifest`, `activePointer` ve `/truck-routes` arasında tam eşitlik aranır. Eksik, `null`, boşluklu, dolgulu, sayısal/bozuk ve uyuşmaz `health.datasetVersion` değerlerinin tamamı reddedildi. |
+| **F34** | P2 | **Implemented** | [ADMIN-05-REPORT.md](ADMIN-05-REPORT.md), [FEATURE_STATUS.md](FEATURE_STATUS.md), [PROJECT_STATUS.md](PROJECT_STATUS.md), [CHANGELOG.md](CHANGELOG.md) ve [AGENT_HANDOFF.md](../AGENT_HANDOFF.md) senkronize edildi; stub-actor HTTP gateway sözleşme testleri ile gerçek Valhalla 3.9.3 çalışma zamanı testi açıkça ayrıldı; önceki HEAD `2314974` (**2/2 `SUCCESS`**) ve yeni HEAD CI bağlantıları PR #72'de izlenecektir. |
 
 ## ADMIN-05-FIX7 Kapatılan Bulgular (`F28` .. `F31`)
 
@@ -106,15 +114,19 @@
 | Canlı ticari GPS, PTV/HERE, canlı trafik/hava | **Blocked** | Lisans/API anahtarı ve `LIVE_DATA_PRODUCTION_GATE=false` |
 | Harici rapor gönderimi & ücretli hizmetler | **Blocked** | `internalOnly: true`, kurucu onayı olmadan kapalı |
 
-## Doğrulama Özeti (`ADMIN-05-FIX7`)
+## Doğrulama Özeti (`ADMIN-05-FIX8`)
 
 - Migration: **42/42** eşit (`freightos` ve `freightos_test`, Docker `fos-admin01`; yeni migration yok).
 - `pnpm build`, `pnpm typecheck`, `pnpm lint` (0 hata, web'de 2 önceden var olan uyarı): **Geçti**.
-- Python Valhalla gateway (`python -m unittest infrastructure/valhalla/test_gateway_audit.py`): **11/11 geçti** (`0.614s`).
+- Python Valhalla gateway (`python -m unittest infrastructure/valhalla/test_gateway_audit.py`, **stub Valhalla aktörü** ile gerçek HTTP/disk/artifact bütünlük testleri): **11/11 geçti** (`0.679 s`).
 - `pnpm test`: Worker **3/3**, API unit **192/192 geçti**.
-- Hedefli 10 paket (2 rota unit + 8 entegrasyon, **29/29** alt test geçti): `ld02-custom-valhalla.unit` **4/4**, `routing.unit` **15/15**, `admin-05-fix` **1/1** (`F01..F30` + gerçek Python `gateway.py` uçtan uca testi), `admin-05` **1/1**, `admin-04` **1/1**, `admin-03` **1/1**, `admin-02` **1/1**, `admin-fie-fix` **1/1**, `security` **1/1**, `sprint-fix-04-closure` **3/3**.
-- Playwright E2E (`tests/e2e/admin.spec.ts`): **2/2 geçti** (`3.8s`).
+- Hedefli 10 paket (2 rota unit + 8 entegrasyon, **29/29** alt test geçti):
+  - `ld02-custom-valhalla.unit` **4/4**, `routing.unit` **15/15**
+  - `admin-05-fix` **1/1** (`F01..F33` + **stub-actor** Python HTTP `gateway.py` → `CustomRoutingAdapter` → `TruckRoutingEngine` sözleşme testi)
+  - `admin-05` **1/1**, `admin-04` **1/1**, `admin-03` **1/1**, `admin-02` **1/1**, `admin-fie-fix` **1/1**, `security` **1/1**
+  - `sprint-fix-04-closure` **3/3** (**gerçek yerel Valhalla 3.9.3 çalışma zamanı** testi dâhil)
+- Playwright E2E (`tests/e2e/admin.spec.ts`): **2/2 geçti** (`4.0 s`).
 - Başlatıcı yaşam döngüsü: `infrastructure/admin-dev.ps1 start -NoBrowser` → `D:\FreightOS\STATUS_ADMIN.cmd` (`3000`/`3001` korundu) → çift `stop` idempotent geçti (`3009`/`35781` serbest).
 - Gizli bilgi taraması: `NO_SECRET_MATCHES`.
-- Önceki HEAD `a5c8305` uzak Quality CI: **2/2 `SUCCESS`** (`51878276062`, `51878282222`). Yeni HEAD CI durumu push sonrası doğrulanıp PR #72'de paylaşılacaktır.
-- Açık/ertelenen: Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), üretim out-of-band güven çıpası anahtar/SHA-256 yapılandırması, canlı GPS/trafik/hava, SaaS tahsilatı, çok bacaklı kısmi rezervasyon şema genişlemesi, hukuki/KVKK onayları ve `DEFERRED_LOCAL_BENCHMARK` (10k/50k ilan).
+- Önceki HEAD `2314974` uzak Quality CI: **2/2 `SUCCESS`** (`51880348194`, `51880351939`). Yeni HEAD CI durumu push sonrası doğrulanıp PR #72 açıklamasına işlenecektir.
+- Açık/ertelenen: Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), üretim out-of-band güven çıpası `artifactSha256` yapılandırması, canlı GPS/trafik/hava, SaaS tahsilatı, çok bacaklı kısmi rezervasyon şema genişlemesi, hukuki/KVKK onayları ve `DEFERRED_LOCAL_BENCHMARK` (10k/50k ilan).

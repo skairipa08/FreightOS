@@ -39,6 +39,7 @@ from typing import Any
 
 import valhalla
 from valhalla.midgard.utils import decode_polyline
+from build_dataset import verify_dataset_artifacts
 
 TR_TZ = timezone(timedelta(hours=3))
 ROAD_CLASS_MAP = {
@@ -166,6 +167,20 @@ class GatewayState:
                 raise ValueError('Invalid datasetRelPath outside data root')
 
             manifest = json.loads((dataset_dir / 'manifest.json').read_text(encoding='utf-8'))
+            # F32/F33: Verify actual routing artifact bytes and pointer/manifest consistency before loading actor.
+            verified_artifact_sha256 = verify_dataset_artifacts(dataset_dir, manifest)
+            pointer_dataset_id = str(pointer.get('datasetId') or '').strip()
+            manifest_dataset_id = str(manifest.get('datasetId') or '').strip()
+            if not pointer_dataset_id or not manifest_dataset_id or pointer_dataset_id != manifest_dataset_id:
+                raise ValueError('Active pointer datasetId does not match manifest.json')
+            pointer_version = str(pointer.get('datasetVersion') or '').strip()
+            manifest_version = str(manifest.get('datasetVersion') or '').strip()
+            if not pointer_version or not manifest_version or pointer_version != manifest_version:
+                raise ValueError('Active pointer datasetVersion missing or does not match manifest.json')
+            pointer_artifact_sha256 = str(pointer.get('artifactSha256') or '').strip().lower()
+            if not pointer_artifact_sha256 or pointer_artifact_sha256 != verified_artifact_sha256:
+                raise ValueError('Active pointer artifactSha256 missing or does not match manifest.json')
+
             config = json.loads((dataset_dir / 'valhalla.json').read_text(encoding='utf-8'))
             # Resolve relative tile_dir to absolute dataset_dir/tiles for Actor startup.
             tile_dir = config.get('mjolnir', {}).get('tile_dir', 'tiles')
@@ -283,7 +298,8 @@ class GatewayState:
         with self._lock:
             ready = self.actor is not None and bool(self.manifest.get('tileCount', 0))
             manifest_ver = str(self.manifest.get('datasetVersion') or '').strip() or None
-            manifest_sha256 = str(self.manifest.get('osmSha256') or '').strip() or None
+            artifact_sha256 = str(self.manifest.get('artifactSha256') or '').strip().lower() or None
+            manifest_sha256 = str(self.manifest.get('osmSha256') or '').strip().lower() or None
             return {
                 'status': 'ok' if ready else 'unavailable',
                 'localTilesReady': ready,
@@ -291,6 +307,7 @@ class GatewayState:
                 'engineVersion': self.manifest.get('engineVersion', '3.9.3'),
                 'datasetId': self.manifest.get('datasetId'),
                 'datasetVersion': manifest_ver,
+                'artifactSha256': artifact_sha256,
                 'region': self.manifest.get('region'),
                 'regionLabel': self.manifest.get('regionLabel'),
                 'coverageBbox': self.bbox,
@@ -864,7 +881,8 @@ class GatewayState:
                 raise RuntimeError('VALHALLA_ACTOR_UNAVAILABLE')
             dataset_id = self.manifest.get('datasetId', 'unknown')
             dataset_version = str(self.manifest.get('datasetVersion') or '').strip() or None
-            dataset_sha256 = str(self.manifest.get('osmSha256') or '').strip() or None
+            artifact_sha256 = str(self.manifest.get('artifactSha256') or '').strip().lower() or None
+            source_osm_sha256 = str(self.manifest.get('osmSha256') or '').strip().lower() or None
             engine_version = self.manifest.get('engineVersion', '3.9.3')
             region = self.manifest.get('region', 'unknown')
 
@@ -1069,7 +1087,8 @@ class GatewayState:
                 'dataSourceKind': 'LIVE_PROVIDER',
                 'datasetId': dataset_id,
                 'datasetVersion': dataset_version,
-                'datasetSha256': dataset_sha256,
+                'artifactSha256': artifact_sha256,
+                'osmSha256': source_osm_sha256,
                 'alternatives': list(paths.values()),
             }
 

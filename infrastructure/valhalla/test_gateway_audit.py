@@ -247,12 +247,24 @@ class GatewayAuditTests(unittest.TestCase):
         self.assertEqual(events, [])
         self.assertTrue(any("TOLL_AMBIGUOUS:" in u for u in unresolved))
 
-    def _make_dataset_root(self, root: Path, dataset_id: str, manifest_extra: dict) -> Path:
+    def _make_dataset_root(
+        self,
+        root: Path,
+        dataset_id: str,
+        manifest_extra: dict,
+        *,
+        include_artifacts: bool = True,
+        tile_bytes: bytes = b"tile",
+    ) -> Path:
         ds_dir = root / "datasets" / dataset_id
         (ds_dir / "tiles").mkdir(parents=True, exist_ok=True)
-        (ds_dir / "tiles" / "0.gph").write_bytes(b"tile")
-        (ds_dir / "valhalla.json").write_text("{}", encoding="utf-8")
+        (ds_dir / "tiles" / "0.gph").write_bytes(tile_bytes)
+        (ds_dir / "valhalla.json").write_text('{"mjolnir":{"tile_dir":"tiles"}}', encoding="utf-8")
         (ds_dir / "places.json").write_text("{}", encoding="utf-8")
+        artifact_extra: dict = {}
+        if include_artifacts:
+            artifact_files, artifact_sha256 = build_dataset.compute_artifact_manifest(ds_dir)
+            artifact_extra = {"artifactFiles": artifact_files, "artifactSha256": artifact_sha256}
         manifest = {
             "datasetId": dataset_id,
             "region": "marmara",
@@ -265,66 +277,107 @@ class GatewayAuditTests(unittest.TestCase):
             "osmSha256": "a" * 64,
             "license": "ODbL-1.0",
             "attribution": "© OpenStreetMap contributors",
+            **artifact_extra,
             **manifest_extra,
         }
         (ds_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         return ds_dir
 
-    def test_f28_f30_activate_dataset_requires_version_and_sha256(self) -> None:
+    def test_f28_f30_f32_activate_and_artifact_integrity_checks(self) -> None:
         root = Path(self.tmp.name) / "vdata"
         self._make_dataset_root(root, "ds-no-ver", {})
         with self.assertRaises(ValueError):
             build_dataset.activate_dataset(root, "ds-no-ver")
 
-        self._make_dataset_root(root, "ds-bad-sha", {"datasetVersion": "20261226T000000Z-v1", "osmSha256": "d" * 32})
+        self._make_dataset_root(root, "ds-bad-osm-sha", {"datasetVersion": "20261226T000000Z-v1", "osmSha256": "d" * 32})
         with self.assertRaises(ValueError):
-            build_dataset.activate_dataset(root, "ds-bad-sha")
+            build_dataset.activate_dataset(root, "ds-bad-osm-sha")
 
-        self._make_dataset_root(root, "ds-ok", {"datasetVersion": "20261226T000000Z-v1"})
+        # F32: Corrupted manifest (missing artifactFiles / wrong canonical artifactSha256)
+        self._make_dataset_root(root, "ds-no-files", {"datasetVersion": "20261226T000000Z-v1"}, include_artifacts=False)
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-no-files")
+
+        self._make_dataset_root(root, "ds-bad-art-sha", {"datasetVersion": "20261226T000000Z-v1", "artifactSha256": "f" * 64})
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-bad-art-sha")
+
+        # F32: Valid dataset activates cleanly with canonical artifactSha256 distinct from source osmSha256
+        ds_ok = self._make_dataset_root(root, "ds-ok", {"datasetVersion": "20261226T000000Z-v1"}, tile_bytes=b"v1-tile")
         pointer = build_dataset.activate_dataset(root, "ds-ok")
         self.assertEqual(pointer["datasetId"], "ds-ok")
         self.assertEqual(pointer["datasetVersion"], "20261226T000000Z-v1")
         self.assertEqual(pointer["osmSha256"], "a" * 64)
         self.assertEqual(pointer["osmMd5"], "d" * 32)
+        self.assertNotEqual(pointer["artifactSha256"], pointer["osmSha256"])
 
-    def test_f28_f29_gateway_http_contract_emits_version_and_sha256(self) -> None:
+        # F32: Tampering with a tile byte fails verification on activation
+        (ds_ok / "tiles" / "0.gph").write_bytes(b"TAMPERED")
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-ok")
+        # Restore good bytes
+        (ds_ok / "tiles" / "0.gph").write_bytes(b"v1-tile")
+
+        # F32: Missing artifact file fails verification
+        (ds_ok / "places.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            build_dataset.activate_dataset(root, "ds-ok")
+        (ds_ok / "places.json").write_text("{}", encoding="utf-8")
+
+        # F32: Unlisted extra tile file fails verification
+        (ds_ok / "tiles" / "extra.gph").write_bytes(b"sneaky")
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-ok")
+        (ds_ok / "tiles" / "extra.gph").unlink()
+
+        # F32: Activate v2 then rollback cleanly to verified v1
+        self._make_dataset_root(root, "ds-v2", {"datasetVersion": "20261226T000000Z-v2"}, tile_bytes=b"v2-tile")
+        p2 = build_dataset.activate_dataset(root, "ds-v2")
+        self.assertEqual(p2["datasetId"], "ds-v2")
+        rb = build_dataset.rollback_dataset(root)
+        self.assertEqual(rb["datasetId"], "ds-ok")
+        self.assertEqual(rb["datasetVersion"], "20261226T000000Z-v1")
+        self.assertEqual(rb["artifactSha256"], pointer["artifactSha256"])
+
+        # F32: Tampered rollback target MUST be rejected
+        build_dataset.activate_dataset(root, "ds-v2")
+        (ds_ok / "tiles" / "0.gph").write_bytes(b"CORRUPT-RB")
+        with self.assertRaises(ValueError):
+            build_dataset.rollback_dataset(root)
+
+    def test_f28_f29_f32_f33_gateway_http_contract_and_reload_integrity(self) -> None:
         root = Path(self.tmp.name) / "gwdata"
-        sha = "c" * 64
+        source_sha = "c" * 64
         md5 = "e" * 32
         ver = "20261226T010000Z-real1"
-        self._make_dataset_root(root, "marmara-v1", {"datasetVersion": ver, "osmSha256": sha, "osmMd5": md5})
+        ds_dir = self._make_dataset_root(root, "marmara-v1", {"datasetVersion": ver, "osmSha256": source_sha, "osmMd5": md5})
         pointer = build_dataset.activate_dataset(root, "marmara-v1")
+        expected_artifact_sha = pointer["artifactSha256"]
+        self.assertNotEqual(expected_artifact_sha, source_sha)
 
         class _StubActor:
+            def __init__(self, _cfg: dict | None = None) -> None:
+                pass
+
             def route(self, req: dict) -> dict:
                 return {"trip": {"legs": [{"summary": {"length": 112.4, "time": 4800, "has_toll": False, "has_ferry": False}, "shape": "enc-1"}]}}
 
             def trace_attributes(self, req: dict) -> dict:
                 return {"edges": []}
 
+        old_actor = gateway.valhalla.Actor
         old_decode = gateway.decode_valhalla_shape
+        gateway.valhalla.Actor = _StubActor
         gateway.decode_valhalla_shape = lambda s: [[29.0, 41.0], [29.5, 40.8], [29.9, 40.76], [30.4, 40.74]]
         try:
-            state = object.__new__(gateway.GatewayState)
-            state.data_root = root
-            state.max_alternates = 1
-            state.started_at = 0.0
-            state._lock = threading.RLock()
-            state._active_mtime = (root / "active.json").stat().st_mtime
-            state.pointer = pointer
-            state.previous_pointer = None
-            state.manifest = json.loads((root / "datasets" / "marmara-v1" / "manifest.json").read_text(encoding="utf-8"))
-            state.actor = _StubActor()
-            state.places = {}
-            state.bbox = [25.5, 39.0, 31.5, 42.2]
-            state.db_path = None
-            state.review = {}
-            state.bridges = {}
-            state.gates = {}
-            state.gates_list = []
-            state.corridor_gaps = {}
-            state.toll_schema = "none"
-            state.toll_stats = {"prices": 0, "bridges": 0, "gates": 0, "gaps": 0}
+            # Real GatewayState.reload() verifies actual artifact bytes on startup!
+            state = gateway.GatewayState(root, max_alternates=1)
+
+            # Tampered tile MUST make reload() fail closed and keep the previously loaded state intact!
+            (ds_dir / "tiles" / "0.gph").write_bytes(b"TAMPERED-RELOAD")
+            with self.assertRaises(ValueError):
+                state.reload(force=True)
+            (ds_dir / "tiles" / "0.gph").write_bytes(b"tile")
 
             server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.make_handler(state, None, {"127.0.0.1"}))
             port = server.server_address[1]
@@ -334,14 +387,16 @@ class GatewayAuditTests(unittest.TestCase):
                 health = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5).read())
                 self.assertEqual(health["datasetId"], "marmara-v1")
                 self.assertEqual(health["datasetVersion"], ver)
-                self.assertEqual(health["osmSha256"], sha)
+                self.assertEqual(health["artifactSha256"], expected_artifact_sha)
+                self.assertEqual(health["osmSha256"], source_sha)
                 self.assertEqual(health["osmMd5"], md5)
 
                 prov = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/provenance", timeout=5).read())
                 self.assertEqual(prov["manifest"]["datasetVersion"], ver)
                 self.assertEqual(prov["activePointer"]["datasetVersion"], ver)
-                self.assertEqual(prov["manifest"]["osmSha256"], sha)
-                self.assertEqual(prov["activePointer"]["osmSha256"], sha)
+                self.assertEqual(prov["manifest"]["artifactSha256"], expected_artifact_sha)
+                self.assertEqual(prov["activePointer"]["artifactSha256"], expected_artifact_sha)
+                self.assertIn("tiles/0.gph", prov["manifest"]["artifactFiles"])
 
                 route_body = json.dumps({
                     "origin": {"lat": 41.0, "lng": 29.0},
@@ -364,12 +419,14 @@ class GatewayAuditTests(unittest.TestCase):
                 route = json.loads(urllib.request.urlopen(req, timeout=5).read())
                 self.assertEqual(route["datasetId"], "marmara-v1")
                 self.assertEqual(route["datasetVersion"], ver)
-                self.assertEqual(route["datasetSha256"], sha)
+                self.assertEqual(route["artifactSha256"], expected_artifact_sha)
+                self.assertEqual(route["osmSha256"], source_sha)
                 self.assertGreaterEqual(len(route["alternatives"]), 1)
             finally:
                 server.shutdown()
                 server.server_close()
         finally:
+            gateway.valhalla.Actor = old_actor
             gateway.decode_valhalla_shape = old_decode
 
 
