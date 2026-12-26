@@ -874,3 +874,7 @@ Codex in D:/fos-sec00 on codex/sec-04 stacked on #74 at 9066db79f4d0c00b17ed7512
 ## 2026-12-26 · [SEC-05](docs/security/SEC05.md)
 
 D:/fos-sec00 on codex/sec-05, stacked on #75 at 729e19f80e760bf269b00e722bc9fa7841af863a. Reuse .sec00. See the draft PR for final SHA, CI and independent review. Preserve concurrent main, financial snapshots and SEC-09 NO-GO. Stop here.
+
+## 2026-12-26 · [SEC-06](docs/security/SEC06.md)
+
+D:/fos-sec00 on codex/sec-06 stacked on #78 at f1b51a8029438a64a8b542044ad722f7f2d3d300. Preserve .sec00, concurrent main and SEC-09 NO-GO. Check PR for verified SHA, CI and independent review. Stop at SEC-06.

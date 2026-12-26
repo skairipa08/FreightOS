@@ -77,3 +77,7 @@ API and browser controls implemented on codex/sec-04. Local synthetic checks pas
 ## 2026-12-26 · [SEC-05](security/SEC05.md)
 
 Financial integrity changes await review on the SEC-04 stack. Isolated synthetic migration and restore verified. Release remains blocked.
+
+## 2026-12-26 · [SEC-06](security/SEC06.md)
+
+File security changes await owner review. Local ClamAV and isolated DB checks passed. Release remains blocked.

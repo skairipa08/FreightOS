@@ -101,3 +101,17 @@ All entries below are fixed in the proposed branch. Paths are relative to apps/a
 | SEC05-04 | Medium / 639 / V8 | src/receivables.ts:147. Foreign customer identifiers could be stored on invoices. | Check the organization before linking. pr06.integration expects 404. |
 | SEC05-05 | Medium / 362 / V2.3.3 | src/receivables.ts:155,241. Check then insert could surface uniqueness errors under contention. | Conflict-aware inserts within serializable retries, preserve unique indexes. pr06.integration exercises retries, competing settlement and audit rollback. |
 | SEC05-06 | Medium / 682 / V2.2.3 | src/receivables.ts:433. Maintenance totals missed canonical MAINT and TYRE entries. | Accept both vocabularies. pr06.integration verifies canonical maintenance and historical tire totals. |
+
+## 2026-12-26 · [SEC-06](SEC06.md)
+
+Fixed on the proposed branch. Locations refer to apps/api/src unless otherwise identified.
+
+| ID | Severity / CWE / ASVS | Evidence and impact | Correction and regression |
+|---|---|---|---|
+| SEC06-01 | High / 434 / V5.4.3 | documents.ts:806 and document-reconciliation.ts:179. Manual release outside production permitted use of unscanned content. | Require a clean rescan of identical bytes and a live role before release. Require CLEAN for sharing, OCR and download. documents.integration tests outage, recovery, revoked shares and expiry. |
+| SEC06-02 | High / 367 / V5.4.3 | documents.ts:827. Independent review found a positive rescan could leave an unavailable state and permit a later retry. | Persist infection against the same content and condition release on unchanged status. documents.integration verifies the positive result survives another release request. |
+| SEC06-03 | High / 345 / V5.4.3 | data-portability.ts:270,547,881,998. Import parsing lacked scan evidence and unchecked stored bytes could enter or replace an export. | Scan before parsing, reject legacy previews, filter by tenant, clean state and digest. Verify ZIP on read. pr05.integration exercises outage, missing evidence, altered files and a changed digest. |
+| SEC06-04 | Medium / 863 / V8 | data-portability.ts:723,760. Retrying an export could add documents the requester excluded. | Persist the original scope and default historical retries to false. pr05.integration checks a successful retry against an eligible clean document. |
+| SEC06-05 | Medium / 400 / V5.2.3 | storage-provider.ts:327,377,402. Unbounded responses and idle timeouts allowed excess resource use. A reply suffix could be misclassified. | Limit parallel scans, bytes, time and response grammar. rc03.unit covers slow, mixed, unavailable and oversized replies. |
+| SEC06-06 | Medium / 20 / V5.2.2 | packages/documents/src/magic-bytes.ts:59 and storage-provider.ts:53,110. Truncated headers, oversized rasters and misleading names passed shallow validation. | Structural and pixel checks, private path checks, server-derived suffixes. documents.unit covers malformed files, path aliases and links. |
+| SEC06-07 | Medium / 1236 / V5.2.3 | data-portability-helpers.ts:19,130. Hidden formula prefixes and ambiguous spreadsheet structure could alter interpretation. | Reject unsafe parts and headers, cap XML objects and neutralize hidden prefixes. pr05.unit covers CSV, formula and archive budgets. |

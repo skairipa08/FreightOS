@@ -330,3 +330,7 @@ Private browser pages use per-response script nonces. Requests have bounded stru
 ## 2026-12-26 · [SEC-05](security/SEC05.md)
 
 Finance imports require a completed trip, explicit supported currency and a fresh preview. Revenue needs a document reference and collection status. Unmapped categories require operator reconciliation.
+
+## 2026-12-26 · [SEC-06](security/SEC06.md)
+
+Private document release requires a clean scan. Imports require configured scanning. Demo OCR uses preset synthetic fields only.

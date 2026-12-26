@@ -105,3 +105,7 @@ Retain deployment verification for egress, crash recovery, pool topology and rel
 ## 2026-12-26 · [SEC-05](security/SEC05.md)
 
 Financial integrity review precedes release. Reconcile existing import records and validate historical data against payment checks before rollout. Retain SEC-09 gates.
+
+## 2026-12-26 · [SEC-06](security/SEC06.md)
+
+Confirm operational ClamAV freshness, private volume controls and historical archive expiry before rollout.

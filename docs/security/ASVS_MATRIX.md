@@ -112,3 +112,17 @@ Partial coverage on synthetic fixtures only. See [SEC-05](SEC05.md).
 - V2.3.3. Injected audit failure leaves no payment. A stale import cannot commit.
 - V2.3.4. Parallel payment keys and billing quota contention are covered locally. Multi-region failover remains untested.
 - V2.3.5. Viewer calibration creation and review are forbidden. Separate human approvers across all high-value flows remain unverified.
+
+## SEC-06 selected ASVS 5.0 controls
+
+See [SEC-06](SEC06.md) for file types, limits, evidence and release conditions. Coverage is scoped to local private storage.
+
+- V5.1.1. The report lists the supported formats and processing limits.
+- V5.2.1 and V5.2.2. Size, declared MIME, signature and structural checks have positive and negative fixtures. Full raster decoding and PDF conformance remain unverified.
+- V5.2.3. Existing decompression tests plus new entry, XML and CSV complexity controls. No arbitrary ZIP import.
+- V5.2.4. Per-account storage quotas remain unverified.
+- V5.2.5. XLSX entries are read in memory without filesystem extraction. No link following is required. All archive producer variants remain untested.
+- V5.2.6. Image geometry guards and a large PNG dimension regression. Animated WebP and APNG are outside the static upload profile.
+- V5.3.1 through V5.3.3. Private server-generated paths, link rejection and no extraction to user-supplied paths. Host ACLs and concurrent privileged filesystem mutations remain unverified.
+- V5.4.1 and V5.4.2. Server-derived suffixes and attachment names, scoped tokens, revoked shares and strict headers.
+- V5.4.3. Pinned local ClamAV confirmed clean and EICAR outcomes. Mocked daemon failures and transactional rescan recovery have regression tests. Production signature freshness and availability remain release checks.

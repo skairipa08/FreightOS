@@ -73,3 +73,7 @@ Bounded API requests and errors, isolated provider redirects and enabled per-req
 ## 2026-12-26 · [SEC-05](security/SEC05.md)
 
 Routed spreadsheet amounts through CPIE and the ledger, validated FX evidence and customer scope, and hardened concurrent payment replay. No pricing change.
+
+## 2026-12-26 · [SEC-06](security/SEC06.md)
+
+Added rescan enforcement, scoped export retries, spreadsheet and static image limits, integrity checks and a pinned scanner regression.
