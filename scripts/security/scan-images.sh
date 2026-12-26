@@ -30,6 +30,8 @@ for service in api web valhalla postgis; do
   elif [[ "$service" == postgis ]]; then
     [[ $(grep -c 'dockerfile: Dockerfile.postgis$' infrastructure/deploy/compose.production.yaml) == 2 ]]
     docker build -f infrastructure/deploy/Dockerfile.postgis -t "$image" infrastructure/deploy
+    [[ $(docker run --rm --network none "$image" id -u) == 70 ]]
+    docker run --rm --network none --user 1000:1000 --entrypoint sh "$image" -ec 'test -w /backups'
     image_id=$(docker image inspect --format '{{.Id}}' "$image")
     scan_image "$service" "$image" --postgis --source "$GITHUB_SHA" --expected-id "$image_id"
   else

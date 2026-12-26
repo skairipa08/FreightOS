@@ -29,7 +29,7 @@ services:
     ports:
       - "127.0.0.1:5434:5432"
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql/data:uid=70,gid=70,mode=0700
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U freightos_test -d freightos_test"]
       interval: 3s

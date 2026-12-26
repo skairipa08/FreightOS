@@ -32,7 +32,7 @@
       ]
     },
     "postgis": {
-      "identity": "sha256:4d95e609137a9f0d1be8c784a1fd363549d7ce5036ae07c5656738bf60d900d1",
+      "identity": "sha256:a9cb775ded350dafe5243a8e499ae90d806cbefe29dac79c0e1ac00a73c77629",
       "reason": "Unchanged gosu binary only. SHA-256 checked at build. Release remains blocked.",
       "matches": [
         ["CVE-2025-61726", "stdlib", "v1.24.6", "pkg:golang/stdlib@v1.24.6", "HIGH"],

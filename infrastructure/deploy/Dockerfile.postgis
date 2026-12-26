@@ -1,6 +1,6 @@
 FROM postgis/postgis:17-3.6-alpine@sha256:cd2ae468934722d6f61691198ab29d4d2fd94f3a8684bc3ee6f79459e374c1b0
 
-# Keep the upstream PostgreSQL entrypoint and its privilege drop. Fail closed
+# Start the upstream PostgreSQL entrypoint as postgres. Fail closed
 # before chown or startup if an existing glibc cluster is mounted.
 RUN apk upgrade --no-cache \
     && apk add --no-cache 'krb5-libs>=1.22.5-r0' \
@@ -21,5 +21,8 @@ set -eu
 touch "$PGDATA/.freightos-musl"
 EOF
 
+# The backup profile reads API-owned private files as the same numeric user.
+RUN mkdir -p /backups && chown 1000:1000 /backups && chmod 0700 /backups
+USER postgres
 ENTRYPOINT ["check-cluster"]
 CMD ["postgres"]
