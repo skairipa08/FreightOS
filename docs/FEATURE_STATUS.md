@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ADMIN-05-FIX5](ADMIN-05-REPORT.md) · 2026-12-26
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO (yeni HEAD CI doğrulanmalı)**. `codex/admin-05` (PR #72, önceki HEAD `7fe49e5` Quality **2/2 `SUCCESS`**) üzerinde **`F20..F22`** kapatıldı: `Config` → `CustomRoutingAdapter` out-of-band güven çıpaları (`CUSTOM_ROUTING_EXPECTED_*`), genel lisans etiketlerinin kaldırılması, bacak bazında `provenanceEvidence` ve çok bacaklı veri seti değişimi reddi (`MULTI_LEG_PROVENANCE_MISMATCH`), `routeCalculateResponseSchema.safeParse()` + eksik/boş/yanlış tipli `selectedAlternativeId` reddi. Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`F01..F22`), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS.
+
 ## [ADMIN-05-FIX4](ADMIN-05-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO (yeni HEAD CI doğrulanmalı)**. `codex/admin-05` (PR #72, önceki HEAD `0408305` Quality **2/2 `SUCCESS`**) üzerinde **`F16..F19`** kapatıldı: `CustomRoutingAdapter.calculateTruckLeg()` çalışma zamanı köken doğrulaması (ağ geçidi kimliği, üçlü `datasetId`, bozuk olmayan `manifest`/`activePointer`, gerçek hex checksum karşılaştırması, izinli lisans; self-reported `osmMd5Verified=true` reddi), `engine.ts` fail-closed `UNAVAILABLE` + kalıcı `provenanceEvidence`, `null` dâhil tam `selectedAlternativeId` eşitliği ve belirsizlik reddi, `routeCalculateResponseSchema.parse()` ile doğrulanmış `FIXTURE_SYNTHETIC` sözleşme fixture'ı (ticari yakalama `BLOCKED_EXTERNAL_PROVIDER`). Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8`, Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS.

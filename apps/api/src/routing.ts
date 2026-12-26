@@ -153,6 +153,10 @@ export class RoutingService {
       new CustomRoutingAdapter({
         baseUrl: config.routing.customBaseUrl,
         apiKey: config.routing.customApiKey,
+        expectedGatewayIdentity: config.routing.customExpectedGatewayIdentity,
+        expectedDatasetId: config.routing.customExpectedDatasetId,
+        expectedDatasetChecksum: config.routing.customExpectedDatasetChecksum,
+        allowedLicenses: config.routing.customAllowedLicenses,
       }),
     ];
 

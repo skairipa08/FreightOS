@@ -9,6 +9,7 @@ import { routeCalculateResponseSchema } from '@freightos/contracts';
 import { CustomRoutingAdapter, TruckRoutingEngine, verifyCustomGatewayProvenance } from '@freightos/routing';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
+import { readConfig } from '../src/config';
 import { Database, withAppEnvOption } from '../src/database';
 import { FieOutboxWorker } from '../src/fie-outbox-worker';
 import { elevateForTest } from './security-fixture';
@@ -62,7 +63,7 @@ function makeRealRouteResponse(opts: {
   } as unknown as Prisma.InputJsonObject;
 }
 
-test('ADMIN-05-FIX / FIX2 / FIX3 / FIX4: F01..F19 deterministic regressions', async (t) => {
+test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   const origin = 'http://127.0.0.1:3102';
@@ -282,37 +283,112 @@ test('ADMIN-05-FIX / FIX2 / FIX3 / FIX4: F01..F19 deterministic regressions', as
     },
   };
 
-  // Negative executions through REAL adapter + engine (self-reported osmMd5Verified=true WITHOUT checksum, missing datasetId, malformed manifest, mismatch checksum, bad license)
-  for (const [label, h, p, exp] of [
-    ['missing datasetId', { ...validHealth, datasetId: '' }, validProv, VALID_SHA],
-    ['self-reported osmMd5Verified without checksum', { ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1' }, manifest: { datasetId: 'tr-marmara-v1', license: 'ODbL-1.0' } }, undefined],
-    ['malformed manifest array', validHealth, { ...validProv, manifest: [] }, VALID_SHA],
-    ['checksum mismatch', validHealth, validProv, WRONG_SHA],
-    ['unsupported license', { ...validHealth, license: 'UNLICENSED_SCRAPE' }, { ...validProv, manifest: { ...validProv.manifest, license: 'UNLICENSED_SCRAPE' } }, VALID_SHA],
+  // Negative executions through REAL adapter + engine (including F20 missing trust anchors & generic license!)
+  const goodGateway = 'valhalla:3.9.3';
+  for (const [label, h, p, expGw, expDs, expSum] of [
+    ['missing datasetId', { ...validHealth, datasetId: '' }, validProv, goodGateway, 'tr-marmara-v1', VALID_SHA],
+    ['self-reported osmMd5Verified without checksum', { ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1' }, manifest: { datasetId: 'tr-marmara-v1', license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', undefined],
+    ['F20 missing trust anchor checksum (self-reported matching only)', validHealth, validProv, goodGateway, 'tr-marmara-v1', undefined],
+    ['F20 missing trust anchor gateway identity', validHealth, validProv, undefined, 'tr-marmara-v1', VALID_SHA],
+    ['F20 mismatched gateway identity', validHealth, validProv, 'other-gw:1.0', 'tr-marmara-v1', VALID_SHA],
+    ['F20 mismatched expected datasetId', validHealth, validProv, goodGateway, 'other-dataset', VALID_SHA],
+    ['malformed manifest array', validHealth, { ...validProv, manifest: [] }, goodGateway, 'tr-marmara-v1', VALID_SHA],
+    ['checksum mismatch', validHealth, validProv, goodGateway, 'tr-marmara-v1', WRONG_SHA],
+    ['unsupported license', { ...validHealth, license: 'UNLICENSED_SCRAPE' }, { ...validProv, manifest: { ...validProv.manifest, license: 'UNLICENSED_SCRAPE' } }, goodGateway, 'tr-marmara-v1', VALID_SHA],
+    ['F20 generic COMMERCIAL_LICENSED rejected', { ...validHealth, license: 'COMMERCIAL_LICENSED' }, { ...validProv, manifest: { ...validProv.manifest, license: 'COMMERCIAL_LICENSED' } }, goodGateway, 'tr-marmara-v1', VALID_SHA],
   ] as const) {
     const badEngine = new TruckRoutingEngine({
-      adapters: [new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:8077', expectedDatasetChecksum: exp, fetcher: makeCustomFetcher(h, p) })],
+      adapters: [new CustomRoutingAdapter({
+        baseUrl: 'http://127.0.0.1:8077',
+        expectedGatewayIdentity: expGw,
+        expectedDatasetId: expDs,
+        expectedDatasetChecksum: expSum,
+        fetcher: makeCustomFetcher(h, p),
+      })],
       primaryProvider: 'CUSTOM',
     });
     const badRes = await badEngine.calculateRoutes(routeReq, routeCtx);
-    assert.equal(badRes.dataSourceKind, 'UNAVAILABLE', `F16/F17 (${label}): must NOT become LIVE_PROVIDER`);
-    assert.equal(badRes.provenanceEvidence?.verified, false, `F16/F17 (${label}): must persist verified=false`);
-    assert.equal(badRes.alternatives[0]?.routeConfidence, 'UNAVAILABLE', `F16/F17 (${label}): must NOT receive VERIFIED_TRUCK_ROUTE`);
-    assert.equal(badRes.status, 'PARTIAL', `F16/F17 (${label}): unverified route must NOT be status OK`);
-    assert.ok(badRes.warnings.includes('CUSTOM_PROVENANCE_UNVERIFIED'), `F16/F17 (${label}): must carry explicit unverified warning`);
+    assert.equal(badRes.dataSourceKind, 'UNAVAILABLE', `F16/F17/F20 (${label}): must NOT become LIVE_PROVIDER`);
+    assert.equal(badRes.provenanceEvidence?.verified, false, `F16/F17/F20 (${label}): must persist verified=false`);
+    assert.equal(badRes.alternatives[0]?.routeConfidence, 'UNAVAILABLE', `F16/F17/F20 (${label}): must NOT receive VERIFIED_TRUCK_ROUTE`);
+    assert.equal(badRes.status, 'PARTIAL', `F16/F17/F20 (${label}): unverified route must NOT be status OK`);
+    assert.ok(badRes.warnings.includes('CUSTOM_PROVENANCE_UNVERIFIED'), `F16/F17/F20 (${label}): must carry explicit unverified warning`);
   }
 
-  // Positive execution through REAL adapter + engine with matching checksum + permitted license
+  // F20: Test ACTUAL API readConfig() -> CustomRoutingAdapter wiring path!
+  const parsedCfg = readConfig({
+    NODE_ENV: 'test',
+    DATABASE_URL: process.env.DATABASE_URL!,
+    WEB_ORIGINS: origin,
+    CUSTOM_ROUTING_BASE_URL: 'http://127.0.0.1:8077',
+    CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY: goodGateway,
+    CUSTOM_ROUTING_EXPECTED_DATASET_ID: 'tr-marmara-v1',
+    CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM: VALID_SHA,
+    CUSTOM_ROUTING_ALLOWED_LICENSES: 'ODbL-1.0',
+  });
+  assert.equal(parsedCfg.routing.customExpectedGatewayIdentity, goodGateway);
+  assert.equal(parsedCfg.routing.customExpectedDatasetChecksum, VALID_SHA);
+
   const goodEngine = new TruckRoutingEngine({
-    adapters: [new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:8077', expectedDatasetChecksum: VALID_SHA, fetcher: makeCustomFetcher(validHealth, validProv) })],
+    adapters: [new CustomRoutingAdapter({
+      baseUrl: parsedCfg.routing.customBaseUrl,
+      expectedGatewayIdentity: parsedCfg.routing.customExpectedGatewayIdentity,
+      expectedDatasetId: parsedCfg.routing.customExpectedDatasetId,
+      expectedDatasetChecksum: parsedCfg.routing.customExpectedDatasetChecksum,
+      allowedLicenses: parsedCfg.routing.customAllowedLicenses,
+      fetcher: makeCustomFetcher(validHealth, validProv),
+    })],
     primaryProvider: 'CUSTOM',
   });
   const goodCustomRes = await goodEngine.calculateRoutes(routeReq, routeCtx);
   assert.equal(goodCustomRes.dataSourceKind, 'LIVE_PROVIDER');
   assert.equal(goodCustomRes.provenanceEvidence?.verified, true);
+  assert.equal(goodCustomRes.provenanceEvidence?.trustAnchorVerified, true);
   assert.equal(goodCustomRes.provenanceEvidence?.checksumVerifiedByComparison, true);
   assert.equal(goodCustomRes.alternatives[0]?.routeConfidence, 'VERIFIED_TRUCK_ROUTE');
+  assert.equal(goodCustomRes.alternatives[0]?.legs[0]?.provenanceEvidence?.datasetChecksum, VALID_SHA);
   const validatedCustomRes = routeCalculateResponseSchema.parse(goodCustomRes);
+
+  // F21: Multi-leg dataset switch between sequential leg requests MUST fail closed & keep per-leg evidence!
+  let legCallCount = 0;
+  const switchedEngine = new TruckRoutingEngine({
+    adapters: [new CustomRoutingAdapter({
+      baseUrl: 'http://127.0.0.1:8077',
+      expectedGatewayIdentity: goodGateway,
+      expectedDatasetChecksum: VALID_SHA,
+      fetcher: async (input, init) => {
+        const u = String(input);
+        if (u.endsWith('/geocode')) {
+          return makeCustomFetcher(validHealth, validProv)(input, init);
+        }
+        if (u.endsWith('/truck-routes')) {
+          legCallCount += 1;
+          return new Response(JSON.stringify(customLegPayload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        const isSecond = legCallCount >= 2;
+        const h = isSecond ? { ...validHealth, datasetId: 'tr-marmara-v2' } : validHealth;
+        const p = isSecond
+          ? { ...validProv, activePointer: { ...validProv.activePointer, datasetId: 'tr-marmara-v2' }, manifest: { ...validProv.manifest, datasetId: 'tr-marmara-v2' } }
+          : validProv;
+        return makeCustomFetcher(h, p)(input, init);
+      },
+    })],
+    primaryProvider: 'CUSTOM',
+  });
+  const switchedRes = await switchedEngine.calculateRoutes({
+    ...routeReq,
+    vehicleStartLocation: { kind: 'VEHICLE_LAST_KNOWN', city: 'Tekirdağ', country: 'TR', lat: 40.98, lng: 27.51 },
+  }, routeCtx);
+  assert.equal(switchedRes.alternatives[0]?.legs.length, 2, 'Expected 2-leg route');
+  assert.notEqual(
+    switchedRes.alternatives[0]?.legs[0]?.provenanceEvidence?.datasetId,
+    switchedRes.alternatives[0]?.legs[1]?.provenanceEvidence?.datasetId,
+    'Per-leg provenance evidence must be preserved independently',
+  );
+  assert.equal(switchedRes.dataSourceKind, 'UNAVAILABLE', 'F21: mixed-dataset route must NOT be LIVE_PROVIDER');
+  assert.equal(switchedRes.provenanceEvidence?.verified, false);
+  assert.ok(switchedRes.provenanceEvidence?.reasons.includes('MULTI_LEG_PROVENANCE_MISMATCH'));
+  assert.equal(switchedRes.alternatives[0]?.routeConfidence, 'UNAVAILABLE');
 
   // Rev 1 (superseded by rev 2)
   await db.routeSnapshot.create({
@@ -450,57 +526,51 @@ test('ADMIN-05-FIX / FIX2 / FIX3 / FIX4: F01..F19 deterministic regressions', as
       }),
     },
   });
-  // Negative 5: 3+ strictly collinear points (must be excludedNonRoadCount)
+  // Negative 5: 3+ strictly collinear points (real schema-valid verified CUSTOM clone -> MUST hit excludedNonRoadCount!)
+  const collinearSnap = structuredClone(validatedCustomRes) as unknown as Record<string, unknown>;
+  (((collinearSnap.alternatives as Array<Record<string, unknown>>)[0].legs) as Array<Record<string, unknown>>)[0].geometry = [
+    [29.0, 40.0],
+    [30.0, 40.0],
+    [31.0, 40.0],
+    [32.0, 40.0],
+  ];
   await db.routeSnapshot.create({
     data: {
       organizationId: org.id,
-      providerId: 'HERE',
+      providerId: 'CUSTOM',
       dataSourceKind: 'LIVE_PROVIDER',
-      routeStatus: 'OK',
-      selectedAlternativeId: 'alt-1',
+      routeStatus: validatedCustomRes.status,
+      selectedAlternativeId: validatedCustomRes.selectedAlternativeId,
       vehicleProfileHash: 'h'.repeat(64),
       vehicleProfile: {},
       cpieEngineVersion: 'v2',
       currency: 'TRY',
       totalDistanceKm: '400.000',
       revisionNumber: 1,
-      responseSnapshot: makeRealRouteResponse({
-        provider: 'HERE',
-        dataSourceKind: 'LIVE_PROVIDER',
-        status: 'OK',
-        geometry: [
-          [29.0, 40.0],
-          [30.0, 40.0],
-          [31.0, 40.0],
-          [32.0, 40.0],
-        ],
-      }),
+      responseSnapshot: collinearSnap as Prisma.InputJsonObject,
     },
   });
-  // Negative 6: Malformed out-of-range coordinate (must be excludedNonRoadCount)
+  // Negative 6: Malformed out-of-range coordinate (real schema-valid verified CUSTOM clone -> MUST hit excludedNonRoadCount!)
+  const malformedCoordSnap = structuredClone(validatedCustomRes) as unknown as Record<string, unknown>;
+  (((malformedCoordSnap.alternatives as Array<Record<string, unknown>>)[0].legs) as Array<Record<string, unknown>>)[0].geometry = [
+    [29.0, 41.0],
+    [999, 40.5],
+    [32.85, 39.92],
+  ];
   await db.routeSnapshot.create({
     data: {
       organizationId: org.id,
-      providerId: 'PTV_LOGISTICS',
+      providerId: 'CUSTOM',
       dataSourceKind: 'LIVE_PROVIDER',
-      routeStatus: 'OK',
-      selectedAlternativeId: 'alt-1',
+      routeStatus: validatedCustomRes.status,
+      selectedAlternativeId: validatedCustomRes.selectedAlternativeId,
       vehicleProfileHash: 'h'.repeat(64),
       vehicleProfile: {},
       cpieEngineVersion: 'v2',
       currency: 'TRY',
       totalDistanceKm: '400.000',
       revisionNumber: 1,
-      responseSnapshot: makeRealRouteResponse({
-        provider: 'PTV_LOGISTICS',
-        dataSourceKind: 'LIVE_PROVIDER',
-        status: 'OK',
-        geometry: [
-          [29.0, 41.0],
-          [999, 40.5],
-          [32.85, 39.92],
-        ],
-      }),
+      responseSnapshot: malformedCoordSnap as Prisma.InputJsonObject,
     },
   });
 
@@ -651,16 +721,41 @@ test('ADMIN-05-FIX / FIX2 / FIX3 / FIX4: F01..F19 deterministic regressions', as
     },
   });
 
-  // F12/F16/F17: Direct verifyCustomGatewayProvenance() checks (including actual checksum enforcement)
-  assert.equal(verifyCustomGatewayProvenance(validHealth, validProv, { expectedDatasetChecksum: VALID_SHA }).verified, true);
-  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, manifest: { datasetId: 'tr-marmara-v1', license: 'ODbL-1.0' }, activePointer: { datasetId: 'tr-marmara-v1' } }).verified, false);
-  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, license: 'UNSUPPORTED' }, validProv).verified, false);
-  assert.equal(verifyCustomGatewayProvenance(validHealth, { ...validProv, activePointer: { datasetId: 'other', sha256: VALID_SHA } }).verified, false);
+  // F22 Negative 13..15: missing, blank, wrong-type selectedAlternativeId & schema-invalid snapshot
+  const missingSelSnap = structuredClone(validatedCustomRes) as unknown as Record<string, unknown>;
+  delete missingSelSnap.selectedAlternativeId;
+  const blankSelSnap = { ...(structuredClone(validatedCustomRes) as unknown as Record<string, unknown>), selectedAlternativeId: '   ' };
+  const wrongTypeSelSnap = { ...(structuredClone(validatedCustomRes) as unknown as Record<string, unknown>), selectedAlternativeId: 123 };
+  for (const badSnap of [missingSelSnap, blankSelSnap, wrongTypeSelSnap]) {
+    await db.routeSnapshot.create({
+      data: {
+        organizationId: org.id,
+        providerId: 'CUSTOM',
+        dataSourceKind: 'LIVE_PROVIDER',
+        routeStatus: validatedCustomRes.status,
+        selectedAlternativeId: validatedCustomRes.selectedAlternativeId,
+        vehicleProfileHash: 'h'.repeat(64),
+        vehicleProfile: {},
+        cpieEngineVersion: 'v2',
+        currency: 'TRY',
+        totalDistanceKm: '452.500',
+        revisionNumber: 1,
+        responseSnapshot: badSnap as Prisma.InputJsonObject,
+      },
+    });
+  }
+
+  // F12/F16/F17/F20: Direct verifyCustomGatewayProvenance() checks (out-of-band trust anchors mandatory!)
+  assert.equal(verifyCustomGatewayProvenance(validHealth, validProv, { expectedGatewayIdentity: goodGateway, expectedDatasetChecksum: VALID_SHA }).verified, true);
+  assert.equal(verifyCustomGatewayProvenance(validHealth, validProv).verified, false, 'Missing trust anchors must fail closed');
+  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, manifest: { datasetId: 'tr-marmara-v1', license: 'ODbL-1.0' }, activePointer: { datasetId: 'tr-marmara-v1' } }, { expectedGatewayIdentity: goodGateway }).verified, false);
+  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, license: 'COMMERCIAL_LICENSED' }, { ...validProv, manifest: { ...validProv.manifest, license: 'COMMERCIAL_LICENSED' } }, { expectedGatewayIdentity: goodGateway, expectedDatasetChecksum: VALID_SHA }).verified, false);
+  assert.equal(verifyCustomGatewayProvenance(validHealth, { ...validProv, activePointer: { datasetId: 'other', sha256: VALID_SHA } }, { expectedGatewayIdentity: goodGateway, expectedDatasetChecksum: VALID_SHA }).verified, false);
 
   const segRes = await http.get(`${api}/admin/geospatial/segments`).set(headers).expect(200);
   assert.equal(segRes.body.status, 'VERIFIED');
-  assert.equal(segRes.body.validGeometrySegments, 1, 'Only latest checksum-verified CUSTOM route from real adapter+engine must pass');
-  assert.equal(segRes.body.excludedUntrustedCount, 11, 'fixture-road, FIXTURE x2, unknown, UNAVAILABLE, unverified CUSTOM, provider mismatch, missing alt, null/non-null x2, ambiguous must be excluded');
+  assert.equal(segRes.body.validGeometrySegments, 1, 'Only latest trust-anchor-verified CUSTOM route from real adapter+engine must pass');
+  assert.equal(segRes.body.excludedUntrustedCount, 14, 'All untrusted/unverified/mismatched/missing/blank/wrong-type snapshots must be excluded');
   assert.equal(segRes.body.excludedNonRoadCount, 2, '3+ collinear points and malformed coords must be excluded');
   assert.equal(segRes.body.geojsonFeatures[0].properties.providerId, 'CUSTOM');
   assert.equal(segRes.body.geojsonFeatures[0].properties.totalDistanceKm, '452.500');

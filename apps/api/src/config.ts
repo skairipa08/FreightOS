@@ -38,6 +38,15 @@ const schema = z.object({
   PTV_API_KEY: z.string().trim().min(1).optional(),
   CUSTOM_ROUTING_BASE_URL: z.url().optional(),
   CUSTOM_ROUTING_API_KEY: z.string().trim().min(1).optional(),
+  CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY: z.string().trim().min(1).optional(),
+  CUSTOM_ROUTING_EXPECTED_DATASET_ID: z.string().trim().min(1).optional(),
+  CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM: z.string().trim().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{64})$/i).optional(),
+  CUSTOM_ROUTING_ALLOWED_LICENSES: z.preprocess(
+    value => typeof value === 'string' && value.trim()
+      ? value.split(',').map(s => s.trim()).filter(Boolean)
+      : undefined,
+    z.array(z.string().min(1)).optional(),
+  ),
   ROUTING_TIMEOUT_MS: z.string().regex(/^\d{3,6}$/).transform(Number).pipe(z.number().int().min(500).max(60000)).default(8000),
   ROUTING_MAX_RETRIES: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(0).max(5)).default(2),
   ROUTING_TENANT_DAILY_BUDGET: z.string().regex(/^\d{1,6}$/).transform(Number).pipe(z.number().int().min(1).max(100000)).default(500),
@@ -169,6 +178,10 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       ptvApiKey: config.PTV_API_KEY,
       customBaseUrl: config.CUSTOM_ROUTING_BASE_URL,
       customApiKey: config.CUSTOM_ROUTING_API_KEY,
+      customExpectedGatewayIdentity: config.CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY,
+      customExpectedDatasetId: config.CUSTOM_ROUTING_EXPECTED_DATASET_ID,
+      customExpectedDatasetChecksum: config.CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM,
+      customAllowedLicenses: config.CUSTOM_ROUTING_ALLOWED_LICENSES,
       timeoutMs: config.ROUTING_TIMEOUT_MS,
       maxRetries: config.ROUTING_MAX_RETRIES,
       tenantDailyBudget: config.ROUTING_TENANT_DAILY_BUDGET,

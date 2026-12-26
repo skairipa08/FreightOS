@@ -11,18 +11,19 @@ import type {
 export interface CustomAdapterOptions {
   baseUrl?: string;
   apiKey?: string;
+  expectedGatewayIdentity?: string;
+  expectedDatasetId?: string;
   expectedDatasetChecksum?: string;
   allowedLicenses?: readonly string[];
   fetcher?: typeof fetch;
 }
 
+// F20: Only concrete, independently identifiable open licenses — generic 'COMMERCIAL_LICENSED' / 'ENTERPRISE_LICENSED' rejected!
 export const PERMITTED_CUSTOM_LICENSES = new Set([
   'ODBL-1.0',
   'ODBL',
   'CC-BY-4.0',
   'CC-BY-SA-4.0',
-  'COMMERCIAL_LICENSED',
-  'ENTERPRISE_LICENSED',
 ]);
 
 const MD5_HEX_RE = /^[a-f0-9]{32}$/i;
@@ -69,6 +70,7 @@ export interface CustomGatewayProvenance {
 
 export interface CustomProvenanceVerificationResult {
   verified: boolean;
+  trustAnchorVerified: boolean;
   reasons: string[];
   gatewayIdentity: string | null;
   datasetId: string | null;
@@ -80,14 +82,21 @@ export interface CustomProvenanceVerificationResult {
 }
 
 /**
- * F12/F16/F17: Independently validate a custom gateway's identity, dataset ID, active pointer,
- * manifest, ACTUAL dataset checksum comparison (never trusts self-reported osmMd5Verified=true!),
- * and permitted license allowlist before trusting its geometry.
+ * F12/F16/F17/F20: Independently validate a custom gateway's identity, dataset ID, active pointer,
+ * manifest, ACTUAL dataset checksum comparison against SERVER-CONTROLLED OUT-OF-BAND trust anchors,
+ * and concrete permitted license allowlist.
+ * Self-reported matching health/manifest/pointer checksums are NEVER sufficient without a trust anchor!
  */
 export function verifyCustomGatewayProvenance(
   health: CustomGatewayHealth | null | undefined,
   provenance: CustomGatewayProvenance | null | undefined,
-  options?: { expectedDatasetChecksum?: string; allowedLicenses?: readonly string[]; nowIso?: string },
+  options?: {
+    expectedGatewayIdentity?: string;
+    expectedDatasetId?: string;
+    expectedDatasetChecksum?: string;
+    allowedLicenses?: readonly string[];
+    nowIso?: string;
+  },
 ): CustomProvenanceVerificationResult {
   const checkedAt = options?.nowIso ?? new Date().toISOString();
   const reasons: string[] = [];
@@ -98,6 +107,7 @@ export function verifyCustomGatewayProvenance(
   if (!isPlainObject(health)) {
     return {
       verified: false,
+      trustAnchorVerified: false,
       reasons: ['MISSING_HEALTH'],
       gatewayIdentity: null,
       datasetId: null,
@@ -111,6 +121,7 @@ export function verifyCustomGatewayProvenance(
   if (!isPlainObject(provenance)) {
     return {
       verified: false,
+      trustAnchorVerified: false,
       reasons: ['MISSING_PROVENANCE'],
       gatewayIdentity: null,
       datasetId: null,
@@ -134,6 +145,13 @@ export function verifyCustomGatewayProvenance(
       .join(':') || null;
   if (!gatewayIdentity) reasons.push('MISSING_GATEWAY_IDENTITY');
 
+  const expectedGateway = options?.expectedGatewayIdentity?.trim() || null;
+  if (!expectedGateway) {
+    reasons.push('MISSING_TRUST_ANCHOR_GATEWAY_IDENTITY');
+  } else if (gatewayIdentity !== expectedGateway) {
+    reasons.push('GATEWAY_IDENTITY_MISMATCH');
+  }
+
   const activePointer = isPlainObject(provenance.activePointer) ? provenance.activePointer : null;
   const manifest = isPlainObject(provenance.manifest) ? provenance.manifest : null;
   if (!activePointer || Object.keys(activePointer).length === 0) reasons.push('MALFORMED_ACTIVE_POINTER');
@@ -155,6 +173,11 @@ export function verifyCustomGatewayProvenance(
   if (datasetId && pointerDataset && pointerDataset !== datasetId) reasons.push('DATASET_POINTER_MISMATCH');
   if (datasetId && manifestDataset && manifestDataset !== datasetId) reasons.push('DATASET_MANIFEST_MISMATCH');
 
+  const expectedDatasetId = options?.expectedDatasetId?.trim() || null;
+  if (expectedDatasetId && datasetId !== expectedDatasetId) {
+    reasons.push('EXPECTED_DATASET_ID_MISMATCH');
+  }
+
   const healthLicense = typeof health.license === 'string' && health.license.trim() ? health.license.trim() : null;
   const manifestLicense =
     manifest && typeof manifest.license === 'string' && manifest.license.trim() ? manifest.license.trim() : null;
@@ -171,7 +194,7 @@ export function verifyCustomGatewayProvenance(
     reasons.push('MISSING_ATTRIBUTION');
   }
 
-  // Actual checksum comparison (NEVER trusts self-reported health.osmMd5Verified=true alone!)
+  // Out-of-band trust anchor checksum is MANDATORY (self-reported matching checksums are NOT independent proof!)
   const healthChecksum = normalizeChecksum(health.osmMd5);
   const manifestChecksum = normalizeChecksum(manifest?.sha256 ?? manifest?.osmMd5 ?? manifest?.checksum);
   const pointerChecksum = normalizeChecksum(activePointer?.sha256 ?? activePointer?.osmMd5 ?? activePointer?.checksum);
@@ -180,7 +203,10 @@ export function verifyCustomGatewayProvenance(
     : null;
 
   let checksumVerifiedByComparison = false;
-  if (options?.expectedDatasetChecksum && !expectedChecksum) {
+  let trustAnchorVerified = false;
+  if (!options?.expectedDatasetChecksum) {
+    reasons.push('MISSING_TRUST_ANCHOR_CHECKSUM');
+  } else if (!expectedChecksum) {
     reasons.push('INVALID_EXPECTED_CHECKSUM');
   }
   if (!healthChecksum || !manifestChecksum || !pointerChecksum) {
@@ -192,18 +218,21 @@ export function verifyCustomGatewayProvenance(
     healthChecksum.value !== pointerChecksum.value
   ) {
     reasons.push('DATASET_CHECKSUM_MISMATCH');
+  } else if (!expectedChecksum) {
+    // Self-reported match only — NOT independently verified!
   } else if (
-    expectedChecksum &&
-    (expectedChecksum.algorithm !== manifestChecksum.algorithm ||
-      expectedChecksum.value !== manifestChecksum.value)
+    expectedChecksum.algorithm !== manifestChecksum.algorithm ||
+    expectedChecksum.value !== manifestChecksum.value
   ) {
     reasons.push('EXPECTED_CHECKSUM_MISMATCH');
   } else {
     checksumVerifiedByComparison = true;
+    trustAnchorVerified = Boolean(expectedGateway && gatewayIdentity === expectedGateway);
   }
 
   return {
-    verified: reasons.length === 0,
+    verified: reasons.length === 0 && trustAnchorVerified,
+    trustAnchorVerified,
     reasons,
     gatewayIdentity,
     datasetId,
@@ -360,11 +389,14 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     try {
       const [h, p] = await Promise.all([this.health(signal), this.provenance(signal)]);
       const check = verifyCustomGatewayProvenance(h, p, {
+        expectedGatewayIdentity: this.options.expectedGatewayIdentity,
+        expectedDatasetId: this.options.expectedDatasetId,
         expectedDatasetChecksum: this.options.expectedDatasetChecksum,
         allowedLicenses: this.options.allowedLicenses,
       });
       evidence = {
         verified: check.verified,
+        trustAnchorVerified: check.trustAnchorVerified,
         gatewayIdentity: check.gatewayIdentity,
         datasetId: check.datasetId,
         datasetChecksum: check.datasetChecksum,
@@ -377,6 +409,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     } catch {
       evidence = {
         verified: false,
+        trustAnchorVerified: false,
         gatewayIdentity: null,
         datasetId: null,
         datasetChecksum: null,

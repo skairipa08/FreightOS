@@ -94,4 +94,9 @@ Bağımsız yeniden denetim P0 bulguları (`F01..F05`) kapatıldı: `20261230000
 
 ## [ADMIN-05-FIX4](ADMIN-05-REPORT.md) · 2026-12-26
 
-Dördüncü bağımsız denetim bulguları (`F16..F19`) kapatıldı: `CustomRoutingAdapter.calculateTruckLeg()` çalışma zamanı köken/checksum/lisans doğrulaması (`osmMd5Verified=true` tek başına reddedildi), `routeProvenanceEvidenceSchema` ile `provenanceEvidence` kalıcılığı, `TruckRoutingEngine` fail-closed `UNAVAILABLE` durumu, `null` dâhil tam `selectedAlternativeId` eşitliği + belirsizlik reddi ve `routeCalculateResponseSchema.parse()` onaylı `FIXTURE_SYNTHETIC` sözleşme fixture'ı (42/42 migration, 8/8 entegrasyon, 2/2 admin E2E).
+Dördüncü bağımsız denetim bulguları (`F16..F19`) kapatıldı: `CustomRoutingAdapter.calculateTruckLeg()` çalışma zamanı köken/checksum/lisans doğrulaması (`osmMd5Verified=true` tek başına reddedildi), `routeProvenanceEvidenceSchema` ile `provenanceEvidence` kalıcılığı, `TruckRoutingEngine` fail-closed `UNAVAILABLE` durumu, `null` dâhil tam `selectedAlternativeId` eşitliği + belirsizlik reddi ve `routeCalculateResponseSchema.parse()` onaylı `FIXTURE_SYNTHETIC` sözleşme fixture'ı (42/42 migration, 8/8 entegrasyon, 2/2 admin E2E, `7fe49e5` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX5](ADMIN-05-REPORT.md) · 2026-12-26
+
+Beşinci bağımsız denetim bulguları (`F20..F22`) kapatıldı: `config.ts`/`routing.ts` üzerinden `CustomRoutingAdapter` out-of-band güven çıpaları (`CUSTOM_ROUTING_EXPECTED_*`) ve genel lisans reddi, `routeLegSchema.provenanceEvidence` ile çok bacaklı veri seti değişimi reddi (`MULTI_LEG_PROVENANCE_MISMATCH`), `routeCalculateResponseSchema.safeParse()` ve eksik/boş/yanlış tipli `selectedAlternativeId` reddi (42/42 migration, 8/8 entegrasyon `F01..F22`, 2/2 admin E2E).

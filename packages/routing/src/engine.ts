@@ -488,6 +488,7 @@ export class TruckRoutingEngine {
     providerId: RoutingProviderId;
     providerVersion: string;
     dataSourceKind: DataSourceKind;
+    provenanceEvidence?: RouteLeg['provenanceEvidence'];
     capability: ProviderCapability;
     targetCurrency: RouteCalculateRequest['currency'];
     day: string;
@@ -653,6 +654,7 @@ export class TruckRoutingEngine {
       providerId,
       providerVersion,
       dataSourceKind,
+      ...(params.provenanceEvidence ? { provenanceEvidence: params.provenanceEvidence } : {}),
     };
   }
 
@@ -1799,18 +1801,47 @@ export class TruckRoutingEngine {
           const loadedLegIdx = legSpecs.findIndex(l => l.payloadKg > 0 || l.legKind === 'LOADED_HAUL');
           const primaryRawAlts = legProviderResults[loadedLegIdx >= 0 ? loadedLegIdx : 0].alternatives;
           const rawBuiltAlternatives: RouteAlternative[] = [];
-          // F16/F17: Never derive LIVE_PROVIDER solely from isSyntheticTestOnly=false!
-          // Require actual adapter dataSourceKind and, for CUSTOM, verified provenanceEvidence.
-          const firstProvEvidence = legProviderResults.find((lr) => lr.provenanceEvidence)?.provenanceEvidence;
-          const allLegsVerifiedCustom =
+          // F16/F17/F20/F21: Never derive LIVE_PROVIDER solely from isSyntheticTestOnly=false!
+          // Require ALL legs to carry verified, trust-anchor-bound, IDENTICAL provenance evidence.
+          const firstProvEvidence = legProviderResults[0]?.provenanceEvidence;
+          const allLegsHaveVerifiedCustom =
             adapter.providerId !== 'CUSTOM' ||
             legProviderResults.every(
-              (lr) => lr.dataSourceKind === 'LIVE_PROVIDER' && lr.provenanceEvidence?.verified === true,
+              (lr) =>
+                lr.dataSourceKind === 'LIVE_PROVIDER' &&
+                lr.provenanceEvidence?.verified === true &&
+                lr.provenanceEvidence?.trustAnchorVerified === true &&
+                lr.provenanceEvidence?.checksumVerifiedByComparison === true,
             );
+          const allLegsConsistentCustom =
+            adapter.providerId !== 'CUSTOM' ||
+            (Boolean(firstProvEvidence) &&
+              legProviderResults.every((lr) => {
+                const ev = lr.provenanceEvidence;
+                return (
+                  Boolean(ev) &&
+                  ev!.gatewayIdentity === firstProvEvidence!.gatewayIdentity &&
+                  ev!.datasetId === firstProvEvidence!.datasetId &&
+                  ev!.datasetChecksum === firstProvEvidence!.datasetChecksum &&
+                  ev!.checksumAlgorithm === firstProvEvidence!.checksumAlgorithm &&
+                  ev!.license === firstProvEvidence!.license
+                );
+              }));
+          const multiLegMismatch = adapter.providerId === 'CUSTOM' && !allLegsConsistentCustom;
+          const effectiveProvEvidence =
+            adapter.providerId === 'CUSTOM' && firstProvEvidence
+              ? multiLegMismatch
+                ? {
+                    ...firstProvEvidence,
+                    verified: false,
+                    reasons: Array.from(new Set([...firstProvEvidence.reasons, 'MULTI_LEG_PROVENANCE_MISMATCH'])),
+                  }
+                : firstProvEvidence
+              : firstProvEvidence;
           const allLegsLive = legProviderResults.every((lr) => lr.dataSourceKind === 'LIVE_PROVIDER');
           const dataSourceKind: DataSourceKind = cap.isSyntheticTestOnly
             ? 'FIXTURE_SYNTHETIC'
-            : allLegsLive && allLegsVerifiedCustom
+            : allLegsLive && allLegsHaveVerifiedCustom && allLegsConsistentCustom
               ? 'LIVE_PROVIDER'
               : 'UNAVAILABLE';
 
@@ -1841,6 +1872,7 @@ export class TruckRoutingEngine {
                 providerId: adapter.providerId,
                 providerVersion: lRes.providerVersion,
                 dataSourceKind,
+                provenanceEvidence: lRes.provenanceEvidence,
                 capability: cap,
                 targetCurrency: request.currency,
                 day: dayUtc,
@@ -2165,6 +2197,7 @@ export class TruckRoutingEngine {
 
             const altWarnings = Array.from(new Set([
               ...primaryRaw.warnings,
+              ...(multiLegMismatch ? ['CUSTOM_PROVENANCE_UNVERIFIED', 'CUSTOM_PROVENANCE:MULTI_LEG_PROVENANCE_MISMATCH'] : []),
               ...(anyApprox ? ['CITY_LEVEL_APPROXIMATE_ENDPOINT_NOT_DOOR_TO_DOOR'] : []),
               ...(!combinedRestrictions.vehicleRestrictionsChecked ? ['VEHICLE_RESTRICTIONS_INCOMPLETE'] : []),
               ...(combinedToll.coverageStatus === 'PARTIAL' ? ['TOLL_COVERAGE_PARTIAL'] : []),
@@ -2239,7 +2272,7 @@ export class TruckRoutingEngine {
             providerUsed: adapter.providerId,
             fallbackUsed,
             dataSourceKind,
-            ...(firstProvEvidence ? { provenanceEvidence: firstProvEvidence } : {}),
+            ...(effectiveProvEvidence ? { provenanceEvidence: effectiveProvEvidence } : {}),
             cacheHit: false,
             vehicleProfile,
             alternatives,

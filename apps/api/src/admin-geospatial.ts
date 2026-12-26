@@ -1,5 +1,6 @@
 import { Controller, Get, Header, Module, Query, Req } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { routeCalculateResponseSchema } from '@freightos/contracts';
 import { z } from 'zod';
 import { requireAdminPermission } from './admin-auth';
 import { queryValidatedReconciliation } from './admin-reconciliation';
@@ -33,22 +34,24 @@ function previousClosedMonthUtc(now = new Date()): string {
 const TRUSTED_ROUTING_PROVIDERS = new Set(['HERE', 'PTV_LOGISTICS', 'CUSTOM']);
 const TRUSTED_DATA_SOURCE_KIND = 'LIVE_PROVIDER';
 const TRUSTED_ROUTE_STATUSES = new Set(['OK', 'PARTIAL']);
+// F20: Concrete open licenses only — generic COMMERCIAL_LICENSED/ENTERPRISE_LICENSED rejected!
 const PERMITTED_LICENSES = new Set([
   'ODBL-1.0',
   'ODBL',
   'CC-BY-4.0',
   'CC-BY-SA-4.0',
-  'COMMERCIAL_LICENSED',
-  'ENTERPRISE_LICENSED',
 ]);
 
-function hasVerifiedCustomEvidence(resp: Record<string, unknown>): boolean {
-  const ev = resp.provenanceEvidence;
+function isValidVerifiedEvidence(
+  ev: unknown,
+  match?: { gatewayIdentity: string; datasetId: string; datasetChecksum: string; license: string },
+): boolean {
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return false;
   const e = ev as Record<string, unknown>;
   const lic = typeof e.license === 'string' ? e.license.trim().toUpperCase() : '';
-  return (
+  const ok =
     e.verified === true &&
+    e.trustAnchorVerified === true &&
     e.checksumVerifiedByComparison === true &&
     typeof e.gatewayIdentity === 'string' &&
     e.gatewayIdentity.trim().length > 0 &&
@@ -58,8 +61,31 @@ function hasVerifiedCustomEvidence(resp: Record<string, unknown>): boolean {
     /^[a-f0-9]{32}$|^[a-f0-9]{64}$/i.test(e.datasetChecksum.trim()) &&
     PERMITTED_LICENSES.has(lic) &&
     Array.isArray(e.reasons) &&
-    e.reasons.length === 0
+    e.reasons.length === 0;
+  if (!ok) return false;
+  if (!match) return true;
+  return (
+    e.gatewayIdentity === match.gatewayIdentity &&
+    e.datasetId === match.datasetId &&
+    e.datasetChecksum === match.datasetChecksum &&
+    lic === match.license
   );
+}
+
+function hasVerifiedCustomEvidence(
+  resp: Record<string, unknown>,
+  selectedLegs: Array<Record<string, unknown>>,
+): boolean {
+  if (!isValidVerifiedEvidence(resp.provenanceEvidence)) return false;
+  const top = resp.provenanceEvidence as Record<string, unknown>;
+  const match = {
+    gatewayIdentity: String(top.gatewayIdentity),
+    datasetId: String(top.datasetId),
+    datasetChecksum: String(top.datasetChecksum),
+    license: String(top.license).trim().toUpperCase(),
+  };
+  // F21: Every leg MUST carry identical verified, trust-anchor-bound provenance evidence!
+  return selectedLegs.every((leg) => isValidVerifiedEvidence(leg.provenanceEvidence, match));
 }
 
 function isValidLngLat(p: unknown): p is [number, number] {
@@ -155,16 +181,35 @@ function extractTrustedRoutePolyline(
   },
   totalDistanceKm: number,
 ): { coords: Array<[number, number]>; reason: null } | { coords: null; reason: 'UNTRUSTED' | 'NON_ROAD' } {
-  if (!snapshot || typeof snapshot !== 'object') return { coords: null, reason: 'NON_ROAD' };
-  const resp = snapshot as Record<string, unknown>;
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    return { coords: null, reason: 'NON_ROAD' };
+  }
+  const rawObj = snapshot as Record<string, unknown>;
+
+  // F22: Reject missing, undefined, blank, or non-string/non-null selectedAlternativeId before schema parse
+  if (!('selectedAlternativeId' in rawObj)) {
+    return { coords: null, reason: 'UNTRUSTED' };
+  }
+  const rawSelAlt = rawObj.selectedAlternativeId;
+  if (
+    rawSelAlt !== null &&
+    (typeof rawSelAlt !== 'string' || rawSelAlt.length === 0 || rawSelAlt.trim() !== rawSelAlt)
+  ) {
+    return { coords: null, reason: 'UNTRUSTED' };
+  }
+
+  // F22: Validate persisted snapshot strictly against authoritative routeCalculateResponseSchema
+  const parsedSnap = routeCalculateResponseSchema.safeParse(snapshot);
+  if (!parsedSnap.success) {
+    return { coords: null, reason: 'UNTRUSTED' };
+  }
+  const resp = parsedSnap.data;
 
   if (
-    typeof resp.providerUsed !== 'string' ||
+    !resp.providerUsed ||
     !TRUSTED_ROUTING_PROVIDERS.has(resp.providerUsed) ||
     resp.dataSourceKind !== TRUSTED_DATA_SOURCE_KIND ||
-    typeof resp.status !== 'string' ||
     !TRUSTED_ROUTE_STATUSES.has(resp.status) ||
-    !Array.isArray(resp.alternatives) ||
     resp.alternatives.length === 0
   ) {
     return { coords: null, reason: 'UNTRUSTED' };
@@ -179,25 +224,22 @@ function extractTrustedRoutePolyline(
     return { coords: null, reason: 'UNTRUSTED' };
   }
 
-  // F16/F17: CUSTOM geometry requires persisted verified provenanceEvidence (checksum + license + gateway identity)
-  if (resp.providerUsed === 'CUSTOM' && !hasVerifiedCustomEvidence(resp)) {
+  const respAltId = resp.selectedAlternativeId;
+  const rowAltId = rowMeta.selectedAlternativeId;
+  if (
+    rowAltId !== null &&
+    (typeof rowAltId !== 'string' || rowAltId.length === 0 || rowAltId.trim() !== rowAltId)
+  ) {
     return { coords: null, reason: 'UNTRUSTED' };
   }
-
-  const respAltId = typeof resp.selectedAlternativeId === 'string' && resp.selectedAlternativeId.trim()
-    ? resp.selectedAlternativeId.trim()
-    : null;
-  const rowAltId = typeof rowMeta.selectedAlternativeId === 'string' && rowMeta.selectedAlternativeId.trim()
-    ? rowMeta.selectedAlternativeId.trim()
-    : null;
 
   // F18: Require EXACT selectedAlternativeId equality between DB snapshot and response, INCLUDING null!
   if (rowAltId !== respAltId) {
     return { coords: null, reason: 'UNTRUSTED' };
   }
 
-  const alts = resp.alternatives as Array<Record<string, unknown>>;
-  let selected: Record<string, unknown> | undefined;
+  const alts = resp.alternatives;
+  let selected: (typeof alts)[number] | undefined;
   if (rowAltId !== null) {
     const matches = alts.filter((a) => a.alternativeId === rowAltId);
     if (matches.length !== 1) return { coords: null, reason: 'UNTRUSTED' };
@@ -206,6 +248,17 @@ function extractTrustedRoutePolyline(
     const recommended = alts.filter((a) => a.isRecommended === true);
     if (recommended.length !== 1) return { coords: null, reason: 'UNTRUSTED' };
     selected = recommended[0];
+  }
+
+  // F16/F17/F20/F21: CUSTOM geometry requires persisted trust-anchor-verified provenanceEvidence on response AND every leg!
+  if (
+    resp.providerUsed === 'CUSTOM' &&
+    !hasVerifiedCustomEvidence(
+      rawObj,
+      selected.legs as unknown as Array<Record<string, unknown>>,
+    )
+  ) {
+    return { coords: null, reason: 'UNTRUSTED' };
   }
 
   if (
