@@ -128,20 +128,21 @@ export class FinanceShipperService {
       }),
       this.store.db.financeShipmentCost.findMany({
         where: { organizationId },
-        include: {
-          invoice: {
-            select: {
-              id: true,
-              invoiceNumber: true,
-              netAmount: true,
-              grossAmount: true,
-              currency: true,
-              taxBasis: true,
-              paymentStatus: true,
-              status: true,
+          include: {
+            invoice: {
+              select: {
+                id: true,
+                invoiceNumber: true,
+                bookingId: true,
+                netAmount: true,
+                grossAmount: true,
+                currency: true,
+                taxBasis: true,
+                paymentStatus: true,
+                status: true,
+              },
             },
           },
-        },
       }),
       this.store.db.valueLedgerEvent.findMany({
         where: { organizationId, reversedAt: null, period: { in: periods } },
@@ -186,21 +187,25 @@ export class FinanceShipperService {
         if (ambiguous) warnings.add('AMBIGUOUS_BOOKING_SELECTION');
         const corridorKey = saved?.corridorKey || `${f.originCity} → ${f.destinationCity}`;
         const srcCurrency = saved?.currency ?? f.currency;
+        const agreedSourceCurrency = saved ? saved.currency : f.currency;
         const effectiveTaxBasis = (saved?.taxBasis as 'NET' | 'GROSS' | undefined) ?? taxBasis;
         const taxBasisMismatch = effectiveTaxBasis !== taxBasis;
         if (taxBasisMismatch) warnings.add('TAX_BASIS_MISMATCH_EXCLUDED');
 
         let fxMissing = false;
         const agreedRaw = saved ? decimal(saved.agreedAmount.toString()) : decimal(f.rateAmount.toString());
-        const agreedConv = fx.convert(agreedRaw, srcCurrency, targetCurrency, pickupDate);
+        const agreedConv = fx.convert(agreedRaw, agreedSourceCurrency, targetCurrency, pickupDate);
         if (!agreedConv) {
-          unconvertedCurrencies.add(srcCurrency);
+          unconvertedCurrencies.add(agreedSourceCurrency);
           fxMissing = true;
         }
         const agreed = agreedConv ? agreedConv.value.toDecimalPlaces(4) : agreedRaw;
 
         let invoiced: Dec | null = null;
         const activeInvoice = saved?.invoice?.status === 'ACTIVE' ? saved.invoice : null;
+        if (activeInvoice && activeInvoice.bookingId && saved?.bookingId && activeInvoice.bookingId !== saved.bookingId) {
+          warnings.add('INVOICE_BOOKING_MISMATCH');
+        }
         const invSourceAmt = saved?.invoicedAmount ?? (activeInvoice ? (taxBasis === 'GROSS' ? activeInvoice.grossAmount : activeInvoice.netAmount) : null);
         if (invSourceAmt !== null) {
           const invCur = activeInvoice?.currency ?? srcCurrency;
@@ -516,30 +521,89 @@ export class FinanceShipperService {
         include: {
           marketListing: {
             select: {
+              id: true,
               bookings: {
                 where: { status: 'CONFIRMED' },
-                take: 1,
-                select: { id: true, carrierId: true, carrier: { select: { name: true } } },
+                select: { id: true, status: true, carrierId: true, carrier: { select: { name: true } } },
               },
             },
           },
         },
       });
       if (!freight) throw new NotFoundException();
+
+      const confirmedBookings = freight.marketListing?.bookings ?? [];
+      let selectedBooking: (typeof confirmedBookings)[number] | undefined;
+
       if (input.bookingId) {
-        const b = await tx.transportBooking.findFirst({ where: { id: input.bookingId, listing: { organizationId } } });
+        const b = await tx.transportBooking.findFirst({
+          where: { id: input.bookingId, listing: { organizationId } },
+          select: { id: true, status: true, carrierId: true, listing: { select: { freightId: true } }, carrier: { select: { name: true } } },
+        });
         if (!b) throw new NotFoundException();
+        if (b.listing.freightId !== freight.id) {
+          operationConflict('BOOKING_FREIGHT_MISMATCH', 'Belirtilen rezervasyon bu yük ilanına ait değil.');
+        }
+        if (b.status !== 'CONFIRMED') {
+          operationConflict('BOOKING_NOT_CONFIRMED', 'Yalnızca CONFIRMED durumundaki rezervasyon maliyet mutabakatına bağlanabilir.');
+        }
+        selectedBooking = { id: b.id, status: b.status, carrierId: b.carrierId, carrier: b.carrier };
+      } else if (confirmedBookings.length > 1) {
+        operationConflict('AMBIGUOUS_BOOKING', 'Bu yükte birden fazla CONFIRMED rezervasyon var; bookingId açıkça belirtilmelidir.');
+      } else if (confirmedBookings.length === 1) {
+        selectedBooking = confirmedBookings[0];
       }
+
+      const targetCurrency = input.currency ?? freight.currency;
+      let agreedAmountDec: Dec;
+      if (input.agreedAmount !== undefined) {
+        agreedAmountDec = decimal(input.agreedAmount);
+      } else if (targetCurrency === freight.currency) {
+        agreedAmountDec = decimal(freight.rateAmount.toString());
+      } else {
+        const pickupStr = freight.pickupDate.toISOString().slice(0, 10);
+        const fx = await FinanceFxResolver.load(tx as unknown as typeof this.store.db, pickupStr, pickupStr);
+        const conv = fx.convert(freight.rateAmount, freight.currency, targetCurrency, pickupStr);
+        if (!conv) {
+          operationConflict('CURRENCY_MISMATCH_FX_UNAVAILABLE', `Yük para birimi (${freight.currency}) için ${targetCurrency} dönüşüm kuru bulunamadı; tutarı açıkça girin veya aynı para birimini seçin.`);
+        }
+        agreedAmountDec = conv.value.toDecimalPlaces(4);
+      }
+
       if (input.invoiceId) {
-        const inv = await tx.documentInvoice.findFirst({ where: { organizationId, id: input.invoiceId } });
+        const inv = await tx.documentInvoice.findFirst({
+          where: { organizationId, id: input.invoiceId },
+          include: {
+            allocations: { select: { trip: { select: { freightId: true } } } },
+          },
+        });
         if (!inv) throw new NotFoundException();
+        if (inv.status !== 'ACTIVE') {
+          operationConflict('INVOICE_NOT_ACTIVE', 'İptal edilmiş fatura gönderi maliyetine bağlanamaz.');
+        }
+        if (inv.bookingId && selectedBooking && inv.bookingId !== selectedBooking.id) {
+          operationConflict('INVOICE_BOOKING_MISMATCH', 'Belirtilen fatura farklı bir rezervasyona bağlı.');
+        }
+        if (inv.bookingId && !selectedBooking) {
+          operationConflict('INVOICE_BOOKING_MISMATCH', 'Fatura bir rezervasyona bağlı; bookingId açıkça belirtilmelidir.');
+        }
+        const linkedFreightIds = inv.allocations.map(a => a.trip.freightId).filter(Boolean) as string[];
+        if (linkedFreightIds.length > 0 && !linkedFreightIds.includes(freight.id)) {
+          operationConflict('INVOICE_FREIGHT_MISMATCH', 'Belirtilen fatura başka bir yüke tahsis edilmiş.');
+        }
+        if (inv.carrierOrgId && selectedBooking && inv.carrierOrgId !== selectedBooking.carrierId) {
+          operationConflict('INVOICE_CARRIER_MISMATCH', 'Fatura taşıyıcısı seçilen rezervasyon taşıyıcısıyla eşleşmiyor.');
+        }
+        if (inv.currency !== targetCurrency && input.invoicedAmount === undefined) {
+          operationConflict('INVOICE_CURRENCY_MISMATCH', `Fatura para birimi (${inv.currency}) gönderi para birimiyle (${targetCurrency}) eşleşmiyor.`);
+        }
       }
-      const booking = freight.marketListing?.bookings[0];
-      const bookingKey = input.bookingId ?? booking?.id ?? '';
-      const agreedAmount = input.agreedAmount ?? freight.rateAmount.toFixed(2);
+
+      const bookingKey = selectedBooking?.id ?? '';
+      const agreedAmount = agreedAmountDec.toFixed(4);
       const invoiced = input.invoicedAmount !== undefined ? decimal(input.invoicedAmount) : null;
       const addCharges = input.additionalChargesAmount !== undefined ? decimal(input.additionalChargesAmount) : D_ZERO;
-      const discrepancy = invoiced !== null ? invoiced.add(addCharges).sub(agreedAmount).toFixed(4) : null;
+      const discrepancy = invoiced !== null ? invoiced.add(addCharges).sub(agreedAmountDec).toFixed(4) : null;
 
       const row = await tx.financeShipmentCost.upsert({
         where: { organizationId_freightId_bookingKey: { organizationId, freightId: freight.id, bookingKey } },
@@ -548,23 +612,23 @@ export class FinanceShipperService {
           organizationId,
           freightId: freight.id,
           bookingKey,
-          bookingId: input.bookingId ?? booking?.id ?? null,
+          bookingId: selectedBooking?.id ?? null,
           invoiceId: input.invoiceId ?? null,
-          carrierOrgId: booking?.carrierId ?? null,
-          carrierName: input.carrierName ?? booking?.carrier.name ?? 'Taşıyıcı atanmadı',
+          carrierOrgId: selectedBooking?.carrierId ?? null,
+          carrierName: selectedBooking?.carrier.name ?? input.carrierName ?? 'Taşıyıcı atanmadı',
           corridorKey: `${freight.originCity} → ${freight.destinationCity}`,
           facilityLabel: input.facilityLabel ?? null,
           cargoCategory: input.cargoCategory ?? freight.cargo,
           palletCount: input.palletCount ?? null,
           weightKg: freight.weightKg,
-          agreedAmount: decimal(agreedAmount).toFixed(4),
+          agreedAmount,
           contractedBenchmarkAmount: input.contractedBenchmarkAmount ? decimal(input.contractedBenchmarkAmount).toFixed(4) : null,
           invoicedAmount: invoiced ? invoiced.toFixed(4) : null,
           additionalChargesAmount: input.additionalChargesAmount ? addCharges.toFixed(4) : null,
           authorizedRevenueAmount: input.authorizedRevenueAmount ? decimal(input.authorizedRevenueAmount).toFixed(4) : null,
           goodsValue: input.goodsValue ? decimal(input.goodsValue).toFixed(4) : null,
           discrepancyAmount: discrepancy,
-          currency: input.currency ?? freight.currency,
+          currency: targetCurrency,
           taxBasis: input.taxBasis,
           status: input.status ?? (invoiced ? 'INVOICED' : 'CONTRACTED'),
           note: input.note ?? null,

@@ -170,10 +170,29 @@ export class FinanceValueLedgerService {
     }
   }
 
+  private parseBillingEntryAmount(payload: Prisma.JsonValue): { amount: Dec; currency: Currency } {
+    const p = (payload ?? {}) as Record<string, unknown>;
+    const rawAmt = typeof p.amount === 'number' || typeof p.amount === 'string' ? String(p.amount).trim() : '';
+    const rawCur = typeof p.currency === 'string' ? p.currency.trim().toUpperCase() : '';
+    if (!rawAmt || !/^\d+(?:\.\d{1,4})?$/.test(rawAmt)) {
+      operationConflict('BILLING_ENTRY_INVALID_AMOUNT', 'BillingEntry payload geçerli bir ödeme tutarı içermiyor.');
+    }
+    const amt = decimal(rawAmt);
+    if (amt.lte(0)) {
+      operationConflict('BILLING_ENTRY_INVALID_AMOUNT', 'BillingEntry ödeme tutarı sıfırdan büyük olmalıdır.');
+    }
+    const parsedCur = financeCurrency.safeParse(rawCur);
+    if (!parsedCur.success) {
+      operationConflict('BILLING_ENTRY_INVALID_CURRENCY', 'BillingEntry payload desteklenen bir para birimi içermiyor.');
+    }
+    return { amount: amt, currency: parsedCur.data };
+  }
+
   private async verifyManualEvidenceOwnership(
     tx: Prisma.TransactionClient,
     organizationId: string,
     baselineSource: Record<string, unknown>,
+    opts?: { requireVerifiedDoc?: boolean; expectedCurrency?: string; expectedImpact?: Dec },
   ) {
     const docId = typeof baselineSource.evidenceDocumentId === 'string' ? baselineSource.evidenceDocumentId : null;
     const invId = typeof baselineSource.evidenceInvoiceId === 'string' ? baselineSource.evidenceInvoiceId : null;
@@ -181,12 +200,27 @@ export class FinanceValueLedgerService {
       operationConflict('MANUAL_EVIDENCE_REF_REQUIRED', 'MANUAL_EVIDENCE için organizasyona ait aktif evidenceDocumentId veya evidenceInvoiceId zorunludur.');
     }
     if (docId) {
-      const doc = await tx.document.findFirst({ where: { organizationId, id: docId, status: 'ACTIVE' }, select: { id: true } });
+      const doc = await tx.document.findFirst({
+        where: { organizationId, id: docId, status: 'ACTIVE' },
+        select: { id: true, verificationStatus: true },
+      });
       if (!doc) operationConflict('INVALID_EVIDENCE_DOCUMENT', 'Belirtilen kanıt belgesi aktif değil veya bu organizasyona ait değil.');
+      if (opts?.requireVerifiedDoc && doc.verificationStatus !== 'VERIFIED' && !invId) {
+        operationConflict('MANUAL_EVIDENCE_UNVERIFIED', 'MANUAL_EVIDENCE doğrulaması için belgenin verificationStatus durumu VERIFIED olmalıdır veya aktif fatura kanıtı eklenmelidir.');
+      }
     }
     if (invId) {
-      const inv = await tx.documentInvoice.findFirst({ where: { organizationId, id: invId, status: 'ACTIVE' }, select: { id: true } });
+      const inv = await tx.documentInvoice.findFirst({
+        where: { organizationId, id: invId, status: 'ACTIVE' },
+        select: { id: true, currency: true, grossAmount: true },
+      });
       if (!inv) operationConflict('INVALID_EVIDENCE_INVOICE', 'Belirtilen kanıt faturası aktif değil veya bu organizasyona ait değil.');
+      if (opts?.expectedCurrency && inv.currency !== opts.expectedCurrency) {
+        operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'Kanıt faturası para birimi değer kaydıyla eşleşmiyor.');
+      }
+      if (opts?.expectedImpact && opts.expectedImpact.gt(inv.grossAmount.toString())) {
+        operationConflict('VERIFICATION_AMOUNT_EXCEEDS_EVIDENCE', 'Değer kaydı tutarı kanıt faturası brüt tutarını aşıyor.');
+      }
     }
   }
 
@@ -224,19 +258,44 @@ export class FinanceValueLedgerService {
         await this.verifySourceOwnership(tx, organizationId, input.sourceKind, input.sourceId);
       }
 
-      // Only PLATFORM_FEE_COST backed by a verified BILLING_ENTRY may start as VERIFIED.
-      // All savings/avoided costs start as ESTIMATED until verified by verifyEvent() against real evidence.
-      const allowInitialVerified = input.eventKind === 'PLATFORM_FEE_COST' && input.sourceKind === 'BILLING_ENTRY';
-      const effectiveKind = input.eventKind === 'VERIFIED_SAVING' && !allowInitialVerified
+      // Only PLATFORM_FEE_COST backed by a verified BILLING_ENTRY may start as VERIFIED,
+      // and its amount/currency are ALWAYS derived from the real BillingEntry payload (never caller-supplied).
+      let derivedCurrency = input.currency;
+      let derivedBaseline = input.baselineAmount !== undefined ? decimal(input.baselineAmount) : null;
+      let derivedActual = input.actualOrSelectedAmount !== undefined ? decimal(input.actualOrSelectedAmount) : null;
+      let impact = input.impactAmount !== undefined
+        ? decimal(input.impactAmount)
+        : derivedBaseline !== null && derivedActual !== null
+          ? derivedBaseline.sub(derivedActual)
+          : null;
+
+      let allowInitialVerified = false;
+      if (input.sourceKind === 'BILLING_ENTRY') {
+        const be = await tx.billingEntry.findFirst({
+          where: { organizationId, id: input.sourceId, kind: 'payment' },
+          select: { id: true, payload: true },
+        });
+        if (!be) {
+          operationConflict('INVALID_VALUE_SOURCE', 'Belirtilen BILLING_ENTRY kaynağı bu organizasyonda bulunamadı.');
+        }
+        const real = this.parseBillingEntryAmount(be.payload);
+        if (input.currency && input.currency !== real.currency) {
+          operationConflict('BILLING_ENTRY_CURRENCY_MISMATCH', 'Platform ücreti para birimi BillingEntry kaydıyla eşleşmiyor.');
+        }
+        if (input.impactAmount !== undefined && decimal(input.impactAmount).sub(real.amount).abs().gt('0.01')) {
+          operationConflict('BILLING_ENTRY_AMOUNT_MISMATCH', 'Platform ücreti tutarı BillingEntry kaydıyla eşleşmiyor.');
+        }
+        derivedCurrency = real.currency;
+        derivedBaseline = null;
+        derivedActual = real.amount;
+        impact = real.amount;
+        allowInitialVerified = input.eventKind === 'PLATFORM_FEE_COST';
+      }
+
+      const effectiveKind = (input.eventKind === 'VERIFIED_SAVING' || input.eventKind === 'PLATFORM_FEE_COST') && !allowInitialVerified
         ? 'ESTIMATED_IMPACT'
         : input.eventKind;
       const effectiveConfidence = allowInitialVerified ? 'VERIFIED' : (input.confidence === 'UNAVAILABLE' ? 'UNAVAILABLE' : 'ESTIMATED');
-
-      const impact = input.impactAmount !== undefined
-        ? decimal(input.impactAmount)
-        : input.baselineAmount !== undefined && input.actualOrSelectedAmount !== undefined
-          ? decimal(input.baselineAmount).sub(input.actualOrSelectedAmount)
-          : null;
 
       if (effectiveKind === 'PLATFORM_FEE_COST' && impact === null) {
         operationConflict('IMPACT_AMOUNT_REQUIRED', 'Platform ücreti için tutar gereklidir.');
@@ -260,9 +319,9 @@ export class FinanceValueLedgerService {
           sourceKind: input.sourceKind,
           sourceId: input.sourceId,
           dedupeKey,
-          currency: input.currency,
-          baselineAmount: input.baselineAmount !== undefined ? decimal(input.baselineAmount).toFixed(4) : null,
-          actualOrSelectedAmount: input.actualOrSelectedAmount !== undefined ? decimal(input.actualOrSelectedAmount).toFixed(4) : null,
+          currency: derivedCurrency,
+          baselineAmount: derivedBaseline !== null ? derivedBaseline.toFixed(4) : null,
+          actualOrSelectedAmount: derivedActual !== null ? derivedActual.toFixed(4) : null,
           impactAmount: impact !== null ? impact.toFixed(4) : null,
           confidence: effectiveConfidence,
           methodologyVersion: input.methodologyVersion,
@@ -288,8 +347,17 @@ export class FinanceValueLedgerService {
       if (current.reversedAt) operationConflict('ALREADY_REVERSED', 'Terslenmiş kayıt doğrulanamaz.');
       if (current.impactAmount === null) operationConflict('IMPACT_AMOUNT_REQUIRED', 'Tutar bilgisi eksik kayıt doğrulanamaz.');
 
-      // Strict source-specific verification (never promote an estimate merely because impactAmount exists!)
+      // Strict mathematical traceability verification (never promote an estimate merely because a record exists!)
       const baseline = (current.baselineSource ?? {}) as Record<string, unknown>;
+      const claimedImpact = decimal(current.impactAmount.toString());
+      if (claimedImpact.lte(0)) {
+        operationConflict('INVALID_IMPACT_AMOUNT', 'Doğrulanacak etki tutarı sıfırdan büyük olmalıdır.');
+      }
+      const tolerance = decimal('0.01');
+      let verifiedImpact = claimedImpact;
+      let verifiedBaseline = current.baselineAmount ? decimal(current.baselineAmount.toString()) : null;
+      let verifiedActual = current.actualOrSelectedAmount ? decimal(current.actualOrSelectedAmount.toString()) : null;
+
       switch (current.sourceKind) {
         case 'WAIT_DISPUTE': {
           const dispute = await tx.waitDisputeCase.findFirst({
@@ -298,20 +366,56 @@ export class FinanceValueLedgerService {
           if (!dispute || dispute.status !== 'RESOLVED_AGREED' || !dispute.linkedFinanceEntryId) {
             operationConflict('VERIFICATION_EVIDENCE_MISSING', 'WAIT_DISPUTE doğrulaması için RESOLVED_AGREED ve bağlı FinanceEntry zorunludur.');
           }
+          if (dispute.currency !== current.currency) {
+            operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'WAIT_DISPUTE para birimi değer kaydıyla eşleşmiyor.');
+          }
           const entry = await tx.financeEntry.findFirst({
             where: { organizationId, id: dispute.linkedFinanceEntryId, reversedAt: null },
           });
           if (!entry || entry.tripId !== dispute.tripId || entry.kind !== 'REVENUE' || entry.currency !== current.currency) {
             operationConflict('VERIFICATION_EVIDENCE_MISMATCH', 'Bağlı FinanceEntry geçersiz, terslenmiş, farklı sefer/para birimi veya REVENUE türünde değil.');
           }
-          if (decimal(entry.amount.toString()).lt(decimal(current.impactAmount.toString()))) {
+          if (claimedImpact.gt(dispute.claimedAmount.toString())) {
+            operationConflict('VERIFICATION_AMOUNT_EXCEEDS_DISPUTE', 'Doğrulanmak istenen tutar uyuşmazlık talebini aşıyor.');
+          }
+          if (decimal(entry.amount.toString()).lt(claimedImpact)) {
             operationConflict('VERIFICATION_AMOUNT_EXCEEDS_LEDGER', 'Doğrulanmak istenen tutar bağlı defter kaydını aşıyor.');
           }
           break;
         }
         case 'INVOICE': {
-          const inv = await tx.documentInvoice.findFirst({ where: { organizationId, id: current.sourceId, status: 'ACTIVE' } });
+          const inv = await tx.documentInvoice.findFirst({
+            where: { organizationId, id: current.sourceId, status: 'ACTIVE' },
+            include: { shipmentCosts: { take: 2 } },
+          });
           if (!inv) operationConflict('VERIFICATION_EVIDENCE_MISSING', 'Aktif fatura kanıtı bulunamadı.');
+          if (inv.currency !== current.currency) {
+            operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'Fatura para birimi değer kaydıyla eşleşmiyor.');
+          }
+          if (current.baselineAmount === null || current.actualOrSelectedAmount === null) {
+            operationConflict('VERIFICATION_EVIDENCE_UNVERIFIABLE', 'Fatura doğrulaması için baselineAmount ve actualOrSelectedAmount zorunludur.');
+          }
+          const recomputed = decimal(current.baselineAmount.toString()).sub(current.actualOrSelectedAmount.toString());
+          if (recomputed.lte(0) || recomputed.sub(claimedImpact).abs().gt(tolerance)) {
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Fatura tasarruf/fark tutarı baz ve gerçekleşen tutar farkıyla eşleşmiyor.');
+          }
+          if (decimal(current.actualOrSelectedAmount.toString()).gt(inv.grossAmount.toString()) && inv.shipmentCosts.length === 0) {
+            operationConflict('VERIFICATION_AMOUNT_EXCEEDS_EVIDENCE', 'Gerçekleşen tutar fatura brüt tutarını aşıyor.');
+          }
+          // If linked to a shipment cost discrepancy, verify consistency with the absolute discrepancy.
+          if (inv.shipmentCosts.length === 1) {
+            const sc = inv.shipmentCosts[0];
+            if (sc.currency !== current.currency) {
+              operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'Bağlı gönderi maliyeti para birimi fatura/değer kaydıyla eşleşmiyor.');
+            }
+            if (sc.discrepancyAmount !== null) {
+              const discAbs = decimal(sc.discrepancyAmount.toString()).abs();
+              if (claimedImpact.gt(discAbs.add(tolerance))) {
+                operationConflict('VERIFICATION_AMOUNT_EXCEEDS_EVIDENCE', 'Değer kaydı tutarı fatura-anlaşma farkını aşıyor.');
+              }
+            }
+          }
+          verifiedImpact = recomputed;
           break;
         }
         case 'BOOKING': {
@@ -319,15 +423,55 @@ export class FinanceValueLedgerService {
             where: { id: current.sourceId, status: 'CONFIRMED', OR: [{ carrierId: organizationId }, { listing: { organizationId } }] },
           });
           if (!booking) operationConflict('VERIFICATION_EVIDENCE_MISSING', 'Onaylı rezervasyon (CONFIRMED) kanıtı bulunamadı.');
+          const sc = await tx.financeShipmentCost.findFirst({
+            where: { organizationId, bookingId: booking.id },
+          });
+          if (!sc || !sc.contractedBenchmarkAmount) {
+            operationConflict('VERIFICATION_EVIDENCE_UNVERIFIABLE', 'Rezervasyon doğrulaması için contractedBenchmarkAmount içeren FinanceShipmentCost kaydı zorunludur.');
+          }
+          if (sc.currency !== current.currency) {
+            operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'Rezervasyon maliyeti para birimi değer kaydıyla eşleşmiyor.');
+          }
+          const bench = decimal(sc.contractedBenchmarkAmount.toString());
+          const actual = decimal((sc.invoicedAmount ?? sc.agreedAmount).toString()).add(sc.additionalChargesAmount ?? 0);
+          const recomputed = bench.sub(actual);
+          if (recomputed.lte(0) || recomputed.sub(claimedImpact).abs().gt(tolerance)) {
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Rezervasyon tasarruf tutarı sözleşme referansı ve gerçek maliyet farkıyla eşleşmiyor.');
+          }
+          verifiedBaseline = bench;
+          verifiedActual = actual;
+          verifiedImpact = recomputed;
           break;
         }
         case 'BILLING_ENTRY': {
           const be = await tx.billingEntry.findFirst({ where: { organizationId, id: current.sourceId, kind: 'payment' } });
           if (!be) operationConflict('VERIFICATION_EVIDENCE_MISSING', 'Geçerli BillingEntry ödeme kaydı bulunamadı.');
+          const real = this.parseBillingEntryAmount(be.payload);
+          if (current.currency !== real.currency) {
+            operationConflict('BILLING_ENTRY_CURRENCY_MISMATCH', 'Platform ücreti para birimi BillingEntry ile eşleşmiyor.');
+          }
+          if (claimedImpact.sub(real.amount).abs().gt(tolerance)) {
+            operationConflict('BILLING_ENTRY_AMOUNT_MISMATCH', 'Platform ücreti tutarı BillingEntry ile eşleşmiyor.');
+          }
+          verifiedBaseline = null;
+          verifiedActual = real.amount;
+          verifiedImpact = real.amount;
           break;
         }
         case 'MANUAL_EVIDENCE': {
-          await this.verifyManualEvidenceOwnership(tx, organizationId, baseline);
+          await this.verifyManualEvidenceOwnership(tx, organizationId, baseline, {
+            requireVerifiedDoc: true,
+            expectedCurrency: current.currency,
+            expectedImpact: claimedImpact,
+          });
+          if (current.baselineAmount === null || current.actualOrSelectedAmount === null) {
+            operationConflict('VERIFICATION_EVIDENCE_UNVERIFIABLE', 'MANUAL_EVIDENCE doğrulaması için baselineAmount ve actualOrSelectedAmount zorunludur.');
+          }
+          const recomputed = decimal(current.baselineAmount.toString()).sub(current.actualOrSelectedAmount.toString());
+          if (recomputed.lte(0) || recomputed.sub(claimedImpact).abs().gt(tolerance)) {
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'MANUAL_EVIDENCE tutarı baz ve gerçekleşen farkıyla eşleşmiyor.');
+          }
+          verifiedImpact = recomputed;
           break;
         }
         case 'ROUTE_SNAPSHOT': {
@@ -339,16 +483,70 @@ export class FinanceValueLedgerService {
           if (!rs || comps.length < 2) {
             operationConflict('VERIFICATION_EVIDENCE_MISSING', 'Karşılaştırmalı rota tahmini (en az 2 comparable alternatif) bulunamadı.');
           }
+          const selected = comps.find(a => a.alternativeKey === rs.selectedAlternativeId) ?? comps.find(a => a.isRecommended) ?? comps[0];
+          const selCur = selected.economicEstimate!.currency;
+          if (selCur !== current.currency) {
+            operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'Rota tahmini para birimi değer kaydıyla eşleşmiyor.');
+          }
+          const sameCurComps = comps.filter(a => a.economicEstimate!.currency === selCur);
+          if (sameCurComps.length < 2) {
+            operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'Aynı para biriminde en az 2 karşılaştırılabilir rota alternatifi gereklidir.');
+          }
+          const worst = sameCurComps.reduce((max, c) =>
+            decimal(c.economicEstimate!.totalCost!.toString()).gt(max.economicEstimate!.totalCost!.toString()) ? c : max,
+          );
+          const selCost = decimal(selected.economicEstimate!.totalCost!.toString());
+          const baseCost = decimal(worst.economicEstimate!.totalCost!.toString());
+          const recomputed = baseCost.sub(selCost);
+          if (recomputed.lte(0) || recomputed.sub(claimedImpact).abs().gt(tolerance)) {
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Rota tasarruf tutarı karşılaştırmalı alternatif maliyet farkıyla eşleşmiyor.');
+          }
+          verifiedBaseline = baseCost;
+          verifiedActual = selCost;
+          verifiedImpact = recomputed;
           break;
         }
         case 'MATCHING_SNAPSHOT': {
           const ms = await tx.matchingSnapshot.findFirst({ where: { organizationId, id: current.sourceId } });
           if (!ms) operationConflict('VERIFICATION_EVIDENCE_MISSING', 'Eşleştirme anlık görüntüsü bulunamadı.');
+          const r = (ms.result ?? {}) as Record<string, unknown>;
+          const snapCur = typeof r.currency === 'string' ? r.currency : null;
+          const baseNum = typeof r.baselineCost === 'string' || typeof r.baselineCost === 'number' ? decimal(String(r.baselineCost)) : null;
+          const selNum = typeof r.selectedCost === 'string' || typeof r.selectedCost === 'number' ? decimal(String(r.selectedCost)) : null;
+          if (!snapCur || baseNum === null || selNum === null) {
+            operationConflict('VERIFICATION_EVIDENCE_UNVERIFIABLE', 'MATCHING_SNAPSHOT doğrulanabilir finansal baz/seçili maliyet verisi içermiyor.');
+          }
+          if (snapCur !== current.currency) {
+            operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'Eşleştirme anlık görüntüsü para birimi değer kaydıyla eşleşmiyor.');
+          }
+          const recomputed = baseNum.sub(selNum);
+          if (recomputed.lte(0) || recomputed.sub(claimedImpact).abs().gt(tolerance)) {
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Eşleştirme tasarruf tutarı snapshot verisiyle eşleşmiyor.');
+          }
+          verifiedBaseline = baseNum;
+          verifiedActual = selNum;
+          verifiedImpact = recomputed;
           break;
         }
         case 'PILOT_DECISION': {
           const pd = await tx.pilotDecisionRecord.findFirst({ where: { organizationId, id: current.sourceId } });
           if (!pd || !pd.outcome) operationConflict('VERIFICATION_EVIDENCE_MISSING', 'Sonuçlanmış pilot karar kaydı bulunamadı.');
+          const payload = (pd.requestPayload ?? {}) as Record<string, unknown>;
+          const baseNum = typeof payload.baselineCost === 'string' || typeof payload.baselineCost === 'number' ? decimal(String(payload.baselineCost)) : null;
+          const selNum = typeof payload.selectedCost === 'string' || typeof payload.selectedCost === 'number' ? decimal(String(payload.selectedCost)) : null;
+          if (pd.currency !== current.currency) {
+            operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'Pilot karar kaydı para birimi değer kaydıyla eşleşmiyor.');
+          }
+          if (baseNum === null || selNum === null) {
+            operationConflict('VERIFICATION_EVIDENCE_UNVERIFIABLE', 'PILOT_DECISION doğrulanabilir baselineCost ve selectedCost finansal kanıtı içermiyor.');
+          }
+          const recomputed = baseNum.sub(selNum);
+          if (recomputed.lte(0) || recomputed.sub(claimedImpact).abs().gt(tolerance)) {
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Pilot karar tasarruf tutarı kaynak maliyet farkıyla eşleşmiyor.');
+          }
+          verifiedBaseline = baseNum;
+          verifiedActual = selNum;
+          verifiedImpact = recomputed;
           break;
         }
       }
@@ -359,6 +557,9 @@ export class FinanceValueLedgerService {
         data: {
           eventKind: nextKind,
           confidence: 'VERIFIED',
+          baselineAmount: verifiedBaseline !== null ? verifiedBaseline.toFixed(4) : null,
+          actualOrSelectedAmount: verifiedActual !== null ? verifiedActual.toFixed(4) : null,
+          impactAmount: verifiedImpact.toFixed(4),
           verifiedById: request.scope!.userId,
           verifiedAt: new Date(),
           ...(input.note ? { note: input.note } : {}),
@@ -595,9 +796,11 @@ export class FinanceValueLedgerService {
       });
     }
 
-    // Deduplicate BillingEntry payments PER INDIVIDUAL BillingEntry ID across ALL periods in monthlySeries!
+    // Only a VERIFIED PLATFORM_FEE_COST event backed by BILLING_ENTRY may suppress its corresponding BillingEntry!
     const recordedFeeEventIds = new Set(
-      events.filter(e => !e.reversedAt && e.sourceKind === 'BILLING_ENTRY').map(e => e.sourceId),
+      events
+        .filter(e => !e.reversedAt && e.eventKind === 'PLATFORM_FEE_COST' && e.confidence === 'VERIFIED' && e.sourceKind === 'BILLING_ENTRY')
+        .map(e => e.sourceId),
     );
     const billingFeeByPeriod = new Map<string, Dec>();
     for (const bp of billingPayments) {

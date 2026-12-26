@@ -267,6 +267,12 @@ export const cashFlowResponseSchema = z.object({
   netCashFlow: z.string(),
   undatedHistoricalCashCollected: z.string().optional(),
   undatedHistoricalCashPaid: z.string().optional(),
+  undatedHistoricalByCurrency: z.array(z.object({
+    currency: financeCurrency,
+    direction: z.enum(['RECEIVABLE', 'PAYABLE']),
+    amount: z.string(),
+  })).optional(),
+  unresolvedHistoricalCount: z.number().int().optional(),
   expectedInflowNext30Days: z.string(),
   scheduledOutflowNext30Days: z.string(),
   projected30DayNet: z.string(),

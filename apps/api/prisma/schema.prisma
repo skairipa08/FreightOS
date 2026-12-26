@@ -147,6 +147,7 @@ enum UserTokenKind {
 
 enum InvitationRole {
   ADMIN
+  ACCOUNTANT
   DISPATCHER
   DRIVER
   VIEWER

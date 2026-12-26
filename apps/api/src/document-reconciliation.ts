@@ -746,6 +746,14 @@ export class DocumentReconciliationService {
           return serializeInvoice(existingInv);
         }
 
+        // Serialize concurrent payment mutations on this invoice to prevent overpayment races.
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "DocumentInvoice"
+          WHERE "id" = ${invoiceId}::uuid AND "organizationId" = ${organizationId}::uuid
+          FOR UPDATE
+        `;
+        if (locked.length === 0) throw new NotFoundException();
+
         const invoice = await tx.documentInvoice.findUnique({
           where: { organizationId_id: { organizationId, id: invoiceId } },
           include: { allocations: true },
@@ -893,6 +901,13 @@ export class DocumentReconciliationService {
 
   async reversePayment(request: ApiRequest, invoiceId: string, paymentId: string, reason: string) {
     return this.store.write(request, 'finance-correct', async (tx, organizationId) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "DocumentInvoice"
+        WHERE "id" = ${invoiceId}::uuid AND "organizationId" = ${organizationId}::uuid
+        FOR UPDATE
+      `;
+      if (locked.length === 0) throw new NotFoundException();
+
       const invoice = await tx.documentInvoice.findUnique({
         where: { organizationId_id: { organizationId, id: invoiceId } },
         include: { allocations: true },
@@ -941,6 +956,13 @@ export class DocumentReconciliationService {
 
   async voidInvoice(request: ApiRequest, invoiceId: string, input: VoidInvoiceInput) {
     return this.store.write(request, 'finance-correct', async (tx, organizationId) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "DocumentInvoice"
+        WHERE "id" = ${invoiceId}::uuid AND "organizationId" = ${organizationId}::uuid
+        FOR UPDATE
+      `;
+      if (locked.length === 0) throw new NotFoundException();
+
       const invoice = await tx.documentInvoice.findUnique({
         where: { organizationId_id: { organizationId, id: invoiceId } },
         include: { allocations: true },

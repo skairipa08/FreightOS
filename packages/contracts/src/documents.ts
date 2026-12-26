@@ -904,6 +904,23 @@ export const recordInvoicePaymentInputSchema = z.strictObject({
   note: z.string().trim().max(240).optional(),
 });
 
+export const reverseInvoicePaymentInputSchema = z.strictObject({
+  reason: z.string().trim().min(3).max(240),
+});
+
+export const documentInvoicePaymentViewSchema = z.object({
+  id: idSchema,
+  invoiceId: idSchema,
+  amount: z.string(),
+  currency: financeCurrency,
+  paidOn: isoDate,
+  proofDocumentId: idSchema.nullable(),
+  note: z.string().nullable(),
+  reversedAt: instant.nullable(),
+  reversalReason: z.string().nullable(),
+  createdAt: instant,
+});
+
 export const voidInvoiceInputSchema = z.strictObject({
   reason: z.string().trim().min(3).max(240),
 });
@@ -1184,6 +1201,8 @@ export type InvoiceAllocationInput = z.infer<typeof invoiceAllocationInputSchema
 export type CreateDocumentInvoiceInput = z.infer<typeof createDocumentInvoiceInputSchema>;
 export type ReconcileInvoiceInput = z.infer<typeof reconcileInvoiceInputSchema>;
 export type RecordInvoicePaymentInput = z.infer<typeof recordInvoicePaymentInputSchema>;
+export type ReverseInvoicePaymentInput = z.infer<typeof reverseInvoicePaymentInputSchema>;
+export type DocumentInvoicePaymentView = z.infer<typeof documentInvoicePaymentViewSchema>;
 export type VoidInvoiceInput = z.infer<typeof voidInvoiceInputSchema>;
 export type InvoiceTripAllocationView = z.infer<typeof invoiceTripAllocationViewSchema>;
 export type DocumentInvoiceView = z.infer<typeof documentInvoiceViewSchema>;

@@ -253,7 +253,7 @@ export function computeMonthlyRoi(params: {
 
   for (const e of periodEvents) {
     const amt = e.impactAmount!;
-    if (e.eventKind === 'PLATFORM_FEE_COST' || e.category === 'PLATFORM_FEE') {
+    if (e.eventKind === 'PLATFORM_FEE_COST' && e.confidence === 'VERIFIED') {
       ledgerFees = ledgerFees.add(amt.abs());
       continue;
     }
@@ -305,7 +305,7 @@ export function computeMonthlyRoi(params: {
     let pf = D_ZERO;
     for (const e of pe) {
       const amt = e.impactAmount!;
-      if (e.eventKind === 'PLATFORM_FEE_COST' || e.category === 'PLATFORM_FEE') pf = pf.add(amt.abs());
+      if (e.eventKind === 'PLATFORM_FEE_COST' && e.confidence === 'VERIFIED') pf = pf.add(amt.abs());
       else if (e.confidence === 'VERIFIED' && (e.eventKind === 'VERIFIED_SAVING' || e.eventKind === 'AVOIDED_COST')) vs = vs.add(amt);
       else if (e.confidence === 'ESTIMATED') est = est.add(amt);
     }

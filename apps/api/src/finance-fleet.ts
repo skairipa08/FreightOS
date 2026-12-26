@@ -436,11 +436,14 @@ export class FinanceFleetService {
     const linkedDocInvoiceIds = new Set<string>();
     const receivableInvoiceKeys = new Set<string>();
 
+    const normalizeParty = (value: string) => value.normalize('NFKC').toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, '');
+    const normalizeRef = (value: string) => value.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
     const today = new Date();
     for (const r of receivables) {
       if (r.documentInvoiceId) linkedDocInvoiceIds.add(r.documentInvoiceId);
-      receivableInvoiceKeys.add(`${r.invoiceRef.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}:${r.currency}`);
       const rName = r.customer?.name?.trim() || r.customerName;
+      // Strict counterparty-aware composite key (NEVER dedupe by invoice number alone!).
+      receivableInvoiceKeys.add(`${normalizeParty(rName)}:${normalizeRef(r.invoiceRef)}:${r.currency}`);
       const rKey = r.customer?.id ? `id:${r.customer.id}` : rName.toLowerCase();
       let paidInInvCur = D_ZERO;
       for (const p of r.payments) {
@@ -498,11 +501,13 @@ export class FinanceFleetService {
     let cashPaid = D_ZERO;
     let undatedHistoricalCashPaid = D_ZERO;
     let undatedHistoricalCashCollected = D_ZERO;
+    let unresolvedHistoricalCount = 0;
+    const undatedByCurrencyMap = new Map<string, { currency: Currency; direction: 'RECEIVABLE' | 'PAYABLE'; amount: Dec }>();
     const payableAgingEntries = [];
     for (const inv of invoices) {
       const isDuplicateReceivable = inv.direction === 'RECEIVABLE' && (
         linkedDocInvoiceIds.has(inv.id) ||
-        receivableInvoiceKeys.has(`${inv.invoiceNumberNormalized}:${inv.currency}`)
+        receivableInvoiceKeys.has(`${normalizeParty(inv.issuerName)}:${inv.invoiceNumberNormalized}:${inv.currency}`)
       );
       if (isDuplicateReceivable) {
         warnings.add('DUPLICATE_RECEIVABLE_DOC_INVOICE_SKIPPED');
@@ -515,12 +520,22 @@ export class FinanceFleetService {
       const undatedDiff = paidAmt.gt(datedSum) ? paidAmt.sub(datedSum) : D_ZERO;
       const outstanding = decimal(inv.grossAmount.toString()).sub(paidAmt);
 
+      // NEVER convert undated historical payments using today's FX rate!
       if (undatedDiff.gt(0)) {
         warnings.add('HISTORICAL_INVOICE_PAYMENT_DATE_UNKNOWN');
-        const conv = effectiveFx.convert(undatedDiff, inv.currency, targetCurrency, today.toISOString().slice(0, 10));
-        if (!conv) unconvertedCurrencies.add(inv.currency);
-        else if (inv.direction === 'PAYABLE') undatedHistoricalCashPaid = undatedHistoricalCashPaid.add(conv.value);
-        else undatedHistoricalCashCollected = undatedHistoricalCashCollected.add(conv.value);
+        unresolvedHistoricalCount += 1;
+        const bcKey = `${inv.direction}:${inv.currency}`;
+        const prev = undatedByCurrencyMap.get(bcKey);
+        if (prev) prev.amount = prev.amount.add(undatedDiff);
+        else undatedByCurrencyMap.set(bcKey, { currency: inv.currency as Currency, direction: inv.direction as 'RECEIVABLE' | 'PAYABLE', amount: undatedDiff });
+
+        if (inv.currency === targetCurrency) {
+          if (inv.direction === 'PAYABLE') undatedHistoricalCashPaid = undatedHistoricalCashPaid.add(undatedDiff);
+          else undatedHistoricalCashCollected = undatedHistoricalCashCollected.add(undatedDiff);
+        } else {
+          warnings.add('UNDATED_HISTORICAL_FX_UNAVAILABLE');
+          unconvertedCurrencies.add(inv.currency);
+        }
       }
 
       for (const p of datedPayments) {
@@ -584,6 +599,12 @@ export class FinanceFleetService {
       cashPaid,
       undatedHistoricalCashCollected,
       undatedHistoricalCashPaid,
+      undatedHistoricalByCurrency: [...undatedByCurrencyMap.values()].map(v => ({
+        currency: v.currency,
+        direction: v.direction,
+        amount: money(v.amount),
+      })),
+      unresolvedHistoricalCount,
       cashInByPeriod,
       cashOutByPeriod,
       recAging,
@@ -946,6 +967,8 @@ export class FinanceFleetService {
       netCashFlow: money(netCashFlow),
       undatedHistoricalCashCollected: money(ds.undatedHistoricalCashCollected),
       undatedHistoricalCashPaid: money(ds.undatedHistoricalCashPaid),
+      undatedHistoricalByCurrency: ds.undatedHistoricalByCurrency,
+      unresolvedHistoricalCount: ds.unresolvedHistoricalCount,
       expectedInflowNext30Days: ds.recAging.next30Days,
       scheduledOutflowNext30Days: ds.payAging.next30Days,
       projected30DayNet: money(projected30DayNet),
