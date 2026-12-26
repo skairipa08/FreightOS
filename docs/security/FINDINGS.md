@@ -86,3 +86,5 @@ SEC03-04 · Medium · CWE-459 · ASVS V8/V14. Independent review of 4121c54 note
 | SEC04-04 | Medium · CWE-209 · V16 | apps/api/src/data-portability.ts prevents storage exception messages from reaching job responses and new failure records. | pr05.integration.test.ts historic, failed write and rejected cleanup cases |
 
 All four defense gaps addressed. Severity reflects potential impact. No compromise or production exposure inferred.
+
+SEC04-05 · Medium · CWE-601 · V3. Independent review found incomplete browser redirect coverage in the driver, status and export paths. The shared API transport now confines all ten calls to the same origin and rejects redirects. The SEC-04 browser regression checks that a local redirected request stops before the second endpoint.

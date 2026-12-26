@@ -1,3 +1,4 @@
+import { apiFetch } from '@/lib/api-fetch';
 import {
   errorSchema, freightPageSchema, freightSchema, identitySchema, organizationsPageSchema,
   type FreightInput, type FreightPatch, type FreightQuery, type Login,
@@ -20,8 +21,8 @@ export async function request<T>(path: string, responseSchema: z.ZodType<T> | nu
 
   let response: Response;
   try {
-    response = await fetch('/api/v1' + path, {
-      method, headers, redirect: 'error', credentials: 'same-origin', cache: 'no-store', signal,
+    response = await apiFetch('/api/v1' + path, {
+      method, headers, credentials: 'same-origin', cache: 'no-store', signal,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (error) {

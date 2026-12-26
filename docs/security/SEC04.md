@@ -20,13 +20,17 @@ Existing isolated SEC-00 tools, synthetic PostGIS on a random loopback port and 
 | node --test apps/api/dist/test/unit.test.js apps/api/dist/test/routing.unit.test.js apps/api/dist/test/ld02-custom-valhalla.unit.test.js apps/api/dist/test/rc02.unit.test.js | 41 passed |
 | node --test --test-concurrency=1 dist/test/integration.test.js dist/test/documents.integration.test.js from apps/api | 23 passed |
 | node --test --test-concurrency=1 dist/test/pr05.integration.test.js from apps/api | Five passed including storage fault injection |
-| pnpm exec playwright test -c playwright.backend.config.ts --grep SEC-04 | One passed |
+| pnpm exec playwright test -c playwright.backend.config.ts --grep SEC-04 | Two passed on the follow-up revision |
 | .sec00/.venv/Scripts/python.exe scripts/security/sec04-contracts.py | Three Schemathesis 4.36.4 cases and one ZAP 2.17.1 Requestor check passed |
 | node scripts/security/sec04-pool.cjs | One physical Prisma connection reused across seven transactions with a non-owner transaction role |
 
-The contract runner starts the built test API on an ephemeral loopback port. Set NODE_ENV=test and matching DATABASE_URL and TEST_DATABASE_URL for a migrated and seeded disposable freightos_test. It loads /docs-json and validates GET health, ready and billing/pricing with a one-second delay between calls. ZAP checks GET ready once and waits for passive processing. No spider, active scanning, fuzzing, authenticated scan, external target or raw report publication. These checks do not establish absence of vulnerabilities. All other contracts are outside this tool run. Hosted CI covers the final SQL and browser text fixtures added after targeted runs.
+The contract runner starts the built test API on an ephemeral loopback port. Set NODE_ENV=test and matching DATABASE_URL and TEST_DATABASE_URL for a migrated and seeded disposable freightos_test. It loads /docs-json and validates GET health, ready and billing/pricing with a one-second delay between calls. ZAP checks GET ready once and waits for passive processing. No spider, active scanning, fuzzing, authenticated scan, external target or raw report publication. These checks do not establish absence of vulnerabilities. All other contracts are outside this tool run. The follow-up API integration run passed 12 tests including SQL parameter binding. Hosted CI covers the browser text fixture.
 
 For the pool test run scripts/security/sec03-rls.sql with psql -X in a separate disposable sec03_rls_fixture, then set TEST_DATABASE_URL to its loopback URL and NODE_ENV=test. SET LOCAL ROLE sec03_reader with no ownership or bypass privilege isolates synthetic rows through commit, rollback and queued requests. The initial test connection owns the fixture. Production role separation, multi-connection deployment topology, process crashes and orphan recovery remain unverified. No production RLS adoption.
+
+## Independent review follow-up
+
+The a84434c review identified five browser calls outside the initial redirect change. All ten browser API call sites now share apps/web/src/lib/api-fetch.ts. It requires a same-origin API URL and refuses redirects. The non-API map asset is separate. A Playwright fixture returns a local 302 on readiness and checks that the browser shows the unavailable state and never requests the destination.
 
 ## Review
 
