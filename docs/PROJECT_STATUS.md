@@ -69,3 +69,7 @@ Rebuilt PostGIS and Valhalla. Local Trivy confirmed 20 new High matches reduced 
 ## 2026-12-26 · [SEC-03](security/SEC03.md)
 
 Tenant guard, cache and export changes ready for review. Local targeted checks passed. See the stacked PR for hosted CI.
+
+## 2026-12-26 · [SEC-04](security/SEC04.md)
+
+API and browser controls implemented on codex/sec-04. Local synthetic checks passed. Hosted outcomes and independent review are tracked on the stacked PR.

@@ -398,32 +398,61 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     }
   });
 
-  it('claims a queued export once and removes a staged ZIP when membership changes before publication', async t => {
+  it('redacts historic and new storage failures without publishing an export', async t => {
     const job = await prisma.dataExportJob.create({
-      data: { organizationId: orgAId, requestedById: userAId, expiresAt: new Date(Date.now() + 60000) },
+      data: { organizationId: orgAId, requestedById: userAId, expiresAt: new Date(Date.now() + 60000),
+        errorDetail: 'fixture private path' },
     });
-    const key = `org/${orgAId}/exports/${job.id}.zip`;
-    const where = { userId_organizationId: { userId: userAId, organizationId: orgAId } };
-    const storage = new LocalPrivateStorageProvider();
-    const put = storage.put.bind(storage);
-    const writes = t.mock.method(LocalPrivateStorageProvider.prototype, 'put', async (...args: Parameters<typeof put>) => {
-      assert.equal(args[0], key);
-      const result = await put(...args);
-      await prisma.organizationMembership.update({ where, data: { role: 'VIEWER' } });
-      return result;
+    const request = makeReq(orgAId, userAId, 'OWNER');
+    assert.equal((await portability.getExport(request, job.id)).errorDetail, 'EXPORT_ERROR');
+    t.mock.method(LocalPrivateStorageProvider.prototype, 'put', async () => {
+      throw new Error('fixture private path');
     });
-    try {
-      await Promise.all([1, 2].map(() => portability.processExportJob(job.id, orgAId, false)));
-      assert.equal(writes.mock.callCount(), 1);
-      const row = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job.id } });
-      assert.equal(row.status, 'FAILED');
-      assert.equal(row.attempts, 1);
-      assert.equal(row.errorDetail, 'EXPORT_ACCESS_REVOKED');
-      assert.equal(row.storageKey, null);
-      await assert.rejects(() => storage.get(key), { code: 'ENOENT' });
-    } finally {
-      writes.mock.restore();
-      await prisma.organizationMembership.update({ where, data: { role: 'OWNER' } });
-    }
+    await portability.processExportJob(job.id, orgAId, false);
+    const row = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job.id } });
+    assert.equal(row.status, 'FAILED');
+    assert.equal(row.errorDetail, 'EXPORT_ERROR');
+    assert.equal(row.storageKey, null);
+    await assert.rejects(() => portability.downloadExport(request, job.id, makeRes()), { status: 404 });
   });
+
+  for (const failedCleanup of [false, true]) {
+    it(`claims an export once and handles revoked ZIP cleanup (failure=${failedCleanup})`, async t => {
+      const job = await prisma.dataExportJob.create({
+        data: { organizationId: orgAId, requestedById: userAId, expiresAt: new Date(Date.now() + 60000) },
+      });
+      const key = `org/${orgAId}/exports/${job.id}.zip`;
+      const where = { userId_organizationId: { userId: userAId, organizationId: orgAId } };
+      const storage = new LocalPrivateStorageProvider();
+      const remove = storage.delete.bind(storage);
+      if (failedCleanup) {
+        t.mock.method(LocalPrivateStorageProvider.prototype, 'delete', async () => { throw new Error('fixture'); });
+      }
+      const put = storage.put.bind(storage);
+      const writes = t.mock.method(LocalPrivateStorageProvider.prototype, 'put', async (...args: Parameters<typeof put>) => {
+        assert.equal(args[0], key);
+        const result = await put(...args);
+        await prisma.organizationMembership.update({ where, data: { role: 'VIEWER' } });
+        return result;
+      });
+      try {
+        await Promise.all([1, 2].map(() => portability.processExportJob(job.id, orgAId, false)));
+        assert.equal(writes.mock.callCount(), 1);
+        const row = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job.id } });
+        assert.equal(row.status, 'FAILED');
+        assert.equal(row.attempts, 1);
+        assert.equal(row.errorDetail, failedCleanup ? 'EXPORT_REVOKED_CLEANUP_REQUIRED' : 'EXPORT_ACCESS_REVOKED');
+        assert.equal(row.storageKey, null);
+        if (failedCleanup) {
+          await assert.rejects(() => portability.downloadExport(makeReq(orgAId, userAId), job.id, makeRes()), { status: 404 });
+        } else {
+          await assert.rejects(() => storage.get(key), { code: 'ENOENT' });
+        }
+      } finally {
+        writes.mock.restore();
+        if (failedCleanup) await remove(key);
+        await prisma.organizationMembership.update({ where, data: { role: 'OWNER' } });
+      }
+    });
+  }
 });

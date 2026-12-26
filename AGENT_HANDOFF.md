@@ -866,3 +866,7 @@ SEC-03 initial checkpoint expands the existing API unit test to cover all six or
 ## 2026-12-26 · [SEC-03](docs/security/SEC03.md)
 
 D:/fos-sec00, codex/sec-03 stacked on #57 at 3a0d56a34fef28cc061b7add78ce80a9826279e7. Review required. Reuse the private toolchain and retain SEC-09 NO-GO. No SEC-04 work.
+
+## 2026-12-26 · [SEC-04](docs/security/SEC04.md)
+
+Codex in D:/fos-sec00 on codex/sec-04 stacked on #74 at 9066db79f4d0c00b17ed7512066cf425370e909c. See the report for tests and residual risks. Verify hosted CI and independent review on the PR. Preserve SEC-09 NO-GO. No SEC-05 work.

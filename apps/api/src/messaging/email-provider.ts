@@ -76,6 +76,7 @@ export class ResendEmailProvider implements TransactionalEmailProvider {
 
     const res = await this.fetcher(`${this.baseUrl}/emails`, {
       method: 'POST',
+      redirect: 'error',
       headers,
       body: JSON.stringify({
         from: this.options.fromAddress,
@@ -133,6 +134,7 @@ export class WebhookEmailProvider implements TransactionalEmailProvider {
 
     const res = await this.fetcher(this.options.webhookUrl, {
       method: 'POST',
+      redirect: 'error',
       headers,
       body: JSON.stringify({
         from: this.options.fromAddress,

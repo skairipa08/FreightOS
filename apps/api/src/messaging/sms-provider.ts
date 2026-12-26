@@ -87,6 +87,7 @@ export class NetgsmSmsProvider implements SmsProvider {
     const normalizedPhone = message.to.replace(/[^\d+]/g, '').replace(/^\+/, '');
     const res = await this.fetcher(this.endpointUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: `Basic ${basicAuth}`,
         'Content-Type': 'application/json',
@@ -155,6 +156,7 @@ export class TwilioSmsProvider implements SmsProvider {
       `${this.baseUrl}/2010-04-01/Accounts/${encodeURIComponent(this.options.accountSid)}/Messages.json`,
       {
         method: 'POST',
+        redirect: 'error',
         headers: {
           Authorization: `Basic ${basicAuth}`,
           'Content-Type': 'application/x-www-form-urlencoded',

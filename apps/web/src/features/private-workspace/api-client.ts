@@ -21,7 +21,7 @@ export async function request<T>(path: string, responseSchema: z.ZodType<T> | nu
   let response: Response;
   try {
     response = await fetch('/api/v1' + path, {
-      method, headers, credentials: 'same-origin', cache: 'no-store', signal,
+      method, headers, redirect: 'error', credentials: 'same-origin', cache: 'no-store', signal,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (error) {

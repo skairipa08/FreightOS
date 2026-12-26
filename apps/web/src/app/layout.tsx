@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { BRAND_CONFIG } from '@freightos/contracts';
 import './globals.css';
+// Each document must be rendered with the nonce from this request.
+export const dynamic = 'force-dynamic';
 const version = process.env.NODE_ENV === 'development' ? process.env.FREIGHTOS_VERSION : undefined;
 export const metadata: Metadata = {
   title: version

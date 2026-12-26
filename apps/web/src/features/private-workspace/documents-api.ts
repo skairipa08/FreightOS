@@ -454,6 +454,7 @@ export async function uploadDocumentBytes(params: {
       'X-Organization-Id': organizationId,
     },
     credentials: 'same-origin',
+    redirect: 'error',
     cache: 'no-store',
     body: new Blob([arrayCopy], { type: mimeType }),
   });
@@ -502,6 +503,7 @@ export async function downloadDocumentByToken(params: {
   const response = await fetch(params.downloadUrl, {
     method: 'GET',
     credentials: 'same-origin',
+    redirect: 'error',
     cache: 'no-store',
   });
   if (!response.ok) {
@@ -542,6 +544,7 @@ export async function downloadCmrPdf(params: {
       'X-Organization-Id': params.organizationId,
     },
     credentials: 'same-origin',
+    redirect: 'error',
     cache: 'no-store',
   });
   if (!response.ok) {
@@ -561,6 +564,7 @@ export async function downloadCmrPdf(params: {
 export async function fetchPublicTracking(token: string, signal?: AbortSignal) {
   const response = await fetch(`/api/v1/tracking/${encodeURIComponent(token)}`, {
     method: 'GET',
+    redirect: 'error',
     headers: { Accept: 'application/json' },
     cache: 'no-store',
     signal,

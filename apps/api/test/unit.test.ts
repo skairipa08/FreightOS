@@ -1,3 +1,7 @@
+import type { Response } from 'express';
+import { sendError, validInputShape, validQuery } from '../src/http';
+import { WebhookEmailProvider } from '../src/messaging/email-provider';
+import { TwilioSmsProvider } from '../src/messaging/sms-provider';
 import { randomBytes } from 'node:crypto';
 import { screenPassword } from '../src/password-policy';
 import { clientBucket } from '../src/identity-limit';
@@ -216,4 +220,52 @@ test('new password bounds count Unicode code points for all three flows', () => 
   const broken = 'a'.repeat(15) + '\ud800';
   assert.equal(changePasswordSchema.safeParse({ currentPassword: 'prior', password: broken,
     passwordConfirmation: broken }).success, false);
+});
+
+test('SEC-04 bounds nested inputs, reserved names, query cardinality and public error fields', () => {
+  assert.equal(validInputShape({ constructorLabel: 'fixture', rows: [{ cost: '12.50' }] }), true);
+  for (const name of ['__proto__', 'prototype', 'constructor']) {
+    assert.equal(validInputShape([{ [name]: 'fixture' }]), false);
+    assert.equal(validQuery('/?' + name + '=fixture'), false);
+  }
+  assert.equal(validInputShape([1, 2], 3), true);
+  assert.equal(validInputShape([1, 2, 3], 3), false);
+  assert.equal(validInputShape(Array.from({ length: 33 }).reduce<unknown>(value => [value], 1)), false);
+  assert.equal(validInputShape({ cost: Infinity }), false);
+  assert.equal(validQuery('/?' + 'a=1&'.repeat(100)), true);
+  assert.equal(validQuery('/?' + 'a=1&'.repeat(101)), false);
+  assert.equal(validQuery('/' + 'a'.repeat(8192)), false);
+  let output: unknown;
+  const response = { status() { return this; }, json(body: unknown) { output = body; } };
+  sendError(response as unknown as Response, 'fixture', 500, undefined, { code: 'INTERNAL', message: 'private fixture' });
+  assert.doesNotMatch(JSON.stringify(output), /private fixture/);
+  sendError(response as unknown as Response, 'fixture', 400, ['items.0', 'unsafe\nfield', 'x'.repeat(120)]);
+  assert.deepEqual((output as { fields: string[] }).fields, ['items.0']);
+});
+
+test('SEC-04 permits configured HTTPS and local routing gateways only', () => {
+  const config = (url: string) => readConfig({ DATABASE_URL: 'postgresql://localhost/freightos_test', CUSTOM_ROUTING_BASE_URL: url });
+  for (const url of ['http://127.0.0.1:8077', 'http://valhalla-gateway:8077', 'https://routing.example.test/v1']) {
+    assert.equal(config(url).routing.customBaseUrl, url);
+  }
+  for (const url of ['file:///fixture', 'http://routing.example.test', 'https://user@routing.example.test',
+    'https://192.0.2.1', 'https://routing.example.test/?x=y']) assert.throws(() => config(url));
+});
+
+test('SEC-04 messaging refuses redirects and rejects non-HTTPS webhook configuration', async () => {
+  const env = { DATABASE_URL: 'postgresql://localhost/freightos_test' };
+  assert.throws(() => readConfig({ ...env, EMAIL_WEBHOOK_URL: 'http://mail.example.test/send' }));
+  assert.throws(() => readConfig({ ...env, CUSTOM_ROUTING_BASE_URL: 'http://localhost:8100' }));
+  const custom = readConfig({ ...env, VALHALLA_PORT: '8100', CUSTOM_ROUTING_BASE_URL: 'http://localhost:8100' });
+  assert.equal(custom.routing.customBaseUrl, 'http://localhost:8100');
+  const fetcher: typeof fetch = async (_url, options) => {
+    assert.equal(options?.redirect, 'error');
+    throw new Error('offline fixture');
+  };
+  const email = new WebhookEmailProvider({
+    webhookUrl: 'https://mail.example.test/send', fromAddress: 'test@example.test', fetcher,
+  });
+  const sms = new TwilioSmsProvider({ accountSid: 'fixture', authToken: 'fixture', fromNumber: '+15005550006', fetcher });
+  await assert.rejects(email.send({ to: 'user@example.test', subject: 'fixture', text: 'fixture', kind: 'verify' }), /offline fixture/);
+  await assert.rejects(sms.send({ to: '+15005550006', body: 'fixture' }), /offline fixture/);
 });

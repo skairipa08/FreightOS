@@ -97,3 +97,7 @@ Validate database cutover, signed runtime provenance and all remaining image fin
 ## 2026-12-26 · [SEC-03](security/SEC03.md)
 
 RLS adoption remains deferred pending transaction-local context and non-owner deployment validation. No release approval.
+
+## 2026-12-26 · [SEC-04](security/SEC04.md)
+
+Retain deployment verification for egress, crash recovery, pool topology and release provenance.

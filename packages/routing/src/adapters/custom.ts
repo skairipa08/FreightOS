@@ -72,7 +72,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     let detail = '';
     try {
       const body = (await res.json()) as { error?: string };
-      if (typeof body?.error === 'string' && body.error.length > 0 && body.error.length <= 120) {
+      if (typeof body?.error === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(body.error)) {
         detail = `: ${body.error}`;
       }
     } catch {
