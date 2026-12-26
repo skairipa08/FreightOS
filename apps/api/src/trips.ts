@@ -71,7 +71,11 @@ class Trips {
       const response = await fetch('http://127.0.0.1:8077/progress', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
         signal: AbortSignal.timeout(3000),
-        body: JSON.stringify({ fix, profile: route?.vehicleProfile, geometry: selected.legs[0].geometry }),
+        body: JSON.stringify({
+          fix: fix ? { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, recordedAt: fix.recordedAt } : null,
+          profile: route?.vehicleProfile,
+          geometry: selected.legs[0].geometry,
+        }),
       });
       return response.ok ? tripProgress.safeParse(await response.json()).data ?? null : null;
     } catch { return null; }

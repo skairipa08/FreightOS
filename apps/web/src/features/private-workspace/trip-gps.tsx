@@ -1,13 +1,60 @@
 import { useEffect, useRef, useState } from 'react';
-import { routeCalculateResponseSchema, tripLocation, type Trip, type LocationUpdate } from '@freightos/contracts';
+import { z } from 'zod';
+import {
+  routeCalculateResponseSchema,
+  routeSnapshotSummarySchema,
+  tripLocation,
+  type Trip,
+  type LocationUpdate,
+} from '@freightos/contracts';
 import { Button } from '@/components/ui/button';
+import { isGpsFixFresh, validateContinuousLineCoords } from '@/components/map/map-config';
 import { useWorkspaceRequest } from './workspace-request';
 import { useMarketCopy } from './marketplace-copy';
 import { PilotMap } from './pilot-map';
 
+const snapshotListSchema = z.object({
+  page: z.number().int(),
+  limit: z.number().int(),
+  total: z.number().int(),
+  items: z.array(routeSnapshotSummarySchema),
+});
+
+type SavedTripRoute = {
+  alternativeId: string;
+  legs: { geometry: [number, number][] }[];
+};
+
+function extractValidAlternatives(
+  res: typeof routeCalculateResponseSchema._output,
+): { alternatives: SavedTripRoute[]; selectedId?: string } {
+  const alternatives = res.alternatives
+    .map(alt => {
+      const legs = alt.legs
+        .map(leg => {
+          const validated = validateContinuousLineCoords(leg.geometry);
+          return validated ? { geometry: validated } : null;
+        })
+        .filter((leg): leg is { geometry: [number, number][] } => leg !== null);
+      return {
+        alternativeId: alt.alternativeId,
+        legs,
+      };
+    })
+    .filter(alt => alt.legs.length > 0);
+  const selectedId =
+    res.selectedAlternativeId && alternatives.some(a => a.alternativeId === res.selectedAlternativeId)
+      ? res.selectedAlternativeId
+      : alternatives[0]?.alternativeId;
+  return { alternatives, selectedId };
+}
+
 export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispatch: boolean; organizationId: string }) {
   const { id, snapshot } = trip;
   const [route, setRoute] = useState<'idle' | 'busy' | 'saved' | 'missing'>('idle');
+  const [routeAlternatives, setRouteAlternatives] = useState<SavedTripRoute[]>([]);
+  const [selectedAltId, setSelectedAltId] = useState<string | undefined>(undefined);
+  const [sampleNowMs, setSampleNowMs] = useState<number>(0);
   const request = useWorkspaceRequest();
   const { tr } = useMarketCopy();
   const path = '/trips/' + id + '/location';
@@ -20,17 +67,44 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
     const refresh = async () => {
       try {
         const result = await request(path, tripLocation, { organizationId, signal: abort.signal });
-        if (!abort.signal.aborted) setView(result);
+        if (!abort.signal.aborted) {
+          setView(result);
+          setSampleNowMs(Date.now());
+        }
       } catch {
         if (!abort.signal.aborted) { setView(undefined); stop.current?.(); }
       }
     };
+    const loadSavedRoute = async () => {
+      try {
+        const list = await request('/routing/snapshots?limit=20', snapshotListSchema, {
+          organizationId,
+          signal: abort.signal,
+        });
+        const match = list.items.find(item => item.tripId === id);
+        if (!match || abort.signal.aborted) return;
+        const snap = await request(
+          `/routing/snapshots/${encodeURIComponent(match.id)}`,
+          routeCalculateResponseSchema,
+          { organizationId, signal: abort.signal },
+        );
+        if (abort.signal.aborted) return;
+        const extracted = extractValidAlternatives(snap);
+        if (extracted.alternatives.length > 0) {
+          setRouteAlternatives(extracted.alternatives);
+          setSelectedAltId(extracted.selectedId);
+        }
+      } catch {
+        // Explicit UNAVAILABLE state is shown when no authorized route snapshot exists.
+      }
+    };
     void refresh();
+    void loadSavedRoute();
     const timer = setInterval(refresh, 15000);
     const cleanup = () => stop.current?.();
     window.addEventListener('pagehide', cleanup);
     return () => { abort.abort(); clearInterval(timer); window.removeEventListener('pagehide', cleanup); cleanup(); };
-  }, [path, organizationId, request]);
+  }, [path, id, organizationId, request]);
   async function plan() {
     setRoute('busy');
     try {
@@ -43,6 +117,11 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
           preferredProvider: 'CUSTOM', allowFallbackProvider: false, avoidFerry: true,
         },
       });
+      const extracted = extractValidAlternatives(res);
+      if (extracted.alternatives.length > 0) {
+        setRouteAlternatives(extracted.alternatives);
+        setSelectedAltId(extracted.selectedId);
+      }
       setRoute(res.snapshotId && res.alternatives.some(a => a.warnings.includes('MARMARA_OSM_UNVERIFIED')) ? 'saved' : 'missing');
     } catch { setRoute('missing'); }
   }
@@ -63,7 +142,10 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
         try {
           const result = await send({ lat: coords.latitude, lng: coords.longitude,
             accuracy: coords.accuracy, recordedAt: new Date(timestamp).toISOString() });
-          if (!closed) setView(result);
+          if (!closed) {
+            setView(result);
+            setSampleNowMs(Date.now());
+          }
         } catch { fail(); } finally { busy = false; }
       }, fail, { timeout: 12000, maximumAge: 0, enableHighAccuracy: true });
     }
@@ -78,7 +160,24 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
     };
     setError(false); setSharing(true); sample();
   }
+  // Strict freshness: require 0 <= ageMs <= 90_000 (reject future-dated & stale), preferring server receivedAt.
+  const isFreshLiveFix = isGpsFixFresh(view?.fix, sampleNowMs, 90_000);
+
   if (!view) return null;
+  const hasRouteGeometry = routeAlternatives.length > 0;
+  const statusBadge: { tone: 'info' | 'warning' | 'live' | 'error'; text: string } = isFreshLiveFix
+    ? {
+        tone: 'live',
+        text: hasRouteGeometry
+          ? tr('Canlı sürücü paylaşımı · Kayıtlı rota', 'Live driver share · Saved route', 'Live-Freigabe · Route')
+          : tr('Canlı sürücü paylaşımı · Rota geometrisi: UNAVAILABLE', 'Live driver share · Route geometry: UNAVAILABLE', 'Live-Freigabe · Route: UNAVAILABLE'),
+      }
+    : {
+        tone: 'info',
+        text: view.fix
+          ? tr('Kayıtlı son konum · Canlı GPS güncel değil', 'Last recorded position · Live GPS stale', 'Letzter Standort · Live-GPS veraltet')
+          : tr('Kayıtlı rota · Canlı GPS: UNAVAILABLE', 'Saved route · Live GPS: UNAVAILABLE', 'Gespeicherte Route · Live-GPS: UNAVAILABLE'),
+      };
   return <section>
     <h3>{tr('Araç konumu', 'Vehicle position', 'Fahrzeugposition')}</h3>
     {dispatch && snapshot.originCountry === 'TR' && snapshot.destinationCountry === 'TR' && <>
@@ -102,6 +201,15 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
         {Date.parse(view.fix.recordedAt) + view.progress.remainingMinutes * 60000 > Date.parse(trip.plannedDelivery)
           && <strong> · {tr('Gecikme riski','Delay risk','Verspätungsrisiko')}</strong>}</p>}
       {view.progress?.trafficDelay != null && <small>© TomTom · {tr('Örnek yol kesimi','Sampled segment','Straßenabschnitt')} +{view.progress.trafficDelay} min</small>}
-      <PilotMap point={view.fix} /></> : <p role="status">{tr('Güncel konum yok','No recent position','Kein aktueller Standort')}</p>}
+    </> : <p role="status">{tr('Güncel konum yok','No recent position','Kein aktueller Standort')}</p>}
+    {!hasRouteGeometry && <p role="status" data-testid="trip-route-unavailable">{tr('Rota geometrisi: UNAVAILABLE (kayıtlı rota anlık görüntüsü yok)', 'Route geometry: UNAVAILABLE (no saved route snapshot)', 'Routengeometrie: UNAVAILABLE')}</p>}
+    {(view.fix || hasRouteGeometry) && (
+      <PilotMap
+        routes={hasRouteGeometry ? routeAlternatives : undefined}
+        selected={selectedAltId}
+        point={view.fix ?? undefined}
+        statusBadge={statusBadge}
+      />
+    )}
   </section>;
 }

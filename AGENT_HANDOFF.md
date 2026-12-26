@@ -828,3 +828,38 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Korunan birleştirilmemiş dallar:** `origin/codex/kratos-lead-engine` (`431a13d` — önceki `bfed75a` kaydı güncellendi), `origin/global_localization_turkish_policy` (`e64ff41`), `origin/integration/master-stabilization-v1` (`bf3a553`).
 - **Doğrulama:** `pnpm build` (8/8, `web` 55/55), `pnpm typecheck`, `pnpm lint`, `pnpm test` (`185/185`), `format-tr.unit.test.mjs` (`1/1`), Python Valhalla (`9/9`) **PASS**. Docker Linux motoru kapalı olduğundan yerel Docker Valhalla/DB/E2E çalıştırılmadı.
 - **Kapı durumu:** `LIVE_DATA_PRODUCTION_GATE=false`, ticari yayın kararı **NO-GO**. Ayrıntılar: [FINAL-INTEGRATION-20261221.md](docs/audits/FINAL-INTEGRATION-20261221.md).
+
+### 2026-12-25T21:58:00+03:00 · Antigravity · MAP-01 · AVAILABLE
+
+- **Dal:** `real_world_3d_mapping` (taban: `2826ee7`).
+- **Durum:** Yerel demo **PASS**, üretim dağıtımı **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`, ODbL/CC-BY hukuki onayı ve canlı GPS/trafik/DEM açık).
+- **Tamamlananlar:**
+  - `infrastructure/map-tiles/build_vector_tiles.py` & `README.md`: Mevcut doğrulanmış Geofabrik `turkey-latest.osm.pbf` (`MD5: a1a01197...`) üzerinden `duzce-sakarya.pmtiles` (`18,99 MiB`, `12.028` tile, `z0–z15`, Git dışı `D:/FreightOS-map-data/`).
+  - Self-hosted Türkçe SIL OFL Noto Sans PBF glifler (`apps/web/public/map-fonts/`).
+  - HTTP Range Request PMTiles sunucusu (`/api/map-tiles/[file]`, `/api/map-tiles/health`) ve SSRF korumalı loopback Valhalla 3.9.3 proxy (`/api/map-routing/demo`).
+  - Birleşik `FreightOSMap` (2D/3D, 3D OSM binaları, lazy-loaded Three.js 3D eklemli TIR, oynatma/timeline/kamera takip) + `/map-demo`.
+  - Eski SVG `route-map.tsx` ve `/turkey-roads.geojson` tabanlı `pilot-map.tsx` değiştirildi; `overview.tsx`, `fleet.tsx`, `trips.tsx` entegre edildi.
+- **Doğrulama:** `node --test scripts/test-map-playback.mjs` (**8/8**), `pnpm --filter web lint` (**0/0**), `pnpm build` (**7/7**, 57/57 rota), `pnpm typecheck` (**12/12**), `pnpm test:e2e tests/e2e/map-demo.spec.ts` (**1/1**, 6 görsel kanıt `docs/screenshots/map-01/`).
+- **Bağımsız Denetim:** [docs/MAP_01_INDEPENDENT_AUDIT_TR.md](docs/MAP_01_INDEPENDENT_AUDIT_TR.md) (6 yüksek/kritik bulgu tespit edilip kapatıldı).
+- **Push / PR:** Yerel dalda tutuldu; kullanıcı onayı olmadan `main`'e merge veya push yapılmadı.
+
+### 2026-12-25T23:16:00+03:00 · Antigravity · MAP-01-FIX · REVIEW_REQUIRED
+
+- **Dal:** `real_world_3d_mapping` (önceki: `fe08247`).
+- **Yapılanlar:** Güvenlik sertleştirmesi (`map-security.ts`, symlink/Range/CSRF/413/429), MapLibre in-place tema/3D güncellemeleri (`data-map-init-count === "1"`), jenerik `CorridorPreviewCard` yerine yetkili `OperationsDataMap` (`overview`, `fleet`, `trips`), ara durak/tam koordinat rotası, `windows-dev.ps1` map/Valhalla sağlık kontrolleri, Marmara/Türkiye dokümantasyonu ve performans ölçümleri (`61.2 FPS`, `0 px` mobil taşma).
+- **Testler:** Birim **8/8**, `web lint` **0/0**, `pnpm build` **7/7**, `pnpm typecheck` **12/12**, `tests/e2e/map-demo.spec.ts` **1/1**.
+- **GitHub:** Dal `origin/real_world_3d_mapping` üzerine gönderiliyor ve taslak PR açılıyor. `main` dalına birleştirme yapılmadı; üretim kapıları **NO-GO**.
+
+### 2026-12-26T03:17:00+03:00 · Antigravity · MAP-01-FIX-02 · REVIEW_REQUIRED
+
+- **Dal / PR:** `real_world_3d_mapping` · Draft PR #68 (önceki HEAD `db27c93`).
+- **Tamamlananlar:** E2E test izolasyonu (4 bağımsız test, gövde ortası `test.skip` kaldırıldı), `overview.tsx` / `trip-gps.tsx` gerçek `RouteSnapshot` geometrisi entegrasyonu ve açık `UNAVAILABLE` durumu, `OperationsDataMap` dürüst rozet tonu (`info`/`warning`), `MAP_TRUST_PROXY` proxy sınırı + `PROCESS_LOCAL` kapsamlı hız sınırlama, Planetiler `0.12.0` digest sabitleme + disk ön kontrolü + `compact`/`ram`, PMTiles `?v=<sha12>` `immutable` / `active.pmtiles` `must-revalidate` önbellekleme (`409`, `If-Range`), somut kabul listesi ve rota fallback spesifikasyonu.
+- **Yerel Doğrulama:** `py_compile` **PASS**, birim **13/13 PASS** (`test-map-playback.mjs` + `test-map-security.mjs`), `web lint` **0/0**, `pnpm build` **7/7**, `pnpm typecheck` **12/12**, `tests/e2e/map-demo.spec.ts` **4/4 PASS (0 skipped)**, `pilot-readiness.spec.ts` + `routing.spec.ts` + `signature-design.spec.ts` **3/3 PASS**.
+- **Kapı:** `LIVE_DATA_PRODUCTION_GATE=false` (**NO-GO**); PR #68 taslakta tutuluyor, `main`'e merge yapılmadı.
+
+### 2026-12-26T03:46:00+03:00 · Antigravity · MAP-01-FIX-03 · REVIEW_REQUIRED
+
+- **Dal / PR:** `real_world_3d_mapping` · Draft PR #68 (önceki HEAD `9f98da1`).
+- **Tamamlananlar:** Bağımsız PMTiles & Valhalla hazır oluş kontrolü (`GET /api/map-routing/demo?probe=1`), katı rota geometrisi bütünlüğü (`validateContinuousLineCoords`, `splitValidLineSegments`, `joinContinuousLegs`, `422 DISCONNECTED_MULTI_STOP_GEOMETRY`, sürekli geometri yokken oynatma kilidi), tam origin CSRF kontrolü (şema+hostname+port + `MAP_TRUST_PROXY=true` tek başına güven sağlamaz dokümantasyonu), strict `0 <= ageMs <= 90_000` GPS tazeliği ve sunucu `receivedAt` damgası.
+- **Minimal Doğrulama:** `test-map-playback.mjs` + `test-map-security.mjs` (**15/15**), `@freightos/contracts build` + `api exec tsc` + `apps/api/dist/test/unit.test.js` (**6/6**), hedefli `eslint` (**0/0**), `web typecheck` (**PASS**). Tam E2E / tam monorepo build çalıştırılmadı.
+- **Kapı:** `LIVE_DATA_PRODUCTION_GATE=false` (**NO-GO**); PR #68 taslakta ve birleştirilmedi.

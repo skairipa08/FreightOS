@@ -176,6 +176,14 @@ Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu al�
 - **osmium-tool / pyosmium (`osmium==4.4.0`):** GPL-3.0 (`osmium-tool` ayrı CLI aracı olarak Docker imajında) / BSD-2-Clause (`pyosmium` Python bağlaması); yalnız yerel veri hazırlığında kullanılır, uygulamayla dağıtılmaz.
 - **Open-Meteo (`api.open-meteo.com` / `open-meteo/open-meteo`):** AGPLv3 / CC BY 4.0 — ücretsiz uç nokta **yalnız ticari olmayan izole geliştirme** şema doğrulamasında kullanılır (`DEMO_ONLY`); üretimde ticari abonelik veya self-hosted kurulum zorunludur.
 
+## MAP-01 · Self-Hosted Vektör Harita & PMTiles Altyapısı · 25 Aralık 2026
+
+- **[pmtiles](https://github.com/protomaps/PMTiles) 4.4.0:** BSD-3-Clause (`apps/web/package.json`). Tarayıcıda HTTP Range Request ile vektör tile protokolü.
+- **[Planetiler](https://github.com/onthegomap/planetiler) 0.12.0:** Apache-2.0 (DockerCLI ile yerel tile üretimi; uygulamayla dağıtılmaz).
+- **[OpenMapTiles](https://github.com/openmaptiles/openmaptiles) vektör tile şeması:** CC-BY-4.0 (`© OpenMapTiles © OpenStreetMap contributors` atfı zorunludur).
+- **Noto Sans PBF glif fontları (`apps/web/public/map-fonts/`, `protomaps/basemaps-assets`):** SIL OFL 1.1 (`Noto Sans Regular` & `Noto Sans Medium`, Türkçe glif aralıkları dahil).
+- **Geofabrik Türkiye OSM (`duzce-sakarya.pmtiles` yerel arşivi):** ODbL-1.0 (`D:/FreightOS-map-data/`, Git dışında tutulur).
+
 ## LD-03/04 · Ulusal Geçiş ve Yakıt Kaynakları (yeni npm bağımlılığı eklenmedi)
 
 - **KGM & YİD 2026 Resmî PDF Tarifeleri (20 belge, `www.kgm.gov.tr`):** Resmî kamu tarifesi (KDV dahil). Ham PDF'ler depoya gömülmez; SHA-256 kanıt manifesti [`kaynaklar/LD-03_04/kgm-2026-provenance-manifest.json`](../kaynaklar/LD-03_04/kgm-2026-provenance-manifest.json) altında tutulur.
