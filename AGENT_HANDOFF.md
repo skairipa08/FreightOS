@@ -862,3 +862,7 @@ D:/fos-sec00 on codex/sec-02, PR #57. Verify both CI checks and independent revi
 Codex in D:/fos-sec00 switched to codex/sec-03 from independently accepted SEC-02-FIX-3 at 3a0d56a34fef28cc061b7add78ce80a9826279e7. PR #57 remains stacked on #56. Main 2826ee7376e62f5d3b221d2c31a98d29cd56da07 remains separate. [Quality](https://github.com/skairipa08/FreightOS/actions/runs/51884591510) and [Security](https://github.com/skairipa08/FreightOS/actions/runs/51884591521) passed for #57. Agent acceptance does not replace required GitHub approval.
 
 SEC-03 initial checkpoint expands the existing API unit test to cover all six organization roles and 23 permissions. Product inventory items 46, 67 and 104 and the corresponding product tree entries cover fleet location, document sharing and per-user authorization. pnpm --filter api exec tsc, pnpm --filter api exec eslint test/unit.test.ts and node --test apps/api/dist/test/unit.test.js passed (12 tests). These checks exercise the role table only. The SEC-0.5 endpoint inventory predates this branch. Route-level authorization, independent tenants, shared marketplace flows, revocation, object/field filtering, files, exports, background work and pooled RLS evaluation still need SEC-03 evidence. No runtime policy change or production access.
+
+## 2026-12-26 · [SEC-03](docs/security/SEC03.md)
+
+D:/fos-sec00, codex/sec-03 stacked on #57 at 3a0d56a34fef28cc061b7add78ce80a9826279e7. Review required. Reuse the private toolchain and retain SEC-09 NO-GO. No SEC-04 work.

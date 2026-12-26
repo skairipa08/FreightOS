@@ -318,3 +318,7 @@ PR #57 addresses shared account throttling, personal MFA after membership remova
 ## 2026-12-26 · [SEC-02-FIX-3](security/SEC02_FIX_3.md)
 
 PostGIS now requires fresh Alpine storage or logical restore. Valhalla retains Python 3.12 and the 3.9.3 engine.
+
+## 2026-12-26 · [SEC-03](security/SEC03.md)
+
+Organization access uses an immutable membership context. Background export checks the requesting membership and route calculations use a tenant-bound memory cache.

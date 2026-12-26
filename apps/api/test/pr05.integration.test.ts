@@ -355,7 +355,21 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
 
     // Wrong-tenant download MUST fail with 404
     const resB = makeRes();
-    await assert.rejects(() => portability.downloadExport(reqB, exportJob.id, resB));
+    await assert.rejects(() => portability.downloadExport(reqB, exportJob.id, resB), { status: 404 });
+    assert.equal((await portability.listExports(reqB)).some(row => row.id === exportJob.id), false);
+    await assert.rejects(() => portability.getExport(reqB, exportJob.id), { status: 404 });
+    await assert.rejects(() => portability.retryExportJob(reqB, exportJob.id), { status: 404 });
+    const queued = await prisma.dataExportJob.create({
+      data: { organizationId: orgAId, requestedById: userBId, expiresAt: new Date(Date.now() + 60000) },
+    });
+    await portability.processExportJob(queued.id, orgBId);
+    const state = () => prisma.dataExportJob.findUniqueOrThrow({ where: { id: queued.id } });
+    assert.equal((await state()).status, 'QUEUED');
+    await portability.processExportJob(queued.id, orgAId);
+    const blocked = await state();
+    assert.equal(blocked.status, 'FAILED');
+    assert.equal(blocked.errorDetail, 'EXPORT_ACCESS_REVOKED');
+    assert.equal(blocked.storageKey, null);
 
     // Owner tenant downloads valid ZIP with all required files
     const resA = makeRes();

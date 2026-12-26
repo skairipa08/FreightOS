@@ -63,3 +63,13 @@ See [SEC-02-FIX](SEC02_FIX.md) for limits and [SEC-09](SEC09_RELEASE_BLOCKERS.md
 ## 2026-12-26 · [SEC-02-FIX-3](SEC02_FIX_3.md)
 
 SEC02-18 · High · CWE-1104. All 20 new runtime matches cleared locally. Release still blocks the 30 inherited gosu matches.
+
+## 2026-12-26 · [SEC-03](SEC03.md)
+
+| ID | Severity | Evidence and risk | Remediation and regression |
+|---|---|---|---|
+| SEC03-01 | High · CWE-862 · ASVS V8 | packages/routing/src/engine.ts:1576. Reusing route economics across organizations can misattribute costs. | Include tenant in engine cache identity and skip restricted reads. routing.unit.test.ts requires a cold second tenant and independent warm hits. |
+| SEC03-02 | High · CWE-863 · ASVS V8 | apps/api/src/data-portability.ts:705. Queued private exports must not retain removed requester privileges. | Check active team permission before work, storage and publication, qualify mutations by tenant and reauthorize downloads. pr05.integration.test.ts covers a nonmember requester, unrelated tenant and valid owner. |
+| SEC03-03 | Medium · CWE-367 · ASVS V8 | apps/api/src/authorization.ts:107. Membership changes during asynchronous guard work can leave a stale decision. | Immutable scope and a final live role comparison. integration.test.ts covers downgrade and removal in the same session. Later changes still require transactional checks. |
+
+All three changes are implemented with local synthetic regression evidence. No production exploitation or customer impact inferred.

@@ -13,6 +13,8 @@ import type { Role } from '@freightos/contracts';
 import { readConfig } from '../src/config';
 
 test('SEC-03 organization role decisions cover every permission', () => {
+  assert.equal(permits('UNKNOWN' as Role, 'read'), false);
+  assert.equal(permits('OWNER', 'UNKNOWN' as Permission), false);
   const roles: Record<Role, true> = {
     OWNER: true, ADMIN: true, DISPATCHER: true, ACCOUNTANT: true, DRIVER: true, VIEWER: true,
   };

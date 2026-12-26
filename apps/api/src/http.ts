@@ -7,7 +7,7 @@ import pino from 'pino';
 export interface ApiRequest extends Request {
   requestId: string;
   session?: { id: string; userId: string; email: string; expiresAt: Date };
-  scope?: { userId: string; organizationId: string; role: Role };
+  readonly scope?: Readonly<{ userId: string; organizationId: string; role: Role }>;
 }
 
 export class SchemaPipe<T> implements PipeTransform {

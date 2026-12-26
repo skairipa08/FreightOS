@@ -1572,10 +1572,11 @@ export class TruckRoutingEngine {
       }
       liveDynamicKey = `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
     }
-    const cacheKey = `${baseCacheKey}:dyn=${liveDynamicKey}`;
+    // A cached alternative includes the caller's economic calculations.
+    const cacheKey = JSON.stringify([options.tenantId, baseCacheKey, liveDynamicKey]);
 
-    const cached = await this.cache.get(cacheKey, nowMs);
-    if (cached && !options.finance?.restrictedByRole) {
+    const cached = redact ? null : await this.cache.get(cacheKey, nowMs);
+    if (cached) {
       return {
         ...cached,
         cacheHit: true,

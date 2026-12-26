@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Inject, Injectable, 
 import { Database, DatabaseModule } from './database';
 import { recordMeterEvent } from './unit-economics';
 import { Reflector } from '@nestjs/core';
-import { idSchema, type Role } from '@freightos/contracts';
+import { idSchema, roleSchema, type Role } from '@freightos/contracts';
 import { CONFIG, ConfigModule, type Config } from './config';
 import { tokenDigest } from './account-tokens';
 import { SessionGuard, AuthModule, sensitiveRoles, sessionToken } from './auth';
@@ -26,6 +26,7 @@ const permissions: Record<Role, readonly Permission[]> = {
 };
 
 export function permits(role: Role, permission: Permission) {
+  if (!roleSchema.safeParse(role).success) return false;
   if (permission === 'delivery-proof' && role !== 'DRIVER') return permissions[role].includes('write');
   return permissions[role].includes(permission);
 }
@@ -41,7 +42,7 @@ export function FactorAccess() {
   return applyDecorators(SetMetadata(FACTOR_ACCESS, true), OrganizationAccess('trust-self'));
 }
 
-const PERMISSION = Symbol('PERMISSION');
+export const PERMISSION = Symbol('PERMISSION');
 
 @Injectable()
 class OrganizationGuard implements CanActivate {
@@ -57,7 +58,11 @@ class OrganizationGuard implements CanActivate {
       await this.audit.denied(request);
       throw new NotFoundException();
     }
-    request.scope = { userId, organizationId: organizationId.data, role };
+    // Audit and downstream handlers use the same server-resolved context.
+    Object.defineProperty(request, 'scope', {
+      enumerable: true, writable: false, configurable: false,
+      value: Object.freeze({ userId, organizationId: organizationId.data, role }),
+    });
     const permission = this.reflector.get<Permission>(PERMISSION, context.getHandler());
     if (!permits(role, permission)) {
       await this.audit.denied(request);
@@ -97,6 +102,11 @@ class OrganizationGuard implements CanActivate {
         sourceDate: new Date().toISOString(),
         isSharedOverhead: false,
       }).catch(() => undefined);
+    }
+    // The session, elevation and usage checks can yield to a membership change.
+    if (await this.memberships.role(userId, organizationId.data) !== role) {
+      await this.audit.denied(request);
+      throw new NotFoundException();
     }
     return true;
   }

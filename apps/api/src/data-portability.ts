@@ -618,7 +618,7 @@ export class DataPortabilityService {
       }
 
       const updated = await tx.dataImportJob.update({
-        where: { id: job.id },
+        where: { id: job.id, organizationId },
         data: { status: 'COMMITTED', committedRows: committed, committedAt: new Date() },
       });
       await this.audit.record(request, 'DATA_IMPORT_COMMITTED', { resourceId: job.id }, tx);
@@ -682,7 +682,7 @@ export class DataPortabilityService {
         operationConflict('EXPORT_MAX_ATTEMPTS', 'Maksimum yeniden deneme sayısına ulaşıldı.');
       }
       return tx.dataExportJob.update({
-        where: { id: existing.id },
+        where: { id: existing.id, organizationId },
         data: { status: 'QUEUED', errorDetail: null },
       });
     });
@@ -698,11 +698,19 @@ export class DataPortabilityService {
     if (!job || job.status === 'READY') return;
 
     await this.db.dataExportJob.update({
-      where: { id: job.id },
+      where: { id: job.id, organizationId },
       data: { status: 'PROCESSING', attempts: { increment: 1 } },
     });
 
+    const requireRequester = async (db: Pick<Prisma.TransactionClient, 'organizationMembership'>) => {
+      const member = await db.organizationMembership.findFirst({
+        where: { userId: job.requestedById, organizationId, user: { disabledAt: null } },
+        select: { role: true },
+      });
+      if (!member || !permits(member.role, 'team')) throw new Error('EXPORT_ACCESS_REVOKED');
+    };
     try {
+      await requireRequester(this.db);
       const [org, vehicles, drivers, trips, customers, financeEntries, estimates, billingEntries, documents] =
         await Promise.all([
           this.db.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { id: true, name: true } }),
@@ -858,11 +866,13 @@ export class DataPortabilityService {
       const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
       const fileName = `freightos-disa-aktarim-${organizationId.slice(0, 8)}-${job.id.slice(0, 8)}.zip`;
       const storageKey = `org/${organizationId}/exports/${job.id}.zip`;
+      await requireRequester(this.db);
       await this.storage.put(storageKey, zipBuf, 'application/zip');
 
       await this.db.$transaction(async tx => {
+        await requireRequester(tx);
         await tx.dataExportJob.update({
-          where: { id: job.id },
+          where: { id: job.id, organizationId },
           data: {
             status: 'READY',
             storageKey,
@@ -905,7 +915,7 @@ export class DataPortabilityService {
       const detail = err instanceof Error ? err.message.slice(0, 480) : 'EXPORT_ERROR';
       await this.db.$transaction(async tx => {
         await tx.dataExportJob.update({
-          where: { id: job.id },
+          where: { id: job.id, organizationId },
           data: { status: 'FAILED', errorDetail: detail },
         });
         await tx.auditLog.create({
@@ -924,7 +934,9 @@ export class DataPortabilityService {
   async downloadExport(request: ApiRequest, jobId: string, response: Response) {
     const organizationId = request.scope!.organizationId;
     const job = await this.db.dataExportJob.findFirst({ where: { id: jobId, organizationId } });
-    if (!job || !job.storageKey || !job.fileName) throw new NotFoundException();
+    if (!job || job.storageKey !== `org/${organizationId}/exports/${job.id}.zip` || !job.fileName) {
+      throw new NotFoundException();
+    }
     if (job.status !== 'READY') {
       operationConflict('EXPORT_NOT_READY', 'Dışa aktarma arşivi henüz hazır değil.');
     }
@@ -932,9 +944,9 @@ export class DataPortabilityService {
       operationConflict('EXPORT_EXPIRED', 'Dışa aktarma arşivinin indirme süresi dolmuş.');
     }
     const bytes = await this.storage.get(job.storageKey);
-    await this.db.$transaction(async tx => {
+    await this.store.write(request, 'team', async tx => {
       await tx.dataExportJob.update({
-        where: { id: job.id },
+        where: { id: job.id, organizationId },
         data: { downloadedAt: new Date(), downloadCount: { increment: 1 } },
       });
       await this.audit.record(request, 'DATA_EXPORT_DOWNLOADED', { resourceId: job.id }, tx);

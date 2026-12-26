@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { authorizationMatrix } from './authorization-matrix';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createApp } from '../src/app';
+import { Memberships } from '../src/memberships';
 import { Database } from '../src/database';
 import { buildXlsxBuffer } from '../src/data-portability-helpers';
 import supertest from 'supertest';
@@ -25,6 +29,10 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
   let app = await createApp();
   await app.listen(0, '127.0.0.1');
   t.after(async () => { await app.close(); });
+  await t.test('SEC-03 registered controller permissions match the reviewed matrix', () => {
+    const path = resolve(__dirname, '../../../../docs/security/SEC03_MATRIX.tsv');
+    assert.equal(authorizationMatrix(app), readFileSync(path, 'utf8').replace(/\r\n/g, '\n'));
+  });
   let db = app.get(Database);
   let server = supertest(app.getHttpServer());
 
@@ -198,6 +206,43 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     const stored = await db.freightListing.findUniqueOrThrow({ where: { id } });
     assert.equal(stored.cargo, cargo);
     assert.equal(stored.status, 'ACTIVE');
+  });
+
+  await t.test('SEC-03 resolves roles per organization and revokes access on the same session', async t => {
+    const user = await db.user.findUniqueOrThrow({ where: { email: 'owner@south.example.test' } });
+    const key = { userId: user.id, organizationId: north };
+    const where = { userId_organizationId: key };
+    const listings = api + '/freight-listings';
+    const read = (org: string) => server.get(listings + '?search=' + encodeURIComponent(cargo))
+      .set('Cookie', southCookie).set('X-Organization-Id', org);
+    const write = () => server.post(listings).set('Cookie', southCookie).set('Origin', origin)
+      .set('X-Organization-Id', north).send(input);
+    await read(north).expect(404);
+    await db.organizationMembership.create({ data: { ...key, role: 'VIEWER' } });
+    t.after(async () => { await db.organizationMembership.deleteMany({ where: key }); });
+    const [shared, own] = await Promise.all([read(north).expect(200), read(south).expect(200)]);
+    assert.equal(shared.body.total, 2);
+    assert.equal(own.body.total, 0);
+    await write().expect(403);
+    await db.organizationMembership.update({ where, data: { role: 'DISPATCHER' } });
+    const memberships = app.get(Memberships);
+    const lookup = memberships.role.bind(memberships);
+    const change = t.mock.method(memberships, 'role', async (uid: string, org: string) => {
+      const role = await lookup(uid, org);
+      if (uid === user.id && org === north && role === 'DISPATCHER') {
+        await db.organizationMembership.update({ where, data: { role: 'VIEWER' } });
+      }
+      return role;
+    });
+    try {
+      await write().expect(404);
+    } finally {
+      change.mock.restore();
+    }
+    await write().expect(403);
+    assert.equal((await read(north).expect(200)).body.total, 2);
+    await db.organizationMembership.delete({ where });
+    await Promise.all([read(north).expect(404), write().expect(404), read(south).expect(200)]);
   });
 
   await t.test('API yeniden başlatıldığında kayıt ve oturum kalıcıdır; arşiv ve audit atomiktir', async () => {
