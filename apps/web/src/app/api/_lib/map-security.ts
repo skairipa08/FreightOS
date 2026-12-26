@@ -5,25 +5,72 @@ import type { NextRequest } from 'next/server';
 const MAX_BUCKETS = 2048;
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
-/**
- * Extracts a bounded client identifier strictly for local rate-limit bucketing.
- */
-export function getClientKey(req: NextRequest, scope: string): string {
-  const fwd = req.headers.get('x-forwarded-for');
-  const firstHop = fwd ? fwd.split(',')[0]?.trim().slice(0, 64) : '';
-  const realIp = req.headers.get('x-real-ip')?.trim().slice(0, 64) ?? '';
-  const ip = firstHop || realIp || 'loopback';
-  return `${scope}:${ip}`;
+export interface RateLimitConfig {
+  /** Only honor proxy forwarding headers when explicitly deployed behind a trusted reverse proxy. */
+  trustProxy?: boolean;
+  /** Number of trusted proxy hops to peel from the right of X-Forwarded-For (default: 1). */
+  trustedProxyHops?: number;
 }
 
 /**
- * Bounded in-memory sliding-window rate limiter protecting local/self-hosted map endpoints.
+ * Resolves whether proxy forwarding headers may be trusted.
+ * Default is strictly `false` (fail-closed against client-spoofed X-Forwarded-For / X-Real-IP).
+ *
+ * NOTE: The in-memory limiter below is PROCESS_LOCAL (single Node instance).
+ * Multi-instance production deployments MUST enforce shared ingress-level rate limiting
+ * (e.g. Caddy, Nginx, Cloudflare, or API gateway) in front of this app.
+ */
+export function isTrustedProxyEnabled(cfg?: RateLimitConfig): boolean {
+  if (typeof cfg?.trustProxy === 'boolean') return cfg.trustProxy;
+  return process.env.MAP_TRUST_PROXY === 'true';
+}
+
+function getTrustedProxyHops(cfg?: RateLimitConfig): number {
+  const raw = cfg?.trustedProxyHops ?? Number(process.env.MAP_TRUSTED_PROXY_HOPS ?? 1);
+  if (!Number.isInteger(raw) || raw < 1 || raw > 10) return 1;
+  return raw;
+}
+
+/**
+ * Extracts a bounded client identifier with explicit trusted-proxy boundary enforcement.
+ * - When `MAP_TRUST_PROXY !== 'true'`, client-controlled `X-Forwarded-For` and `X-Real-IP`
+ *   headers are IGNORED so spoofed headers cannot rotate buckets or bypass limits.
+ * - When `MAP_TRUST_PROXY === 'true'`, peels `trustedProxyHops` entries from the RIGHT of
+ *   `X-Forwarded-For` (the hop appended by our trusted ingress, not attacker-prepended values).
+ */
+export function getClientKey(req: NextRequest, scope: string, cfg?: RateLimitConfig): string {
+  if (!isTrustedProxyEnabled(cfg)) {
+    return `${scope}:direct`;
+  }
+
+  const fwd = req.headers.get('x-forwarded-for');
+  if (fwd) {
+    const hops = fwd
+      .split(',')
+      .map(s => s.trim())
+      .filter(s => s.length > 0 && s.length <= 64);
+    if (hops.length > 0) {
+      const idx = Math.max(0, hops.length - getTrustedProxyHops(cfg));
+      return `${scope}:${hops[idx]}`;
+    }
+  }
+
+  const realIp = req.headers.get('x-real-ip')?.trim().slice(0, 64);
+  if (realIp) {
+    return `${scope}:${realIp}`;
+  }
+
+  return `${scope}:proxy-unknown`;
+}
+
+/**
+ * Bounded process-local sliding-window rate limiter protecting local/demo map endpoints.
  */
 export function checkRateLimit(
   key: string,
   limit: number,
   windowMs: number,
-): { allowed: boolean; retryAfterSec: number } {
+): { allowed: boolean; retryAfterSec: number; scope: 'PROCESS_LOCAL' } {
   const now = Date.now();
   if (buckets.size > MAX_BUCKETS) {
     for (const [k, v] of buckets) {
@@ -38,29 +85,38 @@ export function checkRateLimit(
   const existing = buckets.get(key);
   if (!existing || existing.resetAt <= now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return { allowed: true, retryAfterSec: 0 };
+    return { allowed: true, retryAfterSec: 0, scope: 'PROCESS_LOCAL' };
   }
 
   if (existing.count >= limit) {
     return {
       allowed: false,
       retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+      scope: 'PROCESS_LOCAL',
     };
   }
 
   existing.count += 1;
-  return { allowed: true, retryAfterSec: 0 };
+  return { allowed: true, retryAfterSec: 0, scope: 'PROCESS_LOCAL' };
+}
+
+/** Test-only helper to clear process-local limiter buckets between isolated tests. */
+export function resetRateLimitBucketsForTest(): void {
+  buckets.clear();
 }
 
 /**
  * Rejects cross-origin browser requests while allowing same-origin and direct server/CLI calls.
+ * Ignores `X-Forwarded-Host` unless `MAP_TRUST_PROXY === 'true'`.
  */
-export function isAllowedOrigin(req: NextRequest): boolean {
+export function isAllowedOrigin(req: NextRequest, cfg?: RateLimitConfig): boolean {
   const origin = req.headers.get('origin');
   if (!origin) return true;
   try {
     const parsedOrigin = new URL(origin);
-    const reqHost = req.headers.get('x-forwarded-host') || req.headers.get('host');
+    const reqHost = isTrustedProxyEnabled(cfg)
+      ? (req.headers.get('x-forwarded-host') || req.headers.get('host'))
+      : req.headers.get('host');
     if (!reqHost) return false;
     return parsedOrigin.host.toLowerCase() === reqHost.toLowerCase();
   } catch {

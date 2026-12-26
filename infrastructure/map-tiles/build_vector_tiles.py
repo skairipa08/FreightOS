@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -32,23 +33,32 @@ REGIONS: dict[str, dict[str, Any]] = {
         'label': 'Düzce – Sakarya Corridor (TR)',
         'bbox': [30.15, 40.55, 31.50, 41.15],
         'defaultMaxZoom': 15,
+        'minFreeDiskGb': 2.0,
+        'recommendedHeapGb': 2.0,
         'geofabrikSource': 'https://download.geofabrik.de/europe/turkey/turkey-latest.osm.pbf',
     },
     'marmara': {
         'label': 'Marmara Corridor (TR)',
         'bbox': [25.50, 39.00, 31.50, 42.20],
         'defaultMaxZoom': 14,
+        'minFreeDiskGb': 8.0,
+        'recommendedHeapGb': 3.0,
         'geofabrikSource': 'https://download.geofabrik.de/europe/turkey/turkey-latest.osm.pbf',
     },
     'turkey': {
         'label': 'Turkey Full (TR)',
         'bbox': [25.50, 35.80, 44.90, 42.20],
         'defaultMaxZoom': 14,
+        'minFreeDiskGb': 20.0,
+        'recommendedHeapGb': 6.0,
         'geofabrikSource': 'https://download.geofabrik.de/europe/turkey/turkey-latest.osm.pbf',
     },
 }
 
-PLANETILER_IMAGE = 'ghcr.io/onthegomap/planetiler:latest'
+# Pinned exact image digest (Planetiler 0.12.0 verified 2026-12-25) for reproducible builds.
+PLANETILER_VERSION = '0.12.0'
+PLANETILER_DIGEST = 'sha256:299c15ae274958c668d5b8fce4c162582becf7c944e7639865dc44006c996e2c'
+PLANETILER_IMAGE = f'ghcr.io/onthegomap/planetiler@{PLANETILER_DIGEST}'
 OSMIUM_IMAGE = 'freightos/valhalla-gateway:3.9.3'
 
 
@@ -80,14 +90,30 @@ def atomic_write_json(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def run_cmd(cmd: list[str]) -> float:
+def check_resources(region: str, data_root: Path, java_heap: str, force_low_resources: bool) -> None:
+    cfg = REGIONS[region]
+    data_root.mkdir(parents=True, exist_ok=True)
+    free_gb = shutil.disk_usage(data_root).free / (1024 ** 3)
+    min_gb = float(cfg['minFreeDiskGb'])
+    print(f'[preflight] region={region} free_disk={free_gb:.1f} GiB (min={min_gb:.1f} GiB) heap={java_heap}', flush=True)
+    if free_gb < min_gb and not force_low_resources:
+        raise RuntimeError(
+            f'Insufficient free disk on {data_root} ({free_gb:.1f} GiB < {min_gb:.1f} GiB required for {region}). '
+            'Free space or pass --force-low-resources to override.'
+        )
+
+
+def run_cmd(cmd: list[str]) -> tuple[float, str]:
     start = time.monotonic()
     print(f'[run] {" ".join(cmd)}', flush=True)
-    proc = subprocess.run(cmd, check=False)
+    proc = subprocess.run(cmd, check=False, text=True, capture_output=True)
     elapsed = time.monotonic() - start
+    combined = (proc.stdout or '') + (proc.stderr or '')
+    if combined:
+        print(combined, end='', flush=True)
     if proc.returncode != 0:
         raise RuntimeError(f'Command failed (exit {proc.returncode}): {" ".join(cmd)}')
-    return round(elapsed, 2)
+    return round(elapsed, 2), combined
 
 
 def build_dataset(args: argparse.Namespace) -> None:
@@ -126,6 +152,8 @@ def build_dataset(args: argparse.Namespace) -> None:
     pmtiles_filename = f'{args.region}.pmtiles'
     pmtiles_out = dataset_dir / pmtiles_filename
 
+    check_resources(args.region, data_root, args.java_heap, args.force_low_resources)
+
     clip_sec = 0.0
     input_pbf = source_pbf
     if args.region != 'turkey':
@@ -135,7 +163,7 @@ def build_dataset(args: argparse.Namespace) -> None:
             input_pbf = clipped_pbf
         else:
             bbox_str = ','.join(str(x) for x in bbox)
-            clip_sec = run_cmd([
+            clip_sec, _ = run_cmd([
                 'docker', 'run', '--rm',
                 '--entrypoint', 'osmium',
                 '-v', f'{docker_path(source_pbf.parent)}:/src:ro',
@@ -151,8 +179,10 @@ def build_dataset(args: argparse.Namespace) -> None:
             input_pbf = clipped_pbf
 
     bbox_arg = ','.join(str(x) for x in bbox)
-    nodemap_type = 'compact' if args.region in ('duzce-sakarya', 'marmara') else 'sortedtable'
-    storage_mode = 'ram' if args.region == 'duzce-sakarya' else 'mmap'
+    # Use `compact` + `ram` (never `array` + `mmap`, which triggers 112 GiB sparse-file expansion
+    # on Windows/Docker Desktop bind mounts). For full Turkey on low-RAM Linux hosts, pass `--storage-mode mmap`.
+    nodemap_type = 'compact'
+    storage_mode = args.storage_mode
     planetiler_cmd = [
         'docker', 'run', '--rm',
         '-e', f'JAVA_TOOL_OPTIONS=-Xmx{args.java_heap}',
@@ -176,7 +206,9 @@ def build_dataset(args: argparse.Namespace) -> None:
     else:
         planetiler_cmd.extend(['--download', '--only-fetch-wikidata=false'])
 
-    build_sec = run_cmd(planetiler_cmd)
+    build_sec, build_output = run_cmd(planetiler_cmd)
+    ver_match = re.search(r'Planetiler\s+([0-9]+\.[0-9]+\.[0-9]+)', build_output)
+    resolved_version = ver_match.group(1) if ver_match else PLANETILER_VERSION
 
     if not pmtiles_out.is_file() or pmtiles_out.stat().st_size == 0:
         raise RuntimeError(f'Expected PMTiles archive was not created: {pmtiles_out}')
@@ -190,7 +222,11 @@ def build_dataset(args: argparse.Namespace) -> None:
         'regionLabel': region_cfg['label'],
         'schema': 'openmaptiles',
         'generator': PLANETILER_IMAGE,
+        'generatorDigest': PLANETILER_DIGEST,
+        'resolvedGeneratorVersion': resolved_version,
         'generatorLicense': 'Apache-2.0',
+        'storageMode': storage_mode,
+        'nodemapType': nodemap_type,
         'pmtilesFile': pmtiles_filename,
         'pmtilesRelPath': f'datasets/{dataset_id}/{pmtiles_filename}',
         'pmtilesSizeBytes': pm_size,
@@ -288,6 +324,8 @@ def main() -> int:
     p_build.add_argument('--dataset-id')
     p_build.add_argument('--max-zoom', type=int)
     p_build.add_argument('--java-heap', default='2g')
+    p_build.add_argument('--storage-mode', choices=('ram', 'mmap'), default='ram')
+    p_build.add_argument('--force-low-resources', action='store_true')
     p_build.add_argument('--reuse-extract', action='store_true')
     p_build.add_argument('--download-sources', action='store_true')
     p_build.add_argument('--activate', action='store_true')

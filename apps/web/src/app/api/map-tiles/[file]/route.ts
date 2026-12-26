@@ -6,6 +6,7 @@ import type { NextRequest } from 'next/server';
 import {
   checkRateLimit,
   getClientKey,
+  isTrustedProxyEnabled,
   resolveContainedFile,
   SAFE_PMTILES_NAME_RE,
 } from '../../_lib/map-security';
@@ -23,11 +24,18 @@ function getDataRoot(): string {
   return resolve(/*turbopackIgnore: true*/ process.env.MAP_TILES_DATA_DIR || 'D:/FreightOS-map-data');
 }
 
+interface ResolvedActiveArchive {
+  path: string;
+  datasetId: string;
+  shaShort: string;
+  isMutableAlias: boolean;
+}
+
 /**
  * Strictly serves ONLY the active PMTiles archive declared in `active.json`
- * (or the `active.pmtiles` alias), with symlink-safe realpath containment.
+ * (or the `active.pmtiles` mutable alias), with symlink-safe realpath containment.
  */
-async function resolveActiveArchivePath(fileParam: string): Promise<string | null> {
+async function resolveActiveArchivePath(fileParam: string): Promise<ResolvedActiveArchive | null> {
   if (!SAFE_PMTILES_NAME_RE.test(fileParam)) return null;
   const dataRoot = getDataRoot();
   const activeJsonPath = resolveContainedFile(dataRoot, 'active.json');
@@ -35,18 +43,32 @@ async function resolveActiveArchivePath(fileParam: string): Promise<string | nul
 
   try {
     const activeRaw = await readFile(/*turbopackIgnore: true*/ activeJsonPath, 'utf-8');
-    const active = JSON.parse(activeRaw) as { pmtilesFile?: string; pmtilesRelPath?: string };
+    const active = JSON.parse(activeRaw) as {
+      datasetId?: string;
+      pmtilesFile?: string;
+      pmtilesRelPath?: string;
+      pmtilesSha256?: string;
+    };
     if (
       typeof active.pmtilesRelPath !== 'string'
       || typeof active.pmtilesFile !== 'string'
+      || typeof active.pmtilesSha256 !== 'string'
       || !SAFE_PMTILES_NAME_RE.test(active.pmtilesFile)
     ) {
       return null;
     }
-    if (fileParam !== 'active.pmtiles' && fileParam !== active.pmtilesFile) {
+    const isMutableAlias = fileParam === 'active.pmtiles';
+    if (!isMutableAlias && fileParam !== active.pmtilesFile) {
       return null;
     }
-    return resolveContainedFile(dataRoot, active.pmtilesRelPath);
+    const realPath = resolveContainedFile(dataRoot, active.pmtilesRelPath);
+    if (!realPath) return null;
+    return {
+      path: realPath,
+      datasetId: typeof active.datasetId === 'string' ? active.datasetId : 'active',
+      shaShort: active.pmtilesSha256.slice(0, 12),
+      isMutableAlias,
+    };
   } catch {
     return null;
   }
@@ -56,7 +78,6 @@ function parseSingleRangeHeader(
   header: string,
   totalSize: number,
 ): { start: number; end: number } | 'invalid' {
-  // Reject multi-range headers cleanly to avoid multipart complexity and amplification
   if (header.includes(',')) return 'invalid';
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!match) return 'invalid';
@@ -93,6 +114,7 @@ async function handle(req: NextRequest, fileParam: string, headOnly: boolean): P
       headers: {
         'Content-Type': 'application/json',
         'Retry-After': String(rl.retryAfterSec),
+        'X-RateLimit-Scope': rl.scope,
       },
     });
   }
@@ -104,18 +126,31 @@ async function handle(req: NextRequest, fileParam: string, headOnly: boolean): P
     });
   }
 
-  const archivePath = await resolveActiveArchivePath(fileParam);
-  if (!archivePath) {
+  const resolved = await resolveActiveArchivePath(fileParam);
+  if (!resolved) {
     return new Response(JSON.stringify({ error: 'TILE_ARCHIVE_NOT_FOUND' }), {
       status: 404,
       headers: { 'Content-Type': 'application/json' },
     });
   }
 
+  // Reject mismatched immutable version query parameter so clients never mix byte ranges across datasets
+  const requestedVersion = req.nextUrl.searchParams.get('v');
+  if (requestedVersion && requestedVersion !== resolved.shaShort) {
+    return new Response(JSON.stringify({ error: 'DATASET_VERSION_MISMATCH' }), {
+      status: 409,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        'X-FreightOS-Dataset-Version': resolved.shaShort,
+      },
+    });
+  }
+
   let size: number;
   let mtimeMs: number;
   try {
-    const st = statSync(/*turbopackIgnore: true*/ archivePath);
+    const st = statSync(/*turbopackIgnore: true*/ resolved.path);
     if (!st.isFile() || st.size <= 0) throw new Error('Invalid file');
     size = st.size;
     mtimeMs = st.mtimeMs;
@@ -126,14 +161,24 @@ async function handle(req: NextRequest, fileParam: string, headOnly: boolean): P
     });
   }
 
-  const etag = `"${size.toString(16)}-${Math.floor(mtimeMs).toString(16)}"`;
+  // Strong content-tied ETag incorporating the archive SHA-256 prefix so swaps always invalidate ranges
+  const etag = `"${resolved.shaShort}-${size.toString(16)}-${Math.floor(mtimeMs).toString(16)}"`;
+  // Mutable alias MUST revalidate on every request; version-pinned URLs are safely immutable.
+  const isImmutable = !resolved.isMutableAlias && requestedVersion === resolved.shaShort;
+  const cacheControl = isImmutable
+    ? 'public, max-age=31536000, immutable'
+    : 'public, no-cache, must-revalidate';
+
   const baseHeaders = new Headers({
     'Accept-Ranges': 'bytes',
     'Content-Type': 'application/vnd.pmtiles',
-    'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+    'Cache-Control': cacheControl,
     ETag: etag,
+    'X-FreightOS-Dataset-Id': resolved.datasetId,
+    'X-FreightOS-Dataset-Version': resolved.shaShort,
     'X-Content-Type-Options': 'nosniff',
     'Cross-Origin-Resource-Policy': 'same-origin',
+    'X-RateLimit-Scope': isTrustedProxyEnabled() ? 'PROCESS_LOCAL_TRUSTED_PROXY' : 'PROCESS_LOCAL_DIRECT',
   });
 
   if (req.headers.get('if-none-match') === etag) {
@@ -141,7 +186,11 @@ async function handle(req: NextRequest, fileParam: string, headOnly: boolean): P
   }
 
   const rangeHeader = req.headers.get('range');
-  if (rangeHeader) {
+  const ifRange = req.headers.get('if-range');
+  // Per RFC 9110: if If-Range does not match the current strong ETag, never return stale 206 partial bytes
+  const staleIfRange = Boolean(rangeHeader && ifRange && ifRange.trim() !== etag);
+
+  if (rangeHeader && !staleIfRange) {
     const parsed = parseSingleRangeHeader(rangeHeader, size);
     if (parsed === 'invalid') {
       baseHeaders.set('Content-Range', `bytes */${size}`);
@@ -155,9 +204,19 @@ async function handle(req: NextRequest, fileParam: string, headOnly: boolean): P
       return new Response(null, { status: 206, headers: baseHeaders });
     }
     const stream = Readable.toWeb(
-      createReadStream(/*turbopackIgnore: true*/ archivePath, { start, end }),
+      createReadStream(/*turbopackIgnore: true*/ resolved.path, { start, end }),
     ) as ReadableStream<Uint8Array>;
     return new Response(stream, { status: 206, headers: baseHeaders });
+  }
+
+  if (staleIfRange && size > MAX_FULL_GET_BYTES) {
+    return new Response(JSON.stringify({ error: 'STALE_RANGE_VERSION' }), {
+      status: 412,
+      headers: {
+        ...Object.fromEntries(baseHeaders.entries()),
+        'Content-Type': 'application/json',
+      },
+    });
   }
 
   if (!headOnly && size > MAX_FULL_GET_BYTES) {
@@ -176,7 +235,7 @@ async function handle(req: NextRequest, fileParam: string, headOnly: boolean): P
     return new Response(null, { status: 200, headers: baseHeaders });
   }
   const stream = Readable.toWeb(
-    createReadStream(/*turbopackIgnore: true*/ archivePath),
+    createReadStream(/*turbopackIgnore: true*/ resolved.path),
   ) as ReadableStream<Uint8Array>;
   return new Response(stream, { status: 200, headers: baseHeaders });
 }

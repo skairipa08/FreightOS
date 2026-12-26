@@ -161,6 +161,12 @@
   color: #ecfdf5;
 }
 
+.fos-map-pill.is-info {
+  background: rgba(30, 58, 95, 0.94);
+  color: #f1f5f9;
+  border-color: rgba(147, 197, 253, 0.4);
+}
+
 .fos-map-empty-overlay {
   position: absolute;
   inset: 0;

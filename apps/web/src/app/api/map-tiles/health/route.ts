@@ -62,12 +62,14 @@ export async function GET(req: NextRequest): Promise<Response> {
       throw new Error('ARCHIVE_EMPTY');
     }
 
+    const shaShort = active.pmtilesSha256.slice(0, 12);
     return Response.json(
       {
         status: 'ok',
         pmtilesReady: true,
-        tilesUrl: `/api/map-tiles/${active.pmtilesFile}`,
+        tilesUrl: `/api/map-tiles/${active.pmtilesFile}?v=${shaShort}`,
         activeAliasUrl: '/api/map-tiles/active.pmtiles',
+        datasetVersion: shaShort,
         datasetId: active.datasetId,
         region: active.region,
         regionLabel: active.regionLabel,
@@ -88,6 +90,8 @@ export async function GET(req: NextRequest): Promise<Response> {
           activeAllowlistOnly: true,
           symlinkChecked: true,
           rangeChunkMaxBytes: 16 * 1024 * 1024,
+          trustedProxyEnabled: process.env.MAP_TRUST_PROXY === 'true',
+          rateLimitScope: 'PROCESS_LOCAL',
         },
         buildingHeightsNote: 'OSM height / building:levels used where mapped; unmapped footprints use clearly indicated fallback heights for 3D extrusion.',
       },

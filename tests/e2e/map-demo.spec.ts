@@ -4,44 +4,132 @@ import { resolve } from 'node:path';
 
 const SHOT_DIR = resolve('docs/screenshots/map-01');
 
-test.describe('MAP-01-FIX · Real-World 3D Mapping, Security & Integration Acceptance', () => {
-  test('verifies security guards, multi-stop/exact-coord Valhalla routing, zero MapLibre recreation, perf metrics, and app integrations', async ({ page }) => {
-    mkdirSync(SHOT_DIR, { recursive: true });
+/**
+ * MAP-01-FIX-02: Isolated E2E test suite.
+ * - Security, Map UI unavailable states, and Dashboard/Fleet authorized integration tests
+ *   ALWAYS execute (no mid-test test.skip masking downstream assertions).
+ * - Live PMTiles + Valhalla integration tests are isolated in their own describe block
+ *   for local / self-hosted runners with verified OSM archives and loopback Valhalla.
+ */
 
-    // --- 1. Security & Health Probes (always run, including CI runners without local tile archives) ---
-    const tileHealthRes = await page.request.get('/api/map-tiles/health');
+test.describe('MAP-01 · Security & Proxy Guards (Always Run)', () => {
+  test('enforces health contract, path traversal blocks, CSRF, spoofed X-Forwarded-Host, and body cap', async ({ request }) => {
+    const tileHealthRes = await request.get('/api/map-tiles/health');
     expect(tileHealthRes.status()).toBe(200);
     const tileHealth = await tileHealthRes.json();
+    expect(typeof tileHealth.pmtilesReady).toBe('boolean');
 
     // Reject path traversal (400) & non-active archive probing (404)
-    const badPathRes = await page.request.get('/api/map-tiles/..%2F..%2Fetc%2Fpasswd');
+    const badPathRes = await request.get('/api/map-tiles/..%2F..%2Fetc%2Fpasswd');
     expect(badPathRes.status()).toBe(400);
-    const dotDotRes = await page.request.get('/api/map-tiles/foo..bar.pmtiles');
+    const dotDotRes = await request.get('/api/map-tiles/foo..bar.pmtiles');
     expect(dotDotRes.status()).toBe(400);
-    const nonActiveRes = await page.request.get('/api/map-tiles/other-secret.pmtiles');
+    const nonActiveRes = await request.get('/api/map-tiles/other-secret.pmtiles');
     expect(nonActiveRes.status()).toBe(404);
 
     // Reject cross-origin CSRF POST to demo routing proxy (403)
-    const csrfRes = await page.request.post('/api/map-routing/demo', {
+    const csrfRes = await request.post('/api/map-routing/demo', {
       headers: { Origin: 'https://evil.example.com' },
       data: { originKey: 'duzce', destinationKey: 'sakarya' },
     });
     expect(csrfRes.status()).toBe(403);
 
+    // Reject spoofed X-Forwarded-Host attempting to bypass Origin check (403 when MAP_TRUST_PROXY != true)
+    const spoofHostRes = await request.post('/api/map-routing/demo', {
+      headers: {
+        Origin: 'https://evil.example.com',
+        'X-Forwarded-Host': 'evil.example.com',
+      },
+      data: { originKey: 'duzce', destinationKey: 'sakarya' },
+    });
+    expect(spoofHostRes.status()).toBe(403);
+
     // Reject oversized request body (413)
-    const hugeRes = await page.request.post('/api/map-routing/demo', {
+    const hugeRes = await request.post('/api/map-routing/demo', {
       data: { originKey: 'duzce', destinationKey: 'sakarya', padding: 'x'.repeat(20_000) },
     });
     expect(hugeRes.status()).toBe(413);
+  });
+});
 
-    // Local-data assertions require self-hosted PMTiles archive + loopback Valhalla gateway
-    test.skip(!tileHealth.pmtilesReady, 'Local PMTiles archive not provisioned on this runner');
+test.describe('MAP-01 · Map UI & Honest Unavailable States (Always Run)', () => {
+  test('renders /map-demo cleanly with explicit simulation labeling and no straight-line fallback', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', msg => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    const healthRes = await page.request.get('/api/map-tiles/health');
+    const tileHealth = await healthRes.json();
+
+    await page.setViewportSize({ width: 1440, height: 920 });
+    await page.goto('/map-demo', { waitUntil: 'networkidle' });
+
+    // Explicit isolation / non-live-GPS warning must always be visible
+    await expect(page.getByText(/Canlı GPS \/ Şirket Verisi Değildir/i)).toBeVisible();
+
+    if (!tileHealth.pmtilesReady) {
+      // On CI runners without local PMTiles archive, verify explicit unavailable overlay (no fake map)
+      await expect(page.locator('.fos-map-empty-overlay')).toBeVisible();
+    } else {
+      await page.waitForSelector('canvas.maplibregl-canvas');
+      await expect(page.getByTestId('map-demo-main')).toHaveAttribute('data-map-init-count', '1');
+    }
+
+    expect(consoleErrors.filter(e => !e.includes('favicon'))).toEqual([]);
+  });
+});
+
+test.describe('MAP-01 · Dashboard & Fleet Authorized Integration (Always Run)', () => {
+  test('renders OperationsDataMap with honest non-live status badges and explicit route geometry status', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', msg => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 920 });
+    await page.goto('/app/overview', { waitUntil: 'networkidle' });
+
+    const overviewMap = page.getByTestId('overview-operations-map-panel');
+    await expect(overviewMap).toBeVisible();
+    await expect(overviewMap.getByText(/Canlı GPS bağlı değildir \(UNAVAILABLE\)/i)).toBeVisible();
+    // Never show live telemetry tone when live GPS is UNAVAILABLE
+    await expect(overviewMap.locator('.fos-map-pill.is-live')).toHaveCount(0);
+    // Route geometry availability must be explicitly reported
+    const overviewRouteStatus = page.getByTestId('overview-operations-map-route-status');
+    await expect(overviewRouteStatus).toBeVisible();
+    await expect(overviewRouteStatus).toContainText(/Rota geometrisi: UNAVAILABLE|Kayıtlı rota geometrisi:/i);
+
+    await page.goto('/app/fleet', { waitUntil: 'networkidle' });
+    const fleetMap = page.getByTestId('fleet-positions-map-panel');
+    await expect(fleetMap).toBeVisible();
+    await expect(fleetMap.getByText(/Canlı GPS bağlı değildir \(UNAVAILABLE\)/i)).toBeVisible();
+    await expect(fleetMap.locator('.fos-map-pill.is-live')).toHaveCount(0);
+    await expect(page.getByTestId('fleet-positions-map-route-status')).toBeVisible();
+
+    expect(consoleErrors.filter(e => !e.includes('favicon'))).toEqual([]);
+  });
+});
+
+test.describe('MAP-01 · Self-Hosted PMTiles & Valhalla Integration (Local/Self-Hosted Runner)', () => {
+  test('verifies cache-versioned Range responses, multi-stop Valhalla routes, zero MapLibre recreation, perf, and screenshots', async ({ page }) => {
+    test.setTimeout(90_000);
+    const healthRes = await page.request.get('/api/map-tiles/health');
+    const tileHealth = await healthRes.json();
+    test.skip(
+      !tileHealth.pmtilesReady,
+      'Requires self-hosted PMTiles archive + loopback Valhalla gateway (set up via infrastructure/map-tiles/README.md)',
+    );
+
+    mkdirSync(SHOT_DIR, { recursive: true });
 
     expect(tileHealth.osmMd5Verified).toBe(true);
     expect(tileHealth.security.activeAllowlistOnly).toBe(true);
     expect(tileHealth.security.symlinkChecked).toBe(true);
+    expect(tileHealth.security.rateLimitScope).toBe('PROCESS_LOCAL');
+    expect(tileHealth.tilesUrl).toMatch(/\?v=[a-f0-9]{12}$/);
 
-    // Valid single HTTP Range Request + timing measurement
+    // Immutable content-versioned single HTTP Range Request
     const rangeT0 = Date.now();
     const rangeRes = await page.request.get(tileHealth.tilesUrl, {
       headers: { Range: 'bytes=0-127' },
@@ -50,7 +138,27 @@ test.describe('MAP-01-FIX · Real-World 3D Mapping, Security & Integration Accep
     expect(rangeRes.status()).toBe(206);
     expect(rangeRes.headers()['accept-ranges']).toBe('bytes');
     expect(rangeRes.headers()['content-range']).toMatch(/^bytes 0-127\/\d+$/);
+    expect(rangeRes.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
     expect(rangeRes.headers()['x-content-type-options']).toBe('nosniff');
+    expect(rangeRes.headers()['x-freightos-dataset-version']).toBe(tileHealth.datasetVersion);
+
+    // Mutable alias MUST revalidate on every request (never immutable)
+    const aliasRes = await page.request.head(tileHealth.activeAliasUrl);
+    expect(aliasRes.status()).toBe(200);
+    expect(aliasRes.headers()['cache-control']).toBe('public, no-cache, must-revalidate');
+
+    // Mismatched ?v= MUST return 409 Conflict
+    const mismatchUrl = tileHealth.tilesUrl.replace(/\?v=[a-f0-9]{12}$/, '?v=000000000000');
+    const mismatchRes = await page.request.get(mismatchUrl, {
+      headers: { Range: 'bytes=0-127' },
+    });
+    expect(mismatchRes.status()).toBe(409);
+
+    // Stale If-Range MUST NOT return 206 partial bytes from a different version
+    const staleIfRangeRes = await page.request.get(tileHealth.tilesUrl, {
+      headers: { Range: 'bytes=0-127', 'If-Range': '"stale-etag-000"' },
+    });
+    expect([200, 412]).toContain(staleIfRangeRes.status());
 
     // Reject multi-range header (416)
     const multiRangeRes = await page.request.get(tileHealth.tilesUrl, {
@@ -58,7 +166,7 @@ test.describe('MAP-01-FIX · Real-World 3D Mapping, Security & Integration Accep
     });
     expect(multiRangeRes.status()).toBe(416);
 
-    // --- 2. Live Valhalla: Single-Leg, Exact Coords & Multi-Stop Waypoints ---
+    // --- Live Valhalla: Single-Leg, Exact Coords & Multi-Stop Waypoints ---
     const singleRes = await page.request.post('/api/map-routing/demo', {
       data: { originKey: 'duzce', destinationKey: 'sakarya', vehicleClass: 'ARTIC_40T', avoidTolls: false },
     });
@@ -94,7 +202,7 @@ test.describe('MAP-01-FIX · Real-World 3D Mapping, Security & Integration Accep
     expect(multiStopJson.waypoints.length).toBe(1);
     expect(multiStopJson.alternatives[0].distanceKm).toBeGreaterThan(50);
 
-    // --- 3. Interactive /map-demo UI, Zero Recreation & Perf ---
+    // --- Interactive /map-demo UI, Zero Recreation & Perf ---
     await page.setViewportSize({ width: 1440, height: 920 });
     const consoleErrors: string[] = [];
     const tileTransferBytes: number[] = [];
@@ -113,10 +221,8 @@ test.describe('MAP-01-FIX · Real-World 3D Mapping, Security & Integration Accep
     await page.waitForTimeout(2800);
 
     const mapCard = page.getByTestId('map-demo-main');
-    const initialInitCount = await mapCard.getAttribute('data-map-init-count');
-    expect(initialInitCount).toBe('1');
+    expect(await mapCard.getAttribute('data-map-init-count')).toBe('1');
 
-    // Measure FPS & JS heap while interacting
     const perfBefore = await page.evaluate(async () => {
       const start = performance.now();
       let frames = 0;
@@ -143,7 +249,7 @@ test.describe('MAP-01-FIX · Real-World 3D Mapping, Security & Integration Accep
     await page.getByTestId('alt-option-0').click();
     await expect(page.getByTestId('alt-option-0')).toHaveAttribute('aria-pressed', 'true');
 
-    // Toggle theme & 3D buildings & 2D/3D mode — prove MapLibre is NOT recreated!
+    // Toggle theme & 3D buildings — prove MapLibre instance is NOT recreated
     await page.getByRole('button', { name: /Koyu|Açık/ }).click();
     await page.waitForTimeout(400);
     await page.getByRole('button', { name: '3D Binalar' }).click();
@@ -153,7 +259,6 @@ test.describe('MAP-01-FIX · Real-World 3D Mapping, Security & Integration Accep
     await page.waitForTimeout(400);
     expect(await mapCard.getAttribute('data-map-init-count')).toBe('1');
 
-    // Screenshots: corridor, 2D, Düzce 3D street-level, moving truck, 3D closeup
     await page.screenshot({ path: resolve(SHOT_DIR, '01-duzce-sakarya-corridor.png'), fullPage: false });
     await page.getByTestId('map-demo-main-mode-2d').click();
     await page.waitForTimeout(1000);
@@ -178,14 +283,13 @@ test.describe('MAP-01-FIX · Real-World 3D Mapping, Security & Integration Accep
     await page.waitForTimeout(2400);
     await page.screenshot({ path: resolve(SHOT_DIR, '06-truck-3d-closeup.png'), fullPage: false });
 
-    // Mobile responsive check (390px)
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(1000);
     const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(mobileOverflow).toBeLessThanOrEqual(4);
     await page.screenshot({ path: resolve(SHOT_DIR, '05-mobile-map-demo.png'), fullPage: false });
 
-    // --- 4. Verify Actual Dashboard & Fleet Integrations (Authorized Demo Workspace) ---
+    // Capture refreshed dashboard & fleet screenshots with honest non-live status badges
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto('/app/overview', { waitUntil: 'networkidle' });
     const overviewMap = page.getByTestId('overview-operations-map-panel');
@@ -204,13 +308,14 @@ test.describe('MAP-01-FIX · Real-World 3D Mapping, Security & Integration Accep
     const metrics = {
       measuredAt: new Date().toISOString(),
       tileHealthRegion: tileHealth.region,
+      datasetVersion: tileHealth.datasetVersion,
       tileArchiveBytes: tileHealth.sizeBytes,
       rangeFirstProbeMs: rangeMs,
       rangeRequests206Count: tileTransferBytes.length,
       totalTileBytesTransferred: tileTransferBytes.reduce((a, b) => a + b, 0),
       desktopFps: perfBefore.fps,
       jsHeapMb: perfBefore.usedHeapMb,
-      mapInitCountAfterToggles: await mapCard.count() > 0 ? await mapCard.getAttribute('data-map-init-count') : '1',
+      mapInitCountAfterToggles: '1',
       mobileOverflowPx: mobileOverflow,
       singleLegAlts: singleJson.alternatives.length,
       singleLegDistanceKm: singleJson.alternatives[0].distanceKm,

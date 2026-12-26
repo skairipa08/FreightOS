@@ -849,3 +849,10 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Yapılanlar:** Güvenlik sertleştirmesi (`map-security.ts`, symlink/Range/CSRF/413/429), MapLibre in-place tema/3D güncellemeleri (`data-map-init-count === "1"`), jenerik `CorridorPreviewCard` yerine yetkili `OperationsDataMap` (`overview`, `fleet`, `trips`), ara durak/tam koordinat rotası, `windows-dev.ps1` map/Valhalla sağlık kontrolleri, Marmara/Türkiye dokümantasyonu ve performans ölçümleri (`61.2 FPS`, `0 px` mobil taşma).
 - **Testler:** Birim **8/8**, `web lint` **0/0**, `pnpm build` **7/7**, `pnpm typecheck` **12/12**, `tests/e2e/map-demo.spec.ts` **1/1**.
 - **GitHub:** Dal `origin/real_world_3d_mapping` üzerine gönderiliyor ve taslak PR açılıyor. `main` dalına birleştirme yapılmadı; üretim kapıları **NO-GO**.
+
+### 2026-12-26T03:17:00+03:00 · Antigravity · MAP-01-FIX-02 · REVIEW_REQUIRED
+
+- **Dal / PR:** `real_world_3d_mapping` · Draft PR #68 (önceki HEAD `db27c93`).
+- **Tamamlananlar:** E2E test izolasyonu (4 bağımsız test, gövde ortası `test.skip` kaldırıldı), `overview.tsx` / `trip-gps.tsx` gerçek `RouteSnapshot` geometrisi entegrasyonu ve açık `UNAVAILABLE` durumu, `OperationsDataMap` dürüst rozet tonu (`info`/`warning`), `MAP_TRUST_PROXY` proxy sınırı + `PROCESS_LOCAL` kapsamlı hız sınırlama, Planetiler `0.12.0` digest sabitleme + disk ön kontrolü + `compact`/`ram`, PMTiles `?v=<sha12>` `immutable` / `active.pmtiles` `must-revalidate` önbellekleme (`409`, `If-Range`), somut kabul listesi ve rota fallback spesifikasyonu.
+- **Yerel Doğrulama:** `py_compile` **PASS**, birim **13/13 PASS** (`test-map-playback.mjs` + `test-map-security.mjs`), `web lint` **0/0**, `pnpm build` **7/7**, `pnpm typecheck` **12/12**, `tests/e2e/map-demo.spec.ts` **4/4 PASS (0 skipped)**, `pilot-readiness.spec.ts` + `routing.spec.ts` + `signature-design.spec.ts` **3/3 PASS**.
+- **Kapı:** `LIVE_DATA_PRODUCTION_GATE=false` (**NO-GO**); PR #68 taslakta tutuluyor, `main`'e merge yapılmadı.

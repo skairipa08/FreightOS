@@ -1,6 +1,6 @@
 # FreightOS Self-Hosted Vector Map Tiles Pipeline (MAP-01)
 
-Reproducible OpenStreetMap → PMTiles vector tile pipeline built on **Planetiler 0.12.0** (Apache-2.0) and **osmium-tool**, using the **OpenMapTiles** vector tile schema (CC-BY-4.0) and **© OpenStreetMap contributors** data (ODbL-1.0).
+Reproducible OpenStreetMap → PMTiles vector tile pipeline built on **Planetiler 0.12.0** (pinned digest `sha256:299c15ae274958c668d5b8fce4c162582becf7c944e7639865dc44006c996e2c`, Apache-2.0) and **osmium-tool**, using the **OpenMapTiles** vector tile schema (CC-BY-4.0) and **© OpenStreetMap contributors** data (ODbL-1.0).
 
 > Note: Vector **rendering** tiles (`.pmtiles`) and **Valhalla routing** tiles (`infrastructure/valhalla/`) are intentionally separate datasets derived from the same verified Geofabrik Turkey OSM PBF.
 
@@ -73,7 +73,7 @@ curl -s http://127.0.0.1:3000/api/map-tiles/health
 curl -s -I -H "Range: bytes=0-127" http://127.0.0.1:3000/api/map-tiles/active.pmtiles
 ```
 
-> **Resource note:** Do not run full-country builds unnecessarily during routine UI/routing development. Keep `duzce-sakarya-omt-a1a01197` active locally for fast CI/demo cycles and build `marmara` / `turkey` only when expanding geographic coverage.
+> **Resource & storage note:** `build_vector_tiles.py` defaults to `--nodemap-type=compact` and `--storage-mode ram` (avoiding the 112 GiB Windows/Docker Desktop `mmap` sparse-file expansion bug). Preflight checks enforce minimum free disk space (`duzce-sakarya`: 2 GiB, `marmara`: 8 GiB, `turkey`: 20 GiB; override explicitly with `--force-low-resources`). On low-RAM Linux hosts building full Turkey, explicitly pass `--storage-mode mmap`. Each `manifest.json` records `generatorDigest`, `resolvedGeneratorVersion`, `storageMode`, and `nodemapType`. Do not run full-country builds unnecessarily during routine UI/routing development.
 
 ### 3. Atomic Rollback
 
@@ -81,10 +81,19 @@ curl -s -I -H "Range: bytes=0-127" http://127.0.0.1:3000/api/map-tiles/active.pm
 python infrastructure/map-tiles/build_vector_tiles.py rollback --data-root "D:/FreightOS-map-data"
 ```
 
-## Serving via HTTP Range Requests
+## Serving via HTTP Range Requests, Caching & Rate Limiting
 
-- **Local Development (`http://localhost:3000`):** Served same-origin by `apps/web/src/app/api/map-tiles/[file]/route.ts` (`GET`/`HEAD`, `Range: bytes=...`, `206 Partial Content`, `ETag`, `304`, strict filename allowlist). Health check: `GET /api/map-tiles/health`.
-- **Production (Caddy / Nginx / S3 / Cloudflare R2):** Point `NEXT_PUBLIC_PMTILES_URL` to your self-hosted Range-enabled URL (e.g. `https://tiles.example.com/duzce-sakarya.pmtiles`):
+- **Local Development (`http://localhost:3000`):** Served same-origin by `apps/web/src/app/api/map-tiles/[file]/route.ts` (`GET`/`HEAD`, `Range: bytes=...`, `206 Partial Content`, strong SHA-tied `ETag`, `304`, strict filename allowlist). Health check: `GET /api/map-tiles/health`.
+- **Cache Correctness (Zero Mixed-Version Ranges):**
+  - Content-versioned URLs (`/api/map-tiles/<archive>.pmtiles?v=<sha12>`) are served with `Cache-Control: public, max-age=31536000, immutable`. A mismatched `?v=` returns `HTTP 409 DATASET_VERSION_MISMATCH`.
+  - The mutable alias (`/api/map-tiles/active.pmtiles`) and unversioned requests ALWAYS return `Cache-Control: public, no-cache, must-revalidate`.
+  - Stale `If-Range` headers never return `206` bytes from a swapped dataset (`200` full or `412 STALE_RANGE_VERSION` above 64 MiB).
+- **Rate Limiting & Trusted Proxy Boundary:**
+  - `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Host` are **ignored by default** (`MAP_TRUST_PROXY !== 'true'`) so client-spoofed headers cannot bypass limits or Origin checks.
+  - Only behind a verified reverse proxy should `MAP_TRUST_PROXY=true` (and `MAP_TRUSTED_PROXY_HOPS=<N>`) be enabled; hops are peeled from the **right** of `X-Forwarded-For`.
+  - The built-in limiter is **`PROCESS_LOCAL`** (single Node process). Multi-instance production deployments **must** enforce shared ingress-level rate limiting (Caddy, Nginx, Cloudflare, or API gateway).
+- **Self-Hosted Integration Runner:** GitHub Actions Linux runners do not carry `D:/FreightOS-map-data/` or the Valhalla container. Run the isolated PMTiles + Valhalla E2E describe block in `tests/e2e/map-demo.spec.ts` on a self-hosted runner or local machine with verified datasets active.
+- **Production (Caddy / Nginx / S3 / Cloudflare R2):** Point `NEXT_PUBLIC_PMTILES_URL` to your self-hosted immutable versioned URL (e.g. `https://tiles.example.com/duzce-sakarya.pmtiles?v=<sha12>`):
 
 ```caddyfile
 tiles.example.com {

@@ -1,5 +1,9 @@
 # Changelog
 
+## [MAP-01-FIX-02](MAP_01_INDEPENDENT_AUDIT_TR.md) · 2026-12-26
+
+Bağımsız PR #68 denetim bulguları kapatıldı: `tests/e2e/map-demo.spec.ts` 4 bağımsız teste bölündü (gövde ortası `test.skip` kaldırıldı), `overview.tsx` ve `trip-gps.tsx` yetkili `RouteSnapshot` geometrilerini haritaya aktarıp eksikte açık `UNAVAILABLE` gösterecek şekilde güncellendi, `OperationsDataMap` canlı GPS yokken `'live'` rozeti yerine `'info'`/`'warning'` tonuna geçirildi, `map-security.ts` güvenilen proxy sınırı (`MAP_TRUST_PROXY`) ve `PROCESS_LOCAL` kapsamıyla sertleştirildi, `build_vector_tiles.py` Planetiler `0.12.0` digest'ine sabitlenip `compact`+`ram` ve disk ön kontrolü eklendi, PMTiles Range uç noktasında sürümlü `?v=<sha12>` `immutable` / `active.pmtiles` `must-revalidate` önbellekleme (`409`/`If-Range`) uygulandı. Somut kabul listesi ve rota fallback spesifikasyonu eklendi. Üretim kapıları **NO-GO**.
+
 ## [MAP-01](MAP_01_INDEPENDENT_AUDIT_TR.md) · 2026-12-25
 
 Self-hosted **OpenStreetMap → Planetiler → PMTiles** vektör harita altyapısı (Düzce–Sakarya `z0–z15`, 12.028 tile, `18,99 MiB`, Marmara/Türkiye genişletilebilir), HTTP Range sunucusu (`/api/map-tiles/[file]`), loopback Valhalla 3.9.3 demo proxy (`/api/map-routing/demo`), birleşik `FreightOSMap` (2D/3D, gerçek OSM 3D bina ekstrüzyonları, Türkçe SIL OFL glif etiketler, lazy-loaded Three.js 3D TIR oynatımı) ve `/map-demo` rotası eklendi. Eski SVG `route-map.tsx` ve `/turkey-roads.geojson` tabanlı `pilot-map.tsx` birleşik vektör haritaya taşındı; `overview.tsx`, `fleet.tsx` ve `trips.tsx` entegre edildi. Üretim kapıları **NO-GO**.

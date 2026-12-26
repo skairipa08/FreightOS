@@ -26,15 +26,17 @@ export function PilotMap({
   showTollAssets = true,
   weatherPoints,
   trafficBadge,
+  statusBadge,
   height = 360,
 }: {
   routes?: readonly { alternativeId: string; legs: readonly { geometry: [number, number][] }[] }[];
   selected?: string;
   blocked?: [number, number][][];
-  point?: { lng: number; lat: number };
+  point?: { lng: number; lat: number; recordedAt?: string };
   showTollAssets?: boolean;
   weatherPoints?: readonly PilotMapWeatherPoint[];
   trafficBadge?: PilotMapTrafficBadge | null;
+  statusBadge?: { tone: 'info' | 'warning' | 'live' | 'error'; text: string };
   height?: number;
 }) {
   const { tr, locale } = useMarketCopy();
@@ -69,6 +71,7 @@ export function PilotMap({
       blocked={blocked}
       weatherPoints={weatherPoints}
       trafficBadge={trafficBadge}
+      statusBadge={statusBadge}
       showTollAssets={showTollAssets}
       height={height}
       initialMode="2d"

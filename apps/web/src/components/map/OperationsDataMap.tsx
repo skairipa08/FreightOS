@@ -111,6 +111,21 @@ export function OperationsDataMap({
 
   const hasMapData = waypoints.length > 0 || routes.length > 0;
   const activeTripLanes = trips.slice(0, 6);
+  const validRouteCount = useMemo(
+    () =>
+      routes.filter(r =>
+        r.legs.some(leg => leg.geometry.length >= 2),
+      ).length,
+    [routes],
+  );
+  const routeDistanceSumKm = useMemo(
+    () =>
+      routes.reduce(
+        (sum, r) => sum + (typeof r.distanceKm === 'number' && Number.isFinite(r.distanceKm) ? r.distanceKm : 0),
+        0,
+      ),
+    [routes],
+  );
 
   return (
     <section className="private-panel" aria-label={title} data-testid={`${testId}-panel`}>
@@ -200,22 +215,41 @@ export function OperationsDataMap({
             initialMode="2d"
             initialTheme="dark"
             statusBadge={{
-              tone: demo ? 'warning' : 'live',
+              tone: demo ? 'warning' : 'info',
               text: demo
                 ? tr(
-                    `DEMO Kayıtları · ${waypoints.length} araç (Canlı GPS değil)`,
-                    `DEMO Records · ${waypoints.length} vehicles (Not live GPS)`,
-                    `DEMO-Daten · ${waypoints.length} Fahrzeuge`,
+                    `DEMO Kayıtları · ${waypoints.length} araç${validRouteCount > 0 ? ` · ${validRouteCount} kayıtlı rota` : ''} (Canlı GPS değil)`,
+                    `DEMO Records · ${waypoints.length} vehicles${validRouteCount > 0 ? ` · ${validRouteCount} saved route(s)` : ''} (Not live GPS)`,
+                    `DEMO-Daten · ${waypoints.length} Fahrzeuge${validRouteCount > 0 ? ` · ${validRouteCount} Route(n)` : ''}`,
                   )
                 : tr(
-                    `Kayıtlı Konum · ${waypoints.length} araç · Canlı GPS: UNAVAILABLE`,
-                    `Recorded Location · ${waypoints.length} vehicles · Live GPS: UNAVAILABLE`,
-                    `Gespeicherter Ort · ${waypoints.length} Fahrzeuge`,
+                    `Kayıtlı Konum · ${waypoints.length} araç${validRouteCount > 0 ? ` · ${validRouteCount} kayıtlı rota` : ''} · Canlı GPS: UNAVAILABLE`,
+                    `Recorded Location · ${waypoints.length} vehicles${validRouteCount > 0 ? ` · ${validRouteCount} saved route(s)` : ''} · Live GPS: UNAVAILABLE`,
+                    `Gespeicherter Ort · ${waypoints.length} Fahrzeuge${validRouteCount > 0 ? ` · ${validRouteCount} Route(n)` : ''} · Live-GPS: UNAVAILABLE`,
                   ),
             }}
             locale={locale}
             testId={testId}
           />
+          <p className="finance-meta" data-testid={`${testId}-route-status`} style={{ margin: '6px 0 0' }}>
+            {validRouteCount > 0
+              ? tr(
+                  `Kayıtlı rota geometrisi: ${validRouteCount} adet${routeDistanceSumKm > 0 ? ` · toplam ${routeDistanceSumKm.toFixed(1)} km` : ''} (canlı trafik/navigasyon değildir).`,
+                  `Saved route geometry: ${validRouteCount}${routeDistanceSumKm > 0 ? ` · total ${routeDistanceSumKm.toFixed(1)} km` : ''} (not live traffic/navigation).`,
+                  `Gespeicherte Routengeometrie: ${validRouteCount}${routeDistanceSumKm > 0 ? ` · gesamt ${routeDistanceSumKm.toFixed(1)} km` : ''}.`,
+                )
+              : trips.length > 0
+                ? tr(
+                    `Rota geometrisi: UNAVAILABLE (${trips.length} sefer için kayıtlı rota anlık görüntüsü yok; düz çizgi üretilmez).`,
+                    `Route geometry: UNAVAILABLE (no saved route snapshot for ${trips.length} trip(s); no straight-line fallback).`,
+                    `Routengeometrie: UNAVAILABLE (kein gespeicherter Snapshot für ${trips.length} Fahrt(en)).`,
+                  )
+                : tr(
+                    'Rota geometrisi: UNAVAILABLE (kayıtlı rota anlık görüntüsü yok).',
+                    'Route geometry: UNAVAILABLE (no saved route snapshot).',
+                    'Routengeometrie: UNAVAILABLE (kein gespeicherter Snapshot).',
+                  )}
+          </p>
           {unlocatedCount > 0 && (
             <p className="finance-meta" style={{ margin: '6px 0 0' }}>
               {tr(

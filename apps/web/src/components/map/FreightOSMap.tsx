@@ -142,8 +142,8 @@ export interface FreightOSMapProps {
   showTollAssets?: boolean;
   /** Show compact toolbar (disable for tiny preview cards). */
   compact?: boolean;
-  /** Show explicit demo / simulated provenance badge on map. */
-  statusBadge?: { tone: 'warning' | 'live' | 'error'; text: string };
+  /** Show explicit demo / simulated / recorded provenance badge on map. Reserve `'live'` strictly for fresh live telemetry. */
+  statusBadge?: { tone: 'info' | 'warning' | 'live' | 'error'; text: string };
   /** Enable playable truck simulation along the selected route geometry. */
   playback?: {
     enabled: boolean;
@@ -718,7 +718,7 @@ export function FreightOSMap({
       if (closed || !host) return;
 
       const style = buildFreightOSMapStyle({
-        pmtilesUrl: MAP_CONFIG.defaultPmtilesUrl,
+        pmtilesUrl: health?.tilesUrl ?? MAP_CONFIG.defaultPmtilesUrl,
         theme: initialTheme,
         show3DBuildings: true,
         terrainUrl: MAP_CONFIG.terrainTilesUrl,
