@@ -410,3 +410,7 @@ Tamamlandı (Yerel/PR #73 inceleme **GO**, Üretim/Pilot **NO-GO**) · `founder-
 ## [ADMIN-08](ADMIN-08-REPORT.md) · 2026-12-26
 
 Tamamlandı (Final PR incelemesi **GO**, Üretim/Pilot **NO-GO**) · Tek birleşik `/admin` konsolu (10 gerçek modül, erişilebilir mobil çekmece, lazy-loaded 7 sekmeli Founder Analytics, `/admin/analytics` derin bağlantı yönlendirmesi), `qtd`, `marginReconciliation` (`44.23%` tahakkuk vs `35.56%` MRR), `financialReconciliation` (`Prisma.Decimal`), 4 viewport (`1920×1080`, `1440×900`, `768×1024`, `390×844`) görsel denetimi ve `codex/admin-final-console` konsolidasyonu (**43/43** migration).
+
+## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
+
+Tamamlandı (Yerel fonksiyonel `%94.1`, toplam kapsam `%88.9`, Üretim/Pilot **NO-GO**) · PR #77 (`origin/main` `9d56a07` ile birleşik, **46/46** migration). Filo Finansı (Waterfall, kârlılık, sabit gider havuzu, gerçek nakit akışı ve `DocumentInvoicePayment` tersleme arayüzü), Gönderici Finansı (kanonik agregasyon, bütçe düzenleme, `CORRIDOR`/`CARRIER`/`CARRIER_OPEX`), FreightOS Value Ledger (kanonik dedupe, counterfactual `ESTIMATED` koruması, `FX_UNAVAILABLE` ROI) ve davet edilebilir `ACCOUNTANT` rolü.

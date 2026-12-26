@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
+
+[PR #77](https://github.com/skairipa08/FreightOS/pull/77) (`feat/finance-intelligence-center`) integrates `origin/main` (`9d56a07`, Admin Console & Founder Analytics) with **46/46** PostgreSQL/PostGIS migrations. Verified locally: build `8/8` (`web` `58/58`), typecheck `12/12`, lint `2/2`, unit `3/3 + 201/201`, migration upgrades (`35→36` & `43→46`), PostGIS integration (`26/26` + 1 Valhalla skipped without container), backend Playwright `11/11` (incl. `consolidation.spec.ts` and `finance-center.spec.ts`), public/demo + Admin Playwright `49/49`. Production release remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 [Taslak #28](https://github.com/skairipa08/FreightOS/pull/28) PR-02 dalı üzerinde incelemede. PR-03 ile paylaşılan şemayı değiştirmedi. Saha doğrulaması ve canlı sağlayıcı izinleri bekleniyor.

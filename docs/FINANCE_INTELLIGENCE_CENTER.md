@@ -50,6 +50,13 @@ Tek bir birleşik Finans İstihbarat Merkezi (`view=finance`) altında üç tam 
   - `recordPayment`, `reversePayment` ve `voidInvoice` işlemlerinde `SELECT ... FOR UPDATE` satır kilidi ile eşzamanlı fazla ödeme yarışı (race condition) kapatıldı.
   - Faturalar sekmesine her fatura için açılır **Ödeme Defteri** (`paidOn`, tutar, para birimi, kanıt belgesi, durum, not/gerekçe), zorunlu gerekçeli **Ters Kayıt** onay penceresi, `OWNER`/`ADMIN`/`ACCOUNTANT` salt okuma kısıtları ve `invoices` / `invoice-payments` / `fc` tam sorgu yenilemesi eklendi.
 
+## 4.2 Final Bütünlük, `origin/main` Entegrasyonu & Kabul (PR #77 — Prompt 3/3)
+- **`origin/main` (`9d56a07`) birleştirmesi:** Merge commit `21eb81b` ile Admin Console & Founder Analytics (`ADMIN-01..08`, 9 migration) ve `consolidation.spec.ts` düzeltmesi temiz şekilde entegre edildi (**toplam 46 migration**).
+- **Value Ledger kanonik dedupe & counterfactual:** `ROUTE_SNAPSHOT` ve `MATCHING_SNAPSHOT` `ESTIMATED` olarak kalır; `PILOT_DECISION` `linkedTripId` + `FinanceReconciliation` gerektirir; `BOOKING` yalnızca faturalanmış & `RECONCILED` olduğunda doğrulanır; `INVOICE` ve `MANUAL_EVIDENCE` güvenilir `FinanceShipmentCost` kaydından türetilir. İstemci `dedupeKey` yoksayılır; `BILLING_ENTRY` yalnızca `PLATFORM_FEE_COST` olabilir; eksik kur `roiStatus: 'FX_UNAVAILABLE'` döndürür.
+- **Shipper kanonik agregasyon & değişmezlik:** `overview` (`agreedTotal`, `totalSpending`, `carrierBreakdown`, `corridorBreakdown`, `monthlyTrend`, `overspentBudgets`) ve `carrierComparison` tekil `comparableRows` kuralını kullanır. `FinanceShipmentCost` üzerinde `currency`/`taxBasis` değiştirilemez ve `RECEIVABLE` fatura bağlanamaz.
+- **Fleet & Cash Flow:** Bağımsız `DocumentInvoice (RECEIVABLE)` kayıtları yaşlandırmaya dahil edildi; vadesi eksik faturalar `missingDueDateCount` ve `INVOICE_MISSING_DUE_DATE` ile ayrıldı.
+- **Kabul raporu:** [FINANCE_CENTER_FINAL_ACCEPTANCE.md](FINANCE_CENTER_FINAL_ACCEPTANCE.md).
+
 ## 5. Temel Finansal Kurallar & Formüller
 - **Aritmetik:** `decimal.js` (precision `38`, `ROUND_HALF_UP`). Eksik veri asla `0` sayılmaz (`null`, `MISSING_DATA`, `PARTIAL`, `UNAVAILABLE`).
 - **Nakit Akışı ≠ Gelir ≠ Faaliyet Kârı ≠ Tahmini Tasarruf:** Her katman ayrı KPI ve uyarılarla sunulur.
