@@ -23,7 +23,7 @@ import { PrivateFreightTable } from './private-freight-table';
 import { TripBadge, TripDialog } from './trips';
 import { OperationsDataMap } from '@/components/map/OperationsDataMap';
 import type { FreightOSMapRoute } from '@/components/map/FreightOSMap';
-import { isValidLngLat } from '@/components/map/map-config';
+import { validateContinuousLineCoords } from '@/components/map/map-config';
 
 const routeSnapshotListSchema = z.object({
   page: z.number().int(),
@@ -93,11 +93,11 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
               ?? snap.alternatives[0];
             if (!selectedAlt) return null;
             const legs = selectedAlt.legs
-              .map(leg => ({
-                geometry: leg.geometry.filter((pt): pt is [number, number] => isValidLngLat([pt[0], pt[1]])),
-                isLoaded: true,
-              }))
-              .filter(leg => leg.geometry.length >= 2);
+              .map(leg => {
+                const validated = validateContinuousLineCoords(leg.geometry);
+                return validated ? { geometry: validated, isLoaded: true } : null;
+              })
+              .filter((leg): leg is { geometry: [number, number][]; isLoaded: boolean } => leg !== null);
             if (!legs.length) return null;
             return {
               alternativeId: `snapshot-${summary.id}`,

@@ -89,8 +89,9 @@ python infrastructure/map-tiles/build_vector_tiles.py rollback --data-root "D:/F
   - The mutable alias (`/api/map-tiles/active.pmtiles`) and unversioned requests ALWAYS return `Cache-Control: public, no-cache, must-revalidate`.
   - Stale `If-Range` headers never return `206` bytes from a swapped dataset (`200` full or `412 STALE_RANGE_VERSION` above 64 MiB).
 - **Rate Limiting & Trusted Proxy Boundary:**
-  - `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Host` are **ignored by default** (`MAP_TRUST_PROXY !== 'true'`) so client-spoofed headers cannot bypass limits or Origin checks.
-  - Only behind a verified reverse proxy should `MAP_TRUST_PROXY=true` (and `MAP_TRUSTED_PROXY_HOPS=<N>`) be enabled; hops are peeled from the **right** of `X-Forwarded-For`.
+  - `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto`, and `X-Forwarded-Host` are **ignored by default** (`MAP_TRUST_PROXY !== 'true'`) so client-spoofed headers cannot bypass limits or Origin checks.
+  - **CRITICAL:** Setting `MAP_TRUST_PROXY=true` alone does **NOT** establish proxy trust. Enable it ONLY when this service runs behind a verified, network-isolated reverse proxy/ingress that strips and overwrites client-supplied forwarding headers and blocks direct origin access.
+  - CSRF origin validation compares the **complete origin** (`scheme`, `hostname`, and normalized `port`), rejecting HTTP/HTTPS and port mismatches.
   - The built-in limiter is **`PROCESS_LOCAL`** (single Node process). Multi-instance production deployments **must** enforce shared ingress-level rate limiting (Caddy, Nginx, Cloudflare, or API gateway).
 - **Self-Hosted Integration Runner:** GitHub Actions Linux runners do not carry `D:/FreightOS-map-data/` or the Valhalla container. Run the isolated PMTiles + Valhalla E2E describe block in `tests/e2e/map-demo.spec.ts` on a self-hosted runner or local machine with verified datasets active.
 - **Production (Caddy / Nginx / S3 / Cloudflare R2):** Point `NEXT_PUBLIC_PMTILES_URL` to your self-hosted immutable versioned URL (e.g. `https://tiles.example.com/duzce-sakarya.pmtiles?v=<sha12>`):

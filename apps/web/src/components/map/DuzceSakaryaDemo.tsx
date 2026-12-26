@@ -103,28 +103,35 @@ export function DuzceSakaryaDemo() {
   const [data, setData] = useState<DemoRouteResponse | null>(null);
   const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
   const [tilesReady, setTilesReady] = useState<boolean | null>(null);
+  const [valhallaReady, setValhallaReady] = useState<boolean | null>(null);
 
   useEffect(() => {
     const ac = new AbortController();
-    fetch('/api/map-tiles/health', { cache: 'no-store', signal: ac.signal })
-      .then(res => res.json())
-      .then((json: { pmtilesReady?: boolean }) => {
-        if (ac.signal.aborted) return;
-        const ready = Boolean(json.pmtilesReady);
-        setTilesReady(ready);
-        if (!ready) {
-          setData(null);
-          setError('Yerel vektör harita arşivi (PMTiles) ve Valhalla yönlendirme servisi bu ortamda kurulu değil (UNAVAILABLE). Sahte veya düz çizgi rota üretilmez.');
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (ac.signal.aborted) return;
-        setTilesReady(false);
+    const probeTiles = fetch('/api/map-tiles/health', { cache: 'no-store', signal: ac.signal })
+      .then(res => res.json() as Promise<{ pmtilesReady?: boolean }>)
+      .then(json => Boolean(json.pmtilesReady))
+      .catch(() => false);
+    const probeValhalla = fetch('/api/map-routing/demo?probe=1', { cache: 'no-store', signal: ac.signal })
+      .then(res => res.json() as Promise<{ valhallaReady?: boolean }>)
+      .then(json => Boolean(json.valhallaReady))
+      .catch(() => false);
+
+    void Promise.all([probeTiles, probeValhalla]).then(([pmOk, valOk]) => {
+      if (ac.signal.aborted) return;
+      setTilesReady(pmOk);
+      setValhallaReady(valOk);
+      if (!valOk && !pmOk) {
         setData(null);
-        setError('Harita sağlık kontrolüne ulaşılamadı (UNAVAILABLE). Sahte veya düz çizgi rota üretilmez.');
+        setError('PMTiles vektör harita arşivi ve Valhalla yönlendirme servisi bu ortamda kurulu değil (UNAVAILABLE). Sahte veya düz çizgi rota üretilmez.');
         setLoading(false);
-      });
+      } else if (!valOk) {
+        setData(null);
+        setError('Valhalla yönlendirme servisi erişilemiyor (UNAVAILABLE). Harita katmanı görüntülenebilir; sahte veya düz çizgi rota üretilmez.');
+        setLoading(false);
+      } else if (!pmOk) {
+        setError('PMTiles vektör harita arşivi erişilemiyor (UNAVAILABLE). Altlık harita gösterilmez; Valhalla servisi ayrı olarak hazırdır.');
+      }
+    });
     return () => ac.abort();
   }, []);
 
@@ -158,6 +165,11 @@ export function DuzceSakaryaDemo() {
   }, []);
 
   const loadRoute = useCallback(async () => {
+    if (valhallaReady !== true) {
+      setData(null);
+      setError('Valhalla yönlendirme servisi erişilemiyor (UNAVAILABLE). Rota isteği gönderilmedi.');
+      return;
+    }
     setLoading(true);
     setError(null);
     if (useExactCoords && (!parseLatLng(originCoordRaw) || !parseLatLng(destCoordRaw))) {
@@ -175,17 +187,18 @@ export function DuzceSakaryaDemo() {
     } finally {
       setLoading(false);
     }
-  }, [buildPayload, fetchRoute, useExactCoords, originCoordRaw, destCoordRaw]);
+  }, [valhallaReady, buildPayload, fetchRoute, useExactCoords, originCoordRaw, destCoordRaw]);
 
   useEffect(() => {
-    if (tilesReady !== true) return;
+    // Only request routes when Valhalla itself is verified ready (independent of PMTiles state).
+    if (valhallaReady !== true) return;
     const ac = new AbortController();
     fetchRoute(buildPayload(), ac.signal)
       .then(json => {
         if (ac.signal.aborted) return;
         setData(json);
         setSelectedAltId(json.alternatives[0]?.providerRouteId ?? null);
-        setError(null);
+        setError(prev => (tilesReady === false ? prev : null));
         setLoading(false);
       })
       .catch(err => {
@@ -197,7 +210,7 @@ export function DuzceSakaryaDemo() {
     return () => ac.abort();
     // Initial load & when preset/vehicle/waypoint toggles change
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tilesReady, originKey, destinationKey, vehicleClass, avoidTolls, waypointKeys.join(',')]);
+  }, [valhallaReady, originKey, destinationKey, vehicleClass, avoidTolls, waypointKeys.join(',')]);
 
   const mapRoutes = useMemo<FreightOSMapRoute[]>(
     () => (data?.alternatives ?? []).map(alt => ({
@@ -270,9 +283,13 @@ export function DuzceSakaryaDemo() {
             </h1>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <span className="fos-map-pill is-live">
-              <CheckCircle2 size={13} aria-hidden="true" />
-              Self-hosted PMTiles + Valhalla 3.9.3
+            <span className={`fos-map-pill ${tilesReady ? 'is-live' : tilesReady === false ? 'is-warning' : 'is-info'}`}>
+              {tilesReady ? <CheckCircle2 size={13} aria-hidden="true" /> : <AlertTriangle size={13} aria-hidden="true" />}
+              PMTiles: {tilesReady ? 'HAZIR' : tilesReady === false ? 'UNAVAILABLE' : '…'}
+            </span>
+            <span className={`fos-map-pill ${valhallaReady ? 'is-live' : valhallaReady === false ? 'is-warning' : 'is-info'}`}>
+              {valhallaReady ? <CheckCircle2 size={13} aria-hidden="true" /> : <AlertTriangle size={13} aria-hidden="true" />}
+              Valhalla 3.9.3: {valhallaReady ? 'HAZIR' : valhallaReady === false ? 'UNAVAILABLE' : '…'}
             </span>
             <span className="fos-map-pill is-warning">
               <ShieldAlert size={13} aria-hidden="true" />
@@ -350,13 +367,13 @@ export function DuzceSakaryaDemo() {
             <button
               type="button"
               onClick={() => void loadRoute()}
-              disabled={loading || (!useExactCoords && originKey === destinationKey && waypointKeys.length === 0)}
+              disabled={loading || valhallaReady !== true || (!useExactCoords && originKey === destinationKey && waypointKeys.length === 0)}
               className="fos-map-chip is-active"
               style={{ padding: '7px 14px' }}
               data-testid="recalculate-route-btn"
             >
               <Route size={14} aria-hidden="true" />
-              {loading ? 'Valhalla hesaplıyor…' : 'Rotayı hesapla'}
+              {valhallaReady === false ? 'Valhalla: UNAVAILABLE' : loading ? 'Valhalla hesaplıyor…' : 'Rotayı hesapla'}
             </button>
           </div>
 

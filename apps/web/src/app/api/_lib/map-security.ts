@@ -14,7 +14,12 @@ export interface RateLimitConfig {
 
 /**
  * Resolves whether proxy forwarding headers may be trusted.
- * Default is strictly `false` (fail-closed against client-spoofed X-Forwarded-For / X-Real-IP).
+ * Default is strictly `false` (fail-closed against client-spoofed X-Forwarded-* headers).
+ *
+ * SECURITY BOUNDARY: Setting `MAP_TRUST_PROXY=true` alone does NOT establish proxy trust.
+ * Forwarded headers (`X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Real-IP`)
+ * may ONLY be trusted when this application runs behind a verified, network-isolated ingress
+ * that strips/overwrites client-supplied forwarding headers and blocks direct origin access.
  *
  * NOTE: The in-memory limiter below is PROCESS_LOCAL (single Node instance).
  * Multi-instance production deployments MUST enforce shared ingress-level rate limiting
@@ -107,18 +112,58 @@ export function resetRateLimitBucketsForTest(): void {
 
 /**
  * Rejects cross-origin browser requests while allowing same-origin and direct server/CLI calls.
- * Ignores `X-Forwarded-Host` unless `MAP_TRUST_PROXY === 'true'`.
+ * Validates the FULL origin tuple: scheme (http/https), hostname, and normalized port.
+ *
+ * Ignores `X-Forwarded-Host` and `X-Forwarded-Proto` unless `MAP_TRUST_PROXY === 'true'`.
+ * Note: `MAP_TRUST_PROXY=true` alone does NOT establish proxy trust — it requires a verified,
+ * network-isolated ingress that overwrites client forwarding headers and blocks direct access.
  */
 export function isAllowedOrigin(req: NextRequest, cfg?: RateLimitConfig): boolean {
   const origin = req.headers.get('origin');
   if (!origin) return true;
   try {
     const parsedOrigin = new URL(origin);
-    const reqHost = isTrustedProxyEnabled(cfg)
-      ? (req.headers.get('x-forwarded-host') || req.headers.get('host'))
+    if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
+      return false;
+    }
+
+    const trustProxy = isTrustedProxyEnabled(cfg);
+    const rawHost = trustProxy
+      ? (req.headers.get('x-forwarded-host') ?? req.headers.get('host'))
       : req.headers.get('host');
-    if (!reqHost) return false;
-    return parsedOrigin.host.toLowerCase() === reqHost.toLowerCase();
+    if (!rawHost) return false;
+    const host = rawHost.trim();
+    if (!host || host.includes(',') || /\s/.test(host)) return false;
+
+    let expectedScheme: string | null = null;
+    if (trustProxy) {
+      const fwdProto = req.headers.get('x-forwarded-proto')?.trim().toLowerCase();
+      if (fwdProto) {
+        if (fwdProto.includes(',')) return false;
+        if (fwdProto === 'http' || fwdProto === 'https') expectedScheme = `${fwdProto}:`;
+        else return false;
+      }
+    }
+    if (!expectedScheme && typeof req.url === 'string' && req.url.length > 0) {
+      try {
+        const reqUrl = new URL(req.url);
+        if (reqUrl.protocol === 'http:' || reqUrl.protocol === 'https:') {
+          expectedScheme = reqUrl.protocol;
+        }
+      } catch {
+        // Fall through to fail-closed return false
+      }
+    }
+    if (!expectedScheme) return false;
+
+    const expectedOrigin = new URL(`${expectedScheme}//${host}`);
+    if (expectedOrigin.username || expectedOrigin.password) return false;
+
+    return (
+      parsedOrigin.protocol === expectedOrigin.protocol
+      && parsedOrigin.hostname.toLowerCase() === expectedOrigin.hostname.toLowerCase()
+      && parsedOrigin.port === expectedOrigin.port
+    );
   } catch {
     return false;
   }

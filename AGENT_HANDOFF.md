@@ -856,3 +856,10 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Tamamlananlar:** E2E test izolasyonu (4 bağımsız test, gövde ortası `test.skip` kaldırıldı), `overview.tsx` / `trip-gps.tsx` gerçek `RouteSnapshot` geometrisi entegrasyonu ve açık `UNAVAILABLE` durumu, `OperationsDataMap` dürüst rozet tonu (`info`/`warning`), `MAP_TRUST_PROXY` proxy sınırı + `PROCESS_LOCAL` kapsamlı hız sınırlama, Planetiler `0.12.0` digest sabitleme + disk ön kontrolü + `compact`/`ram`, PMTiles `?v=<sha12>` `immutable` / `active.pmtiles` `must-revalidate` önbellekleme (`409`, `If-Range`), somut kabul listesi ve rota fallback spesifikasyonu.
 - **Yerel Doğrulama:** `py_compile` **PASS**, birim **13/13 PASS** (`test-map-playback.mjs` + `test-map-security.mjs`), `web lint` **0/0**, `pnpm build` **7/7**, `pnpm typecheck` **12/12**, `tests/e2e/map-demo.spec.ts` **4/4 PASS (0 skipped)**, `pilot-readiness.spec.ts` + `routing.spec.ts` + `signature-design.spec.ts` **3/3 PASS**.
 - **Kapı:** `LIVE_DATA_PRODUCTION_GATE=false` (**NO-GO**); PR #68 taslakta tutuluyor, `main`'e merge yapılmadı.
+
+### 2026-12-26T03:46:00+03:00 · Antigravity · MAP-01-FIX-03 · REVIEW_REQUIRED
+
+- **Dal / PR:** `real_world_3d_mapping` · Draft PR #68 (önceki HEAD `9f98da1`).
+- **Tamamlananlar:** Bağımsız PMTiles & Valhalla hazır oluş kontrolü (`GET /api/map-routing/demo?probe=1`), katı rota geometrisi bütünlüğü (`validateContinuousLineCoords`, `splitValidLineSegments`, `joinContinuousLegs`, `422 DISCONNECTED_MULTI_STOP_GEOMETRY`, sürekli geometri yokken oynatma kilidi), tam origin CSRF kontrolü (şema+hostname+port + `MAP_TRUST_PROXY=true` tek başına güven sağlamaz dokümantasyonu), strict `0 <= ageMs <= 90_000` GPS tazeliği ve sunucu `receivedAt` damgası.
+- **Minimal Doğrulama:** `test-map-playback.mjs` + `test-map-security.mjs` (**15/15**), `@freightos/contracts build` + `api exec tsc` + `apps/api/dist/test/unit.test.js` (**6/6**), hedefli `eslint` (**0/0**), `web typecheck` (**PASS**). Tam E2E / tam monorepo build çalıştırılmadı.
+- **Kapı:** `LIVE_DATA_PRODUCTION_GATE=false` (**NO-GO**); PR #68 taslakta ve birleştirilmedi.

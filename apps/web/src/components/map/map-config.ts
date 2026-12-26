@@ -111,17 +111,67 @@ export function isValidLngLat(coord: unknown): coord is LngLat {
 }
 
 /**
- * Filters a polyline strictly to valid `[lng, lat]` coordinates without altering order.
+ * Strictly validates an entire polyline without dropping intermediate vertices.
+ * Returns `null` if ANY vertex is invalid `[lng, lat]` or fewer than 2 vertices remain.
+ * Never bridges over missing/corrupt middle points with a fabricated straight line.
  */
-export function sanitizeLineCoords(coords: ReadonlyArray<readonly [number, number]> | undefined | null): LngLat[] {
-  if (!coords || !Array.isArray(coords)) return [];
+export function validateContinuousLineCoords(
+  coords: ReadonlyArray<readonly [number, number]> | undefined | null,
+): LngLat[] | null {
+  if (!coords || !Array.isArray(coords) || coords.length < 2) return null;
   const out: LngLat[] = [];
   for (const pt of coords) {
-    if (isValidLngLat(pt)) {
-      out.push([pt[0], pt[1]]);
-    }
+    if (!isValidLngLat(pt)) return null;
+    out.push([pt[0], pt[1]]);
   }
   return out;
+}
+
+/**
+ * Splits a coordinate sequence at invalid vertices, preserving disconnected valid
+ * sub-segments separately (each with >= 2 vertices) instead of connecting across gaps.
+ */
+export function splitValidLineSegments(
+  coords: ReadonlyArray<readonly [number, number]> | undefined | null,
+): LngLat[][] {
+  if (!coords || !Array.isArray(coords)) return [];
+  const segments: LngLat[][] = [];
+  let current: LngLat[] = [];
+  for (const pt of coords) {
+    if (isValidLngLat(pt)) {
+      current.push([pt[0], pt[1]]);
+    } else {
+      if (current.length >= 2) segments.push(current);
+      current = [];
+    }
+  }
+  if (current.length >= 2) segments.push(current);
+  return segments;
+}
+
+/**
+ * Strict wrapper preserved for existing imports: rejects malformed polylines entirely
+ * instead of stripping intermediate vertices and fabricating straight-line bridges.
+ */
+export function sanitizeLineCoords(coords: ReadonlyArray<readonly [number, number]> | undefined | null): LngLat[] {
+  return validateContinuousLineCoords(coords) ?? [];
+}
+
+/**
+ * Evaluates live GPS freshness strictly requiring `0 <= ageMs <= maxAgeMs` (rejects future
+ * timestamps and stale records). Prefers server-authoritative `receivedAt` over client `recordedAt`.
+ */
+export function isGpsFixFresh(
+  fix: { recordedAt: string; receivedAt?: string } | null | undefined,
+  nowMs: number,
+  maxAgeMs = 90_000,
+): boolean {
+  if (!fix || !Number.isFinite(nowMs) || !Number.isFinite(maxAgeMs) || maxAgeMs < 0) return false;
+  const rawTimestamp = fix.receivedAt ?? fix.recordedAt;
+  const tsMs = Date.parse(rawTimestamp);
+  if (!Number.isFinite(tsMs)) return false;
+  const ageMs = nowMs - tsMs;
+  return ageMs >= 0 && ageMs <= maxAgeMs;
 }
 
 /**

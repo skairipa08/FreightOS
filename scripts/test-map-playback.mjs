@@ -27,8 +27,17 @@ const truckPlayback = loadTsModule(resolve('apps/web/src/components/map/truck-pl
   './map-config': mapConfig,
 });
 
-const { buildPmtilesProtocolUrl, isInsideBbox, isValidLngLat, sanitizeLineCoords, MAP_CONFIG } = mapConfig;
-const { computeBearing, createPlaybackIndex, lerpBearing, samplePlayback } = truckPlayback;
+const {
+  buildPmtilesProtocolUrl,
+  isGpsFixFresh,
+  isInsideBbox,
+  isValidLngLat,
+  sanitizeLineCoords,
+  splitValidLineSegments,
+  validateContinuousLineCoords,
+  MAP_CONFIG,
+} = mapConfig;
+const { computeBearing, createPlaybackIndex, joinContinuousLegs, lerpBearing, samplePlayback } = truckPlayback;
 
 test('isValidLngLat strictly validates [longitude, latitude] bounds and finite numbers', () => {
   assert.equal(isValidLngLat([31.159536, 40.839153]), true); // Düzce [lng, lat]
@@ -40,18 +49,53 @@ test('isValidLngLat strictly validates [longitude, latitude] bounds and finite n
   assert.equal(isValidLngLat([31]), false);
 });
 
-test('sanitizeLineCoords drops invalid vertices while preserving valid order', () => {
-  const result = sanitizeLineCoords([
+test('validateContinuousLineCoords and sanitizeLineCoords reject malformed intermediate vertices (no straight-line bridging)', () => {
+  const broken = [
     [31.15, 40.83],
     [999, 40.82],
     [30.90, 40.80],
     [30.40, 40.77],
+  ];
+  assert.equal(validateContinuousLineCoords(broken), null);
+  assert.deepEqual(sanitizeLineCoords(broken), []);
+  // splitValidLineSegments preserves contiguous valid parts separately without bridging across [999, 40.82]
+  assert.deepEqual(splitValidLineSegments(broken), [
+    [[30.90, 40.80], [30.40, 40.77]],
   ]);
-  assert.deepEqual(result, [
-    [31.15, 40.83],
-    [30.90, 40.80],
-    [30.40, 40.77],
-  ]);
+  const valid = [[31.15, 40.83], [30.90, 40.80], [30.40, 40.77]];
+  assert.deepEqual(validateContinuousLineCoords(valid), valid);
+});
+
+test('joinContinuousLegs rejects disconnected or malformed legs for truck playback', () => {
+  const legA = { geometry: [[31.159, 40.839], [31.0, 40.82]] };
+  const legBConnected = { geometry: [[31.0, 40.82], [30.403, 40.772]] };
+  const legBDisconnected = { geometry: [[30.7, 40.79], [30.403, 40.772]] };
+  const legBMalformed = { geometry: [[31.0, 40.82], [Number.NaN, 40.8], [30.403, 40.772]] };
+
+  const joined = joinContinuousLegs([legA, legBConnected]);
+  assert.ok(joined);
+  assert.equal(joined.length, 3);
+  assert.equal(joinContinuousLegs([legA, legBDisconnected]), null);
+  assert.equal(joinContinuousLegs([legA, legBMalformed]), null);
+  assert.equal(createPlaybackIndex([[31.15, 40.83], [999, 40.82], [30.40, 40.77]], 70), null);
+});
+
+test('isGpsFixFresh strictly requires 0 <= ageMs <= 90_000 and prefers server receivedAt', () => {
+  const nowMs = Date.parse('2026-12-26T00:00:00.000Z');
+  assert.equal(isGpsFixFresh({ recordedAt: '2026-12-25T23:59:00.000Z' }, nowMs), true); // 60s ago
+  assert.equal(isGpsFixFresh({ recordedAt: '2026-12-25T23:58:30.000Z' }, nowMs), true); // exactly 90s ago
+  assert.equal(isGpsFixFresh({ recordedAt: '2026-12-25T23:58:29.999Z' }, nowMs), false); // stale
+  assert.equal(isGpsFixFresh({ recordedAt: '2026-12-26T00:00:00.001Z' }, nowMs), false); // future
+  // Server-authoritative receivedAt overrides a spoofed/future client recordedAt
+  assert.equal(
+    isGpsFixFresh({ recordedAt: '2026-12-26T05:00:00.000Z', receivedAt: '2026-12-25T23:59:30.000Z' }, nowMs),
+    true,
+  );
+  // Server-authoritative stale receivedAt overrides a fake fresh client recordedAt
+  assert.equal(
+    isGpsFixFresh({ recordedAt: '2026-12-26T00:00:00.000Z', receivedAt: '2026-12-25T23:50:00.000Z' }, nowMs),
+    false,
+  );
 });
 
 test('isInsideBbox accurately checks Düzce–Sakarya corridor coverage', () => {

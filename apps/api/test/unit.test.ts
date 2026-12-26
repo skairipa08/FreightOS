@@ -77,11 +77,13 @@ test('GPS · scoped sharing, expiry, replay rejection and session ownership', ()
   assert.equal(positions.read('b',now),null);
   assert.throws(() => positions.update('a','user',{ session:'first', fix },now));
   positions.update('a','user',{ session:'other',fix:null },now);
-  assert.deepEqual(positions.read('a',now),fix);
+  assert.deepEqual(positions.read('a',now),{ ...fix, receivedAt: new Date(now).toISOString() });
   assert.equal(positions.read('a',now+90000),null);
   positions.update('a','user',{ session:'first',fix:null },now);
   assert.equal(positions.read('a',now),null);
   assert.throws(() => positions.update('a','user',{ session:'first', fix },now+91000));
+  const futureFix = { lat: 41, lng: 29, accuracy: 12, recordedAt: new Date(now + 1000).toISOString() };
+  assert.throws(() => positions.update('a','user',{ session:'first', fix: futureFix },now));
 });
 
 test('MET Norway · hourly wind, cache reuse, no data before forecast issuance', async () => {

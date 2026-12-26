@@ -8,7 +8,7 @@ import {
   type LocationUpdate,
 } from '@freightos/contracts';
 import { Button } from '@/components/ui/button';
-import { isValidLngLat } from '@/components/map/map-config';
+import { isGpsFixFresh, validateContinuousLineCoords } from '@/components/map/map-config';
 import { useWorkspaceRequest } from './workspace-request';
 import { useMarketCopy } from './marketplace-copy';
 import { PilotMap } from './pilot-map';
@@ -29,14 +29,18 @@ function extractValidAlternatives(
   res: typeof routeCalculateResponseSchema._output,
 ): { alternatives: SavedTripRoute[]; selectedId?: string } {
   const alternatives = res.alternatives
-    .map(alt => ({
-      alternativeId: alt.alternativeId,
-      legs: alt.legs
-        .map(leg => ({
-          geometry: leg.geometry.filter((pt): pt is [number, number] => isValidLngLat([pt[0], pt[1]])),
-        }))
-        .filter(leg => leg.geometry.length >= 2),
-    }))
+    .map(alt => {
+      const legs = alt.legs
+        .map(leg => {
+          const validated = validateContinuousLineCoords(leg.geometry);
+          return validated ? { geometry: validated } : null;
+        })
+        .filter((leg): leg is { geometry: [number, number][] } => leg !== null);
+      return {
+        alternativeId: alt.alternativeId,
+        legs,
+      };
+    })
     .filter(alt => alt.legs.length > 0);
   const selectedId =
     res.selectedAlternativeId && alternatives.some(a => a.alternativeId === res.selectedAlternativeId)
@@ -156,8 +160,8 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
     };
     setError(false); setSharing(true); sample();
   }
-  const recordedAtMs = view?.fix ? Date.parse(view.fix.recordedAt) : Number.NaN;
-  const isFreshLiveFix = Number.isFinite(recordedAtMs) && sampleNowMs - recordedAtMs <= 90_000;
+  // Strict freshness: require 0 <= ageMs <= 90_000 (reject future-dated & stale), preferring server receivedAt.
+  const isFreshLiveFix = isGpsFixFresh(view?.fix, sampleNowMs, 90_000);
 
   if (!view) return null;
   const hasRouteGeometry = routeAlternatives.length > 0;

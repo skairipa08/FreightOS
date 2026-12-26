@@ -33,7 +33,7 @@ const requirePath = () => nodePath;
 
 const security = loadTsModule(resolve('apps/web/src/app/api/_lib/map-security.ts'));
 
-function fakeReq(headers = {}, bodyText = undefined) {
+function fakeReq(headers = {}, bodyText = undefined, url = 'http://localhost:3000/api/map-routing/demo') {
   const normalized = new Headers(headers);
   let body = null;
   if (typeof bodyText === 'string') {
@@ -45,7 +45,7 @@ function fakeReq(headers = {}, bodyText = undefined) {
       },
     });
   }
-  return { headers: normalized, body };
+  return { headers: normalized, body, url };
 }
 
 test('getClientKey ignores spoofed forwarding headers when MAP_TRUST_PROXY is disabled', () => {
@@ -96,19 +96,82 @@ test('getClientKey peels trustedProxyHops from the RIGHT so prepended spoofed IP
   assert.equal(keyTwoHops, 'tiles:198.51.100.42');
 });
 
-test('isAllowedOrigin ignores spoofed X-Forwarded-Host unless trustProxy is enabled', () => {
-  const spoofedReq = fakeReq({
-    origin: 'https://evil.example.com',
-    host: 'localhost:3000',
-    'x-forwarded-host': 'evil.example.com',
-  });
+test('isAllowedOrigin validates full origin (scheme, hostname, port) and rejects spoofed forwarded headers', () => {
+  const spoofedReq = fakeReq(
+    {
+      origin: 'https://evil.example.com',
+      host: 'localhost:3000',
+      'x-forwarded-host': 'evil.example.com',
+      'x-forwarded-proto': 'https',
+    },
+    undefined,
+    'http://localhost:3000/api/map-routing/demo',
+  );
   assert.equal(security.isAllowedOrigin(spoofedReq, { trustProxy: false }), false);
   assert.equal(security.isAllowedOrigin(spoofedReq, { trustProxy: true }), true);
 
-  const sameOriginReq = fakeReq({
-    origin: 'http://localhost:3000',
-    host: 'localhost:3000',
-  });
+  // Scheme mismatch (HTTP origin against HTTPS request) MUST be rejected
+  assert.equal(
+    security.isAllowedOrigin(
+      fakeReq(
+        { origin: 'http://app.example.com', host: 'app.example.com' },
+        undefined,
+        'https://app.example.com/api/map-routing/demo',
+      ),
+      { trustProxy: false },
+    ),
+    false,
+  );
+
+  // Port mismatch MUST be rejected
+  assert.equal(
+    security.isAllowedOrigin(
+      fakeReq(
+        { origin: 'http://localhost:3001', host: 'localhost:3000' },
+        undefined,
+        'http://localhost:3000/api/map-routing/demo',
+      ),
+      { trustProxy: false },
+    ),
+    false,
+  );
+
+  // Normalized default port (:443 for https) matches
+  assert.equal(
+    security.isAllowedOrigin(
+      fakeReq(
+        { origin: 'https://app.example.com:443', host: 'app.example.com' },
+        undefined,
+        'https://app.example.com/api/map-routing/demo',
+      ),
+      { trustProxy: false },
+    ),
+    true,
+  );
+
+  // Comma-injected X-Forwarded-Host / X-Forwarded-Proto MUST fail closed
+  assert.equal(
+    security.isAllowedOrigin(
+      fakeReq(
+        {
+          origin: 'https://app.example.com',
+          host: 'internal:3000',
+          'x-forwarded-host': 'app.example.com, evil.example.com',
+          'x-forwarded-proto': 'https',
+        },
+        undefined,
+        'http://internal:3000/api/map-routing/demo',
+      ),
+      { trustProxy: true },
+    ),
+    false,
+  );
+
+  const sameOriginReq = fakeReq(
+    { origin: 'http://localhost:3000', host: 'localhost:3000' },
+    undefined,
+    'http://localhost:3000/api/map-routing/demo',
+  );
   assert.equal(security.isAllowedOrigin(sameOriginReq, { trustProxy: false }), true);
 });
 

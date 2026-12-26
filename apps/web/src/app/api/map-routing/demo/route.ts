@@ -219,6 +219,28 @@ async function callValhallaLeg(params: {
   return { ok: true, payload };
 }
 
+function isValidCoordTuple(pt: unknown): pt is [number, number] {
+  return (
+    Array.isArray(pt)
+    && pt.length >= 2
+    && typeof pt[0] === 'number'
+    && typeof pt[1] === 'number'
+    && Number.isFinite(pt[0])
+    && Number.isFinite(pt[1])
+    && pt[0] >= -180
+    && pt[0] <= 180
+    && pt[1] >= -90
+    && pt[1] <= 90
+  );
+}
+
+function approxSeamGapMeters(a: [number, number], b: [number, number]): number {
+  const meanLatRad = ((a[1] + b[1]) * 0.5) * (Math.PI / 180);
+  const dx = (b[0] - a[0]) * (Math.PI / 180) * Math.cos(meanLatRad) * 6371008.8;
+  const dy = (b[1] - a[1]) * (Math.PI / 180) * 6371008.8;
+  return Math.hypot(dx, dy);
+}
+
 export async function GET(req: NextRequest): Promise<Response> {
   const rl = checkRateLimit(getClientKey(req, 'routing-demo-health'), 120, 60_000);
   if (!rl.allowed) {
@@ -228,6 +250,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     );
   }
 
+  const isProbe = req.nextUrl.searchParams.get('probe') === '1';
   const gw = await findHealthyGateway();
   if (!gw) {
     return Response.json(
@@ -240,7 +263,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         message: 'Self-hosted loopback Valhalla gateway is not reachable. Straight-line fallback is disabled.',
         places: DEMO_CORRIDOR_PLACES,
       },
-      { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+      { status: isProbe ? 200 : 503, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
   }
   return Response.json(
@@ -361,7 +384,11 @@ export async function POST(req: NextRequest): Promise<Response> {
         return Response.json({ error: 'VALHALLA_ROUTE_ERROR' }, { status: legRes.status });
       }
       const alternatives = (legRes.payload.alternatives ?? []).filter(
-        alt => Array.isArray(alt.geometry) && alt.geometry.length >= 2 && alt.distanceKm > 0,
+        alt =>
+          Array.isArray(alt.geometry)
+          && alt.geometry.length >= 2
+          && alt.geometry.every(isValidCoordTuple)
+          && alt.distanceKm > 0,
       );
       if (alternatives.length === 0) {
         return Response.json({ error: 'NO_VALID_ROUTE_ALTERNATIVES' }, { status: 422 });
@@ -426,10 +453,21 @@ export async function POST(req: NextRequest): Promise<Response> {
       }
       if (legRes.payload.providerVersion) providerVersion = legRes.payload.providerVersion;
       const best = (legRes.payload.alternatives ?? []).find(
-        alt => Array.isArray(alt.geometry) && alt.geometry.length >= 2 && alt.distanceKm > 0,
+        alt =>
+          Array.isArray(alt.geometry)
+          && alt.geometry.length >= 2
+          && alt.geometry.every(isValidCoordTuple)
+          && alt.distanceKm > 0,
       );
       if (!best) {
         return Response.json({ error: 'NO_VALID_ROUTE_ALTERNATIVES', legIndex: i }, { status: 422 });
+      }
+      if (combinedGeometry.length > 0) {
+        const prevEnd = combinedGeometry[combinedGeometry.length - 1];
+        const nextStart = best.geometry[0];
+        if (approxSeamGapMeters(prevEnd, nextStart) > 250) {
+          return Response.json({ error: 'DISCONNECTED_MULTI_STOP_GEOMETRY', legIndex: i }, { status: 422 });
+        }
       }
       totalDistanceKm += best.distanceKm;
       totalDrivingMinutes += best.drivingMinutes;

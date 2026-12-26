@@ -28,14 +28,19 @@ import {
 import {
   isValidLngLat,
   MAP_CONFIG,
-  sanitizeLineCoords,
+  validateContinuousLineCoords,
   type LngLat,
   type MapCameraMode,
   type MapHealthInfo,
   type MapTheme,
   type MapViewportPreset,
 } from './map-config';
-import { createPlaybackIndex, samplePlayback, type PlaybackSample } from './truck-playback';
+import {
+  createPlaybackIndex,
+  joinContinuousLegs,
+  samplePlayback,
+  type PlaybackSample,
+} from './truck-playback';
 import type { Truck3DLayerController } from './truck-3d-layer';
 
 export interface FreightOSMapLeg {
@@ -342,17 +347,8 @@ export function FreightOSMap({
   }, [followCamera]);
 
   const activeRouteCoords = useMemo<LngLat[]>(() => {
-    if (!selectedRoute) return [];
-    const combined: LngLat[] = [];
-    for (const leg of selectedRoute.legs) {
-      for (const pt of sanitizeLineCoords(leg.geometry)) {
-        const prev = combined[combined.length - 1];
-        if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) {
-          combined.push(pt);
-        }
-      }
-    }
-    return combined;
+    // Strict continuity: reject malformed legs or disconnected legs instead of fabricating straight jumps.
+    return joinContinuousLegs(selectedRoute?.legs) ?? [];
   }, [selectedRoute]);
 
   const playbackEnabled = Boolean(playback?.enabled);
@@ -570,8 +566,8 @@ export function FreightOSMap({
         .filter(r => r.alternativeId !== selectedRoute?.alternativeId)
         .flatMap(r =>
           r.legs.flatMap(leg => {
-            const coords = sanitizeLineCoords(leg.geometry);
-            if (coords.length < 2) return [];
+            const coords = validateContinuousLineCoords(leg.geometry);
+            if (!coords) return [];
             return [{
               type: 'Feature' as const,
               properties: { alternativeId: r.alternativeId, label: r.label ?? r.alternativeId },
@@ -585,8 +581,8 @@ export function FreightOSMap({
     if (activeSource) {
       const activeFeatures = (selectedRoute && !playbackSample)
         ? selectedRoute.legs.flatMap(leg => {
-            const coords = sanitizeLineCoords(leg.geometry);
-            if (coords.length < 2) return [];
+            const coords = validateContinuousLineCoords(leg.geometry);
+            if (!coords) return [];
             return [{
               type: 'Feature' as const,
               properties: { empty: leg.isLoaded === false, label: leg.label ?? '' },
@@ -629,8 +625,8 @@ export function FreightOSMap({
       blockedSource.setData({
         type: 'FeatureCollection',
         features: blocked
-          .map(seg => sanitizeLineCoords(seg))
-          .filter(c => c.length >= 2)
+          .map(seg => validateContinuousLineCoords(seg))
+          .filter((c): c is LngLat[] => c !== null)
           .map(coordinates => ({
             type: 'Feature' as const,
             properties: {},
@@ -683,7 +679,9 @@ export function FreightOSMap({
 
     for (const r of routes) {
       for (const leg of r.legs) {
-        for (const pt of sanitizeLineCoords(leg.geometry)) {
+        const coords = validateContinuousLineCoords(leg.geometry);
+        if (!coords) continue;
+        for (const pt of coords) {
           bounds.extend(pt);
           hasPoint = true;
         }
@@ -1233,6 +1231,20 @@ export function FreightOSMap({
       </div>
 
       {/* Moving Truck Playback Panel */}
+      {playback?.enabled && !playbackIndex && (
+        <div
+          className="fos-map-playback"
+          role="status"
+          data-testid={`${testId}-playback-unavailable`}
+          style={{ fontSize: 12, opacity: 0.9 }}
+        >
+          {locale === 'en'
+            ? 'Truck playback disabled: continuous verified route geometry is UNAVAILABLE.'
+            : locale === 'de'
+              ? 'Lkw-Wiedergabe deaktiviert: durchgehende verifizierte Routengeometrie ist UNAVAILABLE.'
+              : 'Kamyon oynatma devre dışı: sürekli ve doğrulanmış rota geometrisi yok (UNAVAILABLE).'}
+        </div>
+      )}
       {playback?.enabled && playbackIndex && playbackSample && (
         <div className="fos-map-playback" data-testid={`${testId}-playback`}>
           <div className="fos-map-playback-row">

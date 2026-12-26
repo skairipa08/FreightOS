@@ -1,4 +1,6 @@
-import { isValidLngLat, type LngLat } from './map-config';
+import { isValidLngLat, validateContinuousLineCoords, type LngLat } from './map-config';
+
+export const MAX_CONTINUOUS_LEG_GAP_M = 150;
 
 export interface PlaybackIndex {
   coords: LngLat[];
@@ -66,8 +68,40 @@ export function lerpBearing(a: number, b: number, t: number): number {
 }
 
 /**
- * Indexes an authoritative road geometry polyline for constant-speed visual playback.
- * Returns `null` if fewer than 2 valid `[lng, lat]` coordinates or non-positive distance are provided.
+ * Validates and joins multi-leg geometries strictly for continuous truck playback.
+ * Returns `null` if ANY leg is malformed (contains an invalid coordinate or < 2 vertices)
+ * OR if consecutive legs are disconnected beyond `maxGapMeters`.
+ */
+export function joinContinuousLegs(
+  legs: ReadonlyArray<{ geometry: ReadonlyArray<readonly [number, number]> }> | undefined | null,
+  maxGapMeters = MAX_CONTINUOUS_LEG_GAP_M,
+): LngLat[] | null {
+  if (!legs || legs.length === 0) return null;
+  const combined: LngLat[] = [];
+  for (let i = 0; i < legs.length; i += 1) {
+    const validated = validateContinuousLineCoords(legs[i].geometry);
+    if (!validated) return null;
+    if (combined.length > 0) {
+      const prevEnd = combined[combined.length - 1];
+      const nextStart = validated[0];
+      if (stepWeight(prevEnd, nextStart) > maxGapMeters) {
+        return null;
+      }
+    }
+    for (const pt of validated) {
+      const prev = combined[combined.length - 1];
+      if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) {
+        combined.push(pt);
+      }
+    }
+  }
+  return combined.length >= 2 ? combined : null;
+}
+
+/**
+ * Indexes an authoritative continuous road geometry polyline for constant-speed visual playback.
+ * Returns `null` if ANY vertex is invalid `[lng, lat]`, fewer than 2 vertices remain,
+ * or total distance is non-positive (never skips malformed intermediate vertices).
  */
 export function createPlaybackIndex(
   rawCoords: ReadonlyArray<readonly [number, number]>,
@@ -76,9 +110,12 @@ export function createPlaybackIndex(
   if (!Number.isFinite(authoritativeTotalDistanceKm) || authoritativeTotalDistanceKm <= 0) {
     return null;
   }
+  if (!Array.isArray(rawCoords) || rawCoords.length < 2) {
+    return null;
+  }
   const coords: LngLat[] = [];
   for (const pt of rawCoords) {
-    if (!isValidLngLat(pt)) continue;
+    if (!isValidLngLat(pt)) return null;
     const prev = coords[coords.length - 1];
     if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) {
       coords.push([pt[0], pt[1]]);

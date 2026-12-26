@@ -1,5 +1,9 @@
 # Changelog
 
+## [MAP-01-FIX-03](MAP_01_INDEPENDENT_AUDIT_TR.md) · 2026-12-26
+
+4 odaklı denetim bulgusu kapatıldı: bağımsız PMTiles/Valhalla hazır oluş kontrolü (`?probe=1`), bozuk ara nokta/kopuk bacak birleştirmeyi reddeden katı rota geometrisi bütünlüğü (`validateContinuousLineCoords`, `splitValidLineSegments`, `joinContinuousLegs`, `422 DISCONNECTED_MULTI_STOP_GEOMETRY`) ve sürekli geometri yokken oynatma kilidi, şema+hostname+port tam CSRF origin doğrulaması (`MAP_TRUST_PROXY=true` güven sınırı notu), strict `0 <= ageMs <= 90_000` GPS tazelik kontrolü ve sunucu `receivedAt` damgası. Minimal hedefli doğrulama (`15/15` map birim, `6/6` API birim, hedefli eslint ve `web typecheck`) **PASS**. Üretim kapıları **NO-GO**.
+
 ## [MAP-01-FIX-02](MAP_01_INDEPENDENT_AUDIT_TR.md) · 2026-12-26
 
 Bağımsız PR #68 denetim bulguları kapatıldı: `tests/e2e/map-demo.spec.ts` 4 bağımsız teste bölündü (gövde ortası `test.skip` kaldırıldı), `overview.tsx` ve `trip-gps.tsx` yetkili `RouteSnapshot` geometrilerini haritaya aktarıp eksikte açık `UNAVAILABLE` gösterecek şekilde güncellendi, `OperationsDataMap` canlı GPS yokken `'live'` rozeti yerine `'info'`/`'warning'` tonuna geçirildi, `map-security.ts` güvenilen proxy sınırı (`MAP_TRUST_PROXY`) ve `PROCESS_LOCAL` kapsamıyla sertleştirildi, `build_vector_tiles.py` Planetiler `0.12.0` digest'ine sabitlenip `compact`+`ram` ve disk ön kontrolü eklendi, PMTiles Range uç noktasında sürümlü `?v=<sha12>` `immutable` / `active.pmtiles` `must-revalidate` önbellekleme (`409`/`If-Range`) uygulandı. Somut kabul listesi ve rota fallback spesifikasyonu eklendi. Üretim kapıları **NO-GO**.
