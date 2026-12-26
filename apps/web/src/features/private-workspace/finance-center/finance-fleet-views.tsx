@@ -157,11 +157,6 @@ export function FleetOverviewSection({
       </div>
 
       <p className="fc-notice fc-notice-info">{labels.cashDisclaimer}</p>
-      {((d.undatedHistoricalCashCollected && Number(d.undatedHistoricalCashCollected) > 0) || (d.undatedHistoricalCashPaid && Number(d.undatedHistoricalCashPaid) > 0)) && (
-        <div className="fc-notice" role="status">
-          Ödeme tarihi bilinmeyen geçmiş fatura ödemeleri uydurulmadı: Tahsilat {formatMoney(d.undatedHistoricalCashCollected, d.currency, locale)} · Ödeme {formatMoney(d.undatedHistoricalCashPaid, d.currency, locale)}
-        </div>
-      )}
 
       <div className="fc-grid-2">
         <DualBarChart
@@ -693,9 +688,17 @@ export function FleetCashFlowSection({
   return (
     <div className="fc-root">
       <p className="fc-notice fc-notice-info">{labels.cashDisclaimer}</p>
-      {((d.undatedHistoricalCashCollected && Number(d.undatedHistoricalCashCollected) > 0) || (d.undatedHistoricalCashPaid && Number(d.undatedHistoricalCashPaid) > 0)) && (
+      {((d.undatedHistoricalCashCollected && Number(d.undatedHistoricalCashCollected) > 0) ||
+        (d.undatedHistoricalCashPaid && Number(d.undatedHistoricalCashPaid) > 0) ||
+        (d.undatedHistoricalByCurrency && d.undatedHistoricalByCurrency.length > 0)) && (
         <div className="fc-notice" role="status">
-          Ödeme tarihi bilinmeyen geçmiş fatura ödemeleri uydurulmadı: Tahsilat {formatMoney(d.undatedHistoricalCashCollected, d.currency, locale)} · Ödeme {formatMoney(d.undatedHistoricalCashPaid, d.currency, locale)}
+          Ödeme tarihi bilinmeyen geçmiş fatura ödemeleri uydurulmadı ve bugünün kuruyla çevrilmedi:
+          {d.undatedHistoricalCashCollected && Number(d.undatedHistoricalCashCollected) > 0 ? ` Tahsilat ${formatMoney(d.undatedHistoricalCashCollected, d.currency, locale)}` : ''}
+          {d.undatedHistoricalCashPaid && Number(d.undatedHistoricalCashPaid) > 0 ? ` · Ödeme ${formatMoney(d.undatedHistoricalCashPaid, d.currency, locale)}` : ''}
+          {d.undatedHistoricalByCurrency && d.undatedHistoricalByCurrency.length > 0
+            ? ` · Kaynak para birimi: ${d.undatedHistoricalByCurrency.map(b => `${b.direction} ${formatMoney(b.amount, b.currency, locale)}`).join(', ')}`
+            : ''}
+          {d.unresolvedHistoricalCount && d.unresolvedHistoricalCount > 0 ? ` (${d.unresolvedHistoricalCount} kayıt)` : ''}
         </div>
       )}
       <div className="fc-kpi-grid">

@@ -1,12 +1,28 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { fixtureAccount } from './fixture-account';
 
 test.use({ actionTimeout: 12_000, locale: 'tr-TR', reducedMotion: 'reduce' });
 
-test('authenticated FinanceWorkspace connects live APIs, defaults to org currency, switches shipper/fleet modes and passes mobile/a11y', async ({ page, baseURL }) => {
-  test.setTimeout(90_000);
+async function readMailLink(to: string, kind: 'verify' | 'invite') {
+  const mailbox = process.env.LOCAL_MAILBOX!;
+  for (let attempt = 0; attempt < 15; attempt++) {
+    for (const file of await readdir(mailbox)) {
+      const msg = JSON.parse(await readFile(join(mailbox, file), 'utf8'));
+      if (msg.to === to && msg.kind === kind) {
+        return String(msg.text).trim().split('\n').at(-1)!;
+      }
+    }
+    await new Promise(r => setTimeout(r, 150));
+  }
+  throw new Error(`Mail link not found for ${to} (${kind})`);
+}
+
+test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger reversal UI, shipper mode, invited ACCOUNTANT read-only & a11y', async ({ page, browser, baseURL }) => {
+  test.setTimeout(120_000);
   const origin = baseURL!;
   await page.setViewportSize({ width: 1440, height: 900 });
   await fixtureAccount(page, origin, 'fic-auth');
@@ -32,7 +48,7 @@ test('authenticated FinanceWorkspace connects live APIs, defaults to org currenc
   const carrierOrgId = await createOrg('FIC Carrier EUR GmbH', 'EUR', ['CARRIER']);
   const shipperOrgId = await createOrg('FIC Shipper TRY A.Ş.', 'TRY', ['SHIPPER']);
 
-  // Seed one freight listing on the shipper org to verify real DB-backed spending render
+  // Seed one freight listing on the shipper org
   const freightRes = await page.request.post('/api/v1/freight-listings', {
     headers: { Origin: origin, 'X-Organization-Id': shipperOrgId },
     data: {
@@ -50,6 +66,57 @@ test('authenticated FinanceWorkspace connects live APIs, defaults to org currenc
   });
   expect(freightRes.status()).toBe(201);
 
+  // Seed a real invoice document & active invoice on the carrier org for Payment Ledger UI testing
+  const docCreate = await page.request.post('/api/v1/documents', {
+    headers: { Origin: origin, 'X-Organization-Id': carrierOrgId },
+    data: {
+      category: 'INVOICE',
+      title: 'E2E Fatura Belgesi',
+      originalFileName: 'e2e-invoice.pdf',
+      mimeType: 'application/pdf',
+      containsPersonalData: false,
+      links: [],
+    },
+  });
+  expect(docCreate.status()).toBe(201);
+  const docJson = await docCreate.json();
+  const uploadRes = await page.request.post(docJson.uploadPath, {
+    headers: { Origin: origin, 'X-Organization-Id': carrierOrgId, 'Content-Type': 'application/pdf' },
+    data: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'),
+  });
+  expect(uploadRes.status()).toBe(200);
+  const uploaded = await uploadRes.json();
+  if (uploaded.status !== 'ACTIVE' && docJson.version?.id) {
+    const releaseRes = await page.request.post(
+      `/api/v1/documents/${docJson.document.id}/versions/${docJson.version.id}/quarantine-release`,
+      {
+        headers: { Origin: origin, 'X-Organization-Id': carrierOrgId },
+        data: { acknowledgeUnscannedRisk: true, reason: 'Clean E2E PDF verified' },
+      },
+    );
+    expect(releaseRes.status()).toBe(200);
+  }
+  const invRes = await page.request.post('/api/v1/finance/invoices/reconcile', {
+    headers: { Origin: origin, 'X-Organization-Id': carrierOrgId },
+    data: {
+      requestKey: randomUUID(),
+      documentId: docJson.document.id,
+      direction: 'PAYABLE',
+      issuerName: 'E2E Tedarikçi GmbH',
+      invoiceNumber: 'E2E-PAY-001',
+      invoiceDate: '2026-12-01',
+      dueDate: '2026-12-30',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '1000.00',
+      taxAmount: '200.00',
+      grossAmount: '1200.00',
+      allocations: [],
+    },
+  });
+  expect(invRes.status()).toBe(201);
+  const invoice = await invRes.json();
+
   const seenRequests: string[] = [];
   page.on('response', res => {
     if (res.url().includes('/api/v1/finance/')) {
@@ -57,7 +124,7 @@ test('authenticated FinanceWorkspace connects live APIs, defaults to org currenc
     }
   });
 
-  // 1) Carrier org (EUR) — verify currency initializes to EUR (never hardcoded TRY!)
+  // 1) Carrier org (EUR) — default currency initializes from org context (never hardcoded TRY!)
   const fleetOverviewPromise = page.waitForResponse(
     r => r.url().includes('/api/v1/finance/fleet/overview') && r.request().method() === 'GET',
   );
@@ -71,7 +138,36 @@ test('authenticated FinanceWorkspace connects live APIs, defaults to org currenc
   await expect(main.getByRole('combobox', { name: 'Para Birimi', exact: true })).toHaveValue('EUR');
   await expect(main.getByText('Nakit akışı yalnızca gerçekleşen tahsilat ve ödemeleri gösterir', { exact: false })).toBeVisible();
 
-  // Navigate to Value Ledger tab and verify live monthly-roi call
+  // 2) Payment Ledger UI — record partial payment, inspect history, reverse with mandatory reason!
+  await main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'Faturalar & Mutabakat', exact: true }).click();
+  await expect(main.getByText('E2E Tedarikçi GmbH · #E2E-PAY-001')).toBeVisible();
+  await main.getByRole('button', { name: 'Ödeme Kaydet', exact: true }).click();
+  const payDialog = page.getByRole('dialog');
+  await payDialog.locator('input[name="paymentAmount"]').fill('450.00');
+  await payDialog.locator('input[name="paidOn"]').fill('2026-12-12');
+  await payDialog.locator('input[name="note"]').fill('Kısmi havale');
+  const payPost = page.waitForResponse(r => r.url().endsWith(`/finance/invoices/${invoice.id}/payments`) && r.request().method() === 'POST');
+  await payDialog.getByRole('button', { name: 'Ödeme Kaydet', exact: true }).click();
+  expect((await payPost).status()).toBe(200);
+
+  const ledger = main.getByTestId(`invoice-payments-ledger-${invoice.id}`);
+  await expect(ledger).toBeVisible();
+  await expect(ledger).toContainText('2026-12-12');
+  await expect(ledger).toContainText('450.00 EUR');
+  await expect(ledger).toContainText('Kısmi havale');
+  await expect(ledger).toContainText('AKTİF');
+
+  // Reverse payment via confirmation dialog
+  await ledger.getByRole('button', { name: 'Ters Kayıt', exact: true }).click();
+  const revDialog = page.getByRole('dialog');
+  await revDialog.locator('textarea[name="reason"]').fill('Mükerrer banka girişi');
+  const revPatch = page.waitForResponse(r => r.url().includes(`/finance/invoices/${invoice.id}/payments/`) && r.request().method() === 'PATCH');
+  await revDialog.getByRole('button', { name: 'Ters kaydı onayla', exact: true }).click();
+  expect((await revPatch).status()).toBe(200);
+  await expect(ledger).toContainText('TERSLENDİ');
+  await expect(ledger).toContainText('Mükerrer banka girişi');
+
+  // 3) Value Ledger tab — verify live monthly-roi call
   const roiPromise = page.waitForResponse(
     r => r.url().includes('/api/v1/finance/value-ledger/monthly-roi') && r.request().method() === 'GET',
   );
@@ -87,7 +183,7 @@ test('authenticated FinanceWorkspace connects live APIs, defaults to org currenc
   const axe = await new AxeBuilder({ page }).include('.finance-workspace').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(axe.violations.filter(v => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
 
-  // 2) Shipper org (TRY) — verify shipper-specific rendering & privacy banner
+  // 4) Shipper org (TRY) — verify shipper-specific rendering & privacy banner
   const shipperOverviewPromise = page.waitForResponse(
     r => r.url().includes('/api/v1/finance/shipper/overview') && r.request().method() === 'GET',
   );
@@ -95,10 +191,8 @@ test('authenticated FinanceWorkspace connects live APIs, defaults to org currenc
   const shipperOverviewRes = await shipperOverviewPromise;
   expect(shipperOverviewRes.status()).toBe(200);
   expect(shipperOverviewRes.url()).toContain('currency=TRY');
-
   await expect(main.getByText('Başka bir taşıyıcının özel CPIE verileri', { exact: false })).toBeVisible();
   await expect(main.getByRole('combobox', { name: 'Para Birimi', exact: true })).toHaveValue('TRY');
-  // Fleet-only tab (Araçlar / Sürücüler) MUST be hidden for shipper-only org
   await expect(main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'Araçlar / Sürücüler', exact: true })).toHaveCount(0);
 
   // Mobile 390x844 overflow check
@@ -106,13 +200,73 @@ test('authenticated FinanceWorkspace connects live APIs, defaults to org currenc
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(4);
 
+  // 5) Truly invited ACCOUNTANT browser test — verify read-only UI & 403 API enforcement
+  const accEmail = `acc-${randomUUID().slice(0, 8)}@fic.example.test`;
+  const accPass = randomBytes(20).toString('base64url');
+  const inviteRes = await page.request.post('/api/v1/organization-management/invitations', {
+    headers: { Origin: origin, 'X-Organization-Id': carrierOrgId },
+    data: { email: accEmail, role: 'ACCOUNTANT', locale: 'tr' },
+  });
+  expect(inviteRes.status()).toBe(202);
+  const inviteLink = await readMailLink(accEmail, 'invite');
+  const inviteToken = new URLSearchParams(new URL(inviteLink).hash.slice(1)).get('token');
+  expect(inviteToken).toBeTruthy();
+
+  const accCtx = await browser.newContext({ baseURL });
+  try {
+    const accPage = await accCtx.newPage();
+    await accPage.setViewportSize({ width: 1440, height: 900 });
+    const reg = await accPage.request.post('/api/v1/account/register', {
+      headers: { Origin: origin },
+      data: { email: accEmail, password: accPass, passwordConfirmation: accPass, firstName: 'Mali', lastName: 'Müşavir', locale: 'tr' },
+    });
+    expect(reg.status()).toBe(202);
+    const verifyLink = await readMailLink(accEmail, 'verify');
+    const verifyToken = new URLSearchParams(new URL(verifyLink).hash.slice(1)).get('token');
+    expect((await accPage.request.post('/api/v1/account/verify', { headers: { Origin: origin }, data: { token: verifyToken } })).status()).toBe(200);
+
+    await accPage.goto('/private-workspace');
+    await accPage.getByLabel('E-posta', { exact: true }).fill(accEmail);
+    await accPage.getByLabel('Parola', { exact: true }).fill(accPass);
+    await accPage.getByRole('button', { name: 'Giriş yap', exact: true }).click();
+    await expect(accPage.getByRole('heading', { name: 'Genel bakış', exact: true })).toBeVisible();
+
+    const acceptRes = await accPage.request.post('/api/v1/organization-management/invitations/accept', {
+      headers: { Origin: origin },
+      data: { token: inviteToken },
+    });
+    expect(acceptRes.status()).toBe(200);
+
+    await accPage.goto(`/private-workspace?organization=${carrierOrgId}&view=finance`);
+    const accMain = accPage.getByRole('main');
+    await expect(accMain.getByText('Muhasebeci salt okuma', { exact: false })).toBeVisible();
+
+    // Open invoices tab -> history IS readable, mutating controls MUST be hidden!
+    await accMain.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'Faturalar & Mutabakat', exact: true }).click();
+    await expect(accMain.getByText('E2E Tedarikçi GmbH · #E2E-PAY-001')).toBeVisible();
+    await accMain.getByRole('button', { name: 'Ödeme geçmişi', exact: true }).click();
+    await expect(accMain.getByTestId(`invoice-payments-ledger-${invoice.id}`)).toContainText('TERSLENDİ');
+    await expect(accMain.getByRole('button', { name: 'Ödeme Kaydet', exact: true })).toHaveCount(0);
+    await expect(accMain.getByRole('button', { name: 'Faturayı İptal Et (VOID)', exact: true })).toHaveCount(0);
+    await expect(accMain.getByRole('button', { name: 'Ters Kayıt', exact: true })).toHaveCount(0);
+
+    // Direct API mutation attempt MUST return 403
+    const deniedWrite = await accPage.request.post('/api/v1/finance/fleet/fixed-costs', {
+      headers: { Origin: origin, 'X-Organization-Id': carrierOrgId },
+      data: { category: 'OFFICE', period: '2026-12', currency: 'EUR', taxBasis: 'NET', amount: '500.00', allocationBasis: 'FLEET_KM', sourceLabel: 'Yetkisiz' },
+    });
+    expect(deniedWrite.status()).toBe(403);
+    const allowedRead = await accPage.request.get(`/api/v1/finance/invoices/${invoice.id}/payments`, {
+      headers: { 'X-Organization-Id': carrierOrgId },
+    });
+    expect(allowedRead.status()).toBe(200);
+  } finally {
+    await accCtx.close();
+  }
+
   // Verify live API endpoints returned 200 (never demo stubs)
   expect(seenRequests.some(s => s.startsWith('200 /api/v1/finance/context'))).toBe(true);
   expect(seenRequests.some(s => s.startsWith('200 /api/v1/finance/fleet/overview'))).toBe(true);
   expect(seenRequests.some(s => s.startsWith('200 /api/v1/finance/shipper/overview'))).toBe(true);
   expect(seenRequests.some(s => s.startsWith('200 /api/v1/finance/value-ledger/monthly-roi'))).toBe(true);
-
-  // Note: full ACCOUNTANT role invitation + read-only UI check is covered via API RBAC integration tests;
-  // check clean page state has no stray client errors.
-  expect(randomUUID()).toBeTruthy();
 });

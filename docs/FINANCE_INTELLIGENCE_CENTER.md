@@ -24,6 +24,8 @@ Tek bir birleşik Finans İstihbarat Merkezi (`view=finance`) altında üç tam 
   - `DocumentInvoicePayment` denetlenebilir ödeme defteri (`amount Decimal(20,4)`, `currency`, `paidOn Date`, `requestKey` benzersiz idempotency, `proofDocumentId`, `reversedAt`/`reversalReason`/`reversedBy`, `INVOICE_PAYMENT_REVERSED` denetim olayı).
   - `ReceivableInvoice.documentInvoiceId` (nullable FK + kısmi benzersiz indeks) ile `ReceivableInvoice` ↔ `DocumentInvoice (RECEIVABLE)` çift sayım önlemi.
   - Tarihsel `DocumentInvoice.paidAmount` değerleri sahte ödeme tarihi uydurulmadan korunur; ödeme kaydı bulunmayan kısım nakit akışında `undatedHistoricalCashPaid` / `undatedHistoricalCashCollected` olarak ayrı raporlanır.
+- `apps/api/prisma/migrations/202612260003_invitation_role_accountant/migration.sql` (37. migration)
+  - `InvitationRole` PostgreSQL enum'una `ACCOUNTANT` değeri eklendi; organizasyonlar artık muhasebeci davet edebilir ve ekip rolü olarak atayabilir (`assignableRoleSchema`, `organization-management.ts`, `accounts/i18n.tsx`, `accounts/management.tsx`).
 
 ## 4. Bağımsız Denetim Düzeltmeleri (PR #77 — Prompt 1/3)
 - **Filo kârlılığı (`finance-fleet.ts`):** Seçilen seferlerin tüm aktif `FinanceEntry` satırları `transactionOn` filtresine takılmadan yüklenir. Mutabakat tazeliği `finance-ledger.ts` içindeki kanonik `entrySignature` ile doğrulanır; eksik veya bayat mutabakat `PARTIAL` kapsam ve `null` faaliyet kârı döndürür.
@@ -32,6 +34,21 @@ Tek bir birleşik Finans İstihbarat Merkezi (`view=finance`) altında üç tam 
 - **Value Ledger sıkı doğrulama ve ROI (`finance-value-ledger.ts`):** Yalnızca `BILLING_ENTRY` destekli `PLATFORM_FEE_COST` doğrudan `VERIFIED` başlar; diğer tüm kayıtlar `ESTIMATED` açılır. `verifyEvent` kaynak türüne özgü doğrulama yapar (`WAIT_DISPUTE` bağlı `FinanceEntry` türü/seferi/para birimi/tutarı, `MANUAL_EVIDENCE` organizasyona ait aktif `Document`/`DocumentInvoice`, `BOOKING` `CONFIRMED`, `ROUTE_SNAPSHOT` ≥2 `comparable` alternatif). `monthlyRoi` platform ücretlerini `BillingEntry.id` bazında tekilleştirir, tüm `monthlySeries` aylarına tarihsel ücretleri yansıtır ve tarihli FX dönüşümünü / eksik kur uyarısını uygular.
 - **Gönderici ve bütçe doğruluğu (`finance-shipper.ts`):** `costsByFreight` çoklu kayıt dizisiyle deterministik eşleşir; birden fazla `CONFIRMED` rezervasyon varsa `AMBIGUOUS_BOOKING` işaretlenir. `NET`/`GROSS` uyumsuzlukları (`TAX_BASIS_MISMATCH`) toplam dışına alınır. Eksik FX asla `0` yapılmaz veya gönderiyi gizlemez (`fxMissing: true`). `uninvoicedAgreedTotal` faturalanan tutardan ayrı tutulur. Bütçeler gerçek ay sonu gününü (29/30/31) kapsar ve `CARRIER_OPEX` yalnızca filo işletme giderlerini (`FinanceEntry(COST/ECONOMIC)` + tekrarsız `PeriodFixedCost`) ölçer.
 - **Arayüz ve demo izolasyonu (`finance-workspace.tsx`):** Sabit `'TRY'` varsayılanı kaldırıldı; para birimi `/finance/context` yanıtındaki organizasyon para biriminden başlatılır ve kullanıcı seçimi korunur. Kamu demosu (`demo === true`) yalnızca `sessionStorage` demo bağdaştırıcısını ve `Finance` başlığını kullanır.
+
+## 4.1 Finansal Bütünlük, Ödeme Defteri Arayüzü ve E2E (PR #77 — Prompt 2/3)
+- **Value Ledger matematiksel izlenebilirlik (`finance-value-ledger.ts`):**
+  - `BILLING_ENTRY` platform ücretlerinin tutarı ve para birimi artık istemci girdisinden değil doğrudan gerçek `BillingEntry.payload` kaydından türetilir (`BILLING_ENTRY_AMOUNT_MISMATCH` / `BILLING_ENTRY_CURRENCY_MISMATCH`).
+  - `verifyEvent` yalnızca kayıt varlığını yeterli saymaz; `INVOICE`, `BOOKING`, `ROUTE_SNAPSHOT`, `MATCHING_SNAPSHOT`, `PILOT_DECISION`, `WAIT_DISPUTE` ve `MANUAL_EVIDENCE` (`verificationStatus === 'VERIFIED'` belge veya aktif fatura) için kaynak veriden matematiksel yeniden hesaplama ve para birimi eşleşmesi uygular.
+  - `monthlyRoi` tekilleştirmesi yalnızca **doğrulanmış (`VERIFIED`) `PLATFORM_FEE_COST`** kayıtlarının kendi `BillingEntry` satırını bastırmasına izin verir; `ESTIMATED` veya farklı tür kayıtlar ücreti gizleyemez.
+- **Gönderici bütünlüğü (`finance-shipper.ts`):**
+  - `upsertShipmentCost` içindeki keyfi `bookings[0]` / `take: 1` kaldırıldı. Birden fazla `CONFIRMED` rezervasyonda `bookingId` zorunludur (`AMBIGUOUS_BOOKING`). Farklı yük/rezervasyon (`BOOKING_FREIGHT_MISMATCH`, `INVOICE_BOOKING_MISMATCH`, `INVOICE_FREIGHT_MISMATCH`, `INVOICE_CARRIER_MISMATCH`) bağlantıları reddedilir.
+  - `freight.currency` tutarları asla `input.currency` olarak yeniden etiketlenmez; tarihli FX kuru yoksa `CURRENCY_MISMATCH_FX_UNAVAILABLE` döndürülür.
+- **Nakit akışı tarihsel FX ve karşı taraf duyarlı tekilleştirme (`finance-fleet.ts`):**
+  - Tarihsiz geçmiş fatura ödemeleri (`undatedDiff`) asla bugünün kuruyla çevrilmez; kaynak para biriminde `undatedHistoricalByCurrency` içinde korunur ve `unresolvedHistoricalCount` ile `UNDATED_HISTORICAL_FX_UNAVAILABLE` uyarısı verilir.
+  - `ReceivableInvoice` ↔ `DocumentInvoice (RECEIVABLE)` tekilleştirmesi yalnızca fatura numarasıyla değil, açık `documentInvoiceId` bağı veya sıkı `(karşı taraf + normalize fatura no + para birimi)` anahtarıyla yapılır.
+- **Eşzamanlılık ve ödeme defteri arayüzü (`document-reconciliation.ts`, `documents-api.ts`, `reconciliation-disputes.tsx`):**
+  - `recordPayment`, `reversePayment` ve `voidInvoice` işlemlerinde `SELECT ... FOR UPDATE` satır kilidi ile eşzamanlı fazla ödeme yarışı (race condition) kapatıldı.
+  - Faturalar sekmesine her fatura için açılır **Ödeme Defteri** (`paidOn`, tutar, para birimi, kanıt belgesi, durum, not/gerekçe), zorunlu gerekçeli **Ters Kayıt** onay penceresi, `OWNER`/`ADMIN`/`ACCOUNTANT` salt okuma kısıtları ve `invoices` / `invoice-payments` / `fc` tam sorgu yenilemesi eklendi.
 
 ## 5. Temel Finansal Kurallar & Formüller
 - **Aritmetik:** `decimal.js` (precision `38`, `ROUND_HALF_UP`). Eksik veri asla `0` sayılmaz (`null`, `MISSING_DATA`, `PARTIAL`, `UNAVAILABLE`).

@@ -404,6 +404,7 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
         category: 'INVOICE',
         title: 'Tasarruf Kanıt Belgesi',
         status: 'ACTIVE',
+        verificationStatus: 'VERIFIED',
         createdById: ownerAId,
       },
     });
@@ -803,5 +804,320 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
     assert.equal(apr.actualAmount, '1200.00'); // Apr 30 EUR included, GROSS excluded, GBP flagged!
     assert.equal(apr.coverageStatus, 'PARTIAL');
     assert.ok(apr.unconvertedCurrencies?.includes('GBP'));
+  });
+
+  it('Prompt 2/3 regressions: Value Ledger mathematical verification, BILLING_ENTRY derivation, ROI dedupe & WAIT_DISPUTE rejections', async () => {
+    const vlOrgId = randomUUID();
+    const vlUserId = randomUUID();
+    const vlVehicleId = randomUUID();
+    const vlDriverId = randomUUID();
+    const vlFreightId = randomUUID();
+    const vlTripId = randomUUID();
+    await prisma.user.create({
+      data: { id: vlUserId, email: `vl23-${vlUserId.slice(0, 6)}@example.test`, passwordHash: 'x', firstName: 'VL', lastName: 'Owner', emailVerifiedAt: new Date() },
+    });
+    await prisma.organization.create({
+      data: { id: vlOrgId, name: 'VL P23 Org', currency: 'EUR', timeZone: 'Europe/Berlin', locale: 'en', activities: ['CARRIER', 'SHIPPER'] },
+    });
+    await prisma.organizationMembership.create({ data: { organizationId: vlOrgId, userId: vlUserId, role: 'OWNER' } });
+    await prisma.vehicle.create({ data: { id: vlVehicleId, organizationId: vlOrgId, plate: 'M-VL-23', plateCountry: 'DE', plateKey: `MVL${vlVehicleId.slice(0, 5)}`, make: 'MAN', model: 'TGX', type: 'TRACTOR', status: 'AVAILABLE' } });
+    await prisma.driver.create({ data: { id: vlDriverId, organizationId: vlOrgId, firstName: 'Max', lastName: 'VL', licenseClass: 'CE', status: 'AVAILABLE' } });
+    await prisma.freightListing.create({
+      data: { id: vlFreightId, organizationId: vlOrgId, originCity: 'Berlin', originCountry: 'DE', destinationCity: 'Lyon', destinationCountry: 'FR', cargo: 'Goods', pickupDate: new Date('2026-12-10'), weightKg: 9000, rateAmount: '1500.00', currency: 'EUR', status: 'ACTIVE' },
+    });
+    await prisma.trip.create({
+      data: {
+        id: vlTripId, organizationId: vlOrgId, reference: `VL-${vlTripId.slice(0, 6)}`, freightId: vlFreightId,
+        vehicleId: vlVehicleId, driverId: vlDriverId, snapshot: {}, vehiclePlate: 'M-VL-23', driverName: 'Max VL',
+        plannedPickup: new Date('2026-12-10T08:00:00Z'), plannedDelivery: new Date('2026-12-11T18:00:00Z'), status: 'COMPLETED',
+      },
+    });
+    const req = makeReq(vlOrgId, vlUserId, 'OWNER');
+
+    // 1. BILLING_ENTRY forged amount & wrong currency MUST be rejected
+    const beId = randomUUID();
+    await prisma.billingEntry.create({
+      data: { id: beId, organizationId: vlOrgId, key: `be-${beId}`, kind: 'payment', actorId: vlUserId, version: 1, payload: { amount: '120.00', currency: 'EUR' }, createdAt: new Date('2026-12-15T10:00:00Z') },
+    });
+    await assert.rejects(() => valueLedger.recordEvent(req, {
+      eventKind: 'PLATFORM_FEE_COST', category: 'PLATFORM_FEE', sourceKind: 'BILLING_ENTRY', sourceId: beId,
+      currency: 'EUR', impactAmount: '999.00', confidence: 'VERIFIED', methodologyVersion: 'vl-1.0',
+      baselineSource: { billingEntryId: beId }, period: '2026-12', occurredOn: '2026-12-15',
+    }), /eşleşmiyor/);
+    await assert.rejects(() => valueLedger.recordEvent(req, {
+      eventKind: 'PLATFORM_FEE_COST', category: 'PLATFORM_FEE', sourceKind: 'BILLING_ENTRY', sourceId: beId,
+      currency: 'USD', impactAmount: '120.00', confidence: 'VERIFIED', methodologyVersion: 'vl-1.0',
+      baselineSource: { billingEntryId: beId }, period: '2026-12', occurredOn: '2026-12-15',
+    }), /eşleşmiyor/);
+
+    // 2. Non-PLATFORM_FEE_COST event referencing BILLING_ENTRY MUST NOT suppress real fee in monthlyRoi!
+    await valueLedger.recordEvent(req, {
+      eventKind: 'ESTIMATED_IMPACT', category: 'PLATFORM_FEE', sourceKind: 'BILLING_ENTRY', sourceId: beId,
+      currency: 'EUR', confidence: 'ESTIMATED', methodologyVersion: 'vl-1.0',
+      baselineSource: { billingEntryId: beId }, period: '2026-12', occurredOn: '2026-12-15',
+    });
+    const roiCheck = await valueLedger.monthlyRoi(req, { period: '2026-12', currency: 'EUR' });
+    assert.equal(roiCheck.platformFees, '120.00'); // NOT suppressed by ESTIMATED_IMPACT event!
+
+    // 3. Unverified MANUAL_EVIDENCE document rejected at verifyEvent()
+    const unverifiedDocId = randomUUID();
+    await prisma.document.create({
+      data: { id: unverifiedDocId, organizationId: vlOrgId, category: 'INVOICE', title: 'Unverified', status: 'ACTIVE', verificationStatus: 'UNVERIFIED', createdById: vlUserId },
+    });
+    const manEv = await valueLedger.recordEvent(req, {
+      eventKind: 'ESTIMATED_IMPACT', category: 'ROUTE_TOLL', sourceKind: 'MANUAL_EVIDENCE', sourceId: unverifiedDocId,
+      currency: 'EUR', baselineAmount: '500.00', actualOrSelectedAmount: '300.00', confidence: 'ESTIMATED',
+      methodologyVersion: 'vl-1.0', baselineSource: { evidenceDocumentId: unverifiedDocId }, period: '2026-12', occurredOn: '2026-12-15',
+    });
+    await assert.rejects(() => valueLedger.verifyEvent(req, manEv.id, {}), /VERIFIED/);
+
+    // 4. INVOICE without baseline/actual cannot be verified by mere existence
+    const invDocId = randomUUID();
+    const invId = randomUUID();
+    await prisma.document.create({ data: { id: invDocId, organizationId: vlOrgId, category: 'INVOICE', title: 'Inv Doc', status: 'ACTIVE', createdById: vlUserId } });
+    await prisma.documentInvoice.create({
+      data: {
+        id: invId, organizationId: vlOrgId, documentId: invDocId, status: 'ACTIVE', direction: 'PAYABLE',
+        issuerName: 'Vendor', issuerNormalized: 'VENDOR', invoiceNumber: 'INV-VL-1', invoiceNumberNormalized: 'INVVL1',
+        invoiceDate: new Date('2026-12-10'), currency: 'EUR', taxBasis: 'NET', netAmount: '400.00', taxAmount: '0.00', grossAmount: '400.00',
+        contentHash: '9'.repeat(64), createdById: vlUserId,
+      },
+    });
+    const invEv = await valueLedger.recordEvent(req, {
+      eventKind: 'ESTIMATED_IMPACT', category: 'INVOICE_ERROR_CAUGHT', sourceKind: 'INVOICE', sourceId: invId,
+      currency: 'EUR', impactAmount: '150.00', confidence: 'ESTIMATED', methodologyVersion: 'vl-1.0',
+      baselineSource: { invoiceId: invId }, period: '2026-12', occurredOn: '2026-12-15',
+    });
+    await assert.rejects(() => valueLedger.verifyEvent(req, invEv.id, {}), /baselineAmount|zorunlu/);
+
+    // 5. Invalid WAIT_DISPUTE (linked FinanceEntry is COST instead of REVENUE) MUST fail verification!
+    const costEntryId = randomUUID();
+    await prisma.financeEntry.create({
+      data: { id: costEntryId, organizationId: vlOrgId, tripId: vlTripId, kind: 'COST', category: 'WAIT', currency: 'EUR', amount: '200.00', transactionOn: new Date('2026-12-11'), actorId: vlUserId, details: {} },
+    });
+    const disputeId = randomUUID();
+    await prisma.waitDisputeCase.create({
+      data: {
+        id: disputeId, organizationId: vlOrgId, tripId: vlTripId, linkedFinanceEntryId: costEntryId,
+        status: 'RESOLVED_AGREED', contractFreeWaitMinutes: 120, totalRecordedWaitMinutes: 240, billableWaitMinutes: 120,
+        rateAmount: '100.00', currency: 'EUR', claimedAmount: '200.00', createdById: vlUserId,
+      },
+    });
+    const wdEv = await valueLedger.recordEvent(req, {
+      eventKind: 'ESTIMATED_IMPACT', category: 'WAIT_RECOVERY', sourceKind: 'WAIT_DISPUTE', sourceId: disputeId,
+      currency: 'EUR', impactAmount: '200.00', confidence: 'ESTIMATED', methodologyVersion: 'vl-1.0',
+      baselineSource: { disputeId }, period: '2026-12', occurredOn: '2026-12-11',
+    });
+    await assert.rejects(() => valueLedger.verifyEvent(req, wdEv.id, {}), /REVENUE/);
+  });
+
+  it('Prompt 2/3 regressions: Shipper booking/invoice/currency integrity & CORRIDOR/CARRIER budget scopes', async () => {
+    const spOrgId = randomUUID();
+    const spUserId = randomUUID();
+    const c1OrgId = randomUUID();
+    const c2OrgId = randomUUID();
+    await prisma.user.create({ data: { id: spUserId, email: `sp23-${spUserId.slice(0, 6)}@example.test`, passwordHash: 'x', firstName: 'SP', lastName: 'Owner', emailVerifiedAt: new Date() } });
+    await prisma.organization.createMany({
+      data: [
+        { id: spOrgId, name: 'Shipper P23', currency: 'EUR', timeZone: 'Europe/Berlin', locale: 'en', activities: ['SHIPPER'] },
+        { id: c1OrgId, name: 'Carrier One', currency: 'EUR', timeZone: 'Europe/Berlin', locale: 'en', activities: ['CARRIER'] },
+        { id: c2OrgId, name: 'Carrier Two', currency: 'EUR', timeZone: 'Europe/Berlin', locale: 'en', activities: ['CARRIER'] },
+      ],
+    });
+    await prisma.organizationMembership.create({ data: { organizationId: spOrgId, userId: spUserId, role: 'OWNER' } });
+    const req = makeReq(spOrgId, spUserId, 'OWNER');
+
+    const f1 = randomUUID();
+    const f2 = randomUUID();
+    await prisma.freightListing.createMany({
+      data: [
+        { id: f1, organizationId: spOrgId, originCity: 'Hamburg', originCountry: 'DE', destinationCity: 'Milan', destinationCountry: 'IT', cargo: 'F1', pickupDate: new Date('2026-09-10'), weightKg: 8000, rateAmount: '2000.00', currency: 'EUR', status: 'ACTIVE' },
+        { id: f2, organizationId: spOrgId, originCity: 'Berlin', originCountry: 'DE', destinationCity: 'Warsaw', destinationCountry: 'PL', cargo: 'F2', pickupDate: new Date('2026-09-12'), weightKg: 6000, rateAmount: '900.00', currency: 'EUR', status: 'ACTIVE' },
+      ],
+    });
+    const ml1 = randomUUID();
+    const ml2 = randomUUID();
+    await prisma.marketplaceListing.createMany({
+      data: [
+        {
+          id: ml1, organizationId: spOrgId, freightId: f1, status: 'PUBLISHED',
+          title: 'Hamburg-Milan', originCountry: 'DE', originCity: 'Hamburg', destinationCountry: 'IT', destinationCity: 'Milan',
+          pickupStart: new Date('2026-09-10T08:00:00Z'), deadline: new Date('2026-09-15T18:00:00Z'),
+          weightKg: 8000, category: 'GENERAL', mode: 'FTL', currency: 'EUR', price: '2000.00', terms: {},
+        },
+        {
+          id: ml2, organizationId: spOrgId, freightId: f2, status: 'PUBLISHED',
+          title: 'Berlin-Warsaw', originCountry: 'DE', originCity: 'Berlin', destinationCountry: 'PL', destinationCity: 'Warsaw',
+          pickupStart: new Date('2026-09-12T08:00:00Z'), deadline: new Date('2026-09-16T18:00:00Z'),
+          weightKg: 6000, category: 'GENERAL', mode: 'FTL', currency: 'EUR', price: '900.00', terms: {},
+        },
+      ],
+    });
+    const bid1 = randomUUID();
+    const bid2 = randomUUID();
+    const bid3 = randomUUID();
+    await prisma.freightBid.createMany({
+      data: [
+        { id: bid1, listingId: ml1, carrierId: c1OrgId, status: 'ACCEPTED', version: 1, listingVersion: 1, authorParty: 'CARRIER', validUntil: new Date('2026-09-20T00:00:00Z'), terms: { amount: '1900.00', currency: 'EUR' } },
+        { id: bid2, listingId: ml1, carrierId: c2OrgId, status: 'ACCEPTED', version: 1, listingVersion: 1, authorParty: 'CARRIER', validUntil: new Date('2026-09-20T00:00:00Z'), terms: { amount: '1950.00', currency: 'EUR' } },
+        { id: bid3, listingId: ml2, carrierId: c1OrgId, status: 'ACCEPTED', version: 1, listingVersion: 1, authorParty: 'CARRIER', validUntil: new Date('2026-09-20T00:00:00Z'), terms: { amount: '850.00', currency: 'EUR' } },
+      ],
+    });
+    const bk1 = randomUUID();
+    const bkOtherFreight = randomUUID();
+    const c1f1 = randomUUID();
+    const c1f2 = randomUUID();
+    await prisma.freightListing.createMany({
+      data: [
+        { id: c1f1, organizationId: c1OrgId, originCity: 'Hamburg', originCountry: 'DE', destinationCity: 'Milan', destinationCountry: 'IT', cargo: 'F1-C1', pickupDate: new Date('2026-09-10'), weightKg: 8000, rateAmount: '1900.00', currency: 'EUR', status: 'ACTIVE' },
+        { id: c1f2, organizationId: c1OrgId, originCity: 'Berlin', originCountry: 'DE', destinationCity: 'Warsaw', destinationCountry: 'PL', cargo: 'F2-C1', pickupDate: new Date('2026-09-12'), weightKg: 6000, rateAmount: '850.00', currency: 'EUR', status: 'ACTIVE' },
+      ],
+    });
+    await prisma.marketListingRevision.createMany({
+      data: [
+        { listingId: ml1, version: 1, actorId: spUserId, terms: {} },
+        { listingId: ml2, version: 1, actorId: spUserId, terms: {} },
+      ],
+    });
+    await prisma.marketBidRevision.createMany({
+      data: [
+        { bidId: bid1, version: 1, listingVersion: 1, actorId: spUserId, authorParty: 'CARRIER', requestKey: randomUUID(), terms: { amount: '1900.00', currency: 'EUR' } },
+        { bidId: bid2, version: 1, listingVersion: 1, actorId: spUserId, authorParty: 'CARRIER', requestKey: randomUUID(), terms: { amount: '1950.00', currency: 'EUR' } },
+        { bidId: bid3, version: 1, listingVersion: 1, actorId: spUserId, authorParty: 'CARRIER', requestKey: randomUUID(), terms: { amount: '850.00', currency: 'EUR' } },
+      ],
+    });
+    await prisma.transportBooking.createMany({
+      data: [
+        { id: bk1, listingId: ml1, bidId: bid1, carrierId: c1OrgId, freightId: c1f1, bidVersion: 1, listingVersion: 1, status: 'CONFIRMED', expiresAt: new Date('2026-09-20'), selectedBy: spUserId, confirmedBy: spUserId, confirmedAt: new Date('2026-09-10T09:00:00Z'), snapshot: {} },
+        { id: bkOtherFreight, listingId: ml2, bidId: bid3, carrierId: c1OrgId, freightId: c1f2, bidVersion: 1, listingVersion: 1, status: 'CONFIRMED', expiresAt: new Date('2026-09-20'), selectedBy: spUserId, confirmedBy: spUserId, confirmedAt: new Date('2026-09-12T09:00:00Z'), snapshot: {} },
+      ],
+    });
+
+    // 1. Cross-freight bookingId -> BOOKING_FREIGHT_MISMATCH
+    await assert.rejects(() => shipper.upsertShipmentCost(req, {
+      freightId: f1, bookingId: bkOtherFreight, currency: 'EUR', taxBasis: 'NET', agreedAmount: '1900.00',
+    }), /ait değil/);
+
+    // 2. Relabeling freight.currency (EUR) as GBP without agreedAmount or FX -> rejected!
+    await assert.rejects(() => shipper.upsertShipmentCost(req, {
+      freightId: f2, bookingId: bkOtherFreight, currency: 'GBP', taxBasis: 'NET',
+    }), /dönüşüm kuru/);
+
+    // 3. Invoice bound to bkOtherFreight attached to f1/bk1 -> INVOICE_BOOKING_MISMATCH
+    const invDoc = randomUUID();
+    const invWrong = randomUUID();
+    await prisma.document.create({ data: { id: invDoc, organizationId: spOrgId, category: 'INVOICE', title: 'Wrong Inv', status: 'ACTIVE', createdById: spUserId } });
+    await prisma.documentInvoice.create({
+      data: {
+        id: invWrong, organizationId: spOrgId, documentId: invDoc, bookingId: bkOtherFreight, status: 'ACTIVE', direction: 'PAYABLE',
+        issuerName: 'Carrier One', issuerNormalized: 'CARRIERONE', invoiceNumber: 'INV-BK2', invoiceNumberNormalized: 'INVBK2',
+        invoiceDate: new Date('2026-09-12'), currency: 'EUR', taxBasis: 'NET', netAmount: '850.00', taxAmount: '0.00', grossAmount: '850.00',
+        contentHash: '8'.repeat(64), createdById: spUserId,
+      },
+    });
+    await assert.rejects(() => shipper.upsertShipmentCost(req, {
+      freightId: f1, bookingId: bk1, invoiceId: invWrong, currency: 'EUR', taxBasis: 'NET', agreedAmount: '1900.00',
+    }), /farklı bir rezervasyona/);
+
+    // 5. Explicit valid booking assignments + CORRIDOR and CARRIER budget scopes
+    await shipper.upsertShipmentCost(req, { freightId: f1, bookingId: bk1, currency: 'EUR', taxBasis: 'NET', agreedAmount: '1900.00' });
+    await shipper.upsertShipmentCost(req, { freightId: f2, bookingId: bkOtherFreight, currency: 'EUR', taxBasis: 'NET', agreedAmount: '850.00' });
+    await shipper.createBudget(req, { scopeKind: 'CORRIDOR', period: '2026-09', corridorKey: 'Hamburg → Milan', carrierOrgKey: '', currency: 'EUR', taxBasis: 'NET', budgetAmount: '2000.00', alertThresholdPct: 90 });
+    await shipper.createBudget(req, { scopeKind: 'CARRIER', period: '2026-09', corridorKey: '', carrierOrgKey: c1OrgId, currency: 'EUR', taxBasis: 'NET', budgetAmount: '3000.00', alertThresholdPct: 90 });
+    const budgets = await shipper.listBudgets(req, { period: '2026-09' });
+    const cor = budgets.find(b => b.scopeKind === 'CORRIDOR');
+    const car = budgets.find(b => b.scopeKind === 'CARRIER');
+    assert.equal(cor?.actualAmount, '1900.00');
+    assert.equal(car?.actualAmount, '2750.00'); // 1900 (f1/bk1) + 850 (f2/bkOtherFreight)
+  });
+
+  it('Prompt 2/3 regressions: Cash Flow undated FX integrity, counterparty-aware dedupe & concurrent payment overpayment lock', async () => {
+    const ccOrgId = randomUUID();
+    const ccUserId = randomUUID();
+    await prisma.user.create({ data: { id: ccUserId, email: `cc23-${ccUserId.slice(0, 6)}@example.test`, passwordHash: 'x', firstName: 'CC', lastName: 'Owner', emailVerifiedAt: new Date() } });
+    await prisma.organization.create({ data: { id: ccOrgId, name: 'CC Fleet GmbH', currency: 'EUR', timeZone: 'Europe/Berlin', locale: 'en', activities: ['CARRIER'] } });
+    await prisma.organizationMembership.create({ data: { organizationId: ccOrgId, userId: ccUserId, role: 'OWNER' } });
+    const req = makeReq(ccOrgId, ccUserId, 'OWNER');
+
+    // Seed a today FX rate for GBP -> EUR to prove undated historical GBP payment MUST NOT use today's rate!
+    const syncRunId = randomUUID();
+    const now = new Date();
+    await prisma.liveDataSyncRun.create({
+      data: {
+        id: syncRunId, providerId: 'TCMB_FX', sourceUrl: 'https://www.tcmb.gov.tr/kurlar/today.xml',
+        status: 'SUCCEEDED', freshnessStatus: 'FRESH', httpStatus: 200,
+        startedAt: now, finishedAt: now, durationMs: 120,
+        recordsFetched: 1, recordsPersisted: 1, recordsRejected: 0, licenseTag: 'TEST_ONLY',
+      },
+    });
+    await prisma.fxRateRecord.create({
+      data: {
+        id: randomUUID(), provider: 'TCMB_FX', rateDate: new Date(now.toISOString().slice(0, 10) + 'T00:00:00Z'),
+        currencyCode: 'GBP', quoteCurrency: 'EUR', unit: 1, forexBuying: '1.180000', forexSelling: '1.190000',
+        sourceUrl: 'https://www.tcmb.gov.tr/kurlar/today.xml', fetchedAt: now, syncRunId,
+      },
+    });
+
+    const dHist = randomUUID();
+    const dRec = randomUUID();
+    const iHist = randomUUID();
+    const iShared = randomUUID();
+    await prisma.document.createMany({
+      data: [
+        { id: dHist, organizationId: ccOrgId, category: 'INVOICE', title: 'Hist GBP', status: 'ACTIVE', createdById: ccUserId },
+        { id: dRec, organizationId: ccOrgId, category: 'INVOICE', title: 'Shared Ref B', status: 'ACTIVE', createdById: ccUserId },
+      ],
+    });
+    await prisma.documentInvoice.createMany({
+      data: [
+        {
+          id: iHist, organizationId: ccOrgId, documentId: dHist, status: 'ACTIVE', direction: 'PAYABLE', paymentStatus: 'PARTIALLY_PAID',
+          issuerName: 'UK Vendor', issuerNormalized: 'UKVENDOR', invoiceNumber: 'UK-HIST-1', invoiceNumberNormalized: 'UKHIST1',
+          invoiceDate: new Date('2026-08-01'), currency: 'GBP', taxBasis: 'NET', netAmount: '500.00', taxAmount: '0.00', grossAmount: '500.00', paidAmount: '200.00',
+          contentHash: '3'.repeat(64), createdById: ccUserId,
+        },
+        {
+          id: iShared, organizationId: ccOrgId, documentId: dRec, status: 'ACTIVE', direction: 'RECEIVABLE', paymentStatus: 'UNPAID',
+          issuerName: 'Beta Logistics', issuerNormalized: 'BETALOGISTICS', invoiceNumber: 'SHARED-001', invoiceNumberNormalized: 'SHARED001',
+          invoiceDate: new Date('2026-08-10'), dueDate: new Date('2026-08-20'), currency: 'EUR', taxBasis: 'NET', netAmount: '600.00', taxAmount: '0.00', grossAmount: '600.00', paidAmount: '0.00',
+          contentHash: '4'.repeat(64), createdById: ccUserId,
+        },
+      ],
+    });
+    // Receivable for Alpha GmbH sharing the SAME invoiceRef 'SHARED-001' MUST NOT suppress Beta Logistics' DocumentInvoice!
+    await receivables.createReceivable(req, {
+      invoiceRef: 'SHARED-001', customerName: 'Alpha GmbH', amount: '400.00', currency: 'EUR',
+      issuedOn: '2026-08-10', dueOn: '2026-08-25',
+    });
+
+    const cf = await fleet.cashFlow(req, { from: '2026-08-01', to: '2026-08-31', currency: 'EUR', taxBasis: 'NET' });
+    assert.equal(cf.undatedHistoricalCashPaid, '0.00'); // NOT converted with today's 1.19 rate!
+    assert.ok((cf.undatedHistoricalByCurrency ?? []).some(x => x.currency === 'GBP' && x.amount === '200.00'));
+    assert.ok((cf.unresolvedHistoricalCount ?? 0) >= 1);
+    assert.ok(cf.warnings.includes('UNDATED_HISTORICAL_FX_UNAVAILABLE'));
+    assert.equal(cf.warnings.includes('DUPLICATE_RECEIVABLE_DOC_INVOICE_SKIPPED'), false);
+
+    // Concurrent payment overpayment prevention (2 × 700.00 on a 1000.00 invoice -> exactly 1 succeeds!)
+    const dConc = randomUUID();
+    const iConc = randomUUID();
+    await prisma.document.create({ data: { id: dConc, organizationId: ccOrgId, category: 'INVOICE', title: 'Concurrent Inv', status: 'ACTIVE', createdById: ccUserId } });
+    await prisma.documentInvoice.create({
+      data: {
+        id: iConc, organizationId: ccOrgId, documentId: dConc, status: 'ACTIVE', direction: 'PAYABLE',
+        issuerName: 'Conc Vendor', issuerNormalized: 'CONCVENDOR', invoiceNumber: 'CONC-1', invoiceNumberNormalized: 'CONC1',
+        invoiceDate: new Date('2026-12-01'), currency: 'EUR', taxBasis: 'NET', netAmount: '1000.00', taxAmount: '0.00', grossAmount: '1000.00', paidAmount: '0.00',
+        contentHash: '5'.repeat(64), createdById: ccUserId,
+      },
+    });
+    const results = await Promise.allSettled([
+      docReconcile.recordPayment(req, iConc, { requestKey: randomUUID(), paymentAmount: '700.00', paidOn: '2026-12-10' }),
+      docReconcile.recordPayment(req, iConc, { requestKey: randomUUID(), paymentAmount: '700.00', paidOn: '2026-12-11' }),
+    ]);
+    const okCount = results.filter(r => r.status === 'fulfilled').length;
+    const errCount = results.filter(r => r.status === 'rejected').length;
+    assert.equal(okCount, 1);
+    assert.equal(errCount, 1);
+    const finalInv = await prisma.documentInvoice.findUniqueOrThrow({ where: { id: iConc } });
+    assert.equal(finalInv.paidAmount.toFixed(2), '700.00');
   });
 });
