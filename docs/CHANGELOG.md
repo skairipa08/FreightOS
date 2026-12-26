@@ -139,3 +139,7 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 ## [ADMIN-08-FIX · Bağımsız Denetim Düzeltmeleri](ADMIN-08-REPORT.md) · 2026-12-26
 
 `codex/admin-final-console` (**PR #76**) üzerinde segment/gelir/gider filtre tutarlılığı, filtrelenmemiş şirket geneli SaaS birim ekonomisi, para biriminden bağımsız `activePaidOrgs`/`freeOrgs`, bağımsız Hesap `1000` defter bakiyesi + `cash_date IS NULL` mutabakatı (`formulaIdentities` vs `independentReconciliations`), üyelik geçmişinde dahili admin dışlama, ön yüz yükleme/ağ-hatası bayat veri koruması ve `admin-dev.ps1` doğrudan Chrome başlatma tamamlandı. PR `#66` (`codex/admin-01`) **PR #76** lehine kapatıldı.
+
+## [ADMIN-08-FIX2 · Final Bağımsız Denetim](ADMIN-08-REPORT.md) · 2026-12-26
+
+`computeSaasMetrics()` aylık normalizasyonu (`periodMonths`, `MONTHLY_NORMALIZED`), `COMPANY_WIDE` birim ekonomisi kapsamı, `PLATFORM_WIDE` nakit akışı ve çok kurumlu iade tekilleştirmesi, `scripts/test-database.cjs` CI entegrasyon test kaydı (`RUN_DB_INTEGRATION_TESTS=true`), özel tarih aralığı bekleme durumu, `userTotals` dahili admin dışlama hizalaması, test fikstür temizliği, `admin-dev.ps1` `/freightos` DB adı doğrulaması ve mutabakat dokümantasyonu tamamlandı.

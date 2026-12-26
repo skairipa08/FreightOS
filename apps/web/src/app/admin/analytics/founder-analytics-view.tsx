@@ -143,8 +143,9 @@ export function FounderAnalyticsView({
   const currentRequestKey = `${effectiveOrgId}|${period}|${dateFrom}|${dateTo}|${currency}|${granularity}|${segment}|${revenueCategory}|${expenseCategory}|${page}|${refreshTick}`;
   const errorCode = orgErrorCode ?? (errorState && errorState.key === currentRequestKey ? errorState.code : null);
   const isWaitingForCustomDates = period === 'custom' && (!dateFrom || !dateTo);
-  const isStaleForCurrentFilters = Boolean(data) && loadedKey !== currentRequestKey && !isWaitingForCustomDates;
-  const isFetching = !demo && !orgsEmpty && !isWaitingForCustomDates && loadedKey !== currentRequestKey && !errorCode;
+  const isInvalidCustomRange = period === 'custom' && Boolean(dateFrom && dateTo && dateFrom > dateTo);
+  const isStaleForCurrentFilters = Boolean(data) && loadedKey !== currentRequestKey && !isWaitingForCustomDates && !isInvalidCustomRange;
+  const isFetching = !demo && !orgsEmpty && !isWaitingForCustomDates && !isInvalidCustomRange && loadedKey !== currentRequestKey && !errorCode;
 
   useEffect(() => {
     if (demo || orgIdOverride) return;
@@ -163,7 +164,7 @@ export function FounderAnalyticsView({
   }, [demo, orgIdOverride]);
 
   useEffect(() => {
-    if (demo || !effectiveOrgId || isWaitingForCustomDates) return;
+    if (demo || !effectiveOrgId || isWaitingForCustomDates || isInvalidCustomRange) return;
     const ctrl = new AbortController();
     const params = new URLSearchParams({
       period,
@@ -206,7 +207,7 @@ export function FounderAnalyticsView({
         }
       });
     return () => ctrl.abort();
-  }, [demo, effectiveOrgId, isWaitingForCustomDates, period, currency, granularity, segment, revenueCategory, expenseCategory, page, dateFrom, dateTo, refreshTick, currentRequestKey]);
+  }, [demo, effectiveOrgId, isWaitingForCustomDates, isInvalidCustomRange, period, currency, granularity, segment, revenueCategory, expenseCategory, page, dateFrom, dateTo, refreshTick, currentRequestKey]);
 
   const hasCustomFilters =
     period !== 'last_12m' ||
@@ -472,6 +473,20 @@ export function FounderAnalyticsView({
           </div>
         )}
 
+        {isWaitingForCustomDates && !errorCode && (
+          <div className="fa-banner nodata" role="status">
+            <span>
+              <strong>Özel tarih aralığı bekleniyor:</strong> Sonuçları yüklemek için başlangıç ve bitiş tarihlerini seçin. Önceki filtre verileri gizlendi.
+            </span>
+          </div>
+        )}
+
+        {isInvalidCustomRange && !errorCode && (
+          <div className="fa-banner error" role="alert">
+            Geçersiz tarih aralığı: Başlangıç tarihi bitiş tarihinden sonra olamaz. Önceki filtre verileri gizlendi.
+          </div>
+        )}
+
         {(isFetching || isStaleForCurrentFilters) && !errorCode && (
           <div aria-live="polite">
             {isStaleForCurrentFilters && (
@@ -483,7 +498,7 @@ export function FounderAnalyticsView({
           </div>
         )}
 
-        {data && !isFetching && !isStaleForCurrentFilters && !errorCode && (
+        {data && !isFetching && !isStaleForCurrentFilters && !isWaitingForCustomDates && !isInvalidCustomRange && !errorCode && (
           <>
             {data.dataStatus === 'NO_DATA' ? (
               <div className="fa-banner nodata" role="status">
@@ -1293,7 +1308,7 @@ export function FounderAnalyticsView({
                       v: data.profitability?.operatingMarginOnRecognizedRevenuePct ? `${data.profitability.operatingMarginOnRecognizedRevenuePct}%` : 'UNAVAILABLE',
                     },
                     {
-                      l: `SaaS MRR Marjı (Payda: ${data.profitability?.marginReconciliation?.contractedMrrMargin.denominatorValue ?? 'MRR'})`,
+                      l: `SaaS MRR Marjı (${data.unitEconomics.calculationScope ?? 'COMPANY_WIDE'} · Payda: ${data.profitability?.marginReconciliation?.contractedMrrMargin.denominatorValue ?? 'MRR'})`,
                       v: data.unitEconomics.operatingMarginPct.value ? `${data.unitEconomics.operatingMarginPct.value}%` : 'UNAVAILABLE',
                     },
                   ].map((item) => (
@@ -1303,6 +1318,17 @@ export function FounderAnalyticsView({
                     </article>
                   ))}
                 </div>
+
+                {data.cashFlow.scopeNote && (
+                  <div className="fa-banner" role="note" style={{ marginTop: 10 }}>
+                    <span>
+                      <strong>Kapsam ({data.cashFlow.scope ?? 'PLATFORM_WIDE'}):</strong> {data.cashFlow.scopeNote}
+                    </span>
+                    <span>
+                      Birim ekonomisi: {data.unitEconomics.calculationScope ?? 'COMPANY_WIDE'} ({data.unitEconomics.timeBasis ?? 'MONTHLY_NORMALIZED'} · {data.unitEconomics.periodMonths ?? '1'} ay)
+                    </span>
+                  </div>
+                )}
 
                 {data.profitability?.marginReconciliation && (
                   <div className="fa-banner nodata" role="note">

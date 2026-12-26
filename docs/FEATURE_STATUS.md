@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ADMIN-08-FIX2 · Final Bağımsız Denetim](ADMIN-08-REPORT.md) · 2026-12-26
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **PR #76 İncelemeye Hazır**. `codex/admin-final-console` üzerinde `computeSaasMetrics()` aylık normalizasyonu (`periodMonths`, `timeBasis: 'MONTHLY_NORMALIZED'` — MRR marjı, burn rate, runway), `COMPANY_WIDE` birim ekonomisi kapsamı, `PLATFORM_WIDE` nakit akışı + çok kurumlu iade tekilleştirmesi, `scripts/test-database.cjs` içine `admin-06-founder-analytics.integration.test.js` (`RUN_DB_INTEGRATION_TESTS=true`, `/freightos_test`), özel tarih aralığı bekleme/hata bandı, `userTotals` dahili admin dışlaması, değiştirilebilir test fikstürü temizliği, `admin-dev.ps1` `/freightos` doğrulaması ve `ADMIN-08-REPORT.md` mutabakat düzeltmeleri tamamlandı.
+
 ## [ADMIN-08-FIX · Bağımsız Denetim Düzeltmeleri](ADMIN-08-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Final PR #76 İncelemeye Hazır**. `codex/admin-final-console` dalında segment/gider/gelir filtre tutarlılığı (`revByAcct`, `expByAcct`, `refundRow`, `revByOrgRows`, `unfilteredCompanyLedger` SaaS birim ekonomisi), para biriminden bağımsız müşteri sayıları (`activePaidOrgs` vs `activePaidOrgsInCurrency`), bağımsız Hesap `1000` defter bakiyesi (`unpostedCashDateLinesCount`) ve `grossMinusCategoryRefundsVsNet` mutabakatı, `admin_membership_history_v1` dahili admin dışlama, `founder-analytics-view.tsx` `currentRequestKey`/`loadedKey`/`errorState` bayat-veri engeli ve `admin-dev.ps1` Chrome başlatıcısı tamamlandı. PR `#66` ve `#69–#73` kapatıldı. Doğrulama: **43/43** migration eşit, API `typecheck`/`tsc`/`lint` PASS, Web `eslint`/`build` **58/58** PASS, API birim+entegrasyon **6/6** PASS, Playwright E2E (`admin.spec.ts` + `admin-analytics.spec.ts`) **6/6** PASS, `SECRET_SCAN_CLEAN`.

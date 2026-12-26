@@ -84,3 +84,35 @@ test('vehicle/trailer taxonomy, handling constraints and mixed cargo conservatio
   assert.equal(badMixed.valid, false);
   assert.equal(badMixed.exceedsDeclared, true);
 });
+
+test('ADMIN-08-FIX2: SaaS margins, net burn rate, and runway normalize consistently across MTD, QTD, and last_12m', () => {
+  const subs = [
+    { organizationId: 'o1', status: 'ACTIVE' as const, billingInterval: 'MONTHLY' as const, contractedAmountNet: '100.00', currency: 'EUR' },
+    { organizationId: 'o2', status: 'ACTIVE' as const, billingInterval: 'ANNUAL' as const, contractedAmountNet: '1200.00', currency: 'EUR' },
+  ];
+  for (const [label, periodMonths, cogs, opex, netCash] of [
+    ['MTD (0.5m)', 0.5, '20.00', '60.00', '-125.00'],
+    ['QTD (3m)', 3, '120.00', '360.00', '-750.00'],
+    ['last_12m (12m)', 12, '480.00', '1440.00', '-3000.00'],
+  ] as const) {
+    const r = computeSaasMetrics({
+      currency: 'EUR',
+      periodMonths,
+      calculationScope: 'COMPANY_WIDE',
+      subscriptions: subs,
+      directCogs: cogs,
+      operatingExpenses: opex,
+      cashBalance: '1000.00',
+      netCashFlow: netCash,
+    });
+    assert.equal(r.calculationScope, 'COMPANY_WIDE', label);
+    assert.equal(r.timeBasis, 'MONTHLY_NORMALIZED', label);
+    assert.equal(r.grossMarginPct.value, '80.00', `${label} grossMarginPct`);
+    assert.equal(r.operatingMarginPct.value, '20.00', `${label} operatingMarginPct`);
+    assert.equal(r.netBurnRate.value, '250.00', `${label} netBurnRate`);
+    assert.equal(r.runwayMonths.value, '4.0', `${label} runwayMonths`);
+    assert.equal(r.netBurnRate.timeBasis, 'MONTHLY_NORMALIZED', label);
+    assert.equal(r.runwayMonths.timeBasis, 'MONTHLY_NORMALIZED', label);
+    assert.equal(r.operatingMarginPct.calculationScope, 'COMPANY_WIDE', label);
+  }
+});

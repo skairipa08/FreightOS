@@ -987,3 +987,10 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Doğrulama:** Migration **43/43** (`freightos` ve `freightos_test`), PowerShell AST OK, API `typecheck`/`tsc`/`lint` **0 hata**, Web `eslint`/`next build` **58/58 PASS**, API birim+entegrasyon **6/6 PASS** (`freightos_test` üzerinde gerçek `cash_date IS NULL` kalıntıları bağımsız kontrolde `VARIANCE` olarak yakalandı), Playwright E2E **6/6 PASS**, `SECRET_SCAN_CLEAN`.
 - **Karar:** Final PR #76 kurucu onayına hazır (**GO**) · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
 - **Ayrıntılar:** [docs/ADMIN-08-REPORT.md](docs/ADMIN-08-REPORT.md).
+
+
+### 2026-12-26T16:40:00+03:00 · Antigravity · ADMIN-08-FIX2 Final Independent Audit · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-final-console` (`d619879` tabanı) → mevcut taslak **PR #76** (`main` birleştirme, dağıtım veya kapı aktivasyonu yok; PR `#67`/`#68` dokunulmadı).
+- **Kapatılan 10 Bulgu:** (1) `computeSaasMetrics()` `periodMonths` aylık normalizasyonu (MRR marjı); (2) `netBurnRate` ve `runwayMonths` dönem süresine göre aylık normalizasyon (`MTD`/`QTD`/`last_12m`); (3) `COMPANY_WIDE` birim ekonomisi kapsamı (subs + newPayingCustomers + COGS/OPEX/S&M/nakit uyumlu); (4) `PLATFORM_WIDE` nakit akışı + `cash_date` bazlı çok kurumlu iade tekilleştirmesi (`segmentScopedRevenueRefunds` ayrı); (5) `admin-06-founder-analytics.integration.test.js` `scripts/test-database.cjs` sonuna `RUN_DB_INTEGRATION_TESTS: 'true'` ile eklendi; (6) `custom` eksik/ters tarih aralığında eski verilerin gizlenmesi ve bekleme bandı; (7) `userTotals` dahili admin dışlama ve `isEmptyDb` hizalaması; (8) `t.after` ile değiştirilebilir fikstür temizliği (append-only kayıtlar korundu); (9) `admin-dev.ps1` `/freightos` DB adı kontrolü; (10) `ADMIN-08-REPORT.md` eski mutabakat ifadesinin düzeltilmesi.
+- **Karar:** CI doğrulaması sonrası PR #76 kurucu onayına hazır (**GO**) · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

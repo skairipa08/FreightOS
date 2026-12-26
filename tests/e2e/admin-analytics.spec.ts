@@ -526,3 +526,32 @@ test('ADMIN-08-FIX filter changes show loading state, block stale data, pass exa
   await expect(page.locator('.fa-banner.error')).toContainText(/Eski veriler temizlendi/i);
   await expect(page.getByText('₺3.000,00')).toHaveCount(0);
 });
+
+test('ADMIN-08-FIX2 custom period without both dates hides stale data and shows waiting state', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/api/v1/organizations*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [{ id: 'org-1', name: 'Fixture Org' }], organizations: [{ id: 'org-1', name: 'Fixture Org' }] }) }),
+  );
+  let fetchCount = 0;
+  await page.route('**/api/v1/admin/founder-analytics*', (route) => {
+    fetchCount += 1;
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildMockPayload('TRY')) });
+  });
+
+  await page.goto('/admin?section=analytics');
+  await expect(page.getByText('₺5.200,00').first()).toBeVisible();
+  const countBefore = fetchCount;
+
+  // Switch to custom without filling dates -> MUST hide previous data and show waiting banner
+  await page.getByLabel('Dönem').selectOption('custom');
+  await expect(page.getByText(/Özel tarih aralığı bekleniyor:/i)).toBeVisible();
+  await expect(page.getByText('₺5.200,00')).toHaveCount(0);
+  expect(fetchCount).toBe(countBefore);
+
+  // Fill inverted dates -> MUST show invalid range alert and NOT fetch
+  await page.getByLabel('Başlangıç tarihi').fill('2026-12-20');
+  await page.getByLabel('Bitiş tarihi').fill('2026-12-01');
+  await expect(page.locator('.fa-banner.error')).toContainText(/Geçersiz tarih aralığı/i);
+  await expect(page.getByText('₺5.200,00')).toHaveCount(0);
+  expect(fetchCount).toBe(countBefore);
+});

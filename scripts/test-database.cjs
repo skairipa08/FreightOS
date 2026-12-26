@@ -62,6 +62,11 @@ switch (process.argv[2]) {
     ]) {
       run(api, ['--test', file], env);
     }
+    // Explicitly enable RUN_DB_INTEGRATION_TESTS for Founder Analytics against verified freightos_test
+    run(api, ['--test', 'dist/test/admin-06-founder-analytics.integration.test.js'], {
+      ...env,
+      RUN_DB_INTEGRATION_TESTS: 'true',
+    });
     break;
   case 'browser':
     run(resolve(__dirname, '..'), ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.backend.config.ts', ...process.argv.slice(3)], env);

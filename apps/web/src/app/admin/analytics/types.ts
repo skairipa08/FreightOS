@@ -288,6 +288,9 @@ export interface FounderAnalyticsPayload {
         value: string | null;
         denominatorLabel: string;
         denominatorValue: string | null;
+        calculationScope?: 'COMPANY_WIDE' | 'SEGMENT_SCOPED';
+        timeBasis?: string;
+        periodMonths?: string;
         formula: string;
       };
       note: string;
@@ -330,6 +333,8 @@ export interface FounderAnalyticsPayload {
     linkedMeterEventsExcluded: number;
   };
   cashFlow: {
+    scope?: 'PLATFORM_WIDE';
+    scopeNote?: string;
     openingBalance: string | null;
     cashReceived: string | null;
     cashPaid: string | null;
@@ -338,18 +343,23 @@ export interface FounderAnalyticsPayload {
     netCashDelta?: { deltaAbs: string | null; deltaPct: string | null };
     closingBalance: string | null;
     refunds: string;
+    segmentScopedRevenueRefunds?: string;
     founderFinancing: string;
     receivables: { total: string; buckets: Array<{ bucket: string; count: number; amount: string }> };
     payables: { total: string; buckets: Array<{ bucket: string; count: number; amount: string }> };
   };
   unitEconomics: {
+    calculationScope?: 'COMPANY_WIDE' | 'SEGMENT_SCOPED';
+    timeBasis?: string;
+    periodMonths?: string;
+    scopeNote?: string;
     netOperatingResult: string | null;
     costPerActiveOrg: string | null;
     costPerActiveMember: string | null;
-    grossMarginPct: { value: string | null; status: string };
-    operatingMarginPct: { value: string | null; status: string };
-    netBurnRate: { value: string | null; status: string };
-    runwayMonths: { value: string | null; status: string };
+    grossMarginPct: { value: string | null; status: string; timeBasis?: string; periodMonths?: string; calculationScope?: string };
+    operatingMarginPct: { value: string | null; status: string; timeBasis?: string; periodMonths?: string; calculationScope?: string };
+    netBurnRate: { value: string | null; status: string; timeBasis?: string; periodMonths?: string; calculationScope?: string };
+    runwayMonths: { value: string | null; status: string; timeBasis?: string; periodMonths?: string; calculationScope?: string };
   };
   segments: {
     carrierOrgs: number;

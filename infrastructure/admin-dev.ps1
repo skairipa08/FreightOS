@@ -61,6 +61,9 @@ function Check-IsolatedDatabaseEnv {
   if ("$($uri.Port)" -ne $ExpectedDbPort) {
     throw "Beklenen izole admin DB portu $ExpectedDbPort degil (mevcut: $($uri.Port)). Ana port 3000/5432 korunuyor."
   }
+  if ($uri.AbsolutePath -ne '/freightos') {
+    throw "Beklenen izole admin veritabani /freightos degil (mevcut: $($uri.AbsolutePath)). Test veya farkli DB ile baslatma engellendi."
+  }
 }
 
 if ($Action -eq 'status') {

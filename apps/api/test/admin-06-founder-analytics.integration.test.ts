@@ -13,13 +13,26 @@ const run = process.env.RUN_DB_INTEGRATION_TESTS === 'true';
 test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MRR, attribution, and isolation', { skip: !run }, async (t) => {
   const dbUrl = process.env.DATABASE_URL;
   assert.ok(dbUrl);
+  assert.equal(process.env.NODE_ENV, 'test');
+  assert.equal(new URL(dbUrl).pathname, '/freightos_test', 'Founder Analytics integration test MUST only run against freightos_test');
   const origin = process.env.WEB_ORIGINS?.split(',')[0] ?? 'http://127.0.0.1:3009';
+  process.env.WEB_ORIGINS ??= origin;
+  process.env.SECURITY_MFA_KEY ??= randomBytes(32).toString('hex');
   const runTag = randomUUID().slice(0, 8);
   const db = new PrismaClient({ datasources: { db: { url: dbUrl } } });
   const app = await createApp();
   await app.init();
   const appDb = app.get(Database);
   const http = supertest(app.getHttpServer());
+
+  const createdOrgIds: string[] = [];
+  const createdUserIds: string[] = [];
+  const createdMeterKeys: string[] = [];
+  const createdBillRefs: string[] = [];
+  const createdTripIds: string[] = [];
+  const createdFreightIds: string[] = [];
+  const createdVehicleIds: string[] = [];
+  const createdDriverIds: string[] = [];
 
   const prevEnv = {
     bill: process.env.BILLING_ADMIN_USER_IDS,
@@ -29,6 +42,36 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   };
 
   t.after(async () => {
+    // Clean up mutable test fixtures while strictly preserving append-only audit/ledger/history records
+    if (createdTripIds.length > 0) {
+      await db.financeEntry.deleteMany({ where: { tripId: { in: createdTripIds } } }).catch(() => {});
+      await db.trip.deleteMany({ where: { id: { in: createdTripIds } } }).catch(() => {});
+    }
+    if (createdFreightIds.length > 0) {
+      await db.freightListing.deleteMany({ where: { id: { in: createdFreightIds } } }).catch(() => {});
+    }
+    if (createdVehicleIds.length > 0) {
+      await db.vehicle.deleteMany({ where: { id: { in: createdVehicleIds } } }).catch(() => {});
+    }
+    if (createdDriverIds.length > 0) {
+      await db.driver.deleteMany({ where: { id: { in: createdDriverIds } } }).catch(() => {});
+    }
+    if (createdOrgIds.length > 0) {
+      await db.billingEntry.deleteMany({ where: { organizationId: { in: createdOrgIds } } }).catch(() => {});
+    }
+    if (createdMeterKeys.length > 0) {
+      await db.serviceMeterEvent.deleteMany({ where: { idempotencyKey: { in: createdMeterKeys } } }).catch(() => {});
+    }
+    if (createdBillRefs.length > 0) {
+      await db.supplierBill.deleteMany({ where: { reference: { in: createdBillRefs } } }).catch(() => {});
+    }
+    if (createdUserIds.length > 0) {
+      const sess = await db.session.findMany({ where: { userId: { in: createdUserIds } }, select: { id: true } }).catch(() => []);
+      if (sess.length > 0) {
+        await db.securityElevation.deleteMany({ where: { sessionId: { in: sess.map((s) => s.id) } } }).catch(() => {});
+      }
+      await db.session.deleteMany({ where: { userId: { in: createdUserIds } } }).catch(() => {});
+    }
     for (const [k, v] of [['BILLING_ADMIN_USER_IDS', prevEnv.bill], ['PLATFORM_ANALYTICS_ADMIN_USER_IDS', prevEnv.plat], ['ADMIN_FINANCE_READ_USER_IDS', prevEnv.finR], ['ADMIN_FINANCE_WRITE_USER_IDS', prevEnv.finW]] as const) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
@@ -43,6 +86,7 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   const adminUser = await db.user.create({
     data: { email: adminEmail, passwordHash: await hashPassword(password), emailVerifiedAt: new Date() },
   });
+  createdUserIds.push(adminUser.id);
 
   const carrierOrg = await db.organization.create({
     data: { name: `Carrier ${runTag}`, activities: ['CARRIER', 'FORWARDER'], businessVerifiedAt: new Date() },
@@ -50,6 +94,7 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   const shipperOrg = await db.organization.create({
     data: { name: `Shipper ${runTag}`, activities: ['SHIPPER'], businessVerifiedAt: new Date() },
   });
+  createdOrgIds.push(carrierOrg.id, shipperOrg.id);
   await db.organizationMembership.create({ data: { userId: adminUser.id, organizationId: carrierOrg.id, role: 'OWNER' } });
 
   // Customer users: 1 verified fleet manager in BOTH orgs (test dedup!), 1 verified driver, 1 disabled, 1 unverified
@@ -60,12 +105,13 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   const drvUser = await db.user.create({
     data: { email: `drv-${runTag}@example.invalid`, passwordHash: await hashPassword(password), emailVerifiedAt: new Date() },
   });
-  await db.user.create({
+  const disUser = await db.user.create({
     data: { email: `dis-${runTag}@example.invalid`, passwordHash: await hashPassword(password), emailVerifiedAt: new Date(), disabledAt: new Date() },
   });
-  await db.user.create({
+  const unvUser = await db.user.create({
     data: { email: `unv-${runTag}@example.invalid`, passwordHash: await hashPassword(password), emailVerifiedAt: null },
   });
+  createdUserIds.push(fmUser.id, drvUser.id, disUser.id, unvUser.id);
   await db.organizationMembership.create({ data: { userId: fmUser.id, organizationId: carrierOrg.id, role: 'DISPATCHER' } });
   await db.organizationMembership.create({ data: { userId: fmUser.id, organizationId: shipperOrg.id, role: 'ADMIN' } });
   await db.organizationMembership.create({ data: { userId: drvUser.id, organizationId: carrierOrg.id, role: 'DRIVER' } });
@@ -78,6 +124,7 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   const testDriver = await db.driver.create({
     data: { organizationId: carrierOrg.id, firstName: 'Ali', lastName: 'Yilmaz', licenseClass: 'CE' },
   });
+  createdDriverIds.push(testDriver.id);
   const testVehicle = await db.vehicle.create({
     data: {
       organizationId: carrierOrg.id,
@@ -89,11 +136,13 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
       type: 'TRACTOR',
     },
   });
+  createdVehicleIds.push(testVehicle.id);
 
   // Temporary member that leaves
   const tempUser = await db.user.create({
     data: { email: `tmp-${runTag}@example.invalid`, passwordHash: await hashPassword(password), emailVerifiedAt: new Date() },
   });
+  createdUserIds.push(tempUser.id);
   await db.organizationMembership.create({ data: { userId: tempUser.id, organizationId: shipperOrg.id, role: 'VIEWER' } });
   await db.organizationMembership.delete({
     where: { userId_organizationId: { userId: tempUser.id, organizationId: shipperOrg.id } },
@@ -148,6 +197,8 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   const bUnknown = Number(beforeRes.body.dataQuality.unknownServiceCostEvents ?? 0);
   const bCashVar = new Prisma.Decimal(beforeRes.body.financialReconciliation?.cashIdentityVariance ?? '0');
   const bUnpostedCash = Number(beforeRes.body.financialReconciliation?.unpostedCashDateLinesCount ?? 0);
+  const bRevRefundDiff = new Prisma.Decimal(beforeRes.body.financialReconciliation?.grossMinusRefundsVariance ?? '0');
+  const bCashRefunds = new Prisma.Decimal(beforeRes.body.cashFlow?.refunds ?? '0');
 
   const today = new Date().toISOString().slice(0, 10);
   // 1) SaaS revenue 1000.00 TRY attributed to carrierOrg (cash received today)
@@ -259,6 +310,8 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
       details: { note: 'Tenant freight trip GMV' },
     },
   });
+  createdFreightIds.push(freight.id);
+  createdTripIds.push(trip.id);
 
   // 8) BillingEntry: annual paid contract (12000 TRY/yr => MRR 1000 TRY, ARR 12000 TRY) + free solo (excluded!)
   const futureEnd = new Date(Date.now() + 300 * 86_400_000);
@@ -283,6 +336,8 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
       billedMinor: BigInt(50000), matchedMinor: BigInt(50000), varianceMinor: BigInt(0), status: 'RECONCILED', billDate: new Date(), recordedBy: adminUser.id,
     },
   });
+  createdBillRefs.push(`BILL-${runTag}`);
+  createdMeterKeys.push(`sm1-${runTag}`, `sm2-${runTag}`, `sm3-${runTag}`);
   await db.serviceMeterEvent.createMany({
     data: [
       { idempotencyKey: `sm1-${runTag}`, category: 'sms', units: '10', unitLabel: 'msg', rateMinor: 100, costMinor: BigInt(1000), currency: 'TRY', basis: 'measured', source: 't', sourceDate: new Date(), period: periodStr },
@@ -379,7 +434,14 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   assert.equal(resQtd.body.comparisonBasis.period, 'qtd');
   assert.ok(resQtd.body.profitability?.marginReconciliation?.recognizedRevenueMargin);
   assert.ok(resQtd.body.profitability?.marginReconciliation?.contractedMrrMargin);
-  assert.equal(res.body.financialReconciliation?.grossMinusRefundsEqualsNet, true);
+  assert.equal(
+    new Prisma.Decimal(res.body.financialReconciliation?.grossMinusRefundsVariance).minus(bRevRefundDiff).toFixed(2),
+    '0.00',
+    'Clean revenue entries must not introduce gross-refunds-net variance',
+  );
+  if (bRevRefundDiff.eq(0)) {
+    assert.equal(res.body.financialReconciliation?.grossMinusRefundsEqualsNet, true);
+  }
   assert.equal(res.body.financialReconciliation?.revenueMinusExpensesEqualsOperatingResult, true);
   assert.equal(res.body.financialReconciliation?.formulaIdentities?.revenueMinusExpensesEqualsOperatingResult, true);
   assert.equal(res.body.financialReconciliation?.formulaIdentities?.openingPlusInflowMinusOutflowEqualsComputedClosing, true);
@@ -440,8 +502,14 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   assert.equal(new Prisma.Decimal(resAfterRefund.body.revenue.refundsTotal).minus(res.body.revenue.refundsTotal).toFixed(2), '150.00');
   assert.equal(new Prisma.Decimal(resAfterRefund.body.cashFlow.refunds).minus(res.body.cashFlow.refunds).toFixed(2), '150.00');
   assert.equal(new Prisma.Decimal(resAfterRefund.body.revenue.operatingRevenueTotal).minus(bRev).toFixed(2), '1100.00');
-  assert.equal(resAfterRefund.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.status, 'RECONCILED');
-  assert.equal(resAfterRefund.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.variance, '0.00');
+  assert.equal(
+    new Prisma.Decimal(resAfterRefund.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.variance).minus(bRevRefundDiff).toFixed(2),
+    '0.00',
+  );
+  if (bRevRefundDiff.eq(0)) {
+    assert.equal(resAfterRefund.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.status, 'RECONCILED');
+    assert.equal(resAfterRefund.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.variance, '0.00');
+  }
   assert.equal(new Prisma.Decimal(resAfterRefund.body.financialReconciliation.cashIdentityVariance).minus(bCashVar).toFixed(2), '0.00');
   assert.equal(Number(resAfterRefund.body.financialReconciliation.unpostedCashDateLinesCount) - bUnpostedCash, 0);
   if (bUnpostedCash === 0 && bCashVar.eq(0)) {
@@ -541,7 +609,10 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   const resVariance = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd').set(headers).expect(200);
   assert.equal(resVariance.body.financialReconciliation.grossMinusRefundsEqualsNet, false, 'Non-refund reversal MUST trigger variance, never hardcoded true');
   assert.equal(resVariance.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.status, 'VARIANCE');
-  assert.equal(resVariance.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.variance, '50.00');
+  assert.equal(
+    new Prisma.Decimal(resVariance.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.variance).minus(bRevRefundDiff).toFixed(2),
+    '50.00',
+  );
   assert.equal(resVariance.body.financialReconciliation.cashIdentityHolds, false, 'Unposted cash_date line MUST break independent Account 1000 check');
   assert.equal(resVariance.body.financialReconciliation.independentReconciliations.cashBalanceVsAccount1000Ledger.status, 'VARIANCE');
   assert.equal(Number(resVariance.body.financialReconciliation.unpostedCashDateLinesCount) - bUnpostedCash, 1, 'Unposted cash_date entry must increment unposted count by exactly 1');
@@ -550,6 +621,60 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
     '25.00',
     'Unposted 25.00 TRY debit on Account 1000 must increase ledger variance by exactly 25.00',
   );
+
+  // ── ADMIN-08-FIX2 Acceptance Assertions ─────────────────────────────────────────────────────
+  // 1) Time-basis normalization across MTD, QTD, and last_12m
+  const resMtdNorm = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd').set(headers).expect(200);
+  const resQtdNorm = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=qtd').set(headers).expect(200);
+  const res12mNorm = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=last_12m').set(headers).expect(200);
+  for (const r of [resMtdNorm, resQtdNorm, res12mNorm]) {
+    assert.equal(r.body.unitEconomics.calculationScope, 'COMPANY_WIDE');
+    assert.equal(r.body.unitEconomics.timeBasis, 'MONTHLY_NORMALIZED');
+    assert.equal(r.body.unitEconomics.netBurnRate.timeBasis, 'MONTHLY_NORMALIZED');
+    assert.equal(r.body.profitability.marginReconciliation.contractedMrrMargin.calculationScope, 'COMPANY_WIDE');
+    assert.equal(r.body.profitability.marginReconciliation.contractedMrrMargin.timeBasis, 'MONTHLY_NORMALIZED');
+  }
+  assert.ok(Number(resMtdNorm.body.unitEconomics.periodMonths) <= 1.0001);
+  assert.ok(Number(resQtdNorm.body.unitEconomics.periodMonths) >= Number(resMtdNorm.body.unitEconomics.periodMonths));
+  assert.ok(Number(res12mNorm.body.unitEconomics.periodMonths) >= 11.0);
+
+  // 2) Unit economics scope consistency: segment=CARRIER MUST NOT mismatch subs vs company-wide costs!
+  const resCarrierFix2 = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&segment=CARRIER').set(headers).expect(200);
+  assert.equal(resCarrierFix2.body.unitEconomics.operatingMarginPct.value, resMtdNorm.body.unitEconomics.operatingMarginPct.value);
+  assert.equal(resCarrierFix2.body.unitEconomics.grossMarginPct.value, resMtdNorm.body.unitEconomics.grossMarginPct.value);
+  assert.equal(resCarrierFix2.body.unitEconomics.netBurnRate.value, resMtdNorm.body.unitEconomics.netBurnRate.value);
+  assert.equal(resCarrierFix2.body.unitEconomics.runwayMonths.value, resMtdNorm.body.unitEconomics.runwayMonths.value);
+
+  // 3) Cash-flow scope + multi-org refund non-duplication (100 TRY split 60 carrier / 40 shipper => +100 cash refund, NOT +200!)
+  await http.post('/api/v1/admin/corporate-finance/journal').set(headers).send({
+    idempotencyKey: `fa-multiorg-refund-${runTag}`,
+    entryDate: today, cashDate: today, description: 'Multi-org SaaS refund', currency: 'TRY', taxBasis: 'NET',
+    isRefund: true,
+    lines: [
+      { accountCode: '4000', debit: '60.00', credit: '0', organizationId: carrierOrg.id },
+      { accountCode: '4000', debit: '40.00', credit: '0', organizationId: shipperOrg.id },
+      { accountCode: '1000', debit: '0', credit: '100.00' },
+    ],
+  }).expect(201);
+  const [resMultiAll, resMultiCarrier, resMultiShipper] = await Promise.all([
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd').set(headers).expect(200),
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&segment=CARRIER').set(headers).expect(200),
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&segment=SHIPPER').set(headers).expect(200),
+  ]);
+  assert.equal(resMultiAll.body.cashFlow.scope, 'PLATFORM_WIDE');
+  assert.equal(resMultiCarrier.body.cashFlow.scope, 'PLATFORM_WIDE');
+  assert.equal(new Prisma.Decimal(resMultiAll.body.cashFlow.refunds).minus(bCashRefunds).toFixed(2), '250.00', '150 + 100 multi-org refund (NOT 350!)');
+  assert.equal(resMultiCarrier.body.cashFlow.refunds, resMultiAll.body.cashFlow.refunds, 'Platform-wide cashFlow.refunds MUST stay identical across segments');
+  assert.equal(resMultiShipper.body.cashFlow.refunds, resMultiAll.body.cashFlow.refunds);
+  assert.equal(new Prisma.Decimal(resMultiCarrier.body.cashFlow.segmentScopedRevenueRefunds).minus(resCarrierFix2.body.cashFlow.segmentScopedRevenueRefunds).toFixed(2), '60.00');
+
+  // 4) Internal admin exclusion aligned in userTotals (exact equality when all 4 env lists = [adminUser.id])!
+  const [nonAdminUsersSql] = (await db.$queryRaw`
+    SELECT count(*)::int AS cnt FROM "User"
+    WHERE id::text <> ${adminUser.id}
+  `) as Array<{ cnt: number }>;
+  assert.equal(resMultiAll.body.membership.internalAdminUsersExcluded, 1);
+  assert.equal(resMultiAll.body.membership.totalRegisteredUsers, nonAdminUsersSql.cnt);
 
   // 8) Stale MFA rejection check (expire securityElevation -> 403 fail-closed!)
   const sessions = await db.session.findMany({ where: { userId: adminUser.id, revokedAt: null } });

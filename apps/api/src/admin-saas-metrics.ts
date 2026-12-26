@@ -20,6 +20,10 @@ export interface SubscriptionInput {
 export interface SaasInputs {
   currency: string;
   asOfDate?: string;
+  /** Exact number of calendar months covered by period flow metrics (COGS, OPEX, S&M, netCashFlow). Defaults to 1. */
+  periodMonths?: number;
+  /** Explicit calculation scope to prevent mixing segment-filtered inputs with company-wide costs. */
+  calculationScope?: 'COMPANY_WIDE' | 'SEGMENT_SCOPED';
   subscriptions: SubscriptionInput[];
   distinctPayingUsers?: number | null;
   recognizedRevenuePeriod?: string | null;
@@ -47,12 +51,18 @@ export interface MetricResult {
   unit: string;
   numerator?: string | null;
   denominator?: string | null;
+  timeBasis?: 'MONTHLY' | 'MONTHLY_NORMALIZED' | 'PERIOD' | 'POINT_IN_TIME';
+  periodMonths?: string;
+  calculationScope?: 'COMPANY_WIDE' | 'SEGMENT_SCOPED';
   reason?: string;
 }
 
 export interface SaasMetricsReport {
   currency: string;
   asOfDate: string | null;
+  calculationScope: 'COMPANY_WIDE' | 'SEGMENT_SCOPED';
+  timeBasis: 'MONTHLY_NORMALIZED';
+  periodMonths: string;
   eligibleUniqueOrganizations: number;
   eligibleUniquePayingUsers: number | null;
   excludedCount: number;
@@ -119,6 +129,12 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
         : null;
   const mrrStr = mrrDec.toFixed(2);
   const ccy = input.currency;
+  const calculationScope: 'COMPANY_WIDE' | 'SEGMENT_SCOPED' = input.calculationScope ?? 'COMPANY_WIDE';
+  const periodFactor =
+    input.periodMonths !== undefined && Number.isFinite(input.periodMonths) && input.periodMonths > 0
+      ? D(input.periodMonths)
+      : D(1);
+  const periodMonthsStr = periodFactor.toFixed(4);
 
   const mrr: MetricResult =
     orgCount > 0
@@ -223,26 +239,34 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
       : unavail('%', 'PRIOR_MRR_OR_CHURN_MISSING');
 
   const cogs = input.directCogs !== undefined && input.directCogs !== null ? D(input.directCogs) : null;
+  const monthlyCogs = cogs !== null ? cogs.div(periodFactor) : null;
   const grossMarginPct: MetricResult =
-    mrrDec.gt(0) && cogs !== null
+    mrrDec.gt(0) && monthlyCogs !== null
       ? {
-          value: mrrDec.minus(cogs).div(mrrDec).mul(100).toFixed(2),
+          value: mrrDec.minus(monthlyCogs).div(mrrDec).mul(100).toFixed(2),
           status: 'COMPUTED',
           unit: '%',
-          numerator: mrrDec.minus(cogs).toFixed(2),
+          numerator: mrrDec.minus(monthlyCogs).toFixed(2),
           denominator: mrrStr,
+          timeBasis: 'MONTHLY_NORMALIZED',
+          periodMonths: periodMonthsStr,
+          calculationScope,
         }
       : unavail('%', 'COGS_OR_REVENUE_MISSING');
 
   const opex = input.operatingExpenses !== undefined && input.operatingExpenses !== null ? D(input.operatingExpenses) : null;
+  const monthlyOpex = opex !== null ? opex.div(periodFactor) : null;
   const operatingMarginPct: MetricResult =
-    mrrDec.gt(0) && cogs !== null && opex !== null
+    mrrDec.gt(0) && monthlyCogs !== null && monthlyOpex !== null
       ? {
-          value: mrrDec.minus(cogs).minus(opex).div(mrrDec).mul(100).toFixed(2),
+          value: mrrDec.minus(monthlyCogs).minus(monthlyOpex).div(mrrDec).mul(100).toFixed(2),
           status: 'COMPUTED',
           unit: '%',
-          numerator: mrrDec.minus(cogs).minus(opex).toFixed(2),
+          numerator: mrrDec.minus(monthlyCogs).minus(monthlyOpex).toFixed(2),
           denominator: mrrStr,
+          timeBasis: 'MONTHLY_NORMALIZED',
+          periodMonths: periodMonthsStr,
+          calculationScope,
         }
       : unavail('%', 'OPEX_OR_COGS_MISSING');
 
@@ -257,12 +281,15 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
           unit: `${ccy}/org`,
           numerator: smSpend.toFixed(2),
           denominator: String(newCust),
+          timeBasis: 'PERIOD',
+          periodMonths: periodMonthsStr,
+          calculationScope,
         }
       : unavail(`${ccy}/org`, 'SM_SPEND_OR_NEW_CUSTOMERS_MISSING', ccy);
 
   const churnRateDec =
     priorMrr && priorMrr.gt(0) && churnedMrr && churnedMrr.gt(0) ? churnedMrr.div(priorMrr) : null;
-  const gmDec = mrrDec.gt(0) && cogs !== null ? mrrDec.minus(cogs).div(mrrDec) : null;
+  const gmDec = mrrDec.gt(0) && monthlyCogs !== null ? mrrDec.minus(monthlyCogs).div(mrrDec) : null;
   const ltv: MetricResult =
     orgCount > 0 && gmDec && gmDec.gt(0) && churnRateDec && churnRateDec.gt(0)
       ? {
@@ -289,15 +316,19 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
       : unavail('x', 'LTV_OR_CAC_UNAVAILABLE', undefined, true);
 
   const netCash = input.netCashFlow !== undefined && input.netCashFlow !== null ? D(input.netCashFlow) : null;
+  const monthlyNetCash = netCash !== null ? netCash.div(periodFactor) : null;
   const netBurnRate: MetricResult =
-    netCash !== null
+    netCash !== null && monthlyNetCash !== null
       ? {
-          value: netCash.lt(0) ? netCash.abs().toFixed(2) : '0.00',
+          value: monthlyNetCash.lt(0) ? monthlyNetCash.abs().toFixed(2) : '0.00',
           status: 'COMPUTED',
           currency: ccy,
           unit: `${ccy}/month`,
           numerator: netCash.toFixed(2),
-          denominator: '1 month',
+          denominator: `${periodFactor.toFixed(2)} months`,
+          timeBasis: 'MONTHLY_NORMALIZED',
+          periodMonths: periodMonthsStr,
+          calculationScope,
         }
       : unavail(`${ccy}/month`, 'CASH_FLOW_MISSING', ccy);
 
@@ -311,6 +342,9 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
           unit: 'months',
           numerator: cashBal.toFixed(2),
           denominator: netBurnRate.value,
+          timeBasis: 'MONTHLY_NORMALIZED',
+          periodMonths: periodMonthsStr,
+          calculationScope,
         }
       : unavail('months', 'NO_POSITIVE_BURN_OR_CASH_MISSING', undefined, true);
 
@@ -331,6 +365,9 @@ export function computeSaasMetrics(input: SaasInputs): SaasMetricsReport {
   return {
     currency: ccy,
     asOfDate: input.asOfDate ?? null,
+    calculationScope,
+    timeBasis: 'MONTHLY_NORMALIZED',
+    periodMonths: periodMonthsStr,
     eligibleUniqueOrganizations: orgCount,
     eligibleUniquePayingUsers: userCount,
     excludedCount,
@@ -365,6 +402,9 @@ export const METRIC_DEFINITIONS = [
   { key: 'GRR', version: '2.0.0', formula: 'clamp(0, 100, (priorMRR - churnedMRR - contractionMRR) / priorMRR * 100)', denominator: 'prior_mrr', excludes: 'expansion', source: 'derived' },
   { key: 'NRR', version: '2.0.0', formula: '(priorMRR + expansionMRR - churnedMRR - contractionMRR) / priorMRR * 100', denominator: 'prior_mrr', excludes: 'demo, test, admin', source: 'derived' },
   { key: 'LTV', version: '2.0.0', formula: 'MODELED: (ARPA * grossMargin) / revenueChurnRate', denominator: 'revenue_churn_rate', excludes: 'zero churn -> UNAVAILABLE', source: 'modeled' },
-  { key: 'RUNWAY', version: '2.0.0', formula: 'MODELED: closingCashBalance / netBurnRate', denominator: 'net_burn_rate', excludes: 'zero/negative burn -> UNAVAILABLE', source: 'modeled' },
+  { key: 'GROSS_MARGIN', version: '2.1.0', formula: '(contractedMRR - directCogs / periodMonths) / contractedMRR * 100', denominator: 'contracted_mrr', excludes: 'non-monthly unnormalized costs', source: 'derived' },
+  { key: 'OPERATING_MARGIN', version: '2.1.0', formula: '(contractedMRR - (directCogs + opex) / periodMonths) / contractedMRR * 100', denominator: 'contracted_mrr', excludes: 'segment-mixed scopes', source: 'derived' },
+  { key: 'NET_BURN_RATE', version: '2.1.0', formula: 'max(0, -(netCashFlow / periodMonths))', denominator: 'period_months', excludes: 'positive cash flow -> 0.00', source: 'corp_journal_entries_v1 (cash_date)' },
+  { key: 'RUNWAY', version: '2.1.0', formula: 'MODELED: closingCashBalance / normalizedMonthlyNetBurnRate', denominator: 'monthly_net_burn_rate', excludes: 'zero/negative burn -> UNAVAILABLE', source: 'modeled' },
   { key: 'BREAK_EVEN', version: '2.0.0', formula: 'MODELED: ceil(fixedMonthlyCosts / (ARPA * grossMargin))', denominator: 'contribution_per_org', excludes: 'negative margin -> UNAVAILABLE', source: 'modeled' },
 ];

@@ -226,6 +226,26 @@ function resolveDateWindows(q: z.infer<typeof querySchema>, now: Date): {
   };
 }
 
+function computeExactPeriodMonths(fromDateStr: string, toDateStr: string): number {
+  const from = new Date(`${fromDateStr}T00:00:00Z`);
+  const to = new Date(`${toDateStr}T00:00:00Z`);
+  if (to < from) return 1;
+  const fy = from.getUTCFullYear();
+  const fm = from.getUTCMonth();
+  const fd = from.getUTCDate();
+  const ty = to.getUTCFullYear();
+  const tm = to.getUTCMonth();
+  const td = to.getUTCDate();
+  const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  if (fy === ty && fm === tm) {
+    return Math.max(1, td - fd + 1) / daysIn(fy, fm);
+  }
+  const firstFrac = (daysIn(fy, fm) - fd + 1) / daysIn(fy, fm);
+  const fullMiddle = (ty - fy) * 12 + (tm - fm) - 1;
+  const lastFrac = td / daysIn(ty, tm);
+  return Math.max(1 / 31, firstFrac + Math.max(0, fullMiddle) + lastFrac);
+}
+
 function buildMonthSeries(fromDateStr: string, toDateStr: string): string[] {
   const from = new Date(`${fromDateStr}T00:00:00Z`);
   const to = new Date(`${toDateStr}T00:00:00Z`);
@@ -312,11 +332,11 @@ export class AdminFounderAnalyticsController {
       const seg = q.segment;
       const [userTotals] = (await tx.$queryRaw`
         SELECT
-          count(*)::int AS total_registered,
-          count(*) FILTER (WHERE "emailVerifiedAt" IS NOT NULL AND "disabledAt" IS NULL)::int AS active_verified,
-          count(*) FILTER (WHERE "disabledAt" IS NOT NULL)::int AS disabled_accounts,
-          count(*) FILTER (WHERE "emailVerifiedAt" IS NULL AND "disabledAt" IS NULL)::int AS unverified_accounts,
-          count(*) FILTER (WHERE id::text = ANY(${internalArr}::text[]))::int AS internal_admins_excluded
+          count(*) FILTER (WHERE NOT (u.id::text = ANY(${internalArr}::text[])))::int AS total_registered,
+          count(*) FILTER (WHERE u."emailVerifiedAt" IS NOT NULL AND u."disabledAt" IS NULL AND NOT (u.id::text = ANY(${internalArr}::text[])))::int AS active_verified,
+          count(*) FILTER (WHERE u."disabledAt" IS NOT NULL AND NOT (u.id::text = ANY(${internalArr}::text[])))::int AS disabled_accounts,
+          count(*) FILTER (WHERE u."emailVerifiedAt" IS NULL AND u."disabledAt" IS NULL AND NOT (u.id::text = ANY(${internalArr}::text[])))::int AS unverified_accounts,
+          count(*) FILTER (WHERE u.id::text = ANY(${internalArr}::text[]))::int AS internal_admins_excluded
         FROM "User" u
         WHERE (
           ${seg} = 'ALL'
@@ -873,6 +893,20 @@ export class AdminFounderAnalyticsController {
             AND e.cash_date <= ${dTo}::date
         `) as Array<{ cash_in: string; cash_out: string; founder_financing: string }>;
 
+        const [platformCashRefundRow] = (await tx.$queryRaw`
+          SELECT
+            coalesce(sum(l.credit), 0)::text AS platform_cash_refunds
+          FROM corp_journal_lines_v1 l
+          JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
+          WHERE l.account_code = '1000'
+            AND e.currency = ${q.currency}
+            AND e.is_refund = true
+            AND e.is_founder_funded = false
+            AND e.cash_date IS NOT NULL
+            AND e.cash_date >= ${dFrom}::date
+            AND e.cash_date <= ${dTo}::date
+        `) as Array<{ platform_cash_refunds: string }>;
+
         const [openingCashRow] = (await tx.$queryRaw`
           SELECT coalesce(sum(l.debit - l.credit), 0)::text AS opening_cash
           FROM corp_journal_lines_v1 l
@@ -894,7 +928,7 @@ export class AdminFounderAnalyticsController {
             AND coalesce(e.cash_date, e.entry_date) <= ${dTo}::date
         `) as Array<{ actual_closing_cash: string; unposted_cash_date_lines: number }>;
 
-        return { revByAcct, expByAcct, refundRow, cashRow, openingCashRow, actualClosingCashRow };
+        return { revByAcct, expByAcct, refundRow, cashRow, platformCashRefundRow, openingCashRow, actualClosingCashRow };
       };
 
       const curLedger = await queryPeriodLedger(win.dateFrom, win.dateTo);
@@ -1389,6 +1423,8 @@ export class AdminFounderAnalyticsController {
         MULTI_ACTIVITY: D(0),
       };
       const saasSubInputs: SubscriptionInput[] = [];
+      const companyWideSubInputs: SubscriptionInput[] = [];
+      let companyWideNewPayingCustomers = 0;
       const subDisplayRows: Array<{
         organizationRef: string;
         segment: string;
@@ -1404,10 +1440,9 @@ export class AdminFounderAnalyticsController {
       const fromMs = new Date(`${win.dateFrom}T00:00:00Z`).getTime();
       const toMs = new Date(`${win.dateTo}T23:59:59.999Z`).getTime();
 
-      // Defect 4: Currency-independent customer counts; currency-strict MRR/ARR!
+      // Defect 4 (FIX) + P1.3 (FIX2): Currency-independent customer counts; strict COMPANY_WIDE scope for unit economics!
       const paidOrgsInCurrencySet = new Set<string>();
       for (const row of latestTermRows) {
-        if (!matchesSegmentFilter(row.activities, q.segment)) continue;
         const parsed = termSchema.safeParse(row.payload);
         if (!parsed.success) continue;
         const term = parsed.data;
@@ -1415,6 +1450,24 @@ export class AdminFounderAnalyticsController {
         const isCancelled = term.program === 'cancelled';
         const isFreeProgram =
           term.program === 'solo' || term.program === 'pilot' || term.program === 'trial' || term.total <= 0;
+
+        // Always feed COMPANY_WIDE inputs (currency filtered inside computeSaasMetrics) so SaaS unit economics
+        // NEVER mix segment-filtered subscriptions with company-wide COGS/OPEX/CAC/cash flow!
+        companyWideSubInputs.push({
+          organizationId: row.organizationId,
+          status: isCancelled ? 'CANCELLED' : isExpired ? 'PAST_DUE' : term.program === 'trial' ? 'TRIAL' : 'ACTIVE',
+          billingInterval: term.yearly ? 'ANNUAL' : 'MONTHLY',
+          contractedAmountNet: D(term.total).toFixed(2),
+          currency: term.currency,
+          isFreeSoloPilot: isFreeProgram,
+        });
+        if (!isCancelled && !isExpired && !isFreeProgram && term.total > 0 && term.currency === q.currency) {
+          if (row.createdAt.getTime() >= fromMs && row.createdAt.getTime() <= toMs) {
+            companyWideNewPayingCustomers += 1;
+          }
+        }
+
+        if (!matchesSegmentFilter(row.activities, q.segment)) continue;
         const rowSeg = classifyActivities(row.activities);
         const monthlyEq = term.yearly ? D(term.total).div(12) : D(term.total);
 
@@ -1472,25 +1525,40 @@ export class AdminFounderAnalyticsController {
       const activePaidOrgs = paidOrgsSet.size;
       const activePaidOrgsInCurrency = paidOrgsInCurrencySet.size;
       const freeOrgs = Array.from(freeOrgsSet).filter((id) => !paidOrgsSet.has(id)).length;
+      const exactPeriodMonths = computeExactPeriodMonths(win.dateFrom, win.dateTo);
 
-      // Defect 2: Always use UNFILTERED company-wide totals for SaaS unit economics!
+      // P1.1 + P1.2 + P1.3 (FIX2): Strict COMPANY_WIDE scope + exact monthly normalization!
       const totalUnfilteredRev = D(unfilteredCompanyLedger?.total_rev ?? '0');
       const totalUnfilteredExp = D(unfilteredCompanyLedger?.total_exp ?? '0');
       const smSpend = D(unfilteredCompanyLedger?.sm_spend ?? '0');
       const directCogs = D(unfilteredCompanyLedger?.direct_cogs ?? '0');
       const otherOpex = totalUnfilteredExp.minus(directCogs);
 
+      const segSaasReport =
+        q.segment === 'ALL'
+          ? null
+          : computeSaasMetrics({
+              currency: q.currency,
+              asOfDate: win.dateTo,
+              periodMonths: exactPeriodMonths,
+              calculationScope: 'SEGMENT_SCOPED',
+              subscriptions: saasSubInputs,
+              distinctPayingUsers: null,
+            });
+
       const saasReport = computeSaasMetrics({
         currency: q.currency,
         asOfDate: win.dateTo,
-        subscriptions: saasSubInputs,
+        periodMonths: exactPeriodMonths,
+        calculationScope: 'COMPANY_WIDE',
+        subscriptions: companyWideSubInputs,
         distinctPayingUsers: null, // Never fabricate paying-user count or substitute ARPA!
         recognizedRevenuePeriod: decStr(totalUnfilteredRev),
         cashCollectedPeriod: decStr(cashIn),
         priorPeriodMrr: null, // No historical BillingEntry MRR snapshot ledger exists yet
         priorPeriodCustomerCount: null,
         churnedCustomers: null,
-        newPayingCustomers,
+        newPayingCustomers: companyWideNewPayingCustomers,
         salesAndMarketingSpend: smSpend.gt(0) ? decStr(smSpend) : null,
         directCogs: directCogs.gt(0) ? decStr(directCogs) : null,
         operatingExpenses: otherOpex.gt(0) ? decStr(otherOpex) : null,
@@ -1781,7 +1849,7 @@ export class AdminFounderAnalyticsController {
         ? decStr(curExpTotal.div(activeUniqueMembers))
         : null;
 
-      const curMrrVal = saasReport.contractedMrr.value;
+      const curMrrVal = (segSaasReport ?? saasReport).contractedMrr.value;
       const hasLedger = coverageRow.journals > 0;
       const isEmptyDb = !hasLedger && (userTotals?.total_registered ?? 0) === 0 && (orgSegTotals?.total_orgs ?? 0) === 0;
       const dataStatus: 'COMPUTED' | 'PARTIAL' | 'UNAVAILABLE' | 'NO_DATA' | 'STALE' =
@@ -2133,8 +2201,8 @@ export class AdminFounderAnalyticsController {
           activeSoloPrograms,
           activePilotPrograms,
           activeTrialPrograms,
-          contractedMrr: saasReport.contractedMrr,
-          arr: saasReport.arr,
+          contractedMrr: (segSaasReport ?? saasReport).contractedMrr,
+          arr: (segSaasReport ?? saasReport).arr,
           recognizedRevenue: saasReport.recognizedRevenue,
           cashCollected: saasReport.cashCollected,
           forecastRevenue: { value: null, status: 'UNAVAILABLE', unit: q.currency, currency: q.currency, reason: 'NO_CALIBRATED_FORECAST_MODEL' },
@@ -2147,8 +2215,9 @@ export class AdminFounderAnalyticsController {
               ? { value: decStr(D(activePaidOrgs).div(activePaidOrgs + freeOrgs).mul(100)), status: 'COMPUTED', unit: '%' }
               : { value: null, status: 'UNAVAILABLE', unit: '%', reason: 'NO_ACTIVE_ORGS' },
           churn: saasReport.logoChurnPct,
-          arpa: saasReport.arpa,
+          arpa: (segSaasReport ?? saasReport).arpa,
           arpu: saasReport.arpu,
+          companyWideUnitEconomicsScope: 'COMPANY_WIDE',
           paymentProviderStatus: 'UNCONFIGURED_NO_LIVE_COLLECTOR',
           catalogPolicyNote: 'BillingCatalog yalnızca fiyat politikasıdır; tahsil edilmiş gelir değildir.',
           rows: subDisplayRows.slice(offset, offset + q.pageSize),
@@ -2303,11 +2372,14 @@ export class AdminFounderAnalyticsController {
             },
             contractedMrrMargin: {
               value: saasReport.operatingMarginPct.value,
-              denominatorLabel: 'Sözleşmeli MRR',
+              denominatorLabel: 'Sözleşmeli Şirket MRR (Aylık Normalize)',
               denominatorValue: saasReport.contractedMrr.value,
-              formula: '(contractedMrr - directCogs - operatingExpenses) / contractedMrr * 100',
+              calculationScope: saasReport.calculationScope,
+              timeBasis: saasReport.timeBasis,
+              periodMonths: saasReport.periodMonths,
+              formula: '(companyMrr - (directCogs + operatingExpenses) / periodMonths) / companyMrr * 100',
             },
-            note: 'Tahakkuk marjı ile sözleşmeli SaaS MRR marjı farklı paydalar kullandığı için birbirinin yerine kullanılmaz.',
+            note: 'Tahakkuk marjı seçili dönem gelir/giderinden; sözleşmeli SaaS MRR marjı ise şirket geneli (COMPANY_WIDE) aylık MRR ile dönem süresi kadar normalize edilmiş aylık giderlerden hesaplanır.',
           },
           breakEvenCustomers: saasReport.breakEvenCustomers,
           waterfall: profitabilityWaterfall,
@@ -2349,6 +2421,8 @@ export class AdminFounderAnalyticsController {
           linkedMeterEventsExcluded: linkedMeterCount,
         },
         cashFlow: {
+          scope: 'PLATFORM_WIDE' as const,
+          scopeNote: 'Nakit giriş, çıkış, açılış, kapanış ve nakit iade toplamları şirket geneli Hesap 1000 / cash_date bazlıdır; segment filtresi yalnızca tahakkuk ve üyelik görünümlerini daraltır.',
           openingBalance: hasLedger ? decStr(openCash) : null,
           cashReceived: hasLedger ? decStr(cashIn) : null,
           cashPaid: hasLedger ? decStr(cashOut) : null,
@@ -2356,12 +2430,17 @@ export class AdminFounderAnalyticsController {
           prevNetCashFlow: hasLedger ? decStr(prevNetCash) : null,
           netCashDelta: hasLedger ? deltaObj(netCash, prevNetCash) : { deltaAbs: null, deltaPct: null },
           closingBalance: hasLedger ? decStr(closingCash) : null,
-          refunds: decStr(D(curLedger.refundRow?.cash_refunds ?? '0')),
+          refunds: decStr(D(curLedger.platformCashRefundRow?.platform_cash_refunds ?? '0')),
+          segmentScopedRevenueRefunds: decStr(categoryRefunds),
           founderFinancing: decStr(D(curLedger.cashRow?.founder_financing ?? '0')),
           receivables: receivablesAging,
           payables: payablesAging,
         },
         unitEconomics: {
+          calculationScope: saasReport.calculationScope,
+          timeBasis: saasReport.timeBasis,
+          periodMonths: saasReport.periodMonths,
+          scopeNote: 'Birim ekonomisi (MRR marjı, CAC, LTV, burn rate, runway) aynı şirket geneli kapsamda ve aylık normalize maliyetlerle hesaplanır; segment sunum filtresinden etkilenmez.',
           netOperatingResult: hasLedger ? decStr(curNetOp) : null,
           netOperatingDelta: hasLedger ? deltaObj(curNetOp, prevNetOp) : { deltaAbs: null, deltaPct: null },
           costPerActiveOrg,

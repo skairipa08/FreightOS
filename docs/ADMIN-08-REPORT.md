@@ -35,10 +35,10 @@
     - `unitEconomics.operatingMarginPct` (`contractedMrrMargin`) = `(4500 - 2900) / 4500 × 100 = 35.56%` (payda: **Sözleşmeli MRR**).
   - Her iki metrik API içinde `profitability.marginReconciliation` (formül + payda etiketi + payda değeri) ile kendini belgelendirir ve UI'da yan yana açık etiketlerle gösterilir.
 - **Yeni `financialReconciliation` değişmezleri (Prisma.Decimal):**
-  - `grossMinusRefundsEqualsNet` (`grossMinusRefundsVariance`)
-  - `revenueMinusExpensesEqualsOperatingResult`
-  - `cashIdentityHolds` (`opening + cashIn - cashOut === closing`, `cashIdentityVariance === "0.00"`)
-  - `founderFundingExcludedFromRevenue: true`, `tenantGmvExcludedFromRevenue: true`, `linkedMeterEventsExcluded`
+  - `formulaIdentities`: `revenueMinusExpensesEqualsOperatingResult` ve `openingPlusInflowMinusOutflowEqualsComputedClosing` (hesap içi formül özdeşlikleri).
+  - `independentReconciliations.cashBalanceVsAccount1000Ledger`: Hesap `1000`'in bağımsız kapanış defter bakiyesini (`actualAccount1000LedgerBalance`) `opening + cashIn - cashOut` (`computedClosingCashBalance`) ile karşılaştırır ve `cash_date IS NULL` satırlarını (`unpostedCashDateLinesCount`) raporlar. Eksik `cash_date` satırı varsa `cashIdentityHolds: false` ve `status: 'VARIANCE'` döner.
+  - `independentReconciliations.grossMinusCategoryRefundsVsNet`: Brüt gelir eksi kategori-özel `is_refund=true` iadeleri net tahakkuk geliriyle karşılaştırır; `is_refund=false` ters kayıt veya düzeltme varsa zorla `true` yapmaz, gerçek `VARIANCE` farkını raporlar.
+  - `founderFundingExcludedFromRevenue: true`, `tenantGmvExcludedFromRevenue: true`, `linkedMeterEventsExcluded`.
 - **Ek karşılaştırma modu:** `qtd` (çeyrek başından bugüne vs önceki çeyreğin eşdeğer günü).
 - **Sıfır JS float finans matematiği:** `revenueByCustomer` sıralaması `Prisma.Decimal.comparedTo()` ile yapılır; arayüzde `AR - AP` farkı `BigInt` kuruş bazlı `diffMoneyDecimal()` ile hesaplanır.
 
@@ -110,3 +110,18 @@ Gerçek uygulama veritabanı boştur; `/admin?section=analytics` çalışma anı
 - **Birim + Entegrasyon (`freightos_test`):** **6/6 PASS** (`admin-02.unit`, `admin-03.unit`, `admin-fie-fix.unit`, `admin-06-founder-analytics.integration` — sıfır olmayan iade `+150.00 TRY`, `is_refund=false` ters kayıt `50.00 TRY VARIANCE`, `cashDate=null` `+25.00 TRY / +1 satır VARIANCE`, `ALL` vs `CARRIER`/`SHIPPER`/`FORWARDER`/`MULTI_ACTIVITY`, gider filtresinde sabit SaaS birim ekonomisi, `SAAS`/`USAGE`/`OTHER` gelir filtreleri, `TRY`/`EUR` para biriminden bağımsız `activePaidOrgs`, `admin_membership_history_v1` dahili admin dışlama, bayat MFA `403`, devre dışı admin `401`).
 - **Playwright E2E (`admin.spec.ts` + `admin-analytics.spec.ts`):** **6/6 PASS** (4 viewport + mobil çekmece + `NO_DATA` + `403` + filtre değişiminde bayat veri engeli + ağ hatasında eski verinin temizlenmesi).
 - **Gizli bilgi taraması:** `git diff` → `SECRET_SCAN_CLEAN`.
+
+## 8. ADMIN-08-FIX2 — Bağımsız GitHub Denetimi Düzeltmeleri (PR #76)
+
+`d619879` tabanından devam edilerek bağımsız GitHub denetimindeki 10 bulgunun tamamı kapatıldı:
+
+1. **MRR marjı zaman tabanı (P1):** `computeSaasMetrics()` artık `periodMonths` (`computeExactPeriodMonths`, takvim ayı kesirli hesabı: `prev_full_month=1.0`, `mtd=dom/daysInMonth`, `qtd=tam+kısmi`, `last_12m=11+kısmi`) alır ve `directCogs` ile `operatingExpenses` değerlerini aylık eşdeğerine bölerek aylık MRR ile karşılaştırır (`timeBasis: 'MONTHLY_NORMALIZED'`). Tahakkuk marjı (dönem bazlı) ile MRR marjı (şirket geneli aylık normalize) kesinlikle ayrıldı.
+2. **Nakit yakım hızı ve runway (P1):** `netBurnRate` ve `runwayMonths` dönem uzunluğuna göre aylık normalize edilir (`max(0, -(netCashFlow / periodMonths))`); `MTD`, `QTD` ve `last_12m` birim testleriyle doğrulandı.
+3. **Birim ekonomisi kapsam tutarlılığı (P1):** `computeSaasMetrics()` içine yalnızca `COMPANY_WIDE` (`companyWideSubInputs`, `companyWideNewPayingCustomers`, filtrelenmemiş COGS/OPEX/S&M/nakit) gönderilir; segment filtresi abonelik tablosu ve `mrr` KPI kartını daraltırken birim ekonomisi açık `calculationScope: 'COMPANY_WIDE'` etiketiyle bozulmadan kalır.
+4. **Nakit akışı kapsamı ve çok kurum iadeleri (P1):** `cashFlow.refunds` artık `corp_journal_lines_v1` (`account_code = '1000'`, `is_refund = true`, `is_founder_funded = false`, `cash_date` bazlı, join çoğalması yok) üzerinden `PLATFORM_WIDE` olarak hesaplanır; çok kurumlu tek fiş iadesi (`60 + 40 = 100`) çift sayılmaz (`+100.00`). Segment bazlı tahakkuk iadeleri `cashFlow.segmentScopedRevenueRefunds` altında ayrı raporlanır.
+5. **CI entegrasyon test açığı (P1):** `dist/test/admin-06-founder-analytics.integration.test.js`, `scripts/test-database.cjs` sonuna `RUN_DB_INTEGRATION_TESTS: 'true'` ile eklendi. Test başlangıcında `NODE_ENV === 'test'` ve `pathname === '/freightos_test'` doğrulanır; CI'da `SECURITY_MFA_KEY` / `WEB_ORIGINS` eksikliğinde otomatik izole test anahtarı üretilir.
+6. **Özel tarih aralığı yükleme (P2):** `period === 'custom'` iken iki tarih seçilmediğinde (`isWaitingForCustomDates`) veya başlangıç > bitiş olduğunda (`isInvalidCustomRange`) eski filtre verileri gizlenir, yeni istek atılmaz ve açık bekleme/hata bandı gösterilir.
+7. **Dahili yönetici sayımı (P2):** `userTotals` (`total_registered`, `active_verified`, `disabled_accounts`, `unverified_accounts`) artık dahili adminleri dışlar; `internalAdminUsersExcluded` ve `isEmptyDb` semantiği tamamen hizalandı.
+8. **Test izolasyonu (P2):** `admin-06-founder-analytics.integration.test.ts` `t.after(...)` içinde tüm değiştirilebilir test kayıtlarını (`FinanceEntry`, `Trip`, `FreightListing`, `Vehicle`, `Driver`, `BillingEntry`, `ServiceMeterEvent`, `SupplierBill`, `SecurityElevation`, `Session`) temizler, append-only denetim/defter/tarihçe kayıtlarını bozmaz ve `scripts/test-database.cjs` içinde en sonda çalışır.
+9. **Başlatıcı DB adı doğrulaması (P2):** `infrastructure/admin-dev.ps1` `Check-IsolatedDatabaseEnv` içinde `$uri.AbsolutePath -eq '/freightos'` kontrolü eklendi (`/freightos_test` ve farklı DB adları reddedilir).
+10. **Dokümantasyon (P2):** Bölüm 2'deki eski `cashIdentityHolds` formül özdeşliği açıklaması bağımsız Hesap `1000` defter mutabakatı, `formulaIdentities` ve gerçek `VARIANCE` davranışı ile düzeltildi.
