@@ -26,13 +26,25 @@ export function SecuritySettings({ userId }: { userId: string }) {
   const sessionsKey = ['private', userId, 'sessions'];
   const sessions = useQuery({ queryKey: sessionsKey, queryFn: ({ signal }) => accountApi.sessions(signal) });
 
-  async function action(task: () => Promise<unknown>) {
+  const [challenge, setChallenge] = useState<'change' | 'revoke'>();
+  const codeField = <FormField label={locale === 'tr' ? 'Doğrulama veya kurtarma kodu' :
+    locale === 'de' ? 'Bestätigungs- oder Wiederherstellungscode' : 'Authenticator or recovery code'}>
+    <input name="code" type="password" required autoComplete="one-time-code" maxLength={32} />
+  </FormField>;
+
+  async function action(task: () => Promise<unknown>, intent?: 'change' | 'revoke') {
     setFailure(''); setNotice(''); setPending(true);
     try {
       await task();
+      if (intent) setChallenge(undefined);
       setNotice(t.updated);
       await client.invalidateQueries({ queryKey: ['private', userId] });
-    } catch (cause) { setFailure(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t)); }
+    } catch (cause) {
+      if (intent && cause instanceof ApiError && cause.code === 'MFA_REQUIRED') {
+        setChallenge(intent);
+        if (challenge === intent) setFailure(t.bad);
+      } else setFailure(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t));
+    }
     finally { setPending(false); }
   }
 
@@ -44,10 +56,10 @@ export function SecuritySettings({ userId }: { userId: string }) {
     void action(async () => {
       try {
         await accountApi.change(changePasswordSchema.parse({
-          currentPassword: value('currentPassword'), password: value('password'), passwordConfirmation: value('passwordConfirmation'),
+          code: value('code') || undefined, currentPassword: value('currentPassword'), password: value('password'), passwordConfirmation: value('passwordConfirmation'),
         }));
       } finally { element.reset(); }
-    });
+    }, 'change');
   }
 
   return <SettingsLayout split>
@@ -71,6 +83,7 @@ export function SecuritySettings({ userId }: { userId: string }) {
       <PasswordField name="currentPassword" label={t.current} current />
       <PasswordField name="password" label={t.password} />
       <PasswordField name="passwordConfirmation" label={t.confirmation} />
+      {challenge === 'change' && codeField}
       <Button type="submit" disabled={pending}>{t.change}</Button>
     </form>
     <section className="private-panel" aria-label={t.sessions}>
@@ -79,8 +92,24 @@ export function SecuritySettings({ userId }: { userId: string }) {
         <strong>{session.current ? t.thisSession : t.otherSession}</strong>
         <time dateTime={session.createdAt}>{new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(session.createdAt))}</time>
       </li>)}</ul>
-      <Button className="secondary" disabled={pending || !sessions.data?.some(row => !row.current)}
-        onClick={() => void action(accountApi.revokeOthers)}>{t.revokeOthers}</Button>
+      <form onSubmit={event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        const proof = challenge === 'revoke' ? {
+          currentPassword: String(data.get('currentPassword')), code: String(data.get('code')),
+        } : undefined;
+        form.reset();
+        void action(() => accountApi.revokeOthers(proof), 'revoke');
+      }}>
+        {challenge === 'revoke' && <>
+          <PasswordField name="currentPassword" label={t.current} current />
+          {codeField}
+        </>}
+        <Button type="submit" className="secondary" disabled={pending || !sessions.data?.some(row => !row.current)}>
+          {t.revokeOthers}
+        </Button>
+      </form>
     </section>
   </SettingsLayout>;
 }

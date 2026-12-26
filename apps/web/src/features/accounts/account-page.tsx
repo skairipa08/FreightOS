@@ -41,7 +41,7 @@ export function PasswordField({ name, label, current = false, invalid = false }:
     <label htmlFor={id}>{label}</label>
     <div className="password-control">
       <input id={id} name={name} type={show ? 'text' : 'password'} required aria-invalid={invalid || undefined}
-        aria-describedby={hint ? id + '-hint' : undefined} minLength={current ? 1 : 15} maxLength={current ? 256 : 128}
+        aria-describedby={hint ? id + '-hint' : undefined} maxLength={current ? 256 : undefined}
         autoComplete={current ? 'current-password' : 'new-password'} />
       <button type="button" aria-label={show ? t.hide : t.show} aria-pressed={show} onClick={() => setShow(value => !value)}>
         {show ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
@@ -202,6 +202,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
           {screen !== 'login' && <Link href="/login">{t.login}</Link>}
           {screen !== 'register' && screen !== 'onboarding' && <Link href="/register">{t.register}</Link>}
           {(screen === 'login' || screen === 'reset') && <Link href="/forgot-password">{t.forgot}</Link>}
+          {screen === 'onboarding' && <Link href="/private-workspace?view=security">{t.security}</Link>}
           {screen === 'onboarding' && <Link href="/accept-invitation">{t.invite}</Link>}
           {(screen === 'onboarding' || screen === 'login') && <Link href="/pilot-baslangic">
             {locale === 'tr' ? 'Pilot başlangıcı' : locale === 'de' ? 'Pilot-Einstieg' : 'Pilot quick start'}

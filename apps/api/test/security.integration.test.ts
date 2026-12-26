@@ -295,4 +295,41 @@ test('non-platform enrollment, polling, distributed ingress and atomic factor re
   for (let i = 4; i <= 11; i++) await replicaLogin(i, auth.email).expect(403);
   await spoof(12).expect(429);
   await replicaLogin(12, randomUUID() + '@fixture.invalid').expect(401);
+
+  // One canonical account budget across endpoints, peers, whitespace and replicas.
+  const mailbox = randomUUID() + '@example.test';
+  const mail = (index: number, email: string) => (index % 2 ? http : other)
+    .post('/api/v1/account/' + (index % 2 ? 'verify/request' : 'password/forgot'))
+    .set('Origin', origin).set('X-FreightOS-Client-IP', '192.0.2.' + (index + 20))
+    .send({ email, locale: 'en' });
+  for (let i = 0; i < 10; i++) {
+    await mail(i, ' '.repeat(i === 9 ? 260 : i) + mailbox.toUpperCase() + ' ').expect(202);
+  }
+  await mail(10, mailbox).expect(429);
+  await mail(11, '\t' + mailbox + '\n').expect(429);
+  await mail(10, randomUUID() + '@example.test').expect(202);
+
+  // Last membership removed. Personal proofs cannot grant or restore organization access.
+  await db.organizationMembership.deleteMany({ where: { userId: user.id } });
+  await post('security/challenge', { password, code: codes[2] }).set(headers).expect(404);
+  const personal = { Cookie: headers.Cookie };
+  const otherToken = randomBytes(32).toString('base64url');
+  await db.session.create({ data: { userId: user.id, tokenHash: tokenDigest(otherToken),
+    expiresAt: new Date(Date.now() + 600000) } });
+  const revoke = (code: string) => post('account/sessions/revoke-others',
+    { currentPassword: password, code }).set(personal);
+  await revoke(codes[1]).expect(403);
+  const attempts = await Promise.all([revoke(codes[2]), revoke(codes[2])]);
+  assert.deepEqual(attempts.map(r => r.status).sort(), [200, 403]);
+  await http.get('/api/v1/auth/me').set('Cookie', 'freightos_session=' + otherToken).expect(401);
+  const newPassword = randomBytes(20).toString('hex') + '\u{1F69A}'.repeat(88);
+  const change = (code: string) => post('account/password/change', { currentPassword: password,
+    password: newPassword, passwordConfirmation: newPassword, code }).set(personal);
+  await change(codes[2]).expect(403);
+  const changed = await change(codes[3]).expect(200);
+  await http.get('/api/v1/auth/me').set(personal).expect(401);
+  await http.get('/api/v1/auth/me').set('Cookie', cookie(changed)).expect(200);
+  await http.get('/api/v1/security/status').set({ ...headers, Cookie: cookie(changed) }).expect(404);
+  assert.equal(await db.securityElevation.count({ where: { sessionId:
+    { in: (await db.session.findMany({ where: { userId: user.id } })).map(s => s.id) } } }), 0);
 });

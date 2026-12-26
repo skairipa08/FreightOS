@@ -24,7 +24,7 @@ This supersedes the initial V6 and V7 inventory above. Test refers to the synthe
 | V6.1.1 | Review — see SEC02_FIX for ingress, throttle keys, admission and error behavior |
 | V6.1.2 | Review — FreightOS, email local part and first and last names, normalized terms of five or more characters |
 | V6.1.3 | Review — password, step-up, driver and tracking purposes documented separately |
-| V6.2.1 | Test — account contract enforces 15 characters for new passwords |
+| V6.2.1 | Test — registration, change and reset reject 14 Unicode code points and accept 15, including supplementary characters |
 | V6.2.2 | Test — accounts changes a password |
 | V6.2.3 | Test — wrong current password fails, correct pair succeeds |
 | V6.2.4 | Review — 3,000 policy-length ranked common digests plus 19,640 Django entries. Corpus limits and provenance in SEC02_FIX |
@@ -32,11 +32,11 @@ This supersedes the initial V6 and V7 inventory above. Test refers to the synthe
 | V6.2.6 | Review — both login forms mask password and code |
 | V6.2.7 | Review — autocomplete enabled, no paste handler. External managers untested |
 | V6.2.8 | Review — login and change preserve password strings, Argon2 verifies directly |
-| V6.2.9 | Review — newPassword permits 128 characters |
+| V6.2.9 | Test — 128 Unicode code points accepted and 129 rejected. New password inputs defer to shared validation without UTF-16 truncation |
 | V6.2.10 | Review — no periodic password expiry found |
 | V6.2.11 | Test — brand and account terms rejected after normalization in password-policy.ts |
 | V6.2.12 | Test — Django Pwned Passwords v6 subset checked offline on registration, reset and change. No exhaustive breach assurance |
-| V6.3.1 | Test — Caddy overwrite, two trusted clients, two API replicas sharing the email limit, spoofed headers, expiry and bounded cleanup. Live topology pending |
+| V6.3.1 | Test — two replicas apply one normalized account email budget across verification and recovery. Request 11 returns 429. Live ingress remains unverified |
 | V6.3.2 | Partial — local seed gated and production rejects .test users. Production inventory unverified |
 | V6.3.3 | Partial — enrolled login and sensitive production role policy enforced. No mandatory hardware or universal MFA |
 | V6.3.4 | Partial — both web entry points share login. Driver links grant separately scoped bearer access |
@@ -82,10 +82,12 @@ This supersedes the initial V6 and V7 inventory above. Test refers to the synthe
 | V7.4.3 | Test — revoke others, automatic revocation on change and reset |
 | V7.4.4 | Untested — exhaustive logout visibility across pages |
 | V7.4.5 | Open — no dedicated support administrator session termination interface |
-| V7.5.1 | Test — current password and one-use elevation for enrolled password changes. Replacement proves existing and new factors |
-| V7.5.2 | Partial — enrolled users spend an elevation to revoke other sessions. Ordinary unenrolled accounts lack reauthentication for this action |
+| V7.5.1 | Test — current password plus one-use elevation or immediate personal factor verification for enrolled password changes. No organization required |
+| V7.5.2 | Partial — enrolled users can revoke others with one-use elevation or current password plus factor even after losing all memberships. Unenrolled ordinary users lack reauthentication for this action |
 | V7.5.3 | Partial — production sensitive-role guard and independent platform approvals. Full downstream deployment and newly merged main routes untested |
 | V7.6.1 | N/A — no RP or IdP session propagation |
 | V7.6.2 | Review — explicit login or driver exchange. Browser consent paths untested |
 
 [SEC-02-FIX evidence and residual risks](SEC02_FIX.md) supersede the earlier identity rows.
+
+[SEC-02-FIX-2](SEC02_FIX_2.md) addresses the independent review of the prior revision.

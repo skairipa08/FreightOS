@@ -8,7 +8,7 @@ import { MetNorwayAdapter } from '@freightos/routing';
 import { readTruckRoutes } from '../src/marketplace-routes';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { freightInputSchema, freightPatchSchema, freightQuerySchema } from '@freightos/contracts';
+import { registrationSchema, resetPasswordSchema, changePasswordSchema, freightInputSchema, freightPatchSchema, freightQuerySchema } from '@freightos/contracts';
 import { permits } from '../src/authorization';
 import { readConfig } from '../src/config';
 
@@ -168,4 +168,19 @@ test('non-platform sensitive role policy is independent of platform allowlists',
     assert.equal(requiresElevation(role, 'write', 'PATCH'), true);
     assert.equal(requiresElevation(role, 'read', 'GET'), false);
   }
+});
+
+test('new password bounds count Unicode code points for all three flows', () => {
+  for (const n of [14, 15, 128, 129]) {
+    const password = '\u{1F69A}'.repeat(n);
+    const pair = { password, passwordConfirmation: password };
+    const expected = n >= 15 && n <= 128;
+    assert.equal(registrationSchema.safeParse({ ...pair, email: 'alice@example.test',
+      firstName: 'Alice', lastName: 'North', locale: 'en' }).success, expected);
+    assert.equal(resetPasswordSchema.safeParse({ ...pair, token: 'a'.repeat(43) }).success, expected);
+    assert.equal(changePasswordSchema.safeParse({ ...pair, currentPassword: 'prior' }).success, expected);
+  }
+  const broken = 'a'.repeat(15) + '\ud800';
+  assert.equal(changePasswordSchema.safeParse({ currentPassword: 'prior', password: broken,
+    passwordConfirmation: broken }).success, false);
 });

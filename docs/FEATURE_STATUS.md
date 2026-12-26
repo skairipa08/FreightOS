@@ -310,3 +310,7 @@ Stacked identity hardening adds enrolled-factor login, session rotation, databas
 ## 2026-12-22 · [SEC-02-FIX](security/SEC02_FIX.md)
 
 PR #57 adds offline password screening, verified authenticator replacement, strict TOTP timing, explicit session activity and sensitive-role step-up. Independent acceptance pending. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-2](security/SEC02_FIX_2.md)
+
+PR #57 addresses shared account throttling, personal MFA after membership removal and Unicode password bounds. Production remains NO-GO.

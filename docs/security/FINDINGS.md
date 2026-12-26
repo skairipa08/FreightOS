@@ -49,3 +49,13 @@ The seven SEC-0.5 findings above are historical. Their SEC-01 dispositions still
 | SEC02-14 | Medium · CWE-613 · V7.3.1 | Fixed. Passive polling could keep a session alive. auth.ts only refreshes activity on explicit interaction or credential rotation. | polling preserves timestamps and expired activity returns 401 |
 
 See [SEC-02-FIX](SEC02_FIX.md) for limits and [SEC-09](SEC09_RELEASE_BLOCKERS.md) for outstanding release work. No change to SEC-01 exceptions.
+
+## SEC-02-FIX-2 review corrections
+
+| ID | Review priority and control | Correction | Regression |
+| --- | --- | --- | --- |
+| SEC02-15 | P1 · CWE-20 · V6.3.1 | app.ts:202 now uses the account email schema before selecting the shared throttle key. Whitespace, including padding over 254 raw characters, previously fragmented or skipped the account budget. | security.integration alternates endpoints, replicas and client addresses, expects 429 after ten and permits an independent address |
+| SEC02-16 | P2 · CWE-284 · V7.5.1–2 | accounts.ts:37 permits an enrolled user without remaining memberships to submit password and factor directly for a single account mutation. No organization elevation is issued. | security.integration covers concurrent recovery reuse, password change, old cookies, revocation and continued organization denial |
+| SEC02-17 | P2 · CWE-1284 · V6.2.1/9 | contracts/src/accounts.ts:12 counts Unicode code points and rejects lone surrogates. New password fields no longer truncate supplementary characters. | unit.test and backend accounts.spec exercise lower and upper bounds |
+
+[Validation record](SEC02_FIX_2.md). Review priorities are retained from the independent report.

@@ -4,7 +4,7 @@ import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/co
 import { NestFactory } from '@nestjs/core';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { ApiTags, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { healthSchema, readySchema } from '@freightos/contracts';
+import { emailSchema, healthSchema, readySchema } from '@freightos/contracts';
 import { randomUUID } from 'node:crypto';
 import { json, raw, type Request, type Response, type NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -199,8 +199,7 @@ export async function createApp() {
     if (config.nodeEnv !== 'production' || request.method !== 'POST' || !/^\/(auth\/(login|factor)|security|account|driver-portal\/exchange)(\/|$)/i.test(request.path)) return next();
     const login = /^\/auth\/(login|factor)(\/|$)/i.test(request.path);
     const peer = keyGenerator(request);
-    const email = typeof request.body?.email === 'string' && request.body.email.length <= 254
-      ? request.body.email.toLowerCase() : undefined;
+    const email = emailSchema.safeParse(request.body?.email).data;
     try {
       if (!await allowAttempt(db, (login ? 'login:' : 'identity:') + peer, login ? 10 : 30)
         || (email && !await allowAttempt(db, (login ? 'credential:' : 'account:') + email, 10))) {
