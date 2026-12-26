@@ -828,3 +828,11 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Korunan birleştirilmemiş dallar:** `origin/codex/kratos-lead-engine` (`431a13d` — önceki `bfed75a` kaydı güncellendi), `origin/global_localization_turkish_policy` (`e64ff41`), `origin/integration/master-stabilization-v1` (`bf3a553`).
 - **Doğrulama:** `pnpm build` (8/8, `web` 55/55), `pnpm typecheck`, `pnpm lint`, `pnpm test` (`185/185`), `format-tr.unit.test.mjs` (`1/1`), Python Valhalla (`9/9`) **PASS**. Docker Linux motoru kapalı olduğundan yerel Docker Valhalla/DB/E2E çalıştırılmadı.
 - **Kapı durumu:** `LIVE_DATA_PRODUCTION_GATE=false`, ticari yayın kararı **NO-GO**. Ayrıntılar: [FINAL-INTEGRATION-20261221.md](docs/audits/FINAL-INTEGRATION-20261221.md).
+
+
+### 2026-12-26T15:52:00+03:00 · Antigravity · Finance Intelligence Center (`feat/finance-intelligence-center`) · REVIEW_REQUIRED
+
+- **Dal / Taban:** `feat/finance-intelligence-center` (taban `2826ee7`, `origin/main` = PR #55).
+- **Yapılanlar:** P0/P1 finans hataları giderildi (`MAINT`/`TYRE` normalizasyonu, `getTripEstimatedVsActual` karışık para birimi/FX koruması, `FxRateRecord` köprüsü, `bookedFxRate` gerçekleşen kur farkı, `CustomerRecord` FK + güvenli backfill, `ACCOUNTANT` salt okuma görünürlüğü, sessiz `take` kesmesinin kaldırılması). `202612260001_finance_intelligence_center` migration'ı (`FinanceBudget`, `FinanceShipmentCost`, `PeriodFixedCost`, `ValueLedgerEvent`) eklendi. `/api/v1/finance/{context,fleet/*,shipper/*,value-ledger/*}` servisleri, Excel/PDF dışa aktarım, deterministik finansal uyarılar ve tekil birleşik `FinanceWorkspace` UI (TR/EN/DE, koyu/açık tema, mobil uyumlu) teslim edildi.
+- **Doğrulama:** `@freightos/{contracts,cpie,documents,matching,routing}` + `api` + `web` build (`56/56`), strict `typecheck`, `eslint` (`api` & `web`, 0 hata), `pnpm --filter api test` (`194/194 PASS`), `scripts/test-upgrade.cjs` (`35/35` migration clean + staged upgrade `PASS`), PostGIS entegrasyon (`finance-intelligence` `4/4`, `pr06` `2/2`, `documents` `11/11`, `finance` doğrulanıyor).
+- **Açık Kapılar:** `LIVE_DATA_PRODUCTION_GATE=false`; tarayıcı tam E2E regresyonu ve `origin/main` inceleme onayı bekleniyor. Ayrıntılar: [docs/FINANCE_INTELLIGENCE_CENTER.md](docs/FINANCE_INTELLIGENCE_CENTER.md).
