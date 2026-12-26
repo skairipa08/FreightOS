@@ -340,4 +340,69 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
 
   // Verify appDb disconnect works cleanly
   assert.ok(appDb);
+
+  // ── ADMIN-07 Comprehensive Audit Assertions ─────────────────────────────────────────────────
+  // 1) Schema v2 & environment disclosure (never leaks DB URL or secrets!)
+  assert.equal(res.body.schemaVersion, 'founder-analytics-v2');
+  assert.ok(res.body.environment?.databaseName);
+  assert.equal(res.body.environment?.liveProductionGate, false);
+  assert.ok(!JSON.stringify(res.body.environment).includes('postgres://'));
+
+  // 2) Membership reconciliation invariant: exclusive org sum === total organizations
+  const rec = res.body.membership.reconciliation;
+  assert.equal(
+    rec.exclusiveOrgSum,
+    rec.totalOrganizations,
+    'Exclusive org segments (only carrier + only shipper + only forwarder + multi + unclassified) MUST equal totalOrganizations',
+  );
+  assert.equal(
+    rec.carrierOnlyOrgs + rec.shipperOnlyOrgs + rec.forwarderOnlyOrgs + rec.multiActivityOrgs + rec.unclassifiedOrgs,
+    rec.totalOrganizations,
+  );
+  assert.ok(rec.fleetManagersUnion >= 0);
+  assert.ok(Array.isArray(res.body.membership.definitions) && res.body.membership.definitions.length >= 6);
+
+  // 3) Full 12-month trend series returned for last_12m (closes Audit Finding D!)
+  const res12m = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=last_12m').set(headers).expect(200);
+  assert.equal(res12m.body.monthlyTrends.length, 12, 'last_12m MUST return all 12 calendar months including zero-activity months');
+  assert.ok(res12m.body.monthlyTrends.every((pt: { period: string }) => /^\d{4}-\d{2}$/.test(pt.period)));
+
+  // 4) YoY comparison period returns exact year boundaries and YTD profitability
+  const resYoy = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=yoy').set(headers).expect(200);
+  assert.equal(resYoy.body.comparisonBasis.period, 'yoy');
+  assert.ok(resYoy.body.comparisonBasis.dateFrom.endsWith('-01-01'));
+  assert.ok(resYoy.body.comparisonBasis.prevDateFrom.endsWith('-01-01'));
+  assert.ok(resYoy.body.profitability?.waterfall?.length >= 4);
+
+  // 5) Multi-currency breakdown keeps TRY and EUR completely separated!
+  const bkd = res.body.coverage.otherCurrenciesBreakdown as Array<{ currency: string; revenue: string }>;
+  assert.ok(bkd.some((x) => x.currency === 'TRY'));
+  assert.ok(bkd.some((x) => x.currency === 'EUR'));
+  const eurRow = bkd.find((x) => x.currency === 'EUR');
+  assert.ok(new Prisma.Decimal(eurRow!.revenue).gte(999));
+
+  // 6) Revenue by source & anonymized customer breakdown & expense by supplier
+  assert.ok(res.body.revenue.bySource.some((s: { source: string; status: string }) => s.source === 'DIRECT_DRIVER' && s.status === 'UNAVAILABLE'));
+  assert.ok(Array.isArray(res.body.revenue.byCustomer));
+  assert.ok(res.body.revenue.byCustomer.every((c: { organizationRef: string }) => c.organizationRef.startsWith('org-')));
+  assert.ok(res.body.expenses.bySupplier.some((s: { provider: string }) => s.provider === 'MapsCo'));
+
+  // 7) Category filter consistency: attributionCoveragePct MUST NEVER exceed 100% when filtering SAAS!
+  const resSaas = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&revenueCategory=SAAS').set(headers).expect(200);
+  if (resSaas.body.revenue.attributionCoveragePct !== null) {
+    assert.ok(Number(resSaas.body.revenue.attributionCoveragePct) <= 100.01, 'attributionCoveragePct must respect revenueCategory filter');
+  }
+
+  // 8) Stale MFA rejection check (expire securityElevation -> 403 fail-closed!)
+  const sessions = await db.session.findMany({ where: { userId: adminUser.id, revokedAt: null } });
+  for (const s of sessions) {
+    await db.securityElevation.update({ where: { sessionId: s.id }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+  }
+  await http.get('/api/v1/admin/founder-analytics?currency=TRY').set(headers).expect(403);
+  // Restore elevation then verify disabled admin is also rejected
+  await elevateForTest(db, adminUser.id);
+  await db.user.update({ where: { id: adminUser.id }, data: { disabledAt: new Date() } });
+  await http.get('/api/v1/admin/founder-analytics?currency=TRY').set(headers).expect((r) => {
+    assert.ok(r.status === 401 || r.status === 403, `Expected 401/403 for disabled admin, got ${r.status}`);
+  });
 });

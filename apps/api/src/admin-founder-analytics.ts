@@ -69,7 +69,7 @@ function getExplicitInternalAdminIds(): string[] {
 }
 
 const querySchema = z.strictObject({
-  period: z.enum(['mtd', 'prev_month_equiv', 'prev_full_month', 'last_12m', 'custom']).default('last_12m'),
+  period: z.enum(['mtd', 'prev_month_equiv', 'prev_full_month', 'yoy', 'last_12m', 'custom']).default('last_12m'),
   dateFrom: z.iso.date().optional(),
   dateTo: z.iso.date().optional(),
   currency: financeCurrency.default('TRY'),
@@ -176,6 +176,22 @@ function resolveDateWindows(q: z.infer<typeof querySchema>, now: Date): {
     };
   }
 
+  if (q.period === 'yoy') {
+    const curStart = new Date(Date.UTC(y, 0, 1));
+    const curEnd = new Date(Date.UTC(y, m, dom));
+    const prevStart = new Date(Date.UTC(y - 1, 0, 1));
+    const prevLast = endOfUtcMonth(y - 1, m).getUTCDate();
+    const prevEnd = new Date(Date.UTC(y - 1, m, Math.min(dom, prevLast)));
+    return {
+      dateFrom: isoDate(curStart),
+      dateTo: isoDate(curEnd),
+      prevDateFrom: isoDate(prevStart),
+      prevDateTo: isoDate(prevEnd),
+      isIncompleteCurrentMonth: dom < endOfUtcMonth(y, m).getUTCDate(),
+      explanation: `Cari yıl başından bugüne (${isoDate(curStart)} → ${isoDate(curEnd)}) verisi, geçen yılın eşdeğer dönemi (${isoDate(prevStart)} → ${isoDate(prevEnd)}) ile karşılaştırılır.`,
+    };
+  }
+
   // Default: last_12m (12 full trailing months ending on current day)
   const curStart = startOfUtcMonth(y, m - 11);
   const curEnd = new Date(Date.UTC(y, m, dom));
@@ -200,7 +216,7 @@ function buildMonthSeries(fromDateStr: string, toDateStr: string): string[] {
   const endY = to.getUTCFullYear();
   const endM = to.getUTCMonth();
   let guard = 0;
-  while ((y < endY || (y === endY && m <= endM)) && guard < 120) {
+  while ((y < endY || (y === endY && m <= endM)) && guard < 60) {
     out.push(`${y}-${String(m + 1).padStart(2, '0')}`);
     m += 1;
     if (m >= 12) {
@@ -210,6 +226,19 @@ function buildMonthSeries(fromDateStr: string, toDateStr: string): string[] {
     guard += 1;
   }
   return out;
+}
+
+function classifyExpenseType(code: string): 'FIXED_OR_MIXED' | 'VARIABLE' | 'UNCLASSIFIED' {
+  if (code === '5000' || code === '5300' || code === '5400') return 'FIXED_OR_MIXED';
+  if (code === '5100' || code === '5200') return 'VARIABLE';
+  return 'UNCLASSIFIED';
+}
+
+function sanitizePeriodMonths(q: z.infer<typeof querySchema>, win: { dateFrom: string; dateTo: string }, now: Date): string[] {
+  if (q.period === 'last_12m' || q.period === 'custom' || q.period === 'yoy') {
+    return buildMonthSeries(win.dateFrom, win.dateTo);
+  }
+  return buildMonthSeries(isoDate(startOfUtcMonth(now.getUTCFullYear(), now.getUTCMonth() - 11)), isoDate(now));
 }
 
 function classifyActivities(activities: string[]): 'CARRIER' | 'SHIPPER' | 'FORWARDER' | 'MULTI_ACTIVITY' | 'UNCLASSIFIED' {
@@ -241,10 +270,12 @@ export class AdminFounderAnalyticsController {
   ) {
     const now = new Date();
     const win = resolveDateWindows(q, now);
-    const months = buildMonthSeries(
-      q.period === 'last_12m' ? win.dateFrom : isoDate(startOfUtcMonth(now.getUTCFullYear(), now.getUTCMonth() - 11)),
-      q.period === 'last_12m' ? win.dateTo : isoDate(now),
-    );
+    const months = sanitizePeriodMonths(q, win, now);
+    const monthsStartDate = `${months[0]}-01`;
+    const monthsEndDate =
+      q.period === 'last_12m' || q.period === 'custom' || q.period === 'yoy'
+        ? win.dateTo
+        : isoDate(now);
     const internalAdminIds = getExplicitInternalAdminIds();
     const offset = (q.page - 1) * q.pageSize;
 
@@ -252,6 +283,10 @@ export class AdminFounderAnalyticsController {
       // B1: STRICT DUAL LEAST-PRIVILEGE AUTHORIZATION (fresh MFA + verified active admin + BOTH allowlists!)
       await requireAdminPermission(tx, req, 'PLATFORM_ANALYTICS', 'FOUNDER_ANALYTICS_PLATFORM_READ');
       await requireAdminPermission(tx, req, 'FINANCE_READ', 'FOUNDER_ANALYTICS_FINANCE_READ');
+
+      const [envRow] = (await tx.$queryRaw`
+        SELECT current_database()::text AS db_name
+      `) as Array<{ db_name: string }>;
 
       // ── B2: Membership & Customer Segments (EXACT unique counts, ZERO PII) ───────────────────
       const internalArr = internalAdminIds;
@@ -340,7 +375,10 @@ export class AdminFounderAnalyticsController {
           count(*) FILTER (WHERE 'SHIPPER' = ANY(activities::text[]))::int AS shipper_orgs,
           count(*) FILTER (WHERE 'FORWARDER' = ANY(activities::text[]))::int AS forwarder_orgs,
           count(*) FILTER (WHERE cardinality(activities) > 1)::int AS multi_activity_orgs,
-          count(*) FILTER (WHERE cardinality(activities) = 0)::int AS unclassified_orgs
+          count(*) FILTER (WHERE cardinality(activities) = 0)::int AS unclassified_orgs,
+          count(*) FILTER (WHERE cardinality(activities) = 1 AND 'CARRIER' = ANY(activities::text[]))::int AS carrier_only_orgs,
+          count(*) FILTER (WHERE cardinality(activities) = 1 AND 'SHIPPER' = ANY(activities::text[]))::int AS shipper_only_orgs,
+          count(*) FILTER (WHERE cardinality(activities) = 1 AND 'FORWARDER' = ANY(activities::text[]))::int AS forwarder_only_orgs
         FROM "Organization"
       `) as Array<{
         total_orgs: number;
@@ -349,6 +387,42 @@ export class AdminFounderAnalyticsController {
         forwarder_orgs: number;
         multi_activity_orgs: number;
         unclassified_orgs: number;
+        carrier_only_orgs: number;
+        shipper_only_orgs: number;
+        forwarder_only_orgs: number;
+      }>;
+
+      const [reconciliationRow] = (await tx.$queryRaw`
+        WITH active_m AS (
+          SELECT m."userId", m."organizationId", m.role::text AS role, o.activities::text[] AS activities
+          FROM "OrganizationMembership" m
+          JOIN "User" u ON u.id = m."userId"
+          JOIN "Organization" o ON o.id = m."organizationId"
+          WHERE u."emailVerifiedAt" IS NOT NULL
+            AND u."disabledAt" IS NULL
+            AND NOT (u.id::text = ANY(${internalArr}::text[]))
+        ),
+        user_roles AS (
+          SELECT "userId", count(DISTINCT role)::int AS role_count
+          FROM active_m
+          GROUP BY "userId"
+        )
+        SELECT
+          (SELECT count(*)::int FROM user_roles WHERE role_count > 1) AS users_with_multiple_roles,
+          (SELECT count(DISTINCT "userId")::int FROM active_m WHERE role = 'DISPATCHER') AS distinct_dispatchers,
+          (SELECT count(DISTINCT "userId")::int FROM active_m WHERE role = 'OWNER' AND 'CARRIER' = ANY(activities)) AS carrier_owners,
+          (SELECT count(DISTINCT "userId")::int FROM active_m WHERE role = 'ADMIN' AND 'CARRIER' = ANY(activities)) AS carrier_admins,
+          (SELECT count(DISTINCT "userId")::int FROM active_m WHERE role = 'DISPATCHER' AND 'CARRIER' = ANY(activities)) AS carrier_dispatchers,
+          (SELECT count(DISTINCT "userId")::int FROM active_m WHERE role IN ('OWNER','ADMIN','DISPATCHER') AND NOT ('CARRIER' = ANY(activities))) AS non_carrier_managers,
+          (SELECT count(DISTINCT "organizationId")::int FROM active_m) AS orgs_with_active_members
+      `) as Array<{
+        users_with_multiple_roles: number;
+        distinct_dispatchers: number;
+        carrier_owners: number;
+        carrier_admins: number;
+        carrier_dispatchers: number;
+        non_carrier_managers: number;
+        orgs_with_active_members: number;
       }>;
 
       const [driverProfileRow] = (await tx.$queryRaw`
@@ -384,7 +458,8 @@ export class AdminFounderAnalyticsController {
           count(*) FILTER (WHERE "emailVerifiedAt" IS NOT NULL AND "disabledAt" IS NULL)::int AS verified
         FROM "User"
         WHERE NOT (id::text = ANY(${internalArr}::text[]))
-          AND "createdAt" >= ${months[0] + '-01'}::date
+          AND "createdAt" >= ${monthsStartDate}::date
+          AND "createdAt" < (${monthsEndDate}::date + 1)
         GROUP BY 1
         ORDER BY 1
       `) as Array<{ month: string; registered: number; verified: number }>;
@@ -397,10 +472,22 @@ export class AdminFounderAnalyticsController {
           count(*) FILTER (WHERE 'SHIPPER' = ANY(activities::text[]))::int AS shipper,
           count(*) FILTER (WHERE 'FORWARDER' = ANY(activities::text[]))::int AS forwarder
         FROM "Organization"
-        WHERE "createdAt" >= ${months[0] + '-01'}::date
+        WHERE "createdAt" >= ${monthsStartDate}::date
+          AND "createdAt" < (${monthsEndDate}::date + 1)
         GROUP BY 1
         ORDER BY 1
       `) as Array<{ month: string; total: number; carrier: number; shipper: number; forwarder: number }>;
+
+      const driverProfilesByMonth = (await tx.$queryRaw`
+        SELECT
+          to_char(date_trunc('month', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
+          count(*)::int AS new_driver_profiles
+        FROM "Driver"
+        WHERE "createdAt" >= ${monthsStartDate}::date
+          AND "createdAt" < (${monthsEndDate}::date + 1)
+        GROUP BY 1
+        ORDER BY 1
+      `) as Array<{ month: string; new_driver_profiles: number }>;
 
       const mauByMonth = (await tx.$queryRaw`
         SELECT
@@ -410,10 +497,97 @@ export class AdminFounderAnalyticsController {
         WHERE action::text = 'LOGIN_SUCCEEDED'
           AND "actorId" IS NOT NULL
           AND NOT ("actorId"::text = ANY(${internalArr}::text[]))
-          AND "createdAt" >= ${months[0] + '-01'}::date
+          AND "createdAt" >= ${monthsStartDate}::date
+          AND "createdAt" < (${monthsEndDate}::date + 1)
         GROUP BY 1
         ORDER BY 1
       `) as Array<{ month: string; mau: number }>;
+
+      const newVsReturningByMonth = (await tx.$queryRaw`
+        SELECT
+          to_char(date_trunc('month', l."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
+          count(DISTINCT l."actorId") FILTER (
+            WHERE date_trunc('month', u."createdAt" AT TIME ZONE 'UTC') = date_trunc('month', l."createdAt" AT TIME ZONE 'UTC')
+          )::int AS new_users,
+          count(DISTINCT l."actorId") FILTER (
+            WHERE date_trunc('month', u."createdAt" AT TIME ZONE 'UTC') < date_trunc('month', l."createdAt" AT TIME ZONE 'UTC')
+          )::int AS returning_users
+        FROM "AuditLog" l
+        JOIN "User" u ON u.id = l."actorId"
+        WHERE l.action::text = 'LOGIN_SUCCEEDED'
+          AND l."actorId" IS NOT NULL
+          AND NOT (l."actorId"::text = ANY(${internalArr}::text[]))
+          AND l."createdAt" >= ${monthsStartDate}::date
+          AND l."createdAt" < (${monthsEndDate}::date + 1)
+        GROUP BY 1
+        ORDER BY 1
+      `) as Array<{ month: string; new_users: number; returning_users: number }>;
+
+      const churnByMonthRows = (await tx.$queryRaw`
+        SELECT
+          to_char(date_trunc('month', occurred_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
+          count(*) FILTER (WHERE event_type = 'JOINED')::int AS joined,
+          count(*) FILTER (WHERE event_type = 'LEFT')::int AS left_count,
+          count(*) FILTER (WHERE event_type = 'ROLE_CHANGED')::int AS role_changed,
+          count(*) FILTER (WHERE event_type = 'BASELINE_SNAPSHOT')::int AS baseline
+        FROM admin_membership_history_v1
+        WHERE is_demo = false AND is_test = false
+          AND occurred_at >= ${monthsStartDate}::date
+          AND occurred_at < (${monthsEndDate}::date + 1)
+        GROUP BY 1
+        ORDER BY 1
+      `) as Array<{ month: string; joined: number; left_count: number; role_changed: number; baseline: number }>;
+
+      const cohortRows = (await tx.$queryRaw`
+        WITH cohorts AS (
+          SELECT
+            id AS user_id,
+            to_char(date_trunc('month', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS cohort_month,
+            date_trunc('month', "createdAt" AT TIME ZONE 'UTC') AS cohort_ts
+          FROM "User"
+          WHERE NOT (id::text = ANY(${internalArr}::text[]))
+            AND "createdAt" >= ${monthsStartDate}::date
+            AND "createdAt" < (${monthsEndDate}::date + 1)
+        ),
+        logins AS (
+          SELECT
+            c.cohort_month,
+            c.user_id,
+            (
+              (EXTRACT(YEAR FROM date_trunc('month', l."createdAt" AT TIME ZONE 'UTC'))::int - EXTRACT(YEAR FROM c.cohort_ts)::int) * 12
+              + (EXTRACT(MONTH FROM date_trunc('month', l."createdAt" AT TIME ZONE 'UTC'))::int - EXTRACT(MONTH FROM c.cohort_ts)::int)
+            ) AS month_offset
+          FROM cohorts c
+          JOIN "AuditLog" l ON l."actorId" = c.user_id
+          WHERE l.action::text = 'LOGIN_SUCCEEDED'
+            AND l."createdAt" >= c.cohort_ts
+            AND l."createdAt" < (${monthsEndDate}::date + 1)
+        ),
+        sizes AS (
+          SELECT cohort_month, count(*)::int AS cohort_size
+          FROM cohorts
+          GROUP BY cohort_month
+        )
+        SELECT
+          s.cohort_month,
+          s.cohort_size,
+          lg.month_offset,
+          count(DISTINCT lg.user_id)::int AS active_users
+        FROM sizes s
+        LEFT JOIN logins lg ON lg.cohort_month = s.cohort_month AND lg.month_offset BETWEEN 0 AND 11
+        GROUP BY s.cohort_month, s.cohort_size, lg.month_offset
+        ORDER BY s.cohort_month, lg.month_offset
+      `) as Array<{ cohort_month: string; cohort_size: number; month_offset: number | null; active_users: number }>;
+
+      const [historyPeriodRow] = (await tx.$queryRaw`
+        SELECT
+          count(*) FILTER (WHERE event_type = 'JOINED')::int AS joined_in_period,
+          count(*) FILTER (WHERE event_type = 'LEFT')::int AS left_in_period
+        FROM admin_membership_history_v1
+        WHERE is_demo = false AND is_test = false
+          AND occurred_at >= ${win.dateFrom}::date
+          AND occurred_at < (${win.dateTo}::date + 1)
+      `) as Array<{ joined_in_period: number; left_in_period: number }>;
 
       const [activeLoginStats] = (await tx.$queryRaw`
         SELECT
@@ -442,7 +616,8 @@ export class AdminFounderAnalyticsController {
         const revByAcct = (await tx.$queryRaw`
           SELECT
             a.code, a.name,
-            coalesce(sum(CASE WHEN e.id IS NOT NULL THEN l.credit - l.debit ELSE 0 END), 0)::text AS amount
+            coalesce(sum(CASE WHEN e.id IS NOT NULL THEN l.credit - l.debit ELSE 0 END), 0)::text AS amount,
+            coalesce(sum(CASE WHEN e.id IS NOT NULL THEN l.credit ELSE 0 END), 0)::text AS gross_credit
           FROM corp_ledger_accounts_v1 a
           LEFT JOIN corp_journal_lines_v1 l ON l.account_code = a.code
           LEFT JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
@@ -453,7 +628,7 @@ export class AdminFounderAnalyticsController {
           WHERE a.account_type = 'REVENUE'
           GROUP BY a.code, a.name
           ORDER BY a.code
-        `) as Array<{ code: string; name: string; amount: string }>;
+        `) as Array<{ code: string; name: string; amount: string; gross_credit: string }>;
 
         const expByAcct = (await tx.$queryRaw`
           SELECT
@@ -511,6 +686,9 @@ export class AdminFounderAnalyticsController {
 
       const curLedger = await queryPeriodLedger(win.dateFrom, win.dateTo);
       const prevLedger = await queryPeriodLedger(win.prevDateFrom, win.prevDateTo);
+      const ytdStart = `${now.getUTCFullYear()}-01-01`;
+      const ytdEnd = isoDate(now);
+      const ytdLedger = await queryPeriodLedger(ytdStart, ytdEnd);
 
       const filterRevSum = (rows: Array<{ code: string; amount: string }>) =>
         rows
@@ -525,17 +703,38 @@ export class AdminFounderAnalyticsController {
           )
           .reduce((acc, r) => acc.plus(D(r.amount)), D(0));
 
+      const filterRevGrossSum = (rows: Array<{ code: string; gross_credit: string }>) =>
+        rows
+          .filter((r) =>
+            q.revenueCategory === 'ALL'
+              ? true
+              : q.revenueCategory === 'SAAS'
+                ? r.code === '4000'
+                : q.revenueCategory === 'USAGE'
+                  ? r.code === '4100'
+                  : r.code !== '4000' && r.code !== '4100',
+          )
+          .reduce((acc, r) => acc.plus(D(r.gross_credit)), D(0));
+
       const filterExpSum = (rows: Array<{ code: string; amount: string }>) =>
         rows
           .filter((r) => (q.expenseCategory === 'ALL' ? true : r.code === q.expenseCategory))
           .reduce((acc, r) => acc.plus(D(r.amount)), D(0));
 
       const curRevTotal = filterRevSum(curLedger.revByAcct);
+      const curGrossRev = filterRevGrossSum(curLedger.revByAcct);
       const prevRevTotal = filterRevSum(prevLedger.revByAcct);
       const curExpTotal = filterExpSum(curLedger.expByAcct);
       const prevExpTotal = filterExpSum(prevLedger.expByAcct);
       const curNetOp = curRevTotal.minus(curExpTotal);
       const prevNetOp = prevRevTotal.minus(prevExpTotal);
+      const ytdRevTotal = filterRevSum(ytdLedger.revByAcct);
+      const ytdExpTotal = filterExpSum(ytdLedger.expByAcct);
+      const ytdCashIn = D(ytdLedger.cashRow?.cash_in ?? '0');
+      const ytdCashOut = D(ytdLedger.cashRow?.cash_out ?? '0');
+      const actualOperatingMarginPct = curRevTotal.gt(0)
+        ? decStr(curNetOp.div(curRevTotal).mul(100), 2)
+        : null;
 
       const saasRev = D(curLedger.revByAcct.find((r) => r.code === '4000')?.amount ?? '0');
       const usageRev = D(curLedger.revByAcct.find((r) => r.code === '4100')?.amount ?? '0');
@@ -577,6 +776,8 @@ export class AdminFounderAnalyticsController {
       const revByOrgRows = (await tx.$queryRaw`
         SELECT
           l.organization_id::text AS "organizationId",
+          l.account_code AS "accountCode",
+          l.feature_key AS "featureKey",
           o.activities::text[] AS activities,
           coalesce(sum(l.credit - l.debit), 0)::text AS amount
         FROM corp_journal_lines_v1 l
@@ -588,8 +789,23 @@ export class AdminFounderAnalyticsController {
           AND e.is_founder_funded = false
           AND e.entry_date >= ${win.dateFrom}::date
           AND e.entry_date <= ${win.dateTo}::date
-        GROUP BY l.organization_id, o.activities
-      `) as Array<{ organizationId: string | null; activities: string[] | null; amount: string }>;
+        GROUP BY l.organization_id, l.account_code, l.feature_key, o.activities
+      `) as Array<{
+        organizationId: string | null;
+        accountCode: string;
+        featureKey: string | null;
+        activities: string[] | null;
+        amount: string;
+      }>;
+
+      const matchesRevCat = (code: string) =>
+        q.revenueCategory === 'ALL'
+          ? true
+          : q.revenueCategory === 'SAAS'
+            ? code === '4000'
+            : q.revenueCategory === 'USAGE'
+              ? code === '4100'
+              : code !== '4000' && code !== '4100';
 
       const segTotals: Record<string, Prisma.Decimal> = {
         CARRIER: D(0),
@@ -599,14 +815,45 @@ export class AdminFounderAnalyticsController {
         OTHER_SERVICES: D(0),
         UNALLOCATED: D(0),
       };
+      const sourceTotals: Record<string, Prisma.Decimal> = {
+        FLEET_SUBSCRIPTIONS: D(0),
+        SHIPPER_SUBSCRIPTIONS: D(0),
+        FORWARDER_OR_MULTI_SUBSCRIPTIONS: D(0),
+        OTHER_SAAS_SUBSCRIPTIONS: D(0),
+        MARKETPLACE_COMMISSIONS: D(0),
+        ADDITIONAL_PAID_SERVICES: D(0),
+        OTHER_RECOGNIZED_REVENUE: D(0),
+      };
+      const customerRevMap = new Map<string, { segment: string; recurring: Prisma.Decimal; nonRecurring: Prisma.Decimal }>();
       let allocatedTotal = D(0);
       for (const row of revByOrgRows) {
+        if (!matchesRevCat(row.accountCode)) continue;
         const amt = D(row.amount);
+        const cls = row.organizationId && row.activities ? classifyActivities(row.activities) : 'UNCLASSIFIED';
+        const isCommission = Boolean(row.featureKey && /commission|komisyon/i.test(row.featureKey));
+        if (row.accountCode === '4000') {
+          if (cls === 'CARRIER') sourceTotals.FLEET_SUBSCRIPTIONS = sourceTotals.FLEET_SUBSCRIPTIONS.plus(amt);
+          else if (cls === 'SHIPPER') sourceTotals.SHIPPER_SUBSCRIPTIONS = sourceTotals.SHIPPER_SUBSCRIPTIONS.plus(amt);
+          else if (cls === 'FORWARDER' || cls === 'MULTI_ACTIVITY') sourceTotals.FORWARDER_OR_MULTI_SUBSCRIPTIONS = sourceTotals.FORWARDER_OR_MULTI_SUBSCRIPTIONS.plus(amt);
+          else sourceTotals.OTHER_SAAS_SUBSCRIPTIONS = sourceTotals.OTHER_SAAS_SUBSCRIPTIONS.plus(amt);
+        } else if (isCommission) {
+          sourceTotals.MARKETPLACE_COMMISSIONS = sourceTotals.MARKETPLACE_COMMISSIONS.plus(amt);
+        } else if (row.accountCode === '4100') {
+          sourceTotals.ADDITIONAL_PAID_SERVICES = sourceTotals.ADDITIONAL_PAID_SERVICES.plus(amt);
+        } else {
+          sourceTotals.OTHER_RECOGNIZED_REVENUE = sourceTotals.OTHER_RECOGNIZED_REVENUE.plus(amt);
+        }
+
         if (!row.organizationId || !row.activities) {
           segTotals.UNALLOCATED = segTotals.UNALLOCATED.plus(amt);
           continue;
         }
-        const cls = classifyActivities(row.activities);
+        const ref = `org-${row.organizationId.slice(0, 8)}`;
+        const entry = customerRevMap.get(ref) ?? { segment: cls, recurring: D(0), nonRecurring: D(0) };
+        if (row.accountCode === '4000') entry.recurring = entry.recurring.plus(amt);
+        else entry.nonRecurring = entry.nonRecurring.plus(amt);
+        customerRevMap.set(ref, entry);
+
         if (cls === 'UNCLASSIFIED') {
           segTotals.OTHER_SERVICES = segTotals.OTHER_SERVICES.plus(amt);
         } else {
@@ -614,6 +861,16 @@ export class AdminFounderAnalyticsController {
         }
         allocatedTotal = allocatedTotal.plus(amt);
       }
+      const revenueByCustomer = Array.from(customerRevMap.entries())
+        .map(([organizationRef, v]) => ({
+          organizationRef,
+          segment: v.segment,
+          recurring: decStr(v.recurring),
+          nonRecurring: decStr(v.nonRecurring),
+          total: decStr(v.recurring.plus(v.nonRecurring)),
+        }))
+        .sort((a, b) => Number(b.total) - Number(a.total))
+        .slice(0, 50);
       const attributionCoveragePct = curRevTotal.gt(0)
         ? decStr(allocatedTotal.div(curRevTotal).mul(100), 2)
         : null;
@@ -650,6 +907,59 @@ export class AdminFounderAnalyticsController {
       };
       const receivablesAging = buildAging('RECEIVABLE');
       const payablesAging = buildAging('PAYABLE');
+
+      const [payablePaidRow] = (await tx.$queryRaw`
+        SELECT
+          coalesce(sum(collected_amount), 0)::text AS paid_amount,
+          coalesce(sum(greatest(0, gross_amount - collected_amount - refunded_amount)), 0)::text AS unpaid_amount,
+          count(*)::int AS invoice_count
+        FROM corp_invoices_v1
+        WHERE direction = 'PAYABLE'
+          AND currency = ${q.currency}
+          AND issue_date >= ${win.dateFrom}::date
+          AND issue_date <= ${win.dateTo}::date
+      `) as Array<{ paid_amount: string; unpaid_amount: string; invoice_count: number }>;
+
+      const supplierAggRows = (await tx.$queryRaw`
+        SELECT
+          provider,
+          category,
+          count(*)::int AS bill_count,
+          coalesce(sum("billedMinor") FILTER (WHERE currency = ${q.currency}), 0)::text AS billed_minor,
+          coalesce(sum("matchedMinor") FILTER (WHERE currency = ${q.currency}), 0)::text AS matched_minor,
+          coalesce(sum("varianceMinor") FILTER (WHERE currency = ${q.currency}), 0)::text AS variance_minor,
+          count(*) FILTER (WHERE currency <> ${q.currency})::int AS other_currency_count
+        FROM "SupplierBill"
+        WHERE "billDate" >= ${win.dateFrom}::date
+          AND "billDate" < (${win.dateTo}::date + 1)
+        GROUP BY provider, category
+        ORDER BY sum("billedMinor") FILTER (WHERE currency = ${q.currency}) DESC NULLS LAST, provider
+        LIMIT 50
+      `) as Array<{
+        provider: string;
+        category: string;
+        bill_count: number;
+        billed_minor: string;
+        matched_minor: string;
+        variance_minor: string;
+        other_currency_count: number;
+      }>;
+
+      const expByMonthAcctRows = (await tx.$queryRaw`
+        SELECT
+          to_char(date_trunc('month', e.entry_date), 'YYYY-MM') AS month,
+          l.account_code AS code,
+          coalesce(sum(l.debit - l.credit), 0)::text AS amount
+        FROM corp_journal_lines_v1 l
+        JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
+        JOIN corp_ledger_accounts_v1 a ON a.code = l.account_code
+        WHERE a.account_type = 'EXPENSE'
+          AND e.currency = ${q.currency}
+          AND e.entry_date >= ${monthsStartDate}::date
+          AND e.entry_date <= ${monthsEndDate}::date
+        GROUP BY 1, 2
+        ORDER BY 1, 2
+      `) as Array<{ month: string; code: string; amount: string }>;
 
       // ── C5: DB-level ServiceMeterEvent & SupplierBill Aggregations (NO 2,000 / 50 caps!) ─────
       const meterBasisRows = (await tx.$queryRaw`
@@ -887,18 +1197,29 @@ export class AdminFounderAnalyticsController {
         netCashFlow: decStr(netCash),
       });
 
-      // ── Monthly Trends (12-month / yearly series) ────────────────────────────────────────────
+      // ── Monthly Trends (exact requested window, zero-filled months!) ─────────────────────────
       const revMonthly = (await tx.$queryRaw`
         SELECT
           to_char(date_trunc('month', e.entry_date), 'YYYY-MM') AS month,
-          coalesce(sum(CASE WHEN a.account_type = 'REVENUE' AND e.is_founder_funded = false THEN l.credit - l.debit ELSE 0 END), 0)::text AS revenue,
-          coalesce(sum(CASE WHEN a.account_type = 'EXPENSE' THEN l.debit - l.credit ELSE 0 END), 0)::text AS expenses
+          coalesce(sum(CASE
+            WHEN a.account_type = 'REVENUE' AND e.is_founder_funded = false
+              AND (
+                ${q.revenueCategory} = 'ALL'
+                OR (${q.revenueCategory} = 'SAAS' AND l.account_code = '4000')
+                OR (${q.revenueCategory} = 'USAGE' AND l.account_code = '4100')
+                OR (${q.revenueCategory} = 'OTHER' AND l.account_code NOT IN ('4000','4100'))
+              )
+            THEN l.credit - l.debit ELSE 0 END), 0)::text AS revenue,
+          coalesce(sum(CASE
+            WHEN a.account_type = 'EXPENSE'
+              AND (${q.expenseCategory} = 'ALL' OR l.account_code = ${q.expenseCategory})
+            THEN l.debit - l.credit ELSE 0 END), 0)::text AS expenses
         FROM corp_journal_lines_v1 l
         JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
         JOIN corp_ledger_accounts_v1 a ON a.code = l.account_code
         WHERE e.currency = ${q.currency}
-          AND e.entry_date >= ${months[0] + '-01'}::date
-          AND e.entry_date <= ${win.dateTo}::date
+          AND e.entry_date >= ${monthsStartDate}::date
+          AND e.entry_date <= ${monthsEndDate}::date
         GROUP BY 1
       `) as Array<{ month: string; revenue: string; expenses: string }>;
 
@@ -912,10 +1233,25 @@ export class AdminFounderAnalyticsController {
         WHERE l.account_code = '1000'
           AND e.currency = ${q.currency}
           AND e.cash_date IS NOT NULL
-          AND e.cash_date >= ${months[0] + '-01'}::date
-          AND e.cash_date <= ${win.dateTo}::date
+          AND e.cash_date >= ${monthsStartDate}::date
+          AND e.cash_date <= ${monthsEndDate}::date
         GROUP BY 1
       `) as Array<{ month: string; cash_in: string; cash_out: string }>;
+
+      const [openingBeforeTrendRow] = (await tx.$queryRaw`
+        SELECT coalesce(sum(l.debit - l.credit), 0)::text AS opening_cash
+        FROM corp_journal_lines_v1 l
+        JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
+        WHERE l.account_code = '1000'
+          AND e.currency = ${q.currency}
+          AND e.cash_date IS NOT NULL
+          AND e.cash_date < ${monthsStartDate}::date
+      `) as Array<{ opening_cash: string }>;
+
+      const historyStartMonth = historyMeta?.history_available_from
+        ? historyMeta.history_available_from.slice(0, 7)
+        : null;
+      let runningCash = D(openingBeforeTrendRow?.opening_cash ?? '0');
 
       const rawMonthlyTrends = months.map((m) => {
         const revRow = revMonthly.find((r) => r.month === m);
@@ -923,10 +1259,15 @@ export class AdminFounderAnalyticsController {
         const rRow = regByMonth.find((r) => r.month === m);
         const oRow = orgsByMonth.find((r) => r.month === m);
         const mRow = mauByMonth.find((r) => r.month === m);
+        const nrRow = newVsReturningByMonth.find((r) => r.month === m);
+        const chRow = churnByMonthRows.find((r) => r.month === m);
+        const dpRow = driverProfilesByMonth.find((r) => r.month === m);
         const rev = D(revRow?.revenue ?? '0');
         const exp = D(revRow?.expenses ?? '0');
         const ci = D(cRow?.cash_in ?? '0');
         const co = D(cRow?.cash_out ?? '0');
+        runningCash = runningCash.plus(ci.minus(co));
+        const beforeHistory = !historyStartMonth || m < historyStartMonth;
         return {
           period: m,
           revenue: decStr(rev),
@@ -935,13 +1276,22 @@ export class AdminFounderAnalyticsController {
           cashInflow: decStr(ci),
           cashOutflow: decStr(co),
           netCashFlow: decStr(ci.minus(co)),
+          closingCashBalance: decStr(runningCash),
           newRegistrations: rRow?.registered ?? 0,
           newVerifiedMembers: rRow?.verified ?? 0,
           mau: mRow?.mau ?? 0,
+          newActiveUsers: nrRow?.new_users ?? 0,
+          returningActiveUsers: nrRow?.returning_users ?? 0,
           newOrgs: oRow?.total ?? 0,
           newCarrierOrgs: oRow?.carrier ?? 0,
           newShipperOrgs: oRow?.shipper ?? 0,
           newForwarderOrgs: oRow?.forwarder ?? 0,
+          newDriverProfiles: dpRow?.new_driver_profiles ?? 0,
+          membershipJoined: beforeHistory ? null : (chRow?.joined ?? 0),
+          membershipLeft: beforeHistory ? null : (chRow?.left_count ?? 0),
+          membershipRoleChanged: beforeHistory ? null : (chRow?.role_changed ?? 0),
+          membershipNetChange: beforeHistory ? null : ((chRow?.joined ?? 0) - (chRow?.left_count ?? 0)),
+          beforeHistoryCoverage: beforeHistory,
         };
       });
 
@@ -956,31 +1306,54 @@ export class AdminFounderAnalyticsController {
                   exp: D(0),
                   ci: D(0),
                   co: D(0),
+                  closingCashBalance: pt.closingCashBalance,
                   newRegistrations: 0,
                   newVerifiedMembers: 0,
                   mau: 0,
+                  newActiveUsers: 0,
+                  returningActiveUsers: 0,
                   newOrgs: 0,
                   newCarrierOrgs: 0,
                   newShipperOrgs: 0,
                   newForwarderOrgs: 0,
+                  newDriverProfiles: 0,
+                  membershipJoined: null as number | null,
+                  membershipLeft: null as number | null,
+                  membershipRoleChanged: null as number | null,
+                  beforeHistoryCoverage: true,
                 };
                 cur.rev = cur.rev.plus(D(pt.revenue));
                 cur.exp = cur.exp.plus(D(pt.expenses));
                 cur.ci = cur.ci.plus(D(pt.cashInflow));
                 cur.co = cur.co.plus(D(pt.cashOutflow));
+                cur.closingCashBalance = pt.closingCashBalance;
                 cur.newRegistrations += pt.newRegistrations;
                 cur.newVerifiedMembers += pt.newVerifiedMembers;
                 cur.mau = Math.max(cur.mau, pt.mau);
+                cur.newActiveUsers += pt.newActiveUsers;
+                cur.returningActiveUsers += pt.returningActiveUsers;
                 cur.newOrgs += pt.newOrgs;
                 cur.newCarrierOrgs += pt.newCarrierOrgs;
                 cur.newShipperOrgs += pt.newShipperOrgs;
                 cur.newForwarderOrgs += pt.newForwarderOrgs;
+                cur.newDriverProfiles += pt.newDriverProfiles;
+                if (!pt.beforeHistoryCoverage) {
+                  cur.beforeHistoryCoverage = false;
+                  cur.membershipJoined = (cur.membershipJoined ?? 0) + (pt.membershipJoined ?? 0);
+                  cur.membershipLeft = (cur.membershipLeft ?? 0) + (pt.membershipLeft ?? 0);
+                  cur.membershipRoleChanged = (cur.membershipRoleChanged ?? 0) + (pt.membershipRoleChanged ?? 0);
+                }
                 map.set(yr, cur);
                 return map;
               }, new Map<string, {
                 period: string; rev: Prisma.Decimal; exp: Prisma.Decimal; ci: Prisma.Decimal; co: Prisma.Decimal;
-                newRegistrations: number; newVerifiedMembers: number; mau: number; newOrgs: number;
-                newCarrierOrgs: number; newShipperOrgs: number; newForwarderOrgs: number;
+                closingCashBalance: string;
+                newRegistrations: number; newVerifiedMembers: number; mau: number;
+                newActiveUsers: number; returningActiveUsers: number;
+                newOrgs: number; newCarrierOrgs: number; newShipperOrgs: number; newForwarderOrgs: number;
+                newDriverProfiles: number;
+                membershipJoined: number | null; membershipLeft: number | null; membershipRoleChanged: number | null;
+                beforeHistoryCoverage: boolean;
               }>()).values(),
             ).map((g) => ({
               period: g.period,
@@ -990,15 +1363,51 @@ export class AdminFounderAnalyticsController {
               cashInflow: decStr(g.ci),
               cashOutflow: decStr(g.co),
               netCashFlow: decStr(g.ci.minus(g.co)),
+              closingCashBalance: g.closingCashBalance,
               newRegistrations: g.newRegistrations,
               newVerifiedMembers: g.newVerifiedMembers,
               mau: g.mau,
+              newActiveUsers: g.newActiveUsers,
+              returningActiveUsers: g.returningActiveUsers,
               newOrgs: g.newOrgs,
               newCarrierOrgs: g.newCarrierOrgs,
               newShipperOrgs: g.newShipperOrgs,
               newForwarderOrgs: g.newForwarderOrgs,
+              newDriverProfiles: g.newDriverProfiles,
+              membershipJoined: g.membershipJoined,
+              membershipLeft: g.membershipLeft,
+              membershipRoleChanged: g.membershipRoleChanged,
+              membershipNetChange:
+                g.membershipJoined !== null && g.membershipLeft !== null ? g.membershipJoined - g.membershipLeft : null,
+              beforeHistoryCoverage: g.beforeHistoryCoverage,
             }))
           : rawMonthlyTrends;
+
+      const cohortMap = new Map<string, { cohortMonth: string; size: number; retentionByOffset: Record<number, number> }>();
+      for (const cr of cohortRows) {
+        const item = cohortMap.get(cr.cohort_month) ?? {
+          cohortMonth: cr.cohort_month,
+          size: cr.cohort_size,
+          retentionByOffset: {},
+        };
+        if (cr.month_offset !== null && cr.month_offset >= 0 && cr.month_offset <= 11) {
+          item.retentionByOffset[cr.month_offset] = cr.active_users;
+        }
+        cohortMap.set(cr.cohort_month, item);
+      }
+      const cohortRetention = Array.from(cohortMap.values()).slice(-12).map((c) => ({
+        cohortMonth: c.cohortMonth,
+        cohortSize: c.size,
+        months: Array.from({ length: 12 }, (_, idx) => {
+          const retained = c.retentionByOffset[idx];
+          if (retained === undefined) return { offset: idx, retained: null, pct: null };
+          return {
+            offset: idx,
+            retained,
+            pct: c.size > 0 ? decStr(D(retained).div(c.size).mul(100), 1) : null,
+          };
+        }),
+      }));
 
       // ── Data Quality & Coverage Diagnostics (F) ──────────────────────────────────────────────
       const [coverageRow] = (await tx.$queryRaw`
@@ -1037,6 +1446,21 @@ export class AdminFounderAnalyticsController {
         LIMIT 20
       `) as Array<{ currency: string; fxRate: string; fxSource: string | null; fxDate: string | null }>;
 
+      const otherCurrenciesBreakdown = (await tx.$queryRaw`
+        SELECT
+          e.currency::text AS currency,
+          count(DISTINCT e.id)::int AS journal_count,
+          coalesce(sum(CASE WHEN a.account_type = 'REVENUE' AND e.is_founder_funded = false THEN l.credit - l.debit ELSE 0 END), 0)::text AS revenue,
+          coalesce(sum(CASE WHEN a.account_type = 'EXPENSE' THEN l.debit - l.credit ELSE 0 END), 0)::text AS expenses
+        FROM corp_journal_entries_v1 e
+        JOIN corp_journal_lines_v1 l ON l.entry_id = e.id
+        JOIN corp_ledger_accounts_v1 a ON a.code = l.account_code
+        WHERE e.entry_date >= ${win.dateFrom}::date
+          AND e.entry_date <= ${win.dateTo}::date
+        GROUP BY e.currency
+        ORDER BY e.currency
+      `) as Array<{ currency: string; journal_count: number; revenue: string; expenses: string }>;
+
       const unknownMeterCount = meterBasisRows.reduce((s, r) => s + r.unknown_cost_count, 0);
       const linkedMeterCount = meterBasisRows.reduce((s, r) => s + r.linked_to_bill_count, 0);
       const activeUniqueMembers = membershipTotals?.active_unique_members ?? 0;
@@ -1050,12 +1474,31 @@ export class AdminFounderAnalyticsController {
 
       const curMrrVal = saasReport.contractedMrr.value;
       const hasLedger = coverageRow.journals > 0;
-      const dataStatus: 'COMPUTED' | 'PARTIAL' | 'UNAVAILABLE' =
-        !hasLedger && (userTotals?.total_registered ?? 0) === 0
-          ? 'UNAVAILABLE'
-          : !hasLedger || unknownMeterCount > 0 || (billSummaryRow?.unreconciled_count ?? 0) > 0 || otherCurrenciesRows.length > 0
+      const isEmptyDb = !hasLedger && (userTotals?.total_registered ?? 0) === 0 && (orgSegTotals?.total_orgs ?? 0) === 0;
+      const dataStatus: 'COMPUTED' | 'PARTIAL' | 'UNAVAILABLE' | 'NO_DATA' | 'STALE' =
+        isEmptyDb
+          ? 'NO_DATA'
+          : !hasLedger || unknownMeterCount > 0 || (billSummaryRow?.unreconciled_count ?? 0) > 0 || otherCurrenciesRows.length > 0 || !historyMeta?.history_available_from
             ? 'PARTIAL'
             : 'COMPUTED';
+
+      const kpiStatusForLedger = isEmptyDb ? 'NO_DATA' : hasLedger ? 'COMPUTED' : 'UNAVAILABLE';
+      const profitabilityWaterfall = hasLedger
+        ? [
+            { key: 'grossRevenue', label: 'Brüt Gelir', amount: decStr(curGrossRev), kind: 'TOTAL' as const },
+            { key: 'refunds', label: 'İade / Ters Kayıt', amount: decStr(D(curLedger.refundRow?.revenue_refunds ?? '0').neg()), kind: 'SUBTRACT' as const },
+            { key: 'netRevenue', label: 'Net Tahakkuk Geliri', amount: decStr(curRevTotal), kind: 'SUBTOTAL' as const },
+            ...curLedger.expByAcct
+              .filter((e) => q.expenseCategory === 'ALL' || e.code === q.expenseCategory)
+              .map((e) => ({
+                key: `exp_${e.code}`,
+                label: `${e.code} · ${e.name}`,
+                amount: decStr(D(e.amount).neg()),
+                kind: 'SUBTRACT' as const,
+              })),
+            { key: 'netOperatingResult', label: 'Net Faaliyet Sonucu', amount: decStr(curNetOp), kind: 'TOTAL' as const },
+          ]
+        : [];
 
       const kpis = [
         {
@@ -1065,21 +1508,32 @@ export class AdminFounderAnalyticsController {
           previous: null,
           deltaAbs: null,
           deltaPct: null,
+          deltaReason: historyMeta?.history_available_from ? 'PRIOR_PERIOD_OUTSIDE_HISTORY' : 'NO_HISTORY',
+          goodDirection: 'up' as const,
+          period: `${win.dateFrom} → ${win.dateTo}`,
+          comparisonPeriod: `${win.prevDateFrom} → ${win.prevDateTo}`,
+          completeness: historyMeta?.history_available_from ? 'COMPLETE' : 'LIMITED',
           unit: 'users',
           currency: null,
-          status: historyMeta?.history_available_from ? 'COMPUTED' : 'PARTIAL',
+          status: isEmptyDb ? 'NO_DATA' : historyMeta?.history_available_from ? 'COMPUTED' : 'PARTIAL',
           source: 'User + OrganizationMembership',
+          sparkline: monthlyTrends.map((t) => t.newVerifiedMembers),
         },
         {
           key: 'activeCompanies',
           label: 'Aktif Kurum',
-          current: String(orgSegTotals?.total_orgs ?? 0),
+          current: String(uniqueActiveOrgs),
           previous: null,
           ...intDeltaObj(periodGrowth?.cur_orgs ?? 0, periodGrowth?.prev_orgs ?? 0),
+          goodDirection: 'up' as const,
+          period: `${win.dateFrom} → ${win.dateTo}`,
+          comparisonPeriod: `${win.prevDateFrom} → ${win.prevDateTo}`,
+          completeness: 'COMPLETE',
           unit: 'orgs',
           currency: null,
-          status: 'COMPUTED',
-          source: 'Organization',
+          status: isEmptyDb ? 'NO_DATA' : 'COMPUTED',
+          source: `Organization (${orgSegTotals?.total_orgs ?? 0} toplam)`,
+          sparkline: monthlyTrends.map((t) => t.newOrgs),
         },
         {
           key: 'fleetManagers',
@@ -1088,9 +1542,13 @@ export class AdminFounderAnalyticsController {
           previous: null,
           deltaAbs: null,
           deltaPct: null,
+          goodDirection: 'up' as const,
+          period: `${win.dateFrom} → ${win.dateTo}`,
+          comparisonPeriod: null,
+          completeness: 'POINT_IN_TIME',
           unit: 'users',
           currency: null,
-          status: 'COMPUTED',
+          status: isEmptyDb ? 'NO_DATA' : 'COMPUTED',
           source: 'OWNER/ADMIN/DISPATCHER ∈ CARRIER',
         },
         {
@@ -1100,10 +1558,14 @@ export class AdminFounderAnalyticsController {
           previous: null,
           deltaAbs: null,
           deltaPct: null,
+          goodDirection: 'up' as const,
+          period: `${win.dateFrom} → ${win.dateTo}`,
+          comparisonPeriod: null,
+          completeness: 'POINT_IN_TIME',
           unit: 'users',
           currency: null,
-          status: 'COMPUTED',
-          source: 'DRIVER membership (User)',
+          status: isEmptyDb ? 'NO_DATA' : 'COMPUTED',
+          source: `DRIVER hesabı (${driverProfileRow?.active_driver_profiles ?? 0} profil)`,
         },
         {
           key: 'mau',
@@ -1111,10 +1573,15 @@ export class AdminFounderAnalyticsController {
           current: String(activeLoginStats?.mau_30d ?? 0),
           previous: String(activeLoginStats?.mau_prev_30d ?? 0),
           ...intDeltaObj(activeLoginStats?.mau_30d ?? 0, activeLoginStats?.mau_prev_30d ?? 0),
+          goodDirection: 'up' as const,
+          period: 'Son 30 gün',
+          comparisonPeriod: 'Önceki 30 gün',
+          completeness: 'COMPLETE',
           unit: 'users',
           currency: null,
-          status: 'COMPUTED',
+          status: isEmptyDb ? 'NO_DATA' : 'COMPUTED',
           source: 'AuditLog.LOGIN_SUCCEEDED (30g)',
+          sparkline: monthlyTrends.map((t) => t.mau),
         },
         {
           key: 'activePaidOrgs',
@@ -1123,10 +1590,14 @@ export class AdminFounderAnalyticsController {
           previous: null,
           deltaAbs: null,
           deltaPct: null,
+          goodDirection: 'up' as const,
+          period: `${win.dateFrom} → ${win.dateTo}`,
+          comparisonPeriod: null,
+          completeness: 'POINT_IN_TIME',
           unit: 'orgs',
           currency: null,
-          status: 'COMPUTED',
-          source: 'BillingEntry (sözleşmeli)',
+          status: isEmptyDb ? 'NO_DATA' : 'COMPUTED',
+          source: `BillingEntry (${freeOrgs} ücretsiz)`,
         },
         {
           key: 'mrr',
@@ -1135,9 +1606,13 @@ export class AdminFounderAnalyticsController {
           previous: null,
           deltaAbs: null,
           deltaPct: null,
+          goodDirection: 'up' as const,
+          period: win.dateTo,
+          comparisonPeriod: null,
+          completeness: 'POINT_IN_TIME',
           unit: q.currency,
           currency: q.currency,
-          status: curMrrVal !== null ? 'COMPUTED' : 'UNAVAILABLE',
+          status: isEmptyDb ? 'NO_DATA' : curMrrVal !== null ? 'COMPUTED' : 'UNAVAILABLE',
           source: 'BillingEntry (tahsilat değildir)',
         },
         {
@@ -1146,10 +1621,15 @@ export class AdminFounderAnalyticsController {
           current: hasLedger ? decStr(curRevTotal) : null,
           previous: hasLedger ? decStr(prevRevTotal) : null,
           ...(hasLedger ? deltaObj(curRevTotal, prevRevTotal) : { deltaAbs: null, deltaPct: null }),
+          goodDirection: 'up' as const,
+          period: `${win.dateFrom} → ${win.dateTo}`,
+          comparisonPeriod: `${win.prevDateFrom} → ${win.prevDateTo}`,
+          completeness: hasLedger ? 'COMPLETE' : 'EMPTY',
           unit: q.currency,
           currency: q.currency,
-          status: hasLedger ? 'COMPUTED' : 'UNAVAILABLE',
+          status: kpiStatusForLedger,
           source: 'corp_journal_entries_v1 (4000/4100)',
+          sparkline: monthlyTrends.map((t) => Number(t.revenue)),
         },
         {
           key: 'monthlyCashReceived',
@@ -1157,10 +1637,15 @@ export class AdminFounderAnalyticsController {
           current: hasLedger ? decStr(cashIn) : null,
           previous: hasLedger ? decStr(prevCashIn) : null,
           ...(hasLedger ? deltaObj(cashIn, prevCashIn) : { deltaAbs: null, deltaPct: null }),
+          goodDirection: 'up' as const,
+          period: `${win.dateFrom} → ${win.dateTo}`,
+          comparisonPeriod: `${win.prevDateFrom} → ${win.prevDateTo}`,
+          completeness: hasLedger ? 'COMPLETE' : 'EMPTY',
           unit: q.currency,
           currency: q.currency,
-          status: hasLedger ? 'COMPUTED' : 'UNAVAILABLE',
+          status: kpiStatusForLedger,
           source: 'Hesap 1000 (cash_date)',
+          sparkline: monthlyTrends.map((t) => Number(t.cashInflow)),
         },
         {
           key: 'monthlyExpenses',
@@ -1168,10 +1653,15 @@ export class AdminFounderAnalyticsController {
           current: hasLedger ? decStr(curExpTotal) : null,
           previous: hasLedger ? decStr(prevExpTotal) : null,
           ...(hasLedger ? deltaObj(curExpTotal, prevExpTotal) : { deltaAbs: null, deltaPct: null }),
+          goodDirection: 'down' as const,
+          period: `${win.dateFrom} → ${win.dateTo}`,
+          comparisonPeriod: `${win.prevDateFrom} → ${win.prevDateTo}`,
+          completeness: hasLedger ? 'COMPLETE' : 'EMPTY',
           unit: q.currency,
           currency: q.currency,
-          status: hasLedger ? 'COMPUTED' : 'UNAVAILABLE',
+          status: kpiStatusForLedger,
           source: 'corp_journal_entries_v1 (5000–5400)',
+          sparkline: monthlyTrends.map((t) => Number(t.expenses)),
         },
         {
           key: 'netOperatingResult',
@@ -1179,10 +1669,15 @@ export class AdminFounderAnalyticsController {
           current: hasLedger ? decStr(curNetOp) : null,
           previous: hasLedger ? decStr(prevNetOp) : null,
           ...(hasLedger ? deltaObj(curNetOp, prevNetOp) : { deltaAbs: null, deltaPct: null }),
+          goodDirection: 'up' as const,
+          period: `${win.dateFrom} → ${win.dateTo}`,
+          comparisonPeriod: `${win.prevDateFrom} → ${win.prevDateTo}`,
+          completeness: hasLedger ? 'COMPLETE' : 'EMPTY',
           unit: q.currency,
           currency: q.currency,
-          status: hasLedger ? 'COMPUTED' : 'UNAVAILABLE',
+          status: kpiStatusForLedger,
           source: 'Gelir − Gider (GMV hariç)',
+          sparkline: monthlyTrends.map((t) => Number(t.netOperatingResult)),
         },
         {
           key: 'closingCashBalance',
@@ -1190,17 +1685,29 @@ export class AdminFounderAnalyticsController {
           current: hasLedger ? decStr(closingCash) : null,
           previous: hasLedger ? decStr(openCash) : null,
           ...(hasLedger ? deltaObj(closingCash, openCash) : { deltaAbs: null, deltaPct: null }),
+          goodDirection: 'up' as const,
+          period: win.dateTo,
+          comparisonPeriod: `Açılış (${win.dateFrom})`,
+          completeness: hasLedger ? 'COMPLETE' : 'EMPTY',
           unit: q.currency,
           currency: q.currency,
-          status: hasLedger ? 'COMPUTED' : 'UNAVAILABLE',
+          status: kpiStatusForLedger,
           source: 'Hesap 1000 (açılış + net akış)',
+          sparkline: monthlyTrends.map((t) => Number(t.closingCashBalance)),
         },
       ];
 
       return {
-        schemaVersion: 'founder-analytics-v1',
+        schemaVersion: 'founder-analytics-v2',
         asOf: now.toISOString(),
         dataStatus,
+        environment: {
+          databaseName: envRow?.db_name ?? 'unknown',
+          runtimeEnv: process.env.NODE_ENV ?? 'development',
+          liveProductionGate: process.env.LIVE_DATA_PRODUCTION_GATE === 'true',
+          isEmptyLocalDb: isEmptyDb,
+          datasetClassification: isEmptyDb ? 'EMPTY_LOCAL_DB' : envRow?.db_name?.includes('test') ? 'NON_PROD_TEST_DB' : 'NON_PROD_APP_DB',
+        },
         currency: q.currency,
         filters: q,
         comparisonBasis: {
@@ -1222,6 +1729,12 @@ export class AdminFounderAnalyticsController {
           invoicesCount: coverageRow.invoices,
           membershipHistoryEventsCount: historyMeta?.total_events ?? 0,
           otherCurrenciesPresent: otherCurrenciesRows.map((r) => r.currency),
+          otherCurrenciesBreakdown: otherCurrenciesBreakdown.map((r) => ({
+            currency: r.currency,
+            journalCount: r.journal_count,
+            revenue: decStr(D(r.revenue)),
+            expenses: decStr(D(r.expenses)),
+          })),
           fxRatesSeen: fxRows,
         },
         kpis,
@@ -1232,13 +1745,47 @@ export class AdminFounderAnalyticsController {
           disabledAccounts: userTotals?.disabled_accounts ?? 0,
           unverifiedAccounts: userTotals?.unverified_accounts ?? 0,
           uniqueActiveOrganizations: uniqueActiveOrgs,
+          totalOrganizations: orgSegTotals?.total_orgs ?? 0,
+          orgsWithoutActiveMembers: Math.max(0, (orgSegTotals?.total_orgs ?? 0) - (reconciliationRow?.orgs_with_active_members ?? 0)),
           totalMembershipAssignments: membershipTotals?.total_assignments ?? 0,
+          usersWithMultipleRoles: reconciliationRow?.users_with_multiple_roles ?? 0,
+          distinctDispatchers: reconciliationRow?.distinct_dispatchers ?? 0,
           internalAdminUsersExcluded: userTotals?.internal_admins_excluded ?? 0,
           roleDistribution: roleRows.map((r) => ({
             role: r.role,
             uniqueUsers: r.unique_users,
             assignments: r.assignments,
           })),
+          reconciliation: {
+            exclusiveOrgSum:
+              (orgSegTotals?.carrier_only_orgs ?? 0) +
+              (orgSegTotals?.shipper_only_orgs ?? 0) +
+              (orgSegTotals?.forwarder_only_orgs ?? 0) +
+              (orgSegTotals?.multi_activity_orgs ?? 0) +
+              (orgSegTotals?.unclassified_orgs ?? 0),
+            totalOrganizations: orgSegTotals?.total_orgs ?? 0,
+            carrierOnlyOrgs: orgSegTotals?.carrier_only_orgs ?? 0,
+            shipperOnlyOrgs: orgSegTotals?.shipper_only_orgs ?? 0,
+            forwarderOnlyOrgs: orgSegTotals?.forwarder_only_orgs ?? 0,
+            multiActivityOrgs: orgSegTotals?.multi_activity_orgs ?? 0,
+            unclassifiedOrgs: orgSegTotals?.unclassified_orgs ?? 0,
+            carrierOwners: reconciliationRow?.carrier_owners ?? 0,
+            carrierAdmins: reconciliationRow?.carrier_admins ?? 0,
+            carrierDispatchers: reconciliationRow?.carrier_dispatchers ?? 0,
+            fleetManagersUnion: membershipTotals?.active_fleet_managers ?? 0,
+            nonCarrierManagers: reconciliationRow?.non_carrier_managers ?? 0,
+            usersWithMultipleRoles: reconciliationRow?.users_with_multiple_roles ?? 0,
+            note: 'Çoklu role sahip kullanıcılar rol dağılımında ayrı ayrı görünür; tekil üye ve filo yöneticisi toplamları DISTINCT userId ile hesaplanır.',
+          },
+          definitions: [
+            { term: 'Aktif Bireysel Kullanıcı', definition: 'emailVerifiedAt dolu, disabledAt boş ve açık dahili yönetici listesinde olmayan kullanıcı.' },
+            { term: 'Aktif Kurum', definition: 'En az bir aktif, doğrulanmış, dahili olmayan üyeliği bulunan Organization kaydı.' },
+            { term: 'Filo Yöneticisi', definition: 'CARRIER faaliyetli kurumda OWNER, ADMIN veya DISPATCHER rolündeki tekil aktif kullanıcı (DISTINCT userId).' },
+            { term: 'Sürücü Hesabı vs Profil', definition: 'DRIVER üyeliği oturum açabilen hesaptır; Driver tablosu operasyonel sürücü kartı sayısıdır.' },
+            { term: 'Çift Üyelik Tekilleştirme', definition: 'Bir kullanıcı birden fazla kurumda/rolde olsa da tekil üye KPI’sında 1 kez sayılır.' },
+            { term: 'MAU', definition: 'Son 30 günde AuditLog LOGIN_SUCCEEDED üreten tekil, dahili olmayan kullanıcı sayısı.' },
+          ],
+          cohortRetention,
         },
         growth: {
           newRegistrationsInPeriod: periodGrowth?.cur_regs ?? 0,
@@ -1250,10 +1797,15 @@ export class AdminFounderAnalyticsController {
           mau: activeLoginStats?.mau_30d ?? 0,
           wau: activeLoginStats?.wau_7d ?? 0,
           mauPrevious: activeLoginStats?.mau_prev_30d ?? 0,
-          newRegistrationsByMonth: regByMonth,
-          orgAcquisitionByMonth: orgsByMonth,
           historyAvailableFrom: historyMeta?.history_available_from ?? null,
           historyStatus: historyMeta?.history_available_from ? 'COMPUTED' : 'UNAVAILABLE',
+          joinedInPeriod: historyMeta?.history_available_from ? (historyPeriodRow?.joined_in_period ?? 0) : null,
+          leftInPeriod: historyMeta?.history_available_from ? (historyPeriodRow?.left_in_period ?? 0) : null,
+          netMembershipGrowthInPeriod: historyMeta?.history_available_from
+            ? (historyPeriodRow?.joined_in_period ?? 0) - (historyPeriodRow?.left_in_period ?? 0)
+            : null,
+          newRegistrationsByMonth: regByMonth,
+          orgAcquisitionByMonth: orgsByMonth,
           membershipHistoryEvents: {
             total: historyMeta?.total_events ?? 0,
             joined: historyMeta?.joined_events ?? 0,
@@ -1290,12 +1842,16 @@ export class AdminFounderAnalyticsController {
           totalRows: subDisplayRows.length,
         },
         revenue: {
+          grossRevenueTotal: hasLedger ? decStr(curGrossRev) : null,
           operatingRevenueTotal: hasLedger ? decStr(curRevTotal) : null,
           prevOperatingRevenueTotal: hasLedger ? decStr(prevRevTotal) : null,
+          ytdRevenueTotal: hasLedger ? decStr(ytdRevTotal) : null,
           revenueDelta: hasLedger ? deltaObj(curRevTotal, prevRevTotal) : { deltaAbs: null, deltaPct: null },
           saasRevenue: hasLedger ? decStr(saasRev) : null,
           usageRevenue: hasLedger ? decStr(usageRev) : null,
           otherRevenue: hasLedger ? decStr(otherRev) : null,
+          recurringRevenue: hasLedger ? decStr(saasRev) : null,
+          nonRecurringRevenue: hasLedger ? decStr(curRevTotal.minus(saasRev)) : null,
           refundsTotal: decStr(D(curLedger.refundRow?.revenue_refunds ?? '0')),
           deferredLiabilityBalance: decStr(D(deferredTotals?.liability_balance ?? '0')),
           deferredScheduledTotal: decStr(D(deferredTotals?.scheduled_unrecognized ?? '0')),
@@ -1305,6 +1861,17 @@ export class AdminFounderAnalyticsController {
           attributionCoveragePct,
           unallocatedRevenue: decStr(segTotals.UNALLOCATED),
           byAccount: curLedger.revByAcct.map((r) => ({ code: r.code, name: r.name, amount: decStr(D(r.amount)) })),
+          bySource: [
+            { source: 'FLEET_SUBSCRIPTIONS', label: 'Filo / Taşıyıcı Abonelikleri', amount: hasLedger ? decStr(sourceTotals.FLEET_SUBSCRIPTIONS) : null, status: hasLedger ? 'COMPUTED' : 'NO_DATA', recurring: true },
+            { source: 'SHIPPER_SUBSCRIPTIONS', label: 'Yük Veren Abonelikleri', amount: hasLedger ? decStr(sourceTotals.SHIPPER_SUBSCRIPTIONS) : null, status: hasLedger ? 'COMPUTED' : 'NO_DATA', recurring: true },
+            { source: 'FORWARDER_OR_MULTI_SUBSCRIPTIONS', label: 'Forwarder / Çok Faaliyetli Abonelikler', amount: hasLedger ? decStr(sourceTotals.FORWARDER_OR_MULTI_SUBSCRIPTIONS) : null, status: hasLedger ? 'COMPUTED' : 'NO_DATA', recurring: true },
+            { source: 'OTHER_SAAS_SUBSCRIPTIONS', label: 'Diğer / Atanmamış SaaS Abonelikleri', amount: hasLedger ? decStr(sourceTotals.OTHER_SAAS_SUBSCRIPTIONS) : null, status: hasLedger ? 'COMPUTED' : 'NO_DATA', recurring: true },
+            { source: 'MARKETPLACE_COMMISSIONS', label: 'Pazaryeri Komisyonları', amount: hasLedger && sourceTotals.MARKETPLACE_COMMISSIONS.gt(0) ? decStr(sourceTotals.MARKETPLACE_COMMISSIONS) : null, status: hasLedger && sourceTotals.MARKETPLACE_COMMISSIONS.gt(0) ? 'COMPUTED' : 'NO_DATA', reason: sourceTotals.MARKETPLACE_COMMISSIONS.gt(0) ? undefined : 'NO_COMMISSION_ENTRIES_RECORDED', recurring: false },
+            { source: 'ADDITIONAL_PAID_SERVICES', label: 'Ek Ücretli Hizmetler (4100)', amount: hasLedger ? decStr(sourceTotals.ADDITIONAL_PAID_SERVICES) : null, status: hasLedger ? 'COMPUTED' : 'NO_DATA', recurring: false },
+            { source: 'DIRECT_DRIVER', label: 'Doğrudan Sürücü Ödemeleri', amount: null, status: 'UNAVAILABLE', reason: 'NO_DRIVER_LEVEL_REVENUE_LEDGER', recurring: false },
+            { source: 'OTHER_RECOGNIZED_REVENUE', label: 'Diğer Tahakkuk Eden Gelirler', amount: hasLedger ? decStr(sourceTotals.OTHER_RECOGNIZED_REVENUE) : null, status: hasLedger ? 'COMPUTED' : 'NO_DATA', recurring: false },
+          ],
+          byCustomer: revenueByCustomer,
           bySegment: [
             { segment: 'CARRIER', label: 'Taşıyıcı / Filo Kurumları', amount: decStr(segTotals.CARRIER), status: hasLedger ? 'COMPUTED' : 'UNAVAILABLE' },
             { segment: 'SHIPPER', label: 'Yük Veren Kurumlar', amount: decStr(segTotals.SHIPPER), status: hasLedger ? 'COMPUTED' : 'UNAVAILABLE' },
@@ -1319,8 +1886,34 @@ export class AdminFounderAnalyticsController {
         expenses: {
           bookedExpensesTotal: hasLedger ? decStr(curExpTotal) : null,
           prevBookedExpensesTotal: hasLedger ? decStr(prevExpTotal) : null,
+          ytdExpensesTotal: hasLedger ? decStr(ytdExpTotal) : null,
           expenseDelta: hasLedger ? deltaObj(curExpTotal, prevExpTotal) : { deltaAbs: null, deltaPct: null },
-          byAccount: curLedger.expByAcct.map((r) => ({ code: r.code, name: r.name, amount: decStr(D(r.amount)) })),
+          byAccount: curLedger.expByAcct.map((r) => ({
+            code: r.code,
+            name: r.name,
+            amount: decStr(D(r.amount)),
+            costNature: classifyExpenseType(r.code),
+          })),
+          byMonthByAccount: expByMonthAcctRows.map((r) => ({
+            period: r.month,
+            code: r.code,
+            amount: decStr(D(r.amount)),
+          })),
+          bySupplier: supplierAggRows.map((s) => ({
+            provider: s.provider,
+            category: s.category,
+            billCount: s.bill_count,
+            billedAmount: decStr(D(s.billed_minor).div(100)),
+            matchedAmount: decStr(D(s.matched_minor).div(100)),
+            varianceAmount: decStr(D(s.variance_minor).div(100)),
+            otherCurrencyCount: s.other_currency_count,
+          })),
+          paidVsUnpaid: {
+            paidAmount: decStr(D(payablePaidRow?.paid_amount ?? '0')),
+            unpaidAmount: decStr(D(payablePaidRow?.unpaid_amount ?? '0')),
+            invoiceCount: payablePaidRow?.invoice_count ?? 0,
+            status: (payablePaidRow?.invoice_count ?? 0) > 0 ? 'COMPUTED' : 'NO_DATA',
+          },
           serviceMeterCosts: meterBasisRows.map((r) => ({
             basis: r.basis,
             eventCount: r.event_count,
@@ -1372,6 +1965,17 @@ export class AdminFounderAnalyticsController {
             count: a.count,
             amount: a.costBasis === 'UNKNOWN' ? null : decStr(D(a.amount)),
           })),
+        },
+        profitability: {
+          ytdRevenue: hasLedger ? decStr(ytdRevTotal) : null,
+          ytdExpenses: hasLedger ? decStr(ytdExpTotal) : null,
+          ytdNetOperatingResult: hasLedger ? decStr(ytdRevTotal.minus(ytdExpTotal)) : null,
+          ytdCashInflow: hasLedger ? decStr(ytdCashIn) : null,
+          ytdCashOutflow: hasLedger ? decStr(ytdCashOut) : null,
+          ytdNetCashFlow: hasLedger ? decStr(ytdCashIn.minus(ytdCashOut)) : null,
+          operatingMarginOnRecognizedRevenuePct: actualOperatingMarginPct,
+          breakEvenCustomers: saasReport.breakEvenCustomers,
+          waterfall: profitabilityWaterfall,
         },
         cashFlow: {
           openingBalance: hasLedger ? decStr(openCash) : null,

@@ -125,3 +125,8 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 ## [ADMIN-06 · Founder Analytics](ADMIN-06-REPORT.md) · 2026-12-26
 
 `codex/admin-06-founder-analytics` (**stacked draft PR #73**) ile değişmez `admin_membership_history_v1` (43. migration), çift-yetkili/MFA korumalı `GET /api/v1/admin/founder-analytics` (`Prisma.Decimal` tam para birimi izolasyonu, GMV/kurucu fonlaması ayrımı, `ServiceMeterEvent`/`SupplierBill` çift sayım engeli) ve `/admin/analytics` (12 KPI, 12 sıfır-bağımlılıklı SVG/CSS grafik, detay tabloları, öz-denetim, metodoloji) eklendi.
+
+
+## [ADMIN-07 · Founder Analytics & Financial Command Center](ADMIN-07-REPORT.md) · 2026-12-26
+
+`codex/admin-06-founder-analytics` (**PR #73**) üzerinde `founder-analytics-v2` API (`environment`, `NO_DATA`, üyelik/segment `reconciliation`, `yoy`, `profitability.waterfall`, `revenue.bySource`/`byCustomer`, `expenses.bySupplier`/`paidVsUnpaid`/`byMonthByAccount`, `otherCurrenciesBreakdown`, `cohortRetention`, `newVsReturning`, `churnByMonth`) ve 21st.dev (`id 33507`) uyarlı 7 sekmeli `/admin/analytics` arayüzü tamamlandı.

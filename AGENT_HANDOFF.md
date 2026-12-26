@@ -960,3 +960,12 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Doğrulama:** Migration `43/43`, `build` (web 58/58), `typecheck` 12/12, `lint` 0 hata, Python `12/12`, worker `3/3`, API unit `192/192`, 11 hedefli paket (`30/30`), Playwright E2E `4/4` (cila sonrası `admin-analytics` `2/2`), başlatıcı PASS (`3000`/`3001` korundu), `NO_SECRET_MATCHES`.
 - **Karar:** Yerel inceleme **GO** · Üretim/Pilot **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
 - **Ayrıntılar:** [docs/ADMIN-06-REPORT.md](docs/ADMIN-06-REPORT.md).
+
+
+### 2026-12-26T14:46:00+03:00 · Antigravity · ADMIN-07 Founder Analytics & Financial Command Center · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-06-founder-analytics` → mevcut taslak **PR #73** (`codex/admin-05` tabanı korundu; `main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Yapılanlar:** 21st.dev MCP (`id 33507` Layro Charts & KPI Cards) yapısından esinlenerek FreightOS tasarım token'larıyla 7 sekmeli `/admin/analytics` arayüzü (`types.ts`, `charts.tsx`, `analytics.css`, `page.tsx`), `founder-analytics-v2` API (`environment`, `NO_DATA`, üyelik/segment mutabakatı, `yoy`, `waterfall`, `bySource`/`byCustomer`, `bySupplier`/`paidVsUnpaid`/`byMonthByAccount`, `otherCurrenciesBreakdown`, `cohortRetention`, `newVsReturning`, `churn`) ve genişletilmiş güvenlik/finans testleri tamamlandı.
+- **Doğrulama:** Migration `43/43` eşit (`freightos` boş `0` satır, `freightos_test` test fikstürleri); `api tsc` / `api lint` PASS; `web build` **58/58** / `eslint src/app/admin/analytics/` PASS; `admin-06-founder-analytics.integration.test.js` **PASS** (bayat MFA `403` ve devre dışı admin `401` dâhil); Playwright `admin-analytics.spec.ts` **3/3 PASS** (`1440×900`, `1920×1080`, `390×844` yatay taşma yok); `CLEAN_NO_UNSAFE_SINK`.
+- **Karar:** Yerel geliştirme & inceleme **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-07-REPORT.md](docs/ADMIN-07-REPORT.md).
