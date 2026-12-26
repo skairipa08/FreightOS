@@ -33,10 +33,15 @@ def disposition(report, policy, identity, today, release=False):
             raise ValueError("Incomplete package inventory")
     for prefix, kind in (("freightos-security-valhalla:", "python-pkg"), ("freightos-security-api:", "node-pkg"),
                          ("freightos-security-web:", "node-pkg"), ("caddy:", "gobinary"),
-                         ("postgis/postgis:", "gobinary")):
+                         ("freightos-security-postgis:", "gobinary"), ("postgis/postgis:", "gobinary")):
         if report["ArtifactName"].startswith(prefix) and not any(
                 r.get("Class") == "lang-pkgs" and r["Type"] == kind for r in results):
             raise ValueError("Missing application coverage")
+    if report["ArtifactName"].startswith("freightos-security-postgis:") and not any(
+            r["Type"] == "gobinary" and r["Target"] == "usr/local/bin/gosu"
+            and {"github.com/tianon/gosu", "stdlib"} <= {p["Name"] for p in r["Packages"]}
+            for r in results):
+        raise ValueError("Missing PostGIS gosu inventory")
     reviews = [entry for entry in policy["scopes"].values() if entry["identity"] == identity]
     if len(reviews) > 1:
         raise ValueError("Ambiguous image disposition scope")
@@ -68,7 +73,9 @@ def main():
     parser.add_argument("report", type=Path)
     parser.add_argument("image")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--valhalla", action="store_true")
+    role = parser.add_mutually_exclusive_group()
+    role.add_argument("--valhalla", action="store_true")
+    role.add_argument("--postgis", action="store_true")
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--expected-id")
     parser.add_argument("--source")
@@ -78,12 +85,15 @@ def main():
         raise ValueError("Trivy report image does not match the requested image")
     policy = json.loads(Path(__file__).with_name("image-dispositions.json").read_bytes())
     identity = gateway_identity() if args.valhalla else args.image
+    if args.postgis:
+        recipe = Path("infrastructure/deploy/Dockerfile.postgis").read_bytes().replace(b"\r\n", b"\n")
+        identity = "sha256:" + hashlib.sha256(recipe).hexdigest()
     result = disposition(report, policy, identity, datetime.now(timezone.utc).date().isoformat(), args.release)
-    if args.valhalla and result["image_id"] != args.expected_id:
-        raise ValueError("Valhalla build and scan identities differ")
-    if args.valhalla:
+    if (args.valhalla or args.postgis) and result["image_id"] != args.expected_id:
+        raise ValueError("Runtime build and scan identities differ")
+    if args.valhalla or args.postgis:
         if not re.fullmatch(r"[a-f0-9]{40}", args.source or ""):
-            raise ValueError("Missing Valhalla build revision")
+            raise ValueError("Missing runtime build revision")
         result["build_revision"] = args.source
         result["signed_provenance"] = False
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

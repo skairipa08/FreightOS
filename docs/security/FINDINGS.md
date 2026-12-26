@@ -59,3 +59,7 @@ See [SEC-02-FIX](SEC02_FIX.md) for limits and [SEC-09](SEC09_RELEASE_BLOCKERS.md
 | SEC02-17 | P2 · CWE-1284 · V6.2.1/9 | contracts/src/accounts.ts:12 counts Unicode code points and rejects lone surrogates. New password fields no longer truncate supplementary characters. | unit.test and backend accounts.spec exercise lower and upper bounds |
 
 [Validation record](SEC02_FIX_2.md). Review priorities are retained from the independent report.
+
+## 2026-12-26 · [SEC-02-FIX-3](SEC02_FIX_3.md)
+
+SEC02-18 · High · CWE-1104. All 20 new runtime matches cleared locally. Release still blocks the 30 inherited gosu matches.

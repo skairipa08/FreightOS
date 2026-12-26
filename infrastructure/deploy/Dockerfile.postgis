@@ -1,0 +1,25 @@
+FROM postgis/postgis:17-3.6-alpine@sha256:cd2ae468934722d6f61691198ab29d4d2fd94f3a8684bc3ee6f79459e374c1b0
+
+# Keep the upstream PostgreSQL entrypoint and its privilege drop. Fail closed
+# before chown or startup if an existing glibc cluster is mounted.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache 'krb5-libs>=1.22.5-r0' \
+    && echo '52c8749d0142edd234e9d6bd5237dff2d81e71f43537e2f4f66f75dd4b243dd0  /usr/local/bin/gosu' | sha256sum -c -
+
+COPY --chmod=755 <<'EOF' /usr/local/bin/check-cluster
+#!/bin/sh
+set -eu
+if [ -e "$PGDATA/PG_VERSION" ] && [ ! -f "$PGDATA/.freightos-musl" ]; then
+  echo 'Unverified cluster. Restore a logical backup into a fresh Alpine volume.' >&2
+  exit 1
+fi
+exec docker-entrypoint.sh "$@"
+EOF
+COPY --chmod=755 <<'EOF' /docker-entrypoint-initdb.d/99-freightos.sh
+#!/bin/sh
+set -eu
+touch "$PGDATA/.freightos-musl"
+EOF
+
+ENTRYPOINT ["check-cluster"]
+CMD ["postgres"]

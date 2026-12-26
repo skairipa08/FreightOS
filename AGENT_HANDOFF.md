@@ -852,3 +852,7 @@ D:/fos-sec00 on codex/sec-02, PR #57 stacked on #56. Resumed c457d4aa53efe0e8d9e
 ## 2026-12-26 · Codex · SEC-02-FIX-2 · REVIEW_REQUIRED
 
 D:/fos-sec00 on codex/sec-02. Resumed PR #57 at 8b7ea26af35537034e3998591bac4f19e2cc5aa4. [Evidence](docs/security/SEC02_FIX_2.md) covers the three independent review findings. Verify hosted checks and independent review at the latest PR revision. Preserve #56, concurrent main changes and SEC-09 blockers. No SEC-03.
+
+## 2026-12-26 · [SEC-02-FIX-3](docs/security/SEC02_FIX_3.md)
+
+D:/fos-sec00 on codex/sec-02, PR #57. Verify both CI checks and independent review before starting SEC-03. Preserve SEC-09 NO-GO.

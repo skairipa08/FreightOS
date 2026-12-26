@@ -314,3 +314,7 @@ PR #57 adds offline password screening, verified authenticator replacement, stri
 ## 2026-12-26 · [SEC-02-FIX-2](security/SEC02_FIX_2.md)
 
 PR #57 addresses shared account throttling, personal MFA after membership removal and Unicode password bounds. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-3](security/SEC02_FIX_3.md)
+
+PostGIS now requires fresh Alpine storage or logical restore. Valhalla retains Python 3.12 and the 3.9.3 engine.

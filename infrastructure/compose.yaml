@@ -1,7 +1,9 @@
 name: freightos
 services:
   database:
-    image: postgis/postgis:17-3.6@sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.postgis
     environment:
       POSTGRES_DB: freightos
       POSTGRES_USER: freightos
@@ -17,7 +19,9 @@ services:
       retries: 20
   database-test:
     profiles: ["test"]
-    image: postgis/postgis:17-3.6@sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.postgis
     environment:
       POSTGRES_DB: freightos_test
       POSTGRES_USER: freightos_test

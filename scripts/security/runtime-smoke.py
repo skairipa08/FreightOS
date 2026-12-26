@@ -8,7 +8,6 @@ import uuid
 OWNER_LABEL = "org.freightos.sec01.smoke"
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SIGNATURES = ROOT / ".sec00/audit/clam"
-DB_IMAGE = "postgis/postgis:17-3.6@sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095"
 CLAM_IMAGE = "clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd"
 CADDY_IMAGE = "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
 
@@ -36,6 +35,8 @@ def main():
     tag = uuid.uuid4().hex
     password = uuid.uuid4().hex
     owned = []
+    context = ROOT / "infrastructure/deploy"
+    db_image = run("build", "-q", "-f", str(context / "Dockerfile.postgis"), str(context)).stdout.strip()
     config = ROOT / f".sec00/sec01/clamd-smoke-{tag}.conf"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(
@@ -58,7 +59,7 @@ def main():
             "--mount", f"type=bind,src={ROOT / 'infrastructure/deploy/Caddyfile'},dst=/etc/caddy/Caddyfile,readonly",
             "--entrypoint", "caddy", CADDY_IMAGE, "validate", "--config", "/etc/caddy/Caddyfile")
         db = start("db", "--network", "none", "-e", f"POSTGRES_PASSWORD={password}",
-                   "-e", "POSTGRES_DB=sec01", DB_IMAGE)
+                   "-e", "POSTGRES_DB=sec01", db_image)
         wait_for(lambda: run("exec", db, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "sec01", check=False), "PostGIS")
         net = ("--network", f"container:{db}")
         url = f"postgresql://postgres:{password}@127.0.0.1:5432/sec01?schema=public"
@@ -75,6 +76,7 @@ def main():
             return run("exec", db, "psql", "-U", "postgres", "-d", database,
                        "-XAt", "-v", "ON_ERROR_STOP=1", "-c", statement).stdout.strip()
 
+        assert sql("sec01", "SELECT ST_AsText(ST_Point(1,2)::geography::geometry)") == "POINT(1 2)"
         before = sql("sec01", 'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL')
         assert before.isdecimal() and int(before) > 0
         assert sql("sec01", "SELECT postgis_lib_version()").startswith("3.6.")

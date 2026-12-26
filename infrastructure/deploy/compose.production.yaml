@@ -27,7 +27,9 @@ services:
     cpus: 0.50
 
   database:
-    image: postgis/postgis:17-3.6@sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095
+    build:
+      context: .
+      dockerfile: Dockerfile.postgis
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-freightos}
@@ -187,7 +189,9 @@ services:
 
   backup:
     profiles: ["backup"]
-    image: postgis/postgis:17-3.6@sha256:1ac10b2551ba84ae05db8e7da477afcd0a3fede99bcb7705da2ee157390cb095
+    build:
+      context: .
+      dockerfile: Dockerfile.postgis
     restart: "no"
     environment:
       PGHOST: database

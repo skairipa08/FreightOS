@@ -44,6 +44,19 @@ class ImageDispositionTests(unittest.TestCase):
             image_gate(dict(self.report, ArtifactName="freightos-security-valhalla:test"),
                        self.policy, "fixture", self.today)
 
+    def test_postgis_requires_gosu_and_blocks_new_matches(self):
+        report = dict(self.report, ArtifactName="freightos-security-postgis:test")
+        binary = {"Target": "usr/local/bin/gosu", "Class": "lang-pkgs", "Type": "gobinary",
+                  "Packages": [{"Name": "stdlib", "Version": "v1.24.6"}]}
+        report["Results"].append(binary)
+        with self.assertRaisesRegex(ValueError, "gosu"):
+            image_gate(report, self.policy, "fixture", self.today)
+        binary["Packages"].append({"Name": "github.com/tianon/gosu", "Version": "1.19"})
+        for severity in ("HIGH", "CRITICAL"):
+            self.match["Severity"] = severity
+            result = image_gate(report, self.policy, "fixture", self.today)
+            self.assertEqual(len(result["blocking"]), 1)
+
     def test_exact_match_is_visible_and_release_still_blocks(self):
         result = image_gate(self.report, self.policy, "fixture-digest", self.today)
         self.assertEqual(len(result["known_unresolved"]), 1)
