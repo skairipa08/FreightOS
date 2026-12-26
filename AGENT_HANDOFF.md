@@ -895,8 +895,16 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 
 ### 2026-12-26T03:15:00+03:00 · Antigravity · ADMIN-05-FIX3 · REVIEW_REQUIRED
 
-- **Dal / PR:** `codex/admin-05` (`1a957b3` → ADMIN-05-FIX3) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Dal / PR:** `codex/admin-05` (`1a957b3` → `0408305`, PR #72, Quality **2/2 `SUCCESS`**).
 - **Kapatılan Bulgular:** `F11` (`@freightos/contracts` `financeCurrency` enum + `unsupportedCurrency`), `F12` (`verifyCustomGatewayProvenance()` + `CUSTOM` doğrulanana kadar hariç; açık etiketli `sanitized-route-contract.fixture.json`, canlı yakalama `BLOCKED_EXTERNAL_PROVIDER`), `F13` (DB/yanıt/alternatif/bacak tam eşitliği ve sessiz fallback yasağı), `F14` (kalan `FAILED` outbox satırlarında — `attempts >= 5` ve gecikmeli `next_attempt_at > now()` — `last_error`/`DEGRADED` koruma), `F15` (çakışan `freightos.app_env` URL seçeneklerini temizleyen ve `%20` kodlayan `withAppEnvOption()`).
-- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`admin-05-fix`, `admin-05`, `admin-04`, `admin-03`, `admin-02`, `admin-fie-fix`, `security`, `sprint-fix-04-closure`), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`).
+- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, entegrasyon `8/8`, Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T03:25:00+03:00 · Antigravity · ADMIN-05-FIX4 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`0408305` → ADMIN-05-FIX4) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan Bulgular:** `F16/F17` (`CustomRoutingAdapter.calculateTruckLeg()` + `TruckRoutingEngine` gerçek çalışma zamanı kimlik/dataset/manifest/hex-checksum/lisans doğrulaması, `routeProvenanceEvidenceSchema` kalıcılığı, fail-closed `UNAVAILABLE`), `F18` (`null` dâhil tam `selectedAlternativeId` eşitliği ve belirsiz `isRecommended` reddi), `F19` (`routeCalculateResponseSchema.parse()` onaylı `FIXTURE_SYNTHETIC` sözleşme fixture'ı; sentetik `HERE/PTV + LIVE_PROVIDER` kaldırıldı; canlı ticari yakalama `BLOCKED_EXTERNAL_PROVIDER`).
+- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`admin-05-fix`..`security` + `sprint-fix-04-closure`), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`), `SECRET_SCAN_CLEAN`.
 - **Karar:** Yerel Admin Kabulü **GO (yeni HEAD CI doğrulanmalı)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
 - **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).

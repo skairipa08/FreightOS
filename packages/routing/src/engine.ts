@@ -1799,7 +1799,20 @@ export class TruckRoutingEngine {
           const loadedLegIdx = legSpecs.findIndex(l => l.payloadKg > 0 || l.legKind === 'LOADED_HAUL');
           const primaryRawAlts = legProviderResults[loadedLegIdx >= 0 ? loadedLegIdx : 0].alternatives;
           const rawBuiltAlternatives: RouteAlternative[] = [];
-          const dataSourceKind: DataSourceKind = cap.isSyntheticTestOnly ? 'FIXTURE_SYNTHETIC' : 'LIVE_PROVIDER';
+          // F16/F17: Never derive LIVE_PROVIDER solely from isSyntheticTestOnly=false!
+          // Require actual adapter dataSourceKind and, for CUSTOM, verified provenanceEvidence.
+          const firstProvEvidence = legProviderResults.find((lr) => lr.provenanceEvidence)?.provenanceEvidence;
+          const allLegsVerifiedCustom =
+            adapter.providerId !== 'CUSTOM' ||
+            legProviderResults.every(
+              (lr) => lr.dataSourceKind === 'LIVE_PROVIDER' && lr.provenanceEvidence?.verified === true,
+            );
+          const allLegsLive = legProviderResults.every((lr) => lr.dataSourceKind === 'LIVE_PROVIDER');
+          const dataSourceKind: DataSourceKind = cap.isSyntheticTestOnly
+            ? 'FIXTURE_SYNTHETIC'
+            : allLegsLive && allLegsVerifiedCustom
+              ? 'LIVE_PROVIDER'
+              : 'UNAVAILABLE';
 
           for (let altIdx = 0; altIdx < primaryRawAlts.length; altIdx += 1) {
             const builtLegs: RouteLeg[] = [];
@@ -2136,8 +2149,11 @@ export class TruckRoutingEngine {
                 : null;
 
             const primaryRaw = primaryRawAlts[altIdx];
-            const unverified = primaryRaw.warnings.includes('MARMARA_OSM_UNVERIFIED');
-            const accuracy = anyApprox ? 'APPROXIMATE_CITY_LEVEL_ROUTE' : unverified ? 'UNAVAILABLE' : 'VERIFIED_TRUCK_ROUTE';
+            const unverified =
+              primaryRaw.warnings.includes('MARMARA_OSM_UNVERIFIED') ||
+              primaryRaw.warnings.includes('CUSTOM_PROVENANCE_UNVERIFIED') ||
+              (adapter.providerId === 'CUSTOM' && dataSourceKind !== 'LIVE_PROVIDER');
+            const accuracy = unverified ? 'UNAVAILABLE' : anyApprox ? 'APPROXIMATE_CITY_LEVEL_ROUTE' : 'VERIFIED_TRUCK_ROUTE';
             const statusMatrix: AlternativeStatusMatrix = {
               routeAccuracy: accuracy,
               economicScope: econ.economicScope,
@@ -2210,7 +2226,8 @@ export class TruckRoutingEngine {
                 a.tollSummary.coverageStatus === 'PARTIAL'
                 || a.tollSummary.coverageStatus === 'UNAVAILABLE'
                 || !a.restrictions.vehicleRestrictionsChecked
-                || a.routeConfidence === 'APPROXIMATE_CITY_LEVEL_ROUTE',
+                || a.routeConfidence === 'APPROXIMATE_CITY_LEVEL_ROUTE'
+                || a.routeConfidence === 'UNAVAILABLE',
             );
 
           const response: RouteCalculateResponse = {
@@ -2222,6 +2239,7 @@ export class TruckRoutingEngine {
             providerUsed: adapter.providerId,
             fallbackUsed,
             dataSourceKind,
+            ...(firstProvEvidence ? { provenanceEvidence: firstProvEvidence } : {}),
             cacheHit: false,
             vehicleProfile,
             alternatives,

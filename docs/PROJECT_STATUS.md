@@ -89,4 +89,9 @@ PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalın
 
 ## [ADMIN-05-FIX3](ADMIN-05-REPORT.md) · 2026-12-26
 
-`codex/admin-05` (**PR #72**) üzerinde **`F11..F15`** kapatıldı: `42/42` migration eşitliği, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`admin-05-fix`..`security` + `sprint-fix-04-closure`), Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`). Canlı HERE/PTV yakalanmış yanıt doğrulaması: `BLOCKED_EXTERNAL_PROVIDER`. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+`codex/admin-05` (**PR #72**) üzerinde **`F11..F15`** kapatıldı: `42/42` migration eşitliği, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`admin-05-fix`..`security` + `sprint-fix-04-closure`), Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`). PR #72 (`0408305`) Quality **2/2 `SUCCESS`**. Canlı HERE/PTV yakalanmış yanıt doğrulaması: `BLOCKED_EXTERNAL_PROVIDER`. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX4](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F16..F19`** kapatıldı: `CustomRoutingAdapter.calculateTruckLeg()` + `TruckRoutingEngine` gerçek köken/checksum/lisans doğrulaması ve `provenanceEvidence` kalıcılığı, `null` dâhil tam `selectedAlternativeId` eşitliği, `routeCalculateResponseSchema` onaylı `FIXTURE_SYNTHETIC` sözleşme fixture'ı (`BLOCKED_EXTERNAL_PROVIDER`). Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8`, Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`). `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.

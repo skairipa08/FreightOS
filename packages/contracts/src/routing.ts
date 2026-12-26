@@ -1005,6 +1005,20 @@ export const tomtomComparisonResult = z.union([
 export type TomtomComparisonInput = z.infer<typeof tomtomComparisonInput>;
 export type TomtomComparisonResult = z.infer<typeof tomtomComparisonResult>;
 
+export const routeProvenanceEvidenceSchema = z.object({
+  verified: z.boolean(),
+  gatewayIdentity: z.string().nullable(),
+  datasetId: z.string().nullable(),
+  datasetChecksum: z.string().nullable(),
+  checksumAlgorithm: z.enum(['MD5', 'SHA256']).nullable(),
+  checksumVerifiedByComparison: z.boolean(),
+  license: z.string().nullable(),
+  checkedAt: instant,
+  reasons: z.array(z.string()),
+});
+
+export type RouteProvenanceEvidence = z.infer<typeof routeProvenanceEvidenceSchema>;
+
 export const routeCalculateResponseSchema = z.object({
   status: z.enum(['OK', 'PARTIAL', 'UNAVAILABLE', 'PROVIDER_UNCONFIGURED', 'AMBIGUOUS_LOCATION', 'BUDGET_EXHAUSTED']),
   snapshotId: idSchema.nullable(),
@@ -1016,6 +1030,7 @@ export const routeCalculateResponseSchema = z.object({
   providerUsed: routingProviderIdSchema.nullable(),
   fallbackUsed: z.boolean(),
   dataSourceKind: dataSourceKindSchema,
+  provenanceEvidence: routeProvenanceEvidenceSchema.optional(),
   cacheHit: z.boolean(),
   vehicleProfile: truckRouteProfileSchema,
   alternatives: z.array(routeAlternativeSchema),

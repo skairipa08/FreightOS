@@ -25,14 +25,42 @@ function previousClosedMonthUtc(now = new Date()): string {
 }
 
 /**
- * F07/F12: Derived directly from packages/contracts/src/routing.ts.
+ * F07/F12/F16/F17: Derived directly from packages/contracts/src/routing.ts.
  * FIXTURE, unknown providers, USER_PROVIDED, FIXTURE_SYNTHETIC and UNAVAILABLE are NEVER trusted.
- * CUSTOM is intentionally EXCLUDED until gateway identity, dataset MD5, licensing and route
- * provenance are independently verified and persisted (verifyCustomGatewayProvenance).
+ * CUSTOM is accepted ONLY when persisted responseSnapshot.provenanceEvidence proves
+ * verified=true, checksumVerifiedByComparison=true, valid datasetId/checksum, and permitted license.
  */
-const TRUSTED_ROUTING_PROVIDERS = new Set(['HERE', 'PTV_LOGISTICS']);
+const TRUSTED_ROUTING_PROVIDERS = new Set(['HERE', 'PTV_LOGISTICS', 'CUSTOM']);
 const TRUSTED_DATA_SOURCE_KIND = 'LIVE_PROVIDER';
 const TRUSTED_ROUTE_STATUSES = new Set(['OK', 'PARTIAL']);
+const PERMITTED_LICENSES = new Set([
+  'ODBL-1.0',
+  'ODBL',
+  'CC-BY-4.0',
+  'CC-BY-SA-4.0',
+  'COMMERCIAL_LICENSED',
+  'ENTERPRISE_LICENSED',
+]);
+
+function hasVerifiedCustomEvidence(resp: Record<string, unknown>): boolean {
+  const ev = resp.provenanceEvidence;
+  if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return false;
+  const e = ev as Record<string, unknown>;
+  const lic = typeof e.license === 'string' ? e.license.trim().toUpperCase() : '';
+  return (
+    e.verified === true &&
+    e.checksumVerifiedByComparison === true &&
+    typeof e.gatewayIdentity === 'string' &&
+    e.gatewayIdentity.trim().length > 0 &&
+    typeof e.datasetId === 'string' &&
+    e.datasetId.trim().length > 0 &&
+    typeof e.datasetChecksum === 'string' &&
+    /^[a-f0-9]{32}$|^[a-f0-9]{64}$/i.test(e.datasetChecksum.trim()) &&
+    PERMITTED_LICENSES.has(lic) &&
+    Array.isArray(e.reasons) &&
+    e.reasons.length === 0
+  );
+}
 
 function isValidLngLat(p: unknown): p is [number, number] {
   return (
@@ -151,6 +179,11 @@ function extractTrustedRoutePolyline(
     return { coords: null, reason: 'UNTRUSTED' };
   }
 
+  // F16/F17: CUSTOM geometry requires persisted verified provenanceEvidence (checksum + license + gateway identity)
+  if (resp.providerUsed === 'CUSTOM' && !hasVerifiedCustomEvidence(resp)) {
+    return { coords: null, reason: 'UNTRUSTED' };
+  }
+
   const respAltId = typeof resp.selectedAlternativeId === 'string' && resp.selectedAlternativeId.trim()
     ? resp.selectedAlternativeId.trim()
     : null;
@@ -158,16 +191,22 @@ function extractTrustedRoutePolyline(
     ? rowMeta.selectedAlternativeId.trim()
     : null;
 
-  // F13: If both specify selectedAlternativeId they must match exactly; if any is specified it MUST exist!
-  if (rowAltId && respAltId && rowAltId !== respAltId) {
+  // F18: Require EXACT selectedAlternativeId equality between DB snapshot and response, INCLUDING null!
+  if (rowAltId !== respAltId) {
     return { coords: null, reason: 'UNTRUSTED' };
   }
-  const requiredAltId = rowAltId ?? respAltId;
 
   const alts = resp.alternatives as Array<Record<string, unknown>>;
-  const selected = requiredAltId
-    ? alts.find((a) => a.alternativeId === requiredAltId)
-    : alts.find((a) => a.isRecommended === true);
+  let selected: Record<string, unknown> | undefined;
+  if (rowAltId !== null) {
+    const matches = alts.filter((a) => a.alternativeId === rowAltId);
+    if (matches.length !== 1) return { coords: null, reason: 'UNTRUSTED' };
+    selected = matches[0];
+  } else {
+    const recommended = alts.filter((a) => a.isRecommended === true);
+    if (recommended.length !== 1) return { coords: null, reason: 'UNTRUSTED' };
+    selected = recommended[0];
+  }
 
   if (
     !selected ||
@@ -401,8 +440,8 @@ export class AdminGeospatialController {
         geojsonFeatures,
         notes: [
           'TRUSTED_LIVE_PROVIDERS_ONLY',
-          'CUSTOM_EXCLUDED_PENDING_PROVENANCE_VERIFICATION',
-          'STRICT_SNAPSHOT_RESPONSE_ALTERNATIVE_CONSISTENCY',
+          'CUSTOM_REQUIRES_VERIFIED_PROVENANCE_EVIDENCE',
+          'STRICT_SNAPSHOT_RESPONSE_ALTERNATIVE_EQUALITY',
           'VERIFIED_TRUCK_ROUTE_NON_COLLINEAR_ONLY',
           'FIXTURE_DEMO_UNVERIFIED_EXCLUDED',
           'NO_SCHEMATIC_ARCS_COUNTED_AS_ROAD_SEGMENTS',

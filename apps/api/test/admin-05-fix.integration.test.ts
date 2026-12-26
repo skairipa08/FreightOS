@@ -5,7 +5,8 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import supertest from 'supertest';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { verifyCustomGatewayProvenance } from '@freightos/routing';
+import { routeCalculateResponseSchema } from '@freightos/contracts';
+import { CustomRoutingAdapter, TruckRoutingEngine, verifyCustomGatewayProvenance } from '@freightos/routing';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
 import { Database, withAppEnvOption } from '../src/database';
@@ -61,7 +62,7 @@ function makeRealRouteResponse(opts: {
   } as unknown as Prisma.InputJsonObject;
 }
 
-test('ADMIN-05-FIX / FIX2 / FIX3: F01..F15 deterministic regressions', async (t) => {
+test('ADMIN-05-FIX / FIX2 / FIX3 / FIX4: F01..F19 deterministic regressions', async (t) => {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   const origin = 'http://127.0.0.1:3102';
@@ -182,49 +183,188 @@ test('ADMIN-05-FIX / FIX2 / FIX3: F01..F15 deterministic regressions', async (t)
     },
   });
 
+  // ── F19: Validate synthetic contract fixture with REAL routeCalculateResponseSchema
+  const parsedContractFixture = routeCalculateResponseSchema.parse(CONTRACT_FIXTURE);
+  assert.equal(parsedContractFixture.providerUsed, 'FIXTURE', 'Synthetic fixture must NEVER claim live HERE/PTV');
+  assert.equal(parsedContractFixture.dataSourceKind, 'FIXTURE_SYNTHETIC');
+
+  // ── F16/F17: ACTUAL CustomRoutingAdapter + TruckRoutingEngine execution path
+  const VALID_SHA = 'a'.repeat(64);
+  const WRONG_SHA = 'b'.repeat(64);
+  const customLegPayload = {
+    providerId: 'CUSTOM',
+    providerVersion: 'valhalla-test-v1',
+    dataSourceKind: 'LIVE_PROVIDER',
+    alternatives: [
+      {
+        providerRouteId: 'custom-alt-1',
+        label: 'Test Route',
+        distanceKm: 452.5,
+        drivingMinutes: 340,
+        geometry: [
+          [29.0, 41.0],
+          [29.9, 40.76],
+          [31.1, 40.68],
+          [32.85, 39.92],
+        ],
+        segments: [],
+        countryStats: [{ countryCode: 'TR', distanceKm: 452.5, tollRoadKm: 300, freeRoadKm: 152.5, unknownTollKm: 0 }],
+        tollEvents: [],
+        restrictionSignals: [],
+        checkedDimensions: ['HEIGHT', 'WEIGHT'],
+        warnings: [],
+      },
+    ],
+  };
+  const validHealth = {
+    status: 'ok',
+    localTilesReady: true,
+    engine: 'valhalla',
+    engineVersion: '3.9.3',
+    datasetId: 'tr-marmara-v1',
+    osmMd5: VALID_SHA,
+    osmMd5Verified: true,
+    license: 'ODbL-1.0',
+    odblAttribution: '© OpenStreetMap contributors',
+  };
+  const validProv = {
+    activePointer: { datasetId: 'tr-marmara-v1', sha256: VALID_SHA },
+    previousPointer: null,
+    rollbackAvailable: false,
+    manifest: { datasetId: 'tr-marmara-v1', sha256: VALID_SHA, license: 'ODbL-1.0' },
+    tollArchiveAttached: true,
+    restrictionCsvAttached: true,
+  };
+  const makeCustomFetcher = (healthBody: unknown, provBody: unknown): typeof fetch => async (input, init) => {
+    const u = String(input);
+    if (u.endsWith('/health')) return new Response(JSON.stringify(healthBody), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (u.endsWith('/provenance')) return new Response(JSON.stringify(provBody), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (u.endsWith('/geocode')) {
+      const loc = JSON.parse(String(init?.body ?? '{}')) as { city?: string; country?: string; lat?: number; lng?: number };
+      return new Response(JSON.stringify({
+        status: 'RESOLVED',
+        location: {
+          id: null, kind: 'PICKUP_POINT', source: 'LOCAL_OSM', precision: 'GATE_EXACT',
+          geocodingProvider: 'CUSTOM', verificationStatus: 'VERIFIED', updatedAt: '2026-01-15T10:00:00.000Z',
+          countryCode: loc.country ?? 'TR', city: loc.city ?? 'İstanbul', postalCode: null, timeZone: 'Europe/Istanbul',
+          confidence: 1, originalAddress: null, normalizedAddress: null,
+          lat: loc.lat ?? 41.0, lng: loc.lng ?? 29.0, gateLat: loc.lat ?? 41.0, gateLng: loc.lng ?? 29.0,
+          gateOperationalOffsetM: 0, doorToDoorVerified: true, approximateWarning: false, alternatives: [],
+        },
+        alternatives: [],
+        warnings: [],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(customLegPayload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const routeReq = {
+    pickupLocation: { kind: 'PICKUP_POINT' as const, city: 'İstanbul', country: 'TR', lat: 41.0, lng: 29.0 },
+    deliveryLocation: { kind: 'DELIVERY_POINT' as const, city: 'Ankara', country: 'TR', lat: 39.92, lng: 32.85 },
+    waypoints: [],
+    payloadKg: 14000,
+    objectives: ['FASTEST' as const],
+    avoidTolls: false,
+    avoidFerry: false,
+    avoidCountries: [],
+    currency: 'TRY' as const,
+    existingVignettes: [],
+    allowFallbackProvider: false,
+    exchange: [],
+    variableOnly: false,
+    persistSnapshot: false,
+  };
+  const routeCtx = {
+    tenantId: org.id,
+    vehicleAsset: {
+      totalHeightMm: 4000, totalWidthMm: 2550, totalLengthMm: 16500,
+      tractorCurbKg: 8000, trailerCurbKg: 7000, tractorMaxGrossKg: 40000,
+      technicalMaxCombinationKg: 40000, axleCount: 5, payloadKg: 14000,
+    },
+  };
+
+  // Negative executions through REAL adapter + engine (self-reported osmMd5Verified=true WITHOUT checksum, missing datasetId, malformed manifest, mismatch checksum, bad license)
+  for (const [label, h, p, exp] of [
+    ['missing datasetId', { ...validHealth, datasetId: '' }, validProv, VALID_SHA],
+    ['self-reported osmMd5Verified without checksum', { ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1' }, manifest: { datasetId: 'tr-marmara-v1', license: 'ODbL-1.0' } }, undefined],
+    ['malformed manifest array', validHealth, { ...validProv, manifest: [] }, VALID_SHA],
+    ['checksum mismatch', validHealth, validProv, WRONG_SHA],
+    ['unsupported license', { ...validHealth, license: 'UNLICENSED_SCRAPE' }, { ...validProv, manifest: { ...validProv.manifest, license: 'UNLICENSED_SCRAPE' } }, VALID_SHA],
+  ] as const) {
+    const badEngine = new TruckRoutingEngine({
+      adapters: [new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:8077', expectedDatasetChecksum: exp, fetcher: makeCustomFetcher(h, p) })],
+      primaryProvider: 'CUSTOM',
+    });
+    const badRes = await badEngine.calculateRoutes(routeReq, routeCtx);
+    assert.equal(badRes.dataSourceKind, 'UNAVAILABLE', `F16/F17 (${label}): must NOT become LIVE_PROVIDER`);
+    assert.equal(badRes.provenanceEvidence?.verified, false, `F16/F17 (${label}): must persist verified=false`);
+    assert.equal(badRes.alternatives[0]?.routeConfidence, 'UNAVAILABLE', `F16/F17 (${label}): must NOT receive VERIFIED_TRUCK_ROUTE`);
+    assert.equal(badRes.status, 'PARTIAL', `F16/F17 (${label}): unverified route must NOT be status OK`);
+    assert.ok(badRes.warnings.includes('CUSTOM_PROVENANCE_UNVERIFIED'), `F16/F17 (${label}): must carry explicit unverified warning`);
+  }
+
+  // Positive execution through REAL adapter + engine with matching checksum + permitted license
+  const goodEngine = new TruckRoutingEngine({
+    adapters: [new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:8077', expectedDatasetChecksum: VALID_SHA, fetcher: makeCustomFetcher(validHealth, validProv) })],
+    primaryProvider: 'CUSTOM',
+  });
+  const goodCustomRes = await goodEngine.calculateRoutes(routeReq, routeCtx);
+  assert.equal(goodCustomRes.dataSourceKind, 'LIVE_PROVIDER');
+  assert.equal(goodCustomRes.provenanceEvidence?.verified, true);
+  assert.equal(goodCustomRes.provenanceEvidence?.checksumVerifiedByComparison, true);
+  assert.equal(goodCustomRes.alternatives[0]?.routeConfidence, 'VERIFIED_TRUCK_ROUTE');
+  const validatedCustomRes = routeCalculateResponseSchema.parse(goodCustomRes);
+
   // Rev 1 (superseded by rev 2)
   await db.routeSnapshot.create({
     data: {
       organizationId: org.id,
       listingId: sharedListingId,
-      providerId: 'HERE',
+      providerId: 'CUSTOM',
       dataSourceKind: 'LIVE_PROVIDER',
-      routeStatus: 'OK',
-      selectedAlternativeId: 'alt-1',
+      routeStatus: validatedCustomRes.status,
+      selectedAlternativeId: validatedCustomRes.selectedAlternativeId,
       vehicleProfileHash: 'h'.repeat(64),
       vehicleProfile: {},
       cpieEngineVersion: 'v2',
       currency: 'TRY',
       totalDistanceKm: '440.000',
       revisionNumber: 1,
-      responseSnapshot: makeRealRouteResponse({
-        provider: 'HERE',
-        dataSourceKind: 'LIVE_PROVIDER',
-        status: 'OK',
-        geometry: [
-          [29.0, 41.0],
-          [29.8, 40.8],
-          [31.0, 40.5],
-        ],
-      }),
+      responseSnapshot: validatedCustomRes as unknown as Prisma.InputJsonObject,
     },
   });
-  // Rev 2 (winning contract-schema positive: sanitized fixture — NOT claimed as live commercial capture!)
+  // Rev 2 (winning verified CUSTOM response produced by REAL adapter+engine execution!)
   await db.routeSnapshot.create({
     data: {
       organizationId: org.id,
       listingId: sharedListingId,
-      providerId: 'HERE',
+      providerId: 'CUSTOM',
       dataSourceKind: 'LIVE_PROVIDER',
-      routeStatus: 'OK',
-      selectedAlternativeId: 'alt-1',
+      routeStatus: validatedCustomRes.status,
+      selectedAlternativeId: validatedCustomRes.selectedAlternativeId,
       vehicleProfileHash: 'h'.repeat(64),
       vehicleProfile: {},
       cpieEngineVersion: 'v2',
       currency: 'TRY',
       totalDistanceKm: '452.500',
       revisionNumber: 2,
-      responseSnapshot: CONTRACT_FIXTURE as Prisma.InputJsonObject,
+      responseSnapshot: validatedCustomRes as unknown as Prisma.InputJsonObject,
+    },
+  });
+  // F19 Negative: Synthetic contract fixture (FIXTURE_SYNTHETIC) persisted in DB must NEVER enter trusted geometry
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'FIXTURE',
+      dataSourceKind: 'FIXTURE_SYNTHETIC',
+      routeStatus: parsedContractFixture.status,
+      selectedAlternativeId: parsedContractFixture.selectedAlternativeId,
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'EUR',
+      totalDistanceKm: '600.000',
+      revisionNumber: 1,
+      responseSnapshot: parsedContractFixture as unknown as Prisma.InputJsonObject,
     },
   });
 
@@ -431,20 +571,98 @@ test('ADMIN-05-FIX / FIX2 / FIX3: F01..F15 deterministic regressions', async (t)
     },
   });
 
-  // F12: Direct verifyCustomGatewayProvenance() checks
-  const goodHealth = { status: 'ok', localTilesReady: true, osmMd5Verified: true, datasetId: 'tr-marmara-v1', license: 'ODbL-1.0', odblAttribution: '© OSM' };
-  const goodProv = { activePointer: { datasetId: 'tr-marmara-v1' }, previousPointer: null, rollbackAvailable: false, manifest: { datasetId: 'tr-marmara-v1' }, tollArchiveAttached: true, restrictionCsvAttached: true };
-  assert.equal(verifyCustomGatewayProvenance(goodHealth, goodProv).verified, true);
-  assert.equal(verifyCustomGatewayProvenance({ ...goodHealth, osmMd5Verified: false }, goodProv).verified, false);
-  assert.equal(verifyCustomGatewayProvenance({ ...goodHealth, license: '' }, goodProv).verified, false);
-  assert.equal(verifyCustomGatewayProvenance(goodHealth, { ...goodProv, activePointer: { datasetId: 'other' } }).verified, false);
+  // F18 Negative 10: DB selectedAlternativeId = null vs response = 'alt-1' (MUST reject!)
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'HERE',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: null,
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '450.000',
+      revisionNumber: 1,
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'HERE',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]],
+      }),
+    },
+  });
+  // F18 Negative 11: DB selectedAlternativeId = 'alt-1' vs response = null (MUST reject!)
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'HERE',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'alt-1',
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '450.000',
+      revisionNumber: 1,
+      responseSnapshot: {
+        ...(makeRealRouteResponse({
+          provider: 'HERE',
+          dataSourceKind: 'LIVE_PROVIDER',
+          status: 'OK',
+          geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]],
+        }) as Record<string, unknown>),
+        selectedAlternativeId: null,
+      } as Prisma.InputJsonObject,
+    },
+  });
+  // F18 Negative 12: Both selectedAlternativeId = null AND 2 isRecommended=true alternatives (ambiguous -> MUST reject!)
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'HERE',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: null,
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '450.000',
+      revisionNumber: 1,
+      responseSnapshot: {
+        status: 'OK',
+        providerUsed: 'HERE',
+        dataSourceKind: 'LIVE_PROVIDER',
+        selectedAlternativeId: null,
+        alternatives: [
+          {
+            alternativeId: 'a1', isRecommended: true, providerId: 'HERE', dataSourceKind: 'LIVE_PROVIDER', routeConfidence: 'VERIFIED_TRUCK_ROUTE',
+            legs: [{ providerId: 'HERE', dataSourceKind: 'LIVE_PROVIDER', geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]] }],
+          },
+          {
+            alternativeId: 'a2', isRecommended: true, providerId: 'HERE', dataSourceKind: 'LIVE_PROVIDER', routeConfidence: 'VERIFIED_TRUCK_ROUTE',
+            legs: [{ providerId: 'HERE', dataSourceKind: 'LIVE_PROVIDER', geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]] }],
+          },
+        ],
+      } as Prisma.InputJsonObject,
+    },
+  });
+
+  // F12/F16/F17: Direct verifyCustomGatewayProvenance() checks (including actual checksum enforcement)
+  assert.equal(verifyCustomGatewayProvenance(validHealth, validProv, { expectedDatasetChecksum: VALID_SHA }).verified, true);
+  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, manifest: { datasetId: 'tr-marmara-v1', license: 'ODbL-1.0' }, activePointer: { datasetId: 'tr-marmara-v1' } }).verified, false);
+  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, license: 'UNSUPPORTED' }, validProv).verified, false);
+  assert.equal(verifyCustomGatewayProvenance(validHealth, { ...validProv, activePointer: { datasetId: 'other', sha256: VALID_SHA } }).verified, false);
 
   const segRes = await http.get(`${api}/admin/geospatial/segments`).set(headers).expect(200);
   assert.equal(segRes.body.status, 'VERIFIED');
-  assert.equal(segRes.body.validGeometrySegments, 1, 'Only latest consistent non-collinear contract route must pass');
-  assert.equal(segRes.body.excludedUntrustedCount, 7, 'fixture-road, FIXTURE, unknown, UNAVAILABLE, CUSTOM, provider mismatch, missing alt must be excluded');
+  assert.equal(segRes.body.validGeometrySegments, 1, 'Only latest checksum-verified CUSTOM route from real adapter+engine must pass');
+  assert.equal(segRes.body.excludedUntrustedCount, 11, 'fixture-road, FIXTURE x2, unknown, UNAVAILABLE, unverified CUSTOM, provider mismatch, missing alt, null/non-null x2, ambiguous must be excluded');
   assert.equal(segRes.body.excludedNonRoadCount, 2, '3+ collinear points and malformed coords must be excluded');
-  assert.equal(segRes.body.geojsonFeatures[0].properties.providerId, 'HERE');
+  assert.equal(segRes.body.geojsonFeatures[0].properties.providerId, 'CUSTOM');
   assert.equal(segRes.body.geojsonFeatures[0].properties.totalDistanceKm, '452.500');
   assert.equal(segRes.body.roadTrafficDensityStatus, 'UNAVAILABLE_NO_LICENSED_LIVE_FEED');
 

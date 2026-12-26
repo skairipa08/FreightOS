@@ -4,6 +4,7 @@ import type {
   ProviderCapability,
   ResolvedLocation,
   RouteObjective,
+  RouteProvenanceEvidence,
   RoutingLocationInput,
   RoutingProviderId,
   TollChargeEvent,
@@ -71,6 +72,7 @@ export interface AdapterRouteLegResult {
   providerId: RoutingProviderId;
   providerVersion: string;
   dataSourceKind: DataSourceKind;
+  provenanceEvidence?: RouteProvenanceEvidence;
   alternatives: AdapterRawRouteAlternative[];
 }
 

@@ -1,7 +1,7 @@
 # ADMIN-05 · Bağımsız Denetim, ADMIN-05-FIX ve Sürüm Kapanış Raporu
 
 - **Dal / PR Yığını:** `codex/admin-05` (**PR #72**, draft) → taban: **PR #71** (`codex/admin-04`, `c48bc52`, CI Quality: 2/2 `SUCCESS`) ← **PR #70** (`codex/admin-03`, `b3d1ace`, CI Quality: 2/2 `SUCCESS`) ← **PR #69** (`codex/admin-02`, `658d552`, CI Quality: 2/2 `FAILURE` — downstream `codex/admin-03` dalında düzeltildi) ← **PR #66** (`codex/admin-01`, `1f67edf`, CI Quality: 2/2 `SUCCESS`).
-- **PR #72 önceki HEAD (`1a957b3`) CI sonucu:** Quality **2/2 `SUCCESS`** (`51864679537`, `51864683539`). Bu `ADMIN-05-FIX3` commit'inin uzak CI durumu push sonrası ayrıca doğrulanacaktır.
+- **PR #72 önceki HEAD (`0408305`) CI sonucu:** Quality **2/2 `SUCCESS`** (`51868430999`, `51868435257`). Bu `ADMIN-05-FIX4` commit'inin uzak CI durumu push sonrası ayrıca doğrulanacaktır.
 - **Not:** `main` dalına birleştirme, dağıtım, ücretli servis veya sürüm kapısı aktivasyonu **yapılmamıştır**.
 - **İleri migration'lar:** `202612290001_admin_05_audit_closure`, `202612300001_admin_05_fix` ve `202612300002_admin_05_fix2` (yeni migration gerekmedi; tüm migration checksum'ları korunmuştur; **42/42**).
 
@@ -9,8 +9,16 @@
 
 | Kapsam | Karar | Gerekçe |
 |---|---|---|
-| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **GO (yeni HEAD CI doğrulaması ile)** | `A05-01..06`, `A05-10`, `F01..F05`, `F06..F10` ve **`F11..F15`** P0 bulgularının tamamı deterministik testlerle kapatıldı: **42/42** migration eşitliği, `build`/`typecheck`/`lint` (0 hata), worker **3/3**, API unit **192/192**, admin + closure entegrasyon **8/8**, Playwright admin E2E **2/2** ve başlatıcı yaşam döngüsü geçti. |
-| **Üretim / Pilot Yayını (`LIVE_DATA_PRODUCTION_GATE`)** | **NO-GO** | Canlı ticari HERE/PTV yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), `CUSTOM` ağ geçidi çalışma zamanı köken doğrulaması kalıcılığı, canlı GPS, canlı yol trafik/hava, canlı kurumsal abonelik/tahsilat, çok bacaklı kısmi rezervasyon şema genişlemesi ve hukuki/KVKK onayları kapalı/eksiktir (`UNAVAILABLE` / `DISABLED`). |
+| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **GO (yeni HEAD CI doğrulaması ile)** | `A05-01..06`, `A05-10`, `F01..F05`, `F06..F10`, `F11..F15` ve **`F16..F19`** bulgularının tamamı deterministik pozitif/negatif testlerle kapatıldı: **42/42** migration eşitliği, `build`/`typecheck`/`lint` (0 hata), worker **3/3**, API unit **192/192**, entegrasyon **8/8**, Playwright admin E2E **2/2** ve başlatıcı yaşam döngüsü geçti. |
+| **Üretim / Pilot Yayını (`LIVE_DATA_PRODUCTION_GATE`)** | **NO-GO** | Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), canlı GPS, canlı yol trafik/hava, canlı kurumsal abonelik/tahsilat, çok bacaklı kısmi rezervasyon şema genişlemesi ve hukuki/KVKK onayları kapalı/eksiktir (`UNAVAILABLE` / `DISABLED`). |
+
+## ADMIN-05-FIX4 Kapatılan Bulgular (`F16` .. `F19`)
+
+| Kod | Önem | Durum | Yapılan Düzeltme ve Test Kanıtı |
+|---|---|---|---|
+| **F16/F17** | P0 | **Implemented** | [custom.ts](../../packages/routing/src/adapters/custom.ts) `verifyCustomGatewayProvenance()` artık kendi beyanına (`osmMd5Verified=true`) **asla güvenmez**; ağ geçidi kimliği (`engine`+`engineVersion`), `datasetId` (`health`/`activePointer`/`manifest` üçlü eşitliği), bozuk olmayan `manifest`/`activePointer`, gerçek hex checksum karşılaştırması (opsiyonel `expectedDatasetChecksum` dâhil) ve izin verilen lisans allowlist'ini zorunlu kılar. Doğrulama doğrudan **`CustomRoutingAdapter.calculateTruckLeg()`** yürütme yoluna bağlandı ve `provenanceEvidence` yanıt üzerine eklendi ([routing.ts](../../packages/contracts/src/routing.ts)). [engine.ts](../../packages/routing/src/engine.ts) `isSyntheticTestOnly=false` tek başına `LIVE_PROVIDER` üretmez; doğrulanmamış `CUSTOM` çıktıları `dataSourceKind='UNAVAILABLE'`, `routeConfidence='UNAVAILABLE'`, `status='PARTIAL'` ve `CUSTOM_PROVENANCE_UNVERIFIED` uyarısı ile fail-closed döner. [admin-geospatial.ts](admin-geospatial.ts) yalnızca kalıcı `provenanceEvidence.verified=true && checksumVerifiedByComparison=true` ve izinli lisans taşıyan `CUSTOM` geometrilerini kabul eder. Test: gerçek `CustomRoutingAdapter` + `TruckRoutingEngine` üzerinden 5 negatif (eksik `datasetId`, checksum olmadan `osmMd5Verified=true`, dizi `manifest`, checksum uyuşmazlığı, desteklenmeyen lisans) + 1 pozitif çalışma geçti. |
+| **F18** | P1 | **Implemented** | [admin-geospatial.ts](admin-geospatial.ts) DB `RouteSnapshot.selectedAlternativeId` ile `responseSnapshot.selectedAlternativeId` arasında **`null` dâhil tam eşitlik** (`rowAltId !== respAltId`) zorunlu kılar; her ikisi `null` iken yalnızca **tek** `isRecommended=true` alternatif kabul edilir (belirsizlik reddedilir). Test: `null` vs `'alt-1'`, `'alt-1'` vs `null`, 2 `isRecommended=true` belirsizliği ve eksik `'missing-alt-999'` → tamamı `excludedUntrustedCount` içinde reddedildi. |
+| **F19** | P1 | **Implemented (canlı ticari yakalama: `BLOCKED_EXTERNAL_PROVIDER`)** | [sanitized-route-contract.fixture.json](../../apps/api/test/fixtures/sanitized-route-contract.fixture.json) doğrudan `TruckRoutingEngine` + `FixtureRoutingAdapter` ile üretilip gerçek `routeCalculateResponseSchema.parse()` ile doğrulandı (`providerUsed: 'FIXTURE'`, `dataSourceKind: 'FIXTURE_SYNTHETIC'`). Sentetik `HERE/PTV + LIVE_PROVIDER` sahte kanıtı tamamen kaldırıldı; DB'ye kaydedilen sentetik fixture güvenilir harita geometrisinden hariç tutuldu (`excludedUntrustedCount`). |
 
 ## ADMIN-05-FIX3 Kapatılan Bulgular (`F11` .. `F15`)
 
@@ -70,7 +78,7 @@
 | Canlı ticari GPS, PTV/HERE, canlı trafik/hava | **Blocked** | Lisans/API anahtarı ve `LIVE_DATA_PRODUCTION_GATE=false` |
 | Harici rapor gönderimi & ücretli hizmetler | **Blocked** | `internalOnly: true`, kurucu onayı olmadan kapalı |
 
-## Doğrulama Özeti (`ADMIN-05-FIX3`)
+## Doğrulama Özeti (`ADMIN-05-FIX4`)
 
 - Migration: **42/42** eşit (`freightos` ve `freightos_test`, Docker `fos-admin01`; yeni migration gerekmedi).
 - `pnpm build`, `pnpm typecheck`, `pnpm lint` (0 hata): **Geçti**.
@@ -78,5 +86,5 @@
 - Hedefli entegrasyon: **8/8 geçti** (`admin-05-fix` **1/1**, `admin-05` **1/1**, `admin-04` **1/1**, `admin-03` **1/1**, `admin-02` **1/1**, `admin-fie-fix` **1/1**, `security` **1/1**, `sprint-fix-04-closure` **3/3**).
 - Playwright E2E (`tests/e2e/admin.spec.ts`): **2/2 geçti**.
 - Başlatıcı yaşam döngüsü: `admin-dev.ps1 start -NoBrowser` → `D:\FreightOS\STATUS_ADMIN.cmd` (`Ana uygulama (port 3000): DINLIYOR`) → çift `stop` idempotent geçti.
-- Gizli bilgi taraması: Gerçek gizli bilgi yok (yalnızca `admin-05-fix.integration.test.ts` içinde 2 sentetik `u:p` URL test girdisi).
-- Açık/ertelenen: Canlı ticari HERE/PTV yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), `DEFERRED_LOCAL_BENCHMARK` (10k/50k ilan).
+- Gizli bilgi taraması: `SECRET_SCAN_CLEAN`.
+- Açık/ertelenen: Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), `DEFERRED_LOCAL_BENCHMARK` (10k/50k ilan).

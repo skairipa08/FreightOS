@@ -89,4 +89,9 @@ Bağımsız yeniden denetim P0 bulguları (`F01..F05`) kapatıldı: `20261230000
 
 ## [ADMIN-05-FIX3](ADMIN-05-REPORT.md) · 2026-12-26
 
-Üçüncü bağımsız denetim bulguları (`F11..F15`) kapatıldı: `@freightos/contracts` `financeCurrency` çift taraflı doğrulama (`unsupportedCurrency`), `verifyCustomGatewayProvenance()` ve `CUSTOM`'ın doğrulanana kadar harita geometrisinden hariç tutulması, `RouteSnapshot`/`responseSnapshot`/`selectedAlternativeId` tam eşitlik ve sessiz fallback yasağı, tükenmiş (`attempts >= 5`) ve gecikmeli (`next_attempt_at > now()`) `FAILED` outbox satırlarında hata koruma, `withAppEnvOption()` çakışan `freightos.app_env` temizliği ve `%20` kodlaması (42/42 migration, 8/8 entegrasyon, 2/2 admin E2E).
+Üçüncü bağımsız denetim bulguları (`F11..F15`) kapatıldı: `@freightos/contracts` `financeCurrency` çift taraflı doğrulama (`unsupportedCurrency`), `verifyCustomGatewayProvenance()` ve `CUSTOM`'ın doğrulanana kadar harita geometrisinden hariç tutulması, `RouteSnapshot`/`responseSnapshot`/`selectedAlternativeId` tam eşitlik ve sessiz fallback yasağı, tükenmiş (`attempts >= 5`) ve gecikmeli (`next_attempt_at > now()`) `FAILED` outbox satırlarında hata koruma, `withAppEnvOption()` çakışan `freightos.app_env` temizliği ve `%20` kodlaması (42/42 migration, 8/8 entegrasyon, 2/2 admin E2E, `0408305` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX4](ADMIN-05-REPORT.md) · 2026-12-26
+
+Dördüncü bağımsız denetim bulguları (`F16..F19`) kapatıldı: `CustomRoutingAdapter.calculateTruckLeg()` çalışma zamanı köken/checksum/lisans doğrulaması (`osmMd5Verified=true` tek başına reddedildi), `routeProvenanceEvidenceSchema` ile `provenanceEvidence` kalıcılığı, `TruckRoutingEngine` fail-closed `UNAVAILABLE` durumu, `null` dâhil tam `selectedAlternativeId` eşitliği + belirsizlik reddi ve `routeCalculateResponseSchema.parse()` onaylı `FIXTURE_SYNTHETIC` sözleşme fixture'ı (42/42 migration, 8/8 entegrasyon, 2/2 admin E2E).

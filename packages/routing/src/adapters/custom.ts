@@ -1,4 +1,4 @@
-import type { ProviderCapability, RoutingLocationInput } from '@freightos/contracts';
+import type { ProviderCapability, RouteProvenanceEvidence, RoutingLocationInput } from '@freightos/contracts';
 import { DEFAULT_PROVIDER_CAPABILITIES } from '../capabilities';
 import { RoutingProviderError } from '../resilience';
 import type {
@@ -11,7 +11,33 @@ import type {
 export interface CustomAdapterOptions {
   baseUrl?: string;
   apiKey?: string;
+  expectedDatasetChecksum?: string;
+  allowedLicenses?: readonly string[];
   fetcher?: typeof fetch;
+}
+
+export const PERMITTED_CUSTOM_LICENSES = new Set([
+  'ODBL-1.0',
+  'ODBL',
+  'CC-BY-4.0',
+  'CC-BY-SA-4.0',
+  'COMMERCIAL_LICENSED',
+  'ENTERPRISE_LICENSED',
+]);
+
+const MD5_HEX_RE = /^[a-f0-9]{32}$/i;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function normalizeChecksum(val: unknown): { value: string; algorithm: 'MD5' | 'SHA256' } | null {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim().toLowerCase();
+  if (SHA256_HEX_RE.test(trimmed)) return { value: trimmed, algorithm: 'SHA256' };
+  if (MD5_HEX_RE.test(trimmed)) return { value: trimmed, algorithm: 'MD5' };
+  return null;
 }
 
 export interface CustomGatewayHealth {
@@ -44,64 +70,149 @@ export interface CustomGatewayProvenance {
 export interface CustomProvenanceVerificationResult {
   verified: boolean;
   reasons: string[];
+  gatewayIdentity: string | null;
   datasetId: string | null;
+  datasetChecksum: string | null;
+  checksumAlgorithm: 'MD5' | 'SHA256' | null;
+  checksumVerifiedByComparison: boolean;
   license: string | null;
+  checkedAt: string;
 }
 
 /**
- * F12: Independently validate a custom gateway's health & provenance before treating
- * its responses as verified road/dataset provenance.
+ * F12/F16/F17: Independently validate a custom gateway's identity, dataset ID, active pointer,
+ * manifest, ACTUAL dataset checksum comparison (never trusts self-reported osmMd5Verified=true!),
+ * and permitted license allowlist before trusting its geometry.
  */
 export function verifyCustomGatewayProvenance(
   health: CustomGatewayHealth | null | undefined,
   provenance: CustomGatewayProvenance | null | undefined,
+  options?: { expectedDatasetChecksum?: string; allowedLicenses?: readonly string[]; nowIso?: string },
 ): CustomProvenanceVerificationResult {
+  const checkedAt = options?.nowIso ?? new Date().toISOString();
   const reasons: string[] = [];
-  if (!health || typeof health !== 'object') {
-    return { verified: false, reasons: ['MISSING_HEALTH'], datasetId: null, license: null };
+  const allowedLic = new Set(
+    (options?.allowedLicenses ?? Array.from(PERMITTED_CUSTOM_LICENSES)).map((l) => l.trim().toUpperCase()),
+  );
+
+  if (!isPlainObject(health)) {
+    return {
+      verified: false,
+      reasons: ['MISSING_HEALTH'],
+      gatewayIdentity: null,
+      datasetId: null,
+      datasetChecksum: null,
+      checksumAlgorithm: null,
+      checksumVerifiedByComparison: false,
+      license: null,
+      checkedAt,
+    };
   }
-  if (!provenance || typeof provenance !== 'object') {
-    return { verified: false, reasons: ['MISSING_PROVENANCE'], datasetId: null, license: null };
+  if (!isPlainObject(provenance)) {
+    return {
+      verified: false,
+      reasons: ['MISSING_PROVENANCE'],
+      gatewayIdentity: null,
+      datasetId: null,
+      datasetChecksum: null,
+      checksumAlgorithm: null,
+      checksumVerifiedByComparison: false,
+      license: null,
+      checkedAt,
+    };
   }
+
   if (typeof health.status !== 'string' || health.status.trim().toLowerCase() !== 'ok') {
     reasons.push('GATEWAY_NOT_HEALTHY');
   }
   if (health.localTilesReady !== true) reasons.push('LOCAL_TILES_NOT_READY');
-  if (health.osmMd5Verified !== true) reasons.push('OSM_MD5_NOT_VERIFIED');
+
+  const gatewayIdentity =
+    [health.engine, health.engineVersion]
+      .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      .map((s) => s.trim())
+      .join(':') || null;
+  if (!gatewayIdentity) reasons.push('MISSING_GATEWAY_IDENTITY');
+
+  const activePointer = isPlainObject(provenance.activePointer) ? provenance.activePointer : null;
+  const manifest = isPlainObject(provenance.manifest) ? provenance.manifest : null;
+  if (!activePointer || Object.keys(activePointer).length === 0) reasons.push('MALFORMED_ACTIVE_POINTER');
+  if (!manifest || Object.keys(manifest).length === 0) reasons.push('MALFORMED_MANIFEST');
 
   const datasetId = typeof health.datasetId === 'string' && health.datasetId.trim() ? health.datasetId.trim() : null;
-  if (!datasetId) reasons.push('MISSING_DATASET_ID');
+  const pointerDataset =
+    activePointer && typeof activePointer.datasetId === 'string' && activePointer.datasetId.trim()
+      ? activePointer.datasetId.trim()
+      : null;
+  const manifestDataset =
+    manifest && typeof manifest.datasetId === 'string' && manifest.datasetId.trim()
+      ? manifest.datasetId.trim()
+      : null;
 
-  const license = typeof health.license === 'string' && health.license.trim() ? health.license.trim() : null;
-  if (!license) reasons.push('MISSING_LICENSE');
+  if (!datasetId) reasons.push('MISSING_DATASET_ID');
+  if (!pointerDataset) reasons.push('MISSING_POINTER_DATASET_ID');
+  if (!manifestDataset) reasons.push('MISSING_MANIFEST_DATASET_ID');
+  if (datasetId && pointerDataset && pointerDataset !== datasetId) reasons.push('DATASET_POINTER_MISMATCH');
+  if (datasetId && manifestDataset && manifestDataset !== datasetId) reasons.push('DATASET_MANIFEST_MISMATCH');
+
+  const healthLicense = typeof health.license === 'string' && health.license.trim() ? health.license.trim() : null;
+  const manifestLicense =
+    manifest && typeof manifest.license === 'string' && manifest.license.trim() ? manifest.license.trim() : null;
+  const effectiveLicense = healthLicense ?? manifestLicense;
+  if (!healthLicense || !manifestLicense) {
+    reasons.push('MISSING_LICENSE');
+  } else if (healthLicense.toUpperCase() !== manifestLicense.toUpperCase()) {
+    reasons.push('LICENSE_MANIFEST_MISMATCH');
+  } else if (!allowedLic.has(healthLicense.toUpperCase())) {
+    reasons.push('UNSUPPORTED_LICENSE');
+  }
 
   if (typeof health.odblAttribution !== 'string' || !health.odblAttribution.trim()) {
     reasons.push('MISSING_ATTRIBUTION');
   }
 
-  const pointerDataset =
-    provenance.activePointer && typeof provenance.activePointer.datasetId === 'string'
-      ? provenance.activePointer.datasetId.trim()
-      : null;
-  const manifestDataset =
-    provenance.manifest && typeof provenance.manifest.datasetId === 'string'
-      ? provenance.manifest.datasetId.trim()
-      : null;
+  // Actual checksum comparison (NEVER trusts self-reported health.osmMd5Verified=true alone!)
+  const healthChecksum = normalizeChecksum(health.osmMd5);
+  const manifestChecksum = normalizeChecksum(manifest?.sha256 ?? manifest?.osmMd5 ?? manifest?.checksum);
+  const pointerChecksum = normalizeChecksum(activePointer?.sha256 ?? activePointer?.osmMd5 ?? activePointer?.checksum);
+  const expectedChecksum = options?.expectedDatasetChecksum
+    ? normalizeChecksum(options.expectedDatasetChecksum)
+    : null;
 
-  if (!provenance.activePointer || Object.keys(provenance.activePointer).length === 0) {
-    reasons.push('EMPTY_ACTIVE_POINTER');
+  let checksumVerifiedByComparison = false;
+  if (options?.expectedDatasetChecksum && !expectedChecksum) {
+    reasons.push('INVALID_EXPECTED_CHECKSUM');
   }
-  if (!provenance.manifest || Object.keys(provenance.manifest).length === 0) {
-    reasons.push('EMPTY_MANIFEST');
-  }
-  if (datasetId && pointerDataset && pointerDataset !== datasetId) {
-    reasons.push('DATASET_POINTER_MISMATCH');
-  }
-  if (datasetId && manifestDataset && manifestDataset !== datasetId) {
-    reasons.push('DATASET_MANIFEST_MISMATCH');
+  if (!healthChecksum || !manifestChecksum || !pointerChecksum) {
+    reasons.push('MISSING_OR_MALFORMED_DATASET_CHECKSUM');
+  } else if (
+    healthChecksum.algorithm !== manifestChecksum.algorithm ||
+    healthChecksum.algorithm !== pointerChecksum.algorithm ||
+    healthChecksum.value !== manifestChecksum.value ||
+    healthChecksum.value !== pointerChecksum.value
+  ) {
+    reasons.push('DATASET_CHECKSUM_MISMATCH');
+  } else if (
+    expectedChecksum &&
+    (expectedChecksum.algorithm !== manifestChecksum.algorithm ||
+      expectedChecksum.value !== manifestChecksum.value)
+  ) {
+    reasons.push('EXPECTED_CHECKSUM_MISMATCH');
+  } else {
+    checksumVerifiedByComparison = true;
   }
 
-  return { verified: reasons.length === 0, reasons, datasetId, license };
+  return {
+    verified: reasons.length === 0,
+    reasons,
+    gatewayIdentity,
+    datasetId,
+    datasetChecksum: manifestChecksum?.value ?? null,
+    checksumAlgorithm: manifestChecksum?.algorithm ?? null,
+    checksumVerifiedByComparison,
+    license: effectiveLicense,
+    checkedAt,
+  };
 }
 
 export class CustomRoutingAdapter implements RoutingProviderAdapter {
@@ -241,6 +352,55 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
         );
       }
     }
-    return payload;
+
+    // F16/F17: Runtime provenance verification bound directly into calculateTruckLeg() execution path.
+    // Fails CLOSED to dataSourceKind='UNAVAILABLE' + CUSTOM_PROVENANCE_UNVERIFIED warning whenever
+    // gateway identity, dataset ID, pointer, manifest, checksum comparison, or license fails!
+    let evidence: RouteProvenanceEvidence;
+    try {
+      const [h, p] = await Promise.all([this.health(signal), this.provenance(signal)]);
+      const check = verifyCustomGatewayProvenance(h, p, {
+        expectedDatasetChecksum: this.options.expectedDatasetChecksum,
+        allowedLicenses: this.options.allowedLicenses,
+      });
+      evidence = {
+        verified: check.verified,
+        gatewayIdentity: check.gatewayIdentity,
+        datasetId: check.datasetId,
+        datasetChecksum: check.datasetChecksum,
+        checksumAlgorithm: check.checksumAlgorithm,
+        checksumVerifiedByComparison: check.checksumVerifiedByComparison,
+        license: check.license,
+        checkedAt: check.checkedAt,
+        reasons: check.reasons,
+      };
+    } catch {
+      evidence = {
+        verified: false,
+        gatewayIdentity: null,
+        datasetId: null,
+        datasetChecksum: null,
+        checksumAlgorithm: null,
+        checksumVerifiedByComparison: false,
+        license: null,
+        checkedAt: new Date().toISOString(),
+        reasons: ['PROVENANCE_FETCH_FAILED'],
+      };
+    }
+
+    const extraWarnings = evidence.verified
+      ? []
+      : ['CUSTOM_PROVENANCE_UNVERIFIED', ...evidence.reasons.map((r) => `CUSTOM_PROVENANCE:${r}`)];
+
+    return {
+      ...payload,
+      providerId: 'CUSTOM',
+      dataSourceKind: evidence.verified ? 'LIVE_PROVIDER' : 'UNAVAILABLE',
+      provenanceEvidence: evidence,
+      alternatives: payload.alternatives.map((alt) => ({
+        ...alt,
+        warnings: Array.from(new Set([...(alt.warnings ?? []), ...extraWarnings])),
+      })),
+    };
   }
 }
