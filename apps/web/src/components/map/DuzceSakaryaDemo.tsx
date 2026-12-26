@@ -102,6 +102,31 @@ export function DuzceSakaryaDemo() {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<DemoRouteResponse | null>(null);
   const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
+  const [tilesReady, setTilesReady] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    fetch('/api/map-tiles/health', { cache: 'no-store', signal: ac.signal })
+      .then(res => res.json())
+      .then((json: { pmtilesReady?: boolean }) => {
+        if (ac.signal.aborted) return;
+        const ready = Boolean(json.pmtilesReady);
+        setTilesReady(ready);
+        if (!ready) {
+          setData(null);
+          setError('Yerel vektör harita arşivi (PMTiles) ve Valhalla yönlendirme servisi bu ortamda kurulu değil (UNAVAILABLE). Sahte veya düz çizgi rota üretilmez.');
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (ac.signal.aborted) return;
+        setTilesReady(false);
+        setData(null);
+        setError('Harita sağlık kontrolüne ulaşılamadı (UNAVAILABLE). Sahte veya düz çizgi rota üretilmez.');
+        setLoading(false);
+      });
+    return () => ac.abort();
+  }, []);
 
   const buildPayload = useCallback(() => {
     const originCoord = useExactCoords ? parseLatLng(originCoordRaw) : null;
@@ -153,6 +178,7 @@ export function DuzceSakaryaDemo() {
   }, [buildPayload, fetchRoute, useExactCoords, originCoordRaw, destCoordRaw]);
 
   useEffect(() => {
+    if (tilesReady !== true) return;
     const ac = new AbortController();
     fetchRoute(buildPayload(), ac.signal)
       .then(json => {
@@ -171,7 +197,7 @@ export function DuzceSakaryaDemo() {
     return () => ac.abort();
     // Initial load & when preset/vehicle/waypoint toggles change
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [originKey, destinationKey, vehicleClass, avoidTolls, waypointKeys.join(',')]);
+  }, [tilesReady, originKey, destinationKey, vehicleClass, avoidTolls, waypointKeys.join(',')]);
 
   const mapRoutes = useMemo<FreightOSMapRoute[]>(
     () => (data?.alternatives ?? []).map(alt => ({
