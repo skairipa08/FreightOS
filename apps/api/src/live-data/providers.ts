@@ -553,10 +553,12 @@ export async function fetchValhallaReleaseSnapshot(
   let gatewayProbeStatus: number | null = null;
   let gatewayHealth: {
     datasetId?: string;
+    datasetVersion?: string;
     region?: string;
     engineVersion?: string;
     tileCount?: number;
     osmMd5?: string;
+    osmSha256?: string;
     osmMd5Verified?: boolean;
     tollArchiveAttached?: boolean;
     odblAttribution?: string;
@@ -576,10 +578,12 @@ export async function fetchValhallaReleaseSnapshot(
           localTilesReady = healthJson.localTilesReady === true || healthJson.status === 'ok';
           gatewayHealth = {
             datasetId: typeof healthJson.datasetId === 'string' ? healthJson.datasetId : undefined,
+            datasetVersion: typeof healthJson.datasetVersion === 'string' ? healthJson.datasetVersion : undefined,
             region: typeof healthJson.region === 'string' ? healthJson.region : undefined,
             engineVersion: typeof healthJson.engineVersion === 'string' ? healthJson.engineVersion : undefined,
             tileCount: typeof healthJson.tileCount === 'number' ? healthJson.tileCount : undefined,
             osmMd5: typeof healthJson.osmMd5 === 'string' ? healthJson.osmMd5 : undefined,
+            osmSha256: typeof healthJson.osmSha256 === 'string' ? healthJson.osmSha256 : undefined,
             osmMd5Verified: typeof healthJson.osmMd5Verified === 'boolean' ? healthJson.osmMd5Verified : undefined,
             tollArchiveAttached: typeof healthJson.tollArchiveAttached === 'boolean' ? healthJson.tollArchiveAttached : undefined,
             odblAttribution: typeof healthJson.odblAttribution === 'string' ? healthJson.odblAttribution : undefined,

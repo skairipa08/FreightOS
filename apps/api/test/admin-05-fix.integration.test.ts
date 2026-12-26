@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import supertest from 'supertest';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -67,7 +69,7 @@ function makeRealRouteResponse(opts: {
   } as unknown as Prisma.InputJsonObject;
 }
 
-test('ADMIN-05-FIX..FIX6: F01..F27 deterministic regressions', async (t) => {
+test('ADMIN-05-FIX..FIX7: F01..F30 deterministic regressions', async (t) => {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   const origin = 'http://127.0.0.1:3102';
@@ -232,16 +234,18 @@ test('ADMIN-05-FIX..FIX6: F01..F27 deterministic regressions', async (t) => {
     engine: 'valhalla',
     engineVersion: '3.9.3',
     datasetId: 'tr-marmara-v1',
-    osmMd5: VALID_SHA,
+    datasetVersion: VALID_VERSION,
+    osmMd5: MD5_HEX,
+    osmSha256: VALID_SHA,
     osmMd5Verified: true,
     license: 'ODbL-1.0',
     odblAttribution: '© OpenStreetMap contributors',
   };
   const validProv = {
-    activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, sha256: VALID_SHA },
+    activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX, osmSha256: VALID_SHA },
     previousPointer: null,
     rollbackAvailable: false,
-    manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, sha256: VALID_SHA, license: 'ODbL-1.0' },
+    manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX, osmSha256: VALID_SHA, license: 'ODbL-1.0' },
     tollArchiveAttached: true,
     restrictionCsvAttached: true,
   };
@@ -297,7 +301,7 @@ test('ADMIN-05-FIX..FIX6: F01..F27 deterministic regressions', async (t) => {
   for (const [label, h, p, expGw, expDs, expSum, legOverride, allowedLic] of [
     ['missing datasetId', { ...validHealth, datasetId: '' }, validProv, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
     ['F24 missing expectedDatasetId anchor', validHealth, validProv, goodGateway, undefined, VALID_SHA, undefined, undefined],
-    ['self-reported osmMd5Verified without checksum', { ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION }, manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', undefined, undefined, undefined],
+    ['self-reported osmMd5Verified without checksum', { ...validHealth, osmSha256: undefined, osmMd5Verified: true }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX }, manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX, license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', undefined, undefined, undefined],
     ['F20 missing trust anchor checksum (self-reported matching only)', validHealth, validProv, goodGateway, 'tr-marmara-v1', undefined, undefined, undefined],
     ['F20 missing trust anchor gateway identity', validHealth, validProv, undefined, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
     ['F20 mismatched gateway identity', validHealth, validProv, 'other-gw:1.0', 'tr-marmara-v1', VALID_SHA, undefined, undefined],
@@ -307,8 +311,15 @@ test('ADMIN-05-FIX..FIX6: F01..F27 deterministic regressions', async (t) => {
     ['unsupported license', { ...validHealth, license: 'UNLICENSED_SCRAPE' }, { ...validProv, manifest: { ...validProv.manifest, license: 'UNLICENSED_SCRAPE' } }, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
     ['F20/F23 generic COMMERCIAL_LICENSED rejected even if caller configures it', { ...validHealth, license: 'COMMERCIAL_LICENSED' }, { ...validProv, manifest: { ...validProv.manifest, license: 'COMMERCIAL_LICENSED' } }, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, ['COMMERCIAL_LICENSED']],
     ['F25 missing route-level datasetVersion binding', validHealth, validProv, goodGateway, 'tr-marmara-v1', VALID_SHA, { ...customLegPayload, datasetVersion: undefined }, undefined],
-    ['F25 TOCTOU dataset switch between /truck-routes and /health+/provenance', { ...validHealth, datasetId: 'tr-marmara-v2', osmMd5: WRONG_SHA }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v2', datasetVersion: '2026-12-26.2', sha256: WRONG_SHA }, manifest: { datasetId: 'tr-marmara-v2', datasetVersion: '2026-12-26.2', sha256: WRONG_SHA, license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', VALID_SHA, customLegPayload, undefined],
-    ['F26 weak MD5 checksum cannot establish trustAnchorVerified', { ...validHealth, osmMd5: MD5_HEX }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX }, manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX, license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', MD5_HEX, { ...customLegPayload, datasetSha256: MD5_HEX }, undefined],
+    ['F25 TOCTOU dataset switch between /truck-routes and /health+/provenance', { ...validHealth, datasetId: 'tr-marmara-v2', datasetVersion: '2026-12-26.2', osmSha256: WRONG_SHA }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v2', datasetVersion: '2026-12-26.2', osmSha256: WRONG_SHA }, manifest: { datasetId: 'tr-marmara-v2', datasetVersion: '2026-12-26.2', osmSha256: WRONG_SHA, license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', VALID_SHA, customLegPayload, undefined],
+    ['F26 weak MD5 checksum cannot establish trustAnchorVerified', { ...validHealth, osmSha256: MD5_HEX }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX, osmSha256: MD5_HEX }, manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX, osmSha256: MD5_HEX, license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', MD5_HEX, { ...customLegPayload, datasetSha256: MD5_HEX }, undefined],
+    ['F29 SHA-256 misplaced inside osmMd5 without osmSha256', { ...validHealth, osmMd5: VALID_SHA, osmSha256: undefined }, validProv, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F29 missing osmSha256 in activePointer', validHealth, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX } }, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F30 missing datasetVersion in manifest', validHealth, { ...validProv, manifest: { ...validProv.manifest, datasetVersion: undefined } }, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F30 missing datasetVersion in activePointer', validHealth, { ...validProv, activePointer: { ...validProv.activePointer, datasetVersion: undefined } }, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F30 pointer/manifest datasetVersion mismatch', validHealth, { ...validProv, activePointer: { ...validProv.activePointer, datasetVersion: '2026-12-26.99' } }, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F30 health/manifest datasetVersion mismatch', { ...validHealth, datasetVersion: '2026-12-26.99' }, validProv, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F30 route-supplied datasetVersion mismatch', validHealth, validProv, goodGateway, 'tr-marmara-v1', VALID_SHA, { ...customLegPayload, datasetVersion: '2026-12-26.88' }, undefined],
   ] as ReadonlyArray<[string, unknown, unknown, string | undefined, string | undefined, string | undefined, Record<string, unknown> | undefined, readonly string[] | undefined]>) {
     const badEngine = new TruckRoutingEngine({
       adapters: [new CustomRoutingAdapter({
@@ -849,13 +860,94 @@ test('ADMIN-05-FIX..FIX6: F01..F27 deterministic regressions', async (t) => {
     });
   }
 
-  // F12/F16/F17/F20/F23/F24/F26: Direct verifyCustomGatewayProvenance() checks
+  // F28..F30: REAL Python gateway.py + build_dataset.py HTTP contract -> CustomRoutingAdapter -> TruckRoutingEngine!
+  const pyBin = ['python3', 'python'].find((bin) => spawnSync(bin, ['--version'], { stdio: 'ignore' }).status === 0);
+  assert.ok(pyBin, 'Python runtime is required for real gateway-to-adapter contract verification');
+  const realGwTmp = mkdtempSync(join(tmpdir(), 'fos-real-gw-'));
+  const REAL_GW_SHA = 'c'.repeat(64);
+  const REAL_GW_VER = '20261226T010000Z-realgw';
+  const gwDir = resolve(process.cwd(), '..', '..', 'infrastructure', 'valhalla');
+  const pyScript = [
+    'import json, sys, threading, types',
+    'from http.server import ThreadingHTTPServer',
+    'from pathlib import Path',
+    `sys.path.insert(0, ${JSON.stringify(gwDir)})`,
+    'stub = types.ModuleType("valhalla"); stub.Actor = object; stub.ValhallaError = RuntimeError',
+    'mid = types.ModuleType("valhalla.midgard"); ut = types.ModuleType("valhalla.midgard.utils"); ut.decode_polyline = lambda s, is3d=False: []',
+    'sys.modules["valhalla"] = stub; sys.modules["valhalla.midgard"] = mid; sys.modules["valhalla.midgard.utils"] = ut',
+    'import build_dataset, gateway',
+    'gateway.decode_valhalla_shape = lambda s: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]]',
+    `root = Path(${JSON.stringify(realGwTmp)})`,
+    'ds = root / "datasets" / "tr-real-v1"; (ds / "tiles").mkdir(parents=True); (ds / "tiles" / "0.gph").write_bytes(b"t")',
+    '(ds / "valhalla.json").write_text("{}", encoding="utf-8")',
+    '(ds / "places.json").write_text(json.dumps({"İstanbul":[{"name":"İstanbul","lat":41.0,"lng":29.0,"place":"city","osmId":1}],"Ankara":[{"name":"Ankara","lat":39.92,"lng":32.85,"place":"city","osmId":2}]}), encoding="utf-8")',
+    `manifest = {"datasetId":"tr-real-v1","datasetVersion":"${REAL_GW_VER}","region":"turkey","regionLabel":"Turkey","coverageBbox":[25.5,35.8,44.9,42.2],"engineVersion":"3.9.3","tileCount":1,"osmMd5":"${MD5_HEX}","osmMd5Verified":True,"osmSha256":"${REAL_GW_SHA}","license":"ODbL-1.0","attribution":"© OpenStreetMap contributors"}`,
+    '(ds / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")',
+    'pointer = build_dataset.activate_dataset(root, "tr-real-v1")',
+    'class A:',
+    '  def route(self, r): return {"trip":{"legs":[{"summary":{"length":452.5,"time":20400,"has_toll":False,"has_ferry":False},"shape":"enc-real"}]}}',
+    '  def trace_attributes(self, r): return {"edges":[]}',
+    'st = object.__new__(gateway.GatewayState)',
+    'st.data_root = root; st.max_alternates = 1; st.started_at = 0.0; st._lock = threading.RLock()',
+    'st._active_mtime = (root / "active.json").stat().st_mtime; st.pointer = pointer; st.previous_pointer = None',
+    'st.manifest = manifest; st.actor = A()',
+    'st.places = {"istanbul":[{"name":"İstanbul","lat":41.0,"lng":29.0,"place":"city","osmId":1}],"ankara":[{"name":"Ankara","lat":39.92,"lng":32.85,"place":"city","osmId":2}]}',
+    'st.bbox = [25.5, 35.8, 44.9, 42.2]; st.db_path = None; st.review = {}; st.bridges = {}; st.gates = {}; st.gates_list = []; st.corridor_gaps = {}; st.toll_schema = "none"; st.toll_stats = {"prices":0,"bridges":0,"gates":0,"gaps":0}',
+    'srv = ThreadingHTTPServer(("127.0.0.1", 0), gateway.make_handler(st, None, {"127.0.0.1"}))',
+    'print(f"PORT={srv.server_address[1]}", flush=True)',
+    'srv.serve_forever()',
+  ].join('\n');
+  const gwProc = spawn(pyBin, ['-c', pyScript], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const realPort = await new Promise<number>((resPort, rejPort) => {
+      let out = '';
+      let err = '';
+      const timer = setTimeout(() => rejPort(new Error(`Python gateway timeout: ${err}`)), 8000);
+      gwProc.stdout.on('data', (chunk) => {
+        out += chunk.toString();
+        const m = out.match(/PORT=(\d+)/);
+        if (m) {
+          clearTimeout(timer);
+          resPort(Number(m[1]));
+        }
+      });
+      gwProc.stderr.on('data', (chunk) => { err += chunk.toString(); });
+      gwProc.once('exit', (code) => { clearTimeout(timer); rejPort(new Error(`Python gateway exited ${code}: ${err}`)); });
+    });
+    const realGwEngine = new TruckRoutingEngine({
+      adapters: [new CustomRoutingAdapter({
+        baseUrl: `http://127.0.0.1:${realPort}`,
+        allowInsecureLoopback: true,
+        expectedGatewayIdentity: 'valhalla:3.9.3',
+        expectedDatasetId: 'tr-real-v1',
+        expectedDatasetChecksum: REAL_GW_SHA,
+      })],
+      primaryProvider: 'CUSTOM',
+    });
+    const realGwRes = await realGwEngine.calculateRoutes(routeReq, routeCtx);
+    assert.equal(realGwRes.dataSourceKind, 'LIVE_PROVIDER', 'F28/F29/F30: Real Python gateway must verify end-to-end');
+    assert.equal(realGwRes.provenanceEvidence?.verified, true);
+    assert.equal(realGwRes.provenanceEvidence?.trustAnchorVerified, true);
+    assert.equal(realGwRes.provenanceEvidence?.checksumAlgorithm, 'SHA256');
+    assert.equal(realGwRes.provenanceEvidence?.datasetId, 'tr-real-v1');
+    assert.equal(realGwRes.provenanceEvidence?.datasetVersion, REAL_GW_VER);
+    assert.equal(realGwRes.provenanceEvidence?.datasetChecksum, REAL_GW_SHA);
+    // Real gateway.py /geocode honestly returns UNVERIFIED/APPROXIMATE precision (never fakes GATE_EXACT),
+    // so TruckRoutingEngine rightly labels routeConfidence APPROXIMATE_CITY_LEVEL_ROUTE even with verified provenance.
+    assert.equal(realGwRes.alternatives[0]?.routeConfidence, 'APPROXIMATE_CITY_LEVEL_ROUTE');
+  } finally {
+    gwProc.kill();
+    rmSync(realGwTmp, { recursive: true, force: true });
+  }
+
+  // F12/F16/F17/F20/F23/F24/F26/F29/F30: Direct verifyCustomGatewayProvenance() checks
   assert.equal(verifyCustomGatewayProvenance(validHealth, validProv, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1', expectedDatasetChecksum: VALID_SHA }).verified, true);
   assert.equal(verifyCustomGatewayProvenance(validHealth, validProv).verified, false, 'Missing trust anchors must fail closed');
   assert.equal(verifyCustomGatewayProvenance(validHealth, validProv, { expectedGatewayIdentity: goodGateway, expectedDatasetChecksum: VALID_SHA }).verified, false, 'Missing expectedDatasetId must fail closed');
-  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, license: 'ODbL-1.0' }, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION } }, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1' }).verified, false);
+  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, osmSha256: undefined, osmMd5: VALID_SHA, osmMd5Verified: true }, { ...validProv, manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX, license: 'ODbL-1.0' }, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX } }, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1', expectedDatasetChecksum: VALID_SHA }).verified, false);
   assert.equal(verifyCustomGatewayProvenance({ ...validHealth, license: 'COMMERCIAL_LICENSED' }, { ...validProv, manifest: { ...validProv.manifest, license: 'COMMERCIAL_LICENSED' } }, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1', expectedDatasetChecksum: VALID_SHA, allowedLicenses: ['COMMERCIAL_LICENSED'] }).verified, false);
-  assert.equal(verifyCustomGatewayProvenance(validHealth, { ...validProv, activePointer: { datasetId: 'other', datasetVersion: VALID_VERSION, sha256: VALID_SHA } }, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1', expectedDatasetChecksum: VALID_SHA }).verified, false);
+  assert.equal(verifyCustomGatewayProvenance(validHealth, { ...validProv, activePointer: { datasetId: 'other', datasetVersion: VALID_VERSION, osmSha256: VALID_SHA } }, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1', expectedDatasetChecksum: VALID_SHA }).verified, false);
+  assert.equal(verifyCustomGatewayProvenance(validHealth, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: 'other-ver', osmSha256: VALID_SHA } }, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1', expectedDatasetChecksum: VALID_SHA }).verified, false);
 
   const segRes = await http.get(`${api}/admin/geospatial/segments`).set(headers).expect(200);
   assert.equal(segRes.body.status, 'VERIFIED');

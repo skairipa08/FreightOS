@@ -924,3 +924,12 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), `@freightos/routing` typecheck PASS, worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29` alt test: `ld02-custom-valhalla.unit` `4/4`, `routing.unit` `15/15`, `admin-05-fix` `1/1` `F01..F27`, `admin-05..02` `4/4`, `admin-fie-fix` `1/1`, `security` `1/1`, `sprint-fix-04-closure` `3/3`), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS (`3000`/`3001` korundu), `NO_SECRET_MATCHES`.
 - **Karar:** Yerel Admin Kabulü **GO (yeni HEAD CI doğrulanmalı)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
 - **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T04:55:00+03:00 · Antigravity · ADMIN-05-FIX7 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`a5c8305` → ADMIN-05-FIX7, önceki HEAD Quality **2/2 `SUCCESS`**: `51878276062`, `51878282222`) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan Bulgular:** `F28` (`build_dataset.py` ve `gateway.py` değişmez `datasetVersion`, 64-hex `osmSha256` ve kilitli `/truck-routes` sözleşmesi), `F29` (`/health` + `CustomGatewayHealth` + `providers.ts` `osmSha256`, `verifyCustomGatewayProvenance()` yalnızca `osmSha256` alanlarını doğrular; `osmMd5` bilgilendirici), `F30` (manifest/activePointer/health/route tam `datasetVersion` eşitliği; bağımsız onay olmadan rota sürümü reddedilir), `F31` (`ADMIN-05-REPORT.md`, `AGENT_HANDOFF.md`, `FEATURE_STATUS.md`, `PROJECT_STATUS.md`, `CHANGELOG.md` ve PR #72 güncellemesi).
+- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), Python gateway `11/11` (`0.614s`), worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29` alt test; gerçek Python `gateway.py` → `CustomRoutingAdapter` → `TruckRoutingEngine` testi dâhil), Playwright `tests/e2e/admin.spec.ts` `2/2` (`3.8s`), başlatıcı yaşam döngüsü PASS (`3000`/`3001` korundu, `3009`/`35781` serbest), `NO_SECRET_MATCHES`.
+- **Karar:** Yerel Admin Kabulü **GO (yeni HEAD CI doğrulanmalı)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).

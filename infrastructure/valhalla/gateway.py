@@ -282,17 +282,21 @@ class GatewayState:
         self.check_auto_reload()
         with self._lock:
             ready = self.actor is not None and bool(self.manifest.get('tileCount', 0))
+            manifest_ver = str(self.manifest.get('datasetVersion') or '').strip() or None
+            manifest_sha256 = str(self.manifest.get('osmSha256') or '').strip() or None
             return {
                 'status': 'ok' if ready else 'unavailable',
                 'localTilesReady': ready,
                 'engine': 'valhalla',
                 'engineVersion': self.manifest.get('engineVersion', '3.9.3'),
                 'datasetId': self.manifest.get('datasetId'),
+                'datasetVersion': manifest_ver,
                 'region': self.manifest.get('region'),
                 'regionLabel': self.manifest.get('regionLabel'),
                 'coverageBbox': self.bbox,
                 'tileCount': self.manifest.get('tileCount', 0),
                 'osmMd5': self.manifest.get('osmMd5'),
+                'osmSha256': manifest_sha256,
                 'osmMd5Verified': self.manifest.get('osmMd5Verified', False),
                 'builtAt': self.manifest.get('builtAt'),
                 'tollArchiveAttached': self.db_path is not None,
@@ -859,6 +863,8 @@ class GatewayState:
             if actor is None:
                 raise RuntimeError('VALHALLA_ACTOR_UNAVAILABLE')
             dataset_id = self.manifest.get('datasetId', 'unknown')
+            dataset_version = str(self.manifest.get('datasetVersion') or '').strip() or None
+            dataset_sha256 = str(self.manifest.get('osmSha256') or '').strip() or None
             engine_version = self.manifest.get('engineVersion', '3.9.3')
             region = self.manifest.get('region', 'unknown')
 
@@ -1061,6 +1067,9 @@ class GatewayState:
                 'providerId': 'CUSTOM',
                 'providerVersion': f'valhalla-{engine_version}:{dataset_id}',
                 'dataSourceKind': 'LIVE_PROVIDER',
+                'datasetId': dataset_id,
+                'datasetVersion': dataset_version,
+                'datasetSha256': dataset_sha256,
                 'alternatives': list(paths.values()),
             }
 

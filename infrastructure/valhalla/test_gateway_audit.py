@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.request
 from datetime import datetime, timezone
+from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import types
 
@@ -15,12 +20,14 @@ sys.path.insert(0, os.path.dirname(__file__))
 if "valhalla" not in sys.modules:
     stub = types.ModuleType("valhalla")
     stub.Actor = object  # type: ignore[attr-defined]
+    stub.ValhallaError = RuntimeError  # type: ignore[attr-defined]
     midgard = types.ModuleType("valhalla.midgard")
     utils = types.ModuleType("valhalla.midgard.utils")
     utils.decode_polyline = lambda s, is3d=False: []  # type: ignore[attr-defined]
     sys.modules["valhalla"] = stub
     sys.modules["valhalla.midgard"] = midgard
     sys.modules["valhalla.midgard.utils"] = utils
+import build_dataset  # noqa: E402
 import gateway  # noqa: E402
 
 
@@ -239,6 +246,131 @@ class GatewayAuditTests(unittest.TestCase):
         )
         self.assertEqual(events, [])
         self.assertTrue(any("TOLL_AMBIGUOUS:" in u for u in unresolved))
+
+    def _make_dataset_root(self, root: Path, dataset_id: str, manifest_extra: dict) -> Path:
+        ds_dir = root / "datasets" / dataset_id
+        (ds_dir / "tiles").mkdir(parents=True, exist_ok=True)
+        (ds_dir / "tiles" / "0.gph").write_bytes(b"tile")
+        (ds_dir / "valhalla.json").write_text("{}", encoding="utf-8")
+        (ds_dir / "places.json").write_text("{}", encoding="utf-8")
+        manifest = {
+            "datasetId": dataset_id,
+            "region": "marmara",
+            "regionLabel": "Marmara Corridor (TR)",
+            "coverageBbox": [25.5, 39.0, 31.5, 42.2],
+            "engineVersion": "3.9.3",
+            "tileCount": 1,
+            "osmMd5": "d" * 32,
+            "osmMd5Verified": True,
+            "osmSha256": "a" * 64,
+            "license": "ODbL-1.0",
+            "attribution": "© OpenStreetMap contributors",
+            **manifest_extra,
+        }
+        (ds_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return ds_dir
+
+    def test_f28_f30_activate_dataset_requires_version_and_sha256(self) -> None:
+        root = Path(self.tmp.name) / "vdata"
+        self._make_dataset_root(root, "ds-no-ver", {})
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-no-ver")
+
+        self._make_dataset_root(root, "ds-bad-sha", {"datasetVersion": "20261226T000000Z-v1", "osmSha256": "d" * 32})
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-bad-sha")
+
+        self._make_dataset_root(root, "ds-ok", {"datasetVersion": "20261226T000000Z-v1"})
+        pointer = build_dataset.activate_dataset(root, "ds-ok")
+        self.assertEqual(pointer["datasetId"], "ds-ok")
+        self.assertEqual(pointer["datasetVersion"], "20261226T000000Z-v1")
+        self.assertEqual(pointer["osmSha256"], "a" * 64)
+        self.assertEqual(pointer["osmMd5"], "d" * 32)
+
+    def test_f28_f29_gateway_http_contract_emits_version_and_sha256(self) -> None:
+        root = Path(self.tmp.name) / "gwdata"
+        sha = "c" * 64
+        md5 = "e" * 32
+        ver = "20261226T010000Z-real1"
+        self._make_dataset_root(root, "marmara-v1", {"datasetVersion": ver, "osmSha256": sha, "osmMd5": md5})
+        pointer = build_dataset.activate_dataset(root, "marmara-v1")
+
+        class _StubActor:
+            def route(self, req: dict) -> dict:
+                return {"trip": {"legs": [{"summary": {"length": 112.4, "time": 4800, "has_toll": False, "has_ferry": False}, "shape": "enc-1"}]}}
+
+            def trace_attributes(self, req: dict) -> dict:
+                return {"edges": []}
+
+        old_decode = gateway.decode_valhalla_shape
+        gateway.decode_valhalla_shape = lambda s: [[29.0, 41.0], [29.5, 40.8], [29.9, 40.76], [30.4, 40.74]]
+        try:
+            state = object.__new__(gateway.GatewayState)
+            state.data_root = root
+            state.max_alternates = 1
+            state.started_at = 0.0
+            state._lock = threading.RLock()
+            state._active_mtime = (root / "active.json").stat().st_mtime
+            state.pointer = pointer
+            state.previous_pointer = None
+            state.manifest = json.loads((root / "datasets" / "marmara-v1" / "manifest.json").read_text(encoding="utf-8"))
+            state.actor = _StubActor()
+            state.places = {}
+            state.bbox = [25.5, 39.0, 31.5, 42.2]
+            state.db_path = None
+            state.review = {}
+            state.bridges = {}
+            state.gates = {}
+            state.gates_list = []
+            state.corridor_gaps = {}
+            state.toll_schema = "none"
+            state.toll_stats = {"prices": 0, "bridges": 0, "gates": 0, "gaps": 0}
+
+            server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.make_handler(state, None, {"127.0.0.1"}))
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                health = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5).read())
+                self.assertEqual(health["datasetId"], "marmara-v1")
+                self.assertEqual(health["datasetVersion"], ver)
+                self.assertEqual(health["osmSha256"], sha)
+                self.assertEqual(health["osmMd5"], md5)
+
+                prov = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/provenance", timeout=5).read())
+                self.assertEqual(prov["manifest"]["datasetVersion"], ver)
+                self.assertEqual(prov["activePointer"]["datasetVersion"], ver)
+                self.assertEqual(prov["manifest"]["osmSha256"], sha)
+                self.assertEqual(prov["activePointer"]["osmSha256"], sha)
+
+                route_body = json.dumps({
+                    "origin": {"lat": 41.0, "lng": 29.0},
+                    "destination": {"lat": 40.76, "lng": 29.9},
+                    "profile": {
+                        "actualTotalCombinationKg": 40000,
+                        "technicalMaxCombinationKg": 40000,
+                        "totalHeightMm": 4000,
+                        "totalWidthMm": 2550,
+                        "totalLengthMm": 16500,
+                        "totalAxleCount": 5,
+                    },
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/truck-routes",
+                    data=route_body,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                route = json.loads(urllib.request.urlopen(req, timeout=5).read())
+                self.assertEqual(route["datasetId"], "marmara-v1")
+                self.assertEqual(route["datasetVersion"], ver)
+                self.assertEqual(route["datasetSha256"], sha)
+                self.assertGreaterEqual(len(route["alternatives"]), 1)
+            finally:
+                server.shutdown()
+                server.server_close()
+        finally:
+            gateway.decode_valhalla_shape = old_decode
 
 
 if __name__ == "__main__":

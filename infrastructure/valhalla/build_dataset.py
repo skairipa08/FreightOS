@@ -152,6 +152,12 @@ def verify_dataset_dir(dataset_dir: Path) -> dict[str, Any]:
 def activate_dataset(data_root: Path, dataset_id: str) -> dict[str, Any]:
     dataset_dir = data_root / 'datasets' / dataset_id
     manifest = verify_dataset_dir(dataset_dir)
+    manifest_version = str(manifest.get('datasetVersion') or '').strip()
+    if not manifest_version:
+        raise ValueError(f'Missing non-empty datasetVersion in manifest.json for {dataset_id}')
+    manifest_sha256 = str(manifest.get('osmSha256') or '').strip().lower()
+    if not re.fullmatch(r'[0-9a-f]{64}', manifest_sha256):
+        raise ValueError(f'Missing or malformed SHA-256 osmSha256 in manifest.json for {dataset_id}')
     active_path = data_root / 'active.json'
     previous_path = data_root / 'previous.json'
 
@@ -162,12 +168,13 @@ def activate_dataset(data_root: Path, dataset_id: str) -> dict[str, Any]:
 
     pointer = {
         'datasetId': dataset_id,
+        'datasetVersion': manifest_version,
         'region': manifest['region'],
         'engineVersion': manifest['engineVersion'],
         'activatedAt': datetime.now(timezone.utc).isoformat(),
         'datasetRelPath': f'datasets/{dataset_id}',
         'osmMd5': manifest['osmMd5'],
-        'osmSha256': manifest['osmSha256'],
+        'osmSha256': manifest_sha256,
     }
     atomic_write_json(active_path, pointer)
     return pointer
@@ -227,6 +234,7 @@ def cmd_build(args: argparse.Namespace) -> None:
 
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     dataset_id = args.dataset_id or f'{args.region}-{stamp}-{osm_md5[:8]}'
+    dataset_version = (args.dataset_version or '').strip() or f'{stamp}-{osm_sha256[:12]}'
     dataset_dir = data_root / 'datasets' / dataset_id
     if dataset_dir.exists():
         raise FileExistsError(f'Dataset directory already exists (immutable): {dataset_dir}')
@@ -312,6 +320,7 @@ def cmd_build(args: argparse.Namespace) -> None:
     engine_version = getattr(valhalla, '__version__', None) or '3.9.3'
     manifest = {
         'datasetId': dataset_id,
+        'datasetVersion': dataset_version,
         'region': args.region,
         'regionLabel': region_label,
         'coverageBbox': bbox,
@@ -362,6 +371,7 @@ def main() -> None:
     b.add_argument('--region', default='marmara', choices=sorted(REGIONS.keys()))
     b.add_argument('--bbox', default=None, help='min_lon,min_lat,max_lon,max_lat')
     b.add_argument('--dataset-id', default=None)
+    b.add_argument('--dataset-version', default=None)
     b.add_argument('--concurrency', type=int, default=2)
     b.add_argument('--max-cache-mb', type=int, default=512)
     b.add_argument('--drop-clipped-pbf', action='store_true')

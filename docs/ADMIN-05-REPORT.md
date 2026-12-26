@@ -1,7 +1,7 @@
 # ADMIN-05 · Bağımsız Denetim, ADMIN-05-FIX ve Sürüm Kapanış Raporu
 
 - **Dal / PR Yığını:** `codex/admin-05` (**PR #72**, draft) → taban: **PR #71** (`codex/admin-04`, `c48bc52`, CI Quality: 2/2 `SUCCESS`) ← **PR #70** (`codex/admin-03`, `b3d1ace`, CI Quality: 2/2 `SUCCESS`) ← **PR #69** (`codex/admin-02`, `658d552`, CI Quality: 2/2 `FAILURE` — downstream `codex/admin-03` dalında düzeltildi) ← **PR #66** (`codex/admin-01`, `1f67edf`, CI Quality: 2/2 `SUCCESS`).
-- **PR #72 önceki HEAD (`1f5f0ed`) CI sonucu:** Quality **2/2 `SUCCESS`** (`51872275561`, `51872282914`). `7fe49e5`: Quality **2/2 `SUCCESS`** (`51870286299`, `51870291141`). Bu `ADMIN-05-FIX6` commit'inin uzak CI durumu push sonrası ayrıca doğrulanacaktır.
+- **PR #72 önceki HEAD (`a5c8305`) CI sonucu:** Quality **2/2 `SUCCESS`** (`51878276062`, `51878282222`). `1f5f0ed`: Quality **2/2 `SUCCESS`** (`51872275561`, `51872282914`). `7fe49e5`: Quality **2/2 `SUCCESS`** (`51870286299`, `51870291141`). Bu `ADMIN-05-FIX7` commit'inin uzak CI durumu push sonrası doğrulanıp PR #72 açıklamasına işlenecektir.
 - **Not:** `main` dalına birleştirme, dağıtım, ücretli servis veya sürüm kapısı aktivasyonu **yapılmamıştır**.
 - **İleri migration'lar:** `202612290001_admin_05_audit_closure`, `202612300001_admin_05_fix` ve `202612300002_admin_05_fix2` (yeni migration gerekmedi; tüm migration checksum'ları korunmuştur; **42/42**).
 
@@ -9,8 +9,17 @@
 
 | Kapsam | Karar | Gerekçe |
 |---|---|---|
-| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **GO (yeni HEAD CI doğrulaması ile)** | `A05-01..06`, `A05-10` ve **`F01..F27`** bulgularının tamamı deterministik pozitif/negatif testlerle kapatıldı: **42/42** migration eşitliği, `build`/`typecheck`/`lint` (0 hata), worker **3/3**, API unit **192/192**, 10 hedefli paket (8 entegrasyon + 2 rota unit) **29/29** alt test, Playwright admin E2E **2/2** ve başlatıcı yaşam döngüsü geçti. |
+| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **GO (yeni HEAD CI doğrulaması ile)** | `A05-01..06`, `A05-10` ve **`F01..F31`** bulgularının tamamı deterministik pozitif/negatif ve gerçek Python ağ geçidi HTTP testleriyle kapatıldı: **42/42** migration eşitliği, `build`/`typecheck`/`lint` (0 hata), Python gateway **11/11**, worker **3/3**, API unit **192/192**, 10 hedefli paket **29/29**, Playwright admin E2E **2/2** ve başlatıcı yaşam döngüsü geçti. |
 | **Üretim / Pilot Yayını (`LIVE_DATA_PRODUCTION_GATE`)** | **NO-GO** | Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), gerçek üretim out-of-band güven çıpası (`CUSTOM_ROUTING_EXPECTED_*`) dağıtımı, canlı GPS/trafik/hava, canlı kurumsal abonelik/tahsilat, çok bacaklı kısmi rezervasyon şema genişlemesi ve hukuki/KVKK onayları kapalı/eksiktir (`UNAVAILABLE` / `DISABLED`). |
+
+## ADMIN-05-FIX7 Kapatılan Bulgular (`F28` .. `F31`)
+
+| Kod | Önem | Durum | Yapılan Düzeltme ve Test Kanıtı |
+|---|---|---|---|
+| **F28** | P1 | **Implemented** | [build_dataset.py](../infrastructure/valhalla/build_dataset.py) `manifest.json` ve `active.json` pointer'ına değişmez `datasetVersion` (zorunlu + `--dataset-version`) ve 64-hex `osmSha256` doğrulaması ekledi. [gateway.py](../infrastructure/valhalla/gateway.py) `/truck-routes` yanıtında kilitli (`self._lock`) aynı veri seti anlık görüntüsünden `datasetId`, `datasetVersion` ve `datasetSha256` alanlarını doğrudan döndürür. Test: `test_gateway_audit.py` (**11/11**; `build_dataset.activate_dataset` ve gerçek `ThreadingHTTPServer` HTTP sözleşmesi) ile Node'dan başlatılan gerçek Python `gateway.py` → `CustomRoutingAdapter` → `TruckRoutingEngine` uçtan uca testi geçti. |
+| **F29** | P1 | **Implemented** | [gateway.py](../infrastructure/valhalla/gateway.py) `/health` yanıtı ve `CustomGatewayHealth` ([custom.ts](../packages/routing/src/adapters/custom.ts)) ile [providers.ts](../apps/api/src/live-data/providers.ts) `osmSha256` ve `datasetVersion` alanlarını ekledi. `verifyCustomGatewayProvenance()` artık SHA-256 doğrulamasını **yalnızca** `health.osmSha256`, `manifest.osmSha256` ve `activePointer.osmSha256` üzerinden yapar; `osmMd5` yalnızca bilgilendirme amaçlıdır. [admin-05-fix.integration.test.ts](../apps/api/test/admin-05-fix.integration.test.ts) içinde `osmMd5` içine yanlışlıkla SHA-256 konulan sentetik mock'lar gerçek ağ geçidi biçimiyle değiştirildi ve tersine regresyon testi (`osmMd5=SHA256, osmSha256=undefined` → red) eklendi. |
+| **F30** | P1 | **Implemented** | `verifyCustomGatewayProvenance()` hem `manifest.datasetVersion` hem `activePointer.datasetVersion` alanlarını boş olmayan değer olarak zorunlu kılar (`MISSING_MANIFEST_DATASET_VERSION`, `MISSING_POINTER_DATASET_VERSION`), aralarında ve `/health` ile tam eşitlik arar (`DATASET_VERSION_POINTER_MISMATCH`, `DATASET_VERSION_HEALTH_MISMATCH`) ve rota yanıtındaki `datasetVersion` değerini bağımsız köken onayı olmadan asla kabul etmez. Eksik/uyuşmazlık regresyonları gerçek adaptör + motor yolunda geçti. |
+| **F31** | P2 | **Implemented** | [ADMIN-05-REPORT.md](ADMIN-05-REPORT.md), [AGENT_HANDOFF.md](../AGENT_HANDOFF.md), [FEATURE_STATUS.md](FEATURE_STATUS.md), [PROJECT_STATUS.md](PROJECT_STATUS.md), [CHANGELOG.md](CHANGELOG.md) ve PR #72 açıklaması önceki HEAD `a5c8305` (Quality **2/2 `SUCCESS`**) ile güncel doğrulama kanıtlarıyla güncellendi; yeni HEAD CI sonucu PR #72 açıklamasına işlenecektir. |
 
 ## ADMIN-05-FIX6 Kapatılan Bulgular (`F23` .. `F27`)
 
@@ -97,14 +106,15 @@
 | Canlı ticari GPS, PTV/HERE, canlı trafik/hava | **Blocked** | Lisans/API anahtarı ve `LIVE_DATA_PRODUCTION_GATE=false` |
 | Harici rapor gönderimi & ücretli hizmetler | **Blocked** | `internalOnly: true`, kurucu onayı olmadan kapalı |
 
-## Doğrulama Özeti (`ADMIN-05-FIX6`)
+## Doğrulama Özeti (`ADMIN-05-FIX7`)
 
-- Migration: **42/42** eşit (`freightos` ve `freightos_test`, Docker `fos-admin01`; yeni migration gerekmedi).
-- `pnpm build`, `pnpm typecheck`, `pnpm lint` (0 hata, web'de 2 önceden var olan uyarı) ve `@freightos/routing` typecheck: **Geçti**.
+- Migration: **42/42** eşit (`freightos` ve `freightos_test`, Docker `fos-admin01`; yeni migration yok).
+- `pnpm build`, `pnpm typecheck`, `pnpm lint` (0 hata, web'de 2 önceden var olan uyarı): **Geçti**.
+- Python Valhalla gateway (`python -m unittest infrastructure/valhalla/test_gateway_audit.py`): **11/11 geçti** (`0.614s`).
 - `pnpm test`: Worker **3/3**, API unit **192/192 geçti**.
-- Hedefli 10 paket (2 rota unit + 8 entegrasyon, **29/29** alt test geçti): `ld02-custom-valhalla.unit` **4/4**, `routing.unit` **15/15**, `admin-05-fix` **1/1** (`F01..F27`), `admin-05` **1/1**, `admin-04` **1/1**, `admin-03` **1/1**, `admin-02` **1/1**, `admin-fie-fix` **1/1**, `security` **1/1**, `sprint-fix-04-closure` **3/3**.
+- Hedefli 10 paket (2 rota unit + 8 entegrasyon, **29/29** alt test geçti): `ld02-custom-valhalla.unit` **4/4**, `routing.unit` **15/15**, `admin-05-fix` **1/1** (`F01..F30` + gerçek Python `gateway.py` uçtan uca testi), `admin-05` **1/1**, `admin-04` **1/1**, `admin-03` **1/1**, `admin-02` **1/1**, `admin-fie-fix` **1/1**, `security` **1/1**, `sprint-fix-04-closure` **3/3**.
 - Playwright E2E (`tests/e2e/admin.spec.ts`): **2/2 geçti** (`3.8s`).
-- Başlatıcı yaşam döngüsü: `admin-dev.ps1 start -NoBrowser` → `D:\FreightOS\STATUS_ADMIN.cmd` (`3000`/`3001` korundu) → çift `stop` idempotent geçti (`3009`/`35781` serbest).
+- Başlatıcı yaşam döngüsü: `infrastructure/admin-dev.ps1 start -NoBrowser` → `D:\FreightOS\STATUS_ADMIN.cmd` (`3000`/`3001` korundu) → çift `stop` idempotent geçti (`3009`/`35781` serbest).
 - Gizli bilgi taraması: `NO_SECRET_MATCHES`.
-- Önceki HEAD `1f5f0ed` uzak Quality CI: **2/2 `SUCCESS`** (`51872275561`, `51872282914`). Yeni HEAD CI durumu push sonrası doğrulanacaktır.
+- Önceki HEAD `a5c8305` uzak Quality CI: **2/2 `SUCCESS`** (`51878276062`, `51878282222`). Yeni HEAD CI durumu push sonrası doğrulanıp PR #72'de paylaşılacaktır.
 - Açık/ertelenen: Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), üretim out-of-band güven çıpası anahtar/SHA-256 yapılandırması, canlı GPS/trafik/hava, SaaS tahsilatı, çok bacaklı kısmi rezervasyon şema genişlemesi, hukuki/KVKK onayları ve `DEFERRED_LOCAL_BENCHMARK` (10k/50k ilan).

@@ -73,10 +73,15 @@ export interface CustomGatewayHealth {
   engine?: string;
   engineVersion?: string;
   datasetId?: string;
+  datasetVersion?: string;
   region?: string;
   regionLabel?: string;
   tileCount?: number;
+  /** Informational only — never used for trustAnchorVerified (F26/F29). */
   osmMd5?: string;
+  /** Authoritative SHA-256 checksum emitted by gateway /health (F29). */
+  osmSha256?: string;
+  /** Informational only — self-reported flag never establishes trust (F16/F29). */
   osmMd5Verified?: boolean;
   tollArchiveAttached?: boolean;
   restrictionCsvAttached?: boolean;
@@ -218,12 +223,31 @@ export function verifyCustomGatewayProvenance(
     reasons.push('EXPECTED_DATASET_ID_MISMATCH');
   }
 
-  const datasetVersion =
-    (manifest && typeof manifest.datasetVersion === 'string' && manifest.datasetVersion.trim()) ||
-    (activePointer && typeof activePointer.datasetVersion === 'string' && activePointer.datasetVersion.trim()) ||
-    null;
+  // F30: Require non-empty datasetVersion in BOTH manifest and activePointer and exact equality everywhere.
+  // Never accept a route-supplied version without independent provenance confirmation.
+  const manifestVersion =
+    manifest && typeof manifest.datasetVersion === 'string' && manifest.datasetVersion.trim()
+      ? manifest.datasetVersion.trim()
+      : null;
+  const pointerVersion =
+    activePointer && typeof activePointer.datasetVersion === 'string' && activePointer.datasetVersion.trim()
+      ? activePointer.datasetVersion.trim()
+      : null;
+  const healthVersion =
+    typeof health.datasetVersion === 'string' && health.datasetVersion.trim() ? health.datasetVersion.trim() : null;
 
-  // F25: Route-level binding check prevents TOCTOU between /truck-routes and /health|/provenance
+  if (!manifestVersion) reasons.push('MISSING_MANIFEST_DATASET_VERSION');
+  if (!pointerVersion) reasons.push('MISSING_POINTER_DATASET_VERSION');
+  if (manifestVersion && pointerVersion && manifestVersion !== pointerVersion) {
+    reasons.push('DATASET_VERSION_POINTER_MISMATCH');
+  }
+  if (healthVersion !== null && manifestVersion && healthVersion !== manifestVersion) {
+    reasons.push('DATASET_VERSION_HEALTH_MISMATCH');
+  }
+  const confirmedDatasetVersion =
+    manifestVersion && pointerVersion && manifestVersion === pointerVersion ? manifestVersion : null;
+
+  // F25/F30: Route-level binding check prevents TOCTOU between /truck-routes and /health|/provenance
   const rb = options?.routeBinding;
   const routeDatasetId = rb && typeof rb.datasetId === 'string' && rb.datasetId.trim() ? rb.datasetId.trim() : null;
   const routeDatasetVersion =
@@ -236,7 +260,9 @@ export function verifyCustomGatewayProvenance(
       if (datasetId && routeDatasetId !== datasetId) reasons.push('ROUTE_PROVENANCE_TOCTOU_MISMATCH');
       if (pointerDataset && routeDatasetId !== pointerDataset) reasons.push('ROUTE_PROVENANCE_TOCTOU_MISMATCH');
       if (manifestDataset && routeDatasetId !== manifestDataset) reasons.push('ROUTE_PROVENANCE_TOCTOU_MISMATCH');
-      if (datasetVersion && routeDatasetVersion !== datasetVersion) reasons.push('ROUTE_VERSION_TOCTOU_MISMATCH');
+      if (!confirmedDatasetVersion || routeDatasetVersion !== confirmedDatasetVersion) {
+        reasons.push('ROUTE_VERSION_TOCTOU_MISMATCH');
+      }
     }
   }
 
@@ -256,10 +282,11 @@ export function verifyCustomGatewayProvenance(
     reasons.push('MISSING_ATTRIBUTION');
   }
 
-  // F26: SHA-256 ONLY for verification (MD5 informational only, never establishes trustAnchorVerified!)
-  const rawHealthHash = health.osmMd5;
-  const rawManifestHash = manifest?.sha256 ?? manifest?.datasetSha256 ?? manifest?.checksum ?? manifest?.osmMd5;
-  const rawPointerHash = activePointer?.sha256 ?? activePointer?.datasetSha256 ?? activePointer?.checksum ?? activePointer?.osmMd5;
+  // F26/F29: SHA-256 ONLY using the actual Valhalla gateway fields (health.osmSha256, manifest.osmSha256, activePointer.osmSha256).
+  // osmMd5 remains informational only and NEVER establishes trustAnchorVerified or satisfies osmSha256!
+  const rawHealthHash = health.osmSha256;
+  const rawManifestHash = manifest?.osmSha256;
+  const rawPointerHash = activePointer?.osmSha256;
   const rawExpected = options?.expectedDatasetChecksum;
 
   const healthSha = normalizeSha256(rawHealthHash);
@@ -269,7 +296,9 @@ export function verifyCustomGatewayProvenance(
 
   const sawMd5Only =
     (typeof rawExpected === 'string' && MD5_HEX_RE.test(rawExpected.trim())) ||
-    (typeof rawManifestHash === 'string' && MD5_HEX_RE.test(rawManifestHash.trim()));
+    (typeof rawHealthHash === 'string' && MD5_HEX_RE.test(rawHealthHash.trim())) ||
+    (typeof rawManifestHash === 'string' && MD5_HEX_RE.test(rawManifestHash.trim())) ||
+    (typeof rawPointerHash === 'string' && MD5_HEX_RE.test(rawPointerHash.trim()));
   if (sawMd5Only) {
     reasons.push('WEAK_CHECKSUM_ALGORITHM_MD5');
   }
@@ -307,7 +336,7 @@ export function verifyCustomGatewayProvenance(
     reasons: Array.from(new Set(reasons)),
     gatewayIdentity,
     datasetId,
-    datasetVersion: routeDatasetVersion ?? datasetVersion,
+    datasetVersion: confirmedDatasetVersion,
     datasetChecksum: manifestSha?.value ?? null,
     checksumAlgorithm: manifestSha ? 'SHA256' : sawMd5Only ? 'MD5' : null,
     checksumVerifiedByComparison,

@@ -104,4 +104,9 @@ Beşinci bağımsız denetim bulguları (`F20..F22`) kapatıldı: `config.ts`/`r
 
 ## [ADMIN-05-FIX6](ADMIN-05-REPORT.md) · 2026-12-26
 
-Altıncı bağımsız denetim bulguları (`F23..F27`) kapatıldı: `CUSTOM_ROUTING_ALLOWED_LICENSES` sabit lisans kaydına kesişim ve `CONFIGURED_LICENSE_NOT_PERMITTED` reddi, `expectedDatasetId` dâhil üçlü güven çıpası zorunluluğu (gerçek `RoutingService` testi), `/truck-routes` ↔ `/health`+`/provenance` TOCTOU `datasetId`/`SHA-256`/`datasetVersion` bağ doğrulaması, 64-hex SHA-256 zorunluluğu (MD5 yalnızca bilgilendirici), uzak HTTP/bearer-token engeli (`allowInsecureLoopback` varsayılan `false`) ve `.env.example` güncellemesi (42/42 migration, 10 hedefli paket 29/29 alt test, 2/2 admin E2E).
+Altıncı bağımsız denetim bulguları (`F23..F27`) kapatıldı: `CUSTOM_ROUTING_ALLOWED_LICENSES` sabit lisans kaydına kesişim ve `CONFIGURED_LICENSE_NOT_PERMITTED` reddi, `expectedDatasetId` dâhil üçlü güven çıpası zorunluluğu (gerçek `RoutingService` testi), `/truck-routes` ↔ `/health`+`/provenance` TOCTOU `datasetId`/`SHA-256`/`datasetVersion` bağ doğrulaması, 64-hex SHA-256 zorunluluğu (MD5 yalnızca bilgilendirici), uzak HTTP/bearer-token engeli (`allowInsecureLoopback` varsayılan `false`) ve `.env.example` güncellemesi (42/42 migration, 10 hedefli paket 29/29 alt test, 2/2 admin E2E, `a5c8305` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX7](ADMIN-05-REPORT.md) · 2026-12-26
+
+Yedinci bağımsız denetim bulguları (`F28..F31`) kapatıldı: `build_dataset.py` ve `gateway.py` değişmez `datasetVersion`, `/health` `osmSha256` ve kilitli `/truck-routes` (`datasetId`/`datasetVersion`/`datasetSha256`) sözleşmesi, `custom.ts` gerçek `osmSha256` alanı doğrulaması ve katı `datasetVersion` eşitliği (`manifest`/`activePointer`/`health`/`route`), Python gateway `11/11` ve gerçek Python `gateway.py` → `CustomRoutingAdapter` uçtan uca testi (42/42 migration, 10 hedefli paket 29/29, 2/2 admin E2E).
