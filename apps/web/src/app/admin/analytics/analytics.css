@@ -22,6 +22,17 @@
   box-sizing: border-box;
 }
 
+.fa-shell.fa-embedded .fa-header {
+  padding-top: 14px;
+}
+
+.fa-shell.fa-embedded .fa-brand h2 {
+  margin: 0;
+  font: 700 22px/1.15 var(--fos-font-display, 'Space Grotesk', sans-serif);
+  letter-spacing: -0.025em;
+  color: var(--fos-text-primary, #eff4f6);
+}
+
 .fa-container {
   max-width: 1640px;
   margin: 0 auto;
@@ -406,6 +417,8 @@
   gap: 3px;
   padding: 2px 6px;
   border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 

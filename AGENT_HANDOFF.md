@@ -969,3 +969,12 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Doğrulama:** Migration `43/43` eşit (`freightos` boş `0` satır, `freightos_test` test fikstürleri); `api tsc` / `api lint` PASS; `web build` **58/58** / `eslint src/app/admin/analytics/` PASS; `admin-06-founder-analytics.integration.test.js` **PASS** (bayat MFA `403` ve devre dışı admin `401` dâhil); Playwright `admin-analytics.spec.ts` **3/3 PASS** (`1440×900`, `1920×1080`, `390×844` yatay taşma yok); `CLEAN_NO_UNSAFE_SINK`.
 - **Karar:** Yerel geliştirme & inceleme **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
 - **Ayrıntılar:** [docs/ADMIN-07-REPORT.md](docs/ADMIN-07-REPORT.md).
+
+
+### 2026-12-26T15:08:00+03:00 · Antigravity · ADMIN-08 Final Admin Console & Consolidation · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-final-console` (`origin/main` üzerine `ADMIN-01..07` tam doğrusal zincir) → tek final PR (`main`'e birleştirme, dağıtım veya kapı aktivasyonu yapılmadı). PR #67/#68 ve diğer worktree'lere dokunulmadı.
+- **Yapılanlar:** `/admin` ve `/admin/analytics` tek birleşik kenar çubuklu konsolda (10 gerçek modül, erişilebilir mobil çekmece, lazy-loaded 7 sekmeli `FounderAnalyticsView`, `/admin/analytics` sorgu korumalı redirect) birleştirildi. `qtd` dönemi, `marginReconciliation` (`44.23%` tahakkuk vs `35.56%` MRR paydaları), `financialReconciliation` (`Prisma.Decimal`), `BigInt` kuruş bazlı `AR - AP` ve `Decimal` sıralama eklendi.
+- **Doğrulama:** Migration **43/43** eşit (`freightos` boş, `freightos_test` fikstür); API `tsc`/`lint`/birim+entegrasyon **6/6 PASS**; Web `eslint`/`next build` **58/58**; Playwright E2E `admin.spec.ts` + `admin-analytics.spec.ts` **5/5 PASS** (4 viewport + mobil çekmece + `NO_DATA` + `403`); `CLEAN_NO_UNSAFE_SINK`.
+- **Karar:** Final PR incelemesi **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-08-REPORT.md](docs/ADMIN-08-REPORT.md).

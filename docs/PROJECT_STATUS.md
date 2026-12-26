@@ -130,3 +130,8 @@ PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalın
 ## [ADMIN-07 · Founder Analytics & Financial Command Center](ADMIN-07-REPORT.md) · 2026-12-26
 
 `codex/admin-06-founder-analytics` (stacked draft **PR #73**) üzerinde ADMIN-06 bağımsız denetim bulguları (`A..E`) kapatıldı, `founder-analytics-v2` sözleşmesi ve 7 sekmeli executive `/admin/analytics` arayüzü (21st.dev `33507` desenleri + FreightOS tasarım token'ları) tamamlandı. İzole `freightos` DB boş (`NO_DATA`), **43/43** migration eşit, `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-08 · Final Birleşik Admin Konsolu](ADMIN-08-REPORT.md) · 2026-12-26
+
+`codex/admin-final-console` dalında tüm admin modülleri **tek `/admin` konsolunda** (10 kenar çubuğu modülü + lazy-loaded Founder Analytics + mobil çekmece + `/admin/analytics` yönlendirmesi) birleştirildi, marj paydaları ve muhasebe değişmezleri (`Prisma.Decimal`) doğrulandı, **43/43** migration eşitliği korundu. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.

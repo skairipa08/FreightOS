@@ -1,0 +1,89 @@
+# ADMIN-08 · Final Birleşik Admin Konsolu, Finansal İstihbarat ve Depo Konsolidasyonu
+
+- **Final entegrasyon dalı:** `codex/admin-final-console` (`origin/main` `2826ee7` üzerine doğrusal zincir: `codex/admin-01` → `ADMIN-02` → `ADMIN-03` → `ADMIN-04` → `ADMIN-05` → `ADMIN-06/07` → `ADMIN-08`).
+- **Eski yığınlanmış PR'lar:** `#66` (`codex/admin-01`)..`#73` (`codex/admin-06-founder-analytics`) tek final PR altında konsolide edilir; ilgisiz PR **#67** (AI) ve **#68** (harita) ile diğer çalışma ağaçlarına dokunulmadı.
+- **Migration eşitliği:** **43/43** (`freightos` ve `freightos_test`; yeni migration eklenmedi, tüm mevcut checksum'lar korundu).
+- **Karar:** Yerel & Final PR incelemesi **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+## 1. Tek Birleşik Admin Konsolu (`/admin`)
+
+Önceki `/admin` operasyon terminali ile bağımsız `/admin/analytics` sayfası **tek bir ortak layout, sol kenar çubuğu (sidebar), mobil çekmece menüsü ve FreightOS koyu tasarım token'larıyla** ([console.css](console.css), [page.tsx](../../apps/web/src/app/admin/page.tsx)) birleştirildi:
+
+| # | Modül (Sidebar) | URL / Derin Bağlantı | İçerik ve Gerçek Veri Kaynakları |
+|---|---|---|---|
+| 1 | **Genel Bakış** | `/admin?section=overview` | Operasyonel komuta terminali (KPI'lar, SVG/MapLibre 3D harita, aylık talep, ürünler, koridorlar, olay akışı, CSV/Excel export, 15 alt sekme) |
+| 2 | **Founder Analytics** | `/admin?section=analytics` (`/admin/analytics` yönlendirir) | Lazy-loaded 7 sekmeli yönetici analitik merkezi (`founder-analytics-view.tsx`): Genel Bakış, Üyelik & Müşteriler (20 KPI + mutabakat + kohort + churn), Gelir, Giderler & Maliyet, Nakit Akışı (kârlılık şelalesi + marj payda açıklaması), Alacak & Borç, Veri Kalitesi & Metodoloji |
+| 3 | **Kullanıcı & Üyelik** | `/admin?section=users` | Profiles 360, üyeler/sürücüler, üyelik analitiğine hızlı geçiş |
+| 4 | **Kurum & Filo** | `/admin?section=fleet` | Araçlar, seferler, teslimler, filo dağılımı ve rızalı GPS gözlemleri |
+| 5 | **Pazaryeri & Operasyon** | `/admin?section=marketplace` | İlanlar, teklifler, iptaller, eşleşme oranı, mod dağılımı ve uyuşmazlıklar |
+| 6 | **Coğrafya & Yük Zekâsı** | `/admin?section=geospatial` | MapLibre 3D / Şematik SVG Atlas, mevsimsellik, YoY, 128 alt kategori, ilçe/OSB profilleri, harici kıyas ve sözlük inceleme formu |
+| 7 | **Finans & Muhasebe** | `/admin?section=finance` | Kurumsal defter özeti (`corp_journal_entries_v1`), kiracı GMV ayrımı, tedarikçi faturaları, izole finansal senaryo simülatörü |
+| 8 | **CPIE & Veri Kalitesi** | `/admin?section=cpie` | Maliyet mutabakatları, bias/MAE, hizmet maliyetleri ve sağlayıcı gecikmeleri |
+| 9 | **Güvenlik & Denetim** | `/admin?section=security` | MFA denetimi, doğrulama incelemeleri, çift onaylar ve açık destek talepleri |
+| 10 | **Platform & Kararlar** | `/admin?section=platform` | Özellik kapıları, senkron işleri, hedefler (CEO), özellik istekleri, karar günlüğü, büyüme önerileri ve iç rapor tanımları |
+
+- **Eski derin bağlantı uyumluluğu:** `/admin/analytics?...` tüm sorgu parametrelerini koruyarak `/admin?section=analytics&...` adresine yönlendirir (`analytics/page.tsx`).
+- **Mobil çekmece erişilebilirliği (`<= 1024px`):** `Menü` düğmesi (`aria-expanded`, `aria-controls="admin-unified-sidebar"`), `ESC` tuşu ve arka plan tıklamasıyla kapanır; kapalı çekmece `visibility: hidden; pointer-events: none` ile klavye odağından ve tıklamalardan gizlenir.
+- **Demo izolasyonu:** `/admin?demo=1` modunda **sıfır** `/api/v1/` çağrısı yapılır; Founder Analytics bölümü sahte veri göstermek yerine dürüst `DEMO / NO_DATA` ekranı sunar.
+
+## 2. Finansal Mutabakat ve Formül Doğrulaması
+
+- **`35.56%` vs `44.23%` faaliyet marjı ayrımı çözüldü:**
+  - İkisi de hatalı değildir; **farklı paydalar** kullanır:
+    - `profitability.operatingMarginOnRecognizedRevenuePct` = `(5200 - 2900) / 5200 × 100 = 44.23%` (payda: **Tahakkuk Eden Net Gelir**).
+    - `unitEconomics.operatingMarginPct` (`contractedMrrMargin`) = `(4500 - 2900) / 4500 × 100 = 35.56%` (payda: **Sözleşmeli MRR**).
+  - Her iki metrik API içinde `profitability.marginReconciliation` (formül + payda etiketi + payda değeri) ile kendini belgelendirir ve UI'da yan yana açık etiketlerle gösterilir.
+- **Yeni `financialReconciliation` değişmezleri (Prisma.Decimal):**
+  - `grossMinusRefundsEqualsNet` (`grossMinusRefundsVariance`)
+  - `revenueMinusExpensesEqualsOperatingResult`
+  - `cashIdentityHolds` (`opening + cashIn - cashOut === closing`, `cashIdentityVariance === "0.00"`)
+  - `founderFundingExcludedFromRevenue: true`, `tenantGmvExcludedFromRevenue: true`, `linkedMeterEventsExcluded`
+- **Ek karşılaştırma modu:** `qtd` (çeyrek başından bugüne vs önceki çeyreğin eşdeğer günü).
+- **Sıfır JS float finans matematiği:** `revenueByCustomer` sıralaması `Prisma.Decimal.comparedTo()` ile yapılır; arayüzde `AR - AP` farkı `BigInt` kuruş bazlı `diffMoneyDecimal()` ile hesaplanır.
+
+## 3. Gerçek vs Test Veritabanı Sayıları (`fos-admin01` @ `127.0.0.1:55781`)
+
+| Tablo | `freightos` (Gerçek Uygulama DB) | `freightos_test` (Test Fikstürleri) |
+|---|---|---|
+| `User` | **0** | 285 |
+| `Organization` | **0** | 387 |
+| `OrganizationMembership` | **0** | 182 |
+| `Driver` | **0** | 40 |
+| `BillingEntry` | **0** | 163 |
+| `corp_journal_entries_v1` | **0** | 481 |
+| `corp_invoices_v1` | **0** | 0 |
+| `ServiceMeterEvent` | **0** | 3384 |
+| `SupplierBill` | **0** | 6 |
+| `admin_membership_history_v1` | **0** | 223 |
+| Migration sayısı | **43/43** | **43/43** |
+
+Gerçek uygulama veritabanı boştur; `/admin?section=analytics` çalışma anında `NO_DATA` + `EMPTY_LOCAL_DB · freightos` durumunu üretir.
+
+## 4. Görsel İnceleme ve Düzeltmeler
+
+- **İncelenen 4 viewport + durum ekran görüntüleri (`docs/screenshots/admin-08/` — Playwright UI fikstürü):**
+  - `unified-analytics-1920x1080.png` (`1920×1080`)
+  - `unified-analytics-1440x900.png` (`1440×1503`)
+  - `unified-analytics-768x1024.png` (`768×1024`)
+  - `unified-analytics-390x844.png` (`390×844`)
+  - `mobile-drawer-390x844.png` (`390×844` — çekmece açık, 10 modülün tamamı görünür ve erişilebilir)
+  - `unified-overview-demo-1440x900.png` (`1440×900` — birleşik operasyon terminali)
+  - `unified-nodata-1440x900.png` (`1440×900` — boş yerel DB `NO_DATA` durumu)
+- **Görsel denetimde yakalanıp kapatılan kusurlar:**
+  1. `768×1024` / `390×844` kapalı kenar çubuğunun `transform` geçişi ortasında kalması → `visibility: hidden; pointer-events: none` ve kararlı geçiş kuralıyla kapatıldı.
+  2. `Önc. yok` rozetinin `1440px` kartında 2 satıra sarılması → `.fa-delta-pill { white-space: nowrap; flex-shrink: 0; }`.
+  3. `founder-analytics-view.tsx` `react-hooks/set-state-in-effect` uyarısı → `key={analyticsInitialTab}` ile tamamen temizlendi.
+
+## 5. Test ve Güvenlik Doğrulaması
+
+- **API (`tsc`, `eslint`, birim + entegrasyon):** **6/6 PASS** (`admin-02.unit`, `admin-03.unit`, `admin-fie-fix.unit`, `admin-06-founder-analytics.integration` — `qtd`, `marginReconciliation`, `financialReconciliation`, bayat MFA `403`, devre dışı admin `401` dâhil).
+- **Web (`eslint`, `next build`):** **58/58** statik rota PASS (0 hata; 1 önceden var olan `maplibre-atlas.tsx` uyarısı).
+- **Playwright E2E (`admin.spec.ts` + `admin-analytics.spec.ts`):** **5/5 PASS** (`8.8s`) — `/admin/analytics` yönlendirmesi, 10 kenar çubuğu modülü, 7 analitik sekmesi, 4 viewport + yatay taşma yok, mobil çekmece aç/kapa (`ESC`), marj mutabakatı, `NO_DATA`, `403`, sıfır API çağrılı demo izolasyonu.
+- **Güvenlik:** Parametreli Prisma `$queryRaw`, `queryRawUnsafe` / `dangerouslySetInnerHTML` / `eval` yok, PII sızıntısı yok, `Cache-Control: private, no-store`.
+
+## 6. Açık Kalan Üretim Bloklayıcıları (Kapsam Dışı Harici)
+
+- Canlı ödeme/tahsilat sağlayıcısı ve doğrudan sürücü faturalama defteri (`DIRECT_DRIVER: UNAVAILABLE`, `ARPU: UNAVAILABLE`).
+- Tarihsel `BillingEntry` MRR anlık görüntü tablosu (tarihsel SaaS churn/NRR/GRR `UNAVAILABLE`).
+- Ticari canlı rota/trafik/hava API anahtarları (`BLOCKED_EXTERNAL_PROVIDER`).
+- Gerçek müşteri/iş verisi yok ve hukuki/KVKK onayları beklemede (`LIVE_DATA_PRODUCTION_GATE=false`).

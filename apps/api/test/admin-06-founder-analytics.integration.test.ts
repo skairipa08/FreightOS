@@ -367,12 +367,22 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   assert.equal(res12m.body.monthlyTrends.length, 12, 'last_12m MUST return all 12 calendar months including zero-activity months');
   assert.ok(res12m.body.monthlyTrends.every((pt: { period: string }) => /^\d{4}-\d{2}$/.test(pt.period)));
 
-  // 4) YoY comparison period returns exact year boundaries and YTD profitability
+  // 4) YoY & QTD comparison periods return exact boundaries and reconciled margins + invariants
   const resYoy = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=yoy').set(headers).expect(200);
   assert.equal(resYoy.body.comparisonBasis.period, 'yoy');
   assert.ok(resYoy.body.comparisonBasis.dateFrom.endsWith('-01-01'));
   assert.ok(resYoy.body.comparisonBasis.prevDateFrom.endsWith('-01-01'));
   assert.ok(resYoy.body.profitability?.waterfall?.length >= 4);
+  const resQtd = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=qtd').set(headers).expect(200);
+  assert.equal(resQtd.body.comparisonBasis.period, 'qtd');
+  assert.ok(resQtd.body.profitability?.marginReconciliation?.recognizedRevenueMargin);
+  assert.ok(resQtd.body.profitability?.marginReconciliation?.contractedMrrMargin);
+  assert.equal(res.body.financialReconciliation?.grossMinusRefundsEqualsNet, true);
+  assert.equal(res.body.financialReconciliation?.revenueMinusExpensesEqualsOperatingResult, true);
+  assert.equal(res.body.financialReconciliation?.cashIdentityHolds, true);
+  assert.equal(res.body.financialReconciliation?.cashIdentityVariance, '0.00');
+  assert.equal(res.body.financialReconciliation?.founderFundingExcludedFromRevenue, true);
+  assert.equal(res.body.financialReconciliation?.tenantGmvExcludedFromRevenue, true);
 
   // 5) Multi-currency breakdown keeps TRY and EUR completely separated!
   const bkd = res.body.coverage.otherCurrenciesBreakdown as Array<{ currency: string; revenue: string }>;

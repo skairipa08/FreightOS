@@ -130,3 +130,8 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 ## [ADMIN-07 · Founder Analytics & Financial Command Center](ADMIN-07-REPORT.md) · 2026-12-26
 
 `codex/admin-06-founder-analytics` (**PR #73**) üzerinde `founder-analytics-v2` API (`environment`, `NO_DATA`, üyelik/segment `reconciliation`, `yoy`, `profitability.waterfall`, `revenue.bySource`/`byCustomer`, `expenses.bySupplier`/`paidVsUnpaid`/`byMonthByAccount`, `otherCurrenciesBreakdown`, `cohortRetention`, `newVsReturning`, `churnByMonth`) ve 21st.dev (`id 33507`) uyarlı 7 sekmeli `/admin/analytics` arayüzü tamamlandı.
+
+
+## [ADMIN-08 · Final Birleşik Admin Konsolu](ADMIN-08-REPORT.md) · 2026-12-26
+
+`codex/admin-final-console` dalıyla `ADMIN-01..07` zinciri konsolide edildi; `/admin` tek birleşik kenar çubuklu konsola (10 gerçek modül, mobil çekmece, lazy-loaded 7 sekmeli `FounderAnalyticsView`, `/admin/analytics` sorgu korumalı yönlendirmesi) dönüştürüldü. `35.56%` vs `44.23%` faaliyet marjı paydaları (`marginReconciliation`), `qtd` karşılaştırması ve `financialReconciliation` (`Prisma.Decimal`) değişmezleri eklendi.

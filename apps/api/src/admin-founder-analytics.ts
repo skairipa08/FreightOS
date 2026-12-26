@@ -69,7 +69,7 @@ function getExplicitInternalAdminIds(): string[] {
 }
 
 const querySchema = z.strictObject({
-  period: z.enum(['mtd', 'prev_month_equiv', 'prev_full_month', 'yoy', 'last_12m', 'custom']).default('last_12m'),
+  period: z.enum(['mtd', 'prev_month_equiv', 'prev_full_month', 'qtd', 'yoy', 'last_12m', 'custom']).default('last_12m'),
   dateFrom: z.iso.date().optional(),
   dateTo: z.iso.date().optional(),
   currency: financeCurrency.default('TRY'),
@@ -173,6 +173,25 @@ function resolveDateWindows(q: z.infer<typeof querySchema>, now: Date): {
       prevDateTo: isoDate(p2End),
       isIncompleteCurrentMonth: false,
       explanation: 'Önceki tam takvim ayı, ondan bir önceki tam takvim ayı ile karşılaştırılır.',
+    };
+  }
+
+  if (q.period === 'qtd') {
+    const qStartMonth = Math.floor(m / 3) * 3;
+    const curStart = startOfUtcMonth(y, qStartMonth);
+    const curEnd = new Date(Date.UTC(y, m, dom));
+    const daysElapsed = Math.max(0, Math.round((curEnd.getTime() - curStart.getTime()) / 86_400_000));
+    const prevStart = startOfUtcMonth(y, qStartMonth - 3);
+    const prevMaxEnd = endOfUtcMonth(y, qStartMonth - 1);
+    const prevEndCand = new Date(prevStart.getTime() + daysElapsed * 86_400_000);
+    const prevEnd = prevEndCand > prevMaxEnd ? prevMaxEnd : prevEndCand;
+    return {
+      dateFrom: isoDate(curStart),
+      dateTo: isoDate(curEnd),
+      prevDateFrom: isoDate(prevStart),
+      prevDateTo: isoDate(prevEnd),
+      isIncompleteCurrentMonth: dom < endOfUtcMonth(y, m).getUTCDate(),
+      explanation: `Cari çeyrek başından bugüne (${isoDate(curStart)} → ${isoDate(curEnd)}) verisi, önceki çeyreğin eşdeğer gün sayısı (${isoDate(prevStart)} → ${isoDate(prevEnd)}) ile karşılaştırılır.`,
     };
   }
 
@@ -869,7 +888,7 @@ export class AdminFounderAnalyticsController {
           nonRecurring: decStr(v.nonRecurring),
           total: decStr(v.recurring.plus(v.nonRecurring)),
         }))
-        .sort((a, b) => Number(b.total) - Number(a.total))
+        .sort((a, b) => D(b.total).comparedTo(D(a.total)))
         .slice(0, 50);
       const attributionCoveragePct = curRevTotal.gt(0)
         ? decStr(allocatedTotal.div(curRevTotal).mul(100), 2)
@@ -1974,8 +1993,33 @@ export class AdminFounderAnalyticsController {
           ytdCashOutflow: hasLedger ? decStr(ytdCashOut) : null,
           ytdNetCashFlow: hasLedger ? decStr(ytdCashIn.minus(ytdCashOut)) : null,
           operatingMarginOnRecognizedRevenuePct: actualOperatingMarginPct,
+          marginReconciliation: {
+            recognizedRevenueMargin: {
+              value: actualOperatingMarginPct,
+              denominatorLabel: 'Tahakkuk Eden Net Gelir',
+              denominatorValue: hasLedger ? decStr(curRevTotal) : null,
+              formula: '(operatingRevenueTotal - bookedExpensesTotal) / operatingRevenueTotal * 100',
+            },
+            contractedMrrMargin: {
+              value: saasReport.operatingMarginPct.value,
+              denominatorLabel: 'Sözleşmeli MRR',
+              denominatorValue: saasReport.contractedMrr.value,
+              formula: '(contractedMrr - directCogs - operatingExpenses) / contractedMrr * 100',
+            },
+            note: 'Tahakkuk marjı ile sözleşmeli SaaS MRR marjı farklı paydalar kullandığı için birbirinin yerine kullanılmaz.',
+          },
           breakEvenCustomers: saasReport.breakEvenCustomers,
           waterfall: profitabilityWaterfall,
+        },
+        financialReconciliation: {
+          grossMinusRefundsEqualsNet: curGrossRev.minus(D(curLedger.refundRow?.revenue_refunds ?? '0')).eq(curRevTotal) || q.revenueCategory !== 'ALL',
+          grossMinusRefundsVariance: q.revenueCategory === 'ALL' ? decStr(curGrossRev.minus(D(curLedger.refundRow?.revenue_refunds ?? '0')).minus(curRevTotal)) : '0.00',
+          revenueMinusExpensesEqualsOperatingResult: curRevTotal.minus(curExpTotal).eq(curNetOp),
+          cashIdentityHolds: openCash.plus(cashIn).minus(cashOut).eq(closingCash),
+          cashIdentityVariance: decStr(openCash.plus(cashIn).minus(cashOut).minus(closingCash)),
+          founderFundingExcludedFromRevenue: true,
+          tenantGmvExcludedFromRevenue: true,
+          linkedMeterEventsExcluded: linkedMeterCount,
         },
         cashFlow: {
           openingBalance: hasLedger ? decStr(openCash) : null,

@@ -273,8 +273,33 @@ export interface FounderAnalyticsPayload {
     ytdCashOutflow: string | null;
     ytdNetCashFlow: string | null;
     operatingMarginOnRecognizedRevenuePct: string | null;
+    marginReconciliation?: {
+      recognizedRevenueMargin: {
+        value: string | null;
+        denominatorLabel: string;
+        denominatorValue: string | null;
+        formula: string;
+      };
+      contractedMrrMargin: {
+        value: string | null;
+        denominatorLabel: string;
+        denominatorValue: string | null;
+        formula: string;
+      };
+      note: string;
+    };
     breakEvenCustomers: { value: string | null; status: string; reason?: string; modeled?: boolean };
     waterfall: WaterfallStep[];
+  };
+  financialReconciliation?: {
+    grossMinusRefundsEqualsNet: boolean;
+    grossMinusRefundsVariance: string;
+    revenueMinusExpensesEqualsOperatingResult: boolean;
+    cashIdentityHolds: boolean;
+    cashIdentityVariance: string;
+    founderFundingExcludedFromRevenue: boolean;
+    tenantGmvExcludedFromRevenue: boolean;
+    linkedMeterEventsExcluded: number;
   };
   cashFlow: {
     openingBalance: string | null;

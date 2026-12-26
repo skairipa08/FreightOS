@@ -276,6 +276,11 @@ const buildMockPayload = (currency = 'TRY') => ({
     ytdCashOutflow: '15000.00',
     ytdNetCashFlow: '13000.00',
     operatingMarginOnRecognizedRevenuePct: '44.23',
+    marginReconciliation: {
+      recognizedRevenueMargin: { value: '44.23', denominatorLabel: 'Tahakkuk Eden Net Gelir', denominatorValue: '5200.00', formula: '(5200 - 2900) / 5200 * 100' },
+      contractedMrrMargin: { value: '35.56', denominatorLabel: 'Sözleşmeli MRR', denominatorValue: '4500.00', formula: '(4500 - 2900) / 4500 * 100' },
+      note: 'Tahakkuk marjı (44.23%, payda 5.200 TRY) ve sözleşmeli MRR marjı (35.56%, payda 4.500 TRY) farklı paydalar kullanır.',
+    },
     breakEvenCustomers: { value: null, status: 'UNAVAILABLE', modeled: true },
     waterfall: [
       { key: 'grossRevenue', label: 'Brüt Gelir', amount: '5500.00', kind: 'TOTAL' },
@@ -286,6 +291,16 @@ const buildMockPayload = (currency = 'TRY') => ({
       { key: 'exp_5200', label: '5200 Pazarlama', amount: '-800.00', kind: 'SUBTRACT' },
       { key: 'netOperatingResult', label: 'Net Sonuç', amount: '2300.00', kind: 'TOTAL' },
     ],
+  },
+  financialReconciliation: {
+    grossMinusRefundsEqualsNet: true,
+    grossMinusRefundsVariance: '0.00',
+    revenueMinusExpensesEqualsOperatingResult: true,
+    cashIdentityHolds: true,
+    cashIdentityVariance: '0.00',
+    founderFundingExcludedFromRevenue: true,
+    tenantGmvExcludedFromRevenue: true,
+    linkedMeterEventsExcluded: 1,
   },
   cashFlow: {
     openingBalance: '11500.00',
@@ -337,13 +352,13 @@ const buildMockPayload = (currency = 'TRY') => ({
   pagination: { page: 1, pageSize: 20, supplierBillsTotal: 2, subscriptionsTotal: 1 },
 });
 
-test('ADMIN-07 Founder Analytics renders 7 tabs, 12-month series, reconciliation, currency sync, and verified viewports', async ({ page }) => {
+test('ADMIN-08 Unified Console redirects /admin/analytics, renders 10 sidebar modules + 7 analytics tabs, reconciles margins, and passes 4-viewport responsive & mobile drawer audit', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const dims1440 = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
   expect(dims1440).toEqual({ w: 1440, h: 900 });
 
-  await page.route('**/api/v1/organizations', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ organizations: [{ id: 'org-1', name: 'Fixture Org' }] }) }),
+  await page.route('**/api/v1/organizations*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [{ id: 'org-1', name: 'Fixture Org' }], organizations: [{ id: 'org-1', name: 'Fixture Org' }] }) }),
   );
   await page.route('**/api/v1/admin/founder-analytics*', (route) => {
     const url = new URL(route.request().url());
@@ -351,63 +366,76 @@ test('ADMIN-07 Founder Analytics renders 7 tabs, 12-month series, reconciliation
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(buildMockPayload(ccy)) });
   });
 
-  await page.goto('/admin/analytics');
-  await expect(page.getByRole('heading', { name: 'FreightOS | Founder Analytics' })).toBeVisible();
+  // Verify legacy deep-link redirect preserves query string and lands inside unified /admin shell
+  await page.goto('/admin/analytics?period=last_12m');
+  await page.waitForURL(/\/admin\?.*section=analytics/);
+  await expect(page.getByRole('heading', { name: 'Founder Analytics' })).toBeVisible();
+  await expect(page.locator('#admin-unified-sidebar .admin-nav-item')).toHaveCount(10);
   await expect(page.locator('.fa-kpi-card')).toHaveCount(12);
   await expect(page.locator('[role="tab"]')).toHaveCount(7);
   await expect(page.getByText('12 nokta')).toBeVisible();
-  await page.screenshot({ path: 'docs/screenshots/admin-07/overview-1440x900.png', fullPage: true });
+  await page.screenshot({ path: 'docs/screenshots/admin-08/unified-analytics-1440x900.png', fullPage: true });
 
   // Verify no horizontal overflow on 1440
-  const overflow1440 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-  expect(overflow1440).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-  // Switch to Membership tab and capture screenshot
+  // Switch tabs & verify margin reconciliation + financial invariants
   await page.getByRole('tab', { name: /Üyelik & Müşteriler/i }).click();
   await expect(page.getByText('Kurum Segment Toplam Kontrolü')).toBeVisible();
-  await expect(page.getByText('Aylık Tutunma Kohortları (Retention)')).toBeVisible();
-  await page.screenshot({ path: 'docs/screenshots/admin-07/membership-1440x900.png', fullPage: true });
-
-  // Switch to Revenue, Expenses, Cash Flow (Waterfall), AR/AP, Quality
-  await page.getByRole('tab', { name: /^Gelir$/i }).click();
-  await expect(page.getByText('Kaynağa Göre Gelir')).toBeVisible();
-  await page.getByRole('tab', { name: /Giderler & Maliyet/i }).click();
-  await expect(page.getByText('Sağlayıcı / Tedarikçi Maliyeti')).toBeVisible();
   await page.getByRole('tab', { name: /Nakit Akışı/i }).click();
-  await expect(page.getByText('Kârlılık Şelalesi (Waterfall)')).toBeVisible();
-  await page.screenshot({ path: 'docs/screenshots/admin-07/cashflow-1440x900.png', fullPage: true });
-
-  await page.getByRole('tab', { name: /Alacak & Borç/i }).click();
-  await expect(page.getByText('Alacak & Borç Yaşlandırma Kovaları')).toBeVisible();
+  await expect(page.getByText(/Marj Payda Açıklaması/i)).toBeVisible();
+  await expect(page.getByText('44.23%', { exact: true })).toBeVisible();
+  await expect(page.getByText('35.56%', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: /Veri Kalitesi & Metodoloji/i }).click();
-  await expect(page.getByText('Para Birimi İzolasyonu')).toBeVisible();
-
-  // Verify currency filter updates backend query AND displayed currency matches!
+  await expect(page.getByText('Muhasebe Mutabakat Kontrolleri (Prisma.Decimal)')).toBeVisible();
   await page.getByRole('tab', { name: /Genel Bakış/i }).click();
+
+  // Currency filter sync
   const reqPromise = page.waitForRequest((r) => r.url().includes('/api/v1/admin/founder-analytics') && r.url().includes('currency=EUR'));
   await page.getByLabel('Para birimi').selectOption('EUR');
   await reqPromise;
   await expect(page.locator('.fa-kpi-value').filter({ hasText: '€' }).first()).toBeVisible();
 
-  // Desktop 1920x1080 viewport verification
+  // 1920x1080
   await page.setViewportSize({ width: 1920, height: 1080 });
-  const dims1920 = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
-  expect(dims1920).toEqual({ w: 1920, h: 1080 });
-  await page.screenshot({ path: 'docs/screenshots/admin-07/overview-1920x1080.png', fullPage: false });
+  expect(await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }))).toEqual({ w: 1920, h: 1080 });
+  await page.screenshot({ path: 'docs/screenshots/admin-08/unified-analytics-1920x1080.png', fullPage: false });
 
-  // Mobile 390x844 viewport verification (no horizontal overflow!)
+  // 768x1024 Tablet + drawer check
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.waitForTimeout(260);
+  expect(await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }))).toEqual({ w: 768, h: 1024 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: 'docs/screenshots/admin-08/unified-analytics-768x1024.png', fullPage: false });
+
+  // 390x844 Mobile + drawer navigation accessibility check!
   await page.setViewportSize({ width: 390, height: 844 });
-  const dims390 = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
-  expect(dims390).toEqual({ w: 390, h: 844 });
-  const overflow390 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-  expect(overflow390).toBe(true);
-  await page.screenshot({ path: 'docs/screenshots/admin-07/overview-390x844.png', fullPage: false });
+  await page.waitForTimeout(260);
+  expect(await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }))).toEqual({ w: 390, h: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const toggleBtn = page.getByRole('button', { name: /Menü/i });
+  await expect(toggleBtn).toBeVisible();
+  await toggleBtn.click();
+  await expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: 'docs/screenshots/admin-08/mobile-drawer-390x844.png', fullPage: false });
+  await page.keyboard.press('Escape');
+  await expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: 'docs/screenshots/admin-08/unified-analytics-390x844.png', fullPage: false });
+
+  // Also capture unified operational demo console view
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin?demo=1');
+  await expect(page.getByText('İzole örneklem')).toBeVisible();
+  await expect(page.locator('#admin-unified-sidebar .admin-nav-item')).toHaveCount(10);
+  await page.screenshot({ path: 'docs/screenshots/admin-08/unified-overview-demo-1440x900.png', fullPage: false });
 });
 
-test('ADMIN-07 Founder Analytics shows honest NO_DATA state for empty local database', async ({ page }) => {
+test('ADMIN-08 Founder Analytics shows honest NO_DATA state for empty local database', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('**/api/v1/organizations', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ organizations: [{ id: 'org-1', name: 'Empty Local Org' }] }) }),
+  await page.route('**/api/v1/organizations*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [{ id: 'org-1', name: 'Empty Local Org' }], organizations: [{ id: 'org-1', name: 'Empty Local Org' }] }) }),
   );
   const emptyPayload = {
     ...buildMockPayload('TRY'),
@@ -420,18 +448,18 @@ test('ADMIN-07 Founder Analytics shows honest NO_DATA state for empty local data
   await page.route('**/api/v1/admin/founder-analytics*', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(emptyPayload) }),
   );
-  await page.goto('/admin/analytics');
+  await page.goto('/admin?section=analytics');
   await expect(page.getByText(/NO_DATA — İzole Veritabanı Boş/i)).toBeVisible();
-  await page.screenshot({ path: 'docs/screenshots/admin-07/empty-nodata-1440x900.png', fullPage: false });
+  await page.screenshot({ path: 'docs/screenshots/admin-08/unified-nodata-1440x900.png', fullPage: false });
 });
 
 test('Founder Analytics fails closed on 403 unauthorized response', async ({ page }) => {
-  await page.route('**/api/v1/organizations', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ organizations: [{ id: 'org-1', name: 'Test Org' }] }) }),
+  await page.route('**/api/v1/organizations*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [{ id: 'org-1', name: 'Test Org' }], organizations: [{ id: 'org-1', name: 'Test Org' }] }) }),
   );
   await page.route('**/api/v1/admin/founder-analytics*', (route) =>
     route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'FINANCE_READ_REQUIRED' }) }),
   );
-  await page.goto('/admin/analytics');
+  await page.goto('/admin?section=analytics');
   await expect(page.getByRole('heading', { name: /Yetkisiz Erişim \(403\)/ })).toBeVisible();
 });

@@ -23,13 +23,13 @@ test('isolated terminal filters, directional map, tonnes switch and saved split'
   await page.getByRole('button', { name: /GPS/ }).click();
   await expect(page.getByText('Rızalı GPS gözlemi yok · UNAVAILABLE')).toBeVisible();
   await page.locator('.atlas text').filter({ hasText: 'Ankara' }).click();
-  await expect(page.locator('aside')).toContainText('Giden');
+  await expect(page.locator('.west aside')).toContainText('Giden');
   await page.getByRole('button', { name: 'Temizle' }).click();
   await page.getByRole('button', { name: 'Ton', exact: true }).click();
   await expect(page.getByText('Ölçüt: Bilinen ton')).toBeVisible();
   await page.getByLabel('Ürün', { exact: true }).selectOption('Zeytinyağı · Natürel sızma zeytinyağı');
   await expect(page.locator('.line')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Yük zekâsı' }).click();
+  await page.getByRole('button', { name: 'Yük zekâsı', exact: true }).click();
   await expect(page.getByText('Harici kıyas (EXTERNAL_BENCHMARK · ayrı tutulur)')).toBeVisible();
   await page.getByRole('slider').press('ArrowRight');
   await page.reload();
