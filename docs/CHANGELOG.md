@@ -135,3 +135,7 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 ## [ADMIN-08 · Final Birleşik Admin Konsolu](ADMIN-08-REPORT.md) · 2026-12-26
 
 `codex/admin-final-console` dalıyla `ADMIN-01..07` zinciri konsolide edildi; `/admin` tek birleşik kenar çubuklu konsola (10 gerçek modül, mobil çekmece, lazy-loaded 7 sekmeli `FounderAnalyticsView`, `/admin/analytics` sorgu korumalı yönlendirmesi) dönüştürüldü. `35.56%` vs `44.23%` faaliyet marjı paydaları (`marginReconciliation`), `qtd` karşılaştırması ve `financialReconciliation` (`Prisma.Decimal`) değişmezleri eklendi.
+
+## [ADMIN-08-FIX · Bağımsız Denetim Düzeltmeleri](ADMIN-08-REPORT.md) · 2026-12-26
+
+`codex/admin-final-console` (**PR #76**) üzerinde segment/gelir/gider filtre tutarlılığı, filtrelenmemiş şirket geneli SaaS birim ekonomisi, para biriminden bağımsız `activePaidOrgs`/`freeOrgs`, bağımsız Hesap `1000` defter bakiyesi + `cash_date IS NULL` mutabakatı (`formulaIdentities` vs `independentReconciliations`), üyelik geçmişinde dahili admin dışlama, ön yüz yükleme/ağ-hatası bayat veri koruması ve `admin-dev.ps1` doğrudan Chrome başlatma tamamlandı. PR `#66` (`codex/admin-01`) **PR #76** lehine kapatıldı.

@@ -1,7 +1,8 @@
 param(
   [ValidateSet('start', 'stop', 'status')]
   [string]$Action = 'start',
-  [switch]$NoBrowser
+  [switch]$NoBrowser,
+  [switch]$Demo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -198,10 +199,20 @@ if (-not $healthy) {
   exit 3
 }
 
+$targetUrl = if ($Demo) { "http://localhost:$AdminWebPort/admin?demo=1" } else { "http://localhost:$AdminWebPort/admin" }
 Write-Host "ADMIN HAZIR (worktree: $Root):"
-Write-Host "  Demo:        http://localhost:$AdminWebPort/admin?demo=1"
 Write-Host "  Canli (MFA): http://localhost:$AdminWebPort/admin"
+Write-Host "  Demo:        http://localhost:$AdminWebPort/admin?demo=1"
 if (-not $NoBrowser) {
-  Start-Process "http://localhost:$AdminWebPort/admin?demo=1" | Out-Null
+  $chrome = @(
+    "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+    "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"
+    "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
+  ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+  if ($chrome) {
+    Start-Process -FilePath $chrome -ArgumentList @($targetUrl) | Out-Null
+  } else {
+    Start-Process $targetUrl | Out-Null
+  }
 }
 exit 0

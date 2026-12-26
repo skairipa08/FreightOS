@@ -133,11 +133,18 @@ export function FounderAnalyticsView({
   const [localOrgId, setLocalOrgId] = useState('');
   const [orgs, setOrgs] = useState<Array<{ id: string; name: string }>>([]);
   const [data, setData] = useState<FounderAnalyticsPayload | null>(null);
-  const [loading, setLoading] = useState(!demo);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string>('');
+  const [orgsEmpty, setOrgsEmpty] = useState(false);
+  const [errorState, setErrorState] = useState<{ key: string; code: string } | null>(null);
+  const [orgErrorCode, setOrgErrorCode] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const effectiveOrgId = orgIdOverride || localOrgId;
+  const currentRequestKey = `${effectiveOrgId}|${period}|${dateFrom}|${dateTo}|${currency}|${granularity}|${segment}|${revenueCategory}|${expenseCategory}|${page}|${refreshTick}`;
+  const errorCode = orgErrorCode ?? (errorState && errorState.key === currentRequestKey ? errorState.code : null);
+  const isWaitingForCustomDates = period === 'custom' && (!dateFrom || !dateTo);
+  const isStaleForCurrentFilters = Boolean(data) && loadedKey !== currentRequestKey && !isWaitingForCustomDates;
+  const isFetching = !demo && !orgsEmpty && !isWaitingForCustomDates && loadedKey !== currentRequestKey && !errorCode;
 
   useEffect(() => {
     if (demo || orgIdOverride) return;
@@ -147,16 +154,16 @@ export function FounderAnalyticsView({
         const list = body.organizations ?? body.items ?? [];
         setOrgs(list);
         if (list[0]) setLocalOrgId(list[0].id);
-        else setLoading(false);
+        else setOrgsEmpty(true);
       })
       .catch((st) => {
-        setErrorCode(String(st));
-        setLoading(false);
+        setOrgErrorCode(String(st));
+        setOrgsEmpty(true);
       });
   }, [demo, orgIdOverride]);
 
   useEffect(() => {
-    if (demo || !effectiveOrgId || (period === 'custom' && (!dateFrom || !dateTo))) return;
+    if (demo || !effectiveOrgId || isWaitingForCustomDates) return;
     const ctrl = new AbortController();
     const params = new URLSearchParams({
       period,
@@ -178,23 +185,28 @@ export function FounderAnalyticsView({
       signal: ctrl.signal,
     })
       .then(async (res) => {
+        if (ctrl.signal.aborted) return;
         if (!res.ok) {
           setData(null);
-          setErrorCode(String(res.status));
+          setLoadedKey('');
+          setErrorState({ key: currentRequestKey, code: String(res.status) });
         } else {
           const json = (await res.json()) as FounderAnalyticsPayload;
-          setErrorCode(null);
+          if (ctrl.signal.aborted) return;
+          setErrorState(null);
           setData(json);
+          setLoadedKey(currentRequestKey);
         }
       })
       .catch((err) => {
-        if ((err as { name?: string })?.name !== 'AbortError') setErrorCode('NETWORK');
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if ((err as { name?: string })?.name !== 'AbortError') {
+          setData(null);
+          setLoadedKey('');
+          setErrorState({ key: currentRequestKey, code: 'NETWORK' });
+        }
       });
     return () => ctrl.abort();
-  }, [demo, effectiveOrgId, period, currency, granularity, segment, revenueCategory, expenseCategory, page, dateFrom, dateTo, refreshTick]);
+  }, [demo, effectiveOrgId, isWaitingForCustomDates, period, currency, granularity, segment, revenueCategory, expenseCategory, page, dateFrom, dateTo, refreshTick, currentRequestKey]);
 
   const hasCustomFilters =
     period !== 'last_12m' ||
@@ -214,12 +226,10 @@ export function FounderAnalyticsView({
     setDateFrom('');
     setDateTo('');
     setPage(1);
-    setLoading(true);
   };
 
   const handleRefresh = () => {
     if (demo) return;
-    setLoading(true);
     setRefreshTick((t) => t + 1);
   };
 
@@ -371,7 +381,7 @@ export function FounderAnalyticsView({
             <button className="fa-btn" type="button" onClick={handleExportTrendsCsv} disabled={!data || data.monthlyTrends.length === 0}>
               <Download size={13} /> CSV
             </button>
-            <button className="fa-btn primary" type="button" onClick={handleRefresh} disabled={loading}>
+            <button className="fa-btn primary" type="button" onClick={handleRefresh} disabled={isFetching}>
               <RefreshCw size={13} /> Yenile
             </button>
           </div>
@@ -448,19 +458,32 @@ export function FounderAnalyticsView({
             </button>
           )}
           <span className="fa-freshness">
-            {data ? `Güncel: ${data.asOf.slice(0, 19).replace('T', ' ')} UTC` : loading ? 'Yükleniyor...' : 'Veri yok'}
+            {data && !isStaleForCurrentFilters
+              ? `Güncel: ${data.asOf.slice(0, 19).replace('T', ' ')} UTC`
+              : isFetching
+                ? 'Yükleniyor...'
+                : 'Veri yok'}
           </span>
         </section>
 
         {errorCode && errorCode !== '401' && errorCode !== '403' && (
           <div className="fa-banner error" role="alert">
-            Analitik verisi alınamadı (Hata: {errorCode}). Lütfen oturum ve veritabanı bağlantısını kontrol edin.
+            Analitik verisi alınamadı (Hata: {errorCode}). Eski veriler temizlendi; lütfen oturum ve veritabanı bağlantısını kontrol edin.
           </div>
         )}
 
-        {!data && loading && <SkeletonDashboard />}
+        {(isFetching || isStaleForCurrentFilters) && !errorCode && (
+          <div aria-live="polite">
+            {isStaleForCurrentFilters && (
+              <div className="fa-banner nodata" role="status">
+                <span><strong>Filtreler uygulanıyor:</strong> Seçili yeni filtreler için güncel veriler alınıyor…</span>
+              </div>
+            )}
+            <SkeletonDashboard />
+          </div>
+        )}
 
-        {data && (
+        {data && !isFetching && !isStaleForCurrentFilters && !errorCode && (
           <>
             {data.dataStatus === 'NO_DATA' ? (
               <div className="fa-banner nodata" role="status">
@@ -695,7 +718,14 @@ export function FounderAnalyticsView({
                     { l: 'MAU (30g)', v: formatNum(data.growth.mau) },
                     { l: 'Yeni Kayıt (Dönem)', v: formatNum(data.growth.newRegistrationsInPeriod) },
                     { l: 'Yeni Kurum (Dönem)', v: formatNum(data.growth.newOrgsInPeriod) },
-                    { l: 'Ücretli Kurum', v: formatNum(data.subscriptions.activePaidOrgs) },
+                    {
+                      l: 'Ücretli Kurum',
+                      v:
+                        data.subscriptions.activePaidOrgsInCurrency !== undefined &&
+                        data.subscriptions.activePaidOrgsInCurrency !== data.subscriptions.activePaidOrgs
+                          ? `${formatNum(data.subscriptions.activePaidOrgs)} (${data.subscriptions.activePaidOrgsInCurrency} ${data.currency})`
+                          : formatNum(data.subscriptions.activePaidOrgs),
+                    },
                     { l: 'Ücretsiz Kurum', v: formatNum(data.subscriptions.freeOrgs) },
                     { l: 'Askıya/Pasif Hesap', v: formatNum(data.membership.disabledAccounts + data.membership.unverifiedAccounts) },
                     { l: 'Üyelik Giriş (Dönem)', v: data.growth.joinedInPeriod !== null && data.growth.joinedInPeriod !== undefined ? formatNum(data.growth.joinedInPeriod) : 'UNAVAILABLE' },
@@ -1488,19 +1518,26 @@ export function FounderAnalyticsView({
 
                 {data.financialReconciliation && (
                   <>
-                    <div className="fa-section-title">Muhasebe Mutabakat Kontrolleri (Prisma.Decimal)</div>
+                    <div className="fa-section-title">Bağımsız Muhasebe Mutabakatı vs Formül Özdeşlikleri (Prisma.Decimal)</div>
                     <div className="fa-recon-grid">
                       <div className="fa-recon-card">
-                        <h4>Brüt − İade = Net Gelir</h4>
-                        <div>Durum: <b>{data.financialReconciliation.grossMinusRefundsEqualsNet ? 'DOĞRULANDI' : 'SAPMA'}</b> (Fark: {data.financialReconciliation.grossMinusRefundsVariance})</div>
+                        <h4>Bağımsız: Hesap 1000 Defter Bakiyesi</h4>
+                        <div>Durum: <b>{data.financialReconciliation.independentReconciliations?.cashBalanceVsAccount1000Ledger.status ?? (data.financialReconciliation.cashIdentityHolds ? 'RECONCILED' : 'VARIANCE')}</b> (Fark: {data.financialReconciliation.cashIdentityVariance})</div>
+                        <div>Defter: <b>{formatMoney(data.financialReconciliation.actualAccount1000LedgerBalance ?? data.cashFlow.closingBalance, data.currency)}</b> · Hesaplanan: <b>{formatMoney(data.financialReconciliation.computedClosingCashBalance ?? data.cashFlow.closingBalance, data.currency)}</b></div>
+                        <div>cash_date eksik satır: <b>{data.financialReconciliation.unpostedCashDateLinesCount ?? 0}</b></div>
                       </div>
                       <div className="fa-recon-card">
-                        <h4>Açılış + Giriş − Çıkış = Kapanış</h4>
-                        <div>Durum: <b>{data.financialReconciliation.cashIdentityHolds ? 'DOĞRULANDI' : 'SAPMA'}</b> (Fark: {data.financialReconciliation.cashIdentityVariance})</div>
+                        <h4>Bağımsız: Brüt − Kategori İadesi = Net</h4>
+                        <div>Durum: <b>{data.financialReconciliation.independentReconciliations?.grossMinusCategoryRefundsVsNet.status ?? (data.financialReconciliation.grossMinusRefundsEqualsNet ? 'RECONCILED' : 'VARIANCE')}</b> (Fark: {data.financialReconciliation.grossMinusRefundsVariance})</div>
+                        <div>{data.financialReconciliation.independentReconciliations?.grossMinusCategoryRefundsVsNet.note ?? ''}</div>
                       </div>
                       <div className="fa-recon-card">
-                        <h4>Gelir − Gider = Faaliyet Sonucu</h4>
-                        <div>Durum: <b>{data.financialReconciliation.revenueMinusExpensesEqualsOperatingResult ? 'DOĞRULANDI' : 'SAPMA'}</b> · GMV &amp; kurucu fonlaması hariç</div>
+                        <h4>Formül Özdeşliği &amp; Kapsam</h4>
+                        <div>Gelir − Gider = Faaliyet: <b>{data.financialReconciliation.revenueMinusExpensesEqualsOperatingResult ? 'DOĞRULANDI' : 'SAPMA'}</b></div>
+                        <div>GMV &amp; kurucu fonlaması hariç · Bağlı meter hariç: <b>{data.financialReconciliation.linkedMeterEventsExcluded}</b></div>
+                        {(data.revenue.unallocatedPlatformRevenueExcludedBySegment !== '0.00' || data.expenses.unallocatedPlatformExpensesExcludedBySegment !== '0.00') && (
+                          <div>Segment dışı atanmamış: Gelir <b>{formatMoney(data.revenue.unallocatedPlatformRevenueExcludedBySegment ?? '0.00', data.currency)}</b> · Gider <b>{formatMoney(data.expenses.unallocatedPlatformExpensesExcludedBySegment ?? '0.00', data.currency)}</b></div>
+                        )}
                       </div>
                     </div>
                   </>

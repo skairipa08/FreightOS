@@ -978,3 +978,12 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Doğrulama:** Migration **43/43** eşit (`freightos` boş, `freightos_test` fikstür); API `tsc`/`lint`/birim+entegrasyon **6/6 PASS**; Web `eslint`/`next build` **58/58**; Playwright E2E `admin.spec.ts` + `admin-analytics.spec.ts` **5/5 PASS** (4 viewport + mobil çekmece + `NO_DATA` + `403`); `CLEAN_NO_UNSAFE_SINK`.
 - **Karar:** Final PR incelemesi **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
 - **Ayrıntılar:** [docs/ADMIN-08-REPORT.md](docs/ADMIN-08-REPORT.md).
+
+
+### 2026-12-26T15:36:00+03:00 · Antigravity · ADMIN-08-FIX Independent Audit Corrections · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-final-console` → mevcut taslak **PR #76** (`main`'e birleştirme, dağıtım veya kapı aktivasyonu yapılmadı). Superseded PR **#66** (ve `#69–#73`) kapatıldı; PR `#67`/`#68` dokunulmadı.
+- **Kapatılan Bulgular:** (1) `q.segment` tüm üyelik, tarihçe, büyüme, defter, `refundRow`, `revByOrgRows` ve abonelik sorgularına uygulandı; atanmamış platform satırları ayrı raporlandı; (2) `unfilteredCompanyLedger` ile gider filtresinin SaaS birim ekonomisini bozması engellendi; (3) `SAAS`/`USAGE`/`OTHER` gelir filtreleri ve kategori-özel iade mutabakatı düzeltildi (zorlama `true` / sabit `'0.00'` kaldırıldı); (4) `activePaidOrgs`/`freeOrgs` para biriminden bağımsız ayrıldı (`activePaidOrgsInCurrency` eklendi); (5) bağımsız Hesap `1000` defter bakiyesi ve `unpostedCashDateLinesCount` kontrolü eklendi (`formulaIdentities` vs `independentReconciliations`); (6) `admin_membership_history_v1` sorgularında dahili admin dışlandı; (7) `founder-analytics-view.tsx` `currentRequestKey`/`loadedKey`/`errorState` bayat-veri koruması eklendi; (8) `infrastructure/admin-dev.ps1` doğrudan Google Chrome başlatacak şekilde güncellendi.
+- **Doğrulama:** Migration **43/43** (`freightos` ve `freightos_test`), PowerShell AST OK, API `typecheck`/`tsc`/`lint` **0 hata**, Web `eslint`/`next build` **58/58 PASS**, API birim+entegrasyon **6/6 PASS** (`freightos_test` üzerinde gerçek `cash_date IS NULL` kalıntıları bağımsız kontrolde `VARIANCE` olarak yakalandı), Playwright E2E **6/6 PASS**, `SECRET_SCAN_CLEAN`.
+- **Karar:** Final PR #76 kurucu onayına hazır (**GO**) · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-08-REPORT.md](docs/ADMIN-08-REPORT.md).

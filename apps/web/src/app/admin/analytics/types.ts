@@ -150,6 +150,7 @@ export interface FounderAnalyticsPayload {
   };
   subscriptions: {
     activePaidOrgs: number;
+    activePaidOrgsInCurrency?: number;
     freeOrgs: number;
     activeSoloPrograms: number;
     activePilotPrograms: number;
@@ -199,6 +200,7 @@ export interface FounderAnalyticsPayload {
     deferredRecognizedTotal: string;
     attributionCoveragePct: string | null;
     unallocatedRevenue: string;
+    unallocatedPlatformRevenueExcludedBySegment?: string;
     byAccount: Array<{ code: string; name: string; amount: string }>;
     bySource?: Array<{ source: string; label: string; amount: string | null; status: string; reason?: string; recurring: boolean }>;
     byCustomer?: Array<{ organizationRef: string; segment: string; recurring: string; nonRecurring: string; total: string }>;
@@ -211,6 +213,8 @@ export interface FounderAnalyticsPayload {
     ytdExpensesTotal?: string | null;
     expenseDelta?: { deltaAbs: string | null; deltaPct: string | null };
     byAccount: Array<{ code: string; name: string; amount: string; costNature?: string }>;
+    unallocatedPlatformExpensesExcludedBySegment?: string;
+    supplierAndMeterSegmentScope?: string;
     byMonthByAccount?: Array<{ period: string; code: string; amount: string }>;
     bySupplier?: Array<{
       provider: string;
@@ -297,6 +301,30 @@ export interface FounderAnalyticsPayload {
     revenueMinusExpensesEqualsOperatingResult: boolean;
     cashIdentityHolds: boolean;
     cashIdentityVariance: string;
+    actualAccount1000LedgerBalance?: string;
+    computedClosingCashBalance?: string;
+    unpostedCashDateLinesCount?: number;
+    formulaIdentities?: {
+      revenueMinusExpensesEqualsOperatingResult: boolean;
+      openingPlusInflowMinusOutflowEqualsComputedClosing: boolean;
+    };
+    independentReconciliations?: {
+      cashBalanceVsAccount1000Ledger: {
+        status: 'RECONCILED' | 'VARIANCE';
+        computedClosing: string;
+        actualLedgerBalance: string;
+        variance: string;
+        unpostedCashDateLinesCount: number;
+      };
+      grossMinusCategoryRefundsVsNet: {
+        status: 'RECONCILED' | 'VARIANCE';
+        grossRevenue: string;
+        categoryRefunds: string;
+        netRevenue: string;
+        variance: string;
+        note: string;
+      };
+    };
     founderFundingExcludedFromRevenue: boolean;
     tenantGmvExcludedFromRevenue: boolean;
     linkedMeterEventsExcluded: number;
@@ -343,6 +371,7 @@ export interface FounderAnalyticsPayload {
     missingFinancialRecords: boolean;
     unknownServiceCostEvents: number;
     unallocatedRevenue: string;
+    unallocatedPlatformRevenueExcludedBySegment?: string;
     unreconciledSupplierBills: number;
     missingMembershipHistoryCoverage: boolean;
     currencyConversionLimitations: string | null;

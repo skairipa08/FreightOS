@@ -4,6 +4,7 @@
 - **Eski yığınlanmış PR'lar:** `#66` (`codex/admin-01`)..`#73` (`codex/admin-06-founder-analytics`) tek final PR altında konsolide edilir; ilgisiz PR **#67** (AI) ve **#68** (harita) ile diğer çalışma ağaçlarına dokunulmadı.
 - **Migration eşitliği:** **43/43** (`freightos` ve `freightos_test`; yeni migration eklenmedi, tüm mevcut checksum'lar korundu).
 - **Karar:** Yerel & Final PR incelemesi **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Eski PR temizliği:** PR **#66** (`1f67edfacc1f295f4603e8f6851876f2d0638288`) ve PR **#69–#73**'ün tamamı `codex/admin-final-console` geçmişinde doğrulandıktan sonra **PR #76** lehine `superseded` notuyla kapatıldı. PR **#67** (AI) ve **#68** (harita) ile ilgisiz worktree'lere dokunulmadı.
 
 ## 1. Tek Birleşik Admin Konsolu (`/admin`)
 
@@ -87,3 +88,25 @@ Gerçek uygulama veritabanı boştur; `/admin?section=analytics` çalışma anı
 - Tarihsel `BillingEntry` MRR anlık görüntü tablosu (tarihsel SaaS churn/NRR/GRR `UNAVAILABLE`).
 - Ticari canlı rota/trafik/hava API anahtarları (`BLOCKED_EXTERNAL_PROVIDER`).
 - Gerçek müşteri/iş verisi yok ve hukuki/KVKK onayları beklemede (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+## 7. ADMIN-08-FIX — Bağımsız Denetim Düzeltmeleri (PR #76)
+
+`codex/admin-final-console` dalında aynı **PR #76** güncellenerek bağımsız kaynak denetimindeki 7 kusur ve başlatıcı UX düzeltmesi kapatıldı:
+
+1. **Segment filtresi (P1):** `q.segment` (`ALL`, `CARRIER`, `SHIPPER`, `FORWARDER`, `MULTI_ACTIVITY`) artık üyelik KPI'larına (`User`, `OrganizationMembership`, `roleDistribution`, `Organization`, `Driver`), büyüme/MAU/kohort sorgularına, `admin_membership_history_v1` sorgularına, gelir/gider muhasebe satırlarına (`revByAcct`, `expByAcct`, `refundRow`, `revTaxRows`, `revByOrgRows`, `revMonthly`, `expByMonthAcctRows`) ve abonelik metriklerine tutarlı biçimde uygulanır. `refundRow` nakit iadeleri (`1000`) ve `revByOrgRows` yalnızca ilgili segmentle eşleşen satırlara bağlanır; segment dışı atanmamış gelir/gider satırları `unallocatedPlatformRevenueExcludedBySegment` / `unallocatedPlatformExpensesExcludedBySegment` olarak ayrı raporlanır; tedarikçi/meter kapsamı `supplierAndMeterSegmentScope: 'PLATFORM_WIDE_UNSEGMENTED'` ile açıkça işaretlenir.
+2. **Gider filtresi & SaaS birim ekonomisi (P1):** `unitEconomics` (`directCogs`, `otherOpex`, `smSpend`, `totalUnfilteredRev`, `totalUnfilteredExp`) filtrelenmemiş şirket geneli defter toplamından (`unfilteredCompanyLedger`) hesaplanır; `expenseCategory=5000`/`5100` sunum filtresi marjları bozmaz. `expenses.byAccount`, `byMonthByAccount`, `waterfall` ve `monthlyTrends` seçili filtreyle uyumludur.
+3. **Gelir kategorisi filtresi (P1):** `SAAS` (`4000`), `USAGE` (`4100`) ve `OTHER` seçimlerinde `saasRevenue`, `usageRevenue`, `otherRevenue`, `recurringRevenue`, `nonRecurringRevenue`, `byAccount`, `byTaxBasis` ve `categoryRefunds` tutarlı hesaplanır. `grossMinusRefundsEqualsNet` artık filtrelendiğinde zorla `true` yapılmaz ve fark `'0.00'` olarak sabitlenmez.
+4. **Para birimi ve müşteri sayıları (P1):** `subscriptions.activePaidOrgs` ve `freeOrgs` para biriminden bağımsızdır; `TRY`/`EUR`/`USD` değişimi müşteri sayısını değiştirmez. Para birimine özel sayım `activePaidOrgsInCurrency` olarak ayrıldı; `contractedMrr` ve `arr` kesinlikle tek para biriminde tutulur.
+5. **Bağımsız finansal mutabakat (P1):** `cashIdentityHolds` artık formül totolojisi yerine Hesap `1000`'in bağımsız kapanış defter bakiyesini (`actualAccount1000LedgerBalance`) `opening + in - out` (`computedClosingCashBalance`) ile karşılaştırır ve `cash_date IS NULL` satırlarını (`unpostedCashDateLinesCount`) raporlar. `formulaIdentities` ile `independentReconciliations` ayrıştırıldı. **Gerçek bulgu:** `freightos_test` DB'sinde önceki testlerden kalma `cash_date IS NULL` (`Split immediate + deferred revenue` vb.) kayıtları olduğu bağımsız kontrol tarafından gerçekten tespit edildi ve `VARIANCE` olarak dürüstçe raporlandı; temiz `cashDate` eklenen kayıtlar `0.00` fark eklerken, testteki kasıtlı `cashDate: null` (`+25.00 TRY`) kaydı `unpostedCashDateLinesCount` değerini `+1`, farkı `+25.00` olarak artırır.
+6. **Üyelik geçmişinde dahili admin dışlama (P2):** `historyMeta`, `churnByMonthRows` ve `historyPeriodRow` sorgularına `NOT (h.user_id::text = ANY(${internalArr}::text[]))` filtresi eklendi.
+7. **Ön yüz yükleme ve bayat veri koruması (P2):** `founder-analytics-view.tsx` içinde `currentRequestKey` / `loadedKey` / `errorState` yapısı kuruldu. Her filtre değişiminde ve yeniden denemede anında `<SkeletonDashboard />` ve `"Filtreler uygulanıyor"` bandı gösterilir; önceki filtre sonuçları yeni filtreye aitmiş gibi gösterilmez; ağ/HTTP hatasında `data` ve `loadedKey` temizlenir (`"Eski veriler temizlendi"`).
+8. **Başlatıcı Chrome düzeltmesi:** `infrastructure/admin-dev.ps1` (`START_ADMIN.cmd`) `-Demo` anahtarı eklendi ve Google Chrome'u doğrudan `http://localhost:3009/admin` (veya `?demo=1`) adresinde açacak şekilde güncellendi (varsayılan tarayıcı fallback'li). PowerShell AST sözdizimi doğrulandı.
+
+### ADMIN-08-FIX Doğrulama Özeti
+
+- **Migration eşitliği (salt okunur, `fos-admin01`):** `freightos = 43`, `freightos_test = 43`.
+- **API:** `pnpm --filter api typecheck && pnpm --filter api exec tsc && pnpm --filter api lint` **PASS (0 hata)**.
+- **Web:** `pnpm --filter web exec eslint src/app/admin/ && pnpm --filter web build` **PASS (0 hata, 1 önceden var olan `maplibre-atlas.tsx` uyarısı, 58/58 statik rota)**.
+- **Birim + Entegrasyon (`freightos_test`):** **6/6 PASS** (`admin-02.unit`, `admin-03.unit`, `admin-fie-fix.unit`, `admin-06-founder-analytics.integration` — sıfır olmayan iade `+150.00 TRY`, `is_refund=false` ters kayıt `50.00 TRY VARIANCE`, `cashDate=null` `+25.00 TRY / +1 satır VARIANCE`, `ALL` vs `CARRIER`/`SHIPPER`/`FORWARDER`/`MULTI_ACTIVITY`, gider filtresinde sabit SaaS birim ekonomisi, `SAAS`/`USAGE`/`OTHER` gelir filtreleri, `TRY`/`EUR` para biriminden bağımsız `activePaidOrgs`, `admin_membership_history_v1` dahili admin dışlama, bayat MFA `403`, devre dışı admin `401`).
+- **Playwright E2E (`admin.spec.ts` + `admin-analytics.spec.ts`):** **6/6 PASS** (4 viewport + mobil çekmece + `NO_DATA` + `403` + filtre değişiminde bayat veri engeli + ağ hatasında eski verinin temizlenmesi).
+- **Gizli bilgi taraması:** `git diff` → `SECRET_SCAN_CLEAN`.

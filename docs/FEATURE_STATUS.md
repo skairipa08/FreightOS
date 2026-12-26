@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ADMIN-08-FIX · Bağımsız Denetim Düzeltmeleri](ADMIN-08-REPORT.md) · 2026-12-26
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Final PR #76 İncelemeye Hazır**. `codex/admin-final-console` dalında segment/gider/gelir filtre tutarlılığı (`revByAcct`, `expByAcct`, `refundRow`, `revByOrgRows`, `unfilteredCompanyLedger` SaaS birim ekonomisi), para biriminden bağımsız müşteri sayıları (`activePaidOrgs` vs `activePaidOrgsInCurrency`), bağımsız Hesap `1000` defter bakiyesi (`unpostedCashDateLinesCount`) ve `grossMinusCategoryRefundsVsNet` mutabakatı, `admin_membership_history_v1` dahili admin dışlama, `founder-analytics-view.tsx` `currentRequestKey`/`loadedKey`/`errorState` bayat-veri engeli ve `admin-dev.ps1` Chrome başlatıcısı tamamlandı. PR `#66` ve `#69–#73` kapatıldı. Doğrulama: **43/43** migration eşit, API `typecheck`/`tsc`/`lint` PASS, Web `eslint`/`build` **58/58** PASS, API birim+entegrasyon **6/6** PASS, Playwright E2E (`admin.spec.ts` + `admin-analytics.spec.ts`) **6/6** PASS, `SECRET_SCAN_CLEAN`.
+
 ## [ADMIN-06 · Founder Analytics](ADMIN-06-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel İnceleme GO**. `codex/admin-06-founder-analytics` (stacked draft **PR #73**, taban: **PR #72** `4f45ef8` Quality **2/2 `SUCCESS`**) üzerinde `GET /api/v1/admin/founder-analytics`, `202612310001_admin_06_membership_history` (**43/43** migration), ve **`/admin/analytics`** (12 KPI kartı, 12 sıfır-bağımlılıklı SVG/CSS grafik, 5+ detay tablosu, öz-denetim paneli, metodoloji) tamamlandı. Doğrulama: `build`/`typecheck`/`lint` PASS (0 hata, web 58/58), Python gateway `12/12`, worker `3/3`, API unit `192/192`, 11 hedefli paket (`30/30`), Playwright `admin.spec.ts` + `admin-analytics.spec.ts` **4/4**, başlatıcı PASS, `NO_SECRET_MATCHES`.

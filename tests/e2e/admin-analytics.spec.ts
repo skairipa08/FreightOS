@@ -387,7 +387,7 @@ test('ADMIN-08 Unified Console redirects /admin/analytics, renders 10 sidebar mo
   await expect(page.getByText('44.23%', { exact: true })).toBeVisible();
   await expect(page.getByText('35.56%', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: /Veri Kalitesi & Metodoloji/i }).click();
-  await expect(page.getByText('Muhasebe Mutabakat Kontrolleri (Prisma.Decimal)')).toBeVisible();
+  await expect(page.getByText('Bağımsız Muhasebe Mutabakatı vs Formül Özdeşlikleri (Prisma.Decimal)')).toBeVisible();
   await page.getByRole('tab', { name: /Genel Bakış/i }).click();
 
   // Currency filter sync
@@ -462,4 +462,67 @@ test('Founder Analytics fails closed on 403 unauthorized response', async ({ pag
   );
   await page.goto('/admin?section=analytics');
   await expect(page.getByRole('heading', { name: /Yetkisiz Erişim \(403\)/ })).toBeVisible();
+});
+
+test('ADMIN-08-FIX filter changes show loading state, block stale data, pass exact params, and clear on network failure', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/api/v1/organizations*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [{ id: 'org-1', name: 'Fixture Org' }], organizations: [{ id: 'org-1', name: 'Fixture Org' }] }) }),
+  );
+
+  let failNext = false;
+  let releaseDelayed: (() => void) | null = null;
+  const requestedUrls: string[] = [];
+
+  await page.route('**/api/v1/admin/founder-analytics*', async (route) => {
+    const reqUrl = route.request().url();
+    requestedUrls.push(reqUrl);
+    if (failNext) {
+      await route.abort('failed');
+      return;
+    }
+    const url = new URL(reqUrl);
+    const ccy = url.searchParams.get('currency') ?? 'TRY';
+    const seg = url.searchParams.get('segment') ?? 'ALL';
+    if (seg === 'CARRIER') {
+      await new Promise<void>((resolve) => {
+        releaseDelayed = resolve;
+      });
+    }
+    const payload = buildMockPayload(ccy);
+    if (seg === 'CARRIER') {
+      payload.kpis = payload.kpis.map((k) =>
+        k.key === 'monthlyRecognizedRevenue' ? { ...k, current: '3000.00' } : k,
+      );
+      payload.revenue.unallocatedPlatformRevenueExcludedBySegment = '700.00';
+      payload.expenses.unallocatedPlatformExpensesExcludedBySegment = '400.00';
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+  });
+
+  await page.goto('/admin?section=analytics');
+  await expect(page.getByText('₺5.200,00').first()).toBeVisible();
+
+  // Trigger segment=CARRIER and hold response to verify stale TRY/ALL data is hidden during load
+  await page.getByLabel('Segment').selectOption('CARRIER');
+  await expect(page.getByText(/Filtreler uygulanıyor:/i)).toBeVisible();
+  await expect(page.getByText('₺5.200,00')).toHaveCount(0);
+  expect(requestedUrls.some((u) => u.includes('segment=CARRIER'))).toBe(true);
+
+  // Release delayed response and confirm updated segment value renders
+  if (releaseDelayed) (releaseDelayed as () => void)();
+  await expect(page.getByText('₺3.000,00').first()).toBeVisible();
+
+  // Trigger revenue & expense category filters and verify exact query params
+  await page.getByLabel('Gelir tipi').selectOption('SAAS');
+  await page.getByLabel('Gider hesabı').selectOption('5000');
+  await page.waitForTimeout(100);
+  expect(requestedUrls.some((u) => u.includes('revenueCategory=SAAS'))).toBe(true);
+  expect(requestedUrls.some((u) => u.includes('expenseCategory=5000'))).toBe(true);
+
+  // Trigger network failure and confirm stale data is cleared & error banner appears
+  failNext = true;
+  await page.getByLabel('Para birimi').selectOption('EUR');
+  await expect(page.locator('.fa-banner.error')).toContainText(/Eski veriler temizlendi/i);
+  await expect(page.getByText('₺3.000,00')).toHaveCount(0);
 });

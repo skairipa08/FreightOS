@@ -146,6 +146,8 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   const bSolo = Number(beforeRes.body.subscriptions.activeSoloPrograms ?? 0);
   const bLinked = Number(beforeRes.body.expenses.linkedMeterEventsExcludedFromCombinedTotal ?? 0);
   const bUnknown = Number(beforeRes.body.dataQuality.unknownServiceCostEvents ?? 0);
+  const bCashVar = new Prisma.Decimal(beforeRes.body.financialReconciliation?.cashIdentityVariance ?? '0');
+  const bUnpostedCash = Number(beforeRes.body.financialReconciliation?.unpostedCashDateLinesCount ?? 0);
 
   const today = new Date().toISOString().slice(0, 10);
   // 1) SaaS revenue 1000.00 TRY attributed to carrierOrg (cash received today)
@@ -379,8 +381,27 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   assert.ok(resQtd.body.profitability?.marginReconciliation?.contractedMrrMargin);
   assert.equal(res.body.financialReconciliation?.grossMinusRefundsEqualsNet, true);
   assert.equal(res.body.financialReconciliation?.revenueMinusExpensesEqualsOperatingResult, true);
-  assert.equal(res.body.financialReconciliation?.cashIdentityHolds, true);
-  assert.equal(res.body.financialReconciliation?.cashIdentityVariance, '0.00');
+  assert.equal(res.body.financialReconciliation?.formulaIdentities?.revenueMinusExpensesEqualsOperatingResult, true);
+  assert.equal(res.body.financialReconciliation?.formulaIdentities?.openingPlusInflowMinusOutflowEqualsComputedClosing, true);
+  // Independent Account 1000 ledger check: clean cashDate entries MUST add ZERO variance & ZERO unposted lines!
+  assert.equal(
+    new Prisma.Decimal(res.body.financialReconciliation?.cashIdentityVariance).minus(bCashVar).toFixed(2),
+    '0.00',
+    'Clean cashDate entries must not introduce Account 1000 ledger variance',
+  );
+  assert.equal(
+    Number(res.body.financialReconciliation?.unpostedCashDateLinesCount) - bUnpostedCash,
+    0,
+    'Clean cashDate entries must not introduce unposted cash_date lines',
+  );
+  if (bUnpostedCash === 0 && bCashVar.eq(0)) {
+    assert.equal(res.body.financialReconciliation?.cashIdentityHolds, true);
+    assert.equal(res.body.financialReconciliation?.independentReconciliations?.cashBalanceVsAccount1000Ledger?.status, 'RECONCILED');
+  } else {
+    // Pre-existing reused local test DB entries missing cash_date MUST be honestly surfaced as VARIANCE!
+    assert.equal(res.body.financialReconciliation?.cashIdentityHolds, false);
+    assert.equal(res.body.financialReconciliation?.independentReconciliations?.cashBalanceVsAccount1000Ledger?.status, 'VARIANCE');
+  }
   assert.equal(res.body.financialReconciliation?.founderFundingExcludedFromRevenue, true);
   assert.equal(res.body.financialReconciliation?.tenantGmvExcludedFromRevenue, true);
 
@@ -402,6 +423,133 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   if (resSaas.body.revenue.attributionCoveragePct !== null) {
     assert.ok(Number(resSaas.body.revenue.attributionCoveragePct) <= 100.01, 'attributionCoveragePct must respect revenueCategory filter');
   }
+
+  // ── ADMIN-08-FIX Comprehensive Financial Correctness Assertions ─────────────────────────────
+  // A) Non-zero refund entry (is_refund=true, debit 4000 / credit 1000 attributed to carrierOrg)
+  await http.post('/api/v1/admin/corporate-finance/journal').set(headers).send({
+    idempotencyKey: `fa-refund-carrier-${runTag}`,
+    entryDate: today, cashDate: today, description: 'Carrier SaaS partial refund', currency: 'TRY', taxBasis: 'NET',
+    isRefund: true,
+    lines: [
+      { accountCode: '4000', debit: '150.00', credit: '0', organizationId: carrierOrg.id },
+      { accountCode: '1000', debit: '0', credit: '150.00' },
+    ],
+  }).expect(201);
+
+  const resAfterRefund = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd').set(headers).expect(200);
+  assert.equal(new Prisma.Decimal(resAfterRefund.body.revenue.refundsTotal).minus(res.body.revenue.refundsTotal).toFixed(2), '150.00');
+  assert.equal(new Prisma.Decimal(resAfterRefund.body.cashFlow.refunds).minus(res.body.cashFlow.refunds).toFixed(2), '150.00');
+  assert.equal(new Prisma.Decimal(resAfterRefund.body.revenue.operatingRevenueTotal).minus(bRev).toFixed(2), '1100.00');
+  assert.equal(resAfterRefund.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.status, 'RECONCILED');
+  assert.equal(resAfterRefund.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.variance, '0.00');
+  assert.equal(new Prisma.Decimal(resAfterRefund.body.financialReconciliation.cashIdentityVariance).minus(bCashVar).toFixed(2), '0.00');
+  assert.equal(Number(resAfterRefund.body.financialReconciliation.unpostedCashDateLinesCount) - bUnpostedCash, 0);
+  if (bUnpostedCash === 0 && bCashVar.eq(0)) {
+    assert.equal(resAfterRefund.body.financialReconciliation.independentReconciliations.cashBalanceVsAccount1000Ledger.status, 'RECONCILED');
+    assert.equal(resAfterRefund.body.financialReconciliation.actualAccount1000LedgerBalance, resAfterRefund.body.financialReconciliation.computedClosingCashBalance);
+  }
+
+  // B) Segment filtering consistency (ALL vs CARRIER / SHIPPER / FORWARDER / MULTI_ACTIVITY)
+  const [resCarrier, resShipper, resForwarder, resMulti] = await Promise.all([
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&segment=CARRIER').set(headers).expect(200),
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&segment=SHIPPER').set(headers).expect(200),
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&segment=FORWARDER').set(headers).expect(200),
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&segment=MULTI_ACTIVITY').set(headers).expect(200),
+  ]);
+  assert.ok(new Prisma.Decimal(resCarrier.body.revenue.unallocatedPlatformRevenueExcludedBySegment).gte(250), 'Unallocated 250 TRY must be disclosed separately on CARRIER filter');
+  assert.equal(resCarrier.body.expenses.supplierAndMeterSegmentScope, 'PLATFORM_WIDE_UNSEGMENTED');
+  assert.equal(resCarrier.body.revenue.bySegment.find((s: { segment: string }) => s.segment === 'SHIPPER')?.amount, '0.00');
+  assert.ok(Number(resCarrier.body.revenue.attributionCoveragePct ?? 0) <= 100.01, 'Segment-scoped attributionCoveragePct must stay <= 100%');
+  assert.ok(new Prisma.Decimal(resCarrier.body.revenue.operatingRevenueTotal).gt(new Prisma.Decimal(resShipper.body.revenue.operatingRevenueTotal)));
+  assert.equal(resMulti.body.segments.carrierOrgs, resMulti.body.segments.multiActivityOrgs);
+  assert.ok(resForwarder.body.membership.uniqueActiveOrganizations >= 1);
+  assert.ok(resCarrier.body.membership.uniqueActiveOrganizations <= resAfterRefund.body.membership.uniqueActiveOrganizations);
+
+  // C) Expense filter MUST NOT corrupt company-wide SaaS unit economics!
+  const [resExp5000, resExp5100] = await Promise.all([
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&expenseCategory=5000').set(headers).expect(200),
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&expenseCategory=5100').set(headers).expect(200),
+  ]);
+  assert.equal(resExp5000.body.unitEconomics.operatingMarginPct.value, resAfterRefund.body.unitEconomics.operatingMarginPct.value);
+  assert.equal(resExp5100.body.unitEconomics.operatingMarginPct.value, resAfterRefund.body.unitEconomics.operatingMarginPct.value);
+  assert.equal(resExp5000.body.unitEconomics.grossMarginPct.value, resAfterRefund.body.unitEconomics.grossMarginPct.value);
+  assert.equal(resExp5100.body.unitEconomics.grossMarginPct.value, resAfterRefund.body.unitEconomics.grossMarginPct.value);
+  assert.ok(resExp5000.body.expenses.byAccount.every((a: { code: string }) => a.code === '5000'));
+  assert.ok(resExp5100.body.expenses.byAccount.every((a: { code: string }) => a.code === '5100'));
+  assert.ok(!resExp5100.body.profitability.waterfall.some((w: { key: string }) => w.key === 'exp_5000'));
+
+  // D) Revenue category filters (SAAS / USAGE / OTHER) keep buckets, recurring/nonRecurring, taxBasis & accounts consistent
+  const [resRevSaas, resRevUsage, resRevOther] = await Promise.all([
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&revenueCategory=SAAS').set(headers).expect(200),
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&revenueCategory=USAGE').set(headers).expect(200),
+    http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd&revenueCategory=OTHER').set(headers).expect(200),
+  ]);
+  assert.equal(resRevSaas.body.revenue.usageRevenue, '0.00');
+  assert.equal(resRevSaas.body.revenue.otherRevenue, '0.00');
+  assert.equal(resRevSaas.body.revenue.nonRecurringRevenue, '0.00');
+  assert.equal(resRevSaas.body.revenue.recurringRevenue, resRevSaas.body.revenue.operatingRevenueTotal);
+  assert.ok(resRevSaas.body.revenue.byAccount.every((a: { code: string }) => a.code === '4000'));
+  assert.equal(resRevUsage.body.revenue.saasRevenue, '0.00');
+  assert.equal(resRevUsage.body.revenue.otherRevenue, '0.00');
+  assert.equal(resRevUsage.body.revenue.recurringRevenue, '0.00');
+  assert.equal(resRevUsage.body.revenue.nonRecurringRevenue, resRevUsage.body.revenue.operatingRevenueTotal);
+  assert.ok(resRevUsage.body.revenue.byAccount.every((a: { code: string }) => a.code === '4100'));
+  assert.equal(resRevOther.body.revenue.saasRevenue, '0.00');
+  assert.equal(resRevOther.body.revenue.usageRevenue, '0.00');
+  assert.equal(resRevOther.body.revenue.recurringRevenue, '0.00');
+  assert.equal(resRevOther.body.revenue.nonRecurringRevenue, resRevOther.body.revenue.operatingRevenueTotal);
+  assert.ok(resRevOther.body.revenue.byAccount.every((a: { code: string }) => a.code !== '4000' && a.code !== '4100'));
+
+  // E) Currency switch (TRY vs EUR) keeps customer counts currency-independent while separating monetary values
+  const resEur = await http.get('/api/v1/admin/founder-analytics?currency=EUR&period=mtd').set(headers).expect(200);
+  assert.equal(resEur.body.subscriptions.activePaidOrgs, resAfterRefund.body.subscriptions.activePaidOrgs, 'activePaidOrgs must be currency-independent');
+  assert.equal(resEur.body.subscriptions.freeOrgs, resAfterRefund.body.subscriptions.freeOrgs, 'freeOrgs must be currency-independent');
+  assert.ok(resEur.body.subscriptions.activePaidOrgsInCurrency < resAfterRefund.body.subscriptions.activePaidOrgsInCurrency, 'EUR paid org count must reflect EUR contracts only');
+  assert.notEqual(resEur.body.subscriptions.contractedMrr.value, resAfterRefund.body.subscriptions.contractedMrr.value);
+
+  // F) Internal admin exclusion in admin_membership_history_v1 (historyMeta, churnByMonthRows, historyPeriodRow)
+  const [adminHistCount] = (await db.$queryRaw`
+    SELECT count(*)::int AS cnt FROM admin_membership_history_v1
+    WHERE is_demo = false AND is_test = false AND user_id = ${adminUser.id}::uuid
+  `) as Array<{ cnt: number }>;
+  const [nonAdminHistCount] = (await db.$queryRaw`
+    SELECT count(*)::int AS cnt FROM admin_membership_history_v1
+    WHERE is_demo = false AND is_test = false AND user_id <> ${adminUser.id}::uuid
+  `) as Array<{ cnt: number }>;
+  assert.ok(adminHistCount.cnt >= 1, 'Test admin membership should have triggered a history event');
+  assert.equal(resAfterRefund.body.growth.membershipHistoryEvents.total, nonAdminHistCount.cnt, 'Internal admin history rows MUST be excluded');
+
+  // G) Honest VARIANCE detection: non-refund debit reversal on 4100 + unposted cash_date=null entry on 1000
+  await http.post('/api/v1/admin/corporate-finance/journal').set(headers).send({
+    idempotencyKey: `fa-nonrefund-rev-${runTag}`,
+    entryDate: today, cashDate: today, description: 'Manual reversal without isRefund flag', currency: 'TRY', taxBasis: 'NET',
+    isRefund: false,
+    lines: [
+      { accountCode: '4100', debit: '50.00', credit: '0' },
+      { accountCode: '1000', debit: '0', credit: '50.00' },
+    ],
+  }).expect(201);
+  await http.post('/api/v1/admin/corporate-finance/journal').set(headers).send({
+    idempotencyKey: `fa-unposted-cash-${runTag}`,
+    entryDate: today, cashDate: null, description: 'Cash entry missing cashDate', currency: 'TRY', taxBasis: 'NET',
+    lines: [
+      { accountCode: '1000', debit: '25.00', credit: '0' },
+      { accountCode: '4000', debit: '0', credit: '25.00', organizationId: carrierOrg.id },
+    ],
+  }).expect(201);
+
+  const resVariance = await http.get('/api/v1/admin/founder-analytics?currency=TRY&period=mtd').set(headers).expect(200);
+  assert.equal(resVariance.body.financialReconciliation.grossMinusRefundsEqualsNet, false, 'Non-refund reversal MUST trigger variance, never hardcoded true');
+  assert.equal(resVariance.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.status, 'VARIANCE');
+  assert.equal(resVariance.body.financialReconciliation.independentReconciliations.grossMinusCategoryRefundsVsNet.variance, '50.00');
+  assert.equal(resVariance.body.financialReconciliation.cashIdentityHolds, false, 'Unposted cash_date line MUST break independent Account 1000 check');
+  assert.equal(resVariance.body.financialReconciliation.independentReconciliations.cashBalanceVsAccount1000Ledger.status, 'VARIANCE');
+  assert.equal(Number(resVariance.body.financialReconciliation.unpostedCashDateLinesCount) - bUnpostedCash, 1, 'Unposted cash_date entry must increment unposted count by exactly 1');
+  assert.equal(
+    new Prisma.Decimal(resVariance.body.financialReconciliation.cashIdentityVariance).minus(bCashVar).toFixed(2),
+    '25.00',
+    'Unposted 25.00 TRY debit on Account 1000 must increase ledger variance by exactly 25.00',
+  );
 
   // 8) Stale MFA rejection check (expire securityElevation -> 403 fail-closed!)
   const sessions = await db.session.findMany({ where: { userId: adminUser.id, revokedAt: null } });

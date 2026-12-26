@@ -307,8 +307,9 @@ export class AdminFounderAnalyticsController {
         SELECT current_database()::text AS db_name
       `) as Array<{ db_name: string }>;
 
-      // ── B2: Membership & Customer Segments (EXACT unique counts, ZERO PII) ───────────────────
+      // ── B2: Membership & Customer Segments (EXACT unique counts, segment-aware, ZERO PII) ────
       const internalArr = internalAdminIds;
+      const seg = q.segment;
       const [userTotals] = (await tx.$queryRaw`
         SELECT
           count(*)::int AS total_registered,
@@ -316,7 +317,19 @@ export class AdminFounderAnalyticsController {
           count(*) FILTER (WHERE "disabledAt" IS NOT NULL)::int AS disabled_accounts,
           count(*) FILTER (WHERE "emailVerifiedAt" IS NULL AND "disabledAt" IS NULL)::int AS unverified_accounts,
           count(*) FILTER (WHERE id::text = ANY(${internalArr}::text[]))::int AS internal_admins_excluded
-        FROM "User"
+        FROM "User" u
+        WHERE (
+          ${seg} = 'ALL'
+          OR EXISTS (
+            SELECT 1 FROM "OrganizationMembership" sm
+            JOIN "Organization" so ON so.id = sm."organizationId"
+            WHERE sm."userId" = u.id
+              AND (
+                (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
+                OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
+              )
+          )
+        )
       `) as Array<{
         total_registered: number;
         active_verified: number;
@@ -363,6 +376,11 @@ export class AdminFounderAnalyticsController {
         FROM "OrganizationMembership" m
         JOIN "User" u ON u.id = m."userId"
         JOIN "Organization" o ON o.id = m."organizationId"
+        WHERE (
+          ${seg} = 'ALL'
+          OR (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+          OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+        )
       `) as Array<{
         active_unique_members: number;
         unique_active_orgs: number;
@@ -380,9 +398,15 @@ export class AdminFounderAnalyticsController {
           count(*)::int AS assignments
         FROM "OrganizationMembership" m
         JOIN "User" u ON u.id = m."userId"
+        JOIN "Organization" o ON o.id = m."organizationId"
         WHERE u."emailVerifiedAt" IS NOT NULL
           AND u."disabledAt" IS NULL
           AND NOT (u.id::text = ANY(${internalArr}::text[]))
+          AND (
+            ${seg} = 'ALL'
+            OR (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+            OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+          )
         GROUP BY m.role::text
         ORDER BY m.role::text
       `) as Array<{ role: string; unique_users: number; assignments: number }>;
@@ -398,7 +422,12 @@ export class AdminFounderAnalyticsController {
           count(*) FILTER (WHERE cardinality(activities) = 1 AND 'CARRIER' = ANY(activities::text[]))::int AS carrier_only_orgs,
           count(*) FILTER (WHERE cardinality(activities) = 1 AND 'SHIPPER' = ANY(activities::text[]))::int AS shipper_only_orgs,
           count(*) FILTER (WHERE cardinality(activities) = 1 AND 'FORWARDER' = ANY(activities::text[]))::int AS forwarder_only_orgs
-        FROM "Organization"
+        FROM "Organization" o
+        WHERE (
+          ${seg} = 'ALL'
+          OR (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+          OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+        )
       `) as Array<{
         total_orgs: number;
         carrier_orgs: number;
@@ -420,6 +449,11 @@ export class AdminFounderAnalyticsController {
           WHERE u."emailVerifiedAt" IS NOT NULL
             AND u."disabledAt" IS NULL
             AND NOT (u.id::text = ANY(${internalArr}::text[]))
+            AND (
+              ${seg} = 'ALL'
+              OR (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+              OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+            )
         ),
         user_roles AS (
           SELECT "userId", count(DISTINCT role)::int AS role_count
@@ -446,21 +480,36 @@ export class AdminFounderAnalyticsController {
 
       const [driverProfileRow] = (await tx.$queryRaw`
         SELECT count(*)::int AS active_driver_profiles
-        FROM "Driver"
-        WHERE "archivedAt" IS NULL
+        FROM "Driver" d
+        JOIN "Organization" o ON o.id = d."organizationId"
+        WHERE d."archivedAt" IS NULL
+          AND (
+            ${seg} = 'ALL'
+            OR (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+            OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+          )
       `) as Array<{ active_driver_profiles: number }>;
 
-      // ── B3: Historical Membership, Growth, MAU / WAU ─────────────────────────────────────────
+      // ── B3: Historical Membership, Growth, MAU / WAU (internal admins excluded!) ─────────────
       const [historyMeta] = (await tx.$queryRaw`
         SELECT
-          min(occurred_at)::text AS history_available_from,
+          min(h.occurred_at)::text AS history_available_from,
           count(*)::int AS total_events,
-          count(*) FILTER (WHERE event_type = 'JOINED')::int AS joined_events,
-          count(*) FILTER (WHERE event_type = 'ROLE_CHANGED')::int AS role_changed_events,
-          count(*) FILTER (WHERE event_type = 'LEFT')::int AS left_events,
-          count(*) FILTER (WHERE event_type = 'BASELINE_SNAPSHOT')::int AS baseline_events
-        FROM admin_membership_history_v1
-        WHERE is_demo = false AND is_test = false
+          count(*) FILTER (WHERE h.event_type = 'JOINED')::int AS joined_events,
+          count(*) FILTER (WHERE h.event_type = 'ROLE_CHANGED')::int AS role_changed_events,
+          count(*) FILTER (WHERE h.event_type = 'LEFT')::int AS left_events,
+          count(*) FILTER (WHERE h.event_type = 'BASELINE_SNAPSHOT')::int AS baseline_events
+        FROM admin_membership_history_v1 h
+        LEFT JOIN "Organization" o ON o.id = h.organization_id
+        WHERE h.is_demo = false AND h.is_test = false
+          AND NOT (h.user_id::text = ANY(${internalArr}::text[]))
+          AND (
+            ${seg} = 'ALL'
+            OR (o.id IS NOT NULL AND (
+              (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+              OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+            ))
+          )
       `) as Array<{
         history_available_from: string | null;
         total_events: number;
@@ -472,52 +521,87 @@ export class AdminFounderAnalyticsController {
 
       const regByMonth = (await tx.$queryRaw`
         SELECT
-          to_char(date_trunc('month', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
+          to_char(date_trunc('month', u."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
           count(*)::int AS registered,
-          count(*) FILTER (WHERE "emailVerifiedAt" IS NOT NULL AND "disabledAt" IS NULL)::int AS verified
-        FROM "User"
-        WHERE NOT (id::text = ANY(${internalArr}::text[]))
-          AND "createdAt" >= ${monthsStartDate}::date
-          AND "createdAt" < (${monthsEndDate}::date + 1)
+          count(*) FILTER (WHERE u."emailVerifiedAt" IS NOT NULL AND u."disabledAt" IS NULL)::int AS verified
+        FROM "User" u
+        WHERE NOT (u.id::text = ANY(${internalArr}::text[]))
+          AND u."createdAt" >= ${monthsStartDate}::date
+          AND u."createdAt" < (${monthsEndDate}::date + 1)
+          AND (
+            ${seg} = 'ALL'
+            OR EXISTS (
+              SELECT 1 FROM "OrganizationMembership" sm
+              JOIN "Organization" so ON so.id = sm."organizationId"
+              WHERE sm."userId" = u.id
+                AND (
+                  (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
+                  OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
+                )
+            )
+          )
         GROUP BY 1
         ORDER BY 1
       `) as Array<{ month: string; registered: number; verified: number }>;
 
       const orgsByMonth = (await tx.$queryRaw`
         SELECT
-          to_char(date_trunc('month', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
+          to_char(date_trunc('month', o."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
           count(*)::int AS total,
-          count(*) FILTER (WHERE 'CARRIER' = ANY(activities::text[]))::int AS carrier,
-          count(*) FILTER (WHERE 'SHIPPER' = ANY(activities::text[]))::int AS shipper,
-          count(*) FILTER (WHERE 'FORWARDER' = ANY(activities::text[]))::int AS forwarder
-        FROM "Organization"
-        WHERE "createdAt" >= ${monthsStartDate}::date
-          AND "createdAt" < (${monthsEndDate}::date + 1)
+          count(*) FILTER (WHERE 'CARRIER' = ANY(o.activities::text[]))::int AS carrier,
+          count(*) FILTER (WHERE 'SHIPPER' = ANY(o.activities::text[]))::int AS shipper,
+          count(*) FILTER (WHERE 'FORWARDER' = ANY(o.activities::text[]))::int AS forwarder
+        FROM "Organization" o
+        WHERE o."createdAt" >= ${monthsStartDate}::date
+          AND o."createdAt" < (${monthsEndDate}::date + 1)
+          AND (
+            ${seg} = 'ALL'
+            OR (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+            OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+          )
         GROUP BY 1
         ORDER BY 1
       `) as Array<{ month: string; total: number; carrier: number; shipper: number; forwarder: number }>;
 
       const driverProfilesByMonth = (await tx.$queryRaw`
         SELECT
-          to_char(date_trunc('month', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
+          to_char(date_trunc('month', d."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
           count(*)::int AS new_driver_profiles
-        FROM "Driver"
-        WHERE "createdAt" >= ${monthsStartDate}::date
-          AND "createdAt" < (${monthsEndDate}::date + 1)
+        FROM "Driver" d
+        JOIN "Organization" o ON o.id = d."organizationId"
+        WHERE d."createdAt" >= ${monthsStartDate}::date
+          AND d."createdAt" < (${monthsEndDate}::date + 1)
+          AND (
+            ${seg} = 'ALL'
+            OR (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+            OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+          )
         GROUP BY 1
         ORDER BY 1
       `) as Array<{ month: string; new_driver_profiles: number }>;
 
       const mauByMonth = (await tx.$queryRaw`
         SELECT
-          to_char(date_trunc('month', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
-          count(DISTINCT "actorId")::int AS mau
-        FROM "AuditLog"
-        WHERE action::text = 'LOGIN_SUCCEEDED'
-          AND "actorId" IS NOT NULL
-          AND NOT ("actorId"::text = ANY(${internalArr}::text[]))
-          AND "createdAt" >= ${monthsStartDate}::date
-          AND "createdAt" < (${monthsEndDate}::date + 1)
+          to_char(date_trunc('month', l."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
+          count(DISTINCT l."actorId")::int AS mau
+        FROM "AuditLog" l
+        WHERE l.action::text = 'LOGIN_SUCCEEDED'
+          AND l."actorId" IS NOT NULL
+          AND NOT (l."actorId"::text = ANY(${internalArr}::text[]))
+          AND l."createdAt" >= ${monthsStartDate}::date
+          AND l."createdAt" < (${monthsEndDate}::date + 1)
+          AND (
+            ${seg} = 'ALL'
+            OR EXISTS (
+              SELECT 1 FROM "OrganizationMembership" sm
+              JOIN "Organization" so ON so.id = sm."organizationId"
+              WHERE sm."userId" = l."actorId"
+                AND (
+                  (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
+                  OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
+                )
+            )
+          )
         GROUP BY 1
         ORDER BY 1
       `) as Array<{ month: string; mau: number }>;
@@ -538,21 +622,42 @@ export class AdminFounderAnalyticsController {
           AND NOT (l."actorId"::text = ANY(${internalArr}::text[]))
           AND l."createdAt" >= ${monthsStartDate}::date
           AND l."createdAt" < (${monthsEndDate}::date + 1)
+          AND (
+            ${seg} = 'ALL'
+            OR EXISTS (
+              SELECT 1 FROM "OrganizationMembership" sm
+              JOIN "Organization" so ON so.id = sm."organizationId"
+              WHERE sm."userId" = l."actorId"
+                AND (
+                  (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
+                  OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
+                )
+            )
+          )
         GROUP BY 1
         ORDER BY 1
       `) as Array<{ month: string; new_users: number; returning_users: number }>;
 
       const churnByMonthRows = (await tx.$queryRaw`
         SELECT
-          to_char(date_trunc('month', occurred_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
-          count(*) FILTER (WHERE event_type = 'JOINED')::int AS joined,
-          count(*) FILTER (WHERE event_type = 'LEFT')::int AS left_count,
-          count(*) FILTER (WHERE event_type = 'ROLE_CHANGED')::int AS role_changed,
-          count(*) FILTER (WHERE event_type = 'BASELINE_SNAPSHOT')::int AS baseline
-        FROM admin_membership_history_v1
-        WHERE is_demo = false AND is_test = false
-          AND occurred_at >= ${monthsStartDate}::date
-          AND occurred_at < (${monthsEndDate}::date + 1)
+          to_char(date_trunc('month', h.occurred_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
+          count(*) FILTER (WHERE h.event_type = 'JOINED')::int AS joined,
+          count(*) FILTER (WHERE h.event_type = 'LEFT')::int AS left_count,
+          count(*) FILTER (WHERE h.event_type = 'ROLE_CHANGED')::int AS role_changed,
+          count(*) FILTER (WHERE h.event_type = 'BASELINE_SNAPSHOT')::int AS baseline
+        FROM admin_membership_history_v1 h
+        LEFT JOIN "Organization" o ON o.id = h.organization_id
+        WHERE h.is_demo = false AND h.is_test = false
+          AND NOT (h.user_id::text = ANY(${internalArr}::text[]))
+          AND h.occurred_at >= ${monthsStartDate}::date
+          AND h.occurred_at < (${monthsEndDate}::date + 1)
+          AND (
+            ${seg} = 'ALL'
+            OR (o.id IS NOT NULL AND (
+              (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+              OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+            ))
+          )
         GROUP BY 1
         ORDER BY 1
       `) as Array<{ month: string; joined: number; left_count: number; role_changed: number; baseline: number }>;
@@ -560,13 +665,25 @@ export class AdminFounderAnalyticsController {
       const cohortRows = (await tx.$queryRaw`
         WITH cohorts AS (
           SELECT
-            id AS user_id,
-            to_char(date_trunc('month', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS cohort_month,
-            date_trunc('month', "createdAt" AT TIME ZONE 'UTC') AS cohort_ts
-          FROM "User"
-          WHERE NOT (id::text = ANY(${internalArr}::text[]))
-            AND "createdAt" >= ${monthsStartDate}::date
-            AND "createdAt" < (${monthsEndDate}::date + 1)
+            u.id AS user_id,
+            to_char(date_trunc('month', u."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS cohort_month,
+            date_trunc('month', u."createdAt" AT TIME ZONE 'UTC') AS cohort_ts
+          FROM "User" u
+          WHERE NOT (u.id::text = ANY(${internalArr}::text[]))
+            AND u."createdAt" >= ${monthsStartDate}::date
+            AND u."createdAt" < (${monthsEndDate}::date + 1)
+            AND (
+              ${seg} = 'ALL'
+              OR EXISTS (
+                SELECT 1 FROM "OrganizationMembership" sm
+                JOIN "Organization" so ON so.id = sm."organizationId"
+                WHERE sm."userId" = u.id
+                  AND (
+                    (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
+                    OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
+                  )
+              )
+            )
         ),
         logins AS (
           SELECT
@@ -600,82 +717,148 @@ export class AdminFounderAnalyticsController {
 
       const [historyPeriodRow] = (await tx.$queryRaw`
         SELECT
-          count(*) FILTER (WHERE event_type = 'JOINED')::int AS joined_in_period,
-          count(*) FILTER (WHERE event_type = 'LEFT')::int AS left_in_period
-        FROM admin_membership_history_v1
-        WHERE is_demo = false AND is_test = false
-          AND occurred_at >= ${win.dateFrom}::date
-          AND occurred_at < (${win.dateTo}::date + 1)
+          count(*) FILTER (WHERE h.event_type = 'JOINED')::int AS joined_in_period,
+          count(*) FILTER (WHERE h.event_type = 'LEFT')::int AS left_in_period
+        FROM admin_membership_history_v1 h
+        LEFT JOIN "Organization" o ON o.id = h.organization_id
+        WHERE h.is_demo = false AND h.is_test = false
+          AND NOT (h.user_id::text = ANY(${internalArr}::text[]))
+          AND h.occurred_at >= ${win.dateFrom}::date
+          AND h.occurred_at < (${win.dateTo}::date + 1)
+          AND (
+            ${seg} = 'ALL'
+            OR (o.id IS NOT NULL AND (
+              (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+              OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+            ))
+          )
       `) as Array<{ joined_in_period: number; left_in_period: number }>;
 
       const [activeLoginStats] = (await tx.$queryRaw`
         SELECT
-          count(DISTINCT "actorId") FILTER (WHERE "createdAt" >= ${new Date(now.getTime() - 30 * 86_400_000)})::int AS mau_30d,
-          count(DISTINCT "actorId") FILTER (WHERE "createdAt" >= ${new Date(now.getTime() - 7 * 86_400_000)})::int AS wau_7d,
-          count(DISTINCT "actorId") FILTER (
-            WHERE "createdAt" >= ${new Date(now.getTime() - 60 * 86_400_000)}
-              AND "createdAt" < ${new Date(now.getTime() - 30 * 86_400_000)}
+          count(DISTINCT l."actorId") FILTER (WHERE l."createdAt" >= ${new Date(now.getTime() - 30 * 86_400_000)})::int AS mau_30d,
+          count(DISTINCT l."actorId") FILTER (WHERE l."createdAt" >= ${new Date(now.getTime() - 7 * 86_400_000)})::int AS wau_7d,
+          count(DISTINCT l."actorId") FILTER (
+            WHERE l."createdAt" >= ${new Date(now.getTime() - 60 * 86_400_000)}
+              AND l."createdAt" < ${new Date(now.getTime() - 30 * 86_400_000)}
           )::int AS mau_prev_30d
-        FROM "AuditLog"
-        WHERE action::text = 'LOGIN_SUCCEEDED'
-          AND "actorId" IS NOT NULL
-          AND NOT ("actorId"::text = ANY(${internalArr}::text[]))
+        FROM "AuditLog" l
+        WHERE l.action::text = 'LOGIN_SUCCEEDED'
+          AND l."actorId" IS NOT NULL
+          AND NOT (l."actorId"::text = ANY(${internalArr}::text[]))
+          AND (
+            ${seg} = 'ALL'
+            OR EXISTS (
+              SELECT 1 FROM "OrganizationMembership" sm
+              JOIN "Organization" so ON so.id = sm."organizationId"
+              WHERE sm."userId" = l."actorId"
+                AND (
+                  (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
+                  OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
+                )
+            )
+          )
       `) as Array<{ mau_30d: number; wau_7d: number; mau_prev_30d: number }>;
 
       const [periodGrowth] = (await tx.$queryRaw`
         SELECT
-          (SELECT count(*)::int FROM "User" WHERE NOT (id::text = ANY(${internalArr}::text[])) AND "createdAt" >= ${win.dateFrom}::date AND "createdAt" < (${win.dateTo}::date + 1)) AS cur_regs,
-          (SELECT count(*)::int FROM "User" WHERE NOT (id::text = ANY(${internalArr}::text[])) AND "createdAt" >= ${win.prevDateFrom}::date AND "createdAt" < (${win.prevDateTo}::date + 1)) AS prev_regs,
-          (SELECT count(*)::int FROM "Organization" WHERE "createdAt" >= ${win.dateFrom}::date AND "createdAt" < (${win.dateTo}::date + 1)) AS cur_orgs,
-          (SELECT count(*)::int FROM "Organization" WHERE "createdAt" >= ${win.prevDateFrom}::date AND "createdAt" < (${win.prevDateTo}::date + 1)) AS prev_orgs
+          (SELECT count(*)::int FROM "User" u WHERE NOT (u.id::text = ANY(${internalArr}::text[])) AND u."createdAt" >= ${win.dateFrom}::date AND u."createdAt" < (${win.dateTo}::date + 1) AND (${seg} = 'ALL' OR EXISTS (SELECT 1 FROM "OrganizationMembership" sm JOIN "Organization" so ON so.id = sm."organizationId" WHERE sm."userId" = u.id AND ((${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1) OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[])))))) AS cur_regs,
+          (SELECT count(*)::int FROM "User" u WHERE NOT (u.id::text = ANY(${internalArr}::text[])) AND u."createdAt" >= ${win.prevDateFrom}::date AND u."createdAt" < (${win.prevDateTo}::date + 1) AND (${seg} = 'ALL' OR EXISTS (SELECT 1 FROM "OrganizationMembership" sm JOIN "Organization" so ON so.id = sm."organizationId" WHERE sm."userId" = u.id AND ((${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1) OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[])))))) AS prev_regs,
+          (SELECT count(*)::int FROM "Organization" o WHERE o."createdAt" >= ${win.dateFrom}::date AND o."createdAt" < (${win.dateTo}::date + 1) AND (${seg} = 'ALL' OR (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1) OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[])))) AS cur_orgs,
+          (SELECT count(*)::int FROM "Organization" o WHERE o."createdAt" >= ${win.prevDateFrom}::date AND o."createdAt" < (${win.prevDateTo}::date + 1) AND (${seg} = 'ALL' OR (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1) OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[])))) AS prev_orgs
       `) as Array<{ cur_regs: number; prev_regs: number; cur_orgs: number; prev_orgs: number }>;
 
-      // ── C1 & C4 & C5: Official Corporate Ledger (Revenue & Expenses, strict currency) ────────
+      // ── C1 & C4 & C5: Official Corporate Ledger (Revenue & Expenses, strict currency & segment) ─
       const queryPeriodLedger = async (dFrom: string, dTo: string) => {
         const revByAcct = (await tx.$queryRaw`
           SELECT
             a.code, a.name,
             coalesce(sum(CASE WHEN e.id IS NOT NULL THEN l.credit - l.debit ELSE 0 END), 0)::text AS amount,
-            coalesce(sum(CASE WHEN e.id IS NOT NULL THEN l.credit ELSE 0 END), 0)::text AS gross_credit
+            coalesce(sum(CASE WHEN e.id IS NOT NULL THEN l.credit ELSE 0 END), 0)::text AS gross_credit,
+            coalesce(sum(CASE WHEN e.id IS NOT NULL AND l.organization_id IS NULL THEN l.credit - l.debit ELSE 0 END), 0)::text AS unallocated_amount
           FROM corp_ledger_accounts_v1 a
           LEFT JOIN corp_journal_lines_v1 l ON l.account_code = a.code
+          LEFT JOIN "Organization" o ON o.id = l.organization_id
           LEFT JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
             AND e.currency = ${q.currency}
             AND e.is_founder_funded = false
             AND e.entry_date >= ${dFrom}::date
             AND e.entry_date <= ${dTo}::date
+            AND (
+              ${seg} = 'ALL'
+              OR (o.id IS NOT NULL AND (
+                (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+                OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+              ))
+            )
           WHERE a.account_type = 'REVENUE'
           GROUP BY a.code, a.name
           ORDER BY a.code
-        `) as Array<{ code: string; name: string; amount: string; gross_credit: string }>;
+        `) as Array<{ code: string; name: string; amount: string; gross_credit: string; unallocated_amount: string }>;
 
         const expByAcct = (await tx.$queryRaw`
           SELECT
             a.code, a.name,
-            coalesce(sum(CASE WHEN e.id IS NOT NULL THEN l.debit - l.credit ELSE 0 END), 0)::text AS amount
+            coalesce(sum(CASE WHEN e.id IS NOT NULL THEN l.debit - l.credit ELSE 0 END), 0)::text AS amount,
+            coalesce(sum(CASE WHEN e.id IS NOT NULL AND l.organization_id IS NULL THEN l.debit - l.credit ELSE 0 END), 0)::text AS unallocated_amount
           FROM corp_ledger_accounts_v1 a
           LEFT JOIN corp_journal_lines_v1 l ON l.account_code = a.code
+          LEFT JOIN "Organization" o ON o.id = l.organization_id
           LEFT JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
             AND e.currency = ${q.currency}
             AND e.entry_date >= ${dFrom}::date
             AND e.entry_date <= ${dTo}::date
+            AND (
+              ${seg} = 'ALL'
+              OR (o.id IS NOT NULL AND (
+                (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+                OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+              ))
+            )
           WHERE a.account_type = 'EXPENSE'
           GROUP BY a.code, a.name
           ORDER BY a.code
-        `) as Array<{ code: string; name: string; amount: string }>;
+        `) as Array<{ code: string; name: string; amount: string; unallocated_amount: string }>;
 
         const [refundRow] = (await tx.$queryRaw`
           SELECT
             coalesce(sum(CASE WHEN a.account_type = 'REVENUE' THEN l.debit - l.credit ELSE 0 END), 0)::text AS revenue_refunds,
+            coalesce(sum(CASE
+              WHEN a.account_type = 'REVENUE'
+                AND (
+                  ${q.revenueCategory} = 'ALL'
+                  OR (${q.revenueCategory} = 'SAAS' AND l.account_code = '4000')
+                  OR (${q.revenueCategory} = 'USAGE' AND l.account_code = '4100')
+                  OR (${q.revenueCategory} = 'OTHER' AND l.account_code NOT IN ('4000','4100'))
+                )
+              THEN l.debit - l.credit ELSE 0 END), 0)::text AS category_revenue_refunds,
             coalesce(sum(CASE WHEN l.account_code = '1000' THEN l.credit ELSE 0 END), 0)::text AS cash_refunds
           FROM corp_journal_lines_v1 l
           JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
           JOIN corp_ledger_accounts_v1 a ON a.code = l.account_code
+          LEFT JOIN "Organization" o ON o.id = l.organization_id
           WHERE e.currency = ${q.currency}
+            AND e.is_founder_funded = false
             AND e.is_refund = true
             AND e.entry_date >= ${dFrom}::date
             AND e.entry_date <= ${dTo}::date
-        `) as Array<{ revenue_refunds: string; cash_refunds: string }>;
+            AND (
+              ${seg} = 'ALL'
+              OR (l.account_code = '1000' AND EXISTS (
+                SELECT 1 FROM corp_journal_lines_v1 sl
+                JOIN "Organization" so ON so.id = sl.organization_id
+                WHERE sl.entry_id = l.entry_id
+                  AND (
+                    (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
+                    OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
+                  )
+              ))
+              OR (o.id IS NOT NULL AND (
+                (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+                OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+              ))
+            )
+        `) as Array<{ revenue_refunds: string; category_revenue_refunds: string; cash_refunds: string }>;
 
         const [cashRow] = (await tx.$queryRaw`
           SELECT
@@ -700,7 +883,18 @@ export class AdminFounderAnalyticsController {
             AND e.cash_date < ${dFrom}::date
         `) as Array<{ opening_cash: string }>;
 
-        return { revByAcct, expByAcct, refundRow, cashRow, openingCashRow };
+        const [actualClosingCashRow] = (await tx.$queryRaw`
+          SELECT
+            coalesce(sum(l.debit - l.credit), 0)::text AS actual_closing_cash,
+            count(*) FILTER (WHERE e.cash_date IS NULL)::int AS unposted_cash_date_lines
+          FROM corp_journal_lines_v1 l
+          JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
+          WHERE l.account_code = '1000'
+            AND e.currency = ${q.currency}
+            AND coalesce(e.cash_date, e.entry_date) <= ${dTo}::date
+        `) as Array<{ actual_closing_cash: string; unposted_cash_date_lines: number }>;
+
+        return { revByAcct, expByAcct, refundRow, cashRow, openingCashRow, actualClosingCashRow };
       };
 
       const curLedger = await queryPeriodLedger(win.dateFrom, win.dateTo);
@@ -708,6 +902,34 @@ export class AdminFounderAnalyticsController {
       const ytdStart = `${now.getUTCFullYear()}-01-01`;
       const ytdEnd = isoDate(now);
       const ytdLedger = await queryPeriodLedger(ytdStart, ytdEnd);
+
+      // Company-wide unfiltered totals exclusively for SaaS unit economics integrity (Defect 2!)
+      const [unfilteredCompanyLedger] = (await tx.$queryRaw`
+        SELECT
+          coalesce(sum(CASE WHEN a.account_type = 'REVENUE' AND e.is_founder_funded = false THEN l.credit - l.debit ELSE 0 END), 0)::text AS total_rev,
+          coalesce(sum(CASE WHEN a.account_type = 'EXPENSE' THEN l.debit - l.credit ELSE 0 END), 0)::text AS total_exp,
+          coalesce(sum(CASE WHEN l.account_code IN ('5000','5100') THEN l.debit - l.credit ELSE 0 END), 0)::text AS direct_cogs,
+          coalesce(sum(CASE WHEN l.account_code = '5200' THEN l.debit - l.credit ELSE 0 END), 0)::text AS sm_spend
+        FROM corp_journal_lines_v1 l
+        JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
+        JOIN corp_ledger_accounts_v1 a ON a.code = l.account_code
+        WHERE e.currency = ${q.currency}
+          AND e.entry_date >= ${win.dateFrom}::date
+          AND e.entry_date <= ${win.dateTo}::date
+      `) as Array<{ total_rev: string; total_exp: string; direct_cogs: string; sm_spend: string }>;
+
+      const [unallocatedSegmentRow] = seg !== 'ALL' ? ((await tx.$queryRaw`
+        SELECT
+          coalesce(sum(CASE WHEN a.account_type = 'REVENUE' AND e.is_founder_funded = false THEN l.credit - l.debit ELSE 0 END), 0)::text AS unalloc_rev,
+          coalesce(sum(CASE WHEN a.account_type = 'EXPENSE' THEN l.debit - l.credit ELSE 0 END), 0)::text AS unalloc_exp
+        FROM corp_journal_lines_v1 l
+        JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
+        JOIN corp_ledger_accounts_v1 a ON a.code = l.account_code
+        WHERE e.currency = ${q.currency}
+          AND l.organization_id IS NULL
+          AND e.entry_date >= ${win.dateFrom}::date
+          AND e.entry_date <= ${win.dateTo}::date
+      `) as Array<{ unalloc_rev: string; unalloc_exp: string }>) : [{ unalloc_rev: '0', unalloc_exp: '0' }];
 
       const filterRevSum = (rows: Array<{ code: string; amount: string }>) =>
         rows
@@ -755,15 +977,36 @@ export class AdminFounderAnalyticsController {
         ? decStr(curNetOp.div(curRevTotal).mul(100), 2)
         : null;
 
-      const saasRev = D(curLedger.revByAcct.find((r) => r.code === '4000')?.amount ?? '0');
-      const usageRev = D(curLedger.revByAcct.find((r) => r.code === '4100')?.amount ?? '0');
-      const otherRev = curRevTotal.minus(q.revenueCategory === 'ALL' ? saasRev.plus(usageRev) : D(0));
+      // Exact category-consistent revenue buckets (Defect 3!)
+      const rawSaasRev = D(curLedger.revByAcct.find((r) => r.code === '4000')?.amount ?? '0');
+      const rawUsageRev = D(curLedger.revByAcct.find((r) => r.code === '4100')?.amount ?? '0');
+      const rawOtherRev = curLedger.revByAcct
+        .filter((r) => r.code !== '4000' && r.code !== '4100')
+        .reduce((acc, r) => acc.plus(D(r.amount)), D(0));
+
+      const saasRev = q.revenueCategory === 'ALL' || q.revenueCategory === 'SAAS' ? rawSaasRev : D(0);
+      const usageRev = q.revenueCategory === 'ALL' || q.revenueCategory === 'USAGE' ? rawUsageRev : D(0);
+      const otherRev = q.revenueCategory === 'ALL' || q.revenueCategory === 'OTHER' ? rawOtherRev : D(0);
+      const recurringRevFiltered = q.revenueCategory === 'ALL' || q.revenueCategory === 'SAAS' ? rawSaasRev : D(0);
+      const nonRecurringRevFiltered =
+        q.revenueCategory === 'ALL'
+          ? rawUsageRev.plus(rawOtherRev)
+          : q.revenueCategory === 'USAGE'
+            ? rawUsageRev
+            : q.revenueCategory === 'OTHER'
+              ? rawOtherRev
+              : D(0);
+      const categoryRefunds = D(curLedger.refundRow?.category_revenue_refunds ?? '0');
+      const grossMinusRefundsDiff = curGrossRev.minus(categoryRefunds).minus(curRevTotal);
 
       const openCash = D(curLedger.openingCashRow?.opening_cash ?? '0');
       const cashIn = D(curLedger.cashRow?.cash_in ?? '0');
       const cashOut = D(curLedger.cashRow?.cash_out ?? '0');
       const netCash = cashIn.minus(cashOut);
       const closingCash = openCash.plus(netCash);
+      const actualAccount1000Balance = D(curLedger.actualClosingCashRow?.actual_closing_cash ?? '0');
+      const unpostedCashDateLinesCount = curLedger.actualClosingCashRow?.unposted_cash_date_lines ?? 0;
+      const cashVsLedgerVariance = actualAccount1000Balance.minus(closingCash);
 
       const prevCashIn = D(prevLedger.cashRow?.cash_in ?? '0');
       const prevCashOut = D(prevLedger.cashRow?.cash_out ?? '0');
@@ -782,11 +1025,25 @@ export class AdminFounderAnalyticsController {
         FROM corp_journal_lines_v1 l
         JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
         JOIN corp_ledger_accounts_v1 a ON a.code = l.account_code
+        LEFT JOIN "Organization" o ON o.id = l.organization_id
         WHERE a.account_type = 'REVENUE'
           AND e.currency = ${q.currency}
           AND e.is_founder_funded = false
           AND e.entry_date >= ${win.dateFrom}::date
           AND e.entry_date <= ${win.dateTo}::date
+          AND (
+            ${q.revenueCategory} = 'ALL'
+            OR (${q.revenueCategory} = 'SAAS' AND l.account_code = '4000')
+            OR (${q.revenueCategory} = 'USAGE' AND l.account_code = '4100')
+            OR (${q.revenueCategory} = 'OTHER' AND l.account_code NOT IN ('4000','4100'))
+          )
+          AND (
+            ${seg} = 'ALL'
+            OR (o.id IS NOT NULL AND (
+              (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+              OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+            ))
+          )
         GROUP BY e.tax_basis
         ORDER BY e.tax_basis
       `) as Array<{ taxBasis: string; amount: string }>;
@@ -808,6 +1065,13 @@ export class AdminFounderAnalyticsController {
           AND e.is_founder_funded = false
           AND e.entry_date >= ${win.dateFrom}::date
           AND e.entry_date <= ${win.dateTo}::date
+          AND (
+            ${seg} = 'ALL'
+            OR (o.id IS NOT NULL AND (
+              (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+              OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+            ))
+          )
         GROUP BY l.organization_id, l.account_code, l.feature_key, o.activities
       `) as Array<{
         organizationId: string | null;
@@ -972,10 +1236,19 @@ export class AdminFounderAnalyticsController {
         FROM corp_journal_lines_v1 l
         JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
         JOIN corp_ledger_accounts_v1 a ON a.code = l.account_code
+        LEFT JOIN "Organization" o ON o.id = l.organization_id
         WHERE a.account_type = 'EXPENSE'
           AND e.currency = ${q.currency}
           AND e.entry_date >= ${monthsStartDate}::date
           AND e.entry_date <= ${monthsEndDate}::date
+          AND (${q.expenseCategory} = 'ALL' OR l.account_code = ${q.expenseCategory})
+          AND (
+            ${seg} = 'ALL'
+            OR (o.id IS NOT NULL AND (
+              (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+              OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+            ))
+          )
         GROUP BY 1, 2
         ORDER BY 1, 2
       `) as Array<{ month: string; code: string; amount: string }>;
@@ -1131,6 +1404,8 @@ export class AdminFounderAnalyticsController {
       const fromMs = new Date(`${win.dateFrom}T00:00:00Z`).getTime();
       const toMs = new Date(`${win.dateTo}T23:59:59.999Z`).getTime();
 
+      // Defect 4: Currency-independent customer counts; currency-strict MRR/ARR!
+      const paidOrgsInCurrencySet = new Set<string>();
       for (const row of latestTermRows) {
         if (!matchesSegmentFilter(row.activities, q.segment)) continue;
         const parsed = termSchema.safeParse(row.payload);
@@ -1140,7 +1415,7 @@ export class AdminFounderAnalyticsController {
         const isCancelled = term.program === 'cancelled';
         const isFreeProgram =
           term.program === 'solo' || term.program === 'pilot' || term.program === 'trial' || term.total <= 0;
-        const seg = classifyActivities(row.activities);
+        const rowSeg = classifyActivities(row.activities);
         const monthlyEq = term.yearly ? D(term.total).div(12) : D(term.total);
 
         if (isCancelled) {
@@ -1158,13 +1433,17 @@ export class AdminFounderAnalyticsController {
           freeOrgsSet.add(row.organizationId);
         } else if (term.total <= 0) {
           freeOrgsSet.add(row.organizationId);
-        } else if (term.currency === q.currency) {
+        } else {
+          // Always count active paid orgs regardless of selected display currency!
           paidOrgsSet.add(row.organizationId);
-          if (row.createdAt.getTime() >= fromMs && row.createdAt.getTime() <= toMs) {
-            newPayingCustomers += 1;
-          }
-          if (seg in mrrBySeg) {
-            mrrBySeg[seg] = mrrBySeg[seg].plus(monthlyEq);
+          if (term.currency === q.currency) {
+            paidOrgsInCurrencySet.add(row.organizationId);
+            if (row.createdAt.getTime() >= fromMs && row.createdAt.getTime() <= toMs) {
+              newPayingCustomers += 1;
+            }
+            if (rowSeg in mrrBySeg) {
+              mrrBySeg[rowSeg] = mrrBySeg[rowSeg].plus(monthlyEq);
+            }
           }
         }
 
@@ -1179,7 +1458,7 @@ export class AdminFounderAnalyticsController {
 
         subDisplayRows.push({
           organizationRef: `org-${row.organizationId.slice(0, 8)}`,
-          segment: seg,
+          segment: rowSeg,
           lane: row.lane,
           program: term.program,
           status: isCancelled ? 'CANCELLED' : isExpired ? 'EXPIRED' : isFreeProgram ? 'FREE_ACTIVE' : 'PAID_ACTIVE',
@@ -1191,19 +1470,22 @@ export class AdminFounderAnalyticsController {
       }
 
       const activePaidOrgs = paidOrgsSet.size;
+      const activePaidOrgsInCurrency = paidOrgsInCurrencySet.size;
       const freeOrgs = Array.from(freeOrgsSet).filter((id) => !paidOrgsSet.has(id)).length;
 
-      const smSpend = D(curLedger.expByAcct.find((r) => r.code === '5200')?.amount ?? '0');
-      const directCogs = D(curLedger.expByAcct.find((r) => r.code === '5000')?.amount ?? '0')
-        .plus(D(curLedger.expByAcct.find((r) => r.code === '5100')?.amount ?? '0'));
-      const otherOpex = curExpTotal.minus(directCogs);
+      // Defect 2: Always use UNFILTERED company-wide totals for SaaS unit economics!
+      const totalUnfilteredRev = D(unfilteredCompanyLedger?.total_rev ?? '0');
+      const totalUnfilteredExp = D(unfilteredCompanyLedger?.total_exp ?? '0');
+      const smSpend = D(unfilteredCompanyLedger?.sm_spend ?? '0');
+      const directCogs = D(unfilteredCompanyLedger?.direct_cogs ?? '0');
+      const otherOpex = totalUnfilteredExp.minus(directCogs);
 
       const saasReport = computeSaasMetrics({
         currency: q.currency,
         asOfDate: win.dateTo,
         subscriptions: saasSubInputs,
         distinctPayingUsers: null, // Never fabricate paying-user count or substitute ARPA!
-        recognizedRevenuePeriod: decStr(curRevTotal),
+        recognizedRevenuePeriod: decStr(totalUnfilteredRev),
         cashCollectedPeriod: decStr(cashIn),
         priorPeriodMrr: null, // No historical BillingEntry MRR snapshot ledger exists yet
         priorPeriodCustomerCount: null,
@@ -1216,7 +1498,7 @@ export class AdminFounderAnalyticsController {
         netCashFlow: decStr(netCash),
       });
 
-      // ── Monthly Trends (exact requested window, zero-filled months!) ─────────────────────────
+      // ── Monthly Trends (exact requested window, zero-filled, segment & category aware!) ──────
       const revMonthly = (await tx.$queryRaw`
         SELECT
           to_char(date_trunc('month', e.entry_date), 'YYYY-MM') AS month,
@@ -1236,9 +1518,17 @@ export class AdminFounderAnalyticsController {
         FROM corp_journal_lines_v1 l
         JOIN corp_journal_entries_v1 e ON e.id = l.entry_id
         JOIN corp_ledger_accounts_v1 a ON a.code = l.account_code
+        LEFT JOIN "Organization" o ON o.id = l.organization_id
         WHERE e.currency = ${q.currency}
           AND e.entry_date >= ${monthsStartDate}::date
           AND e.entry_date <= ${monthsEndDate}::date
+          AND (
+            ${seg} = 'ALL'
+            OR (o.id IS NOT NULL AND (
+              (${seg} = 'MULTI_ACTIVITY' AND cardinality(o.activities) > 1)
+              OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(o.activities::text[]))
+            ))
+          )
         GROUP BY 1
       `) as Array<{ month: string; revenue: string; expenses: string }>;
 
@@ -1505,7 +1795,7 @@ export class AdminFounderAnalyticsController {
       const profitabilityWaterfall = hasLedger
         ? [
             { key: 'grossRevenue', label: 'Brüt Gelir', amount: decStr(curGrossRev), kind: 'TOTAL' as const },
-            { key: 'refunds', label: 'İade / Ters Kayıt', amount: decStr(D(curLedger.refundRow?.revenue_refunds ?? '0').neg()), kind: 'SUBTRACT' as const },
+            { key: 'refunds', label: 'İade / Ters Kayıt', amount: decStr(categoryRefunds.neg()), kind: 'SUBTRACT' as const },
             { key: 'netRevenue', label: 'Net Tahakkuk Geliri', amount: decStr(curRevTotal), kind: 'SUBTOTAL' as const },
             ...curLedger.expByAcct
               .filter((e) => q.expenseCategory === 'ALL' || e.code === q.expenseCategory)
@@ -1616,7 +1906,10 @@ export class AdminFounderAnalyticsController {
           unit: 'orgs',
           currency: null,
           status: isEmptyDb ? 'NO_DATA' : 'COMPUTED',
-          source: `BillingEntry (${freeOrgs} ücretsiz)`,
+          source:
+            activePaidOrgsInCurrency !== activePaidOrgs
+              ? `BillingEntry (${freeOrgs} ücretsiz · ${activePaidOrgsInCurrency} ${q.currency})`
+              : `BillingEntry (${freeOrgs} ücretsiz)`,
         },
         {
           key: 'mrr',
@@ -1835,6 +2128,7 @@ export class AdminFounderAnalyticsController {
         },
         subscriptions: {
           activePaidOrgs,
+          activePaidOrgsInCurrency,
           freeOrgs,
           activeSoloPrograms,
           activePilotPrograms,
@@ -1869,9 +2163,9 @@ export class AdminFounderAnalyticsController {
           saasRevenue: hasLedger ? decStr(saasRev) : null,
           usageRevenue: hasLedger ? decStr(usageRev) : null,
           otherRevenue: hasLedger ? decStr(otherRev) : null,
-          recurringRevenue: hasLedger ? decStr(saasRev) : null,
-          nonRecurringRevenue: hasLedger ? decStr(curRevTotal.minus(saasRev)) : null,
-          refundsTotal: decStr(D(curLedger.refundRow?.revenue_refunds ?? '0')),
+          recurringRevenue: hasLedger ? decStr(recurringRevFiltered) : null,
+          nonRecurringRevenue: hasLedger ? decStr(nonRecurringRevFiltered) : null,
+          refundsTotal: decStr(categoryRefunds),
           deferredLiabilityBalance: decStr(D(deferredTotals?.liability_balance ?? '0')),
           deferredScheduledTotal: decStr(D(deferredTotals?.scheduled_unrecognized ?? '0')),
           deferredRecognizedTotal: decStr(D(deferredTotals?.recognized_in_period ?? '0')),
@@ -1879,7 +2173,10 @@ export class AdminFounderAnalyticsController {
           tenantGmvExcluded: true,
           attributionCoveragePct,
           unallocatedRevenue: decStr(segTotals.UNALLOCATED),
-          byAccount: curLedger.revByAcct.map((r) => ({ code: r.code, name: r.name, amount: decStr(D(r.amount)) })),
+          unallocatedPlatformRevenueExcludedBySegment: seg !== 'ALL' ? decStr(D(unallocatedSegmentRow?.unalloc_rev ?? '0')) : '0.00',
+          byAccount: curLedger.revByAcct
+            .filter((r) => matchesRevCat(r.code))
+            .map((r) => ({ code: r.code, name: r.name, amount: decStr(D(r.amount)) })),
           bySource: [
             { source: 'FLEET_SUBSCRIPTIONS', label: 'Filo / Taşıyıcı Abonelikleri', amount: hasLedger ? decStr(sourceTotals.FLEET_SUBSCRIPTIONS) : null, status: hasLedger ? 'COMPUTED' : 'NO_DATA', recurring: true },
             { source: 'SHIPPER_SUBSCRIPTIONS', label: 'Yük Veren Abonelikleri', amount: hasLedger ? decStr(sourceTotals.SHIPPER_SUBSCRIPTIONS) : null, status: hasLedger ? 'COMPUTED' : 'NO_DATA', recurring: true },
@@ -1907,12 +2204,16 @@ export class AdminFounderAnalyticsController {
           prevBookedExpensesTotal: hasLedger ? decStr(prevExpTotal) : null,
           ytdExpensesTotal: hasLedger ? decStr(ytdExpTotal) : null,
           expenseDelta: hasLedger ? deltaObj(curExpTotal, prevExpTotal) : { deltaAbs: null, deltaPct: null },
-          byAccount: curLedger.expByAcct.map((r) => ({
-            code: r.code,
-            name: r.name,
-            amount: decStr(D(r.amount)),
-            costNature: classifyExpenseType(r.code),
-          })),
+          byAccount: curLedger.expByAcct
+            .filter((r) => q.expenseCategory === 'ALL' || r.code === q.expenseCategory)
+            .map((r) => ({
+              code: r.code,
+              name: r.name,
+              amount: decStr(D(r.amount)),
+              costNature: classifyExpenseType(r.code),
+            })),
+          unallocatedPlatformExpensesExcludedBySegment: seg !== 'ALL' ? decStr(D(unallocatedSegmentRow?.unalloc_exp ?? '0')) : '0.00',
+          supplierAndMeterSegmentScope: seg === 'ALL' ? 'ALL' : 'PLATFORM_WIDE_UNSEGMENTED',
           byMonthByAccount: expByMonthAcctRows.map((r) => ({
             period: r.month,
             code: r.code,
@@ -2012,11 +2313,37 @@ export class AdminFounderAnalyticsController {
           waterfall: profitabilityWaterfall,
         },
         financialReconciliation: {
-          grossMinusRefundsEqualsNet: curGrossRev.minus(D(curLedger.refundRow?.revenue_refunds ?? '0')).eq(curRevTotal) || q.revenueCategory !== 'ALL',
-          grossMinusRefundsVariance: q.revenueCategory === 'ALL' ? decStr(curGrossRev.minus(D(curLedger.refundRow?.revenue_refunds ?? '0')).minus(curRevTotal)) : '0.00',
+          grossMinusRefundsEqualsNet: grossMinusRefundsDiff.eq(0),
+          grossMinusRefundsVariance: decStr(grossMinusRefundsDiff),
           revenueMinusExpensesEqualsOperatingResult: curRevTotal.minus(curExpTotal).eq(curNetOp),
-          cashIdentityHolds: openCash.plus(cashIn).minus(cashOut).eq(closingCash),
-          cashIdentityVariance: decStr(openCash.plus(cashIn).minus(cashOut).minus(closingCash)),
+          cashIdentityHolds: cashVsLedgerVariance.eq(0) && unpostedCashDateLinesCount === 0,
+          cashIdentityVariance: decStr(cashVsLedgerVariance),
+          actualAccount1000LedgerBalance: decStr(actualAccount1000Balance),
+          computedClosingCashBalance: decStr(closingCash),
+          unpostedCashDateLinesCount,
+          formulaIdentities: {
+            revenueMinusExpensesEqualsOperatingResult: curRevTotal.minus(curExpTotal).eq(curNetOp),
+            openingPlusInflowMinusOutflowEqualsComputedClosing: openCash.plus(cashIn).minus(cashOut).eq(closingCash),
+          },
+          independentReconciliations: {
+            cashBalanceVsAccount1000Ledger: {
+              status: cashVsLedgerVariance.eq(0) && unpostedCashDateLinesCount === 0 ? 'RECONCILED' : 'VARIANCE',
+              computedClosing: decStr(closingCash),
+              actualLedgerBalance: decStr(actualAccount1000Balance),
+              variance: decStr(cashVsLedgerVariance),
+              unpostedCashDateLinesCount,
+            },
+            grossMinusCategoryRefundsVsNet: {
+              status: grossMinusRefundsDiff.eq(0) ? 'RECONCILED' : 'VARIANCE',
+              grossRevenue: decStr(curGrossRev),
+              categoryRefunds: decStr(categoryRefunds),
+              netRevenue: decStr(curRevTotal),
+              variance: decStr(grossMinusRefundsDiff),
+              note: grossMinusRefundsDiff.eq(0)
+                ? 'Brüt gelir eksi kategori iadeleri net tahakkuk gelirine eşittir.'
+                : 'Fark mevcut: is_refund işaretli olmayan ters kayıt/düzeltme hareketi olabilir.',
+            },
+          },
           founderFundingExcludedFromRevenue: true,
           tenantGmvExcludedFromRevenue: true,
           linkedMeterEventsExcluded: linkedMeterCount,
