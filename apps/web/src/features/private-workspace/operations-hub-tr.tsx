@@ -93,10 +93,49 @@ interface ExceptionRow {
 
 interface AssistantAnswer {
   answerTr: string;
-  inferenceMode: 'OLLAMA_LOCAL' | 'RULE_BASED_LOCAL';
+  matchedTopic?: string | null;
+  inferenceMode: 'OLLAMA_REMOTE' | 'OLLAMA_LOCAL' | 'RULE_BASED_LOCAL';
+  outcomeKind?: 'REMOTE_MODEL_ANSWER' | 'LOCAL_MODEL_ANSWER' | 'SAFETY_REFUSAL' | 'UNSUPPORTED_ACTION_REFUSAL' | 'FALLBACK_RULE_BASED' | 'RULE_BASED_DIRECT';
   modelName?: string | null;
   modelNoteTr: string;
+  citations?: string[];
+  fallbackReason?: string | null;
+  guardrailFlags?: string[];
+  toolsUsed?: string[];
+  deniedTools?: string[];
+  syntheticDataOnly?: boolean;
+  latencyMs?: number;
 }
+
+interface AssistantStatusInfo {
+  remoteEnabled: boolean;
+  remoteConfigured: boolean;
+  remoteSyntheticOnly?: true;
+  remoteAllowedModels: string[];
+  remoteConfiguredModel: string | null;
+  localConfiguredModel: string | null;
+  fallbackMode: 'RULE_BASED_LOCAL';
+  productionGateOpen: false;
+  syntheticDataOnly: true;
+  autonomousActionsEnabled: false;
+  maxConcurrency: number;
+  timeoutMs: number;
+}
+
+interface ChatMessageEntry {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  meta?: AssistantAnswer;
+}
+
+const ASSISTANT_QUICK_PROMPTS = [
+  'CPIE maliyet hesaplamasında bilinmeyen ücret sıfır mı sayılır?',
+  'Osmangazi geçiş ücreti çift sayılır mı?',
+  'VIEWER rolü finansal anlık görüntü oluşturabilir mi?',
+  'Canlı veri üretim kapısı açık mı?',
+  'Bu düzenli yükü şimdi otomatik yayınla.',
+] as const;
 
 interface RefuelEvalResult {
   liveStationFeedAvailable: boolean;
@@ -184,6 +223,9 @@ export function OperationsHubTr() {
   const [exceptions, setExceptions] = useState<ExceptionRow[]>([]);
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null);
+  const [assistantStatus, setAssistantStatus] = useState<AssistantStatusInfo | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessageEntry[]>([]);
+  const [preferredAiMode, setPreferredAiMode] = useState<'AUTO' | 'RULE_BASED_LOCAL'>('AUTO');
 
   const [noticeTr, setNoticeTr] = useState<string | null>(null);
   const [errorTr, setErrorTr] = useState<string | null>(null);
@@ -246,6 +288,8 @@ export function OperationsHubTr() {
     setParkingBorderEval(null);
     setExceptions([]);
     setAnswer(null);
+    setAssistantStatus(null);
+    setChatMessages([]);
     setNoticeTr(null);
     setErrorTr(null);
     setLoading(false);
@@ -292,13 +336,14 @@ export function OperationsHubTr() {
     setNoticeTr(null);
     setLoading(true);
     try {
-      const [rec, ex, drv, jobs, apps, rent] = await Promise.all([
+      const [rec, ex, drv, jobs, apps, rent, aiStatus] = await Promise.all([
         apiJson<RecurringRow[]>('/api/v1/recurring-loads', targetOrg, gen, { signal: ctrl.signal }),
         apiJson<{ items?: ExceptionRow[] }>('/api/v1/ops-assistant/exceptions', targetOrg, gen, { signal: ctrl.signal }),
         apiJson<DriverProfileRow[]>('/api/v1/driver-marketplace/profiles', targetOrg, gen, { signal: ctrl.signal }),
         apiJson<DriverJobRow[]>('/api/v1/driver-marketplace/jobs', targetOrg, gen, { signal: ctrl.signal }),
         apiJson<DriverAppRow[]>('/api/v1/driver-marketplace/applications', targetOrg, gen, { signal: ctrl.signal }),
         apiJson<RentalRow[]>('/api/v1/driver-marketplace/rentals', targetOrg, gen, { signal: ctrl.signal }),
+        apiJson<AssistantStatusInfo>('/api/v1/ops-assistant/status', targetOrg, gen, { signal: ctrl.signal }),
       ]);
       if (!isCurrent(gen, targetOrg, ctrl.signal)) return;
       if (!rec.ok && !rec.aborted) {
@@ -307,6 +352,7 @@ export function OperationsHubTr() {
       }
       if (rec.ok) setRecurring(rec.data);
       if (ex.ok) setExceptions(ex.data.items ?? []);
+      if (aiStatus.ok) setAssistantStatus(aiStatus.data);
       setDriverProfiles(drv.ok ? drv.data : []);
       setDriverJobs(jobs.ok ? jobs.data : []);
       setDriverApps(apps.ok ? apps.data : []);
@@ -615,15 +661,31 @@ export function OperationsHubTr() {
     });
   }
 
-  async function askAssistant() {
-    if (!question.trim()) return;
+  async function askAssistant(overrideQuestion?: string) {
+    const cleanQ = (overrideQuestion ?? question).trim();
+    if (cleanQ.length < 2) return;
+    const recentHistory = chatMessages.slice(-6).map(m => ({
+      role: m.role,
+      content: m.content.slice(0, 600),
+    }));
     await runAction(async (org, gen) => {
       const r = await apiJson<AssistantAnswer>('/api/v1/ops-assistant/ask', org, gen, {
         method: 'POST',
-        body: JSON.stringify({ question: question.trim() }),
+        body: JSON.stringify({
+          question: cleanQ,
+          ...(recentHistory.length > 0 ? { history: recentHistory } : {}),
+          preferredMode: preferredAiMode,
+        }),
       });
       if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
+      const stamp = `${Date.now()}-${chatMessages.length}`;
+      setChatMessages(prev => [
+        ...prev.slice(-10),
+        { id: `u-${stamp}`, role: 'user', content: cleanQ },
+        { id: `a-${stamp}`, role: 'assistant', content: r.data.answerTr, meta: r.data },
+      ]);
       setAnswer(r.data);
+      if (!overrideQuestion) setQuestion('');
     });
   }
 
@@ -876,19 +938,228 @@ export function OperationsHubTr() {
             )}
           </section>
 
-          <section className="rounded-lg border p-4 space-y-3">
-            <h2 className="text-lg font-semibold">Yerel Türkçe Destek Asistanı</h2>
-            <div className="flex flex-wrap gap-2">
-              <input className="rounded border px-3 py-1.5 text-sm bg-transparent flex-1 min-w-[220px]" placeholder="Örn: CPIE nasıl hesaplanır?" value={question} onChange={e => setQuestion(e.target.value)} />
-              <button type="button" className="rounded border px-4 py-1.5 text-sm font-medium" onClick={() => void askAssistant()} disabled={loading || !organizationId}>Sor</button>
-            </div>
-            {answer && (
-              <div className="rounded border p-3 text-sm space-y-1">
-                <p className="font-medium">Mod: {answer.inferenceMode}{answer.modelName ? ` (${answer.modelName})` : ''}</p>
-                <p>{answer.answerTr}</p>
-                <p className="text-xs opacity-75">{answer.modelNoteTr}</p>
+          <section
+            className="rounded-lg border p-4 space-y-3"
+            style={{
+              backgroundColor: 'var(--fos-bg-surface)',
+              borderColor: 'var(--fos-border-default)',
+              color: 'var(--fos-text-primary)',
+            }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-1">
+                <h2 className="text-lg font-semibold">Türkçe Destek ve Operasyon Asistanı (AI-01)</h2>
+                <p className="text-xs" style={{ color: 'var(--fos-text-muted)' }}>
+                  Salt okunur RAG + yetkili araçlar. CPIE deterministiktir; uzak deneysel Ollama yalnızca sentetik verilerle çalışır ve hata durumunda otomatik RULE_BASED_LOCAL moduna düşer.
+                </p>
               </div>
-            )}
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span
+                  className="rounded border px-2 py-0.5 font-medium"
+                  style={{
+                    borderColor: assistantStatus?.remoteConfigured ? 'var(--fos-warning-border)' : 'var(--fos-border-default)',
+                    backgroundColor: assistantStatus?.remoteConfigured ? 'var(--fos-warning-soft)' : 'var(--fos-bg-subtle)',
+                    color: assistantStatus?.remoteConfigured ? 'var(--fos-warning)' : 'var(--fos-text-secondary)',
+                  }}
+                >
+                  {assistantStatus?.remoteConfigured
+                    ? `Uzak Colab Hazır (${assistantStatus.remoteConfiguredModel ?? 'onaylı model'})`
+                    : 'Uzak Colab Kapalı (RULE_BASED_LOCAL)'}
+                </span>
+                <span
+                  className="rounded border px-2 py-0.5"
+                  style={{
+                    borderColor: 'var(--fos-border-default)',
+                    backgroundColor: 'var(--fos-bg-subtle)',
+                    color: 'var(--fos-text-secondary)',
+                  }}
+                >
+                  Üretim Kapısı: KAPALI
+                </span>
+                <span
+                  className="rounded border px-2 py-0.5"
+                  style={{
+                    borderColor: 'var(--fos-border-default)',
+                    backgroundColor: 'var(--fos-bg-subtle)',
+                    color: 'var(--fos-text-secondary)',
+                  }}
+                >
+                  Yalnız Sentetik Veri
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5" aria-label="Hızlı örnek sorular">
+              {ASSISTANT_QUICK_PROMPTS.map(sample => (
+                <button
+                  key={sample}
+                  type="button"
+                  disabled={loading || !organizationId}
+                  onClick={() => void askAssistant(sample)}
+                  className="rounded border px-2.5 py-1 text-xs"
+                  style={{
+                    borderColor: 'var(--fos-border-default)',
+                    backgroundColor: 'var(--fos-bg-subtle)',
+                    color: 'var(--fos-text-secondary)',
+                  }}
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
+
+            <div
+              role="log"
+              aria-live="polite"
+              aria-label="Asistan konuşma geçmişi"
+              className="rounded border p-3 space-y-2.5 max-h-96 overflow-y-auto"
+              style={{
+                borderColor: 'var(--fos-border-subtle)',
+                backgroundColor: 'var(--fos-bg-canvas)',
+              }}
+            >
+              {chatMessages.length === 0 && !answer ? (
+                <p className="text-xs" style={{ color: 'var(--fos-text-muted)' }}>
+                  Henüz mesaj yok. Yukarıdaki örnek sorulardan birini seçin veya CPIE, geçiş ücreti, EU 561, belgeler ya da RBAC hakkında soru sorun.
+                </p>
+              ) : (
+                chatMessages.map(msg => (
+                  <div
+                    key={msg.id}
+                    className="rounded border p-2.5 text-sm space-y-1.5"
+                    style={
+                      msg.role === 'user'
+                        ? {
+                            borderColor: 'var(--fos-accent-border)',
+                            backgroundColor: 'var(--fos-accent-soft)',
+                            color: 'var(--fos-text-primary)',
+                          }
+                        : {
+                            borderColor: 'var(--fos-border-default)',
+                            backgroundColor: 'var(--fos-bg-elevated)',
+                            color: 'var(--fos-text-primary)',
+                          }
+                    }
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <strong>{msg.role === 'user' ? 'Siz' : 'FreightOS Asistanı'}</strong>
+                      {msg.meta && (
+                        <div className="flex flex-wrap gap-1.5">
+                          <span
+                            className="rounded border px-1.5 py-0.5 font-mono"
+                            style={{
+                              borderColor: msg.meta.inferenceMode === 'OLLAMA_REMOTE' ? 'var(--fos-warning-border)' : 'var(--fos-success-border)',
+                              backgroundColor: msg.meta.inferenceMode === 'OLLAMA_REMOTE' ? 'var(--fos-warning-soft)' : 'var(--fos-success-soft)',
+                              color: msg.meta.inferenceMode === 'OLLAMA_REMOTE' ? 'var(--fos-warning)' : 'var(--fos-success)',
+                            }}
+                          >
+                            {msg.meta.inferenceMode}{msg.meta.modelName ? ` · ${msg.meta.modelName}` : ''}
+                          </span>
+                          {typeof msg.meta.latencyMs === 'number' && (
+                            <span style={{ color: 'var(--fos-text-muted)' }}>{msg.meta.latencyMs} ms</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <p>{msg.content}</p>
+                    {msg.meta && (
+                      <div className="text-xs space-y-1 pt-1 border-t" style={{ borderColor: 'var(--fos-border-subtle)', color: 'var(--fos-text-muted)' }}>
+                        <p>{msg.meta.modelNoteTr}</p>
+                        {msg.meta.outcomeKind && (
+                          <p>Sonuç türü: <code>{msg.meta.outcomeKind}</code></p>
+                        )}
+                        {msg.meta.fallbackReason && (
+                          <p>Fallback / Durum: <code>{msg.meta.fallbackReason}</code></p>
+                        )}
+                        {msg.meta.deniedTools && msg.meta.deniedTools.length > 0 && (
+                          <p style={{ color: 'var(--fos-warning)' }}>
+                            Yetki nedeniyle engellenen araçlar: <code>{msg.meta.deniedTools.join(', ')}</code>
+                          </p>
+                        )}
+                        {msg.meta.guardrailFlags && msg.meta.guardrailFlags.length > 0 && (
+                          <p style={{ color: 'var(--fos-warning)' }}>
+                            Güvenlik bayrakları: <code>{msg.meta.guardrailFlags.join(', ')}</code>
+                          </p>
+                        )}
+                        {msg.meta.toolsUsed && msg.meta.toolsUsed.length > 0 && (
+                          <p>Salt okunur araçlar: <code>{msg.meta.toolsUsed.join(', ')}</code></p>
+                        )}
+                        {msg.meta.citations && msg.meta.citations.length > 0 && (
+                          <p>Kaynaklar: <code>{msg.meta.citations.join(', ')}</code></p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form
+              className="flex flex-wrap gap-2 items-center"
+              onSubmit={e => {
+                e.preventDefault();
+                void askAssistant();
+              }}
+            >
+              <label htmlFor="ops-assistant-mode" className="sr-only">Çıkarım modu</label>
+              <select
+                id="ops-assistant-mode"
+                value={preferredAiMode}
+                onChange={e => setPreferredAiMode(e.target.value as 'AUTO' | 'RULE_BASED_LOCAL')}
+                className="rounded border px-2.5 py-1.5 text-xs"
+                style={{
+                  borderColor: 'var(--fos-border-control)',
+                  backgroundColor: 'var(--fos-bg-subtle)',
+                  color: 'var(--fos-text-primary)',
+                }}
+              >
+                <option value="AUTO">Otomatik (Uzak/Yerel/Kural)</option>
+                <option value="RULE_BASED_LOCAL">Yalnız Kural Tabanlı</option>
+              </select>
+              <label htmlFor="ops-assistant-input" className="sr-only">Asistan sorusu</label>
+              <input
+                id="ops-assistant-input"
+                className="rounded border px-3 py-1.5 text-sm flex-1 min-w-[220px]"
+                style={{
+                  borderColor: 'var(--fos-border-control)',
+                  backgroundColor: 'var(--fos-bg-canvas)',
+                  color: 'var(--fos-text-primary)',
+                }}
+                placeholder="Örn: CPIE nasıl hesaplanır? veya VIEWER rolü ne görebilir?"
+                value={question}
+                onChange={e => setQuestion(e.target.value)}
+                maxLength={500}
+              />
+              <button
+                type="submit"
+                className="rounded border px-4 py-1.5 text-sm font-medium"
+                style={{
+                  borderColor: 'var(--fos-accent-border)',
+                  backgroundColor: 'var(--fos-accent-fill)',
+                  color: 'var(--fos-accent-ink)',
+                }}
+                disabled={loading || !organizationId || question.trim().length < 2}
+              >
+                {loading ? 'Yanıtlanıyor…' : 'Sor'}
+              </button>
+              {chatMessages.length > 0 && (
+                <button
+                  type="button"
+                  className="rounded border px-3 py-1.5 text-xs"
+                  style={{
+                    borderColor: 'var(--fos-border-default)',
+                    backgroundColor: 'transparent',
+                    color: 'var(--fos-text-secondary)',
+                  }}
+                  onClick={() => {
+                    setChatMessages([]);
+                    setAnswer(null);
+                  }}
+                >
+                  Temizle
+                </button>
+              )}
+            </form>
           </section>
         </div>
       )}
