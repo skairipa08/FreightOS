@@ -75,3 +75,16 @@ SEC02-18 · High · CWE-1104. All 20 new runtime matches cleared locally. Releas
 All three changes are implemented with local synthetic regression evidence. No production exploitation or customer impact inferred.
 
 SEC03-04 · Medium · CWE-459 · ASVS V8/V14. Independent review of 4121c54 noted a staged private ZIP could remain after a rejected publication. The exclusive job claim and revocation cleanup in apps/api/src/data-portability.ts:703–930 now prevent that residue. The PR05 test checks one write, failed publication, no stored key and ENOENT after downgrade. Cleanup failures require operator attention.
+
+## 2026-12-26 · [SEC-04](SEC04.md)
+
+| ID | Severity | Control and evidence | Regression |
+|---|---|---|---|
+| SEC04-01 | Medium · CWE-400/1321 · V2/V4 | apps/api/src/http.ts and app.ts bound structural complexity and reserved keys before domain processing. Byte limits alone did not cover these cases. | unit.test.ts shape boundaries and integration.test.ts request-target tests |
+| SEC04-02 | Medium · CWE-693 · V3 | apps/web/src/proxy.ts adds an enforced per-document script policy and framing restrictions. | private-workspace.spec.ts nonce rotation, anonymous authorization and text rendering |
+| SEC04-03 | Medium · CWE-918 · V4 | packages/routing/src/adapters and apps/api/src/messaging prevent following redirects with provider payloads. config.ts limits endpoint formats. | Mock-only routing and messaging checks in routing.unit.test.ts and unit.test.ts |
+| SEC04-04 | Medium · CWE-209 · V16 | apps/api/src/data-portability.ts prevents storage exception messages from reaching job responses and new failure records. | pr05.integration.test.ts historic, failed write and rejected cleanup cases |
+
+All four defense gaps addressed. Severity reflects potential impact. No compromise or production exposure inferred.
+
+SEC04-05 · Medium · CWE-601 · V3. Independent review found incomplete browser redirect coverage in the driver, status and export paths. The shared API transport now confines all ten calls to the same origin and rejects redirects. The SEC-04 browser regression checks that a local redirected request stops before the second endpoint.

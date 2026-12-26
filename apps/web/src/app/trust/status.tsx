@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-fetch';
 import {useEffect,useState} from 'react';
 import {Activity} from 'lucide-react';
 
@@ -9,7 +10,7 @@ export function ServiceStatus(){
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),8000);
     let active=true;
-    fetch('/api/v1/ready',{cache:'no-store',credentials:'omit',signal:controller.signal})
+    apiFetch('/api/v1/ready',{cache:'no-store',credentials:'omit',signal:controller.signal})
       .then(async response=>response.ok && (await response.json()).status==='ready')
       .catch(()=>false)
       .then(ok=>{

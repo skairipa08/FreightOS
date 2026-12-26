@@ -113,7 +113,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
     url.searchParams.set('limit', '5');
     url.searchParams.set('apiKey', apiKey);
 
-    const res = await this.fetcher(url.toString(), { signal });
+    const res = await this.fetcher(url.toString(), { signal, redirect: 'error' });
     if (res.status === 401 || res.status === 403) {
       throw new RoutingProviderError('AUTH_ERROR', 'HERE', 'HERE geocoding authentication failed', false, res.status);
     }
@@ -229,7 +229,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
     params.set('apiKey', apiKey);
     url.search = params.toString();
 
-    const res = await this.fetcher(url.toString(), { signal });
+    const res = await this.fetcher(url.toString(), { signal, redirect: 'error' });
     if (res.status === 401 || res.status === 403) {
       throw new RoutingProviderError('AUTH_ERROR', 'HERE', 'HERE routing authentication failed', false, res.status);
     }
@@ -417,6 +417,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
     const url = new URL(this.matrixUrl);
     url.searchParams.set('apiKey', apiKey);
     const res = await this.fetcher(url.toString(), {
+      redirect: 'error',
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

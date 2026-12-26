@@ -74,6 +74,9 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     }
     const [result] = await db.$queryRaw<Array<{ version: string }>>`SELECT version()`;
     assert.match(result.version, /^PostgreSQL /);
+    const fixture = "O'Neil & Łódź";
+    const [bound] = await db.$queryRaw<Array<{ label: string }>>`SELECT ${fixture}::text AS label`;
+    assert.equal(bound.label, fixture);
     const migrations = await db.$queryRaw<Array<{ migration_name: string }>>`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`;
     assert.ok(migrations.some(row => row.migration_name === '202612080001_foundation'));
     assert.equal(await db.user.count({ where: { email: { endsWith: '.example.test' } } }), 5);
@@ -107,6 +110,22 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     };
     assert.ok(docsBody.paths[api + '/freight-listings'].post?.requestBody);
     assert.ok(docsBody.components.securitySchemes.session);
+  });
+
+  await t.test('SEC-04 origin policy, request limits and generic validation errors', async () => {
+    const endpoint = api + '/organizations';
+    const preflight = (site: string) => server.options(endpoint)
+      .set('Origin', site).set('Access-Control-Request-Method', 'GET');
+    const allowed = await preflight(origin).expect(204);
+    assert.equal(allowed.headers['access-control-allow-origin'], origin);
+    assert.equal(allowed.headers['access-control-allow-credentials'], 'true');
+    const denied = await preflight('https://other.example.test');
+    assert.equal(denied.headers['access-control-allow-origin'], undefined);
+    await server.post(api + '/auth/logout').expect(403);
+    const excessive = await server.get(endpoint + '?' + 'item=1&'.repeat(101)).expect(400);
+    assert.equal(excessive.headers['cache-control'], 'no-store');
+    assert.equal(errorSchema.parse(excessive.body).code, 'INVALID_REQUEST');
+    await server.get(endpoint).expect(401);
   });
 
   await t.test('giriş, rol ve organizasyon sınırları', async () => {

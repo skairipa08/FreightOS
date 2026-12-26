@@ -322,3 +322,7 @@ PostGIS now requires fresh Alpine storage or logical restore. Valhalla retains P
 ## 2026-12-26 · [SEC-03](security/SEC03.md)
 
 Organization access uses an immutable membership context. Background export checks the requesting membership and route calculations use a tenant-bound memory cache.
+
+## 2026-12-26 · [SEC-04](security/SEC04.md)
+
+Private browser pages use per-response script nonces. Requests have bounded structural validation. Export failures use public status codes.

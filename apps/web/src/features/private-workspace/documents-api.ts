@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-fetch';
 import {
   allowedDocumentMimeTypeSchema,
   cmrDocumentViewSchema,
@@ -447,7 +448,7 @@ export async function uploadDocumentBytes(params: {
   const targetUrl = uploadPath.startsWith('/api/v1') ? uploadPath : `/api/v1${uploadPath}`;
   const arrayCopy = new Uint8Array(bytes.byteLength);
   arrayCopy.set(bytes);
-  const response = await fetch(targetUrl, {
+  const response = await apiFetch(targetUrl, {
     method: 'POST',
     headers: {
       'Content-Type': mimeType,
@@ -499,7 +500,7 @@ export async function downloadDocumentByToken(params: {
     return;
   }
 
-  const response = await fetch(params.downloadUrl, {
+  const response = await apiFetch(params.downloadUrl, {
     method: 'GET',
     credentials: 'same-origin',
     cache: 'no-store',
@@ -536,7 +537,7 @@ export async function downloadCmrPdf(params: {
     return;
   }
 
-  const response = await fetch(`/api/v1/cmr/${encodeURIComponent(params.cmrId)}/pdf`, {
+  const response = await apiFetch(`/api/v1/cmr/${encodeURIComponent(params.cmrId)}/pdf`, {
     method: 'GET',
     headers: {
       'X-Organization-Id': params.organizationId,
@@ -559,7 +560,7 @@ export async function downloadCmrPdf(params: {
 }
 
 export async function fetchPublicTracking(token: string, signal?: AbortSignal) {
-  const response = await fetch(`/api/v1/tracking/${encodeURIComponent(token)}`, {
+  const response = await apiFetch(`/api/v1/tracking/${encodeURIComponent(token)}`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
     cache: 'no-store',

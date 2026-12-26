@@ -2,6 +2,12 @@ import { Module } from '@nestjs/common';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
+function remoteHttps(url: URL) {
+  return url.protocol === 'https:' && !url.username && !url.password && !url.hash
+    && z.hostname().safeParse(url.hostname).success && url.hostname.includes('.')
+    && !z.ipv4().safeParse(url.hostname).success;
+}
+
 const providerEnum = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
 
 const schema = z.object({
@@ -37,7 +43,15 @@ const schema = z.object({
   ROUTING_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
   HERE_API_KEY: z.string().trim().min(1).optional(),
   PTV_API_KEY: z.string().trim().min(1).optional(),
-  CUSTOM_ROUTING_BASE_URL: z.url().optional(),
+  CUSTOM_ROUTING_BASE_URL: z.url().refine(value => {
+    const url = new URL(value);
+    if (url.username || url.password || url.search || url.hash) return false;
+    // Plain HTTP is limited to the documented local and Compose gateways.
+    if (['127.0.0.1', 'localhost', '[::1]', 'valhalla-gateway'].includes(url.hostname)) {
+      return url.protocol === 'https:' || (url.protocol === 'http:' && !!url.port);
+    }
+    return remoteHttps(url);
+  }).optional(),
   CUSTOM_ROUTING_API_KEY: z.string().trim().min(1).optional(),
   ROUTING_TIMEOUT_MS: z.string().regex(/^\d{3,6}$/).transform(Number).pipe(z.number().int().min(500).max(60000)).default(8000),
   ROUTING_MAX_RETRIES: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(0).max(5)).default(2),
@@ -63,7 +77,7 @@ const schema = z.object({
   EMAIL_PROVIDER: z.enum(['LOCAL_MAILBOX', 'RESEND', 'WEBHOOK', 'UNCONFIGURED']).optional(),
   EMAIL_FROM_ADDRESS: z.string().trim().min(3).optional(),
   RESEND_API_KEY: z.string().trim().min(1).optional(),
-  EMAIL_WEBHOOK_URL: z.url().optional(),
+  EMAIL_WEBHOOK_URL: z.url().refine(value => remoteHttps(new URL(value))).optional(),
   EMAIL_WEBHOOK_TOKEN: z.string().trim().min(1).optional(),
   SMS_PROVIDER: z.enum(['SANDBOX', 'NETGSM', 'TWILIO', 'UNCONFIGURED']).optional(),
   NETGSM_USERCODE: z.string().trim().min(1).optional(),
@@ -87,6 +101,13 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     throw new Error('Geçersiz ortam değişkenleri: ' + parsed.error.issues.map(issue => issue.path.join('.')).join(', '));
   }
   const config = parsed.data;
+  if (config.CUSTOM_ROUTING_BASE_URL) {
+    const gateway = new URL(config.CUSTOM_ROUTING_BASE_URL);
+    const expectedPort = gateway.hostname === 'valhalla-gateway' ? '8077' : (env.VALHALLA_PORT || '8077');
+    if (gateway.protocol === 'http:' && gateway.port !== expectedPort) {
+      throw new Error('CUSTOM_ROUTING_BASE_URL must use the configured gateway port');
+    }
+  }
   if (config.NODE_ENV === 'production' && (env.BILLING_ADMIN_USER_IDS || env.SECURITY_MFA_KEY)
     && !/^[a-f0-9]{64}$/i.test(env.SECURITY_MFA_KEY ?? '')) {
     throw new Error('A valid SECURITY_MFA_KEY is required for privileged authentication');

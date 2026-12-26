@@ -113,6 +113,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
     if (location.country) url.searchParams.set('countries', location.country.toUpperCase());
 
     const res = await this.fetcher(url.toString(), {
+      redirect: 'error',
       headers: { apiKey },
       signal,
     });
@@ -228,6 +229,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
     url.search = buildPtvTruckRouteParams(input).toString();
 
     const res = await this.fetcher(url.toString(), {
+      redirect: 'error',
       headers: { apiKey },
       signal,
     });
@@ -334,6 +336,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
   ): Promise<AdapterMatrixEntry[]> {
     const apiKey = this.requireKey();
     const res = await this.fetcher(this.matrixUrl, {
+      redirect: 'error',
       method: 'POST',
       headers: { apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({

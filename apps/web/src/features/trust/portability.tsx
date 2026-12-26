@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-fetch';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -117,11 +118,11 @@ export function TrustPortability({ organizationId, userId, admin }: { organizati
   });
 
   async function downloadWithAuth(path: string, fileName: string) {
-    const res = await fetch(`${API_BASE}${path}`, {
+    const res = await apiFetch(`${API_BASE}${path}`, {
       credentials: 'include',
       headers: { 'X-Organization-Id': organizationId },
-    });
-    if (!res.ok) {
+    }).catch(() => null);
+    if (!res?.ok) {
       setMessage('Dosya indirilemedi. Yetkinizi veya süreyi kontrol edin.');
       return;
     }

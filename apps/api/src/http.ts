@@ -10,6 +10,37 @@ export interface ApiRequest extends Request {
   readonly scope?: Readonly<{ userId: string; organizationId: string; role: Role }>;
 }
 
+const reservedKeys = new Set(['__proto__', 'prototype', 'constructor']);
+
+// Body parsers enforce byte limits first. Limit structure before nested
+// validation and before any request data can be merged into domain objects.
+export function validInputShape(value: unknown, maxNodes = 50000): boolean {
+  let remaining = maxNodes;
+  function visit(node: unknown, depth: number): boolean {
+    if (--remaining < 0 || depth > 32) return false;
+    if (typeof node === 'number') return Number.isFinite(node);
+    if (node === null || typeof node !== 'object') return true;
+    if (Array.isArray(node)) return node.length <= remaining && node.every(item => visit(item, depth + 1));
+    for (const key of Object.keys(node)) {
+      if (reservedKeys.has(key) || !visit((node as Record<string, unknown>)[key], depth + 1)) return false;
+    }
+    return true;
+  }
+  return visit(value, 0);
+}
+
+export function validQuery(url: string): boolean {
+  if (Buffer.byteLength(url) > 8192) return false;
+  const start = url.indexOf('?');
+  if (start < 0) return true;
+  const query = new URLSearchParams(url.slice(start + 1));
+  if (query.size > 100) return false;
+  for (const name of query.keys()) {
+    if (reservedKeys.has(name)) return false;
+  }
+  return true;
+}
+
 export class SchemaPipe<T> implements PipeTransform {
   constructor(private readonly schema: z.ZodType<T>) {}
 
@@ -17,7 +48,7 @@ export class SchemaPipe<T> implements PipeTransform {
     const result = this.schema.safeParse(value);
     if (!result.success) {
       throw new BadRequestException({
-        fields: result.error.issues.map(issue => issue.path.join('.') || 'input'),
+        fields: result.error.issues.slice(0, 20).map(issue => issue.path.join('.') || 'input'),
       });
     }
     return result.data;
@@ -39,7 +70,12 @@ const errors: Record<number, [string, string]> = {
 
 export function sendError(response: Response, requestId: string, statusCode: number, fields?: string[], detail?: { code: string; message: string }) {
   const [code, message] = errors[statusCode] ?? ['INTERNAL_ERROR', 'Beklenmeyen bir hata oluştu.'];
-  response.status(statusCode).json({ statusCode, code: detail?.code ?? code, message: detail?.message ?? message, requestId, ...(fields ? { fields } : {}) });
+  const safeFields = fields?.filter(key => typeof key === 'string' && /^[A-Za-z0-9_.-]{1,96}$/.test(key)).slice(0, 20);
+  const publicDetail = (statusCode === 403 || statusCode === 409) && detail
+    && /^[A-Z][A-Z0-9_]{1,79}$/.test(detail.code) && detail.message.length <= 512
+    && !/[\r\n]/.test(detail.message) ? detail : undefined;
+  response.status(statusCode).json({ statusCode, code: publicDetail?.code ?? code,
+    message: publicDetail?.message ?? message, requestId, ...(safeFields?.length ? { fields: safeFields } : {}) });
 }
 
 @Catch()

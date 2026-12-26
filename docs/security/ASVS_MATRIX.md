@@ -95,3 +95,7 @@ This supersedes the initial V6 and V7 inventory above. Test refers to the synthe
 ## 2026-12-26 · [SEC-03](SEC03.md)
 
 ASVS V8 authorization, API1, API3 and API5 · Partial. The registered matrix covers 252 action declarations. Two-tenant, role, revocation, sharing and export regressions passed. See the report for untested object, property and actor combinations.
+
+## 2026-12-26 · [SEC-04](SEC04.md)
+
+Partial coverage of ASVS V1 encoding, V2 validation, V3 browser, V4 API, V8 authorization and V16 error handling. The report records binding, pagination, reserved-key, origin, CSP, provider and storage tests. No exhaustive claim for the remaining contracts or deployment environment.

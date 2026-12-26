@@ -168,7 +168,10 @@ function serializeExportJob(row: {
     contentHash: row.contentHash,
     attempts: row.attempts,
     maxAttempts: row.maxAttempts,
-    errorDetail: row.errorDetail,
+    // Older jobs may contain raw provider errors. Only stable public codes leave the API.
+    errorDetail: row.errorDetail === null ? null
+      : ['EXPORT_ACCESS_REVOKED', 'EXPORT_REVOKED_CLEANUP_REQUIRED'].includes(row.errorDetail)
+        ? row.errorDetail : 'EXPORT_ERROR',
     expiresAt: row.expiresAt.toISOString(),
     readyAt: row.readyAt?.toISOString() ?? null,
     downloadedAt: row.downloadedAt?.toISOString() ?? null,
@@ -919,7 +922,7 @@ export class DataPortabilityService {
         });
       });
     } catch (err) {
-      let detail = err instanceof Error ? err.message.slice(0, 480) : 'EXPORT_ERROR';
+      let detail = err === revoked ? 'EXPORT_ACCESS_REVOKED' : 'EXPORT_ERROR';
       // Only this worker owns the path while PROCESSING. A failed final
       // membership check rolls back publication before cleanup and retry.
       if (stored && err === revoked) {

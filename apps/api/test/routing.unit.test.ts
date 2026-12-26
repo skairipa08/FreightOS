@@ -217,6 +217,20 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
     assert.ok(res.ambiguousLocations[0].location.alternatives.length >= 2);
   });
 
+  await t.test('SEC-04 credentialed adapters refuse redirects', async () => {
+    for (const Adapter of [HereRoutingAdapter, PtvRoutingAdapter]) {
+      let called = false;
+      const adapter = new Adapter({ apiKey: 'fixture', fetcher: async (_url, options) => {
+        called = true;
+        assert.equal(options?.redirect, 'error');
+        throw new Error('offline fixture');
+      } });
+      await assert.rejects(adapter.geocode({ kind: 'FULL_ADDRESS', city: 'Berlin', country: 'DE', addressLine: 'Depot' },
+        new AbortController().signal), /offline fixture/);
+      assert.ok(called);
+    }
+  });
+
   await t.test('R05: HERE v8 and PTV v1 adapters always enforce truck profile, never car mode', () => {
     const profile = buildTruckRouteProfile(baseAsset());
     const legInput = {

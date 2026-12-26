@@ -15,7 +15,7 @@ import { CONFIG, ConfigModule, type Config } from './config';
 import { Database, DatabaseModule } from './database';
 import { DocumentsModule } from './documents-controller';
 import { FreightListingsModule } from './freight-listings';
-import { ErrorFilter, logger, sendError, type ApiRequest } from './http';
+import { ErrorFilter, logger, sendError, validInputShape, validQuery, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { OrganizationsModule } from './organizations';
 import { AccountsModule } from './accounts';
@@ -115,6 +115,7 @@ export async function createApp() {
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
   }));
   app.use('/' + prefix, async (request: ApiRequest, response: Response, next: NextFunction) => {
+    if (!validQuery(request.originalUrl)) return sendError(response, request.requestId, 400);
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return next();
     const origin = request.get('origin');
     if (!origin || !mutationOrigins.has(origin)) {
@@ -148,7 +149,7 @@ export async function createApp() {
   const uploadPathRe = /^\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
   const fullUploadPathRe = /^\/api\/v1\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
   const uploadMimeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/plain', 'application/octet-stream'];
-  const uploadRawParser = raw({ type: uploadMimeTypes, limit: '10mb' });
+  const uploadRawParser = raw({ type: uploadMimeTypes, limit: '10mb', inflate: false });
   const largeJsonParser = json({ limit: '12mb', inflate: false, strict: true });
   const jsonParser = json({ limit: '16kb', inflate: false, strict: true });
 
@@ -196,6 +197,9 @@ export async function createApp() {
   });
   const db = app.get(Database);
   app.use('/' + prefix, async (request: ApiRequest, response: Response, next: NextFunction) => {
+    if (!Buffer.isBuffer(request.body) && !validInputShape(request.body)) {
+      return sendError(response, request.requestId, 400);
+    }
     if (config.nodeEnv !== 'production' || request.method !== 'POST' || !/^\/(auth\/(login|factor)|security|account|driver-portal\/exchange)(\/|$)/i.test(request.path)) return next();
     const login = /^\/auth\/(login|factor)(\/|$)/i.test(request.path);
     const peer = keyGenerator(request);

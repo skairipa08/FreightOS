@@ -65,3 +65,7 @@ Rebuilt PostGIS and Valhalla. Local Trivy confirmed 20 new High matches reduced 
 ## 2026-12-26 · [SEC-03](security/SEC03.md)
 
 Added a registered-controller permission snapshot and membership, cache, export and RLS regression fixtures.
+
+## 2026-12-26 · [SEC-04](security/SEC04.md)
+
+Bounded API requests and errors, isolated provider redirects and enabled per-request browser CSP. No visual changes intended.
