@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/app';
 import { Memberships } from '../src/memberships';
 import { Database } from '../src/database';
+import { UnconfiguredMalwareScanner } from '../src/storage-provider';
 import { buildXlsxBuffer } from '../src/data-portability-helpers';
 import supertest from 'supertest';
 import { dataImportJobViewSchema, errorSchema, freightSchema, identitySchema, organizationsPageSchema } from '@freightos/contracts';
@@ -143,7 +144,7 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
       .set('X-Organization-Id', north).send(input).expect(403);
   });
 
-  await t.test('concurrent XLSX previews isolate tenant state and reject an invalid workbook', async () => {
+  await t.test('concurrent XLSX previews isolate tenant state and reject an invalid workbook', async t => {
     const imports = api + '/data-portability/imports';
     const bytes = await buildXlsxBuffer('Customers', [{ key: 'name', header: 'Unvan' }], [{ name: 'Synthetic Freighter' }]);
     const request = {
@@ -156,6 +157,13 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
       .set('Origin', origin).set('Cookie', cookie).set('X-Organization-Id', scope);
     const organizations = { organizationId: { in: [north, south] } };
     const before = await db.customerRecord.count({ where: organizations });
+    await preview(northCookie, north).send(request).expect(403);
+    assert.equal(await db.dataImportJob.count({ where: { idempotencyKey: request.idempotencyKey } }), 0);
+    t.mock.method(UnconfiguredMalwareScanner.prototype, 'scan', async (input: Uint8Array) => {
+      const payload = Buffer.from(input);
+      assert.ok(payload.equals(bytes) || payload.equals(bytes.subarray(0, 60)));
+      return { scanStatus: 'CLEAN', quarantined: false, detail: 'Synthetic XLSX', scannedAt: new Date() };
+    });
     const [first, second] = await Promise.all([
       preview(northCookie, north).send(request).expect(201),
       preview(southCookie, south).send(request).expect(201),

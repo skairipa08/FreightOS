@@ -27,3 +27,7 @@ CSV and XLSX accept up to 5 MiB and 2,000 data rows. XLSX allows 512 entries, 16
 ## Remaining limits
 
 Static structural validation is partial. No full content disarm, exhaustive codec testing, production scanning, object-store rollout, distributed load, live provider or historical customer migration was tested. Keep the private root controlled by the service account and outside public directories. Validate real ACLs, signature monitoring, scanner limits, export retention and artifact provenance before release. SEC-09 remains NO-GO. Human approval required. No deployment or automatic merge.
+
+## Hosted validation follow-up
+
+Quality 51996030419 on 7af7452 passed the 41 browser tests and stopped on a concurrent XLSX test expecting success without a scanner. Security 51996030570 passed. The updated HTTP test first checks a denial and zero saved jobs during the outage. Its scoped mock accepts only the two synthetic inputs for the concurrent tenant and malformed archive assertions. No runtime policy change. In the same isolated database setup, node --test --test-concurrency=1 dist/test/integration.test.js passed 12/12. Final results are attached to PR #79.
