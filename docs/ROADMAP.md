@@ -93,3 +93,7 @@ PR #57 addresses shared account throttling, personal MFA after membership remova
 ## 2026-12-26 · [SEC-02-FIX-3](security/SEC02_FIX_3.md)
 
 Validate database cutover, signed runtime provenance and all remaining image findings before SEC-09 release.
+
+## 2026-12-26 · [SEC-03](security/SEC03.md)
+
+RLS adoption remains deferred pending transaction-local context and non-owner deployment validation. No release approval.

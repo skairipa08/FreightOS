@@ -65,3 +65,7 @@ PR #57 addresses shared account throttling, personal MFA after membership remova
 ## 2026-12-26 · [SEC-02-FIX-3](security/SEC02_FIX_3.md)
 
 Rebuilt PostGIS and Valhalla. Local Trivy confirmed 20 new High matches reduced to zero. Independent review and CI required. Release remains blocked.
+
+## 2026-12-26 · [SEC-03](security/SEC03.md)
+
+Tenant guard, cache and export changes ready for review. Local targeted checks passed. See the stacked PR for hosted CI.

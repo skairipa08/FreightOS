@@ -91,3 +91,7 @@ This supersedes the initial V6 and V7 inventory above. Test refers to the synthe
 [SEC-02-FIX evidence and residual risks](SEC02_FIX.md) supersede the earlier identity rows.
 
 [SEC-02-FIX-2](SEC02_FIX_2.md) addresses the independent review of the prior revision.
+
+## 2026-12-26 · [SEC-03](SEC03.md)
+
+ASVS V8 authorization, API1, API3 and API5 · Partial. The registered matrix covers 252 action declarations. Two-tenant, role, revocation, sharing and export regressions passed. See the report for untested object, property and actor combinations.

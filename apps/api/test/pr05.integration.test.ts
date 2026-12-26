@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { LocalPrivateStorageProvider } from '../src/storage-provider';
 import { UnauthorizedException } from '@nestjs/common';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -346,16 +348,34 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
 
     // Async ZIP export
     const exportJob = await portability.createExportJob(reqA, { includeDocuments: true, ttlHours: 24 });
-    await portability.processExportJob(exportJob.id, orgAId, true);
-
-    const ready = await portability.getExport(reqA, exportJob.id);
+    let ready = await portability.getExport(reqA, exportJob.id);
+    for (let wait = 0; wait < 200 && ['QUEUED', 'PROCESSING'].includes(ready.status); wait++) {
+      await delay(50);
+      ready = await portability.getExport(reqA, exportJob.id);
+    }
     assert.equal(ready.status, 'READY');
     assert.ok(ready.contentHash);
     assert.ok(ready.manifest);
 
     // Wrong-tenant download MUST fail with 404
     const resB = makeRes();
-    await assert.rejects(() => portability.downloadExport(reqB, exportJob.id, resB));
+    await assert.rejects(() => portability.downloadExport(reqB, exportJob.id, resB), { status: 404 });
+    assert.equal((await portability.listExports(reqB)).some(row => row.id === exportJob.id), false);
+    await assert.rejects(() => portability.getExport(reqB, exportJob.id), { status: 404 });
+    await assert.rejects(() => portability.retryExportJob(reqB, exportJob.id), { status: 404 });
+    const queued = await prisma.dataExportJob.create({
+      data: { organizationId: orgAId, requestedById: userBId, expiresAt: new Date(Date.now() + 60000) },
+    });
+    await portability.processExportJob(queued.id, orgBId);
+    const state = () => prisma.dataExportJob.findUniqueOrThrow({ where: { id: queued.id } });
+    assert.equal((await state()).status, 'QUEUED');
+    await portability.processExportJob(queued.id, orgAId);
+    const blocked = await state();
+    assert.equal(blocked.status, 'FAILED');
+    assert.equal(blocked.errorDetail, 'EXPORT_ACCESS_REVOKED');
+    assert.equal(blocked.storageKey, null);
+
+    await assert.rejects(() => portability.retryExportJob(reqA, exportJob.id), { status: 409 });
 
     // Owner tenant downloads valid ZIP with all required files
     const resA = makeRes();
@@ -375,6 +395,35 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       'manifest.json',
     ]) {
       assert.ok(names.includes(expected), `ZIP missing ${expected}`);
+    }
+  });
+
+  it('claims a queued export once and removes a staged ZIP when membership changes before publication', async t => {
+    const job = await prisma.dataExportJob.create({
+      data: { organizationId: orgAId, requestedById: userAId, expiresAt: new Date(Date.now() + 60000) },
+    });
+    const key = `org/${orgAId}/exports/${job.id}.zip`;
+    const where = { userId_organizationId: { userId: userAId, organizationId: orgAId } };
+    const storage = new LocalPrivateStorageProvider();
+    const put = storage.put.bind(storage);
+    const writes = t.mock.method(LocalPrivateStorageProvider.prototype, 'put', async (...args: Parameters<typeof put>) => {
+      assert.equal(args[0], key);
+      const result = await put(...args);
+      await prisma.organizationMembership.update({ where, data: { role: 'VIEWER' } });
+      return result;
+    });
+    try {
+      await Promise.all([1, 2].map(() => portability.processExportJob(job.id, orgAId, false)));
+      assert.equal(writes.mock.callCount(), 1);
+      const row = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job.id } });
+      assert.equal(row.status, 'FAILED');
+      assert.equal(row.attempts, 1);
+      assert.equal(row.errorDetail, 'EXPORT_ACCESS_REVOKED');
+      assert.equal(row.storageKey, null);
+      await assert.rejects(() => storage.get(key), { code: 'ENOENT' });
+    } finally {
+      writes.mock.restore();
+      await prisma.organizationMembership.update({ where, data: { role: 'OWNER' } });
     }
   });
 });
