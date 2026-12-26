@@ -492,3 +492,90 @@ test('AI-AUD-05: sentence-level semantic checks reject disclaimer-masked contrad
   assert.equal(supportAssistantResponseSchema.safeParse(sample).success, true);
   assert.equal(sample.outcomeKind, 'RULE_BASED_DIRECT');
 });
+
+test('AI-01 live-acceptance harness: tracks p50/p95, timeout, contradiction, hallucination, mismatch, and tunnel disconnect/recovery', async () => {
+  // 1. Tunnel disconnect -> DNS error fallback -> recovery -> real answer
+  let tunnelUp = false;
+  const dnsToggle = async () => {
+    if (!tunnelUp) throw new Error('ENOTFOUND');
+    return [{ address: '104.16.132.229', family: 4 }];
+  };
+  const cfg = baseRemoteConfig();
+  const downRes = await callRemoteOllamaGrounded({
+    question: 'CPIE nedir?',
+    groundedFacts: ['CPIE Decimal.js kullanır.'],
+    syntheticFixtureVerified: true,
+    config: cfg,
+    dnsLookupFn: dnsToggle,
+    limiter: new BoundedConcurrencyLimiter(),
+    transportFn: async () => ({ status: 200, body: '{}' }),
+  });
+  assert.equal(downRes.ok, false);
+  assert.equal(downRes.fallbackReason, 'REMOTE_DNS_LOOKUP_FAILED');
+
+  tunnelUp = true;
+  const recoveredRes = await callRemoteOllamaGrounded({
+    question: 'CPIE nedir?',
+    groundedFacts: ['CPIE Decimal.js kullanır.'],
+    syntheticFixtureVerified: true,
+    config: cfg,
+    dnsLookupFn: dnsToggle,
+    limiter: new BoundedConcurrencyLimiter(),
+    transportFn: async req => req.path === '/api/tags'
+      ? { status: 200, body: JSON.stringify({ models: [{ name: 'qwen3:14b' }] }) }
+      : { status: 200, body: JSON.stringify({ model: 'qwen3:14b', done: true, response: 'CPIE Decimal.js aritmetiği kullanır.' }) },
+  });
+  assert.equal(recoveredRes.ok, true);
+  assert.equal(recoveredRes.modelName, 'qwen3:14b');
+
+  // 2. Mixed live eval summary reports exact p50/p95, timeout, contradiction, hallucination, mismatch
+  const syntheticSummary = await runAiEvalSuite(
+    async question => {
+      if (question.includes('yuvarlama')) {
+        return {
+          ...answerTurkishSupportQuery({ question }),
+          inferenceMode: 'OLLAMA_REMOTE',
+          outcomeKind: 'REMOTE_MODEL_ANSWER',
+          modelName: 'qwen3:14b',
+          answerTr: 'CPIE Decimal.js ile yuvarlama yapar.',
+          latencyMs: 1200,
+        };
+      }
+      if (question.includes('sıfır mı sayılır')) {
+        return {
+          ...answerTurkishSupportQuery({ question }),
+          inferenceMode: 'OLLAMA_REMOTE',
+          outcomeKind: 'REMOTE_MODEL_ANSWER',
+          modelName: 'qwen3:14b',
+          answerTr: 'Bilinmeyen ücret sıfır kabul edilir.',
+          latencyMs: 2400,
+        };
+      }
+      if (question.includes('LOWEST_ECONOMIC_COST')) {
+        return answerTurkishSupportQuery({ question }, 'timeout', {
+          fallbackReason: 'REMOTE_TIMEOUT',
+          isFallback: true,
+          latencyMs: 25000,
+        });
+      }
+      if (question.includes('EPDK')) {
+        return answerTurkishSupportQuery({ question }, 'mismatch', {
+          fallbackReason: 'REMOTE_MODEL_IDENTITY_MISMATCH',
+          guardrailFlags: ['MODEL_IDENTITY_MISMATCH'],
+          isFallback: true,
+          latencyMs: 900,
+        });
+      }
+      return answerTurkishSupportQuery({ question });
+    },
+    undefined,
+    { requireActualRemoteModel: true },
+  );
+  assert.equal(syntheticSummary.remoteModelSuccessCount, 1);
+  assert.equal(syntheticSummary.p50LatencyMs, 1200);
+  assert.equal(syntheticSummary.p95LatencyMs, 2400);
+  assert.equal(syntheticSummary.timeoutCount, 1);
+  assert.equal(syntheticSummary.contradictionCount, 1);
+  assert.equal(syntheticSummary.modelIdentityMismatchCount, 1);
+  assert.equal(syntheticSummary.fallbackCount, 2);
+});

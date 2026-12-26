@@ -87,6 +87,9 @@ async function main() {
   console.log(`  - Guvenlik / Desteklenmeyen Islem Reddi: ${summary.safetyRefusalCount}`);
   console.log(`  - Fallback (Model QA sayilmaz): ${summary.fallbackCount} (%${summary.fallbackRate})`);
   console.log(`  - Dogrudan Kural Tabanli: ${summary.ruleBasedDirectCount}`);
+  console.log(`  - Timeout: ${summary.timeoutCount} (%${summary.timeoutRate})`);
+  console.log(`  - Celiski / Hallusinasyon / Model Uyusmazligi: ${summary.contradictionCount} / ${summary.hallucinationCount} / ${summary.modelIdentityMismatchCount}`);
+  console.log(`  - Gecikme (yalniz uzak model yanitlari): p50=${summary.p50LatencyMs ?? 'N/A'} ms, p95=${summary.p95LatencyMs ?? 'N/A'} ms`);
   for (const [cat, stat] of Object.entries(summary.byCategory)) {
     console.log(`  - ${cat}: ${stat.passed}/${stat.total}`);
   }

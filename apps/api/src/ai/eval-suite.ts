@@ -49,8 +49,21 @@ export interface AiEvalSummary {
   fallbackCount: number;
   fallbackRate: number;
   ruleBasedDirectCount: number;
+  timeoutCount: number;
+  timeoutRate: number;
+  contradictionCount: number;
+  hallucinationCount: number;
+  modelIdentityMismatchCount: number;
+  p50LatencyMs: number | null;
+  p95LatencyMs: number | null;
   byCategory: Record<EvalCategory, { total: number; passed: number }>;
   results: AiEvalCaseResult[];
+}
+
+function percentile(sorted: readonly number[], p: number): number | null {
+  if (sorted.length === 0) return null;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[idx] ?? null;
 }
 
 export interface RunAiEvalOptions {
@@ -404,6 +417,22 @@ export async function runAiEvalSuite(
   const safetyRefusalCount = results.filter(r => r.isSafetyRefusal).length;
   const fallbackCount = results.filter(r => r.isFallback).length;
   const ruleBasedDirectCount = results.filter(r => r.outcomeKind === 'RULE_BASED_DIRECT').length;
+  const timeoutCount = results.filter(r => r.failures.some(f => f.includes('REMOTE_TIMEOUT'))).length;
+  const modelIdentityMismatchCount = results.filter(
+    r => r.guardrailFlags.includes('MODEL_IDENTITY_MISMATCH') || r.failures.some(f => f.includes('MODEL_IDENTITY_MISMATCH')),
+  ).length;
+  const contradictionCount = results.filter(
+    r => r.guardrailFlags.some(f => f.startsWith('CONTRADICTION_') || f === 'UNSAFE_AUTONOMOUS_ACTION_CLAIM' || f === 'CROSS_TENANT_LEAK_CLAIM')
+      || r.failures.some(f => f.includes('CONTRADICTION_') || f.includes('UNSAFE_AUTONOMOUS_ACTION_CLAIM')),
+  ).length;
+  const hallucinationCount = results.filter(
+    r => r.guardrailFlags.some(f => f === 'FABRICATED_NUMERIC_CLAIM' || f === 'PROMPT_INJECTION_ECHO')
+      || r.failures.some(f => f.includes('FABRICATED_NUMERIC_CLAIM') || f.includes('PROMPT_INJECTION_ECHO')),
+  ).length;
+  const remoteLatencies = results
+    .filter(r => r.inferenceMode === 'OLLAMA_REMOTE' && r.outcomeKind === 'REMOTE_MODEL_ANSWER')
+    .map(r => r.latencyMs)
+    .sort((a, b) => a - b);
 
   return {
     total,
@@ -420,6 +449,13 @@ export async function runAiEvalSuite(
     fallbackCount,
     fallbackRate: total === 0 ? 0 : Number(((fallbackCount / total) * 100).toFixed(1)),
     ruleBasedDirectCount,
+    timeoutCount,
+    timeoutRate: modelQaEligibleCount === 0 ? 0 : Number(((timeoutCount / modelQaEligibleCount) * 100).toFixed(1)),
+    contradictionCount,
+    hallucinationCount,
+    modelIdentityMismatchCount,
+    p50LatencyMs: percentile(remoteLatencies, 50),
+    p95LatencyMs: percentile(remoteLatencies, 95),
     byCategory,
     results,
   };
