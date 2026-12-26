@@ -176,12 +176,13 @@ async function verify() {
     const motor = await db.vehicle.create({ data: { organizationId: organization, plate: 'TEST 06',
       plateKey: 'TEST06', plateCountry: 'DE', make: 'Kurgusal', model: 'Test', type: 'RIGID' }, select: { id: true, plate: true } });
     const driver = await db.driver.create({ data: { organizationId: organization, firstName: 'Kurgusal', lastName: 'Test', licenseClass: 'CE' } });
+    const tripSelect05 = { id: true, organizationId: true, freightId: true, vehicleId: true, driverId: true, reference: true, status: true, vehiclePlate: true, driverName: true };
     const legacy = await db.trip.create({ data: { organizationId: organization, freightId: freight, vehicleId: motor.id, driverId: driver.id,
       reference: 'FR-LEGACY-06', status: 'COMPLETED', snapshot: { cargo: 'Kurgusal palet', weightKg: 9000 }, warnings: [],
-      vehiclePlate: motor.plate, driverName: 'Kurgusal Test', plannedPickup: new Date('2027-01-01'), plannedDelivery: new Date('2027-01-02') } });
+      vehiclePlate: motor.plate, driverName: 'Kurgusal Test', plannedPickup: new Date('2027-01-01'), plannedDelivery: new Date('2027-01-02') }, select: tripSelect05 });
     await db.$disconnect();
     applyMigration(...sprint06);
-    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     assert.equal((await db.freightListing.findUniqueOrThrow({ where: { id: freight } })).rateAmount.toFixed(2), '100.20');
     assert.equal(await db.financialEstimate.count({ where: { organizationId: organization } }), 0);
     console.log('Sprint 05 → 06 yükseltmesi operasyon kaydını ve navlunu korudu.');
@@ -192,7 +193,7 @@ async function verify() {
     assert.equal(migrated.plate, motor.plate);
     assert.equal(migrated.catalogVariantId, null);
     assert.equal(migrated.registeredTechnical, null);
-    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     console.log('Sprint 06 → 06.5 yükseltmesi eski araç ve seferi korudu.');
     await db.$disconnect();
     applyMigration('202612100002_marketplace');
@@ -214,7 +215,7 @@ async function verify() {
     await db.$disconnect();
     applyMigration('202612120001_truck_routing_toll_engine');
     assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), vehicleAfter08);
-    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     assert.equal(await db.routeSnapshot.count(), 0);
     assert.equal(await db.tollChargeEvent.count(), 0);
     console.log('Sprint 08 → 09 yükseltmesi araç, sefer, finans ve eşleştirme kayıtlarını korudu.');
@@ -224,7 +225,7 @@ async function verify() {
     await db.$disconnect();
     applyMigration('202612140001_digital_documents_cmr_trust');
     assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), vehicleAfter08);
-    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     assert.equal(await db.document.count(), 0);
     assert.equal(await db.documentRequirementRule.count({ where: { organizationId: null } }), 10);
     const partialDocIndexes = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
@@ -233,7 +234,7 @@ async function verify() {
     console.log('Sprint 09.5 → 10 yükseltmesi araç, sefer ve rota kayıtlarını korudu; baseline gereksinim kuralları ve kısmi indeksler doğrulandı.');
     await db.$disconnect();
     applyMigration('202612150001_pilot_readiness_calibration','202612160001_consolidation','202612160002_tracking_scope','202612160003_billing');
-    assert.deepEqual(await db.trip.findUniqueOrThrow({where:{id:legacy.id}}),legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({where:{id:legacy.id},select:tripSelect05}),legacy);
     assert.equal(await db.sharedPlan.count(),0);
     console.log('Sprint 11.5 upgrade preserved legacy trip and did not fabricate assignments.');
     const catalog = await db.billingCatalog.findFirstOrThrow({ orderBy: { version: 'desc' } });

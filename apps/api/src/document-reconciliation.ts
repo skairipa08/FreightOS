@@ -41,6 +41,7 @@ import { CONFIG, type Config } from './config';
 import { decimal } from './cpie';
 import { isViewerRestrictedDocument } from './documents';
 import { DocumentExtractionProvider } from './extraction-provider';
+import { FinanceFxResolver } from './finance-fx';
 import { postLedgerEntryInTx, reverseLedgerEntryInTx } from './finance-ledger';
 import type { ApiRequest } from './http';
 import { operationConflict, OperationsStore } from './operations-store';
@@ -323,7 +324,7 @@ export class DocumentReconciliationService {
     const rows = await this.store.db.documentInvoice.findMany({
       where: this.store.scoped(request),
       orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
-      take: 50,
+      take: 200,
       include: { allocations: true },
     });
     return rows.map(serializeInvoice);
@@ -906,20 +907,40 @@ export class DocumentReconciliationService {
       const fuelLine = estimate?.lines.find(l => l.category === 'FUEL');
       const estimatedFuelCost = fuelLine?.amount ? decimal(fuelLine.amount.toString()).toFixed(2) : null;
 
-      // Never add estimated + actual together!
-      const actualPostedSum = activeEntries.reduce(
-        (acc, e) => acc.add(e.amount.toString()),
-        decimal(0),
-      );
-      const actualInvoicedSum = activeAllocations.reduce(
-        (acc, a) => acc.add(a.allocatedNetAmount.toString()),
-        decimal(0),
-      );
+      // Strict currency-safe aggregation using dated FxRateRecord (never silently mix currencies!)
+      const dates = activeEntries.map(e => e.transactionOn.toISOString().slice(0, 10)).sort();
+      const fx = await FinanceFxResolver.load(tx, dates[0], dates[dates.length - 1]);
+      const unconvertedCurrencies = new Set<string>();
 
+      let actualPostedSum = decimal(0);
+      for (const e of activeEntries) {
+        const day = e.transactionOn.toISOString().slice(0, 10);
+        const conv = fx.convert(e.amount, e.currency, currency, day);
+        if (!conv) {
+          unconvertedCurrencies.add(e.currency);
+        } else {
+          actualPostedSum = actualPostedSum.add(conv.value);
+        }
+      }
+
+      let actualInvoicedSum = decimal(0);
+      for (const a of activeAllocations) {
+        const day = a.createdAt.toISOString().slice(0, 10);
+        const conv = fx.convert(a.allocatedNetAmount, a.currency, currency, day);
+        if (!conv) {
+          unconvertedCurrencies.add(a.currency);
+        } else {
+          actualInvoicedSum = actualInvoicedSum.add(conv.value);
+        }
+      }
+
+      const currencyMismatch = unconvertedCurrencies.size > 0;
       const varianceAmount =
-        estimatedTotalCost !== null
+        !currencyMismatch && estimatedTotalCost !== null
           ? actualPostedSum.sub(estimatedTotalCost).toFixed(2)
           : null;
+      const coverageStatus: EstimatedVsActualComparison['coverageStatus'] =
+        currencyMismatch ? 'FX_MISSING' : estimatedTotalCost === null ? 'NO_ESTIMATE' : 'FULL';
 
       return {
         tripId,
@@ -930,6 +951,9 @@ export class DocumentReconciliationService {
         actualInvoicedCost: actualInvoicedSum.toFixed(2),
         varianceAmount,
         doubleCountGuardPassed: true,
+        currencyMismatch,
+        coverageStatus,
+        unconvertedCurrencies: [...unconvertedCurrencies].sort(),
       };
     }, { isolationLevel: 'RepeatableRead' });
   }
