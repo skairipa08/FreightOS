@@ -73,3 +73,7 @@ Tenant guard, cache and export changes ready for review. Local targeted checks p
 ## 2026-12-26 · [SEC-04](security/SEC04.md)
 
 API and browser controls implemented on codex/sec-04. Local synthetic checks passed. Hosted outcomes and independent review are tracked on the stacked PR.
+
+## 2026-12-26 · [SEC-05](security/SEC05.md)
+
+Financial integrity changes await review on the SEC-04 stack. Isolated synthetic migration and restore verified. Release remains blocked.

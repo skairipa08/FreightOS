@@ -99,3 +99,16 @@ ASVS V8 authorization, API1, API3 and API5 · Partial. The registered matrix cov
 ## 2026-12-26 · [SEC-04](SEC04.md)
 
 Partial coverage of ASVS V1 encoding, V2 validation, V3 browser, V4 API, V8 authorization and V16 error handling. The report records binding, pagination, reserved-key, origin, CSP, provider and storage tests. No exhaustive claim for the remaining contracts or deployment environment.
+
+## SEC-05 selected ASVS 5.0 controls
+
+Partial coverage on synthetic fixtures only. See [SEC-05](SEC05.md).
+
+- V2.2.1. CPIE and spreadsheet tests reject invalid numbers and unsupported currencies.
+- V2.2.2. Ledger insertion and receivable services validate on the server. SQL rejects zero amounts and incomplete FX tuples.
+- V2.2.3. Payment currency, source and date combinations, category consistency and trip completion are checked. Source authenticity remains external.
+- V2.3.1. Preview version, stale trip state and stale offer checks have negative tests.
+- V2.3.2. Existing billing caps and payment balance limits have boundary tests.
+- V2.3.3. Injected audit failure leaves no payment. A stale import cannot commit.
+- V2.3.4. Parallel payment keys and billing quota contention are covered locally. Multi-region failover remains untested.
+- V2.3.5. Viewer calibration creation and review are forbidden. Separate human approvers across all high-value flows remain unverified.

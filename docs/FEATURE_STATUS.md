@@ -326,3 +326,7 @@ Organization access uses an immutable membership context. Background export chec
 ## 2026-12-26 · [SEC-04](security/SEC04.md)
 
 Private browser pages use per-response script nonces. Requests have bounded structural validation. Export failures use public status codes.
+
+## 2026-12-26 · [SEC-05](security/SEC05.md)
+
+Finance imports require a completed trip, explicit supported currency and a fresh preview. Revenue needs a document reference and collection status. Unmapped categories require operator reconciliation.

@@ -101,3 +101,7 @@ RLS adoption remains deferred pending transaction-local context and non-owner de
 ## 2026-12-26 · [SEC-04](security/SEC04.md)
 
 Retain deployment verification for egress, crash recovery, pool topology and release provenance.
+
+## 2026-12-26 · [SEC-05](security/SEC05.md)
+
+Financial integrity review precedes release. Reconcile existing import records and validate historical data against payment checks before rollout. Retain SEC-09 gates.

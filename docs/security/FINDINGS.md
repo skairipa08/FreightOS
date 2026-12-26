@@ -88,3 +88,16 @@ SEC03-04 · Medium · CWE-459 · ASVS V8/V14. Independent review of 4121c54 note
 All four defense gaps addressed. Severity reflects potential impact. No compromise or production exposure inferred.
 
 SEC04-05 · Medium · CWE-601 · V3. Independent review found incomplete browser redirect coverage in the driver, status and export paths. The shared API transport now confines all ten calls to the same origin and rejects redirects. The SEC-04 browser regression checks that a local redirected request stops before the second endpoint.
+
+## 2026-12-26 · [SEC-05](SEC05.md)
+
+All entries below are fixed in the proposed branch. Paths are relative to apps/api unless qualified. Independent review corrections are included with the underlying finding.
+
+| ID | Severity / CWE / ASVS 5 | Evidence and impact | Change and regression |
+|---|---|---|---|
+| SEC05-01 | High / 841 / V2.3.1 | src/data-portability.ts:612 and src/finance-ledger.ts:116. Direct inserts bypassed trip state and created details the ledger could not parse. Old pending jobs retained default currency. | Version previews, verify completion twice and call postLedgerEntryInTx. pr05.integration rejects legacy previews and stale trips and reads canonical details. |
+| SEC05-02 | High / 682 / V2.2.1 | src/data-portability.ts:69,409. Binary rounding and implicit TRY could misstate values. Ambiguous dot grouping could multiply amounts by 1000. | Decimal rounding, explicit currency and unambiguous formats. cpie.test and pr05.integration cover ties, malformed values, currency and revenue. |
+| SEC05-03 | Medium / 20 / V2.2.3 | src/receivables.ts:216 and apps/web/src/features/private-workspace/receivables-workspace.tsx:124. Missing provenance could be labeled TCMB and future rates accepted. | Remove defaults, check dates and positive sourced rates at write time, reject nonfinite CPIE inputs. pr06.integration and cpie.test. |
+| SEC05-04 | Medium / 639 / V8 | src/receivables.ts:147. Foreign customer identifiers could be stored on invoices. | Check the organization before linking. pr06.integration expects 404. |
+| SEC05-05 | Medium / 362 / V2.3.3 | src/receivables.ts:155,241. Check then insert could surface uniqueness errors under contention. | Conflict-aware inserts within serializable retries, preserve unique indexes. pr06.integration exercises retries, competing settlement and audit rollback. |
+| SEC05-06 | Medium / 682 / V2.2.3 | src/receivables.ts:433. Maintenance totals missed canonical MAINT and TYRE entries. | Accept both vocabularies. pr06.integration verifies canonical maintenance and historical tire totals. |

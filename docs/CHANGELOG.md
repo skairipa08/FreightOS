@@ -69,3 +69,7 @@ Added a registered-controller permission snapshot and membership, cache, export 
 ## 2026-12-26 · [SEC-04](security/SEC04.md)
 
 Bounded API requests and errors, isolated provider redirects and enabled per-request browser CSP. No visual changes intended.
+
+## 2026-12-26 · [SEC-05](security/SEC05.md)
+
+Routed spreadsheet amounts through CPIE and the ledger, validated FX evidence and customer scope, and hardened concurrent payment replay. No pricing change.
