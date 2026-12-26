@@ -901,6 +901,7 @@ export const recordInvoicePaymentInputSchema = z.strictObject({
   paymentAmount: decimalInput,
   paymentProofDocumentId: idSchema.nullable().optional(),
   paidOn: isoDate.optional(),
+  note: z.string().trim().max(240).optional(),
 });
 
 export const voidInvoiceInputSchema = z.strictObject({
@@ -963,6 +964,9 @@ export const estimatedVsActualComparisonSchema = z.object({
   actualInvoicedCost: z.string(),
   varianceAmount: z.string().nullable(),
   doubleCountGuardPassed: z.boolean(),
+  currencyMismatch: z.boolean().optional(),
+  coverageStatus: z.enum(['FULL', 'PARTIAL', 'FX_MISSING', 'NO_ESTIMATE']).optional(),
+  unconvertedCurrencies: z.array(z.string()).optional(),
 });
 
 export const createWaitDisputeInputSchema = z.strictObject({

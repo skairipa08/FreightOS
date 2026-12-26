@@ -77,9 +77,9 @@ export function ReconciliationDisputesPanel({
   const client = useQueryClient();
 
   const isViewer = organization.role === 'VIEWER';
-  const canFinanceRead = organization.role === 'OWNER' || organization.role === 'ADMIN';
+  const canFinanceRead = organization.role === 'OWNER' || organization.role === 'ADMIN' || organization.role === 'ACCOUNTANT';
   const canFinanceWrite = organization.role === 'OWNER' || organization.role === 'ADMIN';
-  const canDispatch = !isViewer;
+  const canDispatch = !isViewer && organization.role !== 'ACCOUNTANT';
 
   const tripsQuery = useQuery({
     queryKey: [...operationKey(userId, organization.id), 'trips', 'reconcile-list'],

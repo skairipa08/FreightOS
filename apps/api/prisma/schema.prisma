@@ -106,6 +106,7 @@ enum AuditAction {
   EXTRACTION_APPROVED
   INVOICE_RECONCILED
   INVOICE_PAYMENT_RECORDED
+  INVOICE_PAYMENT_REVERSED
   INVOICE_VOIDED
   DISPUTE_CREATED
   DISPUTE_UPDATED
@@ -115,6 +116,16 @@ enum AuditAction {
   PILOT_DECISION_OUTCOME_RECORDED
   CPIE_CALIBRATION_PROPOSED
   CPIE_CALIBRATION_REVIEWED
+  BUDGET_CREATED
+  BUDGET_UPDATED
+  BUDGET_ARCHIVED
+  FIXED_COST_CREATED
+  FIXED_COST_REVISED
+  FIXED_COST_REVERSED
+  SHIPMENT_COST_UPSERTED
+  VALUE_EVENT_RECORDED
+  VALUE_EVENT_VERIFIED
+  VALUE_EVENT_REVERSED
 }
 
 enum Locale {
@@ -234,6 +245,11 @@ model Organization {
   receivableInvoices        ReceivableInvoice[]
   receivablePayments        ReceivablePayment[]
   complianceAlerts          ComplianceAlert[]
+  financeBudgets            FinanceBudget[]
+  financeShipmentCosts      FinanceShipmentCost[]
+  periodFixedCosts          PeriodFixedCost[]
+  valueLedgerEvents         ValueLedgerEvent[]
+  documentInvoicePayments   DocumentInvoicePayment[]
 }
 
 model UserActionToken {
@@ -325,6 +341,7 @@ model FreightListing {
   marketBooking      TransportBooking?
   routeSnapshots     RouteSnapshot[]
   cmrDocuments       CmrDocument[]
+  shipmentCosts      FinanceShipmentCost[]
 
   @@unique([organizationId, id])
   @@index([organizationId, status, createdAt, id])
@@ -494,6 +511,8 @@ model TransportBooking {
   documentShares  DocumentShare[]
   cmrDocuments    CmrDocument[]
   waitDisputeCases WaitDisputeCase[]
+  documentInvoices DocumentInvoice[]
+  shipmentCosts   FinanceShipmentCost[]
 
   @@unique([carrierId, freightId])
   @@index([listingId, status, expiresAt])
@@ -639,6 +658,7 @@ model Vehicle {
   trailerTrips   Trip[]         @relation("TripTrailer")
   routeSnapshots RouteSnapshot[] @relation("RouteSnapshotVehicle")
   trailerRouteSnapshots RouteSnapshot[] @relation("RouteSnapshotTrailer")
+  periodFixedCosts PeriodFixedCost[]
 
   @@unique([organizationId, plateCountry, plateKey])
   @@unique([organizationId, id])
@@ -792,6 +812,8 @@ model Trip {
   trailer          Vehicle?       @relation("TripTrailer", fields: [organizationId, trailerId], references: [organizationId, id], onDelete: Restrict)
   driverId         String         @db.Uuid
   driver           Driver         @relation(fields: [organizationId, driverId], references: [organizationId, id], onDelete: Restrict)
+  customerId       String?        @db.Uuid
+  customer         CustomerRecord? @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
   snapshot         Json
   vehiclePlate     String         @db.VarChar(24)
   trailerPlate     String?        @db.VarChar(24)
@@ -832,6 +854,7 @@ model Trip {
   @@index([organizationId, trailerId, plannedPickup, plannedDelivery])
   @@index([organizationId, driverId, plannedPickup, plannedDelivery])
   @@index([organizationId, freightId])
+  @@index([organizationId, customerId])
 }
 
 model TripStatusEvent {
@@ -1513,6 +1536,7 @@ model Document {
   extractionJobs          DocumentExtractionJob[]
   invoices                DocumentInvoice[]
   paymentProofInvoices    DocumentInvoice[]               @relation("InvoicePaymentProof")
+  invoicePaymentProofs    DocumentInvoicePayment[]        @relation("DocumentInvoicePaymentProof")
   waitDisputeEvents       WaitDisputeEvent[]
 
   @@unique([organizationId, id])
@@ -1868,10 +1892,17 @@ model DocumentInvoice {
   updatedAt               DateTime               @updatedAt @db.Timestamptz(3)
 
   allocations             InvoiceTripAllocation[]
+  shipmentCosts           FinanceShipmentCost[]
+  payments                DocumentInvoicePayment[]
+  receivableLinks         ReceivableInvoice[]
+  bookingId               String?                @db.Uuid
+  booking                 TransportBooking?      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  carrierOrgId            String?                @db.Uuid
 
   @@unique([organizationId, id])
   @@unique([organizationId, requestKey])
   @@index([organizationId, status, invoiceDate])
+  @@index([organizationId, bookingId])
 }
 
 model InvoiceTripAllocation {
@@ -2451,6 +2482,8 @@ model CustomerRecord {
   archivedAt     DateTime?    @db.Timestamptz(3)
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  trips          Trip[]
+  receivables    ReceivableInvoice[]
 
   @@unique([organizationId, id])
   @@index([organizationId, name])
@@ -2556,11 +2589,18 @@ model ReceivableInvoice {
   organizationId String              @db.Uuid
   organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   customerId     String?             @db.Uuid
+  customer       CustomerRecord?     @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
   tripId         String?             @db.Uuid
+  documentInvoiceId String?          @db.Uuid
+  documentInvoice DocumentInvoice?   @relation(fields: [organizationId, documentInvoiceId], references: [organizationId, id], onDelete: Restrict)
   invoiceRef     String              @db.VarChar(64)
   customerName   String              @db.VarChar(160)
   amount         Decimal             @db.Decimal(20, 4)
   currency       String              @db.Char(3)
+  bookedCurrency   String?           @db.Char(3)
+  bookedFxRate     Decimal?          @db.Decimal(18, 8)
+  bookedFxRateDate DateTime?         @db.Date
+  bookedFxSource   String?           @db.VarChar(80)
   issuedOn       DateTime            @db.Date
   dueOn          DateTime            @db.Date
   status         ReceivableStatus    @default(OPEN)
@@ -3126,4 +3166,162 @@ model OpsExceptionAckRecord {
 
   @@unique([organizationId, exceptionKey])
   @@index([organizationId, acknowledgedAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Finance Intelligence Center: Budgets, Shipper Costs, Fixed Costs, Value Ledger
+// ---------------------------------------------------------------------------
+
+model FinanceBudget {
+  id                String       @id @default(uuid()) @db.Uuid
+  organizationId    String       @db.Uuid
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  scopeKind         String       @db.VarChar(24)
+  period            String       @db.Char(7)
+  corridorKey       String       @default("") @db.VarChar(120)
+  carrierOrgKey     String       @default("") @db.VarChar(64)
+  currency          String       @db.Char(3)
+  taxBasis          String       @default("NET") @db.VarChar(10)
+  budgetAmount      Decimal      @db.Decimal(20, 4)
+  alertThresholdPct Int          @default(90)
+  note              String?      @db.VarChar(500)
+  version           Int          @default(1)
+  requestKey        String?      @db.Uuid
+  createdById       String       @db.Uuid
+  archivedAt        DateTime?    @db.Timestamptz(3)
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, requestKey])
+  @@index([organizationId, scopeKind, period, archivedAt])
+  @@index([organizationId, period, currency])
+}
+
+model FinanceShipmentCost {
+  id                        String            @id @default(uuid()) @db.Uuid
+  organizationId            String            @db.Uuid
+  organization              Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  freightId                 String            @db.Uuid
+  freight                   FreightListing    @relation(fields: [organizationId, freightId], references: [organizationId, id], onDelete: Restrict)
+  bookingKey                String            @default("") @db.VarChar(64)
+  bookingId                 String?           @db.Uuid
+  booking                   TransportBooking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  invoiceId                 String?           @db.Uuid
+  invoice                   DocumentInvoice?  @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  carrierOrgId              String?           @db.Uuid
+  carrierName               String            @db.VarChar(160)
+  corridorKey               String            @db.VarChar(120)
+  facilityLabel             String?           @db.VarChar(120)
+  cargoCategory             String?           @db.VarChar(80)
+  palletCount               Int?
+  weightKg                  Int
+  agreedAmount              Decimal           @db.Decimal(20, 4)
+  contractedBenchmarkAmount Decimal?          @db.Decimal(20, 4)
+  invoicedAmount            Decimal?          @db.Decimal(20, 4)
+  additionalChargesAmount   Decimal?          @db.Decimal(20, 4)
+  authorizedRevenueAmount   Decimal?          @db.Decimal(20, 4)
+  goodsValue                Decimal?          @db.Decimal(20, 4)
+  discrepancyAmount         Decimal?          @db.Decimal(20, 4)
+  currency                  String            @db.Char(3)
+  taxBasis                  String            @default("NET") @db.VarChar(10)
+  status                    String            @default("CONTRACTED") @db.VarChar(20)
+  baselineSource            Json?
+  note                      String?           @db.VarChar(500)
+  requestKey                String?           @db.Uuid
+  createdById               String            @db.Uuid
+  createdAt                 DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@unique([organizationId, freightId, bookingKey])
+  @@unique([organizationId, requestKey])
+  @@index([organizationId, corridorKey, createdAt])
+  @@index([organizationId, carrierOrgId, createdAt])
+  @@index([organizationId, status])
+}
+
+model PeriodFixedCost {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String       @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicleId       String?      @db.Uuid
+  vehicle         Vehicle?     @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  category        String       @db.VarChar(32)
+  period          String       @db.Char(7)
+  currency        String       @db.Char(3)
+  taxBasis        String       @default("NET") @db.VarChar(10)
+  amount          Decimal      @db.Decimal(20, 4)
+  allocationBasis String       @db.VarChar(24)
+  externalRef     String?      @db.VarChar(120)
+  sourceLabel     String       @db.VarChar(160)
+  note            String?      @db.VarChar(500)
+  supersedesId    String?      @db.Uuid
+  version         Int          @default(1)
+  requestKey      String?      @db.Uuid
+  actorId         String       @db.Uuid
+  reversedAt      DateTime?    @db.Timestamptz(3)
+  reversalReason  String?      @db.VarChar(240)
+  reversedBy      String?      @db.Uuid
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, requestKey])
+  @@index([organizationId, period, category, reversedAt])
+  @@index([organizationId, vehicleId, period])
+}
+
+model ValueLedgerEvent {
+  id                     String       @id @default(uuid()) @db.Uuid
+  organizationId         String       @db.Uuid
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  eventKind              String       @db.VarChar(24)
+  category               String       @db.VarChar(32)
+  sourceKind             String       @db.VarChar(24)
+  sourceId               String       @db.Uuid
+  dedupeKey              String       @db.VarChar(180)
+  currency               String       @db.Char(3)
+  baselineAmount         Decimal?     @db.Decimal(20, 4)
+  actualOrSelectedAmount Decimal?     @db.Decimal(20, 4)
+  impactAmount           Decimal?     @db.Decimal(20, 4)
+  confidence             String       @db.VarChar(16)
+  methodologyVersion     String       @db.VarChar(32)
+  baselineSource         Json
+  period                 String       @db.Char(7)
+  occurredOn             DateTime     @db.Date
+  note                   String?      @db.VarChar(500)
+  requestKey             String?      @db.Uuid
+  createdById            String       @db.Uuid
+  verifiedById           String?      @db.Uuid
+  verifiedAt             DateTime?    @db.Timestamptz(3)
+  reversedAt             DateTime?    @db.Timestamptz(3)
+  reversalReason         String?      @db.VarChar(240)
+  reversedBy             String?      @db.Uuid
+  createdAt              DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, dedupeKey])
+  @@unique([organizationId, requestKey])
+  @@index([organizationId, period, eventKind, confidence])
+  @@index([organizationId, sourceKind, sourceId])
+}
+
+model DocumentInvoicePayment {
+  id              String          @id @default(uuid()) @db.Uuid
+  organizationId  String          @db.Uuid
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoiceId       String          @db.Uuid
+  invoice         DocumentInvoice @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  requestKey      String          @db.Uuid
+  amount          Decimal         @db.Decimal(20, 4)
+  currency        String          @db.Char(3)
+  paidOn          DateTime        @db.Date
+  proofDocumentId String?         @db.Uuid
+  proofDocument   Document?       @relation("DocumentInvoicePaymentProof", fields: [organizationId, proofDocumentId], references: [organizationId, id], onDelete: Restrict)
+  note            String?         @db.VarChar(240)
+  recordedById    String          @db.Uuid
+  reversedAt      DateTime?       @db.Timestamptz(3)
+  reversalReason  String?         @db.VarChar(240)
+  reversedBy      String?         @db.Uuid
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, requestKey])
+  @@index([organizationId, invoiceId, paidOn])
+  @@index([organizationId, paidOn])
 }

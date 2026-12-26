@@ -41,6 +41,7 @@ import { CONFIG, type Config } from './config';
 import { decimal } from './cpie';
 import { isViewerRestrictedDocument } from './documents';
 import { DocumentExtractionProvider } from './extraction-provider';
+import { FinanceFxResolver } from './finance-fx';
 import { postLedgerEntryInTx, reverseLedgerEntryInTx } from './finance-ledger';
 import type { ApiRequest } from './http';
 import { operationConflict, OperationsStore } from './operations-store';
@@ -323,7 +324,7 @@ export class DocumentReconciliationService {
     const rows = await this.store.db.documentInvoice.findMany({
       where: this.store.scoped(request),
       orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
-      take: 50,
+      take: 200,
       include: { allocations: true },
     });
     return rows.map(serializeInvoice);
@@ -770,11 +771,27 @@ export class DocumentReconciliationService {
         if (payDec.lte(0)) {
           operationConflict('INVALID_PAYMENT_AMOUNT', 'Ödeme tutarı sıfırdan büyük olmalıdır.');
         }
-        const nextPaid = decimal(invoice.paidAmount.toString()).add(payDec);
+
+        // Preserve any historical pre-ledger paidAmount honestly without fabricating a payment date.
+        const existingPaymentRows = await tx.documentInvoicePayment.findMany({
+          where: { organizationId, invoiceId: invoice.id, reversedAt: null },
+          select: { amount: true },
+        });
+        const ledgerSumBefore = existingPaymentRows.reduce(
+          (sum, row) => sum.add(row.amount.toString()),
+          decimal(0),
+        );
+        const legacyUndatedPaid = decimal(invoice.paidAmount.toString()).gt(ledgerSumBefore)
+          ? decimal(invoice.paidAmount.toString()).sub(ledgerSumBefore)
+          : decimal(0);
+
+        const nextPaid = legacyUndatedPaid.add(ledgerSumBefore).add(payDec);
         const gross = decimal(invoice.grossAmount.toString());
         if (nextPaid.gt(gross)) {
           operationConflict('PAYMENT_EXCEEDS_INVOICE_GROSS', 'Ödenen toplam tutar fatura brüt tutarını aşamaz.');
         }
+
+        const paidOnStr = input.paidOn ?? new Date().toISOString().slice(0, 10);
 
         await tx.documentIdempotencyKey.create({
           data: {
@@ -786,12 +803,26 @@ export class DocumentReconciliationService {
           },
         });
 
-        const todayUtc = input.paidOn ?? new Date().toISOString().slice(0, 10);
+        await tx.documentInvoicePayment.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            invoiceId: invoice.id,
+            requestKey: input.requestKey,
+            amount: payDec.toFixed(4),
+            currency: invoice.currency,
+            paidOn: new Date(`${paidOnStr}T00:00:00Z`),
+            proofDocumentId: input.paymentProofDocumentId ?? null,
+            note: input.note?.slice(0, 240) ?? null,
+            recordedById: request.scope!.userId,
+          },
+        });
+
         const nextStatus = computeInvoicePaymentStatus({
           grossAmount: gross.toFixed(4),
           paidAmount: nextPaid.toFixed(4),
           dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
-          todayUtc,
+          todayUtc: paidOnStr,
         });
 
         const updated = await tx.documentInvoice.update({
@@ -833,6 +864,79 @@ export class DocumentReconciliationService {
       }
       throw error;
     }
+  }
+
+  async listInvoicePayments(request: ApiRequest, invoiceId: string) {
+    const scope = request.scope!;
+    const invoice = await this.store.db.documentInvoice.findUnique({
+      where: { organizationId_id: { organizationId: scope.organizationId, id: invoiceId } },
+      select: { id: true },
+    });
+    if (!invoice) throw new NotFoundException();
+    const rows = await this.store.db.documentInvoicePayment.findMany({
+      where: { organizationId: scope.organizationId, invoiceId },
+      orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }],
+    });
+    return rows.map(r => ({
+      id: r.id,
+      invoiceId: r.invoiceId,
+      amount: r.amount.toFixed(2),
+      currency: r.currency,
+      paidOn: r.paidOn.toISOString().slice(0, 10),
+      proofDocumentId: r.proofDocumentId,
+      note: r.note,
+      reversedAt: r.reversedAt?.toISOString() ?? null,
+      reversalReason: r.reversalReason,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  async reversePayment(request: ApiRequest, invoiceId: string, paymentId: string, reason: string) {
+    return this.store.write(request, 'finance-correct', async (tx, organizationId) => {
+      const invoice = await tx.documentInvoice.findUnique({
+        where: { organizationId_id: { organizationId, id: invoiceId } },
+        include: { allocations: true },
+      });
+      if (!invoice) throw new NotFoundException();
+      const payment = await tx.documentInvoicePayment.findFirst({
+        where: { organizationId, invoiceId, id: paymentId },
+      });
+      if (!payment) throw new NotFoundException();
+      if (payment.reversedAt) return serializeInvoice(invoice);
+
+      const allActiveBefore = await tx.documentInvoicePayment.findMany({
+        where: { organizationId, invoiceId, reversedAt: null },
+        select: { id: true, amount: true },
+      });
+      const sumBefore = allActiveBefore.reduce((s, r) => s.add(r.amount.toString()), decimal(0));
+      const legacyUndatedPaid = decimal(invoice.paidAmount.toString()).gt(sumBefore)
+        ? decimal(invoice.paidAmount.toString()).sub(sumBefore)
+        : decimal(0);
+
+      await tx.documentInvoicePayment.update({
+        where: { id: payment.id },
+        data: { reversedAt: new Date(), reversalReason: reason.slice(0, 240), reversedBy: request.scope!.userId },
+      });
+
+      const activeAfter = allActiveBefore.filter(r => r.id !== payment.id);
+      const nextPaid = legacyUndatedPaid.add(
+        activeAfter.reduce((s, r) => s.add(r.amount.toString()), decimal(0)),
+      );
+      const nextStatus = computeInvoicePaymentStatus({
+        grossAmount: decimal(invoice.grossAmount.toString()).toFixed(4),
+        paidAmount: nextPaid.toFixed(4),
+        dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
+        todayUtc: new Date().toISOString().slice(0, 10),
+      });
+
+      const updated = await tx.documentInvoice.update({
+        where: { id: invoice.id },
+        data: { paidAmount: nextPaid.toFixed(4), paymentStatus: nextStatus },
+        include: { allocations: true },
+      });
+      await this.audit.record(request, 'INVOICE_PAYMENT_REVERSED', { resourceId: payment.id }, tx);
+      return serializeInvoice(updated);
+    });
   }
 
   async voidInvoice(request: ApiRequest, invoiceId: string, input: VoidInvoiceInput) {
@@ -906,20 +1010,40 @@ export class DocumentReconciliationService {
       const fuelLine = estimate?.lines.find(l => l.category === 'FUEL');
       const estimatedFuelCost = fuelLine?.amount ? decimal(fuelLine.amount.toString()).toFixed(2) : null;
 
-      // Never add estimated + actual together!
-      const actualPostedSum = activeEntries.reduce(
-        (acc, e) => acc.add(e.amount.toString()),
-        decimal(0),
-      );
-      const actualInvoicedSum = activeAllocations.reduce(
-        (acc, a) => acc.add(a.allocatedNetAmount.toString()),
-        decimal(0),
-      );
+      // Strict currency-safe aggregation using dated FxRateRecord (never silently mix currencies!)
+      const dates = activeEntries.map(e => e.transactionOn.toISOString().slice(0, 10)).sort();
+      const fx = await FinanceFxResolver.load(tx, dates[0], dates[dates.length - 1]);
+      const unconvertedCurrencies = new Set<string>();
 
+      let actualPostedSum = decimal(0);
+      for (const e of activeEntries) {
+        const day = e.transactionOn.toISOString().slice(0, 10);
+        const conv = fx.convert(e.amount, e.currency, currency, day);
+        if (!conv) {
+          unconvertedCurrencies.add(e.currency);
+        } else {
+          actualPostedSum = actualPostedSum.add(conv.value);
+        }
+      }
+
+      let actualInvoicedSum = decimal(0);
+      for (const a of activeAllocations) {
+        const day = a.createdAt.toISOString().slice(0, 10);
+        const conv = fx.convert(a.allocatedNetAmount, a.currency, currency, day);
+        if (!conv) {
+          unconvertedCurrencies.add(a.currency);
+        } else {
+          actualInvoicedSum = actualInvoicedSum.add(conv.value);
+        }
+      }
+
+      const currencyMismatch = unconvertedCurrencies.size > 0;
       const varianceAmount =
-        estimatedTotalCost !== null
+        !currencyMismatch && estimatedTotalCost !== null
           ? actualPostedSum.sub(estimatedTotalCost).toFixed(2)
           : null;
+      const coverageStatus: EstimatedVsActualComparison['coverageStatus'] =
+        currencyMismatch ? 'FX_MISSING' : estimatedTotalCost === null ? 'NO_ESTIMATE' : 'FULL';
 
       return {
         tripId,
@@ -930,6 +1054,9 @@ export class DocumentReconciliationService {
         actualInvoicedCost: actualInvoicedSum.toFixed(2),
         varianceAmount,
         doubleCountGuardPassed: true,
+        currencyMismatch,
+        coverageStatus,
+        unconvertedCurrencies: [...unconvertedCurrencies].sort(),
       };
     }, { isolationLevel: 'RepeatableRead' });
   }
