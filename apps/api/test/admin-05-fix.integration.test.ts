@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import supertest from 'supertest';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { verifyCustomGatewayProvenance } from '@freightos/routing';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
-import { Database } from '../src/database';
+import { Database, withAppEnvOption } from '../src/database';
 import { FieOutboxWorker } from '../src/fie-outbox-worker';
 import { elevateForTest } from './security-fixture';
+
+const CONTRACT_FIXTURE = JSON.parse(
+  readFileSync(resolve(__dirname, '../../test/fixtures/sanitized-route-contract.fixture.json'), 'utf8'),
+) as Record<string, unknown>;
 
 function monthStr(offsetMonths: number): string {
   const now = new Date();
@@ -54,7 +61,7 @@ function makeRealRouteResponse(opts: {
   } as unknown as Prisma.InputJsonObject;
 }
 
-test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
+test('ADMIN-05-FIX / FIX2 / FIX3: F01..F15 deterministic regressions', async (t) => {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   const origin = 'http://127.0.0.1:3102';
@@ -202,7 +209,7 @@ test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
       }),
     },
   });
-  // Rev 2 (winning trusted positive: real HERE RouteCalculateResponse shape, 4 non-collinear points)
+  // Rev 2 (winning contract-schema positive: sanitized fixture — NOT claimed as live commercial capture!)
   await db.routeSnapshot.create({
     data: {
       organizationId: org.id,
@@ -217,17 +224,7 @@ test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
       currency: 'TRY',
       totalDistanceKm: '452.500',
       revisionNumber: 2,
-      responseSnapshot: makeRealRouteResponse({
-        provider: 'HERE',
-        dataSourceKind: 'LIVE_PROVIDER',
-        status: 'OK',
-        geometry: [
-          [29.0, 41.0],
-          [29.9, 40.76],
-          [31.1, 40.68],
-          [32.85, 39.92],
-        ],
-      }),
+      responseSnapshot: CONTRACT_FIXTURE as Prisma.InputJsonObject,
     },
   });
 
@@ -367,10 +364,85 @@ test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
     },
   });
 
+  // F12 Negative 7: CUSTOM excluded until independent gateway/dataset/license provenance is verified & persisted
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'CUSTOM',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'alt-1',
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '450.000',
+      revisionNumber: 1,
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'CUSTOM',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]],
+      }),
+    },
+  });
+  // F13 Negative 8: DB providerId ('HERE') disagrees with responseSnapshot.providerUsed ('PTV_LOGISTICS')
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'HERE',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'alt-1',
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '450.000',
+      revisionNumber: 1,
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'PTV_LOGISTICS',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]],
+      }),
+    },
+  });
+  // F13 Negative 9: selectedAlternativeId missing from alternatives (MUST reject; NO silent fallback!)
+  await db.routeSnapshot.create({
+    data: {
+      organizationId: org.id,
+      providerId: 'HERE',
+      dataSourceKind: 'LIVE_PROVIDER',
+      routeStatus: 'OK',
+      selectedAlternativeId: 'missing-alt-999',
+      vehicleProfileHash: 'h'.repeat(64),
+      vehicleProfile: {},
+      cpieEngineVersion: 'v2',
+      currency: 'TRY',
+      totalDistanceKm: '450.000',
+      revisionNumber: 1,
+      responseSnapshot: makeRealRouteResponse({
+        provider: 'HERE',
+        dataSourceKind: 'LIVE_PROVIDER',
+        status: 'OK',
+        geometry: [[29.0, 41.0], [29.9, 40.76], [31.1, 40.68], [32.85, 39.92]],
+      }),
+    },
+  });
+
+  // F12: Direct verifyCustomGatewayProvenance() checks
+  const goodHealth = { status: 'ok', localTilesReady: true, osmMd5Verified: true, datasetId: 'tr-marmara-v1', license: 'ODbL-1.0', odblAttribution: '© OSM' };
+  const goodProv = { activePointer: { datasetId: 'tr-marmara-v1' }, previousPointer: null, rollbackAvailable: false, manifest: { datasetId: 'tr-marmara-v1' }, tollArchiveAttached: true, restrictionCsvAttached: true };
+  assert.equal(verifyCustomGatewayProvenance(goodHealth, goodProv).verified, true);
+  assert.equal(verifyCustomGatewayProvenance({ ...goodHealth, osmMd5Verified: false }, goodProv).verified, false);
+  assert.equal(verifyCustomGatewayProvenance({ ...goodHealth, license: '' }, goodProv).verified, false);
+  assert.equal(verifyCustomGatewayProvenance(goodHealth, { ...goodProv, activePointer: { datasetId: 'other' } }).verified, false);
+
   const segRes = await http.get(`${api}/admin/geospatial/segments`).set(headers).expect(200);
   assert.equal(segRes.body.status, 'VERIFIED');
-  assert.equal(segRes.body.validGeometrySegments, 1, 'Only latest trusted non-collinear HERE route must pass');
-  assert.equal(segRes.body.excludedUntrustedCount, 4, 'fixture-road, FIXTURE, unknown provider, UNAVAILABLE status must be excluded');
+  assert.equal(segRes.body.validGeometrySegments, 1, 'Only latest consistent non-collinear contract route must pass');
+  assert.equal(segRes.body.excludedUntrustedCount, 7, 'fixture-road, FIXTURE, unknown, UNAVAILABLE, CUSTOM, provider mismatch, missing alt must be excluded');
   assert.equal(segRes.body.excludedNonRoadCount, 2, '3+ collinear points and malformed coords must be excluded');
   assert.equal(segRes.body.geojsonFeatures[0].properties.providerId, 'HERE');
   assert.equal(segRes.body.geojsonFeatures[0].properties.totalDistanceKm, '452.500');
@@ -399,6 +471,7 @@ test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
 
   const recSpecs: Array<{
     estCost: string;
+    estCurrency?: string;
     estBasis?: string;
     actCost: string;
     actBasis?: string;
@@ -417,6 +490,8 @@ test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
     { estCost: '1000.00', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: '   ' },     // blank
     { estCost: '1000.00', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: 'TR1' },     // malformed
     { estCost: '1000.00', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: 'EUR' },     // mismatched
+    { estCost: '1000.00', estCurrency: 'ZZZ', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: 'ZZZ' }, // F11 unsupported est
+    { estCost: '1000.00', estCurrency: 'TRY', estBasis: 'NET', actCost: '1000.00', actBasis: 'NET', actCurrency: 'ABC' }, // F11 unsupported act
   ];
 
   for (let i = 0; i < recSpecs.length; i++) {
@@ -463,7 +538,7 @@ test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
         tripId,
         actorId: adminUser.id,
         engineVersion: 'cpie-v2',
-        currency: 'TRY',
+        currency: s.estCurrency ?? 'TRY',
         revenue: '1500.0000',
         knownCost: s.estCost,
         totalCost: s.estCost,
@@ -498,9 +573,10 @@ test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
     missingTaxBasis: 1,
     mismatchedTaxBasis: 1,
     missingCurrency: 3,
+    unsupportedCurrency: 2,
     mismatchedCurrency: 1,
   });
-  assert.equal(calRes.body.excludedMalformedCount, 7);
+  assert.equal(calRes.body.excludedMalformedCount, 9);
   assert.equal(calRes.body.rows[0].estimated, '5000.00');
   assert.equal(calRes.body.rows[0].actual, '5250.00');
   assert.equal(calRes.body.rows[0].mae, '50.00');
@@ -541,7 +617,35 @@ test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
     .expect(201);
   assert.equal(rec2.body.postedCount, 0);
 
-  // ── F03 / F08: Automatic pool-safe freightos.app_env='test' propagation WITHOUT manual set_config()!
+  // ── F03 / F08 / F15: Authoritative pool-safe freightos.app_env replacement (strips conflicting options!)
+  const rewrittenUrl = withAppEnvOption(
+    'postgresql://u:p@127.0.0.1:55781/freightos_test?schema=public&options=-c%20statement_timeout%3D5000%20-c%20freightos.app_env%3Dproduction%20--freightos.app_env%3Dstaging',
+    'test',
+  );
+  assert.ok(rewrittenUrl.includes('statement_timeout%3D5000'), 'Unrelated PG options must be preserved');
+  assert.ok(!rewrittenUrl.includes('production') && !rewrittenUrl.includes('staging'), 'Conflicting freightos.app_env values must be stripped');
+  assert.ok(rewrittenUrl.includes('freightos.app_env%3Dtest') && !rewrittenUrl.includes('+'), 'Must emit %20-encoded authoritative env');
+
+  const plusRewritten = withAppEnvOption('postgresql://u:p@127.0.0.1:55781/freightos_test?options=-c+freightos.app_env%3Dproduction', 'test');
+  assert.ok(!plusRewritten.includes('production') && plusRewritten.includes('freightos.app_env%3Dtest'));
+
+  const conflictDb = new PrismaClient({
+    datasourceUrl: withAppEnvOption(
+      `${process.env.DATABASE_URL!}${process.env.DATABASE_URL!.includes('?') ? '&' : '?'}options=-c%20freightos.app_env%3Dproduction`,
+      'test',
+    ),
+  });
+  try {
+    const conflictChecks = (await Promise.all(
+      Array.from({ length: 4 }, () => conflictDb.$queryRaw`SELECT current_setting('freightos.app_env', true) AS env`),
+    )) as Array<Array<{ env: string }>>;
+    for (const r of conflictChecks) {
+      assert.equal(r[0].env, 'test', 'Conflicting URL option must be overridden on every pooled connection');
+    }
+  } finally {
+    await conflictDb.$disconnect();
+  }
+
   const poolChecks = await Promise.all(
     Array.from({ length: 4 }, () => appDb.$queryRaw`SELECT current_setting('freightos.app_env', true) AS env`),
   ) as Array<Array<{ env: string }>>;
@@ -878,6 +982,33 @@ test('ADMIN-05-FIX & FIX2: F01..F10 deterministic regressions', async (t) => {
   const dqHealed = await http.get(`${api}/admin/data-quality`).set(headers).expect(200);
   assert.equal(dqHealed.body.pipeline.lastError, null);
   assert.equal(dqHealed.body.pipeline.freshnessState, 'FRESH');
+
+  // F14: Exhausted retry (attempts >= 5) AND delayed retry (next_attempt_at > now()) MUST keep last_error & DEGRADED!
+  await db.$executeRaw`
+    INSERT INTO fie_rollup_outbox_v2 (tenant, event_day, reason, status, attempts, next_attempt_at, last_error)
+    VALUES (${org.id}::uuid, '2025-05-07'::date, 'TEST_EXHAUSTED', 'FAILED', 5, now() - interval '1 minute', 'EXHAUSTED_ROW_ERR')
+  `;
+  await worker.tick();
+  const dqExhausted = await http.get(`${api}/admin/data-quality`).set(headers).expect(200);
+  assert.equal(dqExhausted.body.pipeline.freshnessState, 'DEGRADED', 'Exhausted FAILED row must keep pipeline DEGRADED');
+  assert.equal(dqExhausted.body.pipeline.lastError, 'EXHAUSTED_ROW_ERR', 'Must preserve exhausted failure error');
+
+  await db.$executeRaw`DELETE FROM fie_rollup_outbox_v2 WHERE tenant = ${org.id}::uuid AND event_day = '2025-05-07'::date`;
+  await db.$executeRaw`
+    INSERT INTO fie_rollup_outbox_v2 (tenant, event_day, reason, status, attempts, next_attempt_at, last_error)
+    VALUES (${org.id}::uuid, '2025-05-08'::date, 'TEST_DELAYED', 'FAILED', 1, now() + interval '1 hour', 'DELAYED_ROW_ERR')
+  `;
+  await worker.tick();
+  const dqDelayed = await http.get(`${api}/admin/data-quality`).set(headers).expect(200);
+  assert.equal(dqDelayed.body.pipeline.freshnessState, 'DEGRADED', 'Delayed FAILED row must keep pipeline DEGRADED');
+  assert.equal(dqDelayed.body.pipeline.lastError, 'DELAYED_ROW_ERR', 'Must preserve delayed failure error');
+
+  // Once delayed row executes cleanly, pipeline recovers to FRESH with lastError=null!
+  await db.$executeRaw`UPDATE fie_rollup_outbox_v2 SET next_attempt_at = now() - interval '1 second' WHERE tenant = ${org.id}::uuid AND event_day = '2025-05-08'::date`;
+  await worker.tick();
+  const dqFinalHeal = await http.get(`${api}/admin/data-quality`).set(headers).expect(200);
+  assert.equal(dqFinalHeal.body.pipeline.lastError, null);
+  assert.equal(dqFinalHeal.body.pipeline.freshnessState, 'FRESH');
 
   // ── F05: 5+ org platform privacy, page>1 blocked, filter_hash canonicalization, per-metric suppression
   const allFive = [org.id, ...extraOrgs];

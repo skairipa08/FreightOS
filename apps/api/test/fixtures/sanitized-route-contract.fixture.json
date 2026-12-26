@@ -1,0 +1,39 @@
+{
+  "_provenance": "SANITIZED_CONTRACT_SCHEMA_FIXTURE_NOT_LIVE_CAPTURE",
+  "_disclaimer": "Bu dosya canli ticari HERE API yaniti DEGILDIR. LIVE_DATA_PRODUCTION_GATE=false oldugu ve ucretli HERE_API_KEY bulunmadigi icin yalnizca packages/contracts/src/routing.ts sozlesme yapisini test etmek amaciyla tutulur; canli saglayici dogrulamasi BLOCKED_EXTERNAL_PROVIDER durumundadir.",
+  "syntheticContractFixture": true,
+  "notCapturedFromLiveApi": true,
+  "status": "OK",
+  "snapshotId": null,
+  "requestId": null,
+  "evaluatedAt": "2026-01-15T10:00:00.000Z",
+  "cpieEngineVersion": "v2",
+  "providerUsed": "HERE",
+  "fallbackUsed": false,
+  "dataSourceKind": "LIVE_PROVIDER",
+  "cacheHit": false,
+  "selectedAlternativeId": "alt-1",
+  "alternatives": [
+    {
+      "alternativeId": "alt-1",
+      "label": "Contract schema alt",
+      "isRecommended": true,
+      "providerId": "HERE",
+      "dataSourceKind": "LIVE_PROVIDER",
+      "routeConfidence": "VERIFIED_TRUCK_ROUTE",
+      "legs": [
+        {
+          "legId": "leg-1",
+          "providerId": "HERE",
+          "dataSourceKind": "LIVE_PROVIDER",
+          "geometry": [
+            [29.0, 41.0],
+            [29.9, 40.76],
+            [31.1, 40.68],
+            [32.85, 39.92]
+          ]
+        }
+      ]
+    }
+  ]
+}

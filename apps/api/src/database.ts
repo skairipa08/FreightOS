@@ -5,19 +5,27 @@ import { CONFIG, ConfigModule, type Config } from './config';
 const ALLOWED_APP_ENVS = new Set(['test', 'production', 'development', 'staging', 'ci', 'synthetic']);
 
 /**
- * F08: Pool-safe, server-controlled propagation of freightos.app_env into every
+ * F08/F15: Pool-safe, authoritative server-controlled propagation of freightos.app_env into every
  * PostgreSQL connection created by Prisma (never reads request data or caller metadata).
+ * Strips ANY pre-existing conflicting freightos.app_env options while preserving unrelated options.
  */
 export function withAppEnvOption(rawUrl: string, rawEnv?: string): string {
   const candidate = (rawEnv ?? process.env.NODE_ENV ?? 'development').toLowerCase();
   const safeEnv = ALLOWED_APP_ENVS.has(candidate) ? candidate : 'development';
   const parsed = new URL(rawUrl);
   const existing = parsed.searchParams.get('options') ?? '';
+  // Remove all conflicting -c freightos.app_env=..., -cfreightos.app_env=..., or --freightos.app_env=... tokens
+  const cleaned = existing
+    .replace(/(?:^|\s+)(?:-c\s*|--)\s*freightos\.app_env\s*=\s*(?:"[^"]*"|'[^']*'|\S+)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const appEnvOpt = `-c freightos.app_env=${safeEnv}`;
-  if (!existing.includes('freightos.app_env=')) {
-    parsed.searchParams.set('options', existing ? `${existing} ${appEnvOpt}` : appEnvOpt);
-  }
-  return parsed.toString();
+  const combined = cleaned ? `${cleaned} ${appEnvOpt}` : appEnvOpt;
+  parsed.searchParams.set('options', combined);
+  // Emit strict %20 encoding for spaces in options= rather than form-encoded '+'
+  return parsed.toString().replace(/([?&]options=)([^&]*)/, (_, prefix: string, val: string) => {
+    return `${prefix}${val.replace(/\+/g, '%20')}`;
+  });
 }
 
 @Injectable()

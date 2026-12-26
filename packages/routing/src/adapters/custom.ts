@@ -41,6 +41,69 @@ export interface CustomGatewayProvenance {
   restrictionCsvAttached: boolean;
 }
 
+export interface CustomProvenanceVerificationResult {
+  verified: boolean;
+  reasons: string[];
+  datasetId: string | null;
+  license: string | null;
+}
+
+/**
+ * F12: Independently validate a custom gateway's health & provenance before treating
+ * its responses as verified road/dataset provenance.
+ */
+export function verifyCustomGatewayProvenance(
+  health: CustomGatewayHealth | null | undefined,
+  provenance: CustomGatewayProvenance | null | undefined,
+): CustomProvenanceVerificationResult {
+  const reasons: string[] = [];
+  if (!health || typeof health !== 'object') {
+    return { verified: false, reasons: ['MISSING_HEALTH'], datasetId: null, license: null };
+  }
+  if (!provenance || typeof provenance !== 'object') {
+    return { verified: false, reasons: ['MISSING_PROVENANCE'], datasetId: null, license: null };
+  }
+  if (typeof health.status !== 'string' || health.status.trim().toLowerCase() !== 'ok') {
+    reasons.push('GATEWAY_NOT_HEALTHY');
+  }
+  if (health.localTilesReady !== true) reasons.push('LOCAL_TILES_NOT_READY');
+  if (health.osmMd5Verified !== true) reasons.push('OSM_MD5_NOT_VERIFIED');
+
+  const datasetId = typeof health.datasetId === 'string' && health.datasetId.trim() ? health.datasetId.trim() : null;
+  if (!datasetId) reasons.push('MISSING_DATASET_ID');
+
+  const license = typeof health.license === 'string' && health.license.trim() ? health.license.trim() : null;
+  if (!license) reasons.push('MISSING_LICENSE');
+
+  if (typeof health.odblAttribution !== 'string' || !health.odblAttribution.trim()) {
+    reasons.push('MISSING_ATTRIBUTION');
+  }
+
+  const pointerDataset =
+    provenance.activePointer && typeof provenance.activePointer.datasetId === 'string'
+      ? provenance.activePointer.datasetId.trim()
+      : null;
+  const manifestDataset =
+    provenance.manifest && typeof provenance.manifest.datasetId === 'string'
+      ? provenance.manifest.datasetId.trim()
+      : null;
+
+  if (!provenance.activePointer || Object.keys(provenance.activePointer).length === 0) {
+    reasons.push('EMPTY_ACTIVE_POINTER');
+  }
+  if (!provenance.manifest || Object.keys(provenance.manifest).length === 0) {
+    reasons.push('EMPTY_MANIFEST');
+  }
+  if (datasetId && pointerDataset && pointerDataset !== datasetId) {
+    reasons.push('DATASET_POINTER_MISMATCH');
+  }
+  if (datasetId && manifestDataset && manifestDataset !== datasetId) {
+    reasons.push('DATASET_MANIFEST_MISMATCH');
+  }
+
+  return { verified: reasons.length === 0, reasons, datasetId, license };
+}
+
 export class CustomRoutingAdapter implements RoutingProviderAdapter {
   readonly providerId = 'CUSTOM' as const;
   readonly providerVersion = 'custom-gateway-v1';

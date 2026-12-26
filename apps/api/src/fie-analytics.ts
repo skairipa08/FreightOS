@@ -280,23 +280,37 @@ export async function processFieOutbox(
     }
   }
 
-  // F10: Clear stale last_error ONLY on a genuinely clean recovery tick (no failed buckets, no purge error)
-  const tickError = purgeError ?? lastJobError;
+  // F10/F14: Clear stale last_error ONLY when BOTH current tick AND all outstanding FAILED outbox rows
+  // (including exhausted attempts >= 5 and delayed next_attempt_at > now()) are completely clean!
+  const [outstanding] = (await tx.$queryRaw`
+    SELECT
+      count(*)::int AS failed_cnt,
+      (array_agg(last_error ORDER BY next_attempt_at DESC, created_at DESC) FILTER (WHERE last_error IS NOT NULL))[1] AS latest_error
+    FROM fie_rollup_outbox_v2
+    WHERE status = 'FAILED'
+  `) as Array<{ failed_cnt: number; latest_error: string | null }>;
+
+  const hasActiveFailure = failed > 0 || purgeError !== null || (outstanding?.failed_cnt ?? 0) > 0;
+  const tickError =
+    purgeError ??
+    lastJobError ??
+    (hasActiveFailure ? (outstanding?.latest_error ?? 'OUTSTANDING_FAILED_OUTBOX_ROWS') : null);
+
   await tx.$executeRaw`
     INSERT INTO fie_pipeline_status_v2 (worker_name, last_run_at, last_success_at, last_processed_count, last_error, updated_at)
     VALUES (
       'fie_outbox_v3',
       now(),
-      CASE WHEN ${failed} = 0 AND ${tickError}::text IS NULL THEN now() ELSE NULL END,
+      CASE WHEN ${!hasActiveFailure} THEN now() ELSE NULL END,
       ${bucketsRefreshed},
       ${tickError},
       now()
     )
     ON CONFLICT (worker_name) DO UPDATE SET
       last_run_at = now(),
-      last_success_at = CASE WHEN ${failed} = 0 AND ${tickError}::text IS NULL THEN now() ELSE fie_pipeline_status_v2.last_success_at END,
+      last_success_at = CASE WHEN ${!hasActiveFailure} THEN now() ELSE fie_pipeline_status_v2.last_success_at END,
       last_processed_count = ${bucketsRefreshed},
-      last_error = CASE WHEN ${failed} = 0 AND ${tickError}::text IS NULL THEN NULL ELSE ${tickError} END,
+      last_error = CASE WHEN ${!hasActiveFailure} THEN NULL ELSE ${tickError} END,
       updated_at = now()
   `;
 

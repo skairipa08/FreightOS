@@ -1,3 +1,4 @@
+import { financeCurrency } from '@freightos/contracts';
 import { Prisma } from '@prisma/client';
 
 export interface ReconciledBucket {
@@ -17,6 +18,7 @@ export interface ReconciliationExcludedReasons {
   missingTaxBasis: number;
   mismatchedTaxBasis: number;
   missingCurrency: number;
+  unsupportedCurrency: number;
   mismatchedCurrency: number;
 }
 
@@ -24,10 +26,11 @@ const NUMERIC_RE = /^-?\d+(?:\.\d+)?$/;
 const CURRENCY_RE = /^[A-Z]{3}$/;
 
 /**
- * F02/F06: Single authoritative, Decimal-accurate reconciliation calibration validator.
+ * F02/F06/F11: Single authoritative, Decimal-accurate reconciliation calibration validator.
  * Reused across both /admin/geospatial/cpie-calibration and /admin/overview.
- * Rejects missing/malformed numbers, absent or mismatched taxBasis, and missing/malformed/mismatched currency.
- * Never infers an actual currency.
+ * Rejects missing/malformed numbers, absent or mismatched taxBasis, missing/malformed currency,
+ * unsupported currencies outside @freightos/contracts financeCurrency (EUR, TRY, USD, GBP),
+ * and mismatched currency. Never infers an actual currency.
  */
 export async function queryValidatedReconciliation(
   tx: Prisma.TransactionClient,
@@ -74,6 +77,7 @@ export async function queryValidatedReconciliation(
     missingTaxBasis: 0,
     mismatchedTaxBasis: 0,
     missingCurrency: 0,
+    unsupportedCurrency: 0,
     mismatchedCurrency: 0,
   };
 
@@ -103,6 +107,11 @@ export async function queryValidatedReconciliation(
     const actCurrency = typeof r.actCurrency === 'string' ? r.actCurrency.trim().toUpperCase() : '';
     if (!CURRENCY_RE.test(actCurrency) || !CURRENCY_RE.test(estCurrency)) {
       excludedReasons.missingCurrency += 1;
+      continue;
+    }
+    // F11: Authoritative financeCurrency contract enum (EUR, TRY, USD, GBP) on BOTH sides
+    if (!financeCurrency.safeParse(estCurrency).success || !financeCurrency.safeParse(actCurrency).success) {
+      excludedReasons.unsupportedCurrency += 1;
       continue;
     }
     if (actCurrency !== estCurrency) {
@@ -155,6 +164,7 @@ export async function queryValidatedReconciliation(
     excludedReasons.missingTaxBasis +
     excludedReasons.mismatchedTaxBasis +
     excludedReasons.missingCurrency +
+    excludedReasons.unsupportedCurrency +
     excludedReasons.mismatchedCurrency;
 
   return {

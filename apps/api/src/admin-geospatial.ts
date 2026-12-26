@@ -25,10 +25,12 @@ function previousClosedMonthUtc(now = new Date()): string {
 }
 
 /**
- * F07: Derived directly from packages/contracts/src/routing.ts.
+ * F07/F12: Derived directly from packages/contracts/src/routing.ts.
  * FIXTURE, unknown providers, USER_PROVIDED, FIXTURE_SYNTHETIC and UNAVAILABLE are NEVER trusted.
+ * CUSTOM is intentionally EXCLUDED until gateway identity, dataset MD5, licensing and route
+ * provenance are independently verified and persisted (verifyCustomGatewayProvenance).
  */
-const TRUSTED_ROUTING_PROVIDERS = new Set(['HERE', 'PTV_LOGISTICS', 'CUSTOM']);
+const TRUSTED_ROUTING_PROVIDERS = new Set(['HERE', 'PTV_LOGISTICS']);
 const TRUSTED_DATA_SOURCE_KIND = 'LIVE_PROVIDER';
 const TRUSTED_ROUTE_STATUSES = new Set(['OK', 'PARTIAL']);
 
@@ -110,12 +112,19 @@ function isPlausibleRoadPolyline(pts: Array<[number, number]>, totalDistanceKm: 
 }
 
 /**
- * F07: Strictly extract verified truck-route leg geometry from the real persisted
- * RouteCalculateResponse shape (packages/contracts/src/routing.ts).
+ * F07/F12/F13: Strictly extract verified truck-route leg geometry from the real persisted
+ * RouteCalculateResponse shape (packages/contracts/src/routing.ts), requiring exact consistency
+ * between RouteSnapshot metadata, responseSnapshot metadata, and selected alternative/legs.
+ * If selectedAlternativeId is present and missing from alternatives, REJECT — never silently fall back!
  */
 function extractTrustedRoutePolyline(
   snapshot: unknown,
-  selectedAlternativeId: string | null,
+  rowMeta: {
+    providerId: string;
+    dataSourceKind: string;
+    routeStatus: string;
+    selectedAlternativeId: string | null;
+  },
   totalDistanceKm: number,
 ): { coords: Array<[number, number]>; reason: null } | { coords: null; reason: 'UNTRUSTED' | 'NON_ROAD' } {
   if (!snapshot || typeof snapshot !== 'object') return { coords: null, reason: 'NON_ROAD' };
@@ -133,17 +142,40 @@ function extractTrustedRoutePolyline(
     return { coords: null, reason: 'UNTRUSTED' };
   }
 
+  // F13: Exact DB row <-> responseSnapshot consistency
+  if (
+    resp.providerUsed !== rowMeta.providerId ||
+    resp.dataSourceKind !== rowMeta.dataSourceKind ||
+    resp.status !== rowMeta.routeStatus
+  ) {
+    return { coords: null, reason: 'UNTRUSTED' };
+  }
+
+  const respAltId = typeof resp.selectedAlternativeId === 'string' && resp.selectedAlternativeId.trim()
+    ? resp.selectedAlternativeId.trim()
+    : null;
+  const rowAltId = typeof rowMeta.selectedAlternativeId === 'string' && rowMeta.selectedAlternativeId.trim()
+    ? rowMeta.selectedAlternativeId.trim()
+    : null;
+
+  // F13: If both specify selectedAlternativeId they must match exactly; if any is specified it MUST exist!
+  if (rowAltId && respAltId && rowAltId !== respAltId) {
+    return { coords: null, reason: 'UNTRUSTED' };
+  }
+  const requiredAltId = rowAltId ?? respAltId;
+
   const alts = resp.alternatives as Array<Record<string, unknown>>;
-  const selected =
-    (selectedAlternativeId ? alts.find((a) => a.alternativeId === selectedAlternativeId) : undefined) ??
-    alts.find((a) => a.isRecommended === true) ??
-    alts[0];
+  const selected = requiredAltId
+    ? alts.find((a) => a.alternativeId === requiredAltId)
+    : alts.find((a) => a.isRecommended === true);
 
   if (
     !selected ||
     typeof selected.providerId !== 'string' ||
     !TRUSTED_ROUTING_PROVIDERS.has(selected.providerId) ||
+    selected.providerId !== rowMeta.providerId ||
     selected.dataSourceKind !== TRUSTED_DATA_SOURCE_KIND ||
+    selected.dataSourceKind !== rowMeta.dataSourceKind ||
     selected.routeConfidence !== 'VERIFIED_TRUCK_ROUTE' ||
     !Array.isArray(selected.legs) ||
     selected.legs.length === 0
@@ -156,7 +188,9 @@ function extractTrustedRoutePolyline(
     if (
       typeof rawLeg.providerId !== 'string' ||
       !TRUSTED_ROUTING_PROVIDERS.has(rawLeg.providerId) ||
-      rawLeg.dataSourceKind !== TRUSTED_DATA_SOURCE_KIND
+      rawLeg.providerId !== rowMeta.providerId ||
+      rawLeg.dataSourceKind !== TRUSTED_DATA_SOURCE_KIND ||
+      rawLeg.dataSourceKind !== rowMeta.dataSourceKind
     ) {
       return { coords: null, reason: 'UNTRUSTED' };
     }
@@ -302,7 +336,12 @@ export class AdminGeospatialController {
         }
         const extracted = extractTrustedRoutePolyline(
           s.responseSnapshot,
-          s.selectedAlternativeId,
+          {
+            providerId: s.providerId,
+            dataSourceKind: s.dataSourceKind,
+            routeStatus: s.routeStatus,
+            selectedAlternativeId: s.selectedAlternativeId,
+          },
           Number(s.totalDistanceKm),
         );
         if (!extracted.coords) {
@@ -362,6 +401,8 @@ export class AdminGeospatialController {
         geojsonFeatures,
         notes: [
           'TRUSTED_LIVE_PROVIDERS_ONLY',
+          'CUSTOM_EXCLUDED_PENDING_PROVENANCE_VERIFICATION',
+          'STRICT_SNAPSHOT_RESPONSE_ALTERNATIVE_CONSISTENCY',
           'VERIFIED_TRUCK_ROUTE_NON_COLLINEAR_ONLY',
           'FIXTURE_DEMO_UNVERIFIED_EXCLUDED',
           'NO_SCHEMATIC_ARCS_COUNTED_AS_ROAD_SEGMENTS',
