@@ -24,7 +24,25 @@ import {
   DualBarChart,
   InsightsPanel,
   KpiMetricCard,
+  ProfitabilityWaterfallChart,
 } from './finance-charts';
+
+function addDecimalStrings(a: string, b: string): string {
+  const zero = BigInt(0);
+  const hundred = BigInt(100);
+  const toCents = (s: string) => {
+    const neg = s.trim().startsWith('-');
+    const clean = s.trim().replace(/^[-+]/, '');
+    const [whole = '0', frac = ''] = clean.split('.');
+    const cents = BigInt(whole || '0') * hundred + BigInt((frac + '00').slice(0, 2));
+    return neg ? -cents : cents;
+  };
+  const sum = toCents(a) + toCents(b);
+  const abs = sum < zero ? -sum : sum;
+  const whole = abs / hundred;
+  const frac = String(abs % hundred).padStart(2, '0');
+  return `${sum < zero ? '-' : ''}${whole}.${frac}`;
+}
 import { formatMoney, useFinanceCenterCopy } from './finance-center-copy';
 
 export interface FinanceFilterState {
@@ -125,7 +143,7 @@ export function FleetOverviewSection({
         />
         <KpiMetricCard
           label={labels.fixedCost}
-          value={formatMoney(String(Number(d.directFixedCost) + Number(d.periodFixedCostPool)), d.currency, locale)}
+          value={formatMoney(addDecimalStrings(d.directFixedCost, d.periodFixedCostPool), d.currency, locale)}
           sub={`Sefer içi: ${formatMoney(d.directFixedCost, d.currency, locale)} · Dönem havuzu: ${formatMoney(d.periodFixedCostPool, d.currency, locale)}${d.unallocatedPeriodFixedCost && Number(d.unallocatedPeriodFixedCost) > 0 ? ` (dağıtılmayan: ${formatMoney(d.unallocatedPeriodFixedCost, d.currency, locale)})` : ''}${d.skippedDuplicatePeriodFixedCost && Number(d.skippedDuplicatePeriodFixedCost) > 0 ? ` · çift sayım önlenen: ${formatMoney(d.skippedDuplicatePeriodFixedCost, d.currency, locale)}` : ''}`}
           tone="neutral"
         />
@@ -157,6 +175,18 @@ export function FleetOverviewSection({
       </div>
 
       <p className="fc-notice fc-notice-info">{labels.cashDisclaimer}</p>
+
+      <ProfitabilityWaterfallChart
+        title={labels.waterfallTitle}
+        currency={d.currency}
+        locale={locale}
+        revenue={d.revenue}
+        variableCost={d.variableCost}
+        directFixedCost={d.directFixedCost}
+        periodFixedPool={d.periodFixedCostPool}
+        operatingProfit={d.operatingProfit}
+        unavailableLabel={labels.unavailable}
+      />
 
       <div className="fc-grid-2">
         <DualBarChart
@@ -699,6 +729,11 @@ export function FleetCashFlowSection({
             ? ` · Kaynak para birimi: ${d.undatedHistoricalByCurrency.map(b => `${b.direction} ${formatMoney(b.amount, b.currency, locale)}`).join(', ')}`
             : ''}
           {d.unresolvedHistoricalCount && d.unresolvedHistoricalCount > 0 ? ` (${d.unresolvedHistoricalCount} kayıt)` : ''}
+        </div>
+      )}
+      {d.missingDueDateCount !== undefined && d.missingDueDateCount > 0 && (
+        <div className="fc-notice" role="status">
+          {labels.missingDueDateNotice} <strong>{d.missingDueDateCount}</strong>
         </div>
       )}
       <div className="fc-kpi-grid">

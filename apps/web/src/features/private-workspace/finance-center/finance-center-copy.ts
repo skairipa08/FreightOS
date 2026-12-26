@@ -132,6 +132,23 @@ export function useFinanceCenterCopy() {
     amount: tr('Tutar', 'Amount', 'Betrag'),
     status: tr('Durum', 'Status', 'Status'),
     actions: tr('İşlem', 'Action', 'Aktion'),
+    waterfallTitle: tr('Kârlılık Köprüsü (Waterfall)', 'Profitability Waterfall', 'Rentabilitätsbrücke'),
+    editBudget: tr('Düzenle', 'Edit', 'Bearbeiten'),
+    fxUnavailableNotice: tr(
+      'Eksik döviz kuru nedeniyle ROI hesaplanamadı (eksik veriyle yanıltıcı oran üretilmez).',
+      'ROI unavailable due to missing FX rates (no misleading partial ratio computed).',
+      'ROI wegen fehlender Wechselkurse nicht verfügbar (keine irreführende Teilquote).',
+    ),
+    excludedRowsNotice: tr(
+      'Eksik kur, vergi bazı uyuşmazlığı veya belirsiz rezervasyon nedeniyle özet toplam dışında tutulan kayıt sayısı:',
+      'Rows excluded from headline totals due to missing FX, tax-basis mismatch, or ambiguous booking:',
+      'Wegen fehlendem Kurs, Steuerbasis-Abweichung oder unklarer Buchung ausgeschlossene Zeilen:',
+    ),
+    missingDueDateNotice: tr(
+      'Vade tarihi eksik olduğu için yaşlandırmaya alınmayan açık fatura sayısı:',
+      'Open invoices excluded from aging due to missing due date:',
+      'Offene Rechnungen ohne Fälligkeitsdatum (nicht in Fälligkeitsanalyse):',
+    ),
   };
 
   return { locale, tr, tabs, labels };

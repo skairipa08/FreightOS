@@ -66,6 +66,11 @@ export function ShipperOverviewSection({
   return (
     <div className="fc-root">
       <div className="fc-notice fc-notice-info">{labels.shipperPrivacy}</div>
+      {d.excludedRowCount !== undefined && d.excludedRowCount > 0 && (
+        <div className="fc-notice" role="status">
+          {labels.excludedRowsNotice} <strong>{d.excludedRowCount}</strong>
+        </div>
+      )}
       {d.warnings.length > 0 && (
         <div className="fc-notice" role="status">{d.warnings.join(' · ')}</div>
       )}
@@ -284,6 +289,9 @@ export function ShipperBudgetsSection({
   const [carrierOrgKey, setCarrierOrgKey] = useState('');
   const [budgetAmount, setBudgetAmount] = useState('');
   const [threshold, setThreshold] = useState('90');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editAmount, setEditAmount] = useState('');
+  const [editThreshold, setEditThreshold] = useState('90');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const budgets = useQuery({
@@ -317,6 +325,20 @@ export function ShipperBudgetsSection({
       setCorridorKey('');
       setCarrierOrgKey('');
       setFeedback('Bütçe oluşturuldu.');
+      await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: (payload: { id: string; budgetAmount: string; alertThresholdPct: number }) =>
+      request(`/finance/shipper/budgets/${payload.id}`, budgetViewSchema, {
+        organizationId: ctx.organizationId,
+        method: 'PATCH',
+        body: { budgetAmount: payload.budgetAmount, alertThresholdPct: payload.alertThresholdPct },
+      }),
+    onSuccess: async () => {
+      setEditingId(null);
+      setFeedback('Bütçe güncellendi.');
       await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
     },
   });
@@ -385,9 +407,40 @@ export function ShipperBudgetsSection({
                   Plan: <strong>{formatMoney(b.budgetAmount, b.currency, locale)}</strong> · Fiili: <strong>{formatMoney(b.actualAmount, b.currency, locale)}</strong> · Sapma: <strong>{formatMoney(b.varianceAmount, b.currency, locale)}</strong>
                 </small>
                 {ctx.canWriteProfile && (
-                  <Button className="secondary" type="button" onClick={() => archiveMutation.mutate(b.id)}>{labels.archive}</Button>
+                  <div className="private-actions">
+                    <Button
+                      className="secondary"
+                      type="button"
+                      onClick={() => {
+                        setEditingId(editingId === b.id ? null : b.id);
+                        setEditAmount(b.budgetAmount);
+                        setEditThreshold(String(b.alertThresholdPct));
+                      }}
+                    >
+                      {labels.editBudget}
+                    </Button>
+                    <Button className="secondary" type="button" onClick={() => archiveMutation.mutate(b.id)}>{labels.archive}</Button>
+                  </div>
                 )}
               </div>
+              {editingId === b.id && ctx.canWriteProfile && (
+                <form
+                  className="fc-form-grid"
+                  onSubmit={e => {
+                    e.preventDefault();
+                    updateMutation.mutate({
+                      id: b.id,
+                      budgetAmount: editAmount.trim(),
+                      alertThresholdPct: Number(editThreshold) || 90,
+                    });
+                  }}
+                >
+                  <FormField label={labels.amount}><input required value={editAmount} onChange={e => setEditAmount(e.target.value)} /></FormField>
+                  <FormField label="%"><input type="number" min={1} max={200} value={editThreshold} onChange={e => setEditThreshold(e.target.value)} /></FormField>
+                  <Button type="submit" disabled={updateMutation.isPending}>{labels.save}</Button>
+                  <Button className="secondary" type="button" onClick={() => setEditingId(null)}>{labels.cancel}</Button>
+                </form>
+              )}
             </article>
           );
         })}

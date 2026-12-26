@@ -258,3 +258,76 @@ export function DrilldownDrawer({
     </div>
   );
 }
+
+export function ProfitabilityWaterfallChart({
+  title,
+  currency,
+  locale,
+  revenue,
+  variableCost,
+  directFixedCost,
+  periodFixedPool,
+  operatingProfit,
+  unavailableLabel,
+}: {
+  title: string;
+  currency: string;
+  locale: string;
+  revenue: string;
+  variableCost: string;
+  directFixedCost: string;
+  periodFixedPool: string;
+  operatingProfit: string | null;
+  unavailableLabel: string;
+}) {
+  const tr = (t: string, e: string, d: string) => (locale === 'tr' ? t : locale === 'de' ? d : e);
+  const steps = [
+    { key: 'rev', label: tr('Gelir', 'Revenue', 'Umsatz'), amount: Number(revenue), raw: revenue, color: 'var(--fos-accent-fill)', sign: '+' },
+    { key: 'var', label: tr('Değişken Gider', 'Variable Cost', 'Variable Kosten'), amount: Number(variableCost), raw: variableCost, color: 'var(--fos-warning)', sign: '−' },
+    { key: 'dfx', label: tr('Sefer İçi Sabit', 'Direct Fixed', 'Direkte Fixkosten'), amount: Number(directFixedCost), raw: directFixedCost, color: 'var(--fos-warning)', sign: '−' },
+    { key: 'pfx', label: tr('Dönem Sabit Havuzu', 'Period Fixed Pool', 'Perioden-Fixkosten'), amount: Number(periodFixedPool), raw: periodFixedPool, color: 'var(--fos-danger)', sign: '−' },
+  ];
+  const maxVal = Math.max(1, ...steps.map(s => Math.abs(s.amount)), Math.abs(Number(operatingProfit ?? 0)));
+
+  return (
+    <section className="private-panel fc-chart-card" aria-label={title}>
+      <div className="fc-chart-header">
+        <h3>{title}</h3>
+        <StatusBadge tone={operatingProfit === null ? 'warning' : Number(operatingProfit) >= 0 ? 'success' : 'danger'}>
+          {operatingProfit === null ? unavailableLabel : formatMoney(operatingProfit, currency, locale)}
+        </StatusBadge>
+      </div>
+      <div style={{ display: 'grid', gap: 10 }}>
+        {steps.map(s => {
+          const pct = Math.min(100, (Math.abs(s.amount) / maxVal) * 100);
+          return (
+            <div key={s.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 160px) 1fr auto', gap: 10, alignItems: 'center' }}>
+              <span className="fc-muted" style={{ fontSize: 12 }}>{s.label}</span>
+              <div className="fc-progress-track" style={{ height: 12 }}>
+                <div className="fc-progress-fill" style={{ width: `${pct}%`, background: s.color }} />
+              </div>
+              <strong className="fc-num" style={{ fontSize: 12, minWidth: 100, textAlign: 'right' }}>
+                {s.sign} {formatMoney(s.raw, currency, locale)}
+              </strong>
+            </div>
+          );
+        })}
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 160px) 1fr auto', gap: 10, alignItems: 'center', borderTop: '1px solid var(--fos-border-soft)', paddingTop: 8 }}>
+          <strong style={{ fontSize: 12 }}>{tr('Faaliyet Kârı', 'Operating Profit', 'Betriebsgewinn')}</strong>
+          <div className="fc-progress-track" style={{ height: 14 }}>
+            <div
+              className="fc-progress-fill"
+              style={{
+                width: operatingProfit === null ? '0%' : `${Math.min(100, (Math.abs(Number(operatingProfit)) / maxVal) * 100)}%`,
+                background: operatingProfit !== null && Number(operatingProfit) >= 0 ? 'var(--fos-success)' : 'var(--fos-danger)',
+              }}
+            />
+          </div>
+          <strong className="fc-num" style={{ fontSize: 13, minWidth: 100, textAlign: 'right' }}>
+            {operatingProfit === null ? unavailableLabel : formatMoney(operatingProfit, currency, locale)}
+          </strong>
+        </div>
+      </div>
+    </section>
+  );
+}

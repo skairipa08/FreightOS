@@ -162,7 +162,13 @@ export function ValueLedgerView({
             <KpiMetricCard
               label={labels.monthlyRoi}
               value={roi.roiStatus === 'CALCULATED' && roi.verifiedRoiPct ? `%${roi.verifiedRoiPct}` : 'N/A'}
-              sub={roi.roiStatus === 'NO_PLATFORM_FEE' ? labels.noPlatformFee : `Oran: ${roi.verifiedRoiRatio}x`}
+              sub={
+                roi.roiStatus === 'FX_UNAVAILABLE'
+                  ? labels.fxUnavailableNotice
+                  : roi.roiStatus === 'NO_PLATFORM_FEE'
+                    ? labels.noPlatformFee
+                    : `Oran: ${roi.verifiedRoiRatio}x`
+              }
               tone={roi.roiStatus === 'CALCULATED' ? 'success' : 'warning'}
             />
             <KpiMetricCard

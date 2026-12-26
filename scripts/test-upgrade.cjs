@@ -373,6 +373,40 @@ async function verify() {
     assert.equal(await ficDb.documentInvoicePayment.count({ where: { invoiceId: invId } }), 0);
     console.log('35. -> 36. migration yükseltmesi tarihsel fatura paidAmount değerini korudu ve sahte ödeme tarihi üretmedi.');
   });
+
+  // Verify upgrading from origin/main (43 migrations, incl. 9 Admin migrations) -> 46 migrations (adding 3 Finance migrations).
+  await withIsolatedDatabase('freightos_main_to_fic', async (url, mDb) => {
+    const { readdirSync } = require('node:fs');
+    const mScratch = mkdtempSync(join(tmpdir(), 'freightos-main-fic-'));
+    mkdirSync(join(mScratch, 'migrations'));
+    cpSync(join(source, 'schema.prisma'), join(mScratch, 'schema.prisma'));
+    cpSync(join(source, 'migrations', 'migration_lock.toml'), join(mScratch, 'migrations', 'migration_lock.toml'));
+    const financeThree = new Set([
+      '202612260001_finance_intelligence_center',
+      '202612260002_invoice_payments_ledger',
+      '202612260003_invitation_role_accountant',
+    ]);
+    const allDirs = readdirSync(join(source, 'migrations'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort();
+    for (const m of allDirs.filter(name => !financeThree.has(name))) {
+      cpSync(join(source, 'migrations', m), join(mScratch, 'migrations', m), { recursive: true });
+    }
+    deploy(url, join(mScratch, 'schema.prisma'));
+    const orgId = randomUUID();
+    const userId = randomUUID();
+    await mDb.user.create({ data: { id: userId, email: 'hist@main43.test', passwordHash: 'disabled' } });
+    await mDb.organization.create({ data: { id: orgId, name: 'Main43 Historical Org', currency: 'EUR' } });
+    await mDb.organizationMembership.create({ data: { userId, organizationId: orgId, role: 'OWNER' } });
+
+    // Apply all 3 Finance Intelligence Center migrations on top of main's 43 migrations!
+    for (const m of financeThree) {
+      cpSync(join(source, 'migrations', m), join(mScratch, 'migrations', m), { recursive: true });
+    }
+    deploy(url, join(mScratch, 'schema.prisma'));
+    assert.equal((await mDb.organization.findUniqueOrThrow({ where: { id: orgId } })).name, 'Main43 Historical Org');
+    assert.equal(await mDb.documentInvoicePayment.count(), 0);
+    assert.equal(await mDb.valueLedgerEvent.count(), 0);
+    console.log('origin/main (43 migration) -> Finance Intelligence Center (46 migration) yükseltmesi başarılı.');
+  });
 }
 
 verify().then(cleanInstall).catch(error => {

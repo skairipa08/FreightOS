@@ -1,11 +1,18 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { fixtureAccount } from './fixture-account';
 
 test.use({ actionTimeout: 12_000, locale: 'tr-TR', reducedMotion: 'reduce' });
+
+async function shot(page: Page, name: string) {
+  if (process.env.FIC_SCREENSHOTS !== 'true') return;
+  const dir = 'docs/screenshots/finance-center';
+  await mkdir(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${name}.png`), fullPage: true, animations: 'disabled' });
+}
 
 async function readMailLink(to: string, kind: 'verify' | 'invite') {
   const mailbox = process.env.LOCAL_MAILBOX!;
@@ -137,6 +144,12 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
   await expect(main.getByRole('heading', { name: 'Finans', exact: true })).toBeVisible();
   await expect(main.getByRole('combobox', { name: 'Para Birimi', exact: true })).toHaveValue('EUR');
   await expect(main.getByText('Nakit akışı yalnızca gerçekleşen tahsilat ve ödemeleri gösterir', { exact: false })).toBeVisible();
+  await shot(page, 'fleet-finance-dark-1440x900');
+
+  // Cash flow tab screenshot
+  await main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'Nakit Akışı', exact: true }).click();
+  await expect(main.getByText('Net Nakit Akışı', { exact: false })).toBeVisible();
+  await shot(page, 'cash-flow-dark-1440x900');
 
   // 2) Payment Ledger UI — record partial payment, inspect history, reverse with mandatory reason!
   await main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'Faturalar & Mutabakat', exact: true }).click();
@@ -166,6 +179,7 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
   expect((await revPatch).status()).toBe(200);
   await expect(ledger).toContainText('TERSLENDİ');
   await expect(ledger).toContainText('Mükerrer banka girişi');
+  await shot(page, 'payment-ledger-dark-1440x900');
 
   // 3) Value Ledger tab — verify live monthly-roi call
   const roiPromise = page.waitForResponse(
@@ -174,6 +188,7 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
   await main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'FreightOS Tasarruf / ROI', exact: true }).click();
   expect((await roiPromise).status()).toBe(200);
   await expect(main.getByText('Tahmini etkiler doğrulanmış tasarruf ve faaliyet kârına ASLA dahil edilmez', { exact: false })).toBeVisible();
+  await shot(page, 'value-ledger-dark-1440x900');
 
   // Preserve user-selected currency override
   await main.getByRole('combobox', { name: 'Para Birimi', exact: true }).selectOption('USD');
@@ -194,6 +209,18 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
   await expect(main.getByText('Başka bir taşıyıcının özel CPIE verileri', { exact: false })).toBeVisible();
   await expect(main.getByRole('combobox', { name: 'Para Birimi', exact: true })).toHaveValue('TRY');
   await expect(main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'Araçlar / Sürücüler', exact: true })).toHaveCount(0);
+  await shot(page, 'shipper-finance-dark-1440x900');
+
+  // Multi-viewport layout checks (768px tablet, 1920x1080 wide, light theme)
+  await page.setViewportSize({ width: 768, height: 1024 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(4);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(4);
+  const lightBtn = page.getByRole('button', { name: 'Açık tema', exact: true });
+  if (await lightBtn.count()) {
+    await lightBtn.click();
+    await shot(page, 'shipper-finance-light-1920x1080');
+  }
 
   // Mobile 390x844 overflow check
   await page.setViewportSize({ width: 390, height: 844 });

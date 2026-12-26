@@ -502,6 +502,7 @@ export class FinanceFleetService {
     let undatedHistoricalCashPaid = D_ZERO;
     let undatedHistoricalCashCollected = D_ZERO;
     let unresolvedHistoricalCount = 0;
+    let missingDueDateCount = 0;
     const undatedByCurrencyMap = new Map<string, { currency: Currency; direction: 'RECEIVABLE' | 'PAYABLE'; amount: Dec }>();
     const payableAgingEntries = [];
     for (const inv of invoices) {
@@ -556,23 +557,29 @@ export class FinanceFleetService {
         }
       }
 
-      if (inv.direction === 'PAYABLE' && outstanding.gt(0) && inv.dueDate) {
-        const conv = effectiveFx.convert(outstanding, inv.currency, targetCurrency, today.toISOString().slice(0, 10));
-        if (!conv) unconvertedCurrencies.add(inv.currency);
-        else {
-          payableAgingEntries.push({ outstanding: conv.value, dueOn: inv.dueDate });
-          const daysOver = Math.max(0, computeDaysBetweenUtc(inv.dueDate, today));
-          if (daysOver > 0) {
-            overdueItems.push({
-              id: inv.id,
-              direction: 'PAYABLE' as const,
-              reference: inv.invoiceNumber,
-              counterparty: inv.issuerName,
-              dueOn: inv.dueDate.toISOString().slice(0, 10),
-              daysOverdue: daysOver,
-              outstanding: money(conv.value),
-              currency: targetCurrency,
-            });
+      if (outstanding.gt(0)) {
+        if (!inv.dueDate) {
+          missingDueDateCount += 1;
+          warnings.add('INVOICE_MISSING_DUE_DATE');
+        } else {
+          const conv = effectiveFx.convert(outstanding, inv.currency, targetCurrency, today.toISOString().slice(0, 10));
+          if (!conv) unconvertedCurrencies.add(inv.currency);
+          else {
+            if (inv.direction === 'PAYABLE') payableAgingEntries.push({ outstanding: conv.value, dueOn: inv.dueDate });
+            else receivableAgingEntries.push({ outstanding: conv.value, dueOn: inv.dueDate });
+            const daysOver = Math.max(0, computeDaysBetweenUtc(inv.dueDate, today));
+            if (daysOver > 0) {
+              overdueItems.push({
+                id: inv.id,
+                direction: inv.direction as 'RECEIVABLE' | 'PAYABLE',
+                reference: inv.invoiceNumber,
+                counterparty: inv.issuerName,
+                dueOn: inv.dueDate.toISOString().slice(0, 10),
+                daysOverdue: daysOver,
+                outstanding: money(conv.value),
+                currency: targetCurrency,
+              });
+            }
           }
         }
       }
@@ -605,6 +612,7 @@ export class FinanceFleetService {
         amount: money(v.amount),
       })),
       unresolvedHistoricalCount,
+      missingDueDateCount,
       cashInByPeriod,
       cashOutByPeriod,
       recAging,
@@ -969,6 +977,7 @@ export class FinanceFleetService {
       undatedHistoricalCashPaid: money(ds.undatedHistoricalCashPaid),
       undatedHistoricalByCurrency: ds.undatedHistoricalByCurrency,
       unresolvedHistoricalCount: ds.unresolvedHistoricalCount,
+      missingDueDateCount: ds.missingDueDateCount,
       expectedInflowNext30Days: ds.recAging.next30Days,
       scheduledOutflowNext30Days: ds.payAging.next30Days,
       projected30DayNet: money(projected30DayNet),

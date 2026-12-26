@@ -287,16 +287,20 @@ export function computeMonthlyRoi(params: {
 
   const verifiedNetBenefit = verifiedSavings.add(avoidedCosts).sub(totalFees);
   const hasFee = totalFees.gt(0);
-  const verifiedRoiRatio = hasFee ? verifiedNetBenefit.div(totalFees).toFixed(4) : null;
-  const verifiedRoiPct = hasFee ? verifiedNetBenefit.mul(100).div(totalFees).toFixed(2) : null;
-  const estimatedPotentialRatio = hasFee ? estimatedImpact.div(totalFees).toFixed(4) : null;
+  const hasMissingFx = Boolean(params.unconvertedCurrencies && params.unconvertedCurrencies.length > 0);
+  const roiStatus: MonthlyRoiResponse['roiStatus'] = hasMissingFx
+    ? 'FX_UNAVAILABLE'
+    : !hasFee
+      ? 'NO_PLATFORM_FEE'
+      : 'CALCULATED';
+  const verifiedRoiRatio = !hasMissingFx && hasFee ? verifiedNetBenefit.div(totalFees).toFixed(4) : null;
+  const verifiedRoiPct = !hasMissingFx && hasFee ? verifiedNetBenefit.mul(100).div(totalFees).toFixed(2) : null;
+  const estimatedPotentialRatio = !hasMissingFx && hasFee ? estimatedImpact.div(totalFees).toFixed(4) : null;
 
   const warnings: string[] = [];
+  if (hasMissingFx) warnings.push('FX_MISSING_EXCLUDED_ITEMS');
   if (!hasFee) warnings.push('PLATFORM_FEE_ZERO_ROI_UNAVAILABLE');
   if (estimatedImpact.gt(0)) warnings.push('ESTIMATED_IMPACT_EXCLUDED_FROM_VERIFIED_ROI');
-  if (params.unconvertedCurrencies && params.unconvertedCurrencies.length > 0) {
-    warnings.push('FX_MISSING_EXCLUDED_ITEMS');
-  }
 
   const monthlySeries = params.recentPeriods.map(p => {
     const pe = active.filter(e => e.period === p);
@@ -336,7 +340,7 @@ export function computeMonthlyRoi(params: {
     verifiedRoiRatio,
     verifiedRoiPct,
     estimatedPotentialRatio,
-    roiStatus: hasFee ? 'CALCULATED' : 'NO_PLATFORM_FEE',
+    roiStatus,
     byCategory: [...byCat.entries()].map(([category, v]) => ({
       category: category as MonthlyRoiResponse['byCategory'][number]['category'],
       verified: money(v.verified),
