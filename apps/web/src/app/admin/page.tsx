@@ -418,6 +418,9 @@ export default function Admin() {
         )}
         <Clock3 size={14} />
         {data.asOf.slice(0, 16).replace('T', ' ')} UTC
+        <Link href="/admin/analytics" className="engine-btn" style={{ marginLeft: 8, textDecoration: 'none' }}>
+          Founder Analytics
+        </Link>
       </header>
 
       <nav>

@@ -119,4 +119,9 @@ PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalın
 
 ## [ADMIN-05 · Phase A (F35..F38)](ADMIN-05-REPORT.md) · 2026-12-26
 
-`codex/admin-05` (**PR #72**) üzerinde **`F35..F38`** kapatıldı: güvenli symlink/özel dosya reddeden artifact taraması, katı `mjolnir.tile_dir` doğrulaması, kanonik `is_relative_to()` dataset containment ve tam dokümantasyon senkronizasyonu (`73174fe` CI 2/2 `SUCCESS`). Python gateway (`stub actor`) **12/12 PASS**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+`codex/admin-05` (**PR #72**) üzerinde **`F35..F38`** kapatıldı: güvenli symlink/özel dosya reddeden artifact taraması, katı `mjolnir.tile_dir` doğrulaması, kanonik `is_relative_to()` dataset containment ve tam dokümantasyon senkronizasyonu (`4f45ef8` Quality **2/2 `SUCCESS`**: `51884096346`, `51884102793`). Python gateway (`stub actor`) **12/12 PASS**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-06 · Founder Analytics](ADMIN-06-REPORT.md) · 2026-12-26
+
+`codex/admin-06-founder-analytics` (stacked draft **PR #73**, taban: **PR #72**) üzerinde `GET /api/v1/admin/founder-analytics`, `202612310001_admin_06_membership_history` (**43/43** migration) ve `/admin/analytics` (12 KPI, 12 SVG/CSS grafik, detay tabloları, öz-denetim, metodoloji) tamamlandı. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.

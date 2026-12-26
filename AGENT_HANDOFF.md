@@ -949,4 +949,14 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 
 - **Dal / PR:** `codex/admin-05` (`73174fe` → Phase A `F35..F38`) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
 - **Kapatılan Bulgular:** `F35` (`_scan_dir_safe` non-following traversal: symlink dizin/dosya, kırık symlink, özel dosya girişleri ve beklenmeyen dosyalar reddedilir), `F36` (`mjolnir.tile_dir` katı doğrulama; mutlak yol, `../` ve bozuk yapılandırma reddedilir), `F37` (paylaşılan kanonik `resolve_contained_dataset_dir()` + `is_relative_to()`; kardeş dizin önek karışıklığı `/data` vs `/data-evil` engellendi), `F38` (`73174fe` Quality **2/2 `SUCCESS`** bağlantılarıyla tüm rapor/handoff belgeleri senkronize edildi).
-- **Doğrulama:** Python gateway (`stub actor`) **12/12 PASS**; Node tarafı FIX8 üzerinde değişmediği için tam regresyon tekrarı gerekmedi. Uzak CI push sonrası PR #72'de izlenecektir.
+- **Doğrulama:** Python gateway (`stub actor`) **12/12 PASS**; `4f45ef8` uzak Quality CI **2/2 `SUCCESS`** (`51884096346`, `51884102793`).
+
+
+### 2026-12-26T05:45:00+03:00 · Antigravity · ADMIN-06 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-06-founder-analytics` (taban: `codex/admin-05` `4f45ef8` / PR #72) → stacked draft **PR #73** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapsam:** `202612310001_admin_06_membership_history` (43. migration; append-only `admin_membership_history_v1`), çift-yetkili/MFA `GET /api/v1/admin/founder-analytics`, `/admin/analytics` (12 KPI, 12 SVG/CSS grafik, detay tabloları, öz-denetim, metodoloji), ekran görüntüleri (`docs/screenshots/admin-06/`).
+- **İnceleme Düzeltmeleri:** (1) `LEFT JOIN` para birimi sızıntısı (`999 EUR` → `TRY`), `revMonthly` kurucu-fonlu gider ve `founderFinancing` `2800`/`3000` muhasebe hataları düzeltildi; (2) `"current"` etiket kırpılması, Grafik 12 oranı, `padR` ve tablo genişlikleri düzeltildi.
+- **Doğrulama:** Migration `43/43`, `build` (web 58/58), `typecheck` 12/12, `lint` 0 hata, Python `12/12`, worker `3/3`, API unit `192/192`, 11 hedefli paket (`30/30`), Playwright E2E `4/4` (cila sonrası `admin-analytics` `2/2`), başlatıcı PASS (`3000`/`3001` korundu), `NO_SECRET_MATCHES`.
+- **Karar:** Yerel inceleme **GO** · Üretim/Pilot **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-06-REPORT.md](docs/ADMIN-06-REPORT.md).

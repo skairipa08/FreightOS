@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ADMIN-06 · Founder Analytics](ADMIN-06-REPORT.md) · 2026-12-26
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel İnceleme GO**. `codex/admin-06-founder-analytics` (stacked draft **PR #73**, taban: **PR #72** `4f45ef8` Quality **2/2 `SUCCESS`**) üzerinde `GET /api/v1/admin/founder-analytics`, `202612310001_admin_06_membership_history` (**43/43** migration), ve **`/admin/analytics`** (12 KPI kartı, 12 sıfır-bağımlılıklı SVG/CSS grafik, 5+ detay tablosu, öz-denetim paneli, metodoloji) tamamlandı. Doğrulama: `build`/`typecheck`/`lint` PASS (0 hata, web 58/58), Python gateway `12/12`, worker `3/3`, API unit `192/192`, 11 hedefli paket (`30/30`), Playwright `admin.spec.ts` + `admin-analytics.spec.ts` **4/4**, başlatıcı PASS, `NO_SECRET_MATCHES`.
+
 ## [ADMIN-05 · Phase A (F35..F38)](ADMIN-05-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO**. `codex/admin-05` (PR #72, önceki HEAD `73174fe` Quality **2/2 `SUCCESS`**: `51882132481`, `51882137726`) üzerinde **`F35..F38`** kapatıldı: `build_dataset.py` symlink/özel dosya reddeden güvenli tarayıcı (`F35`), `gateway.py` katı `mjolnir.tile_dir` doğrulaması (`F36`), `startswith()` yerine kanonik `is_relative_to()` dataset root containment (`F37`), ve FIX8 CI bağlantılarıyla tam dokümantasyon senkronizasyonu (`F38`). Python gateway (`stub actor`): **12/12 PASS**.

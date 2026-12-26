@@ -119,4 +119,9 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 
 ## [ADMIN-05 · Phase A (F35..F38)](ADMIN-05-REPORT.md) · 2026-12-26
 
-`F35..F38` kapatıldı: `build_dataset.py` symlink/özel dosya reddeden `_scan_dir_safe`, `gateway.py` katı `mjolnir.tile_dir` doğrulaması, paylaşılan kanonik `resolve_contained_dataset_dir()` (`is_relative_to`) ve `73174fe` CI bağlantılarıyla tam dokümantasyon senkronizasyonu (Python gateway `12/12 PASS`).
+`F35..F38` kapatıldı: `build_dataset.py` symlink/özel dosya reddeden `_scan_dir_safe`, `gateway.py` katı `mjolnir.tile_dir` doğrulaması, paylaşılan kanonik `resolve_contained_dataset_dir()` (`is_relative_to`) ve `73174fe` CI bağlantılarıyla tam dokümantasyon senkronizasyonu (Python gateway `12/12 PASS`, `4f45ef8` Quality **2/2 `SUCCESS`**).
+
+
+## [ADMIN-06 · Founder Analytics](ADMIN-06-REPORT.md) · 2026-12-26
+
+`codex/admin-06-founder-analytics` (**stacked draft PR #73**) ile değişmez `admin_membership_history_v1` (43. migration), çift-yetkili/MFA korumalı `GET /api/v1/admin/founder-analytics` (`Prisma.Decimal` tam para birimi izolasyonu, GMV/kurucu fonlaması ayrımı, `ServiceMeterEvent`/`SupplierBill` çift sayım engeli) ve `/admin/analytics` (12 KPI, 12 sıfır-bağımlılıklı SVG/CSS grafik, detay tabloları, öz-denetim, metodoloji) eklendi.

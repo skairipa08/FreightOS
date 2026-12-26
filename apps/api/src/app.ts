@@ -2,6 +2,7 @@ import { CommandModule } from './command';
 import { AdminFoundationModule } from './admin-foundation';
 import { AdminManagementModule } from './admin-management';
 import { AdminGeospatialModule } from './admin-geospatial';
+import { AdminFounderAnalyticsModule } from './admin-founder-analytics';
 import 'reflect-metadata';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -74,7 +75,7 @@ class HealthModule {}
 
 @Module({ imports: [ConfigModule, HealthModule, AuthModule, AccountsModule, OrganizationsModule,
   OrganizationManagementModule, FreightListingsModule, VehiclesModule, DriversModule, TripsModule, FinanceModule, AuditLogsModule, CatalogModule,
-  MarketplaceModule, DriverMarketplaceModule, MatchingModule, OpsAssistantModule, RecurringModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, CommandModule, AdminFoundationModule, AdminManagementModule, AdminGeospatialModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule, LiveDataModule] })
+  MarketplaceModule, DriverMarketplaceModule, MatchingModule, OpsAssistantModule, RecurringModule, RoutingModule, DocumentsModule, PilotModule, BillingModule, TrustRequestsModule, TrustPoliciesModule, TrustVerificationModule, TrustSecurityModule, CommandModule, AdminFoundationModule, AdminManagementModule, AdminGeospatialModule, AdminFounderAnalyticsModule, DriverPortalModule, DataPortabilityModule, ReceivablesModule, LiveDataModule] })
 class AppModule {}
 
 export async function createApp() {
