@@ -15,10 +15,11 @@ export interface CustomAdapterOptions {
   expectedDatasetId?: string;
   expectedDatasetChecksum?: string;
   allowedLicenses?: readonly string[];
+  allowInsecureLoopback?: boolean;
   fetcher?: typeof fetch;
 }
 
-// F20: Only concrete, independently identifiable open licenses — generic 'COMMERCIAL_LICENSED' / 'ENTERPRISE_LICENSED' rejected!
+// F20/F23: Authoritative hardcoded license registry; caller config may only narrow, NEVER expand!
 export const PERMITTED_CUSTOM_LICENSES = new Set([
   'ODBL-1.0',
   'ODBL',
@@ -26,19 +27,44 @@ export const PERMITTED_CUSTOM_LICENSES = new Set([
   'CC-BY-SA-4.0',
 ]);
 
-const MD5_HEX_RE = /^[a-f0-9]{32}$/i;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+const MD5_HEX_RE = /^[a-f0-9]{32}$/i;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 }
 
-function normalizeChecksum(val: unknown): { value: string; algorithm: 'MD5' | 'SHA256' } | null {
+/**
+ * F26: SHA-256 ONLY for trust anchors and verified dataset evidence.
+ * MD5 may be logged as informational only and NEVER establishes trustAnchorVerified.
+ */
+function normalizeSha256(val: unknown): { value: string; algorithm: 'SHA256' } | null {
   if (typeof val !== 'string') return null;
   const trimmed = val.trim().toLowerCase();
   if (SHA256_HEX_RE.test(trimmed)) return { value: trimmed, algorithm: 'SHA256' };
-  if (MD5_HEX_RE.test(trimmed)) return { value: trimmed, algorithm: 'MD5' };
   return null;
+}
+
+/**
+ * F27: Require HTTPS for non-loopback CUSTOM gateways; HTTP loopback permitted only in dev/test.
+ */
+export function validateCustomGatewayUrl(rawUrl: string, allowInsecureLoopback: boolean): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol === 'https:') return parsed;
+  if (parsed.protocol === 'http:') {
+    const isLoopback = LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+    if (isLoopback && allowInsecureLoopback) return parsed;
+    throw new RoutingProviderError(
+      'AUTH_ERROR',
+      'CUSTOM',
+      isLoopback
+        ? 'HTTP loopback CUSTOM gateway is disallowed in production; use HTTPS'
+        : 'Non-loopback CUSTOM gateway MUST use HTTPS',
+      false,
+    );
+  }
+  throw new RoutingProviderError('UPSTREAM_ERROR', 'CUSTOM', 'CUSTOM gateway URL must use http or https', false);
 }
 
 export interface CustomGatewayHealth {
@@ -74,6 +100,7 @@ export interface CustomProvenanceVerificationResult {
   reasons: string[];
   gatewayIdentity: string | null;
   datasetId: string | null;
+  datasetVersion: string | null;
   datasetChecksum: string | null;
   checksumAlgorithm: 'MD5' | 'SHA256' | null;
   checksumVerifiedByComparison: boolean;
@@ -81,11 +108,19 @@ export interface CustomProvenanceVerificationResult {
   checkedAt: string;
 }
 
+export interface RouteProvenanceBinding {
+  datasetId?: unknown;
+  datasetVersion?: unknown;
+  datasetSha256?: unknown;
+  datasetChecksum?: unknown;
+}
+
 /**
- * F12/F16/F17/F20: Independently validate a custom gateway's identity, dataset ID, active pointer,
- * manifest, ACTUAL dataset checksum comparison against SERVER-CONTROLLED OUT-OF-BAND trust anchors,
- * and concrete permitted license allowlist.
- * Self-reported matching health/manifest/pointer checksums are NEVER sufficient without a trust anchor!
+ * F12/F16/F17/F20/F23/F24/F25/F26:
+ * - Hardcoded license registry (caller allowlist can only narrow, NEVER expand!)
+ * - ALL 3 out-of-band trust anchors mandatory: expectedGatewayIdentity, expectedDatasetId, SHA-256 expectedDatasetChecksum
+ * - SHA-256 ONLY for verification (MD5 informational only, never establishes trustAnchorVerified)
+ * - Route-level binding (datasetId, datasetSha256, immutable datasetVersion) prevents /truck-routes <-> /health|/provenance TOCTOU!
  */
 export function verifyCustomGatewayProvenance(
   health: CustomGatewayHealth | null | undefined,
@@ -95,43 +130,45 @@ export function verifyCustomGatewayProvenance(
     expectedDatasetId?: string;
     expectedDatasetChecksum?: string;
     allowedLicenses?: readonly string[];
+    routeBinding?: RouteProvenanceBinding;
     nowIso?: string;
   },
 ): CustomProvenanceVerificationResult {
   const checkedAt = options?.nowIso ?? new Date().toISOString();
   const reasons: string[] = [];
-  const allowedLic = new Set(
-    (options?.allowedLicenses ?? Array.from(PERMITTED_CUSTOM_LICENSES)).map((l) => l.trim().toUpperCase()),
-  );
 
-  if (!isPlainObject(health)) {
-    return {
-      verified: false,
-      trustAnchorVerified: false,
-      reasons: ['MISSING_HEALTH'],
-      gatewayIdentity: null,
-      datasetId: null,
-      datasetChecksum: null,
-      checksumAlgorithm: null,
-      checksumVerifiedByComparison: false,
-      license: null,
-      checkedAt,
-    };
+  // F23: Intersect caller allowlist strictly with PERMITTED_CUSTOM_LICENSES (never expand!)
+  const requestedLic = options?.allowedLicenses;
+  const effectiveAllowedLic = new Set<string>();
+  if (requestedLic && requestedLic.length > 0) {
+    for (const raw of requestedLic) {
+      const upper = raw.trim().toUpperCase();
+      if (PERMITTED_CUSTOM_LICENSES.has(upper)) {
+        effectiveAllowedLic.add(upper);
+      } else {
+        reasons.push('CONFIGURED_LICENSE_NOT_PERMITTED');
+      }
+    }
+  } else {
+    for (const lic of PERMITTED_CUSTOM_LICENSES) effectiveAllowedLic.add(lic);
   }
-  if (!isPlainObject(provenance)) {
-    return {
-      verified: false,
-      trustAnchorVerified: false,
-      reasons: ['MISSING_PROVENANCE'],
-      gatewayIdentity: null,
-      datasetId: null,
-      datasetChecksum: null,
-      checksumAlgorithm: null,
-      checksumVerifiedByComparison: false,
-      license: null,
-      checkedAt,
-    };
-  }
+
+  const fail = (extraReasons: string[]): CustomProvenanceVerificationResult => ({
+    verified: false,
+    trustAnchorVerified: false,
+    reasons: Array.from(new Set([...reasons, ...extraReasons])),
+    gatewayIdentity: null,
+    datasetId: null,
+    datasetVersion: null,
+    datasetChecksum: null,
+    checksumAlgorithm: null,
+    checksumVerifiedByComparison: false,
+    license: null,
+    checkedAt,
+  });
+
+  if (!isPlainObject(health)) return fail(['MISSING_HEALTH']);
+  if (!isPlainObject(provenance)) return fail(['MISSING_PROVENANCE']);
 
   if (typeof health.status !== 'string' || health.status.trim().toLowerCase() !== 'ok') {
     reasons.push('GATEWAY_NOT_HEALTHY');
@@ -173,9 +210,34 @@ export function verifyCustomGatewayProvenance(
   if (datasetId && pointerDataset && pointerDataset !== datasetId) reasons.push('DATASET_POINTER_MISMATCH');
   if (datasetId && manifestDataset && manifestDataset !== datasetId) reasons.push('DATASET_MANIFEST_MISMATCH');
 
+  // F24: expectedDatasetId trust anchor is MANDATORY
   const expectedDatasetId = options?.expectedDatasetId?.trim() || null;
-  if (expectedDatasetId && datasetId !== expectedDatasetId) {
+  if (!expectedDatasetId) {
+    reasons.push('MISSING_TRUST_ANCHOR_DATASET_ID');
+  } else if (datasetId !== expectedDatasetId) {
     reasons.push('EXPECTED_DATASET_ID_MISMATCH');
+  }
+
+  const datasetVersion =
+    (manifest && typeof manifest.datasetVersion === 'string' && manifest.datasetVersion.trim()) ||
+    (activePointer && typeof activePointer.datasetVersion === 'string' && activePointer.datasetVersion.trim()) ||
+    null;
+
+  // F25: Route-level binding check prevents TOCTOU between /truck-routes and /health|/provenance
+  const rb = options?.routeBinding;
+  const routeDatasetId = rb && typeof rb.datasetId === 'string' && rb.datasetId.trim() ? rb.datasetId.trim() : null;
+  const routeDatasetVersion =
+    rb && typeof rb.datasetVersion === 'string' && rb.datasetVersion.trim() ? rb.datasetVersion.trim() : null;
+  const routeSha256 = rb ? normalizeSha256(rb.datasetSha256 ?? rb.datasetChecksum) : null;
+  if (rb !== undefined) {
+    if (!routeDatasetId || !routeDatasetVersion || !routeSha256) {
+      reasons.push('MISSING_ROUTE_PROVENANCE_BINDING');
+    } else {
+      if (datasetId && routeDatasetId !== datasetId) reasons.push('ROUTE_PROVENANCE_TOCTOU_MISMATCH');
+      if (pointerDataset && routeDatasetId !== pointerDataset) reasons.push('ROUTE_PROVENANCE_TOCTOU_MISMATCH');
+      if (manifestDataset && routeDatasetId !== manifestDataset) reasons.push('ROUTE_PROVENANCE_TOCTOU_MISMATCH');
+      if (datasetVersion && routeDatasetVersion !== datasetVersion) reasons.push('ROUTE_VERSION_TOCTOU_MISMATCH');
+    }
   }
 
   const healthLicense = typeof health.license === 'string' && health.license.trim() ? health.license.trim() : null;
@@ -186,7 +248,7 @@ export function verifyCustomGatewayProvenance(
     reasons.push('MISSING_LICENSE');
   } else if (healthLicense.toUpperCase() !== manifestLicense.toUpperCase()) {
     reasons.push('LICENSE_MANIFEST_MISMATCH');
-  } else if (!allowedLic.has(healthLicense.toUpperCase())) {
+  } else if (!effectiveAllowedLic.has(healthLicense.toUpperCase())) {
     reasons.push('UNSUPPORTED_LICENSE');
   }
 
@@ -194,50 +256,60 @@ export function verifyCustomGatewayProvenance(
     reasons.push('MISSING_ATTRIBUTION');
   }
 
-  // Out-of-band trust anchor checksum is MANDATORY (self-reported matching checksums are NOT independent proof!)
-  const healthChecksum = normalizeChecksum(health.osmMd5);
-  const manifestChecksum = normalizeChecksum(manifest?.sha256 ?? manifest?.osmMd5 ?? manifest?.checksum);
-  const pointerChecksum = normalizeChecksum(activePointer?.sha256 ?? activePointer?.osmMd5 ?? activePointer?.checksum);
-  const expectedChecksum = options?.expectedDatasetChecksum
-    ? normalizeChecksum(options.expectedDatasetChecksum)
-    : null;
+  // F26: SHA-256 ONLY for verification (MD5 informational only, never establishes trustAnchorVerified!)
+  const rawHealthHash = health.osmMd5;
+  const rawManifestHash = manifest?.sha256 ?? manifest?.datasetSha256 ?? manifest?.checksum ?? manifest?.osmMd5;
+  const rawPointerHash = activePointer?.sha256 ?? activePointer?.datasetSha256 ?? activePointer?.checksum ?? activePointer?.osmMd5;
+  const rawExpected = options?.expectedDatasetChecksum;
+
+  const healthSha = normalizeSha256(rawHealthHash);
+  const manifestSha = normalizeSha256(rawManifestHash);
+  const pointerSha = normalizeSha256(rawPointerHash);
+  const expectedSha = rawExpected ? normalizeSha256(rawExpected) : null;
+
+  const sawMd5Only =
+    (typeof rawExpected === 'string' && MD5_HEX_RE.test(rawExpected.trim())) ||
+    (typeof rawManifestHash === 'string' && MD5_HEX_RE.test(rawManifestHash.trim()));
+  if (sawMd5Only) {
+    reasons.push('WEAK_CHECKSUM_ALGORITHM_MD5');
+  }
 
   let checksumVerifiedByComparison = false;
   let trustAnchorVerified = false;
-  if (!options?.expectedDatasetChecksum) {
+  if (!rawExpected) {
     reasons.push('MISSING_TRUST_ANCHOR_CHECKSUM');
-  } else if (!expectedChecksum) {
+  } else if (!expectedSha) {
     reasons.push('INVALID_EXPECTED_CHECKSUM');
   }
-  if (!healthChecksum || !manifestChecksum || !pointerChecksum) {
-    reasons.push('MISSING_OR_MALFORMED_DATASET_CHECKSUM');
-  } else if (
-    healthChecksum.algorithm !== manifestChecksum.algorithm ||
-    healthChecksum.algorithm !== pointerChecksum.algorithm ||
-    healthChecksum.value !== manifestChecksum.value ||
-    healthChecksum.value !== pointerChecksum.value
-  ) {
+  if (!healthSha || !manifestSha || !pointerSha) {
+    reasons.push('MISSING_OR_MALFORMED_SHA256_CHECKSUM');
+  } else if (healthSha.value !== manifestSha.value || healthSha.value !== pointerSha.value) {
     reasons.push('DATASET_CHECKSUM_MISMATCH');
-  } else if (!expectedChecksum) {
-    // Self-reported match only — NOT independently verified!
-  } else if (
-    expectedChecksum.algorithm !== manifestChecksum.algorithm ||
-    expectedChecksum.value !== manifestChecksum.value
-  ) {
+  } else if (routeSha256 && routeSha256.value !== manifestSha.value) {
+    reasons.push('ROUTE_PROVENANCE_TOCTOU_MISMATCH');
+  } else if (expectedSha && expectedSha.value !== manifestSha.value) {
     reasons.push('EXPECTED_CHECKSUM_MISMATCH');
-  } else {
+  } else if (expectedSha) {
     checksumVerifiedByComparison = true;
-    trustAnchorVerified = Boolean(expectedGateway && gatewayIdentity === expectedGateway);
+    trustAnchorVerified = Boolean(
+      reasons.length === 0 &&
+      expectedGateway &&
+      gatewayIdentity === expectedGateway &&
+      expectedDatasetId &&
+      datasetId === expectedDatasetId &&
+      !sawMd5Only,
+    );
   }
 
   return {
     verified: reasons.length === 0 && trustAnchorVerified,
     trustAnchorVerified,
-    reasons,
+    reasons: Array.from(new Set(reasons)),
     gatewayIdentity,
     datasetId,
-    datasetChecksum: manifestChecksum?.value ?? null,
-    checksumAlgorithm: manifestChecksum?.algorithm ?? null,
+    datasetVersion: routeDatasetVersion ?? datasetVersion,
+    datasetChecksum: manifestSha?.value ?? null,
+    checksumAlgorithm: manifestSha ? 'SHA256' : sawMd5Only ? 'MD5' : null,
     checksumVerifiedByComparison,
     license: effectiveLicense,
     checkedAt,
@@ -260,15 +332,29 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     };
   }
 
+  private allowInsecureLoopback(): boolean {
+    // Fail-closed default: HTTP loopback requires explicit caller opt-in (apps/api sets config.nodeEnv !== 'production').
+    return this.options.allowInsecureLoopback === true;
+  }
+
   private requireBaseUrl(): string {
     if (!this.options.baseUrl) {
       throw new RoutingProviderError('PROVIDER_UNCONFIGURED', 'CUSTOM', 'CUSTOM_ROUTING_BASE_URL is not configured', false);
     }
+    validateCustomGatewayUrl(this.options.baseUrl, this.allowInsecureLoopback());
     return this.options.baseUrl.replace(/\/$/, '');
   }
 
-  private authHeaders(): Record<string, string> {
-    return this.options.apiKey ? { Authorization: `Bearer ${this.options.apiKey}` } : {};
+  private authHeaders(baseUrl?: string): Record<string, string> {
+    if (!this.options.apiKey) return {};
+    if (baseUrl) {
+      const u = validateCustomGatewayUrl(baseUrl, this.allowInsecureLoopback());
+      // F27: Never transmit bearer credentials over remote HTTP (or plain HTTP in production)
+      if (u.protocol !== 'https:' && !this.allowInsecureLoopback()) {
+        throw new RoutingProviderError('AUTH_ERROR', 'CUSTOM', 'Refusing to send bearer credentials over insecure HTTP', false);
+      }
+    }
+    return { Authorization: `Bearer ${this.options.apiKey}` };
   }
 
   private async throwForErrorStatus(res: Response): Promise<never> {
@@ -318,7 +404,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     const res = await this.fetcher(`${base}/provenance`, {
       method: 'GET',
       redirect: 'error',
-      headers: { Accept: 'application/json', ...this.authHeaders() },
+      headers: { Accept: 'application/json', ...this.authHeaders(base) },
       signal,
     });
     if (!res.ok) {
@@ -334,7 +420,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
       redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
-        ...this.authHeaders(),
+        ...this.authHeaders(base),
       },
       body: JSON.stringify(location),
       signal,
@@ -352,7 +438,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
       redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
-        ...this.authHeaders(),
+        ...this.authHeaders(base),
       },
       body: JSON.stringify(input),
       signal,
@@ -393,12 +479,18 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
         expectedDatasetId: this.options.expectedDatasetId,
         expectedDatasetChecksum: this.options.expectedDatasetChecksum,
         allowedLicenses: this.options.allowedLicenses,
+        routeBinding: {
+          datasetId: payload.datasetId,
+          datasetVersion: payload.datasetVersion,
+          datasetSha256: payload.datasetSha256 ?? payload.datasetChecksum,
+        },
       });
       evidence = {
         verified: check.verified,
         trustAnchorVerified: check.trustAnchorVerified,
         gatewayIdentity: check.gatewayIdentity,
         datasetId: check.datasetId,
+        datasetVersion: check.datasetVersion,
         datasetChecksum: check.datasetChecksum,
         checksumAlgorithm: check.checksumAlgorithm,
         checksumVerifiedByComparison: check.checksumVerifiedByComparison,
@@ -412,6 +504,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
         trustAnchorVerified: false,
         gatewayIdentity: null,
         datasetId: null,
+        datasetVersion: null,
         datasetChecksum: null,
         checksumAlgorithm: null,
         checksumVerifiedByComparison: false,

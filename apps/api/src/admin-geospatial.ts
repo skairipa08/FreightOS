@@ -44,21 +44,23 @@ const PERMITTED_LICENSES = new Set([
 
 function isValidVerifiedEvidence(
   ev: unknown,
-  match?: { gatewayIdentity: string; datasetId: string; datasetChecksum: string; license: string },
+  match?: { gatewayIdentity: string; datasetId: string; datasetVersion: string | null; datasetChecksum: string; license: string },
 ): boolean {
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return false;
   const e = ev as Record<string, unknown>;
   const lic = typeof e.license === 'string' ? e.license.trim().toUpperCase() : '';
+  // F26: SHA-256 (64 hex) strictly required for trustAnchorVerified & verified map geometry (MD5 rejected!)
   const ok =
     e.verified === true &&
     e.trustAnchorVerified === true &&
     e.checksumVerifiedByComparison === true &&
+    e.checksumAlgorithm === 'SHA256' &&
     typeof e.gatewayIdentity === 'string' &&
     e.gatewayIdentity.trim().length > 0 &&
     typeof e.datasetId === 'string' &&
     e.datasetId.trim().length > 0 &&
     typeof e.datasetChecksum === 'string' &&
-    /^[a-f0-9]{32}$|^[a-f0-9]{64}$/i.test(e.datasetChecksum.trim()) &&
+    /^[a-f0-9]{64}$/i.test(e.datasetChecksum.trim()) &&
     PERMITTED_LICENSES.has(lic) &&
     Array.isArray(e.reasons) &&
     e.reasons.length === 0;
@@ -67,6 +69,7 @@ function isValidVerifiedEvidence(
   return (
     e.gatewayIdentity === match.gatewayIdentity &&
     e.datasetId === match.datasetId &&
+    (typeof e.datasetVersion === 'string' ? e.datasetVersion : null) === match.datasetVersion &&
     e.datasetChecksum === match.datasetChecksum &&
     lic === match.license
   );
@@ -81,10 +84,11 @@ function hasVerifiedCustomEvidence(
   const match = {
     gatewayIdentity: String(top.gatewayIdentity),
     datasetId: String(top.datasetId),
+    datasetVersion: typeof top.datasetVersion === 'string' ? top.datasetVersion : null,
     datasetChecksum: String(top.datasetChecksum),
     license: String(top.license).trim().toUpperCase(),
   };
-  // F21: Every leg MUST carry identical verified, trust-anchor-bound provenance evidence!
+  // F21/F25: Every leg MUST carry identical verified, SHA-256 trust-anchor-bound provenance evidence!
   return selectedLegs.every((leg) => isValidVerifiedEvidence(leg.provenanceEvidence, match));
 }
 

@@ -741,18 +741,28 @@ export const routeLegCountryBreakdownSchema = z.object({
   coverageStatus: tollCoverageStatusSchema,
 });
 
+export const PERMITTED_CUSTOM_LICENSES_LIST = ['ODBL-1.0', 'ODBL', 'CC-BY-4.0', 'CC-BY-SA-4.0'] as const;
+
 export const routeProvenanceEvidenceSchema = z.object({
   verified: z.boolean(),
   trustAnchorVerified: z.boolean().default(false),
   gatewayIdentity: z.string().nullable(),
   datasetId: z.string().nullable(),
+  datasetVersion: z.string().nullable().optional(),
   datasetChecksum: z.string().nullable(),
   checksumAlgorithm: z.enum(['MD5', 'SHA256']).nullable(),
   checksumVerifiedByComparison: z.boolean(),
   license: z.string().nullable(),
   checkedAt: instant,
   reasons: z.array(z.string()),
-});
+}).refine(
+  (e) =>
+    !e.trustAnchorVerified ||
+    (e.checksumAlgorithm === 'SHA256' &&
+      typeof e.datasetChecksum === 'string' &&
+      /^[a-f0-9]{64}$/i.test(e.datasetChecksum.trim())),
+  { message: 'trustAnchorVerified requires a 64-character SHA-256 datasetChecksum' },
+);
 
 export type RouteProvenanceEvidence = z.infer<typeof routeProvenanceEvidenceSchema>;
 

@@ -1811,7 +1811,10 @@ export class TruckRoutingEngine {
                 lr.dataSourceKind === 'LIVE_PROVIDER' &&
                 lr.provenanceEvidence?.verified === true &&
                 lr.provenanceEvidence?.trustAnchorVerified === true &&
-                lr.provenanceEvidence?.checksumVerifiedByComparison === true,
+                lr.provenanceEvidence?.checksumVerifiedByComparison === true &&
+                lr.provenanceEvidence?.checksumAlgorithm === 'SHA256' &&
+                typeof lr.provenanceEvidence?.datasetChecksum === 'string' &&
+                /^[a-f0-9]{64}$/i.test(lr.provenanceEvidence.datasetChecksum.trim()),
             );
           const allLegsConsistentCustom =
             adapter.providerId !== 'CUSTOM' ||
@@ -1822,6 +1825,7 @@ export class TruckRoutingEngine {
                   Boolean(ev) &&
                   ev!.gatewayIdentity === firstProvEvidence!.gatewayIdentity &&
                   ev!.datasetId === firstProvEvidence!.datasetId &&
+                  (ev!.datasetVersion ?? null) === (firstProvEvidence!.datasetVersion ?? null) &&
                   ev!.datasetChecksum === firstProvEvidence!.datasetChecksum &&
                   ev!.checksumAlgorithm === firstProvEvidence!.checksumAlgorithm &&
                   ev!.license === firstProvEvidence!.license

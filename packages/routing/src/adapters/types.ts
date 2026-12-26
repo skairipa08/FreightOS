@@ -72,6 +72,10 @@ export interface AdapterRouteLegResult {
   providerId: RoutingProviderId;
   providerVersion: string;
   dataSourceKind: DataSourceKind;
+  datasetId?: string;
+  datasetVersion?: string;
+  datasetSha256?: string;
+  datasetChecksum?: string;
   provenanceEvidence?: RouteProvenanceEvidence;
   alternatives: AdapterRawRouteAlternative[];
 }

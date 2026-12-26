@@ -1,17 +1,21 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import supertest from 'supertest';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { routeCalculateResponseSchema } from '@freightos/contracts';
-import { CustomRoutingAdapter, TruckRoutingEngine, verifyCustomGatewayProvenance } from '@freightos/routing';
+import { routeCalculateResponseSchema, routeProvenanceEvidenceSchema } from '@freightos/contracts';
+import { CustomRoutingAdapter, RoutingProviderError, TruckRoutingEngine, verifyCustomGatewayProvenance } from '@freightos/routing';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
 import { readConfig } from '../src/config';
 import { Database, withAppEnvOption } from '../src/database';
 import { FieOutboxWorker } from '../src/fie-outbox-worker';
+import { RoutingService } from '../src/routing';
+import { OperationsStore } from '../src/operations-store';
+import { AuditLogs } from '../src/audit-logs';
 import { elevateForTest } from './security-fixture';
 
 const CONTRACT_FIXTURE = JSON.parse(
@@ -63,7 +67,7 @@ function makeRealRouteResponse(opts: {
   } as unknown as Prisma.InputJsonObject;
 }
 
-test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
+test('ADMIN-05-FIX..FIX6: F01..F27 deterministic regressions', async (t) => {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(new URL(process.env.DATABASE_URL!).pathname, '/freightos_test');
   const origin = 'http://127.0.0.1:3102';
@@ -189,13 +193,18 @@ test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
   assert.equal(parsedContractFixture.providerUsed, 'FIXTURE', 'Synthetic fixture must NEVER claim live HERE/PTV');
   assert.equal(parsedContractFixture.dataSourceKind, 'FIXTURE_SYNTHETIC');
 
-  // ── F16/F17: ACTUAL CustomRoutingAdapter + TruckRoutingEngine execution path
+  // ── F16/F17/F23..F27: ACTUAL CustomRoutingAdapter + TruckRoutingEngine + RoutingService execution path
   const VALID_SHA = 'a'.repeat(64);
   const WRONG_SHA = 'b'.repeat(64);
+  const MD5_HEX = 'd'.repeat(32);
+  const VALID_VERSION = '2026-12-26.1';
   const customLegPayload = {
     providerId: 'CUSTOM',
     providerVersion: 'valhalla-test-v1',
     dataSourceKind: 'LIVE_PROVIDER',
+    datasetId: 'tr-marmara-v1',
+    datasetVersion: VALID_VERSION,
+    datasetSha256: VALID_SHA,
     alternatives: [
       {
         providerRouteId: 'custom-alt-1',
@@ -229,14 +238,14 @@ test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
     odblAttribution: '© OpenStreetMap contributors',
   };
   const validProv = {
-    activePointer: { datasetId: 'tr-marmara-v1', sha256: VALID_SHA },
+    activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, sha256: VALID_SHA },
     previousPointer: null,
     rollbackAvailable: false,
-    manifest: { datasetId: 'tr-marmara-v1', sha256: VALID_SHA, license: 'ODbL-1.0' },
+    manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, sha256: VALID_SHA, license: 'ODbL-1.0' },
     tollArchiveAttached: true,
     restrictionCsvAttached: true,
   };
-  const makeCustomFetcher = (healthBody: unknown, provBody: unknown): typeof fetch => async (input, init) => {
+  const makeCustomFetcher = (healthBody: unknown, provBody: unknown, legOverride?: Record<string, unknown>): typeof fetch => async (input, init) => {
     const u = String(input);
     if (u.endsWith('/health')) return new Response(JSON.stringify(healthBody), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (u.endsWith('/provenance')) return new Response(JSON.stringify(provBody), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -256,7 +265,7 @@ test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
         warnings: [],
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
-    return new Response(JSON.stringify(customLegPayload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify(legOverride ?? customLegPayload), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
   const routeReq = {
     pickupLocation: { kind: 'PICKUP_POINT' as const, city: 'İstanbul', country: 'TR', lat: 41.0, lng: 29.0 },
@@ -283,43 +292,131 @@ test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
     },
   };
 
-  // Negative executions through REAL adapter + engine (including F20 missing trust anchors & generic license!)
+  // Negative executions through REAL adapter + engine (F16/F17/F20/F23/F24/F25/F26)
   const goodGateway = 'valhalla:3.9.3';
-  for (const [label, h, p, expGw, expDs, expSum] of [
-    ['missing datasetId', { ...validHealth, datasetId: '' }, validProv, goodGateway, 'tr-marmara-v1', VALID_SHA],
-    ['self-reported osmMd5Verified without checksum', { ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1' }, manifest: { datasetId: 'tr-marmara-v1', license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', undefined],
-    ['F20 missing trust anchor checksum (self-reported matching only)', validHealth, validProv, goodGateway, 'tr-marmara-v1', undefined],
-    ['F20 missing trust anchor gateway identity', validHealth, validProv, undefined, 'tr-marmara-v1', VALID_SHA],
-    ['F20 mismatched gateway identity', validHealth, validProv, 'other-gw:1.0', 'tr-marmara-v1', VALID_SHA],
-    ['F20 mismatched expected datasetId', validHealth, validProv, goodGateway, 'other-dataset', VALID_SHA],
-    ['malformed manifest array', validHealth, { ...validProv, manifest: [] }, goodGateway, 'tr-marmara-v1', VALID_SHA],
-    ['checksum mismatch', validHealth, validProv, goodGateway, 'tr-marmara-v1', WRONG_SHA],
-    ['unsupported license', { ...validHealth, license: 'UNLICENSED_SCRAPE' }, { ...validProv, manifest: { ...validProv.manifest, license: 'UNLICENSED_SCRAPE' } }, goodGateway, 'tr-marmara-v1', VALID_SHA],
-    ['F20 generic COMMERCIAL_LICENSED rejected', { ...validHealth, license: 'COMMERCIAL_LICENSED' }, { ...validProv, manifest: { ...validProv.manifest, license: 'COMMERCIAL_LICENSED' } }, goodGateway, 'tr-marmara-v1', VALID_SHA],
-  ] as const) {
+  for (const [label, h, p, expGw, expDs, expSum, legOverride, allowedLic] of [
+    ['missing datasetId', { ...validHealth, datasetId: '' }, validProv, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F24 missing expectedDatasetId anchor', validHealth, validProv, goodGateway, undefined, VALID_SHA, undefined, undefined],
+    ['self-reported osmMd5Verified without checksum', { ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION }, manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', undefined, undefined, undefined],
+    ['F20 missing trust anchor checksum (self-reported matching only)', validHealth, validProv, goodGateway, 'tr-marmara-v1', undefined, undefined, undefined],
+    ['F20 missing trust anchor gateway identity', validHealth, validProv, undefined, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F20 mismatched gateway identity', validHealth, validProv, 'other-gw:1.0', 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F20 mismatched expected datasetId', validHealth, validProv, goodGateway, 'other-dataset', VALID_SHA, undefined, undefined],
+    ['malformed manifest array', validHealth, { ...validProv, manifest: [] }, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['checksum mismatch', validHealth, validProv, goodGateway, 'tr-marmara-v1', WRONG_SHA, undefined, undefined],
+    ['unsupported license', { ...validHealth, license: 'UNLICENSED_SCRAPE' }, { ...validProv, manifest: { ...validProv.manifest, license: 'UNLICENSED_SCRAPE' } }, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, undefined],
+    ['F20/F23 generic COMMERCIAL_LICENSED rejected even if caller configures it', { ...validHealth, license: 'COMMERCIAL_LICENSED' }, { ...validProv, manifest: { ...validProv.manifest, license: 'COMMERCIAL_LICENSED' } }, goodGateway, 'tr-marmara-v1', VALID_SHA, undefined, ['COMMERCIAL_LICENSED']],
+    ['F25 missing route-level datasetVersion binding', validHealth, validProv, goodGateway, 'tr-marmara-v1', VALID_SHA, { ...customLegPayload, datasetVersion: undefined }, undefined],
+    ['F25 TOCTOU dataset switch between /truck-routes and /health+/provenance', { ...validHealth, datasetId: 'tr-marmara-v2', osmMd5: WRONG_SHA }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v2', datasetVersion: '2026-12-26.2', sha256: WRONG_SHA }, manifest: { datasetId: 'tr-marmara-v2', datasetVersion: '2026-12-26.2', sha256: WRONG_SHA, license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', VALID_SHA, customLegPayload, undefined],
+    ['F26 weak MD5 checksum cannot establish trustAnchorVerified', { ...validHealth, osmMd5: MD5_HEX }, { ...validProv, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX }, manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, osmMd5: MD5_HEX, license: 'ODbL-1.0' } }, goodGateway, 'tr-marmara-v1', MD5_HEX, { ...customLegPayload, datasetSha256: MD5_HEX }, undefined],
+  ] as ReadonlyArray<[string, unknown, unknown, string | undefined, string | undefined, string | undefined, Record<string, unknown> | undefined, readonly string[] | undefined]>) {
     const badEngine = new TruckRoutingEngine({
       adapters: [new CustomRoutingAdapter({
         baseUrl: 'http://127.0.0.1:8077',
+        allowInsecureLoopback: true,
         expectedGatewayIdentity: expGw,
         expectedDatasetId: expDs,
         expectedDatasetChecksum: expSum,
-        fetcher: makeCustomFetcher(h, p),
+        allowedLicenses: allowedLic,
+        fetcher: makeCustomFetcher(h, p, legOverride),
       })],
       primaryProvider: 'CUSTOM',
     });
     const badRes = await badEngine.calculateRoutes(routeReq, routeCtx);
-    assert.equal(badRes.dataSourceKind, 'UNAVAILABLE', `F16/F17/F20 (${label}): must NOT become LIVE_PROVIDER`);
-    assert.equal(badRes.provenanceEvidence?.verified, false, `F16/F17/F20 (${label}): must persist verified=false`);
-    assert.equal(badRes.alternatives[0]?.routeConfidence, 'UNAVAILABLE', `F16/F17/F20 (${label}): must NOT receive VERIFIED_TRUCK_ROUTE`);
-    assert.equal(badRes.status, 'PARTIAL', `F16/F17/F20 (${label}): unverified route must NOT be status OK`);
-    assert.ok(badRes.warnings.includes('CUSTOM_PROVENANCE_UNVERIFIED'), `F16/F17/F20 (${label}): must carry explicit unverified warning`);
+    assert.equal(badRes.dataSourceKind, 'UNAVAILABLE', `F16..F26 (${label}): must NOT become LIVE_PROVIDER`);
+    assert.equal(badRes.provenanceEvidence?.verified, false, `F16..F26 (${label}): must persist verified=false`);
+    assert.equal(badRes.provenanceEvidence?.trustAnchorVerified, false, `F16..F26 (${label}): must NOT set trustAnchorVerified=true`);
+    assert.equal(badRes.alternatives[0]?.routeConfidence, 'UNAVAILABLE', `F16..F26 (${label}): must NOT receive VERIFIED_TRUCK_ROUTE`);
+    assert.equal(badRes.status, 'PARTIAL', `F16..F26 (${label}): unverified route must NOT be status OK`);
+    assert.ok(badRes.warnings.includes('CUSTOM_PROVENANCE_UNVERIFIED'), `F16..F26 (${label}): must carry explicit unverified warning`);
+  }
+
+  // F23/F26/F27: Config-level security regressions via readConfig()
+  const baseEnv = { NODE_ENV: 'test', DATABASE_URL: process.env.DATABASE_URL!, WEB_ORIGINS: origin };
+  assert.throws(() => readConfig({ ...baseEnv, CUSTOM_ROUTING_BASE_URL: 'http://127.0.0.1:8077', CUSTOM_ROUTING_ALLOWED_LICENSES: 'ODbL-1.0,COMMERCIAL_LICENSED' }), /izinli açık lisans/);
+  assert.throws(() => readConfig({ ...baseEnv, CUSTOM_ROUTING_BASE_URL: 'http://127.0.0.1:8077', CUSTOM_ROUTING_ALLOWED_LICENSES: 'ENTERPRISE_LICENSED' }), /izinli açık lisans/);
+  assert.throws(() => readConfig({ ...baseEnv, CUSTOM_ROUTING_BASE_URL: 'http://127.0.0.1:8077', CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM: MD5_HEX }), /Geçersiz ortam/);
+  assert.throws(() => readConfig({ ...baseEnv, CUSTOM_ROUTING_BASE_URL: 'http://remote.example.com:8077' }), /HTTPS/);
+  assert.throws(() => readConfig({ ...baseEnv, NODE_ENV: 'production', WEB_ORIGINS: 'https://app.example.com', CUSTOM_ROUTING_BASE_URL: 'http://127.0.0.1:8077' }), /HTTPS/);
+
+  // F26: Contract schema refinement rejects MD5 with trustAnchorVerified=true
+  assert.equal(routeProvenanceEvidenceSchema.safeParse({
+    verified: true, trustAnchorVerified: true, gatewayIdentity: goodGateway, datasetId: 'tr-marmara-v1',
+    datasetChecksum: MD5_HEX, checksumAlgorithm: 'MD5', checksumVerifiedByComparison: true,
+    license: 'ODbL-1.0', checkedAt: '2026-12-26T00:00:00.000Z', reasons: [],
+  }).success, false);
+
+  // F27: Adapter refuses to transmit bearer credentials over remote HTTP or production HTTP loopback (0 fetch calls!)
+  let remoteFetchCalls = 0;
+  const remoteHttpAdapter = new CustomRoutingAdapter({
+    baseUrl: 'http://remote.example.com:8077',
+    apiKey: 'secret-never-send',
+    fetcher: async () => { remoteFetchCalls += 1; return new Response('{}', { status: 200 }); },
+  });
+  await assert.rejects(
+    () => remoteHttpAdapter.calculateTruckLeg({
+      origin: { id: null, kind: 'PICKUP_POINT', source: 'T', precision: 'GATE_EXACT', geocodingProvider: 'CUSTOM', verificationStatus: 'VERIFIED', updatedAt: null, countryCode: 'TR', city: 'İstanbul', postalCode: null, timeZone: 'Europe/Istanbul', confidence: 1, originalAddress: null, normalizedAddress: null, lat: 41, lng: 29, gateLat: 41, gateLng: 29, gateOperationalOffsetM: 0, doorToDoorVerified: true, approximateWarning: false, alternatives: [] },
+      destination: { id: null, kind: 'DELIVERY_POINT', source: 'T', precision: 'GATE_EXACT', geocodingProvider: 'CUSTOM', verificationStatus: 'VERIFIED', updatedAt: null, countryCode: 'TR', city: 'Ankara', postalCode: null, timeZone: 'Europe/Istanbul', confidence: 1, originalAddress: null, normalizedAddress: null, lat: 39.92, lng: 32.85, gateLat: 39.92, gateLng: 32.85, gateOperationalOffsetM: 0, doorToDoorVerified: true, approximateWarning: false, alternatives: [] },
+      profile: {} as never, departureAtIso: '2026-12-26T08:00:00Z', objectives: ['FASTEST'], avoidTolls: false, avoidFerry: false, avoidCountries: [], currency: 'TRY',
+    }, new AbortController().signal),
+    (err: unknown) => err instanceof RoutingProviderError && err.code === 'AUTH_ERROR',
+  );
+  assert.equal(remoteFetchCalls, 0, 'F27: Must NEVER send bearer credentials over remote HTTP');
+
+  // F24: Real RoutingService configuration & execution with missing CUSTOM_ROUTING_EXPECTED_DATASET_ID fails closed!
+  const mockGw = createServer((req, res) => {
+    const u = req.url ?? '';
+    res.setHeader('Content-Type', 'application/json');
+    if (u.endsWith('/health')) { res.end(JSON.stringify(validHealth)); return; }
+    if (u.endsWith('/provenance')) { res.end(JSON.stringify(validProv)); return; }
+    if (u.endsWith('/geocode')) {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const loc = JSON.parse(body || '{}') as { city?: string; country?: string; lat?: number; lng?: number };
+        res.end(JSON.stringify({
+          status: 'RESOLVED',
+          location: {
+            id: null, kind: 'PICKUP_POINT', source: 'LOCAL_OSM', precision: 'GATE_EXACT',
+            geocodingProvider: 'CUSTOM', verificationStatus: 'VERIFIED', updatedAt: '2026-01-15T10:00:00.000Z',
+            countryCode: loc.country ?? 'TR', city: loc.city ?? 'İstanbul', postalCode: null, timeZone: 'Europe/Istanbul',
+            confidence: 1, originalAddress: null, normalizedAddress: null,
+            lat: loc.lat ?? 41.0, lng: loc.lng ?? 29.0, gateLat: loc.lat ?? 41.0, gateLng: loc.lng ?? 29.0,
+            gateOperationalOffsetM: 0, doorToDoorVerified: true, approximateWarning: false, alternatives: [],
+          },
+          alternatives: [],
+          warnings: [],
+        }));
+      });
+      return;
+    }
+    res.end(JSON.stringify(customLegPayload));
+  });
+  await new Promise<void>((resolveStart) => mockGw.listen(0, '127.0.0.1', () => resolveStart()));
+  try {
+    const port = (mockGw.address() as { port: number }).port;
+    const missingDsCfg = readConfig({
+      ...baseEnv,
+      ROUTING_PRIMARY_PROVIDER: 'CUSTOM',
+      CUSTOM_ROUTING_BASE_URL: `http://127.0.0.1:${port}`,
+      CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY: goodGateway,
+      CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM: VALID_SHA,
+    });
+    const svcMissingDs = new RoutingService(missingDsCfg, appDb, app.get(OperationsStore), app.get(AuditLogs));
+    const svcHealth = await svcMissingDs.getProviders({ scope: { organizationId: org.id, userId: adminUser.id, role: 'OWNER' } } as never);
+    assert.equal(svcHealth.primaryProvider, 'CUSTOM');
+    const svcRes = await (svcMissingDs as unknown as { engine: TruckRoutingEngine }).engine.calculateRoutes(routeReq, routeCtx);
+    assert.equal(svcRes.dataSourceKind, 'UNAVAILABLE', 'F24: RoutingService with missing expectedDatasetId must fail closed');
+    assert.equal(svcRes.provenanceEvidence?.verified, false);
+    assert.ok(svcRes.provenanceEvidence?.reasons.includes('MISSING_TRUST_ANCHOR_DATASET_ID'));
+    assert.equal(svcRes.alternatives[0]?.routeConfidence, 'UNAVAILABLE');
+  } finally {
+    await new Promise<void>((resolveClose) => mockGw.close(() => resolveClose()));
   }
 
   // F20: Test ACTUAL API readConfig() -> CustomRoutingAdapter wiring path!
   const parsedCfg = readConfig({
-    NODE_ENV: 'test',
-    DATABASE_URL: process.env.DATABASE_URL!,
-    WEB_ORIGINS: origin,
+    ...baseEnv,
     CUSTOM_ROUTING_BASE_URL: 'http://127.0.0.1:8077',
     CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY: goodGateway,
     CUSTOM_ROUTING_EXPECTED_DATASET_ID: 'tr-marmara-v1',
@@ -327,11 +424,13 @@ test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
     CUSTOM_ROUTING_ALLOWED_LICENSES: 'ODbL-1.0',
   });
   assert.equal(parsedCfg.routing.customExpectedGatewayIdentity, goodGateway);
+  assert.equal(parsedCfg.routing.customExpectedDatasetId, 'tr-marmara-v1');
   assert.equal(parsedCfg.routing.customExpectedDatasetChecksum, VALID_SHA);
 
   const goodEngine = new TruckRoutingEngine({
     adapters: [new CustomRoutingAdapter({
       baseUrl: parsedCfg.routing.customBaseUrl,
+      allowInsecureLoopback: parsedCfg.nodeEnv !== 'production',
       expectedGatewayIdentity: parsedCfg.routing.customExpectedGatewayIdentity,
       expectedDatasetId: parsedCfg.routing.customExpectedDatasetId,
       expectedDatasetChecksum: parsedCfg.routing.customExpectedDatasetChecksum,
@@ -344,6 +443,8 @@ test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
   assert.equal(goodCustomRes.dataSourceKind, 'LIVE_PROVIDER');
   assert.equal(goodCustomRes.provenanceEvidence?.verified, true);
   assert.equal(goodCustomRes.provenanceEvidence?.trustAnchorVerified, true);
+  assert.equal(goodCustomRes.provenanceEvidence?.checksumAlgorithm, 'SHA256');
+  assert.equal(goodCustomRes.provenanceEvidence?.datasetVersion, VALID_VERSION);
   assert.equal(goodCustomRes.provenanceEvidence?.checksumVerifiedByComparison, true);
   assert.equal(goodCustomRes.alternatives[0]?.routeConfidence, 'VERIFIED_TRUCK_ROUTE');
   assert.equal(goodCustomRes.alternatives[0]?.legs[0]?.provenanceEvidence?.datasetChecksum, VALID_SHA);
@@ -354,7 +455,9 @@ test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
   const switchedEngine = new TruckRoutingEngine({
     adapters: [new CustomRoutingAdapter({
       baseUrl: 'http://127.0.0.1:8077',
+      allowInsecureLoopback: true,
       expectedGatewayIdentity: goodGateway,
+      expectedDatasetId: 'tr-marmara-v1',
       expectedDatasetChecksum: VALID_SHA,
       fetcher: async (input, init) => {
         const u = String(input);
@@ -363,7 +466,8 @@ test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
         }
         if (u.endsWith('/truck-routes')) {
           legCallCount += 1;
-          return new Response(JSON.stringify(customLegPayload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          const legPay = legCallCount >= 2 ? { ...customLegPayload, datasetId: 'tr-marmara-v2' } : customLegPayload;
+          return new Response(JSON.stringify(legPay), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         const isSecond = legCallCount >= 2;
         const h = isSecond ? { ...validHealth, datasetId: 'tr-marmara-v2' } : validHealth;
@@ -745,12 +849,13 @@ test('ADMIN-05-FIX..FIX5: F01..F22 deterministic regressions', async (t) => {
     });
   }
 
-  // F12/F16/F17/F20: Direct verifyCustomGatewayProvenance() checks (out-of-band trust anchors mandatory!)
-  assert.equal(verifyCustomGatewayProvenance(validHealth, validProv, { expectedGatewayIdentity: goodGateway, expectedDatasetChecksum: VALID_SHA }).verified, true);
+  // F12/F16/F17/F20/F23/F24/F26: Direct verifyCustomGatewayProvenance() checks
+  assert.equal(verifyCustomGatewayProvenance(validHealth, validProv, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1', expectedDatasetChecksum: VALID_SHA }).verified, true);
   assert.equal(verifyCustomGatewayProvenance(validHealth, validProv).verified, false, 'Missing trust anchors must fail closed');
-  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, manifest: { datasetId: 'tr-marmara-v1', license: 'ODbL-1.0' }, activePointer: { datasetId: 'tr-marmara-v1' } }, { expectedGatewayIdentity: goodGateway }).verified, false);
-  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, license: 'COMMERCIAL_LICENSED' }, { ...validProv, manifest: { ...validProv.manifest, license: 'COMMERCIAL_LICENSED' } }, { expectedGatewayIdentity: goodGateway, expectedDatasetChecksum: VALID_SHA }).verified, false);
-  assert.equal(verifyCustomGatewayProvenance(validHealth, { ...validProv, activePointer: { datasetId: 'other', sha256: VALID_SHA } }, { expectedGatewayIdentity: goodGateway, expectedDatasetChecksum: VALID_SHA }).verified, false);
+  assert.equal(verifyCustomGatewayProvenance(validHealth, validProv, { expectedGatewayIdentity: goodGateway, expectedDatasetChecksum: VALID_SHA }).verified, false, 'Missing expectedDatasetId must fail closed');
+  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, osmMd5: undefined, osmMd5Verified: true }, { ...validProv, manifest: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION, license: 'ODbL-1.0' }, activePointer: { datasetId: 'tr-marmara-v1', datasetVersion: VALID_VERSION } }, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1' }).verified, false);
+  assert.equal(verifyCustomGatewayProvenance({ ...validHealth, license: 'COMMERCIAL_LICENSED' }, { ...validProv, manifest: { ...validProv.manifest, license: 'COMMERCIAL_LICENSED' } }, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1', expectedDatasetChecksum: VALID_SHA, allowedLicenses: ['COMMERCIAL_LICENSED'] }).verified, false);
+  assert.equal(verifyCustomGatewayProvenance(validHealth, { ...validProv, activePointer: { datasetId: 'other', datasetVersion: VALID_VERSION, sha256: VALID_SHA } }, { expectedGatewayIdentity: goodGateway, expectedDatasetId: 'tr-marmara-v1', expectedDatasetChecksum: VALID_SHA }).verified, false);
 
   const segRes = await http.get(`${api}/admin/geospatial/segments`).set(headers).expect(200);
   assert.equal(segRes.body.status, 'VERIFIED');

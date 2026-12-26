@@ -157,6 +157,7 @@ export class RoutingService {
         expectedDatasetId: config.routing.customExpectedDatasetId,
         expectedDatasetChecksum: config.routing.customExpectedDatasetChecksum,
         allowedLicenses: config.routing.customAllowedLicenses,
+        allowInsecureLoopback: config.nodeEnv !== 'production',
       }),
     ];
 

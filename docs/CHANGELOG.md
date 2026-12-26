@@ -99,4 +99,9 @@ Dördüncü bağımsız denetim bulguları (`F16..F19`) kapatıldı: `CustomRout
 
 ## [ADMIN-05-FIX5](ADMIN-05-REPORT.md) · 2026-12-26
 
-Beşinci bağımsız denetim bulguları (`F20..F22`) kapatıldı: `config.ts`/`routing.ts` üzerinden `CustomRoutingAdapter` out-of-band güven çıpaları (`CUSTOM_ROUTING_EXPECTED_*`) ve genel lisans reddi, `routeLegSchema.provenanceEvidence` ile çok bacaklı veri seti değişimi reddi (`MULTI_LEG_PROVENANCE_MISMATCH`), `routeCalculateResponseSchema.safeParse()` ve eksik/boş/yanlış tipli `selectedAlternativeId` reddi (42/42 migration, 8/8 entegrasyon `F01..F22`, 2/2 admin E2E).
+Beşinci bağımsız denetim bulguları (`F20..F22`) kapatıldı: `config.ts`/`routing.ts` üzerinden `CustomRoutingAdapter` out-of-band güven çıpaları (`CUSTOM_ROUTING_EXPECTED_*`) ve genel lisans reddi, `routeLegSchema.provenanceEvidence` ile çok bacaklı veri seti değişimi reddi (`MULTI_LEG_PROVENANCE_MISMATCH`), `routeCalculateResponseSchema.safeParse()` ve eksik/boş/yanlış tipli `selectedAlternativeId` reddi (42/42 migration, 8/8 entegrasyon `F01..F22`, 2/2 admin E2E, `1f5f0ed` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX6](ADMIN-05-REPORT.md) · 2026-12-26
+
+Altıncı bağımsız denetim bulguları (`F23..F27`) kapatıldı: `CUSTOM_ROUTING_ALLOWED_LICENSES` sabit lisans kaydına kesişim ve `CONFIGURED_LICENSE_NOT_PERMITTED` reddi, `expectedDatasetId` dâhil üçlü güven çıpası zorunluluğu (gerçek `RoutingService` testi), `/truck-routes` ↔ `/health`+`/provenance` TOCTOU `datasetId`/`SHA-256`/`datasetVersion` bağ doğrulaması, 64-hex SHA-256 zorunluluğu (MD5 yalnızca bilgilendirici), uzak HTTP/bearer-token engeli (`allowInsecureLoopback` varsayılan `false`) ve `.env.example` güncellemesi (42/42 migration, 10 hedefli paket 29/29 alt test, 2/2 admin E2E).

@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ADMIN-05-FIX6](ADMIN-05-REPORT.md) · 2026-12-26
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO (yeni HEAD CI doğrulanmalı)**. `codex/admin-05` (PR #72, önceki HEAD `1f5f0ed` Quality **2/2 `SUCCESS`**) üzerinde **`F23..F27`** kapatıldı: `CUSTOM_ROUTING_ALLOWED_LICENSES` sabit lisans kaydının dışına genişletilemez (`F23`), üç güven çıpası (`gatewayIdentity`, `datasetId`, SHA-256 `datasetChecksum`) gerçek `RoutingService` yolunda zorunlu (`F24`), `/truck-routes` ↔ `/health`+`/provenance` TOCTOU `datasetId`/`SHA-256`/`datasetVersion` bağ doğrulaması (`F25`), yalnızca 64-hex SHA-256 (`F26`), uzak ağ geçidinde HTTPS zorunluluğu ve remote HTTP bearer-token engeli (`F27`) + `.env.example` dokümantasyonu. Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, 10 hedefli paket (29/29 alt test; `admin-05-fix` `F01..F27`), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS, `NO_SECRET_MATCHES`.
+
 ## [ADMIN-05-FIX5](ADMIN-05-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO (yeni HEAD CI doğrulanmalı)**. `codex/admin-05` (PR #72, önceki HEAD `7fe49e5` Quality **2/2 `SUCCESS`**) üzerinde **`F20..F22`** kapatıldı: `Config` → `CustomRoutingAdapter` out-of-band güven çıpaları (`CUSTOM_ROUTING_EXPECTED_*`), genel lisans etiketlerinin kaldırılması, bacak bazında `provenanceEvidence` ve çok bacaklı veri seti değişimi reddi (`MULTI_LEG_PROVENANCE_MISMATCH`), `routeCalculateResponseSchema.safeParse()` + eksik/boş/yanlış tipli `selectedAlternativeId` reddi. Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`F01..F22`), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS.

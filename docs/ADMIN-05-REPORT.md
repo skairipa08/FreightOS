@@ -1,7 +1,7 @@
 # ADMIN-05 · Bağımsız Denetim, ADMIN-05-FIX ve Sürüm Kapanış Raporu
 
 - **Dal / PR Yığını:** `codex/admin-05` (**PR #72**, draft) → taban: **PR #71** (`codex/admin-04`, `c48bc52`, CI Quality: 2/2 `SUCCESS`) ← **PR #70** (`codex/admin-03`, `b3d1ace`, CI Quality: 2/2 `SUCCESS`) ← **PR #69** (`codex/admin-02`, `658d552`, CI Quality: 2/2 `FAILURE` — downstream `codex/admin-03` dalında düzeltildi) ← **PR #66** (`codex/admin-01`, `1f67edf`, CI Quality: 2/2 `SUCCESS`).
-- **PR #72 önceki HEAD (`7fe49e5`) CI sonucu:** Quality **2/2 `SUCCESS`** (`51870286299`, `51870291141`). Bu `ADMIN-05-FIX5` commit'inin uzak CI durumu push sonrası ayrıca doğrulanacaktır.
+- **PR #72 önceki HEAD (`1f5f0ed`) CI sonucu:** Quality **2/2 `SUCCESS`** (`51872275561`, `51872282914`). `7fe49e5`: Quality **2/2 `SUCCESS`** (`51870286299`, `51870291141`). Bu `ADMIN-05-FIX6` commit'inin uzak CI durumu push sonrası ayrıca doğrulanacaktır.
 - **Not:** `main` dalına birleştirme, dağıtım, ücretli servis veya sürüm kapısı aktivasyonu **yapılmamıştır**.
 - **İleri migration'lar:** `202612290001_admin_05_audit_closure`, `202612300001_admin_05_fix` ve `202612300002_admin_05_fix2` (yeni migration gerekmedi; tüm migration checksum'ları korunmuştur; **42/42**).
 
@@ -9,8 +9,19 @@
 
 | Kapsam | Karar | Gerekçe |
 |---|---|---|
-| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **GO (yeni HEAD CI doğrulaması ile)** | `A05-01..06`, `A05-10` ve **`F01..F22`** bulgularının tamamı deterministik pozitif/negatif testlerle kapatıldı: **42/42** migration eşitliği, `build`/`typecheck`/`lint` (0 hata), worker **3/3**, API unit **192/192**, entegrasyon **8/8**, Playwright admin E2E **2/2** ve başlatıcı yaşam döngüsü geçti. |
+| **Yerel Admin Kabulü (`localhost:3009` / izole DB `55781`)** | **GO (yeni HEAD CI doğrulaması ile)** | `A05-01..06`, `A05-10` ve **`F01..F27`** bulgularının tamamı deterministik pozitif/negatif testlerle kapatıldı: **42/42** migration eşitliği, `build`/`typecheck`/`lint` (0 hata), worker **3/3**, API unit **192/192**, 10 hedefli paket (8 entegrasyon + 2 rota unit) **29/29** alt test, Playwright admin E2E **2/2** ve başlatıcı yaşam döngüsü geçti. |
 | **Üretim / Pilot Yayını (`LIVE_DATA_PRODUCTION_GATE`)** | **NO-GO** | Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), gerçek üretim out-of-band güven çıpası (`CUSTOM_ROUTING_EXPECTED_*`) dağıtımı, canlı GPS/trafik/hava, canlı kurumsal abonelik/tahsilat, çok bacaklı kısmi rezervasyon şema genişlemesi ve hukuki/KVKK onayları kapalı/eksiktir (`UNAVAILABLE` / `DISABLED`). |
+
+## ADMIN-05-FIX6 Kapatılan Bulgular (`F23` .. `F27`)
+
+| Kod | Önem | Durum | Yapılan Düzeltme ve Test Kanıtı |
+|---|---|---|---|
+| **F23** | P1 | **Implemented** | `CUSTOM_ROUTING_ALLOWED_LICENSES` artık sabit kodlanmış izinli lisans kaydının (`ODBL-1.0`, `ODBL`, `CC-BY-4.0`, `CC-BY-SA-4.0`, `PERMITTED_CUSTOM_LICENSES_LIST`) dışına **genişletilemez**. [config.ts](../apps/api/src/config.ts) kayıt dışı değerleri başlangıçta reddeder; [custom.ts](../packages/routing/src/adapters/custom.ts) yapılandırılan listeyi sabit kayıtla kesiştirip `CONFIGURED_LICENSE_NOT_PERMITTED` üretir ve `trustAnchorVerified` değerini `reasons.length === 0` koşuluna bağlar. Test: kötü niyetli `COMMERCIAL_LICENSED`/`ENTERPRISE_LICENSED` yapılandırma regresyonları `readConfig` ve adaptör yolunda geçti. |
+| **F24** | P1 | **Implemented** | Üç güven çıpasının tamamı (`CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY`, `CUSTOM_ROUTING_EXPECTED_DATASET_ID`, SHA-256 `CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM`) zorunlu kılındı; herhangi birinin eksikliği `MISSING_TRUST_ANCHOR_DATASET_ID` (veya ilgili neden) ile fail-closed `UNAVAILABLE` döner. Test: gerçek `readConfig()` → `new RoutingService()` → `TruckRoutingEngine` yolu üzerinde geçici `127.0.0.1:0` loopback ağ geçidiyle eksik `expectedDatasetId` reddi doğrulandı. |
+| **F25** | P1 | **Implemented** | `/truck-routes` yanıtına `datasetId`, `datasetSha256`/`datasetChecksum` ve değişmez `datasetVersion` bağlandı ([types.ts](../packages/routing/src/adapters/types.ts), [custom.ts](../packages/routing/src/adapters/custom.ts), [routing.ts](../packages/contracts/src/routing.ts)). Sonradan çağrılan `/health` ve `/provenance` çıktıları rota anlık görüntüsüyle karşılaştırılır; eksik bağ (`MISSING_ROUTE_PROVENANCE_BINDING`) veya TOCTOU uyuşmazlığı (`ROUTE_PROVENANCE_TOCTOU_MISMATCH`, `ROUTE_VERSION_TOCTOU_MISMATCH`) `UNAVAILABLE` döner. [engine.ts](../packages/routing/src/engine.ts) ve [admin-geospatial.ts](../apps/api/src/admin-geospatial.ts) bacaklar arası `datasetVersion` eşitliğini zorunlu kılar. Test: `/truck-routes` ile `/health`+`/provenance` arasında veri seti değişimi simülasyonu ve eksik `datasetVersion` testi geçti. |
+| **F26** | P1 | **Implemented** | Güven çıpaları ve doğrulanmış veri seti kanıtı için yalnızca 64 karakterlik hex **SHA-256** zorunludur; MD5 yalnızca bilgilendirme amaçlı kalır ve asla `trustAnchorVerified: true` üretemez (`WEAK_CHECKSUM_ALGORITHM_MD5`, `MISSING_OR_MALFORMED_SHA256_CHECKSUM`). Sözleşme (`.refine`), [config.ts](../apps/api/src/config.ts) regex, [custom.ts](../packages/routing/src/adapters/custom.ts) `normalizeSha256()`, [engine.ts](../packages/routing/src/engine.ts) ve [admin-geospatial.ts](../apps/api/src/admin-geospatial.ts) tutarlı biçimde güncellendi. Test: yapılandırma, adaptör ve şema MD5 ret regresyonları geçti. |
+| **F27** | P1 | **Implemented** | Loopback dışı `CUSTOM` ağ geçitleri için **HTTPS** zorunlu kılındı; HTTP loopback yalnızca `development`/`test` ortamında açık `allowInsecureLoopback` opt-in ile kabul edilir ([custom.ts](../packages/routing/src/adapters/custom.ts) varsayılan fail-closed `false`; [routing.ts](../apps/api/src/routing.ts) `config.nodeEnv !== 'production'` geçirir). Uzak HTTP üzerine bearer token **asla** gönderilmez (`validateCustomGatewayUrl`, `authHeaders`). Test: `readConfig` reddi ve adaptör düzeyinde `remoteFetchCalls === 0` doğrulandı. |
+| **Belge** | — | **Implemented** | [.env.example](../.env.example) tüm `CUSTOM_ROUTING_*` güven çıpası değişkenleri ve HTTPS/SHA-256/lisans güvenlik gereksinimleriyle güncellendi. |
 
 ## ADMIN-05-FIX5 Kapatılan Bulgular (`F20` .. `F22`)
 
@@ -86,13 +97,14 @@
 | Canlı ticari GPS, PTV/HERE, canlı trafik/hava | **Blocked** | Lisans/API anahtarı ve `LIVE_DATA_PRODUCTION_GATE=false` |
 | Harici rapor gönderimi & ücretli hizmetler | **Blocked** | `internalOnly: true`, kurucu onayı olmadan kapalı |
 
-## Doğrulama Özeti (`ADMIN-05-FIX5`)
+## Doğrulama Özeti (`ADMIN-05-FIX6`)
 
 - Migration: **42/42** eşit (`freightos` ve `freightos_test`, Docker `fos-admin01`; yeni migration gerekmedi).
-- `pnpm build`, `pnpm typecheck`, `pnpm lint` (0 hata): **Geçti**.
+- `pnpm build`, `pnpm typecheck`, `pnpm lint` (0 hata, web'de 2 önceden var olan uyarı) ve `@freightos/routing` typecheck: **Geçti**.
 - `pnpm test`: Worker **3/3**, API unit **192/192 geçti**.
-- Hedefli entegrasyon: **8/8 geçti** (`admin-05-fix` **1/1** `F01..F22`, `admin-05` **1/1**, `admin-04` **1/1**, `admin-03` **1/1**, `admin-02` **1/1**, `admin-fie-fix` **1/1**, `security` **1/1**, `sprint-fix-04-closure` **3/3**).
-- Playwright E2E (`tests/e2e/admin.spec.ts`): **2/2 geçti**.
-- Başlatıcı yaşam döngüsü: `admin-dev.ps1 start -NoBrowser` → `D:\FreightOS\STATUS_ADMIN.cmd` (`Ana uygulama (port 3000): DINLIYOR`) → çift `stop` idempotent geçti.
-- Gizli bilgi taraması: `SECRET_SCAN_CLEAN`.
-- Açık/ertelenen: Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), üretim out-of-band güven çıpası anahtar/checksum yapılandırması, `DEFERRED_LOCAL_BENCHMARK` (10k/50k ilan).
+- Hedefli 10 paket (2 rota unit + 8 entegrasyon, **29/29** alt test geçti): `ld02-custom-valhalla.unit` **4/4**, `routing.unit` **15/15**, `admin-05-fix` **1/1** (`F01..F27`), `admin-05` **1/1**, `admin-04` **1/1**, `admin-03` **1/1**, `admin-02` **1/1**, `admin-fie-fix` **1/1**, `security` **1/1**, `sprint-fix-04-closure` **3/3**.
+- Playwright E2E (`tests/e2e/admin.spec.ts`): **2/2 geçti** (`3.8s`).
+- Başlatıcı yaşam döngüsü: `admin-dev.ps1 start -NoBrowser` → `D:\FreightOS\STATUS_ADMIN.cmd` (`3000`/`3001` korundu) → çift `stop` idempotent geçti (`3009`/`35781` serbest).
+- Gizli bilgi taraması: `NO_SECRET_MATCHES`.
+- Önceki HEAD `1f5f0ed` uzak Quality CI: **2/2 `SUCCESS`** (`51872275561`, `51872282914`). Yeni HEAD CI durumu push sonrası doğrulanacaktır.
+- Açık/ertelenen: Ticari HERE/PTV canlı yakalanmış yanıt doğrulaması (`BLOCKED_EXTERNAL_PROVIDER`), üretim out-of-band güven çıpası anahtar/SHA-256 yapılandırması, canlı GPS/trafik/hava, SaaS tahsilatı, çok bacaklı kısmi rezervasyon şema genişlemesi, hukuki/KVKK onayları ve `DEFERRED_LOCAL_BENCHMARK` (10k/50k ilan).

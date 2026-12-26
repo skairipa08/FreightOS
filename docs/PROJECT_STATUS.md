@@ -99,4 +99,9 @@ PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalın
 
 ## [ADMIN-05-FIX5](ADMIN-05-REPORT.md) · 2026-12-26
 
-`codex/admin-05` (**PR #72**) üzerinde **`F20..F22`** kapatıldı: `Config` → `CustomRoutingAdapter` out-of-band güven çıpaları ve genel lisans reddi, çok bacaklı `provenanceEvidence` tutarlılığı, `routeCalculateResponseSchema.safeParse()` + katı `selectedAlternativeId` denetimi. Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`F01..F22`), Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`). `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+`codex/admin-05` (**PR #72**) üzerinde **`F20..F22`** kapatıldı: `Config` → `CustomRoutingAdapter` out-of-band güven çıpaları ve genel lisans reddi, çok bacaklı `provenanceEvidence` tutarlılığı, `routeCalculateResponseSchema.safeParse()` + katı `selectedAlternativeId` denetimi. Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`F01..F22`), Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`). PR #72 (`1f5f0ed`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX6](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F23..F27`** kapatıldı: lisans allowlist bypass engeli, zorunlu üçlü güven çıpası (`gatewayIdentity`/`datasetId`/SHA-256 `datasetChecksum`), `/truck-routes` TOCTOU `datasetVersion`/SHA-256 bağ doğrulaması, SHA-256 zorunluluğu (MD5 yalnızca bilgilendirici), uzak HTTP/bearer-token engeli ve `.env.example` güncellemesi. Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29` alt test; `admin-05-fix` `F01..F27`), Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000`/`3001` korundu), `NO_SECRET_MATCHES`. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
