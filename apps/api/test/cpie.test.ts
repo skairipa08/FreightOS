@@ -5,10 +5,26 @@ import { Prisma, type FinanceEntry } from '@prisma/client';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CostInput } from '@freightos/contracts';
-import { auditTripMetrics, calculateTrip, curveConsumption, decimal, syntheticP02, type EngineInput } from '../src/cpie';
+import { importMoney } from '../src/data-portability';
+import { convert, auditTripMetrics, calculateTrip, curveConsumption, decimal, syntheticP02, type EngineInput } from '../src/cpie';
 import { allocateFixed } from '../src/finance-cost-policy';
 
 const source = { label: 'Kurgusal test tablosu', evidence: 'C' as const };
+test('SEC-05 decimal imports and FX evidence fail closed', () => {
+  assert.equal(importMoney('1,005'), '1.01');
+  assert.equal(importMoney(1.005), '1.01');
+  assert.equal(importMoney('1.250,50'), '1250.50');
+  for (const bad of ['0.005', '1e3', '1,2,3', '0.00001', '10000000', 'NaN', 'Infinity']) assert.equal(importMoney(bad), null);
+  for (const bad of [NaN, Infinity, -Infinity]) assert.throws(() => decimal(bad), /INVALID_NUMBER/);
+  const date = '2026-12-01';
+  const fx = (rate: string, label: string) => convert(decimal('10'), 'EUR', 'TRY', date,
+    [{ from: 'EUR', to: 'TRY', rate, date, source: { ...source, label }, kind: 'TEST' }]);
+  assert.equal(fx('0', 'test'), null);
+  assert.equal(fx('-1', 'test'), null);
+  assert.equal(fx('2', ' '), null);
+  assert.equal(fx('2', 'test')?.value.toString(), '20');
+});
+
 const cost = (category: CostInput['category'], value: string): CostInput => ({
   category, status: 'ESTIMATED', source, unit: 'trip', currency: 'EUR', quantity: '1', unitPrice: value,
 });

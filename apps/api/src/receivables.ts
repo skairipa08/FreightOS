@@ -144,11 +144,15 @@ export class ReceivablesService {
       if (existing) {
         throw new ConflictException({ code: 'DUPLICATE_INVOICE_REF', message: 'Bu fatura numarası zaten kayıtlı.' });
       }
+      if (input.customerId && !await tx.customerRecord.findFirst({
+        where: { organizationId, id: input.customerId }, select: { id: true },
+      })) throw new NotFoundException();
       if (input.tripId) {
         const trip = await tx.trip.findFirst({ where: { organizationId, id: input.tripId }, select: { id: true } });
         if (!trip) throw new NotFoundException();
       }
-      const created = await tx.receivableInvoice.create({
+      const [created] = await tx.receivableInvoice.createManyAndReturn({
+        skipDuplicates: true,
         data: {
           id: randomUUID(),
           organizationId,
@@ -163,10 +167,10 @@ export class ReceivablesService {
           notes: input.notes ?? null,
           createdById: request.scope!.userId,
         },
-        include: { payments: true },
       });
+      if (!created) throw new ConflictException({ code: 'DUPLICATE_INVOICE_REF' });
       await this.audit.record(request, 'RECEIVABLE_CREATED', { resourceId: created.id }, tx);
-      return serializeReceivable(created);
+      return serializeReceivable({ ...created, payments: [] });
     });
   }
 
@@ -209,13 +213,15 @@ export class ReceivablesService {
       // Multi-currency guard: NO guessed FX conversions!
       let appliedInInvoiceCurrency = payAmt;
       if (input.currency !== invoice.currency) {
-        if (!input.fxRate || decimal(input.fxRate).lte(0) || !input.fxRateDate || !input.fxSource) {
+        if (!input.fxRate || decimal(input.fxRate).lte(0) || !input.fxRateDate || input.fxRateDate > input.paidOn || !input.fxSource?.trim()) {
           operationConflict(
             'FX_RATE_REQUIRED',
             `Fatura (${invoice.currency}) ile tahsilat (${input.currency}) para birimi farklı; tarihli kur, tarih ve kaynak girilmeden çevrim yapılmaz.`,
           );
         }
         appliedInInvoiceCurrency = payAmt.mul(input.fxRate);
+      } else if (input.fxRate !== undefined || input.fxRateDate !== undefined || input.fxSource !== undefined) {
+        throw new BadRequestException({ code: 'UNEXPECTED_FX' });
       }
 
       const existingPaid = invoice.payments
@@ -230,7 +236,9 @@ export class ReceivablesService {
         operationConflict('PAYMENT_EXCEEDS_BALANCE', 'Tahsilat kalan alacaktan büyük olamaz (negatif bakiye engellendi).');
       }
 
-      await tx.receivablePayment.create({
+      // Serializable INSERT ON CONFLICT retries concurrent writes through OperationsStore.
+      const inserted = await tx.receivablePayment.createMany({
+        skipDuplicates: true,
         data: {
           id: randomUUID(),
           organizationId,
@@ -249,6 +257,7 @@ export class ReceivablesService {
         },
       });
 
+      if (!inserted.count) operationConflict('PAYMENT_CONFLICT', 'Tahsilat kaydını yenileyin.');
       const refreshed = await tx.receivableInvoice.findUniqueOrThrow({
         where: { id: invoice.id },
         include: { payments: { orderBy: { paidOn: 'asc' } } },
@@ -421,14 +430,14 @@ export class ReceivablesService {
   async getFleetMaintenanceSummary(request: ApiRequest) {
     const organizationId = request.scope!.organizationId;
     const rows = await this.db.financeEntry.findMany({
-      where: { organizationId, reversedAt: null, category: { in: ['MAINTENANCE', 'TIRE'] } },
+      where: { organizationId, reversedAt: null, category: { in: ['MAINTENANCE', 'TIRE', 'MAINT', 'TYRE'] } },
       orderBy: { transactionOn: 'desc' },
       take: 200,
     });
     const byCurrency = new Map<string, { maint: ReturnType<typeof decimal>; tire: ReturnType<typeof decimal>; entries: typeof rows }>();
     for (const r of rows) {
       const g = byCurrency.get(r.currency) ?? { maint: decimal(0), tire: decimal(0), entries: [] };
-      if (r.category === 'MAINTENANCE') g.maint = g.maint.add(r.amount.toString());
+      if (r.category === 'MAINTENANCE' || r.category === 'MAINT') g.maint = g.maint.add(r.amount.toString());
       else g.tire = g.tire.add(r.amount.toString());
       g.entries.push(r);
       byCurrency.set(r.currency, g);

@@ -1,3 +1,6 @@
+import { entryInput, financeCurrency, costCategory } from '@freightos/contracts';
+import { postLedgerEntryInTx } from './finance-ledger';
+import { decimal, money } from './cpie';
 import {
   BadRequestException,
   Body,
@@ -57,10 +60,23 @@ const EXPORT_RETENTION_NOTICE =
 
 const VEHICLE_KINDS = new Set(['TRACTOR', 'RIGID', 'VAN', 'TRAILER']);
 const FINANCE_TYPES = new Set(['COST', 'REVENUE', 'EXPENSE']);
-const FINANCE_CATEGORIES = new Set([
-  'FREIGHT_REVENUE', 'ACCESSORIAL_REVENUE', 'FUEL', 'TOLL', 'DRIVER_WAGE',
-  'MAINTENANCE', 'TIRE', 'INSURANCE', 'TAX', 'PARKING', 'FERRY', 'PENALTY', 'OTHER',
+const categoryAliases = new Map([
+  ['FREIGHT_REVENUE', 'FREIGHT'], ['ACCESSORIAL_REVENUE', 'EXTRA_REVENUE'],
+  ['DRIVER_WAGE', 'DRIVER'], ['MAINTENANCE', 'MAINT'], ['TIRE', 'TYRE'],
+  ['PARKING', 'PARK'], ['FERRY', 'FERRY_RAIL'],
 ]);
+
+export function importMoney(raw: unknown) {
+  const text = String(raw).trim();
+  if (text.length > 32 || (typeof raw === 'string' && /^\d{1,3}\.\d{3}$/.test(text))) return null;
+  const normalized = /^\d{1,3}(?:\.\d{3})+,\d+$/.test(text) ? text.replaceAll('.', '').replace(',', '.')
+    : /^\d{1,3}(?:,\d{3})+\.\d+$/.test(text) ? text.replaceAll(',', '')
+    : typeof raw === 'string' && /^\d{1,3}(?:\.\d{3})+$/.test(text) ? text.replaceAll('.', '')
+    : text.replace(',', '.');
+  if (!/^\d{1,7}(?:\.\d{1,6})?$/.test(normalized)) return null;
+  const result = money(decimal(normalized));
+  return result === '0.00' || result.length > 10 ? null : result;
+}
 
 async function buildSubscriptionPdfBuffer(
   organizationName: string,
@@ -282,6 +298,7 @@ export class DataPortabilityService {
       // Preload existing tenant dedupe keys
       const seenKeys = new Set<string>();
       const tripMap = new Map<string, string>();
+      const incompleteTrips = new Set<string>();
       const vehiclePlates = new Set<string>();
       if (input.dataset === 'VEHICLES') {
         const rows = await tx.vehicle.findMany({ where: { organizationId }, select: { plate: true } });
@@ -295,10 +312,13 @@ export class DataPortabilityService {
       } else if (input.dataset === 'FINANCE') {
         const [entries, trips] = await Promise.all([
           tx.financeEntry.findMany({ where: { organizationId }, select: { kind: true, externalRef: true } }),
-          tx.trip.findMany({ where: { organizationId }, select: { id: true, reference: true } }),
+          tx.trip.findMany({ where: { organizationId }, select: { id: true, reference: true, status: true } }),
         ]);
         entries.forEach(r => { if (r.externalRef) seenKeys.add(`${r.kind}|${r.externalRef.trim().toLowerCase()}`); });
-        trips.forEach(t => tripMap.set(t.reference.trim().toUpperCase(), t.id));
+        trips.forEach(t => {
+          tripMap.set(t.reference.trim().toUpperCase(), t.id);
+          if (t.status !== 'COMPLETED') incompleteTrips.add(t.id);
+        });
       } else if (input.dataset === 'TRIPS') {
         const [trips, vehicles] = await Promise.all([
           tx.trip.findMany({ where: { organizationId }, select: { reference: true } }),
@@ -383,9 +403,11 @@ export class DataPortabilityService {
           validRows.push({ name, taxNumber, city, country, contactName, email, phone, externalCode, notes });
         } else if (input.dataset === 'FINANCE') {
           const type = pick(row.values, 'type').toUpperCase();
-          const category = pick(row.values, 'category').toUpperCase();
-          const amount = parseTurkishNumber(row.values[mapping.amount] ?? pick(row.values, 'amount'));
-          const currency = (pick(row.values, 'currency') || 'TRY').toUpperCase();
+          const rawCategory = pick(row.values, 'category').toUpperCase();
+          const category = categoryAliases.get(rawCategory) ?? rawCategory;
+          const collection = pick(row.values, 'collection').toUpperCase();
+          const amount = importMoney(row.values[mapping.amount] ?? pick(row.values, 'amount'));
+          const currency = pick(row.values, 'currency').toUpperCase();
           const entryDate = parseTurkishDate(row.values[mapping.entryDate] ?? pick(row.values, 'entryDate'));
           const description = pick(row.values, 'description');
           const reference = pick(row.values, 'reference') || null;
@@ -396,24 +418,26 @@ export class DataPortabilityService {
             continue;
           }
           const kind = type === 'REVENUE' ? 'REVENUE' : 'COST';
-          if (!FINANCE_CATEGORIES.has(category)) {
-            errors.push({ row: r, column: 'Kategori', code: 'INVALID_ENUM', message: `Geçersiz kategori: ${category}` });
+          if (kind === 'REVENUE'
+            ? !['FREIGHT', 'EXTRA_REVENUE'].includes(category) || !reference || !['PAID','UNPAID','PARTIAL'].includes(collection)
+            : !costCategory.safeParse(category).success || category === 'RISK' || collection) {
+            errors.push({ row: r, column: 'Kategori', code: 'INVALID_ENUM', message: 'Kategori ve tür uyuşmalı. Gelir için belge numarası ve tahsilat durumu zorunludur.' });
             continue;
           }
-          if (amount === null || !Number.isFinite(amount) || amount <= 0) {
+          if (amount === null) {
             errors.push({ row: r, column: 'Tutar', code: 'INVALID_NUMBER', message: 'Geçerli pozitif sayı girin (ör. 1.250,50).' });
             continue;
           }
-          if (!/^[A-Z]{3}$/.test(currency)) {
-            errors.push({ row: r, column: 'Para Birimi', code: 'INVALID_CURRENCY', message: 'Para birimi 3 harfli ISO kodu olmalıdır (ör. TRY, EUR).' });
+          if (!financeCurrency.safeParse(currency).success) {
+            errors.push({ row: r, column: 'Para Birimi', code: 'INVALID_CURRENCY', message: 'Para birimi TRY, EUR, USD veya GBP olmalıdır.' });
             continue;
           }
           if (!entryDate) {
             errors.push({ row: r, column: 'Tarih', code: 'INVALID_DATE', message: 'Tarih GG.AA.YYYY veya YYYY-AA-GG formatında olmalıdır.' });
             continue;
           }
-          if (!description) {
-            errors.push({ row: r, column: 'Aciklama', code: 'REQUIRED', message: 'Açıklama zorunludur.' });
+          if (!description || description.length > 120 || (reference && reference.length > 120)) {
+            errors.push({ row: r, column: 'Aciklama', code: 'REQUIRED', message: 'Açıklama zorunludur. Açıklama ve belge numarası en fazla 120 karakter olmalıdır.' });
             continue;
           }
           if (!tripReference) {
@@ -425,6 +449,10 @@ export class DataPortabilityService {
             errors.push({ row: r, column: 'Sefer Referansi', code: 'TRIP_NOT_FOUND', message: `Kuruluşta bu referansla sefer bulunamadı: ${tripReference}` });
             continue;
           }
+          if (incompleteTrips.has(tripId)) {
+            errors.push({ row: r, column: 'Sefer Referansi', code: 'TRIP_INCOMPLETE', message: 'Sefer tamamlanmalı.' });
+            continue;
+          }
           const dedupeKey = reference ? `${kind}|${reference.toLowerCase()}` : null;
           if (dedupeKey && seenKeys.has(dedupeKey)) {
             duplicateRows++;
@@ -432,7 +460,7 @@ export class DataPortabilityService {
             continue;
           }
           if (dedupeKey) seenKeys.add(dedupeKey);
-          validRows.push({ type: kind, kind, category, amount: amount.toFixed(2), currency, entryDate, description, reference, tripReference, tripId });
+          validRows.push({ financeVersion: 1, type: kind, kind, category, amount, collection, currency, entryDate, description, reference, tripReference, tripId });
         } else if (input.dataset === 'TRIPS') {
           const reference = pick(row.values, 'reference').toUpperCase();
           const vehiclePlate = pick(row.values, 'vehiclePlate').toUpperCase();
@@ -581,36 +609,19 @@ export class DataPortabilityService {
           if (!permits(request.scope!.role, kind === 'REVENUE' ? 'finance-revenue' : 'finance-cost')) {
             throw new ForbiddenException();
           }
-          const externalRef = r.reference ? String(r.reference) : null;
-          if (externalRef) {
-            const dup = await tx.financeEntry.findUnique({
-              where: { organizationId_kind_externalRef: { organizationId, kind, externalRef } },
-              select: { id: true },
-            });
-            if (dup) {
-              operationConflict('FINANCE_DUPLICATE_REF', `Belge numarası zaten kayıtlı: ${externalRef}`);
-            }
-          }
-          await tx.financeEntry.create({
-            data: {
-              id: randomUUID(),
-              organizationId,
-              tripId: String(r.tripId),
-              kind,
-              category: String(r.category),
-              currency: String(r.currency),
-              amount: String(r.amount),
-              transactionOn: new Date(`${String(r.entryDate)}T00:00:00Z`),
-              externalRef,
-              actorId: request.scope!.userId,
-              details: {
-                source: 'EXCEL_IMPORT',
-                importJobId: job.id,
-                description: String(r.description ?? ''),
-                tripReference: r.tripReference ? String(r.tripReference) : null,
-              },
-            },
+          if (r.financeVersion !== 1) throw new ConflictException({ code: 'FINANCE_PREVIEW_REQUIRED' });
+          const parsed = entryInput.safeParse({
+            id: randomUUID(), category: r.category, currency: r.currency, quantity: '1',
+            unit: 'entry', unitPrice: r.amount, transactionOn: r.entryDate,
+            description: r.description, externalRef: r.reference ?? undefined,
+            collection: r.collection || undefined,
+            source: { label: 'EXCEL_IMPORT/' + job.id, evidence: 'C' },
           });
+          if (!parsed.success || !decimal(parsed.data.unitPrice).gt(0)) {
+            throw new ConflictException({ code: 'FINANCE_PREVIEW_REQUIRED' });
+          }
+          await postLedgerEntryInTx({ tx, request, audit: this.audit, organizationId,
+            tripId: String(r.tripId), kind, input: parsed.data });
           committed++;
         }
       } else if (job.dataset === 'TRIPS') {

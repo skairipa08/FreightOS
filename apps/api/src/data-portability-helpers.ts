@@ -100,8 +100,9 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
     columns: [
       { key: 'type', header: 'Tur (REVENUE/EXPENSE)', required: true, example: 'EXPENSE', aliases: ['tur', 'tür', 'type'] },
       { key: 'category', header: 'Kategori', required: true, example: 'FUEL', aliases: ['kategori', 'category'] },
+      { key: 'collection', header: 'Tahsilat (REVENUE: PAID/PARTIAL/UNPAID)', example: '', aliases: ['tahsilat', 'collection'] },
       { key: 'amount', header: 'Tutar', required: true, example: '1.250,50', aliases: ['tutar', 'amount'] },
-      { key: 'currency', header: 'Para Birimi', example: 'TRY', aliases: ['para birimi', 'kur', 'currency'] },
+      { key: 'currency', header: 'Para Birimi', required: true, example: 'TRY', aliases: ['para birimi', 'kur', 'currency'] },
       { key: 'entryDate', header: 'Tarih', required: true, example: '18.12.2026', aliases: ['tarih', 'entrydate', 'date'] },
       { key: 'description', header: 'Aciklama', required: true, example: 'Motorin alimi', aliases: ['aciklama', 'açıklama', 'description'] },
       { key: 'reference', header: 'Belge No', example: 'FTR-2026-44', aliases: ['belge no', 'referans', 'reference'] },

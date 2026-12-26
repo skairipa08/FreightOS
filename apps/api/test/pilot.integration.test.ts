@@ -522,6 +522,11 @@ test('Sprint 11 · Pilot Decision, Telemetry, Security, CPIE Actuals & Calibrati
   assert.equal(proposal.vehicleId,tractor.id);
   assert.equal((await server.post(calibration).set(headers).send(vehicleRequest).expect(201)).body.id,proposal.id);
 
+  const denied = { Origin: origin, Cookie: viewerCookie, 'X-Organization-Id': orgId };
+  await server.post(calibration).set(denied).send(vehicleRequest).expect(403);
+  await server.patch(calibration + '/' + proposal.id + '/review').set(denied)
+    .send({ decision: 'APPROVED', reviewNote: 'Viewer test' }).expect(403);
+
   const reviewRes = await server
     .patch(`${api}/pilot/calibration/proposals/${proposal.id}/review`)
     .set('Origin', origin)

@@ -284,6 +284,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     const validFinanceXlsx = await buildXlsxBuffer('Gelir-Gider', [
       { key: 'type', header: 'Tur' },
       { key: 'category', header: 'Kategori' },
+      { key: 'collection', header: 'Tahsilat' },
       { key: 'amount', header: 'Tutar' },
       { key: 'currency', header: 'Para Birimi' },
       { key: 'entryDate', header: 'Tarih' },
@@ -291,30 +292,58 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       { key: 'reference', header: 'Belge No' },
       { key: 'tripReference', header: 'Sefer Referansi' },
     ], [
+      { type: 'REVENUE', category: 'FREIGHT_REVENUE', amount: '2000,005', currency: 'TRY', collection: 'UNPAID',
+        entryDate: '20.12.2026', description: 'Freight', reference: 'SEC05-REV', tripReference: tripA.reference },
+      { type: 'EXPENSE', category: 'FUEL', amount: '10', currency: 'ZZZ',
+        entryDate: '20.12.2026', description: 'Bad currency', reference: 'SEC05-BAD', tripReference: tripA.reference },
       { type: 'EXPENSE', category: 'FUEL', amount: '1.250,50', currency: 'TRY', entryDate: '20.12.2026', description: 'Motorin', reference: 'RC01-FTR-1', tripReference: tripA.reference },
       { type: 'EXPENSE', category: 'FUEL', amount: '100,00', currency: 'TRY', entryDate: '20.12.2026', description: 'Bilinmeyen sefer', reference: 'RC01-FTR-2', tripReference: 'SFR-YOK-999' },
       { type: 'EXPENSE', category: 'FUEL', amount: '100,00', currency: 'TRY', entryDate: '20.12.2026', description: 'Eksik sefer', reference: 'RC01-FTR-3', tripReference: '' },
     ]);
-    const mappedFinancePreview = await portability.previewImport(reqA, {
+    const previewFinance = () => portability.previewImport(reqA, {
       dataset: 'FINANCE',
       fileName: 'gelir-gider-eslesmis.xlsx',
       base64Content: validFinanceXlsx.toString('base64'),
       idempotencyKey: randomUUID(),
     });
-    assert.equal(mappedFinancePreview.validRows, 1);
-    assert.equal(mappedFinancePreview.errorRows, 2);
+    const incomplete = await previewFinance();
+    assert.ok(incomplete.errors.some(e => e.code === 'TRIP_INCOMPLETE'));
+    const setCompleted = (done: boolean) => prisma.trip.update({
+      where: { id: tripAId }, data: { status: done ? 'COMPLETED' : 'IN_TRANSIT' },
+    });
+    await setCompleted(true);
+    const legacy = await previewFinance();
+    await prisma.dataImportJob.update({ where: { id: legacy.id },
+      data: { previewRows: [{ tripId: tripAId, kind: 'COST', amount: '1.00', category: 'FUEL',
+        entryDate: '2026-12-20', description: 'Legacy', currency: 'TRY' }] } });
+    await assert.rejects(() => portability.commitImport(reqA, legacy.id), { status: 409 });
+    const mappedFinancePreview = await previewFinance();
+    assert.equal(mappedFinancePreview.validRows, 2);
+    assert.equal(mappedFinancePreview.errorRows, 3);
+    assert.ok(mappedFinancePreview.errors.some(e => e.code === 'INVALID_CURRENCY'));
     assert.ok(mappedFinancePreview.errors.some(e => e.code === 'TRIP_NOT_FOUND'));
     assert.ok(mappedFinancePreview.errors.some(e => e.code === 'TRIP_MATCH_REQUIRED'));
 
+    await setCompleted(false);
+    await assert.rejects(() => portability.commitImport(reqA, mappedFinancePreview.id), { status: 409 });
+    assert.equal(await prisma.financeEntry.count({ where: { organizationId: orgAId } }), ledgerCount);
+    await setCompleted(true);
     const financeCommitted = await portability.commitImport(reqA, mappedFinancePreview.id);
     assert.equal(financeCommitted.status, 'COMMITTED');
-    assert.equal(financeCommitted.committedRows, 1);
+    assert.equal(financeCommitted.committedRows, 2);
+    const revenue = await prisma.financeEntry.findFirstOrThrow({ where: { organizationId: orgAId, externalRef: 'SEC05-REV' } });
+    assert.equal(revenue.category, 'FREIGHT');
+    assert.equal(revenue.amount.toString(), '2000.01');
+    assert.equal((await previewFinance()).duplicateRows, 2);
     const createdEntry = await prisma.financeEntry.findFirst({
       where: { organizationId: orgAId, externalRef: 'RC01-FTR-1' },
     });
     assert.ok(createdEntry);
     assert.equal(createdEntry.tripId, tripAId);
     assert.equal(createdEntry.kind, 'COST');
+    assert.equal(createdEntry.amount.toString(), '1250.5');
+    const { entryInput } = await import('@freightos/contracts');
+    assert.equal(entryInput.parse(createdEntry.details).unitPrice, '1250.50');
 
     // TRIPS preview rejects inverted dates and unknown vehicle plates, and commit stays fail-closed.
     const vehicleA = await prisma.vehicle.findFirstOrThrow({ where: { organizationId: orgAId } });

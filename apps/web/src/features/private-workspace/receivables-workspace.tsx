@@ -121,7 +121,7 @@ export function ReceivablesWorkspace({
           paidOn: payDate,
           method: 'BANK_TRANSFER',
           ...(payCurrency !== payTarget.currency && fxRate
-            ? { fxRate: fxRate.trim(), fxRateDate: fxRateDate || payDate, fxSource: fxSource.trim() || 'TCMB' }
+            ? { fxRate: fxRate.trim(), fxRateDate, fxSource: fxSource.trim() }
             : {}),
         },
       });
