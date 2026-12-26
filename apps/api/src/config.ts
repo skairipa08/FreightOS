@@ -4,6 +4,9 @@ import { z } from 'zod';
 
 const providerEnum = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
 
+const PERMITTED_CUSTOM_LICENSES_SET = new Set(['ODBL-1.0', 'ODBL', 'CC-BY-4.0', 'CC-BY-SA-4.0']);
+const LOOPBACK_HOSTS_SET = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.url().refine(value => ['postgres:', 'postgresql:'].includes(new URL(value).protocol)),
@@ -38,6 +41,15 @@ const schema = z.object({
   PTV_API_KEY: z.string().trim().min(1).optional(),
   CUSTOM_ROUTING_BASE_URL: z.url().optional(),
   CUSTOM_ROUTING_API_KEY: z.string().trim().min(1).optional(),
+  CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY: z.string().trim().min(1).optional(),
+  CUSTOM_ROUTING_EXPECTED_DATASET_ID: z.string().trim().min(1).optional(),
+  CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM: z.string().trim().regex(/^[a-f0-9]{64}$/i, 'SHA-256 hex (64 chars) required').optional(),
+  CUSTOM_ROUTING_ALLOWED_LICENSES: z.preprocess(
+    value => typeof value === 'string' && value.trim()
+      ? value.split(',').map(s => s.trim()).filter(Boolean)
+      : undefined,
+    z.array(z.string().min(1)).optional(),
+  ),
   ROUTING_TIMEOUT_MS: z.string().regex(/^\d{3,6}$/).transform(Number).pipe(z.number().int().min(500).max(60000)).default(8000),
   ROUTING_MAX_RETRIES: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(0).max(5)).default(2),
   ROUTING_TENANT_DAILY_BUDGET: z.string().regex(/^\d{1,6}$/).transform(Number).pipe(z.number().int().min(1).max(100000)).default(500),
@@ -91,6 +103,21 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   }
   if (config.NODE_ENV === 'production' && config.LOCAL_MAILBOX) {
     throw new Error('Üretimde LOCAL_MAILBOX kullanılamaz');
+  }
+  // F23: Never allow CUSTOM_ROUTING_ALLOWED_LICENSES to expand beyond hardcoded registry
+  if (config.CUSTOM_ROUTING_ALLOWED_LICENSES?.some(l => !PERMITTED_CUSTOM_LICENSES_SET.has(l.trim().toUpperCase()))) {
+    throw new Error('CUSTOM_ROUTING_ALLOWED_LICENSES yalnızca izinli açık lisansları içerebilir (ODBL-1.0, ODBL, CC-BY-4.0, CC-BY-SA-4.0)');
+  }
+  // F27: Require HTTPS for non-loopback CUSTOM gateways; HTTP loopback permitted only in dev/test
+  if (config.CUSTOM_ROUTING_BASE_URL) {
+    const customUrl = new URL(config.CUSTOM_ROUTING_BASE_URL);
+    if (!['http:', 'https:'].includes(customUrl.protocol)) {
+      throw new Error('CUSTOM_ROUTING_BASE_URL yalnızca http veya https kullanmalıdır');
+    }
+    const isLoopback = LOOPBACK_HOSTS_SET.has(customUrl.hostname.toLowerCase());
+    if (customUrl.protocol === 'http:' && (!isLoopback || config.NODE_ENV === 'production')) {
+      throw new Error('Uzak veya üretim CUSTOM_ROUTING_BASE_URL HTTPS kullanmalıdır');
+    }
   }
   if (config.NODE_ENV === 'production' && config.EMAIL_PROVIDER === 'LOCAL_MAILBOX') {
     throw new Error('Üretimde LOCAL_MAILBOX e-posta sağlayıcısı kullanılamaz');
@@ -169,6 +196,10 @@ export function readConfig(env: NodeJS.ProcessEnv) {
       ptvApiKey: config.PTV_API_KEY,
       customBaseUrl: config.CUSTOM_ROUTING_BASE_URL,
       customApiKey: config.CUSTOM_ROUTING_API_KEY,
+      customExpectedGatewayIdentity: config.CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY,
+      customExpectedDatasetId: config.CUSTOM_ROUTING_EXPECTED_DATASET_ID,
+      customExpectedDatasetChecksum: config.CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM,
+      customAllowedLicenses: config.CUSTOM_ROUTING_ALLOWED_LICENSES,
       timeoutMs: config.ROUTING_TIMEOUT_MS,
       maxRetries: config.ROUTING_MAX_RETRIES,
       tenantDailyBudget: config.ROUTING_TENANT_DAILY_BUDGET,

@@ -188,3 +188,8 @@ Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu al�
 - **İBB Açık Veri Portalı (`data.ibb.gov.tr`, `tkmservices.ibb.gov.tr`, `api.ibb.gov.tr`):** *Istanbul Metropolitan Municipality Open Data License* (kaynak atfı ile kullanılır).
 - **KGM Trafiğe Kapalı Yollar (`www.kgm.gov.tr/.../TrafigeKapaliYollar.aspx`):** Resmî kamu yol durumu bülteni.
 - **MET Norway Locationforecast 2.0 (`api.met.no`):** **CC BY 4.0** (gerçek `User-Agent` iletişim adresi ile ticari kullanıma açık; kaynak atfı zorunludur).
+
+
+## [ADMIN-01](ADMIN-01.md) · 2026-12-24
+
+No new dependency or copied 21st.dev code. The console reuses the existing Geofabrik/OpenStreetMap province boundaries and roads under ODbL 1.0 with on-map attribution, Lucide icons and the project ExcelJS writer.
