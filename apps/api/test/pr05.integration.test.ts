@@ -1,8 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { LocalPrivateStorageProvider } from '../src/storage-provider';
+import { UnconfiguredMalwareScanner, LocalPrivateStorageProvider } from '../src/storage-provider';
 import { UnauthorizedException } from '@nestjs/common';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import JSZip from 'jszip';
@@ -233,7 +233,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     await assert.rejects(() => driverPortal.getSessionState(driverReq));
   });
 
-  it('previews Excel import with dedupe/errors, commits explicitly, and builds tenant-isolated async ZIP export', async () => {
+  it('previews Excel import with dedupe/errors, commits explicitly, and builds tenant-isolated async ZIP export', async t => {
     const reqA = makeReq(orgAId, userAId, 'OWNER');
     const reqB = makeReq(orgBId, userBId, 'OWNER');
 
@@ -247,6 +247,13 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       { name: '', taxNumber: '9999999999', city: 'Bursa' }, // invalid required
     ]);
 
+    await assert.rejects(() => portability.previewImport(reqA, {
+      dataset: 'CUSTOMERS', fileName: 'fixture.xlsx', base64Content: xlsx.toString('base64'),
+      idempotencyKey: randomUUID(),
+    }), { status: 403 });
+    t.mock.method(UnconfiguredMalwareScanner.prototype, 'scan', async () => ({
+      scanStatus: 'CLEAN', quarantined: false, detail: 'Synthetic import', scannedAt: new Date(),
+    }));
     const preview = await portability.previewImport(reqA, {
       dataset: 'CUSTOMERS',
       fileName: 'musteriler.xlsx',
@@ -317,6 +324,9 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       data: { previewRows: [{ tripId: tripAId, kind: 'COST', amount: '1.00', category: 'FUEL',
         entryDate: '2026-12-20', description: 'Legacy', currency: 'TRY' }] } });
     await assert.rejects(() => portability.commitImport(reqA, legacy.id), { status: 409 });
+    const beforeScans = await previewFinance();
+    await prisma.dataImportJob.update({ where: { id: beforeScans.id }, data: { cleanScanAt: null } });
+    await assert.rejects(() => portability.commitImport(reqA, beforeScans.id), { status: 409 });
     const mappedFinancePreview = await previewFinance();
     assert.equal(mappedFinancePreview.validRows, 2);
     assert.equal(mappedFinancePreview.errorRows, 3);
@@ -375,6 +385,42 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     const reCommit = await portability.commitImport(reqA, preview.id);
     assert.equal(reCommit.committedRows, 1);
 
+    // SEC-06 includes only the clean, intact version, even with a legacy quarantine override.
+    const store = new LocalPrivateStorageProvider();
+    const bytes = Buffer.from('SEC-06 synthetic document');
+    const eligible: string[] = [];
+    for (const status of ['CLEAN', 'SCAN_UNAVAILABLE', 'TAMPERED'] as const) {
+      const key = 'org/' + orgAId + '/' + randomUUID() + '.txt';
+      await store.put(key, bytes, 'text/plain');
+      t.after(() => store.delete(key));
+      const doc = await prisma.document.create({ data: {
+        organizationId: orgAId, title: status, status: 'ACTIVE', category: 'WAYBILL',
+        createdById: userAId, currentVersionNumber: 1,
+      } });
+      await prisma.documentVersion.create({ data: {
+        organizationId: orgAId, documentId: doc.id, versionNumber: 1, uploadedById: userAId,
+        originalFileName: 'fixture.txt', mimeType: 'text/plain', sizeBytes: bytes.length,
+        contentHash: status === 'TAMPERED' ? '0'.repeat(64) : createHash('sha256').update(bytes).digest('hex'),
+        storageProvider: 'LOCAL_PRIVATE', storageKey: key, quarantined: false,
+        scanStatus: status === 'SCAN_UNAVAILABLE' ? status : 'CLEAN',
+      } });
+      eligible.push(doc.id);
+    }
+    const failed = await prisma.dataExportJob.create({ data: {
+      organizationId: orgAId, requestedById: userAId, status: 'FAILED', includeDocuments: false,
+      expiresAt: new Date(Date.now() + 60000),
+    } });
+    let retried = await portability.retryExportJob(reqA, failed.id);
+    for (let i = 0; i < 200 && ['QUEUED', 'PROCESSING'].includes(retried.status); i++) {
+      await delay(50);
+      retried = await portability.getExport(reqA, failed.id);
+    }
+    assert.equal(retried.status, 'READY');
+    assert.ok(!JSON.stringify(retried.manifest).includes(eligible[0]));
+    const reduced = makeRes();
+    await portability.downloadExport(reqA, failed.id, reduced);
+    assert.ok(!Object.keys((await JSZip.loadAsync(reduced.getBody()!)).files).some(n => n.startsWith('Belgeler/')));
+
     // Async ZIP export
     const exportJob = await portability.createExportJob(reqA, { includeDocuments: true, ttlHours: 24 });
     let ready = await portability.getExport(reqA, exportJob.id);
@@ -411,8 +457,12 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     await portability.downloadExport(reqA, exportJob.id, resA);
     const zipBytes = resA.getBody();
     assert.ok(zipBytes);
+    await prisma.dataExportJob.update({ where: { id: exportJob.id }, data: { contentHash: '0'.repeat(64) } });
+    await assert.rejects(() => portability.downloadExport(reqA, exportJob.id, makeRes()), { status: 403 });
     const zip = await JSZip.loadAsync(zipBytes);
     const names = Object.keys(zip.files);
+    assert.ok(names.some(n => n.includes(eligible[0])));
+    assert.ok(!names.some(n => n.includes(eligible[1]) || n.includes(eligible[2])));
     for (const expected of [
       'Araclar.xlsx',
       'Suruculer.xlsx',

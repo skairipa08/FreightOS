@@ -26,6 +26,7 @@ import {
   resolveFinanceEntryKindForInvoice,
   validateInvoiceAllocations,
   validateInvoiceTotals,
+  sha256Hex, validateFileMagicBytes,
 } from '@freightos/documents';
 import {
   Prisma,
@@ -175,9 +176,7 @@ export class DocumentReconciliationService {
     }
     const isProd = this.config?.nodeEnv === 'production' || process.env.NODE_ENV === 'production';
     if (
-      version.scanStatus === 'INFECTED'
-      || version.quarantined
-      || (isProd && version.scanStatus !== 'CLEAN')
+      version.scanStatus !== 'CLEAN' || version.quarantined
     ) {
       await this.audit.denied(request, documentId);
       throw new ForbiddenException({
@@ -189,6 +188,10 @@ export class DocumentReconciliationService {
     }
 
     const bytes = await this.storage.get(version.storageKey);
+    if (sha256Hex(bytes) !== version.contentHash || !validateFileMagicBytes(bytes, version.mimeType).valid) {
+      await this.audit.denied(request, documentId);
+      throw new ForbiddenException({ code: 'DOCUMENT_INTEGRITY_FAILED' });
+    }
     const outcome = await this.extractionProvider.extract({
       bytes: new Uint8Array(bytes),
       mimeType: version.mimeType,

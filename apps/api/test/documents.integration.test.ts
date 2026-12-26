@@ -27,7 +27,7 @@ import { extractPdfText, sha256Hex } from '@freightos/documents';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
 import { Database } from '../src/database';
-import { LocalPrivateStorageProvider } from '../src/storage-provider';
+import { UnconfiguredMalwareScanner, LocalPrivateStorageProvider } from '../src/storage-provider';
 
 const origin = 'http://127.0.0.1:3102';
 const api = '/api/v1';
@@ -43,6 +43,10 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
   await app.init();
   const db = app.get(Database);
   const storage = app.get(LocalPrivateStorageProvider);
+  const scanner = app.get(UnconfiguredMalwareScanner);
+  const cleanNextScan = () => t.mock.method(scanner, 'scan', async () => ({
+    scanStatus: 'CLEAN', quarantined: false, detail: 'Synthetic rescan', scannedAt: new Date(),
+  }), { times: 1 });
   const server = supertest(app.getHttpServer());
 
   t.after(async () => {
@@ -386,7 +390,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       .expect(413);
 
     // Valid PDF upload succeeds, stays QUARANTINED (SCAN_UNAVAILABLE), NEVER auto-VERIFIED
-    const pdfPayload = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\nWaybill IRS-2026-001\n', 'utf8');
+    const pdfPayload = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\nWaybill IRS-2026-001\n%%EOF\n', 'utf8');
     const uploadedRes = await server.post(`${api}${created.uploadPath.replace('/api/v1', '')}`)
       .set(carrierOwner)
       .set('Content-Type', 'application/pdf')
@@ -411,12 +415,16 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       .send({ acknowledgeUnscannedRisk: true, reason: 'Dispatcher attempt' })
       .expect(403);
 
-    // OWNER releases quarantine with audit
+    // Even the owner must wait for a successful scan.
+    await server.post(`${api}/documents/${uploaded.document.id}/versions/${uploaded.version.id}/quarantine-release`)
+      .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Scanner unavailable' }).expect(403);
+    cleanNextScan();
     const releasedRes = await server.post(`${api}/documents/${uploaded.document.id}/versions/${uploaded.version.id}/quarantine-release`)
       .set(carrierOwner)
       .send({ acknowledgeUnscannedRisk: true, reason: 'Approved internal PDF waybill' })
       .expect(200);
     assert.equal(releasedRes.body.quarantined, false);
+    assert.equal(releasedRes.body.scanStatus, 'CLEAN');
 
     // Cross-tenant IDOR blocked with 404
     await server.get(`${api}/documents/${uploaded.document.id}`).set(rivalOwner).expect(404);
@@ -447,6 +455,13 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     await server.get(`${api}/documents/download/${tok.token}`)
       .set({ Cookie: shipperOwner.Cookie })
       .expect(403);
+
+    const expiredToken = documentDownloadTokenResponseSchema.parse(
+      (await server.post(`${api}/documents/${uploaded.document.id}/download-token`).set(carrierOwner).send({}).expect(201)).body,
+    );
+    await db.documentDownloadToken.updateMany({ where: { documentId: uploaded.document.id },
+      data: { expiresAt: new Date(Date.now() - 1000) } });
+    await server.get(`${api}/documents/download/${expiredToken.token}`).set({ Cookie: carrierOwner.Cookie }).expect(403);
 
     // Owner gets download token and downloads with strict headers; 2nd use blocked (single-use)
     const ownerTok = documentDownloadTokenResponseSchema.parse(
@@ -480,6 +495,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
         .expect(200)).body,
     );
     assert.equal(v2Up.version.versionNumber, 2);
+    cleanNextScan();
     await server.post(`${api}/documents/${uploaded.document.id}/versions/${v2Up.version.id}/quarantine-release`)
       .set(carrierOwner)
       .send({ acknowledgeUnscannedRisk: true, reason: 'Release v2' })
@@ -934,6 +950,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     assert.equal(blockedExtract.body.code, 'QUARANTINE_BLOCKED');
 
     // Release quarantine in non-production test mode before extraction
+    cleanNextScan();
     await server.post(`${api}/documents/${invDocMeta.document.id}/versions/${invDocMeta.version.id}/quarantine-release`)
       .set(carrierOwner)
       .send({ acknowledgeUnscannedRisk: true, reason: 'Verified test fuel invoice text' })
@@ -1229,10 +1246,14 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
         .send(Buffer.from('infected-sample', 'utf8'))
         .expect(200)).body,
     );
-    await db.documentVersion.update({
-      where: { id: infUp.version.id },
-      data: { scanStatus: 'INFECTED', quarantined: true },
-    });
+    t.mock.method(scanner, 'scan', async () => ({
+      scanStatus: 'INFECTED', quarantined: true, detail: 'Synthetic detection', scannedAt: new Date(),
+    }), { times: 1 });
+    await server.post(`${api}/documents/${infDoc.document.id}/versions/${infUp.version.id}/quarantine-release`)
+      .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Rescan after outage' }).expect(403);
+    const infected = await db.documentVersion.findUniqueOrThrow({ where: { id: infUp.version.id } });
+    assert.equal(infected.scanStatus, 'INFECTED');
+    assert.equal(infected.quarantined, true);
     const relBlocked = await server.post(`${api}/documents/${infDoc.document.id}/versions/${infUp.version.id}/quarantine-release`)
       .set(carrierOwner)
       .send({ acknowledgeUnscannedRisk: true, reason: 'Force release attempt' })
@@ -1408,6 +1429,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     );
     await server.post(`${api}${mvMeta.uploadPath.replace('/api/v1', '')}`)
       .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('Issuer: PII Carrier v1\nInvoice No: MV-001', 'utf8')).expect(200);
+    cleanNextScan();
     await server.post(`${api}/documents/${mvMeta.document.id}/versions/${mvMeta.version.id}/quarantine-release`)
       .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Release v1 for extraction' }).expect(200);
     await server.post(`${api}/documents/${mvMeta.document.id}/extract`)
@@ -1421,6 +1443,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     );
     await server.post(`${api}${v2Meta.uploadPath.replace('/api/v1', '')}`)
       .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('Issuer: PII Carrier v2\nInvoice No: MV-002', 'utf8')).expect(200);
+    cleanNextScan();
     await server.post(`${api}/documents/${mvMeta.document.id}/versions/${v2Meta.version.id}/quarantine-release`)
       .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Release v2' }).expect(200);
 

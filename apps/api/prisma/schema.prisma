@@ -2473,6 +2473,7 @@ model DataImportJob {
   status         ImportJobStatus   @default(PREVIEWED)
   fileName       String            @db.VarChar(160)
   fileHash       String            @db.Char(64)
+  cleanScanAt    DateTime?         @db.Timestamptz(3)
   idempotencyKey String            @db.VarChar(160)
   mapping        Json              @default("{}")
   totalRows      Int               @default(0)
@@ -2497,6 +2498,7 @@ model DataExportJob {
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   requestedById  String          @db.Uuid
   trustRequestId String?         @db.Uuid
+  includeDocuments Boolean       @default(false)
   status         ExportJobStatus @default(QUEUED)
   storageKey     String?         @db.VarChar(256)
   fileName       String?         @db.VarChar(160)

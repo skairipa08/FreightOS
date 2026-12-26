@@ -52,7 +52,8 @@ import {
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
-import { LocalPrivateStorageProvider } from './storage-provider';
+import { validateFileMagicBytes } from '@freightos/documents';
+import { safeAttachmentName, ClamAvDaemonScanner, ClamAvLocalScanner, UnconfiguredMalwareScanner, LocalPrivateStorageProvider } from './storage-provider';
 import { recordMeterEvent, resolveConfiguredUnitCost } from './unit-economics';
 
 const EXPORT_RETENTION_NOTICE =
@@ -255,6 +256,21 @@ export class DataPortabilityService {
   }
 
   async previewImport(request: ApiRequest, input: z.infer<typeof importPreviewRequestSchema>) {
+    const bytes = Buffer.from(input.base64Content, 'base64');
+    if (!bytes.length || bytes.length > MAX_IMPORT_FILE_BYTES || bytes.toString('base64') !== input.base64Content) {
+      throw new BadRequestException({ code: 'INVALID_FILE_SIZE' });
+    }
+    await this.store.write(request, 'dispatch', async () => {
+      if (input.dataset === 'FINANCE' && !permits(request.scope!.role, 'finance-read')) throw new ForbiddenException();
+    });
+    const mode = this.config?.documents.malwareScannerMode;
+    const scanner = mode === 'CLAMAV_DAEMON' ? new ClamAvDaemonScanner(this.config)
+      : mode === 'CLAMAV_LOCAL' ? new ClamAvLocalScanner(this.config) : new UnconfiguredMalwareScanner();
+    const result = await scanner.scan(bytes, 'application/octet-stream');
+    if (result.scanStatus !== 'CLEAN' || result.quarantined) {
+      await this.audit.denied(request);
+      throw new ForbiddenException({ code: 'CLEAN_SCAN_REQUIRED' });
+    }
     return this.store.write(request, 'dispatch', async (tx, organizationId) => {
       const canReadFinance = permits(request.scope!.role, 'finance-read');
       if (input.dataset === 'FINANCE' && !canReadFinance) throw new ForbiddenException();
@@ -269,17 +285,13 @@ export class DataPortabilityService {
         return serializeImportJob(existingJob);
       }
 
-      const bytes = Buffer.from(input.base64Content, 'base64');
-      if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMPORT_FILE_BYTES) {
-        throw new BadRequestException({ code: 'INVALID_FILE_SIZE', message: 'Dosya boyutu 1 bayt ile 5 MB arasında olmalıdır.' });
-      }
       const fileHash = sha256(bytes);
 
       let parsed;
       try {
         parsed = await parseSpreadsheetBuffer(input.fileName, bytes);
       } catch (err) {
-        const code = err instanceof Error ? err.message : 'PARSE_ERROR';
+        const code = err instanceof Error && /^[A-Z_]{3,64}$/.test(err.message) ? err.message : 'PARSE_ERROR';
         throw new BadRequestException({ code, message: 'Excel/CSV dosyası okunamadı. Şablonu kullanın.' });
       }
 
@@ -504,6 +516,7 @@ export class DataPortabilityService {
           status: 'PREVIEWED',
           fileName: input.fileName.slice(0, 160),
           fileHash,
+          cleanScanAt: result.scannedAt,
           idempotencyKey: input.idempotencyKey,
           mapping: mapping as Prisma.InputJsonObject,
           totalRows: parsed.rows.length,
@@ -531,6 +544,7 @@ export class DataPortabilityService {
         operationConflict('IMPORT_FAILED', 'Başarısız içe aktarma işi onaylanamaz.');
       }
 
+      if (!job.cleanScanAt) operationConflict('CLEAN_PREVIEW_REQUIRED', 'Dosyayı yeniden tarayıp önizleyin.');
       const rows = Array.isArray(job.previewRows) ? (job.previewRows as Array<Record<string, unknown>>) : [];
       let committed = 0;
 
@@ -672,6 +686,7 @@ export class DataPortabilityService {
           organizationId,
           requestedById: request.scope!.userId,
           trustRequestId: input.trustRequestId ?? null,
+          includeDocuments: input.includeDocuments,
           status: 'QUEUED',
           expiresAt: new Date(Date.now() + input.ttlHours * 3_600_000),
         },
@@ -705,7 +720,7 @@ export class DataPortabilityService {
     });
 
     setImmediate(() => {
-      void this.processExportJob(job.id, job.organizationId, true);
+      void this.processExportJob(job.id, job.organizationId, job.includeDocuments);
     });
     return serializeExportJob(job);
   }
@@ -742,7 +757,7 @@ export class DataPortabilityService {
           this.db.financeEntry.findMany({ where: { organizationId }, orderBy: { transactionOn: 'desc' }, take: 5000 }),
           this.db.financialEstimate.findMany({ where: { organizationId }, orderBy: { createdAt: 'desc' }, take: 5000 }),
           this.db.billingEntry.findMany({ where: { organizationId }, orderBy: { createdAt: 'desc' }, take: 1000 }),
-          includeDocuments
+          includeDocuments && job.includeDocuments
             ? this.db.document.findMany({
                 where: { organizationId, status: { in: ['ACTIVE', 'ARCHIVED'] }, anonymizedAt: null },
                 include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
@@ -755,7 +770,10 @@ export class DataPortabilityService {
       const files: DataExportManifest['files'] = [];
       const excludedDocuments: DataExportManifest['excludedDocuments'] = [];
 
+      let remaining = 48 * 1024 * 1024;
       const addFile = (path: string, buf: Buffer, rowCount?: number) => {
+        if (buf.length > remaining || zip.file(path)) throw new Error('EXPORT_LIMIT');
+        remaining -= buf.length;
         zip.file(path, buf);
         files.push({ path, sha256: sha256(buf), sizeBytes: buf.byteLength, ...(rowCount !== undefined ? { rowCount } : {}) });
       };
@@ -860,14 +878,17 @@ export class DataPortabilityService {
       for (const doc of documents) {
         const v = doc.versions[0];
         if (!v) continue;
-        if (v.quarantined || v.scanStatus === 'INFECTED') {
+        if (v.quarantined || v.scanStatus !== 'CLEAN' || !v.storageKey.startsWith(`org/${organizationId}/`)) {
           excludedDocuments.push({ documentId: doc.id, reason: 'QUARANTINED_OR_UNSCANNED' });
           continue;
         }
         try {
+          if (v.sizeBytes > remaining || v.sizeBytes > 10 * 1024 * 1024) throw new Error('EXPORT_LIMIT');
           const docBytes = await this.storage.get(v.storageKey);
-          const safeName = v.originalFileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
-          addFile(`Belgeler/${doc.category}-${doc.id.slice(0, 8)}-${safeName}`, docBytes);
+          if (docBytes.length !== v.sizeBytes || sha256(docBytes) !== v.contentHash
+            || !validateFileMagicBytes(docBytes, v.mimeType).valid) throw new Error('DOCUMENT_INTEGRITY');
+          const safeName = safeAttachmentName(v.originalFileName, v.mimeType);
+          addFile(`Belgeler/${doc.category}-${doc.id}-${safeName}`, docBytes);
         } catch {
           excludedDocuments.push({ documentId: doc.id, reason: 'FILE_UNAVAILABLE' });
         }
@@ -974,9 +995,14 @@ export class DataPortabilityService {
       operationConflict('EXPORT_EXPIRED', 'Dışa aktarma arşivinin indirme süresi dolmuş.');
     }
     const bytes = await this.storage.get(job.storageKey);
+    if (bytes.length !== job.sizeBytes || sha256(bytes) !== job.contentHash) {
+      await this.audit.denied(request, jobId);
+      throw new ForbiddenException({ code: 'EXPORT_INTEGRITY_FAILED' });
+    }
     await this.store.write(request, 'team', async tx => {
       await tx.dataExportJob.update({
-        where: { id: job.id, organizationId },
+        where: { id: job.id, organizationId, status: 'READY', contentHash: job.contentHash,
+          expiresAt: { gt: new Date() } },
         data: { downloadedAt: new Date(), downloadCount: { increment: 1 } },
       });
       await this.audit.record(request, 'DATA_EXPORT_DOWNLOADED', { resourceId: job.id }, tx);

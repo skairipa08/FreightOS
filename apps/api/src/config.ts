@@ -150,8 +150,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   }
   const allowOcrFixture =
     config.NODE_ENV !== 'production' && config.OCR_ALLOW_FIXTURE === 'true';
-  const allowUnscannedQuarantineRelease =
-    config.NODE_ENV !== 'production' && config.DOCUMENTS_ALLOW_UNSCANNED_RELEASE !== 'false';
+  const allowUnscannedQuarantineRelease = false;
   const enforceMandatoryTripDocuments =
     config.NODE_ENV === 'production'
       ? config.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK !== 'false'

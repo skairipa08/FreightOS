@@ -80,6 +80,14 @@ describe('PR-05 Data Portability Helpers', () => {
     assert.equal(csvParsed.rows.length, 2);
   });
 
+  it('SEC-06 rejects malformed CSV and hidden formula prefixes', async () => {
+    for (const text of ['Name,Name\nX,X', 'Name\n"unfinished', ['Name', ...Array(128).fill('X')].join(',')]) {
+      await assert.rejects(parseSpreadsheetBuffer('test.csv', Buffer.from(text)));
+    }
+    assert.equal(sanitizeExcelCell(' \u200b=1+1'), "' \u200b=1+1");
+    await assert.rejects(parseSpreadsheetBuffer('test.csv', Buffer.from([0xff, 0x00])));
+  });
+
   it('sanitizes formula-like strings in exported XLSX buffers', async () => {
     const buf = await buildXlsxBuffer('Test', [{ key: 'note', header: 'Not' }], [{ note: '=CMD|calc' }]);
     const parsed = await parseSpreadsheetBuffer('export.xlsx', buf);
