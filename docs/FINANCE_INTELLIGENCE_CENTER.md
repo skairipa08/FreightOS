@@ -56,6 +56,7 @@ Tek bir birleşik Finans İstihbarat Merkezi (`view=finance`) altında üç tam 
 - **Shipper kanonik agregasyon & değişmezlik:** `overview` (`agreedTotal`, `totalSpending`, `carrierBreakdown`, `corridorBreakdown`, `monthlyTrend`, `overspentBudgets`) ve `carrierComparison` tekil `comparableRows` kuralını kullanır. `FinanceShipmentCost` üzerinde `currency`/`taxBasis` değiştirilemez ve `RECEIVABLE` fatura bağlanamaz.
 - **Fleet & Cash Flow:** Bağımsız `DocumentInvoice (RECEIVABLE)` kayıtları yaşlandırmaya dahil edildi; vadesi eksik faturalar `missingDueDateCount` ve `INVOICE_MISSING_DUE_DATE` ile ayrıldı.
 - **Kabul raporu:** [FINANCE_CENTER_FINAL_ACCEPTANCE.md](FINANCE_CENTER_FINAL_ACCEPTANCE.md).
+- **Bağımsız denetim P0/P1/P2 sertleştirme (`9f35b6f` sonrası):** `MANUAL_EVIDENCE` işaretli fark (`trustedBase.sub(trustedActual)`, `.abs()` kaldırıldı) ve `INVOICE:<id>` kanonik tekilleştirme (`ValueLedgerEvent_active_org_dedupe_uidx` kısmi tekil indeks, 47. migration); `upsertShipmentCost` üzerinden `invoicedAmount` ve `RECONCILED` kapatıldı (`POST /finance/shipper/shipments/:id/reconcile` eklendi); `INVOICE` doğrulaması `DISPUTED` ve yerine fatura konmamış `VOIDED` kayıtları reddeder; `computeMonthlyRoi` dönem-bazlı `missingFxByPeriod` ile `monthlySeries` içinde eksik FX aylarını `FX_UNAVAILABLE`/`null` yapar; Gönderici finansı `actualSpending` (yalnızca faturalanan) ve `committedSpending` (faturasız taahhüt) ile `totalExposure` ayrımını uygular; `discoverCandidates` kanonik `sourceKind:sourceId` anahtarlarını kullanır.
 
 ## 5. Temel Finansal Kurallar & Formüller
 - **Aritmetik:** `decimal.js` (precision `38`, `ROUND_HALF_UP`). Eksik veri asla `0` sayılmaz (`null`, `MISSING_DATA`, `PARTIAL`, `UNAVAILABLE`).
@@ -70,7 +71,7 @@ Tek bir birleşik Finans İstihbarat Merkezi (`view=finance`) altında üç tam 
 - `GET /finance/fleet/{overview,profitability,utilization,cash-flow,fixed-costs,export}`
 - `POST /finance/fleet/fixed-costs` · `PATCH /finance/fleet/fixed-costs/:id/{revise,reversal}`
 - `GET /finance/shipper/{overview,shipments,carriers,budgets,export}`
-- `POST /finance/shipper/{shipments,budgets}` · `PATCH /finance/shipper/budgets/:id`
+- `POST /finance/shipper/{shipments,budgets}` · `POST /finance/shipper/shipments/:id/reconcile` · `PATCH /finance/shipper/budgets/:id`
 - `GET /finance/value-ledger/{events,candidates,monthly-roi,export}`
 - `POST /finance/value-ledger/events` · `POST /finance/value-ledger/events/:id/verify` · `PATCH /finance/value-ledger/events/:id/reversal`
 

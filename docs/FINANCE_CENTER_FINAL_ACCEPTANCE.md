@@ -2,11 +2,12 @@
 
 - **Dal:** `feat/finance-intelligence-center` → `main` (`https://github.com/skairipa08/FreightOS/pull/77`)
 - **Birleştirilen `origin/main`:** `9d56a07` (Admin Console & Founder Analytics, `ADMIN-01..08`, `9` migration) → birleştirme commit'i `21eb81b`
-- **Toplam Migration Sayısı:** **46** (`34` temel + `9` Admin + `3` Finance Intelligence Center; geçmiş checksum'lara dokunulmadı)
+- **Toplam Migration Sayısı:** **47** (`34` temel + `9` Admin + `4` Finance Intelligence Center; geçmiş checksum'lara dokunulmadı)
 - **Eklenen Finance Migration'ları:**
   1. `202612260001_finance_intelligence_center` (35. — `FinanceBudget`, `FinanceShipmentCost`, `PeriodFixedCost`, `ValueLedgerEvent`)
   2. `202612260002_invoice_payments_ledger` (36. — `DocumentInvoicePayment`, `ReceivableInvoice.documentInvoiceId`, `INVOICE_PAYMENT_REVERSED`)
   3. `202612260003_invitation_role_accountant` (37. — `InvitationRole.ACCOUNTANT`)
+  4. `202612310002_value_ledger_active_unique` (47. — `ValueLedgerEvent_active_org_dedupe_uidx` aktif-kayıt kısmi tekil indeksi)
 - **Canlı Dış Veri Kapısı:** `LIVE_DATA_PRODUCTION_GATE=false` (üretim/pilot yayını **NO-GO**)
 
 ## 1. Kanıt Tabanlı Kabul Matrisi
@@ -67,4 +68,24 @@
 - `LIVE_DATA_PRODUCTION_GATE=false` (canlı `TCMB_FX` / HERE / PTV / Open-Meteo).
 - `exceljs@4.4.0 > unzipper@0.10.14` bağımlılık güncellemesi ayrı güvenlik PR'ı olarak ele alınmalıdır.
 - İkincil tablo/form alt başlıklarının kalan Türkçe sabit metinlerinin tam TR/EN/DE sözlüğe taşınması ve satır içi gönderi maliyeti/fatura bağlama modalı opsiyonel cilalamadır.
-- `main` dalına birleştirme kurucu onayı ve son GitHub Actions CI doğrulamasına tabidir.
+## 6. Bağımsız Denetim Düzeltmeleri (P0/P1/P2 Remediation — `9f35b6f` sonrası)
+
+> **Not:** Önceki Codex incelemesi kullanım limiti nedeniyle tamamlanamamıştır ve başarılı bir bağımsız inceleme olarak sunulmaz. Aşağıdaki düzeltmeler doğrudan bağımsız kaynak-kod/görsel denetim bulgularına karşı uygulanmış ve gerçek PostgreSQL + Playwright testleriyle doğrulanmıştır.
+
+| Bulgu | Öncelik | Düzeltme | Kanıt / Test |
+| --- | --- | --- | --- |
+| `MANUAL_EVIDENCE` `.abs()` ile zararı tasarrufa çevirme | **P0** | İşaretli fark `trustedBase.sub(trustedActual)`; `<= 0` reddi (`VERIFICATION_LOSS_NOT_SAVING`), `ACTIVE PAYABLE` fatura, `RECONCILED` gönderi maliyeti, kur/vergi bazı/tutar doğrulaması | `finance-value-ledger.ts`, `finance-intelligence.integration.test.ts` |
+| `MANUAL_EVIDENCE` dedupe bypass & rastgele `sourceId` | **P0** | `sourceId === evidenceInvoiceId` (veya belge-taslağında `evidenceDocumentId`), kanonik `INVOICE:<id>` anahtarı (`INVOICE` alias çakışmasını engeller), `ValueLedgerEvent_active_org_dedupe_uidx` kısmi tekil indeks (`47.` migration), `P2002` → `409` | `202612310002_value_ledger_active_unique`, eşzamanlı `Promise.allSettled` testi |
+| `BOOKING` sahte benchmark / manuel `invoicedAmount` / doğrudan `RECONCILED` | **P0** | `upsertShipmentCostSchema.status`'ten `RECONCILED` kaldırıldı; `invoicedAmount` yalnızca `DocumentInvoice`/tahsis üzerinden türetilir; para birimi bypass kaldırıldı; `POST /finance/shipper/shipments/:id/reconcile` eklendi; `BOOKING` doğrulaması `VERIFIED` `evidenceDocumentId` + `ACTIVE PAYABLE` fatura + `RECONCILED` ister | `finance-shipper.ts`, `finance-intelligence.ts`, `finance-intelligence.integration.test.ts` |
+| `INVOICE` çözülmemiş `DISPUTED` veya yalın `VOIDED` doğrulaması | **P0** | `DISPUTED` ve yerine fatura konmamış `VOIDED` reddedilir; `REPLACEMENT_INVOICE`, `CREDIT_NOTE` veya doğrulanmış `correctionDocumentId` zorunludur | `finance-value-ledger.ts`, adversarial entegrasyon testi |
+| Yetkili tarihler ve dönem-bazlı eksik FX ROI | **P1** | `BOOKING`, `PILOT_DECISION`, `MANUAL_EVIDENCE`, `INVOICE`, `WAIT_DISPUTE`, `BILLING_ENTRY` tarih/dönemleri kaynak kayıtlardan türetilir (geriye dönük tarihleme engelli); `PILOT_DECISION` `entrySignature` tazeliği denetlenir; `computeMonthlyRoi` dönem-bazlı `missingFxByPeriod` ile etkilenen aylarda `roiPct: null`, `roiStatus: 'FX_UNAVAILABLE'` döndürür | `finance-intelligence-rules.ts`, `finance-intelligence.unit.test.ts` |
+| Gönderici fiili harcama vs faturasız taahhüt (₺45.000) & taşıyıcı paydası | **P1** | `actualSpending` (`totalSpending`) = yalnızca faturalanan (`0,00 ₺`); `committedSpending` = faturasız taahhüt (`45.000,00 ₺`); `totalExposure` = `45.000,00 ₺`; ayrı grafikler; bütçe/taşıyıcı/koridor/export ayrımı; ortalama paydası yalnızca `invoicedShipmentCount` / `invoicedTonnes` | `finance-shipper.ts`, `finance-shipper-views.tsx`, `shipper-finance-dark-1440x900.png` |
+| `discoverCandidates` kategori-ekli dedupe anahtarları | **P2** | `ROUTE_SNAPSHOT:<id>`, `WAIT_DISPUTE:<id>`, `BOOKING:<id>` kanonik anahtarları `recordEvent` ile hizalandı; yalnızca `reversedAt: null` kayıtlar `alreadyRecorded` sayılır | `finance-value-ledger.ts`, aday entegrasyon testi |
+| `exceljs@4.4.0 > unzipper@0.10.14` (`GHSA-2756-j7rr-9464`) | **High** | `pnpm.overrides` ile `exceljs@4.4.0>unzipper: 0.12.5` yükseltmesi; `EXCEL_OK 7480` doğrulandı; `pnpm audit --prod --audit-level=low` sonucunda **0 high**, yalnızca **1 moderate** (`uuid@8.3.2`, `GHSA-w5hq-g745-h8pq`) kaldı | `package.json`, `pnpm-lock.yaml` |
+
+### Güncellenen Doğrulama Kanıtları (Bu Düzeltme Oturumu)
+
+- **Önceki `9f35b6f` GitHub Actions `Quality`:** Push [`51993702585`](https://github.com/skairipa08/FreightOS/actions/runs/51993702585) **`success`**, PR [`51993705331`](https://github.com/skairipa08/FreightOS/actions/runs/51993705331) **`success`**
+- **Yerel doğrulama:** `pnpm build` (**8/8**, `web` `58/58`) **PASS**, `pnpm typecheck` (**12/12**) **PASS**, `pnpm lint` (**2/2**) **PASS**, `pnpm test` (`3/3 + 201/201`) **PASS**, ExcelJS export (`EXCEL_OK 7480`) **PASS**, `node scripts/test-upgrade.cjs` (**47/47** clean + `35→36` + `origin/main 43→47`) **PASS**, `finance-intelligence.integration.test.js` (**12/12**) **PASS**, `finance`/`documents`/`admin-06` entegrasyon (**16/16**) **PASS**, `node scripts/test-database.cjs browser` (**11/11**, `consolidation` `12.3s`, `finance-center` `5.0s`, `finance` `6.9s`) **PASS**.
+- **Tamamlanma oranı (değişmedi — dürüst kapsam):** Yerel fonksiyonel **`%94.1` (`16/17`)**, toplam planlanan kapsam **`%88.9` (`16/18`)**, dış üretim hazırlığı **`BLOCKED / NO-GO`** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Kalan açık maddeler:** `exceljs@4.4.0 > uuid@8.3.2` (`GHSA-w5hq-g745-h8pq`, moderate), 2 `PARTIAL` UX/i18n maddesi, `LIVE_DATA_PRODUCTION_GATE=false` ve yeni push için GitHub Actions CI sonucu.
