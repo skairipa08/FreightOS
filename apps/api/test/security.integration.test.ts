@@ -33,6 +33,7 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   const a = await person();
   const b = await person();
   process.env.BILLING_ADMIN_USER_IDS = [a.id, b.id].join(',');
+  process.env.ADMIN_JOBS_USER_IDS = [a.id, b.id].join(',');
   const org = await db.organization.create({
     data: {
       name: 'Synthetic security team',
@@ -68,6 +69,8 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
       .send(body);
   const dashboard = () => http.get(api + '/billing/admin').set(alice);
   await dashboard().expect(403);
+  const monitor = () => http.get(api + '/admin/overview').set(alice);
+  await monitor().expect(403);
   await http
     .get(security + 'status')
     .set({ ...alice, 'X-Organization-Id': randomUUID() })
@@ -90,6 +93,47 @@ test('MFA challenge, recovery, device alerts, tenant isolation and approval cons
   await post('challenge', { code, password }).expect(403);
   await post('enroll', { password }).expect(409);
   await dashboard().expect(200);
+  const foreign = await db.organization.create({ data: { name: 'Other synthetic tenant' } });
+  await monitor().set('X-Organization-Id', foreign.id).expect(404);
+  process.env.BILLING_ADMIN_USER_IDS = b.id;
+  await monitor().expect(403);
+  process.env.BILLING_ADMIN_USER_IDS = [a.id, b.id].join(',');
+  process.env.ADMIN_JOBS_USER_IDS = [a.id, b.id].join(',');
+  const publishedAt = new Date(Date.now() - 86400000);
+  const fixtures = Array.from({ length: 6 }, (_, i) => ({
+    id: randomUUID(), organizationId: i === 5 ? foreign.id : org.id, publishedAt,
+    originCity: 'Bursa', destinationCity: 'Ankara', originCountry: 'TR', destinationCountry: 'TR',
+    title: 'Çelik sac', category: 'Sanayi', weightKg: 1234, mode: 'FTL', currency: 'TRY',
+    price: '1234.51', pickupStart: new Date(Date.now()+86400000), deadline: new Date(),
+    terms: {}, status: 'PUBLISHED' as const,
+  }));
+  await db.marketplaceListing.createMany({ data: fixtures });
+  const listingId = fixtures[0].id;
+  await db.marketplaceListing.update({ where: { id:listingId }, data: { version: 2 } });
+  await db.freightBid.create({data:{id:randomUUID(),listingId,carrierId:foreign.id,
+    listingVersion:2,version:3,authorParty:'CARRIER',terms:{},validUntil:new Date()}});
+  await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
+  await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
+  const observed = await monitor().expect(200);
+  assert.equal(observed.body.rows.length,1);
+  const [row] = observed.body.rows;
+  assert.equal(row.n,5);
+  assert.equal(row.kg,6170);
+  assert.equal(row.rate,'1234.51');
+  assert.equal(row.product,'Metal ve maden · Çelik sac ve rulo');
+  assert.equal(row.productCode,'METAL.CELIK_SAC');
+  assert.equal(row.offers,1);
+  await http.post(api+'/admin/workbook').set(alice)
+    .send({city:'Bursa',product:'Metal ve maden · Çelik sac ve rulo',vehicle:'',month:'',q:''})
+    .expect('Content-Type',/spreadsheetml/).expect(201);
+  await db.marketplaceListing.update({where:{id:listingId},data:{publishedAt:new Date('2010-01-01T00:00:00Z')}});
+  await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
+  await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
+  await db.marketplaceListing.delete({where:{id:fixtures[1].id}});
+  await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
+  await http.post(api+'/admin/jobs/process-outbox').set(alice).send({}).expect(201);
+  assert.deepEqual((await monitor().expect(200)).body.rows,[]);
+  assert.deepEqual(await db.$queryRaw`SELECT listing FROM fie_publication_v1 WHERE listing=${fixtures[1].id}::uuid`,[]);
   const second = await login(a.email);
   await post('challenge', { password, code: verified.body.codes[0] }, second).expect(201);
   await post('challenge', { password, code: verified.body.codes[0] }, second).expect(403);

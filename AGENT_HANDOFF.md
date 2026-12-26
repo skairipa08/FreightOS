@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Antigravity |
-| Model | Gemini |
-| Aktif sprint | MAIN CONSOLIDATION (`origin/ld_fix_03_economic_closure` `dbd0d00` → `main`) |
-| Aktif Git dalı | `integration/main-consolidation-20261220` |
-| Başlangıç commit'i | `065dfd6` (`origin/main`) + `dbd0d00` (`origin/ld_fix_03_economic_closure`, PR #42) |
-| Son checkpoint commit'i | `integration/main-consolidation-20261220` (doğrulanmış `returnCompare` canlı dinamik bağlam + PR merge) |
-| Görev başlangıç zamanı | 2026-12-20T20:41:59+03:00 |
-| Son güncelleme zamanı | 2026-12-20T20:52:30+03:00 |
-| Görev durumu | AVAILABLE |
-| Aktif çalışma alanı | `D:\FreightOS` (`main` dalına senkronize) |
-| Sonraki görev | Ticari/hukuki NO-GO kapılarının kapanışı (`LIVE_DATA_PRODUCTION_GATE=false`), canlı API anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo ticari onayı) ve ayrı birleştirilmemiş dalların (`kratos-lead-engine`, `global_localization_turkish_policy`, `integration/master-stabilization-v1`) gerekirse ayrı PR'larla değerlendirilmesi. |
+| Aktif ajan | Codex |
+| Model | GPT-6 |
+| Aktif sprint | ADMIN-01 |
+| Aktif Git dalı | codex/admin-01 |
+| Başlangıç commit'i | 2826ee7 |
+| Son checkpoint commit'i | e43460b |
+| Görev başlangıç zamanı | 2026-12-24T17:53:53.177455+03:00 |
+| Son güncelleme zamanı | 2026-12-24T18:12:38.136992+03:00 |
+| Görev durumu | REVIEW_REQUIRED |
+| Aktif çalışma alanı | D:/fos-admin |
+| Sonraki görev | Review draft #66 and remaining coverage in docs/ADMIN-01.md |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -828,3 +828,169 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Korunan birleştirilmemiş dallar:** `origin/codex/kratos-lead-engine` (`431a13d` — önceki `bfed75a` kaydı güncellendi), `origin/global_localization_turkish_policy` (`e64ff41`), `origin/integration/master-stabilization-v1` (`bf3a553`).
 - **Doğrulama:** `pnpm build` (8/8, `web` 55/55), `pnpm typecheck`, `pnpm lint`, `pnpm test` (`185/185`), `format-tr.unit.test.mjs` (`1/1`), Python Valhalla (`9/9`) **PASS**. Docker Linux motoru kapalı olduğundan yerel Docker Valhalla/DB/E2E çalıştırılmadı.
 - **Kapı durumu:** `LIVE_DATA_PRODUCTION_GATE=false`, ticari yayın kararı **NO-GO**. Ayrıntılar: [FINAL-INTEGRATION-20261221.md](docs/audits/FINAL-INTEGRATION-20261221.md).
+
+### 2026-12-24T18:12:38.136992+03:00 · Codex · ADMIN-01 · REVIEW_REQUIRED
+
+D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. Draft PR #66. See [validation and open scope](docs/ADMIN-01-REPORT.md). No deployment or gate changes.
+
+
+### 2026-12-25T21:55:00+03:00 · Antigravity · ADMIN-01-FIX · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-01` (`65c7209` → ADMIN-01-FIX) → [Taslak PR #66](https://github.com/skairipa08/FreightOS/pull/66). `main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı.
+- **Kapsam:** `202612250001_admin_fie_fix` (değişmez gözlem anlık görüntüleri, idempotent yaşam döngüsü olayları, artımlı `fie_daily_rollup_v2`, silme yayılımı, `fie_dictionary_history_v2`, `fie_external_benchmarks_v1`), 14 kategori / 128 alt kategorili Türkçe ürün taksonomisi (`fie-taxonomy.ts`), çevrimdışı TÜİK/Eurostat/KGM adaptörleri (`fie-public-adapters.ts`), ayrı yetkili platform geneli `k >= 5` + fark korumalı analitik (`platform-overview`), rızalı GPS okuma (`gps-observations`), mutabakat ve operasyon panelleri, `İlan / Ton` geçişli yönlü harita ve sentetik 1920×1080 / 1440×900 ekran görüntüleri (`docs/screenshots/admin-01-fix/`).
+- **Doğrulama:** `pnpm build` PASS (57 rota), `pnpm typecheck` PASS, `pnpm lint` PASS (0 hata), `pnpm test` `189/189` PASS, migration `36/36` (`freightos` + `freightos_test`), `security.integration.test.js` + `admin-fie-fix.integration.test.js` `2/2` PASS, `tests/e2e/admin.spec.ts` `2/2` PASS.
+- **Açık sınırlar:** Aktif rezervasyon/sefer `1:1` kısıtı nedeniyle çok bacaklı kısmi teslim senaryosu şema genişlemesini bekler; canlı ticari GPS, PTV/HERE, kurumsal SaaS MRR/ARR ve `LIVE_DATA_PRODUCTION_GATE` kapalıdır. Ayrıntılar: [docs/ADMIN-01-FIX-REPORT.md](docs/ADMIN-01-FIX-REPORT.md).
+- **Sonraki adım:** Kullanıcı incelemesinin ardından `ADMIN-02` (Veri ve Finansal Temel) sprintine geçilebilir.
+
+
+### 2026-12-25T23:25:00+03:00 · Antigravity · ADMIN-02 · REVIEW_REQUIRED
+
+- **Dal / Bağımlılık:** `codex/admin-02` (`1f67edf` → ADMIN-02, PR #66 bağımlı taslak PR). `main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı.
+- **Kapsam:** `202612260001_admin_02_foundation` ileri migration'ı (uygulanmış checksum'lar korundu), `A02-01..05` P0 kapatmaları, `admin_domain_events_v1`, çift taraflı `corp_*` kurumsal finans defteri, `admin-saas-metrics.ts`, `admin-vehicle-taxonomy.ts`, `admin-foundation.ts`, `fie-analytics.ts` (outbox worker + per-metric privacy + true daily grain), sunucu tarafı UI filtreleri ve testler.
+- **Doğrulama:** Migration `37/37`, `pnpm build`/`typecheck`/`lint` PASS, `pnpm test` `191/191` PASS, hedefli entegrasyon `3/3` PASS (`security`, `admin-fie-fix`, `admin-02`), `tests/e2e/admin.spec.ts` `2/2` PASS.
+- **Ayrıntılar:** [docs/ADMIN-02-REPORT.md](docs/ADMIN-02-REPORT.md).
+
+
+### 2026-12-25T23:40:00+03:00 · Antigravity · ADMIN-03 · REVIEW_REQUIRED
+
+- **Dal / Bağımlılık:** `codex/admin-03` (`658d552` → ADMIN-03, PR #69 üzerine yığılı taslak PR). `main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı.
+- **Başlatıcı:** `D:\fos-admin\START_ADMIN.cmd` / `STOP_ADMIN.cmd` → `http://localhost:3009/admin?demo=1` ve `http://localhost:3009/admin` (API `35781`, PostGIS `55781`).
+- **Doğrulama:** Migration `38/38`, `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, hedefli entegrasyon `4/4` (`security`, `admin-fie-fix`, `admin-02`, `admin-03`), admin Playwright E2E `2/2`, sınırlı benchmark 200 ilan (`ingest 130ms`, `outbox 79ms`, `query 8ms`).
+- **Ayrıntılar:** [docs/ADMIN-03-REPORT.md](docs/ADMIN-03-REPORT.md).
+
+
+### 2026-12-25T23:55:00+03:00 · Antigravity · ADMIN-04 · REVIEW_REQUIRED
+
+- **Dal / Bağımlılık:** `codex/admin-04` (`b3d1ace` → ADMIN-04, PR #70 üzerine yığılı taslak PR). `main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı.
+- **Ana kök başlatıcıları:** `D:\FreightOS\{START,STOP,STATUS}_ADMIN.cmd` → `D:\fos-admin` (`3009` / `35781` / `55781`, ana `3000` korundu).
+- **Doğrulama:** Migration `39/39`, `pnpm build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `5/5`, Playwright admin E2E `2/2`, 1.000 ilan / 5 kiracı benchmark (`ingest 402ms`, `outbox 90ms`, `P50 0.63ms`, `P95 2.23ms`).
+- **Ayrıntılar:** [docs/ADMIN-04-REPORT.md](docs/ADMIN-04-REPORT.md).
+
+
+### 2026-12-26T00:05:00+03:00 · Antigravity · ADMIN-05 · REVIEW_REQUIRED
+
+- **Dal / Yığın:** `codex/admin-05` (`c48bc52` → ADMIN-05, PR #71/#70/#69/#66 üzerine yığılı final taslak PR). `main` dalına birleştirme veya kapı aktivasyonu yapılmadı.
+- **Karar:** Yerel Admin Kabulü **Koşullu GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Doğrulama:** Migration `40/40`, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `6/6`, admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000` korundu).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T00:35:00+03:00 · Antigravity · ADMIN-05-FIX · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`c92912c` → ADMIN-05-FIX) → mevcut taslak **PR #72** (`main` dalına birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan P0 Bulguları:** `F01` (gerçek `>= 3` noktalı `RouteSnapshot` GeoJSON segmentleri, demo/2-nokta hariç, `maplibre-atlas.tsx` `Gerçek Rota` vs isteğe bağlı `Şematik OD`), `F02` (ortak Decimal `queryValidatedReconciliation` + idempotent `2400 -> 4000` `recognize-deferred`), `F03` (`202612300001_admin_05_fix` çalışma zamanı `freightos.app_env` `is_test` + `fie_purge_expired_retention_v1()`), `F04` (`signals` son kapalı ay + `FRESH` kalp atışı/backlog yaşı + `SAVEPOINT` enjekte trigger rollback testi + `data-quality` birleştirme), `F05` (platform `page > 1` 400 + UI devre dışı + kanonik `filter_hash` + ayrık `truncated`/`hasSuppressedData` + 5+ kurum metrik bazlı bastırma).
+- **Doğrulama:** Migration `41/41` (`freightos` + `freightos_test`), `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, admin entegrasyon `7/7` (`admin-05-fix`, `admin-05`, `admin-04`, `admin-03`, `admin-02`, `admin-fie-fix`, `security`), Playwright `tests/e2e/admin.spec.ts` `2/2`, `D:\FreightOS\STATUS_ADMIN.cmd` (`3000 DINLIYOR`), ekran görüntüsü `docs/screenshots/admin-05-fix/maplibre-real-vs-schematic.png`.
+- **CI Durumu:** PR #71 (`c48bc52`): Quality 2/2 `SUCCESS`. PR #72 (`a0882a7`): Quality 2/2 `SUCCESS`.
+- **Karar:** Yerel Admin Kabulü **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T02:20:00+03:00 · Antigravity · ADMIN-05-FIX2 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`a0882a7` → `1a957b3`, PR #72, Quality **2/2 `SUCCESS`**).
+- **Kapatılan P0 Bulguları:** `F06` (`missingCurrency` + büyük/küçük harf/boşluk normalizasyonu), `F07` (gerçek `routing.ts` `LIVE_PROVIDER` allowlist + `VERIFIED_TRUCK_ROUTE` + collinear/koordinat reddi + `fixture-road` sahte pozitifin kaldırılması), `F08` (`Database` `withAppEnvOption` havuz-güvenli GUC + `OperationsStore.write()` `set_config` + `POST /admin/domain-events` `ade_env_is_test_v1()` sızıntı kapatma), `F09` (`202612300002_admin_05_fix2` kısmi indeks + `FOR UPDATE SKIP LOCKED` sınırlı `fie_purge_expired_retention_v2(200)` + `FieOutboxWorker.tick()` otomatik çağrı), `F10` (temiz kurtarma turunda `last_error = NULL` temizliği + aktif hata koruma).
+- **Doğrulama:** Migration `42/42` (`freightos` + `freightos_test`), `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, admin entegrasyon `7/7`, Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T03:15:00+03:00 · Antigravity · ADMIN-05-FIX3 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`1a957b3` → `0408305`, PR #72, Quality **2/2 `SUCCESS`**).
+- **Kapatılan Bulgular:** `F11` (`@freightos/contracts` `financeCurrency` enum + `unsupportedCurrency`), `F12` (`verifyCustomGatewayProvenance()` + `CUSTOM` doğrulanana kadar hariç; açık etiketli `sanitized-route-contract.fixture.json`, canlı yakalama `BLOCKED_EXTERNAL_PROVIDER`), `F13` (DB/yanıt/alternatif/bacak tam eşitliği ve sessiz fallback yasağı), `F14` (kalan `FAILED` outbox satırlarında — `attempts >= 5` ve gecikmeli `next_attempt_at > now()` — `last_error`/`DEGRADED` koruma), `F15` (çakışan `freightos.app_env` URL seçeneklerini temizleyen ve `%20` kodlayan `withAppEnvOption()`).
+- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, entegrasyon `8/8`, Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T03:25:00+03:00 · Antigravity · ADMIN-05-FIX4 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`0408305` → `7fe49e5`, PR #72, Quality **2/2 `SUCCESS`**).
+- **Kapatılan Bulgular:** `F16/F17` (`CustomRoutingAdapter.calculateTruckLeg()` + `TruckRoutingEngine` gerçek çalışma zamanı kimlik/dataset/manifest/hex-checksum/lisans doğrulaması, `routeProvenanceEvidenceSchema` kalıcılığı, fail-closed `UNAVAILABLE`), `F18` (`null` dâhil tam `selectedAlternativeId` eşitliği ve belirsiz `isRecommended` reddi), `F19` (`routeCalculateResponseSchema.parse()` onaylı `FIXTURE_SYNTHETIC` sözleşme fixture'ı; sentetik `HERE/PTV + LIVE_PROVIDER` kaldırıldı; canlı ticari yakalama `BLOCKED_EXTERNAL_PROVIDER`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T03:45:00+03:00 · Antigravity · ADMIN-05-FIX5 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`7fe49e5` → ADMIN-05-FIX5) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan Bulgular:** `F20` (`config.ts`/`routing.ts` out-of-band güven çıpaları `CUSTOM_ROUTING_EXPECTED_*`, eksik çıpa fail-closed `UNAVAILABLE`, genel `COMMERCIAL_LICENSED`/`ENTERPRISE_LICENSED` reddi), `F21` (her bacakta `provenanceEvidence`, çok bacaklı veri seti değişimi reddi `MULTI_LEG_PROVENANCE_MISMATCH`), `F22` (`routeCalculateResponseSchema.safeParse()` ve eksik/boş/yanlış tipli `selectedAlternativeId` reddi).
+- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`F01..F22`), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`), `SECRET_SCAN_CLEAN`.
+- **Karar:** Yerel Admin Kabulü **GO (yeni HEAD CI doğrulanmalı)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T04:40:00+03:00 · Antigravity · ADMIN-05-FIX6 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`1f5f0ed` → ADMIN-05-FIX6, önceki HEAD Quality **2/2 `SUCCESS`**: `51872275561`, `51872282914`) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan Bulgular:** `F23` (`CUSTOM_ROUTING_ALLOWED_LICENSES` sabit lisans kaydının dışına genişletilemez; `CONFIGURED_LICENSE_NOT_PERMITTED` + `reasons.length === 0` `trustAnchorVerified` koşulu), `F24` (üçlü güven çıpası `gatewayIdentity`/`datasetId`/SHA-256 `datasetChecksum` zorunlu; gerçek `readConfig()` → `RoutingService` testi), `F25` (`/truck-routes` ↔ `/health`+`/provenance` TOCTOU `datasetId`/`SHA-256`/`datasetVersion` bağ doğrulaması ve bacaklar arası `datasetVersion` eşitliği), `F26` (64-hex SHA-256 zorunlu; MD5 yalnızca bilgilendirici), `F27` (uzak `CUSTOM` ağ geçitlerinde HTTPS zorunluluğu, `allowInsecureLoopback` fail-closed `false`, remote HTTP bearer-token engeli) + `.env.example` güncellemesi.
+- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), `@freightos/routing` typecheck PASS, worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29` alt test: `ld02-custom-valhalla.unit` `4/4`, `routing.unit` `15/15`, `admin-05-fix` `1/1` `F01..F27`, `admin-05..02` `4/4`, `admin-fie-fix` `1/1`, `security` `1/1`, `sprint-fix-04-closure` `3/3`), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı yaşam döngüsü PASS (`3000`/`3001` korundu), `NO_SECRET_MATCHES`.
+- **Karar:** Yerel Admin Kabulü **GO (yeni HEAD CI doğrulanmalı)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T04:55:00+03:00 · Antigravity · ADMIN-05-FIX7 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`a5c8305` → ADMIN-05-FIX7, önceki HEAD Quality **2/2 `SUCCESS`**: `51878276062`, `51878282222`) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan Bulgular:** `F28` (`build_dataset.py` ve `gateway.py` değişmez `datasetVersion`, 64-hex `osmSha256` ve kilitli `/truck-routes` sözleşmesi), `F29` (`/health` + `CustomGatewayHealth` + `providers.ts` `osmSha256`, `verifyCustomGatewayProvenance()` yalnızca `osmSha256` alanlarını doğrular; `osmMd5` bilgilendirici), `F30` (manifest/activePointer/health/route tam `datasetVersion` eşitliği; bağımsız onay olmadan rota sürümü reddedilir), `F31` (`ADMIN-05-REPORT.md`, `AGENT_HANDOFF.md`, `FEATURE_STATUS.md`, `PROJECT_STATUS.md`, `CHANGELOG.md` ve PR #72 güncellemesi).
+- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), Python gateway `11/11` (`0.614s`), worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29` alt test; gerçek Python `gateway.py` → `CustomRoutingAdapter` → `TruckRoutingEngine` testi dâhil), Playwright `tests/e2e/admin.spec.ts` `2/2` (`3.8s`), başlatıcı yaşam döngüsü PASS (`3000`/`3001` korundu, `3009`/`35781` serbest), `NO_SECRET_MATCHES`.
+- **Karar:** Yerel Admin Kabulü **GO (yeni HEAD CI doğrulanmalı)** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T05:15:00+03:00 · Antigravity · ADMIN-05-FIX8 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`2314974` → ADMIN-05-FIX8, önceki HEAD Quality **2/2 `SUCCESS`**: `51880348194`, `51880351939`) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan Bulgular:** `F32` (kanonik routing artifact SHA-256 manifesti `artifactFiles`/`artifactSha256`, `activate_dataset`/`rollback_dataset`/`GatewayState.reload()` gerçek dosya baytı doğrulaması, güven çıpasının `artifactSha256` alanına bağlanması ve kaynak PBF `osmSha256`'nın bilgilendirici ayrımı, `.env.example` güncellemesi), `F33` (sıkı boş olmayan string `health.datasetVersion` ve 4'lü tam eşitlik), `F34` (rapor/FEATURE_STATUS/PROJECT_STATUS/CHANGELOG/AGENT_HANDOFF/PR #72 senkronizasyonu; stub-actor HTTP gateway sözleşme testleri ile gerçek Valhalla 3.9.3 çalışma zamanı testi açıkça ayrıldı).
+- **Doğrulama:** Migration `42/42` eşit, `pnpm build`/`typecheck`/`lint` PASS (0 hata), Python gateway (`stub actor`) `11/11` (`0.679s`), worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29`: `admin-05-fix` `F01..F33` stub-actor HTTP sözleşme + `sprint-fix-04-closure` gerçek yerel Valhalla 3.9.3 testi dâhil), Playwright `tests/e2e/admin.spec.ts` `2/2` (`4.0s`), başlatıcı yaşam döngüsü PASS (`3000`/`3001` korundu, `3009`/`35781` serbest), `NO_SECRET_MATCHES`.
+- **CI Durumu:** `73174fe` Quality **2/2 `SUCCESS`** (`51882132481`, `51882137726`).
+- **Karar:** Yerel Admin Kabulü **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-05-REPORT.md](docs/ADMIN-05-REPORT.md).
+
+
+### 2026-12-26T05:35:00+03:00 · Antigravity · ADMIN-05 Phase A (F35..F38) · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-05` (`73174fe` → Phase A `F35..F38`) → mevcut taslak **PR #72** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapatılan Bulgular:** `F35` (`_scan_dir_safe` non-following traversal: symlink dizin/dosya, kırık symlink, özel dosya girişleri ve beklenmeyen dosyalar reddedilir), `F36` (`mjolnir.tile_dir` katı doğrulama; mutlak yol, `../` ve bozuk yapılandırma reddedilir), `F37` (paylaşılan kanonik `resolve_contained_dataset_dir()` + `is_relative_to()`; kardeş dizin önek karışıklığı `/data` vs `/data-evil` engellendi), `F38` (`73174fe` Quality **2/2 `SUCCESS`** bağlantılarıyla tüm rapor/handoff belgeleri senkronize edildi).
+- **Doğrulama:** Python gateway (`stub actor`) **12/12 PASS**; `4f45ef8` uzak Quality CI **2/2 `SUCCESS`** (`51884096346`, `51884102793`).
+
+
+### 2026-12-26T05:45:00+03:00 · Antigravity · ADMIN-06 · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-06-founder-analytics` (taban: `codex/admin-05` `4f45ef8` / PR #72) → stacked draft **PR #73** (`main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Kapsam:** `202612310001_admin_06_membership_history` (43. migration; append-only `admin_membership_history_v1`), çift-yetkili/MFA `GET /api/v1/admin/founder-analytics`, `/admin/analytics` (12 KPI, 12 SVG/CSS grafik, detay tabloları, öz-denetim, metodoloji), ekran görüntüleri (`docs/screenshots/admin-06/`).
+- **İnceleme Düzeltmeleri:** (1) `LEFT JOIN` para birimi sızıntısı (`999 EUR` → `TRY`), `revMonthly` kurucu-fonlu gider ve `founderFinancing` `2800`/`3000` muhasebe hataları düzeltildi; (2) `"current"` etiket kırpılması, Grafik 12 oranı, `padR` ve tablo genişlikleri düzeltildi.
+- **Doğrulama:** Migration `43/43`, `build` (web 58/58), `typecheck` 12/12, `lint` 0 hata, Python `12/12`, worker `3/3`, API unit `192/192`, 11 hedefli paket (`30/30`), Playwright E2E `4/4` (cila sonrası `admin-analytics` `2/2`), başlatıcı PASS (`3000`/`3001` korundu), `NO_SECRET_MATCHES`.
+- **Karar:** Yerel inceleme **GO** · Üretim/Pilot **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-06-REPORT.md](docs/ADMIN-06-REPORT.md).
+
+
+### 2026-12-26T14:46:00+03:00 · Antigravity · ADMIN-07 Founder Analytics & Financial Command Center · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-06-founder-analytics` → mevcut taslak **PR #73** (`codex/admin-05` tabanı korundu; `main` birleştirme, dağıtım veya kapı aktivasyonu yapılmadı).
+- **Yapılanlar:** 21st.dev MCP (`id 33507` Layro Charts & KPI Cards) yapısından esinlenerek FreightOS tasarım token'larıyla 7 sekmeli `/admin/analytics` arayüzü (`types.ts`, `charts.tsx`, `analytics.css`, `page.tsx`), `founder-analytics-v2` API (`environment`, `NO_DATA`, üyelik/segment mutabakatı, `yoy`, `waterfall`, `bySource`/`byCustomer`, `bySupplier`/`paidVsUnpaid`/`byMonthByAccount`, `otherCurrenciesBreakdown`, `cohortRetention`, `newVsReturning`, `churn`) ve genişletilmiş güvenlik/finans testleri tamamlandı.
+- **Doğrulama:** Migration `43/43` eşit (`freightos` boş `0` satır, `freightos_test` test fikstürleri); `api tsc` / `api lint` PASS; `web build` **58/58** / `eslint src/app/admin/analytics/` PASS; `admin-06-founder-analytics.integration.test.js` **PASS** (bayat MFA `403` ve devre dışı admin `401` dâhil); Playwright `admin-analytics.spec.ts` **3/3 PASS** (`1440×900`, `1920×1080`, `390×844` yatay taşma yok); `CLEAN_NO_UNSAFE_SINK`.
+- **Karar:** Yerel geliştirme & inceleme **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-07-REPORT.md](docs/ADMIN-07-REPORT.md).
+
+
+### 2026-12-26T15:08:00+03:00 · Antigravity · ADMIN-08 Final Admin Console & Consolidation · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-final-console` (`origin/main` üzerine `ADMIN-01..07` tam doğrusal zincir) → tek final PR (`main`'e birleştirme, dağıtım veya kapı aktivasyonu yapılmadı). PR #67/#68 ve diğer worktree'lere dokunulmadı.
+- **Yapılanlar:** `/admin` ve `/admin/analytics` tek birleşik kenar çubuklu konsolda (10 gerçek modül, erişilebilir mobil çekmece, lazy-loaded 7 sekmeli `FounderAnalyticsView`, `/admin/analytics` sorgu korumalı redirect) birleştirildi. `qtd` dönemi, `marginReconciliation` (`44.23%` tahakkuk vs `35.56%` MRR paydaları), `financialReconciliation` (`Prisma.Decimal`), `BigInt` kuruş bazlı `AR - AP` ve `Decimal` sıralama eklendi.
+- **Doğrulama:** Migration **43/43** eşit (`freightos` boş, `freightos_test` fikstür); API `tsc`/`lint`/birim+entegrasyon **6/6 PASS**; Web `eslint`/`next build` **58/58**; Playwright E2E `admin.spec.ts` + `admin-analytics.spec.ts` **5/5 PASS** (4 viewport + mobil çekmece + `NO_DATA` + `403`); `CLEAN_NO_UNSAFE_SINK`.
+- **Karar:** Final PR incelemesi **GO** · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-08-REPORT.md](docs/ADMIN-08-REPORT.md).
+
+
+### 2026-12-26T15:36:00+03:00 · Antigravity · ADMIN-08-FIX Independent Audit Corrections · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-final-console` → mevcut taslak **PR #76** (`main`'e birleştirme, dağıtım veya kapı aktivasyonu yapılmadı). Superseded PR **#66** (ve `#69–#73`) kapatıldı; PR `#67`/`#68` dokunulmadı.
+- **Kapatılan Bulgular:** (1) `q.segment` tüm üyelik, tarihçe, büyüme, defter, `refundRow`, `revByOrgRows` ve abonelik sorgularına uygulandı; atanmamış platform satırları ayrı raporlandı; (2) `unfilteredCompanyLedger` ile gider filtresinin SaaS birim ekonomisini bozması engellendi; (3) `SAAS`/`USAGE`/`OTHER` gelir filtreleri ve kategori-özel iade mutabakatı düzeltildi (zorlama `true` / sabit `'0.00'` kaldırıldı); (4) `activePaidOrgs`/`freeOrgs` para biriminden bağımsız ayrıldı (`activePaidOrgsInCurrency` eklendi); (5) bağımsız Hesap `1000` defter bakiyesi ve `unpostedCashDateLinesCount` kontrolü eklendi (`formulaIdentities` vs `independentReconciliations`); (6) `admin_membership_history_v1` sorgularında dahili admin dışlandı; (7) `founder-analytics-view.tsx` `currentRequestKey`/`loadedKey`/`errorState` bayat-veri koruması eklendi; (8) `infrastructure/admin-dev.ps1` doğrudan Google Chrome başlatacak şekilde güncellendi.
+- **Doğrulama:** Migration **43/43** (`freightos` ve `freightos_test`), PowerShell AST OK, API `typecheck`/`tsc`/`lint` **0 hata**, Web `eslint`/`next build` **58/58 PASS**, API birim+entegrasyon **6/6 PASS** (`freightos_test` üzerinde gerçek `cash_date IS NULL` kalıntıları bağımsız kontrolde `VARIANCE` olarak yakalandı), Playwright E2E **6/6 PASS**, `SECRET_SCAN_CLEAN`.
+- **Karar:** Final PR #76 kurucu onayına hazır (**GO**) · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+- **Ayrıntılar:** [docs/ADMIN-08-REPORT.md](docs/ADMIN-08-REPORT.md).
+
+
+### 2026-12-26T16:40:00+03:00 · Antigravity · ADMIN-08-FIX2 Final Independent Audit · REVIEW_REQUIRED
+
+- **Dal / PR:** `codex/admin-final-console` (`d619879` tabanı) → mevcut taslak **PR #76** (`main` birleştirme, dağıtım veya kapı aktivasyonu yok; PR `#67`/`#68` dokunulmadı).
+- **Kapatılan 10 Bulgu:** (1) `computeSaasMetrics()` `periodMonths` aylık normalizasyonu (MRR marjı); (2) `netBurnRate` ve `runwayMonths` dönem süresine göre aylık normalizasyon (`MTD`/`QTD`/`last_12m`); (3) `COMPANY_WIDE` birim ekonomisi kapsamı (subs + newPayingCustomers + COGS/OPEX/S&M/nakit uyumlu); (4) `PLATFORM_WIDE` nakit akışı + `cash_date` bazlı çok kurumlu iade tekilleştirmesi (`segmentScopedRevenueRefunds` ayrı); (5) `admin-06-founder-analytics.integration.test.js` `scripts/test-database.cjs` sonuna `RUN_DB_INTEGRATION_TESTS: 'true'` ile eklendi; (6) `custom` eksik/ters tarih aralığında eski verilerin gizlenmesi ve bekleme bandı; (7) `userTotals` dahili admin dışlama ve `isEmptyDb` hizalaması; (8) `t.after` ile değiştirilebilir fikstür temizliği (append-only kayıtlar korundu); (9) `admin-dev.ps1` `/freightos` DB adı kontrolü; (10) `ADMIN-08-REPORT.md` eski mutabakat ifadesinin düzeltilmesi.
+- **Karar:** CI doğrulaması sonrası PR #76 kurucu onayına hazır (**GO**) · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

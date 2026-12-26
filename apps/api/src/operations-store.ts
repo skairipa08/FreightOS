@@ -24,6 +24,11 @@ export class OperationsStore {
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.db.$transaction(async tx => {
+          // Defense-in-depth alongside connection-level options (covers transaction poolers like PgBouncer)
+          const serverEnv = (process.env.NODE_ENV ?? 'development').toLowerCase();
+          if (/^(test|production|development|staging|ci|synthetic)$/.test(serverEnv)) {
+            await tx.$executeRaw`SELECT set_config('freightos.app_env', ${serverEnv}, true)`;
+          }
           const role = await this.memberships.role(userId, organizationId, tx);
           if (!role) throw new NotFoundException();
           if (role !== request.scope!.role || !permits(role, permission)) throw new ForbiddenException();

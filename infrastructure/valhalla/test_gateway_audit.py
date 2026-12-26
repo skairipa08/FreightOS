@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.request
 from datetime import datetime, timezone
+from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import types
 
@@ -15,12 +20,14 @@ sys.path.insert(0, os.path.dirname(__file__))
 if "valhalla" not in sys.modules:
     stub = types.ModuleType("valhalla")
     stub.Actor = object  # type: ignore[attr-defined]
+    stub.ValhallaError = RuntimeError  # type: ignore[attr-defined]
     midgard = types.ModuleType("valhalla.midgard")
     utils = types.ModuleType("valhalla.midgard.utils")
     utils.decode_polyline = lambda s, is3d=False: []  # type: ignore[attr-defined]
     sys.modules["valhalla"] = stub
     sys.modules["valhalla.midgard"] = midgard
     sys.modules["valhalla.midgard.utils"] = utils
+import build_dataset  # noqa: E402
 import gateway  # noqa: E402
 
 
@@ -239,6 +246,311 @@ class GatewayAuditTests(unittest.TestCase):
         )
         self.assertEqual(events, [])
         self.assertTrue(any("TOLL_AMBIGUOUS:" in u for u in unresolved))
+
+    def _make_dataset_root(
+        self,
+        root: Path,
+        dataset_id: str,
+        manifest_extra: dict,
+        *,
+        include_artifacts: bool = True,
+        tile_bytes: bytes = b"tile",
+    ) -> Path:
+        ds_dir = root / "datasets" / dataset_id
+        (ds_dir / "tiles").mkdir(parents=True, exist_ok=True)
+        (ds_dir / "tiles" / "0.gph").write_bytes(tile_bytes)
+        (ds_dir / "valhalla.json").write_text('{"mjolnir":{"tile_dir":"tiles"}}', encoding="utf-8")
+        (ds_dir / "places.json").write_text("{}", encoding="utf-8")
+        artifact_extra: dict = {}
+        if include_artifacts:
+            artifact_files, artifact_sha256 = build_dataset.compute_artifact_manifest(ds_dir)
+            artifact_extra = {"artifactFiles": artifact_files, "artifactSha256": artifact_sha256}
+        manifest = {
+            "datasetId": dataset_id,
+            "region": "marmara",
+            "regionLabel": "Marmara Corridor (TR)",
+            "coverageBbox": [25.5, 39.0, 31.5, 42.2],
+            "engineVersion": "3.9.3",
+            "tileCount": 1,
+            "osmMd5": "d" * 32,
+            "osmMd5Verified": True,
+            "osmSha256": "a" * 64,
+            "license": "ODbL-1.0",
+            "attribution": "© OpenStreetMap contributors",
+            **artifact_extra,
+            **manifest_extra,
+        }
+        (ds_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return ds_dir
+
+    def test_f28_f30_f32_activate_and_artifact_integrity_checks(self) -> None:
+        root = Path(self.tmp.name) / "vdata"
+        self._make_dataset_root(root, "ds-no-ver", {})
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-no-ver")
+
+        self._make_dataset_root(root, "ds-bad-osm-sha", {"datasetVersion": "20261226T000000Z-v1", "osmSha256": "d" * 32})
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-bad-osm-sha")
+
+        # F32: Corrupted manifest (missing artifactFiles / wrong canonical artifactSha256)
+        self._make_dataset_root(root, "ds-no-files", {"datasetVersion": "20261226T000000Z-v1"}, include_artifacts=False)
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-no-files")
+
+        self._make_dataset_root(root, "ds-bad-art-sha", {"datasetVersion": "20261226T000000Z-v1", "artifactSha256": "f" * 64})
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-bad-art-sha")
+
+        # F32: Valid dataset activates cleanly with canonical artifactSha256 distinct from source osmSha256
+        ds_ok = self._make_dataset_root(root, "ds-ok", {"datasetVersion": "20261226T000000Z-v1"}, tile_bytes=b"v1-tile")
+        pointer = build_dataset.activate_dataset(root, "ds-ok")
+        self.assertEqual(pointer["datasetId"], "ds-ok")
+        self.assertEqual(pointer["datasetVersion"], "20261226T000000Z-v1")
+        self.assertEqual(pointer["osmSha256"], "a" * 64)
+        self.assertEqual(pointer["osmMd5"], "d" * 32)
+        self.assertNotEqual(pointer["artifactSha256"], pointer["osmSha256"])
+
+        # F32: Tampering with a tile byte fails verification on activation
+        (ds_ok / "tiles" / "0.gph").write_bytes(b"TAMPERED")
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-ok")
+        # Restore good bytes
+        (ds_ok / "tiles" / "0.gph").write_bytes(b"v1-tile")
+
+        # F32: Missing artifact file fails verification
+        (ds_ok / "places.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            build_dataset.activate_dataset(root, "ds-ok")
+        (ds_ok / "places.json").write_text("{}", encoding="utf-8")
+
+        # F32: Unlisted extra tile file fails verification
+        (ds_ok / "tiles" / "extra.gph").write_bytes(b"sneaky")
+        with self.assertRaises(ValueError):
+            build_dataset.activate_dataset(root, "ds-ok")
+        (ds_ok / "tiles" / "extra.gph").unlink()
+
+        # F32: Activate v2 then rollback cleanly to verified v1
+        self._make_dataset_root(root, "ds-v2", {"datasetVersion": "20261226T000000Z-v2"}, tile_bytes=b"v2-tile")
+        p2 = build_dataset.activate_dataset(root, "ds-v2")
+        self.assertEqual(p2["datasetId"], "ds-v2")
+        rb = build_dataset.rollback_dataset(root)
+        self.assertEqual(rb["datasetId"], "ds-ok")
+        self.assertEqual(rb["datasetVersion"], "20261226T000000Z-v1")
+        self.assertEqual(rb["artifactSha256"], pointer["artifactSha256"])
+
+        # F32: Tampered rollback target MUST be rejected
+        build_dataset.activate_dataset(root, "ds-v2")
+        (ds_ok / "tiles" / "0.gph").write_bytes(b"CORRUPT-RB")
+        with self.assertRaises(ValueError):
+            build_dataset.rollback_dataset(root)
+
+    def test_f28_f29_f32_f33_gateway_http_contract_and_reload_integrity(self) -> None:
+        root = Path(self.tmp.name) / "gwdata"
+        source_sha = "c" * 64
+        md5 = "e" * 32
+        ver = "20261226T010000Z-real1"
+        ds_dir = self._make_dataset_root(root, "marmara-v1", {"datasetVersion": ver, "osmSha256": source_sha, "osmMd5": md5})
+        pointer = build_dataset.activate_dataset(root, "marmara-v1")
+        expected_artifact_sha = pointer["artifactSha256"]
+        self.assertNotEqual(expected_artifact_sha, source_sha)
+
+        class _StubActor:
+            def __init__(self, _cfg: dict | None = None) -> None:
+                pass
+
+            def route(self, req: dict) -> dict:
+                return {"trip": {"legs": [{"summary": {"length": 112.4, "time": 4800, "has_toll": False, "has_ferry": False}, "shape": "enc-1"}]}}
+
+            def trace_attributes(self, req: dict) -> dict:
+                return {"edges": []}
+
+        old_actor = gateway.valhalla.Actor
+        old_decode = gateway.decode_valhalla_shape
+        gateway.valhalla.Actor = _StubActor
+        gateway.decode_valhalla_shape = lambda s: [[29.0, 41.0], [29.5, 40.8], [29.9, 40.76], [30.4, 40.74]]
+        try:
+            # Real GatewayState.reload() verifies actual artifact bytes on startup!
+            state = gateway.GatewayState(root, max_alternates=1)
+
+            # Tampered tile MUST make reload() fail closed and keep the previously loaded state intact!
+            (ds_dir / "tiles" / "0.gph").write_bytes(b"TAMPERED-RELOAD")
+            with self.assertRaises(ValueError):
+                state.reload(force=True)
+            (ds_dir / "tiles" / "0.gph").write_bytes(b"tile")
+
+            server = ThreadingHTTPServer(("127.0.0.1", 0), gateway.make_handler(state, None, {"127.0.0.1"}))
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                health = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5).read())
+                self.assertEqual(health["datasetId"], "marmara-v1")
+                self.assertEqual(health["datasetVersion"], ver)
+                self.assertEqual(health["artifactSha256"], expected_artifact_sha)
+                self.assertEqual(health["osmSha256"], source_sha)
+                self.assertEqual(health["osmMd5"], md5)
+
+                prov = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/provenance", timeout=5).read())
+                self.assertEqual(prov["manifest"]["datasetVersion"], ver)
+                self.assertEqual(prov["activePointer"]["datasetVersion"], ver)
+                self.assertEqual(prov["manifest"]["artifactSha256"], expected_artifact_sha)
+                self.assertEqual(prov["activePointer"]["artifactSha256"], expected_artifact_sha)
+                self.assertIn("tiles/0.gph", prov["manifest"]["artifactFiles"])
+
+                route_body = json.dumps({
+                    "origin": {"lat": 41.0, "lng": 29.0},
+                    "destination": {"lat": 40.76, "lng": 29.9},
+                    "profile": {
+                        "actualTotalCombinationKg": 40000,
+                        "technicalMaxCombinationKg": 40000,
+                        "totalHeightMm": 4000,
+                        "totalWidthMm": 2550,
+                        "totalLengthMm": 16500,
+                        "totalAxleCount": 5,
+                    },
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/truck-routes",
+                    data=route_body,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                route = json.loads(urllib.request.urlopen(req, timeout=5).read())
+                self.assertEqual(route["datasetId"], "marmara-v1")
+                self.assertEqual(route["datasetVersion"], ver)
+                self.assertEqual(route["artifactSha256"], expected_artifact_sha)
+                self.assertEqual(route["osmSha256"], source_sha)
+                self.assertGreaterEqual(len(route["alternatives"]), 1)
+            finally:
+                server.shutdown()
+                server.server_close()
+        finally:
+            gateway.valhalla.Actor = old_actor
+            gateway.decode_valhalla_shape = old_decode
+
+    def test_f35_f36_f37_symlink_special_tile_dir_and_containment(self) -> None:
+        root = Path(self.tmp.name) / "data"
+        sibling = Path(self.tmp.name) / "data-evil"
+        outside_tiles = sibling / "evil-tiles"
+        outside_tiles.mkdir(parents=True, exist_ok=True)
+        (outside_tiles / "0.gph").write_bytes(b"evil")
+
+        ds_dir = self._make_dataset_root(root, "marmara-sec", {"datasetVersion": "20261226T020000Z-sec1"})
+        build_dataset.activate_dataset(root, "marmara-sec")
+
+        # F37: Sibling prefix confusion (/data vs /data-evil) and traversal MUST be rejected
+        with self.assertRaises(ValueError):
+            build_dataset.resolve_contained_dataset_dir(root, "marmara-sec", "../data-evil/evil-tiles")
+        with self.assertRaises(ValueError):
+            build_dataset.resolve_contained_dataset_dir(root, "../evil", None)
+        with self.assertRaises(ValueError):
+            build_dataset.resolve_contained_dataset_dir(root, "marmara-sec", "datasets/other")
+        with self.assertRaises(ValueError):
+            build_dataset.resolve_contained_dataset_dir(root, "marmara/sec", None)
+
+        # F35: Unexpected file inside tiles MUST be rejected
+        extra = ds_dir / "tiles" / "unexpected.bin"
+        extra.write_bytes(b"x")
+        with self.assertRaises(ValueError):
+            build_dataset.verify_dataset_dir(ds_dir)
+        extra.unlink()
+
+        # F35: Symlink file (outside), nested symlink directory, and broken symlink
+        sym_supported = True
+        try:
+            probe = ds_dir / "tiles" / "link-probe"
+            os.symlink(outside_tiles / "0.gph", probe)
+            probe.unlink()
+        except (OSError, NotImplementedError):
+            sym_supported = False
+
+        if sym_supported:
+            ext_link = ds_dir / "tiles" / "ext.gph"
+            os.symlink(outside_tiles / "0.gph", ext_link)
+            with self.assertRaises(ValueError):
+                build_dataset.verify_dataset_dir(ds_dir)
+            ext_link.unlink()
+
+            nested_dir = ds_dir / "tiles" / "nested"
+            nested_dir.mkdir(exist_ok=True)
+            sym_dir = nested_dir / "sub"
+            os.symlink(outside_tiles, sym_dir, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                build_dataset.verify_dataset_dir(ds_dir)
+            sym_dir.unlink()
+            nested_dir.rmdir()
+
+            broken = ds_dir / "tiles" / "broken.gph"
+            os.symlink(root / "does-not-exist", broken)
+            with self.assertRaises(ValueError):
+                build_dataset.verify_dataset_dir(ds_dir)
+            broken.unlink()
+        else:
+            # Windows without symlink privilege: mock os.lstat mode to verify S_ISLNK rejection directly
+            orig_lstat = build_dataset.os.lstat
+
+            class _FakeSymStat:
+                st_mode = 0o120777  # S_IFLNK
+
+            def _fake_lstat(p):
+                if str(p).endswith("0.gph"):
+                    return _FakeSymStat()
+                return orig_lstat(p)
+
+            build_dataset.os.lstat = _fake_lstat
+            try:
+                with self.assertRaises(ValueError):
+                    build_dataset.verify_dataset_dir(ds_dir)
+            finally:
+                build_dataset.os.lstat = orig_lstat
+
+        # F35: Special filesystem entry (FIFO on POSIX; deterministic mocked S_IFIFO on Windows)
+        orig_lstat = build_dataset.os.lstat
+
+        class _FakeFifoStat:
+            st_mode = 0o010644  # S_IFIFO
+
+        def _fake_fifo_lstat(p):
+            if str(p).endswith("0.gph"):
+                return _FakeFifoStat()
+            return orig_lstat(p)
+
+        build_dataset.os.lstat = _fake_fifo_lstat
+        try:
+            with self.assertRaises(ValueError):
+                build_dataset.verify_dataset_dir(ds_dir)
+        finally:
+            build_dataset.os.lstat = orig_lstat
+
+        # F36: Absolute path, ../ traversal, and malformed mjolnir config in valhalla.json MUST fail reload
+        class _StubActor:
+            def __init__(self, _cfg: dict | None = None) -> None:
+                pass
+
+        old_actor = gateway.valhalla.Actor
+        gateway.valhalla.Actor = _StubActor
+        try:
+            for bad_cfg in (
+                {"mjolnir": {"tile_dir": str(outside_tiles.resolve())}},
+                {"mjolnir": {"tile_dir": "../../../data-evil/evil-tiles"}},
+                {"mjolnir": {"tile_dir": "places.json"}},
+                {"mjolnir": {"tile_dir": ""}},
+                {},
+            ):
+                (ds_dir / "valhalla.json").write_text(json.dumps(bad_cfg), encoding="utf-8")
+                af, asha = build_dataset.compute_artifact_manifest(ds_dir)
+                m = json.loads((ds_dir / "manifest.json").read_text(encoding="utf-8"))
+                m["artifactFiles"] = af
+                m["artifactSha256"] = asha
+                (ds_dir / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+                p = json.loads((root / "active.json").read_text(encoding="utf-8"))
+                p["artifactSha256"] = asha
+                (root / "active.json").write_text(json.dumps(p), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    gateway.GatewayState(root, max_alternates=1)
+        finally:
+            gateway.valhalla.Actor = old_actor
 
 
 if __name__ == "__main__":

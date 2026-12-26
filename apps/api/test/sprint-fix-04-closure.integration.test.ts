@@ -549,7 +549,7 @@ test('SPRINT-FIX-04: real local Valhalla 3.9.3 route through CustomRoutingAdapte
       return;
     }
   }
-  const adapter = new CustomRoutingAdapter({ baseUrl: valhallaBaseUrl });
+  const adapter = new CustomRoutingAdapter({ baseUrl: valhallaBaseUrl, allowInsecureLoopback: process.env.NODE_ENV !== 'production' });
   const engine = new TruckRoutingEngine({ adapters: [adapter], primaryProvider: 'CUSTOM' });
   const res = await engine.calculateRoutes({
     pickupLocation: { kind: 'PICKUP_POINT', city: 'Gebze', country: 'TR', lat: 40.8028, lng: 29.4307 },

@@ -45,3 +45,93 @@ Development only. Explicitly selected empty and loaded legs require continuous t
 ## Monetization v1 · 2026-12-16
 
 Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
+
+
+## [ADMIN-01](ADMIN-01.md) · 2026-12-24
+
+Draft PR #66 adds a tenant-scoped elevated console. Product coverage remains incomplete. Release gates unchanged.
+
+
+## [ADMIN-01-FIX](ADMIN-01-FIX-REPORT.md) · 2026-12-25
+
+Taslak PR #66 (`codex/admin-01`) üzerinde ADMIN-01 bağımsız inceleme bulguları kapatıldı. Derleme, tip denetimi, lint, 189 birim, 2 hedefli entegrasyon ve 2 admin Playwright E2E testi geçti. Yayın kapıları değiştirilmedi (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+## [ADMIN-02](ADMIN-02-REPORT.md) · 2026-12-25
+
+PR #66 (`codex/admin-01`, `1f67edf`) üzerinden `codex/admin-02` dalında `A02-01..05` denetim bulguları ve paylaşılan veri/finansal temel tamamlandı. Yayın kapıları değiştirilmedi (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+## [ADMIN-03](ADMIN-03-REPORT.md) · 2026-12-25
+
+PR #69 (`codex/admin-02`, `658d552`) üzerine yığılı `codex/admin-03` dalında `A03-01..09` ve Türkçe yönetim merkezi tamamlandı. Yayın kapıları değiştirilmedi (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+## [ADMIN-04](ADMIN-04-REPORT.md) · 2026-12-25
+
+PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalında `A04-01..07` ve MapLibre GL v5 coğrafi/FIE terminali tamamlandı. Yayın kapıları değiştirilmedi (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+## [ADMIN-05](ADMIN-05-REPORT.md) · 2026-12-25
+
+`codex/admin-05` üzerinde tüm ADMIN-01..04 zincirinin bağımsız denetim kapanışı ve kanıt matrisi yayımlandı. `main` dalına birleştirme veya kapı aktivasyonu yapılmadı.
+
+
+## [ADMIN-05-FIX](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde bağımsız yeniden denetim P0 bulguları (`F01..F05`) kapatıldı: `41/41` migration, `build`/`typecheck`/`lint` PASS, unit `192/192` + worker `3/3`, admin entegrasyon `7/7`, Playwright admin E2E `2/2`. PR #71 (`c48bc52`) ve PR #72 (`a0882a7`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX2](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F06..F10`** P0 denetim bulguları kapatıldı: `42/42` migration (`202612300002_admin_05_fix2`), `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, admin entegrasyon `7/7`, Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`). PR #72 (`1a957b3`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX3](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F11..F15`** kapatıldı: `42/42` migration eşitliği, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`admin-05-fix`..`security` + `sprint-fix-04-closure`), Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`). PR #72 (`0408305`) Quality **2/2 `SUCCESS`**. Canlı HERE/PTV yakalanmış yanıt doğrulaması: `BLOCKED_EXTERNAL_PROVIDER`. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX4](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F16..F19`** kapatıldı: `CustomRoutingAdapter.calculateTruckLeg()` + `TruckRoutingEngine` gerçek köken/checksum/lisans doğrulaması ve `provenanceEvidence` kalıcılığı, `null` dâhil tam `selectedAlternativeId` eşitliği, `routeCalculateResponseSchema` onaylı `FIXTURE_SYNTHETIC` sözleşme fixture'ı (`BLOCKED_EXTERNAL_PROVIDER`). PR #72 (`7fe49e5`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX5](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F20..F22`** kapatıldı: `Config` → `CustomRoutingAdapter` out-of-band güven çıpaları ve genel lisans reddi, çok bacaklı `provenanceEvidence` tutarlılığı, `routeCalculateResponseSchema.safeParse()` + katı `selectedAlternativeId` denetimi. Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, worker `3/3`, API unit `192/192`, entegrasyon `8/8` (`F01..F22`), Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS (`3000 DINLIYOR`). PR #72 (`1f5f0ed`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX6](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F23..F27`** kapatıldı: lisans allowlist bypass engeli, zorunlu üçlü güven çıpası (`gatewayIdentity`/`datasetId`/SHA-256 `datasetChecksum`), `/truck-routes` TOCTOU `datasetVersion`/SHA-256 bağ doğrulaması, SHA-256 zorunluluğu (MD5 yalnızca bilgilendirici), uzak HTTP/bearer-token engeli ve `.env.example` güncellemesi. PR #72 (`a5c8305`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX7](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F28..F31`** kapatıldı: `build_dataset.py` ve `gateway.py` gerçek değişmez `datasetVersion`, `/health` `osmSha256` ve kilitli `/truck-routes` yanıt sözleşmesi, `custom.ts` gerçek `osmSha256` doğrulaması ve katı `manifest`/`activePointer`/`health`/`route` `datasetVersion` eşitliği. PR #72 (`2314974`) Quality **2/2 `SUCCESS`**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05-FIX8](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F32..F34`** kapatıldı: `artifactFiles`/`artifactSha256` kanonik routing artifact bütünlük manifesti, aktivasyon/rollback/`reload()` gerçek bayt doğrulaması, güven çıpasının `artifactSha256` alanına bağlanması (kaynak `osmSha256` bilgilendirici) ve sıkı `health.datasetVersion` 4'lü eşitliği. PR #72 (`73174fe`) Quality **2/2 `SUCCESS`** (`51882132481`, `51882137726`). `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05 · Phase A (F35..F38)](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F35..F38`** kapatıldı: güvenli symlink/özel dosya reddeden artifact taraması, katı `mjolnir.tile_dir` doğrulaması, kanonik `is_relative_to()` dataset containment ve tam dokümantasyon senkronizasyonu (`4f45ef8` Quality **2/2 `SUCCESS`**: `51884096346`, `51884102793`). Python gateway (`stub actor`) **12/12 PASS**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-06 · Founder Analytics](ADMIN-06-REPORT.md) · 2026-12-26
+
+`codex/admin-06-founder-analytics` (stacked draft **PR #73**, taban: **PR #72**) üzerinde `GET /api/v1/admin/founder-analytics`, `202612310001_admin_06_membership_history` (**43/43** migration) ve `/admin/analytics` (12 KPI, 12 SVG/CSS grafik, detay tabloları, öz-denetim, metodoloji) tamamlandı. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-07 · Founder Analytics & Financial Command Center](ADMIN-07-REPORT.md) · 2026-12-26
+
+`codex/admin-06-founder-analytics` (stacked draft **PR #73**) üzerinde ADMIN-06 bağımsız denetim bulguları (`A..E`) kapatıldı, `founder-analytics-v2` sözleşmesi ve 7 sekmeli executive `/admin/analytics` arayüzü (21st.dev `33507` desenleri + FreightOS tasarım token'ları) tamamlandı. İzole `freightos` DB boş (`NO_DATA`), **43/43** migration eşit, `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-08 · Final Birleşik Admin Konsolu](ADMIN-08-REPORT.md) · 2026-12-26
+
+`codex/admin-final-console` (**PR #76**) dalında tüm admin modülleri **tek `/admin` konsolunda** birleştirildi, **43/43** migration eşitliği korundu ve eski PR'lar (`#66`, `#69–#73`) kapatıldı. **ADMIN-08-FIX2:** `computeSaasMetrics()` aylık normalizasyonu (`periodMonths`, `timeBasis: 'MONTHLY_NORMALIZED'`), `COMPANY_WIDE` birim ekonomisi kapsamı, `PLATFORM_WIDE` nakit akışı ve çift sayım engelli çok kurumlu iade hesabı, `scripts/test-database.cjs` CI entegrasyon kaydı (`RUN_DB_INTEGRATION_TESTS=true`), özel tarih aralığı bekleme durumu, `userTotals` dahili admin dışlama hizalaması, değiştirilebilir fikstür temizliği ve `admin-dev.ps1` `/freightos` DB adı doğrulaması tamamlandı. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
