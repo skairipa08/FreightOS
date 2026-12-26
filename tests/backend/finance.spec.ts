@@ -60,7 +60,7 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   const sidebar = (name: string) => page.getByRole('navigation', { name: 'Çalışma alanı menüsü' }).getByRole('button', { name, exact: true }).click();
   const postResponse = (end: string) => page.waitForResponse(r => r.url().endsWith(end) && r.request().method() === 'POST');
   await expect(main.getByRole('heading', { name: 'Finans', exact: true })).toBeVisible();
-  await tab('Maliyet profilleri');
+  await tab('Maliyet Profilleri');
   const form = main.locator('form.finance-form');
   await fill(form, { name: 'Atlas test şirket bütçesi', effectiveOn: date, source: 'Kurgusal şirket bütçesi',
     fuelPrice: '1.50', adBluePrice: '0.75', adBlueRatio: '4', maintenancePerKm: '0.10', tyresPerKm: '0.02',
@@ -110,7 +110,7 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   saved = postResponse('/finance/estimates');
   await form.getByRole('button', { name: 'Tahmini kaydet', exact: true }).click();
   expect((await saved).status()).toBe(201);
-  await tab('Senaryo analizi');
+  await tab('Senaryolar');
   await quote();
   await addToll();
   await fill(form, { optimisticfuelPrice: '1.20', adversefuelPrice: '40' });
@@ -146,7 +146,8 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   const estimate = await estimateResponse.json();
   await capture(page, 'trip-profitability');
 
-  await tab('Giderler');
+  await tab('Giderler & Sabit Maliyet');
+  await main.locator('section').filter({ hasText: 'Sefer Bazlı Gerçek Gider & Gelir Defteri' }).getByRole('combobox', { name: 'Sefer', exact: true }).selectOption('trip/' + trip.id);
   const dialog = page.getByRole('dialog');
   await main.getByRole('button', { name: 'Gerçek gider ekle' }).click();
   await fill(dialog, { description: 'Kurgusal dizel gideri', date, unitPrice: '42' });
@@ -160,7 +161,6 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
     await post('/finance/trips/' + trip.id + '/costs', { id: randomUUID(), category, currency: 'EUR', quantity: '1',
       unitPrice, unit: 'sefer', description: 'Kurgusal ' + category, transactionOn: date, source });
   }
-  await tab('Gelirler');
   await main.getByRole('button', { name: 'Gelir kaydı ekle' }).click();
   await fill(dialog, { description: 'Kurgusal gerçekleşen navlun', date, agreed: '950', unitPrice: '40', invoice: 'CPIE-TEST-06-GELIR' });
   await capture(page, 'revenue-record');
@@ -172,7 +172,7 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await expect(dialog).toHaveCount(0);
   await expect(main.getByText('Tahsil edilmedi', { exact: true }).filter({ visible: true })).toBeVisible();
 
-  await tab('Sefer kârlılığı');
+  await tab('CPIE Hesap');
   const reconcileButton = main.getByRole('button', { name: 'Gerçekleşenleri kesinleştir' });
   const reconcile = main.locator('form').filter({ has: page.getByRole('button', { name: 'Gerçekleşenleri kesinleştir' }) });
   await reconcile.getByRole('combobox', { name: 'Tahmin', exact: true }).selectOption(estimate.id);
@@ -185,7 +185,7 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await expect(main.getByText('Mutabakat geçmişi (1)')).toBeVisible();
   await capture(page, 'estimate-actual');
   await capture(page, 'loss-making-trip', reconcile.locator('..'));
-  await tab('Genel bakış');
+  await tab('Genel Bakış');
   await expect(main.getByText('Zararlı sefer', { exact: false })).toBeVisible();
   await main.getByLabel('İnceleme ölçütü').selectOption('customer');
   await main.getByRole('combobox',{name:'Müşteri',exact:true}).selectOption('Kurgusal müşteri 04');

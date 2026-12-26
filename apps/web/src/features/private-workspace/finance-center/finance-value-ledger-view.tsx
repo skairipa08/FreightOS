@@ -145,6 +145,11 @@ export function ValueLedgerView({
       </div>
 
       <div className="fc-notice fc-notice-info">{labels.verifiedVsEstimated}</div>
+      {roi && roi.unconvertedCurrencies && roi.unconvertedCurrencies.length > 0 && (
+        <div className="fc-notice" role="status">
+          Kur bulunamadığı için {roi.currency} toplamına eklenmeyen para birimleri: {roi.unconvertedCurrencies.join(', ')}
+        </div>
+      )}
       {feedback && <p className="fc-notice fc-notice-info" role="status">{feedback}</p>}
 
       {roi && (

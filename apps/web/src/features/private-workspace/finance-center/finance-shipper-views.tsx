@@ -66,8 +66,11 @@ export function ShipperOverviewSection({
   return (
     <div className="fc-root">
       <div className="fc-notice fc-notice-info">{labels.shipperPrivacy}</div>
+      {d.warnings.length > 0 && (
+        <div className="fc-notice" role="status">{d.warnings.join(' · ')}</div>
+      )}
       <div className="fc-kpi-grid">
-        <KpiMetricCard label={labels.totalSpending} value={formatMoney(d.totalSpending, d.currency, locale)} sub={`${d.shipmentCount} gönderi (${d.taxBasis})`} tone="info" />
+        <KpiMetricCard label={labels.totalSpending} value={formatMoney(d.totalSpending, d.currency, locale)} sub={`${d.shipmentCount} gönderi (${d.taxBasis})${d.uninvoicedAgreedTotal && Number(d.uninvoicedAgreedTotal) > 0 ? ` · Faturasız anlaşılan: ${formatMoney(d.uninvoicedAgreedTotal, d.currency, locale)}` : ''}`} tone="info" />
         <KpiMetricCard label={labels.monthlyBudget} value={d.monthlyBudgetTotal ? formatMoney(d.monthlyBudgetTotal, d.currency, locale) : labels.unavailable} sub={d.budgetUtilizationPct ? `Kullanım: %${d.budgetUtilizationPct}` : 'Aktif bütçe yok'} tone="neutral" />
         <KpiMetricCard label={labels.budgetVariance} value={d.budgetVariance ? formatMoney(d.budgetVariance, d.currency, locale) : '—'} tone={d.budgetVariance && Number(d.budgetVariance) > 0 ? 'danger' : 'success'} />
         <KpiMetricCard label={labels.costPerShipment} value={formatMoney(d.costPerShipment, d.currency, locale)} sub={`Ton: ${formatMoney(d.costPerTonne, d.currency, locale)} · Palet: ${formatMoney(d.costPerPallet, d.currency, locale)}`} />
@@ -239,16 +242,16 @@ export function ShipperShipmentsSection({
                   <td>{s.pickupDate}</td>
                   <td><strong>{s.corridorKey}</strong></td>
                   <td>{s.carrierName}</td>
-                  <td className="fc-num">{formatMoney(s.agreedAmount, s.currency, locale)}</td>
-                  <td className="fc-num">{formatMoney(s.invoicedAmount, s.currency, locale)}</td>
-                  <td className="fc-num">{formatMoney(s.discrepancyAmount, s.currency, locale)}</td>
-                  <td className="fc-num">{formatMoney(s.costPerTonne, s.currency, locale)}</td>
+                  <td className="fc-num">{s.fxMissing ? <StatusBadge tone="warning">FX_MISSING</StatusBadge> : formatMoney(s.agreedAmount, s.currency, locale)}</td>
+                  <td className="fc-num">{s.fxMissing ? <StatusBadge tone="warning">FX_MISSING</StatusBadge> : formatMoney(s.invoicedAmount, s.currency, locale)}</td>
+                  <td className="fc-num">{s.fxMissing ? '—' : formatMoney(s.discrepancyAmount, s.currency, locale)}</td>
+                  <td className="fc-num">{s.fxMissing ? '—' : formatMoney(s.costPerTonne, s.currency, locale)}</td>
                   <td className="fc-num">
                     {s.shipmentMarginStatus === 'AVAILABLE'
                       ? formatMoney(s.shipmentMargin, s.currency, locale)
                       : <StatusBadge tone="neutral">UNAVAILABLE</StatusBadge>}
                   </td>
-                  <td><StatusBadge tone={s.status === 'DISPUTED' ? 'danger' : s.status === 'RECONCILED' ? 'success' : 'info'}>{s.status}</StatusBadge></td>
+                  <td><StatusBadge tone={s.status === 'DISPUTED' || s.costStatus === 'AMBIGUOUS_BOOKING' || s.costStatus === 'TAX_BASIS_MISMATCH' ? 'danger' : s.status === 'RECONCILED' ? 'success' : 'info'}>{s.costStatus && s.costStatus !== 'FULL' ? `${s.status} · ${s.costStatus}` : s.status}</StatusBadge></td>
                 </tr>
               ))}
             </tbody>

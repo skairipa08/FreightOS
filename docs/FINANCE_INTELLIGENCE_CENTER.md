@@ -17,19 +17,32 @@ Tek bir birleşik Finans İstihbarat Merkezi (`view=finance`) altında üç tam 
 
 ## 3. Veritabanı Migration
 - `apps/api/prisma/migrations/202612260001_finance_intelligence_center/migration.sql` (35. migration)
-- Yeni tablolar (`Decimal(20,4)`, `organizationId` izolasyonlu, silme yerine ters kayıt): `FinanceBudget`, `FinanceShipmentCost`, `PeriodFixedCost`, `ValueLedgerEvent`.
-- Kısmi benzersiz indeksler: `FinanceBudget_active_scope_unique`, `PeriodFixedCost_active_externalRef_unique`.
-- Polimorfik kaynak doğrulaması: `ValueLedgerEvent` için uygulama katmanında organizasyon bazlı `verifySourceOwnership`.
+  - Yeni tablolar (`Decimal(20,4)`, `organizationId` izolasyonlu, silme yerine ters kayıt): `FinanceBudget`, `FinanceShipmentCost`, `PeriodFixedCost`, `ValueLedgerEvent`.
+  - Kısmi benzersiz indeksler: `FinanceBudget_active_scope_unique`, `PeriodFixedCost_active_externalRef_unique`.
+  - Polimorfik kaynak doğrulaması: `ValueLedgerEvent` için uygulama katmanında organizasyon bazlı `verifySourceOwnership`.
+- `apps/api/prisma/migrations/202612260002_invoice_payments_ledger/migration.sql` (36. migration)
+  - `DocumentInvoicePayment` denetlenebilir ödeme defteri (`amount Decimal(20,4)`, `currency`, `paidOn Date`, `requestKey` benzersiz idempotency, `proofDocumentId`, `reversedAt`/`reversalReason`/`reversedBy`, `INVOICE_PAYMENT_REVERSED` denetim olayı).
+  - `ReceivableInvoice.documentInvoiceId` (nullable FK + kısmi benzersiz indeks) ile `ReceivableInvoice` ↔ `DocumentInvoice (RECEIVABLE)` çift sayım önlemi.
+  - Tarihsel `DocumentInvoice.paidAmount` değerleri sahte ödeme tarihi uydurulmadan korunur; ödeme kaydı bulunmayan kısım nakit akışında `undatedHistoricalCashPaid` / `undatedHistoricalCashCollected` olarak ayrı raporlanır.
 
-## 4. Temel Finansal Kurallar & Formüller
+## 4. Bağımsız Denetim Düzeltmeleri (PR #77 — Prompt 1/3)
+- **Filo kârlılığı (`finance-fleet.ts`):** Seçilen seferlerin tüm aktif `FinanceEntry` satırları `transactionOn` filtresine takılmadan yüklenir. Mutabakat tazeliği `finance-ledger.ts` içindeki kanonik `entrySignature` ile doğrulanır; eksik veya bayat mutabakat `PARTIAL` kapsam ve `null` faaliyet kârı döndürür.
+- **Sabit gider havuzu değişmezi (`finance-intelligence-rules.ts`):** Tüm uygun seferlerde aynı sabit kategori doğrudan kayıtlıysa `skippedDuplicatePool` filo toplamına dahil edilmez (`periodFixedCostPool = allocatedTotal + unallocatedPool`). `sum(groups.knownTotalCost) + unallocatedPeriodFixedCost === overview.knownTotalCost` değişmezi sağlanır.
+- **Gerçek nakit akışı (`document-reconciliation.ts`, `documents-controller.ts`):** Ödemeler `DocumentInvoicePayment.paidOn` üzerinden kaydedilir, terslenir ve listelenir (`GET /finance/invoices/:id/payments`, `PATCH /finance/invoices/:id/payments/:paymentId/reversal`). Nakit akışı asla `invoiceDate` kullanmaz.
+- **Value Ledger sıkı doğrulama ve ROI (`finance-value-ledger.ts`):** Yalnızca `BILLING_ENTRY` destekli `PLATFORM_FEE_COST` doğrudan `VERIFIED` başlar; diğer tüm kayıtlar `ESTIMATED` açılır. `verifyEvent` kaynak türüne özgü doğrulama yapar (`WAIT_DISPUTE` bağlı `FinanceEntry` türü/seferi/para birimi/tutarı, `MANUAL_EVIDENCE` organizasyona ait aktif `Document`/`DocumentInvoice`, `BOOKING` `CONFIRMED`, `ROUTE_SNAPSHOT` ≥2 `comparable` alternatif). `monthlyRoi` platform ücretlerini `BillingEntry.id` bazında tekilleştirir, tüm `monthlySeries` aylarına tarihsel ücretleri yansıtır ve tarihli FX dönüşümünü / eksik kur uyarısını uygular.
+- **Gönderici ve bütçe doğruluğu (`finance-shipper.ts`):** `costsByFreight` çoklu kayıt dizisiyle deterministik eşleşir; birden fazla `CONFIRMED` rezervasyon varsa `AMBIGUOUS_BOOKING` işaretlenir. `NET`/`GROSS` uyumsuzlukları (`TAX_BASIS_MISMATCH`) toplam dışına alınır. Eksik FX asla `0` yapılmaz veya gönderiyi gizlemez (`fxMissing: true`). `uninvoicedAgreedTotal` faturalanan tutardan ayrı tutulur. Bütçeler gerçek ay sonu gününü (29/30/31) kapsar ve `CARRIER_OPEX` yalnızca filo işletme giderlerini (`FinanceEntry(COST/ECONOMIC)` + tekrarsız `PeriodFixedCost`) ölçer.
+- **Arayüz ve demo izolasyonu (`finance-workspace.tsx`):** Sabit `'TRY'` varsayılanı kaldırıldı; para birimi `/finance/context` yanıtındaki organizasyon para biriminden başlatılır ve kullanıcı seçimi korunur. Kamu demosu (`demo === true`) yalnızca `sessionStorage` demo bağdaştırıcısını ve `Finance` başlığını kullanır.
+
+## 5. Temel Finansal Kurallar & Formüller
 - **Aritmetik:** `decimal.js` (precision `38`, `ROUND_HALF_UP`). Eksik veri asla `0` sayılmaz (`null`, `MISSING_DATA`, `PARTIAL`, `UNAVAILABLE`).
 - **Nakit Akışı ≠ Gelir ≠ Faaliyet Kârı ≠ Tahmini Tasarruf:** Her katman ayrı KPI ve uyarılarla sunulur.
-- **Çift sayım engeli:** Bir seferde aynı sabit kategori `FinanceEntry` içinde zaten kayıtlıysa, `PeriodFixedCost` havuzu o sefere ikinci kez dağıtılmaz.
+- **Çift sayım engeli:** Bir seferde aynı sabit kategori `FinanceEntry` içinde zaten kayıtlıysa, `PeriodFixedCost` havuzu o sefere ikinci kez dağıtılmaz ve `skippedDuplicatePool` filo toplamına eklenmez.
 - **Gönderici gizliliği ve marj:** Taşıyıcı özel CPIE verileri asla göndericiye açılmaz. `goodsValue` gelir/kâr sayılmaz; yetkili gelir yoksa marj `UNAVAILABLE_NO_REVENUE` kalır.
 - **Value Ledger ROI:** `ROI = (Doğrulanmış Tasarruf + Önlenen Maliyet − Platform Ücreti) / Platform Ücreti`. Platform ücreti `0` ise `ROI = null` (`NO_PLATFORM_FEE`). `ESTIMATED` kalemler doğrulanmış ROI'ye asla eklenmez.
 
-## 5. API Uç Noktaları (`/api/v1`)
+## 6. API Uç Noktaları (`/api/v1`)
 - `GET /finance/context`
+- `GET /finance/invoices/:id/payments` · `POST /finance/invoices/:id/payments` · `PATCH /finance/invoices/:id/payments/:paymentId/reversal`
 - `GET /finance/fleet/{overview,profitability,utilization,cash-flow,fixed-costs,export}`
 - `POST /finance/fleet/fixed-costs` · `PATCH /finance/fleet/fixed-costs/:id/{revise,reversal}`
 - `GET /finance/shipper/{overview,shipments,carriers,budgets,export}`
@@ -37,6 +50,6 @@ Tek bir birleşik Finans İstihbarat Merkezi (`view=finance`) altında üç tam 
 - `GET /finance/value-ledger/{events,candidates,monthly-roi,export}`
 - `POST /finance/value-ledger/events` · `POST /finance/value-ledger/events/:id/verify` · `PATCH /finance/value-ledger/events/:id/reversal`
 
-## 6. Bilinen Sınırlar / Dış Blokajlar
+## 7. Bilinen Sınırlar / Dış Blokajlar
 - Canlı `TCMB_FX` verisi otomatik senkronize edilmedikçe tarihli kur çevrimi mevcut `FxRateRecord` satırlarına veya kullanıcı onaylı işlem kuruna bağlıdır (`LIVE_DATA_PRODUCTION_GATE=false`).
 - `21st.dev` günlük ücretsiz bileşen kilidi dolduğundan hazır kaynak kod kopyalanmadan yalnızca görsel tasarım örüntüleri mevcut `--fos-*` token'larına uyarlanmıştır.

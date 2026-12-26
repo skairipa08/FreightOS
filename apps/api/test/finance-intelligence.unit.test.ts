@@ -126,7 +126,51 @@ describe('Finance Intelligence Center · Pure Rules & Regression Suite', () => {
     assert.equal(res.byTrip.has('t1'), false);
     assert.equal(res.byTrip.get('t2')?.toFixed(2), '200.00');
     assert.equal(res.byTrip.get('t3')?.toFixed(2), '800.00');
+    assert.equal(res.allocatedTotal.toFixed(2), '1000.00');
+    assert.equal(res.unallocatedPool.toFixed(2), '0.00');
+    assert.equal(res.skippedDuplicatePool.toFixed(2), '0.00');
+    assert.equal(
+      res.allocatedTotal.add(res.unallocatedPool).add(res.skippedDuplicatePool).toFixed(2),
+      res.totalInputPool.toFixed(2),
+    );
     assert.ok(res.avoidedDoubleCountCategories.includes('2026-12:INSURANCE'));
+  });
+
+  it('excludes skipped duplicate period fixed-cost pool when ALL eligible trips already have the direct category', () => {
+    const res = allocatePeriodFixedCostsToTrips(
+      [
+        {
+          id: 'p-dup',
+          vehicleId: null,
+          category: 'INSURANCE',
+          period: '2026-12',
+          amount: decimal('2500.00'),
+          allocationBasis: 'FLEET_KM',
+        },
+        {
+          id: 'p-unalloc',
+          vehicleId: 'v-idle',
+          category: 'LEASE',
+          period: '2026-12',
+          amount: decimal('4000.00'),
+          allocationBasis: 'VEHICLE_DIRECT',
+        },
+      ],
+      [
+        { tripId: 't1', vehicleId: 'v1', period: '2026-12', km: decimal('500'), days: decimal('1'), directFixedCategories: new Set(['INSURANCE']) },
+      ],
+    );
+
+    assert.equal(res.byTrip.size, 0);
+    assert.equal(res.allocatedTotal.toFixed(2), '0.00');
+    assert.equal(res.skippedDuplicatePool.toFixed(2), '2500.00');
+    assert.equal(res.unallocatedPool.toFixed(2), '4000.00');
+    // Effective pool entering fleet totals = allocatedTotal + unallocatedPool (NEVER includes skippedDuplicatePool!)
+    assert.equal(res.allocatedTotal.add(res.unallocatedPool).toFixed(2), '4000.00');
+    assert.equal(
+      res.allocatedTotal.add(res.unallocatedPool).add(res.skippedDuplicatePool).toFixed(2),
+      res.totalInputPool.toFixed(2),
+    );
   });
 
   it('computes monthly Value Ledger ROI safely with zero-fee null guard and estimated exclusion', () => {
@@ -165,6 +209,28 @@ describe('Finance Intelligence Center · Pure Rules & Regression Suite', () => {
     assert.equal(withFee.verifiedRoiRatio, '2.0000'); // 400 / 200
     assert.equal(withFee.verifiedRoiPct, '200.00');
     assert.equal(withFee.estimatedImpact, '1000.00');
+
+    const withHistory = computeMonthlyRoi({
+      currency: 'EUR',
+      period: '2026-12',
+      billingFeeAmount: decimal('100'),
+      billingFeeByPeriod: new Map([
+        ['2026-11', decimal('150')],
+        ['2026-12', decimal('100')],
+      ]),
+      unconvertedCurrencies: ['GBP'],
+      recentPeriods: ['2026-11', '2026-12'],
+      events: [
+        { eventKind: 'VERIFIED_SAVING', category: 'WAIT_RECOVERY', confidence: 'VERIFIED', impactAmount: decimal('400'), period: '2026-11', reversedAt: null },
+        { eventKind: 'VERIFIED_SAVING', category: 'WAIT_RECOVERY', confidence: 'VERIFIED', impactAmount: decimal('300'), period: '2026-12', reversedAt: null },
+      ],
+    });
+    assert.equal(withHistory.monthlySeries.length, 2);
+    assert.equal(withHistory.monthlySeries[0].platformFees, '150.00');
+    assert.equal(withHistory.monthlySeries[0].verifiedNetBenefit, '250.00');
+    assert.equal(withHistory.monthlySeries[1].platformFees, '100.00');
+    assert.equal(withHistory.monthlySeries[1].verifiedNetBenefit, '200.00');
+    assert.deepEqual(withHistory.unconvertedCurrencies, ['GBP']);
   });
 
   it('aggregates aging buckets accurately and round-trips cursor pagination tokens', () => {

@@ -126,13 +126,13 @@ export function FleetOverviewSection({
         <KpiMetricCard
           label={labels.fixedCost}
           value={formatMoney(String(Number(d.directFixedCost) + Number(d.periodFixedCostPool)), d.currency, locale)}
-          sub={`Sefer içi: ${formatMoney(d.directFixedCost, d.currency, locale)} · Dönem havuzu: ${formatMoney(d.periodFixedCostPool, d.currency, locale)}`}
+          sub={`Sefer içi: ${formatMoney(d.directFixedCost, d.currency, locale)} · Dönem havuzu: ${formatMoney(d.periodFixedCostPool, d.currency, locale)}${d.unallocatedPeriodFixedCost && Number(d.unallocatedPeriodFixedCost) > 0 ? ` (dağıtılmayan: ${formatMoney(d.unallocatedPeriodFixedCost, d.currency, locale)})` : ''}${d.skippedDuplicatePeriodFixedCost && Number(d.skippedDuplicatePeriodFixedCost) > 0 ? ` · çift sayım önlenen: ${formatMoney(d.skippedDuplicatePeriodFixedCost, d.currency, locale)}` : ''}`}
           tone="neutral"
         />
         <KpiMetricCard
           label={labels.cashIn}
           value={formatMoney(d.cashCollected, d.currency, locale)}
-          sub={`${labels.cashOut}: ${formatMoney(d.cashPaid, d.currency, locale)}`}
+          sub={`${labels.cashOut}: ${formatMoney(d.cashPaid, d.currency, locale)}${(d.undatedHistoricalCashCollected && Number(d.undatedHistoricalCashCollected) > 0) || (d.undatedHistoricalCashPaid && Number(d.undatedHistoricalCashPaid) > 0) ? ` · tarihsiz geçmiş ödeme hariç` : ''}`}
           tone="success"
         />
         <KpiMetricCard
@@ -157,6 +157,11 @@ export function FleetOverviewSection({
       </div>
 
       <p className="fc-notice fc-notice-info">{labels.cashDisclaimer}</p>
+      {((d.undatedHistoricalCashCollected && Number(d.undatedHistoricalCashCollected) > 0) || (d.undatedHistoricalCashPaid && Number(d.undatedHistoricalCashPaid) > 0)) && (
+        <div className="fc-notice" role="status">
+          Ödeme tarihi bilinmeyen geçmiş fatura ödemeleri uydurulmadı: Tahsilat {formatMoney(d.undatedHistoricalCashCollected, d.currency, locale)} · Ödeme {formatMoney(d.undatedHistoricalCashPaid, d.currency, locale)}
+        </div>
+      )}
 
       <div className="fc-grid-2">
         <DualBarChart
@@ -688,6 +693,11 @@ export function FleetCashFlowSection({
   return (
     <div className="fc-root">
       <p className="fc-notice fc-notice-info">{labels.cashDisclaimer}</p>
+      {((d.undatedHistoricalCashCollected && Number(d.undatedHistoricalCashCollected) > 0) || (d.undatedHistoricalCashPaid && Number(d.undatedHistoricalCashPaid) > 0)) && (
+        <div className="fc-notice" role="status">
+          Ödeme tarihi bilinmeyen geçmiş fatura ödemeleri uydurulmadı: Tahsilat {formatMoney(d.undatedHistoricalCashCollected, d.currency, locale)} · Ödeme {formatMoney(d.undatedHistoricalCashPaid, d.currency, locale)}
+        </div>
+      )}
       <div className="fc-kpi-grid">
         <KpiMetricCard label={labels.cashIn} value={formatMoney(d.totalCollected, d.currency, locale)} tone="success" />
         <KpiMetricCard label={labels.cashOut} value={formatMoney(d.totalPaid, d.currency, locale)} tone="danger" />
