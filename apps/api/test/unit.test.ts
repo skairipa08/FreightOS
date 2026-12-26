@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { screenPassword } from '../src/password-policy';
 import { clientBucket } from '../src/identity-limit';
-import { requiresElevation } from '../src/authorization';
+import { permits, requiresElevation, type Permission } from '../src/authorization';
 import { clockStep, validTotp, totp, open, seal } from '../src/mfa';
 import { locationAccess, TripLocations } from '../src/trip-location';
 import { MetNorwayAdapter } from '@freightos/routing';
@@ -9,16 +9,47 @@ import { readTruckRoutes } from '../src/marketplace-routes';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { registrationSchema, resetPasswordSchema, changePasswordSchema, freightInputSchema, freightPatchSchema, freightQuerySchema } from '@freightos/contracts';
-import { permits } from '../src/authorization';
+import type { Role } from '@freightos/contracts';
 import { readConfig } from '../src/config';
 
-test('rol matrisi arşivi yalnızca sahip ve yöneticiye verir', () => {
-  assert.equal(permits('OWNER', 'archive'), true);
-  assert.equal(permits('ADMIN', 'archive'), true);
-  assert.equal(permits('DISPATCHER', 'archive'), false);
-  assert.equal(permits('DISPATCHER', 'write'), true);
-  assert.equal(permits('VIEWER', 'write'), false);
-  assert.equal(permits('VIEWER', 'read'), true);
+test('SEC-03 organization role decisions cover every permission', () => {
+  const roles: Record<Role, true> = {
+    OWNER: true, ADMIN: true, DISPATCHER: true, ACCOUNTANT: true, DRIVER: true, VIEWER: true,
+  };
+  const all = Object.keys(roles) as Role[];
+  const managers: Role[] = ['OWNER', 'ADMIN'];
+  const operations: Role[] = [...managers, 'DISPATCHER'];
+  const finance: Role[] = [...managers, 'ACCOUNTANT'];
+  const expected: Record<Permission, Role[]> = {
+    'trust-self': all,
+    'driver-tasks': ['DRIVER'],
+    'delivery-proof': [...operations, 'DRIVER'],
+    read: [...operations, 'ACCOUNTANT', 'VIEWER'],
+    write: operations,
+    archive: managers,
+    team: managers,
+    settings: ['OWNER'],
+    'fleet-manage': managers,
+    dispatch: operations,
+    'finance-read': finance,
+    'finance-estimate': operations,
+    'finance-profile': managers,
+    'finance-cost': managers,
+    'finance-revenue': managers,
+    'finance-correct': managers,
+    'finance-export': finance,
+    'marketplace-write': operations,
+    'marketplace-book': managers,
+    'documents-verify': managers,
+    'documents-quarantine-release': managers,
+    'documents-anonymize': managers,
+    'documents-share': operations,
+  };
+  for (const permission of Object.keys(expected) as Permission[]) {
+    for (const role of all) {
+      assert.equal(permits(role, permission), expected[permission].includes(role), `${role} / ${permission}`);
+    }
+  }
 });
 
 test('sözleşme hatalı ISO kodlarını, finansal sayı tipini ve bilinmeyen filtreleri reddeder', () => {
