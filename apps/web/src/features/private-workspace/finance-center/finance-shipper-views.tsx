@@ -66,6 +66,7 @@ export function ShipperOverviewSection({
   return (
     <div className="fc-root">
       <div className="fc-notice fc-notice-info">{labels.shipperPrivacy}</div>
+      <div className="fc-notice" role="status">{labels.uninvSepNotice}</div>
       {d.excludedRowCount !== undefined && d.excludedRowCount > 0 && (
         <div className="fc-notice" role="status">
           {labels.excludedRowsNotice} <strong>{d.excludedRowCount}</strong>
@@ -75,8 +76,10 @@ export function ShipperOverviewSection({
         <div className="fc-notice" role="status">{d.warnings.join(' · ')}</div>
       )}
       <div className="fc-kpi-grid">
-        <KpiMetricCard label={labels.totalSpending} value={formatMoney(d.totalSpending, d.currency, locale)} sub={`${d.shipmentCount} gönderi (${d.taxBasis})${d.uninvoicedAgreedTotal && Number(d.uninvoicedAgreedTotal) > 0 ? ` · Faturasız anlaşılan: ${formatMoney(d.uninvoicedAgreedTotal, d.currency, locale)}` : ''}`} tone="info" />
-        <KpiMetricCard label={labels.monthlyBudget} value={d.monthlyBudgetTotal ? formatMoney(d.monthlyBudgetTotal, d.currency, locale) : labels.unavailable} sub={d.budgetUtilizationPct ? `Kullanım: %${d.budgetUtilizationPct}` : 'Aktif bütçe yok'} tone="neutral" />
+        <KpiMetricCard label={labels.totalSpending} value={formatMoney(d.actualSpending, d.currency, locale)} sub={`${d.invoicedShipmentCount}/${d.shipmentCount} faturalı gönderi (${d.taxBasis})`} tone="info" />
+        <KpiMetricCard label={labels.committedSpending} value={formatMoney(d.committedSpending, d.currency, locale)} sub={`${d.committedShipmentCount ?? (d.shipmentCount - d.invoicedShipmentCount)} faturasız gönderi`} tone="warning" badge="COMMITTED" />
+        <KpiMetricCard label={labels.totalExposure} value={formatMoney(d.totalExposure, d.currency, locale)} sub={d.projectedVariance ? `Bütçe farkı: ${formatMoney(d.projectedVariance, d.currency, locale)}` : undefined} tone="neutral" />
+        <KpiMetricCard label={labels.monthlyBudget} value={d.monthlyBudgetTotal ? formatMoney(d.monthlyBudgetTotal, d.currency, locale) : labels.unavailable} sub={d.budgetUtilizationPct ? `Fiili kullanım: %${d.budgetUtilizationPct}` : 'Aktif bütçe yok'} tone="neutral" />
         <KpiMetricCard label={labels.budgetVariance} value={d.budgetVariance ? formatMoney(d.budgetVariance, d.currency, locale) : '—'} tone={d.budgetVariance && Number(d.budgetVariance) > 0 ? 'danger' : 'success'} />
         <KpiMetricCard label={labels.costPerShipment} value={formatMoney(d.costPerShipment, d.currency, locale)} sub={`Ton: ${formatMoney(d.costPerTonne, d.currency, locale)} · Palet: ${formatMoney(d.costPerPallet, d.currency, locale)}`} />
         <KpiMetricCard label={labels.verifiedSavings} value={formatMoney(d.verifiedSavings, d.currency, locale)} sub={`Tahmini (ayrı): ${formatMoney(d.estimatedSavings, d.currency, locale)}`} tone="success" />
@@ -84,7 +87,7 @@ export function ShipperOverviewSection({
       </div>
 
       <DualBarChart
-        title="Aylık Fiili Harcama vs Bütçe"
+        title={labels.actualVsBudgetChart}
         currency={d.currency}
         locale={locale}
         seriesA={{
@@ -98,6 +101,24 @@ export function ShipperOverviewSection({
           values: d.monthlyTrend.map(m => ({ key: m.period, value: Number(m.budget ?? 0) })),
         }}
       />
+
+      {Number(d.committedSpending) > 0 && (
+        <DualBarChart
+          title={labels.exposureVsBudgetChart}
+          currency={d.currency}
+          locale={locale}
+          seriesA={{
+            label: labels.committedSpending,
+            colorVar: 'var(--fos-warning)',
+            values: d.monthlyTrend.map(m => ({ key: m.period, value: Number(m.committed ?? 0) })),
+          }}
+          seriesB={{
+            label: labels.totalExposure,
+            colorVar: 'var(--fos-accent-fill)',
+            values: d.monthlyTrend.map(m => ({ key: m.period, value: Number(m.exposure ?? m.spending) })),
+          }}
+        />
+      )}
 
       {ctx.canExport && (
         <div className="private-actions">
@@ -404,7 +425,7 @@ export function ShipperBudgetsSection({
               </div>
               <div className="fc-aging-head">
                 <small>
-                  Plan: <strong>{formatMoney(b.budgetAmount, b.currency, locale)}</strong> · Fiili: <strong>{formatMoney(b.actualAmount, b.currency, locale)}</strong> · Sapma: <strong>{formatMoney(b.varianceAmount, b.currency, locale)}</strong>
+                  Plan: <strong>{formatMoney(b.budgetAmount, b.currency, locale)}</strong> · Fiili: <strong>{formatMoney(b.actualAmount, b.currency, locale)}</strong>{b.committedAmount && Number(b.committedAmount) > 0 ? <> · Taahhüt: <strong>{formatMoney(b.committedAmount, b.currency, locale)}</strong></> : null} · Sapma: <strong>{formatMoney(b.varianceAmount, b.currency, locale)}</strong>
                 </small>
                 {ctx.canWriteProfile && (
                   <div className="private-actions">

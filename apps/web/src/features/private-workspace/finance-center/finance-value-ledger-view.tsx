@@ -195,6 +195,12 @@ export function ValueLedgerView({
               values: roi.monthlySeries.map(m => ({ key: m.period, value: Number(m.estimatedImpact) })),
             }}
           />
+          {roi.monthlySeries.some(m => m.roiStatus === 'FX_UNAVAILABLE') && (
+            <div className="fc-notice" role="status">
+              {labels.fxUnavailableNotice}{' '}
+              ({roi.monthlySeries.filter(m => m.roiStatus === 'FX_UNAVAILABLE').map(m => `${m.period}: ${(m.unconvertedCurrencies ?? []).join('/')}`).join(' · ')})
+            </div>
+          )}
         </>
       )}
 

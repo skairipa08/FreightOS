@@ -3297,7 +3297,7 @@ model ValueLedgerEvent {
   reversedBy             String?      @db.Uuid
   createdAt              DateTime     @default(now()) @db.Timestamptz(3)
 
-  @@unique([organizationId, dedupeKey])
+  @@index([organizationId, dedupeKey])
   @@unique([organizationId, requestKey])
   @@index([organizationId, period, eventKind, confidence])
   @@index([organizationId, sourceKind, sourceId])

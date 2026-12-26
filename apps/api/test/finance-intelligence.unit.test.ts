@@ -231,6 +231,31 @@ describe('Finance Intelligence Center · Pure Rules & Regression Suite', () => {
     assert.equal(withHistory.monthlySeries[1].platformFees, '100.00');
     assert.equal(withHistory.monthlySeries[1].verifiedNetBenefit, '200.00');
     assert.deepEqual(withHistory.unconvertedCurrencies, ['GBP']);
+
+    // Per-period missing FX: only the affected month returns null ROI & FX_UNAVAILABLE!
+    const perPeriodFx = computeMonthlyRoi({
+      currency: 'EUR',
+      period: '2026-12',
+      billingFeeAmount: decimal('100'),
+      billingFeeByPeriod: new Map([
+        ['2026-11', decimal('100')],
+        ['2026-12', decimal('100')],
+      ]),
+      unconvertedCurrencies: ['GBP'],
+      missingFxByPeriod: new Map([['2026-11', new Set(['GBP'])]]),
+      recentPeriods: ['2026-11', '2026-12'],
+      events: [
+        { eventKind: 'VERIFIED_SAVING', category: 'WAIT_RECOVERY', confidence: 'VERIFIED', impactAmount: decimal('400'), period: '2026-11', reversedAt: null },
+        { eventKind: 'VERIFIED_SAVING', category: 'WAIT_RECOVERY', confidence: 'VERIFIED', impactAmount: decimal('300'), period: '2026-12', reversedAt: null },
+      ],
+    });
+    assert.equal(perPeriodFx.roiStatus, 'CALCULATED');
+    assert.equal(perPeriodFx.verifiedRoiPct, '200.00');
+    assert.equal(perPeriodFx.monthlySeries[0].roiStatus, 'FX_UNAVAILABLE');
+    assert.equal(perPeriodFx.monthlySeries[0].roiPct, null);
+    assert.deepEqual(perPeriodFx.monthlySeries[0].unconvertedCurrencies, ['GBP']);
+    assert.equal(perPeriodFx.monthlySeries[1].roiStatus, 'CALCULATED');
+    assert.equal(perPeriodFx.monthlySeries[1].roiPct, '200.00');
   });
 
   it('aggregates aging buckets accurately and round-trips cursor pagination tokens', () => {

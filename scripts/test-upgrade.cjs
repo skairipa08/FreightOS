@@ -117,7 +117,10 @@ async function cleanInstall() {
     const gistIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'TollAssetLocation_geom_gist_idx'`;
     assert.equal(gistIdx.length, 1);
-    console.log('Tüm 34 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST ve SPRINT-FIX-01..04 indeksleri doğrulandı.');
+    const vlIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'ValueLedgerEvent_active_org_dedupe_uidx'`;
+    assert.equal(vlIdx.length, 1);
+    console.log('Tüm 47 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST ve ValueLedgerEvent kısmi indeksleri doğrulandı.');
   });
 }
 
@@ -385,6 +388,7 @@ async function verify() {
       '202612260001_finance_intelligence_center',
       '202612260002_invoice_payments_ledger',
       '202612260003_invitation_role_accountant',
+      '202612310002_value_ledger_active_unique',
     ]);
     const allDirs = readdirSync(join(source, 'migrations'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort();
     for (const m of allDirs.filter(name => !financeThree.has(name))) {
@@ -397,7 +401,7 @@ async function verify() {
     await mDb.organization.create({ data: { id: orgId, name: 'Main43 Historical Org', currency: 'EUR' } });
     await mDb.organizationMembership.create({ data: { userId, organizationId: orgId, role: 'OWNER' } });
 
-    // Apply all 3 Finance Intelligence Center migrations on top of main's 43 migrations!
+    // Apply all 4 Finance Intelligence Center migrations on top of main's 43 migrations!
     for (const m of financeThree) {
       cpSync(join(source, 'migrations', m), join(mScratch, 'migrations', m), { recursive: true });
     }
@@ -405,7 +409,10 @@ async function verify() {
     assert.equal((await mDb.organization.findUniqueOrThrow({ where: { id: orgId } })).name, 'Main43 Historical Org');
     assert.equal(await mDb.documentInvoicePayment.count(), 0);
     assert.equal(await mDb.valueLedgerEvent.count(), 0);
-    console.log('origin/main (43 migration) -> Finance Intelligence Center (46 migration) yükseltmesi başarılı.');
+    const vlIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'ValueLedgerEvent_active_org_dedupe_uidx'`;
+    assert.equal(vlIdx.length, 1);
+    console.log('origin/main (43 migration) -> Finance Intelligence Center (47 migration) yükseltmesi başarılı.');
   });
 }
 

@@ -356,6 +356,8 @@ export const budgetViewSchema = z.object({
   taxBasis: taxBasisSchema,
   budgetAmount: z.string(),
   actualAmount: z.string().nullable(),
+  committedAmount: z.string().optional(),
+  totalExposureAmount: z.string().nullable().optional(),
   varianceAmount: z.string().nullable(),
   variancePct: z.string().nullable(),
   utilizationPct: z.string().nullable(),
@@ -369,6 +371,12 @@ export const budgetViewSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
+export const shipmentBenchmarkSourceSchema = z.strictObject({
+  evidenceDocumentId: idSchema.optional(),
+  contractRef: z.string().trim().min(1).max(120).optional(),
+  note: z.string().trim().max(240).optional(),
+});
+
 export const upsertShipmentCostSchema = z.strictObject({
   requestKey: idSchema.optional(),
   freightId: idSchema,
@@ -380,13 +388,21 @@ export const upsertShipmentCostSchema = z.strictObject({
   palletCount: z.number().int().nonnegative().max(10000).optional(),
   agreedAmount: moneyAmountSchema.optional(),
   contractedBenchmarkAmount: moneyAmountSchema.optional(),
+  baselineSource: shipmentBenchmarkSourceSchema.optional(),
   invoicedAmount: moneyAmountSchema.optional(),
   additionalChargesAmount: moneyAmountSchema.optional(),
   authorizedRevenueAmount: moneyAmountSchema.optional(),
   goodsValue: moneyAmountSchema.optional(),
   currency: financeCurrency.optional(),
   taxBasis: taxBasisSchema.default('NET'),
-  status: z.enum(['CONTRACTED', 'INVOICED', 'RECONCILED', 'DISPUTED']).optional(),
+  // RECONCILED is strictly forbidden on ordinary upserts; use POST /finance/shipper/shipments/:id/reconcile
+  status: z.enum(['CONTRACTED', 'INVOICED', 'DISPUTED']).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+export const reconcileShipmentCostSchema = z.strictObject({
+  invoiceId: idSchema,
+  correctionDocumentId: idSchema.optional(),
   note: z.string().trim().max(500).optional(),
 });
 
@@ -430,6 +446,9 @@ export const shipperOverviewResponseSchema = z.object({
   periodFrom: z.iso.date(),
   periodTo: z.iso.date(),
   totalSpending: z.string(),
+  actualSpending: z.string(),
+  committedSpending: z.string(),
+  totalExposure: z.string(),
   agreedTotal: z.string(),
   invoicedTotal: z.string(),
   uninvoicedAgreedTotal: z.string().optional(),
@@ -437,14 +456,17 @@ export const shipperOverviewResponseSchema = z.object({
   monthlyBudgetTotal: z.string().nullable(),
   budgetVariance: z.string().nullable(),
   budgetUtilizationPct: z.string().nullable(),
+  projectedVariance: z.string().nullable().optional(),
   shipmentCount: z.number().int(),
   invoicedShipmentCount: z.number().int(),
+  committedShipmentCount: z.number().int().optional(),
   excludedRowCount: z.number().int().optional(),
   coverageRatio: z.string().nullable(),
   coverageStatus: coverageStatusSchema,
   costPerShipment: z.string().nullable(),
   costPerTonne: z.string().nullable(),
   costPerPallet: z.string().nullable(),
+  exposurePerShipment: z.string().nullable().optional(),
   verifiedSavings: z.string(),
   estimatedSavings: z.string(),
   warnings: z.array(z.string()),
@@ -453,23 +475,32 @@ export const shipperOverviewResponseSchema = z.object({
     carrierKey: z.string(),
     carrierName: z.string(),
     shipmentCount: z.number().int(),
+    invoicedShipmentCount: z.number().int().optional(),
     agreedTotal: z.string(),
     invoicedTotal: z.string(),
+    committedTotal: z.string().optional(),
+    exposureTotal: z.string().optional(),
     discrepancyTotal: z.string(),
     sharePct: z.string().nullable(),
   })),
   corridorBreakdown: z.array(z.object({
     corridorKey: z.string(),
     shipmentCount: z.number().int(),
+    invoicedShipmentCount: z.number().int().optional(),
     totalSpending: z.string(),
+    committedSpending: z.string().optional(),
+    totalExposure: z.string().optional(),
     avgCostPerShipment: z.string().nullable(),
     avgCostPerTonne: z.string().nullable(),
   })),
   monthlyTrend: z.array(z.object({
     period: periodSchema,
     spending: z.string(),
+    committed: z.string().optional(),
+    exposure: z.string().optional(),
     budget: z.string().nullable(),
     shipmentCount: z.number().int(),
+    invoicedShipmentCount: z.number().int().optional(),
   })),
   insights: z.array(financeInsightSchema),
 });
@@ -479,10 +510,13 @@ export const shipperCarrierComparisonRowSchema = z.object({
   carrierName: z.string(),
   currency: financeCurrency,
   shipmentCount: z.number().int(),
+  invoicedShipmentCount: z.number().int().optional(),
   corridors: z.array(z.string()),
   contractedAvg: z.string().nullable(),
   agreedTotal: z.string(),
   invoicedTotal: z.string(),
+  committedTotal: z.string().optional(),
+  exposureTotal: z.string().optional(),
   discrepancyTotal: z.string(),
   discrepancyRatePct: z.string().nullable(),
   avgCostPerShipment: z.string().nullable(),
@@ -569,6 +603,17 @@ export const valueLedgerCandidateSchema = z.object({
   alreadyRecorded: z.boolean(),
 });
 
+export const monthlyRoiSeriesPointSchema = z.object({
+    period: periodSchema,
+    verifiedSavings: z.string(),
+    estimatedImpact: z.string(),
+    platformFees: z.string(),
+    verifiedNetBenefit: z.string(),
+    roiPct: z.string().nullable(),
+    roiStatus: z.enum(['CALCULATED', 'NO_PLATFORM_FEE', 'FX_UNAVAILABLE']).optional(),
+    unconvertedCurrencies: z.array(z.string()).optional(),
+});
+
 export const monthlyRoiResponseSchema = z.object({
   currency: financeCurrency,
   period: periodSchema,
@@ -589,14 +634,7 @@ export const monthlyRoiResponseSchema = z.object({
     avoided: z.string(),
     eventCount: z.number().int(),
   })),
-  monthlySeries: z.array(z.object({
-    period: periodSchema,
-    verifiedSavings: z.string(),
-    estimatedImpact: z.string(),
-    platformFees: z.string(),
-    verifiedNetBenefit: z.string(),
-    roiPct: z.string().nullable(),
-  })),
+  monthlySeries: z.array(monthlyRoiSeriesPointSchema),
   unconvertedCurrencies: z.array(z.string()).optional(),
   warnings: z.array(z.string()),
 });
