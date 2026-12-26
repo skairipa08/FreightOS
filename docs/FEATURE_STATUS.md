@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ADMIN-08-FINAL-CLOSURE · Faaliyet Bazlı Burn Rate & Kapanış](ADMIN-08-REPORT.md) · 2026-12-26
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **ADMIN-01..08 Final Kapanış (PR #76)**. `financingCashRow` (`entry_cash` CTE) ile `2800`/`3000` finansman girişleri, geri ödemeleri ve nakit dışı dönüşümleri faaliyet net nakdinden (`operatingNetCashFlow`) ayrıldı; `computeSaasMetrics()` `netBurnRate` ve `runwayMonths` artık yalnızca faaliyet net nakdini kullanır (`cashFlow.netCashFlow` ve Hesap `1000` mutabakatı değişmedi). `GBP` entegrasyon regresyonu (pozitif toplam nakit / negatif faaliyet nakdi / pozitif yakım hızı) eklendi.
+
 ## [ADMIN-08-FIX2 · Final Bağımsız Denetim](ADMIN-08-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **PR #76 İncelemeye Hazır**. `codex/admin-final-console` üzerinde `computeSaasMetrics()` aylık normalizasyonu (`periodMonths`, `timeBasis: 'MONTHLY_NORMALIZED'` — MRR marjı, burn rate, runway), `COMPANY_WIDE` birim ekonomisi kapsamı, `PLATFORM_WIDE` nakit akışı + çok kurumlu iade tekilleştirmesi, `scripts/test-database.cjs` içine `admin-06-founder-analytics.integration.test.js` (`RUN_DB_INTEGRATION_TESTS=true`, `/freightos_test`), özel tarih aralığı bekleme/hata bandı, `userTotals` dahili admin dışlaması, değiştirilebilir test fikstürü temizliği, `admin-dev.ps1` `/freightos` doğrulaması ve `ADMIN-08-REPORT.md` mutabakat düzeltmeleri tamamlandı.

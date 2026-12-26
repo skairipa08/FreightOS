@@ -676,6 +676,87 @@ test('ADMIN-06 Founder Analytics: auth, membership history, ledger, cashflow, MR
   assert.equal(resMultiAll.body.membership.internalAdminUsersExcluded, 1);
   assert.equal(resMultiAll.body.membership.totalRegisteredUsers, nonAdminUsersSql.cnt);
 
+  // 5) ADMIN-08-FINAL-CLOSURE: Founder financing inflows/repayments/non-cash swaps MUST NOT mask operating burn rate!
+  const beforeGbp = await http.get('/api/v1/admin/founder-analytics?currency=GBP&period=mtd').set(headers).expect(200);
+  const bgNet = new Prisma.Decimal(beforeGbp.body.cashFlow.netCashFlow ?? '0');
+  const bgClose = new Prisma.Decimal(beforeGbp.body.cashFlow.closingBalance ?? '0');
+  const bgOpNet = new Prisma.Decimal(beforeGbp.body.cashFlow.operatingNetCashFlow ?? '0');
+  const bgFinIn = new Prisma.Decimal(beforeGbp.body.cashFlow.financingCashInflow ?? '0');
+  const bgFinOut = new Prisma.Decimal(beforeGbp.body.cashFlow.financingCashOutflow ?? '0');
+  const bgFinNet = new Prisma.Decimal(beforeGbp.body.cashFlow.financingNetCashFlow ?? '0');
+
+  // +10,000 GBP founder advance (cash inflow from financing)
+  await http.post('/api/v1/admin/corporate-finance/journal').set(headers).send({
+    idempotencyKey: `fa-gbp-fin-in-${runTag}`,
+    entryDate: today, cashDate: today, description: 'Founder GBP advance', currency: 'GBP', taxBasis: 'EXEMPT',
+    isFounderFunded: true,
+    lines: [
+      { accountCode: '1000', debit: '10000.00', credit: '0' },
+      { accountCode: '2800', debit: '0', credit: '10000.00' },
+    ],
+  }).expect(201);
+  // -2,000 GBP founder loan repayment (cash outflow for financing)
+  await http.post('/api/v1/admin/corporate-finance/journal').set(headers).send({
+    idempotencyKey: `fa-gbp-fin-repay-${runTag}`,
+    entryDate: today, cashDate: today, description: 'Founder GBP loan repayment', currency: 'GBP', taxBasis: 'EXEMPT',
+    isFounderFunded: true,
+    lines: [
+      { accountCode: '2800', debit: '2000.00', credit: '0' },
+      { accountCode: '1000', debit: '0', credit: '2000.00' },
+    ],
+  }).expect(201);
+  // Non-cash debt-to-equity swap (2800 -> 3000; MUST NOT affect cash flow or operating burn!)
+  await http.post('/api/v1/admin/corporate-finance/journal').set(headers).send({
+    idempotencyKey: `fa-gbp-swap-${runTag}`,
+    entryDate: today, cashDate: today, description: 'Non-cash debt-to-equity swap', currency: 'GBP', taxBasis: 'EXEMPT',
+    isFounderFunded: true,
+    lines: [
+      { accountCode: '2800', debit: '1000.00', credit: '0' },
+      { accountCode: '3000', debit: '0', credit: '1000.00' },
+    ],
+  }).expect(201);
+  // -3,000 GBP operating expense paid from founder-funded cash (MUST count toward operating burn!)
+  await http.post('/api/v1/admin/corporate-finance/journal').set(headers).send({
+    idempotencyKey: `fa-gbp-opex-${runTag}`,
+    entryDate: today, cashDate: today, description: 'GBP cloud opex paid from cash', currency: 'GBP', taxBasis: 'NET',
+    isFounderFunded: true,
+    lines: [
+      { accountCode: '5000', debit: '3000.00', credit: '0' },
+      { accountCode: '1000', debit: '0', credit: '3000.00' },
+    ],
+  }).expect(201);
+
+  const resGbp = await http.get('/api/v1/admin/founder-analytics?currency=GBP&period=mtd').set(headers).expect(200);
+  // Actual total cash flow & Account 1000 balance reflect ALL movements (+10000 - 2000 - 3000 = +5000 GBP)
+  assert.equal(new Prisma.Decimal(resGbp.body.cashFlow.netCashFlow).minus(bgNet).toFixed(2), '5000.00');
+  assert.equal(new Prisma.Decimal(resGbp.body.cashFlow.closingBalance).minus(bgClose).toFixed(2), '5000.00');
+  assert.equal(resGbp.body.financialReconciliation.independentReconciliations.cashBalanceVsAccount1000Ledger.status, 'RECONCILED');
+  assert.equal(resGbp.body.financialReconciliation.cashIdentityHolds, true);
+  // Financing cash flow isolates inflow (+10000) & repayment (+2000) -> net +8000 (non-cash swap = 0!)
+  assert.equal(new Prisma.Decimal(resGbp.body.cashFlow.financingCashInflow).minus(bgFinIn).toFixed(2), '10000.00');
+  assert.equal(new Prisma.Decimal(resGbp.body.cashFlow.financingCashOutflow).minus(bgFinOut).toFixed(2), '2000.00');
+  assert.equal(new Prisma.Decimal(resGbp.body.cashFlow.financingNetCashFlow).minus(bgFinNet).toFixed(2), '8000.00');
+  // Operating cash flow excludes financing -> strictly negative (-3000 GBP)!
+  assert.equal(new Prisma.Decimal(resGbp.body.cashFlow.operatingNetCashFlow).minus(bgOpNet).toFixed(2), '-3000.00');
+  assert.ok(new Prisma.Decimal(resGbp.body.cashFlow.netCashFlow).gt(0), 'Total cash flow MUST be positive due to founder funding');
+  assert.ok(new Prisma.Decimal(resGbp.body.cashFlow.operatingNetCashFlow).lt(0), 'Operating cash flow MUST remain negative');
+  // Burn rate MUST remain strictly positive and runway MUST be computed from normalized operating burn!
+  const gbpBurn = new Prisma.Decimal(resGbp.body.unitEconomics.netBurnRate.value ?? '0');
+  const gbpClosing = new Prisma.Decimal(resGbp.body.cashFlow.closingBalance);
+  const gbpOpNeg = new Prisma.Decimal(resGbp.body.cashFlow.operatingNetCashFlow).abs();
+  const nowUtc = new Date();
+  const daysInCurMonth = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth() + 1, 0)).getUTCDate();
+  const exactMtdMonths = new Prisma.Decimal(nowUtc.getUTCDate()).div(daysInCurMonth);
+  assert.ok(gbpBurn.gt(0), 'Operating burn rate MUST stay positive even when founder funding makes total cash positive');
+  assert.equal(gbpBurn.toFixed(2), gbpOpNeg.div(exactMtdMonths).toFixed(2));
+  assert.equal(resGbp.body.unitEconomics.netBurnRate.calculationScope, 'COMPANY_WIDE');
+  assert.equal(resGbp.body.unitEconomics.netBurnRate.timeBasis, 'MONTHLY_NORMALIZED');
+  assert.equal(resGbp.body.unitEconomics.runwayMonths.status, 'COMPUTED');
+  assert.equal(resGbp.body.unitEconomics.runwayMonths.modeled, true);
+  assert.equal(resGbp.body.unitEconomics.runwayMonths.value, gbpClosing.div(gbpBurn).toFixed(1));
+  assert.equal(resGbp.body.unitEconomics.operatingNetCashFlow, resGbp.body.cashFlow.operatingNetCashFlow);
+  assert.equal(resGbp.body.unitEconomics.financingNetCashFlowExcluded, resGbp.body.cashFlow.financingNetCashFlow);
+
   // 8) Stale MFA rejection check (expire securityElevation -> 403 fail-closed!)
   const sessions = await db.session.findMany({ where: { userId: adminUser.id, revokedAt: null } });
   for (const s of sessions) {

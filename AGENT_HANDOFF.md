@@ -994,3 +994,10 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Dal / PR:** `codex/admin-final-console` (`d619879` tabanı) → mevcut taslak **PR #76** (`main` birleştirme, dağıtım veya kapı aktivasyonu yok; PR `#67`/`#68` dokunulmadı).
 - **Kapatılan 10 Bulgu:** (1) `computeSaasMetrics()` `periodMonths` aylık normalizasyonu (MRR marjı); (2) `netBurnRate` ve `runwayMonths` dönem süresine göre aylık normalizasyon (`MTD`/`QTD`/`last_12m`); (3) `COMPANY_WIDE` birim ekonomisi kapsamı (subs + newPayingCustomers + COGS/OPEX/S&M/nakit uyumlu); (4) `PLATFORM_WIDE` nakit akışı + `cash_date` bazlı çok kurumlu iade tekilleştirmesi (`segmentScopedRevenueRefunds` ayrı); (5) `admin-06-founder-analytics.integration.test.js` `scripts/test-database.cjs` sonuna `RUN_DB_INTEGRATION_TESTS: 'true'` ile eklendi; (6) `custom` eksik/ters tarih aralığında eski verilerin gizlenmesi ve bekleme bandı; (7) `userTotals` dahili admin dışlama ve `isEmptyDb` hizalaması; (8) `t.after` ile değiştirilebilir fikstür temizliği (append-only kayıtlar korundu); (9) `admin-dev.ps1` `/freightos` DB adı kontrolü; (10) `ADMIN-08-REPORT.md` eski mutabakat ifadesinin düzeltilmesi.
 - **Karar:** CI doğrulaması sonrası PR #76 kurucu onayına hazır (**GO**) · Üretim/Pilot Yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+### 2026-12-26T21:14:00+03:00 · Antigravity · ADMIN-08-FINAL-CLOSURE · COMPLETED
+
+- **Dal / PR:** `codex/admin-final-console` (`7511b189` tabanı) → **PR #76** (`main` dalına squash-merge için kurucu onayı alındı; PR `#67`/`#68` dokunulmadı).
+- **Son P1 Düzeltmesi:** `entry_cash` CTE ile `2800`/`3000` finansman girişleri, geri ödemeleri ve nakit dışı dönüşümleri `operatingNetCashFlow` dışına alındı; `computeSaasMetrics()` `netBurnRate`/`runwayMonths` artık yalnızca faaliyet net nakit akışını kullanır. `cashFlow.netCashFlow` ve Hesap `1000` mutabakatı değişmedi. `GBP` regresyon testi (+10k finansman, -2k geri ödeme, 1k nakit dışı dönüşüm, -3k faaliyet gideri → toplam `+5k`, faaliyet `-3k`, pozitif yakım hızı & runway) eklendi.
+- **Kapanış:** `ADMIN-01` → `ADMIN-08` kapatıldı; `LIVE_DATA_PRODUCTION_GATE=false`.

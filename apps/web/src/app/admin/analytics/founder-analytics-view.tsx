@@ -1301,6 +1301,7 @@ export function FounderAnalyticsView({
                     { l: 'Nakit Girişi', v: data.cashFlow.cashReceived ? formatMoney(data.cashFlow.cashReceived, data.currency) : 'NO_DATA' },
                     { l: 'Nakit Çıkışı', v: data.cashFlow.cashPaid ? formatMoney(data.cashFlow.cashPaid, data.currency) : 'NO_DATA' },
                     { l: 'Net Nakit Akışı', v: data.cashFlow.netCashFlow ? formatMoney(data.cashFlow.netCashFlow, data.currency) : 'NO_DATA' },
+                    { l: 'Faaliyet Net Nakit (Burn Bazı)', v: data.cashFlow.operatingNetCashFlow ? formatMoney(data.cashFlow.operatingNetCashFlow, data.currency) : 'NO_DATA' },
                     { l: 'Kapanış Nakit', v: data.cashFlow.closingBalance ? formatMoney(data.cashFlow.closingBalance, data.currency) : 'NO_DATA' },
                     { l: 'Kurucu Fonlaması (2800/3000)', v: formatMoney(data.cashFlow.founderFinancing, data.currency) },
                     {

@@ -893,6 +893,33 @@ export class AdminFounderAnalyticsController {
             AND e.cash_date <= ${dTo}::date
         `) as Array<{ cash_in: string; cash_out: string; founder_financing: string }>;
 
+        const [financingCashRow] = (await tx.$queryRaw`
+          WITH entry_cash AS (
+            SELECT
+              e.id,
+              coalesce(sum(CASE WHEN l.account_code = '1000' THEN l.debit - l.credit ELSE 0 END), 0) AS cash_delta,
+              coalesce(sum(CASE WHEN l.account_code IN ('2800','3000') THEN l.credit - l.debit ELSE 0 END), 0) AS fin_delta
+            FROM corp_journal_entries_v1 e
+            JOIN corp_journal_lines_v1 l ON l.entry_id = e.id
+            WHERE e.currency = ${q.currency}
+              AND e.cash_date IS NOT NULL
+              AND e.cash_date >= ${dFrom}::date
+              AND e.cash_date <= ${dTo}::date
+            GROUP BY e.id
+          )
+          SELECT
+            coalesce(sum(
+              CASE
+                WHEN cash_delta > 0 AND fin_delta > 0 THEN least(cash_delta, fin_delta)
+                WHEN cash_delta < 0 AND fin_delta < 0 THEN -least(abs(cash_delta), abs(fin_delta))
+                ELSE 0
+              END
+            ), 0)::text AS financing_cash_net,
+            coalesce(sum(CASE WHEN cash_delta > 0 AND fin_delta > 0 THEN least(cash_delta, fin_delta) ELSE 0 END), 0)::text AS financing_cash_in,
+            coalesce(sum(CASE WHEN cash_delta < 0 AND fin_delta < 0 THEN least(abs(cash_delta), abs(fin_delta)) ELSE 0 END), 0)::text AS financing_cash_out
+          FROM entry_cash
+        `) as Array<{ financing_cash_net: string; financing_cash_in: string; financing_cash_out: string }>;
+
         const [platformCashRefundRow] = (await tx.$queryRaw`
           SELECT
             coalesce(sum(l.credit), 0)::text AS platform_cash_refunds
@@ -928,7 +955,7 @@ export class AdminFounderAnalyticsController {
             AND coalesce(e.cash_date, e.entry_date) <= ${dTo}::date
         `) as Array<{ actual_closing_cash: string; unposted_cash_date_lines: number }>;
 
-        return { revByAcct, expByAcct, refundRow, cashRow, platformCashRefundRow, openingCashRow, actualClosingCashRow };
+        return { revByAcct, expByAcct, refundRow, cashRow, financingCashRow, platformCashRefundRow, openingCashRow, actualClosingCashRow };
       };
 
       const curLedger = await queryPeriodLedger(win.dateFrom, win.dateTo);
@@ -1037,6 +1064,12 @@ export class AdminFounderAnalyticsController {
       const cashIn = D(curLedger.cashRow?.cash_in ?? '0');
       const cashOut = D(curLedger.cashRow?.cash_out ?? '0');
       const netCash = cashIn.minus(cashOut);
+      const financingCashIn = D(curLedger.financingCashRow?.financing_cash_in ?? '0');
+      const financingCashOut = D(curLedger.financingCashRow?.financing_cash_out ?? '0');
+      const financingCashNet = D(curLedger.financingCashRow?.financing_cash_net ?? '0');
+      const operatingCashIn = cashIn.minus(financingCashIn);
+      const operatingCashOut = cashOut.minus(financingCashOut);
+      const operatingNetCash = netCash.minus(financingCashNet);
       const closingCash = openCash.plus(netCash);
       const actualAccount1000Balance = D(curLedger.actualClosingCashRow?.actual_closing_cash ?? '0');
       const unpostedCashDateLinesCount = curLedger.actualClosingCashRow?.unposted_cash_date_lines ?? 0;
@@ -1563,7 +1596,9 @@ export class AdminFounderAnalyticsController {
         directCogs: directCogs.gt(0) ? decStr(directCogs) : null,
         operatingExpenses: otherOpex.gt(0) ? decStr(otherOpex) : null,
         cashBalance: decStr(closingCash),
-        netCashFlow: decStr(netCash),
+        // ADMIN-08-FINAL-CLOSURE: Feed OPERATING net cash flow (excluding 2800/3000 financing inflows/repayments)
+        // so founder financing never masks operating burn or inflates runway!
+        netCashFlow: decStr(operatingNetCash),
       });
 
       // ── Monthly Trends (exact requested window, zero-filled, segment & category aware!) ──────
@@ -2427,6 +2462,12 @@ export class AdminFounderAnalyticsController {
           cashReceived: hasLedger ? decStr(cashIn) : null,
           cashPaid: hasLedger ? decStr(cashOut) : null,
           netCashFlow: hasLedger ? decStr(netCash) : null,
+          operatingCashInflow: hasLedger ? decStr(operatingCashIn) : null,
+          operatingCashOutflow: hasLedger ? decStr(operatingCashOut) : null,
+          operatingNetCashFlow: hasLedger ? decStr(operatingNetCash) : null,
+          financingCashInflow: hasLedger ? decStr(financingCashIn) : null,
+          financingCashOutflow: hasLedger ? decStr(financingCashOut) : null,
+          financingNetCashFlow: hasLedger ? decStr(financingCashNet) : null,
           prevNetCashFlow: hasLedger ? decStr(prevNetCash) : null,
           netCashDelta: hasLedger ? deltaObj(netCash, prevNetCash) : { deltaAbs: null, deltaPct: null },
           closingBalance: hasLedger ? decStr(closingCash) : null,
@@ -2440,7 +2481,9 @@ export class AdminFounderAnalyticsController {
           calculationScope: saasReport.calculationScope,
           timeBasis: saasReport.timeBasis,
           periodMonths: saasReport.periodMonths,
-          scopeNote: 'Birim ekonomisi (MRR marjı, CAC, LTV, burn rate, runway) aynı şirket geneli kapsamda ve aylık normalize maliyetlerle hesaplanır; segment sunum filtresinden etkilenmez.',
+          operatingNetCashFlow: hasLedger ? decStr(operatingNetCash) : null,
+          financingNetCashFlowExcluded: hasLedger ? decStr(financingCashNet) : null,
+          scopeNote: 'Birim ekonomisi (MRR marjı, CAC, LTV, burn rate, runway) aynı şirket geneli kapsamda ve aylık normalize maliyetlerle hesaplanır; burn rate/runway yalnızca faaliyet net nakit akışını kullanır (2800/3000 finansman giriş/geri ödemeleri hariç).',
           netOperatingResult: hasLedger ? decStr(curNetOp) : null,
           netOperatingDelta: hasLedger ? deltaObj(curNetOp, prevNetOp) : { deltaAbs: null, deltaPct: null },
           costPerActiveOrg,

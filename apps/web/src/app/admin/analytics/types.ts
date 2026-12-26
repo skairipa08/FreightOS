@@ -339,6 +339,12 @@ export interface FounderAnalyticsPayload {
     cashReceived: string | null;
     cashPaid: string | null;
     netCashFlow: string | null;
+    operatingCashInflow?: string | null;
+    operatingCashOutflow?: string | null;
+    operatingNetCashFlow?: string | null;
+    financingCashInflow?: string | null;
+    financingCashOutflow?: string | null;
+    financingNetCashFlow?: string | null;
     prevNetCashFlow?: string | null;
     netCashDelta?: { deltaAbs: string | null; deltaPct: string | null };
     closingBalance: string | null;
@@ -352,6 +358,8 @@ export interface FounderAnalyticsPayload {
     calculationScope?: 'COMPANY_WIDE' | 'SEGMENT_SCOPED';
     timeBasis?: string;
     periodMonths?: string;
+    operatingNetCashFlow?: string | null;
+    financingNetCashFlowExcluded?: string | null;
     scopeNote?: string;
     netOperatingResult: string | null;
     costPerActiveOrg: string | null;

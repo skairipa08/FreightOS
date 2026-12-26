@@ -125,3 +125,16 @@ Gerçek uygulama veritabanı boştur; `/admin?section=analytics` çalışma anı
 8. **Test izolasyonu (P2):** `admin-06-founder-analytics.integration.test.ts` `t.after(...)` içinde tüm değiştirilebilir test kayıtlarını (`FinanceEntry`, `Trip`, `FreightListing`, `Vehicle`, `Driver`, `BillingEntry`, `ServiceMeterEvent`, `SupplierBill`, `SecurityElevation`, `Session`) temizler, append-only denetim/defter/tarihçe kayıtlarını bozmaz ve `scripts/test-database.cjs` içinde en sonda çalışır.
 9. **Başlatıcı DB adı doğrulaması (P2):** `infrastructure/admin-dev.ps1` `Check-IsolatedDatabaseEnv` içinde `$uri.AbsolutePath -eq '/freightos'` kontrolü eklendi (`/freightos_test` ve farklı DB adları reddedilir).
 10. **Dokümantasyon (P2):** Bölüm 2'deki eski `cashIdentityHolds` formül özdeşliği açıklaması bağımsız Hesap `1000` defter mutabakatı, `formulaIdentities` ve gerçek `VARIANCE` davranışı ile düzeltildi.
+
+## 9. ADMIN-08-FINAL-CLOSURE — Faaliyet Bazlı Nakit Yakım Hızı ve Final Kapanış (PR #76)
+
+`7511b189` bağımsız denetiminde tespit edilen son P1 kusur kapatıldı:
+
+- **Finansman hariç faaliyet net nakit akışı (`operatingNetCashFlow`):** `admin-founder-analytics.ts` içinde `cashRow` toplam Hesap `1000` nakit akışını (`cashFlow.netCashFlow`, açılış/kapanış ve Hesap `1000` bağımsız defter mutabakatı) **değiştirmeden** korurken, fiş bazlı CTE (`entry_cash`) ile yalnızca `1000` ve `2800`/`3000` hesaplarının aynı fişte aynı nakit yönüyle kesişen tutarı (`financingCashInflow`, `financingCashOutflow`, `financingNetCashFlow`) ayrıştırılır.
+  - Kurucu fonlama girişi (`DR 1000 / CR 2800`) faaliyet nakdine **eklenmez** ve yakım hızını maskelemez.
+  - Finansman geri ödemesi (`DR 2800 / CR 1000`) faaliyet yakımını **şişirmez**.
+  - Nakit dışı borç-sermaye dönüşümü (`DR 2800 / CR 3000`) nakit ve yakım hesabını **etkilemez**.
+  - Kurucu fonlu nakit gider (`DR 5000 / CR 1000`, `is_founder_funded=true`) faaliyet yakım hızına **dâhil edilir**.
+- **SaaS `netBurnRate` ve `runwayMonths`:** `computeSaasMetrics()` artık `operatingNetCashFlow` alır; `calculationScope: 'COMPANY_WIDE'`, `timeBasis: 'MONTHLY_NORMALIZED'`, `operatingNetCashFlow` ve `financingNetCashFlowExcluded` açıkça döndürülür.
+- **Entegrasyon regresyonu (`GBP`):** Toplam nakit akışı `+5.000,00 GBP` (kurucu fonlaması `+10.000`, geri ödeme `-2.000`, nakit dışı dönüşüm `0`, faaliyet gideri `-3.000`) iken faaliyet net nakdi **`-3.000,00 GBP`**, yakım hızı **pozitif** (`3000 / periodMonths`) ve runway `closingBalance / netBurnRate` olarak doğrulandı.
+- **Kapsam:** `ADMIN-01` → `ADMIN-08` tamamı bu final PR #76 ile `main` dalına squash-merge edilmek üzere kapatılır; `LIVE_DATA_PRODUCTION_GATE=false`, üretim/dağıtım ve PR `#67`/`#68` kapsam dışıdır.

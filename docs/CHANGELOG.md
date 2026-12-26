@@ -143,3 +143,7 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 ## [ADMIN-08-FIX2 · Final Bağımsız Denetim](ADMIN-08-REPORT.md) · 2026-12-26
 
 `computeSaasMetrics()` aylık normalizasyonu (`periodMonths`, `MONTHLY_NORMALIZED`), `COMPANY_WIDE` birim ekonomisi kapsamı, `PLATFORM_WIDE` nakit akışı ve çok kurumlu iade tekilleştirmesi, `scripts/test-database.cjs` CI entegrasyon test kaydı (`RUN_DB_INTEGRATION_TESTS=true`), özel tarih aralığı bekleme durumu, `userTotals` dahili admin dışlama hizalaması, test fikstür temizliği, `admin-dev.ps1` `/freightos` DB adı doğrulaması ve mutabakat dokümantasyonu tamamlandı.
+
+## [ADMIN-08-FINAL-CLOSURE · Faaliyet Bazlı Burn Rate & Kapanış](ADMIN-08-REPORT.md) · 2026-12-26
+
+`admin-founder-analytics.ts` içinde fiş bazlı `entry_cash` CTE ile `2800`/`3000` finansman girişleri ve geri ödemeleri `operatingNetCashFlow` hesabından ayrıştırıldı; SaaS `netBurnRate` ve `runwayMonths` finansman kaynaklı nakit girişiyle maskelenmeyecek şekilde güncellendi (`cashFlow.netCashFlow` ve Hesap `1000` mutabakatı korundu). `GBP` regresyon testi eklendi; PR #76 kurucu onayıyla `main` dalına squash-merge edilmek üzere kapatıldı (`LIVE_DATA_PRODUCTION_GATE=false`).

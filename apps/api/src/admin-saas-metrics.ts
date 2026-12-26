@@ -404,7 +404,7 @@ export const METRIC_DEFINITIONS = [
   { key: 'LTV', version: '2.0.0', formula: 'MODELED: (ARPA * grossMargin) / revenueChurnRate', denominator: 'revenue_churn_rate', excludes: 'zero churn -> UNAVAILABLE', source: 'modeled' },
   { key: 'GROSS_MARGIN', version: '2.1.0', formula: '(contractedMRR - directCogs / periodMonths) / contractedMRR * 100', denominator: 'contracted_mrr', excludes: 'non-monthly unnormalized costs', source: 'derived' },
   { key: 'OPERATING_MARGIN', version: '2.1.0', formula: '(contractedMRR - (directCogs + opex) / periodMonths) / contractedMRR * 100', denominator: 'contracted_mrr', excludes: 'segment-mixed scopes', source: 'derived' },
-  { key: 'NET_BURN_RATE', version: '2.1.0', formula: 'max(0, -(netCashFlow / periodMonths))', denominator: 'period_months', excludes: 'positive cash flow -> 0.00', source: 'corp_journal_entries_v1 (cash_date)' },
+  { key: 'NET_BURN_RATE', version: '2.2.0', formula: 'max(0, -(operatingNetCashFlow / periodMonths))', denominator: 'period_months', excludes: '2800/3000 financing inflows & repayments; positive operating cash flow -> 0.00', source: 'corp_journal_entries_v1 (cash_date, operating only)' },
   { key: 'RUNWAY', version: '2.1.0', formula: 'MODELED: closingCashBalance / normalizedMonthlyNetBurnRate', denominator: 'monthly_net_burn_rate', excludes: 'zero/negative burn -> UNAVAILABLE', source: 'modeled' },
   { key: 'BREAK_EVEN', version: '2.0.0', formula: 'MODELED: ceil(fixedMonthlyCosts / (ARPA * grossMargin))', denominator: 'contribution_per_org', excludes: 'negative margin -> UNAVAILABLE', source: 'modeled' },
 ];
