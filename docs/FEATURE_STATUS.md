@@ -1,8 +1,12 @@
 # Özellik durumu
 
+## [ADMIN-05 · Phase A (F35..F38)](ADMIN-05-REPORT.md) · 2026-12-26
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO**. `codex/admin-05` (PR #72, önceki HEAD `73174fe` Quality **2/2 `SUCCESS`**: `51882132481`, `51882137726`) üzerinde **`F35..F38`** kapatıldı: `build_dataset.py` symlink/özel dosya reddeden güvenli tarayıcı (`F35`), `gateway.py` katı `mjolnir.tile_dir` doğrulaması (`F36`), `startswith()` yerine kanonik `is_relative_to()` dataset root containment (`F37`), ve FIX8 CI bağlantılarıyla tam dokümantasyon senkronizasyonu (`F38`). Python gateway (`stub actor`): **12/12 PASS**.
+
 ## [ADMIN-05-FIX8](ADMIN-05-REPORT.md) · 2026-12-26
 
-`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO (yeni HEAD CI doğrulanmalı)**. `codex/admin-05` (PR #72, önceki HEAD `2314974` Quality **2/2 `SUCCESS`**) üzerinde **`F32..F34`** kapatıldı: `build_dataset.py` kanonik routing artifact SHA-256 manifesti (`artifactFiles`, `artifactSha256`), aktivasyon/rollback/`GatewayState.reload()` gerçek dosya baytı doğrulaması, güven çıpasının `artifactSha256` alanına bağlanması ve kaynak PBF `osmSha256`'nın bilgilendirici ayrımı (`F32`), sıkı boş olmayan `health.datasetVersion` + 4'lü tam eşitlik (`F33`), dokümantasyon/PR senkronizasyonu (`F34`). Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, Python gateway (`stub actor`) `11/11`, worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29`; `admin-05-fix` stub-actor HTTP sözleşme + `sprint-fix-04-closure` gerçek yerel Valhalla 3.9.3 testi), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı PASS, `NO_SECRET_MATCHES`.
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO** (`73174fe`, Quality **2/2 `SUCCESS`**: `51882132481`, `51882137726`). `codex/admin-05` (PR #72, önceki HEAD `2314974` Quality **2/2 `SUCCESS`**) üzerinde **`F32..F34`** kapatıldı: `build_dataset.py` kanonik routing artifact SHA-256 manifesti (`artifactFiles`, `artifactSha256`), aktivasyon/rollback/`GatewayState.reload()` gerçek dosya baytı doğrulaması, güven çıpasının `artifactSha256` alanına bağlanması ve kaynak PBF `osmSha256`'nın bilgilendirici ayrımı (`F32`), sıkı boş olmayan `health.datasetVersion` + 4'lü tam eşitlik (`F33`), dokümantasyon/PR senkronizasyonu (`F34`). Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, Python gateway (`stub actor`) `11/11`, worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29`; `admin-05-fix` stub-actor HTTP sözleşme + `sprint-fix-04-closure` gerçek yerel Valhalla 3.9.3 testi), Playwright `tests/e2e/admin.spec.ts` `2/2`, başlatıcı PASS, `NO_SECRET_MATCHES`.
 
 ## [ADMIN-05-FIX7](ADMIN-05-REPORT.md) · 2026-12-26
 

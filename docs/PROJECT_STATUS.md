@@ -114,4 +114,9 @@ PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalın
 
 ## [ADMIN-05-FIX8](ADMIN-05-REPORT.md) · 2026-12-26
 
-`codex/admin-05` (**PR #72**) üzerinde **`F32..F34`** kapatıldı: `artifactFiles`/`artifactSha256` kanonik routing artifact bütünlük manifesti, aktivasyon/rollback/`reload()` gerçek bayt doğrulaması, güven çıpasının `artifactSha256` alanına bağlanması (kaynak `osmSha256` bilgilendirici) ve sıkı `health.datasetVersion` 4'lü eşitliği. Doğrulama: `42/42` migration, `build`/`typecheck`/`lint` PASS, Python gateway (`stub actor`) `11/11`, worker `3/3`, API unit `192/192`, 10 hedefli paket (`29/29`; gerçek Valhalla 3.9.3 `sprint-fix-04-closure` dâhil), Playwright admin E2E `2/2`, başlatıcı yaşam döngüsü PASS, `NO_SECRET_MATCHES`. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+`codex/admin-05` (**PR #72**) üzerinde **`F32..F34`** kapatıldı: `artifactFiles`/`artifactSha256` kanonik routing artifact bütünlük manifesti, aktivasyon/rollback/`reload()` gerçek bayt doğrulaması, güven çıpasının `artifactSha256` alanına bağlanması (kaynak `osmSha256` bilgilendirici) ve sıkı `health.datasetVersion` 4'lü eşitliği. PR #72 (`73174fe`) Quality **2/2 `SUCCESS`** (`51882132481`, `51882137726`). `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+
+## [ADMIN-05 · Phase A (F35..F38)](ADMIN-05-REPORT.md) · 2026-12-26
+
+`codex/admin-05` (**PR #72**) üzerinde **`F35..F38`** kapatıldı: güvenli symlink/özel dosya reddeden artifact taraması, katı `mjolnir.tile_dir` doğrulaması, kanonik `is_relative_to()` dataset containment ve tam dokümantasyon senkronizasyonu (`73174fe` CI 2/2 `SUCCESS`). Python gateway (`stub actor`) **12/12 PASS**. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.

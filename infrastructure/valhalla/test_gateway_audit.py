@@ -429,6 +429,129 @@ class GatewayAuditTests(unittest.TestCase):
             gateway.valhalla.Actor = old_actor
             gateway.decode_valhalla_shape = old_decode
 
+    def test_f35_f36_f37_symlink_special_tile_dir_and_containment(self) -> None:
+        root = Path(self.tmp.name) / "data"
+        sibling = Path(self.tmp.name) / "data-evil"
+        outside_tiles = sibling / "evil-tiles"
+        outside_tiles.mkdir(parents=True, exist_ok=True)
+        (outside_tiles / "0.gph").write_bytes(b"evil")
+
+        ds_dir = self._make_dataset_root(root, "marmara-sec", {"datasetVersion": "20261226T020000Z-sec1"})
+        build_dataset.activate_dataset(root, "marmara-sec")
+
+        # F37: Sibling prefix confusion (/data vs /data-evil) and traversal MUST be rejected
+        with self.assertRaises(ValueError):
+            build_dataset.resolve_contained_dataset_dir(root, "marmara-sec", "../data-evil/evil-tiles")
+        with self.assertRaises(ValueError):
+            build_dataset.resolve_contained_dataset_dir(root, "../evil", None)
+        with self.assertRaises(ValueError):
+            build_dataset.resolve_contained_dataset_dir(root, "marmara-sec", "datasets/other")
+        with self.assertRaises(ValueError):
+            build_dataset.resolve_contained_dataset_dir(root, "marmara/sec", None)
+
+        # F35: Unexpected file inside tiles MUST be rejected
+        extra = ds_dir / "tiles" / "unexpected.bin"
+        extra.write_bytes(b"x")
+        with self.assertRaises(ValueError):
+            build_dataset.verify_dataset_dir(ds_dir)
+        extra.unlink()
+
+        # F35: Symlink file (outside), nested symlink directory, and broken symlink
+        sym_supported = True
+        try:
+            probe = ds_dir / "tiles" / "link-probe"
+            os.symlink(outside_tiles / "0.gph", probe)
+            probe.unlink()
+        except (OSError, NotImplementedError):
+            sym_supported = False
+
+        if sym_supported:
+            ext_link = ds_dir / "tiles" / "ext.gph"
+            os.symlink(outside_tiles / "0.gph", ext_link)
+            with self.assertRaises(ValueError):
+                build_dataset.verify_dataset_dir(ds_dir)
+            ext_link.unlink()
+
+            nested_dir = ds_dir / "tiles" / "nested"
+            nested_dir.mkdir(exist_ok=True)
+            sym_dir = nested_dir / "sub"
+            os.symlink(outside_tiles, sym_dir, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                build_dataset.verify_dataset_dir(ds_dir)
+            sym_dir.unlink()
+            nested_dir.rmdir()
+
+            broken = ds_dir / "tiles" / "broken.gph"
+            os.symlink(root / "does-not-exist", broken)
+            with self.assertRaises(ValueError):
+                build_dataset.verify_dataset_dir(ds_dir)
+            broken.unlink()
+        else:
+            # Windows without symlink privilege: mock os.lstat mode to verify S_ISLNK rejection directly
+            orig_lstat = build_dataset.os.lstat
+
+            class _FakeSymStat:
+                st_mode = 0o120777  # S_IFLNK
+
+            def _fake_lstat(p):
+                if str(p).endswith("0.gph"):
+                    return _FakeSymStat()
+                return orig_lstat(p)
+
+            build_dataset.os.lstat = _fake_lstat
+            try:
+                with self.assertRaises(ValueError):
+                    build_dataset.verify_dataset_dir(ds_dir)
+            finally:
+                build_dataset.os.lstat = orig_lstat
+
+        # F35: Special filesystem entry (FIFO on POSIX; deterministic mocked S_IFIFO on Windows)
+        orig_lstat = build_dataset.os.lstat
+
+        class _FakeFifoStat:
+            st_mode = 0o010644  # S_IFIFO
+
+        def _fake_fifo_lstat(p):
+            if str(p).endswith("0.gph"):
+                return _FakeFifoStat()
+            return orig_lstat(p)
+
+        build_dataset.os.lstat = _fake_fifo_lstat
+        try:
+            with self.assertRaises(ValueError):
+                build_dataset.verify_dataset_dir(ds_dir)
+        finally:
+            build_dataset.os.lstat = orig_lstat
+
+        # F36: Absolute path, ../ traversal, and malformed mjolnir config in valhalla.json MUST fail reload
+        class _StubActor:
+            def __init__(self, _cfg: dict | None = None) -> None:
+                pass
+
+        old_actor = gateway.valhalla.Actor
+        gateway.valhalla.Actor = _StubActor
+        try:
+            for bad_cfg in (
+                {"mjolnir": {"tile_dir": str(outside_tiles.resolve())}},
+                {"mjolnir": {"tile_dir": "../../../data-evil/evil-tiles"}},
+                {"mjolnir": {"tile_dir": "places.json"}},
+                {"mjolnir": {"tile_dir": ""}},
+                {},
+            ):
+                (ds_dir / "valhalla.json").write_text(json.dumps(bad_cfg), encoding="utf-8")
+                af, asha = build_dataset.compute_artifact_manifest(ds_dir)
+                m = json.loads((ds_dir / "manifest.json").read_text(encoding="utf-8"))
+                m["artifactFiles"] = af
+                m["artifactSha256"] = asha
+                (ds_dir / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+                p = json.loads((root / "active.json").read_text(encoding="utf-8"))
+                p["artifactSha256"] = asha
+                (root / "active.json").write_text(json.dumps(p), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    gateway.GatewayState(root, max_alternates=1)
+        finally:
+            gateway.valhalla.Actor = old_actor
+
 
 if __name__ == "__main__":
     unittest.main()

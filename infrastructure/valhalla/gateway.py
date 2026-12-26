@@ -39,7 +39,7 @@ from typing import Any
 
 import valhalla
 from valhalla.midgard.utils import decode_polyline
-from build_dataset import verify_dataset_artifacts
+from build_dataset import resolve_contained_dataset_dir, verify_dataset_artifacts
 
 TR_TZ = timezone(timedelta(hours=3))
 ROAD_CLASS_MAP = {
@@ -161,17 +161,19 @@ class GatewayState:
                 return self.health_payload()
 
             pointer = json.loads(ap.read_text(encoding='utf-8'))
-            rel = pointer.get('datasetRelPath') or f"datasets/{pointer['datasetId']}"
-            dataset_dir = (self.data_root / rel).resolve()
-            if not str(dataset_dir).startswith(str(self.data_root)):
-                raise ValueError('Invalid datasetRelPath outside data root')
+            # F37: Canonical path containment & strict datasetId / datasetRelPath validation (no string-prefix check).
+            pointer_dataset_id = pointer.get('datasetId')
+            dataset_dir = resolve_contained_dataset_dir(
+                self.data_root,
+                pointer_dataset_id,
+                pointer.get('datasetRelPath'),
+            )
 
             manifest = json.loads((dataset_dir / 'manifest.json').read_text(encoding='utf-8'))
-            # F32/F33: Verify actual routing artifact bytes and pointer/manifest consistency before loading actor.
+            # F32/F33/F35: Verify actual routing artifact bytes (no symlinks/special entries) and pointer/manifest equality.
             verified_artifact_sha256 = verify_dataset_artifacts(dataset_dir, manifest)
-            pointer_dataset_id = str(pointer.get('datasetId') or '').strip()
             manifest_dataset_id = str(manifest.get('datasetId') or '').strip()
-            if not pointer_dataset_id or not manifest_dataset_id or pointer_dataset_id != manifest_dataset_id:
+            if not manifest_dataset_id or pointer_dataset_id != manifest_dataset_id:
                 raise ValueError('Active pointer datasetId does not match manifest.json')
             pointer_version = str(pointer.get('datasetVersion') or '').strip()
             manifest_version = str(manifest.get('datasetVersion') or '').strip()
@@ -182,11 +184,23 @@ class GatewayState:
                 raise ValueError('Active pointer artifactSha256 missing or does not match manifest.json')
 
             config = json.loads((dataset_dir / 'valhalla.json').read_text(encoding='utf-8'))
-            # Resolve relative tile_dir to absolute dataset_dir/tiles for Actor startup.
-            tile_dir = config.get('mjolnir', {}).get('tile_dir', 'tiles')
-            tile_path = Path(tile_dir)
-            if not tile_path.is_absolute():
-                config['mjolnir']['tile_dir'] = str((dataset_dir / tile_path).resolve())
+            # F36: Validate mjolnir.tile_dir strictly resolves to the verified dataset tiles directory.
+            if not isinstance(config, dict):
+                raise ValueError('Malformed valhalla.json: expected JSON object')
+            mjolnir = config.get('mjolnir')
+            if not isinstance(mjolnir, dict):
+                raise ValueError('Malformed valhalla.json: missing mjolnir object')
+            tile_dir = mjolnir.get('tile_dir')
+            if not isinstance(tile_dir, str) or not tile_dir.strip():
+                raise ValueError('Malformed valhalla.json: mjolnir.tile_dir must be a non-empty relative path')
+            tile_path = Path(tile_dir.strip())
+            if tile_path.is_absolute():
+                raise ValueError('Absolute mjolnir.tile_dir is forbidden')
+            expected_tile_dir = (dataset_dir / 'tiles').resolve(strict=True)
+            resolved_tile_dir = (dataset_dir / tile_path).resolve(strict=True)
+            if not resolved_tile_dir.is_relative_to(dataset_dir) or resolved_tile_dir != expected_tile_dir:
+                raise ValueError('mjolnir.tile_dir must resolve strictly to the verified dataset tiles directory')
+            mjolnir['tile_dir'] = str(expected_tile_dir)
             config['logging'] = {'type': ''}
             actor = valhalla.Actor(config)
 

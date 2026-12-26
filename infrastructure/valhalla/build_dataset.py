@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -122,15 +123,25 @@ def extract_places(source_pbf: Path, output_json: Path, bbox: list[float]) -> in
 def dir_stats(directory: Path) -> tuple[int, int]:
     file_count = 0
     total_bytes = 0
-    for root, _, files in os.walk(directory):
+    for root, dirs, files in os.walk(directory, followlinks=False):
+        for dname in dirs:
+            dpath = Path(root) / dname
+            if stat.S_ISLNK(os.lstat(dpath).st_mode):
+                raise ValueError(f'Symlink directory not permitted: {dpath}')
         for fname in files:
             fpath = Path(root) / fname
+            st = os.lstat(fpath)
+            if stat.S_ISLNK(st.st_mode):
+                raise ValueError(f'Symlink entry not permitted: {fpath}')
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError(f'Special filesystem entry not permitted: {fpath}')
             file_count += 1
-            total_bytes += fpath.stat().st_size
+            total_bytes += st.st_size
     return file_count, total_bytes
 
 
 SHA256_HEX_RE = re.compile(r'^[0-9a-f]{64}$')
+SAFE_DATASET_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
 
 
 def compute_file_sha256(path: Path) -> str:
@@ -142,24 +153,89 @@ def compute_file_sha256(path: Path) -> str:
 
 
 def _is_safe_rel_posix(rel: str) -> bool:
-    if not rel or rel.startswith('/') or '\\' in rel:
+    if not rel or rel.startswith('/') or '\\' in rel or ':' in rel:
         return False
     parts = rel.split('/')
     return all(p not in ('', '.', '..') for p in parts)
 
 
+def _assert_no_symlink_components(base: Path, rel_parts: tuple[str, ...]) -> None:
+    cur = base
+    for part in rel_parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f'Symlink component is forbidden: {cur.relative_to(base).as_posix()}')
+
+
+def resolve_contained_dataset_dir(
+    data_root: Path,
+    dataset_id: Any,
+    dataset_rel_path: Any = None,
+) -> Path:
+    """F37: Strictly resolve and contain a dataset directory inside `<data_root>/datasets/<dataset_id>`."""
+    if not isinstance(dataset_id, str) or not SAFE_DATASET_ID_RE.fullmatch(dataset_id) or '..' in dataset_id:
+        raise ValueError(f'Invalid datasetId: {dataset_id!r}')
+
+    expected_rel = f'datasets/{dataset_id}'
+    if dataset_rel_path is not None:
+        if not isinstance(dataset_rel_path, str) or not _is_safe_rel_posix(dataset_rel_path):
+            raise ValueError(f'Invalid datasetRelPath: {dataset_rel_path!r}')
+        if dataset_rel_path != expected_rel:
+            raise ValueError(f'datasetRelPath must match canonical {expected_rel}')
+
+    canonical_root = data_root.resolve(strict=True)
+    _assert_no_symlink_components(canonical_root, ('datasets', dataset_id))
+    datasets_dir = (canonical_root / 'datasets').resolve(strict=True)
+    if not datasets_dir.is_relative_to(canonical_root) or datasets_dir == canonical_root:
+        raise ValueError('Datasets root escapes data_root')
+    candidate = (canonical_root / expected_rel).resolve(strict=True)
+    if not candidate.is_relative_to(datasets_dir) or candidate == datasets_dir or candidate.name != dataset_id:
+        raise ValueError(f'Dataset directory escapes datasets root: {expected_rel}')
+    st = os.lstat(candidate)
+    if not stat.S_ISDIR(st.st_mode):
+        raise ValueError(f'Dataset path is not a regular directory: {expected_rel}')
+    return candidate
+
+
+def _scan_dir_safe(root: Path, current: Path, rels: list[str]) -> None:
+    """F35: Safe non-following traversal rejecting symlinks and special filesystem entries."""
+    with os.scandir(current) as it:
+        entries = sorted(it, key=lambda e: e.name)
+    for entry in entries:
+        entry_path = Path(entry.path)
+        rel = entry_path.relative_to(root).as_posix()
+        st = os.lstat(entry_path)
+        if stat.S_ISLNK(st.st_mode):
+            raise ValueError(f'Symlink entry not permitted inside dataset artifacts: {rel}')
+        if stat.S_ISDIR(st.st_mode):
+            _scan_dir_safe(root, entry_path, rels)
+        elif stat.S_ISREG(st.st_mode):
+            rels.append(rel)
+        else:
+            raise ValueError(f'Special filesystem entry not permitted inside dataset artifacts: {rel}')
+
+
 def _list_actual_artifact_rel_paths(dataset_dir: Path) -> list[str]:
     rels: list[str] = []
-    for fixed in ('places.json', 'valhalla.json'):
+    # Check required top-level files without following symlinks
+    for fixed in ('manifest.json', 'places.json', 'valhalla.json'):
         fpath = dataset_dir / fixed
-        if fpath.is_file():
-            rels.append(fixed)
+        if os.path.lexists(fpath):
+            st = os.lstat(fpath)
+            if stat.S_ISLNK(st.st_mode):
+                raise ValueError(f'Symlink entry not permitted inside dataset artifacts: {fixed}')
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError(f'Special filesystem entry not permitted inside dataset artifacts: {fixed}')
+            if fixed != 'manifest.json':
+                rels.append(fixed)
     tiles_dir = dataset_dir / 'tiles'
-    if tiles_dir.is_dir():
-        for root, _, files in os.walk(tiles_dir):
-            for fname in files:
-                fpath = Path(root) / fname
-                rels.append(fpath.relative_to(dataset_dir).as_posix())
+    if os.path.lexists(tiles_dir):
+        tst = os.lstat(tiles_dir)
+        if stat.S_ISLNK(tst.st_mode):
+            raise ValueError('Symlink entry not permitted inside dataset artifacts: tiles')
+        if not stat.S_ISDIR(tst.st_mode):
+            raise ValueError('tiles must be a regular directory')
+        _scan_dir_safe(dataset_dir, tiles_dir, rels)
     return sorted(rels)
 
 
@@ -248,18 +324,21 @@ def verify_dataset_dir(dataset_dir: Path) -> dict[str, Any]:
     tiles_dir = dataset_dir / 'tiles'
     if not tiles_dir.is_dir():
         raise FileNotFoundError(f'Missing tiles directory in {dataset_dir}')
+    if not (dataset_dir / 'places.json').is_file() or (dataset_dir / 'places.json').is_symlink():
+        raise FileNotFoundError(f'Missing places.json in {dataset_dir}')
+    verify_dataset_artifacts(dataset_dir, manifest)
     tile_count, _ = dir_stats(tiles_dir)
     if tile_count == 0:
         raise RuntimeError(f'Dataset tiles directory is empty: {tiles_dir}')
-    if not (dataset_dir / 'places.json').is_file():
-        raise FileNotFoundError(f'Missing places.json in {dataset_dir}')
-    verify_dataset_artifacts(dataset_dir, manifest)
     return manifest
 
 
 def activate_dataset(data_root: Path, dataset_id: str) -> dict[str, Any]:
-    dataset_dir = data_root / 'datasets' / dataset_id
+    dataset_dir = resolve_contained_dataset_dir(data_root, dataset_id)
     manifest = verify_dataset_dir(dataset_dir)
+    manifest_id = str(manifest.get('datasetId') or '').strip()
+    if manifest_id != dataset_id:
+        raise ValueError(f'Manifest datasetId {manifest_id!r} does not match requested {dataset_id!r}')
     manifest_version = str(manifest.get('datasetVersion') or '').strip()
     if not manifest_version:
         raise ValueError(f'Missing non-empty datasetVersion in manifest.json for {dataset_id}')
@@ -298,9 +377,11 @@ def rollback_dataset(data_root: Path) -> dict[str, Any]:
     if not previous_path.is_file():
         raise RuntimeError('No previous.json pointer available for rollback.')
     target = json.loads(previous_path.read_text(encoding='utf-8'))
-    target_id = target['datasetId']
-    target_dir = data_root / 'datasets' / target_id
+    target_id = target.get('datasetId')
+    target_dir = resolve_contained_dataset_dir(data_root, target_id, target.get('datasetRelPath'))
     manifest = verify_dataset_dir(target_dir)
+    if str(manifest.get('datasetId') or '').strip() != target_id:
+        raise ValueError(f'Rollback manifest datasetId mismatch for {target_id!r}')
 
     target_version = str(target.get('datasetVersion') or '').strip()
     manifest_version = str(manifest.get('datasetVersion') or '').strip()
