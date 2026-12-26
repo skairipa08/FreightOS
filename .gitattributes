@@ -1,2 +1,5 @@
 apps/api/prisma/migrations/**/*.sql text eol=lf
 infrastructure/deploy/*.sh text eol=lf
+infrastructure/deploy/Dockerfile.postgis text eol=lf
+
+apps/api/assets/*-passwords.sha256-128 text eol=lf

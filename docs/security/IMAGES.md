@@ -13,3 +13,7 @@ Counts are deduplicated within each artifact and again across the six artifacts 
 | postgis/postgis:17-3.5 | `postgis/postgis@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6` | 27 | 331 | 635 | 629 | 71 |
 | python:3.12-slim-bookworm | `python@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2` | 2 | 77 | 180 | 119 | 20 |
 | Cross-image unique | | 36 | 538 | 943 | 792 | 92 |
+
+## 2026-12-26 · [SEC-02-FIX-3](SEC02_FIX_3.md)
+
+Rebuilt PostGIS and Valhalla. Local Trivy confirmed 20 new High matches reduced to zero. Independent review and CI required. Release remains blocked.

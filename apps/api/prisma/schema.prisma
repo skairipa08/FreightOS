@@ -284,6 +284,14 @@ model OrganizationMembership {
   @@index([organizationId])
 }
 
+model IdentityLimit {
+  key String @id @db.Char(64)
+  expiresAt DateTime @db.Timestamptz(3)
+  attempts Int
+
+  @@index([expiresAt])
+}
+
 model Session {
   id        String    @id @default(uuid()) @db.Uuid
   tokenHash String    @unique @db.Char(64)

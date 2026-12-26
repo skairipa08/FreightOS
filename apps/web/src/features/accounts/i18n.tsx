@@ -77,6 +77,7 @@ const messages = {
     "logout": "Oturumu kapat",
     "bad": "Alanları ve bağlantı kodunu kontrol edin.",
     "unauth": "Giriş bilgileri veya oturum geçersiz.",
+    "stepUp": "Güvenlik uyarıları bölümünde iki aşamalı doğrulamayı tamamlayın.",
     "forbidden": "Bu işlem için yetkinizi ve e-posta doğrulamanızı kontrol edin.",
     "missing": "Kayıt veya kullanılabilir bağlantı bulunamadı.",
     "conflict": "Kayıt değişti, bekleme süresi dolmadı veya aynı kayıt zaten mevcut.",
@@ -163,6 +164,7 @@ const messages = {
     "logout": "Sign out",
     "bad": "Check the fields and link code.",
     "unauth": "Credentials or session are invalid.",
+    "stepUp": "Complete two-step verification in Security alerts.",
     "forbidden": "Check your permission and email verification.",
     "missing": "Record or usable link not found.",
     "conflict": "The record changed, the cooldown is active, or a duplicate exists.",
@@ -249,6 +251,7 @@ const messages = {
     "logout": "Abmelden",
     "bad": "Prüfen Sie die Felder und den Linkcode.",
     "unauth": "Anmeldedaten oder Sitzung sind ungültig.",
+    "stepUp": "Bestätigen Sie die Anmeldung unter Sicherheitswarnungen in zwei Schritten.",
     "forbidden": "Prüfen Sie Ihre Berechtigung und E-Mail-Bestätigung.",
     "missing": "Eintrag oder gültiger Link nicht gefunden.",
     "conflict": "Der Eintrag wurde geändert, die Wartezeit läuft oder es gibt ein Duplikat.",
@@ -307,6 +310,7 @@ export function LanguageSelect({ fallback }: { fallback?: Locale }) {
 }
 export function localizedError(error: unknown, t: Copy) {
   if (!(error instanceof ApiError)) return t.offline;
+  if (error.code === 'MFA_REQUIRED') return t.stepUp;
   return ({ 400: t.bad, 401: t.unauth, 403: t.forbidden, 404: t.missing, 409: t.conflict, 429: t.limited } as Record<number, string>)[error.status] ?? t.offline;
 }
 export const roleKey = { OWNER: 'owner', ADMIN: 'admin', DISPATCHER: 'dispatcher', DRIVER:'driver', VIEWER: 'viewer' } as const;

@@ -16,6 +16,7 @@ const version = z.number().int().positive().max(2147483647);
 export const loginSchema = z.strictObject({
   email: z.email().max(254).transform(value => value.toLowerCase()),
   password: z.string().min(1).max(256),
+  code: z.string().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/).optional(),
 });
 export const freightInputSchema = z.strictObject({
   originCity: label,

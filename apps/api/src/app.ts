@@ -1,9 +1,10 @@
 import 'reflect-metadata';
+import { allowAttempt, clientBucket } from './identity-limit';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { ApiTags, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { healthSchema, readySchema } from '@freightos/contracts';
+import { emailSchema, healthSchema, readySchema } from '@freightos/contracts';
 import { randomUUID } from 'node:crypto';
 import { json, raw, type Request, type Response, type NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -87,6 +88,7 @@ export async function createApp() {
   }
   app.setGlobalPrefix(prefix);
   app.disable('x-powered-by');
+  app.set('trust proxy', false);
   app.use((request: ApiRequest, response: Response, next: NextFunction) => {
     request.requestId = randomUUID();
     response.setHeader('X-Request-Id', request.requestId);
@@ -101,13 +103,15 @@ export async function createApp() {
   } }));
   app.enableCors({ origin: [...browserOrigins], credentials: true, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-Organization-Id'], exposedHeaders: ['X-Request-Id'] });
+  const keyGenerator = (request: Request) => clientBucket(
+    request.socket.remoteAddress ?? '', request.get('x-freightos-client-ip'), config.trustedIngress,
+  );
   const sharedE2eOrigin = process.env.NODE_ENV === 'test' && process.env.FREIGHTOS_E2E_SHARED_ORIGIN === 'true';
   app.use('/' + prefix, rateLimit({
     // Playwright's separate browser sessions share a single loopback proxy address.
     windowMs: 60_000, limit: sharedE2eOrigin ? 1200 : 300,
     standardHeaders: 'draft-8', legacyHeaders: false,
-    // The socket peer is authoritative until a trusted ingress is configured.
-    validate: { xForwardedForHeader: false },
+    keyGenerator, validate: { xForwardedForHeader: false },
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
   }));
   app.use('/' + prefix, async (request: ApiRequest, response: Response, next: NextFunction) => {
@@ -120,9 +124,9 @@ export async function createApp() {
     }
     next();
   });
-  app.use('/' + prefix + '/auth/login', rateLimit({
+  app.use(['/' + prefix + '/auth/login', '/' + prefix + '/auth/factor'], rateLimit({
     windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 100 : 10, standardHeaders: 'draft-8', legacyHeaders: false,
-    validate: { xForwardedForHeader: false },
+    keyGenerator, validate: { xForwardedForHeader: false },
     skip: request => request.method !== 'POST',
     handler: async (request, response) => {
       const apiRequest = request as ApiRequest;
@@ -136,7 +140,7 @@ export async function createApp() {
   }));
   app.use(['/' + prefix + '/account', '/' + prefix + '/security', '/' + prefix + '/driver-portal/exchange'], rateLimit({
     windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 120 : 30, standardHeaders: 'draft-8', legacyHeaders: false,
-    validate: { xForwardedForHeader: false },
+    keyGenerator, validate: { xForwardedForHeader: false },
     skip: request => request.method !== 'POST',
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
   }));
@@ -189,6 +193,22 @@ export async function createApp() {
       return;
     }
     jsonParser(request, response, next);
+  });
+  const db = app.get(Database);
+  app.use('/' + prefix, async (request: ApiRequest, response: Response, next: NextFunction) => {
+    if (config.nodeEnv !== 'production' || request.method !== 'POST' || !/^\/(auth\/(login|factor)|security|account|driver-portal\/exchange)(\/|$)/i.test(request.path)) return next();
+    const login = /^\/auth\/(login|factor)(\/|$)/i.test(request.path);
+    const peer = keyGenerator(request);
+    const email = emailSchema.safeParse(request.body?.email).data;
+    try {
+      if (!await allowAttempt(db, (login ? 'login:' : 'identity:') + peer, login ? 10 : 30)
+        || (email && !await allowAttempt(db, (login ? 'credential:' : 'account:') + email, 10))) {
+        return sendError(response, request.requestId, 429);
+      }
+    } catch {
+      return sendError(response, request.requestId, 503);
+    }
+    next();
   });
   app.use((error: { status?: number }, request: Request, response: Response, _next: NextFunction) => {
     void _next;

@@ -3,6 +3,7 @@ import type { Prisma, TrustRequest } from '@prisma/client';
 import { trustCase, trustDecision, trustExport, trustSubmission } from '@freightos/contracts';
 import { z } from 'zod';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
+import { SensitiveRead } from './auth';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
@@ -120,6 +121,7 @@ class TrustRequests {
   }
 
   @Get(':id/export')
+  @SensitiveRead()
   @OrganizationAccess('trust-self')
   @Contract({ ...scoped, result: trustExport })
   download(@Req() req: ApiRequest, @Param('id', new SchemaPipe(z.uuid())) id: string) {

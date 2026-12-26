@@ -1,5 +1,7 @@
 'use client';
 
+import { FactorReplacement } from '@/features/accounts/factor-replacement';
+
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
@@ -39,7 +41,7 @@ export function PasswordField({ name, label, current = false, invalid = false }:
     <label htmlFor={id}>{label}</label>
     <div className="password-control">
       <input id={id} name={name} type={show ? 'text' : 'password'} required aria-invalid={invalid || undefined}
-        aria-describedby={hint ? id + '-hint' : undefined} minLength={current ? 1 : 15} maxLength={current ? 256 : 128}
+        aria-describedby={hint ? id + '-hint' : undefined} maxLength={current ? 256 : undefined}
         autoComplete={current ? 'current-password' : 'new-password'} />
       <button type="button" aria-label={show ? t.hide : t.show} aria-pressed={show} onClick={() => setShow(value => !value)}>
         {show ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
@@ -52,6 +54,7 @@ export function PasswordField({ name, label, current = false, invalid = false }:
 export function AccountPage({ screen }: { screen: Screen }) {
   const router = useRouter();
   const { locale, t } = useAccountLocale();
+  const [mfaRequired, requireMfa] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -98,7 +101,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
     setMessage('');
     try {
       if (screen === 'login') {
-        const input = loginSchema.parse({ email, password });
+        const input = loginSchema.parse({ email, password, code: formValue(data, 'code') || undefined });
         await privateApi.login(input);
         const [profile, orgs] = await Promise.all([accountApi.profile(), privateApi.organizations(1)]);
         setAccountLocale(profile.locale);
@@ -119,7 +122,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
         emailLinkToken.current = '';
         setMessage(t.verified);
       } else if (screen === 'reset') {
-        await accountApi.reset(resetPasswordSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current, password, passwordConfirmation }));
+        await accountApi.reset(resetPasswordSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current, code: formValue(data, 'code') || undefined, password, passwordConfirmation }));
         emailLinkToken.current = '';
         setMessage(t.resetDone);
         form.reset();
@@ -139,12 +142,16 @@ export function AccountPage({ screen }: { screen: Screen }) {
         setCompanyStep(true);
       }
     } catch (cause) {
-      setError(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t));
+      if (cause instanceof ApiError && cause.code === 'MFA_REQUIRED') {
+        if (mfaRequired) setError(t.bad);
+        requireMfa(true);
+      }
+      else setError(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t));
       if (cause && typeof cause === 'object' && 'issues' in cause && Array.isArray(cause.issues)) {
         setInvalidFields(cause.issues.map(issue => String(issue.path?.[0] ?? '')));
       }
     } finally {
-      for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete$="-password"]')) entry.value = '';
+      for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete$="-password"],input[autocomplete="one-time-code"]')) entry.value = '';
       setPending(false);
     }
   }
@@ -167,6 +174,9 @@ export function AccountPage({ screen }: { screen: Screen }) {
                 <FormField label={t.email}><input name="email" required type="email" maxLength={254} aria-invalid={invalidFields.includes('email') || undefined} autoComplete={screen === 'login' ? 'username' : 'email'} /></FormField>}
               {(screen === 'login' || screen === 'register' || screen === 'reset') &&
                 <PasswordField name="password" label={t.password} current={screen === 'login'} invalid={invalidFields.includes('password')} />}
+              {(screen === 'login' || screen === 'reset') && mfaRequired && <label>{locale === 'tr' ? 'Doğrulama veya kurtarma kodu' : locale === 'de' ? 'Bestätigungs- oder Wiederherstellungscode' : 'Authenticator or recovery code'}
+        <input name="code" type="password" required autoComplete="one-time-code" maxLength={32} />
+      </label>}
               {(screen === 'register' || screen === 'reset') &&
                 <PasswordField name="passwordConfirmation" label={t.confirmation} invalid={invalidFields.includes('passwordConfirmation')} />}
               {(screen === 'verify' || screen === 'reset' || screen === 'invite') && <>
@@ -179,6 +189,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
                 screen === 'onboarding' ? t.continue : t[screen]}</Button>
               {screen === 'invite' && <Button type="submit" className="secondary" data-action="signin" disabled={pending}>{t.login}</Button>}
             </form>
+            {screen === 'login' && mfaRequired && <FactorReplacement />}
             {screen === 'verify' && (
               <form className="private-panel private-login" onSubmit={submit}>
                 <FormField label={t.email}><input name="email" required type="email" autoComplete="email" /></FormField>
@@ -191,6 +202,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
           {screen !== 'login' && <Link href="/login">{t.login}</Link>}
           {screen !== 'register' && screen !== 'onboarding' && <Link href="/register">{t.register}</Link>}
           {(screen === 'login' || screen === 'reset') && <Link href="/forgot-password">{t.forgot}</Link>}
+          {screen === 'onboarding' && <Link href="/private-workspace?view=security">{t.security}</Link>}
           {screen === 'onboarding' && <Link href="/accept-invitation">{t.invite}</Link>}
           {(screen === 'onboarding' || screen === 'login') && <Link href="/pilot-baslangic">
             {locale === 'tr' ? 'Pilot başlangıcı' : locale === 'de' ? 'Pilot-Einstieg' : 'Pilot quick start'}

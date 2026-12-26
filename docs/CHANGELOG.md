@@ -45,3 +45,19 @@ Development only. Explicitly selected empty and loaded legs require continuous t
 ## Monetization v1 · 2026-12-16
 
 Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
+
+## 2026-12-21 · [SEC-02](security/SEC02.md)
+
+Stacked identity hardening adds enrolled-factor login, session rotation, database throttling and atomic driver exchanges. Independent review pending. Production remains NO-GO. See the [open findings](security/FINDINGS.md).
+
+## 2026-12-22 · [SEC-02-FIX](security/SEC02_FIX.md)
+
+PR #57 adds offline password screening, verified authenticator replacement, strict TOTP timing, explicit session activity and sensitive-role step-up. Independent acceptance pending. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-2](security/SEC02_FIX_2.md)
+
+PR #57 addresses shared account throttling, personal MFA after membership removal and Unicode password bounds. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-3](security/SEC02_FIX_3.md)
+
+Rebuilt PostGIS and Valhalla. Local Trivy confirmed 20 new High matches reduced to zero. Independent review and CI required. Release remains blocked.

@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
@@ -165,7 +166,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       recipientName: 'Mehmet Demir',
       recipientPhone: '+905551234567',
       ttlHours: 12,
-      maxExchanges: 5,
+      maxExchanges: 1,
       sendSmsSandbox: true,
     });
     assert.ok(created.rawToken.length >= 32);
@@ -182,8 +183,15 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     assert.equal(meter.costMinor, null);
 
     // Exchange token -> HttpOnly session cookie
-    const res = makeRes();
-    const state = await driverPortal.exchangeToken(created.rawToken, res);
+    const responses = [makeRes(), makeRes()];
+    const attempts = await Promise.allSettled(responses.map(r => driverPortal.exchangeToken(created.rawToken, r)));
+    const winner = attempts.findIndex(result => result.status === 'fulfilled');
+    assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
+    const success = attempts[winner];
+    assert.ok(success.status === 'fulfilled');
+    const state = success.value;
+    const res = responses[winner];
+    await assert.rejects(driverPortal.exchangeToken(created.rawToken, makeRes()), UnauthorizedException);
     const sessionCookie = res.getCookie(DRIVER_SESSION_COOKIE);
     assert.ok(sessionCookie);
     assert.equal(state.trip.id, tripAId);

@@ -14,7 +14,9 @@
   }
 
   handle /api/* {
-    reverse_proxy api:3001
+    reverse_proxy identity-api:3001 {
+      header_up X-FreightOS-Client-IP {http.request.remote.host}
+    }
   }
 
   handle {

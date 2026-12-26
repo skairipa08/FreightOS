@@ -1,7 +1,9 @@
 'use client';
 
+import { FactorReplacement } from '@/features/accounts/factor-replacement';
+
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { idSchema, marketProfile, type Identity } from '@freightos/contracts';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -44,11 +46,29 @@ export function PrivateWorkspace() {
 
 function SessionWorkspace() {
   const client = useQueryClient();
-  const { t } = useAccountLocale();
+  const { t, locale } = useAccountLocale();
+  const [mfaRequired, requireMfa] = useState(false);
   const identity = useQuery({
     queryKey: ['identity'], queryFn: ({ signal }) => privateApi.me(signal), refetchInterval: 60_000,
   });
   const [signingIn, setSigningIn] = useState(false);
+  const identityId = identity.data?.id;
+  useEffect(() => {
+    if (!identityId) return;
+    let last = 0;
+    function active(event: Event) {
+      if (!event.isTrusted || document.hidden || Date.now() - last < 60_000) return;
+      last = Date.now();
+      void request('/auth/activity', null, { method: 'POST', body: {} }).catch(() =>
+        client.invalidateQueries({ queryKey: ['identity'] }));
+    }
+    document.addEventListener('pointerdown', active);
+    document.addEventListener('keydown', active);
+    return () => {
+      document.removeEventListener('pointerdown', active);
+      document.removeEventListener('keydown', active);
+    };
+  }, [identityId, client]);
   const [loginError, setLoginError] = useState('');
   const signOut = useMutation({
     mutationFn: async () => {
@@ -70,14 +90,20 @@ function SessionWorkspace() {
     setSigningIn(true);
     setLoginError('');
     try {
-      const user = await privateApi.login({ email: String(form.get('email')), password: String(form.get('password')) });
+      const user = await privateApi.login({ email: String(form.get('email')), password: String(form.get('password')), code: String(form.get('code') ?? '') || undefined });
       await client.cancelQueries({ queryKey: ['identity'] });
       client.removeQueries({ queryKey: ['private'] });
       client.setQueryData(['identity'], user);
     } catch (error) {
-      setLoginError(localizedError(error, t));
+      if (error instanceof ApiError && error.code === 'MFA_REQUIRED') {
+        if (mfaRequired) setLoginError(t.bad);
+        requireMfa(true);
+      }
+      else setLoginError(localizedError(error, t));
     } finally {
       const password = element.elements.namedItem('password');
+      const code = element.elements.namedItem('code');
+      if (code instanceof HTMLInputElement) code.value = '';
       if (password instanceof HTMLInputElement) password.value = '';
       setSigningIn(false);
     }
@@ -89,9 +115,13 @@ function SessionWorkspace() {
       {identity.data && <p role="alert">{t.sessionExpired}</p>}
       <label>{t.email}<input type="email" name="email" autoComplete="username" required maxLength={254} /></label>
       <PasswordField name="password" label={t.password} current />
+      {mfaRequired && <label>{locale === 'tr' ? 'Doğrulama veya kurtarma kodu' : locale === 'de' ? 'Bestätigungs- oder Wiederherstellungscode' : 'Authenticator or recovery code'}
+        <input name="code" type="password" required autoComplete="one-time-code" maxLength={32} />
+      </label>}
       {loginError && <p role="alert">{loginError}</p>}
       <Button type="submit" disabled={signingIn}>{signingIn ? t.loading : t.login}</Button>
     </form>
+    {mfaRequired && <FactorReplacement />}
     <div className="private-actions account-links"><Link href="/register">{t.register}</Link><Link href="/forgot-password">{t.forgot}</Link></div>
   </AccessShell>;
   if (identity.error || !identity.data) return <AccessShell title={t.workspace}>

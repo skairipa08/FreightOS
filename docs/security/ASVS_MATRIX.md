@@ -14,3 +14,80 @@ Pinned references: [ASVS 5.0 tree](https://github.com/OWASP/ASVS/tree/55c2dab2cb
 | V13 and V15 config, dependencies and concurrency (selected L3 provenance) | WSTG Configuration and Deployment; API8/API10; Docker Security and Software Supply Chain Security | Scanner, workflow and branch evidence. Untested: actual deployment manifests at runtime, final images, artifact attestations, sidecar hard interruption behavior with reaper enabled and application concurrency regressions. |
 | V14 and V16 data protection/audit (selected L3 audit integrity) | WSTG Error Handling; API3; Logging and Error Handling | Source review of no-store behavior and request/audit surfaces. Untested: log privacy and tamper controls, wrong-tenant export contents, retention/deletion, signed proof and backup/restore access. |
 | V17 WebRTC | ASVS WebRTC | No WebRTC endpoint surfaced in the inventory. Verify applicability if functionality is introduced. |
+
+## SEC-02 individual review at ASVS 5.0.0
+
+This supersedes the initial V6 and V7 inventory above. Test refers to the synthetic suites listed in [SEC-02](SEC02.md). Review is source inspection only. Partial, open and untested rows carry no assurance of full compliance. N/A is scoped to current application flows.
+
+| ID | Evidence or gap |
+| --- | --- |
+| V6.1.1 | Review — see SEC02_FIX for ingress, throttle keys, admission and error behavior |
+| V6.1.2 | Review — FreightOS, email local part and first and last names, normalized terms of five or more characters |
+| V6.1.3 | Review — password, step-up, driver and tracking purposes documented separately |
+| V6.2.1 | Test — registration, change and reset reject 14 Unicode code points and accept 15, including supplementary characters |
+| V6.2.2 | Test — accounts changes a password |
+| V6.2.3 | Test — wrong current password fails, correct pair succeeds |
+| V6.2.4 | Review — 3,000 policy-length ranked common digests plus 19,640 Django entries. Corpus limits and provenance in SEC02_FIX |
+| V6.2.5 | Review — no character classes mandated by newPassword |
+| V6.2.6 | Review — both login forms mask password and code |
+| V6.2.7 | Review — autocomplete enabled, no paste handler. External managers untested |
+| V6.2.8 | Review — login and change preserve password strings, Argon2 verifies directly |
+| V6.2.9 | Test — 128 Unicode code points accepted and 129 rejected. New password inputs defer to shared validation without UTF-16 truncation |
+| V6.2.10 | Review — no periodic password expiry found |
+| V6.2.11 | Test — brand and account terms rejected after normalization in password-policy.ts |
+| V6.2.12 | Test — Django Pwned Passwords v6 subset checked offline on registration, reset and change. No exhaustive breach assurance |
+| V6.3.1 | Test — two replicas apply one normalized account email budget across verification and recovery. Request 11 returns 429. Live ingress remains unverified |
+| V6.3.2 | Partial — local seed gated and production rejects .test users. Production inventory unverified |
+| V6.3.3 | Partial — enrolled login and sensitive production role policy enforced. No mandatory hardware or universal MFA |
+| V6.3.4 | Partial — both web entry points share login. Driver links grant separately scoped bearer access |
+| V6.3.5 | Partial — new-device events available in account status. Delivery untested |
+| V6.3.6 | Review — email verification and reset never grant a session |
+| V6.3.7 | Partial — audit events persist. Out-of-band change notification unverified |
+| V6.3.8 | Partial — generic password errors, dummy hash and equal reset responses. Delivery timing untested |
+| V6.4.1 | Review — random verification tokens, no generated initial login passwords |
+| V6.4.2 | Review — no knowledge-based recovery |
+| V6.4.3 | Review — enrolled reset requires a fresh factor and a live single-use reset token. Reset race and password screening tested |
+| V6.4.4 | Test — replacement requires password, old factor or unused recovery code, plus proof of the new seed. Total loss has no assisted bypass |
+| V6.4.5 | N/A — no expiring user authentication devices |
+| V6.4.6 | N/A — no administrator password issuance endpoint |
+| V6.5.1 | Test — parallel recovery, TOTP reuse and replacement ticket replay rejected |
+| V6.5.2 | Review — recovery codes use 128 random bits and SHA-256 digests |
+| V6.5.3 | Review — Node randomBytes generates enrollment secrets and backup codes |
+| V6.5.4 | Review — 128-bit recovery and 256-bit mail tokens |
+| V6.5.5 | Test — one 30-second interval, edges 29999/30000/59999/60000 ms and replay checks |
+| V6.5.6 | Test — verified replacement revokes old seed and recovery set with no unprotected interim state |
+| V6.5.7 | N/A — no biometric login |
+| V6.5.8 | Test — database time compared against API clock within two seconds. Host synchronization and independent external reference unverified |
+| V6.6.1 | N/A — no telephone authentication |
+| V6.6.2 | N/A — no out-of-band login challenges |
+| V6.6.3 | N/A — no out-of-band login codes |
+| V6.6.4 | N/A — no push approval login |
+| V6.7.1 | N/A — no client certificate login |
+| V6.7.2 | N/A — no public key assertion login |
+| V6.8.1 | N/A — no federated IdPs |
+| V6.8.2 | N/A — no external identity assertions |
+| V6.8.3 | N/A — no SAML |
+| V6.8.4 | N/A — no separate IdP |
+| V7.1.1 | Review — eight hours absolute and 30 minutes idle. Browser sends explicit user activity, ordinary polling never renews |
+| V7.1.2 | Review — concurrent sessions permitted without fixed count, user can revoke others |
+| V7.1.3 | N/A — no federation |
+| V7.2.1 | Test — server checks opaque cookie against live user and session |
+| V7.2.2 | Review — dynamic random server sessions |
+| V7.2.3 | Review — unique hash index over 256 random bits |
+| V7.2.4 | Test — login, factor elevation and password changes replace cookie, old cookie rejected |
+| V7.3.1 | Test — polling leaves activity unchanged, explicit activity updates it and expired cookies cannot revive it |
+| V7.3.2 | Test — expired session rejected |
+| V7.4.1 | Test — logout and revoked cookies rejected |
+| V7.4.2 | Test — disabled account rejected. Closure transaction revokes all sessions |
+| V7.4.3 | Test — revoke others, automatic revocation on change and reset |
+| V7.4.4 | Untested — exhaustive logout visibility across pages |
+| V7.4.5 | Open — no dedicated support administrator session termination interface |
+| V7.5.1 | Test — current password plus one-use elevation or immediate personal factor verification for enrolled password changes. No organization required |
+| V7.5.2 | Partial — enrolled users can revoke others with one-use elevation or current password plus factor even after losing all memberships. Unenrolled ordinary users lack reauthentication for this action |
+| V7.5.3 | Partial — production sensitive-role guard and independent platform approvals. Full downstream deployment and newly merged main routes untested |
+| V7.6.1 | N/A — no RP or IdP session propagation |
+| V7.6.2 | Review — explicit login or driver exchange. Browser consent paths untested |
+
+[SEC-02-FIX evidence and residual risks](SEC02_FIX.md) supersede the earlier identity rows.
+
+[SEC-02-FIX-2](SEC02_FIX_2.md) addresses the independent review of the prior revision.

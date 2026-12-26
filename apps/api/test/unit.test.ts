@@ -1,9 +1,14 @@
+import { randomBytes } from 'node:crypto';
+import { screenPassword } from '../src/password-policy';
+import { clientBucket } from '../src/identity-limit';
+import { requiresElevation } from '../src/authorization';
+import { clockStep, validTotp, totp, open, seal } from '../src/mfa';
 import { locationAccess, TripLocations } from '../src/trip-location';
 import { MetNorwayAdapter } from '@freightos/routing';
 import { readTruckRoutes } from '../src/marketplace-routes';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { freightInputSchema, freightPatchSchema, freightQuerySchema } from '@freightos/contracts';
+import { registrationSchema, resetPasswordSchema, changePasswordSchema, freightInputSchema, freightPatchSchema, freightQuerySchema } from '@freightos/contracts';
 import { permits } from '../src/authorization';
 import { readConfig } from '../src/config';
 
@@ -37,6 +42,10 @@ test('üretim HTTPS ve güvenli çerez kullanır, Swagger kapalıdır', () => {
   const env = { NODE_ENV: 'production', DATABASE_URL: 'postgresql://localhost/freightos', SWAGGER_ENABLED: 'true' };
   assert.throws(() => readConfig(env), /HTTPS/);
   const production = readConfig({ ...env, WEB_ORIGINS: 'https://ops.example.test' });
+  for (const setting of [{ DEV_SEED_PASSWORD: 'fixture' }, { FREIGHTOS_E2E_SHARED_ORIGIN: 'true' }]) {
+    assert.throws(() => readConfig({ ...env, WEB_ORIGINS: 'https://ops.example.test', ...setting }), /Development/);
+  }
+  assert.throws(() => readConfig({ ...env, WEB_ORIGINS: 'https://ops.example.test', BILLING_ADMIN_USER_IDS: 'fixture' }), /SECURITY_MFA_KEY/);
   assert.equal(production.secureCookies, true);
   assert.equal(production.swagger, false);
   assert.throws(() => readConfig({ DATABASE_URL: 'file:///test.db' }));
@@ -99,4 +108,79 @@ test('MET Norway · hourly wind, cache reuse, no data before forecast issuance',
   assert.equal((await adapter.getBatchForecast([point], {nowUtc})).batchQueryCount,0);
   assert.equal((await adapter.getBatchForecast([point], {nowUtc,quoteAsOfUtc:new Date(Date.parse(nowUtc)-1000).toISOString()})).samples.length,0);
   assert.equal(calls,1);
+});
+
+test('MFA envelopes enforce canonical length, identity binding and authentication', () => {
+  const original = process.env.SECURITY_MFA_KEY;
+  try {
+    process.env.SECURITY_MFA_KEY = randomBytes(32).toString('hex');
+    const secret = randomBytes(20);
+    const encoded = seal('alice', secret);
+    assert.deepEqual(open('alice', encoded), secret);
+    assert.notEqual(seal('alice', secret), encoded);
+    assert.throws(() => open('bob', encoded));
+    for (const bad of ['', encoded.slice(1), encoded + '=', '!' + encoded.slice(1), Buffer.alloc(48).toString('base64')]) {
+      assert.throws(() => open('alice', bad));
+    }
+    delete process.env.SECURITY_MFA_KEY;
+    assert.throws(() => open('alice', encoded));
+  } finally {
+    if (original === undefined) delete process.env.SECURITY_MFA_KEY;
+    else process.env.SECURITY_MFA_KEY = original;
+  }
+});
+
+test('offline screening blocks breached, repeated, padded and contextual credentials without rejecting unrelated passphrases', () => {
+  const email = 'exampleperson@fixture.test';
+  for (const value of ['password', 'passwordpassword', 'Password123456789!', 'Freight-OS-2027!', 'exampleperson-2027!']) {
+    assert.throws(() => screenPassword(value, email));
+  }
+  assert.doesNotThrow(() => screenPassword('pines over a stormy harbour', email));
+});
+
+test('TOTP uses one half-open interval and checks bytes before constant-time comparison', () => {
+  const seed = Buffer.from('12345678901234567890');
+  const value = totp(seed, 1);
+  for (const ms of [29999, 30000, 59999, 60000]) {
+    assert.equal(validTotp(seed, clockStep(ms, ms), value), ms >= 30000 && ms < 60000);
+  }
+  assert.equal(clockStep(30000, 32000), 1);
+  for (const ms of [27999, 32001, NaN, Infinity]) assert.throws(() => clockStep(30000, ms));
+  for (const bad of ['１２３４５６', 'é23456', '12345😀', '123456\n', '1234\u000056', '12345\ud800']) {
+    assert.equal(validTotp(seed, 1, bad), false);
+  }
+});
+
+test('only the single verified Caddy peer can partition client buckets', () => {
+  const ingress = '172.30.253.254';
+  assert.equal(clientBucket('192.0.2.1', '192.0.2.2', ingress), '192.0.2.1');
+  assert.equal(clientBucket('::ffff:' + ingress, '192.0.2.2', ingress), '192.0.2.2');
+  assert.equal(clientBucket(ingress, '192.0.2.2, 192.0.2.3', ingress), ingress);
+  assert.equal(clientBucket(ingress, '192.0.2.2'), ingress);
+  assert.notEqual(clientBucket(ingress, '192.0.2.2', ingress), clientBucket(ingress, '192.0.2.3', ingress));
+  assert.equal(clientBucket(ingress, '2001:db8::1', ingress), clientBucket(ingress, '2001:db8::2', ingress));
+});
+
+test('non-platform sensitive role policy is independent of platform allowlists', () => {
+  for (const role of ['OWNER', 'ADMIN', 'ACCOUNTANT', 'DISPATCHER'] as const) {
+    assert.equal(requiresElevation(role, 'trust-self', 'POST'), true);
+    assert.equal(requiresElevation(role, 'finance-export', 'GET'), true);
+    assert.equal(requiresElevation(role, 'write', 'PATCH'), true);
+    assert.equal(requiresElevation(role, 'read', 'GET'), false);
+  }
+});
+
+test('new password bounds count Unicode code points for all three flows', () => {
+  for (const n of [14, 15, 128, 129]) {
+    const password = '\u{1F69A}'.repeat(n);
+    const pair = { password, passwordConfirmation: password };
+    const expected = n >= 15 && n <= 128;
+    assert.equal(registrationSchema.safeParse({ ...pair, email: 'alice@example.test',
+      firstName: 'Alice', lastName: 'North', locale: 'en' }).success, expected);
+    assert.equal(resetPasswordSchema.safeParse({ ...pair, token: 'a'.repeat(43) }).success, expected);
+    assert.equal(changePasswordSchema.safeParse({ ...pair, currentPassword: 'prior' }).success, expected);
+  }
+  const broken = 'a'.repeat(15) + '\ud800';
+  assert.equal(changePasswordSchema.safeParse({ currentPassword: 'prior', password: broken,
+    passwordConfirmation: broken }).success, false);
 });

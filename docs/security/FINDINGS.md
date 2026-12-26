@@ -26,3 +26,40 @@ The table above preserves the accepted SEC-0.5 observations. The current disposi
 | SEC05-07 | Upstream inputs pinned. Final artifact identity, signed provenance and verification remain open for SEC-09. |
 
 See [SEC-01-FIX evidence](SEC01_FIX.md), [SEC-09 release blockers](SEC09_RELEASE_BLOCKERS.md) and the unchanged [SEC01-EX01](SEC01_TOOLCHAIN_EXCEPTION.md).
+
+## SEC-02 identity review
+
+The seven SEC-0.5 findings above are historical. Their SEC-01 dispositions still apply. [SEC-02 evidence](SEC02.md) and [ASVS rows](ASVS_MATRIX.md) distinguish confirmed defects from untested controls.
+
+| ID | Risk and mapping | Evidence, impact and disposition | Regression |
+| --- | --- | --- | --- |
+| SEC02-01 | High · CWE-287 · V6.3.4 | Password alone issued sessions to enrolled users. auth.ts:58 now consumes the factor under the user lock. Enrollment and migration revoke prior password-only sessions. Fixed. | security.integration covers missing, replay, successful TOTP, concurrent recovery and separate elevation |
+| SEC02-02 | High · CWE-384 · V7.2.4 | Previous cookies survived elevation and password changes. trust-security.ts challenge and accounts.ts:108 replace the digest and preserve absolute expiry. Fixed. | security and accounts reject previous cookies including login fixation |
+| SEC02-03 | Medium · CWE-362 · V7.2.1 | Concurrent exchanges could exceed the driver grant. driver-portal.ts:556 conditionally increments only the live observed grant. Fixed. | pr05.integration allows one winner and rejects reuse |
+| SEC02-04 | Medium · CWE-613 · V7.3.1 | Idle sessions previously lasted eight hours. auth.ts:90 enforces 30 minutes since server activity, excluding identity polling. Fixed for API inactivity. | security.integration ages active session and checks 401 |
+| SEC02-05 | Medium · CWE-307 · V6.3.1 | Per-process counters allowed independent replica budgets. identity-limit.ts:5 adds atomic production limits. Fixed at database layer. | concurrent 8 attempts admit 3. Ingress test pending |
+| SEC02-06 | Medium · CWE-20 · V6.5 | Permissive envelope decoding allowed malformed representations. mfa.ts:17 checks canonical encoding, length and tag size. Fixed. | unit tests reject corrupt, truncated and wrong-user envelopes |
+| SEC02-07 | Medium · CWE-754 · V15 | Empty Trivy Results previously permitted a clean disposition. image-gate.py:17 requires image ID, OS and relevant package inventory. Fixed. | test-gates.py rejects empty and incomplete reports |
+| SEC02-08 | Medium · CWE-521 · V6.2.4/11/12 | Fixed. accounts.ts screens every new password against both offline snapshots and user context before hashing. Existing valid login credentials are unchanged. | unit and accounts.integration cover blocked, contextual, repeated and accepted inputs |
+| SEC02-09 | Medium · CWE-287 · V6.5.6 | Fixed. auth.ts replace requires current password, existing MFA or recovery and new TOTP. Atomic replacement invalidates prior codes, sessions, elevations and approvals. | security.integration concurrent replacement, stale ticket, old proofs and restored login |
+| SEC02-10 | Medium · CWE-287 · V6.5.5 | Fixed. mfa.ts clockStep and validTotp enforce one server step and reject excessive clock disagreement. | unit boundaries, invalid clock and malformed Unicode, integration replay |
+| SEC02-11 | Medium · CWE-20 · V6.5.1 | Fixed. Non-ASCII inputs could reach unequal-length timing comparison. mfa.ts validates ASCII alphabet and byte length. | unit malformed byte lengths plus HTTP 400 |
+| SEC02-12 | Medium · CWE-770 · V6.3.1 | Fixed in the isolated stack. Shared proxy budgets could deny service and expiry cleanup was unbounded. identity-limit.ts verifies the direct ingress peer, serializes shard admission and limits cleanup. | Caddy overwrite, spoofing, concurrent cross-replica and batch-size tests |
+| SEC02-13 | High · CWE-287 · V7.5 | Fixed for scoped flows. A recent session was sufficient for enrolled password change and sensitive non-platform roles lacked an elevation gate. accounts.ts consumes proof. authorization.ts requires production step-up and keeps platform permissions separate. | security.integration denial before and after proof, non-admin enrollment, sensitive export denial and billing denial |
+| SEC02-14 | Medium · CWE-613 · V7.3.1 | Fixed. Passive polling could keep a session alive. auth.ts only refreshes activity on explicit interaction or credential rotation. | polling preserves timestamps and expired activity returns 401 |
+
+See [SEC-02-FIX](SEC02_FIX.md) for limits and [SEC-09](SEC09_RELEASE_BLOCKERS.md) for outstanding release work. No change to SEC-01 exceptions.
+
+## SEC-02-FIX-2 review corrections
+
+| ID | Review priority and control | Correction | Regression |
+| --- | --- | --- | --- |
+| SEC02-15 | P1 · CWE-20 · V6.3.1 | app.ts:202 now uses the account email schema before selecting the shared throttle key. Whitespace, including padding over 254 raw characters, previously fragmented or skipped the account budget. | security.integration alternates endpoints, replicas and client addresses, expects 429 after ten and permits an independent address |
+| SEC02-16 | P2 · CWE-284 · V7.5.1–2 | accounts.ts:37 permits an enrolled user without remaining memberships to submit password and factor directly for a single account mutation. No organization elevation is issued. | security.integration covers concurrent recovery reuse, password change, old cookies, revocation and continued organization denial |
+| SEC02-17 | P2 · CWE-1284 · V6.2.1/9 | contracts/src/accounts.ts:12 counts Unicode code points and rejects lone surrogates. New password fields no longer truncate supplementary characters. | unit.test and backend accounts.spec exercise lower and upper bounds |
+
+[Validation record](SEC02_FIX_2.md). Review priorities are retained from the independent report.
+
+## 2026-12-26 · [SEC-02-FIX-3](SEC02_FIX_3.md)
+
+SEC02-18 · High · CWE-1104. All 20 new runtime matches cleared locally. Release still blocks the 30 inherited gosu matches.
