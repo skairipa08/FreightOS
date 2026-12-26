@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -122,12 +123,194 @@ def extract_places(source_pbf: Path, output_json: Path, bbox: list[float]) -> in
 def dir_stats(directory: Path) -> tuple[int, int]:
     file_count = 0
     total_bytes = 0
-    for root, _, files in os.walk(directory):
+    for root, dirs, files in os.walk(directory, followlinks=False):
+        for dname in dirs:
+            dpath = Path(root) / dname
+            if stat.S_ISLNK(os.lstat(dpath).st_mode):
+                raise ValueError(f'Symlink directory not permitted: {dpath}')
         for fname in files:
             fpath = Path(root) / fname
+            st = os.lstat(fpath)
+            if stat.S_ISLNK(st.st_mode):
+                raise ValueError(f'Symlink entry not permitted: {fpath}')
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError(f'Special filesystem entry not permitted: {fpath}')
             file_count += 1
-            total_bytes += fpath.stat().st_size
+            total_bytes += st.st_size
     return file_count, total_bytes
+
+
+SHA256_HEX_RE = re.compile(r'^[0-9a-f]{64}$')
+SAFE_DATASET_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
+
+
+def compute_file_sha256(path: Path) -> str:
+    h = sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _is_safe_rel_posix(rel: str) -> bool:
+    if not rel or rel.startswith('/') or '\\' in rel or ':' in rel:
+        return False
+    parts = rel.split('/')
+    return all(p not in ('', '.', '..') for p in parts)
+
+
+def _assert_no_symlink_components(base: Path, rel_parts: tuple[str, ...]) -> None:
+    cur = base
+    for part in rel_parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f'Symlink component is forbidden: {cur.relative_to(base).as_posix()}')
+
+
+def resolve_contained_dataset_dir(
+    data_root: Path,
+    dataset_id: Any,
+    dataset_rel_path: Any = None,
+) -> Path:
+    """F37: Strictly resolve and contain a dataset directory inside `<data_root>/datasets/<dataset_id>`."""
+    if not isinstance(dataset_id, str) or not SAFE_DATASET_ID_RE.fullmatch(dataset_id) or '..' in dataset_id:
+        raise ValueError(f'Invalid datasetId: {dataset_id!r}')
+
+    expected_rel = f'datasets/{dataset_id}'
+    if dataset_rel_path is not None:
+        if not isinstance(dataset_rel_path, str) or not _is_safe_rel_posix(dataset_rel_path):
+            raise ValueError(f'Invalid datasetRelPath: {dataset_rel_path!r}')
+        if dataset_rel_path != expected_rel:
+            raise ValueError(f'datasetRelPath must match canonical {expected_rel}')
+
+    canonical_root = data_root.resolve(strict=True)
+    _assert_no_symlink_components(canonical_root, ('datasets', dataset_id))
+    datasets_dir = (canonical_root / 'datasets').resolve(strict=True)
+    if not datasets_dir.is_relative_to(canonical_root) or datasets_dir == canonical_root:
+        raise ValueError('Datasets root escapes data_root')
+    candidate = (canonical_root / expected_rel).resolve(strict=True)
+    if not candidate.is_relative_to(datasets_dir) or candidate == datasets_dir or candidate.name != dataset_id:
+        raise ValueError(f'Dataset directory escapes datasets root: {expected_rel}')
+    st = os.lstat(candidate)
+    if not stat.S_ISDIR(st.st_mode):
+        raise ValueError(f'Dataset path is not a regular directory: {expected_rel}')
+    return candidate
+
+
+def _scan_dir_safe(root: Path, current: Path, rels: list[str]) -> None:
+    """F35: Safe non-following traversal rejecting symlinks and special filesystem entries."""
+    with os.scandir(current) as it:
+        entries = sorted(it, key=lambda e: e.name)
+    for entry in entries:
+        entry_path = Path(entry.path)
+        rel = entry_path.relative_to(root).as_posix()
+        st = os.lstat(entry_path)
+        if stat.S_ISLNK(st.st_mode):
+            raise ValueError(f'Symlink entry not permitted inside dataset artifacts: {rel}')
+        if stat.S_ISDIR(st.st_mode):
+            _scan_dir_safe(root, entry_path, rels)
+        elif stat.S_ISREG(st.st_mode):
+            rels.append(rel)
+        else:
+            raise ValueError(f'Special filesystem entry not permitted inside dataset artifacts: {rel}')
+
+
+def _list_actual_artifact_rel_paths(dataset_dir: Path) -> list[str]:
+    rels: list[str] = []
+    # Check required top-level files without following symlinks
+    for fixed in ('manifest.json', 'places.json', 'valhalla.json'):
+        fpath = dataset_dir / fixed
+        if os.path.lexists(fpath):
+            st = os.lstat(fpath)
+            if stat.S_ISLNK(st.st_mode):
+                raise ValueError(f'Symlink entry not permitted inside dataset artifacts: {fixed}')
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError(f'Special filesystem entry not permitted inside dataset artifacts: {fixed}')
+            if fixed != 'manifest.json':
+                rels.append(fixed)
+    tiles_dir = dataset_dir / 'tiles'
+    if os.path.lexists(tiles_dir):
+        tst = os.lstat(tiles_dir)
+        if stat.S_ISLNK(tst.st_mode):
+            raise ValueError('Symlink entry not permitted inside dataset artifacts: tiles')
+        if not stat.S_ISDIR(tst.st_mode):
+            raise ValueError('tiles must be a regular directory')
+        _scan_dir_safe(dataset_dir, tiles_dir, rels)
+    return sorted(rels)
+
+
+def compute_artifact_manifest(dataset_dir: Path) -> tuple[dict[str, str], str]:
+    """Compute canonical SHA-256 integrity manifest over generated routing artifacts."""
+    root = dataset_dir.resolve()
+    rels = _list_actual_artifact_rel_paths(root)
+    for req_file in ('places.json', 'valhalla.json'):
+        if req_file not in rels:
+            raise FileNotFoundError(f'Missing required routing artifact {req_file} in {root}')
+    if not any(r.startswith('tiles/') for r in rels):
+        raise RuntimeError(f'Dataset tiles directory contains no artifact files: {root / "tiles"}')
+
+    artifact_files: dict[str, str] = {}
+    for rel in rels:
+        fpath = (root / rel).resolve()
+        if not fpath.is_relative_to(root):
+            raise ValueError(f'Artifact path escapes dataset directory: {rel}')
+        artifact_files[rel] = compute_file_sha256(fpath)
+
+    canonical = json.dumps(artifact_files, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('utf-8')
+    return artifact_files, sha256(canonical).hexdigest()
+
+
+def verify_dataset_artifacts(dataset_dir: Path, manifest: dict[str, Any]) -> str:
+    """Verify actual routing artifact bytes against manifest artifactFiles and canonical artifactSha256."""
+    if not isinstance(manifest, dict):
+        raise ValueError('Malformed manifest.json: expected JSON object')
+    expected_digest = manifest.get('artifactSha256')
+    if not isinstance(expected_digest, str) or not SHA256_HEX_RE.fullmatch(expected_digest.strip().lower()):
+        raise ValueError('Missing or malformed SHA-256 artifactSha256 in manifest.json')
+    expected_digest = expected_digest.strip().lower()
+
+    artifact_files = manifest.get('artifactFiles')
+    if not isinstance(artifact_files, dict) or not artifact_files:
+        raise ValueError('Missing or malformed artifactFiles map in manifest.json')
+
+    normalized_expected: dict[str, str] = {}
+    for rel, digest in artifact_files.items():
+        if not isinstance(rel, str) or not _is_safe_rel_posix(rel):
+            raise ValueError(f'Invalid artifact path in manifest.json: {rel!r}')
+        if not isinstance(digest, str) or not SHA256_HEX_RE.fullmatch(digest.strip().lower()):
+            raise ValueError(f'Invalid SHA-256 digest for artifact {rel}')
+        normalized_expected[rel] = digest.strip().lower()
+
+    for req_file in ('places.json', 'valhalla.json'):
+        if req_file not in normalized_expected:
+            raise ValueError(f'Manifest artifactFiles missing required file: {req_file}')
+    if not any(r.startswith('tiles/') for r in normalized_expected):
+        raise ValueError('Manifest artifactFiles must include tiles/* artifacts')
+
+    canonical = json.dumps(normalized_expected, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('utf-8')
+    recomputed_manifest_digest = sha256(canonical).hexdigest()
+    if recomputed_manifest_digest != expected_digest:
+        raise ValueError('Manifest artifactSha256 does not match canonical hash of artifactFiles')
+
+    root = dataset_dir.resolve()
+    actual_rels = set(_list_actual_artifact_rel_paths(root))
+    expected_rels = set(normalized_expected.keys())
+    missing = sorted(expected_rels - actual_rels)
+    if missing:
+        raise FileNotFoundError(f'Missing routing artifact file(s): {", ".join(missing)}')
+    unexpected = sorted(actual_rels - expected_rels)
+    if unexpected:
+        raise ValueError(f'Unexpected unlisted routing artifact file(s): {", ".join(unexpected)}')
+
+    for rel, want_sha in sorted(normalized_expected.items()):
+        fpath = (root / rel).resolve()
+        if not fpath.is_relative_to(root):
+            raise ValueError(f'Artifact path escapes dataset directory: {rel}')
+        got_sha = compute_file_sha256(fpath)
+        if got_sha != want_sha:
+            raise ValueError(f'Artifact integrity mismatch for {rel}: expected={want_sha} actual={got_sha}')
+
+    return expected_digest
 
 
 def verify_dataset_dir(dataset_dir: Path) -> dict[str, Any]:
@@ -141,17 +324,30 @@ def verify_dataset_dir(dataset_dir: Path) -> dict[str, Any]:
     tiles_dir = dataset_dir / 'tiles'
     if not tiles_dir.is_dir():
         raise FileNotFoundError(f'Missing tiles directory in {dataset_dir}')
+    if not (dataset_dir / 'places.json').is_file() or (dataset_dir / 'places.json').is_symlink():
+        raise FileNotFoundError(f'Missing places.json in {dataset_dir}')
+    verify_dataset_artifacts(dataset_dir, manifest)
     tile_count, _ = dir_stats(tiles_dir)
     if tile_count == 0:
         raise RuntimeError(f'Dataset tiles directory is empty: {tiles_dir}')
-    if not (dataset_dir / 'places.json').is_file():
-        raise FileNotFoundError(f'Missing places.json in {dataset_dir}')
     return manifest
 
 
 def activate_dataset(data_root: Path, dataset_id: str) -> dict[str, Any]:
-    dataset_dir = data_root / 'datasets' / dataset_id
+    dataset_dir = resolve_contained_dataset_dir(data_root, dataset_id)
     manifest = verify_dataset_dir(dataset_dir)
+    manifest_id = str(manifest.get('datasetId') or '').strip()
+    if manifest_id != dataset_id:
+        raise ValueError(f'Manifest datasetId {manifest_id!r} does not match requested {dataset_id!r}')
+    manifest_version = str(manifest.get('datasetVersion') or '').strip()
+    if not manifest_version:
+        raise ValueError(f'Missing non-empty datasetVersion in manifest.json for {dataset_id}')
+    manifest_artifact_sha256 = str(manifest.get('artifactSha256') or '').strip().lower()
+    if not SHA256_HEX_RE.fullmatch(manifest_artifact_sha256):
+        raise ValueError(f'Missing or malformed SHA-256 artifactSha256 in manifest.json for {dataset_id}')
+    manifest_sha256 = str(manifest.get('osmSha256') or '').strip().lower()
+    if manifest_sha256 and not SHA256_HEX_RE.fullmatch(manifest_sha256):
+        raise ValueError(f'Malformed SHA-256 osmSha256 in manifest.json for {dataset_id}')
     active_path = data_root / 'active.json'
     previous_path = data_root / 'previous.json'
 
@@ -162,12 +358,14 @@ def activate_dataset(data_root: Path, dataset_id: str) -> dict[str, Any]:
 
     pointer = {
         'datasetId': dataset_id,
+        'datasetVersion': manifest_version,
+        'artifactSha256': manifest_artifact_sha256,
         'region': manifest['region'],
         'engineVersion': manifest['engineVersion'],
         'activatedAt': datetime.now(timezone.utc).isoformat(),
         'datasetRelPath': f'datasets/{dataset_id}',
-        'osmMd5': manifest['osmMd5'],
-        'osmSha256': manifest['osmSha256'],
+        'osmMd5': manifest.get('osmMd5'),
+        'osmSha256': manifest_sha256 or None,
     }
     atomic_write_json(active_path, pointer)
     return pointer
@@ -179,13 +377,26 @@ def rollback_dataset(data_root: Path) -> dict[str, Any]:
     if not previous_path.is_file():
         raise RuntimeError('No previous.json pointer available for rollback.')
     target = json.loads(previous_path.read_text(encoding='utf-8'))
-    target_id = target['datasetId']
-    target_dir = data_root / 'datasets' / target_id
-    verify_dataset_dir(target_dir)
+    target_id = target.get('datasetId')
+    target_dir = resolve_contained_dataset_dir(data_root, target_id, target.get('datasetRelPath'))
+    manifest = verify_dataset_dir(target_dir)
+    if str(manifest.get('datasetId') or '').strip() != target_id:
+        raise ValueError(f'Rollback manifest datasetId mismatch for {target_id!r}')
+
+    target_version = str(target.get('datasetVersion') or '').strip()
+    manifest_version = str(manifest.get('datasetVersion') or '').strip()
+    if not target_version or target_version != manifest_version:
+        raise ValueError(f'Rollback target datasetVersion mismatch for {target_id}')
+    target_artifact_sha = str(target.get('artifactSha256') or '').strip().lower()
+    manifest_artifact_sha = str(manifest.get('artifactSha256') or '').strip().lower()
+    if not target_artifact_sha or target_artifact_sha != manifest_artifact_sha:
+        raise ValueError(f'Rollback target artifactSha256 mismatch for {target_id}')
 
     current = json.loads(active_path.read_text(encoding='utf-8')) if active_path.is_file() else None
     pointer = {
         **target,
+        'datasetVersion': manifest_version,
+        'artifactSha256': manifest_artifact_sha,
         'activatedAt': datetime.now(timezone.utc).isoformat(),
         'rolledBackFrom': current.get('datasetId') if current else None,
     }
@@ -227,6 +438,7 @@ def cmd_build(args: argparse.Namespace) -> None:
 
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     dataset_id = args.dataset_id or f'{args.region}-{stamp}-{osm_md5[:8]}'
+    dataset_version = (args.dataset_version or '').strip() or f'{stamp}-{osm_sha256[:12]}'
     dataset_dir = data_root / 'datasets' / dataset_id
     if dataset_dir.exists():
         raise FileExistsError(f'Dataset directory already exists (immutable): {dataset_dir}')
@@ -309,9 +521,14 @@ def cmd_build(args: argparse.Namespace) -> None:
     if tile_count == 0:
         raise RuntimeError('Tile build produced 0 files.')
 
+    artifact_files, artifact_sha256 = compute_artifact_manifest(dataset_dir)
+
     engine_version = getattr(valhalla, '__version__', None) or '3.9.3'
     manifest = {
         'datasetId': dataset_id,
+        'datasetVersion': dataset_version,
+        'artifactSha256': artifact_sha256,
+        'artifactFiles': artifact_files,
         'region': args.region,
         'regionLabel': region_label,
         'coverageBbox': bbox,
@@ -362,6 +579,7 @@ def main() -> None:
     b.add_argument('--region', default='marmara', choices=sorted(REGIONS.keys()))
     b.add_argument('--bbox', default=None, help='min_lon,min_lat,max_lon,max_lat')
     b.add_argument('--dataset-id', default=None)
+    b.add_argument('--dataset-version', default=None)
     b.add_argument('--concurrency', type=int, default=2)
     b.add_argument('--max-cache-mb', type=int, default=512)
     b.add_argument('--drop-clipped-pbf', action='store_true')

@@ -4,6 +4,7 @@ import type {
   ProviderCapability,
   ResolvedLocation,
   RouteObjective,
+  RouteProvenanceEvidence,
   RoutingLocationInput,
   RoutingProviderId,
   TollChargeEvent,
@@ -71,6 +72,15 @@ export interface AdapterRouteLegResult {
   providerId: RoutingProviderId;
   providerVersion: string;
   dataSourceKind: DataSourceKind;
+  datasetId?: string;
+  datasetVersion?: string;
+  /** Authoritative canonical SHA-256 over generated Valhalla routing artifacts (F32). */
+  artifactSha256?: string;
+  /** Informational source PBF SHA-256 (never establishes artifact trust anchor). */
+  osmSha256?: string;
+  datasetSha256?: string;
+  datasetChecksum?: string;
+  provenanceEvidence?: RouteProvenanceEvidence;
   alternatives: AdapterRawRouteAlternative[];
 }
 
