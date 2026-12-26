@@ -36,4 +36,16 @@ Defer application RLS until the runtime and migration owners are separated, all 
 
 - pnpm --filter @freightos/routing build and pnpm --filter api exec tsc passed. ESLint passed for changed API sources and tests.
 - node --test apps/api/dist/test/routing.unit.test.js apps/api/dist/test/unit.test.js passed 27 tests.
-- node --test --test-concurrency=1 with compiled API tests integration, marketplace, finance, documents and security passed 29 tests. A separate isolated run of pr05 and routing integration passed three tests. Both used synthetic fixtures and the SEC-02-FIX-3 PostGIS image. CI is authoritative for the complete final revision.
+- node --test --test-concurrency=1 with compiled API tests integration, marketplace, finance, documents and security passed 29 tests. A separate isolated run of pr05 and routing integration passed three tests. Both used synthetic fixtures and the SEC-02-FIX-3 PostGIS image. CI is authoritative for the complete final revision. The routing package defines build and typecheck only. Both passed. Standalone ESLint lacked a routing configuration.
+
+## Independent review follow-up
+
+The final targeted PR05 run passed all three tests, including concurrent claims and cleanup after a role downgrade during storage. Review of 4121c54 identified residual private storage after a late revocation. A conditional claim permits a single worker per queued attempt. Only failed jobs can be retried, matching the UI. When final authorization rejects a staged ZIP the worker removes its own file before allowing a retry. A storage failure is recorded as EXPORT_REVOKED_CLEANUP_REQUIRED. Crash recovery and fault injection for storage failures remain untested.
+
+Run from apps/api after compiling, migrating and seeding a disposable freightos_test database with the requested PostGIS extensions, catalog, sandbox mailbox and isolated storage. Use test-only environment variables for DATABASE_URL, TEST_DATABASE_URL and DEV_SEED_PASSWORD.
+
+```sh
+node --test --test-concurrency=1 dist/test/integration.test.js dist/test/marketplace.integration.test.js dist/test/finance.integration.test.js dist/test/documents.integration.test.js dist/test/security.integration.test.js
+node --test --test-concurrency=1 dist/test/pr05.integration.test.js dist/test/routing.integration.test.js
+node --test --test-concurrency=1 dist/test/pr05.integration.test.js
+```
