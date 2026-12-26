@@ -37,6 +37,7 @@ import { buildFinanceExcelBuffer, buildFinancePdfBuffer } from './finance-export
 import { FinanceFxResolver } from './finance-fx';
 import {
   buildShipperInsights,
+  classifyCostBucket,
   decodeIndexCursor,
   defaultDateRange,
   D_ZERO,
@@ -113,9 +114,9 @@ export class FinanceShipperService {
               id: true,
               bookings: {
                 where: { status: 'CONFIRMED' },
-                take: 1,
                 select: {
                   id: true,
+                  status: true,
                   carrierId: true,
                   carrier: { select: { id: true, name: true } },
                   snapshot: true,
@@ -152,92 +153,136 @@ export class FinanceShipperService {
       FinanceFxResolver.load(this.store.db, fromDate, toDate),
     ]);
 
-    const costByFreight = new Map<string, (typeof persistedCosts)[number]>();
-    for (const c of persistedCosts) costByFreight.set(c.freightId, c);
+    // Deterministic freightId + bookingId mapping (never overwrite multiple bookings!).
+    const costsByFreight = new Map<string, (typeof persistedCosts)[number][]>();
+    for (const c of persistedCosts) {
+      const list = costsByFreight.get(c.freightId) ?? [];
+      list.push(c);
+      costsByFreight.set(c.freightId, list);
+    }
 
     const unconvertedCurrencies = new Set<string>();
     const warnings = new Set<string>();
 
     const rows = [];
     for (const f of freights) {
-      const saved = costByFreight.get(f.id);
-      const booking = f.marketListing?.bookings[0];
-      const corridorKey = saved?.corridorKey || `${f.originCity} → ${f.destinationCity}`;
+      const savedList = costsByFreight.get(f.id) ?? [];
+      const confirmedBookings = f.marketListing?.bookings ?? [];
       const pickupDate = f.pickupDate.toISOString().slice(0, 10);
-      const srcCurrency = saved?.currency ?? f.currency;
-      const effectiveTaxBasis = (saved?.taxBasis as 'NET' | 'GROSS' | undefined) ?? taxBasis;
-      if (effectiveTaxBasis !== taxBasis) warnings.add('MIXED_TAX_BASIS_PRESENT');
 
-      const agreedRaw = saved ? decimal(saved.agreedAmount.toString()) : decimal(f.rateAmount.toString());
-      const agreedConv = fx.convert(agreedRaw, srcCurrency, targetCurrency, pickupDate);
-      if (!agreedConv) {
-        unconvertedCurrencies.add(srcCurrency);
-        continue;
+      // If multiple confirmed bookings exist without explicit FinanceShipmentCost rows, emit them individually or flag AMBIGUOUS_BOOKING.
+      const entriesToBuild: Array<{ saved?: (typeof persistedCosts)[number]; booking?: (typeof confirmedBookings)[number]; ambiguous: boolean }> =
+        savedList.length > 0
+          ? savedList.map(saved => ({
+              saved,
+              booking: saved.bookingId ? confirmedBookings.find(b => b.id === saved.bookingId) : (confirmedBookings.length === 1 ? confirmedBookings[0] : undefined),
+              ambiguous: !saved.bookingId && confirmedBookings.length > 1,
+            }))
+          : confirmedBookings.length > 1
+            ? [{ saved: undefined, booking: undefined, ambiguous: true }]
+            : [{ saved: undefined, booking: confirmedBookings[0], ambiguous: false }];
+
+      for (const { saved, booking, ambiguous } of entriesToBuild) {
+        if (ambiguous) warnings.add('AMBIGUOUS_BOOKING_SELECTION');
+        const corridorKey = saved?.corridorKey || `${f.originCity} → ${f.destinationCity}`;
+        const srcCurrency = saved?.currency ?? f.currency;
+        const effectiveTaxBasis = (saved?.taxBasis as 'NET' | 'GROSS' | undefined) ?? taxBasis;
+        const taxBasisMismatch = effectiveTaxBasis !== taxBasis;
+        if (taxBasisMismatch) warnings.add('TAX_BASIS_MISMATCH_EXCLUDED');
+
+        let fxMissing = false;
+        const agreedRaw = saved ? decimal(saved.agreedAmount.toString()) : decimal(f.rateAmount.toString());
+        const agreedConv = fx.convert(agreedRaw, srcCurrency, targetCurrency, pickupDate);
+        if (!agreedConv) {
+          unconvertedCurrencies.add(srcCurrency);
+          fxMissing = true;
+        }
+        const agreed = agreedConv ? agreedConv.value.toDecimalPlaces(4) : agreedRaw;
+
+        let invoiced: Dec | null = null;
+        const activeInvoice = saved?.invoice?.status === 'ACTIVE' ? saved.invoice : null;
+        const invSourceAmt = saved?.invoicedAmount ?? (activeInvoice ? (taxBasis === 'GROSS' ? activeInvoice.grossAmount : activeInvoice.netAmount) : null);
+        if (invSourceAmt !== null) {
+          const invCur = activeInvoice?.currency ?? srcCurrency;
+          const conv = fx.convert(invSourceAmt, invCur, targetCurrency, pickupDate);
+          if (!conv) {
+            unconvertedCurrencies.add(invCur);
+            fxMissing = true;
+          } else {
+            invoiced = conv.value.toDecimalPlaces(4);
+          }
+        }
+
+        let addCharges = D_ZERO;
+        if (saved?.additionalChargesAmount && decimal(saved.additionalChargesAmount.toString()).gt(0)) {
+          const conv = fx.convert(saved.additionalChargesAmount, srcCurrency, targetCurrency, pickupDate);
+          if (!conv) {
+            unconvertedCurrencies.add(srcCurrency);
+            fxMissing = true;
+          } else {
+            addCharges = conv.value.toDecimalPlaces(4);
+          }
+        }
+
+        const totalCarrierCost = (invoiced ?? agreed).add(addCharges);
+        const discrepancy = (!fxMissing && invoiced !== null) ? invoiced.add(addCharges).sub(agreed) : null;
+
+        // CRITICAL: goodsValue is NEVER treated as shipment revenue or profit!
+        const goodsValue = saved?.goodsValue
+          ? fx.convert(saved.goodsValue, srcCurrency, targetCurrency, pickupDate)?.value.toDecimalPlaces(4) ?? null
+          : null;
+        const authorizedRevenue = saved?.authorizedRevenueAmount
+          ? fx.convert(saved.authorizedRevenueAmount, srcCurrency, targetCurrency, pickupDate)?.value.toDecimalPlaces(4) ?? null
+          : null;
+        const shipmentMargin = (!fxMissing && authorizedRevenue !== null) ? authorizedRevenue.sub(totalCarrierCost) : null;
+
+        const benchmark = saved?.contractedBenchmarkAmount
+          ? fx.convert(saved.contractedBenchmarkAmount, srcCurrency, targetCurrency, pickupDate)?.value.toDecimalPlaces(4) ?? null
+          : null;
+
+        const weightTonnes = decimal(f.weightKg).div(1000);
+        const palletCount = saved?.palletCount ?? null;
+        const costStatus: 'FULL' | 'PARTIAL' | 'FX_MISSING' | 'AMBIGUOUS_BOOKING' | 'TAX_BASIS_MISMATCH' =
+          taxBasisMismatch ? 'TAX_BASIS_MISMATCH'
+          : fxMissing ? 'FX_MISSING'
+          : ambiguous ? 'AMBIGUOUS_BOOKING'
+          : invoiced !== null ? 'FULL'
+          : 'PARTIAL';
+
+        rows.push({
+          id: saved?.id ?? (booking ? `${f.id}:${booking.id}` : f.id),
+          freightId: f.id,
+          bookingId: saved?.bookingId ?? booking?.id ?? null,
+          invoiceId: saved?.invoiceId ?? null,
+          carrierOrgId: saved?.carrierOrgId ?? booking?.carrierId ?? null,
+          carrierName: saved?.carrierName ?? booking?.carrier.name ?? (ambiguous ? 'Belirsiz çoklu rezervasyon' : 'Taşıyıcı atanmadı'),
+          corridorKey,
+          facilityLabel: saved?.facilityLabel ?? null,
+          cargoCategory: saved?.cargoCategory ?? f.cargo,
+          pickupDate,
+          weightKg: f.weightKg,
+          palletCount,
+          currency: fxMissing ? (srcCurrency as Currency) : targetCurrency,
+          taxBasis: effectiveTaxBasis,
+          agreedAmount: money(agreed),
+          contractedBenchmarkAmount: benchmark === null ? null : money(benchmark),
+          invoicedAmount: invoiced === null ? null : money(invoiced),
+          additionalChargesAmount: addCharges.gt(0) ? money(addCharges) : null,
+          totalCarrierCost: money(totalCarrierCost),
+          discrepancyAmount: discrepancy === null ? null : money(discrepancy),
+          goodsValue: goodsValue === null ? null : money(goodsValue),
+          authorizedRevenueAmount: authorizedRevenue === null ? null : money(authorizedRevenue),
+          shipmentMargin: shipmentMargin === null ? null : money(shipmentMargin),
+          shipmentMarginStatus: (shipmentMargin !== null ? 'AVAILABLE' : 'UNAVAILABLE_NO_REVENUE') as 'AVAILABLE' | 'UNAVAILABLE_NO_REVENUE',
+          costStatus,
+          fxMissing,
+          costPerTonne: (!fxMissing && weightTonnes.gt(0)) ? money(totalCarrierCost.div(weightTonnes)) : null,
+          costPerPallet: (!fxMissing && palletCount && palletCount > 0) ? money(totalCarrierCost.div(palletCount)) : null,
+          status: saved?.status ?? (invoiced !== null ? 'INVOICED' : 'CONTRACTED'),
+          paymentStatus: activeInvoice?.paymentStatus ?? null,
+          note: saved?.note ?? null,
+        });
       }
-      const agreed = agreedConv.value.toDecimalPlaces(4);
-
-      let invoiced: Dec | null = null;
-      const invSourceAmt = saved?.invoicedAmount ?? (saved?.invoice ? (taxBasis === 'GROSS' ? saved.invoice.grossAmount : saved.invoice.netAmount) : null);
-      if (invSourceAmt !== null) {
-        const invCur = saved?.invoice?.currency ?? srcCurrency;
-        const conv = fx.convert(invSourceAmt, invCur, targetCurrency, pickupDate);
-        if (!conv) unconvertedCurrencies.add(invCur);
-        else invoiced = conv.value.toDecimalPlaces(4);
-      }
-
-      const addCharges = saved?.additionalChargesAmount
-        ? fx.convert(saved.additionalChargesAmount, srcCurrency, targetCurrency, pickupDate)?.value.toDecimalPlaces(4) ?? D_ZERO
-        : D_ZERO;
-      const totalCarrierCost = (invoiced ?? agreed).add(addCharges);
-      const discrepancy = invoiced !== null ? invoiced.add(addCharges).sub(agreed) : null;
-
-      // CRITICAL: goodsValue is NEVER treated as shipment revenue or profit!
-      const goodsValue = saved?.goodsValue
-        ? fx.convert(saved.goodsValue, srcCurrency, targetCurrency, pickupDate)?.value.toDecimalPlaces(4) ?? null
-        : null;
-      const authorizedRevenue = saved?.authorizedRevenueAmount
-        ? fx.convert(saved.authorizedRevenueAmount, srcCurrency, targetCurrency, pickupDate)?.value.toDecimalPlaces(4) ?? null
-        : null;
-      const shipmentMargin = authorizedRevenue !== null ? authorizedRevenue.sub(totalCarrierCost) : null;
-
-      const benchmark = saved?.contractedBenchmarkAmount
-        ? fx.convert(saved.contractedBenchmarkAmount, srcCurrency, targetCurrency, pickupDate)?.value.toDecimalPlaces(4) ?? null
-        : null;
-
-      const weightTonnes = decimal(f.weightKg).div(1000);
-      const palletCount = saved?.palletCount ?? null;
-
-      rows.push({
-        id: saved?.id ?? f.id,
-        freightId: f.id,
-        bookingId: saved?.bookingId ?? booking?.id ?? null,
-        invoiceId: saved?.invoiceId ?? null,
-        carrierOrgId: saved?.carrierOrgId ?? booking?.carrierId ?? null,
-        carrierName: saved?.carrierName ?? booking?.carrier.name ?? 'Taşıyıcı atanmadı',
-        corridorKey,
-        facilityLabel: saved?.facilityLabel ?? null,
-        cargoCategory: saved?.cargoCategory ?? f.cargo,
-        pickupDate,
-        weightKg: f.weightKg,
-        palletCount,
-        currency: targetCurrency,
-        taxBasis,
-        agreedAmount: money(agreed),
-        contractedBenchmarkAmount: benchmark === null ? null : money(benchmark),
-        invoicedAmount: invoiced === null ? null : money(invoiced),
-        additionalChargesAmount: addCharges.gt(0) ? money(addCharges) : null,
-        totalCarrierCost: money(totalCarrierCost),
-        discrepancyAmount: discrepancy === null ? null : money(discrepancy),
-        goodsValue: goodsValue === null ? null : money(goodsValue),
-        authorizedRevenueAmount: authorizedRevenue === null ? null : money(authorizedRevenue),
-        shipmentMargin: shipmentMargin === null ? null : money(shipmentMargin),
-        shipmentMarginStatus: (authorizedRevenue !== null ? 'AVAILABLE' : 'UNAVAILABLE_NO_REVENUE') as 'AVAILABLE' | 'UNAVAILABLE_NO_REVENUE',
-        costPerTonne: weightTonnes.gt(0) ? money(totalCarrierCost.div(weightTonnes)) : null,
-        costPerPallet: palletCount && palletCount > 0 ? money(totalCarrierCost.div(palletCount)) : null,
-        status: saved?.status ?? (invoiced !== null ? 'INVOICED' : 'CONTRACTED'),
-        paymentStatus: saved?.invoice?.paymentStatus ?? null,
-        note: saved?.note ?? null,
-      });
     }
 
     let verifiedSavings = D_ZERO;
@@ -273,13 +318,17 @@ export class FinanceShipperService {
     const taxBasis = query.taxBasis ?? 'NET';
 
     const ds = await this.loadShipments(organizationId, from, to, currency, taxBasis);
-    const agreedTotal = ds.rows.reduce((s, r) => s.add(r.agreedAmount), D_ZERO);
-    const invoicedRows = ds.rows.filter(r => r.invoicedAmount !== null);
+    // Only aggregate rows matching target currency AND taxBasis (never mix NET/GROSS or missing FX!).
+    const comparableRows = ds.rows.filter(r => !r.fxMissing && r.costStatus !== 'TAX_BASIS_MISMATCH');
+    const agreedTotal = comparableRows.reduce((s, r) => s.add(r.agreedAmount), D_ZERO);
+    const invoicedRows = comparableRows.filter(r => r.invoicedAmount !== null);
+    const uninvoicedRows = comparableRows.filter(r => r.invoicedAmount === null);
     const invoicedTotal = invoicedRows.reduce((s, r) => s.add(r.invoicedAmount!), D_ZERO);
-    const totalSpending = ds.rows.reduce((s, r) => s.add(r.totalCarrierCost), D_ZERO);
+    const uninvoicedAgreedTotal = uninvoicedRows.reduce((s, r) => s.add(r.agreedAmount), D_ZERO);
+    const totalSpending = comparableRows.reduce((s, r) => s.add(r.totalCarrierCost), D_ZERO);
     const discrepancyTotal = invoicedRows.reduce((s, r) => s.add(r.discrepancyAmount ?? '0'), D_ZERO);
-    const totalTonnes = ds.rows.reduce((s, r) => s.add(decimal(r.weightKg).div(1000)), D_ZERO);
-    const palletRows = ds.rows.filter(r => r.palletCount && r.palletCount > 0);
+    const totalTonnes = comparableRows.reduce((s, r) => s.add(decimal(r.weightKg).div(1000)), D_ZERO);
+    const palletRows = comparableRows.filter(r => r.palletCount && r.palletCount > 0);
     const totalPallets = palletRows.reduce((s, r) => s + (r.palletCount ?? 0), 0);
     const palletSpend = palletRows.reduce((s, r) => s.add(r.totalCarrierCost), D_ZERO);
 
@@ -354,6 +403,7 @@ export class FinanceShipperService {
       totalSpending: money(totalSpending),
       agreedTotal: money(agreedTotal),
       invoicedTotal: money(invoicedTotal),
+      uninvoicedAgreedTotal: money(uninvoicedAgreedTotal),
       discrepancyTotal: money(discrepancyTotal),
       monthlyBudgetTotal: monthlyBudgetTotal === null ? null : money(monthlyBudgetTotal),
       budgetVariance: budgetVariance === null ? null : money(budgetVariance),
@@ -554,38 +604,97 @@ export class FinanceShipperService {
       orderBy: [{ period: 'desc' }, { scopeKind: 'asc' }],
     });
 
-    // Compute actuals per budget period without mixing currencies/tax basis
+    // Compute actuals per budget period using real calendar month-end (incl. 29/30/31!), FX conversion,
+    // and CARRIER_OPEX strictly from fleet operating expenses (FinanceEntry COST + PeriodFixedCost), NEVER FreightListing!
     const periods = [...new Set(rows.map(r => r.period))].sort();
     const minFrom = periods.length ? `${periods[0]}-01` : defaultDateRange().from;
-    const maxTo = periods.length ? `${periods[periods.length - 1]}-28` : defaultDateRange().to;
-    const actualFreights = periods.length
-      ? await this.store.db.freightListing.findMany({
-          where: { organizationId, status: { not: 'ARCHIVED' }, pickupDate: { gte: new Date(`${minFrom}T00:00:00Z`), lte: new Date(`${maxTo}T23:59:59.999Z`) } },
-          select: { id: true, originCity: true, destinationCity: true, pickupDate: true, rateAmount: true, currency: true },
-        })
-      : [];
+    const maxEnd = periods.length
+      ? (() => {
+          const [ly, lm] = periods[periods.length - 1].split('-').map(Number);
+          const lastDay = new Date(Date.UTC(ly, lm, 0)).getUTCDate();
+          return `${periods[periods.length - 1]}-${String(lastDay).padStart(2, '0')}`;
+        })()
+      : defaultDateRange().to;
+
+    const [actualFreights, fleetEntries, fleetFixedCosts, fx] = periods.length
+      ? await Promise.all([
+          this.store.db.freightListing.findMany({
+            where: { organizationId, status: { not: 'ARCHIVED' }, pickupDate: { gte: new Date(`${minFrom}T00:00:00Z`), lte: new Date(`${maxEnd}T23:59:59.999Z`) } },
+            select: { id: true, originCity: true, destinationCity: true, pickupDate: true, rateAmount: true, currency: true },
+          }),
+          this.store.db.financeEntry.findMany({
+            where: { organizationId, kind: 'COST', reversedAt: null, transactionOn: { gte: new Date(`${minFrom}T00:00:00Z`), lte: new Date(`${maxEnd}T23:59:59.999Z`) } },
+            select: { tripId: true, category: true, currency: true, amount: true, transactionOn: true, details: true },
+          }),
+          this.store.db.periodFixedCost.findMany({
+            where: { organizationId, reversedAt: null, period: { in: periods } },
+            select: { category: true, period: true, currency: true, taxBasis: true, amount: true },
+          }),
+          FinanceFxResolver.load(this.store.db, minFrom, maxEnd),
+        ])
+      : [[], [], [], await FinanceFxResolver.load(this.store.db, minFrom, maxEnd)];
+
     const savedCosts = actualFreights.length
       ? await this.store.db.financeShipmentCost.findMany({
           where: { organizationId, freightId: { in: actualFreights.map(f => f.id) } },
         })
       : [];
-    const savedByFreight = new Map(savedCosts.map(c => [c.freightId, c]));
+    const savedByFreight = new Map<string, (typeof savedCosts)[number][]>();
+    for (const sc of savedCosts) {
+      const list = savedByFreight.get(sc.freightId) ?? [];
+      list.push(sc);
+      savedByFreight.set(sc.freightId, list);
+    }
 
     return rows.map(b => {
       let actualSum = D_ZERO;
       let matchCount = 0;
-      for (const f of actualFreights) {
-        if (!f.pickupDate.toISOString().startsWith(b.period)) continue;
-        const sc = savedByFreight.get(f.id);
-        const cur = sc?.currency ?? f.currency;
-        const tb = sc?.taxBasis ?? 'NET';
-        if (cur !== b.currency || tb !== b.taxBasis) continue;
-        const corridor = sc?.corridorKey ?? `${f.originCity} → ${f.destinationCity}`;
-        if (b.scopeKind === 'CORRIDOR' && corridor !== b.corridorKey) continue;
-        if (b.scopeKind === 'CARRIER' && (sc?.carrierOrgId ?? sc?.carrierName?.toLowerCase() ?? '') !== b.carrierOrgKey) continue;
-        const amt = sc ? (sc.invoicedAmount ?? sc.agreedAmount).add(sc.additionalChargesAmount ?? 0) : f.rateAmount;
-        actualSum = actualSum.add(amt.toString());
-        matchCount++;
+      const unconverted = new Set<string>();
+
+      if (b.scopeKind === 'CARRIER_OPEX') {
+        // Fleet operating costs ONLY (variable + direct fixed + non-duplicate period fixed pools).
+        const directFixedCats = new Set<string>();
+        for (const e of fleetEntries) {
+          const day = e.transactionOn.toISOString().slice(0, 10);
+          if (!day.startsWith(b.period)) continue;
+          const details = (e.details ?? {}) as Record<string, unknown>;
+          if (details.classification && details.classification !== 'ECONOMIC') continue;
+          if (details.basis === 'ESTIMATED') continue;
+          const taxVal = b.taxBasis === 'GROSS' && typeof details.tax === 'string' ? decimal(details.tax) : D_ZERO;
+          const conv = fx.convert(e.amount.add(taxVal), e.currency, b.currency, day);
+          if (!conv) { unconverted.add(e.currency); continue; }
+          if (classifyCostBucket(e.category) === 'FIXED') directFixedCats.add(e.category.toUpperCase());
+          actualSum = actualSum.add(conv.value.toDecimalPlaces(4));
+          matchCount++;
+        }
+        for (const pfc of fleetFixedCosts) {
+          if (pfc.period !== b.period || pfc.taxBasis !== b.taxBasis) continue;
+          if (directFixedCats.has(pfc.category.toUpperCase())) continue; // anti-double-count
+          const conv = fx.convert(pfc.amount, pfc.currency, b.currency, `${b.period}-15`);
+          if (!conv) { unconverted.add(pfc.currency); continue; }
+          actualSum = actualSum.add(conv.value.toDecimalPlaces(4));
+          matchCount++;
+        }
+      } else {
+        for (const f of actualFreights) {
+          const day = f.pickupDate.toISOString().slice(0, 10);
+          if (!day.startsWith(b.period)) continue;
+          const list = savedByFreight.get(f.id);
+          const items = list && list.length > 0 ? list : [undefined];
+          for (const sc of items) {
+            const cur = sc?.currency ?? f.currency;
+            const tb = sc?.taxBasis ?? 'NET';
+            if (tb !== b.taxBasis) continue;
+            const corridor = sc?.corridorKey ?? `${f.originCity} → ${f.destinationCity}`;
+            if (b.scopeKind === 'CORRIDOR' && corridor !== b.corridorKey) continue;
+            if (b.scopeKind === 'CARRIER' && (sc?.carrierOrgId ?? sc?.carrierName?.toLowerCase() ?? '') !== b.carrierOrgKey) continue;
+            const amt = sc ? (sc.invoicedAmount ?? sc.agreedAmount).add(sc.additionalChargesAmount ?? 0) : f.rateAmount;
+            const conv = fx.convert(amt, cur, b.currency, day);
+            if (!conv) { unconverted.add(cur); continue; }
+            actualSum = actualSum.add(conv.value.toDecimalPlaces(4));
+            matchCount++;
+          }
+        }
       }
 
       const budgetDec = decimal(b.budgetAmount.toString());
@@ -596,6 +705,7 @@ export class FinanceShipperService {
         : actualSum.gt(budgetDec) ? 'OVER_BUDGET'
         : actualSum.mul(100).div(budgetDec).gte(b.alertThresholdPct) ? 'NEAR_LIMIT'
         : 'UNDER_BUDGET';
+      const coverageStatus = unconverted.size > 0 ? 'PARTIAL' : matchCount === 0 ? 'MISSING_DATA' : 'FULL';
 
       return budgetViewSchema.parse({
         id: b.id,
@@ -611,6 +721,8 @@ export class FinanceShipperService {
         variancePct: variance === null ? null : safePct(variance, budgetDec),
         utilizationPct: utilPct,
         status,
+        coverageStatus,
+        unconvertedCurrencies: [...unconverted].sort(),
         alertThresholdPct: b.alertThresholdPct,
         note: b.note,
         version: b.version,

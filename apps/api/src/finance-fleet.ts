@@ -41,6 +41,7 @@ import { auditTripMetrics, decimal, money } from './cpie';
 import { computeDriverWaitingIntervals } from './driver-portal';
 import { buildFinanceExcelBuffer, buildFinancePdfBuffer } from './finance-export';
 import { FinanceFxResolver } from './finance-fx';
+import { entrySignature } from './finance-ledger';
 import {
   aggregateAgingBuckets,
   allocatePeriodFixedCostsToTrips,
@@ -98,6 +99,8 @@ interface TripAgg {
   days: Dec;
   waitingMinutes: number;
   covered: boolean;
+  hasAnyEntries: boolean;
+  hasStaleReconciliation: boolean;
   hasMissingFx: boolean;
   isReconciled: boolean;
 }
@@ -149,7 +152,7 @@ export class FinanceFleetService {
     const toUtc = new Date(`${toDate}T23:59:59.999Z`);
     const periods = listPeriodsBetween(fromDate, toDate);
 
-    const [trips, entries, fixedPools, driverEvents, receivables, invoices, fx, vehicles] = await Promise.all([
+    const [trips, fixedPools, driverEvents, receivables, invoices, invoicePayments, fx, vehicles] = await Promise.all([
       this.store.db.trip.findMany({
         where: {
           organizationId,
@@ -175,15 +178,8 @@ export class FinanceFleetService {
           financeReconciliations: {
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: 1,
-            select: { details: true },
+            select: { details: true, estimate: { select: { currency: true } } },
           },
-        },
-      }),
-      this.store.db.financeEntry.findMany({
-        where: {
-          organizationId,
-          reversedAt: null,
-          transactionOn: { gte: fromUtc, lte: toUtc },
         },
       }),
       this.store.db.periodFixedCost.findMany({
@@ -209,6 +205,7 @@ export class FinanceFleetService {
           direction: true,
           issuerName: true,
           invoiceNumber: true,
+          invoiceNumberNormalized: true,
           invoiceDate: true,
           dueDate: true,
           currency: true,
@@ -217,12 +214,44 @@ export class FinanceFleetService {
           paymentStatus: true,
         },
       }),
+      this.store.db.documentInvoicePayment.findMany({
+        where: { organizationId, reversedAt: null },
+        select: {
+          id: true,
+          invoiceId: true,
+          amount: true,
+          currency: true,
+          paidOn: true,
+        },
+      }),
       FinanceFxResolver.load(this.store.db, fromDate, toDate),
       this.store.db.vehicle.findMany({
         where: { organizationId, archivedAt: null, type: { not: 'TRAILER' } },
         select: { id: true, plate: true, type: true },
       }),
     ]);
+
+    // Load ALL active FinanceEntry rows belonging to the selected trips (NO transactionOn cutoff!).
+    const tripIds = trips.map(t => t.id);
+    const entries = tripIds.length > 0
+      ? await this.store.db.financeEntry.findMany({
+          where: {
+            organizationId,
+            reversedAt: null,
+            tripId: { in: tripIds },
+          },
+        })
+      : [];
+
+    // If any entry falls outside [fromDate, toDate], load FX covering all entry dates too.
+    const allEntryDays = entries.map(e => e.transactionOn.toISOString().slice(0, 10)).sort();
+    const fxMinDate = allEntryDays[0] && allEntryDays[0] < fromDate ? allEntryDays[0] : fromDate;
+    const fxMaxDate = allEntryDays[allEntryDays.length - 1] && allEntryDays[allEntryDays.length - 1] > toDate
+      ? allEntryDays[allEntryDays.length - 1]
+      : toDate;
+    const effectiveFx = (fxMinDate < fromDate || fxMaxDate > toDate)
+      ? await FinanceFxResolver.load(this.store.db, fxMinDate, fxMaxDate)
+      : fx;
 
     const unconvertedCurrencies = new Set<string>();
     const warnings = new Set<string>();
@@ -286,22 +315,30 @@ export class FinanceFleetService {
         days,
         waitingMinutes: waitByTrip.get(t.id) ?? 0,
         covered: false,
+        hasAnyEntries: false,
+        hasStaleReconciliation: false,
         hasMissingFx: false,
         isReconciled: Boolean(t.financeReconciliations[0]),
       });
     }
 
-    // Apply FinanceEntry rows
+    // Group active entries per trip for canonical entrySignature reconciliation freshness validation.
+    const entriesByTrip = new Map<string, typeof entries>();
     for (const e of entries) {
+      const list = entriesByTrip.get(e.tripId) ?? [];
+      list.push(e);
+      entriesByTrip.set(e.tripId, list);
+
       const agg = tripMap.get(e.tripId);
       if (!agg) continue;
+      agg.hasAnyEntries = true;
       const details = (e.details ?? {}) as Record<string, unknown>;
       if (details.classification && details.classification !== 'ECONOMIC') continue;
       if (details.basis === 'ESTIMATED') continue;
       const day = e.transactionOn.toISOString().slice(0, 10);
       const taxVal = taxBasis === 'GROSS' && typeof details.tax === 'string' ? decimal(details.tax) : D_ZERO;
       const rawAmount = e.amount.add(taxVal);
-      const conv = fx.convert(rawAmount, e.currency, targetCurrency, day);
+      const conv = effectiveFx.convert(rawAmount, e.currency, targetCurrency, day);
       if (!conv) {
         agg.hasMissingFx = true;
         unconvertedCurrencies.add(e.currency);
@@ -331,7 +368,7 @@ export class FinanceFleetService {
         continue;
       }
       const day = `${p.period}-15`;
-      const conv = fx.convert(p.amount, p.currency, targetCurrency, day);
+      const conv = effectiveFx.convert(p.amount, p.currency, targetCurrency, day);
       if (!conv) {
         unconvertedCurrencies.add(p.currency);
         continue;
@@ -364,9 +401,28 @@ export class FinanceFleetService {
       if (agg) agg.allocatedPoolCost = amt;
     }
 
-    // Mark trip coverage honestly (never treat missing revenue/cost as covered)
+    // Validate reconciliation freshness using the EXACT canonical entrySignature from FinanceLedger.
+    const closureByTrip = new Map(trips.map(t => [t.id, t.financeReconciliations[0]]));
     for (const t of tripMap.values()) {
-      t.covered = t.isReconciled && !t.hasMissingFx && t.revenue.gt(0);
+      const closure = closureByTrip.get(t.tripId);
+      const tripEntries = entriesByTrip.get(t.tripId) ?? [];
+      if (!closure) {
+        t.isReconciled = false;
+        t.covered = false;
+        continue;
+      }
+      const details = closure.details as { signature?: string; revenue?: string; cost?: string } | undefined;
+      const currentSig = entrySignature(tripEntries);
+      const sigFresh = Boolean(details?.signature && details.signature === currentSig);
+      if (!sigFresh) {
+        t.hasStaleReconciliation = true;
+        t.isReconciled = false;
+        t.covered = false;
+        warnings.add('STALE_RECONCILIATION_EXCLUDED');
+      } else {
+        t.isReconciled = true;
+        t.covered = !t.hasMissingFx && t.revenue.gt(0);
+      }
     }
 
     // Cash collected / paid & aging (strictly separate from revenue & operating profit!)
@@ -377,9 +433,13 @@ export class FinanceFleetService {
     let cashCollected = D_ZERO;
     const cashInByPeriod = new Map<string, Dec>();
     const cashOutByPeriod = new Map<string, Dec>();
+    const linkedDocInvoiceIds = new Set<string>();
+    const receivableInvoiceKeys = new Set<string>();
 
     const today = new Date();
     for (const r of receivables) {
+      if (r.documentInvoiceId) linkedDocInvoiceIds.add(r.documentInvoiceId);
+      receivableInvoiceKeys.add(`${r.invoiceRef.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}:${r.currency}`);
       const rName = r.customer?.name?.trim() || r.customerName;
       const rKey = r.customer?.id ? `id:${r.customer.id}` : rName.toLowerCase();
       let paidInInvCur = D_ZERO;
@@ -393,7 +453,7 @@ export class FinanceFleetService {
         collectionDaysByCustomer.set(rKey, dList);
 
         if (payDay >= fromDate && payDay <= toDate) {
-          const conv = fx.convert(p.amount, p.currency, targetCurrency, payDay);
+          const conv = effectiveFx.convert(p.amount, p.currency, targetCurrency, payDay);
           if (!conv) unconvertedCurrencies.add(p.currency);
           else {
             cashCollected = cashCollected.add(conv.value);
@@ -404,7 +464,7 @@ export class FinanceFleetService {
       }
       const outstandingInvCur = decimal(r.amount.toString()).sub(paidInInvCur);
       if (outstandingInvCur.gt(0)) {
-        const conv = fx.convert(outstandingInvCur, r.currency, targetCurrency, today.toISOString().slice(0, 10));
+        const conv = effectiveFx.convert(outstandingInvCur, r.currency, targetCurrency, today.toISOString().slice(0, 10));
         if (!conv) {
           unconvertedCurrencies.add(r.currency);
         } else {
@@ -427,49 +487,78 @@ export class FinanceFleetService {
       }
     }
 
+    // Group dated DocumentInvoicePayment rows by invoiceId (NEVER fabricate invoiceDate as payment date!)
+    const paymentsByInvoice = new Map<string, typeof invoicePayments>();
+    for (const p of invoicePayments) {
+      const list = paymentsByInvoice.get(p.invoiceId) ?? [];
+      list.push(p);
+      paymentsByInvoice.set(p.invoiceId, list);
+    }
+
     let cashPaid = D_ZERO;
+    let undatedHistoricalCashPaid = D_ZERO;
+    let undatedHistoricalCashCollected = D_ZERO;
     const payableAgingEntries = [];
     for (const inv of invoices) {
-      const invDay = inv.invoiceDate.toISOString().slice(0, 10);
+      const isDuplicateReceivable = inv.direction === 'RECEIVABLE' && (
+        linkedDocInvoiceIds.has(inv.id) ||
+        receivableInvoiceKeys.has(`${inv.invoiceNumberNormalized}:${inv.currency}`)
+      );
+      if (isDuplicateReceivable) {
+        warnings.add('DUPLICATE_RECEIVABLE_DOC_INVOICE_SKIPPED');
+        continue;
+      }
+
+      const datedPayments = paymentsByInvoice.get(inv.id) ?? [];
+      const datedSum = datedPayments.reduce((s, p) => s.add(p.amount.toString()), D_ZERO);
       const paidAmt = decimal(inv.paidAmount.toString());
+      const undatedDiff = paidAmt.gt(datedSum) ? paidAmt.sub(datedSum) : D_ZERO;
       const outstanding = decimal(inv.grossAmount.toString()).sub(paidAmt);
-      if (inv.direction === 'PAYABLE') {
-        if (paidAmt.gt(0) && invDay >= fromDate && invDay <= toDate) {
-          const conv = fx.convert(paidAmt, inv.currency, targetCurrency, invDay);
-          if (!conv) unconvertedCurrencies.add(inv.currency);
-          else {
-            cashPaid = cashPaid.add(conv.value);
-            const per = invDay.slice(0, 7);
-            cashOutByPeriod.set(per, (cashOutByPeriod.get(per) ?? D_ZERO).add(conv.value));
-          }
+
+      if (undatedDiff.gt(0)) {
+        warnings.add('HISTORICAL_INVOICE_PAYMENT_DATE_UNKNOWN');
+        const conv = effectiveFx.convert(undatedDiff, inv.currency, targetCurrency, today.toISOString().slice(0, 10));
+        if (!conv) unconvertedCurrencies.add(inv.currency);
+        else if (inv.direction === 'PAYABLE') undatedHistoricalCashPaid = undatedHistoricalCashPaid.add(conv.value);
+        else undatedHistoricalCashCollected = undatedHistoricalCashCollected.add(conv.value);
+      }
+
+      for (const p of datedPayments) {
+        const payDay = p.paidOn.toISOString().slice(0, 10);
+        if (payDay < fromDate || payDay > toDate) continue;
+        const conv = effectiveFx.convert(p.amount, p.currency, targetCurrency, payDay);
+        if (!conv) {
+          unconvertedCurrencies.add(p.currency);
+          continue;
         }
-        if (outstanding.gt(0) && inv.dueDate) {
-          const conv = fx.convert(outstanding, inv.currency, targetCurrency, today.toISOString().slice(0, 10));
-          if (!conv) unconvertedCurrencies.add(inv.currency);
-          else {
-            payableAgingEntries.push({ outstanding: conv.value, dueOn: inv.dueDate });
-            const daysOver = Math.max(0, computeDaysBetweenUtc(inv.dueDate, today));
-            if (daysOver > 0) {
-              overdueItems.push({
-                id: inv.id,
-                direction: 'PAYABLE' as const,
-                reference: inv.invoiceNumber,
-                counterparty: inv.issuerName,
-                dueOn: inv.dueDate.toISOString().slice(0, 10),
-                daysOverdue: daysOver,
-                outstanding: money(conv.value),
-                currency: targetCurrency,
-              });
-            }
-          }
+        const per = payDay.slice(0, 7);
+        if (inv.direction === 'PAYABLE') {
+          cashPaid = cashPaid.add(conv.value);
+          cashOutByPeriod.set(per, (cashOutByPeriod.get(per) ?? D_ZERO).add(conv.value));
+        } else {
+          cashCollected = cashCollected.add(conv.value);
+          cashInByPeriod.set(per, (cashInByPeriod.get(per) ?? D_ZERO).add(conv.value));
         }
-      } else if (paidAmt.gt(0) && invDay >= fromDate && invDay <= toDate) {
-        const conv = fx.convert(paidAmt, inv.currency, targetCurrency, invDay);
+      }
+
+      if (inv.direction === 'PAYABLE' && outstanding.gt(0) && inv.dueDate) {
+        const conv = effectiveFx.convert(outstanding, inv.currency, targetCurrency, today.toISOString().slice(0, 10));
         if (!conv) unconvertedCurrencies.add(inv.currency);
         else {
-          cashCollected = cashCollected.add(conv.value);
-          const per = invDay.slice(0, 7);
-          cashInByPeriod.set(per, (cashInByPeriod.get(per) ?? D_ZERO).add(conv.value));
+          payableAgingEntries.push({ outstanding: conv.value, dueOn: inv.dueDate });
+          const daysOver = Math.max(0, computeDaysBetweenUtc(inv.dueDate, today));
+          if (daysOver > 0) {
+            overdueItems.push({
+              id: inv.id,
+              direction: 'PAYABLE' as const,
+              reference: inv.invoiceNumber,
+              counterparty: inv.issuerName,
+              dueOn: inv.dueDate.toISOString().slice(0, 10),
+              daysOverdue: daysOver,
+              outstanding: money(conv.value),
+              currency: targetCurrency,
+            });
+          }
         }
       }
     }
@@ -480,16 +569,21 @@ export class FinanceFleetService {
     const recAging = aggregateAgingBuckets(receivableAgingEntries, today);
     const payAging = aggregateAgingBuckets(payableAgingEntries, today);
 
-    const periodFixedCostPool = poolInputs.reduce((s, p) => s.add(p.amount), D_ZERO);
+    // Effective pool EXCLUDES skippedDuplicatePool so totals reconcile cleanly with profitability groups!
+    const periodFixedCostPool = allocResult.allocatedTotal.add(allocResult.unallocatedPool);
 
     return {
       periods,
       trips: [...tripMap.values()],
       vehicles,
       periodFixedCostPool,
+      allocatedPeriodFixedCost: allocResult.allocatedTotal,
       unallocatedPool: allocResult.unallocatedPool,
+      skippedDuplicatePool: allocResult.skippedDuplicatePool,
       cashCollected,
       cashPaid,
+      undatedHistoricalCashCollected,
+      undatedHistoricalCashPaid,
       cashInByPeriod,
       cashOutByPeriod,
       recAging,
@@ -584,7 +678,13 @@ export class FinanceFleetService {
       const totalCost = fullyCovered ? knownTotalCost : null;
       const contribution = fullyCovered ? revenue.sub(variableCost) : null;
       const operatingProfit = fullyCovered ? revenue.sub(knownTotalCost) : null;
-      const coverageStatus = tripCount === 0 ? 'MISSING_DATA' : fullyCovered ? 'FULL' : coveredCount > 0 ? 'PARTIAL' : 'MISSING_DATA';
+      const coverageStatus = tripCount === 0
+        ? 'MISSING_DATA'
+        : fullyCovered
+          ? 'FULL'
+          : (coveredCount > 0 || g.trips.some(t => t.hasAnyEntries || t.hasStaleReconciliation))
+            ? 'PARTIAL'
+            : 'MISSING_DATA';
       const totalKmDec = hasTotalKm && totalKmVal > 0 ? decimal(totalKmVal) : null;
       const overdueAmt = groupBy === 'customer' ? (ds.receivableOverdueByCustomer.get(key) ?? D_ZERO) : D_ZERO;
       const collDays = groupBy === 'customer' ? (ds.collectionDaysByCustomer.get(key) ?? []) : [];
@@ -688,7 +788,7 @@ export class FinanceFleetService {
         cashOut: money(ds.cashOutByPeriod.get(period) ?? D_ZERO),
         tripCount: pt.length,
         coveredTripCount: cov,
-        coverageStatus: (pt.length === 0 ? 'MISSING_DATA' : full ? 'FULL' : cov > 0 ? 'PARTIAL' : 'MISSING_DATA') as 'FULL' | 'PARTIAL' | 'MISSING_DATA' | 'UNAVAILABLE',
+        coverageStatus: (pt.length === 0 ? 'MISSING_DATA' : full ? 'FULL' : (cov > 0 || pt.some(t => t.hasStaleReconciliation || t.revenue.gt(0) || t.variableCost.gt(0) || t.directFixedCost.gt(0))) ? 'PARTIAL' : 'MISSING_DATA') as 'FULL' | 'PARTIAL' | 'MISSING_DATA' | 'UNAVAILABLE',
       };
     });
 
@@ -712,11 +812,16 @@ export class FinanceFleetService {
       coveredTripCount,
       missingTripCount: tripCount - coveredTripCount,
       coverageRatio: tripCount > 0 ? safeDiv(decimal(coveredTripCount), decimal(tripCount), 4) : null,
-      coverageStatus: tripCount === 0 ? 'MISSING_DATA' : fullyCovered ? 'FULL' : coveredTripCount > 0 ? 'PARTIAL' : 'MISSING_DATA',
+      coverageStatus: tripCount === 0 ? 'MISSING_DATA' : fullyCovered ? 'FULL' : (coveredTripCount > 0 || ds.trips.some(t => t.hasStaleReconciliation || t.revenue.gt(0) || t.variableCost.gt(0) || t.directFixedCost.gt(0))) ? 'PARTIAL' : 'MISSING_DATA',
       revenue: money(revenue),
       variableCost: money(variableCost),
       directFixedCost: money(directFixedCost),
       periodFixedCostPool: money(ds.periodFixedCostPool),
+      allocatedPeriodFixedCost: money(ds.allocatedPeriodFixedCost),
+      unallocatedPeriodFixedCost: money(ds.unallocatedPool),
+      skippedDuplicatePeriodFixedCost: money(ds.skippedDuplicatePool),
+      undatedHistoricalCashPaid: money(ds.undatedHistoricalCashPaid),
+      undatedHistoricalCashCollected: money(ds.undatedHistoricalCashCollected),
       knownTotalCost: money(knownTotalCost),
       totalCost: fullyCovered ? money(knownTotalCost) : null,
       contributionMargin: contributionMargin === null ? null : money(contributionMargin),
@@ -839,6 +944,8 @@ export class FinanceFleetService {
       totalCollected: money(ds.cashCollected),
       totalPaid: money(ds.cashPaid),
       netCashFlow: money(netCashFlow),
+      undatedHistoricalCashCollected: money(ds.undatedHistoricalCashCollected),
+      undatedHistoricalCashPaid: money(ds.undatedHistoricalCashPaid),
       expectedInflowNext30Days: ds.recAging.next30Days,
       scheduledOutflowNext30Days: ds.payAging.next30Days,
       projected30DayNet: money(projected30DayNet),

@@ -755,6 +755,13 @@ class InvoiceReconciliationController {
     return this.reconciliation.reconcileExistingInvoice(request, id, input);
   }
 
+  @Get(':id/payments')
+  @ApiParam(idParam)
+  @OrganizationAccess('finance-read')
+  listPayments(@Req() request: ApiRequest, @Id() id: string) {
+    return this.reconciliation.listInvoicePayments(request, id);
+  }
+
   @Post(':id/payments')
   @ApiParam(idParam)
   @HttpCode(200)
@@ -771,6 +778,19 @@ class InvoiceReconciliationController {
     @Body(new SchemaPipe(recordInvoicePaymentInputSchema)) input: RecordInvoicePaymentInput,
   ) {
     return this.reconciliation.recordPayment(request, id, input);
+  }
+
+  @Patch(':id/payments/:paymentId/reversal')
+  @ApiParam(idParam)
+  @HttpCode(200)
+  @OrganizationAccess('finance-correct')
+  reversePayment(
+    @Req() request: ApiRequest,
+    @Id() id: string,
+    @Param('paymentId', new SchemaPipe(idSchema)) paymentId: string,
+    @Body(new SchemaPipe(voidInvoiceInputSchema)) input: VoidInvoiceInput,
+  ) {
+    return this.reconciliation.reversePayment(request, id, paymentId, input.reason);
   }
 
   @Post(':id/void')

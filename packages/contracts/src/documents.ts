@@ -901,6 +901,7 @@ export const recordInvoicePaymentInputSchema = z.strictObject({
   paymentAmount: decimalInput,
   paymentProofDocumentId: idSchema.nullable().optional(),
   paidOn: isoDate.optional(),
+  note: z.string().trim().max(240).optional(),
 });
 
 export const voidInvoiceInputSchema = z.strictObject({

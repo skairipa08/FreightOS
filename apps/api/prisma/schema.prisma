@@ -106,6 +106,7 @@ enum AuditAction {
   EXTRACTION_APPROVED
   INVOICE_RECONCILED
   INVOICE_PAYMENT_RECORDED
+  INVOICE_PAYMENT_REVERSED
   INVOICE_VOIDED
   DISPUTE_CREATED
   DISPUTE_UPDATED
@@ -248,6 +249,7 @@ model Organization {
   financeShipmentCosts      FinanceShipmentCost[]
   periodFixedCosts          PeriodFixedCost[]
   valueLedgerEvents         ValueLedgerEvent[]
+  documentInvoicePayments   DocumentInvoicePayment[]
 }
 
 model UserActionToken {
@@ -1534,6 +1536,7 @@ model Document {
   extractionJobs          DocumentExtractionJob[]
   invoices                DocumentInvoice[]
   paymentProofInvoices    DocumentInvoice[]               @relation("InvoicePaymentProof")
+  invoicePaymentProofs    DocumentInvoicePayment[]        @relation("DocumentInvoicePaymentProof")
   waitDisputeEvents       WaitDisputeEvent[]
 
   @@unique([organizationId, id])
@@ -1890,6 +1893,8 @@ model DocumentInvoice {
 
   allocations             InvoiceTripAllocation[]
   shipmentCosts           FinanceShipmentCost[]
+  payments                DocumentInvoicePayment[]
+  receivableLinks         ReceivableInvoice[]
   bookingId               String?                @db.Uuid
   booking                 TransportBooking?      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   carrierOrgId            String?                @db.Uuid
@@ -2586,6 +2591,8 @@ model ReceivableInvoice {
   customerId     String?             @db.Uuid
   customer       CustomerRecord?     @relation(fields: [organizationId, customerId], references: [organizationId, id], onDelete: Restrict)
   tripId         String?             @db.Uuid
+  documentInvoiceId String?          @db.Uuid
+  documentInvoice DocumentInvoice?   @relation(fields: [organizationId, documentInvoiceId], references: [organizationId, id], onDelete: Restrict)
   invoiceRef     String              @db.VarChar(64)
   customerName   String              @db.VarChar(160)
   amount         Decimal             @db.Decimal(20, 4)
@@ -3293,4 +3300,28 @@ model ValueLedgerEvent {
   @@unique([organizationId, requestKey])
   @@index([organizationId, period, eventKind, confidence])
   @@index([organizationId, sourceKind, sourceId])
+}
+
+model DocumentInvoicePayment {
+  id              String          @id @default(uuid()) @db.Uuid
+  organizationId  String          @db.Uuid
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoiceId       String          @db.Uuid
+  invoice         DocumentInvoice @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  requestKey      String          @db.Uuid
+  amount          Decimal         @db.Decimal(20, 4)
+  currency        String          @db.Char(3)
+  paidOn          DateTime        @db.Date
+  proofDocumentId String?         @db.Uuid
+  proofDocument   Document?       @relation("DocumentInvoicePaymentProof", fields: [organizationId, proofDocumentId], references: [organizationId, id], onDelete: Restrict)
+  note            String?         @db.VarChar(240)
+  recordedById    String          @db.Uuid
+  reversedAt      DateTime?       @db.Timestamptz(3)
+  reversalReason  String?         @db.VarChar(240)
+  reversedBy      String?         @db.Uuid
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, requestKey])
+  @@index([organizationId, invoiceId, paidOn])
+  @@index([organizationId, paidOn])
 }

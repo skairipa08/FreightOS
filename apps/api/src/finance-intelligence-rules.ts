@@ -92,12 +92,23 @@ export interface TripAllocationTarget {
 export function allocatePeriodFixedCostsToTrips(
   pools: readonly PeriodPoolInput[],
   trips: readonly TripAllocationTarget[],
-): { byTrip: Map<string, Dec>; unallocatedPool: Dec; avoidedDoubleCountCategories: string[] } {
+): {
+  byTrip: Map<string, Dec>;
+  allocatedTotal: Dec;
+  unallocatedPool: Dec;
+  skippedDuplicatePool: Dec;
+  totalInputPool: Dec;
+  avoidedDoubleCountCategories: string[];
+} {
   const byTrip = new Map<string, Dec>();
+  let allocatedTotal = D_ZERO;
   let unallocatedPool = D_ZERO;
+  let skippedDuplicatePool = D_ZERO;
+  let totalInputPool = D_ZERO;
   const avoided = new Set<string>();
 
   for (const pool of pools) {
+    totalInputPool = totalInputPool.add(pool.amount);
     const normCat = normalizeFinanceCategory(pool.category);
     const samePeriod = trips.filter(t => t.period === pool.period);
     const eligible = pool.allocationBasis === 'VEHICLE_DIRECT'
@@ -113,9 +124,12 @@ export function allocatePeriodFixedCostsToTrips(
     });
 
     if (nonDoubleCounted.length === 0) {
-      // Only add to unallocated if it wasn't completely skipped due to direct trip entries
-      const skippedAll = eligible.length > 0;
-      if (!skippedAll) unallocatedPool = unallocatedPool.add(pool.amount);
+      if (eligible.length > 0) {
+        // Every eligible trip already carries this direct fixed category; exclude from fleet totals to prevent double-counting.
+        skippedDuplicatePool = skippedDuplicatePool.add(pool.amount);
+      } else {
+        unallocatedPool = unallocatedPool.add(pool.amount);
+      }
       continue;
     }
 
@@ -125,7 +139,6 @@ export function allocatePeriodFixedCostsToTrips(
     const totalWeight = nonDoubleCounted.reduce((sum, t) => sum.add(weightOf(t)), D_ZERO);
 
     if (totalWeight.lte(0)) {
-      // Equal split across eligible non-double-counted trips on the vehicle/period
       const share = pool.amount.div(nonDoubleCounted.length).toDecimalPlaces(4);
       let distributed = D_ZERO;
       nonDoubleCounted.forEach((t, idx) => {
@@ -133,6 +146,7 @@ export function allocatePeriodFixedCostsToTrips(
         distributed = distributed.add(applied);
         byTrip.set(t.tripId, (byTrip.get(t.tripId) ?? D_ZERO).add(applied));
       });
+      allocatedTotal = allocatedTotal.add(distributed);
       continue;
     }
 
@@ -145,11 +159,15 @@ export function allocatePeriodFixedCostsToTrips(
       distributed = distributed.add(applied);
       byTrip.set(t.tripId, (byTrip.get(t.tripId) ?? D_ZERO).add(applied));
     });
+    allocatedTotal = allocatedTotal.add(distributed);
   }
 
   return {
     byTrip,
+    allocatedTotal,
     unallocatedPool,
+    skippedDuplicatePool,
+    totalInputPool,
     avoidedDoubleCountCategories: [...avoided].sort(),
   };
 }
@@ -219,6 +237,8 @@ export function computeMonthlyRoi(params: {
   period: string;
   events: readonly ValueLedgerRoiEvent[];
   billingFeeAmount: Dec;
+  billingFeeByPeriod?: ReadonlyMap<string, Dec>;
+  unconvertedCurrencies?: readonly string[];
   recentPeriods: readonly string[];
 }): MonthlyRoiResponse {
   const active = params.events.filter(e => !e.reversedAt && e.impactAmount !== null);
@@ -274,6 +294,9 @@ export function computeMonthlyRoi(params: {
   const warnings: string[] = [];
   if (!hasFee) warnings.push('PLATFORM_FEE_ZERO_ROI_UNAVAILABLE');
   if (estimatedImpact.gt(0)) warnings.push('ESTIMATED_IMPACT_EXCLUDED_FROM_VERIFIED_ROI');
+  if (params.unconvertedCurrencies && params.unconvertedCurrencies.length > 0) {
+    warnings.push('FX_MISSING_EXCLUDED_ITEMS');
+  }
 
   const monthlySeries = params.recentPeriods.map(p => {
     const pe = active.filter(e => e.period === p);
@@ -286,7 +309,10 @@ export function computeMonthlyRoi(params: {
       else if (e.confidence === 'VERIFIED' && (e.eventKind === 'VERIFIED_SAVING' || e.eventKind === 'AVOIDED_COST')) vs = vs.add(amt);
       else if (e.confidence === 'ESTIMATED') est = est.add(amt);
     }
-    if (p === params.period && params.billingFeeAmount.gt(0)) pf = pf.add(params.billingFeeAmount);
+    const extraFee = params.billingFeeByPeriod
+      ? (params.billingFeeByPeriod.get(p) ?? D_ZERO)
+      : (p === params.period ? params.billingFeeAmount : D_ZERO);
+    if (extraFee.gt(0)) pf = pf.add(extraFee);
     const net = vs.sub(pf);
     return {
       period: p,
@@ -319,6 +345,7 @@ export function computeMonthlyRoi(params: {
       eventCount: v.count,
     })),
     monthlySeries,
+    ...(params.unconvertedCurrencies ? { unconvertedCurrencies: [...params.unconvertedCurrencies] } : {}),
     warnings,
   };
 }
