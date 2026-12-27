@@ -12,7 +12,7 @@ test "${#password}" = 64
 export DATABASE_URL="postgresql://$role:$password@database:5432/$POSTGRES_DB?schema=public"
 if [ "$1" = migrate ]; then
   ./apps/api/node_modules/.bin/prisma migrate deploy --schema apps/api/prisma/schema.prisma
-  printf '%s\n' 'REVOKE ALL ON TABLE public._prisma_migrations FROM fos_api;' |
+  printf '%s\n' 'REVOKE ALL ON TABLE public._prisma_migrations FROM fos_api; REVOKE UPDATE, DELETE ON public."SecurityEvent" FROM fos_api; REVOKE ALL ON public."AuditLog" FROM fos_api; GRANT INSERT, SELECT (id) ON public."AuditLog" TO fos_api;' |
     ./apps/api/node_modules/.bin/prisma db execute --stdin --schema apps/api/prisma/schema.prisma
   exit $?
 fi

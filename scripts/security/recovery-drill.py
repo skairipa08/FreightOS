@@ -151,6 +151,14 @@ def drill(tmp):
             args=('exec','-T','--user',uid,'restore','sh','/drill.sh',task)
             print(compose(*args,data=opened.read_bytes()),flush=True)
             compose(*args,data=opened.read_bytes(),reject=True)
+        for cluster in ('database', 'restore'):
+            for table in ('AuditLog', 'SecurityEvent'):
+                sql(cluster,'fos_api',f'DELETE FROM "{table}" WHERE false',True)
+                sql(cluster,'fos_api',f'UPDATE "{table}" SET id=id WHERE false',True)
+            sql(cluster,'fos_api','SELECT * FROM "AuditLog" LIMIT 0',True)
+            sql(cluster,'fos_api',"""INSERT INTO "AuditLog"(id,"requestId",action)
+                VALUES(gen_random_uuid(),gen_random_uuid(),'LOGIN_FAILED') RETURNING id""")
+        print('PASS append-only audit privileges before and after restore',flush=True)
         check(sql('restore','fos_api','SELECT amount FROM drill_entry')=='1234.56' and
               sql('database','fos_api','SELECT amount FROM drill_entry')=='999.01','rollback and source preservation')
         for user in ('fos_api','fos_backup'):

@@ -1,3 +1,4 @@
+import { observe } from './security-monitor';
 import {
   Body,
   Controller,
@@ -89,6 +90,7 @@ export async function requireTrustAdmin(tx: Tx, req: ApiRequest) {
 }
 async function audit(tx: Tx, req: ApiRequest, kind: string, reference?: string) {
   const { userId, organizationId } = req.scope!;
+  observe(kind, req.requestId);
   await tx.securityEvent.create({ data: { actorId: userId, userId, organizationId, kind, reference } });
 }
 export async function requireDualApproval(

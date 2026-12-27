@@ -1,3 +1,4 @@
+import { observe } from './security-monitor';
 import { entryInput, financeCurrency, costCategory } from '@freightos/contracts';
 import { postLedgerEntryInTx } from './finance-ledger';
 import { decimal, money } from './cpie';
@@ -943,10 +944,13 @@ export class DataPortabilityService {
           sourceDate: new Date().toISOString(),
           isSharedOverhead: false,
         });
+        const eventId = randomUUID();
+        observe('DATA_EXPORT_READY', eventId);
         await tx.auditLog.create({
+          select: { id: true },
           data: {
             action: 'DATA_EXPORT_READY',
-            requestId: randomUUID(),
+            requestId: eventId,
             organizationId,
             actorId: job.requestedById,
             resourceId: job.id,
@@ -969,10 +973,13 @@ export class DataPortabilityService {
           where: { id: job.id, organizationId },
           data: { status: 'FAILED', errorDetail: detail },
         });
+        const eventId = randomUUID();
+        observe('DATA_EXPORT_FAILED', eventId);
         await tx.auditLog.create({
+          select: { id: true },
           data: {
             action: 'DATA_EXPORT_FAILED',
-            requestId: randomUUID(),
+            requestId: eventId,
             organizationId,
             actorId: job.requestedById,
             resourceId: job.id,

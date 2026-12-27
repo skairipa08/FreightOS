@@ -1,3 +1,4 @@
+import { observe } from './security-monitor';
 import { Body, ForbiddenException, CanActivate, Controller, ExecutionContext, Get, HttpCode, Inject, Injectable, Module, OnModuleInit, Post, Req, Res, SetMetadata, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { identitySchema, loginSchema, type Identity, type Login } from '@freightos/contracts';
@@ -103,6 +104,7 @@ class AuthService implements OnModuleInit {
         where: { state: { in: ['PENDING', 'APPROVED'] }, OR: [{ requestedBy: userId }, { approvedBy: userId }] },
         data: { state: 'REJECTED' },
       });
+      observe('FACTOR_REPLACED', request.requestId);
       await tx.securityEvent.create({ data: { userId, actorId: userId, kind: 'FACTOR_REPLACED' } });
       await this.audit.record(request, 'SESSION_REVOKED', { actorId: userId }, tx);
       return { codes };
@@ -133,6 +135,7 @@ class AuthService implements OnModuleInit {
         }
         if (proof.recovery) {
           await tx.session.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+          observe('RECOVERED', request.requestId);
           await tx.securityEvent.create({ data: { userId: user.id, actorId: user.id, kind: 'RECOVERED' } });
         }
       }

@@ -1,3 +1,4 @@
+import { observe } from './security-monitor';
 import { providerJson } from '@freightos/routing';
 import {
   BadRequestException,
@@ -1083,6 +1084,7 @@ export class RoutingService {
       await this.cache.setForTenant(organizationId, cacheKey, structuredClone(rawResponse), effectiveTtl, nowMs);
     }
 
+    if (response.status === 'UNAVAILABLE') observe('ROUTING_UNAVAILABLE', request.requestId);
     if (response.providerUsed) {
       await this.recordProviderLog(
         organizationId,

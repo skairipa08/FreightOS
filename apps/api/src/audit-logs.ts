@@ -1,3 +1,4 @@
+import { observe } from './security-monitor';
 import { Injectable, Module } from '@nestjs/common';
 import type { AuditAction, Prisma } from '@prisma/client';
 import { Database, DatabaseModule } from './database';
@@ -10,7 +11,9 @@ export class AuditLogs {
   async record(request: ApiRequest, action: AuditAction,
     context: { actorId?: string; organizationId?: string; resourceId?: string } = {},
     database: Pick<Prisma.TransactionClient, 'auditLog'> = this.db) {
+    observe(action, request.requestId);
     await database.auditLog.create({
+      select: { id: true },
       data: {
         action,
         requestId: request.requestId,
@@ -18,6 +21,9 @@ export class AuditLogs {
         organizationId: context.organizationId ?? request.scope?.organizationId,
         resourceId: context.resourceId,
       },
+    }).catch((error: unknown) => {
+      observe('AUDIT_WRITE_FAILED', request.requestId);
+      throw error;
     });
   }
 

@@ -1,3 +1,4 @@
+import { observe } from './security-monitor';
 import { enforce } from './billing-policy';
 import { requireDelivery } from './driver-access';
 import { manifestCommand } from './manifest-execution';
@@ -679,6 +680,8 @@ export class DocumentsService {
     const contentHash = sha256Hex(bytes);
     const storageKey = buildRandomStorageKey(scope.organizationId, existingVersion.mimeType);
     const scanResult = await this.activeScanner().scan(bytes, existingVersion.mimeType);
+    if (scanResult.scanStatus === 'INFECTED') observe('MALWARE_DETECTED', request.requestId);
+    else if (scanResult.quarantined) observe('SCAN_UNAVAILABLE', request.requestId);
 
     await this.storage.put(storageKey, bytes, existingVersion.mimeType);
 
@@ -823,6 +826,8 @@ export class DocumentsService {
       throw new ForbiddenException({ code: 'DOCUMENT_INTEGRITY_FAILED' });
     }
     const result = await this.activeScanner().scan(bytes, before.mimeType);
+    if (result.scanStatus === 'INFECTED') observe('MALWARE_DETECTED', request.requestId);
+    else if (result.quarantined) observe('SCAN_UNAVAILABLE', request.requestId);
     if (result.scanStatus === 'INFECTED') {
       // A positive result dominates a parallel release for these same bytes.
       await this.store.db.documentVersion.updateMany({

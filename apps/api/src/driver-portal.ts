@@ -565,6 +565,7 @@ export class DriverPortalService {
       });
       if (!exchanged.count) throw new UnauthorizedException();
       await tx.auditLog.create({
+        select: { id: true },
         data: {
           action: 'DRIVER_LINK_EXCHANGED',
           requestId: randomUUID(),
@@ -784,6 +785,7 @@ export class DriverPortalService {
       }
 
       await tx.auditLog.create({
+        select: { id: true },
         data: {
           action: 'DRIVER_EVENT_RECORDED',
           requestId: request.requestId ?? randomUUID(),
@@ -1038,6 +1040,7 @@ export class DriverPortalService {
       });
 
       await tx.auditLog.create({
+        select: { id: true },
         data: {
           action: 'DRIVER_EVENT_RECORDED',
           requestId: request.requestId ?? randomUUID(),
