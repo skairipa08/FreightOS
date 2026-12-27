@@ -121,3 +121,7 @@ Require external relay verification, commercial permissions, retention and devic
 ## 2026-12-27 · [SEC-09](security/SEC09.md)
 
 Before release, require infrastructure owner evidence for vault and rotation, network policy, image provenance, immutable offsite backups and full recovery objectives.
+
+## 2026-12-27 · [SEC-10](security/SEC10.md)
+
+Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Production remains NO-GO.

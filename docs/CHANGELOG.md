@@ -89,3 +89,7 @@ Added per-trip replay metadata, tracking redaction, bounded provider reads, traf
 ## 2026-12-27 · [SEC-09](security/SEC09.md)
 
 Added deployment file secrets, non-root limits, private probes and authenticated backup with an isolated CI recovery drill.
+
+## 2026-12-27 · [SEC-10](security/SEC10.md)
+
+Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Production remains NO-GO.

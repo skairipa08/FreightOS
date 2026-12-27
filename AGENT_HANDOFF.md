@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | SEC-09 |
-| Aktif Git dalı | codex/sec-09 |
-| Başlangıç commit'i | 326f7840e786bcf435d811634a56dfebc0e28525 |
-| Son checkpoint commit'i | 8c6f3ad72c20959e7bc4f6db4cde362e72212440 |
-| Görev başlangıç zamanı | 2026-12-27T13:13:38+03:00 |
-| Son güncelleme zamanı | 2026-12-27T13:22:53+03:00 |
+| Aktif sprint | SEC-10 |
+| Aktif Git dalı | codex/sec-10 |
+| Başlangıç commit'i | 2403582f339d62b80ce1694ba40a04fcbc74e0eb |
+| Son checkpoint commit'i | e61d4f2ce44e2a143fceb53ae0d9d091aa556622 |
+| Görev başlangıç zamanı | 2026-12-27T13:52:00+03:00 |
+| Son güncelleme zamanı | 2026-12-27T13:55:36+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | D:/fos-sec00 |
-| Sonraki görev | SEC-09 owner review and release prerequisites |
+| Sonraki görev | Independent verification before SEC-11 |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -890,3 +890,7 @@ D:/fos-sec00 on codex/sec-08 stacked on #80 at 890d6b13cc6cd232c3a00376f4e56482f
 ## 2026-12-27 · [SEC-09](docs/security/SEC09.md)
 
 D:/fos-sec00 on codex/sec-09 stacked on #81 at 326f7840e786bcf435d811634a56dfebc0e28525. Code 8c6f3ad72c20959e7bc4f6db4cde362e72212440. Isolated recovery passed with 37 migrations. See stacked PR for final SHA, CI and independent agent review. Preserve .sec00 and NO-GO. No deployment or merge.
+
+## 2026-12-27T13:55:36+03:00 · [SEC-10](docs/security/SEC10.md)
+
+D:/fos-sec00 codex/sec-10 from 2403582f339d62b80ce1694ba40a04fcbc74e0eb. Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Preserve NO-GO, .sec00 and other worktrees. See stacked PR for final evidence.

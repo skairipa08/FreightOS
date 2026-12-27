@@ -93,3 +93,7 @@ GPS replay and public tracking controls added. External integrations and product
 ## 2026-12-27 · [SEC-09](security/SEC09.md)
 
 Reference deployment hardened and isolated encrypted recovery exercised. Production remains NO-GO.
+
+## 2026-12-27 · [SEC-10](security/SEC10.md)
+
+Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Production remains NO-GO.

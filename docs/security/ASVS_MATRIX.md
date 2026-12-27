@@ -162,3 +162,7 @@ Scope and residual release gates are in [SEC08](SEC08.md).
 - V13.2.1 and V13.2.2 partial. Separate migration, runtime and reader roles tested. External destination enforcement is still blocked.
 - V13.3.1 through V13.3.4 partial. File injection, privilege checks and rotation procedure. No production vault, isolated cryptographic module or completed rotation claimed.
 - V14.2.4 and V14.2.7 partial. Coordinated encrypted backup, authenticated recovery and retention plan. No offsite durability, lifecycle expiry or legal hold implementation verified.
+
+## SEC-10 · ASVS 5.0
+
+[Evidence and incident procedure](SEC10.md). V16.2.1 and V16.2.4 partial via JSON correlation. V16.2.5 and V16.4.1 tested for the new channel only. V16.3.1–4 sampled login, MFA, denial, selected actions and audit failures. V16.4.2 tested for runtime DML and audit read limits. V16.2.2–3 and V16.4.3 blocked pending operational clock, destination and secure forwarding proof. No exhaustive event coverage claim.

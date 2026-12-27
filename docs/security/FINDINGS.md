@@ -147,3 +147,8 @@ Paths below are relative to infrastructure/deploy. Regressions use scripts/secur
 | SEC09-04 | High · CWE-73 · V14.2.4. restore-drill.sh:5. Old cleanup could drop an existing operator-selected database on failure. | No database drop. Fixed networkless target, transactional restore, fresh document directory, repeated restore refusal and source preservation checks. |
 
 Code dispositions do not close release blockers SEC05-06/07, existing image exceptions, external provider, MFA rotation or independent owner gates.
+
+## SEC-10
+
+- SEC10-01 High CWE-732 V16.4.2. roles.sh:38 inherited table writes permitted audit alteration. start-service.sh:15 and restore-drill.sh:17 now restrict the API. recovery-drill.py verifies denial on both clusters. Fixed for scripted deployment. Existing environments require verification.
+- SEC10-02 Medium CWE-778 V16.3.3. audit-logs.ts:13 recorded actions without actionable alerts. security-monitor.ts emits allowlisted observations and bounded warnings. security-monitor.unit.test.ts verifies test channel. Local fix only. Operations must assign recipients and verify central delivery before pilot. See [runbook](SEC10.md).
