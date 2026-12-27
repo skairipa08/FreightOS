@@ -38,6 +38,7 @@ import { decimal, money } from './cpie';
 import { buildFinanceExcelBuffer, buildFinancePdfBuffer } from './finance-export';
 import {
   resolveAuthoritativeInvoiceAmountForFreight,
+  resolveNetPayableForShipmentCost,
   validateInvoiceCorrectionRelationship,
   validateInvoiceCounterpartyAndBooking,
   validateTrustedEvidenceDocument,
@@ -136,21 +137,57 @@ export class FinanceShipperService {
       }),
       this.store.db.financeShipmentCost.findMany({
         where: { organizationId },
-          include: {
-            invoice: {
-              select: {
-                id: true,
-                invoiceNumber: true,
-                bookingId: true,
-                netAmount: true,
-                grossAmount: true,
-                currency: true,
-                taxBasis: true,
-                paymentStatus: true,
-                status: true,
-              },
+        include: {
+          booking: {
+            select: {
+              id: true,
+              status: true,
+              carrierId: true,
+              carrier: { select: { id: true, name: true } },
+              snapshot: true,
             },
           },
+          invoice: {
+            select: {
+              id: true,
+              invoiceNumber: true,
+              status: true,
+              direction: true,
+              currency: true,
+              taxBasis: true,
+              netAmount: true,
+              grossAmount: true,
+              bookingId: true,
+              carrierOrgId: true,
+              issuerNormalized: true,
+              originalInvoiceId: true,
+              isCreditNote: true,
+              invoiceDate: true,
+              paymentStatus: true,
+              allocations: { select: { allocatedNetAmount: true, allocatedGrossAmount: true, trip: { select: { freightId: true } } } },
+            },
+          },
+          correctionInvoice: {
+            select: {
+              id: true,
+              invoiceNumber: true,
+              status: true,
+              direction: true,
+              currency: true,
+              taxBasis: true,
+              netAmount: true,
+              grossAmount: true,
+              bookingId: true,
+              carrierOrgId: true,
+              issuerNormalized: true,
+              originalInvoiceId: true,
+              isCreditNote: true,
+              invoiceDate: true,
+              paymentStatus: true,
+              allocations: { select: { allocatedNetAmount: true, allocatedGrossAmount: true, trip: { select: { freightId: true } } } },
+            },
+          },
+        },
       }),
       this.store.db.valueLedgerEvent.findMany({
         where: { organizationId, reversedAt: null, period: { in: periods } },
@@ -184,7 +221,9 @@ export class FinanceShipperService {
         savedList.length > 0
           ? savedList.map(saved => ({
               saved,
-              booking: saved.bookingId ? confirmedBookings.find(b => b.id === saved.bookingId) : (confirmedBookings.length === 1 ? confirmedBookings[0] : undefined),
+              booking: saved.bookingId
+                ? (confirmedBookings.find(b => b.id === saved.bookingId) ?? saved.booking ?? undefined)
+                : (confirmedBookings.length === 1 ? confirmedBookings[0] : undefined),
               ambiguous: !saved.bookingId && confirmedBookings.length > 1,
             }))
           : confirmedBookings.length > 1
@@ -210,20 +249,38 @@ export class FinanceShipperService {
         const agreed = agreedConv ? agreedConv.value.toDecimalPlaces(4) : agreedRaw;
 
         let invoiced: Dec | null = null;
-        const activeInvoice = saved?.invoice?.status === 'ACTIVE' ? saved.invoice : null;
-        if (activeInvoice && activeInvoice.bookingId && saved?.bookingId && activeInvoice.bookingId !== saved.bookingId) {
+        let effectivePaymentStatus: string | null = null;
+        const netPayable = saved?.invoice
+          ? resolveNetPayableForShipmentCost(
+              saved.invoice,
+              saved.correctionInvoice ?? null,
+              saved.correctionType ?? null,
+              f.id,
+              { strict: false },
+            )
+          : null;
+        if (netPayable?.source === 'EXCLUDED_VOIDED_NO_REPLACEMENT') {
+          warnings.add('VOIDED_INVOICE_EXCLUDED');
+        } else if (netPayable?.source === 'INVALID_CORRECTION') {
+          warnings.add('INVALID_INVOICE_CORRECTION_EXCLUDED');
+        }
+        const effectiveInv = netPayable?.effectiveInvoice ?? null;
+        if (effectiveInv && effectiveInv.bookingId && saved?.bookingId && effectiveInv.bookingId !== saved.bookingId) {
           warnings.add('INVOICE_BOOKING_MISMATCH');
         }
-        const invSourceAmt = saved?.invoicedAmount ?? (activeInvoice ? (taxBasis === 'GROSS' ? activeInvoice.grossAmount : activeInvoice.netAmount) : null);
-        if (invSourceAmt !== null) {
-          const invCur = activeInvoice?.currency ?? srcCurrency;
-          const conv = fx.convert(invSourceAmt, invCur, targetCurrency, pickupDate);
+        if (netPayable?.amount !== null && netPayable?.amount !== undefined && effectiveInv) {
+          const invCur = effectiveInv.currency;
+          const conv = fx.convert(netPayable.amount, invCur, targetCurrency, pickupDate);
           if (!conv) {
             unconvertedCurrencies.add(invCur);
             fxMissing = true;
           } else {
             invoiced = conv.value.toDecimalPlaces(4);
           }
+          effectivePaymentStatus =
+            netPayable.source === 'REPLACEMENT_APPLIED'
+              ? (saved?.correctionInvoice?.paymentStatus ?? null)
+              : (saved?.invoice?.paymentStatus ?? null);
         }
 
         let addCharges = D_ZERO;
@@ -298,8 +355,10 @@ export class FinanceShipperService {
           fxMissing,
           costPerTonne: (!fxMissing && weightTonnes.gt(0)) ? money(totalCarrierCost.div(weightTonnes)) : null,
           costPerPallet: (!fxMissing && palletCount && palletCount > 0) ? money(totalCarrierCost.div(palletCount)) : null,
-          status: saved?.status ?? (invoiced !== null ? 'INVOICED' : booking ? 'CONTRACTED' : 'PLANNED'),
-          paymentStatus: activeInvoice?.paymentStatus ?? null,
+          status: netPayable?.source === 'EXCLUDED_VOIDED_NO_REPLACEMENT' && saved?.status === 'INVOICED'
+            ? 'CONTRACTED'
+            : (saved?.status ?? (invoiced !== null ? 'INVOICED' : booking ? 'CONTRACTED' : 'PLANNED')),
+          paymentStatus: effectivePaymentStatus,
           note: saved?.note ?? null,
         });
       }
@@ -613,7 +672,11 @@ export class FinanceShipperService {
       if (!freight) throw new NotFoundException();
 
       const confirmedBookings = freight.marketListing?.bookings ?? [];
+      const persistedForFreight = await tx.financeShipmentCost.findMany({
+        where: { organizationId, freightId: freight.id },
+      });
       let selectedBooking: (typeof confirmedBookings)[number] | undefined;
+      let existingRow: (typeof persistedForFreight)[number] | null = null;
 
       if (input.bookingId) {
         const b = await tx.transportBooking.findFirst({
@@ -624,20 +687,41 @@ export class FinanceShipperService {
         if (b.listing.freightId !== freight.id) {
           operationConflict('BOOKING_FREIGHT_MISMATCH', 'Belirtilen rezervasyon bu yük ilanına ait değil.');
         }
-        if (b.status !== 'CONFIRMED') {
-          operationConflict('BOOKING_NOT_CONFIRMED', 'Yalnızca CONFIRMED durumundaki rezervasyon maliyet mutabakatına bağlanabilir.');
+        // Always resolve any existing persisted FinanceShipmentCost by bookingId regardless of booking status!
+        existingRow =
+          persistedForFreight.find(r => r.bookingId === b.id || r.bookingKey === b.id) ?? null;
+        if (!existingRow && b.status !== 'CONFIRMED') {
+          operationConflict('BOOKING_NOT_CONFIRMED', 'Yalnızca CONFIRMED durumundaki rezervasyon için yeni maliyet kaydı oluşturulabilir.');
         }
         selectedBooking = { id: b.id, status: b.status, carrierId: b.carrierId, carrier: b.carrier, snapshot: b.snapshot, bid: b.bid };
       } else if (confirmedBookings.length > 1) {
         operationConflict('AMBIGUOUS_BOOKING', 'Bu yükte birden fazla CONFIRMED rezervasyon var; bookingId açıkça belirtilmelidir.');
       } else if (confirmedBookings.length === 1) {
         selectedBooking = confirmedBookings[0];
+        existingRow =
+          persistedForFreight.find(r => r.bookingId === selectedBooking!.id || r.bookingKey === selectedBooking!.id) ?? null;
+      } else if (persistedForFreight.length > 1) {
+        operationConflict('AMBIGUOUS_BOOKING', 'Bu yükte birden fazla mevcut gönderi maliyeti kaydı var; bookingId açıkça belirtilmelidir.');
+      } else if (persistedForFreight.length === 1) {
+        // Preserve persisted booking identity even if the booking is no longer CONFIRMED (never create a duplicate '' row!).
+        existingRow = persistedForFreight[0];
+        if (existingRow.bookingId) {
+          const b = await tx.transportBooking.findFirst({
+            where: { id: existingRow.bookingId, listing: { organizationId } },
+            select: { id: true, status: true, carrierId: true, snapshot: true, bid: { select: { terms: true } }, carrier: { select: { name: true } } },
+          });
+          if (b) {
+            selectedBooking = { id: b.id, status: b.status, carrierId: b.carrierId, carrier: b.carrier, snapshot: b.snapshot, bid: b.bid };
+          }
+        }
       }
 
-      const bookingKey = selectedBooking?.id ?? '';
-      const existingRow = await tx.financeShipmentCost.findUnique({
-        where: { organizationId_freightId_bookingKey: { organizationId, freightId: freight.id, bookingKey } },
-      });
+      const bookingKey = existingRow?.bookingKey ?? selectedBooking?.id ?? '';
+      if (!existingRow) {
+        existingRow = await tx.financeShipmentCost.findUnique({
+          where: { organizationId_freightId_bookingKey: { organizationId, freightId: freight.id, bookingKey } },
+        });
+      }
       if (existingRow) {
         if (input.currency && input.currency !== existingRow.currency) {
           operationConflict('IMMUTABLE_CURRENCY_OR_TAX_BASIS', 'Mevcut gönderi maliyeti kaydının para birimi değiştirilemez.');
@@ -645,9 +729,9 @@ export class FinanceShipperService {
         if (input.taxBasis && input.taxBasis !== existingRow.taxBasis) {
           operationConflict('IMMUTABLE_CURRENCY_OR_TAX_BASIS', 'Mevcut gönderi maliyeti kaydının vergi bazı (NET/GROSS) değiştirilemez.');
         }
-        // P0 Reconciled Record Immutability: ordinary upsert CANNOT mutate financial fields after RECONCILED!
+        // P0 Reconciled Record Immutability: ordinary upsert CANNOT mutate financial OR carrier identity fields after RECONCILED!
         if (existingRow.status === 'RECONCILED') {
-          const mutatesFinancial =
+          const mutatesFinancialOrIdentity =
             input.agreedAmount !== undefined ||
             input.contractedBenchmarkAmount !== undefined ||
             input.baselineSource !== undefined ||
@@ -657,11 +741,12 @@ export class FinanceShipperService {
             input.currency !== undefined ||
             input.taxBasis !== undefined ||
             input.status !== undefined ||
-            input.bookingId !== undefined;
-          if (mutatesFinancial) {
+            input.bookingId !== undefined ||
+            input.carrierName !== undefined;
+          if (mutatesFinancialOrIdentity) {
             operationConflict(
               'RECONCILED_IMMUTABLE',
-              'RECONCILED durumundaki gönderi maliyetinin finansal alanları değiştirilemez; açık /correct düzeltme akışını kullanın.',
+              'RECONCILED durumundaki gönderi maliyetinin finansal alanları ve taşıyıcı kimliği değiştirilemez; açık /correct düzeltme akışını kullanın.',
             );
           }
         }
@@ -833,7 +918,7 @@ export class FinanceShipperService {
         },
         update: {
           ...(input.invoiceId !== undefined ? { invoiceId: input.invoiceId } : {}),
-          ...(input.carrierName !== undefined ? { carrierName: input.carrierName } : {}),
+          ...(!selectedBooking && !existingRow?.bookingId && input.carrierName !== undefined ? { carrierName: input.carrierName } : {}),
           ...(input.facilityLabel !== undefined ? { facilityLabel: input.facilityLabel } : {}),
           ...(input.cargoCategory !== undefined ? { cargoCategory: input.cargoCategory } : {}),
           ...(input.palletCount !== undefined ? { palletCount: input.palletCount } : {}),
@@ -879,8 +964,13 @@ export class FinanceShipperService {
         },
       });
       if (!inv) throw new NotFoundException();
-      if (inv.status !== 'ACTIVE') {
-        operationConflict('INVOICE_NOT_ACTIVE', 'Mutabakat yalnızca aktif PAYABLE fatura ile kapatılabilir.');
+      const isReplacementFlow = input.correctionType === 'REPLACEMENT_INVOICE' && Boolean(input.correctionInvoiceId);
+      if (inv.status === 'VOIDED') {
+        if (!isReplacementFlow) {
+          operationConflict('INVOICE_NOT_ACTIVE', 'VOIDED durumundaki fatura yalnızca bağlı bir REPLACEMENT_INVOICE ile mutabakata kapatılabilir.');
+        }
+      } else if (inv.status !== 'ACTIVE') {
+        operationConflict('INVOICE_NOT_ACTIVE', 'Mutabakat yalnızca aktif PAYABLE fatura (veya yenileme faturalı VOIDED fatura) ile kapatılabilir.');
       }
       if (inv.currency !== sc.currency || inv.taxBasis !== sc.taxBasis) {
         operationConflict('INVOICE_CURRENCY_MISMATCH', 'Fatura para birimi veya vergi bazı gönderi maliyetiyle eşleşmiyor.');
@@ -894,17 +984,16 @@ export class FinanceShipperService {
       if (otherLinked.length > 0 && inv.allocations.length === 0) {
         operationConflict('INVOICE_ALREADY_LINKED', 'Çoklu gönderi faturasında InvoiceTripAllocation zorunludur.');
       }
-      const invDerived = resolveAuthoritativeInvoiceAmountForFreight(inv, sc.freightId);
-      const addCharges = sc.additionalChargesAmount ? decimal(sc.additionalChargesAmount.toString()) : D_ZERO;
-      const discrepancy = invDerived.add(addCharges).sub(sc.agreedAmount.toString());
 
       let persistedCorrDocId: string | null = null;
       let persistedCorrInvId: string | null = null;
       let persistedCorrType: string | null = input.correctionType ?? null;
+      let corrInvoiceRef = null;
+      let corrDeltaDec: Dec | null = null;
 
       if (input.correctionInvoiceId) {
         const corrType = input.correctionType === 'REPLACEMENT_INVOICE' ? 'REPLACEMENT_INVOICE' : 'CREDIT_NOTE';
-        const { correctionInvoice } = await validateInvoiceCorrectionRelationship(
+        const { correctionInvoice, correctionAmount } = await validateInvoiceCorrectionRelationship(
           tx,
           organizationId,
           inv,
@@ -912,16 +1001,33 @@ export class FinanceShipperService {
           input.correctionInvoiceId,
           corrType,
         );
+        corrInvoiceRef = correctionInvoice;
+        corrDeltaDec = correctionAmount;
         persistedCorrInvId = correctionInvoice.id;
         persistedCorrType = corrType;
       }
+
+      // Single authoritative net-payable calculation (applies CREDIT_NOTE reduction & REPLACEMENT_INVOICE amount!)
+      const netRes = resolveNetPayableForShipmentCost(inv, corrInvoiceRef, persistedCorrType, sc.freightId, { strict: true });
+      if (netRes.amount === null) {
+        operationConflict('VERIFICATION_CORRECTION_INVALID', 'Fatura için geçerli net ödenecek tutar hesaplanamadı.');
+      }
+      const invDerived = netRes.amount;
+      const addCharges = sc.additionalChargesAmount ? decimal(sc.additionalChargesAmount.toString()) : D_ZERO;
+      const discrepancy = invDerived.add(addCharges).sub(sc.agreedAmount.toString());
+
       if (input.correctionDocumentId) {
-        const expectedCorrAmt = discrepancy.abs().gt(0) ? discrepancy.abs() : invDerived;
+        const expectedCorrAmt =
+          persistedCorrType === 'CREDIT_NOTE' && corrDeltaDec && corrDeltaDec.gt(0)
+            ? corrDeltaDec
+            : persistedCorrType === 'REPLACEMENT_INVOICE' && netRes.originalAmount && netRes.originalAmount.sub(invDerived).abs().gt(0)
+              ? netRes.originalAmount.sub(invDerived).abs()
+              : discrepancy.abs().gt(0) ? discrepancy.abs() : invDerived;
         const cDoc = await validateTrustedEvidenceDocument(tx, organizationId, input.correctionDocumentId, {
           amount: expectedCorrAmt,
           currency: sc.currency,
           taxBasis: sc.taxBasis,
-          allowedEntityIds: [sc.freightId, inv.id, ...(sc.bookingId ? [sc.bookingId] : [])],
+          allowedEntityIds: [sc.freightId, inv.id, ...(persistedCorrInvId ? [persistedCorrInvId] : []), ...(sc.bookingId ? [sc.bookingId] : [])],
           label: 'Düzeltme',
         });
         persistedCorrDocId = cDoc.id;
@@ -983,6 +1089,10 @@ export class FinanceShipperService {
         affectedConds.push({ sourceKind: 'INVOICE', sourceId: sc.invoiceId });
         affectedConds.push({ sourceKind: 'MANUAL_EVIDENCE', sourceId: sc.invoiceId });
         affectedConds.push({ sourceKind: 'MANUAL_EVIDENCE', baselineSource: { path: ['evidenceInvoiceId'], equals: sc.invoiceId } });
+      }
+      if (sc.correctionInvoiceId) {
+        affectedConds.push({ sourceKind: 'INVOICE', sourceId: sc.correctionInvoiceId });
+        affectedConds.push({ sourceKind: 'MANUAL_EVIDENCE', sourceId: sc.correctionInvoiceId });
       }
       if (sc.bookingId) {
         affectedConds.push({ sourceKind: 'BOOKING', sourceId: sc.bookingId });
@@ -1143,6 +1253,44 @@ export class FinanceShipperService {
     const savedCosts = actualFreights.length
       ? await this.store.db.financeShipmentCost.findMany({
           where: { organizationId, freightId: { in: actualFreights.map(f => f.id) } },
+          include: {
+            invoice: {
+              select: {
+                id: true,
+                status: true,
+                direction: true,
+                currency: true,
+                taxBasis: true,
+                netAmount: true,
+                grossAmount: true,
+                bookingId: true,
+                carrierOrgId: true,
+                issuerNormalized: true,
+                originalInvoiceId: true,
+                isCreditNote: true,
+                invoiceDate: true,
+                allocations: { select: { allocatedNetAmount: true, allocatedGrossAmount: true, trip: { select: { freightId: true } } } },
+              },
+            },
+            correctionInvoice: {
+              select: {
+                id: true,
+                status: true,
+                direction: true,
+                currency: true,
+                taxBasis: true,
+                netAmount: true,
+                grossAmount: true,
+                bookingId: true,
+                carrierOrgId: true,
+                issuerNormalized: true,
+                originalInvoiceId: true,
+                isCreditNote: true,
+                invoiceDate: true,
+                allocations: { select: { allocatedNetAmount: true, allocatedGrossAmount: true, trip: { select: { freightId: true } } } },
+              },
+            },
+          },
         })
       : [];
     const savedByFreight = new Map<string, (typeof savedCosts)[number][]>();
@@ -1198,11 +1346,25 @@ export class FinanceShipperService {
             const corridor = sc?.corridorKey ?? `${f.originCity} → ${f.destinationCity}`;
             if (b.scopeKind === 'CORRIDOR' && corridor !== b.corridorKey) continue;
             if (b.scopeKind === 'CARRIER' && (sc?.carrierOrgId ?? sc?.carrierName?.toLowerCase() ?? confirmedBookings[0]?.carrierId ?? '') !== b.carrierOrgKey) continue;
-            const isInvoiced = sc?.invoicedAmount !== null && sc?.invoicedAmount !== undefined;
+            const netPayable = sc?.invoice
+              ? resolveNetPayableForShipmentCost(
+                  sc.invoice,
+                  sc.correctionInvoice ?? null,
+                  sc.correctionType ?? null,
+                  f.id,
+                  { strict: false },
+                )
+              : null;
+            const isInvoiced = netPayable?.amount !== null && netPayable?.amount !== undefined && netPayable.effectiveInvoice !== null;
             const isCommitted = Boolean(sc) || confirmedBookings.length > 0;
-            const amt = sc ? (sc.invoicedAmount ?? sc.agreedAmount).add(sc.additionalChargesAmount ?? 0) : f.rateAmount;
-            const conv = fx.convert(amt, cur, b.currency, day);
-            if (!conv) { unconverted.add(cur); continue; }
+            const amt = isInvoiced
+              ? netPayable!.amount!.add(sc?.additionalChargesAmount ?? 0)
+              : sc
+                ? decimal(sc.agreedAmount.toString()).add(sc.additionalChargesAmount ?? 0)
+                : decimal(f.rateAmount.toString());
+            const amtCur = isInvoiced ? netPayable!.effectiveInvoice!.currency : cur;
+            const conv = fx.convert(amt, amtCur, b.currency, day);
+            if (!conv) { unconverted.add(amtCur); continue; }
             if (isInvoiced) {
               actualSum = actualSum.add(conv.value.toDecimalPlaces(4));
               matchCount++;

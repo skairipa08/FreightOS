@@ -36,6 +36,7 @@ import { decimal, money } from './cpie';
 import { buildFinanceExcelBuffer, buildFinancePdfBuffer } from './finance-export';
 import {
   resolveAuthoritativeInvoiceAmountForFreight,
+  resolveNetPayableForShipmentCost,
   validateInvoiceCorrectionRelationship,
   validateInvoiceCounterpartyAndBooking,
   validateTrustedEvidenceDocument,
@@ -591,9 +592,6 @@ export class FinanceValueLedgerService {
           if (sc.invoicedAmount === null) {
             operationConflict('VERIFICATION_EVIDENCE_UNVERIFIABLE', 'Fatura edilmiş tutar (invoicedAmount) eksik.');
           }
-          if (origInvAmt.sub(sc.invoicedAmount.toString()).abs().gt(tolerance)) {
-            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Gönderi maliyeti fatura tutarı kaynak DocumentInvoice/tahsis tutarıyla eşleşmiyor.');
-          }
           if (correctionType === 'CREDIT_NOTE') {
             if (!replacementInvId) {
               operationConflict('VERIFICATION_CORRECTION_REQUIRED', 'CREDIT_NOTE doğrulaması için orijinal faturaya bağlı correctionInvoiceId zorunludur.');
@@ -609,16 +607,23 @@ export class FinanceValueLedgerService {
               replacementInvId,
               'CREDIT_NOTE',
             );
+            const expectedNet = origInvAmt.sub(cnAmt);
+            if (expectedNet.lt(0) || expectedNet.sub(sc.invoicedAmount.toString()).abs().gt(tolerance)) {
+              operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Gönderi maliyeti net fatura tutarı (orijinal - alacak dekontu) ile eşleşmiyor.');
+            }
             if (cnAmt.lte(0) || cnAmt.gt(origInvAmt) || cnAmt.sub(claimedImpact).abs().gt(tolerance)) {
               operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Alacak dekontu tutarı doğrulanmak istenen etkiyle eşleşmiyor.');
             }
             verifiedBaseline = origInvAmt;
-            verifiedActual = origInvAmt.sub(cnAmt);
+            verifiedActual = expectedNet;
             verifiedImpact = cnAmt;
             const day = cn.invoiceDate.toISOString().slice(0, 10);
             authoritativeDate = new Date(`${day}T00:00:00Z`);
             authoritativePeriod = day.slice(0, 7);
             break;
+          }
+          if (origInvAmt.sub(sc.invoicedAmount.toString()).abs().gt(tolerance)) {
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Gönderi maliyeti fatura tutarı kaynak DocumentInvoice/tahsis tutarıyla eşleşmiyor.');
           }
           if (!sc.correctionDocumentId || !correctionDocId || sc.correctionDocumentId !== correctionDocId) {
             operationConflict('VERIFICATION_CORRECTION_REQUIRED', 'Aktif faturada önlenen/düzeltilen maliyet doğrulaması için mutabakatta kayıtlı correctionInvoiceId (CREDIT_NOTE) veya correctionDocumentId zorunludur.');
@@ -658,6 +663,9 @@ export class FinanceValueLedgerService {
               invoice: {
                 include: { allocations: { include: { trip: { select: { freightId: true } } } } },
               },
+              correctionInvoice: {
+                include: { allocations: { include: { trip: { select: { freightId: true } } } } },
+              },
             },
           });
           if (!sc || !sc.contractedBenchmarkAmount) {
@@ -675,9 +683,19 @@ export class FinanceValueLedgerService {
             allowedEntityIds: [sc.freightId, booking.id],
             label: 'Sözleşme referansı',
           });
-          // Require authoritative ACTIVE PAYABLE invoice + exact booking/carrier binding + RECONCILED status!
-          if (!sc.invoice || sc.invoice.status !== 'ACTIVE') {
+          // Require authoritative PAYABLE invoice (ACTIVE, or VOIDED with valid linked REPLACEMENT_INVOICE) + RECONCILED status!
+          if (!sc.invoice) {
             operationConflict('BOOKING_UNINVOICED_NOT_REALIZED', 'Aktif PAYABLE faturası bulunmayan rezervasyon gerçekleşmiş tasarruf olarak doğrulanamaz.');
+          }
+          const netRes = resolveNetPayableForShipmentCost(
+            sc.invoice,
+            sc.correctionInvoice ?? null,
+            sc.correctionType ?? null,
+            sc.freightId,
+            { strict: true },
+          );
+          if (netRes.amount === null || !netRes.effectiveInvoice || !netRes.effectiveDate) {
+            operationConflict('BOOKING_UNINVOICED_NOT_REALIZED', 'Geçerli ve aktif (veya yenileme faturalı) PAYABLE faturası bulunmayan rezervasyon doğrulanamaz.');
           }
           validateInvoiceCounterpartyAndBooking(sc.invoice, {
             bookingId: booking.id,
@@ -687,12 +705,12 @@ export class FinanceValueLedgerService {
           if (sc.status !== 'RECONCILED' || sc.invoicedAmount === null) {
             operationConflict('BOOKING_UNINVOICED_NOT_REALIZED', 'Mutabakatı kapanmamış (RECONCILED olmayan) rezervasyon fiyatı gerçekleşmiş tasarruf olarak doğrulanamaz.');
           }
-          if (sc.currency !== current.currency || sc.invoice.currency !== current.currency || sc.invoice.taxBasis !== sc.taxBasis) {
+          if (sc.currency !== current.currency || netRes.effectiveInvoice.currency !== current.currency || netRes.effectiveInvoice.taxBasis !== sc.taxBasis) {
             operationConflict('VERIFICATION_CURRENCY_MISMATCH', 'Rezervasyon maliyeti, fatura ve değer kaydı para birimi/vergi bazı eşleşmiyor.');
           }
-          const invDerived = resolveAuthoritativeInvoiceAmountForFreight(sc.invoice, sc.freightId);
+          const invDerived = netRes.amount;
           if (invDerived.sub(sc.invoicedAmount.toString()).abs().gt(tolerance)) {
-            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Gönderi maliyeti invoicedAmount değeri bağlı DocumentInvoice/tahsis tutarıyla eşleşmiyor.');
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Gönderi maliyeti invoicedAmount değeri bağlı net ödenecek fatura tutarıyla (alacak dekontu/yenileme dahil) eşleşmiyor.');
           }
           const actual = invDerived.add(sc.additionalChargesAmount ?? 0);
           const recomputed = bench.sub(actual);
@@ -700,12 +718,12 @@ export class FinanceValueLedgerService {
             operationConflict('VERIFICATION_LOSS_NOT_SAVING', 'Gerçek maliyet sözleşme referansını aşıyor; zarar tasarruf olarak doğrulanamaz.');
           }
           if (recomputed.sub(claimedImpact).abs().gt(tolerance)) {
-            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Rezervasyon tasarruf tutarı sözleşme referansı ve gerçek fatura farkıyla eşleşmiyor.');
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Rezervasyon tasarruf tutarı sözleşme referansı ve gerçek net fatura farkıyla eşleşmiyor.');
           }
           verifiedBaseline = bench;
           verifiedActual = actual;
           verifiedImpact = recomputed;
-          const bDay = sc.invoice.invoiceDate.toISOString().slice(0, 10);
+          const bDay = netRes.effectiveDate.toISOString().slice(0, 10);
           authoritativeDate = new Date(`${bDay}T00:00:00Z`);
           authoritativePeriod = bDay.slice(0, 7);
           break;
@@ -746,7 +764,17 @@ export class FinanceValueLedgerService {
           }
           const inv = await tx.documentInvoice.findFirst({
             where: { organizationId, id: invId, status: 'ACTIVE', direction: 'PAYABLE' },
-            include: { shipmentCosts: { take: 2 }, allocations: { include: { trip: { select: { freightId: true } } } } },
+            include: {
+              shipmentCosts: {
+                take: 2,
+                include: {
+                  correctionInvoice: {
+                    include: { allocations: { include: { trip: { select: { freightId: true } } } } },
+                  },
+                },
+              },
+              allocations: { include: { trip: { select: { freightId: true } } } },
+            },
           });
           if (!inv || inv.currency !== current.currency) {
             operationConflict('INVALID_EVIDENCE_INVOICE', 'Belirtilen kanıt faturası aktif PAYABLE değil veya para birimi eşleşmiyor.');
@@ -785,9 +813,19 @@ export class FinanceValueLedgerService {
             allowedEntityIds: [sc.freightId, ...(sc.bookingId ? [sc.bookingId] : [])],
             label: 'Sözleşme referansı',
           });
-          const invDerived = resolveAuthoritativeInvoiceAmountForFreight(inv, sc.freightId);
+          const netRes = resolveNetPayableForShipmentCost(
+            inv,
+            sc.correctionInvoice ?? null,
+            sc.correctionType ?? null,
+            sc.freightId,
+            { strict: true },
+          );
+          if (netRes.amount === null || !netRes.effectiveDate) {
+            operationConflict('MANUAL_EVIDENCE_NOT_QUANTIFIED', 'Kanıt faturası için geçerli net ödenecek tutar hesaplanamadı.');
+          }
+          const invDerived = netRes.amount;
           if (invDerived.sub(sc.invoicedAmount!.toString()).abs().gt(tolerance)) {
-            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Gönderi maliyeti invoicedAmount değeri kanıt faturasıyla eşleşmiyor.');
+            operationConflict('VERIFICATION_AMOUNT_MISMATCH', 'Gönderi maliyeti invoicedAmount değeri net kanıt faturasıyla eşleşmiyor.');
           }
           const trustedActual = invDerived.add(sc.additionalChargesAmount ?? 0);
           // STRICT SIGNED DIFFERENCE — NEVER use .abs() (losses/overruns MUST NOT become savings!)
@@ -801,7 +839,7 @@ export class FinanceValueLedgerService {
           verifiedBaseline = trustedBase;
           verifiedActual = trustedActual;
           verifiedImpact = recomputed;
-          const mDay = inv.invoiceDate.toISOString().slice(0, 10);
+          const mDay = netRes.effectiveDate.toISOString().slice(0, 10);
           authoritativeDate = new Date(`${mDay}T00:00:00Z`);
           authoritativePeriod = mDay.slice(0, 7);
           break;

@@ -55,10 +55,180 @@ export function resolveAuthoritativeInvoiceAmountForFreight(
   return decimal((inv.taxBasis === 'GROSS' ? inv.grossAmount : inv.netAmount).toString());
 }
 
+export const FINANCIAL_EVIDENCE_CATEGORIES: ReadonlySet<string> = new Set([
+  'INVOICE',
+  'TRANSPORT_CONTRACT',
+  'WAYBILL',
+  'FUEL_RECEIPT',
+  'TOLL_RECEIPT',
+  'OTHER',
+]);
+
+export const FINANCIAL_EVIDENCE_ENTITY_KINDS: ReadonlySet<string> = new Set([
+  'FREIGHT',
+  'BOOKING',
+  'TRIP',
+  'INVOICE',
+  'FINANCE_ENTRY',
+  'WAIT_DISPUTE',
+]);
+
+const PLACEHOLDER_CARRIER_NAMES = new Set([
+  'Taşıyıcı atanmadı',
+  'Belirsiz çoklu rezervasyon',
+]);
+
+export interface NetPayableResolution {
+  amount: Dec | null;
+  source:
+    | 'ORIGINAL_ACTIVE'
+    | 'CREDIT_NOTE_APPLIED'
+    | 'REPLACEMENT_APPLIED'
+    | 'EXCLUDED_VOIDED_NO_REPLACEMENT'
+    | 'NO_INVOICE'
+    | 'INVALID_CORRECTION';
+  effectiveInvoice: AuthoritativeInvoiceRef | null;
+  effectiveDate: Date | null;
+  originalAmount: Dec | null;
+  creditNoteAmount: Dec | null;
+}
+
+/**
+ * Single authoritative net-payable calculation for a FinanceShipmentCost across
+ * reconciliation, shipper overview/trends/breakdowns/exports, budgets, and Value Ledger.
+ * - ACTIVE + no correction => authoritative original allocated amount.
+ * - ACTIVE + CREDIT_NOTE => original allocated amount - credit note allocated amount (1,200 - 200 = 1,000).
+ * - VOIDED/CANCELLED + valid linked ACTIVE REPLACEMENT_INVOICE => replacement allocated amount.
+ * - VOIDED/CANCELLED without valid replacement => null (excluded from actual spending & budgets!).
+ */
+export function resolveNetPayableForShipmentCost(
+  origInv: AuthoritativeInvoiceRef | null,
+  correctionInv: AuthoritativeInvoiceRef | null,
+  correctionType: string | null,
+  freightId: string,
+  options: { strict?: boolean } = {},
+): NetPayableResolution {
+  const empty: NetPayableResolution = {
+    amount: null,
+    source: 'NO_INVOICE',
+    effectiveInvoice: null,
+    effectiveDate: null,
+    originalAmount: null,
+    creditNoteAmount: null,
+  };
+  if (!origInv) return empty;
+
+  const tryResolve = (inv: AuthoritativeInvoiceRef): Dec | null => {
+    try {
+      return resolveAuthoritativeInvoiceAmountForFreight(inv, freightId);
+    } catch (err) {
+      if (options.strict) throw err;
+      return null;
+    }
+  };
+
+  if (origInv.status === 'VOIDED' || origInv.status === 'CANCELLED') {
+    const validReplacement =
+      correctionType === 'REPLACEMENT_INVOICE' &&
+      correctionInv !== null &&
+      correctionInv.status === 'ACTIVE' &&
+      correctionInv.direction === 'PAYABLE' &&
+      correctionInv.originalInvoiceId === origInv.id &&
+      correctionInv.currency === origInv.currency &&
+      correctionInv.taxBasis === origInv.taxBasis &&
+      correctionInv.issuerNormalized === origInv.issuerNormalized &&
+      (correctionInv.carrierOrgId ?? null) === (origInv.carrierOrgId ?? null) &&
+      (correctionInv.bookingId ?? null) === (origInv.bookingId ?? null);
+
+    if (!validReplacement || !correctionInv) {
+      return { ...empty, source: 'EXCLUDED_VOIDED_NO_REPLACEMENT' };
+    }
+    const replAmt = tryResolve(correctionInv);
+    if (replAmt === null) return { ...empty, source: 'INVALID_CORRECTION' };
+    const origAmt = tryResolve(origInv);
+    return {
+      amount: replAmt,
+      source: 'REPLACEMENT_APPLIED',
+      effectiveInvoice: correctionInv,
+      effectiveDate: correctionInv.invoiceDate,
+      originalAmount: origAmt,
+      creditNoteAmount: null,
+    };
+  }
+
+  if (origInv.status !== 'ACTIVE') {
+    return { ...empty, source: 'EXCLUDED_VOIDED_NO_REPLACEMENT' };
+  }
+
+  const origAmt = tryResolve(origInv);
+  if (origAmt === null) return { ...empty, source: 'INVALID_CORRECTION' };
+
+  if (correctionType === 'CREDIT_NOTE' && correctionInv) {
+    const validCn =
+      correctionInv.status === 'ACTIVE' &&
+      correctionInv.direction === 'PAYABLE' &&
+      correctionInv.isCreditNote &&
+      correctionInv.originalInvoiceId === origInv.id &&
+      correctionInv.currency === origInv.currency &&
+      correctionInv.taxBasis === origInv.taxBasis &&
+      correctionInv.issuerNormalized === origInv.issuerNormalized &&
+      (correctionInv.carrierOrgId ?? null) === (origInv.carrierOrgId ?? null) &&
+      (correctionInv.bookingId ?? null) === (origInv.bookingId ?? null);
+
+    if (!validCn) {
+      if (options.strict) {
+        operationConflict('VERIFICATION_CORRECTION_INVALID', 'Alacak dekontu (CREDIT_NOTE) orijinal fatura ile tutarlı değil.');
+      }
+      return {
+        amount: null,
+        source: 'INVALID_CORRECTION',
+        effectiveInvoice: null,
+        effectiveDate: null,
+        originalAmount: origAmt,
+        creditNoteAmount: null,
+      };
+    }
+    const cnAmt = tryResolve(correctionInv);
+    if (cnAmt === null) return { ...empty, source: 'INVALID_CORRECTION', originalAmount: origAmt };
+    const net = origAmt.sub(cnAmt);
+    if (cnAmt.lte(0) || net.lt(0)) {
+      if (options.strict) {
+        operationConflict('VERIFICATION_CORRECTION_INVALID', 'Alacak dekontu tutarı geçersiz veya orijinal faturayı aşıyor.');
+      }
+      return {
+        amount: null,
+        source: 'INVALID_CORRECTION',
+        effectiveInvoice: null,
+        effectiveDate: null,
+        originalAmount: origAmt,
+        creditNoteAmount: cnAmt,
+      };
+    }
+    return {
+      amount: net,
+      source: 'CREDIT_NOTE_APPLIED',
+      effectiveInvoice: origInv,
+      effectiveDate: correctionInv.invoiceDate,
+      originalAmount: origAmt,
+      creditNoteAmount: cnAmt,
+    };
+  }
+
+  return {
+    amount: origAmt,
+    source: 'ORIGINAL_ACTIVE',
+    effectiveInvoice: origInv,
+    effectiveDate: origInv.invoiceDate,
+    originalAmount: origAmt,
+    creditNoteAmount: null,
+  };
+}
+
 /**
  * Enforces strict booking, carrier/counterparty, and direction consistency
  * identically across upsertShipmentCost, reconcileShipmentCost, correctShipmentCost,
  * and Value Ledger verification (INVOICE / BOOKING / MANUAL_EVIDENCE).
+ * FAIL CLOSED when carrier/counterparty identity is absent or a placeholder!
  */
 export function validateInvoiceCounterpartyAndBooking(
   inv: Pick<AuthoritativeInvoiceRef, 'direction' | 'bookingId' | 'carrierOrgId' | 'issuerNormalized'>,
@@ -79,25 +249,33 @@ export function validateInvoiceCounterpartyAndBooking(
   } else if (inv.bookingId) {
     operationConflict('INVOICE_BOOKING_MISMATCH', 'Fatura bir rezervasyona bağlı; bookingId açıkça eşleşmelidir.');
   }
-  // Exact carrier/counterparty consistency.
+  // Exact carrier/counterparty consistency (FAIL CLOSED when missing or placeholder).
   if (target.carrierOrgId) {
     if (!inv.carrierOrgId || inv.carrierOrgId !== target.carrierOrgId) {
       operationConflict('INVOICE_CARRIER_MISMATCH', 'Fatura taşıyıcı kimliği (carrierOrgId) gönderi/rezervasyon taşıyıcısıyla eşleşmiyor.');
     }
   } else if (inv.carrierOrgId) {
     operationConflict('INVOICE_CARRIER_MISMATCH', 'Fatura farklı bir taşıyıcı organizasyona bağlı.');
-  } else if (target.carrierName && target.carrierName.trim() && target.carrierName.trim() !== 'Taşıyıcı atanmadı') {
-    const normTarget = normalizeCounterpartyKey(target.carrierName);
-    if (normTarget && inv.issuerNormalized !== normTarget) {
+  } else {
+    const rawName = target.carrierName?.trim() ?? '';
+    const normTarget = rawName && !PLACEHOLDER_CARRIER_NAMES.has(rawName) ? normalizeCounterpartyKey(rawName) : '';
+    if (!normTarget) {
+      operationConflict(
+        'INVOICE_COUNTERPARTY_REQUIRED',
+        'Fatura ilişkilendirmesi için doğrulanabilir taşıyıcı/karşı taraf kimliği (carrierOrgId veya geçerli carrierName) zorunludur.',
+      );
+    }
+    if (inv.issuerNormalized !== normTarget) {
       operationConflict('INVOICE_COUNTERPARTY_MISMATCH', 'Fatura tedarikçisi gönderinin taşıyıcı/karşı taraf adıyla eşleşmiyor.');
     }
   }
 }
 
 /**
- * Validates that a baseline or correction Document is ACTIVE, VERIFIED,
- * bound to at least one transaction entity via DocumentLink, and carries
- * matching verifiedAmount, verifiedCurrency, and verifiedTaxBasis.
+ * Validates that a baseline or correction Document is ACTIVE, VERIFIED with valid
+ * reviewer provenance, belongs to an eligible financial evidence category, is bound
+ * to at least one transaction entity via DocumentLink, and carries matching
+ * verifiedAmount, verifiedCurrency, and verifiedTaxBasis.
  */
 export async function validateTrustedEvidenceDocument(
   tx: Prisma.TransactionClient,
@@ -115,16 +293,26 @@ export async function validateTrustedEvidenceDocument(
     where: { organizationId, id: docId },
     select: {
       id: true,
+      category: true,
       status: true,
       verificationStatus: true,
+      verificationSourceLevel: true,
+      verifiedById: true,
+      verifiedAt: true,
       verifiedAmount: true,
       verifiedCurrency: true,
       verifiedTaxBasis: true,
-      links: { select: { entityId: true } },
+      links: { select: { entityKind: true, entityId: true } },
     },
   });
   if (!doc || doc.status !== 'ACTIVE' || doc.verificationStatus !== 'VERIFIED') {
     operationConflict('BENCHMARK_EVIDENCE_REQUIRED', `${expected.label} belgesi aktif ve VERIFIED durumunda olmalıdır.`);
+  }
+  if (!FINANCIAL_EVIDENCE_CATEGORIES.has(doc.category)) {
+    operationConflict('INVALID_FINANCIAL_EVIDENCE_CATEGORY', `${expected.label} belgesinin kategorisi (${doc.category}) finansal kanıt olarak kullanılamaz.`);
+  }
+  if (doc.verificationSourceLevel === 'NONE' || !doc.verifiedById || !doc.verifiedAt) {
+    operationConflict('INVALID_VERIFICATION_PROVENANCE', `${expected.label} belgesinde geçerli doğrulama kaynağı/doğrulayan bilgisi (verificationSourceLevel/verifiedById/verifiedAt) eksik.`);
   }
   if (doc.verifiedAmount === null || !doc.verifiedCurrency || !doc.verifiedTaxBasis) {
     operationConflict(
@@ -144,8 +332,10 @@ export async function validateTrustedEvidenceDocument(
       `${expected.label} belgesinin doğrulanmış tutarı belirtilen tutarla eşleşmiyor.`,
     );
   }
-  const linkedIds = new Set(doc.links.map(l => l.entityId));
-  if (!expected.allowedEntityIds.some(eid => linkedIds.has(eid))) {
+  const hasValidLink = doc.links.some(
+    l => FINANCIAL_EVIDENCE_ENTITY_KINDS.has(l.entityKind) && expected.allowedEntityIds.includes(l.entityId),
+  );
+  if (!hasValidLink) {
     operationConflict(
       'EVIDENCE_NOT_LINKED_TO_TRANSACTION',
       `${expected.label} belgesi DocumentLink ile bu gönderi/rezervasyon/faturaya açıkça bağlanmamış.`,

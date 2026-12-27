@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { AuditLogs } from '../src/audit-logs';
+import { DocumentsService } from '../src/documents';
 import { DocumentReconciliationService } from '../src/document-reconciliation';
 import type { DocumentExtractionProvider } from '../src/extraction-provider';
 import { FinanceFleetService } from '../src/finance-fleet';
@@ -11,7 +15,7 @@ import { FinanceValueLedgerService } from '../src/finance-value-ledger';
 import { Memberships } from '../src/memberships';
 import { OperationsStore } from '../src/operations-store';
 import { ReceivablesService } from '../src/receivables';
-import type { LocalPrivateStorageProvider } from '../src/storage-provider';
+import { LocalPrivateStorageProvider, UnconfiguredMalwareScanner } from '../src/storage-provider';
 import type { Database } from '../src/database';
 import type { ApiRequest } from '../src/http';
 
@@ -420,6 +424,9 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
         title: 'Tasarruf Kanıt Belgesi',
         status: 'ACTIVE',
         verificationStatus: 'VERIFIED',
+        verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        verifiedById: ownerAId,
+        verifiedAt: new Date('2026-12-18T10:00:00Z'),
         verifiedAmount: '1000.00',
         verifiedCurrency: 'TRY',
         verifiedTaxBasis: 'NET',
@@ -1400,11 +1407,11 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
     }), /DocumentInvoice/);
     // Direct status RECONCILED on ordinary upsert MUST be rejected!
     await assert.rejects(() => shipper.upsertShipmentCost(req, {
-      freightId: fInv, invoiceId: inv1, agreedAmount: '12000.00', currency: 'TRY', taxBasis: 'NET', status: 'RECONCILED' as unknown as 'INVOICED',
+      freightId: fInv, invoiceId: inv1, carrierName: 'Carrier X', agreedAmount: '12000.00', currency: 'TRY', taxBasis: 'NET', status: 'RECONCILED' as unknown as 'INVOICED',
     }), /RECONCILED/);
     // Currency mismatch bypass with manual invoicedAmount MUST be rejected!
     await assert.rejects(() => shipper.upsertShipmentCost(req, {
-      freightId: fInv, invoiceId: inv1, agreedAmount: '12000.00', invoicedAmount: '12000.00', currency: 'EUR', taxBasis: 'NET',
+      freightId: fInv, invoiceId: inv1, carrierName: 'Carrier X', agreedAmount: '12000.00', invoicedAmount: '12000.00', currency: 'EUR', taxBasis: 'NET',
     }), /para birimi/);
     // Valid link + 2nd uninvoiced freight under same carrierName (explicit cost record for Carrier X)
     const fCar2 = randomUUID();
@@ -1429,7 +1436,8 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
     await prisma.document.create({
       data: {
         id: dLoss, organizationId: audOrgId, category: 'INVOICE', title: 'Loss Inv', status: 'ACTIVE',
-        verificationStatus: 'VERIFIED', verifiedAmount: '10000.00', verifiedCurrency: 'TRY', verifiedTaxBasis: 'NET', createdById: audUserId,
+        verificationStatus: 'VERIFIED', verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW', verifiedById: audUserId, verifiedAt: new Date('2026-12-10T10:00:00Z'),
+        verifiedAmount: '10000.00', verifiedCurrency: 'TRY', verifiedTaxBasis: 'NET', createdById: audUserId,
       },
     });
     await prisma.documentLink.create({ data: { organizationId: audOrgId, documentId: dLoss, entityKind: 'FREIGHT', entityId: fLoss } });
@@ -1573,8 +1581,8 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
     await prisma.document.createMany({
       data: [
         { id: dUnver, organizationId: audOrgId, category: 'INVOICE', title: 'Unver Doc', status: 'ACTIVE', verificationStatus: 'UNVERIFIED', createdById: audUserId },
-        { id: dNoAmt, organizationId: audOrgId, category: 'INVOICE', title: 'NoAmt Doc', status: 'ACTIVE', verificationStatus: 'VERIFIED', createdById: audUserId },
-        { id: dWrongAmt, organizationId: audOrgId, category: 'INVOICE', title: 'WrongAmt Doc', status: 'ACTIVE', verificationStatus: 'VERIFIED', verifiedAmount: '999.00', verifiedCurrency: 'TRY', verifiedTaxBasis: 'NET', createdById: audUserId },
+        { id: dNoAmt, organizationId: audOrgId, category: 'INVOICE', title: 'NoAmt Doc', status: 'ACTIVE', verificationStatus: 'VERIFIED', verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW', verifiedById: audUserId, verifiedAt: new Date('2026-12-15T10:00:00Z'), createdById: audUserId },
+        { id: dWrongAmt, organizationId: audOrgId, category: 'INVOICE', title: 'WrongAmt Doc', status: 'ACTIVE', verificationStatus: 'VERIFIED', verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW', verifiedById: audUserId, verifiedAt: new Date('2026-12-15T10:00:00Z'), verifiedAmount: '999.00', verifiedCurrency: 'TRY', verifiedTaxBasis: 'NET', createdById: audUserId },
       ],
     });
     const fBase = randomUUID();
@@ -1591,8 +1599,8 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
     const dBaseGood = randomUUID();
     await prisma.document.createMany({
       data: [
-        { id: dCn, organizationId: audOrgId, category: 'INVOICE', title: 'CN Doc', status: 'ACTIVE', verificationStatus: 'VERIFIED', createdById: audUserId },
-        { id: dBaseGood, organizationId: audOrgId, category: 'INVOICE', title: 'Valid Bench', status: 'ACTIVE', verificationStatus: 'VERIFIED', verifiedAmount: '1500.00', verifiedCurrency: 'TRY', verifiedTaxBasis: 'NET', createdById: audUserId },
+        { id: dCn, organizationId: audOrgId, category: 'INVOICE', title: 'CN Doc', status: 'ACTIVE', verificationStatus: 'VERIFIED', verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW', verifiedById: audUserId, verifiedAt: new Date('2026-12-15T10:00:00Z'), createdById: audUserId },
+        { id: dBaseGood, organizationId: audOrgId, category: 'INVOICE', title: 'Valid Bench', status: 'ACTIVE', verificationStatus: 'VERIFIED', verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW', verifiedById: audUserId, verifiedAt: new Date('2026-12-15T10:00:00Z'), verifiedAmount: '1500.00', verifiedCurrency: 'TRY', verifiedTaxBasis: 'NET', createdById: audUserId },
       ],
     });
     await prisma.documentLink.create({ data: { organizationId: audOrgId, documentId: dBaseGood, entityKind: 'FREIGHT', entityId: fBase } });
@@ -1608,6 +1616,7 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
     const recOk = await shipper.reconcileShipmentCost(req, scBase.id, { invoiceId: invOrig, correctionType: 'CREDIT_NOTE', correctionInvoiceId: invCnGood });
     assert.equal(recOk.correctionInvoiceId, invCnGood);
     assert.equal(recOk.correctionType, 'CREDIT_NOTE');
+    assert.equal(recOk.invoicedAmount, '1000.00'); // Authoritative net-payable: 1,200 - 200 = 1,000!
 
     // Verify VL INVOICE event via linked CREDIT_NOTE -> VERIFIED, then call /correct -> atomically REVERSES the VERIFIED VL event!
     const cnEv = await valueLedger.recordEvent(req, { eventKind: 'ESTIMATED_IMPACT', category: 'INVOICE_ERROR_CAUGHT', sourceKind: 'INVOICE', sourceId: invOrig, currency: 'TRY', impactAmount: '200.00', confidence: 'ESTIMATED', methodologyVersion: 'vl-1.0', baselineSource: { invoiceId: invOrig, correctionType: 'CREDIT_NOTE', correctionInvoiceId: invCnGood }, period: '2026-12', occurredOn: '2026-12-16' });
@@ -1660,5 +1669,237 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
     const postRaceSc = await prisma.financeShipmentCost.findUniqueOrThrow({ where: { id: scConc.id } });
     assert.equal(postRaceSc.status, 'INVOICED');
     assert.ok(postRaceEv.reversedAt !== null || postRaceEv.confidence !== 'VERIFIED');
+  });
+
+  it('Second Independent Audit P0/P1: verifies real DocumentsService API metadata + version invalidation, credit note 1200-200=1000 across overview/budget/VL, voided exclusion, replacement flow, booking lifecycle, carrier immutability and fail-closed counterparty', async () => {
+    const db = prisma as unknown as Database;
+    const audit = new AuditLogs(db);
+    const memberships = new Memberships(db);
+    const store = new OperationsStore(db, memberships, audit);
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'freightos-sec-audit-'));
+    const docs = new DocumentsService(store, audit, memberships, LocalPrivateStorageProvider.forRoot(tmpRoot), new UnconfiguredMalwareScanner());
+
+    const orgId = randomUUID();
+    const carrierId = randomUUID();
+    const ownerId = randomUUID();
+    const accId = randomUUID();
+    const req = makeReq(orgId, ownerId, 'OWNER');
+    const accReq = makeReq(orgId, accId, 'ACCOUNTANT');
+
+    try {
+      await prisma.user.createMany({
+        data: [
+          { id: ownerId, email: `sa-ow-${ownerId.slice(0, 6)}@example.test`, passwordHash: 'x', firstName: 'Sec', lastName: 'Owner', emailVerifiedAt: new Date() },
+          { id: accId, email: `sa-ac-${accId.slice(0, 6)}@example.test`, passwordHash: 'x', firstName: 'Sec', lastName: 'Acc', emailVerifiedAt: new Date() },
+        ],
+      });
+      await prisma.organization.createMany({
+        data: [
+          { id: orgId, name: 'Sec Audit Shipper', currency: 'TRY', timeZone: 'Europe/Istanbul', locale: 'tr', activities: ['SHIPPER'] },
+          { id: carrierId, name: 'Sec Audit Carrier', currency: 'TRY', timeZone: 'Europe/Istanbul', locale: 'tr', activities: ['CARRIER'] },
+        ],
+      });
+      await prisma.organizationMembership.createMany({
+        data: [
+          { organizationId: orgId, userId: ownerId, role: 'OWNER' },
+          { organizationId: orgId, userId: accId, role: 'ACCOUNTANT' },
+        ],
+      });
+
+      const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+
+      // 1) Freight + confirmed booking (Carrier) for Credit Note 1,200 - 200 = 1,000 + Document verification via DocumentsService
+      const fCn = randomUUID();
+      const cfCn = randomUUID();
+      const mlCn = randomUUID();
+      const bidCn = randomUUID();
+      const bkCn = randomUUID();
+      await prisma.freightListing.createMany({
+        data: [
+          { id: fCn, organizationId: orgId, originCity: 'Istanbul', originCountry: 'TR', destinationCity: 'Munich', destinationCountry: 'DE', cargo: 'CN-Cargo', pickupDate: new Date('2026-12-10'), weightKg: 10000, rateAmount: '1200.00', currency: 'TRY', status: 'ACTIVE' },
+          { id: cfCn, organizationId: carrierId, originCity: 'Istanbul', originCountry: 'TR', destinationCity: 'Munich', destinationCountry: 'DE', cargo: 'CN-Cargo-C', pickupDate: new Date('2026-12-10'), weightKg: 10000, rateAmount: '1200.00', currency: 'TRY', status: 'ACTIVE' },
+        ],
+      });
+      await prisma.marketplaceListing.create({ data: { id: mlCn, organizationId: orgId, freightId: fCn, status: 'PUBLISHED', title: 'IST-MUC', originCountry: 'TR', originCity: 'Istanbul', destinationCountry: 'DE', destinationCity: 'Munich', pickupStart: new Date('2026-12-10T08:00:00Z'), deadline: new Date('2026-12-13T18:00:00Z'), weightKg: 10000, category: 'GENERAL', mode: 'FTL', currency: 'TRY', price: '1200.00', terms: {} } });
+      await prisma.marketListingRevision.create({ data: { listingId: mlCn, version: 1, actorId: ownerId, terms: {} } });
+      await prisma.freightBid.create({ data: { id: bidCn, listingId: mlCn, carrierId, status: 'ACCEPTED', version: 1, listingVersion: 1, authorParty: 'CARRIER', validUntil: new Date('2026-12-25T00:00:00Z'), terms: { amount: '1200.00', currency: 'TRY' } } });
+      await prisma.marketBidRevision.create({ data: { bidId: bidCn, version: 1, listingVersion: 1, actorId: ownerId, authorParty: 'CARRIER', requestKey: randomUUID(), terms: { amount: '1200.00', currency: 'TRY' } } });
+      await prisma.transportBooking.create({ data: { id: bkCn, listingId: mlCn, bidId: bidCn, carrierId, freightId: cfCn, bidVersion: 1, listingVersion: 1, status: 'CONFIRMED', expiresAt: new Date('2026-12-25'), selectedBy: ownerId, confirmedBy: ownerId, confirmedAt: new Date('2026-12-10T09:00:00Z'), snapshot: {} } });
+
+      // Test #1: Real DocumentsService create -> upload -> verify with financial metadata + RBAC + audit trail
+      const createdBench = await docs.createDocument(req, {
+        category: 'TRANSPORT_CONTRACT',
+        title: 'Sözleşme Benchmark 1500',
+        originalFileName: 'contract.pdf',
+        mimeType: 'application/pdf',
+        containsPersonalData: false,
+        links: [{ entityKind: 'FREIGHT', entityId: fCn }],
+      });
+      const uploadedV1 = await docs.uploadVersion(req, createdBench.document.id, createdBench.version.id, pdfBytes);
+      // ACCOUNTANT cannot verify financial evidence (RBAC check)
+      await assert.rejects(() => docs.verifyDocument(accReq, createdBench.document.id, {
+        verificationStatus: 'VERIFIED',
+        verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        verifiedAmount: '1500.00',
+        verifiedCurrency: 'TRY',
+        verifiedTaxBasis: 'NET',
+        version: uploadedV1.document.version,
+      }));
+      // Unlinked doc cannot receive financial verification
+      const unlinked = await docs.createDocument(req, {
+        category: 'TRANSPORT_CONTRACT',
+        title: 'Bağsız Belge',
+        originalFileName: 'unlinked.pdf',
+        mimeType: 'application/pdf',
+        containsPersonalData: false,
+        links: [],
+      });
+      const upUnlinked = await docs.uploadVersion(req, unlinked.document.id, unlinked.version.id, pdfBytes);
+      await assert.rejects(() => docs.verifyDocument(req, unlinked.document.id, {
+        verificationStatus: 'VERIFIED',
+        verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        verifiedAmount: '1500.00',
+        verifiedCurrency: 'TRY',
+        verifiedTaxBasis: 'NET',
+        version: upUnlinked.document.version,
+      }), /bağlanmalıdır/);
+      // OWNER verifies linked contract with 1,500.00 TRY NET
+      const verifiedBench = await docs.verifyDocument(req, createdBench.document.id, {
+        verificationStatus: 'VERIFIED',
+        verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        verificationNote: 'İmzalı çerçeve sözleşme doğrulandı',
+        verifiedAmount: '1500.00',
+        verifiedCurrency: 'TRY',
+        verifiedTaxBasis: 'NET',
+        version: uploadedV1.document.version,
+      });
+      assert.equal(verifiedBench.verificationStatus, 'VERIFIED');
+      assert.equal(verifiedBench.verifiedAmount, '1500.0000');
+      assert.equal(verifiedBench.verifiedCurrency, 'TRY');
+      assert.equal(verifiedBench.verifiedTaxBasis, 'NET');
+      assert.equal(verifiedBench.verifiedById, ownerId);
+      assert.ok(verifiedBench.verifiedAt);
+      const verAudit = await prisma.auditLog.findFirst({ where: { organizationId: orgId, action: 'DOCUMENT_VERIFIED', resourceId: createdBench.document.id } });
+      assert.ok(verAudit);
+
+      // Test #2: Uploading a new version clears ALL financial verification metadata!
+      const v2Draft = await docs.createVersion(req, createdBench.document.id, { originalFileName: 'contract-v2.pdf', mimeType: 'application/pdf' });
+      const uploadedV2 = await docs.uploadVersion(req, createdBench.document.id, v2Draft.version.id, pdfBytes);
+      assert.equal(uploadedV2.document.verificationStatus, 'UNVERIFIED');
+      assert.equal(uploadedV2.document.verificationSourceLevel, 'NONE');
+      assert.equal(uploadedV2.document.verifiedAmount, null);
+      assert.equal(uploadedV2.document.verifiedCurrency, null);
+      assert.equal(uploadedV2.document.verifiedTaxBasis, null);
+      assert.equal(uploadedV2.document.verifiedById, null);
+      assert.equal(uploadedV2.document.verifiedAt, null);
+      // Stale doc now rejected as baseline evidence!
+      await assert.rejects(() => shipper.upsertShipmentCost(req, {
+        freightId: fCn, bookingId: bkCn, agreedAmount: '1200.00', contractedBenchmarkAmount: '1500.00',
+        baselineSource: { evidenceDocumentId: createdBench.document.id }, currency: 'TRY', taxBasis: 'NET',
+      }), /VERIFIED/);
+      // Re-verify v2 for subsequent tests
+      const reVerified = await docs.verifyDocument(req, createdBench.document.id, {
+        verificationStatus: 'VERIFIED',
+        verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        verifiedAmount: '1500.00',
+        verifiedCurrency: 'TRY',
+        verifiedTaxBasis: 'NET',
+        version: uploadedV2.document.version,
+      });
+      assert.equal(reVerified.verifiedAmount, '1500.0000');
+
+      // Test #3: Credit note 1,200 - 200 = 1,000 across reconcile, overview, budget, and Value Ledger BOOKING!
+      const inv1200 = randomUUID();
+      const cn200 = randomUUID();
+      await prisma.documentInvoice.createMany({
+        data: [
+          { id: inv1200, organizationId: orgId, documentId: createdBench.document.id, status: 'ACTIVE', direction: 'PAYABLE', bookingId: bkCn, carrierOrgId: carrierId, issuerName: 'Sec Audit Carrier', issuerNormalized: 'SECAUDITCARRIER', invoiceNumber: 'SA-1200', invoiceNumberNormalized: 'SA1200', invoiceDate: new Date('2026-12-11'), currency: 'TRY', taxBasis: 'NET', netAmount: '1200.00', taxAmount: '0.00', grossAmount: '1200.00', contentHash: '1'.repeat(63) + 'a', createdById: ownerId },
+          { id: cn200, organizationId: orgId, documentId: createdBench.document.id, status: 'ACTIVE', direction: 'PAYABLE', isCreditNote: true, originalInvoiceId: inv1200, bookingId: bkCn, carrierOrgId: carrierId, issuerName: 'Sec Audit Carrier', issuerNormalized: 'SECAUDITCARRIER', invoiceNumber: 'SA-CN200', invoiceNumberNormalized: 'SACN200', invoiceDate: new Date('2026-12-12'), currency: 'TRY', taxBasis: 'NET', netAmount: '200.00', taxAmount: '0.00', grossAmount: '200.00', contentHash: '1'.repeat(63) + 'b', createdById: ownerId },
+        ],
+      });
+      await shipper.createBudget(req, { scopeKind: 'SHIPPER_FREIGHT', period: '2026-12', corridorKey: '', carrierOrgKey: '', currency: 'TRY', taxBasis: 'NET', budgetAmount: '2000.00', alertThresholdPct: 90 });
+      const scCn = await shipper.upsertShipmentCost(req, {
+        freightId: fCn, bookingId: bkCn, invoiceId: inv1200, agreedAmount: '1200.00', contractedBenchmarkAmount: '1500.00',
+        baselineSource: { evidenceDocumentId: createdBench.document.id }, currency: 'TRY', taxBasis: 'NET',
+      });
+      const recCn = await shipper.reconcileShipmentCost(req, scCn.id, { invoiceId: inv1200, correctionType: 'CREDIT_NOTE', correctionInvoiceId: cn200 });
+      assert.equal(recCn.invoicedAmount, '1000.00');
+      assert.equal(recCn.discrepancyAmount, '-200.00');
+      const ovCn = await shipper.overview(req, { from: '2026-12-01', to: '2026-12-31', currency: 'TRY', taxBasis: 'NET' });
+      assert.equal(ovCn.actualSpending, '1000.00');
+      assert.equal(ovCn.invoicedTotal, '1000.00');
+      const budCn = await shipper.listBudgets(req, { period: '2026-12', scopeKind: 'SHIPPER_FREIGHT' });
+      assert.equal(budCn[0].actualAmount, '1000.00');
+      // Value Ledger BOOKING verification: benchmark 1,500 - net payable 1,000 = 500 saving (NOT 300!)
+      const bkEvCn = await valueLedger.recordEvent(req, {
+        eventKind: 'ESTIMATED_IMPACT', category: 'BID_NEGOTIATION', sourceKind: 'BOOKING', sourceId: bkCn,
+        currency: 'TRY', impactAmount: '500.00', confidence: 'ESTIMATED', methodologyVersion: 'vl-1.0',
+        baselineSource: { bookingId: bkCn }, period: '2026-12', occurredOn: '2026-12-12',
+      });
+      const bkVerCn = await valueLedger.verifyEvent(req, bkEvCn.id, {});
+      assert.equal(bkVerCn.confidence, 'VERIFIED');
+      assert.equal(bkVerCn.actualOrSelectedAmount, '1000.00');
+      assert.equal(bkVerCn.impactAmount, '500.00');
+
+      // Test #7: Reconciled carrier identity cannot be altered via ordinary upsert!
+      await assert.rejects(() => shipper.upsertShipmentCost(req, {
+        freightId: fCn, bookingId: bkCn, carrierName: 'Spoofed Carrier Ltd', currency: 'TRY', taxBasis: 'NET',
+      }), /RECONCILED/);
+
+      // Test #6: Completed/expired booking lifecycle cannot create duplicate shipment costs!
+      await prisma.transportBooking.update({
+        where: { id: bkCn },
+        data: { status: 'EXPIRED', confirmedBy: null, confirmedAt: null, freightId: null },
+      });
+      await assert.rejects(() => shipper.upsertShipmentCost(req, {
+        freightId: fCn, agreedAmount: '1111.00', currency: 'TRY', taxBasis: 'NET',
+      }), /RECONCILED/); // Resolved to existing bkCn row instead of creating duplicate '' row!
+      assert.equal(await prisma.financeShipmentCost.count({ where: { organizationId: orgId, freightId: fCn } }), 1);
+
+      // Test #4 & #5: Voided invoice excluded from actual spending & budgets until valid REPLACEMENT_INVOICE is reconciled!
+      const fVoid = randomUUID();
+      const dVoid = randomUUID();
+      const invVoid = randomUUID();
+      const invRepl = randomUUID();
+      await prisma.freightListing.create({ data: { id: fVoid, organizationId: orgId, originCity: 'Ankara', originCountry: 'TR', destinationCity: 'Wien', destinationCountry: 'AT', cargo: 'VoidTest', pickupDate: new Date('2026-12-14'), weightKg: 8000, rateAmount: '900.00', currency: 'TRY', status: 'ACTIVE' } });
+      await prisma.document.create({ data: { id: dVoid, organizationId: orgId, category: 'INVOICE', title: 'Void Inv Doc', status: 'ACTIVE', createdById: ownerId } });
+      await prisma.documentInvoice.createMany({
+        data: [
+          { id: invVoid, organizationId: orgId, documentId: dVoid, status: 'ACTIVE', direction: 'PAYABLE', issuerName: 'Repl Co', issuerNormalized: 'REPLCO', invoiceNumber: 'RP-OLD', invoiceNumberNormalized: 'RPOLD', invoiceDate: new Date('2026-12-14'), currency: 'TRY', taxBasis: 'NET', netAmount: '900.00', taxAmount: '0.00', grossAmount: '900.00', contentHash: '2'.repeat(63) + 'a', createdById: ownerId },
+          { id: invRepl, organizationId: orgId, documentId: dVoid, status: 'ACTIVE', direction: 'PAYABLE', originalInvoiceId: invVoid, issuerName: 'Repl Co', issuerNormalized: 'REPLCO', invoiceNumber: 'RP-NEW', invoiceNumberNormalized: 'RPNEW', invoiceDate: new Date('2026-12-15'), currency: 'TRY', taxBasis: 'NET', netAmount: '750.00', taxAmount: '0.00', grossAmount: '750.00', contentHash: '2'.repeat(63) + 'b', createdById: ownerId },
+        ],
+      });
+      const scVoid = await shipper.upsertShipmentCost(req, { freightId: fVoid, invoiceId: invVoid, carrierName: 'Repl Co', agreedAmount: '900.00', currency: 'TRY', taxBasis: 'NET' });
+      // Now void the original invoice: stale invoicedAmount=900 MUST be excluded from overview & budgets!
+      await prisma.documentInvoice.update({ where: { id: invVoid }, data: { status: 'VOIDED' } });
+      const ovVoid = await shipper.overview(req, { from: '2026-12-01', to: '2026-12-31', currency: 'TRY', taxBasis: 'NET' });
+      assert.equal(ovVoid.actualSpending, '1000.00'); // Only fCn (1,000), NOT voided 900!
+      assert.ok(ovVoid.warnings.includes('VOIDED_INVOICE_EXCLUDED'));
+      const budVoid = await shipper.listBudgets(req, { period: '2026-12', scopeKind: 'SHIPPER_FREIGHT' });
+      assert.equal(budVoid[0].actualAmount, '1000.00');
+      // End-to-end REPLACEMENT_INVOICE reconciliation on VOIDED original succeeds and uses 750.00!
+      await assert.rejects(() => shipper.reconcileShipmentCost(req, scVoid.id, { invoiceId: invVoid }), /VOIDED/);
+      const recRepl = await shipper.reconcileShipmentCost(req, scVoid.id, { invoiceId: invVoid, correctionType: 'REPLACEMENT_INVOICE', correctionInvoiceId: invRepl });
+      assert.equal(recRepl.status, 'RECONCILED');
+      assert.equal(recRepl.invoiceId, invVoid);
+      assert.equal(recRepl.correctionInvoiceId, invRepl);
+      assert.equal(recRepl.correctionType, 'REPLACEMENT_INVOICE');
+      assert.equal(recRepl.invoicedAmount, '750.00');
+      const ovRepl = await shipper.overview(req, { from: '2026-12-01', to: '2026-12-31', currency: 'TRY', taxBasis: 'NET' });
+      assert.equal(ovRepl.actualSpending, '1750.00'); // 1,000 + 750!
+      const budRepl = await shipper.listBudgets(req, { period: '2026-12', scopeKind: 'SHIPPER_FREIGHT' });
+      assert.equal(budRepl[0].actualAmount, '1750.00');
+
+      // Test #8: Missing or placeholder counterparty ('Taşıyıcı atanmadı') MUST fail closed!
+      const fNoCp = randomUUID();
+      const invNoCp = randomUUID();
+      await prisma.freightListing.create({ data: { id: fNoCp, organizationId: orgId, originCity: 'Izmir', originCountry: 'TR', destinationCity: 'Prag', destinationCountry: 'CZ', cargo: 'NoCp', pickupDate: new Date('2026-12-16'), weightKg: 5000, rateAmount: '600.00', currency: 'TRY', status: 'ACTIVE' } });
+      await prisma.documentInvoice.create({ data: { id: invNoCp, organizationId: orgId, documentId: dVoid, status: 'ACTIVE', direction: 'PAYABLE', issuerName: 'Mystery Co', issuerNormalized: 'MYSTERYCO', invoiceNumber: 'MS-1', invoiceNumberNormalized: 'MS1', invoiceDate: new Date('2026-12-16'), currency: 'TRY', taxBasis: 'NET', netAmount: '600.00', taxAmount: '0.00', grossAmount: '600.00', contentHash: '3'.repeat(64), createdById: ownerId } });
+      await assert.rejects(() => shipper.upsertShipmentCost(req, {
+        freightId: fNoCp, invoiceId: invNoCp, carrierName: 'Taşıyıcı atanmadı', agreedAmount: '600.00', currency: 'TRY', taxBasis: 'NET',
+      }), /karşı taraf kimliği|INVOICE_COUNTERPARTY_REQUIRED/);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

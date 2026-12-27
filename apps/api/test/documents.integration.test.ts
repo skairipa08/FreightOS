@@ -1552,4 +1552,89 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       else process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK = prevStrict;
     }
   });
+
+  await t.test('HTTP financial evidence verification metadata, RBAC, category/link checks and version invalidation', async () => {
+    const finFreight = await db.freightListing.create({
+      data: {
+        organizationId: carrier.id,
+        originCity: 'İstanbul',
+        originCountry: 'TR',
+        destinationCity: 'Berlin',
+        destinationCountry: 'DE',
+        cargo: 'HTTP Financial Evidence',
+        pickupDate: new Date('2027-03-15'),
+        weightKg: 10000,
+        distanceKm: 2000,
+        rateAmount: '1500.00',
+        currency: 'EUR',
+      },
+    });
+    const pdfPayload = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+
+    // Create + upload linked TRANSPORT_CONTRACT
+    const created = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'TRANSPORT_CONTRACT',
+        title: 'HTTP Bench Contract',
+        originalFileName: 'bench.pdf',
+        mimeType: 'application/pdf',
+        containsPersonalData: false,
+        links: [{ entityKind: 'FREIGHT', entityId: finFreight.id }],
+      }).expect(201)).body,
+    );
+    const uploaded = documentUploadResponseSchema.parse(
+      (await server.post(`${api}${created.uploadPath.replace('/api/v1', '')}`).set(carrierOwner).set('Content-Type', 'application/pdf').send(pdfPayload).expect(200)).body,
+    );
+
+    // VIEWER cannot verify (403)
+    await server.post(`${api}/documents/${created.document.id}/verify`).set(carrierViewer).send({
+      verificationStatus: 'VERIFIED',
+      verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+      verifiedAmount: '1500.00',
+      verifiedCurrency: 'EUR',
+      verifiedTaxBasis: 'NET',
+      version: uploaded.document.version,
+    }).expect(403);
+
+    // Partial financial fields rejected (400)
+    await server.post(`${api}/documents/${created.document.id}/verify`).set(carrierOwner).send({
+      verificationStatus: 'VERIFIED',
+      verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+      verifiedAmount: '1500.00',
+      version: uploaded.document.version,
+    }).expect(400);
+
+    // Valid HTTP financial verification persists & serializes metadata
+    const verified = documentViewSchema.parse(
+      (await server.post(`${api}/documents/${created.document.id}/verify`).set(carrierOwner).send({
+        verificationStatus: 'VERIFIED',
+        verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        verificationNote: 'HTTP üzerinden doğrulandı',
+        verifiedAmount: '1500.00',
+        verifiedCurrency: 'EUR',
+        verifiedTaxBasis: 'NET',
+        version: uploaded.document.version,
+      }).expect(200)).body,
+    );
+    assert.equal(verified.verificationStatus, 'VERIFIED');
+    assert.equal(verified.verifiedAmount, '1500.0000');
+    assert.equal(verified.verifiedCurrency, 'EUR');
+    assert.equal(verified.verifiedTaxBasis, 'NET');
+    assert.ok(verified.verifiedById);
+    assert.ok(verified.verifiedAt);
+
+    // Uploading a new version clears ALL financial verification metadata
+    const v2 = await server.post(`${api}/documents/${created.document.id}/versions`).set(carrierOwner).send({
+      originalFileName: 'bench-v2.pdf',
+      mimeType: 'application/pdf',
+    }).expect(201);
+    const v2Uploaded = documentUploadResponseSchema.parse(
+      (await server.post(`${api}${v2.body.uploadPath.replace('/api/v1', '')}`).set(carrierOwner).set('Content-Type', 'application/pdf').send(pdfPayload).expect(200)).body,
+    );
+    assert.equal(v2Uploaded.document.verificationStatus, 'UNVERIFIED');
+    assert.equal(v2Uploaded.document.verifiedAmount, null);
+    assert.equal(v2Uploaded.document.verifiedCurrency, null);
+    assert.equal(v2Uploaded.document.verifiedTaxBasis, null);
+    assert.equal(v2Uploaded.document.verificationNote, null);
+  });
 });

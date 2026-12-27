@@ -266,6 +266,9 @@ export const documentVerificationInputSchema = z.strictObject({
   verificationStatus: z.enum(['PENDING_REVIEW', 'VERIFIED', 'REJECTED', 'EXPIRED', 'VERIFICATION_UNAVAILABLE']),
   verificationSourceLevel: documentVerificationSourceLevelSchema,
   verificationNote: shortText(500).nullable().optional(),
+  verifiedAmount: decimalInput.nullable().optional(),
+  verifiedCurrency: financeCurrency.nullable().optional(),
+  verifiedTaxBasis: z.enum(['NET', 'GROSS']).nullable().optional(),
   version: z.number().int().positive(),
 }).superRefine((val, ctx) => {
   if (val.verificationStatus === 'VERIFIED' && val.verificationSourceLevel === 'NONE') {
@@ -273,6 +276,35 @@ export const documentVerificationInputSchema = z.strictObject({
       code: 'custom',
       path: ['verificationSourceLevel'],
       message: 'VERIFIED requires MANUAL_INTERNAL_REVIEW or OFFICIAL_AUTHORITY_VERIFIED',
+    });
+  }
+  const hasAnyFin =
+    val.verifiedAmount !== undefined && val.verifiedAmount !== null ||
+    val.verifiedCurrency !== undefined && val.verifiedCurrency !== null ||
+    val.verifiedTaxBasis !== undefined && val.verifiedTaxBasis !== null;
+  const hasAllFin =
+    val.verifiedAmount !== undefined && val.verifiedAmount !== null &&
+    val.verifiedCurrency !== undefined && val.verifiedCurrency !== null &&
+    val.verifiedTaxBasis !== undefined && val.verifiedTaxBasis !== null;
+  if (hasAnyFin && !hasAllFin) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['verifiedAmount'],
+      message: 'verifiedAmount, verifiedCurrency, and verifiedTaxBasis must all be provided together',
+    });
+  }
+  if (hasAnyFin && val.verificationStatus !== 'VERIFIED') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['verifiedAmount'],
+      message: 'Financial verification metadata requires verificationStatus=VERIFIED',
+    });
+  }
+  if (val.verifiedAmount !== undefined && val.verifiedAmount !== null && !/[1-9]/.test(val.verifiedAmount)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['verifiedAmount'],
+      message: 'verifiedAmount must be greater than zero',
     });
   }
 });
@@ -374,6 +406,9 @@ export const documentViewSchema = z.object({
   verifiedById: idSchema.nullable(),
   verifiedAt: instant.nullable(),
   verificationNote: z.string().nullable(),
+  verifiedAmount: z.string().nullable(),
+  verifiedCurrency: z.string().nullable(),
+  verifiedTaxBasis: z.string().nullable(),
   currentVersionNumber: z.number().int().nonnegative(),
   containsPersonalData: z.boolean(),
   retentionUntil: instant.nullable(),
