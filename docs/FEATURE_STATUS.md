@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [FINAL MOBILE QA REMEDIATION](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md) · 2026-12-27
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). **55/55** uygulama rotası (`exhaustive-functional-qa.json`: `1419` keşfedilen kontrol, `1410` etkin, `9` devre dışı, `34/35` işlevsel test PASS, `0` FAIL; canlı `/driver/[token]` ve `VIEWER` `403` ayrı doğrulamada PASS). **5 Android AVD** (`small_phone` API 36.1 / Chrome 134, `medium_phone` API 36 / Chrome 133, `flagship_phone` API 35 / Chrome 124, `medium_tablet` API 35 / Chrome 124, **`api37_latest` Android 17 / Chrome `149.0.7827.5` `55/55` rota**). Düzeltmeler: sürücü portalı ayrılmış kamera/dosya yükleme + `.dp-field input.dp-hidden-file` `0 px` taşma düzeltmesi, `/app/documents` WAI-ARIA `tablist`/`tab`/`tabpanel` klavye gezintisi ve `/pricing` `< 768 px` `16 px` girdi fontu. `web build` (`56/56`), `typecheck`, `lint`, `23/23` hedefli E2E (`design-lock` `0%–0.55%`, `mobile-acceptance` `7/7`), önceki `19/19` temiz DB entegrasyon ve `187/187` unit PASS. Fiziksel iOS/Android ve Apple Simulator **BLOCKED**.
+
 ## [Finance Intelligence Center · Final Cash Refund Accounting Fix](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **PR #77 (`51379d9` üzerine, 49 migration)**. `202612310004_payment_refunds_and_legacy_source` ile değişmez `DocumentInvoicePaymentRefund` defteri (`POST/GET /finance/invoices/:id/payments/:paymentId/refunds`), brüt nakit çıkışı + ayrı brüt nakit iadesi girişi (`totalRefundsReceived` / `totalRefundsPaid`), ters kayıt ayrımı (`PAYMENT_HAS_REFUNDS`, `PAYMENT_ALREADY_REVERSED`), kısmi iade yenileme engeli ve kanıtlı `POST /finance/invoices/:id/legacy-payments/resolve` (`sourceKind: 'LEGACY_RESOLVED'`) eklendi.

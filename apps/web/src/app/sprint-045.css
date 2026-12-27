@@ -83,6 +83,15 @@
 .cinema-hero h1 { overflow-wrap: anywhere; }
 @media (max-width: 1100px) { .cinema-home .s2-site-header { gap: 14px; } }
 @media (min-width: 761px) and (max-width: 950px) { .cinema-home .s2-header-cta { display: none; } }
-@media (max-width: 760px) { .cinema-home .s2-site-header { gap: 10px; } .cinema-language { margin-inline-start: auto; } }
+@media (max-width: 900px) {
+  .corridor-marker { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+}
+@media (max-width: 760px) {
+  .cinema-home .s2-site-header { gap: 10px; }
+  .cinema-language { margin-inline-start: auto; }
+  .cinema-language label { font-size: 0; gap: 0; display: inline-flex; align-items: center; }
+  .cinema-language select { min-height: 40px; font-size: 16px; max-width: 112px; }
+  .cinema-home .s2-mobile-menu summary { min-width: 44px; min-height: 44px; }
+}
 .cinema-vision picture { display: block; margin-top: 22px; }
 .cinema-vision img { display: block; width: 100%; height: auto; border: 1px solid #4d6668; }

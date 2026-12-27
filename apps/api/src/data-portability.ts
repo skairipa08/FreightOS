@@ -674,33 +674,112 @@ export class DataPortabilityService {
     return serializeExportJob(job);
   }
 
+  private readonly inFlightExports = new Map<string, Promise<void>>();
+  private readonly pendingExportRetries = new Map<string, { organizationId: string; includeDocuments: boolean }>();
+  static readonly STALE_PROCESSING_MS = 10 * 60_000;
+
   async retryExportJob(request: ApiRequest, jobId: string) {
+    const staleBefore = new Date(Date.now() - DataPortabilityService.STALE_PROCESSING_MS);
     const job = await this.store.write(request, 'team', async (tx, organizationId) => {
       const existing = await tx.dataExportJob.findFirst({ where: { id: jobId, organizationId } });
       if (!existing) throw new NotFoundException();
+      if (existing.status === 'READY') {
+        operationConflict('EXPORT_ALREADY_READY', 'Dışa aktarma arşivi zaten hazır.');
+      }
+      if (existing.status === 'PROCESSING' && existing.updatedAt >= staleBefore) {
+        operationConflict('EXPORT_IN_PROGRESS', 'Dışa aktarma arşivi şu anda hazırlanıyor.');
+      }
       if (existing.attempts >= existing.maxAttempts) {
         operationConflict('EXPORT_MAX_ATTEMPTS', 'Maksimum yeniden deneme sayısına ulaşıldı.');
       }
-      return tx.dataExportJob.update({
-        where: { id: existing.id },
+      const reset = await tx.dataExportJob.updateMany({
+        where: {
+          id: existing.id,
+          organizationId,
+          attempts: { lt: existing.maxAttempts },
+          OR: [
+            { status: 'FAILED' },
+            { status: 'PROCESSING', updatedAt: { lt: staleBefore } },
+          ],
+        },
         data: { status: 'QUEUED', errorDetail: null },
       });
+      if (reset.count === 0) {
+        operationConflict('EXPORT_STATE_CHANGED', 'Dışa aktarma işi durumu değişti; lütfen yenileyin.');
+      }
+      return tx.dataExportJob.findFirstOrThrow({ where: { id: existing.id, organizationId } });
     });
 
     setImmediate(() => {
-      void this.processExportJob(job.id, job.organizationId, true);
+      void this.processExportJob(job.id, job.organizationId, true, { recheckAfterInFlight: true });
     });
     return serializeExportJob(job);
   }
 
-  async processExportJob(jobId: string, organizationId: string, includeDocuments = true) {
-    const job = await this.db.dataExportJob.findFirst({ where: { id: jobId, organizationId } });
-    if (!job || job.status === 'READY') return;
+  async processExportJob(
+    jobId: string,
+    organizationId: string,
+    includeDocuments = true,
+    options?: { recheckAfterInFlight?: boolean },
+  ) {
+    const existing = this.inFlightExports.get(jobId);
+    if (existing) {
+      if (options?.recheckAfterInFlight) {
+        this.pendingExportRetries.set(jobId, { organizationId, includeDocuments });
+      }
+      await existing;
+      return;
+    }
+    const run = this.executeExportJobLoop(jobId, organizationId, includeDocuments)
+      .finally(() => {
+        this.inFlightExports.delete(jobId);
+        this.pendingExportRetries.delete(jobId);
+      });
+    this.inFlightExports.set(jobId, run);
+    await run;
+  }
 
-    await this.db.dataExportJob.update({
-      where: { id: job.id },
-      data: { status: 'PROCESSING', attempts: { increment: 1 } },
+  private async executeExportJobLoop(jobId: string, organizationId: string, includeDocuments: boolean) {
+    let next: { organizationId: string; includeDocuments: boolean } | undefined = { organizationId, includeDocuments };
+    while (next) {
+      const current = next;
+      next = undefined;
+      await this.executeExportJob(jobId, current.organizationId, current.includeDocuments);
+      const queued = this.pendingExportRetries.get(jobId);
+      if (queued) {
+        this.pendingExportRetries.delete(jobId);
+        next = queued;
+      }
+    }
+  }
+
+  private async executeExportJob(jobId: string, organizationId: string, includeDocuments = true) {
+    const staleBefore = new Date(Date.now() - DataPortabilityService.STALE_PROCESSING_MS);
+    const current = await this.db.dataExportJob.findFirst({
+      where: { id: jobId, organizationId },
+      select: { id: true, status: true, attempts: true, maxAttempts: true, updatedAt: true },
     });
+    if (!current || current.status === 'READY' || current.attempts >= current.maxAttempts) return;
+
+    // Monotonic fencing token: only the worker that transitions attempts -> attempts + 1 owns this execution.
+    const expectedAttempt = current.attempts + 1;
+    const claimed = await this.db.dataExportJob.updateMany({
+      where: {
+        id: jobId,
+        organizationId,
+        attempts: current.attempts,
+        OR: [
+          { status: { in: ['QUEUED', 'FAILED'] } },
+          { status: 'PROCESSING', updatedAt: { lt: staleBefore } },
+        ],
+      },
+      data: { status: 'PROCESSING', attempts: expectedAttempt },
+    });
+    if (claimed.count === 0) return;
+    const job = await this.db.dataExportJob.findFirst({ where: { id: jobId, organizationId } });
+    if (!job) return;
+    const storageKey = `org/${organizationId}/exports/${job.id}-a${expectedAttempt}.zip`;
+    let writtenToStorage = false;
 
     try {
       const [org, vehicles, drivers, trips, customers, financeEntries, estimates, billingEntries, documents] =
@@ -857,12 +936,12 @@ export class DataPortabilityService {
 
       const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
       const fileName = `freightos-disa-aktarim-${organizationId.slice(0, 8)}-${job.id.slice(0, 8)}.zip`;
-      const storageKey = `org/${organizationId}/exports/${job.id}.zip`;
       await this.storage.put(storageKey, zipBuf, 'application/zip');
+      writtenToStorage = true;
 
-      await this.db.$transaction(async tx => {
-        await tx.dataExportJob.update({
-          where: { id: job.id },
+      const committed = await this.db.$transaction(async tx => {
+        const finalized = await tx.dataExportJob.updateMany({
+          where: { id: job.id, organizationId, status: 'PROCESSING', attempts: expectedAttempt },
           data: {
             status: 'READY',
             storageKey,
@@ -874,6 +953,7 @@ export class DataPortabilityService {
             errorDetail: null,
           },
         });
+        if (finalized.count === 0) return false;
         const storageUnit = this.config
           ? resolveConfiguredUnitCost(this.config.providerUnitCosts, 'storage')
           : { rateMinor: null, currency: null, configured: false };
@@ -900,24 +980,48 @@ export class DataPortabilityService {
             resourceId: job.id,
           },
         });
+        return true;
       });
+      if (!committed) {
+        // Fenced out by a newer reclaiming worker: discard this stale attempt's archive.
+        await this.storage.delete(storageKey).catch(() => undefined);
+      }
     } catch (err) {
       const detail = err instanceof Error ? err.message.slice(0, 480) : 'EXPORT_ERROR';
-      await this.db.$transaction(async tx => {
-        await tx.dataExportJob.update({
-          where: { id: job.id },
-          data: { status: 'FAILED', errorDetail: detail },
+      let canDeleteArchive = writtenToStorage;
+      try {
+        await this.db.$transaction(async tx => {
+          const failed = await tx.dataExportJob.updateMany({
+            where: { id: job.id, organizationId, status: 'PROCESSING', attempts: expectedAttempt },
+            data: { status: 'FAILED', errorDetail: detail },
+          });
+          if (failed.count === 0) {
+            const currentRow = await tx.dataExportJob.findFirst({
+              where: { id: job.id, organizationId },
+              select: { status: true, storageKey: true },
+            });
+            if (currentRow?.status === 'READY' && currentRow.storageKey === storageKey) {
+              canDeleteArchive = false;
+            }
+            return;
+          }
+          await tx.auditLog.create({
+            data: {
+              action: 'DATA_EXPORT_FAILED',
+              requestId: randomUUID(),
+              organizationId,
+              actorId: job.requestedById,
+              resourceId: job.id,
+            },
+          });
         });
-        await tx.auditLog.create({
-          data: {
-            action: 'DATA_EXPORT_FAILED',
-            requestId: randomUUID(),
-            organizationId,
-            actorId: job.requestedById,
-            resourceId: job.id,
-          },
-        });
-      });
+      } catch {
+        // DB unreachable: keep archive rather than risking deletion of an ambiguously committed READY object.
+        canDeleteArchive = false;
+      }
+      if (canDeleteArchive) {
+        await this.storage.delete(storageKey).catch(() => undefined);
+      }
     }
   }
 

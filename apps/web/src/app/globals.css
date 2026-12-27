@@ -47,3 +47,6 @@
  .sidebar.mobile-open{visibility:visible;transform:translateX(0)}
  .preview-screen{box-shadow:none}
 }
+@media(max-width:768px){
+ .ops-hub :is(input:not([type='checkbox']),select,textarea,button){min-height:44px;font-size:16px}
+}
