@@ -120,6 +120,7 @@ test('organization billing, quota race, offers, downgrade and history', async (t
       .patch(market + '/listings/' + id + '/status')
       .set(a.headers)
       .send({ version, status });
+  await prisma.organization.update({ where: { id: a.id }, data: { businessVerifiedAt: new Date() } });
   await publish(ids[0]).expect(200);
   const result = await Promise.all(ids.slice(1).map((id) => publish(id)));
   assert.deepEqual(result.map((r) => r.status).sort(), [200, 409]);

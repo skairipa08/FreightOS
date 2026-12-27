@@ -1160,6 +1160,21 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
       },
     });
 
+    const day = now.toISOString().slice(0, 10);
+    const fxOwner = makeReq(orgAId, ownerAId, 'OWNER');
+    const auto = await receivables.createReceivable(fxOwner, {
+      invoiceRef: 'AUTO-' + randomUUID(), customerName: 'Synthetic FX',
+      amount: '100.00', currency: 'EUR', issuedOn: day, dueOn: day,
+    });
+    const autoInput = { idempotencyKey: randomUUID(), amount: '10', currency: 'GBP',
+      paidOn: day, method: 'BANK_TRANSFER' as const };
+    const first = await receivables.recordPayment(fxOwner, auto.id, autoInput);
+    assert.ok(first.payments[0].fxRate);
+    const retry = await receivables.recordPayment(fxOwner, auto.id, autoInput);
+    assert.deepEqual(retry.payments, first.payments);
+    await assert.rejects(() => receivables.recordPayment(fxOwner, auto.id,
+      { ...autoInput, fxRate: '1.18', fxSource: 'Manual', fxRateDate: day }), { status: 409 });
+
     const dHist = randomUUID();
     const dRec = randomUUID();
     const iHist = randomUUID();

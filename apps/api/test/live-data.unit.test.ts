@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -5,7 +6,8 @@ import {
   liveDataProviderHealthSchema,
   liveDataSnapshotSchema,
 } from '@freightos/contracts';
-import { OpenMeteoWeatherAdapter } from '@freightos/routing';
+import { parseIbbTrafficHistory } from '../src/live-data/traffic-weather-providers';
+import { CustomRoutingAdapter, providerJson, MetNorwayAdapter, OpenMeteoWeatherAdapter } from '@freightos/routing';
 import { classifyEpdkFuelCategory, evaluateProviderFreshness } from '../src/live-data/freshness';
 import { ResilientHttpClient, sanitizeErrorMessage } from '../src/live-data/http-client';
 import {
@@ -312,4 +314,73 @@ test('LD-01 LiveData snapshot contract validates honestly with null unknown cost
   });
   assert.equal(snap.productionGateOpen, false);
   assert.equal(snap.providers[0].estimatedCostMinor, null);
+});
+
+test('SEC-08 transport rejects unapproved cleartext, credentials and excessive retries before sending', async () => {
+  let calls = 0;
+  const client = new ResilientHttpClient(async () => {}, async () => {
+    calls++;
+    return { status: 503, headers: {}, body: Buffer.alloc(0) };
+  });
+  const url = 'https://provider.test/sample';
+  for (const target of ['http://provider.test/sample','https://demo@provider.test/sample','file:///sample']) {
+    await assert.rejects(client.request({url:target}),/INVALID_PROVIDER_DESTINATION/);
+  }
+  await assert.rejects(client.request({url,maxRetries:Infinity}),/INVALID_PROVIDER_RETRIES/);
+  assert.equal(calls,0);
+  assert.equal((await client.request({url,maxRetries:2})).attempts,3);
+  assert.equal((await client.request({url,method:'POST',body:'{}'})).attempts,1);
+  assert.equal(calls,4);
+});
+
+test('SEC-08 reject oversized, malformed or wrongly attributed provider data', async () => {
+  await assert.rejects(providerJson(new Response('123456'),5),/TOO_LARGE/);
+  await assert.rejects(providerJson(new Response('private fixture')),/^Error: INVALID_PROVIDER_RESPONSE$/);
+  const leg = { distanceKm: 50, drivingMinutes: 40, geometry: [[29,41],[30,42]], segments: [], tollEvents: [] };
+  const valid = {providerId:'CUSTOM',providerVersion:'fixture',dataSourceKind:'LIVE_PROVIDER', alternatives:[leg]};
+  for (const payload of [{...valid,providerId:'HERE'}, {...valid,dataSourceKind:'FIXTURE_SYNTHETIC'},
+    {...valid,alternatives:[{...leg,geometry:[[29,99],[30,42]]}]}, {...valid,alternatives:[{...leg,tollEvents:[{}]}]}]) {
+    const adapter = new CustomRoutingAdapter({baseUrl:'http://127.0.0.1:8077',fetcher:async () => Response.json(payload)});
+    await assert.rejects(adapter.calculateTruckLeg({} as Parameters<typeof adapter.calculateTruckLeg>[0],new AbortController().signal));
+  }
+});
+
+test('SEC-08 traffic preserves UTC, rejects impossible index values and ignores stale forecasts', async () => {
+  const stamp = '2026-12-01T10:00:00Z';
+  const rows = parseIbbTrafficHistory(JSON.stringify([0,-1,101,'25'].map(TrafficIndex => ({TrafficIndex,TrafficIndexDate:stamp}))));
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].observedAt.getTime(),Date.parse(stamp));
+  const nowUtc = new Date().toISOString();
+  const adapter = new MetNorwayAdapter('synthetic@example.test',async () => Response.json({properties:{
+    meta:{updated_at:new Date(Date.now()-7*3600000).toISOString()},
+    timeseries:[{time:nowUtc,data:{instant:{details:{air_temperature:8,wind_speed:4,wind_from_direction:90}}}}],
+  }}));
+  const result = await adapter.getBatchForecast([{sampleId:'s',segmentId:'a',legId:'b',lat:41,lng:29,
+    etaUtc:nowUtc,reason:'PERIODIC_STEP'}],{nowUtc});
+  assert.equal(result.samples.length,0);
+});
+
+test('SEC-08 redirect stream closes before the original deadline and POST never follows', async () => {
+  let closed = 0;
+  let received = 0;
+  const server = createServer((req,res) => {
+    if (req.url === '/next') { received++; res.end('ok'); return; }
+    res.writeHead(302,{Location:'/next'});
+    res.write('unfinished');
+    res.on('close',() => {closed++;});
+  });
+  await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve));
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const url = 'http://127.0.0.1:' + addr.port;
+    const client = new ResilientHttpClient();
+    assert.equal((await client.request({url})).status,200);
+    await assert.rejects(client.request({url,method:'POST',body:'{}'}),/INSECURE_REDIRECT/);
+    assert.equal(received,1);
+    assert.ok(closed >= 1);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });

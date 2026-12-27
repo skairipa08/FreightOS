@@ -118,7 +118,7 @@ export class FinanceShipperService {
           weightKg: true,
           rateAmount: true,
           currency: true,
-          marketListing: {
+          marketListings: { where: { organizationId },
             select: {
               id: true,
               bookings: {
@@ -213,7 +213,7 @@ export class FinanceShipperService {
     const rows = [];
     for (const f of freights) {
       const savedList = costsByFreight.get(f.id) ?? [];
-      const confirmedBookings = f.marketListing?.bookings ?? [];
+      const confirmedBookings = f.marketListings.flatMap(listing => listing.bookings);
       const pickupDate = f.pickupDate.toISOString().slice(0, 10);
 
       // If multiple confirmed bookings exist without explicit FinanceShipmentCost rows, emit them individually or flag AMBIGUOUS_BOOKING.
@@ -658,7 +658,7 @@ export class FinanceShipperService {
       const freight = await tx.freightListing.findFirst({
         where: { organizationId, id: input.freightId },
         include: {
-          marketListing: {
+          marketListings: { where: { organizationId },
             select: {
               id: true,
               bookings: {
@@ -671,7 +671,7 @@ export class FinanceShipperService {
       });
       if (!freight) throw new NotFoundException();
 
-      const confirmedBookings = freight.marketListing?.bookings ?? [];
+      const confirmedBookings = freight.marketListings.flatMap(listing => listing.bookings);
       const persistedForFreight = await tx.financeShipmentCost.findMany({
         where: { organizationId, freightId: freight.id },
       });
@@ -1235,7 +1235,7 @@ export class FinanceShipperService {
               pickupDate: true,
               rateAmount: true,
               currency: true,
-              marketListing: { select: { bookings: { where: { status: 'CONFIRMED' }, select: { id: true, carrierId: true } } } },
+              marketListings: { where: { organizationId }, select: { bookings: { where: { status: 'CONFIRMED' }, select: { id: true, carrierId: true } } } },
             },
           }),
           this.store.db.financeEntry.findMany({
@@ -1337,7 +1337,7 @@ export class FinanceShipperService {
           const day = f.pickupDate.toISOString().slice(0, 10);
           if (!day.startsWith(b.period)) continue;
           const list = savedByFreight.get(f.id);
-          const confirmedBookings = f.marketListing?.bookings ?? [];
+          const confirmedBookings = f.marketListings.flatMap(listing => listing.bookings);
           const items = list && list.length > 0 ? list : [undefined];
           for (const sc of items) {
             const cur = sc?.currency ?? f.currency;
@@ -1499,6 +1499,11 @@ export class FinanceShipperService {
     });
   }
 
+  async auditDownload(request: ApiRequest) {
+    await this.store.write(request, 'finance-export', tx =>
+      this.audit.record(request, 'DATA_EXPORT_DOWNLOADED', {}, tx));
+  }
+
   async exportReport(request: ApiRequest, query: z.infer<typeof exportQuerySchema>) {
     const organizationId = request.scope!.organizationId;
     const org = await this.store.db.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true } });
@@ -1649,6 +1654,7 @@ export class FinanceShipperController {
   @OrganizationAccess('finance-export')
   async export(@Req() req: ApiRequest, @Query(new SchemaPipe(exportQuerySchema)) query: z.infer<typeof exportQuerySchema>, @Res() res: Response) {
     const file = await this.service.exportReport(req, query);
+    await this.service.auditDownload(req);
     res.setHeader('Content-Type', file.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');

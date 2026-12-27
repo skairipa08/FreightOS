@@ -80,6 +80,30 @@ test('ClamAvDaemonScanner handles CLEAN, INFECTED, unexpected reply, and unreach
   assert.equal(down.quarantined, true);
 });
 
+test('SEC-06 scanner rejects mixed and oversized replies and enforces an absolute deadline', async () => {
+  const scanner = new ClamAvDaemonScanner();
+  for (const response of ['error: OK', 'stream: infected FOUND\0stream: OK', 'x'.repeat(2048)]) {
+    const mock = await startMockClamd(() => response);
+    try {
+      const result = await scanner.scanOverTcp(Buffer.from('fixture'), '127.0.0.1', mock.port, 1000);
+      assert.equal(result.scanStatus, 'SCAN_UNAVAILABLE');
+      assert.equal(result.quarantined, true);
+    } finally { await mock.close(); }
+  }
+  const server = createServer(socket => {
+    socket.resume();
+    socket.on('error', () => socket.destroy());
+    const timer = setInterval(() => socket.write('x'), 10);
+    socket.on('close', () => clearInterval(timer));
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  try {
+    const result = await scanner.scanOverTcp(Buffer.from('fixture'), '127.0.0.1', (server.address() as AddressInfo).port, 150);
+    assert.equal(result.detail, 'CLAMD_TIMEOUT_FAILED_CLOSED');
+    assert.equal(result.quarantined, true);
+  } finally { server.close(); }
+});
+
 test('readConfig validates CLAMAV_DAEMON settings and production operational gate', () => {
   const cfg = readConfig({
     NODE_ENV: 'production',
@@ -103,8 +127,12 @@ test('Deployment compose and Caddyfile enforce isolation, limits, healthchecks, 
   const compose = readFileSync(resolve(root, 'infrastructure/deploy/compose.production.yaml'), 'utf8');
   const caddy = readFileSync(resolve(root, 'infrastructure/deploy/Caddyfile'), 'utf8');
 
-  assert.match(compose, /postgis\/postgis:17-3\.5/);
-  assert.match(compose, /clamav\/clamav:1\.4/);
+  assert.match(compose, /dockerfile: Dockerfile\.postgis/);
+  assert.match(readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.postgis'), 'utf8'),
+    /^FROM postgis\/postgis:17-3\.6-alpine@sha256:[a-f0-9]{64}$/m);
+  assert.match(compose, /dockerfile: Dockerfile\.clamav/);
+  assert.match(readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.clamav'), 'utf8'),
+    /^FROM clamav\/clamav:1\.5\.5@sha256:[a-f0-9]{64}$/m);
   assert.match(compose, /MALWARE_SCANNER_MODE:\s*CLAMAV_DAEMON/);
   assert.match(compose, /DOCUMENTS_ALLOW_UNSCANNED_RELEASE:\s*"false"/);
   assert.match(compose, /ROUTING_ALLOW_FIXTURE:\s*"false"/);

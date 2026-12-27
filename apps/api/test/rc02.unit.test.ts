@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -171,7 +172,7 @@ test('Email providers support Resend/Webhook and fail closed when unconfigured',
   assert.equal(res1.messageId, 'msg_123');
 
   const webhook = new WebhookEmailProvider({
-    webhookUrl: 'https://mail.example/send',
+    webhookUrl: 'https://mail.example/send', signingKey: randomBytes(32).toString('hex'),
     fromAddress: 'noreply@freightos.example',
     fetcher: (async () =>
       new Response(JSON.stringify({ messageId: 'wh_456' }), {

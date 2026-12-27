@@ -1,15 +1,21 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Injectable, Module, Patch, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, Body, Controller, Get, HttpCode, Inject, Injectable, Module, Patch, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   accountProfileInput, accountProfileSchema, acknowledgementSchema, changePasswordSchema, mailRequestSchema,
-  registrationSchema, resetPasswordSchema, sessionsSchema, tokenSchema,
+  registrationSchema, resetPasswordSchema, revokeOthersSchema, sessionsSchema, tokenSchema,
   type AccountProfileInput, type ChangePassword, type MailRequest, type Registration, type ResetPassword, type TokenInput,
 } from '@freightos/contracts';
+import type { z } from 'zod';
 import { Prisma, type UserTokenKind } from '@prisma/client';
+import { randomBytes } from 'node:crypto';
+import type { Response } from 'express';
+import { CONFIG, ConfigModule, type Config } from './config';
+import { consumeFactor } from './mfa';
+import { screenPassword } from './password-policy';
 import { verify } from 'argon2';
 import { createToken, tokenDigest } from './account-tokens';
 import { AuditLogs, AuditLogsModule } from './audit-logs';
-import { AuthModule, SessionGuard, hashPassword } from './auth';
+import { AuthModule, SessionGuard, hashPassword, sensitiveRoles, sessionCookie, sessionToken } from './auth';
 import { Database, DatabaseModule } from './database';
 import { SchemaPipe, type ApiRequest } from './http';
 import { LocalMail, LocalMailModule } from './local-mail';
@@ -22,11 +28,42 @@ function serializeProfile(record: Prisma.UserGetPayload<{ select: typeof profile
   return { ...values, emailVerified: Boolean(emailVerifiedAt) };
 }
 
+function proofRequired() {
+  return new ForbiddenException({ code: 'MFA_REQUIRED', message: 'Güncel iki aşamalı doğrulama gerekli.' });
+}
+
+// Call under the user lock. A direct code is consumed only for this mutation.
+// Return false instead of throwing on invalid codes so the failure counter commits.
+async function accountProof(tx: Prisma.TransactionClient, request: ApiRequest, config: Config, code?: string) {
+  const { id, userId } = request.session!;
+  const factor = await tx.securityFactor.findUnique({ where: { userId } });
+  if (!factor?.enabled) {
+    if (config.nodeEnv === 'production' && await tx.organizationMembership.findFirst({
+      where: { userId: request.session!.userId, role: { in: sensitiveRoles } },
+    })) throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'İki aşamalı doğrulama gerekli.' });
+    return true;
+  }
+  const session = await tx.session.findFirst({
+    where: { id, userId, tokenHash: tokenDigest(sessionToken(request)!), revokedAt: null,
+      expiresAt: { gt: new Date() }, user: { disabledAt: null } },
+  });
+  if (!session) throw new UnauthorizedException();
+  if (code) {
+    if (!await consumeFactor(tx, factor, code)) return false;
+    await tx.securityElevation.deleteMany({ where: { sessionId: id } });
+    return true;
+  }
+  const proof = await tx.securityElevation.deleteMany({ where: { sessionId: id, expiresAt: { gt: new Date() } } });
+  return proof.count === 1;
+}
+
 @Injectable()
 class Accounts {
-  constructor(private readonly db: Database, private readonly audit: AuditLogs, private readonly mail: LocalMail) {}
+  constructor(private readonly db: Database, private readonly audit: AuditLogs, private readonly mail: LocalMail,
+    @Inject(CONFIG) private readonly config: Config) {}
 
   async register(input: Registration, request: ApiRequest) {
+    screenPassword(input.password, input.email, input.firstName, input.lastName);
     await this.mail.ready();
     const passwordHash = await hashPassword(input.password);
     const { token, ...record } = createToken(24 * 60);
@@ -89,37 +126,64 @@ class Accounts {
   async resetPassword(input: ResetPassword, request: ApiRequest) {
     const tokenHash = tokenDigest(input.token);
     const valid = await this.db.userActionToken.findUnique({
-      where: { tokenHash, kind: 'RESET_PASSWORD', consumedAt: null, expiresAt: { gt: new Date() } }, select: { userId: true },
+      where: { tokenHash, kind: 'RESET_PASSWORD', consumedAt: null, expiresAt: { gt: new Date() } },
+      select: { userId: true, user: { select: { email: true, firstName: true, lastName: true } } },
     });
     if (!valid) throw new BadRequestException({ fields: ['token'] });
+    screenPassword(input.password, valid.user.email, valid.user.firstName, valid.user.lastName);
     const passwordHash = await hashPassword(input.password);
-    await this.db.$transaction(async tx => {
+    const completed = await this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "userId" FROM "UserActionToken" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${valid.userId}::uuid FOR UPDATE`;
+      const factor = await tx.securityFactor.findUnique({ where: { userId: valid.userId } });
+      if (factor?.enabled && (!input.code || !await consumeFactor(tx, factor, input.code))) return false;
       const userId = await this.consume(tx, input.token, 'RESET_PASSWORD');
       await tx.user.update({ where: { id: userId, disabledAt: null }, data: { passwordHash } });
       await tx.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
       await this.audit.record(request, 'PASSWORD_RESET', { actorId: userId }, tx);
       await this.audit.record(request, 'SESSION_REVOKED', { actorId: userId }, tx);
+      return true;
     });
+    if (!completed) throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'İki aşamalı doğrulama gerekli.' });
     return acknowledged;
   }
 
-  async changePassword(input: ChangePassword, request: ApiRequest) {
+  async changePassword(input: ChangePassword, request: ApiRequest, response: Response) {
     const userId = request.session!.userId;
-    const user = await this.db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+    const user = await this.db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true, email: true, firstName: true, lastName: true } });
     if (!await verify(user.passwordHash, input.currentPassword)) {
       await this.audit.denied(request);
       throw new UnauthorizedException();
     }
+    screenPassword(input.password, user.email, user.firstName, user.lastName);
     const passwordHash = await hashPassword(input.password);
-    await this.db.$transaction(async tx => {
+    const token = randomBytes(32).toString('base64url');
+    const completed = await this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "userId" FROM "UserActionToken" WHERE "userId" = ${userId}::uuid AND kind = 'RESET_PASSWORD' FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
+      if (!await accountProof(tx, request, this.config, input.code)) return false;
       await tx.userActionToken.deleteMany({ where: { userId, kind: 'RESET_PASSWORD' } });
       const changed = await tx.user.updateMany({ where: { id: userId, passwordHash: user.passwordHash, disabledAt: null }, data: { passwordHash } });
       if (!changed.count) throw new UnauthorizedException();
+      const rotated = await tx.session.updateMany({
+        where: { id: request.session!.id, userId, revokedAt: null, tokenHash: tokenDigest(sessionToken(request)!),
+          expiresAt: { gt: new Date() },
+          },
+        data: { tokenHash: tokenDigest(token) },
+      });
+      if (!rotated.count) throw new UnauthorizedException();
+      await tx.securityElevation.deleteMany({ where: { sessionId: request.session!.id } });
       await tx.session.updateMany({
         where: { userId, revokedAt: null, id: { not: request.session!.id } }, data: { revokedAt: new Date() },
       });
       await this.audit.record(request, 'PASSWORD_CHANGED', {}, tx);
       await this.audit.record(request, 'SESSION_REVOKED', {}, tx);
+      return true;
+    });
+    if (!completed) throw proofRequired();
+    response.cookie(sessionCookie, token, {
+      httpOnly: true, secure: this.config.secureCookies, sameSite: 'strict', path: '/api/v1',
+      expires: request.session!.expiresAt,
     });
     return acknowledged;
   }
@@ -142,14 +206,24 @@ class Accounts {
     }));
   }
 
-  async revokeOthers(request: ApiRequest) {
-    await this.db.$transaction(async tx => {
+  async revokeOthers(request: ApiRequest, input: z.infer<typeof revokeOthersSchema>) {
+    const userId = request.session!.userId;
+    const proof = 'code' in input ? input : undefined;
+    const user = proof && await this.db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+    if (proof && user && !await verify(user.passwordHash, proof.currentPassword)) throw new UnauthorizedException();
+    const completed = await this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
+      if (user && !await tx.user.findFirst({ where: { id: userId, passwordHash: user.passwordHash, disabledAt: null } }))
+        throw new UnauthorizedException();
+      if (!await accountProof(tx, request, this.config, proof?.code)) return false;
       await tx.session.updateMany({
         where: { userId: request.session!.userId, revokedAt: null, id: { not: request.session!.id } },
         data: { revokedAt: new Date() },
       });
       await this.audit.record(request, 'SESSION_REVOKED', {}, tx);
+      return true;
     });
+    if (!completed) throw proofRequired();
     return acknowledged;
   }
 }
@@ -198,8 +272,8 @@ class AccountController {
   @HttpCode(200)
   @UseGuards(SessionGuard)
   @Contract({ result: acknowledgementSchema, body: changePasswordSchema, auth: true })
-  change(@Body(new SchemaPipe(changePasswordSchema)) input: ChangePassword, @Req() request: ApiRequest) {
-    return this.accounts.changePassword(input, request);
+  change(@Body(new SchemaPipe(changePasswordSchema)) input: ChangePassword, @Req() request: ApiRequest, @Res({ passthrough: true }) response: Response) {
+    return this.accounts.changePassword(input, request, response);
   }
 
   @Get()
@@ -222,12 +296,14 @@ class AccountController {
   @Post('sessions/revoke-others')
   @HttpCode(200)
   @UseGuards(SessionGuard)
-  @Contract({ result: acknowledgementSchema, auth: true })
-  revoke(@Req() request: ApiRequest) { return this.accounts.revokeOthers(request); }
+  @Contract({ result: acknowledgementSchema, auth: true, body: revokeOthersSchema })
+  revoke(@Req() request: ApiRequest, @Body(new SchemaPipe(revokeOthersSchema)) input: z.infer<typeof revokeOthersSchema>) {
+    return this.accounts.revokeOthers(request, input);
+  }
 }
 
 @Module({
-  imports: [AuthModule, AuditLogsModule, DatabaseModule, LocalMailModule],
+  imports: [ConfigModule, AuthModule, AuditLogsModule, DatabaseModule, LocalMailModule],
   controllers: [AccountController], providers: [Accounts],
 })
 export class AccountsModule {}

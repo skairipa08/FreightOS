@@ -30,6 +30,10 @@ export function activeReview(row: VerificationReview, memberSince: Date, now = n
 
 export async function requireVerified(tx: Tx, req: ApiRequest, carrier: boolean) {
   const { userId, organizationId } = req.scope!;
+  return verifyMember(tx, userId, organizationId, carrier);
+}
+
+export async function verifyMember(tx: Tx, userId: string, organizationId: string, carrier: boolean) {
   // Legacy isolated fixtures predate the manual review flow. Once the tenant
   // has a decision on file the same verification rules apply in all modes.
   if (isolatedLegalTest() && !await tx.verificationReview.findFirst({ where: { organizationId }, select: { id: true } })) return;

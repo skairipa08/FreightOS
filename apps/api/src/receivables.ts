@@ -168,18 +168,15 @@ export class ReceivablesService {
       if (existing) {
         throw new ConflictException({ code: 'DUPLICATE_INVOICE_REF', message: 'Bu fatura numarası zaten kayıtlı.' });
       }
+      if (input.customerId && !await tx.customerRecord.findFirst({
+        where: { organizationId, id: input.customerId }, select: { id: true },
+      })) throw new NotFoundException();
       if (input.tripId) {
         const trip = await tx.trip.findFirst({ where: { organizationId, id: input.tripId }, select: { id: true } });
         if (!trip) throw new NotFoundException();
       }
-      if (input.customerId) {
-        const customer = await tx.customerRecord.findFirst({
-          where: { organizationId, id: input.customerId },
-          select: { id: true },
-        });
-        if (!customer) throw new NotFoundException();
-      }
-      const created = await tx.receivableInvoice.create({
+      const [created] = await tx.receivableInvoice.createManyAndReturn({
+        skipDuplicates: true,
         data: {
           id: randomUUID(),
           organizationId,
@@ -198,10 +195,10 @@ export class ReceivablesService {
           notes: input.notes ?? null,
           createdById: request.scope!.userId,
         },
-        include: { payments: true },
       });
+      if (!created) throw new ConflictException({ code: 'DUPLICATE_INVOICE_REF' });
       await this.audit.record(request, 'RECEIVABLE_CREATED', { resourceId: created.id }, tx);
-      return serializeReceivable(created);
+      return serializeReceivable({ ...created, payments: [] });
     });
   }
 
@@ -219,10 +216,11 @@ export class ReceivablesService {
           || existingPay.currency !== input.currency || existingPay.method !== input.method
           || existingPay.paidOn.toISOString().slice(0, 10) !== input.paidOn
           || existingPay.reference !== (input.reference ?? null) || existingPay.note !== (input.note ?? null)
-          || existingPay.fxRateDate?.toISOString().slice(0, 10) !== input.fxRateDate
+          || (existingPay.fxAutoResolved ? (input.fxRate !== undefined || input.fxRateDate !== undefined || input.fxSource !== undefined)
+            : existingPay.fxRateDate?.toISOString().slice(0, 10) !== input.fxRateDate
           || existingPay.fxSource !== (input.fxSource ?? null)
           || (existingPay.fxRate === null ? input.fxRate !== undefined
-            : input.fxRate === undefined || !decimal(existingPay.fxRate.toString()).eq(input.fxRate))) {
+            : input.fxRate === undefined || !decimal(existingPay.fxRate.toString()).eq(input.fxRate)))) {
           operationConflict('PAYMENT_KEY_CONFLICT', 'Bu işlem anahtarı farklı bir tahsilat için kullanıldı.');
         }
         const parent = await tx.receivableInvoice.findUniqueOrThrow({
@@ -247,7 +245,7 @@ export class ReceivablesService {
       let effectiveFxDate: string | null = input.fxRateDate ?? null;
       let effectiveFxSource: string | null = input.fxSource ?? null;
       if (input.currency !== invoice.currency) {
-        if (!effectiveFxRate || decimal(effectiveFxRate).lte(0) || !effectiveFxDate || !effectiveFxSource) {
+        if (effectiveFxRate === null && effectiveFxDate === null && effectiveFxSource === null) {
           const fx = await FinanceFxResolver.load(tx, input.paidOn, input.paidOn);
           const resolved = fx.resolve(input.currency, invoice.currency, input.paidOn);
           if (!resolved) {
@@ -260,7 +258,14 @@ export class ReceivablesService {
           effectiveFxDate = resolved.date;
           effectiveFxSource = `${resolved.source}:${resolved.date}`;
         }
+        if (!effectiveFxRate || decimal(effectiveFxRate).lte(0) || !effectiveFxDate ||
+          effectiveFxDate > input.paidOn || !effectiveFxSource?.trim()) {
+          operationConflict('FX_RATE_REQUIRED', 'Geçerli tarihli kur ve kaynak gereklidir.');
+        }
         appliedInInvoiceCurrency = payAmt.mul(effectiveFxRate);
+
+      } else if (input.fxRate !== undefined || input.fxRateDate !== undefined || input.fxSource !== undefined) {
+        throw new BadRequestException({ code: 'UNEXPECTED_FX' });
       }
 
       const existingPaid = invoice.payments
@@ -284,7 +289,9 @@ export class ReceivablesService {
         paymentFxRate: effectiveFxRate,
       });
 
-      await tx.receivablePayment.create({
+      // Serializable INSERT ON CONFLICT retries concurrent writes through OperationsStore.
+      const inserted = await tx.receivablePayment.createMany({
+        skipDuplicates: true,
         data: {
           id: randomUUID(),
           organizationId,
@@ -295,6 +302,7 @@ export class ReceivablesService {
           paidOn: new Date(`${input.paidOn}T00:00:00Z`),
           method: input.method,
           reference: input.reference ?? null,
+          fxAutoResolved: effectiveFxRate !== null && input.fxRate === undefined,
           fxRate: effectiveFxRate,
           fxRateDate: effectiveFxDate ? new Date(`${effectiveFxDate}T00:00:00Z`) : null,
           fxSource: effectiveFxSource,
@@ -304,6 +312,7 @@ export class ReceivablesService {
         },
       });
 
+      if (!inserted.count) operationConflict('PAYMENT_CONFLICT', 'Tahsilat kaydını yenileyin.');
       const refreshed = await tx.receivableInvoice.findUniqueOrThrow({
         where: { id: invoice.id },
         include: { payments: { orderBy: { paidOn: 'asc' } } },

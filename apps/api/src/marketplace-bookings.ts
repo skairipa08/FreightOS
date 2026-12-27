@@ -1,10 +1,13 @@
+import { requireTradingPair } from './marketplace-integrity';
+import { verifyMember } from './trust-verification';
+import { permits } from './authorization';
 import { requireLegal } from './billing-policy';
 import { Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { manifestCommand } from './manifest-execution';
 import { marketBidTerms, marketTerms, publicMarketTerms } from '@freightos/contracts';
 import { Prisma } from '@prisma/client';
 import { AuditLogs } from './audit-logs';
-import { json } from './finance-estimates';
+import { canonical, json } from './finance-estimates';
 import { logger, type ApiRequest } from './http';
 import { company, companyFields, listingOpen, marketActor, notice } from './marketplace-access';
 import { partyBid, recordBid } from './marketplace-bids';
@@ -143,8 +146,17 @@ export class MarketplaceBookings implements OnModuleInit, OnModuleDestroy {
         || bid.validUntil <= now || !(bid.authorParty === 'CARRIER' ? ['SUBMITTED','REVISED'].includes(bid.status) : bid.status === 'ACCEPTED')) {
         operationConflict('MARKET_VERSION', 'Geçerli ve iki tarafın kabul edebileceği teklif revizyonunu seçin.');
       }
-      if (!await tx.organization.findFirst({ where: { id: bid.carrierId, marketplacePilot: true,
-        activities: { hasSome: ['CARRIER','FORWARDER'] } } })) throw new NotFoundException();
+      await requireTradingPair(tx, organizationId, bid.carrierId, userId, organizationId);
+      const revision = await tx.marketBidRevision.findUniqueOrThrow({
+        where: { bidId_version: { bidId, version: bid.version } },
+      });
+      const original = await tx.marketListingRevision.findUniqueOrThrow({
+        where: { listingId_version: { listingId: listing.id, version: listing.version } },
+      });
+      if (revision.authorParty !== bid.authorParty || revision.listingVersion !== listing.version
+        || canonical(revision.terms) !== canonical(bid.terms) || canonical(original.terms) !== canonical(listing.terms)) {
+        operationConflict('MARKET_VERSION', 'Teklif ve ilan geçmişi uyuşmuyor.');
+      }
       const expiresAt = new Date(Math.min(now.getTime() + 86400000, listing.deadline.getTime(), bid.validUntil.getTime()));
       const booking = await tx.transportBooking.create({ data: {
         id: input.id, listingId: listing.id, bidId, carrierId: bid.carrierId, selectedBy: userId,
@@ -179,6 +191,17 @@ export class MarketplaceBookings implements OnModuleInit, OnModuleDestroy {
       if (row.expiresAt <= now || !confirm) {
         await release(tx, row, row.expiresAt <= now ? 'EXPIRED' : 'REJECTED', now, userId);
       } else {
+        const shipper = row.listing.organizationId;
+        await requireTradingPair(tx, shipper, organizationId, userId, organizationId);
+        const selector = await tx.organizationMembership.findFirst({
+          where: { organizationId: shipper, userId: row.selectedBy, user: { disabledAt: null, emailVerifiedAt: { not: null } } },
+          select: {
+            role: true, organization: { select: { activities: true } },
+            user: { select: { memberships: { where: { organizationId }, select: { organizationId: true } } } },
+          },
+        });
+        if (!selector || selector.user.memberships.length || !permits(selector.role, 'marketplace-book')) throw new NotFoundException();
+        await verifyMember(tx, row.selectedBy, shipper, selector.organization.activities.some(activity => activity === 'CARRIER' || activity === 'FORWARDER'));
         const bid = await tx.freightBid.findUniqueOrThrow({ where: { id: row.bidId } });
         if (row.listing.status !== 'RESERVED' || bid.status !== 'SELECTED' || bid.version !== row.bidVersion
           || row.listing.version !== row.listingVersion) operationConflict('MARKET_VERSION', 'Seçilen ticari şartlar değişmiş.');

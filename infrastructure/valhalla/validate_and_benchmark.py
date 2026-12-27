@@ -19,7 +19,13 @@ import os
 import time
 from typing import Any
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
+
+
+class RejectRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 PROFILES: dict[str, dict[str, Any]] = {
     'VAN_3_5T': {
@@ -113,6 +119,12 @@ def http_json(
     headers: dict[str, str] | None = None,
     timeout: float = 20.0,
 ) -> tuple[int, dict[str, Any], float]:
+    target = urlsplit(base_url)
+    if (not target.hostname or target.username is not None or target.password is not None
+            or target.query or target.fragment or not path.startswith('/')
+            or not (target.scheme == 'https' or (target.scheme == 'http' and
+                    target.hostname in {'localhost', '127.0.0.1', '::1', 'valhalla-gateway'}))):
+        raise ValueError('Expected a trusted HTTPS or local gateway')
     url = f'{base_url.rstrip("/")}{path}'
     hdrs = {'Accept': 'application/json', **(headers or {})}
     data = None
@@ -122,7 +134,7 @@ def http_json(
     req = Request(url, data=data, headers=hdrs, method=method)
     t0 = time.perf_counter()
     try:
-        with urlopen(req, timeout=timeout) as resp:
+        with build_opener(ProxyHandler({}), RejectRedirect()).open(req, timeout=timeout) as resp:
             raw = resp.read().decode('utf-8')
             ms = (time.perf_counter() - t0) * 1000.0
             return resp.status, (json.loads(raw) if raw else {}), ms

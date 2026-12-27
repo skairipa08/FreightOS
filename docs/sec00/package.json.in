@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "fast-check": "5.0.1",
+    "testcontainers": "12.2.3"
+  }
+}

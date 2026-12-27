@@ -1,3 +1,4 @@
+import { providerJson } from './provider-json';
 import { z } from 'zod';
 import type {
   DataProvenance,
@@ -116,7 +117,7 @@ export class OpenMeteoWeatherAdapter implements WeatherProvider {
     this.fetcher = config.fetcher ?? fetch;
     this.timeoutMs = config.timeoutMs ?? 6000;
     this.cacheTtlMs = config.cacheTtlMs ?? 15 * 60 * 1000;
-    this.maxRetries = config.maxRetries ?? 1;
+    this.maxRetries = Number.isInteger(config.maxRetries) ? Math.max(0, Math.min(config.maxRetries!, 5)) : 1;
     if (config.horizonLimitHours) {
       this.horizonLimitHours = config.horizonLimitHours;
     }
@@ -145,7 +146,7 @@ export class OpenMeteoWeatherAdapter implements WeatherProvider {
           continue;
         }
         if (!res.ok) return null;
-        const json = await res.json();
+        const json = await providerJson(res);
         const parsed = openMeteoHourlyResponseSchema.safeParse(json);
         return parsed.success ? parsed.data : null;
       } catch {

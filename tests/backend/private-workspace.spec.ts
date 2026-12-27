@@ -19,7 +19,7 @@ test('özel çalışma alanı PostgreSQL kaydını oluşturur, düzenler ve şir
   await signIn(page, 'owner@north.example.test');
   const org = await page.getByRole('combobox', { name: 'Organizasyon', exact: true }).inputValue();
   const suffix = randomUUID().slice(0, 8);
-  const cargo = 'Test paleti ' + suffix;
+  const cargo = 'Test paleti <Box> & A ' + suffix;
   const updated = 'Düzenlenen palet ' + suffix;
   await page.getByRole('button', { name: 'Yeni yük kaydı' }).click();
   const editor = page.getByRole('dialog', { name: 'Yeni yük kaydı' });
@@ -37,6 +37,7 @@ test('özel çalışma alanı PostgreSQL kaydını oluşturur, düzenler ve şir
   const { id } = await creation.json();
   const row = page.getByRole('row').filter({ hasText: cargo });
   await expect(row).toBeVisible();
+  await expect(row.locator('box')).toHaveCount(0);
   await row.getByRole('button', { name: 'Düzenle' }).click();
   await page.getByLabel('Yük açıklaması', { exact: true }).fill(updated);
   await page.getByLabel('Mesafe (km)', { exact: true }).clear();
@@ -123,4 +124,40 @@ test('özel çalışma alanı PostgreSQL kaydını oluşturur, düzenler ve şir
   await page.getByRole('button', { name: 'Oturumu kapat' }).click();
   await expect(page.getByRole('button', { name: 'Giriş yap', exact: true })).toBeVisible();
   expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
+});
+
+test('SEC-04 private documents use a per-response CSP and keep an anonymous browser signed out', async ({ page }) => {
+  const open = async () => {
+    const response = await page.goto('/private-workspace');
+    expect(response?.status()).toBe(200);
+    const headers = response!.headers();
+    const scripts = headers['content-security-policy'].split(';').find(value => value.trim().startsWith('script-src '));
+    expect(scripts).toContain("'strict-dynamic'");
+    expect(scripts).not.toMatch(/unsafe-(inline|eval)/);
+    expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(headers['cache-control']).toContain('no-store');
+    const nonce = scripts?.match(/'nonce-([^']+)'/)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(await page.locator('script[nonce]').first().evaluate(node => (node as HTMLScriptElement).nonce)).toBe(nonce);
+    await expect(page.getByLabel('E-posta')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Organizasyon', exact: true })).toHaveCount(0);
+    return nonce;
+  };
+  const first = await open();
+  expect(await open()).not.toBe(first);
+  expect(await page.evaluate(async () => (await fetch('/api/v1/organizations')).status)).toBe(401);
+});
+
+test('SEC-04 browser API requests stop on a same-origin redirect', async ({ page }) => {
+  let followed = false;
+  await page.route('**/api/v1/ready', route => route.fulfill({
+    status: 302, headers: { Location: '/api/v1/fixture-destination' },
+  }));
+  await page.route('**/api/v1/fixture-destination', route => {
+    followed = true;
+    return route.fulfill({ status: 200, json: { status: 'ready' } });
+  });
+  await page.goto('/trust');
+  await expect(page.getByText(/API durumu doğrulanamadı/)).toBeVisible();
+  expect(followed).toBe(false);
 });

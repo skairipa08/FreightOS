@@ -4,11 +4,12 @@ import { AdminManagementModule } from './admin-management';
 import { AdminGeospatialModule } from './admin-geospatial';
 import { AdminFounderAnalyticsModule } from './admin-founder-analytics';
 import 'reflect-metadata';
+import { allowAttempt, clientBucket } from './identity-limit';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { ApiTags, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { healthSchema, readySchema } from '@freightos/contracts';
+import { emailSchema, healthSchema, readySchema } from '@freightos/contracts';
 import { randomUUID } from 'node:crypto';
 import { json, raw, type Request, type Response, type NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -19,7 +20,7 @@ import { CONFIG, ConfigModule, type Config } from './config';
 import { Database, DatabaseModule } from './database';
 import { DocumentsModule } from './documents-controller';
 import { FreightListingsModule } from './freight-listings';
-import { ErrorFilter, logger, sendError, type ApiRequest } from './http';
+import { ErrorFilter, logger, sendError, validInputShape, validQuery, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { OrganizationsModule } from './organizations';
 import { AccountsModule } from './accounts';
@@ -95,6 +96,7 @@ export async function createApp() {
   }
   app.setGlobalPrefix(prefix);
   app.disable('x-powered-by');
+  app.set('trust proxy', false);
   app.use((request: ApiRequest, response: Response, next: NextFunction) => {
     request.requestId = randomUUID();
     response.setHeader('X-Request-Id', request.requestId);
@@ -109,16 +111,19 @@ export async function createApp() {
   } }));
   app.enableCors({ origin: [...browserOrigins], credentials: true, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-Organization-Id'], exposedHeaders: ['X-Request-Id'] });
+  const keyGenerator = (request: Request) => clientBucket(
+    request.socket.remoteAddress ?? '', request.get('x-freightos-client-ip'), config.trustedIngress,
+  );
   const sharedE2eOrigin = process.env.NODE_ENV === 'test' && process.env.FREIGHTOS_E2E_SHARED_ORIGIN === 'true';
   app.use('/' + prefix, rateLimit({
     // Playwright's separate browser sessions share a single loopback proxy address.
     windowMs: 60_000, limit: sharedE2eOrigin ? 1200 : 300,
     standardHeaders: 'draft-8', legacyHeaders: false,
-    // The socket peer is authoritative until a trusted ingress is configured.
-    validate: { xForwardedForHeader: false },
+    keyGenerator, validate: { xForwardedForHeader: false },
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
   }));
   app.use('/' + prefix, async (request: ApiRequest, response: Response, next: NextFunction) => {
+    if (!validQuery(request.originalUrl)) return sendError(response, request.requestId, 400);
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return next();
     const origin = request.get('origin');
     if (!origin || !mutationOrigins.has(origin)) {
@@ -128,9 +133,9 @@ export async function createApp() {
     }
     next();
   });
-  app.use('/' + prefix + '/auth/login', rateLimit({
+  app.use(['/' + prefix + '/auth/login', '/' + prefix + '/auth/factor'], rateLimit({
     windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 100 : 10, standardHeaders: 'draft-8', legacyHeaders: false,
-    validate: { xForwardedForHeader: false },
+    keyGenerator, validate: { xForwardedForHeader: false },
     skip: request => request.method !== 'POST',
     handler: async (request, response) => {
       const apiRequest = request as ApiRequest;
@@ -144,7 +149,7 @@ export async function createApp() {
   }));
   app.use(['/' + prefix + '/account', '/' + prefix + '/security', '/' + prefix + '/driver-portal/exchange'], rateLimit({
     windowMs: 15 * 60_000, limit: sharedE2eOrigin ? 120 : 30, standardHeaders: 'draft-8', legacyHeaders: false,
-    validate: { xForwardedForHeader: false },
+    keyGenerator, validate: { xForwardedForHeader: false },
     skip: request => request.method !== 'POST',
     handler: (request, response) => sendError(response, (request as ApiRequest).requestId, 429),
   }));
@@ -152,7 +157,7 @@ export async function createApp() {
   const uploadPathRe = /^\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
   const fullUploadPathRe = /^\/api\/v1\/documents\/[0-9a-f-]+\/versions\/[0-9a-f-]+\/upload$/i;
   const uploadMimeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/plain', 'application/octet-stream'];
-  const uploadRawParser = raw({ type: uploadMimeTypes, limit: '10mb' });
+  const uploadRawParser = raw({ type: uploadMimeTypes, limit: '10mb', inflate: false });
   const largeJsonParser = json({ limit: '12mb', inflate: false, strict: true });
   const jsonParser = json({ limit: '16kb', inflate: false, strict: true });
 
@@ -197,6 +202,25 @@ export async function createApp() {
       return;
     }
     jsonParser(request, response, next);
+  });
+  const db = app.get(Database);
+  app.use('/' + prefix, async (request: ApiRequest, response: Response, next: NextFunction) => {
+    if (!Buffer.isBuffer(request.body) && !validInputShape(request.body)) {
+      return sendError(response, request.requestId, 400);
+    }
+    if (config.nodeEnv !== 'production' || request.method !== 'POST' || !/^\/(auth\/(login|factor)|security|account|driver-portal\/exchange)(\/|$)/i.test(request.path)) return next();
+    const login = /^\/auth\/(login|factor)(\/|$)/i.test(request.path);
+    const peer = keyGenerator(request);
+    const email = emailSchema.safeParse(request.body?.email).data;
+    try {
+      if (!await allowAttempt(db, (login ? 'login:' : 'identity:') + peer, login ? 10 : 30)
+        || (email && !await allowAttempt(db, (login ? 'credential:' : 'account:') + email, 10))) {
+        return sendError(response, request.requestId, 429);
+      }
+    } catch {
+      return sendError(response, request.requestId, 503);
+    }
+    next();
   });
   app.use((error: { status?: number }, request: Request, response: Response, _next: NextFunction) => {
     void _next;

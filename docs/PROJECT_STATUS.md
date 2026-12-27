@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [SEC-01](security/SEC01.md) · 2026-12-21
+
+The SEC-01 branch is ready for independent review. Release remains NO-GO while residual container advisories and signature readiness are open.
+
 ## [FINAL MOBILE QA REMEDIATION](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md) · 2026-12-27
 
 `freightos_mobile_responsiveness_audit` dalı (taban `2826ee7`, push/merge yapılmadı) üzerinde **5/5 Android sanal cihaz** (`small_phone`, `medium_phone`, `flagship_phone`, `medium_tablet` + **`api37_latest` Android 17 / Chrome `149.0.7827.5`**) doğrulaması tamamlandı: **`55/55` tüm uygulama rotaları** (`0 px` taşma, `0` konsol/sayfa/HTTP hatası), **`1419` keşfedilen kontrol** (`34/35` işlevsel test PASS, `0` FAIL), sürücü portalı ayrılmış kamera/dosya yükleme (`320/390/430 px`, `ov: 0`, `VIEWER` RBAC `403`), `/app/documents` WAI-ARIA `tablist`/`tab`/`tabpanel` klavye gezintisi ve `23/23` hedefli E2E (`design-lock` `0%–0.55%`) **PASS**. Fiziksel iOS/Android ve macOS/Xcode Simulator (**BLOCKED**) ile üretim kapısı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**) ayrı tutulmaktadır.
@@ -53,6 +57,58 @@ Development only. Explicitly selected empty and loaded legs require continuous t
 ## Monetization v1 · 2026-12-16
 
 Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
+
+## 2026-12-21 · [SEC-02](security/SEC02.md)
+
+Stacked identity hardening adds enrolled-factor login, session rotation, database throttling and atomic driver exchanges. Independent review pending. Production remains NO-GO. See the [open findings](security/FINDINGS.md).
+
+## 2026-12-22 · [SEC-02-FIX](security/SEC02_FIX.md)
+
+PR #57 adds offline password screening, verified authenticator replacement, strict TOTP timing, explicit session activity and sensitive-role step-up. Independent acceptance pending. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-2](security/SEC02_FIX_2.md)
+
+PR #57 addresses shared account throttling, personal MFA after membership removal and Unicode password bounds. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-3](security/SEC02_FIX_3.md)
+
+Rebuilt PostGIS and Valhalla. Local Trivy confirmed 20 new High matches reduced to zero. Independent review and CI required. Release remains blocked.
+
+## 2026-12-26 · [SEC-03](security/SEC03.md)
+
+Tenant guard, cache and export changes ready for review. Local targeted checks passed. See the stacked PR for hosted CI.
+
+## 2026-12-26 · [SEC-04](security/SEC04.md)
+
+API and browser controls implemented on codex/sec-04. Local synthetic checks passed. Hosted outcomes and independent review are tracked on the stacked PR.
+
+## 2026-12-26 · [SEC-05](security/SEC05.md)
+
+Financial integrity changes await review on the SEC-04 stack. Isolated synthetic migration and restore verified. Release remains blocked.
+
+## 2026-12-26 · [SEC-06](security/SEC06.md)
+
+File security changes await owner review. Local ClamAV and isolated DB checks passed. Release remains blocked.
+
+## 2026-12-27 · [SEC-07](security/SEC07.md)
+
+Pilot marketplace integrity controls added. Production, payments and open trading remain NO-GO.
+
+## 2026-12-27 · [SEC-08](security/SEC08.md)
+
+GPS replay and public tracking controls added. External integrations and production remain NO-GO.
+
+## 2026-12-27 · [SEC-09](security/SEC09.md)
+
+Reference deployment hardened and isolated encrypted recovery exercised. Production remains NO-GO.
+
+## 2026-12-27 · [SEC-10](security/SEC10.md)
+
+Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Production remains NO-GO.
+
+## 2026-12-27 · [SEC-11](security/FINAL_SECURITY_AUDIT.md)
+
+Independent candidate review returned security NO-GO. Synthetic contracts passed. Expanded Semgrep failed and 55 image matches remain open. Production remains NO-GO.
 
 
 ## [ADMIN-01](ADMIN-01.md) · 2026-12-24
@@ -143,3 +199,7 @@ PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalın
 ## [ADMIN-08 · Final Birleşik Admin Konsolu](ADMIN-08-REPORT.md) · 2026-12-26
 
 `codex/admin-final-console` (**PR #76**) dalında `ADMIN-01..08` zinciri konsolide edildi, **43/43** migration eşitliği korundu ve eski PR'lar (`#66`, `#69–#73`) kapatıldı. **ADMIN-08-FINAL-CLOSURE:** `operatingNetCashFlow` (`2800`/`3000` finansman giriş/geri ödemeleri ve nakit dışı dönüşümler hariç, toplam `cashFlow.netCashFlow` ve Hesap `1000` mutabakatı korunarak) SaaS `netBurnRate` / `runwayMonths` hesabına bağlandı; kurucu onayıyla PR #76 Quality CI sonrası `main` dalına squash-merge edilerek ADMIN-01..08 kapatılır. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+## 2026-12-27 · [SEC-09.5](security/SEC095.md)
+
+Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Production remains NO-GO.

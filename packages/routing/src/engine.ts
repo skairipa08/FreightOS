@@ -1596,10 +1596,10 @@ export class TruckRoutingEngine {
       ln: (finCtx?.lines ?? []).map(l => `${l.category}:${l.status}:${'unit' in l ? l.unit : ''}:${'currency' in l ? l.currency : ''}:${'unitPrice' in l ? l.unitPrice : ''}:${'quantity' in l ? l.quantity : ''}:${'source' in l && l.source ? l.source.label : ''}`).sort(),
     });
     const finDigest = deterministicDigest(rawFin).slice(0, 16);
-    const cacheKey = `${baseCacheKey}:dyn=${liveDynamicKey}:fin=${finDigest}`;
+    const cacheKey = JSON.stringify([options.tenantId, baseCacheKey, liveDynamicKey, finDigest]);
 
-    const cached = await this.cache.get(cacheKey, nowMs);
-    if (cached && !options.finance?.restrictedByRole) {
+    const cached = redact ? null : await this.cache.get(cacheKey, nowMs);
+    if (cached) {
       return {
         ...cached,
         cacheHit: true,

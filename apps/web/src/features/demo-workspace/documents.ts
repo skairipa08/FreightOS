@@ -300,7 +300,7 @@ export function demoDocuments(req: DemoRequest): unknown {
       ver.contentHash = sha256Hex(bytes);
       ver.scanStatus = 'SCAN_UNAVAILABLE';
       ver.quarantined = true;
-      ver.scanDetail = 'Demo scanner unavailable — quarantined until admin release';
+      ver.scanDetail = 'Demo scanner unavailable — clean scan required';
       doc.status = 'ACTIVE';
       doc.currentVersionNumber = ver.versionNumber;
       doc.verificationStatus = 'UNVERIFIED';
@@ -315,7 +315,7 @@ export function demoDocuments(req: DemoRequest): unknown {
     if (action === 'versions' && entryId === 'quarantine-release' && method === 'POST') {
       const ver = record(doc.versions?.find(v => v.id === detail));
       const input = quarantineReleaseInputSchema.parse(body);
-      check(ver.scanStatus !== 'INFECTED', 'INFECTED_FILE_CANNOT_BE_RELEASED');
+      check(ver.scanStatus === 'CLEAN', 'CLEAN_SCAN_REQUIRED');
       ver.quarantined = false;
       ver.quarantineReleasedAt = now;
       ver.quarantineReleasedById = actorId;
@@ -353,6 +353,8 @@ export function demoDocuments(req: DemoRequest): unknown {
 
     if (action === 'shares' && !detail && method === 'POST') {
       const input = createDocumentShareInputSchema.parse(body);
+      const latest = doc.versions?.[0];
+      check(latest?.scanStatus === 'CLEAN' && !latest.quarantined, 'QUARANTINE_BLOCKED');
       const share = {
         id: crypto.randomUUID(),
         documentId: doc.id,
@@ -381,7 +383,7 @@ export function demoDocuments(req: DemoRequest): unknown {
     if (action === 'download-token' && method === 'POST') {
       const ver = doc.versions?.[0];
       if (!ver) throw new ApiError(404, 'No version');
-      if (ver.quarantined || ver.scanStatus === 'INFECTED') {
+      if (ver.quarantined || ver.scanStatus !== 'CLEAN') {
         throw new ApiError(403, 'Quarantined file cannot be downloaded', undefined, 'QUARANTINE_BLOCKED');
       }
       const token = crypto.randomUUID();
@@ -414,6 +416,8 @@ export function demoDocuments(req: DemoRequest): unknown {
       const input = startExtractionInputSchema.parse(body);
       const ver = doc.versions?.[0];
       if (!ver) throw new ApiError(404, 'Version missing');
+      // This demo returns predefined fields only. No uploaded bytes are read.
+      if (ver.quarantined || ver.scanStatus === 'INFECTED') throw new ApiError(403, 'QUARANTINE_BLOCKED');
       if (!input.preferFixture) {
         const blockedJob: DocumentExtractionJobView = {
           id: crypto.randomUUID(),

@@ -1,3 +1,6 @@
+import { entryInput, financeCurrency, costCategory } from '@freightos/contracts';
+import { postLedgerEntryInTx } from './finance-ledger';
+import { decimal, money } from './cpie';
 import {
   BadRequestException,
   Body,
@@ -32,7 +35,7 @@ import JSZip from 'jszip';
 import { createHash, randomUUID } from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
-import { AuditLogs, AuditLogsModule } from './audit-logs';
+import { AuditLogs, AuditLogsModule, writeAudit } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess, permits } from './authorization';
 import { CONFIG, type Config } from './config';
 import { Database, DatabaseModule } from './database';
@@ -49,7 +52,8 @@ import {
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { operationConflict, OperationsStore, OperationsStoreModule } from './operations-store';
-import { LocalPrivateStorageProvider } from './storage-provider';
+import { validateFileMagicBytes } from '@freightos/documents';
+import { safeAttachmentName, ClamAvDaemonScanner, ClamAvLocalScanner, UnconfiguredMalwareScanner, LocalPrivateStorageProvider } from './storage-provider';
 import { recordMeterEvent, resolveConfiguredUnitCost } from './unit-economics';
 
 const EXPORT_RETENTION_NOTICE =
@@ -57,10 +61,23 @@ const EXPORT_RETENTION_NOTICE =
 
 const VEHICLE_KINDS = new Set(['TRACTOR', 'RIGID', 'VAN', 'TRAILER']);
 const FINANCE_TYPES = new Set(['COST', 'REVENUE', 'EXPENSE']);
-const FINANCE_CATEGORIES = new Set([
-  'FREIGHT_REVENUE', 'ACCESSORIAL_REVENUE', 'FUEL', 'TOLL', 'DRIVER_WAGE',
-  'MAINTENANCE', 'TIRE', 'INSURANCE', 'TAX', 'PARKING', 'FERRY', 'PENALTY', 'OTHER',
+const categoryAliases = new Map([
+  ['FREIGHT_REVENUE', 'FREIGHT'], ['ACCESSORIAL_REVENUE', 'EXTRA_REVENUE'],
+  ['DRIVER_WAGE', 'DRIVER'], ['MAINTENANCE', 'MAINT'], ['TIRE', 'TYRE'],
+  ['PARKING', 'PARK'], ['FERRY', 'FERRY_RAIL'],
 ]);
+
+export function importMoney(raw: unknown) {
+  const text = String(raw).trim();
+  if (text.length > 32 || (typeof raw === 'string' && /^\d{1,3}\.\d{3}$/.test(text))) return null;
+  const normalized = /^\d{1,3}(?:\.\d{3})+,\d+$/.test(text) ? text.replaceAll('.', '').replace(',', '.')
+    : /^\d{1,3}(?:,\d{3})+\.\d+$/.test(text) ? text.replaceAll(',', '')
+    : typeof raw === 'string' && /^\d{1,3}(?:\.\d{3})+$/.test(text) ? text.replaceAll('.', '')
+    : text.replace(',', '.');
+  if (!/^\d{1,7}(?:\.\d{1,6})?$/.test(normalized)) return null;
+  const result = money(decimal(normalized));
+  return result === '0.00' || result.length > 10 ? null : result;
+}
 
 async function buildSubscriptionPdfBuffer(
   organizationName: string,
@@ -168,7 +185,10 @@ function serializeExportJob(row: {
     contentHash: row.contentHash,
     attempts: row.attempts,
     maxAttempts: row.maxAttempts,
-    errorDetail: row.errorDetail,
+    // Older jobs may contain raw provider errors. Only stable public codes leave the API.
+    errorDetail: row.errorDetail === null ? null
+      : ['EXPORT_ACCESS_REVOKED', 'EXPORT_REVOKED_CLEANUP_REQUIRED'].includes(row.errorDetail)
+        ? row.errorDetail : 'EXPORT_ERROR',
     expiresAt: row.expiresAt.toISOString(),
     readyAt: row.readyAt?.toISOString() ?? null,
     downloadedAt: row.downloadedAt?.toISOString() ?? null,
@@ -236,6 +256,21 @@ export class DataPortabilityService {
   }
 
   async previewImport(request: ApiRequest, input: z.infer<typeof importPreviewRequestSchema>) {
+    const bytes = Buffer.from(input.base64Content, 'base64');
+    if (!bytes.length || bytes.length > MAX_IMPORT_FILE_BYTES || bytes.toString('base64') !== input.base64Content) {
+      throw new BadRequestException({ code: 'INVALID_FILE_SIZE' });
+    }
+    await this.store.write(request, 'dispatch', async () => {
+      if (input.dataset === 'FINANCE' && !permits(request.scope!.role, 'finance-read')) throw new ForbiddenException();
+    });
+    const mode = this.config?.documents.malwareScannerMode;
+    const scanner = mode === 'CLAMAV_DAEMON' ? new ClamAvDaemonScanner(this.config)
+      : mode === 'CLAMAV_LOCAL' ? new ClamAvLocalScanner(this.config) : new UnconfiguredMalwareScanner();
+    const result = await scanner.scan(bytes, 'application/octet-stream');
+    if (result.scanStatus !== 'CLEAN' || result.quarantined) {
+      await this.audit.denied(request);
+      throw new ForbiddenException({ code: 'CLEAN_SCAN_REQUIRED' });
+    }
     return this.store.write(request, 'dispatch', async (tx, organizationId) => {
       const canReadFinance = permits(request.scope!.role, 'finance-read');
       if (input.dataset === 'FINANCE' && !canReadFinance) throw new ForbiddenException();
@@ -250,17 +285,13 @@ export class DataPortabilityService {
         return serializeImportJob(existingJob);
       }
 
-      const bytes = Buffer.from(input.base64Content, 'base64');
-      if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMPORT_FILE_BYTES) {
-        throw new BadRequestException({ code: 'INVALID_FILE_SIZE', message: 'Dosya boyutu 1 bayt ile 5 MB arasında olmalıdır.' });
-      }
       const fileHash = sha256(bytes);
 
       let parsed;
       try {
         parsed = await parseSpreadsheetBuffer(input.fileName, bytes);
       } catch (err) {
-        const code = err instanceof Error ? err.message : 'PARSE_ERROR';
+        const code = err instanceof Error && /^[A-Z_]{3,64}$/.test(err.message) ? err.message : 'PARSE_ERROR';
         throw new BadRequestException({ code, message: 'Excel/CSV dosyası okunamadı. Şablonu kullanın.' });
       }
 
@@ -279,6 +310,7 @@ export class DataPortabilityService {
       // Preload existing tenant dedupe keys
       const seenKeys = new Set<string>();
       const tripMap = new Map<string, string>();
+      const incompleteTrips = new Set<string>();
       const vehiclePlates = new Set<string>();
       if (input.dataset === 'VEHICLES') {
         const rows = await tx.vehicle.findMany({ where: { organizationId }, select: { plate: true } });
@@ -292,10 +324,13 @@ export class DataPortabilityService {
       } else if (input.dataset === 'FINANCE') {
         const [entries, trips] = await Promise.all([
           tx.financeEntry.findMany({ where: { organizationId }, select: { kind: true, externalRef: true } }),
-          tx.trip.findMany({ where: { organizationId }, select: { id: true, reference: true } }),
+          tx.trip.findMany({ where: { organizationId }, select: { id: true, reference: true, status: true } }),
         ]);
         entries.forEach(r => { if (r.externalRef) seenKeys.add(`${r.kind}|${r.externalRef.trim().toLowerCase()}`); });
-        trips.forEach(t => tripMap.set(t.reference.trim().toUpperCase(), t.id));
+        trips.forEach(t => {
+          tripMap.set(t.reference.trim().toUpperCase(), t.id);
+          if (t.status !== 'COMPLETED') incompleteTrips.add(t.id);
+        });
       } else if (input.dataset === 'TRIPS') {
         const [trips, vehicles] = await Promise.all([
           tx.trip.findMany({ where: { organizationId }, select: { reference: true } }),
@@ -380,9 +415,11 @@ export class DataPortabilityService {
           validRows.push({ name, taxNumber, city, country, contactName, email, phone, externalCode, notes });
         } else if (input.dataset === 'FINANCE') {
           const type = pick(row.values, 'type').toUpperCase();
-          const category = pick(row.values, 'category').toUpperCase();
-          const amount = parseTurkishNumber(row.values[mapping.amount] ?? pick(row.values, 'amount'));
-          const currency = (pick(row.values, 'currency') || 'TRY').toUpperCase();
+          const rawCategory = pick(row.values, 'category').toUpperCase();
+          const category = categoryAliases.get(rawCategory) ?? rawCategory;
+          const collection = pick(row.values, 'collection').toUpperCase();
+          const amount = importMoney(row.values[mapping.amount] ?? pick(row.values, 'amount'));
+          const currency = pick(row.values, 'currency').toUpperCase();
           const entryDate = parseTurkishDate(row.values[mapping.entryDate] ?? pick(row.values, 'entryDate'));
           const description = pick(row.values, 'description');
           const reference = pick(row.values, 'reference') || null;
@@ -393,24 +430,26 @@ export class DataPortabilityService {
             continue;
           }
           const kind = type === 'REVENUE' ? 'REVENUE' : 'COST';
-          if (!FINANCE_CATEGORIES.has(category)) {
-            errors.push({ row: r, column: 'Kategori', code: 'INVALID_ENUM', message: `Geçersiz kategori: ${category}` });
+          if (kind === 'REVENUE'
+            ? !['FREIGHT', 'EXTRA_REVENUE'].includes(category) || !reference || !['PAID','UNPAID','PARTIAL'].includes(collection)
+            : !costCategory.safeParse(category).success || category === 'RISK' || collection) {
+            errors.push({ row: r, column: 'Kategori', code: 'INVALID_ENUM', message: 'Kategori ve tür uyuşmalı. Gelir için belge numarası ve tahsilat durumu zorunludur.' });
             continue;
           }
-          if (amount === null || !Number.isFinite(amount) || amount <= 0) {
+          if (amount === null) {
             errors.push({ row: r, column: 'Tutar', code: 'INVALID_NUMBER', message: 'Geçerli pozitif sayı girin (ör. 1.250,50).' });
             continue;
           }
-          if (!/^[A-Z]{3}$/.test(currency)) {
-            errors.push({ row: r, column: 'Para Birimi', code: 'INVALID_CURRENCY', message: 'Para birimi 3 harfli ISO kodu olmalıdır (ör. TRY, EUR).' });
+          if (!financeCurrency.safeParse(currency).success) {
+            errors.push({ row: r, column: 'Para Birimi', code: 'INVALID_CURRENCY', message: 'Para birimi TRY, EUR, USD veya GBP olmalıdır.' });
             continue;
           }
           if (!entryDate) {
             errors.push({ row: r, column: 'Tarih', code: 'INVALID_DATE', message: 'Tarih GG.AA.YYYY veya YYYY-AA-GG formatında olmalıdır.' });
             continue;
           }
-          if (!description) {
-            errors.push({ row: r, column: 'Aciklama', code: 'REQUIRED', message: 'Açıklama zorunludur.' });
+          if (!description || description.length > 120 || (reference && reference.length > 120)) {
+            errors.push({ row: r, column: 'Aciklama', code: 'REQUIRED', message: 'Açıklama zorunludur. Açıklama ve belge numarası en fazla 120 karakter olmalıdır.' });
             continue;
           }
           if (!tripReference) {
@@ -422,6 +461,10 @@ export class DataPortabilityService {
             errors.push({ row: r, column: 'Sefer Referansi', code: 'TRIP_NOT_FOUND', message: `Kuruluşta bu referansla sefer bulunamadı: ${tripReference}` });
             continue;
           }
+          if (incompleteTrips.has(tripId)) {
+            errors.push({ row: r, column: 'Sefer Referansi', code: 'TRIP_INCOMPLETE', message: 'Sefer tamamlanmalı.' });
+            continue;
+          }
           const dedupeKey = reference ? `${kind}|${reference.toLowerCase()}` : null;
           if (dedupeKey && seenKeys.has(dedupeKey)) {
             duplicateRows++;
@@ -429,7 +472,7 @@ export class DataPortabilityService {
             continue;
           }
           if (dedupeKey) seenKeys.add(dedupeKey);
-          validRows.push({ type: kind, kind, category, amount: amount.toFixed(2), currency, entryDate, description, reference, tripReference, tripId });
+          validRows.push({ financeVersion: 1, type: kind, kind, category, amount, collection, currency, entryDate, description, reference, tripReference, tripId });
         } else if (input.dataset === 'TRIPS') {
           const reference = pick(row.values, 'reference').toUpperCase();
           const vehiclePlate = pick(row.values, 'vehiclePlate').toUpperCase();
@@ -473,6 +516,7 @@ export class DataPortabilityService {
           status: 'PREVIEWED',
           fileName: input.fileName.slice(0, 160),
           fileHash,
+          cleanScanAt: result.scannedAt,
           idempotencyKey: input.idempotencyKey,
           mapping: mapping as Prisma.InputJsonObject,
           totalRows: parsed.rows.length,
@@ -500,6 +544,7 @@ export class DataPortabilityService {
         operationConflict('IMPORT_FAILED', 'Başarısız içe aktarma işi onaylanamaz.');
       }
 
+      if (!job.cleanScanAt) operationConflict('CLEAN_PREVIEW_REQUIRED', 'Dosyayı yeniden tarayıp önizleyin.');
       const rows = Array.isArray(job.previewRows) ? (job.previewRows as Array<Record<string, unknown>>) : [];
       let committed = 0;
 
@@ -578,36 +623,19 @@ export class DataPortabilityService {
           if (!permits(request.scope!.role, kind === 'REVENUE' ? 'finance-revenue' : 'finance-cost')) {
             throw new ForbiddenException();
           }
-          const externalRef = r.reference ? String(r.reference) : null;
-          if (externalRef) {
-            const dup = await tx.financeEntry.findUnique({
-              where: { organizationId_kind_externalRef: { organizationId, kind, externalRef } },
-              select: { id: true },
-            });
-            if (dup) {
-              operationConflict('FINANCE_DUPLICATE_REF', `Belge numarası zaten kayıtlı: ${externalRef}`);
-            }
-          }
-          await tx.financeEntry.create({
-            data: {
-              id: randomUUID(),
-              organizationId,
-              tripId: String(r.tripId),
-              kind,
-              category: String(r.category),
-              currency: String(r.currency),
-              amount: String(r.amount),
-              transactionOn: new Date(`${String(r.entryDate)}T00:00:00Z`),
-              externalRef,
-              actorId: request.scope!.userId,
-              details: {
-                source: 'EXCEL_IMPORT',
-                importJobId: job.id,
-                description: String(r.description ?? ''),
-                tripReference: r.tripReference ? String(r.tripReference) : null,
-              },
-            },
+          if (r.financeVersion !== 1) throw new ConflictException({ code: 'FINANCE_PREVIEW_REQUIRED' });
+          const parsed = entryInput.safeParse({
+            id: randomUUID(), category: r.category, currency: r.currency, quantity: '1',
+            unit: 'entry', unitPrice: r.amount, transactionOn: r.entryDate,
+            description: r.description, externalRef: r.reference ?? undefined,
+            collection: r.collection || undefined,
+            source: { label: 'EXCEL_IMPORT/' + job.id, evidence: 'C' },
           });
+          if (!parsed.success || !decimal(parsed.data.unitPrice).gt(0)) {
+            throw new ConflictException({ code: 'FINANCE_PREVIEW_REQUIRED' });
+          }
+          await postLedgerEntryInTx({ tx, request, audit: this.audit, organizationId,
+            tripId: String(r.tripId), kind, input: parsed.data });
           committed++;
         }
       } else if (job.dataset === 'TRIPS') {
@@ -618,7 +646,7 @@ export class DataPortabilityService {
       }
 
       const updated = await tx.dataImportJob.update({
-        where: { id: job.id },
+        where: { id: job.id, organizationId },
         data: { status: 'COMMITTED', committedRows: committed, committedAt: new Date() },
       });
       await this.audit.record(request, 'DATA_IMPORT_COMMITTED', { resourceId: job.id }, tx);
@@ -658,6 +686,7 @@ export class DataPortabilityService {
           organizationId,
           requestedById: request.scope!.userId,
           trustRequestId: input.trustRequestId ?? null,
+          includeDocuments: input.includeDocuments,
           status: 'QUEUED',
           expiresAt: new Date(Date.now() + input.ttlHours * 3_600_000),
         },
@@ -711,7 +740,7 @@ export class DataPortabilityService {
     });
 
     setImmediate(() => {
-      void this.processExportJob(job.id, job.organizationId, true, { recheckAfterInFlight: true });
+      void this.processExportJob(job.id, job.organizationId, job.includeDocuments, { recheckAfterInFlight: true });
     });
     return serializeExportJob(job);
   }
@@ -781,7 +810,16 @@ export class DataPortabilityService {
     const storageKey = `org/${organizationId}/exports/${job.id}-a${expectedAttempt}.zip`;
     let writtenToStorage = false;
 
+    const revoked = new Error('EXPORT_ACCESS_REVOKED');
+    const requireRequester = async (db: Pick<Prisma.TransactionClient, 'organizationMembership'>) => {
+      const member = await db.organizationMembership.findFirst({
+        where: { userId: job.requestedById, organizationId, user: { disabledAt: null } },
+        select: { role: true },
+      });
+      if (!member || !permits(member.role, 'team')) throw revoked;
+    };
     try {
+      await requireRequester(this.db);
       const [org, vehicles, drivers, trips, customers, financeEntries, estimates, billingEntries, documents] =
         await Promise.all([
           this.db.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { id: true, name: true } }),
@@ -792,7 +830,7 @@ export class DataPortabilityService {
           this.db.financeEntry.findMany({ where: { organizationId }, orderBy: { transactionOn: 'desc' }, take: 5000 }),
           this.db.financialEstimate.findMany({ where: { organizationId }, orderBy: { createdAt: 'desc' }, take: 5000 }),
           this.db.billingEntry.findMany({ where: { organizationId }, orderBy: { createdAt: 'desc' }, take: 1000 }),
-          includeDocuments
+          includeDocuments && job.includeDocuments
             ? this.db.document.findMany({
                 where: { organizationId, status: { in: ['ACTIVE', 'ARCHIVED'] }, anonymizedAt: null },
                 include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
@@ -805,7 +843,10 @@ export class DataPortabilityService {
       const files: DataExportManifest['files'] = [];
       const excludedDocuments: DataExportManifest['excludedDocuments'] = [];
 
+      let remaining = 48 * 1024 * 1024;
       const addFile = (path: string, buf: Buffer, rowCount?: number) => {
+        if (buf.length > remaining || zip.file(path)) throw new Error('EXPORT_LIMIT');
+        remaining -= buf.length;
         zip.file(path, buf);
         files.push({ path, sha256: sha256(buf), sizeBytes: buf.byteLength, ...(rowCount !== undefined ? { rowCount } : {}) });
       };
@@ -910,14 +951,17 @@ export class DataPortabilityService {
       for (const doc of documents) {
         const v = doc.versions[0];
         if (!v) continue;
-        if (v.quarantined || v.scanStatus === 'INFECTED') {
+        if (v.quarantined || v.scanStatus !== 'CLEAN' || !v.storageKey.startsWith(`org/${organizationId}/`)) {
           excludedDocuments.push({ documentId: doc.id, reason: 'QUARANTINED_OR_UNSCANNED' });
           continue;
         }
         try {
+          if (v.sizeBytes > remaining || v.sizeBytes > 10 * 1024 * 1024) throw new Error('EXPORT_LIMIT');
           const docBytes = await this.storage.get(v.storageKey);
-          const safeName = v.originalFileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
-          addFile(`Belgeler/${doc.category}-${doc.id.slice(0, 8)}-${safeName}`, docBytes);
+          if (docBytes.length !== v.sizeBytes || sha256(docBytes) !== v.contentHash
+            || !validateFileMagicBytes(docBytes, v.mimeType).valid) throw new Error('DOCUMENT_INTEGRITY');
+          const safeName = safeAttachmentName(v.originalFileName, v.mimeType);
+          addFile(`Belgeler/${doc.category}-${doc.id}-${safeName}`, docBytes);
         } catch {
           excludedDocuments.push({ documentId: doc.id, reason: 'FILE_UNAVAILABLE' });
         }
@@ -936,10 +980,12 @@ export class DataPortabilityService {
 
       const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
       const fileName = `freightos-disa-aktarim-${organizationId.slice(0, 8)}-${job.id.slice(0, 8)}.zip`;
+      await requireRequester(this.db);
       await this.storage.put(storageKey, zipBuf, 'application/zip');
       writtenToStorage = true;
 
       const committed = await this.db.$transaction(async tx => {
+        await requireRequester(tx);
         const finalized = await tx.dataExportJob.updateMany({
           where: { id: job.id, organizationId, status: 'PROCESSING', attempts: expectedAttempt },
           data: {
@@ -971,14 +1017,13 @@ export class DataPortabilityService {
           sourceDate: new Date().toISOString(),
           isSharedOverhead: false,
         });
-        await tx.auditLog.create({
-          data: {
-            action: 'DATA_EXPORT_READY',
-            requestId: randomUUID(),
-            organizationId,
-            actorId: job.requestedById,
-            resourceId: job.id,
-          },
+        const eventId = randomUUID();
+        await writeAudit(tx, {
+          action: 'DATA_EXPORT_READY',
+          requestId: eventId,
+          organizationId,
+          actorId: job.requestedById,
+          resourceId: job.id,
         });
         return true;
       });
@@ -987,8 +1032,17 @@ export class DataPortabilityService {
         await this.storage.delete(storageKey).catch(() => undefined);
       }
     } catch (err) {
-      const detail = err instanceof Error ? err.message.slice(0, 480) : 'EXPORT_ERROR';
-      let canDeleteArchive = writtenToStorage;
+      let detail = err === revoked ? 'EXPORT_ACCESS_REVOKED' : 'EXPORT_ERROR';
+      // Only this worker owns the path while PROCESSING. A failed final
+      // membership check rolls back publication before cleanup and retry.
+      if (writtenToStorage && err === revoked) {
+        try {
+          await this.storage.delete(storageKey);
+        } catch {
+          detail = 'EXPORT_REVOKED_CLEANUP_REQUIRED';
+        }
+      }
+      let canDeleteArchive = writtenToStorage && err !== revoked;
       try {
         await this.db.$transaction(async tx => {
           const failed = await tx.dataExportJob.updateMany({
@@ -1005,14 +1059,12 @@ export class DataPortabilityService {
             }
             return;
           }
-          await tx.auditLog.create({
-            data: {
-              action: 'DATA_EXPORT_FAILED',
-              requestId: randomUUID(),
-              organizationId,
-              actorId: job.requestedById,
-              resourceId: job.id,
-            },
+          await writeAudit(tx, {
+            action: 'DATA_EXPORT_FAILED',
+            requestId: randomUUID(),
+            organizationId,
+            actorId: job.requestedById,
+            resourceId: job.id,
           });
         });
       } catch {
@@ -1028,7 +1080,11 @@ export class DataPortabilityService {
   async downloadExport(request: ApiRequest, jobId: string, response: Response) {
     const organizationId = request.scope!.organizationId;
     const job = await this.db.dataExportJob.findFirst({ where: { id: jobId, organizationId } });
-    if (!job || !job.storageKey || !job.fileName) throw new NotFoundException();
+    const prefix = `org/${organizationId}/exports/${jobId}`;
+    if (!job || !job.fileName || (job.storageKey !== `${prefix}.zip`
+      && job.storageKey !== `${prefix}-a${job.attempts}.zip`)) {
+      throw new NotFoundException();
+    }
     if (job.status !== 'READY') {
       operationConflict('EXPORT_NOT_READY', 'Dışa aktarma arşivi henüz hazır değil.');
     }
@@ -1036,9 +1092,14 @@ export class DataPortabilityService {
       operationConflict('EXPORT_EXPIRED', 'Dışa aktarma arşivinin indirme süresi dolmuş.');
     }
     const bytes = await this.storage.get(job.storageKey);
-    await this.db.$transaction(async tx => {
+    if (bytes.length !== job.sizeBytes || sha256(bytes) !== job.contentHash) {
+      await this.audit.denied(request, jobId);
+      throw new ForbiddenException({ code: 'EXPORT_INTEGRITY_FAILED' });
+    }
+    await this.store.write(request, 'team', async tx => {
       await tx.dataExportJob.update({
-        where: { id: job.id },
+        where: { id: job.id, organizationId, status: 'READY', contentHash: job.contentHash,
+          expiresAt: { gt: new Date() } },
         data: { downloadedAt: new Date(), downloadCount: { increment: 1 } },
       });
       await this.audit.record(request, 'DATA_EXPORT_DOWNLOADED', { resourceId: job.id }, tx);

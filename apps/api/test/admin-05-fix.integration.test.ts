@@ -423,6 +423,7 @@ test('ADMIN-05-FIX..FIX8: F01..F33 deterministic regressions', async (t) => {
     const missingDsCfg = readConfig({
       ...baseEnv,
       ROUTING_PRIMARY_PROVIDER: 'CUSTOM',
+      VALHALLA_PORT: String(port),
       CUSTOM_ROUTING_BASE_URL: `http://127.0.0.1:${port}`,
       CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY: goodGateway,
       CUSTOM_ROUTING_EXPECTED_DATASET_CHECKSUM: VALID_SHA,

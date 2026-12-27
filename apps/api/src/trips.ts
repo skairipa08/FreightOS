@@ -1,3 +1,4 @@
+import { providerJson } from '@freightos/routing';
 import { enforce } from './billing-policy';
 import { routeCalculateResponseSchema, tripProgress, locationUpdate, tripLocation, type LocationUpdate } from '@freightos/contracts';
 import { locationAccess, TripLocations } from './trip-location';
@@ -51,11 +52,11 @@ class Trips {
     if (!row) throw new NotFoundException();
     const canShare = locationAccess(organizationId, row.driverId, userId, permits(role, 'dispatch'), !!update);
     const key = [organizationId, id, row.vehicleId, row.driverId].join(':');
-    if (update) this.positions.update(key, userId, update);
-    const fix = this.positions.read(key);
+    if (update) await this.positions.ingest(this.store.db, id, key, userId, update);
+    const fix = await this.positions.current(this.store.db, id, key);
     const progress = fix && this.config?.routing.customBaseUrl === 'http://127.0.0.1:8077'
       ? await this.progress(organizationId, id, row.vehicleId, fix) : null;
-    const latest = this.positions.read(key);
+    const latest = await this.positions.current(this.store.db, id, key);
     return { canShare, fix: latest, progress: latest === fix ? progress : null };
   }
 
@@ -73,7 +74,7 @@ class Trips {
         signal: AbortSignal.timeout(3000),
         body: JSON.stringify({ fix, profile: route?.vehicleProfile, geometry: selected.legs[0].geometry }),
       });
-      return response.ok ? tripProgress.safeParse(await response.json()).data ?? null : null;
+      return response.ok ? tripProgress.safeParse(await providerJson(response, 4096)).data ?? null : null;
     } catch { return null; }
   }
 

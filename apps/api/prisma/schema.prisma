@@ -305,6 +305,14 @@ model OrganizationMembership {
   @@index([organizationId])
 }
 
+model IdentityLimit {
+  key String @id @db.Char(64)
+  expiresAt DateTime @db.Timestamptz(3)
+  attempts Int
+
+  @@index([expiresAt])
+}
+
 model Session {
   id        String    @id @default(uuid()) @db.Uuid
   tokenHash String    @unique @db.Char(64)
@@ -341,7 +349,7 @@ model FreightListing {
 
   estimates          FinancialEstimate[]
   trips              Trip[]
-  marketListing      MarketplaceListing?
+  marketListings     MarketplaceListing[]
   marketBooking      TransportBooking?
   routeSnapshots     RouteSnapshot[]
   cmrDocuments       CmrDocument[]
@@ -418,7 +426,7 @@ model MarketplaceListing {
   matchingSnapshots MatchingSnapshot[]
   routeSnapshots  RouteSnapshot[]
 
-  @@unique([organizationId, freightId])
+  // Partial unique index for non-cancelled freight links in 202612270001_market_evidence.
   @@index([organizationId, publishedAt], map: "billing_publications")
   @@index([organizationId, status, createdAt])
   @@index([recipientId, status, deadline])
@@ -437,6 +445,7 @@ model MarketListingRevision {
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
 
   @@id([listingId, version])
+  @@index([actorId, createdAt])
 }
 
 model FreightBid {
@@ -477,6 +486,7 @@ model MarketBidRevision {
   createdAt      DateTime @default(now()) @db.Timestamptz(3)
 
   @@id([bidId, version])
+  @@index([actorId, createdAt])
 }
 
 model MarketBidEvent {
@@ -803,6 +813,7 @@ enum TripStatus {
 }
 
 model Trip {
+  locationCursor TripLocationCursor?
   manifest SharedPlan?
   id               String         @id @default(uuid()) @db.Uuid
   organizationId   String         @db.Uuid
@@ -2516,6 +2527,7 @@ model DataImportJob {
   status         ImportJobStatus   @default(PREVIEWED)
   fileName       String            @db.VarChar(160)
   fileHash       String            @db.Char(64)
+  cleanScanAt    DateTime?         @db.Timestamptz(3)
   idempotencyKey String            @db.VarChar(160)
   mapping        Json              @default("{}")
   totalRows      Int               @default(0)
@@ -2540,6 +2552,7 @@ model DataExportJob {
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   requestedById  String          @db.Uuid
   trustRequestId String?         @db.Uuid
+  includeDocuments Boolean       @default(false)
   status         ExportJobStatus @default(QUEUED)
   storageKey     String?         @db.VarChar(256)
   fileName       String?         @db.VarChar(160)
@@ -2651,6 +2664,7 @@ model ReceivablePayment {
   fxRate         Decimal?          @db.Decimal(18, 8)
   fxRateDate     DateTime?         @db.Date
   fxSource       String?           @db.VarChar(80)
+  fxAutoResolved Boolean           @default(false)
   fxDifference   Decimal?          @db.Decimal(20, 4)
   note           String?           @db.VarChar(240)
   recordedById   String            @db.Uuid
@@ -3010,6 +3024,16 @@ model TrafficObservationRecord {
   @@unique([provider, observationKey])
   @@index([observationKind, observedAt(sort: Desc)])
   @@index([region, observedAt(sort: Desc)])
+}
+
+// One replay watermark per trip. Coordinates remain ephemeral.
+model TripLocationCursor {
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tripId String @id @db.Uuid
+  sessionDigest String @db.Char(64)
+  retired String[] @default([])
+  recordedAt DateTime @db.Timestamptz(3)
+  stopped Boolean
 }
 
 model RecurringLoadTemplateRecord {

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fixtureAccount } from './fixture-account';
+import { withCleanScan } from './clean-scanner';
 
 const screenshots = process.env.SPRINT10_SCREENSHOTS === 'true';
 test.use({ actionTimeout: 12_000, locale: 'tr-TR', timezoneId: 'Europe/Istanbul', reducedMotion: 'reduce' });
@@ -340,10 +341,15 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     const releaseForm = detailDialog.locator('form').filter({ hasText: 'Release Quarantine' });
     await releaseForm.getByRole('checkbox', { name: /I acknowledge this file has not passed automated malware scanning/i }).check();
     await releaseForm.getByLabel('Reason', { exact: true }).fill('Reviewed valid diesel PDF invoice');
-    await releaseForm.getByRole('button', { name: 'Release Quarantine (OWNER/ADMIN)', exact: true }).click();
-    await expect(detailDialog).toContainText('Quarantine Released (Unscanned)');
-    await expect(detailDialog).toContainText('Scanner Unavailable');
-    await expect(detailDialog).not.toContainText('Clean');
+    // Only the exact synthetic invoice may receive a clean response after the initial outage.
+    await withCleanScan(invoicePdfBuffer, async () => {
+      await releaseForm.getByRole('button', { name: 'Release Quarantine (OWNER/ADMIN)', exact: true }).click();
+      await expect(detailDialog).toContainText('Clean');
+      await expect(releaseForm).toHaveCount(0);
+    });
+    await expect(detailDialog).not.toContainText('Scanner Unavailable');
+    await expect(detailDialog).not.toContainText('Quarantine Released (Unscanned)');
+    await expect(detailDialog.getByText('Clean', { exact: true })).toHaveCount(2);
 
     // Download now succeeds
     const downloadPromise = page.waitForEvent('download');
@@ -571,7 +577,9 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
         localStorage.setItem('freightos-account-language', 'en');
       });
       await trackPage.setViewportSize({ width: 1280, height: 900 });
-      await trackPage.goto(`/track/${trackCreated.token}`);
+      const lookup = trackPage.waitForRequest(req => req.url().endsWith('/api/v1/tracking/view'));
+      await trackPage.goto(`/track#token=${trackCreated.token}`);
+      expect((await lookup).method()).toBe('POST');
       const pubView = trackPage.getByTestId('tracking-public-view');
       await expect(pubView).toBeVisible();
       await expect(pubView).toContainText(trip2.reference);

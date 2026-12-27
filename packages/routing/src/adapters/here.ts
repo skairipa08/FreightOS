@@ -1,3 +1,4 @@
+import { providerJson } from '../provider-json';
 import type {
   ProviderCapability,
   ResolvedLocation,
@@ -113,7 +114,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
     url.searchParams.set('limit', '5');
     url.searchParams.set('apiKey', apiKey);
 
-    const res = await this.fetcher(url.toString(), { signal });
+    const res = await this.fetcher(url.toString(), { signal, redirect: 'error' });
     if (res.status === 401 || res.status === 403) {
       throw new RoutingProviderError('AUTH_ERROR', 'HERE', 'HERE geocoding authentication failed', false, res.status);
     }
@@ -124,7 +125,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
       throw new RoutingProviderError('UPSTREAM_ERROR', 'HERE', `HERE geocode HTTP ${res.status}`, true, res.status);
     }
 
-    const payload = (await res.json()) as {
+    const payload = (await providerJson(res)) as {
       items?: Array<{
         id: string;
         title: string;
@@ -229,7 +230,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
     params.set('apiKey', apiKey);
     url.search = params.toString();
 
-    const res = await this.fetcher(url.toString(), { signal });
+    const res = await this.fetcher(url.toString(), { signal, redirect: 'error' });
     if (res.status === 401 || res.status === 403) {
       throw new RoutingProviderError('AUTH_ERROR', 'HERE', 'HERE routing authentication failed', false, res.status);
     }
@@ -240,7 +241,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
       throw new RoutingProviderError('UPSTREAM_ERROR', 'HERE', `HERE routing HTTP ${res.status}`, true, res.status);
     }
 
-    const body = (await res.json()) as {
+    const body = (await providerJson(res)) as {
       routes?: Array<{
         id?: string;
         sections?: Array<{
@@ -417,6 +418,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
     const url = new URL(this.matrixUrl);
     url.searchParams.set('apiKey', apiKey);
     const res = await this.fetcher(url.toString(), {
+      redirect: 'error',
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -431,7 +433,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
     if (!res.ok) {
       throw new RoutingProviderError(res.status === 429 ? 'RATE_LIMITED' : 'UPSTREAM_ERROR', 'HERE', `HERE matrix HTTP ${res.status}`, true, res.status);
     }
-    const body = (await res.json()) as {
+    const body = (await providerJson(res)) as {
       matrix?: { travelTimes?: number[]; distances?: number[]; numOrigins?: number; numDestinations?: number };
     };
     const numDest = body.matrix?.numDestinations ?? destinations.length;

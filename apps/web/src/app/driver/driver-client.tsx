@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-fetch';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   DriverLinkEventType,
@@ -96,7 +97,7 @@ export function DriverPortalClient({ token }: { token: string }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/driver-portal/exchange`, {
+      const res = await apiFetch(`${API_BASE}/driver-portal/exchange`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -116,7 +117,7 @@ export function DriverPortalClient({ token }: { token: string }) {
   }, [token]);
 
   const refreshSession = useCallback(async () => {
-    const res = await fetch(`${API_BASE}/driver-portal/session`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/driver-portal/session`, { credentials: 'include' });
     if (res.ok) {
       setSession(await res.json() as DriverPortalSessionState);
     }
@@ -151,7 +152,7 @@ export function DriverPortalClient({ token }: { token: string }) {
       : item.kind === 'UPLOAD'
         ? '/driver-portal/documents'
         : '/driver-portal/delivery-proof';
-    const res = await fetch(`${API_BASE}${endpoint}`, {
+    const res = await apiFetch(`${API_BASE}${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',

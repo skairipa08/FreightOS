@@ -123,7 +123,7 @@ async function cleanInstall() {
     const corrIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
     assert.equal(corrIdx.length, 1);
-    console.log('Tüm 49 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
+    console.log('Tüm 56 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
   });
 }
 
@@ -366,7 +366,29 @@ async function verify() {
     console.log('35. -> 36. migration yükseltmesi tarihsel fatura paidAmount değerini korudu ve sahte ödeme tarihi üretmedi.');
   });
 
-  // Verify upgrading from origin/main (43 migrations, incl. 9 Admin migrations) -> 46 migrations (adding 3 Finance migrations).
+  // Verify the actual 49-migration main branch before applying the security stack.
+  await withIsolatedDatabase('freightos_sec95', async (url, db) => {
+    const security = new Set(['202612210001_identity_limits', '202612260001_finance_integrity',
+      '202612260002_export_scope', '202612270001_market_evidence', '202612270002_location_cursor',
+      '202612310005_receivable_fx_origin', '202612310006_aggregate_login_metrics']);
+    const stage = mkdtempSync(join(tmpdir(), 'freightos-sec95-'));
+    mkdirSync(join(stage, 'migrations'));
+    cpSync(join(source, 'schema.prisma'), join(stage, 'schema.prisma'));
+    for (const name of require('node:fs').readdirSync(join(source, 'migrations'))) {
+      if (!security.has(name)) cpSync(join(source, 'migrations', name), join(stage, 'migrations', name), { recursive: true });
+    }
+    deploy(url, join(stage, 'schema.prisma'));
+    const count = async () => (await db.$queryRaw`SELECT count(*)::int AS n FROM "_prisma_migrations"
+      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`)[0].n;
+    assert.equal(await count(), 49);
+    const id = randomUUID();
+    await db.organization.create({ data: { id, name: 'Synthetic SEC95', currency: 'EUR' } });
+    deploy(url, join(source, 'schema.prisma'));
+    assert.equal(await count(), 56);
+    assert.equal((await db.organization.findUniqueOrThrow({ where: { id } })).currency, 'EUR');
+    console.log('SEC-09.5 main 49 -> integrated 56 migrations passed');
+  });
+  // Preserve the historical pre-finance upgrade scenario.
   await withIsolatedDatabase('freightos_main_to_fic', async (url, mDb) => {
     const { readdirSync } = require('node:fs');
     const mScratch = mkdtempSync(join(tmpdir(), 'freightos-main-fic-'));
@@ -410,7 +432,7 @@ async function verify() {
     const rfIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'DocumentInvoicePaymentRefund_organizationId_requestKey_key'`;
     assert.equal(rfIdx.length, 1);
-    console.log('origin/main (43 migration) -> Finance Intelligence Center (49 migration) yükseltmesi başarılı.');
+    console.log('Pre-finance with security -> Finance Intelligence Center yükseltmesi başarılı.');
   });
 }
 

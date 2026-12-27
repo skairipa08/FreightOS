@@ -6,6 +6,7 @@ services:
       context: ../..
       dockerfile: infrastructure/valhalla/Dockerfile
     image: freightos/valhalla-gateway:3.9.3
+    pull_policy: build
     restart: unless-stopped
     ports:
       # Loopback-only binding: never expose publicly without TLS + API gateway + auth.

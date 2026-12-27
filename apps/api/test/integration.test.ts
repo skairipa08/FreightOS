@@ -1,10 +1,16 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { authorizationMatrix } from './authorization-matrix';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createApp } from '../src/app';
+import { Memberships } from '../src/memberships';
 import { Database } from '../src/database';
+import { UnconfiguredMalwareScanner } from '../src/storage-provider';
+import { buildXlsxBuffer } from '../src/data-portability-helpers';
 import supertest from 'supertest';
-import { errorSchema, freightSchema, identitySchema, organizationsPageSchema } from '@freightos/contracts';
+import { dataImportJobViewSchema, errorSchema, freightSchema, identitySchema, organizationsPageSchema } from '@freightos/contracts';
 
 const origin = 'http://127.0.0.1:3102';
 const api = '/api/v1';
@@ -24,6 +30,10 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
   let app = await createApp();
   await app.listen(0, '127.0.0.1');
   t.after(async () => { await app.close(); });
+  await t.test('SEC-03 registered controller permissions match the reviewed matrix', () => {
+    const path = resolve(__dirname, '../../../../docs/security/SEC03_MATRIX.tsv');
+    assert.equal(authorizationMatrix(app), readFileSync(path, 'utf8').replace(/\r\n/g, '\n'));
+  });
   let db = app.get(Database);
   let server = supertest(app.getHttpServer());
 
@@ -65,6 +75,9 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     }
     const [result] = await db.$queryRaw<Array<{ version: string }>>`SELECT version()`;
     assert.match(result.version, /^PostgreSQL /);
+    const fixture = "O'Neil & Łódź";
+    const [bound] = await db.$queryRaw<Array<{ label: string }>>`SELECT ${fixture}::text AS label`;
+    assert.equal(bound.label, fixture);
     const migrations = await db.$queryRaw<Array<{ migration_name: string }>>`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`;
     assert.ok(migrations.some(row => row.migration_name === '202612080001_foundation'));
     assert.equal(await db.user.count({ where: { email: { endsWith: '.example.test' } } }), 5);
@@ -100,6 +113,22 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     assert.ok(docsBody.components.securitySchemes.session);
   });
 
+  await t.test('SEC-04 origin policy, request limits and generic validation errors', async () => {
+    const endpoint = api + '/organizations';
+    const preflight = (site: string) => server.options(endpoint)
+      .set('Origin', site).set('Access-Control-Request-Method', 'GET');
+    const allowed = await preflight(origin).expect(204);
+    assert.equal(allowed.headers['access-control-allow-origin'], origin);
+    assert.equal(allowed.headers['access-control-allow-credentials'], 'true');
+    const denied = await preflight('https://other.example.test');
+    assert.equal(denied.headers['access-control-allow-origin'], undefined);
+    await server.post(api + '/auth/logout').expect(403);
+    const excessive = await server.get(endpoint + '?' + 'item=1&'.repeat(101)).expect(400);
+    assert.equal(excessive.headers['cache-control'], 'no-store');
+    assert.equal(errorSchema.parse(excessive.body).code, 'INVALID_REQUEST');
+    await server.get(endpoint).expect(401);
+  });
+
   await t.test('giriş, rol ve organizasyon sınırları', async () => {
     northCookie = await login(ownerEmail);
     southCookie = await login('owner@south.example.test');
@@ -113,6 +142,45 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     await server.get(api + '/organizations/' + north).set('Cookie', southCookie).expect(404);
     await server.post(api + '/freight-listings').set('Cookie', viewerCookie).set('Origin', origin)
       .set('X-Organization-Id', north).send(input).expect(403);
+  });
+
+  await t.test('concurrent XLSX previews isolate tenant state and reject an invalid workbook', async t => {
+    const imports = api + '/data-portability/imports';
+    const bytes = await buildXlsxBuffer('Customers', [{ key: 'name', header: 'Unvan' }], [{ name: 'Synthetic Freighter' }]);
+    const request = {
+      dataset: 'CUSTOMERS',
+      fileName: 'customers.xlsx',
+      base64Content: bytes.toString('base64'),
+      idempotencyKey: randomUUID(),
+    };
+    const preview = (cookie: string, scope: string) => server.post(imports + '/preview')
+      .set('Origin', origin).set('Cookie', cookie).set('X-Organization-Id', scope);
+    const organizations = { organizationId: { in: [north, south] } };
+    const before = await db.customerRecord.count({ where: organizations });
+    await preview(northCookie, north).send(request).expect(403);
+    assert.equal(await db.dataImportJob.count({ where: { idempotencyKey: request.idempotencyKey } }), 0);
+    t.mock.method(UnconfiguredMalwareScanner.prototype, 'scan', async (input: Uint8Array) => {
+      const payload = Buffer.from(input);
+      assert.ok(payload.equals(bytes) || payload.equals(bytes.subarray(0, 60)));
+      return { scanStatus: 'CLEAN', quarantined: false, detail: 'Synthetic XLSX', scannedAt: new Date() };
+    });
+    const [first, second] = await Promise.all([
+      preview(northCookie, north).send(request).expect(201),
+      preview(southCookie, south).send(request).expect(201),
+      preview(northCookie, north).send({
+        ...request,
+        base64Content: bytes.subarray(0, 60).toString('base64'),
+        idempotencyKey: randomUUID(),
+      }).expect(400),
+    ]);
+    const northJob = dataImportJobViewSchema.parse(first.body);
+    const southJob = dataImportJobViewSchema.parse(second.body);
+    assert.equal(northJob.validRows, 1);
+    assert.equal(southJob.validRows, 1);
+    assert.notEqual(northJob.id, southJob.id);
+    await server.get(imports + '/' + northJob.id).set('Cookie', southCookie).set('X-Organization-Id', south).expect(404);
+    await server.get(imports + '/' + southJob.id).set('Cookie', northCookie).set('X-Organization-Id', north).expect(404);
+    assert.equal(await db.customerRecord.count({ where: organizations }), before);
   });
 
   await t.test('yük doğrulaması, oluşturma, okuma, düzenleme ve sürüm çakışması', async () => {
@@ -165,6 +233,54 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     const stored = await db.freightListing.findUniqueOrThrow({ where: { id } });
     assert.equal(stored.cargo, cargo);
     assert.equal(stored.status, 'ACTIVE');
+  });
+
+  await t.test('SEC-03 resolves roles per organization and revokes access on the same session', async t => {
+    const user = await db.user.findUniqueOrThrow({ where: { email: 'owner@south.example.test' } });
+    const key = { userId: user.id, organizationId: north };
+    const where = { userId_organizationId: key };
+    const listings = api + '/freight-listings';
+    const read = (org: string) => server.get(listings + '?search=' + encodeURIComponent(cargo))
+      .set('Cookie', southCookie).set('X-Organization-Id', org);
+    const write = () => server.post(listings).set('Cookie', southCookie).set('Origin', origin)
+      .set('X-Organization-Id', north).send(input);
+    await read(north).expect(404);
+    const integrated = (path: string) => server.get(api + path)
+      .set('Cookie', southCookie).set('X-Organization-Id', north);
+    for (const path of ['/finance/context', '/admin/founder-analytics', '/ops-assistant/exceptions',
+      '/driver-marketplace/profiles', '/recurring-loads']) await integrated(path).expect(404);
+    await db.organizationMembership.create({ data: { ...key, role: 'VIEWER' } });
+    t.after(async () => { await db.organizationMembership.deleteMany({ where: key }); });
+    const [shared, own] = await Promise.all([read(north).expect(200), read(south).expect(200)]);
+    assert.equal(shared.body.total, 2);
+    assert.equal(own.body.total, 0);
+    await write().expect(403);
+    await integrated('/admin/founder-analytics').expect(403);
+    await integrated('/finance/fleet/export').expect(403);
+    await db.organizationMembership.update({ where, data: { role: 'ACCOUNTANT' } });
+    const finance = (await integrated('/finance/context').expect(200)).body;
+    assert.equal(finance.canExport, true);
+    assert.equal(finance.canCorrect, false);
+    await integrated('/admin/founder-analytics').expect(403);
+    await db.organizationMembership.update({ where, data: { role: 'DISPATCHER' } });
+    const memberships = app.get(Memberships);
+    const lookup = memberships.role.bind(memberships);
+    const change = t.mock.method(memberships, 'role', async (uid: string, org: string) => {
+      const role = await lookup(uid, org);
+      if (uid === user.id && org === north && role === 'DISPATCHER') {
+        await db.organizationMembership.update({ where, data: { role: 'VIEWER' } });
+      }
+      return role;
+    });
+    try {
+      await write().expect(404);
+    } finally {
+      change.mock.restore();
+    }
+    await write().expect(403);
+    assert.equal((await read(north).expect(200)).body.total, 2);
+    await db.organizationMembership.delete({ where });
+    await Promise.all([read(north).expect(404), write().expect(404), read(south).expect(200)]);
   });
 
   await t.test('API yeniden başlatıldığında kayıt ve oturum kalıcıdır; arşiv ve audit atomiktir', async () => {

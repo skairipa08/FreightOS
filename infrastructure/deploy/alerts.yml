@@ -29,12 +29,12 @@ groups:
           description: "Belge yüklemeleri fail-closed karantina modunda bekletilecektir."
 
       - alert: FreightOSBackupStale
-        expr: (time() - freightos_last_backup_timestamp_seconds) > 93600
+        expr: absent(freightos_last_backup_timestamp_seconds) or (time() - freightos_last_backup_timestamp_seconds) > 82800
         for: 15m
         labels:
           severity: warning
         annotations:
-          summary: "Son başarılı yedekleme 26 saati aştı"
+          summary: "Yedekleme ölçümü eksik veya 23 saatten eski"
           description: "Otomatik yedekleme görevi ve hedef disk durumu kontrol edilmelidir."
 
       - alert: FreightOSDiskSpaceLow

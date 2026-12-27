@@ -600,63 +600,9 @@ export class AdminFounderAnalyticsController {
         ORDER BY 1
       `) as Array<{ month: string; new_driver_profiles: number }>;
 
-      const mauByMonth = (await tx.$queryRaw`
-        SELECT
-          to_char(date_trunc('month', l."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
-          count(DISTINCT l."actorId")::int AS mau
-        FROM "AuditLog" l
-        WHERE l.action::text = 'LOGIN_SUCCEEDED'
-          AND l."actorId" IS NOT NULL
-          AND NOT (l."actorId"::text = ANY(${internalArr}::text[]))
-          AND l."createdAt" >= ${monthsStartDate}::date
-          AND l."createdAt" < (${monthsEndDate}::date + 1)
-          AND (
-            ${seg} = 'ALL'
-            OR EXISTS (
-              SELECT 1 FROM "OrganizationMembership" sm
-              JOIN "Organization" so ON so.id = sm."organizationId"
-              WHERE sm."userId" = l."actorId"
-                AND (
-                  (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
-                  OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
-                )
-            )
-          )
-        GROUP BY 1
-        ORDER BY 1
-      `) as Array<{ month: string; mau: number }>;
+      const mauByMonth = (await tx.$queryRaw`SELECT * FROM public.sec95_maubymonth(${internalArr}::text[], ${monthsStartDate}::date, ${monthsEndDate}::date, ${seg}::text)`) as Array<{ month: string; mau: number }>;
 
-      const newVsReturningByMonth = (await tx.$queryRaw`
-        SELECT
-          to_char(date_trunc('month', l."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS month,
-          count(DISTINCT l."actorId") FILTER (
-            WHERE date_trunc('month', u."createdAt" AT TIME ZONE 'UTC') = date_trunc('month', l."createdAt" AT TIME ZONE 'UTC')
-          )::int AS new_users,
-          count(DISTINCT l."actorId") FILTER (
-            WHERE date_trunc('month', u."createdAt" AT TIME ZONE 'UTC') < date_trunc('month', l."createdAt" AT TIME ZONE 'UTC')
-          )::int AS returning_users
-        FROM "AuditLog" l
-        JOIN "User" u ON u.id = l."actorId"
-        WHERE l.action::text = 'LOGIN_SUCCEEDED'
-          AND l."actorId" IS NOT NULL
-          AND NOT (l."actorId"::text = ANY(${internalArr}::text[]))
-          AND l."createdAt" >= ${monthsStartDate}::date
-          AND l."createdAt" < (${monthsEndDate}::date + 1)
-          AND (
-            ${seg} = 'ALL'
-            OR EXISTS (
-              SELECT 1 FROM "OrganizationMembership" sm
-              JOIN "Organization" so ON so.id = sm."organizationId"
-              WHERE sm."userId" = l."actorId"
-                AND (
-                  (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
-                  OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
-                )
-            )
-          )
-        GROUP BY 1
-        ORDER BY 1
-      `) as Array<{ month: string; new_users: number; returning_users: number }>;
+      const newVsReturningByMonth = (await tx.$queryRaw`SELECT * FROM public.sec95_newvsreturningbymonth(${internalArr}::text[], ${monthsStartDate}::date, ${monthsEndDate}::date, ${seg}::text)`) as Array<{ month: string; new_users: number; returning_users: number }>;
 
       const churnByMonthRows = (await tx.$queryRaw`
         SELECT
@@ -682,58 +628,7 @@ export class AdminFounderAnalyticsController {
         ORDER BY 1
       `) as Array<{ month: string; joined: number; left_count: number; role_changed: number; baseline: number }>;
 
-      const cohortRows = (await tx.$queryRaw`
-        WITH cohorts AS (
-          SELECT
-            u.id AS user_id,
-            to_char(date_trunc('month', u."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS cohort_month,
-            date_trunc('month', u."createdAt" AT TIME ZONE 'UTC') AS cohort_ts
-          FROM "User" u
-          WHERE NOT (u.id::text = ANY(${internalArr}::text[]))
-            AND u."createdAt" >= ${monthsStartDate}::date
-            AND u."createdAt" < (${monthsEndDate}::date + 1)
-            AND (
-              ${seg} = 'ALL'
-              OR EXISTS (
-                SELECT 1 FROM "OrganizationMembership" sm
-                JOIN "Organization" so ON so.id = sm."organizationId"
-                WHERE sm."userId" = u.id
-                  AND (
-                    (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
-                    OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
-                  )
-              )
-            )
-        ),
-        logins AS (
-          SELECT
-            c.cohort_month,
-            c.user_id,
-            (
-              (EXTRACT(YEAR FROM date_trunc('month', l."createdAt" AT TIME ZONE 'UTC'))::int - EXTRACT(YEAR FROM c.cohort_ts)::int) * 12
-              + (EXTRACT(MONTH FROM date_trunc('month', l."createdAt" AT TIME ZONE 'UTC'))::int - EXTRACT(MONTH FROM c.cohort_ts)::int)
-            ) AS month_offset
-          FROM cohorts c
-          JOIN "AuditLog" l ON l."actorId" = c.user_id
-          WHERE l.action::text = 'LOGIN_SUCCEEDED'
-            AND l."createdAt" >= c.cohort_ts
-            AND l."createdAt" < (${monthsEndDate}::date + 1)
-        ),
-        sizes AS (
-          SELECT cohort_month, count(*)::int AS cohort_size
-          FROM cohorts
-          GROUP BY cohort_month
-        )
-        SELECT
-          s.cohort_month,
-          s.cohort_size,
-          lg.month_offset,
-          count(DISTINCT lg.user_id)::int AS active_users
-        FROM sizes s
-        LEFT JOIN logins lg ON lg.cohort_month = s.cohort_month AND lg.month_offset BETWEEN 0 AND 11
-        GROUP BY s.cohort_month, s.cohort_size, lg.month_offset
-        ORDER BY s.cohort_month, lg.month_offset
-      `) as Array<{ cohort_month: string; cohort_size: number; month_offset: number | null; active_users: number }>;
+      const cohortRows = (await tx.$queryRaw`SELECT * FROM public.sec95_cohortrows(${internalArr}::text[], ${monthsStartDate}::date, ${monthsEndDate}::date, ${seg}::text)`) as Array<{ cohort_month: string; cohort_size: number; month_offset: number | null; active_users: number }>;
 
       const [historyPeriodRow] = (await tx.$queryRaw`
         SELECT
@@ -754,31 +649,7 @@ export class AdminFounderAnalyticsController {
           )
       `) as Array<{ joined_in_period: number; left_in_period: number }>;
 
-      const [activeLoginStats] = (await tx.$queryRaw`
-        SELECT
-          count(DISTINCT l."actorId") FILTER (WHERE l."createdAt" >= ${new Date(now.getTime() - 30 * 86_400_000)})::int AS mau_30d,
-          count(DISTINCT l."actorId") FILTER (WHERE l."createdAt" >= ${new Date(now.getTime() - 7 * 86_400_000)})::int AS wau_7d,
-          count(DISTINCT l."actorId") FILTER (
-            WHERE l."createdAt" >= ${new Date(now.getTime() - 60 * 86_400_000)}
-              AND l."createdAt" < ${new Date(now.getTime() - 30 * 86_400_000)}
-          )::int AS mau_prev_30d
-        FROM "AuditLog" l
-        WHERE l.action::text = 'LOGIN_SUCCEEDED'
-          AND l."actorId" IS NOT NULL
-          AND NOT (l."actorId"::text = ANY(${internalArr}::text[]))
-          AND (
-            ${seg} = 'ALL'
-            OR EXISTS (
-              SELECT 1 FROM "OrganizationMembership" sm
-              JOIN "Organization" so ON so.id = sm."organizationId"
-              WHERE sm."userId" = l."actorId"
-                AND (
-                  (${seg} = 'MULTI_ACTIVITY' AND cardinality(so.activities) > 1)
-                  OR (${seg} <> 'MULTI_ACTIVITY' AND ${seg} = ANY(so.activities::text[]))
-                )
-            )
-          )
-      `) as Array<{ mau_30d: number; wau_7d: number; mau_prev_30d: number }>;
+      const [activeLoginStats] = (await tx.$queryRaw`SELECT * FROM public.sec95_activeloginstats(${new Date(now.getTime() - 30 * 86_400_000)}::timestamptz, ${new Date(now.getTime() - 7 * 86_400_000)}::timestamptz, ${new Date(now.getTime() - 60 * 86_400_000)}::timestamptz, ${internalArr}::text[], ${seg}::text)`) as Array<{ mau_30d: number; wau_7d: number; mau_prev_30d: number }>;
 
       const [periodGrowth] = (await tx.$queryRaw`
         SELECT

@@ -1,5 +1,9 @@
 # Changelog
 
+## [SEC-01](security/SEC01.md) · 2026-12-21
+
+Pinned workflow Actions, added security checks and SBOMs, hardened XLSX intake and pinned container inputs. Verified isolated image migration, readiness and backup/restore.
+
 ## [Final Mobile QA Remediation](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md) · 2026-12-27
 
 Sürücü portalında kamera çekimi (`capture="environment"`, yalnızca görsel) ile dosya/PDF seçimi (`capture` yok, PDF + görsel) ayrıldı ve gizli dosya girdisinden kaynaklanan `+32 px` yatay taşma giderildi (`320/390/430 px` `0 px`). `/app/documents` sekmeleri WAI-ARIA `role="tablist"` / `role="tab"` / `aria-selected` / `role="tabpanel"` ve `ArrowLeft/ArrowRight/Home/End` klavye gezintisine taşındı. `api37_latest` (**Android 17 / Chrome `149.0.7827.5`**) ve `exhaustive-functional-qa.mjs` ile **55/55 tüm uygulama rotaları** (`1419` keşfedilen kontrol, `34/35` işlevsel test PASS, `0` FAIL) doğrulandı; `small_phone` RAM alt sınırı (`1536 → 2560 MB`, misafir `2468 MB`, `nproc: 2`) ve Play Store hesapsız Chrome güncelleme kısıtı belgelendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
@@ -65,6 +69,58 @@ Development only. Explicitly selected empty and loaded legs require continuous t
 ## Monetization v1 · 2026-12-16
 
 Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
+
+## 2026-12-21 · [SEC-02](security/SEC02.md)
+
+Stacked identity hardening adds enrolled-factor login, session rotation, database throttling and atomic driver exchanges. Independent review pending. Production remains NO-GO. See the [open findings](security/FINDINGS.md).
+
+## 2026-12-22 · [SEC-02-FIX](security/SEC02_FIX.md)
+
+PR #57 adds offline password screening, verified authenticator replacement, strict TOTP timing, explicit session activity and sensitive-role step-up. Independent acceptance pending. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-2](security/SEC02_FIX_2.md)
+
+PR #57 addresses shared account throttling, personal MFA after membership removal and Unicode password bounds. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-3](security/SEC02_FIX_3.md)
+
+Rebuilt PostGIS and Valhalla. Local Trivy confirmed 20 new High matches reduced to zero. Independent review and CI required. Release remains blocked.
+
+## 2026-12-26 · [SEC-03](security/SEC03.md)
+
+Added a registered-controller permission snapshot and membership, cache, export and RLS regression fixtures.
+
+## 2026-12-26 · [SEC-04](security/SEC04.md)
+
+Bounded API requests and errors, isolated provider redirects and enabled per-request browser CSP. No visual changes intended.
+
+## 2026-12-26 · [SEC-05](security/SEC05.md)
+
+Routed spreadsheet amounts through CPIE and the ledger, validated FX evidence and customer scope, and hardened concurrent payment replay. No pricing change.
+
+## 2026-12-26 · [SEC-06](security/SEC06.md)
+
+Added rescan enforcement, scoped export retries, spreadsheet and static image limits, integrity checks and a pinned scanner regression.
+
+## 2026-12-27 · [SEC-07](security/SEC07.md)
+
+Protected commercial revisions and booking evidence, rechecked both parties, added actor quotas, scoped replay checks and human review signals.
+
+## 2026-12-27 · [SEC-08](security/SEC08.md)
+
+Added per-trip replay metadata, tracking redaction, bounded provider reads, traffic and route validation, tenant cache checks and outbound relay signatures.
+
+## 2026-12-27 · [SEC-09](security/SEC09.md)
+
+Added deployment file secrets, non-root limits, private probes and authenticated backup with an isolated CI recovery drill.
+
+## 2026-12-27 · [SEC-10](security/SEC10.md)
+
+Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Production remains NO-GO.
+
+## 2026-12-27 · [SEC-11](security/FINAL_SECURITY_AUDIT.md)
+
+Independent candidate review returned security NO-GO. Synthetic contracts passed. Expanded Semgrep failed and 55 image matches remain open. Production remains NO-GO.
 
 
 ## [ADMIN-01](ADMIN-01.md) · 2026-12-24
@@ -175,3 +231,7 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 ## [Finance Center · Final Integrity Fix (PR #77)](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
 
 Düzeltme faturası (`CREDIT_NOTE` / `REPLACEMENT_INVOICE`) oluşturma akışı API/UI sözleşmesine ve arayüze (`originalInvoiceId`, `isCreditNote`, `bookingId`, `carrierOrgId`) taşındı. `computeCorrectedInvoiceBalance` ile birleşik borç/alacak bakiyesi (`1.200 − 200 = 1.000`, `450` ödeme sonrası `550`) hem fatura ödeme/durum hem nakit akışı/yaşlandırma modüllerine uygulandı. Belge sürüm güncelleme, doğrulama düşürme ve fatura iptali `VERIFIED` Value Ledger kayıtlarını atomik olarak tersler; `monthlyRoi` canlı kanıt yeniden doğrulaması ve çapraz kaynak çakışma engeli eklendi. Gönderici Excel/PDF ihracı `overview` uygunluk kurallarıyla eşitlendi (`eligibilityStatus`). Özel çalışma alanında finansal belge doğrulama UI, Gönderici satır içi fatura bağlama, tam TR/EN/DE yerelleştirme ve `exceljs@4.4.0 > uuid: 11.1.1` (**0 bilinen üretim güvenlik açığı**) tamamlandı.
+
+## 2026-12-27 · [SEC-09.5](security/SEC095.md)
+
+Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Production remains NO-GO.

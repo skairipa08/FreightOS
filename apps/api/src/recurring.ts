@@ -18,7 +18,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { Prisma, RecurringLoadTemplateRecord, RecurringOccurrenceRecord } from '@prisma/client';
+import { Prisma, type RecurringLoadTemplateRecord, RecurringOccurrenceRecord } from '@prisma/client';
 import {
   approveOccurrenceFreightInputSchema,
   generateOccurrencesInputSchema,
@@ -799,7 +799,7 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
     if (hasMissingLine) {
       throw new BadRequestException('CPIE_SNAPSHOT_INCOMPLETE_FINANCE_LINES');
     }
-    if (est.revenue === null || Math.abs(Number(est.revenue) - Number(binding.rateAmount)) > 0.01) {
+    if (est.revenue === null || !new Prisma.Decimal(est.revenue).eq(binding.rateAmount)) {
       throw new BadRequestException('CPIE_SNAPSHOT_RATE_MISMATCH');
     }
   }
@@ -857,7 +857,7 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
       if (freight.status !== 'DRAFT') {
         throw new ConflictException('ONLY_DRAFT_FREIGHT_CAN_BE_PUBLISHED');
       }
-      if (Number(freight.rateAmount) <= 0) {
+      if (new Prisma.Decimal(freight.rateAmount).lte(0)) {
         throw new BadRequestException('POSITIVE_EXPLICIT_RATE_REQUIRED');
       }
 
@@ -871,7 +871,7 @@ export class RecurringLoadsService implements OnModuleInit, OnModuleDestroy {
         waypoints: Array.isArray(occ.template?.waypoints) ? (occ.template.waypoints as RecurringRouteWaypoint[]) : [],
         weightKg: occ.weightKg,
         pickupAtUtc: occ.pickupAtUtc,
-        rateAmount: Number(freight.rateAmount).toFixed(2),
+        rateAmount: new Prisma.Decimal(freight.rateAmount).toFixed(2),
         currency: freight.currency,
         vehicleType: occ.template?.vehicleType ?? null,
       });

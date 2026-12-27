@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [SEC-01](security/SEC01.md) · 2026-12-21
+
+Spreadsheet import now checks expanded XLSX resource limits before parsing. Scoped dependency fixes and static supply-chain checks are in review.
+
 ## [FINAL MOBILE QA REMEDIATION](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md) · 2026-12-27
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). **55/55** uygulama rotası (`exhaustive-functional-qa.json`: `1419` keşfedilen kontrol, `1410` etkin, `9` devre dışı, `34/35` işlevsel test PASS, `0` FAIL; canlı `/driver/[token]` ve `VIEWER` `403` ayrı doğrulamada PASS). **5 Android AVD** (`small_phone` API 36.1 / Chrome 134, `medium_phone` API 36 / Chrome 133, `flagship_phone` API 35 / Chrome 124, `medium_tablet` API 35 / Chrome 124, **`api37_latest` Android 17 / Chrome `149.0.7827.5` `55/55` rota**). Düzeltmeler: sürücü portalı ayrılmış kamera/dosya yükleme + `.dp-field input.dp-hidden-file` `0 px` taşma düzeltmesi, `/app/documents` WAI-ARIA `tablist`/`tab`/`tabpanel` klavye gezintisi ve `/pricing` `< 768 px` `16 px` girdi fontu. `web build` (`56/56`), `typecheck`, `lint`, `23/23` hedefli E2E (`design-lock` `0%–0.55%`, `mobile-acceptance` `7/7`), önceki `19/19` temiz DB entegrasyon ve `187/187` unit PASS. Fiziksel iOS/Android ve Apple Simulator **BLOCKED**.
@@ -383,6 +387,58 @@ Mevcut `@freightos/routing`, CPIE, `ServiceMeterEvent`, `LocalMail` ve `driver-p
 
 `codex/rc-04` dalında Faz 1–8 tamamlandı: `egress` ağ ayrımı ve `migrate` servisi (`compose.production.yaml`), `Dockerfile.api` OpenSSL, `backup-postgres.sh` Prometheus metriği ve PostGIS/belge geri yükleme doğrulaması, `SmsProvider` gerçek adaptör bağlantısı (`202612200004_sms_dispatch_sent_status`), `resolveConfiguredUnitCost` iş akışı bağlantıları, self-hosted Valhalla değerlendirmesi, TCMB/ECB **18.12.2026** resmî kurlarıyla güncellenmiş formül tabanlı finansal model (`kaynaklar/RC-04/`), Semgrep (0 bulgu) ve eşzamanlılık/yük testleri, mevcut admin panelinde gizli bilgisiz operasyon/yayın kapısı görünürlüğü (`operations-readiness.ts`) ve Türkçe satış/pilot rehberi hazırlandı. `pnpm lint`, `pnpm typecheck`, `pnpm build` ve `pnpm test` (3/3 + 123/123) **PASS**. Docker Linux motoru, canlı sağlayıcı anahtarları ve hukuki onaylar açık olduğundan yayın kararı **NO-GO**. [RC-04 denetim paketi](pilot-readiness/RC-04.md)
 
+## 2026-12-21 · [SEC-02](security/SEC02.md)
+
+Stacked identity hardening adds enrolled-factor login, session rotation, database throttling and atomic driver exchanges. Independent review pending. Production remains NO-GO. See the [open findings](security/FINDINGS.md).
+
+## 2026-12-22 · [SEC-02-FIX](security/SEC02_FIX.md)
+
+PR #57 adds offline password screening, verified authenticator replacement, strict TOTP timing, explicit session activity and sensitive-role step-up. Independent acceptance pending. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-2](security/SEC02_FIX_2.md)
+
+PR #57 addresses shared account throttling, personal MFA after membership removal and Unicode password bounds. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-3](security/SEC02_FIX_3.md)
+
+PostGIS now requires fresh Alpine storage or logical restore. Valhalla retains Python 3.12 and the 3.9.3 engine.
+
+## 2026-12-26 · [SEC-03](security/SEC03.md)
+
+Organization access uses an immutable membership context. Background export checks the requesting membership and route calculations use a tenant-bound memory cache.
+
+## 2026-12-26 · [SEC-04](security/SEC04.md)
+
+Private browser pages use per-response script nonces. Requests have bounded structural validation. Export failures use public status codes.
+
+## 2026-12-26 · [SEC-05](security/SEC05.md)
+
+Finance imports require a completed trip, explicit supported currency and a fresh preview. Revenue needs a document reference and collection status. Unmapped categories require operator reconciliation.
+
+## 2026-12-26 · [SEC-06](security/SEC06.md)
+
+Private document release requires a clean scan. Imports require configured scanning. Demo OCR uses preset synthetic fields only.
+
+## 2026-12-27 · [SEC-07](security/SEC07.md)
+
+Pilot publication and bids require verified businesses. Sensitive profile changes invalidate verification and open a human review. Ratings and payment-detail changes remain unavailable.
+
+## 2026-12-27 · [SEC-08](security/SEC08.md)
+
+Assigned pilot drivers can share short-lived samples. Customer tracking uses a fragment and body lookup. Webhook delivery needs a dedicated signing key. No external telemetry or AI integration was enabled.
+
+## 2026-12-27 · [SEC-09](security/SEC09.md)
+
+Separated database roles and container networks. Local synthetic database and private document recovery verified. Remote backup operations remain blocked.
+
+## 2026-12-27 · [SEC-10](security/SEC10.md)
+
+Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Production remains NO-GO.
+
+## 2026-12-27 · [SEC-11](security/FINAL_SECURITY_AUDIT.md)
+
+Independent candidate review returned security NO-GO. Synthetic contracts passed. Expanded Semgrep failed and 55 image matches remain open. Production remains NO-GO.
+
 
 ## [ADMIN-01](ADMIN-01.md) · 2026-12-24
 
@@ -426,3 +482,7 @@ Tamamlandı (Final PR incelemesi **GO**, Üretim/Pilot **NO-GO**) · Tek birleş
 ## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
 
 Tamamlandı (Yerel fonksiyonel `%100.0`, toplam kapsam `%94.4`, Üretim/Pilot **NO-GO**) · PR #77 (`origin/main` `9d56a07` ile birleşik, **48/48** migration). Final Integrity Fix (`8f4b81c` sonrası): tam API/UI `CREDIT_NOTE`/`REPLACEMENT_INVOICE` yaşam döngüsü (`originalInvoiceId`, `isCreditNote`, `bookingId`, `carrierOrgId`); birleşik borç/alacak muhasebesi (`computeCorrectedInvoiceBalance`: `1.200 − 200 = 1.000`, `450` ödeme sonrası `550`); belge/fatura iptalinde atomik `ValueLedgerEvent` tersleme + `monthlyRoi` canlı kanıt yeniden doğrulama + çapraz kaynak çakışma engeli; `exportReport` = `overview` uygunluk eşitliği (`eligibilityStatus`); özel çalışma alanı finansal belge doğrulama UI + gönderici satır içi fatura bağlama + tam TR/EN/DE. `unzipper@0.12.5` + `uuid@11.1.1` (**0 bilinen üretim açığı**).
+
+## 2026-12-27 · [SEC-09.5](security/SEC095.md)
+
+Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Production remains NO-GO.

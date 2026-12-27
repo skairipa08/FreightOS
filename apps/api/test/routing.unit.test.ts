@@ -217,6 +217,20 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
     assert.ok(res.ambiguousLocations[0].location.alternatives.length >= 2);
   });
 
+  await t.test('SEC-04 credentialed adapters refuse redirects', async () => {
+    for (const Adapter of [HereRoutingAdapter, PtvRoutingAdapter]) {
+      let called = false;
+      const adapter = new Adapter({ apiKey: 'fixture', fetcher: async (_url, options) => {
+        called = true;
+        assert.equal(options?.redirect, 'error');
+        throw new Error('offline fixture');
+      } });
+      await assert.rejects(adapter.geocode({ kind: 'FULL_ADDRESS', city: 'Berlin', country: 'DE', addressLine: 'Depot' },
+        new AbortController().signal), /offline fixture/);
+      assert.ok(called);
+    }
+  });
+
   await t.test('R05: HERE v8 and PTV v1 adapters always enforce truck profile, never car mode', () => {
     const profile = buildTruckRouteProfile(baseAsset());
     const legInput = {
@@ -657,15 +671,25 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
       variableOnly: false,
       persistSnapshot: false,
     };
+    const nowIso = '2026-12-14T10:15:00.000Z';
     await Promise.all(Array.from({ length: 5 }, () =>
-      sfEngine.calculateRoutes(req, { tenantId: ORG_ID, vehicleAsset: baseAsset(), finance: baseFinance(), dailyBudget: 10 }),
+      sfEngine.calculateRoutes(req, { tenantId: ORG_ID, vehicleAsset: baseAsset(), finance: baseFinance(), nowIso, dailyBudget: 10 }),
     ));
     assert.equal(providerCalls, 1);
+
+    const calculate = (tenantId: string) => sfEngine.calculateRoutes(req, {
+      tenantId, vehicleAsset: baseAsset(), finance: baseFinance(), nowIso, dailyBudget: 10,
+    });
+    const otherTenant = '11223344-5566-4777-8899-000011112222';
+    assert.equal((await calculate(ORG_ID)).cacheHit, true);
+    assert.equal((await calculate(otherTenant)).cacheHit, false);
+    assert.equal((await calculate(otherTenant)).cacheHit, true);
+    assert.equal(providerCalls, 2);
 
     // R26: budget exhausted returns BUDGET_EXHAUSTED
     const exhausted = await sfEngine.calculateRoutes(
       { ...req, deliveryLocation: { kind: 'FULL_ADDRESS', city: 'Lyon', country: 'FR', addressLine: 'Port' } },
-      { tenantId: ORG_ID, vehicleAsset: baseAsset(), finance: baseFinance(), dailyBudget: 1 },
+      { tenantId: ORG_ID, vehicleAsset: baseAsset(), finance: baseFinance(), nowIso, dailyBudget: 1 },
     );
     assert.equal(exhausted.status, 'BUDGET_EXHAUSTED');
     assert.equal(exhausted.errorCode, 'QUOTA_EXCEEDED');

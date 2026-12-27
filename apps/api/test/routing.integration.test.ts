@@ -1,3 +1,4 @@
+import { TenantRouteCache } from '../src/routing-cache';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -351,6 +352,20 @@ test('Sprint 09 · PostgreSQL Routing, Toll Overrides, Security Privacy (VIEWER/
       })
       .expect(200);
     assert.equal(cacheHitRes.body.cacheHit, true);
+    const cache = new TenantRouteCache(db);
+    const key = randomUUID();
+    const nowMs = Date.now();
+    await cache.setForTenant(carrier.id,key,cacheHitRes.body,60,nowMs);
+    assert.equal(await cache.getForTenant(rival.id,key,nowMs),null);
+    cache.clear();
+    assert.equal(await cache.getForTenant(rival.id,key,nowMs),null);
+    assert.ok(await cache.getForTenant(carrier.id,key,nowMs));
+    assert.equal(await cache.getForTenant(carrier.id,key,nowMs+60000),null);
+    const where = { cacheKey: carrier.id + ':' + key };
+    await db.routeCacheEntry.update({where,data:{providerVersion:'unrelated'}});
+    assert.equal(await cache.getForTenant(carrier.id,key,nowMs),null);
+    await db.routeCacheEntry.update({where,data:{payload:{}}});
+    assert.equal(await cache.getForTenant(carrier.id,key,nowMs),null);
 
     const changedPayloadRes = await server
       .post(`${api}/routing/calculate`)

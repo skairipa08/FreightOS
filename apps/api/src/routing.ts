@@ -1,3 +1,5 @@
+import { observe } from './security-monitor';
+import { providerJson } from '@freightos/routing';
 import {
   BadRequestException,
   Body,
@@ -915,7 +917,7 @@ export class RoutingService {
         }),
       });
       if (response.ok) {
-        const result = tomtomComparisonResult.parse(await response.json());
+        const result = tomtomComparisonResult.parse(await providerJson(response));
         if ('routes' in result) {
           const shape = buildTruckRouteProfile({ ...vehicleAsset, payloadKg: 0 }).profileVersionHash;
           for (const route of result.routes) {
@@ -1153,6 +1155,7 @@ export class RoutingService {
       await this.cache.setForTenant(organizationId, cacheKey, structuredClone(rawResponse), effectiveTtl, nowMs);
     }
 
+    if (response.status === 'UNAVAILABLE') observe('ROUTING_UNAVAILABLE', request.requestId);
     if (response.providerUsed) {
       await this.recordProviderLog(
         organizationId,

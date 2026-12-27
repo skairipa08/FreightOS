@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import ExcelJS from 'exceljs';
+import { fromBufferPromise } from 'yauzl';
 import {
   buildTemplateWorkbookBuffer,
   buildXlsxBuffer,
   isFormulaLike,
+  MAX_IMPORT_ROWS,
   maskPhoneNumber,
   parseSpreadsheetBuffer,
   parseTurkishDate,
   parseTurkishNumber,
   resolveColumnMapping,
   sanitizeExcelCell,
+  validateXlsxArchive,
 } from '../src/data-portability-helpers';
 import { computeDriverWaitingIntervals, hashDriverToken } from '../src/driver-portal';
 
@@ -76,12 +80,64 @@ describe('PR-05 Data Portability Helpers', () => {
     assert.equal(csvParsed.rows.length, 2);
   });
 
+  it('SEC-06 rejects malformed CSV and hidden formula prefixes', async () => {
+    for (const text of ['Name,Name\nX,X', 'Name\n"unfinished', ['Name', ...Array(128).fill('X')].join(',')]) {
+      await assert.rejects(parseSpreadsheetBuffer('test.csv', Buffer.from(text)));
+    }
+    assert.equal(sanitizeExcelCell(' \u200b=1+1'), "' \u200b=1+1");
+    await assert.rejects(parseSpreadsheetBuffer('test.csv', Buffer.from([0xff, 0x00])));
+  });
+
   it('sanitizes formula-like strings in exported XLSX buffers', async () => {
     const buf = await buildXlsxBuffer('Test', [{ key: 'note', header: 'Not' }], [{ note: '=CMD|calc' }]);
     const parsed = await parseSpreadsheetBuffer('export.xlsx', buf);
     assert.equal(parsed.rows.length, 1);
     assert.equal(parsed.rows[0].values.Not, "'=CMD|calc");
     assert.equal(parsed.formulaErrors.length, 0);
+  });
+
+  it('rejects malformed archives and workbooks above the archive entry budget', async () => {
+    const workbook = new ExcelJS.Workbook();
+    for (let index = 0; index < 513; index++) workbook.addWorksheet(`Sheet ${index + 1}`);
+    const archive = Buffer.from(await workbook.xlsx.writeBuffer());
+    await assert.rejects(parseSpreadsheetBuffer('oversized.xlsx', archive), /XLSX_ARCHIVE_LIMIT/);
+    await assert.rejects(parseSpreadsheetBuffer('truncated.xlsx', archive.subarray(0, 60)));
+  });
+
+  it('accepts an ordinary workbook at exact size budgets and rejects each smaller budget', async () => {
+    const bytes = await buildTemplateWorkbookBuffer('CUSTOMERS');
+    const archive = await fromBufferPromise(bytes);
+    const sizes: number[] = [];
+    for await (const entry of archive.eachEntry()) sizes.push(entry.uncompressedSize);
+    const limits = {
+      entries: sizes.length,
+      entryBytes: Math.max(...sizes),
+      totalBytes: sizes.reduce((total, size) => total + size, 0),
+    };
+    await validateXlsxArchive(bytes, limits);
+    for (const key of ['entries', 'entryBytes', 'totalBytes'] as const) {
+      await assert.rejects(validateXlsxArchive(bytes, { ...limits, [key]: limits[key] - 1 }), /XLSX_ARCHIVE_LIMIT/);
+    }
+  });
+
+  it('parses a sparse worksheet at the row limit and rejects the next row', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Customers');
+    sheet.getCell('A1').value = 'Unvan';
+    sheet.getCell('P1').value = 'Sehir';
+    for (let row = 2; row <= MAX_IMPORT_ROWS + 1; row++) {
+      sheet.getCell(row, 1).value = `Customer ${row - 1}`;
+      if (row % 2 === 0) sheet.getCell(row, 16).value = 'Bursa';
+    }
+    const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
+    const result = await parseSpreadsheetBuffer('customers.xlsx', bytes);
+    assert.equal(result.rows.length, MAX_IMPORT_ROWS);
+    assert.deepEqual(result.rows.at(-1)?.values, { Unvan: `Customer ${MAX_IMPORT_ROWS}`, Sehir: null });
+    sheet.getCell(MAX_IMPORT_ROWS + 2, 1).value = 'Extra customer';
+    await assert.rejects(
+      parseSpreadsheetBuffer('customers.xlsx', Buffer.from(await workbook.xlsx.writeBuffer())),
+      /TOO_MANY_ROWS/,
+    );
   });
 
   it('computes waiting intervals accurately without negative or double-counted minutes', () => {

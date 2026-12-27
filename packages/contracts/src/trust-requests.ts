@@ -10,6 +10,8 @@ export const trustDecision = z.strictObject({
   status: trustState.exclude(['OPEN']), response: z.string().trim().min(5).max(500),
 });
 export const trustCase = trustSubmission.extend({
+  // Only server-created cases can carry this kind.
+  kind: trustKind.or(z.literal('MARKET_SIGNAL')),
   status: trustState, revision: z.number().int().positive(), response: z.string().nullable(),
   createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
 });

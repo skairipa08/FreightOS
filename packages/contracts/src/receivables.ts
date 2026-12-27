@@ -10,7 +10,8 @@ export const complianceSubjectKindSchema = z.enum(['VEHICLE_DOC', 'DRIVER_LICENS
 
 const moneyDecimal = z.string().regex(/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,4})?$/);
 const fxRateDecimal = z.string().regex(/^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,8})?$/);
-const currencyCode = z.string().regex(/^[A-Z]{3}$/);
+const currencies = new Set<string>(Intl.supportedValuesOf('currency'));
+const currencyCode = z.string().refine(code => currencies.has(code));
 
 export const createReceivableSchema = z.strictObject({
   invoiceRef: z.string().trim().min(1).max(64),

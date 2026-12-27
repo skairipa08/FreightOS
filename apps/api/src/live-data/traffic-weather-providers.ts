@@ -38,6 +38,15 @@ function decodeHtmlEntities(s: string): string {
     .trim();
 }
 
+function trafficTime(raw: string) {
+  // Offset-free IBB observations use Istanbul time. Preserve explicit offsets.
+  if (typeof raw !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?$/.test(raw)) return new Date(NaN);
+  return new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(raw) ? raw : raw + '+03:00');
+}
+function validIndex(n: unknown): n is number {
+  return typeof n === 'number' && n >= 0 && n <= 100;
+}
+
 function parseTrDateTime(raw: string): Date | null {
   const m = /(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})(?::(\d{2}))?/.exec(raw.trim());
   if (!m) return null;
@@ -57,8 +66,8 @@ export function parseIbbTrafficHistory(bodyText: string, sourceUrl = IBB_HISTORY
   if (trimmed.startsWith('[')) {
     const arr = JSON.parse(trimmed) as Array<{ TrafficIndex?: number; TrafficIndexDate?: string }>;
     for (const item of arr) {
-      if (typeof item.TrafficIndex !== 'number' || !item.TrafficIndexDate) continue;
-      const dt = new Date(`${item.TrafficIndexDate.replace(/Z$/, '')}+03:00`);
+      if (!validIndex(item?.TrafficIndex) || !item.TrafficIndexDate) continue;
+      const dt = trafficTime(item.TrafficIndexDate);
       if (!Number.isFinite(dt.getTime())) continue;
       out.push({
         observationKey: `IBB_HIST:${item.TrafficIndexDate}`,
@@ -92,8 +101,8 @@ export function parseIbbTrafficHistory(bodyText: string, sourceUrl = IBB_HISTORY
     const dtRaw = /<TrafficIndexDate>([^<]+)<\/TrafficIndexDate>/.exec(block)?.[1];
     if (!tiRaw || !dtRaw) continue;
     const ti = Number(tiRaw);
-    const dt = new Date(`${dtRaw.replace(/Z$/, '')}+03:00`);
-    if (!Number.isFinite(ti) || !Number.isFinite(dt.getTime())) continue;
+    const dt = trafficTime(dtRaw);
+    if (!validIndex(ti) || !Number.isFinite(dt.getTime())) continue;
     out.push({
       observationKey: `IBB_HIST:${dtRaw}`,
       observationKind: 'INDEX',
@@ -143,7 +152,7 @@ export async function fetchIbbTrafficObservations(
   if (curRes.status === 200) {
     const body = curRes.body.toString('utf-8').trim();
     const json = JSON.parse(body) as { TI?: number; TI_An?: number; TI_Av?: number };
-    if (typeof json.TI === 'number') {
+    if (validIndex(json?.TI)) {
       const bucket = now.toISOString().slice(0, 16);
       observations.push({
         observationKey: `IBB_LIVE:${bucket}`,
@@ -153,8 +162,8 @@ export async function fetchIbbTrafficObservations(
         roadName: 'İstanbul Geneli (Canlı İBB TI)',
         direction: 'BIDIRECTIONAL',
         trafficIndex: Math.round(json.TI),
-        trafficIndexAnadolu: typeof json.TI_An === 'number' ? Math.round(json.TI_An) : null,
-        trafficIndexAvrupa: typeof json.TI_Av === 'number' ? Math.round(json.TI_Av) : null,
+        trafficIndexAnadolu: validIndex(json.TI_An) ? Math.round(json.TI_An) : null,
+        trafficIndexAvrupa: validIndex(json.TI_Av) ? Math.round(json.TI_Av) : null,
         severity: json.TI >= 65 ? 'HIGH' : json.TI >= 45 ? 'MEDIUM' : 'LOW',
         startKm: null,
         endKm: null,
@@ -178,7 +187,7 @@ export async function fetchIbbTrafficObservations(
     durationMs += histRes.durationMs;
     if (histRes.status === 200) {
       const histRows = parseIbbTrafficHistory(histRes.body.toString('utf-8')).slice(0, 48);
-      observations.push(...histRows);
+      observations.push(...histRows.filter(row => row.observedAt <= now));
     }
   } catch {
     // Live current index remains valid even if optional 5M history times out.

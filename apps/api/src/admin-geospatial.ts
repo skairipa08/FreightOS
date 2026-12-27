@@ -107,24 +107,24 @@ function isValidLngLat(p: unknown): p is [number, number] {
 
 /**
  * Pure geometric sanity validator (NEVER used as operational/CPIE/user-facing distance!).
- * Rejects < 3 unique points, collinear 3+ point lines, and degenerate coordinate envelopes
+ * Rejects < 3 distinct points, collinear 3+ point lines, and degenerate coordinate envelopes
  * wildly inconsistent with the stored route totalDistanceKm.
  */
 function isPlausibleRoadPolyline(pts: Array<[number, number]>, totalDistanceKm: number): boolean {
   if (!(totalDistanceKm >= 0.05) || !Number.isFinite(totalDistanceKm)) return false;
 
   // Deduplicate consecutive identical points
-  const unique: Array<[number, number]> = [];
+  const distinctPoints: Array<[number, number]> = [];
   for (const pt of pts) {
-    const prev = unique[unique.length - 1];
+    const prev = distinctPoints[distinctPoints.length - 1];
     if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) {
-      unique.push(pt);
+      distinctPoints.push(pt);
     }
   }
-  if (unique.length < 3) return false;
+  if (distinctPoints.length < 3) return false;
 
-  const first = unique[0];
-  const last = unique[unique.length - 1];
+  const first = distinctPoints[0];
+  const last = distinctPoints[distinctPoints.length - 1];
   const meanLatRad = (((first[1] + last[1]) / 2) * Math.PI) / 180;
   const cosLat = Math.max(0.1, Math.cos(meanLatRad));
   const dx = (last[0] - first[0]) * cosLat;
@@ -133,9 +133,9 @@ function isPlausibleRoadPolyline(pts: Array<[number, number]>, totalDistanceKm: 
 
   // Sum coarse degree path steps & guard against impossible single-step teleport jumps
   let pathDeg = 0;
-  for (let i = 1; i < unique.length; i++) {
-    const sdx = (unique[i][0] - unique[i - 1][0]) * cosLat;
-    const sdy = unique[i][1] - unique[i - 1][1];
+  for (let i = 1; i < distinctPoints.length; i++) {
+    const sdx = (distinctPoints[i][0] - distinctPoints[i - 1][0]) * cosLat;
+    const sdy = distinctPoints[i][1] - distinctPoints[i - 1][1];
     const stepDeg = Math.hypot(sdx, sdy);
     if (stepDeg > 35) return false;
     pathDeg += stepDeg;
@@ -145,16 +145,16 @@ function isPlausibleRoadPolyline(pts: Array<[number, number]>, totalDistanceKm: 
   // Reject collinear 3+ point lines (deviation from start->end chord negligible)
   let maxPerpDeg = 0;
   if (chordDeg > 1e-6) {
-    for (let i = 1; i < unique.length - 1; i++) {
-      const px = (unique[i][0] - first[0]) * cosLat;
-      const py = unique[i][1] - first[1];
+    for (let i = 1; i < distinctPoints.length - 1; i++) {
+      const px = (distinctPoints[i][0] - first[0]) * cosLat;
+      const py = distinctPoints[i][1] - first[1];
       const perp = Math.abs(dx * py - dy * px) / chordDeg;
       if (perp > maxPerpDeg) maxPerpDeg = perp;
     }
   } else {
     // Closed loop: ensure points actually spread out from origin
-    for (let i = 1; i < unique.length - 1; i++) {
-      const dist = Math.hypot((unique[i][0] - first[0]) * cosLat, unique[i][1] - first[1]);
+    for (let i = 1; i < distinctPoints.length - 1; i++) {
+      const dist = Math.hypot((distinctPoints[i][0] - first[0]) * cosLat, distinctPoints[i][1] - first[1]);
       if (dist > maxPerpDeg) maxPerpDeg = dist;
     }
   }

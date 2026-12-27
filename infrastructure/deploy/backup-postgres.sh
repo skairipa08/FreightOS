@@ -1,33 +1,26 @@
 #!/bin/sh
+# Invoked only through recovery.mjs with writers quiesced. stdout is binary.
 set -eu
-
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-EPOCH="$(date -u +%s)"
-TARGET_DIR="/backups/${STAMP}"
-RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
-METRIC_DIR="${BACKUP_METRIC_DIR:-/backups}"
-
-mkdir -p "${TARGET_DIR}"
 umask 077
-
-pg_dump --format=custom --no-owner --no-privileges --file="${TARGET_DIR}/database.dump"
-tar -C /data/private-documents -czf "${TARGET_DIR}/private-documents.tar.gz" .
-
-(
-  cd "${TARGET_DIR}"
-  sha256sum database.dump private-documents.tar.gz > SHA256SUMS
-)
-
-# Emit node_exporter textfile metric for FreightOSBackupStale alert rule.
-if [ -d "${METRIC_DIR}" ]; then
-  TMP_METRIC="${METRIC_DIR}/.freightos_backup.prom.$$"
-  {
-    echo "# HELP freightos_last_backup_timestamp_seconds Unix epoch of last completed FreightOS backup."
-    echo "# TYPE freightos_last_backup_timestamp_seconds gauge"
-    echo "freightos_last_backup_timestamp_seconds ${EPOCH}"
-  } > "${TMP_METRIC}"
-  mv "${TMP_METRIC}" "${METRIC_DIR}/freightos_backup.prom"
-fi
-
-find /backups -mindepth 1 -maxdepth 1 -type d -mtime +"${RETENTION_DAYS}" -exec rm -rf {} +
-echo "BACKUP_OK ${STAMP}"
+test "$PGUSER" = fos_backup
+test "$PGHOST" = database
+test "$FOS_WRITERS_STOPPED" = yes
+test ! -t 1
+export PGPASSWORD="$(cat /run/secrets/reader)"
+test -n "$PGPASSWORD"
+test -n "$FOS_ENV"
+test -f /data/private-documents/.fos-environment
+test ! -L /data/private-documents/.fos-environment
+test "$(cat /data/private-documents/.fos-environment)" = "$FOS_ENV"
+cd /work
+pg_dump --no-owner --no-privileges --format=custom --schema=public --exclude-table=public.spatial_ref_sys --file=database.dump
+unset PGPASSWORD
+pg_restore --list database.dump >/dev/null
+cd /data/private-documents
+find . ! -type f ! -type d -print > /work/unsafe
+test ! -s /work/unsafe
+find . -type f -exec sha256sum '{}' + > /work/documents.sha256
+tar -czf /work/documents.tar.gz .
+cd /work
+sha256sum database.dump documents.sha256 documents.tar.gz > SHA256SUMS
+tar -cf - SHA256SUMS database.dump documents.sha256 documents.tar.gz

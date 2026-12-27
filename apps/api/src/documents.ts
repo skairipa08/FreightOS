@@ -1,3 +1,4 @@
+import { observe } from './security-monitor';
 import { enforce } from './billing-policy';
 import { requireDelivery } from './driver-access';
 import { manifestCommand } from './manifest-execution';
@@ -60,7 +61,7 @@ import {
   ClamAvDaemonScanner,
   ClamAvLocalScanner,
   LocalPrivateStorageProvider,
-  UnconfiguredMalwareScanner,
+  UnconfiguredMalwareScanner, safeAttachmentName,
 } from './storage-provider';
 
 export const VIEWER_RESTRICTED_DOCUMENT_CATEGORIES: ReadonlySet<DocumentCategory> = new Set([
@@ -231,9 +232,13 @@ export class DocumentsService {
     return this.config?.nodeEnv === 'production' || process.env.NODE_ENV === 'production';
   }
 
-  private canReleaseUnscanned(): boolean {
-    if (this.isProductionMode()) return false;
-    return this.config?.documents.allowUnscannedQuarantineRelease ?? true;
+  private activeScanner() {
+    const mode = this.config?.documents.malwareScannerMode;
+    return mode === 'CLAMAV_DAEMON' && this.clamAvDaemonScanner
+      ? this.clamAvDaemonScanner
+      : mode === 'CLAMAV_LOCAL' && this.clamAvScanner
+        ? this.clamAvScanner
+        : this.scanner;
   }
 
   private assertOperationalUploadAllowed(): void {
@@ -667,8 +672,7 @@ export class DocumentsService {
 
     if (
       contentTypeHeader
-      && !contentTypeHeader.toLowerCase().startsWith('application/octet-stream')
-      && !contentTypeHeader.toLowerCase().startsWith(existingVersion.mimeType.toLowerCase())
+      && !['application/octet-stream', existingVersion.mimeType.toLowerCase()].includes(contentTypeHeader.split(';')[0].trim().toLowerCase())
     ) {
       throw new BadRequestException({ fields: ['Content-Type'] });
     }
@@ -680,13 +684,9 @@ export class DocumentsService {
 
     const contentHash = sha256Hex(bytes);
     const storageKey = buildRandomStorageKey(scope.organizationId, existingVersion.mimeType);
-    const mode = this.config?.documents.malwareScannerMode;
-    const activeScanner = mode === 'CLAMAV_DAEMON' && this.clamAvDaemonScanner
-      ? this.clamAvDaemonScanner
-      : mode === 'CLAMAV_LOCAL' && this.clamAvScanner
-        ? this.clamAvScanner
-        : this.scanner;
-    const scanResult = await activeScanner.scan(bytes, existingVersion.mimeType);
+    const scanResult = await this.activeScanner().scan(bytes, existingVersion.mimeType);
+    if (scanResult.scanStatus === 'INFECTED') observe('MALWARE_DETECTED', request.requestId);
+    else if (scanResult.quarantined) observe('SCAN_UNAVAILABLE', request.requestId);
 
     await this.storage.put(storageKey, bytes, existingVersion.mimeType);
 
@@ -894,7 +894,7 @@ export class DocumentsService {
     versionId: string,
     input: QuarantineReleaseInput,
   ) {
-    return this.store.write(request, 'documents-quarantine-release', async (tx, organizationId) => {
+    const before = await this.store.write(request, 'documents-quarantine-release', async (tx, organizationId) => {
       const version = await tx.documentVersion.findFirst({
         where: { id: versionId, documentId, organizationId },
       });
@@ -905,21 +905,46 @@ export class DocumentsService {
       if (version.scanStatus === 'INFECTED') {
         operationConflict('INFECTED_FILE_CANNOT_BE_RELEASED', 'Virüslü işaretlenen dosya karantinadan çıkarılamaz.');
       }
-      if (version.scanStatus !== 'CLEAN' && !this.canReleaseUnscanned()) {
-        await this.audit.denied(request, documentId);
-        throw new ForbiddenException({
-          code: 'UNSCANNED_RELEASE_BLOCKED_IN_PRODUCTION',
-          message: 'Üretim ortamında taraması tamamlanmamış (SCAN_UNAVAILABLE/QUARANTINED) belgeler karantinadan çıkarılamaz.',
-        });
-      }
-
+      if (!version.quarantined) operationConflict('ALREADY_RELEASED', 'Belge karantinada değil.');
+      return version;
+    });
+    // Scan outside the DB transaction. Reauthorize and compare the exact version before release.
+    const bytes = await this.storage.get(before.storageKey);
+    if (sha256Hex(bytes) !== before.contentHash || !validateFileMagicBytes(bytes, before.mimeType).valid) {
+      await this.audit.denied(request, documentId);
+      throw new ForbiddenException({ code: 'DOCUMENT_INTEGRITY_FAILED' });
+    }
+    const result = await this.activeScanner().scan(bytes, before.mimeType);
+    if (result.scanStatus === 'INFECTED') observe('MALWARE_DETECTED', request.requestId);
+    else if (result.quarantined) observe('SCAN_UNAVAILABLE', request.requestId);
+    if (result.scanStatus === 'INFECTED') {
+      // A positive result dominates a parallel release for these same bytes.
+      await this.store.db.documentVersion.updateMany({
+        where: { id: before.id, organizationId: before.organizationId, documentId,
+          storageKey: before.storageKey, contentHash: before.contentHash },
+        data: { scanStatus: 'INFECTED', scannedAt: result.scannedAt, scanDetail: result.detail,
+          quarantined: true, quarantineReleasedAt: null, quarantineReleasedById: null },
+      });
+    }
+    if (result.scanStatus !== 'CLEAN' || result.quarantined) {
+      await this.audit.denied(request, documentId);
+      throw new ForbiddenException({ message: 'Karantinadan çıkış için temiz tarama sonucu gerekli.', code: this.isProductionMode()
+        ? 'UNSCANNED_RELEASE_BLOCKED_IN_PRODUCTION' : 'CLEAN_SCAN_REQUIRED' });
+    }
+    return this.store.write(request, 'documents-quarantine-release', async (tx, organizationId) => {
+      const version = await tx.documentVersion.findFirst({
+        where: { id: versionId, documentId, organizationId, storageKey: before.storageKey,
+          contentHash: before.contentHash, scanStatus: before.scanStatus, quarantined: true },
+      });
+      if (!version) throw new NotFoundException();
       const updatedVersion = await tx.documentVersion.update({
-        where: { id: version.id },
+        where: { id: version.id, organizationId, documentId, storageKey: before.storageKey,
+          contentHash: before.contentHash, scanStatus: before.scanStatus, quarantined: true },
         data: {
-          quarantined: false,
+          scanStatus: 'CLEAN', scannedAt: result.scannedAt, quarantined: false,
           quarantineReleasedAt: new Date(),
           quarantineReleasedById: request.scope!.userId,
-          scanDetail: `${version.scanDetail ?? ''} | RELEASED_BY_ADMIN: ${input.reason}`.trim().slice(0, 500),
+          scanDetail: `${result.detail} | RELEASED_BY_ADMIN: ${input.reason}`.trim().slice(0, 500),
         },
       });
 
@@ -975,7 +1000,7 @@ export class DocumentsService {
       if (doc.status === 'CANCELLED' || doc.status === 'ANONYMIZED') {
         operationConflict('DOCUMENT_IMMUTABLE', 'İptal edilmiş veya anonimleştirilmiş belge paylaşılamaz.');
       }
-      if (this.isProductionMode()) {
+      {
         const latestVer = doc.versions[0];
         if (!latestVer || latestVer.quarantined || latestVer.scanStatus !== 'CLEAN') {
           await this.audit.denied(request, documentId);
@@ -1071,8 +1096,7 @@ export class DocumentsService {
       }
       if (
         targetVersion.quarantined
-        || targetVersion.scanStatus === 'INFECTED'
-        || (this.isProductionMode() && targetVersion.scanStatus !== 'CLEAN')
+        || targetVersion.scanStatus !== 'CLEAN'
       ) {
         await this.audit.denied(request, documentId);
         throw new ForbiddenException({
@@ -1161,8 +1185,7 @@ export class DocumentsService {
       }
       if (
         tokenRow.version.quarantined
-        || tokenRow.version.scanStatus === 'INFECTED'
-        || (this.isProductionMode() && tokenRow.version.scanStatus !== 'CLEAN')
+        || tokenRow.version.scanStatus !== 'CLEAN'
       ) {
         await this.audit.denied(request, tokenRow.documentId);
         throw new ForbiddenException({
@@ -1183,10 +1206,18 @@ export class DocumentsService {
     }
 
     await this.store.db.$transaction(async tx => {
+      const role = await this.memberships.role(userId, meta.issuedToOrgId, tx);
+      if (!role || role === 'DRIVER' || (role === 'VIEWER' && isViewerRestrictedDocument(meta.document.category, meta.document.links))) {
+        throw new ForbiddenException();
+      }
       const updated = await tx.documentDownloadToken.updateMany({
         where: {
           id: meta.id,
           revokedAt: null,
+          version: { quarantined: false, scanStatus: 'CLEAN', contentHash: meta.version.contentHash },
+          document: { status: { notIn: ['CANCELLED', 'ANONYMIZED'] } },
+          ...(meta.shareId ? { share: { revokedAt: null, allowDownload: true,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } } : {}),
           usedCount: { lt: meta.maxUses },
           expiresAt: { gt: new Date() },
         },
@@ -1206,7 +1237,7 @@ export class DocumentsService {
     return {
       bytes,
       mimeType: meta.version.mimeType,
-      fileName: sanitizeDownloadFileName(meta.version.originalFileName),
+      fileName: safeAttachmentName(meta.version.originalFileName, meta.version.mimeType),
     };
   }
 
@@ -1432,6 +1463,9 @@ export class DocumentsService {
       });
       if (!trip) throw new NotFoundException();
 
+      const ttl = Date.parse(input.expiresAt) - Date.now();
+      if (!Number.isFinite(ttl) || ttl <= 0 || ttl > 30 * 86400000)
+        operationConflict('TRACKING_EXPIRY', 'Takip bağlantısı en fazla 30 gün geçerli olabilir.');
       const rawToken = randomBytes(24).toString('base64url');
       const tokenHash = hashOpaqueToken(rawToken);
       const shared=await tx.sharedPlan.findUnique({where:{tripId:trip.id},select:{id:true,state:true}});
@@ -1458,7 +1492,7 @@ export class DocumentsService {
       return {
         link: serializeTrackingLink(link),
         token: rawToken,
-        trackingPath: `/api/v1/tracking/${rawToken}`,
+        trackingPath: `/track#token=${rawToken}`,
       };
     });
   }
@@ -1494,17 +1528,19 @@ export class DocumentsService {
         },
       },
     });
-    if (!link || link.revokedAt !== null || link.expiresAt <= now) {
+    if (!link || link.revokedAt !== null || link.expiresAt <= now ||
+      link.expiresAt.getTime() > link.createdAt.getTime() + 30 * 86400000 || link.trip.organizationId !== link.organizationId) {
       throw new NotFoundException();
     }
 
     if(link.bookingId){
       const bookingId=link.bookingId;
       const plan=await this.store.db.sharedPlan.findUnique({where:{tripId:link.tripId},select:{
+        state:true,
         bookings:{where:{bookingId,booking:{carrierId:link.organizationId,status:'CONFIRMED'}},select:{booking:{select:{snapshot:true}}}},
         events:{orderBy:{version:'asc'},select:{detail:true,occurredAt:true}}
       }});
-      if(!plan?.bookings.length)throw new NotFoundException();
+      if(!plan?.bookings.length || plan.state==='RELEASED')throw new NotFoundException();
       const data=plan.bookings[0].booking.snapshot as {listing:unknown;terms:unknown};
       const listing=marketTerms.parse(data.listing),bid=marketBidTerms.parse(data.terms);
       let {destinationCity,destinationCountry}=listing;
@@ -1564,7 +1600,7 @@ export class DocumentsService {
             deliveryStatus: e.deliveryStatus,
             verificationStatus: e.verificationStatus,
             deliveredAtUtc: e.deliveredAtUtc.toISOString(),
-            reservations: e.reservations,
+            reservations: null,
           }))
         : null,
       redactedFieldsNotice: [

@@ -1,11 +1,25 @@
+{
+  admin off
+  servers {
+    timeouts {
+      read_header 10s
+      read_body 60s
+      idle 90s
+    }
+  }
+}
+
 {$APP_DOMAIN} {
+  tls {
+    protocols tls1.2 tls1.3
+  }
   encode zstd gzip
 
   header {
     Strict-Transport-Security "max-age=31536000; includeSubDomains"
     X-Content-Type-Options "nosniff"
     X-Frame-Options "DENY"
-    Referrer-Policy "strict-origin-when-cross-origin"
+    Referrer-Policy "no-referrer"
     -Server
   }
 
@@ -13,11 +27,23 @@
     max_size 25MB
   }
 
+  @private path_regexp private (?i)^/(api/v1/(ready|health|metrics)|metrics)/*$
+  handle @private {
+    respond 404
+  }
+
   handle /api/* {
-    reverse_proxy api:3001
+    reverse_proxy identity-api:3001 {
+      header_up X-FreightOS-Client-IP {http.request.remote.host}
+    }
   }
 
   handle {
     reverse_proxy web:3000
   }
+}
+
+http://127.0.0.1:2018 {
+  bind 127.0.0.1
+  respond 204
 }

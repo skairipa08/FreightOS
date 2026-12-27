@@ -10,7 +10,8 @@ export default defineConfig({
     {
       command: 'pnpm --filter api start',
       url: 'http://127.0.0.1:' + apiPort + '/api/v1/ready',
-      env: { API_HOST: '127.0.0.1', API_PORT: apiPort, SWAGGER_ENABLED: 'true', WEB_ORIGINS: origin, FREIGHTOS_E2E_SHARED_ORIGIN: 'true' },
+      env: { MALWARE_SCANNER_MODE: 'CLAMAV_DAEMON', CLAMD_HOST: '127.0.0.1', CLAMD_PORT: '43316',
+        API_HOST: '127.0.0.1', API_PORT: apiPort, SWAGGER_ENABLED: 'true', WEB_ORIGINS: origin, FREIGHTOS_E2E_SHARED_ORIGIN: 'true' },
       reuseExistingServer: false,
       timeout: 120_000,
     },

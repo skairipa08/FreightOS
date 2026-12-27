@@ -1,3 +1,4 @@
+import { providerJson } from './provider-json';
 import { z } from 'zod';
 import type { DataProvenance, SegmentWeatherSample } from '@freightos/contracts';
 import type { WeatherBatchQueryOptions, WeatherBatchResult, WeatherProvider } from './weather';
@@ -57,11 +58,11 @@ export class MetNorwayAdapter implements WeatherProvider {
           });
           entry.until = Math.max(entry.until, Date.parse(response.headers.get('expires') ?? '') || 0);
           if (response.status === 429 || response.status === 403) this.nextRequest = entry.until;
-          if (response.ok) entry.data = forecast.parse(await response.json()).properties;
+          if (response.ok) entry.data = forecast.parse(await providerJson(response)).properties;
         } catch { continue; }
       }
       const data = entry.data;
-      if (!data || Date.parse(data.meta.updated_at) > asOf) continue;
+      if (!data || Date.parse(data.meta.updated_at) > asOf || asOf - Date.parse(data.meta.updated_at) > 6 * 3600000) continue;
       const hour = data.timeseries.find(h => Date.parse(h.time) <= eta && Date.parse(h.time) + 3600000 > eta);
       if (!hour) continue;
       const obs = hour.data.instant.details;

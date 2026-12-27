@@ -25,7 +25,7 @@ test('mobil kayıt ve kurulum, şirket değişimi, ekip ve hesap ekranları', as
   test.setTimeout(60_000);
   const suffix = randomUUID().slice(0, 8);
   const email = 'fixture-' + suffix + '@sprint04.test';
-  const password = randomBytes(27).toString('base64url');
+  const password = randomBytes(27).toString('base64url') + '\u{1F69A}'.repeat(92);
   const resetPassword = randomBytes(27).toString('base64url');
   await page.goto('/register');
   await expect(page.getByRole('heading', { name: 'Hesap oluştur' })).toBeVisible();
@@ -41,7 +41,18 @@ test('mobil kayıt ve kurulum, şirket değişimi, ekip ve hesap ekranları', as
   await page.getByLabel('Ad', { exact: true }).fill('Kurgusal');
   await page.getByLabel('Soyad', { exact: true }).fill('Test');
   await page.getByLabel('E-posta', { exact: true }).fill(email);
+  for (const count of [14, 129]) {
+    const invalid = '\u{1F69A}'.repeat(count);
+    const field = page.getByLabel('Parola', { exact: true });
+    await field.fill(invalid);
+    await expect(field).toHaveValue(invalid);
+    await page.getByLabel('Parolayı doğrula', { exact: true }).fill(invalid);
+    await page.getByRole('button', { name: 'Hesap oluştur' }).click();
+    await expect(field).toHaveValue('');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+  }
   await page.getByLabel('Parola', { exact: true }).fill(password);
+  await expect(page.getByLabel('Parola', { exact: true })).toHaveValue(password);
   await page.getByLabel('Parolayı doğrula', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Hesap oluştur' }).click();
   await expect(page.getByRole('status')).toHaveText('Uygunsa hesabınız için bir bağlantı gönderildi.');

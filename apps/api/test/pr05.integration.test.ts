@@ -1,5 +1,8 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { UnconfiguredMalwareScanner, LocalPrivateStorageProvider } from '../src/storage-provider';
+import { UnauthorizedException } from '@nestjs/common';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import JSZip from 'jszip';
@@ -167,7 +170,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       recipientName: 'Mehmet Demir',
       recipientPhone: '+905551234567',
       ttlHours: 12,
-      maxExchanges: 5,
+      maxExchanges: 1,
       sendSmsSandbox: true,
     });
     assert.ok(created.rawToken.length >= 32);
@@ -184,8 +187,15 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     assert.equal(meter.costMinor, null);
 
     // Exchange token -> HttpOnly session cookie
-    const res = makeRes();
-    const state = await driverPortal.exchangeToken(created.rawToken, res);
+    const responses = [makeRes(), makeRes()];
+    const attempts = await Promise.allSettled(responses.map(r => driverPortal.exchangeToken(created.rawToken, r)));
+    const winner = attempts.findIndex(result => result.status === 'fulfilled');
+    assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
+    const success = attempts[winner];
+    assert.ok(success.status === 'fulfilled');
+    const state = success.value;
+    const res = responses[winner];
+    await assert.rejects(driverPortal.exchangeToken(created.rawToken, makeRes()), UnauthorizedException);
     const sessionCookie = res.getCookie(DRIVER_SESSION_COOKIE);
     assert.ok(sessionCookie);
     assert.equal(state.trip.id, tripAId);
@@ -225,7 +235,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     await assert.rejects(() => driverPortal.getSessionState(driverReq));
   });
 
-  it('previews Excel import with dedupe/errors, commits explicitly, and builds tenant-isolated async ZIP export', async () => {
+  it('previews Excel import with dedupe/errors, commits explicitly, and builds tenant-isolated async ZIP export', async t => {
     const reqA = makeReq(orgAId, userAId, 'OWNER');
     const reqB = makeReq(orgBId, userBId, 'OWNER');
 
@@ -239,6 +249,13 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       { name: '', taxNumber: '9999999999', city: 'Bursa' }, // invalid required
     ]);
 
+    await assert.rejects(() => portability.previewImport(reqA, {
+      dataset: 'CUSTOMERS', fileName: 'fixture.xlsx', base64Content: xlsx.toString('base64'),
+      idempotencyKey: randomUUID(),
+    }), { status: 403 });
+    t.mock.method(UnconfiguredMalwareScanner.prototype, 'scan', async () => ({
+      scanStatus: 'CLEAN', quarantined: false, detail: 'Synthetic import', scannedAt: new Date(),
+    }));
     const preview = await portability.previewImport(reqA, {
       dataset: 'CUSTOMERS',
       fileName: 'musteriler.xlsx',
@@ -276,6 +293,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     const validFinanceXlsx = await buildXlsxBuffer('Gelir-Gider', [
       { key: 'type', header: 'Tur' },
       { key: 'category', header: 'Kategori' },
+      { key: 'collection', header: 'Tahsilat' },
       { key: 'amount', header: 'Tutar' },
       { key: 'currency', header: 'Para Birimi' },
       { key: 'entryDate', header: 'Tarih' },
@@ -283,30 +301,61 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       { key: 'reference', header: 'Belge No' },
       { key: 'tripReference', header: 'Sefer Referansi' },
     ], [
+      { type: 'REVENUE', category: 'FREIGHT_REVENUE', amount: '2000,005', currency: 'TRY', collection: 'UNPAID',
+        entryDate: '20.12.2026', description: 'Freight', reference: 'SEC05-REV', tripReference: tripA.reference },
+      { type: 'EXPENSE', category: 'FUEL', amount: '10', currency: 'ZZZ',
+        entryDate: '20.12.2026', description: 'Bad currency', reference: 'SEC05-BAD', tripReference: tripA.reference },
       { type: 'EXPENSE', category: 'FUEL', amount: '1.250,50', currency: 'TRY', entryDate: '20.12.2026', description: 'Motorin', reference: 'RC01-FTR-1', tripReference: tripA.reference },
       { type: 'EXPENSE', category: 'FUEL', amount: '100,00', currency: 'TRY', entryDate: '20.12.2026', description: 'Bilinmeyen sefer', reference: 'RC01-FTR-2', tripReference: 'SFR-YOK-999' },
       { type: 'EXPENSE', category: 'FUEL', amount: '100,00', currency: 'TRY', entryDate: '20.12.2026', description: 'Eksik sefer', reference: 'RC01-FTR-3', tripReference: '' },
     ]);
-    const mappedFinancePreview = await portability.previewImport(reqA, {
+    const previewFinance = () => portability.previewImport(reqA, {
       dataset: 'FINANCE',
       fileName: 'gelir-gider-eslesmis.xlsx',
       base64Content: validFinanceXlsx.toString('base64'),
       idempotencyKey: randomUUID(),
     });
-    assert.equal(mappedFinancePreview.validRows, 1);
-    assert.equal(mappedFinancePreview.errorRows, 2);
+    const incomplete = await previewFinance();
+    assert.ok(incomplete.errors.some(e => e.code === 'TRIP_INCOMPLETE'));
+    const setCompleted = (done: boolean) => prisma.trip.update({
+      where: { id: tripAId }, data: { status: done ? 'COMPLETED' : 'IN_TRANSIT' },
+    });
+    await setCompleted(true);
+    const legacy = await previewFinance();
+    await prisma.dataImportJob.update({ where: { id: legacy.id },
+      data: { previewRows: [{ tripId: tripAId, kind: 'COST', amount: '1.00', category: 'FUEL',
+        entryDate: '2026-12-20', description: 'Legacy', currency: 'TRY' }] } });
+    await assert.rejects(() => portability.commitImport(reqA, legacy.id), { status: 409 });
+    const beforeScans = await previewFinance();
+    await prisma.dataImportJob.update({ where: { id: beforeScans.id }, data: { cleanScanAt: null } });
+    await assert.rejects(() => portability.commitImport(reqA, beforeScans.id), { status: 409 });
+    const mappedFinancePreview = await previewFinance();
+    assert.equal(mappedFinancePreview.validRows, 2);
+    assert.equal(mappedFinancePreview.errorRows, 3);
+    assert.ok(mappedFinancePreview.errors.some(e => e.code === 'INVALID_CURRENCY'));
     assert.ok(mappedFinancePreview.errors.some(e => e.code === 'TRIP_NOT_FOUND'));
     assert.ok(mappedFinancePreview.errors.some(e => e.code === 'TRIP_MATCH_REQUIRED'));
 
+    await setCompleted(false);
+    await assert.rejects(() => portability.commitImport(reqA, mappedFinancePreview.id), { status: 409 });
+    assert.equal(await prisma.financeEntry.count({ where: { organizationId: orgAId } }), ledgerCount);
+    await setCompleted(true);
     const financeCommitted = await portability.commitImport(reqA, mappedFinancePreview.id);
     assert.equal(financeCommitted.status, 'COMMITTED');
-    assert.equal(financeCommitted.committedRows, 1);
+    assert.equal(financeCommitted.committedRows, 2);
+    const revenue = await prisma.financeEntry.findFirstOrThrow({ where: { organizationId: orgAId, externalRef: 'SEC05-REV' } });
+    assert.equal(revenue.category, 'FREIGHT');
+    assert.equal(revenue.amount.toString(), '2000.01');
+    assert.equal((await previewFinance()).duplicateRows, 2);
     const createdEntry = await prisma.financeEntry.findFirst({
       where: { organizationId: orgAId, externalRef: 'RC01-FTR-1' },
     });
     assert.ok(createdEntry);
     assert.equal(createdEntry.tripId, tripAId);
     assert.equal(createdEntry.kind, 'COST');
+    assert.equal(createdEntry.amount.toString(), '1250.5');
+    const { entryInput } = await import('@freightos/contracts');
+    assert.equal(entryInput.parse(createdEntry.details).unitPrice, '1250.50');
 
     // TRIPS preview rejects inverted dates and unknown vehicle plates, and commit stays fail-closed.
     const vehicleA = await prisma.vehicle.findFirstOrThrow({ where: { organizationId: orgAId } });
@@ -338,26 +387,84 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     const reCommit = await portability.commitImport(reqA, preview.id);
     assert.equal(reCommit.committedRows, 1);
 
+    // SEC-06 includes only the clean, intact version, even with a legacy quarantine override.
+    const store = new LocalPrivateStorageProvider();
+    const bytes = Buffer.from('SEC-06 synthetic document');
+    const eligible: string[] = [];
+    for (const status of ['CLEAN', 'SCAN_UNAVAILABLE', 'TAMPERED'] as const) {
+      const key = 'org/' + orgAId + '/' + randomUUID() + '.txt';
+      await store.put(key, bytes, 'text/plain');
+      t.after(() => store.delete(key));
+      const doc = await prisma.document.create({ data: {
+        organizationId: orgAId, title: status, status: 'ACTIVE', category: 'WAYBILL',
+        createdById: userAId, currentVersionNumber: 1,
+      } });
+      await prisma.documentVersion.create({ data: {
+        organizationId: orgAId, documentId: doc.id, versionNumber: 1, uploadedById: userAId,
+        originalFileName: 'fixture.txt', mimeType: 'text/plain', sizeBytes: bytes.length,
+        contentHash: status === 'TAMPERED' ? '0'.repeat(64) : createHash('sha256').update(bytes).digest('hex'),
+        storageProvider: 'LOCAL_PRIVATE', storageKey: key, quarantined: false,
+        scanStatus: status === 'SCAN_UNAVAILABLE' ? status : 'CLEAN',
+      } });
+      eligible.push(doc.id);
+    }
+    const failed = await prisma.dataExportJob.create({ data: {
+      organizationId: orgAId, requestedById: userAId, status: 'FAILED', includeDocuments: false,
+      expiresAt: new Date(Date.now() + 60000),
+    } });
+    let retried = await portability.retryExportJob(reqA, failed.id);
+    for (let i = 0; i < 200 && ['QUEUED', 'PROCESSING'].includes(retried.status); i++) {
+      await delay(50);
+      retried = await portability.getExport(reqA, failed.id);
+    }
+    assert.equal(retried.status, 'READY');
+    assert.ok(!JSON.stringify(retried.manifest).includes(eligible[0]));
+    const reduced = makeRes();
+    await portability.downloadExport(reqA, failed.id, reduced);
+    assert.ok(!Object.keys((await JSZip.loadAsync(reduced.getBody()!)).files).some(n => n.startsWith('Belgeler/')));
+
     // Async ZIP export
     const exportJob = await portability.createExportJob(reqA, { includeDocuments: true, ttlHours: 24 });
-    await portability.processExportJob(exportJob.id, orgAId, true);
-
-    const ready = await portability.getExport(reqA, exportJob.id);
+    let ready = await portability.getExport(reqA, exportJob.id);
+    for (let wait = 0; wait < 200 && ['QUEUED', 'PROCESSING'].includes(ready.status); wait++) {
+      await delay(50);
+      ready = await portability.getExport(reqA, exportJob.id);
+    }
     assert.equal(ready.status, 'READY');
     assert.ok(ready.contentHash);
     assert.ok(ready.manifest);
 
     // Wrong-tenant download MUST fail with 404
     const resB = makeRes();
-    await assert.rejects(() => portability.downloadExport(reqB, exportJob.id, resB));
+    await assert.rejects(() => portability.downloadExport(reqB, exportJob.id, resB), { status: 404 });
+    assert.equal((await portability.listExports(reqB)).some(row => row.id === exportJob.id), false);
+    await assert.rejects(() => portability.getExport(reqB, exportJob.id), { status: 404 });
+    await assert.rejects(() => portability.retryExportJob(reqB, exportJob.id), { status: 404 });
+    const queued = await prisma.dataExportJob.create({
+      data: { organizationId: orgAId, requestedById: userBId, expiresAt: new Date(Date.now() + 60000) },
+    });
+    await portability.processExportJob(queued.id, orgBId);
+    const state = () => prisma.dataExportJob.findUniqueOrThrow({ where: { id: queued.id } });
+    assert.equal((await state()).status, 'QUEUED');
+    await portability.processExportJob(queued.id, orgAId);
+    const blocked = await state();
+    assert.equal(blocked.status, 'FAILED');
+    assert.equal(blocked.errorDetail, 'EXPORT_ACCESS_REVOKED');
+    assert.equal(blocked.storageKey, null);
+
+    await assert.rejects(() => portability.retryExportJob(reqA, exportJob.id), { status: 409 });
 
     // Owner tenant downloads valid ZIP with all required files
     const resA = makeRes();
     await portability.downloadExport(reqA, exportJob.id, resA);
     const zipBytes = resA.getBody();
     assert.ok(zipBytes);
+    await prisma.dataExportJob.update({ where: { id: exportJob.id }, data: { contentHash: '0'.repeat(64) } });
+    await assert.rejects(() => portability.downloadExport(reqA, exportJob.id, makeRes()), { status: 403 });
     const zip = await JSZip.loadAsync(zipBytes);
     const names = Object.keys(zip.files);
+    assert.ok(names.some(n => n.includes(eligible[0])));
+    assert.ok(!names.some(n => n.includes(eligible[1]) || n.includes(eligible[2])));
     for (const expected of [
       'Araclar.xlsx',
       'Suruculer.xlsx',
@@ -371,6 +478,64 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       assert.ok(names.includes(expected), `ZIP missing ${expected}`);
     }
   });
+
+  it('redacts historic and new storage failures without publishing an export', async t => {
+    const job = await prisma.dataExportJob.create({
+      data: { organizationId: orgAId, requestedById: userAId, expiresAt: new Date(Date.now() + 60000),
+        errorDetail: 'fixture private path' },
+    });
+    const request = makeReq(orgAId, userAId, 'OWNER');
+    assert.equal((await portability.getExport(request, job.id)).errorDetail, 'EXPORT_ERROR');
+    t.mock.method(LocalPrivateStorageProvider.prototype, 'put', async () => {
+      throw new Error('fixture private path');
+    });
+    await portability.processExportJob(job.id, orgAId, false);
+    const row = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job.id } });
+    assert.equal(row.status, 'FAILED');
+    assert.equal(row.errorDetail, 'EXPORT_ERROR');
+    assert.equal(row.storageKey, null);
+    await assert.rejects(() => portability.downloadExport(request, job.id, makeRes()), { status: 404 });
+  });
+
+  for (const failedCleanup of [false, true]) {
+    it(`claims an export once and handles revoked ZIP cleanup (failure=${failedCleanup})`, async t => {
+      const job = await prisma.dataExportJob.create({
+        data: { organizationId: orgAId, requestedById: userAId, expiresAt: new Date(Date.now() + 60000) },
+      });
+      const key = `org/${orgAId}/exports/${job.id}-a1.zip`;
+      const where = { userId_organizationId: { userId: userAId, organizationId: orgAId } };
+      const storage = new LocalPrivateStorageProvider();
+      const remove = storage.delete.bind(storage);
+      if (failedCleanup) {
+        t.mock.method(LocalPrivateStorageProvider.prototype, 'delete', async () => { throw new Error('fixture'); });
+      }
+      const put = storage.put.bind(storage);
+      const writes = t.mock.method(LocalPrivateStorageProvider.prototype, 'put', async (...args: Parameters<typeof put>) => {
+        assert.equal(args[0], key);
+        const result = await put(...args);
+        await prisma.organizationMembership.update({ where, data: { role: 'VIEWER' } });
+        return result;
+      });
+      try {
+        await Promise.all([1, 2].map(() => portability.processExportJob(job.id, orgAId, false)));
+        assert.equal(writes.mock.callCount(), 1);
+        const row = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job.id } });
+        assert.equal(row.status, 'FAILED');
+        assert.equal(row.attempts, 1);
+        assert.equal(row.errorDetail, failedCleanup ? 'EXPORT_REVOKED_CLEANUP_REQUIRED' : 'EXPORT_ACCESS_REVOKED');
+        assert.equal(row.storageKey, null);
+        if (failedCleanup) {
+          await assert.rejects(() => portability.downloadExport(makeReq(orgAId, userAId), job.id, makeRes()), { status: 404 });
+        } else {
+          await assert.rejects(() => storage.get(key), { code: 'ENOENT' });
+        }
+      } finally {
+        writes.mock.restore();
+        if (failedCleanup) await remove(key);
+        await prisma.organizationMembership.update({ where, data: { role: 'OWNER' } });
+      }
+    });
+  }
 
   it('guarantees atomic export claiming, READY preservation, stale/failed recovery, single-flight cleanup, and no duplicate audit', async () => {
     const reqA = makeReq(orgAId, userAId, 'OWNER');
@@ -509,6 +674,12 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       await prisma.serviceMeterEvent.count({ where: { organizationId: orgAId, idempotencyKey: `meter:storage:export:${jobStale.id}` } }),
       1,
     );
+    const winnerKey = jobStaleAfter.storageKey!;
+    for (const invalidKey of [winnerKey.replace('-a2.zip', '-a1.zip'), winnerKey.replace(orgAId, orgBId)]) {
+      await prisma.dataExportJob.update({ where: { id: jobStale.id }, data: { storageKey: invalidKey } });
+      await assert.rejects(() => portability.downloadExport(reqA, jobStale.id, makeRes()), { status: 404 });
+    }
+    await prisma.dataExportJob.update({ where: { id: jobStale.id }, data: { storageKey: winnerKey } });
     const resWinner = makeRes();
     await portability.downloadExport(reqA, jobStale.id, resWinner);
     assert.ok(resWinner.getBody()?.byteLength);

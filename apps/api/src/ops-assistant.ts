@@ -1,3 +1,4 @@
+import { providerJson } from '@freightos/routing';
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -233,9 +234,9 @@ export async function callLocalOllamaGrounded(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const tagsRes = await fetch(`${baseUrl}/api/tags`, { signal: controller.signal });
+    const tagsRes = await fetch(`${baseUrl}/api/tags`, { redirect: 'error', signal: controller.signal });
     if (!tagsRes.ok) return answerTurkishSupportQuery({ question: params.question });
-    const tagsData = (await tagsRes.json()) as { models?: Array<{ name?: string }> };
+    const tagsData = (await providerJson(tagsRes, 262144)) as { models?: Array<{ name?: string }> };
     const available = (tagsData.models ?? []).map(m => m.name).filter((n): n is string => Boolean(n));
     if (!available.includes(approvedModel)) {
       return answerTurkishSupportQuery(
@@ -256,10 +257,10 @@ export async function callLocalOllamaGrounded(params: {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: approvedModel, prompt, stream: false, options: { num_predict: 200, temperature: 0.05 } }),
-      signal: controller.signal,
+      redirect: 'error', signal: controller.signal,
     });
     if (!genRes.ok) return answerTurkishSupportQuery({ question: params.question });
-    const genData = (await genRes.json()) as { response?: string };
+    const genData = (await providerJson(genRes, 65536)) as { response?: string };
     const answerText = (genData.response ?? '').trim();
     if (!answerText) return answerTurkishSupportQuery({ question: params.question });
 

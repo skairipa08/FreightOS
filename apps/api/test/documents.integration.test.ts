@@ -1,3 +1,4 @@
+import { TripLocations } from '../src/trip-location';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,7 +28,7 @@ import { extractPdfText, sha256Hex } from '@freightos/documents';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/auth';
 import { Database } from '../src/database';
-import { LocalPrivateStorageProvider } from '../src/storage-provider';
+import { UnconfiguredMalwareScanner, LocalPrivateStorageProvider } from '../src/storage-provider';
 
 const origin = 'http://127.0.0.1:3102';
 const api = '/api/v1';
@@ -43,6 +44,10 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
   await app.init();
   const db = app.get(Database);
   const storage = app.get(LocalPrivateStorageProvider);
+  const scanner = app.get(UnconfiguredMalwareScanner);
+  const cleanNextScan = () => t.mock.method(scanner, 'scan', async () => ({
+    scanStatus: 'CLEAN', quarantined: false, detail: 'Synthetic rescan', scannedAt: new Date(),
+  }), { times: 1 });
   const server = supertest(app.getHttpServer());
 
   t.after(async () => {
@@ -386,7 +391,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       .expect(413);
 
     // Valid PDF upload succeeds, stays QUARANTINED (SCAN_UNAVAILABLE), NEVER auto-VERIFIED
-    const pdfPayload = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\nWaybill IRS-2026-001\n', 'utf8');
+    const pdfPayload = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\nWaybill IRS-2026-001\n%%EOF\n', 'utf8');
     const uploadedRes = await server.post(`${api}${created.uploadPath.replace('/api/v1', '')}`)
       .set(carrierOwner)
       .set('Content-Type', 'application/pdf')
@@ -411,12 +416,16 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       .send({ acknowledgeUnscannedRisk: true, reason: 'Dispatcher attempt' })
       .expect(403);
 
-    // OWNER releases quarantine with audit
+    // Even the owner must wait for a successful scan.
+    await server.post(`${api}/documents/${uploaded.document.id}/versions/${uploaded.version.id}/quarantine-release`)
+      .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Scanner unavailable' }).expect(403);
+    cleanNextScan();
     const releasedRes = await server.post(`${api}/documents/${uploaded.document.id}/versions/${uploaded.version.id}/quarantine-release`)
       .set(carrierOwner)
       .send({ acknowledgeUnscannedRisk: true, reason: 'Approved internal PDF waybill' })
       .expect(200);
     assert.equal(releasedRes.body.quarantined, false);
+    assert.equal(releasedRes.body.scanStatus, 'CLEAN');
 
     // Cross-tenant IDOR blocked with 404
     await server.get(`${api}/documents/${uploaded.document.id}`).set(rivalOwner).expect(404);
@@ -447,6 +456,13 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     await server.get(`${api}/documents/download/${tok.token}`)
       .set({ Cookie: shipperOwner.Cookie })
       .expect(403);
+
+    const expiredToken = documentDownloadTokenResponseSchema.parse(
+      (await server.post(`${api}/documents/${uploaded.document.id}/download-token`).set(carrierOwner).send({}).expect(201)).body,
+    );
+    await db.documentDownloadToken.updateMany({ where: { documentId: uploaded.document.id },
+      data: { expiresAt: new Date(Date.now() - 1000) } });
+    await server.get(`${api}/documents/download/${expiredToken.token}`).set({ Cookie: carrierOwner.Cookie }).expect(403);
 
     // Owner gets download token and downloads with strict headers; 2nd use blocked (single-use)
     const ownerTok = documentDownloadTokenResponseSchema.parse(
@@ -480,6 +496,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
         .expect(200)).body,
     );
     assert.equal(v2Up.version.versionNumber, 2);
+    cleanNextScan();
     await server.post(`${api}/documents/${uploaded.document.id}/versions/${v2Up.version.id}/quarantine-release`)
       .set(carrierOwner)
       .send({ acknowledgeUnscannedRisk: true, reason: 'Release v2' })
@@ -624,6 +641,43 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
   });
 
   // -------------------------------------------------------------------------
+  await t.test('SEC-08 driver scope, replica replay, anomalous samples and stop', async () => {
+    const path = api + '/trips/' + trip1.id + '/location';
+    const previous = process.env.PILOT_DRIVER_LINKS;
+    const user = await db.user.findUniqueOrThrow({ where: { email: carrierDispatcherEmail } });
+    const key = [carrier.id, trip1.id, tractor.id, driver.id].join(':');
+    const replica = new TripLocations();
+    const session = randomUUID();
+    const now = Date.now();
+    const fix = { lat: 41, lng: 29, accuracy: 12, recordedAt: new Date(now - 2000).toISOString() };
+    const send = (sample: typeof fix | null) => server.post(path).set(carrierDispatcher).send({ session, fix: sample });
+    await send(fix).expect(404);
+    await db.trip.update({ where: { id: trip1.id }, data: { status: 'IN_TRANSIT' } });
+    try {
+      process.env.PILOT_DRIVER_LINKS = [carrier.id, driver.id, user.id].join(':');
+      await server.get(path).set(rivalOwner).expect(404);
+      await server.post(path).set(carrierOwner).send({session,fix}).expect(403);
+      await send({...fix,lat:91}).expect(400);
+      for (const delta of [-91000, 60000]) await send({...fix,recordedAt:new Date(now + delta).toISOString()}).expect(409);
+      const pair = await Promise.all([send(fix), send(fix)]);
+      assert.deepEqual(pair.map(r => r.status).sort(), [200,409]);
+      assert.deepEqual((await server.get(path).set(carrierOwner).expect(200)).body.fix, fix);
+      await assert.rejects(replica.ingest(db, trip1.id, key, user.id, {session,fix}), /STALE_GPS/);
+      await send({...fix,lat:42,recordedAt:new Date(now).toISOString()}).expect(409);
+      await send({...fix,lng:31,recordedAt:new Date(now).toISOString()}).expect(409);
+      await replica.ingest(db, trip1.id, key, user.id, {session,fix:null});
+      await replica.ingest(db, trip1.id, key, user.id, {session:randomUUID(),fix:null});
+      assert.equal((await server.get(path).set(carrierOwner).expect(200)).body.fix,null);
+      await send(fix).expect(409);
+      await send({...fix,recordedAt:new Date(Date.now()+500).toISOString()}).expect(409);
+      assert.equal((await db.trip.findUniqueOrThrow({where:{id:trip1.id}})).status,'IN_TRANSIT');
+    } finally {
+      if (previous === undefined) delete process.env.PILOT_DRIVER_LINKS;
+      else process.env.PILOT_DRIVER_LINKS = previous;
+      await db.trip.update({ where: { id: trip1.id }, data: { status: 'PLANNED' } });
+    }
+  });
+
   // 3. ePOD: Partial Delivery, Refusal, Consented GPS, Photos, No Trip Auto-Complete
   //    & Customer Tracking Link Redaction + Revocation
   // -------------------------------------------------------------------------
@@ -685,17 +739,29 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     );
     assert.equal(verifiedEpod.verificationStatus, 'VERIFIED');
 
+    for (const offset of [-1, 31 * 86400000]) {
+      await server.post(api + '/tracking').set(carrierDispatcher)
+        .send({ tripId: trip1.id, expiresAt: new Date(Date.now() + offset).toISOString() }).expect(409);
+    }
     // Customer tracking link hides driver identity, license, and financials
     const trackCreate = customerTrackingCreateResponseSchema.parse(
       (await server.post(`${api}/tracking`).set(carrierDispatcher).send({
         tripId: trip1.id,
         allowEpodSummary: true,
         allowCmrStatus: true,
-        expiresAt: '2027-01-01T00:00:00.000Z',
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
       }).expect(201)).body,
     );
     const pubRes = await server.get(`${api}/tracking/${trackCreate.token}`).expect(200);
+    const lookup = () => server.post(api + '/tracking/view').set('Origin',origin).send({token:trackCreate.token});
+    assert.equal(trackCreate.trackingPath,'/track#token=' + trackCreate.token);
+    assert.deepEqual((await lookup().expect(200)).body, pubRes.body);
+    await server.post(api + '/tracking/view').set('Origin',origin).send({token:'invalid'}).expect(400);
     const pub = customerTrackingPublicViewSchema.parse(pubRes.body);
+    assert.equal(pubRes.headers['cache-control'], 'no-store');
+    assert.ok(pub.epodSummary?.length && pub.epodSummary.every(e => e.reservations === null));
+    assert.ok(!pubRes.text.includes('palet eksik') && !pubRes.text.includes(trackCreate.token));
+    await server.get(api + '/tracking/' + 'x'.repeat(32)).expect(404);
     assert.equal(pub.tripReference, trip1.reference);
     assert.ok(pub.redactedFieldsNotice.includes('DRIVER_IDENTITY'));
     assert.ok(pub.redactedFieldsNotice.includes('FREIGHT_PRICE'));
@@ -704,6 +770,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
 
     await server.post(`${api}/tracking/${trackCreate.link.id}/revoke`).set(carrierDispatcher).send({}).expect(200);
     await server.get(`${api}/tracking/${trackCreate.token}`).expect(404);
+    await lookup().expect(404);
   });
 
   // -------------------------------------------------------------------------
@@ -934,6 +1001,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     assert.equal(blockedExtract.body.code, 'QUARANTINE_BLOCKED');
 
     // Release quarantine in non-production test mode before extraction
+    cleanNextScan();
     await server.post(`${api}/documents/${invDocMeta.document.id}/versions/${invDocMeta.version.id}/quarantine-release`)
       .set(carrierOwner)
       .send({ acknowledgeUnscannedRisk: true, reason: 'Verified test fuel invoice text' })
@@ -1229,10 +1297,14 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
         .send(Buffer.from('infected-sample', 'utf8'))
         .expect(200)).body,
     );
-    await db.documentVersion.update({
-      where: { id: infUp.version.id },
-      data: { scanStatus: 'INFECTED', quarantined: true },
-    });
+    t.mock.method(scanner, 'scan', async () => ({
+      scanStatus: 'INFECTED', quarantined: true, detail: 'Synthetic detection', scannedAt: new Date(),
+    }), { times: 1 });
+    await server.post(`${api}/documents/${infDoc.document.id}/versions/${infUp.version.id}/quarantine-release`)
+      .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Rescan after outage' }).expect(403);
+    const infected = await db.documentVersion.findUniqueOrThrow({ where: { id: infUp.version.id } });
+    assert.equal(infected.scanStatus, 'INFECTED');
+    assert.equal(infected.quarantined, true);
     const relBlocked = await server.post(`${api}/documents/${infDoc.document.id}/versions/${infUp.version.id}/quarantine-release`)
       .set(carrierOwner)
       .send({ acknowledgeUnscannedRisk: true, reason: 'Force release attempt' })
@@ -1408,6 +1480,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     );
     await server.post(`${api}${mvMeta.uploadPath.replace('/api/v1', '')}`)
       .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('Issuer: PII Carrier v1\nInvoice No: MV-001', 'utf8')).expect(200);
+    cleanNextScan();
     await server.post(`${api}/documents/${mvMeta.document.id}/versions/${mvMeta.version.id}/quarantine-release`)
       .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Release v1 for extraction' }).expect(200);
     await server.post(`${api}/documents/${mvMeta.document.id}/extract`)
@@ -1421,6 +1494,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     );
     await server.post(`${api}${v2Meta.uploadPath.replace('/api/v1', '')}`)
       .set(carrierOwner).set('Content-Type', 'text/plain').send(Buffer.from('Issuer: PII Carrier v2\nInvoice No: MV-002', 'utf8')).expect(200);
+    cleanNextScan();
     await server.post(`${api}/documents/${mvMeta.document.id}/versions/${v2Meta.version.id}/quarantine-release`)
       .set(carrierOwner).send({ acknowledgeUnscannedRisk: true, reason: 'Release v2' }).expect(200);
 

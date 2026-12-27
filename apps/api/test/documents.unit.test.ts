@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -31,7 +31,7 @@ import {
   LocalPrivateStorageProvider,
   S3CompatibleStorageProvider,
   UnconfiguredMalwareScanner,
-  assertPrivateStorageRoot,
+  assertPrivateStorageRoot, safeAttachmentName,
   resolveContainedStoragePath,
 } from '../src/storage-provider';
 
@@ -98,19 +98,26 @@ function makeParticulars(overrides: Partial<CmrParticulars> = {}): CmrParticular
 
 describe('Sprint 10 · Documents Unit Tests', () => {
   it('validates file magic bytes, rejects mismatched MIME, empty payloads and >10MB uploads', () => {
-    const pdfBytes = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n');
+    const pdfBytes = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
     assert.equal(validateFileMagicBytes(pdfBytes, 'application/pdf').valid, true);
     assert.equal(validateFileMagicBytes(pdfBytes, 'image/png').valid, false);
 
     const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
-    assert.equal(validateFileMagicBytes(pngBytes, 'image/png').valid, true);
+    assert.equal(validateFileMagicBytes(pngBytes, 'image/png').valid, false);
 
     const jpgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
-    assert.equal(validateFileMagicBytes(jpgBytes, 'image/jpeg').valid, true);
+    assert.equal(validateFileMagicBytes(jpgBytes, 'image/jpeg').valid, false);
 
     const webpBytes = new TextEncoder().encode('RIFF1234WEBP');
-    assert.equal(validateFileMagicBytes(webpBytes, 'image/webp').valid, true);
+    assert.equal(validateFileMagicBytes(webpBytes, 'image/webp').valid, false);
 
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+    assert.equal(validateFileMagicBytes(png, 'image/png').valid, true);
+    png.writeUInt32BE(100000, 16);
+    assert.equal(validateFileMagicBytes(png, 'image/png').valid, false);
+    for (const payload of ['%PDF-1.4', '%PDF-1.4\n1 0 obj << /J#53() >> endobj\n%%EOF']) {
+      assert.equal(validateFileMagicBytes(Buffer.from(payload), 'application/pdf').valid, false);
+    }
     const exePretendingPdf = new Uint8Array([0x4d, 0x5a, 0x90, 0x00]); // MZ header
     assert.equal(validateFileMagicBytes(exePretendingPdf, 'application/pdf').valid, false);
     const elfPretendingPdf = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01]); // ELF header
@@ -121,7 +128,7 @@ describe('Sprint 10 · Documents Unit Tests', () => {
 
     const exact10Mb = new Uint8Array(10 * 1024 * 1024);
     exact10Mb.fill(0x20);
-    exact10Mb.set([0x25, 0x50, 0x44, 0x46, 0x2d]);
+    exact10Mb.set(pdfBytes);
     assert.equal(validateFileMagicBytes(exact10Mb, 'application/pdf').valid, true);
 
     const oversized = new Uint8Array(10 * 1024 * 1024 + 1);
@@ -145,6 +152,14 @@ describe('Sprint 10 · Documents Unit Tests', () => {
       assert.throws(() => resolveContainedStoragePath(tmpRoot, '/absolute/path.pdf'));
 
       const local = LocalPrivateStorageProvider.forRoot(tmpRoot);
+      assert.equal(safeAttachmentName('../file.pdf.exe', 'application/pdf'), '___file_pdf.pdf');
+      assert.equal(safeAttachmentName('CON.exe', 'text/plain'), 'document.txt');
+      symlinkSync(tmpRoot, join(tmpRoot, 'linked'), 'junction');
+      await assert.rejects(local.put('linked/demo.txt', Buffer.from('data'), 'text/plain'));
+      await assert.rejects(local.get('linked/demo.txt'));
+      for (const key of ['org/a:stream', 'org/con.txt', 'org/a.', 'org/../doc']) {
+        assert.throws(() => resolveContainedStoragePath(tmpRoot, key));
+      }
       const key = `org/${randomUUID()}/2026-12/${randomUUID()}.txt`;
       const payload = new TextEncoder().encode('confidential freight document');
       await local.put(key, payload, 'text/plain');

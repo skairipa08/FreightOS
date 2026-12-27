@@ -1,3 +1,4 @@
+import { providerJson } from '../provider-json';
 import type {
   ProviderCapability,
   ResolvedLocation,
@@ -113,6 +114,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
     if (location.country) url.searchParams.set('countries', location.country.toUpperCase());
 
     const res = await this.fetcher(url.toString(), {
+      redirect: 'error',
       headers: { apiKey },
       signal,
     });
@@ -126,7 +128,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
       throw new RoutingProviderError('UPSTREAM_ERROR', 'PTV_LOGISTICS', `PTV geocode HTTP ${res.status}`, true, res.status);
     }
 
-    const body = (await res.json()) as {
+    const body = (await providerJson(res)) as {
       locations?: Array<{
         referencePosition?: { latitude: number; longitude: number };
         address?: { city?: string; postalCode?: string; countryCodeIsoAlpha2?: string; state?: string };
@@ -228,6 +230,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
     url.search = buildPtvTruckRouteParams(input).toString();
 
     const res = await this.fetcher(url.toString(), {
+      redirect: 'error',
       headers: { apiKey },
       signal,
     });
@@ -241,7 +244,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
       throw new RoutingProviderError('UPSTREAM_ERROR', 'PTV_LOGISTICS', `PTV routing HTTP ${res.status}`, true, res.status);
     }
 
-    const body = (await res.json()) as {
+    const body = (await providerJson(res)) as {
       distance?: number;
       travelTime?: number;
       polyline?: string;
@@ -334,6 +337,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
   ): Promise<AdapterMatrixEntry[]> {
     const apiKey = this.requireKey();
     const res = await this.fetcher(this.matrixUrl, {
+      redirect: 'error',
       method: 'POST',
       headers: { apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -346,7 +350,7 @@ export class PtvRoutingAdapter implements RoutingProviderAdapter {
     if (!res.ok) {
       throw new RoutingProviderError(res.status === 429 ? 'RATE_LIMITED' : 'UPSTREAM_ERROR', 'PTV_LOGISTICS', `PTV matrix HTTP ${res.status}`, true, res.status);
     }
-    const body = (await res.json()) as { distances?: number[]; travelTimes?: number[] };
+    const body = (await providerJson(res)) as { distances?: number[]; travelTimes?: number[] };
     const entries: AdapterMatrixEntry[] = [];
     for (let o = 0; o < origins.length; o += 1) {
       for (let d = 0; d < destinations.length; d += 1) {

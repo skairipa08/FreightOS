@@ -2,7 +2,11 @@ import DecimalJs from 'decimal.js';
 import type { CalculationResult, CostInput, Curve, Exchange, Source } from '@freightos/contracts';
 
 const Decimal = DecimalJs.clone({ precision: 38, rounding: DecimalJs.ROUND_HALF_UP });
-export const decimal = (value: string | number | DecimalJs = 0) => new Decimal(value);
+export const decimal = (value: string | number | DecimalJs = 0) => {
+  const result = new Decimal(value);
+  if (!result.isFinite()) throw new CalculationError('INVALID_NUMBER');
+  return result;
+};
 export const money = (value: DecimalJs) => value.toFixed(2);
 export const engineVersion = '0.1.0';
 type Line = CalculationResult['lines'][number];
@@ -23,7 +27,7 @@ const fixedCategories = new Set<Category>([
 ]);
 const evidenceOrder: Evidence[] = ['A', 'B', 'C', 'U'];
 export const isFixed = (category: Category) => fixedCategories.has(category);
-export const validSource = (source: Source, day: string) => source.evidence !== 'U'
+export const validSource = (source: Source, day: string) => ['A', 'B', 'C'].includes(source.evidence) && source.label.trim().length > 0
   && (!source.validOn || source.validOn <= day) && (!source.expiresOn || source.expiresOn >= day);
 
 export class CalculationError extends Error {
@@ -47,7 +51,8 @@ export function curveConsumption(profile: Curve, weight: string) {
 export function convert(value: DecimalJs, from: Currency, to: Currency, day: string, rates: readonly Exchange[]) {
   if (from === to) return { value, exchange: null };
   const exchange = rates.find(rate => rate.from === from && rate.to === to && rate.date === day && validSource(rate.source, day));
-  return exchange ? { value: value.mul(exchange.rate), exchange } : null;
+  if (!exchange || !decimal(exchange.rate).gt(0)) return null;
+  return { value: value.mul(exchange.rate), exchange };
 }
 
 export type EngineInput = {

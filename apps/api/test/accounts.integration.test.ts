@@ -73,6 +73,8 @@ test('Sprint 04 hesap, şirket ve üyelik akışı gerçek PostgreSQL üzerinde'
     const input = registration(ownerEmail.toUpperCase(), ownerPassword);
     await post('/account/register', { ...input, passwordConfirmation: 'uyumsuz' }).expect(400);
     await post('/account/register', { ...input, role: 'OWNER' }).expect(400);
+    const weak = 'Freight-OS-padded-2027';
+    await post('/account/register', registration(ownerEmail, weak)).expect(400);
     const first = await post('/account/register', input).expect(202);
     const duplicate = await post('/account/register', { ...input, firstName: 'Değişiklik' }).expect(202);
     assert.deepEqual(first.body, duplicate.body);
@@ -157,7 +159,11 @@ test('Sprint 04 hesap, şirket ve üyelik akışı gerçek PostgreSQL üzerinde'
   });
 
   await t.test('parola kurtarma, aktif oturumlar, yeniden doğrulama ve audit', async () => {
-    const secondOwnerSession = await login(ownerEmail, ownerPassword);
+    const previous = await login(ownerEmail, ownerPassword);
+    const next = await post('/auth/login', { email: ownerEmail, password: ownerPassword }, previous).expect(200);
+    const secondOwnerSession = (next.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
+    assert.notEqual(previous, secondOwnerSession);
+    await get('/auth/me', previous).expect(401);
     const initial = (await get('/account/sessions', owner).expect(200)).body;
     assert.equal(initial.length, 2);
     await post('/account/sessions/revoke-others', {}, owner).expect(200);
@@ -168,14 +174,19 @@ test('Sprint 04 hesap, şirket ve üyelik akışı gerçek PostgreSQL üzerinde'
     const token = await mail(ownerEmail, 'reset');
     const password = secret();
     const reset = { token, password, passwordConfirmation: password };
-    await post('/account/password/reset', reset).expect(200);
-    await post('/account/password/reset', reset).expect(400);
+    const blocked = 'password'.repeat(2);
+    await post('/account/password/reset', { token, password: blocked, passwordConfirmation: blocked }).expect(400);
+    const resetRace = await Promise.all([post('/account/password/reset', reset), post('/account/password/reset', reset)]);
+    assert.deepEqual(resetRace.map(r => r.status).sort(), [200, 400]);
     await get('/auth/me', owner).expect(401);
     await post('/auth/login', { email: ownerEmail, password: ownerPassword }).expect(401);
     owner = await login(ownerEmail, password);
     const final = secret();
     await post('/account/password/change', { currentPassword: ownerPassword, password: final, passwordConfirmation: final }, owner).expect(401);
-    await post('/account/password/change', { currentPassword: password, password: final, passwordConfirmation: final }, owner).expect(200);
+    await post('/account/password/change', { currentPassword: password, password: blocked, passwordConfirmation: blocked }, owner).expect(400);
+    const rotated = await post('/account/password/change', { currentPassword: password, password: final, passwordConfirmation: final }, owner).expect(200);
+    await get('/auth/me', owner).expect(401);
+    owner = (rotated.headers['set-cookie'] as unknown as string[])[0].split(';')[0];
     await post('/auth/logout', {}, owner).expect(204);
     await get('/auth/me', owner).expect(401);
     const eventNames = (await db.auditLog.findMany({

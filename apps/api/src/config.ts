@@ -2,14 +2,21 @@ import { Module } from '@nestjs/common';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
+function remoteHttps(url: URL) {
+  return url.protocol === 'https:' && !url.username && !url.password && !url.hash
+    && z.hostname().safeParse(url.hostname).success && url.hostname.includes('.')
+    && !z.ipv4().safeParse(url.hostname).success;
+}
+
 const providerEnum = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
 
 const PERMITTED_CUSTOM_LICENSES_SET = new Set(['ODBL-1.0', 'ODBL', 'CC-BY-4.0', 'CC-BY-SA-4.0']);
-const LOOPBACK_HOSTS_SET = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const LOOPBACK_HOSTS_SET = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', 'valhalla-gateway']);
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.url().refine(value => ['postgres:', 'postgresql:'].includes(new URL(value).protocol)),
+  TRUSTED_INGRESS_IP: z.ipv4().optional(),
   API_HOST: z.string().min(1).default('127.0.0.1'),
   API_PORT: z.string().regex(/^\d{1,5}$/).transform(Number).pipe(z.number().int().min(1).max(65535)).default(3001),
   WEB_ORIGINS: z.string().default('http://localhost:3000').transform(value => value.split(',').map(part => part.trim()))
@@ -39,7 +46,15 @@ const schema = z.object({
   ROUTING_ALLOW_FIXTURE: z.enum(['true', 'false']).optional(),
   HERE_API_KEY: z.string().trim().min(1).optional(),
   PTV_API_KEY: z.string().trim().min(1).optional(),
-  CUSTOM_ROUTING_BASE_URL: z.url().optional(),
+  CUSTOM_ROUTING_BASE_URL: z.url().refine(value => {
+    const url = new URL(value);
+    if (url.username || url.password || url.search || url.hash) return false;
+    // Plain HTTP is limited to the documented local and Compose gateways.
+    if (['127.0.0.1', 'localhost', '[::1]', 'valhalla-gateway'].includes(url.hostname)) {
+      return url.protocol === 'https:' || (url.protocol === 'http:' && !!url.port);
+    }
+    return remoteHttps(url);
+  }).optional(),
   CUSTOM_ROUTING_API_KEY: z.string().trim().min(1).optional(),
   CUSTOM_ROUTING_EXPECTED_GATEWAY_IDENTITY: z.string().trim().min(1).optional(),
   CUSTOM_ROUTING_EXPECTED_DATASET_ID: z.string().trim().min(1).optional(),
@@ -74,7 +89,8 @@ const schema = z.object({
   EMAIL_PROVIDER: z.enum(['LOCAL_MAILBOX', 'RESEND', 'WEBHOOK', 'UNCONFIGURED']).optional(),
   EMAIL_FROM_ADDRESS: z.string().trim().min(3).optional(),
   RESEND_API_KEY: z.string().trim().min(1).optional(),
-  EMAIL_WEBHOOK_URL: z.url().optional(),
+  EMAIL_WEBHOOK_URL: z.url().refine(value => remoteHttps(new URL(value))).optional(),
+  EMAIL_WEBHOOK_SIGNING_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
   EMAIL_WEBHOOK_TOKEN: z.string().trim().min(1).optional(),
   SMS_PROVIDER: z.enum(['SANDBOX', 'NETGSM', 'TWILIO', 'UNCONFIGURED']).optional(),
   NETGSM_USERCODE: z.string().trim().min(1).optional(),
@@ -95,9 +111,25 @@ const schema = z.object({
 export function readConfig(env: NodeJS.ProcessEnv) {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
-    throw new Error('Geçersiz ortam değişkenleri: ' + parsed.error.issues.map(issue => issue.path.join('.')).join(', '));
+    throw new Error('Geçersiz ortam değişkenleri: ' + parsed.error.issues.map(issue => issue.path[0] === 'CUSTOM_ROUTING_BASE_URL' ? 'CUSTOM_ROUTING_BASE_URL (HTTPS or configured local gateway)' : issue.path.join('.')).join(', '));
   }
   const config = parsed.data;
+  if (config.EMAIL_WEBHOOK_SIGNING_KEY && config.EMAIL_WEBHOOK_SIGNING_KEY === config.EMAIL_WEBHOOK_TOKEN)
+    throw new Error('Webhook signing and transport credentials must be distinct');
+  if (config.CUSTOM_ROUTING_BASE_URL) {
+    const gateway = new URL(config.CUSTOM_ROUTING_BASE_URL);
+    const expectedPort = gateway.hostname === 'valhalla-gateway' ? '8077' : (env.VALHALLA_PORT || '8077');
+    if (gateway.protocol === 'http:' && gateway.port !== expectedPort) {
+      throw new Error('CUSTOM_ROUTING_BASE_URL must use the configured gateway port');
+    }
+  }
+  if (config.NODE_ENV === 'production' && (env.BILLING_ADMIN_USER_IDS || env.SECURITY_MFA_KEY)
+    && !/^[a-f0-9]{64}$/i.test(env.SECURITY_MFA_KEY ?? '')) {
+    throw new Error('A valid SECURITY_MFA_KEY is required for privileged authentication');
+  }
+  if (config.NODE_ENV === 'production' && (env.DEV_SEED_PASSWORD || env.FREIGHTOS_E2E_SHARED_ORIGIN === 'true')) {
+    throw new Error('Development authentication settings are forbidden in production');
+  }
   if (config.NODE_ENV === 'production' && config.WEB_ORIGINS.some(origin => !origin.startsWith('https://'))) {
     throw new Error('Üretimde WEB_ORIGINS HTTPS kullanmalıdır');
   }
@@ -148,8 +180,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
   }
   const allowOcrFixture =
     config.NODE_ENV !== 'production' && config.OCR_ALLOW_FIXTURE === 'true';
-  const allowUnscannedQuarantineRelease =
-    config.NODE_ENV !== 'production' && config.DOCUMENTS_ALLOW_UNSCANNED_RELEASE !== 'false';
+  const allowUnscannedQuarantineRelease = false;
   const enforceMandatoryTripDocuments =
     config.NODE_ENV === 'production'
       ? config.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK !== 'false'
@@ -158,6 +189,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
 
   return {
     nodeEnv: config.NODE_ENV,
+    trustedIngress: config.TRUSTED_INGRESS_IP,
     databaseUrl: config.DATABASE_URL,
     host: config.API_HOST,
     port: config.API_PORT,
@@ -231,6 +263,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
         fromAddress: config.EMAIL_FROM_ADDRESS ?? null,
         resendApiKey: config.RESEND_API_KEY ?? null,
         webhookUrl: config.EMAIL_WEBHOOK_URL ?? null,
+        webhookSigningKey: config.EMAIL_WEBHOOK_SIGNING_KEY ?? null,
         webhookToken: config.EMAIL_WEBHOOK_TOKEN ?? null,
       },
       sms: {

@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | ADMIN-01 |
-| Aktif Git dalı | codex/admin-01 |
-| Başlangıç commit'i | 2826ee7 |
-| Son checkpoint commit'i | e43460b |
-| Görev başlangıç zamanı | 2026-12-24T17:53:53.177455+03:00 |
-| Son güncelleme zamanı | 2026-12-24T18:12:38.136992+03:00 |
+| Aktif sprint | SEC-09.5 |
+| Aktif Git dalı | codex/sec-09-5 |
+| Başlangıç commit'i | 5ab3bfce10bcc476a81f4e2697d42f732eb72631 |
+| Son checkpoint commit'i | 530b875beeab19a7667cbd2295d0b494e839ec55 |
+| Görev başlangıç zamanı | 2026-12-27T14:25:54+03:00 |
+| Son güncelleme zamanı | 2026-12-27T20:14:07+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | D:/fos-admin |
-| Sonraki görev | Review draft #66 and remaining coverage in docs/ADMIN-01.md |
+| Aktif çalışma alanı | D:/fos-sec00 |
+| Sonraki görev | Review #85 and obtain missing IND-31 through IND-39 evidence |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -821,6 +821,84 @@ D:/FreightOS-pr07 · codex/pilot-pr-07 · 7047e6b ürün tabanı, e911205 test e
 - **Doğrulama kanıtları (tek temiz geçiş):** `pnpm build` (8 paket PASS, `web` 55/55), `pnpm typecheck` PASS, `pnpm lint` PASS, `pnpm test` (`131/131` PASS), Python gateway (`test_gateway_audit.py` `9/9`, `infrastructure/marmara` `3/3` PASS), `pnpm test:migration` (`32/32` temiz kurulum + yükseltme PASS, Docker PG17.5+PostGIS 3.5.2), `pnpm test:integration` (`18/18` paket PASS), `pnpm test:e2e:backend` (`10/10` PASS), `pnpm test:e2e` (`41/41` PASS). PR #42 GitHub Actions `quality` kontrolleri her iki iş için PASS (`8m44s`, `8m14s`).
 - **Kapı durumu:** `LIVE_DATA_PRODUCTION_GATE=false`, ticari yayın kararı **NO-GO**. Ücretli satın alma, kamuya açık dağıtım veya veri silme yapılmadı.
 
+## 2026-12-21T15:20:48+03:00 SEC-00 · Codex · independent review pending
+
+Base 484ba73 on codex/sec-00. See docs/sec00/TOOLCHAIN.md for installation evidence, runtime blockers and scope. No product scans or release gate changes. Stop pending independent review.
+
+## 2026-12-21T18:56:57+03:00 SEC-00-FIX · Codex
+
+Resumed 32a0a427. Runtime blockers cleared. Fixture and upstream checks passed. See docs/sec00/TOOLCHAIN.md. Independent review pending. No baseline started.
+
+## 2026-12-21T19:07:00+03:00 SEC-0.5 · Codex · REVIEW_REQUIRED
+
+D:/fos-sec00 and codex/sec-0.5. Accepted SEC-00 parent 510085535c9be9c8c3cf0afb5fd661f3c171c645. Audit target 484ba73e5bbc0b28848c4d40538d1649c49a0d54 with successful target Quality run 50660367866. The main worktree and separate development branches were preserved. See [SEC-0.5 results](docs/security/BASELINE.md) for verification and gaps. Four high and three medium findings await independent review. Raw evidence remains in the ignored audit directory. No product code, database, dependencies, production gates, provider integrations, merge, PR or deployment changed. Application build, migration, integration and E2E were not run locally. SEC-01 remains pending independent review.
+
+## 2026-12-21T19:32:08+03:00 SEC-01 · Codex · REVIEW_REQUIRED
+
+Branch codex/sec-01 in D:/fos-sec00, accepted SEC-0.5 parent 59ca349ad9be426292a837297e5b85bf20c4a9e8 and product base 484ba73e5bbc0b28848c4d40538d1649c49a0d54. See [SEC-01](docs/security/SEC01.md) for completed tests and release blockers. Verify published checks and effective branch rules at handoff. Preserve NO-GO, concurrent branches and unsigned history. Independent review required. SEC-02 has not started.
+
+## 2026-12-21T20:06:13+03:00 SEC-01-FIX · Codex · REVIEW_REQUIRED
+
+D:/fos-sec00 and codex/sec-01. Continued PR #56 at 9bebe14133267ab2eeb0bd1ce1390c04d895cb55. See [review corrections](docs/security/SEC01_FIX.md) and [SEC-09 blockers](docs/security/SEC09_RELEASE_BLOCKERS.md). Active main ruleset 30139330 and owner emergency bypass preserved. Signing remains pending. Evidence is on the PR, with independent review required before SEC-02.
+
+## 2026-12-21 · Codex · SEC-02 · REVIEW_REQUIRED
+
+D:/fos-sec00 on codex/sec-02 stacked on codex/sec-01 at 854b2cdf647e8c1fa7a04ee878173b7c34bf31d5. See [SEC-02 progress and report](docs/security/SEC02.md). Preserve the private toolchain, active ruleset, SEC01-EX01, concurrent work and NO-GO. Verify exact head and both checks on the draft PR. Independent review required before advancing.
+
+## 2026-12-22 · Codex · SEC-02-FIX · REVIEW_REQUIRED
+
+D:/fos-sec00 on codex/sec-02, PR #57 stacked on #56. Resumed c457d4aa53efe0e8d9e5a9f27b8dfa243b31366f. Main advanced through #55 independently. Read [SEC-02-FIX](docs/security/SEC02_FIX.md) and check the exact published PR head and both checks before acceptance. Preserve the isolated toolchain, existing exceptions, review rules and SEC-09 NO-GO gates. No SEC-03 authorization.
+
+## 2026-12-26 · Codex · SEC-02-FIX-2 · REVIEW_REQUIRED
+
+D:/fos-sec00 on codex/sec-02. Resumed PR #57 at 8b7ea26af35537034e3998591bac4f19e2cc5aa4. [Evidence](docs/security/SEC02_FIX_2.md) covers the three independent review findings. Verify hosted checks and independent review at the latest PR revision. Preserve #56, concurrent main changes and SEC-09 blockers. No SEC-03.
+
+## 2026-12-26 · [SEC-02-FIX-3](docs/security/SEC02_FIX_3.md)
+
+D:/fos-sec00 on codex/sec-02, PR #57. Verify both CI checks and independent review before starting SEC-03. Preserve SEC-09 NO-GO.
+
+## 2026-12-26 · SEC-03 · IN PROGRESS
+
+Codex in D:/fos-sec00 switched to codex/sec-03 from independently accepted SEC-02-FIX-3 at 3a0d56a34fef28cc061b7add78ce80a9826279e7. PR #57 remains stacked on #56. Main 2826ee7376e62f5d3b221d2c31a98d29cd56da07 remains separate. [Quality](https://github.com/skairipa08/FreightOS/actions/runs/51884591510) and [Security](https://github.com/skairipa08/FreightOS/actions/runs/51884591521) passed for #57. Agent acceptance does not replace required GitHub approval.
+
+SEC-03 initial checkpoint expands the existing API unit test to cover all six organization roles and 23 permissions. Product inventory items 46, 67 and 104 and the corresponding product tree entries cover fleet location, document sharing and per-user authorization. pnpm --filter api exec tsc, pnpm --filter api exec eslint test/unit.test.ts and node --test apps/api/dist/test/unit.test.js passed (12 tests). These checks exercise the role table only. The SEC-0.5 endpoint inventory predates this branch. Route-level authorization, independent tenants, shared marketplace flows, revocation, object/field filtering, files, exports, background work and pooled RLS evaluation still need SEC-03 evidence. No runtime policy change or production access.
+
+## 2026-12-26 · [SEC-03](docs/security/SEC03.md)
+
+D:/fos-sec00, codex/sec-03 stacked on #57 at 3a0d56a34fef28cc061b7add78ce80a9826279e7. Review required. Reuse the private toolchain and retain SEC-09 NO-GO. No SEC-04 work.
+
+## 2026-12-26 · [SEC-04](docs/security/SEC04.md)
+
+Codex in D:/fos-sec00 on codex/sec-04 stacked on #74 at 9066db79f4d0c00b17ed7512066cf425370e909c. See the report for tests and residual risks. Verify hosted CI and independent review on the PR. Preserve SEC-09 NO-GO. No SEC-05 work.
+
+## 2026-12-26 · [SEC-05](docs/security/SEC05.md)
+
+D:/fos-sec00 on codex/sec-05, stacked on #75 at 729e19f80e760bf269b00e722bc9fa7841af863a. Reuse .sec00. See the draft PR for final SHA, CI and independent review. Preserve concurrent main, financial snapshots and SEC-09 NO-GO. Stop here.
+
+## 2026-12-26 · [SEC-06](docs/security/SEC06.md)
+
+D:/fos-sec00 on codex/sec-06 stacked on #78 at f1b51a8029438a64a8b542044ad722f7f2d3d300. Preserve .sec00, concurrent main and SEC-09 NO-GO. Check PR for verified SHA, CI and independent review. Stop at SEC-06.
+
+## 2026-12-27 · [SEC-07](docs/security/SEC07.md)
+
+D:/fos-sec00 on codex/sec-07 stacked on #79 at 09f334de3b72c541a3e04247d10229097d90ecc3. Code 0edab94416c0f0a05ee8cca8ccb1c586920c63f5 passed six isolated integrations. Use the stacked PR for final CI and independent review. Preserve .sec00 and separate main work. Maintain NO-GO and stop at SEC-07.
+
+## 2026-12-27 · [SEC-08](docs/security/SEC08.md)
+
+D:/fos-sec00 on codex/sec-08 stacked on #80 at 890d6b13cc6cd232c3a00376f4e56482f68697f2. Code checkpoint 5196727bf2779a191ebbf2e7f5f58059d9b42010. Local targeted 69 unit and 14 integration tests passed. Refer to the stacked PR for final CI and independent review. Preserve .sec00, other worktrees and NO-GO. Stop at SEC-08.
+
+## 2026-12-27 · [SEC-09](docs/security/SEC09.md)
+
+D:/fos-sec00 on codex/sec-09 stacked on #81 at 326f7840e786bcf435d811634a56dfebc0e28525. Code 8c6f3ad72c20959e7bc4f6db4cde362e72212440. Isolated recovery passed with 37 migrations. See stacked PR for final SHA, CI and independent agent review. Preserve .sec00 and NO-GO. No deployment or merge.
+
+## 2026-12-27T13:55:36+03:00 · [SEC-10](docs/security/SEC10.md)
+
+D:/fos-sec00 codex/sec-10 from 2403582f339d62b80ce1694ba40a04fcbc74e0eb. Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Preserve NO-GO, .sec00 and other worktrees. See stacked PR for final evidence.
+
+## 2026-12-27T14:11:31+03:00 · [SEC-11](docs/security/FINAL_SECURITY_AUDIT.md)
+
+D:/fos-sec00 codex/sec-11 from 44d73206772a368a15360ac7fa9e757371b4415b. Independent candidate review returned security NO-GO. Synthetic contracts passed. Expanded Semgrep failed and 55 image matches remain open. Preserve NO-GO, .sec00 and other worktrees. See stacked PR for final evidence.
+
 ### 2026-12-21T19:07:00+03:00 · Antigravity · SPRINT 01–11 FINAL · REVIEW_REQUIRED
 
 - **Dal / Yedek:** `integration/sprint-01-11-consolidation-20261221` (taban `484ba73`, geri alma etiketi `pre-sprint-01-11-consolidation-20261221`).
@@ -1089,6 +1167,12 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Kapatılan Bulgular:** Gerçek nakit iadesi ≠ hatalı ödeme ters kaydı (`POST/GET /finance/invoices/:id/payments/:paymentId/refunds`, brüt çıkış + ayrı brüt iade girişi `totalRefundsReceived`/`totalRefundsPaid`, `PAYMENT_HAS_REFUNDS`, `PAYMENT_ALREADY_REVERSED`, `REFUND_EXCEEDS_PAYMENT`, `REFUND_CURRENCY_MISMATCH`, kısmi iade yenileme engeli, tam iade yenileme izni, paralel `[201, 409]` yarışı, idempotent tekrar, cross-tenant `404`); tarihsiz eski ödemeler (`POST /finance/invoices/:id/legacy-payments/resolve`, `ORIGINAL_INVOICE_HAS_LEGACY_UNDATED_PAYMENTS`, zorunlu tarih + aktif kanıt, `paidAmount` sıfırlamadan çözümleme, `LEGACY_RESOLVED` ters kaydında `legacyUndatedPaidAmount` geri dönüşü).
 - **Doğrulama:** `build` (`7/7`, `web` `58/58`), `typecheck` (`12/12`), `lint` (`2/2`), `test` (`3/3 + 201/201`), `test-database.cjs integration` (`27/27`, `80 pass / 0 fail / 1 skipped`; `documents` `15/15`, `finance-intelligence` `14/14`), `test-upgrade.cjs` (`exit 0`, **49 migration**), `test-database.cjs browser` (`11/11`), `pnpm test:e2e` (`49/49`), `pnpm audit --prod --audit-level=low` (**0 açık**).
 
+## 2026-12-27T20:14:07+03:00 · [SEC-09.5](docs/security/SEC095.md)
+
+D:/fos-sec00 codex/sec-09-5 from 5ab3bfce10bcc476a81f4e2697d42f732eb72631. Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Preserve NO-GO, .sec00 and other worktrees. See stacked PR for final evidence.
+
+PR #85 follow-up. Both local backend specs passed clean-rescan assertions on isolated PostGIS. The cached web build timed out later on tracking and finance UI requests. Use the clean CI build for end-to-end results. Full Semgrep still reports 12 matches. Release remains NO-GO.
+
 ### 2026-12-27T16:00:00+03:00 · Antigravity · MOBILE ACCEPTANCE FINAL CLOSURE · AVAILABLE
 
 - **Dal / Taban:** `freightos_mobile_responsiveness_audit` (taban `2826ee7`, `main`'e birleştirme veya push yapılmadı).
@@ -1126,3 +1210,9 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Kod düzeltmeleri:** `driver-client.tsx` + `driver-portal.css` (ayrılmış `Dosya / galeri seç` ve `Kamerayla çek` düğmeleri + `.dp-field input.dp-hidden-file` ile `+32 px → 0 px` taşma düzeltmesi, `320/390/430 px` canlı linkte doğrulandı, `VIEWER` RBAC `403`); `documents-workspace.tsx` + `private-workspace.css` (WAI-ARIA `tablist`/`tab`/`aria-selected`/`tabpanel` + `ArrowLeft/ArrowRight/Home/End` klavye gezintisi).
 - **Doğrulama:** `web build` (`56/56`), `typecheck`, `lint` **PASS**; **`23/23` hedefli E2E PASS (`1.7m`)** (`design-lock` `%0–%0.55`, `documents`, `mobile-acceptance` **`7/7`**, `pilot-readiness`, `signature-design`).
 - **Kalan engeller:** Apple/iOS Simulator (**BLOCKED**), fiziksel iOS/Android (**BLOCKED**), Google hesapsız Play Store güncellemesi (**BLOCKED**), üretim kapısı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**).
+
+### PR #86 integration follow-up
+
+At `530b875beeab19a7667cbd2295d0b494e839ec55`, Quality passed 49 web and 13 backend E2E tests. Security verified 56 migrations, document restore and append-only grants. Independent review accepted the finance quarantine correction.
+
+Integrated main `7c57ef487021e63cd926703eb478bf8fc82be9f0` with mobile layout, accessible tabs and separate camera/file inputs. Preserved authenticated driver requests and unchanged SEC workflows. Export retries use per-attempt archives and atomic claims with requester rechecks, sanitized errors, scoped audit and private document checks. Download accepts legacy or winning keys only. API compilation, web typecheck and isolated PR05 integration passed, including stale and foreign key rejection. PR #85 holds final candidate evidence. NO-GO remains in force.

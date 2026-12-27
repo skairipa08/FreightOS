@@ -17,7 +17,7 @@ import './center.css';
 type Props={organizationId:string;userId:string};
 type Case=z.infer<typeof trustCase>;
 const sections={policies:'Belgeler ve izinler',requests:'Talepler',portability:'Veri aktarımı (Excel/ZIP)',verification:'Doğrulama',security:'Güvenlik uyarıları'};
-const kinds={ACCESS:'Veriye erişim',EXPORT:'Veri dışa aktarma',CLOSURE:'Hesap kapatma',VULNERABILITY:'Güvenlik açığı',PILOT_FEEDBACK:'Pilot geri bildirimi'};
+const kinds={MARKET_SIGNAL:'Pazar yeri incelemesi',ACCESS:'Veriye erişim',EXPORT:'Veri dışa aktarma',CLOSURE:'Hesap kapatma',VULNERABILITY:'Güvenlik açığı',PILOT_FEEDBACK:'Pilot geri bildirimi'};
 const labels={OPEN:'Alındı',REVIEW:'İnceleniyor',HOLD:'Beklemede',REJECTED:'Reddedildi',COMPLETED:'Tamamlandı'};
 const path='/trust/requests';
 

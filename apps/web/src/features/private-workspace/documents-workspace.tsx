@@ -707,7 +707,7 @@ function DocumentDetailDialog({
       }),
     onSuccess: async () => {
       setActionError(null);
-      await onChanged(tr('Karantina risk onayı ile kaldırıldı.', 'Quarantine released with risk acknowledgement.', 'Quarantäne nach Risikobestätigung aufgehoben.'));
+      await onChanged(tr('Temiz tarama sonucu alındı ve karantina kaldırıldı.', 'Clean scan completed. Quarantine released.', 'Virenscan ohne Befund. Quarantäne aufgehoben.'));
     },
     onError: err => {
       if (err instanceof ApiError && err.status === 401) onExpire();

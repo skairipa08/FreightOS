@@ -100,7 +100,7 @@ import {
 } from '@freightos/contracts';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { SessionGuard } from './auth';
+import { SensitiveRead, SessionGuard } from './auth';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { CmrService } from './cmr';
 import { ConfigModule } from './config';
@@ -138,6 +138,7 @@ const optionalTripQuerySchema = z.strictObject({
   tripId: idSchema.optional(),
 });
 
+const trackingLookup = z.strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{32}$/) });
 const rawTokenSchema = z.string().trim().min(16).max(200);
 
 @ApiTags('Belgeler')
@@ -179,6 +180,7 @@ class DocumentsController {
   }
 
   @Get('download/:token')
+  @SensitiveRead()
   @UseGuards(SessionGuard)
   @Contract({ auth: true, errors: [403, 404, 409] })
   async downloadByToken(
@@ -562,6 +564,7 @@ class CmrController {
   }
 
   @Get(':id/pdf')
+  @SensitiveRead()
   @ApiParam(idParam)
   @OrganizationAccess('read')
   @Contract({ ...scoped })
@@ -998,6 +1001,14 @@ class TrackingController {
     return this.documents.revokeTrackingLink(request, id);
   }
 
+  @Post('tracking/view')
+  @HttpCode(200)
+  @Contract({ body: trackingLookup, result: customerTrackingPublicViewSchema, errors: [400, 404] })
+  lookup(@Body(new SchemaPipe(trackingLookup)) input: z.infer<typeof trackingLookup>) {
+    return this.documents.getPublicTrackingView(input.token);
+  }
+
+  // Existing issued links remain readable until expiry or revocation.
   @Get('tracking/:token')
   @Contract({ result: customerTrackingPublicViewSchema, errors: [404] })
   publicView(@Param('token', new SchemaPipe(rawTokenSchema)) token: string) {

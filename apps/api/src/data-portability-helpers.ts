@@ -1,8 +1,52 @@
 import type { ImportDatasetKind, ImportRowError } from '@freightos/contracts';
 import ExcelJS from 'exceljs';
+import { fromBufferPromise } from 'yauzl';
 
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 2000;
+const XLSX_ARCHIVE_LIMITS = {
+  entries: 512,
+  entryBytes: 16 * 1024 * 1024,
+  totalBytes: 32 * 1024 * 1024,
+};
+
+export async function validateXlsxArchive(bytes: Buffer, limits = XLSX_ARCHIVE_LIMITS): Promise<void> {
+  const archive = await fromBufferPromise(bytes, { strictFileNames: true, validateEntrySizes: true });
+  if (archive.entryCount > limits.entries) throw new Error('XLSX_ARCHIVE_LIMIT');
+
+  const names = new Set<string>();
+  let expandedBytes = 0;
+  let elements = 0;
+  for await (const entry of archive.eachEntry()) {
+    expandedBytes += entry.uncompressedSize;
+    if (entry.uncompressedSize > limits.entryBytes || expandedBytes > limits.totalBytes) {
+      throw new Error('XLSX_ARCHIVE_LIMIT');
+    }
+    const key = entry.fileName.toLowerCase();
+    if (key.length > 256 || key.includes(':') || key.includes('\\') || key.includes('/./')
+      || key.startsWith('./') || key.endsWith('.bin') || key.startsWith('xl/externallinks/')
+      || key.startsWith('xl/embeddings/') || names.has(key)) throw new Error('INVALID_XLSX_ARCHIVE');
+    names.add(key);
+
+    const xml = key.endsWith('.xml') || key.endsWith('.rels');
+    const chunks: Buffer[] = [];
+    const stream = await archive.openReadStreamPromise(entry);
+    for await (const chunk of stream) {
+      if (!Buffer.isBuffer(chunk)) throw new Error('INVALID_XLSX_ARCHIVE');
+      if (xml) chunks.push(chunk);
+    }
+    if (xml) {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+      if (/<!DOCTYPE|<!ENTITY|\0|<mergeCell\b|TargetMode\s*=\s*["']External/i.test(text)) {
+        throw new Error('INVALID_XLSX_ARCHIVE');
+      }
+      const element = /<(?:c|si|xf|row)\b/g;
+      while (element.test(text)) {
+        if (++elements > 300_000) throw new Error('XLSX_ARCHIVE_LIMIT');
+      }
+    }
+  }
+}
 
 export interface TemplateColumn {
   key: string;
@@ -72,8 +116,9 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
     columns: [
       { key: 'type', header: 'Tur (REVENUE/EXPENSE)', required: true, example: 'EXPENSE', aliases: ['tur', 'tür', 'type'] },
       { key: 'category', header: 'Kategori', required: true, example: 'FUEL', aliases: ['kategori', 'category'] },
+      { key: 'collection', header: 'Tahsilat (REVENUE: PAID/PARTIAL/UNPAID)', example: '', aliases: ['tahsilat', 'collection'] },
       { key: 'amount', header: 'Tutar', required: true, example: '1.250,50', aliases: ['tutar', 'amount'] },
-      { key: 'currency', header: 'Para Birimi', example: 'TRY', aliases: ['para birimi', 'kur', 'currency'] },
+      { key: 'currency', header: 'Para Birimi', required: true, example: 'TRY', aliases: ['para birimi', 'kur', 'currency'] },
       { key: 'entryDate', header: 'Tarih', required: true, example: '18.12.2026', aliases: ['tarih', 'entrydate', 'date'] },
       { key: 'description', header: 'Aciklama', required: true, example: 'Motorin alimi', aliases: ['aciklama', 'açıklama', 'description'] },
       { key: 'reference', header: 'Belge No', example: 'FTR-2026-44', aliases: ['belge no', 'referans', 'reference'] },
@@ -82,7 +127,7 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
   },
 };
 
-const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+const FORMULA_PREFIX_RE = /^(?:[\t\r\n]|[\s\u200b-\u200f]*[=+\-@])/;
 
 export function isFormulaLike(value: unknown): boolean {
   if (typeof value !== 'string') return false;
@@ -288,14 +333,21 @@ function parseCsvLine(line: string, delimiter: string): string[] {
         inQuotes = !inQuotes;
       }
     } else if (ch === delimiter && !inQuotes) {
+      if (result.length >= 127) throw new Error('TOO_MANY_COLUMNS');
       result.push(current);
       current = '';
     } else {
       current += ch;
     }
   }
+  if (inQuotes) throw new Error('INVALID_CSV');
   result.push(current);
   return result;
+}
+
+function validateHeaders(headers: string[]) {
+  if (!headers.length || headers.some(h => !h || h.length > 160 || isFormulaLike(h)
+    || Object.hasOwn(Object.prototype, h)) || new Set(headers).size !== headers.length) throw new Error('INVALID_HEADERS');
 }
 
 export async function parseSpreadsheetBuffer(
@@ -313,11 +365,15 @@ export async function parseSpreadsheetBuffer(
   const formulaErrors: ImportRowError[] = [];
 
   if (lower.endsWith('.csv')) {
-    const text = bytes.toString('utf8').replace(/^\uFEFF/, '');
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (text.includes('\0') || text.startsWith('PK\x03\x04')) throw new Error('INVALID_CSV');
+    if (text.split('\n', MAX_IMPORT_ROWS + 3).length > MAX_IMPORT_ROWS + 2) throw new Error('TOO_MANY_ROWS');
     const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
     if (lines.length === 0) throw new Error('EMPTY_FILE');
+    if (lines[0].length > 16384) throw new Error('INVALID_HEADERS');
     const delimiter = lines[0].split(';').length >= lines[0].split(',').length ? ';' : ',';
-    const headers = parseCsvLine(lines[0], delimiter).map(h => h.trim()).filter(Boolean);
+    const headers = parseCsvLine(lines[0], delimiter).map(h => h.trim());
+    validateHeaders(headers);
     const dataLines = lines.slice(1);
     if (dataLines.length > MAX_IMPORT_ROWS) {
       throw new Error('TOO_MANY_ROWS');
@@ -352,6 +408,7 @@ export async function parseSpreadsheetBuffer(
     if (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
       throw new Error('INVALID_XLSX_MAGIC_BYTES');
     }
+    await validateXlsxArchive(bytes);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(bytes as unknown as Parameters<ExcelJS.Workbook['xlsx']['load']>[0]);
     const sheet = wb.worksheets[0];
@@ -362,10 +419,12 @@ export async function parseSpreadsheetBuffer(
     const headerRow = sheet.getRow(1);
     const headers: string[] = [];
     headerRow.eachCell({ includeEmpty: false }, (cell, colNumber) => {
+      if (colNumber > 128 || cellValueToSafePrimitive(cell.value).isFormula) throw new Error('INVALID_HEADERS');
       const text = String(cell.value ?? '').trim();
       if (text) headers[colNumber - 1] = text;
     });
     const cleanHeaders = headers.filter(Boolean);
+    validateHeaders(cleanHeaders);
     const rows: ParsedSpreadsheet['rows'] = [];
     for (let r = 2; r <= sheet.rowCount; r++) {
       const row = sheet.getRow(r);

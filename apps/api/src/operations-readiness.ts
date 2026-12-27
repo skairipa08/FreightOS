@@ -36,6 +36,10 @@ export function buildOperationsReadinessSnapshot(
   if (config.messaging.email.provider === 'WEBHOOK' && !config.messaging.email.webhookUrl) {
     emailMissing.push('EMAIL_WEBHOOK_URL');
   }
+  if (config.messaging.email.provider === 'WEBHOOK') {
+    if (!config.messaging.email.webhookSigningKey) emailMissing.push('EMAIL_WEBHOOK_SIGNING_KEY');
+    if (!config.messaging.email.fromAddress) emailMissing.push('EMAIL_FROM_ADDRESS');
+  }
   if (config.messaging.email.provider === 'UNCONFIGURED') {
     emailMissing.push('EMAIL_PROVIDER', 'RESEND_API_KEY', 'EMAIL_FROM_ADDRESS');
   }
@@ -55,7 +59,7 @@ export function buildOperationsReadinessSnapshot(
 
   const emailConfigured =
     (config.messaging.email.provider === 'RESEND' && Boolean(config.messaging.email.resendApiKey && config.messaging.email.fromAddress))
-    || (config.messaging.email.provider === 'WEBHOOK' && Boolean(config.messaging.email.webhookUrl && config.messaging.email.fromAddress))
+    || (config.messaging.email.provider === 'WEBHOOK' && Boolean(config.messaging.email.webhookSigningKey && config.messaging.email.webhookUrl && config.messaging.email.fromAddress))
     || (config.messaging.email.provider === 'LOCAL_MAILBOX' && Boolean(config.localMailbox));
 
   const smsConfigured =

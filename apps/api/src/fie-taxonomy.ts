@@ -239,7 +239,6 @@ export function getCommodityByLabel(label: string | null | undefined): Commodity
 interface CompiledRule {
   entry: CommodityEntry;
   phrase: string;
-  regex: RegExp;
   specificity: number;
 }
 
@@ -258,12 +257,10 @@ const COMPILED_RULES: CompiledRule[] = COMMODITY_TAXONOMY.filter((e) => e.code !
     const terms = [...entry.keywords, ...entry.synonyms];
     return terms.map((raw) => {
       const phrase = foldTr(raw);
-      const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const isSubcategorySpecific = !entry.code.endsWith('.GENEL') ? 100 : 0;
       return {
         entry,
         phrase,
-        regex: new RegExp(`(?:^| )${escaped}(?:$| )`),
         specificity: isSubcategorySpecific + phrase.length,
       };
     });
@@ -297,7 +294,7 @@ export function classifyCommodity(
   const combined = `${foldTr(category)} ${foldTr(title)}`.trim();
   if (combined) {
     for (const rule of COMPILED_RULES) {
-      if (rule.regex.test(combined)) {
+      if ((' ' + combined + ' ').includes(' ' + rule.phrase + ' ')) {
         return {
           code: rule.entry.code,
           categoryCode: rule.entry.categoryCode,

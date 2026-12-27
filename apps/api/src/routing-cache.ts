@@ -1,4 +1,4 @@
-import type { RouteCalculateResponse } from '@freightos/contracts';
+import { routeCalculateResponseSchema, type RouteCalculateResponse } from '@freightos/contracts';
 import type { RouteCacheStore } from '@freightos/routing';
 import { Database } from './database';
 import { json } from './finance-estimates';
@@ -37,7 +37,7 @@ export class TenantRouteCache implements RouteCacheStore {
     const scoped = this.scopeKey(organizationId, cacheKey);
     const mem = this.l1.get(scoped);
     if (mem) {
-      if (nowMs < mem.expiresAtMs) return mem.value;
+      if (nowMs < mem.expiresAtMs) return structuredClone(mem.value);
       this.l1.delete(scoped);
     }
     const row = await this.db.routeCacheEntry.findFirst({
@@ -48,12 +48,17 @@ export class TenantRouteCache implements RouteCacheStore {
       },
     });
     if (!row) return null;
-    const payload = row.payload as RouteCalculateResponse;
+    const parsed = routeCalculateResponseSchema.safeParse(row.payload);
+    if (!parsed.success) return null;
+    const payload = parsed.data;
+    if (payload.providerUsed !== row.providerId || payload.vehicleProfile.profileVersionHash !== row.vehicleProfileHash ||
+        (payload.alternatives[0]?.providerVersion ?? 'unknown') !== row.providerVersion ||
+        payload.status === 'UNAVAILABLE' || payload.status === 'PROVIDER_UNCONFIGURED') return null;
     this.l1.set(scoped, {
       value: payload,
       expiresAtMs: row.expiresAt.getTime(),
     });
-    return payload;
+    return structuredClone(payload);
   }
 
   async setForTenant(
@@ -66,7 +71,7 @@ export class TenantRouteCache implements RouteCacheStore {
     if (ttlSeconds <= 0 || value.status === 'UNAVAILABLE' || value.status === 'PROVIDER_UNCONFIGURED') return;
     const scoped = this.scopeKey(organizationId, cacheKey);
     const expiresAt = new Date(nowMs + ttlSeconds * 1000);
-    this.l1.set(scoped, { value, expiresAtMs: expiresAt.getTime() });
+
     await this.db.routeCacheEntry.upsert({
       where: { cacheKey: scoped },
       create: {
@@ -86,6 +91,7 @@ export class TenantRouteCache implements RouteCacheStore {
         expiresAt,
       },
     });
+    this.l1.set(scoped, { value: structuredClone(value), expiresAtMs: expiresAt.getTime() });
   }
 
   clear(): void {

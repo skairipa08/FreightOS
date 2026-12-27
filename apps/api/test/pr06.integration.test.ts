@@ -81,6 +81,44 @@ describe('PR-06 Integration (Receivables, Partial/FX Payments, Accountant RBAC, 
     });
   });
 
+  it('SEC-05 serializes duplicate invoices, payment retries and competing settlements', async () => {
+    const req = makeReq(orgAId, ownerAId, 'OWNER');
+    const invoice = { invoiceRef: randomUUID(), customerName: 'Synthetic', amount: '10.00',
+      currency: 'TRY', issuedOn: '2026-12-01', dueOn: '2026-12-20' };
+    const foreign = await prisma.customerRecord.create({ data: { organizationId: orgBId, name: 'Synthetic' } });
+    await assert.rejects(() => service.createReceivable(req, { ...invoice, customerId: foreign.id }), { status: 404 });
+    const invoices = await Promise.allSettled([1, 2].map(() => service.createReceivable(req, invoice)));
+    const success = invoices.filter(v => v.status === 'fulfilled');
+    assert.equal(success.length, 1);
+    assert.equal(invoices.find(v => v.status === 'rejected')?.reason.status, 409);
+    const id = success[0].value.id;
+    await assert.rejects(() => prisma.receivableInvoice.update({ where: { id }, data: { amount: '0' } }),
+      /invoice_positive_dated/);
+    const input = { idempotencyKey: randomUUID(), amount: '4', currency: 'TRY',
+      paidOn: '2026-12-19', method: 'BANK_TRANSFER' as const };
+    const pay = (key: string) => service.recordPayment(req, id, { ...input, idempotencyKey: key });
+    await assert.rejects(() => service.recordPayment(req, id, { ...input, currency: 'EUR',
+      fxRate: '1', fxSource: 'Synthetic', fxRateDate: '2026-12-20' }), { status: 409 });
+    await assert.rejects(() => service.recordPayment(req, id, { ...input, fxRate: '1' }), { status: 400 });
+    const db = prisma as unknown as Database;
+    const audit = new AuditLogs(db);
+    audit.record = async () => { throw new Error('synthetic audit failure'); };
+    const broken = new ReceivablesService(db, new OperationsStore(db, new Memberships(db), audit), audit);
+    await assert.rejects(() => broken.recordPayment(req, id, input), /synthetic audit failure/);
+    const count = () => prisma.receivablePayment.count({ where: { receivableId: id } });
+    assert.equal(await count(), 0);
+    const replay = await Promise.all([pay(input.idempotencyKey), pay(input.idempotencyKey)]);
+    assert.deepEqual(replay.map(v => v.paidTotal), ['4.00', '4.00']);
+    assert.equal(await count(), 1);
+    await assert.rejects(() => prisma.receivablePayment.updateMany({ where: { receivableId: id },
+      data: { fxRate: '0' } }), /payment_positive_sourced/);
+    await assert.rejects(() => service.recordPayment(req, id, { ...input, amount: '3' }), { status: 409 });
+    const results = await Promise.allSettled([pay(randomUUID()), pay(randomUUID())]);
+    assert.equal(results.filter(v => v.status === 'fulfilled').length, 1);
+    assert.equal(results.find(v => v.status === 'rejected')?.reason.status, 409);
+    assert.equal(await count(), 2);
+  });
+
   after(async () => {
     await prisma.$disconnect();
   });
@@ -251,7 +289,7 @@ describe('PR-06 Integration (Receivables, Partial/FX Payments, Accountant RBAC, 
         { id: randomUUID(), organizationId: orgAId, tripId, kind: 'REVENUE', category: 'FREIGHT_REVENUE', currency: 'TRY', amount: '20000.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: {} },
         { id: randomUUID(), organizationId: orgAId, tripId, kind: 'COST', category: 'FUEL', currency: 'TRY', amount: '10000.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: {} },
         { id: randomUUID(), organizationId: orgAId, tripId, kind: 'COST', category: 'WAIT', currency: 'TRY', amount: '1200.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: {} },
-        { id: randomUUID(), organizationId: orgAId, tripId, kind: 'COST', category: 'MAINTENANCE', currency: 'TRY', amount: '2500.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: { note: 'Yağ bakımı' } },
+        { id: randomUUID(), organizationId: orgAId, tripId, kind: 'COST', category: 'MAINT', currency: 'TRY', amount: '2500.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: { note: 'Yağ bakımı' } },
         { id: randomUUID(), organizationId: orgAId, tripId, kind: 'COST', category: 'TIRE', currency: 'TRY', amount: '1500.00', transactionOn: new Date('2026-12-18'), actorId: ownerAId, details: { note: 'Lastik rotasyon' } },
       ],
     });

@@ -36,7 +36,7 @@ test('Sprint 08 PostgreSQL eşleştirme, dönüş yükü, gizlilik ve güncellik
       data: {
         name: label,
         activities: [activity],
-        marketplacePilot: pilot,
+        marketplacePilot: pilot, businessVerifiedAt: pilot ? new Date() : null,
         memberships: {
           create: {
             role: 'OWNER',

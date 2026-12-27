@@ -1,3 +1,4 @@
+import { providerJson } from '@freightos/routing';
 import { ServiceUnavailableException } from '@nestjs/common';
 
 export type SmsProviderId = 'SANDBOX' | 'NETGSM' | 'TWILIO' | 'UNCONFIGURED';
@@ -87,6 +88,7 @@ export class NetgsmSmsProvider implements SmsProvider {
     const normalizedPhone = message.to.replace(/[^\d+]/g, '').replace(/^\+/, '');
     const res = await this.fetcher(this.endpointUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: `Basic ${basicAuth}`,
         'Content-Type': 'application/json',
@@ -103,7 +105,7 @@ export class NetgsmSmsProvider implements SmsProvider {
     if (!res.ok) {
       throw new ServiceUnavailableException(`Netgsm SMS gönderimi başarısız (HTTP ${res.status})`);
     }
-    const body = (await res.json().catch(() => null)) as { code?: string; jobid?: string } | null;
+    const body = (await providerJson(res, 65536).catch(() => null)) as { code?: string; jobid?: string } | null;
     if (body?.code && body.code !== '00') {
       throw new ServiceUnavailableException(`Netgsm SMS reddedildi (kod: ${body.code})`);
     }
@@ -155,6 +157,7 @@ export class TwilioSmsProvider implements SmsProvider {
       `${this.baseUrl}/2010-04-01/Accounts/${encodeURIComponent(this.options.accountSid)}/Messages.json`,
       {
         method: 'POST',
+        redirect: 'error',
         headers: {
           Authorization: `Basic ${basicAuth}`,
           'Content-Type': 'application/x-www-form-urlencoded',
@@ -167,7 +170,7 @@ export class TwilioSmsProvider implements SmsProvider {
     if (!res.ok) {
       throw new ServiceUnavailableException(`Twilio SMS gönderimi başarısız (HTTP ${res.status})`);
     }
-    const body = (await res.json().catch(() => null)) as { sid?: string } | null;
+    const body = (await providerJson(res, 65536).catch(() => null)) as { sid?: string } | null;
     return {
       providerId: this.providerId,
       providerRef: typeof body?.sid === 'string' ? body.sid : null,

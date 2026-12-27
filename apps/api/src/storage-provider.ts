@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/commo
 import type { MalwareScanStatus } from '@freightos/contracts';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, rename, lstat, unlink, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -50,6 +50,12 @@ export function extensionForMimeType(mimeType: string): string {
   return MIME_TO_EXT[mimeType] ?? 'bin';
 }
 
+export function safeAttachmentName(raw: string, mimeType: string) {
+  const base = raw.replace(/\.[^.]*$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+  const stem = !base || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base) ? 'document' : base;
+  return stem + '.' + extensionForMimeType(mimeType);
+}
+
 export function buildRandomStorageKey(organizationId: string, mimeType: string, now = new Date()): string {
   const ym = now.toISOString().slice(0, 7);
   const ext = extensionForMimeType(mimeType);
@@ -59,7 +65,7 @@ export function buildRandomStorageKey(organizationId: string, mimeType: string, 
 export function assertPrivateStorageRoot(rootDir: string): string {
   const resolved = resolve(rootDir);
   const normalizedLower = resolved.replaceAll('\\', '/').toLowerCase();
-  if (normalizedLower.includes('/apps/web/public') || normalizedLower.endsWith('/public')) {
+  if (normalizedLower.includes('/apps/web/public') || normalizedLower.split('/').includes('public')) {
     throw new Error('DOCUMENT_STORAGE_ROOT_MUST_BE_PRIVATE_OUTSIDE_WEB_PUBLIC');
   }
   return resolved;
@@ -72,7 +78,7 @@ export function resolveContainedStoragePath(rootDir: string, storageKey: string)
   const segments = storageKey.split('/');
   if (
     storageKey.startsWith('/')
-    || segments.some(seg => seg === '' || seg === '.' || seg === '..')
+    || segments.some(seg => !/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(seg) || seg.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(seg))
   ) {
     throw new BadRequestException({ fields: ['storageKey'] });
   }
@@ -101,13 +107,31 @@ export class LocalPrivateStorageProvider implements StorageProvider {
     } as Config);
   }
 
+  private async checkedPath(key: string) {
+    const target = resolveContainedStoragePath(this.rootDir, key);
+    let current = this.rootDir;
+    for (const part of ['', ...key.split('/')]) {
+      current = resolve(current, part);
+      try {
+        const info = await lstat(current);
+        if (info.isSymbolicLink() || (current === target && (!info.isFile() || info.nlink !== 1))) {
+          throw new BadRequestException({ fields: ['storageKey'] });
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') break;
+        throw error;
+      }
+    }
+    return target;
+  }
+
   async put(storageKey: string, bytes: Uint8Array, _mimeType: string): Promise<{ storageKey: string; sizeBytes: number }> {
     void _mimeType;
-    const targetPath = resolveContainedStoragePath(this.rootDir, storageKey);
-    await mkdir(dirname(targetPath), { recursive: true });
+    const targetPath = await this.checkedPath(storageKey);
+    await mkdir(dirname(targetPath), { recursive: true, mode: 0o700 });
     const tempPath = `${targetPath}.${randomUUID()}.tmp`;
     try {
-      await writeFile(tempPath, bytes, { flag: 'wx' });
+      await writeFile(tempPath, bytes, { flag: 'wx', mode: 0o600 });
       await rename(tempPath, targetPath);
     } catch (error) {
       await unlink(tempPath).catch(() => undefined);
@@ -117,12 +141,18 @@ export class LocalPrivateStorageProvider implements StorageProvider {
   }
 
   async get(storageKey: string): Promise<Buffer> {
-    const targetPath = resolveContainedStoragePath(this.rootDir, storageKey);
-    return readFile(targetPath);
+    const targetPath = await this.checkedPath(storageKey);
+    const file = await open(targetPath, 'r');
+    try {
+      const info = await file.stat();
+      const limit = storageKey.endsWith('.zip') ? 64 * 1024 * 1024 : 10 * 1024 * 1024;
+      if (!info.isFile() || info.size > limit) throw new Error('PRIVATE_FILE_LIMIT');
+      return await file.readFile();
+    } finally { await file.close(); }
   }
 
   async delete(storageKey: string): Promise<void> {
-    const targetPath = resolveContainedStoragePath(this.rootDir, storageKey);
+    const targetPath = await this.checkedPath(storageKey);
     try {
       await unlink(targetPath);
     } catch (error) {
@@ -132,9 +162,9 @@ export class LocalPrivateStorageProvider implements StorageProvider {
   }
 
   async exists(storageKey: string): Promise<boolean> {
-    const targetPath = resolveContainedStoragePath(this.rootDir, storageKey);
+    const targetPath = await this.checkedPath(storageKey);
     try {
-      const s = await stat(targetPath);
+      const s = await lstat(targetPath);
       return s.isFile();
     } catch {
       return false;
@@ -143,7 +173,7 @@ export class LocalPrivateStorageProvider implements StorageProvider {
 
   async healthStatus(): Promise<StorageHealthStatus> {
     try {
-      await mkdir(this.rootDir, { recursive: true });
+      await mkdir(this.rootDir, { recursive: true, mode: 0o700 });
       return {
         providerId: this.providerId,
         available: true,
@@ -222,7 +252,7 @@ export class UnconfiguredMalwareScanner implements MalwareScanAdapter {
     return {
       scanStatus: 'SCAN_UNAVAILABLE',
       quarantined: true,
-      detail: 'NO_LIVE_MALWARE_SCANNER_CONFIGURED: File remains quarantined until verified or explicitly released by OWNER/ADMIN.',
+      detail: 'NO_LIVE_MALWARE_SCANNER_CONFIGURED: File remains quarantined until a clean rescan.',
       scannedAt: new Date(),
     };
   }
@@ -238,18 +268,29 @@ export class ClamAvLocalScanner implements MalwareScanAdapter {
     if (this.config?.documents.malwareScannerMode !== 'CLAMAV_LOCAL') {
       return new UnconfiguredMalwareScanner().scan(bytes, mimeType);
     }
-    const bin = this.config.documents.clamscanPath ?? 'clamdscan';
+    const config = this.config;
+    return boundedScan(bytes, () => this.scanFile(bytes, config));
+  }
+
+  private async scanFile(bytes: Uint8Array, config: Config): Promise<MalwareScanResult> {
+    const bin = config.documents.clamscanPath ?? 'clamdscan';
     try {
-      const tempDir = resolve(this.config.documents.storageRoot, '.scan-tmp');
-      await mkdir(tempDir, { recursive: true });
+      const root = assertPrivateStorageRoot(config.documents.storageRoot);
+      await mkdir(root, { recursive: true, mode: 0o700 });
+      if ((await lstat(root)).isSymbolicLink()) throw new Error('INVALID_SCAN_ROOT');
+      const tempDir = resolve(root, '.scan-tmp');
+      await mkdir(tempDir, { recursive: true, mode: 0o700 });
+      if ((await lstat(tempDir)).isSymbolicLink()) throw new Error('INVALID_SCAN_DIRECTORY');
       const tmpFile = resolve(tempDir, `${randomUUID()}.bin`);
-      await writeFile(tmpFile, bytes, { flag: 'wx' });
+      await writeFile(tmpFile, bytes, { flag: 'wx', mode: 0o600 });
       try {
-        await execFileAsync(bin, ['--no-summary', tmpFile], { timeout: 30_000 });
+        const { stdout, stderr } = await execFileAsync(bin, ['--no-summary', tmpFile],
+          { timeout: 30_000, maxBuffer: 4096, killSignal: 'SIGKILL' });
+        if (stdout.trim() !== tmpFile + ': OK' || stderr.trim()) throw new Error('INVALID_SCAN_RESULT');
         return {
           scanStatus: 'CLEAN',
           quarantined: false,
-          detail: `CLAMAV_CLEAN (${bin})`,
+          detail: 'CLAMAV_CLEAN',
           scannedAt: new Date(),
         };
       } catch (err) {
@@ -258,7 +299,7 @@ export class ClamAvLocalScanner implements MalwareScanAdapter {
           return {
             scanStatus: 'INFECTED',
             quarantined: true,
-            detail: `CLAMAV_INFECTED (${bin})`,
+            detail: 'CLAMAV_INFECTED',
             scannedAt: new Date(),
           };
         }
@@ -282,6 +323,15 @@ export class ClamAvLocalScanner implements MalwareScanAdapter {
   }
 }
 
+let scansInFlight = 0;
+async function boundedScan(bytes: Uint8Array, scan: () => Promise<MalwareScanResult>) {
+  if (!bytes.length || bytes.length > 10 * 1024 * 1024 || scansInFlight >= 4) {
+    return new UnconfiguredMalwareScanner().scan(bytes, '');
+  }
+  scansInFlight++;
+  try { return await scan(); } finally { scansInFlight--; }
+}
+
 const CLAMD_CHUNK_SIZE = 64 * 1024;
 
 /**
@@ -303,7 +353,7 @@ export class ClamAvDaemonScanner implements MalwareScanAdapter {
     const port = this.config?.documents.clamdPort ?? 3310;
     const timeoutMs = this.config?.documents.clamdTimeoutMs ?? 15_000;
 
-    return this.scanOverTcp(bytes, host, port, timeoutMs);
+    return boundedScan(bytes, () => this.scanOverTcp(bytes, host, port, timeoutMs));
   }
 
   async scanOverTcp(
@@ -318,12 +368,16 @@ export class ClamAvDaemonScanner implements MalwareScanAdapter {
       const finish = (result: MalwareScanResult) => {
         if (settled) return;
         settled = true;
+        clearTimeout(deadline);
         socket.destroy();
         resolveResult(result);
       };
 
       const socket = createConnection({ host, port });
-      socket.setTimeout(timeoutMs);
+      const deadline = setTimeout(() => socket.emit('timeout'), timeoutMs);
+      let received = 0;
+      socket.once('close', () => finish({ scanStatus: 'SCAN_UNAVAILABLE', quarantined: true,
+        detail: 'CLAMD_CLOSED', scannedAt: new Date() }));
 
       socket.on('connect', () => {
         socket.write('zINSTREAM\0');
@@ -338,25 +392,27 @@ export class ClamAvDaemonScanner implements MalwareScanAdapter {
       });
 
       socket.on('data', chunk => {
+        received += chunk.length;
+        if (received > 1024) return socket.destroy();
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
 
       socket.on('end', () => {
-        const reply = Buffer.concat(chunks).toString('utf8').replace(/\0/g, '').trim();
-        if (/:\s*OK$/i.test(reply)) {
+        const reply = Buffer.concat(chunks).toString('utf8');
+        if (reply === 'stream: OK\0') {
           finish({
             scanStatus: 'CLEAN',
             quarantined: false,
-            detail: `CLAMD_CLEAN (${host}:${port})`,
+            detail: 'CLAMD_CLEAN',
             scannedAt: new Date(),
           });
           return;
         }
-        if (/\bFOUND$/i.test(reply)) {
+        if (/^stream: [^\r\n\0]+ FOUND\0$/.test(reply)) {
           finish({
             scanStatus: 'INFECTED',
             quarantined: true,
-            detail: `CLAMD_INFECTED (${host}:${port})`,
+            detail: 'CLAMD_INFECTED',
             scannedAt: new Date(),
           });
           return;
@@ -373,7 +429,7 @@ export class ClamAvDaemonScanner implements MalwareScanAdapter {
         finish({
           scanStatus: 'SCAN_UNAVAILABLE',
           quarantined: true,
-          detail: `CLAMD_TIMEOUT_FAILED_CLOSED (${host}:${port})`,
+          detail: 'CLAMD_TIMEOUT_FAILED_CLOSED',
           scannedAt: new Date(),
         });
       });

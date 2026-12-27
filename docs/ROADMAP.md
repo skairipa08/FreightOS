@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [SEC-01](security/SEC01.md) · 2026-12-21
+
+[SEC-01-FIX review](security/SEC01_FIX.md) tracks signing readiness. [SEC-09 release blockers](security/SEC09_RELEASE_BLOCKERS.md) track residual image advisories and artifact provenance.
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 Filo giderleri ve gerçekleşen kârlılık incelemede. Kalibrasyonun pilot örnek eşiği ile gerçek saha verilerinin yeterliliği ayrıca değerlendirilmeli.
@@ -74,7 +78,63 @@ Development only. Explicitly selected empty and loaded legs require continuous t
 
 Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
 
+## 2026-12-21 · [SEC-02](security/SEC02.md)
+
+Stacked identity hardening adds enrolled-factor login, session rotation, database throttling and atomic driver exchanges. Independent review pending. Production remains NO-GO. See the [open findings](security/FINDINGS.md).
+
+## 2026-12-22 · [SEC-02-FIX](security/SEC02_FIX.md)
+
+PR #57 adds offline password screening, verified authenticator replacement, strict TOTP timing, explicit session activity and sensitive-role step-up. Independent acceptance pending. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-2](security/SEC02_FIX_2.md)
+
+PR #57 addresses shared account throttling, personal MFA after membership removal and Unicode password bounds. Production remains NO-GO.
+
+## 2026-12-26 · [SEC-02-FIX-3](security/SEC02_FIX_3.md)
+
+Validate database cutover, signed runtime provenance and all remaining image findings before SEC-09 release.
+
+## 2026-12-26 · [SEC-03](security/SEC03.md)
+
+RLS adoption remains deferred pending transaction-local context and non-owner deployment validation. No release approval.
+
+## 2026-12-26 · [SEC-04](security/SEC04.md)
+
+Retain deployment verification for egress, crash recovery, pool topology and release provenance.
+
+## 2026-12-26 · [SEC-05](security/SEC05.md)
+
+Financial integrity review precedes release. Reconcile existing import records and validate historical data against payment checks before rollout. Retain SEC-09 gates.
+
+## 2026-12-26 · [SEC-06](security/SEC06.md)
+
+Confirm operational ClamAV freshness, private volume controls and historical archive expiry before rollout.
+
+## 2026-12-27 · [SEC-07](security/SEC07.md)
+
+Before release, validate company evidence, review staffing, abuse thresholds and retention with owners. Preserve SEC-09 image and provenance blockers.
+
+## 2026-12-27 · [SEC-08](security/SEC08.md)
+
+Require external relay verification, commercial permissions, retention and device trust review before release. Preserve SEC-09 image and provenance blockers.
+
+## 2026-12-27 · [SEC-09](security/SEC09.md)
+
+Before release, require infrastructure owner evidence for vault and rotation, network policy, image provenance, immutable offsite backups and full recovery objectives.
+
+## 2026-12-27 · [SEC-10](security/SEC10.md)
+
+Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Production remains NO-GO.
+
+## 2026-12-27 · [SEC-11](security/FINAL_SECURITY_AUDIT.md)
+
+Independent candidate review returned security NO-GO. Synthetic contracts passed. Expanded Semgrep failed and 55 image matches remain open. Production remains NO-GO.
+
 
 ## [ADMIN-01](ADMIN-01.md) · 2026-12-24
 
 Open work includes purpose-limited tracking, lifecycle controls, materialized rollups, coverage improvements and calibration.
+
+## 2026-12-27 · [SEC-09.5](security/SEC095.md)
+
+Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Production remains NO-GO.

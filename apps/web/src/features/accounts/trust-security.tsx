@@ -29,6 +29,7 @@ const eventNames: Record<string, string> = {
   PRIVILEGE_CHANGED: 'Üyelik yetkileri değişti',
   MFA_OK: 'İkinci adım doğrulandı',
   MFA_FAILED: 'Doğrulama başarısız',
+  FACTOR_REPLACED: 'Doğrulayıcı değiştirildi, tüm oturumlar kapatıldı',
   RECOVERED: 'Kurtarma kodu kullanıldı',
   ENROLL: 'Doğrulayıcı kurulumu başlatıldı',
   PROPOSED: 'İkinci onay istendi',
@@ -122,7 +123,7 @@ export function TrustSecurity({ organizationId, userId }: Props) {
   return (
     <section className="private-panel" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
       <h2>Güvenlik ve işlem onayları</h2>
-      {d.admin && !d.fresh && (
+      {!d.fresh && (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -130,7 +131,7 @@ export function TrustSecurity({ organizationId, userId }: Props) {
             event.currentTarget.reset();
           }}
         >
-          <p>Yönetim erişimi için parolanızı ve doğrulayıcı kodunuzu girin. Erişim 10 dakika geçerlidir.</p>
+          <p>Hassas işlemler için parolanızı ve doğrulayıcı kodunuzu girin. Erişim 10 dakika geçerlidir.</p>
           {!d.enrolled && !secret && (
             <p>
               Önce doğrulayıcı uygulamanızı bağlayın. Yarım kalan kurulum 10 dakika sonra yeniden
@@ -187,7 +188,7 @@ export function TrustSecurity({ organizationId, userId }: Props) {
           </Button>
         </article>
       )}
-      {d.fresh && (
+      {d.admin && d.fresh && (
         <>
           <p role="status">Yönetici doğrulaması etkin.</p>
           <h3>İşlem talepleri</h3>
