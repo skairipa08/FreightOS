@@ -170,3 +170,7 @@ Scope and residual release gates are in [SEC08](SEC08.md).
 ## SEC-11
 
 [Final security audit](FINAL_SECURITY_AUDIT.md). Selected synthetic session, organization, no-store, financial and monitoring checks repeated. The current route matrix has 253 entries. Handler-specific authorization, every role/object combination, production transport, evidence retention and incident delivery are not comprehensively verified.
+
+## SEC-09.5 integration
+
+[Evidence and unresolved gates](SEC095.md). V8 entry snapshot on 359 actions with 106 additions. Sampled V6/V7 elevated admin and account flows, V8 wrong-tenant and accountant checks, V2 monetary equality and idempotency, V4 outbound limits, V16 audit privileges and alerts. No claim of exhaustive role and field permutations or production TLS, retention or key lifecycle assurance.

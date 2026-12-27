@@ -134,3 +134,7 @@ Independent candidate review returned security NO-GO. Synthetic contracts passed
 ## [ADMIN-01](ADMIN-01.md) · 2026-12-24
 
 Open work includes purpose-limited tracking, lifecycle controls, materialized rollups, coverage improvements and calibration.
+
+## 2026-12-27 · [SEC-09.5](security/SEC095.md)
+
+Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Production remains NO-GO.

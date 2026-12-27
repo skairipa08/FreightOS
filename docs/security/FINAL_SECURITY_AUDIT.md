@@ -1,4 +1,8 @@
-# Final security audit · SEC-11
+# Final security audit · SEC-09.5 integration
+
+**Security NO-GO** at integrated code `300eeceafd280d7eea07d651b6fb90176ba3285f` against main `6ae307900ec6371a5aa80595538d219934168312`. [Integrated report](SEC095.md) supersedes the historical counts below. [PR #85](https://github.com/skairipa08/FreightOS/pull/85) binds the documentation-inclusive SHA and hosted results. Caddy, scanner coverage, unavailable independent findings, release provenance, key custody and operational prerequisites remain open.
+
+## Historical SEC-11 audit
 
 **Security NO-GO** · 2026-12-27. No pilot or release authorization. Commercial, legal and production approvals remain separate and unassessed.
 

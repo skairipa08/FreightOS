@@ -223,3 +223,7 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 ## [Finance Center · Final Integrity Fix (PR #77)](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
 
 Düzeltme faturası (`CREDIT_NOTE` / `REPLACEMENT_INVOICE`) oluşturma akışı API/UI sözleşmesine ve arayüze (`originalInvoiceId`, `isCreditNote`, `bookingId`, `carrierOrgId`) taşındı. `computeCorrectedInvoiceBalance` ile birleşik borç/alacak bakiyesi (`1.200 − 200 = 1.000`, `450` ödeme sonrası `550`) hem fatura ödeme/durum hem nakit akışı/yaşlandırma modüllerine uygulandı. Belge sürüm güncelleme, doğrulama düşürme ve fatura iptali `VERIFIED` Value Ledger kayıtlarını atomik olarak tersler; `monthlyRoi` canlı kanıt yeniden doğrulaması ve çapraz kaynak çakışma engeli eklendi. Gönderici Excel/PDF ihracı `overview` uygunluk kurallarıyla eşitlendi (`eligibilityStatus`). Özel çalışma alanında finansal belge doğrulama UI, Gönderici satır içi fatura bağlama, tam TR/EN/DE yerelleştirme ve `exceljs@4.4.0 > uuid: 11.1.1` (**0 bilinen üretim güvenlik açığı**) tamamlandı.
+
+## 2026-12-27 · [SEC-09.5](security/SEC095.md)
+
+Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Production remains NO-GO.

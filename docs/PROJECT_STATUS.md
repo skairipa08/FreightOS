@@ -195,3 +195,7 @@ PR #70 (`codex/admin-03`, `b3d1ace`) üzerine yığılı `codex/admin-04` dalın
 ## [ADMIN-08 · Final Birleşik Admin Konsolu](ADMIN-08-REPORT.md) · 2026-12-26
 
 `codex/admin-final-console` (**PR #76**) dalında `ADMIN-01..08` zinciri konsolide edildi, **43/43** migration eşitliği korundu ve eski PR'lar (`#66`, `#69–#73`) kapatıldı. **ADMIN-08-FINAL-CLOSURE:** `operatingNetCashFlow` (`2800`/`3000` finansman giriş/geri ödemeleri ve nakit dışı dönüşümler hariç, toplam `cashFlow.netCashFlow` ve Hesap `1000` mutabakatı korunarak) SaaS `netBurnRate` / `runwayMonths` hesabına bağlandı; kurucu onayıyla PR #76 Quality CI sonrası `main` dalına squash-merge edilerek ADMIN-01..08 kapatılır. `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO**.
+
+## 2026-12-27 · [SEC-09.5](security/SEC095.md)
+
+Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Production remains NO-GO.

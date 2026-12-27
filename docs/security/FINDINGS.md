@@ -156,3 +156,7 @@ Code dispositions do not close release blockers SEC05-06/07, existing image exce
 ## SEC-11 release review
 
 [Final audit](FINAL_SECURITY_AUDIT.md) records the independent NO-GO and open evidence gaps. Use sprint-qualified IDs to distinguish baseline SEC05-01 through 06 from the later finance rows. Expanded Semgrep returned 17 candidates and one blocking diagnostic. No suppression or new exception. Retest each disposition against the pinned snapshot before release.
+
+## SEC-09.5 integration
+
+See [integration dispositions](SEC095.md). SEC05-06 remains open on Caddy. SEC05-07 and signing remain open. SEC10 audit privileges remain restricted. IND-31 through IND-39 await source evidence. No invented mapping or severity. Recurring price equality (CWE-682), FX replay origin (CWE-841), aggregate audit reads (CWE-732) and gateway enforcement (CWE-918) are covered by focused regressions and the recovery drill.

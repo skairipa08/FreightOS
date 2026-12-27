@@ -478,3 +478,7 @@ Tamamlandı (Final PR incelemesi **GO**, Üretim/Pilot **NO-GO**) · Tek birleş
 ## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
 
 Tamamlandı (Yerel fonksiyonel `%100.0`, toplam kapsam `%94.4`, Üretim/Pilot **NO-GO**) · PR #77 (`origin/main` `9d56a07` ile birleşik, **48/48** migration). Final Integrity Fix (`8f4b81c` sonrası): tam API/UI `CREDIT_NOTE`/`REPLACEMENT_INVOICE` yaşam döngüsü (`originalInvoiceId`, `isCreditNote`, `bookingId`, `carrierOrgId`); birleşik borç/alacak muhasebesi (`computeCorrectedInvoiceBalance`: `1.200 − 200 = 1.000`, `450` ödeme sonrası `550`); belge/fatura iptalinde atomik `ValueLedgerEvent` tersleme + `monthlyRoi` canlı kanıt yeniden doğrulama + çapraz kaynak çakışma engeli; `exportReport` = `overview` uygunluk eşitliği (`eligibilityStatus`); özel çalışma alanı finansal belge doğrulama UI + gönderici satır içi fatura bağlama + tam TR/EN/DE. `unzipper@0.12.5` + `uuid@11.1.1` (**0 bilinen üretim açığı**).
+
+## 2026-12-27 · [SEC-09.5](security/SEC095.md)
+
+Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Production remains NO-GO.

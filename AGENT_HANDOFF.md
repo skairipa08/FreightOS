@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | SEC-11 |
-| Aktif Git dalı | codex/sec-11 |
-| Başlangıç commit'i | 44d73206772a368a15360ac7fa9e757371b4415b |
-| Son checkpoint commit'i | 2d0ff1a1b1a35445f21633b78bfc6dfce93e0d3d |
-| Görev başlangıç zamanı | 2026-12-27T14:06:53+03:00 |
-| Son güncelleme zamanı | 2026-12-27T14:11:31+03:00 |
+| Aktif sprint | SEC-09.5 |
+| Aktif Git dalı | codex/sec-09-5 |
+| Başlangıç commit'i | 5ab3bfce10bcc476a81f4e2697d42f732eb72631 |
+| Son checkpoint commit'i | 300eeceafd280d7eea07d651b6fb90176ba3285f |
+| Görev başlangıç zamanı | 2026-12-27T14:25:54+03:00 |
+| Son güncelleme zamanı | 2026-12-27T20:14:07+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | D:/fos-sec00 |
-| Sonraki görev | Owner remediation and independent release retest |
+| Sonraki görev | Review #85 and obtain missing IND-31 through IND-39 evidence |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1166,3 +1166,7 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 - **Yeni Migration:** `202612310004_payment_refunds_and_legacy_source` (**49.** migration — `DocumentInvoicePaymentRefund`, `DocumentInvoicePayment.sourceKind`, `INVOICE_PAYMENT_REFUNDED`, `INVOICE_LEGACY_PAYMENT_RESOLVED`).
 - **Kapatılan Bulgular:** Gerçek nakit iadesi ≠ hatalı ödeme ters kaydı (`POST/GET /finance/invoices/:id/payments/:paymentId/refunds`, brüt çıkış + ayrı brüt iade girişi `totalRefundsReceived`/`totalRefundsPaid`, `PAYMENT_HAS_REFUNDS`, `PAYMENT_ALREADY_REVERSED`, `REFUND_EXCEEDS_PAYMENT`, `REFUND_CURRENCY_MISMATCH`, kısmi iade yenileme engeli, tam iade yenileme izni, paralel `[201, 409]` yarışı, idempotent tekrar, cross-tenant `404`); tarihsiz eski ödemeler (`POST /finance/invoices/:id/legacy-payments/resolve`, `ORIGINAL_INVOICE_HAS_LEGACY_UNDATED_PAYMENTS`, zorunlu tarih + aktif kanıt, `paidAmount` sıfırlamadan çözümleme, `LEGACY_RESOLVED` ters kaydında `legacyUndatedPaidAmount` geri dönüşü).
 - **Doğrulama:** `build` (`7/7`, `web` `58/58`), `typecheck` (`12/12`), `lint` (`2/2`), `test` (`3/3 + 201/201`), `test-database.cjs integration` (`27/27`, `80 pass / 0 fail / 1 skipped`; `documents` `15/15`, `finance-intelligence` `14/14`), `test-upgrade.cjs` (`exit 0`, **49 migration**), `test-database.cjs browser` (`11/11`), `pnpm test:e2e` (`49/49`), `pnpm audit --prod --audit-level=low` (**0 açık**).
+
+## 2026-12-27T20:14:07+03:00 · [SEC-09.5](docs/security/SEC095.md)
+
+D:/fos-sec00 codex/sec-09-5 from 5ab3bfce10bcc476a81f4e2697d42f732eb72631. Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Preserve NO-GO, .sec00 and other worktrees. See stacked PR for final evidence.
