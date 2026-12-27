@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [Finance Intelligence Center · Final P0 Muhasebe Denetimi](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **PR #77 (`9c29417` üzerine, 48 migration)**. Ödemeli/aktif alacak dekontlu faturalarda fail-closed `REPLACEMENT_INVOICE` engeli (`ORIGINAL_HAS_ACTIVE_CREDIT_NOTES`, `ORIGINAL_INVOICE_HAS_PAYMENTS`), simetrik tahsis bütünlüğü (`validateCorrectionAllocations`: mod eşitliği, toplam mutabakatı, `tripId`/`freightId` sahipliği, kümülatif sefer CN limiti), `reconcileExistingInvoice` üzerinde `CREDIT_NOTE_NO_LEDGER_COST` ve `OperationsStore` `P2010`/`40001`/`40P01` eşzamanlılık yeniden denemesi eklendi. Doğrulama: `build` (`7/7`, `web` `58/58`), `typecheck` (`12/12`), `lint` (`2/2`), `test` (`3/3 + 201/201`), `test-database.cjs integration` (`27/27`, `79 pass / 0 fail / 1 skipped`), `test-upgrade.cjs` (`exit 0`, `48`), `test-database.cjs browser` (`11/11`), `pnpm test:e2e` (`49/49`), `pnpm audit --prod --audit-level=low` (`0` açık).
+
 ## [ADMIN-08-FINAL-CLOSURE · Faaliyet Bazlı Burn Rate & Kapanış](ADMIN-08-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **ADMIN-01..08 Final Kapanış (PR #76)**. `financingCashRow` (`entry_cash` CTE) ile `2800`/`3000` finansman girişleri, geri ödemeleri ve nakit dışı dönüşümleri faaliyet net nakdinden (`operatingNetCashFlow`) ayrıldı; `computeSaasMetrics()` `netBurnRate` ve `runwayMonths` artık yalnızca faaliyet net nakdini kullanır (`cashFlow.netCashFlow` ve Hesap `1000` mutabakatı değişmedi). `GBP` entegrasyon regresyonu (pozitif toplam nakit / negatif faaliyet nakdi / pozitif yakım hızı) eklendi.

@@ -1,5 +1,9 @@
 # Changelog
 
+## [Finance Intelligence Center · Final P0 Muhasebe Denetimi](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+PR #77 (`feat/finance-intelligence-center`, `9c29417` üzerine, yeni migration yok — **48** migration): Ödemesi veya aktif alacak dekontu bulunan `VOIDED` faturaların doğrudan yenilenmesi fail-closed engellendi (`ORIGINAL_HAS_ACTIVE_CREDIT_NOTES`, `ORIGINAL_INVOICE_HAS_PAYMENTS`). `validateCorrectionAllocations` ile `CREDIT_NOTE` ve `REPLACEMENT_INVOICE` için simetrik tahsis-modu, toplam mutabakatı, `tripId`/`freightId` sahipliği ve kümülatif sefer alacak limiti uygulandı. `OperationsStore.write` `SELECT ... FOR UPDATE` altında Prisma 6 `P2010` (`40001`/`40P01`) yeniden denemesini ekledi (`[201, 409]` yarış testi). `pnpm audit --prod --audit-level=low`: `0` açık. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
 ## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
 
 PR #77 (`feat/finance-intelligence-center`) ile Filo Finansı, Gönderici Finansı, FreightOS Value Ledger, `DocumentInvoicePayment` ödeme defteri, davet edilebilir `ACCOUNTANT` rolü ve 5 yeni migration (`202612260001..0003`, `202612310002_value_ledger_active_unique`, `202612310003_trusted_baseline_and_corrections`) eklendi; `origin/main` (`9d56a07`, Admin Console & 9 migration) ile birleştirildi (toplam **48** migration). Final denetim düzeltmeleri: `Document.verifiedAmount/Currency/TaxBasis` + `DocumentLink`, kalıcı `originalInvoiceId`/`correction*`/`baselineDocumentId`, `RECONCILED_IMMUTABLE` + atomik `/correct`, tahsis fallback engeli, birebir rezervasyon/taşıyıcı bağı ve rezervasyonsuz ilanların `PLANNED_OPPORTUNITY` ayrımı. `unzipper@0.12.5` (0 high, 1 moderate `uuid@8.3.2`). `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
