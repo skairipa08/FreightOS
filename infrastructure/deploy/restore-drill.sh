@@ -1,28 +1,33 @@
 #!/bin/sh
+# Only consume the authenticated bundle from recovery.mjs in an empty offline drill.
 set -eu
-
-BACKUP_DIR="${1:?Kullanim: restore-drill.sh /backups/<TIMESTAMP>}"
-DRILL_DB="${DRILL_DB:-freightos_restore_drill}"
-DRILL_DOCS_DIR="$(mktemp -d)"
-
-cleanup() {
-  dropdb --if-exists "${DRILL_DB}" || true
-  rm -rf "${DRILL_DOCS_DIR}"
-}
-trap cleanup EXIT
-
-(
-  cd "${BACKUP_DIR}"
-  sha256sum -c SHA256SUMS
-)
-
-createdb "${DRILL_DB}"
-pg_restore --no-owner --no-privileges --dbname="${DRILL_DB}" "${BACKUP_DIR}/database.dump"
-
-MIGRATION_COUNT="$(psql -Atqc 'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL' "${DRILL_DB}")"
-POSTGIS_VERSION="$(psql -Atqc 'SELECT PostGIS_Version()' "${DRILL_DB}" 2>/dev/null || echo 'MISSING')"
-
-tar -C "${DRILL_DOCS_DIR}" -xzf "${BACKUP_DIR}/private-documents.tar.gz"
-DOC_COUNT="$(find "${DRILL_DOCS_DIR}" -type f | wc -l | tr -d ' ')"
-
-echo "RESTORE_DRILL_OK migrations=${MIGRATION_COUNT} postgis=${POSTGIS_VERSION} docs=${DOC_COUNT} backup=${BACKUP_DIR}"
+umask 077
+test "$POSTGRES_DB" = freightos_restore_drill
+test ! -e /proc/net/route || test "$(wc -l < /proc/net/route)" -le 1
+stage="$(mktemp -d)"
+cd "$stage"
+tar -xf - SHA256SUMS database.dump documents.sha256 documents.tar.gz
+sha256sum -c SHA256SUMS >/dev/null
+case "$1" in
+  database)
+    test "$(id -u)" = 70
+    export PGHOST=/var/run/postgresql PGDATABASE=freightos_restore_drill PGUSER=fos_migrate
+    test "$(psql -XAtqc "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tableowner=current_user")" = 0
+    pg_restore --single-transaction --exit-on-error --schema=public --no-owner --no-privileges -d "$PGDATABASE" database.dump
+    psql -X -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON TABLE public._prisma_migrations FROM fos_api' >/dev/null
+    count="$(psql -XAtqc 'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL')"
+    test "$count" -gt 0
+    psql -XAtqc 'SELECT postgis_lib_version()'
+    echo "RESTORED_DATABASE migrations=$count" ;;
+  documents)
+    test "$(id -u)" = 1000
+    mkdir /backups/restored
+    cd /backups/restored
+    tar -xzf "$stage/documents.tar.gz"
+    if test -s "$stage/documents.sha256"; then sha256sum -c "$stage/documents.sha256" >/dev/null; fi
+    test -n "$FOS_ENV"
+    test "$(cat .fos-environment)" = "$FOS_ENV"
+    test "$(find . -type f | wc -l)" -eq "$(wc -l < "$stage/documents.sha256")"
+    echo RESTORED_DOCUMENTS ;;
+  *) exit 2 ;;
+esac

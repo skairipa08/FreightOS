@@ -38,6 +38,12 @@ jobs:
         env:
           RELEASE_SCAN: ${{ inputs.release_scan }}
         run: bash scripts/security/scan-images.sh
+      - name: Exercise isolated backup and restore with scanned images
+        env:
+          DRILL_API_IMAGE: freightos-security-api:${{ github.sha }}
+          DRILL_WEB_IMAGE: freightos-security-web:${{ github.sha }}
+          DRILL_POSTGIS_IMAGE: freightos-security-postgis:${{ github.sha }}
+        run: python3 scripts/security/recovery-drill.py
       - name: Publish SBOMs and image dispositions
         if: ${{ !cancelled() && steps.tools.conclusion == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

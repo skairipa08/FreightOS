@@ -8,8 +8,8 @@ services:
       - "127.0.0.1:${LOCAL_DRILL_HTTPS_PORT:-18443}:443"
     volumes: !override
       - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
+      - ${CADDY_STATE_DIR}/data:/data
+      - ${CADDY_STATE_DIR}/config:/config
 
   api:
     environment:

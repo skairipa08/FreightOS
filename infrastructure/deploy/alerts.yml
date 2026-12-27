@@ -29,7 +29,7 @@ groups:
           description: "Belge yüklemeleri fail-closed karantina modunda bekletilecektir."
 
       - alert: FreightOSBackupStale
-        expr: (time() - freightos_last_backup_timestamp_seconds) > 93600
+        expr: absent(freightos_last_backup_timestamp_seconds) or (time() - freightos_last_backup_timestamp_seconds) > 93600
         for: 15m
         labels:
           severity: warning
