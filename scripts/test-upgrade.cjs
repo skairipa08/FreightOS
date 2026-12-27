@@ -120,7 +120,10 @@ async function cleanInstall() {
     const vlIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'ValueLedgerEvent_active_org_dedupe_uidx'`;
     assert.equal(vlIdx.length, 1);
-    console.log('Tüm 47 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST ve ValueLedgerEvent kısmi indeksleri doğrulandı.');
+    const corrIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
+    assert.equal(corrIdx.length, 1);
+    console.log('Tüm 48 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks ve düzeltme bağlantıları doğrulandı.');
   });
 }
 
@@ -331,46 +334,32 @@ async function verify() {
     await ficDb.user.create({ data: { id: userId, email: 'hist@fic36.test', passwordHash: 'disabled' } });
     await ficDb.organization.create({ data: { id: orgId, name: 'Tarihsel Filo FIC', currency: 'EUR' } });
     await ficDb.organizationMembership.create({ data: { userId, organizationId: orgId, role: 'OWNER' } });
-    await ficDb.document.create({
-      data: {
-        id: docId,
-        organizationId: orgId,
-        category: 'INVOICE',
-        title: 'Tarihsel Fatura',
-        status: 'ACTIVE',
-        createdById: userId,
-      },
-    });
-    await ficDb.documentInvoice.create({
-      data: {
-        id: invId,
-        organizationId: orgId,
-        documentId: docId,
-        status: 'ACTIVE',
-        direction: 'PAYABLE',
-        paymentStatus: 'PARTIALLY_PAID',
-        taxBasis: 'NET',
-        issuerName: 'Tedarikçi A.Ş.',
-        issuerNormalized: 'TEDARIKCIAS',
-        invoiceNumber: 'HIST-001',
-        invoiceNumberNormalized: 'HIST001',
-        invoiceDate: new Date('2026-12-01'),
-        dueDate: new Date('2026-12-30'),
-        currency: 'EUR',
-        netAmount: '1000.00',
-        taxAmount: '200.00',
-        grossAmount: '1200.00',
-        paidAmount: '450.00',
-        contentHash: 'a'.repeat(64),
-        createdById: userId,
-      },
-    });
+    await ficDb.$executeRaw`
+      INSERT INTO "Document" ("id","organizationId","category","title","status","createdById","updatedAt")
+      VALUES (${docId}::uuid, ${orgId}::uuid, 'INVOICE', 'Tarihsel Fatura', 'ACTIVE', ${userId}::uuid, now())
+    `;
+    await ficDb.$executeRaw`
+      INSERT INTO "DocumentInvoice" (
+        "id","organizationId","documentId","status","direction","paymentStatus","taxBasis",
+        "issuerName","issuerNormalized","invoiceNumber","invoiceNumberNormalized",
+        "invoiceDate","dueDate","currency","netAmount","taxAmount","grossAmount","paidAmount",
+        "contentHash","createdById","updatedAt"
+      ) VALUES (
+        ${invId}::uuid, ${orgId}::uuid, ${docId}::uuid, 'ACTIVE', 'PAYABLE', 'PARTIALLY_PAID', 'NET',
+        'Tedarikçi A.Ş.', 'TEDARIKCIAS', 'HIST-001', 'HIST001',
+        '2026-12-01', '2026-12-30', 'EUR', 1000.00, 200.00, 1200.00, 450.00,
+        ${'a'.repeat(64)}, ${userId}::uuid, now()
+      )
+    `;
 
     // Apply 36th migration (202612260002_invoice_payments_ledger)
     cpSync(join(source, 'migrations', '202612260002_invoice_payments_ledger'), join(ficScratch, 'migrations', '202612260002_invoice_payments_ledger'), { recursive: true });
     deploy(url, join(ficScratch, 'schema.prisma'));
 
-    const preserved = await ficDb.documentInvoice.findUniqueOrThrow({ where: { id: invId } });
+    const preserved = await ficDb.documentInvoice.findUniqueOrThrow({
+      where: { id: invId },
+      select: { paidAmount: true, paymentStatus: true },
+    });
     assert.equal(preserved.paidAmount.toFixed(2), '450.00');
     assert.equal(preserved.paymentStatus, 'PARTIALLY_PAID');
     assert.equal(await ficDb.documentInvoicePayment.count({ where: { invoiceId: invId } }), 0);
@@ -389,6 +378,7 @@ async function verify() {
       '202612260002_invoice_payments_ledger',
       '202612260003_invitation_role_accountant',
       '202612310002_value_ledger_active_unique',
+      '202612310003_trusted_baseline_and_corrections',
     ]);
     const allDirs = readdirSync(join(source, 'migrations'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort();
     for (const m of allDirs.filter(name => !financeThree.has(name))) {
@@ -401,7 +391,7 @@ async function verify() {
     await mDb.organization.create({ data: { id: orgId, name: 'Main43 Historical Org', currency: 'EUR' } });
     await mDb.organizationMembership.create({ data: { userId, organizationId: orgId, role: 'OWNER' } });
 
-    // Apply all 4 Finance Intelligence Center migrations on top of main's 43 migrations!
+    // Apply all 5 Finance Intelligence Center migrations on top of main's 43 migrations!
     for (const m of financeThree) {
       cpSync(join(source, 'migrations', m), join(mScratch, 'migrations', m), { recursive: true });
     }
@@ -412,7 +402,10 @@ async function verify() {
     const vlIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'ValueLedgerEvent_active_org_dedupe_uidx'`;
     assert.equal(vlIdx.length, 1);
-    console.log('origin/main (43 migration) -> Finance Intelligence Center (47 migration) yükseltmesi başarılı.');
+    const corrIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
+    assert.equal(corrIdx.length, 1);
+    console.log('origin/main (43 migration) -> Finance Intelligence Center (48 migration) yükseltmesi başarılı.');
   });
 }
 

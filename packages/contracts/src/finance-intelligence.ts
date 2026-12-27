@@ -357,6 +357,7 @@ export const budgetViewSchema = z.object({
   budgetAmount: z.string(),
   actualAmount: z.string().nullable(),
   committedAmount: z.string().optional(),
+  plannedOpportunityAmount: z.string().optional(),
   totalExposureAmount: z.string().nullable().optional(),
   varianceAmount: z.string().nullable(),
   variancePct: z.string().nullable(),
@@ -400,9 +401,23 @@ export const upsertShipmentCostSchema = z.strictObject({
   note: z.string().trim().max(500).optional(),
 });
 
+export const shipmentCorrectionTypeSchema = z.enum(['CREDIT_NOTE', 'REPLACEMENT_INVOICE', 'SETTLED_RECONCILIATION']);
+
 export const reconcileShipmentCostSchema = z.strictObject({
   invoiceId: idSchema,
+  correctionType: shipmentCorrectionTypeSchema.optional(),
+  correctionInvoiceId: idSchema.optional(),
   correctionDocumentId: idSchema.optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+export const correctShipmentCostSchema = z.strictObject({
+  reason: z.string().trim().min(5).max(240),
+  invoiceId: idSchema.nullable().optional(),
+  agreedAmount: moneyAmountSchema.optional(),
+  contractedBenchmarkAmount: moneyAmountSchema.nullable().optional(),
+  baselineSource: shipmentBenchmarkSourceSchema.nullable().optional(),
+  additionalChargesAmount: moneyAmountSchema.optional(),
   note: z.string().trim().max(500).optional(),
 });
 
@@ -432,6 +447,7 @@ export const shipperShipmentRowSchema = z.object({
   shipmentMargin: z.string().nullable(),
   shipmentMarginStatus: z.enum(['AVAILABLE', 'UNAVAILABLE_NO_REVENUE']),
   costStatus: z.enum(['FULL', 'PARTIAL', 'FX_MISSING', 'AMBIGUOUS_BOOKING', 'TAX_BASIS_MISMATCH']).optional(),
+  commitmentStatus: z.enum(['ACTUAL_INVOICED', 'COMMITTED', 'PLANNED_OPPORTUNITY']).optional(),
   fxMissing: z.boolean().optional(),
   costPerTonne: z.string().nullable(),
   costPerPallet: z.string().nullable(),
@@ -448,6 +464,7 @@ export const shipperOverviewResponseSchema = z.object({
   totalSpending: z.string(),
   actualSpending: z.string(),
   committedSpending: z.string(),
+  plannedOpportunityTotal: z.string().optional(),
   totalExposure: z.string(),
   agreedTotal: z.string(),
   invoicedTotal: z.string(),
@@ -460,6 +477,7 @@ export const shipperOverviewResponseSchema = z.object({
   shipmentCount: z.number().int(),
   invoicedShipmentCount: z.number().int(),
   committedShipmentCount: z.number().int().optional(),
+  plannedShipmentCount: z.number().int().optional(),
   excludedRowCount: z.number().int().optional(),
   coverageRatio: z.string().nullable(),
   coverageStatus: coverageStatusSchema,
@@ -497,6 +515,7 @@ export const shipperOverviewResponseSchema = z.object({
     period: periodSchema,
     spending: z.string(),
     committed: z.string().optional(),
+    planned: z.string().optional(),
     exposure: z.string().optional(),
     budget: z.string().nullable(),
     shipmentCount: z.number().int(),

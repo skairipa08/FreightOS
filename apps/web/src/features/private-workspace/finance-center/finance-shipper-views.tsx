@@ -77,8 +77,11 @@ export function ShipperOverviewSection({
       )}
       <div className="fc-kpi-grid">
         <KpiMetricCard label={labels.totalSpending} value={formatMoney(d.actualSpending, d.currency, locale)} sub={`${d.invoicedShipmentCount}/${d.shipmentCount} faturalı gönderi (${d.taxBasis})`} tone="info" />
-        <KpiMetricCard label={labels.committedSpending} value={formatMoney(d.committedSpending, d.currency, locale)} sub={`${d.committedShipmentCount ?? (d.shipmentCount - d.invoicedShipmentCount)} faturasız gönderi`} tone="warning" badge="COMMITTED" />
+        <KpiMetricCard label={labels.committedSpending} value={formatMoney(d.committedSpending, d.currency, locale)} sub={`${d.committedShipmentCount ?? 0} onaylı / faturasız kayıt`} tone="warning" badge="COMMITTED" />
         <KpiMetricCard label={labels.totalExposure} value={formatMoney(d.totalExposure, d.currency, locale)} sub={d.projectedVariance ? `Bütçe farkı: ${formatMoney(d.projectedVariance, d.currency, locale)}` : undefined} tone="neutral" />
+        {d.plannedOpportunityTotal !== undefined && Number(d.plannedOpportunityTotal) > 0 && (
+          <KpiMetricCard label={labels.plannedOpportunity} value={formatMoney(d.plannedOpportunityTotal, d.currency, locale)} sub={`${d.plannedShipmentCount ?? 0} rezervasyonsuz ilan (taahhüt değil)`} tone="neutral" badge="PLANNED" />
+        )}
         <KpiMetricCard label={labels.monthlyBudget} value={d.monthlyBudgetTotal ? formatMoney(d.monthlyBudgetTotal, d.currency, locale) : labels.unavailable} sub={d.budgetUtilizationPct ? `Fiili kullanım: %${d.budgetUtilizationPct}` : 'Aktif bütçe yok'} tone="neutral" />
         <KpiMetricCard label={labels.budgetVariance} value={d.budgetVariance ? formatMoney(d.budgetVariance, d.currency, locale) : '—'} tone={d.budgetVariance && Number(d.budgetVariance) > 0 ? 'danger' : 'success'} />
         <KpiMetricCard label={labels.costPerShipment} value={formatMoney(d.costPerShipment, d.currency, locale)} sub={`Ton: ${formatMoney(d.costPerTonne, d.currency, locale)} · Palet: ${formatMoney(d.costPerPallet, d.currency, locale)}`} />

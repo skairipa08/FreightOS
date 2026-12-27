@@ -208,10 +208,11 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
   expect(shipperOverviewRes.url()).toContain('currency=TRY');
   const shipperJson = await shipperOverviewRes.json();
   expect(shipperJson.actualSpending).toBe('0.00');
-  expect(shipperJson.committedSpending).toBe('45000.00');
-  expect(shipperJson.totalExposure).toBe('45000.00');
+  expect(shipperJson.committedSpending).toBe('0.00');
+  expect(shipperJson.totalExposure).toBe('0.00');
+  expect(shipperJson.plannedOpportunityTotal).toBe('45000.00');
   await expect(main.getByText('Başka bir taşıyıcının özel CPIE verileri', { exact: false })).toBeVisible();
-  await expect(main.getByText('Faturasız Taahhüt', { exact: true }).first()).toBeVisible();
+  await expect(main.getByText('Planlanan İlan (Rezervasyonsuz)', { exact: true }).first()).toBeVisible();
   await expect(main.getByRole('combobox', { name: 'Para Birimi', exact: true })).toHaveValue('TRY');
   await expect(main.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'Araçlar / Sürücüler', exact: true })).toHaveCount(0);
   await shot(page, 'shipper-finance-dark-1440x900');

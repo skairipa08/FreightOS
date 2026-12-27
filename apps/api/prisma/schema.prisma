@@ -1517,6 +1517,9 @@ model Document {
   verificationSourceLevel DocumentVerificationSourceLevel @default(NONE)
   verifiedById            String?                         @db.Uuid
   verifiedAt              DateTime?                       @db.Timestamptz(3)
+  verifiedAmount          Decimal?                        @db.Decimal(20, 4)
+  verifiedCurrency        String?                         @db.Char(3)
+  verifiedTaxBasis        String?                         @db.VarChar(10)
   verificationNote        String?                         @db.VarChar(500)
   currentVersionNumber    Int                             @default(0)
   containsPersonalData    Boolean                         @default(false)
@@ -1538,6 +1541,8 @@ model Document {
   invoices                DocumentInvoice[]
   paymentProofInvoices    DocumentInvoice[]               @relation("InvoicePaymentProof")
   invoicePaymentProofs    DocumentInvoicePayment[]        @relation("DocumentInvoicePaymentProof")
+  shipmentBaselineDocs    FinanceShipmentCost[]           @relation("ShipmentCostBaselineDoc")
+  shipmentCorrectionDocs  FinanceShipmentCost[]           @relation("ShipmentCostCorrectionDoc")
   waitDisputeEvents       WaitDisputeEvent[]
 
   @@unique([organizationId, id])
@@ -1894,16 +1899,22 @@ model DocumentInvoice {
 
   allocations             InvoiceTripAllocation[]
   shipmentCosts           FinanceShipmentCost[]
+  shipmentCorrections     FinanceShipmentCost[]    @relation("ShipmentCostCorrectionInv")
   payments                DocumentInvoicePayment[]
   receivableLinks         ReceivableInvoice[]
-  bookingId               String?                @db.Uuid
-  booking                 TransportBooking?      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
-  carrierOrgId            String?                @db.Uuid
+  originalInvoiceId       String?                  @db.Uuid
+  originalInvoice         DocumentInvoice?         @relation("InvoiceCorrectionLink", fields: [organizationId, originalInvoiceId], references: [organizationId, id], onDelete: Restrict)
+  corrections             DocumentInvoice[]        @relation("InvoiceCorrectionLink")
+  isCreditNote            Boolean                  @default(false)
+  bookingId               String?                  @db.Uuid
+  booking                 TransportBooking?        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  carrierOrgId            String?                  @db.Uuid
 
   @@unique([organizationId, id])
   @@unique([organizationId, requestKey])
   @@index([organizationId, status, invoiceDate])
   @@index([organizationId, bookingId])
+  @@index([organizationId, originalInvoiceId])
 }
 
 model InvoiceTripAllocation {
@@ -3227,6 +3238,15 @@ model FinanceShipmentCost {
   taxBasis                  String            @default("NET") @db.VarChar(10)
   status                    String            @default("CONTRACTED") @db.VarChar(20)
   baselineSource            Json?
+  baselineDocumentId        String?           @db.Uuid
+  baselineDocument          Document?         @relation("ShipmentCostBaselineDoc", fields: [organizationId, baselineDocumentId], references: [organizationId, id], onDelete: Restrict)
+  correctionDocumentId      String?           @db.Uuid
+  correctionDocument        Document?         @relation("ShipmentCostCorrectionDoc", fields: [organizationId, correctionDocumentId], references: [organizationId, id], onDelete: Restrict)
+  correctionInvoiceId       String?           @db.Uuid
+  correctionInvoice         DocumentInvoice?  @relation("ShipmentCostCorrectionInv", fields: [organizationId, correctionInvoiceId], references: [organizationId, id], onDelete: Restrict)
+  correctionType            String?           @db.VarChar(24)
+  reconciledAt              DateTime?         @db.Timestamptz(3)
+  reconciledById            String?           @db.Uuid
   note                      String?           @db.VarChar(500)
   requestKey                String?           @db.Uuid
   createdById               String            @db.Uuid
