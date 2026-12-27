@@ -77,3 +77,7 @@ Routed spreadsheet amounts through CPIE and the ledger, validated FX evidence an
 ## 2026-12-26 · [SEC-06](security/SEC06.md)
 
 Added rescan enforcement, scoped export retries, spreadsheet and static image limits, integrity checks and a pinned scanner regression.
+
+## 2026-12-27 · [SEC-07](security/SEC07.md)
+
+Protected commercial revisions and booking evidence, rechecked both parties, added actor quotas, scoped replay checks and human review signals.

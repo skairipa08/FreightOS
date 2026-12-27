@@ -115,3 +115,12 @@ Fixed on the proposed branch. Locations refer to apps/api/src unless otherwise i
 | SEC06-05 | Medium / 400 / V5.2.3 | storage-provider.ts:327,377,402. Unbounded responses and idle timeouts allowed excess resource use. A reply suffix could be misclassified. | Limit parallel scans, bytes, time and response grammar. rc03.unit covers slow, mixed, unavailable and oversized replies. |
 | SEC06-06 | Medium / 20 / V5.2.2 | packages/documents/src/magic-bytes.ts:59 and storage-provider.ts:53,110. Truncated headers, oversized rasters and misleading names passed shallow validation. | Structural and pixel checks, private path checks, server-derived suffixes. documents.unit covers malformed files, path aliases and links. |
 | SEC06-07 | Medium / 1236 / V5.2.3 | data-portability-helpers.ts:19,130. Hidden formula prefixes and ambiguous spreadsheet structure could alter interpretation. | Reject unsafe parts and headers, cap XML objects and neutralize hidden prefixes. pr05.unit covers CSV, formula and archive budgets. |
+
+## 2026-12-27 · [SEC-07](SEC07.md)
+
+- SEC07-01 High, CWE-863. Pilot status alone did not establish business verification and final confirmation trusted an earlier selector. Publication, counterparty and live authority checks added. Includes the reviewed dual-role level correction.
+- SEC07-02 High, CWE-345. Commercial history relied on application convention. PostgreSQL protects revisions, decisions and booking terms. Selection checks canonical evidence and replay scope.
+- SEC07-03 High, CWE-287. Sensitive profile changes could retain a verification claim. Require current elevation for verified or pilot identities, clear verification and queue human review.
+- SEC07-04 Medium, CWE-799. Add revision budgets and review signals. Prevent repeat direct notices and release cancelled freight links while preserving unique active jobs.
+
+Regression locations, reviewer corrections and outstanding operational risks are recorded in SEC07.md. Existing NO-GO decisions remain in force.

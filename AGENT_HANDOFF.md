@@ -878,3 +878,7 @@ D:/fos-sec00 on codex/sec-05, stacked on #75 at 729e19f80e760bf269b00e722bc9fa78
 ## 2026-12-26 · [SEC-06](docs/security/SEC06.md)
 
 D:/fos-sec00 on codex/sec-06 stacked on #78 at f1b51a8029438a64a8b542044ad722f7f2d3d300. Preserve .sec00, concurrent main and SEC-09 NO-GO. Check PR for verified SHA, CI and independent review. Stop at SEC-06.
+
+## 2026-12-27 · [SEC-07](docs/security/SEC07.md)
+
+D:/fos-sec00 on codex/sec-07 stacked on #79 at 09f334de3b72c541a3e04247d10229097d90ecc3. Code 0edab94416c0f0a05ee8cca8ccb1c586920c63f5 passed six isolated integrations. Use the stacked PR for final CI and independent review. Preserve .sec00 and separate main work. Maintain NO-GO and stop at SEC-07.

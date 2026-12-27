@@ -81,3 +81,7 @@ Financial integrity changes await review on the SEC-04 stack. Isolated synthetic
 ## 2026-12-26 · [SEC-06](security/SEC06.md)
 
 File security changes await owner review. Local ClamAV and isolated DB checks passed. Release remains blocked.
+
+## 2026-12-27 · [SEC-07](security/SEC07.md)
+
+Pilot marketplace integrity controls added. Production, payments and open trading remain NO-GO.

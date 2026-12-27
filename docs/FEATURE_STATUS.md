@@ -334,3 +334,7 @@ Finance imports require a completed trip, explicit supported currency and a fres
 ## 2026-12-26 · [SEC-06](security/SEC06.md)
 
 Private document release requires a clean scan. Imports require configured scanning. Demo OCR uses preset synthetic fields only.
+
+## 2026-12-27 · [SEC-07](security/SEC07.md)
+
+Pilot publication and bids require verified businesses. Sensitive profile changes invalidate verification and open a human review. Ratings and payment-detail changes remain unavailable.

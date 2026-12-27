@@ -109,3 +109,7 @@ Financial integrity review precedes release. Reconcile existing import records a
 ## 2026-12-26 · [SEC-06](security/SEC06.md)
 
 Confirm operational ClamAV freshness, private volume controls and historical archive expiry before rollout.
+
+## 2026-12-27 · [SEC-07](security/SEC07.md)
+
+Before release, validate company evidence, review staffing, abuse thresholds and retention with owners. Preserve SEC-09 image and provenance blockers.

@@ -126,3 +126,14 @@ See [SEC-06](SEC06.md) for file types, limits, evidence and release conditions. 
 - V5.3.1 through V5.3.3. Private server-generated paths, link rejection and no extraction to user-supplied paths. Host ACLs and concurrent privileged filesystem mutations remain unverified.
 - V5.4.1 and V5.4.2. Server-derived suffixes and attachment names, scoped tokens, revoked shares and strict headers.
 - V5.4.3. Pinned local ClamAV confirmed clean and EICAR outcomes. Mocked daemon failures and transactional rescan recovery have regression tests. Production signature freshness and availability remain release checks.
+
+## SEC-07 selected ASVS 5.0 controls
+
+[Marketplace evidence](SEC07.md) covers synthetic pilot flows only.
+
+- V2.3.1. Stale revisions, revoked selector authority, invalid verification and foreign trip updates fail before confirmation. Review completion cannot verify an organization.
+- V2.3.2. A linked load can be reused after cancellation. Other duplicates are rejected and pauses do not reset publication usage or resend the direct request.
+- V2.3.3. Booking, freight and audit writes share a serializable transaction. Identity invalidation and review creation commit together. No database fault injection.
+- V2.3.4. Competing selections yield one winner. Concurrent confirmations return the same job. PostgreSQL enforces uniqueness for non-cancelled freight links.
+- V2.3.5. Separate shipper selection and carrier confirmation, membership conflict checks and independent human case review. No payment approvals implemented.
+- V2.4.1. Cross-tenant actor revision windows plus existing quotas. Listing alert and hard cap exercised. Coordinated multi-account abuse and production tuning remain untested.
