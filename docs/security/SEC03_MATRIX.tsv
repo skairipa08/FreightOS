@@ -234,6 +234,7 @@ POST	/api/v1/security/enroll	SecurityController.enroll	SessionGuard+Organization
 POST	/api/v1/security/propose	SecurityController.propose	SessionGuard+OrganizationGuard	team	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/tracking	TrackingController.create	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/tracking/:id/revoke	TrackingController.revoke	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
+POST	/api/v1/tracking/view	TrackingController.lookup	handler	custom	review-handler	custom	custom	custom	custom	custom	custom
 POST	/api/v1/trips	TripController.create	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/trips/:id/check	TripController.checkEdit	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/trips/:id/location	TripController.share	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow

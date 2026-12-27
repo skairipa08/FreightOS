@@ -36,3 +36,7 @@ node --test --test-concurrency=1 dist/test/documents.integration.test.js dist/te
 ```
 
 Preliminary independent review led to stopped-session retention, longitude checks, redirect cancellation and explicit released-plan denial. Hosted Quality and Security provide final revision evidence on the PR. No production access, live provider tests, high-load benchmark, merge or deployment. Production remains NO-GO.
+
+### Authorization inventory correction
+
+The first hosted Quality run at 60729afd64dd953861ed43f37c3aa2297bd15438 passed 41 web tests and stopped on the SEC-03 inventory comparison. Added only POST /api/v1/tracking/view to SEC03_MATRIX.tsv. Like the legacy lookup it uses handler-level authorization by an opaque capability, with strict request schema and a scoped, unexpired, unrevoked link. No guard or assertion changed. The isolated `node --test --test-concurrency=1 dist/test/integration.test.js` run passed 12/12 including exact inventory equality. The PR records the final hosted results.
