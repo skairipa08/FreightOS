@@ -142,6 +142,18 @@ VERIFIED_LOCAL — return-load disclosures, group planning, reordering, cargo cu
 | 106 · Departman bazlı erişim | Planlanıyor. Roller organizasyon kapsamındadır. |
 | 114 · Audit log ve etkinlik geçmişi | Çekirdek hesap, ekip ve operasyon olayları sunucuda kaydediliyor. Etkinlik ekranı, dışa aktarım ve üretim saklama politikası planlanıyor. |
 
+## Kratos Lead Engine
+
+| Yetenek | Durum | Kapsam |
+|---|---|---|
+| Kurumsal aday toplama | Yerelde doğrulandı | Türkiye şirket sayfalarından 20 kayıtlık pilot. Türk OSB, oda ve sektör birliği yayınlarıyla 1.000 kayıt eşiği aşıldı. |
+| Doğrulama, güncelleme ve kaynak | Yerelde doğrulandı | TR ülke ve il doğrulaması. Kurumsal santral veya e-posta kanıtı, unvan ve iletişim bazında tekilleştirme, kaynak tarihi, itiraz ve saklama kuralları. |
+| Aday paneli ve dışa aktarım | Yerelde doğrulandı | İl ve kategori filtreleri, kurumsal iletişim alanları, Türkçe CSV ve kategori sekmeli XLSX. Eski veri yerel arşivde. |
+| Yetkili HTML ve açık API | Çevrimdışı doğrulandı | Türkiye kapsamlı kaynak manifesti, izin kaydı ve yayıncının erişim kuralları. |
+| Sürücü kayıtları | Açık rıza içe aktarımı hazır | Türkiye ili, kanıtlı birinci taraf rıza ve doğrulanmış iş iletişim bağlantısı gerekir. Canlı rıza kaydı sağlanmadı. |
+
+[Kratos kurulum ve işletim notları](../apps/kratos/README.md)
+
 | Yetenek | Durum | Kanıt ve kapsam |
 |---|---|---|
 | Tanıtım ve ürün sayfaları | Görsel prototip | Sprint 04.5 ana sayfası, ürün önizlemesi ve coğrafi örnek bağlantılar |
