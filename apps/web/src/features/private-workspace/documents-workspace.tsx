@@ -10,6 +10,7 @@ import {
   documentLifecycleStatusSchema,
   documentVerificationSourceLevelSchema,
   documentVerificationStatusSchema,
+  financeCurrency,
   requirementScopeKindSchema,
   type DocumentCategory,
   type DocumentEntityKind,
@@ -638,13 +639,26 @@ function DocumentDetailDialog({
   const latestVersion = doc.versions?.[0];
 
   const verifyMut = useMutation({
-    mutationFn: (form: FormData) =>
-      docsApi.verifyDocument(organizationId, doc.id, {
-        verificationStatus: documentVerificationStatusSchema.exclude(['UNVERIFIED']).parse(form.get('verificationStatus')),
+    mutationFn: (form: FormData) => {
+      const nextStatus = documentVerificationStatusSchema.exclude(['UNVERIFIED']).parse(form.get('verificationStatus'));
+      const rawAmt = String(form.get('verifiedAmount') ?? '').trim();
+      const rawCur = String(form.get('verifiedCurrency') ?? '').trim();
+      const rawTax = String(form.get('verifiedTaxBasis') ?? '').trim();
+      const hasFinMeta = nextStatus === 'VERIFIED' && Boolean(rawAmt);
+      return docsApi.verifyDocument(organizationId, doc.id, {
+        verificationStatus: nextStatus,
         verificationSourceLevel: documentVerificationSourceLevelSchema.parse(form.get('verificationSourceLevel')),
         verificationNote: String(form.get('verificationNote') ?? '').trim() || null,
+        ...(hasFinMeta
+          ? {
+              verifiedAmount: rawAmt,
+              verifiedCurrency: financeCurrency.parse(rawCur || 'EUR'),
+              verifiedTaxBasis: (rawTax === 'GROSS' ? 'GROSS' : 'NET') as 'NET' | 'GROSS',
+            }
+          : {}),
         version: doc.version,
-      }),
+      });
+    },
     onSuccess: async () => {
       setActionError(null);
       await onChanged(tr('Doğrulama durumu güncellendi.', 'Verification updated.', 'Prüfstatus aktualisiert.'));
@@ -804,6 +818,14 @@ function DocumentDetailDialog({
           <div><dt>{d('validUntil')}</dt><dd>{doc.validUntil ?? '—'}</dd></div>
           <div><dt>{d('containsPersonalData')}</dt><dd>{doc.containsPersonalData ? tr('Evet', 'Yes', 'Ja') : tr('Hayır', 'No', 'Nein')}</dd></div>
           <div><dt>{tr('Saklama Kilidi', 'Retention Until', 'Aufbewahrung bis')}</dt><dd>{doc.retentionUntil?.slice(0, 10) ?? '—'}</dd></div>
+          {doc.verifiedAmount && (
+            <div>
+              <dt>{tr('Doğrulanmış Tutar', 'Verified Amount', 'Verifizierter Betrag')}</dt>
+              <dd data-testid="doc-verified-financial-badge">
+                <strong>{doc.verifiedAmount} {doc.verifiedCurrency} ({doc.verifiedTaxBasis})</strong>
+              </dd>
+            </div>
+          )}
         </dl>
 
         {actionError && <p role="alert" style={{ marginTop: 10 }}>{actionError}</p>}
@@ -913,6 +935,26 @@ function DocumentDetailDialog({
             <FormField label={d('verificationNote')}>
               <input name="verificationNote" maxLength={500} defaultValue={doc.verificationNote ?? ''} />
             </FormField>
+            {['INVOICE', 'TRANSPORT_CONTRACT', 'WAYBILL', 'FUEL_RECEIPT', 'TOLL_RECEIPT', 'OTHER'].includes(doc.category) && (
+              <div className="operations-form-grid" data-testid="doc-financial-verify-fields">
+                <FormField label={tr('Doğrulanmış Tutar (Opsiyonel)', 'Verified Amount (Optional)', 'Verifizierter Betrag (Optional)')}>
+                  <input name="verifiedAmount" inputMode="decimal" defaultValue={doc.verifiedAmount ?? ''} placeholder="1500.00" />
+                </FormField>
+                <FormField label={tr('Para Birimi', 'Currency', 'Währung')}>
+                  <select name="verifiedCurrency" defaultValue={doc.verifiedCurrency ?? 'EUR'}>
+                    {financeCurrency.options.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </FormField>
+                <FormField label={tr('Vergi Bazı', 'Tax Basis', 'Steuerbasis')}>
+                  <select name="verifiedTaxBasis" defaultValue={doc.verifiedTaxBasis ?? 'NET'}>
+                    <option value="NET">NET</option>
+                    <option value="GROSS">GROSS</option>
+                  </select>
+                </FormField>
+              </div>
+            )}
             <Button type="submit" disabled={verifyMut.isPending}>{d('verifyDocument')}</Button>
           </form>
         )}

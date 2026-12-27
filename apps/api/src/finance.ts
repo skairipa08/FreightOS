@@ -6,8 +6,11 @@ import { actualSummary, calculationInput, calculationResult, entryInput, entryVi
 import { z } from 'zod';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { FinanceEstimates } from './finance-estimates';
+import { FinanceFleetController, FinanceFleetService } from './finance-fleet';
 import { FinanceLedger } from './finance-ledger';
 import { FinanceProfiles } from './finance-profiles';
+import { FinanceShipperController, FinanceShipperService } from './finance-shipper';
+import { FinanceValueLedgerController, FinanceValueLedgerService } from './finance-value-ledger';
 import { SchemaPipe, type ApiRequest } from './http';
 import { Contract } from './openapi';
 import { OperationsStoreModule } from './operations-store';
@@ -131,6 +134,8 @@ class FinanceController {
   }
 }
 
-@Module({ imports: [AuthorizationModule, OperationsStoreModule], controllers: [FinanceController],
-  providers: [FinanceProfiles, FinanceEstimates, FinanceLedger], exports: [FinanceEstimates] })
+@Module({ imports: [AuthorizationModule, OperationsStoreModule],
+  controllers: [FinanceController, FinanceFleetController, FinanceShipperController, FinanceValueLedgerController],
+  providers: [FinanceProfiles, FinanceEstimates, FinanceLedger, FinanceFleetService, FinanceShipperService, FinanceValueLedgerService],
+  exports: [FinanceEstimates] })
 export class FinanceModule {}

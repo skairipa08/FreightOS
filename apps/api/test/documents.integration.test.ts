@@ -1626,4 +1626,1063 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       else process.env.DOCUMENTS_STRICT_MANDATORY_TRIP_CHECK = prevStrict;
     }
   });
+
+  await t.test('HTTP financial evidence verification metadata, RBAC, category/link checks and version invalidation', async () => {
+    const finFreight = await db.freightListing.create({
+      data: {
+        organizationId: carrier.id,
+        originCity: 'İstanbul',
+        originCountry: 'TR',
+        destinationCity: 'Berlin',
+        destinationCountry: 'DE',
+        cargo: 'HTTP Financial Evidence',
+        pickupDate: new Date('2027-03-15'),
+        weightKg: 10000,
+        distanceKm: 2000,
+        rateAmount: '1500.00',
+        currency: 'EUR',
+      },
+    });
+    const pdfPayload = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+
+    // Create + upload linked TRANSPORT_CONTRACT
+    const created = documentCreateResponseSchema.parse(
+      (await server.post(`${api}/documents`).set(carrierOwner).send({
+        category: 'TRANSPORT_CONTRACT',
+        title: 'HTTP Bench Contract',
+        originalFileName: 'bench.pdf',
+        mimeType: 'application/pdf',
+        containsPersonalData: false,
+        links: [{ entityKind: 'FREIGHT', entityId: finFreight.id }],
+      }).expect(201)).body,
+    );
+    const uploaded = documentUploadResponseSchema.parse(
+      (await server.post(`${api}${created.uploadPath.replace('/api/v1', '')}`).set(carrierOwner).set('Content-Type', 'application/pdf').send(pdfPayload).expect(200)).body,
+    );
+
+    // VIEWER cannot verify (403)
+    await server.post(`${api}/documents/${created.document.id}/verify`).set(carrierViewer).send({
+      verificationStatus: 'VERIFIED',
+      verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+      verifiedAmount: '1500.00',
+      verifiedCurrency: 'EUR',
+      verifiedTaxBasis: 'NET',
+      version: uploaded.document.version,
+    }).expect(403);
+
+    // Partial financial fields rejected (400)
+    await server.post(`${api}/documents/${created.document.id}/verify`).set(carrierOwner).send({
+      verificationStatus: 'VERIFIED',
+      verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+      verifiedAmount: '1500.00',
+      version: uploaded.document.version,
+    }).expect(400);
+
+    // Valid HTTP financial verification persists & serializes metadata
+    const verified = documentViewSchema.parse(
+      (await server.post(`${api}/documents/${created.document.id}/verify`).set(carrierOwner).send({
+        verificationStatus: 'VERIFIED',
+        verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        verificationNote: 'HTTP üzerinden doğrulandı',
+        verifiedAmount: '1500.00',
+        verifiedCurrency: 'EUR',
+        verifiedTaxBasis: 'NET',
+        version: uploaded.document.version,
+      }).expect(200)).body,
+    );
+    assert.equal(verified.verificationStatus, 'VERIFIED');
+    assert.equal(verified.verifiedAmount, '1500.0000');
+    assert.equal(verified.verifiedCurrency, 'EUR');
+    assert.equal(verified.verifiedTaxBasis, 'NET');
+    assert.ok(verified.verifiedById);
+    assert.ok(verified.verifiedAt);
+
+    // Uploading a new version clears ALL financial verification metadata
+    const v2 = await server.post(`${api}/documents/${created.document.id}/versions`).set(carrierOwner).send({
+      originalFileName: 'bench-v2.pdf',
+      mimeType: 'application/pdf',
+    }).expect(201);
+    const v2Uploaded = documentUploadResponseSchema.parse(
+      (await server.post(`${api}${v2.body.uploadPath.replace('/api/v1', '')}`).set(carrierOwner).set('Content-Type', 'application/pdf').send(pdfPayload).expect(200)).body,
+    );
+    assert.equal(v2Uploaded.document.verificationStatus, 'UNVERIFIED');
+    assert.equal(v2Uploaded.document.verifiedAmount, null);
+    assert.equal(v2Uploaded.document.verifiedCurrency, null);
+    assert.equal(v2Uploaded.document.verifiedTaxBasis, null);
+    assert.equal(v2Uploaded.document.verificationNote, null);
+  });
+
+  await t.test('HTTP correction invoice lifecycle & unified payable accounting (1200 - 200 = 1000; -450 paid = 550 outstanding)', async () => {
+    const uploadDoc = async (auth: Record<string, string>, title: string, marker: string) => {
+      const c = documentCreateResponseSchema.parse(
+        (await server.post(`${api}/documents`).set(auth).send({
+          category: 'INVOICE',
+          title,
+          originalFileName: `${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}.pdf`,
+          mimeType: 'application/pdf',
+          containsPersonalData: false,
+          links: [],
+        }).expect(201)).body,
+      );
+      const u = documentUploadResponseSchema.parse(
+        (await server.post(`${api}${c.uploadPath.replace('/api/v1', '')}`)
+          .set(auth)
+          .set('Content-Type', 'application/pdf')
+          .send(Buffer.from(`%PDF-1.4\n1 0 obj<<>>endobj\n% ${marker}\ntrailer<<>>\n%%EOF\n`))
+          .expect(200)).body,
+      );
+      return u.document.id;
+    };
+
+    const origDocId = await uploadDoc(carrierOwner, 'CN Orig 1200', `orig-${randomUUID()}`);
+    const cnDocId = await uploadDoc(carrierOwner, 'CN 200', `cn-${randomUUID()}`);
+    const cnBigDocId = await uploadDoc(carrierOwner, 'CN Too Big', `cnbig-${randomUUID()}`);
+    const cnCycleDocId = await uploadDoc(carrierOwner, 'CN Cycle', `cncyc-${randomUUID()}`);
+    const replDocId = await uploadDoc(carrierOwner, 'Repl 950', `repl-${randomUUID()}`);
+    const crossDocId = await uploadDoc(shipperOwner, 'Cross Tenant CN', `cross-${randomUUID()}`);
+
+    // 1) Create original 1,200.00 EUR PAYABLE invoice via HTTP
+    const origInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: origDocId,
+        direction: 'PAYABLE',
+        issuerName: 'Unified Test Vendor GmbH',
+        invoiceNumber: `UNI-ORIG-${suf}`,
+        invoiceDate: '2026-12-05',
+        dueDate: '2026-12-28',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '1000.00',
+        taxAmount: '200.00',
+        grossAmount: '1200.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    assert.equal(origInv.isCreditNote, false);
+    assert.equal(origInv.originalInvoiceId, null);
+
+    // 2) Missing originalInvoiceId when isCreditNote=true rejected (400)
+    await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-NOORIG-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '200.00',
+      taxAmount: '0.00',
+      grossAmount: '200.00',
+      isCreditNote: true,
+      allocations: [],
+    }).expect(400);
+
+    // 3) Cross-tenant credit note referencing carrier's original invoice rejected (404)
+    await server.post(`${api}/finance/invoices/reconcile`).set(shipperOwner).send({
+      requestKey: randomUUID(),
+      documentId: crossDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-CROSS-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '200.00',
+      taxAmount: '0.00',
+      grossAmount: '200.00',
+      isCreditNote: true,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(404);
+
+    // 4) Replacement invoice on ACTIVE original rejected (409 REPLACEMENT_REQUIRES_VOIDED_ORIGINAL)
+    const badReplRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-BADREPL-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '900.00',
+      taxAmount: '50.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(badReplRes.body.code, 'REPLACEMENT_REQUIRES_VOIDED_ORIGINAL');
+
+    // 5) Valid credit note 200.00 EUR via HTTP -> original outstanding = 1,000.00 EUR!
+    const cnInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: cnDocId,
+        direction: 'PAYABLE',
+        issuerName: 'Unified Test Vendor GmbH',
+        invoiceNumber: `UNI-CN-${suf}`,
+        invoiceDate: '2026-12-06',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '200.00',
+        taxAmount: '0.00',
+        grossAmount: '200.00',
+        isCreditNote: true,
+        originalInvoiceId: origInv.id,
+        allocations: [],
+      }).expect(201)).body,
+    );
+    assert.equal(cnInv.isCreditNote, true);
+    assert.equal(cnInv.originalInvoiceId, origInv.id);
+
+    // 6) Correction cycle (referencing credit note as original) rejected (409)
+    const cycRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnCycleDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-CYC-${suf}`,
+      invoiceDate: '2026-12-07',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '50.00',
+      taxAmount: '0.00',
+      grossAmount: '50.00',
+      isCreditNote: true,
+      originalInvoiceId: cnInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(cycRes.body.code, 'CORRECTION_CYCLE_NOT_ALLOWED');
+
+    // 7) Cumulative credit limit (200 + 1001 > 1200) rejected (409)
+    const overCnRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnBigDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-BIG-${suf}`,
+      invoiceDate: '2026-12-07',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '1001.00',
+      taxAmount: '0.00',
+      grossAmount: '1001.00',
+      isCreditNote: true,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(overCnRes.body.code, 'CREDIT_NOTE_EXCEEDS_ORIGINAL');
+
+    // 8) Verify listInvoices: 1,200 - 200 = 1,000 outstanding; credit note itself = 0 outstanding!
+    const list1 = (await server.get(`${api}/finance/invoices`).set(carrierOwner).expect(200)).body as Array<Record<string, unknown>>;
+    const lOrig1 = list1.find(x => x.id === origInv.id)!;
+    const lCn1 = list1.find(x => x.id === cnInv.id)!;
+    assert.equal(lOrig1.creditedAmount, '200.00');
+    assert.equal(lOrig1.netPayableGrossAmount, '1000.00');
+    assert.equal(lOrig1.outstandingAmount, '1000.00');
+    assert.equal(lCn1.outstandingAmount, '0.00');
+
+    // 9) Payment on credit note rejected (409 CREDIT_NOTE_CANNOT_BE_PAID)
+    const cnPayRes = await server.post(`${api}/finance/invoices/${cnInv.id}/payments`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      paymentAmount: '50.00',
+      paidOn: '2026-12-10',
+    }).expect(409);
+    assert.equal(cnPayRes.body.code, 'CREDIT_NOTE_CANNOT_BE_PAID');
+
+    // Capture baseline cash-flow paid on carrier org (prior subtests may have paid earlier invoices on the same org!)
+    const cfBaseline = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
+
+    // 10) Pay 450.00 on original -> 550.00 outstanding!
+    const paid450 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        paymentAmount: '450.00',
+        paidOn: '2026-12-10',
+      }).expect(200)).body,
+    );
+    assert.equal(paid450.paidAmount, '450.00');
+    assert.equal(paid450.netPayableGrossAmount, '1000.00');
+    assert.equal(paid450.outstandingAmount, '550.00');
+    assert.equal(paid450.paymentStatus, 'PARTIALLY_PAID');
+
+    // 11) Overpayment against corrected balance (450 + 600 > 1,000) rejected (409)!
+    const overPayRes = await server.post(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      paymentAmount: '600.00',
+      paidOn: '2026-12-11',
+    }).expect(409);
+    assert.equal(overPayRes.body.code, 'PAYMENT_EXCEEDS_INVOICE_GROSS');
+
+    // 12) Voiding original preserves actual +450.00 cash paid in cash-flow (credit note NEVER counts as cash refund!)
+    const cfBeforeVoid = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
+    assert.equal((Number(cfBeforeVoid.totalPaid) - Number(cfBaseline.totalPaid)).toFixed(2), '450.00');
+    await server.post(`${api}/finance/invoices/${origInv.id}/void`).set(carrierOwner).send({ reason: 'Yenileme faturası kesildi' }).expect(200);
+    const cfAfterVoid = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
+    assert.equal(cfAfterVoid.totalPaid, cfBeforeVoid.totalPaid);
+
+    // 13) Fail-closed replacement: MUST reject while active CREDIT_NOTE exists on VOIDED original!
+    const replBlockedCn = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: replDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-REPL-BL-${suf}`,
+      invoiceDate: '2026-12-12',
+      dueDate: '2026-12-30',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '900.00',
+      taxAmount: '50.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(replBlockedCn.body.code, 'ORIGINAL_HAS_ACTIVE_CREDIT_NOTES');
+
+    // Void the active credit note first
+    await server.post(`${api}/finance/invoices/${cnInv.id}/void`).set(carrierOwner).send({ reason: 'Yenileme öncesi dekont iptali' }).expect(200);
+
+    // 14) Fail-closed replacement: MUST reject while original still has active 450.00 EUR payment!
+    const replBlockedPay = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: replDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-REPL-BP-${suf}`,
+      invoiceDate: '2026-12-12',
+      dueDate: '2026-12-30',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '900.00',
+      taxAmount: '50.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(replBlockedPay.body.code, 'ORIGINAL_INVOICE_HAS_PAYMENTS');
+
+    // 15) Actual cash refund workflow (NOT erroneous reversal!):
+    //     a) Partial refund (200.00 EUR) keeps 450.00 EUR outflow visible, records 200.00 EUR inflow, STILL blocks replacement!
+    const origPayments = (await server.get(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string; amount: string; reversedAt: string | null }>;
+    assert.equal(origPayments.length, 1);
+    const partialRf = await server.post(`${api}/finance/invoices/${origInv.id}/payments/${origPayments[0].id}/refunds`)
+      .set(carrierOwner)
+      .send({
+        requestKey: randomUUID(),
+        amount: '200.00',
+        currency: 'EUR',
+        refundedOn: '2026-12-13',
+        reason: 'Yenileme öncesi kısmi nakit iadesi',
+        proofDocumentId: replDocId,
+      })
+      .expect(201);
+    assert.equal(partialRf.body.amount, '200.00');
+    assert.equal(partialRf.body.refundedOn, '2026-12-13');
+
+    const replBlockedPartial = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: replDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-REPL-PR-${suf}`,
+      invoiceDate: '2026-12-13',
+      dueDate: '2026-12-30',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '900.00',
+      taxAmount: '50.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(replBlockedPartial.body.code, 'ORIGINAL_INVOICE_HAS_PAYMENTS');
+
+    //     b) Remaining 250.00 EUR refund -> cumulative 450.00 EUR actual refund!
+    await server.post(`${api}/finance/invoices/${origInv.id}/payments/${origPayments[0].id}/refunds`)
+      .set(carrierOwner)
+      .send({
+        requestKey: randomUUID(),
+        amount: '250.00',
+        currency: 'EUR',
+        refundedOn: '2026-12-14',
+        reason: 'Yenileme öncesi kalan nakit iadesi',
+        proofDocumentId: replDocId,
+      })
+      .expect(201);
+
+    const cfAfterRefund = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
+    // BOTH gross movements remain visible: +450.00 outflow AND +450.00 inflow -> net delta 0.00!
+    assert.equal((Number(cfAfterRefund.totalPaid) - Number(cfBaseline.totalPaid)).toFixed(2), '450.00');
+    assert.equal((Number(cfAfterRefund.totalCollected) - Number(cfBaseline.totalCollected)).toFixed(2), '450.00');
+    assert.equal((Number(cfAfterRefund.totalRefundsReceived) - Number(cfBaseline.totalRefundsReceived ?? 0)).toFixed(2), '450.00');
+    assert.equal((Number(cfAfterRefund.netCashFlow) - Number(cfBaseline.netCashFlow)).toFixed(2), '0.00');
+
+    // Original payment remains untouched (reversedAt === null) with 450.00 refunded & 0.00 netPaid!
+    const histAfterRf = (await server.get(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{
+      reversedAt: string | null; refundedAmount: string; netPaidAmount: string; refunds: Array<{ amount: string }>;
+    }>;
+    assert.equal(histAfterRf[0].reversedAt, null, 'Actual refunded payment must NOT be marked as reversed');
+    assert.equal(histAfterRf[0].refundedAmount, '450.00');
+    assert.equal(histAfterRf[0].netPaidAmount, '0.00');
+    assert.equal(histAfterRf[0].refunds.length, 2);
+
+    // 16) Now REPLACEMENT_INVOICE (950.00 EUR) succeeds cleanly with 0 paid and 950.00 outstanding!
+    const replInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: replDocId,
+        direction: 'PAYABLE',
+        issuerName: 'Unified Test Vendor GmbH',
+        invoiceNumber: `UNI-REPL-${suf}`,
+        invoiceDate: '2026-12-12',
+        dueDate: '2026-12-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '900.00',
+        taxAmount: '50.00',
+        grossAmount: '950.00',
+        isCreditNote: false,
+        originalInvoiceId: origInv.id,
+        allocations: [],
+      }).expect(201)).body,
+    );
+    assert.equal(replInv.originalInvoiceId, origInv.id);
+    assert.equal(replInv.isCreditNote, false);
+    assert.equal(replInv.paidAmount, '0.00');
+    const listAfterRepl = (await server.get(`${api}/finance/invoices`).set(carrierOwner).expect(200)).body as Array<Record<string, unknown>>;
+    const lRepl = listAfterRepl.find(x => x.id === replInv.id)!;
+    assert.equal(lRepl.outstandingAmount, '950.00');
+    const lOrigFinal = listAfterRepl.find(x => x.id === origInv.id)!;
+    assert.equal(lOrigFinal.outstandingAmount, '0.00');
+  });
+
+  await t.test('P0 allocation integrity & concurrent correction limits via real HTTP endpoints', async () => {
+    const uploadDoc = async (title: string) => {
+      const c = documentCreateResponseSchema.parse(
+        (await server.post(`${api}/documents`).set(carrierOwner).send({
+          category: 'INVOICE',
+          title,
+          originalFileName: `${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}.pdf`,
+          mimeType: 'application/pdf',
+          containsPersonalData: false,
+          links: [],
+        }).expect(201)).body,
+      );
+      const u = documentUploadResponseSchema.parse(
+        (await server.post(`${api}${c.uploadPath.replace('/api/v1', '')}`)
+          .set(carrierOwner)
+          .set('Content-Type', 'application/pdf')
+          .send(Buffer.from(`%PDF-1.4\n1 0 obj<<>>endobj\n% ${title}-${randomUUID()}\ntrailer<<>>\n%%EOF\n`))
+          .expect(200)).body,
+      );
+      return u.document.id;
+    };
+
+    const mkTrip = async (label: string) => {
+      const fl = await db.freightListing.create({
+        data: {
+          organizationId: carrier.id,
+          originCity: 'İstanbul',
+          originCountry: 'TR',
+          destinationCity: 'Munich',
+          destinationCountry: 'DE',
+          cargo: `AllocInt-${label}-${suf}`,
+          pickupDate: new Date('2026-12-01'),
+          weightKg: 8000,
+          distanceKm: 1800,
+          rateAmount: '1000.00',
+          currency: 'EUR',
+        },
+      });
+      const trp = await db.trip.create({
+        data: {
+          organizationId: carrier.id,
+          reference: `AI-${label}-${randomUUID().slice(0, 6)}`,
+          freightId: fl.id,
+          vehicleId: tractor.id,
+          driverId: driver.id,
+          snapshot: {},
+          vehiclePlate: tractor.plate,
+          driverName: `${driver.firstName} ${driver.lastName}`,
+          plannedPickup: new Date('2026-12-01T08:00:00Z'),
+          plannedDelivery: new Date('2026-12-03T18:00:00Z'),
+          status: 'COMPLETED',
+        },
+      });
+      return trp.id;
+    };
+
+    const tripA = await mkTrip('A');
+    const tripB = await mkTrip('B');
+    const tripC = await mkTrip('C');
+
+    // Original allocated invoice: Trip A = 700, Trip B = 500 -> total 1,200 EUR (net=1200, tax=0, gross=1200)
+    const origDoc = await uploadDoc('Alloc Orig 1200');
+    const orig = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: origDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-ORIG-${suf}`,
+        invoiceDate: '2026-12-05',
+        dueDate: '2026-12-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '1200.00',
+        taxAmount: '0.00',
+        grossAmount: '1200.00',
+        allocations: [
+          { tripId: tripA, category: 'FUEL', allocatedNetAmount: '700.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '700.00', postToLedger: false },
+          { tripId: tripB, category: 'FUEL', allocatedNetAmount: '500.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '500.00', postToLedger: false },
+        ],
+      }).expect(201)).body,
+    );
+
+    // 1) Allocated original + UNALLOCATED credit note MUST fail closed (409 CORRECTION_ALLOCATION_REQUIRED)
+    const unallocCnDoc = await uploadDoc('Alloc Unalloc CN');
+    const unallocCnRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: unallocCnDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-UNCN-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '100.00',
+      taxAmount: '0.00',
+      grossAmount: '100.00',
+      isCreditNote: true,
+      originalInvoiceId: orig.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(unallocCnRes.body.code, 'CORRECTION_ALLOCATION_REQUIRED');
+
+    // 2) Cross-trip allocation mismatch (Trip C not on original!) -> 409 CORRECTION_TRIP_MISMATCH
+    const badTripRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: unallocCnDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-BADTRIP-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '100.00',
+      taxAmount: '0.00',
+      grossAmount: '100.00',
+      isCreditNote: true,
+      originalInvoiceId: orig.id,
+      allocations: [
+        { tripId: tripC, category: 'FUEL', allocatedNetAmount: '100.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '100.00', postToLedger: false },
+      ],
+    }).expect(409);
+    assert.equal(badTripRes.body.code, 'CORRECTION_TRIP_MISMATCH');
+
+    // 3) Allocation total mismatch (invoice 200, allocation sum 150) -> 409 CORRECTION_ALLOCATION_TOTAL_MISMATCH
+    const sumMisRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: unallocCnDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-SUMMIS-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '200.00',
+      taxAmount: '0.00',
+      grossAmount: '200.00',
+      isCreditNote: true,
+      originalInvoiceId: orig.id,
+      allocations: [
+        { tripId: tripB, category: 'FUEL', allocatedNetAmount: '150.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '150.00', postToLedger: false },
+      ],
+    }).expect(409);
+    assert.equal(sumMisRes.body.code, 'CORRECTION_ALLOCATION_TOTAL_MISMATCH');
+
+    // 4) Multiple credit notes exceeding per-trip allocation limit (Trip B limit = 500; CN1=300 OK, CN2=250 -> 409!)
+    const cnB1Doc = await uploadDoc('Alloc CN B1');
+    const cnB1 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: cnB1Doc,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-CNB1-${suf}`,
+        invoiceDate: '2026-12-06',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '300.00',
+        taxAmount: '0.00',
+        grossAmount: '300.00',
+        isCreditNote: true,
+        originalInvoiceId: orig.id,
+        allocations: [
+          { tripId: tripB, category: 'FUEL', allocatedNetAmount: '300.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '300.00', postToLedger: false },
+        ],
+      }).expect(201)).body,
+    );
+    const cnB2Doc = await uploadDoc('Alloc CN B2');
+    const cnB2Res = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnB2Doc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-CNB2-${suf}`,
+      invoiceDate: '2026-12-07',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '250.00',
+      taxAmount: '0.00',
+      grossAmount: '250.00',
+      isCreditNote: true,
+      originalInvoiceId: orig.id,
+      allocations: [
+        { tripId: tripB, category: 'FUEL', allocatedNetAmount: '250.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '250.00', postToLedger: false },
+      ],
+    }).expect(409);
+    assert.equal(cnB2Res.body.code, 'CREDIT_NOTE_TRIP_LIMIT_EXCEEDED');
+
+    // 5) Concurrent correction attempts on Trip A (limit = 700; two parallel 400.00 CNs -> EXACTLY 1 succeeds, 1 fails!)
+    const raceDoc1 = await uploadDoc('Alloc Race 1');
+    const raceDoc2 = await uploadDoc('Alloc Race 2');
+    const [r1, r2] = await Promise.all([
+      server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: raceDoc1,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-RC1-${suf}`,
+        invoiceDate: '2026-12-07',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '400.00',
+        taxAmount: '0.00',
+        grossAmount: '400.00',
+        isCreditNote: true,
+        originalInvoiceId: orig.id,
+        allocations: [
+          { tripId: tripA, category: 'FUEL', allocatedNetAmount: '400.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '400.00', postToLedger: false },
+        ],
+      }),
+      server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: raceDoc2,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-RC2-${suf}`,
+        invoiceDate: '2026-12-07',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '400.00',
+        taxAmount: '0.00',
+        grossAmount: '400.00',
+        isCreditNote: true,
+        originalInvoiceId: orig.id,
+        allocations: [
+          { tripId: tripA, category: 'FUEL', allocatedNetAmount: '400.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '400.00', postToLedger: false },
+        ],
+      }),
+    ]);
+    const raceStatuses = [r1.status, r2.status].sort();
+    assert.deepEqual(raceStatuses, [201, 409]);
+    const loser = r1.status === 409 ? r1 : r2;
+    assert.ok(['CREDIT_NOTE_TRIP_LIMIT_EXCEEDED', 'OPERATIONS_CONCURRENT'].includes(loser.body.code), `Unexpected loser code: ${loser.body.code}`);
+    const winningCnId = r1.status === 201 ? r1.body.id : r2.body.id;
+
+    // Verify real outstanding balance: 1,200 - 300 (Trip B) - 400 (Trip A) = 500.00 EUR!
+    const listMid = (await server.get(`${api}/finance/invoices`).set(carrierOwner).expect(200)).body as Array<Record<string, unknown>>;
+    assert.equal(listMid.find(x => x.id === orig.id)!.outstandingAmount, '500.00');
+
+    // Void both active credit notes and the original invoice before replacement
+    await server.post(`${api}/finance/invoices/${cnB1.id}/void`).set(carrierOwner).send({ reason: 'Yenileme hazırlığı B1' }).expect(200);
+    await server.post(`${api}/finance/invoices/${winningCnId}/void`).set(carrierOwner).send({ reason: 'Yenileme hazırlığı A' }).expect(200);
+    await server.post(`${api}/finance/invoices/${orig.id}/void`).set(carrierOwner).send({ reason: 'Tahsisli yenileme faturası' }).expect(200);
+
+    // 6) Allocated VOIDED original + UNALLOCATED replacement -> MUST reject (409 CORRECTION_ALLOCATION_REQUIRED)
+    const replDoc = await uploadDoc('Alloc Repl 950');
+    const unallocReplRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: replDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-UNREPL-${suf}`,
+      invoiceDate: '2026-12-10',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '950.00',
+      taxAmount: '0.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: orig.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(unallocReplRes.body.code, 'CORRECTION_ALLOCATION_REQUIRED');
+
+    // 7) Valid allocated replacement matching Trip A (600) + Trip B (350) = 950.00 EUR -> 201!
+    const replOk = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: replDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-REPLOK-${suf}`,
+        invoiceDate: '2026-12-10',
+        dueDate: '2026-12-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '950.00',
+        taxAmount: '0.00',
+        grossAmount: '950.00',
+        isCreditNote: false,
+        originalInvoiceId: orig.id,
+        allocations: [
+          { tripId: tripA, category: 'FUEL', allocatedNetAmount: '600.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '600.00', postToLedger: false },
+          { tripId: tripB, category: 'FUEL', allocatedNetAmount: '350.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '350.00', postToLedger: false },
+        ],
+      }).expect(201)).body,
+    );
+    assert.equal(replOk.allocations?.length, 2);
+    const listEnd = (await server.get(`${api}/finance/invoices`).set(carrierOwner).expect(200)).body as Array<Record<string, unknown>>;
+    assert.equal(listEnd.find(x => x.id === replOk.id)!.outstandingAmount, '950.00');
+
+    // 8) Symmetric check: UNALLOCATED original + ALLOCATED credit note MUST fail closed (409 CORRECTION_ALLOCATION_MODE_MISMATCH)
+    const unallocOrigDoc = await uploadDoc('Unalloc Orig 400');
+    const unallocOrig = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: unallocOrigDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-UORIG-${suf}`,
+        invoiceDate: '2026-12-11',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '400.00',
+        taxAmount: '0.00',
+        grossAmount: '400.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    const allocOnUnallocDoc = await uploadDoc('Alloc CN On Unalloc Orig');
+    const modeMisRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: allocOnUnallocDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-MODEMIS-${suf}`,
+      invoiceDate: '2026-12-11',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '100.00',
+      taxAmount: '0.00',
+      grossAmount: '100.00',
+      isCreditNote: true,
+      originalInvoiceId: unallocOrig.id,
+      allocations: [
+        { tripId: tripA, category: 'FUEL', allocatedNetAmount: '100.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '100.00', postToLedger: false },
+      ],
+    }).expect(409);
+    assert.equal(modeMisRes.body.code, 'CORRECTION_ALLOCATION_MODE_MISMATCH');
+  });
+
+  await t.test('P0 actual refunds, reversal separation, concurrency & legacy undated payment resolution via HTTP', async () => {
+    const uploadDoc = async (title: string) => {
+      const c = documentCreateResponseSchema.parse(
+        (await server.post(`${api}/documents`).set(carrierOwner).send({
+          category: 'INVOICE',
+          title,
+          originalFileName: `${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}.pdf`,
+          mimeType: 'application/pdf',
+          containsPersonalData: false,
+          links: [],
+        }).expect(201)).body,
+      );
+      const u = documentUploadResponseSchema.parse(
+        (await server.post(`${api}${c.uploadPath.replace('/api/v1', '')}`)
+          .set(carrierOwner)
+          .set('Content-Type', 'application/pdf')
+          .send(Buffer.from(`%PDF-1.4\n1 0 obj<<>>endobj\n% ${title}-${randomUUID()}\ntrailer<<>>\n%%EOF\n`))
+          .expect(200)).body,
+      );
+      return u.document.id;
+    };
+
+    const cfStart = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-11-01&to=2026-11-30&currency=EUR`).set(carrierOwner).expect(200)).body;
+
+    // A) Invoice with 450.00 EUR payment: test excess, duplicate idempotency, concurrent refunds, cross-tenant & reversal lock
+    const doc1 = await uploadDoc('Refund Matrix Orig');
+    const proofDoc = await uploadDoc('Refund Bank Receipt');
+    const inv1 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: doc1,
+        direction: 'PAYABLE',
+        issuerName: 'Refund Vendor GmbH',
+        invoiceNumber: `RF-M1-${suf}`,
+        invoiceDate: '2026-11-02',
+        dueDate: '2026-11-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '450.00',
+        taxAmount: '0.00',
+        grossAmount: '450.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    await server.post(`${api}/finance/invoices/${inv1.id}/payments`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      paymentAmount: '450.00',
+      paidOn: '2026-11-05',
+      paymentProofDocumentId: proofDoc,
+    }).expect(200);
+    const [p1] = (await server.get(`${api}/finance/invoices/${inv1.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string }>;
+
+    // Exceeding payment rejected (409 REFUND_EXCEEDS_PAYMENT)
+    const tooBig = await server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '450.01',
+      currency: 'EUR',
+      refundedOn: '2026-11-10',
+      reason: 'Aşım testi',
+    }).expect(409);
+    assert.equal(tooBig.body.code, 'REFUND_EXCEEDS_PAYMENT');
+
+    // Currency mismatch rejected (409 REFUND_CURRENCY_MISMATCH)
+    const badCur = await server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '100.00',
+      currency: 'TRY',
+      refundedOn: '2026-11-10',
+      reason: 'Para birimi uyumsuzluğu',
+    }).expect(409);
+    assert.equal(badCur.body.code, 'REFUND_CURRENCY_MISMATCH');
+
+    // Cross-tenant refund attempt rejected (404)
+    await server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(rivalOwner).send({
+      requestKey: randomUUID(),
+      amount: '50.00',
+      currency: 'EUR',
+      refundedOn: '2026-11-10',
+      reason: 'Yetkisiz kiracı',
+    }).expect(404);
+
+    // Concurrent race: two parallel 300.00 EUR refunds on 450.00 EUR payment -> EXACTLY [201, 409]!
+    const raceKey1 = randomUUID();
+    const raceKey2 = randomUUID();
+    const [rf1, rf2] = await Promise.all([
+      server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+        requestKey: raceKey1,
+        amount: '300.00',
+        currency: 'EUR',
+        refundedOn: '2026-11-10',
+        reason: 'Eşzamanlı iade 1',
+        proofDocumentId: proofDoc,
+      }),
+      server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+        requestKey: raceKey2,
+        amount: '300.00',
+        currency: 'EUR',
+        refundedOn: '2026-11-10',
+        reason: 'Eşzamanlı iade 2',
+        proofDocumentId: proofDoc,
+      }),
+    ]);
+    assert.deepEqual([rf1.status, rf2.status].sort(), [201, 409]);
+    const winnerKey = rf1.status === 201 ? raceKey1 : raceKey2;
+    const winnerId = rf1.status === 201 ? rf1.body.id : rf2.body.id;
+
+    // Duplicate idempotent replay returns same refund without double-counting
+    const replay = await server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+      requestKey: winnerKey,
+      amount: '300.00',
+      currency: 'EUR',
+      refundedOn: '2026-11-10',
+      reason: 'Eşzamanlı iade tekrarı',
+      proofDocumentId: proofDoc,
+    }).expect(201);
+    assert.equal(replay.body.id, winnerId);
+    const refundsList = (await server.get(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).expect(200)).body as Array<{ amount: string }>;
+    assert.equal(refundsList.length, 1);
+    assert.equal(refundsList[0].amount, '300.00');
+
+    // Reversing a payment that already has an actual refund MUST fail closed (409 PAYMENT_HAS_REFUNDS)!
+    const revBlocked = await server.patch(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/reversal`)
+      .set(carrierOwner)
+      .send({ reason: 'İadeli ödemeyi tersleme denemesi' })
+      .expect(409);
+    assert.equal(revBlocked.body.code, 'PAYMENT_HAS_REFUNDS');
+
+    // B) Erroneous payment reversal is distinct from actual refund!
+    const doc2 = await uploadDoc('Erroneous Payment Orig');
+    const inv2 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: doc2,
+        direction: 'PAYABLE',
+        issuerName: 'Erroneous Vendor GmbH',
+        invoiceNumber: `RF-ERR-${suf}`,
+        invoiceDate: '2026-11-03',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '120.00',
+        taxAmount: '0.00',
+        grossAmount: '120.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    await server.post(`${api}/finance/invoices/${inv2.id}/payments`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      paymentAmount: '120.00',
+      paidOn: '2026-11-06',
+    }).expect(200);
+    const [pErr] = (await server.get(`${api}/finance/invoices/${inv2.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string }>;
+    await server.patch(`${api}/finance/invoices/${inv2.id}/payments/${pErr.id}/reversal`)
+      .set(carrierOwner)
+      .send({ reason: 'Yanlışlıkla girilen mükerrer kayıt' })
+      .expect(200);
+
+    // Refunding an erroneously reversed payment MUST fail (409 PAYMENT_ALREADY_REVERSED)!
+    const rfOnRev = await server.post(`${api}/finance/invoices/${inv2.id}/payments/${pErr.id}/refunds`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '120.00',
+      currency: 'EUR',
+      refundedOn: '2026-11-11',
+      reason: 'Terslenmiş ödemeye iade denemesi',
+    }).expect(409);
+    assert.equal(rfOnRev.body.code, 'PAYMENT_ALREADY_REVERSED');
+
+    // Verify November cash flow: inv1 (+450 outflow, +300 refund inflow, net -150), inv2 erroneous payment excluded (0)!
+    const cfNov = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-11-01&to=2026-11-30&currency=EUR`).set(carrierOwner).expect(200)).body;
+    assert.equal((Number(cfNov.totalPaid) - Number(cfStart.totalPaid)).toFixed(2), '450.00');
+    assert.equal((Number(cfNov.totalCollected) - Number(cfStart.totalCollected)).toFixed(2), '300.00');
+    assert.equal((Number(cfNov.totalRefundsReceived) - Number(cfStart.totalRefundsReceived ?? 0)).toFixed(2), '300.00');
+    assert.equal((Number(cfNov.netCashFlow) - Number(cfStart.netCashFlow)).toFixed(2), '-150.00');
+
+    // C) Legacy undated payment resolution (never fabricate dates or silently reset paidAmount!)
+    const legacyDoc = await uploadDoc('Legacy Undated Invoice');
+    const legacyReplDoc = await uploadDoc('Legacy Replacement Invoice');
+    const legacyInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: legacyDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Legacy Vendor GmbH',
+        invoiceNumber: `RF-LEG-${suf}`,
+        invoiceDate: '2026-11-01',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '500.00',
+        taxAmount: '0.00',
+        grossAmount: '500.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    // Simulate pre-36th-migration legacy row: paidAmount=300.00 with zero DocumentInvoicePayment rows!
+    await db.documentInvoice.update({
+      where: { id: legacyInv.id },
+      data: { paidAmount: '300.0000', paymentStatus: 'PARTIALLY_PAID' },
+    });
+    await server.post(`${api}/finance/invoices/${legacyInv.id}/void`).set(carrierOwner).send({ reason: 'Eski fatura yenileme denemesi' }).expect(200);
+
+    // Replacement MUST reject with explicit actionable legacy error (409 ORIGINAL_INVOICE_HAS_LEGACY_UNDATED_PAYMENTS)
+    const legBlocked = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: legacyReplDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Legacy Vendor GmbH',
+      invoiceNumber: `RF-LEGR-${suf}`,
+      invoiceDate: '2026-11-12',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '500.00',
+      taxAmount: '0.00',
+      grossAmount: '500.00',
+      isCreditNote: false,
+      originalInvoiceId: legacyInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(legBlocked.body.code, 'ORIGINAL_INVOICE_HAS_LEGACY_UNDATED_PAYMENTS');
+
+    // Missing proof or date fails validation (400)
+    await server.post(`${api}/finance/invoices/${legacyInv.id}/legacy-payments/resolve`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '300.00',
+      paidOn: '2026-11-03',
+      note: 'Kanıt eksik denemesi',
+    }).expect(400);
+
+    // Resolve with real date + active proof document -> paidAmount stays 300.00, legacyUndated drops to 0.00!
+    const resolvedInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/${legacyInv.id}/legacy-payments/resolve`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        amount: '300.00',
+        paidOn: '2026-11-03',
+        proofDocumentId: proofDoc,
+        note: 'Banka dekontu ile doğrulandı',
+      }).expect(200)).body,
+    );
+    assert.equal(resolvedInv.paidAmount, '300.00');
+    assert.equal(resolvedInv.legacyUndatedPaidAmount, '0.00');
+
+    // Reversing a LEGACY_RESOLVED row must NOT silently reset paidAmount to 0.00 — it restores legacyUndatedPaidAmount!
+    const [legPay1] = (await server.get(`${api}/finance/invoices/${legacyInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string; sourceKind: string }>;
+    assert.equal(legPay1.sourceKind, 'LEGACY_RESOLVED');
+    const afterLegRev = documentInvoiceViewSchema.parse(
+      (await server.patch(`${api}/finance/invoices/${legacyInv.id}/payments/${legPay1.id}/reversal`)
+        .set(carrierOwner)
+        .send({ reason: 'Yanlış tarih düzeltmesi' })
+        .expect(200)).body,
+    );
+    assert.equal(afterLegRev.paidAmount, '300.00', 'Reversing legacy resolution must NOT silently wipe paidAmount');
+    assert.equal(afterLegRev.legacyUndatedPaidAmount, '300.00');
+
+    // Re-resolve with true date & refund full 300.00 EUR -> replacement now succeeds cleanly!
+    await server.post(`${api}/finance/invoices/${legacyInv.id}/legacy-payments/resolve`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '300.00',
+      paidOn: '2026-11-04',
+      proofDocumentId: proofDoc,
+      note: 'Doğru banka dekont tarihi',
+    }).expect(200);
+    const legPayments2 = (await server.get(`${api}/finance/invoices/${legacyInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string; reversedAt: string | null }>;
+    const activeLegPay = legPayments2.find(p => !p.reversedAt)!;
+    await server.post(`${api}/finance/invoices/${legacyInv.id}/payments/${activeLegPay.id}/refunds`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '300.00',
+      currency: 'EUR',
+      refundedOn: '2026-11-12',
+      reason: 'Eski faturanın tam nakit iadesi',
+      proofDocumentId: proofDoc,
+    }).expect(201);
+
+    const legReplOk = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: legacyReplDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Legacy Vendor GmbH',
+        invoiceNumber: `RF-LEGR-OK-${suf}`,
+        invoiceDate: '2026-11-13',
+        dueDate: '2026-11-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '500.00',
+        taxAmount: '0.00',
+        grossAmount: '500.00',
+        isCreditNote: false,
+        originalInvoiceId: legacyInv.id,
+        allocations: [],
+      }).expect(201)).body,
+    );
+    assert.equal(legReplOk.paidAmount, '0.00');
+  });
 });

@@ -266,6 +266,9 @@ export const documentVerificationInputSchema = z.strictObject({
   verificationStatus: z.enum(['PENDING_REVIEW', 'VERIFIED', 'REJECTED', 'EXPIRED', 'VERIFICATION_UNAVAILABLE']),
   verificationSourceLevel: documentVerificationSourceLevelSchema,
   verificationNote: shortText(500).nullable().optional(),
+  verifiedAmount: decimalInput.nullable().optional(),
+  verifiedCurrency: financeCurrency.nullable().optional(),
+  verifiedTaxBasis: z.enum(['NET', 'GROSS']).nullable().optional(),
   version: z.number().int().positive(),
 }).superRefine((val, ctx) => {
   if (val.verificationStatus === 'VERIFIED' && val.verificationSourceLevel === 'NONE') {
@@ -273,6 +276,35 @@ export const documentVerificationInputSchema = z.strictObject({
       code: 'custom',
       path: ['verificationSourceLevel'],
       message: 'VERIFIED requires MANUAL_INTERNAL_REVIEW or OFFICIAL_AUTHORITY_VERIFIED',
+    });
+  }
+  const hasAnyFin =
+    val.verifiedAmount !== undefined && val.verifiedAmount !== null ||
+    val.verifiedCurrency !== undefined && val.verifiedCurrency !== null ||
+    val.verifiedTaxBasis !== undefined && val.verifiedTaxBasis !== null;
+  const hasAllFin =
+    val.verifiedAmount !== undefined && val.verifiedAmount !== null &&
+    val.verifiedCurrency !== undefined && val.verifiedCurrency !== null &&
+    val.verifiedTaxBasis !== undefined && val.verifiedTaxBasis !== null;
+  if (hasAnyFin && !hasAllFin) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['verifiedAmount'],
+      message: 'verifiedAmount, verifiedCurrency, and verifiedTaxBasis must all be provided together',
+    });
+  }
+  if (hasAnyFin && val.verificationStatus !== 'VERIFIED') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['verifiedAmount'],
+      message: 'Financial verification metadata requires verificationStatus=VERIFIED',
+    });
+  }
+  if (val.verifiedAmount !== undefined && val.verifiedAmount !== null && !/[1-9]/.test(val.verifiedAmount)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['verifiedAmount'],
+      message: 'verifiedAmount must be greater than zero',
     });
   }
 });
@@ -374,6 +406,9 @@ export const documentViewSchema = z.object({
   verifiedById: idSchema.nullable(),
   verifiedAt: instant.nullable(),
   verificationNote: z.string().nullable(),
+  verifiedAmount: z.string().nullable(),
+  verifiedCurrency: z.string().nullable(),
+  verifiedTaxBasis: z.string().nullable(),
   currentVersionNumber: z.number().int().nonnegative(),
   containsPersonalData: z.boolean(),
   retentionUntil: instant.nullable(),
@@ -888,7 +923,19 @@ export const createDocumentInvoiceInputSchema = z.strictObject({
   grossAmount: decimalInput,
   fxRateDate: isoDate.nullable().optional(),
   fxRate: decimalInput.nullable().optional(),
+  originalInvoiceId: idSchema.nullable().optional(),
+  isCreditNote: z.boolean().default(false),
+  bookingId: idSchema.nullable().optional(),
+  carrierOrgId: idSchema.nullable().optional(),
   allocations: z.array(invoiceAllocationInputSchema).max(20).default([]),
+}).superRefine((val, ctx) => {
+  if (val.isCreditNote && !val.originalInvoiceId) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['originalInvoiceId'],
+      message: 'isCreditNote=true requires originalInvoiceId',
+    });
+  }
 });
 
 export const reconcileInvoiceInputSchema = z.strictObject({
@@ -901,6 +948,58 @@ export const recordInvoicePaymentInputSchema = z.strictObject({
   paymentAmount: decimalInput,
   paymentProofDocumentId: idSchema.nullable().optional(),
   paidOn: isoDate.optional(),
+  note: z.string().trim().max(240).optional(),
+});
+
+export const reverseInvoicePaymentInputSchema = z.strictObject({
+  reason: z.string().trim().min(3).max(240),
+});
+
+export const recordInvoicePaymentRefundInputSchema = z.strictObject({
+  requestKey: idSchema,
+  amount: decimalInput,
+  currency: financeCurrency.optional(),
+  refundedOn: isoDate,
+  reason: z.string().trim().min(3).max(240),
+  proofDocumentId: idSchema.nullable().optional(),
+});
+
+export const resolveLegacyPaymentInputSchema = z.strictObject({
+  requestKey: idSchema,
+  amount: decimalInput,
+  paidOn: isoDate,
+  proofDocumentId: idSchema,
+  note: z.string().trim().min(3).max(240),
+});
+
+export const documentInvoicePaymentRefundViewSchema = z.object({
+  id: idSchema,
+  invoiceId: idSchema,
+  paymentId: idSchema,
+  amount: z.string(),
+  currency: financeCurrency,
+  refundedOn: isoDate,
+  reason: z.string(),
+  proofDocumentId: idSchema.nullable(),
+  recordedById: idSchema,
+  createdAt: instant,
+});
+
+export const documentInvoicePaymentViewSchema = z.object({
+  id: idSchema,
+  invoiceId: idSchema,
+  amount: z.string(),
+  currency: financeCurrency,
+  paidOn: isoDate,
+  proofDocumentId: idSchema.nullable(),
+  note: z.string().nullable(),
+  sourceKind: z.enum(['PAYMENT', 'LEGACY_RESOLVED']).optional(),
+  refundedAmount: z.string().optional(),
+  netPaidAmount: z.string().optional(),
+  refunds: z.array(documentInvoicePaymentRefundViewSchema).optional(),
+  reversedAt: instant.nullable(),
+  reversalReason: z.string().nullable(),
+  createdAt: instant,
 });
 
 export const voidInvoiceInputSchema = z.strictObject({
@@ -944,6 +1043,14 @@ export const documentInvoiceViewSchema = z.object({
   fxRate: z.string().nullable(),
   paymentStatus: invoicePaymentStatusSchema,
   paidAmount: z.string(),
+  legacyUndatedPaidAmount: z.string().optional(),
+  creditedAmount: z.string().optional(),
+  netPayableGrossAmount: z.string().optional(),
+  outstandingAmount: z.string().optional(),
+  originalInvoiceId: idSchema.nullable(),
+  isCreditNote: z.boolean(),
+  bookingId: idSchema.nullable(),
+  carrierOrgId: idSchema.nullable(),
   paymentProofDocumentId: idSchema.nullable(),
   contentHash: z.string(),
   voidedAt: instant.nullable(),
@@ -963,6 +1070,9 @@ export const estimatedVsActualComparisonSchema = z.object({
   actualInvoicedCost: z.string(),
   varianceAmount: z.string().nullable(),
   doubleCountGuardPassed: z.boolean(),
+  currencyMismatch: z.boolean().optional(),
+  coverageStatus: z.enum(['FULL', 'PARTIAL', 'FX_MISSING', 'NO_ESTIMATE']).optional(),
+  unconvertedCurrencies: z.array(z.string()).optional(),
 });
 
 export const createWaitDisputeInputSchema = z.strictObject({
@@ -1180,6 +1290,11 @@ export type InvoiceAllocationInput = z.infer<typeof invoiceAllocationInputSchema
 export type CreateDocumentInvoiceInput = z.infer<typeof createDocumentInvoiceInputSchema>;
 export type ReconcileInvoiceInput = z.infer<typeof reconcileInvoiceInputSchema>;
 export type RecordInvoicePaymentInput = z.infer<typeof recordInvoicePaymentInputSchema>;
+export type ReverseInvoicePaymentInput = z.infer<typeof reverseInvoicePaymentInputSchema>;
+export type RecordInvoicePaymentRefundInput = z.infer<typeof recordInvoicePaymentRefundInputSchema>;
+export type ResolveLegacyPaymentInput = z.infer<typeof resolveLegacyPaymentInputSchema>;
+export type DocumentInvoicePaymentRefundView = z.infer<typeof documentInvoicePaymentRefundViewSchema>;
+export type DocumentInvoicePaymentView = z.infer<typeof documentInvoicePaymentViewSchema>;
 export type VoidInvoiceInput = z.infer<typeof voidInvoiceInputSchema>;
 export type InvoiceTripAllocationView = z.infer<typeof invoiceTripAllocationViewSchema>;
 export type DocumentInvoiceView = z.infer<typeof documentInvoiceViewSchema>;

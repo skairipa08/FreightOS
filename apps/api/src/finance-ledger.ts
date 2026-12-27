@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import { AuditLogs } from './audit-logs';
 import { auditTripMetrics, convert, decimal, money, validSource } from './cpie';
 import { canonical, json, showEstimate } from './finance-estimates';
+import { FinanceFxResolver } from './finance-fx';
 import type { ApiRequest } from './http';
 import { operationConflict, OperationsStore } from './operations-store';
 
@@ -261,7 +262,20 @@ export class FinanceLedger {
       const pickedCurrency = currency.success ? currency.data : 'EUR';
       const details = closure?.details as { input: Reconciliation; signature: string; revenue:string; cost:string } | undefined;
       const basis = (estimate?.snapshot as { taxBasis?: 'NET' | 'GROSS' } | undefined)?.taxBasis ?? 'NET';
-      const totals = ledgerTotals(entries, pickedCurrency, details?.input.exchange ?? [], basis);
+      const explicitExchange = details?.input.exchange ?? [];
+      let mergedExchange = explicitExchange;
+      if (entries.some(e => e.currency !== pickedCurrency)) {
+        const entryDates = entries.map(e => date(e.transactionOn)).sort();
+        const fx = await FinanceFxResolver.load(tx, entryDates[0], entryDates[entryDates.length - 1]);
+        const pairs = entries.filter(e => e.currency !== pickedCurrency)
+          .map(e => ({ from: e.currency, to: pickedCurrency, date: date(e.transactionOn) }));
+        const existingKeys = new Set(explicitExchange.map(r => `${r.from}/${r.to}/${r.date}`));
+        mergedExchange = [
+          ...explicitExchange,
+          ...fx.toCpieExchanges(pairs).filter(r => !existingKeys.has(`${r.from}/${r.to}/${r.date}`)),
+        ];
+      }
+      const totals = ledgerTotals(entries, pickedCurrency, mergedExchange, basis);
       if (estimate) expectedCosts(estimate, totals);
       const complete = trip.status === 'COMPLETED' && details?.signature === entrySignature(entries) && totals.warnings.size === 0
         && totals.knownRevenue.eq(details.revenue) && totals.knownCosts.eq(details.cost);

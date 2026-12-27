@@ -20,6 +20,7 @@ import {
   documentCreateResponseSchema,
   documentDownloadTokenResponseSchema,
   documentExtractionJobViewSchema,
+  documentInvoicePaymentViewSchema,
   documentInvoiceViewSchema,
   documentLinkViewSchema,
   documentRequirementRuleViewSchema,
@@ -57,6 +58,7 @@ import {
   type QuarantineReleaseInput,
   type ReconcileInvoiceInput,
   type RecordInvoicePaymentInput,
+  type ReverseInvoicePaymentInput,
   type SignCmrInput,
   type StartExtractionInput,
   type UpdateWaitDisputeStatusInput,
@@ -311,9 +313,22 @@ export function useDocumentsApi(request: WorkspaceRequest) {
         body,
       }),
 
+    listInvoicePayments: (organizationId: string, id: string, signal?: AbortSignal) =>
+      request(`/finance/invoices/${id}/payments`, z.array(documentInvoicePaymentViewSchema), {
+        organizationId,
+        signal,
+      }),
+
     recordInvoicePayment: (organizationId: string, id: string, body: RecordInvoicePaymentInput) =>
       request(`/finance/invoices/${id}/payments`, documentInvoiceViewSchema, {
         method: 'POST',
+        organizationId,
+        body,
+      }),
+
+    reverseInvoicePayment: (organizationId: string, id: string, paymentId: string, body: ReverseInvoicePaymentInput) =>
+      request(`/finance/invoices/${id}/payments/${paymentId}/reversal`, documentInvoiceViewSchema, {
+        method: 'PATCH',
         organizationId,
         body,
       }),

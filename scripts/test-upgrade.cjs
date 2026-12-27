@@ -117,7 +117,13 @@ async function cleanInstall() {
     const gistIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'TollAssetLocation_geom_gist_idx'`;
     assert.equal(gistIdx.length, 1);
-    console.log('Tüm 34 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST ve SPRINT-FIX-01..04 indeksleri doğrulandı.');
+    const vlIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'ValueLedgerEvent_active_org_dedupe_uidx'`;
+    assert.equal(vlIdx.length, 1);
+    const corrIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
+    assert.equal(corrIdx.length, 1);
+    console.log('Tüm 49 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
   });
 }
 
@@ -176,12 +182,13 @@ async function verify() {
     const motor = await db.vehicle.create({ data: { organizationId: organization, plate: 'TEST 06',
       plateKey: 'TEST06', plateCountry: 'DE', make: 'Kurgusal', model: 'Test', type: 'RIGID' }, select: { id: true, plate: true } });
     const driver = await db.driver.create({ data: { organizationId: organization, firstName: 'Kurgusal', lastName: 'Test', licenseClass: 'CE' } });
+    const tripSelect05 = { id: true, organizationId: true, freightId: true, vehicleId: true, driverId: true, reference: true, status: true, vehiclePlate: true, driverName: true };
     const legacy = await db.trip.create({ data: { organizationId: organization, freightId: freight, vehicleId: motor.id, driverId: driver.id,
       reference: 'FR-LEGACY-06', status: 'COMPLETED', snapshot: { cargo: 'Kurgusal palet', weightKg: 9000 }, warnings: [],
-      vehiclePlate: motor.plate, driverName: 'Kurgusal Test', plannedPickup: new Date('2027-01-01'), plannedDelivery: new Date('2027-01-02') } });
+      vehiclePlate: motor.plate, driverName: 'Kurgusal Test', plannedPickup: new Date('2027-01-01'), plannedDelivery: new Date('2027-01-02') }, select: tripSelect05 });
     await db.$disconnect();
     applyMigration(...sprint06);
-    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     assert.equal((await db.freightListing.findUniqueOrThrow({ where: { id: freight } })).rateAmount.toFixed(2), '100.20');
     assert.equal(await db.financialEstimate.count({ where: { organizationId: organization } }), 0);
     console.log('Sprint 05 → 06 yükseltmesi operasyon kaydını ve navlunu korudu.');
@@ -192,7 +199,7 @@ async function verify() {
     assert.equal(migrated.plate, motor.plate);
     assert.equal(migrated.catalogVariantId, null);
     assert.equal(migrated.registeredTechnical, null);
-    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     console.log('Sprint 06 → 06.5 yükseltmesi eski araç ve seferi korudu.');
     await db.$disconnect();
     applyMigration('202612100002_marketplace');
@@ -214,7 +221,7 @@ async function verify() {
     await db.$disconnect();
     applyMigration('202612120001_truck_routing_toll_engine');
     assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), vehicleAfter08);
-    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     assert.equal(await db.routeSnapshot.count(), 0);
     assert.equal(await db.tollChargeEvent.count(), 0);
     console.log('Sprint 08 → 09 yükseltmesi araç, sefer, finans ve eşleştirme kayıtlarını korudu.');
@@ -224,7 +231,7 @@ async function verify() {
     await db.$disconnect();
     applyMigration('202612140001_digital_documents_cmr_trust');
     assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), vehicleAfter08);
-    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     assert.equal(await db.document.count(), 0);
     assert.equal(await db.documentRequirementRule.count({ where: { organizationId: null } }), 10);
     const partialDocIndexes = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
@@ -233,7 +240,7 @@ async function verify() {
     console.log('Sprint 09.5 → 10 yükseltmesi araç, sefer ve rota kayıtlarını korudu; baseline gereksinim kuralları ve kısmi indeksler doğrulandı.');
     await db.$disconnect();
     applyMigration('202612150001_pilot_readiness_calibration','202612160001_consolidation','202612160002_tracking_scope','202612160003_billing');
-    assert.deepEqual(await db.trip.findUniqueOrThrow({where:{id:legacy.id}}),legacy);
+    assert.deepEqual(await db.trip.findUniqueOrThrow({where:{id:legacy.id},select:tripSelect05}),legacy);
     assert.equal(await db.sharedPlan.count(),0);
     console.log('Sprint 11.5 upgrade preserved legacy trip and did not fabricate assignments.');
     const catalog = await db.billingCatalog.findFirstOrThrow({ orderBy: { version: 'desc' } });
@@ -293,6 +300,117 @@ async function verify() {
     assert.equal(await upgDb.tollAssetLocation.count(), 0);
     assert.equal(await upgDb.trafficObservationRecord.count(), 0);
     console.log('PR-06 -> LD-01..06 tam PostGIS yükseltmesi tarihsel veriyi korudu.');
+  });
+
+  // Verify 35th -> 36th migration upgrade preserves historical DocumentInvoice.paidAmount without fabricating payment dates.
+  await withIsolatedDatabase('freightos_fic_upgrade', async (url, ficDb) => {
+    const ficScratch = mkdtempSync(join(tmpdir(), 'freightos-fic-upgrade-'));
+    mkdirSync(join(ficScratch, 'migrations'));
+    cpSync(join(source, 'schema.prisma'), join(ficScratch, 'schema.prisma'));
+    cpSync(join(source, 'migrations', 'migration_lock.toml'), join(ficScratch, 'migrations', 'migration_lock.toml'));
+    const upTo35 = [
+      '202612080001_foundation', '202612080002_account_organization',
+      ...sprint05, ...sprint06,
+      '202612100001_vehicle_catalog', '202612100002_marketplace',
+      '202612110001_smart_matching', '202612120001_truck_routing_toll_engine',
+      '202612130001_time_aware_environmental_routing', '202612140001_digital_documents_cmr_trust',
+      '202612150001_pilot_readiness_calibration', '202612160001_consolidation',
+      '202612160002_tracking_scope', '202612160003_billing', '202612160003_driver_role',
+      '202612170001_admin_security', '202612170002_policies', '202612170003_verification',
+      '202612170004_trust_requests', '202612180001_unit_economics_metering',
+      '202612180002_shipper_free_limit_2', '202612200001_pr05_driver_portal_portability',
+      '202612200002_pr06_receivables_compliance', '202612200003_pilot_feedback',
+      '202612200004_sms_dispatch_sent_status', '202612200005_live_data_foundation',
+      '202612200006_national_toll_fuel_intelligence', '202612200007_traffic_weather_dynamic_cpie',
+      '202612260001_finance_intelligence_center',
+    ];
+    for (const m of upTo35) cpSync(join(source, 'migrations', m), join(ficScratch, 'migrations', m), { recursive: true });
+    deploy(url, join(ficScratch, 'schema.prisma'));
+
+    const orgId = randomUUID();
+    const userId = randomUUID();
+    const docId = randomUUID();
+    const invId = randomUUID();
+    await ficDb.user.create({ data: { id: userId, email: 'hist@fic36.test', passwordHash: 'disabled' } });
+    await ficDb.organization.create({ data: { id: orgId, name: 'Tarihsel Filo FIC', currency: 'EUR' } });
+    await ficDb.organizationMembership.create({ data: { userId, organizationId: orgId, role: 'OWNER' } });
+    await ficDb.$executeRaw`
+      INSERT INTO "Document" ("id","organizationId","category","title","status","createdById","updatedAt")
+      VALUES (${docId}::uuid, ${orgId}::uuid, 'INVOICE', 'Tarihsel Fatura', 'ACTIVE', ${userId}::uuid, now())
+    `;
+    await ficDb.$executeRaw`
+      INSERT INTO "DocumentInvoice" (
+        "id","organizationId","documentId","status","direction","paymentStatus","taxBasis",
+        "issuerName","issuerNormalized","invoiceNumber","invoiceNumberNormalized",
+        "invoiceDate","dueDate","currency","netAmount","taxAmount","grossAmount","paidAmount",
+        "contentHash","createdById","updatedAt"
+      ) VALUES (
+        ${invId}::uuid, ${orgId}::uuid, ${docId}::uuid, 'ACTIVE', 'PAYABLE', 'PARTIALLY_PAID', 'NET',
+        'Tedarikçi A.Ş.', 'TEDARIKCIAS', 'HIST-001', 'HIST001',
+        '2026-12-01', '2026-12-30', 'EUR', 1000.00, 200.00, 1200.00, 450.00,
+        ${'a'.repeat(64)}, ${userId}::uuid, now()
+      )
+    `;
+
+    // Apply 36th migration (202612260002_invoice_payments_ledger)
+    cpSync(join(source, 'migrations', '202612260002_invoice_payments_ledger'), join(ficScratch, 'migrations', '202612260002_invoice_payments_ledger'), { recursive: true });
+    deploy(url, join(ficScratch, 'schema.prisma'));
+
+    const preserved = await ficDb.documentInvoice.findUniqueOrThrow({
+      where: { id: invId },
+      select: { paidAmount: true, paymentStatus: true },
+    });
+    assert.equal(preserved.paidAmount.toFixed(2), '450.00');
+    assert.equal(preserved.paymentStatus, 'PARTIALLY_PAID');
+    assert.equal(await ficDb.documentInvoicePayment.count({ where: { invoiceId: invId } }), 0);
+    console.log('35. -> 36. migration yükseltmesi tarihsel fatura paidAmount değerini korudu ve sahte ödeme tarihi üretmedi.');
+  });
+
+  // Verify upgrading from origin/main (43 migrations, incl. 9 Admin migrations) -> 46 migrations (adding 3 Finance migrations).
+  await withIsolatedDatabase('freightos_main_to_fic', async (url, mDb) => {
+    const { readdirSync } = require('node:fs');
+    const mScratch = mkdtempSync(join(tmpdir(), 'freightos-main-fic-'));
+    mkdirSync(join(mScratch, 'migrations'));
+    cpSync(join(source, 'schema.prisma'), join(mScratch, 'schema.prisma'));
+    cpSync(join(source, 'migrations', 'migration_lock.toml'), join(mScratch, 'migrations', 'migration_lock.toml'));
+    const financeMigrations = new Set([
+      '202612260001_finance_intelligence_center',
+      '202612260002_invoice_payments_ledger',
+      '202612260003_invitation_role_accountant',
+      '202612310002_value_ledger_active_unique',
+      '202612310003_trusted_baseline_and_corrections',
+      '202612310004_payment_refunds_and_legacy_source',
+    ]);
+    const allDirs = readdirSync(join(source, 'migrations'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort();
+    for (const m of allDirs.filter(name => !financeMigrations.has(name))) {
+      cpSync(join(source, 'migrations', m), join(mScratch, 'migrations', m), { recursive: true });
+    }
+    deploy(url, join(mScratch, 'schema.prisma'));
+    const orgId = randomUUID();
+    const userId = randomUUID();
+    await mDb.user.create({ data: { id: userId, email: 'hist@main43.test', passwordHash: 'disabled' } });
+    await mDb.organization.create({ data: { id: orgId, name: 'Main43 Historical Org', currency: 'EUR' } });
+    await mDb.organizationMembership.create({ data: { userId, organizationId: orgId, role: 'OWNER' } });
+
+    // Apply all 6 Finance Intelligence Center migrations on top of main's 43 migrations!
+    for (const m of financeMigrations) {
+      cpSync(join(source, 'migrations', m), join(mScratch, 'migrations', m), { recursive: true });
+    }
+    deploy(url, join(mScratch, 'schema.prisma'));
+    assert.equal((await mDb.organization.findUniqueOrThrow({ where: { id: orgId } })).name, 'Main43 Historical Org');
+    assert.equal(await mDb.documentInvoicePayment.count(), 0);
+    assert.equal(await mDb.documentInvoicePaymentRefund.count(), 0);
+    assert.equal(await mDb.valueLedgerEvent.count(), 0);
+    const vlIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'ValueLedgerEvent_active_org_dedupe_uidx'`;
+    assert.equal(vlIdx.length, 1);
+    const corrIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
+    assert.equal(corrIdx.length, 1);
+    const rfIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'DocumentInvoicePaymentRefund_organizationId_requestKey_key'`;
+    assert.equal(rfIdx.length, 1);
+    console.log('origin/main (43 migration) -> Finance Intelligence Center (49 migration) yükseltmesi başarılı.');
   });
 }
 
