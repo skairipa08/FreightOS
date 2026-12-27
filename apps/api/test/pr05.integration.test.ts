@@ -461,4 +461,90 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     assert.equal((portability as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
     assert.equal((secondInstance as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
   });
+
+  it('fences out late stale worker (cleans up orphan archive) and preserves READY archive on ambiguous commit error', async () => {
+    const reqA = makeReq(orgAId, userAId, 'OWNER');
+
+    // Scenario A: Stale Worker A writes -a1.zip, then Worker B reclaims stale PROCESSING (attempts=2) and commits READY (-a2.zip).
+    // When Worker A resumes, its fenced updateMany returns 0, -a1.zip is deleted, and DB/metering/audit stay on -a2.zip.
+    const jobStale = await portability.createExportJob(reqA, { includeDocuments: false, ttlHours: 24 });
+    const workerAStorage = (portability as unknown as {
+      storage: { put: (k: string, b: Buffer, c: string) => Promise<void>; delete: (k: string) => Promise<void>; get: (k: string) => Promise<Buffer> };
+    }).storage;
+    const origPutA = workerAStorage.put.bind(workerAStorage);
+    const origDeleteA = workerAStorage.delete.bind(workerAStorage);
+    const deletedKeysA: string[] = [];
+    let reclaimed = false;
+    workerAStorage.delete = async (key: string) => {
+      deletedKeysA.push(key);
+      return origDeleteA(key);
+    };
+    workerAStorage.put = async (key: string, buf: Buffer, ct: string) => {
+      await origPutA(key, buf, ct);
+      if (!reclaimed && key.includes(jobStale.id) && key.endsWith('-a1.zip')) {
+        reclaimed = true;
+        const staleAt = new Date(Date.now() - 11 * 60_000);
+        await prisma.$executeRaw`UPDATE "DataExportJob" SET "updatedAt" = ${staleAt} WHERE id = ${jobStale.id}::uuid`;
+        await portabilityPeer.processExportJob(jobStale.id, orgAId, false);
+      }
+    };
+    try {
+      await portability.processExportJob(jobStale.id, orgAId, false);
+    } finally {
+      workerAStorage.put = origPutA;
+      workerAStorage.delete = origDeleteA;
+    }
+    assert.equal(reclaimed, true);
+    const jobStaleAfter = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: jobStale.id } });
+    assert.equal(jobStaleAfter.status, 'READY');
+    assert.equal(jobStaleAfter.attempts, 2);
+    assert.match(jobStaleAfter.storageKey ?? '', /-a2\.zip$/);
+    assert.ok(deletedKeysA.some(k => k.includes(jobStale.id) && k.endsWith('-a1.zip')), 'stale -a1.zip must be deleted');
+    assert.equal(deletedKeysA.some(k => k.endsWith('-a2.zip')), false, 'winning -a2.zip must not be deleted');
+    assert.equal(
+      await prisma.auditLog.count({ where: { organizationId: orgAId, action: 'DATA_EXPORT_READY', resourceId: jobStale.id } }),
+      1,
+    );
+    assert.equal(
+      await prisma.serviceMeterEvent.count({ where: { organizationId: orgAId, idempotencyKey: `meter:storage:export:${jobStale.id}` } }),
+      1,
+    );
+    const resWinner = makeRes();
+    await portability.downloadExport(reqA, jobStale.id, resWinner);
+    assert.ok(resWinner.getBody()?.byteLength);
+
+    // Scenario B: Ambiguous commit error — $transaction commits READY on DB then throws on ack.
+    // catch block MUST NOT delete the committed READY archive.
+    const jobAmbig = await portability.createExportJob(reqA, { includeDocuments: false, ttlHours: 24 });
+    const origTx = prisma.$transaction.bind(prisma);
+    const deletedKeysB: string[] = [];
+    const origDeleteB = workerAStorage.delete.bind(workerAStorage);
+    let injected = false;
+    workerAStorage.delete = async (key: string) => {
+      deletedKeysB.push(key);
+      return origDeleteB(key);
+    };
+    (prisma as unknown as { $transaction: typeof prisma.$transaction }).$transaction = (async (fn: unknown, opts?: unknown) => {
+      const result = await origTx(fn as Parameters<typeof prisma.$transaction>[0], opts as Parameters<typeof prisma.$transaction>[1]);
+      if (!injected && result === true) {
+        injected = true;
+        throw new Error('SIMULATED_ACK_DROP_AFTER_COMMIT');
+      }
+      return result;
+    }) as typeof prisma.$transaction;
+    try {
+      await portability.processExportJob(jobAmbig.id, orgAId, false);
+    } finally {
+      (prisma as unknown as { $transaction: typeof prisma.$transaction }).$transaction = origTx;
+      workerAStorage.delete = origDeleteB;
+    }
+    assert.equal(injected, true);
+    const jobAmbigAfter = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: jobAmbig.id } });
+    assert.equal(jobAmbigAfter.status, 'READY');
+    assert.equal(deletedKeysB.some(k => k.includes(jobAmbig.id)), false, 'committed READY archive must NOT be deleted on ack drop');
+    const resAmbig = makeRes();
+    await portability.downloadExport(reqA, jobAmbig.id, resAmbig);
+    assert.ok(resAmbig.getBody()?.byteLength);
+    assert.equal((portability as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
+  });
 });

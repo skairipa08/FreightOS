@@ -961,26 +961,41 @@ export class DataPortabilityService {
         await this.storage.delete(storageKey).catch(() => undefined);
       }
     } catch (err) {
-      if (writtenToStorage) {
+      const detail = err instanceof Error ? err.message.slice(0, 480) : 'EXPORT_ERROR';
+      let canDeleteArchive = writtenToStorage;
+      try {
+        await this.db.$transaction(async tx => {
+          const failed = await tx.dataExportJob.updateMany({
+            where: { id: job.id, organizationId, status: 'PROCESSING', attempts: expectedAttempt },
+            data: { status: 'FAILED', errorDetail: detail },
+          });
+          if (failed.count === 0) {
+            const currentRow = await tx.dataExportJob.findFirst({
+              where: { id: job.id, organizationId },
+              select: { status: true, storageKey: true },
+            });
+            if (currentRow?.status === 'READY' && currentRow.storageKey === storageKey) {
+              canDeleteArchive = false;
+            }
+            return;
+          }
+          await tx.auditLog.create({
+            data: {
+              action: 'DATA_EXPORT_FAILED',
+              requestId: randomUUID(),
+              organizationId,
+              actorId: job.requestedById,
+              resourceId: job.id,
+            },
+          });
+        });
+      } catch {
+        // DB unreachable: keep archive rather than risking deletion of an ambiguously committed READY object.
+        canDeleteArchive = false;
+      }
+      if (canDeleteArchive) {
         await this.storage.delete(storageKey).catch(() => undefined);
       }
-      const detail = err instanceof Error ? err.message.slice(0, 480) : 'EXPORT_ERROR';
-      await this.db.$transaction(async tx => {
-        const failed = await tx.dataExportJob.updateMany({
-          where: { id: job.id, organizationId, status: 'PROCESSING', attempts: expectedAttempt },
-          data: { status: 'FAILED', errorDetail: detail },
-        });
-        if (failed.count === 0) return;
-        await tx.auditLog.create({
-          data: {
-            action: 'DATA_EXPORT_FAILED',
-            requestId: randomUUID(),
-            organizationId,
-            actorId: job.requestedById,
-            resourceId: job.id,
-          },
-        });
-      });
     }
   }
 
