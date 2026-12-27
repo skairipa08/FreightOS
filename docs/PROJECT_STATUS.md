@@ -85,3 +85,7 @@ File security changes await owner review. Local ClamAV and isolated DB checks pa
 ## 2026-12-27 · [SEC-07](security/SEC07.md)
 
 Pilot marketplace integrity controls added. Production, payments and open trading remain NO-GO.
+
+## 2026-12-27 · [SEC-08](security/SEC08.md)
+
+GPS replay and public tracking controls added. External integrations and production remain NO-GO.

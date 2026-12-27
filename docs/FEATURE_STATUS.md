@@ -338,3 +338,7 @@ Private document release requires a clean scan. Imports require configured scann
 ## 2026-12-27 · [SEC-07](security/SEC07.md)
 
 Pilot publication and bids require verified businesses. Sensitive profile changes invalidate verification and open a human review. Ratings and payment-detail changes remain unavailable.
+
+## 2026-12-27 · [SEC-08](security/SEC08.md)
+
+Assigned pilot drivers can share short-lived samples. Customer tracking uses a fragment and body lookup. Webhook delivery needs a dedicated signing key. No external telemetry or AI integration was enabled.

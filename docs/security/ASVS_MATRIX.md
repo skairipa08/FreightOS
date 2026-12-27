@@ -137,3 +137,17 @@ See [SEC-06](SEC06.md) for file types, limits, evidence and release conditions. 
 - V2.3.4. Competing selections yield one winner. Concurrent confirmations return the same job. PostgreSQL enforces uniqueness for non-cancelled freight links.
 - V2.3.5. Separate shipper selection and carrier confirmation, membership conflict checks and independent human case review. No payment approvals implemented.
 - V2.4.1. Cross-tenant actor revision windows plus existing quotas. Listing alert and hard cap exercised. Coordinated multi-account abuse and production tuning remain untested.
+
+## SEC-08 selected ASVS 5.0 controls
+
+Scope and residual release gates are in [SEC08](SEC08.md).
+
+- V1.3.6 partial. Configured HTTPS origins, named local gateways, redirect restrictions and no client-supplied fetch URLs in the reviewed flows. DNS and infrastructure egress controls need deployment evidence.
+- V2.2.1 partial. GPS time, accuracy and range, provider geometry, traffic indices, weather issue times and route cache metadata have negative fixtures. No hardware authenticity guarantee.
+- V3.4.5. Web pages set no-referrer. The same-origin tracking POST sends origin only and omits credentials.
+- V4.1.5 partial. Outbound email relay authenticates timestamp and payload with a dedicated MAC. External recipient verification and provider attestations are untested.
+- V8.2.2. In-transit assigned driver scope, foreign read denial, booking-specific tracking and separate L1/L2 route cache tests.
+- V14.2.1 partial. New tracking links use a fragment and body lookup. Legacy URLs and provider-specific query API keys require protected logs.
+- V14.2.2 partial. No-store tracking responses and ephemeral GPS. Production proxy, browser history and backup handling remain unverified.
+- V14.2.6. No coordinates, free-text reservations, financials or driver identity in public summaries. Restricted route economics continue to bypass shared cache reads.
+- V14.2.7 partial. Sample expiry and tracking validity enforced. Trip replay metadata, consented proof records and operational retention need owner review.

@@ -113,3 +113,7 @@ Confirm operational ClamAV freshness, private volume controls and historical arc
 ## 2026-12-27 · [SEC-07](security/SEC07.md)
 
 Before release, validate company evidence, review staffing, abuse thresholds and retention with owners. Preserve SEC-09 image and provenance blockers.
+
+## 2026-12-27 · [SEC-08](security/SEC08.md)
+
+Require external relay verification, commercial permissions, retention and device trust review before release. Preserve SEC-09 image and provenance blockers.

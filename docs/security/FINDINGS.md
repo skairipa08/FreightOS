@@ -124,3 +124,13 @@ Fixed on the proposed branch. Locations refer to apps/api/src unless otherwise i
 - SEC07-04 Medium, CWE-799. Add revision budgets and review signals. Prevent repeat direct notices and release cancelled freight links while preserving unique active jobs.
 
 Regression locations, reviewer corrections and outstanding operational risks are recorded in SEC07.md. Existing NO-GO decisions remain in force.
+
+## 2026-12-27 · [SEC-08](SEC08.md)
+
+| ID | Severity and evidence | Disposition and regression |
+| --- | --- | --- |
+| SEC08-01 | High · CWE-294 · V2.2.1, V8.2.2. apps/api/src/trip-location.ts:25. Stopping or switching replicas dropped replay protection and could republish coordinates. | Addressed by locked per-trip watermarks, stopped-session digests and sample checks. documents.integration.test.ts:644 races duplicate samples, stops on another replica and attempts delayed delivery. |
+| SEC08-02 | High · CWE-200 · V14.2.1, V14.2.6. apps/api/src/documents.ts:1372,1437,1508. Free-text reservations and URL exposure could disclose private information. | Addressed for new links by redaction, bounded expiry, fragment and POST lookup. documents.integration.test.ts:742 and backend documents.spec.ts:596 cover cancellation, body lookup and minimized output. Legacy path compatibility remains a release risk. |
+| SEC08-03 | Medium · CWE-400 · V1.3.6. packages/routing/src/provider-json.ts:2 and apps/api/src/live-data/http-client.ts:153,279. Unbounded decoded JSON and discarded redirect streams could exhaust resources. | Bounded reads, explicit retry policy, destination checks and redirect cancellation. live-data.unit.test.ts:319–347,361 onward. |
+| SEC08-04 | Medium · CWE-20 · V2.2.1, V8.2.2. packages/routing/src/adapters/custom.ts:175, apps/api/src/routing-cache.ts:51. Unchecked origin metadata, stale forecasts and invalid indices could affect operational estimates. | Validate provenance, geometry, toll shape, cache, issue times and traffic range. live-data.unit.test.ts:336–359 and routing.integration.test.ts:355. |
+| SEC08-05 | High · CWE-345 · V4.1.5. apps/api/src/messaging/email-provider.ts:121,144. Optional bearer authentication provided no mandatory per-delivery integrity or stable replay identity. | Outbound sender requires a dedicated signing key, timestamp and deterministic delivery ID. unit.test.ts:273 covers missing key, altered bytes and repeat identity. Receiver acceptance remains blocked. |

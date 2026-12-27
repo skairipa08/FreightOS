@@ -81,3 +81,7 @@ Added rescan enforcement, scoped export retries, spreadsheet and static image li
 ## 2026-12-27 · [SEC-07](security/SEC07.md)
 
 Protected commercial revisions and booking evidence, rechecked both parties, added actor quotas, scoped replay checks and human review signals.
+
+## 2026-12-27 · [SEC-08](security/SEC08.md)
+
+Added per-trip replay metadata, tracking redaction, bounded provider reads, traffic and route validation, tenant cache checks and outbound relay signatures.
