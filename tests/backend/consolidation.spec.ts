@@ -41,7 +41,7 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
     expect(result.status()).toBe(201);
     const id = String((await result.json()).id);
 
-    if (enabled) await db.organization.update({ where: { id }, data: { marketplacePilot: true } });
+    if (enabled) await db.organization.update({ where: { id }, data: { marketplacePilot: true, businessVerifiedAt: new Date() } });
     return id;
   }
 

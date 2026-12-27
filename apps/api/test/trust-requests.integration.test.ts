@@ -34,6 +34,11 @@ test('requests isolate exports and require human review, retention clearance and
   const a = await member('OWNER'), b = await member('ADMIN'), c = await member('VIEWER');
   process.env.BILLING_ADMIN_USER_IDS = a.id+','+b.id;
   await http.get(admin).set(a.headers).expect(403);
+  const profile = { name:'Updated carrier', legalName:'Synthetic carrier', country:'TR', city:'Bursa', currency:'EUR',
+    timeZone:'Europe/Istanbul', locale:'tr', activities:['CARRIER'], registrationNumber:'TEST-07' };
+  const update = (extra = {}) => http.patch('/api/v1/organization-management/profile').set(a.headers).send({...profile,...extra});
+  await db.organization.update({ where:{id:org.id}, data:{ businessVerifiedAt:new Date(), marketplacePilot:true } });
+  await update().expect(403);
   for (const userId of [a.id,b.id]) {
     const session = await db.session.findFirstOrThrow({where:{userId}});
     await db.securityElevation.create({data:{sessionId:session.id,expiresAt:new Date(Date.now()+600000)}});
@@ -68,6 +73,19 @@ test('requests isolate exports and require human review, retention clearance and
   await http.post(admin).set(elsewhere).send({ id: feedback.id, revision: 1, status: 'REVIEW', response: 'Kurgusal' }).expect(403);
   await decide(feedback.id,1,'REVIEW').expect(201);
   await decide(feedback.id,2,'COMPLETED').expect(201);
+  await submit('MARKET_SIGNAL').expect(400);
+  await update({iban:'SYNTHETIC'}).expect(400);
+  await update().expect(200);
+  await update().expect(200);
+  const signals = await db.trustRequest.findMany({where:{organizationId:org.id,kind:'MARKET_SIGNAL'}});
+  assert.equal(signals.length, 1);
+  const signalId = signals[0].id;
+  await decide(signalId,1,'REVIEW').expect(403);
+  const review = (revision:number,status:string) => http.post(admin).set(b.headers)
+    .send({id:signalId,revision,status,response:'Human test review'});
+  await review(1,'REVIEW').expect(201);
+  await review(2,'COMPLETED').expect(201);
+  assert.equal((await db.organization.findUniqueOrThrow({where:{id:org.id}})).businessVerifiedAt,null);
   const close=(await submit('CLOSURE').expect(201)).body.id;
   await submit('CLOSURE').expect(409);
   await decide(close,1,'REVIEW').expect(201);

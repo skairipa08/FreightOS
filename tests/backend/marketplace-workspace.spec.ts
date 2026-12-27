@@ -35,7 +35,7 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     expect(result.status()).toBe(201);
     const id = String((await result.json()).id);
     orgs.push(id);
-    if (enabled) await db.organization.update({ where: { id }, data: { marketplacePilot: true } });
+    if (enabled) await db.organization.update({ where: { id }, data: { marketplacePilot: true, businessVerifiedAt: new Date() } });
     return id;
   }
 

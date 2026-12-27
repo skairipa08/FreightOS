@@ -53,13 +53,18 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   };
   const bidTerms = { price: '1150', currency: 'EUR', taxBasis: 'NET', vehicleType: 'RIGID',
     pickupAt: day(4) + 'T08:00:00Z', deliveryAt: day(5) + 'T08:00:00Z', validUntil: day(2) + 'T19:00:00Z' };
+  const cancelledDraft = randomUUID();
+  await http.post(market + '/listings').set(a.headers).send({ id:cancelledDraft, freightId:privateFreight.body.id, terms }).expect(201);
+  await http.patch(market + '/listings/' + cancelledDraft + '/status').set(a.headers).send({version:1,status:'CANCELLED'}).expect(200);
   await http.post(market + '/listings').set(a.headers).send({ id, freightId: privateFreight.body.id, terms }).expect(201);
   await http.get(market + '/listings/' + id).set(b.headers).expect(404);
   const publish = (listingId: string) => http.patch(market + '/listings/' + listingId + '/status').set(a.headers)
     .send({ version: 1, status: 'PUBLISHED' }).expect(200);
+  await http.patch(market + '/listings/' + id + '/status').set(a.headers).send({version:1,status:'PUBLISHED'}).expect(403);
+  await prisma.organization.update({ where: { id: a.id }, data: { businessVerifiedAt: new Date() } });
   await publish(id);
   const shown = await http.get(market + '/listings/' + id).set(b.headers).expect(200);
-  assert.equal(shown.body.owner.verified, false);
+  assert.equal(shown.body.owner.verified, true);
   assert.equal(shown.body.privateTerms, undefined);
   assert.equal(shown.body.terms.originAddress, undefined);
   const filtered = await http.get(market + '/listings?sort=price&currency=EUR&minPrice=1150&originCountry=TR').set(c.headers).expect(200);
@@ -87,10 +92,21 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
 
   const body = { requestKey: randomUUID(), listingVersion: 1, terms: bidTerms, estimateId: quoteId };
   const submit = (headers: typeof b.headers, input: { requestKey: string; listingVersion: number; terms: typeof bidTerms; estimateId?: string } = body) => http.post(market + '/listings/' + id + '/bids').set(headers).send(input);
+  await http.post(market + '/reviews').set(b.headers).send({ rating: 5 }).expect(404);
+  await http.post(market + '/listings').set(a.headers).send({ id, freightId: privateFreight.body.id, terms }).expect(201);
+  await http.post(market + '/listings').set(a.headers).send({ id: randomUUID(), freightId: privateFreight.body.id, terms }).expect(409);
+  await submit(b.headers).expect(403);
+  await prisma.organization.updateMany({ where: { id: { in: [a.id,b.id,c.id] } }, data: { businessVerifiedAt: new Date() } });
+  const { userId } = await prisma.organizationMembership.findFirstOrThrow({where:{organizationId:b.id}});
+  const conflict = {userId,organizationId:a.id};
+  await prisma.organizationMembership.create({data:{...conflict,role:'VIEWER'}});
+  await submit(b.headers).expect(403);
+  await prisma.organizationMembership.delete({where:{userId_organizationId:conflict}});
   const bBid = (await submit(b.headers).expect(201)).body;
   assert.equal((await http.get(market + '/listings/' + id).set(b.headers).expect(200)).body.myBidStatus, 'SUBMITTED');
   assert.equal((await http.get(market + '/listings/' + id).set(c.headers).expect(200)).body.myBidStatus, undefined);
   assert.equal((await http.get(market + '/listings/' + id).set(a.headers).expect(200)).body.myBidStatus, undefined);
+  await assert.rejects(prisma.marketBidRevision.updateMany({ where: { bidId: bBid.id }, data: { terms: {} } }), /MARKET_EVIDENCE_IMMUTABLE/);
   await submit(b.headers).expect(201);
   await submit(b.headers, { ...body, requestKey: randomUUID() }).expect(409);
   await submit(c.headers, { ...body, requestKey: randomUUID() }).expect(404);
@@ -124,6 +140,9 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   const directId = randomUUID();
   await http.post(market + '/listings').set(a.headers).send({ id: directId, recipientId: b.id, terms }).expect(201);
   await publish(directId);
+  await http.patch(market + '/listings/' + directId + '/status').set(a.headers).send({version:1,status:'PAUSED'}).expect(200);
+  await publish(directId);
+  assert.equal(await prisma.marketNotice.count({where:{resourceId:directId,kind:'REQUEST_RECEIVED'}}),1);
   await http.get(market + '/listings/' + directId).set(c.headers).expect(404);
   const requests = await http.get(market + '/listings?view=requests').set(b.headers).expect(200);
   assert.ok(requests.body.items.some((row: { id: string }) => row.id === directId));
@@ -144,6 +163,7 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   assert.equal(await prisma.transportBooking.count({ where: { id: staleBookingId } }), 0);
 
   const expiryShipper = await account('Vade testi g�ndericisi', 'SHIPPER');
+  await prisma.organization.update({where:{id:expiryShipper.id},data:{businessVerifiedAt:new Date()}});
   const expiredId = randomUUID();
   await http.post(market + '/listings').set(expiryShipper.headers).send({ id: expiredId, terms }).expect(201);
   await http.patch(market + '/listings/' + expiredId + '/status').set(expiryShipper.headers)
@@ -167,6 +187,7 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
     http.post(market + '/bids/' + bBid.id + '/revisions').set(headers).send({
       version, listingVersion, requestKey: randomUUID(), terms: { ...bidTerms, price },
     });
+  await http.post(market + '/bids/' + bBid.id + '/revisions').set(b.headers).send({...body,version:1}).expect(409);
   await revise(a.headers, 1, '1000').expect(201);
   const altered = await revise(b.headers, 2, '1080').expect(201);
   assert.deepEqual(altered.body.revisions.map((entry: { terms: { price: string } }) => entry.terms.price), ['1080','1000','1150']);
@@ -184,6 +205,22 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   const confirm = (headers: typeof b.headers) => http.patch(market + '/bookings/' + booking.id + '/confirm').set(headers)
     .send({ version: booking.bidVersion, confirm: true });
   await confirm(other.headers).expect(404);
+  await assert.rejects(prisma.transportBooking.update({ where: { id: booking.id }, data: { snapshot: {} } }), /MARKET_EVIDENCE_IMMUTABLE/);
+  await prisma.organization.update({ where: { id: a.id }, data: { businessVerifiedAt: null } });
+  await confirm(winner.organization.headers).expect(403);
+  await prisma.organization.update({ where: { id: a.id }, data: { businessVerifiedAt: new Date() } });
+  const selector = { organizationId: a.id };
+  await prisma.organizationMembership.updateMany({ where: selector, data: { role: 'VIEWER' } });
+  await confirm(winner.organization.headers).expect(404);
+  await prisma.organizationMembership.updateMany({ where: selector, data: { role: 'OWNER' } });
+  const { userId: subjectId } = await prisma.organizationMembership.findFirstOrThrow({where:selector});
+  const { id: reviewerId } = await prisma.user.create({data:{email:randomUUID()+'@review.test',passwordHash,emailVerifiedAt:new Date()}});
+  const review = {organizationId:a.id,subjectId,reviewerId,status:'APPROVED',scope:'Synthetic',
+    evidenceRef:'TEST-07',expiresAt:new Date(Date.now()+600000)};
+  await prisma.organization.update({where:{id:a.id},data:{activities:['FORWARDER']}});
+  await prisma.verificationReview.create({data:{...review,revision:1,level:3}});
+  await confirm(winner.organization.headers).expect(403);
+  await prisma.verificationReview.create({data:{...review,revision:2,level:4}});
   const accepted = await Promise.all([confirm(winner.organization.headers), confirm(winner.organization.headers)]);
   assert.deepEqual(accepted.map(response => response.status), [200,200]);
   const freightId = accepted[0].body.freightId;
@@ -207,6 +244,8 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   assert.equal(planned.body.status, 'PLANNED');
   const trip = await prisma.trip.findUniqueOrThrow({ where: { id: planned.body.id } });
   assert.equal((trip.snapshot as { agreedFreight: { amount: string } }).agreedFreight.amount, winner.expected);
+  await http.patch(api + '/trips/' + trip.id + '/status').set(other.headers)
+    .send({ version: trip.version, status: 'LOADING' }).expect(404);
   await http.patch(api + '/trips/' + trip.id + '/status').set(winner.organization.headers)
     .send({ version: trip.version, status: 'LOADING' }).expect(200);
   const jobs = await http.get(market + '/bookings').set(a.headers).expect(200);
@@ -214,4 +253,34 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   assert.equal(jobs.body[0].freightId, null);
   assert.equal(jobs.body[0].driverName, undefined);
   assert.equal(jobs.body[0].privateTerms.privateNote, null);
+
+  // Seed only historical counters to exercise both thresholds without load testing.
+  async function bidWindow(target: number) {
+    const count = await prisma.marketBidRevision.count({where:{actorId:userId}});
+    await prisma.marketBidRevision.createMany({data:Array.from({length:target-count},(_,i)=>({
+      bidId:directBid.id, actorId:userId, version:target*100+i, listingVersion:1,
+      authorParty:'CARRIER', requestKey:randomUUID(), terms:bidTerms,
+    }))});
+  }
+
+  await bidWindow(29);
+  const last = (await http.post(market + '/bids/' + directBid.id + '/revisions').set(b.headers)
+    .send({requestKey:randomUUID(),version:1,listingVersion:2,terms:bidTerms}).expect(201)).body;
+  assert.equal(await prisma.securityEvent.count({where:{actorId:userId,kind:'BID_RATE'}}),1);
+  await bidWindow(60);
+  await http.post(market + '/bids/' + last.id + '/revisions').set(b.headers)
+    .send({requestKey:randomUUID(),version:2,listingVersion:2,terms:bidTerms}).expect(429);
+
+  const { actorId } = await prisma.marketListingRevision.findFirstOrThrow({ where: { listingId: id } });
+  async function seedWindow(target: number) {
+    const count = await prisma.marketListingRevision.count({ where: { actorId } });
+    await prisma.marketListingRevision.createMany({ data: Array.from({ length: target - count }, (_, i) =>
+      ({ listingId: id, actorId, version: target * 100 + i, terms })) });
+  }
+  const post = () => http.post(market + '/listings').set(a.headers).send({ id: randomUUID(), terms });
+  await seedWindow(14);
+  await post().expect(201);
+  assert.equal(await prisma.securityEvent.count({ where: { actorId, kind: 'LISTING_RATE' } }), 1);
+  await seedWindow(30);
+  await post().expect(429);
 });

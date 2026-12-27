@@ -1,3 +1,4 @@
+import { requireTradingPair, revisionBudget } from './marketplace-integrity';
 import { enforce,requireLegal } from './billing-policy';
 import { shipmentPrice } from '@freightos/cpie';
 import { readTruckRoutes } from './marketplace-routes';
@@ -150,6 +151,10 @@ export class MarketplaceListings {
           AND: [{ id: { not: organizationId } }, { activities: { hasSome: ['CARRIER','FORWARDER'] } }] } });
         if (!recipient) throw new NotFoundException();
       }
+      if (input.freightId && await tx.marketplaceListing.findFirst({ where: { organizationId, freightId: input.freightId, status: { not: 'CANCELLED' } } })) {
+        operationConflict('MARKET_DUPLICATE', 'Bu yük zaten ilana bağlı.');
+      }
+      await revisionBudget(tx, request, this.audit, 'LISTING');
       const row = await tx.marketplaceListing.create({ data: {
         ...listingFields(terms), id: input.id, organizationId, freightId: input.freightId, recipientId: input.recipientId,
         revisions: { create: { version: 1, actorId: userId, terms: json(terms) } },
@@ -170,6 +175,7 @@ export class MarketplaceListings {
       if (current.status === 'PUBLISHED' && new Date(input.terms.deadline) <= new Date()) {
         operationConflict('MARKET_DEADLINE', 'Teklif bitişini ileri bir zamana ayarlayın.');
       }
+      await revisionBudget(tx, request, this.audit, 'LISTING');
       const row = await tx.marketplaceListing.update({ where: { id }, data: {
         ...listingFields(input.terms), version: { increment: 1 },
         revisions: { create: { version: current.version + 1, actorId: userId, terms: json(input.terms) } },
@@ -193,13 +199,17 @@ export class MarketplaceListings {
         where: { id: current.recipientId, marketplacePilot: true, activities: { hasSome: ['CARRIER','FORWARDER'] } },
       })) throw new NotFoundException();
       if(status==='PUBLISHED'){
+        if (current.recipientId) await requireTradingPair(tx, organizationId, current.recipientId, userId, organizationId);
+        else if (!await tx.organization.findFirst({ where: { id: organizationId, businessVerifiedAt: { lte: new Date() } } })) {
+          throw new ForbiddenException();
+        }
         await requireLegal(tx,!!current.recipientId);
         if(!current.publishedAt) await enforce(tx,request,'publish');
       }
       const row = await tx.marketplaceListing.update({ where: { id }, data: {
         status, publishedAt: status === 'PUBLISHED' ? current.publishedAt ?? new Date() : undefined,
       }, include: listingRelations(organizationId) });
-      if (status === 'PUBLISHED' && row.recipientId) await notice(tx, row.recipientId, 'REQUEST_RECEIVED', row.id);
+      if (status === 'PUBLISHED' && !current.publishedAt && row.recipientId) await notice(tx, row.recipientId, 'REQUEST_RECEIVED', row.id);
       if (status === 'CANCELLED') await this.invalidateBids(tx, id, 'REJECTED', userId);
       await this.audit.record(request, 'MARKETPLACE_CHANGED', { resourceId: id }, tx);
       return listingView(row, organizationId);

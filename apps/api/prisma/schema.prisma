@@ -328,7 +328,7 @@ model FreightListing {
 
   estimates          FinancialEstimate[]
   trips              Trip[]
-  marketListing      MarketplaceListing?
+  marketListings     MarketplaceListing[]
   marketBooking      TransportBooking?
   routeSnapshots     RouteSnapshot[]
   cmrDocuments       CmrDocument[]
@@ -404,7 +404,7 @@ model MarketplaceListing {
   matchingSnapshots MatchingSnapshot[]
   routeSnapshots  RouteSnapshot[]
 
-  @@unique([organizationId, freightId])
+  // Partial unique index for non-cancelled freight links in 202612270001_market_evidence.
   @@index([organizationId, publishedAt], map: "billing_publications")
   @@index([organizationId, status, createdAt])
   @@index([recipientId, status, deadline])
@@ -423,6 +423,7 @@ model MarketListingRevision {
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
 
   @@id([listingId, version])
+  @@index([actorId, createdAt])
 }
 
 model FreightBid {
@@ -463,6 +464,7 @@ model MarketBidRevision {
   createdAt      DateTime @default(now()) @db.Timestamptz(3)
 
   @@id([bidId, version])
+  @@index([actorId, createdAt])
 }
 
 model MarketBidEvent {

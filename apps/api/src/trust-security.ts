@@ -66,7 +66,7 @@ async function eligible(tx: Tx, userId: string, organizationId: string) {
     }))
   );
 }
-async function fresh(tx: Tx, req: ApiRequest) {
+export async function fresh(tx: Tx, req: ApiRequest) {
   const { id, userId } = req.session!;
   const token = sessionToken(req);
   if (!token || req.scope!.userId !== userId) return false;

@@ -1,3 +1,4 @@
+import { requireTradingPair, revisionBudget } from './marketplace-integrity';
 import { requireLegal } from './billing-policy';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { marketBidTerms, marketTerms, type MarketBidTerms, type MarketBidWrite } from '@freightos/contracts';
@@ -85,7 +86,7 @@ export class MarketplaceBids {
       if ((!isSeller && !carrier) || (isSeller && (!shipper || !current))) throw new NotFoundException();
       const replay = await tx.marketBidRevision.findUnique({ where: { requestKey: input.requestKey }, include: { bid: { include } } });
       if (replay) {
-        if (replay.actorId !== userId || replay.bid.listingId !== listing.id || (id && id !== replay.bidId)
+        if ((id ? replay.version !== (input.version ?? 0) + 1 : replay.version !== 1) || (!isSeller && replay.bid.carrierId !== organizationId) || replay.actorId !== userId || replay.bid.listingId !== listing.id || (id && id !== replay.bidId)
           || replay.authorParty !== (isSeller ? 'SHIPPER' : 'CARRIER') || replay.listingVersion !== input.listingVersion
           || canonical(replay.terms) !== canonical(input.terms) || replay.estimateId !== (input.estimateId ?? null)) {
           operationConflict('MARKET_DUPLICATE', 'Teklif işlem anahtarı kullanılmış.');
@@ -109,6 +110,8 @@ export class MarketplaceBids {
         id: input.estimateId, organizationId, listingId: listing.id, listingVersion: listing.version,
         ...(request.scope!.role === 'DISPATCHER' && { actorId: userId }),
       } }))) throw new NotFoundException();
+      await requireTradingPair(tx, listing.organizationId, current?.carrierId ?? organizationId, userId, organizationId);
+      await revisionBudget(tx, request, this.audit, 'BID');
       const version = (current?.version ?? 0) + 1;
       const status = isSeller ? 'COUNTERED' : current ? 'REVISED' : 'SUBMITTED';
       const authorParty = isSeller ? 'SHIPPER' : 'CARRIER';
@@ -136,6 +139,7 @@ export class MarketplaceBids {
       if (row.version !== version) operationConflict('MARKET_VERSION', 'Teklifin güncel revizyonunu kullanın.');
       if (row.status !== status) {
         if (!active.some(item => row.status === item) && row.status !== 'STALE') operationConflict('MARKET_STATUS', 'Teklif artık değiştirilemiyor.');
+        if (status === 'ACCEPTED') await requireTradingPair(tx, row.listing.organizationId, row.carrierId, userId, organizationId);
         if(status==='ACCEPTED') await requireLegal(tx, !!row.listing.recipientId, true);
         if (status === 'ACCEPTED') verifyTerms(row.listing, { requestKey: id, listingVersion: row.listingVersion, terms: marketBidTerms.parse(row.terms) as MarketBidTerms });
         await tx.freightBid.update({ where: { id }, data: { status } });

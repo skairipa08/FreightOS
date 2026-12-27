@@ -1,4 +1,5 @@
-import { platformAdmin, requireDualApproval } from './trust-security';
+import { signal } from './marketplace-integrity';
+import { fresh, platformAdmin, requireDualApproval } from './trust-security';
 import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import {
@@ -113,8 +114,14 @@ class OrganizationManagement {
     return this.write(request, async tx => {
       const { organizationId } = await this.access(tx, request, 'settings');
       const current=await tx.organization.findUniqueOrThrow({where:{id:organizationId}});
-      const identityChanged=input.country!==current.country||input.legalName!==current.legalName||
+      const identityChanged=input.name!==current.name ||
+        [...input.activities].sort().join() !== [...current.activities].sort().join() ||
+        input.country!==current.country||input.legalName!==current.legalName||
         (input.registrationNumber!==undefined&&input.registrationNumber!==current.registrationNumber);
+      if (identityChanged && (current.marketplacePilot || current.businessVerifiedAt)) {
+        if (!await fresh(tx, request)) throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'Güncel doğrulama gerekli.' });
+        await signal(tx, request, this.audit, 'IDENTITY_CHANGED');
+      }
       const org = await tx.organization.update({ where: { id: organizationId }, data: {...input,...(identityChanged&&{businessVerifiedAt:null})} });
       await this.audit.record(request, 'ORGANIZATION_UPDATED', { resourceId: org.id }, tx);
       return serializeOrganization(org);

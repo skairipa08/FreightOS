@@ -45,7 +45,7 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
       data: {
         name: label,
         activities: [activity],
-        marketplacePilot: enabled,
+        marketplacePilot: enabled, businessVerifiedAt: enabled ? new Date() : null,
         memberships: {
           create: { role: 'OWNER', user: { create: { email, passwordHash, emailVerifiedAt: new Date() } } },
         },
