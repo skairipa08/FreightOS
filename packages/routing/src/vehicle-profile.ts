@@ -53,6 +53,9 @@ function normalizeCo2Class(raw: string | null | undefined): TruckRouteProfile['c
 }
 
 export function buildTruckRouteProfile(input: VehicleProfileAssetInput): TruckRouteProfile {
+  if (input.axleCount != null && (!Number.isSafeInteger(input.axleCount) || input.axleCount < 2 || input.axleCount > 20)) {
+    throw new RangeError('INVALID_TRUCK_AXLE_COUNT');
+  }
   const vehicleCategory = input.vehicleType ?? 'TRACTOR';
   const combinationType: TruckRouteProfile['combinationType'] =
     vehicleCategory === 'TRACTOR'

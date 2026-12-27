@@ -5,15 +5,15 @@
 | Alan | Değer |
 |---|---|
 | Aktif ajan | Codex |
-| Model | GPT-6 |
-| Aktif sprint | SEC-09.5 |
-| Aktif Git dalı | codex/sec-09-5 |
-| Başlangıç commit'i | 5ab3bfce10bcc476a81f4e2697d42f732eb72631 |
-| Son checkpoint commit'i | 530b875beeab19a7667cbd2295d0b494e839ec55 |
-| Görev başlangıç zamanı | 2026-12-27T14:25:54+03:00 |
-| Son güncelleme zamanı | 2026-12-27T20:14:07+03:00 |
-| Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | D:/fos-sec00 |
+| Model | MAIN-CONSOLIDATION-FINAL |
+| Aktif sprint | integration/main-final |
+| Aktif Git dalı | 7f7ca292 |
+| Başlangıç commit'i | 7f7ca29 |
+| Son checkpoint commit'i | 2026-12-28T02:32:31+03:00 |
+| Görev başlangıç zamanı | 2026-12-28T02:32:31+03:00 |
+| Son güncelleme zamanı | IN_PROGRESS |
+| Görev durumu | D:/FreightOS-Worktrees/main-final |
+| Aktif çalışma alanı | Independent review required. Production NO-GO. |
 | Sonraki görev | Review #85 and obtain missing IND-31 through IND-39 evidence |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
