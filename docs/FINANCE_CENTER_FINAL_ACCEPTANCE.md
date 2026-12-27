@@ -2,13 +2,14 @@
 
 - **Dal:** `feat/finance-intelligence-center` → `main` (`https://github.com/skairipa08/FreightOS/pull/77`)
 - **Birleştirilen `origin/main`:** `9d56a07` (Admin Console & Founder Analytics, `ADMIN-01..08`, `9` migration) → birleştirme commit'i `21eb81b`
-- **Toplam Migration Sayısı:** **48** (`34` temel + `9` Admin + `5` Finance Intelligence Center; geçmiş checksum'lara dokunulmadı)
+- **Toplam Migration Sayısı:** **49** (`34` temel + `9` Admin + `6` Finance Intelligence Center; geçmiş checksum'lara dokunulmadı)
 - **Eklenen Finance Migration'ları:**
   1. `202612260001_finance_intelligence_center` (35. — `FinanceBudget`, `FinanceShipmentCost`, `PeriodFixedCost`, `ValueLedgerEvent`)
   2. `202612260002_invoice_payments_ledger` (36. — `DocumentInvoicePayment`, `ReceivableInvoice.documentInvoiceId`, `INVOICE_PAYMENT_REVERSED`)
   3. `202612260003_invitation_role_accountant` (37. — `InvitationRole.ACCOUNTANT`)
   4. `202612310002_value_ledger_active_unique` (47. — `ValueLedgerEvent_active_org_dedupe_uidx` aktif-kayıt kısmi tekil indeksi)
   5. `202612310003_trusted_baseline_and_corrections` (48. — `Document.verifiedAmount/Currency/TaxBasis`, `DocumentInvoice.originalInvoiceId/isCreditNote`, `FinanceShipmentCost.baselineDocumentId/correctionDocumentId/correctionInvoiceId/correctionType/reconciledAt/reconciledById`)
+  6. `202612310004_payment_refunds_and_legacy_source` (49. — `DocumentInvoicePaymentRefund`, `DocumentInvoicePayment.sourceKind`, `INVOICE_PAYMENT_REFUNDED`, `INVOICE_LEGACY_PAYMENT_RESOLVED`)
 - **Bağımlılık Güvenliği:** `exceljs@4.4.0 > unzipper` **`0.12.5`** (`GHSA-2756-j7rr-9464`) ve `exceljs@4.4.0 > uuid` **`11.1.1`** (`GHSA-w5hq-g745-h8pq`) olarak `pnpm.overrides` ile yükseltildi. `pnpm audit --prod --audit-level=low` sonucu: **`No known vulnerabilities found` (0 critical, 0 high, 0 moderate, 0 low)**. ExcelJS conditional-formatting (`uuidv4()`) + PDF export uyumluluğu doğrulandı (`EXPORT_AND_CF_OK 6126 7478 1588`).
 - **Canlı Dış Veri Kapısı:** `LIVE_DATA_PRODUCTION_GATE=false` (üretim/pilot yayını **NO-GO**)
 
@@ -96,8 +97,22 @@
   - Tahsisli orijinal + tahsissiz CN (`CORRECTION_ALLOCATION_REQUIRED`), farklı sefer (`CORRECTION_TRIP_MISMATCH`), toplam uyumsuzluğu (`CORRECTION_ALLOCATION_TOTAL_MISMATCH`), çoklu CN kümülatif sefer limiti (`300 + 250 > 500` → `CREDIT_NOTE_TRIP_LIMIT_EXCEEDED`), paralel CN yarışı (`[201, 409]`, `1.200 − 300 − 400 = 500.00` EUR açık bakiye), tahsisli iptal orijinal + tahsissiz yenileme (`CORRECTION_ALLOCATION_REQUIRED`), geçerli tahsisli yenileme (`600 + 350 = 950.00`) ve simetrik tahsissiz orijinal + tahsisli CN (`CORRECTION_ALLOCATION_MODE_MISMATCH`).
 - **Doğrulama (bu tur):** `pnpm build` (`7/7` turbo, `web` `58/58`), `pnpm typecheck` (`12/12`), `pnpm lint` (`2/2`), `pnpm test` (`3/3 + 201/201`), `test-database.cjs integration` (**`27/27` paket, `79 pass / 0 fail / 1 skipped`**; `documents` `14/14`, `finance-intelligence` `14/14`), `test-upgrade.cjs` (`exit 0`, **48 migration**), `test-database.cjs browser` (**`11/11`**), `pnpm test:e2e` (**`49/49`**), `pnpm audit --prod --audit-level=low` (**`0` açık**).
 
-## 8. Kalan Riskler / Açık Maddeler
+## 8. Final Cash Refund Accounting Fix (`51379d9` sonrası — 49. migration: `202612310004_payment_refunds_and_legacy_source`)
+
+- **P0 — Gerçek Nakit İadesi ≠ Hatalı Ödeme Ters Kaydı (`DocumentInvoicePaymentRefund`, `document-reconciliation.ts`, `finance-fleet.ts`):**
+  - `POST /api/v1/finance/invoices/:id/payments/:paymentId/refunds` ve `GET .../refunds`: değişmez iade kaydı (`amount`, `currency`, gerçek `refundedOn`, `reason`, `proofDocumentId`, `recordedById`, `requestKey` idempotency, tenant-safe bileşik FK). Kısmi ve tam iadeyi destekler; `cumulative <= payment.amount` (`REFUND_EXCEEDS_PAYMENT`), para birimi eşitliği (`REFUND_CURRENCY_MISMATCH`), `FOR UPDATE` + `Serializable` yarış güvenliği (`[201, 409]`).
+  - **Brüt nakit akışı korunumu:** Orijinal `450.00 EUR` ödeme (`reversedAt === null`) brüt nakit çıkışı (`totalPaid`) olarak görünür kalır; gerçek `450.00 EUR` iade kendi `refundedOn` tarihinde ayrı bir brüt nakit girişi (`totalCollected`, `totalRefundsReceived`) olarak raporlanır; net nakit hareketi `0.00 EUR` olur. `RECEIVABLE` iadeleri simetrik olarak `totalRefundsPaid` brüt çıkışıdır.
+  - **Ters kayıt ayrımı:** `PATCH .../reversal` yalnızca hiç gerçek iade almamış hatalı veri girişleri içindir (`409 PAYMENT_HAS_REFUNDS`). Terslenmiş ödemeye iade girilemez (`409 PAYMENT_ALREADY_REVERSED`).
+  - **Yenileme kapısı:** Kısmi iade yenilemeyi açmaz (`409 ORIGINAL_INVOICE_HAS_PAYMENTS`); yalnızca tam iade (veya hatalı ters kayıt) + aktif alacak dekontu yokluğu durumunda yenileme izni verilir.
+- **P1 — Tarihsiz Geçmiş Ödeme (`legacyUndatedPaid`) Çözümleme Akışı:**
+  - `DocumentInvoicePayment.sourceKind` (`'PAYMENT' | 'LEGACY_RESOLVED'`).
+  - `legacyUndatedPaid > 0` olan iptal faturasında yenileme açık ve eyleme dönüştürülebilir `409 ORIGINAL_INVOICE_HAS_LEGACY_UNDATED_PAYMENTS` döndürür.
+  - `POST /api/v1/finance/invoices/:id/legacy-payments/resolve`: gerçek `paidOn` ve aktif `proofDocumentId` zorunludur; `paidAmount` **sıfırlanmaz** ve sahte tarih üretilmez. Bir `LEGACY_RESOLVED` satırı terslenirse `paidAmount` korunur ve tutar tekrar `legacyUndatedPaidAmount` alanına döner.
+- **Doğrulama (bu tur):** `pnpm build` (`7/7`, `web` `58/58`), `pnpm typecheck` (`12/12`), `pnpm lint` (`2/2`), `pnpm test` (`3/3 + 201/201`), `test-database.cjs integration` (**`27/27` paket, `80 pass / 0 fail / 1 skipped`**; `documents` `15/15`, `finance-intelligence` `14/14`), `test-upgrade.cjs` (`exit 0`, **49 migration**), `test-database.cjs browser` (**`11/11`**), `pnpm test:e2e` (**`49/49`**), `pnpm audit --prod --audit-level=low` (**`0` açık**).
+
+## 9. Kalan Riskler / Açık Maddeler
 
 - `LIVE_DATA_PRODUCTION_GATE=false` (canlı `TCMB_FX` / HERE / PTV / Open-Meteo anahtarları ve ticari onaylar açık; üretim/pilot yayını **NO-GO**).
+- Önceki `51379d9` `Quality` CI: Push [`52104959055`](https://github.com/skairipa08/FreightOS/actions/runs/52104959055) ve PR [`52104964319`](https://github.com/skairipa08/FreightOS/actions/runs/52104964319) **`success`**.
 - Önceki `9c29417` `Quality` CI: Push [`52096008611`](https://github.com/skairipa08/FreightOS/actions/runs/52096008611) ve PR [`52096013132`](https://github.com/skairipa08/FreightOS/actions/runs/52096013132) **`success`**.
 - `8f4b81c` `Quality` CI: Push [`52041200959`](https://github.com/skairipa08/FreightOS/actions/runs/52041200959) ve PR [`52041207063`](https://github.com/skairipa08/FreightOS/actions/runs/52041207063) **`success`**.

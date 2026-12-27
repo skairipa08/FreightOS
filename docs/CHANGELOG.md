@@ -1,5 +1,9 @@
 # Changelog
 
+## [Finance Intelligence Center · Final Cash Refund Accounting Fix](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+PR #77 (`feat/finance-intelligence-center`, `51379d9` üzerine, **49.** migration: `202612310004_payment_refunds_and_legacy_source`): Değişmez `DocumentInvoicePaymentRefund` defteri eklendi; gerçek nakit iadeleri orijinal ödeme çıkışını silmeden ayrı brüt nakit girişi (`totalRefundsReceived` / `totalRefundsPaid`) olarak raporlanır. Hatalı kayıt terslemesi (`PATCH .../reversal`) yalnızca iadesiz ödemelerde izin verir (`409 PAYMENT_HAS_REFUNDS`). Tarihsiz eski ödemeler (`legacyUndatedPaid`) için `POST /finance/invoices/:id/legacy-payments/resolve` (`sourceKind: 'LEGACY_RESOLVED'`, zorunlu tarih ve aktif kanıt belgesi) eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
 ## [Finance Intelligence Center · Final P0 Muhasebe Denetimi](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
 
 PR #77 (`feat/finance-intelligence-center`, `9c29417` üzerine, yeni migration yok — **48** migration): Ödemesi veya aktif alacak dekontu bulunan `VOIDED` faturaların doğrudan yenilenmesi fail-closed engellendi (`ORIGINAL_HAS_ACTIVE_CREDIT_NOTES`, `ORIGINAL_INVOICE_HAS_PAYMENTS`). `validateCorrectionAllocations` ile `CREDIT_NOTE` ve `REPLACEMENT_INVOICE` için simetrik tahsis-modu, toplam mutabakatı, `tripId`/`freightId` sahipliği ve kümülatif sefer alacak limiti uygulandı. `OperationsStore.write` `SELECT ... FOR UPDATE` altında Prisma 6 `P2010` (`40001`/`40P01`) yeniden denemesini ekledi (`[201, 409]` yarış testi). `pnpm audit --prod --audit-level=low`: `0` açık. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.

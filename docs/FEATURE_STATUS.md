@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [Finance Intelligence Center · Final Cash Refund Accounting Fix](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **PR #77 (`51379d9` üzerine, 49 migration)**. `202612310004_payment_refunds_and_legacy_source` ile değişmez `DocumentInvoicePaymentRefund` defteri (`POST/GET /finance/invoices/:id/payments/:paymentId/refunds`), brüt nakit çıkışı + ayrı brüt nakit iadesi girişi (`totalRefundsReceived` / `totalRefundsPaid`), ters kayıt ayrımı (`PAYMENT_HAS_REFUNDS`, `PAYMENT_ALREADY_REVERSED`), kısmi iade yenileme engeli ve kanıtlı `POST /finance/invoices/:id/legacy-payments/resolve` (`sourceKind: 'LEGACY_RESOLVED'`) eklendi.
+
 ## [Finance Intelligence Center · Final P0 Muhasebe Denetimi](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **PR #77 (`9c29417` üzerine, 48 migration)**. Ödemeli/aktif alacak dekontlu faturalarda fail-closed `REPLACEMENT_INVOICE` engeli (`ORIGINAL_HAS_ACTIVE_CREDIT_NOTES`, `ORIGINAL_INVOICE_HAS_PAYMENTS`), simetrik tahsis bütünlüğü (`validateCorrectionAllocations`: mod eşitliği, toplam mutabakatı, `tripId`/`freightId` sahipliği, kümülatif sefer CN limiti), `reconcileExistingInvoice` üzerinde `CREDIT_NOTE_NO_LEDGER_COST` ve `OperationsStore` `P2010`/`40001`/`40P01` eşzamanlılık yeniden denemesi eklendi. Doğrulama: `build` (`7/7`, `web` `58/58`), `typecheck` (`12/12`), `lint` (`2/2`), `test` (`3/3 + 201/201`), `test-database.cjs integration` (`27/27`, `79 pass / 0 fail / 1 skipped`), `test-upgrade.cjs` (`exit 0`, `48`), `test-database.cjs browser` (`11/11`), `pnpm test:e2e` (`49/49`), `pnpm audit --prod --audit-level=low` (`0` açık).
