@@ -34,7 +34,7 @@ async function run() {
         { encoding: 'utf8' }).trim().split(/\r?\n/);
       requireSafe(running.includes('database') && !running.includes('api') && !running.includes('migrate'));
       const iv = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
       cipher.setAAD(magic);
       await handle.writeFile(Buffer.concat([magic, iv]));
       const child = spawn('docker', ['compose', 'run', '--rm', '--no-deps', '-T', '-e', 'FOS_WRITERS_STOPPED=yes', 'backup'],
@@ -53,7 +53,7 @@ async function run() {
         await source.read(header, 0, 20, 0);
         await source.read(tag, 0, 16, size - 16);
         requireSafe(header.subarray(0, 8).equals(magic));
-        const cipher = createDecipheriv('aes-256-gcm', key, header.subarray(8));
+        const cipher = createDecipheriv('aes-256-gcm', key, header.subarray(8), { authTagLength: 16 });
         cipher.setAAD(magic);
         cipher.setAuthTag(tag);
         await pipeline(createReadStream(file, { fd: source.fd, autoClose: false, start: 20, end: size - 17 }),
