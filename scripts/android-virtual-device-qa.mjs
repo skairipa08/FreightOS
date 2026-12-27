@@ -28,20 +28,29 @@ const SEED_PASSWORD = process.env.DEV_SEED_PASSWORD ?? '';
 const TAKE_SHOTS = process.env.NO_SCREENSHOTS !== '1';
 const BOOT_TIMEOUT_MS = Number(process.env.BOOT_TIMEOUT_MS ?? '180000');
 
-const DEMO_ROUTES = [
-  '/',
-  '/pricing',
-  '/login',
-  '/app/overview',
-  '/app/marketplace',
-  '/app/fleet',
-  '/app/finance',
-  '/app/routes',
-  '/app/cpie',
-  '/app/documents',
-  '/app/planning',
-  '/app/jobs',
-];
+const DEMO_ROUTES = process.env.FULL_ROUTES === '1'
+  ? [
+      '/', '/pricing', '/trust', '/track', '/legal',
+      '/platform', '/solutions', '/marketplace', '/fleet-management',
+      '/route-intelligence', '/financial-intelligence', '/live-tracking',
+      '/about', '/contact',
+      '/legal/terms', '/legal/privacy', '/legal/cookies', '/legal/data-processing',
+      '/legal/subscription', '/legal/acceptable-use', '/legal/routing', '/legal/marketplace',
+      '/login', '/register', '/forgot-password', '/reset-password',
+      '/verify-email', '/accept-invitation', '/onboarding', '/pilot-baslangic',
+      '/app', '/app/overview', '/app/pilot', '/app/marketplace', '/app/listings',
+      '/app/bids', '/app/jobs', '/app/shipments', '/app/freight', '/app/fleet',
+      '/app/drivers', '/app/trips', '/app/planning', '/app/finance', '/app/cpie',
+      '/app/messages', '/app/notifications', '/app/routes', '/app/live-tracking',
+      '/app/documents', '/app/settings',
+      '/private-workspace', '/private-workspace/operasyon',
+      '/driver/invalid-demo-token', '/track/invalid-demo-token',
+    ]
+  : [
+      '/', '/pricing', '/login', '/app/overview', '/app/marketplace',
+      '/app/fleet', '/app/finance', '/app/routes', '/app/cpie',
+      '/app/documents', '/app/planning', '/app/jobs',
+    ];
 
 function adb(args, serial, timeout = 30_000) {
   const full = serial ? ['-s', serial, ...args] : args;
@@ -485,9 +494,13 @@ async function run() {
     await sleep(400);
     const cmrTab = page.locator('[role="tab"], button').filter({ hasText: /Dijital CMR|CMR \/ e-CMR/i }).first();
     let cmrOverflow = null;
+    let cmrAriaSelected = null;
+    let panelId = null;
     if (await cmrTab.count() > 0) {
       await cmrTab.click();
       await sleep(400);
+      cmrAriaSelected = await cmrTab.getAttribute('aria-selected');
+      panelId = await page.getByRole('tabpanel').getAttribute('id').catch(() => null);
       cmrOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     }
     const epodTab = page.locator('[role="tab"], button').filter({ hasText: /Mobil ePOD|ePOD & Fotoğraf/i }).first();
@@ -505,8 +518,10 @@ async function run() {
     }
     report.checks.documentsCmrAndEpod = {
       cmrOverflow,
+      cmrAriaSelected,
+      panelId,
       fileInputInfo,
-      status: cmrOverflow !== null && cmrOverflow <= 1 ? 'PASS' : 'WARN',
+      status: cmrOverflow !== null && cmrOverflow <= 1 && cmrAriaSelected === 'true' && panelId === 'docs-panel-cmr' ? 'PASS' : 'WARN',
     };
 
     // 11. Real authenticated session persistence (if DEV_SEED_PASSWORD provided)

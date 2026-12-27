@@ -24,12 +24,17 @@
 
 | AVD | Sınıf | OS / API | Chrome / WebView | Ekran / DPI | RAM (AVD / Bitiş Boş) | Chrome PSS | Açılış | Rotalar | FCP (ort / maks) | Sonuç |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **`small_phone`** | Düşük / kısıtlı | Android 16 (API 36) | `134.0.6998.135` | `720×1280 @320` (`360 dp`) | `2468 / 871 MB` | `79 MB` | `25,7s` | **`12/12`** | `1482 / 2096 ms` | **PASS** |
+| **`small_phone`** | Düşük / kısıtlı | Android 16 (API 36.1) | `134.0.6998.135` | `720×1280 @320` (`360 dp`) | `2468 / 871 MB`* (`nproc: 2`) | `79 MB` | `25,7s` | **`12/12`** | `1482 / 2096 ms` | **PASS** |
 | **`medium_phone`** | Orta segment | Android 16 (API 36) | `133.0.6943.137` | `1080×2400 @420` (`412 dp`) | `2473 / 888 MB` | `81 MB` | `25,8s` | **`12/12`** | `795 / 1848 ms` | **PASS** |
 | **`flagship_phone`** | Amiral gemisi | Android 15 (API 35) | `124.0.6367.219` | `1440×3120 @560` (`412 dp`) | `3920 / 1842 MB` | `105 MB` | `48,7s` | **`12/12`** | `1558 / 2478 ms` | **PASS** |
 | **`medium_tablet`** | Tablet (`Pixel Tablet`) | Android 15 (API 35) | `124.0.6367.219` | `2560×1600 @320` (`1280 dp`) | `3920 / 1723 MB` | `96 MB` | `23,4s` | **`12/12`** | `1135 / 2170 ms` | **PASS** |
+| **`api37_latest`** | En yeni kararlı SDK (`android-37.2`) | Android 17 (API 37) | **`149.0.7827.5`** | `1080×2400 @420` (`411 dp`) | `3912 / 1977 MB` | `138 MB` | `122,2s` | **`55/55`** | DOM `0` hata | **PASS** |
 
-*Test edilen 12 rota:* `/`, `/pricing`, `/login`, `/app/overview`, `/app/marketplace`, `/app/fleet`, `/app/finance`, `/app/routes`, `/app/cpie`, `/app/documents`, `/app/planning`, `/app/jobs`. Tüm 4 AVD'de: `overflowX: 0`, `consoleErrors: 0`, `pageErrors: 0`, `failedHttp: 0`, `navOverlap: false`.
+*\*`small_phone` RAM mutabakatı: `config.ini` `hw.ramSize=1536` ve açık `-memory 1536` parametresi verildi; ancak Android Emulator `37.3.10`, `API 36.1 Google Play` görselinde **`INFO | Increasing RAM size to 2560MB`** alt sınırı uyguladığından misafir `/proc/meminfo` `MemTotal: 2527520 kB (≈2468 MB)` raporlar. CPU çekirdek sayısı ADB ile **`nproc: 2`** (`/proc/cpuinfo`: 2) doğrulandı.*
+
+*Chrome güncelleme durumu:* Emülatörlerde Google hesabı tanımlı olmadığından (`dumpsys account`: **`Accounts: 0`**) Play Store (`47.9.30-31`) üzerinden uygulama içi Chrome güncellemesi **BLOCKED** durumundadır. Resmi Google SDK kanalındaki en yeni kararlı `system-images/android-37.2/google_apis_playstore/x86_64` görseli kurulup **`Chrome 149.0.7827.5`** üzerinde **55/55 uygulama rotası** doğrulanmıştır (`api37_latest` koşusunda `chromeFre` `"Stay signed out"` / bildirim diyaloğu nedeniyle `virtualKeyboard` `WARN` döndü ve yatay ekran görüntüsü döndürme anında yakalandı; Gboard `mInputShown=true` önceki 4 AVD'nin tamamında **PASS** olarak kanıtlanmıştır).*
+
+*Test edilen kapsam:* İlk 4 AVD'de 12 temsilî rota (`48/48`); **`api37_latest` (`Android 17 / Chrome 149`)** üzerinde **55/55 tüm uygulama rotaları** (`overflowX: 0`, `consoleErrors: 0`, `pageErrors: 0`, `failedHttp: 0`, `navOverlap: false`).
 
 ---
 
@@ -56,9 +61,9 @@
 
 | Öncelik | Dosya | Bulgu | Durum |
 |---|---|---|---|
+| **P1** | `apps/web/src/app/driver/driver-client.tsx`, `driver-portal.css` | Tek dosya girdisinde `accept="application/pdf,image/..."` ile `capture="environment"` birlikteydi; düzeltme sırasında `.dp-field input` özgüllüğü gizli dosya girdilerini `width: 100%` yaparak canlı `/driver/[token]`'de `+32 px` yatay taşma oluşturdu. | **Düzeltildi** — `Dosya / galeri seç` (`PDF + görsel`, `capture: null`, `48 px`) ve `Kamerayla çek` (`yalnızca görsel`, `capture="environment"`, `48 px`) ayrıldı; `.dp-field { position: relative; }` ve `.dp-field input.dp-hidden-file` ile `320/390/430 px` canlı sürücü linkinde **`ov: 0`** doğrulandı. |
+| **P2** | `apps/web/src/features/private-workspace/documents-workspace.tsx`, `private-workspace.css` | `/app/documents` sekmeleri `role="tab"` yerine `<button aria-pressed>` kullanıyordu. | **Düzeltildi** — WAI-ARIA `role="tablist"`, `role="tab"`, `aria-selected`, `aria-controls`, `role="tabpanel"` ve `ArrowRight/ArrowLeft/Home/End` klavye gezintisi uygulandı (`design-lock` `documents` farkı `%0.03`, `api37_latest` `cmrAriaSelected: "true"`, `mobile-acceptance.spec.ts` `7/7` PASS). |
 | **P2** | `apps/web/src/app/pricing/pricing.css` | `small_phone` (`360 px`) ve `medium_phone` (`412 px`) üzerinde `/pricing` sayısal girdisinde `< 16 px` yazı boyutu (`smallFontInputs: 1`). | **Düzeltildi** — `@media (max-width: 768px)` kapsamında `font-size: 16px` uygulandı; masaüstü etkilenmedi. |
-| **P3 (not)** | `apps/web/src/app/driver/driver-client.tsx:403-405` | Dosya girdisinde `accept="application/pdf,image/jpeg,image/png,image/webp"` ile `capture="environment"` birlikte kullanılıyor; bazı Android Chrome sürümlerinde PDF seçici yerine doğrudan arka kamerayı açabilir. | Raporlandı (isteğe bağlı gelecek UX iyileştirmesi: kamera ve PDF seçiciyi ayır). |
-| **P3 (not)** | `/app/documents` | Sekme geçişleri `role="tab"` yerine `<button>` kullanıyor (`cmrOverflow: 0` doğrulandı). | Raporlandı. |
 | **Bilgi** | `medium_tablet` (`1280 dp`) | `smallInputs: 74` — masaüstü kırılımında (`> 768 px`) beklenen tasarım token boyutudur; Android Chrome bu genişlikte odak yakınlaştırması yapmaz. | Beklenen davranış. |
 
 ---

@@ -79,7 +79,13 @@ Her metrik bağımsız bir paydaya sahiptir:
 ## 6. Bilinen Sınırlamalar
 
 - `webkit-ipad-portrait` profilinde `/app/planning` geçişi sırasında WebKit, Next.js'in iptal edilen `?_rsc=` arka plan prefetch isteklerini `"due to access control checks"` olarak `pageerror` günlüğüne yazar. Hedefli WebKit `iPad (gen 7)` doğrulamasında (`direct-planning`, `jobs→planning`, `overview→planning`) `87` adet `?_rsc=` isteğinin tamamı HTTP `200`, `pageerror: 0`, `requestfailed: 0`, `httpErr: []` dönmüştür; hiçbir ağ hatası bastırılmamıştır.
-- `425` etkileşimli kontrol envanteri, `12` temsilî ana rotanın canlı DOM taramasından üretilmiştir (`190` `a`, `146` `button`, `44` `input`, `33` `select`, `12` `summary`; `3` devre dışı: `/` `Yakınlaştırmayı sıfırla`, `/app/marketplace` `Önceki`, `/app/jobs` `Planı hesapla`). DOM keşfi tek başına `425` kontrolün hepsinin tıklandığı anlamına gelmez; işlevsel kapsam `47/47` ön yüz E2E, `10/10` arka uç E2E ve `mobile-cross-browser.mjs` akış kontrolleri, kalan `35/47` rota ise `309`/`278` düzen matrisleri ve ortak bileşen (`PrivateShell`/`AccountPage`) yeniden kullanımı ile kapsanmıştır.
+- `425` etkileşimli kontrol envanteri, önceki `12` temsilî rotanın canlı DOM taramasından üretilmiştir. **Tam 55 rota taraması** (`scripts/exhaustive-functional-qa.mjs` → `docs/audits/exhaustive-functional-qa.json`) ile güncellenen net kontrol ayrımı:
+  1. **Keşfedilen kontrol (DOM, 55 rota):** **`1419`** (`1410` etkin, `9` başlangıçta devre dışı)
+  2. **İşlevsel olarak test edilen benzersiz kontrol/akış:** **`35`** (script) + **canlı `/driver/[token]` ayrılmış kamera/dosya (`320/390/430 px`, `ov: 0`)** + **`VIEWER` RBAC `403`** + **`23/23` hedefli E2E** (toplam önceki **`47/47`** ön yüz E2E + **`10/10`** arka uç E2E dahil)
+  3. **Başarılı (`PASS`):** `exhaustive-functional-qa.json` içinde **`34 / 35` PASS** (canlı sürücü linki ve `VIEWER` `403` ek doğrulamada **PASS**)
+  4. **Başarısız (`FAIL`):** **`0`**
+  5. **Engellenen (`BLOCKED`):** Script içinde `1` (`trips` uç yolu `/api/v1/trips` olarak ayrı doğrulamada çözüldü ve **PASS** verildi); dış sağlayıcılar / fiziksel iOS-Android / Google hesabı olmayan Play Store Chrome güncellemesi **BLOCKED** olarak korunmaktadır.
+  *Not: DOM keşfi tek başına `1419` kontrolün her birinin tek tek tıklandığı anlamına gelmez; paylaşılan bileşenler, tüm ana iş akışları ve canlı RBAC/sürücü kontrolleri yukarıdaki testlerle kanıtlanmıştır.*
 - `LIVE_DATA_PRODUCTION_GATE=false` ve harici ticari sağlayıcı anahtarları (`HERE`, `PTV`, canlı trafik/hava, SMS, e-posta, ödeme) kapsam dışı/kapalıdır.
 - Gerçek fiziksel iOS/Android cihaz doğrulaması henüz yapılmamıştır (**BLOCKED**).
 - `10` backend E2E testinin temiz sıralı son koşusu **`10 / 10` PASS** (`1.1 dk`, `consolidation.spec.ts` `9.3s`).

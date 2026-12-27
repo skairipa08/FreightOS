@@ -1,8 +1,8 @@
 # FreightOS project status
 
-## [MOBILE-QA-CLOSE](audits/MOBILE-ACCEPTANCE-20261227.md) · 2026-12-27
+## [FINAL MOBILE QA REMEDIATION](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md) · 2026-12-27
 
-`freightos_mobile_responsiveness_audit` dalı (taban `2826ee7`, PR incelemesine hazır; push/merge yapılmadı) üzerinde yerel masaüstü (**PASS**), emüle mobil/tablet (**PASS** — Chromium + WebKit 27.2 + Firefox 159.0) ve `DataPortabilityService` çoklu instance fencing-token düzeltmesi tamamlandı. Fiziksel iOS/Android cihaz kabulü (**BLOCKED**) ve üretim kapısı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**) ayrı tutulmaktadır.
+`freightos_mobile_responsiveness_audit` dalı (taban `2826ee7`, push/merge yapılmadı) üzerinde **5/5 Android sanal cihaz** (`small_phone`, `medium_phone`, `flagship_phone`, `medium_tablet` + **`api37_latest` Android 17 / Chrome `149.0.7827.5`**) doğrulaması tamamlandı: **`55/55` tüm uygulama rotaları** (`0 px` taşma, `0` konsol/sayfa/HTTP hatası), **`1419` keşfedilen kontrol** (`34/35` işlevsel test PASS, `0` FAIL), sürücü portalı ayrılmış kamera/dosya yükleme (`320/390/430 px`, `ov: 0`, `VIEWER` RBAC `403`), `/app/documents` WAI-ARIA `tablist`/`tab`/`tabpanel` klavye gezintisi ve `23/23` hedefli E2E (`design-lock` `0%–0.55%`) **PASS**. Fiziksel iOS/Android ve macOS/Xcode Simulator (**BLOCKED**) ile üretim kapısı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**) ayrı tutulmaktadır.
 
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 

@@ -111,10 +111,43 @@ test.describe('Mobile & Tablet Acceptance Regressions', () => {
       await expect(page.locator('.private-app[data-ready=true]')).toBeVisible();
       for (const tab of ['archive', 'cmr', 'epod', 'compliance', 'reconciliation', 'disputes', 'retention']) {
         await page.getByTestId(`docs-tab-${tab}`).click();
+        await expect(page.getByTestId(`docs-tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
+        await expect(page.getByRole('tabpanel')).toHaveAttribute('id', `docs-panel-${tab}`);
         const ov = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(ov, `${vp.width} ${tab}`).toBeLessThanOrEqual(1);
       }
     }
+  });
+
+  test('documents hub implements accessible WAI-ARIA tablist keyboard navigation', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('freightos-account-language')) localStorage.setItem('freightos-account-language', 'tr');
+      if (!localStorage.getItem('freightos-theme')) localStorage.setItem('freightos-theme', 'dark');
+    });
+    await page.goto('/app/documents');
+    await expect(page.locator('.private-app[data-ready=true]')).toBeVisible();
+    const tablist = page.getByRole('tablist');
+    await expect(tablist).toBeVisible();
+    const archiveTab = page.getByTestId('docs-tab-archive');
+    await expect(archiveTab).toHaveAttribute('role', 'tab');
+    await expect(archiveTab).toHaveAttribute('aria-selected', 'true');
+    await archiveTab.focus();
+    await page.keyboard.press('ArrowRight');
+    const cmrTab = page.getByTestId('docs-tab-cmr');
+    await expect(cmrTab).toBeFocused();
+    await expect(cmrTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'docs-tab-cmr');
+    await page.keyboard.press('End');
+    const retentionTab = page.getByTestId('docs-tab-retention');
+    await expect(retentionTab).toBeFocused();
+    await expect(retentionTab).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Home');
+    await expect(archiveTab).toBeFocused();
+    await expect(archiveTab).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowLeft');
+    await expect(retentionTab).toBeFocused();
+    await expect(retentionTab).toHaveAttribute('aria-selected', 'true');
   });
 
   test('command palette localizes empty state and respects Turkish case folding', async ({ page }) => {

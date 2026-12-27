@@ -1,5 +1,9 @@
 # Changelog
 
+## [Final Mobile QA Remediation](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md) · 2026-12-27
+
+Sürücü portalında kamera çekimi (`capture="environment"`, yalnızca görsel) ile dosya/PDF seçimi (`capture` yok, PDF + görsel) ayrıldı ve gizli dosya girdisinden kaynaklanan `+32 px` yatay taşma giderildi (`320/390/430 px` `0 px`). `/app/documents` sekmeleri WAI-ARIA `role="tablist"` / `role="tab"` / `aria-selected` / `role="tabpanel"` ve `ArrowLeft/ArrowRight/Home/End` klavye gezintisine taşındı. `api37_latest` (**Android 17 / Chrome `149.0.7827.5`**) ve `exhaustive-functional-qa.mjs` ile **55/55 tüm uygulama rotaları** (`1419` keşfedilen kontrol, `34/35` işlevsel test PASS, `0` FAIL) doğrulandı; `small_phone` RAM alt sınırı (`1536 → 2560 MB`, misafir `2468 MB`, `nproc: 2`) ve Play Store hesapsız Chrome güncelleme kısıtı belgelendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
 ## [Mobile Acceptance Final Closure](audits/MOBILE-ACCEPTANCE-20261227.md) · 2026-12-27
 
 Mobil/tablet duyarlılık, `viewport-fit=cover` / Safe Area, `66 px` tablet rayı, kaydırılabilir opak kenar çubuğu, `320 px` erişilebilir `TR/EN/DE` dil seçici, `16 px` mobil girdiler, CMR/Uyuşmazlıklar taşma düzeltmesi, Türkçe `İ/I` uyumlu komut paleti boş durumu, `/pricing` `NaN` koruması, sürücü portalı form/dosya koruması ve `DataPortabilityService.processExportJob` single-flight + monoton `attempts` fencing-token + sürümlü arşiv + stale kurtarma düzeltmesi tamamlandı. Kalıcı `tests/e2e/mobile-acceptance.spec.ts`, `scripts/mobile-cross-browser.mjs` ve kontrol matrisi eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.

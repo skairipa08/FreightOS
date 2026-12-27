@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
 import {
   allowedDocumentMimeTypeSchema,
   documentCategorySchema,
@@ -91,6 +91,7 @@ export function DocumentsHub(context: OperationContext) {
   const initialTab = paramTab && availableTabs.includes(paramTab) ? paramTab : 'archive';
 
   const [activeTab, setActiveTab] = useState<DocumentsHubTab>(initialTab);
+  const tabRefs = useRef<Partial<Record<DocumentsHubTab, HTMLButtonElement | null>>>({});
   const [invoicePrefill, setInvoicePrefill] = useState<ExtractionInvoicePrefill | null>(null);
   const [uploadPrefill, setUploadPrefill] = useState<{
     category?: DocumentCategory;
@@ -116,72 +117,101 @@ export function DocumentsHub(context: OperationContext) {
     retention: d('tabRetention'),
   };
 
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % availableTabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + availableTabs.length) % availableTabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = availableTabs.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = availableTabs[nextIndex]!;
+    setActiveTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  }
+
   return (
     <section className="docs-workspace" data-testid="documents-hub">
       <PageHeader title={d('documentsHub')} description={d('documentsHubDesc')} />
-      <nav className="finance-tabs docs-tabs" aria-label={d('documentsHub')}>
-        {availableTabs.map(tab => (
-          <Button
-            key={tab}
-            type="button"
-            className={activeTab === tab ? '' : 'secondary'}
-            aria-pressed={activeTab === tab}
-            data-testid={`docs-tab-${tab}`}
-            onClick={() => setActiveTab(tab)}
-          >
-            {tabLabels[tab]}
-          </Button>
-        ))}
-      </nav>
+      <div className="finance-tabs docs-tabs" role="tablist" aria-label={d('documentsHub')} aria-orientation="horizontal">
+        {availableTabs.map((tab, index) => {
+          const selected = activeTab === tab;
+          return (
+            <Button
+              key={tab}
+              ref={el => { tabRefs.current[tab] = el; }}
+              id={`docs-tab-${tab}`}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={`docs-panel-${tab}`}
+              tabIndex={selected ? 0 : -1}
+              className={selected ? '' : 'secondary'}
+              data-testid={`docs-tab-${tab}`}
+              onClick={() => setActiveTab(tab)}
+              onKeyDown={event => handleTabKeyDown(event, index)}
+            >
+              {tabLabels[tab]}
+            </Button>
+          );
+        })}
+      </div>
 
-      {activeTab === 'archive' && (
-        <DocumentsArchivePanel
-          {...context}
-          initialUploadPrefill={uploadPrefill}
-          clearUploadPrefill={() => setUploadPrefill(null)}
-          onCreateInvoiceFromExtraction={prefill => {
-            setInvoicePrefill(prefill);
-            setActiveTab('reconciliation');
-          }}
-        />
-      )}
-      {activeTab === 'cmr' && <CmrWorkspace {...context} initialTripId={paramTripId} />}
-      {activeTab === 'epod' && <EpodPanel {...context} initialTripId={paramTripId} />}
-      {activeTab === 'compliance' && (
-        <ComplianceRulesPanel
-          {...context}
-          onQuickUpload={item => {
-            const entityKind: DocumentEntityKind =
-              item.scopeKind === 'VEHICLE' ? 'VEHICLE'
-                : item.scopeKind === 'TRAILER' ? 'TRAILER'
-                  : item.scopeKind === 'DRIVER' ? 'DRIVER'
-                    : item.scopeKind === 'FREIGHT' ? 'FREIGHT'
-                      : 'ORGANIZATION';
-            setUploadPrefill({
-              category: item.requiredCategory,
-              entityKind,
-              entityId: item.targetEntityId ?? undefined,
-            });
-            setActiveTab('archive');
-          }}
-        />
-      )}
-      {activeTab === 'reconciliation' && canFinanceRead && (
-        <ReconciliationDisputesPanel
-          {...context}
-          mode="invoices"
-          initialTripId={paramTripId}
-          prefillInvoice={invoicePrefill}
-        />
-      )}
-      {activeTab === 'disputes' && (
-        <ReconciliationDisputesPanel
-          {...context}
-          mode="disputes"
-          initialTripId={paramTripId}
-        />
-      )}
-      {activeTab === 'retention' && <RetentionPoliciesPanel {...context} />}
+      <div
+        role="tabpanel"
+        id={`docs-panel-${activeTab}`}
+        aria-labelledby={`docs-tab-${activeTab}`}
+        tabIndex={0}
+      >
+        {activeTab === 'archive' && (
+          <DocumentsArchivePanel
+            {...context}
+            initialUploadPrefill={uploadPrefill}
+            clearUploadPrefill={() => setUploadPrefill(null)}
+            onCreateInvoiceFromExtraction={prefill => {
+              setInvoicePrefill(prefill);
+              setActiveTab('reconciliation');
+            }}
+          />
+        )}
+        {activeTab === 'cmr' && <CmrWorkspace {...context} initialTripId={paramTripId} />}
+        {activeTab === 'epod' && <EpodPanel {...context} initialTripId={paramTripId} />}
+        {activeTab === 'compliance' && (
+          <ComplianceRulesPanel
+            {...context}
+            onQuickUpload={item => {
+              const entityKind: DocumentEntityKind =
+                item.scopeKind === 'VEHICLE' ? 'VEHICLE'
+                  : item.scopeKind === 'TRAILER' ? 'TRAILER'
+                    : item.scopeKind === 'DRIVER' ? 'DRIVER'
+                      : item.scopeKind === 'FREIGHT' ? 'FREIGHT'
+                        : 'ORGANIZATION';
+              setUploadPrefill({
+                category: item.requiredCategory,
+                entityKind,
+                entityId: item.targetEntityId ?? undefined,
+              });
+              setActiveTab('archive');
+            }}
+          />
+        )}
+        {activeTab === 'reconciliation' && canFinanceRead && (
+          <ReconciliationDisputesPanel
+            {...context}
+            mode="invoices"
+            initialTripId={paramTripId}
+            prefillInvoice={invoicePrefill}
+          />
+        )}
+        {activeTab === 'disputes' && (
+          <ReconciliationDisputesPanel
+            {...context}
+            mode="disputes"
+            initialTripId={paramTripId}
+          />
+        )}
+        {activeTab === 'retention' && <RetentionPoliciesPanel {...context} />}
+      </div>
     </section>
   );
 }

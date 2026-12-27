@@ -1,8 +1,8 @@
 # Özellik durumu
 
-## [MOBILE-QA-CLOSE](audits/MOBILE-ACCEPTANCE-20261227.md) · 2026-12-27
+## [FINAL MOBILE QA REMEDIATION](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md) · 2026-12-27
 
-NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Mobil/tablet uyumluluk (`viewport-fit=cover`, Safe Area, `66 px` tablet rayı, kaydırılabilir opak kenar çubuğu + son öğe erişimi, `320 px` `TR/EN/DE` rozeti, `16 px` girdiler, CMR/Uyuşmazlıklar `0 px`, `.ops-hub` `44 px`, `command-palette` TR `İ/I` ve boş durum, `/pricing` `NaN`/çevrimdışı hata kurtarma, sürücü portalı form/dosya koruması) ve `DataPortabilityService` monoton `attempts` fencing-token + sürümlü `${job.id}-a${expectedAttempt}.zip` düzeltmesi doğrulandı. Temiz `freightos_test:5434` (PostGIS 17.5/3.5.2): **19/19** entegrasyon, **10/10** backend E2E, **47/47** frontend E2E, **187/187** unit + `format-tr` **1/1**, **105/106** çapraz tarayıcı (WebKit iPad `?_rsc=` prefetch abort uyarısı hariç 106/106 düzen/işlev PASS). Fiziksel iOS/Android testi **BLOCKED**.
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). **55/55** uygulama rotası (`exhaustive-functional-qa.json`: `1419` keşfedilen kontrol, `1410` etkin, `9` devre dışı, `34/35` işlevsel test PASS, `0` FAIL; canlı `/driver/[token]` ve `VIEWER` `403` ayrı doğrulamada PASS). **5 Android AVD** (`small_phone` API 36.1 / Chrome 134, `medium_phone` API 36 / Chrome 133, `flagship_phone` API 35 / Chrome 124, `medium_tablet` API 35 / Chrome 124, **`api37_latest` Android 17 / Chrome `149.0.7827.5` `55/55` rota**). Düzeltmeler: sürücü portalı ayrılmış kamera/dosya yükleme + `.dp-field input.dp-hidden-file` `0 px` taşma düzeltmesi, `/app/documents` WAI-ARIA `tablist`/`tab`/`tabpanel` klavye gezintisi ve `/pricing` `< 768 px` `16 px` girdi fontu. `web build` (`56/56`), `typecheck`, `lint`, `23/23` hedefli E2E (`design-lock` `0%–0.55%`, `mobile-acceptance` `7/7`), önceki `19/19` temiz DB entegrasyon ve `187/187` unit PASS. Fiziksel iOS/Android ve Apple Simulator **BLOCKED**.
 
 ## [SPRINT-FIX-04](audits/SPRINT-FIX-04-20261221.md) · 2026-12-21
 

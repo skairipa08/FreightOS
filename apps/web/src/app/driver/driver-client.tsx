@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   DriverLinkEventType,
   DriverPortalSessionState,
@@ -81,6 +81,8 @@ export function DriverPortalClient({ token }: { token: string }) {
   const [note, setNote] = useState('');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [uploadCategory, setUploadCategory] = useState<DriverPortalUploadCategory>('UNLOADING_PHOTO');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const [recipientName, setRecipientName] = useState('');
   const [deliveryStatus, setDeliveryStatus] = useState<'DELIVERED_CLEAN' | 'DELIVERED_WITH_RESERVATIONS' | 'PARTIAL_DELIVERY' | 'REFUSED'>('DELIVERED_CLEAN');
   const [reservations, setReservations] = useState('');
@@ -397,20 +399,58 @@ export function DriverPortalClient({ token }: { token: string }) {
                   <option value="OTHER">Diğer operasyon belgesi</option>
                 </select>
               </label>
-              <label className="dp-field">
-                <span>Dosya seç (PDF, JPG, PNG, WEBP — en fazla 5 MB)</span>
+              <div className="dp-field">
+                <span>Belge veya fotoğraf yükle (PDF, JPG, PNG, WEBP — en fazla 5 MB)</span>
+                <div className="dp-upload-actions">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="dp-action-btn secondary"
+                    data-testid="driver-pick-file"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Dosya / galeri seç
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="dp-action-btn"
+                    data-testid="driver-capture-camera"
+                    onClick={() => cameraInputRef.current?.click()}
+                  >
+                    Kamerayla çek
+                  </button>
+                </div>
                 <input
+                  ref={fileInputRef}
                   type="file"
                   accept="application/pdf,image/jpeg,image/png,image/webp"
-                  capture="environment"
                   disabled={busy}
+                  className="dp-hidden-file"
+                  aria-label="Dosya veya galeri seç (PDF, JPG, PNG, WEBP)"
+                  data-testid="driver-file-input"
                   onChange={e => {
                     const file = e.target.files?.[0];
                     e.currentTarget.value = '';
                     void handleFileUpload(file);
                   }}
                 />
-              </label>
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                  disabled={busy}
+                  className="dp-hidden-file"
+                  aria-label="Kamerayla fotoğraf çek"
+                  data-testid="driver-camera-input"
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    e.currentTarget.value = '';
+                    void handleFileUpload(file);
+                  }}
+                />
+              </div>
               {session.documents.length > 0 && (
                 <ul className="dp-timeline">
                   {session.documents.map(doc => (
