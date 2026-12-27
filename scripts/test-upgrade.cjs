@@ -123,7 +123,7 @@ async function cleanInstall() {
     const corrIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
     assert.equal(corrIdx.length, 1);
-    console.log('Tüm 48 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks ve düzeltme bağlantıları doğrulandı.');
+    console.log('Tüm 49 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
   });
 }
 
@@ -373,15 +373,16 @@ async function verify() {
     mkdirSync(join(mScratch, 'migrations'));
     cpSync(join(source, 'schema.prisma'), join(mScratch, 'schema.prisma'));
     cpSync(join(source, 'migrations', 'migration_lock.toml'), join(mScratch, 'migrations', 'migration_lock.toml'));
-    const financeThree = new Set([
+    const financeMigrations = new Set([
       '202612260001_finance_intelligence_center',
       '202612260002_invoice_payments_ledger',
       '202612260003_invitation_role_accountant',
       '202612310002_value_ledger_active_unique',
       '202612310003_trusted_baseline_and_corrections',
+      '202612310004_payment_refunds_and_legacy_source',
     ]);
     const allDirs = readdirSync(join(source, 'migrations'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort();
-    for (const m of allDirs.filter(name => !financeThree.has(name))) {
+    for (const m of allDirs.filter(name => !financeMigrations.has(name))) {
       cpSync(join(source, 'migrations', m), join(mScratch, 'migrations', m), { recursive: true });
     }
     deploy(url, join(mScratch, 'schema.prisma'));
@@ -391,13 +392,14 @@ async function verify() {
     await mDb.organization.create({ data: { id: orgId, name: 'Main43 Historical Org', currency: 'EUR' } });
     await mDb.organizationMembership.create({ data: { userId, organizationId: orgId, role: 'OWNER' } });
 
-    // Apply all 5 Finance Intelligence Center migrations on top of main's 43 migrations!
-    for (const m of financeThree) {
+    // Apply all 6 Finance Intelligence Center migrations on top of main's 43 migrations!
+    for (const m of financeMigrations) {
       cpSync(join(source, 'migrations', m), join(mScratch, 'migrations', m), { recursive: true });
     }
     deploy(url, join(mScratch, 'schema.prisma'));
     assert.equal((await mDb.organization.findUniqueOrThrow({ where: { id: orgId } })).name, 'Main43 Historical Org');
     assert.equal(await mDb.documentInvoicePayment.count(), 0);
+    assert.equal(await mDb.documentInvoicePaymentRefund.count(), 0);
     assert.equal(await mDb.valueLedgerEvent.count(), 0);
     const vlIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'ValueLedgerEvent_active_org_dedupe_uidx'`;
@@ -405,7 +407,10 @@ async function verify() {
     const corrIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
     assert.equal(corrIdx.length, 1);
-    console.log('origin/main (43 migration) -> Finance Intelligence Center (48 migration) yükseltmesi başarılı.');
+    const rfIdx = await mDb.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+      AND indexname = 'DocumentInvoicePaymentRefund_organizationId_requestKey_key'`;
+    assert.equal(rfIdx.length, 1);
+    console.log('origin/main (43 migration) -> Finance Intelligence Center (49 migration) yükseltmesi başarılı.');
   });
 }
 

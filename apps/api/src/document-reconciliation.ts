@@ -10,12 +10,15 @@ import type {
   CreateDocumentInvoiceInput,
   DocumentExtractionFieldView,
   DocumentExtractionJobView,
+  DocumentInvoicePaymentRefundView,
   DocumentInvoiceView,
   EstimatedVsActualComparison,
   InvoiceAllocationInput,
   InvoiceTripAllocationView,
   RecordInvoicePaymentInput,
+  RecordInvoicePaymentRefundInput,
   ReconcileInvoiceInput,
+  ResolveLegacyPaymentInput,
   StartExtractionInput,
   VoidInvoiceInput,
 } from '@freightos/contracts';
@@ -32,6 +35,7 @@ import {
   type DocumentExtractionField,
   type DocumentExtractionJob,
   type DocumentInvoice,
+  type DocumentInvoicePaymentRefund,
   type InvoiceTripAllocation,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -111,9 +115,25 @@ function serializeAllocation(row: InvoiceTripAllocation): InvoiceTripAllocationV
   };
 }
 
+function serializeRefund(row: DocumentInvoicePaymentRefund): DocumentInvoicePaymentRefundView {
+  return {
+    id: row.id,
+    invoiceId: row.invoiceId,
+    paymentId: row.paymentId,
+    amount: row.amount.toFixed(2),
+    currency: row.currency as DocumentInvoicePaymentRefundView['currency'],
+    refundedOn: row.refundedOn.toISOString().slice(0, 10),
+    reason: row.reason,
+    proofDocumentId: row.proofDocumentId,
+    recordedById: row.recordedById,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
 function serializeInvoice(
   row: DocumentInvoice & { allocations?: InvoiceTripAllocation[] },
   balance?: { creditedGross: ReturnType<typeof decimal>; effectiveGross: ReturnType<typeof decimal>; outstanding: ReturnType<typeof decimal> },
+  legacyUndatedPaid?: ReturnType<typeof decimal>,
 ): DocumentInvoiceView {
   return {
     id: row.id,
@@ -136,6 +156,7 @@ function serializeInvoice(
     fxRate: row.fxRate ? row.fxRate.toString() : null,
     paymentStatus: row.paymentStatus,
     paidAmount: row.paidAmount.toFixed(2),
+    ...(legacyUndatedPaid !== undefined ? { legacyUndatedPaidAmount: legacyUndatedPaid.toFixed(2) } : {}),
     creditedAmount: balance ? balance.creditedGross.toFixed(2) : undefined,
     netPayableGrossAmount: balance ? balance.effectiveGross.toFixed(2) : undefined,
     outstandingAmount: balance ? balance.outstanding.toFixed(2) : undefined,
@@ -335,7 +356,7 @@ export class DocumentReconciliationService {
 
   async listInvoices(request: ApiRequest) {
     const scope = request.scope!;
-    const [rows, activeCreditNotes] = await Promise.all([
+    const [rows, activeCreditNotes, activePayments] = await Promise.all([
       this.store.db.documentInvoice.findMany({
         where: this.store.scoped(request),
         orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
@@ -346,10 +367,23 @@ export class DocumentReconciliationService {
         where: { organizationId: scope.organizationId, status: 'ACTIVE', isCreditNote: true },
         select: { originalInvoiceId: true, status: true, direction: true, currency: true, grossAmount: true, isCreditNote: true },
       }),
+      this.store.db.documentInvoicePayment.findMany({
+        where: { organizationId: scope.organizationId, reversedAt: null },
+        select: { invoiceId: true, amount: true, refunds: { select: { amount: true } } },
+      }),
     ]);
+    const netDatedByInvoice = new Map<string, ReturnType<typeof decimal>>();
+    for (const p of activePayments) {
+      const refunded = p.refunds.reduce((s, rf) => s.add(rf.amount.toString()), decimal(0));
+      const net = decimal(p.amount.toString()).sub(refunded);
+      netDatedByInvoice.set(p.invoiceId, (netDatedByInvoice.get(p.invoiceId) ?? decimal(0)).add(net));
+    }
     return rows.map(row => {
-      const bal = computeCorrectedInvoiceBalance(row, activeCreditNotes);
-      return serializeInvoice(row, bal);
+      const netDated = netDatedByInvoice.get(row.id) ?? decimal(0);
+      const storedPaid = decimal(row.paidAmount.toString());
+      const legacyUndated = row.isCreditNote ? decimal(0) : storedPaid.gt(netDated) ? storedPaid.sub(netDated) : decimal(0);
+      const bal = computeCorrectedInvoiceBalance(row, activeCreditNotes, netDated);
+      return serializeInvoice(row, bal, legacyUndated);
     });
   }
 
@@ -667,13 +701,24 @@ export class DocumentReconciliationService {
             }
             const activePaymentsOnOrig = await tx.documentInvoicePayment.findMany({
               where: { organizationId, invoiceId: orig.id, reversedAt: null },
-              select: { id: true, amount: true },
+              select: { id: true, amount: true, refunds: { select: { amount: true } } },
             });
-            const activePaymentsSum = activePaymentsOnOrig.reduce((s, p) => s.add(p.amount.toString()), decimal(0));
-            if (decimal(orig.paidAmount.toString()).gt(0) || activePaymentsSum.gt(0)) {
+            const netActivePaymentsSum = activePaymentsOnOrig.reduce((s, p) => {
+              const refunded = p.refunds.reduce((rs, rf) => rs.add(rf.amount.toString()), decimal(0));
+              return s.add(decimal(p.amount.toString()).sub(refunded));
+            }, decimal(0));
+            const origPaid = decimal(orig.paidAmount.toString());
+            const legacyUndatedPaid = origPaid.gt(netActivePaymentsSum) ? origPaid.sub(netActivePaymentsSum) : decimal(0);
+            if (legacyUndatedPaid.gt(0)) {
+              operationConflict(
+                'ORIGINAL_INVOICE_HAS_LEGACY_UNDATED_PAYMENTS',
+                'Orijinal faturada tarihi/kanıtı eksik geçmiş ödeme bakiyesi mevcut. Yenileme öncesi POST /api/v1/finance/invoices/:id/legacy-payments/resolve ile gerçek tarih ve kanıt belgesiyle çözümleyin.',
+              );
+            }
+            if (origPaid.gt(0) || netActivePaymentsSum.gt(0)) {
               operationConflict(
                 'ORIGINAL_INVOICE_HAS_PAYMENTS',
-                'Ödemesi bulunan iptal edilmiş fatura, ödeme ters kaydı/iade tamamlanmadan yenileme faturası ile değiştirilemez (sessiz ödeme kaybı veya mükerrer borç engeli).',
+                'Ödemesi tam iade edilmemiş iptal faturası yenileme faturası ile değiştirilemez (kısmi iade yetersizdir; tam nakit iadesi veya hatalı kayıt ters kaydı gerekir).',
               );
             }
             const existingRepl = await tx.documentInvoice.findFirst({
@@ -1007,17 +1052,17 @@ export class DocumentReconciliationService {
         const [existingPaymentRows, activeCreditNotes] = await Promise.all([
           tx.documentInvoicePayment.findMany({
             where: { organizationId, invoiceId: invoice.id, reversedAt: null },
-            select: { amount: true },
+            select: { amount: true, refunds: { select: { amount: true } } },
           }),
           tx.documentInvoice.findMany({
             where: { organizationId, originalInvoiceId: invoice.id, isCreditNote: true, status: 'ACTIVE' },
             select: { originalInvoiceId: true, status: true, direction: true, currency: true, grossAmount: true, isCreditNote: true },
           }),
         ]);
-        const ledgerSumBefore = existingPaymentRows.reduce(
-          (sum, row) => sum.add(row.amount.toString()),
-          decimal(0),
-        );
+        const ledgerSumBefore = existingPaymentRows.reduce((sum, row) => {
+          const refunded = row.refunds.reduce((rs, rf) => rs.add(rf.amount.toString()), decimal(0));
+          return sum.add(decimal(row.amount.toString()).sub(refunded));
+        }, decimal(0));
         const legacyUndatedPaid = decimal(invoice.paidAmount.toString()).gt(ledgerSumBefore)
           ? decimal(invoice.paidAmount.toString()).sub(ledgerSumBefore)
           : decimal(0);
@@ -1113,20 +1158,343 @@ export class DocumentReconciliationService {
     if (!invoice) throw new NotFoundException();
     const rows = await this.store.db.documentInvoicePayment.findMany({
       where: { organizationId: scope.organizationId, invoiceId },
+      include: { refunds: { orderBy: [{ refundedOn: 'desc' }, { createdAt: 'desc' }] } },
       orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }],
     });
-    return rows.map(r => ({
-      id: r.id,
-      invoiceId: r.invoiceId,
-      amount: r.amount.toFixed(2),
-      currency: r.currency,
-      paidOn: r.paidOn.toISOString().slice(0, 10),
-      proofDocumentId: r.proofDocumentId,
-      note: r.note,
-      reversedAt: r.reversedAt?.toISOString() ?? null,
-      reversalReason: r.reversalReason,
-      createdAt: r.createdAt.toISOString(),
-    }));
+    return rows.map(r => {
+      const refunded = r.refunds.reduce((s, rf) => s.add(rf.amount.toString()), decimal(0));
+      const netPaid = r.reversedAt ? decimal(0) : decimal(r.amount.toString()).sub(refunded);
+      return {
+        id: r.id,
+        invoiceId: r.invoiceId,
+        amount: r.amount.toFixed(2),
+        currency: r.currency,
+        paidOn: r.paidOn.toISOString().slice(0, 10),
+        proofDocumentId: r.proofDocumentId,
+        note: r.note,
+        sourceKind: r.sourceKind as 'PAYMENT' | 'LEGACY_RESOLVED',
+        refundedAmount: refunded.toFixed(2),
+        netPaidAmount: netPaid.toFixed(2),
+        refunds: r.refunds.map(serializeRefund),
+        reversedAt: r.reversedAt?.toISOString() ?? null,
+        reversalReason: r.reversalReason,
+        createdAt: r.createdAt.toISOString(),
+      };
+    });
+  }
+
+  async listPaymentRefunds(request: ApiRequest, invoiceId: string, paymentId: string) {
+    const scope = request.scope!;
+    const payment = await this.store.db.documentInvoicePayment.findFirst({
+      where: { organizationId: scope.organizationId, invoiceId, id: paymentId },
+      select: { id: true },
+    });
+    if (!payment) throw new NotFoundException();
+    const rows = await this.store.db.documentInvoicePaymentRefund.findMany({
+      where: { organizationId: scope.organizationId, invoiceId, paymentId },
+      orderBy: [{ refundedOn: 'desc' }, { createdAt: 'desc' }],
+    });
+    return rows.map(serializeRefund);
+  }
+
+  async recordPaymentRefund(
+    request: ApiRequest,
+    invoiceId: string,
+    paymentId: string,
+    input: RecordInvoicePaymentRefundInput,
+  ) {
+    const orgId = request.scope!.organizationId;
+    try {
+      return await this.store.write(request, 'finance-correct', async (tx, organizationId) => {
+        const existingKey = await tx.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId,
+              scope: 'INVOICE_PAYMENT_REFUND',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingKey) {
+          if (existingKey.resourceId !== paymentId) {
+            operationConflict('REFUND_REQUEST_KEY_MISMATCH', 'İade istek anahtarı başka bir ödemede kullanıldı.');
+          }
+          const existingRefund = await tx.documentInvoicePaymentRefund.findUniqueOrThrow({
+            where: { organizationId_requestKey: { organizationId, requestKey: input.requestKey } },
+          });
+          return serializeRefund(existingRefund);
+        }
+
+        // Serialize concurrent refund/reversal/payment mutations on the same invoice.
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "DocumentInvoice"
+          WHERE "id" = ${invoiceId}::uuid AND "organizationId" = ${organizationId}::uuid
+          FOR UPDATE
+        `;
+        if (locked.length === 0) throw new NotFoundException();
+
+        const invoice = await tx.documentInvoice.findUnique({
+          where: { organizationId_id: { organizationId, id: invoiceId } },
+        });
+        if (!invoice) throw new NotFoundException();
+        this.assertInvoiceWritePermissions(request, invoice.direction, []);
+        if (invoice.isCreditNote) {
+          operationConflict('CREDIT_NOTE_CANNOT_BE_REFUNDED', 'Alacak dekontuna doğrudan nakit iadesi kaydedilemez.');
+        }
+
+        const payment = await tx.documentInvoicePayment.findFirst({
+          where: { organizationId, invoiceId, id: paymentId },
+          include: { refunds: true },
+        });
+        if (!payment) throw new NotFoundException();
+        if (payment.reversedAt) {
+          operationConflict('PAYMENT_ALREADY_REVERSED', 'Hatalı kayıt olarak terslenmiş ödemeye nakit iadesi kaydedilemez.');
+        }
+        if (input.currency && input.currency !== payment.currency) {
+          operationConflict('REFUND_CURRENCY_MISMATCH', 'İade para birimi orijinal ödeme para birimiyle birebir eşleşmelidir.');
+        }
+
+        const refundAmt = decimal(input.amount);
+        if (refundAmt.lte(0)) {
+          operationConflict('INVALID_REFUND_AMOUNT', 'İade tutarı sıfırdan büyük olmalıdır.');
+        }
+        if (input.proofDocumentId) {
+          const proofDoc = await tx.document.findUnique({
+            where: { organizationId_id: { organizationId, id: input.proofDocumentId } },
+            select: { id: true, status: true },
+          });
+          if (!proofDoc) throw new NotFoundException();
+          if (proofDoc.status !== 'ACTIVE') {
+            operationConflict('REFUND_PROOF_NOT_ACTIVE', 'İade kanıt belgesi aktif değil.');
+          }
+        }
+
+        const priorRefundedOnPayment = payment.refunds.reduce((s, r) => s.add(r.amount.toString()), decimal(0));
+        if (priorRefundedOnPayment.add(refundAmt).gt(decimal(payment.amount.toString()))) {
+          operationConflict('REFUND_EXCEEDS_PAYMENT', 'Kümülatif iade tutarı orijinal ödeme tutarını aşamaz.');
+        }
+
+        const [allActivePayments, activeCreditNotes] = await Promise.all([
+          tx.documentInvoicePayment.findMany({
+            where: { organizationId, invoiceId, reversedAt: null },
+            select: { amount: true, refunds: { select: { amount: true } } },
+          }),
+          tx.documentInvoice.findMany({
+            where: { organizationId, originalInvoiceId: invoice.id, isCreditNote: true, status: 'ACTIVE' },
+            select: { originalInvoiceId: true, status: true, direction: true, currency: true, grossAmount: true, isCreditNote: true },
+          }),
+        ]);
+        const netDatedBefore = allActivePayments.reduce((s, p) => {
+          const rfSum = p.refunds.reduce((rs, rf) => rs.add(rf.amount.toString()), decimal(0));
+          return s.add(decimal(p.amount.toString()).sub(rfSum));
+        }, decimal(0));
+        const storedPaid = decimal(invoice.paidAmount.toString());
+        const legacyUndatedPaid = storedPaid.gt(netDatedBefore) ? storedPaid.sub(netDatedBefore) : decimal(0);
+
+        await tx.documentIdempotencyKey.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            scope: 'INVOICE_PAYMENT_REFUND',
+            requestKey: input.requestKey,
+            resourceId: payment.id,
+          },
+        });
+
+        const refund = await tx.documentInvoicePaymentRefund.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            invoiceId: invoice.id,
+            paymentId: payment.id,
+            requestKey: input.requestKey,
+            amount: refundAmt.toFixed(4),
+            currency: payment.currency,
+            refundedOn: new Date(`${input.refundedOn}T00:00:00Z`),
+            reason: input.reason.slice(0, 240),
+            proofDocumentId: input.proofDocumentId ?? null,
+            recordedById: request.scope!.userId,
+          },
+        });
+
+        // Update unreimbursed paidAmount while keeping the original DocumentInvoicePayment untouched!
+        const nextNetPaid = legacyUndatedPaid.add(netDatedBefore.sub(refundAmt));
+        const bal = computeCorrectedInvoiceBalance(invoice, activeCreditNotes, nextNetPaid);
+        const nextStatus = computeInvoicePaymentStatus({
+          grossAmount: bal.effectiveGross.toFixed(4),
+          paidAmount: nextNetPaid.toFixed(4),
+          dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
+          todayUtc: input.refundedOn,
+        });
+        await tx.documentInvoice.update({
+          where: { id: invoice.id },
+          data: {
+            paidAmount: nextNetPaid.toFixed(4),
+            paymentStatus: nextStatus,
+          },
+        });
+        await this.audit.record(request, 'INVOICE_PAYMENT_REFUNDED', { resourceId: refund.id }, tx);
+        return serializeRefund(refund);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existingKey = await this.store.db.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId: orgId,
+              scope: 'INVOICE_PAYMENT_REFUND',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingKey) {
+          if (existingKey.resourceId !== paymentId) {
+            operationConflict('REFUND_REQUEST_KEY_MISMATCH', 'İade istek anahtarı başka bir ödemede kullanıldı.');
+          }
+          const existingRefund = await this.store.db.documentInvoicePaymentRefund.findUniqueOrThrow({
+            where: { organizationId_requestKey: { organizationId: orgId, requestKey: input.requestKey } },
+          });
+          return serializeRefund(existingRefund);
+        }
+      }
+      throw error;
+    }
+  }
+
+  async resolveLegacyPayment(request: ApiRequest, invoiceId: string, input: ResolveLegacyPaymentInput) {
+    const orgId = request.scope!.organizationId;
+    try {
+      return await this.store.write(request, 'finance-correct', async (tx, organizationId) => {
+        const existingKey = await tx.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId,
+              scope: 'INVOICE_LEGACY_RESOLVE',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingKey) {
+          if (existingKey.resourceId !== invoiceId) {
+            operationConflict('LEGACY_RESOLVE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir faturada kullanıldı.');
+          }
+          const existingInv = await tx.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(existingInv);
+        }
+
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "DocumentInvoice"
+          WHERE "id" = ${invoiceId}::uuid AND "organizationId" = ${organizationId}::uuid
+          FOR UPDATE
+        `;
+        if (locked.length === 0) throw new NotFoundException();
+
+        const invoice = await tx.documentInvoice.findUnique({
+          where: { organizationId_id: { organizationId, id: invoiceId } },
+          include: { allocations: true },
+        });
+        if (!invoice) throw new NotFoundException();
+        this.assertInvoiceWritePermissions(request, invoice.direction, []);
+        if (invoice.isCreditNote) {
+          operationConflict('CREDIT_NOTE_NO_LEGACY_PAYMENT', 'Alacak dekontunda geçmiş ödeme çözümlemesi yapılamaz.');
+        }
+
+        const proofDoc = await tx.document.findUnique({
+          where: { organizationId_id: { organizationId, id: input.proofDocumentId } },
+          select: { id: true, status: true },
+        });
+        if (!proofDoc) throw new NotFoundException();
+        if (proofDoc.status !== 'ACTIVE') {
+          operationConflict('LEGACY_PAYMENT_PROOF_NOT_ACTIVE', 'Geçmiş ödeme çözümlemesi için aktif bir kanıt belgesi zorunludur.');
+        }
+
+        const amt = decimal(input.amount);
+        if (amt.lte(0)) {
+          operationConflict('INVALID_PAYMENT_AMOUNT', 'Çözümlenen ödeme tutarı sıfırdan büyük olmalıdır.');
+        }
+
+        const [activePayments, activeCreditNotes] = await Promise.all([
+          tx.documentInvoicePayment.findMany({
+            where: { organizationId, invoiceId, reversedAt: null },
+            select: { amount: true, refunds: { select: { amount: true } } },
+          }),
+          tx.documentInvoice.findMany({
+            where: { organizationId, originalInvoiceId: invoice.id, isCreditNote: true, status: 'ACTIVE' },
+            select: { originalInvoiceId: true, status: true, direction: true, currency: true, grossAmount: true, isCreditNote: true },
+          }),
+        ]);
+        const netDated = activePayments.reduce((s, p) => {
+          const rfSum = p.refunds.reduce((rs, rf) => rs.add(rf.amount.toString()), decimal(0));
+          return s.add(decimal(p.amount.toString()).sub(rfSum));
+        }, decimal(0));
+        const storedPaid = decimal(invoice.paidAmount.toString());
+        const legacyUndatedPaid = storedPaid.gt(netDated) ? storedPaid.sub(netDated) : decimal(0);
+        if (legacyUndatedPaid.lte(0)) {
+          operationConflict('NO_LEGACY_UNDATED_PAYMENT', 'Bu faturada tarihi eksik geçmiş ödeme bakiyesi bulunmuyor.');
+        }
+        if (amt.gt(legacyUndatedPaid)) {
+          operationConflict('LEGACY_RESOLUTION_EXCEEDS_UNDATED', 'Çözümlenen tutar mevcut tarihsiz geçmiş ödeme bakiyesini aşamaz.');
+        }
+
+        await tx.documentIdempotencyKey.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            scope: 'INVOICE_LEGACY_RESOLVE',
+            requestKey: input.requestKey,
+            resourceId: invoice.id,
+          },
+        });
+
+        // Insert a dated, evidenced DocumentInvoicePayment WITHOUT resetting or altering invoice.paidAmount!
+        await tx.documentInvoicePayment.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            invoiceId: invoice.id,
+            requestKey: input.requestKey,
+            amount: amt.toFixed(4),
+            currency: invoice.currency,
+            paidOn: new Date(`${input.paidOn}T00:00:00Z`),
+            proofDocumentId: input.proofDocumentId,
+            note: input.note.slice(0, 240),
+            sourceKind: 'LEGACY_RESOLVED',
+            recordedById: request.scope!.userId,
+          },
+        });
+
+        await this.audit.record(request, 'INVOICE_LEGACY_PAYMENT_RESOLVED', { resourceId: invoice.id }, tx);
+        const remainingLegacy = legacyUndatedPaid.sub(amt);
+        const bal = computeCorrectedInvoiceBalance(invoice, activeCreditNotes, netDated.add(amt));
+        return serializeInvoice(invoice, bal, remainingLegacy);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existingKey = await this.store.db.documentIdempotencyKey.findUnique({
+          where: {
+            organizationId_scope_requestKey: {
+              organizationId: orgId,
+              scope: 'INVOICE_LEGACY_RESOLVE',
+              requestKey: input.requestKey,
+            },
+          },
+        });
+        if (existingKey) {
+          if (existingKey.resourceId !== invoiceId) {
+            operationConflict('LEGACY_RESOLVE_REQUEST_KEY_MISMATCH', 'İstek anahtarı başka bir faturada kullanıldı.');
+          }
+          const existingInv = await this.store.db.documentInvoice.findUniqueOrThrow({
+            where: { id: invoiceId },
+            include: { allocations: true },
+          });
+          return serializeInvoice(existingInv);
+        }
+      }
+      throw error;
+    }
   }
 
   async reversePayment(request: ApiRequest, invoiceId: string, paymentId: string, reason: string) {
@@ -1145,18 +1513,27 @@ export class DocumentReconciliationService {
       if (!invoice) throw new NotFoundException();
       const payment = await tx.documentInvoicePayment.findFirst({
         where: { organizationId, invoiceId, id: paymentId },
+        include: { refunds: { select: { id: true } } },
       });
       if (!payment) throw new NotFoundException();
       if (payment.reversedAt) return serializeInvoice(invoice);
+      if (payment.refunds.length > 0) {
+        operationConflict(
+          'PAYMENT_HAS_REFUNDS',
+          'Gerçek nakit iadesi kaydedilmiş bir ödeme hatalı kayıt olarak terslenemez; orijinal nakit çıkışı ve iade girişi birlikte korunmalıdır.',
+        );
+      }
 
       const allActiveBefore = await tx.documentInvoicePayment.findMany({
         where: { organizationId, invoiceId, reversedAt: null },
-        select: { id: true, amount: true },
+        select: { id: true, amount: true, refunds: { select: { amount: true } } },
       });
-      const sumBefore = allActiveBefore.reduce((s, r) => s.add(r.amount.toString()), decimal(0));
-      const legacyUndatedPaid = decimal(invoice.paidAmount.toString()).gt(sumBefore)
-        ? decimal(invoice.paidAmount.toString()).sub(sumBefore)
-        : decimal(0);
+      const netSumBefore = allActiveBefore.reduce((s, r) => {
+        const rfSum = r.refunds.reduce((rs, rf) => rs.add(rf.amount.toString()), decimal(0));
+        return s.add(decimal(r.amount.toString()).sub(rfSum));
+      }, decimal(0));
+      const storedPaidBefore = decimal(invoice.paidAmount.toString());
+      const legacyUndatedPaid = storedPaidBefore.gt(netSumBefore) ? storedPaidBefore.sub(netSumBefore) : decimal(0);
 
       await tx.documentInvoicePayment.update({
         where: { id: payment.id },
@@ -1168,10 +1545,17 @@ export class DocumentReconciliationService {
         select: { originalInvoiceId: true, status: true, direction: true, currency: true, grossAmount: true, isCreditNote: true },
       });
       const activeAfter = allActiveBefore.filter(r => r.id !== payment.id);
-      const nextPaid = legacyUndatedPaid.add(
-        activeAfter.reduce((s, r) => s.add(r.amount.toString()), decimal(0)),
-      );
-      const bal = computeCorrectedInvoiceBalance(invoice, activeCreditNotes, nextPaid);
+      const netSumAfter = activeAfter.reduce((s, r) => {
+        const rfSum = r.refunds.reduce((rs, rf) => rs.add(rf.amount.toString()), decimal(0));
+        return s.add(decimal(r.amount.toString()).sub(rfSum));
+      }, decimal(0));
+      // Reversing a LEGACY_RESOLVED entry must NEVER silently wipe historical paidAmount —
+      // it restores the amount back to legacyUndatedPaid until resolved with accurate date & proof!
+      const nextPaid = payment.sourceKind === 'LEGACY_RESOLVED'
+        ? storedPaidBefore
+        : legacyUndatedPaid.add(netSumAfter);
+      const nextLegacy = nextPaid.gt(netSumAfter) ? nextPaid.sub(netSumAfter) : decimal(0);
+      const bal = computeCorrectedInvoiceBalance(invoice, activeCreditNotes, netSumAfter);
       const nextStatus = computeInvoicePaymentStatus({
         grossAmount: bal.effectiveGross.toFixed(4),
         paidAmount: nextPaid.toFixed(4),
@@ -1185,7 +1569,7 @@ export class DocumentReconciliationService {
         include: { allocations: true },
       });
       await this.audit.record(request, 'INVOICE_PAYMENT_REVERSED', { resourceId: payment.id }, tx);
-      return serializeInvoice(updated, computeCorrectedInvoiceBalance(updated, activeCreditNotes, nextPaid));
+      return serializeInvoice(updated, computeCorrectedInvoiceBalance(updated, activeCreditNotes, netSumAfter), nextLegacy);
     });
   }
 

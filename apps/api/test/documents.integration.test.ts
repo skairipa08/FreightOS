@@ -1893,17 +1893,71 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     }).expect(409);
     assert.equal(replBlockedPay.body.code, 'ORIGINAL_INVOICE_HAS_PAYMENTS');
 
-    // 15) Auditable payment reversal of 450.00 EUR -> cash-flow delta returns to 0.00, immutable payment history preserved!
-    const origPayments = (await server.get(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string; amount: string }>;
+    // 15) Actual cash refund workflow (NOT erroneous reversal!):
+    //     a) Partial refund (200.00 EUR) keeps 450.00 EUR outflow visible, records 200.00 EUR inflow, STILL blocks replacement!
+    const origPayments = (await server.get(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string; amount: string; reversedAt: string | null }>;
     assert.equal(origPayments.length, 1);
-    await server.patch(`${api}/finance/invoices/${origInv.id}/payments/${origPayments[0].id}/reversal`)
+    const partialRf = await server.post(`${api}/finance/invoices/${origInv.id}/payments/${origPayments[0].id}/refunds`)
       .set(carrierOwner)
-      .send({ reason: 'Yenileme faturası öncesi ödeme iadesi/ters kaydı' })
-      .expect(200);
-    const cfAfterRev = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
-    assert.equal((Number(cfAfterRev.totalPaid) - Number(cfBaseline.totalPaid)).toFixed(2), '0.00');
-    const histAfterRev = (await server.get(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ reversedAt: string | null }>;
-    assert.ok(histAfterRev[0].reversedAt, 'Reversed payment history row must remain preserved');
+      .send({
+        requestKey: randomUUID(),
+        amount: '200.00',
+        currency: 'EUR',
+        refundedOn: '2026-12-13',
+        reason: 'Yenileme öncesi kısmi nakit iadesi',
+        proofDocumentId: replDocId,
+      })
+      .expect(201);
+    assert.equal(partialRf.body.amount, '200.00');
+    assert.equal(partialRf.body.refundedOn, '2026-12-13');
+
+    const replBlockedPartial = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: replDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-REPL-PR-${suf}`,
+      invoiceDate: '2026-12-13',
+      dueDate: '2026-12-30',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '900.00',
+      taxAmount: '50.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(replBlockedPartial.body.code, 'ORIGINAL_INVOICE_HAS_PAYMENTS');
+
+    //     b) Remaining 250.00 EUR refund -> cumulative 450.00 EUR actual refund!
+    await server.post(`${api}/finance/invoices/${origInv.id}/payments/${origPayments[0].id}/refunds`)
+      .set(carrierOwner)
+      .send({
+        requestKey: randomUUID(),
+        amount: '250.00',
+        currency: 'EUR',
+        refundedOn: '2026-12-14',
+        reason: 'Yenileme öncesi kalan nakit iadesi',
+        proofDocumentId: replDocId,
+      })
+      .expect(201);
+
+    const cfAfterRefund = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
+    // BOTH gross movements remain visible: +450.00 outflow AND +450.00 inflow -> net delta 0.00!
+    assert.equal((Number(cfAfterRefund.totalPaid) - Number(cfBaseline.totalPaid)).toFixed(2), '450.00');
+    assert.equal((Number(cfAfterRefund.totalCollected) - Number(cfBaseline.totalCollected)).toFixed(2), '450.00');
+    assert.equal((Number(cfAfterRefund.totalRefundsReceived) - Number(cfBaseline.totalRefundsReceived ?? 0)).toFixed(2), '450.00');
+    assert.equal((Number(cfAfterRefund.netCashFlow) - Number(cfBaseline.netCashFlow)).toFixed(2), '0.00');
+
+    // Original payment remains untouched (reversedAt === null) with 450.00 refunded & 0.00 netPaid!
+    const histAfterRf = (await server.get(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{
+      reversedAt: string | null; refundedAmount: string; netPaidAmount: string; refunds: Array<{ amount: string }>;
+    }>;
+    assert.equal(histAfterRf[0].reversedAt, null, 'Actual refunded payment must NOT be marked as reversed');
+    assert.equal(histAfterRf[0].refundedAmount, '450.00');
+    assert.equal(histAfterRf[0].netPaidAmount, '0.00');
+    assert.equal(histAfterRf[0].refunds.length, 2);
 
     // 16) Now REPLACEMENT_INVOICE (950.00 EUR) succeeds cleanly with 0 paid and 950.00 outstanding!
     const replInv = documentInvoiceViewSchema.parse(
@@ -2264,5 +2318,297 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       ],
     }).expect(409);
     assert.equal(modeMisRes.body.code, 'CORRECTION_ALLOCATION_MODE_MISMATCH');
+  });
+
+  await t.test('P0 actual refunds, reversal separation, concurrency & legacy undated payment resolution via HTTP', async () => {
+    const uploadDoc = async (title: string) => {
+      const c = documentCreateResponseSchema.parse(
+        (await server.post(`${api}/documents`).set(carrierOwner).send({
+          category: 'INVOICE',
+          title,
+          originalFileName: `${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}.pdf`,
+          mimeType: 'application/pdf',
+          containsPersonalData: false,
+          links: [],
+        }).expect(201)).body,
+      );
+      const u = documentUploadResponseSchema.parse(
+        (await server.post(`${api}${c.uploadPath.replace('/api/v1', '')}`)
+          .set(carrierOwner)
+          .set('Content-Type', 'application/pdf')
+          .send(Buffer.from(`%PDF-1.4\n1 0 obj<<>>endobj\n% ${title}-${randomUUID()}\ntrailer<<>>\n%%EOF\n`))
+          .expect(200)).body,
+      );
+      return u.document.id;
+    };
+
+    const cfStart = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-11-01&to=2026-11-30&currency=EUR`).set(carrierOwner).expect(200)).body;
+
+    // A) Invoice with 450.00 EUR payment: test excess, duplicate idempotency, concurrent refunds, cross-tenant & reversal lock
+    const doc1 = await uploadDoc('Refund Matrix Orig');
+    const proofDoc = await uploadDoc('Refund Bank Receipt');
+    const inv1 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: doc1,
+        direction: 'PAYABLE',
+        issuerName: 'Refund Vendor GmbH',
+        invoiceNumber: `RF-M1-${suf}`,
+        invoiceDate: '2026-11-02',
+        dueDate: '2026-11-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '450.00',
+        taxAmount: '0.00',
+        grossAmount: '450.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    await server.post(`${api}/finance/invoices/${inv1.id}/payments`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      paymentAmount: '450.00',
+      paidOn: '2026-11-05',
+      paymentProofDocumentId: proofDoc,
+    }).expect(200);
+    const [p1] = (await server.get(`${api}/finance/invoices/${inv1.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string }>;
+
+    // Exceeding payment rejected (409 REFUND_EXCEEDS_PAYMENT)
+    const tooBig = await server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '450.01',
+      currency: 'EUR',
+      refundedOn: '2026-11-10',
+      reason: 'Aşım testi',
+    }).expect(409);
+    assert.equal(tooBig.body.code, 'REFUND_EXCEEDS_PAYMENT');
+
+    // Currency mismatch rejected (409 REFUND_CURRENCY_MISMATCH)
+    const badCur = await server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '100.00',
+      currency: 'TRY',
+      refundedOn: '2026-11-10',
+      reason: 'Para birimi uyumsuzluğu',
+    }).expect(409);
+    assert.equal(badCur.body.code, 'REFUND_CURRENCY_MISMATCH');
+
+    // Cross-tenant refund attempt rejected (404)
+    await server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(rivalOwner).send({
+      requestKey: randomUUID(),
+      amount: '50.00',
+      currency: 'EUR',
+      refundedOn: '2026-11-10',
+      reason: 'Yetkisiz kiracı',
+    }).expect(404);
+
+    // Concurrent race: two parallel 300.00 EUR refunds on 450.00 EUR payment -> EXACTLY [201, 409]!
+    const raceKey1 = randomUUID();
+    const raceKey2 = randomUUID();
+    const [rf1, rf2] = await Promise.all([
+      server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+        requestKey: raceKey1,
+        amount: '300.00',
+        currency: 'EUR',
+        refundedOn: '2026-11-10',
+        reason: 'Eşzamanlı iade 1',
+        proofDocumentId: proofDoc,
+      }),
+      server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+        requestKey: raceKey2,
+        amount: '300.00',
+        currency: 'EUR',
+        refundedOn: '2026-11-10',
+        reason: 'Eşzamanlı iade 2',
+        proofDocumentId: proofDoc,
+      }),
+    ]);
+    assert.deepEqual([rf1.status, rf2.status].sort(), [201, 409]);
+    const winnerKey = rf1.status === 201 ? raceKey1 : raceKey2;
+    const winnerId = rf1.status === 201 ? rf1.body.id : rf2.body.id;
+
+    // Duplicate idempotent replay returns same refund without double-counting
+    const replay = await server.post(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).send({
+      requestKey: winnerKey,
+      amount: '300.00',
+      currency: 'EUR',
+      refundedOn: '2026-11-10',
+      reason: 'Eşzamanlı iade tekrarı',
+      proofDocumentId: proofDoc,
+    }).expect(201);
+    assert.equal(replay.body.id, winnerId);
+    const refundsList = (await server.get(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/refunds`).set(carrierOwner).expect(200)).body as Array<{ amount: string }>;
+    assert.equal(refundsList.length, 1);
+    assert.equal(refundsList[0].amount, '300.00');
+
+    // Reversing a payment that already has an actual refund MUST fail closed (409 PAYMENT_HAS_REFUNDS)!
+    const revBlocked = await server.patch(`${api}/finance/invoices/${inv1.id}/payments/${p1.id}/reversal`)
+      .set(carrierOwner)
+      .send({ reason: 'İadeli ödemeyi tersleme denemesi' })
+      .expect(409);
+    assert.equal(revBlocked.body.code, 'PAYMENT_HAS_REFUNDS');
+
+    // B) Erroneous payment reversal is distinct from actual refund!
+    const doc2 = await uploadDoc('Erroneous Payment Orig');
+    const inv2 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: doc2,
+        direction: 'PAYABLE',
+        issuerName: 'Erroneous Vendor GmbH',
+        invoiceNumber: `RF-ERR-${suf}`,
+        invoiceDate: '2026-11-03',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '120.00',
+        taxAmount: '0.00',
+        grossAmount: '120.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    await server.post(`${api}/finance/invoices/${inv2.id}/payments`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      paymentAmount: '120.00',
+      paidOn: '2026-11-06',
+    }).expect(200);
+    const [pErr] = (await server.get(`${api}/finance/invoices/${inv2.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string }>;
+    await server.patch(`${api}/finance/invoices/${inv2.id}/payments/${pErr.id}/reversal`)
+      .set(carrierOwner)
+      .send({ reason: 'Yanlışlıkla girilen mükerrer kayıt' })
+      .expect(200);
+
+    // Refunding an erroneously reversed payment MUST fail (409 PAYMENT_ALREADY_REVERSED)!
+    const rfOnRev = await server.post(`${api}/finance/invoices/${inv2.id}/payments/${pErr.id}/refunds`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '120.00',
+      currency: 'EUR',
+      refundedOn: '2026-11-11',
+      reason: 'Terslenmiş ödemeye iade denemesi',
+    }).expect(409);
+    assert.equal(rfOnRev.body.code, 'PAYMENT_ALREADY_REVERSED');
+
+    // Verify November cash flow: inv1 (+450 outflow, +300 refund inflow, net -150), inv2 erroneous payment excluded (0)!
+    const cfNov = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-11-01&to=2026-11-30&currency=EUR`).set(carrierOwner).expect(200)).body;
+    assert.equal((Number(cfNov.totalPaid) - Number(cfStart.totalPaid)).toFixed(2), '450.00');
+    assert.equal((Number(cfNov.totalCollected) - Number(cfStart.totalCollected)).toFixed(2), '300.00');
+    assert.equal((Number(cfNov.totalRefundsReceived) - Number(cfStart.totalRefundsReceived ?? 0)).toFixed(2), '300.00');
+    assert.equal((Number(cfNov.netCashFlow) - Number(cfStart.netCashFlow)).toFixed(2), '-150.00');
+
+    // C) Legacy undated payment resolution (never fabricate dates or silently reset paidAmount!)
+    const legacyDoc = await uploadDoc('Legacy Undated Invoice');
+    const legacyReplDoc = await uploadDoc('Legacy Replacement Invoice');
+    const legacyInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: legacyDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Legacy Vendor GmbH',
+        invoiceNumber: `RF-LEG-${suf}`,
+        invoiceDate: '2026-11-01',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '500.00',
+        taxAmount: '0.00',
+        grossAmount: '500.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    // Simulate pre-36th-migration legacy row: paidAmount=300.00 with zero DocumentInvoicePayment rows!
+    await db.documentInvoice.update({
+      where: { id: legacyInv.id },
+      data: { paidAmount: '300.0000', paymentStatus: 'PARTIALLY_PAID' },
+    });
+    await server.post(`${api}/finance/invoices/${legacyInv.id}/void`).set(carrierOwner).send({ reason: 'Eski fatura yenileme denemesi' }).expect(200);
+
+    // Replacement MUST reject with explicit actionable legacy error (409 ORIGINAL_INVOICE_HAS_LEGACY_UNDATED_PAYMENTS)
+    const legBlocked = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: legacyReplDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Legacy Vendor GmbH',
+      invoiceNumber: `RF-LEGR-${suf}`,
+      invoiceDate: '2026-11-12',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '500.00',
+      taxAmount: '0.00',
+      grossAmount: '500.00',
+      isCreditNote: false,
+      originalInvoiceId: legacyInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(legBlocked.body.code, 'ORIGINAL_INVOICE_HAS_LEGACY_UNDATED_PAYMENTS');
+
+    // Missing proof or date fails validation (400)
+    await server.post(`${api}/finance/invoices/${legacyInv.id}/legacy-payments/resolve`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '300.00',
+      paidOn: '2026-11-03',
+      note: 'Kanıt eksik denemesi',
+    }).expect(400);
+
+    // Resolve with real date + active proof document -> paidAmount stays 300.00, legacyUndated drops to 0.00!
+    const resolvedInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/${legacyInv.id}/legacy-payments/resolve`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        amount: '300.00',
+        paidOn: '2026-11-03',
+        proofDocumentId: proofDoc,
+        note: 'Banka dekontu ile doğrulandı',
+      }).expect(200)).body,
+    );
+    assert.equal(resolvedInv.paidAmount, '300.00');
+    assert.equal(resolvedInv.legacyUndatedPaidAmount, '0.00');
+
+    // Reversing a LEGACY_RESOLVED row must NOT silently reset paidAmount to 0.00 — it restores legacyUndatedPaidAmount!
+    const [legPay1] = (await server.get(`${api}/finance/invoices/${legacyInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string; sourceKind: string }>;
+    assert.equal(legPay1.sourceKind, 'LEGACY_RESOLVED');
+    const afterLegRev = documentInvoiceViewSchema.parse(
+      (await server.patch(`${api}/finance/invoices/${legacyInv.id}/payments/${legPay1.id}/reversal`)
+        .set(carrierOwner)
+        .send({ reason: 'Yanlış tarih düzeltmesi' })
+        .expect(200)).body,
+    );
+    assert.equal(afterLegRev.paidAmount, '300.00', 'Reversing legacy resolution must NOT silently wipe paidAmount');
+    assert.equal(afterLegRev.legacyUndatedPaidAmount, '300.00');
+
+    // Re-resolve with true date & refund full 300.00 EUR -> replacement now succeeds cleanly!
+    await server.post(`${api}/finance/invoices/${legacyInv.id}/legacy-payments/resolve`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '300.00',
+      paidOn: '2026-11-04',
+      proofDocumentId: proofDoc,
+      note: 'Doğru banka dekont tarihi',
+    }).expect(200);
+    const legPayments2 = (await server.get(`${api}/finance/invoices/${legacyInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string; reversedAt: string | null }>;
+    const activeLegPay = legPayments2.find(p => !p.reversedAt)!;
+    await server.post(`${api}/finance/invoices/${legacyInv.id}/payments/${activeLegPay.id}/refunds`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      amount: '300.00',
+      currency: 'EUR',
+      refundedOn: '2026-11-12',
+      reason: 'Eski faturanın tam nakit iadesi',
+      proofDocumentId: proofDoc,
+    }).expect(201);
+
+    const legReplOk = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: legacyReplDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Legacy Vendor GmbH',
+        invoiceNumber: `RF-LEGR-OK-${suf}`,
+        invoiceDate: '2026-11-13',
+        dueDate: '2026-11-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '500.00',
+        taxAmount: '0.00',
+        grossAmount: '500.00',
+        isCreditNote: false,
+        originalInvoiceId: legacyInv.id,
+        allocations: [],
+      }).expect(201)).body,
+    );
+    assert.equal(legReplOk.paidAmount, '0.00');
   });
 });

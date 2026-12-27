@@ -226,6 +226,14 @@ export class FinanceFleetService {
           amount: true,
           currency: true,
           paidOn: true,
+          refunds: {
+            select: {
+              id: true,
+              amount: true,
+              currency: true,
+              refundedOn: true,
+            },
+          },
         },
       }),
       FinanceFxResolver.load(this.store.db, fromDate, toDate),
@@ -503,6 +511,8 @@ export class FinanceFleetService {
     }
 
     let cashPaid = D_ZERO;
+    let cashRefundsReceived = D_ZERO;
+    let cashRefundsPaid = D_ZERO;
     let undatedHistoricalCashPaid = D_ZERO;
     let undatedHistoricalCashCollected = D_ZERO;
     let unresolvedHistoricalCount = 0;
@@ -521,26 +531,52 @@ export class FinanceFleetService {
       }
 
       const datedPayments = paymentsByInvoice.get(inv.id) ?? [];
-      const datedSum = datedPayments.reduce((s, p) => s.add(p.amount.toString()), D_ZERO);
+      const netDatedSum = datedPayments.reduce((s, p) => {
+        const refundedOnP = p.refunds.reduce((rs, rf) => rs.add(rf.amount.toString()), D_ZERO);
+        return s.add(decimal(p.amount.toString()).sub(refundedOnP));
+      }, D_ZERO);
       const paidAmt = decimal(inv.paidAmount.toString());
-      const undatedDiff = paidAmt.gt(datedSum) ? paidAmt.sub(datedSum) : D_ZERO;
+      const undatedDiff = paidAmt.gt(netDatedSum) ? paidAmt.sub(netDatedSum) : D_ZERO;
 
-      // Always preserve ACTUAL historical cash movements even if the invoice is later VOIDED or corrected!
+      // Always preserve ACTUAL historical cash movements even if later refunded or the invoice is VOIDED!
+      // Actual refunds are recorded as SEPARATE gross cash movements on their real refundedOn dates!
       for (const p of datedPayments) {
         const payDay = p.paidOn.toISOString().slice(0, 10);
-        if (payDay < fromDate || payDay > toDate) continue;
-        const conv = effectiveFx.convert(p.amount, p.currency, targetCurrency, payDay);
-        if (!conv) {
-          unconvertedCurrencies.add(p.currency);
-          continue;
+        if (payDay >= fromDate && payDay <= toDate) {
+          const conv = effectiveFx.convert(p.amount, p.currency, targetCurrency, payDay);
+          if (!conv) {
+            unconvertedCurrencies.add(p.currency);
+          } else {
+            const per = payDay.slice(0, 7);
+            if (inv.direction === 'PAYABLE') {
+              cashPaid = cashPaid.add(conv.value);
+              cashOutByPeriod.set(per, (cashOutByPeriod.get(per) ?? D_ZERO).add(conv.value));
+            } else {
+              cashCollected = cashCollected.add(conv.value);
+              cashInByPeriod.set(per, (cashInByPeriod.get(per) ?? D_ZERO).add(conv.value));
+            }
+          }
         }
-        const per = payDay.slice(0, 7);
-        if (inv.direction === 'PAYABLE') {
-          cashPaid = cashPaid.add(conv.value);
-          cashOutByPeriod.set(per, (cashOutByPeriod.get(per) ?? D_ZERO).add(conv.value));
-        } else {
-          cashCollected = cashCollected.add(conv.value);
-          cashInByPeriod.set(per, (cashInByPeriod.get(per) ?? D_ZERO).add(conv.value));
+        for (const rf of p.refunds) {
+          const rfDay = rf.refundedOn.toISOString().slice(0, 10);
+          if (rfDay < fromDate || rfDay > toDate) continue;
+          const conv = effectiveFx.convert(rf.amount, rf.currency, targetCurrency, rfDay);
+          if (!conv) {
+            unconvertedCurrencies.add(rf.currency);
+            continue;
+          }
+          const per = rfDay.slice(0, 7);
+          if (inv.direction === 'PAYABLE') {
+            // Refund of a payable payment is a separate gross CASH INFLOW!
+            cashCollected = cashCollected.add(conv.value);
+            cashRefundsReceived = cashRefundsReceived.add(conv.value);
+            cashInByPeriod.set(per, (cashInByPeriod.get(per) ?? D_ZERO).add(conv.value));
+          } else {
+            // Refund of a receivable payment is a separate gross CASH OUTFLOW!
+            cashPaid = cashPaid.add(conv.value);
+            cashRefundsPaid = cashRefundsPaid.add(conv.value);
+            cashOutByPeriod.set(per, (cashOutByPeriod.get(per) ?? D_ZERO).add(conv.value));
+          }
         }
       }
 
@@ -564,7 +600,7 @@ export class FinanceFleetService {
 
       // Authoritative corrected balance: credit notes reduce original invoice liability and NEVER add extra payables!
       // Credit notes are NEVER treated as cash refunds without an actual refund transaction.
-      const balance = computeCorrectedInvoiceBalance(inv, activeCreditNotes, datedSum);
+      const balance = computeCorrectedInvoiceBalance(inv, activeCreditNotes, netDatedSum);
       const outstanding = balance.outstanding;
 
       if (outstanding.gt(0)) {
@@ -614,6 +650,8 @@ export class FinanceFleetService {
       skippedDuplicatePool: allocResult.skippedDuplicatePool,
       cashCollected,
       cashPaid,
+      cashRefundsReceived,
+      cashRefundsPaid,
       undatedHistoricalCashCollected,
       undatedHistoricalCashPaid,
       undatedHistoricalByCurrency: [...undatedByCurrencyMap.values()].map(v => ({
@@ -982,6 +1020,8 @@ export class FinanceFleetService {
       disclaimer: 'Nakit akışı gerçekleşen tahsilat ve ödemeleri gösterir; tahakkuk eden gelir veya faaliyet kârı değildir.',
       totalCollected: money(ds.cashCollected),
       totalPaid: money(ds.cashPaid),
+      totalRefundsReceived: money(ds.cashRefundsReceived),
+      totalRefundsPaid: money(ds.cashRefundsPaid),
       netCashFlow: money(netCashFlow),
       undatedHistoricalCashCollected: money(ds.undatedHistoricalCashCollected),
       undatedHistoricalCashPaid: money(ds.undatedHistoricalCashPaid),

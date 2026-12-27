@@ -107,6 +107,8 @@ enum AuditAction {
   INVOICE_RECONCILED
   INVOICE_PAYMENT_RECORDED
   INVOICE_PAYMENT_REVERSED
+  INVOICE_PAYMENT_REFUNDED
+  INVOICE_LEGACY_PAYMENT_RESOLVED
   INVOICE_VOIDED
   DISPUTE_CREATED
   DISPUTE_UPDATED
@@ -250,7 +252,8 @@ model Organization {
   financeShipmentCosts      FinanceShipmentCost[]
   periodFixedCosts          PeriodFixedCost[]
   valueLedgerEvents         ValueLedgerEvent[]
-  documentInvoicePayments   DocumentInvoicePayment[]
+  documentInvoicePayments       DocumentInvoicePayment[]
+  documentInvoicePaymentRefunds DocumentInvoicePaymentRefund[]
 }
 
 model UserActionToken {
@@ -1540,7 +1543,8 @@ model Document {
   extractionJobs          DocumentExtractionJob[]
   invoices                DocumentInvoice[]
   paymentProofInvoices    DocumentInvoice[]               @relation("InvoicePaymentProof")
-  invoicePaymentProofs    DocumentInvoicePayment[]        @relation("DocumentInvoicePaymentProof")
+  invoicePaymentProofs       DocumentInvoicePayment[]        @relation("DocumentInvoicePaymentProof")
+  invoicePaymentRefundProofs DocumentInvoicePaymentRefund[]  @relation("DocumentInvoicePaymentRefundProof")
   shipmentBaselineDocs    FinanceShipmentCost[]           @relation("ShipmentCostBaselineDoc")
   shipmentCorrectionDocs  FinanceShipmentCost[]           @relation("ShipmentCostCorrectionDoc")
   waitDisputeEvents       WaitDisputeEvent[]
@@ -1901,6 +1905,7 @@ model DocumentInvoice {
   shipmentCosts           FinanceShipmentCost[]
   shipmentCorrections     FinanceShipmentCost[]    @relation("ShipmentCostCorrectionInv")
   payments                DocumentInvoicePayment[]
+  paymentRefunds          DocumentInvoicePaymentRefund[]
   receivableLinks         ReceivableInvoice[]
   originalInvoiceId       String?                  @db.Uuid
   originalInvoice         DocumentInvoice?         @relation("InvoiceCorrectionLink", fields: [organizationId, originalInvoiceId], references: [organizationId, id], onDelete: Restrict)
@@ -3335,14 +3340,41 @@ model DocumentInvoicePayment {
   paidOn          DateTime        @db.Date
   proofDocumentId String?         @db.Uuid
   proofDocument   Document?       @relation("DocumentInvoicePaymentProof", fields: [organizationId, proofDocumentId], references: [organizationId, id], onDelete: Restrict)
-  note            String?         @db.VarChar(240)
-  recordedById    String          @db.Uuid
-  reversedAt      DateTime?       @db.Timestamptz(3)
-  reversalReason  String?         @db.VarChar(240)
-  reversedBy      String?         @db.Uuid
-  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  note            String?                        @db.VarChar(240)
+  sourceKind      String                         @default("PAYMENT") @db.VarChar(24)
+  recordedById    String                         @db.Uuid
+  reversedAt      DateTime?                      @db.Timestamptz(3)
+  reversalReason  String?                        @db.VarChar(240)
+  reversedBy      String?                        @db.Uuid
+  createdAt       DateTime                       @default(now()) @db.Timestamptz(3)
+  refunds         DocumentInvoicePaymentRefund[]
 
+  @@unique([organizationId, id])
   @@unique([organizationId, requestKey])
   @@index([organizationId, invoiceId, paidOn])
   @@index([organizationId, paidOn])
+}
+
+model DocumentInvoicePaymentRefund {
+  id              String                 @id @default(uuid()) @db.Uuid
+  organizationId  String                 @db.Uuid
+  organization    Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoiceId       String                 @db.Uuid
+  invoice         DocumentInvoice        @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  paymentId       String                 @db.Uuid
+  payment         DocumentInvoicePayment @relation(fields: [organizationId, paymentId], references: [organizationId, id], onDelete: Restrict)
+  requestKey      String                 @db.Uuid
+  amount          Decimal                @db.Decimal(20, 4)
+  currency        String                 @db.Char(3)
+  refundedOn      DateTime               @db.Date
+  reason          String                 @db.VarChar(240)
+  proofDocumentId String?                @db.Uuid
+  proofDocument   Document?              @relation("DocumentInvoicePaymentRefundProof", fields: [organizationId, proofDocumentId], references: [organizationId, id], onDelete: Restrict)
+  recordedById    String                 @db.Uuid
+  createdAt       DateTime               @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, requestKey])
+  @@index([organizationId, paymentId, refundedOn])
+  @@index([organizationId, invoiceId, refundedOn])
+  @@index([organizationId, refundedOn])
 }

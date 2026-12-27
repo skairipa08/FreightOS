@@ -264,6 +264,8 @@ export const cashFlowResponseSchema = z.object({
   disclaimer: z.string(),
   totalCollected: z.string(),
   totalPaid: z.string(),
+  totalRefundsReceived: z.string().optional(),
+  totalRefundsPaid: z.string().optional(),
   netCashFlow: z.string(),
   undatedHistoricalCashCollected: z.string().optional(),
   undatedHistoricalCashPaid: z.string().optional(),
