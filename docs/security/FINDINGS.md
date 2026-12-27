@@ -134,3 +134,16 @@ Regression locations, reviewer corrections and outstanding operational risks are
 | SEC08-03 | Medium · CWE-400 · V1.3.6. packages/routing/src/provider-json.ts:2 and apps/api/src/live-data/http-client.ts:153,279. Unbounded decoded JSON and discarded redirect streams could exhaust resources. | Bounded reads, explicit retry policy, destination checks and redirect cancellation. live-data.unit.test.ts:319–347,361 onward. |
 | SEC08-04 | Medium · CWE-20 · V2.2.1, V8.2.2. packages/routing/src/adapters/custom.ts:175, apps/api/src/routing-cache.ts:51. Unchecked origin metadata, stale forecasts and invalid indices could affect operational estimates. | Validate provenance, geometry, toll shape, cache, issue times and traffic range. live-data.unit.test.ts:336–359 and routing.integration.test.ts:355. |
 | SEC08-05 | High · CWE-345 · V4.1.5. apps/api/src/messaging/email-provider.ts:121,144. Optional bearer authentication provided no mandatory per-delivery integrity or stable replay identity. | Outbound sender requires a dedicated signing key, timestamp and deterministic delivery ID. unit.test.ts:273 covers missing key, altered bytes and repeat identity. Receiver acceptance remains blocked. |
+
+## 2026-12-27 · [SEC-09](SEC09.md)
+
+Paths below are relative to infrastructure/deploy. Regressions use scripts/security/recovery-drill.py plus the isolated proxy and scanner checks documented in SEC09.md.
+
+| ID | Severity and evidence | Remediation and regression |
+| --- | --- | --- |
+| SEC09-01 | High · CWE-250 · V13.3.2. compose.production.yaml:51,107,122 and roles.sh:28. Shared bootstrap authority risked unauthorized schema changes. | Split DDL, DML and backup roles with file secrets. Runtime schema creation, migration-table access and reader writes denied. Existing installations require migration. |
+| SEC09-02 | High · CWE-284 · V13.2.1. compose.production.yaml:39,183,243 and Caddyfile:30. Shared backend network allowed unnecessary DB and scanner reachability. | Separate internal bridges, non-root services, bounded resources, private health probes. Rendered topology, TLS denial, UID and health tests. Host enforcement unverified. |
+| SEC09-03 | High · CWE-312 · V14.2.4. backup-postgres.sh:8 and recovery.mjs:35. Plaintext durable snapshots could expose documents or record incomplete backups. | Encrypt before publication. Reject running API, absent storage marker, tampered archive and wrong key. External storage and escrow still blocked. |
+| SEC09-04 | High · CWE-73 · V14.2.4. restore-drill.sh:5. Old cleanup could drop an existing operator-selected database on failure. | No database drop. Fixed networkless target, transactional restore, fresh document directory, repeated restore refusal and source preservation checks. |
+
+Code dispositions do not close release blockers SEC05-06/07, existing image exceptions, external provider, MFA rotation or independent owner gates.

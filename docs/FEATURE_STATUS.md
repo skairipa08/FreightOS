@@ -342,3 +342,7 @@ Pilot publication and bids require verified businesses. Sensitive profile change
 ## 2026-12-27 · [SEC-08](security/SEC08.md)
 
 Assigned pilot drivers can share short-lived samples. Customer tracking uses a fragment and body lookup. Webhook delivery needs a dedicated signing key. No external telemetry or AI integration was enabled.
+
+## 2026-12-27 · [SEC-09](security/SEC09.md)
+
+Separated database roles and container networks. Local synthetic database and private document recovery verified. Remote backup operations remain blocked.

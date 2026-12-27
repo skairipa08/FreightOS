@@ -89,3 +89,7 @@ Pilot marketplace integrity controls added. Production, payments and open tradin
 ## 2026-12-27 · [SEC-08](security/SEC08.md)
 
 GPS replay and public tracking controls added. External integrations and production remain NO-GO.
+
+## 2026-12-27 · [SEC-09](security/SEC09.md)
+
+Reference deployment hardened and isolated encrypted recovery exercised. Production remains NO-GO.

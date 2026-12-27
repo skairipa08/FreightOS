@@ -117,3 +117,7 @@ Before release, validate company evidence, review staffing, abuse thresholds and
 ## 2026-12-27 · [SEC-08](security/SEC08.md)
 
 Require external relay verification, commercial permissions, retention and device trust review before release. Preserve SEC-09 image and provenance blockers.
+
+## 2026-12-27 · [SEC-09](security/SEC09.md)
+
+Before release, require infrastructure owner evidence for vault and rotation, network policy, image provenance, immutable offsite backups and full recovery objectives.

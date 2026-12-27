@@ -85,3 +85,7 @@ Protected commercial revisions and booking evidence, rechecked both parties, add
 ## 2026-12-27 · [SEC-08](security/SEC08.md)
 
 Added per-trip replay metadata, tracking redaction, bounded provider reads, traffic and route validation, tenant cache checks and outbound relay signatures.
+
+## 2026-12-27 · [SEC-09](security/SEC09.md)
+
+Added deployment file secrets, non-root limits, private probes and authenticated backup with an isolated CI recovery drill.

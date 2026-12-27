@@ -151,3 +151,14 @@ Scope and residual release gates are in [SEC08](SEC08.md).
 - V14.2.2 partial. No-store tracking responses and ephemeral GPS. Production proxy, browser history and backup handling remain unverified.
 - V14.2.6. No coordinates, free-text reservations, financials or driver identity in public summaries. Restricted route economics continue to bypass shared cache reads.
 - V14.2.7 partial. Sample expiry and tracking validity enforced. Trip replay metadata, consented proof records and operational retention need owner review.
+
+## SEC-09 selected ASVS 5.0 controls
+
+[Deployment and recovery](SEC09.md) distinguishes local evidence from production prerequisites.
+
+- V12.1.1 and V12.2.1 partial. Caddy TLS 1.2/1.3 and isolated HTTPS tested. V12.2.2 public trust and renewal remain unverified.
+- V12.3.1 and V12.3.5 open. Private Docker networks isolate transport. They do not encrypt it.
+- V13.1.1 and V13.1.4 partial. Service communication, secret inventory and key ownership documented.
+- V13.2.1 and V13.2.2 partial. Separate migration, runtime and reader roles tested. External destination enforcement is still blocked.
+- V13.3.1 through V13.3.4 partial. File injection, privilege checks and rotation procedure. No production vault, isolated cryptographic module or completed rotation claimed.
+- V14.2.4 and V14.2.7 partial. Coordinated encrypted backup, authenticated recovery and retention plan. No offsite durability, lifecycle expiry or legal hold implementation verified.
