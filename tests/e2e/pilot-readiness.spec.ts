@@ -57,14 +57,10 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
   await page.goto('/app/routes');
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  const routeMap = page.locator('.route-map-svg');
+  const routeMap = page.getByTestId('routing-workspace-map');
   await expect(routeMap).toBeVisible();
-  const fitted = await routeMap.getAttribute('viewBox');
-  expect(fitted).not.toBe('0 0 840 440');
-  await page.getByRole('button', { name: 'Zoom in map' }).click();
-  await expect(routeMap).not.toHaveAttribute('viewBox', fitted ?? '');
-  await page.getByRole('button', { name: 'Reset zoom' }).click();
-  await expect(routeMap).toHaveAttribute('viewBox', fitted ?? '');
+  await page.getByTestId('routing-workspace-map-mode-3d').click();
+  await page.getByTestId('routing-workspace-map-mode-2d').click();
   await page.locator('.route-map-panel').scrollIntoViewIfNeeded();
   await capture(page, '06-routing-fitted-map');
   await expect(page.locator('.route-synthetic-banner')).toContainText(/synthetic route geometry/i);

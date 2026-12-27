@@ -58,7 +58,7 @@ test('Sprint 10.5 · Signature Design System: 7 representative screens, dark/lig
   await page.locator('input[name="startCity"]').fill('Milano');
   await page.locator('input[name="startCountry"]').fill('IT');
   await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  await expect(page.locator('.route-map-svg')).toBeVisible();
+  await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
   await expect(page.locator('.route-map-summary-strip')).toBeVisible();
   await expect(page.locator('.route-synthetic-banner')).toBeVisible();
   await capture(page, '04-routing-cpie-dark', true);
@@ -86,7 +86,7 @@ test('Sprint 10.5 · Signature Design System: 7 representative screens, dark/lig
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app/overview');
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
-  await page.getByRole('button', { name: /Light/i }).click();
+  await page.getByRole('button', { name: 'Light theme', exact: true }).click();
   await expect(page.locator('.workspace')).toHaveAttribute('data-theme', 'light');
   const lightOverviewAxe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'])

@@ -133,7 +133,7 @@ test('Sprint 08 · Akıllı eşleştirme, dönüş yükleri, Gantt planlama, eri
   await page.getByRole('navigation').getByRole('link', { name: 'Marketplace', exact: true }).click();
   await page.getByRole('button', { name: 'Smart matching', exact: true }).click();
   await expect(page.locator('.matching-card-list .matching-card').first()).toBeVisible();
-  await page.getByRole('button', { name: /Light/i }).click();
+  await page.getByRole('button', { name: 'Light theme', exact: true }).click();
   await expect(page.locator('.private-app')).toHaveClass(/light/);
   await capture(page, '10-theme-light-dark');
 

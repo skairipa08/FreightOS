@@ -21,6 +21,7 @@ import { useDocumentsCopy } from './documents-copy';
 import { useOperationsCopy } from './operations-copy';
 import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
 import { CatalogBrowser, CatalogPicker, CatalogSummary, catalogVehicleDefaults, useCatalogItem } from './vehicle-catalog';
+import { OperationsDataMap } from '@/components/map/OperationsDataMap';
 
 const defaults = vehicleQuerySchema.parse({});
 const textFields = ['plate', 'plateCountry', 'make', 'model', 'equipment'] as const;
@@ -93,6 +94,14 @@ export function Fleet({ organization, userId, expire, demo }: OperationContext) 
     {dialog && <VehicleDialog key={dialog} context={{ organization, userId, expire, demo }} id={dialog === 'new' ? undefined : dialog}
       close={() => setDialog(null)} saved={created => { setNotice(true); if (created) setDialog(created); }} />}
     {catalogOpen && <CatalogBrowser context={{ organization, userId, expire }} close={() => setCatalogOpen(false)} />}
+    <OperationsDataMap
+      title={locale === 'en' ? 'Fleet Position Map' : locale === 'de' ? 'Flottenpositionskarte' : 'Filo Konum Haritası'}
+      vehicles={data?.items ?? []}
+      demo={Boolean(demo)}
+      locale={locale === 'en' ? 'en' : locale === 'de' ? 'de' : 'tr'}
+      height={270}
+      testId="fleet-positions-map"
+    />
   </section>;
 }
 

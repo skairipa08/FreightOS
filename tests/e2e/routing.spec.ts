@@ -49,14 +49,10 @@ test('Sprint 09 · Truck-aware routing, map alternatives, tolls, CPIE transfer, 
   await page.locator('input[name="deliveryAddress"]').fill('Port Édouard-Herriot Terminal');
 
   await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  await expect(page.locator('.route-map-svg')).toBeVisible();
+  await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
   await expect(page.locator('.route-synthetic-banner')).toContainText(/Demo \/ Fixture synthetic route (?:data|geometry)/i);
-  await expect(page.locator('.route-layer-toggles')).toBeVisible();
-  await page.getByRole('button', { name: 'Segment ETAs', exact: true }).click();
   await expect(page.locator('.route-alt-card')).toHaveCount(3);
   await expect(page.locator('.route-status-matrix').first()).toBeVisible();
-  await expect(page.locator('.route-leg-loaded').first()).toBeVisible();
-  await expect(page.locator('.route-leg-empty').first()).toBeVisible();
   await capture(page, '01-route-map-layers-alternatives');
 
   // Accessibility check on Routing workspace
@@ -151,14 +147,14 @@ test('Sprint 09 · Truck-aware routing, map alternatives, tolls, CPIE transfer, 
   await page.getByRole('combobox', { name: 'Sprache' }).selectOption('en');
 
   // Light theme check + screenshot
-  await page.getByRole('button', { name: /Light/i }).click();
+  await page.getByRole('button', { name: 'Light theme', exact: true }).click();
   await expect(page.locator('.private-app')).toHaveClass(/light/);
   await capture(page, '07-light-theme');
 
   // Switch back to Dark for 390px mobile layout check
-  await page.getByRole('button', { name: /Dark/i }).click();
+  await page.getByRole('button', { name: 'Dark theme', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('.route-map-svg')).toBeVisible();
+  await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
   const scrollDiff = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(scrollDiff).toBeLessThanOrEqual(1);
   await capture(page, '06-mobile-390');

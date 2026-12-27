@@ -9,9 +9,11 @@ const gpsFix = z.strictObject({
   lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
   accuracy: z.number().nonnegative(), recordedAt: instant,
 });
+/** Server output includes authoritative `receivedAt` timestamp (never accepted from client input). */
+export const tripGpsFix = gpsFix.extend({ receivedAt: instant.optional() });
 export const locationUpdate = z.strictObject({ session: z.uuid(), fix: gpsFix.nullable() });
 export const tripProgress = z.object({ onRoute: z.boolean(), trafficDelay: z.number().int().nonnegative().optional(), remainingMinutes: z.number().int().nonnegative().optional() });
-export const tripLocation = z.object({ canShare: z.boolean(), fix: gpsFix.nullable(), progress: tripProgress.nullable() });
+export const tripLocation = z.object({ canShare: z.boolean(), fix: tripGpsFix.nullable(), progress: tripProgress.nullable() });
 export type LocationUpdate = z.infer<typeof locationUpdate>;
 const km = z.number().int().min(0).max(20_000_000);
 const assignment = z.strictObject({

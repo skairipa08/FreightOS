@@ -1,7 +1,14 @@
 import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { financeOverview, operationsOverviewSchema, type TripItem } from '@freightos/contracts';
+import { useMemo, useState } from 'react';
+import { z } from 'zod';
+import {
+  financeOverview,
+  operationsOverviewSchema,
+  routeCalculateResponseSchema,
+  routeSnapshotSummarySchema,
+  type TripItem,
+} from '@freightos/contracts';
 import { ArrowRight, CheckCircle2, ClipboardList, FileWarning, Scale } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SourceTag, StatusBadge } from '@/components/ui/feedback';
@@ -14,6 +21,16 @@ import { formatOperationTime } from './operations-time';
 import { operationKey, OperationResult, type OperationContext } from './operations-ui';
 import { PrivateFreightTable } from './private-freight-table';
 import { TripBadge, TripDialog } from './trips';
+import { OperationsDataMap } from '@/components/map/OperationsDataMap';
+import type { FreightOSMapRoute } from '@/components/map/FreightOSMap';
+import { validateContinuousLineCoords } from '@/components/map/map-config';
+
+const routeSnapshotListSchema = z.object({
+  page: z.number().int(),
+  limit: z.number().int(),
+  total: z.number().int(),
+  items: z.array(routeSnapshotSummarySchema),
+});
 
 export function OperationsOverview({ openPlanning, openFreight, openFinance, openDocuments, openPilot, openMarket, context }: {
   openPlanning: () => void; openFreight: () => void; openFinance?: () => void; openDocuments?: () => void; openPilot?: () => void; openMarket?: () => void; context: OperationContext;
@@ -38,6 +55,66 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
     queryKey: ['private', context.userId, 'finance', organizationId, 'overview'],
     queryFn: ({ signal }) => request('/finance/overview', financeOverview, { organizationId, signal }),
     enabled: Boolean(openFinance) && ['OWNER', 'ADMIN'].includes(context.organization.role),
+  });
+  const vehiclesQuery = useQuery({
+    queryKey: [...operationKey(context.userId, organizationId), 'vehicles', 'map-summary'],
+    queryFn: ({ signal }) => operationApi.vehicles(organizationId, { limit: 50 }, signal),
+  });
+  const overviewTrips = useMemo(
+    () => [...(overview.data?.upcoming ?? []), ...(overview.data?.recentCompleted ?? [])],
+    [overview.data?.upcoming, overview.data?.recentCompleted],
+  );
+  const tripIdKey = useMemo(
+    () => overviewTrips.map(trip => trip.id).sort().join(','),
+    [overviewTrips],
+  );
+  const savedRoutesQuery = useQuery({
+    queryKey: [...operationKey(context.userId, organizationId), 'routing-snapshots', 'map-routes', tripIdKey],
+    retry: false,
+    queryFn: async ({ signal }): Promise<FreightOSMapRoute[]> => {
+      const list = await request('/routing/snapshots?limit=20', routeSnapshotListSchema, {
+        organizationId,
+        signal,
+      });
+      if (!list.items.length) return [];
+      const activeTripIds = new Set(tripIdKey ? tripIdKey.split(',') : []);
+      const matched = list.items.filter(item => item.tripId && activeTripIds.has(item.tripId));
+      const candidates = (matched.length > 0 ? matched : list.items).slice(0, 3);
+      const details = await Promise.all(
+        candidates.map(async summary => {
+          try {
+            const snap = await request(
+              `/routing/snapshots/${encodeURIComponent(summary.id)}`,
+              routeCalculateResponseSchema,
+              { organizationId, signal },
+            );
+            const selectedAlt =
+              snap.alternatives.find(alt => alt.alternativeId === snap.selectedAlternativeId)
+              ?? snap.alternatives[0];
+            if (!selectedAlt) return null;
+            const legs = selectedAlt.legs
+              .map(leg => {
+                const validated = validateContinuousLineCoords(leg.geometry);
+                return validated ? { geometry: validated, isLoaded: true } : null;
+              })
+              .filter((leg): leg is { geometry: [number, number][]; isLoaded: boolean } => leg !== null);
+            if (!legs.length) return null;
+            return {
+              alternativeId: `snapshot-${summary.id}`,
+              label: summary.tripId
+                ? `Sefer rota kaydı (${selectedAlt.totalDistanceKm.toFixed(1)} km)`
+                : `Kayıtlı rota (${selectedAlt.totalDistanceKm.toFixed(1)} km)`,
+              distanceKm: selectedAlt.totalDistanceKm,
+              drivingMinutes: selectedAlt.totalDrivingMinutes,
+              legs,
+            } satisfies FreightOSMapRoute;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      return details.filter((r): r is NonNullable<typeof r> => r !== null);
+    },
   });
   const data = overview.data;
   const isViewer = context.organization.role === 'VIEWER';
@@ -169,6 +246,16 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
         retry={() => freight.error instanceof ApiError && freight.error.status === 401 ? context.expire() : void freight.refetch()} />
       {!!freight.data?.items.length && <PrivateFreightTable items={freight.data.items.slice(0, 5)} />}
     </section>
+    <OperationsDataMap
+      title={tr('Operasyon Haritası (Yetkili Filo & Seferler)', 'Operations Map (Authorized Fleet & Trips)', 'Einsatzkarte (Autorisierte Flotte & Fahrten)')}
+      vehicles={vehiclesQuery.data?.items ?? []}
+      trips={overviewTrips}
+      routes={savedRoutesQuery.data ?? []}
+      demo={Boolean(context.demo)}
+      locale={locale === 'en' ? 'en' : locale === 'de' ? 'de' : 'tr'}
+      height={280}
+      testId="overview-operations-map"
+    />
     {selected && data && <TripDialog key={selected} context={context} id={selected} timeZone={data.timeZone}
       close={() => setSelected(null)} saved={() => {}} />}
   </>;

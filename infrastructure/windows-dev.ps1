@@ -135,6 +135,57 @@ try {
     Wait-DevHttp "$url/api/v1/ready" 'ready'
     Wait-DevHttp $url ([regex]::Escape($version))
     foreach ($entry in $servers) { if (!(Test-OwnedServer $entry)) { throw "$($entry.name) exited. Check $runtime" } }
+
+    # Local map infrastructure check (PMTiles vector archive + loopback Valhalla gateway).
+    # Non-fatal so core ERP/API development still starts if Docker or optional map archives are absent.
+    $mapDataDir = if ($env:MAP_TILES_DATA_DIR) { $env:MAP_TILES_DATA_DIR } else { 'D:\FreightOS-map-data' }
+    if (Test-Path (Join-Path $mapDataDir 'active.json')) {
+        try {
+            $tileHealth = Invoke-WebRequest -UseBasicParsing -Uri "$url/api/map-tiles/health" -TimeoutSec 5
+            if ($tileHealth.StatusCode -eq 200 -and $tileHealth.Content -match '"pmtilesReady":true') {
+                Write-Host "Map tiles OK: $url/api/map-tiles/health"
+            } else {
+                Write-Warning "Map tiles archive unhealthy. Inspect $url/api/map-tiles/health"
+            }
+        } catch {
+            Write-Warning "Map tiles endpoint not ready yet: $($_.Exception.Message)"
+        }
+    } else {
+        Write-Warning "PMTiles archive missing at $mapDataDir\active.json. See infrastructure/map-tiles/README.md"
+    }
+
+    $valhallaUp = $false
+    foreach ($vp in 18077, 8077) {
+        try {
+            $vh = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$vp/health" -TimeoutSec 3
+            if ($vh.StatusCode -eq 200 -and $vh.Content -match '"localTilesReady":true') {
+                $valhallaUp = $true
+                Write-Host "Valhalla gateway OK: http://127.0.0.1:$vp/health"
+                break
+            }
+        } catch {}
+    }
+    if (!$valhallaUp -and (Get-Command docker.exe -ErrorAction SilentlyContinue)) {
+        try {
+            $exists = & docker.exe inspect freightos-valhalla-valhalla-gateway-1 --format '{{.State.Status}}' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $exists -and $exists -ne 'running') {
+                Write-Host 'Starting loopback Valhalla container (freightos-valhalla-valhalla-gateway-1)...'
+                & docker.exe start freightos-valhalla-valhalla-gateway-1 | Out-Null
+                Start-Sleep -Seconds 3
+            }
+            $vh = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:18077/health' -TimeoutSec 5
+            if ($vh.StatusCode -eq 200 -and $vh.Content -match '"localTilesReady":true') {
+                $valhallaUp = $true
+                Write-Host 'Valhalla gateway OK: http://127.0.0.1:18077/health'
+            }
+        } catch {
+            Write-Warning "Valhalla container could not be started automatically: $($_.Exception.Message)"
+        }
+    }
+    if (!$valhallaUp) {
+        Write-Warning 'Valhalla loopback gateway offline; /map-demo route calculation will report UNAVAILABLE (no straight-line fallback).'
+    }
+
     Write-Host "$url ready. Logs: $runtime"
     # Keep extension-injected attributes out of React hydration. Preserve the user's usual profile.
     if ($NoBrowser) { return }
