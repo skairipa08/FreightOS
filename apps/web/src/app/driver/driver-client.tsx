@@ -162,7 +162,7 @@ export function DriverPortalClient({ token }: { token: string }) {
     return true;
   }
 
-  async function enqueueAndSend(item: QueueItem) {
+  async function enqueueAndSend(item: QueueItem): Promise<boolean> {
     setBusy(true);
     setStatusMessage(null);
     const withNew = [item, ...queue.filter(q => q.id !== item.id)];
@@ -172,12 +172,14 @@ export function DriverPortalClient({ token }: { token: string }) {
       updateQueue(withNew.filter(q => q.id !== item.id));
       setStatusMessage(`${item.label} kaydedildi.`);
       await refreshSession();
+      return true;
     } catch (err) {
       const failed = withNew.map(q => q.id === item.id
         ? { ...q, status: 'FAILED' as const, error: err instanceof Error ? err.message : 'Gönderim başarısız' }
         : q);
       updateQueue(failed);
       setStatusMessage(`Gönderim başarısız — yeniden deneme kuyruğunda saklandı: ${item.label}`);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -251,7 +253,7 @@ export function DriverPortalClient({ token }: { token: string }) {
     if (!recipientName.trim()) return;
     const geo = await readOptionalGps();
     const idempotencyKey = crypto.randomUUID();
-    await enqueueAndSend({
+    const ok = await enqueueAndSend({
       id: idempotencyKey,
       kind: 'PROOF',
       label: `Teslimat kanıtı (${recipientName.trim()})`,
@@ -268,8 +270,10 @@ export function DriverPortalClient({ token }: { token: string }) {
         ...geo,
       },
     });
-    setRecipientName('');
-    setReservations('');
+    if (ok) {
+      setRecipientName('');
+      setReservations('');
+    }
   }
 
   const completedTypes = new Set(session?.events.map(e => e.eventType) ?? []);
@@ -400,7 +404,11 @@ export function DriverPortalClient({ token }: { token: string }) {
                   accept="application/pdf,image/jpeg,image/png,image/webp"
                   capture="environment"
                   disabled={busy}
-                  onChange={e => void handleFileUpload(e.target.files?.[0])}
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    e.currentTarget.value = '';
+                    void handleFileUpload(file);
+                  }}
                 />
               </label>
               {session.documents.length > 0 && (

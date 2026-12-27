@@ -1,0 +1,3316 @@
+{
+  "generatedAt": "2026-12-27T12:49:51.450Z",
+  "engines": [
+    "chromium-desktop",
+    "chromium-android-mobile",
+    "chromium-320",
+    "webkit-iphone",
+    "webkit-ipad-portrait",
+    "webkit-ipad-landscape",
+    "firefox-desktop"
+  ],
+  "totalChecks": 106,
+  "passCount": 105,
+  "failCount": 1,
+  "results": [
+    {
+      "engine": "chromium-desktop",
+      "route": "/",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 41,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/pricing",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 11,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/legal",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 24,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/login",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 10,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/track",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 6,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/app/overview",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 39,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/app/marketplace",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 96,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/app/documents",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 42,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/app/routes",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 53,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/app/cpie",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 28,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/app/jobs",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 35,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/app/planning",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 36,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/app/overview (theme-persistence)",
+      "status": "PASS",
+      "detail": "light->light"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "/app/documents#cmr",
+      "overflowX": 0,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-desktop",
+      "route": "history-back",
+      "status": "PASS",
+      "detail": "http://127.0.0.1:3107/app/overview"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 43,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/pricing",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 13,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/legal",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 26,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/login",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 10,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/track",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 6,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/app/overview",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 39,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/app/marketplace",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 94,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/app/documents",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 42,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/app/routes",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 53,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/app/cpie",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 28,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/app/jobs",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 35,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/app/planning",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 36,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/app/overview (theme-persistence)",
+      "status": "PASS",
+      "detail": "light->light"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "/app/documents#cmr",
+      "overflowX": 0,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-android-mobile",
+      "route": "history-back",
+      "status": "PASS",
+      "detail": "http://127.0.0.1:3107/app/overview"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 43,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/pricing",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 13,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/legal",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 26,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/login",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 10,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/track",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 6,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/app/overview",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 39,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/app/marketplace",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 94,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/app/documents",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 42,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/app/routes",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 53,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/app/cpie",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 28,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/app/jobs",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 35,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/app/planning",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 36,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/app/overview (theme-persistence)",
+      "status": "PASS",
+      "detail": "light->light"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/app/documents#cmr",
+      "overflowX": 0,
+      "status": "PASS"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "history-back",
+      "status": "PASS",
+      "detail": "http://127.0.0.1:3107/app/overview"
+    },
+    {
+      "engine": "chromium-320",
+      "route": "/login (compact-lang-badge)",
+      "status": "PASS",
+      "detail": "TR"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 43,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/pricing",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 13,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/legal",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 26,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/login",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 10,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/track",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 6,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/app/overview",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 39,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/app/marketplace",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 94,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/app/documents",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 42,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/app/routes",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 53,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/app/cpie",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 28,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/app/jobs",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 35,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/app/planning",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 36,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/app/overview (theme-persistence)",
+      "status": "PASS",
+      "detail": "light->light"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "/app/documents#cmr",
+      "overflowX": 0,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-iphone",
+      "route": "history-back",
+      "status": "PASS",
+      "detail": "http://127.0.0.1:3107/app/overview"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 40,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/pricing",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 6,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/legal",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 19,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/login",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 10,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/track",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 6,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/app/overview",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 37,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/app/marketplace",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 92,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/app/documents",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 40,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/app/routes",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 51,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/app/cpie",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 26,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/app/jobs",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 33,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/app/planning",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 34,
+      "routeErrors": [
+        "/127.0.0.1:3107/app/bids?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/jobs?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/freight?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/fleet?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/drivers?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/trips?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/planning?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/routes?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/documents?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/finance?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/cpie?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/messages?_rsc=DlDUN0nUMkeWUzJX due to access control checks.",
+        "/127.0.0.1:3107/app/notifications?_rsc=DlDUN0nUMkeWUzJX due to access control checks."
+      ],
+      "status": "FAIL"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/app/overview (theme-persistence)",
+      "status": "PASS",
+      "detail": "light->light"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "/app/documents#cmr",
+      "overflowX": 0,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-portrait",
+      "route": "history-back",
+      "status": "PASS",
+      "detail": "http://127.0.0.1:3107/app/overview"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 41,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/pricing",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 11,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/legal",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 24,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/login",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 10,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/track",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 6,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/app/overview",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 39,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/app/marketplace",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 94,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/app/documents",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 42,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/app/routes",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 53,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/app/cpie",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 28,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/app/jobs",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 35,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/app/planning",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 36,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/app/overview (theme-persistence)",
+      "status": "PASS",
+      "detail": "light->light"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "/app/documents#cmr",
+      "overflowX": 0,
+      "status": "PASS"
+    },
+    {
+      "engine": "webkit-ipad-landscape",
+      "route": "history-back",
+      "status": "PASS",
+      "detail": "http://127.0.0.1:3107/app/overview"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 41,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/pricing",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 11,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/legal",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 24,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/login",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 10,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/track",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 6,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/app/overview",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 39,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/app/marketplace",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 96,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/app/documents",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 42,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/app/routes",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 53,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/app/cpie",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 28,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/app/jobs",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 35,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/app/planning",
+      "overflowX": 0,
+      "navOverlap": false,
+      "viewportMeta": "width=device-width, initial-scale=1, viewport-fit=cover",
+      "controlCount": 36,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/app/overview (theme-persistence)",
+      "status": "PASS",
+      "detail": "light->light"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "/app/documents#cmr",
+      "overflowX": 0,
+      "status": "PASS"
+    },
+    {
+      "engine": "firefox-desktop",
+      "route": "history-back",
+      "status": "PASS",
+      "detail": "http://127.0.0.1:3107/app/overview"
+    }
+  ],
+  "interactiveControlInventory": [
+    {
+      "route": "/",
+      "role": "public",
+      "controlCount": 43,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "İçeriğe geç",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Site menüsünü aç",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Platform",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Çözümler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük pazarı",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Fiyatlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Hakkında",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Demoyu keşfet",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "İletişim bilgileri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Demoyu keşfet",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Ağı keşfet",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Rotterdam",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Hamburg",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Warszawa",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Lyon",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Milano",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Wien",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "București",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "İstanbul",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Ankara",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Yakınlaştır",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Yakınlaştırmayı sıfırla",
+          "disabled": true
+        },
+        {
+          "tag": "select",
+          "label": "RotterdamHamburgWarszawaLyonMilanoWienBu",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Operasyon özeti",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Yük kayıtları",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Bu demo ekranını aç",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "FiloAraç, dorse ve sürücü müsaitliğini i",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "SeferlerAraç ve sürücü atayın, seferi te",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pazaryeri ve rezervasyonYük yayımlayın, ",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "CPIE maliyet analiziSefer maliyetini, ba",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Hesap oluştur",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "FREIGHTOS",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Platform",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Çözümler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük pazarı",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Hakkında",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "İletişim bilgileri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Güven Merkezi",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yasal belgeler",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/pricing",
+      "role": "public",
+      "controlCount": 13,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Site menüsünü aç",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Platform",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Çözümler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük pazarı",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Fiyatlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Hakkında",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Demoyu keşfet",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "İletişim bilgileri",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "label": "English",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "label": "Temayı değiştir",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Abonelik ve kampanya koşulları (taslak)",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/legal",
+      "role": "public",
+      "controlCount": 26,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "İçeriğe geç",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Site menüsünü aç",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Platform",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Çözümler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük pazarı",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Fiyatlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Hakkında",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Demoyu keşfet",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "İletişim bilgileri",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "label": "Tümü",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "label": "Hizmet",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "label": "Gizlilik",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "label": "Operasyon",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "search",
+          "label": "Başlık ve özette ara",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Kurumsal hizmet sözleşmesiHizmet kapsamı",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Gizlilik ve KVKKKişisel verilerin işlenm",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Çerez politikasıOturum bilgileri, tarayı",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Veri işleme sözleşmesiİşletmeniz adına i",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Abonelik ve kampanyalarPaket ücretleri, ",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Kullanım ve güvenlikHesap güvenliği, kul",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Rota, CPIE ve dijital belgelerRota ve ma",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pazaryeri koşullarıHenüz kapalı olan ila",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Tüm yasal belgeler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Güven Merkezi",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/login",
+      "role": "public",
+      "controlCount": 10,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Açık demo",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "email",
+          "label": "email",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "password",
+          "label": "password",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Parolayı göster",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "submit",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Hesap oluştur",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Parolamı unuttum",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pilot başlangıcı",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/track",
+      "role": "public",
+      "controlCount": 6,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Açık tema",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "submit",
+          "label": "Sorgula",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/app/overview",
+      "role": "demo-carrier",
+      "controlCount": 39,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Genel bakış",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sefer Karar Merkezi",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pazaryeri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Teklifler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Taşıma işleri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük kayıtları",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Filo",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sürücüler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Seferler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Planlama",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Rota ve Toll",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Belgeler & CMR",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Finans",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "CPIE",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Mesajlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Bildirimler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Çalışma alanı menüsü",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sayfa ara",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Açık tema",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Açık demo",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TaşıyıcıGönderici",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Demoyu sıfırla",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sefer Karar Merkezi",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Planlama",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Pazaryeri",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Belgeler",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Finans",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Planlama",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Detaylar",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Detaylar",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Finans",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Yük kayıtları",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "2Giden teklif",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "0Onay bekleyen",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "4Kesinleşen iş",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "3Okunmamış mesaj",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/app/marketplace",
+      "role": "demo-carrier",
+      "controlCount": 94,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Genel bakış",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sefer Karar Merkezi",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pazaryeri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Teklifler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Taşıma işleri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük kayıtları",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Filo",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sürücüler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Seferler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Planlama",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Rota ve Toll",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Belgeler & CMR",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Finans",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "CPIE",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Mesajlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Bildirimler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Çalışma alanı menüsü",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sayfa ara",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Açık tema",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Açık demo",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TaşıyıcıGönderici",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Demoyu sıfırla",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Açık yükler",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Bana uygun yükler",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Dönüş yükleri",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Kaydedilenler",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Doğrudan talepler",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "search",
+          "label": "Yük veya şehir",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Diğer filtreler",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "originCountry",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "destinationCountry",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "En yeniYükleme tarihiFiyat",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "text",
+          "label": "originCity",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "text",
+          "label": "destinationCity",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "date",
+          "label": "pickupOn",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "date",
+          "label": "publishedSince",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "text",
+          "label": "category",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "text",
+          "label": "currency",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "number",
+          "label": "minWeight",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "number",
+          "label": "maxWeight",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "text",
+          "label": "minPrice",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "text",
+          "label": "maxPrice",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "—FTLLTL",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "—ÇekiciKamyonHafif ticari",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "—PanelvanKapalı kasaSoğutuculuAçık kasaT",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "number",
+          "label": "maxVolume",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "number",
+          "label": "maxPallets",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "—TenteliMega dorseKapalı kasaFrigorifikT",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "submit",
+          "label": "Yükleri filtrele",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "İstanbulTRMünchenDE",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Industrial components · İstanbul–München",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "BursaTRMilanoIT",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Machine parts · Bursa–Milano · 02",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "İzmirTRLyonFR",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Paper rolls · İzmir–Lyon · 03",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "TekirdağTRWienAT",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Dry goods · Tekirdağ–Wien · 04",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "SakaryaTRPoznańPL",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Packaging · Sakarya–Poznań · 05",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "GebzeTRRotterdamNL",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Retail pallets · Gebze–Rotterdam · 06",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "KonyaTRPrahaCZ",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Workshop supplies · Konya–Praha · 07",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "ÇorluTRSofiaBG",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Textiles · Çorlu–Sofia · 08",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "EdirneTRBudapestHU",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Insulated panels · Edirne–Budapest · 09",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "İstanbulTRMünchenDE",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Industrial components · İstanbul–München",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "BursaTRMilanoIT",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Machine parts · Bursa–Milano · 11",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "İzmirTRLyonFR",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Paper rolls · İzmir–Lyon · 12",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "TekirdağTRWienAT",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Dry goods · Tekirdağ–Wien · 13",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "SakaryaTRPoznańPL",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Packaging · Sakarya–Poznań · 14",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "GebzeTRRotterdamNL",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Retail pallets · Gebze–Rotterdam · 15",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "KonyaTRPrahaCZ",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Workshop supplies · Konya–Praha · 16",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "ÇorluTRSofiaBG",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Textiles · Çorlu–Sofia · 17",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "EdirneTRBudapestHU",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Insulated panels · Edirne–Budapest · 18",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "İstanbulTRMünchenDE",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Industrial components · İstanbul–München",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "BursaTRMilanoIT",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Machine parts · Bursa–Milano · 20",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Önceki",
+          "disabled": true
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sonraki",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/app/documents",
+      "role": "demo-carrier",
+      "controlCount": 42,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Genel bakış",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sefer Karar Merkezi",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pazaryeri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Teklifler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Taşıma işleri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük kayıtları",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Filo",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sürücüler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Seferler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Planlama",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Rota ve Toll",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Belgeler & CMR",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Finans",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "CPIE",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Mesajlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Bildirimler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Çalışma alanı menüsü",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sayfa ara",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Açık tema",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Açık demo",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TaşıyıcıGönderici",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Demoyu sıfırla",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "docs-tab-archive",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "docs-tab-cmr",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "docs-tab-epod",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "docs-tab-compliance",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "docs-tab-reconciliation",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "docs-tab-disputes",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "docs-tab-retention",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "open-upload-btn",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "search",
+          "label": "search",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TümüCMR Taşıma Senedie-CMR BelgesiTeslim",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TümüYükleme BekliyorAktifEski SürümArşiv",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TümüDoğrulanmamışİnceleme BekliyorDoğrul",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "number",
+          "label": "expiringWithinDays",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "submit",
+          "label": "Ara",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Detaylar",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Detaylar",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Detaylar",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/app/routes",
+      "role": "demo-carrier",
+      "controlCount": 53,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Genel bakış",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sefer Karar Merkezi",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pazaryeri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Teklifler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Taşıma işleri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük kayıtları",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Filo",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sürücüler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Seferler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Planlama",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Rota ve Toll",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Belgeler & CMR",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Finans",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "CPIE",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Mesajlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Bildirimler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Çalışma alanı menüsü",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sayfa ara",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Açık tema",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Açık demo",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TaşıyıcıGönderici",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Demoyu sıfırla",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "Araç",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "Dorse",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "Sürücü",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "number",
+          "label": "payloadKg",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "datetime-local",
+          "label": "departureAt",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "EURTRYUSDGBP",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "text",
+          "label": "revenue",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "startCity",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "startCountry",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "pickupCity",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "pickupCountry",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "pickupAddress",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "deliveryCity",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "deliveryCountry",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "label": "deliveryAddress",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "checkbox",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "checkbox",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "checkbox",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "checkbox",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "checkbox",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Zaman Penceresi, Sürücü Çalışma Rejimi v",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "datetime-local",
+          "label": "Hedef teslim zamanı (UTC)",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "Sürücü hukuki rejimi",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "number",
+          "label": "Boş = bilinmiyor",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "checkbox",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Ara durak ekle",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "submit",
+          "label": "Kamyon rotası hesapla",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Yükleme adresini doğrula",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/app/cpie",
+      "role": "demo-carrier",
+      "controlCount": 28,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Genel bakış",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sefer Karar Merkezi",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pazaryeri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Teklifler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Taşıma işleri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük kayıtları",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Filo",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sürücüler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Seferler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Planlama",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Rota ve Toll",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Belgeler & CMR",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Finans",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "CPIE",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Mesajlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Bildirimler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Çalışma alanı menüsü",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sayfa ara",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Açık tema",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Açık demo",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TaşıyıcıGönderici",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Demoyu sıfırla",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Tam maliyet",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Eksik geçiş gideri",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Zararlı navlun",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/app/jobs",
+      "role": "demo-carrier",
+      "controlCount": 35,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Genel bakış",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sefer Karar Merkezi",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pazaryeri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Teklifler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Taşıma işleri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük kayıtları",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Filo",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sürücüler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Seferler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Planlama",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Rota ve Toll",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Belgeler & CMR",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Finans",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "CPIE",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Mesajlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Bildirimler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Çalışma alanı menüsü",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sayfa ara",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Açık tema",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Açık demo",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TaşıyıcıGönderici",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Demoyu sıfırla",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "—DEMO 120 · Kamyon · 18.000 kgDEMO 121 ·",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "Ada KaplanBaran ErdemBaran ÇelikCem Aydı",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "checkbox",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "checkbox",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "checkbox",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "submit",
+          "label": "Planı hesapla",
+          "disabled": true
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Insulated panels · Edirne–Budapest · 36",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Bursa · A",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Gemlik · B",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Nilüfer · C",
+          "disabled": false
+        }
+      ]
+    },
+    {
+      "route": "/app/planning",
+      "role": "demo-carrier",
+      "controlCount": 36,
+      "status": "PASS",
+      "controls": [
+        {
+          "tag": "a",
+          "label": "FreightOS",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Genel bakış",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sefer Karar Merkezi",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Pazaryeri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Teklifler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Taşıma işleri",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Yük kayıtları",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Filo",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Sürücüler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Seferler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Planlama",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Rota ve Toll",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Belgeler & CMR",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Finans",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "CPIE",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Mesajlar",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Bildirimler",
+          "disabled": false
+        },
+        {
+          "tag": "a",
+          "label": "Giriş yap",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Çalışma alanı menüsü",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sayfa ara",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TürkçeEnglishDeutsch",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Açık tema",
+          "disabled": false
+        },
+        {
+          "tag": "summary",
+          "label": "Açık demo",
+          "disabled": false
+        },
+        {
+          "tag": "select",
+          "label": "TaşıyıcıGönderici",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Demoyu sıfırla",
+          "disabled": false
+        },
+        {
+          "tag": "input",
+          "type": "date",
+          "label": "",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Önceki",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Bugün",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Sonraki",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Gün",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Hafta",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Gün / hafta listesi",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Kaynak zaman çizelgesi (Gantt)",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Detaylar",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Detaylar",
+          "disabled": false
+        },
+        {
+          "tag": "button",
+          "type": "button",
+          "label": "Detaylar",
+          "disabled": false
+        }
+      ]
+    }
+  ]
+}

@@ -369,4 +369,71 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       assert.ok(names.includes(expected), `ZIP missing ${expected}`);
     }
   });
+
+  it('guarantees atomic export claiming, READY preservation, stale/failed recovery, single-flight cleanup, and no duplicate audit', async () => {
+    const reqA = makeReq(orgAId, userAId, 'OWNER');
+
+    // 1. Concurrent processExportJob calls must claim once, keep READY, and log DATA_EXPORT_READY once.
+    const job1 = await portability.createExportJob(reqA, { includeDocuments: false, ttlHours: 24 });
+    await Promise.all([
+      portability.processExportJob(job1.id, orgAId, false),
+      portability.processExportJob(job1.id, orgAId, false),
+      portability.processExportJob(job1.id, orgAId, false),
+    ]);
+    const job1After = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job1.id } });
+    assert.equal(job1After.status, 'READY');
+    assert.equal(job1After.attempts, 1);
+    const readyAudits1 = await prisma.auditLog.count({
+      where: { organizationId: orgAId, action: 'DATA_EXPORT_READY', resourceId: job1.id },
+    });
+    assert.equal(readyAudits1, 1);
+
+    // 2. Repeated processExportJob and retryExportJob on a READY job preserve READY state.
+    await portability.processExportJob(job1.id, orgAId, false);
+    const job1Repeat = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job1.id } });
+    assert.equal(job1Repeat.status, 'READY');
+    assert.equal(job1Repeat.attempts, 1);
+    await assert.rejects(() => portability.retryExportJob(reqA, job1.id), { status: 409 });
+
+    // 3. Active PROCESSING job blocks retry with 409 EXPORT_IN_PROGRESS.
+    const job2 = await prisma.dataExportJob.create({
+      data: {
+        organizationId: orgAId,
+        requestedById: userAId,
+        status: 'PROCESSING',
+        attempts: 1,
+        maxAttempts: 3,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    await assert.rejects(() => portability.retryExportJob(reqA, job2.id), { status: 409 });
+
+    // 4. Stale PROCESSING job (>10m) is safely reclaimed and finalized to READY without losing attempts cap.
+    const elevenMinutesAgo = new Date(Date.now() - 11 * 60_000);
+    await prisma.$executeRaw`UPDATE "DataExportJob" SET "updatedAt" = ${elevenMinutesAgo} WHERE id = ${job2.id}::uuid`;
+    await portability.processExportJob(job2.id, orgAId, false);
+    const job2After = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job2.id } });
+    assert.equal(job2After.status, 'READY');
+    assert.equal(job2After.attempts, 2);
+
+    // 5. FAILED job recovers cleanly via retryExportJob and single-flight map is empty after completion.
+    const job3 = await prisma.dataExportJob.create({
+      data: {
+        organizationId: orgAId,
+        requestedById: userAId,
+        status: 'FAILED',
+        attempts: 1,
+        maxAttempts: 3,
+        errorDetail: 'TEMP_STORAGE_ERROR',
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    const retried = await portability.retryExportJob(reqA, job3.id);
+    assert.equal(retried.status, 'QUEUED');
+    await portability.processExportJob(job3.id, orgAId, false);
+    const job3After = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job3.id } });
+    assert.equal(job3After.status, 'READY');
+    assert.equal(job3After.attempts, 2);
+    assert.equal((portability as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
+  });
 });

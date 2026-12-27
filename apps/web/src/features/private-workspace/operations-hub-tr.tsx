@@ -628,7 +628,7 @@ export function OperationsHubTr() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 space-y-6">
+    <main className="ops-hub mx-auto max-w-6xl px-4 py-8 space-y-6">
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold">Operasyon Merkezi (REC · DRV · Yakıt/Park/Sınır · OPS)</h1>
         <p className="text-sm opacity-80">

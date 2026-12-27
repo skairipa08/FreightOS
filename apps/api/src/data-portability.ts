@@ -674,17 +674,39 @@ export class DataPortabilityService {
     return serializeExportJob(job);
   }
 
+  private readonly inFlightExports = new Map<string, Promise<void>>();
+  static readonly STALE_PROCESSING_MS = 10 * 60_000;
+
   async retryExportJob(request: ApiRequest, jobId: string) {
+    const staleBefore = new Date(Date.now() - DataPortabilityService.STALE_PROCESSING_MS);
     const job = await this.store.write(request, 'team', async (tx, organizationId) => {
       const existing = await tx.dataExportJob.findFirst({ where: { id: jobId, organizationId } });
       if (!existing) throw new NotFoundException();
+      if (existing.status === 'READY') {
+        operationConflict('EXPORT_ALREADY_READY', 'Dışa aktarma arşivi zaten hazır.');
+      }
+      if (existing.status === 'PROCESSING' && existing.updatedAt >= staleBefore) {
+        operationConflict('EXPORT_IN_PROGRESS', 'Dışa aktarma arşivi şu anda hazırlanıyor.');
+      }
       if (existing.attempts >= existing.maxAttempts) {
         operationConflict('EXPORT_MAX_ATTEMPTS', 'Maksimum yeniden deneme sayısına ulaşıldı.');
       }
-      return tx.dataExportJob.update({
-        where: { id: existing.id },
+      const reset = await tx.dataExportJob.updateMany({
+        where: {
+          id: existing.id,
+          organizationId,
+          attempts: { lt: existing.maxAttempts },
+          OR: [
+            { status: 'FAILED' },
+            { status: 'PROCESSING', updatedAt: { lt: staleBefore } },
+          ],
+        },
         data: { status: 'QUEUED', errorDetail: null },
       });
+      if (reset.count === 0) {
+        operationConflict('EXPORT_STATE_CHANGED', 'Dışa aktarma işi durumu değişti; lütfen yenileyin.');
+      }
+      return tx.dataExportJob.findFirstOrThrow({ where: { id: existing.id, organizationId } });
     });
 
     setImmediate(() => {
@@ -694,13 +716,40 @@ export class DataPortabilityService {
   }
 
   async processExportJob(jobId: string, organizationId: string, includeDocuments = true) {
-    const job = await this.db.dataExportJob.findFirst({ where: { id: jobId, organizationId } });
-    if (!job || job.status === 'READY') return;
+    const existing = this.inFlightExports.get(jobId);
+    if (existing) {
+      await existing;
+      return;
+    }
+    const run = this.executeExportJob(jobId, organizationId, includeDocuments)
+      .finally(() => { this.inFlightExports.delete(jobId); });
+    this.inFlightExports.set(jobId, run);
+    await run;
+  }
 
-    await this.db.dataExportJob.update({
-      where: { id: job.id },
+  private async executeExportJob(jobId: string, organizationId: string, includeDocuments = true) {
+    const staleBefore = new Date(Date.now() - DataPortabilityService.STALE_PROCESSING_MS);
+    const current = await this.db.dataExportJob.findFirst({
+      where: { id: jobId, organizationId },
+      select: { id: true, status: true, attempts: true, maxAttempts: true, updatedAt: true },
+    });
+    if (!current || current.status === 'READY' || current.attempts >= current.maxAttempts) return;
+
+    const claimed = await this.db.dataExportJob.updateMany({
+      where: {
+        id: jobId,
+        organizationId,
+        attempts: { lt: current.maxAttempts },
+        OR: [
+          { status: { in: ['QUEUED', 'FAILED'] } },
+          { status: 'PROCESSING', updatedAt: { lt: staleBefore } },
+        ],
+      },
       data: { status: 'PROCESSING', attempts: { increment: 1 } },
     });
+    if (claimed.count === 0) return;
+    const job = await this.db.dataExportJob.findFirst({ where: { id: jobId, organizationId } });
+    if (!job) return;
 
     try {
       const [org, vehicles, drivers, trips, customers, financeEntries, estimates, billingEntries, documents] =
@@ -861,8 +910,8 @@ export class DataPortabilityService {
       await this.storage.put(storageKey, zipBuf, 'application/zip');
 
       await this.db.$transaction(async tx => {
-        await tx.dataExportJob.update({
-          where: { id: job.id },
+        const finalized = await tx.dataExportJob.updateMany({
+          where: { id: job.id, organizationId, status: 'PROCESSING' },
           data: {
             status: 'READY',
             storageKey,
@@ -874,6 +923,7 @@ export class DataPortabilityService {
             errorDetail: null,
           },
         });
+        if (finalized.count === 0) return;
         const storageUnit = this.config
           ? resolveConfiguredUnitCost(this.config.providerUnitCosts, 'storage')
           : { rateMinor: null, currency: null, configured: false };
@@ -904,8 +954,8 @@ export class DataPortabilityService {
     } catch (err) {
       const detail = err instanceof Error ? err.message.slice(0, 480) : 'EXPORT_ERROR';
       await this.db.$transaction(async tx => {
-        await tx.dataExportJob.update({
-          where: { id: job.id },
+        await tx.dataExportJob.updateMany({
+          where: { id: job.id, status: 'PROCESSING' },
           data: { status: 'FAILED', errorDetail: detail },
         });
         await tx.auditLog.create({
