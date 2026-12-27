@@ -1,3 +1,4 @@
+import { writeAudit } from '../src/audit-logs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pino from 'pino';
@@ -35,4 +36,20 @@ test('isolated incident channel receives bounded alerts without payloads', () =>
   assert.equal(JSON.parse(alerts().at(-1)!).severity, 'page');
   emit('MFA_FAILED', id);
   assert.equal(alerts().length, 9);
+});
+
+test('audit write rejection alerts without disclosing the error and propagates for rollback', async () => {
+  const lines: string[] = [];
+  const emit = createMonitor(pino({ base: undefined }, { write(line) { lines.push(line); } }));
+  const failure = new Error('private-database-detail');
+  const db = { auditLog: { create: async () => { throw failure; } } } as unknown as Parameters<typeof writeAudit>[0];
+  const requestId = '422133d7-b522-4336-96cc-657a3190fc82';
+  for (const action of ['DRIVER_EVENT_RECORDED', 'DATA_EXPORT_READY', 'BILLING_CHANGED'] as const) {
+    await assert.rejects(writeAudit(db, { action, requestId }, emit), error => error === failure);
+  }
+  const warnings = lines.map(line => JSON.parse(line)).filter(row => row.event === 'security.alert');
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].action, 'AUDIT_WRITE_FAILED');
+  assert.equal(warnings[0].requestId, requestId);
+  assert.doesNotMatch(lines.join(''), /private-database-detail/);
 });

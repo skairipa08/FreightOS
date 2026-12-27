@@ -1,4 +1,3 @@
-import { observe } from './security-monitor';
 import { entryInput, financeCurrency, costCategory } from '@freightos/contracts';
 import { postLedgerEntryInTx } from './finance-ledger';
 import { decimal, money } from './cpie';
@@ -36,7 +35,7 @@ import JSZip from 'jszip';
 import { createHash, randomUUID } from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
-import { AuditLogs, AuditLogsModule } from './audit-logs';
+import { AuditLogs, AuditLogsModule, writeAudit } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess, permits } from './authorization';
 import { CONFIG, type Config } from './config';
 import { Database, DatabaseModule } from './database';
@@ -945,16 +944,12 @@ export class DataPortabilityService {
           isSharedOverhead: false,
         });
         const eventId = randomUUID();
-        observe('DATA_EXPORT_READY', eventId);
-        await tx.auditLog.create({
-          select: { id: true },
-          data: {
-            action: 'DATA_EXPORT_READY',
-            requestId: eventId,
-            organizationId,
-            actorId: job.requestedById,
-            resourceId: job.id,
-          },
+        await writeAudit(tx, {
+          action: 'DATA_EXPORT_READY',
+          requestId: eventId,
+          organizationId,
+          actorId: job.requestedById,
+          resourceId: job.id,
         });
       });
     } catch (err) {
@@ -974,16 +969,12 @@ export class DataPortabilityService {
           data: { status: 'FAILED', errorDetail: detail },
         });
         const eventId = randomUUID();
-        observe('DATA_EXPORT_FAILED', eventId);
-        await tx.auditLog.create({
-          select: { id: true },
-          data: {
-            action: 'DATA_EXPORT_FAILED',
-            requestId: eventId,
-            organizationId,
-            actorId: job.requestedById,
-            resourceId: job.id,
-          },
+        await writeAudit(tx, {
+          action: 'DATA_EXPORT_FAILED',
+          requestId: eventId,
+          organizationId,
+          actorId: job.requestedById,
+          resourceId: job.id,
         });
       });
     }

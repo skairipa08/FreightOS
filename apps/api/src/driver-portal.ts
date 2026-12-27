@@ -41,7 +41,7 @@ import type { DriverAccessLink, DriverTripEvent, SmsDispatchLog } from '@prisma/
 import type { Response } from 'express';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { AuditLogs, AuditLogsModule } from './audit-logs';
+import { AuditLogs, AuditLogsModule, writeAudit } from './audit-logs';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
 import { CONFIG, type Config } from './config';
 import { Database, DatabaseModule } from './database';
@@ -564,14 +564,11 @@ export class DriverPortalService {
         },
       });
       if (!exchanged.count) throw new UnauthorizedException();
-      await tx.auditLog.create({
-        select: { id: true },
-        data: {
-          action: 'DRIVER_LINK_EXCHANGED',
-          requestId: randomUUID(),
-          organizationId: link.organizationId,
-          resourceId: link.id,
-        },
+      await writeAudit(tx, {
+        action: 'DRIVER_LINK_EXCHANGED',
+        requestId: randomUUID(),
+        organizationId: link.organizationId,
+        resourceId: link.id,
       });
     });
 
@@ -784,14 +781,11 @@ export class DriverPortalService {
         }
       }
 
-      await tx.auditLog.create({
-        select: { id: true },
-        data: {
-          action: 'DRIVER_EVENT_RECORDED',
-          requestId: request.requestId ?? randomUUID(),
-          organizationId: link.organizationId,
-          resourceId: created.id,
-        },
+      await writeAudit(tx, {
+        action: 'DRIVER_EVENT_RECORDED',
+        requestId: request.requestId ?? randomUUID(),
+        organizationId: link.organizationId,
+        resourceId: created.id,
       });
       await tx.driverAccessLink.update({ where: { id: link.id }, data: { lastUsedAt: new Date() } });
       return serializeEvent(created);
@@ -1039,14 +1033,11 @@ export class DriverPortalService {
         },
       });
 
-      await tx.auditLog.create({
-        select: { id: true },
-        data: {
-          action: 'DRIVER_EVENT_RECORDED',
-          requestId: request.requestId ?? randomUUID(),
-          organizationId: link.organizationId,
-          resourceId: epodId,
-        },
+      await writeAudit(tx, {
+        action: 'DRIVER_EVENT_RECORDED',
+        requestId: request.requestId ?? randomUUID(),
+        organizationId: link.organizationId,
+        resourceId: epodId,
       });
       return { epodId, eventId: ev.id, deduplicated: false };
     });

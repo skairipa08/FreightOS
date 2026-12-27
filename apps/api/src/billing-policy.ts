@@ -1,4 +1,4 @@
-import { observe } from './security-monitor';
+import { writeAudit } from './audit-logs';
 import { createHash } from 'node:crypto';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import {
@@ -225,11 +225,7 @@ export async function enforce(
     if (await tx.billingEntry.findFirst({ where: { organizationId, kind: 'shipper' } }))
       conflict('CARRIER_PLAN_REQUIRED');
     await activate(tx, organizationId, userId, 'trial');
-    observe('BILLING_CHANGED', request.requestId);
-    await tx.auditLog.create({
-      select: { id: true },
-      data: { requestId: request.requestId, actorId: userId, organizationId, action: 'BILLING_CHANGED' },
-    });
+    await writeAudit(tx, { requestId: request.requestId, actorId: userId, organizationId, action: 'BILLING_CHANGED' });
     if (!policy.premium.features.includes(feature)) throw new ForbiddenException();
     return;
   }

@@ -27,6 +27,6 @@ BLOCKED before pilot — nominate primary and backup on-call, privacy officer an
 
 ## Evidence
 
-- `pnpm --filter api exec tsc && pnpm --filter api exec node --test dist/test/security-monitor.unit.test.js dist/test/documents.unit.test.js` passed 9 tests. In-memory Pino channel verified all eight thresholds, redaction, deduplication and rearming.
+- `pnpm --filter api exec tsc && pnpm --filter api exec node --test dist/test/security-monitor.unit.test.js dist/test/documents.unit.test.js` passed 10 tests after independent review. All six previously direct AuditLog writes now share the monitored helper. Injected driver, export and billing write failures rethrow the original error and emit one deduplicated warning. In-memory Pino channel verified all eight thresholds, redaction, deduplication and rearming.
 - `DRILL_WEB_IMAGE=freightos-sec01-web:local DRILL_POSTGIS_IMAGE=freightos-security-postgis:fix3 DRILL_API_IMAGE=freightos-sec01-api:local python scripts/security/recovery-drill.py` passed with local images in 38 seconds excluding teardown, 37 migrations, prohibited reads and mutation checks before and after restore, wrong key, tamper, document and decimal rollback.
 - Quality runs accounts.integration.test.ts for synthetic revoke-others, reset race, rejection of old credentials, password rotation and logout. Security repeats recovery with current images. Real incident delivery and operational recovery remain untested.
