@@ -652,7 +652,7 @@ class ReIntelligenceController {
   }
 
   @Get('dispatch/comparisons')
-  @OrganizationAccess('read')
+  @OrganizationAccess('dispatch')
   async listDispatchComparisons(@Req() req: ApiRequest) {
     const organizationId = req.get('x-organization-id') ?? '';
     const rows = await this.db.dataImportJob.findMany({

@@ -128,6 +128,11 @@ GET	/api/v1/pilot/decisions	PilotController.listDecisions	SessionGuard+Organizat
 GET	/api/v1/pilot/metrics	PilotController.metrics	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/pilot/security-readiness	PilotController.securityReadiness	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/pilot/trips/:id/actuals	PilotController.tripActuals	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
+GET	/api/v1/re-intelligence/dispatch/comparisons	ReIntelligenceController.listDispatchComparisons	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
+GET	/api/v1/re-intelligence/finance/actions	ReIntelligenceController.getOperationalActions	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
+GET	/api/v1/re-intelligence/finance/customer-profitability	ReIntelligenceController.getCustomerProfitability	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
+GET	/api/v1/re-intelligence/finance/savings-radar	ReIntelligenceController.getSavingsRadar	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
+GET	/api/v1/re-intelligence/status	ReIntelligenceController.status	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/ready	HealthController.ready	handler	custom	review-handler	custom	custom	custom	custom	custom	custom
 GET	/api/v1/receivables	ReceivablesController.list	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
 GET	/api/v1/receivables/aging	ReceivablesController.aging	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
@@ -317,6 +322,14 @@ POST	/api/v1/organization-management/invitations/accept	OrganizationManagementCo
 POST	/api/v1/organization-management/team/:id/remove	OrganizationManagementController.remove	SessionGuard+OrganizationGuard	team	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/pilot/calibration/proposals	PilotController.createCalibration	SessionGuard+OrganizationGuard	finance-correct	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/pilot/decision-evaluate	PilotController.evaluateDecision	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
+POST	/api/v1/re-intelligence/dispatch/candidates	ReIntelligenceController.generateCandidates	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
+POST	/api/v1/re-intelligence/dispatch/compare	ReIntelligenceController.compareDispatch	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
+POST	/api/v1/re-intelligence/dispatch/comparisons	ReIntelligenceController.saveDispatchComparison	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
+POST	/api/v1/re-intelligence/dispatch/import-optimize	ReIntelligenceController.importAndOptimizeDispatch	SessionGuard+OrganizationGuard	dispatch	live-membership	allow	allow	allow	deny	deny	deny
+POST	/api/v1/re-intelligence/finance/actions/rank	ReIntelligenceController.rankActions	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
+POST	/api/v1/re-intelligence/finance/fleet-forecast	ReIntelligenceController.fleetForecast	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
+POST	/api/v1/re-intelligence/finance/savings-radar	ReIntelligenceController.simulateSavingsRadar	SessionGuard+OrganizationGuard	finance-read	live-membership	allow	allow	deny	allow	deny	deny
+POST	/api/v1/re-intelligence/fuel/calibrate	ReIntelligenceController.calibrateFuel	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 POST	/api/v1/receivables	ReceivablesController.create	SessionGuard+OrganizationGuard	finance-revenue	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/receivables/:id/cancel	ReceivablesController.cancel	SessionGuard+OrganizationGuard	finance-correct	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/receivables/:id/payments	ReceivablesController.pay	SessionGuard+OrganizationGuard	finance-revenue	live-membership	allow	allow	deny	deny	deny	deny

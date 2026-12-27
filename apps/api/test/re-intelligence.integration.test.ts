@@ -43,6 +43,7 @@ test('RE-Intelligence PG/API: RBAC, cross-tenant vehicle, principal settlement F
   // 1. Unauthenticated access rejected (401)
   await http.get(api + '/re-intelligence/status').set('X-Organization-Id', owner.orgId).expect(401);
 
+  await http.get(api + '/re-intelligence/dispatch/comparisons').set(viewer).expect(403);
   // 2. RBAC: viewer and dispatcher denied finance-read (403)
   await http.get(api + '/re-intelligence/finance/savings-radar').set(viewer).expect(403);
   await http.get(api + '/re-intelligence/finance/customer-profitability').set(dispatcher).expect(403);

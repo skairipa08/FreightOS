@@ -105,7 +105,7 @@ const forecastResultSchema = z.object({
   }),
 });
 
-export function ReIntelligencePanel({ organizationId, queryKey }: { organizationId: string; queryKey: readonly unknown[] }) {
+export function ReIntelligencePanel({ organizationId, queryKey, canDispatch }: { canDispatch: boolean; organizationId: string; queryKey: readonly unknown[] }) {
   const request = useWorkspaceRequest();
   const [activeVehicles, setActiveVehicles] = useState('1');
   const [utilizationPct, setUtilizationPct] = useState('80');
@@ -277,6 +277,7 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
   });
 
   const savedComparisons = useQuery({
+    enabled: canDispatch,
     queryKey: [...queryKey, 're-saved-comparisons'],
     queryFn: ({ signal }) => request('/re-intelligence/dispatch/comparisons', savedComparisonsSchema, { organizationId, signal }),
   });
@@ -569,7 +570,7 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
         )}
       </section>
 
-      <section className="private-panel">
+      {canDispatch && <section className="private-panel">
         <h2>Sefer Planı CSV/XLSX İçe Aktarma ve Karşılaştırma (Senaryo · İnsan Onayı Zorunlu)</h2>
         <p className="finance-meta">CSV/XLSX yükle → doğrula → önizle → maliyet karşılaştır. Sunucu rota kanıtı olmadan sonuçlar doğrulanmamış senaryodur; otomatik sefer ataması yapılmaz.</p>
         <div className="private-form-grid">
@@ -645,7 +646,7 @@ export function ReIntelligencePanel({ organizationId, queryKey }: { organization
             </table>
           </div>
         ) : null}
-      </section>
+      </section>}
 
       <section className="private-panel">
         <h2>12 Aylık Filo Projeksiyonu (Düzenlenebilir Varsayım · Gerçek Kayıt Değildir)</h2>

@@ -405,7 +405,7 @@ function PrivateFinanceWorkspace({
       </nav>
 
       {activeSection === 'intelligence' && canReadCenter && (
-        <ReIntelligencePanel organizationId={organizationId} queryKey={key} />
+        <ReIntelligencePanel canDispatch={managing} organizationId={organizationId} queryKey={key} />
       )}
       {contextQuery.error && <OperationResult error={contextQuery.error} retry={() => void contextQuery.refetch()} />}
       {contextQuery.isPending && canReadCenter && (

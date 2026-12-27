@@ -9,6 +9,8 @@ import sys
 def validate(report, policy, today, root=Path.cwd()):
     if not isinstance(report.get("errors"), list) or not isinstance(report.get("paths"), dict):
         raise ValueError("Invalid Semgrep report")
+    for finding in report.get("results", []):
+        print("Semgrep rule", finding.get("check_id"), "at", repr(finding.get("path")), finding.get("start", {}).get("line"))
     reviewed = {row["path"]: row for row in policy["partial_parsing"]} if today < policy["expires_utc"] else {}
     accepted = set()
     failed = False

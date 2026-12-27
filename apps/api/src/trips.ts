@@ -55,7 +55,9 @@ class Trips {
     if (update) await this.positions.ingest(this.store.db, id, key, userId, update);
     const fix = await this.positions.current(this.store.db, id, key);
     const progress = fix && this.config?.routing.customBaseUrl === 'http://127.0.0.1:8077'
-      ? await this.progress(organizationId, id, row.vehicleId, fix) : null;
+      ? await this.progress(organizationId, id, row.vehicleId, {
+          lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, recordedAt: fix.recordedAt,
+        }) : null;
     const latest = await this.positions.current(this.store.db, id, key);
     return { canShare, fix: latest, progress: latest === fix ? progress : null };
   }
@@ -72,11 +74,7 @@ class Trips {
       const response = await fetch('http://127.0.0.1:8077/progress', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
         signal: AbortSignal.timeout(3000),
-        body: JSON.stringify({
-          fix: fix ? { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, recordedAt: fix.recordedAt } : null,
-          profile: route?.vehicleProfile,
-          geometry: selected.legs[0].geometry,
-        }),
+        body: JSON.stringify({ fix, profile: route?.vehicleProfile, geometry: selected.legs[0].geometry }),
       });
       return response.ok ? tripProgress.safeParse(await providerJson(response, 4096)).data ?? null : null;
     } catch { return null; }
