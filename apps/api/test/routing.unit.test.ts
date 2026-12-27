@@ -750,7 +750,7 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
 if (process.env.MARMARA_LOCAL_TEST === '1') {
   test('Marmara · real local truck network, empty leg, toll and partial coverage', async () => {
     const engine = new TruckRoutingEngine({
-      adapters: [new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:8077' })],
+      adapters: [new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:8077', allowInsecureLoopback: true })],
       primaryProvider: 'CUSTOM',
       executor: new ProviderExecutor({ timeoutMs: 15000, maxRetries: 0, baseBackoffMs: 5 }),
       quota: new QuotaTracker(100), cache: new InMemoryRouteCache(),

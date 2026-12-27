@@ -8,6 +8,18 @@ Sürücü portalında kamera çekimi (`capture="environment"`, yalnızca görsel
 
 Mobil/tablet duyarlılık, `viewport-fit=cover` / Safe Area, `66 px` tablet rayı, kaydırılabilir opak kenar çubuğu, `320 px` erişilebilir `TR/EN/DE` dil seçici, `16 px` mobil girdiler, CMR/Uyuşmazlıklar taşma düzeltmesi, Türkçe `İ/I` uyumlu komut paleti boş durumu, `/pricing` `NaN` koruması, sürücü portalı form/dosya koruması ve `DataPortabilityService.processExportJob` single-flight + monoton `attempts` fencing-token + sürümlü arşiv + stale kurtarma düzeltmesi tamamlandı. Kalıcı `tests/e2e/mobile-acceptance.spec.ts`, `scripts/mobile-cross-browser.mjs` ve kontrol matrisi eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
 
+## [Finance Intelligence Center · Final Cash Refund Accounting Fix](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+PR #77 (`feat/finance-intelligence-center`, `51379d9` üzerine, **49.** migration: `202612310004_payment_refunds_and_legacy_source`): Değişmez `DocumentInvoicePaymentRefund` defteri eklendi; gerçek nakit iadeleri orijinal ödeme çıkışını silmeden ayrı brüt nakit girişi (`totalRefundsReceived` / `totalRefundsPaid`) olarak raporlanır. Hatalı kayıt terslemesi (`PATCH .../reversal`) yalnızca iadesiz ödemelerde izin verir (`409 PAYMENT_HAS_REFUNDS`). Tarihsiz eski ödemeler (`legacyUndatedPaid`) için `POST /finance/invoices/:id/legacy-payments/resolve` (`sourceKind: 'LEGACY_RESOLVED'`, zorunlu tarih ve aktif kanıt belgesi) eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
+## [Finance Intelligence Center · Final P0 Muhasebe Denetimi](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+PR #77 (`feat/finance-intelligence-center`, `9c29417` üzerine, yeni migration yok — **48** migration): Ödemesi veya aktif alacak dekontu bulunan `VOIDED` faturaların doğrudan yenilenmesi fail-closed engellendi (`ORIGINAL_HAS_ACTIVE_CREDIT_NOTES`, `ORIGINAL_INVOICE_HAS_PAYMENTS`). `validateCorrectionAllocations` ile `CREDIT_NOTE` ve `REPLACEMENT_INVOICE` için simetrik tahsis-modu, toplam mutabakatı, `tripId`/`freightId` sahipliği ve kümülatif sefer alacak limiti uygulandı. `OperationsStore.write` `SELECT ... FOR UPDATE` altında Prisma 6 `P2010` (`40001`/`40P01`) yeniden denemesini ekledi (`[201, 409]` yarış testi). `pnpm audit --prod --audit-level=low`: `0` açık. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
+## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
+
+PR #77 (`feat/finance-intelligence-center`) ile Filo Finansı, Gönderici Finansı, FreightOS Value Ledger, `DocumentInvoicePayment` ödeme defteri, davet edilebilir `ACCOUNTANT` rolü ve 5 yeni migration (`202612260001..0003`, `202612310002_value_ledger_active_unique`, `202612310003_trusted_baseline_and_corrections`) eklendi; `origin/main` (`9d56a07`, Admin Console & 9 migration) ile birleştirildi (toplam **48** migration). Final denetim düzeltmeleri: `Document.verifiedAmount/Currency/TaxBasis` + `DocumentLink`, kalıcı `originalInvoiceId`/`correction*`/`baselineDocumentId`, `RECONCILED_IMMUTABLE` + atomik `/correct`, tahsis fallback engeli, birebir rezervasyon/taşıyıcı bağı ve rezervasyonsuz ilanların `PLANNED_OPPORTUNITY` ayrımı. `unzipper@0.12.5` (0 high, 1 moderate `uuid@8.3.2`). `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
 ## [Sprint 01–11 FINAL](audits/FINAL-INTEGRATION-20261221.md) · 2026-12-21
 
 PR #44–#54 ile denetim (`MAIN-AUDIT`), CI kör noktası ve önbellek izolasyonu düzeltmesi (`01-FIX`), yerel Windows başlatıcı doğrulaması (`LOCAL-SYNC`), canlı veri kaynak matrisi (`LD-07A`), KGM kapalı yol/araç kısıt fail-closed (`LD-07B`), istasyon yakıt doğrulama ve ikmal sıralaması (`LD-07C`), park/sınır bekleme (`LD-07D`), Türkçe `<html lang="tr">` ve `format-tr.ts` (`UI-TR`), DST uyumlu idempotent düzenli yükler (`REC-01`), pilot-kapalı sürücü/araç pazaryeri (`DRV-01`) ve `RULE_BASED_LOCAL` Türkçe destek asistanı (`OPS-01`) eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
@@ -53,3 +65,113 @@ Development only. Explicitly selected empty and loaded legs require continuous t
 ## Monetization v1 · 2026-12-16
 
 Versioned pricing, organization terms, metering, administration and reporting are implemented for review. Launch, live collection and regulated services remain disabled. [Sprint report](MONETIZATION_V1_REPORT.md) · [Strategy](business/MONETIZATION_STRATEGY_v1.0.md) · [Inventory](../kaynaklar/MONETIZATION_v1.md)
+
+
+## [ADMIN-01](ADMIN-01.md) · 2026-12-24
+
+Added /admin, an isolated synthetic preview, two admin read/export paths, category review and the 202612240001_admin_fie migration.
+
+
+## [ADMIN-01-FIX](ADMIN-01-FIX-REPORT.md) · 2026-12-25
+
+`202612250001_admin_fie_fix` ile değişmez gözlem anlık görüntüleri (`fie_observation_snapshots_v2`), idempotent yaşam döngüsü olayları (`fie_lifecycle_events_v2`), artımlı `fie_daily_rollup_v2`, kademeli silme yayılımı ve `fie_dictionary_history_v2` eklendi. 14 kategori / 128 alt kategorili Türkçe ürün taksonomisi (`fie-taxonomy.ts`), çevrimdışı TÜİK/Eurostat/KGM adaptörleri (`fie-public-adapters.ts`), ayrı yetkili platform geneli `k >= 5` + fark korumalı analitik (`GET /api/v1/admin/platform-overview`), rızalı GPS okuma (`GET /api/v1/admin/gps-observations`) ve `İlan / Ton` geçişli yönlü harita/arayüz tamamlandı.
+
+
+## [ADMIN-02](ADMIN-02-REPORT.md) · 2026-12-25
+
+`202612260001_admin_02_foundation` ileri migration'ı ile `A02-01..A02-05` P0 bulguları kapatıldı: değişmez `ADVERTISED`/`REVISED`/`REVERSAL` olay tarihçesi, kanıtlı ağırlık / `startedAt` kaldırma, aşama ve metrik bazında `k >= 5` + gizlilik bütçesi (`platform_privacy_audit_v2`), tek kovalı durable outbox (`fie_rollup_outbox_v2`, `fie_refresh_bucket_v3`) ve gerçek günlük taneli `fie_bucket_rollup_v3`. Paylaşılan alan olayları, çift taraflı FreightOS kurumsal finans defteri, `Prisma.Decimal` SaaS metrik motoru, araç/treyler/elleçleme ayrımı ve veri kalitesi API'leri eklendi.
+
+
+## [ADMIN-03](ADMIN-03-REPORT.md) · 2026-12-25
+
+`202612270001_admin_03_management` ile `A03-01..09` kapatıldı: ayrı en az ayrıcalıklı yetkiler (`admin-auth.ts`), tekil kurum/kullanıcı SaaS metrikleri ve modellenmiş etiketler, DB commit anında dengeli çift taraflı yevmiye/dönem kilidi/ertelenmiş gelir planı/fatura tablosu, otomatik `LIVE_TRANSACTIONAL` alan olayı tetikleyicileri, advisory-lock `FieOutboxWorker`, eski miktar temizliği ve serbest metin gizlilik engeli. Türkçe yönetim çalışma alanları (`Simülatör`, `Kararlar`, `Raporlar`, `profiles-360`, hedefler, öneriler, özellik istekleri, kayıtlı görünümler) ve kalıcı `http://localhost:3009/admin` başlatıcısı (`START_ADMIN.cmd`) eklendi.
+
+
+## [ADMIN-04](ADMIN-04-REPORT.md) · 2026-12-25
+
+`202612280001_admin_04_geospatial` ile `A04-01..07` kapatıldı: ana FreightOS köküne güvenli `START_ADMIN.cmd`/`STOP_ADMIN.cmd`/`STATUS_ADMIN.cmd` kuruldu, `FreightBid`/`TransportBooking`/`Trip`/`ServiceMeterEvent` otomatik olay yakalama eklendi, adil FIFO çok partili outbox işçisi devreye alındı, `cash_date` açılış nakit ve `2400` alacaklı ertelenmiş gelir düzeltildi, kilitli dönem satır mutasyon kilidi ve kiracı izole öneriler eklendi. Ücretli tile API'siz **MapLibre GL v5** (`3D`, `Marmara/TR/AB`, KGM 2026 köprü/gişe, çift ekran sync) ve `admin-geospatial.ts` API'leri tamamlandı.
+
+
+## [ADMIN-05](ADMIN-05-REPORT.md) · 2026-12-25
+
+Bağımsız denetim kapanışı: `202612290001_admin_05_audit_closure` (`OLD`/`NEW` dönem kilidi, ilişkili `is_demo`/`is_test` olay yayılımı), `SAVEPOINT` korumalı outbox kurtarma, ardışık ay süreklilik kontrollü `signals` ve tam seri UI tahmin koruması, regex doğrulamalı `cpie-calibration`, `LIMIT + 1` doğru `truncated` bayrağı, gerçek `RouteSnapshot` planlı segment okuması ve güçlendirilmiş başlatıcı PID/env doğrulaması. Karar: **Yerel Admin = Koşullu GO**, **Üretim/Pilot = NO-GO**.
+
+
+## [ADMIN-05-FIX](ADMIN-05-REPORT.md) · 2026-12-26
+
+Bağımsız yeniden denetim P0 bulguları (`F01..F05`) kapatıldı: `202612300001_admin_05_fix` (`ade_env_is_test_v1()`, `is_demo`/`is_test`/`is_admin` tetikleyici yayılımı, `fie_purge_expired_retention_v1()`), `admin-reconciliation.ts` ortak Decimal mutabakat/kalibrasyon yolu ve idempotent `POST /api/v1/admin/corporate-finance/recognize-deferred` (`2400 -> 4000`), gerçek `>= 3` noktalı `RouteSnapshot` GeoJSON segmentleri ile `maplibre-atlas.tsx` `Gerçek Rota` / isteğe bağlı `Şematik OD (karayolu değildir)` ayrımı, en son kapalı ayda bitme ve `FRESH`/`STALE` kalp atışı kontrollü `signals` + `data-quality`, platform kapsamında `page > 1` engeli + tüm etkin filtrelerin `filter_hash` özeti + ayrı `truncated`/`hasSuppressedData` hesabı ve `admin-05-fix.integration.test.ts` (7/7 admin entegrasyon PASS, 41/41 migration).
+
+
+## [ADMIN-05-FIX2](ADMIN-05-REPORT.md) · 2026-12-26
+
+İkinci bağımsız denetim P0 bulguları (`F06..F10`) kapatıldı: `202612300002_admin_05_fix2` (`fie_evt_retention_expired_idx`, `FOR UPDATE SKIP LOCKED` sınırlı `fie_purge_expired_retention_v2(200)`), `admin-reconciliation.ts` zorunlu/normalize gerçekleşen para birimi (`missingCurrency`), `admin-geospatial.ts` `LIVE_PROVIDER` (`HERE`/`PTV_LOGISTICS`/`CUSTOM`) + `VERIFIED_TRUCK_ROUTE` + collinear/koordinat denetimi, `database.ts` `withAppEnvOption` + `operations-store.ts` `set_config` + `POST /admin/domain-events` `ade_env_is_test_v1()`, `FieOutboxWorker.tick()` otomatik retention purge ve temiz kurtarma turunda `last_error = NULL` temizliği (42/42 migration, 7/7 entegrasyon, 2/2 admin E2E, `1a957b3` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX3](ADMIN-05-REPORT.md) · 2026-12-26
+
+Üçüncü bağımsız denetim bulguları (`F11..F15`) kapatıldı: `@freightos/contracts` `financeCurrency` çift taraflı doğrulama (`unsupportedCurrency`), `verifyCustomGatewayProvenance()` ve `CUSTOM`'ın doğrulanana kadar harita geometrisinden hariç tutulması, `RouteSnapshot`/`responseSnapshot`/`selectedAlternativeId` tam eşitlik ve sessiz fallback yasağı, tükenmiş (`attempts >= 5`) ve gecikmeli (`next_attempt_at > now()`) `FAILED` outbox satırlarında hata koruma, `withAppEnvOption()` çakışan `freightos.app_env` temizliği ve `%20` kodlaması (42/42 migration, 8/8 entegrasyon, 2/2 admin E2E, `0408305` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX4](ADMIN-05-REPORT.md) · 2026-12-26
+
+Dördüncü bağımsız denetim bulguları (`F16..F19`) kapatıldı: `CustomRoutingAdapter.calculateTruckLeg()` çalışma zamanı köken/checksum/lisans doğrulaması (`osmMd5Verified=true` tek başına reddedildi), `routeProvenanceEvidenceSchema` ile `provenanceEvidence` kalıcılığı, `TruckRoutingEngine` fail-closed `UNAVAILABLE` durumu, `null` dâhil tam `selectedAlternativeId` eşitliği + belirsizlik reddi ve `routeCalculateResponseSchema.parse()` onaylı `FIXTURE_SYNTHETIC` sözleşme fixture'ı (42/42 migration, 8/8 entegrasyon, 2/2 admin E2E, `7fe49e5` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX5](ADMIN-05-REPORT.md) · 2026-12-26
+
+Beşinci bağımsız denetim bulguları (`F20..F22`) kapatıldı: `config.ts`/`routing.ts` üzerinden `CustomRoutingAdapter` out-of-band güven çıpaları (`CUSTOM_ROUTING_EXPECTED_*`) ve genel lisans reddi, `routeLegSchema.provenanceEvidence` ile çok bacaklı veri seti değişimi reddi (`MULTI_LEG_PROVENANCE_MISMATCH`), `routeCalculateResponseSchema.safeParse()` ve eksik/boş/yanlış tipli `selectedAlternativeId` reddi (42/42 migration, 8/8 entegrasyon `F01..F22`, 2/2 admin E2E, `1f5f0ed` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX6](ADMIN-05-REPORT.md) · 2026-12-26
+
+Altıncı bağımsız denetim bulguları (`F23..F27`) kapatıldı: `CUSTOM_ROUTING_ALLOWED_LICENSES` sabit lisans kaydına kesişim ve `CONFIGURED_LICENSE_NOT_PERMITTED` reddi, `expectedDatasetId` dâhil üçlü güven çıpası zorunluluğu (gerçek `RoutingService` testi), `/truck-routes` ↔ `/health`+`/provenance` TOCTOU `datasetId`/`SHA-256`/`datasetVersion` bağ doğrulaması, 64-hex SHA-256 zorunluluğu (MD5 yalnızca bilgilendirici), uzak HTTP/bearer-token engeli (`allowInsecureLoopback` varsayılan `false`) ve `.env.example` güncellemesi (42/42 migration, 10 hedefli paket 29/29 alt test, 2/2 admin E2E, `a5c8305` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX7](ADMIN-05-REPORT.md) · 2026-12-26
+
+Yedinci bağımsız denetim bulguları (`F28..F31`) kapatıldı: `build_dataset.py` ve `gateway.py` değişmez `datasetVersion`, `/health` `osmSha256` ve kilitli `/truck-routes` (`datasetId`/`datasetVersion`/`datasetSha256`) sözleşmesi, `custom.ts` gerçek `osmSha256` alanı doğrulaması ve katı `datasetVersion` eşitliği (`manifest`/`activePointer`/`health`/`route`), Python gateway `11/11` ve stub-actor HTTP `gateway.py` → `CustomRoutingAdapter` testi (`2314974` Quality 2/2 `SUCCESS`).
+
+
+## [ADMIN-05-FIX8](ADMIN-05-REPORT.md) · 2026-12-26
+
+Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routing artifact SHA-256 manifesti (`artifactFiles`, `artifactSha256`), aktivasyon/rollback/`reload()` gerçek dosya baytı doğrulaması, güven çıpasının `artifactSha256` alanına bağlanması (`osmSha256` bilgilendirici), sıkı `health.datasetVersion` 4'lü eşitliği (`73174fe` Quality **2/2 `SUCCESS`**).
+
+
+## [ADMIN-05 · Phase A (F35..F38)](ADMIN-05-REPORT.md) · 2026-12-26
+
+`F35..F38` kapatıldı: `build_dataset.py` symlink/özel dosya reddeden `_scan_dir_safe`, `gateway.py` katı `mjolnir.tile_dir` doğrulaması, paylaşılan kanonik `resolve_contained_dataset_dir()` (`is_relative_to`) ve `73174fe` CI bağlantılarıyla tam dokümantasyon senkronizasyonu (Python gateway `12/12 PASS`, `4f45ef8` Quality **2/2 `SUCCESS`**).
+
+
+## [ADMIN-06 · Founder Analytics](ADMIN-06-REPORT.md) · 2026-12-26
+
+`codex/admin-06-founder-analytics` (**stacked draft PR #73**) ile değişmez `admin_membership_history_v1` (43. migration), çift-yetkili/MFA korumalı `GET /api/v1/admin/founder-analytics` (`Prisma.Decimal` tam para birimi izolasyonu, GMV/kurucu fonlaması ayrımı, `ServiceMeterEvent`/`SupplierBill` çift sayım engeli) ve `/admin/analytics` (12 KPI, 12 sıfır-bağımlılıklı SVG/CSS grafik, detay tabloları, öz-denetim, metodoloji) eklendi.
+
+
+## [ADMIN-07 · Founder Analytics & Financial Command Center](ADMIN-07-REPORT.md) · 2026-12-26
+
+`codex/admin-06-founder-analytics` (**PR #73**) üzerinde `founder-analytics-v2` API (`environment`, `NO_DATA`, üyelik/segment `reconciliation`, `yoy`, `profitability.waterfall`, `revenue.bySource`/`byCustomer`, `expenses.bySupplier`/`paidVsUnpaid`/`byMonthByAccount`, `otherCurrenciesBreakdown`, `cohortRetention`, `newVsReturning`, `churnByMonth`) ve 21st.dev (`id 33507`) uyarlı 7 sekmeli `/admin/analytics` arayüzü tamamlandı.
+
+
+## [ADMIN-08 · Final Birleşik Admin Konsolu](ADMIN-08-REPORT.md) · 2026-12-26
+
+`codex/admin-final-console` dalıyla `ADMIN-01..07` zinciri konsolide edildi; `/admin` tek birleşik kenar çubuklu konsola (10 gerçek modül, mobil çekmece, lazy-loaded 7 sekmeli `FounderAnalyticsView`, `/admin/analytics` sorgu korumalı yönlendirmesi) dönüştürüldü. `35.56%` vs `44.23%` faaliyet marjı paydaları (`marginReconciliation`), `qtd` karşılaştırması ve `financialReconciliation` (`Prisma.Decimal`) değişmezleri eklendi.
+
+## [ADMIN-08-FIX · Bağımsız Denetim Düzeltmeleri](ADMIN-08-REPORT.md) · 2026-12-26
+
+`codex/admin-final-console` (**PR #76**) üzerinde segment/gelir/gider filtre tutarlılığı, filtrelenmemiş şirket geneli SaaS birim ekonomisi, para biriminden bağımsız `activePaidOrgs`/`freeOrgs`, bağımsız Hesap `1000` defter bakiyesi + `cash_date IS NULL` mutabakatı (`formulaIdentities` vs `independentReconciliations`), üyelik geçmişinde dahili admin dışlama, ön yüz yükleme/ağ-hatası bayat veri koruması ve `admin-dev.ps1` doğrudan Chrome başlatma tamamlandı. PR `#66` (`codex/admin-01`) **PR #76** lehine kapatıldı.
+
+## [ADMIN-08-FIX2 · Final Bağımsız Denetim](ADMIN-08-REPORT.md) · 2026-12-26
+
+`computeSaasMetrics()` aylık normalizasyonu (`periodMonths`, `MONTHLY_NORMALIZED`), `COMPANY_WIDE` birim ekonomisi kapsamı, `PLATFORM_WIDE` nakit akışı ve çok kurumlu iade tekilleştirmesi, `scripts/test-database.cjs` CI entegrasyon test kaydı (`RUN_DB_INTEGRATION_TESTS=true`), özel tarih aralığı bekleme durumu, `userTotals` dahili admin dışlama hizalaması, test fikstür temizliği, `admin-dev.ps1` `/freightos` DB adı doğrulaması ve mutabakat dokümantasyonu tamamlandı.
+
+## [ADMIN-08-FINAL-CLOSURE · Faaliyet Bazlı Burn Rate & Kapanış](ADMIN-08-REPORT.md) · 2026-12-26
+
+`admin-founder-analytics.ts` içinde fiş bazlı `entry_cash` CTE ile `2800`/`3000` finansman girişleri ve geri ödemeleri `operatingNetCashFlow` hesabından ayrıştırıldı; SaaS `netBurnRate` ve `runwayMonths` finansman kaynaklı nakit girişiyle maskelenmeyecek şekilde güncellendi (`cashFlow.netCashFlow` ve Hesap `1000` mutabakatı korundu). `GBP` regresyon testi eklendi; PR #76 kurucu onayıyla `main` dalına squash-merge edilmek üzere kapatıldı (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+## [Finance Center · İkinci Bağımsız Denetim Düzeltmeleri (PR #77)](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+`POST /api/v1/documents/:id/verify` ve `DocumentView` üzerinde `verifiedAmount`/`verifiedCurrency`/`verifiedTaxBasis` yazımı, serileştirmesi, RBAC/kategori/`DocumentLink.entityKind` doğrulaması ve yeni sürüm yüklemede (`uploadVersion`) tüm doğrulama alanlarının sıfırlanması tamamlandı. Tek yetkili `resolveNetPayableForShipmentCost` ile `CREDIT_NOTE` (`1.200 − 200 = 1.000`) muhasebesi, yenilemesiz `VOIDED`/`CANCELLED` faturaların dışlanması ve `VOIDED` + aktif `REPLACEMENT_INVOICE` mutabakatı tüm görünümlere, bütçelere ve Value Ledger'a uygulandı. `upsertShipmentCost` üzerinde rezervasyon yaşam döngüsü mükerrer kayıt önlemi, `RECONCILED` `carrierName` kilidi ve fail-closed karşı taraf doğrulaması (`INVOICE_COUNTERPARTY_REQUIRED`) eklendi. Yeni migration gerekmedi (`48/48` korundu).
+
+## [Finance Center · Final Integrity Fix (PR #77)](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+Düzeltme faturası (`CREDIT_NOTE` / `REPLACEMENT_INVOICE`) oluşturma akışı API/UI sözleşmesine ve arayüze (`originalInvoiceId`, `isCreditNote`, `bookingId`, `carrierOrgId`) taşındı. `computeCorrectedInvoiceBalance` ile birleşik borç/alacak bakiyesi (`1.200 − 200 = 1.000`, `450` ödeme sonrası `550`) hem fatura ödeme/durum hem nakit akışı/yaşlandırma modüllerine uygulandı. Belge sürüm güncelleme, doğrulama düşürme ve fatura iptali `VERIFIED` Value Ledger kayıtlarını atomik olarak tersler; `monthlyRoi` canlı kanıt yeniden doğrulaması ve çapraz kaynak çakışma engeli eklendi. Gönderici Excel/PDF ihracı `overview` uygunluk kurallarıyla eşitlendi (`eligibilityStatus`). Özel çalışma alanında finansal belge doğrulama UI, Gönderici satır içi fatura bağlama, tam TR/EN/DE yerelleştirme ve `exceljs@4.4.0 > uuid: 11.1.1` (**0 bilinen üretim güvenlik açığı**) tamamlandı.

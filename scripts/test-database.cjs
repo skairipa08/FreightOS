@@ -47,15 +47,27 @@ switch (process.argv[2]) {
       'dist/test/consolidation.integration.test.js',
       'dist/test/billing.integration.test.js',
       'dist/test/security.integration.test.js',
+      'dist/test/admin-fie-fix.integration.test.js',
+      'dist/test/admin-02.integration.test.js',
+      'dist/test/admin-03.integration.test.js',
+      'dist/test/admin-04.integration.test.js',
+      'dist/test/admin-05.integration.test.js',
+      'dist/test/admin-05-fix.integration.test.js',
       'dist/test/trust-policies.integration.test.js',
       'dist/test/verification.integration.test.js',
       'dist/test/trust-requests.integration.test.js',
       'dist/test/pr05.integration.test.js',
       'dist/test/pr06.integration.test.js',
       'dist/test/sprint-fix-04-closure.integration.test.js',
+      'dist/test/finance-intelligence.integration.test.js',
     ]) {
       run(api, ['--test', file], env);
     }
+    // Explicitly enable RUN_DB_INTEGRATION_TESTS for Founder Analytics against verified freightos_test
+    run(api, ['--test', 'dist/test/admin-06-founder-analytics.integration.test.js'], {
+      ...env,
+      RUN_DB_INTEGRATION_TESTS: 'true',
+    });
     break;
   case 'browser':
     run(resolve(__dirname, '..'), ['node_modules/@playwright/test/cli.js', 'test', '-c', 'playwright.backend.config.ts', ...process.argv.slice(3)], env);

@@ -83,6 +83,7 @@ test('LD-02 CustomRoutingAdapter sends bearer auth, disables redirects, and pars
   const adapter = new CustomRoutingAdapter({
     baseUrl: 'http://127.0.0.1:8077/',
     apiKey: 'secret-token-value',
+    allowInsecureLoopback: true,
     fetcher: async (input, init) => {
       const headers = new Headers(init?.headers);
       seen.push({
@@ -134,6 +135,7 @@ test('LD-02 CustomRoutingAdapter sends bearer auth, disables redirects, and pars
 test('LD-02 CustomRoutingAdapter rejects HTTP 422 as non-retryable DATA_COVERAGE_UNAVAILABLE (no straight-line fallback)', async () => {
   const adapter = new CustomRoutingAdapter({
     baseUrl: 'http://127.0.0.1:8077',
+    allowInsecureLoopback: true,
     fetcher: async () =>
       new Response(JSON.stringify({ error: 'OUTSIDE_COVERAGE' }), {
         status: 422,
@@ -157,6 +159,7 @@ test('LD-02 CustomRoutingAdapter rejects HTTP 422 as non-retryable DATA_COVERAGE
 test('LD-02 CustomRoutingAdapter rejects empty alternatives and malformed geometry', async () => {
   const emptyAdapter = new CustomRoutingAdapter({
     baseUrl: 'http://127.0.0.1:8077',
+    allowInsecureLoopback: true,
     fetcher: async () =>
       new Response(
         JSON.stringify({
@@ -176,6 +179,7 @@ test('LD-02 CustomRoutingAdapter rejects empty alternatives and malformed geomet
 
   const badGeomAdapter = new CustomRoutingAdapter({
     baseUrl: 'http://127.0.0.1:8077',
+    allowInsecureLoopback: true,
     fetcher: async () =>
       new Response(
         JSON.stringify({
