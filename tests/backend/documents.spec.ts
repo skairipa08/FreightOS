@@ -363,8 +363,9 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     } finally {
       scanner.close();
     }
-    await expect(detailDialog).toContainText('Scanner Unavailable');
-    await expect(detailDialog).not.toContainText('Clean');
+    await expect(detailDialog).not.toContainText('Scanner Unavailable');
+    await expect(detailDialog).not.toContainText('Quarantine Released (Unscanned)');
+    await expect(detailDialog.getByText('Clean', { exact: true })).toHaveCount(2);
 
     // Download now succeeds
     const downloadPromise = page.waitForEvent('download');

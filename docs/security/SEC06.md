@@ -31,3 +31,5 @@ Static structural validation is partial. No full content disarm, exhaustive code
 ## Hosted validation follow-up
 
 Quality 51996030419 on 7af7452 passed the 41 browser tests and stopped on a concurrent XLSX test expecting success without a scanner. Security 51996030570 passed. The updated HTTP test first checks a denial and zero saved jobs during the outage. Its scoped mock accepts only the two synthetic inputs for the concurrent tenant and malformed archive assertions. No runtime policy change. In the same isolated database setup, node --test --test-concurrency=1 dist/test/integration.test.js passed 12/12. Final results are attached to PR #79.
+
+Quality 51996978270 on 19a33e2 passed integration and migration. The backend browser test correctly observed both clean badges but still asserted the previous unscanned release state. Updated that assertion to verify both badges and absence of stale scanner and override labels. The outage and denied download checks before rescan remain in place. Security 51996978391 passed.
