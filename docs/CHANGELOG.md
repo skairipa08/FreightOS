@@ -2,7 +2,7 @@
 
 ## [Mobile Acceptance Final Closure](audits/MOBILE-ACCEPTANCE-20261227.md) · 2026-12-27
 
-Mobil/tablet duyarlılık, `viewport-fit=cover` / Safe Area, `66 px` tablet rayı, kaydırılabilir opak kenar çubuğu, `320 px` erişilebilir `TR/EN/DE` dil seçici, `16 px` mobil girdiler, CMR/Uyuşmazlıklar taşma düzeltmesi, Türkçe `İ/I` uyumlu komut paleti boş durumu, `/pricing` `NaN` koruması, sürücü portalı form/dosya koruması ve `DataPortabilityService.processExportJob` single-flight + atomik stale kurtarma düzeltmesi tamamlandı. Kalıcı `tests/e2e/mobile-acceptance.spec.ts`, `scripts/mobile-cross-browser.mjs` ve kontrol matrisi eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+Mobil/tablet duyarlılık, `viewport-fit=cover` / Safe Area, `66 px` tablet rayı, kaydırılabilir opak kenar çubuğu, `320 px` erişilebilir `TR/EN/DE` dil seçici, `16 px` mobil girdiler, CMR/Uyuşmazlıklar taşma düzeltmesi, Türkçe `İ/I` uyumlu komut paleti boş durumu, `/pricing` `NaN` koruması, sürücü portalı form/dosya koruması ve `DataPortabilityService.processExportJob` single-flight + monoton `attempts` fencing-token + sürümlü arşiv + stale kurtarma düzeltmesi tamamlandı. Kalıcı `tests/e2e/mobile-acceptance.spec.ts`, `scripts/mobile-cross-browser.mjs` ve kontrol matrisi eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
 
 ## [Sprint 01–11 FINAL](audits/FINAL-INTEGRATION-20261221.md) · 2026-12-21
 

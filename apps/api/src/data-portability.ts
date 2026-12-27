@@ -735,21 +735,25 @@ export class DataPortabilityService {
     });
     if (!current || current.status === 'READY' || current.attempts >= current.maxAttempts) return;
 
+    // Monotonic fencing token: only the worker that transitions attempts -> attempts + 1 owns this execution.
+    const expectedAttempt = current.attempts + 1;
     const claimed = await this.db.dataExportJob.updateMany({
       where: {
         id: jobId,
         organizationId,
-        attempts: { lt: current.maxAttempts },
+        attempts: current.attempts,
         OR: [
           { status: { in: ['QUEUED', 'FAILED'] } },
           { status: 'PROCESSING', updatedAt: { lt: staleBefore } },
         ],
       },
-      data: { status: 'PROCESSING', attempts: { increment: 1 } },
+      data: { status: 'PROCESSING', attempts: expectedAttempt },
     });
     if (claimed.count === 0) return;
     const job = await this.db.dataExportJob.findFirst({ where: { id: jobId, organizationId } });
     if (!job) return;
+    const storageKey = `org/${organizationId}/exports/${job.id}-a${expectedAttempt}.zip`;
+    let writtenToStorage = false;
 
     try {
       const [org, vehicles, drivers, trips, customers, financeEntries, estimates, billingEntries, documents] =
@@ -906,12 +910,12 @@ export class DataPortabilityService {
 
       const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
       const fileName = `freightos-disa-aktarim-${organizationId.slice(0, 8)}-${job.id.slice(0, 8)}.zip`;
-      const storageKey = `org/${organizationId}/exports/${job.id}.zip`;
       await this.storage.put(storageKey, zipBuf, 'application/zip');
+      writtenToStorage = true;
 
-      await this.db.$transaction(async tx => {
+      const committed = await this.db.$transaction(async tx => {
         const finalized = await tx.dataExportJob.updateMany({
-          where: { id: job.id, organizationId, status: 'PROCESSING' },
+          where: { id: job.id, organizationId, status: 'PROCESSING', attempts: expectedAttempt },
           data: {
             status: 'READY',
             storageKey,
@@ -923,7 +927,7 @@ export class DataPortabilityService {
             errorDetail: null,
           },
         });
-        if (finalized.count === 0) return;
+        if (finalized.count === 0) return false;
         const storageUnit = this.config
           ? resolveConfiguredUnitCost(this.config.providerUnitCosts, 'storage')
           : { rateMinor: null, currency: null, configured: false };
@@ -950,14 +954,23 @@ export class DataPortabilityService {
             resourceId: job.id,
           },
         });
+        return true;
       });
+      if (!committed) {
+        // Fenced out by a newer reclaiming worker: discard this stale attempt's archive.
+        await this.storage.delete(storageKey).catch(() => undefined);
+      }
     } catch (err) {
+      if (writtenToStorage) {
+        await this.storage.delete(storageKey).catch(() => undefined);
+      }
       const detail = err instanceof Error ? err.message.slice(0, 480) : 'EXPORT_ERROR';
       await this.db.$transaction(async tx => {
-        await tx.dataExportJob.updateMany({
-          where: { id: job.id, status: 'PROCESSING' },
+        const failed = await tx.dataExportJob.updateMany({
+          where: { id: job.id, organizationId, status: 'PROCESSING', attempts: expectedAttempt },
           data: { status: 'FAILED', errorDetail: detail },
         });
+        if (failed.count === 0) return;
         await tx.auditLog.create({
           data: {
             action: 'DATA_EXPORT_FAILED',

@@ -20,6 +20,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
   let prisma: PrismaClient;
   let driverPortal: DriverPortalService;
   let portability: DataPortabilityService;
+  let portabilityPeer: DataPortabilityService;
   let orgAId: string;
   let orgBId: string;
   let userAId: string;
@@ -68,6 +69,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     } as unknown as Config;
     driverPortal = new DriverPortalService(db, store, audit, testConfig);
     portability = new DataPortabilityService(db, store, audit);
+    portabilityPeer = new DataPortabilityService(db, store, audit);
 
     orgAId = randomUUID();
     orgBId = randomUUID();
@@ -434,6 +436,29 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     const job3After = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job3.id } });
     assert.equal(job3After.status, 'READY');
     assert.equal(job3After.attempts, 2);
+    assert.match(job3After.storageKey ?? '', /-a2\.zip$/);
+
+    // 6. Multi-instance simulation: two independent DataPortabilityService instances share the DB.
+    const secondInstance = portabilityPeer;
+    const job4 = await portability.createExportJob(reqA, { includeDocuments: false, ttlHours: 24 });
+    await Promise.all([
+      portability.processExportJob(job4.id, orgAId, false),
+      secondInstance.processExportJob(job4.id, orgAId, false),
+    ]);
+    const job4After = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job4.id } });
+    assert.equal(job4After.status, 'READY');
+    assert.equal(job4After.attempts, 1);
+    assert.match(job4After.storageKey ?? '', /-a1\.zip$/);
+    const readyAudits4 = await prisma.auditLog.count({
+      where: { organizationId: orgAId, action: 'DATA_EXPORT_READY', resourceId: job4.id },
+    });
+    assert.equal(readyAudits4, 1);
+    assert.equal(
+      await prisma.serviceMeterEvent.count({ where: { organizationId: orgAId, idempotencyKey: `meter:storage:export:${job4.id}` } }),
+      1,
+    );
+
     assert.equal((portability as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
+    assert.equal((secondInstance as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
   });
 });

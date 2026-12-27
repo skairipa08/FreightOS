@@ -39,7 +39,7 @@ Her metrik bağımsız bir paydaya sahiptir:
 
 | Öncelik | Dosya | Bulgu ve Kök Neden | Uygulanan Düzeltme | Kanıt |
 |---|---|---|---|---|
-| **P0** | `apps/api/src/data-portability.ts` | Eşzamanlı `processExportJob` çağrıları `READY` ZIP işini `PROCESSING`'e döndürebiliyor (`409 EXPORT_NOT_READY`); askıda kalmış (`stale`) `PROCESSING` işleri kurtarılamıyordu | Bellek içi single-flight `inFlightExports` (`.finally()` temizlikli) + atomik `updateMany` claim (`QUEUED \| FAILED \| stale PROCESSING`) + `READY` finalizasyonunda atomik `where: { status: 'PROCESSING' }` + `retryExportJob` içinde `READY` / aktif `PROCESSING` koruması | `pr05.integration.test.js` **3/3 PASS** |
+| **P0** | `apps/api/src/data-portability.ts` | Eşzamanlı `processExportJob` çağrıları `READY` ZIP işini `PROCESSING`'e döndürebiliyor (`409 EXPORT_NOT_READY`); askıda kalmış (`stale`) `PROCESSING` işlerinde geç uyanan eski worker `attempts` fence olmadan yeni worker'ın `READY` satırını veya arşiv dosyasını ezebiliyordu | Single-flight `inFlightExports` (`.finally()` temizlikli) + monoton **`attempts` fencing token** (`attempts: current.attempts → expectedAttempt`) + sürümlü arşiv anahtarı (`${job.id}-a${expectedAttempt}.zip`) + `READY`/`FAILED` güncellemelerinde `attempts: expectedAttempt` kilidi + fenced-out/hatalı arşivlerin `storage.delete` temizliği + `retryExportJob` `READY`/aktif `PROCESSING` koruması | `pr05.integration.test.js` **3/3 PASS** (çoklu instance + tekil `DATA_EXPORT_READY` + tekil `ServiceMeterEvent`) |
 | **P0** | `freightos_test` izolasyonu | Önceki koşuda yeniden kullanılan test DB'sinde kalan `acc-8f57454a@fic.example.test` satırı `integration.test.js:70` (`6 !== 5`) hatasına yol açıyordu | Geçici `tmpfs` `freightos-database-test-1` sıfırdan başlatıldı, 34 migration ve seed temiz uygulandı; hiçbir assertion gevşetilmedi | Temiz DB **`19 / 19` PASS** (`integration` **8/8**) |
 | **P0** | `apps/web/src/app/layout.tsx`, `sprint-02.css`, `driver-portal.css`, `private-workspace.css` | `viewport-fit=cover` ve `env(safe-area-inset-*)` eksikliği | `Viewport` dışa aktarımı + güvenli alan boşlukları | `mobile-acceptance.spec.ts` + `audit-12vp` **PASS** |
 | **P0** | `apps/web/src/app/private-workspace/private-workspace.css` | `681–1000 px` tablet/yatay aralığında `206 px` bozuk ikon sütunu; `1024×768` ve kısa ekranlarda saydam `.workspace-switch` / alt bilgi menü üstüne biniyordu | `66 px` dar ray (`<= 1000 px`), `.side-nav { flex: 1 1 0%; min-height: 0; overflow-y: auto; }`, opak `background: var(--fos-bg-rail); flex: none;` alt bilgi ve `overflow: hidden` `.sidebar` | `1024×768`, `768×1024`, `844×390`, `507×1024`, `320×1024` **PASS** |
@@ -68,11 +68,18 @@ Her metrik bağımsız bir paydaya sahiptir:
 4. Telefonu dikey ↔ yatay döndürerek kenar çubuğu/çekmece, modallar ve tablo yatay kaydırmasının akıcı çalıştığını onayla.
 5. `320 px` dar ekranda `TR ▾` dil seçicisinin yerel iOS/Android seçim tekerleğini açıp TR/EN/DE geçişini koruduğunu doğrula.
 
+### Yerel LAN Demo Talimatı (Kurucu Cihaz Testi)
+
+1. `START_FREIGHTOS.cmd` ile yerel servisleri başlat veya geliştirme ağacında `pnpm --filter web start --hostname 0.0.0.0 --port 3000` çalıştır (aynı portta başka sunucu varsa önce kapat).
+2. Bilgisayarın yerel LAN IP'sini öğren (`ipconfig` → IPv4 adresi, ör. `192.168.1.42`).
+3. Aynı Wi-Fi ağındaki iPhone/iPad/Android cihazdan `http://<LAN-IP>:3000/app/overview` ve `http://<LAN-IP>:3000/login` adreslerini aç. Özel API/giriş testlerinde yalnızca `freightos_test` / kurgusal demo hesapları kullan ve `WEB_ORIGINS` listesine geçici olarak LAN adresini ekle; üretim verisi veya gerçek parola kullanma.
+
 ---
 
 ## 6. Bilinen Sınırlamalar
 
 - `webkit-ipad-portrait` profilinde `/app/planning` geçişi sırasında WebKit, Next.js'in iptal edilen `?_rsc=` arka plan prefetch isteklerini `"due to access control checks"` olarak `pageerror` günlüğüne yazar; düzen, taşma (`0 px`), tema kalıcılığı ve navigasyon etkilenmemiştir.
+- `425` etkileşimli kontrol envanteri, `12` temsilî ana rotanın canlı DOM taramasından üretilmiştir; diğer `35` rota (statik ürün `[slug]` sayfaları, yasal politika sayfaları ve ortak `PrivateShell`/`AccountPage` kullanan alt görünümler) `audit-12vp`/ilk `309` matris ve ortak bileşen testleriyle kapsanmıştır.
 - `LIVE_DATA_PRODUCTION_GATE=false` ve harici ticari sağlayıcı anahtarları (`HERE`, `PTV`, canlı trafik/hava, SMS, e-posta, ödeme) kapsam dışı/kapalıdır.
 - Gerçek fiziksel iOS/Android cihaz doğrulaması henüz yapılmamıştır (**BLOCKED**).
-- `10` backend E2E testinin tam seri ilk geçişinde `consolidation.spec.ts` bir kez zaman aşımına uğramış (`Bu hesaba bağlı organizasyon bulunamadı`), tekil temiz tekrarında `20.0s`'de **PASS** almıştır.
+- `10` backend E2E testinin temiz sıralı son koşusu **`10 / 10` PASS** (`1.1 dk`, `consolidation.spec.ts` `9.3s`).

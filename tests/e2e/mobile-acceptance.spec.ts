@@ -60,6 +60,22 @@ test.describe('Mobile & Tablet Acceptance Regressions', () => {
         expect(layout.navBottom, `${vp.width}x${vp.height} nav must not overlap workspace switcher`).toBeLessThanOrEqual(layout.swTop + 1);
       }
       expect(layout.navBottom, `${vp.width}x${vp.height} nav must not overlap footer`).toBeLessThanOrEqual(layout.ftTop + 1);
+
+      // Verify scrolling reaches the last navigation item without obstruction.
+      await page.evaluate(() => {
+        const nav = document.querySelector('.side-nav');
+        if (nav) nav.scrollTop = nav.scrollHeight;
+      });
+      const lastItemVisible = await page.evaluate(() => {
+        const nav = document.querySelector('.side-nav');
+        const items = nav?.querySelectorAll('a, button');
+        const last = items?.[items.length - 1];
+        if (!nav || !last) return false;
+        const nr = nav.getBoundingClientRect();
+        const lr = last.getBoundingClientRect();
+        return lr.bottom <= nr.bottom + 2 && lr.top >= nr.top - 2;
+      });
+      expect(lastItemVisible, `${vp.width}x${vp.height} last sidebar item must be reachable by scrolling`).toBe(true);
     }
   });
 

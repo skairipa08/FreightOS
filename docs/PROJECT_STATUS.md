@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [MOBILE-QA-CLOSE](audits/MOBILE-ACCEPTANCE-20261227.md) · 2026-12-27
+
+`freightos_mobile_responsiveness_audit` dalı (taban `2826ee7`, PR incelemesine hazır; push/merge yapılmadı) üzerinde yerel masaüstü (**PASS**), emüle mobil/tablet (**PASS** — Chromium + WebKit 27.2 + Firefox 159.0) ve `DataPortabilityService` çoklu instance fencing-token düzeltmesi tamamlandı. Fiziksel iOS/Android cihaz kabulü (**BLOCKED**) ve üretim kapısı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**) ayrı tutulmaktadır.
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 [Taslak #28](https://github.com/skairipa08/FreightOS/pull/28) PR-02 dalı üzerinde incelemede. PR-03 ile paylaşılan şemayı değiştirmedi. Saha doğrulaması ve canlı sağlayıcı izinleri bekleniyor.
