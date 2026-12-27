@@ -34,6 +34,32 @@ def verify(origin, work):
         case.validate_response(reply)
         print(f"Schemathesis GET {path} passed", flush=True)
 
+    if os.environ.get("SEC11_AUTH_CONTRACTS") == "true":
+        headers = {"Origin": "http://127.0.0.1:3102"}
+        login = session.post(origin + "/api/v1/auth/login", headers=headers,
+                             json={"email": "owner@north.example.test",
+                                   "password": os.environ["DEV_SEED_PASSWORD"]},
+                             timeout=10, allow_redirects=False)
+        if login.status_code != 200 or not session.cookies:
+            raise RuntimeError("Synthetic login failed")
+        try:
+            for path in ("/api/v1/auth/me", "/api/v1/organizations"):
+                reply = session.get(origin + path, timeout=10, allow_redirects=False)
+                if reply.status_code != 200 or "no-store" not in reply.headers.get("Cache-Control", ""):
+                    raise RuntimeError(f"Authenticated contract failed on {path} ({reply.status_code})")
+                if path.endswith("/me") and (not login.json().get("id") or reply.json().get("id") != login.json()["id"]):
+                    raise RuntimeError("Synthetic principal mismatch")
+                if path.endswith("/organizations") and (
+                        reply.json().get("total") != 1 or len(reply.json().get("items", [])) != 1):
+                    raise RuntimeError("Missing synthetic scope")
+                print(f"Authenticated GET {path} passed", flush=True)
+        finally:
+            logout = session.post(origin + "/api/v1/auth/logout", headers=headers,
+                                  timeout=10, allow_redirects=False)
+            if logout.status_code != 204:
+                raise RuntimeError("Synthetic logout failed")
+            session.cookies.clear()
+
     # Requestor checks the known readiness contract. No crawling or active scanning.
     plan = {"env": {"contexts": [{"name": "local", "urls": [origin]}]},
             "jobs": [{"type": "requestor", "requests": [
