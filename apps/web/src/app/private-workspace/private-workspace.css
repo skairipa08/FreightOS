@@ -457,9 +457,11 @@
   inset-block-start: 0;
   height: 100dvh;
   min-height: 0;
+  overflow: hidden;
 }
 
 .private-app .side-nav {
+  flex: 1 1 0%;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
@@ -468,6 +470,7 @@
 .private-app .side-head,
 .private-app .side-bottom {
   flex: none;
+  background: var(--fos-bg-rail);
 }
 
 .private-app .side-bottom {
@@ -3678,9 +3681,10 @@ ul.finance-notice {
 }
 .private-app .sidebar .workspace-switch {
   order: 2;
+  flex: none;
   margin: 0;
   padding: 14px;
-  background: none;
+  background: var(--fos-bg-rail);
   border: 0;
   border-radius: 0;
   border-top: 1px solid var(--private-border);
@@ -3827,7 +3831,7 @@ ul.finance-notice {
   gap: 5px 18px;
   border-bottom: 1px solid var(--private-border-subtle);
 }
-.private-app :is(.market-toolbar, .pilot-scenario-toggle, .finance-tabs) .button[aria-pressed] {
+.private-app :is(.market-toolbar, .pilot-scenario-toggle, .finance-tabs) .button:is([aria-pressed], [role='tab']) {
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -3836,7 +3840,7 @@ ul.finance-notice {
   padding: 10px 0;
   min-height: 43px;
 }
-.private-app :is(.market-toolbar, .pilot-scenario-toggle, .finance-tabs) .button[aria-pressed='true'] {
+.private-app :is(.market-toolbar, .pilot-scenario-toggle, .finance-tabs) .button:is([aria-pressed='true'], [role='tab'][aria-selected='true']) {
   color: var(--private-accent);
   border-color: currentColor;
 }
@@ -4015,12 +4019,12 @@ ul.finance-notice {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-.private-app .finance-tabs .button[aria-pressed] {
+.private-app .finance-tabs .button:is([aria-pressed], [role='tab']) {
   width: auto;
   text-align: start;
   flex: none;
 }
-.private-app .finance-tabs .button[aria-pressed='true'] {
+.private-app .finance-tabs .button:is([aria-pressed='true'], [role='tab'][aria-selected='true']) {
   background: transparent;
   border-color: var(--private-accent);
   color: var(--private-accent);
@@ -4032,7 +4036,7 @@ ul.finance-notice {
     align-items: stretch;
     gap: 0 14px;
   }
-  .private-app .finance-tabs .button[aria-pressed] {
+  .private-app .finance-tabs .button:is([aria-pressed], [role='tab']) {
     justify-content: flex-start;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -4409,7 +4413,7 @@ ul.finance-notice {
   .market-split .operation-table th:nth-child(4) {
     width: 15%;
   }
-  .market-split .load-time small {
+    .market-split .load-time small {
     font-size: 11px;
   }
 }
@@ -4573,4 +4577,266 @@ ul.finance-notice {
 @media (max-width: 760px) {
   .matching-card.return-compact { grid-template-columns: minmax(0, 1fr); }
   .return-compact .private-actions > button { flex: 1 1 auto; }
+}
+
+/* Mobile & Tablet Responsive QA Hardening (scoped so 1440x900 desktop stays locked) */
+.private-app .mobile-menu {
+  flex: none;
+}
+
+@media (min-width: 681px) and (max-width: 1000px) {
+  .private-app .sidebar {
+    width: var(--fos-sidebar-collapsed-w);
+    flex-basis: var(--fos-sidebar-collapsed-w);
+  }
+  .private-app .sidebar .workspace-switch,
+  .private-app .sidebar .workspace-nav-caption,
+  .private-app .sidebar .side-nav :is(a, button) span,
+  .private-app .sidebar .side-bottom button span,
+  .private-app .sidebar .side-bottom > a,
+  .private-app .app-header .workspace-collapse {
+    display: none;
+  }
+  .private-app .sidebar .side-head {
+    padding: 0;
+    justify-content: center;
+  }
+  .private-app .sidebar .side-nav {
+    padding-inline: 8px;
+  }
+  .private-app .sidebar .side-nav :is(a, button),
+  .private-app .sidebar .side-bottom button {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .private-app .app-tools > label {
+    font-size: 0;
+    gap: 0;
+    display: inline-flex;
+    align-items: center;
+  }
+  .private-app .app-tools > label select {
+    min-height: 36px;
+  }
+}
+
+@media (max-height: 500px) and (min-width: 681px) {
+  .private-app .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .private-app .sidebar .side-nav {
+    overflow-y: auto;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .private-workspace :is(
+    input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
+    select,
+    textarea
+  ) {
+    font-size: 16px;
+  }
+  .private-app .app-tools > label select {
+    font-size: 14px;
+    min-height: 40px;
+    padding-inline: 6px;
+  }
+}
+
+@media (max-width: 680px) {
+  .private-app .app-header {
+    flex-wrap: nowrap;
+    height: auto;
+    min-height: 56px;
+    gap: 6px;
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(6px, env(safe-area-inset-left));
+  }
+  .private-app .desk-title {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .private-app .desk-title :is(h1, b) {
+    display: block;
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+  }
+  .private-app .mobile-menu,
+  .private-app .app-header :is(.desk-theme, .workspace-search),
+  .private-app .sidebar .side-head .private-nav-close {
+    min-width: 40px;
+    min-height: 40px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .private-app .app-tools {
+    gap: 4px;
+    flex: none;
+  }
+  .private-app .app-tools > label,
+  .access-header label {
+    font-size: 0;
+    gap: 0;
+    display: inline-flex;
+    align-items: center;
+  }
+  .private-app .app-tools > label select {
+    min-width: 0;
+    max-width: 92px;
+    min-height: 40px;
+  }
+  .access-header {
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  }
+  .access-header > .private-actions {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    gap: 6px;
+  }
+  .access-header label select {
+    min-height: 40px;
+    max-width: 94px;
+    font-size: 13px;
+    padding-inline: 4px;
+  }
+  .private-app .sidebar.mobile-open {
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .private-app .sidebar.mobile-open .side-nav {
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .private-app .workspace-demo-banner summary {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .private-app .app-content {
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+    padding-bottom: max(48px, env(safe-area-inset-bottom));
+  }
+  .private-freight-cards li > div > span:first-child {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    color: var(--private-muted);
+  }
+  .private-freight-cards li > div > :last-child {
+    min-width: 0;
+    text-align: end;
+    overflow-wrap: anywhere;
+  }
+  .market-split .operation-cards li > div > span:first-child {
+    white-space: normal;
+  }
+  .market-split .operation-cards li > div > :last-child {
+    text-align: start;
+  }
+  .private-app .planning-controls > .private-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .private-app .planning-controls .form-field {
+    flex: 1 1 100%;
+  }
+  .private-app .private-dialog .private-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .private-app .private-status {
+    white-space: normal;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .private-app .private-panel :is(h2, h3, .finance-meta, .docs-badge-row) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Compact accessible language badge (full native option list preserved) */
+.language-select-short {
+  display: none;
+}
+
+@media (max-width: 359px) {
+  .private-app .app-tools > label select {
+    max-width: 88px;
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  .private-app .mobile-menu,
+  .private-app .app-header :is(.desk-theme, .workspace-search) {
+    min-width: 36px;
+    min-height: 36px;
+    width: 36px;
+    height: 36px;
+  }
+  .private-app .desk-title :is(h1, b) {
+    font-size: 14px;
+  }
+  .access-header .side-brand {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .access-header .side-brand > span {
+    width: 26px;
+    height: 26px;
+    font-size: 18px;
+  }
+  .access-header label.language-select,
+  .private-app .app-tools > label.language-select {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    min-width: 48px;
+    min-height: 36px;
+    border: 1px solid var(--private-control);
+    border-radius: var(--fos-radius-sm);
+    background: var(--private-input);
+    color: var(--private-text);
+  }
+  .access-header label.language-select select,
+  .private-app .app-tools > label.language-select select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 16px;
+  }
+  .access-header label.language-select .language-select-short,
+  .private-app .app-tools > label.language-select .language-select-short {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+  }
+  .access-header label.language-select .language-select-short::after,
+  .private-app .app-tools > label.language-select .language-select-short::after {
+    content: '▾';
+    font-size: 10px;
+    opacity: 0.8;
+  }
+  .access-header > .private-actions > a {
+    font-size: 12px;
+  }
 }

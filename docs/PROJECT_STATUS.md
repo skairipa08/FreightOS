@@ -4,6 +4,10 @@
 
 The SEC-01 branch is ready for independent review. Release remains NO-GO while residual container advisories and signature readiness are open.
 
+## [FINAL MOBILE QA REMEDIATION](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md) · 2026-12-27
+
+`freightos_mobile_responsiveness_audit` dalı (taban `2826ee7`, push/merge yapılmadı) üzerinde **5/5 Android sanal cihaz** (`small_phone`, `medium_phone`, `flagship_phone`, `medium_tablet` + **`api37_latest` Android 17 / Chrome `149.0.7827.5`**) doğrulaması tamamlandı: **`55/55` tüm uygulama rotaları** (`0 px` taşma, `0` konsol/sayfa/HTTP hatası), **`1419` keşfedilen kontrol** (`34/35` işlevsel test PASS, `0` FAIL), sürücü portalı ayrılmış kamera/dosya yükleme (`320/390/430 px`, `ov: 0`, `VIEWER` RBAC `403`), `/app/documents` WAI-ARIA `tablist`/`tab`/`tabpanel` klavye gezintisi ve `23/23` hedefli E2E (`design-lock` `0%–0.55%`) **PASS**. Fiziksel iOS/Android ve macOS/Xcode Simulator (**BLOCKED**) ile üretim kapısı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**) ayrı tutulmaktadır.
+
 ## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
 
 [PR #77](https://github.com/skairipa08/FreightOS/pull/77) (`feat/finance-intelligence-center`) integrates `origin/main` (`9d56a07`, Admin Console & Founder Analytics) with **49/49** PostgreSQL/PostGIS migrations. Following `51379d9` (Push `52104959055` & PR `52104964319` both `success`), the Final Cash Refund Accounting Fix adds migration `202612310004_payment_refunds_and_legacy_source`, immutable `DocumentInvoicePaymentRefund` records preserving both gross cash outflow and separate gross refund inflow (`totalRefundsReceived`/`totalRefundsPaid`), strict separation from erroneous payment reversals (`PAYMENT_HAS_REFUNDS`, `PAYMENT_ALREADY_REVERSED`), partial-refund replacement blocking, and auditable `POST /finance/invoices/:id/legacy-payments/resolve` (`sourceKind: 'LEGACY_RESOLVED'`, never resetting `paidAmount` or fabricating dates). Production release remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

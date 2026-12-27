@@ -63,7 +63,10 @@ function Pricing() {
       capacity: String(plan === selected ? count : (plan.max ?? (plans.at(-2)?.max ?? 0) + 1)),
       lang: tr ? 'tr' : 'en',
     });
-  const set = (n: number) => setQuantity({ ...quantity, [lane]: Math.min(1e9, Math.max(1, Math.trunc(n))) });
+  const set = (n: number) => {
+    if (!Number.isFinite(n)) return;
+    setQuantity({ ...quantity, [lane]: Math.min(1e9, Math.max(1, Math.trunc(n))) });
+  };
   return (
     <div
       data-theme={light ? 'light' : 'dark'}

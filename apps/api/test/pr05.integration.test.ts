@@ -23,6 +23,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
   let prisma: PrismaClient;
   let driverPortal: DriverPortalService;
   let portability: DataPortabilityService;
+  let portabilityPeer: DataPortabilityService;
   let orgAId: string;
   let orgBId: string;
   let userAId: string;
@@ -71,6 +72,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     } as unknown as Config;
     driverPortal = new DriverPortalService(db, store, audit, testConfig);
     portability = new DataPortabilityService(db, store, audit);
+    portabilityPeer = new DataPortabilityService(db, store, audit);
 
     orgAId = randomUUID();
     orgBId = randomUUID();
@@ -500,7 +502,7 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       const job = await prisma.dataExportJob.create({
         data: { organizationId: orgAId, requestedById: userAId, expiresAt: new Date(Date.now() + 60000) },
       });
-      const key = `org/${orgAId}/exports/${job.id}.zip`;
+      const key = `org/${orgAId}/exports/${job.id}-a1.zip`;
       const where = { userId_organizationId: { userId: userAId, organizationId: orgAId } };
       const storage = new LocalPrivateStorageProvider();
       const remove = storage.delete.bind(storage);
@@ -534,4 +536,260 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
       }
     });
   }
+
+  it('guarantees atomic export claiming, READY preservation, stale/failed recovery, single-flight cleanup, and no duplicate audit', async () => {
+    const reqA = makeReq(orgAId, userAId, 'OWNER');
+
+    // 1. Concurrent processExportJob calls must claim once, keep READY, and log DATA_EXPORT_READY once.
+    const job1 = await portability.createExportJob(reqA, { includeDocuments: false, ttlHours: 24 });
+    await Promise.all([
+      portability.processExportJob(job1.id, orgAId, false),
+      portability.processExportJob(job1.id, orgAId, false),
+      portability.processExportJob(job1.id, orgAId, false),
+    ]);
+    const job1After = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job1.id } });
+    assert.equal(job1After.status, 'READY');
+    assert.equal(job1After.attempts, 1);
+    const readyAudits1 = await prisma.auditLog.count({
+      where: { organizationId: orgAId, action: 'DATA_EXPORT_READY', resourceId: job1.id },
+    });
+    assert.equal(readyAudits1, 1);
+
+    // 2. Repeated processExportJob and retryExportJob on a READY job preserve READY state.
+    await portability.processExportJob(job1.id, orgAId, false);
+    const job1Repeat = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job1.id } });
+    assert.equal(job1Repeat.status, 'READY');
+    assert.equal(job1Repeat.attempts, 1);
+    await assert.rejects(() => portability.retryExportJob(reqA, job1.id), { status: 409 });
+
+    // 3. Active PROCESSING job blocks retry with 409 EXPORT_IN_PROGRESS.
+    const job2 = await prisma.dataExportJob.create({
+      data: {
+        organizationId: orgAId,
+        requestedById: userAId,
+        status: 'PROCESSING',
+        attempts: 1,
+        maxAttempts: 3,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    await assert.rejects(() => portability.retryExportJob(reqA, job2.id), { status: 409 });
+
+    // 4. Stale PROCESSING job (>10m) is safely reclaimed and finalized to READY without losing attempts cap.
+    const elevenMinutesAgo = new Date(Date.now() - 11 * 60_000);
+    await prisma.$executeRaw`UPDATE "DataExportJob" SET "updatedAt" = ${elevenMinutesAgo} WHERE id = ${job2.id}::uuid`;
+    await portability.processExportJob(job2.id, orgAId, false);
+    const job2After = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job2.id } });
+    assert.equal(job2After.status, 'READY');
+    assert.equal(job2After.attempts, 2);
+
+    // 5. FAILED job recovers cleanly via retryExportJob and single-flight map is empty after completion.
+    const job3 = await prisma.dataExportJob.create({
+      data: {
+        organizationId: orgAId,
+        requestedById: userAId,
+        status: 'FAILED',
+        attempts: 1,
+        maxAttempts: 3,
+        errorDetail: 'TEMP_STORAGE_ERROR',
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    const retried = await portability.retryExportJob(reqA, job3.id);
+    assert.equal(retried.status, 'QUEUED');
+    await portability.processExportJob(job3.id, orgAId, false);
+    const job3After = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job3.id } });
+    assert.equal(job3After.status, 'READY');
+    assert.equal(job3After.attempts, 2);
+    assert.match(job3After.storageKey ?? '', /-a2\.zip$/);
+
+    // 6. Multi-instance simulation: two independent DataPortabilityService instances share the DB.
+    const secondInstance = portabilityPeer;
+    const job4 = await portability.createExportJob(reqA, { includeDocuments: false, ttlHours: 24 });
+    await Promise.all([
+      portability.processExportJob(job4.id, orgAId, false),
+      secondInstance.processExportJob(job4.id, orgAId, false),
+    ]);
+    const job4After = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job4.id } });
+    assert.equal(job4After.status, 'READY');
+    assert.equal(job4After.attempts, 1);
+    assert.match(job4After.storageKey ?? '', /-a1\.zip$/);
+    const readyAudits4 = await prisma.auditLog.count({
+      where: { organizationId: orgAId, action: 'DATA_EXPORT_READY', resourceId: job4.id },
+    });
+    assert.equal(readyAudits4, 1);
+    assert.equal(
+      await prisma.serviceMeterEvent.count({ where: { organizationId: orgAId, idempotencyKey: `meter:storage:export:${job4.id}` } }),
+      1,
+    );
+
+    assert.equal((portability as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
+    assert.equal((secondInstance as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
+  });
+
+  it('fences out late stale worker (cleans up orphan archive) and preserves READY archive on ambiguous commit error', async () => {
+    const reqA = makeReq(orgAId, userAId, 'OWNER');
+
+    // Scenario A: Stale Worker A writes -a1.zip, then Worker B reclaims stale PROCESSING (attempts=2) and commits READY (-a2.zip).
+    // When Worker A resumes, its fenced updateMany returns 0, -a1.zip is deleted, and DB/metering/audit stay on -a2.zip.
+    const jobStale = await portability.createExportJob(reqA, { includeDocuments: false, ttlHours: 24 });
+    const workerAStorage = (portability as unknown as {
+      storage: { put: (k: string, b: Buffer, c: string) => Promise<void>; delete: (k: string) => Promise<void>; get: (k: string) => Promise<Buffer> };
+    }).storage;
+    const origPutA = workerAStorage.put.bind(workerAStorage);
+    const origDeleteA = workerAStorage.delete.bind(workerAStorage);
+    const deletedKeysA: string[] = [];
+    let reclaimed = false;
+    workerAStorage.delete = async (key: string) => {
+      deletedKeysA.push(key);
+      return origDeleteA(key);
+    };
+    workerAStorage.put = async (key: string, buf: Buffer, ct: string) => {
+      await origPutA(key, buf, ct);
+      if (!reclaimed && key.includes(jobStale.id) && key.endsWith('-a1.zip')) {
+        reclaimed = true;
+        const staleAt = new Date(Date.now() - 11 * 60_000);
+        await prisma.$executeRaw`UPDATE "DataExportJob" SET "updatedAt" = ${staleAt} WHERE id = ${jobStale.id}::uuid`;
+        await portabilityPeer.processExportJob(jobStale.id, orgAId, false);
+      }
+    };
+    try {
+      await portability.processExportJob(jobStale.id, orgAId, false);
+    } finally {
+      workerAStorage.put = origPutA;
+      workerAStorage.delete = origDeleteA;
+    }
+    assert.equal(reclaimed, true);
+    const jobStaleAfter = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: jobStale.id } });
+    assert.equal(jobStaleAfter.status, 'READY');
+    assert.equal(jobStaleAfter.attempts, 2);
+    assert.match(jobStaleAfter.storageKey ?? '', /-a2\.zip$/);
+    assert.ok(deletedKeysA.some(k => k.includes(jobStale.id) && k.endsWith('-a1.zip')), 'stale -a1.zip must be deleted');
+    assert.equal(deletedKeysA.some(k => k.endsWith('-a2.zip')), false, 'winning -a2.zip must not be deleted');
+    assert.equal(
+      await prisma.auditLog.count({ where: { organizationId: orgAId, action: 'DATA_EXPORT_READY', resourceId: jobStale.id } }),
+      1,
+    );
+    assert.equal(
+      await prisma.serviceMeterEvent.count({ where: { organizationId: orgAId, idempotencyKey: `meter:storage:export:${jobStale.id}` } }),
+      1,
+    );
+    const winnerKey = jobStaleAfter.storageKey!;
+    for (const invalidKey of [winnerKey.replace('-a2.zip', '-a1.zip'), winnerKey.replace(orgAId, orgBId)]) {
+      await prisma.dataExportJob.update({ where: { id: jobStale.id }, data: { storageKey: invalidKey } });
+      await assert.rejects(() => portability.downloadExport(reqA, jobStale.id, makeRes()), { status: 404 });
+    }
+    await prisma.dataExportJob.update({ where: { id: jobStale.id }, data: { storageKey: winnerKey } });
+    const resWinner = makeRes();
+    await portability.downloadExport(reqA, jobStale.id, resWinner);
+    assert.ok(resWinner.getBody()?.byteLength);
+
+    // Scenario B: Ambiguous commit error — $transaction commits READY on DB then throws on ack.
+    // catch block MUST NOT delete the committed READY archive.
+    const jobAmbig = await portability.createExportJob(reqA, { includeDocuments: false, ttlHours: 24 });
+    const origTx = prisma.$transaction.bind(prisma);
+    const deletedKeysB: string[] = [];
+    const origDeleteB = workerAStorage.delete.bind(workerAStorage);
+    let injected = false;
+    workerAStorage.delete = async (key: string) => {
+      deletedKeysB.push(key);
+      return origDeleteB(key);
+    };
+    (prisma as unknown as { $transaction: typeof prisma.$transaction }).$transaction = (async (fn: unknown, opts?: unknown) => {
+      const result = await origTx(fn as Parameters<typeof prisma.$transaction>[0], opts as Parameters<typeof prisma.$transaction>[1]);
+      if (!injected && result === true) {
+        injected = true;
+        throw new Error('SIMULATED_ACK_DROP_AFTER_COMMIT');
+      }
+      return result;
+    }) as typeof prisma.$transaction;
+    try {
+      await portability.processExportJob(jobAmbig.id, orgAId, false);
+    } finally {
+      (prisma as unknown as { $transaction: typeof prisma.$transaction }).$transaction = origTx;
+      workerAStorage.delete = origDeleteB;
+    }
+    assert.equal(injected, true);
+    const jobAmbigAfter = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: jobAmbig.id } });
+    assert.equal(jobAmbigAfter.status, 'READY');
+    assert.equal(deletedKeysB.some(k => k.includes(jobAmbig.id)), false, 'committed READY archive must NOT be deleted on ack drop');
+    const resAmbig = makeRes();
+    await portability.downloadExport(reqA, jobAmbig.id, resAmbig);
+    assert.ok(resAmbig.getBody()?.byteLength);
+    assert.equal((portability as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
+  });
+
+  it('restarts a queued retry on the same instance after an in-flight stale export settles', async () => {
+    const reqA = makeReq(orgAId, userAId, 'OWNER');
+    const job = await portability.createExportJob(reqA, { includeDocuments: false, ttlHours: 24 });
+    // Clear any immediate run race by resetting to fresh QUEUED if not yet started; pause attempt 1 inside storage.put.
+    const storage = (portability as unknown as {
+      storage: { put: (k: string, b: Buffer, c: string) => Promise<void>; delete: (k: string) => Promise<void> };
+    }).storage;
+    const origPut = storage.put.bind(storage);
+    const origDelete = storage.delete.bind(storage);
+    const deletedKeys: string[] = [];
+    let attempt1Paused = false;
+    let releaseAttempt1!: () => void;
+    const attempt1Gate = new Promise<void>(resolve => { releaseAttempt1 = resolve; });
+    const attempt1Reached = new Promise<void>(resolve => {
+      storage.put = async (key: string, buf: Buffer, ct: string) => {
+        await origPut(key, buf, ct);
+        if (!attempt1Paused && key.includes(job.id) && key.endsWith('-a1.zip')) {
+          attempt1Paused = true;
+          resolve();
+          await attempt1Gate;
+        }
+      };
+    });
+    storage.delete = async (key: string) => {
+      deletedKeys.push(key);
+      return origDelete(key);
+    };
+
+    try {
+      const workerPromise = portability.processExportJob(job.id, orgAId, false);
+      await attempt1Reached;
+
+      // Mark attempt 1 stale while it is still in-flight on this exact instance, then call retryExportJob.
+      const staleAt = new Date(Date.now() - 11 * 60_000);
+      await prisma.$executeRaw`UPDATE "DataExportJob" SET "updatedAt" = ${staleAt} WHERE id = ${job.id}::uuid`;
+      const retried = await portability.retryExportJob(reqA, job.id);
+      assert.equal(retried.status, 'QUEUED');
+
+      // Allow setImmediate inside retryExportJob to run while attempt 1 is still in-flight, queuing pendingExportRetries.
+      await new Promise<void>(resolve => setImmediate(() => setImmediate(resolve)));
+      assert.equal(
+        (portability as unknown as { pendingExportRetries: Map<string, unknown> }).pendingExportRetries.has(job.id),
+        true,
+        'retry must register in pendingExportRetries while original export is in-flight',
+      );
+
+      releaseAttempt1();
+      await workerPromise;
+    } finally {
+      storage.put = origPut;
+      storage.delete = origDelete;
+    }
+
+    const finalJob = await prisma.dataExportJob.findUniqueOrThrow({ where: { id: job.id } });
+    assert.equal(finalJob.status, 'READY');
+    assert.equal(finalJob.attempts, 2);
+    assert.match(finalJob.storageKey ?? '', /-a2\.zip$/);
+    assert.ok(deletedKeys.some(k => k.includes(job.id) && k.endsWith('-a1.zip')), 'fenced-out -a1.zip must be deleted');
+    assert.equal(deletedKeys.some(k => k.endsWith('-a2.zip')), false, 'winning -a2.zip must be preserved');
+    assert.equal(
+      await prisma.auditLog.count({ where: { organizationId: orgAId, action: 'DATA_EXPORT_READY', resourceId: job.id } }),
+      1,
+    );
+    assert.equal(
+      await prisma.serviceMeterEvent.count({ where: { organizationId: orgAId, idempotencyKey: `meter:storage:export:${job.id}` } }),
+      1,
+    );
+    assert.equal((portability as unknown as { inFlightExports: Map<string, Promise<void>> }).inFlightExports.size, 0);
+    assert.equal((portability as unknown as { pendingExportRetries: Map<string, unknown> }).pendingExportRetries.size, 0);
+    const res = makeRes();
+    await portability.downloadExport(reqA, job.id, res);
+    assert.ok(res.getBody()?.byteLength);
+  });
 });

@@ -9,7 +9,7 @@
 | Aktif sprint | SEC-09.5 |
 | Aktif Git dalı | codex/sec-09-5 |
 | Başlangıç commit'i | 5ab3bfce10bcc476a81f4e2697d42f732eb72631 |
-| Son checkpoint commit'i | 300eeceafd280d7eea07d651b6fb90176ba3285f |
+| Son checkpoint commit'i | 530b875beeab19a7667cbd2295d0b494e839ec55 |
 | Görev başlangıç zamanı | 2026-12-27T14:25:54+03:00 |
 | Son güncelleme zamanı | 2026-12-27T20:14:07+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
@@ -1172,3 +1172,47 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 D:/fos-sec00 codex/sec-09-5 from 5ab3bfce10bcc476a81f4e2697d42f732eb72631. Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Preserve NO-GO, .sec00 and other worktrees. See stacked PR for final evidence.
 
 PR #85 follow-up. Both local backend specs passed clean-rescan assertions on isolated PostGIS. The cached web build timed out later on tracking and finance UI requests. Use the clean CI build for end-to-end results. Full Semgrep still reports 12 matches. Release remains NO-GO.
+
+### 2026-12-27T16:00:00+03:00 · Antigravity · MOBILE ACCEPTANCE FINAL CLOSURE · AVAILABLE
+
+- **Dal / Taban:** `freightos_mobile_responsiveness_audit` (taban `2826ee7`, `main`'e birleştirme veya push yapılmadı).
+- **Yapılanlar:** `viewport-fit=cover` ve Safe Area, `66 px` tablet rayı, opak kaydırılabilir kenar çubuğu (`1024×768` / yatay), `320 px` erişilebilir `TR/EN/DE` dil seçici rozeti, `16 px` mobil girdiler (`32 → 0` rota), `/app/documents` CMR/Uyuşmazlıklar taşma düzeltmesi (`0 px`), `/app/jobs` kart etiketleri, `.ops-hub` `44 px` kontrolleri, `command-palette.tsx` TR/EN/DE boş durum + `toLocaleLowerCase(locale)`, `/pricing` `NaN` koruması, sürücü portalı form/dosya koruması ve `DataPortabilityService` single-flight + atomik `updateMany` + stale `PROCESSING` kurtarma düzeltmesi. Kalıcı `tests/e2e/mobile-acceptance.spec.ts`, `scripts/mobile-cross-browser.mjs` ve `docs/audits/mobile-acceptance-control-matrix.json` eklendi.
+- **Doğrulama:** `build`/`typecheck` (`12/12`)/`lint` **PASS**; birim **187/187** + `format-tr` **1/1**; temiz `freightos_test:5434` (PostGIS 17.5/3.5.2, 34 migration) entegrasyon **19/19** (`pr05` **3/3**, `integration` **8/8**); arka uç E2E **10/10** (`consolidation` izole tekrarında `20.0s` PASS); ön yüz E2E **47/47** (`design-lock` `0%–0.37%`); `audit-12vp` **278/278**; çapraz tarayıcı Chromium/WebKit/Firefox **105/106 PASS** (tek uyarı WebKit iPad Portrait iptal edilen `?_rsc=` prefetch).
+- **Kalan engeller:** Fiziksel iOS/Android cihaz testi (**BLOCKED**); üretim sağlayıcı kapıları kapalı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**). Ayrıntılar: [MOBILE-ACCEPTANCE-20261227.md](docs/audits/MOBILE-ACCEPTANCE-20261227.md).
+
+### 2026-12-27T16:12:00+03:00 · Antigravity · MOBILE-QA-CLOSE · AVAILABLE
+
+- **Dal / Taban:** `freightos_mobile_responsiveness_audit` (taban `2826ee7`, önceki `1b93eac`, PR incelemesine hazır; push/merge yok).
+- **Ek kapanış düzeltmesi:** `DataPortabilityService.executeExportJob` içinde monoton `attempts` fencing-token (`attempts: current.attempts → expectedAttempt`), sürümlü `${job.id}-a${expectedAttempt}.zip` depolama anahtarı, `READY`/`FAILED` yazımlarında fencing şartı ve fenced-out/hatalı arşivlerin `storage.delete` temizliği; çoklu instance eşzamanlılık testi (`pr05.integration.test.ts` **3/3**) ve son kenar çubuğu öğesine kaydırma erişimi testi (`mobile-acceptance.spec.ts` **6/6**).
+- **Temiz son doğrulama:** `api` `build`/`typecheck`/`lint` **PASS**; `pnpm test` **187/187** (+ `format-tr` **1/1**); temiz `freightos_test:5434` (PostGIS 17.5/3.5.2) entegrasyon **19/19**; sıralı backend E2E **10/10** (`1.1 dk`, `consolidation` `9.3s`); `mobile-acceptance.spec.ts` **6/6** (önceki `pnpm test:e2e` **41/41** ile toplam **47/47**).
+- **Kararlar:** Yerel masaüstü **PASS**, emüle mobil/tablet **PASS**, fiziksel cihaz **BLOCKED**, üretim yayını **NO-GO**.
+
+### 2026-12-27T16:17:00+03:00 · Antigravity · MOBILE-QA FINAL VERIFICATION · CLOSED
+
+- **Dal / Taban:** `freightos_mobile_responsiveness_audit` (taban `2826ee7`, önceki `20d834f`; push/merge yok).
+- **Ek güvenlik düzeltmesi:** `DataPortabilityService.executeExportJob` `catch` bloğunda belirsiz commit (`COMMIT` ack düşmesi / DB erişilemez) durumunda `READY` arşivinin silinmesini önleyen DB doğrulaması eklendi (`apps/api/src/data-portability.ts`). `apps/api/test/pr05.integration.test.ts` içine geç stale worker `-a1.zip` temizliği ve ack hatasında `READY` arşiv korunumu regresyon testi eklendi.
+- **Doğrulama:** `api` `build`/`typecheck`/`lint` **PASS**; `pr05.integration.test.js` **4/4 PASS**; tek birleşik `pnpm test:e2e` **`47/47` PASS (`3.0m`)** (`design-lock` piksel farkı `0%–0.55%`, `tiles` `0%–0.37%`, `mobile-acceptance.spec.ts` `6/6`); WebKit `iPad (gen 7)` hedef doğrulamasında `87` `?_rsc=` isteği HTTP `200`, `pageerror: 0`, `requestfailed: 0`.
+- **425 kontrol mutabakatı:** `12` rotada `425` DOM keşfi (`3` başlangıçta devre dışı); `47/47` E2E + `10/10` arka uç E2E + çapraz tarayıcı akış testleri ile işlevsel kapsama; kalan `35/47` rota ortak bileşen ve `309`/`278` düzen matrisiyle doğrulandı. Kalıcı QA scriptleri ve `mobile-acceptance-control-matrix.json` makineye özgü yol veya gizli bilgi içermez.
+- **Kapanış kararları:** Yerel masaüstü **PASS**, emüle mobil/tablet **PASS**, fiziksel cihaz **BLOCKED**, üretim yayını **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+### 2026-12-27T16:52:00+03:00 · Antigravity · VIRTUAL DEVICE ACCEPTANCE · CLOSED
+
+- **Dal / Taban:** `freightos_mobile_responsiveness_audit` (taban `1b64092`, push/merge yok).
+- **Altyapı:** Windows 10 `10.0.19045` + `WHPX` (`accel: 0`), `D:\Android\Sdk` (`android` CLI `1.1.17205650`, `emulator` `37.3.10`, `platform-tools` `37.0.3`, `android-35/36/36.1` Google Play x86_64). Yerel API (`127.0.0.1:3001`, `freightos_test:5434`) ve Web (`127.0.0.1:3000`) `adb reverse tcp:3000 tcp:3000` üzerinden güvenli şekilde bağlandı.
+- **Sonuç:** **4 / 4 gerçek Android AVD PASS** (`small_phone` Android 16 / Chrome 134, `medium_phone` Android 16 / Chrome 133, `flagship_phone` Android 15 / Chrome 124, `medium_tablet` Pixel Tablet Android 15 / Chrome 124): `48/48` rota `0 px` taşma / `0` konsol-sayfa-HTTP hatası, Gboard sanal klavye, dokunmatik kaydırma, gerçek `wm user-rotation lock` döndürme (`medium_phone` `915×308 ↔ 412×811`, `medium_tablet` `800×1116 ↔ 1280×636`), `TR/EN/DE` yerel seçici, `history.back()`, CMR/ePOD, gerçek `login 200 → reload → me 200` oturum kalıcılığı, `/driver/[token]`, `Slow 3G`/çevrimdışı kurtarma ve `font_scale 1.3` **PASS**.
+- **Düzeltme:** `/pricing` sayısal girdisinin `360/412 px`'te `< 16 px` olması `apps/web/src/app/pricing/pricing.css` içinde yalnızca `@media (max-width: 768px)` altında `16px` yapılarak giderildi (`web` `build`/`typecheck`/`lint` **PASS**, `mobile-acceptance.spec.ts` **6/6 PASS**).
+- **Ayrı kararlar:** Masaüstü tarayıcı emülasyonu **PASS**, OS düzeyinde Android sanal cihaz **PASS**, Apple iOS/iPadOS Simulator **BLOCKED** (Windows ana makine / macOS yok), fiziksel cihaz **BLOCKED**, üretim yayını **NO-GO**. Ayrıntılar: [VIRTUAL-DEVICE-ACCEPTANCE-20261227.md](docs/audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md).
+
+### 2026-12-27T20:15:00+03:00 · Antigravity · FINAL MOBILE QA REMEDIATION · CLOSED
+
+- **Dal / Taban:** `freightos_mobile_responsiveness_audit` (taban `e87e6d2`, push/merge yok).
+- **Kapatılan denetim açıkları:** `55/55` tam rota envanteri ve taraması (`exhaustive-functional-qa.mjs`: `1419` keşfedilen kontrol, `1410` etkin, `9` devre dışı, `34/35` işlevsel doğrulama PASS, `0` FAIL); `small_phone` RAM mutabakatı (`1536 MB` ayar + `-memory 1536` → Emulator `37.3.10` `API 36.1` alt sınırı `2560 MB` → `MemTotal: 2527520 kB ≈ 2468 MB`, `nproc: 2`); Play Store hesapsız (`Accounts: 0`) güncelleme yerine resmi `android-37.2` ile **`api37_latest` (Android 17 / Chrome `149.0.7827.5`) `55/55` rota PASS** (`Chrome PSS: 138 MB`, `rotated: true`, `cmrAriaSelected: "true"`).
+- **Kod düzeltmeleri:** `driver-client.tsx` + `driver-portal.css` (ayrılmış `Dosya / galeri seç` ve `Kamerayla çek` düğmeleri + `.dp-field input.dp-hidden-file` ile `+32 px → 0 px` taşma düzeltmesi, `320/390/430 px` canlı linkte doğrulandı, `VIEWER` RBAC `403`); `documents-workspace.tsx` + `private-workspace.css` (WAI-ARIA `tablist`/`tab`/`aria-selected`/`tabpanel` + `ArrowLeft/ArrowRight/Home/End` klavye gezintisi).
+- **Doğrulama:** `web build` (`56/56`), `typecheck`, `lint` **PASS**; **`23/23` hedefli E2E PASS (`1.7m`)** (`design-lock` `%0–%0.55`, `documents`, `mobile-acceptance` **`7/7`**, `pilot-readiness`, `signature-design`).
+- **Kalan engeller:** Apple/iOS Simulator (**BLOCKED**), fiziksel iOS/Android (**BLOCKED**), Google hesapsız Play Store güncellemesi (**BLOCKED**), üretim kapısı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**).
+
+### PR #86 integration follow-up
+
+At `530b875beeab19a7667cbd2295d0b494e839ec55`, Quality passed 49 web and 13 backend E2E tests. Security verified 56 migrations, document restore and append-only grants. Independent review accepted the finance quarantine correction.
+
+Integrated main `7c57ef487021e63cd926703eb478bf8fc82be9f0` with mobile layout, accessible tabs and separate camera/file inputs. Preserved authenticated driver requests and unchanged SEC workflows. Export retries use per-attempt archives and atomic claims with requester rechecks, sanitized errors, scoped audit and private document checks. Download accepts legacy or winning keys only. API compilation, web typecheck and isolated PR05 integration passed, including stale and foreign key rejection. PR #85 holds final candidate evidence. NO-GO remains in force.

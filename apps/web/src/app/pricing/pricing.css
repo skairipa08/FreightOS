@@ -248,3 +248,9 @@
   }
 }
  .price-legal { display: inline-flex; align-items: center; gap: 8px; margin-top: 28px; text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 768px) {
+  .price-site input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .price-site select {
+    font-size: 16px;
+  }
+}

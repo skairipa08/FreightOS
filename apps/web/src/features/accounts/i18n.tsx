@@ -307,9 +307,13 @@ export function AccountLanguage({ fallback }: { fallback?: Locale }) {
 }
 export function LanguageSelect({ fallback }: { fallback?: Locale }) {
   const { locale, t } = useAccountLocale(fallback);
-  return <label>{t.language}<select value={locale} onChange={event => setAccountLocale(event.target.value as Locale)}>
-    <option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option>
-  </select></label>;
+  return <label className="language-select" data-locale-code={locale.toUpperCase()}>
+    <span className="language-select-label">{t.language}</span>
+    <select value={locale} onChange={event => setAccountLocale(event.target.value as Locale)}>
+      <option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option>
+    </select>
+    <span className="language-select-short" aria-hidden="true">{locale.toUpperCase()}</span>
+  </label>;
 }
 export function localizedError(error: unknown, t: Copy) {
   if (!(error instanceof ApiError)) return t.offline;
