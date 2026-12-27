@@ -35,7 +35,7 @@ export class RetryAfterExceededError extends Error {
 
 const DEFAULT_USER_AGENT = 'FreightOS-LiveData/1.0 (+https://github.com/skairipa08/FreightOS)';
 const DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024; // 10 MiB hard cap
-const SENSITIVE_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'x-api-key']);
+const PUBLIC_HEADERS = new Set(['accept', 'accept-language', 'user-agent']);
 
 export function sha256Hex(input: Buffer | string): string {
   return createHash('sha256').update(input).digest('hex');
@@ -71,7 +71,7 @@ export function parseRetryAfterMs(headerVal: string | undefined, nowMs: number =
 function stripSensitiveHeaders(headers: Record<string, string>): Record<string, string> {
   const cleaned: Record<string, string> = {};
   for (const [k, v] of Object.entries(headers)) {
-    if (!SENSITIVE_HEADERS.has(k.toLowerCase())) {
+    if (PUBLIC_HEADERS.has(k.toLowerCase())) {
       cleaned[k] = v;
     }
   }
@@ -115,7 +115,7 @@ function performSingleRequest(
     const transport = target.protocol === 'https:' ? https : http;
     const method = req.method ?? 'GET';
     const bodyBuf = req.body !== undefined ? Buffer.from(req.body, 'utf-8') : undefined;
-    const maxBytes = req.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    const maxBytes = Math.min(req.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MAX_RESPONSE_BYTES);
     const headers: Record<string, string> = {
       'User-Agent': DEFAULT_USER_AGENT,
       ...(req.headers ?? {}),
@@ -150,7 +150,7 @@ function performSingleRequest(
           && (status === 301 || status === 302 || status === 303 || status === 307 || status === 308)
           && typeof locationHeader === 'string'
         ) {
-          res.resume();
+          res.destroy();
           let nextUrl: URL;
           try {
             nextUrl = new URL(locationHeader, target);
@@ -158,7 +158,9 @@ function performSingleRequest(
             done(() => reject(new Error('INVALID_REDIRECT_URL')));
             return;
           }
-          if (target.protocol === 'https:' && nextUrl.protocol !== 'https:') {
+          if (method === 'POST' || bodyBuf || nextUrl.username || nextUrl.password ||
+              (target.protocol === 'https:' && nextUrl.protocol !== 'https:') ||
+              (nextUrl.port !== target.port && !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname))) {
             done(() => reject(new Error('INSECURE_REDIRECT_BLOCKED')));
             return;
           }
@@ -247,7 +249,7 @@ export class ResilientHttpClient {
    * Serializes rate-limit slot acquisition per host so concurrent callers
    * strictly respect `minIntervalMs` and cannot burst past provider limits.
    */
-  private async acquireRateLimitSlot(host: string, minIntervalMs: number): Promise<void> {
+  private async acquireRateLimitSlot(host: string, minIntervalMs: number, deadline: number): Promise<void> {
     const prevChain = this.hostQueue.get(host) ?? Promise.resolve();
     let release!: () => void;
     const myTurn = new Promise<void>((resolve) => {
@@ -259,6 +261,7 @@ export class ResilientHttpClient {
     try {
       const prevAt = this.lastCallByHost.get(host) ?? 0;
       const waitMs = prevAt + minIntervalMs - this.now();
+      if (this.now() + Math.max(0, waitMs) >= deadline) throw new Error('HTTP_TOTAL_DEADLINE_EXCEEDED');
       if (waitMs > 0) {
         await this.sleep(waitMs);
       }
@@ -273,7 +276,13 @@ export class ResilientHttpClient {
 
   async request(req: ResilientHttpRequest): Promise<ResilientHttpResponse> {
     const started = this.now();
-    const maxRetries = req.maxRetries ?? 2;
+    const url = new URL(req.url);
+    if (url.username || url.password || url.hash || (url.protocol !== 'https:' &&
+        !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]', 'valhalla-gateway'].includes(url.hostname) && url.port)))
+      throw new Error('INVALID_PROVIDER_DESTINATION');
+    if (!Number.isInteger(req.maxRetries ?? 2) || (req.maxRetries ?? 2) < 0 || (req.maxRetries ?? 2) > 5)
+      throw new Error('INVALID_PROVIDER_RETRIES');
+    const maxRetries = req.method === 'POST' || req.body !== undefined ? 0 : req.maxRetries ?? 2;
     const baseBackoffMs = req.baseBackoffMs ?? 400;
     const maxRetryAfterMs = req.maxRetryAfterMs ?? 60_000;
     const totalDeadlineMs = req.totalDeadlineMs ?? Math.max((req.timeoutMs ?? 15_000) * 2, 20_000);
@@ -286,7 +295,7 @@ export class ResilientHttpClient {
         throw new Error('HTTP_TOTAL_DEADLINE_EXCEEDED');
       }
       if (req.minIntervalMs && req.minIntervalMs > 0) {
-        await this.acquireRateLimitSlot(host, req.minIntervalMs);
+        await this.acquireRateLimitSlot(host, req.minIntervalMs, deadlineAt);
       } else {
         this.lastCallByHost.set(host, this.now());
       }

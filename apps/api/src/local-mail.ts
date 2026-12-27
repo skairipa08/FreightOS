@@ -33,6 +33,7 @@ export class LocalMail {
     } else if (emailCfg.provider === 'WEBHOOK') {
       this.remoteProvider = new WebhookEmailProvider({
         webhookUrl: emailCfg.webhookUrl ?? undefined,
+        signingKey: emailCfg.webhookSigningKey ?? undefined,
         bearerToken: emailCfg.webhookToken ?? undefined,
         fromAddress: emailCfg.fromAddress ?? undefined,
       });

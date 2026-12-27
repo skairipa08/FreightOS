@@ -560,9 +560,10 @@ export async function downloadCmrPdf(params: {
 }
 
 export async function fetchPublicTracking(token: string, signal?: AbortSignal) {
-  const response = await apiFetch(`/api/v1/tracking/${encodeURIComponent(token)}`, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
+  const response = await apiFetch('/api/v1/tracking/view', {
+    method: 'POST', credentials: 'omit', referrerPolicy: 'origin',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
     cache: 'no-store',
     signal,
   });

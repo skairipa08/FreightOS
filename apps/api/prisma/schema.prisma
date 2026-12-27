@@ -788,6 +788,7 @@ enum TripStatus {
 }
 
 model Trip {
+  locationCursor TripLocationCursor?
   manifest SharedPlan?
   id               String         @id @default(uuid()) @db.Uuid
   organizationId   String         @db.Uuid
@@ -2964,4 +2965,14 @@ model TrafficObservationRecord {
   @@unique([provider, observationKey])
   @@index([observationKind, observedAt(sort: Desc)])
   @@index([region, observedAt(sort: Desc)])
+}
+
+// One replay watermark per trip. Coordinates remain ephemeral.
+model TripLocationCursor {
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tripId String @id @db.Uuid
+  sessionDigest String @db.Char(64)
+  retired String[] @default([])
+  recordedAt DateTime @db.Timestamptz(3)
+  stopped Boolean
 }

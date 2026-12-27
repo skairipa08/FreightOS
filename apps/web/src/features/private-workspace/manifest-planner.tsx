@@ -1733,7 +1733,7 @@ function BookingDocuments({
           redactDriverIdentity: true,
           redactFinancials: true,
         });
-        setLink({ id: res.link.id, url: location.origin + '/track/' + res.token });
+        setLink({ id: res.link.id, url: location.origin + '/track#token=' + res.token });
       } else if (link) {
         await api.revokeTrackingLink(organizationId, link.id);
         setLink(undefined);

@@ -1,3 +1,4 @@
+import { providerJson } from '@freightos/routing';
 import {
   BadRequestException,
   Body,
@@ -886,7 +887,7 @@ export class RoutingService {
         }),
       });
       if (response.ok) {
-        const result = tomtomComparisonResult.parse(await response.json());
+        const result = tomtomComparisonResult.parse(await providerJson(response));
         if ('routes' in result) {
           const shape = buildTruckRouteProfile({ ...vehicleAsset, payloadKg: 0 }).profileVersionHash;
           for (const route of result.routes) {

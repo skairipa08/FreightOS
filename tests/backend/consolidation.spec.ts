@@ -210,7 +210,7 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
       .getByRole('button', { name: /Takip bağlantısı/ })
       .first()
       .click();
-    await expect(panel.locator('code')).toContainText('/track/');
+    await expect(panel.locator('code')).toContainText('/track#token=');
     await click('İptal et');
     await expect(panel.locator('code')).toHaveCount(0);
     await click('Sefere çıkar');

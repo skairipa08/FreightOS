@@ -593,7 +593,9 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
         localStorage.setItem('freightos-account-language', 'en');
       });
       await trackPage.setViewportSize({ width: 1280, height: 900 });
-      await trackPage.goto(`/track/${trackCreated.token}`);
+      const lookup = trackPage.waitForRequest(req => req.url().endsWith('/api/v1/tracking/view'));
+      await trackPage.goto(`/track#token=${trackCreated.token}`);
+      expect((await lookup).method()).toBe('POST');
       const pubView = trackPage.getByTestId('tracking-public-view');
       await expect(pubView).toBeVisible();
       await expect(pubView).toContainText(trip2.reference);

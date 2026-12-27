@@ -78,6 +78,7 @@ const schema = z.object({
   EMAIL_FROM_ADDRESS: z.string().trim().min(3).optional(),
   RESEND_API_KEY: z.string().trim().min(1).optional(),
   EMAIL_WEBHOOK_URL: z.url().refine(value => remoteHttps(new URL(value))).optional(),
+  EMAIL_WEBHOOK_SIGNING_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
   EMAIL_WEBHOOK_TOKEN: z.string().trim().min(1).optional(),
   SMS_PROVIDER: z.enum(['SANDBOX', 'NETGSM', 'TWILIO', 'UNCONFIGURED']).optional(),
   NETGSM_USERCODE: z.string().trim().min(1).optional(),
@@ -101,6 +102,8 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     throw new Error('Geçersiz ortam değişkenleri: ' + parsed.error.issues.map(issue => issue.path.join('.')).join(', '));
   }
   const config = parsed.data;
+  if (config.EMAIL_WEBHOOK_SIGNING_KEY && config.EMAIL_WEBHOOK_SIGNING_KEY === config.EMAIL_WEBHOOK_TOKEN)
+    throw new Error('Webhook signing and transport credentials must be distinct');
   if (config.CUSTOM_ROUTING_BASE_URL) {
     const gateway = new URL(config.CUSTOM_ROUTING_BASE_URL);
     const expectedPort = gateway.hostname === 'valhalla-gateway' ? '8077' : (env.VALHALLA_PORT || '8077');
@@ -229,6 +232,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
         fromAddress: config.EMAIL_FROM_ADDRESS ?? null,
         resendApiKey: config.RESEND_API_KEY ?? null,
         webhookUrl: config.EMAIL_WEBHOOK_URL ?? null,
+        webhookSigningKey: config.EMAIL_WEBHOOK_SIGNING_KEY ?? null,
         webhookToken: config.EMAIL_WEBHOOK_TOKEN ?? null,
       },
       sms: {

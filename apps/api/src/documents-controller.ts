@@ -133,6 +133,7 @@ const optionalTripQuerySchema = z.strictObject({
   tripId: idSchema.optional(),
 });
 
+const trackingLookup = z.strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{32}$/) });
 const rawTokenSchema = z.string().trim().min(16).max(200);
 
 @ApiTags('Belgeler')
@@ -926,6 +927,14 @@ class TrackingController {
     return this.documents.revokeTrackingLink(request, id);
   }
 
+  @Post('tracking/view')
+  @HttpCode(200)
+  @Contract({ body: trackingLookup, result: customerTrackingPublicViewSchema, errors: [400, 404] })
+  lookup(@Body(new SchemaPipe(trackingLookup)) input: z.infer<typeof trackingLookup>) {
+    return this.documents.getPublicTrackingView(input.token);
+  }
+
+  // Existing issued links remain readable until expiry or revocation.
   @Get('tracking/:token')
   @Contract({ result: customerTrackingPublicViewSchema, errors: [404] })
   publicView(@Param('token', new SchemaPipe(rawTokenSchema)) token: string) {

@@ -1369,6 +1369,9 @@ export class DocumentsService {
       });
       if (!trip) throw new NotFoundException();
 
+      const ttl = Date.parse(input.expiresAt) - Date.now();
+      if (!Number.isFinite(ttl) || ttl <= 0 || ttl > 30 * 86400000)
+        operationConflict('TRACKING_EXPIRY', 'Takip bağlantısı en fazla 30 gün geçerli olabilir.');
       const rawToken = randomBytes(24).toString('base64url');
       const tokenHash = hashOpaqueToken(rawToken);
       const shared=await tx.sharedPlan.findUnique({where:{tripId:trip.id},select:{id:true,state:true}});
@@ -1395,7 +1398,7 @@ export class DocumentsService {
       return {
         link: serializeTrackingLink(link),
         token: rawToken,
-        trackingPath: `/api/v1/tracking/${rawToken}`,
+        trackingPath: `/track#token=${rawToken}`,
       };
     });
   }
@@ -1431,17 +1434,19 @@ export class DocumentsService {
         },
       },
     });
-    if (!link || link.revokedAt !== null || link.expiresAt <= now) {
+    if (!link || link.revokedAt !== null || link.expiresAt <= now ||
+      link.expiresAt.getTime() > link.createdAt.getTime() + 30 * 86400000 || link.trip.organizationId !== link.organizationId) {
       throw new NotFoundException();
     }
 
     if(link.bookingId){
       const bookingId=link.bookingId;
       const plan=await this.store.db.sharedPlan.findUnique({where:{tripId:link.tripId},select:{
+        state:true,
         bookings:{where:{bookingId,booking:{carrierId:link.organizationId,status:'CONFIRMED'}},select:{booking:{select:{snapshot:true}}}},
         events:{orderBy:{version:'asc'},select:{detail:true,occurredAt:true}}
       }});
-      if(!plan?.bookings.length)throw new NotFoundException();
+      if(!plan?.bookings.length || plan.state==='RELEASED')throw new NotFoundException();
       const data=plan.bookings[0].booking.snapshot as {listing:unknown;terms:unknown};
       const listing=marketTerms.parse(data.listing),bid=marketBidTerms.parse(data.terms);
       let {destinationCity,destinationCountry}=listing;
@@ -1501,7 +1506,7 @@ export class DocumentsService {
             deliveryStatus: e.deliveryStatus,
             verificationStatus: e.verificationStatus,
             deliveredAtUtc: e.deliveredAtUtc.toISOString(),
-            reservations: e.reservations,
+            reservations: null,
           }))
         : null,
       redactedFieldsNotice: [

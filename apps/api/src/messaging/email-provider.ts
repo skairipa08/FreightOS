@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+import { providerJson } from '@freightos/routing';
 import { ServiceUnavailableException } from '@nestjs/common';
 
 export type EmailProviderId = 'LOCAL_MAILBOX' | 'RESEND' | 'WEBHOOK' | 'UNCONFIGURED';
@@ -90,7 +92,7 @@ export class ResendEmailProvider implements TransactionalEmailProvider {
     if (!res.ok) {
       throw new ServiceUnavailableException(`E-posta gönderimi başarısız (HTTP ${res.status})`);
     }
-    const body = (await res.json().catch(() => null)) as { id?: string } | null;
+    const body = (await providerJson(res, 65536).catch(() => null)) as { id?: string } | null;
     return {
       providerId: this.providerId,
       messageId: typeof body?.id === 'string' ? body.id : null,
@@ -111,13 +113,17 @@ export class WebhookEmailProvider implements TransactionalEmailProvider {
   constructor(
     private readonly options: {
       webhookUrl?: string;
+      signingKey?: string;
       bearerToken?: string;
       fromAddress?: string;
       timeoutMs?: number;
       fetcher?: typeof fetch;
     },
   ) {
-    this.configured = Boolean(options.webhookUrl && options.fromAddress);
+    const url = options.webhookUrl ? new URL(options.webhookUrl) : null;
+    this.configured = Boolean(url?.protocol === 'https:' && !url.username && !url.password && !url.hash &&
+      options.fromAddress && options.signingKey && /^[a-fA-F0-9]{64}$/.test(options.signingKey) &&
+      options.signingKey !== options.bearerToken);
     this.fetcher = options.fetcher ?? fetch;
   }
 
@@ -132,25 +138,27 @@ export class WebhookEmailProvider implements TransactionalEmailProvider {
       headers.Authorization = `Bearer ${this.options.bearerToken}`;
     }
 
+    const key = Buffer.from(this.options.signingKey!, 'hex');
+    const content = { from: this.options.fromAddress, to: message.to, subject: message.subject,
+      text: message.text, kind: message.kind };
+    const idempotencyKey = createHmac('sha256', key).update('delivery.' + JSON.stringify([content, message.idempotencyKey])).digest('hex');
+    const payload = JSON.stringify({ ...content, idempotencyKey });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    headers['Idempotency-Key'] = idempotencyKey;
+    headers['X-FreightOS-Timestamp'] = timestamp;
+    headers['X-FreightOS-Signature'] = 'v1=' + createHmac('sha256', key).update(timestamp + '.' + payload).digest('hex');
     const res = await this.fetcher(this.options.webhookUrl, {
       method: 'POST',
       redirect: 'error',
       headers,
-      body: JSON.stringify({
-        from: this.options.fromAddress,
-        to: message.to,
-        subject: message.subject,
-        text: message.text,
-        kind: message.kind,
-        idempotencyKey: message.idempotencyKey ?? null,
-      }),
+      body: payload,
       signal: AbortSignal.timeout(this.options.timeoutMs ?? 8000),
     });
 
     if (!res.ok) {
       throw new ServiceUnavailableException(`Webhook e-posta gönderimi başarısız (HTTP ${res.status})`);
     }
-    const body = (await res.json().catch(() => null)) as { id?: string; messageId?: string } | null;
+    const body = (await providerJson(res, 65536).catch(() => null)) as { id?: string; messageId?: string } | null;
     const messageId = typeof body?.id === 'string'
       ? body.id
       : typeof body?.messageId === 'string'

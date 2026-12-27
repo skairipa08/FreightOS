@@ -1,3 +1,4 @@
+import { providerJson } from '../provider-json';
 import type {
   ProviderCapability,
   ResolvedLocation,
@@ -124,7 +125,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
       throw new RoutingProviderError('UPSTREAM_ERROR', 'HERE', `HERE geocode HTTP ${res.status}`, true, res.status);
     }
 
-    const payload = (await res.json()) as {
+    const payload = (await providerJson(res)) as {
       items?: Array<{
         id: string;
         title: string;
@@ -240,7 +241,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
       throw new RoutingProviderError('UPSTREAM_ERROR', 'HERE', `HERE routing HTTP ${res.status}`, true, res.status);
     }
 
-    const body = (await res.json()) as {
+    const body = (await providerJson(res)) as {
       routes?: Array<{
         id?: string;
         sections?: Array<{
@@ -432,7 +433,7 @@ export class HereRoutingAdapter implements RoutingProviderAdapter {
     if (!res.ok) {
       throw new RoutingProviderError(res.status === 429 ? 'RATE_LIMITED' : 'UPSTREAM_ERROR', 'HERE', `HERE matrix HTTP ${res.status}`, true, res.status);
     }
-    const body = (await res.json()) as {
+    const body = (await providerJson(res)) as {
       matrix?: { travelTimes?: number[]; distances?: number[]; numOrigins?: number; numDestinations?: number };
     };
     const numDest = body.matrix?.numDestinations ?? destinations.length;

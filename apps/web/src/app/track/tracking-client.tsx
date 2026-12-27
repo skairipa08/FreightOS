@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import type { CustomerTrackingPublicView } from '@freightos/contracts';
 import { Moon, ShieldCheck, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,9 +10,16 @@ import { AccountLanguage, LanguageSelect } from '@/features/accounts/i18n';
 import { fetchPublicTracking } from '@/features/private-workspace/documents-api';
 import { useDocumentsCopy } from '@/features/private-workspace/documents-copy';
 
-export function TrackingClient({ token }: { token?: string }) {
+function subscribeToken(notify: () => void) {
+  window.addEventListener('hashchange', notify);
+  return () => window.removeEventListener('hashchange', notify);
+}
+
+export function TrackingClient({ token: legacy }: { token?: string }) {
+  const fragment = useSyncExternalStore(subscribeToken,
+    () => new URLSearchParams(window.location.hash.slice(1)).get('token'), () => null);
+  const token = legacy ?? fragment;
   const { t, d, tr, labelOrKey } = useDocumentsCopy();
-  const router = useRouter();
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [inputToken, setInputToken] = useState(token ?? '');
   const [result, setResult] = useState<{
@@ -84,7 +90,7 @@ export function TrackingClient({ token }: { token?: string }) {
             onSubmit={e => {
               e.preventDefault();
               if (inputToken.trim()) {
-                router.push(`/track/${encodeURIComponent(inputToken.trim())}`);
+                window.location.hash = new URLSearchParams({ token: inputToken.trim() }).toString();
               }
             }}
           >

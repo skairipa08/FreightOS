@@ -1,3 +1,6 @@
+import { providerJson } from '../provider-json';
+import { z } from 'zod';
+import { resolvedLocationSchema, geocodingCandidateSchema, tollChargeEventSchema } from '@freightos/contracts';
 import type { ProviderCapability, RoutingLocationInput } from '@freightos/contracts';
 import { DEFAULT_PROVIDER_CAPABILITIES } from '../capabilities';
 import { RoutingProviderError } from '../resilience';
@@ -7,6 +10,12 @@ import type {
   AdapterRouteLegResult,
   RoutingProviderAdapter,
 } from './types';
+
+const geocode = z.object({
+  status: z.enum(['RESOLVED', 'AMBIGUOUS', 'APPROXIMATE', 'UNAVAILABLE']),
+  location: resolvedLocationSchema, alternatives: z.array(geocodingCandidateSchema).max(100),
+  warnings: z.array(z.string()).max(100),
+});
 
 export interface CustomAdapterOptions {
   baseUrl?: string;
@@ -61,6 +70,12 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     if (!this.options.baseUrl) {
       throw new RoutingProviderError('PROVIDER_UNCONFIGURED', 'CUSTOM', 'CUSTOM_ROUTING_BASE_URL is not configured', false);
     }
+    const target = new URL(this.options.baseUrl);
+    const local = ['localhost', '127.0.0.1', '[::1]', 'valhalla-gateway'].includes(target.hostname);
+    if (target.username || target.password || target.search || target.hash ||
+        (target.protocol !== 'https:' && !(local && target.protocol === 'http:' && target.port))) {
+      throw new RoutingProviderError('PROVIDER_UNCONFIGURED', 'CUSTOM', 'Invalid gateway origin', false);
+    }
     return this.options.baseUrl.replace(/\/$/, '');
   }
 
@@ -71,7 +86,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
   private async throwForErrorStatus(res: Response): Promise<never> {
     let detail = '';
     try {
-      const body = (await res.json()) as { error?: string };
+      const body = (await providerJson(res)) as { error?: string };
       if (typeof body?.error === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(body.error)) {
         detail = `: ${body.error}`;
       }
@@ -107,7 +122,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     if (!res.ok) {
       await this.throwForErrorStatus(res);
     }
-    return (await res.json()) as CustomGatewayHealth;
+    return (await providerJson(res)) as CustomGatewayHealth;
   }
 
   async provenance(signal?: AbortSignal): Promise<CustomGatewayProvenance> {
@@ -121,7 +136,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     if (!res.ok) {
       await this.throwForErrorStatus(res);
     }
-    return (await res.json()) as CustomGatewayProvenance;
+    return (await providerJson(res)) as CustomGatewayProvenance;
   }
 
   async geocode(location: RoutingLocationInput, signal: AbortSignal): Promise<AdapterGeocodeResult> {
@@ -139,7 +154,10 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     if (!res.ok) {
       await this.throwForErrorStatus(res);
     }
-    return (await res.json()) as AdapterGeocodeResult;
+    const parsed = geocode.safeParse(await providerJson(res));
+    if (!parsed.success || parsed.data.location.geocodingProvider !== 'CUSTOM')
+      throw new RoutingProviderError('UPSTREAM_ERROR', 'CUSTOM', 'Invalid geocoding response', false);
+    return parsed.data;
   }
 
   async calculateTruckLeg(input: AdapterRouteLegInput, signal: AbortSignal): Promise<AdapterRouteLegResult> {
@@ -157,7 +175,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     if (!res.ok) {
       await this.throwForErrorStatus(res);
     }
-    const payload = (await res.json()) as AdapterRouteLegResult;
+    const payload = (await providerJson(res)) as AdapterRouteLegResult;
     if (!Array.isArray(payload.alternatives) || payload.alternatives.length === 0) {
       throw new RoutingProviderError(
         'DATA_COVERAGE_UNAVAILABLE',
@@ -167,8 +185,17 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
         200,
       );
     }
+    if (payload.providerId !== 'CUSTOM' || payload.dataSourceKind !== 'LIVE_PROVIDER' ||
+        typeof payload.providerVersion !== 'string' || !payload.providerVersion.trim() || payload.alternatives.length > 32)
+      throw new RoutingProviderError('UPSTREAM_ERROR', 'CUSTOM', 'Invalid route provenance', false);
     for (const alt of payload.alternatives) {
-      if (!Array.isArray(alt.geometry) || alt.geometry.length < 2 || !(alt.distanceKm > 0)) {
+      if (!Array.isArray(alt.geometry) || alt.geometry.length < 2 ||
+          !alt.geometry.every(p => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Math.abs(p[0]) <= 180 &&
+            Number.isFinite(p[1]) && Math.abs(p[1]) <= 90) ||
+          !Number.isFinite(alt.distanceKm) || alt.distanceKm <= 0 || !Number.isFinite(alt.drivingMinutes) || alt.drivingMinutes < 0 ||
+          !Array.isArray(alt.segments) || alt.segments.some(s => !Number.isFinite(s.distanceKm) || s.distanceKm < 0 ||
+            !Number.isFinite(s.drivingMinutes) || s.drivingMinutes < 0) ||
+          !Array.isArray(alt.tollEvents) || alt.tollEvents.some(event => !tollChargeEventSchema.safeParse(event).success)) {
         throw new RoutingProviderError(
           'UPSTREAM_ERROR',
           'CUSTOM',

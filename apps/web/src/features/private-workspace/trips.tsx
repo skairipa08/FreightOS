@@ -244,7 +244,7 @@ function TripDocumentsTrustPanel({ trip, context }: { trip: Trip; context: Opera
         expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
       }),
     onSuccess: res => {
-      setCreatedTokenUrl(`/track/${res.token}`);
+      setCreatedTokenUrl(`/track#token=${res.token}`);
       void trackingQuery.refetch();
     },
   });

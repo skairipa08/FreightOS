@@ -1,3 +1,4 @@
+import { TripLocations } from '../src/trip-location';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -640,6 +641,43 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
   });
 
   // -------------------------------------------------------------------------
+  await t.test('SEC-08 driver scope, replica replay, anomalous samples and stop', async () => {
+    const path = api + '/trips/' + trip1.id + '/location';
+    const previous = process.env.PILOT_DRIVER_LINKS;
+    const user = await db.user.findUniqueOrThrow({ where: { email: carrierDispatcherEmail } });
+    const key = [carrier.id, trip1.id, tractor.id, driver.id].join(':');
+    const replica = new TripLocations();
+    const session = randomUUID();
+    const now = Date.now();
+    const fix = { lat: 41, lng: 29, accuracy: 12, recordedAt: new Date(now - 2000).toISOString() };
+    const send = (sample: typeof fix | null) => server.post(path).set(carrierDispatcher).send({ session, fix: sample });
+    await send(fix).expect(404);
+    await db.trip.update({ where: { id: trip1.id }, data: { status: 'IN_TRANSIT' } });
+    try {
+      process.env.PILOT_DRIVER_LINKS = [carrier.id, driver.id, user.id].join(':');
+      await server.get(path).set(rivalOwner).expect(404);
+      await server.post(path).set(carrierOwner).send({session,fix}).expect(403);
+      await send({...fix,lat:91}).expect(400);
+      for (const delta of [-91000, 60000]) await send({...fix,recordedAt:new Date(now + delta).toISOString()}).expect(409);
+      const pair = await Promise.all([send(fix), send(fix)]);
+      assert.deepEqual(pair.map(r => r.status).sort(), [200,409]);
+      assert.deepEqual((await server.get(path).set(carrierOwner).expect(200)).body.fix, fix);
+      await assert.rejects(replica.ingest(db, trip1.id, key, user.id, {session,fix}), /STALE_GPS/);
+      await send({...fix,lat:42,recordedAt:new Date(now).toISOString()}).expect(409);
+      await send({...fix,lng:31,recordedAt:new Date(now).toISOString()}).expect(409);
+      await replica.ingest(db, trip1.id, key, user.id, {session,fix:null});
+      await replica.ingest(db, trip1.id, key, user.id, {session:randomUUID(),fix:null});
+      assert.equal((await server.get(path).set(carrierOwner).expect(200)).body.fix,null);
+      await send(fix).expect(409);
+      await send({...fix,recordedAt:new Date(Date.now()+500).toISOString()}).expect(409);
+      assert.equal((await db.trip.findUniqueOrThrow({where:{id:trip1.id}})).status,'IN_TRANSIT');
+    } finally {
+      if (previous === undefined) delete process.env.PILOT_DRIVER_LINKS;
+      else process.env.PILOT_DRIVER_LINKS = previous;
+      await db.trip.update({ where: { id: trip1.id }, data: { status: 'PLANNED' } });
+    }
+  });
+
   // 3. ePOD: Partial Delivery, Refusal, Consented GPS, Photos, No Trip Auto-Complete
   //    & Customer Tracking Link Redaction + Revocation
   // -------------------------------------------------------------------------
@@ -701,17 +739,29 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     );
     assert.equal(verifiedEpod.verificationStatus, 'VERIFIED');
 
+    for (const offset of [-1, 31 * 86400000]) {
+      await server.post(api + '/tracking').set(carrierDispatcher)
+        .send({ tripId: trip1.id, expiresAt: new Date(Date.now() + offset).toISOString() }).expect(409);
+    }
     // Customer tracking link hides driver identity, license, and financials
     const trackCreate = customerTrackingCreateResponseSchema.parse(
       (await server.post(`${api}/tracking`).set(carrierDispatcher).send({
         tripId: trip1.id,
         allowEpodSummary: true,
         allowCmrStatus: true,
-        expiresAt: '2027-01-01T00:00:00.000Z',
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
       }).expect(201)).body,
     );
     const pubRes = await server.get(`${api}/tracking/${trackCreate.token}`).expect(200);
+    const lookup = () => server.post(api + '/tracking/view').set('Origin',origin).send({token:trackCreate.token});
+    assert.equal(trackCreate.trackingPath,'/track#token=' + trackCreate.token);
+    assert.deepEqual((await lookup().expect(200)).body, pubRes.body);
+    await server.post(api + '/tracking/view').set('Origin',origin).send({token:'invalid'}).expect(400);
     const pub = customerTrackingPublicViewSchema.parse(pubRes.body);
+    assert.equal(pubRes.headers['cache-control'], 'no-store');
+    assert.ok(pub.epodSummary?.length && pub.epodSummary.every(e => e.reservations === null));
+    assert.ok(!pubRes.text.includes('palet eksik') && !pubRes.text.includes(trackCreate.token));
+    await server.get(api + '/tracking/' + 'x'.repeat(32)).expect(404);
     assert.equal(pub.tripReference, trip1.reference);
     assert.ok(pub.redactedFieldsNotice.includes('DRIVER_IDENTITY'));
     assert.ok(pub.redactedFieldsNotice.includes('FREIGHT_PRICE'));
@@ -720,6 +770,7 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
 
     await server.post(`${api}/tracking/${trackCreate.link.id}/revoke`).set(carrierDispatcher).send({}).expect(200);
     await server.get(`${api}/tracking/${trackCreate.token}`).expect(404);
+    await lookup().expect(404);
   });
 
   // -------------------------------------------------------------------------

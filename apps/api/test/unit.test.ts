@@ -2,7 +2,7 @@ import type { Response } from 'express';
 import { sendError, validInputShape, validQuery } from '../src/http';
 import { WebhookEmailProvider } from '../src/messaging/email-provider';
 import { TwilioSmsProvider } from '../src/messaging/sms-provider';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { screenPassword } from '../src/password-policy';
 import { clientBucket } from '../src/identity-limit';
 import { permits, requiresElevation, type Permission } from '../src/authorization';
@@ -263,9 +263,37 @@ test('SEC-04 messaging refuses redirects and rejects non-HTTPS webhook configura
     throw new Error('offline fixture');
   };
   const email = new WebhookEmailProvider({
-    webhookUrl: 'https://mail.example.test/send', fromAddress: 'test@example.test', fetcher,
+    webhookUrl: 'https://mail.example.test/send', signingKey: randomBytes(32).toString('hex'), fromAddress: 'test@example.test', fetcher,
   });
   const sms = new TwilioSmsProvider({ accountSid: 'fixture', authToken: 'fixture', fromNumber: '+15005550006', fetcher });
   await assert.rejects(email.send({ to: 'user@example.test', subject: 'fixture', text: 'fixture', kind: 'verify' }), /offline fixture/);
   await assert.rejects(sms.send({ to: '+15005550006', body: 'fixture' }), /offline fixture/);
+});
+
+test('SEC-08 outbound relay signs exact payload and timestamp with stable delivery identity', async () => {
+  const signingKey = randomBytes(32).toString('hex');
+  const ids: string[] = [];
+  const webhookUrl = 'https://relay.example.test/send';
+  const fromAddress = 'sender@example.test';
+  const message = { to:'recipient@example.test',subject:'Fixture',text:'Synthetic',kind:'verify' as const };
+  const fetcher: typeof fetch = async (_, init) => {
+    const headers = new Headers(init?.headers);
+    const time = headers.get('X-FreightOS-Timestamp')!;
+    const raw = String(init?.body);
+    const sign = (body:string) => 'v1=' + createHmac('sha256',Buffer.from(signingKey,'hex')).update(time+'.'+body).digest('hex');
+    assert.ok(Math.abs(Date.now()/1000-Number(time)) < 5);
+    assert.equal(headers.get('X-FreightOS-Signature'),sign(raw));
+    assert.notEqual(headers.get('X-FreightOS-Signature'),sign(raw+' '));
+    assert.equal(headers.get('Idempotency-Key'),JSON.parse(raw).idempotencyKey);
+    ids.push(headers.get('Idempotency-Key')!);
+    return globalThis.Response.json({id:'synthetic'});
+  };
+  await assert.rejects(new WebhookEmailProvider({webhookUrl,fromAddress,fetcher}).send(message));
+  const relay = new WebhookEmailProvider({webhookUrl,fromAddress,fetcher,signingKey});
+  await relay.send(message);
+  await relay.send(message);
+  await relay.send({...message,text:'Different'});
+  assert.equal(ids.length,3);
+  assert.equal(ids[0],ids[1]);
+  assert.notEqual(ids[0],ids[2]);
 });
