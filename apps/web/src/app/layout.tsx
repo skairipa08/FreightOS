@@ -12,7 +12,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: version
     ? { default: `${BRAND_CONFIG.name} ${version}`, template: `%s · ${version}` }
-    : `${BRAND_CONFIG.name} — European freight intelligence`,
-  description: 'A clearer operating picture for European road freight. Early access demo.',
+    : `${BRAND_CONFIG.name} — Avrupa karayolu taşımacılığı zekâsı`,
+  description: 'Avrupa karayolu taşımacılığı için daha net operasyon resmi. Erken erişim demosu.',
 };
 export default function RootLayout({children}:{children:React.ReactNode}) { return <html lang="tr" data-scroll-behavior="smooth"><body>{children}</body></html>; }
