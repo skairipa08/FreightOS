@@ -44,6 +44,7 @@ import { DocumentExtractionProvider } from './extraction-provider';
 import {
   computeCorrectedInvoiceBalance,
   reverseValueLedgerEventsForInvoice,
+  validateCorrectionAllocations,
 } from './finance-evidence-rules';
 import { FinanceFxResolver } from './finance-fx';
 import { postLedgerEntryInTx, reverseLedgerEntryInTx } from './finance-ledger';
@@ -634,24 +635,46 @@ export class DocumentReconciliationService {
             if (effectiveOriginalGrossAfterCn.lt(decimal(orig.paidAmount.toString()))) {
               operationConflict('CREDIT_NOTE_BELOW_PAID_AMOUNT', 'Alacak dekontu sonrası net tutar ödenen nakit tutarın altına düşemez; önce gerçek iade/ters kayıt işlemi gerekir.');
             }
-            // Validate trip allocations match original invoice allocations (if any).
-            if (orig.allocations.length > 0 && input.allocations.length > 0) {
-              const origTripGross = new Map<string, ReturnType<typeof decimal>>();
-              for (const a of orig.allocations) {
-                origTripGross.set(a.tripId, (origTripGross.get(a.tripId) ?? decimal(0)).add(a.allocatedGrossAmount.toString()));
-              }
-              for (const a of input.allocations) {
-                const maxTrip = origTripGross.get(a.tripId);
-                if (!maxTrip || decimal(a.allocatedGrossAmount).gt(maxTrip)) {
-                  operationConflict('CREDIT_NOTE_ALLOCATION_EXCEEDS_ORIGINAL', 'Alacak dekontu sefer tahsisi orijinal fatura tahsisini aşamaz veya eşleşmiyor.');
-                }
-              }
-            }
+            // Validate symmetric allocation-mode consistency, matching trip/freight ownership,
+            // allocation total reconciliation, and cumulative per-trip credit note limits!
+            await validateCorrectionAllocations(
+              tx,
+              organizationId,
+              orig,
+              {
+                isCreditNote: true,
+                netAmount: input.netAmount,
+                taxAmount: input.taxAmount,
+                grossAmount: input.grossAmount,
+              },
+              input.allocations,
+            );
             origInvoiceToRefresh = orig;
           } else {
-            // REPLACEMENT_INVOICE rules: original must be VOIDED and no other active replacement may exist.
+            // REPLACEMENT_INVOICE rules (strict fail-closed accounting lifecycle!):
             if (orig.status !== 'VOIDED') {
               operationConflict('REPLACEMENT_REQUIRES_VOIDED_ORIGINAL', 'Yenileme faturası yalnızca VOIDED durumundaki orijinal fatura için oluşturulabilir.');
+            }
+            const activeCreditNotesOnOrig = await tx.documentInvoice.findMany({
+              where: { organizationId, originalInvoiceId: orig.id, isCreditNote: true, status: 'ACTIVE' },
+              select: { id: true },
+            });
+            if (activeCreditNotesOnOrig.length > 0) {
+              operationConflict(
+                'ORIGINAL_HAS_ACTIVE_CREDIT_NOTES',
+                'Orijinal faturada aktif alacak dekontu (CREDIT_NOTE) varken yenileme faturası oluşturulamaz; önce bağlı alacak dekontlarını iptal edin.',
+              );
+            }
+            const activePaymentsOnOrig = await tx.documentInvoicePayment.findMany({
+              where: { organizationId, invoiceId: orig.id, reversedAt: null },
+              select: { id: true, amount: true },
+            });
+            const activePaymentsSum = activePaymentsOnOrig.reduce((s, p) => s.add(p.amount.toString()), decimal(0));
+            if (decimal(orig.paidAmount.toString()).gt(0) || activePaymentsSum.gt(0)) {
+              operationConflict(
+                'ORIGINAL_INVOICE_HAS_PAYMENTS',
+                'Ödemesi bulunan iptal edilmiş fatura, ödeme ters kaydı/iade tamamlanmadan yenileme faturası ile değiştirilemez (sessiz ödeme kaybı veya mükerrer borç engeli).',
+              );
             }
             const existingRepl = await tx.documentInvoice.findFirst({
               where: { organizationId, originalInvoiceId: orig.id, isCreditNote: false, status: 'ACTIVE' },
@@ -660,6 +683,19 @@ export class DocumentReconciliationService {
             if (existingRepl) {
               operationConflict('ACTIVE_REPLACEMENT_EXISTS', 'Bu iptal edilmiş fatura için zaten aktif bir yenileme faturası mevcut.');
             }
+            // Enforce identical allocation-mode consistency, trip/freight ownership & total reconciliation on replacements!
+            await validateCorrectionAllocations(
+              tx,
+              organizationId,
+              orig,
+              {
+                isCreditNote: false,
+                netAmount: input.netAmount,
+                taxAmount: input.taxAmount,
+                grossAmount: input.grossAmount,
+              },
+              input.allocations,
+            );
           }
         }
 
@@ -820,10 +856,36 @@ export class DocumentReconciliationService {
 
         const invoice = await tx.documentInvoice.findUnique({
           where: { organizationId_id: { organizationId, id: invoiceId } },
+          include: { allocations: true },
         });
         if (!invoice) throw new NotFoundException();
         if (invoice.status !== 'ACTIVE') {
           operationConflict('INVOICE_NOT_ACTIVE', 'Yalnızca aktif faturalar seferlere dağıtılabilir.');
+        }
+        if (invoice.isCreditNote && input.allocations.some(a => a.postToLedger)) {
+          operationConflict('CREDIT_NOTE_NO_LEDGER_COST', 'Alacak dekontu deftere yeni pozitif gider/gelir olarak yazılamaz; orijinal fatura borcunu düşürür.');
+        }
+        if (invoice.originalInvoiceId) {
+          await tx.$queryRaw`
+            SELECT "id" FROM "DocumentInvoice"
+            WHERE "id" = ${invoice.originalInvoiceId}::uuid AND "organizationId" = ${organizationId}::uuid
+            FOR UPDATE
+          `;
+          const orig = await tx.documentInvoice.findUnique({
+            where: { organizationId_id: { organizationId, id: invoice.originalInvoiceId } },
+            include: { allocations: true },
+          });
+          if (!orig) throw new NotFoundException();
+          const combined = [
+            ...invoice.allocations.map(a => ({
+              tripId: a.tripId,
+              allocatedNetAmount: a.allocatedNetAmount,
+              allocatedTaxAmount: a.allocatedTaxAmount,
+              allocatedGrossAmount: a.allocatedGrossAmount,
+            })),
+            ...input.allocations,
+          ];
+          await validateCorrectionAllocations(tx, organizationId, orig, invoice, combined);
         }
         this.assertInvoiceWritePermissions(request, invoice.direction, input.allocations);
 

@@ -1850,7 +1850,62 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     const cfAfterVoid = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
     assert.equal(cfAfterVoid.totalPaid, cfBeforeVoid.totalPaid);
 
-    // 13) Now create valid REPLACEMENT_INVOICE on VOIDED original via HTTP!
+    // 13) Fail-closed replacement: MUST reject while active CREDIT_NOTE exists on VOIDED original!
+    const replBlockedCn = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: replDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-REPL-BL-${suf}`,
+      invoiceDate: '2026-12-12',
+      dueDate: '2026-12-30',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '900.00',
+      taxAmount: '50.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(replBlockedCn.body.code, 'ORIGINAL_HAS_ACTIVE_CREDIT_NOTES');
+
+    // Void the active credit note first
+    await server.post(`${api}/finance/invoices/${cnInv.id}/void`).set(carrierOwner).send({ reason: 'Yenileme öncesi dekont iptali' }).expect(200);
+
+    // 14) Fail-closed replacement: MUST reject while original still has active 450.00 EUR payment!
+    const replBlockedPay = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: replDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-REPL-BP-${suf}`,
+      invoiceDate: '2026-12-12',
+      dueDate: '2026-12-30',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '900.00',
+      taxAmount: '50.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(replBlockedPay.body.code, 'ORIGINAL_INVOICE_HAS_PAYMENTS');
+
+    // 15) Auditable payment reversal of 450.00 EUR -> cash-flow delta returns to 0.00, immutable payment history preserved!
+    const origPayments = (await server.get(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ id: string; amount: string }>;
+    assert.equal(origPayments.length, 1);
+    await server.patch(`${api}/finance/invoices/${origInv.id}/payments/${origPayments[0].id}/reversal`)
+      .set(carrierOwner)
+      .send({ reason: 'Yenileme faturası öncesi ödeme iadesi/ters kaydı' })
+      .expect(200);
+    const cfAfterRev = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
+    assert.equal((Number(cfAfterRev.totalPaid) - Number(cfBaseline.totalPaid)).toFixed(2), '0.00');
+    const histAfterRev = (await server.get(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).expect(200)).body as Array<{ reversedAt: string | null }>;
+    assert.ok(histAfterRev[0].reversedAt, 'Reversed payment history row must remain preserved');
+
+    // 16) Now REPLACEMENT_INVOICE (950.00 EUR) succeeds cleanly with 0 paid and 950.00 outstanding!
     const replInv = documentInvoiceViewSchema.parse(
       (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
         requestKey: randomUUID(),
@@ -1872,5 +1927,342 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     );
     assert.equal(replInv.originalInvoiceId, origInv.id);
     assert.equal(replInv.isCreditNote, false);
+    assert.equal(replInv.paidAmount, '0.00');
+    const listAfterRepl = (await server.get(`${api}/finance/invoices`).set(carrierOwner).expect(200)).body as Array<Record<string, unknown>>;
+    const lRepl = listAfterRepl.find(x => x.id === replInv.id)!;
+    assert.equal(lRepl.outstandingAmount, '950.00');
+    const lOrigFinal = listAfterRepl.find(x => x.id === origInv.id)!;
+    assert.equal(lOrigFinal.outstandingAmount, '0.00');
+  });
+
+  await t.test('P0 allocation integrity & concurrent correction limits via real HTTP endpoints', async () => {
+    const uploadDoc = async (title: string) => {
+      const c = documentCreateResponseSchema.parse(
+        (await server.post(`${api}/documents`).set(carrierOwner).send({
+          category: 'INVOICE',
+          title,
+          originalFileName: `${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}.pdf`,
+          mimeType: 'application/pdf',
+          containsPersonalData: false,
+          links: [],
+        }).expect(201)).body,
+      );
+      const u = documentUploadResponseSchema.parse(
+        (await server.post(`${api}${c.uploadPath.replace('/api/v1', '')}`)
+          .set(carrierOwner)
+          .set('Content-Type', 'application/pdf')
+          .send(Buffer.from(`%PDF-1.4\n1 0 obj<<>>endobj\n% ${title}-${randomUUID()}\ntrailer<<>>\n%%EOF\n`))
+          .expect(200)).body,
+      );
+      return u.document.id;
+    };
+
+    const mkTrip = async (label: string) => {
+      const fl = await db.freightListing.create({
+        data: {
+          organizationId: carrier.id,
+          originCity: 'İstanbul',
+          originCountry: 'TR',
+          destinationCity: 'Munich',
+          destinationCountry: 'DE',
+          cargo: `AllocInt-${label}-${suf}`,
+          pickupDate: new Date('2026-12-01'),
+          weightKg: 8000,
+          distanceKm: 1800,
+          rateAmount: '1000.00',
+          currency: 'EUR',
+        },
+      });
+      const trp = await db.trip.create({
+        data: {
+          organizationId: carrier.id,
+          reference: `AI-${label}-${randomUUID().slice(0, 6)}`,
+          freightId: fl.id,
+          vehicleId: tractor.id,
+          driverId: driver.id,
+          snapshot: {},
+          vehiclePlate: tractor.plate,
+          driverName: `${driver.firstName} ${driver.lastName}`,
+          plannedPickup: new Date('2026-12-01T08:00:00Z'),
+          plannedDelivery: new Date('2026-12-03T18:00:00Z'),
+          status: 'COMPLETED',
+        },
+      });
+      return trp.id;
+    };
+
+    const tripA = await mkTrip('A');
+    const tripB = await mkTrip('B');
+    const tripC = await mkTrip('C');
+
+    // Original allocated invoice: Trip A = 700, Trip B = 500 -> total 1,200 EUR (net=1200, tax=0, gross=1200)
+    const origDoc = await uploadDoc('Alloc Orig 1200');
+    const orig = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: origDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-ORIG-${suf}`,
+        invoiceDate: '2026-12-05',
+        dueDate: '2026-12-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '1200.00',
+        taxAmount: '0.00',
+        grossAmount: '1200.00',
+        allocations: [
+          { tripId: tripA, category: 'FUEL', allocatedNetAmount: '700.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '700.00', postToLedger: false },
+          { tripId: tripB, category: 'FUEL', allocatedNetAmount: '500.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '500.00', postToLedger: false },
+        ],
+      }).expect(201)).body,
+    );
+
+    // 1) Allocated original + UNALLOCATED credit note MUST fail closed (409 CORRECTION_ALLOCATION_REQUIRED)
+    const unallocCnDoc = await uploadDoc('Alloc Unalloc CN');
+    const unallocCnRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: unallocCnDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-UNCN-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '100.00',
+      taxAmount: '0.00',
+      grossAmount: '100.00',
+      isCreditNote: true,
+      originalInvoiceId: orig.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(unallocCnRes.body.code, 'CORRECTION_ALLOCATION_REQUIRED');
+
+    // 2) Cross-trip allocation mismatch (Trip C not on original!) -> 409 CORRECTION_TRIP_MISMATCH
+    const badTripRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: unallocCnDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-BADTRIP-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '100.00',
+      taxAmount: '0.00',
+      grossAmount: '100.00',
+      isCreditNote: true,
+      originalInvoiceId: orig.id,
+      allocations: [
+        { tripId: tripC, category: 'FUEL', allocatedNetAmount: '100.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '100.00', postToLedger: false },
+      ],
+    }).expect(409);
+    assert.equal(badTripRes.body.code, 'CORRECTION_TRIP_MISMATCH');
+
+    // 3) Allocation total mismatch (invoice 200, allocation sum 150) -> 409 CORRECTION_ALLOCATION_TOTAL_MISMATCH
+    const sumMisRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: unallocCnDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-SUMMIS-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '200.00',
+      taxAmount: '0.00',
+      grossAmount: '200.00',
+      isCreditNote: true,
+      originalInvoiceId: orig.id,
+      allocations: [
+        { tripId: tripB, category: 'FUEL', allocatedNetAmount: '150.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '150.00', postToLedger: false },
+      ],
+    }).expect(409);
+    assert.equal(sumMisRes.body.code, 'CORRECTION_ALLOCATION_TOTAL_MISMATCH');
+
+    // 4) Multiple credit notes exceeding per-trip allocation limit (Trip B limit = 500; CN1=300 OK, CN2=250 -> 409!)
+    const cnB1Doc = await uploadDoc('Alloc CN B1');
+    const cnB1 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: cnB1Doc,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-CNB1-${suf}`,
+        invoiceDate: '2026-12-06',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '300.00',
+        taxAmount: '0.00',
+        grossAmount: '300.00',
+        isCreditNote: true,
+        originalInvoiceId: orig.id,
+        allocations: [
+          { tripId: tripB, category: 'FUEL', allocatedNetAmount: '300.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '300.00', postToLedger: false },
+        ],
+      }).expect(201)).body,
+    );
+    const cnB2Doc = await uploadDoc('Alloc CN B2');
+    const cnB2Res = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnB2Doc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-CNB2-${suf}`,
+      invoiceDate: '2026-12-07',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '250.00',
+      taxAmount: '0.00',
+      grossAmount: '250.00',
+      isCreditNote: true,
+      originalInvoiceId: orig.id,
+      allocations: [
+        { tripId: tripB, category: 'FUEL', allocatedNetAmount: '250.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '250.00', postToLedger: false },
+      ],
+    }).expect(409);
+    assert.equal(cnB2Res.body.code, 'CREDIT_NOTE_TRIP_LIMIT_EXCEEDED');
+
+    // 5) Concurrent correction attempts on Trip A (limit = 700; two parallel 400.00 CNs -> EXACTLY 1 succeeds, 1 fails!)
+    const raceDoc1 = await uploadDoc('Alloc Race 1');
+    const raceDoc2 = await uploadDoc('Alloc Race 2');
+    const [r1, r2] = await Promise.all([
+      server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: raceDoc1,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-RC1-${suf}`,
+        invoiceDate: '2026-12-07',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '400.00',
+        taxAmount: '0.00',
+        grossAmount: '400.00',
+        isCreditNote: true,
+        originalInvoiceId: orig.id,
+        allocations: [
+          { tripId: tripA, category: 'FUEL', allocatedNetAmount: '400.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '400.00', postToLedger: false },
+        ],
+      }),
+      server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: raceDoc2,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-RC2-${suf}`,
+        invoiceDate: '2026-12-07',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '400.00',
+        taxAmount: '0.00',
+        grossAmount: '400.00',
+        isCreditNote: true,
+        originalInvoiceId: orig.id,
+        allocations: [
+          { tripId: tripA, category: 'FUEL', allocatedNetAmount: '400.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '400.00', postToLedger: false },
+        ],
+      }),
+    ]);
+    const raceStatuses = [r1.status, r2.status].sort();
+    assert.deepEqual(raceStatuses, [201, 409]);
+    const loser = r1.status === 409 ? r1 : r2;
+    assert.ok(['CREDIT_NOTE_TRIP_LIMIT_EXCEEDED', 'OPERATIONS_CONCURRENT'].includes(loser.body.code), `Unexpected loser code: ${loser.body.code}`);
+    const winningCnId = r1.status === 201 ? r1.body.id : r2.body.id;
+
+    // Verify real outstanding balance: 1,200 - 300 (Trip B) - 400 (Trip A) = 500.00 EUR!
+    const listMid = (await server.get(`${api}/finance/invoices`).set(carrierOwner).expect(200)).body as Array<Record<string, unknown>>;
+    assert.equal(listMid.find(x => x.id === orig.id)!.outstandingAmount, '500.00');
+
+    // Void both active credit notes and the original invoice before replacement
+    await server.post(`${api}/finance/invoices/${cnB1.id}/void`).set(carrierOwner).send({ reason: 'Yenileme hazırlığı B1' }).expect(200);
+    await server.post(`${api}/finance/invoices/${winningCnId}/void`).set(carrierOwner).send({ reason: 'Yenileme hazırlığı A' }).expect(200);
+    await server.post(`${api}/finance/invoices/${orig.id}/void`).set(carrierOwner).send({ reason: 'Tahsisli yenileme faturası' }).expect(200);
+
+    // 6) Allocated VOIDED original + UNALLOCATED replacement -> MUST reject (409 CORRECTION_ALLOCATION_REQUIRED)
+    const replDoc = await uploadDoc('Alloc Repl 950');
+    const unallocReplRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: replDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-UNREPL-${suf}`,
+      invoiceDate: '2026-12-10',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '950.00',
+      taxAmount: '0.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: orig.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(unallocReplRes.body.code, 'CORRECTION_ALLOCATION_REQUIRED');
+
+    // 7) Valid allocated replacement matching Trip A (600) + Trip B (350) = 950.00 EUR -> 201!
+    const replOk = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: replDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-REPLOK-${suf}`,
+        invoiceDate: '2026-12-10',
+        dueDate: '2026-12-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '950.00',
+        taxAmount: '0.00',
+        grossAmount: '950.00',
+        isCreditNote: false,
+        originalInvoiceId: orig.id,
+        allocations: [
+          { tripId: tripA, category: 'FUEL', allocatedNetAmount: '600.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '600.00', postToLedger: false },
+          { tripId: tripB, category: 'FUEL', allocatedNetAmount: '350.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '350.00', postToLedger: false },
+        ],
+      }).expect(201)).body,
+    );
+    assert.equal(replOk.allocations?.length, 2);
+    const listEnd = (await server.get(`${api}/finance/invoices`).set(carrierOwner).expect(200)).body as Array<Record<string, unknown>>;
+    assert.equal(listEnd.find(x => x.id === replOk.id)!.outstandingAmount, '950.00');
+
+    // 8) Symmetric check: UNALLOCATED original + ALLOCATED credit note MUST fail closed (409 CORRECTION_ALLOCATION_MODE_MISMATCH)
+    const unallocOrigDoc = await uploadDoc('Unalloc Orig 400');
+    const unallocOrig = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: unallocOrigDoc,
+        direction: 'PAYABLE',
+        issuerName: 'Alloc Vendor GmbH',
+        invoiceNumber: `ALC-UORIG-${suf}`,
+        invoiceDate: '2026-12-11',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '400.00',
+        taxAmount: '0.00',
+        grossAmount: '400.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    const allocOnUnallocDoc = await uploadDoc('Alloc CN On Unalloc Orig');
+    const modeMisRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: allocOnUnallocDoc,
+      direction: 'PAYABLE',
+      issuerName: 'Alloc Vendor GmbH',
+      invoiceNumber: `ALC-MODEMIS-${suf}`,
+      invoiceDate: '2026-12-11',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '100.00',
+      taxAmount: '0.00',
+      grossAmount: '100.00',
+      isCreditNote: true,
+      originalInvoiceId: unallocOrig.id,
+      allocations: [
+        { tripId: tripA, category: 'FUEL', allocatedNetAmount: '100.00', allocatedTaxAmount: '0.00', allocatedGrossAmount: '100.00', postToLedger: false },
+      ],
+    }).expect(409);
+    assert.equal(modeMisRes.body.code, 'CORRECTION_ALLOCATION_MODE_MISMATCH');
   });
 });

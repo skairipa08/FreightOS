@@ -128,17 +128,22 @@ export function resolveNetPayableForShipmentCost(
   };
 
   if (origInv.status === 'VOIDED' || origInv.status === 'CANCELLED') {
+    const validAllocMode =
+      correctionInv !== null &&
+      ((origInv.allocations.length > 0) === (correctionInv.allocations.length > 0));
     const validReplacement =
       correctionType === 'REPLACEMENT_INVOICE' &&
       correctionInv !== null &&
       correctionInv.status === 'ACTIVE' &&
       correctionInv.direction === 'PAYABLE' &&
+      !correctionInv.isCreditNote &&
       correctionInv.originalInvoiceId === origInv.id &&
       correctionInv.currency === origInv.currency &&
       correctionInv.taxBasis === origInv.taxBasis &&
       correctionInv.issuerNormalized === origInv.issuerNormalized &&
       (correctionInv.carrierOrgId ?? null) === (origInv.carrierOrgId ?? null) &&
-      (correctionInv.bookingId ?? null) === (origInv.bookingId ?? null);
+      (correctionInv.bookingId ?? null) === (origInv.bookingId ?? null) &&
+      validAllocMode;
 
     if (!validReplacement || !correctionInv) {
       return { ...empty, source: 'EXCLUDED_VOIDED_NO_REPLACEMENT' };
@@ -164,6 +169,7 @@ export function resolveNetPayableForShipmentCost(
   if (origAmt === null) return { ...empty, source: 'INVALID_CORRECTION' };
 
   if (correctionType === 'CREDIT_NOTE' && correctionInv) {
+    const validAllocMode = (origInv.allocations.length > 0) === (correctionInv.allocations.length > 0);
     const validCn =
       correctionInv.status === 'ACTIVE' &&
       correctionInv.direction === 'PAYABLE' &&
@@ -173,7 +179,8 @@ export function resolveNetPayableForShipmentCost(
       correctionInv.taxBasis === origInv.taxBasis &&
       correctionInv.issuerNormalized === origInv.issuerNormalized &&
       (correctionInv.carrierOrgId ?? null) === (origInv.carrierOrgId ?? null) &&
-      (correctionInv.bookingId ?? null) === (origInv.bookingId ?? null);
+      (correctionInv.bookingId ?? null) === (origInv.bookingId ?? null) &&
+      validAllocMode;
 
     if (!validCn) {
       if (options.strict) {
@@ -383,11 +390,163 @@ export async function validateInvoiceCorrectionRelationship(
   if (correctionType === 'CREDIT_NOTE' && !corr.isCreditNote) {
     operationConflict('VERIFICATION_CORRECTION_INVALID', 'CREDIT_NOTE doğrulaması için belgenin isCreditNote=true olması zorunludur.');
   }
+  if (correctionType === 'REPLACEMENT_INVOICE' && corr.isCreditNote) {
+    operationConflict('VERIFICATION_CORRECTION_INVALID', 'Alacak dekontu (isCreditNote=true) yenileme faturası olarak kullanılamaz.');
+  }
   if (correctionType === 'REPLACEMENT_INVOICE' && origInv.status !== 'VOIDED') {
     operationConflict('VERIFICATION_CORRECTION_INVALID', 'REPLACEMENT_INVOICE yalnızca VOIDED durumundaki orijinal faturalar için geçerlidir.');
   }
+  // Symmetric allocation-mode consistency (never allow unallocated correction against allocated original!).
+  if ((origInv.allocations.length > 0) !== (corr.allocations.length > 0)) {
+    operationConflict(
+      origInv.allocations.length > 0 ? 'CORRECTION_ALLOCATION_REQUIRED' : 'CORRECTION_ALLOCATION_MODE_MISMATCH',
+      'Düzeltme/alacak dekontunun tahsis modu orijinal faturayla birebir aynı olmalıdır.',
+    );
+  }
   const correctionAmount = resolveAuthoritativeInvoiceAmountForFreight(corr, freightId);
   return { correctionInvoice: corr, correctionAmount };
+}
+
+/**
+ * Symmetric correction allocation integrity check shared by createAndReconcileInvoice
+ * and reconcileExistingInvoice for BOTH CREDIT_NOTE and REPLACEMENT_INVOICE.
+ * - Enforces allocation-mode consistency (allocated <-> allocated, unallocated <-> unallocated).
+ * - Enforces matching tripId and freightId ownership within the tenant.
+ * - Reconciles allocation totals strictly against the correction invoice net/tax/gross amounts.
+ * - Enforces cumulative per-trip net and gross limits across all active credit notes.
+ */
+export async function validateCorrectionAllocations(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  orig: {
+    id: string;
+    netAmount: Prisma.Decimal;
+    taxAmount: Prisma.Decimal;
+    grossAmount: Prisma.Decimal;
+    allocations: ReadonlyArray<{
+      tripId: string;
+      allocatedNetAmount: Prisma.Decimal;
+      allocatedTaxAmount: Prisma.Decimal;
+      allocatedGrossAmount: Prisma.Decimal;
+    }>;
+  },
+  correction: {
+    id?: string;
+    isCreditNote: boolean;
+    netAmount: Prisma.Decimal | string;
+    taxAmount: Prisma.Decimal | string;
+    grossAmount: Prisma.Decimal | string;
+  },
+  candidateAllocations: ReadonlyArray<{
+    tripId: string;
+    allocatedNetAmount: Prisma.Decimal | string;
+    allocatedTaxAmount: Prisma.Decimal | string;
+    allocatedGrossAmount: Prisma.Decimal | string;
+  }>,
+) {
+  const origHasAllocs = orig.allocations.length > 0;
+  const corrHasAllocs = candidateAllocations.length > 0;
+
+  if (origHasAllocs && !corrHasAllocs) {
+    operationConflict(
+      'CORRECTION_ALLOCATION_REQUIRED',
+      'Orijinal fatura seferlere tahsis edildiği için düzeltme/alacak dekontu da sefer bazlı tahsis içermelidir; tam fatura tutarına düşülemez.',
+    );
+  }
+  if (!origHasAllocs && corrHasAllocs) {
+    operationConflict(
+      'CORRECTION_ALLOCATION_MODE_MISMATCH',
+      'Orijinal fatura seferlere tahsis edilmediği için düzeltme/alacak dekontu tahsisli oluşturulamaz.',
+    );
+  }
+  if (!origHasAllocs && !corrHasAllocs) return;
+
+  // Validate allocation totals strictly match correction invoice net/tax/gross.
+  const sumNet = candidateAllocations.reduce((s, a) => s.add(a.allocatedNetAmount.toString()), decimal(0));
+  const sumTax = candidateAllocations.reduce((s, a) => s.add(a.allocatedTaxAmount.toString()), decimal(0));
+  const sumGross = candidateAllocations.reduce((s, a) => s.add(a.allocatedGrossAmount.toString()), decimal(0));
+  if (
+    sumNet.sub(correction.netAmount.toString()).abs().gt('0.0001') ||
+    sumTax.sub(correction.taxAmount.toString()).abs().gt('0.0001') ||
+    sumGross.sub(correction.grossAmount.toString()).abs().gt('0.0001')
+  ) {
+    operationConflict(
+      'CORRECTION_ALLOCATION_TOTAL_MISMATCH',
+      'Düzeltme/alacak dekontu tahsis toplamları fatura net/vergi/brüt tutarlarıyla birebir eşit olmalıdır.',
+    );
+  }
+
+  // Verify tenant-owned trips & exact freightId/tripId matching with original invoice.
+  const allTripIds = [...new Set([...orig.allocations.map(a => a.tripId), ...candidateAllocations.map(a => a.tripId)])];
+  const trips = await tx.trip.findMany({
+    where: { organizationId, id: { in: allTripIds } },
+    select: { id: true, freightId: true },
+  });
+  const tripFreightById = new Map(trips.map(t => [t.id, t.freightId]));
+
+  const origTripNet = new Map<string, Dec>();
+  const origTripGross = new Map<string, Dec>();
+  for (const a of orig.allocations) {
+    origTripNet.set(a.tripId, (origTripNet.get(a.tripId) ?? decimal(0)).add(a.allocatedNetAmount.toString()));
+    origTripGross.set(a.tripId, (origTripGross.get(a.tripId) ?? decimal(0)).add(a.allocatedGrossAmount.toString()));
+  }
+
+  const newTripNet = new Map<string, Dec>();
+  const newTripGross = new Map<string, Dec>();
+  for (const a of candidateAllocations) {
+    if (!tripFreightById.has(a.tripId)) {
+      operationConflict('CORRECTION_TRIP_MISMATCH', 'Tahsis edilen sefer bu organizasyonda bulunamadı.');
+    }
+    if (!origTripGross.has(a.tripId)) {
+      operationConflict('CORRECTION_TRIP_MISMATCH', 'Düzeltme/alacak dekontu yalnızca orijinal faturanın tahsis edildiği seferlere bağlanabilir.');
+    }
+    newTripNet.set(a.tripId, (newTripNet.get(a.tripId) ?? decimal(0)).add(a.allocatedNetAmount.toString()));
+    newTripGross.set(a.tripId, (newTripGross.get(a.tripId) ?? decimal(0)).add(a.allocatedGrossAmount.toString()));
+  }
+
+  // Ensure freight ownership consistency across replacement/credit note trips.
+  const origFreightSet = new Set(orig.allocations.map(a => tripFreightById.get(a.tripId)).filter((x): x is string => Boolean(x)));
+  for (const a of candidateAllocations) {
+    const fId = tripFreightById.get(a.tripId);
+    if (fId && origFreightSet.size > 0 && !origFreightSet.has(fId)) {
+      operationConflict('CORRECTION_FREIGHT_MISMATCH', 'Düzeltme/alacak dekontu tahsisinin yük (freightId) kimliği orijinal faturayla eşleşmiyor.');
+    }
+  }
+
+  // Enforce cumulative per-trip credit note limits across ALL active credit notes on this original invoice.
+  if (correction.isCreditNote) {
+    const priorCnAllocs = await tx.invoiceTripAllocation.findMany({
+      where: {
+        organizationId,
+        invoice: {
+          originalInvoiceId: orig.id,
+          isCreditNote: true,
+          status: 'ACTIVE',
+          ...(correction.id ? { id: { not: correction.id } } : {}),
+        },
+      },
+      select: { tripId: true, allocatedNetAmount: true, allocatedGrossAmount: true },
+    });
+    const priorTripNet = new Map<string, Dec>();
+    const priorTripGross = new Map<string, Dec>();
+    for (const pa of priorCnAllocs) {
+      priorTripNet.set(pa.tripId, (priorTripNet.get(pa.tripId) ?? decimal(0)).add(pa.allocatedNetAmount.toString()));
+      priorTripGross.set(pa.tripId, (priorTripGross.get(pa.tripId) ?? decimal(0)).add(pa.allocatedGrossAmount.toString()));
+    }
+    for (const [tripId, addGross] of newTripGross.entries()) {
+      const addNet = newTripNet.get(tripId) ?? decimal(0);
+      const cumGross = (priorTripGross.get(tripId) ?? decimal(0)).add(addGross);
+      const cumNet = (priorTripNet.get(tripId) ?? decimal(0)).add(addNet);
+      const maxGross = origTripGross.get(tripId)!;
+      const maxNet = origTripNet.get(tripId)!;
+      if (cumGross.gt(maxGross) || cumNet.gt(maxNet)) {
+        operationConflict(
+          'CREDIT_NOTE_TRIP_LIMIT_EXCEEDED',
+          'Bu sefere kesilen kümülatif alacak dekontu tahsis toplamı orijinal fatura tahsis limitini aşıyor.',
+        );
+      }
+    }
+  }
 }
 
 export interface CorrectedInvoiceBalance {
