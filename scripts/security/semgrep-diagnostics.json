@@ -1,0 +1,77 @@
+{
+  "expires_utc": "2027-01-15",
+  "partial_parsing": [
+    {
+      "path": "apps/web/src/app/(accounts)/pilot-baslangic/page.tsx",
+      "source_sha256": "d59061f04b9101ed4fd16e550be5efca02eaaeba36e843cf6bd09df15233449f",
+      "spans": [
+        [
+          11,
+          3,
+          30,
+          19
+        ]
+      ]
+    },
+    {
+      "path": "apps/web/src/features/demo-workspace/fixtures.ts",
+      "source_sha256": "e66e1762ddc94874258ee157eec6af97023a418d6537e29c7a2bbf5616bfc3b3",
+      "spans": [
+        [
+          48,
+          14,
+          48,
+          47
+        ]
+      ]
+    },
+    {
+      "path": "apps/web/src/features/private-workspace/pilot-workspace.tsx",
+      "source_sha256": "dbc44f4144e806302b91dbda27a2857ba94b22169cb2dba38f80126fbd4851f9",
+      "spans": [
+        [
+          714,
+          124,
+          714,
+          148
+        ]
+      ]
+    },
+    {
+      "path": "infrastructure/valhalla/Dockerfile",
+      "source_sha256": "e80c52ee15748a28ca3db5beade1f45a14591daf458c0c48bacd5261eebfa458",
+      "spans": [
+        [
+          3,
+          28,
+          7,
+          18
+        ],
+        [
+          10,
+          7,
+          40,
+          43
+        ]
+      ]
+    },
+    {
+      "path": "packages/matching/src/consolidation.ts",
+      "source_sha256": "b57b5a4e65e7d83d5f596eaa38003aff55532f3d94a6faf32bbaf1bea6a15f74",
+      "spans": [
+        [
+          363,
+          23,
+          363,
+          64
+        ],
+        [
+          388,
+          31,
+          388,
+          74
+        ]
+      ]
+    }
+  ]
+}

@@ -673,6 +673,9 @@ async function run() {
       errors: report.errors,
       outFile,
     }, null, 2));
+    if (report.status === 'FAIL') {
+      process.exitCode = 1;
+    }
   }
 }
 

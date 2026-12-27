@@ -675,6 +675,7 @@ export class DataPortabilityService {
   }
 
   private readonly inFlightExports = new Map<string, Promise<void>>();
+  private readonly pendingExportRetries = new Map<string, { organizationId: string; includeDocuments: boolean }>();
   static readonly STALE_PROCESSING_MS = 10 * 60_000;
 
   async retryExportJob(request: ApiRequest, jobId: string) {
@@ -710,21 +711,46 @@ export class DataPortabilityService {
     });
 
     setImmediate(() => {
-      void this.processExportJob(job.id, job.organizationId, true);
+      void this.processExportJob(job.id, job.organizationId, true, { recheckAfterInFlight: true });
     });
     return serializeExportJob(job);
   }
 
-  async processExportJob(jobId: string, organizationId: string, includeDocuments = true) {
+  async processExportJob(
+    jobId: string,
+    organizationId: string,
+    includeDocuments = true,
+    options?: { recheckAfterInFlight?: boolean },
+  ) {
     const existing = this.inFlightExports.get(jobId);
     if (existing) {
+      if (options?.recheckAfterInFlight) {
+        this.pendingExportRetries.set(jobId, { organizationId, includeDocuments });
+      }
       await existing;
       return;
     }
-    const run = this.executeExportJob(jobId, organizationId, includeDocuments)
-      .finally(() => { this.inFlightExports.delete(jobId); });
+    const run = this.executeExportJobLoop(jobId, organizationId, includeDocuments)
+      .finally(() => {
+        this.inFlightExports.delete(jobId);
+        this.pendingExportRetries.delete(jobId);
+      });
     this.inFlightExports.set(jobId, run);
     await run;
+  }
+
+  private async executeExportJobLoop(jobId: string, organizationId: string, includeDocuments: boolean) {
+    let next: { organizationId: string; includeDocuments: boolean } | undefined = { organizationId, includeDocuments };
+    while (next) {
+      const current = next;
+      next = undefined;
+      await this.executeExportJob(jobId, current.organizationId, current.includeDocuments);
+      const queued = this.pendingExportRetries.get(jobId);
+      if (queued) {
+        this.pendingExportRetries.delete(jobId);
+        next = queued;
+      }
+    }
   }
 
   private async executeExportJob(jobId: string, organizationId: string, includeDocuments = true) {
