@@ -55,24 +55,22 @@ class MockOllamaHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def load_proxy_namespace(upstream_url):
+def load_proxy_namespace(upstream_port):
     nb = json.loads(NOTEBOOK_PATH.read_text(encoding='utf-8'))
     cell_src = ''.join(nb['cells'][4]['source'])
     # Verify AST validity first
     ast.parse(cell_src)
-    # Extract everything before starting the live server thread
-    marker = "if 'proxy_server' in globals():"
-    head = cell_src.split(marker)[0]
-    ns = {
-        'APPROVED_MODELS': ('qwen3:14b', 'gpt-oss:20b'),
-        'MAX_CONCURRENCY': 1,
-        'RATE_LIMIT_PER_MIN': 20,
-    }
-    exec(head, ns)  # noqa: S102 — loads our own repo notebook cell for regression testing
-    ns['AUTH_TOKEN'] = TEST_TOKEN
-    ns['EXPECTED_AUTH'] = f'Bearer {TEST_TOKEN}'
-    ns['OLLAMA_UPSTREAM'] = upstream_url
-    return ns
+    if __package__:
+        from . import proxy_fixture
+    else:
+        import proxy_fixture
+    implementation = cell_src[cell_src.index('MAX_BODY_BYTES ='):cell_src.index("if 'proxy_server' in globals():")]
+    fixture = pathlib.Path(proxy_fixture.__file__).read_text(encoding='utf-8')
+    if fixture[fixture.index('MAX_BODY_BYTES ='):].strip() != implementation.strip():
+        raise AssertionError('Notebook proxy differs from the reviewed offline module')
+    proxy_fixture.EXPECTED_AUTH = f'Bearer {TEST_TOKEN}'
+    proxy_fixture.OLLAMA_PORT = upstream_port
+    return vars(proxy_fixture)
 
 
 class ColabProxySecurityTests(unittest.TestCase):
@@ -83,7 +81,7 @@ class ColabProxySecurityTests(unittest.TestCase):
         cls.mock_thread = threading.Thread(target=cls.mock_ollama.serve_forever, daemon=True)
         cls.mock_thread.start()
 
-        cls.ns = load_proxy_namespace(f'http://127.0.0.1:{cls.mock_port}')
+        cls.ns = load_proxy_namespace(cls.mock_port)
         cls.proxy_cls = cls.ns['HardenedOllamaProxy']
         cls.proxy = ThreadingHTTPServer(('127.0.0.1', 0), cls.proxy_cls)
         cls.proxy_port = cls.proxy.server_address[1]

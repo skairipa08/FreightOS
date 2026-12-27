@@ -525,6 +525,12 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
         typeof payload.providerVersion !== 'string' || !payload.providerVersion.trim() || payload.alternatives.length > 32)
       throw new RoutingProviderError('UPSTREAM_ERROR', 'CUSTOM', 'Invalid route provenance', false);
     for (const alt of payload.alternatives) {
+      if (Array.isArray(alt.tollEvents)) {
+        alt.tollEvents = alt.tollEvents.map((event) => ({
+          ...event,
+          taxBasis: typeof event?.taxBasis === 'string' ? normalizeTollTaxBasis(event.taxBasis) : event?.taxBasis,
+        }));
+      }
       if (!Array.isArray(alt.geometry) || alt.geometry.length < 2 ||
           !alt.geometry.every(p => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Math.abs(p[0]) <= 180 &&
             Number.isFinite(p[1]) && Math.abs(p[1]) <= 90) ||
@@ -540,12 +546,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
           200,
         );
       }
-      if (Array.isArray(alt.tollEvents)) {
-        alt.tollEvents = alt.tollEvents.map((event) => ({
-          ...event,
-          taxBasis: normalizeTollTaxBasis(event.taxBasis),
-        }));
-      }
+
     }
 
     // F16/F17: Runtime provenance verification bound directly into calculateTruckLeg() execution path.

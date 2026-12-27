@@ -239,7 +239,7 @@ test('CustomRoutingAdapter normalizes live Valhalla taxBasis INCLUSIVE to GROSS 
     manualOverride: null,
   };
   const adapter = new CustomRoutingAdapter({
-    baseUrl: 'http://127.0.0.1:18077',
+    baseUrl: 'https://routing.example.test',
     fetcher: async () =>
       new Response(
         JSON.stringify({

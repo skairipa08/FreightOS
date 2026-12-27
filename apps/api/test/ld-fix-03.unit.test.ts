@@ -429,6 +429,12 @@ test('AUD-03/33: incomplete toll (PARTIAL) cannot win LOWEST_ECONOMIC_COST even 
         providerId: 'CUSTOM',
         providerVersion: 'test-1.0',
         dataSourceKind: 'LIVE_PROVIDER',
+        provenanceEvidence: {
+          verified: true, trustAnchorVerified: true, checksumVerifiedByComparison: true,
+          gatewayIdentity: 'fixture', datasetId: 'fixture', datasetVersion: '1',
+          datasetChecksum: 'a'.repeat(64), checksumAlgorithm: 'SHA256',
+          license: 'fixture', checkedAt: new Date().toISOString(), reasons: [],
+        },
         alternatives: [
           {
             providerRouteId: 'partial-cheap',
