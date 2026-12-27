@@ -71,7 +71,7 @@ Tek bir birleşik Finans İstihbarat Merkezi (`view=finance`) altında üç tam 
 - `GET /finance/fleet/{overview,profitability,utilization,cash-flow,fixed-costs,export}`
 - `POST /finance/fleet/fixed-costs` · `PATCH /finance/fleet/fixed-costs/:id/{revise,reversal}`
 - `GET /finance/shipper/{overview,shipments,carriers,budgets,export}`
-- `POST /finance/shipper/{shipments,budgets}` · `POST /finance/shipper/shipments/:id/reconcile` · `PATCH /finance/shipper/budgets/:id`
+- `POST /finance/shipper/{shipments,budgets}` · `POST /finance/shipper/shipments/:id/{reconcile,correct}` · `PATCH /finance/shipper/budgets/:id`
 - `GET /finance/value-ledger/{events,candidates,monthly-roi,export}`
 - `POST /finance/value-ledger/events` · `POST /finance/value-ledger/events/:id/verify` · `PATCH /finance/value-ledger/events/:id/reversal`
 
