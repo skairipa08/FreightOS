@@ -10,6 +10,16 @@ export function operationConflict(code: string, message: string): never {
   throw new ConflictException({ code, message });
 }
 
+function isRetryableSerializationError(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  if (error.code === 'P2034') return true;
+  if (error.code === 'P2010') {
+    const pgCode = typeof error.meta?.code === 'string' ? error.meta.code : '';
+    return pgCode === '40001' || pgCode === '40P01';
+  }
+  return false;
+}
+
 @Injectable()
 export class OperationsStore {
   constructor(readonly db: Database, private readonly memberships: Memberships, private readonly audit: AuditLogs) {}
@@ -35,7 +45,7 @@ export class OperationsStore {
           return change(tx, organizationId);
         }, { isolationLevel: 'Serializable' });
       } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        if (isRetryableSerializationError(error)) {
           if (attempt < 3) continue;
           operationConflict('OPERATIONS_CONCURRENT', 'Kayıt aynı anda değiştirildi. Yenileyip tekrar deneyin.');
         }

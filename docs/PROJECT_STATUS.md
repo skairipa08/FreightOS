@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
+
+[PR #77](https://github.com/skairipa08/FreightOS/pull/77) (`feat/finance-intelligence-center`) integrates `origin/main` (`9d56a07`, Admin Console & Founder Analytics) with **49/49** PostgreSQL/PostGIS migrations. Following `51379d9` (Push `52104959055` & PR `52104964319` both `success`), the Final Cash Refund Accounting Fix adds migration `202612310004_payment_refunds_and_legacy_source`, immutable `DocumentInvoicePaymentRefund` records preserving both gross cash outflow and separate gross refund inflow (`totalRefundsReceived`/`totalRefundsPaid`), strict separation from erroneous payment reversals (`PAYMENT_HAS_REFUNDS`, `PAYMENT_ALREADY_REVERSED`), partial-refund replacement blocking, and auditable `POST /finance/invoices/:id/legacy-payments/resolve` (`sourceKind: 'LEGACY_RESOLVED'`, never resetting `paidAmount` or fabricating dates). Production release remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
 ## [PR-04](pilot-readiness/PR-04.md) · 2026-12-20
 
 [Taslak #28](https://github.com/skairipa08/FreightOS/pull/28) PR-02 dalı üzerinde incelemede. PR-03 ile paylaşılan şemayı değiştirmedi. Saha doğrulaması ve canlı sağlayıcı izinleri bekleniyor.

@@ -48,6 +48,8 @@ import {
 } from '@prisma/client';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditLogs } from './audit-logs';
+import { decimal } from './cpie';
+import { reverseValueLedgerEventsForDocument } from './finance-evidence-rules';
 import { recordMeterEvent } from './unit-economics';
 import { CONFIG, type Config } from './config';
 import type { ApiRequest } from './http';
@@ -165,6 +167,9 @@ export function serializeDocument(
     verifiedById: row.verifiedById,
     verifiedAt: row.verifiedAt?.toISOString() ?? null,
     verificationNote: row.verificationNote,
+    verifiedAmount: row.verifiedAmount ? row.verifiedAmount.toFixed(4) : null,
+    verifiedCurrency: row.verifiedCurrency,
+    verifiedTaxBasis: row.verifiedTaxBasis,
     currentVersionNumber: row.currentVersionNumber,
     containsPersonalData: row.containsPersonalData,
     retentionUntil: row.retentionUntil?.toISOString() ?? null,
@@ -719,11 +724,15 @@ export class DocumentsService {
           data: {
             status: 'ACTIVE',
             currentVersionNumber: versionRow.versionNumber,
-            // Never auto-verify uploaded documents!
+            // Never auto-verify uploaded documents! Clear financial verification metadata on every new version.
             verificationStatus: 'UNVERIFIED',
             verificationSourceLevel: 'NONE',
             verifiedById: null,
             verifiedAt: null,
+            verificationNote: null,
+            verifiedAmount: null,
+            verifiedCurrency: null,
+            verifiedTaxBasis: null,
             version: { increment: 1 },
           },
           include: {
@@ -733,6 +742,16 @@ export class DocumentsService {
           },
         });
 
+        await reverseValueLedgerEventsForDocument(
+          tx,
+          organizationId,
+          documentId,
+          scope.userId,
+          'DOCUMENT_VERSION_SUPERSEDED',
+          async evId => {
+            await this.audit.record(request, 'VALUE_EVENT_REVERSED', { resourceId: evId }, tx);
+          },
+        );
         await this.audit.record(request, 'DOCUMENT_UPLOADED', { resourceId: documentId }, tx);
         await recordMeterEvent(tx, {
           idempotencyKey: `storage:${organizationId}:${versionId}`,
@@ -764,6 +783,7 @@ export class DocumentsService {
     return this.store.write(request, 'documents-verify', async (tx, organizationId) => {
       const doc = await tx.document.findUnique({
         where: { organizationId_id: { organizationId, id: documentId } },
+        include: { links: { select: { entityKind: true, entityId: true } } },
       });
       if (!doc) throw new NotFoundException();
       if (doc.version !== input.version) {
@@ -776,6 +796,49 @@ export class DocumentsService {
         operationConflict('DOCUMENT_IMMUTABLE', 'İptal edilmiş veya anonimleştirilmiş belge doğrulanamaz.');
       }
 
+      const FINANCIAL_EVIDENCE_CATEGORIES = new Set<string>([
+        'INVOICE',
+        'TRANSPORT_CONTRACT',
+        'WAYBILL',
+        'FUEL_RECEIPT',
+        'TOLL_RECEIPT',
+        'OTHER',
+      ]);
+      const FINANCIAL_EVIDENCE_ENTITY_KINDS = new Set<string>([
+        'FREIGHT',
+        'BOOKING',
+        'TRIP',
+        'INVOICE',
+        'FINANCE_ENTRY',
+        'WAIT_DISPUTE',
+      ]);
+
+      const settingFinancialMeta =
+        input.verifiedAmount !== undefined && input.verifiedAmount !== null &&
+        input.verifiedCurrency !== undefined && input.verifiedCurrency !== null &&
+        input.verifiedTaxBasis !== undefined && input.verifiedTaxBasis !== null;
+      const clearingFinancialMeta =
+        input.verificationStatus !== 'VERIFIED' ||
+        input.verifiedAmount === null ||
+        input.verifiedCurrency === null ||
+        input.verifiedTaxBasis === null;
+
+      if (settingFinancialMeta) {
+        if (input.verificationStatus !== 'VERIFIED' || input.verificationSourceLevel === 'NONE') {
+          operationConflict('INVALID_VERIFICATION_PROVENANCE', 'Finansal doğrulama yalnızca VERIFIED ve geçerli doğrulama kaynağı ile yapılabilir.');
+        }
+        if (!FINANCIAL_EVIDENCE_CATEGORIES.has(doc.category)) {
+          operationConflict('INVALID_FINANCIAL_EVIDENCE_CATEGORY', 'Bu belge kategorisi finansal kanıt tutarı doğrulaması için uygun değildir.');
+        }
+        if (!doc.links.some(l => FINANCIAL_EVIDENCE_ENTITY_KINDS.has(l.entityKind))) {
+          operationConflict('EVIDENCE_NOT_LINKED_TO_TRANSACTION', 'Finansal tutar doğrulanmadan önce belge bir yük, rezervasyon, sefer veya fatura kaydına bağlanmalıdır.');
+        }
+        const amt = decimal(input.verifiedAmount!);
+        if (amt.lte(0)) {
+          operationConflict('INVALID_VERIFIED_AMOUNT', 'Doğrulanmış tutar sıfırdan büyük olmalıdır.');
+        }
+      }
+
       const updated = await tx.document.update({
         where: { id: doc.id },
         data: {
@@ -784,10 +847,36 @@ export class DocumentsService {
           verifiedById: request.scope!.userId,
           verifiedAt: new Date(),
           verificationNote: input.verificationNote ?? null,
+          ...(settingFinancialMeta
+            ? {
+                verifiedAmount: decimal(input.verifiedAmount!).toFixed(4),
+                verifiedCurrency: input.verifiedCurrency!,
+                verifiedTaxBasis: input.verifiedTaxBasis!,
+              }
+            : clearingFinancialMeta
+              ? {
+                  verifiedAmount: null,
+                  verifiedCurrency: null,
+                  verifiedTaxBasis: null,
+                }
+              : {}),
           version: { increment: 1 },
         },
         include: { versions: { orderBy: { versionNumber: 'desc' } }, links: true, shares: true },
       });
+
+      if (doc.verificationStatus === 'VERIFIED' && input.verificationStatus !== 'VERIFIED') {
+        await reverseValueLedgerEventsForDocument(
+          tx,
+          organizationId,
+          doc.id,
+          request.scope!.userId,
+          `DOCUMENT_VERIFICATION_${input.verificationStatus}`,
+          async evId => {
+            await this.audit.record(request, 'VALUE_EVENT_REVERSED', { resourceId: evId }, tx);
+          },
+        );
+      }
 
       await this.audit.record(
         request,

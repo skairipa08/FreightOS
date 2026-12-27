@@ -37,6 +37,7 @@ import {
   documentCreateResponseSchema,
   documentDownloadTokenResponseSchema,
   documentExtractionJobViewSchema,
+  documentInvoicePaymentRefundViewSchema,
   documentInvoiceViewSchema,
   documentLinkInputSchema,
   documentLinkViewSchema,
@@ -56,7 +57,9 @@ import {
   quarantineReleaseInputSchema,
   reconcileInvoiceInputSchema,
   recordInvoicePaymentInputSchema,
+  recordInvoicePaymentRefundInputSchema,
   requirementsEvaluationResultSchema,
+  resolveLegacyPaymentInputSchema,
   signCmrInputSchema,
   startExtractionInputSchema,
   updateWaitDisputeStatusInputSchema,
@@ -87,6 +90,8 @@ import {
   type QuarantineReleaseInput,
   type ReconcileInvoiceInput,
   type RecordInvoicePaymentInput,
+  type RecordInvoicePaymentRefundInput,
+  type ResolveLegacyPaymentInput,
   type SignCmrInput,
   type StartExtractionInput,
   type UpdateWaitDisputeStatusInput,
@@ -755,6 +760,13 @@ class InvoiceReconciliationController {
     return this.reconciliation.reconcileExistingInvoice(request, id, input);
   }
 
+  @Get(':id/payments')
+  @ApiParam(idParam)
+  @OrganizationAccess('finance-read')
+  listPayments(@Req() request: ApiRequest, @Id() id: string) {
+    return this.reconciliation.listInvoicePayments(request, id);
+  }
+
   @Post(':id/payments')
   @ApiParam(idParam)
   @HttpCode(200)
@@ -771,6 +783,68 @@ class InvoiceReconciliationController {
     @Body(new SchemaPipe(recordInvoicePaymentInputSchema)) input: RecordInvoicePaymentInput,
   ) {
     return this.reconciliation.recordPayment(request, id, input);
+  }
+
+  @Patch(':id/payments/:paymentId/reversal')
+  @ApiParam(idParam)
+  @HttpCode(200)
+  @OrganizationAccess('finance-correct')
+  reversePayment(
+    @Req() request: ApiRequest,
+    @Id() id: string,
+    @Param('paymentId', new SchemaPipe(idSchema)) paymentId: string,
+    @Body(new SchemaPipe(voidInvoiceInputSchema)) input: VoidInvoiceInput,
+  ) {
+    return this.reconciliation.reversePayment(request, id, paymentId, input.reason);
+  }
+
+  @Get(':id/payments/:paymentId/refunds')
+  @ApiParam(idParam)
+  @OrganizationAccess('finance-read')
+  listPaymentRefunds(
+    @Req() request: ApiRequest,
+    @Id() id: string,
+    @Param('paymentId', new SchemaPipe(idSchema)) paymentId: string,
+  ) {
+    return this.reconciliation.listPaymentRefunds(request, id, paymentId);
+  }
+
+  @Post(':id/payments/:paymentId/refunds')
+  @ApiParam(idParam)
+  @HttpCode(201)
+  @OrganizationAccess('finance-correct')
+  @Contract({
+    ...scoped,
+    status: 201,
+    body: recordInvoicePaymentRefundInputSchema,
+    result: documentInvoicePaymentRefundViewSchema,
+    errors: [409, 413, 415],
+  })
+  recordPaymentRefund(
+    @Req() request: ApiRequest,
+    @Id() id: string,
+    @Param('paymentId', new SchemaPipe(idSchema)) paymentId: string,
+    @Body(new SchemaPipe(recordInvoicePaymentRefundInputSchema)) input: RecordInvoicePaymentRefundInput,
+  ) {
+    return this.reconciliation.recordPaymentRefund(request, id, paymentId, input);
+  }
+
+  @Post(':id/legacy-payments/resolve')
+  @ApiParam(idParam)
+  @HttpCode(200)
+  @OrganizationAccess('finance-correct')
+  @Contract({
+    ...scoped,
+    body: resolveLegacyPaymentInputSchema,
+    result: documentInvoiceViewSchema,
+    errors: [409, 413, 415],
+  })
+  resolveLegacyPayment(
+    @Req() request: ApiRequest,
+    @Id() id: string,
+    @Body(new SchemaPipe(resolveLegacyPaymentInputSchema)) input: ResolveLegacyPaymentInput,
+  ) {
+    return this.reconciliation.resolveLegacyPayment(request, id, input);
   }
 
   @Post(':id/void')

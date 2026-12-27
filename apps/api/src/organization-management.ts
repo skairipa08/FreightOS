@@ -33,7 +33,7 @@ function serializeInvitation(invitation: OrganizationInvitation) {
 }
 
 function canManage(actor: Role, target: Role) {
-  return target !== 'OWNER' && (actor === 'OWNER' || (actor === 'ADMIN' && ['DISPATCHER', 'DRIVER', 'VIEWER'].includes(target)));
+  return target !== 'OWNER' && (actor === 'OWNER' || (actor === 'ADMIN' && ['ACCOUNTANT', 'DISPATCHER', 'DRIVER', 'VIEWER'].includes(target)));
 }
 
 @Injectable()

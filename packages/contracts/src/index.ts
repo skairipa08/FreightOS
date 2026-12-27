@@ -101,6 +101,7 @@ export * from './drivers';
 export * from './trips';
 
 export * from './finance';
+export * from './finance-intelligence';
 export * from './catalog';
 export * from './marketplace';
 export * from './matching';

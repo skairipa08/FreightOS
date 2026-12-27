@@ -110,7 +110,7 @@ export function TeamManagement({ organization, userId }: { organization: Organiz
   const key = ['private', userId, 'team', organization.id];
   const members = useQuery({ queryKey: [...key, 'members'], queryFn: ({ signal }) => accountApi.members(organization.id, signal) });
   const invitations = useQuery({ queryKey: [...key, 'invitations'], queryFn: ({ signal }) => accountApi.invitations(organization.id, signal) });
-  const roles = organization.role === 'OWNER' ? ['ADMIN', 'DISPATCHER', 'DRIVER', 'VIEWER'] as const : ['DISPATCHER', 'DRIVER', 'VIEWER'] as const;
+  const roles = organization.role === 'OWNER' ? ['ADMIN', 'ACCOUNTANT', 'DISPATCHER', 'DRIVER', 'VIEWER'] as const : ['ACCOUNTANT', 'DISPATCHER', 'DRIVER', 'VIEWER'] as const;
   const canManage = (role: Organization['role']) => role !== 'OWNER' && (organization.role === 'OWNER' || role !== 'ADMIN');
 
   async function submit(work: () => Promise<unknown>, ticket?: {kind:string;payload:object}) {

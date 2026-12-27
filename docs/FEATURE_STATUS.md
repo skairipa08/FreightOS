@@ -1,5 +1,13 @@
 # Özellik durumu
 
+## [Finance Intelligence Center · Final Cash Refund Accounting Fix](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **PR #77 (`51379d9` üzerine, 49 migration)**. `202612310004_payment_refunds_and_legacy_source` ile değişmez `DocumentInvoicePaymentRefund` defteri (`POST/GET /finance/invoices/:id/payments/:paymentId/refunds`), brüt nakit çıkışı + ayrı brüt nakit iadesi girişi (`totalRefundsReceived` / `totalRefundsPaid`), ters kayıt ayrımı (`PAYMENT_HAS_REFUNDS`, `PAYMENT_ALREADY_REVERSED`), kısmi iade yenileme engeli ve kanıtlı `POST /finance/invoices/:id/legacy-payments/resolve` (`sourceKind: 'LEGACY_RESOLVED'`) eklendi.
+
+## [Finance Intelligence Center · Final P0 Muhasebe Denetimi](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+`LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **PR #77 (`9c29417` üzerine, 48 migration)**. Ödemeli/aktif alacak dekontlu faturalarda fail-closed `REPLACEMENT_INVOICE` engeli (`ORIGINAL_HAS_ACTIVE_CREDIT_NOTES`, `ORIGINAL_INVOICE_HAS_PAYMENTS`), simetrik tahsis bütünlüğü (`validateCorrectionAllocations`: mod eşitliği, toplam mutabakatı, `tripId`/`freightId` sahipliği, kümülatif sefer CN limiti), `reconcileExistingInvoice` üzerinde `CREDIT_NOTE_NO_LEDGER_COST` ve `OperationsStore` `P2010`/`40001`/`40P01` eşzamanlılık yeniden denemesi eklendi. Doğrulama: `build` (`7/7`, `web` `58/58`), `typecheck` (`12/12`), `lint` (`2/2`), `test` (`3/3 + 201/201`), `test-database.cjs integration` (`27/27`, `79 pass / 0 fail / 1 skipped`), `test-upgrade.cjs` (`exit 0`, `48`), `test-database.cjs browser` (`11/11`), `pnpm test:e2e` (`49/49`), `pnpm audit --prod --audit-level=low` (`0` açık).
+
 ## [ADMIN-08-FINAL-CLOSURE · Faaliyet Bazlı Burn Rate & Kapanış](ADMIN-08-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **ADMIN-01..08 Final Kapanış (PR #76)**. `financingCashRow` (`entry_cash` CTE) ile `2800`/`3000` finansman girişleri, geri ödemeleri ve nakit dışı dönüşümleri faaliyet net nakdinden (`operatingNetCashFlow`) ayrıldı; `computeSaasMetrics()` `netBurnRate` ve `runwayMonths` artık yalnızca faaliyet net nakdini kullanır (`cashFlow.netCashFlow` ve Hesap `1000` mutabakatı değişmedi). `GBP` entegrasyon regresyonu (pozitif toplam nakit / negatif faaliyet nakdi / pozitif yakım hızı) eklendi.
@@ -410,3 +418,7 @@ Tamamlandı (Yerel/PR #73 inceleme **GO**, Üretim/Pilot **NO-GO**) · `founder-
 ## [ADMIN-08](ADMIN-08-REPORT.md) · 2026-12-26
 
 Tamamlandı (Final PR incelemesi **GO**, Üretim/Pilot **NO-GO**) · Tek birleşik `/admin` konsolu (10 gerçek modül, erişilebilir mobil çekmece, lazy-loaded 7 sekmeli Founder Analytics, `/admin/analytics` derin bağlantı yönlendirmesi), `qtd`, `marginReconciliation` (`44.23%` tahakkuk vs `35.56%` MRR), `financialReconciliation` (`Prisma.Decimal`), 4 viewport (`1920×1080`, `1440×900`, `768×1024`, `390×844`) görsel denetimi ve `codex/admin-final-console` konsolidasyonu (**43/43** migration).
+
+## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
+
+Tamamlandı (Yerel fonksiyonel `%100.0`, toplam kapsam `%94.4`, Üretim/Pilot **NO-GO**) · PR #77 (`origin/main` `9d56a07` ile birleşik, **48/48** migration). Final Integrity Fix (`8f4b81c` sonrası): tam API/UI `CREDIT_NOTE`/`REPLACEMENT_INVOICE` yaşam döngüsü (`originalInvoiceId`, `isCreditNote`, `bookingId`, `carrierOrgId`); birleşik borç/alacak muhasebesi (`computeCorrectedInvoiceBalance`: `1.200 − 200 = 1.000`, `450` ödeme sonrası `550`); belge/fatura iptalinde atomik `ValueLedgerEvent` tersleme + `monthlyRoi` canlı kanıt yeniden doğrulama + çapraz kaynak çakışma engeli; `exportReport` = `overview` uygunluk eşitliği (`eligibilityStatus`); özel çalışma alanı finansal belge doğrulama UI + gönderici satır içi fatura bağlama + tam TR/EN/DE. `unzipper@0.12.5` + `uuid@11.1.1` (**0 bilinen üretim açığı**).

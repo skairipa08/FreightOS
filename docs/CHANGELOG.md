@@ -1,5 +1,17 @@
 # Changelog
 
+## [Finance Intelligence Center · Final Cash Refund Accounting Fix](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+PR #77 (`feat/finance-intelligence-center`, `51379d9` üzerine, **49.** migration: `202612310004_payment_refunds_and_legacy_source`): Değişmez `DocumentInvoicePaymentRefund` defteri eklendi; gerçek nakit iadeleri orijinal ödeme çıkışını silmeden ayrı brüt nakit girişi (`totalRefundsReceived` / `totalRefundsPaid`) olarak raporlanır. Hatalı kayıt terslemesi (`PATCH .../reversal`) yalnızca iadesiz ödemelerde izin verir (`409 PAYMENT_HAS_REFUNDS`). Tarihsiz eski ödemeler (`legacyUndatedPaid`) için `POST /finance/invoices/:id/legacy-payments/resolve` (`sourceKind: 'LEGACY_RESOLVED'`, zorunlu tarih ve aktif kanıt belgesi) eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
+## [Finance Intelligence Center · Final P0 Muhasebe Denetimi](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+PR #77 (`feat/finance-intelligence-center`, `9c29417` üzerine, yeni migration yok — **48** migration): Ödemesi veya aktif alacak dekontu bulunan `VOIDED` faturaların doğrudan yenilenmesi fail-closed engellendi (`ORIGINAL_HAS_ACTIVE_CREDIT_NOTES`, `ORIGINAL_INVOICE_HAS_PAYMENTS`). `validateCorrectionAllocations` ile `CREDIT_NOTE` ve `REPLACEMENT_INVOICE` için simetrik tahsis-modu, toplam mutabakatı, `tripId`/`freightId` sahipliği ve kümülatif sefer alacak limiti uygulandı. `OperationsStore.write` `SELECT ... FOR UPDATE` altında Prisma 6 `P2010` (`40001`/`40P01`) yeniden denemesini ekledi (`[201, 409]` yarış testi). `pnpm audit --prod --audit-level=low`: `0` açık. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
+## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
+
+PR #77 (`feat/finance-intelligence-center`) ile Filo Finansı, Gönderici Finansı, FreightOS Value Ledger, `DocumentInvoicePayment` ödeme defteri, davet edilebilir `ACCOUNTANT` rolü ve 5 yeni migration (`202612260001..0003`, `202612310002_value_ledger_active_unique`, `202612310003_trusted_baseline_and_corrections`) eklendi; `origin/main` (`9d56a07`, Admin Console & 9 migration) ile birleştirildi (toplam **48** migration). Final denetim düzeltmeleri: `Document.verifiedAmount/Currency/TaxBasis` + `DocumentLink`, kalıcı `originalInvoiceId`/`correction*`/`baselineDocumentId`, `RECONCILED_IMMUTABLE` + atomik `/correct`, tahsis fallback engeli, birebir rezervasyon/taşıyıcı bağı ve rezervasyonsuz ilanların `PLANNED_OPPORTUNITY` ayrımı. `unzipper@0.12.5` (0 high, 1 moderate `uuid@8.3.2`). `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+
 ## [Sprint 01–11 FINAL](audits/FINAL-INTEGRATION-20261221.md) · 2026-12-21
 
 PR #44–#54 ile denetim (`MAIN-AUDIT`), CI kör noktası ve önbellek izolasyonu düzeltmesi (`01-FIX`), yerel Windows başlatıcı doğrulaması (`LOCAL-SYNC`), canlı veri kaynak matrisi (`LD-07A`), KGM kapalı yol/araç kısıt fail-closed (`LD-07B`), istasyon yakıt doğrulama ve ikmal sıralaması (`LD-07C`), park/sınır bekleme (`LD-07D`), Türkçe `<html lang="tr">` ve `format-tr.ts` (`UI-TR`), DST uyumlu idempotent düzenli yükler (`REC-01`), pilot-kapalı sürücü/araç pazaryeri (`DRV-01`) ve `RULE_BASED_LOCAL` Türkçe destek asistanı (`OPS-01`) eklendi. `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
@@ -147,3 +159,11 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 ## [ADMIN-08-FINAL-CLOSURE · Faaliyet Bazlı Burn Rate & Kapanış](ADMIN-08-REPORT.md) · 2026-12-26
 
 `admin-founder-analytics.ts` içinde fiş bazlı `entry_cash` CTE ile `2800`/`3000` finansman girişleri ve geri ödemeleri `operatingNetCashFlow` hesabından ayrıştırıldı; SaaS `netBurnRate` ve `runwayMonths` finansman kaynaklı nakit girişiyle maskelenmeyecek şekilde güncellendi (`cashFlow.netCashFlow` ve Hesap `1000` mutabakatı korundu). `GBP` regresyon testi eklendi; PR #76 kurucu onayıyla `main` dalına squash-merge edilmek üzere kapatıldı (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+## [Finance Center · İkinci Bağımsız Denetim Düzeltmeleri (PR #77)](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+`POST /api/v1/documents/:id/verify` ve `DocumentView` üzerinde `verifiedAmount`/`verifiedCurrency`/`verifiedTaxBasis` yazımı, serileştirmesi, RBAC/kategori/`DocumentLink.entityKind` doğrulaması ve yeni sürüm yüklemede (`uploadVersion`) tüm doğrulama alanlarının sıfırlanması tamamlandı. Tek yetkili `resolveNetPayableForShipmentCost` ile `CREDIT_NOTE` (`1.200 − 200 = 1.000`) muhasebesi, yenilemesiz `VOIDED`/`CANCELLED` faturaların dışlanması ve `VOIDED` + aktif `REPLACEMENT_INVOICE` mutabakatı tüm görünümlere, bütçelere ve Value Ledger'a uygulandı. `upsertShipmentCost` üzerinde rezervasyon yaşam döngüsü mükerrer kayıt önlemi, `RECONCILED` `carrierName` kilidi ve fail-closed karşı taraf doğrulaması (`INVOICE_COUNTERPARTY_REQUIRED`) eklendi. Yeni migration gerekmedi (`48/48` korundu).
+
+## [Finance Center · Final Integrity Fix (PR #77)](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+Düzeltme faturası (`CREDIT_NOTE` / `REPLACEMENT_INVOICE`) oluşturma akışı API/UI sözleşmesine ve arayüze (`originalInvoiceId`, `isCreditNote`, `bookingId`, `carrierOrgId`) taşındı. `computeCorrectedInvoiceBalance` ile birleşik borç/alacak bakiyesi (`1.200 − 200 = 1.000`, `450` ödeme sonrası `550`) hem fatura ödeme/durum hem nakit akışı/yaşlandırma modüllerine uygulandı. Belge sürüm güncelleme, doğrulama düşürme ve fatura iptali `VERIFIED` Value Ledger kayıtlarını atomik olarak tersler; `monthlyRoi` canlı kanıt yeniden doğrulaması ve çapraz kaynak çakışma engeli eklendi. Gönderici Excel/PDF ihracı `overview` uygunluk kurallarıyla eşitlendi (`eligibilityStatus`). Özel çalışma alanında finansal belge doğrulama UI, Gönderici satır içi fatura bağlama, tam TR/EN/DE yerelleştirme ve `exceljs@4.4.0 > uuid: 11.1.1` (**0 bilinen üretim güvenlik açığı**) tamamlandı.
