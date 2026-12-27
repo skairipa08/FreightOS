@@ -1,10 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fixtureAccount } from './fixture-account';
+import { withCleanScan } from './clean-scanner';
 
 const screenshots = process.env.SPRINT10_SCREENSHOTS === 'true';
 test.use({ actionTimeout: 12_000, locale: 'tr-TR', timezoneId: 'Europe/Istanbul', reducedMotion: 'reduce' });
@@ -342,27 +342,11 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     await releaseForm.getByRole('checkbox', { name: /I acknowledge this file has not passed automated malware scanning/i }).check();
     await releaseForm.getByLabel('Reason', { exact: true }).fill('Reviewed valid diesel PDF invoice');
     // Only the exact synthetic invoice may receive a clean response after the initial outage.
-    const size = Buffer.alloc(4);
-    size.writeUInt32BE(invoicePdfBuffer.length);
-    const frame = Buffer.concat([Buffer.from('zINSTREAM\0'), size, invoicePdfBuffer, Buffer.alloc(4)]);
-    const scanner = createServer(socket => {
-      socket.setTimeout(5000, () => socket.destroy());
-      socket.on('error', () => socket.destroy());
-      let received = 0;
-      socket.on('data', chunk => {
-        if (!frame.subarray(received, received + chunk.length).equals(chunk)) return socket.destroy();
-        received += chunk.length;
-        if (received === frame.length) socket.end('stream: OK\0');
-      });
-    });
-    await new Promise<void>((done, fail) => scanner.once('error', fail).listen(43316, '127.0.0.1', done));
-    try {
+    await withCleanScan(invoicePdfBuffer, async () => {
       await releaseForm.getByRole('button', { name: 'Release Quarantine (OWNER/ADMIN)', exact: true }).click();
       await expect(detailDialog).toContainText('Clean');
       await expect(releaseForm).toHaveCount(0);
-    } finally {
-      scanner.close();
-    }
+    });
     await expect(detailDialog).not.toContainText('Scanner Unavailable');
     await expect(detailDialog).not.toContainText('Quarantine Released (Unscanned)');
     await expect(detailDialog.getByText('Clean', { exact: true })).toHaveCount(2);

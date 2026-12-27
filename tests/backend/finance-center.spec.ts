@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { fixtureAccount } from './fixture-account';
+import { withCleanScan } from './clean-scanner';
 
 test.use({ actionTimeout: 12_000, locale: 'tr-TR', reducedMotion: 'reduce' });
 
@@ -87,13 +88,15 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
   });
   expect(docCreate.status()).toBe(201);
   const docJson = await docCreate.json();
+  const invoicePdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
   const uploadRes = await page.request.post(docJson.uploadPath, {
     headers: { Origin: origin, 'X-Organization-Id': carrierOrgId, 'Content-Type': 'application/pdf' },
-    data: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'),
+    data: invoicePdf,
   });
   expect(uploadRes.status()).toBe(200);
   const uploaded = await uploadRes.json();
-  if (uploaded.status !== 'ACTIVE' && docJson.version?.id) {
+  expect(uploaded.version).toMatchObject({ id: docJson.version.id, quarantined: true });
+  await withCleanScan(invoicePdf, async () => {
     const releaseRes = await page.request.post(
       `/api/v1/documents/${docJson.document.id}/versions/${docJson.version.id}/quarantine-release`,
       {
@@ -102,7 +105,8 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
       },
     );
     expect(releaseRes.status()).toBe(200);
-  }
+    expect(await releaseRes.json()).toMatchObject({ id: docJson.version.id, scanStatus: 'CLEAN', quarantined: false });
+  });
   const invRes = await page.request.post('/api/v1/finance/invoices/reconcile', {
     headers: { Origin: origin, 'X-Organization-Id': carrierOrgId },
     data: {

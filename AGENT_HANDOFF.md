@@ -1170,3 +1170,5 @@ D:/fos-admin · codex/admin-01 · 2826ee7 → 68a3422 → c4acbf6 → e43460b. D
 ## 2026-12-27T20:14:07+03:00 · [SEC-09.5](docs/security/SEC095.md)
 
 D:/fos-sec00 codex/sec-09-5 from 5ab3bfce10bcc476a81f4e2697d42f732eb72631. Combined main 6ae3079 with PR #84. Preserved financial and admin features. Caddy and owner prerequisites remain open. Preserve NO-GO, .sec00 and other worktrees. See stacked PR for final evidence.
+
+PR #85 follow-up. Both local backend specs passed clean-rescan assertions on isolated PostGIS. The cached web build timed out later on tracking and finance UI requests. Use the clean CI build for end-to-end results. Full Semgrep still reports 12 matches. Release remains NO-GO.
