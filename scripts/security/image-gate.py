@@ -75,6 +75,7 @@ def main():
     parser.add_argument("output", type=Path)
     role = parser.add_mutually_exclusive_group()
     role.add_argument("--valhalla", action="store_true")
+    role.add_argument("--clamav", action="store_true")
     role.add_argument("--postgis", action="store_true")
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--expected-id")
@@ -89,9 +90,9 @@ def main():
         recipe = Path("infrastructure/deploy/Dockerfile.postgis").read_bytes().replace(b"\r\n", b"\n")
         identity = "sha256:" + hashlib.sha256(recipe).hexdigest()
     result = disposition(report, policy, identity, datetime.now(timezone.utc).date().isoformat(), args.release)
-    if (args.valhalla or args.postgis) and result["image_id"] != args.expected_id:
+    if (args.valhalla or args.postgis or args.clamav) and result["image_id"] != args.expected_id:
         raise ValueError("Runtime build and scan identities differ")
-    if args.valhalla or args.postgis:
+    if args.valhalla or args.postgis or args.clamav:
         if not re.fullmatch(r"[a-f0-9]{40}", args.source or ""):
             raise ValueError("Missing runtime build revision")
         result["build_revision"] = args.source

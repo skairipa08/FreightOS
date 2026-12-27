@@ -3,3 +3,5 @@ infrastructure/deploy/*.sh text eol=lf
 infrastructure/deploy/Dockerfile.postgis text eol=lf
 
 apps/api/assets/*-passwords.sha256-128 text eol=lf
+.agents/skills/impeccable/scripts/impeccable text eol=lf
+infrastructure/deploy/Dockerfile.clamav text eol=lf

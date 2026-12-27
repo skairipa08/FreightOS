@@ -2664,6 +2664,7 @@ model ReceivablePayment {
   fxRate         Decimal?          @db.Decimal(18, 8)
   fxRateDate     DateTime?         @db.Date
   fxSource       String?           @db.VarChar(80)
+  fxAutoResolved Boolean           @default(false)
   fxDifference   Decimal?          @db.Decimal(20, 4)
   note           String?           @db.VarChar(240)
   recordedById   String            @db.Uuid

@@ -5991,7 +5991,7 @@
       if (svelteComponentSession?.sessionId === sessionId) {
         svelteComponentSession.swapAnchor = null;
       }
-      console.error('[impeccable] Failed to mount component variant ' + variantNum + ' for ' + sessionId + ':', err);
+      console.error('[impeccable] Failed to mount component variant %s for %s:', variantNum, sessionId, err);
       reportVariantMountFailed(sessionId, variantNum, moduleUrl, err);
       // Every mount failure gets the card, so the variant-switch path (which
       // used to revert with no feedback whatsoever) says what broke too.
@@ -12513,7 +12513,7 @@ void main() {
         disabledValues: ignores.disabledValues || [],
         skipScan: ignores.skipScan === true,
       },
-    }, '*');
+    }, window.location.origin);
   }
 
   function toggleDetect() {
@@ -12531,7 +12531,7 @@ void main() {
         detectPendingScan = true;
       }
     } else {
-      window.postMessage({ source: 'impeccable-command', action: 'remove' }, '*');
+      window.postMessage({ source: 'impeccable-command', action: 'remove' }, window.location.origin);
       activeDetectScanId = null;
       pendingDetectScanId = null;
       detectCount = 0;
@@ -12684,7 +12684,7 @@ void main() {
     document.removeEventListener('focusout', stopFocusOutIntoChrome, true);
     window.removeEventListener('message', onDetectMessage);
     // Remove detection overlays
-    window.postMessage({ source: 'impeccable-command', action: 'remove' }, '*');
+    window.postMessage({ source: 'impeccable-command', action: 'remove' }, window.location.origin);
     setLiveState('IDLE');
     document.getElementById(PICK_CURSOR_STYLE_ID)?.remove();
     removeVariantStateStylesheet();
@@ -12727,7 +12727,10 @@ void main() {
       const prefs = JSON.parse(raw);
       if (prefs.tab === 'visual' || prefs.tab === 'raw') designState.tab = prefs.tab;
       if (prefs.collapsed && typeof prefs.collapsed === 'object') {
-        Object.assign(designState.collapsed, prefs.collapsed);
+        for (const [key, value] of Object.entries(prefs.collapsed)) {
+          if (['__proto__', 'constructor', 'prototype'].includes(key)) continue;
+          if (typeof value === 'boolean') designState.collapsed[key] = value;
+        }
       }
     } catch { /* ignore */ }
   }

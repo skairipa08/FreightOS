@@ -156,6 +156,8 @@ def drill(tmp):
                 sql(cluster,'fos_api',f'DELETE FROM "{table}" WHERE false',True)
                 sql(cluster,'fos_api',f'UPDATE "{table}" SET id=id WHERE false',True)
             sql(cluster,'fos_api','SELECT * FROM "AuditLog" LIMIT 0',True)
+            sql(cluster,'fos_api',"""SELECT * FROM public.sec95_maubymonth(
+                ARRAY[]::text[],CURRENT_DATE,CURRENT_DATE,'ALL')""")
             sql(cluster,'fos_api',"""INSERT INTO "AuditLog"(id,"requestId",action)
                 VALUES(gen_random_uuid(),gen_random_uuid(),'LOGIN_FAILED') RETURNING id""")
         print('PASS append-only audit privileges before and after restore',flush=True)

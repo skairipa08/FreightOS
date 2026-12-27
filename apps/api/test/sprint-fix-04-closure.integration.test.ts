@@ -282,6 +282,13 @@ test('SPRINT-FIX-04: real PostgreSQL REC concurrency, DRV pilot/partner/consent 
       /CPIE_SNAPSHOT_FREIGHT_VERSION_REQUIRED_OR_MISMATCH/,
     );
 
+    const estimateWhere = { snapshotId: snapId, alternativeId: altId };
+    await db.routeEconomicEstimate.updateMany({ where: estimateWhere, data: { revenue: '18500.01' } });
+    await assert.rejects(
+      () => rec.publishOccurrenceFreight(orgA, 'DISPATCHER', targetOcc.id!, { cpieSnapshotId: snapId, confirmExplicitPublication: true }),
+      /CPIE_SNAPSHOT_RATE_MISMATCH/,
+    );
+    await db.routeEconomicEstimate.updateMany({ where: estimateWhere, data: { revenue: '18500.00' } });
     const pub = await rec.publishOccurrenceFreight(orgA, 'DISPATCHER', targetOcc.id!, {
       cpieSnapshotId: snapId,
       confirmExplicitPublication: true,

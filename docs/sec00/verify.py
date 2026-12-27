@@ -33,7 +33,8 @@ def check(line):
                 continue
             content=z.read(entry)
             key=entry.filename.split("/",1)[1]
-            digest=hashlib.sha1(b"blob %d\0"%len(content)+content).hexdigest()
+            digest=subprocess.run(["git", "hash-object", "--stdin"], input=content,
+                                  capture_output=True, check=True).stdout.decode("ascii").strip()
             if blobs.pop(key,None)!=digest:
                 raise ValueError((name,key))
     print(name,commit["sha"],"omitted",len(blobs),list(blobs)[:2])

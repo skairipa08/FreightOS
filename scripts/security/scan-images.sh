@@ -41,7 +41,12 @@ for service in api web valhalla postgis; do
 done
 
 mapfile -t runtime_images < <(awk '$1 == "image:" {print $2}' infrastructure/deploy/compose.production.yaml | sort -u)
-[[ ${#runtime_images[@]} == 2 ]]
+[[ ${#runtime_images[@]} == 1 && ${runtime_images[0]} == caddy:* ]]
+[[ $(grep -c 'dockerfile: Dockerfile.clamav$' infrastructure/deploy/compose.production.yaml) == 1 ]]
+clam="freightos-security-clamav:$GITHUB_SHA"
+docker build -f infrastructure/deploy/Dockerfile.clamav -t "$clam" infrastructure/deploy
+docker run --rm --network none --entrypoint clamd "$clam" --version
+scan_image external-1 "$clam" --clamav --source "$GITHUB_SHA" --expected-id "$(docker image inspect --format '{{.Id}}' "$clam")"
 for index in "${!runtime_images[@]}"; do
   image=${runtime_images[$index]}
   [[ "$image" =~ ^[a-z0-9./_:-]+@sha256:[a-f0-9]{64}$ ]]

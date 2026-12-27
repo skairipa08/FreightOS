@@ -37,6 +37,7 @@ import {
 import { SchemaPipe, type ApiRequest } from './http';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
 import { queryValidatedReconciliation } from './admin-reconciliation';
+import { writeAudit } from './audit-logs';
 import { requireAdminPermission } from './admin-auth';
 import { requireTrustAdmin } from './trust-security';
 
@@ -240,6 +241,11 @@ export class CommandController {
       headers.map((key) => ({ key, header: key })),
       rows as unknown as Array<Record<string, unknown>>,
     );
+    await this.store.write(req, 'team', async (tx, organizationId) => {
+      await requireTrustAdmin(tx, req);
+      await writeAudit(tx, { action: 'DATA_EXPORT_DOWNLOADED', organizationId,
+        actorId: req.scope!.userId, requestId: req.requestId });
+    });
     return new StreamableFile(buffer, {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       disposition: 'attachment; filename="freightos-fie-v2.xlsx"',

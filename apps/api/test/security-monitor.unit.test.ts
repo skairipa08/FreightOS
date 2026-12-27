@@ -53,3 +53,14 @@ test('audit write rejection alerts without disclosing the error and propagates f
   assert.equal(warnings[0].requestId, requestId);
   assert.doesNotMatch(lines.join(''), /private-database-detail/);
 });
+
+test('integrated finance audit events use the redacted finance channel', () => {
+  const lines: string[] = [];
+  const emit = createMonitor(pino({ base: undefined }, { write(line) { lines.push(line); } }));
+  const actions = ['INVOICE_PAYMENT_REFUNDED', 'INVOICE_PAYMENT_REVERSED', 'INVOICE_LEGACY_PAYMENT_RESOLVED',
+    'BUDGET_CREATED', 'BUDGET_UPDATED', 'BUDGET_ARCHIVED', 'FIXED_COST_CREATED', 'FIXED_COST_REVISED',
+    'FIXED_COST_REVERSED', 'SHIPMENT_COST_UPSERTED', 'VALUE_EVENT_RECORDED', 'VALUE_EVENT_VERIFIED', 'VALUE_EVENT_REVERSED'];
+  for (const action of actions) emit(action, 'invalid');
+  assert.equal(lines.length, actions.length);
+  assert.ok(lines.every(line => JSON.parse(line).category === 'finance' && !line.includes('invalid')));
+});

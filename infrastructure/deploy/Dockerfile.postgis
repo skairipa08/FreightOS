@@ -1,3 +1,7 @@
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS rebuilt
+# Same upstream gosu 1.19 commit. Resolve through the Go checksum database.
+RUN CGO_ENABLED=0 GOTOOLCHAIN=local go install -trimpath github.com/tianon/gosu@v0.0.0-20250923190938-6456aaa0f3c8
+
 FROM postgis/postgis:17-3.6-alpine@sha256:cd2ae468934722d6f61691198ab29d4d2fd94f3a8684bc3ee6f79459e374c1b0
 
 # Start the upstream PostgreSQL entrypoint as postgres. Fail closed
@@ -5,6 +9,9 @@ FROM postgis/postgis:17-3.6-alpine@sha256:cd2ae468934722d6f61691198ab29d4d2fd94f
 RUN apk upgrade --no-cache \
     && apk add --no-cache 'krb5-libs>=1.22.5-r0' \
     && echo '52c8749d0142edd234e9d6bd5237dff2d81e71f43537e2f4f66f75dd4b243dd0  /usr/local/bin/gosu' | sha256sum -c -
+
+COPY --from=rebuilt --chmod=755 /go/bin/gosu /usr/local/bin/gosu
+RUN gosu postgres id -u | grep -qx 70
 
 COPY --chmod=755 <<'EOF' /usr/local/bin/check-cluster
 #!/bin/sh

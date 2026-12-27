@@ -91,6 +91,8 @@ def extract_effective_date(text: str, default: str) -> str:
 
 
 def fetch_or_load_pdf(filename: str, cache_dir: Path, ctx: ssl.SSLContext) -> tuple[bytes, str | None, str]:
+    if filename not in {spec["file"] for spec in SPECS}:
+        raise ValueError("Unexpected tariff document")
     cache_path = cache_dir / filename
     meta_path = cache_dir / f"{filename}.meta.json"
     if cache_path.is_file():
@@ -102,7 +104,12 @@ def fetch_or_load_pdf(filename: str, cache_dir: Path, ctx: ssl.SSLContext) -> tu
 
     url = BASE_URL + filename
     req = urllib.request.Request(url, headers={"User-Agent": "FreightOS-LD03/1.0"})
-    with urllib.request.urlopen(req, timeout=25, context=ctx) as resp:
+    class RejectRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    client = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx), RejectRedirect())
+    with client.open(req, timeout=25) as resp:
         data = resp.read()
         lm_raw = resp.headers.get("Last-Modified")
     lm_iso = None

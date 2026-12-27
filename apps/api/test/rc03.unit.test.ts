@@ -130,7 +130,9 @@ test('Deployment compose and Caddyfile enforce isolation, limits, healthchecks, 
   assert.match(compose, /dockerfile: Dockerfile\.postgis/);
   assert.match(readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.postgis'), 'utf8'),
     /^FROM postgis\/postgis:17-3\.6-alpine@sha256:[a-f0-9]{64}$/m);
-  assert.match(compose, /clamav\/clamav:1\.5\.5@sha256:[a-f0-9]{64}$/m);
+  assert.match(compose, /dockerfile: Dockerfile\.clamav/);
+  assert.match(readFileSync(resolve(root, 'infrastructure/deploy/Dockerfile.clamav'), 'utf8'),
+    /^FROM clamav\/clamav:1\.5\.5@sha256:[a-f0-9]{64}$/m);
   assert.match(compose, /MALWARE_SCANNER_MODE:\s*CLAMAV_DAEMON/);
   assert.match(compose, /DOCUMENTS_ALLOW_UNSCANNED_RELEASE:\s*"false"/);
   assert.match(compose, /ROUTING_ALLOW_FIXTURE:\s*"false"/);

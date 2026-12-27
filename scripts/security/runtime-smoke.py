@@ -8,7 +8,7 @@ import uuid
 OWNER_LABEL = "org.freightos.sec01.smoke"
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SIGNATURES = ROOT / ".sec00/audit/clam"
-CLAM_IMAGE = "clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd"
+CLAM_IMAGE = "freightos-security-clamav:local"
 CADDY_IMAGE = "caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
 
 

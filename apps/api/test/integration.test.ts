@@ -245,12 +245,23 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     const write = () => server.post(listings).set('Cookie', southCookie).set('Origin', origin)
       .set('X-Organization-Id', north).send(input);
     await read(north).expect(404);
+    const integrated = (path: string) => server.get(api + path)
+      .set('Cookie', southCookie).set('X-Organization-Id', north);
+    for (const path of ['/finance/context', '/admin/founder-analytics', '/ops-assistant/exceptions',
+      '/driver-marketplace/profiles', '/recurring-loads']) await integrated(path).expect(404);
     await db.organizationMembership.create({ data: { ...key, role: 'VIEWER' } });
     t.after(async () => { await db.organizationMembership.deleteMany({ where: key }); });
     const [shared, own] = await Promise.all([read(north).expect(200), read(south).expect(200)]);
     assert.equal(shared.body.total, 2);
     assert.equal(own.body.total, 0);
     await write().expect(403);
+    await integrated('/admin/founder-analytics').expect(403);
+    await integrated('/finance/fleet/export').expect(403);
+    await db.organizationMembership.update({ where, data: { role: 'ACCOUNTANT' } });
+    const finance = (await integrated('/finance/context').expect(200)).body;
+    assert.equal(finance.canExport, true);
+    assert.equal(finance.canCorrect, false);
+    await integrated('/admin/founder-analytics').expect(403);
     await db.organizationMembership.update({ where, data: { role: 'DISPATCHER' } });
     const memberships = app.get(Memberships);
     const lookup = memberships.role.bind(memberships);
