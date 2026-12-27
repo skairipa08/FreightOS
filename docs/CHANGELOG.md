@@ -151,3 +151,7 @@ Sekizinci bağımsız denetim bulguları (`F32..F34`) kapatıldı: kanonik routi
 ## [ADMIN-08-FINAL-CLOSURE · Faaliyet Bazlı Burn Rate & Kapanış](ADMIN-08-REPORT.md) · 2026-12-26
 
 `admin-founder-analytics.ts` içinde fiş bazlı `entry_cash` CTE ile `2800`/`3000` finansman girişleri ve geri ödemeleri `operatingNetCashFlow` hesabından ayrıştırıldı; SaaS `netBurnRate` ve `runwayMonths` finansman kaynaklı nakit girişiyle maskelenmeyecek şekilde güncellendi (`cashFlow.netCashFlow` ve Hesap `1000` mutabakatı korundu). `GBP` regresyon testi eklendi; PR #76 kurucu onayıyla `main` dalına squash-merge edilmek üzere kapatıldı (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+## [Finance Center · İkinci Bağımsız Denetim Düzeltmeleri (PR #77)](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-27
+
+`POST /api/v1/documents/:id/verify` ve `DocumentView` üzerinde `verifiedAmount`/`verifiedCurrency`/`verifiedTaxBasis` yazımı, serileştirmesi, RBAC/kategori/`DocumentLink.entityKind` doğrulaması ve yeni sürüm yüklemede (`uploadVersion`) tüm doğrulama alanlarının sıfırlanması tamamlandı. Tek yetkili `resolveNetPayableForShipmentCost` ile `CREDIT_NOTE` (`1.200 − 200 = 1.000`) muhasebesi, yenilemesiz `VOIDED`/`CANCELLED` faturaların dışlanması ve `VOIDED` + aktif `REPLACEMENT_INVOICE` mutabakatı tüm görünümlere, bütçelere ve Value Ledger'a uygulandı. `upsertShipmentCost` üzerinde rezervasyon yaşam döngüsü mükerrer kayıt önlemi, `RECONCILED` `carrierName` kilidi ve fail-closed karşı taraf doğrulaması (`INVOICE_COUNTERPARTY_REQUIRED`) eklendi. Yeni migration gerekmedi (`48/48` korundu).
