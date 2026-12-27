@@ -6,13 +6,13 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | MAIN-CONSOLIDATION-FINAL |
-| Aktif sprint | integration/main-final |
+| Aktif sprint | integration/final-reviewed |
 | Aktif Git dalı | 7f7ca292 |
-| Başlangıç commit'i | 7f7ca29 |
+| Başlangıç commit'i | 94e847d |
 | Son checkpoint commit'i | 2026-12-28T02:32:31+03:00 |
-| Görev başlangıç zamanı | 2026-12-28T02:32:31+03:00 |
-| Son güncelleme zamanı | IN_PROGRESS |
-| Görev durumu | D:/FreightOS-Worktrees/main-final |
+| Görev başlangıç zamanı | 2026-12-28T02:36:20+03:00 |
+| Son güncelleme zamanı | REVIEW_REQUIRED |
+| Görev durumu | D:/FreightOS-Worktrees/final-reviewed |
 | Aktif çalışma alanı | Independent review required. Production NO-GO. |
 | Sonraki görev | Review #85 and obtain missing IND-31 through IND-39 evidence |
 
@@ -1216,3 +1216,6 @@ PR #85 follow-up. Both local backend specs passed clean-rescan assertions on iso
 At `530b875beeab19a7667cbd2295d0b494e839ec55`, Quality passed 49 web and 13 backend E2E tests. Security verified 56 migrations, document restore and append-only grants. Independent review accepted the finance quarantine correction.
 
 Integrated main `7c57ef487021e63cd926703eb478bf8fc82be9f0` with mobile layout, accessible tabs and separate camera/file inputs. Preserved authenticated driver requests and unchanged SEC workflows. Export retries use per-attempt archives and atomic claims with requester rechecks, sanitized errors, scoped audit and private document checks. Download accepts legacy or winning keys only. API compilation, web typecheck and isolated PR05 integration passed, including stale and foreign key rejection. PR #85 holds final candidate evidence. NO-GO remains in force.
+
+### MAIN-CONSOLIDATION-FINAL · REVIEW_REQUIRED
+Base 7f7ca292. RE stack through #65 once, #68, #67, current-shell TR/EN and presets from #88, standalone #41. #87 legacy shell and obsolete #88 baseline tooling excluded. Velocost 9bdd1cb preserved locally. Targeted routing, provider, preset and offline Kratos tests passed (two Kratos database cases deferred to CI). Protected Quality, Security and independent approval required. Production NO-GO.

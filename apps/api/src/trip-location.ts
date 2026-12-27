@@ -52,7 +52,7 @@ export class TripLocations {
         if (retired.length >= 32 || retired.some(item => item.endsWith(':' + sessionDigest)))
           throw new ConflictException('STALE_GPS');
         const time = Date.parse(fix.recordedAt);
-        if (!Number.isFinite(time) || time <= now - 90000 || time > now + 5000 ||
+        if (!Number.isFinite(time) || time <= now - 90000 || time > now ||
           (prior && time <= prior.recordedAt.getTime()) || (same && prior?.stopped)) throw new ConflictException('STALE_GPS');
         if (prior && !prior.stopped && !same && prior.recordedAt.getTime() > now - 90000)
           throw new ConflictException('GPS_ALREADY_ACTIVE');
@@ -88,11 +88,11 @@ export class TripLocations {
     }
     const time = Date.parse(fix.recordedAt);
     const ageMs = now - time;
-    // Strict freshness: require 0 <= ageMs <= 90_000 (reject future-dated and stale timestamps).
+    // Strict freshness: require 0 <= ageMs < 90_000 (reject future-dated and stale timestamps).
     if (
       !Number.isFinite(time)
       || ageMs < 0
-      || ageMs > 90_000
+      || ageMs >= 90_000
       || (previous && Date.parse(previous.fix.recordedAt) >= time)
     )
       throw new ConflictException('STALE_GPS');

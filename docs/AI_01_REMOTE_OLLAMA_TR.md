@@ -1,6 +1,6 @@
 # AI-01 · Güvenli Uzak Ollama (Google Colab GPU Adaptörü)
 
-> **Durum:** Deneysel / Yalnız Sentetik Veri · `LIVE_DATA_PRODUCTION_GATE=false` · `OLLAMA_REMOTE_ENABLED=false` (varsayılan)  
+> **Durum:** Deneysel / Yalnız Sentetik Veri · `LIVE_DATA_PRODUCTION_GATE=false` · `OLLAMA_REMOTE_ENABLED=false` (varsayılan)
 > **Üretim Kararı:** **NO-GO** (hiçbir ücretli LLM API’si kullanılmaz; ham Ollama asla internete açılmaz.)
 
 ## 1. Mimari Özet

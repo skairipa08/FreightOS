@@ -128,6 +128,7 @@ test('GPS · scoped sharing, expiry, replay rejection and session ownership', ()
   positions.update('a','user',{ session:'first',fix:null },now);
   assert.equal(positions.read('a',now),null);
   assert.throws(() => positions.update('a','user',{ session:'first', fix },now+91000));
+  assert.throws(() => positions.update('a','user',{ session:'first', fix },now+90000));
   const futureFix = { lat: 41, lng: 29, accuracy: 12, recordedAt: new Date(now + 1000).toISOString() };
   assert.throws(() => positions.update('a','user',{ session:'first', fix: futureFix },now));
 });
