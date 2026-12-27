@@ -152,3 +152,7 @@ Code dispositions do not close release blockers SEC05-06/07, existing image exce
 
 - SEC10-01 High CWE-732 V16.4.2. roles.sh:38 inherited table writes permitted audit alteration. start-service.sh:15 and restore-drill.sh:17 now restrict the API. recovery-drill.py verifies denial on both clusters. Fixed for scripted deployment. Existing environments require verification.
 - SEC10-02 Medium CWE-778 V16.3.3. audit-logs.ts:13 recorded actions without actionable alerts. security-monitor.ts emits allowlisted observations and bounded warnings. security-monitor.unit.test.ts verifies test channel. Local fix only. Operations must assign recipients and verify central delivery before pilot. See [runbook](SEC10.md).
+
+## SEC-11 release review
+
+[Final audit](FINAL_SECURITY_AUDIT.md) records the independent NO-GO and open evidence gaps. Use sprint-qualified IDs to distinguish baseline SEC05-01 through 06 from the later finance rows. Expanded Semgrep returned 17 candidates and one blocking diagnostic. No suppression or new exception. Retest each disposition against the pinned snapshot before release.

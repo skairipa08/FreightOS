@@ -166,3 +166,7 @@ Scope and residual release gates are in [SEC08](SEC08.md).
 ## SEC-10 · ASVS 5.0
 
 [Evidence and incident procedure](SEC10.md). V16.2.1 and V16.2.4 partial via JSON correlation. V16.2.5 and V16.4.1 tested for the new channel only. V16.3.1–4 sampled login, MFA, denial, selected actions and audit failures. V16.4.2 tested for runtime DML and audit read limits. V16.2.2–3 and V16.4.3 blocked pending operational clock, destination and secure forwarding proof. No exhaustive event coverage claim.
+
+## SEC-11
+
+[Final security audit](FINAL_SECURITY_AUDIT.md). Selected synthetic session, organization, no-store, financial and monitoring checks repeated. The current route matrix has 253 entries. Handler-specific authorization, every role/object combination, production transport, evidence retention and incident delivery are not comprehensively verified.

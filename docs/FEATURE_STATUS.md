@@ -350,3 +350,7 @@ Separated database roles and container networks. Local synthetic database and pr
 ## 2026-12-27 · [SEC-10](security/SEC10.md)
 
 Redacted alerts and restricted audit grants passed synthetic delivery and recovery tests. External on-call delivery remains blocked. Production remains NO-GO.
+
+## 2026-12-27 · [SEC-11](security/FINAL_SECURITY_AUDIT.md)
+
+Independent candidate review returned security NO-GO. Synthetic contracts passed. Expanded Semgrep failed and 55 image matches remain open. Production remains NO-GO.
