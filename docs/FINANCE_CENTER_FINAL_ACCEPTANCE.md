@@ -9,7 +9,7 @@
   3. `202612260003_invitation_role_accountant` (37. — `InvitationRole.ACCOUNTANT`)
   4. `202612310002_value_ledger_active_unique` (47. — `ValueLedgerEvent_active_org_dedupe_uidx` aktif-kayıt kısmi tekil indeksi)
   5. `202612310003_trusted_baseline_and_corrections` (48. — `Document.verifiedAmount/Currency/TaxBasis`, `DocumentInvoice.originalInvoiceId/isCreditNote`, `FinanceShipmentCost.baselineDocumentId/correctionDocumentId/correctionInvoiceId/correctionType/reconciledAt/reconciledById`)
-- **Bağımlılık Güvenliği:** `exceljs@4.4.0 > unzipper` **`0.12.5`** olarak `pnpm.overrides` ile yükseltildi (**`GHSA-2756-j7rr-9464` high kapatıldı**). Kalan tek üretim bulgusu: **1 moderate** (`exceljs@4.4.0 > uuid@8.3.2`, **`GHSA-w5hq-g745-h8pq`** — ayrı güvenlik takip maddesi).
+- **Bağımlılık Güvenliği:** `exceljs@4.4.0 > unzipper` **`0.12.5`** (`GHSA-2756-j7rr-9464`) ve `exceljs@4.4.0 > uuid` **`11.1.1`** (`GHSA-w5hq-g745-h8pq`) olarak `pnpm.overrides` ile yükseltildi. `pnpm audit --prod --audit-level=low` sonucu: **`No known vulnerabilities found` (0 critical, 0 high, 0 moderate, 0 low)**. ExcelJS conditional-formatting (`uuidv4()`) + PDF export uyumluluğu doğrulandı (`EXPORT_AND_CF_OK 6126 7478 1588`).
 - **Canlı Dış Veri Kapısı:** `LIVE_DATA_PRODUCTION_GATE=false` (üretim/pilot yayını **NO-GO**)
 
 > **Not:** Önceki Codex incelemesi kullanım limiti nedeniyle tamamlanamamıştır ve başarılı bir bağımsız inceleme olarak sunulmaz.
@@ -26,7 +26,7 @@
 | Gerçek nakit akışı (`DocumentInvoicePayment`, `paidOn`, `FOR UPDATE`, yaşlandırma, tarihsel FX güvenliği, eksik vade, bağımsız alacak) | Evet | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | `document-reconciliation.ts`, `finance-fleet.ts`, `cash-flow-dark-1440x900.png` |
 | Ödeme Defteri arayüzü (geçmiş, kanıt, zorunlu gerekçeli ters kayıt, `ACCOUNTANT` salt okuma) | Evet | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | `reconciliation-disputes.tsx`, `documents-api.ts`, `payment-ledger-dark-1440x900.png` |
 | Gönderici özeti (fiili faturalı vs sözleşmeli taahhüt vs rezervasyonsuz planlanan ilan ayrımı, kanonik agregasyon) | Evet | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | `finance-shipper.ts`, `finance-shipper-views.tsx`, `shipper-finance-dark-1440x900.png` |
-| Gönderi maliyeti, güvenilir baseline, mutabakat & düzeltme (`/reconcile`, `/correct`, `RECONCILED_IMMUTABLE`) | Evet | Evet | Evet | Kısmi | Evet | Evet | **PARTIAL** | Backend ve DB tam (`202612310003`); satır içi UI modalı sadeleştirilebilir |
+| Gönderi maliyeti, güvenilir baseline, mutabakat & düzeltme (`/reconcile`, `/correct`, `RECONCILED_IMMUTABLE`) | Evet | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | Backend & DB (`202612310003`) + `finance-shipper-views.tsx` satır içi fatura bağlama/düzeltme/mutabakat kapatma akışı |
 | Bütçe yönetimi (`SHIPPER_FREIGHT`, `CARRIER_OPEX`, `CORRIDOR`, `CARRIER` + düzenleme/arşiv) | Evet | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | `finance-shipper.ts`, `finance-shipper-views.tsx` |
 | Taşıyıcı kıyaslama (özel CPIE gizli, faturalı paydalar, kanonik `comparableRows`) | Evet | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | `finance-shipper.ts`, `finance-center.spec.ts` |
 | Value Ledger (işaretli fark, güvenilir baseline, `originalInvoiceId` düzeltme bağı, `INVOICE:<id>` kanonik dedupe, `FOR UPDATE`) | Evet | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | `finance-evidence-rules.ts`, `finance-value-ledger.ts`, `value-ledger-dark-1440x900.png` |
@@ -34,13 +34,13 @@
 | Davet edilebilir `ACCOUNTANT` rolü (InvitationRole migration + UI + E2E) | Evet | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | `202612260003_invitation_role_accountant`, `finance-center.spec.ts` |
 | PDF / Excel dışa aktarım (yetki & tenant izolasyonlu, fiili/taahhüt/planlanan ayrımı) | N/A | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | `finance-export.ts` |
 | 1.000 kayıt deterministik cursor sayfalama | Evet | Evet | Evet | Evet | Evet | Evet | **COMPLETE** | `finance-intelligence.integration.test.ts` |
-| TR/EN/DE yerelleştirme & erişilebilirlik (Axe WCAG 2A/2AA, koyu/açık, 390/768/1440/1920) | N/A | N/A | N/A | Kısmi | N/A | Evet | **PARTIAL** | Ana başlık/bildirim/yeni kontroller TR/EN/DE; birkaç ikincil tablo alt başlığında Türkçe metin kaldı |
+| TR/EN/DE yerelleştirme & erişilebilirlik (Axe WCAG 2A/2AA, koyu/açık, 390/768/1440/1920) | N/A | N/A | N/A | Evet | N/A | Evet | **COMPLETE** | `finance-shipper-views.tsx`, `finance-fleet-views.tsx`, `finance-value-ledger-view.tsx`, `reconciliation-disputes.tsx` ve `documents-workspace.tsx` TR/EN/DE yerelleştirildi |
 | Canlı otomatik `TCMB_FX` senkronizasyonu & ticari rota/hava/toll anahtarları | Evet | Evet | Kısmi | Kısmi | Evet | Fixture | **BLOCKED** | `LIVE_DATA_PRODUCTION_GATE=false` (dış sağlayıcı onayı/anahtarları gerekli) |
 
 ## 2. Tamamlanma Oranları (Matristen Hesaplanmış)
 
-1. **Yerel fonksiyonel tamamlanma (17 yerel madde üzerinden):** `15 COMPLETE + 2 PARTIAL (×0.5)` = **`16 / 17 ≈ %94.1`**
-2. **Toplam planlanan kapsam tamamlanması (18 madde, 1 dış blokaj dahil):** `15 COMPLETE + 2 PARTIAL (×0.5)` = **`16 / 18 ≈ %88.9`**
+1. **Yerel fonksiyonel tamamlanma (17 yerel madde üzerinden):** `17 COMPLETE` = **`17 / 17 = %100.0`** (tüm yerel P0/P1/P2 maddeleri ve bağımlılık güvenlik uyarısı kapalı)
+2. **Toplam planlanan kapsam tamamlanması (18 madde, 1 dış blokaj dahil):** `17 COMPLETE` = **`17 / 18 ≈ %94.4`**
 3. **Dış üretim hazırlığı:** **`BLOCKED / NO-GO`** (`LIVE_DATA_PRODUCTION_GATE=false`, canlı `TCMB_FX` ve ticari rota/hava/toll lisansları açık).
 
 ## 3. Final Denetim Düzeltmeleri (P0/P1 — `54a4447` sonrası)
@@ -72,8 +72,16 @@
 | Rezervasyon yaşam döngüsü ve `RECONCILED` taşıyıcı kimliği değişmezliği | **P1** | `upsertShipmentCost` mevcut kaydı `bookingId` üzerinden rezervasyon durumundan bağımsız çözer (yeni mükerrer `bookingKey: ''` satırı oluşturmaz); `RECONCILED_IMMUTABLE` korumasına `carrierName` eklendi | `finance-intelligence.integration.test.ts` Test #6–#7 (rezervasyon `EXPIRED` sonrası kayıt sayısı `1`; `'Spoofed Carrier Ltd'` reddi) |
 | Eksik veya yer tutucu karşı taraf kimliğinde (`Taşıyıcı atanmadı`) fail-open açığı | **P1** | `validateInvoiceCounterpartyAndBooking` fail-closed hale getirildi (`INVOICE_COUNTERPARTY_REQUIRED`) | `finance-intelligence.integration.test.ts` Test #8 |
 
-## 6. Kalan Riskler / Açık Maddeler
+## 6. Final Integrity Fix (`8f4b81c` sonrası — P0/P1/P2)
 
-- `exceljs@4.4.0 > uuid@8.3.2` (`GHSA-w5hq-g745-h8pq`, **moderate**) — ayrı bağımlılık güncellemesi olarak takip edilmelidir (`exceljs` yeni kararlı sürüm yayınladığında veya uyumluluk doğrulandığında güncellenecektir).
-- `LIVE_DATA_PRODUCTION_GATE=false` (canlı `TCMB_FX` / HERE / PTV / Open-Meteo anahtarları ve ticari onaylar açık).
-- İki `PARTIAL` UX/i18n maddesi: satır içi gönderi maliyeti/fatura bağlama modalı sadeleştirmesi ve ikincil tablo/form alt başlıklarının tam TR/EN/DE sözlüğe taşınması.
+- **P0 — Düzeltme Faturası Akışı (`createDocumentInvoiceInputSchema`, `DocumentReconciliationService.createAndReconcileInvoice`, `reconciliation-disputes.tsx`):** `originalInvoiceId`, `isCreditNote`, `bookingId`, `carrierOrgId` alanları sözleşme, API, serileştirme ve arayüze eklendi. Tenant izolasyonu, döngü/öz-referans reddi, `CREDIT_NOTE` kümülatif limit ve ödenmiş tutar tabanı, `CREDIT_NOTE` üzerinde `postToLedger` yasağı, `REPLACEMENT_INVOICE` için `VOIDED` orijinal şartı ve `FOR UPDATE` eşzamanlılık kilidi uygulandı.
+- **P0 — Birleşik Borç/Alacak Muhasebesi (`computeCorrectedInvoiceBalance`):** `DocumentReconciliationService` (`recordPayment`, `reversePayment`, `listInvoices`, `voidInvoice`) ve `FinanceFleetService` (`cashFlow`, `overview`, aging) tek yetkili bakiye hesabını kullanıyor: **`1.200 − 200 = 1.000`** açık bakiye; **`450`** ödeme sonrası **`550`** açık bakiye. Alacak dekontu yeni borç veya nakit iadesi yaratmaz; iptal edilen faturalardaki gerçek geçmiş `DocumentInvoicePayment` nakit hareketleri korunur.
+- **P1 — Value Ledger Kanıt Yaşam Döngüsü:** `DocumentsService.uploadVersion` / `verifyDocument` (VERIFIED dışı geçiş) ve `DocumentReconciliationService.voidInvoice` etkilenen `VERIFIED` `ValueLedgerEvent` kayıtlarını atomik olarak tersler (`reverseValueLedgerEventsForDocument` / `reverseValueLedgerEventsForInvoice`). `verifyEvent` aynı `FinanceShipmentCost` üzerindeki çapraz kaynak (`BOOKING`/`INVOICE`/`MANUAL_EVIDENCE`) çakışmasını engeller (`OVERLAPPING_VALUE_EVENT`). `monthlyRoi` toplama öncesinde kayıtlı `VERIFIED` olayların güncel kanıtını canlı yeniden doğrular (`STALE_VERIFIED_VALUE_EVENT_EXCLUDED`, `OVERLAPPING_VALUE_EVENT_EXCLUDED`).
+- **P1 — Raporlama Eşitliği (`exportReport`):** Gönderici Excel/PDF çıktısı `overview` ile birebir aynı uygunluk filtresini (`!fxMissing && costStatus !== 'TAX_BASIS_MISMATCH' && costStatus !== 'AMBIGUOUS_BOOKING'`) kullanır; hariç tutulan satırlar `eligibilityStatus` sütununda (`EXCLUDED_*`) açıkça etiketlenir ve sayısal toplam dışı bırakılır.
+- **P2 — UX & Güvenlik:** Özel çalışma alanında `Belgeler & CMR` finansal doğrulama alanları (`document-financial-verify-1440x900.png`), fatura formunda `CREDIT_NOTE`/`REPLACEMENT_INVOICE` ve `bookingId` alanları (`payment-ledger-dark-1440x900.png`), Gönderici sekmesinde satır içi fatura bağlama/mutabakat kapatma akışı, `finance-*-views.tsx` tam TR/EN/DE yerelleştirmesi ve `exceljs@4.4.0 > uuid: 11.1.1` (**0 bilinen güvenlik açığı**) tamamlandı.
+- **Doğrulama:** `build` (`8/8`, `web` `58/58`), `typecheck` (`12/12`), `lint` (`2/2`, 0 hata), `test` (`3/3 + 201/201`), `EXPORT_AND_CF_OK 6126 7478 1588`, `pnpm audit --prod --audit-level=low` (**0 açık**), `test-database.cjs integration` (`27/27` paket; `documents` `13/13`, `finance-intelligence` `14/14`, `admin-06-founder-analytics` `1/1`), `test-upgrade.cjs` (`exit 0`, **48 migration**), `test-database.cjs browser` (`11/11`, `FIC_SCREENSHOTS=true`), `pnpm test:e2e` (`49/49`).
+
+## 7. Kalan Riskler / Açık Maddeler
+
+- `LIVE_DATA_PRODUCTION_GATE=false` (canlı `TCMB_FX` / HERE / PTV / Open-Meteo anahtarları ve ticari onaylar açık; üretim/pilot yayını **NO-GO**).
+- `8f4b81c` öncesi `Quality` CI: Push [`52041200959`](https://github.com/skairipa08/FreightOS/actions/runs/52041200959) ve PR [`52041207063`](https://github.com/skairipa08/FreightOS/actions/runs/52041207063) **`success`**.
