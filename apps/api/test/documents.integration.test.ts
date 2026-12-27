@@ -661,7 +661,10 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
       for (const delta of [-91000, 60000]) await send({...fix,recordedAt:new Date(now + delta).toISOString()}).expect(409);
       const pair = await Promise.all([send(fix), send(fix)]);
       assert.deepEqual(pair.map(r => r.status).sort(), [200,409]);
-      assert.deepEqual((await server.get(path).set(carrierOwner).expect(200)).body.fix, fix);
+      const { receivedAt, ...observed } = (await server.get(path).set(carrierOwner).expect(200)).body.fix;
+      assert.deepEqual(observed, fix);
+      assert.ok(Date.parse(receivedAt) >= now && Date.parse(receivedAt) <= Date.now());
+      await server.post(path).set(carrierDispatcher).send({ session, fix: { ...fix, receivedAt } }).expect(400);
       await assert.rejects(replica.ingest(db, trip1.id, key, user.id, {session,fix}), /STALE_GPS/);
       await send({...fix,lat:42,recordedAt:new Date(now).toISOString()}).expect(409);
       await send({...fix,lng:31,recordedAt:new Date(now).toISOString()}).expect(409);

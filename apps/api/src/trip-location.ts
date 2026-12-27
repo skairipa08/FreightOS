@@ -4,8 +4,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { LocationUpdate } from '@freightos/contracts';
 
 type Entry = {
-  fix: NonNullable<LocationUpdate['fix']>;
-  receivedAt: string;
+  fix: Readonly<NonNullable<LocationUpdate['fix']> & { receivedAt: string }>;
   session: string;
   userId: string;
   expires: number;
@@ -77,7 +76,7 @@ export class TripLocations {
 
   read(key: string, now = Date.now()) {
     const row = this.latest.get(key);
-    return row && row.expires > now ? { ...row.fix, receivedAt: row.receivedAt } : null;
+    return row && row.expires > now ? row.fix : null;
   }
 
   update(key: string, userId: string, { session, fix }: LocationUpdate, now = Date.now()) {
@@ -99,7 +98,7 @@ export class TripLocations {
     if (previous && previous.expires > now && (userId !== previous.userId || session !== previous.session))
       throw new ConflictException('GPS_ALREADY_ACTIVE');
     const receivedAt = new Date(now).toISOString();
-    const entry: Entry = { session, userId, fix, receivedAt, expires: time + 90_000 };
+    const entry: Entry = { session, userId, fix: Object.freeze({ ...fix, receivedAt }), expires: time + 90_000 };
     this.latest.set(key, entry);
     setTimeout(() => {
       if (this.latest.get(key) === entry) this.latest.delete(key);

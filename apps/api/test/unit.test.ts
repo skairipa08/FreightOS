@@ -124,6 +124,8 @@ test('GPS · scoped sharing, expiry, replay rejection and session ownership', ()
   assert.throws(() => positions.update('a','user',{ session:'first', fix },now));
   positions.update('a','user',{ session:'other',fix:null },now);
   assert.deepEqual(positions.read('a',now),{ ...fix, receivedAt: new Date(now).toISOString() });
+  // Trip progress checks identity across two reads to reject superseded samples.
+  assert.strictEqual(positions.read('a',now), positions.read('a',now + 1));
   assert.equal(positions.read('a',now+90000),null);
   positions.update('a','user',{ session:'first',fix:null },now);
   assert.equal(positions.read('a',now),null);
