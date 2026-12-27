@@ -48,7 +48,7 @@ export function ShipperOverviewSection({
   filters: FinanceFilterState;
 }) {
   const request = useWorkspaceRequest();
-  const { labels, locale } = useFinanceCenterCopy();
+  const { labels, locale, tr } = useFinanceCenterCopy();
 
   const overview = useQuery({
     queryKey: ['private', userId, 'fc', ctx.organizationId, 'shipper-overview', filters],
@@ -76,17 +76,17 @@ export function ShipperOverviewSection({
         <div className="fc-notice" role="status">{d.warnings.join(' · ')}</div>
       )}
       <div className="fc-kpi-grid">
-        <KpiMetricCard label={labels.totalSpending} value={formatMoney(d.actualSpending, d.currency, locale)} sub={`${d.invoicedShipmentCount}/${d.shipmentCount} faturalı gönderi (${d.taxBasis})`} tone="info" />
-        <KpiMetricCard label={labels.committedSpending} value={formatMoney(d.committedSpending, d.currency, locale)} sub={`${d.committedShipmentCount ?? 0} onaylı / faturasız kayıt`} tone="warning" badge="COMMITTED" />
-        <KpiMetricCard label={labels.totalExposure} value={formatMoney(d.totalExposure, d.currency, locale)} sub={d.projectedVariance ? `Bütçe farkı: ${formatMoney(d.projectedVariance, d.currency, locale)}` : undefined} tone="neutral" />
+        <KpiMetricCard label={labels.totalSpending} value={formatMoney(d.actualSpending, d.currency, locale)} sub={`${d.invoicedShipmentCount}/${d.shipmentCount} ${tr('faturalı gönderi', 'invoiced shipments', 'fakturierte Sendungen')} (${d.taxBasis})`} tone="info" />
+        <KpiMetricCard label={labels.committedSpending} value={formatMoney(d.committedSpending, d.currency, locale)} sub={`${d.committedShipmentCount ?? 0} ${tr('onaylı / faturasız kayıt', 'confirmed / uninvoiced', 'bestätigt / unberechnet')}`} tone="warning" badge="COMMITTED" />
+        <KpiMetricCard label={labels.totalExposure} value={formatMoney(d.totalExposure, d.currency, locale)} sub={d.projectedVariance ? `${tr('Bütçe farkı', 'Budget delta', 'Budgetdifferenz')}: ${formatMoney(d.projectedVariance, d.currency, locale)}` : undefined} tone="neutral" />
         {d.plannedOpportunityTotal !== undefined && Number(d.plannedOpportunityTotal) > 0 && (
-          <KpiMetricCard label={labels.plannedOpportunity} value={formatMoney(d.plannedOpportunityTotal, d.currency, locale)} sub={`${d.plannedShipmentCount ?? 0} rezervasyonsuz ilan (taahhüt değil)`} tone="neutral" badge="PLANNED" />
+          <KpiMetricCard label={labels.plannedOpportunity} value={formatMoney(d.plannedOpportunityTotal, d.currency, locale)} sub={`${d.plannedShipmentCount ?? 0} ${tr('rezervasyonsuz ilan (taahhüt değil)', 'unbooked listings (not committed)', 'ungebuchte Inserate (keine Verpflichtung)')}`} tone="neutral" badge="PLANNED" />
         )}
-        <KpiMetricCard label={labels.monthlyBudget} value={d.monthlyBudgetTotal ? formatMoney(d.monthlyBudgetTotal, d.currency, locale) : labels.unavailable} sub={d.budgetUtilizationPct ? `Fiili kullanım: %${d.budgetUtilizationPct}` : 'Aktif bütçe yok'} tone="neutral" />
+        <KpiMetricCard label={labels.monthlyBudget} value={d.monthlyBudgetTotal ? formatMoney(d.monthlyBudgetTotal, d.currency, locale) : labels.unavailable} sub={d.budgetUtilizationPct ? `${tr('Fiili kullanım', 'Actual utilization', 'Ist-Auslastung')}: %${d.budgetUtilizationPct}` : tr('Aktif bütçe yok', 'No active budget', 'Kein aktives Budget')} tone="neutral" />
         <KpiMetricCard label={labels.budgetVariance} value={d.budgetVariance ? formatMoney(d.budgetVariance, d.currency, locale) : '—'} tone={d.budgetVariance && Number(d.budgetVariance) > 0 ? 'danger' : 'success'} />
-        <KpiMetricCard label={labels.costPerShipment} value={formatMoney(d.costPerShipment, d.currency, locale)} sub={`Ton: ${formatMoney(d.costPerTonne, d.currency, locale)} · Palet: ${formatMoney(d.costPerPallet, d.currency, locale)}`} />
-        <KpiMetricCard label={labels.verifiedSavings} value={formatMoney(d.verifiedSavings, d.currency, locale)} sub={`Tahmini (ayrı): ${formatMoney(d.estimatedSavings, d.currency, locale)}`} tone="success" />
-        <KpiMetricCard label={labels.coverage} value={d.coverageRatio ? `${(Number(d.coverageRatio) * 100).toFixed(1)}%` : '0%'} sub={`${d.invoicedShipmentCount}/${d.shipmentCount} faturalı gönderi`} badge={d.coverageStatus} tone={d.coverageStatus === 'FULL' ? 'success' : 'warning'} />
+        <KpiMetricCard label={labels.costPerShipment} value={formatMoney(d.costPerShipment, d.currency, locale)} sub={`${tr('Ton', 'Tonne', 'Tonne')}: ${formatMoney(d.costPerTonne, d.currency, locale)} · ${tr('Palet', 'Pallet', 'Palette')}: ${formatMoney(d.costPerPallet, d.currency, locale)}`} />
+        <KpiMetricCard label={labels.verifiedSavings} value={formatMoney(d.verifiedSavings, d.currency, locale)} sub={`${tr('Tahmini (ayrı)', 'Estimated (separate)', 'Geschätzt (getrennt)')}: ${formatMoney(d.estimatedSavings, d.currency, locale)}`} tone="success" />
+        <KpiMetricCard label={labels.coverage} value={d.coverageRatio ? `${(Number(d.coverageRatio) * 100).toFixed(1)}%` : '0%'} sub={`${d.invoicedShipmentCount}/${d.shipmentCount} ${tr('faturalı gönderi', 'invoiced shipments', 'fakturierte Sendungen')}`} badge={d.coverageStatus} tone={d.coverageStatus === 'FULL' ? 'success' : 'warning'} />
       </div>
 
       <DualBarChart
@@ -149,7 +149,7 @@ export function ShipperCarriersSection({
   filters: FinanceFilterState;
 }) {
   const request = useWorkspaceRequest();
-  const { labels, locale } = useFinanceCenterCopy();
+  const { labels, locale, tr } = useFinanceCenterCopy();
 
   const carriers = useQuery({
     queryKey: ['private', userId, 'fc', ctx.organizationId, 'shipper-carriers', filters],
@@ -162,7 +162,7 @@ export function ShipperCarriersSection({
 
   return (
     <section className="private-panel fc-root">
-      <h3>Taşıyıcı Harcama ve Fiyat Kıyaslaması</h3>
+      <h3>{tr('Taşıyıcı Harcama ve Fiyat Kıyaslaması', 'Carrier Spend & Price Comparison', 'Frachtführer-Ausgaben & Preisvergleich')}</h3>
       <div className="fc-notice fc-notice-info">{labels.shipperPrivacy}</div>
       {carriers.isPending && <p>{labels.loading}</p>}
       {carriers.error && <p role="alert">{carriers.error.message}</p>}
@@ -172,14 +172,14 @@ export function ShipperCarriersSection({
           <table className="fc-table">
             <thead>
               <tr>
-                <th>Taşıyıcı</th>
-                <th className="fc-num">Gönderi</th>
-                <th className="fc-num">Anlaşılan</th>
-                <th className="fc-num">Faturalanan</th>
-                <th className="fc-num">Fark</th>
-                <th className="fc-num">Ort./Gönderi</th>
-                <th className="fc-num">Ort./Ton</th>
-                <th className="fc-num">Uyuşmazlık</th>
+                <th>{tr('Taşıyıcı', 'Carrier', 'Frachtführer')}</th>
+                <th className="fc-num">{tr('Gönderi', 'Shipments', 'Sendungen')}</th>
+                <th className="fc-num">{tr('Anlaşılan', 'Agreed', 'Vereinbart')}</th>
+                <th className="fc-num">{tr('Faturalanan', 'Invoiced', 'Fakturiert')}</th>
+                <th className="fc-num">{tr('Fark', 'Variance', 'Abweichung')}</th>
+                <th className="fc-num">{tr('Ort./Gönderi', 'Avg/Shipment', 'Ø/Sendung')}</th>
+                <th className="fc-num">{tr('Ort./Ton', 'Avg/Tonne', 'Ø/Tonne')}</th>
+                <th className="fc-num">{tr('Uyuşmazlık', 'Disputes', 'Streitfälle')}</th>
               </tr>
             </thead>
             <tbody>
@@ -216,10 +216,19 @@ export function ShipperShipmentsSection({
   filters: FinanceFilterState;
 }) {
   const request = useWorkspaceRequest();
-  const { labels, locale } = useFinanceCenterCopy();
+  const client = useQueryClient();
+  const { labels, locale, tr } = useFinanceCenterCopy();
   const [carrierFilter, setCarrierFilter] = useState('');
   const [corridorFilter, setCorridorFilter] = useState('');
   const [cursor, setCursor] = useState<string | undefined>(undefined);
+  const [linkingId, setLinkingId] = useState<string | null>(null);
+  const [linkFreightId, setLinkFreightId] = useState('');
+  const [linkInvoiceId, setLinkInvoiceId] = useState('');
+  const [linkAgreed, setLinkAgreed] = useState('');
+  const [linkCarrier, setLinkCarrier] = useState('');
+  const [linkCorrType, setLinkCorrType] = useState<'' | 'CREDIT_NOTE' | 'REPLACEMENT_INVOICE'>('');
+  const [linkCorrInvId, setLinkCorrInvId] = useState('');
+  const [linkMsg, setLinkMsg] = useState<string | null>(null);
 
   const shipments = useQuery({
     queryKey: ['private', userId, 'fc', ctx.organizationId, 'shipper-shipments', filters, carrierFilter, corridorFilter, cursor],
@@ -236,16 +245,61 @@ export function ShipperShipmentsSection({
       ),
   });
 
+  const upsertMut = useMutation({
+    mutationFn: () =>
+      request('/finance/shipper/shipments', z.object({ id: z.string(), status: z.string() }), {
+        organizationId: ctx.organizationId,
+        method: 'POST',
+        body: {
+          requestKey: crypto.randomUUID(),
+          freightId: linkFreightId,
+          ...(linkInvoiceId.trim() ? { invoiceId: linkInvoiceId.trim() } : {}),
+          ...(linkCarrier.trim() ? { carrierName: linkCarrier.trim() } : {}),
+          ...(linkAgreed.trim() ? { agreedAmount: linkAgreed.trim() } : {}),
+          currency: filters.currency,
+          taxBasis: filters.taxBasis,
+        },
+      }),
+    onSuccess: async () => {
+      setLinkMsg(tr('Gönderi maliyeti ve fatura bağlantısı kaydedildi.', 'Shipment cost and invoice link saved.', 'Sendungskosten und Rechnungsverknüpfung gespeichert.'));
+      setLinkingId(null);
+      await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
+    },
+  });
+
+  const reconcileMut = useMutation({
+    mutationFn: (id: string) =>
+      request(`/finance/shipper/shipments/${id}/reconcile`, z.object({ id: z.string(), status: z.string() }), {
+        organizationId: ctx.organizationId,
+        method: 'POST',
+        body: {
+          invoiceId: linkInvoiceId.trim(),
+          ...(linkCorrType && linkCorrInvId.trim()
+            ? { correctionType: linkCorrType, correctionInvoiceId: linkCorrInvId.trim() }
+            : {}),
+        },
+      }),
+    onSuccess: async () => {
+      setLinkMsg(tr('Gönderi maliyeti mutabakatla kapatıldı.', 'Shipment cost reconciled.', 'Sendungskosten abgestimmt.'));
+      setLinkingId(null);
+      await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
+    },
+  });
+
   return (
     <section className="private-panel fc-root">
       <div className="fc-chart-header">
-        <h3>Gönderi Maliyetleri & Fatura Farkları</h3>
+        <h3>{tr('Gönderi Maliyetleri & Fatura Farkları', 'Shipment Costs & Invoice Variances', 'Sendungskosten & Rechnungsabweichungen')}</h3>
         <div className="private-actions">
-          <input placeholder="Taşıyıcı…" value={carrierFilter} onChange={e => { setCarrierFilter(e.target.value); setCursor(undefined); }} />
-          <input placeholder="Koridor…" value={corridorFilter} onChange={e => { setCorridorFilter(e.target.value); setCursor(undefined); }} />
+          <input placeholder={tr('Taşıyıcı…', 'Carrier…', 'Frachtführer…')} value={carrierFilter} onChange={e => { setCarrierFilter(e.target.value); setCursor(undefined); }} />
+          <input placeholder={tr('Koridor…', 'Corridor…', 'Korridor…')} value={corridorFilter} onChange={e => { setCorridorFilter(e.target.value); setCursor(undefined); }} />
         </div>
       </div>
       <div className="fc-notice fc-notice-info">{labels.goodsValueNote}</div>
+      {linkMsg && <p className="fc-notice fc-notice-info" role="status">{linkMsg}</p>}
+      {(upsertMut.error || reconcileMut.error) && (
+        <p role="alert">{(upsertMut.error ?? reconcileMut.error)?.message}</p>
+      )}
       {shipments.isPending && <p>{labels.loading}</p>}
       {shipments.error && <p role="alert">{shipments.error.message}</p>}
       {!shipments.isPending && !shipments.data?.items.length && <p className="fc-empty-inline">{labels.emptyRecords}</p>}
@@ -254,15 +308,16 @@ export function ShipperShipmentsSection({
           <table className="fc-table">
             <thead>
               <tr>
-                <th>Tarih</th>
-                <th>Koridor</th>
-                <th>Taşıyıcı</th>
-                <th className="fc-num">Anlaşılan</th>
-                <th className="fc-num">Faturalanan</th>
-                <th className="fc-num">Fark</th>
-                <th className="fc-num">Maliyet/Ton</th>
-                <th className="fc-num">Marj</th>
+                <th>{tr('Tarih', 'Date', 'Datum')}</th>
+                <th>{tr('Koridor', 'Corridor', 'Korridor')}</th>
+                <th>{tr('Taşıyıcı', 'Carrier', 'Frachtführer')}</th>
+                <th className="fc-num">{tr('Anlaşılan', 'Agreed', 'Vereinbart')}</th>
+                <th className="fc-num">{tr('Faturalanan', 'Invoiced', 'Fakturiert')}</th>
+                <th className="fc-num">{tr('Fark', 'Variance', 'Abweichung')}</th>
+                <th className="fc-num">{tr('Maliyet/Ton', 'Cost/Tonne', 'Kosten/Tonne')}</th>
+                <th className="fc-num">{tr('Marj', 'Margin', 'Marge')}</th>
                 <th>{labels.status}</th>
+                {ctx.canWriteCost && <th>{labels.actions}</th>}
               </tr>
             </thead>
             <tbody>
@@ -281,11 +336,70 @@ export function ShipperShipmentsSection({
                       : <StatusBadge tone="neutral">UNAVAILABLE</StatusBadge>}
                   </td>
                   <td><StatusBadge tone={s.status === 'DISPUTED' || s.costStatus === 'AMBIGUOUS_BOOKING' || s.costStatus === 'TAX_BASIS_MISMATCH' ? 'danger' : s.status === 'RECONCILED' ? 'success' : 'info'}>{s.costStatus && s.costStatus !== 'FULL' ? `${s.status} · ${s.costStatus}` : s.status}</StatusBadge></td>
+                  {ctx.canWriteCost && (
+                    <td>
+                      {s.status !== 'RECONCILED' && (
+                        <Button
+                          className="secondary"
+                          type="button"
+                          onClick={() => {
+                            setLinkingId(linkingId === s.id ? null : s.id);
+                            setLinkFreightId(s.freightId);
+                            setLinkAgreed(s.agreedAmount);
+                            setLinkCarrier(s.carrierName === 'Taşıyıcı atanmadı' ? '' : s.carrierName);
+                            setLinkInvoiceId(s.invoiceId ?? '');
+                            setLinkCorrType('');
+                            setLinkCorrInvId('');
+                          }}
+                        >
+                          {tr('Fatura Bağla', 'Link Invoice', 'Rechnung verknüpfen')}
+                        </Button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {linkingId && ctx.canWriteCost && (
+        <form
+          className="private-panel fc-form-grid"
+          style={{ marginTop: 10 }}
+          onSubmit={e => { e.preventDefault(); upsertMut.mutate(); }}
+        >
+          <FormField label={tr('Taşıyıcı Adı', 'Carrier Name', 'Frachtführername')}>
+            <input value={linkCarrier} onChange={e => setLinkCarrier(e.target.value)} />
+          </FormField>
+          <FormField label={tr('Anlaşılan Tutar', 'Agreed Amount', 'Vereinbarter Betrag')}>
+            <input value={linkAgreed} onChange={e => setLinkAgreed(e.target.value)} />
+          </FormField>
+          <FormField label={tr('Fatura ID (DocumentInvoice)', 'Invoice ID', 'Rechnungs-ID')}>
+            <input value={linkInvoiceId} onChange={e => setLinkInvoiceId(e.target.value)} placeholder="UUID" />
+          </FormField>
+          <FormField label={tr('Düzeltme Tipi', 'Correction Type', 'Korrekturart')}>
+            <select value={linkCorrType} onChange={e => setLinkCorrType(e.target.value as typeof linkCorrType)}>
+              <option value="">{tr('Yok', 'None', 'Keine')}</option>
+              <option value="CREDIT_NOTE">CREDIT_NOTE</option>
+              <option value="REPLACEMENT_INVOICE">REPLACEMENT_INVOICE</option>
+            </select>
+          </FormField>
+          {linkCorrType && (
+            <FormField label={tr('Düzeltme Faturası ID', 'Correction Invoice ID', 'Korrekturrechnungs-ID')}>
+              <input value={linkCorrInvId} onChange={e => setLinkCorrInvId(e.target.value)} placeholder="UUID" />
+            </FormField>
+          )}
+          <div className="private-actions">
+            <Button type="submit" disabled={upsertMut.isPending}>{labels.save}</Button>
+            {ctx.canCorrect && linkInvoiceId.trim() && (
+              <Button className="secondary" type="button" disabled={reconcileMut.isPending} onClick={() => reconcileMut.mutate(linkingId)}>
+                {tr('Mutabakatı Kapat', 'Reconcile', 'Abstimmen')}
+              </Button>
+            )}
+            <Button className="secondary" type="button" onClick={() => setLinkingId(null)}>{labels.cancel}</Button>
+          </div>
+        </form>
       )}
       {shipments.data?.nextCursor && (
         <Button className="secondary" onClick={() => setCursor(shipments.data!.nextCursor!)}>{labels.loadMore}</Button>
@@ -305,7 +419,7 @@ export function ShipperBudgetsSection({
 }) {
   const request = useWorkspaceRequest();
   const client = useQueryClient();
-  const { labels, locale } = useFinanceCenterCopy();
+  const { labels, locale, tr } = useFinanceCenterCopy();
 
   const [scopeKind, setScopeKind] = useState<'SHIPPER_FREIGHT' | 'CARRIER_OPEX' | 'CORRIDOR' | 'CARRIER'>('SHIPPER_FREIGHT');
   const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
@@ -348,7 +462,7 @@ export function ShipperBudgetsSection({
       setBudgetAmount('');
       setCorridorKey('');
       setCarrierOrgKey('');
-      setFeedback('Bütçe oluşturuldu.');
+      setFeedback(tr('Bütçe oluşturuldu.', 'Budget created.', 'Budget erstellt.'));
       await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
     },
   });
@@ -362,7 +476,7 @@ export function ShipperBudgetsSection({
       }),
     onSuccess: async () => {
       setEditingId(null);
-      setFeedback('Bütçe güncellendi.');
+      setFeedback(tr('Bütçe güncellendi.', 'Budget updated.', 'Budget aktualisiert.'));
       await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
     },
   });
@@ -375,7 +489,7 @@ export function ShipperBudgetsSection({
         body: { archive: true },
       }),
     onSuccess: async () => {
-      setFeedback('Bütçe arşivlendi.');
+      setFeedback(tr('Bütçe arşivlendi.', 'Budget archived.', 'Budget archiviert.'));
       await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
     },
   });
@@ -385,25 +499,25 @@ export function ShipperBudgetsSection({
       {feedback && <p className="fc-notice fc-notice-info" role="status">{feedback}</p>}
       {ctx.canWriteProfile && (
         <section className="private-panel" style={{ display: 'grid', gap: 10 }}>
-          <h3>Yeni Bütçe Tanımı</h3>
+          <h3>{tr('Yeni Bütçe Tanımı', 'New Budget', 'Neues Budget')}</h3>
           <form className="fc-form-grid" onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}>
-            <FormField label="Kapsam">
+            <FormField label={tr('Kapsam', 'Scope', 'Bereich')}>
               <select value={scopeKind} onChange={e => setScopeKind(e.target.value as typeof scopeKind)}>
-                <option value="SHIPPER_FREIGHT">Aylık Lojistik</option>
-                <option value="CORRIDOR">Koridor Bazlı</option>
-                <option value="CARRIER">Taşıyıcı Bazlı</option>
-                <option value="CARRIER_OPEX">Filo Gider Bütçesi</option>
+                <option value="SHIPPER_FREIGHT">{tr('Aylık Lojistik', 'Monthly Freight', 'Monatliche Fracht')}</option>
+                <option value="CORRIDOR">{tr('Koridor Bazlı', 'Corridor', 'Korridor')}</option>
+                <option value="CARRIER">{tr('Taşıyıcı Bazlı', 'Carrier', 'Frachtführer')}</option>
+                <option value="CARRIER_OPEX">{tr('Filo Gider Bütçesi', 'Fleet OpEx', 'Flotten-OpEx')}</option>
               </select>
             </FormField>
             <FormField label={labels.period}><input type="month" required value={period} onChange={e => setPeriod(e.target.value)} /></FormField>
             {scopeKind === 'CORRIDOR' && (
-              <FormField label="Koridor"><input required value={corridorKey} onChange={e => setCorridorKey(e.target.value)} placeholder="Istanbul → Berlin" /></FormField>
+              <FormField label={tr('Koridor', 'Corridor', 'Korridor')}><input required value={corridorKey} onChange={e => setCorridorKey(e.target.value)} placeholder="Istanbul → Berlin" /></FormField>
             )}
             {scopeKind === 'CARRIER' && (
-              <FormField label="Taşıyıcı Anahtarı"><input required value={carrierOrgKey} onChange={e => setCarrierOrgKey(e.target.value)} /></FormField>
+              <FormField label={tr('Taşıyıcı Anahtarı', 'Carrier Key', 'Frachtführerschlüssel')}><input required value={carrierOrgKey} onChange={e => setCarrierOrgKey(e.target.value)} /></FormField>
             )}
-            <FormField label="Bütçe Tutarı"><input required value={budgetAmount} onChange={e => setBudgetAmount(e.target.value)} placeholder="150000.00" /></FormField>
-            <FormField label="Uyarı Eşiği (%)"><input type="number" min={1} max={200} value={threshold} onChange={e => setThreshold(e.target.value)} /></FormField>
+            <FormField label={tr('Bütçe Tutarı', 'Budget Amount', 'Budgetbetrag')}><input required value={budgetAmount} onChange={e => setBudgetAmount(e.target.value)} placeholder="150000.00" /></FormField>
+            <FormField label={tr('Uyarı Eşiği (%)', 'Alert Threshold (%)', 'Warnschwelle (%)')}><input type="number" min={1} max={200} value={threshold} onChange={e => setThreshold(e.target.value)} /></FormField>
             <Button type="submit" disabled={createMutation.isPending}>{labels.save}</Button>
           </form>
           {createMutation.error && <p role="alert">{createMutation.error.message}</p>}
@@ -411,7 +525,7 @@ export function ShipperBudgetsSection({
       )}
 
       <section className="private-panel" style={{ display: 'grid', gap: 10 }}>
-        <h3>Aktif Bütçeler & Gerçekleşme</h3>
+        <h3>{tr('Aktif Bütçeler & Gerçekleşme', 'Active Budgets & Actuals', 'Aktive Budgets & Ist-Werte')}</h3>
         {budgets.isPending && <p>{labels.loading}</p>}
         {!budgets.isPending && !budgets.data?.length && <p className="fc-empty-inline">{labels.emptyRecords}</p>}
         {budgets.data?.map(b => {
@@ -428,7 +542,7 @@ export function ShipperBudgetsSection({
               </div>
               <div className="fc-aging-head">
                 <small>
-                  Plan: <strong>{formatMoney(b.budgetAmount, b.currency, locale)}</strong> · Fiili: <strong>{formatMoney(b.actualAmount, b.currency, locale)}</strong>{b.committedAmount && Number(b.committedAmount) > 0 ? <> · Taahhüt: <strong>{formatMoney(b.committedAmount, b.currency, locale)}</strong></> : null} · Sapma: <strong>{formatMoney(b.varianceAmount, b.currency, locale)}</strong>
+                  Plan: <strong>{formatMoney(b.budgetAmount, b.currency, locale)}</strong> · {tr('Fiili', 'Actual', 'Ist')}: <strong>{formatMoney(b.actualAmount, b.currency, locale)}</strong>{b.committedAmount && Number(b.committedAmount) > 0 ? <> · {tr('Taahhüt', 'Committed', 'Gebunden')}: <strong>{formatMoney(b.committedAmount, b.currency, locale)}</strong></> : null} · {tr('Sapma', 'Variance', 'Abweichung')}: <strong>{formatMoney(b.varianceAmount, b.currency, locale)}</strong>
                 </small>
                 {ctx.canWriteProfile && (
                   <div className="private-actions">

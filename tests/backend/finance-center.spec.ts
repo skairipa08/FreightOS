@@ -124,6 +124,26 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
   expect(invRes.status()).toBe(201);
   const invoice = await invRes.json();
 
+  // Also upload a credit-note PDF document before visiting Finance so React Query lists it cleanly
+  const cnDocCreate = await page.request.post('/api/v1/documents', {
+    headers: { Origin: origin, 'X-Organization-Id': carrierOrgId },
+    data: {
+      category: 'INVOICE',
+      title: 'E2E Alacak Dekontu 200',
+      originalFileName: 'e2e-cn.pdf',
+      mimeType: 'application/pdf',
+      containsPersonalData: false,
+      links: [],
+    },
+  });
+  expect(cnDocCreate.status()).toBe(201);
+  const cnDocJson = await cnDocCreate.json();
+  const cnUpRes = await page.request.post(cnDocJson.uploadPath, {
+    headers: { Origin: origin, 'X-Organization-Id': carrierOrgId, 'Content-Type': 'application/pdf' },
+    data: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n% CN-200\ntrailer<<>>\n%%EOF\n'),
+  });
+  expect(cnUpRes.status()).toBe(200);
+
   const seenRequests: string[] = [];
   page.on('response', res => {
     if (res.url().includes('/api/v1/finance/')) {
@@ -179,7 +199,44 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
   expect((await revPatch).status()).toBe(200);
   await expect(ledger).toContainText('TERSLENDİ');
   await expect(ledger).toContainText('Mükerrer banka girişi');
+
+  // Create a real 200.00 EUR Credit Note via UI on the 1,200.00 invoice -> 1,000.00 outstanding, then pay 450.00 -> 550.00!
+  const cnForm = main.locator('form').filter({ hasText: 'Alacak Dekontu (Credit Note)' }).first();
+  await cnForm.locator('select[name="documentId"]').selectOption(cnDocJson.document.id);
+  await cnForm.locator('select[name="invoiceMode"]').selectOption('CREDIT_NOTE');
+  await cnForm.locator('select[name="originalInvoiceId"]').selectOption(invoice.id);
+  await cnForm.locator('input[name="issuerName"]').fill('E2E Tedarikçi GmbH');
+  await cnForm.locator('input[name="invoiceNumber"]').fill('E2E-CN-001');
+  await cnForm.locator('input[name="invoiceDate"]').fill('2026-12-10');
+  await cnForm.locator('select[name="currency"]').selectOption('EUR');
+  await cnForm.locator('input[name="netAmount"]').fill('200.00');
+  await cnForm.locator('input[name="taxAmount"]').fill('0.00');
+  await cnForm.locator('input[name="grossAmount"]').fill('200.00');
+  const cnPost = page.waitForResponse(r => r.url().endsWith('/finance/invoices/reconcile') && r.request().method() === 'POST');
+  await cnForm.locator('button[type="submit"]').click();
+  expect((await cnPost).status()).toBe(201);
+  await expect(main.getByText('ALACAK DEKONTU', { exact: true })).toBeVisible();
+  await expect(main.getByText('Kalan: 1000.00 EUR', { exact: false })).toBeVisible();
+
+  // Pay 450.00 EUR on corrected 1,000.00 EUR invoice -> 550.00 EUR outstanding!
+  await main.getByRole('button', { name: 'Ödeme Kaydet', exact: true }).first().click();
+  const payDialog2 = page.getByRole('dialog');
+  await payDialog2.locator('input[name="paymentAmount"]').fill('450.00');
+  await payDialog2.locator('input[name="paidOn"]').fill('2026-12-14');
+  const payPost2 = page.waitForResponse(r => r.url().endsWith(`/finance/invoices/${invoice.id}/payments`) && r.request().method() === 'POST');
+  await payDialog2.getByRole('button', { name: 'Ödeme Kaydet', exact: true }).click();
+  expect((await payPost2).status()).toBe(200);
+  await expect(main.getByText('Kalan: 550.00 EUR', { exact: false })).toBeVisible();
   await shot(page, 'payment-ledger-dark-1440x900');
+
+  // Verify Documents Workspace exposes real financial verification metadata inputs!
+  await page.goto(`/private-workspace?organization=${carrierOrgId}&view=documents`);
+  const docRow = main.getByRole('row').filter({ hasText: 'E2E Fatura Belgesi' }).first();
+  await expect(docRow).toBeVisible();
+  await docRow.getByRole('button', { name: 'Detaylar', exact: true }).click();
+  await expect(page.getByTestId('doc-financial-verify-fields')).toBeVisible();
+  await shot(page, 'document-financial-verify-1440x900');
+  await page.goto(`/private-workspace?organization=${carrierOrgId}&view=finance`);
 
   // 3) Value Ledger tab — verify live monthly-roi call
   const roiPromise = page.waitForResponse(
@@ -277,7 +334,7 @@ test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger re
     // Open invoices tab -> history IS readable, mutating controls MUST be hidden!
     await accMain.getByRole('navigation', { name: 'Finans' }).getByRole('button', { name: 'Faturalar & Mutabakat', exact: true }).click();
     await expect(accMain.getByText('E2E Tedarikçi GmbH · #E2E-PAY-001')).toBeVisible();
-    await accMain.getByRole('button', { name: 'Ödeme geçmişi', exact: true }).click();
+    await accMain.getByRole('listitem').filter({ hasText: '#E2E-PAY-001' }).getByRole('button', { name: 'Ödeme geçmişi', exact: true }).click();
     await expect(accMain.getByTestId(`invoice-payments-ledger-${invoice.id}`)).toContainText('TERSLENDİ');
     await expect(accMain.getByRole('button', { name: 'Ödeme Kaydet', exact: true })).toHaveCount(0);
     await expect(accMain.getByRole('button', { name: 'Faturayı İptal Et (VOID)', exact: true })).toHaveCount(0);

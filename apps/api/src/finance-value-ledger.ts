@@ -895,6 +895,55 @@ export class FinanceValueLedgerService {
         }
       }
 
+      // Prevent overlapping VERIFIED benefits across BOOKING, INVOICE and MANUAL_EVIDENCE for the same economic transaction!
+      if (current.sourceKind === 'BOOKING' || current.sourceKind === 'INVOICE' || current.sourceKind === 'MANUAL_EVIDENCE') {
+        const scMatches = await tx.financeShipmentCost.findMany({
+          where: {
+            organizationId,
+            OR: [
+              ...(current.sourceKind === 'BOOKING' ? [{ bookingId: current.sourceId }] : []),
+              ...(current.sourceKind === 'INVOICE' || current.sourceKind === 'MANUAL_EVIDENCE'
+                ? [{ invoiceId: current.sourceId }, { correctionInvoiceId: current.sourceId }]
+                : []),
+            ],
+          },
+          select: { id: true, bookingId: true, invoiceId: true, correctionInvoiceId: true },
+        });
+        if (scMatches.length > 0) {
+          const overlapConds: Prisma.ValueLedgerEventWhereInput[] = [];
+          for (const sc of scMatches) {
+            if (sc.bookingId) overlapConds.push({ sourceKind: 'BOOKING', sourceId: sc.bookingId });
+            if (sc.invoiceId) {
+              overlapConds.push({ sourceKind: 'INVOICE', sourceId: sc.invoiceId });
+              overlapConds.push({ sourceKind: 'MANUAL_EVIDENCE', sourceId: sc.invoiceId });
+              overlapConds.push({ baselineSource: { path: ['evidenceInvoiceId'], equals: sc.invoiceId } });
+            }
+            if (sc.correctionInvoiceId) {
+              overlapConds.push({ sourceKind: 'INVOICE', sourceId: sc.correctionInvoiceId });
+              overlapConds.push({ baselineSource: { path: ['correctionInvoiceId'], equals: sc.correctionInvoiceId } });
+            }
+          }
+          if (overlapConds.length > 0) {
+            const overlapping = await tx.valueLedgerEvent.findFirst({
+              where: {
+                organizationId,
+                id: { not: current.id },
+                reversedAt: null,
+                confidence: 'VERIFIED',
+                OR: overlapConds,
+              },
+              select: { id: true, sourceKind: true, sourceId: true },
+            });
+            if (overlapping) {
+              operationConflict(
+                'OVERLAPPING_VALUE_EVENT',
+                'Bu gönderi/fatura işlemi için zaten doğrulanmış bir Value Ledger kaydı bulunuyor (çift sayım engeli).',
+              );
+            }
+          }
+        }
+      }
+
       const nextKind = current.eventKind === 'ESTIMATED_IMPACT' ? 'VERIFIED_SAVING' : current.eventKind;
       const updated = await tx.valueLedgerEvent.update({
         where: { id: current.id },
@@ -1143,6 +1192,142 @@ export class FinanceValueLedgerService {
     };
     const extraWarnings: string[] = [];
     const seenCanonicalSources = new Set<string>();
+    const seenShipmentCosts = new Set<string>();
+
+    // Live-revalidate supporting evidence for all active VERIFIED events before aggregating ROI totals!
+    const verifiedActive = events.filter(e => !e.reversedAt && e.confidence === 'VERIFIED');
+    const [refInvoices, refShipmentCosts, refDisputes, refPilots] = verifiedActive.length > 0
+      ? await Promise.all([
+          this.store.db.documentInvoice.findMany({
+            where: { organizationId },
+            select: { id: true, status: true, direction: true, isCreditNote: true, originalInvoiceId: true },
+          }),
+          this.store.db.financeShipmentCost.findMany({
+            where: { organizationId },
+            include: {
+              baselineDocument: { select: { id: true, status: true, verificationStatus: true, verifiedAmount: true, verifiedCurrency: true, verifiedTaxBasis: true } },
+              correctionDocument: { select: { id: true, status: true, verificationStatus: true, verifiedAmount: true, verifiedCurrency: true, verifiedTaxBasis: true } },
+            },
+          }),
+          this.store.db.waitDisputeCase.findMany({
+            where: { organizationId, id: { in: verifiedActive.filter(e => e.sourceKind === 'WAIT_DISPUTE').map(e => e.sourceId) } },
+            select: { id: true, status: true, linkedFinanceEntry: { select: { id: true, reversedAt: true, kind: true } } },
+          }),
+          this.store.db.pilotDecisionRecord.findMany({
+            where: { organizationId, id: { in: verifiedActive.filter(e => e.sourceKind === 'PILOT_DECISION').map(e => e.sourceId) } },
+            select: { id: true, outcome: true, linkedTripId: true },
+          }),
+        ])
+      : [[], [], [], []];
+
+    const invById = new Map(refInvoices.map(i => [i.id, i]));
+    const scByBookingId = new Map<string, (typeof refShipmentCosts)[number]>();
+    const scByInvoiceId = new Map<string, (typeof refShipmentCosts)[number]>();
+    for (const sc of refShipmentCosts) {
+      if (sc.bookingId) scByBookingId.set(sc.bookingId, sc);
+      if (sc.invoiceId) scByInvoiceId.set(sc.invoiceId, sc);
+      if (sc.correctionInvoiceId) scByInvoiceId.set(sc.correctionInvoiceId, sc);
+    }
+    const disputeById = new Map(refDisputes.map(d => [d.id, d]));
+    const pilotById = new Map(refPilots.map(p => [p.id, p]));
+    const billingById = new Map(billingPayments.map(bp => [bp.id, bp]));
+
+    const pilotTripIds = [...new Set(refPilots.map(p => p.linkedTripId).filter((x): x is string => Boolean(x)))];
+    const [pilotRecons, pilotEntries] = pilotTripIds.length > 0
+      ? await Promise.all([
+          this.store.db.financeReconciliation.findMany({
+            where: { organizationId, tripId: { in: pilotTripIds } },
+            orderBy: [{ createdAt: 'desc' }],
+            select: { tripId: true, details: true },
+          }),
+          this.store.db.financeEntry.findMany({
+            where: { organizationId, tripId: { in: pilotTripIds } },
+            select: { tripId: true, id: true, kind: true, currency: true, amount: true, reversedAt: true },
+          }),
+        ])
+      : [[], []];
+
+    const latestReconByTrip = new Map<string, (typeof pilotRecons)[number]>();
+    for (const r of pilotRecons) {
+      if (!latestReconByTrip.has(r.tripId)) latestReconByTrip.set(r.tripId, r);
+    }
+    const entriesByTrip = new Map<string, (typeof pilotEntries)[number][]>();
+    for (const en of pilotEntries) {
+      const list = entriesByTrip.get(en.tripId) ?? [];
+      list.push(en);
+      entriesByTrip.set(en.tripId, list);
+    }
+
+    const isDocStillValid = (d: { status: string; verificationStatus: string; verifiedAmount: Prisma.Decimal | null; verifiedCurrency: string | null; verifiedTaxBasis: string | null } | null) =>
+      Boolean(d && d.status === 'ACTIVE' && d.verificationStatus === 'VERIFIED' && d.verifiedAmount !== null && d.verifiedCurrency && d.verifiedTaxBasis);
+
+    const isVerifiedEventEvidenceValid = (e: (typeof events)[number]): boolean => {
+      const bs = (e.baselineSource ?? {}) as Record<string, unknown>;
+      switch (e.sourceKind) {
+        case 'BILLING_ENTRY': {
+          const bp = billingById.get(e.sourceId);
+          return Boolean(bp && e.eventKind === 'PLATFORM_FEE_COST');
+        }
+        case 'WAIT_DISPUTE': {
+          const d = disputeById.get(e.sourceId);
+          return Boolean(d && d.linkedFinanceEntry && d.linkedFinanceEntry.reversedAt === null && d.linkedFinanceEntry.kind === 'REVENUE');
+        }
+        case 'INVOICE': {
+          const inv = invById.get(e.sourceId);
+          const sc = scByInvoiceId.get(e.sourceId);
+          if (!inv || !sc || sc.status !== 'RECONCILED') return false;
+          if (inv.status === 'VOIDED') {
+            const replId = typeof bs.correctionInvoiceId === 'string' ? bs.correctionInvoiceId : sc.correctionInvoiceId;
+            const repl = replId ? invById.get(replId) : null;
+            return Boolean(repl && repl.status === 'ACTIVE' && repl.originalInvoiceId === inv.id && !repl.isCreditNote);
+          }
+          if (inv.status !== 'ACTIVE') return false;
+          if (sc.correctionType === 'CREDIT_NOTE' && sc.correctionInvoiceId) {
+            const cn = invById.get(sc.correctionInvoiceId);
+            return Boolean(cn && cn.status === 'ACTIVE' && cn.isCreditNote && cn.originalInvoiceId === inv.id);
+          }
+          if (sc.correctionDocumentId) {
+            return isDocStillValid(sc.correctionDocument);
+          }
+          return false;
+        }
+        case 'BOOKING': {
+          const sc = scByBookingId.get(e.sourceId);
+          if (!sc || sc.status !== 'RECONCILED' || !sc.invoiceId) return false;
+          if (!isDocStillValid(sc.baselineDocument)) return false;
+          const inv = invById.get(sc.invoiceId);
+          if (!inv) return false;
+          if (inv.status === 'VOIDED') {
+            const repl = sc.correctionInvoiceId ? invById.get(sc.correctionInvoiceId) : null;
+            return Boolean(repl && repl.status === 'ACTIVE' && repl.originalInvoiceId === inv.id && !repl.isCreditNote);
+          }
+          if (inv.status !== 'ACTIVE') return false;
+          if (sc.correctionType === 'CREDIT_NOTE' && sc.correctionInvoiceId) {
+            const cn = invById.get(sc.correctionInvoiceId);
+            return Boolean(cn && cn.status === 'ACTIVE' && cn.isCreditNote && cn.originalInvoiceId === inv.id);
+          }
+          return true;
+        }
+        case 'MANUAL_EVIDENCE': {
+          const invId = typeof bs.evidenceInvoiceId === 'string' ? bs.evidenceInvoiceId : e.sourceId;
+          const inv = invById.get(invId);
+          const sc = scByInvoiceId.get(invId);
+          if (!inv || inv.status !== 'ACTIVE' || !sc || sc.status !== 'RECONCILED') return false;
+          return isDocStillValid(sc.baselineDocument);
+        }
+        case 'PILOT_DECISION': {
+          const pd = pilotById.get(e.sourceId);
+          if (!pd || !pd.outcome || !pd.linkedTripId) return false;
+          const recon = latestReconByTrip.get(pd.linkedTripId);
+          const sig = ((recon?.details ?? {}) as { signature?: string }).signature;
+          if (!sig) return false;
+          return sig === entrySignature(entriesByTrip.get(pd.linkedTripId) ?? []);
+        }
+        default:
+          return false;
+      }
+    };
+
     const convertedEvents = [];
     for (const e of events) {
       if (!e.reversedAt) {
@@ -1153,6 +1338,25 @@ export class FinanceValueLedgerService {
         if (seenCanonicalSources.has(canonical)) {
           extraWarnings.push('DUPLICATE_VALUE_EVENT_EXCLUDED');
           continue; // Never delete historical records; exclude duplicate from ROI totals!
+        }
+        // Revalidate current supporting evidence for stored VERIFIED events!
+        if (e.confidence === 'VERIFIED' && !isVerifiedEventEvidenceValid(e)) {
+          extraWarnings.push('STALE_VERIFIED_VALUE_EVENT_EXCLUDED');
+          continue;
+        }
+        // Prevent cross-source overlap across BOOKING, INVOICE and MANUAL_EVIDENCE sharing one FinanceShipmentCost!
+        if (e.confidence === 'VERIFIED' && (e.sourceKind === 'BOOKING' || e.sourceKind === 'INVOICE' || e.sourceKind === 'MANUAL_EVIDENCE')) {
+          const sc =
+            e.sourceKind === 'BOOKING'
+              ? scByBookingId.get(e.sourceId)
+              : scByInvoiceId.get(typeof bs.evidenceInvoiceId === 'string' ? bs.evidenceInvoiceId : e.sourceId);
+          if (sc) {
+            if (seenShipmentCosts.has(sc.id)) {
+              extraWarnings.push('OVERLAPPING_VALUE_EVENT_EXCLUDED');
+              continue;
+            }
+            seenShipmentCosts.add(sc.id);
+          }
         }
         seenCanonicalSources.add(canonical);
       }

@@ -38,6 +38,7 @@ import { z } from 'zod';
 import { AuditLogs } from './audit-logs';
 import { OrganizationAccess, permits } from './authorization';
 import { auditTripMetrics, decimal, money } from './cpie';
+import { computeCorrectedInvoiceBalance } from './finance-evidence-rules';
 import { computeDriverWaitingIntervals } from './driver-portal';
 import { buildFinanceExcelBuffer, buildFinancePdfBuffer } from './finance-export';
 import { FinanceFxResolver } from './finance-fx';
@@ -199,9 +200,10 @@ export class FinanceFleetService {
         include: { payments: { where: { reversedAt: null } }, customer: { select: { id: true, name: true } } },
       }),
       this.store.db.documentInvoice.findMany({
-        where: { organizationId, status: 'ACTIVE' },
+        where: { organizationId },
         select: {
           id: true,
+          status: true,
           direction: true,
           issuerName: true,
           invoiceNumber: true,
@@ -212,6 +214,8 @@ export class FinanceFleetService {
           grossAmount: true,
           paidAmount: true,
           paymentStatus: true,
+          originalInvoiceId: true,
+          isCreditNote: true,
         },
       }),
       this.store.db.documentInvoicePayment.findMany({
@@ -504,6 +508,7 @@ export class FinanceFleetService {
     let unresolvedHistoricalCount = 0;
     let missingDueDateCount = 0;
     const undatedByCurrencyMap = new Map<string, { currency: Currency; direction: 'RECEIVABLE' | 'PAYABLE'; amount: Dec }>();
+    const activeCreditNotes = invoices.filter(i => i.status === 'ACTIVE' && i.isCreditNote);
     const payableAgingEntries = [];
     for (const inv of invoices) {
       const isDuplicateReceivable = inv.direction === 'RECEIVABLE' && (
@@ -519,26 +524,8 @@ export class FinanceFleetService {
       const datedSum = datedPayments.reduce((s, p) => s.add(p.amount.toString()), D_ZERO);
       const paidAmt = decimal(inv.paidAmount.toString());
       const undatedDiff = paidAmt.gt(datedSum) ? paidAmt.sub(datedSum) : D_ZERO;
-      const outstanding = decimal(inv.grossAmount.toString()).sub(paidAmt);
 
-      // NEVER convert undated historical payments using today's FX rate!
-      if (undatedDiff.gt(0)) {
-        warnings.add('HISTORICAL_INVOICE_PAYMENT_DATE_UNKNOWN');
-        unresolvedHistoricalCount += 1;
-        const bcKey = `${inv.direction}:${inv.currency}`;
-        const prev = undatedByCurrencyMap.get(bcKey);
-        if (prev) prev.amount = prev.amount.add(undatedDiff);
-        else undatedByCurrencyMap.set(bcKey, { currency: inv.currency as Currency, direction: inv.direction as 'RECEIVABLE' | 'PAYABLE', amount: undatedDiff });
-
-        if (inv.currency === targetCurrency) {
-          if (inv.direction === 'PAYABLE') undatedHistoricalCashPaid = undatedHistoricalCashPaid.add(undatedDiff);
-          else undatedHistoricalCashCollected = undatedHistoricalCashCollected.add(undatedDiff);
-        } else {
-          warnings.add('UNDATED_HISTORICAL_FX_UNAVAILABLE');
-          unconvertedCurrencies.add(inv.currency);
-        }
-      }
-
+      // Always preserve ACTUAL historical cash movements even if the invoice is later VOIDED or corrected!
       for (const p of datedPayments) {
         const payDay = p.paidOn.toISOString().slice(0, 10);
         if (payDay < fromDate || payDay > toDate) continue;
@@ -556,6 +543,29 @@ export class FinanceFleetService {
           cashInByPeriod.set(per, (cashInByPeriod.get(per) ?? D_ZERO).add(conv.value));
         }
       }
+
+      // NEVER convert undated historical payments using today's FX rate!
+      if (!inv.isCreditNote && undatedDiff.gt(0)) {
+        warnings.add('HISTORICAL_INVOICE_PAYMENT_DATE_UNKNOWN');
+        unresolvedHistoricalCount += 1;
+        const bcKey = `${inv.direction}:${inv.currency}`;
+        const prev = undatedByCurrencyMap.get(bcKey);
+        if (prev) prev.amount = prev.amount.add(undatedDiff);
+        else undatedByCurrencyMap.set(bcKey, { currency: inv.currency as Currency, direction: inv.direction as 'RECEIVABLE' | 'PAYABLE', amount: undatedDiff });
+
+        if (inv.currency === targetCurrency) {
+          if (inv.direction === 'PAYABLE') undatedHistoricalCashPaid = undatedHistoricalCashPaid.add(undatedDiff);
+          else undatedHistoricalCashCollected = undatedHistoricalCashCollected.add(undatedDiff);
+        } else {
+          warnings.add('UNDATED_HISTORICAL_FX_UNAVAILABLE');
+          unconvertedCurrencies.add(inv.currency);
+        }
+      }
+
+      // Authoritative corrected balance: credit notes reduce original invoice liability and NEVER add extra payables!
+      // Credit notes are NEVER treated as cash refunds without an actual refund transaction.
+      const balance = computeCorrectedInvoiceBalance(inv, activeCreditNotes, datedSum);
+      const outstanding = balance.outstanding;
 
       if (outstanding.gt(0)) {
         if (!inv.dueDate) {

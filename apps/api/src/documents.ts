@@ -49,6 +49,7 @@ import {
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditLogs } from './audit-logs';
 import { decimal } from './cpie';
+import { reverseValueLedgerEventsForDocument } from './finance-evidence-rules';
 import { recordMeterEvent } from './unit-economics';
 import { CONFIG, type Config } from './config';
 import type { ApiRequest } from './http';
@@ -741,6 +742,16 @@ export class DocumentsService {
           },
         });
 
+        await reverseValueLedgerEventsForDocument(
+          tx,
+          organizationId,
+          documentId,
+          scope.userId,
+          'DOCUMENT_VERSION_SUPERSEDED',
+          async evId => {
+            await this.audit.record(request, 'VALUE_EVENT_REVERSED', { resourceId: evId }, tx);
+          },
+        );
         await this.audit.record(request, 'DOCUMENT_UPLOADED', { resourceId: documentId }, tx);
         await recordMeterEvent(tx, {
           idempotencyKey: `storage:${organizationId}:${versionId}`,
@@ -853,6 +864,19 @@ export class DocumentsService {
         },
         include: { versions: { orderBy: { versionNumber: 'desc' } }, links: true, shares: true },
       });
+
+      if (doc.verificationStatus === 'VERIFIED' && input.verificationStatus !== 'VERIFIED') {
+        await reverseValueLedgerEventsForDocument(
+          tx,
+          organizationId,
+          doc.id,
+          request.scope!.userId,
+          `DOCUMENT_VERIFICATION_${input.verificationStatus}`,
+          async evId => {
+            await this.audit.record(request, 'VALUE_EVENT_REVERSED', { resourceId: evId }, tx);
+          },
+        );
+      }
 
       await this.audit.record(
         request,

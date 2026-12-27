@@ -132,6 +132,8 @@ export function ReconciliationDisputesPanel({
     },
   ]);
   const [invoiceFormError, setInvoiceFormError] = useState<string | null>(null);
+  const [invoiceMode, setInvoiceMode] = useState<'STANDARD' | 'CREDIT_NOTE' | 'REPLACEMENT_INVOICE'>('STANDARD');
+  const [selectedOrigInvoiceId, setSelectedOrigInvoiceId] = useState('');
   const [paymentDialogInvoice, setPaymentDialogInvoice] = useState<DocumentInvoiceView | null>(null);
   const [expandedPaymentsInvoiceId, setExpandedPaymentsInvoiceId] = useState<string | null>(null);
   const [reverseTarget, setReverseTarget] = useState<{ invoice: DocumentInvoiceView; payment: DocumentInvoicePaymentView } | null>(null);
@@ -175,6 +177,10 @@ export function ReconciliationDisputesPanel({
         }
       }
 
+      const isCreditNote = invoiceMode === 'CREDIT_NOTE';
+      const origId = invoiceMode === 'STANDARD' ? null : (String(form.get('originalInvoiceId') ?? '').trim() || selectedOrigInvoiceId || null);
+      const bookingId = String(form.get('bookingId') ?? '').trim() || null;
+
       return docsApi.createAndReconcileInvoice(organization.id, {
         requestKey: makeRequestKey(),
         documentId: String(form.get('documentId')),
@@ -188,12 +194,18 @@ export function ReconciliationDisputesPanel({
         netAmount,
         taxAmount,
         grossAmount,
+        originalInvoiceId: origId,
+        isCreditNote,
+        bookingId,
         allocations: normalizedAllocs,
       });
     },
     onSuccess: async () => {
+      setInvoiceMode('STANDARD');
+      setSelectedOrigInvoiceId('');
       await client.invalidateQueries({ queryKey: [...operationKey(userId, organization.id), 'invoices'] });
       await client.invalidateQueries({ queryKey: [...operationKey(userId, organization.id), 'invoice-comparison'] });
+      await client.invalidateQueries({ queryKey: ['private', userId, 'fc', organization.id] });
       setToast(tr('Fatura ve mutabakat kaydedildi.', 'Invoice & reconciliation saved.', 'Rechnung & Abgleich gespeichert.'));
     },
     onError: err => {
@@ -242,6 +254,7 @@ export function ReconciliationDisputesPanel({
       setVoidDialogInvoice(null);
       await client.invalidateQueries({ queryKey: [...operationKey(userId, organization.id), 'invoices'] });
       await client.invalidateQueries({ queryKey: [...operationKey(userId, organization.id), 'invoice-comparison'] });
+      await client.invalidateQueries({ queryKey: ['private', userId, 'fc', organization.id] });
       setToast(tr('Fatura iptal edildi ve bağlı defter kayıtları terslendi.', 'Invoice voided and linked ledger entries reversed.', 'Rechnung storniert und Buchungen umgekehrt.'));
     },
     onError: err => { if (err instanceof ApiError && err.status === 401) expire(); },
@@ -356,6 +369,46 @@ export function ReconciliationDisputesPanel({
                           <option key={doc.id} value={doc.id}>{doc.title} ({d(doc.category)})</option>
                         ))}
                       </select>
+                    </FormField>
+                    <FormField label={tr('Fatura Tipi', 'Invoice Type', 'Rechnungsart')}>
+                      <select
+                        name="invoiceMode"
+                        value={invoiceMode}
+                        onChange={e => {
+                          setInvoiceMode(e.target.value as typeof invoiceMode);
+                          setSelectedOrigInvoiceId('');
+                        }}
+                      >
+                        <option value="STANDARD">{tr('Standart Fatura', 'Standard Invoice', 'Standardrechnung')}</option>
+                        <option value="CREDIT_NOTE">{tr('Alacak Dekontu (Credit Note)', 'Credit Note', 'Gutschrift')}</option>
+                        <option value="REPLACEMENT_INVOICE">{tr('Yenileme Faturası (Replacement)', 'Replacement Invoice', 'Ersatzrechnung')}</option>
+                      </select>
+                    </FormField>
+                    {invoiceMode !== 'STANDARD' && (
+                      <FormField label={tr('Orijinal Fatura', 'Original Invoice', 'Originalrechnung')}>
+                        <select
+                          name="originalInvoiceId"
+                          required
+                          value={selectedOrigInvoiceId}
+                          onChange={e => setSelectedOrigInvoiceId(e.target.value)}
+                        >
+                          <option value="">{tr('Seçiniz', 'Select', 'Auswählen')}</option>
+                          {(invoicesQuery.data ?? [])
+                            .filter(i =>
+                              !i.isCreditNote &&
+                              !i.originalInvoiceId &&
+                              (invoiceMode === 'CREDIT_NOTE' ? i.status === 'ACTIVE' : i.status === 'VOIDED'),
+                            )
+                            .map(i => (
+                              <option key={i.id} value={i.id}>
+                                #{i.invoiceNumber} · {i.issuerName} · {i.grossAmount} {i.currency} ({i.taxBasis})
+                              </option>
+                            ))}
+                        </select>
+                      </FormField>
+                    )}
+                    <FormField label={tr('Rezervasyon ID (Opsiyonel)', 'Booking ID (Optional)', 'Buchungs-ID (Optional)')}>
+                      <input name="bookingId" placeholder="UUID" />
                     </FormField>
                     <FormField label={d('direction')}>
                       <select name="direction" defaultValue="PAYABLE">
@@ -518,14 +571,28 @@ export function ReconciliationDisputesPanel({
                             <p className="finance-meta">{inv.invoiceDate} · {d(inv.direction)} · {inv.taxBasis}</p>
                           </div>
                           <div className="docs-badge-row">
+                            {inv.isCreditNote && <StatusBadge>{tr('ALACAK DEKONTU', 'CREDIT NOTE', 'GUTSCHRIFT')}</StatusBadge>}
+                            {!inv.isCreditNote && inv.originalInvoiceId && <StatusBadge>{tr('YENİLEME', 'REPLACEMENT', 'ERSATZ')}</StatusBadge>}
                             <StatusBadge muted={inv.status !== 'ACTIVE'}>{labelOrKey(inv.status)}</StatusBadge>
-                            <StatusBadge muted={inv.paymentStatus !== 'PAID'}>{labelOrKey(inv.paymentStatus)}</StatusBadge>
+                            {!inv.isCreditNote && (
+                              <StatusBadge muted={inv.paymentStatus !== 'PAID'}>{labelOrKey(inv.paymentStatus)}</StatusBadge>
+                            )}
                           </div>
                         </div>
                         <p>
                           {d('netAmount')}: {inv.netAmount} · {d('taxAmount')}: {inv.taxAmount} ·{' '}
-                          <strong>{d('grossAmount')}: {inv.grossAmount} {inv.currency}</strong> ·{' '}
-                          {tr('Ödenen:', 'Paid:', 'Bezahlt:')} {inv.paidAmount} {inv.currency}
+                          <strong>{d('grossAmount')}: {inv.grossAmount} {inv.currency}</strong>
+                          {inv.creditedAmount && Number(inv.creditedAmount) > 0 && (
+                            <> · {tr('Alacak Dekontu:', 'Credited:', 'Gutschrift:')} −{inv.creditedAmount} {inv.currency}</>
+                          )}
+                          {!inv.isCreditNote && (
+                            <>
+                              {' '}· {tr('Ödenen:', 'Paid:', 'Bezahlt:')} {inv.paidAmount} {inv.currency}
+                              {inv.outstandingAmount !== undefined && (
+                                <> · {tr('Kalan:', 'Outstanding:', 'Offen:')} <strong>{inv.outstandingAmount} {inv.currency}</strong></>
+                              )}
+                            </>
+                          )}
                         </p>
                         {inv.allocations && inv.allocations.length > 0 && (
                           <p className="finance-meta">
@@ -544,9 +611,11 @@ export function ReconciliationDisputesPanel({
                           </Button>
                           {canFinanceWrite && inv.status === 'ACTIVE' && (
                             <>
-                              <Button className="secondary" type="button" onClick={() => setPaymentDialogInvoice(inv)}>
-                                {d('recordPayment')}
-                              </Button>
+                              {!inv.isCreditNote && (
+                                <Button className="secondary" type="button" onClick={() => setPaymentDialogInvoice(inv)}>
+                                  {d('recordPayment')}
+                                </Button>
+                              )}
                               <Button className="secondary button-danger" type="button" onClick={() => setVoidDialogInvoice(inv)}>
                                 {d('voidInvoice')}
                               </Button>

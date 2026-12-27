@@ -1506,18 +1506,28 @@ export class FinanceShipperService {
     const from = query.from ?? range.from;
     const to = query.to ?? range.to;
     const currency = await this.resolveTargetCurrency(organizationId, query.currency);
-    const ds = await this.loadShipments(organizationId, from, to, currency, query.taxBasis ?? 'NET');
-    const invoicedCount = ds.rows.filter(r => r.invoicedAmount !== null).length;
+    const taxBasis = query.taxBasis ?? 'NET';
+    const ds = await this.loadShipments(organizationId, from, to, currency, taxBasis);
+    // Identical canonical eligibility filter as overview(), carrierComparison(), monthlyTrend() and budgets!
+    const isEligible = (r: (typeof ds.rows)[number]) =>
+      !r.fxMissing && r.costStatus !== 'TAX_BASIS_MISMATCH' && r.costStatus !== 'AMBIGUOUS_BOOKING';
+    const comparableRows = ds.rows.filter(isEligible);
+    const excludedCount = ds.rows.length - comparableRows.length;
+    const invoicedCount = comparableRows.filter(r => r.commitmentStatus === 'ACTUAL_INVOICED').length;
 
     const table = {
       title: 'FreightOS Gönderici Lojistik Harcama Raporu',
       organizationName: org.name,
-      periodLabel: `${from} .. ${to}`,
+      periodLabel: `${from} .. ${to} (${taxBasis})`,
       currency,
-      coverageLabel: `${invoicedCount}/${ds.rows.length} faturalı gönderi`,
-      methodology: 'decimal.js (38 basamak). Fiili Harcama yalnızca faturalanan tutarlardan oluşur; Taahhüt yalnızca onaylı rezervasyon/gönderi maliyeti kayıtlarını kapsar; rezervasyonsuz ilanlar Planlanan Fırsat olarak ayrı tutulur. goodsValue asla gelir/marj sayılmaz.',
-      disclaimer: 'Doğrulanmış tasarruf ve tahmini etki birbirinden ayrı raporlanır. Rezervasyonsuz ilanlar taahhüt veya fiili harcamaya dahil edilmez.',
-      sourceReferences: ds.warnings,
+      coverageLabel: `${invoicedCount}/${comparableRows.length} uygun faturalı gönderi (${excludedCount} hariç tutuldu)`,
+      methodology: 'decimal.js (38 basamak). Fiili Harcama yalnızca faturalanan ve alacak dekontu/yenileme faturası uygulanmış uygun (FX/vergi bazı/tekil rezervasyon) tutarlardan oluşur; Taahhüt yalnızca onaylı rezervasyon/gönderi maliyeti kayıtlarını kapsar; rezervasyonsuz ilanlar Planlanan Fırsat olarak ayrı tutulur. Hariç tutulan satırlar sayısal toplama dahil edilmez.',
+      disclaimer: 'Doğrulanmış tasarruf ve tahmini etki birbirinden ayrı raporlanır. Rezervasyonsuz ilanlar ve hariç tutulan (FX_MISSING / TAX_BASIS_MISMATCH / AMBIGUOUS_BOOKING) satırlar fiili veya taahhüt toplamlarına dahil edilmez.',
+      sourceReferences: [
+        ...ds.warnings,
+        `EXCLUDED_ROW_COUNT:${excludedCount}`,
+        `TAX_BASIS:${taxBasis}`,
+      ],
       columns: [
         { key: 'pickupDate', header: 'Tarih', width: 12 },
         { key: 'corridorKey', header: 'Koridor', width: 24 },
@@ -1528,18 +1538,30 @@ export class FinanceShipperService {
         { key: 'discrepancyAmount', header: 'Fark', width: 12 },
         { key: 'costPerTonne', header: 'Maliyet/Ton', width: 14 },
         { key: 'status', header: 'Durum', width: 14 },
+        { key: 'eligibilityStatus', header: 'Rapor Uygunluğu', width: 22 },
       ],
-      rows: ds.rows.map(r => ({
-        pickupDate: r.pickupDate,
-        corridorKey: r.corridorKey,
-        carrierName: r.carrierName,
-        actualSpending: r.commitmentStatus === 'ACTUAL_INVOICED' ? r.totalCarrierCost : '0.00',
-        committedSpending: r.commitmentStatus === 'COMMITTED' ? r.totalCarrierCost : '0.00',
-        plannedOpportunity: r.commitmentStatus === 'PLANNED_OPPORTUNITY' ? r.totalCarrierCost : '0.00',
-        discrepancyAmount: r.discrepancyAmount,
-        costPerTonne: r.costPerTonne,
-        status: r.status,
-      })),
+      rows: ds.rows.map(r => {
+        const eligible = isEligible(r);
+        const eligibilityStatus = eligible
+          ? 'INCLUDED'
+          : r.costStatus === 'TAX_BASIS_MISMATCH'
+            ? 'EXCLUDED_TAX_BASIS_MISMATCH'
+            : r.fxMissing
+              ? 'EXCLUDED_FX_MISSING'
+              : 'EXCLUDED_AMBIGUOUS_BOOKING';
+        return {
+          pickupDate: r.pickupDate,
+          corridorKey: r.corridorKey,
+          carrierName: r.carrierName,
+          actualSpending: eligible && r.commitmentStatus === 'ACTUAL_INVOICED' ? r.totalCarrierCost : '0.00',
+          committedSpending: eligible && r.commitmentStatus === 'COMMITTED' ? r.totalCarrierCost : '0.00',
+          plannedOpportunity: eligible && r.commitmentStatus === 'PLANNED_OPPORTUNITY' ? r.totalCarrierCost : '0.00',
+          discrepancyAmount: eligible ? r.discrepancyAmount : null,
+          costPerTonne: eligible ? r.costPerTonne : null,
+          status: r.status,
+          eligibilityStatus,
+        };
+      }),
     };
 
     const bytes = query.format === 'pdf' ? await buildFinancePdfBuffer(table) : await buildFinanceExcelBuffer(table);

@@ -1902,4 +1902,144 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
       rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it('Final Integrity Fix: Value Ledger live revalidation + cross-source overlap block + doc invalidation auto-reversal + shipper export parity', async () => {
+    const db = prisma as unknown as Database;
+    const audit = new AuditLogs(db);
+    const memberships = new Memberships(db);
+    const store = new OperationsStore(db, memberships, audit);
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'freightos-final-int-'));
+    const docs = new DocumentsService(store, audit, memberships, LocalPrivateStorageProvider.forRoot(tmpRoot), new UnconfiguredMalwareScanner());
+
+    const orgId = randomUUID();
+    const carrierId = randomUUID();
+    const ownerId = randomUUID();
+    const req = makeReq(orgId, ownerId, 'OWNER');
+
+    try {
+      await prisma.user.create({
+        data: { id: ownerId, email: `fi-ow-${ownerId.slice(0, 6)}@example.test`, passwordHash: 'x', firstName: 'FI', lastName: 'Owner', emailVerifiedAt: new Date() },
+      });
+      await prisma.organization.createMany({
+        data: [
+          { id: orgId, name: 'Final Integrity Shipper', currency: 'TRY', timeZone: 'Europe/Istanbul', locale: 'tr', activities: ['SHIPPER'] },
+          { id: carrierId, name: 'Final Integrity Carrier', currency: 'TRY', timeZone: 'Europe/Istanbul', locale: 'tr', activities: ['CARRIER'] },
+        ],
+      });
+      await prisma.organizationMembership.create({ data: { organizationId: orgId, userId: ownerId, role: 'OWNER' } });
+
+      // 1) Cross-source overlap prevention + document invalidation auto-reversal on Value Ledger!
+      const f = randomUUID();
+      const cf = randomUUID();
+      const ml = randomUUID();
+      const bid = randomUUID();
+      const bk = randomUUID();
+      const inv = randomUUID();
+      await prisma.freightListing.createMany({
+        data: [
+          { id: f, organizationId: orgId, originCity: 'Istanbul', originCountry: 'TR', destinationCity: 'Frankfurt', destinationCountry: 'DE', cargo: 'FI', pickupDate: new Date('2026-12-10'), weightKg: 10000, rateAmount: '1200.00', currency: 'TRY', status: 'ACTIVE' },
+          { id: cf, organizationId: carrierId, originCity: 'Istanbul', originCountry: 'TR', destinationCity: 'Frankfurt', destinationCountry: 'DE', cargo: 'FI-C', pickupDate: new Date('2026-12-10'), weightKg: 10000, rateAmount: '1200.00', currency: 'TRY', status: 'ACTIVE' },
+        ],
+      });
+      await prisma.marketplaceListing.create({ data: { id: ml, organizationId: orgId, freightId: f, status: 'PUBLISHED', title: 'IST-FRA', originCountry: 'TR', originCity: 'Istanbul', destinationCountry: 'DE', destinationCity: 'Frankfurt', pickupStart: new Date('2026-12-10T08:00:00Z'), deadline: new Date('2026-12-13T18:00:00Z'), weightKg: 10000, category: 'GENERAL', mode: 'FTL', currency: 'TRY', price: '1200.00', terms: {} } });
+      await prisma.marketListingRevision.create({ data: { listingId: ml, version: 1, actorId: ownerId, terms: {} } });
+      await prisma.freightBid.create({ data: { id: bid, listingId: ml, carrierId, status: 'ACCEPTED', version: 1, listingVersion: 1, authorParty: 'CARRIER', validUntil: new Date('2026-12-25T00:00:00Z'), terms: { amount: '1000.00', currency: 'TRY' } } });
+      await prisma.marketBidRevision.create({ data: { bidId: bid, version: 1, listingVersion: 1, actorId: ownerId, authorParty: 'CARRIER', requestKey: randomUUID(), terms: { amount: '1000.00', currency: 'TRY' } } });
+      await prisma.transportBooking.create({ data: { id: bk, listingId: ml, bidId: bid, carrierId, freightId: cf, bidVersion: 1, listingVersion: 1, status: 'CONFIRMED', expiresAt: new Date('2026-12-25'), selectedBy: ownerId, confirmedBy: ownerId, confirmedAt: new Date('2026-12-10T09:00:00Z'), snapshot: {} } });
+
+      const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+      const createdDoc = await docs.createDocument(req, {
+        category: 'TRANSPORT_CONTRACT', title: 'FI Contract', originalFileName: 'fi.pdf', mimeType: 'application/pdf', containsPersonalData: false,
+        links: [{ entityKind: 'FREIGHT', entityId: f }],
+      });
+      const up1 = await docs.uploadVersion(req, createdDoc.document.id, createdDoc.version.id, pdf);
+      await docs.verifyDocument(req, createdDoc.document.id, {
+        verificationStatus: 'VERIFIED', verificationSourceLevel: 'MANUAL_INTERNAL_REVIEW',
+        verifiedAmount: '1500.00', verifiedCurrency: 'TRY', verifiedTaxBasis: 'NET', version: up1.document.version,
+      });
+      await prisma.documentInvoice.create({
+        data: {
+          id: inv, organizationId: orgId, documentId: createdDoc.document.id, status: 'ACTIVE', direction: 'PAYABLE',
+          bookingId: bk, carrierOrgId: carrierId, issuerName: 'Final Integrity Carrier', issuerNormalized: 'FINALINTEGRITYCARRIER',
+          invoiceNumber: 'FI-1', invoiceNumberNormalized: 'FI1', invoiceDate: new Date('2026-12-11'), currency: 'TRY', taxBasis: 'NET',
+          netAmount: '1000.00', taxAmount: '0.00', grossAmount: '1000.00', contentHash: '9'.repeat(64), createdById: ownerId,
+        },
+      });
+      const sc = await shipper.upsertShipmentCost(req, {
+        freightId: f, bookingId: bk, invoiceId: inv, agreedAmount: '1000.00', contractedBenchmarkAmount: '1500.00',
+        baselineSource: { evidenceDocumentId: createdDoc.document.id }, currency: 'TRY', taxBasis: 'NET',
+      });
+      await shipper.reconcileShipmentCost(req, sc.id, { invoiceId: inv });
+
+      const bkEv = await valueLedger.recordEvent(req, {
+        eventKind: 'ESTIMATED_IMPACT', category: 'BID_NEGOTIATION', sourceKind: 'BOOKING', sourceId: bk,
+        currency: 'TRY', impactAmount: '500.00', confidence: 'ESTIMATED', methodologyVersion: 'vl-1.0',
+        baselineSource: { bookingId: bk }, period: '2026-12', occurredOn: '2026-12-11',
+      });
+      await valueLedger.verifyEvent(req, bkEv.id, {});
+
+      // Overlapping MANUAL_EVIDENCE for the SAME FinanceShipmentCost MUST be rejected at verifyEvent!
+      const ovEv = await valueLedger.recordEvent(req, {
+        eventKind: 'ESTIMATED_IMPACT', category: 'ROUTE_TOLL', sourceKind: 'MANUAL_EVIDENCE', sourceId: inv,
+        currency: 'TRY', impactAmount: '500.00', confidence: 'ESTIMATED', methodologyVersion: 'vl-1.0',
+        baselineSource: { evidenceInvoiceId: inv, evidenceDocumentId: createdDoc.document.id }, period: '2026-12', occurredOn: '2026-12-11',
+      });
+      await assert.rejects(() => valueLedger.verifyEvent(req, ovEv.id, {}), /çift sayım|zaten doğrulanmış/);
+
+      // Uploading a new document version MUST atomically reverse bkEv!
+      const v2 = await docs.createVersion(req, createdDoc.document.id, { originalFileName: 'fi-v2.pdf', mimeType: 'application/pdf' });
+      await docs.uploadVersion(req, createdDoc.document.id, v2.version.id, pdf);
+      const bkAfterV2 = await prisma.valueLedgerEvent.findUniqueOrThrow({ where: { id: bkEv.id } });
+      assert.ok(bkAfterV2.reversedAt, 'Expected ValueLedgerEvent to be auto-reversed on document version upload');
+      const roiAfterV2 = await valueLedger.monthlyRoi(req, { period: '2026-12', currency: 'TRY' });
+      assert.equal(roiAfterV2.verifiedSavings, '0.00');
+
+      // 2) Live revalidation in monthlyRoi catches directly invalidated stored VERIFIED events!
+      const fakeStale = await prisma.valueLedgerEvent.create({
+        data: {
+          id: randomUUID(), organizationId: orgId, eventKind: 'VERIFIED_SAVING', category: 'BID_NEGOTIATION',
+          sourceKind: 'BOOKING', sourceId: randomUUID(), dedupeKey: `BOOKING:${randomUUID()}`,
+          currency: 'TRY', baselineAmount: '2000.00', actualOrSelectedAmount: '1000.00', impactAmount: '1000.00',
+          confidence: 'VERIFIED', methodologyVersion: 'vl-1.0', baselineSource: {}, period: '2026-12', occurredOn: new Date('2026-12-15'),
+          createdById: ownerId, verifiedById: ownerId, verifiedAt: new Date(),
+        },
+      });
+      const roiReval = await valueLedger.monthlyRoi(req, { period: '2026-12', currency: 'TRY' });
+      assert.equal(roiReval.verifiedSavings, '0.00');
+      assert.ok(roiReval.warnings.includes('STALE_VERIFIED_VALUE_EVENT_EXCLUDED'));
+      assert.ok((await prisma.valueLedgerEvent.findUnique({ where: { id: fakeStale.id } })) !== null);
+
+      // 3) Shipper exportReport parity: tax-basis mismatch row excluded from numeric totals & labelled explicitly!
+      const fGross = randomUUID();
+      await prisma.freightListing.create({ data: { id: fGross, organizationId: orgId, originCity: 'Izmir', originCountry: 'TR', destinationCity: 'Wien', destinationCountry: 'AT', cargo: 'Gross', pickupDate: new Date('2026-12-18'), weightKg: 5000, rateAmount: '9999.00', currency: 'TRY', status: 'ACTIVE' } });
+      await shipper.upsertShipmentCost(req, { freightId: fGross, agreedAmount: '9999.00', currency: 'TRY', taxBasis: 'GROSS' });
+      const ov = await shipper.overview(req, { from: '2026-12-01', to: '2026-12-31', currency: 'TRY', taxBasis: 'NET' });
+      assert.equal(ov.actualSpending, '1000.00');
+      assert.equal(ov.excludedRowCount, 1);
+      const exp = await shipper.exportReport(req, { from: '2026-12-01', to: '2026-12-31', currency: 'TRY', taxBasis: 'NET', format: 'xlsx' });
+      const ExcelJS = (await import('exceljs')).default;
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(exp.bytes as unknown as Parameters<typeof wb.xlsx.load>[0]);
+      const ws = wb.getWorksheet('Veriler')!;
+      let actualSum = 0;
+      let sawExcludedLabel = false;
+      ws.eachRow((row, rowNum) => {
+        if (rowNum <= 1) return;
+        const vals = row.values as unknown[];
+        const eligibility = String(vals[10] ?? '');
+        if (eligibility === 'EXCLUDED_TAX_BASIS_MISMATCH') {
+          sawExcludedLabel = true;
+          assert.equal(String(vals[4] ?? ''), '0.00');
+          assert.equal(String(vals[5] ?? ''), '0.00');
+        }
+        if (eligibility === 'INCLUDED') {
+          actualSum += Number(vals[4] ?? 0);
+        }
+      });
+      assert.ok(sawExcludedLabel, 'Expected EXCLUDED_TAX_BASIS_MISMATCH row label in Excel export');
+      assert.equal(actualSum.toFixed(2), ov.actualSpending);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

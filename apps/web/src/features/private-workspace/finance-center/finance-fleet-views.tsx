@@ -93,7 +93,7 @@ export function FleetOverviewSection({
   filters: FinanceFilterState;
 }) {
   const request = useWorkspaceRequest();
-  const { labels, locale } = useFinanceCenterCopy();
+  const { labels, locale, tr } = useFinanceCenterCopy();
   const [exportError, setExportError] = useState<string | null>(null);
 
   const overview = useQuery({
@@ -144,13 +144,13 @@ export function FleetOverviewSection({
         <KpiMetricCard
           label={labels.fixedCost}
           value={formatMoney(addDecimalStrings(d.directFixedCost, d.periodFixedCostPool), d.currency, locale)}
-          sub={`Sefer içi: ${formatMoney(d.directFixedCost, d.currency, locale)} · Dönem havuzu: ${formatMoney(d.periodFixedCostPool, d.currency, locale)}${d.unallocatedPeriodFixedCost && Number(d.unallocatedPeriodFixedCost) > 0 ? ` (dağıtılmayan: ${formatMoney(d.unallocatedPeriodFixedCost, d.currency, locale)})` : ''}${d.skippedDuplicatePeriodFixedCost && Number(d.skippedDuplicatePeriodFixedCost) > 0 ? ` · çift sayım önlenen: ${formatMoney(d.skippedDuplicatePeriodFixedCost, d.currency, locale)}` : ''}`}
+          sub={`${tr('Sefer içi', 'In-trip', 'Pro Fahrt')}: ${formatMoney(d.directFixedCost, d.currency, locale)} · ${tr('Dönem havuzu', 'Period pool', 'Periodenpool')}: ${formatMoney(d.periodFixedCostPool, d.currency, locale)}${d.unallocatedPeriodFixedCost && Number(d.unallocatedPeriodFixedCost) > 0 ? ` (${tr('dağıtılmayan', 'unallocated', 'nicht zugeordnet')}: ${formatMoney(d.unallocatedPeriodFixedCost, d.currency, locale)})` : ''}${d.skippedDuplicatePeriodFixedCost && Number(d.skippedDuplicatePeriodFixedCost) > 0 ? ` · ${tr('çift sayım önlenen', 'deduped', 'dedupliziert')}: ${formatMoney(d.skippedDuplicatePeriodFixedCost, d.currency, locale)}` : ''}`}
           tone="neutral"
         />
         <KpiMetricCard
           label={labels.cashIn}
           value={formatMoney(d.cashCollected, d.currency, locale)}
-          sub={`${labels.cashOut}: ${formatMoney(d.cashPaid, d.currency, locale)}${(d.undatedHistoricalCashCollected && Number(d.undatedHistoricalCashCollected) > 0) || (d.undatedHistoricalCashPaid && Number(d.undatedHistoricalCashPaid) > 0) ? ` · tarihsiz geçmiş ödeme hariç` : ''}`}
+          sub={`${labels.cashOut}: ${formatMoney(d.cashPaid, d.currency, locale)}${(d.undatedHistoricalCashCollected && Number(d.undatedHistoricalCashCollected) > 0) || (d.undatedHistoricalCashPaid && Number(d.undatedHistoricalCashPaid) > 0) ? ` · ${tr('tarihsiz geçmiş ödeme hariç', 'undated historical excluded', 'undatierte Altzahlungen ausgeschlossen')}` : ''}`}
           tone="success"
         />
         <KpiMetricCard
@@ -162,14 +162,14 @@ export function FleetOverviewSection({
         <KpiMetricCard
           label={labels.coverage}
           value={coveragePct}
-          sub={`${d.coveredTripCount}/${d.tripCount} mutabık sefer`}
+          sub={`${d.coveredTripCount}/${d.tripCount} ${tr('mutabık sefer', 'reconciled trips', 'abgestimmte Fahrten')}`}
           tone={coverageTone}
           badge={d.coverageStatus}
         />
         <KpiMetricCard
           label={labels.lossIndicators}
-          value={`${d.lossTripCount} sefer · ${d.lossVehicleCount} araç`}
-          sub={d.fxFallbackCount > 0 ? `${d.fxFallbackCount} yakınsak tarihli kur` : 'Kesin tarihli kur / tek para birimi'}
+          value={`${d.lossTripCount} ${tr('sefer', 'trips', 'Fahrten')} · ${d.lossVehicleCount} ${tr('araç', 'vehicles', 'Fahrzeuge')}`}
+          sub={d.fxFallbackCount > 0 ? `${d.fxFallbackCount} ${tr('yakınsak tarihli kur', 'fallback dated FX', 'Ersatzkurs')}` : tr('Kesin tarihli kur / tek para birimi', 'Exact dated FX / single currency', 'Stichtagskurs / Einzelwährung')}
           tone={d.lossTripCount > 0 || d.lossVehicleCount > 0 ? 'danger' : 'success'}
         />
       </div>
@@ -190,7 +190,7 @@ export function FleetOverviewSection({
 
       <div className="fc-grid-2">
         <DualBarChart
-          title="Aylık Gelir vs Bilinen Gider"
+          title={tr('Aylık Gelir vs Bilinen Gider', 'Monthly Revenue vs Known Cost', 'Monatlicher Umsatz vs. bekannte Kosten')}
           currency={d.currency}
           locale={locale}
           seriesA={{
@@ -205,7 +205,7 @@ export function FleetOverviewSection({
           }}
         />
         <DualBarChart
-          title="Aylık Nakit Giriş vs Çıkış"
+          title={tr('Aylık Nakit Giriş vs Çıkış', 'Monthly Cash In vs Out', 'Monatliche Ein- vs. Auszahlungen')}
           currency={d.currency}
           locale={locale}
           seriesA={{
@@ -262,7 +262,7 @@ export function FleetProfitabilitySection({
   allowedGroups: readonly ('vehicle' | 'driver' | 'customer' | 'route' | 'trip')[];
 }) {
   const request = useWorkspaceRequest();
-  const { labels, locale } = useFinanceCenterCopy();
+  const { labels, locale, tr } = useFinanceCenterCopy();
   const [groupBy, setGroupBy] = useState(defaultGroup);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [selected, setSelected] = useState<ProfitabilityGroupRow | null>(null);
@@ -288,11 +288,11 @@ export function FleetProfitabilitySection({
   });
 
   const groupLabels: Record<typeof groupBy, string> = {
-    vehicle: 'Araç',
-    driver: 'Sürücü',
-    customer: 'Müşteri',
-    route: 'Koridor / Rota',
-    trip: 'Sefer',
+    vehicle: tr('Araç', 'Vehicle', 'Fahrzeug'),
+    driver: tr('Sürücü', 'Driver', 'Fahrer'),
+    customer: tr('Müşteri', 'Customer', 'Kunde'),
+    route: tr('Koridor / Rota', 'Corridor / Route', 'Korridor / Route'),
+    trip: tr('Sefer', 'Trip', 'Fahrt'),
   };
 
   const rows = [...(query.data?.items ?? [])].sort((a, b) => {
@@ -320,10 +320,10 @@ export function FleetProfitabilitySection({
             ))}
           </div>
           <div className="private-actions">
-            <select aria-label="Sıralama" value={sortBy} onChange={e => setSortBy(e.target.value as typeof sortBy)}>
-              <option value="revenue">Gelire göre</option>
-              <option value="profit">Kâra göre</option>
-              <option value="empty">Boş km oranına göre</option>
+            <select aria-label={tr('Sıralama', 'Sort', 'Sortierung')} value={sortBy} onChange={e => setSortBy(e.target.value as typeof sortBy)}>
+              <option value="revenue">{tr('Gelire göre', 'By revenue', 'Nach Umsatz')}</option>
+              <option value="profit">{tr('Kâra göre', 'By profit', 'Nach Gewinn')}</option>
+              <option value="empty">{tr('Boş km oranına göre', 'By empty km %', 'Nach Leer-km %')}</option>
             </select>
             {ctx.canExport && (
               <Button
@@ -348,14 +348,14 @@ export function FleetProfitabilitySection({
                 <thead>
                   <tr>
                     <th>{groupLabels[groupBy]}</th>
-                    <th className="fc-num">Sefer</th>
-                    <th className="fc-num">Kapsam</th>
+                    <th className="fc-num">{tr('Sefer', 'Trips', 'Fahrten')}</th>
+                    <th className="fc-num">{tr('Kapsam', 'Coverage', 'Abdeckung')}</th>
                     <th className="fc-num">{labels.revenue}</th>
                     <th className="fc-num">{labels.variableCost}</th>
                     <th className="fc-num">{labels.fixedCost}</th>
                     <th className="fc-num">{labels.operatingProfit}</th>
-                    <th className="fc-num">Marj %</th>
-                    <th className="fc-num">Boş Km %</th>
+                    <th className="fc-num">{tr('Marj %', 'Margin %', 'Marge %')}</th>
+                    <th className="fc-num">{tr('Boş Km %', 'Empty km %', 'Leer-km %')}</th>
                     <th>{labels.actions}</th>
                   </tr>
                 </thead>
@@ -700,7 +700,7 @@ export function FleetCashFlowSection({
   filters: FinanceFilterState;
 }) {
   const request = useWorkspaceRequest();
-  const { labels, locale } = useFinanceCenterCopy();
+  const { labels, locale, tr } = useFinanceCenterCopy();
 
   const cf = useQuery({
     queryKey: ['private', userId, 'fc', ctx.organizationId, 'cash-flow', filters],
@@ -739,22 +739,22 @@ export function FleetCashFlowSection({
       <div className="fc-kpi-grid">
         <KpiMetricCard label={labels.cashIn} value={formatMoney(d.totalCollected, d.currency, locale)} tone="success" />
         <KpiMetricCard label={labels.cashOut} value={formatMoney(d.totalPaid, d.currency, locale)} tone="danger" />
-        <KpiMetricCard label="Net Nakit Akışı" value={formatMoney(d.netCashFlow, d.currency, locale)} tone={Number(d.netCashFlow) >= 0 ? 'success' : 'danger'} />
+        <KpiMetricCard label={tr('Net Nakit Akışı', 'Net Cash Flow', 'Netto-Cashflow')} value={formatMoney(d.netCashFlow, d.currency, locale)} tone={Number(d.netCashFlow) >= 0 ? 'success' : 'danger'} />
         <KpiMetricCard
-          label="30 Gün Projeksiyon"
+          label={tr('30 Gün Projeksiyon', '30-Day Projection', '30-Tage-Prognose')}
           value={formatMoney(d.projected30DayNet, d.currency, locale)}
-          sub={`Beklenen: ${formatMoney(d.expectedInflowNext30Days, d.currency, locale)} · Planlı Ödeme: ${formatMoney(d.scheduledOutflowNext30Days, d.currency, locale)}`}
+          sub={`${tr('Beklenen', 'Expected', 'Erwartet')}: ${formatMoney(d.expectedInflowNext30Days, d.currency, locale)} · ${tr('Planlı Ödeme', 'Scheduled', 'Geplant')}: ${formatMoney(d.scheduledOutflowNext30Days, d.currency, locale)}`}
           tone={Number(d.projected30DayNet) >= 0 ? 'info' : 'danger'}
         />
       </div>
 
       <div className="fc-grid-2">
-        <AgingDistributionBar title="Alacak Yaşlandırması (Receivable Aging)" aging={d.receivableAging} currency={d.currency} locale={locale} />
-        <AgingDistributionBar title="Borç Yaşlandırması (Payable Aging)" aging={d.payableAging} currency={d.currency} locale={locale} />
+        <AgingDistributionBar title={tr('Alacak Yaşlandırması (Receivable Aging)', 'Receivable Aging', 'Forderungsalterung')} aging={d.receivableAging} currency={d.currency} locale={locale} />
+        <AgingDistributionBar title={tr('Borç Yaşlandırması (Payable Aging)', 'Payable Aging', 'Verbindlichkeitsalterung')} aging={d.payableAging} currency={d.currency} locale={locale} />
       </div>
 
       <DualBarChart
-        title="Aylık Nakit Giriş / Çıkış"
+        title={tr('Aylık Nakit Giriş / Çıkış', 'Monthly Cash In / Out', 'Monatliche Ein- / Auszahlungen')}
         currency={d.currency}
         locale={locale}
         seriesA={{
@@ -770,20 +770,20 @@ export function FleetCashFlowSection({
       />
 
       <section className="private-panel" style={{ display: 'grid', gap: 8 }}>
-        <h3>Vadesi Geçmiş Alacak & Borç Uyarıları</h3>
+        <h3>{tr('Vadesi Geçmiş Alacak & Borç Uyarıları', 'Overdue Receivables & Payables', 'Überfällige Forderungen & Verbindlichkeiten')}</h3>
         {d.overdueItems.length === 0 ? (
-          <p className="fc-empty-inline">Vadesi geçmiş kayıt yok.</p>
+          <p className="fc-empty-inline">{tr('Vadesi geçmiş kayıt yok.', 'No overdue items.', 'Keine überfälligen Einträge.')}</p>
         ) : (
           <div className="fc-table-wrap">
             <table className="fc-table">
               <thead>
                 <tr>
-                  <th>Yön</th>
-                  <th>Referans</th>
-                  <th>Karşı Taraf</th>
-                  <th>Vade</th>
-                  <th className="fc-num">Gecikme</th>
-                  <th className="fc-num">Kalan</th>
+                  <th>{tr('Yön', 'Direction', 'Richtung')}</th>
+                  <th>{tr('Referans', 'Reference', 'Referenz')}</th>
+                  <th>{tr('Karşı Taraf', 'Counterparty', 'Gegenpartei')}</th>
+                  <th>{tr('Vade', 'Due', 'Fällig')}</th>
+                  <th className="fc-num">{tr('Gecikme', 'Overdue', 'Verzug')}</th>
+                  <th className="fc-num">{tr('Kalan', 'Outstanding', 'Offen')}</th>
                 </tr>
               </thead>
               <tbody>

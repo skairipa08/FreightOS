@@ -41,6 +41,10 @@ import { CONFIG, type Config } from './config';
 import { decimal } from './cpie';
 import { isViewerRestrictedDocument } from './documents';
 import { DocumentExtractionProvider } from './extraction-provider';
+import {
+  computeCorrectedInvoiceBalance,
+  reverseValueLedgerEventsForInvoice,
+} from './finance-evidence-rules';
 import { FinanceFxResolver } from './finance-fx';
 import { postLedgerEntryInTx, reverseLedgerEntryInTx } from './finance-ledger';
 import type { ApiRequest } from './http';
@@ -108,6 +112,7 @@ function serializeAllocation(row: InvoiceTripAllocation): InvoiceTripAllocationV
 
 function serializeInvoice(
   row: DocumentInvoice & { allocations?: InvoiceTripAllocation[] },
+  balance?: { creditedGross: ReturnType<typeof decimal>; effectiveGross: ReturnType<typeof decimal>; outstanding: ReturnType<typeof decimal> },
 ): DocumentInvoiceView {
   return {
     id: row.id,
@@ -130,6 +135,13 @@ function serializeInvoice(
     fxRate: row.fxRate ? row.fxRate.toString() : null,
     paymentStatus: row.paymentStatus,
     paidAmount: row.paidAmount.toFixed(2),
+    creditedAmount: balance ? balance.creditedGross.toFixed(2) : undefined,
+    netPayableGrossAmount: balance ? balance.effectiveGross.toFixed(2) : undefined,
+    outstandingAmount: balance ? balance.outstanding.toFixed(2) : undefined,
+    originalInvoiceId: row.originalInvoiceId,
+    isCreditNote: row.isCreditNote,
+    bookingId: row.bookingId,
+    carrierOrgId: row.carrierOrgId,
     paymentProofDocumentId: row.paymentProofDocumentId,
     contentHash: row.contentHash,
     voidedAt: row.voidedAt?.toISOString() ?? null,
@@ -321,13 +333,23 @@ export class DocumentReconciliationService {
   }
 
   async listInvoices(request: ApiRequest) {
-    const rows = await this.store.db.documentInvoice.findMany({
-      where: this.store.scoped(request),
-      orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
-      take: 200,
-      include: { allocations: true },
+    const scope = request.scope!;
+    const [rows, activeCreditNotes] = await Promise.all([
+      this.store.db.documentInvoice.findMany({
+        where: this.store.scoped(request),
+        orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
+        take: 200,
+        include: { allocations: true },
+      }),
+      this.store.db.documentInvoice.findMany({
+        where: { organizationId: scope.organizationId, status: 'ACTIVE', isCreditNote: true },
+        select: { originalInvoiceId: true, status: true, direction: true, currency: true, grossAmount: true, isCreditNote: true },
+      }),
+    ]);
+    return rows.map(row => {
+      const bal = computeCorrectedInvoiceBalance(row, activeCreditNotes);
+      return serializeInvoice(row, bal);
     });
-    return rows.map(serializeInvoice);
   }
 
   private assertInvoiceWritePermissions(
@@ -525,13 +547,131 @@ export class DocumentReconciliationService {
           operationConflict('DUPLICATE_INVOICE', 'Aynı fatura numarası veya belge özetiyle aktif bir fatura zaten kayıtlı.');
         }
 
+        // Validate optional bookingId (strict tenant ownership — shipper or carrier party only).
+        const validatedBookingId: string | null = input.bookingId ?? null;
+        let validatedCarrierOrgId: string | null = input.carrierOrgId ?? null;
+        if (validatedBookingId) {
+          const booking = await tx.transportBooking.findFirst({
+            where: {
+              id: validatedBookingId,
+              OR: [{ carrierId: organizationId }, { listing: { organizationId } }],
+            },
+            select: { id: true, carrierId: true },
+          });
+          if (!booking) throw new NotFoundException();
+          if (validatedCarrierOrgId && validatedCarrierOrgId !== booking.carrierId) {
+            operationConflict('INVOICE_CARRIER_MISMATCH', 'Fatura taşıyıcı kimliği rezervasyon taşıyıcısıyla eşleşmiyor.');
+          }
+          if (!validatedCarrierOrgId && input.direction === 'PAYABLE') {
+            validatedCarrierOrgId = booking.carrierId;
+          }
+        }
+
+        // Validate correction invoice relationships (CREDIT_NOTE or REPLACEMENT_INVOICE).
+        let origInvoiceToRefresh: (DocumentInvoice & { allocations: InvoiceTripAllocation[] }) | null = null;
+        let effectiveOriginalGrossAfterCn: ReturnType<typeof decimal> | null = null;
+        const isCreditNote = Boolean(input.isCreditNote);
+        const originalInvoiceId = input.originalInvoiceId ?? null;
+
+        if (isCreditNote && !originalInvoiceId) {
+          operationConflict('CREDIT_NOTE_REQUIRES_ORIGINAL', 'Alacak dekontu (isCreditNote) için orijinal fatura (originalInvoiceId) zorunludur.');
+        }
+        if (originalInvoiceId) {
+          const lockedOrig = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "DocumentInvoice"
+            WHERE "id" = ${originalInvoiceId}::uuid AND "organizationId" = ${organizationId}::uuid
+            FOR UPDATE
+          `;
+          if (lockedOrig.length === 0) throw new NotFoundException();
+          const orig = await tx.documentInvoice.findUnique({
+            where: { organizationId_id: { organizationId, id: originalInvoiceId } },
+            include: { allocations: true },
+          });
+          if (!orig) throw new NotFoundException();
+
+          // Reject correction cycles & credit notes masquerading as replacements.
+          if (orig.isCreditNote || orig.originalInvoiceId !== null) {
+            operationConflict('CORRECTION_CYCLE_NOT_ALLOWED', 'Düzeltme veya alacak dekontuna bağlı ikinci bir zincirleme düzeltme/dekont oluşturulamaz.');
+          }
+          if (orig.direction !== input.direction) {
+            operationConflict('CORRECTION_DIRECTION_MISMATCH', 'Düzeltme/alacak dekontu yönü orijinal faturayla eşleşmelidir.');
+          }
+          if (orig.issuerNormalized !== issuerNormalized) {
+            operationConflict('CORRECTION_COUNTERPARTY_MISMATCH', 'Düzeltme/alacak dekontu tedarikçisi orijinal faturayla eşleşmiyor.');
+          }
+          if (orig.currency !== input.currency || orig.taxBasis !== input.taxBasis) {
+            operationConflict('CORRECTION_CURRENCY_MISMATCH', 'Düzeltme/alacak dekontu para birimi veya vergi bazı orijinal faturayla eşleşmiyor.');
+          }
+          if ((orig.bookingId ?? null) !== validatedBookingId) {
+            operationConflict('CORRECTION_BOOKING_MISMATCH', 'Düzeltme/alacak dekontu rezervasyon kimliği orijinal faturayla eşleşmiyor.');
+          }
+          if ((orig.carrierOrgId ?? null) !== validatedCarrierOrgId) {
+            operationConflict('CORRECTION_CARRIER_MISMATCH', 'Düzeltme/alacak dekontu taşıyıcı kimliği orijinal faturayla eşleşmiyor.');
+          }
+
+          if (isCreditNote) {
+            if (orig.status !== 'ACTIVE') {
+              operationConflict('CREDIT_NOTE_REQUIRES_ACTIVE_ORIGINAL', 'Alacak dekontu yalnızca ACTIVE durumundaki orijinal fatura için oluşturulabilir.');
+            }
+            if (decimal(input.grossAmount).lte(0)) {
+              operationConflict('INVALID_CREDIT_NOTE_AMOUNT', 'Alacak dekontu tutarı sıfırdan büyük olmalıdır.');
+            }
+            if (input.allocations.some(a => a.postToLedger)) {
+              operationConflict('CREDIT_NOTE_NO_LEDGER_COST', 'Alacak dekontu deftere yeni pozitif gider/gelir olarak yazılamaz; orijinal fatura borcunu düşürür.');
+            }
+            // Enforce cumulative credit note limit across all active credit notes.
+            const existingCredits = await tx.documentInvoice.findMany({
+              where: { organizationId, originalInvoiceId: orig.id, isCreditNote: true, status: 'ACTIVE' },
+              select: { grossAmount: true },
+            });
+            const priorCredited = existingCredits.reduce((s, c) => s.add(c.grossAmount.toString()), decimal(0));
+            const newCreditedTotal = priorCredited.add(input.grossAmount);
+            const origGross = decimal(orig.grossAmount.toString());
+            if (newCreditedTotal.gt(origGross)) {
+              operationConflict('CREDIT_NOTE_EXCEEDS_ORIGINAL', 'Kümülatif alacak dekontu toplamı orijinal fatura brüt tutarını aşamaz.');
+            }
+            effectiveOriginalGrossAfterCn = origGross.sub(newCreditedTotal);
+            if (effectiveOriginalGrossAfterCn.lt(decimal(orig.paidAmount.toString()))) {
+              operationConflict('CREDIT_NOTE_BELOW_PAID_AMOUNT', 'Alacak dekontu sonrası net tutar ödenen nakit tutarın altına düşemez; önce gerçek iade/ters kayıt işlemi gerekir.');
+            }
+            // Validate trip allocations match original invoice allocations (if any).
+            if (orig.allocations.length > 0 && input.allocations.length > 0) {
+              const origTripGross = new Map<string, ReturnType<typeof decimal>>();
+              for (const a of orig.allocations) {
+                origTripGross.set(a.tripId, (origTripGross.get(a.tripId) ?? decimal(0)).add(a.allocatedGrossAmount.toString()));
+              }
+              for (const a of input.allocations) {
+                const maxTrip = origTripGross.get(a.tripId);
+                if (!maxTrip || decimal(a.allocatedGrossAmount).gt(maxTrip)) {
+                  operationConflict('CREDIT_NOTE_ALLOCATION_EXCEEDS_ORIGINAL', 'Alacak dekontu sefer tahsisi orijinal fatura tahsisini aşamaz veya eşleşmiyor.');
+                }
+              }
+            }
+            origInvoiceToRefresh = orig;
+          } else {
+            // REPLACEMENT_INVOICE rules: original must be VOIDED and no other active replacement may exist.
+            if (orig.status !== 'VOIDED') {
+              operationConflict('REPLACEMENT_REQUIRES_VOIDED_ORIGINAL', 'Yenileme faturası yalnızca VOIDED durumundaki orijinal fatura için oluşturulabilir.');
+            }
+            const existingRepl = await tx.documentInvoice.findFirst({
+              where: { organizationId, originalInvoiceId: orig.id, isCreditNote: false, status: 'ACTIVE' },
+              select: { id: true },
+            });
+            if (existingRepl) {
+              operationConflict('ACTIVE_REPLACEMENT_EXISTS', 'Bu iptal edilmiş fatura için zaten aktif bir yenileme faturası mevcut.');
+            }
+          }
+        }
+
         const todayUtc = new Date().toISOString().slice(0, 10);
-        const paymentStatus = computeInvoicePaymentStatus({
-          grossAmount: input.grossAmount,
-          paidAmount: '0',
-          dueDate: input.dueDate ?? null,
-          todayUtc,
-        });
+        const paymentStatus = isCreditNote
+          ? 'UNPAID'
+          : computeInvoicePaymentStatus({
+              grossAmount: input.grossAmount,
+              paidAmount: '0',
+              dueDate: input.dueDate ?? null,
+              todayUtc,
+            });
 
         const invoiceId = randomUUID();
         const invoice = await tx.documentInvoice.create({
@@ -557,10 +697,28 @@ export class DocumentReconciliationService {
             fxRate: input.fxRate ? decimal(input.fxRate).toFixed(8) : null,
             paymentStatus,
             paidAmount: '0.0000',
+            originalInvoiceId,
+            isCreditNote,
+            bookingId: validatedBookingId,
+            carrierOrgId: validatedCarrierOrgId,
             contentHash: latestVersion.contentHash,
             createdById: request.scope!.userId,
           },
         });
+
+        // Recompute original invoice paymentStatus after credit note reduces net liability (e.g. 1,200 - 200 = 1,000!).
+        if (origInvoiceToRefresh && effectiveOriginalGrossAfterCn !== null) {
+          const nextOrigStatus = computeInvoicePaymentStatus({
+            grossAmount: effectiveOriginalGrossAfterCn.toFixed(4),
+            paidAmount: decimal(origInvoiceToRefresh.paidAmount.toString()).toFixed(4),
+            dueDate: origInvoiceToRefresh.dueDate ? origInvoiceToRefresh.dueDate.toISOString().slice(0, 10) : null,
+            todayUtc,
+          });
+          await tx.documentInvoice.update({
+            where: { id: origInvoiceToRefresh.id },
+            data: { paymentStatus: nextOrigStatus },
+          });
+        }
 
         // Ensure DocumentLink(INVOICE) exists so VIEWER restrictions apply cleanly
         await tx.documentLink.upsert({
@@ -763,6 +921,9 @@ export class DocumentReconciliationService {
         if (invoice.status !== 'ACTIVE') {
           operationConflict('INVOICE_NOT_ACTIVE', 'İptal edilmiş faturaya ödeme kaydedilemez.');
         }
+        if (invoice.isCreditNote) {
+          operationConflict('CREDIT_NOTE_CANNOT_BE_PAID', 'Alacak dekontuna ödeme kaydedilemez; ödeme orijinal faturanın düzeltilmiş bakiyesine yapılır.');
+        }
 
         if (input.paymentProofDocumentId) {
           const proofDoc = await tx.document.findUnique({
@@ -781,10 +942,16 @@ export class DocumentReconciliationService {
         }
 
         // Preserve any historical pre-ledger paidAmount honestly without fabricating a payment date.
-        const existingPaymentRows = await tx.documentInvoicePayment.findMany({
-          where: { organizationId, invoiceId: invoice.id, reversedAt: null },
-          select: { amount: true },
-        });
+        const [existingPaymentRows, activeCreditNotes] = await Promise.all([
+          tx.documentInvoicePayment.findMany({
+            where: { organizationId, invoiceId: invoice.id, reversedAt: null },
+            select: { amount: true },
+          }),
+          tx.documentInvoice.findMany({
+            where: { organizationId, originalInvoiceId: invoice.id, isCreditNote: true, status: 'ACTIVE' },
+            select: { originalInvoiceId: true, status: true, direction: true, currency: true, grossAmount: true, isCreditNote: true },
+          }),
+        ]);
         const ledgerSumBefore = existingPaymentRows.reduce(
           (sum, row) => sum.add(row.amount.toString()),
           decimal(0),
@@ -793,10 +960,10 @@ export class DocumentReconciliationService {
           ? decimal(invoice.paidAmount.toString()).sub(ledgerSumBefore)
           : decimal(0);
 
+        const balanceBefore = computeCorrectedInvoiceBalance(invoice, activeCreditNotes, ledgerSumBefore);
         const nextPaid = legacyUndatedPaid.add(ledgerSumBefore).add(payDec);
-        const gross = decimal(invoice.grossAmount.toString());
-        if (nextPaid.gt(gross)) {
-          operationConflict('PAYMENT_EXCEEDS_INVOICE_GROSS', 'Ödenen toplam tutar fatura brüt tutarını aşamaz.');
+        if (nextPaid.gt(balanceBefore.effectiveGross)) {
+          operationConflict('PAYMENT_EXCEEDS_INVOICE_GROSS', 'Ödenen toplam tutar alacak dekontu düşülmüş fatura brüt tutarını aşamaz.');
         }
 
         const paidOnStr = input.paidOn ?? new Date().toISOString().slice(0, 10);
@@ -827,7 +994,7 @@ export class DocumentReconciliationService {
         });
 
         const nextStatus = computeInvoicePaymentStatus({
-          grossAmount: gross.toFixed(4),
+          grossAmount: balanceBefore.effectiveGross.toFixed(4),
           paidAmount: nextPaid.toFixed(4),
           dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
           todayUtc: paidOnStr,
@@ -846,7 +1013,8 @@ export class DocumentReconciliationService {
         });
 
         await this.audit.record(request, 'INVOICE_PAYMENT_RECORDED', { resourceId: updated.id }, tx);
-        return serializeInvoice(updated);
+        const balAfter = computeCorrectedInvoiceBalance(updated, activeCreditNotes, nextPaid);
+        return serializeInvoice(updated, balAfter);
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -933,12 +1101,17 @@ export class DocumentReconciliationService {
         data: { reversedAt: new Date(), reversalReason: reason.slice(0, 240), reversedBy: request.scope!.userId },
       });
 
+      const activeCreditNotes = await tx.documentInvoice.findMany({
+        where: { organizationId, originalInvoiceId: invoice.id, isCreditNote: true, status: 'ACTIVE' },
+        select: { originalInvoiceId: true, status: true, direction: true, currency: true, grossAmount: true, isCreditNote: true },
+      });
       const activeAfter = allActiveBefore.filter(r => r.id !== payment.id);
       const nextPaid = legacyUndatedPaid.add(
         activeAfter.reduce((s, r) => s.add(r.amount.toString()), decimal(0)),
       );
+      const bal = computeCorrectedInvoiceBalance(invoice, activeCreditNotes, nextPaid);
       const nextStatus = computeInvoicePaymentStatus({
-        grossAmount: decimal(invoice.grossAmount.toString()).toFixed(4),
+        grossAmount: bal.effectiveGross.toFixed(4),
         paidAmount: nextPaid.toFixed(4),
         dueDate: invoice.dueDate ? invoice.dueDate.toISOString().slice(0, 10) : null,
         todayUtc: new Date().toISOString().slice(0, 10),
@@ -950,7 +1123,7 @@ export class DocumentReconciliationService {
         include: { allocations: true },
       });
       await this.audit.record(request, 'INVOICE_PAYMENT_REVERSED', { resourceId: payment.id }, tx);
-      return serializeInvoice(updated);
+      return serializeInvoice(updated, computeCorrectedInvoiceBalance(updated, activeCreditNotes, nextPaid));
     });
   }
 
@@ -996,6 +1169,44 @@ export class DocumentReconciliationService {
         include: { allocations: true },
       });
 
+      // Preserve actual historical DocumentInvoicePayment rows untouched!
+      // If a CREDIT_NOTE is voided, lock and recompute its original invoice's paymentStatus.
+      if (invoice.isCreditNote && invoice.originalInvoiceId) {
+        await tx.$queryRaw`
+          SELECT "id" FROM "DocumentInvoice"
+          WHERE "id" = ${invoice.originalInvoiceId}::uuid AND "organizationId" = ${organizationId}::uuid
+          FOR UPDATE
+        `;
+        const origInv = await tx.documentInvoice.findUnique({ where: { id: invoice.originalInvoiceId } });
+        if (origInv && origInv.status === 'ACTIVE') {
+          const remainingCredits = await tx.documentInvoice.findMany({
+            where: { organizationId, originalInvoiceId: origInv.id, isCreditNote: true, status: 'ACTIVE' },
+            select: { originalInvoiceId: true, status: true, direction: true, currency: true, grossAmount: true, isCreditNote: true },
+          });
+          const bal = computeCorrectedInvoiceBalance(origInv, remainingCredits);
+          const nextOrigStatus = computeInvoicePaymentStatus({
+            grossAmount: bal.effectiveGross.toFixed(4),
+            paidAmount: decimal(origInv.paidAmount.toString()).toFixed(4),
+            dueDate: origInv.dueDate ? origInv.dueDate.toISOString().slice(0, 10) : null,
+            todayUtc: new Date().toISOString().slice(0, 10),
+          });
+          await tx.documentInvoice.update({ where: { id: origInv.id }, data: { paymentStatus: nextOrigStatus } });
+        }
+      }
+
+      // Atomically invalidate/reverse affected VERIFIED Value Ledger events (immutable audit trail preserved).
+      await reverseValueLedgerEventsForInvoice(
+        tx,
+        organizationId,
+        updated.id,
+        updated.originalInvoiceId,
+        request.scope!.userId,
+        `INVOICE_VOIDED: ${input.reason}`,
+        async evId => {
+          await this.audit.record(request, 'VALUE_EVENT_REVERSED', { resourceId: evId }, tx);
+        },
+      );
+
       await this.audit.record(request, 'INVOICE_VOIDED', { resourceId: updated.id }, tx);
       return serializeInvoice(updated);
     });
@@ -1024,6 +1235,7 @@ export class DocumentReconciliationService {
             tripId,
             invoice: { status: 'ACTIVE', direction: 'PAYABLE' },
           },
+          include: { invoice: { select: { isCreditNote: true } } },
         }),
       ]);
 
@@ -1055,7 +1267,10 @@ export class DocumentReconciliationService {
         if (!conv) {
           unconvertedCurrencies.add(a.currency);
         } else {
-          actualInvoicedSum = actualInvoicedSum.add(conv.value);
+          // Credit notes REDUCE invoiced cost (never add extra payable cost!).
+          actualInvoicedSum = a.invoice.isCreditNote
+            ? actualInvoicedSum.sub(conv.value)
+            : actualInvoicedSum.add(conv.value);
         }
       }
 

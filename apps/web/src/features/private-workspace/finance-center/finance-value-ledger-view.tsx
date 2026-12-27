@@ -29,7 +29,7 @@ export function ValueLedgerView({
 }) {
   const request = useWorkspaceRequest();
   const client = useQueryClient();
-  const { labels, locale } = useFinanceCenterCopy();
+  const { labels, locale, tr } = useFinanceCenterCopy();
 
   const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -87,7 +87,7 @@ export function ValueLedgerView({
         },
       }),
     onSuccess: async () => {
-      setFeedback('Aday değer kaydı Value Ledger defterine eklendi.');
+      setFeedback(tr('Aday değer kaydı Value Ledger defterine eklendi.', 'Candidate added to Value Ledger.', 'Kandidat im Wertbuch erfasst.'));
       await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
     },
   });
@@ -97,17 +97,17 @@ export function ValueLedgerView({
       request(`/finance/value-ledger/events/${id}/verify`, valueLedgerEventViewSchema, {
         organizationId: ctx.organizationId,
         method: 'POST',
-        body: { note: 'Yetkili finans doğrulaması tamamlandı.' },
+        body: { note: tr('Yetkili finans doğrulaması tamamlandı.', 'Authorized financial verification completed.', 'Autorisierte Finanzprüfung abgeschlossen.') },
       }),
     onSuccess: async () => {
-      setFeedback('Kayıt VERIFIED durumuna yükseltildi.');
+      setFeedback(tr('Kayıt VERIFIED durumuna yükseltildi.', 'Record promoted to VERIFIED.', 'Eintrag auf VERIFIED gesetzt.'));
       await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
     },
   });
 
   const reverseMutation = useMutation({
     mutationFn: () => {
-      if (!reverseId) throw new Error('Kayıt seçilmedi');
+      if (!reverseId) throw new Error(tr('Kayıt seçilmedi', 'No record selected', 'Kein Eintrag ausgewählt'));
       return request(`/finance/value-ledger/events/${reverseId}/reversal`, valueLedgerEventViewSchema, {
         organizationId: ctx.organizationId,
         method: 'PATCH',
@@ -117,7 +117,7 @@ export function ValueLedgerView({
     onSuccess: async () => {
       setReverseId(null);
       setReverseReason('');
-      setFeedback('Değer kaydı terslendi.');
+      setFeedback(tr('Değer kaydı terslendi.', 'Value event reversed.', 'Werteintrag storniert.'));
       await client.invalidateQueries({ queryKey: ['private', userId, 'fc', ctx.organizationId] });
     },
   });
@@ -147,8 +147,11 @@ export function ValueLedgerView({
       <div className="fc-notice fc-notice-info">{labels.verifiedVsEstimated}</div>
       {roi && roi.unconvertedCurrencies && roi.unconvertedCurrencies.length > 0 && (
         <div className="fc-notice" role="status">
-          Kur bulunamadığı için {roi.currency} toplamına eklenmeyen para birimleri: {roi.unconvertedCurrencies.join(', ')}
+          {tr(`Kur bulunamadığı için ${roi.currency} toplamına eklenmeyen para birimleri:`, `Currencies excluded from ${roi.currency} total due to missing FX:`, `Wegen fehlender Kurse aus ${roi.currency}-Summe ausgeschlossene Währungen:`)} {roi.unconvertedCurrencies.join(', ')}
         </div>
+      )}
+      {roi && roi.warnings.length > 0 && (
+        <div className="fc-notice" role="status">{roi.warnings.join(' · ')}</div>
       )}
       {feedback && <p className="fc-notice fc-notice-info" role="status">{feedback}</p>}
 
@@ -157,7 +160,7 @@ export function ValueLedgerView({
           <div className="fc-kpi-grid">
             <KpiMetricCard label={labels.verifiedSavings} value={formatMoney(roi.verifiedSavings, roi.currency, locale)} tone="success" badge="VERIFIED" />
             <KpiMetricCard label={labels.avoidedCosts} value={formatMoney(roi.avoidedCosts, roi.currency, locale)} tone="info" />
-            <KpiMetricCard label={labels.platformFees} value={formatMoney(roi.platformFees, roi.currency, locale)} sub={`Kaynak: ${roi.platformFeeSource}`} tone="neutral" />
+            <KpiMetricCard label={labels.platformFees} value={formatMoney(roi.platformFees, roi.currency, locale)} sub={`${tr('Kaynak', 'Source', 'Quelle')}: ${roi.platformFeeSource}`} tone="neutral" />
             <KpiMetricCard label={labels.netBenefit} value={formatMoney(roi.verifiedNetBenefit, roi.currency, locale)} tone={Number(roi.verifiedNetBenefit) >= 0 ? 'success' : 'danger'} />
             <KpiMetricCard
               label={labels.monthlyRoi}
@@ -167,21 +170,21 @@ export function ValueLedgerView({
                   ? labels.fxUnavailableNotice
                   : roi.roiStatus === 'NO_PLATFORM_FEE'
                     ? labels.noPlatformFee
-                    : `Oran: ${roi.verifiedRoiRatio}x`
+                    : `${tr('Oran', 'Ratio', 'Faktor')}: ${roi.verifiedRoiRatio}x`
               }
               tone={roi.roiStatus === 'CALCULATED' ? 'success' : 'warning'}
             />
             <KpiMetricCard
               label={labels.estimatedImpact}
               value={formatMoney(roi.estimatedImpact, roi.currency, locale)}
-              sub="Doğrulanmış ROI'ye dahil edilmez"
+              sub={tr("Doğrulanmış ROI'ye dahil edilmez", 'Excluded from verified ROI', 'Nicht im verifizierten ROI enthalten')}
               tone="warning"
               badge="ESTIMATED"
             />
           </div>
 
           <DualBarChart
-            title="Aylık Doğrulanmış Tasarruf vs Tahmini Potansiyel Etki"
+            title={tr('Aylık Doğrulanmış Tasarruf vs Tahmini Potansiyel Etki', 'Monthly Verified Savings vs Estimated Potential', 'Monatlich verifizierte Einsparungen vs. Potenzial')}
             currency={roi.currency}
             locale={locale}
             seriesA={{
@@ -205,7 +208,7 @@ export function ValueLedgerView({
       )}
 
       <section className="private-panel" style={{ display: 'grid', gap: 10 }}>
-        <h3>Karşı-olgusal Aday Kayıtlar (Gerçek Anlık Görüntüler)</h3>
+        <h3>{tr('Karşı-olgusal Aday Kayıtlar (Gerçek Anlık Görüntüler)', 'Counterfactual Candidates (Real Snapshots)', 'Kontrafaktische Kandidaten (Echte Snapshots)')}</h3>
         {candidatesQuery.isPending && <p>{labels.loading}</p>}
         {!candidatesQuery.isPending && !candidatesQuery.data?.length && <p className="fc-empty-inline">{labels.emptyRecords}</p>}
         {candidatesQuery.data && candidatesQuery.data.length > 0 && (
@@ -213,11 +216,11 @@ export function ValueLedgerView({
             <table className="fc-table">
               <thead>
                 <tr>
-                  <th>Özet</th>
-                  <th>Kategori</th>
-                  <th>Kaynak</th>
-                  <th>Güven</th>
-                  <th className="fc-num">Etki</th>
+                  <th>{tr('Özet', 'Summary', 'Zusammenfassung')}</th>
+                  <th>{tr('Kategori', 'Category', 'Kategorie')}</th>
+                  <th>{tr('Kaynak', 'Source', 'Quelle')}</th>
+                  <th>{tr('Güven', 'Confidence', 'Vertrauen')}</th>
+                  <th className="fc-num">{tr('Etki', 'Impact', 'Effekt')}</th>
                   <th>{labels.actions}</th>
                 </tr>
               </thead>
@@ -231,7 +234,7 @@ export function ValueLedgerView({
                     <td className="fc-num"><strong>{formatMoney(c.impactAmount, c.currency, locale)}</strong></td>
                     <td>
                       {c.alreadyRecorded ? (
-                        <StatusBadge tone="neutral">KAYITLI</StatusBadge>
+                        <StatusBadge tone="neutral">{tr('KAYITLI', 'RECORDED', 'ERFASST')}</StatusBadge>
                       ) : ctx.canCorrect ? (
                         <Button className="secondary" type="button" disabled={recordMutation.isPending} onClick={() => recordMutation.mutate(c)}>
                           {labels.recordCandidate}
@@ -247,7 +250,7 @@ export function ValueLedgerView({
       </section>
 
       <section className="private-panel" style={{ display: 'grid', gap: 10 }}>
-        <h3>Value Ledger Kayıtları</h3>
+        <h3>{tr('Value Ledger Kayıtları', 'Value Ledger Events', 'Wertbuch-Einträge')}</h3>
         {eventsQuery.isPending && <p>{labels.loading}</p>}
         {!eventsQuery.isPending && !eventsQuery.data?.length && <p className="fc-empty-inline">{labels.emptyRecords}</p>}
         {eventsQuery.data && eventsQuery.data.length > 0 && (
@@ -255,12 +258,12 @@ export function ValueLedgerView({
             <table className="fc-table">
               <thead>
                 <tr>
-                  <th>Tarih</th>
-                  <th>Tür / Kategori</th>
-                  <th>Güven</th>
-                  <th className="fc-num">Baz</th>
-                  <th className="fc-num">Seçili</th>
-                  <th className="fc-num">Etki</th>
+                  <th>{tr('Tarih', 'Date', 'Datum')}</th>
+                  <th>{tr('Tür / Kategori', 'Type / Category', 'Typ / Kategorie')}</th>
+                  <th>{tr('Güven', 'Confidence', 'Vertrauen')}</th>
+                  <th className="fc-num">{tr('Baz', 'Baseline', 'Basis')}</th>
+                  <th className="fc-num">{tr('Seçili', 'Actual', 'Ist')}</th>
+                  <th className="fc-num">{tr('Etki', 'Impact', 'Effekt')}</th>
                   <th>{labels.status}</th>
                   <th>{labels.actions}</th>
                 </tr>
@@ -274,7 +277,7 @@ export function ValueLedgerView({
                     <td className="fc-num">{formatMoney(ev.baselineAmount, ev.currency, locale)}</td>
                     <td className="fc-num">{formatMoney(ev.actualOrSelectedAmount, ev.currency, locale)}</td>
                     <td className="fc-num"><strong>{formatMoney(ev.impactAmount, ev.currency, locale)}</strong></td>
-                    <td><StatusBadge tone={ev.reversedAt ? 'neutral' : ev.verifiedAt ? 'success' : 'info'}>{ev.reversedAt ? 'TERSLENDİ' : ev.verifiedAt ? 'DOĞRULANDI' : 'TASLAK'}</StatusBadge></td>
+                    <td><StatusBadge tone={ev.reversedAt ? 'neutral' : ev.verifiedAt ? 'success' : 'info'}>{ev.reversedAt ? tr('TERSLENDİ', 'REVERSED', 'STORNIERT') : ev.verifiedAt ? tr('DOĞRULANDI', 'VERIFIED', 'VERIFIZIERT') : tr('TASLAK', 'DRAFT', 'ENTWURF')}</StatusBadge></td>
                     <td className="private-actions">
                       {ctx.canCorrect && !ev.reversedAt && ev.confidence !== 'VERIFIED' && (
                         <Button className="secondary" type="button" onClick={() => verifyMutation.mutate(ev.id)}>

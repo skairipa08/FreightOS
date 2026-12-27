@@ -923,7 +923,19 @@ export const createDocumentInvoiceInputSchema = z.strictObject({
   grossAmount: decimalInput,
   fxRateDate: isoDate.nullable().optional(),
   fxRate: decimalInput.nullable().optional(),
+  originalInvoiceId: idSchema.nullable().optional(),
+  isCreditNote: z.boolean().default(false),
+  bookingId: idSchema.nullable().optional(),
+  carrierOrgId: idSchema.nullable().optional(),
   allocations: z.array(invoiceAllocationInputSchema).max(20).default([]),
+}).superRefine((val, ctx) => {
+  if (val.isCreditNote && !val.originalInvoiceId) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['originalInvoiceId'],
+      message: 'isCreditNote=true requires originalInvoiceId',
+    });
+  }
 });
 
 export const reconcileInvoiceInputSchema = z.strictObject({
@@ -997,6 +1009,13 @@ export const documentInvoiceViewSchema = z.object({
   fxRate: z.string().nullable(),
   paymentStatus: invoicePaymentStatusSchema,
   paidAmount: z.string(),
+  creditedAmount: z.string().optional(),
+  netPayableGrossAmount: z.string().optional(),
+  outstandingAmount: z.string().optional(),
+  originalInvoiceId: idSchema.nullable(),
+  isCreditNote: z.boolean(),
+  bookingId: idSchema.nullable(),
+  carrierOrgId: idSchema.nullable(),
   paymentProofDocumentId: idSchema.nullable(),
   contentHash: z.string(),
   voidedAt: instant.nullable(),

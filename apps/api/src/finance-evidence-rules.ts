@@ -389,3 +389,198 @@ export async function validateInvoiceCorrectionRelationship(
   const correctionAmount = resolveAuthoritativeInvoiceAmountForFreight(corr, freightId);
   return { correctionInvoice: corr, correctionAmount };
 }
+
+export interface CorrectedInvoiceBalance {
+  isCreditNote: boolean;
+  originalGross: Dec;
+  creditedGross: Dec;
+  effectiveGross: Dec;
+  paidAmount: Dec;
+  outstanding: Dec;
+}
+
+/**
+ * Single authoritative payable/receivable balance calculation shared across
+ * DocumentReconciliationService (payment cap, status, list) and FinanceFleetService
+ * (cash flow, aging, forecasts, executive totals).
+ * - Credit notes NEVER create independent payable/receivable balances (outstanding = 0).
+ * - Active credit notes linked via originalInvoiceId reduce the original invoice liability:
+ *   e.g. 1,200 original - 200 credit note = 1,000 outstanding; after 450 payment = 550 outstanding.
+ * - Credit notes are NEVER cash refunds without an actual refund transaction.
+ */
+export function computeCorrectedInvoiceBalance(
+  inv: {
+    id: string;
+    status: string;
+    direction: string;
+    currency: string;
+    grossAmount: Prisma.Decimal | string | number;
+    paidAmount: Prisma.Decimal | string | number;
+    isCreditNote: boolean;
+  },
+  activeCreditNotes: ReadonlyArray<{
+    originalInvoiceId: string | null;
+    status: string;
+    direction: string;
+    currency: string;
+    grossAmount: Prisma.Decimal | string | number;
+    isCreditNote: boolean;
+  }>,
+  activePaymentsSum?: Dec,
+): CorrectedInvoiceBalance {
+  const originalGross = decimal(inv.grossAmount.toString());
+  const storedPaid = decimal(inv.paidAmount.toString());
+  const paidAmount = activePaymentsSum && activePaymentsSum.gt(storedPaid) ? activePaymentsSum : storedPaid;
+
+  if (inv.isCreditNote) {
+    return {
+      isCreditNote: true,
+      originalGross,
+      creditedGross: decimal(0),
+      effectiveGross: decimal(0),
+      paidAmount: decimal(0),
+      outstanding: decimal(0),
+    };
+  }
+
+  const creditedGross = activeCreditNotes
+    .filter(
+      cn =>
+        cn.status === 'ACTIVE' &&
+        cn.isCreditNote &&
+        cn.originalInvoiceId === inv.id &&
+        cn.direction === inv.direction &&
+        cn.currency === inv.currency,
+    )
+    .reduce((sum, cn) => sum.add(cn.grossAmount.toString()), decimal(0));
+
+  const effectiveGrossRaw = originalGross.sub(creditedGross);
+  const effectiveGross = effectiveGrossRaw.lt(0) ? decimal(0) : effectiveGrossRaw;
+
+  if (inv.status !== 'ACTIVE') {
+    return {
+      isCreditNote: false,
+      originalGross,
+      creditedGross,
+      effectiveGross: decimal(0),
+      paidAmount,
+      outstanding: decimal(0),
+    };
+  }
+
+  const outstandingRaw = effectiveGross.sub(paidAmount);
+  const outstanding = outstandingRaw.lt(0) ? decimal(0) : outstandingRaw;
+
+  return {
+    isCreditNote: false,
+    originalGross,
+    creditedGross,
+    effectiveGross,
+    paidAmount,
+    outstanding,
+  };
+}
+
+/**
+ * Reverses active ValueLedgerEvent rows backed by a specific Document (baselineDocumentId,
+ * correctionDocumentId, or baselineSource.evidenceDocumentId), preserving immutable history.
+ */
+export async function reverseValueLedgerEventsForDocument(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  documentId: string,
+  userId: string,
+  reason: string,
+  onReversed?: (eventId: string) => Promise<void>,
+): Promise<number> {
+  const linkedCosts = await tx.financeShipmentCost.findMany({
+    where: {
+      organizationId,
+      OR: [{ baselineDocumentId: documentId }, { correctionDocumentId: documentId }],
+    },
+    select: { invoiceId: true, correctionInvoiceId: true, bookingId: true },
+  });
+  const conds: Prisma.ValueLedgerEventWhereInput[] = [
+    { baselineSource: { path: ['evidenceDocumentId'], equals: documentId } },
+    { baselineSource: { path: ['correctionDocumentId'], equals: documentId } },
+  ];
+  for (const sc of linkedCosts) {
+    if (sc.invoiceId) {
+      conds.push({ sourceKind: 'INVOICE', sourceId: sc.invoiceId });
+      conds.push({ sourceKind: 'MANUAL_EVIDENCE', sourceId: sc.invoiceId });
+      conds.push({ baselineSource: { path: ['evidenceInvoiceId'], equals: sc.invoiceId } });
+    }
+    if (sc.correctionInvoiceId) {
+      conds.push({ sourceKind: 'INVOICE', sourceId: sc.correctionInvoiceId });
+      conds.push({ baselineSource: { path: ['correctionInvoiceId'], equals: sc.correctionInvoiceId } });
+    }
+    if (sc.bookingId) {
+      conds.push({ sourceKind: 'BOOKING', sourceId: sc.bookingId });
+    }
+  }
+  const active = await tx.valueLedgerEvent.findMany({
+    where: { organizationId, reversedAt: null, OR: conds },
+    select: { id: true },
+  });
+  if (active.length === 0) return 0;
+  const now = new Date();
+  const safeReason = reason.slice(0, 240);
+  for (const ev of active) {
+    await tx.valueLedgerEvent.update({
+      where: { id: ev.id },
+      data: { reversedAt: now, reversalReason: safeReason, reversedBy: userId },
+    });
+    if (onReversed) await onReversed(ev.id);
+  }
+  return active.length;
+}
+
+/**
+ * Reverses active ValueLedgerEvent rows backed by a voided/invalidated DocumentInvoice
+ * (direct source, manual evidence link, correction invoice link, or booking cost link).
+ */
+export async function reverseValueLedgerEventsForInvoice(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  invoiceId: string,
+  originalInvoiceId: string | null,
+  userId: string,
+  reason: string,
+  onReversed?: (eventId: string) => Promise<void>,
+): Promise<number> {
+  const targetInvIds = [invoiceId, ...(originalInvoiceId ? [originalInvoiceId] : [])];
+  const linkedCosts = await tx.financeShipmentCost.findMany({
+    where: {
+      organizationId,
+      OR: [{ invoiceId: { in: targetInvIds } }, { correctionInvoiceId: { in: targetInvIds } }],
+    },
+    select: { bookingId: true },
+  });
+  const conds: Prisma.ValueLedgerEventWhereInput[] = [];
+  for (const tid of targetInvIds) {
+    conds.push({ sourceKind: 'INVOICE', sourceId: tid });
+    conds.push({ sourceKind: 'MANUAL_EVIDENCE', sourceId: tid });
+    conds.push({ baselineSource: { path: ['evidenceInvoiceId'], equals: tid } });
+    conds.push({ baselineSource: { path: ['correctionInvoiceId'], equals: tid } });
+  }
+  for (const sc of linkedCosts) {
+    if (sc.bookingId) {
+      conds.push({ sourceKind: 'BOOKING', sourceId: sc.bookingId });
+    }
+  }
+  const active = await tx.valueLedgerEvent.findMany({
+    where: { organizationId, reversedAt: null, OR: conds },
+    select: { id: true },
+  });
+  if (active.length === 0) return 0;
+  const now = new Date();
+  const safeReason = reason.slice(0, 240);
+  for (const ev of active) {
+    await tx.valueLedgerEvent.update({
+      where: { id: ev.id },
+      data: { reversedAt: now, reversalReason: safeReason, reversedBy: userId },
+    });
+    if (onReversed) await onReversed(ev.id);
+  }
+  return active.length;
+}

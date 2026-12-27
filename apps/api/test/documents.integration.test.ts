@@ -1637,4 +1637,240 @@ test('Sprint 10 · PostgreSQL Digital Documents, Security, CMR/e-CMR, ePOD, Requ
     assert.equal(v2Uploaded.document.verifiedTaxBasis, null);
     assert.equal(v2Uploaded.document.verificationNote, null);
   });
+
+  await t.test('HTTP correction invoice lifecycle & unified payable accounting (1200 - 200 = 1000; -450 paid = 550 outstanding)', async () => {
+    const uploadDoc = async (auth: Record<string, string>, title: string, marker: string) => {
+      const c = documentCreateResponseSchema.parse(
+        (await server.post(`${api}/documents`).set(auth).send({
+          category: 'INVOICE',
+          title,
+          originalFileName: `${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}.pdf`,
+          mimeType: 'application/pdf',
+          containsPersonalData: false,
+          links: [],
+        }).expect(201)).body,
+      );
+      const u = documentUploadResponseSchema.parse(
+        (await server.post(`${api}${c.uploadPath.replace('/api/v1', '')}`)
+          .set(auth)
+          .set('Content-Type', 'application/pdf')
+          .send(Buffer.from(`%PDF-1.4\n1 0 obj<<>>endobj\n% ${marker}\ntrailer<<>>\n%%EOF\n`))
+          .expect(200)).body,
+      );
+      return u.document.id;
+    };
+
+    const origDocId = await uploadDoc(carrierOwner, 'CN Orig 1200', `orig-${randomUUID()}`);
+    const cnDocId = await uploadDoc(carrierOwner, 'CN 200', `cn-${randomUUID()}`);
+    const cnBigDocId = await uploadDoc(carrierOwner, 'CN Too Big', `cnbig-${randomUUID()}`);
+    const cnCycleDocId = await uploadDoc(carrierOwner, 'CN Cycle', `cncyc-${randomUUID()}`);
+    const replDocId = await uploadDoc(carrierOwner, 'Repl 950', `repl-${randomUUID()}`);
+    const crossDocId = await uploadDoc(shipperOwner, 'Cross Tenant CN', `cross-${randomUUID()}`);
+
+    // 1) Create original 1,200.00 EUR PAYABLE invoice via HTTP
+    const origInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: origDocId,
+        direction: 'PAYABLE',
+        issuerName: 'Unified Test Vendor GmbH',
+        invoiceNumber: `UNI-ORIG-${suf}`,
+        invoiceDate: '2026-12-05',
+        dueDate: '2026-12-28',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '1000.00',
+        taxAmount: '200.00',
+        grossAmount: '1200.00',
+        allocations: [],
+      }).expect(201)).body,
+    );
+    assert.equal(origInv.isCreditNote, false);
+    assert.equal(origInv.originalInvoiceId, null);
+
+    // 2) Missing originalInvoiceId when isCreditNote=true rejected (400)
+    await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-NOORIG-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '200.00',
+      taxAmount: '0.00',
+      grossAmount: '200.00',
+      isCreditNote: true,
+      allocations: [],
+    }).expect(400);
+
+    // 3) Cross-tenant credit note referencing carrier's original invoice rejected (404)
+    await server.post(`${api}/finance/invoices/reconcile`).set(shipperOwner).send({
+      requestKey: randomUUID(),
+      documentId: crossDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-CROSS-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '200.00',
+      taxAmount: '0.00',
+      grossAmount: '200.00',
+      isCreditNote: true,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(404);
+
+    // 4) Replacement invoice on ACTIVE original rejected (409 REPLACEMENT_REQUIRES_VOIDED_ORIGINAL)
+    const badReplRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-BADREPL-${suf}`,
+      invoiceDate: '2026-12-06',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '900.00',
+      taxAmount: '50.00',
+      grossAmount: '950.00',
+      isCreditNote: false,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(badReplRes.body.code, 'REPLACEMENT_REQUIRES_VOIDED_ORIGINAL');
+
+    // 5) Valid credit note 200.00 EUR via HTTP -> original outstanding = 1,000.00 EUR!
+    const cnInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: cnDocId,
+        direction: 'PAYABLE',
+        issuerName: 'Unified Test Vendor GmbH',
+        invoiceNumber: `UNI-CN-${suf}`,
+        invoiceDate: '2026-12-06',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '200.00',
+        taxAmount: '0.00',
+        grossAmount: '200.00',
+        isCreditNote: true,
+        originalInvoiceId: origInv.id,
+        allocations: [],
+      }).expect(201)).body,
+    );
+    assert.equal(cnInv.isCreditNote, true);
+    assert.equal(cnInv.originalInvoiceId, origInv.id);
+
+    // 6) Correction cycle (referencing credit note as original) rejected (409)
+    const cycRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnCycleDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-CYC-${suf}`,
+      invoiceDate: '2026-12-07',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '50.00',
+      taxAmount: '0.00',
+      grossAmount: '50.00',
+      isCreditNote: true,
+      originalInvoiceId: cnInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(cycRes.body.code, 'CORRECTION_CYCLE_NOT_ALLOWED');
+
+    // 7) Cumulative credit limit (200 + 1001 > 1200) rejected (409)
+    const overCnRes = await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      documentId: cnBigDocId,
+      direction: 'PAYABLE',
+      issuerName: 'Unified Test Vendor GmbH',
+      invoiceNumber: `UNI-BIG-${suf}`,
+      invoiceDate: '2026-12-07',
+      currency: 'EUR',
+      taxBasis: 'NET',
+      netAmount: '1001.00',
+      taxAmount: '0.00',
+      grossAmount: '1001.00',
+      isCreditNote: true,
+      originalInvoiceId: origInv.id,
+      allocations: [],
+    }).expect(409);
+    assert.equal(overCnRes.body.code, 'CREDIT_NOTE_EXCEEDS_ORIGINAL');
+
+    // 8) Verify listInvoices: 1,200 - 200 = 1,000 outstanding; credit note itself = 0 outstanding!
+    const list1 = (await server.get(`${api}/finance/invoices`).set(carrierOwner).expect(200)).body as Array<Record<string, unknown>>;
+    const lOrig1 = list1.find(x => x.id === origInv.id)!;
+    const lCn1 = list1.find(x => x.id === cnInv.id)!;
+    assert.equal(lOrig1.creditedAmount, '200.00');
+    assert.equal(lOrig1.netPayableGrossAmount, '1000.00');
+    assert.equal(lOrig1.outstandingAmount, '1000.00');
+    assert.equal(lCn1.outstandingAmount, '0.00');
+
+    // 9) Payment on credit note rejected (409 CREDIT_NOTE_CANNOT_BE_PAID)
+    const cnPayRes = await server.post(`${api}/finance/invoices/${cnInv.id}/payments`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      paymentAmount: '50.00',
+      paidOn: '2026-12-10',
+    }).expect(409);
+    assert.equal(cnPayRes.body.code, 'CREDIT_NOTE_CANNOT_BE_PAID');
+
+    // Capture baseline cash-flow paid on carrier org (prior subtests may have paid earlier invoices on the same org!)
+    const cfBaseline = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
+
+    // 10) Pay 450.00 on original -> 550.00 outstanding!
+    const paid450 = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        paymentAmount: '450.00',
+        paidOn: '2026-12-10',
+      }).expect(200)).body,
+    );
+    assert.equal(paid450.paidAmount, '450.00');
+    assert.equal(paid450.netPayableGrossAmount, '1000.00');
+    assert.equal(paid450.outstandingAmount, '550.00');
+    assert.equal(paid450.paymentStatus, 'PARTIALLY_PAID');
+
+    // 11) Overpayment against corrected balance (450 + 600 > 1,000) rejected (409)!
+    const overPayRes = await server.post(`${api}/finance/invoices/${origInv.id}/payments`).set(carrierOwner).send({
+      requestKey: randomUUID(),
+      paymentAmount: '600.00',
+      paidOn: '2026-12-11',
+    }).expect(409);
+    assert.equal(overPayRes.body.code, 'PAYMENT_EXCEEDS_INVOICE_GROSS');
+
+    // 12) Voiding original preserves actual +450.00 cash paid in cash-flow (credit note NEVER counts as cash refund!)
+    const cfBeforeVoid = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
+    assert.equal((Number(cfBeforeVoid.totalPaid) - Number(cfBaseline.totalPaid)).toFixed(2), '450.00');
+    await server.post(`${api}/finance/invoices/${origInv.id}/void`).set(carrierOwner).send({ reason: 'Yenileme faturası kesildi' }).expect(200);
+    const cfAfterVoid = (await server.get(`${api}/finance/fleet/cash-flow?from=2026-12-01&to=2026-12-31&currency=EUR`).set(carrierOwner).expect(200)).body;
+    assert.equal(cfAfterVoid.totalPaid, cfBeforeVoid.totalPaid);
+
+    // 13) Now create valid REPLACEMENT_INVOICE on VOIDED original via HTTP!
+    const replInv = documentInvoiceViewSchema.parse(
+      (await server.post(`${api}/finance/invoices/reconcile`).set(carrierOwner).send({
+        requestKey: randomUUID(),
+        documentId: replDocId,
+        direction: 'PAYABLE',
+        issuerName: 'Unified Test Vendor GmbH',
+        invoiceNumber: `UNI-REPL-${suf}`,
+        invoiceDate: '2026-12-12',
+        dueDate: '2026-12-30',
+        currency: 'EUR',
+        taxBasis: 'NET',
+        netAmount: '900.00',
+        taxAmount: '50.00',
+        grossAmount: '950.00',
+        isCreditNote: false,
+        originalInvoiceId: origInv.id,
+        allocations: [],
+      }).expect(201)).body,
+    );
+    assert.equal(replInv.originalInvoiceId, origInv.id);
+    assert.equal(replInv.isCreditNote, false);
+  });
 });
