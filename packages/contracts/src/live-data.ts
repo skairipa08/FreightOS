@@ -323,3 +323,33 @@ export const liveDataReferenceBundleSchema = z.object({
   missingComponents: z.array(z.string()),
 });
 export type LiveDataReferenceBundle = z.infer<typeof liveDataReferenceBundleSchema>;
+
+export const truckParkingFacilitySchema = z.strictObject({
+  facilityId: z.string().trim().min(1).max(120),
+  name: z.string().trim().min(1).max(200),
+  countryCode: z.string().regex(/^[A-Z]{2}$/),
+  lat: z.number().finite().min(-90).max(90),
+  lng: z.number().finite().min(-180).max(180),
+  sourceKind: z.enum(['STATIC_OSM', 'LIVE_NAP']),
+  availabilityStatus: z.enum(['AVAILABLE', 'FULL', 'UNAVAILABLE']),
+  availableSpaces: z.number().int().nonnegative().nullable(),
+  totalSpaces: z.number().int().nonnegative().nullable(),
+  reservationSupported: z.literal(false),
+  hgvSuitable: z.boolean(),
+  amenities: z.array(z.enum(['TOILET', 'SHOWER', 'FUEL', 'FOOD', 'SECURITY_FENCE', 'CCTV', 'LIGHTING', 'WIFI'])),
+  detourKm: z.number().finite().nonnegative().nullable(),
+  observedAtIso: z.iso.datetime(),
+  sourceLabel: z.string().trim().min(1).max(200),
+});
+export type TruckParkingFacility = z.infer<typeof truckParkingFacilitySchema>;
+
+export const borderWaitObservationSchema = z.strictObject({
+  gateCode: z.string().trim().min(2).max(40),
+  gateName: z.string().trim().min(1).max(120),
+  direction: z.enum(['EXIT_TR', 'ENTRY_TR', 'BOTH']),
+  waitKind: z.enum(['MEASURED', 'FORECAST', 'UNAVAILABLE']),
+  waitMinutes: z.number().int().nonnegative().nullable(),
+  observedAtIso: z.iso.datetime(),
+  sourceLabel: z.string().trim().min(1).max(200),
+});
+export type BorderWaitObservation = z.infer<typeof borderWaitObservationSchema>;

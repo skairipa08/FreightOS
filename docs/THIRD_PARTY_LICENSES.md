@@ -198,3 +198,8 @@ Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu al�
 - common-passwords.sha256-128 derives from the [Django 5.2 validator data](https://github.com/django/django/tree/9e7cc2b628fe8fd3895986af9b7fc9525034c1b0/django/contrib/auth), © Django Software Foundation and individual contributors. [BSD terms](../apps/api/assets/DJANGO-LICENSE.txt). The validator credits [Royce Williams](https://gist.github.com/roycewilliams/226886fd01572964e1431ac8afc999ce) and the [Pwned Passwords](https://haveibeenpwned.com/Passwords) v6 common subset by Troy Hunt. This is a sorted digest adaptation.
 - long-passwords.sha256-128 is separately licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Adapted from [Probable-Wordlists](https://github.com/berzerk0/Probable-Wordlists) by berzerk0 via [Gordon Chan's password_blocklist data](https://github.com/gchan/password_blocklist/tree/e0ae45e389036dbb7efd3c30b1cf7c52611220ce). Changes include length and character filtering, case folding, deduplication, digest conversion and sorting. No Ruby code is used.
 - See [snapshot manifest](security/SEC02_FIX.md). No added executable dependency.
+
+
+## [ADMIN-01](ADMIN-01.md) · 2026-12-24
+
+No new dependency or copied 21st.dev code. The console reuses the existing Geofabrik/OpenStreetMap province boundaries and roads under ODbL 1.0 with on-map attribution, Lucide icons and the project ExcelJS writer.

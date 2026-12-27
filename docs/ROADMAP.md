@@ -129,3 +129,8 @@ Redacted alerts and restricted audit grants passed synthetic delivery and recove
 ## 2026-12-27 · [SEC-11](security/FINAL_SECURITY_AUDIT.md)
 
 Independent candidate review returned security NO-GO. Synthetic contracts passed. Expanded Semgrep failed and 55 image matches remain open. Production remains NO-GO.
+
+
+## [ADMIN-01](ADMIN-01.md) · 2026-12-24
+
+Open work includes purpose-limited tracking, lifecycle controls, materialized rollups, coverage improvements and calibration.

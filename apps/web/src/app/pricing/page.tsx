@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Boxes, Truck, Sun, Moon, ArrowUpRight, Check } from 'lucide-react';
 import { BRAND_CONFIG, planFor, publicPricing, termPrice, type BillingPlan } from '@freightos/contracts';
 import { SiteHeader } from '@/components/site-header';
+import { setAccountLocale, useAccountLocale } from '@/features/accounts/i18n';
 import { homeCopy } from '@/features/marketing/home-copy';
 import { request } from '@/features/private-workspace/api-client';
 import '../sprint-02.css';
@@ -19,9 +20,11 @@ export default function Page() {
   );
 }
 function Pricing() {
-  const [tr, setTr] = useState(true),
-    [light, setLight] = useState(false),
+  const { locale: accountLocale } = useAccountLocale('tr');
+  const tr = accountLocale !== 'en';
+  const [light, setLight] = useState(false),
     [year, setYear] = useState(false);
+  const toggleLocale = () => setAccountLocale(tr ? 'en' : 'tr');
   const [lane, setLane] = useState<BillingPlan['lane']>('carrier');
   const [quantity, setQuantity] = useState({ carrier: 1, shipper: 1 });
   const t = (a: string, b: string) => (tr ? a : b);
@@ -70,7 +73,7 @@ function Pricing() {
       <SiteHeader copy={tr ? homeCopy.tr : homeCopy.en} />
       <main>
         <div className="price-tools">
-          <button onClick={() => setTr(!tr)}>{tr ? 'English' : 'Türkçe'}</button>
+          <button onClick={toggleLocale}>{tr ? 'English' : 'Türkçe'}</button>
           <button aria-label={t('Temayı değiştir', 'Switch theme')} onClick={() => setLight(!light)}>
             {light ? <Moon size={18} /> : <Sun size={18} />}
           </button>

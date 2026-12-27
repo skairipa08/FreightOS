@@ -8,3 +8,4 @@ export * from './return-loads';
 export * from './pilot-decision';
 
 export * from './consolidation';
+export * from './recurring-schedule';
