@@ -11,7 +11,7 @@ function remoteHttps(url: URL) {
 const providerEnum = z.enum(['HERE', 'PTV_LOGISTICS', 'CUSTOM', 'FIXTURE']);
 
 const PERMITTED_CUSTOM_LICENSES_SET = new Set(['ODBL-1.0', 'ODBL', 'CC-BY-4.0', 'CC-BY-SA-4.0']);
-const LOOPBACK_HOSTS_SET = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const LOOPBACK_HOSTS_SET = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', 'valhalla-gateway']);
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -111,7 +111,7 @@ const schema = z.object({
 export function readConfig(env: NodeJS.ProcessEnv) {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
-    throw new Error('Geçersiz ortam değişkenleri: ' + parsed.error.issues.map(issue => issue.path.join('.')).join(', '));
+    throw new Error('Geçersiz ortam değişkenleri: ' + parsed.error.issues.map(issue => issue.path[0] === 'CUSTOM_ROUTING_BASE_URL' ? 'CUSTOM_ROUTING_BASE_URL (HTTPS or configured local gateway)' : issue.path.join('.')).join(', '));
   }
   const config = parsed.data;
   if (config.EMAIL_WEBHOOK_SIGNING_KEY && config.EMAIL_WEBHOOK_SIGNING_KEY === config.EMAIL_WEBHOOK_TOKEN)

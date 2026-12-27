@@ -1,3 +1,4 @@
+import type { DemoManifest } from './manifest';
 import type {
   CmrDocumentView,
   CustomerTrackingLinkView,
@@ -45,7 +46,7 @@ type Thread = Omit<z.infer<typeof marketConversation>, 'participant' | 'unread'>
   parties: Company[]; messages: Array<Omit<z.infer<typeof marketMessage>, 'mine'> & { senderId: string }>;
 };
 export type DemoState = {
-  manifests?:import('./manifest').DemoManifest[];
+  manifests?: DemoManifest[];
   anchor: string;
   role: DemoRole;
   vehicles: Vehicle[];

@@ -38,7 +38,7 @@ export const PERMITTED_CUSTOM_LICENSES = new Set([
 
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 const MD5_HEX_RE = /^[a-f0-9]{32}$/i;
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', 'valhalla-gateway']);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -390,13 +390,12 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
     if (!this.options.baseUrl) {
       throw new RoutingProviderError('PROVIDER_UNCONFIGURED', 'CUSTOM', 'CUSTOM_ROUTING_BASE_URL is not configured', false);
     }
-    const target = new URL(this.options.baseUrl);
+    const target = validateCustomGatewayUrl(this.options.baseUrl, this.allowInsecureLoopback());
     const local = ['localhost', '127.0.0.1', '[::1]', 'valhalla-gateway'].includes(target.hostname);
     if (target.username || target.password || target.search || target.hash ||
         (target.protocol !== 'https:' && !(local && target.protocol === 'http:' && target.port))) {
       throw new RoutingProviderError('PROVIDER_UNCONFIGURED', 'CUSTOM', 'Invalid gateway origin', false);
     }
-    validateCustomGatewayUrl(this.options.baseUrl, this.allowInsecureLoopback());
     return this.options.baseUrl.replace(/\/$/, '');
   }
 

@@ -210,7 +210,7 @@ fetch_url() {
     download_host=${download_host%%/*}
     download_host=${download_host##*@}
     case "$download_host" in
-      \[*) download_host=${download_host%%]*}] ;;
+      "["*) download_host="$(printf "%s" "$download_host" | cut -d "]" -f 1)]" ;;
       *) download_host=${download_host%%:*} ;;
     esac
     download_host=$(printf '%s' "$download_host" | tr '[:upper:]' '[:lower:]')
@@ -337,7 +337,8 @@ if [ -n "$version" ] && [ "$os" != unknown ] && [ "$arch" != unknown ]; then
       esac
       exit 127 ;;
   esac
-  echo "impeccable: could not download engine $version from $url${fetch_error:+ ($fetch_error)}; check network access, the release URL, and curl or wget availability." >&2
+  if [ -n "$fetch_error" ]; then fetch_error=" ($fetch_error)"; fi
+  echo "impeccable: could not download engine $version from $url$fetch_error; check network access, the release URL, and curl or wget availability." >&2
   setup_help
   exit 127
 fi
