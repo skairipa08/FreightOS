@@ -1,0 +1,200 @@
+# Skydive completion tracker
+
+2026-12-28 · base 8e5e817 · HOLD. [Main quality](https://github.com/skairipa08/FreightOS/actions/runs/52195791343) and [security](https://github.com/skairipa08/FreightOS/actions/runs/52195791424) succeeded. PR checks do not grant release clearance.
+
+## Package queue
+
+|Priority / package|Depends on|Status|Evidence and exit test|
+|---|---|---|---|
+P0 P00 / P11|inventory v2|PARTIAL|Below. Trace each criterion to a passing test and an authorized UI path before marking VERIFIED.
+P0 P01|P00|OWNER_REQUIRED|#85 and #89 merged. #90 e46ebdd passed both checks, independent approval pending. #87 e64ff41 draft conflicts, historical quality only. Compare translations before porting. Closed PR parity pending.
+P0 P02|P00|BLOCKED_EXTERNAL|[SEC095](security/SEC095.md), FINDINGS and FINAL_SECURITY_AUDIT. Retrieve IND-31–39 originals. Require clean release scans, SBOM identity, signed provenance and recovery replay.
+P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. Reconcile partial refund, credit, gross/net, duplicate payment and concurrent replay after restore.
+P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. Test cancellation and unpriced leg exclusion.
+P0 P05|P02|BLOCKED_EXTERNAL|ld05-06-dynamic-cpie.unit. Require licensed truck, toll, weather and traffic samples and field calibration.
+P1 P06|P02,P05|PARTIAL|operations.integration. Revoke driver access mid-trip and retry offline.
+P1 P07|P02,P06|PARTIAL|documents.integration. Reject quarantined or foreign downloads. Regulated signing disabled.
+P1 P08|P03|PARTIAL|admin-fie-fix.integration. Reconcile dashboard filters and exports to ledger by tenant and currency.
+P1 P09|P02|PARTIAL|ai/safety, rag, eval-suite. Replay Turkish denials and fallback. Kratos isolated, Turkey-only sample authorization pending.
+P1 P10|P03|PARTIAL|billing.integration. Verify concurrent quota, downgrade and mock-only settlement.
+P1 P12|P01,P11|PARTIAL|[Prior device results](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md). Replay routes, keyboard, themes and overflow on candidate.
+P0 P13|P02|PARTIAL|Require clean startup, restore, rollback and alerts per readiness checklist.
+P0 P14|P01–P13|OWNER_REQUIRED|Run full acceptance once integrated. Require protected CI and independent review.
+P0 P15|P13,P14|PARTIAL|Run 40-minute plan on isolated synthetic database and record evidence.
+
+## Inventory
+
+Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. Original descriptions are minimum acceptance criteria. P1 core depends on P02 and corresponding package above. P2 expansion requires scope approval. Paths relative to apps/api/src are investigation anchors only. PARTIAL means evidence incomplete and may include missing behavior.
+
+|ID|Module|Feature|Minimum acceptance|Priority|Status|Source area|
+|---|---|---|---|---|---|---|
+|1|01 Load Marketplace & Bidding|Yük ilanı oluşturma|Göndericinin yük, rota, tarih, ekipman ve yük bilgilerini ilan etmesi.|1|PARTIAL|marketplace-listings.ts|
+|2|01 Load Marketplace & Bidding|Yükleri listeleme ve filtreleme|Konum, tarih, araç tipi, yük tipi, ağırlık ve fiyatla arama.|1|PARTIAL|marketplace-listings.ts|
+|3|01 Load Marketplace & Bidding|Açık artırma / teklif usulü|Göndericinin bir yük için teklif toplaması.|1|PARTIAL|marketplace-bids.ts|
+|4|01 Load Marketplace & Bidding|Taşıyıcı teklifi verme|Taşıyıcının fiyat, müsaitlik ve şartlarla teklif sunması.|1|PARTIAL|marketplace-bids.ts|
+|5|01 Load Marketplace & Bidding|Teklif karşılaştırma|Göndericinin fiyat, süre, puan ve uygunluk karşılaştırması.|1|PARTIAL|marketplace-bids.ts|
+|6|01 Load Marketplace & Bidding|Taşıma talebi oluşturma|İlan açmadan belirli taşıyıcıya taşıma talebi gönderme.|1|PARTIAL|freight-listings.ts|
+|7|01 Load Marketplace & Bidding|Rezervasyon ve iş onayı|Tarafların taşıma koşullarını onaylayıp işi kesinleştirmesi.|1|PARTIAL|marketplace-bookings.ts|
+|8|01 Load Marketplace & Bidding|Teklif ve fiyat geçmişi|Tekliflerin ve kabul/red kararlarının kaydı.|1|PARTIAL|marketplace-bids.ts|
+|9|01 Load Marketplace & Bidding|Taraflar arası mesajlaşma|Yük ve taşıma işi bağlamında iletişim.|1|PARTIAL|messaging|
+|10|01 Load Marketplace & Bidding|Yük durum takibi|İlanın teklif, onay, yükleme, taşıma ve teslim aşamaları.|1|PARTIAL|marketplace.ts|
+|11|01 Load Marketplace & Bidding|Tekrarlayan taşıma talepleri|Düzenli hatlar için periyodik iş oluşturma.|1|PARTIAL|recurring.ts|
+|12|01 Load Marketplace & Bidding|Yurt içi ve uluslararası yükler|Ülke, sınır geçişi ve taşıma türüne göre ilan.|1|PARTIAL|freight-listings.ts|
+|13|02 Smart Load & Vehicle Matching|Araç tipi eşleştirme|Yükün kamyon, çekici, tenteli, frigorifik vb. gereksinimleriyle eşleştirilmesi.|1|PARTIAL|matching.ts|
+|14|02 Smart Load & Vehicle Matching|Araç kapasitesi eşleştirme|Ağırlık, hacim, palet ve yükleme kapasitesine göre uygunluk.|1|PARTIAL|matching.ts|
+|15|02 Smart Load & Vehicle Matching|Araç konumu eşleştirme|Yükleme noktasına yakın ve uygun araçları bulma.|1|PARTIAL|matching.ts|
+|16|02 Smart Load & Vehicle Matching|Yükleme / teslimat noktası uyumu|Araç ve yükün lokasyon/hat uyumunu kontrol etme.|1|PARTIAL|matching.ts|
+|17|02 Smart Load & Vehicle Matching|Teslimat zamanı uyumu|Teslimat penceresi ve tahmini varış süresini karşılaştırma.|1|PARTIAL|matching.ts|
+|18|02 Smart Load & Vehicle Matching|Sürücü ve araç müsaitliği|Takvim, vardiya ve mevcut işlere göre uygunluk.|1|PARTIAL|matching.ts|
+|19|02 Smart Load & Vehicle Matching|Akıllı yük-araç eşleştirme|Birden fazla kriteri puanlayarak eşleştirme.|1|PARTIAL|matching.ts|
+|20|02 Smart Load & Vehicle Matching|Alternatif taşıyıcı önerileri|İlk eşleşme uygun değilse diğer seçenekleri sunma.|1|PARTIAL|matching.ts|
+|21|02 Smart Load & Vehicle Matching|Acil yük eşleştirme|Zaman hassasiyetli yükleri önceliklendirme.|1|PARTIAL|matching.ts|
+|22|02 Smart Load & Vehicle Matching|Aynı rota üzerinde çoklu yük birleştirme|Birden fazla yükü kapasite ve zaman kısıtlarıyla birleştirme.|1|PARTIAL|manifest.ts|
+|23|03 Route & Empty-KM Optimization|Otomatik rota planlama|Başlangıç, varış ve ara duraklardan rota üretme.|1|PARTIAL|routing.ts|
+|24|03 Route & Empty-KM Optimization|Dönüş yükü bulma|Varış noktasından dönüş yönünde yük arama.|1|PARTIAL|matching-candidates.ts|
+|25|03 Route & Empty-KM Optimization|Boş kilometre azaltma|Boş seyir mesafesini azaltan yük/rota önerileri.|1|PARTIAL|matching-candidates.ts|
+|26|03 Route & Empty-KM Optimization|Mevcut araç konumuna göre yük önerisi|GPS konumuna yakın uygun yükleri bulma.|1|PARTIAL|matching-candidates.ts|
+|27|03 Route & Empty-KM Optimization|Yakıt maliyetli rota hesabı|Araç tüketimi ve yakıt fiyatıyla tahmini yakıt gideri.|1|PARTIAL|cpie.ts|
+|28|03 Route & Empty-KM Optimization|Toll ve yol ücreti hesabı|Ülke, araç sınıfı ve rota bazında geçiş ücretleri.|1|PARTIAL|cpie.ts|
+|29|03 Route & Empty-KM Optimization|Çoklu durak optimizasyonu|Birden fazla yükleme/teslimat noktasını sıralama.|1|PARTIAL|manifest.ts|
+|30|03 Route & Empty-KM Optimization|Tahmini seyahat süresi|Mesafe, trafik ve araç tipine göre ETA.|1|PARTIAL|routing.ts|
+|31|03 Route & Empty-KM Optimization|Sürüş ve dinlenme süresine uygun planlama|Sürücü çalışma/dinlenme kurallarını rota planına katma.|1|PARTIAL|routing.ts|
+|32|03 Route & Empty-KM Optimization|Alternatif rota önerileri|Süre, ücret ve mesafe açısından seçenekler.|1|PARTIAL|routing.ts|
+|33|03 Route & Empty-KM Optimization|Rota kârlılığı|Rota bazında gelir ve tahmini gider karşılaştırması.|1|PARTIAL|manifest-ranking.ts|
+|34|04 Fleet & Vehicle Management|Araç kayıtları|Filo araçlarının temel bilgilerinin tutulması.|1|PARTIAL|vehicles.ts|
+|35|04 Fleet & Vehicle Management|Araç belgeleri|Ruhsat, sigorta, muayene ve diğer evrakların saklanması.|1|PARTIAL|vehicles.ts|
+|36|04 Fleet & Vehicle Management|Bakım ve servis takvimi|Periyodik bakım ve servis planı.|1|PARTIAL|vehicles.ts|
+|37|04 Fleet & Vehicle Management|Muayene / sigorta hatırlatmaları|Son tarih ve yenileme bildirimleri.|1|PARTIAL|vehicles.ts|
+|38|04 Fleet & Vehicle Management|Kilometre takibi|Araç kilometre geçmişi.|1|PARTIAL|vehicles.ts|
+|39|04 Fleet & Vehicle Management|Yakıt tüketimi takibi|Litre, mesafe ve ortalama tüketim.|1|PARTIAL|vehicles.ts|
+|40|04 Fleet & Vehicle Management|Araç gelir-gider kaydı|Araç bazında gelir ve masraf.|1|PARTIAL|finance-fleet.ts|
+|41|04 Fleet & Vehicle Management|Filo performans raporları|Araç kullanım, maliyet ve verimlilik metrikleri.|1|PARTIAL|finance-fleet.ts|
+|42|04 Fleet & Vehicle Management|Sürücü-araç ataması|Sürücülerin araçlarla eşleştirilmesi.|1|PARTIAL|drivers.ts|
+|43|04 Fleet & Vehicle Management|Araç müsaitlik takvimi|Araçların boş, işte, bakımda durumları.|1|PARTIAL|vehicles.ts|
+|44|04 Fleet & Vehicle Management|Filo kapasite yönetimi|Toplam kullanılabilir araç/kapasite görünümü.|1|PARTIAL|vehicles.ts|
+|45|04 Fleet & Vehicle Management|Arıza ve bakım geçmişi|Arıza, onarım, parça ve servis geçmişi.|1|PARTIAL|vehicles.ts|
+|46|05 GPS & Shipment Tracking|Canlı araç konumu|Yetkili filo kullanıcılarının araç konumunu görmesi.|1|PARTIAL|trip-location.ts|
+|47|05 GPS & Shipment Tracking|Harita üzerinde takip|Araç ve sevkiyatın haritada gösterilmesi.|1|PARTIAL|trip-location.ts|
+|48|05 GPS & Shipment Tracking|ETA hesaplama|Tahmini varış zamanını güncelleme.|1|PARTIAL|trip-location.ts|
+|49|05 GPS & Shipment Tracking|Rota dışına çıkma uyarısı|Planlı rotadan sapma bildirimi.|1|PARTIAL|trip-location.ts|
+|50|05 GPS & Shipment Tracking|Yükleme / boşaltma durumları|Operasyon adımlarının sürücü tarafından güncellenmesi.|1|PARTIAL|trips.ts|
+|51|05 GPS & Shipment Tracking|Bekleme süresi takibi|Yükleme ve boşaltma noktalarındaki bekleme süresi.|1|PARTIAL|trips.ts|
+|52|05 GPS & Shipment Tracking|Geofence bildirimleri|Belirlenen alana giriş/çıkış bildirimi.|1|PARTIAL|trip-location.ts|
+|53|05 GPS & Shipment Tracking|Müşteri takip bağlantısı|Müşteriye sınırlı ve güvenli takip linki.|1|PARTIAL|trips.ts|
+|54|05 GPS & Shipment Tracking|Teslimat öncesi bildirim|Tahmini varıştan önce bilgilendirme.|1|PARTIAL|trips.ts|
+|55|05 GPS & Shipment Tracking|Gecikme uyarıları|ETA değişimi ve gecikme riskinin bildirilmesi.|1|PARTIAL|trips.ts|
+|56|05 GPS & Shipment Tracking|Sevkiyat geçmişi|Tamamlanan taşıma kayıtları.|1|PARTIAL|driver-portal.ts|
+|57|05 GPS & Shipment Tracking|Sürücü uygulaması durum güncellemeleri|Sürücünün tek dokunuşla durum bildirmesi.|1|PARTIAL|driver-portal.ts|
+|58|06 Digital Documents & e-CMR|Dijital CMR|Taşıma belgesinin dijital oluşturulması/yönetimi.|1|PARTIAL|cmr.ts|
+|59|06 Digital Documents & e-CMR|ePOD|Elektronik teslimat kanıtı.|1|PARTIAL|epod.ts|
+|60|06 Digital Documents & e-CMR|Teslimat fotoğrafları|Yük ve teslimat durumunun fotoğrafla belgelenmesi.|1|PARTIAL|epod.ts|
+|61|06 Digital Documents & e-CMR|İmza ve teslimat onayı|Teslim alan imzası ve teslim teyidi.|1|PARTIAL|epod.ts|
+|62|06 Digital Documents & e-CMR|Fatura / irsaliye yükleme|İlgili belgelerin sevkiyata eklenmesi.|1|PARTIAL|documents.ts|
+|63|06 Digital Documents & e-CMR|Belge arşivi|Belgelerin aranabilir ve erişim kontrollü saklanması.|1|PARTIAL|documents.ts|
+|64|06 Digital Documents & e-CMR|OCR belge okuma|Belge alanlarının otomatik tanınması.|1|BLOCKED_EXTERNAL|extraction-provider.ts|
+|65|06 Digital Documents & e-CMR|Eksik belge uyarıları|Sevkiyat için gerekli belgelerin kontrolü.|1|PARTIAL|document-requirements.ts|
+|66|06 Digital Documents & e-CMR|Taşıma belgesi yönetimi|Sevkiyat belgelerinin süreç bazlı takibi.|1|PARTIAL|documents.ts|
+|67|06 Digital Documents & e-CMR|Müşteri / taşıyıcı belge paylaşımı|Yetkiye göre belge paylaşımı.|1|PARTIAL|documents.ts|
+|68|07 Finance & Profitability|Gelir-gider kaydı|Şirket ve sefer finans hareketleri.|1|PARTIAL|finance-actuals.ts|
+|69|07 Finance & Profitability|Sefer başına kâr|Gelir eksi doğrudan/dağıtılmış gider.|1|PARTIAL|finance-actuals.ts|
+|70|07 Finance & Profitability|Kilometre başına maliyet|Araç veya filo bazında maliyet/km.|1|PARTIAL|finance-actuals.ts|
+|71|07 Finance & Profitability|Yakıt giderleri|Yakıt alımlarının sefer/araçla ilişkilendirilmesi.|1|PARTIAL|finance-actuals.ts|
+|72|07 Finance & Profitability|Sürücü maliyetleri|Ücret, harcırah ve ilgili işçilik giderleri.|1|PARTIAL|finance-actuals.ts|
+|73|07 Finance & Profitability|Toll giderleri|Otoyol, köprü, tünel ve geçiş giderleri.|1|PARTIAL|finance-actuals.ts|
+|74|07 Finance & Profitability|Fatura ve ödeme takibi|Kesilen/gelen faturalar ve ödeme durumu.|1|PARTIAL|receivables.ts|
+|75|07 Finance & Profitability|Vadesi geçmiş alacak uyarıları|Tahsilat gecikmesi bildirimi.|1|PARTIAL|receivables.ts|
+|76|07 Finance & Profitability|Nakit akışı görünümü|Beklenen giriş/çıkış ve likidite.|1|PARTIAL|receivables.ts|
+|77|07 Finance & Profitability|Araç kârlılığı|Araç bazında dönemsel kâr.|1|PARTIAL|finance-fleet.ts|
+|78|07 Finance & Profitability|Sefer kârlılığı|Tek bir taşımanın gelir-gider analizi.|1|PARTIAL|finance.ts|
+|79|07 Finance & Profitability|Aylık/yıllık finans raporları|Dönemsel finansal raporlama.|1|PARTIAL|finance.ts|
+|80|07 Finance & Profitability|Fatura OCR veri çıkarımı|Fatura kalemlerinin otomatik okunması.|1|BLOCKED_EXTERNAL|finance.ts|
+|81|07 Finance & Profitability|Finansal risk göstergeleri|Gecikme, marj ve tahsilat riski sinyalleri.|1|PARTIAL|finance.ts|
+|82|08 Trust, Verification & Risk|Taşıyıcı doğrulama|Taşıyıcı şirket bilgilerinin kontrolü.|1|PARTIAL|trust-verification.ts|
+|83|08 Trust, Verification & Risk|Gönderici doğrulama|Yük veren şirket bilgilerinin kontrolü.|1|PARTIAL|trust-verification.ts|
+|84|08 Trust, Verification & Risk|Şirket/ticaret belgesi kontrolü|Şirket ve kayıt belgelerinin doğrulanması.|1|PARTIAL|trust-verification.ts|
+|85|08 Trust, Verification & Risk|Sürücü profil doğrulama|Sürücü kimlik/ehliyet/mesleki bilgi kontrolü.|1|PARTIAL|trust-verification.ts|
+|86|08 Trust, Verification & Risk|Karşılıklı puanlama|Gönderici ve taşıyıcının birbirini değerlendirmesi.|1|PARTIAL|trust-requests.ts|
+|87|08 Trust, Verification & Risk|İşlem sonrası yorumlar|Tamamlanan taşıma sonrası geri bildirim.|1|PARTIAL|trust-requests.ts|
+|88|08 Trust, Verification & Risk|Taşıma geçmişi|Kullanıcı/şirketin platform işlem geçmişi.|1|PARTIAL|trust-requests.ts|
+|89|08 Trust, Verification & Risk|Güvenilirlik performans skoru|Zamanında teslim, iptal ve puanlardan skor.|1|PARTIAL|trust-requests.ts|
+|90|08 Trust, Verification & Risk|İptal/gecikme istatistikleri|Geçmiş operasyon performansının ölçümü.|1|PARTIAL|trust-requests.ts|
+|91|08 Trust, Verification & Risk|Şüpheli hesap/işlem tespiti|Anormal davranışların işaretlenmesi.|1|PARTIAL|trust-security.ts|
+|92|08 Trust, Verification & Risk|Dolandırıcılık risk göstergeleri|Ödeme ve taraf davranışlarına ilişkin risk sinyalleri.|1|PARTIAL|trust-security.ts|
+|93|08 Trust, Verification & Risk|Ödeme güvenliği ve uyuşmazlık yönetimi|İtiraz, kanıt ve çözüm süreci.|1|PARTIAL|wait-disputes.ts|
+|94|09 Driver & Vehicle Marketplace|Sürücü ilanları|İş arayan sürücü profilleri.|1|PARTIAL|driver-marketplace.ts|
+|95|09 Driver & Vehicle Marketplace|Sürücü arama ve filtreleme|Ehliyet, deneyim, konum ve müsaitlik filtresi.|1|PARTIAL|driver-marketplace.ts|
+|96|09 Driver & Vehicle Marketplace|Sürücü deneyim/ehliyet bilgisi|Yetkinlik ve belge bilgilerinin tutulması.|1|PARTIAL|driver-marketplace.ts|
+|97|09 Driver & Vehicle Marketplace|Sürücü müsaitlik takvimi|İşe uygun zaman aralıkları.|1|PARTIAL|driver-marketplace.ts|
+|98|09 Driver & Vehicle Marketplace|Sürücü-şirket eşleştirme|İşveren ve sürücü eşleştirmesi.|1|PARTIAL|driver-marketplace.ts|
+|99|09 Driver & Vehicle Marketplace|İş başvurusu ve teklifleri|İş ilanına başvuru/iş teklifi akışı.|1|PARTIAL|driver-marketplace.ts|
+|100|09 Driver & Vehicle Marketplace|Geçici sürücü bulma|Kısa süreli veya acil sürücü ihtiyacı.|1|PARTIAL|driver-marketplace.ts|
+|101|09 Driver & Vehicle Marketplace|Araç kiralama ilanları|Araç/treyler kiralama ilanları.|1|PARTIAL|driver-marketplace.ts|
+|102|09 Driver & Vehicle Marketplace|Araç/filo kapasitesi paylaşımı|Atıl kapasiteyi başka işletmelere açma.|1|PARTIAL|driver-marketplace.ts|
+|103|09 Driver & Vehicle Marketplace|Sürücü performans geçmişi|İş geçmişi ve doğrulanmış performans.|1|PARTIAL|driver-marketplace.ts|
+|104|10 Enterprise Logistics & Integrations|Çoklu kullanıcı ve rol yetkileri|Kullanıcı bazlı erişim ve yetki yönetimi.|1|PARTIAL|authorization.ts|
+|105|10 Enterprise Logistics & Integrations|Şirket/şube yönetimi|Birden fazla şube ve tüzel yapı yönetimi.|1|PARTIAL|organization-management.ts|
+|106|10 Enterprise Logistics & Integrations|Departman bazlı erişim|Operasyon, finans ve yönetim ayrımı.|1|PARTIAL|organization-management.ts|
+|107|10 Enterprise Logistics & Integrations|Çoklu filo yönetimi|Birden fazla filonun tek panelden yönetimi.|1|PARTIAL|organization-management.ts|
+|108|10 Enterprise Logistics & Integrations|Kurumsal sevkiyat yönetimi|Yüksek hacimli kurumsal taşıma operasyonları.|1|PARTIAL|trips.ts|
+|109|10 Enterprise Logistics & Integrations|Toplu yük/sipariş oluşturma|Dosya veya entegrasyonla toplu kayıt.|1|PARTIAL|data-portability.ts|
+|110|10 Enterprise Logistics & Integrations|ERP entegrasyonu|Kurumsal kaynak planlama sistemleriyle bağlantı.|1|BLOCKED_EXTERNAL|openapi.ts|
+|111|10 Enterprise Logistics & Integrations|API erişimi|Harici sistemler için kontrollü API.|1|PARTIAL|openapi.ts|
+|112|10 Enterprise Logistics & Integrations|Kurumsal raporlama|Şirket ve şube bazında raporlar.|1|PARTIAL|operations-store.ts|
+|113|10 Enterprise Logistics & Integrations|Operasyon panoları|Anlık KPI ve iş akışı panoları.|1|PARTIAL|operations-store.ts|
+|114|10 Enterprise Logistics & Integrations|Audit log and activity history|Kullanıcı işlemlerinin, kritik değişikliklerin ve erişim hareketlerinin denetlenebilir kaydı.|1|PARTIAL|audit-logs.ts|
+|115|11 AI & Advanced Optimization|Akıllı fiyatlama|Piyasa, rota ve kapasiteye göre fiyat önerisi.|1|PARTIAL|re-intelligence.ts|
+|116|11 AI & Advanced Optimization|Talep tahmini|Hat/bölge bazında yük talebi tahmini.|1|PARTIAL|re-intelligence.ts|
+|117|11 AI & Advanced Optimization|Taşıma maliyeti tahmini|Sefer giderlerini önceden tahmin etme.|1|PARTIAL|cpie.ts|
+|118|11 AI & Advanced Optimization|Yük/araç eşleştirme optimizasyonu|Çok kriterli eşleştirme optimizasyonu.|1|PARTIAL|matching.ts|
+|119|11 AI & Advanced Optimization|Anomali/gecikme tespiti|Operasyon sapmalarını erken belirleme.|1|PARTIAL|ops-assistant.ts|
+|120|11 AI & Advanced Optimization|Otomatik belge sınıflandırma|Belgeleri tür ve içeriklerine göre ayırma.|1|PARTIAL|extraction-provider.ts|
+|121|11 AI & Advanced Optimization|Operasyon karar destek asistanı|Veriye dayalı öneri ve açıklamalar.|1|PARTIAL|ai|
+|122|12 Smart Truck Parking & Rest Optimization|Kamyon park haritası|Kamyon park alanlarını haritada gösterme.|2|DEFERRED|Gelecek genişleme|
+|123|12 Smart Truck Parking & Rest Optimization|Gerçek zamanlı doluluk|Mevcut/son bilinen doluluk durumunu sunma.|2|DEFERRED|Gelecek genişleme|
+|124|12 Smart Truck Parking & Rest Optimization|Varış anı doluluk tahmini|Tahmini varış saatindeki doluluğu öngörme.|2|DEFERRED|Gelecek genişleme|
+|125|12 Smart Truck Parking & Rest Optimization|Park kapasitesi|Toplam kapasite ve boş yer bilgisini gösterme.|2|DEFERRED|Gelecek genişleme|
+|126|12 Smart Truck Parking & Rest Optimization|Araç tipi uygunluğu|Çekici, tanker, dorse ve boyut uygunluğu.|2|DEFERRED|Gelecek genişleme|
+|127|12 Smart Truck Parking & Rest Optimization|Güvenli park filtresi|Aydınlatma, güvenlik ve kontrollü alan filtreleri.|2|DEFERRED|Gelecek genişleme|
+|128|12 Smart Truck Parking & Rest Optimization|Park yeri puanları|Sürücü değerlendirmeleri.|2|DEFERRED|Gelecek genişleme|
+|129|12 Smart Truck Parking & Rest Optimization|Tesis olanakları|Duş, tuvalet, restoran, market vb.|2|DEFERRED|Gelecek genişleme|
+|130|12 Smart Truck Parking & Rest Optimization|Park ücretleri|Ücret ve ödeme koşulları.|2|DEFERRED|Gelecek genişleme|
+|131|12 Smart Truck Parking & Rest Optimization|Rota entegrasyonu|Güzergâh üzerindeki park alanlarını gösterme.|2|PARTIAL|live-data/service.ts|
+|132|12 Smart Truck Parking & Rest Optimization|Alternatif park önerisi|Dolu/uygunsuz alana alternatif sunma.|2|DEFERRED|Gelecek genişleme|
+|133|12 Smart Truck Parking & Rest Optimization|Park yerine ETA|Park noktasına tahmini varış zamanı.|2|DEFERRED|Gelecek genişleme|
+|134|12 Smart Truck Parking & Rest Optimization|Rezervasyon|Destekleyen işletmelerde yer ayırma.|2|DEFERRED|Gelecek genişleme|
+|135|12 Smart Truck Parking & Rest Optimization|Sürücü doluluk bildirimi|Giriş/çıkış ve doluluk bildirimi.|2|DEFERRED|Gelecek genişleme|
+|136|12 Smart Truck Parking & Rest Optimization|Park geçmişi|Araç/sürücü park kayıtları.|2|DEFERRED|Gelecek genişleme|
+|137|12 Smart Truck Parking & Rest Optimization|Akıllı mola planlama|Sürüş/dinlenme kurallarıyla mola planlama.|2|DEFERRED|Gelecek genişleme|
+|138|12 Smart Truck Parking & Rest Optimization|Park maliyeti optimizasyonu|Ücret, mesafe ve zaman karşılaştırması.|2|DEFERRED|Gelecek genişleme|
+|139|12 Smart Truck Parking & Rest Optimization|Doluluk bildirimleri|Doluluk değişimi uyarıları.|2|DEFERRED|Gelecek genişleme|
+|140|12 Smart Truck Parking & Rest Optimization|Filo park analitiği|Filo park ve mola raporları.|2|DEFERRED|Gelecek genişleme|
+|141|13 Fuel Intelligence & Cost Optimization|Bölgesel yakıt fiyatı haritası|Ülke, bölge ve şehir bazında fiyat görünümü.|2|DEFERRED|Gelecek genişleme|
+|142|13 Fuel Intelligence & Cost Optimization|İstasyon bazında güncel fiyat|İstasyondaki pompa fiyatını gösterme.|2|DEFERRED|Gelecek genişleme|
+|143|13 Fuel Intelligence & Cost Optimization|Fiyat kaynağı ve güncellik|Veri sağlayıcı ve son güncelleme zamanını gösterme.|2|PARTIAL|../test/ld07c-fuel-toll-gaps.unit.test.ts|
+|144|13 Fuel Intelligence & Cost Optimization|Yakıt türü filtreleri|Diesel, benzin, HVO, LNG, CNG ve AdBlue.|2|DEFERRED|Gelecek genişleme|
+|145|13 Fuel Intelligence & Cost Optimization|Ağır vasıta uyumlu istasyon filtresi|Kamyon erişimi ve uygun altyapı.|2|DEFERRED|Gelecek genişleme|
+|146|13 Fuel Intelligence & Cost Optimization|Rota üzeri istasyon bulma|Planlı güzergâhta yakıt noktaları.|2|DEFERRED|Gelecek genişleme|
+|147|13 Fuel Intelligence & Cost Optimization|Yakıt fiyatı karşılaştırma|Yakındaki/rota üzerindeki fiyatları kıyaslama.|2|PARTIAL|../test/ld07c-fuel-toll-gaps.unit.test.ts|
+|148|13 Fuel Intelligence & Cost Optimization|Rota sapması hesabı|İstasyona uğramanın ek mesafesini hesaplama.|2|PARTIAL|../test/ld07c-fuel-toll-gaps.unit.test.ts|
+|149|13 Fuel Intelligence & Cost Optimization|Net tasarruf hesabı|Fiyat farkı ile sapma maliyetini karşılaştırma.|2|PARTIAL|../test/ld07c-fuel-toll-gaps.unit.test.ts|
+|150|13 Fuel Intelligence & Cost Optimization|Yakıt fiyatı geçmişi|İstasyon/bölge bazında tarihsel trend.|2|DEFERRED|Gelecek genişleme|
+|151|13 Fuel Intelligence & Cost Optimization|Bölgesel fiyat karşılaştırması|Ülkeler ve bölgeler arası kıyaslama.|2|DEFERRED|Gelecek genişleme|
+|152|13 Fuel Intelligence & Cost Optimization|Filo yakıt tüketimi|Araç/sürücü bazında tüketim görünümü.|2|DEFERRED|Gelecek genişleme|
+|153|13 Fuel Intelligence & Cost Optimization|Filo yakıt maliyeti|Dönem ve sefer bazında yakıt gideri.|2|DEFERRED|Gelecek genişleme|
+|154|13 Fuel Intelligence & Cost Optimization|Filo kartı/indirim entegrasyonu|Kurumsal yakıt kartı ve anlaşmalı fiyatlar.|2|DEFERRED|Gelecek genişleme|
+|155|13 Fuel Intelligence & Cost Optimization|Yakıt alım geçmişi|Fiş, litre, fiyat ve istasyon kaydı.|2|DEFERRED|Gelecek genişleme|
+|156|14 Toll, Vignette & Vehicle-Aware Routing|Ülke bazında vinyet hesabı|Zamana bağlı vinyet gereksinimi ve maliyeti.|2|DEFERRED|Gelecek genişleme|
+|157|14 Toll, Vignette & Vehicle-Aware Routing|Mesafe bazlı kamyon toll hesabı|Rota ve araç sınıfına göre geçiş ücreti.|2|DEFERRED|Gelecek genişleme|
+|158|14 Toll, Vignette & Vehicle-Aware Routing|Aks sayısı bazlı ücretlendirme|Aks sayısına göre sınıf ve ücret hesabı.|2|DEFERRED|Gelecek genişleme|
+|159|14 Toll, Vignette & Vehicle-Aware Routing|Ağırlık bazlı ücretlendirme|Azami yüklü ağırlık sınıfına göre hesap.|2|DEFERRED|Gelecek genişleme|
+|160|14 Toll, Vignette & Vehicle-Aware Routing|CO₂/emisyon sınıfı etkisi|Ücret tarifesindeki çevresel sınıf etkisi.|2|DEFERRED|Gelecek genişleme|
+|161|14 Toll, Vignette & Vehicle-Aware Routing|Köprü/tünel/özel geçiş ücretleri|Özel ücretli altyapıların hesaba katılması.|2|PARTIAL|../test/ld07c-fuel-toll-gaps.unit.test.ts|
+|162|14 Toll, Vignette & Vehicle-Aware Routing|Araç yüksekliği kısıtları|Yükseklik sınırlı yol ve geçitleri eleme.|2|DEFERRED|Gelecek genişleme|
+|163|14 Toll, Vignette & Vehicle-Aware Routing|Araç genişliği/uzunluğu kısıtları|Boyut kısıtlarına göre rota uygunluğu.|2|DEFERRED|Gelecek genişleme|
+|164|14 Toll, Vignette & Vehicle-Aware Routing|Ağırlık ve aks yükü kısıtları|Toplam ve aks yükü sınırlarını kontrol.|2|DEFERRED|Gelecek genişleme|
+|165|14 Toll, Vignette & Vehicle-Aware Routing|ADR sınıfı uyumluluğu|Tehlikeli madde sınıfına göre yol uygunluğu.|2|DEFERRED|Gelecek genişleme|
+|166|14 Toll, Vignette & Vehicle-Aware Routing|ADR tünel kısıtları|Tünel kategorisi ve yük kodu uyumu.|2|DEFERRED|Gelecek genişleme|
+|167|14 Toll, Vignette & Vehicle-Aware Routing|Kamyon trafik yasakları|Ülke/bölge/saat bazlı yasaklar.|2|DEFERRED|Gelecek genişleme|
+|168|14 Toll, Vignette & Vehicle-Aware Routing|Mevsimsel ve saatlik kısıtlar|Geçici, hafta sonu ve dönemsel kısıtlar.|2|DEFERRED|Gelecek genişleme|
+|169|14 Toll, Vignette & Vehicle-Aware Routing|Ücretli/ücretsiz alternatif rotalar|Toll ve süre karşılaştırması.|2|DEFERRED|Gelecek genişleme|
+|170|14 Toll, Vignette & Vehicle-Aware Routing|Araç profiline göre rota optimizasyonu|Yasal uygunluk, süre, yakıt ve toll birlikte.|2|PARTIAL|../test/ld02-custom-valhalla.unit.test.ts|
