@@ -4,16 +4,16 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Codex |
-| Model | MAIN-CONSOLIDATION-FINAL |
-| Aktif sprint | integration/final-reviewed |
-| Aktif Git dalı | 7f7ca292 |
-| Başlangıç commit'i | 94e847d |
-| Son checkpoint commit'i | 2026-12-28T02:32:31+03:00 |
-| Görev başlangıç zamanı | 2026-12-28T02:36:20+03:00 |
+| Aktif ajan | GPT-6 |
+| Model | MAIN-FINAL-CLEANUP |
+| Aktif sprint | integration/main-cleanup |
+| Aktif Git dalı | 8e5e817 |
+| Başlangıç commit'i | bc89e89 |
+| Son checkpoint commit'i | 2026-12-28T03:34:56+03:00 |
+| Görev başlangıç zamanı | 2026-12-28T03:39:34+03:00 |
 | Son güncelleme zamanı | REVIEW_REQUIRED |
-| Görev durumu | D:/FreightOS-Worktrees/final-reviewed |
-| Aktif çalışma alanı | Independent review required. Production NO-GO. |
+| Görev durumu | D:/FreightOS-Worktrees/main-cleanup |
+| Aktif çalışma alanı | Verify protected checks and independent approval before merge. Production NO-GO. |
 | Sonraki görev | Review #85 and obtain missing IND-31 through IND-39 evidence |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
@@ -1225,3 +1225,9 @@ Base 7f7ca292. RE stack through #65 once, #68, #67, current-shell TR/EN and pres
 
 ### 2026-12-28T03:20:38+03:00 · PR #89 ADMIN-05 · REVIEW_REQUIRED
 Base 0fcc919c. Unique feasible partial geometry is checked independently of recommendation. F01–F33 passed on migrated freightos_test before push. CI and independent approval required. Production NO-GO.
+
+### 2026-12-28T03:39:34+03:00 · MAIN-FINAL-CLEANUP · REVIEW_REQUIRED
+
+Base 8e5e817. Closed superseded #2–40 and #42 via #55, #57, #74–75 and #78–84 via #85, and #41, #58, #60–65, #67–68 and #88 via #89. Preserved branches. Checked 33 worktrees and both stashes. Velocost 9bdd1cb remains local with no missing evidence files. The #65 research tree matches main. No raw data added.
+
+bc89e89 ports applicable #87 language handling. Local checks passed for 17 API unit tests, 9 demo tests, targeted lint and Express language negotiation. Protected CI covers the full build, migration, integration and browser suites. Keep #87 open until the port is merged. Production NO-GO.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 · Main cleanup · Review required
+
+Ported the remaining #87 error language and accessible dialog defaults into the current interface. Kept the existing language store and demo presets. Excluded legacy workspace components and the superseded #88 launcher. The reviewed Velocost evidence on main already supersedes local 9bdd1cb.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 Pinned workflow Actions, added security checks and SBOMs, hardened XLSX intake and pinned container inputs. Verified isolated image migration, readiness and backup/restore.

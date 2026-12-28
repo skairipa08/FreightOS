@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## 2026-12-28 · Main cleanup · Review required
+
+The current workspace carries the selected Turkish, English or German language into standard API errors, client fallback messages and default dialog labels. Turkish remains the default. Domain-specific error details retain their existing validation. Demo presets and public page translations were integrated in #89. Demo routes remain illustrative.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 Spreadsheet import now checks expanded XLSX resource limits before parsing. Scoped dependency fixes and static supply-chain checks are in review.
