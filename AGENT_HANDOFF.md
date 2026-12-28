@@ -1222,3 +1222,6 @@ Base 7f7ca292. RE stack through #65 once, #68, #67, current-shell TR/EN and pres
 
 ### 2026-12-28T03:05:47+03:00 · PR #89 · REVIEW_REQUIRED
 3076757 and 05770c5 address four review findings. Ten targeted tests passed. HAR and JSON evidence reviewed. SEC-03 inventory includes the guarded assistant status endpoint. Require Quality, Security, Kratos and independent approval. Production NO-GO.
+
+### 2026-12-28T03:20:38+03:00 · PR #89 ADMIN-05 · REVIEW_REQUIRED
+Base 0fcc919c. Unique feasible partial geometry is checked independently of recommendation. F01–F33 passed on migrated freightos_test before push. CI and independent approval required. Production NO-GO.

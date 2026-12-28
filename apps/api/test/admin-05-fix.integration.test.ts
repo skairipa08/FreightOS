@@ -474,6 +474,12 @@ test('ADMIN-05-FIX..FIX8: F01..F33 deterministic regressions', async (t) => {
   assert.equal(goodCustomRes.provenanceEvidence?.checksumVerifiedByComparison, true);
   assert.equal(goodCustomRes.alternatives[0]?.routeConfidence, 'VERIFIED_TRUCK_ROUTE');
   assert.equal(goodCustomRes.alternatives[0]?.legs[0]?.provenanceEvidence?.datasetChecksum, VALID_SHA);
+  // Incomplete toll and restriction evidence must not turn map geometry into a recommendation.
+  assert.equal(goodCustomRes.status, 'PARTIAL');
+  assert.equal(goodCustomRes.alternatives.length, 1);
+  assert.equal(goodCustomRes.alternatives[0]?.tollSummary.coverageStatus, 'UNAVAILABLE');
+  assert.equal(goodCustomRes.alternatives[0]?.isRecommended, false);
+  assert.equal(goodCustomRes.selectedAlternativeId, null);
   const validatedCustomRes = routeCalculateResponseSchema.parse(goodCustomRes);
 
   // F21: Multi-leg dataset switch between sequential leg requests MUST fail closed & keep per-leg evidence!
