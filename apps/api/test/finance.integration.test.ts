@@ -32,6 +32,7 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
   }
   const owner = await scope('owner@north.example.test', 'Kuzey Kurgusal Lojistik');
   const dispatcher = await scope('dispatch@north.example.test', 'Kuzey Kurgusal Lojistik');
+  const accountant = await scope('accountant@north.example.test', 'Kuzey Kurgusal Lojistik');
   const viewer = await scope('viewer@north.example.test', 'Kuzey Kurgusal Lojistik');
   const rival = await scope('owner@south.example.test', 'Güney Kurgusal Lojistik');
   const suffix = randomUUID().slice(0, 8);
@@ -51,6 +52,9 @@ test('finans tahmini ve defteri gerçek PostgreSQL üzerinde', async t => {
   const companyRequest = { kind: 'COMPANY', name, effectiveOn: date, configuration: {
     currency: 'EUR', source, fuelPrice: '1.50', commission: '0', targetMargin: '0.15',
   } };
+  await http.get(path + '/overview').set(accountant).expect(200);
+  await http.post(profiles).set(accountant).send(companyRequest).expect(403);
+  await http.get(path + '/overview').set({ ...accountant, 'X-Organization-Id': rival['X-Organization-Id'] }).expect(404);
   await http.post(profiles).set(dispatcher).send(companyRequest).expect(403);
   await http.get(path + '/overview').set(viewer).expect(403);
   await http.get(path + '/overview').set(dispatcher).expect(403);

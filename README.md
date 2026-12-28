@@ -50,7 +50,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-- [Özel çalışma alanı](http://localhost:3000/private-workspace) için `owner@north.example.test` ve `DEV_SEED_PASSWORD` ile giriş yapın. Karşı şirket hesabı `owner@south.example.test`. Kuzey şirketinde `admin@north.example.test`, `dispatch@north.example.test` ve `viewer@north.example.test` de bulunur. Geliştirme seed işlemi yalnızca boş kullanıcı ve şirket tablolarında çalışır. Test ortamı kurgusal hesapların parolalarını ve oturumlarını sıfırlar.
+- [Özel çalışma alanı](http://localhost:3000/private-workspace) için `owner@north.example.test` ve `DEV_SEED_PASSWORD` ile giriş yapın. Karşı şirket hesabı `owner@south.example.test`. Kuzey şirketinde `admin@north.example.test`, `dispatch@north.example.test`, `accountant@north.example.test`, `driver@north.example.test` ve `viewer@north.example.test` de bulunur. Geliştirme seed işlemi yalnızca boş kullanıcı ve şirket tablolarında çalışır. Test ortamı kurgusal hesapların parolalarını ve oturumlarını sıfırlar.
 - [Swagger](http://127.0.0.1:3001/docs) içindeki `POST /api/v1/auth/login` işlemi tarayıcı oturum çerezini ayarlar. `GET /api/v1/organizations` ile şirket UUID'sini alın. Yük isteklerinde bunu `X-Organization-Id` başlığında gönderin.
 - [Açık demo](http://localhost:3000/app) taşıyıcı veya gönderici seçimiyle başlar. Yalnızca web sunucusu için `pnpm dev:web` kullanın.
 

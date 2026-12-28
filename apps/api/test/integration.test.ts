@@ -80,7 +80,7 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     assert.equal(bound.label, fixture);
     const migrations = await db.$queryRaw<Array<{ migration_name: string }>>`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`;
     assert.ok(migrations.some(row => row.migration_name === '202612080001_foundation'));
-    assert.equal(await db.user.count({ where: { email: { endsWith: '.example.test' } } }), 5);
+    assert.equal(await db.user.count({ where: { email: { endsWith: '.example.test' } } }), 7);
     const extensions = await db.$queryRaw<Array<{ extversion: string }>>`SELECT extversion FROM pg_extension WHERE extname = 'postgis'`;
     if (process.env.REQUIRE_POSTGIS === 'true') assert.ok(extensions[0]?.extversion);
     if (extensions.length) {
@@ -136,6 +136,13 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     dispatcherCookie = await login('dispatch@north.example.test');
     north = await organization(northCookie);
     south = await organization(southCookie);
+    assert.equal(await db.organizationMembership.count({
+      where: { user: { email: 'accountant@north.example.test' }, role: 'ACCOUNTANT', organizationId: north },
+    }), 1);
+    assert.equal(await db.organizationMembership.count({
+      where: { user: { email: 'driver@north.example.test' }, role: 'DRIVER', organizationId: north,
+        driver: { workEmail: 'driver@north.example.test', status: 'AVAILABLE', archivedAt: null } },
+    }), 1);
     assert.notEqual(north, south);
     await server.get(api + '/auth/me').set('Cookie', northCookie).expect(200);
     await server.get(api + '/organizations/' + north).set('Cookie', northCookie).expect(200);

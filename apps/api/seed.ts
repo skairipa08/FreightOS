@@ -32,10 +32,22 @@ async function seed() {
           create: { id: '8248ba82-a90a-47b7-8fd2-de8ce82159c2', name: 'Güney Kurgusal Lojistik' }, update: {},
         }),
       ]);
+      const driverEmail = 'driver@north.example.test';
+      const driver = await tx.driver.upsert({
+        where: { id: 'd27e9822-4b3d-4428-ab04-df81b60b1a72' },
+        create: {
+          id: 'd27e9822-4b3d-4428-ab04-df81b60b1a72', organizationId: north.id,
+          firstName: 'Kurgusal', lastName: 'Sürücü', licenseClass: 'CE', workEmail: driverEmail,
+        },
+        update: {},
+      });
+      if (driver.organizationId !== north.id || driver.workEmail !== driverEmail || driver.archivedAt || driver.status !== 'AVAILABLE') throw new Error('Driver fixture mismatch');
       const accounts = [
+        { email: driverEmail, role: 'DRIVER', org: north },
         { email: 'owner@north.example.test', role: 'OWNER', org: north },
         { email: 'admin@north.example.test', role: 'ADMIN', org: north },
         { email: 'dispatch@north.example.test', role: 'DISPATCHER', org: north },
+        { email: 'accountant@north.example.test', role: 'ACCOUNTANT', org: north },
         { email: 'viewer@north.example.test', role: 'VIEWER', org: north },
         { email: 'owner@south.example.test', role: 'OWNER', org: south },
       ] as const;
@@ -45,15 +57,16 @@ async function seed() {
           create: { email, passwordHash, firstName: 'Kurgusal', lastName: role, emailVerifiedAt: new Date() },
           update: { passwordHash, emailVerifiedAt: new Date() }, select: { id: true },
         });
+        const driverId = role === 'DRIVER' ? driver.id : null;
         await tx.organizationMembership.upsert({
           where: { userId_organizationId: { userId: id, organizationId: org.id } },
-          create: { userId: id, organizationId: org.id, role }, update: { role },
+          create: { userId: id, organizationId: org.id, role, driverId }, update: { role, driverId },
         });
         await tx.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       }
       return true;
     }, { isolationLevel: 'Serializable' });
-    if (seeded) console.log('İki kurgusal organizasyon ve beş geliştirme hesabı hazır.');
+    if (seeded) console.log('İki kurgusal organizasyon ve yedi geliştirme hesabı hazır.');
   } finally {
     await db.$disconnect();
   }

@@ -58,6 +58,13 @@ async function provision(data, name, port, password) {
   } finally {
     await client.$disconnect();
   }
+  // LD-03/04 requires geometry. Keep extension creation separate from application grants.
+  const spatial = new PrismaClient({ datasourceUrl: 'postgresql://pilot_admin:' + admin + '@127.0.0.1:' + port + '/' + name });
+  try {
+    await spatial.$executeRaw`CREATE EXTENSION postgis`;
+  } finally {
+    await spatial.$disconnect();
+  }
 }
 
 async function snapshot(url) {
@@ -65,8 +72,10 @@ async function snapshot(url) {
   try {
     const migrations = await db.$queryRawUnsafe('SELECT migration_name, checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL ORDER BY migration_name');
     const users = await db.user.findMany({ where: { email: { endsWith: '.example.test' } },
-      select: { id: true }, orderBy: { id: 'asc' } });
-    assert.equal(users.length, 5);
+      select: { id: true, memberships: {
+        select: { organizationId: true, role: true, driverId: true }, orderBy: { organizationId: 'asc' },
+      } }, orderBy: { id: 'asc' } });
+    assert.equal(users.length, 7);
     const expected = fs.readdirSync(join(root, 'apps/api/prisma/migrations'), { withFileTypes: true })
       .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
     assert.deepEqual(migrations.map(row => row.migration_name).sort(), expected);
