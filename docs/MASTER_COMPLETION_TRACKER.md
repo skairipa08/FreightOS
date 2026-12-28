@@ -8,7 +8,7 @@
 |---|---|---|---|
 P0 P00 / P11|inventory v2|PARTIAL|Below. Trace each criterion to a passing test and an authorized UI path before marking VERIFIED.
 P0 P01|P00|OWNER_REQUIRED|#85 and #89 merged. #90 e46ebdd passed both checks, independent approval pending. #87 e64ff41 draft conflicts, historical quality only. Compare translations before porting. Closed PR parity pending.
-P0 P02|P00|BLOCKED_EXTERNAL|[SEC095](security/SEC095.md), FINDINGS and FINAL_SECURITY_AUDIT. Retrieve IND-31–39 originals. Require clean release scans, SBOM identity, signed provenance and recovery replay.
+P0 P02|P00|BLOCKED_EXTERNAL|[SEC095](security/SEC095.md), FINDINGS and FINAL_SECURITY_AUDIT. Both security.integration cases passed. Retrieve IND-31–39 originals. Require clean release scans, SBOM identity, signed provenance and recovery replay.
 P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. Reconcile partial refund, credit, gross/net, duplicate payment and concurrent replay after restore.
 P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. 25 targeted consolidation/LD tests passed including missing costs. Replay booking cancellation.
 P0 P05|P02|BLOCKED_EXTERNAL|ld05-06-dynamic-cpie.unit. Require licensed truck, toll, weather and traffic samples and field calibration.
@@ -16,9 +16,9 @@ P1 P06|P02,P05|PARTIAL|operations.integration. Revoke driver access mid-trip and
 P1 P07|P02,P06|PARTIAL|documents.integration. Reject quarantined or foreign downloads. Regulated signing disabled.
 P1 P08|P03|PARTIAL|admin-fie-fix.integration. Reconcile dashboard filters and exports to ledger by tenant and currency.
 P1 P09|P02|PARTIAL|ai/safety, rag, eval-suite. Replay Turkish denials and fallback. Kratos isolated, Turkey-only sample authorization pending.
-P1 P10|P03|PARTIAL|billing.integration. Verify concurrent quota, downgrade and mock-only settlement.
+P1 P10|P03|PARTIAL|billing.integration. Quota race and downgrade passed. Verify mock-only settlement.
 P1 P12|P01,P11|PARTIAL|[Prior device results](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md). Replay routes, keyboard, themes and overflow on candidate.
-P0 P13|P02|PARTIAL|Pilot PostGIS setup and test cluster restore passed. Require clean startup, rollback and alerts per readiness checklist.
+P0 P13|P02|PARTIAL|Pilot PostGIS setup and test cluster restore passed. Launcher ready. Missing PostGIS and busy second port probes passed. Require rollback and alerts per readiness checklist.
 P0 P14|P01–P13|OWNER_REQUIRED|Run full acceptance once integrated. Require protected CI and independent review.
 P0 P15|P13,P14|PARTIAL|Seven identities seeded. Finance read 200, write 403, foreign tenant 404. Run 40-minute plan on isolated synthetic database and record evidence.
 
