@@ -2,7 +2,7 @@
 
 ## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
 
-Seven synthetic accounts across two organizations. Driver link and accountant scope tested. Inventory verification remains open.
+Seven synthetic accounts across two organizations. Driver link and accountant scope tested. [SKY-02](qa/SKYDIVE_ACCEPTANCE_PLAN.md) adds a private trip, mock receivable and synthetic waybill through the API. Inventory verification remains open.
 
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
