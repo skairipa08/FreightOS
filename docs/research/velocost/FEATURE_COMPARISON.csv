@@ -1,0 +1,22 @@
+area,Velocost_published,status,ref,FreightOS_2826ee7,status,ref
+Personal onboarding,Email or optional Google login and make/model consumption override,VERIFIED,P+D,Vehicle records verified only,VERIFIED,V
+Free,One vehicle three alternatives fuel logs range station discovery trip PDF truck and bus,VERIFIED,P,Consumer plan parity,UNKNOWN,V
+Pro,USD 4 monthly or 40 yearly eligible 7 days three vehicles ten AI queries monthly,VERIFIED,P,Plan parity,UNKNOWN,V
+Mobile,Android Play purchase web entitlement iPhone browser receipt and odometer camera push,VERIFIED,P+D,Native client out of scope,UNKNOWN,V
+Work log,Tag trips and export monthly work PDF plus stop ordering and 12 month forecast,VERIFIED,P,Forecast versus actual helpers,VERIFIED,A
+Fleet sales,Quote from USD 10 per vehicle monthly before VAT minimum five email-bound invites pilot setup,VERIFIED,F,Commercial parity,UNKNOWN,V
+Cockpit,Department budgets run rate trends CO2 cost per km and vehicle route distribution,VERIFIED,F,Economics helper,VERIFIED,A
+Boardroom,11 page PDF and up to four recommended actions monthly,VERIFIED,F,Executive report,UNKNOWN,A
+Fleet assets,CSV Excel vehicles service tyres insurance inspection reminders,VERIFIED,F,Vehicle module,VERIFIED,V
+Dispatch,Geocoded shipment import assignments shifts windows lift ADR capacity and cost time or vehicle objective,VERIFIED,F,Multi-leg payload fixture,VERIFIED,BENCHMARK_RESULTS.csv
+Cold chain,Frozen chilled ambient sequencing reefer and door costs unit mismatch exclusions,VERIFIED,F,Temperature constraints,UNKNOWN,C
+Exceptions,Preserve completed stops transfer from breakdown point and retain rejected freight aboard,VERIFIED,F,Remaining scenario helper,VERIFIED,C
+Learning,Phone arrival completion separate dock queue compare fills against declaration and fleet,VERIFIED,F,Stop learning,UNKNOWN,C
+Margin,Customer stop costs and manual plate baseline,VERIFIED,F,Plan and posted allocations,VERIFIED,C
+Risk,Driver vehicle matrix incidents damage cost,VERIFIED,F,Exposure adjusted risk,UNKNOWN,A
+TCO,Monthly fixed trip incident and rental comparison,VERIFIED,F,Trip cost plus actual economics,VERIFIED,C+A
+Savings,Missed and realized separate approval with hourly verdict,VERIFIED,F,Wait and missing toll handling,VERIFIED,M
+Routing,Truck geometry single trip only dispatch approximate without tolls,VERIFIED,F,Truck HERE contract plus missing configuration guard,VERIFIED,H
+Cross border,Pro country fuel vignette and green card guidance,VERIFIED,P+S,Country guide parity,UNKNOWN,H
+Intelligence,Rule parser and optional Pro explanation,VERIFIED,D,Comparable assistant,UNKNOWN,M
+Fuel,Provincial distributor rates and unconfirmed news alerts,VERIFIED,S,EPDK parsers and partial corridor flag,VERIFIED,L+M

@@ -40,6 +40,7 @@ import {
 import {
   buildEconomicScenarios,
   compareReturnLoadRoutes,
+  canRecommendRoute,
   deduplicateAndTagAlternatives,
   evaluateAlternativeEconomics,
   type RoutingFinanceContext,
@@ -1446,7 +1447,7 @@ export class TruckRoutingEngine {
           alternativeId: 'user-provided-distance',
           label: 'User-Provided Road Distance (No Provider Geometry)',
           objectivesMatched: [],
-          isRecommended: true,
+          isRecommended: false,
           optimalityDisclaimer: 'BEST_AMONG_RETURNED_PROVIDER_ALTERNATIVES_NOT_GLOBAL_OPTIMUM',
           totalDistanceKm: Number((emptyKm + loadedKm).toFixed(2)),
           emptyDistanceKm: emptyKm,
@@ -1480,7 +1481,7 @@ export class TruckRoutingEngine {
           cacheHit: false,
           vehicleProfile,
           alternatives: [alt],
-          selectedAlternativeId: alt.alternativeId,
+          selectedAlternativeId: null,
           ambiguousLocations: [],
           quotaRemaining: this.quota.getRemaining(options.tenantId, dayUtc, options.dailyBudget),
           warnings: ['PROVIDER_UNCONFIGURED_USING_USER_ROAD_DISTANCE'],
@@ -2255,12 +2256,13 @@ export class TruckRoutingEngine {
           }
 
           const alternatives = deduplicateAndTagAlternatives(rawBuiltAlternatives, request.objectives, redact);
-          const selected = alternatives.find(a => a.isRecommended) ?? alternatives[0] ?? null;
+          const selected = alternatives.find(a => a.isRecommended) ?? null;
 
           const hasPartial =
             alternatives.some(
               a =>
-                a.tollSummary.coverageStatus === 'PARTIAL'
+                !canRecommendRoute(a)
+                || a.tollSummary.coverageStatus === 'PARTIAL'
                 || a.tollSummary.coverageStatus === 'UNAVAILABLE'
                 || !a.restrictions.vehicleRestrictionsChecked
                 || a.routeConfidence === 'APPROXIMATE_CITY_LEVEL_ROUTE'

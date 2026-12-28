@@ -22,7 +22,9 @@ import { ReconciliationDisputesPanel } from './reconciliation-disputes';
 import { ReceivablesWorkspace } from './receivables-workspace';
 import { useDocumentsCopy } from './documents-copy';
 import { useWorkspaceRequest } from './workspace-request';
-import { type FinanceTab, useFinanceCenterCopy } from './finance-center/finance-center-copy';
+import { ReIntelligencePanel } from './re-intelligence-panel';
+type FinanceTab = CenterTab | 'intelligence';
+import { type FinanceTab as CenterTab, useFinanceCenterCopy } from './finance-center/finance-center-copy';
 import {
   FleetCashFlowSection,
   FleetFixedCostsSection,
@@ -336,8 +338,8 @@ function PrivateFinanceWorkspace({
 
   const baseTabs: FinanceTab[] = canReadCenter
     ? mode === 'shipper'
-      ? ['overview', 'profitability', 'customersCarriers', 'routesShipments', 'budgets', 'invoices', 'valueLedger', ...(managing ? ['cpie', 'profiles', 'scenarios'] as FinanceTab[] : [])]
-      : ['overview', 'profitability', 'vehiclesDrivers', 'customersCarriers', 'routesShipments', 'expenses', 'budgets', 'invoices', 'cashFlow', 'valueLedger', ...(managing ? ['cpie', 'profiles', 'scenarios'] as FinanceTab[] : [])]
+      ? ['overview', 'profitability', 'customersCarriers', 'routesShipments', 'budgets', 'invoices', 'valueLedger', 'intelligence', ...(managing ? ['cpie', 'profiles', 'scenarios'] as FinanceTab[] : [])]
+      : ['overview', 'profitability', 'vehiclesDrivers', 'customersCarriers', 'routesShipments', 'expenses', 'budgets', 'invoices', 'cashFlow', 'valueLedger', 'intelligence', ...(managing ? ['cpie', 'profiles', 'scenarios'] as FinanceTab[] : [])]
     : ['cpie', 'scenarios'];
 
   const activeSection: FinanceTab = baseTabs.includes(section) ? section : baseTabs[0];
@@ -397,11 +399,14 @@ function PrivateFinanceWorkspace({
             aria-pressed={activeSection === item}
             onClick={() => setSection(item)}
           >
-            {fc.tabs[item]}
+            {item === 'intelligence' ? 'Akıllı Finans' : fc.tabs[item]}
           </Button>
         ))}
       </nav>
 
+      {activeSection === 'intelligence' && canReadCenter && (
+        <ReIntelligencePanel canDispatch={managing} organizationId={organizationId} queryKey={key} />
+      )}
       {contextQuery.error && <OperationResult error={contextQuery.error} retry={() => void contextQuery.refetch()} />}
       {contextQuery.isPending && canReadCenter && (
         <p className="private-panel">{fc.labels.loading}</p>

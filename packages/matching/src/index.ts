@@ -9,3 +9,4 @@ export * from './pilot-decision';
 
 export * from './consolidation';
 export * from './recurring-schedule';
+export * from './re06-dispatch-repricing';

@@ -2,6 +2,7 @@ import { Controller, Get, Header, Module, Query, Req } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { routeCalculateResponseSchema } from '@freightos/contracts';
 import { z } from 'zod';
+import { routeEvidence } from '@freightos/routing';
 import { requireAdminPermission } from './admin-auth';
 import { queryValidatedReconciliation } from './admin-reconciliation';
 import { AuthorizationModule, OrganizationAccess } from './authorization';
@@ -248,6 +249,11 @@ function extractTrustedRoutePolyline(
     const matches = alts.filter((a) => a.alternativeId === rowAltId);
     if (matches.length !== 1) return { coords: null, reason: 'UNTRUSTED' };
     selected = matches[0];
+  } else if (alts.length === 1 && resp.status === 'PARTIAL' && !alts[0].isRecommended) {
+    // A unique planned polyline can be verified without recommending its costs or clearance.
+    // Reject known violations and closures before applying the same provenance and geometry checks.
+    if (!routeEvidence(alts[0]).feasible) return { coords: null, reason: 'UNTRUSTED' };
+    selected = alts[0];
   } else {
     const recommended = alts.filter((a) => a.isRecommended === true);
     if (recommended.length !== 1) return { coords: null, reason: 'UNTRUSTED' };

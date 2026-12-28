@@ -181,9 +181,9 @@ test('tarayıcıda yükten tamamlanmış sefere, mobil görünüm ve şirket ön
   await expect(page.getByRole('row').filter({ hasText: '34 AT 0520' })).toBeVisible();
 
   await page.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('de');
-  await expect(page.getByRole('heading', { name: 'Fuhrpark' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Fuhrpark', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Sprache', exact: true }).selectOption('en');
-  await expect(page.getByRole('heading', { name: 'Fleet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Fleet', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('tr');
 
   await page.setViewportSize({ width: 390, height: 844 });

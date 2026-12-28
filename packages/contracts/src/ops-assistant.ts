@@ -33,20 +33,82 @@ export const opsAutomationSummarySchema = z.object({
 });
 export type OpsAutomationSummary = z.infer<typeof opsAutomationSummarySchema>;
 
+export const ALLOWED_REMOTE_OLLAMA_MODELS = ['qwen3:14b', 'gpt-oss:20b'] as const;
+export const remoteOllamaModelSchema = z.enum(ALLOWED_REMOTE_OLLAMA_MODELS);
+export type RemoteOllamaModel = z.infer<typeof remoteOllamaModelSchema>;
+
+export const assistantInferenceModeSchema = z.enum([
+  'OLLAMA_REMOTE',
+  'OLLAMA_LOCAL',
+  'RULE_BASED_LOCAL',
+]);
+export type AssistantInferenceMode = z.infer<typeof assistantInferenceModeSchema>;
+
+export const assistantOutcomeKindSchema = z.enum([
+  'REMOTE_MODEL_ANSWER',
+  'LOCAL_MODEL_ANSWER',
+  'SAFETY_REFUSAL',
+  'UNSUPPORTED_ACTION_REFUSAL',
+  'FALLBACK_RULE_BASED',
+  'RULE_BASED_DIRECT',
+]);
+export type AssistantOutcomeKind = z.infer<typeof assistantOutcomeKindSchema>;
+
+export const assistantConversationTurnSchema = z.strictObject({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().trim().min(1).max(600),
+});
+export type AssistantConversationTurn = z.infer<typeof assistantConversationTurnSchema>;
+
+export const assistantRetrievedSourceSchema = z.object({
+  id: z.string().min(1),
+  topic: z.string().min(1),
+  sourcePath: z.string().min(1),
+  score: z.number().nonnegative(),
+});
+export type AssistantRetrievedSource = z.infer<typeof assistantRetrievedSourceSchema>;
+
 export const supportAssistantQuerySchema = z.strictObject({
   question: z.string().trim().min(2).max(500),
+  history: z.array(assistantConversationTurnSchema).max(6).optional(),
+  preferredMode: z.enum(['AUTO', 'RULE_BASED_LOCAL']).optional(),
+  syntheticFixtureId: z.string().trim().min(2).max(80).optional(),
 });
 export type SupportAssistantQuery = z.infer<typeof supportAssistantQuerySchema>;
 
 export const supportAssistantResponseSchema = z.object({
   answerTr: z.string(),
   matchedTopic: z.string().nullable(),
-  inferenceMode: z.enum(['OLLAMA_LOCAL', 'RULE_BASED_LOCAL']),
+  inferenceMode: assistantInferenceModeSchema,
+  outcomeKind: assistantOutcomeKindSchema.optional(),
   modelName: z.string().nullable().optional(),
   modelNoteTr: z.string(),
   requiresHumanConfirmation: z.literal(true),
   autonomousActionExecuted: z.literal(false),
   tenantScoped: z.literal(true),
   citations: z.array(z.string()),
+  fallbackReason: z.string().nullable().optional(),
+  guardrailFlags: z.array(z.string()).optional(),
+  toolsUsed: z.array(z.string()).optional(),
+  deniedTools: z.array(z.string()).optional(),
+  retrievedSources: z.array(assistantRetrievedSourceSchema).optional(),
+  syntheticDataOnly: z.boolean().optional(),
+  latencyMs: z.number().int().nonnegative().optional(),
 });
 export type SupportAssistantResponse = z.infer<typeof supportAssistantResponseSchema>;
+
+export const supportAssistantStatusSchema = z.object({
+  remoteEnabled: z.boolean(),
+  remoteConfigured: z.boolean(),
+  remoteSyntheticOnly: z.literal(true),
+  remoteAllowedModels: z.array(remoteOllamaModelSchema),
+  remoteConfiguredModel: remoteOllamaModelSchema.nullable(),
+  localConfiguredModel: z.string().nullable(),
+  fallbackMode: z.literal('RULE_BASED_LOCAL'),
+  productionGateOpen: z.literal(false),
+  syntheticDataOnly: z.literal(true),
+  autonomousActionsEnabled: z.literal(false),
+  maxConcurrency: z.number().int().positive(),
+  timeoutMs: z.number().int().positive(),
+});
+export type SupportAssistantStatus = z.infer<typeof supportAssistantStatusSchema>;

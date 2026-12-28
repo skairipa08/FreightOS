@@ -20,6 +20,19 @@ Ortak CPIE paketi `decimal.js` 10.6.0 kullanır. Kilit dosyası ve paket meta ve
 
 Uygulamaya yeni npm bağımlılığı eklenmedi. Yerel posta kutusu, taşıma ve yedekleme Node.js, PowerShell ve PostgreSQL araçlarıyla çalışır. Git geçmişi denetimi için GitHub Releases üzerinden sağlama toplamı kontrol edilmiş Gitleaks 8.30.1 kullanıldı. Araç ikilisi depo dışında tutulur. [Gitleaks lisansı](https://github.com/gitleaks/gitleaks/blob/master/LICENSE).
 
+## Kratos Lead Engine
+
+| Bileşen veya kaynak | Sürüm ve lisans |
+|---|---|
+| Scrapy, Protego | 2.20.0 ve 0.7.0 · BSD-3-Clause |
+| psycopg ve psycopg-binary | 3.3.10 · LGPL-3.0-only |
+| Streamlit | 1.68.0 · Apache-2.0 |
+| openpyxl | 3.1.5 · MIT |
+| Crawl4AI ve Playwright | 0.9.6 ve 1.66.1 · Apache-2.0, yetkili HTML aktarımı için isteğe bağlı |
+| Türkiye kurumsal iletişim kaynakları | Şirketlerin yayımladığı iletişim sayfaları ve Türk oda/OSB/derneklerinin sunduğu firma indirmeleri. Yayıncı bağlantısı ve kontrol tarihi yerel kayıtta tutulur. |
+
+Paket lisansları kurulu dağıtım meta verisinden kontrol edildi. Uygulamanın bağımlılıkları ve sürümleri değişmedi. Yerel PDF ve eski Excel kaynaklarını okumak için mevcut analiz ortamı kullanıldı. Yayıncı dosyaları ve aday listeleri yerel çalışma alanında saklanır. [UTİKAD üye listesi](https://www.utikad.org.tr/UTIKAD-Uye-Listesi) · [Bursa OSB üye listesi](https://www.bosb.org.tr/bosb-firma-0-uye_firmalar.html)
+
 ## Sprint 03
 
 Yeni bileşenler paket meta verisi, kilit dosyası ve referans proje lisansları üzerinden kontrol edildi.
@@ -179,6 +192,14 @@ Yeni çalışma zamanı bağımlılığı veya üçüncü taraf arayüz kodu al�
 - **Valhalla (`valhalla/valhalla` / `pyvalhalla==3.9.3`):** MIT (`infrastructure/valhalla/` Docker konteyneri ile yerel/self-hosted çalıştırılır; ikili dosya veya tile verisi depoda barındırılmaz).
 - **osmium-tool / pyosmium (`osmium==4.4.0`):** GPL-3.0 (`osmium-tool` ayrı CLI aracı olarak Docker imajında) / BSD-2-Clause (`pyosmium` Python bağlaması); yalnız yerel veri hazırlığında kullanılır, uygulamayla dağıtılmaz.
 - **Open-Meteo (`api.open-meteo.com` / `open-meteo/open-meteo`):** AGPLv3 / CC BY 4.0 — ücretsiz uç nokta **yalnız ticari olmayan izole geliştirme** şema doğrulamasında kullanılır (`DEMO_ONLY`); üretimde ticari abonelik veya self-hosted kurulum zorunludur.
+
+## MAP-01 · Self-Hosted Vektör Harita & PMTiles Altyapısı · 25 Aralık 2026
+
+- **[pmtiles](https://github.com/protomaps/PMTiles) 4.4.0:** BSD-3-Clause (`apps/web/package.json`). Tarayıcıda HTTP Range Request ile vektör tile protokolü.
+- **[Planetiler](https://github.com/onthegomap/planetiler) 0.12.0:** Apache-2.0 (DockerCLI ile yerel tile üretimi; uygulamayla dağıtılmaz).
+- **[OpenMapTiles](https://github.com/openmaptiles/openmaptiles) vektör tile şeması:** CC-BY-4.0 (`© OpenMapTiles © OpenStreetMap contributors` atfı zorunludur).
+- **Noto Sans PBF glif fontları (`apps/web/public/map-fonts/`, `protomaps/basemaps-assets`):** SIL OFL 1.1 (`Noto Sans Regular` & `Noto Sans Medium`, Türkçe glif aralıkları dahil).
+- **Geofabrik Türkiye OSM (`duzce-sakarya.pmtiles` yerel arşivi):** ODbL-1.0 (`D:/FreightOS-map-data/`, Git dışında tutulur).
 
 ## LD-03/04 · Ulusal Geçiş ve Yakıt Kaynakları (yeni npm bağımlılığı eklenmedi)
 

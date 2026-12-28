@@ -36,6 +36,7 @@ import { TomtomComparison } from './tomtom-comparison';
 import { RouteMap } from './route-map';
 import { useRoutingCopy } from './routing-copy';
 import { useWorkspaceRequest } from './workspace-request';
+import { ROUTING_DEMO_PRESETS } from '../demo-workspace/routing-presets';
 
 interface WaypointDraft {
   id: string;
@@ -1344,6 +1345,9 @@ export function RoutingWorkspace({
                     {tr('Toll Kapsamı', 'Toll Coverage', 'Mautabdeckung')}: <strong>{enumText(selectedAlt.tollSummary.coverageStatus)}</strong> ·{' '}
                     {tr('Ücretsiz Doğrulanmış Yol', 'Verified Free Road', 'Verifiziert mautfrei')}: {selectedAlt.tollSummary.verifiedFreeRoadKm} km ·{' '}
                     {tr('Bilinmeyen Toll Yolu', 'Unknown Toll Road', 'Unbekannte Mautstrecke')}: {selectedAlt.tollSummary.unknownTollKm} km
+                    {selectedAlt.tollSummary.coverageStatus === 'PARTIAL' && selectedAlt.tollSummary.completeTotalAmount === null ? (
+                      <> · <strong>{tr('Kısmi bilinen tutar', 'Known partial total', 'Bekannter Teilbetrag')}</strong> ({tr('eksiksiz toplam bilinmiyor', 'complete total unknown', 'Gesamtbetrag unbekannt')})</>
+                    ) : null}
                   </p>
                   <details className="route-detail-accordion" open>
                     <summary>{tr('Geçiş ücreti olayları', 'Toll charge events', 'Mautereignisse')} ({selectedAlt.tollSummary.events.length})</summary>
@@ -1356,12 +1360,14 @@ export function RoutingWorkspace({
                             <th>{tr('Tür', 'Type', 'Typ')}</th>
                             <th>{tr('Tutar', 'Amount', 'Betrag')}</th>
                             <th>{tr('Vinyet Sahipliği', 'Vignette Ownership', 'Vignettenstatus')}</th>
+                            <th>{tr('Tarife / Geçiş', 'Tariff / Crossing', 'Tarif / Durchfahrt')}</th>
+                            <th>{tr('Kaynak', 'Source', 'Quelle')}</th>
                             <th>{tr('Kapsam', 'Coverage', 'Abdeckung')}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {selectedAlt.tollSummary.events.length === 0 ? (
-                            <tr><td colSpan={6}>{tr('Geçiş ücreti olayı yok.', 'No toll charge events.', 'Keine Mautereignisse.')}</td></tr>
+                            <tr><td colSpan={8}>{tr('Geçiş ücreti olayı yok.', 'No toll charge events.', 'Keine Mautereignisse.')}</td></tr>
                           ) : (
                             selectedAlt.tollSummary.events.map(ev => (
                               <tr key={ev.chargeEventId}>
@@ -1370,6 +1376,14 @@ export function RoutingWorkspace({
                                 <td>{enumText(ev.chargeType)}</td>
                                 <td>{ev.normalizedAmount !== null ? moneyFmt(ev.normalizedAmount, ev.normalizedCurrency) : 'UNAVAILABLE'}</td>
                                 <td>{enumText(ev.vignetteOwnership)}</td>
+                                <td>
+                                  <span>{ev.tariffVersion ?? '—'}</span>
+                                  {ev.crossingAt ? <><br /><small>{ev.crossingAt.slice(0, 16).replace('T', ' ')}</small></> : null}
+                                </td>
+                                <td>
+                                  <small>{ev.source}</small>
+                                  {ev.taxBasis ? <><br /><small>{ev.taxBasis}</small></> : null}
+                                </td>
                                 <td>{enumText(ev.coverageStatus)}</td>
                               </tr>
                             ))
@@ -1597,6 +1611,51 @@ export function RoutingWorkspace({
             </section>
           )}
         </>
+      )}
+      {demo && (
+        <section className="private-panel" aria-label={tr('Hazır rota senaryoları', 'Routing demo presets', 'Routen-Demoprofile')}>
+          <details>
+            <summary style={{ cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600 }}>
+              {tr('Hazır rota senaryoları (R1–R5 · sentetik demo)', 'Quick routing demo presets (R1–R5 · synthetic)', 'Routen-Demoprofile (R1–R5 · synthetisch)')}
+            </summary>
+            <p className="finance-meta" style={{ marginTop: 8 }}>
+              {tr(
+                'Bir senaryo seçerek kalkış, varış, ağırlık, tarih ve kısıtları tek tıkla doldurun; ardından mevcut rota motoruyla hesaplayın.',
+                'Select a scenario to populate pickup, delivery, payload, date and restrictions in one click, then calculate using the existing routing engine.',
+                'Wählen Sie ein Szenario aus, um alle Felder mit einem Klick auszufüllen und über die bestehende Routen-Engine zu berechnen.'
+              )}
+            </p>
+            <div className="private-actions" style={{ marginTop: 10 }}>
+              {ROUTING_DEMO_PRESETS.map(preset => (
+                <Button
+                  key={preset.id}
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setPayloadKg(preset.payloadKg);
+                    setRevenue(preset.revenue);
+                    setCurrency(preset.currency);
+                    setDepartureDate(preset.departureDate);
+                    setPickupCity(preset.pickupCity);
+                    setPickupCountry(preset.pickupCountry);
+                    setPickupAddress(preset.pickupAddress);
+                    setDeliveryCity(preset.deliveryCity);
+                    setDeliveryCountry(preset.deliveryCountry);
+                    setDeliveryAddress(preset.deliveryAddress);
+                    setSelectedPickupCandidateId(undefined);
+                    setSelectedDeliveryCandidateId(undefined);
+                    setAvoidTolls(preset.avoidTolls);
+                    setAvoidFerry(preset.avoidFerry);
+                    setAvoidSwitzerland(preset.avoidSwitzerland);
+                    setHasRoVignette(preset.hasRoVignette);
+                  }}
+                >
+                  {preset.code} · {tr(preset.labelTr, preset.labelEn, preset.labelDe)}
+                </Button>
+              ))}
+            </div>
+          </details>
+        </section>
       )}
     </div>
   );

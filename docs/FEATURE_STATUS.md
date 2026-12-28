@@ -67,6 +67,9 @@ NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). **55/55** uygulama rotası (`exhausti
 ## [ADMIN-05-FIX](ADMIN-05-REPORT.md) · 2026-12-26
 
 `LIVE_DATA_PRODUCTION_GATE=false` · **Üretim/Pilot NO-GO** · **Yerel Admin GO (push sonrası CI izleniyor)**. `codex/admin-05` (PR #72) üzerinde `F01..F05` P0 yeniden denetim bulguları kapatıldı: `41/41` migration (`202612300001_admin_05_fix`), ortak Decimal mutabakat/kalibrasyon (`admin-reconciliation.ts`), idempotent `recognize-deferred` (`2400 -> 4000`), gerçek `>= 3` noktalı `RouteSnapshot` GeoJSON segmentleri (`Gerçek Rota` vs isteğe bağlı `Şematik OD`), `freightos.app_env` çalışma zamanı `is_test` yayılımı + `fie_purge_expired_retention_v1()`, `STALE`/`FRESH` + en son kapalı ay `signals`, `page > 1` engeli + kanonik `filter_hash` + ayrık `truncated`/`hasSuppressedData`. Doğrulama: `build`/`typecheck`/`lint` PASS, unit `192/192` + worker `3/3`, admin entegrasyon `7/7`, Playwright `tests/e2e/admin.spec.ts` `2/2`.
+## [AI-01](AI_01_REMOTE_OLLAMA_TR.md) · 2026-12-25
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`, `AI_REMOTE_PRODUCTION_GATE=false`, `OLLAMA_REMOTE_ENABLED=false`). Mevcut yerel Ollama (`callLocalOllamaGrounded`) ve `RULE_BASED_LOCAL` fallback altyapısı yeniden kullanılarak Google Colab GPU deneyleri için kimlik doğrulamalı uzak Ollama adaptörü eklendi (`feat/ai-01-remote-ollama`, taban `2826ee7`). Eklenenler: `packages/contracts/src/ops-assistant.ts` (`OLLAMA_REMOTE`, `qwen3:14b`/`gpt-oss:20b`, durum şeması), `apps/api/src/config.ts` (sunucu tarafı ayarlar; üretimde uzak Colab engelli), `apps/api/src/ai/{safety,rag,tools,remote-ollama,eval-suite}.ts` (HTTPS + açık host allowlist + DNS/IP SSRF koruması + `redirect: 'error'` + sınırlı eşzamanlılık/boyut/zaman aşımı + prompt-injection/PII redaksiyonu/`<think>` temizleme/sayısal halüsinasyon engeli + salt okunur RBAC/tenant araçları + 22 vakalık Türkçe değerlendirme), `GET /api/v1/ops-assistant/status`, `/private-workspace/operasyon` üzerinde tasarım token'larıyla (`--fos-*`) çok turlu Türkçe sohbet arayüzü, `infrastructure/colab/freightos-remote-ollama.ipynb` (loopback `127.0.0.1:11434` Ollama, `127.0.0.1:11435` kimlik doğrulamalı proxy ve Cloudflare tüneli) ve `scripts/eval-ai-assistant.cjs`. **BLOCKED_EXTERNAL:** Canlı Google Colab GPU oturumu, aktif tünel URL'si ve `OLLAMA_REMOTE_AUTH_TOKEN` sağlanmadığından uzak canlı model doğrulaması (`qwen3:14b` / `gpt-oss:20b`) çalıştırılmadı. Docker çevrimdışı olduğundan yerel DB/integration/E2E çalıştırılmadı (GitHub PR CI doğrulaması izlenecek).
 
 ## [SPRINT-FIX-04](audits/SPRINT-FIX-04-20261221.md) · 2026-12-21
 
@@ -138,6 +141,18 @@ VERIFIED_LOCAL — return-load disclosures, group planning, reordering, cargo cu
 | 105 · Şirket/şube yönetimi | Ayrı organizasyonlar ve şirket ayarları test edildi. Şube hiyerarşisi planlanıyor. |
 | 106 · Departman bazlı erişim | Planlanıyor. Roller organizasyon kapsamındadır. |
 | 114 · Audit log ve etkinlik geçmişi | Çekirdek hesap, ekip ve operasyon olayları sunucuda kaydediliyor. Etkinlik ekranı, dışa aktarım ve üretim saklama politikası planlanıyor. |
+
+## Kratos Lead Engine
+
+| Yetenek | Durum | Kapsam |
+|---|---|---|
+| Kurumsal aday toplama | Yerelde doğrulandı | Türkiye şirket sayfalarından 20 kayıtlık pilot. Türk OSB, oda ve sektör birliği yayınlarıyla 1.000 kayıt eşiği aşıldı. |
+| Doğrulama, güncelleme ve kaynak | Yerelde doğrulandı | TR ülke ve il doğrulaması. Kurumsal santral veya e-posta kanıtı, unvan ve iletişim bazında tekilleştirme, kaynak tarihi, itiraz ve saklama kuralları. |
+| Aday paneli ve dışa aktarım | Yerelde doğrulandı | İl ve kategori filtreleri, kurumsal iletişim alanları, Türkçe CSV ve kategori sekmeli XLSX. Eski veri yerel arşivde. |
+| Yetkili HTML ve açık API | Çevrimdışı doğrulandı | Türkiye kapsamlı kaynak manifesti, izin kaydı ve yayıncının erişim kuralları. |
+| Sürücü kayıtları | Açık rıza içe aktarımı hazır | Türkiye ili, kanıtlı birinci taraf rıza ve doğrulanmış iş iletişim bağlantısı gerekir. Canlı rıza kaydı sağlanmadı. |
+
+[Kratos kurulum ve işletim notları](../apps/kratos/README.md)
 
 | Yetenek | Durum | Kanıt ve kapsam |
 |---|---|---|
@@ -366,6 +381,10 @@ Mevcut `@freightos/routing`, CPIE, `ServiceMeterEvent`, `LocalMail` ve `driver-p
 ## RC-04 Faz 1 · Konsolidasyon · 20 Aralık 2026
 
 `origin/codex/rc-03` (`c1fb7bc`) tabanında izole `codex/rc-04` dalı oluşturuldu. PR-01–07 ve RC-01–03 ataları ile `e911205` entegrasyon testi doğrulandı; `kaynaklar/RC-02.1/` satın alma paketi (PDF, Excel, kaynaklar ve kontrol listesi) ile `.env.production.example` (gizli bilgi içermeyen şablon) sürümlendi. Ticari ve yasal yayın kapıları **NO-GO** olarak korunmaktadır.
+
+## MAP-01 · Gerçek Dünya 3D Harita ve Düzce–Sakarya Demo · 25 Aralık 2026
+
+Self-hosted OSM → Planetiler → PMTiles (`duzce-sakarya-omt-a1a01197`, `z0–z15`, 12.028 tile, `18,99 MiB`, HTTP `206` Range), self-hosted Türkçe SIL OFL Noto Sans PBF glifler, loopback Valhalla 3.9.3 demo proxy (`/api/map-routing/demo`), birleşik `FreightOSMap` (2D/3D, 3D binalar, lazy-loaded Three.js 3D TIR oynatımı) ve `/map-demo` tamamlandı. `route-map.tsx` (eski SVG), `pilot-map.tsx` (eski `/turkey-roads.geojson`), `overview.tsx`, `fleet.tsx` ve `trips.tsx` birleşik altyapıya bağlandı. **MAP-01-FIX-02 (26 Aralık 2026):** `map-demo.spec.ts` 4 bağımsız teste bölündü (gövde ortası `test.skip` kaldırıldı), `overview.tsx` ve `trip-gps.tsx` yetkili `RouteSnapshot` geometrilerini haritaya aktarıyor (eksikte açık `UNAVAILABLE`), `OperationsDataMap` canlı olmayan durumlarda `info`/`warning` tonuna geçirildi, `map-security.ts` güvenilen proxy sınırı (`MAP_TRUST_PROXY`) ve `PROCESS_LOCAL` kapsamıyla sertleştirildi, `build_vector_tiles.py` kesin Planetiler digest'ine sabitlendi + disk ön kontrolü eklendi, PMTiles sürümlü URL `immutable` / `active.pmtiles` `must-revalidate` önbellekleme uygulandı. Birim **13/13**, `web lint` **0/0**, `pnpm build` **7/7**, `pnpm typecheck` **12/12**, yerel `map-demo.spec.ts` **4/4 (0 skipped)** **PASS**. **MAP-01-FIX-03 (26 Aralık 2026):** Bağımsız PMTiles/Valhalla hazır oluş kontrolü (`?probe=1`), bozuk/kopuk rota bacaklarını düz çizgiyle birleştirmeyi yasaklayan katı geometri doğrulaması (`validateContinuousLineCoords`, `splitValidLineSegments`, `joinContinuousLegs`) ve oynatma devre dışı bırakma, tam origin CSRF doğrulaması (`scheme` + `hostname` + `port`; `MAP_TRUST_PROXY=true` tek başına yeterli değildir uyarısı), strict `0 <= ageMs <= 90_000` GPS tazeliği ve sunucu `receivedAt`. Minimal hedefli testler: `test-map-playback.mjs` + `test-map-security.mjs` **15/15**, `api/unit.test.js` **6/6**, hedefli `eslint` **0/0**, `web typecheck` **PASS**. Canlı GPS ve arazi DEM bağlı değildir; üretim kapıları **NO-GO**. [Bağımsız Türkçe Denetim](MAP_01_INDEPENDENT_AUDIT_TR.md)
 
 ## RC-04 · Otonom yayın hazırlığı denetim paketi · 20 Aralık 2026
 

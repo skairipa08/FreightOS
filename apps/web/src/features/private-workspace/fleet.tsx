@@ -21,6 +21,8 @@ import { useDocumentsCopy } from './documents-copy';
 import { useOperationsCopy } from './operations-copy';
 import { formNumber, formText, operationKey, OperationPager, OperationResult, OperationTable, queryPath, type OperationContext } from './operations-ui';
 import { CatalogBrowser, CatalogPicker, CatalogSummary, catalogVehicleDefaults, useCatalogItem } from './vehicle-catalog';
+import { OperationsDataMap } from '@/components/map/OperationsDataMap';
+import { FLEET_DEMO_PRESETS } from '../demo-workspace/fleet-marketplace-presets';
 
 const defaults = vehicleQuerySchema.parse({});
 const textFields = ['plate', 'plateCountry', 'make', 'model', 'equipment'] as const;
@@ -93,7 +95,55 @@ export function Fleet({ organization, userId, expire, demo }: OperationContext) 
     {dialog && <VehicleDialog key={dialog} context={{ organization, userId, expire, demo }} id={dialog === 'new' ? undefined : dialog}
       close={() => setDialog(null)} saved={created => { setNotice(true); if (created) setDialog(created); }} />}
     {catalogOpen && <CatalogBrowser context={{ organization, userId, expire }} close={() => setCatalogOpen(false)} />}
+    <OperationsDataMap
+      title={locale === 'en' ? 'Fleet Position Map' : locale === 'de' ? 'Flottenpositionskarte' : 'Filo Konum Haritası'}
+      vehicles={data?.items ?? []}
+      demo={Boolean(demo)}
+      locale={locale === 'en' ? 'en' : locale === 'de' ? 'de' : 'tr'}
+      height={270}
+      testId="fleet-positions-map"
+    />
+    {demo && <FleetDemoPresetsPanel />}
   </section>;
+}
+
+function FleetDemoPresetsPanel() {
+  const { locale } = useOperationsCopy();
+  const isTr = locale === 'tr';
+  const [activeId, setActiveId] = useState(FLEET_DEMO_PRESETS[0]!.id);
+  const active = FLEET_DEMO_PRESETS.find(item => item.id === activeId) ?? FLEET_DEMO_PRESETS[0]!;
+  return (
+    <div className="private-panel" style={{ marginTop: 12 }}>
+      <details>
+        <summary style={{ cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600 }}>
+          {isTr ? 'Hazır filo profilleri (F1–F6 · sentetik demo)' : 'Fleet demo profiles (F1–F6 · synthetic demo)'}
+        </summary>
+        <div style={{ marginTop: 10 }}>
+          <div className="private-actions" style={{ marginBottom: 10 }}>
+            {FLEET_DEMO_PRESETS.map(preset => (
+              <Button
+                key={preset.id}
+                type="button"
+                className="secondary"
+                aria-pressed={preset.id === activeId}
+                onClick={() => setActiveId(preset.id)}
+              >
+                {preset.code} · {isTr ? preset.labelTr : preset.labelEn}
+              </Button>
+            ))}
+          </div>
+          <p style={{ marginBottom: 8 }}><strong>{active.code}:</strong> {isTr ? active.summaryTr : active.summaryEn}</p>
+          <dl className="finance-compact">
+            <div><dt>{isTr ? 'Araç' : 'Vehicles'}</dt><dd>{active.vehicleCount}</dd></div>
+            <div><dt>{isTr ? 'Sürücü' : 'Drivers'}</dt><dd>{active.driverCount}</dd></div>
+            <div><dt>{isTr ? 'Müsait' : 'Available'}</dt><dd>{active.availableCount}</dd></div>
+            <div><dt>{isTr ? 'Seferde' : 'On trip'}</dt><dd>{active.onTripCount}</dd></div>
+            <div><dt>{isTr ? 'Bakım / servis dışı' : 'Maintenance / out of service'}</dt><dd>{active.maintenanceCount}</dd></div>
+          </dl>
+        </div>
+      </details>
+    </div>
+  );
 }
 
 function VehicleDialog({ context, id, close, saved }: { context: OperationContext; id?: string; close: () => void; saved: (id?: string) => void }) {

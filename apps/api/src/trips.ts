@@ -55,7 +55,9 @@ class Trips {
     if (update) await this.positions.ingest(this.store.db, id, key, userId, update);
     const fix = await this.positions.current(this.store.db, id, key);
     const progress = fix && this.config?.routing.customBaseUrl === 'http://127.0.0.1:8077'
-      ? await this.progress(organizationId, id, row.vehicleId, fix) : null;
+      ? await this.progress(organizationId, id, row.vehicleId, {
+          lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, recordedAt: fix.recordedAt,
+        }) : null;
     const latest = await this.positions.current(this.store.db, id, key);
     return { canShare, fix: latest, progress: latest === fix ? progress : null };
   }

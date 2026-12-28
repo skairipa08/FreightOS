@@ -1,7 +1,15 @@
 import { providerJson } from '../provider-json';
 import { z } from 'zod';
 import { resolvedLocationSchema, geocodingCandidateSchema, tollChargeEventSchema } from '@freightos/contracts';
-import type { ProviderCapability, RouteProvenanceEvidence, RoutingLocationInput } from '@freightos/contracts';
+import type { ProviderCapability, RouteProvenanceEvidence, RoutingLocationInput, TollChargeEvent } from '@freightos/contracts';
+
+function normalizeTollTaxBasis(raw: unknown): TollChargeEvent['taxBasis'] {
+  const value = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  if (value === 'INCLUSIVE' || value === 'GROSS') return 'GROSS';
+  if (value === 'EXCLUSIVE' || value === 'NET') return 'NET';
+  if (value === 'EXEMPT') return 'EXEMPT';
+  return 'UNKNOWN';
+}
 import { DEFAULT_PROVIDER_CAPABILITIES } from '../capabilities';
 import { RoutingProviderError } from '../resilience';
 import type {
@@ -517,6 +525,12 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
         typeof payload.providerVersion !== 'string' || !payload.providerVersion.trim() || payload.alternatives.length > 32)
       throw new RoutingProviderError('UPSTREAM_ERROR', 'CUSTOM', 'Invalid route provenance', false);
     for (const alt of payload.alternatives) {
+      if (Array.isArray(alt.tollEvents)) {
+        alt.tollEvents = alt.tollEvents.map((event) => ({
+          ...event,
+          taxBasis: typeof event?.taxBasis === 'string' ? normalizeTollTaxBasis(event.taxBasis) : event?.taxBasis,
+        }));
+      }
       if (!Array.isArray(alt.geometry) || alt.geometry.length < 2 ||
           !alt.geometry.every(p => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Math.abs(p[0]) <= 180 &&
             Number.isFinite(p[1]) && Math.abs(p[1]) <= 90) ||
@@ -532,6 +546,7 @@ export class CustomRoutingAdapter implements RoutingProviderAdapter {
           200,
         );
       }
+
     }
 
     // F16/F17: Runtime provenance verification bound directly into calculateTruckLeg() execution path.

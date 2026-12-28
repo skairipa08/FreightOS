@@ -25,3 +25,4 @@ export * from './ld05-dynamic-intelligence';
 export { providerJson } from './provider-json';
 
 export * from './ld07-parking-border';
+export * from './re04-fuel-eea';

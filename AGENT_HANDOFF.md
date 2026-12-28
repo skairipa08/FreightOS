@@ -5,15 +5,15 @@
 | Alan | Değer |
 |---|---|
 | Aktif ajan | Codex |
-| Model | GPT-6 |
-| Aktif sprint | SEC-09.5 |
-| Aktif Git dalı | codex/sec-09-5 |
-| Başlangıç commit'i | 5ab3bfce10bcc476a81f4e2697d42f732eb72631 |
-| Son checkpoint commit'i | 530b875beeab19a7667cbd2295d0b494e839ec55 |
-| Görev başlangıç zamanı | 2026-12-27T14:25:54+03:00 |
-| Son güncelleme zamanı | 2026-12-27T20:14:07+03:00 |
-| Görev durumu | REVIEW_REQUIRED |
-| Aktif çalışma alanı | D:/fos-sec00 |
+| Model | MAIN-CONSOLIDATION-FINAL |
+| Aktif sprint | integration/final-reviewed |
+| Aktif Git dalı | 7f7ca292 |
+| Başlangıç commit'i | 94e847d |
+| Son checkpoint commit'i | 2026-12-28T02:32:31+03:00 |
+| Görev başlangıç zamanı | 2026-12-28T02:36:20+03:00 |
+| Son güncelleme zamanı | REVIEW_REQUIRED |
+| Görev durumu | D:/FreightOS-Worktrees/final-reviewed |
+| Aktif çalışma alanı | Independent review required. Production NO-GO. |
 | Sonraki görev | Review #85 and obtain missing IND-31 through IND-39 evidence |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
@@ -1216,3 +1216,12 @@ PR #85 follow-up. Both local backend specs passed clean-rescan assertions on iso
 At `530b875beeab19a7667cbd2295d0b494e839ec55`, Quality passed 49 web and 13 backend E2E tests. Security verified 56 migrations, document restore and append-only grants. Independent review accepted the finance quarantine correction.
 
 Integrated main `7c57ef487021e63cd926703eb478bf8fc82be9f0` with mobile layout, accessible tabs and separate camera/file inputs. Preserved authenticated driver requests and unchanged SEC workflows. Export retries use per-attempt archives and atomic claims with requester rechecks, sanitized errors, scoped audit and private document checks. Download accepts legacy or winning keys only. API compilation, web typecheck and isolated PR05 integration passed, including stale and foreign key rejection. PR #85 holds final candidate evidence. NO-GO remains in force.
+
+### MAIN-CONSOLIDATION-FINAL · REVIEW_REQUIRED
+Base 7f7ca292. RE stack through #65 once, #68, #67, current-shell TR/EN and presets from #88, standalone #41. #87 legacy shell and obsolete #88 baseline tooling excluded. Velocost 9bdd1cb preserved locally. Targeted routing, provider, preset and offline Kratos tests passed (two Kratos database cases deferred to CI). Protected Quality, Security and independent approval required. Production NO-GO.
+
+### 2026-12-28T03:05:47+03:00 · PR #89 · REVIEW_REQUIRED
+3076757 and 05770c5 address four review findings. Ten targeted tests passed. HAR and JSON evidence reviewed. SEC-03 inventory includes the guarded assistant status endpoint. Require Quality, Security, Kratos and independent approval. Production NO-GO.
+
+### 2026-12-28T03:20:38+03:00 · PR #89 ADMIN-05 · REVIEW_REQUIRED
+Base 0fcc919c. Unique feasible partial geometry is checked independently of recommendation. F01–F33 passed on migrated freightos_test before push. CI and independent approval required. Production NO-GO.

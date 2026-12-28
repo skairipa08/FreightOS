@@ -23,6 +23,17 @@ PR #77 (`feat/finance-intelligence-center`, `9c29417` üzerine, yeni migration y
 ## [Finance Intelligence Center](FINANCE_CENTER_FINAL_ACCEPTANCE.md) · 2026-12-26
 
 PR #77 (`feat/finance-intelligence-center`) ile Filo Finansı, Gönderici Finansı, FreightOS Value Ledger, `DocumentInvoicePayment` ödeme defteri, davet edilebilir `ACCOUNTANT` rolü ve 5 yeni migration (`202612260001..0003`, `202612310002_value_ledger_active_unique`, `202612310003_trusted_baseline_and_corrections`) eklendi; `origin/main` (`9d56a07`, Admin Console & 9 migration) ile birleştirildi (toplam **48** migration). Final denetim düzeltmeleri: `Document.verifiedAmount/Currency/TaxBasis` + `DocumentLink`, kalıcı `originalInvoiceId`/`correction*`/`baselineDocumentId`, `RECONCILED_IMMUTABLE` + atomik `/correct`, tahsis fallback engeli, birebir rezervasyon/taşıyıcı bağı ve rezervasyonsuz ilanların `PLANNED_OPPORTUNITY` ayrımı. `unzipper@0.12.5` (0 high, 1 moderate `uuid@8.3.2`). `LIVE_DATA_PRODUCTION_GATE=false` · **NO-GO**.
+## [MAP-01-FIX-03](MAP_01_INDEPENDENT_AUDIT_TR.md) · 2026-12-26
+
+4 odaklı denetim bulgusu kapatıldı: bağımsız PMTiles/Valhalla hazır oluş kontrolü (`?probe=1`), bozuk ara nokta/kopuk bacak birleştirmeyi reddeden katı rota geometrisi bütünlüğü (`validateContinuousLineCoords`, `splitValidLineSegments`, `joinContinuousLegs`, `422 DISCONNECTED_MULTI_STOP_GEOMETRY`) ve sürekli geometri yokken oynatma kilidi, şema+hostname+port tam CSRF origin doğrulaması (`MAP_TRUST_PROXY=true` güven sınırı notu), strict `0 <= ageMs <= 90_000` GPS tazelik kontrolü ve sunucu `receivedAt` damgası. Minimal hedefli doğrulama (`15/15` map birim, `6/6` API birim, hedefli eslint ve `web typecheck`) **PASS**. Üretim kapıları **NO-GO**.
+
+## [MAP-01-FIX-02](MAP_01_INDEPENDENT_AUDIT_TR.md) · 2026-12-26
+
+Bağımsız PR #68 denetim bulguları kapatıldı: `tests/e2e/map-demo.spec.ts` 4 bağımsız teste bölündü (gövde ortası `test.skip` kaldırıldı), `overview.tsx` ve `trip-gps.tsx` yetkili `RouteSnapshot` geometrilerini haritaya aktarıp eksikte açık `UNAVAILABLE` gösterecek şekilde güncellendi, `OperationsDataMap` canlı GPS yokken `'live'` rozeti yerine `'info'`/`'warning'` tonuna geçirildi, `map-security.ts` güvenilen proxy sınırı (`MAP_TRUST_PROXY`) ve `PROCESS_LOCAL` kapsamıyla sertleştirildi, `build_vector_tiles.py` Planetiler `0.12.0` digest'ine sabitlenip `compact`+`ram` ve disk ön kontrolü eklendi, PMTiles Range uç noktasında sürümlü `?v=<sha12>` `immutable` / `active.pmtiles` `must-revalidate` önbellekleme (`409`/`If-Range`) uygulandı. Somut kabul listesi ve rota fallback spesifikasyonu eklendi. Üretim kapıları **NO-GO**.
+
+## [MAP-01](MAP_01_INDEPENDENT_AUDIT_TR.md) · 2026-12-25
+
+Self-hosted **OpenStreetMap → Planetiler → PMTiles** vektör harita altyapısı (Düzce–Sakarya `z0–z15`, 12.028 tile, `18,99 MiB`, Marmara/Türkiye genişletilebilir), HTTP Range sunucusu (`/api/map-tiles/[file]`), loopback Valhalla 3.9.3 demo proxy (`/api/map-routing/demo`), birleşik `FreightOSMap` (2D/3D, gerçek OSM 3D bina ekstrüzyonları, Türkçe SIL OFL glif etiketler, lazy-loaded Three.js 3D TIR oynatımı) ve `/map-demo` rotası eklendi. Eski SVG `route-map.tsx` ve `/turkey-roads.geojson` tabanlı `pilot-map.tsx` birleşik vektör haritaya taşındı; `overview.tsx`, `fleet.tsx` ve `trips.tsx` entegre edildi. Üretim kapıları **NO-GO**.
 
 ## [Sprint 01–11 FINAL](audits/FINAL-INTEGRATION-20261221.md) · 2026-12-21
 

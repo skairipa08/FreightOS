@@ -3,7 +3,12 @@ import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { LocationUpdate } from '@freightos/contracts';
 
-type Entry = { fix: NonNullable<LocationUpdate['fix']>; session: string; userId: string; expires: number };
+type Entry = {
+  fix: Readonly<NonNullable<LocationUpdate['fix']> & { receivedAt: string }>;
+  session: string;
+  userId: string;
+  expires: number;
+};
 
 function digest(key: string, userId: string, session: string) {
   return createHash('sha256').update([key, userId, session].join(':')).digest('hex');
@@ -46,7 +51,7 @@ export class TripLocations {
         if (retired.length >= 32 || retired.some(item => item.endsWith(':' + sessionDigest)))
           throw new ConflictException('STALE_GPS');
         const time = Date.parse(fix.recordedAt);
-        if (!Number.isFinite(time) || time <= now - 90000 || time > now + 5000 ||
+        if (!Number.isFinite(time) || time <= now - 90000 || time > now ||
           (prior && time <= prior.recordedAt.getTime()) || (same && prior?.stopped)) throw new ConflictException('STALE_GPS');
         if (prior && !prior.stopped && !same && prior.recordedAt.getTime() > now - 90000)
           throw new ConflictException('GPS_ALREADY_ACTIVE');
@@ -81,15 +86,23 @@ export class TripLocations {
       return;
     }
     const time = Date.parse(fix.recordedAt);
-    if (!Number.isFinite(time) || time > now + 5000 || time <= now - 90000 || (previous && Date.parse(previous.fix.recordedAt) >= time))
+    const ageMs = now - time;
+    // Strict freshness: require 0 <= ageMs < 90_000 (reject future-dated and stale timestamps).
+    if (
+      !Number.isFinite(time)
+      || ageMs < 0
+      || ageMs >= 90_000
+      || (previous && Date.parse(previous.fix.recordedAt) >= time)
+    )
       throw new ConflictException('STALE_GPS');
     if (previous && previous.expires > now && (userId !== previous.userId || session !== previous.session))
       throw new ConflictException('GPS_ALREADY_ACTIVE');
-    const entry = { session, userId, fix, expires: time + 90000 };
+    const receivedAt = new Date(now).toISOString();
+    const entry: Entry = { session, userId, fix: Object.freeze({ ...fix, receivedAt }), expires: time + 90_000 };
     this.latest.set(key, entry);
     setTimeout(() => {
       if (this.latest.get(key) === entry) this.latest.delete(key);
-    }, entry.expires - now).unref();
+    }, Math.max(0, entry.expires - now)).unref();
   }
 }
 
