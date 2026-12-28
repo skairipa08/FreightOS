@@ -8,7 +8,7 @@
 |---|---|---|---|
 P0 P00 / P11|inventory v2|PARTIAL|Below. Trace each criterion to a passing test and an authorized UI path before marking VERIFIED.
 P0 P01|P00|OWNER_REQUIRED|#85 and #89 merged. #90 e46ebdd passed both checks, independent approval pending. #87 e64ff41 draft conflicts, historical quality only. Compare translations before porting. Closed PR parity pending.
-P0 P02|P00|BLOCKED_EXTERNAL|[SEC095](security/SEC095.md), FINDINGS and FINAL_SECURITY_AUDIT. Both security.integration cases passed. Retrieve IND-31–39 originals. Require clean release scans, SBOM identity, signed provenance and recovery replay.
+P0 P02|P00|BLOCKED_EXTERNAL|[SEC095](security/SEC095.md), FINDINGS and FINAL_SECURITY_AUDIT. Both security.integration cases passed. Retrieve IND-31–39 originals. Windows scan exposed a CRLF Dockerfile parse error. LF checkout verified on a seven-file retest with zero findings and diagnostics. Five other findings and three reviewed parse gaps remain on the 496-target run. Require clean release scans, SBOM identity, signed provenance and recovery replay.
 P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. Reconcile partial refund, credit, gross/net, duplicate payment and concurrent replay after restore.
 P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. 25 targeted consolidation/LD tests passed including missing costs. Replay booking cancellation.
 P0 P05|P02|BLOCKED_EXTERNAL|ld05-06-dynamic-cpie.unit. Require licensed truck, toll, weather and traffic samples and field calibration.
