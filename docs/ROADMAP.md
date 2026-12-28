@@ -1,5 +1,9 @@
 # Yol haritası
 
+## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
+
+Reconcile localization after approval and close the outstanding security and acceptance gates.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 [SEC-01-FIX review](security/SEC01_FIX.md) tracks signing readiness. [SEC-09 release blockers](security/SEC09_RELEASE_BLOCKERS.md) track residual image advisories and artifact provenance.

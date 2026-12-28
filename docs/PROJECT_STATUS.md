@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
+
+Local pilot ready for limited checks. Release and Skydive acceptance on hold.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 The SEC-01 branch is ready for independent review. Release remains NO-GO while residual container advisories and signature readiness are open.

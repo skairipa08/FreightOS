@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
+
+Provision PostGIS for isolated pilots, verify recovery membership links and clean up failed setup.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 Pinned workflow Actions, added security checks and SBOMs, hardened XLSX intake and pinned container inputs. Verified isolated image migration, readiness and backup/restore.
