@@ -1219,3 +1219,6 @@ Integrated main `7c57ef487021e63cd926703eb478bf8fc82be9f0` with mobile layout, a
 
 ### MAIN-CONSOLIDATION-FINAL · REVIEW_REQUIRED
 Base 7f7ca292. RE stack through #65 once, #68, #67, current-shell TR/EN and presets from #88, standalone #41. #87 legacy shell and obsolete #88 baseline tooling excluded. Velocost 9bdd1cb preserved locally. Targeted routing, provider, preset and offline Kratos tests passed (two Kratos database cases deferred to CI). Protected Quality, Security and independent approval required. Production NO-GO.
+
+### 2026-12-28T03:05:47+03:00 · PR #89 · REVIEW_REQUIRED
+3076757 and 05770c5 address four review findings. Ten targeted tests passed. HAR and JSON evidence reviewed. SEC-03 inventory includes the guarded assistant status endpoint. Require Quality, Security, Kratos and independent approval. Production NO-GO.

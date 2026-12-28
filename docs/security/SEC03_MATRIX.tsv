@@ -118,6 +118,7 @@ GET	/api/v1/marketplace/metrics	MarketplaceExtrasController.metrics	SessionGuard
 GET	/api/v1/marketplace/notifications	MarketplaceExtrasController.notices	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/marketplace/templates	MarketplaceExtrasController.templates	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/ops-assistant/exceptions	OpsAssistantController.exceptions	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
+GET	/api/v1/ops-assistant/status	OpsAssistantController.status	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/organization-management/invitations	OrganizationManagementController.invitations	SessionGuard+OrganizationGuard	team	live-membership	allow	allow	deny	deny	deny	deny
 GET	/api/v1/organization-management/profile	OrganizationManagementController.details	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/organization-management/team	OrganizationManagementController.team	SessionGuard+OrganizationGuard	team	live-membership	allow	allow	deny	deny	deny	deny
