@@ -1,3 +1,5 @@
+import { finalizeInput } from '@freightos/contracts';
+import { entrySignature, ledgerTotals } from './finance-ledger';
 import { createHash } from 'node:crypto';
 import { BadRequestException, Body, ConflictException, Controller, Get, Module, NotFoundException, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -242,9 +244,35 @@ function pickSelectedAlternative(responseSnapshot: unknown): Record<string, unkn
   return alts.find(a => a.alternativeId === selectedId) ?? null;
 }
 
+const latestApproval = {
+  orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+  take: 1,
+  select: { details: true, estimateId: true, estimate: { select: { currency: true } } },
+};
+const approvalDetails = z.object({
+  stale: z.literal(false).optional(), superseded: z.literal(false).optional(),
+  executedAlternativeSnapshotId: z.string().optional(), executedAlternativeId: z.string().optional(),
+  input: finalizeInput, signature: z.string(), basis: z.enum(['NET', 'GROSS']),
+  cost: z.string().regex(/^\d+(?:\.\d+)?$/), revenue: z.string().regex(/^\d+(?:\.\d+)?$/),
+});
+type ApprovalTrip = {
+  financeEntries: Parameters<typeof entrySignature>[0];
+  financeReconciliations: { details: unknown; estimateId: string; estimate: { currency: string } }[];
+};
+
+function currentApproval(trip: ApprovalTrip) {
+  const latest = trip.financeReconciliations[0];
+  if (!latest) return null;
+  const parsed = approvalDetails.safeParse(latest.details);
+  if (!parsed.success || parsed.data.input.estimateId !== latest.estimateId
+      || parsed.data.input.currency !== latest.estimate.currency
+      || parsed.data.signature !== entrySignature(trip.financeEntries)) return null;
+  return parsed.data;
+}
+
 @ApiTags('re-intelligence')
 @Controller('re-intelligence')
-class ReIntelligenceController {
+export class ReIntelligenceController {
   constructor(private readonly db: Database) {}
 
   @Get('status')
@@ -862,8 +890,8 @@ class ReIntelligenceController {
           id: true,
           reference: true,
           deliveredAt: true,
-          financeReconciliations: { select: { id: true, details: true, createdAt: true } },
-          financeEntries: { where: { reversedAt: null, kind: 'COST' }, select: { id: true, amount: true, currency: true, transactionOn: true } },
+          financeReconciliations: latestApproval,
+          financeEntries: { where: { reversedAt: null } },
           routeSnapshots: {
             orderBy: { createdAt: 'asc' },
             select: { id: true, parentSnapshotId: true, currency: true, responseSnapshot: true, createdAt: true },
@@ -911,20 +939,15 @@ class ReIntelligenceController {
       const snapDay = (trip.deliveredAt ?? altSnap.createdAt).toISOString().slice(0, 10);
       const latestSnap = trip.routeSnapshots[trip.routeSnapshots.length - 1];
       const isLatestExecutedAlt = latestSnap?.id === altSnap.id;
-      const validReconciliation = trip.financeReconciliations.some(rec => {
-        const d = (rec.details ?? {}) as Record<string, unknown>;
-        if (d.status !== 'RECONCILED' || d.complete !== true) return false;
-        if (d.stale === true || d.superseded === true) return false;
-        if (typeof d.currency === 'string' && d.currency.trim().toUpperCase() !== baselineSnap.currency.trim().toUpperCase()) return false;
-        if (typeof d.executedAlternativeSnapshotId === 'string' && d.executedAlternativeSnapshotId !== altSnap.id) return false;
-        if (typeof d.executedAlternativeId === 'string' && typeof revAlt.alternativeId === 'string' && d.executedAlternativeId !== revAlt.alternativeId) return false;
-        return true;
-      });
-      const hasRealReconciliation = isLatestExecutedAlt && validReconciliation && trip.financeEntries.length > 0;
-      const sameCurrencyCosts = trip.financeEntries.every(e => e.currency.trim().toUpperCase() === baselineSnap.currency.trim().toUpperCase());
-
-      if (hasRealReconciliation && sameCurrencyCosts) {
-        const actualCost = trip.financeEntries.reduce((acc, e) => acc.add(e.amount.toString()), decimal(0));
+      const approval = currentApproval(trip);
+      const actual = isLatestExecutedAlt && approval && approval.input.currency === baselineSnap.currency
+        && (approval.executedAlternativeSnapshotId === undefined || approval.executedAlternativeSnapshotId === altSnap.id)
+        && (approval.executedAlternativeId === undefined || approval.executedAlternativeId === revAlt.alternativeId)
+        ? ledgerTotals(trip.financeEntries, approval.input.currency, approval.input.exchange, approval.basis)
+        : null;
+      if (actual && approval && actual.costs.size > 0 && actual.warnings.size === 0
+          && actual.knownRevenue.eq(approval.revenue) && actual.knownCosts.eq(approval.cost)) {
+        const actualCost = actual.knownCosts;
         const realizedOrig = decimal(baseEcon.totalCost).sub(actualCost);
         if (realizedOrig.gt(0)) {
           const conv = convertViaCanonicalFx(realizedOrig, baselineSnap.currency, baseCurrency, snapDay, fxRows);
@@ -1035,7 +1058,11 @@ class ReIntelligenceController {
           amount: true,
           currency: true,
           transactionOn: true,
-          trip: { select: { id: true, snapshot: true } },
+          trip: { select: {
+            id: true, customer: { select: { id: true, name: true } },
+            financeReconciliations: latestApproval,
+            financeEntries: { where: { reversedAt: null }, select: { id: true, reversedAt: true } },
+          } },
         },
       }),
       this.db.financeEntry.groupBy({
@@ -1047,6 +1074,7 @@ class ReIntelligenceController {
         where: { organizationId, status: { not: 'CANCELLED' }, ...(txDateFilter ? { issuedOn: txDateFilter } : {}) },
         select: {
           customerName: true,
+          customer: { select: { id: true, name: true } },
           amount: true,
           currency: true,
           issuedOn: true,
@@ -1083,6 +1111,22 @@ class ReIntelligenceController {
       fixedAllocatedCost: ReturnType<typeof decimal>;
       trips: Set<string>;
     };
+    // Names are not unique. Only join a name-only invoice or approval to an unambiguous record.
+    const customerIds = new Map<string, Set<string>>();
+    const register = (customer: { id: string; name: string } | null | undefined) => {
+      if (!customer) return;
+      const name = customer.name.trim();
+      const ids = customerIds.get(name) ?? new Set<string>();
+      ids.add(customer.id);
+      customerIds.set(name, ids);
+    };
+    for (const entry of entries) register(entry.trip?.customer);
+    for (const invoice of invoices) register(invoice.customer);
+    const customerLabel = (record: { id: string; name: string } | null | undefined, fallback?: string) => {
+      const name = record?.name.trim() || fallback?.trim() || 'UNASSIGNED_CUSTOMER';
+      return record && (customerIds.get(name)?.size ?? 0) > 1 ? record.id : name;
+    };
+    const tripLabels = new Map<string, string>();
     const buckets = new Map<string, Bucket>();
     const ensure = (name: string): Bucket => {
       let b = buckets.get(name);
@@ -1132,11 +1176,11 @@ class ReIntelligenceController {
       }
       if (entryCur !== baseCurrency) convertedEntriesCount++;
 
-      const snap = (e.trip?.snapshot ?? {}) as Record<string, unknown>;
-      const customer = typeof snap.customer === 'string' && snap.customer.trim()
-        ? snap.customer.trim()
-        : 'UNASSIGNED_CUSTOMER';
-      const b = ensure(customer);
+      const trip = e.trip;
+      if (trip && !tripLabels.has(trip.id)) {
+        tripLabels.set(trip.id, customerLabel(trip.customer, trip.customer ? undefined : currentApproval(trip)?.input.customer));
+      }
+      const b = ensure((trip && tripLabels.get(trip.id)) || 'UNASSIGNED_CUSTOMER');
       if (e.trip?.id) b.trips.add(e.trip.id);
 
       const amt = conv.converted;
@@ -1191,7 +1235,7 @@ class ReIntelligenceController {
       }
 
       const unpaidInInvCur = invAmt.sub(settledInInvCur);
-      const b = ensure(inv.customerName.trim() || 'UNASSIGNED_CUSTOMER');
+      const b = ensure(customerLabel(inv.customer, inv.customerName));
       if (unpaidInInvCur.gt('0.0001')) {
         const unpaidConv = convertViaCanonicalFx(unpaidInInvCur, invCur, baseCurrency, invDay, fxRows);
         if (!unpaidConv) {
