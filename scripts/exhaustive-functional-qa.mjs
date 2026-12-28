@@ -264,11 +264,18 @@ async function run() {
     await pwToggle.click();
 
     if (SEED_PASSWORD) {
-      // Real UI/API login as OWNER
-      const loginResp = await page.evaluate(async ({ email, password }) => {
-        const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ email, password }) });
-        return { status: r.status, data: await r.json().catch(() => null) };
-      }, { email: SEED_OWNER_EMAIL, password: SEED_PASSWORD });
+      // Never expose seed credentials to page scripts, redirects or non-loopback hosts.
+      const signIn = async email => {
+        const base = new URL(BASE_URL);
+        if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) ||
+            !['http:', 'https:'].includes(base.protocol) || base.origin !== new URL(page.url()).origin ||
+            base.username || base.password) throw new Error('Seed login requires the local pilot origin');
+        const response = await ctx.request.post(base.origin + '/api/v1/auth/login', {
+          headers: { Origin: base.origin }, maxRedirects: 0, data: { email, password: SEED_PASSWORD },
+        });
+        return { status: response.status() };
+      };
+      const loginResp = await signIn(SEED_OWNER_EMAIL);
       recordTest('auth', 'owner-login-api', '/login', 'HTTP 200', `status=${loginResp.status}`, loginResp.status === 200 ? 'PASS' : 'FAIL');
 
       // Reload & verify /api/v1/auth/me persists (top-level { id, email, expiresAt })
@@ -292,17 +299,14 @@ async function run() {
         const r = await fetch('/api/v1/organizations', { credentials: 'same-origin' });
         return { status: r.status, body: await r.json().catch(() => null) };
       });
-      const orgId = orgsResp.body?.items?.[0]?.id ?? null;
+      const orgId = orgsResp.body?.items?.find(org => org.role === 'OWNER' && org.id === 'f205b777-cde0-415d-a19d-94c6635d7b4a')?.id;
       let createdLinkId = null;
       if (orgId) {
         const tripsResp = await page.evaluate(async (oid) => {
-          for (const url of [`/api/v1/operations/trips`, `/api/v1/organizations/${oid}/trips`]) {
-            const r = await fetch(url, { credentials: 'same-origin', headers: { 'X-Organization-Id': oid } });
-            if (r.ok) return { status: r.status, url, data: await r.json().catch(() => null) };
-          }
-          return { status: 404, url: '', data: null };
+          const r = await fetch('/api/v1/trips?schedule=active&driverId=d27e9822-4b3d-4428-ab04-df81b60b1a72', { credentials: 'same-origin', headers: { 'X-Organization-Id': oid } });
+          return { status: r.status, data: r.ok ? await r.json() : null };
         }, orgId);
-        const tripId = Array.isArray(tripsResp.data) ? tripsResp.data[0]?.id : tripsResp.data?.items?.[0]?.id;
+        const tripId = tripsResp.data?.items?.[0]?.id;
         if (tripId) {
           const linkResp = await page.evaluate(async ({ oid, tid }) => {
             const r = await fetch(`/api/v1/driver-portal/links`, {
@@ -314,14 +318,20 @@ async function run() {
             return { status: r.status, data: await r.json().catch(() => null) };
           }, { oid: orgId, tid: tripId });
           createdLinkId = linkResp.data?.id ?? linkResp.data?.link?.id ?? null;
-          const token = linkResp.data?.token ?? linkResp.data?.accessToken ?? null;
-          if (token) {
-            await page.goto(BASE_URL + `/driver/${token}`, { waitUntil: 'domcontentloaded' });
-            await page.waitForTimeout(1000);
-            const fileBtn = page.getByTestId('driver-pick-file');
-            const camBtn = page.getByTestId('driver-capture-camera');
-            const fileInput = page.getByTestId('driver-file-input');
-            const camInput = page.getByTestId('driver-camera-input');
+          const token = linkResp.data?.rawToken;
+          let driver;
+          let before;
+          try {
+            driver = await browser.newContext({ viewport: { width: 390, height: 844 } });
+            if (!token || !createdLinkId) throw new Error('Driver link unavailable');
+            const portal = await driver.newPage();
+            await portal.goto(BASE_URL + `/driver/${encodeURIComponent(token)}`, { waitUntil: 'domcontentloaded' });
+            await portal.getByTestId('driver-pick-file').waitFor({ timeout: 15000 });
+            before = (await driver.request.get(BASE_URL + '/api/v1/driver-portal/session')).status();
+            const fileBtn = portal.getByTestId('driver-pick-file');
+            const camBtn = portal.getByTestId('driver-capture-camera');
+            const fileInput = portal.getByTestId('driver-file-input');
+            const camInput = portal.getByTestId('driver-camera-input');
             const fAccept = await fileInput.getAttribute('accept');
             const fCapture = await fileInput.getAttribute('capture');
             const cAccept = await camInput.getAttribute('accept');
@@ -333,28 +343,40 @@ async function run() {
               'Separate file (PDF+images, no capture) and camera (images, capture=environment) buttons',
               `file={accept:${fAccept},capture:${fCapture}}, cam={accept:${cAccept},capture:${cCapture}}`,
               ok ? 'PASS' : 'FAIL');
-          } else {
-            recordTest('driver-portal', 'live-driver-link-create', '/driver/[live]', 'Creates disposable driver token', `status=${linkResp.status}`, 'BLOCKED', JSON.stringify(linkResp.data ?? {}).slice(0, 100));
-          }
-          if (createdLinkId) {
-            await page.evaluate(async ({ oid, id }) => {
-              await fetch(`/api/v1/driver-portal/links/${id}/revoke`, { method: 'POST', headers: { 'X-Organization-Id': oid }, credentials: 'same-origin' });
-            }, { oid: orgId, id: createdLinkId });
+          } catch {
+            recordTest('driver-portal', 'driver-link', '/driver/[live]', 'Disposable link opens the driver portal',
+              `createStatus=${linkResp.status}`, 'FAIL');
+          } finally {
+            if (createdLinkId) {
+              const revoked = await page.evaluate(async ({ oid, id }) => {
+                const r = await fetch(`/api/v1/driver-portal/links/${id}/revoke`, { method: 'POST', headers: { 'X-Organization-Id': oid }, credentials: 'same-origin' });
+                return r.ok;
+              }, { oid: orgId, id: createdLinkId });
+              const session = await driver?.request.get(BASE_URL + '/api/v1/driver-portal/session');
+              recordTest('driver-portal', 'driver-session-revoked', '/driver/[live]', 'Session changes from 200 to 401 after revocation',
+                `before=${before}, revoked=${revoked}, after=${session?.status()}`, before === 200 && revoked && session?.status() === 401 ? 'PASS' : 'FAIL');
+            }
+            await driver?.close();
           }
         } else {
-          recordTest('driver-portal', 'live-driver-trip-lookup', '/driver/[live]', 'Finds seeded trip for link', `tripsStatus=${tripsResp.status}`, 'BLOCKED', 'No seeded trip found on owner org');
+          recordTest('driver-portal', 'live-driver-trip-lookup', '/driver/[live]', 'Finds seeded trip for link', `tripsStatus=${tripsResp.status}`, tripsResp.status === 200 ? 'BLOCKED' : 'FAIL', 'No active trip for synthetic driver');
         }
       } else {
-        recordTest('driver-portal', 'live-driver-org-lookup', '/driver/[live]', 'Resolves owner organization id', `orgsStatus=${orgsResp.status}`, 'BLOCKED', 'No organization returned');
+        recordTest('driver-portal', 'live-driver-org-lookup', '/driver/[live]', 'Resolves owner organization id', `orgsStatus=${orgsResp.status}`, orgsResp.status === 200 ? 'BLOCKED' : 'FAIL', 'North seed organization unavailable');
       }
 
-      // Logout OWNER, verify VIEWER RBAC cannot access finance-cost or admin mutations
+      // Logout OWNER and verify VIEWER cannot read the finance overview
       await page.evaluate(() => fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' }));
-      const viewerLogin = await page.evaluate(async ({ email, password }) => {
-        const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ email, password }) });
-        return { status: r.status };
-      }, { email: SEED_VIEWER_EMAIL, password: SEED_PASSWORD });
+      const viewerLogin = await signIn(SEED_VIEWER_EMAIL);
       recordTest('auth', 'viewer-login-and-session', '/login', 'HTTP 200', `status=${viewerLogin.status}`, viewerLogin.status === 200 ? 'PASS' : 'FAIL');
+      if (orgId && viewerLogin.status === 200) {
+        const membership = await ctx.request.get(BASE_URL + '/api/v1/organizations', { maxRedirects: 0 });
+        const viewer = membership.ok() && (await membership.json()).items.some(org => org.id === orgId && org.role === 'VIEWER');
+        const status = await page.evaluate(async id => (await fetch('/api/v1/finance/overview', {
+          headers: { 'X-Organization-Id': id }, credentials: 'same-origin',
+        })).status, orgId);
+        recordTest('auth', 'viewer-finance-denied', '/private-workspace', 'North VIEWER receives HTTP 403', `viewer=${viewer}, status=${status}`, viewer && status === 403 ? 'PASS' : 'FAIL');
+      }
       await page.evaluate(() => fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' }));
     } else {
       recordTest('auth', 'seeded-api-auth', '/login', 'DEV_SEED_PASSWORD supplied', 'Missing env', 'BLOCKED');
@@ -489,6 +511,7 @@ async function run() {
     await browser.close();
     const outFile = join(OUT_DIR, 'exhaustive-functional-qa.json');
     await writeFile(outFile, JSON.stringify(report, null, 2), 'utf8');
+    if (report.counts.routesFail || report.counts.failedFunctionalTests) process.exitCode = 1;
     console.log(JSON.stringify({
       totalRoutes: report.totalRoutes,
       counts: report.counts,

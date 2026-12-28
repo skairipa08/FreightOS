@@ -17,7 +17,7 @@ P1 P07|P02,P06|PARTIAL|documents.integration. Reject quarantined or foreign down
 P1 P08|P03|PARTIAL|admin-fie-fix.integration. Reconcile dashboard filters and exports to ledger by tenant and currency.
 P1 P09|P02|PARTIAL|ai/safety, rag, eval-suite. Replay Turkish denials and fallback. Kratos isolated, Turkey-only sample authorization pending.
 P1 P10|P03|PARTIAL|billing.integration. Quota race and downgrade passed. Verify mock-only settlement.
-P1 P12|P01,P11|PARTIAL|[Prior device results](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md). Replay routes, keyboard, themes and overflow on candidate.
+P1 P12|P01,P11|PARTIAL|[Prior device results](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md). Updated local scripts/exhaustive-functional-qa.mjs passed 55/55 routes and 37/37 assertions. Review remaining unexercised controls and physical devices.
 P0 P13|P02|PARTIAL|Pilot PostGIS setup and test cluster restore passed. Launcher ready. Missing PostGIS and busy second port probes passed. Require rollback and alerts per readiness checklist.
 P0 P14|P01–P13|OWNER_REQUIRED|Run full acceptance once integrated. Require protected CI and independent review.
 P0 P15|P13,P14|PARTIAL|Seven identities seeded. SKY-02 created twice on a fresh pilot with one payment and quarantined PDF. No real transfer. Finance read 200, write 403, foreign tenant 404. Run 40-minute plan on isolated synthetic database and record evidence.

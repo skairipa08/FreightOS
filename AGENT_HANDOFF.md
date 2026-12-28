@@ -9,12 +9,12 @@
 | Aktif sprint | Skydive checkpoint |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | 44fc6e8 |
+| Son checkpoint commit'i | 5edf9ae |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-28T18:22:10+03:00 |
+| Son güncelleme zamanı | 2026-12-28T18:39:50+03:00 |
 | Görev durumu | REVIEW_REQUIRED |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
-| Sonraki görev | Check protected CI and review, continue docs/MASTER_COMPLETION_TRACKER.md |
+| Sonraki görev | Check #91 protected checks and approval. Resolve #90 pricing locale and resume tracker. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1229,3 +1229,7 @@ Base 0fcc919c. Unique feasible partial geometry is checked independently of reco
 ## 2026-12-28T18:22:10+03:00 · Skydive · REVIEW_REQUIRED
 
 Base 8e5e817. Inventory a3a0b43, pilot ed8cf5b, setup failure handling 44fc6e8. [Tests and blockers](docs/FINAL_COMPLETION_REPORT.md). Local launcher started from this worktree on ed8cf5b. Preserve isolated pilot and generated Next types. Production NO-GO.
+
+## 2026-12-28T18:39:50+03:00 · Skydive QA · REVIEW_REQUIRED
+
+PR #91 initial CI passed on fe41377. Scanner LF fix b2623ad, reproducible SKY-02 5edf9ae, local QA 55 routes and 37 assertions passed. Pilot active on 3000 and 3001. Do not stop unrelated processes. Updated head requires new CI and independent approval. NO-GO.

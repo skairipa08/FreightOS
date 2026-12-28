@@ -2,7 +2,7 @@
 
 ## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
 
-Local pilot ready for limited checks. Release and Skydive acceptance on hold.
+Local pilot running with synthetic transactions. Local browser sweep passed 55 routes and 37 functional assertions. Release and Skydive acceptance on hold.
 
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
