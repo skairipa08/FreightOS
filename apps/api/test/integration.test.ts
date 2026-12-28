@@ -97,7 +97,11 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     const failed = await server.post(api + '/auth/login').set('Origin', origin)
       .send({ email: ownerEmail, password: 'wrong' }).expect(401);
     errorSchema.parse(failed.body);
-    await server.get(api + '/organizations').expect(401);
+    const unauthenticated = await server.get(api + '/organizations').expect(401);
+    assert.equal(unauthenticated.body.message, 'Oturum veya giriş bilgileri geçersiz.');
+    const english = await server.get(api + '/organizations').set('Accept-Language', 'tr;q=0.3,en-GB;q=0.9').expect(401);
+    assert.equal(english.body.code, unauthenticated.body.code);
+    assert.equal(english.body.message, 'Session or credentials are invalid.');
     await server.get(api + '/auth/me').set('Cookie', 'freightos_session=' + 'a'.repeat(43)).expect(401);
     await server.post(api + '/auth/login').set('Origin', 'https://other.example.test').send({ email: ownerEmail, password }).expect(403);
     await server.post(api + '/auth/login').set('Origin', origin).set('Content-Type', 'text/plain').send('text').expect(415);
