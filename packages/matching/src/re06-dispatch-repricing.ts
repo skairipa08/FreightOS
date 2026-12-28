@@ -124,8 +124,6 @@ function evaluatePlan(
   const vehicleById = new Map(vehicles.map(v => [v.vehicleId, v]));
   const orderById = new Map(orders.map(o => [o.orderId, o]));
   const seenOrders = new Set<string>();
-  const usedWeight = new Map<string, number>();
-  const usedPallets = new Map<string, number>();
   const usedMinutes = new Map<string, number>();
   const usedDrivingSinceBreak = new Map<string, number>();
   const vehicleCursorMs = new Map<string, number>();
@@ -169,12 +167,12 @@ function evaluatePlan(
       unassigned.push({ orderId: order.orderId, reason: 'EQUIPMENT_INCOMPATIBLE', detail: order.requiredEquipment });
       continue;
     }
-    const nextW = (usedWeight.get(vehicle.vehicleId) ?? 0) + order.weightKg;
+    const nextW = order.weightKg;
     if (nextW > vehicle.maxPayloadKg) {
       unassigned.push({ orderId: order.orderId, reason: 'OVERCAPACITY_WEIGHT', detail: `${nextW}>${vehicle.maxPayloadKg}` });
       continue;
     }
-    const nextP = (usedPallets.get(vehicle.vehicleId) ?? 0) + order.pallets;
+    const nextP = order.pallets;
     if (nextP > vehicle.maxPallets) {
       unassigned.push({ orderId: order.orderId, reason: 'OVERCAPACITY_PALLETS', detail: `${nextP}>${vehicle.maxPallets}` });
       continue;
@@ -196,14 +194,23 @@ function evaluatePlan(
       continue;
     }
 
-    const pickupMs = leg.pickupAtIso ? Date.parse(leg.pickupAtIso) : (vehicleCursorMs.get(vehicle.vehicleId) ?? pStart);
-    if (!Number.isFinite(pickupMs) || pickupMs < pStart || pickupMs > pEnd) {
-      unassigned.push({ orderId: order.orderId, reason: 'PICKUP_WINDOW_INFEASIBLE', detail: `${leg.pickupAtIso ?? 'auto'} outside [${order.pickupWindowStartIso},${order.pickupWindowEndIso}]` });
+    const cursor = vehicleCursorMs.get(vehicle.vehicleId);
+    const pickupMs = leg.pickupAtIso == null ? Math.max(cursor ?? pStart, pStart) : Date.parse(leg.pickupAtIso);
+    if (cursor !== undefined && pickupMs < cursor) {
+      unassigned.push({ orderId: order.orderId, reason: 'VEHICLE_COMMITMENT_CONFLICT', detail: vehicle.plate });
+      comparable = false;
       continue;
     }
-    const arrivalMs = leg.arrivalAtIso ? Date.parse(leg.arrivalAtIso) : pickupMs + totalLegMin * 60_000;
-    if (!Number.isFinite(arrivalMs) || arrivalMs > dEnd) {
-      unassigned.push({ orderId: order.orderId, reason: 'TIME_WINDOW_INFEASIBLE', detail: `${leg.arrivalAtIso ?? new Date(arrivalMs).toISOString()}>${order.deliveryWindowEndIso}` });
+    if (![pStart, pEnd, pickupMs].every(Number.isFinite) || pickupMs < pStart || pickupMs > pEnd) {
+      unassigned.push({ orderId: order.orderId, reason: 'PICKUP_WINDOW_INFEASIBLE', detail: `${leg.pickupAtIso ?? 'auto'} outside [${order.pickupWindowStartIso},${order.pickupWindowEndIso}]` });
+      comparable = false;
+      continue;
+    }
+    const earliestArrival = pickupMs + totalLegMin * 60_000;
+    const arrivalMs = leg.arrivalAtIso == null ? earliestArrival : Date.parse(leg.arrivalAtIso);
+    if (![arrivalMs, earliestArrival, dEnd].every(Number.isFinite) || arrivalMs <= pickupMs || arrivalMs < earliestArrival || arrivalMs > dEnd) {
+      unassigned.push({ orderId: order.orderId, reason: 'TIME_WINDOW_INFEASIBLE', detail: 'Arrival violates travel, service, rest or delivery window' });
+      comparable = false;
       continue;
     }
     if (overlapsBusy(pickupMs, arrivalMs, vehicle.existingBusyIntervals)) {
@@ -211,8 +218,6 @@ function evaluatePlan(
       continue;
     }
 
-    usedWeight.set(vehicle.vehicleId, nextW);
-    usedPallets.set(vehicle.vehicleId, nextP);
     usedMinutes.set(vehicle.vehicleId, nextMin);
     usedDrivingSinceBreak.set(vehicle.vehicleId, needsBreak ? leg.estimatedMinutes : prevDrive + leg.estimatedMinutes);
     vehicleCursorMs.set(vehicle.vehicleId, arrivalMs);

@@ -102,3 +102,24 @@ test('RE-06 bounded feasible candidate generator ranks lowest cost first', () =>
   assert.equal(candidates.length, 2);
   assert.equal(candidates[0]!.assigned[0]!.vehicleId, 'v2');
 });
+
+test('RE-06 sequential loads release both capacities and reject overlaps and impossible arrivals', () => {
+  const at = (time: string) => `2026-12-24T${time}:00Z`;
+  const orders = ['a', 'b'].map(orderId => ({ ...ORDERS[0]!, orderId, pickupWindowEndIso: at('13:00') }));
+  const first = { orderId: 'a', vehicleId: 'v1', emptyApproachKm: 0, loadedKm: 80, estimatedMinutes: 90,
+    fuelLitres: '30', tollAmount: '100', tollComplete: true, routeVerified: true,
+    pickupAtIso: at('07:00'), arrivalAtIso: at('09:00') };
+  const second = { ...first, orderId: 'b', pickupAtIso: at('10:00'), arrivalAtIso: at('12:00') };
+  const input = { assumptions: ASSUMPTIONS, vehicles: VEHICLES, orders };
+  const plans = generateBoundedFeasibleCandidates({ ...input, candidateLegs: [first, second,
+    { ...second, pickupAtIso: at('08:00') }, { ...second, arrivalAtIso: at('11:59') },
+    { ...second, arrivalAtIso: at('09:59') }, { ...second, arrivalAtIso: 'invalid' }] });
+  assert.equal(plans.length, 1);
+  assert.equal(plans[0]!.assigned.length, 2);
+  const comparison = compareRepricedDispatchPlans({ ...input, originalAssignments: [first, second],
+    proposedAssignments: [first, { ...second, pickupAtIso: at('08:00') }] });
+  assert.equal(comparison.proposed.comparable, false);
+  assert.equal(comparison.proposed.unassigned[0]?.reason, 'VEHICLE_COMMITMENT_CONFLICT');
+  assert.equal(generateBoundedFeasibleCandidates({ ...input, candidateLegs: [first,
+    { ...second, pickupAtIso: at('09:00'), arrivalAtIso: at('11:00') }] }).length, 1);
+});
