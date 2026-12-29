@@ -13,7 +13,7 @@ async function capture(page: Page, name: string) {
   await page.screenshot({ path: join(directory, name + '.png'), fullPage: true, animations: 'disabled' });
 }
 
-test('tarayıcıda yükten tamamlanmış sefere, mobil görünüm ve şirket önbelleği', async ({ page, baseURL }) => {
+test('tarayıcıda yükten tamamlanmış sefere, mobil görünüm ve şirket önbelleği', async ({ page, baseURL, browser }) => {
   test.setTimeout(95_000);
   const origin = baseURL!;
   await page.setViewportSize({ width: 1440, height: 960 });
@@ -150,20 +150,49 @@ test('tarayıcıda yükten tamamlanmış sefere, mobil görünüm ve şirket ön
 
   await open('Seferler');
   await page.getByRole('row').filter({ hasText: reference }).getByRole('button', { name: 'Detaylar' }).click();
-  for (const [state, km] of [['LOADING', '122510'], ['IN_TRANSIT', ''], ['DELIVERED', '125450'], ['COMPLETED', '']] as const) {
-    await tripDetail.getByRole('combobox', { name: 'Durum', exact: true }).selectOption(state);
-    if (km) await tripDetail.locator('input[name="km"]').fill(km);
-    const transition = page.waitForResponse(response => response.url().endsWith('/trips/' + id + '/status'));
-    await tripDetail.getByRole('button', { name: 'Durumu güncelle' }).click();
-    expect((await transition).status()).toBe(200);
-    if (state === 'IN_TRANSIT' || state === 'COMPLETED') {
-      const fleet = await page.request.get('/api/v1/vehicles', { headers });
-      expect(fleet.status()).toBe(200);
-      const running = state === 'IN_TRANSIT';
-      expect((await fleet.json()).metrics).toMatchObject({
-        total: 3, available: running ? 1 : 2, maintenance: 1, onTrip: running ? 1 : 0,
-        knownPayloadKg: running ? null : 18400, unknownPayloadCount: 0,
-      });
+  const issued = await page.request.post('/api/v1/driver-portal/links', {
+    headers, data: { tripId: id, maxExchanges: 1, sendSmsSandbox: false },
+  });
+  expect(issued.status()).toBe(201);
+  const { portalPath, link } = await issued.json();
+  const mobile = await browser.newPage({ baseURL: origin, viewport: { width: 390, height: 844 } });
+  try {
+    await mobile.goto(portalPath);
+    for (const [state, km] of [['LOADING', '122510'], ['IN_TRANSIT', ''], ['DELIVERED', '125450'], ['COMPLETED', '']] as const) {
+      await tripDetail.getByRole('combobox', { name: 'Durum', exact: true }).selectOption(state);
+      if (km) await tripDetail.locator('input[name="km"]').fill(km);
+      const transition = page.waitForResponse(response => response.url().endsWith('/trips/' + id + '/status'));
+      await tripDetail.getByRole('button', { name: 'Durumu güncelle' }).click();
+      expect((await transition).status()).toBe(200);
+      if (state === 'LOADING' || state === 'IN_TRANSIT') {
+        for (const name of state === 'LOADING' ? ['Yükleme noktasına vardım', 'Yükleme tamamlandı'] : ['Yola çıktım', 'Teslimat noktasına vardım']) {
+          await mobile.getByRole('button', { name, exact: true }).click();
+          await expect(mobile.getByRole('button', { name: '✓ ' + name, exact: true })).toBeVisible();
+        }
+        if (state === 'IN_TRANSIT') {
+          await mobile.getByPlaceholder('Örn. Mehmet Kaya').fill('Pilot Recipient');
+          await mobile.getByRole('button', { name: 'Teslimatı Tamamla ve Kanıtı Kaydet' }).click();
+          await expect(mobile.getByText('Teslimat tamamlandı', { exact: true })).toBeVisible();
+          await expect(mobile.getByText('Kayıtlı Hareketler (5)')).toBeVisible();
+          await expect(mobile.getByText(/dk bekleme/)).toHaveCount(2);
+        }
+      }
+      if (state === 'IN_TRANSIT' || state === 'COMPLETED') {
+        const fleet = await page.request.get('/api/v1/vehicles', { headers });
+        expect(fleet.status()).toBe(200);
+        const running = state === 'IN_TRANSIT';
+        expect((await fleet.json()).metrics).toMatchObject({
+          total: 3, available: running ? 1 : 2, maintenance: 1, onTrip: running ? 1 : 0,
+          knownPayloadKg: running ? null : 18400, unknownPayloadCount: 0,
+        });
+      }
+    }
+  } finally {
+    try {
+      const revoked = await page.request.post('/api/v1/driver-portal/links/' + link.id + '/revoke', { headers });
+      expect(await revoked.json()).toMatchObject({ status: 'REVOKED' });
+    } finally {
+      await mobile.close();
     }
   }
   await expect(tripDetail.getByText('Tamamlandı', { exact: true })).toBeVisible();

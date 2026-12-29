@@ -230,6 +230,26 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     });
     assert.equal(ev2.waitingMinutes, 40);
 
+    await driverPortal.recordEvent(driverReq, {
+      idempotencyKey: randomUUID(), eventType: 'ARRIVED_DELIVERY',
+      occurredAtUtc: '2026-12-20T13:15:00Z', geoConsentGiven: false,
+    });
+    const proof = {
+      idempotencyKey: randomUUID(), recipientName: 'Pilot Recipient', recipientRole: 'Warehouse',
+      deliveredAtUtc: '2026-12-20T13:42:00Z', deliveryStatus: 'DELIVERED_CLEAN' as const,
+      photoDocumentIds: [], geoConsentGiven: false,
+    };
+    const delivered = await driverPortal.recordDeliveryProof(driverReq, proof);
+    const replay = await driverPortal.recordDeliveryProof(driverReq, proof);
+    assert.equal(replay.deduplicated, true);
+    assert.equal(replay.epodId, delivered.epodId);
+    const refreshed = await driverPortal.getSessionState(driverReq);
+    assert.deepEqual(refreshed.waitingIntervals.map(item => [item.phase, item.durationMinutes]),
+      [['PICKUP', 40], ['DELIVERY', 27]]);
+    assert.equal(refreshed.totalWaitingMinutes, 67);
+    assert.deepEqual(refreshed.events.filter(event => event.eventType === 'DELIVERY_COMPLETE')
+      .map(event => event.waitingMinutes), [27]);
+
     // Revoke link -> subsequent access MUST fail with 401
     await driverPortal.revokeLink(reqA, created.link.id);
     await assert.rejects(() => driverPortal.getSessionState(driverReq));
