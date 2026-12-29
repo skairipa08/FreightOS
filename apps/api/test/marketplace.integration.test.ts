@@ -271,6 +271,28 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   assert.equal(jobs.body[0].driverName, undefined);
   assert.equal(jobs.body[0].privateTerms.privateNote, null);
 
+  // Reject a pending reservation twice. The offer is withdrawn and the listing is released once.
+  const releaseId = randomUUID();
+  await http.post(market + '/listings').set(expiryShipper.headers).send({ id: releaseId, terms }).expect(201);
+  await http.patch(market + '/listings/' + releaseId + '/status').set(expiryShipper.headers)
+    .send({ version: 1, status: 'PUBLISHED' }).expect(200);
+  const offer = (await http.post(market + '/listings/' + releaseId + '/bids').set(b.headers)
+    .send({ requestKey: randomUUID(), listingVersion: 1, terms: bidTerms }).expect(201)).body;
+  const pending = (await http.post(market + '/bids/' + offer.id + '/select').set(expiryShipper.headers)
+    .send({ id: randomUUID(), version: 1, listingVersion: 1 }).expect(201)).body;
+  const reject = () => http.patch(market + '/bookings/' + pending.id + '/confirm').set(b.headers)
+    .send({ version: pending.bidVersion, confirm: false });
+  for (const result of await Promise.all([reject(), reject()])) {
+    assert.equal(result.status, 200);
+    assert.equal(result.body.status, 'REJECTED');
+  }
+  assert.equal(await prisma.marketBookingEvent.count({ where: { bookingId: pending.id, status: 'REJECTED' } }), 1);
+  assert.equal(await prisma.marketNotice.count({ where: { resourceId: pending.id, kind: 'BOOKING_REJECTED' } }), 1);
+  assert.equal((await prisma.marketplaceListing.findUniqueOrThrow({ where: { id: releaseId } })).status, 'PUBLISHED');
+  assert.equal((await prisma.freightBid.findUniqueOrThrow({ where: { id: offer.id } })).status, 'WITHDRAWN');
+  await http.patch(market + '/bookings/' + pending.id + '/confirm').set(b.headers)
+    .send({ version: pending.bidVersion, confirm: true }).expect(409);
+
   // Seed only historical counters to exercise both thresholds without load testing.
   async function bidWindow(target: number) {
     const count = await prisma.marketBidRevision.count({where:{actorId:userId}});
