@@ -248,3 +248,15 @@ export function areSameCityDifferentAddresses(a: RoutingLocationInput, b: Routin
   }
   return true;
 }
+
+export function unverifiedOsmWarning(warnings: readonly string[]) {
+  return warnings.find(code => code === 'MARMARA_OSM_UNVERIFIED'
+    || (code.startsWith('VALHALLA_OSM_') && code.endsWith('_UNVERIFIED')));
+}
+
+/** Only the legacy local comparison gateway supports TomTom. */
+export function localGatewayEndpoint(base: string | undefined, path: '/progress' | '/tomtom', production: boolean) {
+  if (production) return null;
+  if (base !== 'http://127.0.0.1:8077' && !(path === '/progress' && base === 'http://127.0.0.1:18077')) return null;
+  return new URL(path, base);
+}

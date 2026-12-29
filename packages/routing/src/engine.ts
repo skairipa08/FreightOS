@@ -58,6 +58,7 @@ import {
   type RoadClosureEventInput,
 } from './ld05-dynamic-intelligence';
 import {
+  unverifiedOsmWarning,
   areSameCityDifferentAddresses,
   buildRouteCacheKey,
   computeEffectiveCacheTtlSeconds,
@@ -2187,7 +2188,7 @@ export class TruckRoutingEngine {
 
             const primaryRaw = primaryRawAlts[altIdx];
             const unverified =
-              primaryRaw.warnings.includes('MARMARA_OSM_UNVERIFIED') ||
+              unverifiedOsmWarning(primaryRaw.warnings) ||
               primaryRaw.warnings.includes('CUSTOM_PROVENANCE_UNVERIFIED') ||
               (adapter.providerId === 'CUSTOM' && dataSourceKind !== 'LIVE_PROVIDER');
             const accuracy = unverified ? 'UNAVAILABLE' : anyApprox ? 'APPROXIMATE_CITY_LEVEL_ROUTE' : 'VERIFIED_TRUCK_ROUTE';

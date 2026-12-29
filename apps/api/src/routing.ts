@@ -1,5 +1,5 @@
 import { observe } from './security-monitor';
-import { providerJson } from '@freightos/routing';
+import { localGatewayEndpoint, providerJson } from '@freightos/routing';
 import {
   BadRequestException,
   Body,
@@ -897,8 +897,8 @@ export class RoutingService {
   async compareTomtom(request: ApiRequest, input: TomtomComparisonInput): Promise<TomtomComparisonResult> {
     if (request.scope!.role === 'VIEWER') throw new ForbiddenException();
     const { primaryProvider, customBaseUrl } = this.config.routing;
-    if (this.config.nodeEnv === 'production' || primaryProvider !== 'CUSTOM'
-      || customBaseUrl !== 'http://127.0.0.1:8077') return { error: 'DISABLED' };
+    const endpoint = localGatewayEndpoint(customBaseUrl, '/tomtom', this.config.nodeEnv === 'production');
+    if (!endpoint || primaryProvider !== 'CUSTOM') return { error: 'DISABLED' };
 
     const { vehicleAsset, payloadLimit } = await this.loadVehicleAndFinanceContext({
       organizationId: request.scope!.organizationId, vehicleId: input.vehicleId, trailerId: input.trailerId,
@@ -910,7 +910,7 @@ export class RoutingService {
     this.supplementVehicle(vehicleAsset, input.measuredTruck);
     const profile = buildTruckRouteProfile(vehicleAsset);
     try {
-      const response = await fetch('http://127.0.0.1:8077/tomtom', {
+      const response = await fetch(endpoint, {
         method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(8500),
         body: JSON.stringify({

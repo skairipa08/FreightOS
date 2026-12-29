@@ -40,7 +40,7 @@ import { marketActor } from './marketplace-access';
 import { CandidateFinder, type LoadedMatchingBatch } from './matching-candidates';
 import { Contract } from './openapi';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
-import { canRecommendRoute, inferTurkishProvincePlates } from '@freightos/routing';
+import { unverifiedOsmWarning, canRecommendRoute, inferTurkishProvincePlates } from '@freightos/routing';
 import { LiveDataModule } from './live-data/controller';
 import { LiveDataService } from './live-data/service';
 import { RoutingModule, RoutingService } from './routing';
@@ -340,7 +340,7 @@ export class MatchingService {
             routeCacheMisses += 1;
             providerCalls += 1;
           }
-          if (rRes.alternatives.some(a => a.warnings.includes('MARMARA_OSM_UNVERIFIED')
+          if (rRes.alternatives.some(a => unverifiedOsmWarning(a.warnings)
             && (!startCity || !startCountry || !a.legs.some(l => l.legKind === 'EMPTY_APPROACH')))) continue;
           if (rRes.alternatives.length > 0) {
             routedCandidates += 1;
@@ -490,10 +490,11 @@ export class MatchingService {
         candidate.economic.comparable = false;
         candidate.economic.explanations.push('TOMTOM_PILOT_TOLL_UNKNOWN');
       }
-      if (!scopedDist && selectedRouteAlt?.warnings.includes('MARMARA_OSM_UNVERIFIED')) {
+      const warning = selectedRouteAlt && unverifiedOsmWarning(selectedRouteAlt.warnings);
+      if (!scopedDist && warning) {
         candidate.economic.routeConfidence = 'UNAVAILABLE';
         candidate.economic.comparable = false;
-        candidate.economic.explanations.push('MARMARA_OSM_UNVERIFIED');
+        candidate.economic.explanations.push(warning);
       }
       const afterEval = performance.now();
       cpieMs += afterEval - tCpieStart;

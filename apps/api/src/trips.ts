@@ -1,4 +1,4 @@
-import { providerJson } from '@freightos/routing';
+import { localGatewayEndpoint, providerJson, unverifiedOsmWarning } from '@freightos/routing';
 import { enforce } from './billing-policy';
 import { routeCalculateResponseSchema, tripProgress, locationUpdate, tripLocation, type LocationUpdate } from '@freightos/contracts';
 import { locationAccess, TripLocations } from './trip-location';
@@ -54,24 +54,25 @@ class Trips {
     const key = [organizationId, id, row.vehicleId, row.driverId].join(':');
     if (update) await this.positions.ingest(this.store.db, id, key, userId, update);
     const fix = await this.positions.current(this.store.db, id, key);
-    const progress = fix && this.config?.routing.customBaseUrl === 'http://127.0.0.1:8077'
-      ? await this.progress(organizationId, id, row.vehicleId, {
+    const gateway = localGatewayEndpoint(this.config?.routing.customBaseUrl, '/progress', this.config?.nodeEnv === 'production');
+    const progress = fix && gateway
+      ? await this.progress(gateway, organizationId, id, row.vehicleId, {
           lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, recordedAt: fix.recordedAt,
         }) : null;
     const latest = await this.positions.current(this.store.db, id, key);
     return { canShare, fix: latest, progress: latest === fix ? progress : null };
   }
 
-  private async progress(organizationId: string, tripId: string, vehicleId: string, fix: LocationUpdate['fix']) {
+  private async progress(gateway: URL, organizationId: string, tripId: string, vehicleId: string, fix: LocationUpdate['fix']) {
     const snapshot = await this.store.db.routeSnapshot.findFirst({
       where: { organizationId, tripId, vehicleId, providerId: 'CUSTOM', dataSourceKind: 'LIVE_PROVIDER' },
       orderBy: { createdAt: 'desc' }, select: { responseSnapshot: true, selectedAlternativeId: true },
     });
     const route = routeCalculateResponseSchema.safeParse(snapshot?.responseSnapshot).data;
     const selected = route?.alternatives.find(a => a.alternativeId === snapshot?.selectedAlternativeId);
-    if (!selected?.warnings.includes('MARMARA_OSM_UNVERIFIED') || selected.legs.length !== 1) return null;
+    if (!selected || !unverifiedOsmWarning(selected.warnings) || selected.legs.length !== 1) return null;
     try {
-      const response = await fetch('http://127.0.0.1:8077/progress', {
+      const response = await fetch(gateway, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
         signal: AbortSignal.timeout(3000),
         body: JSON.stringify({ fix, profile: route?.vehicleProfile, geometry: selected.legs[0].geometry }),

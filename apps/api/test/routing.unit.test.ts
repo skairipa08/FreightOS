@@ -9,7 +9,7 @@ import {
   ProviderExecutor,
   PtvRoutingAdapter,
   QuotaTracker,
-  TruckRoutingEngine,
+  TruckRoutingEngine, localGatewayEndpoint, unverifiedOsmWarning,
   buildHereTruckRouteParams,
   buildPtvTruckRouteParams,
   buildRouteCacheKey,
@@ -810,6 +810,7 @@ if (process.env.MARMARA_LOCAL_TEST === '1') {
         assert.ok(alt.emptyDistanceKm > 0 && alt.loadedDistanceKm > 0);
         assert.ok(alt.totalCalendarMinutes >= alt.totalDrivingMinutes);
         assert.ok(alt.economicSummary);
+        assert.equal(alt.statusMatrix?.routeAccuracy, 'UNAVAILABLE');
         assert.ok(Number(alt.economicSummary.fuelLitres) > 0);
         assert.equal(alt.economicSummary.profit, null);
         assert.ok(alt.legs.every(leg => leg.geometry.length > 2));
@@ -946,4 +947,19 @@ test('RE-02 enforces coincident zero-distance legs and flags incomplete economic
   const [incomplete] = deduplicateAndTagAlternatives([incompleteEconAlt], ['FASTEST', 'LOWEST_ECONOMIC_COST']);
   assert.ok(!incomplete!.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
   assert.ok(incomplete!.warnings.includes('ECONOMIC_RANKING_UNAVAILABLE_INCOMPLETE_COST'));
+});
+
+test('local progress is restricted to known gateways and regional OSM stays unverified', () => {
+  const pilot = 'http://127.0.0.1:18077';
+  assert.equal(localGatewayEndpoint(pilot, '/progress', false)?.href, pilot + '/progress');
+  assert.equal(localGatewayEndpoint(pilot, '/progress', true), null);
+  assert.equal(localGatewayEndpoint(pilot, '/tomtom', false), null);
+  assert.equal(localGatewayEndpoint('http://127.0.0.1:8077', '/tomtom', true), null);
+  for (const base of [undefined, pilot + '@example.org', pilot + '/other', 'http://127.0.0.1:3000']) {
+    assert.equal(localGatewayEndpoint(base, '/progress', false), null);
+  }
+  for (const warning of ['MARMARA_OSM_UNVERIFIED', 'VALHALLA_OSM_TURKEY_UNVERIFIED']) {
+    assert.equal(unverifiedOsmWarning([warning]), warning);
+  }
+  assert.equal(unverifiedOsmWarning(['CUSTOM_PROVENANCE_UNVERIFIED']), undefined);
 });
