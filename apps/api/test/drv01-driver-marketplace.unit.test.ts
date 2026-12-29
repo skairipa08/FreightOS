@@ -140,7 +140,7 @@ test('DRV-01: duplicate application protection, partner gate and terminal transi
     corridorLabel: 'TR-BG',
     requiredLicenses: ['CE'],
     visibility: 'VERIFIED_PARTNERS',
-    expiresAtDate: '2027-01-31',
+    expiresAtDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
   });
   const profile = await svc.createProfile('org-2', 'u-2', 'DISPATCHER', {
     displayAlias: 'Driver Two',
@@ -153,7 +153,22 @@ test('DRV-01: duplicate application protection, partner gate and terminal transi
     visibility: 'VERIFIED_PARTNERS',
   });
 
-  // Non-pilot org-3 blocked by real marketplacePilot check
+  const internal = await svc.createProfile('org-2', 'u-2', 'DISPATCHER', {
+    displayAlias: 'Private', regionCity: 'Edirne', countryCode: 'TR', licenseClasses: ['CE'],
+    availableFromDate: '2026-12-24', yearsExperience: 6, consentGranted: true, visibility: 'TENANT_ONLY',
+  });
+  await assert.rejects(() => svc.submitApplication('org-2', 'DISPATCHER', {
+    jobPostingId: job.id, driverProfileId: internal.id,
+  }), /PROFILE_NOT_SHARED/);
+
+  const tanker = await svc.createJobPosting('org-1', 'ADMIN', {
+    title: 'Tanker', corridorLabel: 'TR-BG', requiredLicenses: ['CE', 'ADR_TANK'],
+    visibility: 'VERIFIED_PARTNERS', expiresAtDate: job.expiresAtDate,
+  });
+  await assert.rejects(() => svc.submitApplication('org-2', 'DISPATCHER', {
+    jobPostingId: tanker.id, driverProfileId: profile.id,
+  }), /REQUIRED_LICENSE_MISSING/);
+
   await assert.rejects(() => svc.submitApplication('org-3', 'DISPATCHER', {
     jobPostingId: job.id,
     driverProfileId: profile.id,

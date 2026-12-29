@@ -66,6 +66,22 @@ test('private driver search respects consent, credentials and availability', asy
       await page.getByLabel(label).fill(hit);
       await expect(list).toContainText('Pilot 94');
     }
+    for (const [title, requiredLicenses] of [['Pilot ADR', ['C', 'ADR_DRY']], ['Pilot CE', ['CE']]] as const) {
+      const job = await page.request.post('/api/v1/driver-marketplace/jobs', {
+        headers: { ...headers, Origin: baseURL! },
+        data: { title, requiredLicenses, corridorLabel: 'TR-BG', visibility: 'TENANT_ONLY', expiresAtDate: available },
+      });
+      expect(job.status()).toBe(201);
+    }
+    await refresh.click();
+    const match = page.getByLabel('Pilot ADR için sürücü');
+    await expect(match).toHaveValue('');
+    await expect(page.getByLabel('Pilot CE için sürücü').locator('option')).toHaveCount(1);
+    await match.selectOption((await response.json()).id);
+    const submitted = page.waitForResponse(res => res.url().endsWith('/driver-marketplace/applications') && res.request().method() === 'POST');
+    await page.locator('form').filter({ has: match }).getByRole('button', { name: 'Başvur' }).click();
+    expect((await submitted).status()).toBe(201);
+    await expect(page.getByText('SUBMITTED', { exact: true })).toBeVisible();
     await list.getByRole('button', { name: 'Rızayı Geri Çek' }).click();
     await expect(list).not.toContainText('Pilot 94');
     expect(await (await page.request.get(endpoint, { headers })).json()).toEqual([]);

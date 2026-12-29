@@ -215,7 +215,7 @@ export function OperationsHubTr() {
     && (!driverFilter.years || profile.yearsExperience >= Number(driverFilter.years))
     && (!driverFilter.by || profile.availableFromDate <= driverFilter.by)
     && cityKey(profile.regionCity).includes(cityKey(driverFilter.city)));
-  const [jobForm, setJobForm] = useState({ title: '', corridorLabel: 'TR-DE', expiresAtDate: '2027-03-01', visibility: 'VERIFIED_PARTNERS' as 'TENANT_ONLY' | 'VERIFIED_PARTNERS' });
+  const [jobForm, setJobForm] = useState({ title: '', corridorLabel: '', expiresAtDate: '', license: '', visibility: 'TENANT_ONLY' });
   const [rentalForm, setRentalForm] = useState({ vehicleCategory: 'TRACTOR' as 'TRACTOR' | 'SEMI_TRAILER' | 'RIGID_TRUCK' | 'REEFER_TRAILER' | 'LIGHT_COMMERCIAL', regionCity: 'Istanbul', countryCode: 'TR', startDate: '2026-12-24', endDate: '2026-12-30' });
 
   const [fuelProvinceInput, setFuelProvinceInput] = useState('34,41,16');
@@ -285,6 +285,7 @@ export function OperationsHubTr() {
     setEditingTpl(null);
     setDriverProfiles([]);
     setDriverFilter(emptyDriverFilter);
+    setJobForm({ title: '', corridorLabel: '', expiresAtDate: '', license: '', visibility: 'TENANT_ONLY' });
     setDriverJobs([]);
     setDriverApps([]);
     setRentals([]);
@@ -540,7 +541,7 @@ export function OperationsHubTr() {
         body: JSON.stringify({
           title: jobForm.title.trim(),
           corridorLabel: jobForm.corridorLabel.trim(),
-          requiredLicenses: ['CE'],
+          requiredLicenses: [jobForm.license],
           visibility: jobForm.visibility,
           expiresAtDate: jobForm.expiresAtDate,
         }),
@@ -564,8 +565,8 @@ export function OperationsHubTr() {
     });
   }
 
-  async function applyToJob(jobPostingId: string) {
-    const ownProfile = driverProfiles.find(p => !p.redactedCrossTenant);
+  async function applyToJob(jobPostingId: string, profileId: string) {
+    const ownProfile = driverProfiles.find(p => p.id === profileId && !p.redactedCrossTenant);
     if (!ownProfile) {
       setErrorTr('Başvuru için önce şirket içi onaylı bir sürücü profili oluşturun.');
       return;
@@ -870,14 +871,34 @@ export function OperationsHubTr() {
             <div className="grid gap-2 sm:grid-cols-4">
               <input className="rounded border px-2 py-1 bg-transparent" placeholder="İlan başlığı" value={jobForm.title} onChange={e => setJobForm(p => ({ ...p, title: e.target.value }))} />
               <input className="rounded border px-2 py-1 bg-transparent" placeholder="Koridor (ör. TR-DE)" value={jobForm.corridorLabel} onChange={e => setJobForm(p => ({ ...p, corridorLabel: e.target.value }))} />
-              <input className="rounded border px-2 py-1 bg-transparent" type="date" value={jobForm.expiresAtDate} onChange={e => setJobForm(p => ({ ...p, expiresAtDate: e.target.value }))} />
-              <button type="button" className="rounded border px-3 py-1" disabled={!jobForm.title.trim() || loading} onClick={() => void createDriverJob()}>İlan Yayınla</button>
+              <select aria-label="Gerekli ehliyet" className="rounded border px-2 py-1 bg-transparent" value={jobForm.license} onChange={e => setJobForm(p => ({ ...p, license: e.target.value }))}>
+                <option value="">Gerekli ehliyet</option>
+                {licenseClassSchema.options.map(code => <option key={code}>{code}</option>)}
+              </select>
+              <input aria-label="Son başvuru tarihi" className="rounded border px-2 py-1 bg-transparent" type="date" min={new Date().toISOString().slice(0, 10)} value={jobForm.expiresAtDate} onChange={e => setJobForm(p => ({ ...p, expiresAtDate: e.target.value }))} />
+              <select aria-label="İlan görünürlüğü" className="rounded border px-2 py-1 bg-transparent" value={jobForm.visibility} onChange={e => setJobForm(p => ({ ...p, visibility: e.target.value }))}>
+                <option value="TENANT_ONLY">Yalnızca şirketim</option>
+                <option value="VERIFIED_PARTNERS">Doğrulanmış iş ortakları</option>
+              </select>
+              <button type="button" className="rounded border px-3 py-1" disabled={jobForm.title.trim().length < 3 || jobForm.corridorLabel.trim().length < 2 || !jobForm.license || !jobForm.expiresAtDate || loading} onClick={() => void createDriverJob()}>İlan Yayınla</button>
             </div>
             {driverJobs.map(j => (
               <div key={j.id} className="flex flex-wrap justify-between gap-2 text-xs border-b py-1">
-                <span><strong>{j.title}</strong> · {j.corridorLabel} · Bitiş: {j.expiresAtDate}</span>
-                <div className="flex gap-1.5">
-                  <button type="button" className="rounded border px-2 py-0.5" onClick={() => void applyToJob(j.id)}>Başvur</button>
+                <span><strong>{j.title}</strong> · {j.corridorLabel} · {j.requiredLicenses.join(', ')} · Bitiş: {j.expiresAtDate}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  <form className="flex flex-wrap gap-1.5" onSubmit={event => {
+                    event.preventDefault();
+                    void applyToJob(j.id, String(new FormData(event.currentTarget).get('profile')));
+                  }}>
+                    <select name="profile" aria-label={j.title + ' için sürücü'} required defaultValue="" className="rounded border bg-transparent px-2">
+                      <option value="">Ehliyeti uygun sürücü seçin</option>
+                      {driverProfiles.filter(profile => !profile.redactedCrossTenant &&
+                        (j.isOwnOrg || profile.visibility === 'VERIFIED_PARTNERS') &&
+                        j.requiredLicenses.every(code => profile.licenseClasses.some(item => item === code)))
+                        .map(profile => <option key={profile.id} value={profile.id}>{profile.displayAlias} · {profile.availableFromDate}</option>)}
+                    </select>
+                    <button type="submit" disabled={loading} className="rounded border px-2 py-0.5">Başvur</button>
+                  </form>
                   {j.isOwnOrg && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void closeJob(j.id)}>Kapat</button>}
                 </div>
               </div>

@@ -423,6 +423,12 @@ export class DriverMarketplaceService {
         },
       });
       if (!profile) throw new ForbiddenException('CONSENT_REQUIRED_OR_REVOKED');
+      if (job.organizationId !== applicantOrgId && profile.visibility !== 'VERIFIED_PARTNERS') {
+        throw new ForbiddenException('PROFILE_NOT_SHARED');
+      }
+      if (!job.requiredLicenses.every(code => profile.licenseClasses.includes(code))) {
+        throw new ConflictException('REQUIRED_LICENSE_MISSING');
+      }
 
       try {
         const row = await tx.driverJobApplicationRecord.create({
