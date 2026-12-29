@@ -73,14 +73,30 @@ async function snapshot(url) {
   try {
     const migrations = await db.$queryRawUnsafe('SELECT migration_name, checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL ORDER BY migration_name');
     const users = await db.user.findMany({ where: { email: { endsWith: '.example.test' } },
-      select: { id: true, memberships: {
+      select: { id: true, email: true, memberships: {
         select: { organizationId: true, role: true, driverId: true }, orderBy: { organizationId: 'asc' },
       } }, orderBy: { id: 'asc' } });
-    assert.equal(users.length, 7);
+    // Integration runs add other synthetic identities. Compare every row and require each seed.
+    const seeds = ['driver', 'owner', 'admin', 'dispatch', 'accountant', 'viewer'].map(role => role + '@north.example.test');
+    seeds.push('owner@south.example.test');
+    for (const email of seeds) assert.equal(users.filter(user => user.email === email).length, 1);
     const expected = fs.readdirSync(join(root, 'apps/api/prisma/migrations'), { withFileTypes: true })
       .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
     assert.deepEqual(migrations.map(row => row.migration_name).sort(), expected);
-    return { migrations, users, plans: await db.billingCatalog.count(), memberships: await db.organizationMembership.count() };
+    const ledger = {};
+    for (const name of ['documentInvoice', 'documentInvoicePayment', 'documentInvoicePaymentRefund', 'receivableInvoice', 'receivablePayment']) {
+      const digest = require('node:crypto').createHash('sha256');
+      let cursor;
+      do {
+        const rows = await db[name].findMany({
+          orderBy: { id: 'asc' }, take: 250, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        });
+        for (const row of rows) digest.update(JSON.stringify(row));
+        cursor = rows.length === 250 ? rows.at(-1).id : undefined;
+      } while (cursor);
+      ledger[name] = digest.digest('hex');
+    }
+    return { ledger, migrations, users, plans: await db.billingCatalog.count(), memberships: await db.organizationMembership.count() };
   } finally {
     await db.$disconnect();
   }
