@@ -7,6 +7,7 @@ import {
   allowedDocumentMimeTypeSchema,
   documentCategorySchema,
   documentEntityKindSchema,
+  documentLinkInputSchema,
   documentLifecycleStatusSchema,
   documentVerificationSourceLevelSchema,
   documentVerificationStatusSchema,
@@ -509,6 +510,17 @@ function UploadDocumentDialog({
     const form = e.currentTarget;
     const fd = new FormData(form);
     setSubmitError(null);
+    const entityKind = String(fd.get('entityKind') ?? '').trim();
+    const entityId = String(fd.get('entityId') ?? '').trim();
+    const links = [];
+    if (entityKind || entityId) {
+      const link = documentLinkInputSchema.safeParse({ entityKind, entityId });
+      if (!link.success) {
+        setSubmitError(d('invalidDocumentLink'));
+        return;
+      }
+      links.push(link.data);
+    }
     if (!selectedFile) {
       setSubmitError(d('missingFile'));
       return;
@@ -525,12 +537,6 @@ function UploadDocumentDialog({
       setSubmitError(preflight.code === 'SIZE' ? d('fileTooLarge') : d('invalidFileType'));
       return;
     }
-
-    const entityKindRaw = String(fd.get('entityKind') ?? '').trim();
-    const entityIdRaw = String(fd.get('entityId') ?? '').trim();
-    const links = entityKindRaw && entityIdRaw
-      ? [{ entityKind: documentEntityKindSchema.parse(entityKindRaw), entityId: entityIdRaw }]
-      : [];
 
     setBusy(true);
     try {
