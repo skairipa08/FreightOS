@@ -7,16 +7,16 @@
 |Priority / package|Depends on|Status|Evidence and exit test|
 |---|---|---|---|
 P0 P00 / P11|inventory v2|PARTIAL|Below. Trace each criterion to a passing test and an authorized UI path before marking VERIFIED.
-P0 P01|P00|OWNER_REQUIRED|6bf6f53 ports #90 with pricing hydration, safe errors and legacy locale reads. 236 catalog keys checked, pricing reload and error tests passed. Independent code review resolved. Protected approval and full #87 scope comparison remain open.
-P0 P02|P00|BLOCKED_EXTERNAL|edd0c48, 3ece007, fc8f243. Targeted Semgrep checks cleared three partial parses and five network findings. Full scan required. Offline Trivy DB 2026-12-25 reproduced 22 High matches across 13 CVEs on the pinned Caddy digest. Keep IND-31–39 originals, SBOM, provenance and recovery gates open.
-P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. 8cee9a8 compared five financial tables on a restored pilot test cluster. Replayed 20 documents and finance tests on the copy including credit, refunds, payment idempotency and concurrency. Gross/net reconciliation remains open.
-P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. 25 targeted consolidation/LD tests passed including missing costs. Replay booking cancellation.
+P0 P01|P00|OWNER_REQUIRED|6bf6f53 ports #90 with pricing hydration, safe errors and legacy locale reads. 236 catalog keys checked, pricing reload and error tests passed. Independent code review resolved. 8851a87 and d3e60ca cover legacy language navigation, read-only preferences and first request after reload. Protected approval and remaining #87 scope comparison are open.
+P0 P02|P00|BLOCKED_EXTERNAL|edd0c48, 3ece007, fc8f243. Targeted Semgrep checks cleared three partial parses and five network findings. aa58210 replaces Kratos role SQL composition with psycopg ClientCursor binding. A disposable PostgreSQL 17 cluster verified login with special characters, repeat setup and nonprivileged role flags. All 11 original paths rescanned with seven remaining findings and zero diagnostics. Require full release scan. Offline Trivy DB 2026-12-25 reproduced 22 High matches across 13 CVEs on the pinned Caddy digest. Keep IND-31–39 originals, SBOM, provenance and recovery gates open.
+P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. 8cee9a8 compared five financial tables on a restored pilot test cluster. Replayed 20 documents and finance tests on the copy including credit, refunds, payment idempotency and concurrency. 271790c covers net versus gross totals and missing versus explicit zero tax (12 CPIE tests passed). Cross-currency recovery remains open.
+P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. 25 targeted consolidation/LD tests passed including missing costs. b33a92d verifies concurrent pending reservation rejection, one event and notice, withdrawn bid, reopened listing and blocked later confirmation. Post-confirmation cancellation remains separate.
 P0 P05|P02|BLOCKED_EXTERNAL|ld05-06-dynamic-cpie.unit. Require licensed truck, toll, weather and traffic samples and field calibration.
 P1 P06|P02,P05|PARTIAL|operations.integration. A temporary local mid-trip probe denied two writes after pilot unlink (403) and rejected stale replay (409) after re-link. Physical offline recovery remains open.
 P1 P07|P02,P06|PARTIAL|documents.integration. Reject quarantined or foreign downloads. Regulated signing disabled.
-P1 P08|P03|PARTIAL|admin-fie-fix.integration. Reconcile dashboard filters and exports to ledger by tenant and currency.
+P1 P08|P03|PARTIAL|admin-fie-fix.integration. b453619 blocks stale CSV downloads and verifies the filtered row against the Playwright fixture. Reconcile to the live test ledger by tenant and currency.
 P1 P09|P02|PARTIAL|ai/safety, rag, eval-suite. Replay Turkish denials and fallback. Kratos isolated, Turkey-only sample authorization pending.
-P1 P10|P03|PARTIAL|billing.integration. Quota race and downgrade passed. Verify mock-only settlement.
+P1 P10|P03|PARTIAL|billing.integration. Quota race and downgrade passed. 22c0523 verifies acceptance changes MRR without payment, dual-approved manual cash recording, duplicate refusal and unchanged MRR. No external collection.
 P1 P12|P01,P11|PARTIAL|[Prior device results](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md). Updated local scripts/exhaustive-functional-qa.mjs passed 55/55 routes and 37/37 assertions. Review remaining unexercised controls and physical devices.
 P0 P13|P02|PARTIAL|Pilot PostGIS setup and test cluster restore passed. Launcher ready. Missing PostGIS and busy second port probes passed. Require rollback and alerts per readiness checklist.
 P0 P14|P01–P13|OWNER_REQUIRED|Run full acceptance once integrated. Require protected CI and independent review.
@@ -49,7 +49,7 @@ Paired tests refer to apps/api/test and tests/backend respectively. The pilot us
 - ID 104 — accounts.integration and accounts.spec lines 164–188. Invitation, acceptance, role change and removal. Browser case passed separately after initial timeout.
 - ID 117 — finance.integration and finance.spec lines 88–141. Missing costs keep profit unknown, then a complete scenario persists and displays the expense total. No live provider acceptance.
 
-Local retest after 4ae3ac6 ran all 14 backend browser cases together without failure. The original 11 Semgrep targets returned eight findings and zero diagnostics. Four tooling regex matches, three package-policy findings and the Kratos role query remain. fd574c9 parsed both local health responses and rejected malformed or non-boolean readiness. e82ec55 restored approximate city precision for trusted gateway data after the ADMIN-05 CI failure. The unchanged integration case and 37 routing tests passed locally.
+Local retest after 4ae3ac6 ran all 14 backend browser cases together without failure. Before aa58210 the original 11 Semgrep targets returned eight findings and zero diagnostics. Four tooling regex matches, three package-policy findings and the Kratos role query remain. fd574c9 parsed both local health responses and rejected malformed or non-boolean readiness. e82ec55 restored approximate city precision for trusted gateway data after the ADMIN-05 CI failure. The unchanged integration case and 37 routing tests passed locally.
 
 ## Inventory
 

@@ -1,5 +1,10 @@
 # FreightOS project status
 
+## Skydive follow-up · 2026-12-29 · NO-GO
+
+Follow-up through b453619 covers Kratos role creation, locale fallback, reservation rejection, accounting and stale export prevention. Production remains blocked. See [pilot evidence](MASTER_COMPLETION_TRACKER.md).
+
+
 ## 2026-12-29 · Skydive NO-GO
 
 Independent review confirmed the fractional break fix. Protected approval, remaining core verification, security remediation and device acceptance are open. See [tracker](MASTER_COMPLETION_TRACKER.md).

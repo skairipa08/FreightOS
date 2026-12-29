@@ -1,5 +1,10 @@
 # Release checkpoint · 2026-12-28 · NO-GO
 
+## Skydive follow-up · 2026-12-29 · NO-GO
+
+The isolated Kratos role check passed. Seven Semgrep findings remain across the original files. CPIE, billing, marketplace, four pricing scenarios and two admin export regressions passed locally through b453619. Local HTTPS edits remain outside the candidate. See the tracker for outstanding gates.
+
+
 ## 2026-12-29 · Skydive NO-GO
 
 Local checks across incremental revisions through bd5893a passed 70 routing, matching and API tests, 25 AI, consolidation and billing tests, 13 gateway tests and 96 database integration tests. Browser runs passed 62 plus 2 after runner timeout and 13 plus 1 after an account-switch timeout. Enhanced marketplace case passed separately. Local HTTPS changes were present and excluded from commits. The later combined backend rerun passed 14/14. See the tracker for recovery evidence and the ADMIN-05 fix on e82ec55. Require clean protected checks on the final SHA. See [tracker](MASTER_COMPLETION_TRACKER.md).

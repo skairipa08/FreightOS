@@ -1,5 +1,10 @@
 # Özellik durumu
 
+## Skydive follow-up · 2026-12-29 · NO-GO
+
+Pricing honors the active language even with read-only preferences. Admin CSV is unavailable until current filters and organization match the loaded data. No inventory promotion from fixture-only results.
+
+
 ## 2026-12-29 · Skydive NO-GO
 
 Pricing locale, structured errors and fractional driving time corrected. Pilot inventory IDs 2–4, 7, 9, 22, 34, 38, 42, 53, 56, 58–61, 68, 78, 104 and 117 now have browser and database evidence. See [tracker](MASTER_COMPLETION_TRACKER.md).
