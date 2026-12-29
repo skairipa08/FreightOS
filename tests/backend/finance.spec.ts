@@ -154,10 +154,26 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await dialog.locator('select[name=origin]').selectOption('FUEL_RECEIPT');
   await fill(dialog,{invoice:'TEST-FUEL-'+randomUUID()});
   await capture(page, 'actual-expense');
+  const costsPath = '/finance/trips/' + trip.id + '/costs';
+  saved = postResponse(costsPath);
   await dialog.getByRole('button', { name: 'Kaydet' }).click();
+  expect(await (await saved).json()).toMatchObject({ tripId: trip.id, category: 'FUEL', amount: '42.00' });
   await expect(dialog).toHaveCount(0);
   await expect(main.getByText('Kurgusal dizel gideri', { exact: true }).filter({ visible: true })).toBeVisible();
-  for (const [category, unitPrice] of Object.entries({ ADBLUE:'1', TOLL:'18', MAINT:'12', TYRE:'3', DRIVER:'35', OFFICE:'25', BROKER:'2' })) {
+  for (const [category, unitPrice] of Object.entries({ TOLL: '18', DRIVER: '30', ALLOWANCE: '5' })) {
+    await main.getByRole('button', { name: 'Gerçek gider ekle' }).click();
+    await dialog.locator('select[name=category]').selectOption(category);
+    const description = 'Kurgusal ' + category;
+    await fill(dialog, { description, date, unitPrice });
+    saved = postResponse(costsPath);
+    await dialog.getByRole('button', { name: 'Kaydet' }).click();
+    const expense = await saved;
+    expect(expense.status()).toBe(201);
+    expect(await expense.json()).toMatchObject({ tripId: trip.id, category, amount: unitPrice + '.00', details: { description } });
+    await expect(dialog).toHaveCount(0);
+    await expect(main.getByText(description, { exact: true }).filter({ visible: true })).toBeVisible();
+  }
+  for (const [category, unitPrice] of Object.entries({ ADBLUE:'1', MAINT:'12', TYRE:'3', OFFICE:'25', BROKER:'2' })) {
     await post('/finance/trips/' + trip.id + '/costs', { id: randomUUID(), category, currency: 'EUR', quantity: '1',
       unitPrice, unit: 'sefer', description: 'Kurgusal ' + category, transactionOn: date, source });
   }
@@ -177,7 +193,9 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   const reconcile = main.locator('form').filter({ has: page.getByRole('button', { name: 'Gerçekleşenleri kesinleştir' }) });
   await reconcile.getByRole('combobox', { name: 'Tahmin', exact: true }).selectOption(estimate.id);
   await fill(reconcile, { reason: 'Kurgusal test belgeleri ile mutabakat',customer:'Kurgusal müşteri 04' });
+  saved = postResponse('/finance/trips/' + trip.id + '/reconcile');
   await reconcileButton.click();
+  expect(await (await saved).json()).toMatchObject({ knownRevenue: '40.00', cost: '138.00', profit: '-98.00' });
   await expect(main.locator('[data-sign="loss"]')).toHaveCount(1);
   await expect(main.getByText('Gelir etkisi', { exact: true }).locator('..')).toContainText('-€910,00');
   await expect(main.getByText('Maliyet etkisi', { exact: true }).locator('..')).toContainText('€45,98');
