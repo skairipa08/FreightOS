@@ -130,7 +130,7 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
 
     const vehicle = await carrier.request.post('/api/v1/vehicles', { headers: headers(carrierId), data: {
       plate: '34 PILOT ' + randomUUID().slice(0, 5).toUpperCase(), plateCountry: 'TR', make: 'Kurgusal', model: 'Rijit',
-      modelYear: null, type: 'RIGID', equipment: null, payloadKg: 15000, volumeM3: null, pallets: null, odometerKm: null,
+      modelYear: null, type: 'RIGID', equipment: null, payloadKg: 15000, volumeM3: 45, pallets: 16, odometerKm: null,
       status: 'AVAILABLE',
     } });
     expect(vehicle.status()).toBe(201);
@@ -220,6 +220,52 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     await page.goto('/private-workspace?organization=' + shipperId + '&view=marketNotices');
     await expect(page.getByText(/Yeni mesaj/i).first()).toBeVisible();
     await capture(page, 'bildirim-merkezi');
+
+    const prefix = randomUUID().slice(0, 8);
+    // Each synthetic shipper stays within the two-listing starter plan.
+    const regular = await company(page, 'Eşleşme Pilot A', 'SHIPPER');
+    const constraints = await company(page, 'Eşleşme Pilot B', 'SHIPPER');
+    for (const [label, changes] of [
+      ['Normal', {}],
+      ['Acil', { deadline: at(0.5) }],
+      ['Kapasite', { weightKg: 15001, volumeM3: 46, pallets: 17 }],
+      ['Tip', { vehicleType: 'TRACTOR' }],
+    ] as const) {
+      const listingId = randomUUID();
+      const data = { id: listingId, terms: { ...terms, title: prefix + ' ' + label,
+        originCountry: 'EE', originCity: 'Tartu', destinationCountry: 'LV', destinationCity: 'Riga',
+        weightKg: 15000, volumeM3: 45, pallets: 16, ...changes } };
+      const publisher = headers(label === 'Normal' || label === 'Acil' ? regular : constraints);
+      const created = await page.request.post(endpoint, { headers: publisher, data });
+      expect(created.status()).toBe(201);
+      const published = await page.request.patch(endpoint + '/' + listingId + '/status', {
+        headers: publisher, data: { version: 1, status: 'PUBLISHED' },
+      });
+      expect(published.status(), label + ' ' + (await published.json()).code).toBe(200);
+    }
+    await carrier.goto('/private-workspace?organization=' + carrierId + '&view=market');
+    const search = carrier.waitForResponse(res => res.url().endsWith('/matching/search'));
+    await carrier.getByText('Bana uygun yükler', { exact: true }).click();
+    expect((await search).status()).toBe(200);
+    await carrier.getByText(/Ülke filtreleri ve sentetik/).click();
+    await carrier.locator('.matching-workspace input[name=originCountry]').fill('EE');
+    await carrier.locator('.matching-workspace input[name=destinationCountry]').fill('LV');
+    await carrier.getByRole('button', { name: 'Eşleştirmeyi çalıştır' }).click();
+    const cards = carrier.locator('.matching-card').filter({ hasText: prefix });
+    await expect(cards).toHaveCount(4);
+    await expect(cards.nth(0).locator('h2')).toHaveText(prefix + ' Acil');
+    await expect(cards.nth(0).locator('.matching-urgent-badge')).toContainText('Teklif sonu');
+    await expect(cards.nth(1).locator('h2')).toHaveText(prefix + ' Normal');
+    await expect(cards.nth(1).locator('[data-severity="HARD_FAIL"]')).toHaveCount(0);
+    const score = await cards.first().locator('.matching-score-box strong').innerText();
+    expect(parseFloat(score)).toBeGreaterThan(0);
+    await expect(cards.nth(1).locator('.matching-score-box strong')).toHaveText(score);
+    const overloaded = cards.filter({ hasText: prefix + ' Kapasite' });
+    for (const reason of ['Yük ağırlığı', 'Yük hacmi', 'Yük palet sayısı']) {
+      await expect(overloaded.locator('[data-severity="HARD_FAIL"]').filter({ hasText: reason })).toBeVisible();
+    }
+    await expect(cards.filter({ hasText: prefix + ' Tip' })).toContainText('Araç kategorisi ilanın');
+    for (const index of [2, 3]) await expect(cards.nth(index).locator('.matching-score-box strong')).toHaveText('0.0 / 100');
 
   } finally {
     if (orgs.length) await db.organization.updateMany({ where: { id: { in: orgs } }, data: { marketplacePilot: false } });
