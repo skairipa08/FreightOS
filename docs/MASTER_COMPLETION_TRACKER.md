@@ -14,7 +14,7 @@ P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. 25 targeted 
 P0 P05|P02|BLOCKED_EXTERNAL|ld05-06-dynamic-cpie.unit. Require licensed truck, toll, weather and traffic samples and field calibration.
 P1 P06|P02,P05|PARTIAL|operations.integration. A temporary local mid-trip probe denied two writes after pilot unlink (403) and rejected stale replay (409) after re-link. Physical offline recovery remains open.
 P1 P07|P02,P06|PARTIAL|documents.integration. Reject quarantined or foreign downloads. Regulated signing disabled.
-P1 P08|P03|PARTIAL|admin-fie-fix.integration. b453619 blocks stale CSV downloads and verifies the filtered row against the Playwright fixture. Reconcile to the live test ledger by tenant and currency.
+P1 P08|P03|PARTIAL|admin-fie-fix.integration. b453619 and 9bf4834 block stale CSV downloads. Three Playwright cases cover the filtered row, invalid dates and rapid ALL → CARRIER → ALL changes with pending responses. Reconcile to the live test ledger by tenant and currency.
 P1 P09|P02|PARTIAL|ai/safety, rag, eval-suite. Replay Turkish denials and fallback. Kratos isolated, Turkey-only sample authorization pending.
 P1 P10|P03|PARTIAL|billing.integration. Quota race and downgrade passed. 22c0523 verifies acceptance changes MRR without payment, dual-approved manual cash recording, duplicate refusal and unchanged MRR. No external collection.
 P1 P12|P01,P11|PARTIAL|[Prior device results](audits/VIRTUAL-DEVICE-ACCEPTANCE-20261227.md). Updated local scripts/exhaustive-functional-qa.mjs passed 55/55 routes and 37/37 assertions. Review remaining unexercised controls and physical devices.
