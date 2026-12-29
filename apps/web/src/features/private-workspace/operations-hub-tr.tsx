@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { driverMarketplaceProfileInputSchema, licenseClassSchema, type DriverMarketplaceProfile } from '@freightos/contracts';
 import { formatDateTimeTr, formatWeightKgTr, translateApiErrorTr } from '@/lib/format-tr';
 
 interface OrgOption {
@@ -40,12 +41,9 @@ interface OccurrenceRow {
   explicitCurrency?: string | null;
 }
 
-interface DriverProfileRow {
-  id: string;
-  displayAlias: string;
-  regionCity: string;
-  countryCode: string;
-  licenseClasses: string[];
+const emptyDriverFilter = { city: '', license: '', years: '', by: '' };
+const cityKey = (value: string) => value.trim().normalize('NFC').toLocaleLowerCase('tr').replaceAll('ı', 'i');
+interface DriverProfileRow extends DriverMarketplaceProfile {
   redactedCrossTenant: boolean;
 }
 
@@ -211,7 +209,12 @@ export function OperationsHubTr() {
   const [driverJobs, setDriverJobs] = useState<DriverJobRow[]>([]);
   const [driverApps, setDriverApps] = useState<DriverAppRow[]>([]);
   const [rentals, setRentals] = useState<RentalRow[]>([]);
-  const [profileForm, setProfileForm] = useState({ displayAlias: '', regionCity: 'Istanbul', countryCode: 'TR', yearsExperience: 5, visibility: 'VERIFIED_PARTNERS' as 'TENANT_ONLY' | 'VERIFIED_PARTNERS', consent: true });
+  const [driverFilter, setDriverFilter] = useState(emptyDriverFilter);
+  const filteredDrivers = driverProfiles.filter(profile =>
+    (!driverFilter.license || profile.licenseClasses.some(code => code === driverFilter.license))
+    && (!driverFilter.years || profile.yearsExperience >= Number(driverFilter.years))
+    && (!driverFilter.by || profile.availableFromDate <= driverFilter.by)
+    && cityKey(profile.regionCity).includes(cityKey(driverFilter.city)));
   const [jobForm, setJobForm] = useState({ title: '', corridorLabel: 'TR-DE', expiresAtDate: '2027-03-01', visibility: 'VERIFIED_PARTNERS' as 'TENANT_ONLY' | 'VERIFIED_PARTNERS' });
   const [rentalForm, setRentalForm] = useState({ vehicleCategory: 'TRACTOR' as 'TRACTOR' | 'SEMI_TRAILER' | 'RIGID_TRUCK' | 'REEFER_TRAILER' | 'LIGHT_COMMERCIAL', regionCity: 'Istanbul', countryCode: 'TR', startDate: '2026-12-24', endDate: '2026-12-30' });
 
@@ -281,6 +284,7 @@ export function OperationsHubTr() {
     setOccurrences([]);
     setEditingTpl(null);
     setDriverProfiles([]);
+    setDriverFilter(emptyDriverFilter);
     setDriverJobs([]);
     setDriverApps([]);
     setRentals([]);
@@ -491,24 +495,28 @@ export function OperationsHubTr() {
     });
   }
 
-  async function createDriverProfile() {
+  async function createDriverProfile(form: HTMLFormElement) {
+    const values = new FormData(form);
+    const input = driverMarketplaceProfileInputSchema.safeParse({
+      displayAlias: values.get('alias'), regionCity: values.get('city'),
+      countryCode: String(values.get('country')).toUpperCase(),
+      licenseClasses: values.getAll('license'), availableFromDate: values.get('available'),
+      yearsExperience: values.get('years') ? Number(values.get('years')) : undefined,
+      consentGranted: values.has('consent'), visibility: values.get('visibility'),
+    });
+    if (!input.success) {
+      setErrorTr('Profil bilgilerini, en az bir ehliyet sınıfı seçildiğini ve rıza kaydını kontrol edin.');
+      return;
+    }
     await runAction(async (org, gen) => {
       const r = await apiJson<DriverProfileRow>('/api/v1/driver-marketplace/profiles', org, gen, {
         method: 'POST',
-        body: JSON.stringify({
-          displayAlias: profileForm.displayAlias.trim(),
-          regionCity: profileForm.regionCity.trim(),
-          countryCode: profileForm.countryCode.trim().toUpperCase(),
-          licenseClasses: ['CE'],
-          availableFromDate: '2026-12-23',
-          yearsExperience: Number(profileForm.yearsExperience),
-          consentGranted: profileForm.consent,
-          visibility: profileForm.visibility,
-        }),
+        body: JSON.stringify(input.data),
       });
       if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
       setDriverProfiles(prev => [{ ...r.data, redactedCrossTenant: false }, ...prev]);
-      setProfileForm(p => ({ ...p, displayAlias: '' }));
+      form.reset();
+      setDriverFilter(emptyDriverFilter);
       setNoticeTr('Sürücü profili rıza kaydıyla oluşturuldu.');
     });
   }
@@ -815,16 +823,41 @@ export function OperationsHubTr() {
         <section className="rounded-lg border p-4 space-y-4 text-sm">
           <h2 className="text-lg font-semibold">Sürücü ve Araç Pazaryeri (DRV-01 · PILOT_GATED_PRIVATE_ONLY)</h2>
 
-          <div className="grid gap-2 sm:grid-cols-4">
-            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Sürücü takma adı" value={profileForm.displayAlias} onChange={e => setProfileForm(p => ({ ...p, displayAlias: e.target.value }))} />
-            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Şehir" value={profileForm.regionCity} onChange={e => setProfileForm(p => ({ ...p, regionCity: e.target.value }))} />
-            <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={profileForm.consent} onChange={e => setProfileForm(p => ({ ...p, consent: e.target.checked }))} /> Açık rıza onaylı</label>
-            <button type="button" className="rounded border px-3 py-1" disabled={!profileForm.displayAlias.trim() || !profileForm.consent || loading} onClick={() => void createDriverProfile()}>Profil Ekle</button>
-          </div>
-          <ul className="divide-y">
-            {driverProfiles.map(p => (
+          <form key={organizationId} aria-label="Sürücü profili" onSubmit={event => {
+            event.preventDefault();
+            void createDriverProfile(event.currentTarget);
+          }}>
+            <fieldset disabled={loading || !organizationId} className="grid min-w-0 gap-2 sm:grid-cols-3">
+              <label>Sürücü takma adı<input className="block w-full rounded border px-2 py-1 bg-transparent" name="alias" required minLength={2} maxLength={60} /></label>
+              <label>Şehir<input className="block w-full rounded border px-2 py-1 bg-transparent" name="city" required minLength={2} maxLength={80} /></label>
+              <label>Ülke kodu<input className="block w-full rounded border px-2 py-1 bg-transparent" name="country" required pattern="[A-Za-z]{2}" maxLength={2} /></label>
+              <label>Deneyim (yıl)<input className="block w-full rounded border px-2 py-1 bg-transparent" name="years" type="number" required min={0} max={50} /></label>
+              <label>Müsaitlik başlangıcı<input className="block w-full rounded border px-2 py-1 bg-transparent" name="available" type="date" required /></label>
+              <label>Görünürlük<select className="block w-full rounded border px-2 py-1 bg-transparent" name="visibility">
+                <option value="TENANT_ONLY">Yalnızca şirketim</option>
+                <option value="VERIFIED_PARTNERS">Doğrulanmış iş ortakları</option>
+              </select></label>
+              <fieldset className="sm:col-span-3 flex flex-wrap gap-3">
+                <legend>Ehliyet ve belgeler</legend>
+                {licenseClassSchema.options.map(code => <label key={code}><input type="checkbox" name="license" value={code} /> {code}</label>)}
+              </fieldset>
+              <label className="sm:col-span-2 flex items-center gap-2"><input type="checkbox" name="consent" required /> Açık rıza onaylı</label>
+              <button type="submit" className="rounded border px-3 py-1">Profil Ekle</button>
+            </fieldset>
+          </form>
+          <fieldset className="grid min-w-0 gap-2 sm:grid-cols-4">
+            <legend>Profil filtreleri</legend>
+            <label>Şehir ara<input type="search" className="block w-full rounded border px-2 py-1 bg-transparent" value={driverFilter.city} onChange={e => setDriverFilter({ ...driverFilter, city: e.target.value })} /></label>
+            <label>Ehliyet sınıfı<select className="block w-full rounded border px-2 py-1 bg-transparent" value={driverFilter.license} onChange={e => setDriverFilter({ ...driverFilter, license: e.target.value })}>
+              <option value="">Tümü</option>{licenseClassSchema.options.map(code => <option key={code}>{code}</option>)}
+            </select></label>
+            <label>En az deneyim (yıl)<input className="block w-full rounded border px-2 py-1 bg-transparent" type="number" min={0} max={50} value={driverFilter.years} onChange={e => setDriverFilter({ ...driverFilter, years: e.target.value })} /></label>
+            <label>En geç başlangıç<input className="block w-full rounded border px-2 py-1 bg-transparent" type="date" value={driverFilter.by} onChange={e => setDriverFilter({ ...driverFilter, by: e.target.value })} /></label>
+          </fieldset>
+          <ul className="divide-y" aria-label="Sürücü profilleri">
+            {filteredDrivers.map(p => (
               <li key={p.id} className="py-1.5 flex flex-wrap justify-between gap-2">
-                <span><strong>{p.displayAlias}</strong> · {p.regionCity}, {p.countryCode} ({p.licenseClasses.join(', ')})</span>
+                <span className="break-words"><strong>{p.displayAlias}</strong> · {p.regionCity}, {p.countryCode} ({p.licenseClasses.join(', ')}) · {p.yearsExperience} yıl · {p.availableFromDate} itibarıyla müsait</span>
                 {!p.redactedCrossTenant ? (
                   <button type="button" className="rounded border px-2 py-0.5 text-xs text-red-600" onClick={() => void revokeDriverConsent(p.id)}>Rızayı Geri Çek</button>
                 ) : <span className="text-xs opacity-70">Partner (Anonim)</span>}
