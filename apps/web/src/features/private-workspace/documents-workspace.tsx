@@ -1334,7 +1334,10 @@ function ComplianceRulesPanel({
         effectiveFrom: String(form.get('effectiveFrom') ?? today).trim(),
         isActive: true,
       }),
-    onSuccess: () => void rulesQuery.refetch(),
+    onSuccess: () => {
+      evalMut.reset();
+      void rulesQuery.refetch();
+    },
     onError: err => { if (err instanceof ApiError && err.status === 401) expire(); },
   });
 
@@ -1342,7 +1345,7 @@ function ComplianceRulesPanel({
 
   return (
     <section className="docs-workspace" data-testid="compliance-rules-panel">
-      <div className="private-panel">
+      <div className="private-panel" onChangeCapture={() => evalMut.reset()}>
         <h2>{d('tabCompliance')}</h2>
         <div className="operations-form-grid">
           <FormField label={d('todayUtc')}>
