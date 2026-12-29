@@ -2188,7 +2188,8 @@ export class TruckRoutingEngine {
 
             const primaryRaw = primaryRawAlts[altIdx];
             const unverified =
-              unverifiedOsmWarning(primaryRaw.warnings) ||
+              primaryRaw.warnings.includes('MARMARA_OSM_UNVERIFIED') ||
+              (!anyApprox && !!unverifiedOsmWarning(primaryRaw.warnings)) ||
               primaryRaw.warnings.includes('CUSTOM_PROVENANCE_UNVERIFIED') ||
               (adapter.providerId === 'CUSTOM' && dataSourceKind !== 'LIVE_PROVIDER');
             const accuracy = unverified ? 'UNAVAILABLE' : anyApprox ? 'APPROXIMATE_CITY_LEVEL_ROUTE' : 'VERIFIED_TRUCK_ROUTE';
@@ -2232,7 +2233,7 @@ export class TruckRoutingEngine {
               restrictions: combinedRestrictions,
               economicSummary: redact ? null : econ,
               routeConfidence: accuracy,
-              doorToDoorVerified: !unverified && doorToDoorVerified,
+              doorToDoorVerified: !unverified && !anyApprox && doorToDoorVerified,
               dataSourceKind,
               providerId: adapter.providerId,
               providerVersion: adapter.providerVersion,
