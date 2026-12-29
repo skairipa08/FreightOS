@@ -141,6 +141,8 @@ export function FounderAnalyticsView({
 
   const effectiveOrgId = orgIdOverride || localOrgId;
   const currentRequestKey = `${effectiveOrgId}|${period}|${dateFrom}|${dateTo}|${currency}|${granularity}|${segment}|${revenueCategory}|${expenseCategory}|${page}|${refreshTick}`;
+  // Invalidate once when leaving a report. Returning to its filters requires a fresh response.
+  if (loadedKey && loadedKey !== currentRequestKey) setLoadedKey('');
   const errorCode = orgErrorCode ?? (errorState && errorState.key === currentRequestKey ? errorState.code : null);
   const isWaitingForCustomDates = period === 'custom' && (!dateFrom || !dateTo);
   const isInvalidCustomRange = period === 'custom' && Boolean(dateFrom && dateTo && dateFrom > dateTo);
@@ -200,7 +202,7 @@ export function FounderAnalyticsView({
         }
       })
       .catch((err) => {
-        if ((err as { name?: string })?.name !== 'AbortError') {
+        if (!ctrl.signal.aborted && (err as { name?: string })?.name !== 'AbortError') {
           setData(null);
           setLoadedKey('');
           setErrorState({ key: currentRequestKey, code: 'NETWORK' });

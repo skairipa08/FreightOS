@@ -574,3 +574,31 @@ test('ADMIN-08-FIX2 custom period without both dates hides stale data and shows 
   await expect(page.getByText('₺5.200,00')).toHaveCount(0);
   expect(fetchCount).toBe(countBefore);
 });
+
+test('admin CSV stays blocked while a previously viewed segment is reloading', async ({ page }) => {
+  const orgs = [{ id: 'org-1', name: 'Fixture Org' }];
+  await page.route('**/api/v1/organizations*', route => route.fulfill({ json: { items: orgs, organizations: orgs } }));
+  let hold = false;
+  let release!: () => void;
+  const barrier = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/v1/admin/founder-analytics*', async route => {
+    if (hold) await barrier;
+    await route.fulfill({ json: buildMockPayload() });
+  });
+  await page.goto('/admin?section=analytics');
+  const csv = page.locator('.fa-header-actions').getByRole('button', { name: 'CSV', exact: true });
+  await expect(csv).toBeEnabled();
+  hold = true;
+  try {
+    for (const segment of ['CARRIER', 'ALL']) {
+      const pending = page.waitForRequest(req => req.url().includes('/admin/founder-analytics?')
+        && new URL(req.url()).searchParams.get('segment') === segment);
+      await page.getByLabel('Segment').selectOption(segment);
+      await pending;
+      await expect(csv).toBeDisabled();
+    }
+  } finally {
+    release();
+  }
+  await expect(csv).toBeEnabled();
+});
