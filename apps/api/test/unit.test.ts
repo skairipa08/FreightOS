@@ -302,3 +302,30 @@ test('SEC-08 outbound relay signs exact payload and timestamp with stable delive
   assert.equal(ids[0],ids[1]);
   assert.notEqual(ids[0],ids[2]);
 });
+
+test('localized API errors preserve codes, validated fields and detail redaction', () => {
+  for (const [locale, message] of [['tr', 'Kayıt bulunamadı.'], ['en', 'Record not found.'],
+    ['de', 'Datensatz nicht gefunden.'], [false, 'Kayıt bulunamadı.']] as const) {
+    let output: unknown;
+    const response = { req: { acceptsLanguages: () => locale }, status() { return this; },
+      json(body: unknown) { output = body; } };
+    sendError(response as unknown as Response, 'fixture', 404, ['cargo', 'invalid\nfield'],
+      { code: 'PRIVATE', message: 'internal only' });
+    assert.deepEqual(output, { statusCode: 404, code: 'NOT_FOUND', message, requestId: 'fixture', fields: ['cargo'] });
+  }
+});
+
+test('structured errors keep validated codes without mixing response languages', () => {
+  for (const [language, status, code, expected] of [
+    ['en', 403, 'MFA_REQUIRED', 'Two-factor authentication is required.'],
+    ['de', 409, 'PILOT_COMPANY_EXISTS', 'Dieses Pilotkonto hat bereits eine Firma.'],
+    ['en', 403, 'UNMAPPED', 'This action is not permitted.'],
+    ['tr', 409, 'PILOT_COMPANY_EXISTS', 'Kayıt mevcut.'],
+  ] as const) {
+    let output: unknown;
+    const res = { req: { acceptsLanguages: () => language }, status() { return this; },
+      json(body: unknown) { output = body; } };
+    sendError(res as unknown as Response, 'fixture', status, undefined, { code, message: 'Kayıt mevcut.' });
+    assert.deepEqual(output, { statusCode: status, code, message: expected, requestId: 'fixture' });
+  }
+});

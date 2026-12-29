@@ -274,10 +274,18 @@ const messages = {
 type Copy = Record<keyof typeof messages.tr | keyof typeof presentationCopy.tr, string>;
 const changeEvent = 'freightos-account-language';
 function readLocale(fallback: Locale): Locale {
+  for (const key of ['freightos-account-language', 'freightos-language']) {
+    try {
+      const value = localStorage.getItem(key);
+      if (value === 'tr' || value === 'en' || value === 'de') return value;
+    } catch { break; }
+  }
   try {
-    const value = localStorage.getItem('freightos-account-language');
-    return value === 'tr' || value === 'en' || value === 'de' ? value : fallback;
-  } catch { return fallback; }
+    const value = document.cookie.split(';').map(item => item.trim())
+      .find(item => item.startsWith('freightos-language='))?.slice('freightos-language='.length);
+    if (value === 'tr' || value === 'en' || value === 'de') return value;
+  } catch { /* Browser policy may block both persistence mechanisms. */ }
+  return fallback;
 }
 function subscribe(callback: () => void) {
   window.addEventListener(changeEvent, callback);
@@ -289,15 +297,19 @@ function subscribe(callback: () => void) {
 }
 export function setAccountLocale(locale: Locale) {
   try { localStorage.setItem('freightos-account-language', locale); }
-  catch { return; }
+  catch { /* Try the language preference cookie below. */ }
+  try {
+    document.cookie = `freightos-language=${locale}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+  } catch { /* Storage remains the primary source. */ }
   window.dispatchEvent(new Event(changeEvent));
 }
 export function useAccountLocale(fallback: Locale = 'tr') {
   const locale = useSyncExternalStore<Locale>(subscribe, () => readLocale(fallback), () => fallback);
-  return { locale, t: { ...messages[locale], ...presentationCopy[locale] } as Copy };
+  return { locale, t: { ...messages.tr, ...presentationCopy.tr, ...messages[locale], ...presentationCopy[locale] } satisfies Copy };
 }
-export function AccountLanguage({ fallback }: { fallback?: Locale }) {
-  const { locale } = useAccountLocale(fallback);
+export function AccountLanguage({ fallback, override }: { fallback?: Locale; override?: Locale }) {
+  const account = useAccountLocale(fallback);
+  const locale = override ?? account.locale;
   useEffect(() => {
     const previous = document.documentElement.lang;
     document.documentElement.lang = locale;

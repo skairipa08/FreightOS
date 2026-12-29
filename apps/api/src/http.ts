@@ -56,26 +56,40 @@ export class SchemaPipe<T> implements PipeTransform {
 }
 
 export const logger = pino({ base: undefined });
-const errors: Record<number, [string, string]> = {
-  400: ['INVALID_REQUEST', 'İstek geçersiz.'],
-  401: ['UNAUTHENTICATED', 'Oturum veya giriş bilgileri geçersiz.'],
-  403: ['FORBIDDEN', 'Bu işleme izin verilmiyor.'],
-  404: ['NOT_FOUND', 'Kayıt bulunamadı.'],
-  409: ['CONFLICT', 'Kayıt değişti veya bu durum geçişine izin verilmiyor.'],
-  413: ['BODY_TOO_LARGE', 'İstek gövdesi çok büyük.'],
-  415: ['UNSUPPORTED_MEDIA_TYPE', 'JSON içerik türü gerekli.'],
-  429: ['RATE_LIMITED', 'Çok fazla istek gönderildi. Daha sonra tekrar deneyin.'],
-  503: ['UNAVAILABLE', 'Hizmet geçici olarak kullanılamıyor.'],
+const errors: Record<number, [code: string, tr: string, en: string, de: string]> = {
+  400: ['INVALID_REQUEST', 'İstek geçersiz.', 'The request is invalid.', 'Die Anfrage ist ungültig.'],
+  401: ['UNAUTHENTICATED', 'Oturum veya giriş bilgileri geçersiz.', 'Session or credentials are invalid.', 'Die Sitzung oder die Anmeldedaten sind ungültig.'],
+  403: ['FORBIDDEN', 'Bu işleme izin verilmiyor.', 'This action is not permitted.', 'Diese Aktion ist nicht erlaubt.'],
+  404: ['NOT_FOUND', 'Kayıt bulunamadı.', 'Record not found.', 'Datensatz nicht gefunden.'],
+  409: ['CONFLICT', 'Kayıt değişti veya bu durum geçişine izin verilmiyor.', 'The record has changed or this status transition is not allowed.', 'Der Datensatz wurde geändert oder der Statuswechsel ist nicht erlaubt.'],
+  413: ['BODY_TOO_LARGE', 'İstek gövdesi çok büyük.', 'Request payload is too large.', 'Die Anfrage ist zu groß.'],
+  415: ['UNSUPPORTED_MEDIA_TYPE', 'JSON içerik türü gerekli.', 'JSON content type is required.', 'Der Inhaltstyp muss JSON sein.'],
+  429: ['RATE_LIMITED', 'Çok fazla istek gönderildi. Daha sonra tekrar deneyin.', 'Too many requests. Please try again later.', 'Zu viele Anfragen. Bitte versuchen Sie es später erneut.'],
+  503: ['UNAVAILABLE', 'Hizmet geçici olarak kullanılamıyor.', 'The service is temporarily unavailable.', 'Der Dienst ist vorübergehend nicht verfügbar.'],
+};
+
+const detailMessages: Record<string, { en: string; de: string }> = {
+  MFA_REQUIRED: { en: 'Two-factor authentication is required.', de: 'Eine Zwei-Faktor-Authentifizierung ist erforderlich.' },
+  PILOT_INVITATION_REQUIRED: { en: 'A pilot invitation is required to create a company.', de: 'Eine Piloteinladung ist erforderlich.' },
+  PILOT_COMPANY_EXISTS: { en: 'This pilot account already has a company.', de: 'Dieses Pilotkonto hat bereits eine Firma.' },
+  DOCUMENT_VERSION_CONFLICT: { en: 'The document has changed. Reload it and try again.', de: 'Das Dokument wurde geändert. Bitte laden Sie es erneut.' },
 };
 
 export function sendError(response: Response, requestId: string, statusCode: number, fields?: string[], detail?: { code: string; message: string }) {
-  const [code, message] = errors[statusCode] ?? ['INTERNAL_ERROR', 'Beklenmeyen bir hata oluştu.'];
+  const language = response.req?.acceptsLanguages('tr', 'en', 'de');
+  const [code, tr, en, de] = errors[statusCode] ?? [
+    'INTERNAL_ERROR', 'Beklenmeyen bir hata oluştu.', 'An unexpected error occurred.', 'Ein unerwarteter Fehler ist aufgetreten.',
+  ];
+  const message = language === 'en' ? en : language === 'de' ? de : tr;
   const safeFields = fields?.filter(key => typeof key === 'string' && /^[A-Za-z0-9_.-]{1,96}$/.test(key)).slice(0, 20);
   const publicDetail = (statusCode === 403 || statusCode === 409) && detail
     && /^[A-Z][A-Z0-9_]{1,79}$/.test(detail.code) && detail.message.length <= 512
     && !/[\r\n]/.test(detail.message) ? detail : undefined;
+  const localized = publicDetail && (language === 'en' || language === 'de')
+    ? detailMessages[publicDetail.code]?.[language] ?? message
+    : publicDetail?.message ?? message;
   response.status(statusCode).json({ statusCode, code: publicDetail?.code ?? code,
-    message: publicDetail?.message ?? message, requestId, ...(safeFields?.length ? { fields: safeFields } : {}) });
+    message: localized, requestId, ...(safeFields?.length ? { fields: safeFields } : {}) });
 }
 
 @Catch()
