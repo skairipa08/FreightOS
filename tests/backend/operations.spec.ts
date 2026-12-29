@@ -77,6 +77,8 @@ test('tarayıcıda yükten tamamlanmış sefere, mobil görünüm ve şirket ön
   await page.reload();
   await expect(page.getByRole('row').filter({ hasText: '34 AT 0520' })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Bakımda' })).toBeVisible();
+  await expect(page.locator('.private-metrics strong')).toHaveText(['3', '2', '0', '1']);
+  await expect(page.locator('.operations-capacity strong')).toHaveText([/18\.400\s*kg/, '0']);
   await capture(page, 'fleet-dashboard');
   if (process.env.SPRINT05_SCREENSHOTS === 'true') {
     await page.getByRole('table', { name: 'Araçlar' }).screenshot({ path: join(directory, 'vehicle-list.png'), animations: 'disabled' });
@@ -154,6 +156,15 @@ test('tarayıcıda yükten tamamlanmış sefere, mobil görünüm ve şirket ön
     const transition = page.waitForResponse(response => response.url().endsWith('/trips/' + id + '/status'));
     await tripDetail.getByRole('button', { name: 'Durumu güncelle' }).click();
     expect((await transition).status()).toBe(200);
+    if (state === 'IN_TRANSIT' || state === 'COMPLETED') {
+      const fleet = await page.request.get('/api/v1/vehicles', { headers });
+      expect(fleet.status()).toBe(200);
+      const running = state === 'IN_TRANSIT';
+      expect((await fleet.json()).metrics).toMatchObject({
+        total: 3, available: running ? 1 : 2, maintenance: 1, onTrip: running ? 1 : 0,
+        knownPayloadKg: running ? null : 18400, unknownPayloadCount: 0,
+      });
+    }
   }
   await expect(tripDetail.getByText('Tamamlandı', { exact: true })).toBeVisible();
   await capture(page, 'trip-completed');
