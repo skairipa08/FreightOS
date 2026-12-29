@@ -193,6 +193,11 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     await page.getByRole('button', { name: terms.title, exact: true }).click();
     await shipperDetail.getByRole('button', { name: 'Teklifler', exact: true }).click();
     await shipperDetail.getByRole('button', { name: 'Poyraz Pilot Taşıyıcı', exact: true }).click();
+    const history = shipperDetail.locator('.market-history');
+    await history.locator('summary').click();
+    await expect(history.locator('li')).toHaveCount(2);
+    await expect(history.locator('li').first()).toContainText(/v1.*1[.]?750.*Taşıyıcı/);
+    await expect(history.locator('li').last()).toContainText(/v2.*1[.]?720.*Onaylanan revizyon.*Gönderici/);
     await shipperDetail.getByRole('button', { name: 'Teklifi seç', exact: true }).click();
     const reservation = page.waitForResponse(response => response.url().endsWith('/select') && response.request().method() === 'POST');
     await shipperDetail.getByRole('button', { name: 'Onaya gönder', exact: true }).click();
@@ -266,6 +271,41 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     }
     await expect(cards.filter({ hasText: prefix + ' Tip' })).toContainText('Araç kategorisi ilanın');
     for (const index of [2, 3]) await expect(cards.nth(index).locator('.matching-score-box strong')).toHaveText('0.0 / 100');
+
+    await page.goto('/private-workspace?organization=' + shipperId + '&view=marketListings');
+    await page.getByRole('button', { name: 'Yeni ilan', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'İlan oluştur' });
+    const submit = editor.locator('button[type=submit]');
+    const directTitle = prefix + ' Bursa Ankara';
+    const local = (day: number) => new Date(Date.parse(at(day)) + 3 * 3600000).toISOString().slice(0, 16);
+    for (const [name, value] of Object.entries({
+      title: directTitle, originCountry: 'TR', originCity: 'Bursa', destinationCountry: 'TR', destinationCity: 'Ankara',
+      pickupStart: local(4), pickupEnd: local(5), deliveryStart: local(6), deliveryEnd: local(7), deadline: local(3),
+    })) await editor.locator('input[name=' + name + ']').fill(value);
+    await submit.click();
+    for (const [name, value] of Object.entries({
+      category: terms.category, description: terms.description, weightKg: '12000', equipment: 'Lift',
+    })) await editor.locator('input[name=' + name + ']').fill(value);
+    await editor.locator('select[name=vehicleType]').selectOption('RIGID');
+    await submit.click();
+    await editor.locator('input[name=price]').fill('530');
+    await editor.locator('select[name=recipient]').selectOption(carrierId);
+    const creation = page.waitForResponse(res => res.url().endsWith(endpoint) && res.request().method() === 'POST');
+    await submit.click();
+    const draft = await creation;
+    expect(draft.status()).toBe(201);
+    const direct = await draft.json();
+    expect(direct).toMatchObject({ direct: true, recipient: { id: carrierId }, terms: {
+      title: directTitle, originCountry: 'TR', destinationCountry: 'TR', destinationCity: 'Ankara',
+      equipment: 'Lift', vehicleType: 'RIGID', weightKg: 12000, category: terms.category,
+    } });
+    const panel = page.getByRole('dialog', { name: directTitle });
+    await panel.getByRole('button', { name: 'Yayımla', exact: true }).click();
+    await expect(panel.getByRole('button', { name: 'Duraklat', exact: true })).toBeVisible();
+    await carrier.goto('/private-workspace?organization=' + carrierId + '&view=market');
+    await carrier.getByRole('button', { name: 'Doğrudan talepler', exact: true }).click();
+    await expect(carrier.getByRole('button', { name: directTitle, exact: true })).toBeVisible();
+    expect((await page.request.get(endpoint + '/' + direct.id, { headers: headers(regular) })).status()).toBe(404);
 
   } finally {
     if (orgs.length) await db.organization.updateMany({ where: { id: { in: orgs } }, data: { marketplacePilot: false } });
