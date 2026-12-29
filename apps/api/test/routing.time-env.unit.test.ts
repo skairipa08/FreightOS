@@ -961,3 +961,15 @@ test('sub-minute road segments preserve ETA across midnight and round only the t
     assert.equal(result.summary.totalCalendarMinutes, minutes);
   }
 });
+
+test('fractional segment boundaries cannot skip or invent a mandatory break', () => {
+  const drive = (durations: number[]) => simulateDriverHours({
+    departureAtUtc: '2026-12-15T08:00:00Z',
+    segments: durations.map((drivingMinutes, i) => ({
+      segmentId: String(i), countryCode: 'TR', drivingMinutes, trafficDelayMinutes: 0, waitMinutes: 0,
+    })),
+  }).estimatedArrivalUtc;
+  assert.equal(drive([269.6, 0.4]), '2026-12-15T12:30:00.000Z');
+  assert.equal(drive([269.6, 0.8]), '2026-12-15T13:15:24.000Z');
+  assert.equal(drive([269.6, 0.8]), drive([270.4]));
+});
