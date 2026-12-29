@@ -70,6 +70,9 @@ test('invoice aging and 30-day liquidity keep overdue invoices separate from pro
     expect(invoice.status()).toBe(201);
   }
   await page.goto('/private-workspace?organization=' + id + '&view=finance');
+  const risk = page.locator('.fc-insight-card').filter({ hasText: 'Vadesi geçmiş müşteri alacakları' });
+  await expect(risk).toContainText('125,00');
+  await expect(risk).toContainText('Tahsilat takibi');
   const cash = page.waitForResponse(res => res.url().includes('/finance/fleet/cash-flow?'));
   await page.getByRole('button', { name: 'Nakit Akışı', exact: true }).click();
   expect(await (await cash).json()).toMatchObject({

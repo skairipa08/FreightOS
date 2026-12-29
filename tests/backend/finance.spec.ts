@@ -231,6 +231,24 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   const vehicleTrip = main.getByRole('row').filter({ hasText: trip.reference });
   await expect(vehicleTrip).toContainText(vehicle.plate);
   await expect(vehicleTrip).toContainText('-€0,98');
+  const report = async (path: string, from: string, to: string) => {
+    const res = await page.request.get('/api/v1/finance/fleet/' + path, {
+      headers, params: { from, to, currency: 'EUR', taxBasis: 'NET', ...(path === 'profitability' ? { groupBy: 'vehicle' } : {}) },
+    });
+    expect(res.status()).toBe(200);
+    return res.json();
+  };
+  const september = await report('profitability', '2027-09-01', '2027-09-30');
+  expect(september).toMatchObject({ totalGroups: 1, items: [{ label: vehicle.plate, tripCount: 1,
+    totalKm: '100', costPerKm: '1.38', revenue: '40.00', knownTotalCost: '138.00', operatingProfit: '-98.00' }] });
+  expect((await report('profitability', '2027-08-01', '2027-08-31')).items).toEqual([]);
+  const usage = await report('utilization', '2027-09-01', '2027-09-30');
+  expect(usage).toMatchObject([{ vehicleId: vehicle.id, tripCount: 1, activeHours: '2.0', calendarHours: '720.0', idleHours: '718.0', timeUtilizationPct: '0.28', totalKm: '100' }]);
+  const annual = await report('overview', '2027-01-01', '2027-12-31');
+  expect(annual.monthlyTrend).toHaveLength(12);
+  expect(annual.monthlyTrend[8]).toMatchObject({ period: '2027-09', tripCount: 1, revenue: '40.00', operatingProfit: '-98.00' });
+  expect(annual.operatingProfit).toBe('-98.00');
+  expect(annual.insights).toContainEqual(expect.objectContaining({ code: 'VEHICLE_OPERATING_LOSS', financialImpact: '-98.00', evidenceIds: [vehicle.id] }));
   await expect(main.getByText('Zararlı sefer', { exact: false })).toBeVisible();
   await main.getByLabel('İnceleme ölçütü').selectOption('customer');
   await main.getByRole('combobox',{name:'Müşteri',exact:true}).selectOption('Kurgusal müşteri 04');
@@ -240,6 +258,36 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await page.getByRole('button', { name: 'Açık tema', exact: true }).click();
   await capture(page, 'light-theme');
   expect((await new AxeBuilder({ page }).include('.finance-workspace').withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);
+  const from = main.getByLabel('Başlangıç', { exact: true });
+  const to = main.getByLabel('Bitiş', { exact: true });
+  await to.fill('2027-12-31');
+  await from.fill('2027-01-01');
+  const loss = main.locator('.fc-insight-card').filter({ hasText: vehicle.plate });
+  await expect(loss.filter({ hasText: 'Zararda çalışan araç' })).toContainText('98,00');
+  const trend = main.getByRole('img', { name: 'Aylık Gelir vs Bilinen Gider' });
+  await expect(trend.locator('.fc-bar-group')).toHaveCount(12);
+  const septemberBars = trend.locator('[title^="2027-09"]');
+  await expect(septemberBars).toHaveCount(2);
+  await expect(septemberBars.first()).toHaveAttribute('title', /40,00/);
+  await expect(septemberBars.last()).toHaveAttribute('title', /138,00/);
+  await tab('Araçlar / Sürücüler');
+  const vehicleMonth = (month: string) => page.waitForResponse(res => {
+    const url = new URL(res.url());
+    return url.pathname.endsWith('/fleet/profitability') && url.searchParams.get('groupBy') === 'vehicle'
+      && url.searchParams.get('from') === month + '-01' && url.searchParams.get('to')?.startsWith(month) === true;
+  });
+  const filtered = vehicleMonth('2027-09');
+  await from.fill('2027-09-01');
+  await to.fill('2027-09-30');
+  expect((await filtered).ok()).toBe(true);
+  const septemberRow = main.getByRole('row').filter({ hasText: vehicle.plate }).filter({ hasText: '98,00' });
+  await expect(septemberRow).toHaveCount(1);
+  const previous = vehicleMonth('2027-08');
+  await from.fill('2027-08-01');
+  await to.fill('2027-08-31');
+  expect(await (await previous).json()).toMatchObject({ items: [] });
+  await expect(septemberRow).toHaveCount(0);
+  await tab('Genel Bakış');
   const organization = page.getByRole('combobox', { name: 'Organizasyon', exact: true });
   await organization.selectOption(other);
   await expect(main.getByText('Kurgusal gerçekleşen navlun', { exact: true }).filter({ visible: true })).toHaveCount(0);

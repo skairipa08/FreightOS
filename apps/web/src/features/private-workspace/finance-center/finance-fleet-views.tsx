@@ -266,6 +266,13 @@ export function FleetProfitabilitySection({
   const [groupBy, setGroupBy] = useState(defaultGroup);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [selected, setSelected] = useState<ProfitabilityGroupRow | null>(null);
+  const scope = JSON.stringify([userId, ctx.organizationId, groupBy, buildQs(filters)]);
+  const [previousScope, setPreviousScope] = useState(scope);
+  if (scope !== previousScope) {
+    setPreviousScope(scope);
+    setCursor(undefined);
+    setSelected(null);
+  }
   const [sortBy, setSortBy] = useState<'revenue' | 'profit' | 'empty'>('revenue');
 
   const query = useQuery({
