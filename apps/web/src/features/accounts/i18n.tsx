@@ -346,10 +346,19 @@ export function LanguageSelect({ fallback }: { fallback?: Locale }) {
     <span className="language-select-short" aria-hidden="true">{locale.toUpperCase()}</span>
   </label>;
 }
+export function errorKey(error: unknown) {
+  if (!(error instanceof ApiError)) return 'offline';
+  if (error.code === 'MFA_REQUIRED') return 'stepUp';
+  const keys: Partial<Record<number, keyof Copy>> = {
+    400: 'bad', 401: 'unauth', 403: 'forbidden', 404: 'missing', 409: 'conflict', 429: 'limited',
+  };
+  return keys[error.status] ?? 'offline';
+}
 export function localizedError(error: unknown, t: Copy) {
-  if (!(error instanceof ApiError)) return t.offline;
-  if (error.code === 'MFA_REQUIRED') return t.stepUp;
-  return ({ 400: t.bad, 401: t.unauth, 403: t.forbidden, 404: t.missing, 409: t.conflict, 429: t.limited } as Record<number, string>)[error.status] ?? t.offline;
+  return t[errorKey(error)];
+}
+export function accountRequestLocale() {
+  return volatileLocale ?? persistedLocale();
 }
 export const roleKey = { OWNER: 'owner', ADMIN: 'admin', ACCOUNTANT: 'accountant', DISPATCHER: 'dispatcher', DRIVER:'driver', VIEWER: 'viewer' } as const;
 export const stateKey = { PENDING: 'pending', REVOKED: 'revoked', ACCEPTED: 'accepted', EXPIRED: 'expired' } as const;

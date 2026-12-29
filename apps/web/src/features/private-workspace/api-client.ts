@@ -63,7 +63,7 @@ export async function request<T>(path: string, responseSchema: z.ZodType<T> | nu
 }
 
 export const privateApi = {
-  me: (signal?: AbortSignal) => request('/auth/me', identitySchema, { signal }),
+  me: (signal?: AbortSignal, locale?: keyof typeof clientErrors) => request('/auth/me', identitySchema, { signal, locale }),
   login: (body: Login) => request('/auth/login', identitySchema, { method: 'POST', body }),
   logout: () => request<void>('/auth/logout', null, { method: 'POST' }),
   organizations: (page: number, signal?: AbortSignal) => request('/organizations?limit=50&page=' + page, organizationsPageSchema, { signal }),

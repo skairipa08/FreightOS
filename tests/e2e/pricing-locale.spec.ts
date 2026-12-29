@@ -1,5 +1,34 @@
 import { expect, test } from '@playwright/test';
 
+test('private identity and onboarding use the saved language on first request', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('freightos-language', 'en'));
+  for (const [path, endpoint] of [['/private-workspace', '/auth/me'], ['/onboarding', '/account']]) {
+    const languages: string[] = [];
+    await page.route('**/api/v1' + endpoint, async route => {
+      languages.push(route.request().headers()['accept-language']);
+      await route.fulfill({ status: 503, json: {} });
+    });
+    await page.goto(path);
+    await expect.poll(() => languages[0]).toBe('en');
+    await expect(page.getByText('The service is unavailable.', { exact: true })).toBeVisible();
+  }
+});
+
+test('login errors follow the current language without resubmitting', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ status: 401, json: {} }));
+  await page.route('**/api/v1/auth/login', route => route.fulfill({ status: 401, json: {} }));
+  await page.goto('/private-workspace');
+  await page.locator('input[name="email"]').fill('pilot@example.invalid');
+  await page.locator('input[name="password"]').fill('SyntheticOnly-12345');
+  await page.locator('form button[type="submit"]').click();
+  await expect(page.getByText('Giriş bilgileri veya oturum geçersiz.', { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem('freightos-account-language', 'de');
+    window.dispatchEvent(new Event('freightos-account-language'));
+  });
+  await expect(page.getByText('Anmeldedaten oder Sitzung sind ungültig.', { exact: true })).toBeVisible();
+});
+
 test('pricing switches language for requests, retries and reloads', async ({ page }) => {
   const languages: string[] = [];
   await page.route('**/api/v1/billing/pricing', async route => {

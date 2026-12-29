@@ -16,7 +16,7 @@ export function FreightEditor({ listing, save, cancel, pending, error }: {
   const { t } = useAccountLocale();
   const fields = Object.fromEntries(Object.entries(fieldKeys).map(([field, key]) => [field, t[key]])) as Record<keyof FreightInput, string>;
   const title = listing ? t.editLoad : t.newLoad;
-  const [validation, setValidation] = useState('');
+  const [validation, setValidation] = useState<(keyof FreightInput)[]>();
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -30,11 +30,11 @@ export function FreightEditor({ listing, save, cancel, pending, error }: {
       currency: value('currency').toUpperCase(),
     });
     if (!parsed.success) {
-      const invalid = parsed.error.issues.map(issue => fields[issue.path[0] as keyof FreightInput]).filter(Boolean);
-      setValidation(t.bad + ' ' + [...new Set(invalid)].join(', '));
+      const invalid = parsed.error.issues.map(issue => issue.path[0] as keyof FreightInput).filter(key => Object.hasOwn(fieldKeys, key));
+      setValidation([...new Set(invalid)]);
       return;
     }
-    setValidation('');
+    setValidation(undefined);
     save(parsed.data);
   }
   const apiDetails = error instanceof ApiError && error.fields?.filter(field => field in fields)
@@ -54,7 +54,7 @@ export function FreightEditor({ listing, save, cancel, pending, error }: {
         <label>{fields.rateAmount}<input name="rateAmount" required inputMode="decimal" placeholder="1250,00" maxLength={12} defaultValue={listing?.rateAmount} /></label>
         <label>{fields.currency}<input name="currency" required minLength={3} maxLength={3} defaultValue={listing?.currency ?? 'EUR'} /></label>
       </div>
-      {validation && <p role="alert">{validation}</p>}
+      {validation && <p role="alert">{t.bad} {validation.map(key => fields[key]).join(', ')}</p>}
       {error && <p role="alert">{localizedError(error, t)}{apiDetails ? ' ' + apiDetails : ''}</p>}
       <div className="private-actions">
         <Button type="submit" disabled={pending}>{pending ? t.loading : t.save}</Button>
