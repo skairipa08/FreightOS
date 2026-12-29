@@ -52,7 +52,7 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     const terms = {
       title: 'Bursa–Lyon test sevkiyatı',
       originCountry: 'TR', originCity: 'Bursa', destinationCountry: 'FR', destinationCity: 'Lyon',
-      category: 'Endüstriyel yük', description: 'Kurgusal palet sevkiyatı', weightKg: 12000, mode: 'FTL',
+      category: 'Endüstriyel yük', description: 'Kurgusal palet sevkiyatı', weightKg: 12000, mode: 'FTL', vehicleType: 'RIGID',
       currency: 'EUR', taxBasis: 'NET', price: '1750.00', pickup: { start: at(4), end: at(5) },
       delivery: { start: at(6), end: at(7) }, deadline: at(3), originAddress: 'Yalnızca iş ortaklarına açık kurgusal adres',
     };
@@ -73,6 +73,27 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     await carrier.goto('/private-workspace?organization=' + carrierId + '&view=market');
     const listing = carrier.getByRole('button', { name: terms.title, exact: true });
     await expect(listing).toBeVisible();
+    const filters = carrier.getByText('Diğer filtreler', { exact: true });
+    await filters.click();
+    const fields = {
+      originCity: terms.originCity, destinationCity: terms.destinationCity, pickupOn: terms.pickup.start.slice(0, 10),
+      category: terms.category, currency: terms.currency, maxWeight: String(terms.weightKg), minPrice: '1750',
+    };
+    for (const [name, value] of Object.entries(fields)) await carrier.locator('input[name="' + name + '"]').fill(value);
+    const vehicleFilter = carrier.locator('select[name="vehicleType"]');
+    for (const type of ['TRACTOR', 'RIGID']) {
+      await vehicleFilter.selectOption(type);
+      const response = carrier.waitForResponse(res => res.url().includes(endpoint + '?')
+        && new URL(res.url()).searchParams.get('vehicleType') === type);
+      await carrier.locator('input[name="originCity"]').press('Enter');
+      const result = await response;
+      expect(result.status()).toBe(200);
+      const query = new URL(result.url()).searchParams;
+      for (const [name, value] of Object.entries(fields)) expect(query.get(name)).toBe(value);
+      if (type === 'TRACTOR') await expect(listing).toHaveCount(0);
+      else await expect(listing).toBeVisible();
+    }
+    await filters.click();
     await capture(carrier, 'pazaryeri-masaustu');
     await capture(carrier, 'koyu-tema');
     await listing.click();
@@ -142,7 +163,7 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
 
     const competitorId = await company(carrier, 'Kurgusal Rakip Taşıyıcı', 'CARRIER');
     const competitor = await carrier.request.post(endpoint + '/' + id + '/bids', { headers: headers(competitorId), data: {
-      requestKey: randomUUID(), listingVersion: 1, terms: { price: '1730', currency: 'EUR', taxBasis: 'NET',
+      requestKey: randomUUID(), listingVersion: 1, terms: { vehicleType: terms.vehicleType, price: '1730', currency: 'EUR', taxBasis: 'NET',
         pickupAt: terms.pickup.start, deliveryAt: terms.delivery.start, validUntil: terms.deadline },
     } });
     expect(competitor.status()).toBe(201);
