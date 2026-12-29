@@ -786,7 +786,10 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
 if (process.env.MARMARA_LOCAL_TEST === '1') {
   test('Marmara · real local truck network, empty leg, toll and partial coverage', async () => {
     const engine = new TruckRoutingEngine({
-      adapters: [new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:8077', allowInsecureLoopback: true })],
+      adapters: [new CustomRoutingAdapter({
+        baseUrl: process.env.VALHALLA_PORT === '18077' ? 'http://127.0.0.1:18077' : 'http://127.0.0.1:8077',
+        allowInsecureLoopback: true,
+      })],
       primaryProvider: 'CUSTOM',
       executor: new ProviderExecutor({ timeoutMs: 15000, maxRetries: 0, baseBackoffMs: 5 }),
       quota: new QuotaTracker(100), cache: new InMemoryRouteCache(),
@@ -805,6 +808,10 @@ if (process.env.MARMARA_LOCAL_TEST === '1') {
       assert.ok(result.alternatives.length > 0);
       for (const alt of result.alternatives) {
         assert.ok(alt.emptyDistanceKm > 0 && alt.loadedDistanceKm > 0);
+        assert.ok(alt.totalCalendarMinutes >= alt.totalDrivingMinutes);
+        assert.ok(alt.economicSummary);
+        assert.ok(Number(alt.economicSummary.fuelLitres) > 0);
+        assert.equal(alt.economicSummary.profit, null);
         assert.ok(alt.legs.every(leg => leg.geometry.length > 2));
         assert.notEqual(alt.routeConfidence, 'VERIFIED_TRUCK_ROUTE');
         assert.equal(alt.tollSummary.completeTotalAmount, null);

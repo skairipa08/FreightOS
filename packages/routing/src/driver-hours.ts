@@ -397,7 +397,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
 
   const totalCalendarMinutes = Math.max(
     0,
-    Math.round((Date.parse(cursorIso) - Date.parse(params.departureAtUtc)) / 60_000),
+    Math.ceil((Date.parse(cursorIso) - Date.parse(params.departureAtUtc)) / 60_000),
   );
 
   // Delivery window evaluation uses total calendar ETA (NOT raw driving time!)

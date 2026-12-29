@@ -945,3 +945,19 @@ test('Sprint 09.5 · Time-Aware, Environmental & Dynamic Cost Estimation Unit Te
     );
   });
 });
+
+test('sub-minute road segments preserve ETA across midnight and round only the total up', () => {
+  for (const [count, minutes, arrival] of [
+    [10, 4, '2026-12-16T00:02:00.000Z'],
+    [11, 5, '2026-12-16T00:02:24.000Z'],
+  ] as const) {
+    const result = simulateDriverHours({
+      departureAtUtc: '2026-12-15T23:58:00Z',
+      segments: Array.from({ length: count }, (_, i) => ({
+        segmentId: String(i), countryCode: 'TR', drivingMinutes: 0.4, trafficDelayMinutes: 0, waitMinutes: 0,
+      })),
+    });
+    assert.equal(result.estimatedArrivalUtc, arrival);
+    assert.equal(result.summary.totalCalendarMinutes, minutes);
+  }
+});
