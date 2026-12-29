@@ -642,6 +642,12 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
       }
       if (candidate.eligibility.status === 'INELIGIBLE') {
         assert.equal(score, 0);
+      } else {
+        const weighted = b.vehicleCapacityScore * b.weights.vehicleCapacity
+          + b.timingAvailabilityScore * b.weights.timingAvailability
+          + b.locationCorridorScore * b.weights.locationCorridor
+          + b.dataCompletenessScore * b.weights.dataCompleteness;
+        assert.equal(score, Number((weighted * 100).toFixed(2)));
       }
       if (weight > 24000) {
         assert.equal(candidate.eligibility.status, 'INELIGIBLE');
