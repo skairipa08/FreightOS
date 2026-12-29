@@ -1,4 +1,4 @@
-import type { MarketTerms, Space } from '@freightos/contracts';
+import type { ManifestView, MarketTerms, PlanAction, Space } from '@freightos/contracts';
 import { money, decimal, energyForLeg, sharedEconomics, type EnergyTerms } from '@freightos/cpie';
 
 export type Load = Pick<
@@ -360,7 +360,7 @@ export function optimise(unit: Capacity, jobs: (Job | Omit<Job, 'price'>)[], opt
 export function manifestProgress(
   jobs: Job[],
   order: string[],
-  events: NonNullable<import('@freightos/contracts').PlanAction['event']>[],
+  events: NonNullable<PlanAction['event']>[],
   payloadKg: number | null = null,
 ) {
   const expected = new Map(jobs.map((j) => [j.id, j.shipment?.lines.map((l) => l.quantity) ?? [1]]));
@@ -385,7 +385,7 @@ export function manifestProgress(
     const id = k.slice(1);
     return onboard.get(id)!.map((n, i) => (k[0] === 'P' ? expected.get(id)![i] - n : n));
   };
-  const attempts: NonNullable<import('@freightos/contracts').ManifestView['attempts']> = [];
+  const attempts: NonNullable<ManifestView['attempts']> = [];
   const used = new Set<string>();
   for (const e of events) {
     const rest = remaining();
