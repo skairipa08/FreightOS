@@ -1,5 +1,7 @@
 # Third-party inventory
 
+2026-12-29 · pnpm 10.34.10 (MIT) is the pinned workspace, CI and container build tool. No runtime package change. The vendored modern-screenshot helper under .agents has a local CSS URL replacement patch.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 Added yauzl 3.4.0 and @types/yauzl 3.4.0 (MIT). Scoped overrides update archiver, archiver-utils, unzipper and uuid (MIT) and glob (BlueOak-1.0.0). Linux scanner pins retain the SEC-00 versions and licenses. Container image digests and observed packages are in the SEC-01 evidence.

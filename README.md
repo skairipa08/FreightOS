@@ -8,7 +8,7 @@ FreightOS, Avrupa karayolu taşımacılığı için geliştirilen web uygulamas�
 
 ## Windows'ta günlük kullanım
 
-`START_FREIGHTOS.cmd` bulunduğu çalışma ağacını kullanır ve [localhost:3000](http://localhost:3000) adresini açar. Bu ağaçta Node 24, pnpm 9.1.0, kurulu bağımlılıklar, kök `.env` ve aşağıda açıklanan yerel PostgreSQL 17 kümesi gerekir. Docker veya WSL gerekmez.
+`START_FREIGHTOS.cmd` bulunduğu çalışma ağacını kullanır ve [localhost:3000](http://localhost:3000) adresini açar. Bu ağaçta Node 24, pnpm 10.34.10, kurulu bağımlılıklar, kök `.env` ve aşağıda açıklanan yerel PostgreSQL 17 kümesi gerekir. Docker veya WSL gerekmez.
 
 - Next.js geliştirme sunucusu 3000 portunda çalışır. Tarayıcı sekmesinde dal ve başlangıç commit'i görünür. Aynı origin üzerindeki `/api/v1`, 127.0.0.1:3001 adresine iletilir. Geliştirme veritabanı 127.0.0.1:5433 üzerinde `freightos` adlı veritabanıdır. Test hesabı ve veritabanı ayrıdır.
 - Soğuk başlangıç bekleyen migration'ları uygular, API ve paketleri derler, v1.0 kataloğunu yinelenebilir biçimde içe aktarır. Kullanıcıları yeniden oluşturmaz. Demo verisi yalnız tarayıcı oturumundadır. Özel geliştirme hesapları aşağıdadır. Sadece kurgusal şirketler için gerekirse `pnpm marketplace:pilot <şirket-UUID> enable` kullanın. Canlı sağlayıcılar ayrıca yapılandırılmalıdır.
@@ -17,7 +17,7 @@ FreightOS, Avrupa karayolu taşımacılığı için geliştirilen web uygulamas�
 
 ## İlk kurulum ve alternatif Compose akışı
 
-Node.js 24 ve pnpm 9.1.0 kullanın. Compose seçeneği için Docker Desktop'ın Linux motoru çalışıyor olmalıdır.
+Node.js 24 ve pnpm 10.34.10 kullanın. Compose seçeneği için Docker Desktop'ın Linux motoru çalışıyor olmalıdır.
 
 ```powershell
 # Sprint 11.5 çalışma ağacının kökünde
