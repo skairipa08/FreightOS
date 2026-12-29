@@ -12,7 +12,7 @@ P0 P02|P00|BLOCKED_EXTERNAL|edd0c48, 3ece007, fc8f243. Targeted Semgrep checks c
 P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. 8cee9a8 compared five financial tables on a restored pilot test cluster. Replayed 20 documents and finance tests on the copy including credit, refunds, payment idempotency and concurrency. Gross/net reconciliation remains open.
 P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. 25 targeted consolidation/LD tests passed including missing costs. Replay booking cancellation.
 P0 P05|P02|BLOCKED_EXTERNAL|ld05-06-dynamic-cpie.unit. Require licensed truck, toll, weather and traffic samples and field calibration.
-P1 P06|P02,P05|PARTIAL|operations.integration. Revoke driver access mid-trip and retry offline.
+P1 P06|P02,P05|PARTIAL|operations.integration. A temporary local mid-trip probe denied two writes after pilot unlink (403) and rejected stale replay (409) after re-link. Physical offline recovery remains open.
 P1 P07|P02,P06|PARTIAL|documents.integration. Reject quarantined or foreign downloads. Regulated signing disabled.
 P1 P08|P03|PARTIAL|admin-fie-fix.integration. Reconcile dashboard filters and exports to ledger by tenant and currency.
 P1 P09|P02|PARTIAL|ai/safety, rag, eval-suite. Replay Turkish denials and fallback. Kratos isolated, Turkey-only sample authorization pending.
@@ -36,6 +36,9 @@ VERIFIED denotes the minimum inventory criterion in an isolated synthetic pilot 
 
 Paired tests refer to apps/api/test and tests/backend respectively. The pilot uses synthetic payloads and local services throughout.
 
+- ID 9 — marketplace.integration rejects foreign conversation reads and checks idempotency. marketplace-workspace.spec lines 214–221 sends a booking message and receives a shipper notice.
+- ID 38 — operations.integration checks the ordered odometer history, correction and tenant isolation. operations.spec lines 53–63 reads the recorded mileage from the vehicle dialog.
+- ID 56 — operations.integration checks completed-trip overview consistency. operations.spec lines 151–165 transitions through delivery and checks the completed record on the overview.
 - ID 22 — consolidation.unit and consolidation.integration with consolidation.spec. Two consignments on one vehicle, concurrent capacity checks, fixed slots, unloading order, custody and completion. No live route optimality claim.
 - ID 34 — operations.integration and operations.spec. Register and read a vehicle, reject duplicates and deny cross-company reads.
 - ID 42 — the same cases assign a driver and powered vehicle to a trip. Concurrent conflicting assignments yield one winner.
@@ -45,6 +48,8 @@ Paired tests refer to apps/api/test and tests/backend respectively. The pilot us
 - IDs 68 and 78 — finance.integration and finance.spec lines 149–204. Record actual expenses and income by trip, check loss and reconciliation history, deny foreign reads.
 - ID 104 — accounts.integration and accounts.spec lines 164–188. Invitation, acceptance, role change and removal. Browser case passed separately after initial timeout.
 - ID 117 — finance.integration and finance.spec lines 88–141. Missing costs keep profit unknown, then a complete scenario persists and displays the expense total. No live provider acceptance.
+
+Local retest after 4ae3ac6 ran all 14 backend browser cases together without failure. The original 11 Semgrep targets returned eight findings and zero diagnostics. Four tooling regex matches, three package-policy findings and the Kratos role query remain. fd574c9 parsed both local health responses and rejected malformed or non-boolean readiness. e82ec55 restored approximate city precision for trusted gateway data after the ADMIN-05 CI failure. The unchanged integration case and 37 routing tests passed locally.
 
 ## Inventory
 
@@ -60,7 +65,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |6|01 Load Marketplace & Bidding|Taşıma talebi oluşturma|İlan açmadan belirli taşıyıcıya taşıma talebi gönderme.|1|PARTIAL|freight-listings.ts|
 |7|01 Load Marketplace & Bidding|Rezervasyon ve iş onayı|Tarafların taşıma koşullarını onaylayıp işi kesinleştirmesi.|1|VERIFIED|marketplace-bookings.ts|
 |8|01 Load Marketplace & Bidding|Teklif ve fiyat geçmişi|Tekliflerin ve kabul/red kararlarının kaydı.|1|PARTIAL|marketplace-bids.ts|
-|9|01 Load Marketplace & Bidding|Taraflar arası mesajlaşma|Yük ve taşıma işi bağlamında iletişim.|1|PARTIAL|messaging|
+|9|01 Load Marketplace & Bidding|Taraflar arası mesajlaşma|Yük ve taşıma işi bağlamında iletişim.|1|VERIFIED|messaging|
 |10|01 Load Marketplace & Bidding|Yük durum takibi|İlanın teklif, onay, yükleme, taşıma ve teslim aşamaları.|1|PARTIAL|marketplace.ts|
 |11|01 Load Marketplace & Bidding|Tekrarlayan taşıma talepleri|Düzenli hatlar için periyodik iş oluşturma.|1|PARTIAL|recurring.ts|
 |12|01 Load Marketplace & Bidding|Yurt içi ve uluslararası yükler|Ülke, sınır geçişi ve taşıma türüne göre ilan.|1|PARTIAL|freight-listings.ts|
@@ -89,7 +94,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |35|04 Fleet & Vehicle Management|Araç belgeleri|Ruhsat, sigorta, muayene ve diğer evrakların saklanması.|1|PARTIAL|vehicles.ts|
 |36|04 Fleet & Vehicle Management|Bakım ve servis takvimi|Periyodik bakım ve servis planı.|1|PARTIAL|vehicles.ts|
 |37|04 Fleet & Vehicle Management|Muayene / sigorta hatırlatmaları|Son tarih ve yenileme bildirimleri.|1|PARTIAL|vehicles.ts|
-|38|04 Fleet & Vehicle Management|Kilometre takibi|Araç kilometre geçmişi.|1|PARTIAL|vehicles.ts|
+|38|04 Fleet & Vehicle Management|Kilometre takibi|Araç kilometre geçmişi.|1|VERIFIED|vehicles.ts|
 |39|04 Fleet & Vehicle Management|Yakıt tüketimi takibi|Litre, mesafe ve ortalama tüketim.|1|PARTIAL|vehicles.ts|
 |40|04 Fleet & Vehicle Management|Araç gelir-gider kaydı|Araç bazında gelir ve masraf.|1|PARTIAL|finance-fleet.ts|
 |41|04 Fleet & Vehicle Management|Filo performans raporları|Araç kullanım, maliyet ve verimlilik metrikleri.|1|PARTIAL|finance-fleet.ts|
@@ -107,7 +112,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |53|05 GPS & Shipment Tracking|Müşteri takip bağlantısı|Müşteriye sınırlı ve güvenli takip linki.|1|VERIFIED|trips.ts|
 |54|05 GPS & Shipment Tracking|Teslimat öncesi bildirim|Tahmini varıştan önce bilgilendirme.|1|PARTIAL|trips.ts|
 |55|05 GPS & Shipment Tracking|Gecikme uyarıları|ETA değişimi ve gecikme riskinin bildirilmesi.|1|PARTIAL|trips.ts|
-|56|05 GPS & Shipment Tracking|Sevkiyat geçmişi|Tamamlanan taşıma kayıtları.|1|PARTIAL|driver-portal.ts|
+|56|05 GPS & Shipment Tracking|Sevkiyat geçmişi|Tamamlanan taşıma kayıtları.|1|VERIFIED|driver-portal.ts|
 |57|05 GPS & Shipment Tracking|Sürücü uygulaması durum güncellemeleri|Sürücünün tek dokunuşla durum bildirmesi.|1|PARTIAL|driver-portal.ts|
 |58|06 Digital Documents & e-CMR|Dijital CMR|Taşıma belgesinin dijital oluşturulması/yönetimi.|1|VERIFIED|cmr.ts|
 |59|06 Digital Documents & e-CMR|ePOD|Elektronik teslimat kanıtı.|1|VERIFIED|epod.ts|

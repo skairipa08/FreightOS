@@ -1,6 +1,6 @@
 # Skydive · 40-minute manual acceptance
 
-For PR #91 including pilot recovery revision 8cee9a8, record the exact checked-out SHA, protected check URLs and reviewer decision before starting the clock. Recheck on every subsequent integrated revision. Keep production NO-GO.
+For PR #91 including recovery 8cee9a8, launcher fd574c9 and routing e82ec55, record the exact checked-out SHA, protected check URLs and reviewer decision before starting the clock. Recheck on every subsequent integrated revision. Keep production NO-GO.
 
 - During account setup choose English on pricing, reload and verify the first request uses English. Switch to Turkish and retry a denied action. Confirm localized text and a stable error code.
 - During marketplace acceptance filter by pickup city, destination, date, category, vehicle, weight and currency-qualified price. Exclude an incompatible vehicle and restore the match. Check that only confirmed parties see private addresses.
