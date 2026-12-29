@@ -1,5 +1,10 @@
 # Özellik durumu
 
+## 2026-12-29 · Skydive NO-GO
+
+Pricing locale, structured errors and fractional driving time corrected. Pilot inventory IDs 2, 3, 4 and 7 now have browser and database evidence. See [tracker](MASTER_COMPLETION_TRACKER.md).
+
+
 ## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
 
 Seven synthetic accounts across two organizations. Driver link and accountant scope tested. [SKY-02](qa/SKYDIVE_ACCEPTANCE_PLAN.md) adds a private trip, mock receivable and synthetic waybill through the API. Inventory verification remains open.

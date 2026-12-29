@@ -1,5 +1,10 @@
 # FreightOS project status
 
+## 2026-12-29 · Skydive NO-GO
+
+Independent review confirmed the fractional break fix. Protected approval, remaining core verification, security remediation and device acceptance are open. See [tracker](MASTER_COMPLETION_TRACKER.md).
+
+
 ## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
 
 Local pilot running with synthetic transactions. Local browser sweep passed 55 routes and 37 functional assertions. Release and Skydive acceptance on hold.

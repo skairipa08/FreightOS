@@ -1,5 +1,11 @@
 # Skydive · 40-minute manual acceptance
 
+For PR #91, record the exact checked-out SHA, protected check URLs and reviewer decision before starting the clock. Recheck on every subsequent integrated revision. Keep production NO-GO.
+
+- During account setup choose English on pricing, reload and verify the first request uses English. Switch to Turkish and retry a denied action. Confirm localized text and a stable error code.
+- During marketplace acceptance filter by pickup city, destination, date, category, vehicle, weight and currency-qualified price. Exclude an incompatible vehicle and restore the match. Check that only confirmed parties see private addresses.
+- During route acceptance verify PMTiles byte ranges (206) on the Düzce–Sakarya archive. With authorized OSM data on 127.0.0.1 port 18077, check both legs, ETA and partial toll coverage. Treat missing trust evidence as unavailable. Do not use this for navigation. Check stop-sharing and a second device before recording GPS acceptance.
+
 Use a fresh isolated Windows pilot with PostgreSQL 17 and PostGIS. Run pnpm pilot:setup once in a clean checkout after frozen installation. Start START_FREIGHTOS.cmd and check /api/v1/ready on localhost:3000. Keep development and test databases separate. Use only the locally generated DEV_SEED_PASSWORD. Never attach it, cookies, GPS, tokens or raw documents to evidence.
 
 After launcher startup, run `node scripts/skydive-fixtures.cjs` from the isolated checkout. It starts a temporary loopback API using the pilot database and signs in as each fixture owner. It configures the synthetic North carrier and South shipper profiles, creates a private planned trip SKY-02, a separate EUR 950 receivable with one EUR 400 mock payment, and a synthetic PDF waybill linked to the trip. Missing scan service means quarantine. Repeat only on an unchanged fixture. Stop and use a fresh checkout if records drift. The command rejects external scanner hosts. No pilot grant, verification, consent, regulated signature or payment processing is included.

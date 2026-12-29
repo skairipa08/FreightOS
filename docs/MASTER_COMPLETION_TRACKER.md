@@ -7,8 +7,8 @@
 |Priority / package|Depends on|Status|Evidence and exit test|
 |---|---|---|---|
 P0 P00 / P11|inventory v2|PARTIAL|Below. Trace each criterion to a passing test and an authorized UI path before marking VERIFIED.
-P0 P01|P00|OWNER_REQUIRED|#85 and #89 merged. #90 e46ebdd passed both checks, independent approval pending. #87 e64ff41 draft conflicts, historical quality only. Independent code review flagged pricing locale propagation and Turkish structured errors in #90. Compare translations before porting. Closed PR parity pending.
-P0 P02|P00|BLOCKED_EXTERNAL|[SEC095](security/SEC095.md), FINDINGS and FINAL_SECURITY_AUDIT. Both security.integration cases passed. Retrieve IND-31–39 originals. Windows scan exposed a CRLF Dockerfile parse error. LF checkout verified on a seven-file retest with zero findings and diagnostics. Five other findings and three reviewed parse gaps remain on the 496-target run. Require clean release scans, SBOM identity, signed provenance and recovery replay.
+P0 P01|P00|OWNER_REQUIRED|6bf6f53 ports #90 with pricing hydration, safe errors and legacy locale reads. 236 catalog keys checked, pricing reload and error tests passed. Independent code review resolved. Protected approval and full #87 scope comparison remain open.
+P0 P02|P00|BLOCKED_EXTERNAL|edd0c48, 3ece007, fc8f243. Targeted Semgrep checks cleared three partial parses and five network findings. Full scan required. Offline Trivy DB 2026-12-25 reproduced 22 High matches across 13 CVEs on the pinned Caddy digest. Keep IND-31–39 originals, SBOM, provenance and recovery gates open.
 P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. Reconcile partial refund, credit, gross/net, duplicate payment and concurrent replay after restore.
 P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. 25 targeted consolidation/LD tests passed including missing costs. Replay booking cancellation.
 P0 P05|P02|BLOCKED_EXTERNAL|ld05-06-dynamic-cpie.unit. Require licensed truck, toll, weather and traffic samples and field calibration.
@@ -22,6 +22,16 @@ P0 P13|P02|PARTIAL|Pilot PostGIS setup and test cluster restore passed. Launcher
 P0 P14|P01–P13|OWNER_REQUIRED|Run full acceptance once integrated. Require protected CI and independent review.
 P0 P15|P13,P14|PARTIAL|Seven identities seeded. SKY-02 created twice on a fresh pilot with one payment and quarantined PDF. No real transfer. Finance read 200, write 403, foreign tenant 404. Run 40-minute plan on isolated synthetic database and record evidence.
 
+## Pilot evidence · 2026-12-29
+
+VERIFIED denotes the minimum inventory criterion in an isolated synthetic pilot only. No commercial marketplace, legal approval or release clearance follows. The PostgreSQL case in apps/api/test/marketplace.integration.test.ts and the two-account Playwright case in tests/backend/marketplace-workspace.spec.ts exercise the following paths.
+
+- ID 2 checks origin, destination, pickup day, category, vehicle, weight and price with currency. 6327b62 covers inclusive limits and negative API cases. bd5893a exercises both exclusion and restoration on the carrier screen.
+- ID 3 collects two competing bids and enables the shipper comparison action.
+- ID 4 submits priced terms with pickup, delivery and expiry. The carrier can attach an incomplete private estimate without inventing total cost.
+- ID 7 exercises concurrent selection, stale versions, confirmation, immutable evidence and access to the private address after confirmation.
+- IDs 30, 31 and 48 remain partial. Local Valhalla 18077 returned 293.26 km on Silivri–Istanbul–Bursa, 202.46 driving minutes and 203 calendar minutes after 2c59bb8. eadc17c preserves the break when 270.4 minutes are split. Static speeds, absent driver history and incomplete tolls preclude verified navigation or profit. A geometry sample returned 146.49 km and 94 minutes remaining. A trusted trip snapshot and device replay are still required.
+
 ## Inventory
 
 Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. Original descriptions are minimum acceptance criteria. P1 core depends on P02 and corresponding package above. P2 expansion requires scope approval. Paths relative to apps/api/src are investigation anchors only. PARTIAL means evidence incomplete and may include missing behavior.
@@ -29,12 +39,12 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |ID|Module|Feature|Minimum acceptance|Priority|Status|Source area|
 |---|---|---|---|---|---|---|
 |1|01 Load Marketplace & Bidding|Yük ilanı oluşturma|Göndericinin yük, rota, tarih, ekipman ve yük bilgilerini ilan etmesi.|1|PARTIAL|marketplace-listings.ts|
-|2|01 Load Marketplace & Bidding|Yükleri listeleme ve filtreleme|Konum, tarih, araç tipi, yük tipi, ağırlık ve fiyatla arama.|1|PARTIAL|marketplace-listings.ts|
-|3|01 Load Marketplace & Bidding|Açık artırma / teklif usulü|Göndericinin bir yük için teklif toplaması.|1|PARTIAL|marketplace-bids.ts|
-|4|01 Load Marketplace & Bidding|Taşıyıcı teklifi verme|Taşıyıcının fiyat, müsaitlik ve şartlarla teklif sunması.|1|PARTIAL|marketplace-bids.ts|
+|2|01 Load Marketplace & Bidding|Yükleri listeleme ve filtreleme|Konum, tarih, araç tipi, yük tipi, ağırlık ve fiyatla arama.|1|VERIFIED|marketplace-listings.ts|
+|3|01 Load Marketplace & Bidding|Açık artırma / teklif usulü|Göndericinin bir yük için teklif toplaması.|1|VERIFIED|marketplace-bids.ts|
+|4|01 Load Marketplace & Bidding|Taşıyıcı teklifi verme|Taşıyıcının fiyat, müsaitlik ve şartlarla teklif sunması.|1|VERIFIED|marketplace-bids.ts|
 |5|01 Load Marketplace & Bidding|Teklif karşılaştırma|Göndericinin fiyat, süre, puan ve uygunluk karşılaştırması.|1|PARTIAL|marketplace-bids.ts|
 |6|01 Load Marketplace & Bidding|Taşıma talebi oluşturma|İlan açmadan belirli taşıyıcıya taşıma talebi gönderme.|1|PARTIAL|freight-listings.ts|
-|7|01 Load Marketplace & Bidding|Rezervasyon ve iş onayı|Tarafların taşıma koşullarını onaylayıp işi kesinleştirmesi.|1|PARTIAL|marketplace-bookings.ts|
+|7|01 Load Marketplace & Bidding|Rezervasyon ve iş onayı|Tarafların taşıma koşullarını onaylayıp işi kesinleştirmesi.|1|VERIFIED|marketplace-bookings.ts|
 |8|01 Load Marketplace & Bidding|Teklif ve fiyat geçmişi|Tekliflerin ve kabul/red kararlarının kaydı.|1|PARTIAL|marketplace-bids.ts|
 |9|01 Load Marketplace & Bidding|Taraflar arası mesajlaşma|Yük ve taşıma işi bağlamında iletişim.|1|PARTIAL|messaging|
 |10|01 Load Marketplace & Bidding|Yük durum takibi|İlanın teklif, onay, yükleme, taşıma ve teslim aşamaları.|1|PARTIAL|marketplace.ts|

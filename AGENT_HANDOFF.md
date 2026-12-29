@@ -6,15 +6,15 @@
 |---|---|
 | Aktif ajan | Codex |
 | Model | GPT-6 |
-| Aktif sprint | Skydive checkpoint |
+| Aktif sprint | Skydive release candidate, P02–P13 |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | 5edf9ae |
+| Son checkpoint commit'i | bd5893a |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-28T18:39:50+03:00 |
-| Görev durumu | REVIEW_REQUIRED |
+| Son güncelleme zamanı | 2026-12-29T05:39:00+03:00 |
+| Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
-| Sonraki görev | Check #91 protected checks and approval. Resolve #90 pricing locale and resume tracker. |
+| Sonraki görev | Follow docs/MASTER_COMPLETION_TRACKER.md from the 2026-12-29 pilot evidence. Check latest PR 91 checks and approval. Preserve unstaged HTTPS edits. Production NO-GO. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
