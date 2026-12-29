@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fixtureAccount } from './fixture-account';
@@ -123,11 +124,26 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   let trip = await post('/trips', { freightId: freight.id, vehicleId: vehicle.id, driverId: driver.id, trailerId: null,
     plannedPickup: date + 'T08:00:00Z', plannedDelivery: date + 'T17:00:00Z', requiredEquipment: null, note: null });
   for (const status of ['LOADING','IN_TRANSIT','DELIVERED','COMPLETED']) {
-    const response = await page.request.patch('/api/v1/trips/' + trip.id + '/status', { headers, data: { status, version: trip.version } });
+    const km = status === 'LOADING' ? 12000 : status === 'DELIVERED' ? 12100 : undefined;
+    const response = await page.request.patch('/api/v1/trips/' + trip.id + '/status', { headers, data: { status, version: trip.version, km } });
     expect(response.status()).toBe(200);
     trip = await response.json();
   }
   await sidebar('Seferler');
+  // The browser records both odometers seconds apart. Model two hours on this synthetic trip only.
+  const database = new URL(process.env.DATABASE_URL!);
+  expect(database.pathname).toBe('/freightos_test');
+  expect(['localhost', '127.0.0.1', '[::1]']).toContain(database.hostname);
+  const requireApi = createRequire(resolve('apps/api/package.json'));
+  const { PrismaClient } = requireApi('@prisma/client') as typeof import('../../apps/api/node_modules/@prisma/client');
+  const db = new PrismaClient();
+  try {
+    await db.trip.update({ where: { id: trip.id, organizationId }, data: {
+      startedAt: new Date(Date.parse(trip.deliveredAt) - 2 * 3600000),
+    } });
+  } finally {
+    await db.$disconnect();
+  }
   await page.getByRole('row').filter({ hasText: trip.reference }).getByRole('button', { name: 'Detaylar' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Finans analizi' }).click();
   await expect(page).toHaveURL(/financeTrip=/);
@@ -203,7 +219,18 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await expect(main.getByText('Mutabakat geçmişi (1)')).toBeVisible();
   await capture(page, 'estimate-actual');
   await capture(page, 'loss-making-trip', reconcile.locator('..'));
+  const overview = page.waitForResponse(r => r.url().endsWith('/finance/overview') && r.request().method() === 'GET');
   await tab('Genel Bakış');
+  expect(await (await overview).json()).toMatchObject({
+    totals: [{ costPerKm: '1.38', withDistance: 1 }],
+    fleet: [{ tripId: trip.id, vehicleId: vehicle.id, revenue: '40.00', cost: '138.00', profit: '-98.00' }],
+  });
+  await expect(main.getByText(/Maliyet \/ km.*1,38/)).toBeVisible();
+  await main.getByLabel('İnceleme ölçütü').selectOption('vehicle');
+  await main.getByRole('combobox', { name: 'Araç', exact: true }).selectOption(vehicle.plate);
+  const vehicleTrip = main.getByRole('row').filter({ hasText: trip.reference });
+  await expect(vehicleTrip).toContainText(vehicle.plate);
+  await expect(vehicleTrip).toContainText('-€0,98');
   await expect(main.getByText('Zararlı sefer', { exact: false })).toBeVisible();
   await main.getByLabel('İnceleme ölçütü').selectOption('customer');
   await main.getByRole('combobox',{name:'Müşteri',exact:true}).selectOption('Kurgusal müşteri 04');
