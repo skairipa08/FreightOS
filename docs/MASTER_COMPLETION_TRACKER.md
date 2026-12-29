@@ -7,7 +7,7 @@
 |Priority / package|Depends on|Status|Evidence and exit test|
 |---|---|---|---|
 P0 P00 / P11|inventory v2|PARTIAL|Below. Trace each criterion to a passing test and an authorized UI path before marking VERIFIED.
-P0 P01|P00|OWNER_REQUIRED|6bf6f53 ports #90 with pricing hydration, safe errors and legacy locale reads. 236 catalog keys checked, pricing reload and error tests passed. Independent code review resolved. 8851a87 and d3e60ca cover legacy language navigation, read-only preferences and first request after reload. Protected approval and remaining #87 scope comparison are open.
+P0 P01|P00|OWNER_REQUIRED|6bf6f53 ports #90. 236 catalog keys checked. 8851a87, d3e60ca and 8b8dbc5 cover legacy preferences, hydration and active-language feedback. #87 comparison below. Protected approval remains open.
 P0 P02|P00|BLOCKED_EXTERNAL|edd0c48, 3ece007, fc8f243. Targeted Semgrep checks cleared three partial parses and five network findings. aa58210 replaces Kratos role SQL composition with psycopg ClientCursor binding. A disposable PostgreSQL 17 cluster verified login with special characters, repeat setup and nonprivileged role flags. All 11 original paths rescanned with seven remaining findings and zero diagnostics. Require full release scan. After registry drift on e92ba95, two downloads matched SHA-256 cc8ced7631bc2386d210e78dd98c977c0e097c8a2a09cfdf999bc0ffc79e2d52. Independent comparison against 3be23ae776ff19410f26d1da6e3d6b765014238f45897f1e784f5886609738b6 found only rv_id, version_id and URL metadata changes in 18 rules. All 1,074 IDs, order, logic and severities are unchanged. Retest on 13 paths preserved the same seven matches and zero diagnostics. No rule files published. Offline Trivy DB 2026-12-25 reproduced 22 High matches across 13 CVEs on the pinned Caddy digest. Keep IND-31–39 originals, SBOM, provenance and recovery gates open.
 P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. 8cee9a8 compared five financial tables on a restored pilot test cluster. Replayed 20 documents and finance tests on the copy including credit, refunds, payment idempotency and concurrency. 271790c covers net versus gross totals and missing versus explicit zero tax (12 CPIE tests passed). 1637351 fixes same-day FX fixture collisions after restore without overwriting rates. A fresh copy of the prior test backup passed 29/29 CPIE, finance intelligence, founder analytics, billing and marketplace checks. Includes missing FX, historical payments and concurrent overpayment rejection.
 P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. 25 targeted consolidation/LD tests passed including missing costs. b33a92d verifies concurrent pending reservation rejection, one event and notice, withdrawn bid, reopened listing and blocked later confirmation. Post-confirmation cancellation remains separate.
@@ -22,6 +22,12 @@ P0 P13|P02|PARTIAL|Pilot PostGIS setup and test cluster restore passed. Launcher
 P0 P14|P01–P13|OWNER_REQUIRED|Run full acceptance once integrated. Require protected CI and independent review.
 P0 P15|P13,P14|PARTIAL|Seven identities seeded. SKY-02 created twice on a fresh pilot with one payment and quarantined PDF. No real transfer. Finance read 200, write 403, foreign tenant 404. Run 40-minute plan on isolated synthetic database and record evidence.
 
+## Review update · 2026-12-29
+
+- P01 · 8b8dbc5. Independent comparison covered the twelve #87 routes (nine current dynamic pages plus pricing, login and registration) and #90 transport, dialogs and language preferences. The current shell replaces the retired one. The first identity and onboarding requests now use saved preferences. Feedback uses translation keys, including invalid freight fields. All six pricing-locale browser cases and localization-tr-en passed. Protected approval remains open.
+- P02 · 4bf0b0f and 9eb3946 supersede the earlier seven findings. The pinned registry (cc8ced76…, 1,074 rules) scanned all four affected files with zero findings and zero diagnostics. All three JavaScript syntax checks, six glob checks and the nine-project frozen lockfile check passed. Review confirmed pnpm 10.34.10 across workspace, CI and image builds. A full release scan remains required.
+- Edge proxy · The offline Trivy report for the pinned Caddy image separates 13 Alpine and nine Go matches. Replacing only the base leaves Go dependencies. The [v2.11.9 module list](https://raw.githubusercontent.com/caddyserver/caddy/v2.11.9/go.mod) still includes go-jose/v3, x/net and compress. The report has no fixed version for go-jose/v3 CVE-2026-116587. Evaluate [NGINX with ACME](https://nginx.org/en/docs/http/ngx_http_acme_module.html) only on an isolated candidate with a scanned digest, SBOM and provenance. Require persistent certificate renewal, unprivileged read-only execution, TLS 1.2/1.3, existing security headers, private 404s, client address overwrite, size and timeout limits, compression, API and web forwarding and loopback health checks before considering replacement. No proxy changes or production clearance.
+
 ## Pilot evidence · 2026-12-29
 
 VERIFIED denotes the minimum inventory criterion in an isolated synthetic pilot only. No commercial marketplace, legal approval or release clearance follows. The PostgreSQL case in apps/api/test/marketplace.integration.test.ts and the two-account Playwright case in tests/backend/marketplace-workspace.spec.ts exercise the following paths.
@@ -34,7 +40,11 @@ VERIFIED denotes the minimum inventory criterion in an isolated synthetic pilot 
 
 ### Additional pilot criteria
 
-- Matching workflow ID 21. The carrier's private marketplace uses /matching/search with operational_fit by default and displays both urgency reasons. ranker.ts prioritizes imminent deadlines and pickups on equal primary scores within eligibility tiers before pagination. matching.unit.test.ts checks the exact 24-hour cutoff, imminent pickup, expiry and hard constraints. IDs 13–14 and 18–20 have domain coverage in the same suite. Keep separate API and browser evidence outstanding for those items.
+- IDs 62–63 · b54c105. documents.spec.ts uploaded invoice and waybill PDFs, rejected incomplete trip links and confirmed both saved trip IDs via case-insensitive archive search. The viewer's queries returned zero invoice items and zero total, one waybill and one total. Quarantine and financial access restrictions were preserved.
+- ID 19 · 5fe45b5 independently checks the score against the four weighted components in the 100-scenario invariant test. ID 69 covers directly posted costs including office expense. Automated overhead allocation is outside this evidence. ID 73 covers toll posting. apps/api/test/cpie.test.ts also covers bridge and tunnel charges and double-count protection.
+
+- IDs 13, 14, 19, 21 · b395837 and dad7787. The PostgreSQL matching integration and 15 matching unit tests passed. marketplace-workspace.spec.ts passed with two synthetic shippers on the EE–LV lane. The carrier saw positive equal fit scores for two loads at the exact 15,000 kg, 45 m³ and 16 pallet limits. The imminent deadline ranked first. Wrong vehicle type and excess capacity returned zero fit and explicit rejection reasons. No assumption of known road distance.
+- IDs 69, 71–73 · ea71092. finance.spec.ts passed against freightos_test. The finance user recorded fuel (42 EUR), toll (18), driver (30) and allowance (5) through the trip ledger. The API echoed the trip, amount and category. Including the other cost entries, reconciliation returned 40 EUR revenue less 138 EUR expenses, a loss of 98 EUR. The foreign organization received 404. This verifies manual posting, not provider import.
 
 Paired tests refer to apps/api/test and tests/backend respectively. The pilot uses synthetic payloads and local services throughout.
 
@@ -71,15 +81,15 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |10|01 Load Marketplace & Bidding|Yük durum takibi|İlanın teklif, onay, yükleme, taşıma ve teslim aşamaları.|1|PARTIAL|marketplace.ts|
 |11|01 Load Marketplace & Bidding|Tekrarlayan taşıma talepleri|Düzenli hatlar için periyodik iş oluşturma.|1|PARTIAL|recurring.ts|
 |12|01 Load Marketplace & Bidding|Yurt içi ve uluslararası yükler|Ülke, sınır geçişi ve taşıma türüne göre ilan.|1|PARTIAL|freight-listings.ts|
-|13|02 Smart Load & Vehicle Matching|Araç tipi eşleştirme|Yükün kamyon, çekici, tenteli, frigorifik vb. gereksinimleriyle eşleştirilmesi.|1|PARTIAL|matching.ts|
-|14|02 Smart Load & Vehicle Matching|Araç kapasitesi eşleştirme|Ağırlık, hacim, palet ve yükleme kapasitesine göre uygunluk.|1|PARTIAL|matching.ts|
+|13|02 Smart Load & Vehicle Matching|Araç tipi eşleştirme|Yükün kamyon, çekici, tenteli, frigorifik vb. gereksinimleriyle eşleştirilmesi.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
+|14|02 Smart Load & Vehicle Matching|Araç kapasitesi eşleştirme|Ağırlık, hacim, palet ve yükleme kapasitesine göre uygunluk.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
 |15|02 Smart Load & Vehicle Matching|Araç konumu eşleştirme|Yükleme noktasına yakın ve uygun araçları bulma.|1|PARTIAL|matching.ts|
 |16|02 Smart Load & Vehicle Matching|Yükleme / teslimat noktası uyumu|Araç ve yükün lokasyon/hat uyumunu kontrol etme.|1|PARTIAL|matching.ts|
 |17|02 Smart Load & Vehicle Matching|Teslimat zamanı uyumu|Teslimat penceresi ve tahmini varış süresini karşılaştırma.|1|PARTIAL|matching.ts|
 |18|02 Smart Load & Vehicle Matching|Sürücü ve araç müsaitliği|Takvim, vardiya ve mevcut işlere göre uygunluk.|1|PARTIAL|matching.ts|
-|19|02 Smart Load & Vehicle Matching|Akıllı yük-araç eşleştirme|Birden fazla kriteri puanlayarak eşleştirme.|1|PARTIAL|matching.ts|
+|19|02 Smart Load & Vehicle Matching|Akıllı yük-araç eşleştirme|Birden fazla kriteri puanlayarak eşleştirme.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
 |20|02 Smart Load & Vehicle Matching|Alternatif taşıyıcı önerileri|İlk eşleşme uygun değilse diğer seçenekleri sunma.|1|PARTIAL|matching.ts|
-|21|02 Smart Load & Vehicle Matching|Acil yük eşleştirme|Zaman hassasiyetli yükleri önceliklendirme.|1|PARTIAL|ranker.ts + matching.unit.test.ts, pending browser order check|
+|21|02 Smart Load & Vehicle Matching|Acil yük eşleştirme|Zaman hassasiyetli yükleri önceliklendirme.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
 |22|02 Smart Load & Vehicle Matching|Aynı rota üzerinde çoklu yük birleştirme|Birden fazla yükü kapasite ve zaman kısıtlarıyla birleştirme.|1|VERIFIED|manifest.ts|
 |23|03 Route & Empty-KM Optimization|Otomatik rota planlama|Başlangıç, varış ve ara duraklardan rota üretme.|1|PARTIAL|routing.ts|
 |24|03 Route & Empty-KM Optimization|Dönüş yükü bulma|Varış noktasından dönüş yönünde yük arama.|1|PARTIAL|matching-candidates.ts|
@@ -120,18 +130,18 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |59|06 Digital Documents & e-CMR|ePOD|Elektronik teslimat kanıtı.|1|VERIFIED|epod.ts|
 |60|06 Digital Documents & e-CMR|Teslimat fotoğrafları|Yük ve teslimat durumunun fotoğrafla belgelenmesi.|1|VERIFIED|epod.ts|
 |61|06 Digital Documents & e-CMR|İmza ve teslimat onayı|Teslim alan imzası ve teslim teyidi.|1|VERIFIED|epod.ts|
-|62|06 Digital Documents & e-CMR|Fatura / irsaliye yükleme|İlgili belgelerin sevkiyata eklenmesi.|1|PARTIAL|documents.ts|
-|63|06 Digital Documents & e-CMR|Belge arşivi|Belgelerin aranabilir ve erişim kontrollü saklanması.|1|PARTIAL|documents.ts|
+|62|06 Digital Documents & e-CMR|Fatura / irsaliye yükleme|İlgili belgelerin sevkiyata eklenmesi.|1|VERIFIED|b54c105 documents.spec.ts|
+|63|06 Digital Documents & e-CMR|Belge arşivi|Belgelerin aranabilir ve erişim kontrollü saklanması.|1|VERIFIED|b54c105 documents.spec.ts|
 |64|06 Digital Documents & e-CMR|OCR belge okuma|Belge alanlarının otomatik tanınması.|1|BLOCKED_EXTERNAL|extraction-provider.ts|
 |65|06 Digital Documents & e-CMR|Eksik belge uyarıları|Sevkiyat için gerekli belgelerin kontrolü.|1|PARTIAL|document-requirements.ts|
 |66|06 Digital Documents & e-CMR|Taşıma belgesi yönetimi|Sevkiyat belgelerinin süreç bazlı takibi.|1|PARTIAL|documents.ts|
 |67|06 Digital Documents & e-CMR|Müşteri / taşıyıcı belge paylaşımı|Yetkiye göre belge paylaşımı.|1|PARTIAL|documents.ts|
 |68|07 Finance & Profitability|Gelir-gider kaydı|Şirket ve sefer finans hareketleri.|1|VERIFIED|finance-actuals.ts|
-|69|07 Finance & Profitability|Sefer başına kâr|Gelir eksi doğrudan/dağıtılmış gider.|1|PARTIAL|finance-actuals.ts|
+|69|07 Finance & Profitability|Sefer başına kâr|Gelir eksi doğrudan/dağıtılmış gider.|1|VERIFIED|ea71092 finance.spec.ts|
 |70|07 Finance & Profitability|Kilometre başına maliyet|Araç veya filo bazında maliyet/km.|1|PARTIAL|finance-actuals.ts|
-|71|07 Finance & Profitability|Yakıt giderleri|Yakıt alımlarının sefer/araçla ilişkilendirilmesi.|1|PARTIAL|finance-actuals.ts|
-|72|07 Finance & Profitability|Sürücü maliyetleri|Ücret, harcırah ve ilgili işçilik giderleri.|1|PARTIAL|finance-actuals.ts|
-|73|07 Finance & Profitability|Toll giderleri|Otoyol, köprü, tünel ve geçiş giderleri.|1|PARTIAL|finance-actuals.ts|
+|71|07 Finance & Profitability|Yakıt giderleri|Yakıt alımlarının sefer/araçla ilişkilendirilmesi.|1|VERIFIED|ea71092 finance.spec.ts|
+|72|07 Finance & Profitability|Sürücü maliyetleri|Ücret, harcırah ve ilgili işçilik giderleri.|1|VERIFIED|ea71092 finance.spec.ts|
+|73|07 Finance & Profitability|Toll giderleri|Otoyol, köprü, tünel ve geçiş giderleri.|1|VERIFIED|ea71092 finance.spec.ts|
 |74|07 Finance & Profitability|Fatura ve ödeme takibi|Kesilen/gelen faturalar ve ödeme durumu.|1|PARTIAL|receivables.ts|
 |75|07 Finance & Profitability|Vadesi geçmiş alacak uyarıları|Tahsilat gecikmesi bildirimi.|1|PARTIAL|receivables.ts|
 |76|07 Finance & Profitability|Nakit akışı görünümü|Beklenen giriş/çıkış ve likidite.|1|PARTIAL|receivables.ts|

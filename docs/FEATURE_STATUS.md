@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## Skydive · 2026-12-29 · HOLD
+
+Matching prioritizes urgent loads within equal eligibility and primary sort results. Saved locale now applies to initial identity and onboarding calls. Account and freight feedback follows language changes. Seven targeted Semgrep findings cleared. See the [completion tracker](MASTER_COMPLETION_TRACKER.md) for acceptance scope and remaining release gates.
+
 ## Skydive follow-up · 2026-12-29 · NO-GO
 
 Pricing honors the active language even with read-only preferences. Admin CSV is unavailable until current filters and organization match the loaded data. No inventory promotion from fixture-only results.
