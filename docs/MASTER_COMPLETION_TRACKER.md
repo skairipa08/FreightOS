@@ -9,7 +9,7 @@
 P0 P00 / P11|inventory v2|PARTIAL|Below. Trace each criterion to a passing test and an authorized UI path before marking VERIFIED.
 P0 P01|P00|OWNER_REQUIRED|6bf6f53 ports #90 with pricing hydration, safe errors and legacy locale reads. 236 catalog keys checked, pricing reload and error tests passed. Independent code review resolved. Protected approval and full #87 scope comparison remain open.
 P0 P02|P00|BLOCKED_EXTERNAL|edd0c48, 3ece007, fc8f243. Targeted Semgrep checks cleared three partial parses and five network findings. Full scan required. Offline Trivy DB 2026-12-25 reproduced 22 High matches across 13 CVEs on the pinned Caddy digest. Keep IND-31–39 originals, SBOM, provenance and recovery gates open.
-P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. Reconcile partial refund, credit, gross/net, duplicate payment and concurrent replay after restore.
+P0 P03|P02|PARTIAL|finance-ledger, receivables, finance-fx. 8cee9a8 compared five financial tables on a restored pilot test cluster. Replayed 20 documents and finance tests on the copy including credit, refunds, payment idempotency and concurrency. Gross/net reconciliation remains open.
 P1 P04|P03,P05|PARTIAL|marketplace.integration, consolidation.unit. 25 targeted consolidation/LD tests passed including missing costs. Replay booking cancellation.
 P0 P05|P02|BLOCKED_EXTERNAL|ld05-06-dynamic-cpie.unit. Require licensed truck, toll, weather and traffic samples and field calibration.
 P1 P06|P02,P05|PARTIAL|operations.integration. Revoke driver access mid-trip and retry offline.
@@ -31,6 +31,20 @@ VERIFIED denotes the minimum inventory criterion in an isolated synthetic pilot 
 - ID 4 submits priced terms with pickup, delivery and expiry. The carrier can attach an incomplete private estimate without inventing total cost.
 - ID 7 exercises concurrent selection, stale versions, confirmation, immutable evidence and access to the private address after confirmation.
 - IDs 30, 31 and 48 remain partial. Local Valhalla 18077 returned 293.26 km on Silivri–Istanbul–Bursa, 202.46 driving minutes and 203 calendar minutes after 2c59bb8. eadc17c preserves the break when 270.4 minutes are split. Static speeds, absent driver history and incomplete tolls preclude verified navigation or profit. A geometry sample returned 146.49 km and 94 minutes remaining. A trusted trip snapshot and device replay are still required.
+
+### Additional pilot criteria
+
+Paired tests refer to apps/api/test and tests/backend respectively. The pilot uses synthetic payloads and local services throughout.
+
+- ID 22 — consolidation.unit and consolidation.integration with consolidation.spec. Two consignments on one vehicle, concurrent capacity checks, fixed slots, unloading order, custody and completion. No live route optimality claim.
+- ID 34 — operations.integration and operations.spec. Register and read a vehicle, reject duplicates and deny cross-company reads.
+- ID 42 — the same cases assign a driver and powered vehicle to a trip. Concurrent conflicting assignments yield one winner.
+- ID 53 — documents.integration and documents.spec lines 562–610. Partial delivery is visible, driver and prices are redacted, revoked link fails.
+- ID 58 — the same pair covers CMR creation from trip, issue, amendment and signature isolation. Operational documents only, no qualified signing.
+- IDs 59, 60, 61 — documents.spec lines 492–529 submits partial delivery with a photo, recipient and drawn signature. documents.integration verifies refusal and consent controls. Unverified POD leaves trip status unchanged.
+- IDs 68 and 78 — finance.integration and finance.spec lines 149–204. Record actual expenses and income by trip, check loss and reconciliation history, deny foreign reads.
+- ID 104 — accounts.integration and accounts.spec lines 164–188. Invitation, acceptance, role change and removal. Browser case passed separately after initial timeout.
+- ID 117 — finance.integration and finance.spec lines 88–141. Missing costs keep profit unknown, then a complete scenario persists and displays the expense total. No live provider acceptance.
 
 ## Inventory
 
@@ -59,7 +73,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |19|02 Smart Load & Vehicle Matching|Akıllı yük-araç eşleştirme|Birden fazla kriteri puanlayarak eşleştirme.|1|PARTIAL|matching.ts|
 |20|02 Smart Load & Vehicle Matching|Alternatif taşıyıcı önerileri|İlk eşleşme uygun değilse diğer seçenekleri sunma.|1|PARTIAL|matching.ts|
 |21|02 Smart Load & Vehicle Matching|Acil yük eşleştirme|Zaman hassasiyetli yükleri önceliklendirme.|1|PARTIAL|matching.ts|
-|22|02 Smart Load & Vehicle Matching|Aynı rota üzerinde çoklu yük birleştirme|Birden fazla yükü kapasite ve zaman kısıtlarıyla birleştirme.|1|PARTIAL|manifest.ts|
+|22|02 Smart Load & Vehicle Matching|Aynı rota üzerinde çoklu yük birleştirme|Birden fazla yükü kapasite ve zaman kısıtlarıyla birleştirme.|1|VERIFIED|manifest.ts|
 |23|03 Route & Empty-KM Optimization|Otomatik rota planlama|Başlangıç, varış ve ara duraklardan rota üretme.|1|PARTIAL|routing.ts|
 |24|03 Route & Empty-KM Optimization|Dönüş yükü bulma|Varış noktasından dönüş yönünde yük arama.|1|PARTIAL|matching-candidates.ts|
 |25|03 Route & Empty-KM Optimization|Boş kilometre azaltma|Boş seyir mesafesini azaltan yük/rota önerileri.|1|PARTIAL|matching-candidates.ts|
@@ -71,7 +85,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |31|03 Route & Empty-KM Optimization|Sürüş ve dinlenme süresine uygun planlama|Sürücü çalışma/dinlenme kurallarını rota planına katma.|1|PARTIAL|routing.ts|
 |32|03 Route & Empty-KM Optimization|Alternatif rota önerileri|Süre, ücret ve mesafe açısından seçenekler.|1|PARTIAL|routing.ts|
 |33|03 Route & Empty-KM Optimization|Rota kârlılığı|Rota bazında gelir ve tahmini gider karşılaştırması.|1|PARTIAL|manifest-ranking.ts|
-|34|04 Fleet & Vehicle Management|Araç kayıtları|Filo araçlarının temel bilgilerinin tutulması.|1|PARTIAL|vehicles.ts|
+|34|04 Fleet & Vehicle Management|Araç kayıtları|Filo araçlarının temel bilgilerinin tutulması.|1|VERIFIED|vehicles.ts|
 |35|04 Fleet & Vehicle Management|Araç belgeleri|Ruhsat, sigorta, muayene ve diğer evrakların saklanması.|1|PARTIAL|vehicles.ts|
 |36|04 Fleet & Vehicle Management|Bakım ve servis takvimi|Periyodik bakım ve servis planı.|1|PARTIAL|vehicles.ts|
 |37|04 Fleet & Vehicle Management|Muayene / sigorta hatırlatmaları|Son tarih ve yenileme bildirimleri.|1|PARTIAL|vehicles.ts|
@@ -79,7 +93,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |39|04 Fleet & Vehicle Management|Yakıt tüketimi takibi|Litre, mesafe ve ortalama tüketim.|1|PARTIAL|vehicles.ts|
 |40|04 Fleet & Vehicle Management|Araç gelir-gider kaydı|Araç bazında gelir ve masraf.|1|PARTIAL|finance-fleet.ts|
 |41|04 Fleet & Vehicle Management|Filo performans raporları|Araç kullanım, maliyet ve verimlilik metrikleri.|1|PARTIAL|finance-fleet.ts|
-|42|04 Fleet & Vehicle Management|Sürücü-araç ataması|Sürücülerin araçlarla eşleştirilmesi.|1|PARTIAL|drivers.ts|
+|42|04 Fleet & Vehicle Management|Sürücü-araç ataması|Sürücülerin araçlarla eşleştirilmesi.|1|VERIFIED|drivers.ts|
 |43|04 Fleet & Vehicle Management|Araç müsaitlik takvimi|Araçların boş, işte, bakımda durumları.|1|PARTIAL|vehicles.ts|
 |44|04 Fleet & Vehicle Management|Filo kapasite yönetimi|Toplam kullanılabilir araç/kapasite görünümü.|1|PARTIAL|vehicles.ts|
 |45|04 Fleet & Vehicle Management|Arıza ve bakım geçmişi|Arıza, onarım, parça ve servis geçmişi.|1|PARTIAL|vehicles.ts|
@@ -90,22 +104,22 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |50|05 GPS & Shipment Tracking|Yükleme / boşaltma durumları|Operasyon adımlarının sürücü tarafından güncellenmesi.|1|PARTIAL|trips.ts|
 |51|05 GPS & Shipment Tracking|Bekleme süresi takibi|Yükleme ve boşaltma noktalarındaki bekleme süresi.|1|PARTIAL|trips.ts|
 |52|05 GPS & Shipment Tracking|Geofence bildirimleri|Belirlenen alana giriş/çıkış bildirimi.|1|PARTIAL|trip-location.ts|
-|53|05 GPS & Shipment Tracking|Müşteri takip bağlantısı|Müşteriye sınırlı ve güvenli takip linki.|1|PARTIAL|trips.ts|
+|53|05 GPS & Shipment Tracking|Müşteri takip bağlantısı|Müşteriye sınırlı ve güvenli takip linki.|1|VERIFIED|trips.ts|
 |54|05 GPS & Shipment Tracking|Teslimat öncesi bildirim|Tahmini varıştan önce bilgilendirme.|1|PARTIAL|trips.ts|
 |55|05 GPS & Shipment Tracking|Gecikme uyarıları|ETA değişimi ve gecikme riskinin bildirilmesi.|1|PARTIAL|trips.ts|
 |56|05 GPS & Shipment Tracking|Sevkiyat geçmişi|Tamamlanan taşıma kayıtları.|1|PARTIAL|driver-portal.ts|
 |57|05 GPS & Shipment Tracking|Sürücü uygulaması durum güncellemeleri|Sürücünün tek dokunuşla durum bildirmesi.|1|PARTIAL|driver-portal.ts|
-|58|06 Digital Documents & e-CMR|Dijital CMR|Taşıma belgesinin dijital oluşturulması/yönetimi.|1|PARTIAL|cmr.ts|
-|59|06 Digital Documents & e-CMR|ePOD|Elektronik teslimat kanıtı.|1|PARTIAL|epod.ts|
-|60|06 Digital Documents & e-CMR|Teslimat fotoğrafları|Yük ve teslimat durumunun fotoğrafla belgelenmesi.|1|PARTIAL|epod.ts|
-|61|06 Digital Documents & e-CMR|İmza ve teslimat onayı|Teslim alan imzası ve teslim teyidi.|1|PARTIAL|epod.ts|
+|58|06 Digital Documents & e-CMR|Dijital CMR|Taşıma belgesinin dijital oluşturulması/yönetimi.|1|VERIFIED|cmr.ts|
+|59|06 Digital Documents & e-CMR|ePOD|Elektronik teslimat kanıtı.|1|VERIFIED|epod.ts|
+|60|06 Digital Documents & e-CMR|Teslimat fotoğrafları|Yük ve teslimat durumunun fotoğrafla belgelenmesi.|1|VERIFIED|epod.ts|
+|61|06 Digital Documents & e-CMR|İmza ve teslimat onayı|Teslim alan imzası ve teslim teyidi.|1|VERIFIED|epod.ts|
 |62|06 Digital Documents & e-CMR|Fatura / irsaliye yükleme|İlgili belgelerin sevkiyata eklenmesi.|1|PARTIAL|documents.ts|
 |63|06 Digital Documents & e-CMR|Belge arşivi|Belgelerin aranabilir ve erişim kontrollü saklanması.|1|PARTIAL|documents.ts|
 |64|06 Digital Documents & e-CMR|OCR belge okuma|Belge alanlarının otomatik tanınması.|1|BLOCKED_EXTERNAL|extraction-provider.ts|
 |65|06 Digital Documents & e-CMR|Eksik belge uyarıları|Sevkiyat için gerekli belgelerin kontrolü.|1|PARTIAL|document-requirements.ts|
 |66|06 Digital Documents & e-CMR|Taşıma belgesi yönetimi|Sevkiyat belgelerinin süreç bazlı takibi.|1|PARTIAL|documents.ts|
 |67|06 Digital Documents & e-CMR|Müşteri / taşıyıcı belge paylaşımı|Yetkiye göre belge paylaşımı.|1|PARTIAL|documents.ts|
-|68|07 Finance & Profitability|Gelir-gider kaydı|Şirket ve sefer finans hareketleri.|1|PARTIAL|finance-actuals.ts|
+|68|07 Finance & Profitability|Gelir-gider kaydı|Şirket ve sefer finans hareketleri.|1|VERIFIED|finance-actuals.ts|
 |69|07 Finance & Profitability|Sefer başına kâr|Gelir eksi doğrudan/dağıtılmış gider.|1|PARTIAL|finance-actuals.ts|
 |70|07 Finance & Profitability|Kilometre başına maliyet|Araç veya filo bazında maliyet/km.|1|PARTIAL|finance-actuals.ts|
 |71|07 Finance & Profitability|Yakıt giderleri|Yakıt alımlarının sefer/araçla ilişkilendirilmesi.|1|PARTIAL|finance-actuals.ts|
@@ -115,7 +129,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |75|07 Finance & Profitability|Vadesi geçmiş alacak uyarıları|Tahsilat gecikmesi bildirimi.|1|PARTIAL|receivables.ts|
 |76|07 Finance & Profitability|Nakit akışı görünümü|Beklenen giriş/çıkış ve likidite.|1|PARTIAL|receivables.ts|
 |77|07 Finance & Profitability|Araç kârlılığı|Araç bazında dönemsel kâr.|1|PARTIAL|finance-fleet.ts|
-|78|07 Finance & Profitability|Sefer kârlılığı|Tek bir taşımanın gelir-gider analizi.|1|PARTIAL|finance.ts|
+|78|07 Finance & Profitability|Sefer kârlılığı|Tek bir taşımanın gelir-gider analizi.|1|VERIFIED|finance.ts|
 |79|07 Finance & Profitability|Aylık/yıllık finans raporları|Dönemsel finansal raporlama.|1|PARTIAL|finance.ts|
 |80|07 Finance & Profitability|Fatura OCR veri çıkarımı|Fatura kalemlerinin otomatik okunması.|1|BLOCKED_EXTERNAL|finance.ts|
 |81|07 Finance & Profitability|Finansal risk göstergeleri|Gecikme, marj ve tahsilat riski sinyalleri.|1|PARTIAL|finance.ts|
@@ -141,7 +155,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |101|09 Driver & Vehicle Marketplace|Araç kiralama ilanları|Araç/treyler kiralama ilanları.|1|PARTIAL|driver-marketplace.ts|
 |102|09 Driver & Vehicle Marketplace|Araç/filo kapasitesi paylaşımı|Atıl kapasiteyi başka işletmelere açma.|1|PARTIAL|driver-marketplace.ts|
 |103|09 Driver & Vehicle Marketplace|Sürücü performans geçmişi|İş geçmişi ve doğrulanmış performans.|1|PARTIAL|driver-marketplace.ts|
-|104|10 Enterprise Logistics & Integrations|Çoklu kullanıcı ve rol yetkileri|Kullanıcı bazlı erişim ve yetki yönetimi.|1|PARTIAL|authorization.ts|
+|104|10 Enterprise Logistics & Integrations|Çoklu kullanıcı ve rol yetkileri|Kullanıcı bazlı erişim ve yetki yönetimi.|1|VERIFIED|authorization.ts|
 |105|10 Enterprise Logistics & Integrations|Şirket/şube yönetimi|Birden fazla şube ve tüzel yapı yönetimi.|1|PARTIAL|organization-management.ts|
 |106|10 Enterprise Logistics & Integrations|Departman bazlı erişim|Operasyon, finans ve yönetim ayrımı.|1|PARTIAL|organization-management.ts|
 |107|10 Enterprise Logistics & Integrations|Çoklu filo yönetimi|Birden fazla filonun tek panelden yönetimi.|1|PARTIAL|organization-management.ts|
@@ -154,7 +168,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |114|10 Enterprise Logistics & Integrations|Audit log and activity history|Kullanıcı işlemlerinin, kritik değişikliklerin ve erişim hareketlerinin denetlenebilir kaydı.|1|PARTIAL|audit-logs.ts|
 |115|11 AI & Advanced Optimization|Akıllı fiyatlama|Piyasa, rota ve kapasiteye göre fiyat önerisi.|1|PARTIAL|re-intelligence.ts|
 |116|11 AI & Advanced Optimization|Talep tahmini|Hat/bölge bazında yük talebi tahmini.|1|PARTIAL|re-intelligence.ts|
-|117|11 AI & Advanced Optimization|Taşıma maliyeti tahmini|Sefer giderlerini önceden tahmin etme.|1|PARTIAL|cpie.ts|
+|117|11 AI & Advanced Optimization|Taşıma maliyeti tahmini|Sefer giderlerini önceden tahmin etme.|1|VERIFIED|cpie.ts|
 |118|11 AI & Advanced Optimization|Yük/araç eşleştirme optimizasyonu|Çok kriterli eşleştirme optimizasyonu.|1|PARTIAL|matching.ts|
 |119|11 AI & Advanced Optimization|Anomali/gecikme tespiti|Operasyon sapmalarını erken belirleme.|1|PARTIAL|ops-assistant.ts|
 |120|11 AI & Advanced Optimization|Otomatik belge sınıflandırma|Belgeleri tür ve içeriklerine göre ayırma.|1|PARTIAL|extraction-provider.ts|
