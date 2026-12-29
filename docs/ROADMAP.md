@@ -1,5 +1,9 @@
 # Yol haritası
 
+## 2026-12-30 · Skydive
+
+Prioritize the remaining [core workflows](MASTER_COMPLETION_TRACKER.md), including dispatch, route availability, accounting and enterprise controls. Keep driver availability ranges and job offers open. Obtain protected review and complete the timed role walkthrough on the integrated revision before release.
+
 ## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
 
 Reconcile localization after approval and close the outstanding security and acceptance gates.

@@ -1,5 +1,9 @@
 # Release checkpoint · 2026-12-28 · NO-GO
 
+## 2026-12-30 · Interim update · NO-GO
+
+The seven original Semgrep findings cleared in the pinned targeted scan. Caddy image findings remain open. No proxy replacement or production change was applied. Localization comparison and targeted language tests are recorded under P01. PR #91 passed all three checks on 1109a1c. The independent driver review led to partner visibility enforcement in fdab345. Two DRV-01 tests and a PostgreSQL browser scenario passed. Current acceptance evidence and unresolved work are in the [tracker](MASTER_COMPLETION_TRACKER.md). Protected review and the timed Skydive walkthrough remain outstanding.
+
 ## Skydive follow-up · 2026-12-29 · NO-GO
 
 The isolated Kratos role check passed. Seven Semgrep findings remain across the original files. CPIE, billing, marketplace, four pricing scenarios and three admin export regressions passed locally through 9bf4834. Local HTTPS edits remain outside the candidate. A restored test database initially failed one of 29 cases on duplicate FX setup. After 1637351 all 29 passed on a fresh restore. See the tracker for outstanding gates.

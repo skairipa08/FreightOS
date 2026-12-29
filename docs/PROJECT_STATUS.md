@@ -1,5 +1,9 @@
 # FreightOS project status
 
+## Skydive · 2026-12-30 · NO-GO
+
+PR #91 targets main. All three checks passed on 1109a1c. Later work needs its own checks and protected approval. The [tracker](MASTER_COMPLETION_TRACKER.md) separates pilot acceptance from production availability. Local HTTPS work stays outside the candidate.
+
 ## Skydive follow-up · 2026-12-29 · NO-GO
 
 Follow-up through b453619 covers Kratos role creation, locale fallback, reservation rejection, accounting and stale export prevention. Production remains blocked. See [pilot evidence](MASTER_COMPLETION_TRACKER.md).

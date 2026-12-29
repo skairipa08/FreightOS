@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-30 · Skydive
+
+Configure recurring schedules and country pairs, reject unknown zones and remove the preset approval rate.
+
+Require explicit driver choice, consent, matching credentials and partner visibility. Clear stale compliance results and identify overdue renewals. Add browser coverage for direct requests, bid history, documents, vehicle capacity, per-kilometre costs and invoice aging. Preserve missing distances as unavailable.
+
 ## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
 
 Provision PostGIS for isolated pilots, verify recovery membership links and clean up failed setup.

@@ -2,6 +2,8 @@
 
 ## Skydive · 2026-12-30 · HOLD
 
+Recurring templates support bounded daily, weekly, fortnightly and monthly lanes. Short months can skip a selected day. Explicit approval creates a draft. Publication still requires a valid CPIE snapshot.
+
 The pilot now filters consenting drivers by location, experience, qualifications and availability. Applications require a specific qualified driver. Only shared profiles may apply to verified partner jobs. Date ranges and job offers remain partial. Vehicle costs, capacity transitions, document renewal, private bids and receivables have additional PostgreSQL browser evidence.
 
 Matching prioritizes urgent loads within equal eligibility and primary sort results. Saved locale now applies to initial identity and onboarding calls. Account and freight feedback follows language changes. Seven targeted Semgrep findings cleared. See the [completion tracker](MASTER_COMPLETION_TRACKER.md) for acceptance scope and remaining release gates.

@@ -9,12 +9,12 @@
 | Aktif sprint | Skydive release candidate, P02–P13 |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | fdab345 |
+| Son checkpoint commit'i | 482d22a |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-30T00:08:00+03:00 |
+| Son güncelleme zamanı | 2026-12-30T00:13:01+03:00 |
 | Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
-| Sonraki görev | Continue recurring loads and core workflows. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
+| Sonraki görev | Continue grouped core workflows in MASTER_COMPLETION_TRACKER. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1241,3 +1241,7 @@ Resumed 24cbe75. Reviewed matching, pnpm, tooling, localization, finance and doc
 ## 2026-12-30T00:08:00+03:00 · Skydive · IN_PROGRESS
 
 Through fdab345, core counts are 46 verified, 72 partial and three externally blocked. See tracker for individual workflow evidence. Independent review identified a tenant-only profile disclosure risk. API and selector now enforce partner visibility, two unit tests and driver-profiles.spec.ts passed. Restarted only the isolated test cluster on 58472 after session interruption. PR 91 passed CI at 1109a1c. New head needs CI and protected review.
+
+## 2026-12-30T00:13:01+03:00 · Skydive · IN_PROGRESS
+
+482d22a covers recurring lanes, five unit tests and a browser pass including the reviewed monthly warning. One fixture timed out during launcher startup, then passed unchanged. Pilot restarted on 3000/3001 with isolated clusters 58471/58472. Ready and map tiles passed. Docker engine unavailable, Valhalla UNAVAILABLE. P15 has not started. See tracker for 71 partial rows. No merge or deployment.
