@@ -273,7 +273,8 @@ const messages = {
 } as const;
 type Copy = Record<keyof typeof messages.tr | keyof typeof presentationCopy.tr, string>;
 const changeEvent = 'freightos-account-language';
-function readLocale(fallback: Locale): Locale {
+let volatileLocale: Locale | undefined;
+function persistedLocale(): Locale | undefined {
   for (const key of ['freightos-account-language', 'freightos-language']) {
     try {
       const value = localStorage.getItem(key);
@@ -285,14 +286,19 @@ function readLocale(fallback: Locale): Locale {
       .find(item => item.startsWith('freightos-language='))?.slice('freightos-language='.length);
     if (value === 'tr' || value === 'en' || value === 'de') return value;
   } catch { /* Browser policy may block both persistence mechanisms. */ }
-  return fallback;
+  return undefined;
 }
 function subscribe(callback: () => void) {
   window.addEventListener(changeEvent, callback);
-  window.addEventListener('storage', callback);
+  function syncPreference(event: StorageEvent) {
+    if (event.key !== null && event.key !== changeEvent && event.key !== 'freightos-language') return;
+    volatileLocale = undefined;
+    callback();
+  }
+  window.addEventListener('storage', syncPreference);
   return () => {
     window.removeEventListener(changeEvent, callback);
-    window.removeEventListener('storage', callback);
+    window.removeEventListener('storage', syncPreference);
   };
 }
 export function setAccountLocale(locale: Locale) {
@@ -301,10 +307,12 @@ export function setAccountLocale(locale: Locale) {
   try {
     document.cookie = `freightos-language=${locale}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
   } catch { /* Storage remains the primary source. */ }
+  // Read-only browser profiles can silently discard writes. Keep this tab usable.
+  volatileLocale = persistedLocale() === locale ? undefined : locale;
   window.dispatchEvent(new Event(changeEvent));
 }
 export function useAccountLocale(fallback: Locale = 'tr') {
-  const locale = useSyncExternalStore<Locale>(subscribe, () => readLocale(fallback), () => fallback);
+  const locale = useSyncExternalStore<Locale>(subscribe, () => volatileLocale ?? persistedLocale() ?? fallback, () => fallback);
   return { locale, t: { ...messages.tr, ...presentationCopy.tr, ...messages[locale], ...presentationCopy[locale] } satisfies Copy };
 }
 export function AccountLanguage({ fallback, override }: { fallback?: Locale; override?: Locale }) {
