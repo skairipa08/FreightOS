@@ -70,6 +70,23 @@ test('pilot ilanından eşzamanlı rezervasyona ve özel sefere PostgreSQL akı�
   const filtered = await http.get(market + '/listings?sort=price&currency=EUR&minPrice=1150&originCountry=TR').set(c.headers).expect(200);
   assert.ok(filtered.body.items.some((row: { id: string }) => row.id === id));
   await http.get(market + '/listings?sort=price').set(c.headers).expect(400);
+  const exact = {
+    originCity: 'Bursa', destinationCity: 'Berlin', pickupOn: day(4), vehicleType: 'RIGID',
+    category: 'Palet', minWeight: '8000', maxWeight: '8000', currency: 'EUR', minPrice: '1200', maxPrice: '1200',
+  };
+  const matches = async (override: Record<string, string>) => {
+    const response = await http.get(market + '/listings').query({ ...exact, ...override }).set(c.headers).expect(200);
+    return response.body.items.some((row: { id: string }) => row.id === id);
+  };
+  assert.equal(await matches({}), true);
+  for (const [field, value] of Object.entries({
+    originCity: 'Ankara', destinationCity: 'Hamburg', pickupOn: day(5), category: 'Koli', vehicleType: 'TRACTOR',
+    minWeight: '8001', maxWeight: '7999', minPrice: '1201', maxPrice: '1199', currency: 'USD',
+  })) {
+    const range: Record<string, string> = field.endsWith('Weight') ? { minWeight: '1', maxWeight: '9000' }
+      : field.endsWith('Price') ? { minPrice: '1', maxPrice: '1500' } : {};
+    assert.equal(await matches({ ...range, [field]: value }), false, field);
+  }
   await http.patch(market + '/listings/' + id + '/saved').set(b.headers).send({ saved: true }).expect(200);
   const save = await http.get(market + '/listings?view=saved').set(b.headers).expect(200);
   assert.ok(save.body.items.some((row: { id: string }) => row.id === id));
