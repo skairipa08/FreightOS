@@ -244,8 +244,11 @@ export function FounderAnalyticsView({
     }
   };
 
+  const currentReport = data && effectiveOrgId && !orgsEmpty && !errorCode && loadedKey === currentRequestKey
+    && !isWaitingForCustomDates && !isInvalidCustomRange && data.currency === currency;
+  const canExport = currentReport && data.monthlyTrends.length > 0;
   const handleExportTrendsCsv = () => {
-    if (!data) return;
+    if (!canExport) return;
     downloadCsv(
       `freightos-founder-analytics-${data.currency}-${data.comparisonBasis.dateFrom}_${data.comparisonBasis.dateTo}.csv`,
       ['Dönem', 'ParaBirimi', 'Gelir', 'Gider', 'NetFaaliyet', 'NakitGiris', 'NakitCikis', 'NetNakit', 'KapanisNakit', 'YeniKayit', 'DogrulanmisUye', 'MAU', 'YeniKurum'],
@@ -379,7 +382,7 @@ export function FounderAnalyticsView({
                 ))}
               </select>
             )}
-            <button className="fa-btn" type="button" onClick={handleExportTrendsCsv} disabled={!data || data.monthlyTrends.length === 0}>
+            <button className="fa-btn" type="button" onClick={handleExportTrendsCsv} disabled={!canExport}>
               <Download size={13} /> CSV
             </button>
             <button className="fa-btn primary" type="button" onClick={handleRefresh} disabled={isFetching}>
@@ -459,7 +462,7 @@ export function FounderAnalyticsView({
             </button>
           )}
           <span className="fa-freshness">
-            {data && !isStaleForCurrentFilters
+            {currentReport
               ? `Güncel: ${data.asOf.slice(0, 19).replace('T', ' ')} UTC`
               : isFetching
                 ? 'Yükleniyor...'
@@ -498,7 +501,7 @@ export function FounderAnalyticsView({
           </div>
         )}
 
-        {data && !isFetching && !isStaleForCurrentFilters && !isWaitingForCustomDates && !isInvalidCustomRange && !errorCode && (
+        {currentReport && (
           <>
             {data.dataStatus === 'NO_DATA' ? (
               <div className="fa-banner nodata" role="status">
