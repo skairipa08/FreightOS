@@ -59,3 +59,23 @@ test('pricing language can change when preference storage is read-only', async (
   await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
   await expect.poll(() => languages.at(-1)).toBe('tr');
 });
+
+test('writable cookie wins over stale read-only storage after a language change', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'freightos-account-language';
+    localStorage.setItem(key, 'en');
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) throw new DOMException('Full', 'QuotaExceededError');
+      write.call(this, name, value);
+    };
+  });
+  await page.goto('/pricing');
+  await page.getByRole('button', { name: 'Türkçe', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+  const firstRequest = page.waitForRequest('**/api/v1/billing/pricing');
+  await page.reload();
+  expect((await firstRequest).headers()['accept-language']).toBe('tr');
+  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});

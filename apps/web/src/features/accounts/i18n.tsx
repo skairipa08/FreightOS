@@ -275,18 +275,22 @@ type Copy = Record<keyof typeof messages.tr | keyof typeof presentationCopy.tr, 
 const changeEvent = 'freightos-account-language';
 let volatileLocale: Locale | undefined;
 function persistedLocale(): Locale | undefined {
-  for (const key of ['freightos-account-language', 'freightos-language']) {
+  let cookie: Locale | undefined;
+  try {
+    const cookies = document.cookie.split(';').map(item => item.trim());
+    const value = cookies.find(item => item.startsWith('freightos-language='))?.slice('freightos-language='.length);
+    if (value === 'tr' || value === 'en' || value === 'de') {
+      cookie = value;
+      if (cookies.includes('freightos-language-override=' + value)) return value;
+    }
+  } catch { /* Storage may still be readable. */ }
+  for (const key of [changeEvent, 'freightos-language']) {
     try {
       const value = localStorage.getItem(key);
       if (value === 'tr' || value === 'en' || value === 'de') return value;
     } catch { break; }
   }
-  try {
-    const value = document.cookie.split(';').map(item => item.trim())
-      .find(item => item.startsWith('freightos-language='))?.slice('freightos-language='.length);
-    if (value === 'tr' || value === 'en' || value === 'de') return value;
-  } catch { /* Browser policy may block both persistence mechanisms. */ }
-  return undefined;
+  return cookie;
 }
 function subscribe(callback: () => void) {
   window.addEventListener(changeEvent, callback);
@@ -302,10 +306,17 @@ function subscribe(callback: () => void) {
   };
 }
 export function setAccountLocale(locale: Locale) {
-  try { localStorage.setItem('freightos-account-language', locale); }
+  let stored = false;
+  try {
+    localStorage.setItem(changeEvent, locale);
+    stored = localStorage.getItem(changeEvent) === locale;
+  }
   catch { /* Try the language preference cookie below. */ }
   try {
-    document.cookie = `freightos-language=${locale}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+    const attributes = `Path=/; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+    document.cookie = `freightos-language=${locale}; Max-Age=31536000; ${attributes}`;
+    // A failed write can leave a stale but readable value ahead of the cookie.
+    document.cookie = `freightos-language-override=${stored ? '' : locale}; Max-Age=${stored ? 0 : 31536000}; ${attributes}`;
   } catch { /* Storage remains the primary source. */ }
   // Read-only browser profiles can silently discard writes. Keep this tab usable.
   volatileLocale = persistedLocale() === locale ? undefined : locale;
