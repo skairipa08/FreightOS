@@ -40,6 +40,15 @@ VERIFIED denotes the minimum inventory criterion in an isolated synthetic pilot 
 
 ### Additional pilot criteria
 
+- IDs 74–76 · e3315f4. finance-center.spec.ts passed both its payment history and separate liquidity cases. A 125 EUR invoice seven days overdue appeared in alerts. The 30-day projection included 800 EUR in receivables and 350 EUR in payables. The 45-day liability was excluded and realized cash stayed zero. The other case covers partial payment, reversal and accountant read-only access.
+
+- ID 44 · f26b8c8. operations.spec.ts verified three assets, two available and one in maintenance. The fleet dashboard showed 18,400 kg from the available rigid truck. The trailer and maintenance van were excluded. While the truck was on a trip the API reported no known available payload, then restored it on completion.
+
+- IDs 35, 37, 65, 66 · 2ba73a6 and 95d6365. documents.spec.ts created three vehicle rules and found missing registration, inspection and insurance documents. Quick upload prefilled the correct vehicle. Only exact synthetic PDF bytes received clean fixture responses. All three rows showed seven days left at transport and enabled renewal. Changing the vehicle cleared the previous result. The same test issued, signed and amended a trip CMR without inheriting the prior revision's signature. In-app reminders only.
+- IDs 40 and 70 · 2797a19. finance.spec.ts linked the vehicle and trip to 40 EUR income and 138 EUR cost, selected the plate and checked −0.98 EUR/km profit. A test-only two-hour interval for odometer readings 12000–12100 produced 1.38 EUR/km fleet cost. Before applying that interval the near-instant test trip correctly returned null for implausible speed.
+
+- IDs 1, 6, 8 · 09665ac. The authenticated shipper completed the three-step editor for Bursa–Ankara with equipment, dates and a named carrier. The recipient saw the direct request and an unrelated organization received 404. On Bursa–Lyon, the shipper saw both 1,750 and 1,720 EUR revisions, authors and the accepted revision. marketplace.integration.test.ts also confirmed rejection of the losing bid. ID 12 remains open for explicit border crossing evidence.
+
 - IDs 62–63 · b54c105. documents.spec.ts uploaded invoice and waybill PDFs, rejected incomplete trip links and confirmed both saved trip IDs via case-insensitive archive search. The viewer's queries returned zero invoice items and zero total, one waybill and one total. Quarantine and financial access restrictions were preserved.
 - ID 19 · 5fe45b5 independently checks the score against the four weighted components in the 100-scenario invariant test. ID 69 covers directly posted costs including office expense. Automated overhead allocation is outside this evidence. ID 73 covers toll posting. apps/api/test/cpie.test.ts also covers bridge and tunnel charges and double-count protection.
 
@@ -69,14 +78,14 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 
 |ID|Module|Feature|Minimum acceptance|Priority|Status|Source area|
 |---|---|---|---|---|---|---|
-|1|01 Load Marketplace & Bidding|Yük ilanı oluşturma|Göndericinin yük, rota, tarih, ekipman ve yük bilgilerini ilan etmesi.|1|PARTIAL|marketplace-listings.ts|
+|1|01 Load Marketplace & Bidding|Yük ilanı oluşturma|Göndericinin yük, rota, tarih, ekipman ve yük bilgilerini ilan etmesi.|1|VERIFIED|09665ac marketplace-workspace.spec.ts|
 |2|01 Load Marketplace & Bidding|Yükleri listeleme ve filtreleme|Konum, tarih, araç tipi, yük tipi, ağırlık ve fiyatla arama.|1|VERIFIED|marketplace-listings.ts|
 |3|01 Load Marketplace & Bidding|Açık artırma / teklif usulü|Göndericinin bir yük için teklif toplaması.|1|VERIFIED|marketplace-bids.ts|
 |4|01 Load Marketplace & Bidding|Taşıyıcı teklifi verme|Taşıyıcının fiyat, müsaitlik ve şartlarla teklif sunması.|1|VERIFIED|marketplace-bids.ts|
 |5|01 Load Marketplace & Bidding|Teklif karşılaştırma|Göndericinin fiyat, süre, puan ve uygunluk karşılaştırması.|1|PARTIAL|marketplace-bids.ts|
-|6|01 Load Marketplace & Bidding|Taşıma talebi oluşturma|İlan açmadan belirli taşıyıcıya taşıma talebi gönderme.|1|PARTIAL|freight-listings.ts|
+|6|01 Load Marketplace & Bidding|Taşıma talebi oluşturma|İlan açmadan belirli taşıyıcıya taşıma talebi gönderme.|1|VERIFIED|09665ac marketplace-workspace.spec.ts|
 |7|01 Load Marketplace & Bidding|Rezervasyon ve iş onayı|Tarafların taşıma koşullarını onaylayıp işi kesinleştirmesi.|1|VERIFIED|marketplace-bookings.ts|
-|8|01 Load Marketplace & Bidding|Teklif ve fiyat geçmişi|Tekliflerin ve kabul/red kararlarının kaydı.|1|PARTIAL|marketplace-bids.ts|
+|8|01 Load Marketplace & Bidding|Teklif ve fiyat geçmişi|Tekliflerin ve kabul/red kararlarının kaydı.|1|VERIFIED|09665ac marketplace-workspace.spec.ts|
 |9|01 Load Marketplace & Bidding|Taraflar arası mesajlaşma|Yük ve taşıma işi bağlamında iletişim.|1|VERIFIED|messaging|
 |10|01 Load Marketplace & Bidding|Yük durum takibi|İlanın teklif, onay, yükleme, taşıma ve teslim aşamaları.|1|PARTIAL|marketplace.ts|
 |11|01 Load Marketplace & Bidding|Tekrarlayan taşıma talepleri|Düzenli hatlar için periyodik iş oluşturma.|1|PARTIAL|recurring.ts|
@@ -103,16 +112,16 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |32|03 Route & Empty-KM Optimization|Alternatif rota önerileri|Süre, ücret ve mesafe açısından seçenekler.|1|PARTIAL|routing.ts|
 |33|03 Route & Empty-KM Optimization|Rota kârlılığı|Rota bazında gelir ve tahmini gider karşılaştırması.|1|PARTIAL|manifest-ranking.ts|
 |34|04 Fleet & Vehicle Management|Araç kayıtları|Filo araçlarının temel bilgilerinin tutulması.|1|VERIFIED|vehicles.ts|
-|35|04 Fleet & Vehicle Management|Araç belgeleri|Ruhsat, sigorta, muayene ve diğer evrakların saklanması.|1|PARTIAL|vehicles.ts|
+|35|04 Fleet & Vehicle Management|Araç belgeleri|Ruhsat, sigorta, muayene ve diğer evrakların saklanması.|1|VERIFIED|2ba73a6 + 95d6365 documents.spec.ts|
 |36|04 Fleet & Vehicle Management|Bakım ve servis takvimi|Periyodik bakım ve servis planı.|1|PARTIAL|vehicles.ts|
-|37|04 Fleet & Vehicle Management|Muayene / sigorta hatırlatmaları|Son tarih ve yenileme bildirimleri.|1|PARTIAL|vehicles.ts|
+|37|04 Fleet & Vehicle Management|Muayene / sigorta hatırlatmaları|Son tarih ve yenileme bildirimleri.|1|VERIFIED|2ba73a6 + 95d6365 documents.spec.ts|
 |38|04 Fleet & Vehicle Management|Kilometre takibi|Araç kilometre geçmişi.|1|VERIFIED|vehicles.ts|
 |39|04 Fleet & Vehicle Management|Yakıt tüketimi takibi|Litre, mesafe ve ortalama tüketim.|1|PARTIAL|vehicles.ts|
-|40|04 Fleet & Vehicle Management|Araç gelir-gider kaydı|Araç bazında gelir ve masraf.|1|PARTIAL|finance-fleet.ts|
+|40|04 Fleet & Vehicle Management|Araç gelir-gider kaydı|Araç bazında gelir ve masraf.|1|VERIFIED|2797a19 finance.spec.ts|
 |41|04 Fleet & Vehicle Management|Filo performans raporları|Araç kullanım, maliyet ve verimlilik metrikleri.|1|PARTIAL|finance-fleet.ts|
 |42|04 Fleet & Vehicle Management|Sürücü-araç ataması|Sürücülerin araçlarla eşleştirilmesi.|1|VERIFIED|drivers.ts|
 |43|04 Fleet & Vehicle Management|Araç müsaitlik takvimi|Araçların boş, işte, bakımda durumları.|1|PARTIAL|vehicles.ts|
-|44|04 Fleet & Vehicle Management|Filo kapasite yönetimi|Toplam kullanılabilir araç/kapasite görünümü.|1|PARTIAL|vehicles.ts|
+|44|04 Fleet & Vehicle Management|Filo kapasite yönetimi|Toplam kullanılabilir araç/kapasite görünümü.|1|VERIFIED|f26b8c8 operations.spec.ts|
 |45|04 Fleet & Vehicle Management|Arıza ve bakım geçmişi|Arıza, onarım, parça ve servis geçmişi.|1|PARTIAL|vehicles.ts|
 |46|05 GPS & Shipment Tracking|Canlı araç konumu|Yetkili filo kullanıcılarının araç konumunu görmesi.|1|PARTIAL|trip-location.ts|
 |47|05 GPS & Shipment Tracking|Harita üzerinde takip|Araç ve sevkiyatın haritada gösterilmesi.|1|PARTIAL|trip-location.ts|
@@ -133,18 +142,18 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |62|06 Digital Documents & e-CMR|Fatura / irsaliye yükleme|İlgili belgelerin sevkiyata eklenmesi.|1|VERIFIED|b54c105 documents.spec.ts|
 |63|06 Digital Documents & e-CMR|Belge arşivi|Belgelerin aranabilir ve erişim kontrollü saklanması.|1|VERIFIED|b54c105 documents.spec.ts|
 |64|06 Digital Documents & e-CMR|OCR belge okuma|Belge alanlarının otomatik tanınması.|1|BLOCKED_EXTERNAL|extraction-provider.ts|
-|65|06 Digital Documents & e-CMR|Eksik belge uyarıları|Sevkiyat için gerekli belgelerin kontrolü.|1|PARTIAL|document-requirements.ts|
-|66|06 Digital Documents & e-CMR|Taşıma belgesi yönetimi|Sevkiyat belgelerinin süreç bazlı takibi.|1|PARTIAL|documents.ts|
+|65|06 Digital Documents & e-CMR|Eksik belge uyarıları|Sevkiyat için gerekli belgelerin kontrolü.|1|VERIFIED|2ba73a6 + 95d6365 documents.spec.ts|
+|66|06 Digital Documents & e-CMR|Taşıma belgesi yönetimi|Sevkiyat belgelerinin süreç bazlı takibi.|1|VERIFIED|2ba73a6 + 95d6365 documents.spec.ts|
 |67|06 Digital Documents & e-CMR|Müşteri / taşıyıcı belge paylaşımı|Yetkiye göre belge paylaşımı.|1|PARTIAL|documents.ts|
 |68|07 Finance & Profitability|Gelir-gider kaydı|Şirket ve sefer finans hareketleri.|1|VERIFIED|finance-actuals.ts|
 |69|07 Finance & Profitability|Sefer başına kâr|Gelir eksi doğrudan/dağıtılmış gider.|1|VERIFIED|ea71092 finance.spec.ts|
-|70|07 Finance & Profitability|Kilometre başına maliyet|Araç veya filo bazında maliyet/km.|1|PARTIAL|finance-actuals.ts|
+|70|07 Finance & Profitability|Kilometre başına maliyet|Araç veya filo bazında maliyet/km.|1|VERIFIED|2797a19 finance.spec.ts|
 |71|07 Finance & Profitability|Yakıt giderleri|Yakıt alımlarının sefer/araçla ilişkilendirilmesi.|1|VERIFIED|ea71092 finance.spec.ts|
 |72|07 Finance & Profitability|Sürücü maliyetleri|Ücret, harcırah ve ilgili işçilik giderleri.|1|VERIFIED|ea71092 finance.spec.ts|
 |73|07 Finance & Profitability|Toll giderleri|Otoyol, köprü, tünel ve geçiş giderleri.|1|VERIFIED|ea71092 finance.spec.ts|
-|74|07 Finance & Profitability|Fatura ve ödeme takibi|Kesilen/gelen faturalar ve ödeme durumu.|1|PARTIAL|receivables.ts|
-|75|07 Finance & Profitability|Vadesi geçmiş alacak uyarıları|Tahsilat gecikmesi bildirimi.|1|PARTIAL|receivables.ts|
-|76|07 Finance & Profitability|Nakit akışı görünümü|Beklenen giriş/çıkış ve likidite.|1|PARTIAL|receivables.ts|
+|74|07 Finance & Profitability|Fatura ve ödeme takibi|Kesilen/gelen faturalar ve ödeme durumu.|1|VERIFIED|e3315f4 finance-center.spec.ts|
+|75|07 Finance & Profitability|Vadesi geçmiş alacak uyarıları|Tahsilat gecikmesi bildirimi.|1|VERIFIED|e3315f4 finance-center.spec.ts|
+|76|07 Finance & Profitability|Nakit akışı görünümü|Beklenen giriş/çıkış ve likidite.|1|VERIFIED|e3315f4 finance-center.spec.ts|
 |77|07 Finance & Profitability|Araç kârlılığı|Araç bazında dönemsel kâr.|1|PARTIAL|finance-fleet.ts|
 |78|07 Finance & Profitability|Sefer kârlılığı|Tek bir taşımanın gelir-gider analizi.|1|VERIFIED|finance.ts|
 |79|07 Finance & Profitability|Aylık/yıllık finans raporları|Dönemsel finansal raporlama.|1|PARTIAL|finance.ts|
@@ -162,11 +171,11 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |91|08 Trust, Verification & Risk|Şüpheli hesap/işlem tespiti|Anormal davranışların işaretlenmesi.|1|PARTIAL|trust-security.ts|
 |92|08 Trust, Verification & Risk|Dolandırıcılık risk göstergeleri|Ödeme ve taraf davranışlarına ilişkin risk sinyalleri.|1|PARTIAL|trust-security.ts|
 |93|08 Trust, Verification & Risk|Ödeme güvenliği ve uyuşmazlık yönetimi|İtiraz, kanıt ve çözüm süreci.|1|PARTIAL|wait-disputes.ts|
-|94|09 Driver & Vehicle Marketplace|Sürücü ilanları|İş arayan sürücü profilleri.|1|PARTIAL|driver-marketplace.ts|
-|95|09 Driver & Vehicle Marketplace|Sürücü arama ve filtreleme|Ehliyet, deneyim, konum ve müsaitlik filtresi.|1|PARTIAL|driver-marketplace.ts|
-|96|09 Driver & Vehicle Marketplace|Sürücü deneyim/ehliyet bilgisi|Yetkinlik ve belge bilgilerinin tutulması.|1|PARTIAL|driver-marketplace.ts|
+|94|09 Driver & Vehicle Marketplace|Sürücü ilanları|İş arayan sürücü profilleri.|1|VERIFIED|a8a8f45 + fdab345 driver-profiles.spec.ts passed with PostgreSQL. Pilot-only opt-in, stored credentials and experience, city/license/years/date filters, explicit qualified application and revocation. Two DRV-01 unit tests cover partner visibility and missing qualifications.|
+|95|09 Driver & Vehicle Marketplace|Sürücü arama ve filtreleme|Ehliyet, deneyim, konum ve müsaitlik filtresi.|1|VERIFIED|a8a8f45 + fdab345 driver-profiles.spec.ts passed with PostgreSQL. Pilot-only opt-in, stored credentials and experience, city/license/years/date filters, explicit qualified application and revocation. Two DRV-01 unit tests cover partner visibility and missing qualifications.|
+|96|09 Driver & Vehicle Marketplace|Sürücü deneyim/ehliyet bilgisi|Yetkinlik ve belge bilgilerinin tutulması.|1|VERIFIED|a8a8f45 + fdab345 driver-profiles.spec.ts passed with PostgreSQL. Pilot-only opt-in, stored credentials and experience, city/license/years/date filters, explicit qualified application and revocation. Two DRV-01 unit tests cover partner visibility and missing qualifications.|
 |97|09 Driver & Vehicle Marketplace|Sürücü müsaitlik takvimi|İşe uygun zaman aralıkları.|1|PARTIAL|driver-marketplace.ts|
-|98|09 Driver & Vehicle Marketplace|Sürücü-şirket eşleştirme|İşveren ve sürücü eşleştirmesi.|1|PARTIAL|driver-marketplace.ts|
+|98|09 Driver & Vehicle Marketplace|Sürücü-şirket eşleştirme|İşveren ve sürücü eşleştirmesi.|1|VERIFIED|a8a8f45 + fdab345 driver-profiles.spec.ts passed with PostgreSQL. Pilot-only opt-in, stored credentials and experience, city/license/years/date filters, explicit qualified application and revocation. Two DRV-01 unit tests cover partner visibility and missing qualifications.|
 |99|09 Driver & Vehicle Marketplace|İş başvurusu ve teklifleri|İş ilanına başvuru/iş teklifi akışı.|1|PARTIAL|driver-marketplace.ts|
 |100|09 Driver & Vehicle Marketplace|Geçici sürücü bulma|Kısa süreli veya acil sürücü ihtiyacı.|1|PARTIAL|driver-marketplace.ts|
 |101|09 Driver & Vehicle Marketplace|Araç kiralama ilanları|Araç/treyler kiralama ilanları.|1|PARTIAL|driver-marketplace.ts|

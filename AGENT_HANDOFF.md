@@ -9,12 +9,12 @@
 | Aktif sprint | Skydive release candidate, P02–P13 |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | 24cbe75 |
+| Son checkpoint commit'i | fdab345 |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-29T11:39:10+03:00 |
+| Son güncelleme zamanı | 2026-12-30T00:08:00+03:00 |
 | Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
-| Sonraki görev | Matching workflow and release follow-up. PR 91 passed quality, security and offline at 24cbe75. Approval pending. Preserve unstaged HTTPS edits. Production NO-GO. |
+| Sonraki görev | Continue recurring loads and core workflows. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1233,3 +1233,11 @@ Base 8e5e817. Inventory a3a0b43, pilot ed8cf5b, setup failure handling 44fc6e8. 
 ## 2026-12-28T18:39:50+03:00 · Skydive QA · REVIEW_REQUIRED
 
 PR #91 initial CI passed on fe41377. Scanner LF fix b2623ad, reproducible SKY-02 5edf9ae, local QA 55 routes and 37 assertions passed. Pilot active on 3000 and 3001. Do not stop unrelated processes. Updated head requires new CI and independent approval. NO-GO.
+
+## 2026-12-29T16:11:00+03:00 · Skydive · IN_PROGRESS
+
+Resumed 24cbe75. Reviewed matching, pnpm, tooling, localization, finance and document changes. See docs/MASTER_COMPLETION_TRACKER.md for acceptance evidence. Seven Semgrep findings cleared in a pinned targeted scan. PR #91 advanced to 1109a1c. Domestic direct request and history passed at 09665ac. Backend tests use isolated freightos_test with web 3102 and API 3301. The workstation's pilot and HTTPS edits remain separate. No deployment or merge.
+
+## 2026-12-30T00:08:00+03:00 · Skydive · IN_PROGRESS
+
+Through fdab345, core counts are 46 verified, 72 partial and three externally blocked. See tracker for individual workflow evidence. Independent review identified a tenant-only profile disclosure risk. API and selector now enforce partner visibility, two unit tests and driver-profiles.spec.ts passed. Restarted only the isolated test cluster on 58472 after session interruption. PR 91 passed CI at 1109a1c. New head needs CI and protected review.
