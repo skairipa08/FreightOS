@@ -271,6 +271,12 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     }
     await expect(cards.filter({ hasText: prefix + ' Tip' })).toContainText('Araç kategorisi ilanın');
     for (const index of [2, 3]) await expect(cards.nth(index).locator('.matching-score-box strong')).toHaveText('0.0 / 100');
+    await carrier.getByText('Dönüş yükleri', { exact: true }).click();
+    await carrier.getByLabel('Dönüş hedef ülkesi (ISO)').fill('LV');
+    await carrier.getByLabel('Dönüş hedef şehri').fill('Riga');
+    const backhaul = carrier.locator('.return-compact').filter({ hasText: prefix + ' Normal' });
+    await expect(backhaul).toContainText('Hedef şehirle tam uyumlu');
+    await expect(backhaul).toContainText('Sapma karayolu mesafesi yok');
 
     await page.goto('/private-workspace?organization=' + shipperId + '&view=marketListings');
     await page.getByRole('button', { name: 'Yeni ilan', exact: true }).click();

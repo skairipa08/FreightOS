@@ -45,6 +45,12 @@ import { LiveDataModule } from './live-data/controller';
 import { LiveDataService } from './live-data/service';
 import { RoutingModule, RoutingService } from './routing';
 
+function sharedScenario(input: MatchingSearchInput | ReturnLoadSearchInput) {
+  if (input.syntheticScenarioDistance) return input.syntheticScenarioDistance;
+  if (input.manualLoadedKm === undefined && input.manualEmptyKm === undefined) return undefined;
+  return { loadedKm: input.manualLoadedKm, emptyKm: input.manualEmptyKm };
+}
+
 function normalizeCity(v: string | null | undefined): string {
   return (v ?? '').trim().toLocaleLowerCase('en-US');
 }
@@ -52,6 +58,7 @@ function normalizeCity(v: string | null | undefined): string {
 function resolveCandidateDistance(
   entries: readonly CandidateRoadDistanceInput[],
   params: {
+    departureCity: string | null | undefined;
     listing: MatchingListingInput;
     vehicle: MatchingVehicleInput;
     trailer: MatchingVehicleInput | null;
@@ -62,7 +69,7 @@ function resolveCandidateDistance(
     if (entry.listingId !== listing.id || entry.listingVersion !== listing.version) return false;
     if (entry.vehicleId !== undefined && entry.vehicleId !== vehicle.id) return false;
     if (entry.trailerId !== undefined && (entry.trailerId ?? null) !== (trailer?.id ?? null)) return false;
-    if (entry.originCity !== undefined && normalizeCity(entry.originCity) !== normalizeCity(vehicle.lastKnownCity)) return false;
+    if (entry.originCity !== undefined && normalizeCity(entry.originCity) !== normalizeCity(params.departureCity)) return false;
     if (entry.pickupCity !== undefined && normalizeCity(entry.pickupCity) !== normalizeCity(listing.terms.originCity)) return false;
     if (entry.deliveryCity !== undefined && normalizeCity(entry.deliveryCity) !== normalizeCity(listing.terms.destinationCity)) return false;
     return true;
@@ -292,6 +299,7 @@ export class MatchingService {
         eligibleCandidatesCount += 1;
 
         const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+          departureCity: startCity,
           listing,
           vehicle: selectedVehicle,
           trailer: selectedTrailer,
@@ -360,14 +368,7 @@ export class MatchingService {
     let alternativesMs = 0;
 
     // Single shared manual distance MUST NOT be broadcast across different routes as real comparable economics
-    const sharedSynthetic = input.syntheticScenarioDistance
-      ?? (input.manualLoadedKm !== undefined || input.manualEmptyKm !== undefined
-        ? {
-            loadedKm: input.manualLoadedKm ?? '0',
-            emptyKm: input.manualEmptyKm ?? '0',
-            label: 'SHARED_LEGACY_SCENARIO',
-          }
-        : undefined);
+    const sharedSynthetic = sharedScenario(input);
 
     const departureLocation = input.manualLocation ?? (selectedVehicle.lastKnownCity ? {
       city: selectedVehicle.lastKnownCity, country: selectedVehicle.lastKnownCountry,
@@ -379,6 +380,7 @@ export class MatchingService {
 
     for (const listing of batch.listings) {
       const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+        departureCity: departureLocation?.city,
         listing,
         vehicle: selectedVehicle,
         trailer: selectedTrailer,
@@ -397,7 +399,7 @@ export class MatchingService {
       const effectiveEmptyKm =
         tomtom?.emptyKm ?? scopedDist?.emptyKm
         ?? (selectedRouteAlt ? selectedRouteAlt.emptyDistanceKm.toFixed(2) : undefined)
-        ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
+        ?? sharedSynthetic?.emptyKm;
       const effectiveDriveHours = tomtom?.driveHours ?? (selectedRouteAlt ? (selectedRouteAlt.totalDrivingMinutes / 60).toFixed(2) : undefined);
       // AUD-35: Use actual reported compliance wait + non-embedded traffic delay without inventing a 120-min fallback.
       const effectiveWaitHours = resolveRouteWaitHours(selectedRouteAlt);
@@ -874,6 +876,7 @@ export class MatchingService {
 
       for (const listing of batch.listings) {
         const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+          departureCity: baselineOriginCity,
           listing,
           vehicle,
           trailer,
@@ -920,18 +923,12 @@ export class MatchingService {
       }
     }
 
-    const sharedSynthetic = input.syntheticScenarioDistance
-      ?? (input.manualLoadedKm !== undefined || input.manualEmptyKm !== undefined
-        ? {
-            loadedKm: input.manualLoadedKm ?? '0',
-            emptyKm: input.manualEmptyKm ?? '0',
-            label: 'SHARED_LEGACY_SCENARIO',
-          }
-        : undefined);
+    const sharedSynthetic = sharedScenario(input);
 
     const results: ReturnLoadCandidate[] = [];
     for (const listing of batch.listings) {
       const scopedDist = resolveCandidateDistance(input.candidateDistances, {
+        departureCity: baselineOriginCity,
         listing,
         vehicle,
         trailer,
@@ -946,7 +943,7 @@ export class MatchingService {
         ?? sharedSynthetic?.loadedKm;
       const effectiveEmptyKm = scopedDist?.emptyKm
         ?? (selectedRouteAlt ? selectedRouteAlt.emptyDistanceKm.toFixed(2) : undefined)
-        ?? (sharedSynthetic && input.manualEmptyKm !== undefined ? sharedSynthetic.emptyKm : sharedSynthetic ? input.syntheticScenarioDistance?.emptyKm : undefined);
+        ?? sharedSynthetic?.emptyKm;
       const effectivePostEmptyKm = scopedDist?.postEmptyKm ?? input.returnPostEmptyKm;
       const effectiveDriveHours = selectedRouteAlt ? (selectedRouteAlt.totalDrivingMinutes / 60).toFixed(2) : undefined;
       const effectiveWaitHours = resolveRouteWaitHours(selectedRouteAlt);
