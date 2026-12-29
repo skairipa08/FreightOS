@@ -389,7 +389,10 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     await compliance.getByLabel('Planned Transport Date').fill(new Date(planned).toISOString().slice(0, 10));
     await evaluate.click();
     for (const [, label] of certificates) {
-      await expect(pilotRules.filter({ hasText: label })).toContainText('Expiring Soon');
+      const renewal = pilotRules.filter({ hasText: label });
+      await expect(renewal).toContainText('Expiring Soon');
+      await expect(renewal).toContainText('Days at transport date: 7');
+      await expect(renewal.getByRole('button', { name: 'Upload New Document' })).toBeEnabled();
     }
     await vehicleChoice.selectOption('');
     await expect(compliance.getByRole('heading', { name: 'Compliance Evaluation' })).toHaveCount(0);
