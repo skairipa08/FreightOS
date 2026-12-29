@@ -4,6 +4,7 @@ import { syntheticP02 } from '@freightos/cpie';
 import type { CostInput, Exchange, Source } from '@freightos/contracts';
 import {
   DEFAULT_MATCHING_WEIGHTS,
+  computeUrgency,
   evaluateCandidatePair,
   evaluateEligibility,
   evaluateReturnLoadCandidate,
@@ -358,6 +359,25 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
     });
     assert.equal(unauthDirect.status, 'INELIGIBLE');
     assert.ok(unauthDirect.reasons.some(r => r.code === 'UNAUTHORIZED_DIRECT_REQUEST'));
+  });
+
+  it('prioritizes equally fitting loads by exact urgency', () => {
+    const pickup = { ...makeListing().terms.pickup, start: '2026-12-15T10:00:00.001Z' };
+    assert.equal(computeUrgency(makeListing({ terms: { pickup } }), NOW_ISO).reason, 'PICKUP_SOON');
+    const candidate = (deadline: string, suffix: string) => evaluateCandidatePair({
+      listing: makeListing({ id: '40000000-0000-4000-8000-0000000000' + suffix, terms: { deadline } }),
+      vehicle: makeTractor(), trailer: makeTrailer(), driver: makeDriver(), openTrips: [],
+      options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG },
+    });
+    const later = candidate('2026-12-16T10:00:00.001Z', '11');
+    const boundary = candidate('2026-12-16T10:00:00.000Z', '12');
+    const imminent = candidate('2026-12-15T10:00:00.001Z', '13');
+    assert.equal(later.urgency.urgent, false);
+    assert.equal(boundary.urgency.urgent, true);
+    assert.equal(imminent.urgency.urgent, true);
+    assert.equal(candidate(NOW_ISO, '14').urgency.urgent, false);
+    const ranked = rankCandidates({ candidates: [later, boundary, imminent], sortBy: 'operational_fit', includeConditional: true });
+    assert.deepEqual(ranked.items.map(item => item.listing.id), [imminent, boundary, later].map(item => item.listing.id));
   });
 
   it('never allows high profit or urgency to override hard constraints', () => {

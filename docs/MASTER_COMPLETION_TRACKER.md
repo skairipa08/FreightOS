@@ -34,6 +34,8 @@ VERIFIED denotes the minimum inventory criterion in an isolated synthetic pilot 
 
 ### Additional pilot criteria
 
+- Matching workflow ID 21. The carrier's private marketplace uses /matching/search with operational_fit by default and displays both urgency reasons. ranker.ts prioritizes imminent deadlines and pickups on equal primary scores within eligibility tiers before pagination. matching.unit.test.ts checks the exact 24-hour cutoff, imminent pickup, expiry and hard constraints. IDs 13–14 and 18–20 have domain coverage in the same suite. Keep separate API and browser evidence outstanding for those items.
+
 Paired tests refer to apps/api/test and tests/backend respectively. The pilot uses synthetic payloads and local services throughout.
 
 - ID 9 — marketplace.integration rejects foreign conversation reads and checks idempotency. marketplace-workspace.spec lines 214–221 sends a booking message and receives a shipper notice.
@@ -77,7 +79,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |18|02 Smart Load & Vehicle Matching|Sürücü ve araç müsaitliği|Takvim, vardiya ve mevcut işlere göre uygunluk.|1|PARTIAL|matching.ts|
 |19|02 Smart Load & Vehicle Matching|Akıllı yük-araç eşleştirme|Birden fazla kriteri puanlayarak eşleştirme.|1|PARTIAL|matching.ts|
 |20|02 Smart Load & Vehicle Matching|Alternatif taşıyıcı önerileri|İlk eşleşme uygun değilse diğer seçenekleri sunma.|1|PARTIAL|matching.ts|
-|21|02 Smart Load & Vehicle Matching|Acil yük eşleştirme|Zaman hassasiyetli yükleri önceliklendirme.|1|PARTIAL|matching.ts|
+|21|02 Smart Load & Vehicle Matching|Acil yük eşleştirme|Zaman hassasiyetli yükleri önceliklendirme.|1|PARTIAL|ranker.ts + matching.unit.test.ts, pending browser order check|
 |22|02 Smart Load & Vehicle Matching|Aynı rota üzerinde çoklu yük birleştirme|Birden fazla yükü kapasite ve zaman kısıtlarıyla birleştirme.|1|VERIFIED|manifest.ts|
 |23|03 Route & Empty-KM Optimization|Otomatik rota planlama|Başlangıç, varış ve ara duraklardan rota üretme.|1|PARTIAL|routing.ts|
 |24|03 Route & Empty-KM Optimization|Dönüş yükü bulma|Varış noktasından dönüş yönünde yük arama.|1|PARTIAL|matching-candidates.ts|

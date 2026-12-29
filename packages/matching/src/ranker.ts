@@ -46,10 +46,12 @@ export function computeUrgency(listing: MatchingListingInput, nowIso: string): M
   const hoursToDeadline = Number.isFinite(deadlineMs) ? Number(((deadlineMs - nowMs) / 3_600_000).toFixed(1)) : null;
   const hoursToPickup = Number.isFinite(pickupMs) ? Number(((pickupMs - nowMs) / 3_600_000).toFixed(1)) : null;
 
-  if (hoursToDeadline !== null && hoursToDeadline > 0 && hoursToDeadline <= 24) {
+  // Rounded display hours lose precision at both ends of the urgency window.
+  const dueSoon = (time: number) => time > nowMs && time - nowMs <= 86_400_000;
+  if (dueSoon(deadlineMs)) {
     return { urgent: true, reason: 'DEADLINE_SOON', hoursToDeadline, hoursToPickup };
   }
-  if (hoursToPickup !== null && hoursToPickup > 0 && hoursToPickup <= 24) {
+  if (dueSoon(pickupMs)) {
     return { urgent: true, reason: 'PICKUP_SOON', hoursToDeadline, hoursToPickup };
   }
   return { urgent: false, reason: null, hoursToDeadline, hoursToPickup };
@@ -338,6 +340,13 @@ export function compareCandidates(a: MatchingCandidate, b: MatchingCandidate, so
   if (primaryDiff !== 0) return primaryDiff;
 
   // 3. Deterministic tie-breakers
+  if (a.urgency.urgent !== b.urgency.urgent) return a.urgency.urgent ? -1 : 1;
+  if (a.urgency.urgent && b.urgency.urgent) {
+    const due = (candidate: MatchingCandidate) => Date.parse(candidate.urgency.reason === 'DEADLINE_SOON'
+      ? candidate.listing.terms.deadline : candidate.listing.terms.pickup.start);
+    const urgencyDiff = due(a) - due(b);
+    if (urgencyDiff !== 0) return urgencyDiff;
+  }
   if (b.operationalFit.score0To100 !== a.operationalFit.score0To100) {
     return b.operationalFit.score0To100 - a.operationalFit.score0To100;
   }
