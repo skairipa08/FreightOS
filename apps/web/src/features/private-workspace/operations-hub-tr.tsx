@@ -10,6 +10,24 @@ interface OrgOption {
   role: string;
 }
 
+function emptyTemplate() {
+  return {
+    templateKind: 'ROUTE' as 'LOAD' | 'ROUTE',
+    title: '',
+    originCity: '',
+    originCountry: '',
+    destinationCity: '',
+    destinationCountry: '',
+    cargoLabel: '',
+    weightKg: '',
+    pickupTimeHm: '08:00',
+    timeZone: 'Europe/Istanbul',
+    startDate: '',
+    endDate: '',
+    frequency: 'WEEKLY' as 'DAILY' | 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY',
+  };
+}
+
 interface RecurringRow {
   id: string;
   templateKind?: 'LOAD' | 'ROUTE';
@@ -187,22 +205,9 @@ export function OperationsHubTr() {
   const [recurring, setRecurring] = useState<RecurringRow[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [occurrences, setOccurrences] = useState<OccurrenceRow[]>([]);
-  const [approveRate, setApproveRate] = useState('45000.00');
+  const [approveRate, setApproveRate] = useState('');
   const [publishSnapshotId, setPublishSnapshotId] = useState('');
-  const [tplForm, setTplForm] = useState({
-    templateKind: 'ROUTE' as 'LOAD' | 'ROUTE',
-    title: '',
-    originCity: 'Istanbul',
-    originCountry: 'TR',
-    destinationCity: 'Berlin',
-    destinationCountry: 'DE',
-    cargoLabel: 'Paletli Yük',
-    weightKg: 18000,
-    pickupTimeHm: '08:00',
-    timeZone: 'Europe/Istanbul',
-    startDate: '2026-12-22',
-    frequency: 'WEEKLY' as 'DAILY' | 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY',
-  });
+  const [tplForm, setTplForm] = useState(emptyTemplate);
   const [editingTpl, setEditingTpl] = useState<{ id: string; version: number; title: string } | null>(null);
 
   const [driverProfiles, setDriverProfiles] = useState<DriverProfileRow[]>([]);
@@ -280,6 +285,9 @@ export function OperationsHubTr() {
     activeOrgRef.current = nextOrgId;
     setOrganizationId(nextOrgId);
     setRecurring([]);
+    setTplForm(emptyTemplate());
+    setApproveRate('');
+    setPublishSnapshotId('');
     setSelectedTemplateId('');
     setOccurrences([]);
     setEditingTpl(null);
@@ -406,7 +414,7 @@ export function OperationsHubTr() {
             pickupTimeHm: tplForm.pickupTimeHm,
             timeZone: tplForm.timeZone,
             startDate: tplForm.startDate,
-            endDate: null,
+            endDate: tplForm.endDate || null,
             excludedDates: [],
           },
         }),
@@ -455,6 +463,10 @@ export function OperationsHubTr() {
       if (!genRes.ok) { if (!genRes.aborted) setErrorTr(translateApiErrorTr(genRes.code)); return; }
       const listRes = await apiJson<OccurrenceRow[]>(`/api/v1/recurring-loads/${id}/occurrences`, org, gen);
       if (!listRes.ok) { if (!listRes.aborted) setErrorTr(translateApiErrorTr(listRes.code)); return; }
+      if (selectedTemplateId !== id) {
+        setApproveRate('');
+        setPublishSnapshotId('');
+      }
       setSelectedTemplateId(id);
       setOccurrences(listRes.data);
       setNoticeTr(`${genRes.data.createdCount} oluşum üretildi (yalnızca taslak/onay bekleyen).`);
@@ -746,8 +758,8 @@ export function OperationsHubTr() {
             </button>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-4 text-sm">
-            <select className="rounded border px-2 py-1 bg-transparent" value={tplForm.templateKind} onChange={e => setTplForm(p => ({ ...p, templateKind: e.target.value as 'LOAD' | 'ROUTE' }))}>
+          <form aria-label="Düzenli taşıma" className="grid gap-2 sm:grid-cols-4 text-sm [&>*]:min-w-0" onSubmit={event => { event.preventDefault(); void createTemplate(); }}>
+            <select aria-label="Şablon türü" className="rounded border px-2 py-1 bg-transparent" value={tplForm.templateKind} onChange={e => setTplForm(p => ({ ...p, templateKind: e.target.value as 'LOAD' | 'ROUTE' }))}>
               <option value="ROUTE">Rota Şablonu</option>
               <option value="LOAD">Yük Şablonu</option>
             </select>
@@ -755,12 +767,32 @@ export function OperationsHubTr() {
             <input className="rounded border px-2 py-1 bg-transparent" placeholder="Çıkış şehri" value={tplForm.originCity} onChange={e => setTplForm(p => ({ ...p, originCity: e.target.value }))} />
             <input className="rounded border px-2 py-1 bg-transparent" placeholder="Varış şehri" value={tplForm.destinationCity} onChange={e => setTplForm(p => ({ ...p, destinationCity: e.target.value }))} />
             <input className="rounded border px-2 py-1 bg-transparent" placeholder="Yük türü" value={tplForm.cargoLabel} onChange={e => setTplForm(p => ({ ...p, cargoLabel: e.target.value }))} />
-            <input className="rounded border px-2 py-1 bg-transparent" type="number" placeholder="Ağırlık (kg)" value={tplForm.weightKg} onChange={e => setTplForm(p => ({ ...p, weightKg: Number(e.target.value) }))} />
-            <input className="rounded border px-2 py-1 bg-transparent" type="date" value={tplForm.startDate} onChange={e => setTplForm(p => ({ ...p, startDate: e.target.value }))} />
-            <button type="button" className="rounded border px-3 py-1 font-medium" onClick={() => void createTemplate()} disabled={loading || !tplForm.title.trim()}>
+            <input required className="rounded border px-2 py-1 bg-transparent" type="number" min="1" max="100000" placeholder="Ağırlık (kg)" value={tplForm.weightKg} onChange={e => setTplForm(p => ({ ...p, weightKg: e.target.value }))} />
+            {(['originCountry', 'destinationCountry'] as const).map(key => (
+              <input key={key} required className="rounded border px-2 py-1 bg-transparent" pattern="[A-Za-z]{2}" maxLength={2}
+                placeholder={key === 'originCountry' ? 'Çıkış ülkesi (TR)' : 'Varış ülkesi (DE)'} value={tplForm[key]}
+                onChange={e => setTplForm(p => ({ ...p, [key]: e.target.value.toUpperCase() }))} />
+            ))}
+            <select aria-label="Tekrar sıklığı" className="rounded border px-2 py-1 bg-transparent" value={tplForm.frequency} onChange={e => setTplForm(p => ({ ...p, frequency: e.target.value as typeof p.frequency }))}>
+              <option value="DAILY">Her gün</option><option value="WEEKLY">Her hafta</option>
+              <option value="BIWEEKLY">İki haftada bir</option><option value="MONTHLY">Her ay</option>
+            </select>
+            {(['startDate', 'endDate', 'pickupTimeHm', 'timeZone'] as const).map(key => (
+              <label key={key} className="grid gap-1 text-xs">
+                {{ startDate: 'İlk yükleme', endDate: 'Son tarih (isteğe bağlı)', pickupTimeHm: 'Yükleme saati', timeZone: 'Saat dilimi' }[key]}
+                <input required={key !== 'endDate'} className="min-w-0 rounded border px-2 py-1 bg-transparent"
+                  type={key === 'timeZone' ? 'text' : key === 'pickupTimeHm' ? 'time' : 'date'}
+                  min={key === 'endDate' ? tplForm.startDate : undefined} value={tplForm[key]}
+                  onChange={e => setTplForm(p => ({ ...p, [key]: e.target.value }))} />
+              </label>
+            ))}
+            {tplForm.frequency === 'MONTHLY' && Number(tplForm.startDate.slice(-2)) > 28 && (
+              <p role="status" className="text-xs sm:col-span-4">Seçtiğiniz günün bulunmadığı aylar atlanır. Her ay yükleme için 1–28 arasında bir gün seçin.</p>
+            )}
+            <button type="submit" className="rounded border px-3 py-1 font-medium" disabled={loading || !organizationId || ![tplForm.title, tplForm.originCity, tplForm.destinationCity, tplForm.cargoLabel].every(value => value.trim())}>
               Şablon Oluştur
             </button>
-          </div>
+          </form>
 
           {editingTpl && (
             <div className="flex flex-wrap gap-2 rounded border p-2 text-sm">
@@ -807,7 +839,7 @@ export function OperationsHubTr() {
                   <span>{o.localDate} ({formatDateTimeTr(o.pickupAtUtcIso)}) · DST: {o.dstAdjustment ?? 'NONE'} · <strong>{o.publicationState}</strong></span>
                   <div className="flex gap-1.5">
                     {o.id && !o.linkedFreightId && (o.publicationState === 'DRAFT' || o.publicationState === 'PENDING_APPROVAL') && (
-                      <button type="button" className="rounded border px-2 py-1" onClick={() => void approveOccurrenceDraft(o.id!)}>Taslak Onayla</button>
+                      <button type="button" className="rounded border px-2 py-1" disabled={loading || !approveRate.trim()} onClick={() => void approveOccurrenceDraft(o.id!)}>Taslak Onayla</button>
                     )}
                     {o.id && o.publicationState === 'APPROVED' && (
                       <button type="button" className="rounded border px-2 py-1" disabled={!publishSnapshotId.trim()} onClick={() => void publishOccurrence(o.id!)}>CPIE ile Yayınla</button>
