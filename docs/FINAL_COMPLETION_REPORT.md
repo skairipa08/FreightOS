@@ -2,7 +2,7 @@
 
 ## Skydive follow-up · 2026-12-29 · NO-GO
 
-The isolated Kratos role check passed. Seven Semgrep findings remain across the original files. CPIE, billing, marketplace, four pricing scenarios and three admin export regressions passed locally through 9bf4834. Local HTTPS edits remain outside the candidate. See the tracker for outstanding gates.
+The isolated Kratos role check passed. Seven Semgrep findings remain across the original files. CPIE, billing, marketplace, four pricing scenarios and three admin export regressions passed locally through 9bf4834. Local HTTPS edits remain outside the candidate. A restored test database initially failed one of 29 cases on duplicate FX setup. After 1637351 all 29 passed on a fresh restore. See the tracker for outstanding gates.
 
 
 ## 2026-12-29 · Skydive NO-GO

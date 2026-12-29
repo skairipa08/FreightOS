@@ -1,6 +1,6 @@
 # Skydive · 40-minute manual acceptance
 
-For PR #91 including recovery 8cee9a8, launcher fd574c9, routing e82ec55, language d3e60ca and admin 9bf4834, record the exact checked-out SHA, protected check URLs and reviewer decision before starting the clock. Recheck on every subsequent integrated revision. Keep production NO-GO.
+For PR #91 including recovery 8cee9a8, launcher fd574c9, routing e82ec55, language d3e60ca and admin 9bf4834 and FX replay 1637351, record the exact checked-out SHA, protected check URLs and reviewer decision before starting the clock. Recheck on every subsequent integrated revision. Keep production NO-GO.
 
 - During account setup choose English on pricing, reload and verify the first request uses English. Switch to Turkish and retry a denied action. Confirm localized text and a stable error code.
 - During analytics acceptance change currency and segment. Return to the previous segment before its replacement loads and confirm CSV stays disabled until the new response arrives. Verify CSV is disabled during loading and incomplete custom periods. Compare the final downloaded month and totals against the selected ledger. Check that accepting a plan never creates a payment.
