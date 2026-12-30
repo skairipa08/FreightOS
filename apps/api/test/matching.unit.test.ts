@@ -1,3 +1,4 @@
+import { matchesDeviceStart } from '../src/gps-approach';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { syntheticP02 } from '@freightos/cpie';
@@ -179,6 +180,18 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
     assert.equal(res.economic.comparable, true);
     assert.ok(Number(res.economic.profit) > 0);
     assert.equal(res.recommendationOnly, true);
+  });
+
+  it('accepts only a local truck approach bound to the device fix', () => {
+    const fix = { lat: 40.21, lng: 29.04 };
+    const leg = { legKind: 'EMPTY_APPROACH', origin: fix, distanceKm: 0.4 };
+    const route = { providerUsed: 'CUSTOM', alternatives: [{ emptyDistanceKm: 0.4, legs: [leg] }] };
+    assert.equal(matchesDeviceStart(fix, route), true);
+    assert.equal(matchesDeviceStart({ ...fix, lng: 29.1 }, route), false);
+    assert.equal(matchesDeviceStart(fix, { ...route, providerUsed: 'FIXTURE' }), false);
+    assert.equal(matchesDeviceStart(fix, { ...route, alternatives: [] }), false);
+    leg.legKind = 'LOADED';
+    assert.equal(matchesDeviceStart(fix, route), false);
   });
 
   it('requires the assigned shift to cover the entire job', () => {

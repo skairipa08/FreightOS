@@ -1,3 +1,4 @@
+import { matchesDeviceStart } from './gps-approach';
 import { enforce } from './billing-policy';
 import { Body, Controller, ForbiddenException, HttpCode, Inject, Injectable, Module, NotFoundException, Optional, Post, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -40,7 +41,7 @@ import { marketActor } from './marketplace-access';
 import { CandidateFinder, type LoadedMatchingBatch } from './matching-candidates';
 import { Contract } from './openapi';
 import { OperationsStore, OperationsStoreModule } from './operations-store';
-import { unverifiedOsmWarning, canRecommendRoute, inferTurkishProvincePlates } from '@freightos/routing';
+import { localGatewayEndpoint, unverifiedOsmWarning, canRecommendRoute, inferTurkishProvincePlates } from '@freightos/routing';
 import { LiveDataModule } from './live-data/controller';
 import { LiveDataService } from './live-data/service';
 import { RoutingModule, RoutingService } from './routing';
@@ -172,6 +173,18 @@ export class MatchingService {
   }
 
   async search(request: ApiRequest, input: MatchingSearchInput) {
+    const gps = input.gps;
+    if (gps) {
+      const age = Date.now() - Date.parse(gps.recordedAt);
+      if (!permits(request.scope!.role, 'dispatch') || !input.vehicleId || age < 0 || age >= 90000 ||
+        !this.config || this.config.routing.primaryProvider !== 'CUSTOM' ||
+        !localGatewayEndpoint(this.config.routing.customBaseUrl, '/progress', this.config.nodeEnv === 'production')) {
+        throw new ForbiddenException();
+      }
+      input = { ...input, sortBy: 'empty_km', useTruckRouting: true, includeIneligible: false,
+        includeAlternatives: false, manualLocation: undefined, candidateDistances: [],
+        syntheticScenarioDistance: undefined, manualEmptyKm: undefined, manualLoadedKm: undefined };
+    }
     const startTotal = performance.now();
     const canViewFinance = permits(request.scope!.role, 'finance-estimate') || permits(request.scope!.role, 'finance-read');
     const now = new Date();
@@ -317,7 +330,8 @@ export class MatchingService {
             trailerId: selectedTrailer?.id ?? null,
             driverId: selectedDriver?.id,
             listingId: listing.id,
-            vehicleStartLocation: startCity && startCountry
+            vehicleStartLocation: gps ? { kind: 'LIVE_GPS', lat: Number(gps.lat.toFixed(3)), lng: Number(gps.lng.toFixed(3)) }
+              : startCity && startCountry
               ? { kind: 'VEHICLE_LAST_KNOWN', city: startCity, country: startCountry }
               : undefined,
             pickupLocation: { kind: 'CITY_COUNTRY', city: listing.terms.originCity, country: listing.terms.originCountry },
@@ -335,7 +349,8 @@ export class MatchingService {
             avoidFerry: false,
             avoidCountries: [],
             existingVignettes: [],
-            allowFallbackProvider: true,
+            ...(gps ? { preferredProvider: 'CUSTOM' as const } : {}),
+            allowFallbackProvider: !gps,
             fuelPrice: input.fuelPrice,
             fuelPriceCurrency: input.fuelPriceCurrency,
             exchange: input.exchange,
@@ -349,8 +364,9 @@ export class MatchingService {
             routeCacheMisses += 1;
             providerCalls += 1;
           }
-          if (rRes.alternatives.some(a => unverifiedOsmWarning(a.warnings)
-            && (!startCity || !startCountry || !a.legs.some(l => l.legKind === 'EMPTY_APPROACH')))) continue;
+          if (gps && !matchesDeviceStart(gps, rRes)) continue;
+          if (rRes.alternatives.some(a => (gps || unverifiedOsmWarning(a.warnings))
+            && ((!gps && (!startCity || !startCountry)) || !a.legs.some(l => l.legKind === 'EMPTY_APPROACH')))) continue;
           if (rRes.alternatives.length > 0) {
             routedCandidates += 1;
             routeByListing.set(listing.id, rRes);
@@ -384,7 +400,7 @@ export class MatchingService {
     const departureLocation = input.manualLocation ?? (selectedVehicle.lastKnownCity ? {
       city: selectedVehicle.lastKnownCity, country: selectedVehicle.lastKnownCountry,
     } : batch.lastTripByVehicle.get(selectedVehicle.id));
-    const lookupTomtom = canViewFinance && !sharedSynthetic && departureLocation?.country === 'TR'
+    const lookupTomtom = !gps && canViewFinance && !sharedSynthetic && departureLocation?.country === 'TR'
       ? this.routing?.tomtomEconomics?.lookup(organizationId + '/' + request.scope!.userId,
         selectedVehicle.id, selectedTrailer?.id ?? null, departureLocation.city ?? undefined)
       : undefined;
@@ -402,6 +418,7 @@ export class MatchingService {
         ? (routed.alternatives.find(a => a.alternativeId === routed.selectedAlternativeId) ?? routed.alternatives[0])
         : undefined;
 
+      if (gps && !selectedRouteAlt) continue;
       const useSynthetic = !scopedDist && !selectedRouteAlt && sharedSynthetic !== undefined;
       const effectiveLoadedKm =
         tomtom?.loadedKm ?? scopedDist?.loadedKm

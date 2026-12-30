@@ -489,12 +489,23 @@ export function SmartMatchingPanel({
       destinationCountry?: string;
       syntheticLoadedKm?: string;
       syntheticEmptyKm?: string;
+      gps?: boolean;
     }) => {
       const targetPage = typeof args === 'number' ? args : args.page;
       const overrides = typeof args === 'number' ? {} : args;
+      const body = buildPayload(targetPage, overrides);
+      if (typeof args !== 'number' && args.gps) {
+        const { coords, timestamp } = await new Promise<GeolocationPosition>((resolve, reject) =>
+          navigator.geolocation.getCurrentPosition(resolve, reject, { maximumAge: 0, timeout: 10000, enableHighAccuracy: true }));
+        body.gps = { lat: Number(coords.latitude.toFixed(3)), lng: Number(coords.longitude.toFixed(3)),
+          accuracy: coords.accuracy, recordedAt: new Date(timestamp).toISOString() };
+        body.sortBy = 'empty_km';
+        body.useTruckRouting = true;
+        body.limit = 20;
+      }
       return request('/matching/search', matchingSearchResponseSchema, {
         method: 'POST',
-        body: buildPayload(targetPage, overrides),
+        body,
         organizationId: orgId,
       });
     },
@@ -527,7 +538,8 @@ export function SmartMatchingPanel({
       }),
   });
 
-  const data = searchMutation.data ?? searchQuery.data;
+  const gpsMode = typeof searchMutation.variables === 'object' && searchMutation.variables.gps;
+  const data = searchMutation.data ?? (gpsMode ? undefined : searchQuery.data);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -711,6 +723,10 @@ export function SmartMatchingPanel({
               <input type="checkbox" checked={includeIneligible} onChange={e => setIncludeIneligible(e.target.checked)} />
               <span>{tr('Uygun olmayanları gerekçeleriyle göster', 'Show ineligible with reasons', 'Ungeeignete mit Begründung anzeigen')}</span>
             </label>
+            <Button type="button" disabled={!activeVehicleId || searchMutation.isPending || searchQuery.isFetching}
+              onClick={() => { setPage(1); searchMutation.mutate({ page: 1, gps: true, syntheticEmptyKm: '', syntheticLoadedKm: '' }); }}>
+              {tr('Cihaz konumumu bir kez paylaş ve yakın yük ara', 'Share device location once and find nearby loads', 'Gerätestandort einmal teilen und Ladungen suchen')}
+            </Button>
             <Button type="submit" disabled={searchMutation.isPending || searchQuery.isFetching}>
               <Sparkles size={16} aria-hidden="true" />
               {tr('Eşleştirmeyi çalıştır', 'Run matching', 'Abgleich starten')}
@@ -726,6 +742,7 @@ export function SmartMatchingPanel({
         </form>
       )}
 
+      {gpsMode && <p role="status">{tr('Yerel pilot · Yalnızca yol mesafesi bulunan adaylar, cihazdan yaklaşım sırasıyla.', 'Local pilot · Only routed loads, by road distance from this device.', 'Lokaler Pilot · Nur berechnete Anfahrten nach Straßenentfernung vom Gerät.')}</p>}
       {(searchMutation.error || searchQuery.error) && (
         <p role="alert">{errorText(searchMutation.error ?? searchQuery.error)}</p>
       )}
