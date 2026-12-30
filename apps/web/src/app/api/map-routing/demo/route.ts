@@ -26,27 +26,68 @@ const ROUTE_CACHE_TTL_MS = 60_000;
 const ROUTE_CACHE_MAX = 64;
 const demoRouteCache = new Map<string, CachedDemoRoute>();
 
-function readActiveBasemapBbox(): [number, number, number, number] | null {
+type Bbox = [number, number, number, number];
+
+function parseValidBbox(raw: unknown): Bbox | null {
+  if (!Array.isArray(raw) || raw.length !== 4) return null;
+  const [minLng, minLat, maxLng, maxLat] = raw;
+  if (
+    typeof minLng !== 'number' || typeof minLat !== 'number'
+    || typeof maxLng !== 'number' || typeof maxLat !== 'number'
+    || !Number.isFinite(minLng) || !Number.isFinite(minLat)
+    || !Number.isFinite(maxLng) || !Number.isFinite(maxLat)
+    || minLng < -180 || maxLng > 180 || minLat < -90 || maxLat > 90
+    || minLng >= maxLng || minLat >= maxLat
+  ) {
+    return null;
+  }
+  return [minLng, minLat, maxLng, maxLat];
+}
+
+function intersectBbox(a: Bbox, b: Bbox): Bbox | null {
+  const minLng = Math.max(a[0], b[0]);
+  const minLat = Math.max(a[1], b[1]);
+  const maxLng = Math.min(a[2], b[2]);
+  const maxLat = Math.min(a[3], b[3]);
+  if (minLng >= maxLng || minLat >= maxLat) return null;
+  return [minLng, minLat, maxLng, maxLat];
+}
+
+function readActiveBasemapBbox(): Bbox | null {
   try {
     const activePath = join(/*turbopackIgnore: true*/ resolveMapTilesDataDir(), 'active.json');
     if (!existsSync(/*turbopackIgnore: true*/ activePath)) return null;
     const active = JSON.parse(readFileSync(/*turbopackIgnore: true*/ activePath, 'utf-8')) as {
       coverageBbox?: unknown;
     };
-    if (
-      Array.isArray(active.coverageBbox)
-      && active.coverageBbox.length === 4
-      && active.coverageBbox.every(v => typeof v === 'number' && Number.isFinite(v))
-    ) {
-      return active.coverageBbox as [number, number, number, number];
-    }
-  } catch { /* fail-closed below */ }
-  return null;
+    return parseValidBbox(active.coverageBbox);
+  } catch {
+    return null;
+  }
 }
 
-function insideBbox(lat: number, lng: number, bbox: [number, number, number, number]): boolean {
+function insideBbox(lat: number, lng: number, bbox: Bbox): boolean {
   const [minLng, minLat, maxLng, maxLat] = bbox;
   return lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat;
+}
+
+function geometryWithinBbox(geometry: unknown, bbox: Bbox): boolean {
+  if (!Array.isArray(geometry) || geometry.length < 2) return false;
+  for (const pt of geometry) {
+    if (!isValidCoordTuple(pt)) return false;
+    // Geometry tuples are canonical [lng, lat]
+    if (!insideBbox(pt[1], pt[0], bbox)) return false;
+  }
+  return true;
+}
+
+function cachedResponseWithinBbox(body: Record<string, unknown>, bbox: Bbox): boolean {
+  const alts = body.alternatives;
+  if (!Array.isArray(alts) || alts.length === 0) return false;
+  return alts.every(alt => {
+    if (!alt || typeof alt !== 'object') return false;
+    return geometryWithinBbox((alt as { geometry?: unknown }).geometry, bbox);
+  });
 }
 
 const placeKeySchema = z.string().trim().min(1).max(60).transform(v => v.toLowerCase());
@@ -433,52 +474,67 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
-  // Enforce strict intersection between active PMTiles basemap bbox and active Valhalla bbox
-  // so routes are NEVER rendered over uncovered geography.
+  // Fail closed when either active PMTiles or Valhalla coverage metadata is missing or invalid,
+  // and enforce the strict intersection of both coverages.
   const basemapBbox = readActiveBasemapBbox();
-  if (basemapBbox) {
-    for (const s of stops) {
-      if (!insideBbox(s.lat, s.lng, basemapBbox)) {
-        return Response.json(
-          {
-            error: 'BASEMAP_COVERAGE_MISMATCH',
-            message: `Stop "${s.city}" falls outside the active PMTiles basemap coverage.`,
-            basemapCoverageBbox: basemapBbox,
-          },
-          { status: 422 },
-        );
-      }
-    }
+  const vhBbox = parseValidBbox(gw.health.coverageBbox);
+  if (!basemapBbox || !vhBbox) {
+    return Response.json(
+      {
+        error: 'COVERAGE_METADATA_UNAVAILABLE',
+        message: 'Active basemap or routing coverage metadata is missing or invalid. Refusing to compute routes without verified coverage.',
+      },
+      { status: 503 },
+    );
   }
-  const vhBbox = Array.isArray(gw.health.coverageBbox) && gw.health.coverageBbox.length === 4
-    ? (gw.health.coverageBbox as [number, number, number, number])
-    : null;
-  if (vhBbox) {
-    for (const s of stops) {
-      if (!insideBbox(s.lat, s.lng, vhBbox)) {
-        return Response.json(
-          {
-            error: 'ROUTING_COVERAGE_MISMATCH',
-            message: `Stop "${s.city}" falls outside the active Valhalla routing graph coverage.`,
-            routingCoverageBbox: vhBbox,
-          },
-          { status: 422 },
-        );
-      }
+  const activeCoverageBbox = intersectBbox(basemapBbox, vhBbox);
+  if (!activeCoverageBbox) {
+    return Response.json(
+      {
+        error: 'COVERAGE_METADATA_UNAVAILABLE',
+        message: 'Active PMTiles basemap and Valhalla routing graph coverages do not overlap.',
+      },
+      { status: 503 },
+    );
+  }
+
+  for (const s of stops) {
+    if (!insideBbox(s.lat, s.lng, basemapBbox)) {
+      return Response.json(
+        {
+          error: 'BASEMAP_COVERAGE_MISMATCH',
+          message: `Stop "${s.city}" falls outside the active PMTiles basemap coverage.`,
+          basemapCoverageBbox: basemapBbox,
+        },
+        { status: 422 },
+      );
+    }
+    if (!insideBbox(s.lat, s.lng, vhBbox)) {
+      return Response.json(
+        {
+          error: 'ROUTING_COVERAGE_MISMATCH',
+          message: `Stop "${s.city}" falls outside the active Valhalla routing graph coverage.`,
+          routingCoverageBbox: vhBbox,
+        },
+        { status: 422 },
+      );
     }
   }
 
   const cacheKey = JSON.stringify({
     d: gw.health.datasetId ?? 'unknown',
-    b: basemapBbox ?? null,
+    c: activeCoverageBbox,
     s: stops.map(x => [x.lat.toFixed(5), x.lng.toFixed(5)]),
     v: vehicleClass,
     t: avoidTolls,
     f: avoidFerry,
   });
   const cached = demoRouteCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (cached && cached.expiresAt > Date.now() && cachedResponseWithinBbox(cached.body, activeCoverageBbox)) {
     return Response.json(cached.body, { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Demo-Route-Cache': 'HIT' } });
+  }
+  if (cached) {
+    demoRouteCache.delete(cacheKey);
   }
 
   const profile = VEHICLE_PROFILES[vehicleClass];
@@ -497,15 +553,26 @@ export async function POST(req: NextRequest): Promise<Response> {
       if (!legRes.ok) {
         return Response.json({ error: 'VALHALLA_ROUTE_ERROR' }, { status: legRes.status });
       }
-      const alternatives = (legRes.payload.alternatives ?? []).filter(
+      const validShapeAlts = (legRes.payload.alternatives ?? []).filter(
         alt =>
           Array.isArray(alt.geometry)
           && alt.geometry.length >= 2
           && alt.geometry.every(isValidCoordTuple)
           && alt.distanceKm > 0,
       );
-      if (alternatives.length === 0) {
+      if (validShapeAlts.length === 0) {
         return Response.json({ error: 'NO_VALID_ROUTE_ALTERNATIVES' }, { status: 422 });
+      }
+      const alternatives = validShapeAlts.filter(alt => geometryWithinBbox(alt.geometry, activeCoverageBbox));
+      if (alternatives.length === 0) {
+        return Response.json(
+          {
+            error: 'ROUTE_GEOMETRY_OUTSIDE_COVERAGE',
+            message: 'Returned road geometry leaves the verified intersection of active basemap and routing coverage.',
+            coverageBbox: activeCoverageBbox,
+          },
+          { status: 422 },
+        );
       }
 
       const responseBody: Record<string, unknown> = {
@@ -582,6 +649,17 @@ export async function POST(req: NextRequest): Promise<Response> {
       if (!best) {
         return Response.json({ error: 'NO_VALID_ROUTE_ALTERNATIVES', legIndex: i }, { status: 422 });
       }
+      if (!geometryWithinBbox(best.geometry, activeCoverageBbox)) {
+        return Response.json(
+          {
+            error: 'ROUTE_GEOMETRY_OUTSIDE_COVERAGE',
+            legIndex: i,
+            message: 'Multi-stop leg geometry leaves the verified intersection of active basemap and routing coverage.',
+            coverageBbox: activeCoverageBbox,
+          },
+          { status: 422 },
+        );
+      }
       if (combinedGeometry.length > 0) {
         const prevEnd = combinedGeometry[combinedGeometry.length - 1];
         const nextStart = best.geometry[0];
@@ -603,9 +681,19 @@ export async function POST(req: NextRequest): Promise<Response> {
       }
     }
 
+    if (!geometryWithinBbox(combinedGeometry, activeCoverageBbox)) {
+      return Response.json(
+        {
+          error: 'ROUTE_GEOMETRY_OUTSIDE_COVERAGE',
+          message: 'Combined multi-stop route geometry leaves verified active coverage.',
+          coverageBbox: activeCoverageBbox,
+        },
+        { status: 422 },
+      );
+    }
+
     const stopLabels = stops.map(s => s.city).join(' → ');
-    return Response.json(
-      {
+    const multiStopBody: Record<string, unknown> = {
         status: 'OK',
         sourceKind: 'SELF_HOSTED_VALHALLA_OSM',
         demoIsolated: true,
@@ -645,8 +733,15 @@ export async function POST(req: NextRequest): Promise<Response> {
           'STATIC_OSM_SPEEDS_NO_LIVE_TRAFFIC',
           'DEMO_ISOLATED_NO_TENANT_DATA',
         ],
-      },
-      { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+    };
+    if (demoRouteCache.size >= ROUTE_CACHE_MAX) {
+      const oldestKey = demoRouteCache.keys().next().value;
+      if (typeof oldestKey === 'string') demoRouteCache.delete(oldestKey);
+    }
+    demoRouteCache.set(cacheKey, { expiresAt: Date.now() + ROUTE_CACHE_TTL_MS, body: multiStopBody });
+    return Response.json(
+      multiStopBody,
+      { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Demo-Route-Cache': 'MISS' } },
     );
   } catch {
     return Response.json({ error: 'VALHALLA_REQUEST_FAILED' }, { status: 502 });

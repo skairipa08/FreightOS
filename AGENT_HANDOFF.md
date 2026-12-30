@@ -1259,3 +1259,13 @@ Base 0fcc919c. Unique feasible partial geometry is checked independently of reco
   - İzole Tailscale HTTPS: `https://desktop-n7hg9id.taila343e5.ts.net:8443 -> 127.0.0.1:3200` (`443 -> 3000` dokunulmadı).
 - **Doğrulama:** `check:real-map` PASS (`0` ihlal), `typecheck` `12/12`, `lint` `0` hata, `test` `259/259`, `verify-demo-workflows` `8/8`, `verify-cross-browser-cwv` `21/21` (`CLS ≤ 0.1`), `verify-81-provinces-tiles` `81/81`, `test-geocoding-contracts` `12/12`.
 - **Açık Engeller:** Ticari sağlayıcılar, fiziksel iOS testi (çalıştırılmadı), geniş AB depolama kısıtları, BG Latin-alias yerleşim dizinlemesi. Üretim kapısı **NO-GO**.
+
+### 2026-12-30T16:14:00+03:00 · Antigravity · FINAL MAP CLOSURE · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `9d3ff45`, stacked on PR #92 `b1b0886`).
+- **Kapatılan son 4 bulgu:**
+  - `POST /api/map-routing/demo`: eksik/geçersiz/kesişmeyen PMTiles veya Valhalla `coverageBbox` meta verisinde fail-closed (`503 COVERAGE_METADATA_UNAVAILABLE`); tek bacak, çok duraklı, birleştirilmiş ve önbelleklenmiş tüm rota geometrilerinin **her noktası** aktif kesişim bbox'ına göre doğrulanır (`422 ROUTE_GEOMETRY_OUTSIDE_COVERAGE`).
+  - `FreightOSMap.tsx`: yeniden denemede `/api/map-tiles/health` tekrar sorgulanır, hata eşleştirme genişletildi (`404`/`429`/`5xx`/`Unexpected status`) ve `tileError` durumunda tüm rota katmanları/işaretçiler aktif olarak gizlenir (`visibility: 'none'`, `data-route-overlays-hidden="true"`). `tests/e2e/map-demo.spec.ts` kurtarma testi eklendi.
+  - `/api/map-geocoding`: çift yönlü Bulgarca Latin ↔ Kiril `BG_CITY_ALIASES` araması eklendi (`Sofia ↔ София`, `Plovdiv ↔ Пловдив`, `Svilengrad ↔ Свиленград` vb.).
+  - `docs/REAL_MAP_STANDARD.md`: bağımsız 81 il MapLibre+PMTiles render düzeneği (`verify-81-provinces-tiles.mjs`) ile paylaşılan `FreightOSMap` ürün arayüzü kabulü (`/`, `/map-demo`, `/app/overview`, `/app/fleet`, `/app/routes`, `/admin`) açıkça ayrıştırıldı.
+- **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

@@ -49,10 +49,15 @@ async function main() {
     assert.equal(body.results[0].kind, 'poi');
   });
 
-  await check('Bulgaria settlement search returns Sofia', async () => {
-    const { status, body } = await getJson('/api/map-geocoding?q=Sofia&country=BG&limit=5');
-    assert.equal(status, 200);
-    assert.ok(body.results.some(r => r.countryCode === 'BG'), 'expected BG match');
+  await check('Bulgaria Latin/Cyrillic aliases return Sofia, Plovdiv, and Svilengrad', async () => {
+    for (const [latin, cyr] of [['Sofia', 'София'], ['Plovdiv', 'Пловдив'], ['Svilengrad', 'Свиленград']]) {
+      const rLat = await getJson(`/api/map-geocoding?q=${encodeURIComponent(latin)}&country=BG&limit=5`);
+      const rCyr = await getJson(`/api/map-geocoding?q=${encodeURIComponent(cyr)}&country=BG&limit=5`);
+      assert.equal(rLat.status, 200);
+      assert.equal(rCyr.status, 200);
+      assert.ok(rLat.body.results.some(r => r.countryCode === 'BG'), `expected BG hit for ${latin}`);
+      assert.ok(rCyr.body.results.some(r => r.countryCode === 'BG'), `expected BG hit for ${cyr}`);
+    }
   });
 
   await check('unsupported country filter returns 400 UNSUPPORTED_COUNTRY', async () => {

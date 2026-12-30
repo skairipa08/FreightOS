@@ -332,4 +332,41 @@ test.describe('MAP-01 · Self-Hosted PMTiles & Valhalla Integration (Local/Self-
 
     expect(consoleErrors.filter(e => !e.includes('favicon'))).toEqual([]);
   });
+
+  test('tile failure hides route overlays and retry recovers real map rendering', async ({ page }) => {
+    const healthRes = await page.request.get('/api/map-tiles/health');
+    const tileHealth = await healthRes.json();
+    test.skip(!tileHealth.pmtilesReady, 'Requires self-hosted PMTiles archive for real recovery check');
+
+    let failTiles = true;
+    await page.route('**/api/map-tiles/health', route => {
+      if (failTiles) {
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'unavailable', pmtilesReady: false }),
+        });
+      }
+      return route.continue();
+    });
+
+    await page.goto('/map-demo', { waitUntil: 'domcontentloaded' });
+    const errorOverlay = page.getByTestId('map-demo-main-error');
+    await expect(errorOverlay).toBeVisible({ timeout: 10_000 });
+    const canvasHost = page.locator('[data-route-overlays-hidden]');
+    await expect(canvasHost).toHaveAttribute('data-route-overlays-hidden', 'true');
+    await expect(canvasHost).toHaveCSS('visibility', 'hidden');
+
+    // Recover tile health and trigger retry button -> must restore real basemap & hide alert
+    failTiles = false;
+    let recovered206 = 0;
+    page.on('response', r => {
+      if (r.url().includes('.pmtiles') && r.status() === 206) recovered206 += 1;
+    });
+    await errorOverlay.getByRole('button', { name: /Haritayı yeniden dene|Retry map|Erneut laden/i }).click();
+    await expect(errorOverlay).toBeHidden({ timeout: 15_000 });
+    await expect(canvasHost).toHaveAttribute('data-route-overlays-hidden', 'false');
+    await expect(canvasHost).toHaveCSS('visibility', 'visible');
+    await expect.poll(() => recovered206, { timeout: 15_000 }).toBeGreaterThan(0);
+  });
 });

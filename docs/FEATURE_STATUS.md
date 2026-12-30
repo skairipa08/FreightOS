@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [FINAL MAP CLOSURE](REAL_MAP_STANDARD.md) · 2026-12-30
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). PR #94 (`9d3ff45`) üzerindeki son 4 harita kapanış bulgusu giderildi: `POST /api/map-routing/demo` eksik/geçersiz bbox meta verisinde fail-closed (`503 COVERAGE_METADATA_UNAVAILABLE`) ve tüm dönen/önbellekli/çok duraklı rota geometrilerini kesişim bbox'ına göre doğrular (`422 ROUTE_GEOMETRY_OUTSIDE_COVERAGE`); `FreightOSMap` tile hatasında tüm rota katmanlarını/işaretçileri gizler ve yeniden deneme ile gerçek render'ı geri getirir (`map-demo.spec.ts`); `/api/map-geocoding` çift yönlü Bulgarca Latin ↔ Kiril takma ad araması (`Sofia ↔ София`, `Plovdiv ↔ Пловдив`, `Svilengrad ↔ Свиленград`) ekler; bağımsız 81 il render düzeneği ile paylaşılan `FreightOSMap` ürün arayüzü kabulü `docs/REAL_MAP_STANDARD.md`'de açıkça ayrıştırıldı.
+
 ## [DEMO-REBUILD-FIX-02](REAL_MAP_STANDARD.md) · 2026-12-30
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). PR #94 final kabul bulguları kapatıldı: **`tr-bg-omt-809e1980`** (`turkey-bulgaria.pmtiles`, `967,40 MiB`, `581.197` tile, `bbox [22.3, 35.8, 44.9, 44.3]`) aktif Valhalla `tr-bg-a1a01197-b21b0cb7` ile hizalandı (`İstanbul → Sofia` ve `Sofia → Plovdiv` görsel doğrulandı); tüm 4 ana sayfada **`CLS ≤ 0.1`** (`home-desktop: 0.0041`, `home-mobile: 0.0018`, `map-demo: 0.0837`, `app/overview: 0.0016`); **`8/8`** durum değiştiren demo iş akışı, **`21/21`** katı Chromium/Firefox/WebKit testi (`errorAlerts === 0`, `route429 === 0`), **`12/12`** uzamsal en-yakın geokodlama testi, **`81/81` il gerçek MVT v2 decode + Chromium `z=13` render** (`314` HTTP `206`), ve `3000`'e dokunmayan izole Tailscale HTTPS önizlemesi (`:8443 -> :3200`) doğrulandı. Ticari sağlayıcılar, fiziksel iOS testi ve geniş AB depolama kısıtları açık.

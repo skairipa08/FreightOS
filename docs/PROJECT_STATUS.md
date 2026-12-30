@@ -1,5 +1,14 @@
 # FreightOS project status
 
+## [FINAL MAP CLOSURE](REAL_MAP_STANDARD.md) · 2026-12-30
+
+Surgical closure pass on draft PR #94 (`demo-rebuild-01`, previous green HEAD `9d3ff45`). Preserves PR #92 dependency (`b1b0886`), branch protections, and production **NO-GO**.
+
+- **Fail-Closed Coverage & Full Geometry Validation:** `POST /api/map-routing/demo` now fails closed (`503 COVERAGE_METADATA_UNAVAILABLE`) when active PMTiles or Valhalla `coverageBbox` metadata is missing, malformed, or disjoint, and validates **every coordinate vertex** of returned single-leg, multi-stop, combined, and cached geometries against the active intersection bbox (`422 ROUTE_GEOMETRY_OUTSIDE_COVERAGE`).
+- **Tile Failure Overlay Suppression & Real Recovery:** `FreightOSMap.tsx` re-probes `/api/map-tiles/health` on retry (`retryNonce`), broadens error status matching (`404`/`429`/`5xx`/`Unexpected status`), and actively hides all route overlay layers and markers (`visibility: 'none'`, `data-route-overlays-hidden="true"`) on tile failure. Covered by `tests/e2e/map-demo.spec.ts` (`tile failure hides route overlays and retry recovers real map rendering`).
+- **Bulgarian Latin/Cyrillic Search Aliases:** Added bidirectional `BG_CITY_ALIASES` expansion (`Sofia ↔ София`, `Plovdiv ↔ Пловдив`, `Svilengrad ↔ Свиленград`, and 27 additional corridor cities) inside `/api/map-geocoding` without altering the SQLite index schema.
+- **Harness vs. Product UI Acceptance Distinction:** Documented explicitly in `docs/REAL_MAP_STANDARD.md` that `verify-81-provinces-tiles.mjs` is a **standalone MapLibre+PMTiles 81-province rendering harness**, while product UI acceptance of shared `FreightOSMap` is verified separately across `/`, `/map-demo`, `/app/overview`, `/app/fleet`, `/app/routes`, and `/admin` via `map-demo.spec.ts`, `verify-demo-workflows.mjs`, and `verify-cross-browser-cwv.mjs`.
+
 ## [DEMO-REBUILD-FIX-02](REAL_MAP_STANDARD.md) · 2026-12-30
 
 Final acceptance pass on draft PR #94 (`demo-rebuild-01`, stacked on open PR #92 `b1b0886`). Production gate remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

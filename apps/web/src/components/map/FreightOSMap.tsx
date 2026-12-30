@@ -378,22 +378,25 @@ export function FreightOSMap({
     if (playbackSample) onProgressRef.current?.(playbackSample);
   }, [playbackSample]);
 
-  // Probe PMTiles health endpoint once
+  // Probe PMTiles health endpoint (and re-probe on explicit user retry)
   useEffect(() => {
     const ac = new AbortController();
-    fetch(MAP_CONFIG.healthUrl, { signal: ac.signal })
+    fetch(MAP_CONFIG.healthUrl, { cache: 'no-store', signal: ac.signal })
       .then(async res => {
         const json = (await res.json()) as MapHealthInfo;
         if (!ac.signal.aborted) {
           setHealth(json);
-          if (!json.pmtilesReady) setTileError(true);
+          setTileError(!json.pmtilesReady);
         }
       })
       .catch(() => {
-        if (!ac.signal.aborted) setTileError(true);
+        if (!ac.signal.aborted) {
+          setHealth({ status: 'unavailable', pmtilesReady: false });
+          setTileError(true);
+        }
       });
     return () => ac.abort();
-  }, []);
+  }, [retryNonce]);
 
   // Optional toll overlay fetch
   useEffect(() => {
@@ -823,8 +826,14 @@ export function FreightOSMap({
 
       map.on('error', e => {
         if (closed) return;
-        const msg = String((e as { error?: { message?: string } }).error?.message ?? '');
-        if (msg.includes('pmtiles') || msg.includes('404') || msg.includes('Failed to fetch')) {
+        const msg = String((e as { error?: { message?: string; status?: number } }).error?.message ?? '');
+        const status = (e as { error?: { status?: number } }).error?.status;
+        if (
+          status === 404
+          || status === 429
+          || (typeof status === 'number' && status >= 500)
+          || /pmtiles|404|429|500|502|503|Failed to fetch|NetworkError|Unexpected status/i.test(msg)
+        ) {
           setTileError(true);
         }
       });
@@ -855,6 +864,33 @@ export function FreightOSMap({
     // Intentionally initialize MapLibre ONCE once the archive is confirmed ready; retryNonce enables recovery.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canInitMap, retryNonce]);
+
+  // Actively hide all route overlays & markers whenever tile/WebGL failure occurs
+  // so route lines are NEVER left visible over a blank or failed basemap.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map) return;
+    const vis = tileError ? 'none' : 'visible';
+    for (const layerId of [
+      'fos-alt-routes-line',
+      'fos-active-route-casing',
+      'fos-active-route-loaded',
+      'fos-active-route-empty',
+      'fos-playback-completed-line',
+      'fos-playback-remaining-line',
+      'fos-blocked-line',
+    ]) {
+      if (map.getLayer(layerId)) {
+        map.setLayoutProperty(layerId, 'visibility', vis);
+      }
+    }
+    if (tileError) {
+      markersRef.current.forEach(m => m.remove());
+      markersRef.current = [];
+      truckMarkerRef.current?.remove();
+      truckMarkerRef.current = null;
+    }
+  }, [mapReady, tileError]);
 
   // In-place theme switching (zero MapLibre instance recreation)
   useEffect(() => {
@@ -1219,7 +1255,12 @@ export function FreightOSMap({
         role="region"
         aria-label={ariaLabel ?? 'FreightOS interactive vector map'}
       >
-        <div ref={hostRef} className="fos-map-canvas" />
+        <div
+          ref={hostRef}
+          className="fos-map-canvas"
+          data-route-overlays-hidden={tileError ? 'true' : 'false'}
+          style={{ visibility: tileError ? 'hidden' : 'visible' }}
+        />
 
         <div className="fos-map-badge-stack">
           {statusBadge && (

@@ -26,6 +26,53 @@ export interface GeocodingResultItem {
   distanceKm?: number;
 }
 
+const BG_CITY_ALIASES: Array<[string, string]> = [
+  ['sofia', 'софия'],
+  ['sofiya', 'софия'],
+  ['plovdiv', 'пловдив'],
+  ['varna', 'варна'],
+  ['burgas', 'бургас'],
+  ['ruse', 'русе'],
+  ['stara zagora', 'стара загора'],
+  ['pleven', 'плевен'],
+  ['sliven', 'сливен'],
+  ['dobrich', 'добрич'],
+  ['shumen', 'шумен'],
+  ['pernik', 'перник'],
+  ['haskovo', 'хасково'],
+  ['yambol', 'ямбол'],
+  ['pazardzhik', 'пазарджик'],
+  ['blagoevgrad', 'благоевград'],
+  ['veliko tarnovo', 'велико търново'],
+  ['svilengrad', 'свиленград'],
+  ['kapitan andreevo', 'капитан андреево'],
+  ['kyustendil', 'кюстендил'],
+  ['kazanlak', 'казанлък'],
+  ['gabrovo', 'габрово'],
+  ['vratsa', 'враца'],
+  ['kardzhali', 'кърджали'],
+  ['smolyan', 'смолян'],
+  ['harmanli', 'харманли'],
+  ['dimitrovgrad', 'димитровград'],
+  ['dupnitsa', 'дупница'],
+  ['samokov', 'самоков'],
+  ['ihtiman', 'ихтиман'],
+];
+
+function expandSearchVariants(normalized: string): string[] {
+  const variants = new Set<string>([normalized]);
+  for (const [latin, cyrillic] of BG_CITY_ALIASES) {
+    if (normalized === latin || latin.startsWith(normalized) && normalized.length >= 3) {
+      variants.add(latin);
+      variants.add(cyrillic);
+    } else if (normalized === cyrillic || cyrillic.startsWith(normalized) && normalized.length >= 3) {
+      variants.add(cyrillic);
+      variants.add(latin);
+    }
+  }
+  return Array.from(variants);
+}
+
 const SUPPORTED_COUNTRIES = new Set(['TR', 'BG']);
 const MAX_REVERSE_RADIUS_KM = 80;
 const PRECISION_THRESHOLD_KM: Record<GeocodingKind, number> = {
@@ -362,13 +409,15 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const nq = normalizeTr(query);
-  const ftsQuery = toFtsPrefixQuery(nq);
-  if (!ftsQuery) {
+  const queryVariants = expandSearchVariants(nq);
+  const ftsClauses = queryVariants.map(toFtsPrefixQuery).filter(Boolean);
+  if (ftsClauses.length === 0) {
     return Response.json(
       { status: 'ok', mode: 'search', query, totalIndexed, totals, ambiguous: false, results: [] },
       { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
   }
+  const ftsQuery = ftsClauses.length === 1 ? ftsClauses[0] : ftsClauses.map(c => `(${c})`).join(' OR ');
 
   const clauses = ['entries_fts MATCH ?'];
   const params: Array<string | number> = [ftsQuery];
@@ -381,6 +430,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     params.push(countryFilter);
   }
 
+  const exactPlaceholders = queryVariants.map(() => '?').join(',');
   let rows: RawRow[] = [];
   try {
     rows = db.prepare(
@@ -389,12 +439,12 @@ export async function GET(req: NextRequest): Promise<Response> {
        JOIN entries e ON e.rowid = entries_fts.rowid
        WHERE ${clauses.join(' AND ')}
        ORDER BY
-         CASE WHEN e.norm_name = ? THEN 0 WHEN e.norm_name LIKE ? THEN 1 ELSE 2 END,
+         CASE WHEN e.norm_name IN (${exactPlaceholders}) THEN 0 WHEN e.norm_name LIKE ? THEN 1 ELSE 2 END,
          e.priority DESC,
          CASE e.kind WHEN 'settlement' THEN 0 WHEN 'address' THEN 1 WHEN 'poi' THEN 2 ELSE 3 END,
          length(e.display_label) ASC
        LIMIT ?`,
-    ).all(...params, nq, `${nq}%`, limit) as unknown as RawRow[];
+    ).all(...params, ...queryVariants, `${nq}%`, limit) as unknown as RawRow[];
   } catch {
     return Response.json(
       { status: 'error', error: 'INVALID_QUERY', results: [] },
@@ -402,8 +452,9 @@ export async function GET(req: NextRequest): Promise<Response> {
     );
   }
 
-  // Flag ambiguous exact matches when >= 2 spatially distinct locations (> 1.5 km apart) share the normalized query name
-  const exactMatches = rows.filter(r => normalizeTr(r.name) === nq);
+  // Flag ambiguous exact matches when >= 2 spatially distinct locations (> 1.5 km apart) share any normalized alias
+  const variantSet = new Set(queryVariants);
+  const exactMatches = rows.filter(r => variantSet.has(normalizeTr(r.name)));
   const distinctClusters: Array<{ countryCode: string; lat: number; lng: number }> = [];
   for (const r of exactMatches) {
     const alreadyClustered = distinctClusters.some(
