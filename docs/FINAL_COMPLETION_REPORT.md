@@ -1,5 +1,11 @@
 # Release checkpoint · 2026-12-28 · NO-GO
 
+## 2026-12-31 · Pilot checkpoint · HOLD
+
+Through 09cf634 the web pilot has 97 verified core rows, 21 partial and three external. [PR 91](https://github.com/skairipa08/FreightOS/pull/91) passed quality, security and offline at 25f473e. New head CI remains to be checked. See [tracker](MASTER_COMPLETION_TRACKER.md) for individual evidence.
+
+Targeted checks covered consent-gated driver offers, temporary availability, trip signals, document classification, operations exceptions, fuel totals and alternative truck ranking. Migration 58 applied to isolated test and local pilot databases. Independent review led to tenant locking, fractional distance preservation and stale GPS response guards. Targeted TypeScript checks passed on four changed web panels. Full local regression and visual suites were skipped by request. New browser assertions await CI. Alerts require an active screen and road inputs. No commercial navigation or release approval.
+
 ## 2026-12-30 · Interim update · NO-GO
 
 PR 91 at 29ee1c9 passed [quality](https://github.com/skairipa08/FreightOS/actions/runs/52727018078), [security](https://github.com/skairipa08/FreightOS/actions/runs/52727018112) and [offline](https://github.com/skairipa08/FreightOS/actions/runs/52727018142). Review required. The next batch through 86d28c1 includes 84cbd41 and has 76 verified, 42 partial and three externally blocked core rows. Short targeted checks passed. Bid comparison and border declaration still require browser verification. The earlier CI results do not cover this batch. Pilot ready returned HTTP 200. No production clearance.

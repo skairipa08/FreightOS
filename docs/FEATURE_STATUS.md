@@ -1,8 +1,12 @@
 # Özellik durumu
 
+## 2026-12-31 · Pilot checkpoint · HOLD
+
+Through 09cf634 the web pilot has 97 verified core rows, 21 partial and three external. [PR 91](https://github.com/skairipa08/FreightOS/pull/91) passed quality, security and offline at 25f473e. New head CI remains to be checked. See [tracker](MASTER_COMPLETION_TRACKER.md) for individual evidence.
+
 ## Skydive · 2026-12-30 · HOLD
 
-Bid comparison includes the shipper’s own ratings and schedule/equipment fit. Listings can declare a planned border crossing. Both await browser acceptance. Private incident logs flag repeated access denials and payment adjustments for manual review. See SEC10 for thresholds. The tracker records matching, route economics and permissions evidence.
+Bid comparison includes the shipper’s own ratings and schedule/equipment fit. Listings can declare a planned border crossing. Both passed browser acceptance at 25f473e. Private incident logs flag repeated access denials and payment adjustments for manual review. See SEC10 for thresholds. The tracker records matching, route economics and permissions evidence.
 
 Carrier reporting uses up to 50 confirmed bookings. On-time deliveries divided by deliveries plus cancellations and average received stars divided by five each contribute up to 50 points. No rating means no score. This pilot metric has no effect on access or matching. Document sharing and wait fee resolution have PostgreSQL evidence in the tracker.
 

@@ -9,12 +9,12 @@
 | Aktif sprint | Skydive release candidate, P02–P13 |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | 86d28c1 |
+| Son checkpoint commit'i | 09cf634 |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-30T18:11:13+03:00 |
+| Son güncelleme zamanı | 2026-12-31T01:47:30+03:00 |
 | Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
-| Sonraki görev | Check PR 91 CI for bid and border acceptance. Continue the 42 partial core workflows. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
+| Sonraki görev | Check PR 91 CI after 09cf634. Continue the 21 partial core workflows. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1269,3 +1269,9 @@ User requested immediate wrap-up without long tests. PR 91 at 29ee1c9 passed all
 ## 2026-12-30T18:11:13+03:00 · Skydive · IN_PROGRESS
 
 PR 91 update includes the two earlier local commits plus route economics, border declarations, actor-specific risk signals and matching tests through 86d28c1. Nine acceptance rows with evidence. 76 verified, 42 partial and three external. Targeted lint, four marketplace TS checks, contracts build, isolated matching and routing cases, four incident tests and 18 role checks passed. Independent review prompted separation of pre-membership denials. No long local suites per user request. Confirm remote CI before changing #5 or #12. Preserve all nine unstaged HTTPS files. No merge or deployment.
+
+### 2026-12-31T01:47:30+03:00 · Skydive IN_PROGRESS
+
+Through 09cf634 the web pilot has 97 verified core rows, 21 partial and three external. [PR 91](https://github.com/skairipa08/FreightOS/pull/91) passed quality, security and offline at 25f473e. New head CI remains to be checked. See [tracker](docs/MASTER_COMPLETION_TRACKER.md) for individual evidence.
+
+Targeted checks covered consent-gated driver offers, temporary availability, trip signals, document classification, operations exceptions, fuel totals and alternative truck ranking. Migration 58 applied to isolated test and local pilot databases. Independent review led to tenant locking, fractional distance preservation and stale GPS response guards. Targeted TypeScript checks passed on four changed web panels. Full local regression and visual suites were skipped by request. New browser assertions await CI. Alerts require an active screen and road inputs. No commercial navigation or release approval.
