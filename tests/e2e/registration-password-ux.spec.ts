@@ -206,6 +206,108 @@ test('MFA login and reset clear current-password and OTP on every attempt', asyn
   await expect(resetOtp).toHaveValue('');
 });
 
+test('password-change UI enforces clearing, weak-password feedback and MFA challenge', async ({ page }) => {
+  const userId = '00000000-0000-4000-8000-000000000010';
+  const orgId = '00000000-0000-4000-8000-000000000020';
+
+  await page.route('**/api/v1/auth/me', async route => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: userId, email: 'security@freightos.test', expiresAt: '2030-01-01T00:00:00.000Z' }),
+    });
+  });
+  await page.route('**/api/v1/organizations*', async route => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ page: 1, limit: 50, total: 1, items: [{ id: orgId, name: 'Test Logistics', role: 'OWNER' }] }),
+    });
+  });
+  await page.route('**/api/v1/account', async route => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: userId, email: 'security@freightos.test', firstName: 'Deneme', lastName: 'Yönetici', locale: 'tr', emailVerified: true }),
+    });
+  });
+  await page.route('**/api/v1/account/sessions', async route => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ id: '00000000-0000-4000-8000-000000000030', createdAt: '2026-12-30T00:00:00.000Z', expiresAt: '2026-12-31T00:00:00.000Z', current: true }]),
+    });
+  });
+
+  let changeCall = 0;
+  await page.route('**/api/v1/account/password/change', async route => {
+    changeCall += 1;
+    if (changeCall === 1) {
+      await route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 400, code: 'INVALID_REQUEST', message: 'İstek geçersiz.', requestId: '00000000-0000-4000-8000-000000000040', fields: ['password'] }),
+      });
+      return;
+    }
+    if (changeCall === 2) {
+      await route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 403, code: 'MFA_REQUIRED', message: 'Güncel iki aşamalı doğrulama gerekli.', requestId: '00000000-0000-4000-8000-000000000041' }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'accepted' }) });
+  });
+
+  await page.goto('/private-workspace?view=security');
+  const changeForm = page.locator('form.private-login').filter({ has: page.getByRole('heading', { name: 'Parolayı değiştir' }) });
+  const currentInput = changeForm.getByLabel('Mevcut parola', { exact: true });
+  const newInput = changeForm.getByLabel('Parola', { exact: true });
+  const confirmInput = changeForm.getByLabel('Parolayı doğrula', { exact: true });
+  const submitBtn = changeForm.getByRole('button', { name: 'Parolayı değiştir' });
+
+  await expect(changeForm.getByTestId('password-requirements')).toBeVisible();
+
+  // 1) Local same-as-current error clears currentPassword immediately and preserves new password for editing.
+  await currentInput.fill(validPassword);
+  await newInput.fill(validPassword);
+  await confirmInput.fill(validPassword);
+  await submitBtn.click();
+  await expect(currentInput).toHaveValue('');
+  await expect(newInput).toHaveValue(validPassword);
+  await expect(changeForm.locator('.field-error').first()).toContainText('farklı olmalıdır');
+
+  // 2) Server 400 weak-password rejection clears currentPassword and displays localized actionable message.
+  await currentInput.fill('old-current-secret');
+  await newInput.fill('freightos-passphrase-123');
+  await confirmInput.fill('freightos-passphrase-123');
+  await submitBtn.click();
+  await expect(currentInput).toHaveValue('');
+  await expect(newInput).toHaveValue('freightos-passphrase-123');
+  await expect(changeForm.locator('.field-error').first()).toContainText('çok yaygın');
+
+  // 3) MFA_REQUIRED reveals OTP field and clears currentPassword.
+  await currentInput.fill('old-current-secret');
+  await newInput.fill(validPassword);
+  await confirmInput.fill(validPassword);
+  await submitBtn.click();
+  const otpInput = changeForm.locator('input[autocomplete="one-time-code"]');
+  await expect(otpInput).toBeVisible();
+  await expect(currentInput).toHaveValue('');
+
+  // 4) Completed submit clears currentPassword, newPassword, confirmation, and OTP.
+  await currentInput.fill('old-current-secret');
+  await otpInput.fill('123456');
+  await submitBtn.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Değişiklik kaydedildi.' })).toBeVisible();
+  await expect(currentInput).toHaveValue('');
+  await expect(newInput).toHaveValue('');
+  await expect(confirmInput).toHaveValue('');
+  await expect(otpInput).toHaveCount(0);
+});
+
 test('actionable validation errors preserve entered passwords and explain weak-password rejection', async ({ page }) => {
   await page.goto('/register');
   await page.getByLabel('Ad', { exact: true }).fill('Deneme');
