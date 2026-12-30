@@ -168,7 +168,7 @@
 .account-password {
   min-width: 0;
   display: grid;
-  gap: 5px;
+  gap: 6px;
 }
 
 .account-password small {
@@ -181,22 +181,176 @@
 }
 
 .private-workspace .password-control input {
-  padding-inline-end: 46px;
+  min-height: 44px;
+  padding-inline-end: 48px;
 }
 
+.password-control .password-toggle,
 .password-control button {
   position: absolute;
   inset: 1px 1px 1px auto;
   display: grid;
-  width: 42px;
+  width: 44px;
+  min-height: 42px;
   place-items: center;
   border: 0;
+  border-radius: 0 calc(var(--fos-radius-sm) - 1px) calc(var(--fos-radius-sm) - 1px) 0;
   background: transparent;
   color: var(--private-muted);
+  cursor: pointer;
 }
 
 .password-control button:hover {
   color: var(--private-accent);
+  background: var(--fos-bg-hover);
+}
+
+.password-control button:focus-visible {
+  outline: 2px solid var(--fos-focus-ring);
+  outline-offset: -2px;
+}
+
+.password-requirements {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--private-border-subtle);
+  border-radius: var(--fos-radius-sm);
+  background: var(--private-subtle);
+}
+
+.password-requirements-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.password-requirements-title {
+  font-size: var(--fos-text-xs);
+  font-weight: 600;
+  color: var(--private-secondary);
+}
+
+.password-char-count {
+  font-family: var(--fos-font-mono);
+  font-size: var(--fos-text-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--private-muted);
+}
+
+.password-char-count.is-met {
+  color: var(--fos-success);
+  font-weight: 600;
+}
+
+.password-char-count.is-error {
+  color: var(--fos-danger);
+  font-weight: 600;
+}
+
+.password-rule-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.password-rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--fos-text-xs);
+  line-height: 1.4;
+  color: var(--private-muted);
+}
+
+.password-rule-icon {
+  display: inline-grid;
+  flex: none;
+  margin-top: 1px;
+}
+
+.password-rule.is-met {
+  color: var(--fos-success);
+  font-weight: 500;
+}
+
+.password-rule.is-error {
+  color: var(--fos-danger);
+  font-weight: 500;
+}
+
+.password-requirements-note {
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--private-border-subtle);
+  font-size: var(--fos-text-2xs);
+  line-height: 1.45;
+  color: var(--private-muted);
+}
+
+.password-match-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 0;
+  font-size: var(--fos-text-xs);
+  line-height: 1.4;
+  color: var(--private-muted);
+}
+
+.password-match-status:empty {
+  display: none;
+}
+
+.password-match-status svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.password-match-status.is-match {
+  color: var(--fos-success);
+  font-weight: 500;
+}
+
+.password-match-status.is-mismatch {
+  color: var(--fos-danger);
+  font-weight: 500;
+}
+
+.account-password[data-password-state='valid'] .password-control input {
+  border-color: var(--fos-success-border);
+}
+
+.field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fos-text-xs);
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--fos-danger);
+}
+
+.field-error svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
 }
 
 /* Access & Onboarding Surfaces */
@@ -1162,9 +1316,28 @@ body:has(.private-app.light) .private-dialog {
   }
   .access-body {
     min-height: 100svh;
+    padding-inline: clamp(16px, 4vw, 32px);
   }
   .freight-access:not(.freight-access-wide) .account-main {
     align-self: start;
+    width: min(100%, 480px);
+  }
+  .freight-access :is(input:not([type='checkbox']), select) {
+    min-height: 44px;
+    font-size: max(1rem, 1em);
+  }
+}
+
+@media (pointer: coarse) {
+  .freight-access :is(input:not([type='checkbox']), select),
+  .password-control input {
+    min-height: 48px;
+    font-size: max(1rem, 1em);
+  }
+  .password-control .password-toggle,
+  .password-control button {
+    width: 48px;
+    min-height: 46px;
   }
 }
 
