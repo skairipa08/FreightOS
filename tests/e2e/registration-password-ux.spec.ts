@@ -88,12 +88,122 @@ test('registration password requirements, Unicode code-point counter, matching a
   const axeTr = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   expect(axeTr.violations).toEqual([]);
 
+  // Live screen-reader status uses honest local-format wording (server screening remains authoritative).
+  await expect(requirements).toContainText('Uzunluk ve karakter biçimi uygun.');
+  await expect(requirements).not.toContainText('Tüm parola gereksinimleri sağlandı.');
+
   await page.getByRole('combobox', { name: 'Dil' }).selectOption('en');
-  await expect(requirements).toContainText('Password requirements');
+  await expect(requirements).toContainText('Password format requirements');
+  await expect(requirements).toContainText('Server-side security screening runs on submit.');
   await expect(matchStatus).toContainText('Passwords match.');
   await page.getByRole('combobox', { name: 'Language' }).selectOption('de');
-  await expect(requirements).toContainText('Passwortanforderungen');
+  await expect(requirements).toContainText('Passwort-Formatanforderungen');
   await expect(matchStatus).toContainText('Passwörter stimmen überein.');
+});
+
+test('autofill direct DOM values are submitted without stale React state', async ({ page }) => {
+  await page.goto('/register');
+  await page.getByLabel('Ad', { exact: true }).fill('Autofill');
+  await page.getByLabel('Soyad', { exact: true }).fill('Tester');
+  await page.getByLabel('E-posta', { exact: true }).fill('autofill@freightos.test');
+
+  const autofilledPassword = 'mavi daglarda ruzgar esiyor 94';
+  let submittedBody: Record<string, unknown> | undefined;
+  await page.route('**/api/v1/account/register', async route => {
+    submittedBody = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 202,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'accepted' }),
+    });
+  });
+
+  // Simulate Safari/iCloud Keychain setting DOM value directly without firing React input/onChange.
+  await page.evaluate(value => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    for (const name of ['password', 'passwordConfirmation']) {
+      const el = document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+      setter.call(el, value);
+    }
+  }, autofilledPassword);
+
+  await page.getByRole('button', { name: 'Hesap oluştur' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Uygunsa hesabınız için bir bağlantı gönderildi.' })).toBeVisible();
+  expect(submittedBody?.password).toBe(autofilledPassword);
+  expect(submittedBody?.passwordConfirmation).toBe(autofilledPassword);
+});
+
+test('MFA login and reset clear current-password and OTP on every attempt', async ({ page }) => {
+  // Login MFA path: current-password and OTP must be cleared on MFA_REQUIRED and failed submit.
+  await page.route('**/api/v1/auth/login', async route => {
+    await route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        statusCode: 403,
+        code: 'MFA_REQUIRED',
+        message: 'Güncel iki aşamalı doğrulama gerekli.',
+        requestId: '00000000-0000-4000-8000-000000000002',
+      }),
+    });
+  });
+
+  await page.goto('/login');
+  const loginForm = page.locator('form.private-login').first();
+  const loginPassword = loginForm.getByLabel('Parola', { exact: true });
+  await loginForm.getByLabel('E-posta', { exact: true }).fill('mfa@freightos.test');
+  await loginPassword.fill('old-secret-password');
+  await loginForm.getByRole('button', { name: 'Giriş yap', exact: true }).click();
+  const loginOtp = loginForm.locator('input[autocomplete="one-time-code"]');
+  await expect(loginOtp).toBeVisible();
+  await expect(loginPassword).toHaveValue('');
+
+  await loginPassword.fill('old-secret-password');
+  await loginOtp.fill('123456');
+  await loginForm.getByRole('button', { name: 'Giriş yap', exact: true }).click();
+  await expect(loginPassword).toHaveValue('');
+  await expect(loginOtp).toHaveValue('');
+
+  // Reset MFA path: OTP cleared on MFA_REQUIRED while new password stays editable until 200 success.
+  let resetCalls = 0;
+  await page.route('**/api/v1/account/password/reset', async route => {
+    resetCalls += 1;
+    if (resetCalls === 1) {
+      await route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          statusCode: 403,
+          code: 'MFA_REQUIRED',
+          message: 'İki aşamalı doğrulama gerekli.',
+          requestId: '00000000-0000-4000-8000-000000000003',
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'accepted' }),
+    });
+  });
+
+  await page.goto('/reset-password#token=' + 'A'.repeat(43));
+  const resetPassword = page.getByLabel('Parola', { exact: true });
+  const resetConfirm = page.getByLabel('Parolayı doğrula', { exact: true });
+  await resetPassword.fill(validPassword);
+  await resetConfirm.fill(validPassword);
+  await page.getByRole('button', { name: 'Yeni parola belirle', exact: true }).click();
+
+  const resetOtp = page.locator('input[autocomplete="one-time-code"]');
+  await expect(resetOtp).toBeVisible();
+  await expect(resetPassword).toHaveValue(validPassword);
+  await resetOtp.fill('654321');
+  await page.getByRole('button', { name: 'Yeni parola belirle', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Parola yenilendi. Tekrar giriş yapın.' })).toBeVisible();
+  await expect(resetPassword).toHaveValue('');
+  await expect(resetConfirm).toHaveValue('');
+  await expect(resetOtp).toHaveValue('');
 });
 
 test('actionable validation errors preserve entered passwords and explain weak-password rejection', async ({ page }) => {

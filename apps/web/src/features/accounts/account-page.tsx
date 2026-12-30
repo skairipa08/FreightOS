@@ -125,8 +125,9 @@ export function AccountPage({ screen }: { screen: Screen }) {
     const form = event.currentTarget;
     const data = new FormData(form);
     const email = formValue(data, 'email');
-    const password = screen === 'register' || screen === 'reset' ? passwordValue : formValue(data, 'password');
-    const passwordConfirmation = screen === 'register' || screen === 'reset' ? confirmationValue : formValue(data, 'passwordConfirmation');
+    // Read actual submitted DOM values so password-manager/Safari/iCloud autofill is never overridden by stale React state.
+    const password = formValue(data, 'password');
+    const passwordConfirmation = formValue(data, 'passwordConfirmation');
     const firstName = formValue(data, 'firstName');
     const lastName = formValue(data, 'lastName');
     const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('data-action');
@@ -191,6 +192,10 @@ export function AccountPage({ screen }: { screen: Screen }) {
         setCompanyStep(true);
       }
     } catch (cause) {
+      if (screen === 'register' || screen === 'reset') {
+        setPasswordValue(password);
+        setConfirmationValue(passwordConfirmation);
+      }
       if (cause instanceof ApiError && cause.code === 'MFA_REQUIRED') {
         if (mfaRequired) setError(t.bad);
         requireMfa(true);
@@ -219,9 +224,13 @@ export function AccountPage({ screen }: { screen: Screen }) {
         }
       }
     } finally {
-      for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete="one-time-code"]')) entry.value = '';
-      if (screen === 'login' || succeeded) {
-        for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete="current-password"]')) entry.value = '';
+      // Always clear one-time codes and current-password fields on failed or completed attempts (including MFA challenges).
+      for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete="one-time-code"],input[autocomplete="current-password"]')) {
+        entry.value = '';
+      }
+      if (succeeded && (screen === 'register' || screen === 'reset')) {
+        setPasswordValue('');
+        setConfirmationValue('');
       }
       setPending(false);
     }

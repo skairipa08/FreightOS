@@ -38,7 +38,7 @@ export function SecuritySettings({ userId }: { userId: string }) {
     <input name="code" type="password" required autoComplete="one-time-code" maxLength={32} />
   </FormField>;
 
-  async function action(task: () => Promise<unknown>, intent?: 'change' | 'revoke') {
+  async function action(task: () => Promise<unknown>, intent?: 'change' | 'revoke', submittedNewPassword?: string) {
     setFailure(''); setNotice(''); setPending(true);
     try {
       await task();
@@ -50,7 +50,7 @@ export function SecuritySettings({ userId }: { userId: string }) {
         setChallenge(intent);
         if (challenge === intent) setFailure(t.bad);
       } else if (intent === 'change' && cause instanceof ApiError && cause.status === 400 && cause.fields?.includes('password')) {
-        const localError = passwordFieldError(newPassword, t);
+        const localError = passwordFieldError(submittedNewPassword ?? newPassword, t);
         const message = localError || t.passwordErrorWeak;
         setPasswordError(message);
         setFailure(message);
@@ -59,35 +59,48 @@ export function SecuritySettings({ userId }: { userId: string }) {
     finally { setPending(false); }
   }
 
+  function clearSensitiveInputs(element: HTMLFormElement) {
+    setCurrentPassword('');
+    for (const entry of element.querySelectorAll<HTMLInputElement>('input[autocomplete="one-time-code"],input[autocomplete="current-password"]')) {
+      entry.value = '';
+    }
+  }
+
   function change(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const element = event.currentTarget;
     const values = new FormData(element);
     const value = (key: string) => String(values.get(key) ?? '');
+    // Read actual submitted DOM values to avoid stale React state on password-manager/autofill submits.
+    const submittedCurrentPassword = value('currentPassword');
+    const submittedPassword = value('password');
+    const submittedConfirmation = value('passwordConfirmation');
+    const code = value('code') || undefined;
     setPasswordError('');
     setConfirmationError('');
-    const nextPasswordError = passwordFieldError(newPassword, t);
-    const nextConfirmationError = passwordConfirmationError(newPassword, passwordConfirmation, t)
-      || (currentPassword && newPassword === currentPassword ? t.passwordErrorSameAsCurrent : '');
+    setNewPassword(submittedPassword);
+    setPasswordConfirmation(submittedConfirmation);
+    const nextPasswordError = passwordFieldError(submittedPassword, t);
+    const nextConfirmationError = passwordConfirmationError(submittedPassword, submittedConfirmation, t)
+      || (submittedCurrentPassword && submittedPassword === submittedCurrentPassword ? t.passwordErrorSameAsCurrent : '');
     if (nextPasswordError || nextConfirmationError) {
+      clearSensitiveInputs(element);
       setPasswordError(nextPasswordError);
       setConfirmationError(nextConfirmationError);
       setFailure(nextPasswordError || nextConfirmationError);
       return;
     }
-    const code = value('code') || undefined;
     void action(async () => {
       try {
         await accountApi.change(changePasswordSchema.parse({
-          code, currentPassword, password: newPassword, passwordConfirmation,
+          code, currentPassword: submittedCurrentPassword, password: submittedPassword, passwordConfirmation: submittedConfirmation,
         }));
-        setCurrentPassword('');
         setNewPassword('');
         setPasswordConfirmation('');
       } finally {
-        for (const entry of element.querySelectorAll<HTMLInputElement>('input[autocomplete="one-time-code"]')) entry.value = '';
+        clearSensitiveInputs(element);
       }
-    }, 'change');
+    }, 'change', submittedPassword);
   }
 
   return <SettingsLayout split>
