@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · Interim update · NO-GO
 
-PR 91 at 29ee1c9 passed [quality](https://github.com/skairipa08/FreightOS/actions/runs/52727018078), [security](https://github.com/skairipa08/FreightOS/actions/runs/52727018112) and [offline](https://github.com/skairipa08/FreightOS/actions/runs/52727018142). Review required. Local bid comparison 84cbd41 is outside those results. Pilot ready returned HTTP 200. No production clearance.
+PR 91 at 29ee1c9 passed [quality](https://github.com/skairipa08/FreightOS/actions/runs/52727018078), [security](https://github.com/skairipa08/FreightOS/actions/runs/52727018112) and [offline](https://github.com/skairipa08/FreightOS/actions/runs/52727018142). Review required. The next batch through 86d28c1 includes 84cbd41 and has 76 verified, 42 partial and three externally blocked core rows. Short targeted checks passed. Bid comparison and border declaration still require browser verification. The earlier CI results do not cover this batch. Pilot ready returned HTTP 200. No production clearance.
 
 Through 4d84bd1 the core tracker has 67 verified, 51 partial and three external. PR 91 at f19d54a passed offline and security, but quality detected missing route permissions in the reviewed matrix. The updated matrix passed locally. A temporary isolated PostgreSQL 17 cluster verified both fresh and 49-to-57 upgrades. Local pilot schema is at 57. Approval and updated CI remain outstanding.
 

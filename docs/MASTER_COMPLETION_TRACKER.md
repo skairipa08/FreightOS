@@ -2,14 +2,14 @@
 
 2026-12-28 · base 8e5e817 · HOLD. [Main quality](https://github.com/skairipa08/FreightOS/actions/runs/52195791343) and [security](https://github.com/skairipa08/FreightOS/actions/runs/52195791424) succeeded. PR checks do not grant release clearance.
 
-## Open core workflows through 4d84bd1
+## Open core workflows through 86d28c1
 
-67 verified, 51 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
+76 verified, 42 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
 
-- Quote to delivery and border handling (5, 12), matching and road-based route decisions (15, 18, 20, 23, 25–29, 32, 33).
+- Quote to delivery and border handling (5, 12), matching and road-based route decisions (15, 18, 20, 23, 26, 29).
 - Fleet maintenance, utilization and shipment monitoring (36, 39, 43, 45–49, 52, 54, 55).
-- Participant trust and risk (82–85, 91, 92).
-- Driver availability, offers and capacity (97, 99–103), enterprise operations (105–109, 111–114), decision support (115, 116, 118–121).
+- Participant trust and risk (82–85).
+- Driver availability, offers and capacity (97, 99–103), enterprise operations (105, 107–109, 111–114), decision support (115, 116, 119–121).
 
 ## Package queue
 
@@ -91,14 +91,14 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |2|01 Load Marketplace & Bidding|Yükleri listeleme ve filtreleme|Konum, tarih, araç tipi, yük tipi, ağırlık ve fiyatla arama.|1|VERIFIED|marketplace-listings.ts|
 |3|01 Load Marketplace & Bidding|Açık artırma / teklif usulü|Göndericinin bir yük için teklif toplaması.|1|VERIFIED|marketplace-bids.ts|
 |4|01 Load Marketplace & Bidding|Taşıyıcı teklifi verme|Taşıyıcının fiyat, müsaitlik ve şartlarla teklif sunması.|1|VERIFIED|marketplace-bids.ts|
-|5|01 Load Marketplace & Bidding|Teklif karşılaştırma|Göndericinin fiyat, süre, puan ve uygunluk karşılaştırması.|1|PARTIAL|84cbd41 · local only. Time windows, equipment and shipper-specific average added. Contract build, syntax and scoped PostgreSQL check passed (4/5 vs no outsider rows). Browser and visual acceptance pending.|
+|5|01 Load Marketplace & Bidding|Teklif karşılaştırma|Göndericinin fiyat, süre, puan ve uygunluk karşılaştırması.|1|PARTIAL|84cbd41 · Time windows, equipment and shipper-specific average added. Contract build, syntax and scoped PostgreSQL check passed (4/5 vs no outsider rows). Browser and visual acceptance pending.|
 |6|01 Load Marketplace & Bidding|Taşıma talebi oluşturma|İlan açmadan belirli taşıyıcıya taşıma talebi gönderme.|1|VERIFIED|09665ac marketplace-workspace.spec.ts|
 |7|01 Load Marketplace & Bidding|Rezervasyon ve iş onayı|Tarafların taşıma koşullarını onaylayıp işi kesinleştirmesi.|1|VERIFIED|marketplace-bookings.ts|
 |8|01 Load Marketplace & Bidding|Teklif ve fiyat geçmişi|Tekliflerin ve kabul/red kararlarının kaydı.|1|VERIFIED|09665ac marketplace-workspace.spec.ts|
 |9|01 Load Marketplace & Bidding|Taraflar arası mesajlaşma|Yük ve taşıma işi bağlamında iletişim.|1|VERIFIED|messaging|
 |10|01 Load Marketplace & Bidding|Yük durum takibi|İlanın teklif, onay, yükleme, taşıma ve teslim aşamaları.|1|VERIFIED|c758263 · marketplace-workspace + consolidation backend E2E. Bid through completion, hidden competitor history, older/newer pages and off-page selection during refresh.|
 |11|01 Load Marketplace & Bidding|Tekrarlayan taşıma talepleri|Düzenli hatlar için periyodik iş oluşturma.|1|VERIFIED|082ad12 + 482d22a. Five REC-01 tests and recurring-loads.spec.ts passed. Bounded daily lane generated three dates then zero duplicates. Explicit approval produced one DRAFT. CPIE publication stayed gated. Monthly short-month warning checked.|
-|12|01 Load Marketplace & Bidding|Yurt içi ve uluslararası yükler|Ülke, sınır geçişi ve taşıma türüne göre ilan.|1|PARTIAL|freight-listings.ts|
+|12|01 Load Marketplace & Bidding|Yurt içi ve uluslararası yükler|Ülke, sınır geçişi ve taşıma türüne göre ilan.|1|PARTIAL|532dcdb · Border declaration and country scope in listing details. Domestic LTL, international FTL, legacy payload, length and privacy contract checks passed. Browser check pending.|
 |13|02 Smart Load & Vehicle Matching|Araç tipi eşleştirme|Yükün kamyon, çekici, tenteli, frigorifik vb. gereksinimleriyle eşleştirilmesi.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
 |14|02 Smart Load & Vehicle Matching|Araç kapasitesi eşleştirme|Ağırlık, hacim, palet ve yükleme kapasitesine göre uygunluk.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
 |15|02 Smart Load & Vehicle Matching|Araç konumu eşleştirme|Yükleme noktasına yakın ve uygun araçları bulma.|1|PARTIAL|matching.ts|
@@ -111,15 +111,15 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |22|02 Smart Load & Vehicle Matching|Aynı rota üzerinde çoklu yük birleştirme|Birden fazla yükü kapasite ve zaman kısıtlarıyla birleştirme.|1|VERIFIED|manifest.ts|
 |23|03 Route & Empty-KM Optimization|Otomatik rota planlama|Başlangıç, varış ve ara duraklardan rota üretme.|1|PARTIAL|routing.ts|
 |24|03 Route & Empty-KM Optimization|Dönüş yükü bulma|Varış noktasından dönüş yönünde yük arama.|1|VERIFIED|a6ddf0f PostgreSQL matching and marketplace-workspace.spec.ts passed. Changing origin to Bursa excludes stale Istanbul km. Munich departure and Istanbul return matched by city. Riga target card shows alignment without a road detour claim. Missing loaded leg stays null.|
-|25|03 Route & Empty-KM Optimization|Boş kilometre azaltma|Boş seyir mesafesini azaltan yük/rota önerileri.|1|PARTIAL|matching-candidates.ts|
+|25|03 Route & Empty-KM Optimization|Boş kilometre azaltma|Boş seyir mesafesini azaltan yük/rota önerileri.|1|VERIFIED|86d28c1 · Matching hardening regression. Operational fit and lowest empty km both select the feasible 45 km approach over 120 km. Ineligible 5 km excluded, unknown remains null. Existing matching.integration covers origin-scoped road inputs. Fixture only.|
 |26|03 Route & Empty-KM Optimization|Mevcut araç konumuna göre yük önerisi|GPS konumuna yakın uygun yükleri bulma.|1|PARTIAL|matching-candidates.ts|
-|27|03 Route & Empty-KM Optimization|Yakıt maliyetli rota hesabı|Araç tüketimi ve yakıt fiyatıyla tahmini yakıt gideri.|1|PARTIAL|cpie.ts|
-|28|03 Route & Empty-KM Optimization|Toll ve yol ücreti hesabı|Ülke, araç sınıfı ve rota bazında geçiş ücretleri.|1|PARTIAL|cpie.ts|
+|27|03 Route & Empty-KM Optimization|Yakıt maliyetli rota hesabı|Araç tüketimi ve yakıt fiyatıyla tahmini yakıt gideri.|1|VERIFIED|1d27824 · routing.unit R10–18 and prior R30–33 browser coverage. Three Munich–Lyon fixture options, EUR 1.50/L, toll classes and vignette deduplication. EUR 2200 revenue less 913.87 cost yields 1286.13 profit. Incomplete toll coverage leaves total and profit null. No live tariff claims.|
+|28|03 Route & Empty-KM Optimization|Toll ve yol ücreti hesabı|Ülke, araç sınıfı ve rota bazında geçiş ücretleri.|1|VERIFIED|1d27824 · routing.unit R10–18 and prior R30–33 browser coverage. Three Munich–Lyon fixture options, EUR 1.50/L, toll classes and vignette deduplication. EUR 2200 revenue less 913.87 cost yields 1286.13 profit. Incomplete toll coverage leaves total and profit null. No live tariff claims.|
 |29|03 Route & Empty-KM Optimization|Çoklu durak optimizasyonu|Birden fazla yükleme/teslimat noktasını sıralama.|1|PARTIAL|manifest.ts|
 |30|03 Route & Empty-KM Optimization|Tahmini seyahat süresi|Mesafe, trafik ve araç tipine göre ETA.|1|VERIFIED|a797583, 77ab41f, 057fae3. 43 routing/time/LD tests and routing.spec.ts deadline case passed. UTC arrival includes traffic and rest, one millisecond late misses, unknown history stays unverified. Truck fixtures only. No live navigation or legal clearance.|
 |31|03 Route & Empty-KM Optimization|Sürüş ve dinlenme süresine uygun planlama|Sürücü çalışma/dinlenme kurallarını rota planına katma.|1|VERIFIED|a797583, 77ab41f, 057fae3. 43 routing/time/LD tests and routing.spec.ts deadline case passed. UTC arrival includes traffic and rest, one millisecond late misses, unknown history stays unverified. Truck fixtures only. No live navigation or legal clearance.|
-|32|03 Route & Empty-KM Optimization|Alternatif rota önerileri|Süre, ücret ve mesafe açısından seçenekler.|1|PARTIAL|routing.ts|
-|33|03 Route & Empty-KM Optimization|Rota kârlılığı|Rota bazında gelir ve tahmini gider karşılaştırması.|1|PARTIAL|manifest-ranking.ts|
+|32|03 Route & Empty-KM Optimization|Alternatif rota önerileri|Süre, ücret ve mesafe açısından seçenekler.|1|VERIFIED|1d27824 · routing.unit R10–18 and prior R30–33 browser coverage. Three Munich–Lyon fixture options, EUR 1.50/L, toll classes and vignette deduplication. EUR 2200 revenue less 913.87 cost yields 1286.13 profit. Incomplete toll coverage leaves total and profit null. No live tariff claims.|
+|33|03 Route & Empty-KM Optimization|Rota kârlılığı|Rota bazında gelir ve tahmini gider karşılaştırması.|1|VERIFIED|1d27824 · routing.unit R10–18 and prior R30–33 browser coverage. Three Munich–Lyon fixture options, EUR 1.50/L, toll classes and vignette deduplication. EUR 2200 revenue less 913.87 cost yields 1286.13 profit. Incomplete toll coverage leaves total and profit null. No live tariff claims.|
 |34|04 Fleet & Vehicle Management|Araç kayıtları|Filo araçlarının temel bilgilerinin tutulması.|1|VERIFIED|vehicles.ts|
 |35|04 Fleet & Vehicle Management|Araç belgeleri|Ruhsat, sigorta, muayene ve diğer evrakların saklanması.|1|VERIFIED|2ba73a6 + 95d6365 documents.spec.ts|
 |36|04 Fleet & Vehicle Management|Bakım ve servis takvimi|Periyodik bakım ve servis planı.|1|PARTIAL|vehicles.ts|
@@ -177,8 +177,8 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |88|08 Trust, Verification & Risk|Taşıma geçmişi|Kullanıcı/şirketin platform işlem geçmişi.|1|VERIFIED|c758263 · marketplace-workspace + consolidation backend E2E. Bid through completion, hidden competitor history, older/newer pages and off-page selection during refresh.|
 |89|08 Trust, Verification & Risk|Güvenilirlik performans skoru|Zamanında teslim, iptal ve puanlardan skor.|1|VERIFIED|4d84bd1 · carrier-performance.unit, consolidation integration and two backend browser cases. Last 50 confirmed carrier bookings. Equal weight for on-time share including cancellations and received stars. No rating means no score. Replanning excluded.|
 |90|08 Trust, Verification & Risk|İptal/gecikme istatistikleri|Geçmiş operasyon performansının ölçümü.|1|VERIFIED|4d84bd1 · carrier-performance.unit, consolidation integration and two backend browser cases. Last 50 confirmed carrier bookings. Equal weight for on-time share including cancellations and received stars. No rating means no score. Replanning excluded.|
-|91|08 Trust, Verification & Risk|Şüpheli hesap/işlem tespiti|Anormal davranışların işaretlenmesi.|1|PARTIAL|trust-security.ts|
-|92|08 Trust, Verification & Risk|Dolandırıcılık risk göstergeleri|Ödeme ve taraf davranışlarına ilişkin risk sinyalleri.|1|PARTIAL|trust-security.ts|
+|91|08 Trust, Verification & Risk|Şüpheli hesap/işlem tespiti|Anormal davranışların işaretlenmesi.|1|VERIFIED|fd36321 · Four security-monitor tests. Repeated denials and refund/reversal bursts produce private review signals. Actor and tenant isolation, time reset, suppression and redaction covered. No automated fraud decision.|
+|92|08 Trust, Verification & Risk|Dolandırıcılık risk göstergeleri|Ödeme ve taraf davranışlarına ilişkin risk sinyalleri.|1|VERIFIED|fd36321 · Four security-monitor tests. Repeated denials and refund/reversal bursts produce private review signals. Actor and tenant isolation, time reset, suppression and redaction covered. No automated fraud decision.|
 |93|08 Trust, Verification & Risk|Ödeme güvenliği ve uyuşmazlık yönetimi|İtiraz, kanıt ve çözüm süreci.|1|VERIFIED|4d84bd1 · documents.integration.test.ts. Wait fee dispute, evidence intervals, role redaction, recorded agreement and one-time posting. Human resolution only, no funds moved.|
 |94|09 Driver & Vehicle Marketplace|Sürücü ilanları|İş arayan sürücü profilleri.|1|VERIFIED|a8a8f45 + fdab345 driver-profiles.spec.ts passed with PostgreSQL. Pilot-only opt-in, stored credentials and experience, city/license/years/date filters, explicit qualified application and revocation. Two DRV-01 unit tests cover partner visibility and missing qualifications.|
 |95|09 Driver & Vehicle Marketplace|Sürücü arama ve filtreleme|Ehliyet, deneyim, konum ve müsaitlik filtresi.|1|VERIFIED|a8a8f45 + fdab345 driver-profiles.spec.ts passed with PostgreSQL. Pilot-only opt-in, stored credentials and experience, city/license/years/date filters, explicit qualified application and revocation. Two DRV-01 unit tests cover partner visibility and missing qualifications.|
@@ -192,7 +192,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |103|09 Driver & Vehicle Marketplace|Sürücü performans geçmişi|İş geçmişi ve doğrulanmış performans.|1|PARTIAL|driver-marketplace.ts|
 |104|10 Enterprise Logistics & Integrations|Çoklu kullanıcı ve rol yetkileri|Kullanıcı bazlı erişim ve yetki yönetimi.|1|VERIFIED|authorization.ts|
 |105|10 Enterprise Logistics & Integrations|Şirket/şube yönetimi|Birden fazla şube ve tüzel yapı yönetimi.|1|PARTIAL|organization-management.ts|
-|106|10 Enterprise Logistics & Integrations|Departman bazlı erişim|Operasyon, finans ve yönetim ayrımı.|1|PARTIAL|organization-management.ts|
+|106|10 Enterprise Logistics & Integrations|Departman bazlı erişim|Operasyon, finans ve yönetim ayrımı.|1|VERIFIED|SEC03_MATRIX.tsv, integration.test.ts at 29ee1c9 and 18 direct permits checks at 86d28c1. Six roles tested against dispatch, financial export and team management.|
 |107|10 Enterprise Logistics & Integrations|Çoklu filo yönetimi|Birden fazla filonun tek panelden yönetimi.|1|PARTIAL|organization-management.ts|
 |108|10 Enterprise Logistics & Integrations|Kurumsal sevkiyat yönetimi|Yüksek hacimli kurumsal taşıma operasyonları.|1|PARTIAL|trips.ts|
 |109|10 Enterprise Logistics & Integrations|Toplu yük/sipariş oluşturma|Dosya veya entegrasyonla toplu kayıt.|1|PARTIAL|data-portability.ts|
@@ -204,7 +204,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |115|11 AI & Advanced Optimization|Akıllı fiyatlama|Piyasa, rota ve kapasiteye göre fiyat önerisi.|1|PARTIAL|re-intelligence.ts|
 |116|11 AI & Advanced Optimization|Talep tahmini|Hat/bölge bazında yük talebi tahmini.|1|PARTIAL|re-intelligence.ts|
 |117|11 AI & Advanced Optimization|Taşıma maliyeti tahmini|Sefer giderlerini önceden tahmin etme.|1|VERIFIED|cpie.ts|
-|118|11 AI & Advanced Optimization|Yük/araç eşleştirme optimizasyonu|Çok kriterli eşleştirme optimizasyonu.|1|PARTIAL|matching.ts|
+|118|11 AI & Advanced Optimization|Yük/araç eşleştirme optimizasyonu|Çok kriterli eşleştirme optimizasyonu.|1|VERIFIED|86d28c1 · Matching hardening regression. Operational fit and lowest empty km both select the feasible 45 km approach over 120 km. Ineligible 5 km excluded, unknown remains null. Existing matching.integration covers origin-scoped road inputs. Fixture only.|
 |119|11 AI & Advanced Optimization|Anomali/gecikme tespiti|Operasyon sapmalarını erken belirleme.|1|PARTIAL|ops-assistant.ts|
 |120|11 AI & Advanced Optimization|Otomatik belge sınıflandırma|Belgeleri tür ve içeriklerine göre ayırma.|1|PARTIAL|extraction-provider.ts|
 |121|11 AI & Advanced Optimization|Operasyon karar destek asistanı|Veriye dayalı öneri ve açıklamalar.|1|PARTIAL|ai|

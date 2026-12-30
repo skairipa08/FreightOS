@@ -9,12 +9,12 @@
 | Aktif sprint | Skydive release candidate, P02–P13 |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | 84cbd41 |
+| Son checkpoint commit'i | 86d28c1 |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-30T18:03:30+03:00 |
+| Son güncelleme zamanı | 2026-12-30T18:11:13+03:00 |
 | Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
-| Sonraki görev | Resume at local bid comparison 84cbd41. Browser acceptance pending. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
+| Sonraki görev | Check PR 91 CI for bid and border acceptance. Continue the 42 partial core workflows. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1265,3 +1265,7 @@ f0470f0 adds private feedback. 63 verified, 55 partial, three external. Build, A
 ## 2026-12-30T18:03:30+03:00 · Skydive · IN_PROGRESS
 
 User requested immediate wrap-up without long tests. PR 91 at 29ee1c9 passed all three CI checks, BLOCKED / REVIEW_REQUIRED. Local 84cbd41 and this record remain unpushed to avoid restarting CI. Bid comparison contract build, syntax and isolated own-versus-outsider query passed. #5 remains partial until browser and visual acceptance. Counts 67 verified, 51 partial, three external. Pilot localhost:3000/api/v1/ready returned 200. No merge, deployment or HTTPS staging.
+
+## 2026-12-30T18:11:13+03:00 · Skydive · IN_PROGRESS
+
+PR 91 update includes the two earlier local commits plus route economics, border declarations, actor-specific risk signals and matching tests through 86d28c1. Nine acceptance rows with evidence. 76 verified, 42 partial and three external. Targeted lint, four marketplace TS checks, contracts build, isolated matching and routing cases, four incident tests and 18 role checks passed. Independent review prompted separation of pre-membership denials. No long local suites per user request. Confirm remote CI before changing #5 or #12. Preserve all nine unstaged HTTPS files. No merge or deployment.
