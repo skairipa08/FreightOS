@@ -369,6 +369,22 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
     assert.equal(mucLyon.alternatives.length, 3);
     const fps = new Set(mucLyon.alternatives.map(a => a.geometryFingerprint));
     assert.equal(fps.size, 3);
+    for (const alternative of mucLyon.alternatives) {
+      const economics = alternative.economicSummary;
+      assert.ok(economics);
+      assert.equal(Number(economics.revenue), 2200);
+      assert.ok(Number(economics.fuelLitres) > 0);
+      assert.ok(Math.abs(Number(economics.fuelCost) - Number(economics.fuelLitres) * 1.5) <= 0.01);
+      if (alternative.alternativeId === 'fix-muc-lys-short') {
+        assert.equal(economics.comparable, false);
+        assert.equal(economics.totalCost, null);
+        assert.equal(economics.profit, null);
+        continue;
+      }
+      assert.equal(economics.comparable, true);
+      assert.ok(Number(economics.totalCost) > Number(economics.fuelCost));
+      assert.ok(Math.abs(Number(economics.profit) + Number(economics.totalCost) - 2200) <= 0.01);
+    }
 
     const shortest = mucLyon.alternatives.find(a => a.objectivesMatched.includes('SHORTEST'))!;
     const cheapest = mucLyon.alternatives.find(a => a.objectivesMatched.includes('LOWEST_ECONOMIC_COST'))!;
