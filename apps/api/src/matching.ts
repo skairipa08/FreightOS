@@ -492,7 +492,7 @@ export class MatchingService {
       const tCpieStart = performance.now();
       const candidate = evaluateCandidatePair({
         listing,
-        vehicle: selectedVehicle,
+        vehicle: gps ? { ...selectedVehicle, lastKnownCity: null, lastKnownCountry: null, locationSource: null } : selectedVehicle,
         trailer: selectedTrailer,
         driver: selectedDriver,
         openTrips: batch.openTrips,
@@ -507,8 +507,8 @@ export class MatchingService {
           driveHours: effectiveDriveHours,
           waitHours: effectiveWaitHours,
           syntheticDistanceUsed: useSynthetic,
-          lastTripDestination: batch.lastTripByVehicle.get(selectedVehicle.id) ?? null,
-          finance: tomtom && finance ? { ...finance, existingEstimate: undefined } : finance,
+          lastTripDestination: gps ? null : batch.lastTripByVehicle.get(selectedVehicle.id) ?? null,
+          finance: (tomtom || gps) && finance ? { ...finance, existingEstimate: undefined } : finance,
         },
         alternatives: [],
       });
