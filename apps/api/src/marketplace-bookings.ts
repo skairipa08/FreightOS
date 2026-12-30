@@ -15,6 +15,7 @@ import { privateListingTerms } from './marketplace-listings';
 import { operationConflict, OperationsStore } from './operations-store';
 
 const include = {
+  feedback: { select: { fromCarrier: true, score: true, comment: true } },
   assignments:{where:{plan:{state:{in:['CONFIRMED','RUNNING','DELIVERED','COMPLETED']}}},
     select:{plan:{select:{events:{orderBy:{version:'asc'},select:{occurredAt:true,detail:true}},trip:{select:{status:true}}}}},take:1},
   carrier: { select: companyFields },
@@ -29,6 +30,11 @@ function snapshot(row: Booking) {
 }
 
 function show(row: Booking, organizationId: string) {
+  const fromCarrier = row.carrierId === organizationId;
+  const feedback = (side: boolean) => {
+    const entry = row.feedback.find(item => item.fromCarrier === side);
+    return entry ? { score: entry.score, comment: entry.comment } : null;
+  };
   const data = snapshot(row);
   const plan=row.assignments[0]?.plan;
   let redirect:import('@freightos/contracts').PlanAction['redirect'];
@@ -67,6 +73,8 @@ function show(row: Booking, organizationId: string) {
   const delivered=handlingHistory?.filter(e=>!e.pickup).reduce((n,e)=>n+e.quantities.reduce((a,b)=>a+b,0),0);
   const expected=data.listing.shipment?.lines.reduce((n,l)=>n+l.quantity,0)??1;
   const ownStatus=delivered===expected?'DELIVERED':handlingHistory?.length?'IN_TRANSIT':'PLANNED';
+  // For shared trips only this consignment's delivery can unlock feedback.
+  const finished = plan ? ownStatus === 'DELIVERED' : row.freight?.trips[0]?.status === 'COMPLETED';
 
   return {
     id: row.id, listingId: row.listingId, bidId: row.bidId, bidVersion: row.bidVersion, listingVersion: row.listingVersion,
@@ -77,6 +85,7 @@ function show(row: Booking, organizationId: string) {
     terms: data.terms, listing: publicMarketTerms.parse(data.listing),
     ...(row.status === 'CONFIRMED' && { privateTerms: { ...privateListingTerms(data.listing), privateNote: null } }),
     handlingHistory,rescheduledAt,redirect,
+    ...(row.status === 'CONFIRMED' && finished && { feedback: { sent: feedback(fromCarrier), received: feedback(!fromCarrier) } }),
     transportStatus: plan && row.carrierId!==organizationId ? ownStatus : plan?.trip?.status ?? row.freight?.trips[0]?.status ?? null,
   };
 }
@@ -184,6 +193,25 @@ export class MarketplaceBookings implements OnModuleInit, OnModuleDestroy {
         operationConflict('MARKET_BOOKING_CONFLICT', 'İlan için zaten etkin bir rezervasyon var.');
       }
       throw error;
+    });
+  }
+
+  rate(request: ApiRequest, id: string, input: { score: number; comment: string | null }) {
+    return this.store.write(request, 'marketplace-book', async tx => {
+      const { organizationId, userId } = await marketActor(tx, request);
+      const row = await tx.transportBooking.findFirst({
+        where: { id, OR: [{ carrierId: organizationId }, { listing: { organizationId } }] }, include,
+      });
+      if (!row) throw new NotFoundException();
+      if (!show(row, organizationId).feedback) operationConflict('MARKET_STATUS', 'Taşıma henüz tamamlanmadı.');
+      await requireTradingPair(tx, row.listing.organizationId, row.carrierId, userId, organizationId);
+      const entry = { fromCarrier: row.carrierId === organizationId, score: input.score, comment: input.comment };
+      const result = await tx.bookingFeedback.createMany({
+        data: [{ bookingId: id, actorId: userId, ...entry }], skipDuplicates: true,
+      });
+      if (!result.count) operationConflict('MARKET_STATUS', 'Bu taşıma zaten değerlendirildi.');
+      await this.audit.record(request, 'MARKETPLACE_CHANGED', { resourceId: id }, tx);
+      return show({ ...row, feedback: [...row.feedback, entry] }, organizationId);
     });
   }
 

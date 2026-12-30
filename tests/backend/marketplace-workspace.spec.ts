@@ -329,6 +329,10 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     expect(planned.status()).toBe(201);
     let trip = await planned.json();
     const jobs = '/api/v1/marketplace/bookings/history?limit=50&page=1';
+    const feedback = '/api/v1/marketplace/bookings/' + job.id + '/feedback';
+    const shipperRating = { score: 4, comment: 'Zamanında teslim' };
+    const rate = (organization: string, data: object) =>
+      (organization === shipperId ? page : carrier).request.post(feedback, { headers: headers(organization), data });
     for (const [state, label] of [['LOADING', 'Yükleniyor'], ['IN_TRANSIT', 'Taşımada'],
       ['DELIVERED', 'Teslim edildi'], ['COMPLETED', 'Tamamlandı']]) {
       const changed = await carrier.request.patch('/api/v1/trips/' + trip.id + '/status', {
@@ -342,17 +346,34 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
       expect(hasMore).toBe(false);
       expect(records).toMatchObject([{ id: job.id, freightId: null, transportStatus: state }]);
       expect(records[0]).not.toHaveProperty('driverName');
+      if (state === 'DELIVERED') {
+        expect(records[0]).not.toHaveProperty('feedback');
+        expect((await rate(shipperId, shipperRating)).status()).toBe(409);
+      }
       await expect(page.getByRole('row').filter({ hasText: terms.title })).toContainText(label);
     }
     await page.getByRole('button', { name: terms.title, exact: true }).click();
     const summary = page.getByRole('dialog', { name: terms.title });
     await expect(summary.getByText('Seçim zamanı', { exact: true })).toBeVisible();
     await expect(summary.getByText('Onay zamanı', { exact: true })).toBeVisible();
+    expect((await rate(competitorId, shipperRating)).status()).toBe(404);
+    expect((await rate(shipperId, { ...shipperRating, score: 6 })).status()).toBe(400);
+    expect((await rate(shipperId, { ...shipperRating, fromCarrier: true })).status()).toBe(400);
+    await summary.locator('select[name=score]').selectOption('4');
+    await summary.locator('textarea[name=comment]').fill(shipperRating.comment);
+    await summary.getByRole('button', { name: 'Değerlendirmeyi gönder' }).click();
+    await expect(summary.getByText('Verdiğiniz puan · 4/5 · Zamanında teslim')).toBeVisible();
+    expect((await rate(shipperId, { score: 1, comment: null })).status()).toBe(409);
+    const carrierRating = { score: 5, comment: null };
+    const reciprocal = await rate(carrierId, carrierRating);
+    expect(reciprocal.status()).toBe(201);
+    expect((await reciprocal.json()).feedback).toEqual({ sent: carrierRating, received: shipperRating });
     const reference = '&reference=' + job.id;
     const hidden = await carrier.request.get(jobs + reference, { headers: headers(competitorId) });
     expect(await hidden.json()).toEqual({ items: [], hasMore: false, focus: null });
     const older = await page.request.get(jobs.replace('page=1', 'page=2') + reference, { headers: headers(shipperId) });
-    expect(await older.json()).toMatchObject({ items: [], hasMore: false, focus: { id: job.id, freightId: null, transportStatus: 'COMPLETED' } });
+    expect(await older.json()).toMatchObject({ items: [], hasMore: false, focus: { id: job.id, freightId: null,
+      transportStatus: 'COMPLETED', feedback: { sent: shipperRating, received: carrierRating } } });
 
   } finally {
     if (orgs.length) await db.organization.updateMany({ where: { id: { in: orgs } }, data: { marketplacePilot: false } });

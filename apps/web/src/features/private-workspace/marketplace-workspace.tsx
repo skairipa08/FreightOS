@@ -503,6 +503,38 @@ function MarketTemplates({ context, timeZone, close, saved }: {
   </Dialog>;
 }
 
+function BookingFeedback({ context, row }: { context: OperationContext; row: z.infer<typeof marketBooking> }) {
+  const { tr, errorText } = useMarketCopy();
+  const write = useMarketWrite(context, marketBooking);
+  if (!row.feedback) return null;
+  const { sent, received } = row.feedback;
+  const partner = row.carrier.id === context.organization.id ? row.shipper : row.carrier;
+  return <section className="market-job-section">
+    <h3>{tr('Taşıma değerlendirmesi', 'Transport feedback', 'Transportbewertung')} · {partner.name}</h3>
+    {received && <p>{tr('Aldığınız puan', 'Received rating', 'Erhaltene Bewertung')} · {received.score}/5{received.comment && ' · ' + received.comment}</p>}
+    {sent && <p role="status">{tr('Verdiğiniz puan', 'Your rating', 'Ihre Bewertung')} · {sent.score}/5{sent.comment && ' · ' + sent.comment}</p>}
+    {!sent && ['OWNER', 'ADMIN'].includes(context.organization.role) && <form onSubmit={event => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      write.mutate({ method: 'POST', path: '/bookings/' + row.id + '/feedback',
+        body: { score: Number(fields.get('score')), comment: String(fields.get('comment')).trim() || null } });
+    }}>
+      <FormField label={tr('Puan', 'Rating', 'Bewertung')}><select required name="score" defaultValue="">
+        <option value="">—</option>
+        {[1, 2, 3, 4, 5].map(score => <option key={score} value={score}>{score}/5</option>)}
+      </select></FormField>
+      <FormField label={tr('Yorum (isteğe bağlı)', 'Comment (optional)', 'Kommentar (optional)')}>
+        <textarea name="comment" maxLength={500} />
+      </FormField>
+      <p>{tr('Karşı şirket yorumunuzu görebilir. Gönderimden sonra değiştiremezsiniz.',
+        'The other company can see your comment. You cannot edit it after sending.',
+        'Die andere Firma kann Ihren Kommentar sehen. Nach dem Senden ist keine Änderung möglich.')}</p>
+      {write.error && <p role="alert">{errorText(write.error)}</p>}
+      <Button type="submit" disabled={write.isPending}>{tr('Değerlendirmeyi gönder', 'Send feedback', 'Bewertung senden')}</Button>
+    </form>}
+  </section>;
+}
+
 function MarketJobs({ context, timeZone, planTrip, reference }: {
   context: OperationContext; timeZone: string; planTrip: (record: BookingTrip) => void; reference?: string;
 }) {
@@ -571,6 +603,7 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
           [row.privateTerms.originAddress, row.privateTerms.destinationAddress, row.privateTerms.contact].filter(Boolean).join(' · ') || '—'}</dd></div>}
         </dl>
       </div>
+      <BookingFeedback key={row.id} row={row} context={context} />
       <div className="market-job-section">
         <h3>{tr('Onay geçmişi', 'Confirmation history', 'Bestätigungsverlauf')}</h3>
         <dl className="finance-compact">

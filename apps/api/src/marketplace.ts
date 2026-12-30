@@ -2,7 +2,7 @@ import { Body, Controller, Get, Module, Param, Patch, Post, Query, Req } from '@
 import { RoutingModule } from './routing';
 import { ManifestController } from './manifest';
 import { ApiTags } from '@nestjs/swagger';
-import { idSchema, marketBid, marketBidChange, marketBidRevise, marketBidWrite, marketBooking, marketBookingPage, marketChange, marketConfirmation,
+import { idSchema, marketBid, marketBidChange, marketBidRevise, marketBidWrite, marketBooking, marketBookingPage, marketChange, marketConfirmation, marketFeedback,
   marketCreate, marketEdit, marketListing, marketPage, marketProfile, marketQuery, marketSave, marketSelection, pageQuerySchema } from '@freightos/contracts';
 import type { z } from 'zod';
 import { AuditLogsModule } from './audit-logs';
@@ -130,6 +130,13 @@ class MarketplaceController {
   @Contract({ ...scoped, result: marketBookingPage, query: historyQuery })
   history(@Req() request: ApiRequest, @Query(new SchemaPipe(historyQuery)) query: z.infer<typeof historyQuery>) {
     return this.bookings.history(request, query.page, query.limit, query.reference);
+  }
+
+  @Post('bookings/:id/feedback')
+  @OrganizationAccess('marketplace-book')
+  @Contract({ ...scoped, result: marketBooking, body: marketFeedback, status: 201 })
+  rate(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(marketFeedback)) input: z.infer<typeof marketFeedback>) {
+    return this.bookings.rate(request, id, input);
   }
 
   @Patch('bookings/:id/confirm')

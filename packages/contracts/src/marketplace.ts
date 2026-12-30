@@ -100,7 +100,14 @@ export const marketBid = z.object({
 });
 export const marketSelection = z.strictObject({ id: idSchema, version, listingVersion: version });
 export const marketConfirmation = z.strictObject({ version, confirm: z.boolean() });
+export const marketFeedback = z.strictObject({
+  score: z.number().int().min(1).max(5),
+  comment: text(500).refine(value => !/[<>\u0000-\u0008\u000B\u000C\u000E-\u001F]/u.test(value)).nullable(),
+});
 export const marketBooking = z.object({
+  feedback: z.object({
+    sent: marketFeedback.nullable(), received: marketFeedback.nullable(),
+  }).optional(),
   id: idSchema, listingId: idSchema, bidId: idSchema, bidVersion: version, listingVersion: version,
   carrier: marketCompany, shipper: marketCompany, status: z.enum(['PENDING','CONFIRMED','REJECTED','EXPIRED']),
   expiresAt: instant, selectedAt: instant, confirmedAt: instant.nullable(), freightId: idSchema.nullable(),

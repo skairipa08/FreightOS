@@ -298,7 +298,18 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
       await pod.locator('[name=recipientName]').fill('Test ' + i);
       await pod.locator('.epod-submit-bar button').click();
       await click('Teslimi kaydet');
-      if (!i) await expect(panel.locator('.ml-event')).toContainText('600 kg');
+      if (!i) {
+        await expect(panel.locator('.ml-event')).toContainText('600 kg');
+        const response = await page.request.get('/api/v1/marketplace/bookings?limit=2', {
+          headers: { Origin: origin, 'X-Organization-Id': shipperId },
+        });
+        const progress = await response.json();
+        expect(progress[1]).not.toHaveProperty('feedback');
+        expect(progress).toMatchObject([
+          { id: bookingIds[1], transportStatus: 'DELIVERED', feedback: { sent: null, received: null } },
+          { id: bookingIds[0], transportStatus: 'IN_TRANSIT' },
+        ]);
+      }
     }
     await click('Seferi bitir');
     await expect(panel.locator('.ml-route header')).toContainText('Tamamlandı');
