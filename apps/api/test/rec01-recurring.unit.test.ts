@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { recurringScheduleRuleSchema } from '@freightos/contracts';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { resolveLocalDateTimeToUtcIso, resolveLocalDateTimeWithDstPolicy } from '@freightos/matching';
 import type { Database } from '../src/database.js';
@@ -142,6 +143,10 @@ const baseTemplate = {
     excludedDates: ['2026-03-25'],
   },
 };
+
+test('REC-01: reject an unknown zone before it can interrupt scheduled work', () => {
+  assert.equal(recurringScheduleRuleSchema.safeParse({ ...baseTemplate.schedule, timeZone: 'Europe/Unknown' }).success, false);
+});
 
 test('REC-01: DST-safe Europe/Berlin conversion including gap and overlap policies', () => {
   assert.equal(resolveLocalDateTimeToUtcIso('2026-03-23', '08:00', 'Europe/Berlin'), '2026-03-23T07:00:00.000Z');

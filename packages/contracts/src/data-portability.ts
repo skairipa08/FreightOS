@@ -5,6 +5,7 @@ export const importDatasetKindSchema = z.enum([
   'VEHICLES',
   'DRIVERS',
   'TRIPS',
+  'FREIGHT',
   'CUSTOMERS',
   'FINANCE',
 ]);

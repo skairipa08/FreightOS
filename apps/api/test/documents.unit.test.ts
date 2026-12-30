@@ -97,6 +97,19 @@ function makeParticulars(overrides: Partial<CmrParticulars> = {}): CmrParticular
 }
 
 describe('Sprint 10 · Documents Unit Tests', () => {
+  it('classifies local text for human review without matching incidental substrings', async () => {
+    const provider = new DocumentExtractionProvider();
+    for (const [text, expected] of [
+      ['e-CMR Consignor', 'CMR'], ['Gönderen: Firma\nİrsaliye', 'WAYBILL'],
+      ['Gönderen: Firma\nFatura', 'INVOICE'], ['Diesel Rechnung', 'FUEL_RECEIPT'],
+      ['ehliyet', 'DRIVER_LICENSE'], ['ADR sertifika', 'ADR_CERTIFICATE'],
+      ['Adresse Certificate', null], ['Unfuelled', null],
+    ] as const) {
+      const result = await provider.extract({ bytes: Buffer.from(text), mimeType: 'text/plain', input: { preferFixture: false } });
+      assert.equal(result.detectedCategory, expected);
+      assert.equal(result.status, 'NEEDS_REVIEW');
+    }
+  });
   it('validates file magic bytes, rejects mismatched MIME, empty payloads and >10MB uploads', () => {
     const pdfBytes = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
     assert.equal(validateFileMagicBytes(pdfBytes, 'application/pdf').valid, true);

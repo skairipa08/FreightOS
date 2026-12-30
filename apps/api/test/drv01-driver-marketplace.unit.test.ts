@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { coversDriverWindow } from '@freightos/contracts';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Database } from '../src/database.js';
 import { DriverMarketplaceService } from '../src/driver-marketplace.js';
+
+test('temporary assignments need confirmed coverage through the last day', () => {
+  const window = { availableFromDate: '2027-01-10', availableUntilDate: '2027-01-14' };
+  assert.ok(coversDriverWindow(window, '2027-01-10', '2027-01-14'));
+  assert.ok(coversDriverWindow(window, '2027-01-14', '2027-01-14'));
+  assert.ok(!coversDriverWindow(window, '2027-01-09', '2027-01-11'));
+  assert.ok(!coversDriverWindow(window, '2027-01-10', '2027-01-15'));
+  assert.ok(!coversDriverWindow(window, '2027-01-14', '2027-01-13'));
+  assert.ok(!coversDriverWindow({ ...window, availableUntilDate: null }, '2027-01-10', '2027-01-11'));
+});
 
 function createFakeDrvDb() {
   const profiles = new Map<string, Record<string, unknown>>();
@@ -88,8 +99,11 @@ function createFakeDrvDb() {
         rentals.set(String(row.id), row);
         return row;
       },
-      findMany: async ({ where }: { where: { organizationId: string } }) =>
-        Array.from(rentals.values()).filter(r => r.organizationId === where.organizationId),
+      findMany: async ({ where }: { where: { organizationId: string | { in: string[] }; shareCapacity?: boolean; status?: string; endDate?: { gte: string } } }) =>
+        Array.from(rentals.values()).filter(r => typeof where.organizationId === 'string'
+          ? r.organizationId === where.organizationId
+          : where.organizationId.in.includes(String(r.organizationId)) && r.shareCapacity === where.shareCapacity &&
+            r.status === where.status && String(r.endDate) >= String(where.endDate?.gte)),
     },
     $executeRaw: async () => 1,
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
@@ -97,6 +111,23 @@ function createFakeDrvDb() {
 
   return { db: db as unknown as Database, partners };
 }
+
+test('DRV-01: only opt-in open capacity is visible to verified partners without private notes', async () => {
+  const { db, partners } = createFakeDrvDb();
+  const svc = new DriverMarketplaceService(db);
+  const input = { vehicleCategory: 'SEMI_TRAILER' as const, regionCity: 'Bursa', countryCode: 'TR',
+    startDate: '2099-02-01', endDate: '2099-03-01', notes: 'internal' };
+  await svc.createRentalInquiry('org-1', 'OWNER', input);
+  const listing = await svc.createRentalInquiry('org-1', 'OWNER', { ...input, shareCapacity: true });
+  assert.deepEqual(await svc.listRentalInquiries('org-2', 'OWNER'), []);
+  partners.push({ organizationAId: 'org-1', organizationBId: 'org-2', status: 'VERIFIED' });
+  const rows = await svc.listRentalInquiries('org-2', 'OWNER');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, listing.id);
+  assert.equal(rows[0].organizationId, '');
+  assert.equal(rows[0].notes, undefined);
+  assert.deepEqual(await svc.listRentalInquiries('org-2'), []);
+});
 
 test('DRV-01: enforces verified partner visibility, consent ownership and revocation', async () => {
   const { db, partners } = createFakeDrvDb();
@@ -140,7 +171,7 @@ test('DRV-01: duplicate application protection, partner gate and terminal transi
     corridorLabel: 'TR-BG',
     requiredLicenses: ['CE'],
     visibility: 'VERIFIED_PARTNERS',
-    expiresAtDate: '2027-01-31',
+    expiresAtDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
   });
   const profile = await svc.createProfile('org-2', 'u-2', 'DISPATCHER', {
     displayAlias: 'Driver Two',
@@ -153,7 +184,22 @@ test('DRV-01: duplicate application protection, partner gate and terminal transi
     visibility: 'VERIFIED_PARTNERS',
   });
 
-  // Non-pilot org-3 blocked by real marketplacePilot check
+  const internal = await svc.createProfile('org-2', 'u-2', 'DISPATCHER', {
+    displayAlias: 'Private', regionCity: 'Edirne', countryCode: 'TR', licenseClasses: ['CE'],
+    availableFromDate: '2026-12-24', yearsExperience: 6, consentGranted: true, visibility: 'TENANT_ONLY',
+  });
+  await assert.rejects(() => svc.submitApplication('org-2', 'DISPATCHER', {
+    jobPostingId: job.id, driverProfileId: internal.id,
+  }), /PROFILE_NOT_SHARED/);
+
+  const tanker = await svc.createJobPosting('org-1', 'ADMIN', {
+    title: 'Tanker', corridorLabel: 'TR-BG', requiredLicenses: ['CE', 'ADR_TANK'],
+    visibility: 'VERIFIED_PARTNERS', expiresAtDate: job.expiresAtDate,
+  });
+  await assert.rejects(() => svc.submitApplication('org-2', 'DISPATCHER', {
+    jobPostingId: tanker.id, driverProfileId: profile.id,
+  }), /REQUIRED_LICENSE_MISSING/);
+
   await assert.rejects(() => svc.submitApplication('org-3', 'DISPATCHER', {
     jobPostingId: job.id,
     driverProfileId: profile.id,
@@ -169,6 +215,13 @@ test('DRV-01: duplicate application protection, partner gate and terminal transi
     driverProfileId: profile.id,
   }), ConflictException);
 
+  await assert.rejects(() => svc.updateApplicationStatus('org-1', 'ADMIN', app.id, 'OFFERED'), ConflictException);
+  await svc.updateApplicationStatus('org-1', 'ADMIN', app.id, 'SHORTLISTED');
+  await assert.rejects(() => svc.updateApplicationStatus('org-2', 'ADMIN', app.id, 'OFFERED'), ForbiddenException);
+  const offered = await svc.updateApplicationStatus('org-1', 'ADMIN', app.id, 'OFFERED');
+  assert.equal(offered.status, 'OFFERED');
+  assert.equal(offered.applicantOrganizationId, 'REDACTED_TENANT');
+  assert.equal(app.postingOrganizationId, 'REDACTED_TENANT');
   // Valid transition -> WITHDRAWN (terminal)
   await svc.updateApplicationStatus('org-2', 'DISPATCHER', app.id, 'WITHDRAWN');
   await assert.rejects(() => svc.updateApplicationStatus('org-1', 'ADMIN', app.id, 'SHORTLISTED'), ConflictException);

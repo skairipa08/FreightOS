@@ -54,45 +54,35 @@
       .toLowerCase();
   }
 
-  // Glob -> RegExp. Supports `**`, `*`, `?`, and `{a,b}` alternation.
-  // Keep in step with globToRegex in cli/lib/impeccable-config.mjs.
-  function globToRegex(glob) {
-    let re = '^';
-    let i = 0;
-    while (i < glob.length) {
-      const c = glob[i];
-      if (c === '*') {
-        if (glob[i + 1] === '*') {
-          i += 2;
-          if (glob[i] === '/') {
-            re += '(?:.*/)?';
-            i += 1;
-          } else {
-            re += '.*';
-          }
-        } else {
-          re += '[^/]*';
-          i += 1;
+  // Track reachable path offsets instead of backtracking over wildcard choices.
+  function matchesPath(glob, path) {
+    let offsets = new Set([0]);
+    for (let i = 0; i < glob.length && offsets.size; i++) {
+      const next = new Set();
+      if (glob[i] === '*') {
+        const recursive = glob[i + 1] === '*';
+        if (recursive) i++;
+        const directory = recursive && glob[i + 1] === '/';
+        if (directory) i++;
+        let reachable = false;
+        for (let j = 0; j <= path.length; j++) {
+          if (offsets.has(j)) reachable = true;
+          if (reachable && (!directory || offsets.has(j) || path[j - 1] === '/')) next.add(j);
+          if (!recursive && path[j] === '/') reachable = false;
         }
-      } else if (c === '?') {
-        re += '[^/]';
-        i += 1;
-      } else if (c === '{') {
-        const end = glob.indexOf('}', i);
-        if (end === -1) { re += '\\{'; i += 1; continue; }
-        const parts = glob.slice(i + 1, end).split(',').map((p) => p.replace(/[.+^$()|[\]\\]/g, '\\$&'));
-        re += `(?:${parts.join('|')})`;
-        i = end + 1;
-      } else if (/[.+^$()|[\]\\]/.test(c)) {
-        re += `\\${c}`;
-        i += 1;
+      } else if (glob[i] === '?') {
+        for (const j of offsets) if (j < path.length && path[j] !== '/') next.add(j + 1);
       } else {
-        re += c;
-        i += 1;
+        const end = glob[i] === '{' ? glob.indexOf('}', i) : -1;
+        const literals = end < 0 ? [glob[i]] : glob.slice(i + 1, end).split(',');
+        for (const j of offsets) {
+          for (const literal of literals) if (path.startsWith(literal, j)) next.add(j + literal.length);
+        }
+        if (end >= 0) i = end;
       }
+      offsets = next;
     }
-    re += '$';
-    return new RegExp(re);
+    return offsets.has(path.length);
   }
 
   // The project-relative paths this page could be known as. Ignore globs are
@@ -174,16 +164,7 @@
   }
 
   function matchesScope(globs, candidates) {
-    return globs.some((glob) => {
-      let re;
-      try {
-        re = globToRegex(String(glob));
-      } catch {
-        // Malformed glob: skip it, as matchesAnyGlob does in the CLI.
-        return false;
-      }
-      return candidates.some((candidate) => re.test(candidate));
-    });
+    return globs.some((glob) => candidates.some((path) => matchesPath(String(glob), path)));
   }
 
   /**

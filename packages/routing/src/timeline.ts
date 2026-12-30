@@ -123,7 +123,7 @@ export function getLocalHourAndDayOfWeek(utcIso: string, timeZone: string): {
 export function addMinutesToIso(iso: string, minutes: number): string {
   const baseMs = Date.parse(iso);
   if (!Number.isFinite(baseMs)) return iso;
-  return new Date(baseMs + Math.round(minutes) * 60_000).toISOString();
+  return new Date(baseMs + Math.round(minutes * 60_000)).toISOString();
 }
 
 /**

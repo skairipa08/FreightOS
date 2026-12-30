@@ -80,7 +80,14 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     assert.equal(bound.label, fixture);
     const migrations = await db.$queryRaw<Array<{ migration_name: string }>>`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`;
     assert.ok(migrations.some(row => row.migration_name === '202612080001_foundation'));
-    assert.equal(await db.user.count({ where: { email: { endsWith: '.example.test' } } }), 5);
+    const seeded = await db.user.findMany({
+      where: { OR: ['@north.example.test', '@south.example.test'].map(endsWith => ({ email: { endsWith } })) },
+      select: { email: true },
+    });
+    assert.deepEqual(seeded.map(row => row.email).sort(), [
+      'accountant@north.example.test', 'admin@north.example.test', 'dispatch@north.example.test',
+      'driver@north.example.test', 'owner@north.example.test', 'owner@south.example.test', 'viewer@north.example.test',
+    ]);
     const extensions = await db.$queryRaw<Array<{ extversion: string }>>`SELECT extversion FROM pg_extension WHERE extname = 'postgis'`;
     if (process.env.REQUIRE_POSTGIS === 'true') assert.ok(extensions[0]?.extversion);
     if (extensions.length) {
@@ -97,7 +104,11 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     const failed = await server.post(api + '/auth/login').set('Origin', origin)
       .send({ email: ownerEmail, password: 'wrong' }).expect(401);
     errorSchema.parse(failed.body);
-    await server.get(api + '/organizations').expect(401);
+    const unauthenticated = await server.get(api + '/organizations').expect(401);
+    assert.equal(unauthenticated.body.message, 'Oturum veya giriş bilgileri geçersiz.');
+    const english = await server.get(api + '/organizations').set('Accept-Language', 'tr;q=0.3,en-GB;q=0.9').expect(401);
+    assert.equal(english.body.code, unauthenticated.body.code);
+    assert.equal(english.body.message, 'Session or credentials are invalid.');
     await server.get(api + '/auth/me').set('Cookie', 'freightos_session=' + 'a'.repeat(43)).expect(401);
     await server.post(api + '/auth/login').set('Origin', 'https://other.example.test').send({ email: ownerEmail, password }).expect(403);
     await server.post(api + '/auth/login').set('Origin', origin).set('Content-Type', 'text/plain').send('text').expect(415);
@@ -136,6 +147,13 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     dispatcherCookie = await login('dispatch@north.example.test');
     north = await organization(northCookie);
     south = await organization(southCookie);
+    assert.equal(await db.organizationMembership.count({
+      where: { user: { email: 'accountant@north.example.test' }, role: 'ACCOUNTANT', organizationId: north },
+    }), 1);
+    assert.equal(await db.organizationMembership.count({
+      where: { user: { email: 'driver@north.example.test' }, role: 'DRIVER', organizationId: north,
+        driver: { workEmail: 'driver@north.example.test', status: 'AVAILABLE', archivedAt: null } },
+    }), 1);
     assert.notEqual(north, south);
     await server.get(api + '/auth/me').set('Cookie', northCookie).expect(200);
     await server.get(api + '/organizations/' + north).set('Cookie', northCookie).expect(200);

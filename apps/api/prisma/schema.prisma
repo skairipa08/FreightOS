@@ -501,6 +501,7 @@ model MarketBidEvent {
 }
 
 model TransportBooking {
+  feedback BookingFeedback[]
   trackingLinks CustomerTrackingLink[]
   assignments PlanBooking[]
   id              String @id @db.Uuid
@@ -531,6 +532,19 @@ model TransportBooking {
   @@unique([carrierId, freightId])
   @@index([listingId, status, expiresAt])
   @@index([carrierId, selectedAt, id])
+}
+
+model BookingFeedback {
+  bookingId String @db.Uuid
+  booking TransportBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  fromCarrier Boolean
+  actorId String @db.Uuid
+  score Int @db.SmallInt
+  comment String? @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([bookingId, fromCarrier])
+  @@unique([bookingId, actorId])
 }
 
 model MarketBookingEvent {
@@ -636,6 +650,7 @@ enum VehicleStatus {
 }
 
 model Vehicle {
+  serviceLog Json[] @default([])
   sharedPlans SharedPlan[] @relation("PlanMotor")
   trailerPlans SharedPlan[] @relation("PlanTrailer")
   id             String         @id @default(uuid()) @db.Uuid
@@ -780,6 +795,7 @@ enum DriverStatus {
 }
 
 model Driver {
+  shiftWindow String[] @default([])
   accounts OrganizationMembership[]
   sharedPlans SharedPlan[]
   id             String       @id @default(uuid()) @db.Uuid
@@ -2394,6 +2410,7 @@ enum ImportDatasetKind {
   VEHICLES
   DRIVERS
   TRIPS
+  FREIGHT
   CUSTOMERS
   FINANCE
 }
@@ -3131,6 +3148,7 @@ model DriverMarketplaceProfileRecord {
   countryCode        String                       @db.Char(2)
   licenseClasses     String[]                     @default([])
   availableFromDate  String                       @db.VarChar(10)
+  availableUntilDate String?                      @db.VarChar(10)
   yearsExperience    Int
   consentGranted     Boolean                      @default(true)
   consentOwnerUserId String                       @db.Uuid
@@ -3180,6 +3198,7 @@ model DriverJobApplicationRecord {
 }
 
 model VehicleRentalInquiryRecord {
+  shareCapacity      Boolean  @default(false)
   id                 String   @id @default(uuid()) @db.Uuid
   organizationId     String   @db.Uuid
   vehicleCategory    String   @db.VarChar(32)

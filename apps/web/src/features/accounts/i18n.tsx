@@ -273,31 +273,62 @@ const messages = {
 } as const;
 type Copy = Record<keyof typeof messages.tr | keyof typeof presentationCopy.tr, string>;
 const changeEvent = 'freightos-account-language';
-function readLocale(fallback: Locale): Locale {
+let volatileLocale: Locale | undefined;
+function persistedLocale(): Locale | undefined {
+  let cookie: Locale | undefined;
   try {
-    const value = localStorage.getItem('freightos-account-language');
-    return value === 'tr' || value === 'en' || value === 'de' ? value : fallback;
-  } catch { return fallback; }
+    const cookies = document.cookie.split(';').map(item => item.trim());
+    const value = cookies.find(item => item.startsWith('freightos-language='))?.slice('freightos-language='.length);
+    if (value === 'tr' || value === 'en' || value === 'de') {
+      cookie = value;
+      if (cookies.includes('freightos-language-override=' + value)) return value;
+    }
+  } catch { /* Storage may still be readable. */ }
+  for (const key of [changeEvent, 'freightos-language']) {
+    try {
+      const value = localStorage.getItem(key);
+      if (value === 'tr' || value === 'en' || value === 'de') return value;
+    } catch { break; }
+  }
+  return cookie;
 }
 function subscribe(callback: () => void) {
   window.addEventListener(changeEvent, callback);
-  window.addEventListener('storage', callback);
+  function syncPreference(event: StorageEvent) {
+    if (event.key !== null && event.key !== changeEvent && event.key !== 'freightos-language') return;
+    volatileLocale = undefined;
+    callback();
+  }
+  window.addEventListener('storage', syncPreference);
   return () => {
     window.removeEventListener(changeEvent, callback);
-    window.removeEventListener('storage', callback);
+    window.removeEventListener('storage', syncPreference);
   };
 }
 export function setAccountLocale(locale: Locale) {
-  try { localStorage.setItem('freightos-account-language', locale); }
-  catch { return; }
+  let stored = false;
+  try {
+    localStorage.setItem(changeEvent, locale);
+    stored = localStorage.getItem(changeEvent) === locale;
+  }
+  catch { /* Try the language preference cookie below. */ }
+  try {
+    const attributes = `Path=/; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+    document.cookie = `freightos-language=${locale}; Max-Age=31536000; ${attributes}`;
+    // A failed write can leave a stale but readable value ahead of the cookie.
+    document.cookie = `freightos-language-override=${stored ? '' : locale}; Max-Age=${stored ? 0 : 31536000}; ${attributes}`;
+  } catch { /* Storage remains the primary source. */ }
+  // Read-only browser profiles can silently discard writes. Keep this tab usable.
+  volatileLocale = persistedLocale() === locale ? undefined : locale;
   window.dispatchEvent(new Event(changeEvent));
 }
 export function useAccountLocale(fallback: Locale = 'tr') {
-  const locale = useSyncExternalStore<Locale>(subscribe, () => readLocale(fallback), () => fallback);
-  return { locale, t: { ...messages[locale], ...presentationCopy[locale] } as Copy };
+  const locale = useSyncExternalStore<Locale>(subscribe, () => volatileLocale ?? persistedLocale() ?? fallback, () => fallback);
+  return { locale, t: { ...messages.tr, ...presentationCopy.tr, ...messages[locale], ...presentationCopy[locale] } satisfies Copy };
 }
-export function AccountLanguage({ fallback }: { fallback?: Locale }) {
-  const { locale } = useAccountLocale(fallback);
+export function AccountLanguage({ fallback, override }: { fallback?: Locale; override?: Locale }) {
+  const account = useAccountLocale(fallback);
+  const locale = override ?? account.locale;
   useEffect(() => {
     const previous = document.documentElement.lang;
     document.documentElement.lang = locale;
@@ -315,10 +346,19 @@ export function LanguageSelect({ fallback }: { fallback?: Locale }) {
     <span className="language-select-short" aria-hidden="true">{locale.toUpperCase()}</span>
   </label>;
 }
+export function errorKey(error: unknown) {
+  if (!(error instanceof ApiError)) return 'offline';
+  if (error.code === 'MFA_REQUIRED') return 'stepUp';
+  const keys: Partial<Record<number, keyof Copy>> = {
+    400: 'bad', 401: 'unauth', 403: 'forbidden', 404: 'missing', 409: 'conflict', 429: 'limited',
+  };
+  return keys[error.status] ?? 'offline';
+}
 export function localizedError(error: unknown, t: Copy) {
-  if (!(error instanceof ApiError)) return t.offline;
-  if (error.code === 'MFA_REQUIRED') return t.stepUp;
-  return ({ 400: t.bad, 401: t.unauth, 403: t.forbidden, 404: t.missing, 409: t.conflict, 429: t.limited } as Record<number, string>)[error.status] ?? t.offline;
+  return t[errorKey(error)];
+}
+export function accountRequestLocale() {
+  return volatileLocale ?? persistedLocale();
 }
 export const roleKey = { OWNER: 'owner', ADMIN: 'admin', ACCOUNTANT: 'accountant', DISPATCHER: 'dispatcher', DRIVER:'driver', VIEWER: 'viewer' } as const;
 export const stateKey = { PENDING: 'pending', REVOKED: 'revoked', ACCEPTED: 'accepted', EXPIRED: 'expired' } as const;

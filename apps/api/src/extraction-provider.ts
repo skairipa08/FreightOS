@@ -32,21 +32,25 @@ function parseKeyValueLines(rawText: string, method: string): {
 } {
   const fields: ExtractedFieldCandidate[] = [];
   const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const upper = rawText.toUpperCase();
+  const normalized = rawText.normalize('NFC').toUpperCase().replaceAll('İ', 'I');
+  const words = new Set(normalized.match(/[\p{L}\p{N}]+/gu) ?? []);
+  const has = (...tokens: string[]) => tokens.some(token => words.has(token));
 
   let detectedCategory: DocumentCategory | null = null;
-  if (upper.includes('CMR') || upper.includes('CONSIGNOR') || upper.includes('CONSIGNEE') || upper.includes('GÖNDEREN')) {
+  if (has('CMR', 'ECMR')) {
     detectedCategory = 'CMR';
-  } else if (upper.includes('FUEL') || upper.includes('DIESEL') || upper.includes('YAKIT') || upper.includes('LITRE')) {
-    detectedCategory = 'FUEL_RECEIPT';
-  } else if (upper.includes('INVOICE') || upper.includes('FATURA') || upper.includes('RECHNUNG')) {
-    detectedCategory = 'INVOICE';
-  } else if (upper.includes('ADR') && (upper.includes('CERTIFICATE') || upper.includes('SERTİFİKA'))) {
+  } else if (has('ADR') && has('CERTIFICATE', 'SERTIFIKA', 'BESCHEINIGUNG')) {
     detectedCategory = 'ADR_CERTIFICATE';
-  } else if (upper.includes('DRIVER LICENSE') || upper.includes('EHLİYET') || upper.includes('FÜHRERSCHEIN')) {
+  } else if ((has('DRIVER') && has('LICENSE', 'LICENCE')) || has('EHLIYET', 'FÜHRERSCHEIN')) {
     detectedCategory = 'DRIVER_LICENSE';
-  } else if (upper.includes('WAYBILL') || upper.includes('İRSALİYE') || upper.includes('LIEFERSCHEIN')) {
+  } else if (has('WAYBILL', 'IRSALIYE', 'LIEFERSCHEIN')) {
     detectedCategory = 'WAYBILL';
+  } else if (has('FUEL', 'DIESEL', 'YAKIT', 'LITRE', 'LITRES', 'MOTORIN')) {
+    detectedCategory = 'FUEL_RECEIPT';
+  } else if (has('INVOICE', 'FATURA', 'RECHNUNG')) {
+    detectedCategory = 'INVOICE';
+  } else if (has('CONSIGNOR', 'CONSIGNEE', 'GÖNDEREN')) {
+    detectedCategory = 'CMR';
   }
 
   const patterns: Array<{ key: string; re: RegExp; normalize?: (v: string) => string }> = [

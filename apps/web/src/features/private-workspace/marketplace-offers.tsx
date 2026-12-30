@@ -25,6 +25,16 @@ export function MarketBids({ context, listing, timeZone, estimateId, canBid, ref
   const chosen = list.data?.find(row => row.id === selected);
   const label = listing?.mine ? tr('Gelen teklifler', 'Incoming bids', 'Eingegangene Angebote') : tr('Teklifler', 'Bids', 'Angebote');
   const date = (value: string) => formatOperationTime(value, locale, timeZone);
+  function fits(row: Bid) {
+    if (!listing || row.listingVersion !== listing.version) return tr('Sürümü kontrol edin', 'Check revision', 'Version prüfen');
+    const terms = listing.terms;
+    const within = (at: string, window: typeof terms.pickup) =>
+      Date.parse(window.start) <= Date.parse(at) && Date.parse(at) <= Date.parse(window.end);
+    return within(row.terms.pickupAt, terms.pickup) && within(row.terms.deliveryAt, terms.delivery)
+      && (!terms.vehicleType || terms.vehicleType === row.terms.vehicleType)
+      && (!terms.trailerKind || terms.trailerKind === row.terms.trailerKind)
+      ? tr('Uyumlu', 'Matches', 'Passend') : tr('Uyumsuz', 'Mismatch', 'Unpassend');
+  }
   return <section className="market-area" aria-label={label}>
     {listing && <h3>{label}</h3>}
     <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
@@ -45,6 +55,10 @@ export function MarketBids({ context, listing, timeZone, estimateId, canBid, ref
           <strong className="market-cell-price">{money(row.terms.price, row.terms.currency)}</strong><small>{term(row.terms.taxBasis)}</small></span> },
         { id: 'pickup', label: tr('Yükleme', 'Pickup', 'Abholung'), render: row => <time dateTime={row.terms.pickupAt}>{date(row.terms.pickupAt)}</time> },
         ...(compare ? [
+          { id: 'fit', label: tr('Saat ve araç', 'Times and vehicle', 'Zeiten und Fahrzeug'), render: fits },
+          { id: 'rating', label: tr('Verdiğimiz puan', 'Our ratings', 'Unsere Bewertungen'), render: (row: Bid) =>
+            row.priorRating ? row.priorRating.average.toLocaleString(locale, { maximumFractionDigits: 2 }) + '/5 (' + row.priorRating.count + ')'
+              : tr('Puan yok', 'Unrated', 'Keine Bewertung') },
           { id: 'delivery', label: tr('Teslim', 'Delivery', 'Zustellung'), render: (row: Bid) => <time dateTime={row.terms.deliveryAt}>{date(row.terms.deliveryAt)}</time> },
           { id: 'payment', label: tr('Vade (gün)', 'Payment days', 'Zahlungsziel (Tage)'), render: (row: Bid) => row.terms.paymentDays ?? '—' },
           { id: 'company', label: tr('Doğrulama', 'Verification', 'Verifizierung'), render: (row: Bid) => row.carrier.verified

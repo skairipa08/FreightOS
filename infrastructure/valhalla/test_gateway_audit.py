@@ -9,7 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
-import urllib.request
+from http.client import HTTPConnection
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -392,15 +392,27 @@ class GatewayAuditTests(unittest.TestCase):
             port = server.server_address[1]
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
+
+            def request_json(path, body=None):
+                connection = HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    connection.request("POST" if body else "GET", path, body,
+                                       {"Content-Type": "application/json"} if body else {})
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    return json.load(response)
+                finally:
+                    connection.close()
+
             try:
-                health = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5).read())
+                health = request_json("/health")
                 self.assertEqual(health["datasetId"], "marmara-v1")
                 self.assertEqual(health["datasetVersion"], ver)
                 self.assertEqual(health["artifactSha256"], expected_artifact_sha)
                 self.assertEqual(health["osmSha256"], source_sha)
                 self.assertEqual(health["osmMd5"], md5)
 
-                prov = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/provenance", timeout=5).read())
+                prov = request_json("/provenance")
                 self.assertEqual(prov["manifest"]["datasetVersion"], ver)
                 self.assertEqual(prov["activePointer"]["datasetVersion"], ver)
                 self.assertEqual(prov["manifest"]["artifactSha256"], expected_artifact_sha)
@@ -419,13 +431,7 @@ class GatewayAuditTests(unittest.TestCase):
                         "totalAxleCount": 5,
                     },
                 }).encode("utf-8")
-                req = urllib.request.Request(
-                    f"http://127.0.0.1:{port}/truck-routes",
-                    data=route_body,
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                route = json.loads(urllib.request.urlopen(req, timeout=5).read())
+                route = request_json("/truck-routes", route_body)
                 self.assertEqual(route["datasetId"], "marmara-v1")
                 self.assertEqual(route["datasetVersion"], ver)
                 self.assertEqual(route["artifactSha256"], expected_artifact_sha)

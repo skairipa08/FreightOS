@@ -11,11 +11,23 @@ export const driverMarketplaceProfileInputSchema = z.strictObject({
   countryCode: z.string().regex(/^[A-Z]{2}$/),
   licenseClasses: z.array(licenseClassSchema).min(1).max(6),
   availableFromDate: z.iso.date(),
+  availableUntilDate: z.iso.date().nullable().optional(),
   yearsExperience: z.number().int().min(0).max(50),
   consentGranted: z.literal(true),
   visibility: marketplaceVisibilitySchema.default('TENANT_ONLY'),
-});
+}).refine(p => !p.availableUntilDate || p.availableUntilDate >= p.availableFromDate, { path: ['availableUntilDate'] });
 export type DriverMarketplaceProfileInput = z.infer<typeof driverMarketplaceProfileInputSchema>;
+
+export function coversDriverWindow(
+  profile: Pick<DriverMarketplaceProfileInput, 'availableFromDate' | 'availableUntilDate'>,
+  start: string, end: string,
+) {
+  if (!start && !end) return true;
+  if (start && end && end < start) return false;
+  if (profile.availableFromDate > (start || end)) return false;
+  if (end && !profile.availableUntilDate) return false;
+  return !profile.availableUntilDate || profile.availableUntilDate >= (end || start);
+}
 
 export const driverMarketplaceProfilePatchSchema = z.strictObject({
   displayAlias: z.string().trim().min(2).max(60).optional(),
@@ -23,6 +35,7 @@ export const driverMarketplaceProfilePatchSchema = z.strictObject({
   countryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
   licenseClasses: z.array(licenseClassSchema).min(1).max(6).optional(),
   availableFromDate: z.iso.date().optional(),
+  availableUntilDate: z.iso.date().nullable().optional(),
   yearsExperience: z.number().int().min(0).max(50).optional(),
   visibility: marketplaceVisibilitySchema.optional(),
 });
@@ -55,7 +68,7 @@ export interface DriverJobPosting extends DriverJobPostingInput {
   createdAtIso: string;
 }
 
-export const applicationStatusSchema = z.enum(['SUBMITTED', 'REVIEWING', 'SHORTLISTED', 'REJECTED', 'WITHDRAWN']);
+export const applicationStatusSchema = z.enum(['SUBMITTED', 'REVIEWING', 'SHORTLISTED', 'OFFERED', 'REJECTED', 'WITHDRAWN']);
 export type ApplicationStatus = z.infer<typeof applicationStatusSchema>;
 
 export const applicationStatusUpdateInputSchema = z.strictObject({
@@ -88,6 +101,7 @@ export const rentalInquiryStatusUpdateInputSchema = z.strictObject({
 export type RentalInquiryStatusUpdateInput = z.infer<typeof rentalInquiryStatusUpdateInputSchema>;
 
 export const vehicleRentalInquiryInputSchema = z.strictObject({
+  shareCapacity: z.boolean().optional(),
   vehicleCategory: z.enum(['TRACTOR', 'SEMI_TRAILER', 'RIGID_TRUCK', 'REEFER_TRAILER', 'LIGHT_COMMERCIAL']),
   regionCity: z.string().trim().min(2).max(80),
   countryCode: z.string().regex(/^[A-Z]{2}$/),
@@ -101,6 +115,7 @@ export const vehicleRentalInquiryInputSchema = z.strictObject({
 export type VehicleRentalInquiryInput = z.infer<typeof vehicleRentalInquiryInputSchema>;
 
 export interface VehicleRentalInquiry extends VehicleRentalInquiryInput {
+  partnerListing?: boolean;
   id: string;
   organizationId: string;
   status: RentalInquiryStatus;

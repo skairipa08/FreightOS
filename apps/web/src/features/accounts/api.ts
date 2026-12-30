@@ -1,14 +1,14 @@
 import {
   acknowledgementSchema, accountProfileSchema, invitationInput, invitationsSchema, membersSchema, organizationProfileSchema,
   sessionsSchema, type AccountProfileInput, type ChangePassword, type InvitationInput, type MailRequest,
-  type OrganizationProfileInput, type Registration, type ResetPassword, type RoleInput,
+  type OrganizationProfileInput, type Locale, type Registration, type ResetPassword, type RoleInput,
 } from '@freightos/contracts';
 import { request } from '@/features/private-workspace/api-client';
 
 const account = '/account';
 const org = '/organization-management';
 export const accountApi = {
-  profile: (signal?: AbortSignal) => request(account, accountProfileSchema, { signal }),
+  profile: (signal?: AbortSignal, locale?: Locale) => request(account, accountProfileSchema, { signal, locale }),
   update: (body: AccountProfileInput) => request(account, accountProfileSchema, { method: 'PATCH', body }),
   register: (body: Registration) => request(account + '/register', acknowledgementSchema, { method: 'POST', body }),
   requestVerification: (body: MailRequest) => request(account + '/verify/request', acknowledgementSchema, { method: 'POST', body }),

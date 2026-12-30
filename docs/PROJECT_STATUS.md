@@ -101,6 +101,24 @@ Base: PR #92 verified HEAD `b1b0886ab8d6ef535f38c49e1f9e18999f2ff321` (`fix/regi
 - **Validation:** `pnpm check:real-map` PASS (0 violations), `pnpm build` PASS, `pnpm typecheck` PASS, `pnpm lint` PASS (0 errors), `pnpm test` `259/259` PASS, Python Valhalla tests `16/16` OK, Playwright QA (`16` page/viewport checks, `168` HTTP `206` PMTiles responses, `13` HTTP `200` Valhalla route responses, `0` console/page errors, `0` overflow across `390/768/1024/1440/1920`).
 - **Open Blockers / Unexecuted:** Commercial routing/weather providers (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo commercial license), cross-border EU/BG Valhalla graph (`OUTSIDE_COVERAGE` for Sofia), Pexels video downloads (`BLOCKED_EXTERNAL_MEDIA_DOWNLOAD`), and physical iPad / remote Tailscale device testing remain unverified.
 
+## Skydive · 2026-12-30 · NO-GO
+
+PR #91 targets main. All three checks passed on 1109a1c. Later work needs its own checks and protected approval. The [tracker](MASTER_COMPLETION_TRACKER.md) separates pilot acceptance from production availability. Local HTTPS work stays outside the candidate.
+
+## Skydive follow-up · 2026-12-29 · NO-GO
+
+Follow-up through b453619 covers Kratos role creation, locale fallback, reservation rejection, accounting and stale export prevention. Production remains blocked. See [pilot evidence](MASTER_COMPLETION_TRACKER.md).
+
+
+## 2026-12-29 · Skydive NO-GO
+
+Independent review confirmed the fractional break fix. Protected approval, remaining core verification, security remediation and device acceptance are open. See [tracker](MASTER_COMPLETION_TRACKER.md).
+
+
+## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
+
+Local pilot running with synthetic transactions. Local browser sweep passed 55 routes and 37 functional assertions. Release and Skydive acceptance on hold.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 The SEC-01 branch is ready for independent review. Release remains NO-GO while residual container advisories and signature readiness are open.

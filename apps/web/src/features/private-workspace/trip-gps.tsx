@@ -3,7 +3,7 @@ import { z } from 'zod';
 import {
   routeCalculateResponseSchema,
   routeSnapshotSummarySchema,
-  tripLocation,
+  tripLocation, tripSignals, tripZone,
   type Trip,
   type LocationUpdate,
 } from '@freightos/contracts';
@@ -65,24 +65,59 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
   const [routeAlternatives, setRouteAlternatives] = useState<SavedTripRoute[]>([]);
   const [selectedAltId, setSelectedAltId] = useState<string | undefined>(undefined);
   const [sampleNowMs, setSampleNowMs] = useState<number>(0);
+  const [zone, setZone] = useState<z.infer<typeof tripZone>>();
+  const [zoneError, setZoneError] = useState(false);
+  const [crossing, setCrossing] = useState<'entered' | 'left'>();
+  const monitor = useRef<{ zone?: z.infer<typeof tripZone>; inside?: boolean }>({});
+  const latestFix = useRef(0);
+  const refreshId = useRef(0);
+  function clearMonitor() {
+    refreshId.current++;
+    latestFix.current = 0;
+    monitor.current.inside = undefined;
+    setCrossing(undefined);
+  }
+  function sampleLocation(result: z.infer<typeof tripLocation>, now: number) {
+    const timestamp = result.fix ? Date.parse(result.fix.recordedAt) : 0;
+    if (result.fix && timestamp < latestFix.current) return;
+    latestFix.current = timestamp;
+    refreshId.current++;
+    const state = monitor.current;
+    const inside = tripSignals(result, '', now, state.zone)?.inside;
+    if (inside == null) setCrossing(undefined);
+    else if (state.inside !== undefined && state.inside !== inside) setCrossing(inside ? 'entered' : 'left');
+    state.inside = inside ?? undefined;
+    setView(result);
+    setSampleNowMs(now);
+  }
   const request = useWorkspaceRequest();
   const { tr } = useMarketCopy();
   const path = '/trips/' + id + '/location';
   const [view, setView] = useState<typeof tripLocation._output>();
+  const recordedAt = view?.fix?.recordedAt;
+  useEffect(() => {
+    if (!recordedAt) return;
+    const timer = setTimeout(() => {
+      monitor.current.inside = undefined;
+      setCrossing(undefined);
+      setView(previous => previous && { ...previous, fix: null, progress: null });
+    }, Math.max(0, Date.parse(recordedAt) + 90000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [recordedAt]);
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState(false);
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => {
     const abort = new AbortController();
     const refresh = async () => {
+      const readId = ++refreshId.current;
       try {
         const result = await request(path, tripLocation, { organizationId, signal: abort.signal });
-        if (!abort.signal.aborted) {
-          setView(result);
-          setSampleNowMs(Date.now());
+        if (!abort.signal.aborted && readId === refreshId.current) {
+          sampleLocation(result, Date.now());
         }
       } catch {
-        if (!abort.signal.aborted) { setView(undefined); stop.current?.(); }
+        if (!abort.signal.aborted && readId === refreshId.current) { clearMonitor(); setView(undefined); stop.current?.(); }
       }
     };
     const loadSavedRoute = async () => {
@@ -153,8 +188,7 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
           const result = await send({ lat: coords.latitude, lng: coords.longitude,
             accuracy: coords.accuracy, recordedAt: new Date(timestamp).toISOString() });
           if (!closed) {
-            setView(result);
-            setSampleNowMs(Date.now());
+            sampleLocation(result, Date.now());
           }
         } catch { fail(); } finally { busy = false; }
       }, fail, { timeout: 12000, maximumAge: 0, enableHighAccuracy: true });
@@ -165,7 +199,8 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
       clearInterval(timer);
       stop.current = null;
       setSharing(false);
-      setView(v => v && { ...v, fix: null });
+      clearMonitor();
+      setView(v => v && { ...v, fix: null, progress: null });
       void send(null).catch(() => setError(true));
     };
     setError(false); setSharing(true); sample();
@@ -174,6 +209,7 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
   const isFreshLiveFix = isGpsFixFresh(view?.fix, sampleNowMs, 90_000);
 
   if (!view) return null;
+  const signals = tripSignals(view, trip.plannedDelivery, sampleNowMs, zone);
   const hasRouteGeometry = routeAlternatives.length > 0;
   const statusBadge: { tone: 'info' | 'warning' | 'live' | 'error'; text: string } = isFreshLiveFix
     ? {
@@ -190,6 +226,31 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
       };
   return <section>
     <h3>{tr('Araç konumu', 'Vehicle position', 'Fahrzeugposition')}</h3>
+    {dispatch && <details>
+      <summary>{tr('Alan bildirimi (bu ekran açıkken)', 'Zone alerts while this screen is open', 'Zonenmeldungen bei geöffnetem Fenster')}</summary>
+      <form className="finance-fields" onSubmit={event => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const parsed = tripZone.safeParse(Object.fromEntries(['south','north','west','east'].map(key => [key, Number(fields.get(key))])));
+        setZoneError(!parsed.success);
+        if (!parsed.success) return;
+        monitor.current = { zone: parsed.data, inside: tripSignals(view, trip.plannedDelivery, Date.now(), parsed.data)?.inside ?? undefined };
+        setZone(parsed.data);
+        setCrossing(undefined);
+      }} onReset={() => { setZone(undefined); monitor.current = {}; setCrossing(undefined); setZoneError(false); }}>
+        {Object.entries({
+          south: tr('Güney enlemi','South latitude','Südliche Breite'), north: tr('Kuzey enlemi','North latitude','Nördliche Breite'),
+          west: tr('Batı boylamı','West longitude','Westliche Länge'), east: tr('Doğu boylamı','East longitude','Östliche Länge'),
+        }).map(([key,label]) => <label key={key}>{label}<input name={key} type="number" step="any" required /></label>)}
+        <Button type="submit">{tr('Alanı izle','Watch zone','Zone überwachen')}</Button>
+        <Button type="reset" className="secondary">{tr('Temizle','Clear','Löschen')}</Button>
+      </form>
+      {zoneError && <p role="alert">{tr('Alan sınırlarını kontrol edin.','Check the zone boundaries.','Zonengrenzen prüfen.')}</p>}
+    </details>}
+    {dispatch && zone && <p role="status">{signals?.inside == null ? tr('Konum bekleniyor','Waiting for position','Warte auf Position')
+      : crossing === 'entered' ? tr('Araç alana girdi','Vehicle entered zone','Fahrzeug eingefahren')
+      : crossing === 'left' ? tr('Araç alandan çıktı','Vehicle left zone','Fahrzeug ausgefahren')
+      : signals.inside ? tr('Alan içinde','Inside zone','In der Zone') : tr('Alan dışında','Outside zone','Außerhalb der Zone')}</p>}
     {dispatch && snapshot.originCountry === 'TR' && snapshot.destinationCountry === 'TR' && <>
       <Button type="button" className="secondary" disabled={route === 'busy'} onClick={() => void plan()}>
         {tr('Marmara takip rotasını kaydet','Save Marmara tracking route','Marmara-Route speichern')}
@@ -206,10 +267,12 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
     </>}
     {error && <p role="alert">{tr('Konum iznini ve bağlantıyı kontrol edin.', 'Check permission and connection.', 'Berechtigung und Verbindung prüfen.')}</p>}
     {view.fix ? <><p>{new Date(view.fix.recordedAt).toLocaleString()} · ±{Math.round(view.fix.accuracy)} m</p>
-      {view.progress && !view.progress.onRoute && <p role="status">{tr('Olası rota sapması','Possible route deviation','Mögliche Routenabweichung')}</p>}
-      {view.progress?.remainingMinutes != null && <p>{tr('Tahmini kalan sürüş','Estimated remaining drive','Geschätzte Restfahrzeit')} · {view.progress.remainingMinutes} min
-        {Date.parse(view.fix.recordedAt) + view.progress.remainingMinutes * 60000 > Date.parse(trip.plannedDelivery)
-          && <strong> · {tr('Gecikme riski','Delay risk','Verspätungsrisiko')}</strong>}</p>}
+      {signals?.offRoute && <p role="status">{tr('Olası rota sapması','Possible route deviation','Mögliche Routenabweichung')}</p>}
+      {signals?.eta != null && <p role="status" aria-atomic="true">
+        {tr('Molalar hariç tahmini varış','Estimated arrival excluding breaks','Ankunft ohne Pausen')} · {new Date(signals.eta).toLocaleString()} · {view.progress?.remainingMinutes} min
+        {signals.approaching && <strong> · {tr('Varışa 30 dakika veya daha az kaldı','Arrival within 30 minutes','Ankunft in höchstens 30 Minuten')}</strong>}
+        {signals.late && <strong> · {tr('Gecikme riski','Delay risk','Verspätungsrisiko')}</strong>}
+      </p>}
       {view.progress?.trafficDelay != null && <small>© TomTom · {tr('Örnek yol kesimi','Sampled segment','Straßenabschnitt')} +{view.progress.trafficDelay} min</small>}
     </> : <p role="status">{tr('Güncel konum yok','No recent position','Kein aktueller Standort')}</p>}
     {!hasRouteGeometry && <p role="status" data-testid="trip-route-unavailable">{tr('Rota geometrisi: UNAVAILABLE (kayıtlı rota anlık görüntüsü yok)', 'Route geometry: UNAVAILABLE (no saved route snapshot)', 'Routengeometrie: UNAVAILABLE')}</p>}

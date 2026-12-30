@@ -1,12 +1,82 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { fleetReportSchema, operationsOverviewSchema, coversDriverWindow, driverMarketplaceProfileInputSchema, licenseClassSchema, type DriverMarketplaceProfile } from '@freightos/contracts';
 import { formatDateTimeTr, formatWeightKgTr, translateApiErrorTr } from '@/lib/format-tr';
 
 interface OrgOption {
   id: string;
   name: string;
   role: string;
+}
+
+function FleetSummary({ org, active, select }: { org: OrgOption; active: boolean; select: () => void }) {
+  const [summary, setSummary] = useState<ReturnType<typeof operationsOverviewSchema.parse>>();
+  const [report, setReport] = useState<ReturnType<typeof fleetReportSchema.parse>>();
+  const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function load() {
+    pending.current?.abort();
+    const ctrl = new AbortController();
+    pending.current = ctrl;
+    setSummary(undefined);
+    setReport(undefined);
+    setState('busy');
+    async function read(path: string) {
+      const result = await fetch('/api/v1/trips/' + path, {
+        credentials: 'include', signal: ctrl.signal, cache: 'no-store', headers: { 'X-Organization-Id': org.id },
+      });
+      if (!result.ok) throw new Error('REPORT_UNAVAILABLE');
+      return result.json() as Promise<unknown>;
+    }
+    try {
+      const [snapshot, details] = await Promise.all([read('overview'), read('fleet-report')]);
+      const fleet = fleetReportSchema.parse(details);
+      if (fleet.organizationId !== org.id) throw new Error('REPORT_SCOPE');
+      if (ctrl.signal.aborted) return;
+      setSummary(operationsOverviewSchema.parse(snapshot));
+      setReport(fleet);
+      setState('idle');
+    } catch {
+      if (!ctrl.signal.aborted) setState('error');
+    }
+  }
+  return <section className="space-y-2 rounded-lg border p-4">
+    <h3>{org.name}</h3>
+    <button type="button" disabled={state === 'busy'} onClick={() => void load()}>Filo raporunu getir</button>
+    {!active && <button className="ml-3" type="button" onClick={select}>Bu organizasyonu yönet</button>}
+    {state === 'error' && <p role="alert">Rapor alınamadı.</p>}
+    {summary && report && <>
+      <p>Araç {summary.totalVehicles} · Müsait {summary.availableVehicles} · Planlı sefer {summary.plannedTrips} · Devam eden {summary.runningTrips}</p>
+      <details><summary>Son 28 gün · Sürücü performansı ve hat talebi</summary>
+        <p>Tamamlanan iş sayısına göre ilk 100 sürücü kaydı</p>
+        {report.drivers.map(d => <p key={d.driverId + d.driverName}>{d.driverName} · Zamanında teslim {d.onTime} / {d.completed}</p>)}
+        {!report.drivers.length && <p>Tamamlanan sefer yok.</p>}
+        <p>İlk 50 hat ve para birimi. En az dört onaylı rezervasyonda haftalık ortalama gösterilir. Müsait motorlu araç taşıma kapasitesi hattın en ağır yükünü karşılıyorsa ortalama fiyat önerilir. Ekipman uyumunu ayrıca kontrol edin.</p>
+        {report.lanes.map(l => <p key={JSON.stringify(l)}>{l.originCity} ({l.originCountry}) → {l.destinationCity} ({l.destinationCountry}) · {l.bookings} iş · Gelecek hafta tahmini {l.nextWeek ?? '—'} · Öneri {l.suggestedRate ?? '—'} {l.currency}</p>)}
+        {!report.lanes.length && <p>Onaylı rezervasyon yok.</p>}
+      </details>
+    </>}
+  </section>;
+}
+
+function emptyTemplate() {
+  return {
+    templateKind: 'ROUTE' as 'LOAD' | 'ROUTE',
+    title: '',
+    originCity: '',
+    originCountry: '',
+    destinationCity: '',
+    destinationCountry: '',
+    cargoLabel: '',
+    weightKg: '',
+    pickupTimeHm: '08:00',
+    timeZone: 'Europe/Istanbul',
+    startDate: '',
+    endDate: '',
+    frequency: 'WEEKLY' as 'DAILY' | 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY',
+  };
 }
 
 interface RecurringRow {
@@ -40,12 +110,9 @@ interface OccurrenceRow {
   explicitCurrency?: string | null;
 }
 
-interface DriverProfileRow {
-  id: string;
-  displayAlias: string;
-  regionCity: string;
-  countryCode: string;
-  licenseClasses: string[];
+const emptyDriverFilter = { city: '', license: '', years: '', by: '', through: '' };
+const cityKey = (value: string) => value.trim().normalize('NFC').toLocaleLowerCase('tr').replaceAll('ı', 'i');
+interface DriverProfileRow extends DriverMarketplaceProfile {
   redactedCrossTenant: boolean;
 }
 
@@ -70,6 +137,8 @@ interface DriverAppRow {
 }
 
 interface RentalRow {
+  shareCapacity?: boolean;
+  partnerListing?: boolean;
   id: string;
   vehicleCategory: string;
   regionCity: string;
@@ -189,31 +258,23 @@ export function OperationsHubTr() {
   const [recurring, setRecurring] = useState<RecurringRow[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [occurrences, setOccurrences] = useState<OccurrenceRow[]>([]);
-  const [approveRate, setApproveRate] = useState('45000.00');
+  const [approveRate, setApproveRate] = useState('');
   const [publishSnapshotId, setPublishSnapshotId] = useState('');
-  const [tplForm, setTplForm] = useState({
-    templateKind: 'ROUTE' as 'LOAD' | 'ROUTE',
-    title: '',
-    originCity: 'Istanbul',
-    originCountry: 'TR',
-    destinationCity: 'Berlin',
-    destinationCountry: 'DE',
-    cargoLabel: 'Paletli Yük',
-    weightKg: 18000,
-    pickupTimeHm: '08:00',
-    timeZone: 'Europe/Istanbul',
-    startDate: '2026-12-22',
-    frequency: 'WEEKLY' as 'DAILY' | 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY',
-  });
+  const [tplForm, setTplForm] = useState(emptyTemplate);
   const [editingTpl, setEditingTpl] = useState<{ id: string; version: number; title: string } | null>(null);
 
   const [driverProfiles, setDriverProfiles] = useState<DriverProfileRow[]>([]);
   const [driverJobs, setDriverJobs] = useState<DriverJobRow[]>([]);
   const [driverApps, setDriverApps] = useState<DriverAppRow[]>([]);
   const [rentals, setRentals] = useState<RentalRow[]>([]);
-  const [profileForm, setProfileForm] = useState({ displayAlias: '', regionCity: 'Istanbul', countryCode: 'TR', yearsExperience: 5, visibility: 'VERIFIED_PARTNERS' as 'TENANT_ONLY' | 'VERIFIED_PARTNERS', consent: true });
-  const [jobForm, setJobForm] = useState({ title: '', corridorLabel: 'TR-DE', expiresAtDate: '2027-03-01', visibility: 'VERIFIED_PARTNERS' as 'TENANT_ONLY' | 'VERIFIED_PARTNERS' });
-  const [rentalForm, setRentalForm] = useState({ vehicleCategory: 'TRACTOR' as 'TRACTOR' | 'SEMI_TRAILER' | 'RIGID_TRUCK' | 'REEFER_TRAILER' | 'LIGHT_COMMERCIAL', regionCity: 'Istanbul', countryCode: 'TR', startDate: '2026-12-24', endDate: '2026-12-30' });
+  const [driverFilter, setDriverFilter] = useState(emptyDriverFilter);
+  const filteredDrivers = driverProfiles.filter(profile =>
+    (!driverFilter.license || profile.licenseClasses.some(code => code === driverFilter.license))
+    && (!driverFilter.years || profile.yearsExperience >= Number(driverFilter.years))
+    && coversDriverWindow(profile, driverFilter.by, driverFilter.through)
+    && cityKey(profile.regionCity).includes(cityKey(driverFilter.city)));
+  const [jobForm, setJobForm] = useState({ title: '', corridorLabel: '', expiresAtDate: '', license: '', visibility: 'TENANT_ONLY' });
+  const [rentalForm, setRentalForm] = useState({ vehicleCategory: 'TRACTOR' as 'TRACTOR' | 'SEMI_TRAILER' | 'RIGID_TRUCK' | 'REEFER_TRAILER' | 'LIGHT_COMMERCIAL', regionCity: 'Istanbul', countryCode: 'TR', shareCapacity: false, startDate: '', endDate: '' });
 
   const [fuelProvinceInput, setFuelProvinceInput] = useState('34,41,16');
   const [borderGateCode, setBorderGateCode] = useState('KAPIKULE');
@@ -221,6 +282,7 @@ export function OperationsHubTr() {
   const [parkingBorderEval, setParkingBorderEval] = useState<ParkingBorderResult | null>(null);
 
   const [exceptions, setExceptions] = useState<ExceptionRow[]>([]);
+  const [exceptionState, setExceptionState] = useState<'pending' | 'ready' | 'error'>('pending');
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null);
   const [assistantStatus, setAssistantStatus] = useState<AssistantStatusInfo | null>(null);
@@ -270,6 +332,40 @@ export function OperationsHubTr() {
     return mountedRef.current && requestGenRef.current === gen && activeOrgRef.current === targetOrg && !signal?.aborted;
   }
 
+  useEffect(() => {
+    if (activeTab !== 'OPS' || !organizationId || loading) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const gen = requestGenRef.current;
+    let busy = false;
+    async function refreshExceptions() {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const response = await fetch('/api/v1/ops-assistant/exceptions', {
+          credentials: 'include', headers: { 'X-Organization-Id': organizationId }, signal, cache: 'no-store',
+        });
+        if (!response.ok) throw new Error('EXCEPTIONS_UNAVAILABLE');
+        const data = await response.json() as { organizationId: string; items: ExceptionRow[] };
+        if (data.organizationId !== organizationId || !Array.isArray(data.items)) throw new Error('EXCEPTIONS_SCOPE');
+        if (isCurrent(gen, organizationId, signal)) {
+          setExceptions(data.items);
+          setExceptionState('ready');
+        }
+      } catch {
+        if (isCurrent(gen, organizationId, signal)) setExceptionState('error');
+      } finally { busy = false; }
+    }
+    void refreshExceptions();
+    const timer = setInterval(refreshExceptions, 60000);
+    document.addEventListener('visibilitychange', refreshExceptions);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshExceptions);
+    };
+  }, [activeTab, organizationId, loading]);
+
   function handleOrganizationChange(nextOrgId: string) {
     requestGenRef.current += 1;
     activeAbortRef.current?.abort();
@@ -277,16 +373,23 @@ export function OperationsHubTr() {
     activeOrgRef.current = nextOrgId;
     setOrganizationId(nextOrgId);
     setRecurring([]);
+    setTplForm(emptyTemplate());
+    setApproveRate('');
+    setPublishSnapshotId('');
     setSelectedTemplateId('');
     setOccurrences([]);
     setEditingTpl(null);
     setDriverProfiles([]);
+    setDriverFilter(emptyDriverFilter);
+    setJobForm({ title: '', corridorLabel: '', expiresAtDate: '', license: '', visibility: 'TENANT_ONLY' });
     setDriverJobs([]);
     setDriverApps([]);
     setRentals([]);
+    setRentalForm(previous => ({ ...previous, shareCapacity: false, regionCity: '', startDate: '', endDate: '' }));
     setFuelEval(null);
     setParkingBorderEval(null);
     setExceptions([]);
+    setExceptionState('pending');
     setAnswer(null);
     setAssistantStatus(null);
     setChatMessages([]);
@@ -352,6 +455,7 @@ export function OperationsHubTr() {
       }
       if (rec.ok) setRecurring(rec.data);
       if (ex.ok) setExceptions(ex.data.items ?? []);
+      setExceptionState(ex.ok ? 'ready' : 'error');
       if (aiStatus.ok) setAssistantStatus(aiStatus.data);
       setDriverProfiles(drv.ok ? drv.data : []);
       setDriverJobs(jobs.ok ? jobs.data : []);
@@ -401,7 +505,7 @@ export function OperationsHubTr() {
             pickupTimeHm: tplForm.pickupTimeHm,
             timeZone: tplForm.timeZone,
             startDate: tplForm.startDate,
-            endDate: null,
+            endDate: tplForm.endDate || null,
             excludedDates: [],
           },
         }),
@@ -450,6 +554,10 @@ export function OperationsHubTr() {
       if (!genRes.ok) { if (!genRes.aborted) setErrorTr(translateApiErrorTr(genRes.code)); return; }
       const listRes = await apiJson<OccurrenceRow[]>(`/api/v1/recurring-loads/${id}/occurrences`, org, gen);
       if (!listRes.ok) { if (!listRes.aborted) setErrorTr(translateApiErrorTr(listRes.code)); return; }
+      if (selectedTemplateId !== id) {
+        setApproveRate('');
+        setPublishSnapshotId('');
+      }
       setSelectedTemplateId(id);
       setOccurrences(listRes.data);
       setNoticeTr(`${genRes.data.createdCount} oluşum üretildi (yalnızca taslak/onay bekleyen).`);
@@ -491,24 +599,29 @@ export function OperationsHubTr() {
     });
   }
 
-  async function createDriverProfile() {
+  async function createDriverProfile(form: HTMLFormElement) {
+    const values = new FormData(form);
+    const input = driverMarketplaceProfileInputSchema.safeParse({
+      displayAlias: values.get('alias'), regionCity: values.get('city'),
+      countryCode: String(values.get('country')).toUpperCase(),
+      licenseClasses: values.getAll('license'), availableFromDate: values.get('available'),
+      availableUntilDate: values.get('until') || null,
+      yearsExperience: values.get('years') ? Number(values.get('years')) : undefined,
+      consentGranted: values.has('consent'), visibility: values.get('visibility'),
+    });
+    if (!input.success) {
+      setErrorTr('Profil bilgilerini, en az bir ehliyet sınıfı seçildiğini ve rıza kaydını kontrol edin.');
+      return;
+    }
     await runAction(async (org, gen) => {
       const r = await apiJson<DriverProfileRow>('/api/v1/driver-marketplace/profiles', org, gen, {
         method: 'POST',
-        body: JSON.stringify({
-          displayAlias: profileForm.displayAlias.trim(),
-          regionCity: profileForm.regionCity.trim(),
-          countryCode: profileForm.countryCode.trim().toUpperCase(),
-          licenseClasses: ['CE'],
-          availableFromDate: '2026-12-23',
-          yearsExperience: Number(profileForm.yearsExperience),
-          consentGranted: profileForm.consent,
-          visibility: profileForm.visibility,
-        }),
+        body: JSON.stringify(input.data),
       });
       if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
       setDriverProfiles(prev => [{ ...r.data, redactedCrossTenant: false }, ...prev]);
-      setProfileForm(p => ({ ...p, displayAlias: '' }));
+      form.reset();
+      setDriverFilter(emptyDriverFilter);
       setNoticeTr('Sürücü profili rıza kaydıyla oluşturuldu.');
     });
   }
@@ -532,7 +645,7 @@ export function OperationsHubTr() {
         body: JSON.stringify({
           title: jobForm.title.trim(),
           corridorLabel: jobForm.corridorLabel.trim(),
-          requiredLicenses: ['CE'],
+          requiredLicenses: [jobForm.license],
           visibility: jobForm.visibility,
           expiresAtDate: jobForm.expiresAtDate,
         }),
@@ -556,8 +669,8 @@ export function OperationsHubTr() {
     });
   }
 
-  async function applyToJob(jobPostingId: string) {
-    const ownProfile = driverProfiles.find(p => !p.redactedCrossTenant);
+  async function applyToJob(jobPostingId: string, profileId: string) {
+    const ownProfile = driverProfiles.find(p => p.id === profileId && !p.redactedCrossTenant);
     if (!ownProfile) {
       setErrorTr('Başvuru için önce şirket içi onaylı bir sürücü profili oluşturun.');
       return;
@@ -568,7 +681,7 @@ export function OperationsHubTr() {
         body: JSON.stringify({ jobPostingId, driverProfileId: ownProfile.id }),
       });
       if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
-      setDriverApps(prev => [{ ...r.data, isApplicant: true, isPoster: false }, ...prev]);
+      setDriverApps(prev => [{ ...r.data, isApplicant: true, isPoster: driverJobs.some(job => job.id === jobPostingId && job.isOwnOrg) }, ...prev]);
       setNoticeTr('Başvuru iletildi.');
     });
   }
@@ -593,7 +706,8 @@ export function OperationsHubTr() {
       });
       if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
       setRentals(prev => [r.data, ...prev]);
-      setNoticeTr('Araç kiralama talebi açıldı (ödeme kapalı).');
+      setRentalForm(previous => ({ ...previous, shareCapacity: false }));
+      setNoticeTr(rentalForm.shareCapacity ? 'Kiralık kapasite doğrulanmış ortaklarla paylaşıldı.' : 'Araç kiralama talebi açıldı (ödeme kapalı).');
     });
   }
 
@@ -737,8 +851,8 @@ export function OperationsHubTr() {
             </button>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-4 text-sm">
-            <select className="rounded border px-2 py-1 bg-transparent" value={tplForm.templateKind} onChange={e => setTplForm(p => ({ ...p, templateKind: e.target.value as 'LOAD' | 'ROUTE' }))}>
+          <form aria-label="Düzenli taşıma" className="grid gap-2 sm:grid-cols-4 text-sm [&>*]:min-w-0" onSubmit={event => { event.preventDefault(); void createTemplate(); }}>
+            <select aria-label="Şablon türü" className="rounded border px-2 py-1 bg-transparent" value={tplForm.templateKind} onChange={e => setTplForm(p => ({ ...p, templateKind: e.target.value as 'LOAD' | 'ROUTE' }))}>
               <option value="ROUTE">Rota Şablonu</option>
               <option value="LOAD">Yük Şablonu</option>
             </select>
@@ -746,12 +860,32 @@ export function OperationsHubTr() {
             <input className="rounded border px-2 py-1 bg-transparent" placeholder="Çıkış şehri" value={tplForm.originCity} onChange={e => setTplForm(p => ({ ...p, originCity: e.target.value }))} />
             <input className="rounded border px-2 py-1 bg-transparent" placeholder="Varış şehri" value={tplForm.destinationCity} onChange={e => setTplForm(p => ({ ...p, destinationCity: e.target.value }))} />
             <input className="rounded border px-2 py-1 bg-transparent" placeholder="Yük türü" value={tplForm.cargoLabel} onChange={e => setTplForm(p => ({ ...p, cargoLabel: e.target.value }))} />
-            <input className="rounded border px-2 py-1 bg-transparent" type="number" placeholder="Ağırlık (kg)" value={tplForm.weightKg} onChange={e => setTplForm(p => ({ ...p, weightKg: Number(e.target.value) }))} />
-            <input className="rounded border px-2 py-1 bg-transparent" type="date" value={tplForm.startDate} onChange={e => setTplForm(p => ({ ...p, startDate: e.target.value }))} />
-            <button type="button" className="rounded border px-3 py-1 font-medium" onClick={() => void createTemplate()} disabled={loading || !tplForm.title.trim()}>
+            <input required className="rounded border px-2 py-1 bg-transparent" type="number" min="1" max="100000" placeholder="Ağırlık (kg)" value={tplForm.weightKg} onChange={e => setTplForm(p => ({ ...p, weightKg: e.target.value }))} />
+            {(['originCountry', 'destinationCountry'] as const).map(key => (
+              <input key={key} required className="rounded border px-2 py-1 bg-transparent" pattern="[A-Za-z]{2}" maxLength={2}
+                placeholder={key === 'originCountry' ? 'Çıkış ülkesi (TR)' : 'Varış ülkesi (DE)'} value={tplForm[key]}
+                onChange={e => setTplForm(p => ({ ...p, [key]: e.target.value.toUpperCase() }))} />
+            ))}
+            <select aria-label="Tekrar sıklığı" className="rounded border px-2 py-1 bg-transparent" value={tplForm.frequency} onChange={e => setTplForm(p => ({ ...p, frequency: e.target.value as typeof p.frequency }))}>
+              <option value="DAILY">Her gün</option><option value="WEEKLY">Her hafta</option>
+              <option value="BIWEEKLY">İki haftada bir</option><option value="MONTHLY">Her ay</option>
+            </select>
+            {(['startDate', 'endDate', 'pickupTimeHm', 'timeZone'] as const).map(key => (
+              <label key={key} className="grid gap-1 text-xs">
+                {{ startDate: 'İlk yükleme', endDate: 'Son tarih (isteğe bağlı)', pickupTimeHm: 'Yükleme saati', timeZone: 'Saat dilimi' }[key]}
+                <input required={key !== 'endDate'} className="min-w-0 rounded border px-2 py-1 bg-transparent"
+                  type={key === 'timeZone' ? 'text' : key === 'pickupTimeHm' ? 'time' : 'date'}
+                  min={key === 'endDate' ? tplForm.startDate : undefined} value={tplForm[key]}
+                  onChange={e => setTplForm(p => ({ ...p, [key]: e.target.value }))} />
+              </label>
+            ))}
+            {tplForm.frequency === 'MONTHLY' && Number(tplForm.startDate.slice(-2)) > 28 && (
+              <p role="status" className="text-xs sm:col-span-4">Seçtiğiniz günün bulunmadığı aylar atlanır. Her ay yükleme için 1–28 arasında bir gün seçin.</p>
+            )}
+            <button type="submit" className="rounded border px-3 py-1 font-medium" disabled={loading || !organizationId || ![tplForm.title, tplForm.originCity, tplForm.destinationCity, tplForm.cargoLabel].every(value => value.trim())}>
               Şablon Oluştur
             </button>
-          </div>
+          </form>
 
           {editingTpl && (
             <div className="flex flex-wrap gap-2 rounded border p-2 text-sm">
@@ -798,7 +932,7 @@ export function OperationsHubTr() {
                   <span>{o.localDate} ({formatDateTimeTr(o.pickupAtUtcIso)}) · DST: {o.dstAdjustment ?? 'NONE'} · <strong>{o.publicationState}</strong></span>
                   <div className="flex gap-1.5">
                     {o.id && !o.linkedFreightId && (o.publicationState === 'DRAFT' || o.publicationState === 'PENDING_APPROVAL') && (
-                      <button type="button" className="rounded border px-2 py-1" onClick={() => void approveOccurrenceDraft(o.id!)}>Taslak Onayla</button>
+                      <button type="button" className="rounded border px-2 py-1" disabled={loading || !approveRate.trim()} onClick={() => void approveOccurrenceDraft(o.id!)}>Taslak Onayla</button>
                     )}
                     {o.id && o.publicationState === 'APPROVED' && (
                       <button type="button" className="rounded border px-2 py-1" disabled={!publishSnapshotId.trim()} onClick={() => void publishOccurrence(o.id!)}>CPIE ile Yayınla</button>
@@ -815,16 +949,43 @@ export function OperationsHubTr() {
         <section className="rounded-lg border p-4 space-y-4 text-sm">
           <h2 className="text-lg font-semibold">Sürücü ve Araç Pazaryeri (DRV-01 · PILOT_GATED_PRIVATE_ONLY)</h2>
 
-          <div className="grid gap-2 sm:grid-cols-4">
-            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Sürücü takma adı" value={profileForm.displayAlias} onChange={e => setProfileForm(p => ({ ...p, displayAlias: e.target.value }))} />
-            <input className="rounded border px-2 py-1 bg-transparent" placeholder="Şehir" value={profileForm.regionCity} onChange={e => setProfileForm(p => ({ ...p, regionCity: e.target.value }))} />
-            <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={profileForm.consent} onChange={e => setProfileForm(p => ({ ...p, consent: e.target.checked }))} /> Açık rıza onaylı</label>
-            <button type="button" className="rounded border px-3 py-1" disabled={!profileForm.displayAlias.trim() || !profileForm.consent || loading} onClick={() => void createDriverProfile()}>Profil Ekle</button>
-          </div>
-          <ul className="divide-y">
-            {driverProfiles.map(p => (
+          <form key={organizationId} aria-label="Sürücü profili" onSubmit={event => {
+            event.preventDefault();
+            void createDriverProfile(event.currentTarget);
+          }}>
+            <fieldset disabled={loading || !organizationId} className="grid min-w-0 gap-2 sm:grid-cols-3">
+              <label>Sürücü takma adı<input className="block w-full rounded border px-2 py-1 bg-transparent" name="alias" required minLength={2} maxLength={60} /></label>
+              <label>Şehir<input className="block w-full rounded border px-2 py-1 bg-transparent" name="city" required minLength={2} maxLength={80} /></label>
+              <label>Ülke kodu<input className="block w-full rounded border px-2 py-1 bg-transparent" name="country" required pattern="[A-Za-z]{2}" maxLength={2} /></label>
+              <label>Deneyim (yıl)<input className="block w-full rounded border px-2 py-1 bg-transparent" name="years" type="number" required min={0} max={50} /></label>
+              <label>Müsaitlik başlangıcı<input className="block w-full rounded border px-2 py-1 bg-transparent" name="available" type="date" required /></label>
+              <label>Müsaitlik bitişi (isteğe bağlı)<input className="block w-full rounded border px-2 py-1 bg-transparent" name="until" type="date" /></label>
+              <label>Görünürlük<select className="block w-full rounded border px-2 py-1 bg-transparent" name="visibility">
+                <option value="TENANT_ONLY">Yalnızca şirketim</option>
+                <option value="VERIFIED_PARTNERS">Doğrulanmış iş ortakları</option>
+              </select></label>
+              <fieldset className="sm:col-span-3 flex flex-wrap gap-3">
+                <legend>Ehliyet ve belgeler</legend>
+                {licenseClassSchema.options.map(code => <label key={code}><input type="checkbox" name="license" value={code} /> {code}</label>)}
+              </fieldset>
+              <label className="sm:col-span-2 flex items-center gap-2"><input type="checkbox" name="consent" required /> Açık rıza onaylı</label>
+              <button type="submit" className="rounded border px-3 py-1">Profil Ekle</button>
+            </fieldset>
+          </form>
+          <fieldset className="grid min-w-0 gap-2 sm:grid-cols-4">
+            <legend>Profil filtreleri</legend>
+            <label>Şehir ara<input type="search" className="block w-full rounded border px-2 py-1 bg-transparent" value={driverFilter.city} onChange={e => setDriverFilter({ ...driverFilter, city: e.target.value })} /></label>
+            <label>Ehliyet sınıfı<select className="block w-full rounded border px-2 py-1 bg-transparent" value={driverFilter.license} onChange={e => setDriverFilter({ ...driverFilter, license: e.target.value })}>
+              <option value="">Tümü</option>{licenseClassSchema.options.map(code => <option key={code}>{code}</option>)}
+            </select></label>
+            <label>En az deneyim (yıl)<input className="block w-full rounded border px-2 py-1 bg-transparent" type="number" min={0} max={50} value={driverFilter.years} onChange={e => setDriverFilter({ ...driverFilter, years: e.target.value })} /></label>
+            <label>En geç başlangıç<input className="block w-full rounded border px-2 py-1 bg-transparent" type="date" value={driverFilter.by} onChange={e => setDriverFilter({ ...driverFilter, by: e.target.value })} /></label>
+            <label>Geçici işin son günü<input className="block w-full rounded border px-2 py-1 bg-transparent" type="date" min={driverFilter.by} value={driverFilter.through} onChange={e => setDriverFilter({ ...driverFilter, through: e.target.value })} /></label>
+          </fieldset>
+          <ul className="divide-y" aria-label="Sürücü profilleri">
+            {filteredDrivers.map(p => (
               <li key={p.id} className="py-1.5 flex flex-wrap justify-between gap-2">
-                <span><strong>{p.displayAlias}</strong> · {p.regionCity}, {p.countryCode} ({p.licenseClasses.join(', ')})</span>
+                <span className="break-words"><strong>{p.displayAlias}</strong> · {p.regionCity}, {p.countryCode} ({p.licenseClasses.join(', ')}) · {p.yearsExperience} yıl · {p.availableFromDate} – {p.availableUntilDate ?? 'Bitiş belirtilmedi'}</span>
                 {!p.redactedCrossTenant ? (
                   <button type="button" className="rounded border px-2 py-0.5 text-xs text-red-600" onClick={() => void revokeDriverConsent(p.id)}>Rızayı Geri Çek</button>
                 ) : <span className="text-xs opacity-70">Partner (Anonim)</span>}
@@ -837,14 +998,34 @@ export function OperationsHubTr() {
             <div className="grid gap-2 sm:grid-cols-4">
               <input className="rounded border px-2 py-1 bg-transparent" placeholder="İlan başlığı" value={jobForm.title} onChange={e => setJobForm(p => ({ ...p, title: e.target.value }))} />
               <input className="rounded border px-2 py-1 bg-transparent" placeholder="Koridor (ör. TR-DE)" value={jobForm.corridorLabel} onChange={e => setJobForm(p => ({ ...p, corridorLabel: e.target.value }))} />
-              <input className="rounded border px-2 py-1 bg-transparent" type="date" value={jobForm.expiresAtDate} onChange={e => setJobForm(p => ({ ...p, expiresAtDate: e.target.value }))} />
-              <button type="button" className="rounded border px-3 py-1" disabled={!jobForm.title.trim() || loading} onClick={() => void createDriverJob()}>İlan Yayınla</button>
+              <select aria-label="Gerekli ehliyet" className="rounded border px-2 py-1 bg-transparent" value={jobForm.license} onChange={e => setJobForm(p => ({ ...p, license: e.target.value }))}>
+                <option value="">Gerekli ehliyet</option>
+                {licenseClassSchema.options.map(code => <option key={code}>{code}</option>)}
+              </select>
+              <input aria-label="Son başvuru tarihi" className="rounded border px-2 py-1 bg-transparent" type="date" min={new Date().toISOString().slice(0, 10)} value={jobForm.expiresAtDate} onChange={e => setJobForm(p => ({ ...p, expiresAtDate: e.target.value }))} />
+              <select aria-label="İlan görünürlüğü" className="rounded border px-2 py-1 bg-transparent" value={jobForm.visibility} onChange={e => setJobForm(p => ({ ...p, visibility: e.target.value }))}>
+                <option value="TENANT_ONLY">Yalnızca şirketim</option>
+                <option value="VERIFIED_PARTNERS">Doğrulanmış iş ortakları</option>
+              </select>
+              <button type="button" className="rounded border px-3 py-1" disabled={jobForm.title.trim().length < 3 || jobForm.corridorLabel.trim().length < 2 || !jobForm.license || !jobForm.expiresAtDate || loading} onClick={() => void createDriverJob()}>İlan Yayınla</button>
             </div>
             {driverJobs.map(j => (
               <div key={j.id} className="flex flex-wrap justify-between gap-2 text-xs border-b py-1">
-                <span><strong>{j.title}</strong> · {j.corridorLabel} · Bitiş: {j.expiresAtDate}</span>
-                <div className="flex gap-1.5">
-                  <button type="button" className="rounded border px-2 py-0.5" onClick={() => void applyToJob(j.id)}>Başvur</button>
+                <span><strong>{j.title}</strong> · {j.corridorLabel} · {j.requiredLicenses.join(', ')} · Bitiş: {j.expiresAtDate}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  <form className="flex flex-wrap gap-1.5" onSubmit={event => {
+                    event.preventDefault();
+                    void applyToJob(j.id, String(new FormData(event.currentTarget).get('profile')));
+                  }}>
+                    <select name="profile" aria-label={j.title + ' için sürücü'} required defaultValue="" className="rounded border bg-transparent px-2">
+                      <option value="">Ehliyeti uygun sürücü seçin</option>
+                      {driverProfiles.filter(profile => !profile.redactedCrossTenant &&
+                        (j.isOwnOrg || profile.visibility === 'VERIFIED_PARTNERS') &&
+                        j.requiredLicenses.every(code => profile.licenseClasses.some(item => item === code)))
+                        .map(profile => <option key={profile.id} value={profile.id}>{profile.displayAlias} · {profile.availableFromDate}</option>)}
+                    </select>
+                    <button type="submit" disabled={loading} className="rounded border px-2 py-0.5">Başvur</button>
+                  </form>
                   {j.isOwnOrg && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void closeJob(j.id)}>Kapat</button>}
                 </div>
               </div>
@@ -854,6 +1035,7 @@ export function OperationsHubTr() {
                 <span>Başvuru #{a.id.slice(0, 6)} · Durum: <strong>{a.status}</strong></span>
                 <div className="flex gap-1">
                   {a.isPoster && a.status === 'SUBMITTED' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'SHORTLISTED')}>Kısa Liste</button>}
+                  {a.isPoster && a.status === 'SHORTLISTED' && <button type="button" disabled={loading} className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'OFFERED')}>İş teklifi gönder</button>}
                   {a.isPoster && (a.status === 'SUBMITTED' || a.status === 'SHORTLISTED') && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'REJECTED')}>Reddet</button>}
                   {a.isApplicant && a.status !== 'WITHDRAWN' && a.status !== 'REJECTED' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'WITHDRAWN')}>Geri Çek</button>}
                 </div>
@@ -870,16 +1052,18 @@ export function OperationsHubTr() {
                 <option value="REEFER_TRAILER">Frigo Römork</option>
               </select>
               <input className="rounded border px-2 py-1 bg-transparent" value={rentalForm.regionCity} onChange={e => setRentalForm(p => ({ ...p, regionCity: e.target.value }))} />
-              <input className="rounded border px-2 py-1 bg-transparent" type="date" value={rentalForm.startDate} onChange={e => setRentalForm(p => ({ ...p, startDate: e.target.value }))} />
-              <button type="button" className="rounded border px-3 py-1" onClick={() => void createRental()} disabled={loading}>Talep Aç</button>
+              <input className="rounded border px-2 py-1 bg-transparent" aria-label="Kiralama başlangıcı" type="date" value={rentalForm.startDate} onChange={e => setRentalForm(p => ({ ...p, startDate: e.target.value }))} />
+              <input className="rounded border px-2 py-1 bg-transparent" aria-label="Kiralama bitişi" type="date" min={rentalForm.startDate} value={rentalForm.endDate} onChange={e => setRentalForm(p => ({ ...p, endDate: e.target.value }))} />
+              <label><input type="checkbox" checked={rentalForm.shareCapacity} onChange={e => setRentalForm(p => ({ ...p, shareCapacity: e.target.checked }))} /> Boş kapasiteyi doğrulanmış ortaklara kiralık olarak sun</label>
+              <button type="button" className="rounded border px-3 py-1" onClick={() => void createRental()} disabled={loading || !rentalForm.startDate || rentalForm.endDate < rentalForm.startDate}>{rentalForm.shareCapacity ? 'İlanı paylaş' : 'Talep Aç'}</button>
             </div>
             {rentals.map(rt => (
               <div key={rt.id} className="flex flex-wrap justify-between gap-2 text-xs py-1 border-b">
-                <span>{rt.vehicleCategory} · {rt.regionCity} ({rt.startDate} → {rt.endDate}) · <strong>{rt.status}</strong></span>
-                <div className="flex gap-1">
+                <span>{rt.shareCapacity && (rt.partnerListing ? 'Ortak ilanı · ' : 'Kiralık · ')}{rt.vehicleCategory} · {rt.regionCity} ({rt.startDate} → {rt.endDate}) · <strong>{rt.status}</strong></span>
+                {!rt.partnerListing && <div className="flex gap-1">
                   {rt.status === 'INQUIRY_OPEN' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateRental(rt.id, 'REVIEWING')}>İncelemeye Al</button>}
                   {rt.status !== 'CLOSED' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateRental(rt.id, 'CLOSED')}>Kapat</button>}
-                </div>
+                </div>}
               </div>
             ))}
           </div>
@@ -916,18 +1100,31 @@ export function OperationsHubTr() {
         </section>
       )}
 
+      {activeTab === 'OPS' && orgs.some(o => ['OWNER', 'ADMIN'].includes(o.role)) &&
+        <details><summary>Şirket ve şube filoları · Ayrı organizasyonlar</summary>
+          {orgs.filter(o => ['OWNER', 'ADMIN'].includes(o.role)).map(org =>
+            <FleetSummary key={org.id} org={org} active={organizationId === org.id} select={() => handleOrganizationChange(org.id)} />)}
+        </details>}
       {activeTab === 'OPS' && (
         <div className="space-y-4">
           <section className="rounded-lg border p-4 space-y-2">
             <h2 className="text-lg font-semibold">Operasyon İstisnaları (OPS-01)</h2>
-            {exceptions.length === 0 ? (
+            {exceptionState === 'ready' && <p className="text-sm" role="status">
+              Gösterilen {exceptions.length} · Yüksek öncelik {exceptions.filter(ex => ex.severity === 'HIGH').length}
+              {' · '}Sevk {exceptions.filter(ex => ex.kind === 'DISPATCH_REMINDER').length}
+              {' · '}Geciken teslim {exceptions.filter(ex => ex.kind === 'OVERDUE_TASK').length}
+              {' · '}Belge {exceptions.filter(ex => ex.kind === 'MISSING_DOCUMENT').length}
+              {' · '}Rota ve maliyet {exceptions.filter(ex => ex.kind === 'TOLL_OR_FUEL_DATA_GAP').length}
+            </p>}
+            {exceptionState !== 'ready' ? <p role="status">{exceptionState === 'pending' ? 'Veriler bekleniyor…' : 'İstisnalar alınamadı.'}</p> : exceptions.length === 0 ? (
               <p className="text-sm opacity-75">Aktif istisna bulunmuyor.</p>
             ) : (
               <ul className="divide-y text-sm">
                 {exceptions.map(ex => (
                   <li key={ex.exceptionKey ?? `${ex.kind}:${ex.entityId}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      <strong>[{ex.severity}]</strong> {ex.titleTr} · {formatDateTimeTr(ex.detectedAtIso)} · <code className="text-xs">{ex.eventVersion ?? 'na'}</code>
+                      <strong>[{ex.severity}]</strong> {ex.titleTr} · {formatDateTimeTr(ex.detectedAtIso)}
+                      <small className="block">{ex.actionLabelTr}</small>
                     </span>
                     <button type="button" className="rounded border px-3 py-1 text-xs" onClick={() => void acknowledgeException(ex)}>
                       Onayla / Kapat

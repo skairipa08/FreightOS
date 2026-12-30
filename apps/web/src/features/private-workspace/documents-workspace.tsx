@@ -7,6 +7,7 @@ import {
   allowedDocumentMimeTypeSchema,
   documentCategorySchema,
   documentEntityKindSchema,
+  documentLinkInputSchema,
   documentLifecycleStatusSchema,
   documentVerificationSourceLevelSchema,
   documentVerificationStatusSchema,
@@ -509,6 +510,17 @@ function UploadDocumentDialog({
     const form = e.currentTarget;
     const fd = new FormData(form);
     setSubmitError(null);
+    const entityKind = String(fd.get('entityKind') ?? '').trim();
+    const entityId = String(fd.get('entityId') ?? '').trim();
+    const links = [];
+    if (entityKind || entityId) {
+      const link = documentLinkInputSchema.safeParse({ entityKind, entityId });
+      if (!link.success) {
+        setSubmitError(d('invalidDocumentLink'));
+        return;
+      }
+      links.push(link.data);
+    }
     if (!selectedFile) {
       setSubmitError(d('missingFile'));
       return;
@@ -525,12 +537,6 @@ function UploadDocumentDialog({
       setSubmitError(preflight.code === 'SIZE' ? d('fileTooLarge') : d('invalidFileType'));
       return;
     }
-
-    const entityKindRaw = String(fd.get('entityKind') ?? '').trim();
-    const entityIdRaw = String(fd.get('entityId') ?? '').trim();
-    const links = entityKindRaw && entityIdRaw
-      ? [{ entityKind: documentEntityKindSchema.parse(entityKindRaw), entityId: entityIdRaw }]
-      : [];
 
     setBusy(true);
     try {
@@ -1328,7 +1334,10 @@ function ComplianceRulesPanel({
         effectiveFrom: String(form.get('effectiveFrom') ?? today).trim(),
         isActive: true,
       }),
-    onSuccess: () => void rulesQuery.refetch(),
+    onSuccess: () => {
+      evalMut.reset();
+      void rulesQuery.refetch();
+    },
     onError: err => { if (err instanceof ApiError && err.status === 401) expire(); },
   });
 
@@ -1336,7 +1345,7 @@ function ComplianceRulesPanel({
 
   return (
     <section className="docs-workspace" data-testid="compliance-rules-panel">
-      <div className="private-panel">
+      <div className="private-panel" onChangeCapture={() => evalMut.reset()}>
         <h2>{d('tabCompliance')}</h2>
         <div className="operations-form-grid">
           <FormField label={d('todayUtc')}>

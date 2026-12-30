@@ -494,6 +494,8 @@ test('ADMIN-08-FIX filter changes show loading state, block stale data, pass exa
       payload.kpis = payload.kpis.map((k) =>
         k.key === 'monthlyRecognizedRevenue' ? { ...k, current: '3000.00' } : k,
       );
+      payload.monthlyTrends[11].revenue = '3000.00';
+      payload.monthlyTrends[11].netOperatingResult = '100.00';
       payload.revenue.unallocatedPlatformRevenueExcludedBySegment = '700.00';
       payload.expenses.unallocatedPlatformExpensesExcludedBySegment = '400.00';
     }
@@ -503,15 +505,28 @@ test('ADMIN-08-FIX filter changes show loading state, block stale data, pass exa
   await page.goto('/admin?section=analytics');
   await expect(page.getByText('₺5.200,00').first()).toBeVisible();
 
+  const csv = page.locator('.fa-header-actions').getByRole('button', { name: 'CSV', exact: true });
+  await expect(csv).toBeEnabled();
   // Trigger segment=CARRIER and hold response to verify stale TRY/ALL data is hidden during load
   await page.getByLabel('Segment').selectOption('CARRIER');
   await expect(page.getByText(/Filtreler uygulanıyor:/i)).toBeVisible();
+  await expect(csv).toBeDisabled();
   await expect(page.getByText('₺5.200,00')).toHaveCount(0);
   expect(requestedUrls.some((u) => u.includes('segment=CARRIER'))).toBe(true);
 
   // Release delayed response and confirm updated segment value renders
   if (releaseDelayed) (releaseDelayed as () => void)();
   await expect(page.getByText('₺3.000,00').first()).toBeVisible();
+
+  const pendingDownload = page.waitForEvent('download');
+  await csv.click();
+  const file = await pendingDownload;
+  expect(file.suggestedFilename()).toContain('TRY-2026-01-01_2026-12-26');
+  const chunks: Buffer[] = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  const output = Buffer.concat(chunks).toString('utf8');
+  expect(output).toContain('"2026-12","TRY","3000.00","2900.00","100.00"');
+  expect(output).not.toContain('"2026-12","TRY","5200.00"');
 
   // Trigger revenue & expense category filters and verify exact query params
   await page.getByLabel('Gelir tipi').selectOption('SAAS');
@@ -542,9 +557,12 @@ test('ADMIN-08-FIX2 custom period without both dates hides stale data and shows 
   await expect(page.getByText('₺5.200,00').first()).toBeVisible();
   const countBefore = fetchCount;
 
+  const csv = page.locator('.fa-header-actions').getByRole('button', { name: 'CSV', exact: true });
+  await expect(csv).toBeEnabled();
   // Switch to custom without filling dates -> MUST hide previous data and show waiting banner
   await page.getByLabel('Dönem').selectOption('custom');
   await expect(page.getByText(/Özel tarih aralığı bekleniyor:/i)).toBeVisible();
+  await expect(csv).toBeDisabled();
   await expect(page.getByText('₺5.200,00')).toHaveCount(0);
   expect(fetchCount).toBe(countBefore);
 
@@ -552,6 +570,35 @@ test('ADMIN-08-FIX2 custom period without both dates hides stale data and shows 
   await page.getByLabel('Başlangıç tarihi').fill('2026-12-20');
   await page.getByLabel('Bitiş tarihi').fill('2026-12-01');
   await expect(page.locator('.fa-banner.error')).toContainText(/Geçersiz tarih aralığı/i);
+  await expect(csv).toBeDisabled();
   await expect(page.getByText('₺5.200,00')).toHaveCount(0);
   expect(fetchCount).toBe(countBefore);
+});
+
+test('admin CSV stays blocked while a previously viewed segment is reloading', async ({ page }) => {
+  const orgs = [{ id: 'org-1', name: 'Fixture Org' }];
+  await page.route('**/api/v1/organizations*', route => route.fulfill({ json: { items: orgs, organizations: orgs } }));
+  let hold = false;
+  let release!: () => void;
+  const barrier = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/v1/admin/founder-analytics*', async route => {
+    if (hold) await barrier;
+    await route.fulfill({ json: buildMockPayload() });
+  });
+  await page.goto('/admin?section=analytics');
+  const csv = page.locator('.fa-header-actions').getByRole('button', { name: 'CSV', exact: true });
+  await expect(csv).toBeEnabled();
+  hold = true;
+  try {
+    for (const segment of ['CARRIER', 'ALL']) {
+      const pending = page.waitForRequest(req => req.url().includes('/admin/founder-analytics?')
+        && new URL(req.url()).searchParams.get('segment') === segment);
+      await page.getByLabel('Segment').selectOption(segment);
+      await pending;
+      await expect(csv).toBeDisabled();
+    }
+  } finally {
+    release();
+  }
+  await expect(csv).toBeEnabled();
 });

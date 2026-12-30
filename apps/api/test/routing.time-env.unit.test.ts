@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { syntheticP02 } from '@freightos/cpie';
 import {
+  tripSignals, tripZone,
   driverInitialStateInputSchema,
   type CostInput,
   type RouteCalculateRequest,
@@ -451,7 +452,7 @@ test('Sprint 09.5 · Time-Aware, Environmental & Dynamic Cost Estimation Unit Te
     assert.ok(unknownRes.summary.totalDailyRestMinutes >= 540);
 
     // Known history with 4.5h continuous break + 9h/10h daily + split break 15+30m + border wait != legal rest
-    const splitRes = simulateDriverHours({
+    const splitInput: Parameters<typeof simulateDriverHours>[0] = {
       departureAtUtc: '2026-12-15T08:00:00Z',
       promisedDeliveryAtUtc: '2026-12-16T12:00:00Z',
       driverState: {
@@ -469,7 +470,16 @@ test('Sprint 09.5 · Time-Aware, Environmental & Dynamic Cost Estimation Unit Te
         allowSplitBreak15Plus30: true,
       },
       segments: [{ segmentId: 's1', countryCode: 'DE', drivingMinutes: 300, trafficDelayMinutes: 0, waitMinutes: 120 }],
-    });
+    };
+    const splitRes = simulateDriverHours(splitInput);
+    const eta = splitRes.summary.deliveryWindow.estimatedArrivalUtc;
+    const exact = simulateDriverHours({ ...splitInput, promisedDeliveryAtUtc: eta });
+    assert.equal(exact.summary.deliveryWindow.status, 'MEETS_WINDOW');
+    assert.equal(exact.summary.deliveryWindow.slackMinutes, 0);
+    const late = simulateDriverHours({ ...splitInput, promisedDeliveryAtUtc: new Date(Date.parse(eta) - 1).toISOString() });
+    assert.equal(late.summary.deliveryWindow.status, 'MISSES_WINDOW');
+    assert.equal(late.summary.deliveryWindow.slackMinutes, -1);
+    assert.equal(late.summary.complianceStatus, 'NON_COMPLIANT_WINDOW');
     assert.equal(splitRes.summary.complianceStatus, 'COMPLIANT_VERIFIED');
     assert.equal(splitRes.summary.deliveryWindow.status, 'MEETS_WINDOW');
     assert.ok(splitRes.summary.scheduledEvents.some(e => e.kind === 'SPLIT_BREAK_15M'));
@@ -944,4 +954,51 @@ test('Sprint 09.5 · Time-Aware, Environmental & Dynamic Cost Estimation Unit Te
       300,
     );
   });
+});
+
+test('sub-minute road segments preserve ETA across midnight and round only the total up', () => {
+  for (const [count, minutes, arrival] of [
+    [10, 4, '2026-12-16T00:02:00.000Z'],
+    [11, 5, '2026-12-16T00:02:24.000Z'],
+  ] as const) {
+    const result = simulateDriverHours({
+      departureAtUtc: '2026-12-15T23:58:00Z',
+      segments: Array.from({ length: count }, (_, i) => ({
+        segmentId: String(i), countryCode: 'TR', drivingMinutes: 0.4, trafficDelayMinutes: 0, waitMinutes: 0,
+      })),
+    });
+    assert.equal(result.estimatedArrivalUtc, arrival);
+    assert.equal(result.summary.totalCalendarMinutes, minutes);
+  }
+});
+
+test('fractional segment boundaries cannot skip or invent a mandatory break', () => {
+  const drive = (durations: number[]) => simulateDriverHours({
+    departureAtUtc: '2026-12-15T08:00:00Z',
+    segments: durations.map((drivingMinutes, i) => ({
+      segmentId: String(i), countryCode: 'TR', drivingMinutes, trafficDelayMinutes: 0, waitMinutes: 0,
+    })),
+  }).estimatedArrivalUtc;
+  assert.equal(drive([269.6, 0.4]), '2026-12-15T12:30:00.000Z');
+  assert.equal(drive([269.6, 0.8]), '2026-12-15T13:15:24.000Z');
+  assert.equal(drive([269.6, 0.8]), drive([270.4]));
+});
+test('tracking signals require fresh fixes and distinguish zone changes, ETA and late arrivals', () => {
+  const now = Date.parse('2027-01-01T10:00:00Z');
+  const deadline = '2027-01-01T10:30:00Z';
+  const zone = tripZone.parse({ south: 40, north: 41, west: 28, east: 29 });
+  assert.equal(tripZone.safeParse({ ...zone, south: 42 }).success, false);
+  const fix = { lat: 40.5, lng: 28.5, accuracy: 10, recordedAt: new Date(now).toISOString() };
+  const view = { fix, canShare: false, progress: { onRoute: true, remainingMinutes: 30, trafficDelay: 7 } };
+  assert.deepEqual(tripSignals(view, deadline, now, zone), {
+    inside: true, eta: Date.parse(deadline), late: false, approaching: true, offRoute: false,
+  });
+  const moved = { ...view, fix: { ...fix, lng: 30 }, progress: { onRoute: false, remainingMinutes: 31 } };
+  assert.deepEqual(tripSignals(moved, deadline, now, zone), {
+    inside: false, eta: Date.parse(deadline) + 60000, late: true, approaching: false, offRoute: true,
+  });
+  assert.equal(tripSignals({ ...view, progress: null }, deadline, now)?.eta, null);
+  assert.equal(tripSignals(view, deadline, now + 90000, zone), null);
+  assert.equal(tripSignals(view, deadline, now - 1, zone), null);
+  assert.equal(tripSignals({ ...view, fix: null }, deadline, now, zone), null);
 });

@@ -1090,6 +1090,13 @@ export function RoutingWorkspace({
                             <dd>
                               {enumText(alt.driverCompliance.deliveryWindow.status)} ·{' '}
                               <small>{enumText(alt.driverCompliance.complianceStatus)}</small>
+                              {alt.driverCompliance.deliveryWindow.promisedByUtc && (
+                                <small className="block">
+                                  ETA {new Date(alt.driverCompliance.deliveryWindow.estimatedArrivalUtc).toLocaleString(locale, { timeZone: 'UTC' })} UTC
+                                  {' · '}{tr('Son teslim', 'Deadline', 'Lieferfrist')}{' '}
+                                  {new Date(alt.driverCompliance.deliveryWindow.promisedByUtc).toLocaleString(locale, { timeZone: 'UTC' })} UTC
+                                </small>
+                              )}
                             </dd>
                           </div>
                         )}

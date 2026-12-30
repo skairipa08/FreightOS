@@ -94,6 +94,10 @@ export async function verifyAssignment(
   if (vehicles.some(row => row.archivedAt || row.status !== 'AVAILABLE')) {
     operationConflict('VEHICLE_UNAVAILABLE', 'Atanan araçlardan biri hizmete uygun durumda değil.');
   }
+  if (driver.shiftWindow?.length && !(Date.parse(driver.shiftWindow[0]) <= plannedPickup.getTime() &&
+    Date.parse(driver.shiftWindow[1]) >= plannedDelivery.getTime())) {
+    operationConflict('DRIVER_UNAVAILABLE', 'Sefer sürücünün vardiya aralığına sığmıyor.');
+  }
   if (driver.archivedAt || driver.status !== 'AVAILABLE') {
     operationConflict('DRIVER_UNAVAILABLE', 'Sürücü atama için müsait değil.');
   }

@@ -76,6 +76,10 @@ export const syntheticScenarioDistanceSchema = z.strictObject({
 });
 
 export const matchingSearchInputSchema = z.strictObject({
+  gps: z.strictObject({
+    lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
+    recordedAt: z.iso.datetime(), accuracy: z.number().positive().max(200),
+  }).optional(),
   vehicleId: idSchema.optional(),
   trailerId: idSchema.nullable().optional(),
   driverId: idSchema.optional(),
@@ -179,6 +183,8 @@ export const operationalBreakdownSchema = z.object({
 });
 
 export const matchingAlternativeSchema = z.object({
+  approachCity: z.string().nullable().optional(),
+  approachKm: z.number().nonnegative().nullable().optional(),
   vehicleId: idSchema,
   vehiclePlate: z.string(),
   vehicleType: vehicleTypeSchema,

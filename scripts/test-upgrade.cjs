@@ -123,7 +123,7 @@ async function cleanInstall() {
     const corrIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
     assert.equal(corrIdx.length, 1);
-    console.log('Tüm 56 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
+    console.log('Tüm 61 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
   });
 }
 
@@ -179,9 +179,15 @@ async function verify() {
     assert.deepEqual(laterFreight, shipment);
     assert.equal(await db.trip.count({ where: { organizationId: organization } }), 0);
     console.log('Sprint 04 → 05 yükseltmesi kullanıcı, şirket, üyelik ve yük kaydını korudu.');
-    const motor = await db.vehicle.create({ data: { organizationId: organization, plate: 'TEST 06',
-      plateKey: 'TEST06', plateCountry: 'DE', make: 'Kurgusal', model: 'Test', type: 'RIGID' }, select: { id: true, plate: true } });
-    const driver = await db.driver.create({ data: { organizationId: organization, firstName: 'Kurgusal', lastName: 'Test', licenseClass: 'CE' } });
+    // The current client writes array defaults for serviceLog and shiftWindow, absent in Sprint 05.
+    const motor = { id: randomUUID(), plate: 'TEST 06' };
+    const driver = { id: randomUUID() };
+    await db.$executeRaw`INSERT INTO "Vehicle"
+      ("id","organizationId","plate","plateKey","plateCountry","make","model","type","updatedAt")
+      VALUES (${motor.id}::uuid,${organization}::uuid,${motor.plate},'TEST06','DE','Kurgusal','Test','RIGID',now())`;
+    await db.$executeRaw`INSERT INTO "Driver"
+      ("id","organizationId","firstName","lastName","licenseClass","updatedAt")
+      VALUES (${driver.id}::uuid,${organization}::uuid,'Kurgusal','Test','CE',now())`;
     const tripSelect05 = { id: true, organizationId: true, freightId: true, vehicleId: true, driverId: true, reference: true, status: true, vehiclePlate: true, driverName: true };
     const legacy = await db.trip.create({ data: { organizationId: organization, freightId: freight, vehicleId: motor.id, driverId: driver.id,
       reference: 'FR-LEGACY-06', status: 'COMPLETED', snapshot: { cargo: 'Kurgusal palet', weightKg: 9000 }, warnings: [],
@@ -211,7 +217,10 @@ async function verify() {
     console.log('Sprint 06.5 → 07 yükseltmesi filo kaydını korudu ve pilot erişimi kapalı başlattı.');
     await db.$disconnect();
     applyMigration('202612110001_smart_matching');
-    const vehicleAfter08 = await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } });
+    const readLegacyVehicle = () => db.vehicle.findUniqueOrThrow({
+      where: { id: motor.id }, omit: { serviceLog: true },
+    });
+    const vehicleAfter08 = await readLegacyVehicle();
     assert.equal(vehicleAfter08.plate, motor.plate);
     assert.equal(vehicleAfter08.lastKnownCity, null);
     assert.equal(vehicleAfter08.lastKnownCountry, null);
@@ -220,7 +229,7 @@ async function verify() {
     console.log('Sprint 07 → 08 yükseltmesi araç, sefer ve pazaryeri kayıtlarını korudu.');
     await db.$disconnect();
     applyMigration('202612120001_truck_routing_toll_engine');
-    assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), vehicleAfter08);
+    assert.deepEqual(await readLegacyVehicle(), vehicleAfter08);
     assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     assert.equal(await db.routeSnapshot.count(), 0);
     assert.equal(await db.tollChargeEvent.count(), 0);
@@ -230,7 +239,7 @@ async function verify() {
     assert.equal(await db.routeSnapshot.count(), 0);
     await db.$disconnect();
     applyMigration('202612140001_digital_documents_cmr_trust');
-    assert.deepEqual(await db.vehicle.findUniqueOrThrow({ where: { id: motor.id } }), vehicleAfter08);
+    assert.deepEqual(await readLegacyVehicle(), vehicleAfter08);
     assert.deepEqual(await db.trip.findUniqueOrThrow({ where: { id: legacy.id }, select: tripSelect05 }), legacy);
     assert.equal(await db.document.count(), 0);
     assert.equal(await db.documentRequirementRule.count({ where: { organizationId: null } }), 10);
@@ -369,13 +378,14 @@ async function verify() {
   // Verify the actual 49-migration main branch before applying the security stack.
   await withIsolatedDatabase('freightos_sec95', async (url, db) => {
     const security = new Set(['202612210001_identity_limits', '202612260001_finance_integrity',
-      '202612260002_export_scope', '202612270001_market_evidence', '202612270002_location_cursor',
-      '202612310005_receivable_fx_origin', '202612310006_aggregate_login_metrics']);
+      '202612260002_export_scope', '202612270001_market_evidence', '202612270002_location_cursor']);
+    const lastBaselineMigration = '202612310004_payment_refunds_and_legacy_source';
     const stage = mkdtempSync(join(tmpdir(), 'freightos-sec95-'));
     mkdirSync(join(stage, 'migrations'));
     cpSync(join(source, 'schema.prisma'), join(stage, 'schema.prisma'));
     for (const name of require('node:fs').readdirSync(join(source, 'migrations'))) {
-      if (!security.has(name)) cpSync(join(source, 'migrations', name), join(stage, 'migrations', name), { recursive: true });
+      if (name !== 'migration_lock.toml' && (name > lastBaselineMigration || security.has(name))) continue;
+      cpSync(join(source, 'migrations', name), join(stage, 'migrations', name), { recursive: true });
     }
     deploy(url, join(stage, 'schema.prisma'));
     const count = async () => (await db.$queryRaw`SELECT count(*)::int AS n FROM "_prisma_migrations"
@@ -384,9 +394,9 @@ async function verify() {
     const id = randomUUID();
     await db.organization.create({ data: { id, name: 'Synthetic SEC95', currency: 'EUR' } });
     deploy(url, join(source, 'schema.prisma'));
-    assert.equal(await count(), 56);
+    assert.equal(await count(), 61);
     assert.equal((await db.organization.findUniqueOrThrow({ where: { id } })).currency, 'EUR');
-    console.log('SEC-09.5 main 49 -> integrated 56 migrations passed');
+    console.log('SEC-09.5 main 49 -> integrated 61 migrations passed');
   });
   // Preserve the historical pre-finance upgrade scenario.
   await withIsolatedDatabase('freightos_main_to_fic', async (url, mDb) => {

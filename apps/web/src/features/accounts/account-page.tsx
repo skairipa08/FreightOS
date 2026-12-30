@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Toast } from '@/components/ui/feedback';
 import { ApiError, privateApi } from '@/features/private-workspace/api-client';
-import { localizedError, setAccountLocale, useAccountLocale } from './i18n';
+import { accountRequestLocale, errorKey, localizedError, setAccountLocale, useAccountLocale } from './i18n';
 import { AccessShell } from './access-shell';
 import { accountApi } from './api';
 import { OnboardingProgress, OrganizationForm } from './organization-form';
@@ -38,8 +38,8 @@ export function AccountPage({ screen }: { screen: Screen }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [mfaRequired, requireMfa] = useState(false);
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+  const [message, setMessage] = useState<'sent' | 'verified' | 'resetDone' | ''>('');
+  const [error, setError] = useState<{ message: string } | keyof typeof t | ''>('');
   const [invalidFields, setInvalidFields] = useState<string[]>([]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [passwordValue, setPasswordValue] = useState('');
@@ -59,7 +59,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
   useEffect(() => {
     if (screen !== 'onboarding') return;
     const controller = new AbortController();
-    void accountApi.profile(controller.signal).then(data => {
+    void accountApi.profile(controller.signal, accountRequestLocale()).then(data => {
       if (!data.emailVerified) router.replace('/verify-email');
       else setProfile(data);
     }).catch((cause: unknown) => {
@@ -150,7 +150,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
       } else if (screen === 'register') {
         await accountApi.register(registrationSchema.parse({ firstName, lastName, email, password, passwordConfirmation, locale }));
         succeeded = true;
-        setMessage(t.sent);
+        setMessage('sent');
         setPasswordValue('');
         setConfirmationValue('');
         form.reset();
@@ -159,18 +159,18 @@ export function AccountPage({ screen }: { screen: Screen }) {
         if (screen === 'forgot') await accountApi.forgot(input);
         else await accountApi.requestVerification(input);
         succeeded = true;
-        setMessage(t.sent);
+        setMessage('sent');
       } else if (screen === 'verify') {
         const { token } = tokenSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current });
         await accountApi.verify(token);
         succeeded = true;
         emailLinkToken.current = '';
-        setMessage(t.verified);
+        setMessage('verified');
       } else if (screen === 'reset') {
         await accountApi.reset(resetPasswordSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current, code: formValue(data, 'code') || undefined, password, passwordConfirmation }));
         succeeded = true;
         emailLinkToken.current = '';
-        setMessage(t.resetDone);
+        setMessage('resetDone');
         setPasswordValue('');
         setConfirmationValue('');
         form.reset();
@@ -199,7 +199,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
           setPasswordValue(password);
           setConfirmationValue(passwordConfirmation);
         }
-        if (mfaRequired) setError(t.bad);
+        if (mfaRequired) setError('bad');
         requireMfa(true);
       } else {
         const fromServer = cause instanceof ApiError && cause.status === 400 && Boolean(cause.fields?.length);
@@ -215,11 +215,11 @@ export function AccountPage({ screen }: { screen: Screen }) {
         if (Object.keys(mapped).length) setFieldErrors(mapped);
         const firstMappedError = issueFields.map(field => mapped[field]).find(Boolean);
         if (cause instanceof Error && cause.name === 'ZodError') {
-          setError(firstMappedError ?? t.bad);
+          setError(firstMappedError ? { message: firstMappedError } : 'bad');
         } else if (fromServer && firstMappedError) {
-          setError(firstMappedError);
+          setError({ message: firstMappedError });
         } else {
-          setError(localizedError(cause, t));
+          setError(errorKey(cause));
         }
         if (issueFields.length) {
           requestAnimationFrame(() => focusFirstInvalid(form, issueFields));
@@ -346,8 +346,8 @@ export function AccountPage({ screen }: { screen: Screen }) {
                 <FormField label={t.code}><input name="token" maxLength={43} autoComplete="off" spellCheck={false} aria-invalid={invalidFields.includes('token') ? 'true' : 'false'} onChange={() => clearFieldError('token')} /></FormField>
                 {fieldErrors.token && <p className="field-error" role="alert">{fieldErrors.token}</p>}
               </>}
-              {message && <Toast>{message}</Toast>}
-              {error && <p role="alert">{error}</p>}
+              {message && <Toast>{t[message]}</Toast>}
+              {error && <p role="alert">{typeof error === 'string' ? t[error] : error.message}</p>}
               <Button type="submit" disabled={pending}>{pending ? t.loading : screen === 'forgot' ? t.send :
                 screen === 'onboarding' ? t.continue : t[screen]}</Button>
               {screen === 'invite' && <Button type="submit" className="secondary" data-action="signin" disabled={pending}>{t.login}</Button>}

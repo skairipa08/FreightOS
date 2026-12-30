@@ -537,6 +537,8 @@ test('two shippers’ consignments, one van, racing plans, independent proof and
     .expect(201);
   await http.get(api + '/tracking/' + oldTrack.token).expect(404);
   assert.equal((await prisma.trip.findUniqueOrThrow({ where: { id: towTrip.tripId } })).status, 'CANCELLED');
+  const rescheduled = await http.get(api + '/marketplace/bookings/performance').set(b.headers).expect(200);
+  assert.equal(rescheduled.body.cancelled, 0);
   const plans = [(await create()).body, (await create()).body];
   assert.equal(plans[0].stops[1].after.remainingKg, 0);
   for (const draft of plans)

@@ -39,7 +39,7 @@ function stop(data) {
   if (running(data)) run('pg_ctl', ['-D', data, '-m', 'fast', '-w', 'stop']);
 }
 
-async function provision(data, name, port, password) {
+async function provision(data, name, port, password, initialized) {
   const admin = secret();
   const pw = join(home, randomUUID());
   fs.writeFileSync(pw, admin + '\n', { flag: 'wx', mode: 0o600 });
@@ -49,6 +49,7 @@ async function provision(data, name, port, password) {
   } finally {
     fs.unlinkSync(pw);
   }
+  initialized.push(data);
   start(data, port);
   const client = new PrismaClient({ datasourceUrl: 'postgresql://pilot_admin:' + admin + '@127.0.0.1:' + port + '/postgres' });
   try {
@@ -58,6 +59,13 @@ async function provision(data, name, port, password) {
   } finally {
     await client.$disconnect();
   }
+  // LD-03/04 requires geometry. Keep extension creation separate from application grants.
+  const spatial = new PrismaClient({ datasourceUrl: 'postgresql://pilot_admin:' + admin + '@127.0.0.1:' + port + '/' + name });
+  try {
+    await spatial.$executeRaw`CREATE EXTENSION postgis`;
+  } finally {
+    await spatial.$disconnect();
+  }
 }
 
 async function snapshot(url) {
@@ -65,12 +73,30 @@ async function snapshot(url) {
   try {
     const migrations = await db.$queryRawUnsafe('SELECT migration_name, checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL ORDER BY migration_name');
     const users = await db.user.findMany({ where: { email: { endsWith: '.example.test' } },
-      select: { id: true }, orderBy: { id: 'asc' } });
-    assert.equal(users.length, 5);
+      select: { id: true, email: true, memberships: {
+        select: { organizationId: true, role: true, driverId: true }, orderBy: { organizationId: 'asc' },
+      } }, orderBy: { id: 'asc' } });
+    // Integration runs add other synthetic identities. Compare every row and require each seed.
+    const seeds = ['driver', 'owner', 'admin', 'dispatch', 'accountant', 'viewer'].map(role => role + '@north.example.test');
+    seeds.push('owner@south.example.test');
+    for (const email of seeds) assert.equal(users.filter(user => user.email === email).length, 1);
     const expected = fs.readdirSync(join(root, 'apps/api/prisma/migrations'), { withFileTypes: true })
       .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
     assert.deepEqual(migrations.map(row => row.migration_name).sort(), expected);
-    return { migrations, users, plans: await db.billingCatalog.count(), memberships: await db.organizationMembership.count() };
+    const ledger = {};
+    for (const name of ['documentInvoice', 'documentInvoicePayment', 'documentInvoicePaymentRefund', 'receivableInvoice', 'receivablePayment']) {
+      const digest = require('node:crypto').createHash('sha256');
+      let cursor;
+      do {
+        const rows = await db[name].findMany({
+          orderBy: { id: 'asc' }, take: 250, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        });
+        for (const row of rows) digest.update(JSON.stringify(row));
+        cursor = rows.length === 250 ? rows.at(-1).id : undefined;
+      } while (cursor);
+      ledger[name] = digest.digest('hex');
+    }
+    return { ledger, migrations, users, plans: await db.billingCatalog.count(), memberships: await db.organizationMembership.count() };
   } finally {
     await db.$disconnect();
   }
@@ -101,6 +127,9 @@ async function main(action) {
   assert.ok(['setup', 'start', 'stop', 'drill'].includes(action));
   if (action === 'setup') {
     assert.ok(!fs.existsSync(envFile) && (!fs.existsSync(home) || !fs.readdirSync(home).length), 'Use a fresh checkout. Existing files preserved.');
+    if (!fs.existsSync(resolve(bin, '../share/extension/postgis.control'))) {
+      throw new Error('Install PostGIS for the native PostgreSQL 17 pilot before setup.');
+    }
     fs.mkdirSync(home, { recursive: true });
     const privateRoot = join(process.env.LOCALAPPDATA, 'FreightOS', randomUUID());
     const lines = ['FREIGHTOS_LOCAL_PILOT=1', 'SECURITY_MFA_KEY=' + secret(), 'DEV_SEED_PASSWORD=' + secret(),
@@ -109,13 +138,22 @@ async function main(action) {
       .map((value, index) => Number(value ?? databases[index][2]));
     assert.ok(ports.every(port => Number.isInteger(port) && port >= 49152 && port <= 65535 && port !== 55434)
       && ports[0] !== ports[1], 'Choose two distinct local pilot ports, excluding restore port 55434.');
-    for (const [index, [key, name]] of databases.entries()) {
-      const port = ports[index];
-      const password = secret();
-      await provision(join(home, name), name, port, password);
-      lines.push(key + '=postgresql://' + name + ':' + password + '@127.0.0.1:' + port + '/' + name);
+    const initialized = [];
+    try {
+      for (const [index, [key, name]] of databases.entries()) {
+        const port = ports[index];
+        const password = secret();
+        await provision(join(home, name), name, port, password, initialized);
+        lines.push(key + '=postgresql://' + name + ':' + password + '@127.0.0.1:' + port + '/' + name);
+      }
+      fs.writeFileSync(envFile, lines.join('\n') + '\n', { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      for (const data of initialized.reverse()) {
+        try { stop(data); } catch { console.error('Check pilot cluster shutdown manually', data); }
+      }
+      console.error('Pilot setup failed. Data preserved. Retry in a fresh checkout.');
+      throw error;
     }
-    fs.writeFileSync(envFile, lines.join('\n') + '\n', { flag: 'wx', mode: 0o600 });
     return;
   }
   const env = parseEnv(fs.readFileSync(envFile, 'utf8'));

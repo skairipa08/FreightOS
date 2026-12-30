@@ -99,6 +99,8 @@ export interface DriverSimulationResult {
   estimatedArrivalUtc: string;
 }
 
+const atMillisecondPrecision = (minutes: number) => Math.round(minutes * 60_000) / 60_000;
+
 /**
  * Deterministically simulates EU 561/2006 (+ 2020/1054) / AETR breaks, daily rests, and weekly rests
  * across route segments and operational waits.
@@ -192,8 +194,8 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
       elapsedSinceWeeklyRestMin += preDriveWait;
     }
 
-    let remainingSegDrive = Math.max(0, seg.drivingMinutes);
-    totalDriving += remainingSegDrive;
+    let remainingSegDrive = atMillisecondPrecision(Math.max(0, seg.drivingMinutes));
+    totalDriving = atMillisecondPrecision(totalDriving + remainingSegDrive);
 
     while (remainingSegDrive > 0) {
       // Check fortnightly / weekly exhaustion first -> mandatory weekly rest
@@ -368,22 +370,22 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
       }
 
       // Advance driving chunk up to the nearest limit
-      const toBreak = Math.max(1, rules.continuousDriveLimitMin - sinceBreak);
+      const toBreak = rules.continuousDriveLimitMin - sinceBreak;
       const nextDailyGoal =
         !multiManning && dailyDrive < rules.dailyDriveRegularMin
           ? rules.dailyDriveRegularMin
           : effectiveDailyCap;
-      const toDaily = Math.max(1, nextDailyGoal - dailyDrive);
-      const toWeekly = Math.max(1, rules.weeklyDriveLimitMin - weeklyDrive);
-      const toFortnight = Math.max(1, rules.fortnightlyDriveLimitMin - fortnightlyDrive);
+      const toDaily = nextDailyGoal - dailyDrive;
+      const toWeekly = rules.weeklyDriveLimitMin - weeklyDrive;
+      const toFortnight = rules.fortnightlyDriveLimitMin - fortnightlyDrive;
 
       const chunk = Math.min(remainingSegDrive, toBreak, toDaily, toWeekly, toFortnight);
-      remainingSegDrive -= chunk;
-      sinceBreak += chunk;
-      dailyDrive += chunk;
-      weeklyDrive += chunk;
-      fortnightlyDrive += chunk;
-      elapsedSinceWeeklyRestMin += chunk;
+      remainingSegDrive = atMillisecondPrecision(remainingSegDrive - chunk);
+      sinceBreak = atMillisecondPrecision(sinceBreak + chunk);
+      dailyDrive = atMillisecondPrecision(dailyDrive + chunk);
+      weeklyDrive = atMillisecondPrecision(weeklyDrive + chunk);
+      fortnightlyDrive = atMillisecondPrecision(fortnightlyDrive + chunk);
+      elapsedSinceWeeklyRestMin = atMillisecondPrecision(elapsedSinceWeeklyRestMin + chunk);
       cursorIso = addMinutesToIso(cursorIso, chunk);
     }
 
@@ -397,7 +399,7 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
 
   const totalCalendarMinutes = Math.max(
     0,
-    Math.round((Date.parse(cursorIso) - Date.parse(params.departureAtUtc)) / 60_000),
+    Math.ceil((Date.parse(cursorIso) - Date.parse(params.departureAtUtc)) / 60_000),
   );
 
   // Delivery window evaluation uses total calendar ETA (NOT raw driving time!)
@@ -407,7 +409,8 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
     const promisedMs = Date.parse(params.promisedDeliveryAtUtc);
     const estMs = Date.parse(cursorIso);
     if (Number.isFinite(promisedMs) && Number.isFinite(estMs)) {
-      slackMinutes = Math.round((promisedMs - estMs) / 60_000);
+      // Even a sub-minute overrun misses the deadline. Only count full minutes remaining.
+      slackMinutes = Math.floor((promisedMs - estMs) / 60_000);
       deliveryStatus = !allDriverHistoryConfirmed
         ? 'UNVERIFIED_MISSING_HISTORY'
         : slackMinutes >= 0

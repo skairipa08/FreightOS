@@ -6,6 +6,8 @@ export const driverBaseStatusSchema = z.enum(['AVAILABLE', 'ON_LEAVE', 'OUT_OF_S
 export const driverStatusSchema = z.enum([...driverBaseStatusSchema.options, 'ON_TRIP']);
 const name = z.string().trim().min(1).max(80);
 export const driverInputSchema = z.strictObject({
+  shiftWindow: z.array(z.iso.datetime()).max(2).refine(v => !v.length ||
+    (v.length === 2 && Date.parse(v[0]) < Date.parse(v[1]))).optional(),
   firstName: name,
   lastName: name,
   workEmail: z.email().max(254).nullable(),

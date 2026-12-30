@@ -29,6 +29,64 @@ async function readMailLink(to: string, kind: 'verify' | 'invite') {
   throw new Error(`Mail link not found for ${to} (${kind})`);
 }
 
+test('invoice aging and 30-day liquidity keep overdue invoices separate from projected cash', async ({ page, baseURL }) => {
+  const origin = baseURL!;
+  await fixtureAccount(page, origin, 'fic-cash');
+  const org = await page.request.post('/api/v1/organization-management', {
+    headers: { Origin: origin }, data: { name: 'Pilot Cash', legalName: 'Pilot Cash', country: 'DE',
+      city: 'Munich', currency: 'EUR', locale: 'tr', timeZone: 'Europe/Berlin', activities: ['CARRIER'] },
+  });
+  expect(org.status()).toBe(201);
+  const id = (await org.json()).id;
+  const headers = { Origin: origin, 'X-Organization-Id': id };
+  const today = Date.now();
+  const day = (days: number) => new Date(today + days * 86400000).toISOString().slice(0, 10);
+  for (const [direction, reference, amount, due] of [
+    ['RECEIVABLE', 'LATE-7', '125.00', -7],
+    ['RECEIVABLE', 'IN-12', '800.00', 12],
+    ['PAYABLE', 'OUT-20', '350.00', 20],
+    ['PAYABLE', 'OUT-45', '500.00', 45],
+  ] as const) {
+    const created = await page.request.post('/api/v1/documents', { headers, data: {
+      category: 'INVOICE', title: 'Pilot ' + reference, originalFileName: reference + '.pdf',
+      mimeType: 'application/pdf', containsPersonalData: false, links: [],
+    } });
+    expect(created.status()).toBe(201);
+    const doc = await created.json();
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n% ' + reference + '\ntrailer<<>>\n%%EOF\n');
+    const upload = await page.request.post(doc.uploadPath, { headers: { ...headers, 'Content-Type': 'application/pdf' }, data: pdf });
+    expect(upload.status()).toBe(200);
+    await withCleanScan(pdf, async () => {
+      const scan = await page.request.post('/api/v1/documents/' + doc.document.id + '/versions/' + doc.version.id + '/quarantine-release', {
+        headers, data: { acknowledgeUnscannedRisk: true, reason: 'Synthetic cash flow document' },
+      });
+      expect(await scan.json()).toMatchObject({ scanStatus: 'CLEAN', quarantined: false });
+    });
+    const invoice = await page.request.post('/api/v1/finance/invoices/reconcile', { headers, data: {
+      requestKey: randomUUID(), documentId: doc.document.id, direction, issuerName: 'Pilot ' + reference,
+      invoiceNumber: reference, invoiceDate: day(-10), dueDate: day(due), currency: 'EUR', taxBasis: 'NET',
+      netAmount: amount, taxAmount: '0.00', grossAmount: amount, allocations: [],
+    } });
+    expect(invoice.status()).toBe(201);
+  }
+  await page.goto('/private-workspace?organization=' + id + '&view=finance');
+  const risk = page.locator('.fc-insight-card').filter({ hasText: 'Vadesi geçmiş müşteri alacakları' });
+  await expect(risk).toContainText('125,00');
+  await expect(risk).toContainText('Tahsilat takibi');
+  const cash = page.waitForResponse(res => res.url().includes('/finance/fleet/cash-flow?'));
+  await page.getByRole('button', { name: 'Nakit Akışı', exact: true }).click();
+  expect(await (await cash).json()).toMatchObject({
+    expectedInflowNext30Days: '800.00', scheduledOutflowNext30Days: '350.00', projected30DayNet: '450.00',
+    totalCollected: '0.00', totalPaid: '0.00',
+    overdueItems: [{ reference: 'LATE-7', direction: 'RECEIVABLE', daysOverdue: 7, outstanding: '125.00' }],
+  });
+  const overdue = page.getByRole('row').filter({ hasText: 'LATE-7' });
+  await expect(overdue).toContainText('7 gün');
+  await expect(overdue).toContainText('125,00');
+  const projection = page.getByRole('article').filter({ hasText: '30 Gün Projeksiyon' });
+  for (const amount of ['450,00', '800,00', '350,00']) await expect(projection).toContainText(amount);
+});
+
 test('authenticated FinanceWorkspace: live APIs, org currency, payment ledger reversal UI, shipper mode, invited ACCOUNTANT read-only & a11y', async ({ page, browser, baseURL }) => {
   test.setTimeout(120_000);
   const origin = baseURL!;

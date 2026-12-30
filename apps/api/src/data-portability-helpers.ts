@@ -82,6 +82,21 @@ export const IMPORT_TEMPLATES: Record<ImportDatasetKind, { sheetName: string; fi
       { key: 'licenseExpires', header: 'Ehliyet Bitis Tarihi', example: '15.08.2028', aliases: ['ehliyet bitis', 'ehliyet bitis tarihi', 'licenseexpires'] },
     ],
   },
+  FREIGHT: {
+    sheetName: 'Yukler',
+    fileName: 'FreightOS-Yukler-Sablonu.xlsx',
+    columns: [
+      { key: 'originCity', header: 'Cikis Sehri', required: true, example: 'Bursa', aliases: ['cikis sehri', 'origincity'] },
+      { key: 'originCountry', header: 'Cikis Ulke', required: true, example: 'TR', aliases: ['cikis ulke', 'origincountry'] },
+      { key: 'destinationCity', header: 'Varis Sehri', required: true, example: 'Berlin', aliases: ['varis sehri', 'destinationcity'] },
+      { key: 'destinationCountry', header: 'Varis Ulke', required: true, example: 'DE', aliases: ['varis ulke', 'destinationcountry'] },
+      { key: 'cargo', header: 'Yuk', required: true, example: 'Tekstil', aliases: ['yuk', 'cargo'] },
+      { key: 'pickupDate', header: 'Yukleme Tarihi', required: true, example: '2027-01-15', aliases: ['yukleme tarihi', 'pickupdate'] },
+      { key: 'weightKg', header: 'Agirlik kg', required: true, example: '12000', aliases: ['agirlik kg', 'weightkg'] },
+      { key: 'rateAmount', header: 'Navlun', required: true, example: '2200,50', aliases: ['navlun', 'rateamount'] },
+      { key: 'currency', header: 'Para Birimi', required: true, example: 'EUR', aliases: ['para birimi', 'currency'] },
+    ],
+  },
   TRIPS: {
     sheetName: 'Seferler',
     fileName: 'FreightOS-Seferler-Sablonu.xlsx',

@@ -46,10 +46,12 @@ export function computeUrgency(listing: MatchingListingInput, nowIso: string): M
   const hoursToDeadline = Number.isFinite(deadlineMs) ? Number(((deadlineMs - nowMs) / 3_600_000).toFixed(1)) : null;
   const hoursToPickup = Number.isFinite(pickupMs) ? Number(((pickupMs - nowMs) / 3_600_000).toFixed(1)) : null;
 
-  if (hoursToDeadline !== null && hoursToDeadline > 0 && hoursToDeadline <= 24) {
+  // Rounded display hours lose precision at both ends of the urgency window.
+  const dueSoon = (time: number) => time > nowMs && time - nowMs <= 86_400_000;
+  if (dueSoon(deadlineMs)) {
     return { urgent: true, reason: 'DEADLINE_SOON', hoursToDeadline, hoursToPickup };
   }
-  if (hoursToPickup !== null && hoursToPickup > 0 && hoursToPickup <= 24) {
+  if (dueSoon(pickupMs)) {
     return { urgent: true, reason: 'PICKUP_SOON', hoursToDeadline, hoursToPickup };
   }
   return { urgent: false, reason: null, hoursToDeadline, hoursToPickup };
@@ -223,6 +225,8 @@ export function evaluateCandidatePair(params: {
 }
 
 export function findAlternativeAssets(params: {
+  approachFor?: (motor: MatchingVehicleInput, trailer: MatchingVehicleInput | null) =>
+    Pick<MatchingEvaluationOptions, 'lastTripDestination' | 'manualEmptyKm'>;
   listing: MatchingListingInput;
   vehicles: readonly MatchingVehicleInput[];
   drivers: readonly MatchingDriverInput[];
@@ -250,7 +254,11 @@ export function findAlternativeAssets(params: {
         options,
       });
       if (eligibility.status === 'INELIGIBLE') continue;
-      const location = evaluateLocation({ listing, vehicle: motor, options });
+      // A selected vehicle's position and distance never belong to another truck.
+      const approach = params.approachFor?.(motor, tr);
+      const location = evaluateLocation({ listing, vehicle: motor, options: {
+        nowIso: options.nowIso, organizationId: options.organizationId, ...approach,
+      } });
       const { operationalFit } = computeOperationalFit({
         eligibility,
         location,
@@ -258,6 +266,7 @@ export function findAlternativeAssets(params: {
         nowIso: options.nowIso,
       });
       alternatives.push({
+        approachCity: location.vehicleCity, approachKm: location.emptyKm === null ? null : Number(approach?.manualEmptyKm),
         vehicleId: motor.id,
         vehiclePlate: motor.plate,
         vehicleType: motor.type,
@@ -275,6 +284,8 @@ export function findAlternativeAssets(params: {
   alternatives.sort((a, b) => {
     const tierDiff = ELIGIBILITY_ORDER[a.eligibilityStatus] - ELIGIBILITY_ORDER[b.eligibilityStatus];
     if (tierDiff !== 0) return tierDiff;
+    if (a.approachKm != null && b.approachKm != null && a.approachKm !== b.approachKm) return a.approachKm - b.approachKm;
+    if ((a.approachKm == null) !== (b.approachKm == null)) return a.approachKm == null ? 1 : -1;
     if (b.operationalFitScore !== a.operationalFitScore) return b.operationalFitScore - a.operationalFitScore;
     const vidDiff = a.vehicleId.localeCompare(b.vehicleId, 'en');
     if (vidDiff !== 0) return vidDiff;
@@ -338,6 +349,13 @@ export function compareCandidates(a: MatchingCandidate, b: MatchingCandidate, so
   if (primaryDiff !== 0) return primaryDiff;
 
   // 3. Deterministic tie-breakers
+  if (a.urgency.urgent !== b.urgency.urgent) return a.urgency.urgent ? -1 : 1;
+  if (a.urgency.urgent && b.urgency.urgent) {
+    const due = (candidate: MatchingCandidate) => Date.parse(candidate.urgency.reason === 'DEADLINE_SOON'
+      ? candidate.listing.terms.deadline : candidate.listing.terms.pickup.start);
+    const urgencyDiff = due(a) - due(b);
+    if (urgencyDiff !== 0) return urgencyDiff;
+  }
   if (b.operationalFit.score0To100 !== a.operationalFit.score0To100) {
     return b.operationalFit.score0To100 - a.operationalFit.score0To100;
   }

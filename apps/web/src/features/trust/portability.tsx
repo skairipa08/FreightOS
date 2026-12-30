@@ -16,6 +16,7 @@ const API_BASE = '/api/v1';
 const DATASETS: Array<{ key: ImportDatasetKind; label: string }> = [
   { key: 'VEHICLES', label: 'Araçlar' },
   { key: 'DRIVERS', label: 'Sürücüler' },
+  { key: 'FREIGHT', label: 'Yükler' },
   { key: 'TRIPS', label: 'Seferler' },
   { key: 'CUSTOMERS', label: 'Müşteriler' },
   { key: 'FINANCE', label: 'Gelir-Gider' },

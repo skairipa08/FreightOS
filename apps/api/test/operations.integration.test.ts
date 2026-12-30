@@ -41,6 +41,12 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
     const created = await server.post(prefix + '/vehicles').set(owner).send(vehicleInput).expect(201);
     const vehicle = vehicleSchema.parse(created.body);
     vehicleId = vehicle.id;
+    const serviceEntry = { date: '2026-12-01', work: 'Brake repair', parts: 'Front pads', intervalDays: 90 };
+    await server.patch(vehiclePath()).set(viewer).send({ serviceEntry }).expect(403);
+    await server.patch(vehiclePath()).set(owner).send({ serviceEntry: { ...serviceEntry, intervalDays: 0 } }).expect(400);
+    await server.patch(vehiclePath()).set(owner).send({ serviceEntry }).expect(200);
+    const serviced = vehicleSchema.parse((await server.get(vehiclePath()).set(owner).expect(200)).body);
+    assert.deepEqual(serviced.serviceLog, [serviceEntry]);
     await server.get(vehiclePath()).set(other).expect(404);
     const duplicate = await server.post(prefix + '/vehicles').set(owner)
       .send({ ...vehicleInput, plate: 'test ' + suffix.toLowerCase() }).expect(409);
@@ -235,6 +241,11 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
     trip = tripSchema.parse((await update(trip, 'DELIVERED', { km: 250 }).expect(200)).body);
     assert.ok(trip.deliveredAt);
     trip = tripSchema.parse((await update(trip, 'COMPLETED').expect(200)).body);
+    await server.get(trips + '/fleet-report').set(viewer).expect(403);
+    const report = (await server.get(trips + '/fleet-report').set(owner).expect(200)).body;
+    assert.ok(report.drivers.some((row: { driverId: string; completed: number }) => row.driverId === trip.driverId && row.completed > 0));
+    const isolated = (await server.get(trips + '/fleet-report').set(other).expect(200)).body;
+    assert.ok(!isolated.drivers.some((row: { driverId: string }) => row.driverId === trip.driverId));
     assert.deepEqual(trip.events.map(event => event.next), ['PLANNED', 'LOADING', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED']);
     assert.ok(trip.events.every(event => event.actorId === trip.events[0].actorId));
     await update(trip, 'LOADING').expect(409);

@@ -1,11 +1,11 @@
 'use client';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Boxes, Truck, Sun, Moon, ArrowUpRight, Check } from 'lucide-react';
 import { BRAND_CONFIG, planFor, publicPricing, termPrice, type BillingPlan } from '@freightos/contracts';
 import { SiteHeader } from '@/components/site-header';
-import { setAccountLocale, useAccountLocale } from '@/features/accounts/i18n';
+import { AccountLanguage, setAccountLocale, useAccountLocale } from '@/features/accounts/i18n';
 import { homeCopy } from '@/features/marketing/home-copy';
 import { request } from '@/features/private-workspace/api-client';
 import '../sprint-02.css';
@@ -19,7 +19,9 @@ export default function Page() {
     </QueryClientProvider>
   );
 }
+const subscribeHydration = () => () => {};
 function Pricing() {
+  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const { locale: accountLocale } = useAccountLocale('tr');
   const tr = accountLocale !== 'en';
   const [light, setLight] = useState(false),
@@ -28,9 +30,11 @@ function Pricing() {
   const [lane, setLane] = useState<BillingPlan['lane']>('carrier');
   const [quantity, setQuantity] = useState({ carrier: 1, shipper: 1 });
   const t = (a: string, b: string) => (tr ? a : b);
+  const locale = tr ? 'tr' : 'en';
   const data = useQuery({
-    queryKey: ['pricing'],
-    queryFn: ({ signal }) => request('/billing/pricing', publicPricing, { signal }),
+    enabled: hydrated,
+    queryKey: ['pricing', locale],
+    queryFn: ({ signal }) => request('/billing/pricing', publicPricing, { signal, locale }),
     retry: 1,
   });
   const p = data.data;
@@ -73,6 +77,7 @@ function Pricing() {
       lang={tr ? 'tr' : 'en'}
       className={'s2-site price-site' + (light ? ' price-light' : '')}
     >
+      <AccountLanguage override={locale} />
       <SiteHeader copy={tr ? homeCopy.tr : homeCopy.en} />
       <main>
         <div className="price-tools">

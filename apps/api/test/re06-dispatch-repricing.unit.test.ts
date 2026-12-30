@@ -26,6 +26,16 @@ const ORDERS = [
   },
 ];
 
+import { laneEstimate } from '../src/lane-estimate';
+
+test('booked lane estimates suppress thin samples and require sufficient capacity for pricing', () => {
+  assert.deepEqual(laneEstimate(3, 8000, 8000, 1500), { nextWeek: null, suggestedRate: null });
+  assert.deepEqual(laneEstimate(5, 8000, 8000, 1500), { nextWeek: 1.25, suggestedRate: '1500.00' });
+  for (const available of [null, 7999]) {
+    assert.deepEqual(laneEstimate(4, 8000, available, 1500), { nextWeek: 1, suggestedRate: null });
+  }
+});
+
 test('RE-06 compares original vs proposed dispatch with EU 561 rest & full CPIE cost scope', () => {
   const res = compareRepricedDispatchPlans({
     assumptions: ASSUMPTIONS,

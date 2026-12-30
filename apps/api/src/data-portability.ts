@@ -1,4 +1,4 @@
-import { entryInput, financeCurrency, costCategory } from '@freightos/contracts';
+import { freightInputSchema, entryInput, financeCurrency, costCategory } from '@freightos/contracts';
 import { postLedgerEntryInTx } from './finance-ledger';
 import { decimal, money } from './cpie';
 import {
@@ -473,6 +473,26 @@ export class DataPortabilityService {
           }
           if (dedupeKey) seenKeys.add(dedupeKey);
           validRows.push({ financeVersion: 1, type: kind, kind, category, amount, collection, currency, entryDate, description, reference, tripReference, tripId });
+        } else if (input.dataset === 'FREIGHT') {
+          const parsedLoad = freightInputSchema.safeParse({
+            originCity: pick(row.values, 'originCity'), originCountry: pick(row.values, 'originCountry').toUpperCase(),
+            destinationCity: pick(row.values, 'destinationCity'), destinationCountry: pick(row.values, 'destinationCountry').toUpperCase(),
+            cargo: pick(row.values, 'cargo'), pickupDate: parseTurkishDate(row.values[mapping.pickupDate]),
+            weightKg: parseTurkishNumber(row.values[mapping.weightKg]),
+            rateAmount: pick(row.values, 'rateAmount').replace(',', '.'), currency: pick(row.values, 'currency').toUpperCase(),
+          });
+          if (!parsedLoad.success) {
+            errors.push({ row: r, column: String(parsedLoad.error.issues[0].path[0]), code: 'INVALID_VALUE', message: 'Yük satırını kontrol edin.' });
+            continue;
+          }
+          const key = JSON.stringify({ ...parsedLoad.data, rateAmount: Number(parsedLoad.data.rateAmount).toFixed(2) });
+          if (seenKeys.has(key)) {
+            duplicateRows++;
+            errors.push({ row: r, column: null, code: 'DUPLICATE', message: 'Dosyada aynı yük zaten var.' });
+            continue;
+          }
+          seenKeys.add(key);
+          validRows.push(parsedLoad.data);
         } else if (input.dataset === 'TRIPS') {
           const reference = pick(row.values, 'reference').toUpperCase();
           const vehiclePlate = pick(row.values, 'vehiclePlate').toUpperCase();
@@ -548,7 +568,15 @@ export class DataPortabilityService {
       const rows = Array.isArray(job.previewRows) ? (job.previewRows as Array<Record<string, unknown>>) : [];
       let committed = 0;
 
-      if (job.dataset === 'CUSTOMERS') {
+      if (job.dataset === 'FREIGHT') {
+        const loads = rows.map(row => {
+          const data = freightInputSchema.parse(row);
+          return { ...data, id: randomUUID(), organizationId, pickupDate: new Date(data.pickupDate) };
+        });
+        const result = await tx.freightListing.createMany({ data: loads });
+        committed = result.count;
+        for (const load of loads) await this.audit.record(request, 'FREIGHT_CREATED', { resourceId: load.id }, tx);
+      } else if (job.dataset === 'CUSTOMERS') {
         for (const r of rows) {
           await tx.customerRecord.create({
             data: {

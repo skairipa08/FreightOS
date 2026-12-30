@@ -4,6 +4,14 @@
 
 Aksi açıkça değiştirilene kadar FreightOS yalnızca **Türkiye (`TR`)** pazarına ve ulusal coğrafyasına (81 il, ilçeler, sokak düzeyi OSM haritası ve Türkiye içi kamyon rotalama) odaklanır. Avrupa genişlemesi, geniş AB donanım/depolama yükseltmeleri ve yabancı ülke sağlayıcı gereksinimleri aktif yol haritası engeli olmaktan çıkarılmıştır; mevcut `TR + BG` artefaktları silinmeden pasif arşiv (`previous.json`) olarak korunur.
 
+## 2026-12-30 · Skydive
+
+Prioritize the remaining [core workflows](MASTER_COMPLETION_TRACKER.md), including dispatch, route availability, accounting and enterprise controls. Keep driver availability ranges and job offers open. Obtain protected review and complete the timed role walkthrough on the integrated revision before release.
+
+## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
+
+Reconcile localization after approval and close the outstanding security and acceptance gates.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 [SEC-01-FIX review](security/SEC01_FIX.md) tracks signing readiness. [SEC-09 release blockers](security/SEC09_RELEASE_BLOCKERS.md) track residual image advisories and artifact provenance.

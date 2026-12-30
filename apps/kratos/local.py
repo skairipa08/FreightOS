@@ -12,9 +12,17 @@ import sys
 import time
 
 import psycopg
-from psycopg import sql
+from psycopg import ClientCursor
 
 from kratos import db
+
+
+def ensure_panel_role(connection, password: str) -> None:
+    if connection.execute("SELECT 1 FROM pg_roles WHERE rolname = 'kratos_panel'").fetchone():
+        return
+    # PostgreSQL utility statements require client-side parameter binding.
+    with ClientCursor(connection) as cursor:
+        cursor.execute("CREATE ROLE kratos_panel LOGIN PASSWORD %s", (password,))
 
 
 ROOT = Path(__file__).resolve().parent
@@ -72,10 +80,7 @@ def setup(image):
     db.initialize()
     archive_legacy_exports()
     with db.writer() as connection:
-        if not connection.execute("SELECT 1 FROM pg_roles WHERE rolname = 'kratos_panel'").fetchone():
-            connection.execute(sql.SQL("CREATE ROLE kratos_panel LOGIN PASSWORD {}").format(
-                sql.Literal(config["reader"]),
-            ))
+        ensure_panel_role(connection, config["reader"])
         connection.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
         connection.execute("GRANT USAGE ON SCHEMA kratos TO kratos_panel")
         connection.execute("REVOKE SELECT ON kratos.prospect FROM kratos_panel")

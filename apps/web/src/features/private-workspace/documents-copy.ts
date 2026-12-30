@@ -129,6 +129,7 @@ const copy = {
     'Sicherer 2-Schritt-Upload: Zuerst Metadaten anlegen, dann Datei-Bytes und Magic-Byte-Signatur prüfen. Dateien bleiben unter Quarantäne, bis ein Virenscan ohne Befund abgeschlossen ist.',
   ],
   fileTooLarge: ['Dosya 10 MB sınırını aşıyor.', 'File exceeds the 10 MB limit.', 'Datei überschreitet das 10-MB-Limit.'],
+  invalidDocumentLink: ['Bağlantı türünü seçin ve geçerli bir kayıt kimliği girin.', 'Select a link type and enter a valid record ID.', 'Wählen Sie einen Verknüpfungstyp und geben Sie eine gültige Datensatz-ID ein.'],
   invalidFileType: ['Desteklenmeyen dosya türü veya dosya içeriği MIME türüyle uyuşmuyor.', 'Unsupported file type or content does not match MIME type.', 'Nicht unterstützter Dateityp oder Inhalt stimmt nicht mit MIME-Typ überein.'],
   missingFile: ['Lütfen bir dosya seçin.', 'Please select a file.', 'Bitte wählen Sie eine Datei aus.'],
   downloadTokenBtn: ['Güvenli İndirme Linki Oluştur & İndir', 'Generate Secure Token & Download', 'Sicheren Token erstellen & herunterladen'],

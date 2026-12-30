@@ -2,7 +2,7 @@ import { Body, Controller, Get, Module, Param, Patch, Post, Query, Req } from '@
 import { RoutingModule } from './routing';
 import { ManifestController } from './manifest';
 import { ApiTags } from '@nestjs/swagger';
-import { idSchema, marketBid, marketBidChange, marketBidRevise, marketBidWrite, marketBooking, marketChange, marketConfirmation,
+import { carrierPerformance, idSchema, marketBid, marketBidChange, marketBidRevise, marketBidWrite, marketBooking, marketBookingPage, marketChange, marketConfirmation, marketFeedback,
   marketCreate, marketEdit, marketListing, marketPage, marketProfile, marketQuery, marketSave, marketSelection, pageQuerySchema } from '@freightos/contracts';
 import type { z } from 'zod';
 import { AuditLogsModule } from './audit-logs';
@@ -17,6 +17,7 @@ import { MarketplaceExtrasController } from './marketplace-extras-controller';
 import { Contract } from './openapi';
 import { OperationsStoreModule } from './operations-store';
 
+const historyQuery = pageQuerySchema.omit({ search: true }).extend({ reference: idSchema.optional() });
 const scoped = { auth: true, scoped: true };
 const Id = () => Param('id', new SchemaPipe(idSchema));
 
@@ -122,6 +123,27 @@ class MarketplaceController {
   @Contract({ ...scoped, result: marketBooking.array(), query: pageQuerySchema })
   jobs(@Req() request: ApiRequest, @Query(new SchemaPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
     return this.bookings.list(request, query.page, query.limit);
+  }
+
+  @Get('bookings/performance')
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: carrierPerformance })
+  performance(@Req() request: ApiRequest) {
+    return this.bookings.performance(request);
+  }
+
+  @Get('bookings/history')
+  @OrganizationAccess('read')
+  @Contract({ ...scoped, result: marketBookingPage, query: historyQuery })
+  history(@Req() request: ApiRequest, @Query(new SchemaPipe(historyQuery)) query: z.infer<typeof historyQuery>) {
+    return this.bookings.history(request, query.page, query.limit, query.reference);
+  }
+
+  @Post('bookings/:id/feedback')
+  @OrganizationAccess('marketplace-book')
+  @Contract({ ...scoped, result: marketBooking, body: marketFeedback, status: 201 })
+  rate(@Req() request: ApiRequest, @Id() id: string, @Body(new SchemaPipe(marketFeedback)) input: z.infer<typeof marketFeedback>) {
+    return this.bookings.rate(request, id, input);
   }
 
   @Patch('bookings/:id/confirm')
