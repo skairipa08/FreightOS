@@ -155,6 +155,7 @@ GET	/api/v1/trips/:id	TripController.get	SessionGuard+OrganizationGuard	read	liv
 GET	/api/v1/trips/:id/location	TripController.position	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/trips/:tripId/epod	EpodController.list	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/trips/context	TripController.context	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
+GET	/api/v1/trips/fleet-report	TripController.fleetReport	SessionGuard+OrganizationGuard	fleet-manage	live-membership	allow	allow	deny	deny	deny	deny
 GET	/api/v1/trips/overview	TripController.overview	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/trust/policies	TrustPoliciesController.account	SessionGuard+OrganizationGuard	trust-self	live-membership	allow	allow	allow	allow	allow	allow
 GET	/api/v1/trust/policies/admin	TrustPoliciesController.drafts	SessionGuard+OrganizationGuard	team	live-membership	allow	allow	deny	deny	deny	deny
