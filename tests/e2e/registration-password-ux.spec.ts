@@ -189,10 +189,14 @@ test('MFA login and reset clear current-password and OTP on every attempt', asyn
   });
 
   await page.goto('/reset-password#token=' + 'A'.repeat(43));
+  // Wait for client hydration to consume the URL fragment token before filling controlled inputs.
+  await expect(page).toHaveURL(/\/reset-password$/);
   const resetPassword = page.getByLabel('Parola', { exact: true });
   const resetConfirm = page.getByLabel('Parolayı doğrula', { exact: true });
   await resetPassword.fill(validPassword);
   await resetConfirm.fill(validPassword);
+  await expect(resetPassword).toHaveValue(validPassword);
+  await expect(resetConfirm).toHaveValue(validPassword);
   await page.getByRole('button', { name: 'Yeni parola belirle', exact: true }).click();
 
   const resetOtp = page.locator('input[autocomplete="one-time-code"]');
@@ -308,7 +312,7 @@ test('password-change UI enforces clearing, weak-password feedback and MFA chall
   await expect(otpInput).toHaveCount(0);
 });
 
-test('actionable validation errors preserve entered passwords and explain weak-password rejection', async ({ page }) => {
+test('actionable validation errors clear registration passwords per SEC-02 and explain weak-password rejection', async ({ page }) => {
   await page.goto('/register');
   await page.getByLabel('Ad', { exact: true }).fill('Deneme');
   await page.getByLabel('Soyad', { exact: true }).fill('Kullanıcı');
@@ -316,22 +320,24 @@ test('actionable validation errors preserve entered passwords and explain weak-p
   const passwordInput = page.getByLabel('Parola', { exact: true });
   const confirmInput = page.getByLabel('Parolayı doğrula', { exact: true });
 
-  // Client validation: short password focuses password and preserves value.
+  // Client validation: short password focuses password, clears sensitive inputs per SEC-02, and keeps actionable feedback.
   await passwordInput.fill('kisa parola');
   await confirmInput.fill('kisa parola');
   await page.getByRole('button', { name: 'Hesap oluştur' }).click();
   await expect(passwordInput).toHaveAttribute('aria-invalid', 'true');
   await expect(passwordInput).toBeFocused();
-  await expect(passwordInput).toHaveValue('kisa parola');
+  await expect(passwordInput).toHaveValue('');
+  await expect(confirmInput).toHaveValue('');
   await expect(page.locator('.field-error').first()).toContainText('en az 15 karakter');
 
-  // Client validation: mismatch focuses confirmation and preserves values.
+  // Client validation: mismatch focuses confirmation, clears sensitive inputs per SEC-02, and keeps actionable feedback.
   await passwordInput.fill(validPassword);
   await confirmInput.fill('baska bir parola degeri');
   await page.getByRole('button', { name: 'Hesap oluştur' }).click();
   await expect(confirmInput).toHaveAttribute('aria-invalid', 'true');
   await expect(confirmInput).toBeFocused();
-  await expect(confirmInput).toHaveValue('baska bir parola degeri');
+  await expect(passwordInput).toHaveValue('');
+  await expect(confirmInput).toHaveValue('');
   await expect(page.locator('.field-error').first()).toContainText('eşleşmiyor');
 
   // Backend 400 weak-password rejection (fields: ['password'] when local length/Unicode check passed).
@@ -352,7 +358,8 @@ test('actionable validation errors preserve entered passwords and explain weak-p
   await confirmInput.fill('freightos-passphrase-123');
   await page.getByRole('button', { name: 'Hesap oluştur' }).click();
   await expect(passwordInput).toHaveAttribute('aria-invalid', 'true');
-  await expect(passwordInput).toHaveValue('freightos-passphrase-123');
+  await expect(passwordInput).toHaveValue('');
+  await expect(confirmInput).toHaveValue('');
   await expect(page.locator('.field-error').first()).toContainText('çok yaygın');
 
   // Successful 202 response clears passwords and shows neutral accepted status.

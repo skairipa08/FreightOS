@@ -137,6 +137,7 @@ export function AccountPage({ screen }: { screen: Screen }) {
     setFieldErrors({});
     setMessage('');
     let succeeded = false;
+    let mfaChallenge = false;
     try {
       if (screen === 'login') {
         const input = loginSchema.parse({ email, password, code: formValue(data, 'code') || undefined });
@@ -192,11 +193,12 @@ export function AccountPage({ screen }: { screen: Screen }) {
         setCompanyStep(true);
       }
     } catch (cause) {
-      if (screen === 'register' || screen === 'reset') {
-        setPasswordValue(password);
-        setConfirmationValue(passwordConfirmation);
-      }
       if (cause instanceof ApiError && cause.code === 'MFA_REQUIRED') {
+        mfaChallenge = true;
+        if (screen === 'reset') {
+          setPasswordValue(password);
+          setConfirmationValue(passwordConfirmation);
+        }
         if (mfaRequired) setError(t.bad);
         requireMfa(true);
       } else {
@@ -228,7 +230,12 @@ export function AccountPage({ screen }: { screen: Screen }) {
       for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete="one-time-code"],input[autocomplete="current-password"]')) {
         entry.value = '';
       }
-      if (succeeded && (screen === 'register' || screen === 'reset')) {
+      // Preserve SEC-02 clearing on registration submits and non-MFA reset completions/failures;
+      // keep new password editable during an MFA step-up challenge on reset while clearing OTP immediately.
+      if (screen === 'register' || (screen === 'reset' && (succeeded || !mfaChallenge))) {
+        for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete="new-password"]')) {
+          entry.value = '';
+        }
         setPasswordValue('');
         setConfirmationValue('');
       }
