@@ -54,6 +54,34 @@ test('audit write rejection alerts without disclosing the error and propagates f
   assert.doesNotMatch(lines.join(''), /private-database-detail/);
 });
 
+test('risk tickets isolate the actor and company and do not expose either identifier', () => {
+  const lines: string[] = [];
+  let time = 0;
+  const emit = createMonitor(pino({ base: undefined }, { write(line) { lines.push(line); } }), () => time);
+  const signals = () => lines.map(line => JSON.parse(line).signal).filter(Boolean);
+  const payment = (actor = 'private-actor', org = 'private-org') =>
+    emit('INVOICE_PAYMENT_REFUNDED', 'invalid', actor, org);
+  payment(); payment(); payment('other-actor'); payment('private-actor', 'other-org');
+  assert.deepEqual(signals(), []);
+  emit('INVOICE_PAYMENT_REVERSED', 'invalid', 'private-actor', 'private-org');
+  payment();
+  for (let i = 0; i < 5; i++) emit('ACCESS_DENIED', 'invalid', 'private-actor', 'private-org');
+  assert.deepEqual(signals(), ['PAYMENT_ADJUSTMENTS', 'REPEATED_DENIAL']);
+  time = 60000;
+  payment(); payment();
+  assert.equal(signals().length, 2);
+  payment();
+  assert.equal(signals().length, 3);
+  // Denied before membership resolution. Never trust an unverified organization header.
+  for (let i = 0; i < 4; i++) emit('ACCESS_DENIED', 'invalid', 'private-actor');
+  emit('ACCESS_DENIED', 'invalid', 'other-actor');
+  assert.equal(signals().length, 3);
+  emit('ACCESS_DENIED', 'invalid', 'private-actor');
+  assert.equal(signals().length, 4);
+  assert.equal(signals().at(-1), 'REPEATED_DENIAL');
+  assert.doesNotMatch(lines.join(''), /private-|other-|invalid/);
+});
+
 test('integrated finance audit events use the redacted finance channel', () => {
   const lines: string[] = [];
   const emit = createMonitor(pino({ base: undefined }, { write(line) { lines.push(line); } }));

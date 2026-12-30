@@ -6,7 +6,7 @@ import { logger, type ApiRequest } from './http';
 
 export async function writeAudit(database: Pick<Prisma.TransactionClient, 'auditLog'>,
   data: Prisma.AuditLogUncheckedCreateInput, notify = observe) {
-  notify(data.action, data.requestId);
+  notify(data.action, data.requestId, data.actorId, data.organizationId);
   try {
     await database.auditLog.create({ select: { id: true }, data });
   } catch (error) {
