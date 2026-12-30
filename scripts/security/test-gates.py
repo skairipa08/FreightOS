@@ -2,8 +2,10 @@ from contextlib import redirect_stdout
 from datetime import date
 import hashlib
 import io
+import json
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import unittest
 
@@ -11,6 +13,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 image_gate = runpy.run_path(str(HERE / "image-gate.py"))["disposition"]
 semgrep_gate = runpy.run_path(str(HERE / "semgrep-gate.py"))["validate"]
+fetch_rules = runpy.run_path(str(HERE / "fetch-semgrep-rules.py"))["run"]
 
 
 class ImageDispositionTests(unittest.TestCase):
@@ -107,6 +110,79 @@ class SemgrepDiagnosticTests(unittest.TestCase):
                     "path": "fixture.ts", "reason": "analysis_failed_parser_or_internal_error",
                 }]
                 self.assertTrue(semgrep_gate(report, policy, "2026-12-21", root))
+
+
+class SemgrepManifestTests(unittest.TestCase):
+    def _init_rule_repo(self, path: Path, content: bytes) -> str:
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "javascript").mkdir()
+        (path / "javascript" / "rule.yaml").write_bytes(content)
+        subprocess.run(["git", "init", "-q", str(path)], check=True)
+        subprocess.run(["git", "-C", str(path), "config", "user.email", "ci@freightos.test"], check=True)
+        subprocess.run(["git", "-C", str(path), "config", "user.name", "CI"], check=True)
+        subprocess.run(["git", "-C", str(path), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(path), "commit", "-q", "-m", "fixture"], check=True)
+        return subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+
+    def test_verifies_manifest_and_pinned_blobs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            rule_bytes = b"rules:\n  - id: fixture-rule\n"
+            repo = root / "mirror"
+            commit = self._init_rule_repo(repo, rule_bytes)
+            manifest = {
+                "schema_version": 1,
+                "sources": {
+                    "semgrep": {
+                        "url": "https://github.com/semgrep/semgrep-rules.git",
+                        "commit": commit,
+                    }
+                },
+                "files": [
+                    {
+                        "source": "semgrep",
+                        "path": "javascript/rule.yaml",
+                        "sha256": hashlib.sha256(rule_bytes).hexdigest(),
+                    }
+                ],
+            }
+            manifest_path = root / "semgrep-rules.manifest.json"
+            checksum_path = root / "semgrep-rules.sha256"
+            raw = (json.dumps(manifest) + "\n").encode("utf-8")
+            manifest_path.write_bytes(raw)
+            checksum_path.write_text(f"{hashlib.sha256(raw).hexdigest()}  semgrep-rules.manifest.json\n", encoding="utf-8")
+
+            counts = fetch_rules(
+                manifest_path, checksum_path, root / "cache", root / "dest", {"semgrep": repo}
+            )
+            self.assertEqual(counts, {"semgrep": 1})
+            self.assertEqual((root / "dest" / "semgrep" / "javascript" / "rule.yaml").read_bytes(), rule_bytes)
+
+            # Tampered blob hash fails closed.
+            bad_manifest = json.loads(raw.decode("utf-8"))
+            bad_manifest["files"][0]["sha256"] = "0" * 64
+            bad_raw = (json.dumps(bad_manifest) + "\n").encode("utf-8")
+            manifest_path.write_bytes(bad_raw)
+            checksum_path.write_text(f"{hashlib.sha256(bad_raw).hexdigest()}  semgrep-rules.manifest.json\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                fetch_rules(manifest_path, checksum_path, root / "cache", root / "dest", {"semgrep": repo})
+
+            # Path traversal fails closed.
+            traversal = json.loads(raw.decode("utf-8"))
+            traversal["files"][0]["path"] = "../escape.yaml"
+            trav_raw = (json.dumps(traversal) + "\n").encode("utf-8")
+            manifest_path.write_bytes(trav_raw)
+            checksum_path.write_text(f"{hashlib.sha256(trav_raw).hexdigest()}  semgrep-rules.manifest.json\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Unsafe rule path"):
+                fetch_rules(manifest_path, checksum_path, root / "cache", root / "dest", {"semgrep": repo})
+
+            # Manifest checksum mismatch fails closed.
+            manifest_path.write_bytes(raw)
+            with self.assertRaisesRegex(ValueError, "Manifest checksum mismatch"):
+                fetch_rules(manifest_path, checksum_path, root / "cache", root / "dest", {"semgrep": repo})
 
 
 if __name__ == "__main__":
