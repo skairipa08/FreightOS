@@ -5,16 +5,16 @@
 | Alan | Değer |
 |---|---|
 | Aktif ajan | Codex |
-| Model | MAIN-CONSOLIDATION-FINAL |
-| Aktif sprint | integration/final-reviewed |
-| Aktif Git dalı | 7f7ca292 |
-| Başlangıç commit'i | 94e847d |
-| Son checkpoint commit'i | 2026-12-28T02:32:31+03:00 |
-| Görev başlangıç zamanı | 2026-12-28T02:36:20+03:00 |
-| Son güncelleme zamanı | REVIEW_REQUIRED |
-| Görev durumu | D:/FreightOS-Worktrees/final-reviewed |
-| Aktif çalışma alanı | Independent review required. Production NO-GO. |
-| Sonraki görev | Review #85 and obtain missing IND-31 through IND-39 evidence |
+| Model | GPT-6 |
+| Aktif sprint | Skydive release candidate, P02–P13 |
+| Aktif Git dalı | release/skydive-20261228 |
+| Başlangıç commit'i | 8e5e817 |
+| Son checkpoint commit'i | 8c3f743 |
+| Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
+| Son güncelleme zamanı | 2026-12-31T02:05:58+03:00 |
+| Görev durumu | IN_PROGRESS |
+| Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
+| Sonraki görev | User authorized merge after core completion. Check current CI and required independent GitHub approval on PR 91. No bypass. See docs/SKYDIVE_EXTERNAL_BLOCKERS.md. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1225,3 +1225,59 @@ Base 7f7ca292. RE stack through #65 once, #68, #67, current-shell TR/EN and pres
 
 ### 2026-12-28T03:20:38+03:00 · PR #89 ADMIN-05 · REVIEW_REQUIRED
 Base 0fcc919c. Unique feasible partial geometry is checked independently of recommendation. F01–F33 passed on migrated freightos_test before push. CI and independent approval required. Production NO-GO.
+
+## 2026-12-28T18:22:10+03:00 · Skydive · REVIEW_REQUIRED
+
+Base 8e5e817. Inventory a3a0b43, pilot ed8cf5b, setup failure handling 44fc6e8. [Tests and blockers](docs/FINAL_COMPLETION_REPORT.md). Local launcher started from this worktree on ed8cf5b. Preserve isolated pilot and generated Next types. Production NO-GO.
+
+## 2026-12-28T18:39:50+03:00 · Skydive QA · REVIEW_REQUIRED
+
+PR #91 initial CI passed on fe41377. Scanner LF fix b2623ad, reproducible SKY-02 5edf9ae, local QA 55 routes and 37 assertions passed. Pilot active on 3000 and 3001. Do not stop unrelated processes. Updated head requires new CI and independent approval. NO-GO.
+
+## 2026-12-29T16:11:00+03:00 · Skydive · IN_PROGRESS
+
+Resumed 24cbe75. Reviewed matching, pnpm, tooling, localization, finance and document changes. See docs/MASTER_COMPLETION_TRACKER.md for acceptance evidence. Seven Semgrep findings cleared in a pinned targeted scan. PR #91 advanced to 1109a1c. Domestic direct request and history passed at 09665ac. Backend tests use isolated freightos_test with web 3102 and API 3301. The workstation's pilot and HTTPS edits remain separate. No deployment or merge.
+
+## 2026-12-30T00:08:00+03:00 · Skydive · IN_PROGRESS
+
+Through fdab345, core counts are 46 verified, 72 partial and three externally blocked. See tracker for individual workflow evidence. Independent review identified a tenant-only profile disclosure risk. API and selector now enforce partner visibility, two unit tests and driver-profiles.spec.ts passed. Restarted only the isolated test cluster on 58472 after session interruption. PR 91 passed CI at 1109a1c. New head needs CI and protected review.
+
+## 2026-12-30T00:13:01+03:00 · Skydive · IN_PROGRESS
+
+482d22a covers recurring lanes, five unit tests and a browser pass including the reviewed monthly warning. One fixture timed out during launcher startup, then passed unchanged. Pilot restarted on 3000/3001 with isolated clusters 58471/58472. Ready and map tiles passed. Docker engine unavailable, Valhalla UNAVAILABLE. P15 has not started. See tracker for 71 partial rows. No merge or deployment.
+
+## 2026-12-30T12:39:00+03:00 · Skydive · IN_PROGRESS
+
+Through 057fae3, 59 verified, 59 partial, three external core rows. PR 91 was green at 7b3c24e. Independent reviews informed driver link revocation, reporting scope resets, active road origin, deadline handling, traffic propagation and cache expiry. See the tracker and interim report for targeted checks. Prior Windows pilot is still responding after session resumption. No deployment or merge. Preserve local HTTPS edits.
+
+## 2026-12-30T12:50:27+03:00 · Skydive · IN_PROGRESS
+
+39246e8 synced #93 from main 1e93f8d without merging. Seven security gate tests, frozen lockfile and clean merge-tree preview passed. c758263 closes core 10 and 88. Two backend specs passed, then consolidation passed with the added page-shift regression after review. Web build and targeted lint passed. 61 verified, 57 partial, three external. Preserve local HTTPS files.
+
+## 2026-12-30T12:56:47+03:00 · Skydive · IN_PROGRESS
+
+f0470f0 adds private feedback. 63 verified, 55 partial, three external. Build, API compilation, targeted lint and both relevant backend specs passed. Review caught shared-trip privacy and migration baseline issues. Pilot test account lacks CREATEDB. Isolated ephemeral PostgreSQL 17 on 58586 passed test-upgrade.cjs (49 to 57 and fresh PostGIS) and was removed. Applied migration 57 to local pilot 58471 only after that check. PR 91 is conflict-free but behind main. No branch merge without authorization.
+
+## 2026-12-30T13:03:15+03:00 · Skydive · IN_PROGRESS
+
+4d84bd1 closes 67, 89, 90 and 93. 67 verified, 51 partial, three external. At f19d54a offline and security passed, quality failed SEC03. Three explicit permissions now match the controller matrix. Scope the exact seven seed identities to their two domains on reused databases. 28 integration tests passed after correction. Initial two carrier browser cases and score unit passed, post-review assignment removal covered by consolidation integration. Web tsc and API lint passed. Main ancestry update awaits authorization.
+
+## 2026-12-30T18:03:30+03:00 · Skydive · IN_PROGRESS
+
+User requested immediate wrap-up without long tests. PR 91 at 29ee1c9 passed all three CI checks, BLOCKED / REVIEW_REQUIRED. Local 84cbd41 and this record remain unpushed to avoid restarting CI. Bid comparison contract build, syntax and isolated own-versus-outsider query passed. #5 remains partial until browser and visual acceptance. Counts 67 verified, 51 partial, three external. Pilot localhost:3000/api/v1/ready returned 200. No merge, deployment or HTTPS staging.
+
+## 2026-12-30T18:11:13+03:00 · Skydive · IN_PROGRESS
+
+PR 91 update includes the two earlier local commits plus route economics, border declarations, actor-specific risk signals and matching tests through 86d28c1. Nine acceptance rows with evidence. 76 verified, 42 partial and three external. Targeted lint, four marketplace TS checks, contracts build, isolated matching and routing cases, four incident tests and 18 role checks passed. Independent review prompted separation of pre-membership denials. No long local suites per user request. Confirm remote CI before changing #5 or #12. Preserve all nine unstaged HTTPS files. No merge or deployment.
+
+### 2026-12-31T01:47:30+03:00 · Skydive IN_PROGRESS
+
+Through 09cf634 the web pilot has 97 verified core rows, 21 partial and three external. [PR 91](https://github.com/skairipa08/FreightOS/pull/91) passed quality, security and offline at 25f473e. New head CI remains to be checked. See [tracker](docs/MASTER_COMPLETION_TRACKER.md) for individual evidence.
+
+Targeted checks covered consent-gated driver offers, temporary availability, trip signals, document classification, operations exceptions, fuel totals and alternative truck ranking. Migration 58 applied to isolated test and local pilot databases. Independent review led to tenant locking, fractional distance preservation and stale GPS response guards. Targeted TypeScript checks passed on four changed web panels. Full local regression and visual suites were skipped by request. New browser assertions await CI. Alerts require an active screen and road inputs. No commercial navigation or release approval.
+
+### 2026-12-31T02:05:58+03:00 · Skydive IN_PROGRESS
+
+Through 8c3f743 the [tracker](docs/MASTER_COMPLETION_TRACKER.md) records 118 pilot verifications, no partial core rows and three [external dependencies](docs/SKYDIVE_EXTERNAL_BLOCKERS.md). Production remains on hold. The previous PR head 0ea195f passed [quality](https://github.com/skairipa08/FreightOS/actions/runs/52856122887), [security](https://github.com/skairipa08/FreightOS/actions/runs/52856122914) and [offline](https://github.com/skairipa08/FreightOS/actions/runs/52856122915). New head checks and independent approval are required.
+
+Local migrations 59–61 applied to the isolated test and pilot databases. Targeted checks passed for driver marketplace (4), operations integration (9), matching (3), freight import (1), lane estimates and dispatch (5), manual verification scope, runtime SEC03 matrix, TypeScript and lint on changed paths. GPS and scanner checks used fixtures. No physical device, full browser suite, performance benchmark or production deployment. Existing HTTPS edits remain outside this branch history.

@@ -6802,8 +6802,8 @@
           continue;
         }
 
-        const match = liveText.match(expressionTextMatcher(sourceText, [token]));
-        if (match && match[1]) map.set(token, match[1].trim());
+        const match = expressionValue(sourceText, token, liveText);
+        if (match) map.set(token, match);
         continue;
       }
 
@@ -6818,18 +6818,22 @@
     return map;
   }
 
-  function expressionTextMatcher(sourceText, tokens) {
-    let pattern = '^';
-    let cursor = 0;
-    for (const token of tokens) {
-      const index = sourceText.indexOf(token, cursor);
-      if (index === -1) continue;
-      pattern += escapeRegExp(sourceText.slice(cursor, index)).replace(/\s+/g, '\\s*');
-      pattern += '(.*?)';
-      cursor = index + token.length;
+  function expressionValue(source, token, live) {
+    const index = source.indexOf(token);
+    if (index < 0) return '';
+    let start = 0;
+    let end = live.length;
+    for (let i = 0; i < index; i++) {
+      if (/\s/.test(source[i])) {
+        while (start < end && /\s/.test(live[start])) start++;
+      } else if (source[i] !== live[start++]) return '';
     }
-    pattern += escapeRegExp(sourceText.slice(cursor)).replace(/\s+/g, '\\s*') + '$';
-    return new RegExp(pattern);
+    for (let i = source.length - 1; i >= index + token.length; i--) {
+      if (/\s/.test(source[i])) {
+        while (end > start && /\s/.test(live[end - 1])) end--;
+      } else if (source[i] !== live[--end]) return '';
+    }
+    return live.slice(start, end).trim();
   }
 
   function collectTextNodes(root) {
@@ -6846,10 +6850,6 @@
 
   function normalizePreviewText(value) {
     return String(value || '').replace(/\s+/g, ' ').trim();
-  }
-
-  function escapeRegExp(value) {
-    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   async function selectVariant(next, checkpointReason) {

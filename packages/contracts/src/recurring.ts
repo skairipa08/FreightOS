@@ -30,7 +30,14 @@ export const recurringScheduleRuleSchema = z.strictObject({
   daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).optional(),
   dayOfMonth: z.number().int().min(1).max(28).optional(),
   pickupTimeHm: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
-  timeZone: z.string().trim().min(1).max(64).default('Europe/Istanbul'),
+  timeZone: z.string().trim().min(1).max(64).refine(timeZone => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Invalid schedule time zone').default('Europe/Istanbul'),
   startDate: z.iso.date(),
   endDate: z.iso.date().nullable().default(null),
   excludedDates: z.array(z.iso.date()).max(366).default([]),

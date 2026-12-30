@@ -337,15 +337,18 @@ export class OpsAssistantService {
           plannedDelivery: { lt: now },
         },
         select: { id: true, reference: true, plannedDelivery: true },
+        orderBy: [{ plannedDelivery: 'asc' }, { id: 'asc' }],
         take: 25,
       }),
       this.db.trip.findMany({
         where: {
           organizationId,
           status: 'PLANNED',
-          plannedPickup: { gte: now, lte: tomorrow },
+          plannedPickup: { lte: tomorrow },
+          plannedDelivery: { gte: now },
         },
         select: { id: true, reference: true, plannedPickup: true },
+        orderBy: [{ plannedPickup: 'asc' }, { id: 'asc' }],
         take: 25,
       }),
       this.db.routeSnapshot.findMany({
@@ -458,7 +461,8 @@ export class OpsAssistantService {
     for (const trip of upcomingTrips) {
       const entityId = trip.id;
       const displayRef = trip.reference || trip.id.slice(0, 8);
-      const dispatchVersion = `pickup-${trip.plannedPickup.toISOString().slice(0, 16)}`;
+      const delayed = trip.plannedPickup < now;
+      const dispatchVersion = `${delayed ? 'missed' : 'pickup'}-${trip.plannedPickup.toISOString().slice(0, 16)}`;
       const key = buildExceptionKey(organizationId, 'DISPATCH_REMINDER', entityId, dispatchVersion);
       if (ackSet.has(key)) continue;
       rawItems.push({
@@ -468,9 +472,9 @@ export class OpsAssistantService {
         displayRef,
         exceptionKey: key,
         eventVersion: dispatchVersion,
-        severity: 'MEDIUM',
-        titleTr: `Yaklaşan sevk hatırlatması (24s): ${displayRef}`,
-        actionLabelTr: 'Araç/sürücü atamasını onayla',
+        severity: delayed ? 'HIGH' : 'MEDIUM',
+        titleTr: delayed ? `Yükleme saati geçti, sefer hâlâ planlı · ${displayRef}` : `24 saat içinde sevk · ${displayRef}`,
+        actionLabelTr: delayed ? 'Sürücüyle yükleme durumunu teyit et ve teslim planını kontrol et' : 'Araç/sürücü atamasını onayla',
         detectedAtIso: nowIso,
         dueAtIso: trip.plannedPickup.toISOString(),
         requiresHumanConfirmation: true,
@@ -572,6 +576,7 @@ export class OpsAssistantService {
 
     const retrieved = retrieveGroundedChunks(safety.sanitizedQuestion, 4);
     const retrievedSources = toRetrievedSources(retrieved);
+    let prioritySummary = '';
     const toolResult = await executeAuthorizedReadOnlyTools({
       question: safety.sanitizedQuestion,
       scope,
@@ -579,9 +584,14 @@ export class OpsAssistantService {
       listActiveExceptionCount: scope
         ? async orgId => {
             const ex = await this.listRealExceptions(orgId);
+            const first = ex.items[0];
+            const urgent = ex.items.filter(i => i.severity === 'HIGH').length;
+            prioritySummary = first
+              ? `Gösterilen ${ex.totalActiveCount} kaydın ${urgent} tanesi yüksek öncelikli. ${first.titleTr.split(' · ')[0].split(':')[0]}. ${first.actionLabelTr}.`
+              : 'Şu anda inceleme bekleyen operasyon kaydı görünmüyor.';
             return {
               total: ex.totalActiveCount,
-              high: ex.items.filter(i => i.severity === 'HIGH').length,
+              high: urgent,
             };
           }
         : undefined,
@@ -591,6 +601,17 @@ export class OpsAssistantService {
       ? retrieved.map(c => `[${c.sourcePath}] ${c.answerTr}`)
       : FREIGHTOS_DOCS_CORPUS.slice(0, 6).map(t => `[${t.sourcePath}] ${t.answerTr}`);
 
+    if (parsed.preferredMode === 'RULE_BASED_LOCAL' && !isUnsupportedActionRequest(safety.sanitizedQuestion)
+      && prioritySummary && toolResult.toolsUsed.includes('get_tenant_exception_summary')
+      && /istisna|gecik|operasyon.*özet/i.test(safety.sanitizedQuestion.toLocaleLowerCase('tr-TR'))) {
+      return supportAssistantResponseSchema.parse({
+        answerTr: prioritySummary, matchedTopic: 'operations', inferenceMode: 'RULE_BASED_LOCAL',
+        outcomeKind: 'RULE_BASED_DIRECT', modelNoteTr: 'Seçili şirketin güncel kayıtları öncelik sırasına göre incelendi.',
+        requiresHumanConfirmation: true, autonomousActionExecuted: false, tenantScoped: true,
+        citations: ['TOOL:get_tenant_exception_summary'], toolsUsed: toolResult.toolsUsed,
+        deniedTools: toolResult.deniedTools, syntheticDataOnly: false, latencyMs: Date.now() - startedAt,
+      });
+    }
     if (parsed.preferredMode === 'RULE_BASED_LOCAL' || isUnsupportedActionRequest(safety.sanitizedQuestion)) {
       return answerTurkishSupportQuery(parsed, undefined, {
         toolsUsed: toolResult.toolsUsed,

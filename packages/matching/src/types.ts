@@ -91,6 +91,7 @@ export interface MatchingVehicleInput {
 }
 
 export interface MatchingDriverInput {
+  shiftWindow?: string[];
   id: string;
   organizationId: string;
   firstName: string;

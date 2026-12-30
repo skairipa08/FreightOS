@@ -89,6 +89,8 @@ const calibrationResultSchema = z.object({
   plate: z.string(),
   status: z.string(),
   litresPer100Km: z.string().nullable(),
+  acceptedLitres: z.string().nullable(),
+  acceptedKm: z.string().nullable(),
   intervalsAccepted: z.number(),
   rejected: z.array(z.object({ id: z.string(), reason: z.string() })),
 });
@@ -562,6 +564,7 @@ export function ReIntelligencePanel({ organizationId, queryKey, canDispatch }: {
               <p className="finance-meta">
                 Plaka: <strong>{calibrate.data.plate}</strong> · Durum: <strong>{calibrate.data.status}</strong> ·
                 Tüketim: <strong>{calibrate.data.litresPer100Km ?? '—'} L/100km</strong> ·
+                Ölçülen miktar ve mesafe <strong>{calibrate.data.acceptedLitres ?? '—'} L · {calibrate.data.acceptedKm ?? '—'} km</strong> ·
                 Kabul edilen aralık: {calibrate.data.intervalsAccepted} · Reddedilen: {calibrate.data.rejected.length} ·
                 Kanıt: <code>{calibrate.data.evidenceMode}</code>
               </p>

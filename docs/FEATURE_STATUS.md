@@ -1,5 +1,45 @@
 # Özellik durumu
 
+## 2026-12-31 · Core pilot · HOLD
+
+Through 8c3f743 the [tracker](MASTER_COMPLETION_TRACKER.md) records 118 pilot verifications, no partial core rows and three [external dependencies](SKYDIVE_EXTERNAL_BLOCKERS.md). Production remains on hold. The previous PR head 0ea195f passed [quality](https://github.com/skairipa08/FreightOS/actions/runs/52856122887), [security](https://github.com/skairipa08/FreightOS/actions/runs/52856122914) and [offline](https://github.com/skairipa08/FreightOS/actions/runs/52856122915). New head checks and independent approval are required.
+
+## 2026-12-31 · Pilot checkpoint · HOLD
+
+Through 09cf634 the web pilot has 97 verified core rows, 21 partial and three external. [PR 91](https://github.com/skairipa08/FreightOS/pull/91) passed quality, security and offline at 25f473e. New head CI remains to be checked. See [tracker](MASTER_COMPLETION_TRACKER.md) for individual evidence.
+
+## Skydive · 2026-12-30 · HOLD
+
+Bid comparison includes the shipper’s own ratings and schedule/equipment fit. Listings can declare a planned border crossing. Both passed browser acceptance at 25f473e. Private incident logs flag repeated access denials and payment adjustments for manual review. See SEC10 for thresholds. The tracker records matching, route economics and permissions evidence.
+
+Carrier reporting uses up to 50 confirmed bookings. On-time deliveries divided by deliveries plus cancellations and average received stars divided by five each contribute up to 50 points. No rating means no score. This pilot metric has no effect on access or matching. Document sharing and wait fee resolution have PostgreSQL evidence in the tracker.
+
+Authorized trading partners can privately rate one another once per completed booking. A shared shipment unlocks independently at full delivery. Comments are optional and limited to 500 characters.
+
+Booking history now follows shipment stages and keeps the selected private job visible across page shifts. Outsiders cannot retrieve an older job by reference.
+
+Mobile driver milestones and both waiting intervals, fleet reporting periods, collection warnings, return lanes and truck ETA constraints have targeted fixture evidence. Missing loaded road distance stays unknown. Scoped traffic feeds the same driver calendar as the deadline comparison. Live provider clearance remains outstanding.
+
+Recurring templates support bounded daily, weekly, fortnightly and monthly lanes. Short months can skip a selected day. Explicit approval creates a draft. Publication still requires a valid CPIE snapshot.
+
+The pilot now filters consenting drivers by location, experience, qualifications and availability. Applications require a specific qualified driver. Only shared profiles may apply to verified partner jobs. Date ranges and job offers remain partial. Vehicle costs, capacity transitions, document renewal, private bids and receivables have additional PostgreSQL browser evidence.
+
+Matching prioritizes urgent loads within equal eligibility and primary sort results. Saved locale now applies to initial identity and onboarding calls. Account and freight feedback follows language changes. Seven targeted Semgrep findings cleared. See the [completion tracker](MASTER_COMPLETION_TRACKER.md) for acceptance scope and remaining release gates.
+
+## Skydive follow-up · 2026-12-29 · NO-GO
+
+Pricing honors the active language even with read-only preferences. Admin CSV is unavailable until current filters and organization match the loaded data. No inventory promotion from fixture-only results.
+
+
+## 2026-12-29 · Skydive NO-GO
+
+Pricing locale, structured errors and fractional driving time corrected. Pilot inventory IDs 2–4, 7, 9, 22, 34, 38, 42, 53, 56, 58–61, 68, 78, 104 and 117 now have browser and database evidence. See [tracker](MASTER_COMPLETION_TRACKER.md).
+
+
+## 2026-12-28 · [Skydive checkpoint](FINAL_COMPLETION_REPORT.md)
+
+Seven synthetic accounts across two organizations. Driver link and accountant scope tested. [SKY-02](qa/SKYDIVE_ACCEPTANCE_PLAN.md) adds a private trip, mock receivable and synthetic waybill through the API. Inventory verification remains open.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 Spreadsheet import now checks expanded XLSX resource limits before parsing. Scoped dependency fixes and static supply-chain checks are in review.

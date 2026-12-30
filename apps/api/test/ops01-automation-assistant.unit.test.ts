@@ -117,6 +117,20 @@ test('OPS-01: validates document category/quarantine/expiry, returns server exce
 
   const day2 = new Date('2026-12-22T12:00:00Z');
   const resDay2 = await svc.listRealExceptions('org-1', day2);
+  const missed = resDay2.items.find(i => i.kind === 'DISPATCH_REMINDER')!;
+  assert.equal(missed.severity, 'HIGH');
+  assert.equal(missed.requiresHumanConfirmation, true);
+  assert.match(missed.actionLabelTr, /teslim planını/);
+  const query = { question: 'Operasyon istisnaları özeti nedir?', preferredMode: 'RULE_BASED_LOCAL' as const };
+  const scope = { userId: 'u-1', organizationId: 'org-1', role: 'DISPATCHER' as const };
+  const answer = await svc.ask(query, scope);
+  assert.equal(answer.syntheticDataOnly, false);
+  assert.equal(answer.autonomousActionExecuted, false);
+  assert.ok(answer.citations.includes('TOOL:get_tenant_exception_summary'));
+  assert.match(answer.answerTr, /yüksek öncelikli/);
+  const denied = await svc.ask(query, { ...scope, role: 'DRIVER' });
+  assert.ok(!denied.citations.includes('TOOL:get_tenant_exception_summary'));
+  assert.notEqual(missed.exceptionKey, res.items.find(i => i.kind === 'DISPATCH_REMINDER')?.exceptionKey);
   assert.ok(resDay2.items.some(i => i.kind === 'OVERDUE_TASK' && i.entityId === 't-1'));
 });
 

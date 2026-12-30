@@ -38,7 +38,8 @@ const actions = {
 
 export function createMonitor(sink: Pick<typeof logger, 'info' | 'warn'>, now = () => performance.now()) {
   const windows = new Map<Category, { start: number; count: number; lastAlert: number }>();
-  return (action: string, requestId: string) => {
+  const activity = new Map<string, { start: number; count: number; lastAlert: number }>();
+  return (action: string, requestId: string, actorId?: string | null, organizationId?: string | null) => {
     if (!Object.hasOwn(actions, action)) return;
     const category = actions[action as keyof typeof actions];
     const correlation = typeof requestId === 'string' &&
@@ -46,6 +47,22 @@ export function createMonitor(sink: Pick<typeof logger, 'info' | 'warn'>, now = 
     const fields = { category, action, requestId: correlation };
     sink.info({ event: 'security.observed', ...fields });
     const time = now();
+    const signal = action === 'ACCESS_DENIED' ? 'REPEATED_DENIAL'
+      : action === 'INVOICE_PAYMENT_REFUNDED' || action === 'INVOICE_PAYMENT_REVERSED' ? 'PAYMENT_ADJUSTMENTS' : null;
+    if (signal && actorId && (organizationId || signal === 'REPEATED_DENIAL')) {
+      // Keep correlation keys in bounded process memory only, never in log fields.
+      const key = JSON.stringify([organizationId ?? null, actorId, signal]);
+      const bucket = activity.get(key) ?? { start: time, count: 0, lastAlert: -Infinity };
+      if (time - bucket.start >= 60000) { bucket.start = time; bucket.count = 0; }
+      activity.delete(key);
+      if (activity.size >= 4096) activity.delete(activity.keys().next().value!);
+      activity.set(key, bucket);
+      if (++bucket.count >= (signal === 'REPEATED_DENIAL' ? 5 : 3) && time - bucket.lastAlert >= 60000) {
+        bucket.lastAlert = time;
+        sink.warn({ event: 'security.alert', ...fields, signal, count: bucket.count, severity: 'ticket',
+          runbook: 'docs/security/SEC10.md' });
+      }
+    }
     const state = windows.get(category) ?? { start: time, count: 0, lastAlert: -Infinity };
     if (time - state.start >= 60000) {
       state.start = time;

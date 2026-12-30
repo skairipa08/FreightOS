@@ -361,6 +361,8 @@ export interface FuelFillRecord {
 export function calibrateFullToFullFuelConsumption(fills: readonly FuelFillRecord[]): {
   status: 'CALIBRATED' | 'INSUFFICIENT_DATA';
   litresPer100Km: string | null;
+  acceptedLitres: string | null;
+  acceptedKm: string | null;
   intervalsAccepted: number;
   rejected: Array<{ id: string; reason: string }>;
 } {
@@ -448,12 +450,14 @@ export function calibrateFullToFullFuelConsumption(fills: readonly FuelFillRecor
   }
 
   if (intervalsAccepted === 0 || totalKm.lte(0)) {
-    return { status: 'INSUFFICIENT_DATA', litresPer100Km: null, intervalsAccepted: 0, rejected };
+    return { status: 'INSUFFICIENT_DATA', litresPer100Km: null, acceptedLitres: null, acceptedKm: null, intervalsAccepted: 0, rejected };
   }
 
   return {
     status: 'CALIBRATED',
     litresPer100Km: totalLitres.mul(100).div(totalKm).toFixed(2),
+    acceptedLitres: totalLitres.toString(),
+    acceptedKm: totalKm.toString(),
     intervalsAccepted,
     rejected,
   };

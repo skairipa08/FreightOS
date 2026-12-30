@@ -1,9 +1,11 @@
+import { matchesDeviceStart } from '../src/gps-approach';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { syntheticP02 } from '@freightos/cpie';
 import type { CostInput, Exchange, Source } from '@freightos/contracts';
 import {
   DEFAULT_MATCHING_WEIGHTS,
+  computeUrgency,
   evaluateCandidatePair,
   evaluateEligibility,
   evaluateReturnLoadCandidate,
@@ -178,6 +180,28 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
     assert.equal(res.economic.comparable, true);
     assert.ok(Number(res.economic.profit) > 0);
     assert.equal(res.recommendationOnly, true);
+  });
+
+  it('accepts only a local truck approach bound to the device fix', () => {
+    const fix = { lat: 40.21, lng: 29.04 };
+    const leg = { legKind: 'EMPTY_APPROACH', origin: fix, distanceKm: 0.4 };
+    const route = { providerUsed: 'CUSTOM', alternatives: [{ emptyDistanceKm: 0.4, legs: [leg] }] };
+    assert.equal(matchesDeviceStart(fix, route), true);
+    assert.equal(matchesDeviceStart({ ...fix, lng: 29.1 }, route), false);
+    assert.equal(matchesDeviceStart(fix, { ...route, providerUsed: 'FIXTURE' }), false);
+    assert.equal(matchesDeviceStart(fix, { ...route, alternatives: [] }), false);
+    leg.legKind = 'LOADED';
+    assert.equal(matchesDeviceStart(fix, route), false);
+  });
+
+  it('requires the assigned shift to cover the entire job', () => {
+    const listing = makeListing();
+    const run = (shiftWindow: string[]) => evaluateEligibility({
+      listing, vehicle: makeTractor(), trailer: makeTrailer(), driver: makeDriver({ shiftWindow }),
+      openTrips: [], options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG },
+    }).reasons.some(r => r.code === 'DRIVER_UNAVAILABLE');
+    assert.equal(run([listing.terms.pickup.start, listing.terms.delivery.end]), false);
+    assert.equal(run([listing.terms.pickup.start, listing.terms.pickup.end]), true);
   });
 
   it('rejects insufficient payload capacity including tractor-trailer intersection', () => {
@@ -358,6 +382,25 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
     });
     assert.equal(unauthDirect.status, 'INELIGIBLE');
     assert.ok(unauthDirect.reasons.some(r => r.code === 'UNAUTHORIZED_DIRECT_REQUEST'));
+  });
+
+  it('prioritizes equally fitting loads by exact urgency', () => {
+    const pickup = { ...makeListing().terms.pickup, start: '2026-12-15T10:00:00.001Z' };
+    assert.equal(computeUrgency(makeListing({ terms: { pickup } }), NOW_ISO).reason, 'PICKUP_SOON');
+    const candidate = (deadline: string, suffix: string) => evaluateCandidatePair({
+      listing: makeListing({ id: '40000000-0000-4000-8000-0000000000' + suffix, terms: { deadline } }),
+      vehicle: makeTractor(), trailer: makeTrailer(), driver: makeDriver(), openTrips: [],
+      options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG },
+    });
+    const later = candidate('2026-12-16T10:00:00.001Z', '11');
+    const boundary = candidate('2026-12-16T10:00:00.000Z', '12');
+    const imminent = candidate('2026-12-15T10:00:00.001Z', '13');
+    assert.equal(later.urgency.urgent, false);
+    assert.equal(boundary.urgency.urgent, true);
+    assert.equal(imminent.urgency.urgent, true);
+    assert.equal(candidate(NOW_ISO, '14').urgency.urgent, false);
+    const ranked = rankCandidates({ candidates: [later, boundary, imminent], sortBy: 'operational_fit', includeConditional: true });
+    assert.deepEqual(ranked.items.map(item => item.listing.id), [imminent, boundary, later].map(item => item.listing.id));
   });
 
   it('never allows high profit or urgency to override hard constraints', () => {
@@ -557,6 +600,19 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
     assert.equal(Number(ret.returnEconomics.incrementalProfit).toFixed(2), (revDiff - costDiff).toFixed(2));
   });
 
+  it('ranks eligible alternative trucks by their own approach and never borrows the primary position', () => {
+    const near = makeTractor({ lastKnownCity: 'Bursa' });
+    const far = makeTractor({ id: '50000000-0000-4000-8000-000000000095', lastKnownCity: 'Ankara' });
+    const unknown = makeTractor({ id: '50000000-0000-4000-8000-000000000096', lastKnownCity: 'Istanbul' });
+    const alts = findAlternativeAssets({
+      listing: makeListing(), vehicles: [unknown, far, near, makeTrailer()], drivers: [makeDriver()], openTrips: [],
+      options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, manualEmptyKm: '0',
+        manualLocation: { city: 'Lyon', country: 'FR', source: 'MANUAL' } },
+      approachFor: motor => ({ manualEmptyKm: motor === near ? '0.4' : motor === far ? '450' : undefined }),
+    });
+    assert.deepEqual(alts.map(a => [a.approachCity, a.approachKm]), [['Bursa', 0.4], ['Ankara', 450], ['Istanbul', null]]);
+  });
+
   it('marks ADR unverified as CONDITIONAL and suggests alternatives when primary vehicle fails', () => {
     const adrListing = makeListing({ terms: { adr: true } });
     const maintTractor = makeTractor({ status: 'MAINTENANCE' });
@@ -622,6 +678,12 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
       }
       if (candidate.eligibility.status === 'INELIGIBLE') {
         assert.equal(score, 0);
+      } else {
+        const weighted = b.vehicleCapacityScore * b.weights.vehicleCapacity
+          + b.timingAvailabilityScore * b.weights.timingAvailability
+          + b.locationCorridorScore * b.weights.locationCorridor
+          + b.dataCompletenessScore * b.weights.dataCompleteness;
+        assert.equal(score, Number((weighted * 100).toFixed(2)));
       }
       if (weight > 24000) {
         assert.equal(candidate.eligibility.status, 'INELIGIBLE');

@@ -195,6 +195,21 @@ test('PR-04 · 20.000 TRY teklif ve gerçekleşen gider, dört taşıma konfigü
   assert.equal(decimal(change.ratio!).mul(100).toFixed(1),'-18.3');
   assert.deepEqual(economics('20000','14610',100,20),{margin:'0.269500',profitPerKm:'53.90',
     emptyKm:'20',emptyShare:'0.200000',allocatedEmptyCost:'2922.00'});
+  const taxed = rows.map(row => ({
+    ...row,
+    details: { ...entryInput.parse(row.details), tax: row.category === 'FREIGHT' ? '4000' : row.category === 'FUEL' ? '302' : '0' },
+  }));
+  const net = ledgerTotals(taxed,'TRY',[],'NET');
+  const gross = ledgerTotals(taxed,'TRY',[],'GROSS');
+  assert.equal(net.knownRevenue.toFixed(2),'20000.00');
+  assert.equal(net.knownCosts.toFixed(2),'14610.00');
+  assert.equal(gross.knownRevenue.toFixed(2),'24000.00');
+  assert.equal(gross.knownCosts.toFixed(2),'14912.00');
+  assert.equal(gross.warnings.has('TAX_MISSING'),false);
+  const missingTax = ledgerTotals(rows,'TRY',[],'GROSS');
+  assert.ok(missingTax.warnings.has('TAX_MISSING'));
+  assert.equal(missingTax.costs.has('FUEL'),false);
+  assert.ok(missingTax.warnings.has('FREIGHT_REVENUE_MISSING'));
   line('OFFICE','4500');
   assert.ok(ledgerTotals(rows,'TRY',[],'NET').warnings.has('DUPLICATE_COST'));
   line('WAIT','50',{basis:'ESTIMATED'});

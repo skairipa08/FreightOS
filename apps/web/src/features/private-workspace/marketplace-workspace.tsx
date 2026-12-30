@@ -3,7 +3,7 @@ import { Vehicle } from './load-vehicle';
 import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { driverPageSchema, freightSchema, idSchema, marketAck, marketBooking, marketChange, marketCompany, marketConversation,
+import { carrierPerformance, driverPageSchema, freightSchema, idSchema, marketAck, marketBooking, marketBookingPage, marketChange, marketCompany, marketConversation,
   marketListing, marketMessage, marketMessageInput, marketMetrics, marketNotice, marketPage, marketQuery, marketSave,
   marketTemplate, profileView, trailerKind, vehiclePageSchema, vehicleTypeSchema } from '@freightos/contracts';
 import type { z } from 'zod';
@@ -41,7 +41,7 @@ export default function MarketplaceWorkspace({ context, view, canQuote, freightI
       {view === 'market' && <MarketplaceListings context={context} mine={false} canQuote={canQuote} timeZone={company.data.timeZone} reference={reference} />}
       {view === 'marketListings' && <MarketplaceListings context={context} mine canQuote={false} timeZone={company.data.timeZone} freightId={freightId} />}
       {view === 'marketBids' && <MarketBids context={context} timeZone={company.data.timeZone} reference={reference} />}
-      {view === 'marketJobs' && <MarketJobs context={context} timeZone={company.data.timeZone} planTrip={planTrip} reference={reference} />}
+      {view === 'marketJobs' && <MarketJobs canQuote={canQuote} key={context.organization.id + ':' + (reference ?? '')} context={context} timeZone={company.data.timeZone} planTrip={planTrip} reference={reference} />}
       {view === 'marketMessages' && <MarketMessages context={context} timeZone={company.data.timeZone} reference={reference} />}
       {view === 'marketNotices' && <MarketNotices context={context} timeZone={company.data.timeZone} />}
     </>}
@@ -384,6 +384,11 @@ function ListingDetail({ context, id, initialPanel = 'terms', initialPrefill, ti
       {panel === 'terms' && <>
           <MarketRoute context={context} row={row} />
         <p className="market-title-lane">{row.terms.originCity} → {row.terms.destinationCity}<br /><RouteSummary row={row} /></p>
+        <p>{row.terms.originCountry === row.terms.destinationCountry
+          ? tr('Yurt içi', 'Domestic', 'Inland') : tr('Uluslararası', 'International', 'International')}
+          {' · '}{row.terms.originCountry} → {row.terms.destinationCountry}
+          {row.terms.borderCrossing && <> · {tr('Planlanan sınır geçişi', 'Planned border crossing', 'Geplanter Grenzübergang')} · {row.terms.borderCrossing}</>}
+        </p>
         <p>{row.owner.name} · {row.owner.verified ? tr('Doğrulanmış', 'Verified', 'Verifiziert') : tr('Doğrulanmamış', 'Unverified', 'Nicht verifiziert')} · {status(row.status)} · v{row.version}</p>
         <p>{row.terms.description}</p>
         <dl className="finance-compact">
@@ -503,28 +508,102 @@ function MarketTemplates({ context, timeZone, close, saved }: {
   </Dialog>;
 }
 
-function MarketJobs({ context, timeZone, planTrip, reference }: {
+function BookingFeedback({ context, row }: { context: OperationContext; row: z.infer<typeof marketBooking> }) {
+  const { tr, errorText } = useMarketCopy();
+  const write = useMarketWrite(context, marketBooking);
+  if (!row.feedback) return null;
+  const { sent, received } = row.feedback;
+  const partner = row.carrier.id === context.organization.id ? row.shipper : row.carrier;
+  return <section className="market-job-section">
+    <h3>{tr('Taşıma değerlendirmesi', 'Transport feedback', 'Transportbewertung')} · {partner.name}</h3>
+    {received && <p>{tr('Aldığınız puan', 'Received rating', 'Erhaltene Bewertung')} · {received.score}/5{received.comment && ' · ' + received.comment}</p>}
+    {sent && <p role="status">{tr('Verdiğiniz puan', 'Your rating', 'Ihre Bewertung')} · {sent.score}/5{sent.comment && ' · ' + sent.comment}</p>}
+    {!sent && ['OWNER', 'ADMIN'].includes(context.organization.role) && <form onSubmit={event => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      write.mutate({ method: 'POST', path: '/bookings/' + row.id + '/feedback',
+        body: { score: Number(fields.get('score')), comment: String(fields.get('comment')).trim() || null } });
+    }}>
+      <FormField label={tr('Puan', 'Rating', 'Bewertung')}><select required name="score" defaultValue="">
+        <option value="">—</option>
+        {[1, 2, 3, 4, 5].map(score => <option key={score} value={score}>{score}/5</option>)}
+      </select></FormField>
+      <FormField label={tr('Yorum (isteğe bağlı)', 'Comment (optional)', 'Kommentar (optional)')}>
+        <textarea name="comment" maxLength={500} />
+      </FormField>
+      <p>{tr('Karşı şirket yorumunuzu görebilir. Gönderimden sonra değiştiremezsiniz.',
+        'The other company can see your comment. You cannot edit it after sending.',
+        'Die andere Firma kann Ihren Kommentar sehen. Nach dem Senden ist keine Änderung möglich.')}</p>
+      {write.error && <p role="alert">{errorText(write.error)}</p>}
+      <Button type="submit" disabled={write.isPending}>{tr('Değerlendirmeyi gönder', 'Send feedback', 'Bewertung senden')}</Button>
+    </form>}
+  </section>;
+}
+
+function CarrierPerformance({ context }: { context: OperationContext }) {
+  const { tr, locale } = useMarketCopy();
+  const [open, setOpen] = useState(false);
+  const report = useMarketQuery(context, '/bookings/performance', carrierPerformance, open);
+  const stats = report.data;
+  return <details className="private-panel" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{tr('Taşıyıcı performansımız', 'Our carrier performance', 'Unsere Transportleistung')}</summary>
+    {open && <OperationResult pending={report.isPending} error={report.error} retry={() => void report.refetch()} />}
+    {stats && <>
+      <p>{tr('Son 50 onaylı iş içindeki kayıt sayısı', 'Bookings among the last 50 confirmations', 'Buchungen unter den letzten 50 Bestätigungen')} · {stats.bookings}</p>
+      <dl className="finance-compact">
+        <div><dt>{tr('Zamanında', 'On time', 'Pünktlich')}</dt><dd>{stats.onTime}</dd></div>
+        <div><dt>{tr('Geç teslim', 'Late deliveries', 'Verspätete Lieferungen')}</dt><dd>{stats.late}</dd></div>
+        <div><dt>{tr('İptal', 'Cancelled', 'Storniert')}</dt><dd>{stats.cancelled}</dd></div>
+        <div><dt>{tr('Ortalama puan', 'Average rating', 'Durchschnittliche Bewertung')} ({stats.ratings})</dt>
+          <dd>{stats.average?.toLocaleString(locale, { maximumFractionDigits: 2 }) ?? '—'}</dd></div>
+        <div><dt>{tr('Güvenilirlik', 'Reliability', 'Zuverlässigkeit')}</dt><dd>{stats.score === null ? '—' : stats.score + '/100'}</dd></div>
+      </dl>
+      <p>{tr('Teslim ve iptaller içinde söz verilen saatte veya öncesinde teslim oranı ile 5 üzerinden alınan puanların ortalaması eşit ağırlıktadır. Puan yoksa skor hesaplanmaz.',
+        'On-time deliveries as a share of deliveries and cancellations and average ratings out of five carry equal weight. No score without ratings.',
+        'Der Anteil pünktlicher Lieferungen an Lieferungen und Stornierungen und die Durchschnittsbewertung von fünf Punkten zählen gleich viel. Kein Wert ohne Bewertung.')}</p>
+    </>}
+  </details>;
+}
+
+function MarketJobs({ context, timeZone, planTrip, reference, canQuote }: {
+  canQuote: boolean;
   context: OperationContext; timeZone: string; planTrip: (record: BookingTrip) => void; reference?: string;
 }) {
   const { tr, t, money, term, locale, status, errorText } = useMarketCopy();
   const [selected, setSelected] = useState(reference);
-  const list = useMarketQuery(context, '/bookings?limit=50', marketBooking.array(), true, true);
+  const [page, setPage] = useState(1);
+  const path = '/bookings/history?limit=50&page=' + page + (selected ? '&reference=' + encodeURIComponent(selected) : '');
+  const history = useMarketQuery(context, path, marketBookingPage, true, true);
+  const current = useMarketQuery(context, '/bookings?limit=50', marketBooking.array(), page > 1, true);
+  const plannerJobs = page === 1 ? history.data?.items : current.data;
   const write = useMarketWrite(context, marketBooking);
-  const row = list.data?.find(item => item.id === selected);
+  const row = history.data?.items.find(item => item.id === selected) ?? history.data?.focus;
   const threads = useMarketQuery(context, '/conversations?limit=50', marketConversation.array(), Boolean(row && context.demo));
   const threadId = context.demo ? threads.data?.find(item => item.listingId === row?.listingId)?.id : row?.bidId;
   const date = (value: string) => formatOperationTime(value, locale, timeZone);
   return <>
-    <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
-    {['OWNER','ADMIN'].includes(context.organization.role)&&list.data?.some(j=>j.carrier.id===context.organization.id)&&
-      <ManifestPlanner context={context} bookings={list.data} timeZone={timeZone}/>}
-    {!!list.data?.length && <div className="private-panel market-results"><OperationTable title={tr('Taşıma işleri', 'Transport jobs', 'Transportaufträge')}
-      items={list.data} fields={[
+    <OperationResult pending={history.isPending} error={history.error} retry={() => void history.refetch()} empty={history.data?.items.length === 0} />
+    {canQuote && !context.demo && <CarrierPerformance context={context} />}
+    {['OWNER','ADMIN'].includes(context.organization.role)&&plannerJobs?.some(j=>j.carrier.id===context.organization.id)&&
+      <ManifestPlanner context={context} bookings={plannerJobs} timeZone={timeZone}/>}
+    {!!history.data?.items.length && <div className="private-panel market-results"><OperationTable title={tr('Taşıma işleri', 'Transport jobs', 'Transportaufträge')}
+      items={history.data.items} fields={[
         { id: 'job', label: tr('Yük', 'Load', 'Fracht'), render: item => <Button className="secondary" onClick={() => setSelected(item.id)}>{item.listing.title}</Button> },
         { id: 'company', label: tr('Taraflar', 'Parties', 'Beteiligte'), render: item => <span>{item.shipper.name} → {item.carrier.name}</span> },
         { id: 'price', label: tr('Navlun', 'Freight rate', 'Frachtrate'), render: item => <strong className="market-cell-price">{money(item.terms.price, item.terms.currency)} · {term(item.terms.taxBasis)}</strong> },
-        { id: 'status', label: t.status, render: item => <span>{status(item.status)}</span> },
+        { id: 'status', label: t.status, render: item => <span>{status(item.status)}{item.transportStatus && ' · ' + status(item.transportStatus)}</span> },
       ]} /></div>}
+    {(page > 1 || history.data?.hasMore) && (
+      <nav aria-label={tr('Taşıma geçmişi', 'Transport history', 'Transporthistorie')} className="flex items-center gap-2">
+        <Button type="button" className="secondary" disabled={page === 1} onClick={() => { setSelected(undefined); setPage(page - 1); }}>
+          {tr('Daha yeni', 'Newer', 'Neuere')}
+        </Button>
+        <span aria-live="polite">{page}</span>
+        <Button type="button" className="secondary" disabled={!history.data?.hasMore || page >= 9999} onClick={() => { setSelected(undefined); setPage(page + 1); }}>
+          {tr('Daha eski', 'Older', 'Ältere')}
+        </Button>
+      </nav>
+    )}
     {row && <Dialog open onOpenChange={open => { if (!open && !write.isPending) setSelected(undefined); }} title={row.listing.title} drawer visibleTitle
       className="private-workspace private-dialog market-drawer" closeLabel={t.close}>
       <div className="market-job-section">
@@ -556,6 +635,7 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
           [row.privateTerms.originAddress, row.privateTerms.destinationAddress, row.privateTerms.contact].filter(Boolean).join(' · ') || '—'}</dd></div>}
         </dl>
       </div>
+      <BookingFeedback key={row.id} row={row} context={context} />
       <div className="market-job-section">
         <h3>{tr('Onay geçmişi', 'Confirmation history', 'Bestätigungsverlauf')}</h3>
         <dl className="finance-compact">

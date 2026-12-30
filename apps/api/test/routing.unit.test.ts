@@ -9,7 +9,7 @@ import {
   ProviderExecutor,
   PtvRoutingAdapter,
   QuotaTracker,
-  TruckRoutingEngine,
+  TruckRoutingEngine, localGatewayEndpoint, unverifiedOsmWarning,
   buildHereTruckRouteParams,
   buildPtvTruckRouteParams,
   buildRouteCacheKey,
@@ -369,6 +369,22 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
     assert.equal(mucLyon.alternatives.length, 3);
     const fps = new Set(mucLyon.alternatives.map(a => a.geometryFingerprint));
     assert.equal(fps.size, 3);
+    for (const alternative of mucLyon.alternatives) {
+      const economics = alternative.economicSummary;
+      assert.ok(economics);
+      assert.equal(Number(economics.revenue), 2200);
+      assert.ok(Number(economics.fuelLitres) > 0);
+      assert.ok(Math.abs(Number(economics.fuelCost) - Number(economics.fuelLitres) * 1.5) <= 0.01);
+      if (alternative.alternativeId === 'fix-muc-lys-short') {
+        assert.equal(economics.comparable, false);
+        assert.equal(economics.totalCost, null);
+        assert.equal(economics.profit, null);
+        continue;
+      }
+      assert.equal(economics.comparable, true);
+      assert.ok(Number(economics.totalCost) > Number(economics.fuelCost));
+      assert.ok(Math.abs(Number(economics.profit) + Number(economics.totalCost) - 2200) <= 0.01);
+    }
 
     const shortest = mucLyon.alternatives.find(a => a.objectivesMatched.includes('SHORTEST'))!;
     const cheapest = mucLyon.alternatives.find(a => a.objectivesMatched.includes('LOWEST_ECONOMIC_COST'))!;
@@ -786,7 +802,10 @@ test('Sprint 09 · Routing, Toll Engine & CPIE Integration Unit Tests (R01–R27
 if (process.env.MARMARA_LOCAL_TEST === '1') {
   test('Marmara · real local truck network, empty leg, toll and partial coverage', async () => {
     const engine = new TruckRoutingEngine({
-      adapters: [new CustomRoutingAdapter({ baseUrl: 'http://127.0.0.1:8077', allowInsecureLoopback: true })],
+      adapters: [new CustomRoutingAdapter({
+        baseUrl: process.env.VALHALLA_PORT === '18077' ? 'http://127.0.0.1:18077' : 'http://127.0.0.1:8077',
+        allowInsecureLoopback: true,
+      })],
       primaryProvider: 'CUSTOM',
       executor: new ProviderExecutor({ timeoutMs: 15000, maxRetries: 0, baseBackoffMs: 5 }),
       quota: new QuotaTracker(100), cache: new InMemoryRouteCache(),
@@ -805,6 +824,11 @@ if (process.env.MARMARA_LOCAL_TEST === '1') {
       assert.ok(result.alternatives.length > 0);
       for (const alt of result.alternatives) {
         assert.ok(alt.emptyDistanceKm > 0 && alt.loadedDistanceKm > 0);
+        assert.ok(alt.totalCalendarMinutes >= alt.totalDrivingMinutes);
+        assert.ok(alt.economicSummary);
+        assert.equal(alt.statusMatrix?.routeAccuracy, 'UNAVAILABLE');
+        assert.ok(Number(alt.economicSummary.fuelLitres) > 0);
+        assert.equal(alt.economicSummary.profit, null);
         assert.ok(alt.legs.every(leg => leg.geometry.length > 2));
         assert.notEqual(alt.routeConfidence, 'VERIFIED_TRUCK_ROUTE');
         assert.equal(alt.tollSummary.completeTotalAmount, null);
@@ -891,6 +915,32 @@ test('RE-02 enforces coincident zero-distance legs and flags incomplete economic
   // Genuine coincident verified zero-distance leg may bypass legCovered
   const [coincident] = deduplicateAndTagAlternatives([{ ...verifiedBase, legs: [exactLeg] }], ['FASTEST']);
   assert.equal(coincident!.isRecommended, true);
+  assert.ok(coincident!.driverCompliance);
+  const lateRoute: RouteAlternative = {
+    ...coincident!,
+    driverCompliance: {
+      ...coincident!.driverCompliance,
+      historyKnown: true, complianceStatus: 'NON_COMPLIANT_WINDOW',
+      deliveryWindow: {
+        estimatedArrivalUtc: '2026-12-15T09:01:00Z', promisedByUtc: '2026-12-15T09:00:00Z',
+        status: 'MISSES_WINDOW', slackMinutes: -1,
+      },
+    },
+  };
+  for (const viewer of [false, true]) {
+    const [late] = deduplicateAndTagAlternatives([lateRoute], ['FASTEST'], viewer);
+    assert.equal(late!.isRecommended, false);
+    assert.ok(!late!.warnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE'));
+    const [unverified] = deduplicateAndTagAlternatives([{
+      ...lateRoute,
+      driverCompliance: {
+        ...lateRoute.driverCompliance!, historyKnown: false, complianceStatus: 'UNVERIFIED_MISSING_DRIVER_HISTORY',
+        deliveryWindow: { ...lateRoute.driverCompliance!.deliveryWindow, status: 'UNVERIFIED_MISSING_HISTORY' },
+      },
+    }], ['FASTEST'], viewer);
+    assert.equal(unverified!.isRecommended, false);
+    assert.equal(unverified!.driverCompliance?.deliveryWindow.status, 'UNVERIFIED_MISSING_HISTORY');
+  }
 
   // Distinct coordinates with distanceKm=0 MUST NOT bypass legCovered even when claiming full verified coverage
   const nonCoincidentLeg = {
@@ -939,4 +989,19 @@ test('RE-02 enforces coincident zero-distance legs and flags incomplete economic
   const [incomplete] = deduplicateAndTagAlternatives([incompleteEconAlt], ['FASTEST', 'LOWEST_ECONOMIC_COST']);
   assert.ok(!incomplete!.objectivesMatched.includes('LOWEST_ECONOMIC_COST'));
   assert.ok(incomplete!.warnings.includes('ECONOMIC_RANKING_UNAVAILABLE_INCOMPLETE_COST'));
+});
+
+test('local progress is restricted to known gateways and regional OSM stays unverified', () => {
+  const pilot = 'http://127.0.0.1:18077';
+  assert.equal(localGatewayEndpoint(pilot, '/progress', false)?.href, pilot + '/progress');
+  assert.equal(localGatewayEndpoint(pilot, '/progress', true), null);
+  assert.equal(localGatewayEndpoint(pilot, '/tomtom', false), null);
+  assert.equal(localGatewayEndpoint('http://127.0.0.1:8077', '/tomtom', true), null);
+  for (const base of [undefined, pilot + '@example.org', pilot + '/other', 'http://127.0.0.1:3000']) {
+    assert.equal(localGatewayEndpoint(base, '/progress', false), null);
+  }
+  for (const warning of ['MARMARA_OSM_UNVERIFIED', 'VALHALLA_OSM_TURKEY_UNVERIFIED']) {
+    assert.equal(unverifiedOsmWarning([warning]), warning);
+  }
+  assert.equal(unverifiedOsmWarning(['CUSTOM_PROVENANCE_UNVERIFIED']), undefined);
 });

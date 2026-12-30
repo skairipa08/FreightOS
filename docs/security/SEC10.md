@@ -4,6 +4,10 @@ Base #82 `2403582f339d62b80ce1694ba40a04fcbc74e0eb`. Code `e61d4f2ce44e2a143fceb
 
 ## Triage
 
+Within a 60-second window, five access denials for one actor or three refund/reversal attempts for one actor in one organization trigger a review ticket in the private log. Denials before membership resolution use a separate actor-only counter. Payment signals require a resolved organization. Correlation keys stay in process memory with a maximum of 4,096 entries. The existing global alerts remain independent.
+
+For REPEATED_DENIAL and PAYMENT_ADJUSTMENTS, match the request ID against the authorized audit trail and confirm the committed outcome before taking action. These signals neither establish fraud nor suspend an account.
+
 Is a user losing access, is a privileged or financial change unexpected, or is quarantine failing? Filter the private JSON stream by security.alert and category, then join security.observed by server requestId and time to authorized audit records. Observations can precede rollback. Verify committed state with a scoped incident operator before attributing actions. Do not forward raw records, scan details or identifiers to tickets. Open a redacted incident with UTC interval, category, count, environment and evidence custodian.
 
 Per process, one alert per category per 60 seconds, fixed one-minute counting windows. Proposed synthetic defaults favor single high-impact events and bursts for ordinary actions. They count observations including export lifecycle stages, not distinct people or completed operations. No automated lockouts. Counters reset on restart.

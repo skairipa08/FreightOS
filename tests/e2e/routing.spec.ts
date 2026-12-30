@@ -19,6 +19,25 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
+test('delivery deadline uses calendar arrival and preserves missing-history uncertainty', async ({ page }) => {
+  await page.goto('/app/routes');
+  await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true');
+  await page.locator('.route-time-env-panel summary').first().click();
+  const deadline = page.getByLabel('Promised delivery (UTC)', { exact: true });
+  await deadline.fill('2026-12-15T08:01');
+  const calculate = page.getByRole('button', { name: 'Calculate truck route', exact: true });
+  await calculate.click();
+  const first = page.locator('.route-alt-card').first();
+  await expect(first).toContainText('Unverified (Missing history)');
+  await expect(first).toContainText(/ETA .* UTC · Deadline .* UTC/);
+  await page.getByLabel('Driver tachograph history verified').check();
+  await calculate.click();
+  await expect(first).toContainText('Misses delivery window');
+  await deadline.fill('2026-12-23T08:00');
+  await calculate.click();
+  await expect(first).toContainText('Meets delivery window');
+});
+
 test('Sprint 09 · Truck-aware routing, map alternatives, tolls, CPIE transfer, ambiguity, TR/EN/DE & accessibility (R30–R33)', async ({
   page,
 }) => {

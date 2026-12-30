@@ -735,7 +735,10 @@ function legCovered(leg: RouteLeg): boolean {
 
 // Feasibility, routing evidence and CPIE scope are independent. Viewer checks must never read prices.
 export function routeEvidence(alt: RouteAlternative) {
+  const delivery = alt.driverCompliance?.deliveryWindow;
   const feasible = alt.restrictions.violations.length === 0
+    && delivery?.status !== 'MISSES_WINDOW'
+    && !(delivery?.slackMinutes != null && delivery.slackMinutes < 0)
     && !alt.warnings.includes('ROUTE_INELIGIBLE_BLOCKING_CLOSURE');
   const covered = alt.routeConfidence === 'VERIFIED_TRUCK_ROUTE'
     && alt.restrictions.vehicleRestrictionsChecked && completeTolls(alt.tollSummary)

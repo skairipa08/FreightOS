@@ -107,6 +107,8 @@ GET	/api/v1/marketplace/access	MarketplaceController.profile	SessionGuard+Organi
 GET	/api/v1/marketplace/bids	MarketplaceController.myBids	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/marketplace/bids/:id	MarketplaceController.bidDetail	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/marketplace/bookings	MarketplaceController.jobs	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
+GET	/api/v1/marketplace/bookings/history	MarketplaceController.history	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
+GET	/api/v1/marketplace/bookings/performance	MarketplaceController.performance	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/marketplace/carriers	MarketplaceExtrasController.carriers	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/marketplace/conversations	MarketplaceExtrasController.conversations	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/marketplace/conversations/:id/messages	MarketplaceExtrasController.messages	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
@@ -153,6 +155,7 @@ GET	/api/v1/trips/:id	TripController.get	SessionGuard+OrganizationGuard	read	liv
 GET	/api/v1/trips/:id/location	TripController.position	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/trips/:tripId/epod	EpodController.list	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/trips/context	TripController.context	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
+GET	/api/v1/trips/fleet-report	TripController.fleetReport	SessionGuard+OrganizationGuard	fleet-manage	live-membership	allow	allow	deny	deny	deny	deny
 GET	/api/v1/trips/overview	TripController.overview	SessionGuard+OrganizationGuard	read	live-membership	allow	allow	allow	allow	deny	allow
 GET	/api/v1/trust/policies	TrustPoliciesController.account	SessionGuard+OrganizationGuard	trust-self	live-membership	allow	allow	allow	allow	allow	allow
 GET	/api/v1/trust/policies/admin	TrustPoliciesController.drafts	SessionGuard+OrganizationGuard	team	live-membership	allow	allow	deny	deny	deny	deny
@@ -304,6 +307,7 @@ POST	/api/v1/manifests/:id/reorder	ManifestController.reorder	SessionGuard+Organ
 POST	/api/v1/manifests/:id/roads	ManifestController.roads	SessionGuard+OrganizationGuard	marketplace-book	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/marketplace/bids/:id/revisions	MarketplaceController.revise	SessionGuard+OrganizationGuard	marketplace-write	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/marketplace/bids/:id/select	MarketplaceController.select	SessionGuard+OrganizationGuard	marketplace-book	live-membership	allow	allow	deny	deny	deny	deny
+POST	/api/v1/marketplace/bookings/:id/feedback	MarketplaceController.rate	SessionGuard+OrganizationGuard	marketplace-book	live-membership	allow	allow	deny	deny	deny	deny
 POST	/api/v1/marketplace/conversations/:id/messages	MarketplaceExtrasController.send	SessionGuard+OrganizationGuard	marketplace-write	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/marketplace/listings	MarketplaceController.create	SessionGuard+OrganizationGuard	marketplace-write	live-membership	allow	allow	allow	deny	deny	deny
 POST	/api/v1/marketplace/listings/:id/bids	MarketplaceController.bid	SessionGuard+OrganizationGuard	marketplace-write	live-membership	allow	allow	allow	deny	deny	deny

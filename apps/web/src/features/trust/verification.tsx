@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { DualApproval } from '@/features/accounts/trust-security';
 import { request } from '@/features/private-workspace/api-client';
+import { checkedScope, reviewChecks, type ReviewKind } from './review-checks';
 import './policies.css';
 
 const endpoint = '/trust/verification';
@@ -39,10 +40,14 @@ function ReviewForm({ organizationId, item, refresh }: {
   const [expiry, setExpiry] = useState('');
   const [level, setLevel] = useState(0);
   const [status, setStatus] = useState('');
+  const [kind, setKind] = useState<ReviewKind>('shipper');
+  const [checked, setChecked] = useState<string[]>([]);
   const approve = status === 'APPROVED';
+  const profile: ReviewKind | undefined = level >= 4 ? 'carrier' : level === 3 ? 'shipper' : level === 1 && kind === 'driver' ? 'driver' : undefined;
+  const checklist = approve && profile;
   const input = {
     subjectId: item.subjectId, revision: (item.review?.revision ?? 0) + 1,
-    level, status, scope: scope.trim(), evidenceRef: evidence.trim(),
+    level, status, scope: checklist ? checkedScope(checklist, checked) : scope.trim(), evidenceRef: evidence.trim(),
     expiresAt: approve && expiry ? new Date(expiry + 'T00:00:00Z').toISOString() : null,
   };
   const save = useMutation({
@@ -53,9 +58,9 @@ function ReviewForm({ organizationId, item, refresh }: {
   return <>
     <Result row={item.review} />
     {item.evidenceRef && <p>Son kanıt referansı · {item.evidenceRef}</p>}
-    <form onSubmit={event => { event.preventDefault(); save.mutate(); }}>
+    <form onSubmit={event => { event.preventDefault(); if (ready && !save.isPending) save.mutate(); }}>
       <label>İncelenen seviye
-        <select value={level} onChange={e => setLevel(Number(e.target.value))}>
+        <select value={level} onChange={e => { setLevel(Number(e.target.value)); setChecked([]); }}>
           {labels.map((label, i) => <option key={i} value={i}>{i} · {label}</option>)}
         </select>
       </label>
@@ -65,9 +70,20 @@ function ReviewForm({ organizationId, item, refresh }: {
           {Object.entries(states).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </label>
-      <label>Kapsam (hesap sahibine gösterilir)
+      {approve && level === 1 && <label><input type="checkbox" checked={kind === 'driver'}
+        onChange={e => { setKind(e.target.checked ? 'driver' : 'shipper'); setChecked([]); }} />
+        Sürücü belgelerini incele (şirket yetkisi vermez)</label>}
+      {checklist ? <fieldset>
+        <legend>{reviewChecks[checklist][0]} · Belge kontrolü</legend>
+        {reviewChecks[checklist].slice(1).map(check => <label key={check}>
+          <input type="checkbox" required checked={checked.includes(check)}
+            onChange={e => setChecked(e.target.checked ? [...checked, check] : checked.filter(value => value !== check))} />
+          {check}
+        </label>)}
+        <small>Her kaydı kanıtla karşılaştırın. İşaretlenen kapsam hesap sahibine gösterilir.</small>
+      </fieldset> : <label>Kapsam (hesap sahibine gösterilir)
         <input required minLength={3} maxLength={180} value={scope} onChange={e => setScope(e.target.value)} />
-      </label>
+      </label>}
       <label>Kanıt referansı (kişisel veri girmeyin)
         <input required minLength={3} maxLength={100} value={evidence} onChange={e => setEvidence(e.target.value)} />
       </label>

@@ -38,7 +38,7 @@ export function evaluateLocation(params: {
   if (options.manualEmptyKm !== undefined) {
     const parsed = Number(options.manualEmptyKm);
     if (Number.isFinite(parsed) && parsed >= 0) {
-      emptyKm = Math.round(parsed);
+      emptyKm = options.distanceSource === 'PROVIDER_TRUCK_ROUTE' ? parsed : Math.round(parsed);
       emptyKmExplicitZero = parsed === 0;
       distanceKind = options.distanceSource ?? 'USER_PROVIDED';
     }

@@ -881,7 +881,8 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
         warnings: [],
       };
     },
-    async calculateTruckLeg() {
+    async calculateTruckLeg({ origin }) {
+      const approach = origin.city === 'Izmir';
       return {
         providerId: 'CUSTOM',
         providerVersion: 'return-test-1.0',
@@ -893,13 +894,13 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
             objectiveHint: 'FASTEST',
             distanceKm: 120,
             drivingMinutes: 120,
-            geometry: [[41.01, 28.80], [41.02, 28.95], [41.00, 29.15]],
+            geometry: approach ? [[38.42, 27.14], [39.92, 32.85]] : [[41.01, 28.80], [41.02, 28.95], [41.00, 29.15]],
             countryStats: [
               { countryCode: 'TR', distanceKm: 120, tollRoadKm: 0, freeRoadKm: 120, unknownTollKm: 0, explicitlyVerifiedFree: true },
             ],
             segments: [
               {
-                segmentId: 'seg-ist-ank',
+                segmentId: approach ? 'seg-izm-ank' : 'seg-ist-ank',
                 sequence: 0,
                 countryCode: 'TR',
                 roadName: 'O-4',
@@ -960,6 +961,50 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
   });
   assert.equal(incomplete.comparable, false);
   assert.equal(incomplete.status, 'PARTIAL');
+  const checkDeadline = async (engine: TruckRoutingEngine, embedded: boolean, includeTraffic = true) => {
+    const result = await engine.calculateRoutes({
+      pickupLocation: req.outboundPickupLocation, deliveryLocation: req.outboundDeliveryLocation,
+      departureAt: req.outboundDepartureAt, promisedDeliveryAt: '2026-12-20T11:00:00Z', includeTraffic,
+      waypoints: [], payloadKg: req.outboundPayloadKg, currency: 'TRY', objectives: ['FASTEST'],
+      avoidTolls: false, avoidFerry: false, avoidCountries: [], existingVignettes: [],
+      allowFallbackProvider: false, exchange: [], variableOnly: false, persistSnapshot: false,
+      driverState: driverInitialStateInputSchema.parse({
+        regime: 'EU_561_2006', regimeSelected: true, historyKnown: true,
+        multiManning: false, fortnightlyDrivingUsedMinutes: 0, lastWeeklyRestWasReduced: false,
+      }),
+    }, { vehicleAsset: checkedTruck, tenantId: 't1', nowIso: req.outboundDepartureAt,
+      finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: liveCtx });
+    const alt = result.alternatives[0]!;
+    const window = alt.driverCompliance!.deliveryWindow;
+    const delayed = !embedded && includeTraffic;
+    assert.equal(window.status, delayed ? 'MISSES_WINDOW' : 'MEETS_WINDOW');
+    assert.equal(alt.legs.at(-1)!.arrivalAt, window.estimatedArrivalUtc);
+    assert.equal(alt.legs.at(-1)!.deliveryFeasibilityStatus, delayed ? 'MISSES_WINDOW_VERIFIED' : 'MEETS_WINDOW_VERIFIED');
+    assert.equal(alt.totalCalendarMinutes, 120 + (alt.dynamicContext?.trafficAdditionalDelayMinutes ?? 0));
+    assert.equal(Date.parse(window.estimatedArrivalUtc), Date.parse(req.outboundDepartureAt) + alt.totalCalendarMinutes * 60000);
+    if (delayed) assert.equal(alt.isRecommended, false);
+    else assert.equal(alt.totalCalendarMinutes, 120);
+  };
+  await checkDeadline(nonEmbEngine, false);
+  await checkDeadline(nonEmbEngine, false, false);
+  const timed = (nowIso: string) => nonEmbEngine.calculateRoutes({
+    vehicleStartLocation: { kind: 'CITY_COUNTRY', city: 'Izmir', country: 'TR' },
+    pickupLocation: req.returnPickupLocation, deliveryLocation: req.returnDeliveryLocation,
+    departureAt: req.outboundDepartureAt, waypoints: [], payloadKg: req.outboundPayloadKg,
+    currency: 'TRY', objectives: ['FASTEST'], avoidTolls: false, avoidFerry: false,
+    avoidCountries: [], existingVignettes: [], allowFallbackProvider: false,
+    exchange: [], variableOnly: false, persistSnapshot: false,
+  }, { vehicleAsset: checkedTruck, tenantId: 't1', nowIso, finance: makeFinanceCtx(),
+    dailyBudget: 100, liveDynamicContext: { ...liveCtx, ibbObservedAtIso: '2026-12-20T08:16:00Z' } });
+  const fresh = await timed('2026-12-20T09:00:00Z');
+  const legs = fresh.alternatives[0]!.legs;
+  assert.equal(legs[0]!.calendarDurationMinutes, 120);
+  assert.ok(legs[1]!.calendarDurationMinutes > 120);
+  assert.equal(legs[0]!.arrivalAt, legs[1]!.departureAt);
+  assert.equal((await timed('2026-12-20T09:00:01Z')).cacheHit, true);
+  const expired = await timed('2026-12-20T09:01:01Z');
+  assert.equal(expired.cacheHit, false);
+  assert.equal(expired.alternatives[0]!.legs[1]!.calendarDurationMinutes, 120);
   const baseRes = await nonEmbEngine.compareReturnLoads(req, { vehicleAsset: checkedTruck, tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: null });
   const liveRes = await nonEmbEngine.compareReturnLoads(req, { vehicleAsset: checkedTruck, tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: liveCtx });
 
@@ -979,6 +1024,7 @@ test('MAIN-CONSOLIDATION: compareReturnLoads applies liveDynamicContext and prev
   });
   const embRes = await embEngine.compareReturnLoads(req, { vehicleAsset: checkedTruck, tenantId: 't1', nowIso: '2026-12-20T09:00:00Z', finance: makeFinanceCtx(), dailyBudget: 100, liveDynamicContext: liveCtx });
   assert.equal(embRes.status, 'OK');
+  await checkDeadline(embEngine, true);
   assert.ok(embRes.warnings.includes('DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED'));
   assert.equal(embRes.warnings.some((w) => w.startsWith('DYNAMIC_TRAFFIC_PROXY:')), false);
 });

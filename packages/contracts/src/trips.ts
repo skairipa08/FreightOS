@@ -15,6 +15,26 @@ export const locationUpdate = z.strictObject({ session: z.uuid(), fix: gpsFix.nu
 export const tripProgress = z.object({ onRoute: z.boolean(), trafficDelay: z.number().int().nonnegative().optional(), remainingMinutes: z.number().int().nonnegative().optional() });
 export const tripLocation = z.object({ canShare: z.boolean(), fix: tripGpsFix.nullable(), progress: tripProgress.nullable() });
 export type LocationUpdate = z.infer<typeof locationUpdate>;
+
+export const tripZone = z.strictObject({
+  north: z.number().min(-90).max(90), south: z.number().min(-90).max(90),
+  west: z.number().min(-180).max(180), east: z.number().min(-180).max(180),
+}).refine(z => z.south < z.north && z.west < z.east);
+
+/** Pilot screen only. Not a navigation result or a driver-hours forecast. */
+export function tripSignals(view: z.infer<typeof tripLocation>, deadline: string, now: number, zone?: z.infer<typeof tripZone>) {
+  const { fix, progress } = view;
+  if (!fix) return null;
+  const at = Date.parse(fix.recordedAt);
+  if (!Number.isFinite(now - at) || now < at || now - at >= 90000) return null;
+  const inside = zone ? fix.lat >= zone.south && fix.lat <= zone.north && fix.lng >= zone.west && fix.lng <= zone.east : null;
+  const minutes = progress?.remainingMinutes;
+  const arrival = minutes === undefined ? null : at + minutes * 60000;
+  const eta = arrival !== null && Number.isFinite(new Date(arrival).getTime()) ? arrival : null;
+  return { inside, eta, offRoute: progress?.onRoute === false,
+    approaching: eta !== null && eta > now && eta - now <= 30 * 60000,
+    late: eta !== null && eta > Date.parse(deadline) };
+}
 const km = z.number().int().min(0).max(20_000_000);
 const assignment = z.strictObject({
   freightId: idSchema,
@@ -102,6 +122,18 @@ export const operationsActionSummarySchema = z.object({
   expiringSoonDocuments: z.number().int().nonnegative(),
   pendingMarketInboundBids: z.number().int().nonnegative(),
   pendingMarketBookings: z.number().int().nonnegative(),
+});
+
+export const fleetReportSchema = z.object({
+  organizationId: z.uuid(),
+  from: z.iso.datetime(),
+  until: z.iso.datetime(),
+  lanes: z.array(z.object({
+    originCity: z.string(), originCountry: z.string(), destinationCity: z.string(), destinationCountry: z.string(),
+    currency: z.string(), bookings: z.int(), nextWeek: z.number().nullable(), suggestedRate: z.string().nullable(),
+    maxWeightKg: z.int(), availablePayloadKg: z.int().nullable(),
+  })),
+  drivers: z.array(z.object({ driverId: z.uuid(), driverName: z.string(), completed: z.int(), onTime: z.int() })),
 });
 
 export const operationsOverviewSchema = z.object({

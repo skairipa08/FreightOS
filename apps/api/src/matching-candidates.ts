@@ -345,6 +345,7 @@ export class CandidateFinder {
         lastName: row.lastName,
         status: row.status,
         archivedAt: row.archivedAt?.toISOString() ?? null,
+        shiftWindow: row.shiftWindow,
         licenseClass: row.licenseClass,
         licenseExpires: row.licenseExpires?.toISOString().slice(0, 10) ?? null,
         ...(adrDocs.hasAny ? {

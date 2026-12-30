@@ -57,6 +57,7 @@ export function MarketListingEditor({ initial, freight, timeZone, recipients, ti
     const parsed = marketTerms.safeParse({
       title: value('title'), originCountry: value('originCountry').toUpperCase(), originCity: value('originCity'),
       destinationCountry: value('destinationCountry').toUpperCase(), destinationCity: value('destinationCity'),
+      ...(value('borderCrossing').trim() && { borderCrossing: value('borderCrossing') }),
       pickup: { start: instant('pickupStart'), end: instant('pickupEnd') }, delivery: { start: instant('deliveryStart'), end: instant('deliveryEnd') },
       shipment:readCargo(form,start.shipment),
       weightKg: number('weightKg'), volumeM3: number('volumeM3'), pallets: number('pallets'), temperatureC: number('temperatureC'),
@@ -115,6 +116,7 @@ export function MarketListingEditor({ initial, freight, timeZone, recipients, ti
       <RegionalField name="country" fieldName="destinationCountry" label={tr('Varış ülkesi', 'Destination country', 'Zielland')}
         initial={start.destinationCountry ?? freight?.destinationCountry ?? ''} optional={step !== 0} />
       {field('destinationCity', tr('Varış şehri', 'Destination city', 'Zielort'), start.destinationCity ?? freight?.destinationCity, { required: step === 0, maxLength: 120 })}
+      {field('borderCrossing', tr('Planlanan sınır geçişi (ilanda görünür)', 'Planned border crossing (visible in listing)', 'Geplanter Grenzübergang (im Inserat sichtbar)'), start.borderCrossing, { maxLength: 120 })}
       {date('pickupStart', tr('Yükleme başlangıcı', 'Pickup from', 'Abholung ab'), start.pickup?.start)}
       {date('pickupEnd', tr('Yükleme bitişi', 'Pickup until', 'Abholung bis'), start.pickup?.end)}
       {date('deliveryStart', tr('Teslim başlangıcı', 'Delivery from', 'Zustellung ab'), start.delivery?.start)}

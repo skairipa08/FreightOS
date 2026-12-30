@@ -182,7 +182,7 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
             </div>
             <p className="finance-meta">
               {docAlertCount > 0
-                ? `${summary?.quarantinedDocuments ?? 0} ${tr('karantina', 'quarantined', 'Quarantäne')} · ${summary?.unverifiedDocuments ?? 0} ${tr('onaysız', 'unverified', 'ungeprüft')} · ${summary?.expiringSoonDocuments ?? 0} ${tr('süresi yaklaşan', 'expiring', 'ablaufend')}`
+                ? `${summary?.quarantinedDocuments ?? 0} ${tr('karantina', 'quarantined', 'Quarantäne')} · ${summary?.unverifiedDocuments ?? 0} ${tr('onaysız', 'unverified', 'ungeprüft')} · ${summary?.expiringSoonDocuments ?? 0} ${tr('süresi geçmiş veya 30 gün içinde dolacak', 'expired or due within 30 days', 'abgelaufen oder innerhalb von 30 Tagen fällig')}`
                 : tr('Açık belge uyarısı yok', 'No open document alerts', 'Keine offenen Dokumentenwarnungen')}
             </p>
             {openDocuments && <Button className="secondary" onClick={openDocuments}>{tr('Belgeler', 'Documents', 'Dokumente')}</Button>}

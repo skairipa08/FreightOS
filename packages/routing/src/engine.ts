@@ -58,6 +58,7 @@ import {
   type RoadClosureEventInput,
 } from './ld05-dynamic-intelligence';
 import {
+  unverifiedOsmWarning,
   areSameCityDifferentAddresses,
   buildRouteCacheKey,
   computeEffectiveCacheTtlSeconds,
@@ -670,6 +671,7 @@ export class TruckRoutingEngine {
    */
   private async evaluateAlternativeDynamicTimeline(params: {
     builtLegs: RouteLeg[];
+    liveCtx?: LiveDynamicContext | null;
     request: RouteCalculateRequest;
     capability: ProviderCapability;
     departureIso: string;
@@ -683,6 +685,7 @@ export class TruckRoutingEngine {
     onBillableCall?: (rec: BillingAttemptRecord) => void | Promise<void>;
   }): Promise<{
     legs: RouteLeg[];
+    liveTraffic?: { istShare: ReturnType<typeof computeIstanbulRouteShare>; trafficEval: ReturnType<typeof evaluateTurkishTrafficDelay> };
     combinedToll: TollSummary;
     trafficSummary: TrafficSummary;
     weatherSummary: WeatherSummary;
@@ -726,7 +729,7 @@ export class TruckRoutingEngine {
       nowUtc: nowIso,
       quoteAsOfUtc: request.quoteAsOfUtc,
     });
-    let trafficSummary: TrafficSummary = {
+    const initialTraffic: TrafficSummary = {
       coverageStatus: 'UNAVAILABLE',
       mode: 'UNAVAILABLE',
       totalDelayMinutes: null,
@@ -736,6 +739,8 @@ export class TruckRoutingEngine {
       provenance: fallbackTraffic.provenance,
     };
 
+    let trafficSummary = initialTraffic;
+    let liveTraffic;
     const unconfiguredWxProvider = new OpenMeteoWeatherAdapter();
     let weatherSummary: WeatherSummary = {
       coverageStatus: 'UNAVAILABLE',
@@ -916,10 +921,11 @@ export class TruckRoutingEngine {
 
     for (let iter = 1; iter <= maxIterations; iter += 1) {
       iterationsRun = iter;
+      trafficSummary = initialTraffic;
       const flatSegs = workingLegs.flatMap(l => l.segments);
 
       // 1) Traffic assessment (only on iter === 1 unless ETA hour shifts significantly)
-      let segTrafficDelayMap = new Map<string, { addl: number; incDelay: number; source: RouteSegment['trafficDelaySource']; cov: 'FULL' | 'PARTIAL' | 'UNAVAILABLE' }>();
+      const segTrafficDelayMap = new Map<string, { addl: number; incDelay: number; source: RouteSegment['trafficDelaySource']; cov: 'FULL' | 'PARTIAL' | 'UNAVAILABLE' }>();
       if (request.includeTraffic !== false && this.trafficProvider.providerId !== 'NONE') {
         const trafficRes = await this.trafficProvider.getTrafficForSegments({
           segments: flatSegs.map(s => ({
@@ -966,6 +972,63 @@ export class TruckRoutingEngine {
             valueKind: 'ESTIMATED', assumption: 'Historical road cell estimates, no direction or vehicle classification' } };
       }
 
+      // Apply the scoped delay once per iteration, before computing waits, rest and time-dependent costs.
+      const liveCtx = params.liveCtx;
+      if (liveCtx) {
+        const combinedGeom = builtLegs.flatMap(l => l.geometry);
+        const totalDistanceKm = Number(builtLegs.reduce((sum, leg) => sum + leg.distanceKm, 0).toFixed(2));
+        const totalDrivingMinutes = flatSegs.reduce((sum, seg) => sum + seg.drivingMinutes, 0);
+        const nowMs = Date.parse(nowIso);
+        const istShare = computeIstanbulRouteShare(combinedGeom, totalDistanceKm, totalDrivingMinutes);
+        const depMs = Date.parse(departureIso);
+        const departureHoursAhead = Number.isFinite(depMs) ? Math.max(0, (depMs - nowMs) / 3_600_000) : 0;
+        const localIso = formatLocalIsoInTimeZone(departureIso, 'Europe/Istanbul');
+        const localHour = Number(localIso.slice(11, 13));
+        const depDay = new Date(Number.isFinite(depMs) ? depMs : nowMs).getUTCDay();
+        const isWeekend = depDay === 0 || depDay === 6;
+        const ibbObsMs = liveCtx.ibbObservedAtIso ? Date.parse(liveCtx.ibbObservedAtIso) : NaN;
+        const liveIndexAgeMinutes = Number.isFinite(ibbObsMs) && ibbObsMs <= nowMs ? (nowMs - ibbObsMs) / 60_000 : null;
+
+        const embedded = flatSegs.some(s => s.trafficDelayIncludedInEta);
+        const alreadyEmbeddedInEta = trafficSummary.includedInProviderEta || embedded;
+        if (embedded && !trafficSummary.includedInProviderEta) {
+          const minutes = flatSegs.reduce((sum, s) => sum + (s.trafficDelayIncludedInEta ? s.trafficDelayMinutesIncluded : 0), 0);
+          trafficSummary = { ...trafficSummary, includedInProviderEta: true,
+            totalDelayMinutes: Math.max(trafficSummary.totalDelayMinutes ?? 0, minutes), additionalDelayMinutes: 0 };
+        }
+        // Segment endpoints can both lie outside Istanbul on a through route.
+        // In that case use the first Turkish segment of the affected leg.
+        const affected = istShare.touchesIstanbul ? workingLegs.find(leg =>
+          computeIstanbulRouteShare(leg.geometry, leg.distanceKm, leg.drivingMinutes).touchesIstanbul) : undefined;
+        const localSegments = affected?.segments.filter(s => s.countryCode === 'TR' && s.drivingMinutes > 0);
+        const first = localSegments?.find(s => s.startCoord && s.endCoord &&
+          computeIstanbulRouteShare([s.startCoord, s.endCoord], s.distanceKm, s.drivingMinutes).touchesIstanbul)
+          ?? localSegments?.[0];
+        const trafficEval = evaluateTurkishTrafficDelay({
+          baseDrivingMinutes: request.includeTraffic === false ? 0 : totalDrivingMinutes,
+          scopedDrivingMinutes: istShare.istanbulEstimatedMinutes,
+          alreadyEmbeddedInEta,
+          liveTrafficIndex: first && liveIndexAgeMinutes !== null ? (liveCtx.ibbLiveTrafficIndex ?? null) : null,
+          liveIndexAgeMinutes,
+          localHour,
+          isWeekend,
+          departureHoursAhead,
+        });
+
+        liveTraffic = { istShare, trafficEval };
+        if (first && !trafficEval.doubleCountPrevented && trafficEval.speedBasis === 'CITYWIDE_INDEX_PROXY' && trafficEval.additionalDelayMinutes > 0) {
+          const extra = trafficEval.additionalDelayMinutes;
+          const prior = segTrafficDelayMap.get(first.segmentId);
+          segTrafficDelayMap.set(first.segmentId, { addl: (prior?.addl ?? 0) + extra,
+            incDelay: 0, source: 'EXTERNAL_TRAFFIC_OVERLAY', cov: 'PARTIAL' });
+          trafficSummary = {
+            ...trafficSummary, coverageStatus: trafficSummary.coverageStatus === 'UNAVAILABLE' ? 'PARTIAL' : trafficSummary.coverageStatus,
+            mode: 'LIVE_AND_HISTORICAL', totalDelayMinutes: (trafficSummary.totalDelayMinutes ?? 0) + extra,
+            additionalDelayMinutes: (trafficSummary.additionalDelayMinutes ?? 0) + extra,
+          };
+        }
+      }
+
       // 2) Wait events (borders, customs, terminal, loading/unloading)
       waitEventsSummary = evaluateOperationalWaitEvents({
         segments: flatSegs,
@@ -989,7 +1052,8 @@ export class TruckRoutingEngine {
             segmentId: s.segmentId,
             countryCode: s.countryCode,
             drivingMinutes: s.drivingMinutes,
-            trafficDelayMinutes: (td?.addl ?? 0) + (td?.incDelay ?? (s.trafficDelayIncludedInEta ? s.trafficDelayMinutesIncluded : 0)),
+            // Provider-embedded delay is already included in the segment driving time.
+            trafficDelayMinutes: td?.addl ?? 0,
             waitMinutes: waitM,
           };
         }),
@@ -1302,6 +1366,7 @@ export class TruckRoutingEngine {
 
     return {
       legs: workingLegs,
+      liveTraffic,
       combinedToll,
       trafficSummary,
       weatherSummary,
@@ -1523,6 +1588,7 @@ export class TruckRoutingEngine {
       JSON.stringify({
         waits: request.waitEvents ?? [],
         promised: request.promisedDeliveryAt ?? null,
+        exactDeparture: request.promisedDeliveryAt ? departureIso : null,
         sens: request.enableEnvironmentalSensitivity ?? true,
         maxIter: request.maxRecalculationIterations ?? 3,
       }),
@@ -1558,12 +1624,12 @@ export class TruckRoutingEngine {
       providerId: primaryAdapter.providerId,
       providerVersion: primaryAdapter.providerVersion,
     });
-    // AUD-29 / SPRINT-FIX-04: Bind FULL live dynamic context (İBB traffic bucket + weather snapshots incl. visibility + roadClosures) into L1 engine cache key.
+    // AUD-29 / SPRINT-FIX-04: Bind FULL live dynamic context (İBB observation timestamp + weather snapshots incl. visibility + roadClosures) into L1 engine cache key.
     const liveCtxForKey = options.liveDynamicContext;
     let liveDynamicKey = 'none';
     if (liveCtxForKey) {
       const obsMs = liveCtxForKey.ibbObservedAtIso ? Date.parse(liveCtxForKey.ibbObservedAtIso) : NaN;
-      const ibbBucket = Number.isFinite(obsMs) ? Math.floor(obsMs / 300_000) : 'na';
+      const ibbObservedMs = Number.isFinite(obsMs) ? obsMs : 'na';
       const wxDigest = (liveCtxForKey.weatherSnapshots ?? [])
         .map(w => `${w.provider}:${w.gridLat},${w.gridLon}:${w.validAt}:${w.fetchedAt ?? ''}:${w.temperatureC ?? ''}:${w.precipitationMm ?? ''}:${w.snowCmPerHr ?? ''}:${w.visibilityM ?? ''}:${w.windSpeedKmh ?? ''}`)
         .sort()
@@ -1572,7 +1638,7 @@ export class TruckRoutingEngine {
         .map(c => `${c.sourceProvider}:${c.roadCode ?? ''}:${c.corridorLabel ?? ''}:${c.provincePlateCode ?? ''}:${c.severity}:${c.observedAtIso}:${c.expiresAtIso ?? ''}:${c.reason ?? ''}`)
         .sort()
         .join('|');
-      liveDynamicKey = deterministicDigest(`ti=${liveCtxForKey.ibbLiveTrafficIndex ?? 'na'}|b=${ibbBucket}|wx=${wxDigest}|cl=${closureDigest}`).slice(0, 16);
+      liveDynamicKey = deterministicDigest(`ti=${liveCtxForKey.ibbLiveTrafficIndex ?? 'na'}|b=${ibbObservedMs}|wx=${wxDigest}|cl=${closureDigest}`).slice(0, 16);
     }
     const finCtx = options.finance;
     const rawFin = JSON.stringify({
@@ -1890,6 +1956,7 @@ export class TruckRoutingEngine {
 
             // Sprint 09.5 unified bounded recalculation loop (traffic, waits, EU 561/AETR, ETA-matched weather, time-dependent tolls)
             const dyn = await this.evaluateAlternativeDynamicTimeline({
+              liveCtx: options.liveDynamicContext,
               builtLegs,
               request,
               capability: cap,
@@ -1904,7 +1971,7 @@ export class TruckRoutingEngine {
               onBillableCall: options.onBillableCall,
             });
 
-            let finalLegs = dyn.legs;
+            const finalLegs = dyn.legs;
             const combinedToll = dyn.combinedToll;
             const combinedRestrictions = mergeRestrictions(finalLegs.map(l => l.restrictions));
             const totalDistanceKm = Number(finalLegs.reduce((s, l) => s + l.distanceKm, 0).toFixed(2));
@@ -1916,106 +1983,19 @@ export class TruckRoutingEngine {
 
             // AUD-19-R / AUD-30 / AUD-31 / AUD-33: Apply validated live traffic/weather effects
             // BEFORE canonical driver-rest simulation, environmental fuel impact, CPIE evaluation, and ranking!
-            let effectiveTrafficSummary = dyn.trafficSummary;
-            let effectiveDriverCompliance = dyn.driverCompliance;
+            const effectiveTrafficSummary = dyn.trafficSummary;
+            const effectiveDriverCompliance = dyn.driverCompliance;
             const dynamicWarnings: string[] = [];
             let dynamicContext: RouteAlternative['dynamicContext'] | undefined;
             const liveCtx = options.liveDynamicContext;
 
-            if (liveCtx) {
+            if (liveCtx && dyn.liveTraffic) {
               const geomPlates = extractRouteTurkeyProvincePlates(combinedGeom);
-              const istShare = computeIstanbulRouteShare(combinedGeom, totalDistanceKm, totalDrivingMinutes);
-              const depMs = Date.parse(departureIso);
-              const departureHoursAhead = Number.isFinite(depMs) ? Math.max(0, (depMs - nowMs) / 3_600_000) : 0;
-              const localIso = formatLocalIsoInTimeZone(departureIso, 'Europe/Istanbul');
-              const localHour = Number(localIso.slice(11, 13)) || 12;
-              const depDay = new Date(Number.isFinite(depMs) ? depMs : nowMs).getUTCDay();
-              const isWeekend = depDay === 0 || depDay === 6;
-              const ibbObsMs = liveCtx.ibbObservedAtIso ? Date.parse(liveCtx.ibbObservedAtIso) : NaN;
-              const liveIndexAgeMinutes = Number.isFinite(ibbObsMs) ? Math.max(0, (nowMs - ibbObsMs) / 60_000) : null;
-
-              const segsAlreadyEmbedTraffic = finalLegs.some(l => l.segments.some(s => s.trafficDelayIncludedInEta));
-              const alreadyEmbeddedInEta = dyn.trafficSummary.includedInProviderEta || segsAlreadyEmbedTraffic;
-              if (segsAlreadyEmbedTraffic && !effectiveTrafficSummary.includedInProviderEta) {
-                const embeddedTotal = finalLegs.reduce(
-                  (sum, l) => sum + l.segments.reduce((sSum, s) => sSum + (s.trafficDelayIncludedInEta ? s.trafficDelayMinutesIncluded : 0), 0),
-                  0,
-                );
-                effectiveTrafficSummary = {
-                  ...effectiveTrafficSummary,
-                  includedInProviderEta: true,
-                  totalDelayMinutes: Math.max(effectiveTrafficSummary.totalDelayMinutes ?? 0, embeddedTotal),
-                  additionalDelayMinutes: 0,
-                };
-              }
-              const trafficEval = evaluateTurkishTrafficDelay({
-                baseDrivingMinutes: totalDrivingMinutes,
-                scopedDrivingMinutes: istShare.istanbulEstimatedMinutes,
-                alreadyEmbeddedInEta,
-                liveTrafficIndex: istShare.touchesIstanbul ? (liveCtx.ibbLiveTrafficIndex ?? null) : null,
-                liveIndexAgeMinutes,
-                localHour,
-                isWeekend,
-                departureHoursAhead,
-              });
-
-              if (!trafficEval.doubleCountPrevented && trafficEval.speedBasis === 'CITYWIDE_INDEX_PROXY' && trafficEval.additionalDelayMinutes > 0) {
-                const extraMin = trafficEval.additionalDelayMinutes;
-                effectiveTrafficSummary = {
-                  ...dyn.trafficSummary,
-                  coverageStatus: dyn.trafficSummary.coverageStatus === 'UNAVAILABLE' ? 'PARTIAL' : dyn.trafficSummary.coverageStatus,
-                  mode: 'LIVE_AND_HISTORICAL',
-                  totalDelayMinutes: (dyn.trafficSummary.totalDelayMinutes ?? 0) + extraMin,
-                  additionalDelayMinutes: (dyn.trafficSummary.additionalDelayMinutes ?? 0) + extraMin,
-                };
-                finalLegs = finalLegs.map((leg, li) => {
-                  if (li !== 0) return leg;
-                  const nextCal = leg.calendarDurationMinutes + extraMin;
-                  return {
-                    ...leg,
-                    calendarDurationMinutes: nextCal,
-                    arrivalAt: addMinutesIso(leg.arrivalAt, extraMin),
-                    durationBreakdown: leg.durationBreakdown
-                      ? {
-                          ...leg.durationBreakdown,
-                          trafficDelayMinutes: (leg.durationBreakdown.trafficDelayMinutes ?? 0) + extraMin,
-                          calendarDurationMinutes: nextCal,
-                        }
-                      : undefined,
-                  };
-                });
-
-                const flatSegsForRest = finalLegs.flatMap(l => l.segments);
-                const resim = simulateDriverHours({
-                  departureAtUtc: departureIso,
-                  promisedDeliveryAtUtc: request.promisedDeliveryAt,
-                  driverState: request.driverState,
-                  segments: flatSegsForRest.map((s, si) => ({
-                    segmentId: s.segmentId,
-                    countryCode: s.countryCode,
-                    drivingMinutes: s.drivingMinutes,
-                    trafficDelayMinutes:
-                      (s.trafficDelayIncludedInEta ? s.trafficDelayMinutesIncluded : 0)
-                      + (si === 0 ? (effectiveTrafficSummary.additionalDelayMinutes ?? 0) : 0),
-                    waitMinutes: dyn.waitEventsSummary.perSegmentWaitMinutes.get(s.segmentId) ?? s.borderWaitMinutes ?? 0,
-                  })),
-                  waitEvents: dyn.waitEventsSummary.events,
-                });
-                effectiveDriverCompliance = {
-                  ...resim.summary,
-                  totalCalendarMinutes: Math.max(
-                    resim.summary.totalCalendarMinutes,
-                    totalDrivingMinutes
-                      + (effectiveTrafficSummary.totalDelayMinutes ?? 0)
-                      + resim.summary.totalWaitMinutes
-                      + resim.summary.totalBreakMinutes
-                      + resim.summary.totalDailyRestMinutes
-                      + resim.summary.totalWeeklyRestMinutes,
-                  ),
-                };
-                dynamicWarnings.push(`DYNAMIC_TRAFFIC_PROXY:IBB_SCOPED_IST_${istShare.istanbulEstimatedKm}KM_+${extraMin}M`);
-              } else if (trafficEval.doubleCountPrevented) {
+              const { istShare, trafficEval } = dyn.liveTraffic;
+              if (trafficEval.doubleCountPrevented) {
                 dynamicWarnings.push('DYNAMIC_TRAFFIC_DOUBLE_COUNT_PREVENTED');
+              } else if (trafficEval.speedBasis === 'CITYWIDE_INDEX_PROXY' && trafficEval.additionalDelayMinutes > 0) {
+                dynamicWarnings.push(`DYNAMIC_TRAFFIC_PROXY:IBB_SCOPED_IST_${istShare.istanbulEstimatedKm}KM_+${trafficEval.additionalDelayMinutes}M`);
               }
 
               const weatherAlreadyApplied = dyn.weatherSummary.coverageStatus === 'FULL';
@@ -2188,6 +2168,7 @@ export class TruckRoutingEngine {
             const primaryRaw = primaryRawAlts[altIdx];
             const unverified =
               primaryRaw.warnings.includes('MARMARA_OSM_UNVERIFIED') ||
+              (!anyApprox && !!unverifiedOsmWarning(primaryRaw.warnings)) ||
               primaryRaw.warnings.includes('CUSTOM_PROVENANCE_UNVERIFIED') ||
               (adapter.providerId === 'CUSTOM' && dataSourceKind !== 'LIVE_PROVIDER');
             const accuracy = unverified ? 'UNAVAILABLE' : anyApprox ? 'APPROXIMATE_CITY_LEVEL_ROUTE' : 'VERIFIED_TRUCK_ROUTE';
@@ -2231,7 +2212,7 @@ export class TruckRoutingEngine {
               restrictions: combinedRestrictions,
               economicSummary: redact ? null : econ,
               routeConfidence: accuracy,
-              doorToDoorVerified: !unverified && doorToDoorVerified,
+              doorToDoorVerified: !unverified && !anyApprox && doorToDoorVerified,
               dataSourceKind,
               providerId: adapter.providerId,
               providerVersion: adapter.providerVersion,
@@ -2309,12 +2290,12 @@ export class TruckRoutingEngine {
               nextTariffBoundaryMs: nextBoundaryMs,
               forecastValidUntilMs,
             });
-            const effectiveTtl =
-              options.liveDynamicContext?.ibbLiveTrafficIndex !== null
-              && options.liveDynamicContext?.ibbLiveTrafficIndex !== undefined
-                ? Math.min(baseEffectiveTtl, 300)
-                : baseEffectiveTtl;
-            await this.cache.set(cacheKey, response, effectiveTtl, nowMs);
+          const observed = Date.parse(options.liveDynamicContext?.ibbObservedAtIso ?? '');
+          const remaining = Math.floor((observed + 45 * 60_000 - nowMs) / 1000);
+          const effectiveTtl = options.liveDynamicContext?.ibbLiveTrafficIndex != null && request.includeTraffic !== false
+            ? Math.min(baseEffectiveTtl, 300, remaining)
+            : baseEffectiveTtl;
+          if (effectiveTtl > 0 && !(observed > nowMs)) await this.cache.set(cacheKey, response, effectiveTtl, nowMs);
           }
 
           return response;

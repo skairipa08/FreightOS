@@ -1,5 +1,5 @@
 import { enforce,protectSolo } from './billing-policy';
-import { catalogPowertrain } from '@freightos/contracts';
+import { catalogPowertrain, serviceEntrySchema } from '@freightos/contracts';
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
 import { catalogVariant, idSchema, odometerCorrectionSchema, odometerInputSchema, odometerPageSchema, pageQuerySchema, registeredTechnical,
@@ -22,7 +22,7 @@ type VehicleWithAssignment = Prisma.VehicleGetPayload<{ include: typeof assignme
 function serialize({ plateKey, motorTrips, trailerTrips, catalogVariantId, registeredTechnical, locationRecordedAt, locationSource, ...row }: VehicleWithAssignment): Vehicle {
   void plateKey;
   const activeTrip = motorTrips[0] ?? trailerTrips[0] ?? null;
-  return { ...row, catalogVariantId, registeredTechnical: technicalDto(registeredTechnical),
+  return { ...row, serviceLog: row.serviceLog.map(entry => serviceEntrySchema.parse(entry)), catalogVariantId, registeredTechnical: technicalDto(registeredTechnical),
     locationRecordedAt: locationRecordedAt?.toISOString() ?? null,
     locationSource: locationSource === 'MANUAL' || locationSource === 'LAST_TRIP_DESTINATION' ? locationSource : null,
     baseStatus: row.status, status: activeTrip ? 'ON_TRIP' : row.status, activeTrip, archivedAt: row.archivedAt?.toISOString() ?? null,
@@ -126,7 +126,7 @@ class Vehicles {
         const current = await tx.vehicle.findFirst({ where: { id, organizationId } });
         if (!current) throw new NotFoundException();
         if (current.archivedAt) operationConflict('ASSET_ARCHIVED', 'Arşivlenmiş kayıt değiştirilemez.');
-        const { archived, ...changes } = input as VehiclePatch;
+        const { archived, serviceEntry, ...changes } = input as VehiclePatch;
         if (!archived) await checkCatalog(tx, { ...current, registeredTechnical: technicalDto(current.registeredTechnical), ...changes });
         if (changes.type === 'TRAILER' && current.odometerKm !== null) operationConflict('TRAILER_ODOMETER', 'Kilometre geçmişi olan araç treylere dönüştürülemez.');
         if(!archived && current.type==='TRAILER' && changes.type && changes.type!=='TRAILER') await enforce(tx,request,'fleet');
@@ -140,6 +140,7 @@ class Vehicles {
         })) operationConflict('ASSET_ASSIGNED', 'Açık sefere atanmış kaydın müsaitliği veya atama bilgileri değiştirilemez.');
         const row = await tx.vehicle.update({ where: { organizationId_id: { id, organizationId } }, data: {
           ...changes,
+          ...(serviceEntry ? { serviceLog: { push: serviceEntry } } : {}),
           locationRecordedAt: changes.locationRecordedAt ? new Date(changes.locationRecordedAt) : changes.locationRecordedAt,
           registeredTechnical: storedTechnical(changes.registeredTechnical),
           plateKey: changes.plate ? normalizedPlate(changes.plate) : undefined, archivedAt: archived ? new Date() : undefined,

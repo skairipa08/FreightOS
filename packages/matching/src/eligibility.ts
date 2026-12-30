@@ -374,6 +374,9 @@ export function evaluateEligibility(params: {
       addReason(reasons, 'DRIVER_UNAVAILABLE', 'HARD_FAIL', 'AVAILABILITY', 'Driver is on leave, out of service, or archived.', {
         status: driver.status,
       });
+    } else if (driver.shiftWindow?.length && !(Date.parse(driver.shiftWindow[0]) <= pickupStartMs &&
+      Date.parse(driver.shiftWindow[1]) >= deliveryEndMs)) {
+      addReason(reasons, 'DRIVER_UNAVAILABLE', 'HARD_FAIL', 'AVAILABILITY', 'The shift does not cover pickup through delivery.');
     } else if (driver.licenseDocumentExpired === true) {
       addReason(reasons, 'DRIVER_LICENSE_EXPIRED', 'HARD_FAIL', 'DRIVER_COMPLIANCE', 'Driver license document is expired or rejected.');
     } else if (!driver.licenseExpires) {

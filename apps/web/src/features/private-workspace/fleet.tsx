@@ -238,6 +238,28 @@ function VehicleDialog({ context, id, close, saved }: { context: OperationContex
           <Button className="secondary" onClick={() => change('correction')}>{label('correctKm')}</Button>
         </>}
       </div>}
+      {!context.demo && <details className="operations-history">
+        <summary>Bakım planı ve servis geçmişi</summary>
+        <ul>{vehicle.serviceLog?.slice().reverse().map((entry, i) => <li key={i}>
+          {entry.date} · {entry.work} {entry.parts && ' · ' + entry.parts}
+          {entry.intervalDays && <> · Sonraki bakım {new Date(Date.parse(entry.date) + entry.intervalDays * 86400000).toISOString().slice(0, 10)} ({entry.intervalDays} gün)</>}
+        </li>)}</ul>
+        {canManage && <form onSubmit={event => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const fields = new FormData(form);
+          save.mutate({ method: 'PATCH', body: { serviceEntry: {
+            date: fields.get('date'), work: fields.get('work'), parts: fields.get('parts'),
+            intervalDays: fields.get('intervalDays') ? Number(fields.get('intervalDays')) : null,
+          } } }, { onSuccess: () => form.reset() });
+        }}>
+          <FormField label="Servis tarihi"><input name="date" type="date" required /></FormField>
+          <FormField label="Arıza, bakım veya onarım"><input name="work" required maxLength={180} /></FormField>
+          <FormField label="Değişen parçalar"><input name="parts" maxLength={120} /></FormField>
+          <FormField label="Bakım aralığı (gün)"><input name="intervalDays" type="number" min={1} max={3650} /></FormField>
+          <Button type="submit" disabled={save.isPending}>Servisi kaydet</Button>
+        </form>}
+      </details>}
       {vehicle.type !== 'TRAILER' && <section className="operations-history">
         <h2>{label('odometerHistory')}</h2>
         <OperationResult pending={history.isPending} error={history.error} retry={() => void history.refetch()} empty={history.data?.items.length === 0} />

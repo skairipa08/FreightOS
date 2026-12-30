@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fixtureAccount } from './fixture-account';
@@ -123,11 +124,26 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   let trip = await post('/trips', { freightId: freight.id, vehicleId: vehicle.id, driverId: driver.id, trailerId: null,
     plannedPickup: date + 'T08:00:00Z', plannedDelivery: date + 'T17:00:00Z', requiredEquipment: null, note: null });
   for (const status of ['LOADING','IN_TRANSIT','DELIVERED','COMPLETED']) {
-    const response = await page.request.patch('/api/v1/trips/' + trip.id + '/status', { headers, data: { status, version: trip.version } });
+    const km = status === 'LOADING' ? 12000 : status === 'DELIVERED' ? 12100 : undefined;
+    const response = await page.request.patch('/api/v1/trips/' + trip.id + '/status', { headers, data: { status, version: trip.version, km } });
     expect(response.status()).toBe(200);
     trip = await response.json();
   }
   await sidebar('Seferler');
+  // The browser records both odometers seconds apart. Model two hours on this synthetic trip only.
+  const database = new URL(process.env.DATABASE_URL!);
+  expect(database.pathname).toBe('/freightos_test');
+  expect(['localhost', '127.0.0.1', '[::1]']).toContain(database.hostname);
+  const requireApi = createRequire(resolve('apps/api/package.json'));
+  const { PrismaClient } = requireApi('@prisma/client') as typeof import('../../apps/api/node_modules/@prisma/client');
+  const db = new PrismaClient();
+  try {
+    await db.trip.update({ where: { id: trip.id, organizationId }, data: {
+      startedAt: new Date(Date.parse(trip.deliveredAt) - 2 * 3600000),
+    } });
+  } finally {
+    await db.$disconnect();
+  }
   await page.getByRole('row').filter({ hasText: trip.reference }).getByRole('button', { name: 'Detaylar' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Finans analizi' }).click();
   await expect(page).toHaveURL(/financeTrip=/);
@@ -154,10 +170,26 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await dialog.locator('select[name=origin]').selectOption('FUEL_RECEIPT');
   await fill(dialog,{invoice:'TEST-FUEL-'+randomUUID()});
   await capture(page, 'actual-expense');
+  const costsPath = '/finance/trips/' + trip.id + '/costs';
+  saved = postResponse(costsPath);
   await dialog.getByRole('button', { name: 'Kaydet' }).click();
+  expect(await (await saved).json()).toMatchObject({ tripId: trip.id, category: 'FUEL', amount: '42.00' });
   await expect(dialog).toHaveCount(0);
   await expect(main.getByText('Kurgusal dizel gideri', { exact: true }).filter({ visible: true })).toBeVisible();
-  for (const [category, unitPrice] of Object.entries({ ADBLUE:'1', TOLL:'18', MAINT:'12', TYRE:'3', DRIVER:'35', OFFICE:'25', BROKER:'2' })) {
+  for (const [category, unitPrice] of Object.entries({ TOLL: '18', DRIVER: '30', ALLOWANCE: '5' })) {
+    await main.getByRole('button', { name: 'Gerçek gider ekle' }).click();
+    await dialog.locator('select[name=category]').selectOption(category);
+    const description = 'Kurgusal ' + category;
+    await fill(dialog, { description, date, unitPrice });
+    saved = postResponse(costsPath);
+    await dialog.getByRole('button', { name: 'Kaydet' }).click();
+    const expense = await saved;
+    expect(expense.status()).toBe(201);
+    expect(await expense.json()).toMatchObject({ tripId: trip.id, category, amount: unitPrice + '.00', details: { description } });
+    await expect(dialog).toHaveCount(0);
+    await expect(main.getByText(description, { exact: true }).filter({ visible: true })).toBeVisible();
+  }
+  for (const [category, unitPrice] of Object.entries({ ADBLUE:'1', MAINT:'12', TYRE:'3', OFFICE:'25', BROKER:'2' })) {
     await post('/finance/trips/' + trip.id + '/costs', { id: randomUUID(), category, currency: 'EUR', quantity: '1',
       unitPrice, unit: 'sefer', description: 'Kurgusal ' + category, transactionOn: date, source });
   }
@@ -177,7 +209,9 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   const reconcile = main.locator('form').filter({ has: page.getByRole('button', { name: 'Gerçekleşenleri kesinleştir' }) });
   await reconcile.getByRole('combobox', { name: 'Tahmin', exact: true }).selectOption(estimate.id);
   await fill(reconcile, { reason: 'Kurgusal test belgeleri ile mutabakat',customer:'Kurgusal müşteri 04' });
+  saved = postResponse('/finance/trips/' + trip.id + '/reconcile');
   await reconcileButton.click();
+  expect(await (await saved).json()).toMatchObject({ knownRevenue: '40.00', cost: '138.00', profit: '-98.00' });
   await expect(main.locator('[data-sign="loss"]')).toHaveCount(1);
   await expect(main.getByText('Gelir etkisi', { exact: true }).locator('..')).toContainText('-€910,00');
   await expect(main.getByText('Maliyet etkisi', { exact: true }).locator('..')).toContainText('€45,98');
@@ -185,7 +219,36 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await expect(main.getByText('Mutabakat geçmişi (1)')).toBeVisible();
   await capture(page, 'estimate-actual');
   await capture(page, 'loss-making-trip', reconcile.locator('..'));
+  const overview = page.waitForResponse(r => r.url().endsWith('/finance/overview') && r.request().method() === 'GET');
   await tab('Genel Bakış');
+  expect(await (await overview).json()).toMatchObject({
+    totals: [{ costPerKm: '1.38', withDistance: 1 }],
+    fleet: [{ tripId: trip.id, vehicleId: vehicle.id, revenue: '40.00', cost: '138.00', profit: '-98.00' }],
+  });
+  await expect(main.getByText(/Maliyet \/ km.*1,38/)).toBeVisible();
+  await main.getByLabel('İnceleme ölçütü').selectOption('vehicle');
+  await main.getByRole('combobox', { name: 'Araç', exact: true }).selectOption(vehicle.plate);
+  const vehicleTrip = main.getByRole('row').filter({ hasText: trip.reference });
+  await expect(vehicleTrip).toContainText(vehicle.plate);
+  await expect(vehicleTrip).toContainText('-€0,98');
+  const report = async (path: string, from: string, to: string) => {
+    const res = await page.request.get('/api/v1/finance/fleet/' + path, {
+      headers, params: { from, to, currency: 'EUR', taxBasis: 'NET', ...(path === 'profitability' ? { groupBy: 'vehicle' } : {}) },
+    });
+    expect(res.status()).toBe(200);
+    return res.json();
+  };
+  const september = await report('profitability', '2027-09-01', '2027-09-30');
+  expect(september).toMatchObject({ totalGroups: 1, items: [{ label: vehicle.plate, tripCount: 1,
+    totalKm: '100', costPerKm: '1.38', revenue: '40.00', knownTotalCost: '138.00', operatingProfit: '-98.00' }] });
+  expect((await report('profitability', '2027-08-01', '2027-08-31')).items).toEqual([]);
+  const usage = await report('utilization', '2027-09-01', '2027-09-30');
+  expect(usage).toMatchObject([{ vehicleId: vehicle.id, tripCount: 1, activeHours: '2.0', calendarHours: '720.0', idleHours: '718.0', timeUtilizationPct: '0.28', totalKm: '100' }]);
+  const annual = await report('overview', '2027-01-01', '2027-12-31');
+  expect(annual.monthlyTrend).toHaveLength(12);
+  expect(annual.monthlyTrend[8]).toMatchObject({ period: '2027-09', tripCount: 1, revenue: '40.00', operatingProfit: '-98.00' });
+  expect(annual.operatingProfit).toBe('-98.00');
+  expect(annual.insights).toContainEqual(expect.objectContaining({ code: 'VEHICLE_OPERATING_LOSS', financialImpact: '-98.00', evidenceIds: [vehicle.id] }));
   await expect(main.getByText('Zararlı sefer', { exact: false })).toBeVisible();
   await main.getByLabel('İnceleme ölçütü').selectOption('customer');
   await main.getByRole('combobox',{name:'Müşteri',exact:true}).selectOption('Kurgusal müşteri 04');
@@ -195,6 +258,36 @@ test('yük teklifinden mutabakata, mobil ve TR/EN/DE finans', async ({ page, bas
   await page.getByRole('button', { name: 'Açık tema', exact: true }).click();
   await capture(page, 'light-theme');
   expect((await new AxeBuilder({ page }).include('.finance-workspace').withTags(['wcag2a','wcag2aa']).analyze()).violations).toEqual([]);
+  const from = main.getByLabel('Başlangıç', { exact: true });
+  const to = main.getByLabel('Bitiş', { exact: true });
+  await to.fill('2027-12-31');
+  await from.fill('2027-01-01');
+  const loss = main.locator('.fc-insight-card').filter({ hasText: vehicle.plate });
+  await expect(loss.filter({ hasText: 'Zararda çalışan araç' })).toContainText('98,00');
+  const trend = main.getByRole('img', { name: 'Aylık Gelir vs Bilinen Gider' });
+  await expect(trend.locator('.fc-bar-group')).toHaveCount(12);
+  const septemberBars = trend.locator('[title^="2027-09"]');
+  await expect(septemberBars).toHaveCount(2);
+  await expect(septemberBars.first()).toHaveAttribute('title', /40,00/);
+  await expect(septemberBars.last()).toHaveAttribute('title', /138,00/);
+  await tab('Araçlar / Sürücüler');
+  const vehicleMonth = (month: string) => page.waitForResponse(res => {
+    const url = new URL(res.url());
+    return url.pathname.endsWith('/fleet/profitability') && url.searchParams.get('groupBy') === 'vehicle'
+      && url.searchParams.get('from') === month + '-01' && url.searchParams.get('to')?.startsWith(month) === true;
+  });
+  const filtered = vehicleMonth('2027-09');
+  await from.fill('2027-09-01');
+  await to.fill('2027-09-30');
+  expect((await filtered).ok()).toBe(true);
+  const septemberRow = main.getByRole('row').filter({ hasText: vehicle.plate }).filter({ hasText: '98,00' });
+  await expect(septemberRow).toHaveCount(1);
+  const previous = vehicleMonth('2027-08');
+  await from.fill('2027-08-01');
+  await to.fill('2027-08-31');
+  expect(await (await previous).json()).toMatchObject({ items: [] });
+  await expect(septemberRow).toHaveCount(0);
+  await tab('Genel Bakış');
   const organization = page.getByRole('combobox', { name: 'Organizasyon', exact: true });
   await organization.selectOption(other);
   await expect(main.getByText('Kurgusal gerçekleşen navlun', { exact: true }).filter({ visible: true })).toHaveCount(0);

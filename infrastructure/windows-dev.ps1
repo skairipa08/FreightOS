@@ -42,6 +42,15 @@ function Start-DevServer($name, $folder, $arguments) {
     ConvertTo-Json -InputObject $script:servers | Set-Content -LiteralPath $state
 }
 
+function Test-DevTileReady($response, [string]$property) {
+    if ($response.StatusCode -ne 200) { return $false }
+    try {
+        $health = ConvertFrom-Json -InputObject $response.Content -ErrorAction Stop
+        $flag = $health.$property
+        return ($flag -is [bool] -and $flag)
+    } catch { return $false }
+}
+
 function Wait-DevHttp($address, $expected) {
     $deadline = (Get-Date).AddSeconds(90)
     do {
@@ -142,7 +151,7 @@ try {
     if (Test-Path (Join-Path $mapDataDir 'active.json')) {
         try {
             $tileHealth = Invoke-WebRequest -UseBasicParsing -Uri "$url/api/map-tiles/health" -TimeoutSec 5
-            if ($tileHealth.StatusCode -eq 200 -and $tileHealth.Content -match '"pmtilesReady":true') {
+            if (Test-DevTileReady $tileHealth 'pmtilesReady') {
                 Write-Host "Map tiles OK: $url/api/map-tiles/health"
             } else {
                 Write-Warning "Map tiles archive unhealthy. Inspect $url/api/map-tiles/health"
@@ -158,7 +167,7 @@ try {
     foreach ($vp in 18077, 8077) {
         try {
             $vh = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$vp/health" -TimeoutSec 3
-            if ($vh.StatusCode -eq 200 -and $vh.Content -match '"localTilesReady":true') {
+            if (Test-DevTileReady $vh 'localTilesReady') {
                 $valhallaUp = $true
                 Write-Host "Valhalla gateway OK: http://127.0.0.1:$vp/health"
                 break
@@ -174,7 +183,7 @@ try {
                 Start-Sleep -Seconds 3
             }
             $vh = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:18077/health' -TimeoutSec 5
-            if ($vh.StatusCode -eq 200 -and $vh.Content -match '"localTilesReady":true') {
+            if (Test-DevTileReady $vh 'localTilesReady') {
                 $valhallaUp = $true
                 Write-Host 'Valhalla gateway OK: http://127.0.0.1:18077/health'
             }

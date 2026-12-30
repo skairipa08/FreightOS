@@ -304,8 +304,100 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
       'Fuel Litres: 210.00',
     ]);
 
-    await page.getByTestId('open-upload-btn').click();
     const uploadDialog = page.getByRole('dialog', { name: 'Upload New Document' });
+    const archive = page.getByTestId('documents-archive-panel');
+    for (const category of ['INVOICE', 'WAYBILL']) {
+      const title = category + ' pilot ' + trip1.reference;
+      await page.getByTestId('open-upload-btn').click();
+      await uploadDialog.locator('select[name=category]').selectOption(category);
+      await uploadDialog.locator('input[name=title]').fill(title);
+      await uploadDialog.locator('select[name=entityKind]').selectOption('TRIP');
+      await uploadDialog.locator('input[type=file]').setInputFiles({
+        name: category + '.pdf', mimeType: 'application/pdf', buffer: buildTextPdf([title]),
+      });
+      const submit = uploadDialog.getByRole('button', { name: 'Upload New Document', exact: true });
+      await submit.click();
+      await expect(uploadDialog.getByRole('alert')).toContainText('valid record ID');
+      await uploadDialog.locator('input[name=entityId]').fill(trip1.id);
+      await submit.click();
+      await expect(page.getByRole('dialog', { name: title })).toContainText('Quarantined');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    const find = archive.locator('input[name=search]');
+    for (const category of ['INVOICE', 'WAYBILL']) {
+      const search = category.toLowerCase() + ' pilot';
+      await find.fill(search);
+      const result = page.waitForResponse(res => new URL(res.url()).searchParams.get('search') === search);
+      await find.press('Enter');
+      const response = await result;
+      expect(response.status()).toBe(200);
+      expect((await response.json()).items).toMatchObject([{ category, links: [{ entityKind: 'TRIP', entityId: trip1.id }] }]);
+      await expect(archive.getByText(category + ' pilot ' + trip1.reference, { exact: true }).filter({ visible: true })).toBeVisible();
+    }
+    await find.fill('');
+    await find.press('Enter');
+    const compliance = page.getByTestId('compliance-rules-panel');
+    const vehicleChoice = compliance.getByRole('combobox', { name: 'Vehicle', exact: true });
+    const evaluate = compliance.getByRole('button', { name: 'Evaluate Compliance' });
+    const pilotRules = compliance.locator('li').filter({ hasText: 'Synthetic fleet policy' });
+    const certificates = [
+      ['VEHICLE_REGISTRATION', 'Vehicle Registration'],
+      ['INSURANCE_CERTIFICATE', 'Insurance Certificate'],
+      ['INSPECTION_CERTIFICATE', 'Inspection Certificate'],
+    ] as const;
+    await page.getByTestId('docs-tab-compliance').click();
+    for (const [category] of certificates) {
+      const rule = compliance.locator('form');
+      await rule.locator('input[name=ruleKey]').fill(category + '-' + vehicleId);
+      await rule.locator('select[name=requiredCategory]').selectOption(category);
+      await rule.locator('input[name=legalSource]').fill('Synthetic fleet policy');
+      const created = page.waitForResponse(res => res.url().endsWith('/document-requirements/rules') && res.request().method() === 'POST');
+      await rule.locator('button[type=submit]').click();
+      expect((await created).ok()).toBe(true);
+    }
+    // Keep certificates valid through both booked trips. Check renewal during the following week.
+    const planned = Math.max(Date.now(), Date.parse('2027-06-18T17:00:00.000Z'));
+    const expiry = new Date(planned + 7 * 86400000).toISOString().slice(0, 10);
+    for (const [category, label] of certificates) {
+      await vehicleChoice.selectOption(vehicleId);
+      await evaluate.click();
+      const item = pilotRules.filter({ hasText: label });
+      await expect(item).toContainText('Missing');
+      await item.getByRole('button').click();
+      await expect(uploadDialog.locator('select[name=category]')).toHaveValue(category);
+      await expect(uploadDialog.locator('input[name=entityId]')).toHaveValue(vehicleId);
+      const title = label + ' pilot';
+      const buffer = buildTextPdf([category, vehicleId]);
+      await uploadDialog.locator('input[name=title]').fill(title);
+      await uploadDialog.locator('input[name=validUntil]').fill(expiry);
+      await uploadDialog.locator('input[type=file]').setInputFiles({ name: category + '.pdf', mimeType: 'application/pdf', buffer });
+      await uploadDialog.getByRole('button', { name: 'Upload New Document', exact: true }).click();
+      const certificate = page.getByRole('dialog', { name: title });
+      await expect(certificate).toContainText('Quarantined');
+      const release = certificate.locator('form').filter({ hasText: 'Release Quarantine' });
+      await release.getByRole('checkbox').check();
+      await release.getByLabel('Reason', { exact: true }).fill('Synthetic certificate scan');
+      await withCleanScan(buffer, async () => {
+        await release.getByRole('button', { name: 'Release Quarantine (OWNER/ADMIN)' }).click();
+        await expect(certificate).toContainText('Clean');
+      });
+      await page.keyboard.press('Escape');
+      await page.getByTestId('docs-tab-compliance').click();
+    }
+    await vehicleChoice.selectOption(vehicleId);
+    await compliance.getByLabel('Planned Transport Date').fill(new Date(planned).toISOString().slice(0, 10));
+    await evaluate.click();
+    for (const [, label] of certificates) {
+      const renewal = pilotRules.filter({ hasText: label });
+      await expect(renewal).toContainText('Expiring Soon');
+      await expect(renewal).toContainText('Days at transport date: 7');
+      await expect(renewal.getByRole('button', { name: 'Upload New Document' })).toBeEnabled();
+    }
+    await vehicleChoice.selectOption('');
+    await expect(compliance.getByRole('heading', { name: 'Compliance Evaluation' })).toHaveCount(0);
+    await page.getByTestId('docs-tab-archive').click();
+    await page.getByTestId('open-upload-btn').click();
     await expect(uploadDialog).toBeVisible();
     await uploadDialog.getByRole('combobox', { name: 'Category', exact: true }).selectOption('FUEL_RECEIPT');
     await uploadDialog.getByLabel('Document Title', { exact: true }).fill('Autobahn Diesel Invoice 771');
@@ -334,6 +426,16 @@ test('Sprint 10 · Real API + PostgreSQL + Private Workspace Documents, CMR/e-CM
     };
     const fuelDocId = docsList.items.find(d => d.title === 'Autobahn Diesel Invoice 771')!.id;
     const viewerHeaders = { Origin: origin, 'X-Organization-Id': orgId };
+    for (const [query, expected] of [['invoice', 0], ['waybill', 1]] as const) {
+      const visible = await viewerContext.request.get('/api/v1/documents', {
+        headers: viewerHeaders, params: { search: query + ' pilot' },
+      });
+      expect(visible.status()).toBe(200);
+      const result = await visible.json();
+      expect(result.total).toBe(expected);
+      expect(result.items).toHaveLength(expected);
+      if (expected) expect(result.items[0].category).toBe('WAYBILL');
+    }
     expect((await viewerContext.request.get(`/api/v1/documents/${fuelDocId}`, { headers: viewerHeaders })).status()).toBe(403);
     expect((await viewerContext.request.get('/api/v1/finance/invoices', { headers: viewerHeaders })).status()).toBe(403);
 

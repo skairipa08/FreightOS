@@ -711,7 +711,7 @@ export function PilotWorkspace({ organization, userId, demo }: OperationContext)
               {!evalResult.redactedByRole && <> · <a href="#pilot-cost-inputs">
                 {tr('Maliyet girdilerine dön', 'Review cost inputs', 'Kosteneingaben prüfen')}
               </a></>}
-              {!demo && ['OWNER', 'ADMIN'].includes(organization.role) && <> · <Link href="/private-workspace?view=finance&financeSection=profiles">
+              {!demo && ['OWNER', 'ADMIN'].includes(organization.role) && <> · <Link href={'/private-workspace?view=finance&financeSection=profiles'}>
                 {tr('Maliyet profilleri', 'Cost profiles', 'Kostenprofile')}
               </Link></>}
             </div>

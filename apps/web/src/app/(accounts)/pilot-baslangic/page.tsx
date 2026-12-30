@@ -23,7 +23,7 @@ export default function PilotStartPage() {
         <Link href="/accept-invitation">Ekip davetini kabul et</Link>
         <Link href="/onboarding">Davetli şirket kurulumu</Link>
         <Link href="/app/finance">Kurgusal verilerle kârlılık demosu</Link>
-        <Link href="/private-workspace?view=trust&section=requests&kind=PILOT_FEEDBACK">Pilot geri bildirimi</Link>
+        <Link href={'/private-workspace?view=trust&section=requests&kind=PILOT_FEEDBACK'}>Pilot geri bildirimi</Link>
         <Link href="/private-workspace?view=pilot">Pilot karar kayıtları ve ölçümler</Link>
       </div>
     </section>

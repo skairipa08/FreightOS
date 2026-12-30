@@ -1,11 +1,12 @@
-import { providerJson } from '@freightos/routing';
+import { localGatewayEndpoint, providerJson, unverifiedOsmWarning } from '@freightos/routing';
+import { laneEstimate } from './lane-estimate';
 import { enforce } from './billing-policy';
 import { routeCalculateResponseSchema, tripProgress, locationUpdate, tripLocation, type LocationUpdate } from '@freightos/contracts';
 import { locationAccess, TripLocations } from './trip-location';
 import { permits } from './authorization';
 import { Body, Controller, Get, HttpCode, Inject, Injectable, Module, NotFoundException, Optional, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
-import { idSchema, marketBidTerms, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
+import { fleetReportSchema, idSchema, marketBidTerms, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
   tripQuerySchema, tripSchema, tripTransitionSchema, tripTransitions, type TripInput, type TripPatch, type TripQuery, type TripTransition } from '@freightos/contracts';
 import { Prisma, type Trip as TripRow, type TripStatusEvent } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -54,24 +55,25 @@ class Trips {
     const key = [organizationId, id, row.vehicleId, row.driverId].join(':');
     if (update) await this.positions.ingest(this.store.db, id, key, userId, update);
     const fix = await this.positions.current(this.store.db, id, key);
-    const progress = fix && this.config?.routing.customBaseUrl === 'http://127.0.0.1:8077'
-      ? await this.progress(organizationId, id, row.vehicleId, {
+    const gateway = localGatewayEndpoint(this.config?.routing.customBaseUrl, '/progress', this.config?.nodeEnv === 'production');
+    const progress = fix && gateway
+      ? await this.progress(gateway, organizationId, id, row.vehicleId, {
           lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, recordedAt: fix.recordedAt,
         }) : null;
     const latest = await this.positions.current(this.store.db, id, key);
     return { canShare, fix: latest, progress: latest === fix ? progress : null };
   }
 
-  private async progress(organizationId: string, tripId: string, vehicleId: string, fix: LocationUpdate['fix']) {
+  private async progress(gateway: URL, organizationId: string, tripId: string, vehicleId: string, fix: LocationUpdate['fix']) {
     const snapshot = await this.store.db.routeSnapshot.findFirst({
       where: { organizationId, tripId, vehicleId, providerId: 'CUSTOM', dataSourceKind: 'LIVE_PROVIDER' },
       orderBy: { createdAt: 'desc' }, select: { responseSnapshot: true, selectedAlternativeId: true },
     });
     const route = routeCalculateResponseSchema.safeParse(snapshot?.responseSnapshot).data;
     const selected = route?.alternatives.find(a => a.alternativeId === snapshot?.selectedAlternativeId);
-    if (!selected?.warnings.includes('MARMARA_OSM_UNVERIFIED') || selected.legs.length !== 1) return null;
+    if (!selected || !unverifiedOsmWarning(selected.warnings) || selected.legs.length !== 1) return null;
     try {
-      const response = await fetch('http://127.0.0.1:8077/progress', {
+      const response = await fetch(gateway, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error',
         signal: AbortSignal.timeout(3000),
         body: JSON.stringify({ fix, profile: route?.vehicleProfile, geometry: selected.legs[0].geometry }),
@@ -96,6 +98,42 @@ class Trips {
     });
     if (!company) throw new NotFoundException();
     return company;
+  }
+
+  async fleetReport(request: ApiRequest) {
+    const scope = this.store.scoped(request);
+    const until = new Date();
+    const from = new Date(until.getTime() - 28 * 86400000);
+    const completed = { ...scope, status: 'COMPLETED' as const, deliveredAt: { gte: from, lt: until } };
+    const db = this.store.db;
+    const queries = [
+      db.freightListing.groupBy({
+        by: ['originCountry', 'originCity', 'destinationCountry', 'destinationCity', 'currency'],
+        where: { ...scope, marketBooking: { is: { status: 'CONFIRMED', carrierId: scope.organizationId,
+          confirmedAt: { gte: from, lt: until } } } },
+        _count: true, _avg: { rateAmount: true }, _max: { weightKg: true },
+        orderBy: [{ _count: { id: 'desc' } }, { originCity: 'asc' }, { destinationCity: 'asc' }], take: 50,
+      }),
+      db.vehicle.aggregate({ where: { ...scope, archivedAt: null, status: 'AVAILABLE', ...vehicleIdle,
+        type: { not: 'TRAILER' } }, _max: { payloadKg: true } }),
+      db.trip.groupBy({ by: ['driverId', 'driverName'], where: completed, _count: true,
+        orderBy: [{ _count: { id: 'desc' } }, { driverId: 'asc' }], take: 100 }),
+      db.trip.groupBy({ by: ['driverId', 'driverName'], where: { ...completed,
+        deliveredAt: { ...completed.deliveredAt, lte: db.trip.fields.plannedDelivery } }, orderBy: { driverId: 'asc' }, _count: true }),
+    ] as const;
+    const [lanes, capacity, drivers, punctual] = await db.$transaction([...queries], { isolationLevel: 'RepeatableRead' });
+    const availablePayloadKg = capacity._max.payloadKg;
+    const counts = new Map(punctual.map(row => [row.driverId + row.driverName, row._count]));
+    return fleetReportSchema.parse({
+      organizationId: scope.organizationId, from: from.toISOString(), until: until.toISOString(),
+      drivers: drivers.map(({ driverId, driverName, _count }) => ({
+        driverId, driverName, completed: _count, onTime: counts.get(driverId + driverName) ?? 0,
+      })),
+      lanes: lanes.map(({ _avg, _max, _count, ...lane }) => ({
+        ...lane, bookings: _count, maxWeightKg: _max.weightKg, availablePayloadKg,
+        ...laneEstimate(_count, _max.weightKg, availablePayloadKg, _avg.rateAmount),
+      })),
+    });
   }
 
   async overview(request: ApiRequest) {
@@ -382,6 +420,11 @@ class TripController {
   @OrganizationAccess('read')
   @Contract({ ...scoped, result: tripContextSchema })
   context(@Req() request: ApiRequest) { return this.trips.context(request); }
+
+  @Get('fleet-report')
+  @OrganizationAccess('fleet-manage')
+  @Contract({ ...scoped, result: fleetReportSchema })
+  fleetReport(@Req() request: ApiRequest) { return this.trips.fleetReport(request); }
 
   @Get('overview')
   @OrganizationAccess('read')

@@ -250,6 +250,19 @@ test('organization billing, quota race, offers, downgrade and history', async (t
     .set(b.headers)
     .expect(200);
   assert.equal(metrics.body.metrics.TRY.MRR, report.body.metrics.TRY.MRR + 120000);
+  // An entitlement changes MRR without inventing a collection or an invoice.
+  assert.equal(metrics.body.metrics.TRY.cash, report.body.metrics.TRY.cash);
+  const settlements = () => prisma.billingEntry.findMany({
+    where: { organizationId: a.id, kind: { in: ['payment', 'invoice'] } },
+  });
+  assert.equal((await settlements()).length, 0);
+  const manualPayment = { ...ledger, organizationId: a.id, category: 'payment', reference: randomUUID(), amount: 120000 };
+  await admin(manualPayment).expect(201);
+  await admin(manualPayment).expect(409);
+  assert.equal((await settlements()).length, 1);
+  const recorded = await http.get(url + '/admin').set(b.headers).expect(200);
+  assert.equal(recorded.body.metrics.TRY.cash, metrics.body.metrics.TRY.cash + manualPayment.amount);
+  assert.equal(recorded.body.metrics.TRY.MRR, metrics.body.metrics.TRY.MRR);
   const exported = await http
     .get(url + '/export')
     .set(a.headers)

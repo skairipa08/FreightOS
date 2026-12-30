@@ -142,6 +142,11 @@ test('RE-04 full-to-full calibration includes intermediate partial fills (40.00 
   assert.equal(cal.status, 'CALIBRATED');
   // 100L partial + 300L full over 11000 - 10000 = 1000km => 40.00 L/100km
   assert.equal(cal.litresPer100Km, '40.00');
+  assert.equal(cal.acceptedLitres, '400');
+  assert.equal(cal.acceptedKm, '1000');
+  const unknown = calibrateFullToFullFuelConsumption([]);
+  assert.equal(unknown.acceptedKm, null);
+  assert.equal(unknown.acceptedLitres, null);
   assert.equal(cal.intervalsAccepted, 1);
   assert.ok(cal.rejected.some(r => r.reason === 'ODOMETER_RESET_OR_NON_POSITIVE'));
   assert.ok(cal.rejected.some(r => r.reason === 'VEHICLE_ID_MISMATCH'));

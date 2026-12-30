@@ -1142,25 +1142,33 @@ describe('Finance Intelligence Center · PostgreSQL Integration Suite', () => {
     const req = makeReq(ccOrgId, ccUserId, 'OWNER');
 
     // Seed a today FX rate for GBP -> EUR to prove undated historical GBP payment MUST NOT use today's rate!
-    const syncRunId = randomUUID();
     const now = new Date();
-    await prisma.liveDataSyncRun.create({
-      data: {
-        id: syncRunId, providerId: 'TCMB_FX', sourceUrl: 'https://www.tcmb.gov.tr/kurlar/today.xml',
-        status: 'SUCCEEDED', freshnessStatus: 'FRESH', httpStatus: 200,
-        startedAt: now, finishedAt: now, durationMs: 120,
-        recordsFetched: 1, recordsPersisted: 1, recordsRejected: 0, licenseTag: 'TEST_ONLY',
-      },
-    });
-    await prisma.fxRateRecord.create({
-      data: {
-        id: randomUUID(), provider: 'TCMB_FX', rateDate: new Date(now.toISOString().slice(0, 10) + 'T00:00:00Z'),
-        currencyCode: 'GBP', quoteCurrency: 'EUR', unit: 1, forexBuying: '1.180000', forexSelling: '1.190000',
-        sourceUrl: 'https://www.tcmb.gov.tr/kurlar/today.xml', fetchedAt: now, syncRunId,
-      },
-    });
-
     const day = now.toISOString().slice(0, 10);
+    const rateDate = new Date(day + 'T00:00:00Z');
+    const sourceUrl = 'https://www.tcmb.gov.tr/kurlar/today.xml';
+    // A restored test database may already contain today's fixture. Never overwrite an unrelated rate.
+    const rate = await prisma.fxRateRecord.upsert({
+      where: { provider_rateDate_currencyCode: { provider: 'TCMB_FX', rateDate, currencyCode: 'GBP' } },
+      update: {},
+      create: {
+        id: randomUUID(), provider: 'TCMB_FX', rateDate, currencyCode: 'GBP', quoteCurrency: 'EUR',
+        unit: 1, forexBuying: '1.180000', forexSelling: '1.190000', sourceUrl, fetchedAt: now,
+        syncRun: { create: {
+          id: randomUUID(), providerId: 'TCMB_FX', sourceUrl,
+          status: 'SUCCEEDED', freshnessStatus: 'FRESH', httpStatus: 200,
+          startedAt: now, finishedAt: now, durationMs: 120,
+          recordsFetched: 1, recordsPersisted: 1, recordsRejected: 0, licenseTag: 'TEST_ONLY',
+        } },
+      },
+      include: { syncRun: true },
+    });
+    assert.equal(rate.syncRun.licenseTag, 'TEST_ONLY');
+    assert.equal(rate.syncRun.status, 'SUCCEEDED');
+    assert.equal(rate.quoteCurrency, 'EUR');
+    assert.equal(rate.unit, 1);
+    assert.equal(rate.forexBuying?.toFixed(6), '1.180000');
+    assert.equal(rate.forexSelling?.toFixed(6), '1.190000');
+
     const fxOwner = makeReq(orgAId, ownerAId, 'OWNER');
     const auto = await receivables.createReceivable(fxOwner, {
       invoiceRef: 'AUTO-' + randomUUID(), customerName: 'Synthetic FX',

@@ -241,6 +241,28 @@ test('Sprint 08 PostgreSQL eşleştirme, dönüş yükü, gizlilik ve güncellik
     assert.equal(item.economic.comparable, false);
   }
 
+  // A partial legacy scenario cannot supply a missing loaded road leg.
+  const partial = await http.post(matching + '/search').set(carrier.headers).send({
+    vehicleId: tractor.id, trailerId: trailer.id, driverId: driver.id,
+    manualEmptyKm: '12', currency: 'EUR',
+  }).expect(200);
+  const incomplete = matchingSearchResponseSchema.parse(partial.body).items.find(item => item.listing.id === openId);
+  assert.ok(incomplete);
+  assert.equal(incomplete.location.loadedKm, null);
+  assert.equal(incomplete.location.emptyKm, 12);
+  assert.equal(incomplete.economic.comparable, false);
+  const relocated = await http.post(matching + '/search').set(carrier.headers).send({
+    vehicleId: tractor.id, trailerId: trailer.id, driverId: driver.id,
+    manualLocation: { city: 'Bursa', country: 'TR' },
+    candidateDistances: [
+      { listingId: openId, listingVersion: 1, originCity: 'Istanbul', loadedKm: '1800', emptyKm: '0' },
+      { listingId: openId, listingVersion: 1, originCity: 'Bursa', loadedKm: '1800', emptyKm: '155' },
+    ],
+  }).expect(200);
+  const moved = matchingSearchResponseSchema.parse(relocated.body).items.find(item => item.listing.id === openId);
+  assert.equal(moved?.location.vehicleCity, 'Bursa');
+  assert.equal(moved?.location.emptyKm, 155);
+
   // Evaluate with snapshot persistence
   const eval1 = await http.post(matching + '/evaluate').set(carrier.headers).send({
     listingId: openId,
@@ -319,12 +341,26 @@ test('Sprint 08 PostgreSQL eşleştirme, dönüş yükü, gizlilik ve güncellik
     baselineEmptyKm: '100',
     baselineEmptyReturnKm: '1800',
     candidateDistances: [
-      { listingId: returnId, listingVersion: 1, vehicleId: tractor.id, trailerId: trailer.id, loadedKm: '1750', emptyKm: '50', postEmptyKm: '0', source: 'USER_PROVIDED' },
+      { listingId: returnId, listingVersion: 1, vehicleId: tractor.id, trailerId: trailer.id, originCity: 'Istanbul', loadedKm: '1750', emptyKm: '0' },
+      { listingId: returnId, listingVersion: 1, vehicleId: tractor.id, trailerId: trailer.id, originCity: 'Munich', loadedKm: '1750', emptyKm: '50', postEmptyKm: '0', source: 'USER_PROVIDED' },
     ],
     currency: 'EUR',
   }).expect(200);
   const returnBody = returnLoadResponseSchema.parse(returnRes.body);
-  assert.ok(returnBody.items.some(i => i.listing.id === returnId));
+  const backhaul = returnBody.items.find(i => i.listing.id === returnId);
+  assert.ok(backhaul);
+  assert.equal(backhaul.location.emptyKm, 50);
+  assert.equal(backhaul.location.loadedKm, 1750);
+  assert.equal(backhaul.returnMatch.corridorAlignment, 'EXACT_TARGET_CITY');
+  const partialReturn = await http.post(matching + '/return-loads').set(carrier.headers).send({
+    tripId: conflictTrip.id, originCity: 'Munich', originCountry: 'DE',
+    returnTargetCity: 'Istanbul', returnTargetCountry: 'TR', manualEmptyKm: '12', currency: 'EUR',
+  }).expect(200);
+  const unknown = returnLoadResponseSchema.parse(partialReturn.body).items.find(i => i.listing.id === returnId);
+  assert.ok(unknown);
+  assert.equal(unknown.location.loadedKm, null);
+  assert.equal(unknown.returnMatch.deadheadSavingsClaimed, false);
+  assert.equal(unknown.returnEconomics.savedEmptyKm, null);
 
   // AUD-36: Verify return-loads executes cleanly with useTruckRouting enabled (outside DB transaction)
   const routedReturnRes = await http.post(matching + '/return-loads').set(carrier.headers).send({

@@ -8,7 +8,7 @@ import { idSchema, marketProfile, type Identity } from '@freightos/contracts';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { localizedError, useAccountLocale } from '@/features/accounts/i18n';
+import { accountRequestLocale, errorKey, localizedError, useAccountLocale } from '@/features/accounts/i18n';
 import { AccessShell } from '@/features/accounts/access-shell';
 import { PasswordField } from '@/features/accounts/account-page';
 import { OrganizationSettings, SecuritySettings, TeamManagement } from '@/features/accounts/management';
@@ -49,7 +49,7 @@ function SessionWorkspace() {
   const { t, locale } = useAccountLocale();
   const [mfaRequired, requireMfa] = useState(false);
   const identity = useQuery({
-    queryKey: ['identity'], queryFn: ({ signal }) => privateApi.me(signal), refetchInterval: 60_000,
+    queryKey: ['identity'], queryFn: ({ signal }) => privateApi.me(signal, accountRequestLocale()), refetchInterval: 60_000,
   });
   const [signingIn, setSigningIn] = useState(false);
   const identityId = identity.data?.id;
@@ -69,7 +69,7 @@ function SessionWorkspace() {
       document.removeEventListener('keydown', active);
     };
   }, [identityId, client]);
-  const [loginError, setLoginError] = useState('');
+  const [loginError, setLoginError] = useState<keyof typeof t | ''>('');
   const signOut = useMutation({
     mutationFn: async () => {
       try { await privateApi.logout(); }
@@ -96,10 +96,10 @@ function SessionWorkspace() {
       client.setQueryData(['identity'], user);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'MFA_REQUIRED') {
-        if (mfaRequired) setLoginError(t.bad);
+        if (mfaRequired) setLoginError('bad');
         requireMfa(true);
       }
-      else setLoginError(localizedError(error, t));
+      else setLoginError(errorKey(error));
     } finally {
       const password = element.elements.namedItem('password');
       const code = element.elements.namedItem('code');
@@ -118,7 +118,7 @@ function SessionWorkspace() {
       {mfaRequired && <label>{locale === 'tr' ? 'Doğrulama veya kurtarma kodu' : locale === 'de' ? 'Bestätigungs- oder Wiederherstellungscode' : 'Authenticator or recovery code'}
         <input name="code" type="password" required autoComplete="one-time-code" maxLength={32} />
       </label>}
-      {loginError && <p role="alert">{loginError}</p>}
+      {loginError && <p role="alert">{t[loginError]}</p>}
       <Button type="submit" disabled={signingIn}>{signingIn ? t.loading : t.login}</Button>
     </form>
     {mfaRequired && <FactorReplacement />}
