@@ -229,6 +229,7 @@ export function OperationsHubTr() {
   const [parkingBorderEval, setParkingBorderEval] = useState<ParkingBorderResult | null>(null);
 
   const [exceptions, setExceptions] = useState<ExceptionRow[]>([]);
+  const [exceptionState, setExceptionState] = useState<'pending' | 'ready' | 'error'>('pending');
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null);
   const [assistantStatus, setAssistantStatus] = useState<AssistantStatusInfo | null>(null);
@@ -278,6 +279,40 @@ export function OperationsHubTr() {
     return mountedRef.current && requestGenRef.current === gen && activeOrgRef.current === targetOrg && !signal?.aborted;
   }
 
+  useEffect(() => {
+    if (activeTab !== 'OPS' || !organizationId || loading) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const gen = requestGenRef.current;
+    let busy = false;
+    async function refreshExceptions() {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const response = await fetch('/api/v1/ops-assistant/exceptions', {
+          credentials: 'include', headers: { 'X-Organization-Id': organizationId }, signal, cache: 'no-store',
+        });
+        if (!response.ok) throw new Error('EXCEPTIONS_UNAVAILABLE');
+        const data = await response.json() as { organizationId: string; items: ExceptionRow[] };
+        if (data.organizationId !== organizationId || !Array.isArray(data.items)) throw new Error('EXCEPTIONS_SCOPE');
+        if (isCurrent(gen, organizationId, signal)) {
+          setExceptions(data.items);
+          setExceptionState('ready');
+        }
+      } catch {
+        if (isCurrent(gen, organizationId, signal)) setExceptionState('error');
+      } finally { busy = false; }
+    }
+    void refreshExceptions();
+    const timer = setInterval(refreshExceptions, 60000);
+    document.addEventListener('visibilitychange', refreshExceptions);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshExceptions);
+    };
+  }, [activeTab, organizationId, loading]);
+
   function handleOrganizationChange(nextOrgId: string) {
     requestGenRef.current += 1;
     activeAbortRef.current?.abort();
@@ -300,6 +335,7 @@ export function OperationsHubTr() {
     setFuelEval(null);
     setParkingBorderEval(null);
     setExceptions([]);
+    setExceptionState('pending');
     setAnswer(null);
     setAssistantStatus(null);
     setChatMessages([]);
@@ -365,6 +401,7 @@ export function OperationsHubTr() {
       }
       if (rec.ok) setRecurring(rec.data);
       if (ex.ok) setExceptions(ex.data.items ?? []);
+      setExceptionState(ex.ok ? 'ready' : 'error');
       if (aiStatus.ok) setAssistantStatus(aiStatus.data);
       setDriverProfiles(drv.ok ? drv.data : []);
       setDriverJobs(jobs.ok ? jobs.data : []);
@@ -1010,14 +1047,22 @@ export function OperationsHubTr() {
         <div className="space-y-4">
           <section className="rounded-lg border p-4 space-y-2">
             <h2 className="text-lg font-semibold">Operasyon İstisnaları (OPS-01)</h2>
-            {exceptions.length === 0 ? (
+            {exceptionState === 'ready' && <p className="text-sm" role="status">
+              Gösterilen {exceptions.length} · Yüksek öncelik {exceptions.filter(ex => ex.severity === 'HIGH').length}
+              {' · '}Sevk {exceptions.filter(ex => ex.kind === 'DISPATCH_REMINDER').length}
+              {' · '}Geciken teslim {exceptions.filter(ex => ex.kind === 'OVERDUE_TASK').length}
+              {' · '}Belge {exceptions.filter(ex => ex.kind === 'MISSING_DOCUMENT').length}
+              {' · '}Rota ve maliyet {exceptions.filter(ex => ex.kind === 'TOLL_OR_FUEL_DATA_GAP').length}
+            </p>}
+            {exceptionState !== 'ready' ? <p role="status">{exceptionState === 'pending' ? 'Veriler bekleniyor…' : 'İstisnalar alınamadı.'}</p> : exceptions.length === 0 ? (
               <p className="text-sm opacity-75">Aktif istisna bulunmuyor.</p>
             ) : (
               <ul className="divide-y text-sm">
                 {exceptions.map(ex => (
                   <li key={ex.exceptionKey ?? `${ex.kind}:${ex.entityId}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      <strong>[{ex.severity}]</strong> {ex.titleTr} · {formatDateTimeTr(ex.detectedAtIso)} · <code className="text-xs">{ex.eventVersion ?? 'na'}</code>
+                      <strong>[{ex.severity}]</strong> {ex.titleTr} · {formatDateTimeTr(ex.detectedAtIso)}
+                      <small className="block">{ex.actionLabelTr}</small>
                     </span>
                     <button type="button" className="rounded border px-3 py-1 text-xs" onClick={() => void acknowledgeException(ex)}>
                       Onayla / Kapat
