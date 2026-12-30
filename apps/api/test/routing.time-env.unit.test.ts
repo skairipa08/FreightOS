@@ -451,7 +451,7 @@ test('Sprint 09.5 · Time-Aware, Environmental & Dynamic Cost Estimation Unit Te
     assert.ok(unknownRes.summary.totalDailyRestMinutes >= 540);
 
     // Known history with 4.5h continuous break + 9h/10h daily + split break 15+30m + border wait != legal rest
-    const splitRes = simulateDriverHours({
+    const splitInput: Parameters<typeof simulateDriverHours>[0] = {
       departureAtUtc: '2026-12-15T08:00:00Z',
       promisedDeliveryAtUtc: '2026-12-16T12:00:00Z',
       driverState: {
@@ -469,7 +469,16 @@ test('Sprint 09.5 · Time-Aware, Environmental & Dynamic Cost Estimation Unit Te
         allowSplitBreak15Plus30: true,
       },
       segments: [{ segmentId: 's1', countryCode: 'DE', drivingMinutes: 300, trafficDelayMinutes: 0, waitMinutes: 120 }],
-    });
+    };
+    const splitRes = simulateDriverHours(splitInput);
+    const eta = splitRes.summary.deliveryWindow.estimatedArrivalUtc;
+    const exact = simulateDriverHours({ ...splitInput, promisedDeliveryAtUtc: eta });
+    assert.equal(exact.summary.deliveryWindow.status, 'MEETS_WINDOW');
+    assert.equal(exact.summary.deliveryWindow.slackMinutes, 0);
+    const late = simulateDriverHours({ ...splitInput, promisedDeliveryAtUtc: new Date(Date.parse(eta) - 1).toISOString() });
+    assert.equal(late.summary.deliveryWindow.status, 'MISSES_WINDOW');
+    assert.equal(late.summary.deliveryWindow.slackMinutes, -1);
+    assert.equal(late.summary.complianceStatus, 'NON_COMPLIANT_WINDOW');
     assert.equal(splitRes.summary.complianceStatus, 'COMPLIANT_VERIFIED');
     assert.equal(splitRes.summary.deliveryWindow.status, 'MEETS_WINDOW');
     assert.ok(splitRes.summary.scheduledEvents.some(e => e.kind === 'SPLIT_BREAK_15M'));

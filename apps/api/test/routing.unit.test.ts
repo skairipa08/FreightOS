@@ -899,6 +899,32 @@ test('RE-02 enforces coincident zero-distance legs and flags incomplete economic
   // Genuine coincident verified zero-distance leg may bypass legCovered
   const [coincident] = deduplicateAndTagAlternatives([{ ...verifiedBase, legs: [exactLeg] }], ['FASTEST']);
   assert.equal(coincident!.isRecommended, true);
+  assert.ok(coincident!.driverCompliance);
+  const lateRoute: RouteAlternative = {
+    ...coincident!,
+    driverCompliance: {
+      ...coincident!.driverCompliance,
+      historyKnown: true, complianceStatus: 'NON_COMPLIANT_WINDOW',
+      deliveryWindow: {
+        estimatedArrivalUtc: '2026-12-15T09:01:00Z', promisedByUtc: '2026-12-15T09:00:00Z',
+        status: 'MISSES_WINDOW', slackMinutes: -1,
+      },
+    },
+  };
+  for (const viewer of [false, true]) {
+    const [late] = deduplicateAndTagAlternatives([lateRoute], ['FASTEST'], viewer);
+    assert.equal(late!.isRecommended, false);
+    assert.ok(!late!.warnings.includes('ALL_ALTERNATIVES_BLOCKED_BY_CLOSURE'));
+    const [unverified] = deduplicateAndTagAlternatives([{
+      ...lateRoute,
+      driverCompliance: {
+        ...lateRoute.driverCompliance!, historyKnown: false, complianceStatus: 'UNVERIFIED_MISSING_DRIVER_HISTORY',
+        deliveryWindow: { ...lateRoute.driverCompliance!.deliveryWindow, status: 'UNVERIFIED_MISSING_HISTORY' },
+      },
+    }], ['FASTEST'], viewer);
+    assert.equal(unverified!.isRecommended, false);
+    assert.equal(unverified!.driverCompliance?.deliveryWindow.status, 'UNVERIFIED_MISSING_HISTORY');
+  }
 
   // Distinct coordinates with distanceKm=0 MUST NOT bypass legCovered even when claiming full verified coverage
   const nonCoincidentLeg = {

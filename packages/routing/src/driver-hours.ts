@@ -409,7 +409,8 @@ export function simulateDriverHours(params: SimulateDriverHoursParams): DriverSi
     const promisedMs = Date.parse(params.promisedDeliveryAtUtc);
     const estMs = Date.parse(cursorIso);
     if (Number.isFinite(promisedMs) && Number.isFinite(estMs)) {
-      slackMinutes = Math.round((promisedMs - estMs) / 60_000);
+      // Even a sub-minute overrun misses the deadline. Only count full minutes remaining.
+      slackMinutes = Math.floor((promisedMs - estMs) / 60_000);
       deliveryStatus = !allDriverHistoryConfirmed
         ? 'UNVERIFIED_MISSING_HISTORY'
         : slackMinutes >= 0
