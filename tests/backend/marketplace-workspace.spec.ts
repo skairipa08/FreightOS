@@ -51,6 +51,7 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     const at = (days: number) => new Date(Math.floor(Date.now() / 60000) * 60000 + days * 86400000).toISOString();
     const terms = {
       title: 'Bursa–Lyon test sevkiyatı',
+      borderCrossing: 'Kapıkule',
       originCountry: 'TR', originCity: 'Bursa', destinationCountry: 'FR', destinationCity: 'Lyon',
       category: 'Endüstriyel yük', description: 'Kurgusal palet sevkiyatı', weightKg: 12000, mode: 'FTL', vehicleType: 'RIGID',
       currency: 'EUR', taxBasis: 'NET', price: '1750.00', pickup: { start: at(4), end: at(5) },
@@ -99,6 +100,7 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     await listing.click();
     const detail = carrier.getByRole('dialog', { name: terms.title });
     await expect(detail.getByText(terms.originAddress)).toHaveCount(0);
+    await expect(detail.getByText(/Uluslararası.*TR → FR.*Kapıkule/)).toBeVisible();
     await expect(detail.getByText('Kurgusal palet sevkiyatı')).toBeVisible();
     await capture(carrier, 'ilan-detayi');
     await carrier.keyboard.press('Escape');

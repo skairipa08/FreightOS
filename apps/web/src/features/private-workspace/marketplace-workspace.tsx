@@ -384,6 +384,11 @@ function ListingDetail({ context, id, initialPanel = 'terms', initialPrefill, ti
       {panel === 'terms' && <>
           <MarketRoute context={context} row={row} />
         <p className="market-title-lane">{row.terms.originCity} → {row.terms.destinationCity}<br /><RouteSummary row={row} /></p>
+        <p>{row.terms.originCountry === row.terms.destinationCountry
+          ? tr('Yurt içi', 'Domestic', 'Inland') : tr('Uluslararası', 'International', 'International')}
+          {' · '}{row.terms.originCountry} → {row.terms.destinationCountry}
+          {row.terms.borderCrossing && <> · {tr('Planlanan sınır geçişi', 'Planned border crossing', 'Geplanter Grenzübergang')} · {row.terms.borderCrossing}</>}
+        </p>
         <p>{row.owner.name} · {row.owner.verified ? tr('Doğrulanmış', 'Verified', 'Verifiziert') : tr('Doğrulanmamış', 'Unverified', 'Nicht verifiziert')} · {status(row.status)} · v{row.version}</p>
         <p>{row.terms.description}</p>
         <dl className="finance-compact">

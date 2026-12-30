@@ -16,6 +16,7 @@ const version = z.number().int().positive().max(2147483647);
 const taxBasis = z.enum(['NET','GROSS']);
 export const marketWindow = z.strictObject({ start: instant, end: instant }).refine(row => Date.parse(row.start) <= Date.parse(row.end));
 const publicMarketFields = {
+  borderCrossing: text(120).optional(),
   shipment: consignment.optional(),
   title: text(120), originCountry: country, originCity: text(120), destinationCountry: country, destinationCity: text(120),
   pickup: marketWindow, delivery: marketWindow, category: text(80), description: text(600), weightKg: z.number().int().min(1).max(100000),
