@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { coversDriverWindow } from '@freightos/contracts';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Database } from '../src/database.js';
 import { DriverMarketplaceService } from '../src/driver-marketplace.js';
+
+test('temporary assignments need confirmed coverage through the last day', () => {
+  const window = { availableFromDate: '2027-01-10', availableUntilDate: '2027-01-14' };
+  assert.ok(coversDriverWindow(window, '2027-01-10', '2027-01-14'));
+  assert.ok(coversDriverWindow(window, '2027-01-14', '2027-01-14'));
+  assert.ok(!coversDriverWindow(window, '2027-01-09', '2027-01-11'));
+  assert.ok(!coversDriverWindow(window, '2027-01-10', '2027-01-15'));
+  assert.ok(!coversDriverWindow(window, '2027-01-14', '2027-01-13'));
+  assert.ok(!coversDriverWindow({ ...window, availableUntilDate: null }, '2027-01-10', '2027-01-11'));
+});
 
 function createFakeDrvDb() {
   const profiles = new Map<string, Record<string, unknown>>();
@@ -184,6 +195,13 @@ test('DRV-01: duplicate application protection, partner gate and terminal transi
     driverProfileId: profile.id,
   }), ConflictException);
 
+  await assert.rejects(() => svc.updateApplicationStatus('org-1', 'ADMIN', app.id, 'OFFERED'), ConflictException);
+  await svc.updateApplicationStatus('org-1', 'ADMIN', app.id, 'SHORTLISTED');
+  await assert.rejects(() => svc.updateApplicationStatus('org-2', 'ADMIN', app.id, 'OFFERED'), ForbiddenException);
+  const offered = await svc.updateApplicationStatus('org-1', 'ADMIN', app.id, 'OFFERED');
+  assert.equal(offered.status, 'OFFERED');
+  assert.equal(offered.applicantOrganizationId, 'REDACTED_TENANT');
+  assert.equal(app.postingOrganizationId, 'REDACTED_TENANT');
   // Valid transition -> WITHDRAWN (terminal)
   await svc.updateApplicationStatus('org-2', 'DISPATCHER', app.id, 'WITHDRAWN');
   await assert.rejects(() => svc.updateApplicationStatus('org-1', 'ADMIN', app.id, 'SHORTLISTED'), ConflictException);

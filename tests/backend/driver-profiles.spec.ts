@@ -31,6 +31,8 @@ test('private driver search respects consent, credentials and availability', asy
     await expect(consent).not.toBeChecked();
     await expect(form.getByLabel('Görünürlük')).toHaveValue('TENANT_ONLY');
     const available = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const until = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    await page.getByLabel('Müsaitlik bitişi (isteğe bağlı)').fill(until);
     for (const [key, value] of Object.entries({ alias: 'Pilot 94', city: 'Istanbul', country: 'TR', years: '8', available })) {
       await form.locator('input[name=' + key + ']').fill(value);
     }
@@ -60,6 +62,7 @@ test('private driver search respects consent, credentials and availability', asy
       ['Şehir ara', 'Bursa', 'İstanbul'],
       ['En az deneyim (yıl)', '9', '8'],
       ['En geç başlangıç', new Date().toISOString().slice(0, 10), available],
+      ['Geçici işin son günü', new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10), until],
     ]) {
       await page.getByLabel(label).fill(miss);
       await expect(list).not.toContainText('Pilot 94');
@@ -82,6 +85,9 @@ test('private driver search respects consent, credentials and availability', asy
     await page.locator('form').filter({ has: match }).getByRole('button', { name: 'Başvur' }).click();
     expect((await submitted).status()).toBe(201);
     await expect(page.getByText('SUBMITTED', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Kısa Liste', exact: true }).click();
+    await page.getByRole('button', { name: 'İş teklifi gönder', exact: true }).click();
+    await expect(page.getByText('OFFERED', { exact: true })).toBeVisible();
     await list.getByRole('button', { name: 'Rızayı Geri Çek' }).click();
     await expect(list).not.toContainText('Pilot 94');
     expect(await (await page.request.get(endpoint, { headers })).json()).toEqual([]);

@@ -123,7 +123,7 @@ async function cleanInstall() {
     const corrIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
     assert.equal(corrIdx.length, 1);
-    console.log('Tüm 57 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
+    console.log('Tüm 58 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
   });
 }
 
@@ -370,7 +370,7 @@ async function verify() {
   await withIsolatedDatabase('freightos_sec95', async (url, db) => {
     const security = new Set(['202612210001_identity_limits', '202612260001_finance_integrity',
       '202612260002_export_scope', '202612270001_market_evidence', '202612270002_location_cursor',
-      '202612310005_receivable_fx_origin', '202612310006_aggregate_login_metrics', '202612310007_booking_feedback']);
+      '202612310005_receivable_fx_origin', '202612310006_aggregate_login_metrics', '202612310007_booking_feedback', '202612310008_driver_window']);
     const stage = mkdtempSync(join(tmpdir(), 'freightos-sec95-'));
     mkdirSync(join(stage, 'migrations'));
     cpSync(join(source, 'schema.prisma'), join(stage, 'schema.prisma'));
@@ -384,9 +384,9 @@ async function verify() {
     const id = randomUUID();
     await db.organization.create({ data: { id, name: 'Synthetic SEC95', currency: 'EUR' } });
     deploy(url, join(source, 'schema.prisma'));
-    assert.equal(await count(), 57);
+    assert.equal(await count(), 58);
     assert.equal((await db.organization.findUniqueOrThrow({ where: { id } })).currency, 'EUR');
-    console.log('SEC-09.5 main 49 -> integrated 57 migrations passed');
+    console.log('SEC-09.5 main 49 -> integrated 58 migrations passed');
   });
   // Preserve the historical pre-finance upgrade scenario.
   await withIsolatedDatabase('freightos_main_to_fic', async (url, mDb) => {

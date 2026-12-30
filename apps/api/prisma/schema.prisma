@@ -3145,6 +3145,7 @@ model DriverMarketplaceProfileRecord {
   countryCode        String                       @db.Char(2)
   licenseClasses     String[]                     @default([])
   availableFromDate  String                       @db.VarChar(10)
+  availableUntilDate String?                      @db.VarChar(10)
   yearsExperience    Int
   consentGranted     Boolean                      @default(true)
   consentOwnerUserId String                       @db.Uuid

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { driverMarketplaceProfileInputSchema, licenseClassSchema, type DriverMarketplaceProfile } from '@freightos/contracts';
+import { coversDriverWindow, driverMarketplaceProfileInputSchema, licenseClassSchema, type DriverMarketplaceProfile } from '@freightos/contracts';
 import { formatDateTimeTr, formatWeightKgTr, translateApiErrorTr } from '@/lib/format-tr';
 
 interface OrgOption {
@@ -59,7 +59,7 @@ interface OccurrenceRow {
   explicitCurrency?: string | null;
 }
 
-const emptyDriverFilter = { city: '', license: '', years: '', by: '' };
+const emptyDriverFilter = { city: '', license: '', years: '', by: '', through: '' };
 const cityKey = (value: string) => value.trim().normalize('NFC').toLocaleLowerCase('tr').replaceAll('ı', 'i');
 interface DriverProfileRow extends DriverMarketplaceProfile {
   redactedCrossTenant: boolean;
@@ -218,7 +218,7 @@ export function OperationsHubTr() {
   const filteredDrivers = driverProfiles.filter(profile =>
     (!driverFilter.license || profile.licenseClasses.some(code => code === driverFilter.license))
     && (!driverFilter.years || profile.yearsExperience >= Number(driverFilter.years))
-    && (!driverFilter.by || profile.availableFromDate <= driverFilter.by)
+    && coversDriverWindow(profile, driverFilter.by, driverFilter.through)
     && cityKey(profile.regionCity).includes(cityKey(driverFilter.city)));
   const [jobForm, setJobForm] = useState({ title: '', corridorLabel: '', expiresAtDate: '', license: '', visibility: 'TENANT_ONLY' });
   const [rentalForm, setRentalForm] = useState({ vehicleCategory: 'TRACTOR' as 'TRACTOR' | 'SEMI_TRAILER' | 'RIGID_TRUCK' | 'REEFER_TRAILER' | 'LIGHT_COMMERCIAL', regionCity: 'Istanbul', countryCode: 'TR', startDate: '2026-12-24', endDate: '2026-12-30' });
@@ -514,6 +514,7 @@ export function OperationsHubTr() {
       displayAlias: values.get('alias'), regionCity: values.get('city'),
       countryCode: String(values.get('country')).toUpperCase(),
       licenseClasses: values.getAll('license'), availableFromDate: values.get('available'),
+      availableUntilDate: values.get('until') || null,
       yearsExperience: values.get('years') ? Number(values.get('years')) : undefined,
       consentGranted: values.has('consent'), visibility: values.get('visibility'),
     });
@@ -589,7 +590,7 @@ export function OperationsHubTr() {
         body: JSON.stringify({ jobPostingId, driverProfileId: ownProfile.id }),
       });
       if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
-      setDriverApps(prev => [{ ...r.data, isApplicant: true, isPoster: false }, ...prev]);
+      setDriverApps(prev => [{ ...r.data, isApplicant: true, isPoster: driverJobs.some(job => job.id === jobPostingId && job.isOwnOrg) }, ...prev]);
       setNoticeTr('Başvuru iletildi.');
     });
   }
@@ -866,6 +867,7 @@ export function OperationsHubTr() {
               <label>Ülke kodu<input className="block w-full rounded border px-2 py-1 bg-transparent" name="country" required pattern="[A-Za-z]{2}" maxLength={2} /></label>
               <label>Deneyim (yıl)<input className="block w-full rounded border px-2 py-1 bg-transparent" name="years" type="number" required min={0} max={50} /></label>
               <label>Müsaitlik başlangıcı<input className="block w-full rounded border px-2 py-1 bg-transparent" name="available" type="date" required /></label>
+              <label>Müsaitlik bitişi (isteğe bağlı)<input className="block w-full rounded border px-2 py-1 bg-transparent" name="until" type="date" /></label>
               <label>Görünürlük<select className="block w-full rounded border px-2 py-1 bg-transparent" name="visibility">
                 <option value="TENANT_ONLY">Yalnızca şirketim</option>
                 <option value="VERIFIED_PARTNERS">Doğrulanmış iş ortakları</option>
@@ -886,11 +888,12 @@ export function OperationsHubTr() {
             </select></label>
             <label>En az deneyim (yıl)<input className="block w-full rounded border px-2 py-1 bg-transparent" type="number" min={0} max={50} value={driverFilter.years} onChange={e => setDriverFilter({ ...driverFilter, years: e.target.value })} /></label>
             <label>En geç başlangıç<input className="block w-full rounded border px-2 py-1 bg-transparent" type="date" value={driverFilter.by} onChange={e => setDriverFilter({ ...driverFilter, by: e.target.value })} /></label>
+            <label>Geçici işin son günü<input className="block w-full rounded border px-2 py-1 bg-transparent" type="date" min={driverFilter.by} value={driverFilter.through} onChange={e => setDriverFilter({ ...driverFilter, through: e.target.value })} /></label>
           </fieldset>
           <ul className="divide-y" aria-label="Sürücü profilleri">
             {filteredDrivers.map(p => (
               <li key={p.id} className="py-1.5 flex flex-wrap justify-between gap-2">
-                <span className="break-words"><strong>{p.displayAlias}</strong> · {p.regionCity}, {p.countryCode} ({p.licenseClasses.join(', ')}) · {p.yearsExperience} yıl · {p.availableFromDate} itibarıyla müsait</span>
+                <span className="break-words"><strong>{p.displayAlias}</strong> · {p.regionCity}, {p.countryCode} ({p.licenseClasses.join(', ')}) · {p.yearsExperience} yıl · {p.availableFromDate} – {p.availableUntilDate ?? 'Bitiş belirtilmedi'}</span>
                 {!p.redactedCrossTenant ? (
                   <button type="button" className="rounded border px-2 py-0.5 text-xs text-red-600" onClick={() => void revokeDriverConsent(p.id)}>Rızayı Geri Çek</button>
                 ) : <span className="text-xs opacity-70">Partner (Anonim)</span>}
@@ -940,6 +943,7 @@ export function OperationsHubTr() {
                 <span>Başvuru #{a.id.slice(0, 6)} · Durum: <strong>{a.status}</strong></span>
                 <div className="flex gap-1">
                   {a.isPoster && a.status === 'SUBMITTED' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'SHORTLISTED')}>Kısa Liste</button>}
+                  {a.isPoster && a.status === 'SHORTLISTED' && <button type="button" disabled={loading} className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'OFFERED')}>İş teklifi gönder</button>}
                   {a.isPoster && (a.status === 'SUBMITTED' || a.status === 'SHORTLISTED') && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'REJECTED')}>Reddet</button>}
                   {a.isApplicant && a.status !== 'WITHDRAWN' && a.status !== 'REJECTED' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateAppStatus(a.id, 'WITHDRAWN')}>Geri Çek</button>}
                 </div>
