@@ -1,5 +1,16 @@
 # FreightOS project status
 
+## [ROUTING-UNIFICATION-01](REAL_MAP_STANDARD.md) · 2026-12-30
+
+Unified operational routing on draft PR #94 (`demo-rebuild-01`, previous green HEAD `1ab15d9`). Preserves PR #92 stacked dependency (`b1b0886`), branch protections, and production **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+- **Fixture Routing Eliminated from Runtime:** Removed `FixtureRoutingAdapter`, `FixtureTrafficProvider`, and `FixtureWeatherAdapter` from `apps/web/src/features/demo-workspace/routing.ts` and enforced permanent ban `no-fixture-routing-runtime` in `scripts/check-real-map-policy.mjs`.
+- **Unified Server-Side Demo Routing (`/api/routing/demo`):** Reuses `TruckRoutingEngine`, `CustomRoutingAdapter`, `QuotaTracker`, and `InMemoryRouteCache` directly against rebuilt `freightos-valhalla-valhalla-gateway-1` (`127.0.0.1:18077`, exposing full `datasetVersion` + `artifactSha256` trust anchors). Wrapped geocoding with `apps/web/src/app/api/_lib/osm-geocoding-resolve.ts` (read-only `471,913`-entry TR+BG FTS5 SQLite index + triple `Latin ↔ Cyrillic ↔ OSM name:tr` aliases for all 27 BG provincial capitals). Enforces fail-closed `503 COVERAGE_METADATA_UNAVAILABLE`, `422 OUTSIDE_COVERAGE` (e.g. `Bursa → Munich → Lyon`), and full-geometry coverage validation.
+- **Provenance & UI Fixes:** `route-map.tsx` now marks `FIXTURE_SYNTHETIC` only when geometry is actually synthetic (demo business records no longer label real OSM geometry as synthetic). Updated `routing-workspace.tsx` header (`Demo · Real Map & Routing`), presets (`R1–R6` TR+BG only), return defaults (`Bursa → İstanbul`), duration rounding (`formatDuration`), and corridor country tagging (`TR`, `BG`, `TR → BG`). Missing tolls remain `null` / `UNAVAILABLE` (never zero).
+- **Live `/app/routes` & Tailscale HTTPS Verification:** Verified all 6 real corridors (`İstanbul → Bursa` `126.28 km`, `Düzce → Sakarya` `79.16 km`, `İstanbul → Ankara` `510.60 km`, `Bursa → İzmir` `336.51 km`, `İstanbul → Sofia` `724.09 km`, `Sofia → Plovdiv` `197.46 km`) with `LIVE_PROVIDER`, `trustAnchorVerified: true`, `22` HTTP `206` PMTiles responses, `Transfer to CPIE` (`197 km`), zero fixture banners, and isolated Tailscale HTTPS `:8443` (`https://desktop-n7hg9id.taila343e5.ts.net:8443/app/routes`, `LIVE_PROVIDER`, `8` PMTiles `206`).
+- **Validation:** `pnpm check:real-map` (`0` violations), `pnpm --filter web build` PASS, `pnpm typecheck` (`12/12`), `pnpm lint` (`0` errors), `test-map-security.mjs` (`5/5`), `test-geocoding-contracts.mjs` (`12/12`), live-Valhalla Playwright (`routing.spec.ts`, `map-demo.spec.ts`, `sprint-045.spec.ts`: `10/10` PASS).
+- **Hardware Resource Limits (17-Country EU):** Full priority EU corridor (`TR, BG, RS, RO, HU, AT, DE, FR, NL, BE, IT, CH, CZ, SK, SI, HR, PL`) requires `~70–90+ GiB` SSD and `16–32 GiB` RAM vs. current host (`15.2 GB` RAM / `3.83 GiB` Docker WSL2 / `50 GiB` free `D:`) — documented as `HARDWARE_STORAGE_CONSTRAINED`; `TR + BG` remains the largest safe verified region.
+
 ## [FINAL MAP CLOSURE](REAL_MAP_STANDARD.md) · 2026-12-30
 
 Surgical closure pass on draft PR #94 (`demo-rebuild-01`, previous green HEAD `9d3ff45`). Preserves PR #92 dependency (`b1b0886`), branch protections, and production **NO-GO**.

@@ -41,7 +41,8 @@ export function RouteMap({
 
   const hasRealGeometry =
     selectedAlt !== null && selectedAlt.legs.some(leg => leg.geometry.length >= 2);
-  const isSynthetic = demo || dataSourceKind !== 'LIVE_PROVIDER';
+  // Demo business records (company, freight, revenue) do NOT make verified OSM road geometry synthetic.
+  const isSynthetic = dataSourceKind === 'FIXTURE_SYNTHETIC';
 
   const mapRoutes = useMemo<FreightOSMapRoute[]>(
     () => alternatives.map(alt => ({
@@ -112,7 +113,12 @@ export function RouteMap({
         <div>
           <h2>{tr('Gerçek Dünya Vektör Karayolu Ağı', 'Real-World Vector Road Network', 'Vektor-Straßennetz')}</h2>
           <p className="finance-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, margin: '4px 0 0' }}>
-            <SourceTag kind={isSynthetic ? 'fixture' : 'estimate'}>{enumText(dataSourceKind)}</SourceTag>
+            <SourceTag kind={isSynthetic ? 'fixture' : dataSourceKind === 'LIVE_PROVIDER' ? 'actual' : 'estimate'}>
+              {dataSourceKind === 'LIVE_PROVIDER'
+                ? tr('Gerçek Yol Ağı · OSM', 'Real Road Network · OSM', 'Echtes Straßennetz · OSM')
+                : enumText(dataSourceKind)}
+            </SourceTag>
+            {demo ? <span>{tr('Demo iş verisi', 'Demo business data', 'Demo-Geschäftsdaten')}</span> : null}
             {selectedAlt ? <span>{selectedAlt.countrySequence.join(' → ') || '—'}</span> : null}
           </p>
         </div>
@@ -120,7 +126,7 @@ export function RouteMap({
           <Link href="/map-demo" style={{ textDecoration: 'none' }}>
             <Button type="button" className="secondary">
               <ExternalLink size={14} aria-hidden="true" />
-              {tr('Düzce–Sakarya 3D Demo', 'Düzce–Sakarya 3D Demo', 'Düzce–Sakarya 3D-Demo')}
+              {tr('3D Harita Görünümü', '3D Map View', '3D-Kartenansicht')}
             </Button>
           </Link>
         </div>
@@ -153,20 +159,37 @@ export function RouteMap({
       )}
 
       {!hasRealGeometry ? (
-        <div className="route-map-unavailable" role="status">
-          <strong>
-            {providerUnconfigured
-              ? tr('Rota sağlayıcısı yapılandırılmadı', 'Routing provider not configured', 'Routing-Anbieter nicht konfiguriert')
-              : tr('Doğrulanmış rota geometrisi kullanılamıyor (UNAVAILABLE)', 'Verified route geometry unavailable (UNAVAILABLE)', 'Verifizierte Routengeometrie nicht verfügbar (UNAVAILABLE)')}
-          </strong>
-          <p>
-            {tr(
-              'Kuş uçuşu düz çizgi rota olarak gösterilmez. Gerçek sağlayıcı geometrisi için yapılandırılmış bir kamyon rota sağlayıcısı gerekir.',
-              'Straight-line crow-flies paths are never rendered as truck routes. A configured routing provider is required for geometry.',
-              'Luftlinien werden niemals als Lkw-Route dargestellt. Für Geometrie ist ein konfigurierter Anbieter erforderlich.',
-            )}
-          </p>
-        </div>
+        <>
+          <div className="route-map-unavailable" role="status" style={{ marginBottom: 10 }}>
+            <strong>
+              {providerUnconfigured
+                ? tr('Rota motoru yapılandırılmadı', 'Routing engine not configured', 'Routing-Engine nicht konfiguriert')
+                : tr('Bu güzergâh için doğrulanmış yol geometrisi şu an kullanılamıyor', 'Verified road geometry is currently unavailable for this corridor', 'Verifizierte Straßengeometrie ist für diesen Korridor derzeit nicht verfügbar')}
+            </strong>
+            <p>
+              {tr(
+                'Altlık harita görüntülenmeye devam eder; düz çizgi tahmin rota olarak gösterilmez.',
+                'The real basemap remains available; straight-line estimates are never drawn as truck routes.',
+                'Die reale Basiskarte bleibt sichtbar; Luftlinien werden niemals als Lkw-Route gezeichnet.',
+              )}
+            </p>
+          </div>
+          <FreightOSMap
+            routes={[]}
+            selectedAlternativeId={null}
+            waypoints={[]}
+            height={360}
+            initialMode="2d"
+            initialTheme="dark"
+            locale={mapLocale}
+            statusBadge={{
+              tone: 'warning',
+              text: tr('Rota Bekleniyor', 'Awaiting Route', 'Route ausstehend'),
+            }}
+            ariaLabel={tr('Gerçek vektör altlık harita', 'Real vector basemap', 'Echte Vektor-Basiskarte')}
+            testId="routing-workspace-map"
+          />
+        </>
       ) : (
         <FreightOSMap
           routes={mapRoutes}
@@ -182,8 +205,8 @@ export function RouteMap({
           statusBadge={{
             tone: isSynthetic ? 'warning' : 'live',
             text: isSynthetic
-              ? tr('Sentetik Rota / Demo Oynatımı', 'Synthetic Route / Demo Playback', 'Synthetische Route / Demo')
-              : tr('Doğrulanmış Sağlayıcı Rotası', 'Verified Provider Route', 'Verifizierte Anbieter-Route'),
+              ? tr('Sentetik Rota / Test Verisi', 'Synthetic Route / Test Data', 'Synthetische Route / Testdaten')
+              : tr('Gerçek Yol Ağı · Doğrulanmış Rota', 'Real Road Network · Verified Route', 'Echtes Straßennetz · Verifizierte Route'),
           }}
           playback={selectedAlt ? {
             enabled: true,

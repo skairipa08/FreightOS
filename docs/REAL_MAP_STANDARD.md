@@ -47,6 +47,7 @@ Fixture/test geometrileri yalnızca otomatik test dosyaları altında (`tests/`,
 5. `FreightOSMap.tsx` içinde `pmtiles` altlığı, ODbL atfı, WebGL ön kontrolü veya kurtarılabilir tile hata kalkanının kaldırılması.
 6. Taşınabilir çalışma zamanı kodunda (`apps/web/src/`) sabit Windows harita yolu (`D:/FreightOS-*`) bulunması (`map-paths.ts` env değişkenleri kullanılmalıdır).
 7. `/api/map-geocoding` üzerinde SQLite FTS5, katı koordinat doğrulaması (`parseStrictFiniteParam`), `OUTSIDE_COVERAGE` veya `GEOCODING_INDEX_UNAVAILABLE` (`503`) sözleşmelerinin kaldırılması.
+8. **`no-fixture-routing-runtime`:** `apps/web/src/` çalışma zamanı dosyalarında `FixtureRoutingAdapter`, `FixtureTrafficProvider` veya `FixtureWeatherAdapter` kullanımı yasaktır. Operasyonel yönlendirme `/api/routing/demo` üzerinden `TruckRoutingEngine` + `CustomRoutingAdapter` + self-hosted Valhalla 3.9.3 + TR/BG FTS5 OSM diziniyle yürütülür (fixture adaptörleri yalnızca otomatik testlerde kalır).
 
 ## 5. Veri Depolama, Geokodlama ve Güncelleme Standartları
 
@@ -55,9 +56,16 @@ Fixture/test geometrileri yalnızca otomatik test dosyaları altında (`tests/`,
   - Vektör Altlık (`tr-bg-omt-809e1980`): `turkey-bulgaria.pmtiles` — **`967,40 MiB`**, `581.197` tile (`z0–z14`, OpenMapTiles şeması, Planetiler 0.12.0, `421 sn` derleme, `previous.json` ile `turkey-omt-a1a01197`'ye geri alınabilir).
   - Yönlendirme Grafiği (`tr-bg-a1a01197-b21b0cb7`): **`1.328,0 MiB`**, `2.191` tile, `5.513.272` düğüm, `14.715.848` yönlü kenar, `1.650 sn` derleme (`previous.json` ile `turkey-probe-a1a01197`'ye geri alınabilir).
   - Geokodlama Dizini (`geocoding.sqlite`): **`155,7 MiB`**, `471.913` kayıt (TR: `82.916` yerleşim, `180.000` cadde/sokak, `113.135` adres, `20.516` POI; BG: `9.618` yerleşim, `46.886` cadde/sokak, `14.722` adres, `4.120` POI).
-- **Genişletilmiş Avrupa (EU) Depolama / Donanım Kısıtları (Ölçüm Bazlı Tahmin):**
-  - Mevcut yerel ana makine: `15,2 GB` RAM (`Docker WSL2 3,83 GiB`), `D:` üzerinde ~`50 GiB` boş alan.
-  - Tüm Avrupa Geofabrik (`europe-latest.osm.pbf`): ham PBF ~`31–35 GiB`, PMTiles (`z0–z14`) ~`45–60 GiB`, Valhalla tile'ları ~`35–55 GiB` (derleme için ≥`16–32 GiB` RAM ve ≥`180 GiB` SSD gerekir). Bu nedenle geniş Avrupa koridorları bu yerel makinede derlenmemiştir (`HARDWARE_STORAGE_CONSTRAINED`).
+- **Öncelikli 17 Ülkeli Avrupa (EU) Depolama / Donanım Kısıtları (Ölçüm Bazlı Tahmin):**
+  - Mevcut yerel ana makine: `15,2 GB` RAM (`Docker WSL2 3,83 GiB`, `6 vCPU`), `D:` üzerinde ~`50 GiB` boş alan (`C:` üzerinde ~`106 GiB`).
+  - Öncelikli 17 ülke (`TR, BG, RS, RO, HU, AT, DE, FR, NL, BE, IT, CH, CZ, SK, SI, HR, PL`): ~`19–22 GiB` ham PBF, ~`25–30 GiB` Valhalla tile'ları, ~`25–35 GiB` PMTiles (`z0–z14`) → toplam ~`70–90+ GiB` çalışma SSD alanı ve `16–32 GiB` derleme RAM'i gerektirir.
+  - Tüm Avrupa Geofabrik (`europe-latest.osm.pbf`): ham PBF ~`31–35 GiB`, PMTiles (`z0–z14`) ~`45–60 GiB`, Valhalla tile'ları ~`35–55 GiB` (≥`180 GiB` SSD, `16–32 GiB` RAM). Bu nedenle aktif güvenli en geniş bölge `TR + BG` olarak tutulmuştur (`HARDWARE_STORAGE_CONSTRAINED`).
+- **Birleşik Operasyonel Yönlendirme (`/api/routing/demo` — `ROUTING-UNIFICATION-01`):**
+  - `FixtureRoutingAdapter`, `apps/web/src/features/demo-workspace/routing.ts` ve tüm kullanıcıya açık çalışma zamanı yollarından kaldırıldı.
+  - `/api/routing/demo`, `TruckRoutingEngine` + `CustomRoutingAdapter` + `OsmIndexedCustomAdapter` (`471.913` kayıtlık TR+BG FTS5 SQLite çözümleyici, 27 Bulgar il merkezi için üçlü `Latin ↔ Kiril ↔ OSM name:tr` takma ad desteği) üzerinden **kriptografik SHA-256 `trustAnchorVerified: true`** (`datasetVersion` + `artifactSha256`) doğrulamasıyla çalışır.
+  - `FASTEST`, `AVOID_TOLLS` (`CHEAPEST`) ve `SHORTEST` alternatifleri döndürülür; eksik geçiş ücretleri asla sıfır yapılmaz (`completeTotalAmount: null`, `coverageStatus: 'UNAVAILABLE'`). Kapsam dışı ülkeler (`DE`, `FR` vb.) fail-closed `422 OUTSIDE_COVERAGE` döner.
+  - Ölçülen canlı `/app/routes` gecikmeleri (`127.0.0.1:3200`, `tr-bg-a1a01197-b21b0cb7`): `İstanbul → Bursa` `1,88 sn` (önbellek `90 ms`), `Düzce → Sakarya` `361 ms–1,91 sn`, `İstanbul → Ankara` `316 ms–4,57 sn`, `Bursa → İzmir` `1,88–2,29 sn`, `İstanbul → Sofia` `2,09–2,58 sn`, `Sofia → Plovdiv` `624 ms–1,59 sn`.
+  - Hazır rota ön ayarları (`R1–R6`) yalnızca doğrulanmış `TR + BG` kapsamıyla hizalandı (`DE`/`FR` ön ayarları kaldırıldı).
 - **Ters Geokodlama ve Bilinen Dizin Sınırları:**
   - Ters arama önce öncelik değil **gerçek uzamsal mesafeye göre** SQLite içinde sıralanır ve hassasiyet eşiklerini zorlar (`address ≤ 0,5 km`, `street ≤ 2,0 km`, `poi ≤ 5,0 km`, `settlement ≤ 80,0 km`). Yalnızca `TR` ve `BG` ülke kodları desteklenir (`400 UNSUPPORTED_COUNTRY`).
   - Bulgaristan yerleşimleri birincil OSM Kiril (`София`, `Пловдив`) adlarıyla dizinlenmiştir; `/api/map-geocoding` çift yönlü Latin ↔ Kiril takma ad genişletmesiyle (`BG_CITY_ALIASES`: `Sofia ↔ София`, `Plovdiv ↔ Пловдив`, `Svilengrad ↔ Свиленград` vb.) hem Latin hem Kiril sorguları çözer. Kırsal/sanayi sokak adresleri OSM katkılarıyla sınırlıdır ve sertifikalı kapı numarası doğrulaması yerine geçmez.

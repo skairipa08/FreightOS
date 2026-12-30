@@ -3,35 +3,14 @@ import {
   routeCalculateRequestSchema,
   routeManualTollOverrideRequestSchema,
   routeReturnCompareRequestSchema,
-  type CostInput,
   type RouteCalculateResponse,
 } from '@freightos/contracts';
-import { syntheticP02 } from '@freightos/cpie';
 import {
-  FixtureRoutingAdapter,
-  FixtureTrafficProvider,
-  FixtureWeatherAdapter,
-  QuotaTracker,
-  TruckRoutingEngine,
   applyManualTollOverride,
-  type RoutingFinanceContext,
   type VehicleProfileAssetInput,
 } from '@freightos/routing';
 import { demoCompanies, type DemoState } from './fixtures';
 import { check, type DemoRequest } from './operations';
-
-const demoFixtureAdapter = new FixtureRoutingAdapter();
-const demoTrafficProvider = new FixtureTrafficProvider();
-const demoWeatherProvider = new FixtureWeatherAdapter();
-const demoQuota = new QuotaTracker(2000);
-const demoEngine = new TruckRoutingEngine({
-  adapters: [demoFixtureAdapter],
-  primaryProvider: 'FIXTURE',
-  fallbackProvider: null,
-  quota: demoQuota,
-  trafficProvider: demoTrafficProvider,
-  weatherProvider: demoWeatherProvider,
-});
 
 const demoSnapshots = new Map<string, RouteCalculateResponse>();
 
@@ -58,97 +37,70 @@ function buildDemoVehicleAsset(state: DemoState, vehicleId?: string, trailerId?:
   };
 }
 
-function buildDemoFinanceContext(params: {
-  currency: 'EUR' | 'TRY' | 'USD' | 'GBP';
-  day: string;
-  fuelPrice?: string;
-  fuelPriceCurrency?: 'EUR' | 'TRY' | 'USD' | 'GBP';
-  exchange?: RoutingFinanceContext['exchange'];
-  variableOnly?: boolean;
-  configuration: RoutingFinanceContext['configuration'];
-}): RoutingFinanceContext {
-  const source = { label: 'P02 · Kurgusal Demo', evidence: 'C' as const };
-  const lines: CostInput[] = [
-    { category: 'DRIVER', status: 'ESTIMATED', quantity: '1', unit: 'day', unitPrice: '155.00', currency: 'EUR', source },
-    { category: 'MAINT', status: 'ESTIMATED', quantity: '1', unit: 'km', unitPrice: '0.09', currency: 'EUR', source },
-    { category: 'TYRE', status: 'ESTIMATED', quantity: '1', unit: 'km', unitPrice: '0.04', currency: 'EUR', source },
-    { category: 'INSURANCE', status: 'ESTIMATED', quantity: '1', unit: 'trip', unitPrice: '85.00', currency: 'EUR', source },
-    { category: 'OFFICE', status: 'ESTIMATED', quantity: '1', unit: 'trip', unitPrice: '95.00', currency: 'EUR', source },
-  ];
-  return {
-    currency: params.currency,
-    date: params.day,
-    configuration: params.configuration,
-    curve: syntheticP02,
-    fuelPrice: params.fuelPrice ?? '1.50',
-    fuelPriceCurrency: params.fuelPriceCurrency ?? 'EUR',
-    fuelSource: source,
-    adBlue: { ratio: '0.05', price: '0.60', currency: 'EUR', source },
-    commission: '0.05',
-    commissionSource: source,
-    targetMargin: '0.15',
-    lines,
-    exchange: params.exchange ?? [],
-    variableOnly: params.variableOnly,
-  };
+async function callUnifiedRoutingApi<T>(body: Record<string, unknown>): Promise<T> {
+  const res = await fetch('/api/routing/demo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json()) as T & { error?: string; message?: string };
+  if (!res.ok) {
+    throw new Error(json.message || json.error || `HTTP ${res.status}`);
+  }
+  return json;
 }
 
+/**
+ * Unified operational routing adapter for demo workspaces.
+ * Uses the real server-side TruckRoutingEngine + CustomRoutingAdapter (Valhalla 3.9.3 + TR/BG OSM)
+ * via same-origin `/api/routing/demo`. Synthetic/fixture adapters are prohibited in runtime paths.
+ */
 export async function routing({ state, id: action, action: subId, detail: subAction, entryId, organizationId, body, method }: DemoRequest): Promise<unknown> {
   check(organizationId === demoCompanies.carrier.id);
   const nowIso = state.anchor;
   const day = nowIso.slice(0, 10);
 
   if (action === 'providers' && method === undefined) {
-    const status = demoEngine.getStatus();
-    const usedToday = demoQuota.getUsed(organizationId, day);
-    return {
-      primaryProvider: status.primaryProvider,
-      fallbackProvider: status.fallbackProvider,
-      allowFixtureInEnv: true,
-      singleflightScope: status.singleflightScope,
-      trafficProviderConfigured: status.trafficProviderConfigured,
-      weatherProviderConfigured: status.weatherProviderConfigured,
-      providers: status.providers,
-      countryTollMatrix: status.countryTollMatrix,
-      tenantQuota: {
-        dailyBudget: 2000,
-        usedToday,
-        remainingToday: Math.max(0, 2000 - usedToday),
-        dayUtc: day,
-        billingBreakdown: demoQuota.getBreakdown(organizationId, day),
-      },
-    };
+    const res = await fetch('/api/routing/demo', { cache: 'no-store' });
+    if (!res.ok) {
+      return {
+        primaryProvider: 'CUSTOM',
+        fallbackProvider: null,
+        allowFixtureInEnv: false,
+        singleflightScope: 'PROCESS_LOCAL_SINGLEFLIGHT',
+        trafficProviderConfigured: false,
+        weatherProviderConfigured: false,
+        providers: [],
+        countryTollMatrix: [],
+        tenantQuota: {
+          dailyBudget: 5000,
+          usedToday: 0,
+          remainingToday: 5000,
+          dayUtc: day,
+          billingBreakdown: {},
+        },
+      };
+    }
+    return res.json();
   }
 
   if (action === 'geocode' && method === 'POST') {
     const input = geocodeRequestSchema.parse(body);
-    return demoEngine.geocodeLocation(input, { tenantId: organizationId, nowIso, dailyBudget: 2000 });
+    return callUnifiedRoutingApi({
+      action: 'geocode',
+      nowIso,
+      payload: input,
+    });
   }
 
   if (action === 'calculate' && method === 'POST') {
     const input = routeCalculateRequestSchema.parse(body);
     const vehicleAsset = buildDemoVehicleAsset(state, input.vehicleId, input.trailerId, input.payloadKg);
-    const configType =
-      vehicleAsset.vehicleType === 'TRACTOR'
-        ? (vehicleAsset.trailerId ? 'TRACTOR_TRAILER' : 'TRACTOR_SOLO')
-        : vehicleAsset.vehicleType === 'RIGID'
-          ? 'RIGID'
-          : 'VAN';
-    const finance = buildDemoFinanceContext({
-      currency: input.currency,
-      day,
-      fuelPrice: input.fuelPrice,
-      fuelPriceCurrency: input.fuelPriceCurrency,
-      exchange: input.exchange,
-      variableOnly: input.variableOnly,
-      configuration: configType,
-    });
-    const res = await demoEngine.calculateRoutes(input, {
-      tenantId: organizationId,
+    const res = await callUnifiedRoutingApi<RouteCalculateResponse>({
+      action: 'calculate',
       nowIso,
       vehicleAsset,
-      finance,
-      dailyBudget: 2000,
+      payload: input,
     });
     if (input.persistSnapshot && res.alternatives.length > 0) {
       const snapId = crypto.randomUUID();
@@ -162,21 +114,11 @@ export async function routing({ state, id: action, action: subId, detail: subAct
   if (action === 'return-compare' && method === 'POST') {
     const input = routeReturnCompareRequestSchema.parse(body);
     const vehicleAsset = buildDemoVehicleAsset(state, input.vehicleId, input.trailerId, input.outboundPayloadKg);
-    const configType = vehicleAsset.trailerId ? 'TRACTOR_TRAILER' : 'TRACTOR_SOLO';
-    const finance = buildDemoFinanceContext({
-      currency: input.currency,
-      day,
-      fuelPrice: input.fuelPrice,
-      fuelPriceCurrency: input.fuelPriceCurrency,
-      exchange: input.exchange,
-      configuration: configType,
-    });
-    return demoEngine.compareReturnLoads(input, {
-      tenantId: organizationId,
+    return callUnifiedRoutingApi({
+      action: 'return-compare',
       nowIso,
       vehicleAsset,
-      finance,
-      dailyBudget: 2000,
+      payload: input,
     });
   }
 

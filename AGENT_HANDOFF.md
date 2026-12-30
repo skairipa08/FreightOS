@@ -1269,3 +1269,14 @@ Base 0fcc919c. Unique feasible partial geometry is checked independently of reco
   - `/api/map-geocoding`: çift yönlü Bulgarca Latin ↔ Kiril `BG_CITY_ALIASES` araması eklendi (`Sofia ↔ София`, `Plovdiv ↔ Пловдив`, `Svilengrad ↔ Свиленград` vb.).
   - `docs/REAL_MAP_STANDARD.md`: bağımsız 81 il MapLibre+PMTiles render düzeneği (`verify-81-provinces-tiles.mjs`) ile paylaşılan `FreightOSMap` ürün arayüzü kabulü (`/`, `/map-demo`, `/app/overview`, `/app/fleet`, `/app/routes`, `/admin`) açıkça ayrıştırıldı.
 - **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+### 2026-12-30T17:10:00+03:00 · Antigravity · ROUTING-UNIFICATION-01 · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `1ab15d9`, stacked on PR #92 `b1b0886`).
+- **Kök Neden Düzeltildi:**
+  - `freightos-valhalla-valhalla-gateway-1` güncel `infrastructure/valhalla/gateway.py` ile yeniden derlenip `127.0.0.1:18077`'de sağlıklı başlatıldı (`/health` artık `datasetVersion` + `artifactSha256` + `coverageBbox` döndürüyor).
+  - `apps/web/src/features/demo-workspace/routing.ts` üzerinden `FixtureRoutingAdapter`, `FixtureTrafficProvider`, `FixtureWeatherAdapter` tamamen kaldırıldı; `scripts/check-real-map-policy.mjs` içine `no-fixture-routing-runtime` kalıcı yasağı eklendi.
+  - Yeni `apps/web/src/app/api/routing/demo/route.ts`, `TruckRoutingEngine` + `CustomRoutingAdapter` + `apps/web/src/app/api/_lib/osm-geocoding-resolve.ts` (`471.913` kayıtlık TR+BG FTS5 SQLite dizini, 27 Bulgar il merkezi için üçlü `Latin ↔ Kiril ↔ OSM name:tr` takma adları) ile kriptografik `trustAnchorVerified: true` doğrulamasıyla çalışır. `Bursa → Munich → Lyon` gibi kapsam dışı ülkeler fail-closed `422 OUTSIDE_COVERAGE` döner.
+  - `route-map.tsx` sahte sentetik etiketi, `routing-workspace.tsx` başlığı (`Demo · Real Map & Routing`), hazır rota ön ayarları (`R1–R6` TR+BG), dönüş varsayılanları (`Bursa → İstanbul`), süre yuvarlama ve `TR`/`BG`/`TR → BG` ülke rozetleri düzeltildi.
+- **Doğrulama:** `check:real-map` (`0` ihlal), `web build` PASS, `typecheck` `12/12`, `lint` `0` hata, `test-map-security.mjs` `5/5`, `test-geocoding-contracts.mjs` `12/12`, canlı Valhalla Playwright (`routing.spec.ts`, `map-demo.spec.ts`, `sprint-045.spec.ts`) `10/10` PASS, 6 canlı `/app/routes` koridoru + `CPIE` aktarımı (`197 km`) + izole Tailscale HTTPS `:8443` (`LIVE_PROVIDER`, `8` PMTiles `206`).
+- **Açık Engeller:** Ticari sağlayıcılar (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo), fiziksel iOS/iPad testi (çalıştırılmadı), 17 ülkeli AB depolama/RAM sınırı (`HARDWARE_STORAGE_CONSTRAINED`: ~`70–90+ GiB` SSD / `16–32 GiB` RAM gerekli; mevcut makine `15,2 GB` RAM / `3,83 GiB` Docker WSL2 / `50 GiB` boş `D:`). Üretim kapısı **NO-GO**.

@@ -73,6 +73,11 @@ const RULES = [
     pattern: /['"]D:\/FreightOS-(?:map|valhalla)-data['"]/,
     message: 'Hardcoded Windows data path prohibited in runtime code; use map-paths.ts env helpers.',
   },
+  {
+    id: 'no-fixture-routing-runtime',
+    pattern: /\b(?:FixtureRoutingAdapter|FixtureTrafficProvider|FixtureWeatherAdapter)\b/,
+    message: 'Fixture routing/traffic/weather adapters are prohibited in web runtime paths; reuse TruckRoutingEngine + self-hosted Valhalla.',
+  },
 ];
 
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css']);

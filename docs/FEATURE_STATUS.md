@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [ROUTING-UNIFICATION-01](REAL_MAP_STANDARD.md) · 2026-12-30
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). `FixtureRoutingAdapter` tüm kullanıcıya açık çalışma zamanı yollarından kaldırıldı ve `scripts/check-real-map-policy.mjs` (`no-fixture-routing-runtime`) ile kalıcı yasaklandı. Operasyonel `/app/routes` çalışma alanı, yeni `/api/routing/demo` üzerinden doğrudan `TruckRoutingEngine` + `CustomRoutingAdapter` + rebuilt Valhalla 3.9.3 (`datasetVersion` + `artifactSha256` trust anchor doğrulanmış) ve `471.913` kayıtlık TR+BG FTS5 OSM geokodlama dizinine (`Latin ↔ Kiril ↔ OSM name:tr` takma adları) bağlandı. `route-map.tsx` sahte sentetik etiketleri düzeltildi, ön ayarlar `R1–R6` TR+BG kapsamına hizalandı, süre yuvarlama ve `TR`/`BG`/`TR → BG` ülke rozetleri düzeltildi. 6 canlı koridor + `CPIE` aktarımı + izole Tailscale HTTPS `:8443` + `Bursa → Munich → Lyon` `422 OUTSIDE_COVERAGE` doğrulandı (`routing.spec.ts` + `map-demo.spec.ts` + `sprint-045.spec.ts`: `10/10` PASS). 17 ülkeli AB grafiği donanım depolama/RAM sınırı (`HARDWARE_STORAGE_CONSTRAINED`) açık.
+
 ## [FINAL MAP CLOSURE](REAL_MAP_STANDARD.md) · 2026-12-30
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). PR #94 (`9d3ff45`) üzerindeki son 4 harita kapanış bulgusu giderildi: `POST /api/map-routing/demo` eksik/geçersiz bbox meta verisinde fail-closed (`503 COVERAGE_METADATA_UNAVAILABLE`) ve tüm dönen/önbellekli/çok duraklı rota geometrilerini kesişim bbox'ına göre doğrular (`422 ROUTE_GEOMETRY_OUTSIDE_COVERAGE`); `FreightOSMap` tile hatasında tüm rota katmanlarını/işaretçileri gizler ve yeniden deneme ile gerçek render'ı geri getirir (`map-demo.spec.ts`); `/api/map-geocoding` çift yönlü Bulgarca Latin ↔ Kiril takma ad araması (`Sofia ↔ София`, `Plovdiv ↔ Пловдив`, `Svilengrad ↔ Свиленград`) ekler; bağımsız 81 il render düzeneği ile paylaşılan `FreightOSMap` ürün arayüzü kabulü `docs/REAL_MAP_STANDARD.md`'de açıkça ayrıştırıldı.
