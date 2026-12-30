@@ -11,55 +11,47 @@ async function capture(page: Page, name: string, fullPage = false) {
   await page.screenshot({ path: `${evidence}/${name}.png`, fullPage });
 }
 
-test('guided product story, city selection and 3D WebGL rendering', async ({ baseURL }) => {
+test('industrial homepage, corridor selector, role tabs and keyboard workflow', async ({ baseURL }) => {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
     const context = await browser.newContext({
       baseURL,
       viewport: { width: 1440, height: 900 },
-      recordVideo: screenshots ? { dir: evidence, size: { width: 1152, height: 720 } } : undefined,
     });
     const page = await context.newPage();
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
     await page.addInitScript(() => localStorage.setItem('freightos-account-language', 'en'));
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Road freight, in focus.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Run every kilometer/i })).toBeVisible();
+    await expect(page.getByTestId('marketing-hero-map')).toBeVisible();
+    await expect(page.getByTestId('marketing-real-map')).toBeVisible();
     await capture(page, 'home-hero');
-    await page.getByRole('combobox', { name: 'Explore a city' }).selectOption({ label: 'Wien' });
-    await expect(page.locator('.corridor-links')).toContainText('48.21° N / 16.37° E');
 
-    const enable = page.getByRole('button', { name: 'Enable 3D animation' });
-    await enable.click();
-    const canvas = page.locator('.corridor-webgl canvas');
-    await expect(canvas).toBeVisible({ timeout: 15_000 });
-    expect(await canvas.evaluate(element => Boolean((element as HTMLCanvasElement).getContext('webgl2')))).toBe(true);
-    await expect(page.locator('.corridor-lines .is-current').first()).toHaveAttribute('style', /stroke-dasharray/);
-    if (screenshots) await page.locator('.corridor-network').screenshot({ path: evidence + '/network.png' });
-    await page.getByRole('button', { name: 'Pause 3D animation' }).click();
-    await expect(canvas).toHaveCount(0);
+    // Interactive corridor switching on real vector map showcase
+    const dzcTab = page.locator('#network').getByRole('tab', { name: 'Düzce → Sakarya' });
+    await dzcTab.click();
+    await expect(dzcTab).toHaveAttribute('aria-selected', 'true');
 
+    // Role selector TransitionPanel (keyboard accessible)
+    const shipperTab = page.locator('#roles').getByRole('tab', { name: 'Shipper' });
+    await shipperTab.focus();
+    await page.keyboard.press('Enter');
+    await expect(shipperTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('link', { name: 'Open Shipper Demo' })).toHaveAttribute('href', '/app?role=shipper');
+
+    // Workflow section present & visible
     const product = page.locator('#product');
     await product.scrollIntoViewIfNeeded();
-    await expect(product).toHaveAttribute('data-scroll-story', 'active');
-    const progress = product.locator('.story-progress');
-    await expect.poll(() => progress.evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)).toBeGreaterThan(0);
-    await page.getByRole('button', { name: 'Freight listings', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('link', { name: 'Open this demo screen' })).toHaveAttribute('href', '/app/marketplace');
+    await expect(product.getByText('Continuous decision chain')).toBeVisible();
     await capture(page, 'home-full', true);
-    const video = page.video();
     await context.close();
-    if (video) {
-      await video.saveAs(evidence + '/home-story.webm');
-      await video.delete();
-    }
   } finally {
     await browser.close();
   }
 });
 
-test('geographic fallback works when WebGL cannot initialize', async ({ page }) => {
+test('safe WebGL failure fallback renders explicit alert without blank route canvas', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('freightos-account-language', 'en');
     const original = HTMLCanvasElement.prototype.getContext;
@@ -70,31 +62,44 @@ test('geographic fallback works when WebGL cannot initialize', async ({ page }) 
       },
     });
   });
+  await page.route('**/api/map-tiles/health', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'ok',
+        pmtilesReady: true,
+        tilesUrl: '/api/map-tiles/active.pmtiles',
+        datasetId: 'mock-webgl-test',
+        schema: 'openmaptiles',
+        coverageBbox: [25.5, 35.8, 44.9, 42.2],
+        minzoom: 0,
+        maxzoom: 14,
+      }),
+    }),
+  );
   await page.goto('/');
-  await page.getByRole('button', { name: 'Enable 3D animation' }).click();
-  await expect(page.getByRole('status')).toContainText('3D is unavailable');
-  await page.getByRole('combobox', { name: 'Explore a city' }).selectOption({ label: 'İstanbul' });
-  await expect(page.locator('.corridor-links')).toContainText('Ankara');
-  await expect(page.locator('.corridor-webgl canvas')).toHaveCount(0);
+  await expect(page.getByTestId('marketing-hero-map-error')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId('marketing-hero-map-error')).toContainText(/WebGL disabled/i);
+  await expect(page.getByTestId('marketing-hero-map-error')).toContainText(/No route lines are rendered/i);
 });
 
 test('reduced motion, keyboard access and German/Turkish layout', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await page.locator('#product').scrollIntoViewIfNeeded();
-  await expect(page.locator('#product')).not.toHaveAttribute('data-scroll-story', 'active');
-  await expect(page.getByRole('button', { name: 'Enable 3D animation' })).toHaveCount(0);
+  await expect(page.locator('#product')).toBeVisible();
   for (const width of [360, 390, 430, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     for (const language of ['de', 'tr']) {
-      await page.locator('.cinema-language select').selectOption(language);
+      await page.locator('.fi-lang-wrap select').selectOption(language);
       await expect(page.locator('html')).toHaveAttribute('lang', language);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${language} at ${width}px`).toBeLessThanOrEqual(1);
-      expect(await page.locator('.s2-site-header').evaluate(element => element.scrollWidth - element.clientWidth), `header at ${width}px`).toBeLessThanOrEqual(1);
+      expect(await page.locator('.fi-header').evaluate(element => element.scrollWidth - element.clientWidth), `header at ${width}px`).toBeLessThanOrEqual(1);
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('combobox', { name: 'Dil', exact: true }).selectOption('en');
+  await page.locator('.fi-lang-wrap select').selectOption('en');
   await page.evaluate(() => scrollTo(0, 0));
   await capture(page, 'home-mobile', true);
 });

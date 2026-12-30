@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [DEMO-REBUILD-FIX-01](REAL_MAP_STANDARD.md) · 2026-12-30
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). PR #94 (`demo-rebuild-01`, PR #92 `b1b0886` üzerinde stacked) denetim bulguları kapatıldı: `52664415514` koşusundaki 5 başarısız E2E spec'in tamamı düzeltildi ve tam CI yansıması `pnpm test:e2e` **`68/69` PASS (`0` fail, `1` skip)** aldı; canlı Valhalla/PMTiles hedefli koşusu **`24/24` PASS**. `471.913` kayıtlık self-hosted TR+BG OSM SQLite FTS5 geokodlama (`geocoding.sqlite`, `10/10` sözleşme testi PASS), taşınabilir `map-paths.ts`, güçlendirilmiş `check-real-map-policy.mjs`, **`81/81` il ve `12/12` ilçe `z=13` PMTiles**, **`10/10` Valhalla rota matrisi**, **`18/18` tam kapsamlı demo akışı** (`/app/routes` canlı hesaplama + rol izolasyonu + sıfırlama), **`21/21` Chromium/Firefox/WebKit duyarlılık testi**, CC BY 2.0 gerçek kuşbakışı otoyol videosu ve ana sayfa CWV (mobil `CLS 0.0001`, masaüstü `CLS 0.0389`, `LCP 484 ms`) doğrulandı. Ticari sağlayıcı anahtarları, fiziksel iPad testi, mevcut `3000` kuralına dokunmadan Tailscale `3200` erişimi ve derlenmekte olan TR+BG sınır ötesi Valhalla grafiği açık.
+
 ## [DEMO-REBUILD-01 + MAP-UNIFICATION-01](REAL_MAP_STANDARD.md) · 2026-12-30
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kalıcı gerçek harita politikası (`docs/REAL_MAP_STANDARD.md`, `scripts/check-real-map-policy.mjs`) yürürlüğe alındı. Tüm Türkiye (81 il, `387.171` vektör tile, `z0–z14`, `751,98 MiB` PMTiles) ve Valhalla 3.9.3 (`turkey-probe-a1a01197`, `12.396` geçiş ücreti, `1.094` OSM yerleşim indeksi) çalışır durumda doğrulandı (`81/81` il arama + `7` uzun/kısa koridor). `corridor-schematic.tsx`, `network-3d.tsx`, `admin/map.tsx` ve AI görseller kaldırıldı. Kamu ana sayfası, `SiteHeader` (21st.dev `Header 3`), `TransitionPanel` (21st.dev `id: 1649`) ve gerçek Unsplash medyasıyla yenilendi. Ticari canlı API'ler, BG/AB sınır ötesi Valhalla grafiği, Pexels video indirmeleri ve fiziksel iPad doğrulaması açık.

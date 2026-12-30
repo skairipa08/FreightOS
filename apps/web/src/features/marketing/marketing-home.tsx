@@ -32,15 +32,6 @@ interface RoleView {
   metrics: Array<{ label: string; value: string; note: string }>;
 }
 
-const WORKFLOW_STEPS = [
-  { step: '01', name: 'Yük & Pazaryeri', status: 'Demo / Pilot', desc: 'Kayıt, filtre, teklif ve karşı teklif akışı.' },
-  { step: '02', name: 'Akıllı Eşleştirme', status: 'Mevcut', desc: 'Araç, dorse, zaman ve dönüş yükü uygunluğu.' },
-  { step: '03', name: 'Gerçek Rota & Toll', status: 'Self-hosted OSM', desc: 'Valhalla 3.9.3 kamyon profili ve KGM gişe verisi.' },
-  { step: '04', name: 'CPIE Maliyet Motoru', status: 'Mevcut', desc: 'Decimal hassasiyetli başabaş, marj ve eksik veri kilidi.' },
-  { step: '05', name: 'Sefer & Mobil ePOD', status: 'Demo / Simülasyon', desc: 'Atama, sürücü durak akışı ve teslim kanıtı.' },
-  { step: '06', name: 'Finans Zekâsı', status: 'Mevcut', desc: 'Fatura, tahsilat, kârlılık ve mutabakat defteri.' },
-];
-
 export function MarketingHome() {
   const { locale } = useAccountLocale('tr');
   const t = homeCopy[locale];
@@ -49,28 +40,67 @@ export function MarketingHome() {
   const tr = (tur: string, eng: string, deu: string) =>
     locale === 'en' ? eng : locale === 'de' ? deu : tur;
 
+  const workflowSteps = [
+    {
+      step: '01',
+      name: tr('Yük ve Pazaryeri', 'Load & Marketplace', 'Fracht & Marktplatz'),
+      status: tr('Demo / Pilot', 'Demo / Pilot', 'Demo / Pilot'),
+      desc: tr('Kayıt, filtre, teklif ve karşı teklif akışı.', 'Listing, filtering, bidding and counter-offer flow.', 'Erfassung, Filter, Gebote und Gegenangebote.'),
+    },
+    {
+      step: '02',
+      name: tr('Akıllı Eşleştirme', 'Smart Matching', 'Intelligentes Matching'),
+      status: tr('Mevcut', 'Available', 'Verfügbar'),
+      desc: tr('Araç, dorse, zaman ve dönüş yükü uygunluğu.', 'Vehicle, trailer, schedule and return-load fit.', 'Fahrzeug-, Auflieger-, Zeit- und Rückladungsprüfung.'),
+    },
+    {
+      step: '03',
+      name: tr('Gerçek Rota ve Gişe', 'Real Routing & Tolls', 'Echtes Routing & Maut'),
+      status: tr('Demo / Yerel Veri', 'Demo / Local Data', 'Demo / Lokaldaten'),
+      desc: tr('Araç profiline göre karayolu rotası ve geçiş ücreti.', 'Vehicle-aware road geometry and toll estimation.', 'Fahrzeugspezifische Straßenroute und Mautdaten.'),
+    },
+    {
+      step: '04',
+      name: tr('Maliyet ve Kârlılık Analizi', 'Cost & Margin Analysis', 'Kosten- & Margenanalyse'),
+      status: tr('Mevcut', 'Available', 'Verfügbar'),
+      desc: tr('Yüksek hassasiyetli başabaş, marj ve eksik veri uyarısı.', 'High-precision break-even, margin and gap alerts.', 'Präziser Break-even, Marge und Hinweis bei Datenlücken.'),
+    },
+    {
+      step: '05',
+      name: tr('Sefer ve Mobil Teslim', 'Trips & Mobile ePOD', 'Touren & Mobiles ePOD'),
+      status: tr('Simülasyon', 'Simulated', 'Simulation'),
+      desc: tr('Atama, sürücü durak akışı ve teslim kanıtı.', 'Assignment, driver stop flow and delivery proof.', 'Zuweisung, Fahrerstopps und Zustellnachweis.'),
+    },
+    {
+      step: '06',
+      name: tr('Finans Zekâsı', 'Finance Intelligence', 'Finanzzentrum'),
+      status: tr('Mevcut', 'Available', 'Verfügbar'),
+      desc: tr('Fatura, tahsilat, kârlılık ve mutabakat defteri.', 'Invoices, collections, profitability and ledger.', 'Rechnungen, Zahlungen, Rentabilität und Buchung.'),
+    },
+  ];
+
   const roles: RoleView[] = [
     {
       id: 'fleet',
       label: tr('Filo Operatörü', 'Fleet Operator', 'Flottenbetreiber'),
       title: tr('Tüm araçları, sürücüleri ve marjları tek ekranda yönetin.', 'Manage vehicles, drivers and margins from one desk.', 'Fahrzeuge, Fahrer und Margen zentral steuern.'),
       summary: tr(
-        'Çakışma denetimli atamalar, dönüş yükü kıyaslaması, gerçek karayolu mesafesi ve CPIE kârlılık kontrolüyle boş kilometreyi görünür kılın.',
-        'Expose empty kilometers with conflict-checked assignments, return-load comparisons, real road geometry and CPIE margin verification.',
-        'Leerfahrten durch konfliktfreie Disposition, Rückladungsvergleiche, echte Straßenrouten und CPIE-Prüfung sichtbar machen.',
+        'Çakışma denetimli atamalar, dönüş yükü kıyaslaması, gerçek karayolu mesafesi ve maliyet kontrolüyle boş kilometreyi görünür kılın.',
+        'Expose empty kilometers with conflict-checked assignments, return-load comparisons, real road geometry and margin verification.',
+        'Leerfahrten durch konfliktfreie Disposition, Rückladungsvergleiche, echte Straßenrouten und Margenprüfung sichtbar machen.',
       ),
       statusTag: tr('Mevcut · Web Demosu', 'Available · Web Demo', 'Verfügbar · Web-Demo'),
       href: '/app?role=carrier',
       cta: tr('Filo Demosunu Aç', 'Open Fleet Demo', 'Flotten-Demo öffnen'),
       bullets: [
-        tr('Çoklu araç/dorse ve sürücü müsaitlik çizelgesi', 'Multi-vehicle, trailer and driver availability', 'Fahrzeug-, Auflieger- und Fahrerverfügbarkeit'),
-        tr('Valhalla 3.9.3 kamyon rotası ve alternatif koridorlar', 'Valhalla 3.9.3 truck routing & alternates', 'Valhalla 3.9.3 Lkw-Routing & Alternativen'),
+        tr('Çoklu araç, dorse ve sürücü müsaitlik çizelgesi', 'Multi-vehicle, trailer and driver availability', 'Fahrzeug-, Auflieger- und Fahrerverfügbarkeit'),
+        tr('Kamyon profiline göre rota ve alternatif güzergâhlar', 'Truck-profile routes and alternate corridors', 'Lkw-spezifische Routen und Alternativkorridore'),
         tr('Bacak bazlı yakıt, gişe ve katkı analizi', 'Leg-level fuel, toll and margin analysis', 'Abschnittsweise Kraftstoff-, Maut- und Margenanalyse'),
       ],
       metrics: [
-        { label: tr('Kapsam', 'Coverage', 'Abdeckung'), value: '81 İl', note: 'OSM PMTiles z0–z14' },
-        { label: tr('Rota Motoru', 'Routing Engine', 'Routing-Engine'), value: 'Valhalla 3.9.3', note: 'ODbL · Self-hosted' },
-        { label: tr('Boş Km Kuralı', 'Empty Km Rule', 'Leerkm-Regel'), value: 'Sıfır Tahmin', note: 'Haversine yasak' },
+        { label: tr('Harita Kapsamı', 'Map Coverage', 'Kartenabdeckung'), value: tr('81 İl', '81 Provinces', '81 Provinzen'), note: tr('Sokak düzeyi harita', 'Street-level tiles', 'Straßengenaue Karte') },
+        { label: tr('Rota Altyapısı', 'Routing Engine', 'Routing-Engine'), value: tr('Gerçek Yol', 'Road Network', 'Straßennetz'), note: tr('Açık kaynak · Yerel', 'Open data · Self-hosted', 'Open Data · Lokal') },
+        { label: tr('Mesafe Kuralı', 'Distance Policy', 'Distanzregel'), value: tr('Sıfır Tahmin', 'No Estimates', 'Keine Schätzung'), note: tr('Düz çizgi kullanılmaz', 'No straight-line paths', 'Keine Luftlinie') },
       ],
     },
     {
@@ -78,7 +108,7 @@ export function MarketingHome() {
       label: tr('Bireysel Taşıyıcı', 'Solo Carrier', 'Einzelunternehmer'),
       title: tr('Tek araçla net teklif verin, dönüş yükünü kârıyla ölçün.', 'Quote accurately with one truck and price every return load.', 'Mit einem Lkw präzise kalkulieren und Rückladungen bewerten.'),
       summary: tr(
-        'Karmaşık ERP menüleri yerine yük bulma, başabaş navlun hesabı ve teslim belgesi arşivine hızlı erişim.',
+        'Karmaşık menüler yerine yük bulma, başabaş navlun hesabı ve teslim belgesi arşivine hızlı erişim.',
         'Focused access to load discovery, break-even freight pricing and proof-of-delivery archiving without ERP bloat.',
         'Direkter Zugriff auf Frachtsuche, Break-even-Kalkulation und Dokumentenarchiv ohne unnötige Komplexität.',
       ),
@@ -88,12 +118,12 @@ export function MarketingHome() {
       bullets: [
         tr('Anlık başabaş navlun ve hedef marj kontrolü', 'Instant break-even rate & target margin', 'Sofortige Break-even-Rate und Zielmarge'),
         tr('Dönüş boş vs ek yük karşılaştırma ekranı', 'Empty return vs return-load comparison', 'Leerfahrt vs. Rückladung im Vergleich'),
-        tr('Mobil uyumlu ePOD ve belge yükleme akışı', 'Mobile-friendly ePOD & document capture', 'Mobiles ePOD und Dokumenten-Upload'),
+        tr('Mobil uyumlu teslim kanıtı ve belge yükleme', 'Mobile-friendly delivery proof & uploads', 'Mobiles ePOD und Dokumenten-Upload'),
       ],
       metrics: [
-        { label: tr('Plan', 'Tier', 'Tarif'), value: '499 TL/ay', note: '1 araç · KDV hariç' },
-        { label: tr('Komisyon', 'Commission', 'Provision'), value: '%0', note: 'Zorunlu komisyon yok' },
-        { label: tr('Sürücü Erişimi', 'Driver Access', 'Fahrerzugang'), value: 'Ücretsiz', note: 'Mevcut kapsam' },
+        { label: tr('Plan', 'Tier', 'Tarif'), value: tr('499 TL/ay', 'TRY 499/mo', '499 TL/Mon.'), note: tr('1 araç · KDV hariç', '1 vehicle · excl. VAT', '1 Fahrzeug · zzgl. MwSt.') },
+        { label: tr('Komisyon', 'Commission', 'Provision'), value: '%0', note: tr('Zorunlu komisyon yok', 'No mandatory fee', 'Keine Pflichtprovision') },
+        { label: tr('Sürücü Erişimi', 'Driver Access', 'Fahrerzugang'), value: tr('Ücretsiz', 'Free', 'Kostenlos'), note: tr('Mevcut kapsam', 'Included', 'Inklusive') },
       ],
     },
     {
@@ -110,13 +140,13 @@ export function MarketingHome() {
       cta: tr('Gönderici Demosunu Aç', 'Open Shipper Demo', 'Verlader-Demo öffnen'),
       bullets: [
         tr('Sürüm kontrollü teklif ve karşı teklif geçmişi', 'Versioned bid & counter-offer history', 'Versionierte Gebots- und Gegenangebotshistorie'),
-        tr('ePOD fotoğraf, çekince ve hasar durumu kaydı', 'ePOD photo, reservation & damage tracking', 'ePOD-Fotos, Vorbehalte und Schadenstatus'),
-        tr('Özel taşıyıcı kârlılığına kapalı RBAC izolasyonu', 'Strict RBAC isolating private carrier costs', 'Strenge RBAC-Isolation privater Carrier-Kosten'),
+        tr('Fotoğraf, çekince ve hasar durumu kaydı', 'Photo, reservation & damage tracking', 'Foto-, Vorbehalts- und Schadenstatus'),
+        tr('Şirketler arası veri gizliliği ve rol yetkileri', 'Tenant privacy and role-based permissions', 'Mandantenschutz und Rollenrechte'),
       ],
       metrics: [
-        { label: tr('Ücretsiz Plan', 'Free Tier', 'Gratis-Tarif'), value: '5 İlan/ay', note: 'Kredi kartı gerekmez' },
-        { label: tr('Takip', 'Tracking', 'Tracking'), value: 'Simülasyon', note: 'Canlı GPS kapalı' },
-        { label: tr('İzolasyon', 'Isolation', 'Isolation'), value: 'Tenant RBAC', note: 'Sunucu doğrulamalı' },
+        { label: tr('Başlangıç Planı', 'Free Tier', 'Gratis-Tarif'), value: tr('5 İlan/ay', '5 Loads/mo', '5 Frachten/Mon.'), note: tr('Kredi kartı gerekmez', 'No card required', 'Keine Karte nötig') },
+        { label: tr('Takip Modu', 'Tracking Mode', 'Tracking-Modus'), value: tr('Simülasyon', 'Simulated', 'Simulation'), note: tr('Canlı GPS kapalı', 'Live GPS disabled', 'Live-GPS deaktiviert') },
+        { label: tr('İzolasyon', 'Isolation', 'Isolation'), value: tr('Tam Ayrım', 'Strict Isolation', 'Strikte Trennung'), note: tr('Sunucu doğrulamalı', 'Server-enforced', 'Serverseitig geprüft') },
       ],
     },
     {
@@ -132,14 +162,14 @@ export function MarketingHome() {
       href: '/app?role=driver',
       cta: tr('Sürücü Portalını İncele', 'Preview Driver Portal', 'Fahrerportal ansehen'),
       bullets: [
-        tr('390px mobil uyumlu sade durak kartları', '390px mobile-optimized stop cards', 'Für 390px mobil optimierte Stopp-Karten'),
+        tr('Küçük ekran uyumlu sade durak kartları', 'Compact mobile-optimized stop cards', 'Mobil optimierte Stopp-Karten'),
         tr('Kısmi, hasarlı veya reddedilen teslimat kaydı', 'Partial, damaged or refused delivery logging', 'Teil-, Schadens- oder Annahmeverweigerung'),
-        tr('Çalışma alanı finans verilerinden tam yalıtım', 'Fully isolated from workspace financials', 'Vollständig von Finanzdaten isoliert'),
+        tr('Şirket finans kayıtlarından tam yalıtım', 'Fully isolated from company financials', 'Vollständig von Finanzdaten isoliert'),
       ],
       metrics: [
-        { label: tr('Erişim', 'Access', 'Zugang'), value: 'Ücretsiz', note: 'Kısıtlı token/rol' },
-        { label: tr('Kanıt', 'Proof', 'Nachweis'), value: 'ePOD + SHA-256', note: 'Yerel doğrulamalı' },
-        { label: tr('Dil', 'Languages', 'Sprachen'), value: 'TR / EN / DE', note: 'Tam yerelleştirme' },
+        { label: tr('Erişim', 'Access', 'Zugang'), value: tr('Ücretsiz', 'Free', 'Kostenlos'), note: tr('Sınırlı görev yetkisi', 'Scoped trip access', 'Eingeschränkter Zugang') },
+        { label: tr('Teslim Kanıtı', 'Delivery Proof', 'Zustellnachweis'), value: tr('Dijital ePOD', 'Digital ePOD', 'Digitales ePOD'), note: tr('Fotoğraf ve imza', 'Photo & signature', 'Foto & Unterschrift') },
+        { label: tr('Dil Desteği', 'Languages', 'Sprachen'), value: 'TR / EN / DE', note: tr('Tam yerelleştirme', 'Full localization', 'Voll lokalisiert') },
       ],
     },
   ];
@@ -164,20 +194,32 @@ export function MarketingHome() {
         <section className="fi-hero">
           <div className="fi-hero-bg" aria-hidden="true">
             <img
-              src="/visuals/logistics-docks-1024.webp"
-              srcSet="/visuals/logistics-docks-640.webp 640w, /visuals/logistics-docks-1024.webp 1024w, /visuals/logistics-docks-1536.webp 1536w"
-              sizes="100vw"
-              width={1536}
-              height={1024}
+              src="/visuals/highway-aerial-poster.webp"
+              width={1280}
+              height={720}
               fetchPriority="high"
               alt=""
             />
+            <video
+              className="fi-hero-video"
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              poster="/visuals/highway-aerial-poster.webp"
+              disablePictureInPicture
+              tabIndex={-1}
+            >
+              <source src="/visuals/highway-aerial.webm" type="video/webm" />
+              <source src="/visuals/highway-aerial.mp4" type="video/mp4" />
+            </video>
           </div>
           <div className="fi-hero-inner">
             <div className="fi-hero-copy">
               <div className="fi-eyebrow">
                 <span className="fi-dot" aria-hidden="true" />
-                {tr('Avrupa & Türkiye Karayolu Lojistik Platformu · Web Önizleme', 'European & Türkiye Road Freight Platform · Web Preview', 'Europäische & türkische Straßengüterplattform · Web-Vorschau')}
+                {tr('Avrupa ve Türkiye Karayolu Lojistik Platformu · Web Önizleme', 'European & Türkiye Road Freight Platform · Web Preview', 'Europäische & türkische Straßengüterplattform · Web-Vorschau')}
               </div>
               <h1>
                 {locale === 'tr' ? (
@@ -190,24 +232,27 @@ export function MarketingHome() {
               </h1>
               <p className="fi-hero-lead">
                 {tr(
-                  'Gerçek OpenStreetMap vektör haritaları, Valhalla 3.9.3 kamyon rotalama ve CPIE maliyet motoru tek endüstriyel çalışma alanında. Kuş uçuşu tahmin yok, sahte harita yok.',
-                  'Real OpenStreetMap vector maps, Valhalla 3.9.3 truck routing and the CPIE cost engine in one industrial workspace. No crow-flies estimates, no fake maps.',
-                  'Echte OpenStreetMap-Vektorkarten, Valhalla 3.9.3 Lkw-Routing und CPIE-Kostenmotor in einem industriellen Arbeitsbereich.',
+                  'Gerçek OpenStreetMap vektör haritaları, kamyon profiline uygun karayolu rotalama ve sefer bazlı maliyet analizi tek çalışma alanında. Düz çizgi tahmin yok, sahte harita yok.',
+                  'Real OpenStreetMap vector maps, truck-aware road routing and trip-level cost analysis in one workspace. No straight-line estimates, no fake maps.',
+                  'Echte OpenStreetMap-Vektorkarten, Lkw-taugliches Straßenrouting und fahrtbezogene Kostenanalyse in einem Arbeitsbereich.',
                 )}
               </p>
               <div className="fi-hero-ctas">
                 <Link className="fi-btn-accent fi-btn-lg" href="/app">
-                  {tr('Etkileşimli Demoyu Başlat', 'Launch Interactive Demo', 'Interaktive Demo starten')}
+                  {t.demo}
                   <ArrowUpRight size={16} aria-hidden="true" />
                 </Link>
                 <Link className="fi-btn-outline fi-btn-lg" href="/map-demo">
                   <Compass size={16} aria-hidden="true" />
                   {tr('81 İl Gerçek Haritayı Aç', 'Open 81-Province Real Map', '81-Provinzen-Karte öffnen')}
                 </Link>
+                <Link className="fi-btn-ghost fi-btn-lg" href="/login">
+                  {t.login}
+                </Link>
               </div>
               <div className="fi-hero-meta fi-mono">
-                <span><CheckCircle2 size={13} aria-hidden="true" /> {tr('ODbL Vektör Altlık Aktif', 'ODbL Vector Basemap Active', 'ODbL-Vektorkarte aktiv')}</span>
-                <span><ShieldCheck size={13} aria-hidden="true" /> {tr('Üretim Kapısı: NO-GO (Demo/Pilot)', 'Production Gate: NO-GO (Demo/Pilot)', 'Produktionsgate: NO-GO')}</span>
+                <span><CheckCircle2 size={13} aria-hidden="true" /> {tr('Gerçek OSM vektör altlık', 'Real OSM vector basemap', 'Echte OSM-Vektorkarte')}</span>
+                <span><ShieldCheck size={13} aria-hidden="true" /> {tr('Demo / Pilot önizleme', 'Demo / Pilot preview', 'Demo- / Pilotvorschau')}</span>
               </div>
             </div>
 
@@ -216,11 +261,11 @@ export function MarketingHome() {
                 <div className="fi-preview-bar">
                   <span className="fi-preview-title">
                     <Layers size={13} aria-hidden="true" />
-                    FreightOS · {tr('Canlı Vektör Harita & Rota Önizlemesi', 'Real Vector Map & Route Preview', 'Vektorkarte & Routenvorschau')}
+                    FreightOS · {tr('Gerçek Vektör Harita ve Rota Önizlemesi', 'Real Vector Map & Route Preview', 'Vektorkarte & Routenvorschau')}
                   </span>
-                  <span className="fi-badge-sim">{tr('Self-Hosted · Demo', 'Self-Hosted · Demo', 'Self-Hosted · Demo')}</span>
+                  <span className="fi-badge-sim">{tr('Demo', 'Demo', 'Demo')}</span>
                 </div>
-                <CorridorNetwork copy={t} height={320} compact />
+                <CorridorNetwork copy={t} locale={locale} height={320} compact />
               </div>
             </div>
           </div>
@@ -232,17 +277,17 @@ export function MarketingHome() {
             <div className="fi-section-head">
               <div>
                 <span className="fi-kicker">{tr('GERÇEK COĞRAFYA STANDARDI', 'REAL GEOGRAPHY STANDARD', 'ECHTE GEOGRAFIE')}</span>
-                <h2>{tr('81 il, ilçeler ve sokak düzeyi OSM detayı.', 'All 81 provinces, districts and street-level OSM.', 'Alle 81 Provinzen, Bezirke und OSM-Straßendetails.')}</h2>
+                <h2>{tr('81 il, ilçeler ve sokak düzeyi harita detayı.', 'All 81 provinces, districts and street-level detail.', 'Alle 81 Provinzen, Bezirke und Straßendetails.')}</h2>
               </div>
               <p>
                 {tr(
-                  'Şematik SVG veya boş arka planlı haritalar kalıcı olarak kaldırıldı. Aşağıdaki koridorları seçerek gerçek OpenStreetMap altlığı ve Valhalla 3.9.3 yol ağı üzerinde kamyon rotalarını inceleyin.',
-                  'Schematic SVG and blank-background maps have been permanently removed. Select any corridor below to inspect real OpenStreetMap tiles and Valhalla 3.9.3 road geometry.',
-                  'Schematische SVG- und leere Karten wurden dauerhaft entfernt. Wählen Sie einen Korridor für echte OSM-Kacheln und Valhalla-Routen.',
+                  'Şematik çizimler ve boş arka planlı haritalar kaldırıldı. Aşağıdaki koridorları seçerek gerçek OpenStreetMap altlığı ve karayolu ağı üzerinde kamyon rotalarını inceleyin.',
+                  'Schematic drawings and blank-background maps have been removed. Select any corridor below to inspect real OpenStreetMap tiles and road-network truck routes.',
+                  'Schematische Zeichnungen und leere Karten wurden entfernt. Wählen Sie einen Korridor für echte OSM-Kacheln und Straßenrouten.',
                 )}
               </p>
             </div>
-            <CorridorNetwork copy={t} height={460} />
+            <CorridorNetwork copy={t} locale={locale} height={460} />
           </div>
         </section>
 
@@ -256,7 +301,7 @@ export function MarketingHome() {
               </div>
               <p>
                 {tr(
-                  'Aynı taşıma kaydını taşıyıcı, bireysel şoför ve gönderici perspektifinden güvenli oturum izolasyonuyla deneyimleyin.',
+                  'Aynı taşıma kaydını taşıyıcı, bireysel sürücü ve gönderici perspektifinden güvenli oturum izolasyonuyla deneyimleyin.',
                   'Experience the same freight lifecycle from carrier, solo operator, shipper and driver perspectives with safe session isolation.',
                   'Erleben Sie denselben Transportauftrag aus Sicht von Carrier, Einzelunternehmer, Verlader und Fahrer.',
                 )}
@@ -316,7 +361,7 @@ export function MarketingHome() {
         </section>
 
         {/* CONNECTED OPERATIONAL WORKFLOW */}
-        <section className="fi-section fi-section--surface">
+        <section className="fi-section fi-section--surface" id="product">
           <div className="fi-container">
             <div className="fi-section-head">
               <div>
@@ -333,7 +378,7 @@ export function MarketingHome() {
             </div>
 
             <div className="fi-workflow-grid">
-              {WORKFLOW_STEPS.map((item) => (
+              {workflowSteps.map((item) => (
                 <article key={item.step} className="fi-workflow-card">
                   <div className="fi-workflow-top">
                     <span className="fi-mono fi-step-num">{item.step}</span>
@@ -351,30 +396,30 @@ export function MarketingHome() {
         <section className="fi-section">
           <div className="fi-container fi-split">
             <div className="fi-split-copy">
-              <span className="fi-kicker">{tr('CPIE & FİNANS ZEKÂSI', 'CPIE & FINANCE INTELLIGENCE', 'CPIE & FINANZZENTRUM')}</span>
+              <span className="fi-kicker">{tr('MALİYET VE FİNANS ZEKÂSI', 'COST & FINANCE INTELLIGENCE', 'KOSTEN- & FINANZZENTRUM')}</span>
               <h2>{tr('Eksik maliyeti asla sıfır saymayan hesaplama.', 'Accounting that never turns missing costs into zero.', 'Kalkulation, die fehlende Kosten niemals auf null setzt.')}</h2>
               <p>
                 {tr(
-                  'FreightOS, her seferin sabit ve değişken giderlerini Decimal hassasiyetiyle izler. Eksik gişe, yakıt veya sürücü maliyeti olduğunda sonuç kasten “UNAVAILABLE” veya “EXPLICITLY INCOMPLETE” olarak işaretlenir.',
-                  'FreightOS tracks fixed and variable trip costs with Decimal precision. Missing toll, fuel or driver inputs are never silently replaced with zero.',
-                  'FreightOS berechnet fixe und variable Fahrtkosten mit Dezimalpräzision. Fehlende Maut- oder Kraftstoffdaten werden niemals auf null gesetzt.',
+                  'FreightOS, her seferin sabit ve değişken giderlerini kuruş hassasiyetiyle izler. Eksik gişe, yakıt veya sürücü maliyeti olduğunda sonuç sessizce sıfırlanmak yerine açıkça eksik olarak işaretlenir.',
+                  'FreightOS tracks fixed and variable trip costs with currency precision. Missing toll, fuel or driver inputs are flagged explicitly instead of silently defaulting to zero.',
+                  'FreightOS erfasst fixe und variable Fahrtkosten währungsgenau. Fehlende Maut- oder Kraftstoffdaten werden explizit markiert statt auf null gesetzt.',
                 )}
               </p>
               <div className="fi-capability-strip">
                 <div>
                   <Wallet size={16} aria-hidden="true" />
-                  <strong>{tr('Düzeltme Faturası & Defter', 'Credit Notes & Ledger', 'Gutschriften & Buchhaltung')}</strong>
+                  <strong>{tr('Düzeltme Faturası ve Defter', 'Credit Notes & Ledger', 'Gutschriften & Buchhaltung')}</strong>
                   <small>{tr('Mevcut · Özel Alan', 'Available · Private', 'Verfügbar · Privat')}</small>
                 </div>
                 <div>
                   <FileCheck2 size={16} aria-hidden="true" />
-                  <strong>{tr('e-CMR / ePOD Arşivi', 'e-CMR / ePOD Archive', 'e-CMR / ePOD-Archiv')}</strong>
-                  <small>{tr('Yerel · Üretim TSP bekliyor', 'Local · TSP pending', 'Lokal · TSP offen')}</small>
+                  <strong>{tr('Dijital CMR ve ePOD', 'Digital CMR & ePOD', 'Digitaler CMR & ePOD')}</strong>
+                  <small>{tr('Demo / Yerel Arşiv', 'Demo / Local Archive', 'Demo / Lokales Archiv')}</small>
                 </div>
                 <div>
                   <Truck size={16} aria-hidden="true" />
-                  <strong>{tr('Canlı GPS / Trafik', 'Live GPS / Traffic', 'Live-GPS / Verkehr')}</strong>
-                  <small>{tr('Planlı · Sağlayıcı bekliyor', 'Planned · Provider pending', 'Geplant · Anbieter offen')}</small>
+                  <strong>{tr('Canlı GPS ve Trafik', 'Live GPS & Traffic', 'Live-GPS & Verkehr')}</strong>
+                  <small>{tr('Planlanıyor', 'Planned', 'Geplant')}</small>
                 </div>
               </div>
               <div className="fi-hero-ctas" style={{ marginTop: 24 }}>
@@ -394,7 +439,7 @@ export function MarketingHome() {
                   alt={tr('Yüksek raflı modern lojistik deposu', 'Modern high-bay logistics warehouse', 'Modernes Hochregallager')}
                 />
                 <figcaption>
-                  {tr('Temsili endüstriyel stok görseli (Unsplash License) · Gerçek FreightOS müşterisi değildir.', 'Illustrative stock photo (Unsplash License) · Does not depict FreightOS customers.', 'Symbolfoto (Unsplash License)')}
+                  {tr('Temsili endüstriyel stok görseli (Unsplash License) · Gerçek FreightOS müşterisi değildir.', 'Illustrative stock photo (Unsplash License) · Does not depict FreightOS customers.', 'Symbolfoto (Unsplash License) · Kein FreightOS-Kunde.')}
                 </figcaption>
               </figure>
               <figure className="fi-photo-card fi-photo-card--wide">
@@ -443,7 +488,7 @@ export function MarketingHome() {
               <span className="fi-brand-name">FREIGHTOS</span>
             </Link>
             <p className="fi-footer-note">{t.siteNote}</p>
-            <p className="fi-footer-attr">© OpenMapTiles © OpenStreetMap contributors · ODbL-1.0 · Valhalla (MIT)</p>
+            <p className="fi-footer-attr">© OpenMapTiles © OpenStreetMap contributors · ODbL-1.0 · {tr('Video', 'Video', 'Video')}: InOldNews / Katherine KY Cheng (CC BY 2.0)</p>
           </div>
           <nav className="fi-footer-nav" aria-label={t.footerNav}>
             <Link href="/platform">{t.platform}</Link>

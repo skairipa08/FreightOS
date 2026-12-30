@@ -1,126 +1,155 @@
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import type { NextRequest } from 'next/server';
-import { checkRateLimit, getClientKey, resolveContainedFile } from '../_lib/map-security';
+import { resolveGeocodingDbPath } from '../_lib/map-paths';
+import { checkRateLimit, getClientKey } from '../_lib/map-security';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-interface OsmPlaceEntry {
-  osmId?: number;
-  name: string;
-  lat: number;
-  lng: number;
-  place?: string;
-  population?: number | null;
-}
+type GeocodingKind = 'settlement' | 'street' | 'address' | 'poi';
 
-interface PlaceSearchResult {
+export interface GeocodingResultItem {
   id: string;
   name: string;
   label: string;
+  street: string | null;
+  houseNumber: string | null;
+  city: string | null;
+  district: string | null;
   countryCode: string;
+  kind: GeocodingKind;
   lat: number;
   lng: number;
-  kind: string;
-  source: 'LOCAL_OSM_PLACES' | 'VERIFIED_HUB_REFERENCE';
-  precision: 'CITY_APPROXIMATE' | 'DISTRICT_APPROXIMATE';
+  source: 'LOCAL_OSM_INDEX';
+  precision: 'ADDRESS_APPROXIMATE' | 'STREET_APPROXIMATE' | 'POI_APPROXIMATE' | 'SETTLEMENT_APPROXIMATE';
+  distanceKm?: number;
 }
 
-const CROSS_BORDER_REFERENCE_HUBS: PlaceSearchResult[] = [
-  { id: 'ref-bg-sofia', name: 'Sofia', label: 'Sofia, BG', countryCode: 'BG', lat: 42.6977, lng: 23.3219, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-  { id: 'ref-bg-plovdiv', name: 'Plovdiv', label: 'Plovdiv, BG', countryCode: 'BG', lat: 42.1354, lng: 24.7453, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-  { id: 'ref-de-munich', name: 'Munich', label: 'München, DE', countryCode: 'DE', lat: 48.1351, lng: 11.582, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-  { id: 'ref-de-hamburg', name: 'Hamburg', label: 'Hamburg, DE', countryCode: 'DE', lat: 53.5511, lng: 9.9937, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-  { id: 'ref-nl-rotterdam', name: 'Rotterdam', label: 'Rotterdam, NL', countryCode: 'NL', lat: 51.9244, lng: 4.4777, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-  { id: 'ref-at-vienna', name: 'Vienna', label: 'Wien, AT', countryCode: 'AT', lat: 48.2082, lng: 16.3738, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-  { id: 'ref-it-milan', name: 'Milan', label: 'Milano, IT', countryCode: 'IT', lat: 45.4642, lng: 9.19, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-  { id: 'ref-ro-bucharest', name: 'Bucharest', label: 'București, RO', countryCode: 'RO', lat: 44.4268, lng: 26.1025, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-  { id: 'ref-gr-thessaloniki', name: 'Thessaloniki', label: 'Thessaloniki, GR', countryCode: 'GR', lat: 40.6401, lng: 22.9444, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-  { id: 'ref-rs-belgrade', name: 'Belgrade', label: 'Belgrade, RS', countryCode: 'RS', lat: 44.7866, lng: 20.4489, kind: 'city', source: 'VERIFIED_HUB_REFERENCE', precision: 'CITY_APPROXIMATE' },
-];
-
-let cachedPlaces: PlaceSearchResult[] | null = null;
-let cachedAtMs = 0;
+const MAX_REVERSE_RADIUS_KM = 80;
 
 function normalizeTr(input: string): string {
   return input
-    .toLocaleLowerCase('tr-TR')
-    .replace(/ı/g, 'i')
     .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .replace(/ı/g, 'i')
+    .toLowerCase()
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
 }
 
-async function loadLocalOsmPlaces(): Promise<PlaceSearchResult[]> {
-  const now = Date.now();
-  if (cachedPlaces && now - cachedAtMs < 5 * 60_000) return cachedPlaces;
-
-  const valhallaRoot = resolve(/*turbopackIgnore: true*/ process.env.VALHALLA_DATA_DIR || 'D:/FreightOS-valhalla-data');
-  const activePtr = resolveContainedFile(valhallaRoot, 'active.json');
-  const out: PlaceSearchResult[] = [];
-  const seen = new Set<string>();
-
-  if (activePtr) {
-    try {
-      const ptr = JSON.parse(await readFile(/*turbopackIgnore: true*/ activePtr, 'utf-8')) as {
-        datasetRelPath?: string;
-      };
-      if (ptr.datasetRelPath) {
-        const placesFile = resolveContainedFile(valhallaRoot, `${ptr.datasetRelPath}/places.json`);
-        if (placesFile) {
-          const raw = JSON.parse(await readFile(/*turbopackIgnore: true*/ placesFile, 'utf-8')) as Record<string, OsmPlaceEntry[]>;
-          for (const entries of Object.values(raw)) {
-            if (!Array.isArray(entries)) continue;
-            for (const entry of entries) {
-              if (
-                typeof entry?.name !== 'string'
-                || typeof entry?.lat !== 'number'
-                || typeof entry?.lng !== 'number'
-                || !Number.isFinite(entry.lat)
-                || !Number.isFinite(entry.lng)
-              ) continue;
-              const dedupeKey = `${normalizeTr(entry.name)}:${entry.lat.toFixed(2)}:${entry.lng.toFixed(2)}`;
-              if (seen.has(dedupeKey)) continue;
-              seen.add(dedupeKey);
-              const kind = entry.place === 'town' || entry.place === 'district' ? 'district' : (entry.place || 'city');
-              out.push({
-                id: `osm-${entry.osmId ?? `${entry.lat.toFixed(4)}-${entry.lng.toFixed(4)}`}`,
-                name: entry.name,
-                label: `${entry.name}, TR`,
-                countryCode: 'TR',
-                lat: Number(entry.lat.toFixed(6)),
-                lng: Number(entry.lng.toFixed(6)),
-                kind,
-                source: 'LOCAL_OSM_PLACES',
-                precision: kind === 'district' ? 'DISTRICT_APPROXIMATE' : 'CITY_APPROXIMATE',
-              });
-            }
-          }
-        }
-      }
-    } catch {
-      // Fall through cleanly; cross-border reference hubs remain separate
-    }
-  }
-
-  cachedPlaces = out;
-  cachedAtMs = now;
-  return out;
+function parseStrictFiniteParam(raw: string | null, min: number, max: number): number | null {
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < min || num > max) return null;
+  return num;
 }
 
-function approxLocalDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+function precisionForKind(kind: GeocodingKind): GeocodingResultItem['precision'] {
+  switch (kind) {
+    case 'address':
+      return 'ADDRESS_APPROXIMATE';
+    case 'street':
+      return 'STREET_APPROXIMATE';
+    case 'poi':
+      return 'POI_APPROXIMATE';
+    default:
+      return 'SETTLEMENT_APPROXIMATE';
+  }
+}
+
+function localEquirectangularKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const meanLat = ((lat1 + lat2) * 0.5) * (Math.PI / 180);
   const dx = (lng2 - lng1) * (Math.PI / 180) * Math.cos(meanLat) * 6371.0;
   const dy = (lat2 - lat1) * (Math.PI / 180) * 6371.0;
   return Math.hypot(dx, dy);
 }
 
+function toFtsPrefixQuery(normalized: string): string {
+  const tokens = normalized
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(t => t.length > 0)
+    .slice(0, 6);
+  if (tokens.length === 0) return '';
+  return tokens.map(t => `"${t}"*`).join(' AND ');
+}
+
+interface RawRow {
+  id: string;
+  name: string;
+  display_label: string;
+  street: string;
+  house_number: string;
+  city: string;
+  district: string;
+  country_code: string;
+  kind: GeocodingKind;
+  lat: number;
+  lng: number;
+  priority: number;
+}
+
+let cachedDb: { path: string; db: DatabaseSync; manifest: Record<string, unknown> | null } | null = null;
+
+function openGeocodingDb(): { path: string; db: DatabaseSync; manifest: Record<string, unknown> | null } | null {
+  const dbPath = resolveGeocodingDbPath();
+  if (!existsSync(/*turbopackIgnore: true*/ dbPath)) {
+    cachedDb = null;
+    return null;
+  }
+  if (cachedDb && cachedDb.path === dbPath) {
+    return cachedDb;
+  }
+  try {
+    if (cachedDb) {
+      try { cachedDb.db.close(); } catch { /* ignore */ }
+    }
+    const db = new DatabaseSync(/*turbopackIgnore: true*/ dbPath, { readOnly: true });
+    let manifest: Record<string, unknown> | null = null;
+    const manifestPath = dbPath.replace(/\.sqlite$/i, '.manifest.json');
+    if (existsSync(/*turbopackIgnore: true*/ manifestPath)) {
+      manifest = JSON.parse(readFileSync(/*turbopackIgnore: true*/ manifestPath, 'utf-8')) as Record<string, unknown>;
+    } else {
+      const row = db.prepare('SELECT value FROM meta WHERE key = ?').get('manifest') as { value?: string } | undefined;
+      if (row?.value) manifest = JSON.parse(row.value) as Record<string, unknown>;
+    }
+    cachedDb = { path: dbPath, db, manifest };
+    return cachedDb;
+  } catch {
+    cachedDb = null;
+    return null;
+  }
+}
+
+function mapRow(r: RawRow, distanceKm?: number): GeocodingResultItem {
+  return {
+    id: r.id,
+    name: r.name,
+    label: r.display_label,
+    street: r.street || null,
+    houseNumber: r.house_number || null,
+    city: r.city || null,
+    district: r.district || null,
+    countryCode: r.country_code,
+    kind: r.kind,
+    lat: Number(r.lat),
+    lng: Number(r.lng),
+    source: 'LOCAL_OSM_INDEX',
+    precision: precisionForKind(r.kind),
+    ...(distanceKm !== undefined ? { distanceKm: Number(distanceKm.toFixed(2)) } : {}),
+  };
+}
+
 /**
- * Self-hosted OSM place search, forward autocomplete, and reverse nearest-settlement lookup.
+ * Self-hosted OSM FTS5 geocoding endpoint supporting settlements, named streets,
+ * street addresses, industrial/logistics POIs, ambiguity detection, and bounded reverse lookup.
+ *
  * Strictly avoids public Nominatim autocomplete traffic (per OSMF usage policy).
- * NOTE: Nearest-settlement sorting uses local equirectangular delta solely for geocoding index lookup,
+ * NOTE: Reverse distance sorting uses local equirectangular delta solely for geocoding index lookup,
  * NEVER for FreightOS operational routing, distance, empty-km, CPIE, or matching calculations.
  */
 export async function GET(req: NextRequest): Promise<Response> {
@@ -133,88 +162,210 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const sp = req.nextUrl.searchParams;
-  const mode = sp.get('mode') === 'reverse' ? 'reverse' : 'search';
-  const includeEu = sp.get('includeEu') !== '0';
-  const limitRaw = Number(sp.get('limit') ?? 12);
-  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(30, Math.round(limitRaw))) : 12;
+  const rawMode = sp.get('mode');
+  const mode = rawMode === 'health' ? 'health' : rawMode === 'reverse' ? 'reverse' : 'search';
+  const kindFilter = sp.get('kind');
+  const validKind = kindFilter && ['settlement', 'street', 'address', 'poi'].includes(kindFilter)
+    ? (kindFilter as GeocodingKind)
+    : null;
+  const countryFilter = sp.get('country')?.trim().toUpperCase() || null;
+  const limitRaw = parseStrictFiniteParam(sp.get('limit'), 1, 30);
+  const limit = limitRaw !== null ? Math.round(limitRaw) : 12;
 
-  const osmPlaces = await loadLocalOsmPlaces();
+  const handle = openGeocodingDb();
+  if (!handle) {
+    return Response.json(
+      {
+        status: 'unavailable',
+        geocodingReady: false,
+        error: 'GEOCODING_INDEX_UNAVAILABLE',
+        message: 'Self-hosted OSM SQLite FTS5 geocoding index is not available on this host.',
+        results: [],
+      },
+      { status: mode === 'health' ? 200 : 503, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+    );
+  }
 
-  if (mode === 'reverse') {
-    const lat = Number(sp.get('lat'));
-    const lng = Number(sp.get('lng'));
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      return Response.json({ error: 'INVALID_COORDINATES' }, { status: 400 });
-    }
-    const pool = includeEu ? [...osmPlaces, ...CROSS_BORDER_REFERENCE_HUBS] : osmPlaces;
-    if (pool.length === 0) {
-      return Response.json({ status: 'unavailable', error: 'PLACES_INDEX_UNAVAILABLE', result: null }, { status: 503 });
-    }
-    let best: PlaceSearchResult | null = null;
-    let bestDelta = Number.POSITIVE_INFINITY;
-    for (const p of pool) {
-      const d = approxLocalDistanceKm(lat, lng, p.lat, p.lng);
-      if (d < bestDelta) {
-        bestDelta = d;
-        best = p;
-      }
-    }
+  const { db, manifest } = handle;
+  const totals = (manifest?.totals as Record<string, number> | undefined) ?? null;
+  const totalIndexed = typeof manifest?.totalEntries === 'number' ? manifest.totalEntries : null;
+
+  if (mode === 'health') {
     return Response.json(
       {
         status: 'ok',
-        mode: 'reverse',
-        source: best?.source ?? 'LOCAL_OSM_PLACES',
-        attribution: '© OpenStreetMap contributors · ODbL-1.0',
-        result: best,
-        coordinates: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) },
-        warning: 'SETTLEMENT_APPROXIMATE_NOT_DOOR_ADDRESS',
+        geocodingReady: true,
+        engine: 'sqlite-fts5-osm',
+        totalIndexed,
+        totals,
+        license: 'ODbL-1.0',
+        attribution: '© OpenStreetMap contributors',
+        builtAt: manifest?.builtAt ?? null,
       },
       { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
   }
 
+  if (mode === 'reverse') {
+    const lat = parseStrictFiniteParam(sp.get('lat'), -90, 90);
+    const lng = parseStrictFiniteParam(sp.get('lng'), -180, 180);
+    if (lat === null || lng === null) {
+      return Response.json(
+        { status: 'error', error: 'INVALID_COORDINATES', message: 'Provide valid finite lat (-90..90) and lng (-180..180).' },
+        { status: 400, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+      );
+    }
+
+    const gridLat = Math.round(lat * 20);
+    const gridLng = Math.round(lng * 20);
+    let rows: RawRow[] = [];
+
+    // Expand spatial search rings: ~5km -> ~20km -> ~80km
+    for (const radius of [1, 4, 16]) {
+      const clauses = ['grid_lat BETWEEN ? AND ?', 'grid_lng BETWEEN ? AND ?'];
+      const params: Array<string | number> = [gridLat - radius, gridLat + radius, gridLng - radius, gridLng + radius];
+      if (validKind) {
+        clauses.push('kind = ?');
+        params.push(validKind);
+      }
+      if (countryFilter) {
+        clauses.push('country_code = ?');
+        params.push(countryFilter);
+      }
+      rows = db.prepare(
+        `SELECT id, name, display_label, street, house_number, city, district, country_code, kind, lat, lng, priority
+         FROM entries
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY priority DESC
+         LIMIT 400`,
+      ).all(...params) as unknown as RawRow[];
+      if (rows.length > 0) break;
+    }
+
+    let best: { row: RawRow; distKm: number } | null = null;
+    for (const r of rows) {
+      const d = localEquirectangularKm(lat, lng, r.lat, r.lng);
+      if (!best || d < best.distKm || (Math.abs(d - best.distKm) < 0.05 && r.priority > best.row.priority)) {
+        best = { row: r, distKm: d };
+      }
+    }
+
+    if (!best || best.distKm > MAX_REVERSE_RADIUS_KM) {
+      return Response.json(
+        {
+          status: 'outside_coverage',
+          mode: 'reverse',
+          error: 'OUTSIDE_COVERAGE',
+          coordinates: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) },
+          result: null,
+          maxRadiusKm: MAX_REVERSE_RADIUS_KM,
+          attribution: '© OpenStreetMap contributors · ODbL-1.0',
+        },
+        { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+      );
+    }
+
+    return Response.json(
+      {
+        status: 'ok',
+        mode: 'reverse',
+        source: 'LOCAL_OSM_INDEX',
+        attribution: '© OpenStreetMap contributors · ODbL-1.0',
+        result: mapRow(best.row, best.distKm),
+        coordinates: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) },
+        warning: best.row.kind === 'address' ? 'APPROXIMATE_ADDRESS_MATCH' : 'NEAREST_OSM_FEATURE_NOT_CERTIFIED_DOOR',
+      },
+      { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+    );
+  }
+
+  // Forward search / autocomplete
   const query = (sp.get('q') ?? '').trim();
-  const pool = includeEu ? [...osmPlaces, ...CROSS_BORDER_REFERENCE_HUBS] : osmPlaces;
   if (!query) {
-    // Return major Türkiye provincial centers & optional EU hubs when empty
-    const featured = ['İstanbul', 'Ankara', 'İzmir', 'Bursa', 'Düzce', 'Sakarya', 'Antalya', 'Samsun', 'Trabzon', 'Erzurum', 'Van', 'Gaziantep', 'Diyarbakır', 'Mardin', 'Konya', 'Edirne', 'Hakkâri'];
-    const featuredSet = new Set(featured.map(normalizeTr));
-    const picks = pool.filter(p => featuredSet.has(normalizeTr(p.name)) || p.source === 'VERIFIED_HUB_REFERENCE');
+    const featured = ['İstanbul', 'Ankara', 'İzmir', 'Bursa', 'Düzce', 'Sakarya', 'Antalya', 'Samsun', 'Trabzon', 'Erzurum', 'Van', 'Gaziantep', 'Diyarbakır', 'Mardin', 'Konya', 'Edirne', 'Hakkâri', 'Sofia'];
+    const normFeatured = featured.map(normalizeTr);
+    const placeholders = normFeatured.map(() => '?').join(',');
+    const rows = db.prepare(
+      `SELECT id, name, display_label, street, house_number, city, district, country_code, kind, lat, lng, priority
+       FROM entries
+       WHERE kind = 'settlement' AND priority >= 80 AND norm_name IN (${placeholders})
+       ORDER BY priority DESC, name ASC
+       LIMIT ?`,
+    ).all(...normFeatured, limit) as unknown as RawRow[];
+
     return Response.json(
       {
         status: 'ok',
         mode: 'search',
-        totalIndexed: osmPlaces.length,
+        totalIndexed,
+        totals,
+        ambiguous: false,
         attribution: '© OpenStreetMap contributors · ODbL-1.0',
-        results: picks.slice(0, limit),
+        results: rows.map(r => mapRow(r)),
       },
       { headers: { 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' } },
     );
   }
 
   const nq = normalizeTr(query);
-  const scored: Array<{ place: PlaceSearchResult; rank: number }> = [];
-  for (const p of pool) {
-    const np = normalizeTr(p.name);
-    const nl = normalizeTr(p.label);
-    let rank = 99;
-    if (np === nq) rank = 0;
-    else if (np.startsWith(nq)) rank = 1;
-    else if (nl.includes(nq)) rank = 2;
-    else continue;
-    if (p.countryCode === 'TR') rank -= 0.1;
-    scored.push({ place: p, rank });
+  const ftsQuery = toFtsPrefixQuery(nq);
+  if (!ftsQuery) {
+    return Response.json(
+      { status: 'ok', mode: 'search', query, totalIndexed, totals, ambiguous: false, results: [] },
+      { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+    );
   }
-  scored.sort((a, b) => a.rank - b.rank || a.place.name.localeCompare(b.place.name, 'tr'));
+
+  const clauses = ['entries_fts MATCH ?'];
+  const params: Array<string | number> = [ftsQuery];
+  if (validKind) {
+    clauses.push('e.kind = ?');
+    params.push(validKind);
+  }
+  if (countryFilter) {
+    clauses.push('e.country_code = ?');
+    params.push(countryFilter);
+  }
+
+  let rows: RawRow[] = [];
+  try {
+    rows = db.prepare(
+      `SELECT e.id, e.name, e.display_label, e.street, e.house_number, e.city, e.district, e.country_code, e.kind, e.lat, e.lng, e.priority
+       FROM entries_fts
+       JOIN entries e ON e.rowid = entries_fts.rowid
+       WHERE ${clauses.join(' AND ')}
+       ORDER BY
+         CASE WHEN e.norm_name = ? THEN 0 WHEN e.norm_name LIKE ? THEN 1 ELSE 2 END,
+         e.priority DESC,
+         CASE e.kind WHEN 'settlement' THEN 0 WHEN 'address' THEN 1 WHEN 'poi' THEN 2 ELSE 3 END,
+         length(e.display_label) ASC
+       LIMIT ?`,
+    ).all(...params, nq, `${nq}%`, limit) as unknown as RawRow[];
+  } catch {
+    return Response.json(
+      { status: 'error', error: 'INVALID_QUERY', results: [] },
+      { status: 400, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+    );
+  }
+
+  // Flag ambiguous exact matches when >= 2 distinct locations share the normalized query name
+  const exactDistinct = new Set(
+    rows
+      .filter(r => normalizeTr(r.name) === nq)
+      .map(r => `${r.country_code}:${r.lat.toFixed(1)}:${r.lng.toFixed(1)}`),
+  );
 
   return Response.json(
     {
       status: 'ok',
       mode: 'search',
       query,
-      totalIndexed: osmPlaces.length,
+      totalIndexed,
+      totals,
+      ambiguous: exactDistinct.size > 1,
+      ambiguousCount: exactDistinct.size > 1 ? exactDistinct.size : 0,
       attribution: '© OpenStreetMap contributors · ODbL-1.0',
-      results: scored.slice(0, limit).map(s => s.place),
+      results: rows.map(r => mapRow(r)),
     },
     { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
   );

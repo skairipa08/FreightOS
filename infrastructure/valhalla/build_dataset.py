@@ -38,6 +38,11 @@ REGIONS: dict[str, dict[str, Any]] = {
         'bbox': [25.5, 35.8, 44.9, 42.2],
         'geofabrikSource': 'https://download.geofabrik.de/europe/turkey/turkey-latest.osm.pbf',
     },
+    'turkey_bulgaria': {
+        'label': 'Turkey + Bulgaria Cross-Border Corridor (TR + BG)',
+        'bbox': [22.3, 35.8, 44.9, 44.3],
+        'geofabrikSource': 'https://download.geofabrik.de/europe/turkey.html + https://download.geofabrik.de/europe/bulgaria.html',
+    },
 }
 
 DEFAULT_MAX_CACHE_BYTES = 512 * 1024 * 1024  # 512 MiB safe for 3.8 GiB Docker hosts
@@ -446,7 +451,7 @@ def cmd_build(args: argparse.Namespace) -> None:
 
     build_pbf = source_pbf
     clip_duration = 0.0
-    if args.region != 'turkey' or args.bbox:
+    if args.region not in ('turkey', 'turkey_bulgaria') or args.bbox:
         clipped_pbf = dataset_dir / f'{args.region}.osm.pbf'
         bbox_str = ','.join(str(x) for x in bbox)
         print(f'[2/5] Clipping region {args.region} bbox={bbox_str} with osmium extract...')

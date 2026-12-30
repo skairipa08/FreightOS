@@ -44,14 +44,18 @@ Fixture/test geometrileri yalnızca otomatik test dosyaları altında (`tests/`,
 2. `new maplibregl.Map` çağrılarının paylaşılan `FreightOSMap` çekirdeği dışında boş/bağımsız stillerle oluşturulması.
 3. Üretim/demo kodunda `haversine` / `crow-flies` / `straight-line fallback` rota geometrisi üretimi.
 4. `tile.openstreetmap.org` veya `nominatim.openstreetmap.org` doğrudan istemci çağrıları.
-5. `FreightOSMap.tsx` içinde `pmtiles` altlığı veya ODbL atfının kaldırılması.
+5. `FreightOSMap.tsx` içinde `pmtiles` altlığı, ODbL atfı, WebGL ön kontrolü veya kurtarılabilir tile hata kalkanının kaldırılması.
+6. Taşınabilir çalışma zamanı kodunda (`apps/web/src/`) sabit Windows harita yolu (`D:/FreightOS-*`) bulunması (`map-paths.ts` env değişkenleri kullanılmalıdır).
+7. `/api/map-geocoding` üzerinde SQLite FTS5, katı koordinat doğrulaması (`parseStrictFiniteParam`), `OUTSIDE_COVERAGE` veya `GEOCODING_INDEX_UNAVAILABLE` (`503`) sözleşmelerinin kaldırılması.
 
-## 5. Veri Depolama ve Güncelleme Standartları
+## 5. Veri Depolama, Geokodlama ve Güncelleme Standartları
 
-- Büyük coğrafi artefaktlar (`.osm.pbf`, `.pmtiles`, Valhalla `tiles/`, `tolls.sqlite`) **Git dışında** saklanır (`D:/FreightOS-map-data/` ve `D:/FreightOS-valhalla-data/`).
+- Büyük coğrafi artefaktlar (`.osm.pbf`, `.pmtiles`, Valhalla `tiles/`, `tolls.sqlite`, `geocoding.sqlite`) **Git dışında** saklanır ve ortam değişkenleriyle yapılandırılır (`MAP_TILES_DATA_DIR`, `VALHALLA_DATA_DIR`, `GEOCODING_DB_PATH`).
+- **Self-hosted OSM Geokodlama (FTS5):** `infrastructure/geocoding/build_geocoding_index.py` Geofabrik Türkiye ve Bulgaristan `.osm.pbf` dosyalarından `471.913` kayıtlık (TR: `82.916` yerleşim, `180.000` cadde/sokak, `113.135` adres, `20.516` POI; BG: `9.618` yerleşim, `46.886` cadde/sokak, `14.722` adres, `4.120` POI) salt okunur SQLite FTS5 + 0.05° uzamsal ızgara dizini üretir (`155,7 MiB`, `node:sqlite`).
 - Her veri seti `manifest.json` içinde kaynak URL, MD5, SHA-256, bbox, min/max zoom, derleme zamanı ve bilinen kısıtları taşır.
 - Aktivasyon atomik `active.json` / `previous.json` işaretçileriyle yapılır ve `rollback` desteklenir.
 - Güncelleme ve kurtarma adımları:
   - Vektör altlık: `infrastructure/map-tiles/README.md` (`build_vector_tiles.py`)
-  - Yönlendirme grafiği: `infrastructure/valhalla/README.md` (`build_dataset.py`)
-  - Başlatma ve sağlık doğrulama: `START_FREIGHTOS.cmd` / `infrastructure/windows-dev.ps1`
+  - Yönlendirme grafiği: `infrastructure/valhalla/README.md` (`build_dataset.py`, `turkey` ve `turkey_bulgaria` bölgeleri)
+  - Geokodlama dizini: `infrastructure/geocoding/build_geocoding_index.py`
+  - Başlatma ve sağlık doğrulama: `START_FREIGHTOS.cmd` / `infrastructure/windows-dev.ps1` (`/api/map-tiles/health`, `/api/map-geocoding?mode=health`, `http://127.0.0.1:18077/health`)

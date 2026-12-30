@@ -14,7 +14,7 @@ const DynamicFreightOSMap = dynamic(
     ssr: false,
     loading: () => (
       <div className="fi-map-loading" aria-live="polite">
-        Gerçek OSM vektör haritası yükleniyor…
+        …
       </div>
     ),
   },
@@ -27,7 +27,9 @@ interface ShowcaseCorridor {
   destinationKey: string;
   originCoord: LngLat;
   destinationCoord: LngLat;
-  estFuelHint: string;
+  hintTr: string;
+  hintEn: string;
+  hintDe: string;
 }
 
 const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
@@ -38,7 +40,9 @@ const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
     destinationKey: 'ankara',
     originCoord: [28.975872, 41.006381],
     destinationCoord: [32.85411, 39.92077],
-    estFuelHint: '40t çekici · O-4 / D-100 koridoru',
+    hintTr: '40 t çekici · O-4 / D-100 koridoru',
+    hintEn: '40 t articulated · O-4 / D-100 corridor',
+    hintDe: '40 t Sattelzug · O-4 / D-100 Korridor',
   },
   {
     id: 'dzc-skr',
@@ -47,7 +51,9 @@ const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
     destinationKey: 'sakarya',
     originCoord: [31.159536, 40.839153],
     destinationCoord: [30.403858, 40.772629],
-    estFuelHint: '40t çekici · TEM koridoru',
+    hintTr: '40 t çekici · TEM koridoru',
+    hintEn: '40 t articulated · TEM corridor',
+    hintDe: '40 t Sattelzug · TEM-Korridor',
   },
   {
     id: 'brs-izm',
@@ -56,7 +62,9 @@ const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
     destinationKey: 'izmir',
     originCoord: [29.060964, 40.188528],
     destinationCoord: [27.142826, 38.423734],
-    estFuelHint: '40t çekici · O-5 Ege koridoru',
+    hintTr: '40 t çekici · O-5 Ege koridoru',
+    hintEn: '40 t articulated · O-5 Aegean corridor',
+    hintDe: '40 t Sattelzug · O-5 Ägäis-Korridor',
   },
   {
     id: 'ank-smn',
@@ -65,7 +73,9 @@ const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
     destinationKey: 'samsun',
     originCoord: [32.85411, 39.92077],
     destinationCoord: [36.33, 41.28667],
-    estFuelHint: '40t çekici · Karadeniz bağlantısı',
+    hintTr: '40 t çekici · Karadeniz bağlantısı',
+    hintEn: '40 t articulated · Black Sea link',
+    hintDe: '40 t Sattelzug · Schwarzmeer-Verbindung',
   },
   {
     id: 'ant-kny',
@@ -74,7 +84,9 @@ const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
     destinationKey: 'konya',
     originCoord: [30.713323, 36.896891],
     destinationCoord: [32.493155, 37.874643],
-    estFuelHint: '40t çekici · Toros geçişi',
+    hintTr: '40 t çekici · Toros geçişi',
+    hintEn: '40 t articulated · Taurus crossing',
+    hintDe: '40 t Sattelzug · Taurus-Übergang',
   },
   {
     id: 'gzt-van',
@@ -83,7 +95,9 @@ const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
     destinationKey: 'van',
     originCoord: [37.38332, 37.06622],
     destinationCoord: [43.372979, 38.501208],
-    estFuelHint: '40t çekici · Doğu Anadolu hattı',
+    hintTr: '40 t çekici · Doğu Anadolu hattı',
+    hintEn: '40 t articulated · Eastern Anatolia corridor',
+    hintDe: '40 t Sattelzug · Ostanatolien-Korridor',
   },
   {
     id: 'edi-hak',
@@ -92,7 +106,9 @@ const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
     destinationKey: 'hakkari',
     originCoord: [26.555715, 41.677129],
     destinationCoord: [43.736835, 37.577428],
-    estFuelHint: '40t çekici · Uçtan uca Türkiye',
+    hintTr: '40 t çekici · Uçtan uca Türkiye',
+    hintEn: '40 t articulated · Coast-to-coast Türkiye',
+    hintDe: '40 t Sattelzug · Quer durch die Türkei',
   },
 ];
 
@@ -105,26 +121,24 @@ interface RouteApiResponse {
     drivingMinutes: number;
     geometry: LngLat[];
   }>;
-  provenance?: {
-    datasetId?: string;
-    engineVersion?: string;
-  };
 }
 
 /**
  * Real-world vector map preview powered strictly by shared FreightOSMap (MapLibre GL + PMTiles)
  * and live self-hosted Valhalla 3.9.3 road-network routing.
- * Permanently replaces the legacy SVG + Three.js Bezier CorridorNetwork component.
  */
 export function CorridorNetwork({
   copy,
+  locale = 'tr',
   height = 460,
   compact = false,
 }: {
   copy?: HomeCopy;
+  locale?: 'tr' | 'en' | 'de';
   height?: number;
   compact?: boolean;
 }) {
+  const tr = (t: string, e: string, d: string) => (locale === 'en' ? e : locale === 'de' ? d : t);
   const [corridorId, setCorridorId] = useState<string>('ist-ank');
   const [routeData, setRouteData] = useState<RouteApiResponse | null>(null);
   const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
@@ -208,12 +222,19 @@ export function CorridorNetwork({
   );
 
   const durationText = activeAlt
-    ? `${Math.floor(activeAlt.drivingMinutes / 60)} sa ${activeAlt.drivingMinutes % 60} dk`
-    : 'UNAVAILABLE';
+    ? locale === 'en'
+      ? `${Math.floor(activeAlt.drivingMinutes / 60)} h ${activeAlt.drivingMinutes % 60} min`
+      : locale === 'de'
+        ? `${Math.floor(activeAlt.drivingMinutes / 60)} Std. ${activeAlt.drivingMinutes % 60} Min.`
+        : `${Math.floor(activeAlt.drivingMinutes / 60)} sa ${activeAlt.drivingMinutes % 60} dk`
+    : tr('Kullanılamıyor', 'Unavailable', 'Nicht verfügbar');
+
+  const vehicleHint = locale === 'en' ? corridor.hintEn : locale === 'de' ? corridor.hintDe : corridor.hintTr;
+  const numLocale = locale === 'en' ? 'en-GB' : locale === 'de' ? 'de-DE' : 'tr-TR';
 
   return (
     <div className={compact ? 'fi-map-showcase fi-map-showcase--compact' : 'fi-map-showcase'}>
-      <div className="fi-map-toolbar" role="tablist" aria-label={copy?.city ?? 'Örnek Türkiye koridorları'}>
+      <div className="fi-map-toolbar" role="tablist" aria-label={copy?.city ?? tr('Örnek Türkiye koridorları', 'Sample Türkiye corridors', 'Beispielkorridore Türkei')}>
         {SHOWCASE_CORRIDORS.slice(0, compact ? 4 : SHOWCASE_CORRIDORS.length).map((item) => (
           <button
             key={item.id}
@@ -243,48 +264,56 @@ export function CorridorNetwork({
           height={height}
           initialMode="2d"
           initialTheme="dark"
-          locale="tr"
+          locale={locale}
           statusBadge={{
             tone: status === 'ok' ? 'live' : status === 'loading' ? 'info' : 'warning',
             text:
               status === 'ok'
-                ? `Valhalla 3.9.3 · ${routeData?.alternatives.length ?? 0} Gerçek Rota`
+                ? tr(
+                    `${routeData?.alternatives.length ?? 0} Gerçek Yol Rotası`,
+                    `${routeData?.alternatives.length ?? 0} Road Routes`,
+                    `${routeData?.alternatives.length ?? 0} Straßenrouten`,
+                  )
                 : status === 'loading'
-                  ? 'Gerçek yol rotası hesaplanıyor…'
-                  : 'Valhalla erişilemiyor · Altlık Harita Aktif',
+                  ? tr('Yol rotası hesaplanıyor…', 'Calculating road route…', 'Straßenroute wird berechnet…')
+                  : tr('Rota servisi çevrimdışı · Harita açık', 'Routing offline · Basemap active', 'Routing offline · Karte aktiv'),
           }}
-          ariaLabel={`${corridor.label} gerçek OpenStreetMap vektör haritası ve Valhalla kamyon rotası`}
-          testId="marketing-real-map"
+          ariaLabel={tr(
+            `${corridor.label} gerçek OpenStreetMap vektör haritası ve kamyon rotası`,
+            `${corridor.label} real OpenStreetMap vector map and truck route`,
+            `${corridor.label} echte OpenStreetMap-Vektorkarte und Lkw-Route`,
+          )}
+          testId={compact ? 'marketing-hero-map' : 'marketing-real-map'}
         />
       </div>
 
       <div className="fi-map-telemetry">
         <div className="fi-telemetry-item">
           <span>
-            <Route size={13} aria-hidden="true" /> Karayolu Mesafesi
+            <Route size={13} aria-hidden="true" /> {tr('Karayolu Mesafesi', 'Road Distance', 'Straßenstrecke')}
           </span>
           <strong className="fi-mono">
-            {activeAlt ? `${activeAlt.distanceKm.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} km` : 'UNAVAILABLE'}
+            {activeAlt ? `${activeAlt.distanceKm.toLocaleString(numLocale, { maximumFractionDigits: 1 })} km` : tr('Kullanılamıyor', 'Unavailable', 'Nicht verfügbar')}
           </strong>
         </div>
         <div className="fi-telemetry-item">
           <span>
-            <Navigation size={13} aria-hidden="true" /> Tahmini Sürüş (Statik OSM)
+            <Navigation size={13} aria-hidden="true" /> {tr('Tahmini Sürüş', 'Estimated Driving', 'Geschätzte Fahrzeit')}
           </span>
           <strong className="fi-mono">{durationText}</strong>
         </div>
         <div className="fi-telemetry-item">
-          <span>Araç / Profil</span>
-          <strong>{corridor.estFuelHint}</strong>
+          <span>{tr('Araç / Profil', 'Vehicle / Profile', 'Fahrzeug / Profil')}</span>
+          <strong>{vehicleHint}</strong>
         </div>
         <div className="fi-telemetry-actions">
           {status === 'unavailable' && (
             <span className="fi-warn-inline">
-              <AlertTriangle size={13} aria-hidden="true" /> Düz çizgi üretilmez
+              <AlertTriangle size={13} aria-hidden="true" /> {tr('Düz çizgi üretilmez', 'No straight-line fallback', 'Keine Luftlinie')}
             </span>
           )}
           <Link href="/map-demo" className="fi-telemetry-link">
-            81 İl Harita Demosu <ArrowUpRight size={14} aria-hidden="true" />
+            {tr('81 İl Harita Demosu', '81-Province Map Demo', '81-Provinzen-Kartendemo')} <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
         </div>
       </div>

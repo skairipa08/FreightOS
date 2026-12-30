@@ -191,9 +191,11 @@ try {
         }
     }
     try {
-        $geoHealth = Invoke-WebRequest -UseBasicParsing -Uri "$url/api/map-geocoding?q=Ankara&limit=1" -TimeoutSec 5
-        if ($geoHealth.StatusCode -eq 200 -and $geoHealth.Content -match '"status":"ok"') {
-            Write-Host "Geocoding OK: $url/api/map-geocoding"
+        $geoHealth = Invoke-WebRequest -UseBasicParsing -Uri "$url/api/map-geocoding?mode=health" -TimeoutSec 5
+        if ($geoHealth.StatusCode -eq 200 -and $geoHealth.Content -match '"geocodingReady":true') {
+            Write-Host "Geocoding OK: $url/api/map-geocoding (FTS5 OSM index)"
+        } else {
+            Write-Warning "Geocoding index unavailable; inspect $url/api/map-geocoding?mode=health"
         }
     } catch {
         Write-Warning "Geocoding endpoint check failed: $($_.Exception.Message)"

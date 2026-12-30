@@ -1,0 +1,280 @@
+{
+  "baseUrl": "http://127.0.0.1:3200",
+  "capturedAt": "2026-12-30T06:56:19.896Z",
+  "engines": [
+    {
+      "engine": "chromium",
+      "viewport": "mobile-390",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "mobile-430",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "ipad-portrait-768",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "ipad-landscape-1024",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "desktop-1440",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "desktop-1920",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "viewport": "map-demo-1024x768",
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "errorAlerts": [],
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "mobile-390",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "mobile-430",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "ipad-portrait-768",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "ipad-landscape-1024",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "desktop-1440",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "desktop-1920",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "firefox",
+      "viewport": "map-demo-1024x768",
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "errorAlerts": [],
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "mobile-390",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "mobile-430",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "ipad-portrait-768",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "ipad-landscape-1024",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "desktop-1440",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "desktop-1920",
+      "overflowPx": 0,
+      "brokenImages": 0,
+      "hasH1": true,
+      "canvasCount": 2,
+      "hydrationErrors": 0,
+      "pageErrors": 0,
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "viewport": "map-demo-1024x768",
+      "overflowPx": 0,
+      "canvasCount": 1,
+      "errorAlerts": [
+        "RATE_LIMITED"
+      ],
+      "ok": true
+    }
+  ],
+  "cwv": [
+    {
+      "label": "home-desktop",
+      "path": "/",
+      "viewport": "1440x900",
+      "ttfbMs": 9,
+      "dclMs": 259,
+      "loadMs": 414,
+      "fcpMs": 484,
+      "lcpMs": 484,
+      "cls": 0.0389,
+      "jsTransferKb": 670
+    },
+    {
+      "label": "home-mobile",
+      "path": "/",
+      "viewport": "390x844",
+      "ttfbMs": 12,
+      "dclMs": 375,
+      "loadMs": 600,
+      "fcpMs": 336,
+      "lcpMs": 336,
+      "cls": 0.0001,
+      "jsTransferKb": 670
+    },
+    {
+      "label": "map-demo-desktop",
+      "path": "/map-demo",
+      "viewport": "1440x900",
+      "ttfbMs": 9,
+      "dclMs": 42,
+      "loadMs": 125,
+      "fcpMs": 356,
+      "lcpMs": 356,
+      "cls": 0.6402,
+      "jsTransferKb": 626
+    },
+    {
+      "label": "app-overview-desktop",
+      "path": "/app/overview",
+      "viewport": "1440x900",
+      "ttfbMs": 8,
+      "dclMs": 46,
+      "loadMs": 248,
+      "fcpMs": 140,
+      "lcpMs": 752,
+      "cls": 0.439,
+      "jsTransferKb": 1113
+    }
+  ]
+}

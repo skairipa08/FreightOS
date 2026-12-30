@@ -310,6 +310,8 @@ export function FreightOSMap({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [tileError, setTileError] = useState(false);
+  const [webglError, setWebglError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [health, setHealth] = useState<MapHealthInfo | null>(null);
   const [tollData, setTollData] = useState<TollOverlayPayload | null>(null);
   const [mapInitCount, setMapInitCount] = useState(0);
@@ -709,6 +711,29 @@ export function FreightOSMap({
     const host = hostRef.current;
     if (!host) return;
 
+    // Preflight WebGL availability so missing WebGL never renders blank route overlays or uncaught exceptions.
+    try {
+      const probeCanvas = document.createElement('canvas');
+      const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+      if (!gl) {
+        queueMicrotask(() => {
+          if (!closed) {
+            setWebglError(true);
+            setTileError(true);
+          }
+        });
+        return;
+      }
+    } catch {
+      queueMicrotask(() => {
+        if (!closed) {
+          setWebglError(true);
+          setTileError(true);
+        }
+      });
+      return;
+    }
+
     void import('maplibre-gl').then(async maplibre => {
       if (closed || !host) return;
       maplibreRef.current = maplibre;
@@ -827,9 +852,9 @@ export function FreightOSMap({
       mapRef.current = null;
       setMapReady(false);
     };
-    // Intentionally initialize MapLibre ONCE once the archive is confirmed ready; theme/3D/layer changes update in-place.
+    // Intentionally initialize MapLibre ONCE once the archive is confirmed ready; retryNonce enables recovery.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canInitMap]);
+  }, [canInitMap, retryNonce]);
 
   // In-place theme switching (zero MapLibre instance recreation)
   useEffect(() => {
@@ -1214,10 +1239,29 @@ export function FreightOSMap({
         </div>
 
         {tileError && (
-          <div className="fos-map-empty-overlay" role="alert">
+          <div className="fos-map-empty-overlay" role="alert" data-testid={`${testId}-error`}>
             <AlertTriangle size={24} aria-hidden="true" />
-            <strong>{t.tilesUnavailable}</strong>
-            <span style={{ maxWidth: 420, fontSize: 12.5 }}>{t.tilesUnavailableDesc}</span>
+            <strong>
+              {webglError
+                ? (locale === 'en' ? 'Interactive vector map is unavailable (WebGL disabled).' : locale === 'de' ? 'Interaktive Vektorkarte nicht verfügbar (WebGL deaktiviert).' : 'Etkileşimli vektör harita kullanılamıyor (WebGL devre dışı).')
+                : t.tilesUnavailable}
+            </strong>
+            <span style={{ maxWidth: 420, fontSize: 12.5 }}>
+              {webglError
+                ? (locale === 'en' ? 'No route lines are rendered on an empty canvas. Enable WebGL to inspect the real map.' : locale === 'de' ? 'Auf einer leeren Zeichenfläche werden keine Routen gerendert.' : 'Boş tuval üzerine rota çizgisi çizilmez. Gerçek haritayı görüntülemek için WebGL desteğini etkinleştirin.')
+                : t.tilesUnavailableDesc}
+            </span>
+            <button
+              type="button"
+              className="fos-map-chip is-active"
+              onClick={() => {
+                setTileError(false);
+                setWebglError(false);
+                setRetryNonce(n => n + 1);
+              }}
+            >
+              {locale === 'en' ? 'Retry map' : locale === 'de' ? 'Erneut laden' : 'Haritayı yeniden dene'}
+            </button>
           </div>
         )}
 

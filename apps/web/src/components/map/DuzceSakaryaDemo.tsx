@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -103,9 +103,18 @@ interface GeocodingSuggestion {
   name: string;
   label: string;
   countryCode: string;
+  kind?: 'settlement' | 'street' | 'address' | 'poi';
+  precision?: string;
   lat: number;
   lng: number;
 }
+
+const KIND_LABEL: Record<NonNullable<GeocodingSuggestion['kind']>, string> = {
+  settlement: 'Yerleşim',
+  street: 'Cadde/Sokak',
+  address: 'Adres',
+  poi: 'POI',
+};
 
 function parseLatLng(raw: string): { lat: number; lng: number } | null {
   const trimmed = raw.trim();
@@ -135,22 +144,42 @@ export function DuzceSakaryaDemo() {
   const [valhallaReady, setValhallaReady] = useState<boolean | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<GeocodingSuggestion[]>([]);
+  const [searchAmbiguous, setSearchAmbiguous] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const suppressSearchRef = useRef(false);
 
   useEffect(() => {
     const q = searchQuery.trim();
     if (!q) return;
+    if (suppressSearchRef.current) {
+      suppressSearchRef.current = false;
+      return;
+    }
     const ac = new AbortController();
     const timer = setTimeout(() => {
-      fetch(`/api/map-geocoding?q=${encodeURIComponent(q)}&limit=8`, { signal: ac.signal })
-        .then(r => r.json() as Promise<{ results?: GeocodingSuggestion[] }>)
+      fetch(`/api/map-geocoding?q=${encodeURIComponent(q)}&limit=10`, { signal: ac.signal })
+        .then(async r => {
+          const json = (await r.json()) as { results?: GeocodingSuggestion[]; ambiguous?: boolean; error?: string; message?: string };
+          if (!r.ok) {
+            throw new Error(json.message || json.error || `HTTP ${r.status}`);
+          }
+          return json;
+        })
         .then(json => {
           if (ac.signal.aborted) return;
           setSearchResults(json.results ?? []);
+          setSearchAmbiguous(Boolean(json.ambiguous));
+          setSearchError(null);
           setSearchOpen(true);
         })
-        .catch(() => {
-          if (!ac.signal.aborted) setSearchResults([]);
+        .catch(err => {
+          if (!ac.signal.aborted) {
+            setSearchResults([]);
+            setSearchAmbiguous(false);
+            setSearchError(err instanceof Error ? err.message : 'Arama servisi kullanılamıyor');
+            setSearchOpen(true);
+          }
         });
     }, 180);
     return () => {
@@ -333,7 +362,7 @@ export function DuzceSakaryaDemo() {
                 FreightOS Çalışma Alanı
               </Link>
               <span>·</span>
-              <span>MAP-UNIFICATION-01 · 81 İl Gerçek Harita &amp; Kamyon Simülasyonu</span>
+              <span>Gerçek Harita &amp; Kamyon Rota Simülasyonu</span>
             </div>
             <h1 style={{ margin: 0, fontSize: 'clamp(1.25rem, 2.2vw, 1.7rem)', fontWeight: 700 }}>
               Türkiye Geneli (81 İl) · Gerçek OSM Vektör Harita &amp; Valhalla 3.9.3
@@ -370,7 +399,7 @@ export function DuzceSakaryaDemo() {
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
             <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              <span style={{ opacity: 0.78 }}>İl / İlçe Arama (Self-Hosted OSM)</span>
+              <span style={{ opacity: 0.78 }}>Adres / Sokak / POI / İl Arama (OSM FTS5)</span>
               <input
                 type="search"
                 value={searchQuery}
@@ -379,47 +408,69 @@ export function DuzceSakaryaDemo() {
                   setSearchQuery(val);
                   if (!val.trim()) {
                     setSearchResults([]);
+                    setSearchAmbiguous(false);
+                    setSearchError(null);
                     setSearchOpen(false);
                   }
                 }}
-                onFocus={() => searchResults.length > 0 && setSearchOpen(true)}
-                placeholder="Örn: Diyarbakır, Trabzon, Edirne..."
-                aria-label="İl veya ilçe ara"
+                onFocus={() => (searchResults.length > 0 || searchError) && setSearchOpen(true)}
+                onKeyDown={e => {
+                  if (e.key === 'Escape') {
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder="Örn: İstiklal, OSB, Diyarbakır, Sofia..."
+                aria-label="Adres, sokak, POI veya il ara"
                 data-testid="map-place-search"
-                style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(114,228,177,0.35)', width: 220 }}
+                style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(114,228,177,0.35)', width: 250 }}
               />
-              {searchOpen && searchResults.length > 0 && (
+              {searchOpen && (searchResults.length > 0 || searchError) && (
                 <div
                   role="listbox"
+                  data-testid="map-search-results"
                   style={{
                     position: 'absolute',
                     top: '100%',
                     left: 0,
                     zIndex: 40,
-                    width: 260,
+                    width: 320,
                     marginTop: 4,
                     background: '#141b1f',
                     border: '1px solid rgba(240,242,241,0.18)',
                     borderRadius: 6,
-                    maxHeight: 220,
+                    maxHeight: 260,
                     overflowY: 'auto',
                   }}
                 >
+                  {searchError && (
+                    <div role="alert" style={{ padding: '8px 10px', fontSize: 12, color: '#fca5a5' }}>
+                      {searchError}
+                    </div>
+                  )}
+                  {searchAmbiguous && (
+                    <div style={{ padding: '6px 10px', fontSize: 11, color: '#fcd34d', borderBottom: '1px solid rgba(240,242,241,0.08)' }}>
+                      Birden fazla eşleşen konum bulundu — il/ilçe bilgisini doğrulayın.
+                    </div>
+                  )}
                   {searchResults.map(item => (
                     <button
                       key={item.id}
                       type="button"
                       role="option"
                       aria-selected={false}
+                      title={item.precision ? `Hassasiyet: ${item.precision}` : undefined}
                       onClick={() => {
+                        suppressSearchRef.current = true;
                         setUseExactCoords(true);
                         setDestCoordRaw(`${item.lat.toFixed(5)}, ${item.lng.toFixed(5)}`);
                         setSearchQuery(item.label);
+                        setSearchResults([]);
                         setSearchOpen(false);
                       }}
                       style={{
                         display: 'flex',
                         justifyContent: 'space-between',
+                        gap: 8,
                         width: '100%',
                         padding: '8px 10px',
                         background: 'transparent',
@@ -432,7 +483,9 @@ export function DuzceSakaryaDemo() {
                       }}
                     >
                       <span>{item.label}</span>
-                      <span style={{ opacity: 0.6 }}>{item.countryCode}</span>
+                      <span style={{ opacity: 0.65, whiteSpace: 'nowrap' }}>
+                        {item.kind ? KIND_LABEL[item.kind] : 'Konum'} · {item.countryCode}
+                      </span>
                     </button>
                   ))}
                 </div>

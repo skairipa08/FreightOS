@@ -1,6 +1,5 @@
 import { createReadStream, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import type { NextRequest } from 'next/server';
 import {
@@ -10,6 +9,7 @@ import {
   resolveContainedFile,
   SAFE_PMTILES_NAME_RE,
 } from '../../_lib/map-security';
+import { resolveMapTilesDataDir } from '../../_lib/map-paths';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,7 @@ const MAX_FULL_GET_BYTES = 64 * 1024 * 1024; // 64 MiB
 const TILE_RATE_LIMIT_PER_MIN = 600;
 
 function getDataRoot(): string {
-  return resolve(/*turbopackIgnore: true*/ process.env.MAP_TILES_DATA_DIR || 'D:/FreightOS-map-data');
+  return resolveMapTilesDataDir();
 }
 
 interface ResolvedActiveArchive {

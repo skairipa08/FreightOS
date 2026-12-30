@@ -1,0 +1,2163 @@
+{
+  "baseUrl": "http://127.0.0.1:3200",
+  "capturedAt": "2026-12-30T06:55:04.403Z",
+  "pmtilesZoom": 13,
+  "provincesTotal": 81,
+  "provincesTileOk": 81,
+  "districtsTotal": 12,
+  "districtsTileOk": 12,
+  "provinces": [
+    {
+      "province": "Adana",
+      "matchedName": "Adana",
+      "lat": 36.98636,
+      "lng": 35.325286,
+      "tile": "13/4899/3188",
+      "bytes": 68957,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Adıyaman",
+      "matchedName": "Adıyaman",
+      "lat": 37.760298,
+      "lng": 38.277299,
+      "tile": "13/4967/3166",
+      "bytes": 63299,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Afyonkarahisar",
+      "matchedName": "Afyonkarahisar",
+      "lat": 38.75686,
+      "lng": 30.538704,
+      "tile": "13/4790/3137",
+      "bytes": 38862,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Ağrı",
+      "matchedName": "Ağrı",
+      "lat": 39.719125,
+      "lng": 43.050489,
+      "tile": "13/5075/3109",
+      "bytes": 33511,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Amasya",
+      "matchedName": "Amasya",
+      "lat": 40.650325,
+      "lng": 35.832915,
+      "tile": "13/4911/3081",
+      "bytes": 39970,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Ankara",
+      "matchedName": "Ankara",
+      "lat": 39.920776,
+      "lng": 32.85405,
+      "tile": "13/4843/3103",
+      "bytes": 120938,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Antalya",
+      "matchedName": "Antalya",
+      "lat": 36.886573,
+      "lng": 30.703024,
+      "tile": "13/4794/3191",
+      "bytes": 90375,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Artvin",
+      "matchedName": "Artvin",
+      "lat": 41.183081,
+      "lng": 41.828745,
+      "tile": "13/5047/3065",
+      "bytes": 13993,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Aydın",
+      "matchedName": "Aydın",
+      "lat": 37.848377,
+      "lng": 27.843588,
+      "tile": "13/4729/3164",
+      "bytes": 81549,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Balıkesir",
+      "matchedName": "Balıkesir",
+      "lat": 39.647392,
+      "lng": 27.887979,
+      "tile": "13/4730/3111",
+      "bytes": 85776,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Bilecik",
+      "matchedName": "Bilecik",
+      "lat": 40.14351,
+      "lng": 29.975291,
+      "tile": "13/4778/3097",
+      "bytes": 23616,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Bingöl",
+      "matchedName": "Bingöl",
+      "lat": 38.886127,
+      "lng": 40.497233,
+      "tile": "13/5017/3134",
+      "bytes": 22432,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Bitlis",
+      "matchedName": "Bitlis",
+      "lat": 38.402054,
+      "lng": 42.108457,
+      "tile": "13/5054/3148",
+      "bytes": 13143,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Bolu",
+      "matchedName": "Bolu",
+      "lat": 40.733295,
+      "lng": 31.611048,
+      "tile": "13/4815/3079",
+      "bytes": 73244,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Burdur",
+      "matchedName": "Burdur",
+      "lat": 37.724839,
+      "lng": 30.288729,
+      "tile": "13/4785/3167",
+      "bytes": 21761,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Bursa",
+      "matchedName": "Bursa",
+      "lat": 40.182573,
+      "lng": 29.067504,
+      "tile": "13/4757/3095",
+      "bytes": 74963,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Çanakkale",
+      "matchedName": "Çanakkale",
+      "lat": 40.146271,
+      "lng": 26.402889,
+      "tile": "13/4696/3096",
+      "bytes": 16298,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Çankırı",
+      "matchedName": "Çankırı",
+      "lat": 40.597195,
+      "lng": 33.62127,
+      "tile": "13/4861/3083",
+      "bytes": 16240,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Çorum",
+      "matchedName": "Çorum",
+      "lat": 40.549911,
+      "lng": 34.953734,
+      "tile": "13/4891/3084",
+      "bytes": 41981,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Denizli",
+      "matchedName": "Denizli",
+      "lat": 37.782787,
+      "lng": 29.096648,
+      "tile": "13/4758/3166",
+      "bytes": 39855,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Diyarbakır",
+      "matchedName": "Diyarbakır",
+      "lat": 37.916222,
+      "lng": 40.236354,
+      "tile": "13/5011/3162",
+      "bytes": 52241,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Edirne",
+      "matchedName": "Edirne",
+      "lat": 41.675933,
+      "lng": 26.558722,
+      "tile": "13/4700/3050",
+      "bytes": 32906,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Elazığ",
+      "matchedName": "Elazığ",
+      "lat": 38.674716,
+      "lng": 39.222713,
+      "tile": "13/4988/3140",
+      "bytes": 35802,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Erzincan",
+      "matchedName": "Erzincan",
+      "lat": 39.746755,
+      "lng": 39.49103,
+      "tile": "13/4994/3108",
+      "bytes": 26139,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Erzurum",
+      "matchedName": "Erzurum",
+      "lat": 39.90632,
+      "lng": 41.272771,
+      "tile": "13/5035/3104",
+      "bytes": 35681,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Eskişehir",
+      "matchedName": "Eskişehir",
+      "lat": 39.774394,
+      "lng": 30.519116,
+      "tile": "13/4790/3108",
+      "bytes": 61622,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Gaziantep",
+      "matchedName": "Gaziantep",
+      "lat": 37.062832,
+      "lng": 37.379262,
+      "tile": "13/4946/3186",
+      "bytes": 94571,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Giresun",
+      "matchedName": "Giresun",
+      "lat": 40.917635,
+      "lng": 38.384153,
+      "tile": "13/4969/3073",
+      "bytes": 11844,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Gümüşhane",
+      "matchedName": "Gümüşhane",
+      "lat": 40.461784,
+      "lng": 39.475734,
+      "tile": "13/4994/3087",
+      "bytes": 17348,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Hakkâri",
+      "matchedName": "Hakkâri",
+      "lat": 37.576696,
+      "lng": 43.737786,
+      "tile": "13/5091/3172",
+      "bytes": 12579,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Hatay",
+      "matchedName": "Hatay",
+      "lat": 36.202547,
+      "lng": 36.160291,
+      "tile": "13/4918/3211",
+      "bytes": 73895,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Isparta",
+      "matchedName": "Isparta",
+      "lat": 37.763672,
+      "lng": 30.555057,
+      "tile": "13/4791/3166",
+      "bytes": 54708,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Mersin",
+      "matchedName": "Mersin",
+      "lat": 36.797838,
+      "lng": 34.629839,
+      "tile": "13/4884/3194",
+      "bytes": 15658,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "İstanbul",
+      "matchedName": "İstanbul",
+      "lat": 41.006381,
+      "lng": 28.975872,
+      "tile": "13/4755/3071",
+      "bytes": 42942,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "İzmir",
+      "matchedName": "İzmir",
+      "lat": 38.419254,
+      "lng": 27.128469,
+      "tile": "13/4713/3147",
+      "bytes": 84709,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kars",
+      "matchedName": "Kars",
+      "lat": 40.607076,
+      "lng": 43.094752,
+      "tile": "13/5076/3083",
+      "bytes": 22864,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kastamonu",
+      "matchedName": "Kastamonu",
+      "lat": 41.376536,
+      "lng": 33.777009,
+      "tile": "13/4864/3060",
+      "bytes": 23386,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kayseri",
+      "matchedName": "Kayseri",
+      "lat": 38.721901,
+      "lng": 35.487321,
+      "tile": "13/4903/3138",
+      "bytes": 80010,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kırklareli",
+      "matchedName": "Kırklareli",
+      "lat": 41.737022,
+      "lng": 27.223552,
+      "tile": "13/4715/3049",
+      "bytes": 38784,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kırşehir",
+      "matchedName": "Kırşehir",
+      "lat": 39.146114,
+      "lng": 34.160559,
+      "tile": "13/4873/3126",
+      "bytes": 35973,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kocaeli",
+      "matchedName": "Kocaeli",
+      "lat": 40.765389,
+      "lng": 29.940736,
+      "tile": "13/4777/3078",
+      "bytes": 91083,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Konya",
+      "matchedName": "Konya",
+      "lat": 37.872734,
+      "lng": 32.492438,
+      "tile": "13/4835/3163",
+      "bytes": 76130,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kütahya",
+      "matchedName": "Kütahya",
+      "lat": 39.419911,
+      "lng": 29.985789,
+      "tile": "13/4778/3118",
+      "bytes": 41848,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Malatya",
+      "matchedName": "Malatya",
+      "lat": 38.348677,
+      "lng": 38.319131,
+      "tile": "13/4967/3149",
+      "bytes": 84522,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Manisa",
+      "matchedName": "Manisa",
+      "lat": 38.612579,
+      "lng": 27.433397,
+      "tile": "13/4720/3142",
+      "bytes": 24509,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kahramanmaraş",
+      "matchedName": "Kahramanmaraş",
+      "lat": 37.581274,
+      "lng": 36.927509,
+      "tile": "13/4936/3171",
+      "bytes": 64998,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Mardin",
+      "matchedName": "Mardin",
+      "lat": 37.313258,
+      "lng": 40.735438,
+      "tile": "13/5022/3179",
+      "bytes": 25705,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Muğla",
+      "matchedName": "Muğla",
+      "lat": 37.215178,
+      "lng": 28.363733,
+      "tile": "13/4741/3182",
+      "bytes": 27069,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Muş",
+      "matchedName": "Muş",
+      "lat": 38.732222,
+      "lng": 41.489893,
+      "tile": "13/5040/3138",
+      "bytes": 16449,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Nevşehir",
+      "matchedName": "Nevşehir",
+      "lat": 38.625039,
+      "lng": 34.715069,
+      "tile": "13/4885/3141",
+      "bytes": 23068,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Niğde",
+      "matchedName": "Niğde",
+      "lat": 37.969849,
+      "lng": 34.676449,
+      "tile": "13/4885/3160",
+      "bytes": 28649,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Ordu",
+      "matchedName": "Ordu",
+      "lat": 40.98523,
+      "lng": 37.879773,
+      "tile": "13/4957/3071",
+      "bytes": 17916,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Rize",
+      "matchedName": "Rize",
+      "lat": 41.024825,
+      "lng": 40.519914,
+      "tile": "13/5018/3070",
+      "bytes": 26334,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Sakarya",
+      "matchedName": "Sakarya",
+      "lat": 40.772629,
+      "lng": 30.403858,
+      "tile": "13/4787/3078",
+      "bytes": 72337,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Samsun",
+      "matchedName": "Samsun",
+      "lat": 41.294615,
+      "lng": 36.33206,
+      "tile": "13/4922/3062",
+      "bytes": 38597,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Siirt",
+      "matchedName": "Siirt",
+      "lat": 37.927362,
+      "lng": 41.94218,
+      "tile": "13/5050/3161",
+      "bytes": 20957,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Sinop",
+      "matchedName": "Sinop",
+      "lat": 42.02658,
+      "lng": 35.151151,
+      "tile": "13/4895/3040",
+      "bytes": 23626,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Sivas",
+      "matchedName": "Sivas",
+      "lat": 39.750357,
+      "lng": 37.014517,
+      "tile": "13/4938/3108",
+      "bytes": 81354,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Tekirdağ",
+      "matchedName": "Tekirdağ",
+      "lat": 40.978121,
+      "lng": 27.51078,
+      "tile": "13/4722/3072",
+      "bytes": 12013,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Tokat",
+      "matchedName": "Tokat",
+      "lat": 40.323353,
+      "lng": 36.552162,
+      "tile": "13/4927/3091",
+      "bytes": 39429,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Trabzon",
+      "matchedName": "Trabzon",
+      "lat": 41.00546,
+      "lng": 39.730146,
+      "tile": "13/5000/3071",
+      "bytes": 58544,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Tunceli",
+      "matchedName": "Tunceli",
+      "lat": 39.106064,
+      "lng": 39.548269,
+      "tile": "13/4995/3127",
+      "bytes": 19729,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Şanlıurfa",
+      "matchedName": "Şanlıurfa",
+      "lat": 37.159624,
+      "lng": 38.791929,
+      "tile": "13/4978/3184",
+      "bytes": 62225,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Uşak",
+      "matchedName": "Uşak",
+      "lat": 38.67404,
+      "lng": 29.405842,
+      "tile": "13/4765/3140",
+      "bytes": 42235,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Van",
+      "matchedName": "Van",
+      "lat": 38.500875,
+      "lng": 43.394605,
+      "tile": "13/5083/3145",
+      "bytes": 43792,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Yozgat",
+      "matchedName": "Yozgat",
+      "lat": 39.822197,
+      "lng": 34.808097,
+      "tile": "13/4888/3106",
+      "bytes": 18276,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Zonguldak",
+      "matchedName": "Zonguldak",
+      "lat": 41.452677,
+      "lng": 31.787598,
+      "tile": "13/4819/3057",
+      "bytes": 25892,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Aksaray",
+      "matchedName": "Aksaray",
+      "lat": 38.370542,
+      "lng": 34.026907,
+      "tile": "13/4870/3149",
+      "bytes": 34861,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Bayburt",
+      "matchedName": "Bayburt",
+      "lat": 40.255161,
+      "lng": 40.220504,
+      "tile": "13/5011/3093",
+      "bytes": 28509,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Karaman",
+      "matchedName": "Karaman",
+      "lat": 37.18085,
+      "lng": 33.219455,
+      "tile": "13/4851/3183",
+      "bytes": 26655,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kırıkkale",
+      "matchedName": "Kırıkkale",
+      "lat": 39.841048,
+      "lng": 33.505854,
+      "tile": "13/4858/3106",
+      "bytes": 27029,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Batman",
+      "matchedName": "Batman",
+      "lat": 37.883574,
+      "lng": 41.127756,
+      "tile": "13/5031/3163",
+      "bytes": 84924,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Şırnak",
+      "matchedName": "Şırnak",
+      "lat": 37.521958,
+      "lng": 42.457031,
+      "tile": "13/5062/3173",
+      "bytes": 14936,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Bartın",
+      "matchedName": "Bartın",
+      "lat": 41.635046,
+      "lng": 32.336621,
+      "tile": "13/4831/3052",
+      "bytes": 28909,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Ardahan",
+      "matchedName": "Ardahan",
+      "lat": 41.110297,
+      "lng": 42.703558,
+      "tile": "13/5067/3068",
+      "bytes": 9811,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Iğdır",
+      "matchedName": "Iğdır",
+      "lat": 39.921878,
+      "lng": 44.046796,
+      "tile": "13/5098/3103",
+      "bytes": 21060,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Yalova",
+      "matchedName": "Yalova",
+      "lat": 40.658253,
+      "lng": 29.269992,
+      "tile": "13/4762/3081",
+      "bytes": 23353,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Karabük",
+      "matchedName": "Karabük",
+      "lat": 41.19554,
+      "lng": 32.623115,
+      "tile": "13/4838/3065",
+      "bytes": 24015,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Kilis",
+      "matchedName": "Kilis",
+      "lat": 36.716555,
+      "lng": 37.114607,
+      "tile": "13/4940/3196",
+      "bytes": 56582,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Osmaniye",
+      "matchedName": "Osmaniye",
+      "lat": 37.073359,
+      "lng": 36.250767,
+      "tile": "13/4920/3186",
+      "bytes": 80756,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "province": "Düzce",
+      "matchedName": "Düzce",
+      "lat": 40.839153,
+      "lng": 31.159536,
+      "tile": "13/4805/3076",
+      "bytes": 49549,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    }
+  ],
+  "districts": [
+    {
+      "district": "Gebze",
+      "matchedName": "Gebze",
+      "lat": 40.80067,
+      "lng": 29.431767,
+      "tile": "13/4765/3077",
+      "bytes": 65350,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "İskenderun",
+      "matchedName": "İskenderun",
+      "lat": 36.590227,
+      "lng": 36.171035,
+      "tile": "13/4919/3200",
+      "bytes": 67141,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Alanya",
+      "matchedName": "Alanya",
+      "lat": 36.543668,
+      "lng": 32.001939,
+      "tile": "13/4824/3201",
+      "bytes": 53678,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Bandırma",
+      "matchedName": "Bandırma",
+      "lat": 40.355471,
+      "lng": 27.96976,
+      "tile": "13/4732/3090",
+      "bytes": 50475,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Çorlu",
+      "matchedName": "Çorlu",
+      "lat": 41.159087,
+      "lng": 27.804107,
+      "tile": "13/4728/3066",
+      "bytes": 62903,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Tarsus",
+      "matchedName": "Tarsus",
+      "lat": 36.916483,
+      "lng": 34.895149,
+      "tile": "13/4890/3190",
+      "bytes": 26637,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Çeşme",
+      "matchedName": "Çeşme",
+      "lat": 38.324404,
+      "lng": 26.30296,
+      "tile": "13/4694/3150",
+      "bytes": 27853,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Ereğli",
+      "matchedName": "Ereğli",
+      "lat": 37.514072,
+      "lng": 34.047342,
+      "tile": "13/4870/3173",
+      "bytes": 32628,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "landuse",
+        "landcover",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Fethiye",
+      "matchedName": "Fethiye",
+      "lat": 36.622115,
+      "lng": 29.115338,
+      "tile": "13/4758/3199",
+      "bytes": 29569,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Midyat",
+      "matchedName": "Midyat",
+      "lat": 37.415269,
+      "lng": 41.373313,
+      "tile": "13/5037/3176",
+      "bytes": 31634,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Silopi",
+      "matchedName": "Silopi",
+      "lat": 37.249158,
+      "lng": 42.47075,
+      "tile": "13/5062/3181",
+      "bytes": 32087,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "park",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    },
+    {
+      "district": "Söke",
+      "matchedName": "Söke",
+      "lat": 37.751976,
+      "lng": 27.405629,
+      "tile": "13/4719/3167",
+      "bytes": 18418,
+      "layers": [
+        "transportation",
+        "building",
+        "place",
+        "water",
+        "waterway",
+        "landuse",
+        "landcover",
+        "boundary",
+        "transportation_name"
+      ],
+      "ok": true
+    }
+  ],
+  "browserCityRenders": [
+    {
+      "city": "İstanbul",
+      "pmtiles206Delta": 6,
+      "route200Delta": 1,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Ankara",
+      "pmtiles206Delta": 6,
+      "route200Delta": 1,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "İzmir",
+      "pmtiles206Delta": 0,
+      "route200Delta": 0,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Bursa",
+      "pmtiles206Delta": 6,
+      "route200Delta": 2,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Düzce",
+      "pmtiles206Delta": 5,
+      "route200Delta": 1,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Sakarya",
+      "pmtiles206Delta": 0,
+      "route200Delta": 1,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Antalya",
+      "pmtiles206Delta": 4,
+      "route200Delta": 1,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Samsun",
+      "pmtiles206Delta": 1,
+      "route200Delta": 1,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Trabzon",
+      "pmtiles206Delta": 2,
+      "route200Delta": 1,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Erzurum",
+      "pmtiles206Delta": 0,
+      "route200Delta": 1,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Van",
+      "pmtiles206Delta": 0,
+      "route200Delta": 1,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Gaziantep",
+      "pmtiles206Delta": 0,
+      "route200Delta": 0,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Diyarbakır",
+      "pmtiles206Delta": 0,
+      "route200Delta": 0,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    },
+    {
+      "city": "Mardin",
+      "pmtiles206Delta": 0,
+      "route200Delta": 0,
+      "screenshotSaved": true,
+      "canvasSize": "1200x538"
+    }
+  ],
+  "routingMatrix": [
+    {
+      "name": "short-street-duzce",
+      "status": 200,
+      "distanceKm": 1.531,
+      "drivingMinutes": 2,
+      "alternatives": 3,
+      "geometryPoints": 48,
+      "providerId": "CUSTOM",
+      "ok": true
+    },
+    {
+      "name": "duzce-sakarya-40t",
+      "status": 200,
+      "distanceKm": 70.688,
+      "drivingMinutes": 53,
+      "alternatives": 2,
+      "geometryPoints": 693,
+      "providerId": "CUSTOM",
+      "ok": true
+    },
+    {
+      "name": "duzce-sakarya-18t-waypoint",
+      "status": 200,
+      "distanceKm": 71.93,
+      "drivingMinutes": 55,
+      "alternatives": 1,
+      "geometryPoints": 732,
+      "providerId": "CUSTOM",
+      "ok": true
+    },
+    {
+      "name": "duzce-sakarya-van-avoid-tolls",
+      "status": 200,
+      "distanceKm": 70.688,
+      "drivingMinutes": 53,
+      "alternatives": 1,
+      "geometryPoints": 693,
+      "providerId": "CUSTOM",
+      "ok": true
+    },
+    {
+      "name": "istanbul-ankara",
+      "status": 200,
+      "distanceKm": 522.773,
+      "drivingMinutes": 315,
+      "alternatives": 3,
+      "geometryPoints": 6238,
+      "providerId": "CUSTOM",
+      "ok": true
+    },
+    {
+      "name": "bursa-izmir",
+      "status": 200,
+      "distanceKm": 330.116,
+      "drivingMinutes": 251,
+      "alternatives": 3,
+      "geometryPoints": 2888,
+      "providerId": "CUSTOM",
+      "ok": true
+    },
+    {
+      "name": "ankara-samsun",
+      "status": 200,
+      "distanceKm": 405.389,
+      "drivingMinutes": 230,
+      "alternatives": 3,
+      "geometryPoints": 3485,
+      "providerId": "CUSTOM",
+      "ok": true
+    },
+    {
+      "name": "antalya-konya",
+      "status": 200,
+      "distanceKm": 266.952,
+      "drivingMinutes": 192,
+      "alternatives": 2,
+      "geometryPoints": 2960,
+      "providerId": "CUSTOM",
+      "ok": true
+    },
+    {
+      "name": "gaziantep-van",
+      "status": 200,
+      "distanceKm": 671.442,
+      "drivingMinutes": 415,
+      "alternatives": 3,
+      "geometryPoints": 6316,
+      "providerId": "CUSTOM",
+      "ok": true
+    },
+    {
+      "name": "edirne-hakkari",
+      "status": 200,
+      "distanceKm": 2055.207,
+      "drivingMinutes": 1300,
+      "alternatives": 3,
+      "geometryPoints": 21824,
+      "providerId": "CUSTOM",
+      "ok": true
+    }
+  ],
+  "failureRecovery": {
+    "tileFailure": {
+      "alertsShown": 1,
+      "sample": ""
+    },
+    "routingFailure": {
+      "basemapPmtiles206": 7,
+      "alertsShown": 2,
+      "sample": "Simulated routing outage | "
+    }
+  },
+  "pmtilesHeader": {
+    "tileType": 1,
+    "minZoom": 0,
+    "maxZoom": 14,
+    "minLon": 25.5,
+    "minLat": 35.8,
+    "maxLon": 44.9,
+    "maxLat": 42.2,
+    "tileCompression": 2
+  }
+}

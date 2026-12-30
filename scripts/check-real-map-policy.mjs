@@ -1,9 +1,16 @@
 #!/usr/bin/env node
 /**
- * FreightOS Permanent Real-Map Policy Regression Guard
- * Enforces docs/REAL_MAP_STANDARD.md across runtime application code.
- * Exits non-zero if any prohibited fake/schematic map, blank-background style,
- * crow-flies routing fallback, or public OSM tile/Nominatim abuse is detected.
+ * FreightOS Permanent Real-Map Policy Regression Guard (Hardened)
+ * Enforces docs/REAL_MAP_STANDARD.md across runtime application code:
+ *  1. Bans obsolete fake/schematic map files and AI-generated legacy visuals.
+ *  2. Enforces single shared MapLibre instantiation inside FreightOSMap.tsx.
+ *  3. Bans public tile.openstreetmap.org / nominatim.openstreetmap.org runtime calls.
+ *  4. Bans Haversine / crow-flies / straight-line fallback geometry in runtime code.
+ *  5. Verifies OpenMapTiles required source-layers, PMTiles protocol, and ODbL attribution.
+ *  6. Verifies WebGL preflight & tile-error blank-basemap guards exist in FreightOSMap.tsx.
+ *  7. Verifies runtime route provenance fields (`sourceKind`, `notLiveNavigation`) exist.
+ *  8. Verifies zero hardcoded Windows `D:/FreightOS-*` paths in runtime web routes.
+ *  9. Verifies geocoding endpoint enforces strict finite coordinate parsing and out-of-coverage guard.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -61,6 +68,11 @@ const RULES = [
     pattern: /from\s+['"](?:leaflet|d3-geo|react-simple-maps)['"]/,
     message: 'Unapproved disconnected map library detected; use unified FreightOSMap (MapLibre GL + PMTiles).',
   },
+  {
+    id: 'no-hardcoded-windows-map-path',
+    pattern: /['"]D:\/FreightOS-(?:map|valhalla)-data['"]/,
+    message: 'Hardcoded Windows data path prohibited in runtime code; use map-paths.ts env helpers.',
+  },
 ];
 
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css']);
@@ -83,6 +95,11 @@ function walk(dir, out = []) {
 }
 
 const violations = [];
+const assertContract = (rel, content, checks) => {
+  for (const [id, ok, message] of checks) {
+    if (!ok) violations.push({ file: rel, line: 0, rule: id, message });
+  }
+};
 
 for (const rel of FORBIDDEN_FILES) {
   if (existsSync(join(ROOT, rel))) {
@@ -96,7 +113,6 @@ for (const dir of SCAN_DIRS) {
     const content = readFileSync(file, 'utf8');
     const lines = content.split(/\r?\n/);
 
-    // Enforce single shared MapLibre engine instantiation
     if (/new\s+(?:maplibregl|mapboxgl)\.Map\s*\(/.test(content) && !ALLOWED_MAPLIBRE_INSTANTIATION.has(rel)) {
       const ln = lines.findIndex((l) => /new\s+(?:maplibregl|mapboxgl)\.Map\s*\(/.test(l)) + 1;
       violations.push({
@@ -109,7 +125,6 @@ for (const dir of SCAN_DIRS) {
 
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
-      // Skip pure comments asserting the policy wording
       if (/^\s*(?:\/\/|\*|\/\*)/.test(line) && /prohibited|never|disabled|yasak|replaced|replaces/i.test(line)) {
         continue;
       }
@@ -122,26 +137,51 @@ for (const dir of SCAN_DIRS) {
   }
 }
 
-// Verify core FreightOSMap preserves PMTiles protocol & ODbL attribution
-const coreMapPath = join(ROOT, 'apps', 'web', 'src', 'components', 'map', 'FreightOSMap.tsx');
+// Structural contract checks on core runtime map files
+const coreMapRel = 'apps/web/src/components/map/FreightOSMap.tsx';
+const coreMapPath = join(ROOT, coreMapRel);
 if (existsSync(coreMapPath)) {
   const core = readFileSync(coreMapPath, 'utf8');
-  if (!core.includes('pmtiles') && !core.includes('PMTiles')) {
-    violations.push({ file: 'apps/web/src/components/map/FreightOSMap.tsx', line: 0, rule: 'pmtiles-required', message: 'FreightOSMap must integrate PMTiles vector basemap.' });
-  }
-  if (!core.includes('osmAttribution') && !core.includes('OpenStreetMap')) {
-    violations.push({ file: 'apps/web/src/components/map/FreightOSMap.tsx', line: 0, rule: 'attribution-required', message: 'FreightOSMap must render OpenStreetMap ODbL attribution.' });
+  assertContract(coreMapRel, core, [
+    ['pmtiles-required', /pmtiles/i.test(core), 'FreightOSMap must integrate PMTiles vector basemap.'],
+    ['attribution-required', /osmAttribution|OpenStreetMap/.test(core), 'FreightOSMap must render OpenStreetMap ODbL attribution.'],
+    ['webgl-preflight-required', core.includes('webglError') && core.includes('getContext(\'webgl2\')'), 'FreightOSMap must preflight WebGL and prevent blank route canvas.'],
+    ['tile-error-recovery-required', core.includes('tileError') && core.includes('retryNonce'), 'FreightOSMap must display recoverable error when basemap tiles fail.'],
+  ]);
+}
+
+const styleRel = 'apps/web/src/components/map/freightos-map-style.ts';
+const stylePath = join(ROOT, styleRel);
+if (existsSync(stylePath)) {
+  const style = readFileSync(stylePath, 'utf8');
+  for (const layer of ['water', 'transportation', 'building', 'place']) {
+    if (!style.includes(`'source-layer': '${layer}'`) && !style.includes(`source-layer': '${layer}'`)) {
+      violations.push({ file: styleRel, line: 0, rule: 'basemap-layers', message: `Missing required OpenMapTiles source-layer: ${layer}` });
+    }
   }
 }
 
-const stylePath = join(ROOT, 'apps', 'web', 'src', 'components', 'map', 'freightos-map-style.ts');
-if (existsSync(stylePath)) {
-  const style = readFileSync(stylePath, 'utf8');
-  for (const requiredLayer of ['water', 'transportation', 'building', 'place']) {
-    if (!style.includes(`'source-layer': '${requiredLayer}'`) && !style.includes(`source-layer': '${requiredLayer}'`)) {
-      violations.push({ file: 'apps/web/src/components/map/freightos-map-style.ts', line: 0, rule: 'basemap-layers', message: `Missing required OpenMapTiles source-layer: ${requiredLayer}` });
-    }
-  }
+const demoRouteRel = 'apps/web/src/app/api/map-routing/demo/route.ts';
+const demoRoutePath = join(ROOT, demoRouteRel);
+if (existsSync(demoRoutePath)) {
+  const routeSrc = readFileSync(demoRoutePath, 'utf8');
+  assertContract(demoRouteRel, routeSrc, [
+    ['route-provenance-required', routeSrc.includes('sourceKind') && routeSrc.includes('SELF_HOSTED_VALHALLA_OSM'), 'Demo routing API must emit explicit sourceKind provenance.'],
+    ['route-safety-flag-required', routeSrc.includes('notLiveNavigation: true'), 'Demo routing API must explicitly declare notLiveNavigation: true.'],
+    ['route-no-straight-line', routeSrc.includes('VALHALLA_GATEWAY_UNAVAILABLE') && routeSrc.includes('503'), 'Demo routing API must fail closed (503) when Valhalla is offline.'],
+  ]);
+}
+
+const geoRel = 'apps/web/src/app/api/map-geocoding/route.ts';
+const geoPath = join(ROOT, geoRel);
+if (existsSync(geoPath)) {
+  const geoSrc = readFileSync(geoPath, 'utf8');
+  assertContract(geoRel, geoSrc, [
+    ['geo-fts5-required', geoSrc.includes('entries_fts') && geoSrc.includes('DatabaseSync'), 'Geocoding API must query indexed SQLite FTS5 store.'],
+    ['geo-strict-coords', geoSrc.includes('parseStrictFiniteParam'), 'Geocoding API must reject empty/non-finite coordinates.'],
+    ['geo-outside-coverage', geoSrc.includes('OUTSIDE_COVERAGE') && geoSrc.includes('MAX_REVERSE_RADIUS_KM'), 'Reverse geocoding must reject out-of-coverage coordinates.'],
+    ['geo-unavailable-503', geoSrc.includes('GEOCODING_INDEX_UNAVAILABLE') && geoSrc.includes('503'), 'Geocoding API must return 503 when index is missing.'],
+  ]);
 }
 
 if (violations.length > 0) {
@@ -153,4 +193,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log('[REAL_MAP_STANDARD] OK — 0 fake-map, blank-basemap, or prohibited routing violations found.');
+console.log('[REAL_MAP_STANDARD] OK — 0 violations (policy, single engine, WebGL/tile guards, provenance, portability, geocoding contracts).');

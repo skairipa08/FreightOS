@@ -9,7 +9,7 @@ test('only estimate with sufficient observable history', () => {
   expect(sum(demo.rows)).toBe(demo.totals['İlanlar']);
 });
 
-test('isolated terminal filters, directional map, tonnes switch and saved split', async ({ page }) => {
+test('isolated terminal filters, unified real map, tonnes switch and saved split', async ({ page }) => {
   const calls: string[] = [];
   page.on('request', (r) => {
     if (r.url().includes('/api/v1/')) calls.push(r.url());
@@ -17,14 +17,13 @@ test('isolated terminal filters, directional map, tonnes switch and saved split'
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/admin?demo=1');
   await expect(page.getByText('İzole örneklem')).toBeVisible();
-  await page.getByLabel('Yakınlaştır').click();
-  await page.getByLabel('Sıfırla').click();
-  await page.getByRole('button', { name: 'Akış', exact: true }).click();
-  await page.getByRole('button', { name: /GPS/ }).click();
-  await expect(page.getByText('Rızalı GPS gözlemi yok · UNAVAILABLE')).toBeVisible();
-  await page.locator('.atlas text').filter({ hasText: 'Ankara' }).click();
-  await expect(page.locator('.west aside')).toContainText('Giden');
-  await page.getByRole('button', { name: 'Temizle' }).click();
+  // Unified real vector map (no legacy SVG schematic toggle)
+  await expect(page.getByTestId('admin-unified-map')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Şematik SVG' })).toHaveCount(0);
+  await expect(page.getByText(/GPS:\s*UNAVAILABLE/)).toBeVisible();
+  await expect(page.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
+  // No straight-line fallback advertised as verified route
+  await expect(page.getByText(/Rota geometrisi UNAVAILABLE|PMTiles/i).first()).toBeVisible();
   await page.getByRole('button', { name: 'Ton', exact: true }).click();
   await expect(page.getByText('Ölçüt: Bilinen ton')).toBeVisible();
   await page.getByLabel('Ürün', { exact: true }).selectOption('Zeytinyağı · Natürel sızma zeytinyağı');
