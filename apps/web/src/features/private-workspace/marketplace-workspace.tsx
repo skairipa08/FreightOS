@@ -3,7 +3,7 @@ import { Vehicle } from './load-vehicle';
 import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { driverPageSchema, freightSchema, idSchema, marketAck, marketBooking, marketChange, marketCompany, marketConversation,
+import { driverPageSchema, freightSchema, idSchema, marketAck, marketBooking, marketBookingPage, marketChange, marketCompany, marketConversation,
   marketListing, marketMessage, marketMessageInput, marketMetrics, marketNotice, marketPage, marketQuery, marketSave,
   marketTemplate, profileView, trailerKind, vehiclePageSchema, vehicleTypeSchema } from '@freightos/contracts';
 import type { z } from 'zod';
@@ -41,7 +41,7 @@ export default function MarketplaceWorkspace({ context, view, canQuote, freightI
       {view === 'market' && <MarketplaceListings context={context} mine={false} canQuote={canQuote} timeZone={company.data.timeZone} reference={reference} />}
       {view === 'marketListings' && <MarketplaceListings context={context} mine canQuote={false} timeZone={company.data.timeZone} freightId={freightId} />}
       {view === 'marketBids' && <MarketBids context={context} timeZone={company.data.timeZone} reference={reference} />}
-      {view === 'marketJobs' && <MarketJobs context={context} timeZone={company.data.timeZone} planTrip={planTrip} reference={reference} />}
+      {view === 'marketJobs' && <MarketJobs key={context.organization.id + ':' + (reference ?? '')} context={context} timeZone={company.data.timeZone} planTrip={planTrip} reference={reference} />}
       {view === 'marketMessages' && <MarketMessages context={context} timeZone={company.data.timeZone} reference={reference} />}
       {view === 'marketNotices' && <MarketNotices context={context} timeZone={company.data.timeZone} />}
     </>}
@@ -508,23 +508,38 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
 }) {
   const { tr, t, money, term, locale, status, errorText } = useMarketCopy();
   const [selected, setSelected] = useState(reference);
-  const list = useMarketQuery(context, '/bookings?limit=50', marketBooking.array(), true, true);
+  const [page, setPage] = useState(1);
+  const path = '/bookings/history?limit=50&page=' + page + (selected ? '&reference=' + encodeURIComponent(selected) : '');
+  const history = useMarketQuery(context, path, marketBookingPage, true, true);
+  const current = useMarketQuery(context, '/bookings?limit=50', marketBooking.array(), page > 1, true);
+  const plannerJobs = page === 1 ? history.data?.items : current.data;
   const write = useMarketWrite(context, marketBooking);
-  const row = list.data?.find(item => item.id === selected);
+  const row = history.data?.items.find(item => item.id === selected) ?? history.data?.focus;
   const threads = useMarketQuery(context, '/conversations?limit=50', marketConversation.array(), Boolean(row && context.demo));
   const threadId = context.demo ? threads.data?.find(item => item.listingId === row?.listingId)?.id : row?.bidId;
   const date = (value: string) => formatOperationTime(value, locale, timeZone);
   return <>
-    <OperationResult pending={list.isPending} error={list.error} retry={() => void list.refetch()} empty={list.data?.length === 0} />
-    {['OWNER','ADMIN'].includes(context.organization.role)&&list.data?.some(j=>j.carrier.id===context.organization.id)&&
-      <ManifestPlanner context={context} bookings={list.data} timeZone={timeZone}/>}
-    {!!list.data?.length && <div className="private-panel market-results"><OperationTable title={tr('Taşıma işleri', 'Transport jobs', 'Transportaufträge')}
-      items={list.data} fields={[
+    <OperationResult pending={history.isPending} error={history.error} retry={() => void history.refetch()} empty={history.data?.items.length === 0} />
+    {['OWNER','ADMIN'].includes(context.organization.role)&&plannerJobs?.some(j=>j.carrier.id===context.organization.id)&&
+      <ManifestPlanner context={context} bookings={plannerJobs} timeZone={timeZone}/>}
+    {!!history.data?.items.length && <div className="private-panel market-results"><OperationTable title={tr('Taşıma işleri', 'Transport jobs', 'Transportaufträge')}
+      items={history.data.items} fields={[
         { id: 'job', label: tr('Yük', 'Load', 'Fracht'), render: item => <Button className="secondary" onClick={() => setSelected(item.id)}>{item.listing.title}</Button> },
         { id: 'company', label: tr('Taraflar', 'Parties', 'Beteiligte'), render: item => <span>{item.shipper.name} → {item.carrier.name}</span> },
         { id: 'price', label: tr('Navlun', 'Freight rate', 'Frachtrate'), render: item => <strong className="market-cell-price">{money(item.terms.price, item.terms.currency)} · {term(item.terms.taxBasis)}</strong> },
-        { id: 'status', label: t.status, render: item => <span>{status(item.status)}</span> },
+        { id: 'status', label: t.status, render: item => <span>{status(item.status)}{item.transportStatus && ' · ' + status(item.transportStatus)}</span> },
       ]} /></div>}
+    {(page > 1 || history.data?.hasMore) && (
+      <nav aria-label={tr('Taşıma geçmişi', 'Transport history', 'Transporthistorie')} className="flex items-center gap-2">
+        <Button type="button" className="secondary" disabled={page === 1} onClick={() => { setSelected(undefined); setPage(page - 1); }}>
+          {tr('Daha yeni', 'Newer', 'Neuere')}
+        </Button>
+        <span aria-live="polite">{page}</span>
+        <Button type="button" className="secondary" disabled={!history.data?.hasMore || page >= 9999} onClick={() => { setSelected(undefined); setPage(page + 1); }}>
+          {tr('Daha eski', 'Older', 'Ältere')}
+        </Button>
+      </nav>
+    )}
     {row && <Dialog open onOpenChange={open => { if (!open && !write.isPending) setSelected(undefined); }} title={row.listing.title} drawer visibleTitle
       className="private-workspace private-dialog market-drawer" closeLabel={t.close}>
       <div className="market-job-section">

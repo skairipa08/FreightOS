@@ -207,7 +207,10 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     await carrier.getByRole('button', { name: terms.title, exact: true }).click();
     await expect(detail.getByRole('button', { name: 'Şartları onayla', exact: true })).toBeVisible();
     await capture(carrier, 'rezervasyon-onayi');
+    const confirmation = carrier.waitForResponse(res => res.url().endsWith('/confirm') && res.request().method() === 'PATCH');
     await detail.getByRole('button', { name: 'Şartları onayla', exact: true }).click();
+    const job = await (await confirmation).json();
+    expect(job).toMatchObject({ status: 'CONFIRMED', listingId: id });
     await expect(detail.getByText(terms.originAddress)).toBeVisible();
     await capture(carrier, 'kesinlesen-is');
     await detail.getByRole('button', { name: 'Sefer planla', exact: true }).click();
@@ -312,6 +315,44 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     await carrier.getByRole('button', { name: 'Doğrudan talepler', exact: true }).click();
     await expect(carrier.getByRole('button', { name: directTitle, exact: true })).toBeVisible();
     expect((await page.request.get(endpoint + '/' + direct.id, { headers: headers(regular) })).status()).toBe(404);
+
+    const driver = await carrier.request.post('/api/v1/drivers', {
+      headers: headers(carrierId), data: { firstName: 'Pilot', lastName: 'Dispatcher', licenseClass: 'CE',
+        licenseExpires: null, status: 'AVAILABLE', workEmail: null, workPhone: null },
+    });
+    expect(driver.status()).toBe(201);
+    const planned = await carrier.request.post('/api/v1/trips', {
+      headers: headers(carrierId), data: { freightId: job.freightId, vehicleId, trailerId: null,
+        driverId: (await driver.json()).id, plannedPickup: job.terms.pickupAt, plannedDelivery: job.terms.deliveryAt,
+        requiredEquipment: null, note: null },
+    });
+    expect(planned.status()).toBe(201);
+    let trip = await planned.json();
+    const jobs = '/api/v1/marketplace/bookings/history?limit=50&page=1';
+    for (const [state, label] of [['LOADING', 'Yükleniyor'], ['IN_TRANSIT', 'Taşımada'],
+      ['DELIVERED', 'Teslim edildi'], ['COMPLETED', 'Tamamlandı']]) {
+      const changed = await carrier.request.patch('/api/v1/trips/' + trip.id + '/status', {
+        headers: headers(carrierId), data: { version: trip.version, status: state },
+      });
+      expect(changed.status()).toBe(200);
+      trip = await changed.json();
+      const shipment = page.waitForResponse(res => res.url().endsWith(jobs));
+      await page.goto('/private-workspace?organization=' + shipperId + '&view=marketJobs');
+      const { items: records, hasMore } = await (await shipment).json();
+      expect(hasMore).toBe(false);
+      expect(records).toMatchObject([{ id: job.id, freightId: null, transportStatus: state }]);
+      expect(records[0]).not.toHaveProperty('driverName');
+      await expect(page.getByRole('row').filter({ hasText: terms.title })).toContainText(label);
+    }
+    await page.getByRole('button', { name: terms.title, exact: true }).click();
+    const summary = page.getByRole('dialog', { name: terms.title });
+    await expect(summary.getByText('Seçim zamanı', { exact: true })).toBeVisible();
+    await expect(summary.getByText('Onay zamanı', { exact: true })).toBeVisible();
+    const reference = '&reference=' + job.id;
+    const hidden = await carrier.request.get(jobs + reference, { headers: headers(competitorId) });
+    expect(await hidden.json()).toEqual({ items: [], hasMore: false, focus: null });
+    const older = await page.request.get(jobs.replace('page=1', 'page=2') + reference, { headers: headers(shipperId) });
+    expect(await older.json()).toMatchObject({ items: [], hasMore: false, focus: { id: job.id, freightId: null, transportStatus: 'COMPLETED' } });
 
   } finally {
     if (orgs.length) await db.organization.updateMany({ where: { id: { in: orgs } }, data: { marketplacePilot: false } });

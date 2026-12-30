@@ -91,6 +91,7 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
       workEmail,
       workPhone: null,
     });
+    const bookingIds: string[] = [];
     for (const i of [0, 1]) {
       const id = randomUUID(),
         kg = i ? 400 : 600;
@@ -143,7 +144,36 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
       const key = randomUUID();
       await send('/marketplace/bids/' + bid + '/select', { id: key, version: 1, listingVersion: 1 }, true);
       await send('/marketplace/bookings/' + key + '/confirm', { version: 1, confirm: true }, false, true);
+      bookingIds.push(key);
     }
+    // Exercise both pages against the real API without creating 51 synthetic bookings.
+    const historyPath = '**/api/v1/marketplace/bookings/history?*';
+    await page.route(historyPath, route => {
+      const url = new URL(route.request().url());
+      url.searchParams.set('limit', '1');
+      // Move the selected job out of the returned page as the drawer opens.
+      if (url.searchParams.get('reference') === bookingIds[1]) url.searchParams.set('page', '2');
+      return route.continue({ url: url.href });
+    });
+    const jobsUrl = '/private-workspace?organization=' + shipperId + '&view=marketJobs';
+    await page.goto(jobsUrl);
+    const older = page.getByRole('button', { name: 'Daha eski', exact: true });
+    await expect(page.getByRole('button', { name: 'Koli 1', exact: true })).toBeVisible();
+    await older.click();
+    await expect(page.getByRole('button', { name: 'Koli 0', exact: true })).toBeVisible();
+    await expect(older).toBeDisabled();
+    await page.getByRole('button', { name: 'Daha yeni', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Koli 1', exact: true })).toBeVisible();
+    const shifted = page.waitForResponse(res => res.url().includes('reference=' + bookingIds[1]));
+    await page.getByRole('button', { name: 'Koli 1', exact: true }).click();
+    expect(await (await shifted).json()).toMatchObject({ items: [{ id: bookingIds[0] }], focus: { id: bookingIds[1] } });
+    await expect(page.getByRole('dialog', { name: 'Koli 1', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.goto(jobsUrl + '&noticeRef=' + bookingIds[0]);
+    await expect(page.getByRole('dialog', { name: 'Koli 0', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Koli 0', exact: true })).toHaveCount(0);
+    await page.unroute(historyPath);
     await carrier.setViewportSize({ width: 1440, height: 1020 });
     await carrier.goto('/private-workspace?organization=' + carrierId + '&view=marketJobs');
     const panel = carrier.getByTestId('manifest');

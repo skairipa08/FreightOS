@@ -115,13 +115,22 @@ export class MarketplaceBookings implements OnModuleInit, OnModuleDestroy {
   }
 
   async list(request: ApiRequest, page: number, limit: number) {
+    return (await this.history(request, page, limit)).items;
+  }
+
+  async history(request: ApiRequest, page: number, limit: number, reference?: string) {
     return this.store.db.$transaction(async tx => {
       const { organizationId } = await marketActor(tx, request);
+      const where = { OR: [{ carrierId: organizationId }, { listing: { organizationId } }] };
       const bookings = await tx.transportBooking.findMany({
-        where: { OR: [{ carrierId: organizationId }, { listing: { organizationId } }] },
-        orderBy: [{ selectedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit, include,
+        where,
+        orderBy: [{ selectedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit + 1, include,
       });
-      return bookings.map(row => show(row, organizationId));
+      const items = bookings.slice(0, limit).map(row => show(row, organizationId));
+      const focus = reference && !items.some(item => item.id === reference)
+        ? await tx.transportBooking.findFirst({ where: { ...where, id: reference }, include })
+        : null;
+      return { items, hasMore: bookings.length > limit, focus: focus ? show(focus, organizationId) : null };
     }, { isolationLevel: 'RepeatableRead' });
   }
 

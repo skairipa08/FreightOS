@@ -116,6 +116,10 @@ export const marketBooking = z.object({
   })).optional(),
   transportStatus: z.enum(['DRAFT','PLANNED','LOADING','IN_TRANSIT','DELIVERED','COMPLETED','CANCELLED']).nullable(),
 });
+export const marketBookingPage = z.object({
+  items: marketBooking.array(), hasMore: z.boolean(), focus: marketBooking.nullable(),
+});
+
 export type MarketBidWrite = z.infer<typeof marketBidWrite>;
 export type MarketBidTerms = z.infer<typeof marketBidTerms>;
 

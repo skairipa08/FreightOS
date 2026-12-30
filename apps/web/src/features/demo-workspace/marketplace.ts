@@ -190,6 +190,11 @@ export function marketplace({ state, query, id: area, action: id, detail: action
   if (area === 'bookings') {
     const view = (row: DemoState['bookings'][number]) => ({ ...row, freightId: row.carrier.id === organizationId ? row.freightId : null });
     if (!id) return pageOf(jobs.map(view), query).items;
+    if (id === 'history') {
+      const page = pageOf(jobs.map(view), query);
+      const focus = jobs.find(job => job.id === query.get('reference') && !page.items.some(item => item.id === job.id));
+      return { items: page.items, hasMore: page.page * page.limit < page.total, focus: focus ? view(focus) : null };
+    }
     const job = record(jobs.find(row => row.id === id));
     if (action === 'confirm' && method === 'PATCH') {
       const input = marketConfirmation.parse(body);
