@@ -2,13 +2,13 @@
 
 2026-12-28 · base 8e5e817 · HOLD. [Main quality](https://github.com/skairipa08/FreightOS/actions/runs/52195791343) and [security](https://github.com/skairipa08/FreightOS/actions/runs/52195791424) succeeded. PR checks do not grant release clearance.
 
-## Open core workflows through 057fae3
+## Open core workflows through c758263
 
-59 verified, 59 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
+61 verified, 57 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
 
-- Quote to delivery and border handling (5, 10, 12), matching and road-based route decisions (15, 18, 20, 23, 25–29, 32, 33).
+- Quote to delivery and border handling (5, 12), matching and road-based route decisions (15, 18, 20, 23, 25–29, 32, 33).
 - Fleet maintenance, utilization and shipment monitoring (36, 39, 43, 45–49, 52, 54, 55).
-- Document sharing (67), participant trust and risk (82–93).
+- Document sharing (67), participant trust and risk (82–87, 89–93).
 - Driver availability, offers and capacity (97, 99–103), enterprise operations (105–109, 111–114), decision support (115, 116, 118–121).
 
 ## Package queue
@@ -96,7 +96,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |7|01 Load Marketplace & Bidding|Rezervasyon ve iş onayı|Tarafların taşıma koşullarını onaylayıp işi kesinleştirmesi.|1|VERIFIED|marketplace-bookings.ts|
 |8|01 Load Marketplace & Bidding|Teklif ve fiyat geçmişi|Tekliflerin ve kabul/red kararlarının kaydı.|1|VERIFIED|09665ac marketplace-workspace.spec.ts|
 |9|01 Load Marketplace & Bidding|Taraflar arası mesajlaşma|Yük ve taşıma işi bağlamında iletişim.|1|VERIFIED|messaging|
-|10|01 Load Marketplace & Bidding|Yük durum takibi|İlanın teklif, onay, yükleme, taşıma ve teslim aşamaları.|1|PARTIAL|marketplace.ts|
+|10|01 Load Marketplace & Bidding|Yük durum takibi|İlanın teklif, onay, yükleme, taşıma ve teslim aşamaları.|1|VERIFIED|c758263 · marketplace-workspace + consolidation backend E2E. Bid through completion, hidden competitor history, older/newer pages and off-page selection during refresh.|
 |11|01 Load Marketplace & Bidding|Tekrarlayan taşıma talepleri|Düzenli hatlar için periyodik iş oluşturma.|1|VERIFIED|082ad12 + 482d22a. Five REC-01 tests and recurring-loads.spec.ts passed. Bounded daily lane generated three dates then zero duplicates. Explicit approval produced one DRAFT. CPIE publication stayed gated. Monthly short-month warning checked.|
 |12|01 Load Marketplace & Bidding|Yurt içi ve uluslararası yükler|Ülke, sınır geçişi ve taşıma türüne göre ilan.|1|PARTIAL|freight-listings.ts|
 |13|02 Smart Load & Vehicle Matching|Araç tipi eşleştirme|Yükün kamyon, çekici, tenteli, frigorifik vb. gereksinimleriyle eşleştirilmesi.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
@@ -174,7 +174,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |85|08 Trust, Verification & Risk|Sürücü profil doğrulama|Sürücü kimlik/ehliyet/mesleki bilgi kontrolü.|1|PARTIAL|trust-verification.ts|
 |86|08 Trust, Verification & Risk|Karşılıklı puanlama|Gönderici ve taşıyıcının birbirini değerlendirmesi.|1|PARTIAL|trust-requests.ts|
 |87|08 Trust, Verification & Risk|İşlem sonrası yorumlar|Tamamlanan taşıma sonrası geri bildirim.|1|PARTIAL|trust-requests.ts|
-|88|08 Trust, Verification & Risk|Taşıma geçmişi|Kullanıcı/şirketin platform işlem geçmişi.|1|PARTIAL|trust-requests.ts|
+|88|08 Trust, Verification & Risk|Taşıma geçmişi|Kullanıcı/şirketin platform işlem geçmişi.|1|VERIFIED|c758263 · marketplace-workspace + consolidation backend E2E. Bid through completion, hidden competitor history, older/newer pages and off-page selection during refresh.|
 |89|08 Trust, Verification & Risk|Güvenilirlik performans skoru|Zamanında teslim, iptal ve puanlardan skor.|1|PARTIAL|trust-requests.ts|
 |90|08 Trust, Verification & Risk|İptal/gecikme istatistikleri|Geçmiş operasyon performansının ölçümü.|1|PARTIAL|trust-requests.ts|
 |91|08 Trust, Verification & Risk|Şüpheli hesap/işlem tespiti|Anormal davranışların işaretlenmesi.|1|PARTIAL|trust-security.ts|

@@ -9,9 +9,9 @@
 | Aktif sprint | Skydive release candidate, P02–P13 |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | 057fae3 |
+| Son checkpoint commit'i | c758263 |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-30T12:39:00+03:00 |
+| Son güncelleme zamanı | 2026-12-30T12:50:27+03:00 |
 | Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
 | Sonraki görev | Continue grouped core workflows in MASTER_COMPLETION_TRACKER. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
@@ -1249,3 +1249,7 @@ Through fdab345, core counts are 46 verified, 72 partial and three externally bl
 ## 2026-12-30T12:39:00+03:00 · Skydive · IN_PROGRESS
 
 Through 057fae3, 59 verified, 59 partial, three external core rows. PR 91 was green at 7b3c24e. Independent reviews informed driver link revocation, reporting scope resets, active road origin, deadline handling, traffic propagation and cache expiry. See the tracker and interim report for targeted checks. Prior Windows pilot is still responding after session resumption. No deployment or merge. Preserve local HTTPS edits.
+
+## 2026-12-30T12:50:27+03:00 · Skydive · IN_PROGRESS
+
+39246e8 synced #93 from main 1e93f8d without merging. Seven security gate tests, frozen lockfile and clean merge-tree preview passed. c758263 closes core 10 and 88. Two backend specs passed, then consolidation passed with the added page-shift regression after review. Web build and targeted lint passed. 61 verified, 57 partial, three external. Preserve local HTTPS files.
