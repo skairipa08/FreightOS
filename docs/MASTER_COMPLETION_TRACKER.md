@@ -2,13 +2,13 @@
 
 2026-12-28 · base 8e5e817 · HOLD. [Main quality](https://github.com/skairipa08/FreightOS/actions/runs/52195791343) and [security](https://github.com/skairipa08/FreightOS/actions/runs/52195791424) succeeded. PR checks do not grant release clearance.
 
-## Open core workflows through 482d22a
+## Open core workflows through 057fae3
 
-47 verified, 71 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
+59 verified, 59 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
 
-- Quote to delivery and border handling (5, 10, 12), matching and road-based route decisions (15–18, 20, 23–33).
-- Fleet maintenance, utilization and shipment monitoring (36, 39, 41, 43, 45–52, 54, 55, 57).
-- Documents and settlement (67, 77, 79, 81), participant trust and risk (82–93).
+- Quote to delivery and border handling (5, 10, 12), matching and road-based route decisions (15, 18, 20, 23, 25–29, 32, 33).
+- Fleet maintenance, utilization and shipment monitoring (36, 39, 43, 45–49, 52, 54, 55).
+- Document sharing (67), participant trust and risk (82–93).
 - Driver availability, offers and capacity (97, 99–103), enterprise operations (105–109, 111–114), decision support (115, 116, 118–121).
 
 ## Package queue
@@ -102,22 +102,22 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |13|02 Smart Load & Vehicle Matching|Araç tipi eşleştirme|Yükün kamyon, çekici, tenteli, frigorifik vb. gereksinimleriyle eşleştirilmesi.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
 |14|02 Smart Load & Vehicle Matching|Araç kapasitesi eşleştirme|Ağırlık, hacim, palet ve yükleme kapasitesine göre uygunluk.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
 |15|02 Smart Load & Vehicle Matching|Araç konumu eşleştirme|Yükleme noktasına yakın ve uygun araçları bulma.|1|PARTIAL|matching.ts|
-|16|02 Smart Load & Vehicle Matching|Yükleme / teslimat noktası uyumu|Araç ve yükün lokasyon/hat uyumunu kontrol etme.|1|PARTIAL|matching.ts|
-|17|02 Smart Load & Vehicle Matching|Teslimat zamanı uyumu|Teslimat penceresi ve tahmini varış süresini karşılaştırma.|1|PARTIAL|matching.ts|
+|16|02 Smart Load & Vehicle Matching|Yükleme / teslimat noktası uyumu|Araç ve yükün lokasyon/hat uyumunu kontrol etme.|1|VERIFIED|a6ddf0f PostgreSQL matching and marketplace-workspace.spec.ts passed. Changing origin to Bursa excludes stale Istanbul km. Munich departure and Istanbul return matched by city. Riga target card shows alignment without a road detour claim. Missing loaded leg stays null.|
+|17|02 Smart Load & Vehicle Matching|Teslimat zamanı uyumu|Teslimat penceresi ve tahmini varış süresini karşılaştırma.|1|VERIFIED|a797583, 77ab41f, 057fae3. 43 routing/time/LD tests and routing.spec.ts deadline case passed. UTC arrival includes traffic and rest, one millisecond late misses, unknown history stays unverified. Truck fixtures only. No live navigation or legal clearance.|
 |18|02 Smart Load & Vehicle Matching|Sürücü ve araç müsaitliği|Takvim, vardiya ve mevcut işlere göre uygunluk.|1|PARTIAL|matching.ts|
 |19|02 Smart Load & Vehicle Matching|Akıllı yük-araç eşleştirme|Birden fazla kriteri puanlayarak eşleştirme.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
 |20|02 Smart Load & Vehicle Matching|Alternatif taşıyıcı önerileri|İlk eşleşme uygun değilse diğer seçenekleri sunma.|1|PARTIAL|matching.ts|
 |21|02 Smart Load & Vehicle Matching|Acil yük eşleştirme|Zaman hassasiyetli yükleri önceliklendirme.|1|VERIFIED|dad7787 marketplace-workspace.spec.ts|
 |22|02 Smart Load & Vehicle Matching|Aynı rota üzerinde çoklu yük birleştirme|Birden fazla yükü kapasite ve zaman kısıtlarıyla birleştirme.|1|VERIFIED|manifest.ts|
 |23|03 Route & Empty-KM Optimization|Otomatik rota planlama|Başlangıç, varış ve ara duraklardan rota üretme.|1|PARTIAL|routing.ts|
-|24|03 Route & Empty-KM Optimization|Dönüş yükü bulma|Varış noktasından dönüş yönünde yük arama.|1|PARTIAL|matching-candidates.ts|
+|24|03 Route & Empty-KM Optimization|Dönüş yükü bulma|Varış noktasından dönüş yönünde yük arama.|1|VERIFIED|a6ddf0f PostgreSQL matching and marketplace-workspace.spec.ts passed. Changing origin to Bursa excludes stale Istanbul km. Munich departure and Istanbul return matched by city. Riga target card shows alignment without a road detour claim. Missing loaded leg stays null.|
 |25|03 Route & Empty-KM Optimization|Boş kilometre azaltma|Boş seyir mesafesini azaltan yük/rota önerileri.|1|PARTIAL|matching-candidates.ts|
 |26|03 Route & Empty-KM Optimization|Mevcut araç konumuna göre yük önerisi|GPS konumuna yakın uygun yükleri bulma.|1|PARTIAL|matching-candidates.ts|
 |27|03 Route & Empty-KM Optimization|Yakıt maliyetli rota hesabı|Araç tüketimi ve yakıt fiyatıyla tahmini yakıt gideri.|1|PARTIAL|cpie.ts|
 |28|03 Route & Empty-KM Optimization|Toll ve yol ücreti hesabı|Ülke, araç sınıfı ve rota bazında geçiş ücretleri.|1|PARTIAL|cpie.ts|
 |29|03 Route & Empty-KM Optimization|Çoklu durak optimizasyonu|Birden fazla yükleme/teslimat noktasını sıralama.|1|PARTIAL|manifest.ts|
-|30|03 Route & Empty-KM Optimization|Tahmini seyahat süresi|Mesafe, trafik ve araç tipine göre ETA.|1|PARTIAL|routing.ts|
-|31|03 Route & Empty-KM Optimization|Sürüş ve dinlenme süresine uygun planlama|Sürücü çalışma/dinlenme kurallarını rota planına katma.|1|PARTIAL|routing.ts|
+|30|03 Route & Empty-KM Optimization|Tahmini seyahat süresi|Mesafe, trafik ve araç tipine göre ETA.|1|VERIFIED|a797583, 77ab41f, 057fae3. 43 routing/time/LD tests and routing.spec.ts deadline case passed. UTC arrival includes traffic and rest, one millisecond late misses, unknown history stays unverified. Truck fixtures only. No live navigation or legal clearance.|
+|31|03 Route & Empty-KM Optimization|Sürüş ve dinlenme süresine uygun planlama|Sürücü çalışma/dinlenme kurallarını rota planına katma.|1|VERIFIED|a797583, 77ab41f, 057fae3. 43 routing/time/LD tests and routing.spec.ts deadline case passed. UTC arrival includes traffic and rest, one millisecond late misses, unknown history stays unverified. Truck fixtures only. No live navigation or legal clearance.|
 |32|03 Route & Empty-KM Optimization|Alternatif rota önerileri|Süre, ücret ve mesafe açısından seçenekler.|1|PARTIAL|routing.ts|
 |33|03 Route & Empty-KM Optimization|Rota kârlılığı|Rota bazında gelir ve tahmini gider karşılaştırması.|1|PARTIAL|manifest-ranking.ts|
 |34|04 Fleet & Vehicle Management|Araç kayıtları|Filo araçlarının temel bilgilerinin tutulması.|1|VERIFIED|vehicles.ts|
@@ -127,7 +127,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |38|04 Fleet & Vehicle Management|Kilometre takibi|Araç kilometre geçmişi.|1|VERIFIED|vehicles.ts|
 |39|04 Fleet & Vehicle Management|Yakıt tüketimi takibi|Litre, mesafe ve ortalama tüketim.|1|PARTIAL|vehicles.ts|
 |40|04 Fleet & Vehicle Management|Araç gelir-gider kaydı|Araç bazında gelir ve masraf.|1|VERIFIED|2797a19 finance.spec.ts|
-|41|04 Fleet & Vehicle Management|Filo performans raporları|Araç kullanım, maliyet ve verimlilik metrikleri.|1|PARTIAL|finance-fleet.ts|
+|41|04 Fleet & Vehicle Management|Filo performans raporları|Araç kullanım, maliyet ve verimlilik metrikleri.|1|VERIFIED|3f84017 finance.spec.ts and invoice aging case passed. Annual chart shows September EUR 40 revenue and 138 cost. Vehicle profit -98, August empty. Two active hours of 720 and 1.38 per km. Critical loss and EUR 125 overdue collection action shown.|
 |42|04 Fleet & Vehicle Management|Sürücü-araç ataması|Sürücülerin araçlarla eşleştirilmesi.|1|VERIFIED|drivers.ts|
 |43|04 Fleet & Vehicle Management|Araç müsaitlik takvimi|Araçların boş, işte, bakımda durumları.|1|PARTIAL|vehicles.ts|
 |44|04 Fleet & Vehicle Management|Filo kapasite yönetimi|Toplam kullanılabilir araç/kapasite görünümü.|1|VERIFIED|f26b8c8 operations.spec.ts|
@@ -136,14 +136,14 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |47|05 GPS & Shipment Tracking|Harita üzerinde takip|Araç ve sevkiyatın haritada gösterilmesi.|1|PARTIAL|trip-location.ts|
 |48|05 GPS & Shipment Tracking|ETA hesaplama|Tahmini varış zamanını güncelleme.|1|PARTIAL|trip-location.ts|
 |49|05 GPS & Shipment Tracking|Rota dışına çıkma uyarısı|Planlı rotadan sapma bildirimi.|1|PARTIAL|trip-location.ts|
-|50|05 GPS & Shipment Tracking|Yükleme / boşaltma durumları|Operasyon adımlarının sürücü tarafından güncellenmesi.|1|PARTIAL|trips.ts|
-|51|05 GPS & Shipment Tracking|Bekleme süresi takibi|Yükleme ve boşaltma noktalarındaki bekleme süresi.|1|PARTIAL|trips.ts|
+|50|05 GPS & Shipment Tracking|Yükleme / boşaltma durumları|Operasyon adımlarının sürücü tarafından güncellenmesi.|1|VERIFIED|c6b875b. operations.spec.ts passed on an isolated 390px driver page, four one-tap milestones and delivery proof, two displayed waits and link revocation. PR05 PostgreSQL session reload verified 40 + 27 = 67 minutes and deduplicated proof. Dispatch transitions remain operator-controlled.|
+|51|05 GPS & Shipment Tracking|Bekleme süresi takibi|Yükleme ve boşaltma noktalarındaki bekleme süresi.|1|VERIFIED|c6b875b. operations.spec.ts passed on an isolated 390px driver page, four one-tap milestones and delivery proof, two displayed waits and link revocation. PR05 PostgreSQL session reload verified 40 + 27 = 67 minutes and deduplicated proof. Dispatch transitions remain operator-controlled.|
 |52|05 GPS & Shipment Tracking|Geofence bildirimleri|Belirlenen alana giriş/çıkış bildirimi.|1|PARTIAL|trip-location.ts|
 |53|05 GPS & Shipment Tracking|Müşteri takip bağlantısı|Müşteriye sınırlı ve güvenli takip linki.|1|VERIFIED|trips.ts|
 |54|05 GPS & Shipment Tracking|Teslimat öncesi bildirim|Tahmini varıştan önce bilgilendirme.|1|PARTIAL|trips.ts|
 |55|05 GPS & Shipment Tracking|Gecikme uyarıları|ETA değişimi ve gecikme riskinin bildirilmesi.|1|PARTIAL|trips.ts|
 |56|05 GPS & Shipment Tracking|Sevkiyat geçmişi|Tamamlanan taşıma kayıtları.|1|VERIFIED|driver-portal.ts|
-|57|05 GPS & Shipment Tracking|Sürücü uygulaması durum güncellemeleri|Sürücünün tek dokunuşla durum bildirmesi.|1|PARTIAL|driver-portal.ts|
+|57|05 GPS & Shipment Tracking|Sürücü uygulaması durum güncellemeleri|Sürücünün tek dokunuşla durum bildirmesi.|1|VERIFIED|c6b875b. operations.spec.ts passed on an isolated 390px driver page, four one-tap milestones and delivery proof, two displayed waits and link revocation. PR05 PostgreSQL session reload verified 40 + 27 = 67 minutes and deduplicated proof. Dispatch transitions remain operator-controlled.|
 |58|06 Digital Documents & e-CMR|Dijital CMR|Taşıma belgesinin dijital oluşturulması/yönetimi.|1|VERIFIED|cmr.ts|
 |59|06 Digital Documents & e-CMR|ePOD|Elektronik teslimat kanıtı.|1|VERIFIED|epod.ts|
 |60|06 Digital Documents & e-CMR|Teslimat fotoğrafları|Yük ve teslimat durumunun fotoğrafla belgelenmesi.|1|VERIFIED|epod.ts|
@@ -163,11 +163,11 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |74|07 Finance & Profitability|Fatura ve ödeme takibi|Kesilen/gelen faturalar ve ödeme durumu.|1|VERIFIED|e3315f4 finance-center.spec.ts|
 |75|07 Finance & Profitability|Vadesi geçmiş alacak uyarıları|Tahsilat gecikmesi bildirimi.|1|VERIFIED|e3315f4 finance-center.spec.ts|
 |76|07 Finance & Profitability|Nakit akışı görünümü|Beklenen giriş/çıkış ve likidite.|1|VERIFIED|e3315f4 finance-center.spec.ts|
-|77|07 Finance & Profitability|Araç kârlılığı|Araç bazında dönemsel kâr.|1|PARTIAL|finance-fleet.ts|
+|77|07 Finance & Profitability|Araç kârlılığı|Araç bazında dönemsel kâr.|1|VERIFIED|3f84017 finance.spec.ts and invoice aging case passed. Annual chart shows September EUR 40 revenue and 138 cost. Vehicle profit -98, August empty. Two active hours of 720 and 1.38 per km. Critical loss and EUR 125 overdue collection action shown.|
 |78|07 Finance & Profitability|Sefer kârlılığı|Tek bir taşımanın gelir-gider analizi.|1|VERIFIED|finance.ts|
-|79|07 Finance & Profitability|Aylık/yıllık finans raporları|Dönemsel finansal raporlama.|1|PARTIAL|finance.ts|
+|79|07 Finance & Profitability|Aylık/yıllık finans raporları|Dönemsel finansal raporlama.|1|VERIFIED|3f84017 finance.spec.ts and invoice aging case passed. Annual chart shows September EUR 40 revenue and 138 cost. Vehicle profit -98, August empty. Two active hours of 720 and 1.38 per km. Critical loss and EUR 125 overdue collection action shown.|
 |80|07 Finance & Profitability|Fatura OCR veri çıkarımı|Fatura kalemlerinin otomatik okunması.|1|BLOCKED_EXTERNAL|finance.ts|
-|81|07 Finance & Profitability|Finansal risk göstergeleri|Gecikme, marj ve tahsilat riski sinyalleri.|1|PARTIAL|finance.ts|
+|81|07 Finance & Profitability|Finansal risk göstergeleri|Gecikme, marj ve tahsilat riski sinyalleri.|1|VERIFIED|3f84017 finance.spec.ts and invoice aging case passed. Annual chart shows September EUR 40 revenue and 138 cost. Vehicle profit -98, August empty. Two active hours of 720 and 1.38 per km. Critical loss and EUR 125 overdue collection action shown.|
 |82|08 Trust, Verification & Risk|Taşıyıcı doğrulama|Taşıyıcı şirket bilgilerinin kontrolü.|1|PARTIAL|trust-verification.ts|
 |83|08 Trust, Verification & Risk|Gönderici doğrulama|Yük veren şirket bilgilerinin kontrolü.|1|PARTIAL|trust-verification.ts|
 |84|08 Trust, Verification & Risk|Şirket/ticaret belgesi kontrolü|Şirket ve kayıt belgelerinin doğrulanması.|1|PARTIAL|trust-verification.ts|

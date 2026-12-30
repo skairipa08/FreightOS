@@ -9,9 +9,9 @@
 | Aktif sprint | Skydive release candidate, P02–P13 |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | 482d22a |
+| Son checkpoint commit'i | 057fae3 |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-30T00:13:01+03:00 |
+| Son güncelleme zamanı | 2026-12-30T12:39:00+03:00 |
 | Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
 | Sonraki görev | Continue grouped core workflows in MASTER_COMPLETION_TRACKER. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
@@ -1245,3 +1245,7 @@ Through fdab345, core counts are 46 verified, 72 partial and three externally bl
 ## 2026-12-30T00:13:01+03:00 · Skydive · IN_PROGRESS
 
 482d22a covers recurring lanes, five unit tests and a browser pass including the reviewed monthly warning. One fixture timed out during launcher startup, then passed unchanged. Pilot restarted on 3000/3001 with isolated clusters 58471/58472. Ready and map tiles passed. Docker engine unavailable, Valhalla UNAVAILABLE. P15 has not started. See tracker for 71 partial rows. No merge or deployment.
+
+## 2026-12-30T12:39:00+03:00 · Skydive · IN_PROGRESS
+
+Through 057fae3, 59 verified, 59 partial, three external core rows. PR 91 was green at 7b3c24e. Independent reviews informed driver link revocation, reporting scope resets, active road origin, deadline handling, traffic propagation and cache expiry. See the tracker and interim report for targeted checks. Prior Windows pilot is still responding after session resumption. No deployment or merge. Preserve local HTTPS edits.
