@@ -81,7 +81,7 @@ class Drivers {
       const current = await tx.driver.findFirst({ where: { id, organizationId } });
       if (!current) throw new NotFoundException();
       if (current.archivedAt) operationConflict('ASSET_ARCHIVED', 'Arşivlenmiş kayıt değiştirilemez.');
-      const affectsAssignment = archived || changes.status !== undefined && changes.status !== current.status
+      const affectsAssignment = archived || (changes.shiftWindow !== undefined && changes.shiftWindow.join() !== current.shiftWindow.join()) || changes.status !== undefined && changes.status !== current.status
         || changes.licenseClass !== undefined && changes.licenseClass !== current.licenseClass
         || licenseExpires !== undefined && licenseExpires !== (current.licenseExpires?.toISOString().slice(0, 10) ?? null);
       if (affectsAssignment && await tx.trip.findFirst({

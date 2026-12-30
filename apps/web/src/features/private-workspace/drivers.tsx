@@ -96,7 +96,9 @@ function DriverDialog({ context, id, canManage, close, saved }: {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const shift = ['shiftFrom', 'shiftUntil'].map(key => formText(form, key));
     const input = driverInputSchema.safeParse({
+      shiftWindow: shift.some(Boolean) ? shift.map(value => value && value + ':00.000Z') : [],
       firstName: formText(form, 'firstName'), lastName: formText(form, 'lastName'),
       workEmail: formText(form, 'workEmail') || null, workPhone: formText(form, 'workPhone') || null,
       licenseClass: formText(form, 'licenseClass'), licenseExpires: formText(form, 'licenseExpires') || null,
@@ -117,6 +119,8 @@ function DriverDialog({ context, id, canManage, close, saved }: {
         <FormField label={label('firstName')}><input name="firstName" required maxLength={80} defaultValue={driver?.firstName} /></FormField>
         <FormField label={label('lastName')}><input name="lastName" required maxLength={80} defaultValue={driver?.lastName} /></FormField>
         <FormField label={label('licenseClass')}><input name="licenseClass" required maxLength={24} defaultValue={driver?.licenseClass} /></FormField>
+        <FormField label="Vardiya başlangıcı (UTC)"><input type="datetime-local" name="shiftFrom" defaultValue={driver?.shiftWindow?.[0]?.slice(0, 16)} /></FormField>
+        <FormField label="Vardiya sonu (UTC)"><input type="datetime-local" name="shiftUntil" defaultValue={driver?.shiftWindow?.[1]?.slice(0, 16)} /></FormField>
         <FormField label={label('licenseExpires')}><input name="licenseExpires" type="date" defaultValue={driver?.licenseExpires ?? undefined} /></FormField>
         <FormField label={label('workEmail')}><input name="workEmail" type="email" maxLength={254} defaultValue={driver?.workEmail ?? undefined} /></FormField>
         <FormField label={label('workPhone')}><input name="workPhone" type="tel" maxLength={32} defaultValue={driver?.workPhone ?? undefined} /></FormField>
@@ -130,6 +134,7 @@ function DriverDialog({ context, id, canManage, close, saved }: {
       <p><StatusBadge muted={!!driver.archivedAt}>{driver.archivedAt ? t.archived : label(driver.status)}</StatusBadge></p>
       <dl>{[
         [label('licenseClass'), driver.licenseClass],
+        ['Vardiya (UTC)', driver.shiftWindow?.map(value => value.slice(0, 16).replace('T', ' ')).join(' → ') || '—'],
         [label('licenseExpires'), driver.licenseExpires ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(driver.licenseExpires)) : '—'],
         [label('workEmail'), driver.workEmail ?? '—'], [label('workPhone'), driver.workPhone ?? '—'],
         [label('activeTrip'), driver.activeTrip?.reference ?? '—'],

@@ -181,6 +181,16 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
     assert.equal(res.recommendationOnly, true);
   });
 
+  it('requires the assigned shift to cover the entire job', () => {
+    const listing = makeListing();
+    const run = (shiftWindow: string[]) => evaluateEligibility({
+      listing, vehicle: makeTractor(), trailer: makeTrailer(), driver: makeDriver({ shiftWindow }),
+      openTrips: [], options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG },
+    }).reasons.some(r => r.code === 'DRIVER_UNAVAILABLE');
+    assert.equal(run([listing.terms.pickup.start, listing.terms.delivery.end]), false);
+    assert.equal(run([listing.terms.pickup.start, listing.terms.pickup.end]), true);
+  });
+
   it('rejects insufficient payload capacity including tractor-trailer intersection', () => {
     const res = evaluateEligibility({
       listing: makeListing({ terms: { weightKg: 22000 } }),

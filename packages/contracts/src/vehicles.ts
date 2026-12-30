@@ -30,9 +30,16 @@ const vehicleFields = z.strictObject({
   locationSource: locationSourceSchema.nullable().optional(),
 });
 export const vehicleInputSchema = vehicleFields.extend({ odometerKm: km.nullable() });
-export const vehiclePatchSchema = vehicleFields.partial().extend({ archived: z.literal(true).optional() })
+export const serviceEntrySchema = z.strictObject({
+  date: z.iso.date(),
+  work: z.string().trim().min(1).max(180),
+  parts: z.string().trim().max(120),
+  intervalDays: z.int().min(1).max(3650).nullable(),
+});
+export const vehiclePatchSchema = vehicleFields.partial().extend({ serviceEntry: serviceEntrySchema.optional(), archived: z.literal(true).optional() })
   .refine(input => Object.keys(input).length > 0 && (!input.archived || Object.keys(input).length === 1));
 export const vehicleSchema = vehicleInputSchema.extend({
+  serviceLog: z.array(serviceEntrySchema).optional(),
   id: idSchema,
   organizationId: idSchema,
   status: vehicleStatusSchema,

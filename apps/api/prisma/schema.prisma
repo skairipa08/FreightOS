@@ -650,6 +650,7 @@ enum VehicleStatus {
 }
 
 model Vehicle {
+  serviceLog Json[] @default([])
   sharedPlans SharedPlan[] @relation("PlanMotor")
   trailerPlans SharedPlan[] @relation("PlanTrailer")
   id             String         @id @default(uuid()) @db.Uuid
@@ -794,6 +795,7 @@ enum DriverStatus {
 }
 
 model Driver {
+  shiftWindow String[] @default([])
   accounts OrganizationMembership[]
   sharedPlans SharedPlan[]
   id             String       @id @default(uuid()) @db.Uuid

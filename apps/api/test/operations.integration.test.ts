@@ -41,6 +41,12 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
     const created = await server.post(prefix + '/vehicles').set(owner).send(vehicleInput).expect(201);
     const vehicle = vehicleSchema.parse(created.body);
     vehicleId = vehicle.id;
+    const serviceEntry = { date: '2026-12-01', work: 'Brake repair', parts: 'Front pads', intervalDays: 90 };
+    await server.patch(vehiclePath()).set(viewer).send({ serviceEntry }).expect(403);
+    await server.patch(vehiclePath()).set(owner).send({ serviceEntry: { ...serviceEntry, intervalDays: 0 } }).expect(400);
+    await server.patch(vehiclePath()).set(owner).send({ serviceEntry }).expect(200);
+    const serviced = vehicleSchema.parse((await server.get(vehiclePath()).set(owner).expect(200)).body);
+    assert.deepEqual(serviced.serviceLog, [serviceEntry]);
     await server.get(vehiclePath()).set(other).expect(404);
     const duplicate = await server.post(prefix + '/vehicles').set(owner)
       .send({ ...vehicleInput, plate: 'test ' + suffix.toLowerCase() }).expect(409);
