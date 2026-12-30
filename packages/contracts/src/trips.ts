@@ -124,6 +124,18 @@ export const operationsActionSummarySchema = z.object({
   pendingMarketBookings: z.number().int().nonnegative(),
 });
 
+export const fleetReportSchema = z.object({
+  organizationId: z.uuid(),
+  from: z.iso.datetime(),
+  until: z.iso.datetime(),
+  lanes: z.array(z.object({
+    originCity: z.string(), originCountry: z.string(), destinationCity: z.string(), destinationCountry: z.string(),
+    currency: z.string(), bookings: z.int(), nextWeek: z.number().nullable(), suggestedRate: z.string().nullable(),
+    maxWeightKg: z.int(), availablePayloadKg: z.int().nullable(),
+  })),
+  drivers: z.array(z.object({ driverId: z.uuid(), driverName: z.string(), completed: z.int(), onTime: z.int() })),
+});
+
 export const operationsOverviewSchema = z.object({
   timeZone: z.string(),
   activeFreight: z.number(), totalVehicles: z.number(), availableVehicles: z.number(), runningVehicles: z.number(),

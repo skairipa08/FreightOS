@@ -241,6 +241,11 @@ test('PostgreSQL üzerinde organizasyon operasyonları', async t => {
     trip = tripSchema.parse((await update(trip, 'DELIVERED', { km: 250 }).expect(200)).body);
     assert.ok(trip.deliveredAt);
     trip = tripSchema.parse((await update(trip, 'COMPLETED').expect(200)).body);
+    await server.get(trips + '/fleet-report').set(viewer).expect(403);
+    const report = (await server.get(trips + '/fleet-report').set(owner).expect(200)).body;
+    assert.ok(report.drivers.some((row: { driverId: string; completed: number }) => row.driverId === trip.driverId && row.completed > 0));
+    const isolated = (await server.get(trips + '/fleet-report').set(other).expect(200)).body;
+    assert.ok(!isolated.drivers.some((row: { driverId: string }) => row.driverId === trip.driverId));
     assert.deepEqual(trip.events.map(event => event.next), ['PLANNED', 'LOADING', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED']);
     assert.ok(trip.events.every(event => event.actorId === trip.events[0].actorId));
     await update(trip, 'LOADING').expect(409);

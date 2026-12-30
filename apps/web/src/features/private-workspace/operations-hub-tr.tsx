@@ -1,13 +1,64 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { coversDriverWindow, driverMarketplaceProfileInputSchema, licenseClassSchema, type DriverMarketplaceProfile } from '@freightos/contracts';
+import { fleetReportSchema, operationsOverviewSchema, coversDriverWindow, driverMarketplaceProfileInputSchema, licenseClassSchema, type DriverMarketplaceProfile } from '@freightos/contracts';
 import { formatDateTimeTr, formatWeightKgTr, translateApiErrorTr } from '@/lib/format-tr';
 
 interface OrgOption {
   id: string;
   name: string;
   role: string;
+}
+
+function FleetSummary({ org, active, select }: { org: OrgOption; active: boolean; select: () => void }) {
+  const [summary, setSummary] = useState<ReturnType<typeof operationsOverviewSchema.parse>>();
+  const [report, setReport] = useState<ReturnType<typeof fleetReportSchema.parse>>();
+  const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function load() {
+    pending.current?.abort();
+    const ctrl = new AbortController();
+    pending.current = ctrl;
+    setSummary(undefined);
+    setReport(undefined);
+    setState('busy');
+    async function read(path: string) {
+      const result = await fetch('/api/v1/trips/' + path, {
+        credentials: 'include', signal: ctrl.signal, cache: 'no-store', headers: { 'X-Organization-Id': org.id },
+      });
+      if (!result.ok) throw new Error('REPORT_UNAVAILABLE');
+      return result.json() as Promise<unknown>;
+    }
+    try {
+      const [snapshot, details] = await Promise.all([read('overview'), read('fleet-report')]);
+      const fleet = fleetReportSchema.parse(details);
+      if (fleet.organizationId !== org.id) throw new Error('REPORT_SCOPE');
+      if (ctrl.signal.aborted) return;
+      setSummary(operationsOverviewSchema.parse(snapshot));
+      setReport(fleet);
+      setState('idle');
+    } catch {
+      if (!ctrl.signal.aborted) setState('error');
+    }
+  }
+  return <section className="space-y-2 rounded-lg border p-4">
+    <h3>{org.name}</h3>
+    <button type="button" disabled={state === 'busy'} onClick={() => void load()}>Filo raporunu getir</button>
+    {!active && <button className="ml-3" type="button" onClick={select}>Bu organizasyonu yönet</button>}
+    {state === 'error' && <p role="alert">Rapor alınamadı.</p>}
+    {summary && report && <>
+      <p>Araç {summary.totalVehicles} · Müsait {summary.availableVehicles} · Planlı sefer {summary.plannedTrips} · Devam eden {summary.runningTrips}</p>
+      <details><summary>Son 28 gün · Sürücü performansı ve hat talebi</summary>
+        <p>Tamamlanan iş sayısına göre ilk 100 sürücü kaydı</p>
+        {report.drivers.map(d => <p key={d.driverId + d.driverName}>{d.driverName} · Zamanında teslim {d.onTime} / {d.completed}</p>)}
+        {!report.drivers.length && <p>Tamamlanan sefer yok.</p>}
+        <p>İlk 50 hat ve para birimi. En az dört onaylı rezervasyonda haftalık ortalama gösterilir. Müsait motorlu araç taşıma kapasitesi hattın en ağır yükünü karşılıyorsa ortalama fiyat önerilir. Ekipman uyumunu ayrıca kontrol edin.</p>
+        {report.lanes.map(l => <p key={JSON.stringify(l)}>{l.originCity} ({l.originCountry}) → {l.destinationCity} ({l.destinationCountry}) · {l.bookings} iş · Gelecek hafta tahmini {l.nextWeek ?? '—'} · Öneri {l.suggestedRate ?? '—'} {l.currency}</p>)}
+        {!report.lanes.length && <p>Onaylı rezervasyon yok.</p>}
+      </details>
+    </>}
+  </section>;
 }
 
 function emptyTemplate() {
@@ -1047,6 +1098,11 @@ export function OperationsHubTr() {
         </section>
       )}
 
+      {activeTab === 'OPS' && orgs.some(o => ['OWNER', 'ADMIN'].includes(o.role)) &&
+        <details><summary>Şirket ve şube filoları · Ayrı organizasyonlar</summary>
+          {orgs.filter(o => ['OWNER', 'ADMIN'].includes(o.role)).map(org =>
+            <FleetSummary key={org.id} org={org} active={organizationId === org.id} select={() => handleOrganizationChange(org.id)} />)}
+        </details>}
       {activeTab === 'OPS' && (
         <div className="space-y-4">
           <section className="rounded-lg border p-4 space-y-2">

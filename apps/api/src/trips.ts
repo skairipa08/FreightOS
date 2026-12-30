@@ -5,7 +5,7 @@ import { locationAccess, TripLocations } from './trip-location';
 import { permits } from './authorization';
 import { Body, Controller, Get, HttpCode, Inject, Injectable, Module, NotFoundException, Optional, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiParam, ApiTags } from '@nestjs/swagger';
-import { idSchema, marketBidTerms, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
+import { fleetReportSchema, idSchema, marketBidTerms, operationsOverviewSchema, storedTripSnapshotSchema, tripCheckSchema, tripContextSchema, tripInputSchema, tripItemSchema, tripPageSchema, tripPatchSchema,
   tripQuerySchema, tripSchema, tripTransitionSchema, tripTransitions, type TripInput, type TripPatch, type TripQuery, type TripTransition } from '@freightos/contracts';
 import { Prisma, type Trip as TripRow, type TripStatusEvent } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -97,6 +97,44 @@ class Trips {
     });
     if (!company) throw new NotFoundException();
     return company;
+  }
+
+  async fleetReport(request: ApiRequest) {
+    const scope = this.store.scoped(request);
+    const until = new Date();
+    const from = new Date(until.getTime() - 28 * 86400000);
+    const completed = { ...scope, status: 'COMPLETED' as const, deliveredAt: { gte: from, lt: until } };
+    const db = this.store.db;
+    const queries = [
+      db.freightListing.groupBy({
+        by: ['originCountry', 'originCity', 'destinationCountry', 'destinationCity', 'currency'],
+        where: { ...scope, marketBooking: { is: { status: 'CONFIRMED', carrierId: scope.organizationId,
+          confirmedAt: { gte: from, lt: until } } } },
+        _count: true, _avg: { rateAmount: true }, _max: { weightKg: true },
+        orderBy: [{ _count: { id: 'desc' } }, { originCity: 'asc' }, { destinationCity: 'asc' }], take: 50,
+      }),
+      db.vehicle.aggregate({ where: { ...scope, archivedAt: null, status: 'AVAILABLE', ...vehicleIdle,
+        type: { not: 'TRAILER' } }, _max: { payloadKg: true } }),
+      db.trip.groupBy({ by: ['driverId', 'driverName'], where: completed, _count: true,
+        orderBy: [{ _count: { id: 'desc' } }, { driverId: 'asc' }], take: 100 }),
+      db.trip.groupBy({ by: ['driverId', 'driverName'], where: { ...completed,
+        deliveredAt: { ...completed.deliveredAt, lte: db.trip.fields.plannedDelivery } }, orderBy: { driverId: 'asc' }, _count: true }),
+    ] as const;
+    const [lanes, capacity, drivers, punctual] = await db.$transaction([...queries], { isolationLevel: 'RepeatableRead' });
+    const availablePayloadKg = capacity._max.payloadKg;
+    const counts = new Map(punctual.map(row => [row.driverId + row.driverName, row._count]));
+    return fleetReportSchema.parse({
+      organizationId: scope.organizationId, from: from.toISOString(), until: until.toISOString(),
+      drivers: drivers.map(({ driverId, driverName, _count }) => ({
+        driverId, driverName, completed: _count, onTime: counts.get(driverId + driverName) ?? 0,
+      })),
+      lanes: lanes.map(({ _avg, _max, _count, ...lane }) => ({
+        ...lane, bookings: _count, maxWeightKg: _max.weightKg, availablePayloadKg,
+        nextWeek: _count >= 4 ? _count / 4 : null,
+        suggestedRate: _count >= 4 && availablePayloadKg !== null && _max.weightKg !== null &&
+          availablePayloadKg >= _max.weightKg ? _avg.rateAmount?.toFixed(2) ?? null : null,
+      })),
+    });
   }
 
   async overview(request: ApiRequest) {
@@ -383,6 +421,11 @@ class TripController {
   @OrganizationAccess('read')
   @Contract({ ...scoped, result: tripContextSchema })
   context(@Req() request: ApiRequest) { return this.trips.context(request); }
+
+  @Get('fleet-report')
+  @OrganizationAccess('fleet-manage')
+  @Contract({ ...scoped, result: fleetReportSchema })
+  fleetReport(@Req() request: ApiRequest) { return this.trips.fleetReport(request); }
 
   @Get('overview')
   @OrganizationAccess('read')
