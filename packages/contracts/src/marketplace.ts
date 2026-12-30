@@ -94,6 +94,7 @@ export const marketBidWrite = z.strictObject({ requestKey: idSchema, listingVers
 export const marketBidRevise = marketBidWrite.safeExtend({ version });
 export const marketBidChange = z.strictObject({ version, status: z.enum(['WITHDRAWN','REJECTED','ACCEPTED']) });
 export const marketBid = z.object({
+  priorRating: z.object({ average: z.number().min(1).max(5), count: z.number().int().positive() }).optional(),
   id: idSchema, listingId: idSchema, listingTitle: text(120), carrier: marketCompany, mine: z.boolean(),
   status: marketBidStatus, version, listingVersion: version, authorParty: z.enum(['SHIPPER','CARRIER']), terms: marketBidTerms,
   revisions: z.array(z.object({ version, listingVersion: version, authorParty: z.enum(['SHIPPER','CARRIER']), terms: marketBidTerms, createdAt: instant })),

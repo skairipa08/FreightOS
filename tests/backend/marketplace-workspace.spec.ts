@@ -172,6 +172,8 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     await expect(compare).toBeEnabled();
     await capture(page, 'gelen-teklifler');
     await compare.click();
+    await expect(shipperDetail.getByText('Puan yok', { exact: true })).toHaveCount(2);
+    await expect(shipperDetail.getByText('Uyumlu', { exact: true })).toHaveCount(2);
     await capture(page, 'teklif-karsilastirma');
     await shipperDetail.getByRole('button', { name: 'Poyraz Pilot Taşıyıcı', exact: true }).click();
     const revision = shipperDetail.getByRole('button', { name: 'Karşı teklif ver', exact: true });
@@ -368,6 +370,14 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     const reciprocal = await rate(carrierId, carrierRating);
     expect(reciprocal.status()).toBe(201);
     expect((await reciprocal.json()).feedback).toEqual({ sent: carrierRating, received: shipperRating });
+    const bidsUrl = endpoint + '/' + id + '/bids?limit=20&page=1';
+    const reviewed = await page.request.get(bidsUrl, { headers: headers(shipperId) });
+    expect(await reviewed.json()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: job.bidId, priorRating: { average: 4, count: 1 } }),
+    ]));
+    const rival = await carrier.request.get(bidsUrl, { headers: headers(competitorId) });
+    expect(rival.status()).toBe(200);
+    expect(await rival.text()).not.toMatch(/priorRating|Zamanında teslim/);
     const performancePath = '/api/v1/marketplace/bookings/performance';
     const outside = await carrier.request.get(performancePath, { headers: headers(competitorId) });
     expect(await outside.json()).toMatchObject({ bookings: 0, ratings: 0, score: null });

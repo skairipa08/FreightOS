@@ -62,7 +62,19 @@ export class MarketplaceBids {
       const where = { listingId, OR: [{ carrierId: organizationId }, { listing: { organizationId } }] };
       const rows = await tx.freightBid.findMany({ where, include, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit, take: limit });
-      return rows.map(row => show(row, organizationId));
+      const carriers = rows.filter(row => row.listing.organizationId === organizationId).map(row => row.carrierId);
+      if (!listingId || !carriers.length) return rows.map(row => show(row, organizationId));
+      // Only the requesting shipper's own ratings. Never disclose comments or other customers' activity.
+      const ratings = await tx.$queryRaw<{ carrierId: string; average: number; count: number }[]>`
+        SELECT b."carrierId", avg(f.score)::float8 AS average, count(*)::int AS count
+        FROM "BookingFeedback" f
+        JOIN "TransportBooking" b ON b.id = f."bookingId"
+        JOIN "MarketplaceListing" l ON l.id = b."listingId"
+        WHERE l."organizationId" = ${organizationId}::uuid AND NOT f."fromCarrier"
+          AND b."carrierId" IN (${Prisma.join(carriers.map(id => Prisma.sql`${id}::uuid`))})
+        GROUP BY b."carrierId"`;
+      const previous = new Map(ratings.map(({ carrierId, average, count }) => [carrierId, { average, count }]));
+      return rows.map(row => ({ ...show(row, organizationId), priorRating: previous.get(row.carrierId) }));
     }, { isolationLevel: 'RepeatableRead' });
   }
 
