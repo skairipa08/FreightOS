@@ -21,7 +21,13 @@ registerHooks({
 });
 
 const require = createRequire(import.meta.url);
-const { QuotaTracker } = require('../packages/routing/dist/index.js');
+const {
+  ProviderExecutor,
+  QuotaTracker,
+  RoutingProviderError,
+  TruckRoutingEngine,
+} = require('../packages/routing/dist/index.js');
+const { geocodeResponseSchema } = require('../packages/contracts/dist/index.js');
 
 const policy = await import('../apps/web/src/app/api/_lib/routing-demo-policy.ts');
 const trCov = await import('../apps/web/src/app/api/_lib/turkey-coverage.ts');
@@ -33,11 +39,13 @@ const {
   AtomicDemoQuotaCoordinator,
   DatasetScopedRouteCache,
   buildDemoSessionCookie,
+  findHealthyLoopbackGateway,
   getServerQuotaState,
   hasVerifiedCalculateProvenance,
   hasVerifiedReturnCompareProvenance,
   normalizeValhallaAlternative,
   resolveDemoSessionId,
+  resolveLoopbackGatewayCandidates,
   validateCalculateResponseCoverage,
   validateReturnCompareCoverage,
 } = policy;
@@ -322,4 +330,190 @@ test('strict provenance & geometry gates check EVERY alternative and EVERY leg a
     }),
     true,
   );
+});
+
+test('CODEX-1: geocodeResponseSchema requires providerId (not providerUsed)', () => {
+  const baseLoc = {
+    id: null,
+    kind: 'CITY_COUNTRY',
+    source: 'OSM_FTS5_TR',
+    precision: 'CITY_APPROXIMATE',
+    geocodingProvider: 'CUSTOM',
+    verificationStatus: 'APPROXIMATE',
+    updatedAt: '2026-12-30T12:00:00Z',
+    countryCode: 'TR',
+    city: 'İstanbul',
+    postalCode: null,
+    timeZone: 'Europe/Istanbul',
+    confidence: 0.85,
+    originalAddress: 'İstanbul, TR',
+    normalizedAddress: 'İstanbul, TR',
+    lat: 41.006381,
+    lng: 28.975872,
+    gateLat: null,
+    gateLng: null,
+    gateOperationalOffsetM: null,
+    doorToDoorVerified: false,
+    approximateWarning: true,
+    alternatives: [],
+  };
+  const parsedOk = geocodeResponseSchema.safeParse({
+    status: 'RESOLVED',
+    providerId: 'CUSTOM',
+    dataSourceKind: 'LIVE_PROVIDER',
+    location: baseLoc,
+    referenceId: null,
+    warnings: [],
+  });
+  assert.equal(parsedOk.success, true);
+
+  const parsedBad = geocodeResponseSchema.safeParse({
+    status: 'RESOLVED',
+    providerUsed: 'CUSTOM',
+    dataSourceKind: 'LIVE_PROVIDER',
+    location: baseLoc,
+    referenceId: null,
+    warnings: [],
+  });
+  assert.equal(parsedBad.success, false);
+});
+
+test('CODEX-2: gateway probing defaults to port 8077 and selects first healthy loopback candidate', async () => {
+  assert.deepEqual(resolveLoopbackGatewayCandidates({}), ['http://127.0.0.1:8077', 'http://127.0.0.1:18077']);
+  assert.deepEqual(resolveLoopbackGatewayCandidates({ VALHALLA_GATEWAY_URL: 'https://evil.example.com:8077' }), []);
+  assert.deepEqual(resolveLoopbackGatewayCandidates({ VALHALLA_GATEWAY_URL: 'http://127.0.0.1:19000' }), ['http://127.0.0.1:19000']);
+
+  const probed = [];
+  const gw8077 = await findHealthyLoopbackGateway({
+    env: {},
+    fetchImpl: async url => {
+      probed.push(String(url));
+      if (String(url).startsWith('http://127.0.0.1:8077/')) {
+        return new Response(JSON.stringify({ localTilesReady: true, engine: 'valhalla', engineVersion: '3.9.3' }), { status: 200 });
+      }
+      throw new Error('offline');
+    },
+  });
+  assert.equal(gw8077?.baseUrl, 'http://127.0.0.1:8077');
+  assert.deepEqual(probed, ['http://127.0.0.1:8077/health']);
+
+  // Fallback to 18077 when default 8077 is offline
+  const gw18077 = await findHealthyLoopbackGateway({
+    env: {},
+    fetchImpl: async url => {
+      if (String(url).startsWith('http://127.0.0.1:18077/')) {
+        return new Response(JSON.stringify({ localTilesReady: true, engine: 'valhalla' }), { status: 200 });
+      }
+      throw new Error('ECONNREFUSED');
+    },
+  });
+  assert.equal(gw18077?.baseUrl, 'http://127.0.0.1:18077');
+
+  // Explicit env never silently falls back to another port
+  const explicitDown = await findHealthyLoopbackGateway({
+    env: { VALHALLA_GATEWAY_URL: 'http://127.0.0.1:19001' },
+    fetchImpl: async url => {
+      if (String(url).startsWith('http://127.0.0.1:8077/')) {
+        return new Response(JSON.stringify({ localTilesReady: true }), { status: 200 });
+      }
+      throw new Error('ECONNREFUSED');
+    },
+  });
+  assert.equal(explicitDown, null);
+});
+
+test('CODEX-3: ProviderExecutor + TruckRoutingEngine enforce atomic quota BEFORE every attempt including retries', async () => {
+  const day = '2026-12-30';
+  const session = resolveDemoSessionId(null);
+  const coord = new AtomicDemoQuotaCoordinator(1, 10);
+  const executor = new ProviderExecutor({ timeoutMs: 1000, maxRetries: 2, baseBackoffMs: 1 });
+  let providerCalls = 0;
+
+  // Direct ProviderExecutor test: budget=1, maxRetries=2 -> EXACTLY 1 provider call, NOT 3!
+  const run = await coord.runWithAdmission(session.tenantKey, day, 1, async () => {
+    await assert.rejects(
+      () =>
+        executor.executeWithResilience(
+          'CUSTOM',
+          async () => {
+            providerCalls += 1;
+            throw new RoutingProviderError('TIMEOUT', 'CUSTOM', 'simulated transient timeout', true, 504);
+          },
+          {
+            operation: 'ROUTE_LEG',
+            units: 1,
+            beforeAttempt: rec =>
+              coord.consume(session.tenantKey, day, rec.units, 1, rec.operation, {
+                isRetry: rec.isRetry,
+                isFallback: rec.isFallback,
+              }),
+          },
+        ),
+      err => err instanceof RoutingProviderError && err.code === 'QUOTA_EXCEEDED',
+    );
+  });
+  assert.equal(run.ok, true);
+  assert.equal(providerCalls, 1, 'Retry MUST be blocked BEFORE invoking the provider when quota is exhausted');
+  assert.equal(coord.getUsed(session.tenantKey, day), 1);
+
+  // End-to-end TruckRoutingEngine.geocode() with budget=1 and retryable failure -> EXACTLY 1 adapter call!
+  const engCoord = new AtomicDemoQuotaCoordinator(1, 10);
+  let geoCalls = 0;
+  const mockAdapter = {
+    providerId: 'CUSTOM',
+    providerVersion: 'mock-1',
+    getCapability: () => ({
+      providerId: 'CUSTOM',
+      configured: true,
+      supportsGeocoding: true,
+      isSyntheticTestOnly: false,
+      supportsTruckDimensions: true,
+      supportsAdr: false,
+      supportsTolls: false,
+      supportsTraffic: false,
+      supportsWeather: false,
+      supportsAlternatives: false,
+      cacheTtlSeconds: 60,
+      supportedCountries: ['TR'],
+    }),
+    async geocode() {
+      geoCalls += 1;
+      throw new RoutingProviderError('TIMEOUT', 'CUSTOM', 'upstream timeout', true, 504);
+    },
+    async calculateTruckLeg() {
+      throw new Error('not called');
+    },
+  };
+  const eng = new TruckRoutingEngine({
+    adapters: [mockAdapter],
+    primaryProvider: 'CUSTOM',
+    fallbackProvider: null,
+    quota: engCoord,
+    executor: new ProviderExecutor({ timeoutMs: 1000, maxRetries: 2, baseBackoffMs: 1 }),
+  });
+  const engRes = await engCoord.runWithAdmission(session.tenantKey, day, 1, () =>
+    eng.geocodeLocation(
+      { location: { kind: 'CITY_COUNTRY', city: 'Ankara', country: 'TR' }, persistReference: false },
+      { tenantId: session.tenantKey, dailyBudget: 1, nowIso: `${day}T12:00:00Z` },
+    ),
+  );
+  assert.equal(engRes.ok, true);
+  assert.equal(engRes.value.status, 'UNAVAILABLE');
+  assert.ok(engRes.value.warnings.includes('QUOTA_EXCEEDED'));
+  assert.equal(geoCalls, 1, 'TruckRoutingEngine.geocode MUST block retry before calling provider');
+  assert.equal(engCoord.getUsed(session.tenantKey, day), 1);
+});
+
+test('CODEX-4: both demo routing endpoints delegate to shared demo-routing-core with zero direct /truck-routes fetches', () => {
+  const mapRouteSrc = readFileSync(new URL('../apps/web/src/app/api/map-routing/demo/route.ts', import.meta.url), 'utf8');
+  const opRouteSrc = readFileSync(new URL('../apps/web/src/app/api/routing/demo/route.ts', import.meta.url), 'utf8');
+  assert.match(mapRouteSrc, /from '\.\.\/\.\.\/_lib\/demo-routing-core'/);
+  assert.match(opRouteSrc, /from '\.\.\/\.\.\/_lib\/demo-routing-core'/);
+  assert.match(mapRouteSrc, /getVerifiedDemoRoutingEngine/);
+  assert.match(mapRouteSrc, /demoQuota\.runWithAdmission/);
+  assert.match(mapRouteSrc, /hasVerifiedCalculateProvenance/);
+  assert.equal(mapRouteSrc.includes('/truck-routes'), false, 'map-routing/demo must NOT call /truck-routes directly');
+  assert.equal(mapRouteSrc.includes('callValhallaLeg'), false, 'callValhallaLeg must be completely removed');
+  assert.match(opRouteSrc, /geocodeResponseSchema\.parse/);
+  assert.match(opRouteSrc, /providerId:\s*'CUSTOM'/);
 });

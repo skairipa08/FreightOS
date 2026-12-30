@@ -149,6 +149,13 @@ export class ProviderExecutor {
       operation?: RoutingBillingOperation;
       units?: number;
       isFallback?: boolean;
+      beforeAttempt?: (meta: {
+        providerId: RoutingProviderId;
+        operation: RoutingBillingOperation;
+        units: number;
+        isRetry: boolean;
+        isFallback: boolean;
+      }) => boolean | void | Promise<boolean | void>;
       onAttempt?: BillingHook;
     },
   ): Promise<T> {
@@ -164,6 +171,26 @@ export class ProviderExecutor {
     const isFallback = options?.isFallback ?? false;
 
     while (attempt <= this.config.maxRetries) {
+      const attemptOperation: RoutingBillingOperation = attempt > 0 ? 'RETRY' : isFallback ? 'FALLBACK' : operation;
+      if (options?.beforeAttempt) {
+        const admitted = await options.beforeAttempt({
+          providerId,
+          operation: attemptOperation,
+          units,
+          isRetry: attempt > 0,
+          isFallback,
+        });
+        if (admitted === false) {
+          throw new RoutingProviderError(
+            'QUOTA_EXCEEDED',
+            providerId,
+            `Routing quota exhausted before ${attemptOperation} attempt on ${providerId}`,
+            false,
+            429,
+          );
+        }
+      }
+
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
       const t0 = this.now();
@@ -174,7 +201,7 @@ export class ProviderExecutor {
         if (options?.onAttempt) {
           await options.onAttempt({
             providerId,
-            operation: attempt > 0 ? 'RETRY' : isFallback ? 'FALLBACK' : operation,
+            operation: attemptOperation,
             units,
             isRetry: attempt > 0,
             isFallback,
@@ -194,7 +221,7 @@ export class ProviderExecutor {
         if (options?.onAttempt) {
           await options.onAttempt({
             providerId,
-            operation: attempt > 0 ? 'RETRY' : isFallback ? 'FALLBACK' : operation,
+            operation: attemptOperation,
             units,
             isRetry: attempt > 0,
             isFallback,

@@ -17,6 +17,69 @@ import { isInsideTurkeyPolygon } from './turkey-coverage';
 
 export type Bbox = [number, number, number, number];
 
+export const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+export const DEFAULT_VALHALLA_GATEWAY_CANDIDATES = [
+  'http://127.0.0.1:8077',
+  'http://127.0.0.1:18077',
+] as const;
+
+export function resolveLoopbackGatewayCandidates(
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const explicitRaw = [env.VALHALLA_GATEWAY_URL, env.CUSTOM_ROUTING_BASE_URL].filter(
+    (v): v is string => Boolean(v && v.trim()),
+  );
+  const rawList = explicitRaw.length > 0 ? explicitRaw : [...DEFAULT_VALHALLA_GATEWAY_CANDIDATES];
+  const valid: string[] = [];
+  for (const raw of rawList) {
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      if (!ALLOWED_LOOPBACK_HOSTS.has(parsed.hostname)) continue;
+      if (!valid.includes(parsed.origin)) valid.push(parsed.origin);
+    } catch {
+      continue;
+    }
+  }
+  return valid;
+}
+
+export interface HealthyLoopbackGateway {
+  baseUrl: string;
+  health: Record<string, unknown>;
+}
+
+export async function findHealthyLoopbackGateway(
+  options?: {
+    env?: Record<string, string | undefined>;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+  },
+): Promise<HealthyLoopbackGateway | null> {
+  const candidates = resolveLoopbackGatewayCandidates(options?.env);
+  if (candidates.length === 0) return null;
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const timeoutMs = options?.timeoutMs ?? 2500;
+
+  for (const baseUrl of candidates) {
+    try {
+      const res = await fetchFn(`${baseUrl}/health`, {
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) continue;
+      const health = (await res.json()) as Record<string, unknown>;
+      if (health && health.localTilesReady === true) {
+        return { baseUrl, health };
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 export const DEMO_SESSION_COOKIE_NAME = 'freightos_demo_route_sid';
 export const SESSION_DAILY_BUDGET = 250;
 export const GLOBAL_DAILY_BUDGET = 5000;

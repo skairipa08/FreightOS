@@ -1320,3 +1320,14 @@ Base 0fcc919c. Unique feasible partial geometry is checked independently of reco
   - **Dokümantasyon & UI kapsam uyumu:** `DuzceSakaryaDemo.tsx`, `corridor-network.tsx` (`Adana → Trabzon`), `site-header.tsx`, `README.md`, `AGENTS.md`, `docs/REAL_MAP_STANDARD.md` yalnızca Türkiye kapsamına hizalandı.
 - **Doğrulama:** `check:real-map` (`0`), `web build` PASS, `typecheck` `12/12`, `lint` `0` hata, `test-routing-demo-policy.mjs` `5/5`, `test-map-security.mjs` `5/5`, `test-geocoding-contracts.mjs` `11/11`, 9 canlı TR koridoru + `solo 18t` + `422 OUTSIDE_COVERAGE` + Tailscale HTTPS `:8443` `return-compare` (`200 LIVE_PROVIDER`, `allLegsVerified: true`), `verify-demo-workflows.mjs` `8/8`, `verify-cross-browser-cwv.mjs` `21/21` (`CLS ≤ 0.0351`), Playwright `map-demo.spec.ts` + `routing.spec.ts` `7/7`.
 - **Açık sınırlılıklar / birleştirme öncesi koşullar:** PR #92 (`b1b0886`) bağımlılığı, bağımsız insan incelemesi, fiziksel iOS/iPad testi (çalıştırılmadı), ticari canlı sağlayıcılar (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo ticari onayı). Üretim kapısı: **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+### 2026-12-31T02:20:00+03:00 · Antigravity · MAIN-MERGE-01 (3/3) · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `a713176`, taban PR #92 `b1b0886`). Kapsam: **yalnızca Türkiye (`TR-ONLY-01`)**.
+- **Kapatılan 4 Codex inceleme bulgusu:**
+  1. `PRRT_kwDOWL52rc7KqVpu` (`providerId`): `/api/routing/demo` `geocode` yanıtı `providerUsed` yerine `providerId: 'CUSTOM'` döndürür ve `geocodeResponseSchema.parse(...)` ile doğrulanır.
+  2. `PRRT_kwDOWL52rc7KqVpx` (Varsayılan port `8077`): `resolveLoopbackGatewayCandidates()` / `findHealthyLoopbackGateway()` varsayılan olarak `8077` → `18077` problar (explicit env fallback yapmaz, non-loopback reddeder).
+  3. `PRRT_kwDOWL52rc7KqVp1` (Deneme öncesi atomik kota): `ProviderExecutor.executeWithResilience()` içine `beforeAttempt` eklendi; `TruckRoutingEngine` tüm geocode/route/return-compare denemelerinde ve `WEATHER_BATCH` öncesinde kotayı atomik olarak uygular (`budget=1, maxRetries=2` → tam `1` çağrı, `1` birim kullanım).
+  4. `PRRT_kwDOWL52rc7KqVp6` (Paylaşılan çekirdek): `apps/web/src/app/api/_lib/demo-routing-core.ts` oluşturuldu; `/api/map-routing/demo` doğrudan `/truck-routes` / `callValhallaLeg()` çağrılarından arındırılarak `TruckRoutingEngine`, `CustomRoutingAdapter`, `AtomicDemoQuotaCoordinator` ve provenance doğrulama çekirdeğine bağlandı.
+- **Birleştirme engeli:** PR #92 (`b1b0886`) `reviewDecision: REVIEW_REQUIRED` durumunda; PR #92 ve PR #94 için bağımsız insan onayı olmadan birleştirme yapılmayacak. Üretim kapısı: **NO-GO**.
