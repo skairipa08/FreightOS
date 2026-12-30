@@ -48,7 +48,7 @@ async function main() {
         console.log(`PASS: ${name}`);
       } catch (err) {
         report.steps.push({ name, ok: false, durationMs: Date.now() - start, error: err instanceof Error ? err.message : String(err) });
-        console.error(`FAIL: ${name}:`, err instanceof Error ? err.message : err);
+        console.error('FAIL:', name, err instanceof Error ? err.message : err);
       }
     };
 
