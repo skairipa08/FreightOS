@@ -255,6 +255,27 @@ describe('PR-05 Integration (Driver Portal, SMS Metering, Excel Import, Async ZI
     await assert.rejects(() => driverPortal.getSessionState(driverReq));
   });
 
+  it('imports freight once after a clean preview and rejects cross-tenant commit', async t => {
+    const owner = makeReq(orgAId, userAId, 'OWNER');
+    const row = { originCity: 'Bursa', originCountry: 'TR', destinationCity: 'Berlin', destinationCountry: 'DE',
+      cargo: 'Textiles', pickupDate: '2027-01-15', weightKg: 12000, rateAmount: '2200,50', currency: 'EUR' };
+    const xlsx = await buildXlsxBuffer('Yukler', Object.keys(row).map(key => ({ key, header: key })),
+      [row, row, { ...row, weightKg: -1 }, { ...row, cargo: 'Machine' }]);
+    t.mock.method(UnconfiguredMalwareScanner.prototype, 'scan', async () => ({
+      scanStatus: 'CLEAN', quarantined: false, detail: 'Synthetic import', scannedAt: new Date(),
+    }));
+    const preview = await portability.previewImport(owner, { dataset: 'FREIGHT', fileName: 'loads.xlsx',
+      base64Content: xlsx.toString('base64'), idempotencyKey: randomUUID() });
+    assert.equal(preview.validRows, 2);
+    assert.equal(preview.duplicateRows, 1);
+    await assert.rejects(() => portability.commitImport(makeReq(orgBId, userBId, 'OWNER'), preview.id), { status: 404 });
+    assert.equal((await portability.commitImport(owner, preview.id)).committedRows, 2);
+    await portability.commitImport(owner, preview.id);
+    const rows = await prisma.freightListing.findMany({ where: { organizationId: orgAId, cargo: { in: ['Textiles', 'Machine'] } } });
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every(r => r.distanceKm === null && r.rateAmount.toFixed(2) === '2200.50'));
+  });
+
   it('previews Excel import with dedupe/errors, commits explicitly, and builds tenant-isolated async ZIP export', async t => {
     const reqA = makeReq(orgAId, userAId, 'OWNER');
     const reqB = makeReq(orgBId, userBId, 'OWNER');

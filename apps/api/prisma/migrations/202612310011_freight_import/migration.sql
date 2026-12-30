@@ -1,0 +1,1 @@
+ALTER TYPE "ImportDatasetKind" ADD VALUE 'FREIGHT' AFTER 'TRIPS';

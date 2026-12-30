@@ -2410,6 +2410,7 @@ enum ImportDatasetKind {
   VEHICLES
   DRIVERS
   TRIPS
+  FREIGHT
   CUSTOMERS
   FINANCE
 }
