@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -14,6 +15,14 @@ async function main() {
   const report = {
     baseUrl: BASE,
     capturedAt: new Date().toISOString(),
+    existingE2ECoverage: [
+      'tests/e2e/workspace.spec.ts (mobile quote, counter-offer, booking, trip assignment, 3-step load creation, isolation, reset)',
+      'tests/e2e/matching.spec.ts (smart matching, return loads, Gantt planning)',
+      'tests/e2e/routing.spec.ts (truck-aware routing, alternatives, tolls, CPIE transfer, ambiguity)',
+      'tests/e2e/documents.spec.ts (archive, quarantine, OCR review, CMR/e-CMR, 390px ePOD, reconciliation)',
+      'tests/e2e/cpie-presets.spec.ts (P1-P8 presets, live recalculation, missing toll, loss-making)',
+      'tests/e2e/pilot-readiness.spec.ts (pilot decision flow, 390px ePOD)',
+    ],
     steps: [],
     consoleErrors: [],
     pageErrors: [],
@@ -45,104 +54,162 @@ async function main() {
       try {
         const details = await fn();
         report.steps.push({ name, ok: true, durationMs: Date.now() - start, ...(details || {}) });
-        console.log(`PASS: ${name}`);
+        console.log('PASS:', name);
       } catch (err) {
         report.steps.push({ name, ok: false, durationMs: Date.now() - start, error: err instanceof Error ? err.message : String(err) });
         console.error('FAIL:', name, err instanceof Error ? err.message : err);
       }
     };
 
-    // 1. Homepage video + hero map + TR/EN/DE check
-    await record('home-video-and-hero-map', async () => {
+    // 1. Homepage video + single deduplicated route request + hero map
+    await record('home-video-and-dedup-route-map', async () => {
+      let routePosts = 0;
+      const listener = r => {
+        if (r.url().includes('/api/map-routing/demo') && r.request().method() === 'POST') routePosts += 1;
+      };
+      page.on('response', listener);
       await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await page.waitForSelector('canvas', { timeout: 20000 });
-      await page.waitForTimeout(2500);
+      await page.waitForTimeout(3000);
+      page.off('response', listener);
       const videoInfo = await page.evaluate(() => {
         const v = document.querySelector('video.fi-hero-video');
         return v ? { hasSrc: v.querySelectorAll('source').length, muted: v.muted, loop: v.loop, poster: v.getAttribute('poster') } : null;
       });
-      if (!videoInfo || videoInfo.hasSrc < 2 || !videoInfo.muted) throw new Error(`Invalid hero video: ${JSON.stringify(videoInfo)}`);
+      assert.ok(videoInfo && videoInfo.hasSrc >= 2 && videoInfo.muted, 'Hero video missing or invalid');
+      assert.ok(pmtiles206 >= 1, 'Expected real PMTiles 206 responses on homepage');
+      assert.ok(routePosts <= 1, `Expected deduplicated route POST <= 1, got ${routePosts}`);
       await page.screenshot({ path: resolve(SHOT_DIR, '01-home-with-video.png') });
-      return { videoInfo, canvasCount: await page.locator('canvas').count(), pmtiles206 };
+      return { videoInfo, pmtiles206, routePosts };
     });
 
-    // 2. Carrier demo sections
-    for (const section of ['overview', 'fleet', 'drivers', 'freight', 'trips', 'planning', 'documents', 'finance', 'cpie', 'marketplace', 'bids', 'jobs', 'messages', 'notifications']) {
-      await record(`carrier-section-${section}`, async () => {
-        await page.goto(`${BASE}/app/${section}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-        await page.waitForTimeout(2200);
-        const info = await page.evaluate(() => ({
-          overflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
-          canvasCount: document.querySelectorAll('canvas').length,
-          textLen: document.body.innerText.trim().length,
-          hasH1OrH2: Boolean(document.querySelector('h1, h2')),
-        }));
-        if (info.textLen < 80 || !info.hasH1OrH2) throw new Error(`Empty section: ${JSON.stringify(info)}`);
-        if (section === 'overview' || section === 'finance' || section === 'cpie' || section === 'fleet') {
-          await page.screenshot({ path: resolve(SHOT_DIR, `carrier-${section}.png`) });
-        }
-        return info;
-      });
-    }
+    // 2. Fleet mutation & reload persistence (Add real vehicle -> verify -> reload -> verify still there)
+    await record('fleet-create-vehicle-persists', async () => {
+      await page.goto(`${BASE}/app/fleet`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(1800);
+      const addBtn = page.getByRole('button', { name: /Yeni araç|Araç ekle|Add vehicle|Neues Fahrzeug/i }).first();
+      await addBtn.click();
+      await page.waitForTimeout(350);
+      const dialog = page.getByRole('dialog');
+      await dialog.locator('input[name="plate"]').fill('34 QA 2026');
+      await dialog.locator('input[name="plateCountry"]').fill('TR');
+      await dialog.locator('input[name="make"]').fill('Volvo');
+      await dialog.locator('input[name="model"]').fill('FH 500');
+      const submitBtn = dialog.locator('button[type="submit"]').first();
+      await submitBtn.click();
+      await page.waitForTimeout(1000);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(1800);
+      const text = await page.locator('body').innerText();
+      assert.ok(text.includes('34 QA 2026'), 'Created vehicle did not persist across reload');
+      return { persistedVehicle: '34 QA 2026' };
+    });
 
-    // 3. /app/routes interactive route calculation!
-    await record('carrier-routes-interactive-calc', async () => {
+    // 3. CPIE live scenario switching changes actual computed numbers (Tam maliyet -> Eksik geçiş -> Zararlı navlun)
+    await record('cpie-live-scenario-mutations', async () => {
+      await page.goto(`${BASE}/app/cpie`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(1800);
+      const before = await page.locator('main, .private-content, body').first().innerText();
+      await page.getByRole('button', { name: /Eksik geçiş gideri|Missing toll/i }).click();
+      await page.waitForTimeout(400);
+      const missingText = await page.locator('main, .private-content, body').first().innerText();
+      assert.notEqual(missingText, before, 'CPIE missing-toll scenario did not change UI');
+      await page.getByRole('button', { name: /Zararlı navlun|Loss-making/i }).click();
+      await page.waitForTimeout(400);
+      const lossText = await page.locator('main, .private-content, body').first().innerText();
+      assert.ok(lossText.includes('-') || /zarar|loss/i.test(lossText), 'CPIE loss-making scenario did not show negative profit/loss');
+      await page.screenshot({ path: resolve(SHOT_DIR, 'carrier-cpie-loss.png') });
+      return { changedOnMissing: true, showedLoss: true };
+    });
+
+    // 4. Finance tab switching + reconciliation view
+    await record('finance-tabs-and-reconciliation', async () => {
+      await page.goto(`${BASE}/app/finance`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(1800);
+      const tabRev = page.getByRole('button', { name: /^Gelirler$|^Income$|^Einnahmen$/i }).first();
+      await tabRev.click();
+      await page.waitForTimeout(500);
+      const revText = await page.locator('main, .private-content, body').first().innerText();
+      const tabScenario = page.getByRole('button', { name: /Senaryo analizi|Scenario/i }).first();
+      await tabScenario.click();
+      await page.waitForTimeout(500);
+      const scenarioText = await page.locator('main, .private-content, body').first().innerText();
+      assert.notEqual(scenarioText, revText, 'Finance tab switch did not update content');
+      return { tabsSwitched: true };
+    });
+
+    // 5. Documents Hub WAI-ARIA tablist keyboard navigation (CMR / Disputes / Archive)
+    await record('documents-keyboard-tablist-navigation', async () => {
+      await page.goto(`${BASE}/app/documents`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(1800);
+      const firstTab = page.getByRole('tab').first();
+      await firstTab.focus();
+      const initialLabel = await firstTab.innerText();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(300);
+      const selectedTab = page.locator('[role="tab"][aria-selected="true"]').first();
+      const nextLabel = await selectedTab.innerText();
+      assert.notEqual(nextLabel, initialLabel, 'ArrowRight did not move active tab');
+      return { initialLabel, nextLabel };
+    });
+
+    // 6. Routing workspace R1 interactive calculation + real PMTiles basemap + transfer button
+    await record('routes-interactive-calc-and-map', async () => {
       const before206 = pmtiles206;
       await page.goto(`${BASE}/app/routes`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await page.waitForTimeout(2000);
-      // Expand <details> preset drawer if collapsed, pick R1 (İstanbul -> Bursa), then submit calculation
-      const summary = page.locator('details summary').filter({ hasText: /Hazır rota senaryoları|Quick routing demo presets|Routen-Demoprofile/i }).first();
-      if (await summary.count()) {
-        await summary.click();
-        await page.waitForTimeout(300);
-      }
-      const presetBtn = page.locator('button:has-text("R1")').first();
-      if (await presetBtn.count()) {
-        await presetBtn.click();
-        await page.waitForTimeout(500);
-      }
-      const submitBtn = page.locator('form button[type="submit"]').first();
-      if (await submitBtn.count()) {
-        await submitBtn.click();
-        await page.waitForTimeout(4500);
-      }
+      await page.waitForTimeout(1500);
+      const summary = page.locator('details summary').filter({ hasText: /Hazır rota senaryoları|Quick routing demo presets/i }).first();
+      await summary.click();
+      await page.waitForTimeout(250);
+      await page.locator('button:has-text("R1")').first().click();
+      await page.waitForTimeout(350);
+      await page.locator('form button[type="submit"]').first().click();
+      await page.waitForSelector('.route-map-panel canvas', { timeout: 15000 });
+      await page.waitForTimeout(2500);
       const info = await page.evaluate(() => ({
-        canvasCount: document.querySelectorAll('canvas').length,
-        hasRouteMapPanel: Boolean(document.querySelector('.route-map-panel')),
-        hasAltCards: document.querySelectorAll('.route-alt-card, .route-alternatives-list button').length,
-        textSnippet: document.body.innerText.slice(0, 260),
+        canvasCount: document.querySelectorAll('.route-map-panel canvas').length,
+        hasAlt: Boolean(document.querySelector('.route-alternatives-list')),
       }));
+      assert.ok(info.canvasCount >= 1 && info.hasAlt, 'Route map canvas or alternatives missing');
+      assert.ok(pmtiles206 - before206 >= 1, 'Expected real PMTiles 206 tiles inside /app/routes');
       await page.screenshot({ path: resolve(SHOT_DIR, 'carrier-routes-calculated.png') });
       return { ...info, pmtiles206Delta: pmtiles206 - before206 };
     });
 
-    // 4. Switch role -> Shipper & verify isolation
-    await record('role-switch-shipper-isolation', async () => {
-      await page.goto(`${BASE}/app/overview`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await page.waitForTimeout(1800);
+    // 7. Marketplace + Shipper role isolation + verify carrier-only routes blocked
+    await record('shipper-role-switch-and-isolation', async () => {
+      await page.goto(`${BASE}/app/marketplace`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(1500);
+      const carrierMarket = await page.locator('body').innerText();
+      assert.ok(carrierMarket.length > 200, 'Carrier marketplace empty');
       const roleSelect = page.locator('select').filter({ has: page.locator('option[value="shipper"]') }).first();
       await roleSelect.selectOption('shipper');
-      await page.waitForTimeout(1500);
-      // Try opening carrier-only /app/finance -> should fall back to overview
-      await page.goto(`${BASE}/app/finance`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await page.waitForTimeout(1200);
-      const bodyText = await page.locator('body').innerText();
-      const isolated = !bodyText.includes('CPIE Hesaplayıcı') && (await roleSelect.inputValue()) === 'shipper';
-      if (!isolated) throw new Error('Shipper role isolation check failed');
-      await page.screenshot({ path: resolve(SHOT_DIR, 'shipper-overview.png') });
-      return { isolated, role: await roleSelect.inputValue() };
+      await page.goto(`${BASE}/app/finance`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(1000);
+      const shipperFinanceAttempt = await page.locator('body').innerText();
+      assert.ok(!shipperFinanceAttempt.includes('Gider dökümü'), 'Shipper saw carrier-only finance view');
+      assert.equal(await roleSelect.inputValue(), 'shipper', 'Role did not stay shipper');
+      return { isolated: true };
     });
 
-    // 5. Demo reset
-    await record('demo-reset-restores-state', async () => {
+    // 8. Demo reset clears persisted mutation (34 QA 2026 MUST be gone!)
+    await record('demo-reset-clears-persisted-vehicle', async () => {
       const resetBtn = page.getByRole('button', { name: /Demoyu sıfırla|Reset demo|Demo zurücksetzen/i });
       await resetBtn.click();
-      await page.waitForTimeout(400);
-      const confirmDialog = page.locator('.confirm-dialog');
-      await confirmDialog.getByRole('button', { name: /Demoyu sıfırla|Reset demo|Demo zurücksetzen/i }).click();
+      await page.waitForTimeout(350);
+      const dialog = page.locator('.confirm-dialog');
+      await dialog.getByRole('button', { name: /Demoyu sıfırla|Reset demo|Demo zurücksetzen/i }).click();
       await page.waitForTimeout(1200);
-      const toast = await page.locator('.private-toast').innerText().catch(() => '');
-      return { toast };
+      // Switch back to carrier and verify 34 QA 2026 is completely gone
+      const roleSelect = page.locator('select').filter({ has: page.locator('option[value="carrier"]') }).first();
+      await roleSelect.selectOption('carrier');
+      await page.waitForTimeout(1000);
+      await page.goto(`${BASE}/app/fleet`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.waitForTimeout(1500);
+      const fleetAfterReset = await page.locator('body').innerText();
+      assert.ok(!fleetAfterReset.includes('34 QA 2026'), 'Persisted vehicle survived demo reset');
+      return { clearedVehicle: true };
     });
 
     await ctx.close();

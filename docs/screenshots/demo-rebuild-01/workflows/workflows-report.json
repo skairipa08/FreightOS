@@ -1,168 +1,73 @@
 {
   "baseUrl": "http://127.0.0.1:3200",
-  "capturedAt": "2026-12-30T06:54:09.444Z",
+  "capturedAt": "2026-12-30T07:57:15.139Z",
+  "existingE2ECoverage": [
+    "tests/e2e/workspace.spec.ts (mobile quote, counter-offer, booking, trip assignment, 3-step load creation, isolation, reset)",
+    "tests/e2e/matching.spec.ts (smart matching, return loads, Gantt planning)",
+    "tests/e2e/routing.spec.ts (truck-aware routing, alternatives, tolls, CPIE transfer, ambiguity)",
+    "tests/e2e/documents.spec.ts (archive, quarantine, OCR review, CMR/e-CMR, 390px ePOD, reconciliation)",
+    "tests/e2e/cpie-presets.spec.ts (P1-P8 presets, live recalculation, missing toll, loss-making)",
+    "tests/e2e/pilot-readiness.spec.ts (pilot decision flow, 390px ePOD)"
+  ],
   "steps": [
     {
-      "name": "home-video-and-hero-map",
+      "name": "home-video-and-dedup-route-map",
       "ok": true,
-      "durationMs": 5692,
+      "durationMs": 7141,
       "videoInfo": {
         "hasSrc": 2,
         "muted": true,
         "loop": true,
         "poster": "/visuals/highway-aerial-poster.webp"
       },
-      "canvasCount": 2,
-      "pmtiles206": 12
+      "pmtiles206": 14,
+      "routePosts": 1
     },
     {
-      "name": "carrier-section-overview",
+      "name": "fleet-create-vehicle-persists",
       "ok": true,
-      "durationMs": 2558,
-      "overflowPx": 0,
+      "durationMs": 6261,
+      "persistedVehicle": "34 QA 2026"
+    },
+    {
+      "name": "cpie-live-scenario-mutations",
+      "ok": true,
+      "durationMs": 2956,
+      "changedOnMissing": true,
+      "showedLoss": true
+    },
+    {
+      "name": "finance-tabs-and-reconciliation",
+      "ok": true,
+      "durationMs": 2983,
+      "tabsSwitched": true
+    },
+    {
+      "name": "documents-keyboard-tablist-navigation",
+      "ok": true,
+      "durationMs": 2285,
+      "initialLabel": "Belge Arşivi & OCR",
+      "nextLabel": "Dijital CMR / e-CMR"
+    },
+    {
+      "name": "routes-interactive-calc-and-map",
+      "ok": true,
+      "durationMs": 5226,
       "canvasCount": 1,
-      "textLen": 2280,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-fleet",
-      "ok": true,
-      "durationMs": 2437,
-      "overflowPx": 0,
-      "canvasCount": 1,
-      "textLen": 2946,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-drivers",
-      "ok": true,
-      "durationMs": 2282,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 1256,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-freight",
-      "ok": true,
-      "durationMs": 2306,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 1520,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-trips",
-      "ok": true,
-      "durationMs": 2384,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 1199,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-planning",
-      "ok": true,
-      "durationMs": 2327,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 1904,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-documents",
-      "ok": true,
-      "durationMs": 2298,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 1927,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-finance",
-      "ok": true,
-      "durationMs": 2406,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 1226,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-cpie",
-      "ok": true,
-      "durationMs": 2381,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 3459,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-marketplace",
-      "ok": true,
-      "durationMs": 2313,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 4015,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-bids",
-      "ok": true,
-      "durationMs": 2327,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 599,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-jobs",
-      "ok": true,
-      "durationMs": 2296,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 1448,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-messages",
-      "ok": true,
-      "durationMs": 2288,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 593,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-section-notifications",
-      "ok": true,
-      "durationMs": 2289,
-      "overflowPx": 0,
-      "canvasCount": 0,
-      "textLen": 492,
-      "hasH1OrH2": true
-    },
-    {
-      "name": "carrier-routes-interactive-calc",
-      "ok": true,
-      "durationMs": 7799,
-      "canvasCount": 1,
-      "hasRouteMapPanel": true,
-      "hasAltCards": 5,
-      "textSnippet": "F\n.\nFREIGHTOS\nM\nMarmara Atlas Transport\nAçık demo\n\nGenel\n\nGenel bakış\nSefer Karar Merkezi\n\nTicaret\n\nPazaryeri\nTeklifler\nTaşıma işleri\n\nOperasyon\n\nYük kayıtları\nFilo\nSürücüler\nSeferler\nPlanlama\nRota ve Toll\nBelgeler & CMR\n\nFinans\n\nFinans\nCPIE\n\nİletişim\n\nMesajla",
+      "hasAlt": true,
       "pmtiles206Delta": 6
     },
     {
-      "name": "role-switch-shipper-isolation",
+      "name": "shipper-role-switch-and-isolation",
       "ok": true,
-      "durationMs": 4897,
-      "isolated": true,
-      "role": "shipper"
+      "durationMs": 4040,
+      "isolated": true
     },
     {
-      "name": "demo-reset-restores-state",
+      "name": "demo-reset-clears-persisted-vehicle",
       "ok": true,
-      "durationMs": 1713,
-      "toast": "Demo başlangıç verileri geri yüklendi."
+      "durationMs": 4478,
+      "clearedVehicle": true
     }
   ],
   "consoleErrors": [],

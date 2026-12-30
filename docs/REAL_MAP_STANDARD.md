@@ -51,11 +51,21 @@ Fixture/test geometrileri yalnızca otomatik test dosyaları altında (`tests/`,
 ## 5. Veri Depolama, Geokodlama ve Güncelleme Standartları
 
 - Büyük coğrafi artefaktlar (`.osm.pbf`, `.pmtiles`, Valhalla `tiles/`, `tolls.sqlite`, `geocoding.sqlite`) **Git dışında** saklanır ve ortam değişkenleriyle yapılandırılır (`MAP_TILES_DATA_DIR`, `VALHALLA_DATA_DIR`, `GEOCODING_DB_PATH`).
-- **Self-hosted OSM Geokodlama (FTS5):** `infrastructure/geocoding/build_geocoding_index.py` Geofabrik Türkiye ve Bulgaristan `.osm.pbf` dosyalarından `471.913` kayıtlık (TR: `82.916` yerleşim, `180.000` cadde/sokak, `113.135` adres, `20.516` POI; BG: `9.618` yerleşim, `46.886` cadde/sokak, `14.722` adres, `4.120` POI) salt okunur SQLite FTS5 + 0.05° uzamsal ızgara dizini üretir (`155,7 MiB`, `node:sqlite`).
+- **Ölçülen Aktif Kapsam (TR + BG, `bbox [22.3, 35.8, 44.9, 44.3]`):**
+  - Vektör Altlık (`tr-bg-omt-809e1980`): `turkey-bulgaria.pmtiles` — **`967,40 MiB`**, `581.197` tile (`z0–z14`, OpenMapTiles şeması, Planetiler 0.12.0, `421 sn` derleme, `previous.json` ile `turkey-omt-a1a01197`'ye geri alınabilir).
+  - Yönlendirme Grafiği (`tr-bg-a1a01197-b21b0cb7`): **`1.328,0 MiB`**, `2.191` tile, `5.513.272` düğüm, `14.715.848` yönlü kenar, `1.650 sn` derleme (`previous.json` ile `turkey-probe-a1a01197`'ye geri alınabilir).
+  - Geokodlama Dizini (`geocoding.sqlite`): **`155,7 MiB`**, `471.913` kayıt (TR: `82.916` yerleşim, `180.000` cadde/sokak, `113.135` adres, `20.516` POI; BG: `9.618` yerleşim, `46.886` cadde/sokak, `14.722` adres, `4.120` POI).
+- **Genişletilmiş Avrupa (EU) Depolama / Donanım Kısıtları (Ölçüm Bazlı Tahmin):**
+  - Mevcut yerel ana makine: `15,2 GB` RAM (`Docker WSL2 3,83 GiB`), `D:` üzerinde ~`50 GiB` boş alan.
+  - Tüm Avrupa Geofabrik (`europe-latest.osm.pbf`): ham PBF ~`31–35 GiB`, PMTiles (`z0–z14`) ~`45–60 GiB`, Valhalla tile'ları ~`35–55 GiB` (derleme için ≥`16–32 GiB` RAM ve ≥`180 GiB` SSD gerekir). Bu nedenle geniş Avrupa koridorları bu yerel makinede derlenmemiştir (`HARDWARE_STORAGE_CONSTRAINED`).
+- **Ters Geokodlama ve Bilinen Dizin Sınırları:**
+  - Ters arama önce öncelik değil **gerçek uzamsal mesafeye göre** SQLite içinde sıralanır ve hassasiyet eşiklerini zorlar (`address ≤ 0,5 km`, `street ≤ 2,0 km`, `poi ≤ 5,0 km`, `settlement ≤ 80,0 km`). Yalnızca `TR` ve `BG` ülke kodları desteklenir (`400 UNSUPPORTED_COUNTRY`).
+  - Bulgaristan yerleşimleri birincil OSM Kiril (`София`, `Пловдив`) adlarıyla dizinlenmiştir; Latin transliterasyon (`Sofia`, `Plovdiv`) şu an yalnızca eşleşen POI/adres kayıtlarında döner. Kırsal/sanayi sokak adresleri OSM katkılarıyla sınırlıdır ve sertifikalı kapı numarası doğrulaması yerine geçmez.
+- **Kapsam Kesişimi Kuralı:** `POST /api/map-routing/demo`, her isteği hem aktif PMTiles `coverageBbox` hem de aktif Valhalla `coverageBbox` kesişimiyle doğrular; kapsam dışı bir nokta `422 BASEMAP_COVERAGE_MISMATCH` veya `422 ROUTING_COVERAGE_MISMATCH` ile reddedilir (kapsanmayan coğrafya üzerinde asla rota çizilmez).
 - Her veri seti `manifest.json` içinde kaynak URL, MD5, SHA-256, bbox, min/max zoom, derleme zamanı ve bilinen kısıtları taşır.
-- Aktivasyon atomik `active.json` / `previous.json` işaretçileriyle yapılır ve `rollback` desteklenir.
 - Güncelleme ve kurtarma adımları:
-  - Vektör altlık: `infrastructure/map-tiles/README.md` (`build_vector_tiles.py`)
-  - Yönlendirme grafiği: `infrastructure/valhalla/README.md` (`build_dataset.py`, `turkey` ve `turkey_bulgaria` bölgeleri)
+  - Vektör altlık: `infrastructure/map-tiles/README.md` (`build_vector_tiles.py`, `turkey` ve `turkey-bulgaria`)
+  - Yönlendirme grafiği: `infrastructure/valhalla/README.md` (`build_dataset.py`, `turkey` ve `turkey_bulgaria`)
   - Geokodlama dizini: `infrastructure/geocoding/build_geocoding_index.py`
   - Başlatma ve sağlık doğrulama: `START_FREIGHTOS.cmd` / `infrastructure/windows-dev.ps1` (`/api/map-tiles/health`, `/api/map-geocoding?mode=health`, `http://127.0.0.1:18077/health`)
+  - İzole Tailscale HTTPS önizleme: `https://desktop-n7hg9id.taila343e5.ts.net:8443 -> http://127.0.0.1:3200` (mevcut `443 -> 3000` kuralından bağımsızdır; `MAP_TRUST_PROXY=true` yalnızca izole Tailnet loopback proxy arkasında etkindir).

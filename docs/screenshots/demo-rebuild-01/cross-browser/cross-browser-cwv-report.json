@@ -1,6 +1,6 @@
 {
   "baseUrl": "http://127.0.0.1:3200",
-  "capturedAt": "2026-12-30T06:56:19.896Z",
+  "capturedAt": "2026-12-30T08:00:09.533Z",
   "engines": [
     {
       "engine": "chromium",
@@ -74,6 +74,9 @@
       "overflowPx": 0,
       "canvasCount": 1,
       "errorAlerts": [],
+      "pmtiles206": 6,
+      "route200": 1,
+      "route429": 0,
       "ok": true
     },
     {
@@ -148,6 +151,9 @@
       "overflowPx": 0,
       "canvasCount": 1,
       "errorAlerts": [],
+      "pmtiles206": 6,
+      "route200": 1,
+      "route429": 0,
       "ok": true
     },
     {
@@ -221,9 +227,10 @@
       "viewport": "map-demo-1024x768",
       "overflowPx": 0,
       "canvasCount": 1,
-      "errorAlerts": [
-        "RATE_LIMITED"
-      ],
+      "errorAlerts": [],
+      "pmtiles206": 6,
+      "route200": 1,
+      "route429": 0,
       "ok": true
     }
   ],
@@ -232,48 +239,48 @@
       "label": "home-desktop",
       "path": "/",
       "viewport": "1440x900",
-      "ttfbMs": 9,
-      "dclMs": 259,
-      "loadMs": 414,
-      "fcpMs": 484,
-      "lcpMs": 484,
-      "cls": 0.0389,
+      "ttfbMs": 8,
+      "dclMs": 223,
+      "loadMs": 340,
+      "fcpMs": 492,
+      "lcpMs": 492,
+      "cls": 0.0041,
       "jsTransferKb": 670
     },
     {
       "label": "home-mobile",
       "path": "/",
       "viewport": "390x844",
-      "ttfbMs": 12,
-      "dclMs": 375,
-      "loadMs": 600,
-      "fcpMs": 336,
-      "lcpMs": 336,
-      "cls": 0.0001,
+      "ttfbMs": 13,
+      "dclMs": 225,
+      "loadMs": 502,
+      "fcpMs": 256,
+      "lcpMs": 256,
+      "cls": 0.0018,
       "jsTransferKb": 670
     },
     {
       "label": "map-demo-desktop",
       "path": "/map-demo",
       "viewport": "1440x900",
-      "ttfbMs": 9,
-      "dclMs": 42,
-      "loadMs": 125,
-      "fcpMs": 356,
-      "lcpMs": 356,
-      "cls": 0.6402,
-      "jsTransferKb": 626
+      "ttfbMs": 7,
+      "dclMs": 74,
+      "loadMs": 123,
+      "fcpMs": 84,
+      "lcpMs": 84,
+      "cls": 0.0837,
+      "jsTransferKb": 627
     },
     {
       "label": "app-overview-desktop",
       "path": "/app/overview",
       "viewport": "1440x900",
-      "ttfbMs": 8,
-      "dclMs": 46,
-      "loadMs": 248,
-      "fcpMs": 140,
-      "lcpMs": 752,
-      "cls": 0.439,
+      "ttfbMs": 70,
+      "dclMs": 114,
+      "loadMs": 153,
+      "fcpMs": 472,
+      "lcpMs": 1164,
+      "cls": 0.0016,
       "jsTransferKb": 1113
     }
   ]

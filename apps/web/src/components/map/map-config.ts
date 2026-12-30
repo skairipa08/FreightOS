@@ -51,6 +51,10 @@ export const MAP_CONFIG = {
     [25.5, 35.8],
     [44.9, 42.2],
   ] as [LngLat, LngLat],
+  trBgBounds: [
+    [22.3, 35.8],
+    [44.9, 44.3],
+  ] as [LngLat, LngLat],
   defaultCenter: [30.78, 40.80] as LngLat,
   defaultZoom: 9.8,
   pitch3D: 58,
@@ -62,6 +66,9 @@ export const MAP_CONFIG = {
 
 export const TURKEY_CITY_PRESETS: Record<string, MapViewportPreset> = {
   turkey: { id: 'turkey', center: [35.15, 39.05], zoom: 5.7, pitch: 0, bearing: 0 },
+  trbg: { id: 'trbg', center: [33.5, 39.8], zoom: 5.1, pitch: 0, bearing: 0 },
+  sofia: { id: 'sofia', center: [23.321868, 42.697708], zoom: 12.6, pitch: 45, bearing: 0 },
+  plovdiv: { id: 'plovdiv', center: [24.74529, 42.135408], zoom: 12.6, pitch: 45, bearing: 0 },
   istanbul: { id: 'istanbul', center: [28.975872, 41.006381], zoom: 12.6, pitch: 45, bearing: -12 },
   ankara: { id: 'ankara', center: [32.85411, 39.92077], zoom: 12.6, pitch: 45, bearing: 0 },
   izmir: { id: 'izmir', center: [27.142826, 38.423734], zoom: 12.6, pitch: 45, bearing: 10 },

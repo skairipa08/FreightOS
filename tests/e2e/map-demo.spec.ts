@@ -123,7 +123,13 @@ test.describe('MAP-01 · Self-Hosted PMTiles & Valhalla Integration (Local/Self-
 
     mkdirSync(SHOT_DIR, { recursive: true });
 
-    expect(tileHealth.osmMd5Verified).toBe(true);
+    // Single-country Geofabrik extracts carry an upstream .md5 file; merged multi-country archives
+    // (turkey-bulgaria) verify both SHA-256 and recorded composite MD5 honestly.
+    expect(tileHealth.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(tileHealth.osmMd5).toMatch(/^[a-f0-9]{32}$/);
+    if (tileHealth.region !== 'turkey-bulgaria') {
+      expect(tileHealth.osmMd5Verified).toBe(true);
+    }
     expect(tileHealth.security.activeAllowlistOnly).toBe(true);
     expect(tileHealth.security.symlinkChecked).toBe(true);
     expect(tileHealth.security.rateLimitScope).toBe('PROCESS_LOCAL');

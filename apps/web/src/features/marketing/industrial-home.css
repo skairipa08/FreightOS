@@ -329,7 +329,7 @@
   padding-inline: var(--fi-gutter);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-  align-items: center;
+  align-items: start;
   gap: clamp(24px, 4vw, 48px);
 }
 .fi-eyebrow {

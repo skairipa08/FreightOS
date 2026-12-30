@@ -1245,3 +1245,17 @@ Base 0fcc919c. Unique feasible partial geometry is checked independently of reco
   - Wikimedia Commons **CC BY 2.0** gerçek kuşbakışı otoyol videosu (`highway-aerial.{webm,mp4}` + `highway-aerial-poster.webp`, `prefers-reduced-motion` uyumlu, atıf altbilgide ve `MEDIA_MANIFEST.md`'de) hero arka planına eklendi.
 - **Doğrulama:** `pnpm check:real-map` **PASS (0 ihlal)**, `pnpm build` **PASS**, `pnpm typecheck` **12/12**, `pnpm lint` **0 hata** (3 `no-img-element` uyarısı), `pnpm test` **259/259**, Python Valhalla **16/16**, canlı haritalı hedefli E2E **24/24**, tam CI yansıması `pnpm test:e2e` **`68 passed, 0 failed, 1 skipped`**, `verify-81-provinces-tiles.mjs` (**`81/81` il, `12/12` ilçe `z=13` PMTiles, `10/10` Valhalla rota matrisi, tile/routing hata kurtarma**), `verify-demo-workflows.mjs` (**`18/18` PASS**, `/app/routes` canlı hesaplama + rol izolasyonu + sıfırlama), `verify-cross-browser-cwv.mjs` (**`21/21` Chromium/Firefox/WebKit**, ana sayfa masaüstü `LCP 484 ms / CLS 0.0389`, mobil `LCP 336 ms / CLS 0.0001`).
 - **Süren / açık kalemler:** TR+BG sınır ötesi Valhalla grafiği (`tr-bg-a1a01197-b21b0cb7`) arka planda derleniyor (`active.json` henüz `turkey-probe-a1a01197`'de). Ticari sağlayıcı anahtarları, fiziksel iPad testi ve mevcut `3000` kuralına dokunmadan Tailscale `3200` erişimi açık. Üretim kapısı **NO-GO**.
+
+### 2026-12-30T15:29:00+03:00 · Antigravity · DEMO-REBUILD-FIX-02 · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, stacked on open PR #92 `b1b0886ab8d6ef535f38c49e1f9e18999f2ff321`; önceki yeşil HEAD `b401e89`).
+- **Tamamlananlar:**
+  - TR+BG PMTiles (`tr-bg-omt-809e1980`, `967,40 MiB`, `581.197` tile, `sha256: f01ccd1eb14d...`) derlendi ve etkinleştirildi; `map-routing/demo` aktif PMTiles ∩ Valhalla `coverageBbox` kesişimini zorluyor (`422 BASEMAP_COVERAGE_MISMATCH`); `İstanbul → Sofia` ve `Sofia → Plovdiv` gerçek Bulgaristan vektör altlığı üzerinde görsel olarak doğrulandı.
+  - CLS düzeltildi: `home-desktop 0.0041`, `home-mobile 0.0018`, `map-demo-desktop 0.0837`, `app-overview-desktop 0.0016` (hepsi `≤ 0.1`).
+  - `verify-demo-workflows.mjs` `8/8` durum değiştiren senaryo (araç ekleme + reload kalıcılığı, CPIE senaryoları, finans sekmeleri, belge klavye gezintisi, `/app/routes` `R1` hesaplama, `shipper` izolasyonu, sıfırlama).
+  - `verify-cross-browser-cwv.mjs` `21/21` katı Chromium/Firefox/WebKit (`errorAlerts === 0`, `route429 === 0`, `pmtiles206 >= 1`, `route200 >= 1`); `corridor-network.tsx` istek tekilleştirme.
+  - `map-geocoding`: öncelik sıralı `LIMIT 400` kaldırıldı, SQLite uzamsal en-yakın sıralama + hassasiyet eşikleri + `UNSUPPORTED_COUNTRY` (`12/12` PASS).
+  - `verify-81-provinces-tiles.mjs`: gerçek MVT v2 protobuf decode + Chromium `z=13` `gl.readPixels` (`81/81` il, `12/12` ilçe, `3/3` BG şehri, `7/7` TR+BG rota matrisi, `314` HTTP `206`).
+  - İzole Tailscale HTTPS: `https://desktop-n7hg9id.taila343e5.ts.net:8443 -> 127.0.0.1:3200` (`443 -> 3000` dokunulmadı).
+- **Doğrulama:** `check:real-map` PASS (`0` ihlal), `typecheck` `12/12`, `lint` `0` hata, `test` `259/259`, `verify-demo-workflows` `8/8`, `verify-cross-browser-cwv` `21/21` (`CLS ≤ 0.1`), `verify-81-provinces-tiles` `81/81`, `test-geocoding-contracts` `12/12`.
+- **Açık Engeller:** Ticari sağlayıcılar, fiziksel iOS testi (çalıştırılmadı), geniş AB depolama kısıtları, BG Latin-alias yerleşim dizinlemesi. Üretim kapısı **NO-GO**.

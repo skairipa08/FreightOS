@@ -94,6 +94,9 @@ const PLACES = [
   { key: 'mardin', label: 'Mardin' },
   { key: 'edirne', label: 'Edirne' },
   { key: 'hakkari', label: 'Hakkâri' },
+  { key: 'sofia', label: 'Sofia (BG)' },
+  { key: 'plovdiv', label: 'Plovdiv (BG)' },
+  { key: 'svilengrad', label: 'Svilengrad (BG)' },
 ] as const;
 
 type PlaceKey = (typeof PLACES)[number]['key'];
@@ -122,7 +125,7 @@ function parseLatLng(raw: string): { lat: number; lng: number } | null {
   const parts = trimmed.split(',').map(p => Number(p.trim()));
   if (parts.length !== 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return null;
   const [lat, lng] = parts;
-  if (lat < 35.8 || lat > 42.2 || lng < 25.5 || lng > 44.9) return null;
+  if (lat < 35.8 || lat > 44.3 || lng < 22.3 || lng > 44.9) return null;
   return { lat, lng };
 }
 
@@ -343,8 +346,11 @@ export function DuzceSakaryaDemo() {
 
   const presets = useMemo(() => [
     { id: 'corridor', label: 'Koridor', viewport: DUZCE_SAKARYA_PRESETS.corridor },
+    { id: 'trbg', label: 'TR + BG', viewport: TURKEY_CITY_PRESETS.trbg },
     { id: 'turkey', label: 'Türkiye (81 İl)', viewport: TURKEY_CITY_PRESETS.turkey },
     { id: 'istanbul', label: 'İstanbul', viewport: TURKEY_CITY_PRESETS.istanbul },
+    { id: 'sofia', label: 'Sofia (BG)', viewport: TURKEY_CITY_PRESETS.sofia },
+    { id: 'plovdiv', label: 'Plovdiv (BG)', viewport: TURKEY_CITY_PRESETS.plovdiv },
     { id: 'ankara', label: 'Ankara', viewport: TURKEY_CITY_PRESETS.ankara },
     { id: 'izmir', label: 'İzmir', viewport: TURKEY_CITY_PRESETS.izmir },
     { id: 'duzce3d', label: 'Düzce 3D', viewport: DUZCE_SAKARYA_PRESETS.duzce3d },
@@ -354,7 +360,7 @@ export function DuzceSakaryaDemo() {
   return (
     <main style={{ minHeight: '100vh', background: '#0b1115', color: '#e6edf2', padding: '18px clamp(12px, 3vw, 28px)' }}>
       <div style={{ maxWidth: 1380, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 64 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, opacity: 0.8 }}>
               <Link href="/app/routes" style={{ color: '#34d399', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -392,6 +398,7 @@ export function DuzceSakaryaDemo() {
             flexDirection: 'column',
             gap: 10,
             padding: 12,
+            minHeight: 128,
             borderRadius: 8,
             background: '#111a20',
             border: '1px solid rgba(148,163,184,0.22)',
@@ -422,7 +429,7 @@ export function DuzceSakaryaDemo() {
                 placeholder="Örn: İstiklal, OSB, Diyarbakır, Sofia..."
                 aria-label="Adres, sokak, POI veya il ara"
                 data-testid="map-place-search"
-                style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(114,228,177,0.35)', width: 250 }}
+                style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(114,228,177,0.35)', width: 210 }}
               />
               {searchOpen && (searchResults.length > 0 || searchError) && (
                 <div
@@ -548,7 +555,7 @@ export function DuzceSakaryaDemo() {
               onClick={() => void loadRoute()}
               disabled={loading || valhallaReady !== true || (!useExactCoords && originKey === destinationKey && waypointKeys.length === 0)}
               className="fos-map-chip is-active"
-              style={{ padding: '7px 14px' }}
+              style={{ padding: '7px 14px', minWidth: 168, justifyContent: 'center', whiteSpace: 'nowrap' }}
               data-testid="recalculate-route-btn"
             >
               <Route size={14} aria-hidden="true" />
@@ -632,7 +639,8 @@ export function DuzceSakaryaDemo() {
           </div>
         )}
 
-        {/* Main Interactive Map */}
+        {/* Main Interactive Map (reserved stable dimensions for CLS <= 0.02) */}
+        <div style={{ minHeight: 756, width: '100%', contain: 'layout' }}>
         <FreightOSMap
           routes={mapRoutes}
           selectedAlternativeId={selectedAlt?.providerRouteId ?? null}
@@ -656,10 +664,18 @@ export function DuzceSakaryaDemo() {
           }}
           locale="tr"
           testId="map-demo-main"
-          ariaLabel="Düzce Sakarya gerçek dünya 3D harita ve simüle edilmiş kamyon oynatma ekranı"
+          ariaLabel="Türkiye ve Bulgaristan gerçek dünya 3D harita ve simüle edilmiş kamyon oynatma ekranı"
         />
+        </div>
 
+        {/* Reserved container for route alternatives & segments to prevent layout shift */}
+        <div style={{ minHeight: 240 }} aria-busy={loading}>
         {/* Synchronized Route Alternatives & Road Segments */}
+        {!data && loading && !error && (
+          <div style={{ minHeight: 220, background: '#111a20', border: '1px solid rgba(148,163,184,0.16)', borderRadius: 8, padding: 14, color: '#94a3b8', fontSize: 13 }}>
+            Rota alternatifleri ve yol segmentleri hazırlanıyor…
+          </div>
+        )}
         {data && selectedAlt && (
           <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
             <div style={{ background: '#111a20', border: '1px solid rgba(148,163,184,0.22)', borderRadius: 8, padding: 14 }}>
@@ -714,6 +730,7 @@ export function DuzceSakaryaDemo() {
             </div>
           </section>
         )}
+        </div>
       </div>
     </main>
   );

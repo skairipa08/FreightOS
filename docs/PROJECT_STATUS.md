@@ -1,5 +1,17 @@
 # FreightOS project status
 
+## [DEMO-REBUILD-FIX-02](REAL_MAP_STANDARD.md) · 2026-12-30
+
+Final acceptance pass on draft PR #94 (`demo-rebuild-01`, stacked on open PR #92 `b1b0886`). Production gate remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+- **TR + BG Vector Basemap Alignment:** Deduplicated TR+BG OSM PBF (`38` border duplicates removed) and built `tr-bg-omt-809e1980` (`turkey-bulgaria.pmtiles`, **`967.40 MiB`**, `581,197` tiles, `z0–z14`, bbox `[22.3, 35.8, 44.9, 44.3]`, `sha256: f01ccd1eb14d...`, Planetiler 0.12.0), matching active Valhalla `tr-bg-a1a01197-b21b0cb7` (`2,191` tiles, `1,328.0 MiB`). `POST /api/map-routing/demo` now enforces the strict intersection of active PMTiles and Valhalla `coverageBbox` (`422 BASEMAP_COVERAGE_MISMATCH`). Visually verified **`İstanbul → Sofia`** and **`Sofia → Plovdiv`** over real Bulgarian vector tiles.
+- **Layout Stability (`CLS ≤ 0.1`):** Fixed `home-desktop` (`0.162 → 0.0041`), `home-mobile` (`0.0018`), `map-demo-desktop` (`0.6408 → 0.0837`), and `app-overview-desktop` (`0.439 → 0.0016`) via structural loading skeletons, fixed map/toolbar reservations, and `align-items: start` hero layout.
+- **Real Mutating Demo Workflows & Strict Cross-Browser Acceptance:** Upgraded `verify-demo-workflows.mjs` to `8/8` mutating scenarios (homepage deduplicated route POST, fleet create+reload persistence, CPIE missing-toll/loss mutations, finance tabs, documents keyboard `tablist`, `/app/routes` `R1` real calculation+PMTiles, shipper role isolation, reset clears persisted vehicle). Upgraded `verify-cross-browser-cwv.mjs` to remove the `errorAlerts` escape hatch and require real canvas, PMTiles `206`, route `200`, `errorAlerts === 0`, and `route429 === 0` (`21/21` PASS across Chromium, Firefox, WebKit). Fixed duplicate homepage route POSTs via `showcaseRouteCache`/`showcaseInFlight` without weakening rate limits.
+- **Geocoding Spatial Correctness:** Replaced priority-first `LIMIT 400` reverse lookup with true spatial-distance SQL ordering, country allowlist (`TR`, `BG`, `400 UNSUPPORTED_COUNTRY`), precision thresholds (`address ≤ 0.5 km`, `street ≤ 2 km`, `poi ≤ 5 km`, `settlement ≤ 80 km`), and distance-clustered ambiguity detection (`12/12` contract tests PASS). Documented Bulgarian Cyrillic primary settlement indexing limitation.
+- **81-Province MVT v2 + Chromium Verification:** Upgraded `verify-81-provinces-tiles.mjs` with a spec-compliant MVT v2 protobuf wire-format decoder and real headless Chromium MapLibre GL JS `z=13` rendering with `gl.readPixels` sampling (`81/81` TR provinces decoded AND rendered, `12/12` districts, `3/3` BG cities, `314` HTTP `206` tiles, `7/7` TR+BG routing matrix).
+- **Isolated Tailscale HTTPS Preview:** Exposed `https://desktop-n7hg9id.taila343e5.ts.net:8443 -> http://127.0.0.1:3200` (`tailnet only`, `MAP_TRUST_PROXY=true`) without disturbing existing `443 -> 127.0.0.1:3000` (`existingPort3000: 200`). Verified `tiles/health: 200`, `geocoding: 200`, `PMTiles Range: 206`, and `routing POST: 200`.
+- **Open Blockers:** Commercial providers (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo commercial approval), physical iOS/iPad testing (unexecuted), wider European PMTiles/Valhalla builds (`HARDWARE_STORAGE_CONSTRAINED`: ~`180+ GiB` SSD / `16–32 GiB` RAM required), BG Latin-alias settlement indexing.
+
 ## [DEMO-REBUILD-FIX-01](REAL_MAP_STANDARD.md) · 2026-12-30
 
 Follow-up audit remediation on draft PR #94 (`demo-rebuild-01`, stacked on open PR #92 `b1b0886`). Production gate remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

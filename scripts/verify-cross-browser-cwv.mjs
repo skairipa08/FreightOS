@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -42,7 +43,7 @@ async function measureCwv(browser, path, viewport, label) {
     } catch { /* unsupported */ }
   });
   await page.goto(`${BASE}${path}`, { waitUntil: 'load', timeout: 35000 });
-  await page.waitForTimeout(2500);
+  await page.waitForTimeout(3000);
   const metrics = await page.evaluate(() => {
     const nav = performance.getEntriesByType('navigation')[0];
     const resources = performance.getEntriesByType('resource');
@@ -78,7 +79,7 @@ async function testEngine(name, engine, launchOpts) {
       });
       page.on('pageerror', e => pageErrors.push(e.message));
       await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await page.waitForTimeout(2200);
+      await page.waitForTimeout(1800);
       const metrics = await page.evaluate(() => ({
         overflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
         brokenImages: Array.from(document.querySelectorAll('img')).filter(i => i.complete && i.naturalWidth === 0).length,
@@ -95,11 +96,23 @@ async function testEngine(name, engine, launchOpts) {
       });
       await ctx.close();
     }
-    // Spot-check /map-demo in each engine at 1024x768 (iPad landscape)
+
+    // Strict normal-mode /map-demo acceptance: MUST render actual canvas, PMTiles 206, route 200, and ZERO error alerts!
     const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
+    let pmtiles206 = 0;
+    let route200 = 0;
+    let route429 = 0;
+    page.on('response', r => {
+      if (r.url().includes('.pmtiles') && r.status() === 206) pmtiles206 += 1;
+      if (r.url().includes('/api/map-routing/demo') && r.request().method() === 'POST') {
+        if (r.status() === 200) route200 += 1;
+        if (r.status() === 429) route429 += 1;
+      }
+    });
     await page.goto(`${BASE}/map-demo`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForTimeout(2500);
+    await page.waitForSelector('canvas', { timeout: 20000 });
+    await page.waitForTimeout(3500);
     const mapCheck = await page.evaluate(() => ({
       overflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
       canvasCount: document.querySelectorAll('canvas').length,
@@ -109,7 +122,11 @@ async function testEngine(name, engine, launchOpts) {
       engine: name,
       viewport: 'map-demo-1024x768',
       ...mapCheck,
-      ok: mapCheck.overflowPx <= 1 && (mapCheck.canvasCount > 0 || mapCheck.errorAlerts.length > 0),
+      pmtiles206,
+      route200,
+      route429,
+      // Strict: NO `|| errorAlerts.length > 0` escape hatch!
+      ok: mapCheck.overflowPx <= 1 && mapCheck.canvasCount >= 1 && mapCheck.errorAlerts.length === 0 && pmtiles206 >= 1 && route200 >= 1 && route429 === 0,
     });
     await ctx.close();
   } catch (err) {
@@ -153,8 +170,13 @@ async function main() {
 
   const outPath = resolve(OUT_DIR, 'cross-browser-cwv-report.json');
   writeFileSync(outPath, JSON.stringify(report, null, 2));
-  console.log('Cross-browser passed:', report.engines.filter(r => r.ok).length, '/', report.engines.length);
+  const passed = report.engines.filter(r => r.ok).length;
+  console.log('Cross-browser passed:', passed, '/', report.engines.length);
   console.log('CWV:', JSON.stringify(report.cwv, null, 2));
+  assert.equal(passed, report.engines.length, 'Expected ALL cross-browser checks (including strict /map-demo rendering) to pass');
+  for (const row of report.cwv) {
+    assert.ok(row.cls <= 0.1, `Expected CLS <= 0.1 on ${row.label}, got ${row.cls}`);
+  }
 }
 
 main().catch(err => {

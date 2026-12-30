@@ -100,6 +100,17 @@ const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
     hintDe: '40 t Sattelzug · Ostanatolien-Korridor',
   },
   {
+    id: 'ist-sof',
+    label: 'İstanbul → Sofia',
+    originKey: 'istanbul',
+    destinationKey: 'sofia',
+    originCoord: [28.975872, 41.006381],
+    destinationCoord: [23.321868, 42.697708],
+    hintTr: '40 t çekici · TR → BG sınır ötesi',
+    hintEn: '40 t articulated · TR → BG cross-border',
+    hintDe: '40 t Sattelzug · TR → BG grenzüberschreitend',
+  },
+  {
     id: 'edi-hak',
     label: 'Edirne → Hakkâri',
     originKey: 'edirne',
@@ -123,9 +134,53 @@ interface RouteApiResponse {
   }>;
 }
 
+interface CachedRouteEntry {
+  expiresAt: number;
+  data: RouteApiResponse;
+}
+const SHOWCASE_CACHE_TTL_MS = 60_000;
+const showcaseRouteCache = new Map<string, CachedRouteEntry>();
+const showcaseInFlight = new Map<string, Promise<RouteApiResponse>>();
+
+function fetchShowcaseRoute(originKey: string, destinationKey: string): Promise<RouteApiResponse> {
+  const key = `${originKey}->${destinationKey}`;
+  const cached = showcaseRouteCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached.data);
+  }
+  const existing = showcaseInFlight.get(key);
+  if (existing) return existing;
+
+  const promise = fetch('/api/map-routing/demo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      originKey,
+      destinationKey,
+      vehicleClass: 'ARTIC_40T',
+      avoidTolls: false,
+      avoidFerry: true,
+    }),
+  })
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`HTTP_${res.status}`);
+      const json = (await res.json()) as RouteApiResponse;
+      if (json.alternatives.length > 0) {
+        showcaseRouteCache.set(key, { expiresAt: Date.now() + SHOWCASE_CACHE_TTL_MS, data: json });
+      }
+      return json;
+    })
+    .finally(() => {
+      showcaseInFlight.delete(key);
+    });
+
+  showcaseInFlight.set(key, promise);
+  return promise;
+}
+
 /**
  * Real-world vector map preview powered strictly by shared FreightOSMap (MapLibre GL + PMTiles)
- * and live self-hosted Valhalla 3.9.3 road-network routing.
+ * and live self-hosted road-network routing.
  */
 export function CorridorNetwork({
   copy,
@@ -150,38 +205,25 @@ export function CorridorNetwork({
   );
 
   useEffect(() => {
-    const ac = new AbortController();
+    let active = true;
 
-    fetch('/api/map-routing/demo', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        originKey: corridor.originKey,
-        destinationKey: corridor.destinationKey,
-        vehicleClass: 'ARTIC_40T',
-        avoidTolls: false,
-        avoidFerry: true,
-      }),
-      signal: ac.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP_${res.status}`);
-        return (await res.json()) as RouteApiResponse;
-      })
+    fetchShowcaseRoute(corridor.originKey, corridor.destinationKey)
       .then((json) => {
-        if (ac.signal.aborted) return;
+        if (!active) return;
         setRouteData(json);
         setSelectedAltId(json.alternatives[0]?.providerRouteId ?? null);
         setStatus(json.alternatives.length > 0 ? 'ok' : 'unavailable');
       })
       .catch(() => {
-        if (ac.signal.aborted) return;
+        if (!active) return;
         setRouteData(null);
         setSelectedAltId(null);
         setStatus('unavailable');
       });
 
-    return () => ac.abort();
+    return () => {
+      active = false;
+    };
   }, [corridor.originKey, corridor.destinationKey]);
 
   const mapRoutes = useMemo<FreightOSMapRoute[]>(() => {
@@ -254,7 +296,7 @@ export function CorridorNetwork({
         ))}
       </div>
 
-      <div className="fi-map-frame">
+      <div className="fi-map-frame" style={{ minHeight: height + 128, contain: 'layout' }}>
         <DynamicFreightOSMap
           routes={mapRoutes}
           selectedAlternativeId={selectedAltId}

@@ -26,7 +26,14 @@ export interface GeocodingResultItem {
   distanceKm?: number;
 }
 
+const SUPPORTED_COUNTRIES = new Set(['TR', 'BG']);
 const MAX_REVERSE_RADIUS_KM = 80;
+const PRECISION_THRESHOLD_KM: Record<GeocodingKind, number> = {
+  address: 0.5,
+  street: 2.0,
+  poi: 5.0,
+  settlement: 80.0,
+};
 
 function normalizeTr(input: string): string {
   return input
@@ -168,7 +175,20 @@ export async function GET(req: NextRequest): Promise<Response> {
   const validKind = kindFilter && ['settlement', 'street', 'address', 'poi'].includes(kindFilter)
     ? (kindFilter as GeocodingKind)
     : null;
-  const countryFilter = sp.get('country')?.trim().toUpperCase() || null;
+  const rawCountry = sp.get('country')?.trim().toUpperCase() || null;
+  if (rawCountry && !SUPPORTED_COUNTRIES.has(rawCountry)) {
+    return Response.json(
+      {
+        status: 'error',
+        error: 'UNSUPPORTED_COUNTRY',
+        message: `Country '${rawCountry}' is outside the indexed self-hosted OSM coverage (TR, BG).`,
+        supportedCountries: Array.from(SUPPORTED_COUNTRIES),
+        results: [],
+      },
+      { status: 400, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+    );
+  }
+  const countryFilter = rawCountry;
   const limitRaw = parseStrictFiniteParam(sp.get('limit'), 1, 30);
   const limit = limitRaw !== null ? Math.round(limitRaw) : 12;
 
@@ -216,14 +236,33 @@ export async function GET(req: NextRequest): Promise<Response> {
       );
     }
 
-    const gridLat = Math.round(lat * 20);
-    const gridLng = Math.round(lng * 20);
-    let rows: RawRow[] = [];
+    const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180));
+    const maxRadiusKm = validKind ? PRECISION_THRESHOLD_KM[validKind] : MAX_REVERSE_RADIUS_KM;
+    // Spatially expanding search rings (never truncate by priority before distance ordering!).
+    const radiiKm = [0.5, 2.0, 5.0, 20.0, 80.0].filter(r => r <= maxRadiusKm || (r === 80.0 && maxRadiusKm > 20.0));
+    if (radiiKm.length === 0) radiiKm.push(maxRadiusKm);
 
-    // Expand spatial search rings: ~5km -> ~20km -> ~80km
-    for (const radius of [1, 4, 16]) {
-      const clauses = ['grid_lat BETWEEN ? AND ?', 'grid_lng BETWEEN ? AND ?'];
-      const params: Array<string | number> = [gridLat - radius, gridLat + radius, gridLng - radius, gridLng + radius];
+    let best: { row: RawRow; distKm: number } | null = null;
+    for (const radiusKm of radiiKm) {
+      const latDelta = radiusKm / 111.0;
+      const lngDelta = radiusKm / (111.0 * cosLat);
+      const gridMinLat = Math.floor((lat - latDelta) * 20);
+      const gridMaxLat = Math.ceil((lat + latDelta) * 20);
+      const gridMinLng = Math.floor((lng - lngDelta) * 20);
+      const gridMaxLng = Math.ceil((lng + lngDelta) * 20);
+
+      const clauses = [
+        'grid_lat BETWEEN ? AND ?',
+        'grid_lng BETWEEN ? AND ?',
+        'lat BETWEEN ? AND ?',
+        'lng BETWEEN ? AND ?',
+      ];
+      const params: Array<string | number> = [
+        gridMinLat, gridMaxLat,
+        gridMinLng, gridMaxLng,
+        lat - latDelta, lat + latDelta,
+        lng - lngDelta, lng + lngDelta,
+      ];
       if (validKind) {
         clauses.push('kind = ?');
         params.push(validKind);
@@ -232,25 +271,33 @@ export async function GET(req: NextRequest): Promise<Response> {
         clauses.push('country_code = ?');
         params.push(countryFilter);
       }
-      rows = db.prepare(
+
+      // Sort by true approximate Euclidean-squared distance in SQL BEFORE LIMIT so the nearest
+      // address/street/POI is NEVER evicted by distant higher-priority settlements.
+      const cos2 = cosLat * cosLat;
+      const rows = db.prepare(
         `SELECT id, name, display_label, street, house_number, city, district, country_code, kind, lat, lng, priority
          FROM entries
          WHERE ${clauses.join(' AND ')}
-         ORDER BY priority DESC
-         LIMIT 400`,
-      ).all(...params) as unknown as RawRow[];
-      if (rows.length > 0) break;
-    }
+         ORDER BY ((lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) * ?) ASC,
+                  CASE kind WHEN 'address' THEN 0 WHEN 'street' THEN 1 WHEN 'poi' THEN 2 ELSE 3 END ASC,
+                  priority DESC
+         LIMIT 60`,
+      ).all(...params, lat, lat, lng, lng, cos2) as unknown as RawRow[];
 
-    let best: { row: RawRow; distKm: number } | null = null;
-    for (const r of rows) {
-      const d = localEquirectangularKm(lat, lng, r.lat, r.lng);
-      if (!best || d < best.distKm || (Math.abs(d - best.distKm) < 0.05 && r.priority > best.row.priority)) {
-        best = { row: r, distKm: d };
+      for (const r of rows) {
+        const d = localEquirectangularKm(lat, lng, r.lat, r.lng);
+        const allowedForKind = PRECISION_THRESHOLD_KM[r.kind];
+        if (d > allowedForKind) continue;
+        if (!best || d < best.distKm - 0.01 || (Math.abs(d - best.distKm) <= 0.01 && r.priority > best.row.priority)) {
+          best = { row: r, distKm: d };
+        }
       }
+      // Stop expanding once we have an accurate match within this ring's radius.
+      if (best && best.distKm <= radiusKm) break;
     }
 
-    if (!best || best.distKm > MAX_REVERSE_RADIUS_KM) {
+    if (!best) {
       return Response.json(
         {
           status: 'outside_coverage',
@@ -258,7 +305,9 @@ export async function GET(req: NextRequest): Promise<Response> {
           error: 'OUTSIDE_COVERAGE',
           coordinates: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) },
           result: null,
-          maxRadiusKm: MAX_REVERSE_RADIUS_KM,
+          maxRadiusKm,
+          precisionThresholdsKm: PRECISION_THRESHOLD_KM,
+          supportedCountries: Array.from(SUPPORTED_COUNTRIES),
           attribution: '© OpenStreetMap contributors · ODbL-1.0',
         },
         { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
@@ -272,8 +321,13 @@ export async function GET(req: NextRequest): Promise<Response> {
         source: 'LOCAL_OSM_INDEX',
         attribution: '© OpenStreetMap contributors · ODbL-1.0',
         result: mapRow(best.row, best.distKm),
+        precisionThresholdKm: PRECISION_THRESHOLD_KM[best.row.kind],
         coordinates: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) },
-        warning: best.row.kind === 'address' ? 'APPROXIMATE_ADDRESS_MATCH' : 'NEAREST_OSM_FEATURE_NOT_CERTIFIED_DOOR',
+        warning: best.row.kind === 'address'
+          ? 'APPROXIMATE_ADDRESS_MATCH'
+          : best.row.kind === 'street'
+            ? 'NEAREST_STREET_NOT_DOOR_ADDRESS'
+            : 'NEAREST_OSM_FEATURE_NOT_CERTIFIED_DOOR',
       },
       { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
@@ -348,12 +402,18 @@ export async function GET(req: NextRequest): Promise<Response> {
     );
   }
 
-  // Flag ambiguous exact matches when >= 2 distinct locations share the normalized query name
-  const exactDistinct = new Set(
-    rows
-      .filter(r => normalizeTr(r.name) === nq)
-      .map(r => `${r.country_code}:${r.lat.toFixed(1)}:${r.lng.toFixed(1)}`),
-  );
+  // Flag ambiguous exact matches when >= 2 spatially distinct locations (> 1.5 km apart) share the normalized query name
+  const exactMatches = rows.filter(r => normalizeTr(r.name) === nq);
+  const distinctClusters: Array<{ countryCode: string; lat: number; lng: number }> = [];
+  for (const r of exactMatches) {
+    const alreadyClustered = distinctClusters.some(
+      c => c.countryCode === r.country_code && localEquirectangularKm(c.lat, c.lng, r.lat, r.lng) <= 1.5,
+    );
+    if (!alreadyClustered) {
+      distinctClusters.push({ countryCode: r.country_code, lat: r.lat, lng: r.lng });
+    }
+  }
+  const hasMultipleCountries = new Set(distinctClusters.map(c => c.countryCode)).size > 1;
 
   return Response.json(
     {
@@ -362,8 +422,12 @@ export async function GET(req: NextRequest): Promise<Response> {
       query,
       totalIndexed,
       totals,
-      ambiguous: exactDistinct.size > 1,
-      ambiguousCount: exactDistinct.size > 1 ? exactDistinct.size : 0,
+      supportedCountries: Array.from(SUPPORTED_COUNTRIES),
+      ambiguous: distinctClusters.length > 1,
+      ambiguousCount: distinctClusters.length > 1 ? distinctClusters.length : 0,
+      ambiguityReason: distinctClusters.length > 1
+        ? (hasMultipleCountries ? 'MULTIPLE_COUNTRIES' : 'MULTIPLE_LOCATIONS')
+        : null,
       attribution: '© OpenStreetMap contributors · ODbL-1.0',
       results: rows.map(r => mapRow(r)),
     },

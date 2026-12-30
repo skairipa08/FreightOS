@@ -257,7 +257,7 @@ export function MarketingHome() {
             </div>
 
             <div className="fi-hero-preview">
-              <div className="fi-preview-shell">
+              <div className="fi-preview-shell" style={{ minHeight: 580, contain: 'layout' }}>
                 <div className="fi-preview-bar">
                   <span className="fi-preview-title">
                     <Layers size={13} aria-hidden="true" />
