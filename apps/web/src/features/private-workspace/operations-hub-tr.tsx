@@ -385,6 +385,7 @@ export function OperationsHubTr() {
     setDriverJobs([]);
     setDriverApps([]);
     setRentals([]);
+    setRentalForm(previous => ({ ...previous, shareCapacity: false, regionCity: '', startDate: '', endDate: '' }));
     setFuelEval(null);
     setParkingBorderEval(null);
     setExceptions([]);
@@ -705,7 +706,8 @@ export function OperationsHubTr() {
       });
       if (!r.ok) { if (!r.aborted) setErrorTr(translateApiErrorTr(r.code)); return; }
       setRentals(prev => [r.data, ...prev]);
-      setNoticeTr('Araç kiralama talebi açıldı (ödeme kapalı).');
+      setRentalForm(previous => ({ ...previous, shareCapacity: false }));
+      setNoticeTr(rentalForm.shareCapacity ? 'Kiralık kapasite doğrulanmış ortaklarla paylaşıldı.' : 'Araç kiralama talebi açıldı (ödeme kapalı).');
     });
   }
 
