@@ -379,6 +379,21 @@ describe('Sprint 08.5 · Matching & Economic Engine Hardening Regression Suite',
     assert.equal(retNoBaseline.returnEconomics.doubleCountingChecked, false);
   });
 
+  it('ranks feasible approaches by known road kilometres and preserves missing distances', () => {
+    const candidate = (id: number, km?: string, payloadKg = 24000) => evaluateCandidatePair({
+      listing: makeListing({ id: '40000000-0000-4000-8000-00000000010' + id }),
+      vehicle: makeTractor(), trailer: { ...makeTrailer(), payloadKg }, driver: makeDriver(), openTrips: [],
+      options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, manualLoadedKm: '850', manualEmptyKm: km },
+    });
+    const candidates = [candidate(1), candidate(2, '120'), candidate(3, '45'), candidate(4, '5', 1)];
+    const { items } = rankCandidates({ candidates, sortBy: 'empty_km', includeConditional: true });
+    assert.deepEqual(items.map(row => row.location.emptyKm), [45, 120, null]);
+    assert.equal(items[2].location.distanceKind, 'UNAVAILABLE');
+    assert.equal(candidates[3].eligibility.status, 'INELIGIBLE');
+    const byFit = rankCandidates({ candidates, sortBy: 'operational_fit', includeConditional: true });
+    assert.equal(byFit.items[0].listing.id, candidates[2].listing.id);
+  });
+
   it('T7: VARIABLE (variableOnly) economic scope must NOT outrank FULL economic scope in profit sorting', () => {
     const fullCand = evaluateCandidatePair({
       listing: makeListing({ id: '40000000-0000-4000-8000-000000000107', terms: { price: '2800.00' } }),
