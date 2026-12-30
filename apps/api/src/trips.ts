@@ -1,4 +1,5 @@
 import { localGatewayEndpoint, providerJson, unverifiedOsmWarning } from '@freightos/routing';
+import { laneEstimate } from './lane-estimate';
 import { enforce } from './billing-policy';
 import { routeCalculateResponseSchema, tripProgress, locationUpdate, tripLocation, type LocationUpdate } from '@freightos/contracts';
 import { locationAccess, TripLocations } from './trip-location';
@@ -130,9 +131,7 @@ class Trips {
       })),
       lanes: lanes.map(({ _avg, _max, _count, ...lane }) => ({
         ...lane, bookings: _count, maxWeightKg: _max.weightKg, availablePayloadKg,
-        nextWeek: _count >= 4 ? _count / 4 : null,
-        suggestedRate: _count >= 4 && availablePayloadKg !== null && _max.weightKg !== null &&
-          availablePayloadKg >= _max.weightKg ? _avg.rateAmount?.toFixed(2) ?? null : null,
+        ...laneEstimate(_count, _max.weightKg, availablePayloadKg, _avg.rateAmount),
       })),
     });
   }
