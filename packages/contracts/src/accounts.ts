@@ -9,13 +9,50 @@ export const activitySchema = z.enum(['CARRIER', 'SHIPPER', 'FORWARDER']);
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const name = z.string().trim().min(1).max(80);
 const companyName = z.string().trim().min(1).max(120);
+export const PASSWORD_POLICY = {
+  minLength: 15,
+  maxLength: 128,
+  currentMaxLength: 256,
+  trimsWhitespace: false,
+  requiresCharacterClasses: false,
+  countsUnicodeCodePoints: true,
+  rejectsLoneSurrogates: true,
+} as const;
+
+export interface PasswordRuleEvaluation {
+  minLength: boolean;
+  maxLength: boolean;
+  validUnicode: boolean;
+  valid: boolean;
+  length: number;
+}
+
+const loneSurrogatePattern = /[\uD800-\uDFFF]/u;
+
 // Count Unicode code points without normalizing the password passed to Argon2.
-const newPassword = z.string().refine(value => {
+export function evaluatePasswordRules(value: string): PasswordRuleEvaluation {
   const length = Array.from(value).length;
-  return length >= 15 && length <= 128 && !/[\uD800-\uDFFF]/u.test(value);
-}).meta({ minLength: 15, maxLength: 128 });
+  const minLength = length >= PASSWORD_POLICY.minLength;
+  const maxLength = length <= PASSWORD_POLICY.maxLength;
+  const validUnicode = !loneSurrogatePattern.test(value);
+  return { minLength, maxLength, validUnicode, valid: minLength && maxLength && validUnicode, length };
+}
+
+export interface PasswordMatchEvaluation {
+  hasConfirmation: boolean;
+  matches: boolean;
+}
+
+export function evaluatePasswordConfirmation(password: string, confirmation: string): PasswordMatchEvaluation {
+  const hasConfirmation = confirmation.length > 0;
+  return { hasConfirmation, matches: hasConfirmation && password === confirmation };
+}
+
+// Count Unicode code points without normalizing the password passed to Argon2.
+const newPassword = z.string().refine(value => evaluatePasswordRules(value).valid)
+  .meta({ minLength: PASSWORD_POLICY.minLength, maxLength: PASSWORD_POLICY.maxLength });
 const factorCode = z.string().regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/);
-const currentPassword = z.string().min(1).max(256);
+const currentPassword = z.string().min(1).max(PASSWORD_POLICY.currentMaxLength);
 const locale = localeSchema.default('tr');
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 

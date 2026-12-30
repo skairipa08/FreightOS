@@ -4,10 +4,9 @@ import { FactorReplacement } from '@/features/accounts/factor-replacement';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  accountProfileInput, mailRequestSchema, registrationSchema, resetPasswordSchema,
+  accountProfileInput, emailSchema, mailRequestSchema, registrationSchema, resetPasswordSchema,
   loginSchema, tokenSchema, type Locale,
 } from '@freightos/contracts';
 import { Button } from '@/components/ui/button';
@@ -18,6 +17,9 @@ import { localizedError, setAccountLocale, useAccountLocale } from './i18n';
 import { AccessShell } from './access-shell';
 import { accountApi } from './api';
 import { OnboardingProgress, OrganizationForm } from './organization-form';
+import { PasswordField, passwordConfirmationError, passwordFieldError } from './password-field';
+
+export { PasswordField };
 
 type Screen = 'login' | 'register' | 'verify' | 'forgot' | 'reset' | 'onboarding' | 'invite';
 const inviteStorageKey = 'freightos-invitation-this-tab';
@@ -30,35 +32,18 @@ function linkToken() {
   return new URLSearchParams(location.hash.slice(1)).get('token') ?? '';
 }
 
-export function PasswordField({ name, label, current = false, invalid = false }: {
-  name: string; label: string; current?: boolean; invalid?: boolean;
-}) {
-  const { t } = useAccountLocale();
-  const id = useId();
-  const [show, setShow] = useState(false);
-  const hint = !current && name === 'password';
-  return <div className="account-password">
-    <label htmlFor={id}>{label}</label>
-    <div className="password-control">
-      <input id={id} name={name} type={show ? 'text' : 'password'} required aria-invalid={invalid || undefined}
-        aria-describedby={hint ? id + '-hint' : undefined} maxLength={current ? 256 : undefined}
-        autoComplete={current ? 'current-password' : 'new-password'} />
-      <button type="button" aria-label={show ? t.hide : t.show} aria-pressed={show} onClick={() => setShow(value => !value)}>
-        {show ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
-      </button>
-    </div>
-    {hint && <small id={id + '-hint'}>{t.passwordHint}</small>}
-  </div>;
-}
-
 export function AccountPage({ screen }: { screen: Screen }) {
   const router = useRouter();
   const { locale, t } = useAccountLocale();
+  const formRef = useRef<HTMLFormElement>(null);
   const [mfaRequired, requireMfa] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [invalidFields, setInvalidFields] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [passwordValue, setPasswordValue] = useState('');
+  const [confirmationValue, setConfirmationValue] = useState('');
   const emailLinkToken = useRef('');
   const [companyStep, setCompanyStep] = useState(false);
   const [profile, setProfile] = useState<Awaited<ReturnType<typeof accountApi.profile>>>();
@@ -85,73 +70,159 @@ export function AccountPage({ screen }: { screen: Screen }) {
     return () => controller.abort();
   }, [router, screen]);
 
+  function clearFieldError(field: string) {
+    setFieldErrors(current => {
+      if (!(field in current)) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+    setInvalidFields(current => current.filter(item => item !== field));
+  }
+
+  function focusFirstInvalid(form: HTMLFormElement, fields: string[]) {
+    for (const field of fields) {
+      if (!field) continue;
+      const element = form.elements.namedItem(field);
+      if (element instanceof HTMLElement) {
+        element.focus();
+        return;
+      }
+    }
+    const fallback = form.querySelector<HTMLElement>('[aria-invalid="true"]');
+    fallback?.focus();
+  }
+
+  function mapValidationErrors(
+    fields: string[],
+    values: { firstName: string; lastName: string; email: string; password: string; passwordConfirmation: string },
+    fromServer: boolean,
+  ) {
+    const mapped: Record<string, string> = {};
+    for (const field of fields) {
+      if (field === 'firstName' || field === 'lastName') {
+        mapped[field] = t.nameErrorRequired;
+      } else if (field === 'email') {
+        mapped.email = t.emailErrorInvalid;
+      } else if (field === 'password') {
+        const localError = passwordFieldError(values.password, t);
+        mapped.password = localError || (fromServer ? t.passwordErrorWeak : t.passwordErrorRequired);
+      } else if (field === 'passwordConfirmation') {
+        mapped.passwordConfirmation = passwordConfirmationError(values.password, values.passwordConfirmation, t)
+          || t.passwordConfirmationErrorMismatch;
+      } else if (field === 'token') {
+        mapped.token = t.tokenErrorInvalid;
+      }
+    }
+    if (fields.includes('email') && !emailSchema.safeParse(values.email).success) {
+      mapped.email = t.emailErrorInvalid;
+    }
+    return mapped;
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
     const email = formValue(data, 'email');
-    const password = formValue(data, 'password');
-    const passwordConfirmation = formValue(data, 'passwordConfirmation');
+    const password = screen === 'register' || screen === 'reset' ? passwordValue : formValue(data, 'password');
+    const passwordConfirmation = screen === 'register' || screen === 'reset' ? confirmationValue : formValue(data, 'passwordConfirmation');
     const firstName = formValue(data, 'firstName');
     const lastName = formValue(data, 'lastName');
     const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('data-action');
     setPending(true);
     setError('');
     setInvalidFields([]);
+    setFieldErrors({});
     setMessage('');
+    let succeeded = false;
     try {
       if (screen === 'login') {
         const input = loginSchema.parse({ email, password, code: formValue(data, 'code') || undefined });
         await privateApi.login(input);
+        succeeded = true;
         const [profile, orgs] = await Promise.all([accountApi.profile(), privateApi.organizations(1)]);
         setAccountLocale(profile.locale);
         router.replace(!profile.emailVerified ? '/verify-email' : inviteStored() ? '/accept-invitation' :
           orgs.total === 0 ? '/onboarding' : '/private-workspace');
       } else if (screen === 'register') {
         await accountApi.register(registrationSchema.parse({ firstName, lastName, email, password, passwordConfirmation, locale }));
+        succeeded = true;
         setMessage(t.sent);
+        setPasswordValue('');
+        setConfirmationValue('');
         form.reset();
       } else if (screen === 'forgot' || action === 'resend') {
         const input = mailRequestSchema.parse({ email, locale });
         if (screen === 'forgot') await accountApi.forgot(input);
         else await accountApi.requestVerification(input);
+        succeeded = true;
         setMessage(t.sent);
       } else if (screen === 'verify') {
         const { token } = tokenSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current });
         await accountApi.verify(token);
+        succeeded = true;
         emailLinkToken.current = '';
         setMessage(t.verified);
       } else if (screen === 'reset') {
         await accountApi.reset(resetPasswordSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current, code: formValue(data, 'code') || undefined, password, passwordConfirmation }));
+        succeeded = true;
         emailLinkToken.current = '';
         setMessage(t.resetDone);
+        setPasswordValue('');
+        setConfirmationValue('');
         form.reset();
       } else if (screen === 'invite') {
         const { token } = tokenSchema.parse({ token: formValue(data, 'token') || emailLinkToken.current || inviteStored() });
         if (action === 'signin') {
           sessionStorage.setItem(inviteStorageKey, token);
+          succeeded = true;
           router.push('/login');
         } else {
           await accountApi.accept(token);
+          succeeded = true;
           sessionStorage.removeItem(inviteStorageKey);
           emailLinkToken.current = '';
           router.replace('/private-workspace');
         }
       } else {
         setProfile(await accountApi.update(accountProfileInput.parse({ firstName, lastName, locale })));
+        succeeded = true;
         setCompanyStep(true);
       }
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === 'MFA_REQUIRED') {
         if (mfaRequired) setError(t.bad);
         requireMfa(true);
-      }
-      else setError(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t));
-      if (cause && typeof cause === 'object' && 'issues' in cause && Array.isArray(cause.issues)) {
-        setInvalidFields(cause.issues.map(issue => String(issue.path?.[0] ?? '')));
+      } else {
+        const fromServer = cause instanceof ApiError && cause.status === 400 && Boolean(cause.fields?.length);
+        const issueFields = cause && typeof cause === 'object' && 'issues' in cause && Array.isArray(cause.issues)
+          ? cause.issues.map(issue => String(issue.path?.[0] ?? '')).filter(Boolean)
+          : fromServer
+            ? (cause as ApiError).fields ?? []
+            : [];
+        const mapped = (screen === 'register' || screen === 'reset') && issueFields.length
+          ? mapValidationErrors(issueFields, { firstName, lastName, email, password, passwordConfirmation }, fromServer)
+          : {};
+        if (issueFields.length) setInvalidFields(issueFields);
+        if (Object.keys(mapped).length) setFieldErrors(mapped);
+        const firstMappedError = issueFields.map(field => mapped[field]).find(Boolean);
+        if (cause instanceof Error && cause.name === 'ZodError') {
+          setError(firstMappedError ?? t.bad);
+        } else if (fromServer && firstMappedError) {
+          setError(firstMappedError);
+        } else {
+          setError(localizedError(cause, t));
+        }
+        if (issueFields.length) {
+          requestAnimationFrame(() => focusFirstInvalid(form, issueFields));
+        }
       }
     } finally {
-      for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete$="-password"],input[autocomplete="one-time-code"]')) entry.value = '';
+      for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete="one-time-code"]')) entry.value = '';
+      if (screen === 'login' || succeeded) {
+        for (const entry of form.querySelectorAll<HTMLInputElement>('input[autocomplete="current-password"]')) entry.value = '';
+      }
       setPending(false);
     }
   }
@@ -165,23 +236,99 @@ export function AccountPage({ screen }: { screen: Screen }) {
           <OrganizationForm create onBack={() => setCompanyStep(false)} />
         ) : (
           <>
-            <form className="private-panel private-login" onSubmit={submit} key={screen}>
+            <form
+              ref={formRef}
+              className="private-panel private-login"
+              onSubmit={submit}
+              noValidate={screen === 'register' || screen === 'reset'}
+              key={screen}
+            >
               {(screen === 'register' || screen === 'onboarding') && <>
-                <FormField label={t.first}><input name="firstName" required maxLength={80} autoComplete="given-name" defaultValue={profile?.firstName ?? ''} /></FormField>
-                <FormField label={t.last}><input name="lastName" required maxLength={80} autoComplete="family-name" defaultValue={profile?.lastName ?? ''} /></FormField>
+                <FormField label={t.first}>
+                  <input
+                    name="firstName"
+                    required
+                    maxLength={80}
+                    autoComplete="given-name"
+                    enterKeyHint="next"
+                    defaultValue={profile?.firstName ?? ''}
+                    aria-invalid={invalidFields.includes('firstName') ? 'true' : 'false'}
+                    onChange={() => clearFieldError('firstName')}
+                  />
+                </FormField>
+                {fieldErrors.firstName && <p className="field-error" role="alert">{fieldErrors.firstName}</p>}
+                <FormField label={t.last}>
+                  <input
+                    name="lastName"
+                    required
+                    maxLength={80}
+                    autoComplete="family-name"
+                    enterKeyHint="next"
+                    defaultValue={profile?.lastName ?? ''}
+                    aria-invalid={invalidFields.includes('lastName') ? 'true' : 'false'}
+                    onChange={() => clearFieldError('lastName')}
+                  />
+                </FormField>
+                {fieldErrors.lastName && <p className="field-error" role="alert">{fieldErrors.lastName}</p>}
               </>}
-              {(screen === 'login' || screen === 'register' || screen === 'forgot') &&
-                <FormField label={t.email}><input name="email" required type="email" maxLength={254} aria-invalid={invalidFields.includes('email') || undefined} autoComplete={screen === 'login' ? 'username' : 'email'} /></FormField>}
-              {(screen === 'login' || screen === 'register' || screen === 'reset') &&
-                <PasswordField name="password" label={t.password} current={screen === 'login'} invalid={invalidFields.includes('password')} />}
+              {(screen === 'login' || screen === 'register' || screen === 'forgot') && <>
+                <FormField label={t.email}>
+                  <input
+                    name="email"
+                    required
+                    type="email"
+                    maxLength={254}
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    enterKeyHint="next"
+                    aria-invalid={invalidFields.includes('email') ? 'true' : 'false'}
+                    autoComplete={screen === 'login' ? 'username' : 'email'}
+                    onChange={() => clearFieldError('email')}
+                  />
+                </FormField>
+                {fieldErrors.email && <p className="field-error" role="alert">{fieldErrors.email}</p>}
+              </>}
+              {(screen === 'login' || screen === 'register' || screen === 'reset') && (
+                <PasswordField
+                  name="password"
+                  label={t.password}
+                  current={screen === 'login'}
+                  invalid={invalidFields.includes('password')}
+                  value={screen === 'register' || screen === 'reset' ? passwordValue : undefined}
+                  onValueChange={screen === 'register' || screen === 'reset' ? next => {
+                    setPasswordValue(next);
+                    clearFieldError('password');
+                    if (fieldErrors.passwordConfirmation && next === confirmationValue) {
+                      clearFieldError('passwordConfirmation');
+                    }
+                  } : undefined}
+                  error={fieldErrors.password}
+                  enterKeyHint={screen === 'login' ? 'done' : 'next'}
+                />
+              )}
               {(screen === 'login' || screen === 'reset') && mfaRequired && <label>{locale === 'tr' ? 'Doğrulama veya kurtarma kodu' : locale === 'de' ? 'Bestätigungs- oder Wiederherstellungscode' : 'Authenticator or recovery code'}
         <input name="code" type="password" required autoComplete="one-time-code" maxLength={32} />
       </label>}
-              {(screen === 'register' || screen === 'reset') &&
-                <PasswordField name="passwordConfirmation" label={t.confirmation} invalid={invalidFields.includes('passwordConfirmation')} />}
+              {(screen === 'register' || screen === 'reset') && (
+                <PasswordField
+                  name="passwordConfirmation"
+                  label={t.confirmation}
+                  invalid={invalidFields.includes('passwordConfirmation')}
+                  value={confirmationValue}
+                  onValueChange={next => {
+                    setConfirmationValue(next);
+                    clearFieldError('passwordConfirmation');
+                  }}
+                  compareTo={passwordValue}
+                  error={fieldErrors.passwordConfirmation}
+                  enterKeyHint="done"
+                />
+              )}
               {(screen === 'verify' || screen === 'reset' || screen === 'invite') && <>
                 <p>{t.instructions}</p>
-                <FormField label={t.code}><input name="token" maxLength={43} autoComplete="off" spellCheck={false} /></FormField>
+                <FormField label={t.code}><input name="token" maxLength={43} autoComplete="off" spellCheck={false} aria-invalid={invalidFields.includes('token') ? 'true' : 'false'} onChange={() => clearFieldError('token')} /></FormField>
+                {fieldErrors.token && <p className="field-error" role="alert">{fieldErrors.token}</p>}
               </>}
               {message && <Toast>{message}</Toast>}
               {error && <p role="alert">{error}</p>}
