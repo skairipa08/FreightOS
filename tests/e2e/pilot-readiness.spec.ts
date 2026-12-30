@@ -53,20 +53,31 @@ test('Sprint 11 · Targeted UX Fixes, Pilot Decision Flow & Mobile 390px ePOD', 
     .analyze();
   expect(pilotAxe.violations).toEqual([]);
 
-  // 3. Routing Workspace: Sticky desktop primary map, compact table toggle, collapsible details, synthetic label
+  // 3. Routing Workspace: real unified routing when Valhalla is live, honest unconfigured state otherwise
   await page.goto('/app/routes');
   await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
-  await page.getByRole('button', { name: 'Calculate truck route', exact: true }).click();
-  const routeMap = page.getByTestId('routing-workspace-map');
-  await expect(routeMap).toBeVisible();
-  await page.getByTestId('routing-workspace-map-mode-3d').click();
-  await page.getByTestId('routing-workspace-map-mode-2d').click();
-  await page.locator('.route-map-panel').scrollIntoViewIfNeeded();
-  await capture(page, '06-routing-fitted-map');
-  await expect(page.locator('.route-synthetic-banner')).toContainText(/synthetic route geometry/i);
-  await page.getByRole('button', { name: 'Table', exact: true }).click();
-  await expect(page.locator('.route-compare-table')).toBeVisible();
-  await expect(page.locator('.route-detail-accordion').first()).toBeVisible();
+  const routingProv = await (await page.request.get('/api/routing/demo')).json() as { providers?: unknown[] };
+  if (Array.isArray(routingProv.providers) && routingProv.providers.length > 0) {
+    const [routeRes] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('/api/routing/demo') && r.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Calculate truck route', exact: true }).click(),
+    ]);
+    expect(routeRes.status()).toBe(200);
+    const routeMap = page.getByTestId('routing-workspace-map');
+    await expect(routeMap).toBeVisible();
+    await page.getByTestId('routing-workspace-map-mode-3d').click();
+    await page.getByTestId('routing-workspace-map-mode-2d').click();
+    await page.locator('.route-map-panel').scrollIntoViewIfNeeded();
+    await capture(page, '06-routing-fitted-map');
+    await expect(page.locator('.route-map-panel')).toContainText(/Real Road Network/i);
+    await expect(page.locator('.route-synthetic-banner')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await expect(page.locator('.route-compare-table')).toBeVisible();
+    await expect(page.locator('.route-detail-accordion').first()).toBeVisible();
+  } else {
+    await expect(page.locator('.route-provider-unconfigured')).toBeVisible();
+    await expect(page.locator('.route-alt-card')).toHaveCount(0);
+  }
 
   // 3b. Marketplace & Matching density + clearance badges
   await page.goto('/app/marketplace');
