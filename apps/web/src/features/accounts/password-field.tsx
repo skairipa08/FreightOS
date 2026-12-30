@@ -227,8 +227,8 @@ export function PasswordField({
           className={`password-match-status${showMatchSuccess ? ' is-match' : showMatchError ? ' is-mismatch' : ' is-pending'}`}
           data-testid="password-match-status"
           data-match-state={showMatchSuccess ? 'match' : showMatchError ? 'mismatch' : 'pending'}
-          role="status"
           aria-live="polite"
+          aria-atomic="true"
         >
           {showMatchSuccess && (
             <>
