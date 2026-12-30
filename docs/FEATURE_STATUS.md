@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## 2026-12-31 · Core pilot · HOLD
+
+Through 8c3f743 the [tracker](MASTER_COMPLETION_TRACKER.md) records 118 pilot verifications, no partial core rows and three [external dependencies](SKYDIVE_EXTERNAL_BLOCKERS.md). Production remains on hold. The previous PR head 0ea195f passed [quality](https://github.com/skairipa08/FreightOS/actions/runs/52856122887), [security](https://github.com/skairipa08/FreightOS/actions/runs/52856122914) and [offline](https://github.com/skairipa08/FreightOS/actions/runs/52856122915). New head checks and independent approval are required.
+
 ## 2026-12-31 · Pilot checkpoint · HOLD
 
 Through 09cf634 the web pilot has 97 verified core rows, 21 partial and three external. [PR 91](https://github.com/skairipa08/FreightOS/pull/91) passed quality, security and offline at 25f473e. New head CI remains to be checked. See [tracker](MASTER_COMPLETION_TRACKER.md) for individual evidence.
