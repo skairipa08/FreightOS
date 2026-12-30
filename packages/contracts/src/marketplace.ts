@@ -123,6 +123,10 @@ export const marketBooking = z.object({
   })).optional(),
   transportStatus: z.enum(['DRAFT','PLANNED','LOADING','IN_TRANSIT','DELIVERED','COMPLETED','CANCELLED']).nullable(),
 });
+export const carrierPerformance = z.object({
+  bookings: z.number().int(), onTime: z.number().int(), late: z.number().int(), cancelled: z.number().int(),
+  ratings: z.number().int(), average: z.number().nullable(), score: z.number().int().nullable(),
+});
 export const marketBookingPage = z.object({
   items: marketBooking.array(), hasMore: z.boolean(), focus: marketBooking.nullable(),
 });

@@ -305,6 +305,10 @@ test('private carrier books a rigid truck with two loads, reloads and executes t
         });
         const progress = await response.json();
         expect(progress[1]).not.toHaveProperty('feedback');
+        const performance = await carrier.request.get('/api/v1/marketplace/bookings/performance', {
+          headers: { Origin: origin, 'X-Organization-Id': carrierId },
+        });
+        expect(await performance.json()).toMatchObject({ bookings: 2, onTime: 1, late: 0, cancelled: 0, score: null });
         expect(progress).toMatchObject([
           { id: bookingIds[1], transportStatus: 'DELIVERED', feedback: { sent: null, received: null } },
           { id: bookingIds[0], transportStatus: 'IN_TRANSIT' },

@@ -3,7 +3,7 @@ import { Vehicle } from './load-vehicle';
 import { useWorkspaceRequest } from './workspace-request';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { driverPageSchema, freightSchema, idSchema, marketAck, marketBooking, marketBookingPage, marketChange, marketCompany, marketConversation,
+import { carrierPerformance, driverPageSchema, freightSchema, idSchema, marketAck, marketBooking, marketBookingPage, marketChange, marketCompany, marketConversation,
   marketListing, marketMessage, marketMessageInput, marketMetrics, marketNotice, marketPage, marketQuery, marketSave,
   marketTemplate, profileView, trailerKind, vehiclePageSchema, vehicleTypeSchema } from '@freightos/contracts';
 import type { z } from 'zod';
@@ -41,7 +41,7 @@ export default function MarketplaceWorkspace({ context, view, canQuote, freightI
       {view === 'market' && <MarketplaceListings context={context} mine={false} canQuote={canQuote} timeZone={company.data.timeZone} reference={reference} />}
       {view === 'marketListings' && <MarketplaceListings context={context} mine canQuote={false} timeZone={company.data.timeZone} freightId={freightId} />}
       {view === 'marketBids' && <MarketBids context={context} timeZone={company.data.timeZone} reference={reference} />}
-      {view === 'marketJobs' && <MarketJobs key={context.organization.id + ':' + (reference ?? '')} context={context} timeZone={company.data.timeZone} planTrip={planTrip} reference={reference} />}
+      {view === 'marketJobs' && <MarketJobs canQuote={canQuote} key={context.organization.id + ':' + (reference ?? '')} context={context} timeZone={company.data.timeZone} planTrip={planTrip} reference={reference} />}
       {view === 'marketMessages' && <MarketMessages context={context} timeZone={company.data.timeZone} reference={reference} />}
       {view === 'marketNotices' && <MarketNotices context={context} timeZone={company.data.timeZone} />}
     </>}
@@ -535,7 +535,33 @@ function BookingFeedback({ context, row }: { context: OperationContext; row: z.i
   </section>;
 }
 
-function MarketJobs({ context, timeZone, planTrip, reference }: {
+function CarrierPerformance({ context }: { context: OperationContext }) {
+  const { tr, locale } = useMarketCopy();
+  const [open, setOpen] = useState(false);
+  const report = useMarketQuery(context, '/bookings/performance', carrierPerformance, open);
+  const stats = report.data;
+  return <details className="private-panel" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{tr('Taşıyıcı performansımız', 'Our carrier performance', 'Unsere Transportleistung')}</summary>
+    {open && <OperationResult pending={report.isPending} error={report.error} retry={() => void report.refetch()} />}
+    {stats && <>
+      <p>{tr('Son 50 onaylı iş içindeki kayıt sayısı', 'Bookings among the last 50 confirmations', 'Buchungen unter den letzten 50 Bestätigungen')} · {stats.bookings}</p>
+      <dl className="finance-compact">
+        <div><dt>{tr('Zamanında', 'On time', 'Pünktlich')}</dt><dd>{stats.onTime}</dd></div>
+        <div><dt>{tr('Geç teslim', 'Late deliveries', 'Verspätete Lieferungen')}</dt><dd>{stats.late}</dd></div>
+        <div><dt>{tr('İptal', 'Cancelled', 'Storniert')}</dt><dd>{stats.cancelled}</dd></div>
+        <div><dt>{tr('Ortalama puan', 'Average rating', 'Durchschnittliche Bewertung')} ({stats.ratings})</dt>
+          <dd>{stats.average?.toLocaleString(locale, { maximumFractionDigits: 2 }) ?? '—'}</dd></div>
+        <div><dt>{tr('Güvenilirlik', 'Reliability', 'Zuverlässigkeit')}</dt><dd>{stats.score === null ? '—' : stats.score + '/100'}</dd></div>
+      </dl>
+      <p>{tr('Teslim ve iptaller içinde söz verilen saatte veya öncesinde teslim oranı ile 5 üzerinden alınan puanların ortalaması eşit ağırlıktadır. Puan yoksa skor hesaplanmaz.',
+        'On-time deliveries as a share of deliveries and cancellations and average ratings out of five carry equal weight. No score without ratings.',
+        'Der Anteil pünktlicher Lieferungen an Lieferungen und Stornierungen und die Durchschnittsbewertung von fünf Punkten zählen gleich viel. Kein Wert ohne Bewertung.')}</p>
+    </>}
+  </details>;
+}
+
+function MarketJobs({ context, timeZone, planTrip, reference, canQuote }: {
+  canQuote: boolean;
   context: OperationContext; timeZone: string; planTrip: (record: BookingTrip) => void; reference?: string;
 }) {
   const { tr, t, money, term, locale, status, errorText } = useMarketCopy();
@@ -552,6 +578,7 @@ function MarketJobs({ context, timeZone, planTrip, reference }: {
   const date = (value: string) => formatOperationTime(value, locale, timeZone);
   return <>
     <OperationResult pending={history.isPending} error={history.error} retry={() => void history.refetch()} empty={history.data?.items.length === 0} />
+    {canQuote && !context.demo && <CarrierPerformance context={context} />}
     {['OWNER','ADMIN'].includes(context.organization.role)&&plannerJobs?.some(j=>j.carrier.id===context.organization.id)&&
       <ManifestPlanner context={context} bookings={plannerJobs} timeZone={timeZone}/>}
     {!!history.data?.items.length && <div className="private-panel market-results"><OperationTable title={tr('Taşıma işleri', 'Transport jobs', 'Transportaufträge')}

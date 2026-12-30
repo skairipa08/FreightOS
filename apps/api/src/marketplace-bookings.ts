@@ -103,6 +103,23 @@ async function release(tx: Prisma.TransactionClient, booking: Booking, status: '
   if (status === 'EXPIRED') await notice(tx, booking.carrierId, 'BOOKING_EXPIRED', booking.id);
 }
 
+export function summarizePerformance(rows: {
+  cancelled: boolean; delivered: number | undefined; agreed: number; rating?: number;
+}[]) {
+  let onTime = 0, late = 0, cancelled = 0, ratings = 0, points = 0;
+  for (const row of rows) {
+    if (row.cancelled) { cancelled++; continue; }
+    if (row.delivered === undefined) continue;
+    if (row.delivered <= row.agreed) onTime++;
+    else late++;
+    if (row.rating !== undefined) { ratings++; points += row.rating; }
+  }
+  const resolved = onTime + late + cancelled;
+  const average = ratings ? points / ratings : null;
+  return { bookings: rows.length, onTime, late, cancelled, ratings, average,
+    score: resolved && average !== null ? Math.round(50 * (onTime / resolved + average / 5)) : null };
+}
+
 @Injectable()
 export class MarketplaceBookings implements OnModuleInit, OnModuleDestroy {
   private cleanup?: ReturnType<typeof setInterval>;
@@ -125,6 +142,34 @@ export class MarketplaceBookings implements OnModuleInit, OnModuleDestroy {
 
   async list(request: ApiRequest, page: number, limit: number) {
     return (await this.history(request, page, limit)).items;
+  }
+
+  async performance(request: ApiRequest) {
+    return this.store.db.$transaction(async tx => {
+      const { organizationId } = await marketActor(tx, request, 'carrier');
+      const rows = await tx.transportBooking.findMany({
+        where: { carrierId: organizationId, status: 'CONFIRMED' },
+        orderBy: [{ confirmedAt: 'desc' }, { id: 'desc' }], take: 50,
+        include: { ...include, freight: { select: { trips: {
+          where: { manifest: null },
+          select: { status: true, deliveredAt: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1,
+        } } } },
+      });
+      return summarizePerformance(rows.map(row => {
+        const trip = row.freight?.trips[0];
+        const shared = row.assignments.length > 0;
+        const shipment = show(row, row.listing.organizationId);
+        const handover = shipment.handlingHistory?.filter(event => !event.pickup).at(-1);
+        return {
+          agreed: Date.parse(shipment.terms.deliveryAt),
+          delivered: shared ? (shipment.transportStatus === 'DELIVERED' && handover ? Date.parse(handover.at) : undefined)
+            : trip?.deliveredAt?.getTime(),
+          cancelled: !shared && trip?.status === 'CANCELLED',
+          rating: row.feedback.find(entry => !entry.fromCarrier)?.score,
+        };
+      }));
+    }, { isolationLevel: 'RepeatableRead' });
   }
 
   async history(request: ApiRequest, page: number, limit: number, reference?: string) {

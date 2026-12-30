@@ -368,6 +368,12 @@ test('pilot yükü iki gerçek hesapta açar ve özel bilgiler şirket değişim
     const reciprocal = await rate(carrierId, carrierRating);
     expect(reciprocal.status()).toBe(201);
     expect((await reciprocal.json()).feedback).toEqual({ sent: carrierRating, received: shipperRating });
+    const performancePath = '/api/v1/marketplace/bookings/performance';
+    const outside = await carrier.request.get(performancePath, { headers: headers(competitorId) });
+    expect(await outside.json()).toMatchObject({ bookings: 0, ratings: 0, score: null });
+    await carrier.goto('/private-workspace?organization=' + carrierId + '&view=marketJobs');
+    await carrier.getByText('Taşıyıcı performansımız', { exact: true }).click();
+    await expect(carrier.getByText('90/100', { exact: true })).toBeVisible();
     const reference = '&reference=' + job.id;
     const hidden = await carrier.request.get(jobs + reference, { headers: headers(competitorId) });
     expect(await hidden.json()).toEqual({ items: [], hasMore: false, focus: null });
