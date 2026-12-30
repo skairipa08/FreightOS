@@ -8,7 +8,8 @@ import { Dialog } from '@/components/ui/dialog';
 import { StatusBadge, Toast } from '@/components/ui/feedback';
 import { FormField } from '@/components/ui/form-field';
 import { UserPlus } from 'lucide-react';
-import { PasswordField, profileInput } from './account-page';
+import { profileInput } from './account-page';
+import { PasswordField, passwordConfirmationError, passwordFieldError } from './password-field';
 import { accountApi } from './api';
 import { localizedError, roleKey, stateKey, useAccountLocale } from './i18n';
 import { OrganizationForm } from './organization-form';
@@ -27,12 +28,17 @@ export function SecuritySettings({ userId }: { userId: string }) {
   const sessions = useQuery({ queryKey: sessionsKey, queryFn: ({ signal }) => accountApi.sessions(signal) });
 
   const [challenge, setChallenge] = useState<'change' | 'revoke'>();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [confirmationError, setConfirmationError] = useState('');
   const codeField = <FormField label={locale === 'tr' ? 'Doğrulama veya kurtarma kodu' :
     locale === 'de' ? 'Bestätigungs- oder Wiederherstellungscode' : 'Authenticator or recovery code'}>
     <input name="code" type="password" required autoComplete="one-time-code" maxLength={32} />
   </FormField>;
 
-  async function action(task: () => Promise<unknown>, intent?: 'change' | 'revoke') {
+  async function action(task: () => Promise<unknown>, intent?: 'change' | 'revoke', submittedNewPassword?: string) {
     setFailure(''); setNotice(''); setPending(true);
     try {
       await task();
@@ -43,9 +49,21 @@ export function SecuritySettings({ userId }: { userId: string }) {
       if (intent && cause instanceof ApiError && cause.code === 'MFA_REQUIRED') {
         setChallenge(intent);
         if (challenge === intent) setFailure(t.bad);
+      } else if (intent === 'change' && cause instanceof ApiError && cause.status === 400 && cause.fields?.includes('password')) {
+        const localError = passwordFieldError(submittedNewPassword ?? newPassword, t);
+        const message = localError || t.passwordErrorWeak;
+        setPasswordError(message);
+        setFailure(message);
       } else setFailure(cause instanceof Error && cause.name === 'ZodError' ? t.bad : localizedError(cause, t));
     }
     finally { setPending(false); }
+  }
+
+  function clearSensitiveInputs(element: HTMLFormElement) {
+    setCurrentPassword('');
+    for (const entry of element.querySelectorAll<HTMLInputElement>('input[autocomplete="one-time-code"],input[autocomplete="current-password"]')) {
+      entry.value = '';
+    }
   }
 
   function change(event: FormEvent<HTMLFormElement>) {
@@ -53,13 +71,36 @@ export function SecuritySettings({ userId }: { userId: string }) {
     const element = event.currentTarget;
     const values = new FormData(element);
     const value = (key: string) => String(values.get(key) ?? '');
+    // Read actual submitted DOM values to avoid stale React state on password-manager/autofill submits.
+    const submittedCurrentPassword = value('currentPassword');
+    const submittedPassword = value('password');
+    const submittedConfirmation = value('passwordConfirmation');
+    const code = value('code') || undefined;
+    setPasswordError('');
+    setConfirmationError('');
+    setNewPassword(submittedPassword);
+    setPasswordConfirmation(submittedConfirmation);
+    const nextPasswordError = passwordFieldError(submittedPassword, t);
+    const nextConfirmationError = passwordConfirmationError(submittedPassword, submittedConfirmation, t)
+      || (submittedCurrentPassword && submittedPassword === submittedCurrentPassword ? t.passwordErrorSameAsCurrent : '');
+    if (nextPasswordError || nextConfirmationError) {
+      clearSensitiveInputs(element);
+      setPasswordError(nextPasswordError);
+      setConfirmationError(nextConfirmationError);
+      setFailure(nextPasswordError || nextConfirmationError);
+      return;
+    }
     void action(async () => {
       try {
         await accountApi.change(changePasswordSchema.parse({
-          code: value('code') || undefined, currentPassword: value('currentPassword'), password: value('password'), passwordConfirmation: value('passwordConfirmation'),
+          code, currentPassword: submittedCurrentPassword, password: submittedPassword, passwordConfirmation: submittedConfirmation,
         }));
-      } finally { element.reset(); }
-    }, 'change');
+        setNewPassword('');
+        setPasswordConfirmation('');
+      } finally {
+        clearSensitiveInputs(element);
+      }
+    }, 'change', submittedPassword);
   }
 
   return <SettingsLayout split>
@@ -78,11 +119,40 @@ export function SecuritySettings({ userId }: { userId: string }) {
       <FormField label={t.last}><input name="lastName" defaultValue={profile.data.lastName ?? ''} required maxLength={80} autoComplete="family-name" /></FormField>
       <Button type="submit" disabled={pending}>{t.save}</Button>
     </form>}
-    <form className="private-panel private-login" onSubmit={change}>
+    <form className="private-panel private-login" onSubmit={change} noValidate>
       <h2>{t.change}</h2>
-      <PasswordField name="currentPassword" label={t.current} current />
-      <PasswordField name="password" label={t.password} />
-      <PasswordField name="passwordConfirmation" label={t.confirmation} />
+      <PasswordField
+        name="currentPassword"
+        label={t.current}
+        current
+        value={currentPassword}
+        onValueChange={setCurrentPassword}
+        enterKeyHint="next"
+      />
+      <PasswordField
+        name="password"
+        label={t.password}
+        value={newPassword}
+        onValueChange={next => {
+          setNewPassword(next);
+          if (passwordError) setPasswordError('');
+          if (confirmationError && next === passwordConfirmation) setConfirmationError('');
+        }}
+        error={passwordError}
+        enterKeyHint="next"
+      />
+      <PasswordField
+        name="passwordConfirmation"
+        label={t.confirmation}
+        value={passwordConfirmation}
+        onValueChange={next => {
+          setPasswordConfirmation(next);
+          if (confirmationError) setConfirmationError('');
+        }}
+        compareTo={newPassword}
+        error={confirmationError}
+        enterKeyHint="done"
+      />
       {challenge === 'change' && codeField}
       <Button type="submit" disabled={pending}>{t.change}</Button>
     </form>
