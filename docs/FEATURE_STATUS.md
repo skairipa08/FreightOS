@@ -2,6 +2,8 @@
 
 ## Skydive · 2026-12-30 · HOLD
 
+Bid comparison now includes the shipper’s own ratings and schedule/equipment fit locally. Browser acceptance remains pending.
+
 Carrier reporting uses up to 50 confirmed bookings. On-time deliveries divided by deliveries plus cancellations and average received stars divided by five each contribute up to 50 points. No rating means no score. This pilot metric has no effect on access or matching. Document sharing and wait fee resolution have PostgreSQL evidence in the tracker.
 
 Authorized trading partners can privately rate one another once per completed booking. A shared shipment unlocks independently at full delivery. Comments are optional and limited to 500 characters.

@@ -9,12 +9,12 @@
 | Aktif sprint | Skydive release candidate, P02–P13 |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | 4d84bd1 |
+| Son checkpoint commit'i | 84cbd41 |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-30T13:03:15+03:00 |
+| Son güncelleme zamanı | 2026-12-30T18:03:30+03:00 |
 | Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
-| Sonraki görev | Continue grouped core workflows in MASTER_COMPLETION_TRACKER. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
+| Sonraki görev | Resume at local bid comparison 84cbd41. Browser acceptance pending. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -1261,3 +1261,7 @@ f0470f0 adds private feedback. 63 verified, 55 partial, three external. Build, A
 ## 2026-12-30T13:03:15+03:00 · Skydive · IN_PROGRESS
 
 4d84bd1 closes 67, 89, 90 and 93. 67 verified, 51 partial, three external. At f19d54a offline and security passed, quality failed SEC03. Three explicit permissions now match the controller matrix. Scope the exact seven seed identities to their two domains on reused databases. 28 integration tests passed after correction. Initial two carrier browser cases and score unit passed, post-review assignment removal covered by consolidation integration. Web tsc and API lint passed. Main ancestry update awaits authorization.
+
+## 2026-12-30T18:03:30+03:00 · Skydive · IN_PROGRESS
+
+User requested immediate wrap-up without long tests. PR 91 at 29ee1c9 passed all three CI checks, BLOCKED / REVIEW_REQUIRED. Local 84cbd41 and this record remain unpushed to avoid restarting CI. Bid comparison contract build, syntax and isolated own-versus-outsider query passed. #5 remains partial until browser and visual acceptance. Counts 67 verified, 51 partial, three external. Pilot localhost:3000/api/v1/ready returned 200. No merge, deployment or HTTPS staging.

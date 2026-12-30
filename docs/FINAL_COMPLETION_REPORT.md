@@ -2,6 +2,8 @@
 
 ## 2026-12-30 · Interim update · NO-GO
 
+PR 91 at 29ee1c9 passed [quality](https://github.com/skairipa08/FreightOS/actions/runs/52727018078), [security](https://github.com/skairipa08/FreightOS/actions/runs/52727018112) and [offline](https://github.com/skairipa08/FreightOS/actions/runs/52727018142). Review required. Local bid comparison 84cbd41 is outside those results. Pilot ready returned HTTP 200. No production clearance.
+
 Through 4d84bd1 the core tracker has 67 verified, 51 partial and three external. PR 91 at f19d54a passed offline and security, but quality detected missing route permissions in the reviewed matrix. The updated matrix passed locally. A temporary isolated PostgreSQL 17 cluster verified both fresh and 49-to-57 upgrades. Local pilot schema is at 57. Approval and updated CI remain outstanding.
 
 All three checks passed at 7b3c24e. Changes through 057fae3 add twelve criteria with evidence. The 43 routing tests passed after the traffic and deadline corrections. A focused routing browser case and the modified operations, finance and marketplace backend cases passed. API ESLint and routing TypeScript compilation passed. The routing package has no standalone ESLint configuration. New integrated CI and protected approval are still required.
