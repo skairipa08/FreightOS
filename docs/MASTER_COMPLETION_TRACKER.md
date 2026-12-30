@@ -2,13 +2,13 @@
 
 2026-12-28 · base 8e5e817 · HOLD. [Main quality](https://github.com/skairipa08/FreightOS/actions/runs/52195791343) and [security](https://github.com/skairipa08/FreightOS/actions/runs/52195791424) succeeded. PR checks do not grant release clearance.
 
-## Open core workflows through c758263
+## Open core workflows through f0470f0
 
-61 verified, 57 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
+63 verified, 55 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
 
 - Quote to delivery and border handling (5, 12), matching and road-based route decisions (15, 18, 20, 23, 25–29, 32, 33).
 - Fleet maintenance, utilization and shipment monitoring (36, 39, 43, 45–49, 52, 54, 55).
-- Document sharing (67), participant trust and risk (82–87, 89–93).
+- Document sharing (67), participant trust and risk (82–85, 89–93).
 - Driver availability, offers and capacity (97, 99–103), enterprise operations (105–109, 111–114), decision support (115, 116, 118–121).
 
 ## Package queue
@@ -172,8 +172,8 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |83|08 Trust, Verification & Risk|Gönderici doğrulama|Yük veren şirket bilgilerinin kontrolü.|1|PARTIAL|trust-verification.ts|
 |84|08 Trust, Verification & Risk|Şirket/ticaret belgesi kontrolü|Şirket ve kayıt belgelerinin doğrulanması.|1|PARTIAL|trust-verification.ts|
 |85|08 Trust, Verification & Risk|Sürücü profil doğrulama|Sürücü kimlik/ehliyet/mesleki bilgi kontrolü.|1|PARTIAL|trust-verification.ts|
-|86|08 Trust, Verification & Risk|Karşılıklı puanlama|Gönderici ve taşıyıcının birbirini değerlendirmesi.|1|PARTIAL|trust-requests.ts|
-|87|08 Trust, Verification & Risk|İşlem sonrası yorumlar|Tamamlanan taşıma sonrası geri bildirim.|1|PARTIAL|trust-requests.ts|
+|86|08 Trust, Verification & Risk|Karşılıklı puanlama|Gönderici ve taşıyıcının birbirini değerlendirmesi.|1|VERIFIED|f0470f0 · marketplace-workspace and consolidation backend browser tests. Both directions, optional comments, role, bounds, duplicate and completion gates. Shared loads unlock individually.|
+|87|08 Trust, Verification & Risk|İşlem sonrası yorumlar|Tamamlanan taşıma sonrası geri bildirim.|1|VERIFIED|f0470f0 · marketplace-workspace and consolidation backend browser tests. Both directions, optional comments, role, bounds, duplicate and completion gates. Shared loads unlock individually.|
 |88|08 Trust, Verification & Risk|Taşıma geçmişi|Kullanıcı/şirketin platform işlem geçmişi.|1|VERIFIED|c758263 · marketplace-workspace + consolidation backend E2E. Bid through completion, hidden competitor history, older/newer pages and off-page selection during refresh.|
 |89|08 Trust, Verification & Risk|Güvenilirlik performans skoru|Zamanında teslim, iptal ve puanlardan skor.|1|PARTIAL|trust-requests.ts|
 |90|08 Trust, Verification & Risk|İptal/gecikme istatistikleri|Geçmiş operasyon performansının ölçümü.|1|PARTIAL|trust-requests.ts|

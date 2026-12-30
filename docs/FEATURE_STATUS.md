@@ -2,6 +2,8 @@
 
 ## Skydive · 2026-12-30 · HOLD
 
+Authorized trading partners can privately rate one another once per completed booking. A shared shipment unlocks independently at full delivery. Comments are optional and limited to 500 characters.
+
 Booking history now follows shipment stages and keeps the selected private job visible across page shifts. Outsiders cannot retrieve an older job by reference.
 
 Mobile driver milestones and both waiting intervals, fleet reporting periods, collection warnings, return lanes and truck ETA constraints have targeted fixture evidence. Missing loaded road distance stays unknown. Scoped traffic feeds the same driver calendar as the deadline comparison. Live provider clearance remains outstanding.

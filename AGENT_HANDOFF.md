@@ -9,9 +9,9 @@
 | Aktif sprint | Skydive release candidate, P02–P13 |
 | Aktif Git dalı | release/skydive-20261228 |
 | Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | c758263 |
+| Son checkpoint commit'i | f0470f0 |
 | Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-30T12:50:27+03:00 |
+| Son güncelleme zamanı | 2026-12-30T12:56:47+03:00 |
 | Görev durumu | IN_PROGRESS |
 | Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
 | Sonraki görev | Continue grouped core workflows in MASTER_COMPLETION_TRACKER. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
@@ -1253,3 +1253,7 @@ Through 057fae3, 59 verified, 59 partial, three external core rows. PR 91 was gr
 ## 2026-12-30T12:50:27+03:00 · Skydive · IN_PROGRESS
 
 39246e8 synced #93 from main 1e93f8d without merging. Seven security gate tests, frozen lockfile and clean merge-tree preview passed. c758263 closes core 10 and 88. Two backend specs passed, then consolidation passed with the added page-shift regression after review. Web build and targeted lint passed. 61 verified, 57 partial, three external. Preserve local HTTPS files.
+
+## 2026-12-30T12:56:47+03:00 · Skydive · IN_PROGRESS
+
+f0470f0 adds private feedback. 63 verified, 55 partial, three external. Build, API compilation, targeted lint and both relevant backend specs passed. Review caught shared-trip privacy and migration baseline issues. Pilot test account lacks CREATEDB. Isolated ephemeral PostgreSQL 17 on 58586 passed test-upgrade.cjs (49 to 57 and fresh PostGIS) and was removed. Applied migration 57 to local pilot 58471 only after that check. PR 91 is conflict-free but behind main. No branch merge without authorization.
