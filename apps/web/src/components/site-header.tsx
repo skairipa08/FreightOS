@@ -121,7 +121,7 @@ export function SiteHeader({
   const companyItems: NavItem[] = [
     {
       title: t('Hakkında & İletişim', 'About & Contact', 'Über uns & Kontakt'),
-      description: t('Avrupa karayolu taşımacılığı vizyonu.', 'European road freight product vision.', 'Vision für den europäischen Güterverkehr.'),
+      description: t('Türkiye karayolu taşımacılığı vizyonu.', 'Türkiye road freight product vision.', 'Vision für den türkischen Güterverkehr.'),
       href: '/about',
       icon: Users,
     },

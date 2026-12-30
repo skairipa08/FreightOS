@@ -94,9 +94,6 @@ const PLACES = [
   { key: 'mardin', label: 'Mardin' },
   { key: 'edirne', label: 'Edirne' },
   { key: 'hakkari', label: 'Hakkâri' },
-  { key: 'sofia', label: 'Sofia (BG)' },
-  { key: 'plovdiv', label: 'Plovdiv (BG)' },
-  { key: 'svilengrad', label: 'Svilengrad (BG)' },
 ] as const;
 
 type PlaceKey = (typeof PLACES)[number]['key'];
@@ -346,13 +343,12 @@ export function DuzceSakaryaDemo() {
 
   const presets = useMemo(() => [
     { id: 'corridor', label: 'Koridor', viewport: DUZCE_SAKARYA_PRESETS.corridor },
-    { id: 'trbg', label: 'TR + BG', viewport: TURKEY_CITY_PRESETS.trbg },
     { id: 'turkey', label: 'Türkiye (81 İl)', viewport: TURKEY_CITY_PRESETS.turkey },
     { id: 'istanbul', label: 'İstanbul', viewport: TURKEY_CITY_PRESETS.istanbul },
-    { id: 'sofia', label: 'Sofia (BG)', viewport: TURKEY_CITY_PRESETS.sofia },
-    { id: 'plovdiv', label: 'Plovdiv (BG)', viewport: TURKEY_CITY_PRESETS.plovdiv },
     { id: 'ankara', label: 'Ankara', viewport: TURKEY_CITY_PRESETS.ankara },
     { id: 'izmir', label: 'İzmir', viewport: TURKEY_CITY_PRESETS.izmir },
+    { id: 'bursa', label: 'Bursa', viewport: TURKEY_CITY_PRESETS.bursa },
+    { id: 'antalya', label: 'Antalya', viewport: TURKEY_CITY_PRESETS.antalya },
     { id: 'duzce3d', label: 'Düzce 3D', viewport: DUZCE_SAKARYA_PRESETS.duzce3d },
     { id: 'sakarya3d', label: 'Sakarya 3D', viewport: DUZCE_SAKARYA_PRESETS.sakarya3d },
   ], []);
@@ -426,7 +422,7 @@ export function DuzceSakaryaDemo() {
                     setSearchOpen(false);
                   }
                 }}
-                placeholder="Örn: İstiklal, OSB, Diyarbakır, Sofia..."
+                placeholder="Örn: İstiklal, OSB, Diyarbakır, Bursa..."
                 aria-label="Adres, sokak, POI veya il ara"
                 data-testid="map-place-search"
                 style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(114,228,177,0.35)', width: 210 }}
@@ -664,7 +660,7 @@ export function DuzceSakaryaDemo() {
           }}
           locale="tr"
           testId="map-demo-main"
-          ariaLabel="Türkiye ve Bulgaristan gerçek dünya 3D harita ve simüle edilmiş kamyon oynatma ekranı"
+          ariaLabel="Türkiye gerçek dünya 3D harita ve simüle edilmiş kamyon oynatma ekranı"
         />
         </div>
 

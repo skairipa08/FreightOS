@@ -1,6 +1,6 @@
 {
   "baseUrl": "http://127.0.0.1:3200",
-  "capturedAt": "2026-12-30T07:57:15.139Z",
+  "capturedAt": "2026-12-30T22:49:31.590Z",
   "existingE2ECoverage": [
     "tests/e2e/workspace.spec.ts (mobile quote, counter-offer, booking, trip assignment, 3-step load creation, isolation, reset)",
     "tests/e2e/matching.spec.ts (smart matching, return loads, Gantt planning)",
@@ -13,7 +13,7 @@
     {
       "name": "home-video-and-dedup-route-map",
       "ok": true,
-      "durationMs": 7141,
+      "durationMs": 4222,
       "videoInfo": {
         "hasSrc": 2,
         "muted": true,
@@ -26,47 +26,47 @@
     {
       "name": "fleet-create-vehicle-persists",
       "ok": true,
-      "durationMs": 6261,
+      "durationMs": 5578,
       "persistedVehicle": "34 QA 2026"
     },
     {
       "name": "cpie-live-scenario-mutations",
       "ok": true,
-      "durationMs": 2956,
+      "durationMs": 2844,
       "changedOnMissing": true,
       "showedLoss": true
     },
     {
       "name": "finance-tabs-and-reconciliation",
       "ok": true,
-      "durationMs": 2983,
+      "durationMs": 3002,
       "tabsSwitched": true
     },
     {
       "name": "documents-keyboard-tablist-navigation",
       "ok": true,
-      "durationMs": 2285,
+      "durationMs": 2194,
       "initialLabel": "Belge Arşivi & OCR",
       "nextLabel": "Dijital CMR / e-CMR"
     },
     {
       "name": "routes-interactive-calc-and-map",
       "ok": true,
-      "durationMs": 5226,
+      "durationMs": 5166,
       "canvasCount": 1,
       "hasAlt": true,
-      "pmtiles206Delta": 6
+      "pmtiles206Delta": 4
     },
     {
       "name": "shipper-role-switch-and-isolation",
       "ok": true,
-      "durationMs": 4040,
+      "durationMs": 3866,
       "isolated": true
     },
     {
       "name": "demo-reset-clears-persisted-vehicle",
       "ok": true,
-      "durationMs": 4478,
+      "durationMs": 4227,
       "clearedVehicle": true
     }
   ],

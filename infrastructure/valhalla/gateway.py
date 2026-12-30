@@ -1069,19 +1069,30 @@ class GatewayState:
                     weight_tons = opts['weight']
                     leg_tag = f'{weight_tons:.1f}t'
 
-                    # TR-ONLY-01: Never fabricate 0.01 km adjustments and NEVER double-count toll_km inside unknownTollKm.
-                    # Reconcile tollRoadKm + freeRoadKm + unknownTollKm == distanceKm strictly.
+                    # FINAL-ACCEPTANCE-01: Separate road-network toll classification (from real OSM edge.toll tags)
+                    # from tariff price completeness (which stays strictly in tollEvents/coverageStatus/completeTotalAmount=null).
+                    # Never fabricate 0.01 km adjustments and NEVER double-count toll_km inside unknownTollKm.
                     km_rounded = round(km, 3)
-                    if not events or has_unresolved or osm_tag_missing:
-                        # Unverified/unresolved toll coverage: classify unverified distance strictly as unknown.
-                        # Never claim unverified motorway km as both tollRoadKm and unknownTollKm.
+                    if not edges:
+                        # No edge_walk attributes available -> road classification is genuinely unknown.
                         reconciled_toll_km = 0.0
                         reconciled_free_km = 0.0
                         reconciled_unknown_km = km_rounded
                     else:
-                        reconciled_toll_km = round(min(km_rounded, max(0.0, toll_km)), 3)
-                        reconciled_free_km = round(min(km_rounded - reconciled_toll_km, max(0.0, free_km)), 3)
-                        reconciled_unknown_km = round(max(0.0, km_rounded - reconciled_toll_km - reconciled_free_km), 3)
+                        raw_toll = max(0.0, toll_km)
+                        raw_free = max(0.0, free_km)
+                        raw_unk = max(0.0, unknown_km)
+                        raw_sum = raw_toll + raw_free + raw_unk
+                        if raw_sum <= 0.0:
+                            reconciled_toll_km = 0.0
+                            reconciled_free_km = 0.0
+                            reconciled_unknown_km = km_rounded
+                        else:
+                            # Reconcile minor floating-point residual strictly inside existing edge proportions
+                            scale = km_rounded / raw_sum if abs(raw_sum - km_rounded) > 0.001 else 1.0
+                            reconciled_toll_km = round(raw_toll * scale, 3)
+                            reconciled_free_km = round(raw_free * scale, 3)
+                            reconciled_unknown_km = round(max(0.0, km_rounded - reconciled_toll_km - reconciled_free_km), 3)
 
                     paths[uid] = {
                         'providerRouteId': uid,

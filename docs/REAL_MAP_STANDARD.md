@@ -10,7 +10,7 @@
 
 > **Demo modunda sentetik iş kayıtları (örnek şirketler, yükler, fiyatlar, simüle edilmiş seferler) kullanılabilir. Sentetik coğrafya, sahte yol ağı, boş arka planlı rota çizgisi ve düz çizgi (kuş uçuşu / Haversine) rota yaklaşımı ürünün tamamında kesinlikle yasaktır.**
 
-Mevcut Düzce–Sakarya gerçek OSM vektör harita demosu yalnızca **asgari görsel taban çizgisidir**; nihai coğrafi kapsam **81 ilin tamamı, ilçeler ve mevcut sokak düzeyi OSM detayı** ile desteklenen Avrupa koridorlarıdır.
+Mevcut Düzce–Sakarya gerçek OSM vektör harita demosu yalnızca **asgari görsel taban çizgisidir**; aktif coğrafi kapsam **yalnızca Türkiye (`TR`)** — **81 ilin tamamı, ilçeler ve mevcut sokak düzeyi OSM detayıdır** (`TR-ONLY-01`).
 
 ## 2. Zorunlu Mimari Kurallar
 
@@ -48,28 +48,25 @@ Fixture/test geometrileri yalnızca otomatik test dosyaları altında (`tests/`,
 5. `FreightOSMap.tsx` içinde `pmtiles` altlığı, ODbL atfı, WebGL ön kontrolü veya kurtarılabilir tile hata kalkanının kaldırılması.
 6. Taşınabilir çalışma zamanı kodunda (`apps/web/src/`) sabit Windows harita yolu (`D:/FreightOS-*`) bulunması (`map-paths.ts` env değişkenleri kullanılmalıdır).
 7. `/api/map-geocoding` üzerinde SQLite FTS5, katı koordinat doğrulaması (`parseStrictFiniteParam`), `OUTSIDE_COVERAGE` veya `GEOCODING_INDEX_UNAVAILABLE` (`503`) sözleşmelerinin kaldırılması.
-8. **`no-fixture-routing-runtime`:** `apps/web/src/` çalışma zamanı dosyalarında `FixtureRoutingAdapter`, `FixtureTrafficProvider` veya `FixtureWeatherAdapter` kullanımı yasaktır. Operasyonel yönlendirme `/api/routing/demo` üzerinden `TruckRoutingEngine` + `CustomRoutingAdapter` + self-hosted Valhalla 3.9.3 + TR/BG FTS5 OSM diziniyle yürütülür (fixture adaptörleri yalnızca otomatik testlerde kalır).
+8. **`no-fixture-routing-runtime`:** `apps/web/src/` çalışma zamanı dosyalarında `FixtureRoutingAdapter`, `FixtureTrafficProvider` veya `FixtureWeatherAdapter` kullanımı yasaktır. Operasyonel yönlendirme `/api/routing/demo` üzerinden `TruckRoutingEngine` + `CustomRoutingAdapter` + self-hosted Valhalla 3.9.3 (`turkey-probe-a1a01197`) + salt-`TR` FTS5 OSM diziniyle yürütülür (fixture adaptörleri yalnızca otomatik testlerde kalır).
 
 ## 5. Veri Depolama, Geokodlama ve Güncelleme Standartları
 
 - Büyük coğrafi artefaktlar (`.osm.pbf`, `.pmtiles`, Valhalla `tiles/`, `tolls.sqlite`, `geocoding.sqlite`) **Git dışında** saklanır ve ortam değişkenleriyle yapılandırılır (`MAP_TILES_DATA_DIR`, `VALHALLA_DATA_DIR`, `GEOCODING_DB_PATH`).
-- **Ölçülen Aktif Kapsam (TR + BG, `bbox [22.3, 35.8, 44.9, 44.3]`):**
-  - Vektör Altlık (`tr-bg-omt-809e1980`): `turkey-bulgaria.pmtiles` — **`967,40 MiB`**, `581.197` tile (`z0–z14`, OpenMapTiles şeması, Planetiler 0.12.0, `421 sn` derleme, `previous.json` ile `turkey-omt-a1a01197`'ye geri alınabilir).
-  - Yönlendirme Grafiği (`tr-bg-a1a01197-b21b0cb7`): **`1.328,0 MiB`**, `2.191` tile, `5.513.272` düğüm, `14.715.848` yönlü kenar, `1.650 sn` derleme (`previous.json` ile `turkey-probe-a1a01197`'ye geri alınabilir).
-  - Geokodlama Dizini (`geocoding.sqlite`): **`155,7 MiB`**, `471.913` kayıt (TR: `82.916` yerleşim, `180.000` cadde/sokak, `113.135` adres, `20.516` POI; BG: `9.618` yerleşim, `46.886` cadde/sokak, `14.722` adres, `4.120` POI).
-- **Öncelikli 17 Ülkeli Avrupa (EU) Depolama / Donanım Kısıtları (Ölçüm Bazlı Tahmin):**
-  - Mevcut yerel ana makine: `15,2 GB` RAM (`Docker WSL2 3,83 GiB`, `6 vCPU`), `D:` üzerinde ~`50 GiB` boş alan (`C:` üzerinde ~`106 GiB`).
-  - Öncelikli 17 ülke (`TR, BG, RS, RO, HU, AT, DE, FR, NL, BE, IT, CH, CZ, SK, SI, HR, PL`): ~`19–22 GiB` ham PBF, ~`25–30 GiB` Valhalla tile'ları, ~`25–35 GiB` PMTiles (`z0–z14`) → toplam ~`70–90+ GiB` çalışma SSD alanı ve `16–32 GiB` derleme RAM'i gerektirir.
-  - Tüm Avrupa Geofabrik (`europe-latest.osm.pbf`): ham PBF ~`31–35 GiB`, PMTiles (`z0–z14`) ~`45–60 GiB`, Valhalla tile'ları ~`35–55 GiB` (≥`180 GiB` SSD, `16–32 GiB` RAM). Bu nedenle aktif güvenli en geniş bölge `TR + BG` olarak tutulmuştur (`HARDWARE_STORAGE_CONSTRAINED`).
-- **Birleşik Operasyonel Yönlendirme (`/api/routing/demo` — `ROUTING-UNIFICATION-01`):**
-  - `FixtureRoutingAdapter`, `apps/web/src/features/demo-workspace/routing.ts` ve tüm kullanıcıya açık çalışma zamanı yollarından kaldırıldı.
-  - `/api/routing/demo`, `TruckRoutingEngine` + `CustomRoutingAdapter` + `OsmIndexedCustomAdapter` (`471.913` kayıtlık TR+BG FTS5 SQLite çözümleyici, 27 Bulgar il merkezi için üçlü `Latin ↔ Kiril ↔ OSM name:tr` takma ad desteği) üzerinden **kriptografik SHA-256 `trustAnchorVerified: true`** (`datasetVersion` + `artifactSha256`) doğrulamasıyla çalışır.
-  - `FASTEST`, `AVOID_TOLLS` (`CHEAPEST`) ve `SHORTEST` alternatifleri döndürülür; eksik geçiş ücretleri asla sıfır yapılmaz (`completeTotalAmount: null`, `coverageStatus: 'UNAVAILABLE'`). Kapsam dışı ülkeler (`DE`, `FR` vb.) fail-closed `422 OUTSIDE_COVERAGE` döner.
-  - Ölçülen canlı `/app/routes` gecikmeleri (`127.0.0.1:3200`, `tr-bg-a1a01197-b21b0cb7`): `İstanbul → Bursa` `1,88 sn` (önbellek `90 ms`), `Düzce → Sakarya` `361 ms–1,91 sn`, `İstanbul → Ankara` `316 ms–4,57 sn`, `Bursa → İzmir` `1,88–2,29 sn`, `İstanbul → Sofia` `2,09–2,58 sn`, `Sofia → Plovdiv` `624 ms–1,59 sn`.
-  - Hazır rota ön ayarları (`R1–R6`) yalnızca doğrulanmış `TR + BG` kapsamıyla hizalandı (`DE`/`FR` ön ayarları kaldırıldı).
+- **Ölçülen Aktif Kapsam — Yalnızca Türkiye (`TR-ONLY-01`, otoriter OSM `relation/174737` `ISO3166-1=TR` `admin_level=2` sınırı):**
+  - İdari Sınır (`apps/web/src/app/api/_lib/turkey-osm-boundary.json`, `87,7 KiB`, `4.570` basitleştirilmiş nokta / `72.929` ham nokta, `eps=0.001°`, `ODbL-1.0`, `MD5 a1a0119710114b7ca5b20ec9da4b2c0d`, `bbox [25.56563, 35.8059, 44.81766, 42.297]`): kıyı/ada/sınır/feribot (`Gökçeada`, `Bozcaada`, `Marmara Adası`, `Kapıkule`, `İpsala`, `Sarp-TR`, `Yayladağı`, `Şemdinli`, `Eskihisar–Topçular`, `Çanakkale–Eceabat`) noktalarını kapsar; komşu ülke/adaları (`Plovdiv`, `Svilengrad`, `Alexandroupoli`, `Batumi`, `Aleppo`, `Mosul`, `Yerevan`, `Rhodes`, `Lesvos`, `Kastellorizo`) reddeder.
+  - Vektör Altlık (`turkey-omt-a1a01197`): `turkey.pmtiles` — **`751,98 MiB`**, `387.171` tile (`z0–z14`, OpenMapTiles şeması, Planetiler 0.12.0, `osmMd5Verified: true`). Pasif arşiv (`previous.json`): `tr-bg-omt-809e1980`.
+  - Yönlendirme Grafiği (`turkey-probe-a1a01197`): **`1.816` tile**, `12.396` geçiş ücreti fiyatı, `377` gişe, `10` köprü, kanonik SHA-256 `artifactSha256` & `datasetVersion` ile mühürlü. Pasif arşiv (`previous.json`): `tr-bg-a1a01197-b21b0cb7`.
+  - Geokodlama Dizini (`geocoding.sqlite`): **`155,7 MiB`**, çalışma zamanında SQL `country_code = 'TR'` filtresiyle yalnızca Türkiye kayıtları (`82.916` yerleşim, `180.000` cadde/sokak, `113.135` adres, `20.516` POI) servis edilir.
+- **Birleşik Operasyonel Yönlendirme (`/api/routing/demo` — `TR-ONLY-01`):**
+  - `FixtureRoutingAdapter` tüm kullanıcıya açık çalışma zamanı yollarından kaldırıldı.
+  - `/api/routing/demo`, `TruckRoutingEngine` + `CustomRoutingAdapter` + `AtomicDemoQuotaCoordinator` (oturum `250`/gün + global `5.000`/gün, `AsyncLocalStorage` delta muhasebesi) + `DatasetScopedRouteCache` ile **kriptografik SHA-256 `trustAnchorVerified: true`** doğrulamasıyla çalışır.
+  - Yol sınıfı (`tollRoadKm`, `freeRoadKm`, `unknownTollKm`) tarife tamlığından (`coverageStatus`, `completeTotalAmount: null`) kesin olarak ayrılır; toplamlar çift sayım ve `0,01 km` yaması olmadan `distanceKm`'e eşitlenir.
+  - `AVOID_TOLLS` yalnızca ücretli yoldan kaçınma modudur; eksik maliyetli rotalar asla `LOWEST_ECONOMIC_COST` veya `CHEAPEST` olarak etiketlenmez.
+  - Hazır rota ön ayarları (`R1–R6`) yalnızca Türkiye koridorlarıdır (`İstanbul→Bursa`, `İstanbul→Ankara`, `Düzce→Sakarya`, `Antalya→Konya`, `Gaziantep→Van`, `Ankara→Konya`). Türkiye dışı ülke/koordinatlar fail-closed `422 OUTSIDE_COVERAGE` döner.
 - **Ters Geokodlama ve Bilinen Dizin Sınırları:**
-  - Ters arama önce öncelik değil **gerçek uzamsal mesafeye göre** SQLite içinde sıralanır ve hassasiyet eşiklerini zorlar (`address ≤ 0,5 km`, `street ≤ 2,0 km`, `poi ≤ 5,0 km`, `settlement ≤ 80,0 km`). Yalnızca `TR` ve `BG` ülke kodları desteklenir (`400 UNSUPPORTED_COUNTRY`).
-  - Bulgaristan yerleşimleri birincil OSM Kiril (`София`, `Пловдив`) adlarıyla dizinlenmiştir; `/api/map-geocoding` çift yönlü Latin ↔ Kiril takma ad genişletmesiyle (`BG_CITY_ALIASES`: `Sofia ↔ София`, `Plovdiv ↔ Пловдив`, `Svilengrad ↔ Свиленград` vb.) hem Latin hem Kiril sorguları çözer. Kırsal/sanayi sokak adresleri OSM katkılarıyla sınırlıdır ve sertifikalı kapı numarası doğrulaması yerine geçmez.
+  - Ters arama **gerçek uzamsal mesafeye göre** SQLite içinde sıralanır ve hassasiyet eşiklerini zorlar (`address ≤ 0,5 km`, `street ≤ 2,0 km`, `poi ≤ 5,0 km`, `settlement ≤ 80,0 km`). Yalnızca `TR` ülke kodu desteklenir (`400 UNSUPPORTED_COUNTRY`).
+  - Kırsal/sanayi sokak adresleri OSM katkılarıyla sınırlıdır ve sertifikalı kapı numarası doğrulaması yerine geçmez.
 - **Kapsam Kesişimi ve Tam Geometri Doğrulama (Fail-Closed):** `POST /api/map-routing/demo`, aktif PMTiles veya Valhalla `coverageBbox` meta verisi eksik/geçersizse **`503 COVERAGE_METADATA_UNAVAILABLE`** ile kapalı kalır. Durak koordinatlarıyla birlikte **dönen tüm rota geometrisinin her noktası** (tek bacak, çok duraklı bacaklar, birleştirilmiş geometri ve önbellek isabetleri dâhil) aktif kesişim bbox'ına göre doğrulanır (`422 ROUTE_GEOMETRY_OUTSIDE_COVERAGE`).
 - **Bağımsız Render Düzeneği vs. Ürün Arayüzü Kabulü:** `scripts/verify-81-provinces-tiles.mjs` içindeki 81 il `z=13` doğrulaması, tüm 81 il merkezinde gerçek PMTiles `HTTP 206` vektör döşemelerini ve WebGL piksellerini doğrulayan **bağımsız MapLibre+PMTiles render düzeneğidir**. Ürün arayüzü kabulü ise paylaşılan **`FreightOSMap`** bileşeni üzerinde `/`, `/map-demo`, `/app/overview`, `/app/fleet`, `/app/routes` ve `/admin` ekranlarında (`tests/e2e/map-demo.spec.ts`, `scripts/verify-demo-workflows.mjs`, `scripts/verify-cross-browser-cwv.mjs`) ayrı olarak doğrulanır.
 - Her veri seti `manifest.json` içinde kaynak URL, MD5, SHA-256, bbox, min/max zoom, derleme zamanı ve bilinen kısıtları taşır.
@@ -77,5 +74,5 @@ Fixture/test geometrileri yalnızca otomatik test dosyaları altında (`tests/`,
   - Vektör altlık: `infrastructure/map-tiles/README.md` (`build_vector_tiles.py`, `turkey` ve `turkey-bulgaria`)
   - Yönlendirme grafiği: `infrastructure/valhalla/README.md` (`build_dataset.py`, `turkey` ve `turkey_bulgaria`)
   - Geokodlama dizini: `infrastructure/geocoding/build_geocoding_index.py`
-  - Başlatma ve sağlık doğrulama: `START_FREIGHTOS.cmd` / `infrastructure/windows-dev.ps1` (`/api/map-tiles/health`, `/api/map-geocoding?mode=health`, `http://127.0.0.1:18077/health`)
+  - Başlatma ve sağlık doğrulama: `START_FREIGHTOS.cmd` / `infrastructure/windows-dev.ps1` (`/api/map-tiles/health`, `/api/map-geocoding?mode=health`, `http://127.0.0.1:8077/health`)
   - İzole Tailscale HTTPS önizleme: `https://desktop-n7hg9id.taila343e5.ts.net:8443 -> http://127.0.0.1:3200` (mevcut `443 -> 3000` kuralından bağımsızdır; `MAP_TRUST_PROXY=true` yalnızca izole Tailnet loopback proxy arkasında etkindir).

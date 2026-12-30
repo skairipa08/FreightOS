@@ -1308,3 +1308,15 @@ Base 0fcc919c. Unique feasible partial geometry is checked independently of reco
   - `admitAtomicQuota` / `reconcileAtomicQuota`: sağlayıcı çağrısı öncesi atomik oturum (`250`/gün) + global (`5.000`/gün) kota rezervasyonu.
   - `hasVerifiedCalculateProvenance` + `validateCalculateResponseCoverage` + `validateReturnCompareCoverage`: önbellek ve `return-compare` dâhil tüm alternatif/bacaklarda provenance ve pozitif mesafeli geometrisiz bacak reddi.
 - **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+
+### 2026-12-31T01:52:00+03:00 · Antigravity · FINAL-ACCEPTANCE-01 (2/3) · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `5ed7c7c`, stacked on PR #92 `b1b0886`). Kapsam: **yalnızca Türkiye (`TR-ONLY-01`)**.
+- **Kapatılan son bağımsız denetim bulguları:**
+  - **Kota eşzamanlılığı (`routing-demo-policy.ts`, `route.ts`):** Eski `seedUsage` / `globalBefore` üzerine yazma deseni kaldırıldı. `AtomicDemoQuotaCoordinator` (`AsyncLocalStorage` + `globalInFlight`/`sessionInFlight` + senkron delta `+=`/`-=`) eklendi; `calculate` `1`, `return-compare` `6` birim ön rezervasyonla çalışır, başarısız/retry çağrılarda harcanan gerçek birim korunur.
+  - **Otoriter OSM Türkiye sınırı (`turkey-coverage.ts`, `turkey-osm-boundary.json`):** Elle çizilmiş poligon yerine `turkey-latest.osm.pbf` (`MD5 a1a0119710114b7ca5b20ec9da4b2c0d`) içindeki OSM `relation/174737` (`ISO3166-1=TR`, `admin_level=2`, `4.570` nokta / `72.929` ham, `eps=0.001°`, `87,7 KiB`, `ODbL-1.0`) kullanıldı. Gökçeada, Bozcaada, Marmara Adası, sınır kapıları ve feribot iskeleleri `true`; Plovdiv, Svilengrad, Alexandroupoli, Batumi, Aleppo, Mosul, Yerevan, Rhodes, Lesvos, Kastellorizo `false`.
+  - **Toll sınıfı vs. tarife tamlığı (`gateway.py`, `routing-demo-policy.ts`):** Gerçek OSM `edge.toll` `tollRoadKm`/`freeRoadKm`/`unknownTollKm` verisi korunur; tarife `PARTIAL`/`UNAVAILABLE` iken `completeTotalAmount: null` kalır. Canlı kanıt: `İstanbul→Ankara` `304.55 / 218.22 / 0 km` (`known=2368.00 TRY`, `complete=null`); `Çanakkale→Gelibolu` `10.77 / 41.68 / 0.01 km` (`known=2925.00 TRY`, `complete=null`).
+  - **Dokümantasyon & UI kapsam uyumu:** `DuzceSakaryaDemo.tsx`, `corridor-network.tsx` (`Adana → Trabzon`), `site-header.tsx`, `README.md`, `AGENTS.md`, `docs/REAL_MAP_STANDARD.md` yalnızca Türkiye kapsamına hizalandı.
+- **Doğrulama:** `check:real-map` (`0`), `web build` PASS, `typecheck` `12/12`, `lint` `0` hata, `test-routing-demo-policy.mjs` `5/5`, `test-map-security.mjs` `5/5`, `test-geocoding-contracts.mjs` `11/11`, 9 canlı TR koridoru + `solo 18t` + `422 OUTSIDE_COVERAGE` + Tailscale HTTPS `:8443` `return-compare` (`200 LIVE_PROVIDER`, `allLegsVerified: true`), `verify-demo-workflows.mjs` `8/8`, `verify-cross-browser-cwv.mjs` `21/21` (`CLS ≤ 0.0351`), Playwright `map-demo.spec.ts` + `routing.spec.ts` `7/7`.
+- **Açık sınırlılıklar / birleştirme öncesi koşullar:** PR #92 (`b1b0886`) bağımlılığı, bağımsız insan incelemesi, fiziksel iOS/iPad testi (çalıştırılmadı), ticari canlı sağlayıcılar (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo ticari onayı). Üretim kapısı: **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

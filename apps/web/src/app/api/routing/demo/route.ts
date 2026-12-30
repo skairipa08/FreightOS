@@ -12,7 +12,6 @@ import {
 import { syntheticP02 } from '@freightos/cpie';
 import {
   CustomRoutingAdapter,
-  QuotaTracker,
   RoutingProviderError,
   TruckRoutingEngine,
   type AdapterGeocodeResult,
@@ -28,17 +27,15 @@ import {
 } from '../../_lib/osm-geocoding-resolve';
 import { isInsideTurkeyPolygon } from '../../_lib/turkey-coverage';
 import {
+  AtomicDemoQuotaCoordinator,
   DatasetScopedRouteCache,
   GLOBAL_DAILY_BUDGET,
-  GLOBAL_QUOTA_KEY,
   SESSION_DAILY_BUDGET,
-  admitAtomicQuota,
   buildDemoSessionCookie,
   getServerQuotaState,
   hasVerifiedCalculateProvenance,
   hasVerifiedReturnCompareProvenance,
   normalizeValhallaAlternative,
-  reconcileAtomicQuota,
   resolveDemoSessionId,
   validateCalculateResponseCoverage,
   validateReturnCompareCoverage,
@@ -109,7 +106,7 @@ function resolveLoopbackGatewayUrl(): string | null {
   return null;
 }
 
-const demoQuota = new QuotaTracker(SESSION_DAILY_BUDGET);
+const demoQuota = new AtomicDemoQuotaCoordinator(SESSION_DAILY_BUDGET, GLOBAL_DAILY_BUDGET);
 const demoCacheManager = new DatasetScopedRouteCache();
 
 interface EngineBundle {
@@ -557,35 +554,28 @@ export async function POST(req: NextRequest): Promise<Response> {
         configuration: configType,
       });
 
-      // Atomic synchronous quota admission BEFORE calling the routing engine/provider.
-      const globalBefore = demoQuota.getUsed(GLOBAL_QUOTA_KEY, serverDay);
-      const sessionBefore = demoQuota.getUsed(tenantId, serverDay);
-      const admission = admitAtomicQuota(demoQuota, tenantId, serverDay, 1, GLOBAL_DAILY_BUDGET, SESSION_DAILY_BUDGET);
-      if (!admission.ok) {
+      // Concurrency-safe atomic admission & per-call provider-unit accounting (no stale overwrites).
+      const run = await demoQuota.runWithAdmission(tenantId, serverDay, 1, () =>
+        engine.calculateRoutes(input, {
+          tenantId,
+          nowIso: serverNowIso,
+          vehicleAsset,
+          finance,
+          dailyBudget: SESSION_DAILY_BUDGET,
+        }),
+      );
+      if (!run.ok) {
         return Response.json(
           {
-            error: admission.error,
-            message: admission.error === 'GLOBAL_DAILY_QUOTA_EXCEEDED'
+            error: run.error,
+            message: run.error === 'GLOBAL_DAILY_QUOTA_EXCEEDED'
               ? 'Daily demo routing host capacity reached.'
               : 'Daily demo routing session quota reached.',
           },
           { status: 429, headers: baseHeaders },
         );
       }
-
-      let res;
-      try {
-        res = await engine.calculateRoutes(input, {
-          tenantId,
-          nowIso: serverNowIso,
-          vehicleAsset,
-          finance,
-          dailyBudget: SESSION_DAILY_BUDGET,
-        });
-      } finally {
-        const actualDelta = Math.max(0, demoQuota.getUsed(tenantId, serverDay) - sessionBefore);
-        reconcileAtomicQuota(demoQuota, globalBefore, admission.reservedUnits, actualDelta, serverDay);
-      }
+      const res = run.value;
 
       if (res.errorCode === 'QUOTA_EXCEEDED') {
         return Response.json(
@@ -684,35 +674,29 @@ export async function POST(req: NextRequest): Promise<Response> {
       configuration: configType,
     });
 
-    // Atomic synchronous quota admission BEFORE calling the routing engine/provider.
-    const globalRetBefore = demoQuota.getUsed(GLOBAL_QUOTA_KEY, serverDay);
-    const sessionRetBefore = demoQuota.getUsed(tenantId, serverDay);
-    const retAdmission = admitAtomicQuota(demoQuota, tenantId, serverDay, 1, GLOBAL_DAILY_BUDGET, SESSION_DAILY_BUDGET);
-    if (!retAdmission.ok) {
+    // Concurrency-safe atomic admission & per-call provider-unit accounting (no stale overwrites).
+    // Matches engine.compareReturnLoads minimum admission check (>= 6 units).
+    const retRun = await demoQuota.runWithAdmission(tenantId, serverDay, 6, () =>
+      engine.compareReturnLoads(input, {
+        tenantId,
+        nowIso: serverNowIso,
+        vehicleAsset,
+        finance,
+        dailyBudget: SESSION_DAILY_BUDGET,
+      }),
+    );
+    if (!retRun.ok) {
       return Response.json(
         {
-          error: retAdmission.error,
-          message: retAdmission.error === 'GLOBAL_DAILY_QUOTA_EXCEEDED'
+          error: retRun.error,
+          message: retRun.error === 'GLOBAL_DAILY_QUOTA_EXCEEDED'
             ? 'Daily demo routing host capacity reached.'
             : 'Daily demo routing session quota reached.',
         },
         { status: 429, headers: baseHeaders },
       );
     }
-
-    let cmp;
-    try {
-      cmp = await engine.compareReturnLoads(input, {
-        tenantId,
-        nowIso: serverNowIso,
-        vehicleAsset,
-        finance,
-        dailyBudget: SESSION_DAILY_BUDGET,
-      });
-    } finally {
-      const actualRetDelta = Math.max(0, demoQuota.getUsed(tenantId, serverDay) - sessionRetBefore);
-      reconcileAtomicQuota(demoQuota, globalRetBefore, retAdmission.reservedUnits, actualRetDelta, serverDay);
-    }
+    const cmp = retRun.value;
 
     if (!validateReturnCompareCoverage(cmp, coverageBbox)) {
       return Response.json(
