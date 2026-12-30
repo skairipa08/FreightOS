@@ -80,7 +80,14 @@ test('gerçek PostgreSQL ile NestJS API akışı', async t => {
     assert.equal(bound.label, fixture);
     const migrations = await db.$queryRaw<Array<{ migration_name: string }>>`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`;
     assert.ok(migrations.some(row => row.migration_name === '202612080001_foundation'));
-    assert.equal(await db.user.count({ where: { email: { endsWith: '.example.test' } } }), 7);
+    const seeded = await db.user.findMany({
+      where: { OR: ['@north.example.test', '@south.example.test'].map(endsWith => ({ email: { endsWith } })) },
+      select: { email: true },
+    });
+    assert.deepEqual(seeded.map(row => row.email).sort(), [
+      'accountant@north.example.test', 'admin@north.example.test', 'dispatch@north.example.test',
+      'driver@north.example.test', 'owner@north.example.test', 'owner@south.example.test', 'viewer@north.example.test',
+    ]);
     const extensions = await db.$queryRaw<Array<{ extversion: string }>>`SELECT extversion FROM pg_extension WHERE extname = 'postgis'`;
     if (process.env.REQUIRE_POSTGIS === 'true') assert.ok(extensions[0]?.extversion);
     if (extensions.length) {
