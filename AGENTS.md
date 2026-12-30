@@ -17,7 +17,7 @@
 - Kararlı `main` dalını koru. Ayrı geliştirme dalında çalış ve değişiklikleri test et.
 - Gönderilecek geçmişi ve dosyaları gizli bilgi ile veri açısından denetle. Anlamlı commit'ler oluştur.
 - Yalnızca yetkilendirilmiş GitHub deposuna (`skairipa08/FreightOS`, public) push et. Uygun hedef dala Pull Request aç ve gerçek CI sonucunu kontrol et.
-- İnceleme yapılmadan `main` dalına otomatik birleştirme.
+- **Kurucu Yetkisi (2026-12-31):** Zorunlu insan onayı (`required_approving_review_count: 0`) kalıcı olarak kaldırılmıştır. `main` dalındaki diğer tüm koruma kuralları (`pull_request`, `non_fast_forward`, `deletion`, zorunlu `quality` ve `security` CI kontrolleri, Türkiye-only kapsamı ve üretim **NO-GO**) korunur. Zorunlu CI yeşil geçmeden `main` dalına birleştirme yapılmaz.
 - Gizli dosyaları ve gerçek verileri GitHub'a gönderme.
 
 ## Rota, mesafe ve gerçek harita kararı (bağlayıcı — istisnasız)
