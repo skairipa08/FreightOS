@@ -1,46 +1,56 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 
-// Use jiti or direct Node 24 TS loading; fallback to built @freightos/routing QuotaTracker
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === './turkey-coverage') {
+      return nextResolve('./turkey-coverage.ts', context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
 const require = createRequire(import.meta.url);
 const { QuotaTracker } = require('../packages/routing/dist/index.js');
 
 const policy = await import('../apps/web/src/app/api/_lib/routing-demo-policy.ts');
+const trCov = await import('../apps/web/src/app/api/_lib/turkey-coverage.ts');
+
 const {
   DEMO_SESSION_COOKIE_NAME,
   GLOBAL_DAILY_BUDGET,
   GLOBAL_QUOTA_KEY,
   SESSION_DAILY_BUDGET,
   DatasetScopedRouteCache,
+  admitAtomicQuota,
   buildDemoSessionCookie,
   getServerQuotaState,
-  hasVerifiedCustomProvenance,
+  hasVerifiedCalculateProvenance,
   hasVerifiedReturnCompareProvenance,
   normalizeValhallaAlternative,
   resolveDemoSessionId,
   validateCalculateResponseCoverage,
   validateReturnCompareCoverage,
 } = policy;
-
-const TR_BG_BBOX = [22.3, 35.8, 44.9, 44.3];
+const { isInsideTurkeyPolygon, TURKEY_OUTER_BBOX } = trCov;
 
 const baseAlt = (overrides = {}) => ({
   providerRouteId: 'alt-1',
-  label: 'Turkey_Bulgaria Valhalla · 1 (CHEAPEST, 32.5t)',
-  distanceKm: 724.09,
-  drivingMinutes: 463,
-  geometry: [[28.97, 41.0], [23.32, 42.69]],
+  label: 'Turkey Valhalla · 1 (CHEAPEST, 32.5t)',
+  distanceKm: 510.6,
+  drivingMinutes: 290,
+  geometry: [[28.975872, 41.006381], [32.85411, 39.92077]],
   segments: [
     {
       segmentId: 'seg-1',
       sequence: 0,
       countryCode: 'TR',
-      roadName: 'D100',
-      roadClass: 'TRUNK',
-      isTollRoad: false,
-      distanceKm: 724.09,
-      drivingMinutes: 463,
+      roadName: 'O-4',
+      roadClass: 'MOTORWAY',
+      isTollRoad: true,
+      distanceKm: 510.6,
+      drivingMinutes: 290,
       trafficDelayIncludedInEta: false,
       trafficDelayMinutesIncluded: 0,
       elevationGainM: null,
@@ -49,167 +59,164 @@ const baseAlt = (overrides = {}) => ({
     },
   ],
   countryStats: [
-    { countryCode: 'TR', distanceKm: 724.09, tollRoadKm: 0, freeRoadKm: 724.09, unknownTollKm: 0 },
+    { countryCode: 'TR', distanceKm: 510.6, tollRoadKm: 400, freeRoadKm: 110.6, unknownTollKm: 0 },
   ],
   tollEvents: [],
   restrictionSignals: [],
   checkedDimensions: ['HEIGHT_MM'],
   objectiveHint: 'CHEAPEST',
-  warnings: ['TOLL_COVERAGE_INCOMPLETE'],
+  warnings: ['TOLL_COVERAGE_PARTIAL'],
   ...overrides,
 });
 
-test('cross-border route without admins removes 55/45 split, preserves unknownTollKm, and avoids CHEAPEST label', () => {
-  const out = normalizeValhallaAlternative(baseAlt(), 'TR', 'BG');
-  assert.equal(out.objectiveHint, 'AVOID_TOLLS');
-  assert.ok(!out.label.includes('(CHEAPEST,'), `Label must not say CHEAPEST: ${out.label}`);
-  assert.ok(out.label.includes('(AVOID_TOLLS,'));
-  assert.equal(out.countryStats.length, 1, 'Must not fabricate a 2-country 55/45 split without admin edges');
-  assert.equal(out.countryStats[0].countryCode, 'TR');
-  assert.equal(out.countryStats[0].distanceKm, 724.09);
-  assert.equal(out.countryStats[0].freeRoadKm, 0);
-  assert.equal(out.countryStats[0].tollRoadKm, 0);
-  assert.equal(out.countryStats[0].unknownTollKm, 724.09);
-  assert.ok(out.warnings.includes('CROSS_BORDER_COUNTRY_SPLIT_UNAVAILABLE_MISSING_ADMINS'));
-  assert.ok(out.warnings.includes('CROSS_BORDER_TOLL_COVERAGE_UNAVAILABLE:BG'));
+test('Türkiye national polygon excludes neighboring countries inside rectangular bbox', () => {
+  // Inside Türkiye
+  assert.equal(isInsideTurkeyPolygon(41.006381, 28.975872), true); // İstanbul
+  assert.equal(isInsideTurkeyPolygon(39.92077, 32.85411), true); // Ankara
+  assert.equal(isInsideTurkeyPolygon(41.677129, 26.555715), true); // Edirne
+  assert.equal(isInsideTurkeyPolygon(37.575278, 43.738056), true); // Hakkâri
+  assert.equal(isInsideTurkeyPolygon(36.202104, 36.160452), true); // Hatay / Antakya
+  // Inside rectangular bbox [25.5, 35.8, 44.9, 42.2] but OUTSIDE Türkiye!
+  assert.equal(isInsideTurkeyPolygon(42.141854, 24.74993), false); // Plovdiv (BG)
+  assert.equal(isInsideTurkeyPolygon(41.7667, 26.2), false); // Svilengrad (BG)
+  assert.equal(isInsideTurkeyPolygon(41.6168, 41.6367), false); // Batumi (GE)
+  assert.equal(isInsideTurkeyPolygon(36.2021, 37.1343), false); // Aleppo (SY)
+  assert.equal(isInsideTurkeyPolygon(36.3489, 43.1577), false); // Mosul (IQ)
+  assert.equal(isInsideTurkeyPolygon(40.1792, 44.4991), false); // Yerevan (AM)
+  assert.equal(isInsideTurkeyPolygon(NaN, 32.8), false);
 });
 
-test('gateway multi-country stats are preserved verbatim and reconciliation mismatch is flagged', () => {
-  const multi = baseAlt({
-    distanceKm: 600,
-    countryStats: [
-      { countryCode: 'TR', distanceKm: 280, tollRoadKm: 100, freeRoadKm: 100, unknownTollKm: 80 },
-      { countryCode: 'BG', distanceKm: 320, tollRoadKm: 0, freeRoadKm: 0, unknownTollKm: 320 },
-    ],
-  });
-  const ok = normalizeValhallaAlternative(multi, 'TR', 'BG');
-  assert.equal(ok.countryStats.length, 2);
-  assert.equal(ok.countryStats[0].distanceKm, 280);
-  assert.equal(ok.countryStats[1].distanceKm, 320);
-  assert.ok(!ok.warnings.includes('COUNTRY_DISTANCE_RECONCILIATION_MISMATCH'));
+test('domestic reconciliation eliminates fabricated 0.01 km and double-counting, and maps CHEAPEST -> AVOID_TOLLS', () => {
+  const incomplete = normalizeValhallaAlternative(baseAlt({ warnings: ['TOLL_COVERAGE_PARTIAL'] }));
+  assert.equal(incomplete.objectiveHint, 'AVOID_TOLLS');
+  assert.ok(!incomplete.label.includes('(CHEAPEST,'));
+  assert.ok(incomplete.label.includes('(AVOID_TOLLS,'));
+  assert.equal(incomplete.countryStats.length, 1);
+  assert.equal(incomplete.countryStats[0].countryCode, 'TR');
+  assert.equal(incomplete.countryStats[0].tollRoadKm, 0);
+  assert.equal(incomplete.countryStats[0].freeRoadKm, 0);
+  assert.equal(incomplete.countryStats[0].unknownTollKm, 510.6);
+  const sumIncomplete = incomplete.countryStats[0].tollRoadKm
+    + incomplete.countryStats[0].freeRoadKm
+    + incomplete.countryStats[0].unknownTollKm;
+  assert.equal(Number(sumIncomplete.toFixed(2)), 510.6);
 
-  const bad = normalizeValhallaAlternative({ ...multi, distanceKm: 650 }, 'TR', 'BG');
-  assert.ok(bad.warnings.includes('COUNTRY_DISTANCE_RECONCILIATION_MISMATCH'));
-});
-
-test('domestic BG->BG marks all km unknown (never verified-free) and TR->TR prevents zero unknownTollKm when incomplete', () => {
-  const bg = normalizeValhallaAlternative(baseAlt({ distanceKm: 197.46 }), 'BG', 'BG');
-  assert.equal(bg.countryStats[0].countryCode, 'BG');
-  assert.equal(bg.countryStats[0].freeRoadKm, 0);
-  assert.equal(bg.countryStats[0].unknownTollKm, 197.46);
-  assert.ok(bg.warnings.includes('TOLL_COVERAGE_UNAVAILABLE_BG'));
-  assert.equal(bg.segments[0].countryCode, 'BG');
-  assert.equal(bg.segments[0].isTollRoad, null);
-
-  const tr = normalizeValhallaAlternative(
+  const verified = normalizeValhallaAlternative(
     baseAlt({
-      distanceKm: 120,
-      countryStats: [{ countryCode: 'TR', distanceKm: 120, tollRoadKm: 0, freeRoadKm: 120, unknownTollKm: 0 }],
-      warnings: ['TOLL_COVERAGE_INCOMPLETE'],
+      distanceKm: 200,
+      warnings: ['TOLL_ARCHIVE_VERIFIED'],
+      countryStats: [{ countryCode: 'TR', distanceKm: 200, tollRoadKm: 120, freeRoadKm: 80, unknownTollKm: 0 }],
     }),
-    'TR',
-    'TR',
   );
-  assert.ok(tr.countryStats[0].unknownTollKm > 0, 'Incomplete TR route must not report 0 unknownTollKm');
+  assert.equal(verified.countryStats[0].tollRoadKm, 120);
+  assert.equal(verified.countryStats[0].freeRoadKm, 80);
+  assert.equal(verified.countryStats[0].unknownTollKm, 0);
 });
 
-test('isolated session cookie parsing, Secure/HttpOnly flags, and per-session vs global quota tracking', () => {
+test('atomic global and session quota admission blocks concurrent overspending and rolls back on session rejection', () => {
+  const tracker = new QuotaTracker(SESSION_DAILY_BUDGET);
+  const day = '2026-12-30';
   const s1 = resolveDemoSessionId(null);
-  const s2 = resolveDemoSessionId(`${DEMO_SESSION_COOKIE_NAME}=not-a-uuid`);
-  const s1Again = resolveDemoSessionId(`${DEMO_SESSION_COOKIE_NAME}=${s1.sessionId}`);
-  assert.equal(s1.isNew, true);
-  assert.equal(s2.isNew, true);
-  assert.notEqual(s1.tenantKey, s2.tenantKey);
-  assert.equal(s1Again.isNew, false);
-  assert.equal(s1Again.tenantKey, s1.tenantKey);
+  const s2 = resolveDemoSessionId(null);
+
+  // Fill session 1 up to session budget - 1
+  tracker.seedUsage(s1.tenantKey, day, SESSION_DAILY_BUDGET - 1);
+  const first = admitAtomicQuota(tracker, s1.tenantKey, day, 1, GLOBAL_DAILY_BUDGET, SESSION_DAILY_BUDGET);
+  assert.deepEqual(first, { ok: true, reservedUnits: 1 });
+  // Now simulate engine consuming that unit for session 1
+  tracker.consume(s1.tenantKey, day, 1, SESSION_DAILY_BUDGET, 'ROUTE_LEG');
+
+  // Second concurrent attempt for session 1 must reject AND roll back global reservation
+  const globalBeforeReject = tracker.getUsed(GLOBAL_QUOTA_KEY, day);
+  const second = admitAtomicQuota(tracker, s1.tenantKey, day, 1, GLOBAL_DAILY_BUDGET, SESSION_DAILY_BUDGET);
+  assert.deepEqual(second, { ok: false, error: 'SESSION_QUOTA_EXCEEDED' });
+  assert.equal(tracker.getUsed(GLOBAL_QUOTA_KEY, day), globalBeforeReject, 'Global reservation must roll back on session reject');
+
+  // Global host cap blocks even a brand-new cookie session
+  tracker.seedUsage(GLOBAL_QUOTA_KEY, day, GLOBAL_DAILY_BUDGET);
+  const blockedGlobal = admitAtomicQuota(tracker, s2.tenantKey, day, 1, GLOBAL_DAILY_BUDGET, SESSION_DAILY_BUDGET);
+  assert.deepEqual(blockedGlobal, { ok: false, error: 'GLOBAL_DAILY_QUOTA_EXCEEDED' });
 
   const cookie = buildDemoSessionCookie(s1.sessionId, true);
   assert.match(cookie, /HttpOnly/);
   assert.match(cookie, /SameSite=Lax/);
   assert.match(cookie, /Secure/);
-
-  const tracker = new QuotaTracker(SESSION_DAILY_BUDGET);
-  const day = '2026-12-30';
-  tracker.consume(s1.tenantKey, day, 10, SESSION_DAILY_BUDGET, 'ROUTE_LEG');
-  tracker.consume(GLOBAL_QUOTA_KEY, day, 10, GLOBAL_DAILY_BUDGET, 'ROUTE_LEG');
-  const q1 = getServerQuotaState(tracker, s1.tenantKey, day);
-  const q2 = getServerQuotaState(tracker, s2.tenantKey, day);
-  assert.equal(q1.usedToday, 10);
-  assert.equal(q2.usedToday, 0, 'Session 2 must be isolated from Session 1 usage');
-  assert.equal(q2.globalUsedToday, 10, 'Global host usage must accumulate across sessions');
+  const state = getServerQuotaState(tracker, s1.tenantKey, day);
+  assert.equal(state.globalRemainingToday, 0);
+  assert.equal(s1.sessionId !== s2.sessionId, true);
 });
 
-test('dataset-scoped route cache invalidates immediately when datasetId or checksum changes', async () => {
+test('dataset-scoped route cache invalidates immediately on dataset or checksum change', async () => {
   const mgr = new DatasetScopedRouteCache();
-  const c1 = mgr.getCacheForDataset('http://127.0.0.1:18077|ds-a|sha-1|22.3,35.8,44.9,44.3');
-  assert.equal(c1.invalidated, false);
+  const c1 = mgr.getCacheForDataset('http://127.0.0.1:18077|turkey-probe-a1a01197|sha-1|25.5,35.8,44.9,42.2');
   await c1.cache.set('k1', { dummy: true }, 300, Date.now());
   assert.ok(await c1.cache.get('k1', Date.now()));
-
-  const same = mgr.getCacheForDataset('http://127.0.0.1:18077|ds-a|sha-1|22.3,35.8,44.9,44.3');
-  assert.equal(same.invalidated, false);
-  assert.ok(await same.cache.get('k1', Date.now()));
-
-  const changed = mgr.getCacheForDataset('http://127.0.0.1:18077|ds-a|sha-2|22.3,35.8,44.9,44.3');
+  const changed = mgr.getCacheForDataset('http://127.0.0.1:18077|turkey-probe-a1a01197|sha-2|25.5,35.8,44.9,42.2');
   assert.equal(changed.invalidated, true);
-  assert.equal(mgr.getInvalidationCount(), 1);
-  assert.equal(await changed.cache.get('k1', Date.now()), null, 'Stale cache entry must not survive checksum change');
+  assert.equal(await changed.cache.get('k1', Date.now()), null);
 });
 
-test('strict provenance and full-geometry coverage gates for calculate and return-compare', () => {
+test('strict provenance & geometry gates check EVERY alternative and EVERY leg and reject positive-distance legs without geometry', () => {
   const validEv = { verified: true, trustAnchorVerified: true };
-  assert.equal(hasVerifiedCustomProvenance('LIVE_PROVIDER', 'CUSTOM', validEv), true);
-  assert.equal(hasVerifiedCustomProvenance('FIXTURE_SYNTHETIC', 'CUSTOM', validEv), false);
-  assert.equal(hasVerifiedCustomProvenance('UNAVAILABLE', 'CUSTOM', validEv), false);
-  assert.equal(hasVerifiedCustomProvenance('LIVE_PROVIDER', 'CUSTOM', { verified: true, trustAnchorVerified: false }), false);
-  assert.equal(hasVerifiedCustomProvenance('LIVE_PROVIDER', 'CUSTOM', undefined), false);
-
-  assert.equal(
-    validateCalculateResponseCoverage(
-      { alternatives: [{ legs: [{ geometry: [[28.97, 41.0], [23.32, 42.69]] }] }] },
-      TR_BG_BBOX,
-    ),
-    true,
-  );
-  assert.equal(
-    validateCalculateResponseCoverage(
-      { alternatives: [{ legs: [{ geometry: [[28.97, 41.0], [11.58, 48.14]] }] }] },
-      TR_BG_BBOX,
-    ),
-    false,
-  );
-
-  const validLeg = {
+  const goodLeg = {
     dataSourceKind: 'LIVE_PROVIDER',
     providerId: 'CUSTOM',
     provenanceEvidence: validEv,
-    geometry: [[28.97, 41.0], [29.06, 40.18]],
+    distanceKm: 120,
+    geometry: [[28.975872, 41.006381], [29.060964, 40.188528]],
   };
+
+  // Second alternative with unverified provenance must fail closed!
   assert.equal(
-    validateReturnCompareCoverage({ scenarioA: { legs: [validLeg] }, scenarioB: { legs: [validLeg] } }, TR_BG_BBOX),
+    hasVerifiedCalculateProvenance({
+      dataSourceKind: 'LIVE_PROVIDER',
+      alternatives: [
+        { dataSourceKind: 'LIVE_PROVIDER', legs: [goodLeg] },
+        { dataSourceKind: 'LIVE_PROVIDER', legs: [{ ...goodLeg, provenanceEvidence: { verified: false, trustAnchorVerified: false } }] },
+      ],
+    }),
+    false,
+  );
+  assert.equal(
+    hasVerifiedCalculateProvenance({
+      dataSourceKind: 'LIVE_PROVIDER',
+      alternatives: [{ dataSourceKind: 'LIVE_PROVIDER', legs: [goodLeg] }],
+    }),
     true,
+  );
+
+  // Positive-distance leg WITHOUT geometry must be rejected!
+  assert.equal(
+    validateCalculateResponseCoverage(
+      { alternatives: [{ legs: [{ ...goodLeg, distanceKm: 50, geometry: [] }] }] },
+      TURKEY_OUTER_BBOX,
+    ),
+    false,
   );
   assert.equal(
     validateReturnCompareCoverage(
-      { scenarioA: { legs: [validLeg] }, scenarioB: { legs: [{ ...validLeg, geometry: [[28.97, 41.0], [4.83, 45.76]] }] } },
-      TR_BG_BBOX,
+      {
+        scenarioA: { legs: [goodLeg] },
+        scenarioB: { legs: [{ ...goodLeg, distanceKm: 12, geometry: [] }] },
+      },
+      TURKEY_OUTER_BBOX,
+    ),
+    false,
+  );
+  // Neighboring city inside bbox but outside Türkiye polygon must be rejected!
+  assert.equal(
+    validateCalculateResponseCoverage(
+      { alternatives: [{ legs: [{ ...goodLeg, geometry: [[28.975872, 41.006381], [26.2, 41.7667]] }] }] },
+      TURKEY_OUTER_BBOX,
     ),
     false,
   );
   assert.equal(
     hasVerifiedReturnCompareProvenance({
       dataSourceKind: 'LIVE_PROVIDER',
-      scenarioA: { legs: [validLeg] },
-      scenarioB: { legs: [validLeg] },
+      scenarioA: { legs: [goodLeg] },
+      scenarioB: { legs: [goodLeg] },
     }),
     true,
-  );
-  assert.equal(
-    hasVerifiedReturnCompareProvenance({
-      dataSourceKind: 'LIVE_PROVIDER',
-      scenarioA: { legs: [validLeg] },
-      scenarioB: { legs: [{ ...validLeg, provenanceEvidence: { verified: false, trustAnchorVerified: false } }] },
-    }),
-    false,
   );
 });

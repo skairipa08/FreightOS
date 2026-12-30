@@ -1,6 +1,7 @@
 # FreightOS Gerçek Harita Standardı (`REAL_MAP_STANDARD.md`)
 
 **Durum:** Kalıcı · Bağlayıcı · İstisnasız  
+**Bağlayıcı Kurucu Kararı (`TR-ONLY-01`):** Aksi açıkça değiştirilene kadar FreightOS **yalnızca Türkiye (`TR`)** kapsamındadır. Önceki Avrupa/BG genişleme hedefleri pasife alınmıştır; Avrupa donanım/sağlayıcı gereksinimleri aktif engel değildir.  
 **Kapsam:** Mevcut ve gelecekteki tüm FreightOS yüzeyleri (kamusal web sitesi, `/map-demo`, `/app` demo çalışma alanı, `/private-workspace`, `/driver`, `/admin`, mobil/PWA görünümleri, gömülü harita önizlemeleri ve yönetim panelleri).
 
 ---

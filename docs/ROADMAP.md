@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [TR-ONLY-01](REAL_MAP_STANDARD.md) · 2026-12-30 (Bağlayıcı Kurucu Kararı)
+
+Aksi açıkça değiştirilene kadar FreightOS yalnızca **Türkiye (`TR`)** pazarına ve ulusal coğrafyasına (81 il, ilçeler, sokak düzeyi OSM haritası ve Türkiye içi kamyon rotalama) odaklanır. Avrupa genişlemesi, geniş AB donanım/depolama yükseltmeleri ve yabancı ülke sağlayıcı gereksinimleri aktif yol haritası engeli olmaktan çıkarılmıştır; mevcut `TR + BG` artefaktları silinmeden pasif arşiv (`previous.json`) olarak korunur.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 [SEC-01-FIX review](security/SEC01_FIX.md) tracks signing readiness. [SEC-09 release blockers](security/SEC09_RELEASE_BLOCKERS.md) track residual image advisories and artifact provenance.

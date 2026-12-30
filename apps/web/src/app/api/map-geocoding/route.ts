@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { NextRequest } from 'next/server';
 import { resolveGeocodingDbPath } from '../_lib/map-paths';
 import { checkRateLimit, getClientKey } from '../_lib/map-security';
+import { isInsideTurkeyPolygon } from '../_lib/turkey-coverage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -73,7 +74,8 @@ function expandSearchVariants(normalized: string): string[] {
   return Array.from(variants);
 }
 
-const SUPPORTED_COUNTRIES = new Set(['TR', 'BG']);
+// Binding founder decision (TR-ONLY-01): FreightOS targets Türkiye (TR) only.
+const SUPPORTED_COUNTRIES = new Set(['TR']);
 const MAX_REVERSE_RADIUS_KM = 80;
 const PRECISION_THRESHOLD_KM: Record<GeocodingKind, number> = {
   address: 0.5,
@@ -228,14 +230,14 @@ export async function GET(req: NextRequest): Promise<Response> {
       {
         status: 'error',
         error: 'UNSUPPORTED_COUNTRY',
-        message: `Country '${rawCountry}' is outside the indexed self-hosted OSM coverage (TR, BG).`,
+        message: `Country '${rawCountry}' is outside FreightOS Türkiye (TR) coverage.`,
         supportedCountries: Array.from(SUPPORTED_COUNTRIES),
         results: [],
       },
       { status: 400, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
     );
   }
-  const countryFilter = rawCountry;
+  const countryFilter = 'TR';
   const limitRaw = parseStrictFiniteParam(sp.get('limit'), 1, 30);
   const limit = limitRaw !== null ? Math.round(limitRaw) : 12;
 
@@ -282,9 +284,25 @@ export async function GET(req: NextRequest): Promise<Response> {
         { status: 400, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
       );
     }
+    const maxRadiusKm = validKind ? PRECISION_THRESHOLD_KM[validKind] : MAX_REVERSE_RADIUS_KM;
+    if (!isInsideTurkeyPolygon(lat, lng)) {
+      return Response.json(
+        {
+          status: 'outside_coverage',
+          mode: 'reverse',
+          error: 'OUTSIDE_COVERAGE',
+          coordinates: { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) },
+          result: null,
+          maxRadiusKm,
+          precisionThresholdsKm: PRECISION_THRESHOLD_KM,
+          supportedCountries: Array.from(SUPPORTED_COUNTRIES),
+          attribution: '© OpenStreetMap contributors · ODbL-1.0',
+        },
+        { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+      );
+    }
 
     const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180));
-    const maxRadiusKm = validKind ? PRECISION_THRESHOLD_KM[validKind] : MAX_REVERSE_RADIUS_KM;
     // Spatially expanding search rings (never truncate by priority before distance ordering!).
     const radiiKm = [0.5, 2.0, 5.0, 20.0, 80.0].filter(r => r <= maxRadiusKm || (r === 80.0 && maxRadiusKm > 20.0));
     if (radiiKm.length === 0) radiiKm.push(maxRadiusKm);
@@ -383,7 +401,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   // Forward search / autocomplete
   const query = (sp.get('q') ?? '').trim();
   if (!query) {
-    const featured = ['İstanbul', 'Ankara', 'İzmir', 'Bursa', 'Düzce', 'Sakarya', 'Antalya', 'Samsun', 'Trabzon', 'Erzurum', 'Van', 'Gaziantep', 'Diyarbakır', 'Mardin', 'Konya', 'Edirne', 'Hakkâri', 'Sofia'];
+    const featured = ['İstanbul', 'Ankara', 'İzmir', 'Bursa', 'Düzce', 'Sakarya', 'Antalya', 'Samsun', 'Trabzon', 'Erzurum', 'Van', 'Gaziantep', 'Diyarbakır', 'Mardin', 'Konya', 'Edirne', 'Hakkâri'];
     const normFeatured = featured.map(normalizeTr);
     const placeholders = normFeatured.map(() => '?').join(',');
     const rows = db.prepare(

@@ -1069,12 +1069,24 @@ class GatewayState:
                     weight_tons = opts['weight']
                     leg_tag = f'{weight_tons:.1f}t'
 
-                    if (has_unresolved or osm_tag_missing) and unknown_km <= 0.0:
-                        unknown_km = round(min(km, 0.01), 3)
+                    # TR-ONLY-01: Never fabricate 0.01 km adjustments and NEVER double-count toll_km inside unknownTollKm.
+                    # Reconcile tollRoadKm + freeRoadKm + unknownTollKm == distanceKm strictly.
+                    km_rounded = round(km, 3)
+                    if not events or has_unresolved or osm_tag_missing:
+                        # Unverified/unresolved toll coverage: classify unverified distance strictly as unknown.
+                        # Never claim unverified motorway km as both tollRoadKm and unknownTollKm.
+                        reconciled_toll_km = 0.0
+                        reconciled_free_km = 0.0
+                        reconciled_unknown_km = km_rounded
+                    else:
+                        reconciled_toll_km = round(min(km_rounded, max(0.0, toll_km)), 3)
+                        reconciled_free_km = round(min(km_rounded - reconciled_toll_km, max(0.0, free_km)), 3)
+                        reconciled_unknown_km = round(max(0.0, km_rounded - reconciled_toll_km - reconciled_free_km), 3)
+
                     paths[uid] = {
                         'providerRouteId': uid,
                         'label': f'{region.title()} Valhalla · {len(paths) + 1} ({obj_hint}, {leg_tag})',
-                        'distanceKm': round(km, 3),
+                        'distanceKm': km_rounded,
                         'drivingMinutes': minutes,
                         'geometry': geometry,
                         'segments': segments,
@@ -1085,14 +1097,10 @@ class GatewayState:
                         'objectiveHint': obj_hint if obj_hint in ('FASTEST', 'CHEAPEST', 'SHORTEST') else 'FASTEST',
                         'countryStats': [{
                             'countryCode': 'TR',
-                            'distanceKm': round(km, 3),
-                            'tollRoadKm': toll_km,
-                            'freeRoadKm': free_km,
-                            # AUD-03: Never mark incomplete/unresolved toll coverage as zero unknownTollKm!
-                            'unknownTollKm': round(
-                                unknown_km + (toll_km if (not events or has_unresolved or osm_tag_missing) else 0.0),
-                                3,
-                            ),
+                            'distanceKm': km_rounded,
+                            'tollRoadKm': reconciled_toll_km,
+                            'freeRoadKm': reconciled_free_km,
+                            'unknownTollKm': reconciled_unknown_km,
                         }],
                     }
 

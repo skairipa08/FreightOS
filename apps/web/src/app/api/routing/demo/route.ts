@@ -26,16 +26,19 @@ import {
   isSupportedRoutingCountry,
   resolveLocationFromOsmIndex,
 } from '../../_lib/osm-geocoding-resolve';
+import { isInsideTurkeyPolygon } from '../../_lib/turkey-coverage';
 import {
   DatasetScopedRouteCache,
   GLOBAL_DAILY_BUDGET,
   GLOBAL_QUOTA_KEY,
   SESSION_DAILY_BUDGET,
+  admitAtomicQuota,
   buildDemoSessionCookie,
   getServerQuotaState,
-  hasVerifiedCustomProvenance,
+  hasVerifiedCalculateProvenance,
   hasVerifiedReturnCompareProvenance,
   normalizeValhallaAlternative,
+  reconcileAtomicQuota,
   resolveDemoSessionId,
   validateCalculateResponseCoverage,
   validateReturnCompareCoverage,
@@ -251,12 +254,10 @@ async function getVerifiedEngine(): Promise<
         },
         signal,
       );
-      const originCc = input.origin.countryCode ?? 'TR';
-      const destCc = input.destination.countryCode ?? originCc;
       return {
         ...res,
         alternatives: res.alternatives.map(alt =>
-          normalizeValhallaAlternative(alt, originCc, destCc),
+          normalizeValhallaAlternative(alt),
         ),
       };
     },
@@ -403,7 +404,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       activeDatasetId: datasetId,
       activeArtifactSha256: artifactSha256,
       activeCoverageBbox: coverageBbox,
-      supportedCountries: ['TR', 'BG'],
+      supportedCountries: ['TR'],
       tenantQuota: getServerQuotaState(demoQuota, session.tenantKey, serverDay),
     },
     { headers: baseHeaders },
@@ -449,14 +450,6 @@ export async function POST(req: NextRequest): Promise<Response> {
   );
   const tenantId = session.tenantKey;
 
-  // Enforce global host daily ceiling so rotating session cookies cannot exhaust local resources.
-  if (demoQuota.getUsed(GLOBAL_QUOTA_KEY, serverDay) >= GLOBAL_DAILY_BUDGET) {
-    return Response.json(
-      { error: 'GLOBAL_DAILY_QUOTA_EXCEEDED', message: 'Daily demo routing host capacity reached.' },
-      { status: 429, headers: baseHeaders },
-    );
-  }
-
   try {
     if (envParsed.data.action === 'geocode') {
       const input = geocodeRequestSchema.parse(envParsed.data.payload);
@@ -464,8 +457,8 @@ export async function POST(req: NextRequest): Promise<Response> {
         return Response.json(
           {
             error: 'OUTSIDE_COVERAGE',
-            message: `Country '${input.location.country}' is outside the verified TR + BG coverage.`,
-            supportedCountries: ['TR', 'BG'],
+            message: `Country '${input.location.country}' is outside FreightOS Türkiye (TR) coverage.`,
+            supportedCountries: ['TR'],
           },
           { status: 422, headers: baseHeaders },
         );
@@ -475,8 +468,8 @@ export async function POST(req: NextRequest): Promise<Response> {
         return Response.json(
           {
             error: geo.warnings[0] ?? 'PLACE_NOT_FOUND',
-            message: 'Location could not be resolved inside active TR + BG coverage.',
-            supportedCountries: ['TR', 'BG'],
+            message: 'Location could not be resolved inside active Türkiye (TR) coverage.',
+            supportedCountries: ['TR'],
           },
           { status: 422, headers: baseHeaders },
         );
@@ -496,19 +489,36 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     if (envParsed.data.action === 'calculate') {
       const input = routeCalculateRequestSchema.parse(envParsed.data.payload);
-      const countriesToCheck = [
-        input.vehicleStartLocation?.country,
-        input.pickupLocation.country,
-        input.deliveryLocation.country,
-        ...input.waypoints.map(w => w.location.country),
-      ].filter((c): c is string => Boolean(c));
-      const unsupportedCountry = countriesToCheck.find(c => !isSupportedRoutingCountry(c));
+      const allStopsToCheck = [
+        input.vehicleStartLocation,
+        input.pickupLocation,
+        input.deliveryLocation,
+        ...input.waypoints.map(w => w.location),
+      ].filter((loc): loc is NonNullable<typeof loc> => Boolean(loc));
+      const unsupportedCountry = allStopsToCheck
+        .map(l => l.country)
+        .find((c): c is string => Boolean(c) && !isSupportedRoutingCountry(c));
       if (unsupportedCountry) {
         return Response.json(
           {
             error: 'OUTSIDE_COVERAGE',
-            message: `Country '${unsupportedCountry.toUpperCase()}' is outside the currently provisioned TR + BG basemap and routing graph.`,
-            supportedCountries: ['TR', 'BG'],
+            message: `Country '${unsupportedCountry.toUpperCase()}' is outside FreightOS Türkiye (TR) coverage.`,
+            supportedCountries: ['TR'],
+          },
+          { status: 422, headers: baseHeaders },
+        );
+      }
+      const outsidePin = allStopsToCheck.find(l => {
+        const lat = l.gateLat ?? l.lat ?? null;
+        const lng = l.gateLng ?? l.lng ?? null;
+        return lat !== null && lng !== null && !isInsideTurkeyPolygon(lat, lng);
+      });
+      if (outsidePin) {
+        return Response.json(
+          {
+            error: 'OUTSIDE_COVERAGE',
+            message: 'Provided coordinates fall outside the national Türkiye (TR) boundary.',
+            supportedCountries: ['TR'],
           },
           { status: 422, headers: baseHeaders },
         );
@@ -547,39 +557,59 @@ export async function POST(req: NextRequest): Promise<Response> {
         configuration: configType,
       });
 
-      const beforeUsed = demoQuota.getUsed(tenantId, serverDay);
-      const res = await engine.calculateRoutes(input, {
-        tenantId,
-        nowIso: serverNowIso,
-        vehicleAsset,
-        finance,
-        dailyBudget: SESSION_DAILY_BUDGET,
-      });
-      const consumedUnits = Math.max(0, demoQuota.getUsed(tenantId, serverDay) - beforeUsed);
-      if (consumedUnits > 0) {
-        demoQuota.consume(GLOBAL_QUOTA_KEY, serverDay, consumedUnits, GLOBAL_DAILY_BUDGET, 'ROUTE_LEG');
+      // Atomic synchronous quota admission BEFORE calling the routing engine/provider.
+      const globalBefore = demoQuota.getUsed(GLOBAL_QUOTA_KEY, serverDay);
+      const sessionBefore = demoQuota.getUsed(tenantId, serverDay);
+      const admission = admitAtomicQuota(demoQuota, tenantId, serverDay, 1, GLOBAL_DAILY_BUDGET, SESSION_DAILY_BUDGET);
+      if (!admission.ok) {
+        return Response.json(
+          {
+            error: admission.error,
+            message: admission.error === 'GLOBAL_DAILY_QUOTA_EXCEEDED'
+              ? 'Daily demo routing host capacity reached.'
+              : 'Daily demo routing session quota reached.',
+          },
+          { status: 429, headers: baseHeaders },
+        );
+      }
+
+      let res;
+      try {
+        res = await engine.calculateRoutes(input, {
+          tenantId,
+          nowIso: serverNowIso,
+          vehicleAsset,
+          finance,
+          dailyBudget: SESSION_DAILY_BUDGET,
+        });
+      } finally {
+        const actualDelta = Math.max(0, demoQuota.getUsed(tenantId, serverDay) - sessionBefore);
+        reconcileAtomicQuota(demoQuota, globalBefore, admission.reservedUnits, actualDelta, serverDay);
+      }
+
+      if (res.errorCode === 'QUOTA_EXCEEDED') {
+        return Response.json(
+          { error: 'SESSION_QUOTA_EXCEEDED', message: 'Daily demo routing session quota reached.' },
+          { status: 429, headers: baseHeaders },
+        );
       }
 
       if (res.alternatives.length > 0 && !validateCalculateResponseCoverage(res, coverageBbox)) {
         return Response.json(
           {
             error: 'ROUTE_GEOMETRY_OUTSIDE_COVERAGE',
-            message: 'Returned route geometry leaves verified TR+BG basemap and routing coverage.',
+            message: 'Returned route geometry leaves verified Türkiye (TR) national coverage or contains invalid geometry.',
             coverageBbox,
           },
           { status: 422, headers: baseHeaders },
         );
       }
 
-      const existingEv = res.provenanceEvidence ?? res.alternatives[0]?.legs[0]?.provenanceEvidence;
-      if (
-        res.alternatives.length > 0
-        && !hasVerifiedCustomProvenance(res.dataSourceKind, res.providerUsed, existingEv)
-      ) {
+      if (res.alternatives.length > 0 && !hasVerifiedCalculateProvenance(res)) {
         return Response.json(
           {
             error: 'PROVENANCE_UNVERIFIED',
-            message: 'Routing provider provenance could not be cryptographically verified.',
+            message: 'Routing provider provenance could not be cryptographically verified for every alternative and leg.',
           },
           { status: 502, headers: baseHeaders },
         );
@@ -590,21 +620,38 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     // action === 'return-compare'
     const input = routeReturnCompareRequestSchema.parse(envParsed.data.payload);
-    const retCountries = [
-      input.outboundStartLocation.country,
-      input.outboundPickupLocation.country,
-      input.outboundDeliveryLocation.country,
-      input.returnPickupLocation.country,
-      input.returnDeliveryLocation.country,
-      input.finalTargetLocation.country,
-    ].filter((c): c is string => Boolean(c));
-    const retUnsupported = retCountries.find(c => !isSupportedRoutingCountry(c));
+    const retStops = [
+      input.outboundStartLocation,
+      input.outboundPickupLocation,
+      input.outboundDeliveryLocation,
+      input.returnPickupLocation,
+      input.returnDeliveryLocation,
+      input.finalTargetLocation,
+    ];
+    const retUnsupported = retStops
+      .map(l => l.country)
+      .find((c): c is string => Boolean(c) && !isSupportedRoutingCountry(c));
     if (retUnsupported) {
       return Response.json(
         {
           error: 'OUTSIDE_COVERAGE',
-          message: `Country '${retUnsupported.toUpperCase()}' is outside the currently provisioned TR + BG basemap and routing graph.`,
-          supportedCountries: ['TR', 'BG'],
+          message: `Country '${retUnsupported.toUpperCase()}' is outside FreightOS Türkiye (TR) coverage.`,
+          supportedCountries: ['TR'],
+        },
+        { status: 422, headers: baseHeaders },
+      );
+    }
+    const retOutsidePin = retStops.find(l => {
+      const lat = l.gateLat ?? l.lat ?? null;
+      const lng = l.gateLng ?? l.lng ?? null;
+      return lat !== null && lng !== null && !isInsideTurkeyPolygon(lat, lng);
+    });
+    if (retOutsidePin) {
+      return Response.json(
+        {
+          error: 'OUTSIDE_COVERAGE',
+          message: 'Provided return-load coordinates fall outside the national Türkiye (TR) boundary.',
+          supportedCountries: ['TR'],
         },
         { status: 422, headers: baseHeaders },
       );
@@ -637,24 +684,41 @@ export async function POST(req: NextRequest): Promise<Response> {
       configuration: configType,
     });
 
-    const beforeRetUsed = demoQuota.getUsed(tenantId, serverDay);
-    const cmp = await engine.compareReturnLoads(input, {
-      tenantId,
-      nowIso: serverNowIso,
-      vehicleAsset,
-      finance,
-      dailyBudget: SESSION_DAILY_BUDGET,
-    });
-    const consumedRetUnits = Math.max(0, demoQuota.getUsed(tenantId, serverDay) - beforeRetUsed);
-    if (consumedRetUnits > 0) {
-      demoQuota.consume(GLOBAL_QUOTA_KEY, serverDay, consumedRetUnits, GLOBAL_DAILY_BUDGET, 'ROUTE_LEG');
+    // Atomic synchronous quota admission BEFORE calling the routing engine/provider.
+    const globalRetBefore = demoQuota.getUsed(GLOBAL_QUOTA_KEY, serverDay);
+    const sessionRetBefore = demoQuota.getUsed(tenantId, serverDay);
+    const retAdmission = admitAtomicQuota(demoQuota, tenantId, serverDay, 1, GLOBAL_DAILY_BUDGET, SESSION_DAILY_BUDGET);
+    if (!retAdmission.ok) {
+      return Response.json(
+        {
+          error: retAdmission.error,
+          message: retAdmission.error === 'GLOBAL_DAILY_QUOTA_EXCEEDED'
+            ? 'Daily demo routing host capacity reached.'
+            : 'Daily demo routing session quota reached.',
+        },
+        { status: 429, headers: baseHeaders },
+      );
+    }
+
+    let cmp;
+    try {
+      cmp = await engine.compareReturnLoads(input, {
+        tenantId,
+        nowIso: serverNowIso,
+        vehicleAsset,
+        finance,
+        dailyBudget: SESSION_DAILY_BUDGET,
+      });
+    } finally {
+      const actualRetDelta = Math.max(0, demoQuota.getUsed(tenantId, serverDay) - sessionRetBefore);
+      reconcileAtomicQuota(demoQuota, globalRetBefore, retAdmission.reservedUnits, actualRetDelta, serverDay);
     }
 
     if (!validateReturnCompareCoverage(cmp, coverageBbox)) {
       return Response.json(
         {
           error: 'ROUTE_GEOMETRY_OUTSIDE_COVERAGE',
-          message: 'Return-load comparison geometry leaves verified TR+BG basemap and routing coverage.',
+          message: 'Return-load comparison geometry leaves verified Türkiye (TR) coverage or is missing for a positive-distance leg.',
           coverageBbox,
         },
         { status: 422, headers: baseHeaders },
@@ -681,7 +745,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     if (err instanceof RoutingProviderError && err.code === 'DATA_COVERAGE_UNAVAILABLE') {
       return Response.json(
-        { error: 'OUTSIDE_COVERAGE', message: err.message, supportedCountries: ['TR', 'BG'] },
+        { error: 'OUTSIDE_COVERAGE', message: err.message, supportedCountries: ['TR'] },
         { status: 422, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
       );
     }

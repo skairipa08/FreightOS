@@ -1294,3 +1294,17 @@ Base 0fcc919c. Unique feasible partial geometry is checked independently of reco
   - `tests/e2e/routing.spec.ts`: offline fail-closed testi ile canlı TR+BG Valhalla kabul testi ayrı `test.describe` bloklarına ayrıldı.
   - `scripts/test-routing-demo-policy.mjs`: `6/6` hedefli regresyon testi eklendi.
 - **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+### 2026-12-30T18:10:00+03:00 · Antigravity · TR-ONLY-01 · REVIEW_REQUIRED
+
+- **Bağlayıcı Kurucu Kararı:** FreightOS aksi açıkça değiştirilene kadar **yalnızca Türkiye (`TR`)** kapsamındadır. Avrupa genişlemesi, geniş AB donanım yükseltmeleri ve yabancı sağlayıcı gereksinimleri aktif engel olmaktan çıkarıldı.
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `aadd5fa`, stacked on PR #92 `b1b0886`).
+- **Aktif Türkiye Veri Setleri (Sıfır İndirme / Sıfır Yeniden Derleme):**
+  - PMTiles: `turkey-omt-a1a01197` (`751,98 MiB`, `387.171` tile, `bbox [25.5, 35.8, 44.9, 42.2]`). Arşiv: `tr-bg-omt-809e1980` (`previous.json`).
+  - Valhalla 3.9.3: `turkey-probe-a1a01197` (`1.816` tile, kanonik SHA-256 `artifactSha256` ve `datasetVersion` ile mühürlendi). Arşiv: `tr-bg-a1a01197-b21b0cb7` (`previous.json`).
+- **Yapılan Kapanış Değişiklikleri:**
+  - `turkey-coverage.ts` poligon kontrolü ile dikdörtgen bbox köşelerindeki komşu ülke alanları reddedilir; `/api/map-geocoding`, `osm-geocoding-resolve.ts`, `/api/map-routing/demo`, `/api/routing/demo` ve `R1–R6` ön ayarları salt `TR` olarak kısıtlandı.
+  - `gateway.py` ve `routing-demo-policy.ts`: uydurma `0,01 km` ve `toll_km` çift sayımı kaldırıldı (`tollRoadKm + freeRoadKm + unknownTollKm == distanceKm`).
+  - `admitAtomicQuota` / `reconcileAtomicQuota`: sağlayıcı çağrısı öncesi atomik oturum (`250`/gün) + global (`5.000`/gün) kota rezervasyonu.
+  - `hasVerifiedCalculateProvenance` + `validateCalculateResponseCoverage` + `validateReturnCompareCoverage`: önbellek ve `return-compare` dâhil tüm alternatif/bacaklarda provenance ve pozitif mesafeli geometrisiz bacak reddi.
+- **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

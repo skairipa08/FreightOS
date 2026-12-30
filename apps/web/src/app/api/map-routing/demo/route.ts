@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { resolveMapTilesDataDir } from '../../_lib/map-paths';
+import { isInsideTurkeyPolygon } from '../../_lib/turkey-coverage';
 import {
   checkRateLimit,
   getClientKey,
@@ -15,8 +16,8 @@ export const dynamic = 'force-dynamic';
 
 const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const MAX_BODY_BYTES = 16 * 1024;
-// Max outer bounding box for TR + BG cross-border graph; requests are also intersected with active PMTiles & Valhalla coverageBbox.
-const MAX_SUPPORTED_BBOX = { minLng: 22.3, maxLng: 44.9, minLat: 35.8, maxLat: 44.3 };
+// Binding founder decision (TR-ONLY-01): FreightOS targets nationwide Türkiye (TR) only.
+const MAX_SUPPORTED_BBOX = { minLng: 25.5, maxLng: 44.9, minLat: 35.8, maxLat: 42.2 };
 
 interface CachedDemoRoute {
   expiresAt: number;
@@ -68,7 +69,7 @@ function readActiveBasemapBbox(): Bbox | null {
 
 function insideBbox(lat: number, lng: number, bbox: Bbox): boolean {
   const [minLng, minLat, maxLng, maxLat] = bbox;
-  return lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat;
+  return lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat && isInsideTurkeyPolygon(lat, lng);
 }
 
 function geometryWithinBbox(geometry: unknown, bbox: Bbox): boolean {
@@ -92,7 +93,7 @@ function cachedResponseWithinBbox(body: Record<string, unknown>, bbox: Bbox): bo
 
 const placeKeySchema = z.string().trim().min(1).max(60).transform(v => v.toLowerCase());
 
-const DEMO_CORRIDOR_PLACES: Record<string, { city: string; country: 'TR' | 'BG'; lat: number; lng: number }> = {
+const DEMO_CORRIDOR_PLACES: Record<string, { city: string; country: 'TR'; lat: number; lng: number }> = {
   // Düzce–Sakarya baseline corridor
   duzce: { city: 'Düzce', country: 'TR', lat: 40.839153, lng: 31.159536 },
   sakarya: { city: 'Sakarya', country: 'TR', lat: 40.772629, lng: 30.403858 },
@@ -124,10 +125,6 @@ const DEMO_CORRIDOR_PLACES: Record<string, { city: string; country: 'TR' | 'BG';
   kayseri: { city: 'Kayseri', country: 'TR', lat: 38.73122, lng: 35.478729 },
   eskisehir: { city: 'Eskişehir', country: 'TR', lat: 39.766706, lng: 30.525631 },
   kocaeli: { city: 'Kocaeli', country: 'TR', lat: 40.7654, lng: 29.9408 },
-  // Cross-border Bulgaria (TR + BG active corridor)
-  sofia: { city: 'Sofia', country: 'BG', lat: 42.697708, lng: 23.321868 },
-  plovdiv: { city: 'Plovdiv', country: 'BG', lat: 42.135408, lng: 24.74529 },
-  svilengrad: { city: 'Svilengrad', country: 'BG', lat: 41.7667, lng: 26.2 },
 };
 
 const VEHICLE_PROFILES = {
@@ -175,7 +172,7 @@ const supportedCoordSchema = z.object({
 const demoRouteRequestSchema = z.object({
   originKey: placeKeySchema.default('duzce'),
   destinationKey: placeKeySchema.default('sakarya'),
-  /** Optional exact `[lng, lat]` overrides for street/door-level routing inside active TR+BG bounds. */
+  /** Optional exact `[lng, lat]` overrides for street/door-level routing inside active Türkiye bounds. */
   originCoord: supportedCoordSchema.optional(),
   destinationCoord: supportedCoordSchema.optional(),
   /** Up to 3 intermediate stops (by place key or exact `[lng, lat]` coordinate). */
@@ -270,8 +267,8 @@ function authHeaders(): Record<string, string> {
 
 async function callValhallaLeg(params: {
   baseUrl: string;
-  origin: { city: string; country: 'TR' | 'BG'; lat: number; lng: number };
-  destination: { city: string; country: 'TR' | 'BG'; lat: number; lng: number };
+  origin: { city: string; country: 'TR'; lat: number; lng: number };
+  destination: { city: string; country: 'TR'; lat: number; lng: number };
   profile: (typeof VEHICLE_PROFILES)[keyof typeof VEHICLE_PROFILES];
   avoidTolls: boolean;
   avoidFerry: boolean;
@@ -421,21 +418,21 @@ export async function POST(req: NextRequest): Promise<Response> {
   } = parsed.data;
 
   const origin = originCoord
-    ? { city: originCoord.label ?? `${originCoord.lat.toFixed(4)}, ${originCoord.lng.toFixed(4)}`, country: (originCoord.lng < 26.35 && originCoord.lat > 41.2 ? 'BG' : 'TR') as 'TR' | 'BG', lat: originCoord.lat, lng: originCoord.lng }
+    ? { city: originCoord.label ?? `${originCoord.lat.toFixed(4)}, ${originCoord.lng.toFixed(4)}`, country: 'TR' as const, lat: originCoord.lat, lng: originCoord.lng }
     : DEMO_CORRIDOR_PLACES[originKey];
 
   const destination = destinationCoord
-    ? { city: destinationCoord.label ?? `${destinationCoord.lat.toFixed(4)}, ${destinationCoord.lng.toFixed(4)}`, country: (destinationCoord.lng < 26.35 && destinationCoord.lat > 41.2 ? 'BG' : 'TR') as 'TR' | 'BG', lat: destinationCoord.lat, lng: destinationCoord.lng }
+    ? { city: destinationCoord.label ?? `${destinationCoord.lat.toFixed(4)}, ${destinationCoord.lng.toFixed(4)}`, country: 'TR' as const, lat: destinationCoord.lat, lng: destinationCoord.lng }
     : DEMO_CORRIDOR_PLACES[destinationKey];
 
   if (!origin || !destination) {
     return Response.json(
-      { error: 'UNKNOWN_PLACE_KEY', message: 'Select a valid TR/BG hub or pass exact [lng, lat] coordinates.' },
+      { error: 'UNKNOWN_PLACE_KEY', message: 'Select a valid Türkiye hub or pass exact [lng, lat] coordinates.' },
       { status: 400 },
     );
   }
 
-  const resolvedWaypoints: Array<{ city: string; country: 'TR' | 'BG'; lat: number; lng: number }> = [];
+  const resolvedWaypoints: Array<{ city: string; country: 'TR'; lat: number; lng: number }> = [];
   for (const wp of waypoints) {
     if ('placeKey' in wp) {
       const found = DEMO_CORRIDOR_PLACES[wp.placeKey];
@@ -446,7 +443,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     } else {
       resolvedWaypoints.push({
         city: wp.label ?? `${wp.lat.toFixed(4)}, ${wp.lng.toFixed(4)}`,
-        country: (wp.lng < 26.35 && wp.lat > 41.2 ? 'BG' : 'TR') as 'TR' | 'BG',
+        country: 'TR' as const,
         lat: wp.lat,
         lng: wp.lng,
       });

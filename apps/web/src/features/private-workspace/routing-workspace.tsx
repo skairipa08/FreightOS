@@ -1617,7 +1617,7 @@ export function RoutingWorkspace({
         <section className="private-panel" aria-label={tr('Hazır rota senaryoları', 'Routing demo presets', 'Routen-Demoprofile')}>
           <details>
             <summary style={{ cursor: 'pointer', fontSize: '0.875rem', fontWeight: 600 }}>
-              {tr('Hazır rota senaryoları (R1–R6 · gerçek TR+BG yol ağı)', 'Quick routing presets (R1–R6 · real TR+BG road network)', 'Routen-Profile (R1–R6 · echtes TR+BG-Straßennetz)')}
+              {tr('Hazır rota senaryoları (R1–R6 · gerçek Türkiye yol ağı)', 'Quick routing presets (R1–R6 · real Türkiye road network)', 'Routen-Profile (R1–R6 · echtes Türkei-Straßennetz)')}
             </summary>
             <p className="finance-meta" style={{ marginTop: 8 }}>
               {tr(

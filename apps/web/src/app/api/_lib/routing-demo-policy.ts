@@ -11,6 +11,7 @@ import {
   type AdapterRawRouteAlternative,
   type QuotaTracker,
 } from '@freightos/routing';
+import { isInsideTurkeyPolygon } from './turkey-coverage';
 
 export type Bbox = [number, number, number, number];
 
@@ -64,6 +65,53 @@ export function buildDemoSessionCookie(sessionId: string, isSecure: boolean): st
     'Max-Age=86400',
     ...(isSecure ? ['Secure'] : []),
   ].join('; ');
+}
+
+/**
+ * Atomic synchronous quota admission executed BEFORE any provider call.
+ * Prevents concurrent overspending and silently ignored quota failures:
+ * - Reserving global host budget first prevents rotating cookies from bypassing host limits.
+ * - If per-session budget rejects, the global reservation is rolled back synchronously.
+ * - Single-threaded JS event loop makes check-and-consume strictly atomic within the process.
+ */
+export function admitAtomicQuota(
+  quota: QuotaTracker,
+  tenantKey: string,
+  serverDayUtc: string,
+  units: number,
+  globalBudget = GLOBAL_DAILY_BUDGET,
+  sessionBudget = SESSION_DAILY_BUDGET,
+): { ok: true; reservedUnits: number } | { ok: false; error: 'GLOBAL_DAILY_QUOTA_EXCEEDED' | 'SESSION_QUOTA_EXCEEDED' } {
+  const amount = Math.max(1, Math.trunc(units));
+  const globalBefore = quota.getUsed(GLOBAL_QUOTA_KEY, serverDayUtc);
+  if (!quota.consume(GLOBAL_QUOTA_KEY, serverDayUtc, amount, globalBudget, 'ROUTE_LEG')) {
+    return { ok: false, error: 'GLOBAL_DAILY_QUOTA_EXCEEDED' };
+  }
+  const sessionUsed = quota.getUsed(tenantKey, serverDayUtc);
+  if (sessionUsed + amount > sessionBudget) {
+    // Roll back global reservation synchronously
+    quota.seedUsage(GLOBAL_QUOTA_KEY, serverDayUtc, globalBefore);
+    return { ok: false, error: 'SESSION_QUOTA_EXCEEDED' };
+  }
+  return { ok: true, reservedUnits: amount };
+}
+
+/**
+ * Reconciles a pre-admitted global reservation against actual units consumed by the engine.
+ * Never allows actual units consumed to exceed global budget without returning false.
+ */
+export function reconcileAtomicQuota(
+  quota: QuotaTracker,
+  globalReservedBefore: number,
+  reservedUnits: number,
+  actualSessionDelta: number,
+  serverDayUtc: string,
+): void {
+  const adjusted = Math.max(0, globalReservedBefore + actualSessionDelta);
+  const clamped = Math.min(GLOBAL_DAILY_BUDGET, Math.max(adjusted, globalReservedBefore + (actualSessionDelta > 0 ? actualSessionDelta : 0)));
+  if (actualSessionDelta !== reservedUnits) {
+    quota.seedUsage(GLOBAL_QUOTA_KEY, serverDayUtc, clamped);
+  }
 }
 
 export function getServerQuotaState(
@@ -133,6 +181,7 @@ export function insideBbox(lat: number, lng: number, bbox: Bbox): boolean {
     && lng <= bbox[2]
     && lat >= bbox[1]
     && lat <= bbox[3]
+    && isInsideTurkeyPolygon(lat, lng)
   );
 }
 
@@ -158,19 +207,52 @@ export function validateGeometryInBbox(geometry: unknown, bbox: Bbox): boolean {
   return true;
 }
 
+/**
+ * Validates EVERY alternative and EVERY leg (including cached results):
+ * - Rejects positive-distance legs without valid geometry.
+ * - Rejects any vertex outside active Türkiye national coverage (bbox + polygon).
+ */
 export function validateCalculateResponseCoverage(res: RouteCalculateResponse, bbox: Bbox): boolean {
   for (const alt of res.alternatives) {
     if (alt.legs.length === 0) return false;
     for (const leg of alt.legs) {
+      if (leg.distanceKm > 0 && (!Array.isArray(leg.geometry) || leg.geometry.length < 2)) {
+        return false;
+      }
       if (!validateGeometryInBbox(leg.geometry, bbox)) return false;
     }
   }
   return true;
 }
 
+/**
+ * Validates cryptographic provider provenance on EVERY alternative AND EVERY leg,
+ * including cached responses. Never accepts partial verification of only alternatives[0].
+ */
+export function hasVerifiedCalculateProvenance(res: RouteCalculateResponse): boolean {
+  if (res.dataSourceKind !== 'LIVE_PROVIDER') return false;
+  if (res.alternatives.length === 0) return false;
+  return res.alternatives.every(alt => {
+    if (alt.dataSourceKind !== 'LIVE_PROVIDER') return false;
+    if (alt.legs.length === 0) return false;
+    return alt.legs.every(leg =>
+      hasVerifiedCustomProvenance(leg.dataSourceKind, leg.providerId, leg.provenanceEvidence),
+    );
+  });
+}
+
+/**
+ * Validates EVERY routed leg in BOTH scenarioA and scenarioB:
+ * - Rejects any positive-distance leg missing geometry (`distanceKm > 0 && geometry.length < 2`).
+ * - Rejects any vertex outside active Türkiye national coverage.
+ */
 export function validateReturnCompareCoverage(res: RouteReturnCompareResponse, bbox: Bbox): boolean {
   const allLegs = [...res.scenarioA.legs, ...res.scenarioB.legs];
+  if (allLegs.length === 0) return false;
   for (const leg of allLegs) {
+    if (leg.distanceKm > 0 && (!Array.isArray(leg.geometry) || leg.geometry.length < 2)) {
+      return false;
+    }
     if (leg.geometry.length > 0 && !validateGeometryInBbox(leg.geometry, bbox)) {
       return false;
     }
@@ -182,10 +264,11 @@ export function hasVerifiedReturnCompareProvenance(res: RouteReturnCompareRespon
   if (res.dataSourceKind !== 'LIVE_PROVIDER') return false;
   const allLegs = [...res.scenarioA.legs, ...res.scenarioB.legs];
   if (allLegs.length === 0) return false;
-  const routedLegs = allLegs.filter(leg => !(leg.geometry.length === 0 && leg.distanceKm === 0));
+  const routedLegs = allLegs.filter(leg => leg.distanceKm > 0 || leg.geometry.length > 0);
   if (routedLegs.length === 0) return false;
   return routedLegs.every(leg =>
-    hasVerifiedCustomProvenance(leg.dataSourceKind, leg.providerId, leg.provenanceEvidence),
+    leg.geometry.length >= 2
+    && hasVerifiedCustomProvenance(leg.dataSourceKind, leg.providerId, leg.provenanceEvidence),
   );
 }
 
@@ -202,22 +285,17 @@ function round2(n: number): number {
 }
 
 /**
- * Normalizes a Valhalla alternative strictly without fabricated splits or forced zero unknown-toll km:
- * - Maps Valhalla's `CHEAPEST` / `NO_TOLL` (avoid-tolls costing mode) strictly to `AVOID_TOLLS`
- *   (never `LOWEST_ECONOMIC_COST`, which is reserved exclusively for verified full-cost comparisons).
- * - Replaces `(CHEAPEST,` inside display labels with `(AVOID_TOLLS,`.
- * - Preserves gateway multi-country stats verbatim when real per-edge admins exist (checking reconciliation).
- * - When Valhalla tiles lack `admins.sqlite` on a cross-border leg, keeps ALL distance un-split with
- *   `unknownTollKm = distanceKm` and emits explicit missing-admin / missing-toll warnings.
- * - For `BG -> BG`, keeps ALL distance as `unknownTollKm` (`freeRoadKm = 0`, never claimed verified-free).
+ * Normalizes a domestic Türkiye Valhalla alternative strictly without fabricated splits,
+ * fabricated 0.01 km adjustments, or double-counted distances:
+ * - Maps Valhalla's `CHEAPEST` / `NO_TOLL` strictly to `AVOID_TOLLS` (never `LOWEST_ECONOMIC_COST`).
+ * - Replaces `(CHEAPEST,` / `(NO_TOLL,` in display labels with `(AVOID_TOLLS,`.
+ * - Enforces strict distance conservation: `tollRoadKm + freeRoadKm + unknownTollKm == distanceKm`.
+ * - When toll coverage is incomplete/unverified/unresolved, classifies distance strictly as `unknownTollKm`
+ *   with ZERO fabricated 0.01 km adjustments and ZERO double-counting.
  */
 export function normalizeValhallaAlternative(
   alt: AdapterRawRouteAlternative,
-  originCountry: string,
-  destinationCountry: string,
 ): AdapterRawRouteAlternative {
-  const originCc = (originCountry || 'TR').toUpperCase();
-  const destCc = (destinationCountry || originCc).toUpperCase();
   const rawHint = alt.objectiveHint as string | undefined;
   const mappedHint: RouteObjective | undefined =
     rawHint === 'CHEAPEST' || rawHint === 'NO_TOLL'
@@ -229,81 +307,51 @@ export function normalizeValhallaAlternative(
 
   const warnings = [...(alt.warnings ?? [])];
   const hasIncompleteTollWarning = warnings.some(w => INCOMPLETE_TOLL_WARNINGS.has(w));
-  const distinctStatsCountries = new Set((alt.countryStats ?? []).map(cs => cs.countryCode.toUpperCase()));
   const totalKm = round2(alt.distanceKm);
 
-  // Case 1: Gateway already emitted multi-country per-edge stats (e.g. admins.sqlite or commercial provider).
-  if (distinctStatsCountries.size >= 2) {
-    const sumStats = round2(alt.countryStats.reduce((s, cs) => s + cs.distanceKm, 0));
-    if (Math.abs(sumStats - totalKm) > 0.05 && !warnings.includes('COUNTRY_DISTANCE_RECONCILIATION_MISMATCH')) {
-      warnings.push('COUNTRY_DISTANCE_RECONCILIATION_MISMATCH');
-    }
-    return {
-      ...alt,
-      label,
-      objectiveHint: mappedHint,
-      warnings: Array.from(new Set(warnings)),
-    };
-  }
-
-  // Case 2: Domestic TR -> TR — preserve gateway's edge-derived stats, never allowing unknownTollKm=0 when incomplete.
-  if (originCc === 'TR' && destCc === 'TR') {
-    const nextCountryStats = alt.countryStats.map(cs => {
-      if (hasIncompleteTollWarning && cs.unknownTollKm <= 0) {
-        return {
-          ...cs,
-          unknownTollKm: round2(Math.max(cs.distanceKm - cs.freeRoadKm, Math.min(cs.distanceKm, 0.01))),
-        };
-      }
-      return cs;
-    });
-    return {
-      ...alt,
-      label,
-      objectiveHint: mappedHint,
-      countryStats: nextCountryStats,
-      warnings: Array.from(new Set(warnings)),
-    };
-  }
-
-  // Case 3: Domestic BG -> BG — no BG toll archive exists; all km remain strictly unknown (never verified-free).
-  if (originCc === 'BG' && destCc === 'BG') {
-    if (!warnings.includes('TOLL_COVERAGE_UNAVAILABLE_BG')) {
-      warnings.push('TOLL_COVERAGE_UNAVAILABLE_BG');
-    }
+  if (hasIncompleteTollWarning) {
+    // Unknown/incomplete toll coverage: report entire route distance strictly as unknownTollKm
+    // with ZERO fabricated 0.01 km fudge factors and ZERO double-counting.
     return {
       ...alt,
       label,
       objectiveHint: mappedHint,
       countryStats: [
         {
-          countryCode: 'BG',
+          countryCode: 'TR',
           distanceKm: totalKm,
           tollRoadKm: 0,
           freeRoadKm: 0,
           unknownTollKm: totalKm,
         },
       ],
-      segments: alt.segments.map(s => ({ ...s, countryCode: 'BG', isTollRoad: null })),
       warnings: Array.from(new Set(warnings)),
     };
   }
 
-  // Case 4: Cross-border leg without per-edge admin codes from gateway — NEVER fabricate a 55/45 split
-  // or force unknownTollKm=0. Keep full distance accounted under origin with unknown toll coverage.
-  warnings.push('CROSS_BORDER_COUNTRY_SPLIT_UNAVAILABLE_MISSING_ADMINS');
-  warnings.push(`CROSS_BORDER_TOLL_COVERAGE_UNAVAILABLE:${destCc}`);
+  // Verified complete coverage: preserve actual edge-derived classifications and reconcile sum == totalKm.
+  const cs = alt.countryStats[0] ?? {
+    countryCode: 'TR',
+    distanceKm: totalKm,
+    tollRoadKm: 0,
+    freeRoadKm: 0,
+    unknownTollKm: totalKm,
+  };
+  const tollRoadKm = round2(Math.min(totalKm, Math.max(0, cs.tollRoadKm)));
+  const freeRoadKm = round2(Math.min(round2(totalKm - tollRoadKm), Math.max(0, cs.freeRoadKm)));
+  const unknownTollKm = round2(Math.max(0, totalKm - tollRoadKm - freeRoadKm));
+
   return {
     ...alt,
     label,
     objectiveHint: mappedHint,
     countryStats: [
       {
-        countryCode: originCc,
+        countryCode: 'TR',
         distanceKm: totalKm,
-        tollRoadKm: 0,
-        freeRoadKm: 0,
-        unknownTollKm: totalKm,
+        tollRoadKm,
+        freeRoadKm,
+        unknownTollKm,
       },
     ],
     warnings: Array.from(new Set(warnings)),

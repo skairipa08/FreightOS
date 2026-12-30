@@ -1,5 +1,17 @@
 # FreightOS project status
 
+## [TR-ONLY-01](REAL_MAP_STANDARD.md) · 2026-12-30 (Binding Founder Decision)
+
+Final routing closure on draft PR #94 (`demo-rebuild-01`, previous green HEAD `aadd5fa`). Preserves PR #92 stacked dependency (`b1b0886`), branch protections, and production **NO-GO**.
+
+- **Binding Founder Decision — Türkiye Only:** FreightOS targets **Türkiye (`TR`)** exclusively until explicitly changed. European expansion, wide-EU hardware upgrades, and foreign-provider requirements are removed from active blockers. `TR + BG` artifacts (`tr-bg-omt-809e1980`, `tr-bg-a1a01197-b21b0cb7`) are preserved untouched as inactive archives (`previous.json`).
+- **Active Nationwide Türkiye Datasets (Reused, Zero Rebuilds):**
+  - Vector basemap: `turkey-omt-a1a01197` (`turkey.pmtiles`, `751.98 MiB`, `387,171` tiles, `z0–z14`, `sha256: 37585a8f9f7e2bf4...`, `bbox: [25.5, 35.8, 44.9, 42.2]`).
+  - Truck routing graph: `turkey-probe-a1a01197` (`1,816` tiles, sealed with canonical SHA-256 `artifactSha256` & `datasetVersion` over existing files).
+- **National Boundary Enforcement (Beyond Rectangular Bbox):** Added `apps/web/src/app/api/_lib/turkey-coverage.ts` polygon check excluding neighboring countries inside the `[25.5, 35.8, 44.9, 42.2]` rectangle (Bulgaria, Greece, Syria, Northern Iraq, Georgia/Batumi, Armenia). Restricted `/api/map-geocoding`, `osm-geocoding-resolve.ts`, `/api/map-routing/demo`, `/api/routing/demo`, and `R1–R6` presets strictly to `TR`.
+- **Domestic Toll-Distance Reconciliation:** Removed fabricated `0.01 km` adjustment and `toll_km` double-counting from `infrastructure/valhalla/gateway.py` and `routing-demo-policy.ts`. Verified strict conservation (`tollRoadKm + freeRoadKm + unknownTollKm == distanceKm`); incomplete/unresolved coverage classifies distance strictly as `unknownTollKm`.
+- **Atomic Quota & Full Provenance Gates:** Added synchronous atomic `admitAtomicQuota` + `reconcileAtomicQuota` BEFORE provider calls (session `250`/day + global `5,000`/day, rolling back global reservation on session reject). Enforced `hasVerifiedCalculateProvenance` on **every alternative and leg** (including cached results) and rejected positive-distance legs without geometry across `calculate` and `return-compare`.
+
 ## [ROUTING-UNIFICATION-FIX-01](REAL_MAP_STANDARD.md) · 2026-12-30
 
 Surgical audit-remediation pass on draft PR #94 (`demo-rebuild-01`, previous green HEAD `e5ae701`). Preserves PR #92 stacked dependency (`b1b0886`), branch protections, TR+BG infrastructure, and production **NO-GO**.

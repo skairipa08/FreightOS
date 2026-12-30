@@ -49,21 +49,13 @@ async function main() {
     assert.equal(body.results[0].kind, 'poi');
   });
 
-  await check('Bulgaria Latin/Cyrillic aliases return Sofia, Plovdiv, and Svilengrad', async () => {
-    for (const [latin, cyr] of [['Sofia', 'София'], ['Plovdiv', 'Пловдив'], ['Svilengrad', 'Свиленград']]) {
-      const rLat = await getJson(`/api/map-geocoding?q=${encodeURIComponent(latin)}&country=BG&limit=5`);
-      const rCyr = await getJson(`/api/map-geocoding?q=${encodeURIComponent(cyr)}&country=BG&limit=5`);
-      assert.equal(rLat.status, 200);
-      assert.equal(rCyr.status, 200);
-      assert.ok(rLat.body.results.some(r => r.countryCode === 'BG'), `expected BG hit for ${latin}`);
-      assert.ok(rCyr.body.results.some(r => r.countryCode === 'BG'), `expected BG hit for ${cyr}`);
+  await check('non-TR countries (BG, DE) return 400 UNSUPPORTED_COUNTRY (TR-ONLY-01)', async () => {
+    for (const [q, cc] of [['Sofia', 'BG'], ['Berlin', 'DE']]) {
+      const { status, body } = await getJson(`/api/map-geocoding?q=${encodeURIComponent(q)}&country=${cc}`);
+      assert.equal(status, 400);
+      assert.equal(body.error, 'UNSUPPORTED_COUNTRY');
+      assert.deepEqual(body.supportedCountries, ['TR']);
     }
-  });
-
-  await check('unsupported country filter returns 400 UNSUPPORTED_COUNTRY', async () => {
-    const { status, body } = await getJson('/api/map-geocoding?q=Berlin&country=DE');
-    assert.equal(status, 400);
-    assert.equal(body.error, 'UNSUPPORTED_COUNTRY');
   });
 
   await check('ambiguous settlement query flags ambiguous=true with reason', async () => {
@@ -106,12 +98,13 @@ async function main() {
     assert.equal(body.maxRadiusKm, 0.5);
   });
 
-  await check('in-coverage reverse geocoding (Sofia, BG) returns real nearby BG feature', async () => {
-    const { status, body } = await getJson('/api/map-geocoding?mode=reverse&lat=42.6977&lng=23.3219');
-    assert.equal(status, 200);
-    assert.equal(body.status, 'ok');
-    assert.equal(body.result?.countryCode, 'BG');
-    assert.ok(typeof body.result.distanceKm === 'number' && body.result.distanceKm <= 1.0);
+  await check('reverse geocoding outside Türkiye polygon (Sofia, Plovdiv, Batumi) returns 404 OUTSIDE_COVERAGE', async () => {
+    for (const [lat, lng] of [[42.6977, 23.3219], [42.1419, 24.7499], [41.6168, 41.6367]]) {
+      const { status, body } = await getJson(`/api/map-geocoding?mode=reverse&lat=${lat}&lng=${lng}`);
+      assert.equal(status, 404);
+      assert.equal(body.error, 'OUTSIDE_COVERAGE');
+      assert.equal(body.result, null);
+    }
   });
 
   console.log(`\nALL ${checks.length} GEOCODING CONTRACT CHECKS PASSED.`);

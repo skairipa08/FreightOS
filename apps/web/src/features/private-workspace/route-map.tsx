@@ -47,7 +47,10 @@ export function RouteMap({
           return false;
         }
       }
-      return leg.geometry.length >= 2 && leg.geometry.every(pt => isValidLngLat(pt));
+      return (
+        leg.geometry.length >= 2
+        && leg.geometry.every(pt => isValidLngLat(pt))
+      );
     });
   };
 
