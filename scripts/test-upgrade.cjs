@@ -378,13 +378,14 @@ async function verify() {
   // Verify the actual 49-migration main branch before applying the security stack.
   await withIsolatedDatabase('freightos_sec95', async (url, db) => {
     const security = new Set(['202612210001_identity_limits', '202612260001_finance_integrity',
-      '202612260002_export_scope', '202612270001_market_evidence', '202612270002_location_cursor',
-      '202612310005_receivable_fx_origin', '202612310006_aggregate_login_metrics', '202612310007_booking_feedback', '202612310008_driver_window']);
+      '202612260002_export_scope', '202612270001_market_evidence', '202612270002_location_cursor']);
+    const lastBaselineMigration = '202612310004_payment_refunds_and_legacy_source';
     const stage = mkdtempSync(join(tmpdir(), 'freightos-sec95-'));
     mkdirSync(join(stage, 'migrations'));
     cpSync(join(source, 'schema.prisma'), join(stage, 'schema.prisma'));
     for (const name of require('node:fs').readdirSync(join(source, 'migrations'))) {
-      if (!security.has(name)) cpSync(join(source, 'migrations', name), join(stage, 'migrations', name), { recursive: true });
+      if (name !== 'migration_lock.toml' && (name > lastBaselineMigration || security.has(name))) continue;
+      cpSync(join(source, 'migrations', name), join(stage, 'migrations', name), { recursive: true });
     }
     deploy(url, join(stage, 'schema.prisma'));
     const count = async () => (await db.$queryRaw`SELECT count(*)::int AS n FROM "_prisma_migrations"
