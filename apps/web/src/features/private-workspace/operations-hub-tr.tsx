@@ -86,6 +86,8 @@ interface DriverAppRow {
 }
 
 interface RentalRow {
+  shareCapacity?: boolean;
+  partnerListing?: boolean;
   id: string;
   vehicleCategory: string;
   regionCity: string;
@@ -221,7 +223,7 @@ export function OperationsHubTr() {
     && coversDriverWindow(profile, driverFilter.by, driverFilter.through)
     && cityKey(profile.regionCity).includes(cityKey(driverFilter.city)));
   const [jobForm, setJobForm] = useState({ title: '', corridorLabel: '', expiresAtDate: '', license: '', visibility: 'TENANT_ONLY' });
-  const [rentalForm, setRentalForm] = useState({ vehicleCategory: 'TRACTOR' as 'TRACTOR' | 'SEMI_TRAILER' | 'RIGID_TRUCK' | 'REEFER_TRAILER' | 'LIGHT_COMMERCIAL', regionCity: 'Istanbul', countryCode: 'TR', startDate: '2026-12-24', endDate: '2026-12-30' });
+  const [rentalForm, setRentalForm] = useState({ vehicleCategory: 'TRACTOR' as 'TRACTOR' | 'SEMI_TRAILER' | 'RIGID_TRUCK' | 'REEFER_TRAILER' | 'LIGHT_COMMERCIAL', regionCity: 'Istanbul', countryCode: 'TR', shareCapacity: false, startDate: '', endDate: '' });
 
   const [fuelProvinceInput, setFuelProvinceInput] = useState('34,41,16');
   const [borderGateCode, setBorderGateCode] = useState('KAPIKULE');
@@ -997,16 +999,18 @@ export function OperationsHubTr() {
                 <option value="REEFER_TRAILER">Frigo Römork</option>
               </select>
               <input className="rounded border px-2 py-1 bg-transparent" value={rentalForm.regionCity} onChange={e => setRentalForm(p => ({ ...p, regionCity: e.target.value }))} />
-              <input className="rounded border px-2 py-1 bg-transparent" type="date" value={rentalForm.startDate} onChange={e => setRentalForm(p => ({ ...p, startDate: e.target.value }))} />
-              <button type="button" className="rounded border px-3 py-1" onClick={() => void createRental()} disabled={loading}>Talep Aç</button>
+              <input className="rounded border px-2 py-1 bg-transparent" aria-label="Kiralama başlangıcı" type="date" value={rentalForm.startDate} onChange={e => setRentalForm(p => ({ ...p, startDate: e.target.value }))} />
+              <input className="rounded border px-2 py-1 bg-transparent" aria-label="Kiralama bitişi" type="date" min={rentalForm.startDate} value={rentalForm.endDate} onChange={e => setRentalForm(p => ({ ...p, endDate: e.target.value }))} />
+              <label><input type="checkbox" checked={rentalForm.shareCapacity} onChange={e => setRentalForm(p => ({ ...p, shareCapacity: e.target.checked }))} /> Boş kapasiteyi doğrulanmış ortaklara kiralık olarak sun</label>
+              <button type="button" className="rounded border px-3 py-1" onClick={() => void createRental()} disabled={loading || !rentalForm.startDate || rentalForm.endDate < rentalForm.startDate}>{rentalForm.shareCapacity ? 'İlanı paylaş' : 'Talep Aç'}</button>
             </div>
             {rentals.map(rt => (
               <div key={rt.id} className="flex flex-wrap justify-between gap-2 text-xs py-1 border-b">
-                <span>{rt.vehicleCategory} · {rt.regionCity} ({rt.startDate} → {rt.endDate}) · <strong>{rt.status}</strong></span>
-                <div className="flex gap-1">
+                <span>{rt.shareCapacity && (rt.partnerListing ? 'Ortak ilanı · ' : 'Kiralık · ')}{rt.vehicleCategory} · {rt.regionCity} ({rt.startDate} → {rt.endDate}) · <strong>{rt.status}</strong></span>
+                {!rt.partnerListing && <div className="flex gap-1">
                   {rt.status === 'INQUIRY_OPEN' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateRental(rt.id, 'REVIEWING')}>İncelemeye Al</button>}
                   {rt.status !== 'CLOSED' && <button type="button" className="rounded border px-2 py-0.5" onClick={() => void updateRental(rt.id, 'CLOSED')}>Kapat</button>}
-                </div>
+                </div>}
               </div>
             ))}
           </div>

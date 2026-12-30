@@ -3195,6 +3195,7 @@ model DriverJobApplicationRecord {
 }
 
 model VehicleRentalInquiryRecord {
+  shareCapacity      Boolean  @default(false)
   id                 String   @id @default(uuid()) @db.Uuid
   organizationId     String   @db.Uuid
   vehicleCategory    String   @db.VarChar(32)

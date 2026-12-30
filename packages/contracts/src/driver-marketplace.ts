@@ -101,6 +101,7 @@ export const rentalInquiryStatusUpdateInputSchema = z.strictObject({
 export type RentalInquiryStatusUpdateInput = z.infer<typeof rentalInquiryStatusUpdateInputSchema>;
 
 export const vehicleRentalInquiryInputSchema = z.strictObject({
+  shareCapacity: z.boolean().optional(),
   vehicleCategory: z.enum(['TRACTOR', 'SEMI_TRAILER', 'RIGID_TRUCK', 'REEFER_TRAILER', 'LIGHT_COMMERCIAL']),
   regionCity: z.string().trim().min(2).max(80),
   countryCode: z.string().regex(/^[A-Z]{2}$/),
@@ -114,6 +115,7 @@ export const vehicleRentalInquiryInputSchema = z.strictObject({
 export type VehicleRentalInquiryInput = z.infer<typeof vehicleRentalInquiryInputSchema>;
 
 export interface VehicleRentalInquiry extends VehicleRentalInquiryInput {
+  partnerListing?: boolean;
   id: string;
   organizationId: string;
   status: RentalInquiryStatus;

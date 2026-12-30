@@ -99,8 +99,11 @@ function createFakeDrvDb() {
         rentals.set(String(row.id), row);
         return row;
       },
-      findMany: async ({ where }: { where: { organizationId: string } }) =>
-        Array.from(rentals.values()).filter(r => r.organizationId === where.organizationId),
+      findMany: async ({ where }: { where: { organizationId: string | { in: string[] }; shareCapacity?: boolean; status?: string; endDate?: { gte: string } } }) =>
+        Array.from(rentals.values()).filter(r => typeof where.organizationId === 'string'
+          ? r.organizationId === where.organizationId
+          : where.organizationId.in.includes(String(r.organizationId)) && r.shareCapacity === where.shareCapacity &&
+            r.status === where.status && String(r.endDate) >= String(where.endDate?.gte)),
     },
     $executeRaw: async () => 1,
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
@@ -108,6 +111,23 @@ function createFakeDrvDb() {
 
   return { db: db as unknown as Database, partners };
 }
+
+test('DRV-01: only opt-in open capacity is visible to verified partners without private notes', async () => {
+  const { db, partners } = createFakeDrvDb();
+  const svc = new DriverMarketplaceService(db);
+  const input = { vehicleCategory: 'SEMI_TRAILER' as const, regionCity: 'Bursa', countryCode: 'TR',
+    startDate: '2099-02-01', endDate: '2099-03-01', notes: 'internal' };
+  await svc.createRentalInquiry('org-1', 'OWNER', input);
+  const listing = await svc.createRentalInquiry('org-1', 'OWNER', { ...input, shareCapacity: true });
+  assert.deepEqual(await svc.listRentalInquiries('org-2', 'OWNER'), []);
+  partners.push({ organizationAId: 'org-1', organizationBId: 'org-2', status: 'VERIFIED' });
+  const rows = await svc.listRentalInquiries('org-2', 'OWNER');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, listing.id);
+  assert.equal(rows[0].organizationId, '');
+  assert.equal(rows[0].notes, undefined);
+  assert.deepEqual(await svc.listRentalInquiries('org-2'), []);
+});
 
 test('DRV-01: enforces verified partner visibility, consent ownership and revocation', async () => {
   const { db, partners } = createFakeDrvDb();

@@ -123,7 +123,7 @@ async function cleanInstall() {
     const corrIdx = await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
       AND indexname = 'DocumentInvoice_organizationId_originalInvoiceId_idx'`;
     assert.equal(corrIdx.length, 1);
-    console.log('Tüm 58 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
+    console.log('Tüm 59 migration boş PostgreSQL/PostGIS veritabanına kuruldu. Belgeler, CMR, ePOD, LD-01..06 PostGIS, GIST, ValueLedgerEvent kısmi indeks, düzeltme ve ödeme iade defteri doğrulandı.');
   });
 }
 
@@ -384,9 +384,9 @@ async function verify() {
     const id = randomUUID();
     await db.organization.create({ data: { id, name: 'Synthetic SEC95', currency: 'EUR' } });
     deploy(url, join(source, 'schema.prisma'));
-    assert.equal(await count(), 58);
+    assert.equal(await count(), 59);
     assert.equal((await db.organization.findUniqueOrThrow({ where: { id } })).currency, 'EUR');
-    console.log('SEC-09.5 main 49 -> integrated 58 migrations passed');
+    console.log('SEC-09.5 main 49 -> integrated 59 migrations passed');
   });
   // Preserve the historical pre-finance upgrade scenario.
   await withIsolatedDatabase('freightos_main_to_fic', async (url, mDb) => {

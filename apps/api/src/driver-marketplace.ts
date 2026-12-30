@@ -122,6 +122,7 @@ function mapRental(row: VehicleRentalInquiryRecord): VehicleRentalInquiry {
   return {
     id: row.id,
     organizationId: row.organizationId,
+    shareCapacity: row.shareCapacity,
     vehicleCategory: row.vehicleCategory as VehicleRentalInquiry['vehicleCategory'],
     regionCity: row.regionCity,
     countryCode: row.countryCode,
@@ -550,6 +551,7 @@ export class DriverMarketplaceService {
       data: {
         id: randomUUID(),
         organizationId,
+        shareCapacity: parsed.shareCapacity ?? false,
         vehicleCategory: parsed.vehicleCategory,
         regionCity: parsed.regionCity,
         countryCode: parsed.countryCode,
@@ -588,13 +590,26 @@ export class DriverMarketplaceService {
     return mapRental(updated);
   }
 
-  async listRentalInquiries(organizationId: string): Promise<VehicleRentalInquiry[]> {
+  async listRentalInquiries(organizationId: string, role?: Role): Promise<VehicleRentalInquiry[]> {
     await this.assertPilotEligible(organizationId);
     const rows = await this.db.vehicleRentalInquiryRecord.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map(mapRental);
+    const own = rows.map(mapRental);
+    if (!role || !CAN_MANAGE_MARKETPLACE.has(role)) return own;
+    const partners = await this.listVerifiedPartnerIds(organizationId);
+    if (!partners.length) return own;
+    const offers = await this.db.vehicleRentalInquiryRecord.findMany({
+      where: {
+        organizationId: { in: partners, not: organizationId }, shareCapacity: true,
+        status: 'INQUIRY_OPEN', endDate: { gte: new Date().toISOString().slice(0, 10) },
+      },
+      orderBy: { createdAt: 'desc' }, take: 100,
+    });
+    return [...own, ...offers.map(row => ({
+      ...mapRental(row), organizationId: '', notes: undefined, partnerListing: true,
+    }))];
   }
 }
 
@@ -714,7 +729,7 @@ class DriverMarketplaceController {
   @Get('rentals')
   @OrganizationAccess('read')
   listRentals(@Req() req: ApiRequest) {
-    return this.service.listRentalInquiries(req.scope!.organizationId);
+    return this.service.listRentalInquiries(req.scope!.organizationId, req.scope!.role);
   }
 
   @Post('rentals')
