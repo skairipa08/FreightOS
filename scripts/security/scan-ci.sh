@@ -59,24 +59,18 @@ else
 fi
 gate zizmor zizmor --offline --format json .github/workflows
 mkdir -p "$reports/semgrep-home"
-snapshot="$GITHUB_WORKSPACE/.sec00/snapshots/$(cut -d ' ' -f1 scripts/security/semgrep-rules.sha256)/semgrep-rules.yaml"
-get_rules() {
-  if [[ -f "$snapshot" ]]; then
-    cp "$snapshot" "$reports/semgrep-rules.yaml"
-    return
-  fi
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-  --max-time 60 https://semgrep.dev/c/p/default -o "$reports/semgrep-rules.yaml"
-}
-if get_rules \
-  && (cd "$reports" && sha256sum --check "$GITHUB_WORKSPACE/scripts/security/semgrep-rules.sha256"); then
+if python3 scripts/security/fetch-semgrep-rules.py \
+  --manifest scripts/security/semgrep-rules.manifest.json \
+  --checksum scripts/security/semgrep-rules.sha256 \
+  --cache-dir "$reports/semgrep-src" \
+  --dest-dir "$reports/semgrep-rules"; then
   gate semgrep env -i PATH="$PATH" HOME="$reports/semgrep-home" LANG=C.UTF-8 \
-    semgrep scan --config "$reports/semgrep-rules.yaml" --metrics off --disable-version-check --error \
+    semgrep scan --config "$reports/semgrep-rules" --metrics off --disable-version-check --error \
     --timeout 20 --max-target-bytes 5000000 "${semgrep_base[@]}" --json --output "$reports/semgrep.json" \
     apps/api/src apps/web/src apps/web/public packages infrastructure scripts
   python3 scripts/security/semgrep-gate.py "$reports/semgrep.json" || status=1
 else
-  printf 'Semgrep rules could not be verified against the reviewed snapshot hash.\n'
+  printf 'Semgrep rules could not be verified against the immutable pinned manifest.\n'
   status=1
 fi
 gate sbom trivy fs --scanners vuln --format cyclonedx --output "$reports/sbom/workspace.cdx.json" .
