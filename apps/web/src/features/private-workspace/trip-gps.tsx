@@ -59,7 +59,19 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
   const [zoneError, setZoneError] = useState(false);
   const [crossing, setCrossing] = useState<'entered' | 'left'>();
   const monitor = useRef<{ zone?: z.infer<typeof tripZone>; inside?: boolean }>({});
+  const latestFix = useRef(0);
+  const refreshId = useRef(0);
+  function clearMonitor() {
+    refreshId.current++;
+    latestFix.current = 0;
+    monitor.current.inside = undefined;
+    setCrossing(undefined);
+  }
   function sampleLocation(result: z.infer<typeof tripLocation>, now: number) {
+    const timestamp = result.fix ? Date.parse(result.fix.recordedAt) : 0;
+    if (result.fix && timestamp < latestFix.current) return;
+    latestFix.current = timestamp;
+    refreshId.current++;
     const state = monitor.current;
     const inside = tripSignals(result, '', now, state.zone)?.inside;
     if (inside == null) setCrossing(undefined);
@@ -88,13 +100,14 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
   useEffect(() => {
     const abort = new AbortController();
     const refresh = async () => {
+      const readId = ++refreshId.current;
       try {
         const result = await request(path, tripLocation, { organizationId, signal: abort.signal });
-        if (!abort.signal.aborted) {
+        if (!abort.signal.aborted && readId === refreshId.current) {
           sampleLocation(result, Date.now());
         }
       } catch {
-        if (!abort.signal.aborted) { setView(undefined); stop.current?.(); }
+        if (!abort.signal.aborted && readId === refreshId.current) { clearMonitor(); setView(undefined); stop.current?.(); }
       }
     };
     const loadSavedRoute = async () => {
@@ -176,7 +189,8 @@ export function TripGps({ trip, dispatch, organizationId }: { trip: Trip; dispat
       clearInterval(timer);
       stop.current = null;
       setSharing(false);
-      setView(v => v && { ...v, fix: null });
+      clearMonitor();
+      setView(v => v && { ...v, fix: null, progress: null });
       void send(null).catch(() => setError(true));
     };
     setError(false); setSharing(true); sample();
