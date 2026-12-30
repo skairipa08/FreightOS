@@ -364,6 +364,16 @@ export class MatchingService {
     }
 
     const candidates: MatchingCandidate[] = [];
+    const approaches = new Map<string, CandidateRoadDistanceInput[]>();
+    if (input.includeAlternatives) {
+      for (const distance of input.candidateDistances) {
+        if (!distance.vehicleId || !distance.originCity) continue;
+        const key = distance.listingId + ':' + distance.vehicleId;
+        const entries = approaches.get(key) ?? [];
+        entries.push(distance);
+        approaches.set(key, entries);
+      }
+    }
     let eligibilityMs = 0;
     let cpieMs = 0;
     let alternativesMs = 0;
@@ -514,7 +524,13 @@ export class MatchingService {
             nowIso,
             organizationId,
             organizationTimeZone: batch.organizationTimeZone,
-            manualLocation: input.manualLocation,
+          },
+          approachFor: (motor, trailer) => {
+            const lastTripDestination = batch.lastTripByVehicle.get(motor.id);
+            const departureCity = motor.lastKnownCity ?? lastTripDestination?.city;
+            const distances = approaches.get(listing.id + ':' + motor.id) ?? [];
+            const road = departureCity && resolveCandidateDistance(distances, { departureCity, listing, vehicle: motor, trailer });
+            return { lastTripDestination, manualEmptyKm: road ? road.emptyKm : undefined };
           },
           excludeVehicleId: selectedVehicle.id,
           limit: 3,
@@ -662,8 +678,8 @@ export class MatchingService {
             nowIso,
             organizationId,
             organizationTimeZone: batch.organizationTimeZone,
-            manualLocation: input.manualLocation,
           },
+          approachFor: motor => ({ lastTripDestination: batch.lastTripByVehicle.get(motor.id) }),
           excludeVehicleId: vehicle.id,
           limit: 3,
         });

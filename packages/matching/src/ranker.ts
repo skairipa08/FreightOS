@@ -225,6 +225,8 @@ export function evaluateCandidatePair(params: {
 }
 
 export function findAlternativeAssets(params: {
+  approachFor?: (motor: MatchingVehicleInput, trailer: MatchingVehicleInput | null) =>
+    Pick<MatchingEvaluationOptions, 'lastTripDestination' | 'manualEmptyKm'>;
   listing: MatchingListingInput;
   vehicles: readonly MatchingVehicleInput[];
   drivers: readonly MatchingDriverInput[];
@@ -252,7 +254,11 @@ export function findAlternativeAssets(params: {
         options,
       });
       if (eligibility.status === 'INELIGIBLE') continue;
-      const location = evaluateLocation({ listing, vehicle: motor, options });
+      // A selected vehicle's position and distance never belong to another truck.
+      const approach = params.approachFor?.(motor, tr);
+      const location = evaluateLocation({ listing, vehicle: motor, options: {
+        nowIso: options.nowIso, organizationId: options.organizationId, ...approach,
+      } });
       const { operationalFit } = computeOperationalFit({
         eligibility,
         location,
@@ -260,6 +266,7 @@ export function findAlternativeAssets(params: {
         nowIso: options.nowIso,
       });
       alternatives.push({
+        approachCity: location.vehicleCity, approachKm: location.emptyKm,
         vehicleId: motor.id,
         vehiclePlate: motor.plate,
         vehicleType: motor.type,
@@ -277,6 +284,8 @@ export function findAlternativeAssets(params: {
   alternatives.sort((a, b) => {
     const tierDiff = ELIGIBILITY_ORDER[a.eligibilityStatus] - ELIGIBILITY_ORDER[b.eligibilityStatus];
     if (tierDiff !== 0) return tierDiff;
+    if (a.approachKm != null && b.approachKm != null && a.approachKm !== b.approachKm) return a.approachKm - b.approachKm;
+    if ((a.approachKm == null) !== (b.approachKm == null)) return a.approachKm == null ? 1 : -1;
     if (b.operationalFitScore !== a.operationalFitScore) return b.operationalFitScore - a.operationalFitScore;
     const vidDiff = a.vehicleId.localeCompare(b.vehicleId, 'en');
     if (vidDiff !== 0) return vidDiff;

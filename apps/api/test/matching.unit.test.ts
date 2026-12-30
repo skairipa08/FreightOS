@@ -577,6 +577,19 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
     assert.equal(Number(ret.returnEconomics.incrementalProfit).toFixed(2), (revDiff - costDiff).toFixed(2));
   });
 
+  it('ranks eligible alternative trucks by their own approach and never borrows the primary position', () => {
+    const near = makeTractor({ lastKnownCity: 'Bursa' });
+    const far = makeTractor({ id: '50000000-0000-4000-8000-000000000095', lastKnownCity: 'Ankara' });
+    const unknown = makeTractor({ id: '50000000-0000-4000-8000-000000000096', lastKnownCity: 'Istanbul' });
+    const alts = findAlternativeAssets({
+      listing: makeListing(), vehicles: [unknown, far, near, makeTrailer()], drivers: [makeDriver()], openTrips: [],
+      options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, manualEmptyKm: '0',
+        manualLocation: { city: 'Lyon', country: 'FR', source: 'MANUAL' } },
+      approachFor: motor => ({ manualEmptyKm: motor === near ? '155' : motor === far ? '450' : undefined }),
+    });
+    assert.deepEqual(alts.map(a => [a.approachCity, a.approachKm]), [['Bursa', 155], ['Ankara', 450], ['Istanbul', null]]);
+  });
+
   it('marks ADR unverified as CONDITIONAL and suggests alternatives when primary vehicle fails', () => {
     const adrListing = makeListing({ terms: { adr: true } });
     const maintTractor = makeTractor({ status: 'MAINTENANCE' });

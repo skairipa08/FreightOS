@@ -1037,6 +1037,9 @@ function MatchingCandidateCard({
                 {alt.vehiclePlate}{alt.trailerPlate ? ` / ${alt.trailerPlate}` : ''} ·{' '}
                 {alt.eligibilityStatus === 'ELIGIBLE' ? tr('Uygun', 'Eligible', 'Geeignet') : tr('Koşullu', 'Conditional', 'Bedingt')} ·{' '}
                 {alt.operationalFitScore.toFixed(1)} / 100
+                {alt.approachCity && <> · {alt.approachCity} · {alt.approachKm == null
+                  ? tr('Yol mesafesi bilinmiyor', 'Road distance unknown', 'Straßendistanz unbekannt')
+                  : alt.approachKm + ' km'}</>}
               </li>
             ))}
           </ul>

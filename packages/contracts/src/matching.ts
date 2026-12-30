@@ -179,6 +179,8 @@ export const operationalBreakdownSchema = z.object({
 });
 
 export const matchingAlternativeSchema = z.object({
+  approachCity: z.string().nullable().optional(),
+  approachKm: z.number().nonnegative().nullable().optional(),
   vehicleId: idSchema,
   vehiclePlate: z.string(),
   vehicleType: vehicleTypeSchema,
