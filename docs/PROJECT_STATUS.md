@@ -1,5 +1,16 @@
 # FreightOS project status
 
+## [ROUTING-UNIFICATION-FIX-01](REAL_MAP_STANDARD.md) · 2026-12-30
+
+Surgical audit-remediation pass on draft PR #94 (`demo-rebuild-01`, previous green HEAD `e5ae701`). Preserves PR #92 stacked dependency (`b1b0886`), branch protections, TR+BG infrastructure, and production **NO-GO**.
+
+- **Removed Fabricated 55/45 Split & Zero Unknown-Toll Km:** New `apps/web/src/app/api/_lib/routing-demo-policy.ts` removes the hardcoded 55/45 cross-border allocation and forced `0` toll/unknown-toll km. Gateway multi-country stats are preserved verbatim when per-edge `admins` exist (with reconciliation check); while `tr-bg-a1a01197-b21b0cb7` lacks `admins.sqlite`, cross-border and BG routes preserve full distance as `unknownTollKm` (`freeRoadKm = 0`) with explicit `CROSS_BORDER_COUNTRY_SPLIT_UNAVAILABLE_MISSING_ADMINS` / `TOLL_COVERAGE_UNAVAILABLE_BG` warnings.
+- **Avoid-Tolls vs. Cheapest Distinction:** Mapped Valhalla `CHEAPEST`/`NO_TOLL` strictly to `AVOID_TOLLS` and stripped `(CHEAPEST,` from display labels so incomplete-cost routes are never labeled cheapest.
+- **Session Quota Isolation, Global Cap & Server Clock:** Replaced global `'demo-isolated-session'` with CSPRNG `HttpOnly; SameSite=Lax` cookie `freightos_demo_route_sid` (`250`/day per session + `5.000`/day global host ceiling). All quota and cache expiry calculations use server-controlled `new Date().toISOString()`; spoofed client `nowIso` is ignored.
+- **Dataset-Scoped Cache Invalidation:** `DatasetScopedRouteCache` clears and recreates `InMemoryRouteCache` whenever `gatewayUrl`, `datasetId`, `artifactSha256`, or `coverageBbox` changes.
+- **Provenance & Return-Compare Gates:** Fixed `compareReturnLoads()` in `packages/routing/src/engine.ts` to propagate `res.dataSourceKind` and `res.provenanceEvidence` per leg. Enforced strict `LIVE_PROVIDER` + `verified === true && trustAnchorVerified === true` + valid finite geometry gates in `route-map.tsx`, `overview.tsx`, `trip-gps.tsx`, and `/api/routing/demo` (`calculate` + `return-compare`, including full-geometry bbox checks).
+- **Regression Tests & Separated Specs:** Split `tests/e2e/routing.spec.ts` into explicit offline fail-closed (always-run) and live TR+BG Valhalla (self-hosted runner) suites. Added `scripts/test-routing-demo-policy.mjs` (`6/6` PASS). Verified live `return-compare` (`HTTP 200`, `LIVE_PROVIDER`, `firstLegVerified: true`), session isolation (`S1=3`, `S2=0`, `global=3`, `serverDay=2026-12-30`), and `TR → BG` honesty (`unknownTollKm=724.09`, `completeTotalAmount=null`).
+
 ## [ROUTING-UNIFICATION-01](REAL_MAP_STANDARD.md) · 2026-12-30
 
 Unified operational routing on draft PR #94 (`demo-rebuild-01`, previous green HEAD `1ab15d9`). Preserves PR #92 stacked dependency (`b1b0886`), branch protections, and production **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

@@ -19,42 +19,49 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test('ROUTING-UNIFICATION-01 · Unified operational routing (live TR+BG Valhalla when available, honest UNAVAILABLE otherwise)', async ({
-  page,
-}) => {
-  await page.goto('/app/routes');
-  await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true');
-  await expect(page.locator('.routing-workspace')).toBeVisible();
+test.describe('ROUTING-UNIFICATION-01 · Offline & Security Contract (Always Run)', () => {
+  test('never advertises synthetic fixture routing and fails closed when Valhalla is unavailable', async ({ page }) => {
+    await page.goto('/app/routes');
+    await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true');
+    await expect(page.locator('.routing-workspace')).toBeVisible();
 
-  // Never advertise synthetic fixture routing mode on operational /app/routes
-  await expect(page.locator('.routing-workspace')).not.toContainText(/Demo \/ Fixture Synthetic Mode/i);
-  await expect(page.locator('.routing-workspace')).toContainText(/Demo · Real Map & Routing/i);
+    await expect(page.locator('.routing-workspace')).not.toContainText(/Demo \/ Fixture Synthetic Mode/i);
+    await expect(page.locator('.routing-workspace')).toContainText(/Demo · Real Map & Routing/i);
 
-  // Check whether self-hosted Valhalla + TR/BG PMTiles are active on this host
-  const provRes = await page.request.get('/api/routing/demo');
-  expect(provRes.status()).toBe(200);
-  const provJson = await provRes.json() as {
-    primaryProvider: string;
-    allowFixtureInEnv: boolean;
-    providers: unknown[];
-    supportedCountries?: string[];
-  };
-  expect(provJson.allowFixtureInEnv).toBe(false);
-  expect(provJson.primaryProvider).toBe('CUSTOM');
+    // Fresh cookie-less request must receive an isolated HttpOnly + SameSite=Lax session cookie
+    const freshProvRes = await page.request.get('/api/routing/demo', { headers: { Cookie: '' } });
+    expect(freshProvRes.status()).toBe(200);
+    const setCookie = freshProvRes.headers()['set-cookie'] ?? '';
+    expect(setCookie).toMatch(/freightos_demo_route_sid=[0-9a-f-]{36}/i);
+    expect(setCookie).toMatch(/HttpOnly/i);
+    expect(setCookie).toMatch(/SameSite=Lax/i);
 
-  if (!Array.isArray(provJson.providers) || provJson.providers.length === 0) {
-    // CI / offline runner without local Valhalla & PMTiles: verify honest fail-closed state (zero fake routes)
-    await expect(page.locator('.route-provider-unconfigured')).toBeVisible();
-    await expect(page.locator('.route-alt-card')).toHaveCount(0);
-    await expect(page.locator('.routing-workspace')).toContainText(/No fake distances are generated|UNAVAILABLE/i);
+    const provRes = freshProvRes;
 
+    const provJson = await provRes.json() as {
+      primaryProvider: string;
+      allowFixtureInEnv: boolean;
+      providers: unknown[];
+      tenantQuota: { dailyBudget: number; globalDailyBudget?: number };
+    };
+    expect(provJson.allowFixtureInEnv).toBe(false);
+    expect(provJson.primaryProvider).toBe('CUSTOM');
+    expect(provJson.tenantQuota.dailyBudget).toBe(250);
+    expect(provJson.tenantQuota.globalDailyBudget).toBe(5000);
+
+    if (!Array.isArray(provJson.providers) || provJson.providers.length === 0) {
+      await expect(page.locator('.route-provider-unconfigured')).toBeVisible();
+      await expect(page.locator('.route-alt-card')).toHaveCount(0);
+      await expect(page.locator('.routing-workspace')).toContainText(/No fake distances are generated|UNAVAILABLE/i);
+    }
+
+    // Localization + Axe + 390px mobile overflow guard
     const axeOffline = await new AxeBuilder({ page })
       .include('.routing-workspace')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'])
       .analyze();
     expect(axeOffline.violations).toEqual([]);
 
-    // Localization + 390px mobile overflow guard
     await page.getByRole('combobox', { name: 'Language' }).selectOption('tr');
     await expect(page.getByRole('button', { name: 'Kamyon rotası hesapla', exact: true })).toBeVisible();
     await page.getByRole('combobox', { name: 'Dil' }).selectOption('de');
@@ -64,125 +71,141 @@ test('ROUTING-UNIFICATION-01 · Unified operational routing (live TR+BG Valhalla
     await page.setViewportSize({ width: 390, height: 844 });
     const scrollDiff = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     expect(scrollDiff).toBeLessThanOrEqual(1);
-    return;
-  }
-
-  // Live host with self-hosted Valhalla 3.9.3 + TR/BG PMTiles + FTS5 geocoding
-  expect(provJson.supportedCountries).toEqual(['TR', 'BG']);
-
-  // 1. Out-of-coverage country (DE/FR) must fail closed with HTTP 422 OUTSIDE_COVERAGE (zero fixture routes)
-  const oocRes = await page.request.post('/api/routing/demo', {
-    headers: { Origin: new URL(page.url()).origin },
-    data: {
-      action: 'calculate',
-      nowIso: '2026-12-30T10:00:00Z',
-      payload: {
-        pickupLocation: { kind: 'PICKUP_POINT', city: 'Bursa', country: 'TR' },
-        deliveryLocation: { kind: 'DELIVERY_POINT', city: 'Lyon', country: 'FR' },
-        waypoints: [{ location: { kind: 'CITY_COUNTRY', city: 'München', country: 'DE' }, stopKind: 'WAYPOINT', payloadDeltaKg: 0, dwellMinutes: 0 }],
-        departureAt: '2026-12-30T10:00:00Z',
-        payloadKg: 18000,
-        currency: 'EUR',
-        objectives: ['FASTEST'],
-        avoidTolls: false,
-        avoidFerry: false,
-        avoidCountries: [],
-        existingVignettes: [],
-        allowFallbackProvider: false,
-        exchange: [],
-        variableOnly: false,
-        persistSnapshot: false,
-      },
-    },
   });
-  expect(oocRes.status()).toBe(422);
+});
 
-  // 2. Default corridor: İstanbul -> Bursa (TR) with verified LIVE_PROVIDER provenance & real PMTiles
-  const [routeRes] = await Promise.all([
-    page.waitForResponse(r => r.url().includes('/api/routing/demo') && r.request().method() === 'POST'),
-    page.getByRole('button', { name: 'Calculate truck route', exact: true }).click(),
-  ]);
-  expect(routeRes.status()).toBe(200);
-  const routeJson = await routeRes.json() as {
-    providerUsed: string;
-    dataSourceKind: string;
-    alternatives: Array<{ legs: Array<{ provenanceEvidence?: { verified: boolean } }> }>;
-  };
-  expect(routeJson.providerUsed).toBe('CUSTOM');
-  expect(routeJson.dataSourceKind).toBe('LIVE_PROVIDER');
-  expect(routeJson.alternatives.length).toBeGreaterThanOrEqual(1);
-  expect(routeJson.alternatives[0].legs[0].provenanceEvidence?.verified).toBe(true);
+test.describe('ROUTING-UNIFICATION-01 · Live TR+BG Valhalla Acceptance (Self-Hosted Runner)', () => {
+  test('verifies real routing, provenance, cross-border honesty, return-compare, CPIE transfer, and out-of-coverage 422', async ({ page }) => {
+    const provRes = await page.request.get('/api/routing/demo');
+    const provJson = await provRes.json() as { providers?: unknown[]; supportedCountries?: string[] };
+    test.skip(!Array.isArray(provJson.providers) || provJson.providers.length === 0, 'Self-hosted Valhalla + TR/BG PMTiles unavailable in CI runner');
 
-  await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
-  await expect(page.locator('.route-map-panel')).toContainText(/Real Road Network/i);
-  await expect(page.locator('.route-synthetic-banner')).toHaveCount(0);
-  await expect(page.locator('.route-alt-card').first()).toBeVisible();
-  await expect(page.locator('.route-status-matrix').first()).toBeVisible();
-  await capture(page, '01-route-map-layers-alternatives');
+    expect(provJson.supportedCountries).toEqual(['TR', 'BG']);
+    await page.goto('/app/routes');
+    await expect(page.locator('.workspace')).toHaveAttribute('data-ready', 'true');
 
-  // Duration must never show raw floating-point decimals
-  const altText = await page.locator('.route-alt-card').first().innerText();
-  expect(altText).not.toMatch(/\d+\.\d{4,}\s*(?:min|dk|Min)/);
+    // 1. Out-of-coverage country (DE/FR) must fail closed with HTTP 422 OUTSIDE_COVERAGE
+    const oocRes = await page.request.post('/api/routing/demo', {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {
+        action: 'calculate',
+        nowIso: '1999-01-01T00:00:00Z', // spoofed date must NOT bypass server quota clock
+        payload: {
+          pickupLocation: { kind: 'PICKUP_POINT', city: 'Bursa', country: 'TR' },
+          deliveryLocation: { kind: 'DELIVERY_POINT', city: 'Lyon', country: 'FR' },
+          waypoints: [{ location: { kind: 'CITY_COUNTRY', city: 'München', country: 'DE' }, stopKind: 'WAYPOINT', payloadDeltaKg: 0, dwellMinutes: 0 }],
+          departureAt: '2026-12-30T10:00:00Z',
+          payloadKg: 18000,
+          currency: 'EUR',
+          objectives: ['FASTEST'],
+          avoidTolls: false,
+          avoidFerry: false,
+          avoidCountries: [],
+          existingVignettes: [],
+          allowFallbackProvider: false,
+          exchange: [],
+          variableOnly: false,
+          persistSnapshot: false,
+        },
+      },
+    });
+    expect(oocRes.status()).toBe(422);
 
-  // Accessibility check on Routing workspace
-  const axeDesktop = await new AxeBuilder({ page })
-    .include('.routing-workspace')
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'])
-    .analyze();
-  expect(axeDesktop.violations).toEqual([]);
+    // 2. Default corridor: İstanbul -> Bursa (TR) with verified LIVE_PROVIDER provenance & real PMTiles
+    const [routeRes] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('/api/routing/demo') && r.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Calculate truck route', exact: true }).click(),
+    ]);
+    expect(routeRes.status()).toBe(200);
+    const routeJson = await routeRes.json() as {
+      providerUsed: string;
+      dataSourceKind: string;
+      alternatives: Array<{
+        label: string;
+        objectivesMatched: string[];
+        legs: Array<{ provenanceEvidence?: { verified: boolean; trustAnchorVerified: boolean } }>;
+      }>;
+    };
+    expect(routeJson.providerUsed).toBe('CUSTOM');
+    expect(routeJson.dataSourceKind).toBe('LIVE_PROVIDER');
+    expect(routeJson.alternatives.length).toBeGreaterThanOrEqual(1);
+    expect(routeJson.alternatives[0].legs[0].provenanceEvidence?.verified).toBe(true);
+    expect(routeJson.alternatives[0].legs[0].provenanceEvidence?.trustAnchorVerified).toBe(true);
+    // Avoid-tolls alternatives must never be labeled CHEAPEST
+    for (const alt of routeJson.alternatives) {
+      expect(alt.label).not.toContain('(CHEAPEST,');
+    }
 
-  // 3. Switching alternative route & inspecting detail tabs
-  if ((await page.locator('.route-alt-card').count()) >= 2) {
-    const secondAltCard = page.locator('.route-alt-card').nth(1);
-    await secondAltCard.getByRole('button', { name: 'Select route', exact: true }).click();
-    await expect(secondAltCard).toHaveClass(/is-selected/);
-  }
+    await expect(page.getByTestId('routing-workspace-map')).toBeVisible();
+    await expect(page.locator('.route-map-panel')).toContainText(/Real Road Network/i);
+    await expect(page.locator('.route-synthetic-banner')).toHaveCount(0);
+    await expect(page.locator('.route-alt-card').first()).toBeVisible();
+    await expect(page.locator('.route-status-matrix').first()).toBeVisible();
+    await capture(page, '01-route-map-layers-alternatives');
 
-  await page.getByRole('tab', { name: 'Tolls & Restrictions', exact: true }).click();
-  await expect(page.getByText(/Vehicle & Cargo Restriction Checks/i)).toBeVisible();
+    const altText = await page.locator('.route-alt-card').first().innerText();
+    expect(altText).not.toMatch(/\d+\.\d{4,}\s*(?:min|dk|Min)/);
 
-  await page.getByRole('tab', { name: 'Legs & Segments', exact: true }).click();
-  await expect(page.locator('.route-leg-card').first()).toBeVisible();
+    const axeDesktop = await new AxeBuilder({ page })
+      .include('.routing-workspace')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'])
+      .analyze();
+    expect(axeDesktop.violations).toEqual([]);
 
-  await page.getByRole('tab', { name: 'Provider & Coverage Matrix', exact: true }).click();
-  await expect(page.getByText(/Turkey & Europe Toll Coverage Matrix/i)).toBeVisible();
+    if ((await page.locator('.route-alt-card').count()) >= 2) {
+      const secondAltCard = page.locator('.route-alt-card').nth(1);
+      await secondAltCard.getByRole('button', { name: 'Select route', exact: true }).click();
+      await expect(secondAltCard).toHaveClass(/is-selected/);
+    }
 
-  // 4. Cross-border TR -> BG corridor: İstanbul -> Sofia
-  await page.locator('input[name="pickupCity"]').fill('İstanbul');
-  await page.locator('input[name="pickupCountry"]').fill('TR');
-  await page.locator('input[name="pickupAddress"]').fill('');
-  await page.locator('input[name="deliveryCity"]').fill('Sofia');
-  await page.locator('input[name="deliveryCountry"]').fill('BG');
-  await page.locator('input[name="deliveryAddress"]').fill('');
-  const [bgRes] = await Promise.all([
-    page.waitForResponse(r => r.url().includes('/api/routing/demo') && r.request().method() === 'POST'),
-    page.getByRole('button', { name: 'Calculate truck route', exact: true }).click(),
-  ]);
-  expect(bgRes.status()).toBe(200);
-  const bgJson = await bgRes.json() as { dataSourceKind: string; alternatives: Array<{ totalDistanceKm: number }> };
-  expect(bgJson.dataSourceKind).toBe('LIVE_PROVIDER');
-  expect(bgJson.alternatives[0].totalDistanceKm).toBeGreaterThan(400);
+    await page.getByRole('tab', { name: 'Tolls & Restrictions', exact: true }).click();
+    await expect(page.getByText(/Vehicle & Cargo Restriction Checks/i)).toBeVisible();
 
-  // 5. Transfer to CPIE preserves real calculated distance
-  await page.locator('.route-alt-card').first().getByRole('button', { name: 'Transfer to CPIE', exact: true }).click();
-  await expect(page.locator('input[name="loadedKm"]')).toBeVisible();
-  const loadedVal = await page.locator('input[name="loadedKm"]').inputValue();
-  expect(Number(loadedVal)).toBeGreaterThan(400);
+    await page.getByRole('tab', { name: 'Legs & Segments', exact: true }).click();
+    await expect(page.locator('.route-leg-card').first()).toBeVisible();
 
-  // 6. Localization (TR / DE / EN) + Light theme + 390px mobile overflow guard
-  await page.getByRole('navigation').getByRole('link', { name: /Routes|Rotalar|Rota ve Toll/i }).click();
-  await expect(page.locator('.routing-workspace')).toBeVisible();
-  await page.getByRole('combobox', { name: 'Language' }).selectOption('tr');
-  await expect(page.getByRole('button', { name: 'Kamyon rotası hesapla', exact: true })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Dil' }).selectOption('de');
-  await expect(page.getByRole('button', { name: 'Lkw-Route berechnen', exact: true })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Sprache' }).selectOption('en');
+    await page.getByRole('tab', { name: 'Provider & Coverage Matrix', exact: true }).click();
+    await expect(page.getByText(/Turkey & Europe Toll Coverage Matrix/i)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Light theme', exact: true }).click();
-  await expect(page.locator('.private-app')).toHaveClass(/light/);
-  await page.getByRole('button', { name: 'Dark theme', exact: true }).click();
+    // 3. Cross-border TR -> BG corridor: İstanbul -> Sofia — verify NO fabricated 55/45 split & unknownTollKm > 0
+    await page.locator('input[name="pickupCity"]').fill('İstanbul');
+    await page.locator('input[name="pickupCountry"]').fill('TR');
+    await page.locator('input[name="pickupAddress"]').fill('');
+    await page.locator('input[name="deliveryCity"]').fill('Sofia');
+    await page.locator('input[name="deliveryCountry"]').fill('BG');
+    await page.locator('input[name="deliveryAddress"]').fill('');
+    const [bgRes] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('/api/routing/demo') && r.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Calculate truck route', exact: true }).click(),
+    ]);
+    expect(bgRes.status()).toBe(200);
+    const bgJson = await bgRes.json() as {
+      dataSourceKind: string;
+      alternatives: Array<{
+        totalDistanceKm: number;
+        warnings: string[];
+        objectivesMatched: string[];
+        tollSummary: { unknownTollKm: number; completeTotalAmount: string | null; coverageStatus: string };
+      }>;
+    };
+    const bgAlt = bgJson.alternatives[0];
+    expect(bgJson.dataSourceKind).toBe('LIVE_PROVIDER');
+    expect(bgAlt.totalDistanceKm).toBeGreaterThan(400);
+    expect(bgAlt.warnings).toContain('CROSS_BORDER_COUNTRY_SPLIT_UNAVAILABLE_MISSING_ADMINS');
+    expect(bgAlt.tollSummary.unknownTollKm).toBeGreaterThan(400);
+    expect(bgAlt.tollSummary.completeTotalAmount).toBeNull();
+    expect(bgAlt.objectivesMatched).not.toContain('LOWEST_ECONOMIC_COST');
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  const scrollDiff = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(scrollDiff).toBeLessThanOrEqual(1);
+    // 4. Transfer to CPIE preserves real calculated distance
+    await page.locator('.route-alt-card').first().getByRole('button', { name: 'Transfer to CPIE', exact: true }).click();
+    await expect(page.locator('input[name="loadedKm"]')).toBeVisible();
+    const loadedVal = await page.locator('input[name="loadedKm"]').inputValue();
+    expect(Number(loadedVal)).toBeGreaterThan(400);
+
+    await page.getByRole('navigation').getByRole('link', { name: /Routes|Rotalar|Rota ve Toll/i }).click();
+    await expect(page.locator('.routing-workspace')).toBeVisible();
+    await page.getByRole('button', { name: 'Light theme', exact: true }).click();
+    await expect(page.locator('.private-app')).toHaveClass(/light/);
+    await page.getByRole('button', { name: 'Dark theme', exact: true }).click();
+  });
 });

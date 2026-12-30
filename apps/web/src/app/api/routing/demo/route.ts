@@ -8,12 +8,10 @@ import {
   routeReturnCompareRequestSchema,
   type CostInput,
   type ProviderCapability,
-  type RouteCalculateResponse,
 } from '@freightos/contracts';
 import { syntheticP02 } from '@freightos/cpie';
 import {
   CustomRoutingAdapter,
-  InMemoryRouteCache,
   QuotaTracker,
   RoutingProviderError,
   TruckRoutingEngine,
@@ -28,6 +26,21 @@ import {
   isSupportedRoutingCountry,
   resolveLocationFromOsmIndex,
 } from '../../_lib/osm-geocoding-resolve';
+import {
+  DatasetScopedRouteCache,
+  GLOBAL_DAILY_BUDGET,
+  GLOBAL_QUOTA_KEY,
+  SESSION_DAILY_BUDGET,
+  buildDemoSessionCookie,
+  getServerQuotaState,
+  hasVerifiedCustomProvenance,
+  hasVerifiedReturnCompareProvenance,
+  normalizeValhallaAlternative,
+  resolveDemoSessionId,
+  validateCalculateResponseCoverage,
+  validateReturnCompareCoverage,
+  type Bbox,
+} from '../../_lib/routing-demo-policy';
 import { resolveMapTilesDataDir, resolveValhallaDataDir } from '../../_lib/map-paths';
 import { checkRateLimit, getClientKey, isAllowedOrigin, readJsonWithLimit } from '../../_lib/map-security';
 
@@ -36,7 +49,6 @@ export const dynamic = 'force-dynamic';
 
 const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const MAX_BODY_BYTES = 64 * 1024;
-type Bbox = [number, number, number, number];
 
 function parseValidBbox(raw: unknown): Bbox | null {
   if (!Array.isArray(raw) || raw.length !== 4) return null;
@@ -61,10 +73,6 @@ function intersectBbox(a: Bbox, b: Bbox): Bbox | null {
   const maxLat = Math.min(a[3], b[3]);
   if (minLng >= maxLng || minLat >= maxLat) return null;
   return [minLng, minLat, maxLng, maxLat];
-}
-
-function insideBbox(lat: number, lng: number, bbox: Bbox): boolean {
-  return lng >= bbox[0] && lng <= bbox[2] && lat >= bbox[1] && lat <= bbox[3];
 }
 
 function readJsonSafe(path: string): Record<string, unknown> | null {
@@ -98,13 +106,14 @@ function resolveLoopbackGatewayUrl(): string | null {
   return null;
 }
 
-const demoQuota = new QuotaTracker(5000);
-const demoCache = new InMemoryRouteCache();
+const demoQuota = new QuotaTracker(SESSION_DAILY_BUDGET);
+const demoCacheManager = new DatasetScopedRouteCache();
 
 interface EngineBundle {
   engine: TruckRoutingEngine;
   gatewayUrl: string;
   datasetId: string;
+  artifactSha256: string;
   coverageBbox: Bbox;
 }
 
@@ -244,53 +253,26 @@ async function getVerifiedEngine(): Promise<
       );
       const originCc = input.origin.countryCode ?? 'TR';
       const destCc = input.destination.countryCode ?? originCc;
-      const corridorCountries = originCc === destCc ? [originCc] : [originCc, destCc];
       return {
         ...res,
-        alternatives: res.alternatives.map(alt => {
-          const hint = alt.objectiveHint as string | undefined;
-          const mappedHint =
-            hint === 'CHEAPEST' || hint === 'NO_TOLL' ? ('AVOID_TOLLS' as const) : alt.objectiveHint;
-          const nextCountryStats =
-            originCc === 'TR' && destCc === 'TR'
-              ? alt.countryStats
-              : corridorCountries.length === 1
-                ? alt.countryStats.map(cs => ({ ...cs, countryCode: corridorCountries[0] }))
-                : [
-                    { ...alt.countryStats[0], countryCode: originCc, distanceKm: Number((alt.distanceKm * 0.55).toFixed(2)) },
-                    {
-                      ...alt.countryStats[0],
-                      countryCode: destCc,
-                      distanceKm: Number((alt.distanceKm * 0.45).toFixed(2)),
-                      tollRoadKm: 0,
-                      freeRoadKm: Number((alt.distanceKm * 0.45).toFixed(2)),
-                      unknownTollKm: 0,
-                    },
-                  ];
-          const nextSegments =
-            corridorCountries.length === 1 && corridorCountries[0] !== 'TR'
-              ? alt.segments.map(s => ({ ...s, countryCode: corridorCountries[0] }))
-              : alt.segments;
-          return {
-            ...alt,
-            objectiveHint: mappedHint,
-            countryStats: nextCountryStats,
-            segments: nextSegments,
-          };
-        }),
+        alternatives: res.alternatives.map(alt =>
+          normalizeValhallaAlternative(alt, originCc, destCc),
+        ),
       };
     },
   };
+
+  const { cache: scopedCache } = demoCacheManager.getCacheForDataset(cacheKey);
 
   const engine = new TruckRoutingEngine({
     adapters: [unifiedAdapter],
     primaryProvider: 'CUSTOM',
     fallbackProvider: null,
     quota: demoQuota,
-    cache: demoCache,
+    cache: scopedCache,
   });
 
-  const bundle: EngineBundle = { engine, gatewayUrl, datasetId, coverageBbox };
+  const bundle: EngineBundle = { engine, gatewayUrl, datasetId, artifactSha256, coverageBbox };
   cachedBundle = { key: cacheKey, bundle, expiresAt: Date.now() + 30_000 };
   return { ok: true, bundle };
 }
@@ -349,21 +331,22 @@ function buildDemoFinanceContext(params: {
   };
 }
 
-function validateResponseGeometryCoverage(res: RouteCalculateResponse, bbox: Bbox): boolean {
-  for (const alt of res.alternatives) {
-    for (const leg of alt.legs) {
-      for (const pt of leg.geometry) {
-        if (!Array.isArray(pt) || pt.length < 2 || !insideBbox(pt[1], pt[0], bbox)) {
-          return false;
-        }
-      }
-    }
-  }
-  return true;
+function isHttpsRequest(req: NextRequest): boolean {
+  const proto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  return proto === 'https' || req.nextUrl.protocol === 'https:';
+}
+
+function withSessionCookie(headers: Record<string, string>, session: { sessionId: string; isNew: boolean }, secure: boolean): Record<string, string> {
+  if (!session.isNew) return headers;
+  return {
+    ...headers,
+    'Set-Cookie': buildDemoSessionCookie(session.sessionId, secure),
+  };
 }
 
 const requestEnvelopeSchema = z.object({
   action: z.enum(['geocode', 'calculate', 'return-compare']),
+  // Accepted for backwards payload compatibility but NEVER used for quotas or cache expiry.
   nowIso: z.string().optional(),
   vehicleAsset: vehicleAssetSchema.optional(),
   payload: z.unknown(),
@@ -375,8 +358,15 @@ export async function GET(req: NextRequest): Promise<Response> {
     return Response.json({ error: 'RATE_LIMITED' }, { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } });
   }
 
-  const nowIso = new Date().toISOString();
-  const day = nowIso.slice(0, 10);
+  // Strictly server-controlled clock & isolated session identity cookie.
+  const serverNowIso = new Date().toISOString();
+  const serverDay = serverNowIso.slice(0, 10);
+  const session = resolveDemoSessionId(req.headers.get('cookie'));
+  const baseHeaders = withSessionCookie(
+    { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+    session,
+    isHttpsRequest(req),
+  );
   const res = await getVerifiedEngine();
   if (!res.ok) {
     return Response.json(
@@ -392,22 +382,14 @@ export async function GET(req: NextRequest): Promise<Response> {
         coverageStatus: 'UNAVAILABLE',
         error: res.code,
         message: res.message,
-        tenantQuota: {
-          dailyBudget: 5000,
-          usedToday: 0,
-          remainingToday: 5000,
-          dayUtc: day,
-          billingBreakdown: {},
-        },
+        tenantQuota: getServerQuotaState(demoQuota, session.tenantKey, serverDay),
       },
-      { status: 200, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+      { status: 200, headers: baseHeaders },
     );
   }
 
-  const { engine, datasetId, coverageBbox } = res.bundle;
+  const { engine, datasetId, artifactSha256, coverageBbox } = res.bundle;
   const status = engine.getStatus();
-  const tenantId = 'demo-isolated-session';
-  const usedToday = demoQuota.getUsed(tenantId, day);
   return Response.json(
     {
       primaryProvider: status.primaryProvider,
@@ -419,17 +401,12 @@ export async function GET(req: NextRequest): Promise<Response> {
       providers: status.providers,
       countryTollMatrix: status.countryTollMatrix,
       activeDatasetId: datasetId,
+      activeArtifactSha256: artifactSha256,
       activeCoverageBbox: coverageBbox,
       supportedCountries: ['TR', 'BG'],
-      tenantQuota: {
-        dailyBudget: 5000,
-        usedToday,
-        remainingToday: Math.max(0, 5000 - usedToday),
-        dayUtc: day,
-        billingBreakdown: demoQuota.getBreakdown(tenantId, day),
-      },
+      tenantQuota: getServerQuotaState(demoQuota, session.tenantKey, serverDay),
     },
-    { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+    { headers: baseHeaders },
   );
 }
 
@@ -461,9 +438,24 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   const { engine, coverageBbox } = engRes.bundle;
-  const nowIso = envParsed.data.nowIso ?? new Date().toISOString();
-  const day = nowIso.slice(0, 10);
-  const tenantId = 'demo-isolated-session';
+  // Server-controlled clock ALWAYS governs quotas and cache expiry — never trust client nowIso.
+  const serverNowIso = new Date().toISOString();
+  const serverDay = serverNowIso.slice(0, 10);
+  const session = resolveDemoSessionId(req.headers.get('cookie'));
+  const baseHeaders = withSessionCookie(
+    { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+    session,
+    isHttpsRequest(req),
+  );
+  const tenantId = session.tenantKey;
+
+  // Enforce global host daily ceiling so rotating session cookies cannot exhaust local resources.
+  if (demoQuota.getUsed(GLOBAL_QUOTA_KEY, serverDay) >= GLOBAL_DAILY_BUDGET) {
+    return Response.json(
+      { error: 'GLOBAL_DAILY_QUOTA_EXCEEDED', message: 'Daily demo routing host capacity reached.' },
+      { status: 429, headers: baseHeaders },
+    );
+  }
 
   try {
     if (envParsed.data.action === 'geocode') {
@@ -475,7 +467,7 @@ export async function POST(req: NextRequest): Promise<Response> {
             message: `Country '${input.location.country}' is outside the verified TR + BG coverage.`,
             supportedCountries: ['TR', 'BG'],
           },
-          { status: 422, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+          { status: 422, headers: baseHeaders },
         );
       }
       const geo = resolveLocationFromOsmIndex(input.location, coverageBbox);
@@ -486,7 +478,7 @@ export async function POST(req: NextRequest): Promise<Response> {
             message: 'Location could not be resolved inside active TR + BG coverage.',
             supportedCountries: ['TR', 'BG'],
           },
-          { status: 422, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+          { status: 422, headers: baseHeaders },
         );
       }
       return Response.json(
@@ -494,11 +486,11 @@ export async function POST(req: NextRequest): Promise<Response> {
           status: geo.status,
           providerUsed: 'CUSTOM',
           dataSourceKind: 'LIVE_PROVIDER',
-          location: { ...geo.location, updatedAt: geo.location.updatedAt ?? nowIso },
+          location: { ...geo.location, updatedAt: geo.location.updatedAt ?? serverNowIso },
           referenceId: null,
           warnings: geo.warnings,
         },
-        { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+        { headers: baseHeaders },
       );
     }
 
@@ -518,7 +510,7 @@ export async function POST(req: NextRequest): Promise<Response> {
             message: `Country '${unsupportedCountry.toUpperCase()}' is outside the currently provisioned TR + BG basemap and routing graph.`,
             supportedCountries: ['TR', 'BG'],
           },
-          { status: 422, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+          { status: 422, headers: baseHeaders },
         );
       }
       const vehicleAsset: VehicleProfileAssetInput = envParsed.data.vehicleAsset ?? {
@@ -547,7 +539,7 @@ export async function POST(req: NextRequest): Promise<Response> {
             : 'VAN';
       const finance = buildDemoFinanceContext({
         currency: input.currency,
-        day,
+        day: serverDay,
         fuelPrice: input.fuelPrice,
         fuelPriceCurrency: input.fuelPriceCurrency,
         exchange: input.exchange,
@@ -555,26 +547,45 @@ export async function POST(req: NextRequest): Promise<Response> {
         configuration: configType,
       });
 
+      const beforeUsed = demoQuota.getUsed(tenantId, serverDay);
       const res = await engine.calculateRoutes(input, {
         tenantId,
-        nowIso,
+        nowIso: serverNowIso,
         vehicleAsset,
         finance,
-        dailyBudget: 5000,
+        dailyBudget: SESSION_DAILY_BUDGET,
       });
+      const consumedUnits = Math.max(0, demoQuota.getUsed(tenantId, serverDay) - beforeUsed);
+      if (consumedUnits > 0) {
+        demoQuota.consume(GLOBAL_QUOTA_KEY, serverDay, consumedUnits, GLOBAL_DAILY_BUDGET, 'ROUTE_LEG');
+      }
 
-      if (res.alternatives.length > 0 && !validateResponseGeometryCoverage(res, coverageBbox)) {
+      if (res.alternatives.length > 0 && !validateCalculateResponseCoverage(res, coverageBbox)) {
         return Response.json(
           {
             error: 'ROUTE_GEOMETRY_OUTSIDE_COVERAGE',
             message: 'Returned route geometry leaves verified TR+BG basemap and routing coverage.',
             coverageBbox,
           },
-          { status: 422, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+          { status: 422, headers: baseHeaders },
         );
       }
 
-      return Response.json(res, { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+      const existingEv = res.provenanceEvidence ?? res.alternatives[0]?.legs[0]?.provenanceEvidence;
+      if (
+        res.alternatives.length > 0
+        && !hasVerifiedCustomProvenance(res.dataSourceKind, res.providerUsed, existingEv)
+      ) {
+        return Response.json(
+          {
+            error: 'PROVENANCE_UNVERIFIED',
+            message: 'Routing provider provenance could not be cryptographically verified.',
+          },
+          { status: 502, headers: baseHeaders },
+        );
+      }
+
+      return Response.json(res, { headers: baseHeaders });
     }
 
     // action === 'return-compare'
@@ -595,22 +606,22 @@ export async function POST(req: NextRequest): Promise<Response> {
           message: `Country '${retUnsupported.toUpperCase()}' is outside the currently provisioned TR + BG basemap and routing graph.`,
           supportedCountries: ['TR', 'BG'],
         },
-        { status: 422, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } },
+        { status: 422, headers: baseHeaders },
       );
     }
     const vehicleAsset: VehicleProfileAssetInput = envParsed.data.vehicleAsset ?? {
       vehicleId: input.vehicleId ?? null,
       vehicleType: 'TRACTOR',
-      trailerId: input.trailerId ?? null,
+      trailerId: input.trailerId !== undefined ? input.trailerId : '00000000-0000-4000-8000-000000000001',
       tractorCurbKg: 7800,
-      trailerCurbKg: 6700,
+      trailerCurbKg: input.trailerId === null ? null : 6700,
       tractorMaxGrossKg: 18000,
-      technicalMaxCombinationKg: 40000,
-      totalLengthMm: 16500,
+      technicalMaxCombinationKg: input.trailerId === null ? 18000 : 40000,
+      totalLengthMm: input.trailerId === null ? 8500 : 16500,
       totalWidthMm: 2550,
       totalHeightMm: 3950,
-      axleCount: 5,
-      axleLoadsKg: [7500, 11500, 8000, 8000, 8000],
+      axleCount: input.trailerId === null ? 2 : 5,
+      axleLoadsKg: input.trailerId === null ? [7500, 10500] : [7500, 11500, 8000, 8000, 8000],
       euroClass: 'EURO_6',
       co2Class: 'CLASS_1',
       fuelEnergyType: 'DIESEL',
@@ -619,21 +630,51 @@ export async function POST(req: NextRequest): Promise<Response> {
     const configType = vehicleAsset.trailerId ? 'TRACTOR_TRAILER' : 'TRACTOR_SOLO';
     const finance = buildDemoFinanceContext({
       currency: input.currency,
-      day,
+      day: serverDay,
       fuelPrice: input.fuelPrice,
       fuelPriceCurrency: input.fuelPriceCurrency,
       exchange: input.exchange,
       configuration: configType,
     });
 
+    const beforeRetUsed = demoQuota.getUsed(tenantId, serverDay);
     const cmp = await engine.compareReturnLoads(input, {
       tenantId,
-      nowIso,
+      nowIso: serverNowIso,
       vehicleAsset,
       finance,
-      dailyBudget: 5000,
+      dailyBudget: SESSION_DAILY_BUDGET,
     });
-    return Response.json(cmp, { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    const consumedRetUnits = Math.max(0, demoQuota.getUsed(tenantId, serverDay) - beforeRetUsed);
+    if (consumedRetUnits > 0) {
+      demoQuota.consume(GLOBAL_QUOTA_KEY, serverDay, consumedRetUnits, GLOBAL_DAILY_BUDGET, 'ROUTE_LEG');
+    }
+
+    if (!validateReturnCompareCoverage(cmp, coverageBbox)) {
+      return Response.json(
+        {
+          error: 'ROUTE_GEOMETRY_OUTSIDE_COVERAGE',
+          message: 'Return-load comparison geometry leaves verified TR+BG basemap and routing coverage.',
+          coverageBbox,
+        },
+        { status: 422, headers: baseHeaders },
+      );
+    }
+
+    if (
+      (cmp.scenarioA.legs.length > 0 || cmp.scenarioB.legs.length > 0)
+      && !hasVerifiedReturnCompareProvenance(cmp)
+    ) {
+      return Response.json(
+        {
+          error: 'PROVENANCE_UNVERIFIED',
+          message: 'Return-load routing provenance could not be cryptographically verified.',
+        },
+        { status: 502, headers: baseHeaders },
+      );
+    }
+
+    return Response.json(cmp, { headers: baseHeaders });
   } catch (err) {
     if (err instanceof z.ZodError) {
       return Response.json({ error: 'INVALID_REQUEST', issues: err.issues.map(i => i.path.join('.')) }, { status: 400 });

@@ -88,12 +88,19 @@ export function OperationsOverview({ openPlanning, openFreight, openFinance, ope
               routeCalculateResponseSchema,
               { organizationId, signal },
             );
+            if (snap.dataSourceKind !== 'LIVE_PROVIDER') return null;
             const selectedAlt =
               snap.alternatives.find(alt => alt.alternativeId === snap.selectedAlternativeId)
               ?? snap.alternatives[0];
-            if (!selectedAlt) return null;
+            if (!selectedAlt || selectedAlt.dataSourceKind !== 'LIVE_PROVIDER') return null;
             const legs = selectedAlt.legs
               .map(leg => {
+                if (leg.dataSourceKind !== 'LIVE_PROVIDER') return null;
+                if (leg.providerId === 'CUSTOM' || leg.provenanceEvidence !== undefined) {
+                  if (!leg.provenanceEvidence?.verified || !leg.provenanceEvidence?.trustAnchorVerified) {
+                    return null;
+                  }
+                }
                 const validated = validateContinuousLineCoords(leg.geometry);
                 return validated ? { geometry: validated, isLoaded: true } : null;
               })

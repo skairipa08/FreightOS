@@ -36,16 +36,37 @@ export function RouteMap({
 }) {
   const { tr, locale, enumText } = useRoutingCopy();
 
-  const selectedAlt =
-    alternatives.find(a => a.alternativeId === selectedAlternativeId) ?? alternatives[0] ?? null;
+  // Strict provenance + geometry gate: never render fixture, unverified, or malformed geometry.
+  const isVerifiedAlternative = (alt: RouteAlternative): boolean => {
+    if (dataSourceKind !== 'LIVE_PROVIDER' || alt.dataSourceKind !== 'LIVE_PROVIDER') return false;
+    if (alt.legs.length === 0) return false;
+    return alt.legs.every(leg => {
+      if (leg.dataSourceKind !== 'LIVE_PROVIDER') return false;
+      if (leg.providerId === 'CUSTOM' || leg.provenanceEvidence !== undefined) {
+        if (!leg.provenanceEvidence?.verified || !leg.provenanceEvidence?.trustAnchorVerified) {
+          return false;
+        }
+      }
+      return leg.geometry.length >= 2 && leg.geometry.every(pt => isValidLngLat(pt));
+    });
+  };
 
-  const hasRealGeometry =
-    selectedAlt !== null && selectedAlt.legs.some(leg => leg.geometry.length >= 2);
-  // Demo business records (company, freight, revenue) do NOT make verified OSM road geometry synthetic.
+  const verifiedAlternatives = useMemo(
+    () => alternatives.filter(isVerifiedAlternative),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [alternatives, dataSourceKind],
+  );
+
+  const selectedAlt =
+    verifiedAlternatives.find(a => a.alternativeId === selectedAlternativeId)
+    ?? verifiedAlternatives[0]
+    ?? null;
+
+  const hasRealGeometry = selectedAlt !== null;
   const isSynthetic = dataSourceKind === 'FIXTURE_SYNTHETIC';
 
   const mapRoutes = useMemo<FreightOSMapRoute[]>(
-    () => alternatives.map(alt => ({
+    () => verifiedAlternatives.map(alt => ({
       alternativeId: alt.alternativeId,
       label: alt.label,
       distanceKm: alt.totalDistanceKm,
@@ -56,7 +77,7 @@ export function RouteMap({
         label: `${enumText(leg.legKind)} · ${leg.distanceKm} km`,
       })),
     })),
-    [alternatives, enumText],
+    [verifiedAlternatives, enumText],
   );
 
   const waypoints = useMemo<FreightOSMapWaypoint[]>(() => {
@@ -137,9 +158,9 @@ export function RouteMap({
           <AlertTriangle size={16} aria-hidden="true" />
           <span>
             {tr(
-              'Demo / Fixture sentetik rota geometrisi gösteriliyor — gerçek sağlayıcı yol verisi ve canlı ticari navigasyon değildir.',
-              'Demo / Fixture synthetic route geometry shown — not live provider road geometry or commercial truck navigation.',
-              'Synthetische Demo-/Fixture-Routengeometrie — keine Live-Anbieterdaten und keine kommerzielle Lkw-Navigation.',
+              'Doğrulanmamış / sentetik test rota verisi reddedildi — yalnızca gerçek sağlayıcı yol geometrisi çizilir.',
+              'Unverified / synthetic test route data rejected — only verified real provider road geometry is rendered.',
+              'Nicht verifizierte / synthetische Routendaten abgelehnt — nur echte Anbieter-Straßengeometrie wird gerendert.',
             )}
           </span>
         </div>

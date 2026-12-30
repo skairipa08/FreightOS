@@ -1280,3 +1280,17 @@ Base 0fcc919c. Unique feasible partial geometry is checked independently of reco
   - `route-map.tsx` sahte sentetik etiketi, `routing-workspace.tsx` başlığı (`Demo · Real Map & Routing`), hazır rota ön ayarları (`R1–R6` TR+BG), dönüş varsayılanları (`Bursa → İstanbul`), süre yuvarlama ve `TR`/`BG`/`TR → BG` ülke rozetleri düzeltildi.
 - **Doğrulama:** `check:real-map` (`0` ihlal), `web build` PASS, `typecheck` `12/12`, `lint` `0` hata, `test-map-security.mjs` `5/5`, `test-geocoding-contracts.mjs` `12/12`, canlı Valhalla Playwright (`routing.spec.ts`, `map-demo.spec.ts`, `sprint-045.spec.ts`) `10/10` PASS, 6 canlı `/app/routes` koridoru + `CPIE` aktarımı (`197 km`) + izole Tailscale HTTPS `:8443` (`LIVE_PROVIDER`, `8` PMTiles `206`).
 - **Açık Engeller:** Ticari sağlayıcılar (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo), fiziksel iOS/iPad testi (çalıştırılmadı), 17 ülkeli AB depolama/RAM sınırı (`HARDWARE_STORAGE_CONSTRAINED`: ~`70–90+ GiB` SSD / `16–32 GiB` RAM gerekli; mevcut makine `15,2 GB` RAM / `3,83 GiB` Docker WSL2 / `50 GiB` boş `D:`). Üretim kapısı **NO-GO**.
+
+### 2026-12-30T17:40:00+03:00 · Antigravity · ROUTING-UNIFICATION-FIX-01 · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #94, önceki yeşil HEAD `e5ae701`, stacked on PR #92 `b1b0886`).
+- **Kapatılan denetim bulguları:**
+  - `routing-demo-policy.ts`: `55/45` sınır ötesi bölme ve zorlanmış `0` `unknownTollKm` kaldırıldı (`TR→BG` ve `BG→BG` eksik admin/toll verisi tam `unknownTollKm` + açık uyarı ile korunur; çok ülkeli gateway verisi varsa olduğu gibi korunur ve `±0,05 km` mutabakatı denetlenir).
+  - `CHEAPEST`/`NO_TOLL` → `AVOID_TOLLS`; etiketlerde `(CHEAPEST,` kaldırıldı.
+  - Global `'demo-isolated-session'` → `HttpOnly; SameSite=Lax` CSPRNG `freightos_demo_route_sid` (`250`/gün oturum + `5.000`/gün global tavan) ve sunucu kontrollü `new Date().toISOString()` saati (istemci `nowIso` yok sayılır).
+  - `DatasetScopedRouteCache`: `datasetId`/`artifactSha256`/`coverageBbox` değişiminde önbellek anında temizlenir.
+  - `packages/routing/src/engine.ts` (`compareReturnLoads`): eksik `provenanceEvidence` ve `dataSourceKind` aktarımı düzeltildi.
+  - `route-map.tsx`, `overview.tsx`, `trip-gps.tsx` ve `/api/routing/demo` (`calculate` + `return-compare`): katı `LIVE_PROVIDER` + `verified && trustAnchorVerified` + geçerli sonlu geometri ve bbox doğrulaması zorunlu.
+  - `tests/e2e/routing.spec.ts`: offline fail-closed testi ile canlı TR+BG Valhalla kabul testi ayrı `test.describe` bloklarına ayrıldı.
+  - `scripts/test-routing-demo-policy.mjs`: `6/6` hedefli regresyon testi eklendi.
+- **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

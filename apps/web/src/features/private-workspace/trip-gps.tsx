@@ -28,10 +28,20 @@ type SavedTripRoute = {
 function extractValidAlternatives(
   res: typeof routeCalculateResponseSchema._output,
 ): { alternatives: SavedTripRoute[]; selectedId?: string } {
+  if (res.dataSourceKind !== 'LIVE_PROVIDER') {
+    return { alternatives: [], selectedId: undefined };
+  }
   const alternatives = res.alternatives
+    .filter(alt => alt.dataSourceKind === 'LIVE_PROVIDER')
     .map(alt => {
       const legs = alt.legs
         .map(leg => {
+          if (leg.dataSourceKind !== 'LIVE_PROVIDER') return null;
+          if (leg.providerId === 'CUSTOM' || leg.provenanceEvidence !== undefined) {
+            if (!leg.provenanceEvidence?.verified || !leg.provenanceEvidence?.trustAnchorVerified) {
+              return null;
+            }
+          }
           const validated = validateContinuousLineCoords(leg.geometry);
           return validated ? { geometry: validated } : null;
         })
