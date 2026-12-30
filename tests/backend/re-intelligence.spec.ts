@@ -38,6 +38,7 @@ test('Akıllı Finans: yakıt kalibrasyonu (40.00 L/100km), filo projeksiyonu, C
   // 1. Actual fuel calibration: 10000 -> 10400 (100L partial) -> 11000 (300L full) => 40.00 L/100km
   await page.getByRole('button', { name: 'Kalibre Et', exact: true }).click();
   await expect(page.getByText('40.00 L/100km')).toBeVisible();
+  await expect(page.getByText('400 L · 1000 km', { exact: true })).toBeVisible();
 
   // 2. CSV dispatch import: invalid CSV blocks compare -> valid CSV compares & persists across reload
   const fileInput = page.getByLabel('CSV sefer planı dosyası');
