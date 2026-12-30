@@ -2,6 +2,8 @@
 
 ## 2026-12-30 · Interim update · NO-GO
 
+Through 4d84bd1 the core tracker has 67 verified, 51 partial and three external. PR 91 at f19d54a passed offline and security, but quality detected missing route permissions in the reviewed matrix. The updated matrix passed locally. A temporary isolated PostgreSQL 17 cluster verified both fresh and 49-to-57 upgrades. Local pilot schema is at 57. Approval and updated CI remain outstanding.
+
 All three checks passed at 7b3c24e. Changes through 057fae3 add twelve criteria with evidence. The 43 routing tests passed after the traffic and deadline corrections. A focused routing browser case and the modified operations, finance and marketplace backend cases passed. API ESLint and routing TypeScript compilation passed. The routing package has no standalone ESLint configuration. New integrated CI and protected approval are still required.
 
 The seven original Semgrep findings cleared in the pinned targeted scan. Caddy image findings remain open. No proxy replacement or production change was applied. Localization comparison and targeted language tests are recorded under P01. PR #91 passed all three checks on 1109a1c. The independent driver review led to partner visibility enforcement in fdab345. Two DRV-01 tests and a PostgreSQL browser scenario passed. Current acceptance evidence and unresolved work are in the [tracker](MASTER_COMPLETION_TRACKER.md). Protected review and the timed Skydive walkthrough remain outstanding.

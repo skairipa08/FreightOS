@@ -2,13 +2,13 @@
 
 2026-12-28 · base 8e5e817 · HOLD. [Main quality](https://github.com/skairipa08/FreightOS/actions/runs/52195791343) and [security](https://github.com/skairipa08/FreightOS/actions/runs/52195791424) succeeded. PR checks do not grant release clearance.
 
-## Open core workflows through f0470f0
+## Open core workflows through 4d84bd1
 
-63 verified, 55 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
+67 verified, 51 partial and three externally blocked. IDs below refer to inventory rows, separate from GitHub PR numbers.
 
 - Quote to delivery and border handling (5, 12), matching and road-based route decisions (15, 18, 20, 23, 25–29, 32, 33).
 - Fleet maintenance, utilization and shipment monitoring (36, 39, 43, 45–49, 52, 54, 55).
-- Document sharing (67), participant trust and risk (82–85, 89–93).
+- Participant trust and risk (82–85, 91, 92).
 - Driver availability, offers and capacity (97, 99–103), enterprise operations (105–109, 111–114), decision support (115, 116, 118–121).
 
 ## Package queue
@@ -153,7 +153,7 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |64|06 Digital Documents & e-CMR|OCR belge okuma|Belge alanlarının otomatik tanınması.|1|BLOCKED_EXTERNAL|extraction-provider.ts|
 |65|06 Digital Documents & e-CMR|Eksik belge uyarıları|Sevkiyat için gerekli belgelerin kontrolü.|1|VERIFIED|2ba73a6 + 95d6365 documents.spec.ts|
 |66|06 Digital Documents & e-CMR|Taşıma belgesi yönetimi|Sevkiyat belgelerinin süreç bazlı takibi.|1|VERIFIED|2ba73a6 + 95d6365 documents.spec.ts|
-|67|06 Digital Documents & e-CMR|Müşteri / taşıyıcı belge paylaşımı|Yetkiye göre belge paylaşımı.|1|PARTIAL|documents.ts|
+|67|06 Digital Documents & e-CMR|Müşteri / taşıyıcı belge paylaşımı|Yetkiye göre belge paylaşımı.|1|VERIFIED|4d84bd1 · documents.integration.test.ts. Carrier dispatcher grants booking-specific access to shipper and revocation blocks an issued download token.|
 |68|07 Finance & Profitability|Gelir-gider kaydı|Şirket ve sefer finans hareketleri.|1|VERIFIED|finance-actuals.ts|
 |69|07 Finance & Profitability|Sefer başına kâr|Gelir eksi doğrudan/dağıtılmış gider.|1|VERIFIED|ea71092 finance.spec.ts|
 |70|07 Finance & Profitability|Kilometre başına maliyet|Araç veya filo bazında maliyet/km.|1|VERIFIED|2797a19 finance.spec.ts|
@@ -175,11 +175,11 @@ Source FreightOS_Urun_Envanteri_v2_0.xlsx, 170 Özellik and detailed tree v2.0. 
 |86|08 Trust, Verification & Risk|Karşılıklı puanlama|Gönderici ve taşıyıcının birbirini değerlendirmesi.|1|VERIFIED|f0470f0 · marketplace-workspace and consolidation backend browser tests. Both directions, optional comments, role, bounds, duplicate and completion gates. Shared loads unlock individually.|
 |87|08 Trust, Verification & Risk|İşlem sonrası yorumlar|Tamamlanan taşıma sonrası geri bildirim.|1|VERIFIED|f0470f0 · marketplace-workspace and consolidation backend browser tests. Both directions, optional comments, role, bounds, duplicate and completion gates. Shared loads unlock individually.|
 |88|08 Trust, Verification & Risk|Taşıma geçmişi|Kullanıcı/şirketin platform işlem geçmişi.|1|VERIFIED|c758263 · marketplace-workspace + consolidation backend E2E. Bid through completion, hidden competitor history, older/newer pages and off-page selection during refresh.|
-|89|08 Trust, Verification & Risk|Güvenilirlik performans skoru|Zamanında teslim, iptal ve puanlardan skor.|1|PARTIAL|trust-requests.ts|
-|90|08 Trust, Verification & Risk|İptal/gecikme istatistikleri|Geçmiş operasyon performansının ölçümü.|1|PARTIAL|trust-requests.ts|
+|89|08 Trust, Verification & Risk|Güvenilirlik performans skoru|Zamanında teslim, iptal ve puanlardan skor.|1|VERIFIED|4d84bd1 · carrier-performance.unit, consolidation integration and two backend browser cases. Last 50 confirmed carrier bookings. Equal weight for on-time share including cancellations and received stars. No rating means no score. Replanning excluded.|
+|90|08 Trust, Verification & Risk|İptal/gecikme istatistikleri|Geçmiş operasyon performansının ölçümü.|1|VERIFIED|4d84bd1 · carrier-performance.unit, consolidation integration and two backend browser cases. Last 50 confirmed carrier bookings. Equal weight for on-time share including cancellations and received stars. No rating means no score. Replanning excluded.|
 |91|08 Trust, Verification & Risk|Şüpheli hesap/işlem tespiti|Anormal davranışların işaretlenmesi.|1|PARTIAL|trust-security.ts|
 |92|08 Trust, Verification & Risk|Dolandırıcılık risk göstergeleri|Ödeme ve taraf davranışlarına ilişkin risk sinyalleri.|1|PARTIAL|trust-security.ts|
-|93|08 Trust, Verification & Risk|Ödeme güvenliği ve uyuşmazlık yönetimi|İtiraz, kanıt ve çözüm süreci.|1|PARTIAL|wait-disputes.ts|
+|93|08 Trust, Verification & Risk|Ödeme güvenliği ve uyuşmazlık yönetimi|İtiraz, kanıt ve çözüm süreci.|1|VERIFIED|4d84bd1 · documents.integration.test.ts. Wait fee dispute, evidence intervals, role redaction, recorded agreement and one-time posting. Human resolution only, no funds moved.|
 |94|09 Driver & Vehicle Marketplace|Sürücü ilanları|İş arayan sürücü profilleri.|1|VERIFIED|a8a8f45 + fdab345 driver-profiles.spec.ts passed with PostgreSQL. Pilot-only opt-in, stored credentials and experience, city/license/years/date filters, explicit qualified application and revocation. Two DRV-01 unit tests cover partner visibility and missing qualifications.|
 |95|09 Driver & Vehicle Marketplace|Sürücü arama ve filtreleme|Ehliyet, deneyim, konum ve müsaitlik filtresi.|1|VERIFIED|a8a8f45 + fdab345 driver-profiles.spec.ts passed with PostgreSQL. Pilot-only opt-in, stored credentials and experience, city/license/years/date filters, explicit qualified application and revocation. Two DRV-01 unit tests cover partner visibility and missing qualifications.|
 |96|09 Driver & Vehicle Marketplace|Sürücü deneyim/ehliyet bilgisi|Yetkinlik ve belge bilgilerinin tutulması.|1|VERIFIED|a8a8f45 + fdab345 driver-profiles.spec.ts passed with PostgreSQL. Pilot-only opt-in, stored credentials and experience, city/license/years/date filters, explicit qualified application and revocation. Two DRV-01 unit tests cover partner visibility and missing qualifications.|
