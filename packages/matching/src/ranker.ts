@@ -266,7 +266,7 @@ export function findAlternativeAssets(params: {
         nowIso: options.nowIso,
       });
       alternatives.push({
-        approachCity: location.vehicleCity, approachKm: location.emptyKm,
+        approachCity: location.vehicleCity, approachKm: location.emptyKm === null ? null : Number(approach?.manualEmptyKm),
         vehicleId: motor.id,
         vehiclePlate: motor.plate,
         vehicleType: motor.type,

@@ -585,9 +585,9 @@ describe('Sprint 08 · Matching Domain Engine Unit & Property Tests', () => {
       listing: makeListing(), vehicles: [unknown, far, near, makeTrailer()], drivers: [makeDriver()], openTrips: [],
       options: { nowIso: NOW_ISO, organizationId: CARRIER_ORG, manualEmptyKm: '0',
         manualLocation: { city: 'Lyon', country: 'FR', source: 'MANUAL' } },
-      approachFor: motor => ({ manualEmptyKm: motor === near ? '155' : motor === far ? '450' : undefined }),
+      approachFor: motor => ({ manualEmptyKm: motor === near ? '0.4' : motor === far ? '450' : undefined }),
     });
-    assert.deepEqual(alts.map(a => [a.approachCity, a.approachKm]), [['Bursa', 155], ['Ankara', 450], ['Istanbul', null]]);
+    assert.deepEqual(alts.map(a => [a.approachCity, a.approachKm]), [['Bursa', 0.4], ['Ankara', 450], ['Istanbul', null]]);
   });
 
   it('marks ADR unverified as CONDITIONAL and suggests alternatives when primary vehicle fails', () => {
