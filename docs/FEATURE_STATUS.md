@@ -1,5 +1,9 @@
 # Özellik durumu
 
+## [DEMO-REBUILD-01 + MAP-UNIFICATION-01](REAL_MAP_STANDARD.md) · 2026-12-30
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kalıcı gerçek harita politikası (`docs/REAL_MAP_STANDARD.md`, `scripts/check-real-map-policy.mjs`) yürürlüğe alındı. Tüm Türkiye (81 il, `387.171` vektör tile, `z0–z14`, `751,98 MiB` PMTiles) ve Valhalla 3.9.3 (`turkey-probe-a1a01197`, `12.396` geçiş ücreti, `1.094` OSM yerleşim indeksi) çalışır durumda doğrulandı (`81/81` il arama + `7` uzun/kısa koridor). `corridor-schematic.tsx`, `network-3d.tsx`, `admin/map.tsx` ve AI görseller kaldırıldı. Kamu ana sayfası, `SiteHeader` (21st.dev `Header 3`), `TransitionPanel` (21st.dev `id: 1649`) ve gerçek Unsplash medyasıyla yenilendi. Ticari canlı API'ler, BG/AB sınır ötesi Valhalla grafiği, Pexels video indirmeleri ve fiziksel iPad doğrulaması açık.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 Spreadsheet import now checks expanded XLSX resource limits before parsing. Scoped dependency fixes and static supply-chain checks are in review.

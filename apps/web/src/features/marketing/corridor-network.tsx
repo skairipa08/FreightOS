@@ -1,92 +1,293 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { ArrowDownRight, Minus, Plus } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { cities, corridors, project } from './network-data';
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ArrowUpRight, Navigation, Route } from 'lucide-react';
+import type { FreightOSMapRoute, FreightOSMapWaypoint } from '@/components/map/FreightOSMap';
+import type { LngLat } from '@/components/map/map-config';
 import type { HomeCopy } from './home-copy';
 
-const Network3d = dynamic(() => import('./network-3d'), { ssr: false });
-type MapMode = 'static' | 'interactive' | 'unavailable';
+const DynamicFreightOSMap = dynamic(
+  () => import('@/components/map/FreightOSMap').then((m) => m.FreightOSMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="fi-map-loading" aria-live="polite">
+        Gerçek OSM vektör haritası yükleniyor…
+      </div>
+    ),
+  },
+);
 
-export function CorridorNetwork({ copy }: { copy: HomeCopy }) {
-  const [cityIndex, setCityIndex] = useState(7);
-  const [mode, setMode] = useState<MapMode>('static');
-  const [eligible, setEligible] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const routes = useRef<SVGSVGElement>(null);
-  const fallback = useCallback(() => setMode('unavailable'), []);
-  const city = cities[cityIndex];
-  const center = project(city);
-  const connected = corridors.flatMap(([from, to]) => from === cityIndex ? [to] : to === cityIndex ? [from] : []);
+interface ShowcaseCorridor {
+  id: string;
+  label: string;
+  originKey: string;
+  destinationKey: string;
+  originCoord: LngLat;
+  destinationCoord: LngLat;
+  estFuelHint: string;
+}
+
+const SHOWCASE_CORRIDORS: ShowcaseCorridor[] = [
+  {
+    id: 'ist-ank',
+    label: 'İstanbul → Ankara',
+    originKey: 'istanbul',
+    destinationKey: 'ankara',
+    originCoord: [28.975872, 41.006381],
+    destinationCoord: [32.85411, 39.92077],
+    estFuelHint: '40t çekici · O-4 / D-100 koridoru',
+  },
+  {
+    id: 'dzc-skr',
+    label: 'Düzce → Sakarya',
+    originKey: 'duzce',
+    destinationKey: 'sakarya',
+    originCoord: [31.159536, 40.839153],
+    destinationCoord: [30.403858, 40.772629],
+    estFuelHint: '40t çekici · TEM koridoru',
+  },
+  {
+    id: 'brs-izm',
+    label: 'Bursa → İzmir',
+    originKey: 'bursa',
+    destinationKey: 'izmir',
+    originCoord: [29.060964, 40.188528],
+    destinationCoord: [27.142826, 38.423734],
+    estFuelHint: '40t çekici · O-5 Ege koridoru',
+  },
+  {
+    id: 'ank-smn',
+    label: 'Ankara → Samsun',
+    originKey: 'ankara',
+    destinationKey: 'samsun',
+    originCoord: [32.85411, 39.92077],
+    destinationCoord: [36.33, 41.28667],
+    estFuelHint: '40t çekici · Karadeniz bağlantısı',
+  },
+  {
+    id: 'ant-kny',
+    label: 'Antalya → Konya',
+    originKey: 'antalya',
+    destinationKey: 'konya',
+    originCoord: [30.713323, 36.896891],
+    destinationCoord: [32.493155, 37.874643],
+    estFuelHint: '40t çekici · Toros geçişi',
+  },
+  {
+    id: 'gzt-van',
+    label: 'Gaziantep → Van',
+    originKey: 'gaziantep',
+    destinationKey: 'van',
+    originCoord: [37.38332, 37.06622],
+    destinationCoord: [43.372979, 38.501208],
+    estFuelHint: '40t çekici · Doğu Anadolu hattı',
+  },
+  {
+    id: 'edi-hak',
+    label: 'Edirne → Hakkâri',
+    originKey: 'edirne',
+    destinationKey: 'hakkari',
+    originCoord: [26.555715, 41.677129],
+    destinationCoord: [43.736835, 37.577428],
+    estFuelHint: '40t çekici · Uçtan uca Türkiye',
+  },
+];
+
+interface RouteApiResponse {
+  status: string;
+  alternatives: Array<{
+    providerRouteId: string;
+    label: string;
+    distanceKm: number;
+    drivingMinutes: number;
+    geometry: LngLat[];
+  }>;
+  provenance?: {
+    datasetId?: string;
+    engineVersion?: string;
+  };
+}
+
+/**
+ * Real-world vector map preview powered strictly by shared FreightOSMap (MapLibre GL + PMTiles)
+ * and live self-hosted Valhalla 3.9.3 road-network routing.
+ * Permanently replaces the legacy SVG + Three.js Bezier CorridorNetwork component.
+ */
+export function CorridorNetwork({
+  copy,
+  height = 460,
+  compact = false,
+}: {
+  copy?: HomeCopy;
+  height?: number;
+  compact?: boolean;
+}) {
+  const [corridorId, setCorridorId] = useState<string>('ist-ank');
+  const [routeData, setRouteData] = useState<RouteApiResponse | null>(null);
+  const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ok' | 'unavailable'>('loading');
+
+  const corridor = useMemo(
+    () => SHOWCASE_CORRIDORS.find((c) => c.id === corridorId) ?? SHOWCASE_CORRIDORS[0],
+    [corridorId],
+  );
 
   useEffect(() => {
-    const media = matchMedia('(min-width: 900px) and (prefers-reduced-motion: no-preference)');
-    const sync = () => {
-      setEligible(media.matches);
-      if (!media.matches) setMode('static');
-    };
-    sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
-  }, []);
+    const ac = new AbortController();
 
-  useEffect(() => {
-    const map = routes.current;
-    if (mode !== 'interactive' || !map) return;
-    let cleanup: (() => void) | undefined;
-    let closed = false;
-    void import('gsap').then(({ gsap }) => {
-      if (closed || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const context = gsap.context(() => {
-        gsap.fromTo('.is-current', { strokeDasharray: '1 1', strokeDashoffset: 1 }, {
-          strokeDashoffset: 0, duration: 0.65, ease: 'power2.out',
-        });
-      }, map);
-      cleanup = () => context.revert();
-    }).catch(() => { /* Static route emphasis remains available. */ });
-    return () => { closed = true; cleanup?.(); };
-  }, [cityIndex, mode]);
+    fetch('/api/map-routing/demo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        originKey: corridor.originKey,
+        destinationKey: corridor.destinationKey,
+        vehicleClass: 'ARTIC_40T',
+        avoidTolls: false,
+        avoidFerry: true,
+      }),
+      signal: ac.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP_${res.status}`);
+        return (await res.json()) as RouteApiResponse;
+      })
+      .then((json) => {
+        if (ac.signal.aborted) return;
+        setRouteData(json);
+        setSelectedAltId(json.alternatives[0]?.providerRouteId ?? null);
+        setStatus(json.alternatives.length > 0 ? 'ok' : 'unavailable');
+      })
+      .catch(() => {
+        if (ac.signal.aborted) return;
+        setRouteData(null);
+        setSelectedAltId(null);
+        setStatus('unavailable');
+      });
 
-  return <div className="corridor-network">
-    <div className="corridor-map">
-      <div className="corridor-plane" style={{ transform: `scale(${zoom})`, transformOrigin: `${center.x}% ${center.y}%` }}>
-        <svg className="corridor-lines" viewBox="0 0 100 60" aria-hidden="true" ref={routes}>
-          {corridors.map(([from, to]) => {
-            const a = project(cities[from]);
-            const b = project(cities[to]);
-            const active = from === cityIndex || to === cityIndex;
-            return <path key={`${from}-${to}`} pathLength={active && mode === 'interactive' ? 1 : undefined} className={active ? 'is-current' : undefined}
-              d={`M ${a.x} ${a.y * .6} Q ${(a.x + b.x) / 2} ${(a.y + b.y) * .3 - 4} ${b.x} ${b.y * .6}`} />;
-          })}
-        </svg>
-        {mode === 'interactive' && <Network3d onFallback={fallback} />}
-        {cities.map((point, index) => {
-          const position = project(point);
-          return <button key={point.name} type="button" className="corridor-marker" style={{ left: position.x + '%', top: position.y + '%' }}
-            tabIndex={-1} aria-label={point.name} aria-pressed={cityIndex === index} title={point.name} onClick={() => setCityIndex(index)}><i /></button>;
-        })}
+    return () => ac.abort();
+  }, [corridor.originKey, corridor.destinationKey]);
+
+  const mapRoutes = useMemo<FreightOSMapRoute[]>(() => {
+    if (!routeData) return [];
+    return routeData.alternatives.map((alt) => ({
+      alternativeId: alt.providerRouteId,
+      label: alt.label,
+      distanceKm: alt.distanceKm,
+      drivingMinutes: alt.drivingMinutes,
+      legs: [{ geometry: alt.geometry, isLoaded: true, label: corridor.label }],
+    }));
+  }, [routeData, corridor.label]);
+
+  const activeAlt = useMemo(
+    () =>
+      routeData?.alternatives.find((a) => a.providerRouteId === selectedAltId) ??
+      routeData?.alternatives[0] ??
+      null,
+    [routeData, selectedAltId],
+  );
+
+  const waypoints = useMemo<FreightOSMapWaypoint[]>(
+    () => [
+      {
+        id: `origin-${corridor.id}`,
+        label: corridor.label.split(' → ')[0],
+        coord: corridor.originCoord,
+        kind: 'origin',
+      },
+      {
+        id: `dest-${corridor.id}`,
+        label: corridor.label.split(' → ')[1],
+        coord: corridor.destinationCoord,
+        kind: 'destination',
+      },
+    ],
+    [corridor],
+  );
+
+  const durationText = activeAlt
+    ? `${Math.floor(activeAlt.drivingMinutes / 60)} sa ${activeAlt.drivingMinutes % 60} dk`
+    : 'UNAVAILABLE';
+
+  return (
+    <div className={compact ? 'fi-map-showcase fi-map-showcase--compact' : 'fi-map-showcase'}>
+      <div className="fi-map-toolbar" role="tablist" aria-label={copy?.city ?? 'Örnek Türkiye koridorları'}>
+        {SHOWCASE_CORRIDORS.slice(0, compact ? 4 : SHOWCASE_CORRIDORS.length).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={item.id === corridorId}
+            className={item.id === corridorId ? 'fi-corridor-tab is-active' : 'fi-corridor-tab'}
+            onClick={() => {
+              if (item.id !== corridorId) {
+                setStatus('loading');
+                setCorridorId(item.id);
+              }
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
-      <div className="corridor-zoom">
-        <button type="button" aria-label={copy.zoomIn} disabled={zoom === 1.35} onClick={() => setZoom(1.35)}><Plus size={18} /></button>
-        <button type="button" aria-label={copy.zoomReset} disabled={zoom === 1} onClick={() => setZoom(1)}><Minus size={18} /></button>
+
+      <div className="fi-map-frame">
+        <DynamicFreightOSMap
+          routes={mapRoutes}
+          selectedAlternativeId={selectedAltId}
+          onSelectAlternative={setSelectedAltId}
+          waypoints={waypoints}
+          showTollAssets
+          height={height}
+          initialMode="2d"
+          initialTheme="dark"
+          locale="tr"
+          statusBadge={{
+            tone: status === 'ok' ? 'live' : status === 'loading' ? 'info' : 'warning',
+            text:
+              status === 'ok'
+                ? `Valhalla 3.9.3 · ${routeData?.alternatives.length ?? 0} Gerçek Rota`
+                : status === 'loading'
+                  ? 'Gerçek yol rotası hesaplanıyor…'
+                  : 'Valhalla erişilemiyor · Altlık Harita Aktif',
+          }}
+          ariaLabel={`${corridor.label} gerçek OpenStreetMap vektör haritası ve Valhalla kamyon rotası`}
+          testId="marketing-real-map"
+        />
       </div>
-      <span className="corridor-credit">Natural Earth · 1:110m</span>
+
+      <div className="fi-map-telemetry">
+        <div className="fi-telemetry-item">
+          <span>
+            <Route size={13} aria-hidden="true" /> Karayolu Mesafesi
+          </span>
+          <strong className="fi-mono">
+            {activeAlt ? `${activeAlt.distanceKm.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} km` : 'UNAVAILABLE'}
+          </strong>
+        </div>
+        <div className="fi-telemetry-item">
+          <span>
+            <Navigation size={13} aria-hidden="true" /> Tahmini Sürüş (Statik OSM)
+          </span>
+          <strong className="fi-mono">{durationText}</strong>
+        </div>
+        <div className="fi-telemetry-item">
+          <span>Araç / Profil</span>
+          <strong>{corridor.estFuelHint}</strong>
+        </div>
+        <div className="fi-telemetry-actions">
+          {status === 'unavailable' && (
+            <span className="fi-warn-inline">
+              <AlertTriangle size={13} aria-hidden="true" /> Düz çizgi üretilmez
+            </span>
+          )}
+          <Link href="/map-demo" className="fi-telemetry-link">
+            81 İl Harita Demosu <ArrowUpRight size={14} aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
     </div>
-    <div className="corridor-inspector">
-      <label htmlFor="corridor-city">{copy.city}</label>
-      <select id="corridor-city" value={cityIndex} onChange={event => setCityIndex(Number(event.target.value))}>
-        {cities.map((point, index) => <option key={point.name} value={index}>{point.name}</option>)}
-      </select>
-      <div className="corridor-links" aria-live="polite">
-        <p>{city.lat.toFixed(2)}° N / {city.lon.toFixed(2)}° E</p>
-        <span>{copy.connections}</span>
-        <ul>{connected.map(index => <li key={index}><ArrowDownRight size={15} aria-hidden="true" />{cities[index].name}</li>)}</ul>
-      </div>
-      {eligible && mode !== 'unavailable' && <button type="button" className="corridor-mode" onClick={() => setMode(mode === 'static' ? 'interactive' : 'static')}>
-        {mode === 'static' ? copy.enable : copy.pause}
-      </button>}
-      {mode === 'unavailable' && <p role="status">{copy.unavailable}</p>}
-    </div>
-  </div>;
+  );
 }

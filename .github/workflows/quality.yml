@@ -21,6 +21,8 @@ jobs:
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm lint
+      - name: Enforce permanent real-map policy
+        run: pnpm check:real-map
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test

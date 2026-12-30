@@ -1,0 +1,57 @@
+# FreightOS Gerçek Harita Standardı (`REAL_MAP_STANDARD.md`)
+
+**Durum:** Kalıcı · Bağlayıcı · İstisnasız  
+**Kapsam:** Mevcut ve gelecekteki tüm FreightOS yüzeyleri (kamusal web sitesi, `/map-demo`, `/app` demo çalışma alanı, `/private-workspace`, `/driver`, `/admin`, mobil/PWA görünümleri, gömülü harita önizlemeleri ve yönetim panelleri).
+
+---
+
+## 1. Bağlayıcı İlke
+
+> **Demo modunda sentetik iş kayıtları (örnek şirketler, yükler, fiyatlar, simüle edilmiş seferler) kullanılabilir. Sentetik coğrafya, sahte yol ağı, boş arka planlı rota çizgisi ve düz çizgi (kuş uçuşu / Haversine) rota yaklaşımı ürünün tamamında kesinlikle yasaktır.**
+
+Mevcut Düzce–Sakarya gerçek OSM vektör harita demosu yalnızca **asgari görsel taban çizgisidir**; nihai coğrafi kapsam **81 ilin tamamı, ilçeler ve mevcut sokak düzeyi OSM detayı** ile desteklenen Avrupa koridorlarıdır.
+
+## 2. Zorunlu Mimari Kurallar
+
+1. **Tek Paylaşılan Harita Çekirdeği:** Kullanıcıya görünen her harita yüzeyi `apps/web/src/components/map/FreightOSMap.tsx` (MapLibre GL JS v5 + PMTiles vektör altlık) çekirdeğini kullanır. Bağımsız/kopuk SVG veya özel boş stil (`background`-only) harita motorları yasaktır.
+2. **Gerçek Vektör Altlık (PMTiles):** Her harita yüzeyi gerçek OpenMapTiles şemalı `.pmtiles` vektör katmanlarını (`water`, `landcover`, `landuse`, `park`, `transportation`, `transportation_name`, `building`, `place`, `boundary`) HTTP Range (`206 Partial Content`) desteğiyle yükler.
+3. **Gerçek Yol Ağı Geometrisi:** Rota çizgileri yalnızca doğrulanmış yönlendirme motorundan (self-hosted Valhalla 3.9.3 veya yetkili ticari sağlayıcı: HERE / PTV Logistics) gelen gerçek yol geometrisini içerir.
+4. **Düz Çizgi ve Haversine Yasağı:** Operasyonel eşleştirme, dönüş yükü, boş km, CPIE, ekonomik sıralama ve kullanıcıya sunulan rota geometrilerinde kuş uçuşu / Haversine / Bezier yay fallback'leri **asla** üretilmez.
+5. **Açık Hata ve Kurtarma Durumları (Runtime Güvenlik Ağı):**
+   - Yönlendirme servisi (Valhalla) erişilemiyorsa gerçek çalışan vektör altlık harita korunur ve açık bir `UNAVAILABLE` / yeniden deneme durumu gösterilir.
+   - Altlık harita (PMTiles) yüklenemiyorsa boş tuval üstüne rota çizilmez; açık ve kurtarılabilir bir hata kartı gösterilir.
+   - *Not:* Zarif hata ekranı bir çalışma zamanı güvenlik önlemidir; kabul testi başarısı sayılmaz.
+6. **Atıf, Lisans ve Veri Kökeni:** Her harita görünümünde `© OpenMapTiles © OpenStreetMap contributors` (ODbL-1.0 / CC-BY-4.0) atfı görünür tutulur. Simüle edilmiş hareket/takip her zaman açıkça `Simüle Edilmiş Takip / Canlı GPS Değildir` etiketi taşır.
+7. **Harita Sağlayıcı Politikaları:** Kamuya açık OSM tile sunucularına toplu indirme yapılmaz. Kamuya açık Nominatim otomatik tamamlama (autocomplete) arka ucu olarak kullanılmaz. Arama ve geokodlama, yerel OSM dizini üzerinden self-hosted olarak sunulur.
+
+## 3. Kesinlikle Yasaklanan Desenler
+
+- Boş arka plan (`background`-only style veya düz renk SVG/canvas) üzerine çizilmiş rota çizgileri
+- Sahte veya şematik SVG coğrafya (`CorridorSchematic`, `admin/map.tsx` vb.)
+- Bezier / yay eğrileriyle çizilmiş temsili koridor bağlantıları (`CorridorNetwork`, `Network3d` vb.)
+- Sabit kodlanmış dekoratif rotalar veya rastgele / uydurma `[lng, lat]` koordinatları
+- Statik görsellerin etkileşimli harita gibi sunulması
+- Gerçek zamanlı olmayan verilerin "Canlı GPS", "Canlı Trafik" veya "Sertifikalı Kamyon Navigasyonu" olarak etiketlenmesi
+- Altlık yüklenmeden görünür rota katmanı bırakılması
+
+Fixture/test geometrileri yalnızca otomatik test dosyaları altında (`tests/`, `*.test.ts`, `*.spec.ts`) bulunabilir.
+
+## 4. Otomatik Regresyon Koruması
+
+`scripts/check-real-map-policy.mjs` aracı her `lint` / CI koşusunda çalışma zamanı kaynak dosyalarını (`apps/web/src/`) tarayarak şunları engeller:
+
+1. Yasaklanmış şematik/sahte harita bileşenlerinin (`CorridorSchematic`, `admin/map.tsx`, `Network3d`, `corridor-network.tsx` SVG/Three.js yay haritası) varlığı veya import edilmesi.
+2. `new maplibregl.Map` çağrılarının paylaşılan `FreightOSMap` çekirdeği dışında boş/bağımsız stillerle oluşturulması.
+3. Üretim/demo kodunda `haversine` / `crow-flies` / `straight-line fallback` rota geometrisi üretimi.
+4. `tile.openstreetmap.org` veya `nominatim.openstreetmap.org` doğrudan istemci çağrıları.
+5. `FreightOSMap.tsx` içinde `pmtiles` altlığı veya ODbL atfının kaldırılması.
+
+## 5. Veri Depolama ve Güncelleme Standartları
+
+- Büyük coğrafi artefaktlar (`.osm.pbf`, `.pmtiles`, Valhalla `tiles/`, `tolls.sqlite`) **Git dışında** saklanır (`D:/FreightOS-map-data/` ve `D:/FreightOS-valhalla-data/`).
+- Her veri seti `manifest.json` içinde kaynak URL, MD5, SHA-256, bbox, min/max zoom, derleme zamanı ve bilinen kısıtları taşır.
+- Aktivasyon atomik `active.json` / `previous.json` işaretçileriyle yapılır ve `rollback` desteklenir.
+- Güncelleme ve kurtarma adımları:
+  - Vektör altlık: `infrastructure/map-tiles/README.md` (`build_vector_tiles.py`)
+  - Yönlendirme grafiği: `infrastructure/valhalla/README.md` (`build_dataset.py`)
+  - Başlatma ve sağlık doğrulama: `START_FREIGHTOS.cmd` / `infrastructure/windows-dev.ps1`

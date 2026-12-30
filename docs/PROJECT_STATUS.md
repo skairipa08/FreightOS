@@ -1,5 +1,17 @@
 # FreightOS project status
 
+## [DEMO-REBUILD-01 + MAP-UNIFICATION-01](REAL_MAP_STANDARD.md) · 2026-12-30
+
+Base: PR #92 verified HEAD `b1b0886ab8d6ef535f38c49e1f9e18999f2ff321` (`fix/registration-password-ux`). Production gate remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+- **Permanent Real-Map Policy:** Enforced via `docs/REAL_MAP_STANDARD.md`, `AGENTS.md`, `scripts/check-real-map-policy.mjs`, `package.json` (`check:real-map` + `lint`), and `.github/workflows/quality.yml`.
+- **Nationwide Türkiye Vector Map:** Built and activated `turkey-omt-a1a01197` (`751.98 MiB`, `387,171` tiles, `z0–z14`, `openmaptiles` schema, SHA-256 `37585a8f9f7e2bf4...`, Geofabrik `turkey-latest.osm.pbf` MD5 verified) in `D:/FreightOS-map-data/` (outside Git). Verified HTTP `206 Partial Content` Range serving.
+- **Self-Hosted Valhalla 3.9.3:** Restored `freightos-valhalla-valhalla-gateway-1` on loopback `127.0.0.1:18077` serving `turkey-probe-a1a01197` (`1,816` tiles, `12,396` toll prices, `377` gates, `10` bridges). Verified 7 nationwide truck routes (`Düzce→Sakarya`, `İstanbul→Ankara`, `Bursa→İzmir`, `Ankara→Samsun`, `Antalya→Konya`, `Gaziantep→Van`, `Edirne→Hakkâri`) and added self-hosted OSM search/reverse endpoint `/api/map-geocoding` (`1,094` indexed places, `81/81` provinces verified).
+- **Fake-Map & AI-Media Elimination:** Removed `corridor-schematic.tsx`, `network-3d.tsx`, `admin/map.tsx`, AI-generated `freight-highway-*.webp`, `freight-terminal.webp`, and `europe-natural-earth.webp`. Unified `admin/maplibre-atlas.tsx`, `marketing/corridor-network.tsx`, and `DuzceSakaryaDemo.tsx` onto shared `FreightOSMap` (MapLibre GL JS + PMTiles).
+- **Industrial Intelligence Public Rebuild & 21st.dev:** Rebuilt `SiteHeader` (adapted from 21st.dev Efferd `Header 3`, `id: 8971`), `TransitionPanel` (adapted from Motion Primitives `id: 1649` on existing `motion` v15), and `MarketingHome` with live real-map preview above the fold, role selector, workflow chain, and privacy-checked Unsplash photos (`docs/MEDIA_MANIFEST.md`, `docs/21ST_COMPONENT_MANIFEST.md`).
+- **Validation:** `pnpm check:real-map` PASS (0 violations), `pnpm build` PASS, `pnpm typecheck` PASS, `pnpm lint` PASS (0 errors), `pnpm test` `259/259` PASS, Python Valhalla tests `16/16` OK, Playwright QA (`16` page/viewport checks, `168` HTTP `206` PMTiles responses, `13` HTTP `200` Valhalla route responses, `0` console/page errors, `0` overflow across `390/768/1024/1440/1920`).
+- **Open Blockers / Unexecuted:** Commercial routing/weather providers (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo commercial license), cross-border EU/BG Valhalla graph (`OUTSIDE_COVERAGE` for Sofia), Pexels video downloads (`BLOCKED_EXTERNAL_MEDIA_DOWNLOAD`), and physical iPad / remote Tailscale device testing remain unverified.
+
 ## [SEC-01](security/SEC01.md) · 2026-12-21
 
 The SEC-01 branch is ready for independent review. Release remains NO-GO while residual container advisories and signature readiness are open.

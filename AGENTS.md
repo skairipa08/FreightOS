@@ -20,11 +20,15 @@
 - İnceleme yapılmadan `main` dalına otomatik birleştirme.
 - Gizli dosyaları ve gerçek verileri GitHub'a gönderme.
 
-## Rota ve mesafe kararı (bağlayıcı)
+## Rota, mesafe ve gerçek harita kararı (bağlayıcı — istisnasız)
 
+- **Kalıcı Gerçek Harita Politikası (`REAL_MAP_STANDARD.md`):** Demo modunda sentetik iş kayıtları kullanılabilir; ancak **sentetik coğrafya, sahte/şematik SVG veya boş arka planlı haritalar ve uydurma yol ağları tüm FreightOS ürününde (kamusal web, `/map-demo`, `/app`, `/private-workspace`, `/driver`, `/admin`, mobil/PWA) kesinlikle yasaktır.**
+- Mevcut Düzce–Sakarya gerçek OSM vektör harita demosu yalnızca **asgari görsel taban çizgisidir**; hedef kapsam 81 il ve ilçelerin sokak düzeyi OSM detayı ile desteklenen Avrupa koridorlarıdır.
+- Kullanıcıya görünen her harita yüzeyi ortak `FreightOSMap` (MapLibre GL JS + self-hosted PMTiles) çekirdeğini kullanır. Şematik SVG/Bezier haritalar, `background`-only MapLibre stilleri, `tile.openstreetmap.org` toplu kullanımı ve istemciden doğrudan `nominatim.openstreetmap.org` autocomplete çağrıları yasaktır.
+- `node scripts/check-real-map-policy.mjs` otomatik regresyon denetimi tüm CI koşularında ve geliştirmede geçmelidir.
 - Kuş uçuşu, Haversine veya düz çizgi mesafeleri FreightOS'un operasyonel eşleştirme, dönüş yükü, boş kilometre, ekonomik sıralama, CPIE veya kullanıcıya sunulan rota mesafesi hesaplamalarında kesinlikle kullanılmayacaktır.
-- Gerçek karayolu verisi mevcut değilse sonuç bilinmiyor (`UNAVAILABLE`) olarak işaretlenir; sahte mesafe veya sıfır kilometre varsayımı üretilmez.
-- Sprint 09 kamyon rotası ve otomatik toll altyapısı (`@freightos/routing`, `RoutingModule`, 12 tablolu Prisma şeması ve `MatchingModule` çok aşamalı bütçeli entegrasyon) ve Sprint 09.5 zaman/trafik/hava/rüzgâr/EU 561/AETR/sınırlı yeniden hesaplama katmanları fixture-tested olarak tamamlandı; canlı ticari sağlayıcı anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, `CUSTOM_ROUTING_BASE_URL`, Open-Meteo ticari onayı) olmadan sistem ticari üretim navigasyonu veya canlı çevre tahmini olarak sunulmaz (`BLOCKED_EXTERNAL_PROVIDER`).
+- Gerçek karayolu verisi mevcut değilse sonuç bilinmiyor (`UNAVAILABLE`) olarak işaretlenir; sahte mesafe veya sıfır kilometre varsayımı üretilmez. Yönlendirme servisi erişilemiyorsa çalışan gerçek altlık korunur ve açık `UNAVAILABLE` durumu gösterilir; altlık yüklenemiyorsa boş tuvale rota çizilmez.
+- Sprint 09 kamyon rotası ve otomatik toll altyapısı (`@freightos/routing`, `RoutingModule`, 12 tablolu Prisma şeması ve `MatchingModule` çok aşamalı bütçeli entegrasyon) ve Sprint 09.5 zaman/trafik/hava/rüzgâr/EU 561/AETR/sınırlı yeniden hesaplama katmanları fixture-tested olarak tamamlandı; canlı ticari sağlayıcı anahtarları (`HERE_API_KEY`, `PTV_API_KEY`, Open-Meteo ticari onayı) olmadan sistem ticari üretim navigasyonu veya canlı çevre tahmini olarak sunulmaz (`BLOCKED_EXTERNAL_PROVIDER`). Self-hosted Valhalla 3.9.3 yerel/demo gerçek yol geometrisi ve ODbL verisiyle çalışır (`LIVE_DATA_PRODUCTION_GATE=false`).
 - Kullanıcı manuel olarak kilometre girmek zorunda kalmamalıdır; PTV Logistics ve HERE gibi ticari kamyon rota sağlayıcılarına uygun sağlayıcıdan bağımsız mimari hazırlanacaktır (yetkisiz ücretli servis satın alma/abonelik başlatma yasaktır).
 
 ## Performans ve benchmark politikası (kalıcı)

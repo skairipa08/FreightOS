@@ -14,19 +14,10 @@ const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const MAX_BODY_BYTES = 16 * 1024;
 const TR_BBOX = { minLng: 25.5, maxLng: 44.9, minLat: 35.8, maxLat: 42.2 };
 
-const placeKeySchema = z.enum([
-  'duzce',
-  'sakarya',
-  'adapazari',
-  'arifiye',
-  'hendek',
-  'akyazi',
-  'golyaka',
-  'kaynasli',
-  'gumusova',
-]);
+const placeKeySchema = z.string().trim().min(1).max(60).transform(v => v.toLowerCase());
 
 const DEMO_CORRIDOR_PLACES: Record<string, { city: string; country: 'TR'; lat: number; lng: number }> = {
+  // Düzce–Sakarya baseline corridor
   duzce: { city: 'Düzce', country: 'TR', lat: 40.839153, lng: 31.159536 },
   sakarya: { city: 'Sakarya', country: 'TR', lat: 40.772629, lng: 30.403858 },
   adapazari: { city: 'Adapazarı', country: 'TR', lat: 40.775521, lng: 30.40203 },
@@ -36,6 +27,27 @@ const DEMO_CORRIDOR_PLACES: Record<string, { city: string; country: 'TR'; lat: n
   golyaka: { city: 'Gölyaka', country: 'TR', lat: 40.776719, lng: 30.996441 },
   kaynasli: { city: 'Kaynaşlı', country: 'TR', lat: 40.772098, lng: 31.319201 },
   gumusova: { city: 'Gümüşova', country: 'TR', lat: 40.846577, lng: 30.938601 },
+  // Major nationwide hubs (all 81 provinces supported via originCoord/destinationCoord & /api/map-geocoding)
+  istanbul: { city: 'İstanbul', country: 'TR', lat: 41.006381, lng: 28.975872 },
+  ankara: { city: 'Ankara', country: 'TR', lat: 39.92077, lng: 32.85411 },
+  izmir: { city: 'İzmir', country: 'TR', lat: 38.423734, lng: 27.142826 },
+  bursa: { city: 'Bursa', country: 'TR', lat: 40.188528, lng: 29.060964 },
+  antalya: { city: 'Antalya', country: 'TR', lat: 36.896891, lng: 30.713323 },
+  konya: { city: 'Konya', country: 'TR', lat: 37.874643, lng: 32.493155 },
+  samsun: { city: 'Samsun', country: 'TR', lat: 41.28667, lng: 36.33 },
+  trabzon: { city: 'Trabzon', country: 'TR', lat: 41.002697, lng: 39.716763 },
+  erzurum: { city: 'Erzurum', country: 'TR', lat: 39.904319, lng: 41.267885 },
+  van: { city: 'Van', country: 'TR', lat: 38.501208, lng: 43.372979 },
+  gaziantep: { city: 'Gaziantep', country: 'TR', lat: 37.06622, lng: 37.38332 },
+  diyarbakir: { city: 'Diyarbakır', country: 'TR', lat: 37.916222, lng: 40.236354 },
+  mardin: { city: 'Mardin', country: 'TR', lat: 37.321163, lng: 40.724477 },
+  edirne: { city: 'Edirne', country: 'TR', lat: 41.677129, lng: 26.555715 },
+  hakkari: { city: 'Hakkâri', country: 'TR', lat: 37.577428, lng: 43.736835 },
+  adana: { city: 'Adana', country: 'TR', lat: 37.0, lng: 35.321333 },
+  mersin: { city: 'Mersin', country: 'TR', lat: 36.812104, lng: 34.641481 },
+  kayseri: { city: 'Kayseri', country: 'TR', lat: 38.73122, lng: 35.478729 },
+  eskisehir: { city: 'Eskişehir', country: 'TR', lat: 39.766706, lng: 30.525631 },
+  kocaeli: { city: 'Kocaeli', country: 'TR', lat: 40.7654, lng: 29.9408 },
 };
 
 const VEHICLE_PROFILES = {
@@ -336,15 +348,30 @@ export async function POST(req: NextRequest): Promise<Response> {
     ? { city: destinationCoord.label ?? `${destinationCoord.lat.toFixed(4)}, ${destinationCoord.lng.toFixed(4)}`, country: 'TR' as const, lat: destinationCoord.lat, lng: destinationCoord.lng }
     : DEMO_CORRIDOR_PLACES[destinationKey];
 
-  const resolvedWaypoints = waypoints.map(wp => {
-    if ('placeKey' in wp) return DEMO_CORRIDOR_PLACES[wp.placeKey];
-    return {
-      city: wp.label ?? `${wp.lat.toFixed(4)}, ${wp.lng.toFixed(4)}`,
-      country: 'TR' as const,
-      lat: wp.lat,
-      lng: wp.lng,
-    };
-  });
+  if (!origin || !destination) {
+    return Response.json(
+      { error: 'UNKNOWN_PLACE_KEY', message: 'Select a valid Türkiye hub or pass exact [lng, lat] coordinates.' },
+      { status: 400 },
+    );
+  }
+
+  const resolvedWaypoints: Array<{ city: string; country: 'TR'; lat: number; lng: number }> = [];
+  for (const wp of waypoints) {
+    if ('placeKey' in wp) {
+      const found = DEMO_CORRIDOR_PLACES[wp.placeKey];
+      if (!found) {
+        return Response.json({ error: 'UNKNOWN_WAYPOINT_KEY' }, { status: 400 });
+      }
+      resolvedWaypoints.push(found);
+    } else {
+      resolvedWaypoints.push({
+        city: wp.label ?? `${wp.lat.toFixed(4)}, ${wp.lng.toFixed(4)}`,
+        country: 'TR' as const,
+        lat: wp.lat,
+        lng: wp.lng,
+      });
+    }
+  }
 
   const stops = [origin, ...resolvedWaypoints, destination];
   for (let i = 1; i < stops.length; i += 1) {

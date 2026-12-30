@@ -1225,3 +1225,11 @@ Base 7f7ca292. RE stack through #65 once, #68, #67, current-shell TR/EN and pres
 
 ### 2026-12-28T03:20:38+03:00 · PR #89 ADMIN-05 · REVIEW_REQUIRED
 Base 0fcc919c. Unique feasible partial geometry is checked independently of recommendation. F01–F33 passed on migrated freightos_test before push. CI and independent approval required. Production NO-GO.
+
+### 2026-12-30T05:36:00+03:00 · Antigravity · DEMO-REBUILD-01 + MAP-UNIFICATION-01 · REVIEW_REQUIRED
+
+- **Dal / Taban:** `demo-rebuild-01` (PR #92 doğrulanmış HEAD `b1b0886ab8d6ef535f38c49e1f9e18999f2ff321` üzerinde; izole worktree `D:/FreightOS-Worktrees/demo-rebuild-01`, izole web portu `3200`).
+- **Tamamlananlar:** Kalıcı `REAL_MAP_STANDARD.md` ve `scripts/check-real-map-policy.mjs` (`lint` + CI); Türkiye geneli PMTiles (`turkey-omt-a1a01197`, `751,98 MiB`, `387.171` tile, HTTP `206`); Valhalla 3.9.3 loopback `18077` ayağa kaldırıldı (`turkey-probe-a1a01197`); `/api/map-geocoding` (`1.094` yer, `81/81` il); sahte haritalar ve AI görseller kaldırıldı; `admin/maplibre-atlas.tsx`, `corridor-network.tsx`, `DuzceSakaryaDemo.tsx` ortak `FreightOSMap` üzerinde birleştirildi; Industrial Intelligence ana sayfa, 21st.dev `Header 3` (`8971`) + `TransitionPanel` (`1649`) ve gizlilik onaylı Unsplash medyası (`MEDIA_MANIFEST.md`, `21ST_COMPONENT_MANIFEST.md`) entegre edildi.
+- **Doğrulama:** `check:real-map` PASS, `build` PASS, `typecheck` PASS, `lint` PASS (0 hata), `test` `259/259` PASS, Valhalla Python `16/16` OK, Playwright QA `16` sayfa/boyut (`168` PMTiles `206`, `13` Valhalla `200`, `0` konsol/sayfa/taşma hatası), `81/81` il arama PASS.
+- **Açık Engeller:** Ticari sağlayıcılar (`BLOCKED_EXTERNAL_PROVIDER`), BG/AB sınır ötesi Valhalla grafiği, Pexels video indirmeleri (`BLOCKED_EXTERNAL_MEDIA_DOWNLOAD`), fiziksel iPad / uzak Tailscale donanım testi ve üretim kapısı (`LIVE_DATA_PRODUCTION_GATE=false`, **NO-GO**).
+- **PR Hedefi:** PR #92 açık olduğu için stacked PR hedefi `fix/registration-password-ux` dalıdır; bağımsız inceleme ve yeşil CI olmadan birleştirilmez.

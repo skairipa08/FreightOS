@@ -14,7 +14,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { FreightOSMap, type FreightOSMapRoute, type FreightOSMapWaypoint } from './FreightOSMap';
-import { DUZCE_SAKARYA_PRESETS, type LngLat } from './map-config';
+import { DUZCE_SAKARYA_PRESETS, TURKEY_CITY_PRESETS, type LngLat } from './map-config';
 
 interface DemoSegment {
   segmentId: string;
@@ -74,9 +74,38 @@ const PLACES = [
   { key: 'golyaka', label: 'Gölyaka' },
   { key: 'kaynasli', label: 'Kaynaşlı' },
   { key: 'gumusova', label: 'Gümüşova' },
+  { key: 'istanbul', label: 'İstanbul' },
+  { key: 'ankara', label: 'Ankara' },
+  { key: 'izmir', label: 'İzmir' },
+  { key: 'bursa', label: 'Bursa' },
+  { key: 'kocaeli', label: 'Kocaeli' },
+  { key: 'eskisehir', label: 'Eskişehir' },
+  { key: 'antalya', label: 'Antalya' },
+  { key: 'konya', label: 'Konya' },
+  { key: 'adana', label: 'Adana' },
+  { key: 'mersin', label: 'Mersin' },
+  { key: 'kayseri', label: 'Kayseri' },
+  { key: 'samsun', label: 'Samsun' },
+  { key: 'trabzon', label: 'Trabzon' },
+  { key: 'erzurum', label: 'Erzurum' },
+  { key: 'van', label: 'Van' },
+  { key: 'gaziantep', label: 'Gaziantep' },
+  { key: 'diyarbakir', label: 'Diyarbakır' },
+  { key: 'mardin', label: 'Mardin' },
+  { key: 'edirne', label: 'Edirne' },
+  { key: 'hakkari', label: 'Hakkâri' },
 ] as const;
 
 type PlaceKey = (typeof PLACES)[number]['key'];
+
+interface GeocodingSuggestion {
+  id: string;
+  name: string;
+  label: string;
+  countryCode: string;
+  lat: number;
+  lng: number;
+}
 
 function parseLatLng(raw: string): { lat: number; lng: number } | null {
   const trimmed = raw.trim();
@@ -104,6 +133,31 @@ export function DuzceSakaryaDemo() {
   const [selectedAltId, setSelectedAltId] = useState<string | null>(null);
   const [tilesReady, setTilesReady] = useState<boolean | null>(null);
   const [valhallaReady, setValhallaReady] = useState<boolean | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<GeocodingSuggestion[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) return;
+    const ac = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/map-geocoding?q=${encodeURIComponent(q)}&limit=8`, { signal: ac.signal })
+        .then(r => r.json() as Promise<{ results?: GeocodingSuggestion[] }>)
+        .then(json => {
+          if (ac.signal.aborted) return;
+          setSearchResults(json.results ?? []);
+          setSearchOpen(true);
+        })
+        .catch(() => {
+          if (!ac.signal.aborted) setSearchResults([]);
+        });
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      ac.abort();
+    };
+  }, [searchQuery]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -260,8 +314,11 @@ export function DuzceSakaryaDemo() {
 
   const presets = useMemo(() => [
     { id: 'corridor', label: 'Koridor', viewport: DUZCE_SAKARYA_PRESETS.corridor },
+    { id: 'turkey', label: 'Türkiye (81 İl)', viewport: TURKEY_CITY_PRESETS.turkey },
+    { id: 'istanbul', label: 'İstanbul', viewport: TURKEY_CITY_PRESETS.istanbul },
+    { id: 'ankara', label: 'Ankara', viewport: TURKEY_CITY_PRESETS.ankara },
+    { id: 'izmir', label: 'İzmir', viewport: TURKEY_CITY_PRESETS.izmir },
     { id: 'duzce3d', label: 'Düzce 3D', viewport: DUZCE_SAKARYA_PRESETS.duzce3d },
-    { id: 'hendek', label: 'Hendek Kavşağı', viewport: DUZCE_SAKARYA_PRESETS.hendekJunction },
     { id: 'sakarya3d', label: 'Sakarya 3D', viewport: DUZCE_SAKARYA_PRESETS.sakarya3d },
   ], []);
 
@@ -276,10 +333,10 @@ export function DuzceSakaryaDemo() {
                 FreightOS Çalışma Alanı
               </Link>
               <span>·</span>
-              <span>MAP-01 İzole 3D Harita &amp; Kamyon Demosu</span>
+              <span>MAP-UNIFICATION-01 · 81 İl Gerçek Harita &amp; Kamyon Simülasyonu</span>
             </div>
             <h1 style={{ margin: 0, fontSize: 'clamp(1.25rem, 2.2vw, 1.7rem)', fontWeight: 700 }}>
-              Düzce → Sakarya · Gerçek OSM Vektör Harita &amp; 3D Kamyon Simülasyonu
+              Türkiye Geneli (81 İl) · Gerçek OSM Vektör Harita &amp; Valhalla 3.9.3
             </h1>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
@@ -312,6 +369,75 @@ export function DuzceSakaryaDemo() {
           }}
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+            <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+              <span style={{ opacity: 0.78 }}>İl / İlçe Arama (Self-Hosted OSM)</span>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={e => {
+                  const val = e.target.value;
+                  setSearchQuery(val);
+                  if (!val.trim()) {
+                    setSearchResults([]);
+                    setSearchOpen(false);
+                  }
+                }}
+                onFocus={() => searchResults.length > 0 && setSearchOpen(true)}
+                placeholder="Örn: Diyarbakır, Trabzon, Edirne..."
+                aria-label="İl veya ilçe ara"
+                data-testid="map-place-search"
+                style={{ padding: '6px 10px', borderRadius: 6, background: '#0b1115', color: '#e6edf2', border: '1px solid rgba(114,228,177,0.35)', width: 220 }}
+              />
+              {searchOpen && searchResults.length > 0 && (
+                <div
+                  role="listbox"
+                  style={{
+                    position: 'absolute',
+                    top: '100%',
+                    left: 0,
+                    zIndex: 40,
+                    width: 260,
+                    marginTop: 4,
+                    background: '#141b1f',
+                    border: '1px solid rgba(240,242,241,0.18)',
+                    borderRadius: 6,
+                    maxHeight: 220,
+                    overflowY: 'auto',
+                  }}
+                >
+                  {searchResults.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      onClick={() => {
+                        setUseExactCoords(true);
+                        setDestCoordRaw(`${item.lat.toFixed(5)}, ${item.lng.toFixed(5)}`);
+                        setSearchQuery(item.label);
+                        setSearchOpen(false);
+                      }}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        width: '100%',
+                        padding: '8px 10px',
+                        background: 'transparent',
+                        color: '#f0f2f1',
+                        border: 0,
+                        borderBottom: '1px solid rgba(240,242,241,0.06)',
+                        cursor: 'pointer',
+                        fontSize: 12,
+                        textAlign: 'left',
+                      }}
+                    >
+                      <span>{item.label}</span>
+                      <span style={{ opacity: 0.6 }}>{item.countryCode}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
               <span style={{ opacity: 0.78 }}>Başlangıç</span>
               <select
