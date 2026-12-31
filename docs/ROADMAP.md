@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [ROUTE-ECONOMICS-FIX-02](CHANGELOG.md) · 2026-12-31
+
+2027 KGM/YİD resmî PDF kaynak doğrulaması (20 SHA-256 + 4 köprü tarifesi), tarihsel 2026 kayıtlarının korunması, varsayılan `LIVE_PROVIDER` kaldırma, sunucu tarafı tarife geçerliliği/provenance sertleştirmesi, `Europe/Istanbul` gece yarısı/yıl geçişi doğrulaması ve yakıt/mola sapması entegrasyonu tamamlandı. Sonraki adım: 20 resmî 2027 PDF'den tam gişe matrisinin (12k+ satır) yeniden içe aktarılması (`matrixIngested: true`), canlı sağlayıcı anahtarları ve üretim kapısı engellerinin kapatılması.
+
 ## [ZARVEKT-INFRA-CONSOLIDATION-01](ZARVEKT_EDGE.md) · 2026-12-31
 
 Tek kanonik Caddy/Compose mimarisi, benzersiz `/24` alt ağ izolasyonu, yanlış Compose çağrısında dahi fail-closed `NO-GO` koruması ve `trust.spec.ts` E2E düzeltmesi tamamlandı. Açık engeller: kurucu onaylı DNS/Cloudflare geçişi, kurumsal e-posta doğrulaması, barındırma seçimi ve Caddy `v2.11.9` HIGH CVE'leri (`image-dispositions.json`, bitiş `2027-01-15`).
