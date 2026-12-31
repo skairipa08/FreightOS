@@ -1,5 +1,9 @@
 # Yol haritası
 
+## [LEGACY-CLOSURE-01](CHANGELOG.md) · 2026-12-31
+
+Tarihsel teknik borç ve belge mutabakatı `main` (`e5cfea5`) üzerinde tamamlandı. Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**, üretim kapısı **NO-GO**. Yeni genişleme özellikleri (akıllı mola planlama, gelişmiş rota ekonomisi, yakıt zekâsı, yeni ERP entegrasyonları) başlatılmadı. Gerçek dış engeller (`ID 64/80/110`, Caddy `v2.11.9` / `go-jose/v3` `v3.0.5`, ticari sağlayıcılar, fiziksel cihazlar, `IND-31..39`, `SEC05-07` provenance) ve P2 ertelenen kapsam ayrı tutularak korunur.
+
 ## [TR-ONLY-01](REAL_MAP_STANDARD.md) · 2026-12-30 (Bağlayıcı Kurucu Kararı)
 
 Aksi açıkça değiştirilene kadar FreightOS yalnızca **Türkiye (`TR`)** pazarına ve ulusal coğrafyasına (81 il, ilçeler, sokak düzeyi OSM haritası ve Türkiye içi kamyon rotalama) odaklanır. Avrupa genişlemesi, geniş AB donanım/depolama yükseltmeleri ve yabancı ülke sağlayıcı gereksinimleri aktif yol haritası engeli olmaktan çıkarılmıştır; mevcut `TR + BG` artefaktları silinmeden pasif arşiv (`previous.json`) olarak korunur.

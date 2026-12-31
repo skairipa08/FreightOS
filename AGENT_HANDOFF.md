@@ -4,17 +4,17 @@
 
 | Alan | Değer |
 |---|---|
-| Aktif ajan | Codex |
-| Model | GPT-6 |
-| Aktif sprint | Skydive release candidate, P02–P13 |
-| Aktif Git dalı | release/skydive-20261228 |
-| Başlangıç commit'i | 8e5e817 |
-| Son checkpoint commit'i | 8c3f743 |
-| Görev başlangıç zamanı | 2026-12-28T18:12:58+03:00 |
-| Son güncelleme zamanı | 2026-12-31T02:05:58+03:00 |
-| Görev durumu | IN_PROGRESS |
-| Aktif çalışma alanı | D:/FreightOS-Worktrees/skydive |
-| Sonraki görev | User authorized merge after core completion. Check current CI and required independent GitHub approval on PR 91. No bypass. See docs/SKYDIVE_EXTERNAL_BLOCKERS.md. PR 91 targets main. Preserve unstaged HTTPS edits. Production NO-GO. |
+| Aktif ajan | Antigravity |
+| Model | Gemini Helium (High) |
+| Aktif sprint | LEGACY-CLOSURE-01 (Tarihsel borç kapanışı ve mutabakat) |
+| Aktif Git dalı | `chore/legacy-closure-01` |
+| Başlangıç commit'i | `e5cfea5` (`origin/main`) |
+| Son checkpoint commit'i | `chore/legacy-closure-01` PR ucu |
+| Görev başlangıç zamanı | 2026-12-31T09:20:06+03:00 |
+| Son güncelleme zamanı | 2026-12-31T09:26:00+03:00 |
+| Görev durumu | `AVAILABLE` |
+| Aktif çalışma alanı | `D:/FreightOS-Worktrees/legacy-closure-01` |
+| Sonraki görev | PR `quality`/`security` CI yeşil geçince `main` dalına birleştir ve final `main` CI sonucunu doğrula. Üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, marka **ZARVEKT**. |
 
 Saatleri saat dilimi ofsetiyle ISO 8601 biçiminde kaydet. Commit, kendi SHA değerini dosya içinde taşıyamaz. İlk kayıttaki checkpoint ifadesi, istenen commit başlığını sprint dalının geçmişinde çözer. Sonraki görevler başladığında doğrulanmış SHA'yı kaydet.
 
@@ -41,7 +41,7 @@ Markdown'daki kayıt teknik bir eşzamanlılık kilidi değildir. İki ajan ayn�
 
 ### Git güvenliği
 
-- `main` dalını koru. Kullanıcı onayı ve inceleme olmadan `main` dalına birleştirme yapma. Force push yapma ve depo görünürlüğünü değiştirme.
+- `main` dalını koru. Kurucu yetkisiyle (2026-12-31) zorunlu insan onayı (`required_approving_review_count: 0`) kalıcı olarak kaldırılmıştır; ancak `pull_request`, `non_fast_forward`, `deletion` ve zorunlu yeşil `quality`/`security` CI kontrolleri geçmeden `main` dalına birleştirme yapma. Force push yapma ve depo görünürlüğünü değiştirme.
 - Başka ajanın veya kullanıcının değişikliklerini silme ya da ezme. Kontrolsüz `git reset --hard` veya `git clean` kullanma. Migration geçmişini keyfî olarak değiştirme.
 - Gönderilecek commit aralığını ve dosyaları gizli bilgiler, gerçek veriler ve lisans bakımından denetle. [AGENTS.md](AGENTS.md) içindeki GitHub gönderim yetkisini uygula. Her gönderim için hedefi ve yetkiyi doğrula.
 - Yerel ve uzak dal farkını kontrol et. Çakışmanın kaynağını, etkilenen dal veya dosyaları ve bekleyen kararı devir kaydına yaz. PR zincirini koru, her onaylı birleştirmeden sonra sıradaki PR tabanını ve Quality sonucunu yeniden doğrula.
@@ -1394,3 +1394,43 @@ Local migrations 59–61 applied to the isolated test and pilot databases. Targe
 - **Worktree / Dal:** `D:/FreightOS-Worktrees/brand-zarvekt` (`feat/brand-zarvekt`, taban: `main` `51d562622e1a8b43cc70d862db6b963ccf8b8903`).
 - **Yapılan değişiklikler:** `BRAND_CONFIG` (`packages/contracts/src/brand.ts`) ve `icon.svg` üzerinden `ZARVEKT` tek müşteri markası olarak uygulandı; tüm aktif müşteri yüzleri, metadata/Open Graph, e-posta/SMS şablonları, PDF/Excel dışa aktarımları ve ilgili testler güncellendi. Dahili kimlikler (`@freightos/*`, çerezler, `localStorage`, HTTP başlıkları, env var'lar, şema, tarihsel kayıtlar, yasal sürümler) kasıtlı olarak korundu.
 - **Üretim kapısı:** **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam: **yalnızca Türkiye (`TR-ONLY-01`)**.
+
+### Görev kaydı
+
+- Tarih ve saat: 2026-12-31T09:26:00+03:00
+- Ajan: Antigravity
+- Model: Gemini Helium (High)
+- Sprint: `LEGACY-CLOSURE-01`
+- Görev: Tarihsel teknik borç kapanışı, PR #87 ve 19 birleşmemiş dal denetimi, çelişkili durum/güvenlik belgelerinin mutabakatı ve `main` doğrulaması
+- Başlangıç commit'i: `e5cfea5f9974bb732a2432557c39b25a37422e15` (`origin/main`)
+- Bitiş commit'i: `chore/legacy-closure-01` PR ucu
+- Git dalı: `chore/legacy-closure-01`
+- Görev durumu: `AVAILABLE`
+
+#### Yapılan çalışmalar
+
+- İzole `D:/FreightOS-Worktrees/legacy-closure-01` çalışma ağacı `origin/main` (`e5cfea5`) üzerinden açıldı.
+- `PR #87` (`global_localization_turkish_policy`) denetlendi; tüm gerekli değişiklikler (`scripts/check-i18n.mjs`, `<html lang="tr">`, API hata yerelleştirmesi, `dialog.tsx`, `api-client.ts`, `api-fetch.ts`) zaten `main` üzerinde olduğundan yorum eklenip **superseded** olarak kapatıldı.
+- Kalan 19 birleşmemiş uzak dal dosya/yama bazında denetlendi; `origin/main` tüm gerekli `RE-FIX-01`, `Kratos`, `AI-01`, `ADMIN-01..08`, `RE-02..08`, `MAP-01` ve `main-cleanup` iyileştirmelerini içerir veya daha ileridedir (`admin/map.tsx` sahte harita yasağı nedeniyle kasıtlı kaldırılmıştır).
+- `docs/security/main-ruleset.json` canlı GitHub `ruleset 30139330` (`required_approving_review_count: 0`) ile eşitlendi.
+- `AGENTS.md`, `AGENT_HANDOFF.md`, `docs/MASTER_COMPLETION_TRACKER.md`, `docs/FEATURE_STATUS.md`, `docs/PROJECT_STATUS.md`, `docs/ROADMAP.md`, `docs/CHANGELOG.md`, `docs/SKYDIVE_EXTERNAL_BLOCKERS.md`, `docs/PRODUCTION_READINESS_CHECKLIST.md`, `docs/security/REPOSITORY_POLICY.md`, `docs/security/FINAL_SECURITY_AUDIT.md` ve `docs/security/SEC095.md` çelişkisiz hâle getirildi (`ZARVEKT`, `TR-ONLY-01`, `NO-GO`, `pnpm@10.34.10` ve `minimumReleaseAge: 10080` / `trustPolicy: no-downgrade` / `blockExoticSubdeps: true`).
+- `apps/web/src`, `apps/api/src` ve `packages` genelinde müşteri yüzlü `FreightOS` sızıntısı (0) ve `TODO/FIXME/HACK/XXX` (0) doğrulandı.
+
+#### Test sonuçları
+
+- Build (`corepack pnpm build`): PASS (8/8 paket, Prisma generate + Next.js 16.5.1).
+- Lint (`corepack pnpm lint`): PASS (0 hata, 3 mevcut `no-img-element` uyarısı).
+- Real-map policy (`node scripts/check-real-map-policy.mjs`): PASS (0 ihlal).
+- i18n (`corepack pnpm check:i18n`): PASS (`messages 86`, `presentationCopy 86`, `homeCopy 56`, `contentByLocale 33`).
+- Typecheck (`corepack pnpm typecheck`): PASS.
+- Unit test (`corepack pnpm test`): PASS (`277/277`, 0 fail, 0 skipped).
+- Security gate tests (`python scripts/security/test-gates.py`): PASS (`7/7`).
+- Dependency audit (`corepack pnpm audit --prod --audit-level=low`): 1 düşük seviye (`glob` `GHSA-w4g8-mp59-hhc3`); yamalı `glob@15.0.14` (5 günlük) `minimumReleaseAge: 10080` kapısı tarafından bilinçli bekletiliyor.
+- Canlı önizleme yoklamaları: `127.0.0.1:3000` (`200`), `127.0.0.1:3200` (`200`), `127.0.0.1:8077/health` (`200`), `https://desktop-n7hg9id.taila343e5.ts.net/` (`200`), `https://desktop-n7hg9id.taila343e5.ts.net:8443/` (`200`).
+- Integration / Migration / E2E / Image Scan / Recovery Drill: PR üzerindeki GitHub `quality` ve `security` CI koşularında doğrulanacak.
+
+#### Kalan gerçek dış ve sahip engelleri
+
+- `BLOCKED_EXTERNAL`: ID 64/80 (OCR), ID 110 (ERP sandbox), Caddy `v2.11.9` (`22` High; `go-jose/v3` `v3.0.5` için düzeltilmiş v3 yok — `CVE-2026-116587`), ticari rota/toll/trafik/hava sağlayıcıları (`HERE`, `PTV`, Open-Meteo), harici e-posta/SMS/AV/S3/TSP/eFTI, fiziksel iOS/Android cihaz testleri.
+- `OWNER_REQUIRED`: `IND-31..39` kayıp kaynak raporu, `SEC05-07` imzalı provenance ve imzalama hazırlığı, harici alarm/saklama/yedekleme/rotasyon sahipliği, hukuki/KVKK ve canlı ticari onaylar, `glob@15.0.14` için `minimumReleaseAge` olgunluk süresi ve üretim **GO** kararı (mevcut: **NO-GO**).
+- `DEFERRED`: P2 genişleme (ID 122–170) ve `DEFERRED_LOCAL_BENCHMARK`.

@@ -1,5 +1,13 @@
 # FreightOS project status
 
+## [LEGACY-CLOSURE-01](CHANGELOG.md) · 2026-12-31 (Historical Closure & Reconciliation)
+
+Reconciled historical status trackers, security docs, `main` ruleset mirror (`docs/security/main-ruleset.json`), PR #87, and all 19 unmerged remote branches against latest `main` (`e5cfea5`) in isolated worktree `D:/FreightOS-Worktrees/legacy-closure-01` (`chore/legacy-closure-01`). **ZARVEKT** remains the sole customer-facing brand, scope remains **Türkiye (`TR-ONLY-01`)**, and production remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).
+
+- **Branch & PR Reconciliation:** Confirmed PR #87 (`global_localization_turkish_policy`) is superseded (`scripts/check-i18n.mjs`, `<html lang="tr">`, API error localization, and dialog/client locale propagation already live on `main`). Confirmed all other unmerged branches (`RE-FIX-01`, `Kratos`, `AI-01`, `ADMIN-01..08`, `RE-02..08`, `MAP-01`, `main-cleanup`, `master-stabilization-v1`) carry no missing required runtime changes (`admin/map.tsx` intentionally removed under `REAL_MAP_STANDARD.md`).
+- **Security & Supply Chain:** Confirmed `pnpm@10.34.10` with active `pnpm-workspace.yaml` gates (`minimumReleaseAge: 10080`, `trustPolicy: no-downgrade`, `blockExoticSubdeps: true`). `pnpm audit --audit-level=low` reports 1 low advisory (`glob` `GHSA-w4g8-mp59-hhc3`); patched `glob@15.0.14` (5 days old) is intentionally held back by `minimumReleaseAge`. Upstream Caddy latest remains `v2.11.9` and `go-jose/v3` latest remains `v3.0.5` (no fixed v3 for `CVE-2026-116587`).
+- **Policy Sync:** Updated conflicting instructions across `AGENTS.md`, `AGENT_HANDOFF.md`, `docs/SKYDIVE_EXTERNAL_BLOCKERS.md`, `docs/PRODUCTION_READINESS_CHECKLIST.md`, `docs/security/REPOSITORY_POLICY.md`, `docs/security/main-ruleset.json`, `docs/security/FINAL_SECURITY_AUDIT.md`, `docs/security/SEC095.md`, and `docs/MASTER_COMPLETION_TRACKER.md` to reflect `required_approving_review_count: 0`, `ZARVEKT`, `TR-ONLY-01`, and Turkish reporting rules.
+
 ## [BRAND-ZARVEKT](CHANGELOG.md) · 2026-12-31 (Customer-Facing Brand Implementation)
 
 Implemented **ZARVEKT** as the sole customer-facing brand from latest `main` (`51d562622e1a8b43cc70d862db6b963ccf8b8903`) in isolated worktree `D:/FreightOS-Worktrees/brand-zarvekt` (`feat/brand-zarvekt`). Scope remains **Türkiye (`TR-ONLY-01`)** and production remains **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`).

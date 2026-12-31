@@ -1,5 +1,14 @@
 # Özellik durumu
 
+## [LEGACY-CLOSURE-01](CHANGELOG.md) · 2026-12-31 (Tarihsel Borç Kapanışı ve Mutabakat)
+
+NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**. Taban: `main` `e5cfea5` (`Quality` `52871974940` ve `Security` `52871974898` PASS).
+
+- **Tamamlanan / Doğrulanan:** PR #87 ve 19 birleşmemiş uzak dal dosya/yama bazında denetlendi; gerekli tüm iyileştirmeler zaten `main` üzerinde (eski `admin/map.tsx` sahte harita yasağı nedeniyle hariç). `docs/security/main-ruleset.json` canlı `ruleset 30139330` (`required_approving_review_count: 0`) ile eşitlendi. Çelişkili onay/dil/marka/pnpm talimatları (`AGENTS.md`, `AGENT_HANDOFF.md`, `SKYDIVE_EXTERNAL_BLOCKERS.md`, `PRODUCTION_READINESS_CHECKLIST.md`, `REPOSITORY_POLICY.md`, `FINAL_SECURITY_AUDIT.md`, `SEC095.md`, `MASTER_COMPLETION_TRACKER.md`) güncellendi. `pnpm@10.34.10` tedarik zinciri kapıları (`minimumReleaseAge: 10080`, `trustPolicy: no-downgrade`, `blockExoticSubdeps: true`) aktif doğrulandı.
+- **Dışarıdan engellenen (`BLOCKED_EXTERNAL`):** Envanter ID 64/80 (OCR), ID 110 (ERP sandbox), Caddy `v2.11.9` (`22` High, `go-jose/v3` `v3.0.5` için düzeltilmiş sürüm yok — `CVE-2026-116587`), ticari rota/toll/trafik/hava sağlayıcıları (`HERE`, `PTV`, Open-Meteo), harici e-posta/SMS/AV/S3/TSP/eFTI ve fiziksel iOS/Android cihaz doğrulaması.
+- **Sahip kararı gerektiren (`OWNER_REQUIRED`):** `IND-31..39` kayıp kaynak güvenlik raporu, `SEC05-07` imzalı provenance ve imzalama hazırlığı, harici alarm/yedekleme/anahtar rotasyonu, hukuki/KVKK ve ticari onaylar, `glob@15.0.14` (`GHSA-w4g8-mp59-hhc3`, düşük seviye) için 7 günlük `minimumReleaseAge` olgunluk süresinin dolması ve üretim **GO** kararı.
+- **Ertelenen (`DEFERRED`):** P2 genişleme modülleri (ID 122–170: akıllı mola, gelişmiş rota ekonomisi, yakıt zekâsı, yeni ERP) ve `DEFERRED_LOCAL_BENCHMARK`.
+
 ## [BRAND-ZARVEKT](CHANGELOG.md) · 2026-12-31 (Müşteri Markası Uygulandı)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**. `BRAND_CONFIG` (`packages/contracts/src/brand.ts`) ve `icon.svg` üzerinden **ZARVEKT** tek müşteri odaklı marka olarak devreye alındı: kamusal sayfalar, SEO/Open Graph/title etiketleri, gezinme/altbilgi, admin konsolu ve founder analytics, taşıyıcı/gönderici/Solo demo ve özel çalışma alanı, sürücü portalı, takip ekranı, yasal sayfa başlıkları, parola kuralları (`zarvekt` + `freightos` engeli), e-posta davet konuları (TR/EN/DE), SMS önizlemeleri, asistan yanıtları, Swagger başlığı, CMR/abonelik PDF ve Excel şablon/rapor dışa aktarımları (`ZARVEKT-*.xlsx`) güncellendi. Paket adları (`@freightos/*`), API rotaları, veritabanı şemaları, çerezler, `localStorage` anahtarları, HTTP başlıkları, ortam değişkenleri, tarihsel kayıtlar, yasal belge sürümleri ve üçüncü taraf atıflar kasıtlı olarak korundu.
