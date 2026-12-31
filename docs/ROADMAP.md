@@ -1,5 +1,7 @@
 # Yol haritası
 
+2026-12-31 · [ZARVEKT](ZARVEKT_EDGE.md) · Next steps are authenticated zone export, owner controls and private access validation.
+
 ## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31
 
 SMART-REST denetim bulgularının tamamı kapatıldı (erişilebilirlik + iteratif yeniden planlama, paylaşılan kota/provenance/veri seti kapsamlı önbellek, tam geometri `TR-ONLY-01`, `TR_KTY_M98` kayan 24 saat limiti, çift sayım ve kısmi CPIE koruması) ve yetkili 2026 KGM/YİD tarifeleriyle `FASTEST`/`SHORTEST`/`NO_TOLL`/`LOWEST_ECONOMIC_COST`/`HIGHEST_PROFIT`/`BALANCED` rota ekonomisi karşılaştırması ve `RouteEconomicsPanel` eklendi. Üretim **NO-GO**, kapsam **TR-ONLY-01**, marka **ZARVEKT**.

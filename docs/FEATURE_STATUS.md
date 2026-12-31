@@ -1,5 +1,7 @@
 # Özellik durumu
 
+2026-12-31 · [ZARVEKT](ZARVEKT_EDGE.md) · Local corporate preview only. Contact and demo access remain closed.
+
 ## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31 (Rota Ekonomisi ve SMART-REST Denetim Kapanışı)
 
 NO-GO (`LIVE_DATA_PRODUCTION_GATE=false`). Kapsam **yalnızca Türkiye (`TR-ONLY-01`)**, müşteri markası **ZARVEKT**. Taban: `main` `303ef5a` (PR #97).

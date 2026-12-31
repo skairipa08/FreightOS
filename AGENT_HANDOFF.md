@@ -2,6 +2,10 @@
 
 ## Güncel çalışma durumu
 
+2026-12-31T13:19:05+03:00 · Codex GPT-6 · REVIEW_REQUIRED · D:/FreightOS-Worktrees/zarvekt-edge · feat/zarvekt-public-edge · main 2573e82 → db6f960. Local corporate TLS, layout, denial tests and three closed configurations passed. Cached build 7/7. Browser regression in progress. Check PR CI before review. No live changes. GoDaddy and Cloudflare require authentication. See docs/ZARVEKT_EDGE.md. NO-GO, LIVE_DATA_PRODUCTION_GATE=false.
+
+## Previous sprint
+
 | Alan | Değer |
 |---|---|
 | Aktif ajan | Antigravity |

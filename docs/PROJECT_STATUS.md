@@ -1,5 +1,7 @@
 # FreightOS project status
 
+2026-12-31 · [ZARVEKT](ZARVEKT_EDGE.md) · NO-GO. DNS, mailbox delivery and provider access remain unverified.
+
 ## [ROUTE-ECONOMICS-01](CHANGELOG.md) · 2026-12-31 (Rota Ekonomisi ve SMART-REST Denetim Kapanışı)
 
 `origin/main` (`303ef5a`) üzerinden izole `D:/FreightOS-Worktrees/route-economics-01` (`feat/route-economics-01`) ağacında tamamlandı. **ZARVEKT** müşteri markası, **yalnızca Türkiye (`TR-ONLY-01`)** kapsamı ve üretim **NO-GO** (`LIVE_DATA_PRODUCTION_GATE=false`) korundu.
